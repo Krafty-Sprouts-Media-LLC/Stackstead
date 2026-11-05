@@ -1,0 +1,287 @@
+// Tests for the helper connection hub and server status.
+package fleet_test
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"biokpo/internal/db/dbtest"
+	"biokpo/internal/fleet"
+	"biokpo/internal/pki"
+	"biokpo/internal/secrets"
+	"biokpo/internal/servers"
+	"biokpo/internal/tenancy"
+	"biokpo/proto"
+
+	"github.com/coder/websocket"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type hubEnv struct {
+	pool  *pgxpool.Pool
+	ca    *pki.CA
+	hub   *fleet.Hub
+	srv   *httptest.Server
+	store *servers.Store
+	ws    uuid.UUID
+}
+
+func newHubEnv(t *testing.T) *hubEnv {
+	t.Helper()
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	box, _ := secrets.LoadOrCreateKey(filepath.Join(t.TempDir(), "k"))
+	ca, _ := pki.LoadOrCreateCA(ctx, pool, box)
+	ws, _ := tenancy.NewStore(pool).CreateWorkspace(ctx, pool, "W")
+	store := servers.NewStore(pool)
+	hub := fleet.NewHub(fleet.Deps{Pool: pool, Servers: store, CA: ca, Now: time.Now, MetricsInterval: 100 * time.Millisecond})
+	cfg, err := ca.HelperPortTLS([]string{"127.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.Handle("GET /connect", hub.ConnectHandler())
+	srv := httptest.NewUnstartedServer(mux)
+	srv.TLS = cfg
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	return &hubEnv{pool: pool, ca: ca, hub: hub, srv: srv, store: store, ws: ws.ID}
+}
+
+// newServer creates a server row and a client certificate for it.
+func (e *hubEnv) newServer(t *testing.T, name string) (uuid.UUID, tls.Certificate) {
+	t.Helper()
+	id := uuid.Must(uuid.NewV7())
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	der, _ := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{}, key)
+	certPEM, serial, err := e.ca.SignHelperCSR(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der}), id, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(context.Background(), `insert into servers (id, workspace_id, name, cert_serial) values ($1, $2, $3, $4)`, id, e.ws, name, serial); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := pem.Decode(certPEM)
+	return id, tls.Certificate{Certificate: [][]byte{b.Bytes}, PrivateKey: key}
+}
+
+func (e *hubEnv) client(cert *tls.Certificate) *http.Client {
+	roots := x509.NewCertPool()
+	roots.AppendCertsFromPEM(e.ca.CertPEM())
+	cfg := &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS13}
+	if cert != nil {
+		cfg.Certificates = []tls.Certificate{*cert}
+	}
+	return &http.Client{Transport: &http.Transport{TLSClientConfig: cfg}}
+}
+
+func (e *hubEnv) dial(t *testing.T, cert tls.Certificate) *websocket.Conn {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	url := "wss" + strings.TrimPrefix(e.srv.URL, "https") + "/connect"
+	c, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPClient: e.client(&cert)})
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	t.Cleanup(func() { _ = c.CloseNow() })
+	return c
+}
+
+func send(t *testing.T, c *websocket.Conn, typ string, body any) {
+	t.Helper()
+	b, _ := proto.Encode(typ, body)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := c.Write(ctx, websocket.MessageText, b); err != nil {
+		t.Fatalf("write %s: %v", typ, err)
+	}
+}
+
+func recv(t *testing.T, c *websocket.Conn) proto.Envelope {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_, b, err := c.Read(ctx)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	env, err := proto.Decode(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return env
+}
+
+func eventually(t *testing.T, what string, f func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if f() {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+func TestConnect_NoClientCert403(t *testing.T) {
+	e := newHubEnv(t)
+	res, err := e.client(nil).Get(e.srv.URL + "/connect")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != 403 {
+		t.Fatalf("status = %d, want 403", res.StatusCode)
+	}
+}
+
+func TestConnect_RemovedServer403(t *testing.T) {
+	e := newHubEnv(t)
+	id, cert := e.newServer(t, "edge-01")
+	_, _ = e.pool.Exec(context.Background(), `update servers set removed_at = now() where id = $1`, id)
+	res, err := e.client(&cert).Get(e.srv.URL + "/connect")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != 403 {
+		t.Fatalf("status = %d, want 403", res.StatusCode)
+	}
+}
+
+func TestConnect_HelloUpdatesFactsAndWelcomeSent(t *testing.T) {
+	e := newHubEnv(t)
+	id, cert := e.newServer(t, "edge-01")
+	c := e.dial(t, cert)
+	send(t, c, proto.TypeHello, proto.Hello{Hostname: "edge-01.lon", OS: "linux", OSVersion: "Debian 12", Arch: "arm64", CPUCount: 4, MemTotalBytes: 8 << 30, AgentVersion: "0.1.0"})
+	env := recv(t, c)
+	var w proto.Welcome
+	_ = json.Unmarshal(env.Body, &w)
+	if env.Type != proto.TypeWelcome || w.ServerID != id.String() || w.Interval() != 100*time.Millisecond {
+		t.Fatalf("welcome = %s %+v", env.Type, w)
+	}
+	s, _ := e.store.Get(context.Background(), e.ws, id)
+	if s.Hostname != "edge-01.lon" || s.Arch != "arm64" || s.LastSeenAt == nil {
+		t.Fatalf("server facts = %+v", s)
+	}
+	eventually(t, "hub to list the server as connected", func() bool { return e.hub.Connected(id) })
+}
+
+func TestConnect_MetricsStored(t *testing.T) {
+	e := newHubEnv(t)
+	id, cert := e.newServer(t, "edge-01")
+	c := e.dial(t, cert)
+	send(t, c, proto.TypeHello, proto.Hello{Hostname: "h"})
+	recv(t, c)
+	at := time.Now().Truncate(time.Second)
+	send(t, c, proto.TypeMetrics, proto.Metrics{At: at, CPUPct: 42.5, MemUsedBytes: 5 << 30, DiskUsedBytes: 100 << 30, Load1: 1.6})
+	send(t, c, proto.TypeMetrics, proto.Metrics{At: at, CPUPct: 99}) // duplicate time: ignored
+	eventually(t, "metric row", func() bool {
+		var n int
+		var cpu float64
+		_ = e.pool.QueryRow(context.Background(), `select count(*), coalesce(max(cpu_pct), 0) from server_metrics where server_id = $1`, id).Scan(&n, &cpu)
+		return n == 1 && cpu == 42.5
+	})
+}
+
+func TestConnect_PingGetsPong(t *testing.T) {
+	e := newHubEnv(t)
+	_, cert := e.newServer(t, "edge-01")
+	c := e.dial(t, cert)
+	send(t, c, proto.TypeHello, proto.Hello{})
+	recv(t, c)
+	send(t, c, proto.TypePing, struct{}{})
+	if env := recv(t, c); env.Type != proto.TypePong {
+		t.Fatalf("got %s, want pong", env.Type)
+	}
+}
+
+func TestConnect_SecondConnectionReplacesFirst(t *testing.T) {
+	e := newHubEnv(t)
+	_, cert := e.newServer(t, "edge-01")
+	first := e.dial(t, cert)
+	send(t, first, proto.TypeHello, proto.Hello{})
+	recv(t, first)
+	second := e.dial(t, cert)
+	send(t, second, proto.TypeHello, proto.Hello{})
+	recv(t, second)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if _, _, err := first.Read(ctx); err == nil {
+		t.Fatal("first connection still open after a second one connected")
+	}
+	send(t, second, proto.TypePing, struct{}{})
+	if env := recv(t, second); env.Type != proto.TypePong {
+		t.Fatal("second connection not working")
+	}
+}
+
+func TestDisconnect_SendsBye(t *testing.T) {
+	e := newHubEnv(t)
+	id, cert := e.newServer(t, "edge-01")
+	c := e.dial(t, cert)
+	send(t, c, proto.TypeHello, proto.Hello{})
+	recv(t, c)
+	eventually(t, "connected", func() bool { return e.hub.Connected(id) })
+	e.hub.Disconnect(id)
+	env := recv(t, c)
+	var b proto.Bye
+	_ = json.Unmarshal(env.Body, &b)
+	if env.Type != proto.TypeBye || b.Reason != "server removed" {
+		t.Fatalf("got %s %+v, want bye", env.Type, b)
+	}
+}
+
+func TestStatus_Transitions(t *testing.T) {
+	now := time.Date(2026, 11, 5, 14, 6, 0, 0, time.UTC)
+	s := servers.Server{}
+	if got := fleet.StatusOf(s, now); got != fleet.StatusWaiting {
+		t.Fatalf("never seen = %s", got)
+	}
+	seen := now.Add(-10 * time.Second)
+	s.LastSeenAt = &seen
+	if got := fleet.StatusOf(s, now); got != fleet.StatusOnline {
+		t.Fatalf("10 s ago = %s", got)
+	}
+	old := now.Add(-46 * time.Second)
+	s.LastSeenAt = &old
+	if got := fleet.StatusOf(s, now); got != fleet.StatusOffline {
+		t.Fatalf("46 s ago = %s", got)
+	}
+}
+
+func TestStatusSentence_PlainWordsNoEmDash(t *testing.T) {
+	now := time.Date(2026, 11, 5, 14, 6, 0, 0, time.UTC)
+	seen := now.Add(-3 * time.Second)
+	if got := fleet.StatusSentence(servers.Server{LastSeenAt: &seen}, now); got != "Online. The helper checked in 3 s ago." {
+		t.Fatalf("online = %q", got)
+	}
+	gone := time.Date(2026, 11, 5, 14, 2, 0, 0, time.UTC)
+	got := fleet.StatusSentence(servers.Server{LastSeenAt: &gone}, now)
+	if got != "Not reporting since 14:02 (4 min). Apps on it may still be running. Check that the server is on and can reach the control server." {
+		t.Fatalf("offline = %q", got)
+	}
+	if w := fleet.StatusSentence(servers.Server{}, now); w != "Waiting for this server to call in. Run the join command on it." {
+		t.Fatalf("waiting = %q", w)
+	}
+	for _, s := range []string{got} {
+		if strings.ContainsAny(s, "—–") {
+			t.Fatalf("dash in %q", s)
+		}
+	}
+}

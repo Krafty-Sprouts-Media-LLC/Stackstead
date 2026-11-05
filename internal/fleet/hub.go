@@ -1,0 +1,190 @@
+// The hub keeps one live WebSocket per server. A helper connects to /connect
+// on the helper port with its client certificate, says hello, then streams
+// metrics; the hub can tell it to stop for good (bye) when its server is removed.
+package fleet
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"sync"
+	"time"
+
+	"biokpo/internal/metrics"
+	"biokpo/internal/pki"
+	"biokpo/proto"
+
+	"github.com/coder/websocket"
+	"github.com/google/uuid"
+)
+
+const helloTimeout = 10 * time.Second
+
+type conn struct {
+	ws     *websocket.Conn
+	cancel context.CancelFunc
+	mu     sync.Mutex // serialises writes
+}
+
+func (c *conn) send(ctx context.Context, typ string, body any) error {
+	b, err := proto.Encode(typ, body)
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	wctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return c.ws.Write(wctx, websocket.MessageText, b)
+}
+
+// Hub tracks connected helpers.
+type Hub struct {
+	d     Deps
+	mu    sync.Mutex
+	conns map[uuid.UUID]*conn
+}
+
+// NewHub returns a Hub.
+func NewHub(d Deps) *Hub {
+	if d.Now == nil {
+		d.Now = time.Now
+	}
+	if d.MetricsInterval == 0 {
+		d.MetricsInterval = 15 * time.Second
+	}
+	return &Hub{d: d, conns: map[uuid.UUID]*conn{}}
+}
+
+// Connected reports whether the server's helper is connected right now.
+func (h *Hub) Connected(id uuid.UUID) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	_, ok := h.conns[id]
+	return ok
+}
+
+// Disconnect tells the server's helper to stop for good (its server was
+// removed) and closes the connection.
+func (h *Hub) Disconnect(id uuid.UUID) {
+	h.mu.Lock()
+	c := h.conns[id]
+	delete(h.conns, id)
+	h.mu.Unlock()
+	if c == nil {
+		return
+	}
+	_ = c.send(context.Background(), proto.TypeBye, proto.Bye{Reason: "server removed"})
+	// Closing waits (up to 5 s) for the helper's close reply; do it in the
+	// background so the person removing the server is not kept waiting.
+	go func() {
+		_ = c.ws.Close(websocket.StatusNormalClosure, "server removed")
+		c.cancel()
+	}()
+}
+
+func (h *Hub) welcome(id uuid.UUID) proto.Welcome {
+	w := proto.Welcome{ServerID: id.String(), MetricsIntervalSec: int(h.d.MetricsInterval / time.Second)}
+	if h.d.MetricsInterval < time.Second {
+		w.MetricsIntervalMs = int(h.d.MetricsInterval / time.Millisecond)
+	}
+	return w
+}
+
+// ConnectHandler serves GET /connect. It requires a client certificate issued
+// by our CA for a server that exists, is not removed, and whose current
+// certificate serial matches.
+func (h *Hub) ConnectHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 {
+			http.Error(w, "a helper certificate is required", http.StatusForbidden)
+			return
+		}
+		leaf := r.TLS.VerifiedChains[0][0]
+		id, err := pki.ServerIDFromCert(leaf)
+		if err != nil {
+			http.Error(w, "not a helper certificate", http.StatusForbidden)
+			return
+		}
+		srv, err := h.d.Servers.GetAny(r.Context(), id)
+		if err != nil || srv.RemovedAt != nil || srv.CertSerial != leaf.SerialNumber.Text(16) {
+			http.Error(w, "this server was removed or its certificate was replaced", http.StatusForbidden)
+			return
+		}
+		ws, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		ws.SetReadLimit(1 << 20)
+		h.serve(r.Context(), id, ws)
+	})
+}
+
+func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := &conn{ws: ws, cancel: cancel}
+	defer func() { _ = ws.CloseNow() }()
+
+	hctx, hcancel := context.WithTimeout(ctx, helloTimeout)
+	_, b, err := ws.Read(hctx)
+	hcancel()
+	if err != nil {
+		return
+	}
+	env, err := proto.Decode(b)
+	if err != nil || env.Type != proto.TypeHello {
+		_ = ws.Close(websocket.StatusPolicyViolation, "expected hello")
+		return
+	}
+	var hello proto.Hello
+	_ = json.Unmarshal(env.Body, &hello)
+	if err := h.d.Servers.ApplyHello(ctx, id, hello, h.d.Now()); err != nil {
+		return
+	}
+	if err := c.send(ctx, proto.TypeWelcome, h.welcome(id)); err != nil {
+		return
+	}
+
+	// One live connection per server: a newer one replaces an older one.
+	h.mu.Lock()
+	if old := h.conns[id]; old != nil {
+		_ = old.ws.Close(websocket.StatusGoingAway, "replaced by a newer connection")
+		old.cancel()
+	}
+	h.conns[id] = c
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		if h.conns[id] == c {
+			delete(h.conns, id)
+		}
+		h.mu.Unlock()
+	}()
+
+	for {
+		_, b, err := ws.Read(ctx)
+		if err != nil {
+			return
+		}
+		env, err := proto.Decode(b)
+		if err != nil {
+			continue
+		}
+		switch env.Type {
+		case proto.TypeMetrics:
+			var m proto.Metrics
+			if json.Unmarshal(env.Body, &m) != nil {
+				continue
+			}
+			if m.At.IsZero() {
+				m.At = h.d.Now()
+			}
+			_ = metrics.Insert(ctx, h.d.Pool, id, m)
+			_ = h.d.Servers.Touch(ctx, id, h.d.Now())
+		case proto.TypePing:
+			_ = h.d.Servers.Touch(ctx, id, h.d.Now())
+			_ = c.send(ctx, proto.TypePong, struct{}{})
+		}
+	}
+}
