@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,8 +18,9 @@ import (
 
 // Setup errors.
 var (
-	ErrSetupDone  = errors.New("This control server is already set up. Sign in instead.")                         //nolint:staticcheck // user-facing sentence
-	ErrSetupToken = errors.New("This setup link is not valid. Copy the full link from the control server's log.") //nolint:staticcheck // user-facing sentence
+	ErrSetupDone    = errors.New("This control server is already set up. Sign in instead.")                         //nolint:staticcheck // user-facing sentence
+	ErrSetupToken   = errors.New("This setup link is not valid. Copy the full link from the control server's log.") //nolint:staticcheck // user-facing sentence
+	ErrInvalidEmail = errors.New("Enter a valid email address.")                                                    //nolint:staticcheck // user-facing sentence
 )
 
 // Setup runs first-time setup.
@@ -85,7 +85,7 @@ func (s *Setup) Complete(ctx context.Context, token, email, password, workspaceN
 		return tenancy.User{}, tenancy.Workspace{}, err
 	}
 	if strings.TrimSpace(email) == "" || !strings.Contains(email, "@") {
-		return tenancy.User{}, tenancy.Workspace{}, fmt.Errorf("Enter a valid email address.") //nolint:staticcheck // user-facing sentence
+		return tenancy.User{}, tenancy.Workspace{}, ErrInvalidEmail
 	}
 	if strings.TrimSpace(workspaceName) == "" {
 		workspaceName = "My workspace"

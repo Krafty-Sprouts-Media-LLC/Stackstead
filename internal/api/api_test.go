@@ -1,0 +1,346 @@
+// Tests for the HTTP API: setup, sign-in, 2FA, workspaces, invites, Activity and errors.
+package api_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"biokpo/internal/actions"
+	"biokpo/internal/api"
+	"biokpo/internal/auth"
+	"biokpo/internal/db/dbtest"
+	"biokpo/internal/secrets"
+	"biokpo/internal/tenancy"
+
+	"github.com/pquerna/otp/totp"
+)
+
+type env struct {
+	t    *testing.T
+	srv  *httptest.Server
+	deps api.Deps
+	tok  string
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	pool := dbtest.New(t)
+	box, err := secrets.LoadOrCreateKey(filepath.Join(t.TempDir(), "master.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := tenancy.NewStore(pool)
+	d := api.Deps{
+		Pool:      pool,
+		Store:     store,
+		Sessions:  auth.NewSessions(pool),
+		TOTP:      auth.NewTOTP(box, pool),
+		Limiter:   auth.NewLimiter(5, 15*time.Minute, time.Now),
+		Setup:     auth.NewSetup(pool, store, t.TempDir(), "https://control.example.com", func(string, ...any) {}),
+		Actions:   actions.NewRegistry(pool),
+		PublicURL: "https://control.example.com",
+		Now:       time.Now,
+		Logf:      t.Logf,
+	}
+	tok, _, err := d.Setup.EnsureToken(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(api.NewRouter(d))
+	t.Cleanup(srv.Close)
+	return &env{t: t, srv: srv, deps: d, tok: tok}
+}
+
+// client returns a fresh browser-like client with its own cookie jar.
+func (e *env) client() *http.Client {
+	jar, _ := cookiejar.New(nil)
+	return &http.Client{Jar: jar}
+}
+
+func (e *env) do(c *http.Client, method, path string, body any) (int, map[string]any) {
+	e.t.Helper()
+	var rd io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		rd = bytes.NewReader(b)
+	}
+	req, _ := http.NewRequest(method, e.srv.URL+path, rd)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	res, err := c.Do(req)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	var out map[string]any
+	raw, _ := io.ReadAll(res.Body)
+	_ = json.Unmarshal(raw, &out)
+	return res.StatusCode, out
+}
+
+func errCode(m map[string]any) string {
+	e, _ := m["error"].(map[string]any)
+	s, _ := e["code"].(string)
+	return s
+}
+
+func errMessage(m map[string]any) string {
+	e, _ := m["error"].(map[string]any)
+	s, _ := e["message"].(string)
+	return s
+}
+
+// admin completes setup and returns the signed-in admin's client and workspace id.
+func (e *env) admin() (*http.Client, string) {
+	e.t.Helper()
+	c := e.client()
+	code, out := e.do(c, "POST", "/api/v1/setup", map[string]any{"token": e.tok, "email": "k@example.com", "password": "a long password", "workspaceName": "Harbour & Pine Studio"})
+	if code != 201 {
+		e.t.Fatalf("setup = %d %v", code, out)
+	}
+	_, me := e.do(c, "GET", "/api/v1/me", nil)
+	ws := me["workspaces"].([]any)[0].(map[string]any)["id"].(string)
+	return c, ws
+}
+
+func TestSetupFlow_StatusThenComplete(t *testing.T) {
+	e := newEnv(t)
+	c := e.client()
+	if code, out := e.do(c, "GET", "/api/v1/setup/status", nil); code != 200 || out["needed"] != true {
+		t.Fatalf("status before = %d %v", code, out)
+	}
+	if code, out := e.do(c, "POST", "/api/v1/setup", map[string]any{"token": "wrong", "email": "k@example.com", "password": "a long password", "workspaceName": "W"}); code != 403 {
+		t.Fatalf("wrong token = %d %v", code, out)
+	}
+	e.admin()
+	if code, out := e.do(c, "GET", "/api/v1/setup/status", nil); code != 200 || out["needed"] != false {
+		t.Fatalf("status after = %d %v", code, out)
+	}
+	if code, out := e.do(c, "POST", "/api/v1/setup", map[string]any{"token": e.tok, "email": "x@example.com", "password": "a long password", "workspaceName": "W"}); code != 409 || errCode(out) != "setup_done" {
+		t.Fatalf("second setup = %d %v", code, out)
+	}
+}
+
+func TestSetup_SignsInAsInstanceAdmin(t *testing.T) {
+	e := newEnv(t)
+	c, _ := e.admin()
+	_, me := e.do(c, "GET", "/api/v1/me", nil)
+	u := me["user"].(map[string]any)
+	if u["instanceAdmin"] != true || u["email"] != "k@example.com" {
+		t.Fatalf("me = %v", me)
+	}
+	ws := me["workspaces"].([]any)[0].(map[string]any)
+	if ws["role"] != "owner" || ws["name"] != "Harbour & Pine Studio" {
+		t.Fatalf("workspace = %v", ws)
+	}
+}
+
+func TestLogin_WrongPasswordGeneric401(t *testing.T) {
+	e := newEnv(t)
+	e.admin()
+	c := e.client()
+	code1, out1 := e.do(c, "POST", "/api/v1/auth/login", map[string]any{"email": "k@example.com", "password": "not the password"})
+	code2, out2 := e.do(c, "POST", "/api/v1/auth/login", map[string]any{"email": "nobody@example.com", "password": "not the password"})
+	want := "That email and password don't match. Check for typos, or ask your workspace owner to reset access."
+	if code1 != 401 || code2 != 401 || errMessage(out1) != want || errMessage(out2) != want {
+		t.Fatalf("wrong password = %d %v; unknown email = %d %v", code1, out1, code2, out2)
+	}
+	if code, out := e.do(c, "POST", "/api/v1/auth/login", map[string]any{"email": "K@EXAMPLE.com", "password": "a long password"}); code != 200 || out["mfa_required"] != false {
+		t.Fatalf("right password = %d %v", code, out)
+	}
+	if code, _ := e.do(c, "GET", "/api/v1/me", nil); code != 200 {
+		t.Fatalf("me after login = %d", code)
+	}
+}
+
+func TestLogin_LockoutAfterFive(t *testing.T) {
+	e := newEnv(t)
+	e.admin()
+	c := e.client()
+	for i := 0; i < 5; i++ {
+		e.do(c, "POST", "/api/v1/auth/login", map[string]any{"email": "k@example.com", "password": "wrong password"})
+	}
+	code, out := e.do(c, "POST", "/api/v1/auth/login", map[string]any{"email": "k@example.com", "password": "a long password"})
+	if code != 429 || errMessage(out) != "Too many attempts. Wait 15 minutes, then try again." {
+		t.Fatalf("6th attempt = %d %v", code, out)
+	}
+}
+
+func TestLogin_With2FARequiresCode(t *testing.T) {
+	e := newEnv(t)
+	c, _ := e.admin()
+	code, out := e.do(c, "POST", "/api/v1/me/2fa/begin", map[string]any{})
+	if code != 200 {
+		t.Fatalf("begin = %d %v", code, out)
+	}
+	url := out["otpauthUrl"].(string)
+	secret := url[strings.Index(url, "secret=")+7:]
+	if i := strings.IndexByte(secret, '&'); i >= 0 {
+		secret = secret[:i]
+	}
+	now, _ := totp.GenerateCode(secret, time.Now())
+	if code, out := e.do(c, "POST", "/api/v1/me/2fa/confirm", map[string]any{"code": now}); code != 200 {
+		t.Fatalf("confirm = %d %v", code, out)
+	}
+	if code, out := e.do(c, "POST", "/api/v1/me/2fa/begin", map[string]any{}); code != 422 {
+		t.Fatalf("begin while enabled = %d %v (must not silently turn 2FA off)", code, out)
+	}
+
+	c2 := e.client()
+	if code, out := e.do(c2, "POST", "/api/v1/auth/login", map[string]any{"email": "k@example.com", "password": "a long password"}); code != 200 || out["mfa_required"] != true {
+		t.Fatalf("login = %d %v", code, out)
+	}
+	if code, _ := e.do(c2, "GET", "/api/v1/me", nil); code != 401 {
+		t.Fatalf("me before code = %d, want 401", code)
+	}
+	if code, _ := e.do(c2, "POST", "/api/v1/auth/2fa", map[string]any{"code": "000000"}); code != 422 && now != "000000" {
+		t.Fatalf("wrong code = %d, want 422", code)
+	}
+	code2, _ := totp.GenerateCode(secret, time.Now())
+	if code, out := e.do(c2, "POST", "/api/v1/auth/2fa", map[string]any{"code": code2}); code != 200 {
+		t.Fatalf("2fa = %d %v", code, out)
+	}
+	if code, _ := e.do(c2, "GET", "/api/v1/me", nil); code != 200 {
+		t.Fatalf("me after code = %d", code)
+	}
+}
+
+func TestLogout_EndsSession(t *testing.T) {
+	e := newEnv(t)
+	c, _ := e.admin()
+	e.do(c, "POST", "/api/v1/auth/logout", map[string]any{})
+	if code, _ := e.do(c, "GET", "/api/v1/me", nil); code != 401 {
+		t.Fatalf("me after logout = %d", code)
+	}
+}
+
+func TestWorkspaceRoute_NonMember404(t *testing.T) {
+	e := newEnv(t)
+	adminC, _ := e.admin()
+	_, out := e.do(adminC, "POST", "/api/v1/admin/workspaces", map[string]any{"name": "Okafor Bakeries", "ownerEmail": "chidi@okafor.example"})
+	okID := out["workspace"].(map[string]any)["id"].(string)
+	if code, out := e.do(adminC, "GET", "/api/v1/workspaces/"+okID+"/activity", nil); code != 404 || errCode(out) != "not_found" {
+		t.Fatalf("admin reading client activity = %d %v", code, out)
+	}
+	if code, _ := e.do(adminC, "GET", "/api/v1/workspaces/not-a-uuid/activity", nil); code != 404 {
+		t.Fatalf("bad id = %d", code)
+	}
+}
+
+func TestAdminWorkspaces_NonAdmin403(t *testing.T) {
+	e := newEnv(t)
+	adminC, _ := e.admin()
+	_, out := e.do(adminC, "POST", "/api/v1/admin/workspaces", map[string]any{"name": "Okafor Bakeries", "ownerEmail": "chidi@okafor.example"})
+	token := out["inviteUrl"].(string)[strings.LastIndex(out["inviteUrl"].(string), "/")+1:]
+	chidi := e.client()
+	if code, out := e.do(chidi, "POST", "/api/v1/invites/accept", map[string]any{"token": token, "password": "chidi long password"}); code != 200 {
+		t.Fatalf("accept = %d %v", code, out)
+	}
+	if code, out := e.do(chidi, "GET", "/api/v1/admin/workspaces", nil); code != 403 || errCode(out) != "forbidden" {
+		t.Fatalf("non-admin list = %d %v", code, out)
+	}
+}
+
+func TestAdminCreateWorkspace_AdminNotMemberAndInviteWorks(t *testing.T) {
+	e := newEnv(t)
+	adminC, _ := e.admin()
+	code, out := e.do(adminC, "POST", "/api/v1/admin/workspaces", map[string]any{"name": "Okafor Bakeries", "ownerEmail": "chidi@okafor.example"})
+	if code != 200 || !strings.HasPrefix(out["inviteUrl"].(string), "https://control.example.com/invite/") {
+		t.Fatalf("create = %d %v", code, out)
+	}
+	_, me := e.do(adminC, "GET", "/api/v1/me", nil)
+	if n := len(me["workspaces"].([]any)); n != 1 {
+		t.Fatalf("admin is in %d workspaces, want 1 (not the client's)", n)
+	}
+	_, list := e.do(adminC, "GET", "/api/v1/admin/workspaces", nil)
+	if n := len(list["workspaces"].([]any)); n != 2 {
+		t.Fatalf("admin list = %d workspaces", n)
+	}
+	url := out["inviteUrl"].(string)
+	token := url[strings.LastIndex(url, "/")+1:]
+	chidi := e.client()
+	if code, info := e.do(chidi, "GET", "/api/v1/invites/"+token, nil); code != 200 || info["workspace"] != "Okafor Bakeries" || info["role"] != "owner" || info["hasAccount"] != false {
+		t.Fatalf("invite info = %d %v", code, info)
+	}
+	if code, out := e.do(chidi, "POST", "/api/v1/invites/accept", map[string]any{"token": token, "password": "short"}); code != 422 {
+		t.Fatalf("short password accept = %d %v", code, out)
+	}
+	if code, out := e.do(chidi, "POST", "/api/v1/invites/accept", map[string]any{"token": token, "password": "chidi long password"}); code != 200 || out["signedIn"] != true {
+		t.Fatalf("accept = %d %v", code, out)
+	}
+	_, cme := e.do(chidi, "GET", "/api/v1/me", nil)
+	w := cme["workspaces"].([]any)[0].(map[string]any)
+	if w["name"] != "Okafor Bakeries" || w["role"] != "owner" {
+		t.Fatalf("chidi workspaces = %v", cme)
+	}
+}
+
+func TestInvite_AdminCannotInviteOwner(t *testing.T) {
+	e := newEnv(t)
+	owner, ws := e.admin()
+	_, out := e.do(owner, "POST", "/api/v1/workspaces/"+ws+"/invites", map[string]any{"email": "ada@x.example", "role": "admin"})
+	url := out["inviteUrl"].(string)
+	ada := e.client()
+	e.do(ada, "POST", "/api/v1/invites/accept", map[string]any{"token": url[strings.LastIndex(url, "/")+1:], "password": "ada long password"})
+	if code, out := e.do(ada, "POST", "/api/v1/workspaces/"+ws+"/invites", map[string]any{"email": "z@x.example", "role": "owner"}); code != 403 {
+		t.Fatalf("admin inviting owner = %d %v", code, out)
+	}
+	if code, out := e.do(ada, "POST", "/api/v1/workspaces/"+ws+"/invites", map[string]any{"email": "z@x.example", "role": "viewer"}); code != 200 {
+		t.Fatalf("admin inviting viewer = %d %v", code, out)
+	}
+	if code, out := e.do(ada, "POST", "/api/v1/workspaces/"+ws+"/invites", map[string]any{"email": "z@x.example", "role": "boss"}); code != 422 {
+		t.Fatalf("bad role = %d %v", code, out)
+	}
+}
+
+func TestActivity_ListsOwnWorkspaceOnly(t *testing.T) {
+	e := newEnv(t)
+	owner, ws := e.admin()
+	e.do(owner, "POST", "/api/v1/workspaces/"+ws+"/invites", map[string]any{"email": "ada@x.example", "role": "viewer"})
+	e.do(owner, "POST", "/api/v1/admin/workspaces", map[string]any{"name": "Okafor Bakeries", "ownerEmail": "chidi@okafor.example"})
+	code, out := e.do(owner, "GET", "/api/v1/workspaces/"+ws+"/activity", nil)
+	if code != 200 {
+		t.Fatalf("activity = %d %v", code, out)
+	}
+	items := out["items"].([]any)
+	if len(items) != 1 || items[0].(map[string]any)["summary"] != "Invited ada@x.example as Viewer" {
+		t.Fatalf("items = %v", items)
+	}
+}
+
+func TestStateChange_RequiresJSONContentType(t *testing.T) {
+	e := newEnv(t)
+	res, err := http.Post(e.srv.URL+"/api/v1/auth/login", "text/plain", strings.NewReader(`{"email":"a","password":"b"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != 415 {
+		t.Fatalf("text/plain POST = %d, want 415", res.StatusCode)
+	}
+}
+
+func TestErrors_InternalHidesDetail(t *testing.T) {
+	rec := httptest.NewRecorder()
+	api.WriteError(rec, errors.New("pq: password authentication failed for user secret"), t.Logf)
+	var out map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	e := out["error"].(map[string]any)
+	if rec.Code != 500 || e["code"] != "internal" || e["message"] != "Something went wrong on the control server. It has been logged." || e["detail"] != nil {
+		t.Fatalf("internal error = %d %v", rec.Code, out)
+	}
+	if strings.Contains(rec.Body.String(), "secret") {
+		t.Fatal("internal error leaked its cause")
+	}
+}

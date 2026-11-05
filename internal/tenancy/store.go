@@ -187,6 +187,30 @@ func (s *Store) CreateInvite(ctx context.Context, q db.Querier, wsID uuid.UUID, 
 	return token, nil
 }
 
+// InviteInfo describes a still-valid invite, for the "you've been invited" page.
+type InviteInfo struct {
+	Email      string
+	Role       Role
+	Workspace  Workspace
+	HasAccount bool
+}
+
+// InviteInfo returns details of an unused, unexpired invite, or ErrInviteInvalid.
+func (s *Store) InviteInfo(ctx context.Context, token string) (InviteInfo, error) {
+	var x InviteInfo
+	var role string
+	err := s.pool.QueryRow(ctx,
+		`select i.email, i.role, w.id, w.name, exists (select 1 from users u where lower(u.email) = lower(i.email))
+		 from invites i join workspaces w on w.id = i.workspace_id
+		 where i.token_hash = $1 and i.accepted_at is null and i.expires_at > now()`,
+		HashToken(token)).Scan(&x.Email, &role, &x.Workspace.ID, &x.Workspace.Name, &x.HasAccount)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return InviteInfo{}, ErrInviteInvalid
+	}
+	x.Role = Role(role)
+	return x, err
+}
+
 // AcceptInvite uses an invite once. A new account is created with passwordHash;
 // if the email already has an account, it simply joins and passwordHash is ignored.
 func (s *Store) AcceptInvite(ctx context.Context, q db.Querier, token, passwordHash string) (User, Workspace, error) {

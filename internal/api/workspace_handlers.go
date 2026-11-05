@@ -1,0 +1,199 @@
+// Handlers and actions for workspaces and invites: instance admins create client
+// workspaces; owners and admins invite people; anyone with a link can accept it.
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+
+	"biokpo/internal/actions"
+	"biokpo/internal/activity"
+	"biokpo/internal/auth"
+	"biokpo/internal/tenancy"
+
+	"github.com/jackc/pgx/v5"
+)
+
+func roleLabel(r tenancy.Role) string {
+	s := string(r)
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+func inviteURL(publicURL, token string) string {
+	return strings.TrimRight(publicURL, "/") + "/invite/" + token
+}
+
+// registerTenancyActions adds workspace.create and member.invite to reg.
+func registerTenancyActions(reg *actions.Registry, store *tenancy.Store, publicURL string) {
+	reg.Register(actions.Definition{
+		Name: "workspace.create", Risk: actions.RiskNeverAI, InstanceLevel: true,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct{ Name, OwnerEmail string }
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			if strings.TrimSpace(in.Name) == "" {
+				return actions.Result{}, invalid("Give the workspace a name, for example the client's business name.")
+			}
+			if !strings.Contains(in.OwnerEmail, "@") {
+				return actions.Result{}, invalid("Enter the email address of the person who will own this workspace.")
+			}
+			ws, err := store.CreateWorkspace(ctx, tx, in.Name)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			tok, err := store.CreateInvite(ctx, tx, ws.ID, in.OwnerEmail, tenancy.RoleOwner, c.Actor.UserID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{
+				Output: map[string]any{"workspace": map[string]any{"id": ws.ID, "name": ws.Name}, "inviteUrl": inviteURL(publicURL, tok)},
+				Activity: activity.Entry{Summary: "Created workspace " + ws.Name + " and invited " + strings.TrimSpace(in.OwnerEmail) + " as Owner",
+					TargetKind: "workspace", TargetID: ws.ID.String()},
+			}, nil
+		},
+	})
+	reg.Register(actions.Definition{
+		Name: "member.invite", Risk: actions.RiskNeverAI, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				Email string
+				Role  tenancy.Role
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			if !in.Role.Valid() {
+				return actions.Result{}, invalid("Choose a role: Owner, Admin, Developer or Viewer.")
+			}
+			if in.Role == tenancy.RoleOwner && c.Actor.Role != tenancy.RoleOwner {
+				return actions.Result{}, actions.ErrForbidden
+			}
+			if !strings.Contains(in.Email, "@") {
+				return actions.Result{}, invalid("Enter a valid email address.")
+			}
+			tok, err := store.CreateInvite(ctx, tx, c.WorkspaceID, in.Email, in.Role, c.Actor.UserID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			email := strings.TrimSpace(in.Email)
+			return actions.Result{
+				Output:   map[string]any{"inviteUrl": inviteURL(publicURL, tok)},
+				Activity: activity.Entry{Summary: "Invited " + email + " as " + roleLabel(in.Role), TargetKind: "invite", TargetID: email},
+			}, nil
+		},
+	})
+}
+
+func (s *server) runAction(w http.ResponseWriter, r *http.Request, name string, status int) {
+	var raw json.RawMessage
+	if err := decode(r, &raw); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	call := actions.Call{Actor: actorFrom(r), Input: raw}
+	if v := r.Context().Value(keyWorkspace); v != nil {
+		call.WorkspaceID = workspaceFrom(r)
+	}
+	out, err := s.Actions.Execute(r.Context(), name, call)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, status, out)
+}
+
+func (s *server) listWorkspaces(w http.ResponseWriter, r *http.Request) {
+	list, err := s.Store.ListWorkspaces(r.Context())
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	items := make([]map[string]any, 0, len(list))
+	for _, x := range list {
+		items = append(items, map[string]any{"id": x.ID, "name": x.Name, "owners": x.Owners, "servers": x.Servers})
+	}
+	writeJSON(w, 200, map[string]any{"workspaces": items})
+}
+
+func (s *server) createWorkspace(w http.ResponseWriter, r *http.Request) {
+	s.runAction(w, r, "workspace.create", 200)
+}
+
+func (s *server) invite(w http.ResponseWriter, r *http.Request) {
+	s.runAction(w, r, "member.invite", 200)
+}
+
+func (s *server) inviteInfo(w http.ResponseWriter, r *http.Request) {
+	info, err := s.Store.InviteInfo(r.Context(), r.PathValue("token"))
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"workspace": info.Workspace.Name, "role": info.Role, "email": info.Email, "hasAccount": info.HasAccount})
+}
+
+// acceptInvite joins the workspace. New people choose a password and are
+// signed in; people who already have an account sign in normally afterwards.
+// It writes the membership and its Activity record in one transaction.
+func (s *server) acceptInvite(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Token, Password string }
+	if err := decode(r, &in); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	info, err := s.Store.InviteInfo(r.Context(), in.Token)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	hash := ""
+	if !info.HasAccount {
+		if err := auth.ValidatePassword(in.Password); err != nil {
+			WriteError(w, err, s.Logf)
+			return
+		}
+		if hash, err = auth.HashPassword(in.Password); err != nil {
+			WriteError(w, err, s.Logf)
+			return
+		}
+	}
+	tx, err := s.Pool.Begin(r.Context())
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	defer func() { _ = tx.Rollback(r.Context()) }()
+	u, ws, err := s.Store.AcceptInvite(r.Context(), tx, in.Token, hash)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	if err := activity.Insert(r.Context(), tx, activity.Entry{
+		WorkspaceID: &ws.ID, ActorKind: string(actions.ActorPerson), ActorID: &u.ID, ActorLabel: u.Email,
+		Action: "member.join", Summary: u.Email + " joined as " + roleLabel(info.Role), TargetKind: "member", TargetID: u.ID.String(),
+	}); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	signedIn := false
+	if !info.HasAccount {
+		tok, err := s.Sessions.Create(r.Context(), u.ID, true)
+		if err != nil {
+			WriteError(w, err, s.Logf)
+			return
+		}
+		s.setCookie(w, tok)
+		signedIn = true
+	}
+	writeJSON(w, 200, map[string]any{"signedIn": signedIn, "workspace": map[string]any{"id": ws.ID, "name": ws.Name}})
+}

@@ -1,0 +1,164 @@
+// Handlers for first-time setup, sign-in, two-step codes and the signed-in person.
+package api
+
+import (
+	"net"
+	"net/http"
+	"strings"
+
+	"biokpo/internal/auth"
+)
+
+func clientIP(r *http.Request) string {
+	if h, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		return h
+	}
+	return r.RemoteAddr
+}
+
+func (s *server) setupStatus(w http.ResponseWriter, r *http.Request) {
+	_, needed, err := s.Setup.EnsureToken(r.Context())
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"needed": needed})
+}
+
+func (s *server) setupComplete(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Token, Email, Password, WorkspaceName string }
+	if err := decode(r, &in); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	u, ws, err := s.Setup.Complete(r.Context(), in.Token, in.Email, in.Password, in.WorkspaceName)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	tok, err := s.Sessions.Create(r.Context(), u.ID, true)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	s.setCookie(w, tok)
+	writeJSON(w, 201, map[string]any{"user": map[string]any{"id": u.ID, "email": u.Email}, "workspace": map[string]any{"id": ws.ID, "name": ws.Name}})
+}
+
+func (s *server) login(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Email, Password string }
+	if err := decode(r, &in); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	key := strings.ToLower(strings.TrimSpace(in.Email)) + "|" + clientIP(r)
+	if !s.Limiter.Allow(key) {
+		WriteError(w, errRateLimited, s.Logf)
+		return
+	}
+	u, hash, err := s.Store.UserByEmail(r.Context(), in.Email)
+	if err != nil {
+		// Spend the same time as a real check so response timing does not reveal
+		// whether the email has an account.
+		_, _ = auth.VerifyPassword(dummyHash, in.Password)
+		s.Limiter.Fail(key)
+		WriteError(w, errBadLogin, s.Logf)
+		return
+	}
+	if ok, err := auth.VerifyPassword(hash, in.Password); err != nil || !ok {
+		s.Limiter.Fail(key)
+		WriteError(w, errBadLogin, s.Logf)
+		return
+	}
+	tok, err := s.Sessions.Create(r.Context(), u.ID, !u.TOTPEnabled)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	s.setCookie(w, tok)
+	writeJSON(w, 200, map[string]any{"mfa_required": u.TOTPEnabled})
+}
+
+// dummyHash is a valid argon2id hash of a random value, used to equalise timing.
+var dummyHash = func() string { h, _ := auth.HashPassword("timing-equaliser-not-a-password"); return h }()
+
+func (s *server) verify2FA(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Code string }
+	if err := decode(r, &in); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	u := userFrom(r)
+	key := "2fa|" + u.ID.String()
+	if !s.Limiter.Allow(key) {
+		WriteError(w, errRateLimited, s.Logf)
+		return
+	}
+	ok, err := s.TOTP.Verify(r.Context(), u.ID, strings.TrimSpace(in.Code))
+	if err != nil && err != auth.ErrBadCode {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	if !ok {
+		s.Limiter.Fail(key)
+		WriteError(w, auth.ErrBadCode, s.Logf)
+		return
+	}
+	if err := s.Sessions.MarkMFA(r.Context(), tokenFrom(r)); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+func (s *server) logout(w http.ResponseWriter, r *http.Request) {
+	_ = s.Sessions.Delete(r.Context(), tokenFrom(r))
+	s.clearCookie(w)
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+func (s *server) me(w http.ResponseWriter, r *http.Request) {
+	u := userFrom(r)
+	ms, err := s.Store.Memberships(r.Context(), u.ID)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	wss := make([]map[string]any, 0, len(ms))
+	for _, m := range ms {
+		wss = append(wss, map[string]any{"id": m.Workspace.ID, "name": m.Workspace.Name, "role": m.Role})
+	}
+	writeJSON(w, 200, map[string]any{
+		"user":       map[string]any{"id": u.ID, "email": u.Email, "instanceAdmin": u.InstanceAdmin, "totpEnabled": u.TOTPEnabled},
+		"workspaces": wss,
+	})
+}
+
+func (s *server) begin2FA(w http.ResponseWriter, r *http.Request) {
+	u := userFrom(r)
+	if u.TOTPEnabled {
+		// Starting a new enrolment would switch the current one off; turning
+		// two-step sign-in off goes through an instance admin reset instead.
+		WriteError(w, invalid("Two-step sign-in is already on."), s.Logf)
+		return
+	}
+	url, err := s.TOTP.Begin(r.Context(), u.ID, u.Email)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"otpauthUrl": url})
+}
+
+func (s *server) confirm2FA(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Code string }
+	if err := decode(r, &in); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	if err := s.TOTP.Confirm(r.Context(), userFrom(r).ID, strings.TrimSpace(in.Code)); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true})
+}

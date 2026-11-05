@@ -145,6 +145,24 @@ func TestInvite_TokenStoredHashed(t *testing.T) {
 	}
 }
 
+func TestInviteInfo_ValidOnlyAndAccountKnown(t *testing.T) {
+	ctx := context.Background()
+	s, _, _, b := setupTwoWorkspaces(t)
+	tok, _ := s.CreateInvite(ctx, nil, b.ID, "kingsley@EXAMPLE.com", tenancy.RoleDeveloper, uuid.Nil)
+	info, err := s.InviteInfo(ctx, tok)
+	if err != nil || info.Workspace.ID != b.ID || info.Role != tenancy.RoleDeveloper || !info.HasAccount || info.Email != "kingsley@EXAMPLE.com" {
+		t.Fatalf("InviteInfo = %+v, %v", info, err)
+	}
+	newTok, _ := s.CreateInvite(ctx, nil, b.ID, "new@example.com", tenancy.RoleViewer, uuid.Nil)
+	if info, _ := s.InviteInfo(ctx, newTok); info.HasAccount {
+		t.Fatal("HasAccount true for a new email")
+	}
+	_, _, _ = s.AcceptInvite(ctx, nil, tok, "")
+	if _, err := s.InviteInfo(ctx, tok); !errors.Is(err, tenancy.ErrInviteInvalid) {
+		t.Fatalf("used invite err = %v, want ErrInviteInvalid", err)
+	}
+}
+
 func TestAcceptInvite_ExistingEmailJoinsWorkspace(t *testing.T) {
 	ctx := context.Background()
 	s, u, _, b := setupTwoWorkspaces(t)

@@ -1,0 +1,102 @@
+// Package api is the control server's JSON HTTP API, used by the dashboard
+// (and later the CLI and MCP). Routes use Go's method-aware ServeMux patterns.
+package api
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"biokpo/internal/actions"
+	"biokpo/internal/auth"
+	"biokpo/internal/tenancy"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Deps are the API's collaborators.
+type Deps struct {
+	Pool      *pgxpool.Pool
+	Store     *tenancy.Store
+	Sessions  *auth.Sessions
+	TOTP      *auth.TOTP
+	Limiter   *auth.Limiter
+	Setup     *auth.Setup
+	Actions   *actions.Registry
+	PublicURL string
+	// Secure marks session cookies Secure (true whenever the dashboard is served over HTTPS).
+	Secure bool
+	Now    func() time.Time
+	Logf   func(string, ...any)
+}
+
+type server struct{ Deps }
+
+// NewRouter registers the core routes and actions and returns the mux. Later
+// packages add their routes to the same mux.
+func NewRouter(d Deps) *http.ServeMux {
+	if d.Now == nil {
+		d.Now = time.Now
+	}
+	if d.Logf == nil {
+		d.Logf = func(string, ...any) {}
+	}
+	s := &server{d}
+	registerTenancyActions(d.Actions, d.Store, d.PublicURL)
+
+	mux := http.NewServeMux()
+	h := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, s.jsonOnly(fn)) }
+
+	h("GET /api/v1/setup/status", s.setupStatus)
+	h("POST /api/v1/setup", s.setupComplete)
+	h("POST /api/v1/auth/login", s.login)
+	h("POST /api/v1/auth/2fa", s.requireSession(true, s.verify2FA))
+	h("POST /api/v1/auth/logout", s.requireSession(true, s.logout))
+	h("GET /api/v1/me", s.requireSession(false, s.me))
+	h("POST /api/v1/me/2fa/begin", s.requireSession(false, s.begin2FA))
+	h("POST /api/v1/me/2fa/confirm", s.requireSession(false, s.confirm2FA))
+	h("GET /api/v1/invites/{token}", s.inviteInfo)
+	h("POST /api/v1/invites/accept", s.acceptInvite)
+	h("GET /api/v1/admin/workspaces", s.requireSession(false, s.requireInstanceAdmin(s.listWorkspaces)))
+	h("POST /api/v1/admin/workspaces", s.requireSession(false, s.requireInstanceAdmin(s.createWorkspace)))
+	h("POST /api/v1/workspaces/{ws}/invites", s.requireSession(false, s.requireWorkspace(s.invite)))
+	h("GET /api/v1/workspaces/{ws}/activity", s.requireSession(false, s.requireWorkspace(s.listActivity)))
+	return mux
+}
+
+// jsonOnly rejects state-changing requests whose body is not JSON. Browsers
+// cannot send a cross-site JSON body without a CORS preflight, so together
+// with SameSite cookies this blocks cross-site request forgery.
+func (s *server) jsonOnly(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.ContentLength != 0 &&
+			!strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+			WriteError(w, errContentType, s.Logf)
+			return
+		}
+		next(w, r)
+	}
+}
+
+// decode reads a JSON body of at most 1 MiB into v.
+func decode(r *http.Request, v any) error {
+	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	if err := dec.Decode(v); err != nil && err != io.EOF {
+		return invalid("The request body is not valid JSON.")
+	}
+	return nil
+}
+
+func (s *server) setCookie(w http.ResponseWriter, token string) {
+	http.SetCookie(w, &http.Cookie{
+		Name: auth.CookieName, Value: token, Path: "/", HttpOnly: true, Secure: s.Secure,
+		SameSite: http.SameSiteLaxMode, Expires: s.Now().Add(auth.SessionTTL),
+	})
+}
+
+func (s *server) clearCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{Name: auth.CookieName, Value: "", Path: "/", HttpOnly: true, Secure: s.Secure,
+		SameSite: http.SameSiteLaxMode, MaxAge: -1})
+}
