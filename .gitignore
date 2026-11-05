@@ -1,0 +1,12 @@
+# Plan-execution scratch (ledger, briefs, review packages)
+.superpowers/
+# Local dev state
+.dev/
+# Build output
+/bin/
+/dist/
+web/node_modules/
+web/dist/*
+!web/dist/.keep
+*.test
+coverage.out

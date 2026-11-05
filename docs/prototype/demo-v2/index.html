@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en" class="h-full">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Biokpo control centre (demo v2)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<!-- Throwaway prototype: CDN scripts are unpinned/unhashed on purpose. Pin + add SRI before any real use. -->
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<script src="https://unpkg.com/@phosphor-icons/web"></script>
+<style type="text/tailwindcss">
+  @custom-variant dark (&:where(.dark, .dark *));
+  @theme {
+    --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+    --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, monospace;
+    --color-accent-50: #eef3ff;
+    --color-accent-100: #dbe5ff;
+    --color-accent-200: #bccdff;
+    --color-accent-300: #93aefc;
+    --color-accent-400: #6a8af5;
+    --color-accent-500: #4a6aeb;
+    --color-accent-600: #3753d4;
+    --color-accent-700: #2d43ab;
+    --color-accent-900: #1c2966;
+  }
+</style>
+<link rel="stylesheet" href="css/app.css?v=5">
+</head>
+<body class="h-full bg-white font-sans text-[14px] text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100">
+
+<div id="app" class="flex min-h-[100dvh]">
+  <div id="nav-scrim" data-action="nav-close" class="fixed inset-0 z-30 hidden bg-zinc-950/40 lg:hidden"></div>
+  <aside id="sidebar" class="fixed inset-y-0 left-0 z-40 flex w-60 -translate-x-full flex-col border-r border-zinc-200 bg-zinc-50 transition-transform duration-200 lg:sticky lg:top-0 lg:h-[100dvh] lg:translate-x-0 dark:border-zinc-800 dark:bg-zinc-900"></aside>
+
+  <div class="flex min-w-0 flex-1 flex-col">
+    <header id="topbar" class="sticky top-0 z-20 flex h-12 items-center gap-2 border-b border-zinc-200 bg-white/90 px-3 backdrop-blur md:px-5 dark:border-zinc-800 dark:bg-zinc-950/90"></header>
+    <div id="pending-bar" class="sticky top-12 z-10"></div>
+    <main id="main" class="min-w-0 flex-1"></main>
+  </div>
+
+  <aside id="dock" class="fixed inset-y-0 right-0 z-40 flex w-full translate-x-full flex-col border-l border-zinc-200 bg-white shadow-2xl shadow-zinc-900/10 transition-transform duration-200 sm:w-[440px] dark:border-zinc-800 dark:bg-zinc-900"></aside>
+</div>
+
+<div id="overlay-root"></div>
+<div id="toasts" class="pointer-events-none fixed bottom-4 right-4 z-[70] w-[min(92vw,380px)] space-y-2"></div>
+<div id="chart-tip" class="pointer-events-none fixed z-[80] hidden rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs shadow-lg dark:border-zinc-700 dark:bg-zinc-900"></div>
+
+<script src="js/data.js?v=5"></script>
+<script src="js/ui.js?v=5"></script>
+<script src="js/shell.js?v=5"></script>
+<script src="js/views/overview.js?v=5"></script>
+<script src="js/views/ship.js?v=5"></script>
+<script src="js/views/service.js?v=5"></script>
+<script src="js/views/infra.js?v=5"></script>
+<script src="js/views/data.js?v=5"></script>
+<script src="js/views/observe.js?v=5"></script>
+<script src="js/views/assistant.js?v=5"></script>
+<script src="js/views/settings.js?v=5"></script>
+<script src="js/main.js?v=5"></script>
+</body>
+</html>

@@ -1,0 +1,43 @@
+/* Biokpo demo v2: small non-utility styles. Everything else is Tailwind utilities. */
+
+/* Default input width lives in the base layer so width utilities (w-20, w-auto...) win. */
+@layer base {
+  .inp-w { width: 100%; }
+  /* Grid children may shrink below their content, so wide tables scroll instead of widening the page. */
+  .grid > * { min-width: 0; }
+}
+
+.scroll-thin::-webkit-scrollbar { width: 8px; height: 8px; }
+.scroll-thin::-webkit-scrollbar-thumb { background: rgb(113 113 122 / .35); border-radius: 8px; }
+.scroll-thin { scrollbar-width: thin; }
+
+/* Guidance hints ("what this means") can be switched off by experienced users. */
+body.no-hints .hint { display: none !important; }
+
+/* Chart hover line */
+.chart-line { position: absolute; top: 0; bottom: 0; width: 1px; background: rgb(113 113 122 / .45); pointer-events: none; display: none; }
+
+/* Log viewer ANSI-like tones */
+.log-err { color: #fda4af; }
+.log-warn { color: #fcd34d; }
+.log-info { color: #d4d4d8; }
+.log-debug { color: #a1a1aa; }
+.log-ok { color: #86efac; }
+.log-dim { color: #71717a; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .fade-in { animation: fadeIn .25s cubic-bezier(.16,1,.3,1) both; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  .pulse-dot { animation: pulseDot 1.6s ease-in-out infinite; }
+  @keyframes pulseDot { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+  .typing span { animation: blink 1.2s infinite both; }
+  .typing span:nth-child(2) { animation-delay: .2s; }
+  .typing span:nth-child(3) { animation-delay: .4s; }
+  @keyframes blink { 0%, 80%, 100% { opacity: .2; } 40% { opacity: 1; } }
+  .progress-indeterminate { position: relative; overflow: hidden; }
+  .progress-indeterminate::after { content: ""; position: absolute; inset: 0; width: 40%; background: currentColor; border-radius: inherit; animation: slide 1.4s ease-in-out infinite; }
+  @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+}
+
+/* Uptime bars */
+.uptime-bar { flex: 1 1 0; min-width: 2px; height: 22px; border-radius: 2px; }
