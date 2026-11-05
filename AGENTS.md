@@ -1,0 +1,77 @@
+# AGENTS.md
+
+The guide for everyone, people and AI coding agents, who works on this repository. Read it before your first change.
+
+## What this is
+**Biokpo** is a self-hosted, AI-native deployment platform and control centre. It runs apps and databases on your own servers, backs them up, watches them, and explains everything in plain words.
+
+It is a product for anyone, not built around one person's sites.
+- Full design: `docs/superpowers/specs/2026-11-05-biokpo-platform-design.md`.
+- Clickable prototype (the UI reference): `docs/prototype/demo-v2/index.html`.
+
+**It is not** a GitHub Actions clone, a Kubernetes platform, a mail host, or a simplified toy. "Easy to understand" means **full depth, explained**, never hidden features.
+
+## Architecture in one minute
+- `cmd/brain`: the **control server**. Dashboard, JSON API, helper port and scheduler, in one Go binary.
+- `cmd/agent`: the **helper** on each server. It joins with a single-use code, then keeps an outbound, mutually authenticated connection.
+- `proto/`: messages between brain and helper.
+- `internal/actions`: the **only write path**. Every change a person, the assistant or MCP can make is an action with a minimum role, a risk tier and an Activity record.
+- `internal/*`: one package per responsibility (tenancy, auth, pki, fleet, servers, metrics, api, agent, install).
+- `web/`: the React dashboard, embedded into the brain binary.
+- `docs/decisions/`: decision records. Add one whenever you deviate from the design.
+
+## Glossary (binding for UI copy and API names)
+| Word | Meaning |
+|---|---|
+| Workspace | Private top-level space: members, servers, projects, backups. Nothing is visible across workspaces. |
+| Project | Services that work together. |
+| Environment | A copy of a project's services: production, staging, `pr-142`. |
+| Service | Anything that runs. Kinds: **app** and **database**. |
+| Server | A machine services run on. |
+| Helper | The small program on each server (package `agent`). |
+| Control server | The machine running Biokpo itself. |
+| Deployment | One release of a service. |
+| Activity | The audit log of every change. |
+
+Never say "agent", "node" or "container" in the default UI.
+
+## Message style
+Applies to every error, alert, empty state and confirmation:
+1. What happened.
+2. Does it matter.
+3. What to do.
+4. Optionally, a technical detail line, shown smaller.
+
+Further rules:
+- Name the thing.
+- Never blame the user.
+- Say what is *not* lost.
+- Give numbers meaning ("81% full, about 21 days left").
+- No em dashes in UI copy.
+
+## Hard rules
+- **One write path.** State changes go through `actions.Registry.Execute`. Handlers never write tables directly. Exempt: sessions, helper hello and metrics ingest, and the two bootstrap paths (first-time setup and helper join), which still write Activity.
+- **Workspace scoping.** Every query on a workspace-owned table filters by `workspace_id`. Cross-workspace access returns *not found*.
+- **Secrets.**
+  - Never logged, never returned after creation, never sent to an AI model.
+  - Passwords use argon2id.
+  - Tokens and codes are stored as SHA-256 hashes.
+  - The TOTP secret and the CA key are sealed with the master key.
+- **Never** use `InsecureSkipVerify` outside tests. CI enforces this.
+- **Never put safety behind a paywall.** Monitoring, logs, backups, alerts and restore are core features.
+- **Comments.** Every file starts with a header comment saying what it is for. Every exported Go identifier and every TS export has a doc comment. Comments explain *why*.
+- **Tests first.** Write the failing test, watch it fail, then make it pass.
+- **Dependencies.** Add with `@latest`; never pin a version from memory.
+- **Commits.** Use Conventional Commits.
+
+## Commands
+The task runner is cross-platform Go, so it works on Windows without make: `go run ./tools/task <target>`. On Linux and macOS, `make <target>` does the same.
+
+| Target | What it does |
+|---|---|
+| `test` | `go test ./...`. Docker must be running: tests start PostgreSQL 18 in a container. |
+| `lint` | golangci-lint. Install with `go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest`. |
+| `build` | Builds the dashboard (when present) and both binaries into `bin/`. |
+| `dev-db` | Starts PostgreSQL 18 for development (`deploy/dev/compose.yml`). |
+| `dev` | Runs the control server locally (added in a later task). |
+| `dev-agent` | Runs a local helper (added in a later task). |

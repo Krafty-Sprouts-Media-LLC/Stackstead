@@ -1,0 +1,15 @@
+# Lint rules. revive "exported" enforces doc comments on exported identifiers (AGENTS.md).
+version: "2"
+linters:
+  enable:
+    - govet
+    - errcheck
+    - staticcheck
+    - revive
+  settings:
+    revive:
+      rules:
+        - name: exported
+formatters:
+  enable:
+    - gofmt
