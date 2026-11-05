@@ -4,6 +4,7 @@ package auth
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"time"
 
@@ -44,7 +45,7 @@ func (t *TOTP) Begin(ctx context.Context, userID uuid.UUID, email string) (strin
 		return "", err
 	}
 	if _, err := t.pool.Exec(ctx,
-		`update users set totp_secret_sealed = $2, totp_enabled = false where id = $1`, userID, sealed); err != nil {
+		`update users set totp_secret_sealed = $2, totp_enabled = false, totp_last_step = null where id = $1`, userID, sealed); err != nil {
 		return "", err
 	}
 	return key.URL(), nil
@@ -68,6 +69,12 @@ func (t *TOTP) Verify(ctx context.Context, userID uuid.UUID, code string) (bool,
 	return t.check(ctx, userID, code)
 }
 
+var codeOpts = totp.ValidateOpts{Period: 30, Digits: otp.DigitsSix, Algorithm: otp.AlgorithmSHA1}
+
+// check accepts a code from the current 30-second step or one step either
+// side, and only if that step is later than the last one this person used, so
+// a code can never be used twice. The step is recorded with a conditional
+// update, which also makes two simultaneous uses of one code fail.
 func (t *TOTP) check(ctx context.Context, userID uuid.UUID, code string) (bool, error) {
 	var sealed []byte
 	if err := t.pool.QueryRow(ctx, `select totp_secret_sealed from users where id = $1`, userID).Scan(&sealed); err != nil {
@@ -80,7 +87,23 @@ func (t *TOTP) check(ctx context.Context, userID uuid.UUID, code string) (bool, 
 	if err != nil {
 		return false, err
 	}
-	return totp.ValidateCustom(code, string(secret), time.Now(), totp.ValidateOpts{
-		Period: 30, Skew: 1, Digits: otp.DigitsSix, Algorithm: otp.AlgorithmSHA1,
-	})
+	now := time.Now()
+	current := now.Unix() / 30
+	for _, step := range []int64{current - 1, current, current + 1} {
+		want, err := totp.GenerateCodeCustom(string(secret), time.Unix(step*30, 0), codeOpts)
+		if err != nil {
+			return false, err
+		}
+		if subtle.ConstantTimeCompare([]byte(want), []byte(code)) != 1 {
+			continue
+		}
+		tag, err := t.pool.Exec(ctx,
+			`update users set totp_last_step = $2 where id = $1 and (totp_last_step is null or totp_last_step < $2)`,
+			userID, step)
+		if err != nil {
+			return false, err
+		}
+		return tag.RowsAffected() == 1, nil
+	}
+	return false, nil
 }

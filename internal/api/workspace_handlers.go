@@ -77,6 +77,12 @@ func registerTenancyActions(reg *actions.Registry, store *tenancy.Store, publicU
 			if !strings.Contains(in.Email, "@") {
 				return actions.Result{}, invalid("Enter a valid email address.")
 			}
+			// Invites only add people; they never change an existing member's role.
+			if member, err := store.IsMemberEmail(ctx, tx, c.WorkspaceID, in.Email); err != nil {
+				return actions.Result{}, err
+			} else if member {
+				return actions.Result{}, invalid(strings.TrimSpace(in.Email) + " is already in this workspace. Change their role in Settings, Members instead.")
+			}
 			tok, err := store.CreateInvite(ctx, tx, c.WorkspaceID, in.Email, in.Role, c.Actor.UserID)
 			if err != nil {
 				return actions.Result{}, err
@@ -153,7 +159,7 @@ func (s *server) acceptInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hash := ""
-	if !info.HasAccount {
+	if !info.HasAccount || in.Password != "" {
 		if err := auth.ValidatePassword(in.Password); err != nil {
 			WriteError(w, err, s.Logf)
 			return
@@ -163,16 +169,33 @@ func (s *server) acceptInvite(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	signedInAs := s.optionalUser(r)
+
 	tx, err := s.Pool.Begin(r.Context())
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
 	}
 	defer func() { _ = tx.Rollback(r.Context()) }()
-	u, ws, err := s.Store.AcceptInvite(r.Context(), tx, in.Token, hash)
+	u, ws, created, err := s.Store.AcceptInvite(r.Context(), tx, in.Token, hash)
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
+	}
+	// An invite for an existing account may only be accepted by that person,
+	// signed in. The decision uses what AcceptInvite found inside the
+	// transaction, not the earlier InviteInfo, so a race cannot slip past it.
+	if !created {
+		switch {
+		case signedInAs == nil:
+			WriteError(w, &Error{Status: 401, Code: "unauthenticated",
+				Message: "This invite is for " + u.Email + ". Sign in as that person, then open the link again."}, s.Logf)
+			return
+		case signedInAs.ID != u.ID:
+			WriteError(w, &Error{Status: 403, Code: "forbidden",
+				Message: "This invite is for " + u.Email + ", but you are signed in as " + signedInAs.Email + ". Sign out, then sign in as " + u.Email + "."}, s.Logf)
+			return
+		}
 	}
 	if err := activity.Insert(r.Context(), tx, activity.Entry{
 		WorkspaceID: &ws.ID, ActorKind: string(actions.ActorPerson), ActorID: &u.ID, ActorLabel: u.Email,
@@ -186,7 +209,7 @@ func (s *server) acceptInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	signedIn := false
-	if !info.HasAccount {
+	if created {
 		tok, err := s.Sessions.Create(r.Context(), u.ID, true)
 		if err != nil {
 			WriteError(w, err, s.Logf)

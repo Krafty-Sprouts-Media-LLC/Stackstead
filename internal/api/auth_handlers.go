@@ -52,7 +52,7 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := strings.ToLower(strings.TrimSpace(in.Email)) + "|" + clientIP(r)
-	if !s.Limiter.Allow(key) {
+	if !s.Limiter.Attempt(key) {
 		WriteError(w, errRateLimited, s.Logf)
 		return
 	}
@@ -61,15 +61,14 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		// Spend the same time as a real check so response timing does not reveal
 		// whether the email has an account.
 		_, _ = auth.VerifyPassword(dummyHash, in.Password)
-		s.Limiter.Fail(key)
 		WriteError(w, errBadLogin, s.Logf)
 		return
 	}
 	if ok, err := auth.VerifyPassword(hash, in.Password); err != nil || !ok {
-		s.Limiter.Fail(key)
 		WriteError(w, errBadLogin, s.Logf)
 		return
 	}
+	s.Limiter.Reset(key)
 	tok, err := s.Sessions.Create(r.Context(), u.ID, !u.TOTPEnabled)
 	if err != nil {
 		WriteError(w, err, s.Logf)
@@ -90,7 +89,7 @@ func (s *server) verify2FA(w http.ResponseWriter, r *http.Request) {
 	}
 	u := userFrom(r)
 	key := "2fa|" + u.ID.String()
-	if !s.Limiter.Allow(key) {
+	if !s.Limiter.Attempt(key) {
 		WriteError(w, errRateLimited, s.Logf)
 		return
 	}
@@ -100,10 +99,10 @@ func (s *server) verify2FA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok {
-		s.Limiter.Fail(key)
 		WriteError(w, auth.ErrBadCode, s.Logf)
 		return
 	}
+	s.Limiter.Reset(key)
 	if err := s.Sessions.MarkMFA(r.Context(), tokenFrom(r)); err != nil {
 		WriteError(w, err, s.Logf)
 		return

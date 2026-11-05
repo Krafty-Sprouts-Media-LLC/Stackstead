@@ -64,4 +64,8 @@ var (
 	ErrNotMember     = errors.New("not a member of this workspace")
 	ErrEmailTaken    = errors.New("an account with this email already exists")
 	ErrInviteInvalid = errors.New("this invite link was already used or has expired")
+	// ErrAlreadyMember: invites never change an existing member's role.
+	ErrAlreadyMember = errors.New("already a member of this workspace")
+	// ErrPasswordRequired: a new account needs a password.
+	ErrPasswordRequired = errors.New("a new account needs a password")
 )

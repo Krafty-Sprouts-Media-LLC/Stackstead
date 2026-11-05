@@ -27,6 +27,24 @@ func tokenFrom(r *http.Request) string        { return r.Context().Value(keyToke
 func actorFrom(r *http.Request) actions.Actor { return r.Context().Value(keyActor).(actions.Actor) }
 func workspaceFrom(r *http.Request) uuid.UUID { return r.Context().Value(keyWorkspace).(uuid.UUID) }
 
+// optionalUser returns the fully signed-in person (2FA done), or nil, for routes
+// that work both signed in and signed out.
+func (s *server) optionalUser(r *http.Request) *tenancy.User {
+	c, err := r.Cookie(auth.CookieName)
+	if err != nil || c.Value == "" {
+		return nil
+	}
+	sess, err := s.Sessions.Lookup(r.Context(), c.Value)
+	if err != nil || !sess.MFAPassed {
+		return nil
+	}
+	u, err := s.Store.UserByID(r.Context(), sess.UserID)
+	if err != nil {
+		return nil
+	}
+	return &u
+}
+
 // requireSession loads the signed-in person. allowPendingMFA lets a session
 // that still owes its 2FA code reach the routes that finish or end sign-in.
 func (s *server) requireSession(allowPendingMFA bool, next http.HandlerFunc) http.HandlerFunc {

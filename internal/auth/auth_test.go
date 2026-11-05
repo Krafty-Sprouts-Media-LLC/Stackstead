@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -122,9 +123,6 @@ func TestTOTP_BeginConfirmVerify(t *testing.T) {
 	if !enabled {
 		t.Fatal("totp_enabled not set")
 	}
-	if ok, err := tt.Verify(ctx, u.ID, code); !ok || err != nil {
-		t.Fatalf("verify = %v, %v", ok, err)
-	}
 	if ok, _ := tt.Verify(ctx, u.ID, "123456"); ok && code != "123456" {
 		t.Fatal("wrong code verified")
 	}
@@ -156,25 +154,76 @@ func secretFromURL(t *testing.T, u string) string {
 	return s
 }
 
-func TestLimiter_FiveFailuresBlocksThenWindowResets(t *testing.T) {
+func TestLimiter_FiveAttemptsBlocksThenWindowResets(t *testing.T) {
+	var mu sync.Mutex
 	now := time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC)
-	l := auth.NewLimiter(5, 15*time.Minute, func() time.Time { return now })
+	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	l := auth.NewLimiter(5, 15*time.Minute, clock)
 	key := "k@example.com|1.2.3.4"
 	for i := 0; i < 5; i++ {
-		if !l.Allow(key) {
-			t.Fatalf("blocked after %d failures", i)
+		if !l.Attempt(key) {
+			t.Fatalf("blocked after %d attempts", i)
 		}
-		l.Fail(key)
 	}
-	if l.Allow(key) {
+	if l.Attempt(key) {
 		t.Fatal("6th attempt allowed")
 	}
-	if !l.Allow("other@example.com|1.2.3.4") {
+	if !l.Attempt("other@example.com|1.2.3.4") {
 		t.Fatal("another email was blocked")
 	}
+	mu.Lock()
 	now = now.Add(15*time.Minute + time.Second)
-	if !l.Allow(key) {
+	mu.Unlock()
+	if !l.Attempt(key) {
 		t.Fatal("still blocked after the window")
+	}
+}
+
+func TestLimiter_AttemptReservesAtomically(t *testing.T) {
+	l := auth.NewLimiter(5, 15*time.Minute, time.Now)
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	allowed := 0
+	for i := 0; i < 50; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if l.Attempt("2fa|u") {
+				mu.Lock()
+				allowed++
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	if allowed != 5 {
+		t.Fatalf("%d concurrent attempts allowed, want exactly 5", allowed)
+	}
+}
+
+func TestLimiter_ResetClearsAfterSuccess(t *testing.T) {
+	l := auth.NewLimiter(2, time.Minute, time.Now)
+	l.Attempt("k")
+	l.Attempt("k")
+	l.Reset("k")
+	if !l.Attempt("k") {
+		t.Fatal("still blocked after Reset")
+	}
+}
+
+func TestTOTP_CodeCannotBeReused(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	box, _ := secrets.LoadOrCreateKey(filepath.Join(t.TempDir(), "k"))
+	u, _ := tenancy.NewStore(pool).CreateUser(ctx, pool, "k@example.com", "h", false)
+	tt := auth.NewTOTP(box, pool)
+	url, _ := tt.Begin(ctx, u.ID, u.Email)
+	code, _ := totp.GenerateCode(secretFromURL(t, url), time.Now())
+	if err := tt.Confirm(ctx, u.ID, code); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := tt.Verify(ctx, u.ID, code); ok {
+		t.Fatal("the code used to confirm was accepted again")
 	}
 }
 

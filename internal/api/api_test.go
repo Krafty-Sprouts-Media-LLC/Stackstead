@@ -189,7 +189,9 @@ func TestLogin_With2FARequiresCode(t *testing.T) {
 	if i := strings.IndexByte(secret, '&'); i >= 0 {
 		secret = secret[:i]
 	}
-	now, _ := totp.GenerateCode(secret, time.Now())
+	// Enrol with the previous 30-second window, so the current window is still
+	// unused for the sign-in below (codes cannot be used twice).
+	now, _ := totp.GenerateCode(secret, time.Now().Add(-30*time.Second))
 	if code, out := e.do(c, "POST", "/api/v1/me/2fa/confirm", map[string]any{"code": now}); code != 200 {
 		t.Fatalf("confirm = %d %v", code, out)
 	}
@@ -342,5 +344,72 @@ func TestErrors_InternalHidesDetail(t *testing.T) {
 	}
 	if strings.Contains(rec.Body.String(), "secret") {
 		t.Fatal("internal error leaked its cause")
+	}
+}
+
+// inviteToken pulls the token out of an invite URL.
+func inviteToken(out map[string]any) string {
+	u := out["inviteUrl"].(string)
+	return u[strings.LastIndex(u, "/")+1:]
+}
+
+func TestInvite_ExistingAccountMustBeSignedInAsInvitee(t *testing.T) {
+	e := newEnv(t)
+	kingsley, _ := e.admin()
+	_, out := e.do(kingsley, "POST", "/api/v1/admin/workspaces", map[string]any{"name": "Okafor Bakeries", "ownerEmail": "chidi@okafor.example"})
+	chidi := e.client()
+	_, acc := e.do(chidi, "POST", "/api/v1/invites/accept", map[string]any{"token": inviteToken(out), "password": "chidi long password"})
+	okID := acc["workspace"].(map[string]any)["id"].(string)
+
+	_, inv := e.do(chidi, "POST", "/api/v1/workspaces/"+okID+"/invites", map[string]any{"email": "K@example.com", "role": "viewer"})
+	tok := inviteToken(inv)
+
+	if code, out := e.do(e.client(), "POST", "/api/v1/invites/accept", map[string]any{"token": tok}); code != 401 {
+		t.Fatalf("anonymous accept for existing account = %d %v, want 401", code, out)
+	}
+	if code, out := e.do(chidi, "POST", "/api/v1/invites/accept", map[string]any{"token": tok}); code != 403 {
+		t.Fatalf("someone else accepting = %d %v, want 403", code, out)
+	}
+	if code, out := e.do(kingsley, "POST", "/api/v1/invites/accept", map[string]any{"token": tok}); code != 200 || out["signedIn"] != false {
+		t.Fatalf("invitee accepting = %d %v", code, out)
+	}
+	_, me := e.do(kingsley, "GET", "/api/v1/me", nil)
+	if n := len(me["workspaces"].([]any)); n != 2 {
+		t.Fatalf("kingsley now in %d workspaces, want 2", n)
+	}
+}
+
+func TestInvite_RefusesExistingMember(t *testing.T) {
+	e := newEnv(t)
+	owner, ws := e.admin()
+	code, out := e.do(owner, "POST", "/api/v1/workspaces/"+ws+"/invites", map[string]any{"email": "K@EXAMPLE.com", "role": "viewer"})
+	if code != 422 || !strings.Contains(errMessage(out), "already in this workspace") {
+		t.Fatalf("inviting an existing member = %d %v", code, out)
+	}
+}
+
+func TestLogin_2FACodeCannotBeReplayed(t *testing.T) {
+	e := newEnv(t)
+	c, _ := e.admin()
+	_, out := e.do(c, "POST", "/api/v1/me/2fa/begin", map[string]any{})
+	url := out["otpauthUrl"].(string)
+	secret := url[strings.Index(url, "secret=")+7:]
+	if i := strings.IndexByte(secret, '&'); i >= 0 {
+		secret = secret[:i]
+	}
+	confirmCode, _ := totp.GenerateCode(secret, time.Now().Add(-30*time.Second))
+	if code, out := e.do(c, "POST", "/api/v1/me/2fa/confirm", map[string]any{"code": confirmCode}); code != 200 {
+		t.Fatalf("confirm = %d %v", code, out)
+	}
+	code, _ := totp.GenerateCode(secret, time.Now())
+	first, second := e.client(), e.client()
+	for _, cl := range []*http.Client{first, second} {
+		e.do(cl, "POST", "/api/v1/auth/login", map[string]any{"email": "k@example.com", "password": "a long password"})
+	}
+	if st, out := e.do(first, "POST", "/api/v1/auth/2fa", map[string]any{"code": code}); st != 200 {
+		t.Fatalf("first use = %d %v", st, out)
+	}
+	if st, out := e.do(second, "POST", "/api/v1/auth/2fa", map[string]any{"code": code}); st != 422 {
+		t.Fatalf("replayed code = %d %v, want 422", st, out)
 	}
 }

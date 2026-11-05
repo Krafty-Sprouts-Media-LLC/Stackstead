@@ -109,14 +109,14 @@ func TestInvite_SingleUseAndExpiry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	u, w, err := s.AcceptInvite(ctx, pool, token, "hashed")
-	if err != nil || w.ID != ws.ID || u.Email != "chidi@okafor.example" {
+	u, w, created, err := s.AcceptInvite(ctx, pool, token, "hashed")
+	if err != nil || !created || w.ID != ws.ID || u.Email != "chidi@okafor.example" {
 		t.Fatalf("first accept = %+v, %+v, %v", u, w, err)
 	}
 	if m, err := s.Membership(ctx, ws.ID, u.ID); err != nil || m.Role != tenancy.RoleViewer {
 		t.Fatalf("membership after accept = %+v, %v", m, err)
 	}
-	if _, _, err := s.AcceptInvite(ctx, pool, token, "hashed"); !errors.Is(err, tenancy.ErrInviteInvalid) {
+	if _, _, _, err := s.AcceptInvite(ctx, pool, token, "hashed"); !errors.Is(err, tenancy.ErrInviteInvalid) {
 		t.Fatalf("second accept err = %v, want ErrInviteInvalid", err)
 	}
 
@@ -124,10 +124,10 @@ func TestInvite_SingleUseAndExpiry(t *testing.T) {
 	if _, err := pool.Exec(ctx, "update invites set expires_at = now() - interval '1 minute' where email = 'late@okafor.example'"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.AcceptInvite(ctx, pool, expired, "hashed"); !errors.Is(err, tenancy.ErrInviteInvalid) {
+	if _, _, _, err := s.AcceptInvite(ctx, pool, expired, "hashed"); !errors.Is(err, tenancy.ErrInviteInvalid) {
 		t.Fatalf("expired accept err = %v, want ErrInviteInvalid", err)
 	}
-	if _, _, err := s.AcceptInvite(ctx, pool, "not-a-token", "hashed"); !errors.Is(err, tenancy.ErrInviteInvalid) {
+	if _, _, _, err := s.AcceptInvite(ctx, pool, "not-a-token", "hashed"); !errors.Is(err, tenancy.ErrInviteInvalid) {
 		t.Fatalf("unknown token err = %v, want ErrInviteInvalid", err)
 	}
 }
@@ -157,7 +157,7 @@ func TestInviteInfo_ValidOnlyAndAccountKnown(t *testing.T) {
 	if info, _ := s.InviteInfo(ctx, newTok); info.HasAccount {
 		t.Fatal("HasAccount true for a new email")
 	}
-	_, _, _ = s.AcceptInvite(ctx, nil, tok, "")
+	_, _, _, _ = s.AcceptInvite(ctx, nil, tok, "")
 	if _, err := s.InviteInfo(ctx, tok); !errors.Is(err, tenancy.ErrInviteInvalid) {
 		t.Fatalf("used invite err = %v, want ErrInviteInvalid", err)
 	}
@@ -170,8 +170,8 @@ func TestAcceptInvite_ExistingEmailJoinsWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, w, err := s.AcceptInvite(ctx, nil, token, "ignored-new-hash")
-	if err != nil || got.ID != u.ID || w.ID != b.ID {
+	got, w, created, err := s.AcceptInvite(ctx, nil, token, "ignored-new-hash")
+	if err != nil || created || got.ID != u.ID || w.ID != b.ID {
 		t.Fatalf("accept = %+v, %+v, %v", got, w, err)
 	}
 	_, hash, _ := s.UserByEmail(ctx, "kingsley@example.com")
@@ -180,5 +180,43 @@ func TestAcceptInvite_ExistingEmailJoinsWorkspace(t *testing.T) {
 	}
 	if m, err := s.Membership(ctx, b.ID, u.ID); err != nil || m.Role != tenancy.RoleAdmin {
 		t.Fatalf("membership = %+v, %v", m, err)
+	}
+}
+
+func TestAcceptInvite_NeverChangesExistingMembership(t *testing.T) {
+	ctx := context.Background()
+	s, u, a, _ := setupTwoWorkspaces(t)
+	tok, err := s.CreateInvite(ctx, nil, a.ID, "kingsley@example.com", tenancy.RoleViewer, uuid.Nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := s.AcceptInvite(ctx, nil, tok, ""); !errors.Is(err, tenancy.ErrAlreadyMember) {
+		t.Fatalf("err = %v, want ErrAlreadyMember", err)
+	}
+	if m, _ := s.Membership(ctx, a.ID, u.ID); m.Role != tenancy.RoleOwner {
+		t.Fatalf("role changed to %s by an invite", m.Role)
+	}
+}
+
+func TestAcceptInvite_NewAccountNeedsPasswordHash(t *testing.T) {
+	ctx := context.Background()
+	s, _, a, _ := setupTwoWorkspaces(t)
+	tok, _ := s.CreateInvite(ctx, nil, a.ID, "new@example.com", tenancy.RoleViewer, uuid.Nil)
+	if _, _, _, err := s.AcceptInvite(ctx, nil, tok, ""); !errors.Is(err, tenancy.ErrPasswordRequired) {
+		t.Fatalf("err = %v, want ErrPasswordRequired", err)
+	}
+	if _, err := s.InviteInfo(ctx, tok); err != nil {
+		t.Fatalf("invite was consumed by a failed accept: %v", err)
+	}
+}
+
+func TestIsMemberEmail(t *testing.T) {
+	ctx := context.Background()
+	s, _, a, b := setupTwoWorkspaces(t)
+	if ok, err := s.IsMemberEmail(ctx, nil, a.ID, "KINGSLEY@example.com"); err != nil || !ok {
+		t.Fatalf("member of a = %v, %v", ok, err)
+	}
+	if ok, _ := s.IsMemberEmail(ctx, nil, b.ID, "kingsley@example.com"); ok {
+		t.Fatal("reported member of b")
 	}
 }

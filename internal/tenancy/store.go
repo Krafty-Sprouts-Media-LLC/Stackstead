@@ -211,39 +211,78 @@ func (s *Store) InviteInfo(ctx context.Context, token string) (InviteInfo, error
 	return x, err
 }
 
-// AcceptInvite uses an invite once. A new account is created with passwordHash;
-// if the email already has an account, it simply joins and passwordHash is ignored.
-func (s *Store) AcceptInvite(ctx context.Context, q db.Querier, token, passwordHash string) (User, Workspace, error) {
+// IsMemberEmail reports whether the person with this email (any letter case)
+// already belongs to the workspace.
+func (s *Store) IsMemberEmail(ctx context.Context, q db.Querier, wsID uuid.UUID, email string) (bool, error) {
+	var ok bool
+	err := s.q(q).QueryRow(ctx,
+		`select exists (select 1 from memberships m join users u on u.id = m.user_id
+		 where m.workspace_id = $1 and lower(u.email) = lower($2))`, wsID, strings.TrimSpace(email)).Scan(&ok)
+	return ok, err
+}
+
+// AcceptInvite uses an invite once and reports whether it created a new account.
+//
+// Safety rules: an invite never changes an existing membership (that is
+// ErrAlreadyMember, and the invite stays unused); a new account is only created
+// with a password hash (ErrPasswordRequired otherwise). Callers must check that
+// an existing account is the one accepting (the API requires a matching session
+// when created is false). Run it inside a transaction so the checks and the
+// membership commit together.
+func (s *Store) AcceptInvite(ctx context.Context, q db.Querier, token, passwordHash string) (User, Workspace, bool, error) {
 	qq := s.q(q)
 	var wsID uuid.UUID
 	var email, role string
 	err := qq.QueryRow(ctx,
-		`update invites set accepted_at = now()
+		`select workspace_id, email, role from invites
 		 where token_hash = $1 and accepted_at is null and expires_at > now()
-		 returning workspace_id, email, role`, HashToken(token)).Scan(&wsID, &email, &role)
+		 for update`, HashToken(token)).Scan(&wsID, &email, &role)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return User{}, Workspace{}, ErrInviteInvalid
+		return User{}, Workspace{}, false, ErrInviteInvalid
 	}
 	if err != nil {
-		return User{}, Workspace{}, err
+		return User{}, Workspace{}, false, err
 	}
+
 	var u User
+	created := false
 	err = qq.QueryRow(ctx,
 		`select id, email, totp_enabled, is_instance_admin from users where lower(email) = lower($1)`, email).
 		Scan(&u.ID, &u.Email, &u.TOTPEnabled, &u.InstanceAdmin)
-	if errors.Is(err, pgx.ErrNoRows) {
-		if u, err = s.CreateUser(ctx, qq, email, passwordHash, false); err != nil {
-			return User{}, Workspace{}, err
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		if passwordHash == "" {
+			return User{}, Workspace{}, false, ErrPasswordRequired
 		}
-	} else if err != nil {
-		return User{}, Workspace{}, err
+		if u, err = s.CreateUser(ctx, qq, email, passwordHash, false); err != nil {
+			return User{}, Workspace{}, false, err
+		}
+		created = true
+	case err != nil:
+		return User{}, Workspace{}, false, err
+	default:
+		if member, err := s.IsMemberEmail(ctx, qq, wsID, email); err != nil {
+			return User{}, Workspace{}, false, err
+		} else if member {
+			return User{}, Workspace{}, false, ErrAlreadyMember
+		}
 	}
-	if err := s.AddMember(ctx, qq, wsID, u.ID, Role(role)); err != nil {
-		return User{}, Workspace{}, err
+
+	tag, err := qq.Exec(ctx,
+		`insert into memberships (workspace_id, user_id, role) values ($1, $2, $3) on conflict do nothing`,
+		wsID, u.ID, role)
+	if err != nil {
+		return User{}, Workspace{}, false, err
+	}
+	if tag.RowsAffected() != 1 {
+		return User{}, Workspace{}, false, ErrAlreadyMember
+	}
+	if _, err := qq.Exec(ctx, `update invites set accepted_at = now() where token_hash = $1`, HashToken(token)); err != nil {
+		return User{}, Workspace{}, false, err
 	}
 	var w Workspace
 	if err := qq.QueryRow(ctx, `select id, name from workspaces where id = $1`, wsID).Scan(&w.ID, &w.Name); err != nil {
-		return User{}, Workspace{}, err
+		return User{}, Workspace{}, false, err
 	}
-	return u, w, nil
+	return u, w, created, nil
 }
