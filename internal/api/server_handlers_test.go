@@ -1,0 +1,144 @@
+// Tests for the servers API: listing with status, metrics ranges, and server actions.
+package api_test
+
+import (
+	"context"
+	"net/http/httptest"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"biokpo/internal/actions"
+	"biokpo/internal/api"
+	"biokpo/internal/metrics"
+	"biokpo/internal/pki"
+	"biokpo/internal/secrets"
+	"biokpo/internal/servers"
+	"biokpo/proto"
+
+	"github.com/google/uuid"
+)
+
+// newServerEnv is newEnv plus the servers API and actions.
+func newServerEnv(t *testing.T) *env {
+	t.Helper()
+	e := newEnv(t)
+	e.srv.Close()
+	box, _ := secrets.LoadOrCreateKey(filepath.Join(t.TempDir(), "m"))
+	ca, err := pki.LoadOrCreateCA(context.Background(), e.deps.Pool, box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.deps.Servers = servers.NewStore(e.deps.Pool)
+	e.deps.Actions = actions.NewRegistry(e.deps.Pool) // NewRouter registers the workspace actions again
+	servers.RegisterActions(e.deps.Actions, servers.ActionDeps{Store: e.deps.Servers, CA: ca, PublicURL: e.deps.PublicURL, HelperPublicURL: "https://control.example.com:7443"})
+	e.srv = httptest.NewServer(api.NewRouter(e.deps))
+	t.Cleanup(e.srv.Close)
+	return e
+}
+
+func (e *env) addServer(t *testing.T, ws, name string, lastSeen *time.Time) uuid.UUID {
+	t.Helper()
+	id := uuid.Must(uuid.NewV7())
+	if _, err := e.deps.Pool.Exec(context.Background(),
+		`insert into servers (id, workspace_id, name, cpu_count, mem_total_bytes, disk_total_bytes, last_seen_at, cert_serial)
+		 values ($1, $2, $3, 4, 8589934592, 171798691840, $4, 'ab')`, id, uuid.MustParse(ws), name, lastSeen); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestServerAPI_ListIncludesStatusSentence(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	seen := time.Now().Add(-3 * time.Second)
+	id := e.addServer(t, ws, "edge-01", &seen)
+	_ = metrics.Insert(context.Background(), e.deps.Pool, id, proto.Metrics{At: time.Now(), CPUPct: 42, MemUsedBytes: 4 << 30, DiskUsedBytes: 100 << 30})
+	e.addServer(t, ws, "new-01", nil)
+	code, out := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/servers", nil)
+	if code != 200 {
+		t.Fatalf("list = %d %v", code, out)
+	}
+	items := out["servers"].([]any)
+	if len(items) != 2 {
+		t.Fatalf("servers = %v", items)
+	}
+	first := items[0].(map[string]any) // ordered by name: edge-01 first
+	if first["status"] != "online" || first["statusSentence"] == "" || first["latest"].(map[string]any)["cpuPct"] != 42.0 {
+		t.Fatalf("edge-01 = %v", first)
+	}
+	if second := items[1].(map[string]any); second["status"] != "waiting" || second["latest"] != nil {
+		t.Fatalf("new-01 = %v", second)
+	}
+}
+
+func TestServerAPI_OtherWorkspace404(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	id := e.addServer(t, ws, "edge-01", nil)
+	_, out := e.do(owner, "POST", "/api/v1/admin/workspaces", map[string]any{"name": "Okafor Bakeries", "ownerEmail": "chidi@okafor.example"})
+	chidi := e.client()
+	_, acc := e.do(chidi, "POST", "/api/v1/invites/accept", map[string]any{"token": inviteToken(out), "password": "chidi long password"})
+	okWS := acc["workspace"].(map[string]any)["id"].(string)
+	for _, path := range []string{
+		"/api/v1/workspaces/" + okWS + "/servers/" + id.String(),
+		"/api/v1/workspaces/" + okWS + "/servers/" + id.String() + "/metrics?range=1h",
+	} {
+		if code, out := e.do(chidi, "GET", path, nil); code != 404 {
+			t.Fatalf("%s = %d %v, want 404", path, code, out)
+		}
+	}
+	if code, _ := e.do(chidi, "DELETE", "/api/v1/workspaces/"+okWS+"/servers/"+id.String(), nil); code != 404 {
+		t.Fatalf("delete other workspace's server = %d, want 404", code)
+	}
+}
+
+func TestServerAPI_MetricsRange(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	id := e.addServer(t, ws, "edge-01", nil)
+	_ = metrics.Insert(context.Background(), e.deps.Pool, id, proto.Metrics{At: time.Now(), CPUPct: 12})
+	code, out := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/servers/"+id.String()+"/metrics?range=1h", nil)
+	if code != 200 || len(out["times"].([]any)) != 60 || len(out["cpuPct"].([]any)) != 60 {
+		t.Fatalf("metrics = %d %v", code, out)
+	}
+	if code, out := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/servers/"+id.String()+"/metrics?range=2y", nil); code != 422 {
+		t.Fatalf("bad range = %d %v", code, out)
+	}
+}
+
+func TestServerAPI_ViewerCannotCreateJoinCode403(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	_, inv := e.do(owner, "POST", "/api/v1/workspaces/"+ws+"/invites", map[string]any{"email": "viewer@x.example", "role": "viewer"})
+	viewer := e.client()
+	e.do(viewer, "POST", "/api/v1/invites/accept", map[string]any{"token": inviteToken(inv), "password": "viewer long password"})
+	if code, out := e.do(viewer, "POST", "/api/v1/workspaces/"+ws+"/servers/join-codes", map[string]any{"name": "x"}); code != 403 {
+		t.Fatalf("viewer join code = %d %v", code, out)
+	}
+	if code, out := e.do(owner, "POST", "/api/v1/workspaces/"+ws+"/servers/join-codes", map[string]any{"name": "edge-01"}); code != 200 || out["command"] == nil {
+		t.Fatalf("owner join code = %d %v", code, out)
+	}
+	if code, out := e.do(owner, "POST", "/api/v1/workspaces/"+ws+"/servers/join-codes", map[string]any{"name": ""}); code != 422 {
+		t.Fatalf("empty name = %d %v", code, out)
+	}
+}
+
+func TestServerAPI_RenameAndRemove(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	id := e.addServer(t, ws, "edge-01", nil)
+	base := "/api/v1/workspaces/" + ws + "/servers/" + id.String()
+	if code, out := e.do(c, "PATCH", base, map[string]any{"name": "edge-london"}); code != 200 {
+		t.Fatalf("rename = %d %v", code, out)
+	}
+	if _, out := e.do(c, "GET", base, nil); out["name"] != "edge-london" {
+		t.Fatalf("after rename = %v", out)
+	}
+	if code, out := e.do(c, "DELETE", base, nil); code != 200 {
+		t.Fatalf("remove = %d %v", code, out)
+	}
+	if code, _ := e.do(c, "GET", base, nil); code != 404 {
+		t.Fatalf("removed server still readable: %d", code)
+	}
+}

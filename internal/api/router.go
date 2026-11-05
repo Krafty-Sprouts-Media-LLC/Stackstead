@@ -11,6 +11,7 @@ import (
 
 	"biokpo/internal/actions"
 	"biokpo/internal/auth"
+	"biokpo/internal/servers"
 	"biokpo/internal/tenancy"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -18,13 +19,15 @@ import (
 
 // Deps are the API's collaborators.
 type Deps struct {
-	Pool      *pgxpool.Pool
-	Store     *tenancy.Store
-	Sessions  *auth.Sessions
-	TOTP      *auth.TOTP
-	Limiter   *auth.Limiter
-	Setup     *auth.Setup
-	Actions   *actions.Registry
+	Pool     *pgxpool.Pool
+	Store    *tenancy.Store
+	Sessions *auth.Sessions
+	TOTP     *auth.TOTP
+	Limiter  *auth.Limiter
+	Setup    *auth.Setup
+	Actions  *actions.Registry
+	// Servers enables the servers API (nil in tests that do not need it).
+	Servers   *servers.Store
 	PublicURL string
 	// Secure marks session cookies Secure (true whenever the dashboard is served over HTTPS).
 	Secure bool
@@ -63,6 +66,9 @@ func NewRouter(d Deps) *http.ServeMux {
 	h("POST /api/v1/admin/workspaces", s.requireSession(false, s.requireInstanceAdmin(s.createWorkspace)))
 	h("POST /api/v1/workspaces/{ws}/invites", s.requireSession(false, s.requireWorkspace(s.invite)))
 	h("GET /api/v1/workspaces/{ws}/activity", s.requireSession(false, s.requireWorkspace(s.listActivity)))
+	if d.Servers != nil {
+		s.mountServers(h)
+	}
 	return mux
 }
 

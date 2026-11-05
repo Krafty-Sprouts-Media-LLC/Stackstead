@@ -1,0 +1,159 @@
+// Handlers for servers: list with live status, one server, metric ranges, and
+// the server actions (join code, rename, remove).
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+
+	"biokpo/internal/fleet"
+	"biokpo/internal/metrics"
+	"biokpo/internal/servers"
+	"biokpo/proto"
+
+	"github.com/google/uuid"
+)
+
+func (s *server) mountServers(h func(string, http.HandlerFunc)) {
+	ws := func(fn http.HandlerFunc) http.HandlerFunc { return s.requireSession(false, s.requireWorkspace(fn)) }
+	h("GET /api/v1/workspaces/{ws}/servers", ws(s.listServers))
+	h("POST /api/v1/workspaces/{ws}/servers/join-codes", ws(func(w http.ResponseWriter, r *http.Request) {
+		s.runAction(w, r, "server.join_code.create", 200)
+	}))
+	h("GET /api/v1/workspaces/{ws}/servers/{id}", ws(s.getServer))
+	h("GET /api/v1/workspaces/{ws}/servers/{id}/metrics", ws(s.serverMetrics))
+	h("PATCH /api/v1/workspaces/{ws}/servers/{id}", ws(s.renameServer))
+	h("DELETE /api/v1/workspaces/{ws}/servers/{id}", ws(s.removeServer))
+}
+
+func latestJSON(m proto.Metrics) map[string]any {
+	return map[string]any{"at": m.At, "cpuPct": m.CPUPct, "memUsedBytes": m.MemUsedBytes, "diskUsedBytes": m.DiskUsedBytes, "load1": m.Load1}
+}
+
+func (s *server) serverJSON(x servers.Server, latest *proto.Metrics) map[string]any {
+	now := s.Now()
+	out := map[string]any{
+		"id": x.ID, "name": x.Name, "hostname": x.Hostname, "os": x.OS, "osVersion": x.OSVersion, "arch": x.Arch,
+		"agentVersion": x.AgentVersion, "cpuCount": x.CPUCount, "memTotalBytes": x.MemTotalBytes, "diskTotalBytes": x.DiskTotalBytes,
+		"lastSeenAt": x.LastSeenAt, "createdAt": x.CreatedAt,
+		"status": fleet.StatusOf(x, now), "statusSentence": fleet.StatusSentence(x, now), "latest": nil,
+	}
+	if latest != nil {
+		out["latest"] = latestJSON(*latest)
+	}
+	return out
+}
+
+func (s *server) listServers(w http.ResponseWriter, r *http.Request) {
+	list, err := s.Servers.List(r.Context(), workspaceFrom(r))
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	ids := make([]uuid.UUID, len(list))
+	for i, x := range list {
+		ids[i] = x.ID
+	}
+	latest, err := metrics.Latest(r.Context(), s.Pool, ids)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	items := make([]map[string]any, 0, len(list))
+	for _, x := range list {
+		var l *proto.Metrics
+		if m, ok := latest[x.ID]; ok {
+			l = &m
+		}
+		items = append(items, s.serverJSON(x, l))
+	}
+	writeJSON(w, 200, map[string]any{"servers": items})
+}
+
+// pathServer loads the {id} server inside the request's workspace.
+func (s *server) pathServer(w http.ResponseWriter, r *http.Request) (servers.Server, bool) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return servers.Server{}, false
+	}
+	x, err := s.Servers.Get(r.Context(), workspaceFrom(r), id)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return servers.Server{}, false
+	}
+	return x, true
+}
+
+func (s *server) getServer(w http.ResponseWriter, r *http.Request) {
+	x, ok := s.pathServer(w, r)
+	if !ok {
+		return
+	}
+	latest, err := metrics.Latest(r.Context(), s.Pool, []uuid.UUID{x.ID})
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	var l *proto.Metrics
+	if m, ok := latest[x.ID]; ok {
+		l = &m
+	}
+	writeJSON(w, 200, s.serverJSON(x, l))
+}
+
+func (s *server) serverMetrics(w http.ResponseWriter, r *http.Request) {
+	x, ok := s.pathServer(w, r)
+	if !ok {
+		return
+	}
+	rng, err := metrics.ParseRange(r.URL.Query().Get("range"))
+	if err != nil {
+		WriteError(w, invalid("Choose a time range: 1h, 6h, 24h, 7d or 30d."), s.Logf)
+		return
+	}
+	series, err := metrics.Query(r.Context(), s.Pool, x.ID, rng, s.Now())
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, map[string]any{
+		"range": rng.Name, "stepSeconds": int(rng.Step.Seconds()), "times": series.Times,
+		"cpuPct": series.CPUPct, "memUsedBytes": series.MemUsedBytes, "diskUsedBytes": series.DiskUsedBytes,
+		"load1": series.Load1, "netRxBps": series.NetRxBps, "netTxBps": series.NetTxBps,
+		"memTotalBytes": x.MemTotalBytes, "diskTotalBytes": x.DiskTotalBytes,
+	})
+}
+
+// execWithServer runs a server action whose input carries the {id} from the path.
+func (s *server) execWithServer(w http.ResponseWriter, r *http.Request, name string, extra map[string]any) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	in := map[string]any{"serverId": id}
+	for k, v := range extra {
+		in[k] = v
+	}
+	raw, _ := json.Marshal(in)
+	out, err := s.Actions.Execute(r.Context(), name, callFor(r, raw))
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, out)
+}
+
+func (s *server) renameServer(w http.ResponseWriter, r *http.Request) {
+	var body struct{ Name string }
+	if err := decode(r, &body); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	s.execWithServer(w, r, "server.rename", map[string]any{"name": body.Name})
+}
+
+func (s *server) removeServer(w http.ResponseWriter, r *http.Request) {
+	s.execWithServer(w, r, "server.remove", nil)
+}

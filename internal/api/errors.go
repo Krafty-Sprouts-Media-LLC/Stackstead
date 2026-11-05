@@ -11,6 +11,7 @@ import (
 
 	"biokpo/internal/actions"
 	"biokpo/internal/auth"
+	"biokpo/internal/servers"
 	"biokpo/internal/tenancy"
 )
 
@@ -48,7 +49,10 @@ func toAPIError(err error) *Error {
 	switch {
 	case errors.As(err, &ae):
 		return ae
-	case errors.Is(err, tenancy.ErrNotFound), errors.Is(err, tenancy.ErrNotMember):
+	case isServerInvalid(err):
+		msg, _ := servers.IsInvalid(err)
+		return invalid(msg)
+	case errors.Is(err, tenancy.ErrNotFound), errors.Is(err, tenancy.ErrNotMember), errors.Is(err, servers.ErrNotFound):
 		return errNotFound
 	case errors.Is(err, actions.ErrForbidden):
 		return errForbidden
@@ -102,3 +106,5 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }
+
+func isServerInvalid(err error) bool { _, ok := servers.IsInvalid(err); return ok }

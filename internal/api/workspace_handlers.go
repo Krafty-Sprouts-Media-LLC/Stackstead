@@ -102,11 +102,7 @@ func (s *server) runAction(w http.ResponseWriter, r *http.Request, name string, 
 		WriteError(w, err, s.Logf)
 		return
 	}
-	call := actions.Call{Actor: actorFrom(r), Input: raw}
-	if v := r.Context().Value(keyWorkspace); v != nil {
-		call.WorkspaceID = workspaceFrom(r)
-	}
-	out, err := s.Actions.Execute(r.Context(), name, call)
+	out, err := s.Actions.Execute(r.Context(), name, callFor(r, raw))
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
@@ -219,4 +215,13 @@ func (s *server) acceptInvite(w http.ResponseWriter, r *http.Request) {
 		signedIn = true
 	}
 	writeJSON(w, 200, map[string]any{"signedIn": signedIn, "workspace": map[string]any{"id": ws.ID, "name": ws.Name}})
+}
+
+// callFor builds an action call for the request's actor (and workspace, if any).
+func callFor(r *http.Request, raw json.RawMessage) actions.Call {
+	call := actions.Call{Actor: actorFrom(r), Input: raw}
+	if v := r.Context().Value(keyWorkspace); v != nil {
+		call.WorkspaceID = workspaceFrom(r)
+	}
+	return call
 }
