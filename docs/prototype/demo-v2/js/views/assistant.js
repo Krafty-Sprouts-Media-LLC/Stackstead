@@ -1,4 +1,4 @@
-/* Biokpo demo v2: Assistant (approvals, conversations, autonomy, MCP) and the chat dock. */
+/* Stackstead demo v2: Assistant (approvals, conversations, autonomy, MCP) and the chat dock. */
 (function () {
   const { esc, K, icon, dot, status, badge, card, table, verdict, pageHeader, tabs, toggle, hint, chart } = UI;
   const riskTone = { low: 'ok', medium: 'warn', high: 'err' };

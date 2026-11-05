@@ -1,6 +1,6 @@
-# Biokpo control centre: information architecture (draft, 2026-11-05)
+# Stackstead control centre: information architecture (draft, 2026-11-05)
 
-This draft draws on the four reference dashboards (Dokploy, Coolify, ZaneOps, Temps) and on their weak spots. Working name: Biokpo.
+This draft draws on the four reference dashboards (Dokploy, Coolify, ZaneOps, Temps) and on their weak spots. Working name: Stackstead.
 
 ## Principles
 1. **Full depth, explained.** Every setting a developer expects is there. Every page opens with a plain-language *verdict*, and metrics, settings and errors carry a short "what this means" note (Temps' record pattern: title, verdict, facts, main content, side panel).

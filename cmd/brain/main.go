@@ -1,4 +1,4 @@
-// Command brain is the Biokpo control server: it serves the dashboard, the API
+// Command brain is the Stackstead control server: it serves the dashboard, the API
 // and the helper port, and runs scheduled jobs.
 package main
 

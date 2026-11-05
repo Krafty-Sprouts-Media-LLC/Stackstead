@@ -10,8 +10,8 @@ import (
 	"errors"
 	"fmt"
 
-	"biokpo/internal/activity"
-	"biokpo/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"

@@ -1,5 +1,5 @@
 /* =========================================================================
- * Biokpo demo v2: app shell (state, router, sidebar, topbar, palette,
+ * Stackstead demo v2: app shell (state, router, sidebar, topbar, palette,
  * staged-changes bar, assistant dock, event delegation).
  * ========================================================================= */
 (function () {

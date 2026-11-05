@@ -14,7 +14,7 @@ import (
 	"sync"
 	"testing"
 
-	"biokpo/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -30,7 +30,7 @@ var (
 // windowsDockerPipe is Docker Desktop's standard named pipe on Windows.
 const windowsDockerPipe = "npipe:////./pipe/docker_engine"
 
-// start finds the PostgreSQL server for tests. BIOKPO_TEST_DATABASE_URL reuses
+// start finds the PostgreSQL server for tests. STACKSTEAD_TEST_DATABASE_URL reuses
 // an existing server (a superuser URL); otherwise one container is started per
 // test binary.
 //
@@ -39,7 +39,7 @@ const windowsDockerPipe = "npipe:////./pipe/docker_engine"
 // can fail ("rootless Docker is not supported on Windows") and a retry cannot
 // recover. Naming Docker Desktop's pipe in DOCKER_HOST skips the detection.
 func start() {
-	if u := os.Getenv("BIOKPO_TEST_DATABASE_URL"); u != "" {
+	if u := os.Getenv("STACKSTEAD_TEST_DATABASE_URL"); u != "" {
 		adminURL = u
 		return
 	}
@@ -49,8 +49,8 @@ func start() {
 	ctx := context.Background()
 	c, err := tcpostgres.Run(ctx, "postgres:18-alpine",
 		tcpostgres.WithDatabase("postgres"),
-		tcpostgres.WithUsername("biokpo"),
-		tcpostgres.WithPassword("biokpo"),
+		tcpostgres.WithUsername("stackstead"),
+		tcpostgres.WithPassword("stackstead"),
 		tcpostgres.BasicWaitStrategies(),
 	)
 	if err != nil {

@@ -1,4 +1,4 @@
-/* Biokpo demo v2: Service (app) page with all tabs. */
+/* Stackstead demo v2: Service (app) page with all tabs. */
 (function () {
   const { esc, K, icon, dot, status, svcStatus, depStatus, badge, card, table, facts, verdict, pageHeader, tabs, metricPanel, chart, field, toggle, hint, explain, svcIcon, meter } = UI;
   const R = () => B.state.range;

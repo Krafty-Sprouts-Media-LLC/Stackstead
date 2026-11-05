@@ -5,8 +5,8 @@ import (
 	"context"
 	"testing"
 
-	"biokpo/internal/db"
-	"biokpo/internal/db/dbtest"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db/dbtest"
 )
 
 func TestMigrate_FromEmpty(t *testing.T) {

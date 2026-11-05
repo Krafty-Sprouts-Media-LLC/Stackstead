@@ -11,11 +11,11 @@ import (
 	"net/url"
 	"time"
 
-	"biokpo/internal/activity"
-	"biokpo/internal/pki"
-	"biokpo/internal/servers"
-	"biokpo/internal/tenancy"
-	"biokpo/proto"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/pki"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"

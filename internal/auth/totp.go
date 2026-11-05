@@ -8,7 +8,7 @@ import (
 	"errors"
 	"time"
 
-	"biokpo/internal/secrets"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -17,7 +17,7 @@ import (
 )
 
 // Issuer is the name authenticator apps show.
-const Issuer = "Biokpo"
+const Issuer = "Stackstead"
 
 // ErrBadCode means the 6-digit code did not match.
 var ErrBadCode = errors.New("That code didn't match. Check the time on your phone and try the newest code.") //nolint:staticcheck // user-facing sentence

@@ -1,4 +1,4 @@
-module biokpo
+module github.com/Krafty-Sprouts-Media-LLC/Stackstead
 
 go 1.27
 

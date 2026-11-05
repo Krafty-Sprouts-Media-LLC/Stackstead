@@ -6,10 +6,10 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"biokpo/internal/fleet"
-	"biokpo/internal/metrics"
-	"biokpo/internal/servers"
-	"biokpo/proto"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 
 	"github.com/google/uuid"
 )

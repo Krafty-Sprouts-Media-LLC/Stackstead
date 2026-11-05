@@ -6,9 +6,9 @@ import (
 	"context"
 	"net/http"
 
-	"biokpo/internal/actions"
-	"biokpo/internal/auth"
-	"biokpo/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 
 	"github.com/google/uuid"
 )

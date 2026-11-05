@@ -1,5 +1,5 @@
 /* =========================================================================
- * Biokpo demo v2: shared UI building blocks.
+ * Stackstead demo v2: shared UI building blocks.
  * Rule: colour only ever means state (ok / warn / err / idle / run), and
  * state is always a dot plus a word, never colour alone.
  * ========================================================================= */

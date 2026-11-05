@@ -1,7 +1,7 @@
-# Biokpo: self-hosted, AI-native deployment platform
+# Stackstead: self-hosted, AI-native deployment platform
 
 **Design document. Draft 2, 2026-11-05.** Reviewed once by an independent builder; its questions are resolved inline.
-Working name: *Biokpo* (placeholder, see Open decisions).
+Working name: *Stackstead* (placeholder, see Open decisions).
 Owner: Kingsley (KSM). Written for a capable builder who cannot ask the owner questions.
 
 Companion material in this folder:
@@ -623,7 +623,7 @@ The final licence of this product is undecided (section 14). Until then, assume 
 ---
 
 ## 14. Open decisions (owner)
-1. **Product name.** "Biokpo" is a placeholder.
+1. **Product name.** "Stackstead" is a placeholder.
 2. **Licence:** open source, source-available with a no-reselling clause, or closed. This decides whether others can host the code as a competing service.
 3. **Repository:** a new GitHub repo, private or public. This document and the demos will move there.
 4. **Autonomy line:** confirm the per-action risk table in 5.10.

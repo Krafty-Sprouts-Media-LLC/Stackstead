@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"biokpo/proto"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 
 	"github.com/shirou/gopsutil/v4/cpu"
 	"github.com/shirou/gopsutil/v4/disk"

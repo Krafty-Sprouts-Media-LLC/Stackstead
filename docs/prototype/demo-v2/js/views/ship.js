@@ -1,4 +1,4 @@
-/* Biokpo demo v2: Projects, project/environment page, Deployments, Templates, New service wizard. */
+/* Stackstead demo v2: Projects, project/environment page, Deployments, Templates, New service wizard. */
 (function () {
   const { esc, K, icon, dot, status, svcStatus, svcTone, depStatus, badge, card, table, facts, verdict, pageHeader, tabs, segmented, svcIcon, spark } = UI;
   const svcHref = s => `#/${s.kind === 'database' ? 'database' : 'service'}/${s.id}`;
@@ -104,7 +104,7 @@
       <div><label class="${K.label}">Port the app listens on</label><input class="${K.input}" value="3000"></div>
       <div><label class="${K.label}">Project / environment</label><select class="${K.input}"><option>Customer Portal / production</option><option>Internal tools / production</option></select></div>
       <div><label class="${K.label}">Server</label><select class="${K.input}"><option>Choose automatically (edge-01 has most room)</option><option>main-01</option><option>edge-01</option></select></div>
-      <div class="sm:col-span-2"><label class="${K.label}">Address</label><input class="${K.input}" placeholder="app.yourdomain.com (optional, a free *.biokpo.example address is used otherwise)"></div>
+      <div class="sm:col-span-2"><label class="${K.label}">Address</label><input class="${K.input}" placeholder="app.yourdomain.com (optional, a free *.stackstead.example address is used otherwise)"></div>
       <div class="sm:col-span-2"><label class="${K.label}">Environment variables</label><textarea rows="3" class="${K.input} h-auto py-2 font-mono" placeholder="Paste a .env file or KEY=value lines"></textarea></div></div>`;
     if (step === 2) body = `<div class="p-5"><p class="text-[13px]">Here is what will happen. Nothing is created until you press Deploy.</p>
       <ul class="mt-3 space-y-1.5 text-[13px]">${['Clone harbourpine/customer-portal at main', 'Build with Railpack on build-01 (detected Next.js)', 'Run on edge-01 with 1 CPU and 1 GB memory limits', 'Health check GET / every 30 s, roll back automatically if it fails', 'HTTPS for the address, renewed automatically', 'Nightly settings backup (no volumes to back up)', 'Deploy automatically on every push to main', 'Preview environment for each pull request'].map(t => `<li class="flex gap-2">${icon('ph-check', 'mt-0.5 text-emerald-600')}${t}</li>`).join('')}</ul>

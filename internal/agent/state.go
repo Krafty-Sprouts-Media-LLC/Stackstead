@@ -23,7 +23,7 @@ const (
 )
 
 // DefaultStateDir is where the helper keeps its identity on a server.
-const DefaultStateDir = "/var/lib/biokpo-agent"
+const DefaultStateDir = "/var/lib/stackstead-agent"
 
 // State is what the helper remembers between restarts.
 type State struct {

@@ -1,4 +1,4 @@
-/* Biokpo demo v2: start-up. */
+/* Stackstead demo v2: start-up. */
 (function () {
   // Generic switch: flips its own look. Real settings would save through the action layer.
   B.actions.toggle = function (el) {

@@ -8,10 +8,10 @@ import (
 	"testing"
 )
 
-// TestMain lets the test binary act as the brain binary when BIOKPO_TEST_RUN_MAIN is set,
+// TestMain lets the test binary act as the brain binary when STACKSTEAD_TEST_RUN_MAIN is set,
 // so subcommands can be exercised end to end without building a separate executable.
 func TestMain(m *testing.M) {
-	if os.Getenv("BIOKPO_TEST_RUN_MAIN") == "1" {
+	if os.Getenv("STACKSTEAD_TEST_RUN_MAIN") == "1" {
 		main()
 		os.Exit(0)
 	}
@@ -21,7 +21,7 @@ func TestMain(m *testing.M) {
 func runMain(t *testing.T, args ...string) (stdout string, exitCode int) {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], args...)
-	cmd.Env = append(os.Environ(), "BIOKPO_TEST_RUN_MAIN=1")
+	cmd.Env = append(os.Environ(), "STACKSTEAD_TEST_RUN_MAIN=1")
 	out, err := cmd.Output()
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {

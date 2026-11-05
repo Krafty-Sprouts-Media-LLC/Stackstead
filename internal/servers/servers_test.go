@@ -10,12 +10,12 @@ import (
 	"strings"
 	"testing"
 
-	"biokpo/internal/actions"
-	"biokpo/internal/db/dbtest"
-	"biokpo/internal/pki"
-	"biokpo/internal/secrets"
-	"biokpo/internal/servers"
-	"biokpo/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db/dbtest"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/pki"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"

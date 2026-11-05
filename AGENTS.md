@@ -3,10 +3,10 @@
 The guide for everyone, people and AI coding agents, who works on this repository. Read it before your first change.
 
 ## What this is
-**Biokpo** is a self-hosted, AI-native deployment platform and control centre. It runs apps and databases on your own servers, backs them up, watches them, and explains everything in plain words.
+**Stackstead** is a self-hosted, AI-native deployment platform and control centre. It runs apps and databases on your own servers, backs them up, watches them, and explains everything in plain words.
 
 It is a product for anyone, not built around one person's sites.
-- Full design: `docs/superpowers/specs/2026-11-05-biokpo-platform-design.md`.
+- Full design: `docs/superpowers/specs/2026-11-05-stackstead-platform-design.md`.
 - Clickable prototype (the UI reference): `docs/prototype/demo-v2/index.html`.
 
 **It is not** a GitHub Actions clone, a Kubernetes platform, a mail host, or a simplified toy. "Easy to understand" means **full depth, explained**, never hidden features.
@@ -29,7 +29,7 @@ It is a product for anyone, not built around one person's sites.
 | Service | Anything that runs. Kinds: **app** and **database**. |
 | Server | A machine services run on. |
 | Helper | The small program on each server (package `agent`). |
-| Control server | The machine running Biokpo itself. |
+| Control server | The machine running Stackstead itself. |
 | Deployment | One release of a service. |
 | Activity | The audit log of every change. |
 

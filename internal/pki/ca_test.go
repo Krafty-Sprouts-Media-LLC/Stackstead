@@ -19,9 +19,9 @@ import (
 	"testing"
 	"time"
 
-	"biokpo/internal/db/dbtest"
-	"biokpo/internal/pki"
-	"biokpo/internal/secrets"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db/dbtest"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/pki"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -69,7 +69,7 @@ func TestCA_PersistsAcrossLoads(t *testing.T) {
 	if len(ca.Fingerprint()) != 64 || strings.ToLower(ca.Fingerprint()) != ca.Fingerprint() {
 		t.Fatalf("fingerprint %q is not lowercase hex sha256", ca.Fingerprint())
 	}
-	if c := parse(t, ca.CertPEM()); !c.IsCA || c.Subject.CommonName != "Biokpo internal CA" {
+	if c := parse(t, ca.CertPEM()); !c.IsCA || c.Subject.CommonName != "Stackstead internal CA" {
 		t.Fatalf("CA cert = %+v", c.Subject)
 	}
 }

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"biokpo/proto"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 func roundTrip[T any](t *testing.T, typ string, in T) {

@@ -7,8 +7,8 @@ import (
 	"errors"
 	"time"
 
-	"biokpo/internal/db"
-	"biokpo/proto"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"

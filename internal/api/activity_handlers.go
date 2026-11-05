@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"biokpo/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 )
 
 func (s *server) listActivity(w http.ResponseWriter, r *http.Request) {

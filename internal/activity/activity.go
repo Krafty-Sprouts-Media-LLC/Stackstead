@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"biokpo/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"

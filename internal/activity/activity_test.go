@@ -5,9 +5,9 @@ import (
 	"context"
 	"testing"
 
-	"biokpo/internal/activity"
-	"biokpo/internal/db/dbtest"
-	"biokpo/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db/dbtest"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 )
 
 func TestActivityList_ScopedAndFiltered(t *testing.T) {

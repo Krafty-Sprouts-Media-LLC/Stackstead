@@ -10,9 +10,9 @@ import (
 	"sync"
 	"time"
 
-	"biokpo/internal/metrics"
-	"biokpo/internal/pki"
-	"biokpo/proto"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/pki"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"

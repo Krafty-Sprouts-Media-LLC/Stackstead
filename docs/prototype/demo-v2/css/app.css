@@ -1,4 +1,4 @@
-/* Biokpo demo v2: small non-utility styles. Everything else is Tailwind utilities. */
+/* Stackstead demo v2: small non-utility styles. Everything else is Tailwind utilities. */
 
 /* Default input width lives in the base layer so width utilities (w-20, w-auto...) win. */
 @layer base {

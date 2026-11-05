@@ -1,5 +1,5 @@
 /* =========================================================================
- * Biokpo demo v2: sample data.
+ * Stackstead demo v2: sample data.
  * Everything here is invented sample data held in memory. Nothing is real.
  * ========================================================================= */
 window.B = window.B || {};
@@ -59,7 +59,7 @@ B.data = {
 
 /* ---------- Harbour & Pine (the full sample) ---------- */
 B.data.hp = {
-  control: { name: 'control-01', provider: 'Hetzner', region: 'Helsinki', plan: 'CX22', spec: '2 vCPU, 4 GB, 40 GB', version: 'Biokpo 0.1.0 (demo)', db: 'PostgreSQL 18', uptime: '41 days', backup: 'Hourly to R2, last 12 min ago', cpu: 7, mem: 38, disk: 22 },
+  control: { name: 'control-01', provider: 'Hetzner', region: 'Helsinki', plan: 'CX22', spec: '2 vCPU, 4 GB, 40 GB', version: 'Stackstead 0.1.0 (demo)', db: 'PostgreSQL 18', uptime: '41 days', backup: 'Hourly to R2, last 12 min ago', cpu: 7, mem: 38, disk: 22 },
 
   servers: [
     { id: 'main-01', name: 'main-01', label: 'Main apps', provider: 'Hetzner', region: 'Falkenstein (fsn1)', plan: 'CPX41', vcpu: 8, ram: 16, diskGb: 240, os: 'Ubuntu 24.04 LTS', docker: '29.9', ip: '49.12.188.31', ipv6: '2a01:4f8:c17:3e1::1', role: 'Apps', cpu: 31, mem: 64, disk: 47, load: [1.9, 2.1, 2.4], uptime: '41 days', agent: '0.1.0', seen: '2 s ago', status: 'ok', containers: 14, net: '42 Mbit/s' },
@@ -109,7 +109,7 @@ B.data.hp = {
     { id: 'iss-2', sev: 'action', kind: 'Disk filling up', target: 'edge-01', title: 'edge-01 disk is 81% full', what: 'Disk use grew 9% in two weeks, mostly build cache and unused images left by deployments.', matters: 'At this rate the disk is full in about 21 days. Full disks stop deploys and can crash databases.', todo: 'Clear 15.7 GB of build cache, unused images and old logs. Nothing in use is touched.', since: '2 days', tech: '/dev/vda1 160G 129G 31G 81% / | docker system df: build cache 11.2 GB, dangling images 3.4 GB', autoFixable: false, approval: 'apr-1' },
     { id: 'iss-3', sev: 'advisory', kind: 'Slow responses', target: 'booking-api', title: 'Booking API is answering slowly (p95 1.8 s)', what: 'Since 09:10, 95% of requests finish within 1.8 s instead of the usual 0.4 s. CPU sits near its 1-core limit and memory at 91%.', matters: 'Booking pages feel slow and 1.7% of requests time out.', todo: 'Raise the limits to 2 CPU and 1.5 GB, or add a second replica. The assistant has prepared a change for review.', since: '1 h 20 min', tech: 'p95 1840ms (baseline 410ms); cpu throttled 38% of periods; mem 930/1024 MiB', autoFixable: false, approval: 'apr-2' },
     { id: 'iss-4', sev: 'action', kind: 'Deploy failed', target: 'analytics', title: 'Scheduled update of Web analytics failed', what: 'The new image started, but a database migration took longer than the 60 s health-check window.', matters: 'Nothing is broken: the previous version is still serving. The update is not applied.', todo: 'Retry with a 5-minute health-check window, or stay on the current version.', since: '6 h', tech: 'health check /api/health: timeout after 60s (migration add_goal_props running)', autoFixable: false },
-    { id: 'iss-5', sev: 'advisory', kind: 'DNS not pointing here', target: 'booking.harbourpine.example', title: 'booking.harbourpine.example does not point to edge-01 yet', what: 'The domain was added yesterday, but its A record still points to the old host (104.21.7.88).', matters: 'Visitors still reach the old site, and HTTPS cannot be issued until DNS is updated.', todo: 'Change the A record to 178.62.40.117, or connect Cloudflare and let Biokpo do it.', since: '1 day', tech: 'dig A booking.harbourpine.example -> 104.21.7.88 (expected 178.62.40.117)', autoFixable: false },
+    { id: 'iss-5', sev: 'advisory', kind: 'DNS not pointing here', target: 'booking.harbourpine.example', title: 'booking.harbourpine.example does not point to edge-01 yet', what: 'The domain was added yesterday, but its A record still points to the old host (104.21.7.88).', matters: 'Visitors still reach the old site, and HTTPS cannot be issued until DNS is updated.', todo: 'Change the A record to 178.62.40.117, or connect Cloudflare and let Stackstead do it.', since: '1 day', tech: 'dig A booking.harbourpine.example -> 104.21.7.88 (expected 178.62.40.117)', autoFixable: false },
   ],
 
   approvals: [
@@ -142,7 +142,7 @@ B.data.hp = {
       { id: 'std', name: 'Standard nightly', schedule: 'Every day at 02:00', keep: '7 daily, 4 weekly, 6 monthly', what: 'Databases, volumes and settings', dest: 'b2 + r2', applied: 7 },
       { id: 'db-hourly', name: 'Databases hourly', schedule: 'Every hour', keep: '48 hourly, 14 daily, 3 monthly', what: 'Database dumps', dest: 'b2', applied: 2 },
       { id: 'pitr', name: 'Point-in-time (PostgreSQL)', schedule: 'Continuous WAL archiving + daily base backup', keep: 'Restore to any second in the last 7 days', what: 'orders-db', dest: 'b2', applied: 1 },
-      { id: 'control', name: 'Control server', schedule: 'Every hour', keep: '72 hourly, 30 daily', what: 'Biokpo database and encrypted secrets', dest: 'r2', applied: 1 },
+      { id: 'control', name: 'Control server', schedule: 'Every hour', keep: '72 hourly, 30 daily', what: 'Stackstead database and encrypted secrets', dest: 'r2', applied: 1 },
     ],
     runs: [
       { id: 'r-9081', target: 'orders-db', kind: 'Database', policy: 'Databases hourly', started: 'Today 10:00', duration: '41 s', size: '212 MB', status: 'ok', dest: 'b2' },
@@ -198,7 +198,7 @@ B.data.hp = {
     { name: 'Telegram', target: '@hp_ops_bot to "HP Ops"', events: 'Outage, Action needed', on: true },
     { name: 'WhatsApp', target: '+234 803 ••• 4471', events: 'Outage only', on: true },
     { name: 'Slack', target: 'Not connected', events: 'n/a', on: false },
-    { name: 'Webhook', target: 'https://hooks.harbourpine.example/biokpo (signed)', events: 'All', on: true },
+    { name: 'Webhook', target: 'https://hooks.harbourpine.example/stackstead (signed)', events: 'All', on: true },
   ],
 
   members: [

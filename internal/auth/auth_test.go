@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"biokpo/internal/activity"
-	"biokpo/internal/auth"
-	"biokpo/internal/db/dbtest"
-	"biokpo/internal/secrets"
-	"biokpo/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db/dbtest"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 
 	"github.com/pquerna/otp/totp"
 )

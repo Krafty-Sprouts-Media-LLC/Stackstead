@@ -16,7 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"biokpo/proto"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 
 	"github.com/coder/websocket"
 )

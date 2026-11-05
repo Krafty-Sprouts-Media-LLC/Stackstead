@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"biokpo/internal/servers"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 )
 
 // OfflineAfter is how long without a message before a server shows as offline.

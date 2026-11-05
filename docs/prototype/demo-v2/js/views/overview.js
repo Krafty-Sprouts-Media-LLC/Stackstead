@@ -1,4 +1,4 @@
-/* Biokpo demo v2: Home and Activity. */
+/* Stackstead demo v2: Home and Activity. */
 (function () {
   const { esc, K, icon, dot, status, svcStatus, depStatus, sevStatus, badge, card, table, facts, verdict, pageHeader, meter, spark, chart } = UI;
 
@@ -127,7 +127,7 @@
     'dns-help'(el) {
       UI.modal(`${UI.overlayHead('Point ' + esc(el.dataset.host) + ' here', 'Add or change this record at your domain provider. HTTPS is issued automatically once it resolves.')}
         <div class="p-5">${table([{ h: 'Type', v: r => r[0] }, { h: 'Name', v: r => `<span class="font-mono">${r[1]}</span>` }, { h: 'Value', v: r => `<span class="font-mono">${r[2]}</span>` }, { h: 'TTL', v: r => r[3] }, { h: '', v: r => `<button data-action="copy" data-text="${r[2]}" class="${K.btnGhost}">${icon('ph-copy')}</button>` }], [['A', 'booking', '178.62.40.117', '300'], ['AAAA', 'booking', '2a03:b0c0:1:d0::e1:7001', '300']])}
-        ${UI.hint('Using Cloudflare? Connect it under Settings, DNS providers and Biokpo will create these records for you.')}
+        ${UI.hint('Using Cloudflare? Connect it under Settings, DNS providers and Stackstead will create these records for you.')}
         <p class="mt-3 text-[13px]">Current answer: <span class="font-mono">104.21.7.88</span> ${status('err', 'not pointing here')}</p></div>
         <div class="flex justify-end gap-2 border-t border-zinc-200 px-5 py-3 dark:border-zinc-800"><button data-action="toast" data-msg="Checked again: still 104.21.7.88. DNS changes can take up to an hour." class="${K.btn}">Check again</button><button data-action="overlay-close" class="${K.btnPrimary}">Done</button></div>`);
     },

@@ -6,8 +6,8 @@ import (
 	"errors"
 	"testing"
 
-	"biokpo/internal/db/dbtest"
-	"biokpo/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db/dbtest"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 
 	"github.com/google/uuid"
 )

@@ -23,7 +23,7 @@ import (
 	"strings"
 	"time"
 
-	"biokpo/proto"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 // JoinOptions are the values from the join command.

@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"biokpo/internal/activity"
-	"biokpo/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )

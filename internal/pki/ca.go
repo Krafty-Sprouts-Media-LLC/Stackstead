@@ -21,7 +21,7 @@ import (
 	"strings"
 	"time"
 
-	"biokpo/internal/secrets"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -84,7 +84,7 @@ func create(ctx context.Context, pool *pgxpool.Pool, box *secrets.Box) error {
 	now := time.Now()
 	tmpl := &x509.Certificate{
 		SerialNumber:          randomSerial(),
-		Subject:               pkix.Name{CommonName: "Biokpo internal CA"},
+		Subject:               pkix.Name{CommonName: "Stackstead internal CA"},
 		NotBefore:             now.Add(-5 * time.Minute),
 		NotAfter:              now.Add(caValidity),
 		IsCA:                  true,
@@ -175,7 +175,7 @@ func (c *CA) HelperPortTLS(hosts []string) (*tls.Config, error) {
 	now := time.Now()
 	tmpl := &x509.Certificate{
 		SerialNumber: randomSerial(),
-		Subject:      pkix.Name{CommonName: "Biokpo helper port"},
+		Subject:      pkix.Name{CommonName: "Stackstead helper port"},
 		NotBefore:    now.Add(-5 * time.Minute),
 		NotAfter:     now.Add(portValidity),
 		KeyUsage:     x509.KeyUsageDigitalSignature,

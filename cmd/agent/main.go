@@ -1,4 +1,4 @@
-// Command agent is the Biokpo helper that runs on every server and connects out
+// Command agent is the Stackstead helper that runs on every server and connects out
 // to the control server. The install script runs "join" once, then a systemd
 // service runs "run" for good.
 package main
@@ -13,7 +13,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"biokpo/internal/agent"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent"
 )
 
 // Version is the build version, set at link time with -ldflags "-X main.Version=...".

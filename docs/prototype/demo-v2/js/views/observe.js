@@ -1,4 +1,4 @@
-/* Biokpo demo v2: Metrics explorer, Logs explorer, Uptime, Alerts. */
+/* Stackstead demo v2: Metrics explorer, Logs explorer, Uptime, Alerts. */
 (function () {
   const { esc, K, icon, dot, status, sevStatus, badge, card, table, facts, verdict, pageHeader, tabs, chart, field, toggle, hint, explain, meter } = UI;
   const R = () => B.state.range;

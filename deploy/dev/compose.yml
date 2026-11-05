@@ -3,12 +3,12 @@ services:
   postgres:
     image: postgres:18-alpine
     environment:
-      POSTGRES_USER: biokpo
-      POSTGRES_PASSWORD: biokpo
-      POSTGRES_DB: biokpo
+      POSTGRES_USER: stackstead
+      POSTGRES_PASSWORD: stackstead
+      POSTGRES_DB: stackstead
     ports:
       - "5432:5432"
     volumes:
-      - biokpo-dev-pg:/var/lib/postgresql
+      - stackstead-dev-pg:/var/lib/postgresql
 volumes:
-  biokpo-dev-pg:
+  stackstead-dev-pg:

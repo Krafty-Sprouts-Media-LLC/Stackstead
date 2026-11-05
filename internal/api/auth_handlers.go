@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"biokpo/internal/auth"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
 )
 
 func clientIP(r *http.Request) string {

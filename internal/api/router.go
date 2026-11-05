@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"biokpo/internal/actions"
-	"biokpo/internal/auth"
-	"biokpo/internal/servers"
-	"biokpo/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )

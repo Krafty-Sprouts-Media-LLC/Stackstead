@@ -9,10 +9,10 @@ import (
 	"errors"
 	"net/http"
 
-	"biokpo/internal/actions"
-	"biokpo/internal/auth"
-	"biokpo/internal/servers"
-	"biokpo/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 )
 
 // Error is an API error with an HTTP status, a stable code and a plain-words message.

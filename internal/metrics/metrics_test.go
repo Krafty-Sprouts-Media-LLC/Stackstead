@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"biokpo/internal/db/dbtest"
-	"biokpo/internal/metrics"
-	"biokpo/internal/tenancy"
-	"biokpo/proto"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db/dbtest"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"

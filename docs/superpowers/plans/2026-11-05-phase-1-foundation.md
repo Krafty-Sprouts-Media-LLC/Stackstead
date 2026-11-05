@@ -20,14 +20,14 @@
 - Backend: Go 1.27, PostgreSQL 18 (`pgx` v5, `goose` migrations), `coder/websocket`, `gopsutil` v4, `pquerna/otp`, `golang.org/x/crypto/argon2`, `google/uuid` (v7 ids), `testcontainers-go`.
 - Dashboard: React 19, Vite 8, TypeScript, Tailwind 4, TanStack Router / Query / Table, Vitest + Testing Library, Biome.
 
-**Spec:** `docs/superpowers/specs/2026-11-05-biokpo-platform-design.md`. Phase 1 is section 11, Milestone A item 1. This plan argues from sections 3, 4, 5.2, 5.3, 5.6, 5.14, 7, 8, 9 and 10, so executors read both.
+**Spec:** `docs/superpowers/specs/2026-11-05-stackstead-platform-design.md`. Phase 1 is section 11, Milestone A item 1. This plan argues from sections 3, 4, 5.2, 5.3, 5.6, 5.14, 7, 8, 9 and 10, so executors read both.
 
 **Later phases** each get their own plan, written once the previous phase lands. They are 2 (Run services), 3 (Build from Git), 4 (Backups), 5 (Basic observe) and 6 (Dokploy importer).
 
 ## Global Constraints
 
-- **Name and module.** The product name is undecided. Use the Go module path `biokpo`, binaries `brain` and `agent`, and environment variable prefix `BIOKPO_`. A later rename is a single find-and-replace, so keep the name out of any user-facing string except `web/src/brand.ts`.
-- **Repository.** A new git repository. Default location: `C:\Users\kings\Downloads\Projects\biokpo-platform` (the owner may choose another before Task 1). It never lives inside the reference folder.
+- **Name and module.** The product name is undecided. Use the Go module path `stackstead`, binaries `brain` and `agent`, and environment variable prefix `STACKSTEAD_`. A later rename is a single find-and-replace, so keep the name out of any user-facing string except `web/src/brand.ts`.
+- **Repository.** A new git repository. Location: `C:\Users\kings\Downloads\Projects\biokpo` (the folder keeps its working name; the product is Stackstead). Remote: `https://github.com/Krafty-Sprouts-Media-LLC/Stackstead`. Research folders (`.references/`, `demo/`, `demo-v2/`, `notes/`) are git-ignored and never pushed.
 - **Versions.** Go `1.27` in `go.mod`, PostgreSQL `18`, React 19, Vite 8, Tailwind 4, TanStack Router 1.x, Query 5.x, Table 9.x. TypeScript 7.x if Vite and Biome accept it, otherwise 6.x; record which in `docs/decisions/0004-dashboard-toolchain.md`.
 - **Adding dependencies.** Add with `go get <pkg>@latest` or `npm i <pkg>@latest`. The resolved version is recorded by `go.mod` and `package-lock.json`. Never pin from memory.
 - **Helper platforms.** The helper targets Linux `amd64` and `arm64`. The install script accepts Ubuntu 24.04 and Debian 12/13 only, and refuses anything else with a plain message.
@@ -41,7 +41,7 @@
   - Every exported Go identifier has a doc comment; golangci-lint `revive` `exported` is on.
   - Every exported TS symbol has a TSDoc comment.
 - **Commits** follow Conventional Commits.
-- **Ports.** Production control server: `:80` (certificate checks plus redirect to HTTPS) and `:443` (dashboard and API), with `BIOKPO_TLS=auto`. Development: plain HTTP on `:8080` with `BIOKPO_TLS=off`. Helper port `:7443` (`BIOKPO_HELPER_ADDR`). App servers open no inbound ports.
+- **Ports.** Production control server: `:80` (certificate checks plus redirect to HTTPS) and `:443` (dashboard and API), with `STACKSTEAD_TLS=auto`. Development: plain HTTP on `:8080` with `STACKSTEAD_TLS=off`. Helper port `:7443` (`STACKSTEAD_HELPER_ADDR`). App servers open no inbound ports.
 - **2FA is optional.** It is never required by default. The dashboard shows a dismissible "Turn on two-step sign-in" banner until it is enabled. A per-workspace "require 2FA" switch is a later phase (spec 5.14).
 - **Timings.**
 
@@ -79,11 +79,11 @@
 ## File Structure
 
 ```
-biokpo-platform/
+stackstead-platform/
   AGENTS.md                      rules for humans and AI agents (spec section 8)
   CLAUDE.md                      one line: "Read AGENTS.md."
   Makefile                       build, test, lint, dev, release-agents
-  go.mod                         module biokpo
+  go.mod                         module stackstead
   .golangci.yml
   .github/workflows/ci.yml
   docs/decisions/0001..0004-*.md decision records
@@ -124,7 +124,7 @@ biokpo-platform/
 **Interfaces:**
 - Produces: `make test`, `make lint`, `make build`, `make dev-db` (starts `postgres:18-alpine` on 5432 from compose), and `var Version = "dev"` in both `main` packages (set by `-ldflags`).
 
-- [ ] **Step 1:** `git init` at the chosen location. `go mod init biokpo`. Set `go 1.27`.
+- [ ] **Step 1:** `git init` at the chosen location. `go mod init stackstead`. Set `go 1.27`.
 - [ ] **Step 2: Write the failing test.** `TestVersionFlag` runs `brain version` via `exec.Command(os.Args[0])` with the helper-process pattern and asserts stdout is `dev\n`.
 - [ ] **Step 3:** Run `go test ./cmd/brain/ -run TestVersionFlag -v`. Expected: FAIL (no version subcommand).
 - [ ] **Step 4:** Implement `main()` in both binaries. Dispatch on `os.Args[1]`: `version` prints `Version`; unknown subcommands print usage to stderr and exit 2.
@@ -157,13 +157,13 @@ biokpo-platform/
 
 **Interfaces:**
 - Produces:
-  - `config.Load() (config.Config, error)`, where `Config{DatabaseURL, DataDir, HTTPAddr, HelperAddr, PublicURL, HelperPublicURL string}`. Environment variables: `BIOKPO_DATABASE_URL` (required), `BIOKPO_DATA_DIR` (default `/var/lib/biokpo`), `BIOKPO_HTTP_ADDR` (`:8080`), `BIOKPO_HELPER_ADDR` (`:7443`), `BIOKPO_PUBLIC_URL` (required, e.g. `https://control.example.com`), `BIOKPO_HELPER_PUBLIC_URL` (default: `PublicURL` host with port 7443, scheme `https`).
+  - `config.Load() (config.Config, error)`, where `Config{DatabaseURL, DataDir, HTTPAddr, HelperAddr, PublicURL, HelperPublicURL string}`. Environment variables: `STACKSTEAD_DATABASE_URL` (required), `STACKSTEAD_DATA_DIR` (default `/var/lib/stackstead`), `STACKSTEAD_HTTP_ADDR` (`:8080`), `STACKSTEAD_HELPER_ADDR` (`:7443`), `STACKSTEAD_PUBLIC_URL` (required, e.g. `https://control.example.com`), `STACKSTEAD_HELPER_PUBLIC_URL` (default: `PublicURL` host with port 7443, scheme `https`).
   - `secrets.LoadOrCreateKey(path string) (*secrets.Box, error)`.
   - `(*Box).Seal(plaintext []byte, aad string) ([]byte, error)` and `(*Box).Open(sealed []byte, aad string) ([]byte, error)`.
   - `secrets.ErrTampered`.
 
 - [ ] **Step 1: Write the failing tests.**
-  - `TestLoad_RequiresDatabaseURL`: error message contains `BIOKPO_DATABASE_URL`.
+  - `TestLoad_RequiresDatabaseURL`: error message contains `STACKSTEAD_DATABASE_URL`.
   - `TestLoad_Defaults`: `HTTPAddr == ":8080"`, `HelperAddr == ":7443"`, and `HelperPublicURL == "https://control.example.com:7443"` when `PublicURL` is `https://control.example.com`.
   - `TestBox_RoundTrip`.
   - `TestBox_WrongAADFails`: `errors.Is(err, ErrTampered)`.
@@ -294,7 +294,7 @@ biokpo-platform/
     - `Create(ctx, userID uuid.UUID, mfaPassed bool) (token string, err error)`: 32 random bytes, base64url; stores the sha256; expires in 14 days.
     - `Lookup(ctx, token) (Session, error)`, where `Session{UserID uuid.UUID; MFAPassed bool; ExpiresAt time.Time}`.
     - `MarkMFA(ctx, token) error` and `Delete(ctx, token) error`.
-    - Constant `CookieName = "biokpo_session"`.
+    - Constant `CookieName = "stackstead_session"`.
   - **TOTP:** `auth.NewTOTP(box, pool) *TOTP`, with `Begin(ctx, userID, email) (otpauthURL string, err error)` (stores the sealed secret, `totp_enabled=false`), `Confirm(ctx, userID, code string) error` (sets `totp_enabled=true`) and `Verify(ctx, userID, code string) (bool, error)` (±1 step skew).
   - **Login limiter:** `auth.NewLimiter(max int, window time.Duration, now func() time.Time) *Limiter`, with `Allow(key string) bool` and `Fail(key string)`. Key = `lower(email)+"|"+ip`; max 5 per 15 min.
   - **Setup:** `auth.NewSetup(pool, store, now) *Setup`, with:
@@ -392,7 +392,7 @@ biokpo-platform/
 **Interfaces:**
 - Consumes: `secrets.Box`, the `instance` table.
 - Produces:
-  - `pki.LoadOrCreateCA(ctx, pool, box) (*CA, error)`: ECDSA P-256, valid 10 years, CN "Biokpo internal CA". Stores the PEM certificate and the sealed key (aad `"ca-key"`) in `instance`.
+  - `pki.LoadOrCreateCA(ctx, pool, box) (*CA, error)`: ECDSA P-256, valid 10 years, CN "Stackstead internal CA". Stores the PEM certificate and the sealed key (aad `"ca-key"`) in `instance`.
   - `(*CA).Fingerprint() string`: lowercase hex SHA-256 of the CA certificate DER.
   - `(*CA).CertPEM() []byte`
   - `(*CA).SignHelperCSR(csrPEM []byte, serverID uuid.UUID, validFor time.Duration) (certPEM []byte, serial string, err error)`: CN `helper:<serverID>`, ExtKeyUsage ClientAuth, ignores CSR-requested names.
@@ -417,7 +417,7 @@ biokpo-platform/
 - Test: `proto/proto_test.go`
 
 **Interfaces:**
-- Produces (package `proto`, imported as `biokpo/proto`):
+- Produces (package `proto`, imported as `github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto`):
   - `const Version = 1`
   - `type Envelope{V int \`json:"v"\`; Type string \`json:"type"\`; Body json.RawMessage \`json:"body"\`}`
   - Message type constants: `TypeHello="hello"`, `TypeWelcome="welcome"`, `TypeMetrics="metrics"`, `TypePing="ping"`, `TypePong="pong"`, `TypeBye="bye"`.
@@ -568,7 +568,7 @@ biokpo-platform/
 **Interfaces:**
 - Consumes: `proto.*`, the helper port from Tasks 10 and 11.
 - Produces:
-  - **State:** `agent.State{ControlURL, ServerID string}`, saved as `<stateDir>/state.json` along with `agent.key` (0600), `agent.crt` and `ca.crt`. Default state directory `/var/lib/biokpo-agent`.
+  - **State:** `agent.State{ControlURL, ServerID string}`, saved as `<stateDir>/state.json` along with `agent.key` (0600), `agent.crt` and `ca.crt`. Default state directory `/var/lib/stackstead-agent`.
   - **Collector:** `agent.Collector` interface `{ Hello() (proto.Hello, error); Sample(ctx context.Context) (proto.Metrics, error) }`. `agent.NewSystemCollector(diskPath string) Collector` uses gopsutil v4: `cpu.Percent` over 1 s, `mem.VirtualMemory`, `disk.Usage(diskPath)`, `load.Avg`, and `net.IOCounters` rate computed between samples.
   - **Join:** `agent.Join(ctx, JoinOptions{ControlURL, Code, CASHA256, CAFile, StateDir string; Collector Collector}) error`.
     - Reads `CAFile` (the PEM the install script fetched from `<PublicURL>/ca.pem`) and refuses unless `sha256(DER) == CASHA256`, with the message "The control server's certificate does not match the join command. Copy the command again from Servers, Add server."
@@ -613,16 +613,16 @@ biokpo-platform/
     - `GET /ca.pem` (the internal CA certificate; public, so serving it is safe);
     - `GET /downloads/agent/linux/{arch}` (`amd64|arm64`, read from `<dataDir>/downloads/agent-linux-<arch>`; 404 with a plain message if missing).
 
-    The script downloads `ca.pem` into `/var/lib/biokpo-agent/ca.crt` and passes `--ca-file` to `join`.
+    The script downloads `ca.pem` into `/var/lib/stackstead-agent/ca.crt` and passes `--ca-file` to `join`.
   - **The install script:**
     - `set -eu`;
     - requires root;
     - reads `/etc/os-release` and accepts only `ID=ubuntu VERSION_ID=24.04` or `ID=debian VERSION_ID=12|13`; otherwise prints "This server runs <PRETTY_NAME>. Supported: Ubuntu 24.04, Debian 12 or 13." and exits 1;
     - maps `uname -m` `x86_64|aarch64` to `amd64|arm64`;
-    - downloads the binary to `/usr/local/bin/biokpo-agent` (0755);
-    - runs `biokpo-agent join "$@"`;
-    - writes the systemd unit `/etc/systemd/system/biokpo-agent.service` (`ExecStart=/usr/local/bin/biokpo-agent run`, `Restart=always`, `RestartSec=5`);
-    - runs `systemctl enable --now biokpo-agent`;
+    - downloads the binary to `/usr/local/bin/stackstead-agent` (0755);
+    - runs `stackstead-agent join "$@"`;
+    - writes the systemd unit `/etc/systemd/system/stackstead-agent.service` (`ExecStart=/usr/local/bin/stackstead-agent run`, `Restart=always`, `RestartSec=5`);
+    - runs `systemctl enable --now stackstead-agent`;
     - prints "Connected. This server now appears in your dashboard."
     - Docker installation is **not** in Phase 1; it arrives in Phase 2.
   - **`brain serve`:**
@@ -633,7 +633,7 @@ biokpo-platform/
     5. Starts the hourly `metrics.Prune`.
     6. Shuts down gracefully on SIGINT/SIGTERM with a 10 s timeout.
   - **`brain migrate`** runs migrations and exits.
-  - **`make release-agents`** cross-compiles `cmd/agent` for `linux/amd64` and `linux/arm64` into `$(BIOKPO_DATA_DIR)/downloads/`.
+  - **`make release-agents`** cross-compiles `cmd/agent` for `linux/amd64` and `linux/arm64` into `$(STACKSTEAD_DATA_DIR)/downloads/`.
 
 - [ ] **Step 1: Write the failing tests.**
   - `TestInstallScript_RefusesUnsupportedOSMessage`: render the template; assert it contains the exact supported-list sentence and no `--no-verify` or `curl -k`.
@@ -654,7 +654,7 @@ biokpo-platform/
 - Consumes: the API from Tasks 7 and 12.
 - Produces:
   - **Embedding:** `web.Handler() http.Handler` serves `dist` with SPA fallback to `index.html` for non-`/api` paths. It is wired into `brain serve`.
-  - `brand.ts`: `export const PRODUCT_NAME = "Biokpo"` (placeholder; the only place the name appears).
+  - `brand.ts`: `export const PRODUCT_NAME = "Stackstead"` (placeholder; the only place the name appears).
   - **API client:** `client.ts`: `api<T>(path: string, init?: RequestInit): Promise<T>` (credentials `include`, JSON). It throws `ApiError {code: string; message: string; detail?: string; status: number}`.
   - **UI components**, ported from `docs/prototype/demo-v2/js/ui.js` with the same tokens: zinc neutrals, one cobalt accent, Geist/Geist Mono, 8 px radius.
     - `<Status tone="ok|warn|err|idle|run" label />` (dot plus word)
@@ -824,8 +824,8 @@ biokpo-platform/
 **Interfaces:**
 - Consumes: `config.Config`, `pki.CA`, `actions.Registry`.
 - **Config additions:**
-  - `TLS string` from `BIOKPO_TLS`: `auto|internal|off`; default `off` when `PublicURL` starts with `http://`, else `auto`.
-  - `ACMEEmail string` from `BIOKPO_ACME_EMAIL` (optional).
+  - `TLS string` from `STACKSTEAD_TLS`: `auto|internal|off`; default `off` when `PublicURL` starts with `http://`, else `auto`.
+  - `ACMEEmail string` from `STACKSTEAD_ACME_EMAIL` (optional).
 - **Default address:** `tlsx.DefaultPublicURL(ip net.IP) string` turns `49.12.188.31` into `https://49-12-188-31.sslip.io` (IPv6: dashes, and `--` for `::`).
 - **Serving:** `tlsx.Serve(ctx, cfg, handler http.Handler, hosts func() []string) error`:
   - `auto`: uses `github.com/caddyserver/certmagic` (added `@latest`, Caddy's ACME library). It covers HTTP-01 on `:80` (which also redirects to HTTPS), the dashboard on `:443`, certificates stored under `<DataDir>/certs`, automatic renewal, and Let's Encrypt with ZeroSSL fallback.
@@ -841,11 +841,11 @@ biokpo-platform/
 - **Route:** `POST /api/v1/admin/control/address`. UI: **Instance, Control server** card "Dashboard address" with the current address and an "Use your own domain" form.
 - **`install-control.sh`** (served at `/install-control.sh`; until releases exist it is run from the repository):
   1. Checks the OS the same way as the helper script.
-  2. Installs PostgreSQL 18 from the official PostgreSQL apt repository, then creates role `biokpo` with a random 32-character password and database `biokpo`.
+  2. Installs PostgreSQL 18 from the official PostgreSQL apt repository, then creates role `stackstead` with a random 32-character password and database `stackstead`.
   3. Downloads `brain` to `/usr/local/bin`.
   4. Finds the public IP: the `--ip` flag, else `curl -fsS https://api.ipify.org`, else the first global address from `ip -4 addr`.
-  5. Writes `/etc/biokpo/brain.env` (0600) with `BIOKPO_PUBLIC_URL` = `--domain` if given, else `DefaultPublicURL(ip)`.
-  6. Runs `brain migrate`, writes and enables the systemd unit `biokpo-brain.service`, and waits up to 60 s for `/api/v1/setup/status`.
+  5. Writes `/etc/stackstead/brain.env` (0600) with `STACKSTEAD_PUBLIC_URL` = `--domain` if given, else `DefaultPublicURL(ip)`.
+  6. Runs `brain migrate`, writes and enables the systemd unit `stackstead-brain.service`, and waits up to 60 s for `/api/v1/setup/status`.
   7. Prints:
      ```
      Your control server is ready.
@@ -853,7 +853,7 @@ biokpo-platform/
        https://49-12-188-31.sslip.io/setup?token=...
      Later you can switch to your own domain in Instance, Control server.
      ```
-  8. If the HTTPS certificate cannot be issued within 60 s (port 80 blocked), it falls back to `BIOKPO_TLS=internal` and says: "Could not get a free HTTPS certificate (port 80 seems blocked). Using a private certificate for now: your browser will warn once. Open port 80 and run `biokpo-brain retry-https` to fix."
+  8. If the HTTPS certificate cannot be issued within 60 s (port 80 blocked), it falls back to `STACKSTEAD_TLS=internal` and says: "Could not get a free HTTPS certificate (port 80 seems blocked). Using a private certificate for now: your browser will warn once. Open port 80 and run `stackstead-brain retry-https` to fix."
 
 - [ ] **Step 1: Write the failing tests.**
   - `TestDefaultPublicURL_IPv4AndIPv6`
@@ -865,7 +865,7 @@ biokpo-platform/
   - `TestControlScript_PrintsSetupLinkAndSupportedOSCheck` (render the template and assert key lines)
   - shellcheck in CI
 - [ ] **Step 2:** Run `go test ./internal/tlsx/ ./internal/api/ ./internal/install/ -v`. Expected: FAIL.
-- [ ] **Step 3:** Implement. Real ACME issuance is not unit-tested; it is covered by the manual check in Task 20, using Let's Encrypt staging (`BIOKPO_ACME_STAGING=1`).
+- [ ] **Step 3:** Implement. Real ACME issuance is not unit-tested; it is covered by the manual check in Task 20, using Let's Encrypt staging (`STACKSTEAD_ACME_STAGING=1`).
 - [ ] **Step 4:** Run the tests. Expected: PASS.
 - [ ] **Step 5:** Commit: `feat(install): control-server installer with automatic HTTPS on an IP-based address`.
 
@@ -878,7 +878,7 @@ biokpo-platform/
 **Interfaces:**
 - Consumes: all previous tasks.
 - **Make targets:**
-  - `make dev` runs `brain serve` with `BIOKPO_DATA_DIR=.dev/brain` and `BIOKPO_PUBLIC_URL=http://localhost:8080`, plus Vite.
+  - `make dev` runs `brain serve` with `STACKSTEAD_DATA_DIR=.dev/brain` and `STACKSTEAD_PUBLIC_URL=http://localhost:8080`, plus Vite.
   - `make dev-agent N=1 CODE=XXXX-XXXX FP=...` runs `agent join` then `agent run` with `--state .dev/agent$(N)`, so two terminals simulate two servers on one machine.
 
 - [ ] **Step 1: Write the failing test** `TestFoundation_InstallJoinReport`. The steps:
@@ -895,7 +895,7 @@ biokpo-platform/
 - [ ] **Step 4: Manual check** (record the result in the PR description):
   1. Run `make dev-db`, then `make dev`, and open the setup link from the log.
   2. Create the admin. Turn on 2FA from the banner and confirm that sign-in then asks for the code; also confirm sign-in works without 2FA for a second account.
-  3. **Real server check (optional):** on a fresh Ubuntu 24.04 VPS, run `install-control.sh` with `BIOKPO_ACME_STAGING=1`. Confirm the printed `https://<ip>.sslip.io/setup?token=...` link opens over HTTPS.
+  3. **Real server check (optional):** on a fresh Ubuntu 24.04 VPS, run `install-control.sh` with `STACKSTEAD_ACME_STAGING=1`. Confirm the printed `https://<ip>.sslip.io/setup?token=...` link opens over HTTPS.
   3. Add a server; run `make dev-agent N=1 ...` and `N=2` in two terminals.
   4. Both appear online with live charts.
   5. Stop one; it shows "Not reporting" after 45 s.

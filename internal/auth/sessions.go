@@ -6,7 +6,7 @@ import (
 	"errors"
 	"time"
 
-	"biokpo/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -14,7 +14,7 @@ import (
 )
 
 // CookieName is the session cookie's name.
-const CookieName = "biokpo_session"
+const CookieName = "stackstead_session"
 
 // SessionTTL is how long a session lasts.
 const SessionTTL = 14 * 24 * time.Hour
