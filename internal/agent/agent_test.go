@@ -175,6 +175,26 @@ func TestJoin_WrongFingerprintRefusesBeforeSendingCode(t *testing.T) {
 	}
 }
 
+// A CA file with the genuine certificate first and an attacker's certificate
+// after it must not make the helper trust the attacker.
+func TestJoin_ExtraCertificateInCAFileRefused(t *testing.T) {
+	genuine, attacker := newBrain(t), newBrain(t)
+	bundle := append(genuine.ca.CertPEM(), attacker.ca.CertPEM()...)
+	path := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(path, bundle, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	o := joinOpts(attacker, t.TempDir())
+	o.CASHA256, o.CAFile = genuine.ca.Fingerprint(), path
+	err := agent.Join(context.Background(), o)
+	if err == nil || !strings.Contains(err.Error(), "does not match the join command") {
+		t.Fatalf("err = %v", err)
+	}
+	if attacker.joins.Load() != 0 {
+		t.Fatal("the join code was sent to a server signed by the extra certificate")
+	}
+}
+
 func TestJoin_WrongHostnameFailsTLS(t *testing.T) {
 	b := newBrain(t, "control.test")
 	if err := agent.Join(context.Background(), joinOpts(b, t.TempDir())); err == nil {
@@ -224,7 +244,12 @@ func runAgent(t *testing.T, b *brain) (string, context.CancelFunc, chan error) {
 	go func() {
 		done <- agent.Run(ctx, agent.RunOptions{StateDir: dir, Collector: &fakeCollector{}, Backoff: fastBackoff})
 	}()
-	t.Cleanup(func() { cancel(); <-done })
+	t.Cleanup(func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Logf("run ended with: %v", err)
+		}
+	})
 	return st.ServerID, cancel, done
 }
 

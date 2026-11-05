@@ -41,22 +41,40 @@ func fingerprint(der []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
+var errCAMismatch = errors.New("The control server's certificate does not match the join command. Copy the command again from Servers, Add server.") //nolint:staticcheck // user-facing sentence
+
+// pinnedCA accepts exactly one CERTIFICATE block whose sha256 is the fingerprint
+// from the join command. Anything else in the file is refused, so a second
+// certificate cannot ride along into the trust pool.
+func pinnedCA(raw []byte, want string) (*x509.Certificate, error) {
+	block, rest := pem.Decode(raw)
+	if block == nil || block.Type != "CERTIFICATE" || len(bytes.TrimSpace(rest)) != 0 {
+		return nil, errCAMismatch
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil || !strings.EqualFold(fingerprint(cert.Raw), strings.TrimSpace(want)) {
+		return nil, errCAMismatch
+	}
+	return cert, nil
+}
+
 // Join registers this server with the control server.
 func Join(ctx context.Context, o JoinOptions) error {
-	caPEM, err := os.ReadFile(o.CAFile)
+	caBytes, err := os.ReadFile(o.CAFile)
 	if err != nil {
 		return fmt.Errorf("read the control server certificate: %w", err)
 	}
-	block, _ := pem.Decode(caPEM)
-	if block == nil || !strings.EqualFold(fingerprint(block.Bytes), strings.TrimSpace(o.CASHA256)) {
-		return errors.New("The control server's certificate does not match the join command. Copy the command again from Servers, Add server.") //nolint:staticcheck // user-facing sentence
+	ca, err := pinnedCA(caBytes, o.CASHA256)
+	if err != nil {
+		return err
 	}
+	caPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca.Raw})
 	u, err := url.Parse(o.ControlURL)
 	if err != nil || u.Host == "" {
 		return fmt.Errorf("the control address %q is not valid", o.ControlURL)
 	}
 	roots := x509.NewCertPool()
-	roots.AppendCertsFromPEM(caPEM)
+	roots.AddCert(ca)
 	client := &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{
 		RootCAs: roots, ServerName: u.Hostname(), MinVersion: tls.VersionTLS13,
 	}}}
