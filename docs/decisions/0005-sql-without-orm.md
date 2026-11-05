@@ -1,6 +1,6 @@
 # 0005: Plain SQL with pgx, no ORM
 
-**Context.** The owner asked why there is no ORM (for example Prisma, which he uses in TypeScript projects). The backend is Go and the database is PostgreSQL 18.
+**Context.** The owner asked why there is no ORM (for example Prisma, which the owner uses in TypeScript projects). The backend is Go and the database is PostgreSQL 18.
 
 **Decision.**
 - Database code is hand-written SQL run through `pgx` v5.

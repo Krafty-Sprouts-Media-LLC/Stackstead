@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -174,6 +175,30 @@ func TestLogin_LockoutAfterFive(t *testing.T) {
 	code, out := e.do(c, "POST", "/api/v1/auth/login", map[string]any{"email": "k@example.com", "password": "a long password"})
 	if code != 429 || errMessage(out) != "Too many attempts. Wait 15 minutes, then try again." {
 		t.Fatalf("6th attempt = %d %v", code, out)
+	}
+}
+
+// Spreading guesses over many addresses must not give unlimited tries at one
+// account: a per-account cap applies on top of the per-address one.
+func TestLogin_AccountCapAcrossAddresses(t *testing.T) {
+	e := newEnv(t)
+	e.admin()
+	login := func(ip, password string) int {
+		b, _ := json.Marshal(map[string]any{"email": "k@example.com", "password": password})
+		req := httptest.NewRequest("POST", "/api/v1/auth/login", bytes.NewReader(b))
+		req.Header.Set("Content-Type", "application/json")
+		req.RemoteAddr = ip + ":40000"
+		rec := httptest.NewRecorder()
+		e.srv.Config.Handler.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	for i := 0; i < api.AccountLoginLimit; i++ {
+		if code := login(fmt.Sprintf("10.0.%d.%d", i/250, i%250+1), "wrong password"); code != 401 {
+			t.Fatalf("attempt %d = %d, want 401", i+1, code)
+		}
+	}
+	if code := login("192.0.2.99", "a long password"); code != 429 {
+		t.Fatalf("attempt from a fresh address after %d failures = %d, want 429", api.AccountLoginLimit, code)
 	}
 }
 

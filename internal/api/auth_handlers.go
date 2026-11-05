@@ -51,8 +51,11 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
-	key := strings.ToLower(strings.TrimSpace(in.Email)) + "|" + clientIP(r)
-	if !s.Limiter.Attempt(key) {
+	email := strings.ToLower(strings.TrimSpace(in.Email))
+	key, acct := email+"|"+clientIP(r), "account|"+email
+	// Per address and email (a person mistyping), and per account across all
+	// addresses (guesses spread over many machines).
+	if !s.Limiter.Attempt(key) || !s.AccountLimiter.Attempt(acct) {
 		WriteError(w, errRateLimited, s.Logf)
 		return
 	}
@@ -69,6 +72,7 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Limiter.Reset(key)
+	s.AccountLimiter.Reset(acct)
 	tok, err := s.Sessions.Create(r.Context(), u.ID, !u.TOTPEnabled)
 	if err != nil {
 		WriteError(w, err, s.Logf)

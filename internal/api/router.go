@@ -24,8 +24,11 @@ type Deps struct {
 	Sessions *auth.Sessions
 	TOTP     *auth.TOTP
 	Limiter  *auth.Limiter
-	Setup    *auth.Setup
-	Actions  *actions.Registry
+	// AccountLimiter caps sign-in attempts per account across all addresses;
+	// nil means AccountLoginLimit per 15 minutes.
+	AccountLimiter *auth.Limiter
+	Setup          *auth.Setup
+	Actions        *actions.Registry
 	// Servers enables the servers API (nil in tests that do not need it).
 	Servers   *servers.Store
 	PublicURL string
@@ -34,6 +37,12 @@ type Deps struct {
 	Now    func() time.Time
 	Logf   func(string, ...any)
 }
+
+// AccountLoginLimit is how many sign-in attempts one account gets per 15 minutes
+// from all addresses together. It is far above what a person needs and far below
+// what guessing a 12-character password needs; reaching it locks the account
+// for 15 minutes, even for the right password.
+const AccountLoginLimit = 30
 
 type server struct{ Deps }
 
@@ -45,6 +54,9 @@ func NewRouter(d Deps) *http.ServeMux {
 	}
 	if d.Logf == nil {
 		d.Logf = func(string, ...any) {}
+	}
+	if d.AccountLimiter == nil {
+		d.AccountLimiter = auth.NewLimiter(AccountLoginLimit, 15*time.Minute, d.Now)
 	}
 	s := &server{d}
 	registerTenancyActions(d.Actions, d.Store, d.PublicURL)

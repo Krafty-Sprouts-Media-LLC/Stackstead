@@ -1,0 +1,22 @@
+# 0006: Invite links before email delivery
+
+**Context.** In Phase 1 the control server sends no email. Inviting someone gives the inviter a link to pass on by hand. Whoever opens the link first, if no account exists for that email yet, chooses the password and gets the account. Nothing proves they own the email address. An automated security review flagged this as account pre-hijacking.
+
+**What can go wrong.**
+- **Account squatting.** An inviter, or anyone the link leaks to, creates the account for someone else's address and controls it. The real person cannot sign up with that address later.
+- **Who did what.** Activity names the account by its email, so actions taken by the squatter appear under the real person's address.
+- **Limits.** It does not reach other workspaces. A later invite to the same address still needs its own link, and with an existing account it also needs that account's signed-in session.
+
+**Decision.** Keep copy-link invites for Phase 1 and treat the link as a secret for the invitee only:
+- the link is shown once, it expires after 7 days, and it works once;
+- the dashboard tells the inviter to send it straight to the person;
+- an invite is never accepted for an address that is already a member.
+
+**Required when email delivery arrives** (the ZeptoMail connector):
+- **Delivery.** Invite links go by email to the invited address. The inviter no longer sees the token; they can only resend.
+- **Verification.** Accounts created from an older copy-link invite are marked unverified. Their next sign-in sends a confirmation to the address.
+- **Reclaiming.** An instance admin can reset an account so its rightful owner can reclaim the address.
+
+**Rejected for Phase 1.** Email verification without email delivery is not possible. Blocking invites until mail exists would leave a team unable to add anyone.
+
+**Consequences.** Until email delivery exists, trust in an invited account rests on the inviter handing the link to the right person.
