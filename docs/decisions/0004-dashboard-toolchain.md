@@ -37,6 +37,7 @@
 - **Fonts are bundled, not loaded from Google Fonts.** The dashboard makes no request to a third party, works offline, and leaks nothing about who opens it.
 - **Code-based routes**, not file-based ones. There is no generator step and no generated file to commit. The route list is small and lives in `src/router.tsx`.
 - **Tables use TanStack Table v9.** v9 is the current major version. Its API differs from v8 (`useTable`, `tableFeatures`, `table.FlexRender`). The adapter ships its own guides in `node_modules/@tanstack/react-table/skills/`.
+- **`cn` is shadcn's own package**, not a look-alike. Its npm maintainer is shadcn, its provenance attestation names `github.com/shadcn-ui/cn` (`release.yml`), and the registry's components import it in place of `clsx` plus `tailwind-merge`. Checked 2026-11-05.
 - **The product name lives only in `src/brand.ts`.** `index.html` takes the tab title from it.
 
 **Rejected.**
