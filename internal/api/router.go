@@ -11,6 +11,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/control"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 
@@ -35,6 +36,12 @@ type Deps struct {
 	// Servers enables the servers API (nil in tests that do not need it).
 	Servers   *servers.Store
 	PublicURL string
+	// PublicURLFunc, if set, gives the live dashboard address and wins over PublicURL.
+	PublicURLFunc func() string
+	// Control enables the dashboard-address routes (nil in tests that do not need them).
+	Control *control.Address
+	// TLSMode is how the dashboard is served (auto, internal or off), shown to admins.
+	TLSMode string
 	// Secure marks session cookies Secure (true whenever the dashboard is served over HTTPS).
 	Secure bool
 	Now    func() time.Time
@@ -65,7 +72,12 @@ func NewRouter(d Deps) *http.ServeMux {
 		d.KnownAddresses = auth.NewKnownAddresses(30*24*time.Hour, 20, d.Now)
 	}
 	s := &server{d}
-	registerTenancyActions(d.Actions, d.Store, d.PublicURL)
+	publicURL := d.PublicURLFunc
+	if publicURL == nil {
+		fixed := d.PublicURL
+		publicURL = func() string { return fixed }
+	}
+	registerTenancyActions(d.Actions, d.Store, publicURL)
 
 	mux := http.NewServeMux()
 	h := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, s.jsonOnly(fn)) }
@@ -86,6 +98,9 @@ func NewRouter(d Deps) *http.ServeMux {
 	h("GET /api/v1/workspaces/{ws}/activity", s.requireSession(false, s.requireWorkspace(s.listActivity)))
 	if d.Servers != nil {
 		s.mountServers(h)
+	}
+	if d.Control != nil {
+		s.mountControl(h)
 	}
 	return mux
 }

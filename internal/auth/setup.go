@@ -30,7 +30,12 @@ type Setup struct {
 	tokenPath string
 	publicURL string
 	logf      func(string, ...any)
+	// live, if set, gives the current dashboard address (it can change at run time).
+	live func() string
 }
+
+// UseAddress makes setup links follow the live dashboard address.
+func (s *Setup) UseAddress(publicURL func() string) { s.live = publicURL }
 
 // NewSetup returns a Setup that keeps its token in dataDir/setup-token.
 func NewSetup(pool *pgxpool.Pool, store *tenancy.Store, dataDir, publicURL string, logf func(string, ...any)) *Setup {
@@ -38,13 +43,36 @@ func NewSetup(pool *pgxpool.Pool, store *tenancy.Store, dataDir, publicURL strin
 }
 
 // Link returns the setup URL for token.
-func (s *Setup) Link(token string) string { return s.publicURL + "/setup?token=" + token }
+func (s *Setup) Link(token string) string {
+	base := s.publicURL
+	if s.live != nil {
+		base = strings.TrimRight(s.live(), "/")
+	}
+	return base + "/setup?token=" + token
+}
 
 func (s *Setup) done(ctx context.Context) (bool, error) {
 	var completed bool
 	err := s.pool.QueryRow(ctx,
 		`select setup_completed_at is not null or exists (select 1 from users) from instance where id = 1`).Scan(&completed)
 	return completed, err
+}
+
+// Pending returns the setup link while setup is still needed, without creating
+// anything: link is empty if the control server has not made its token yet.
+func (s *Setup) Pending(ctx context.Context) (link string, needed bool, err error) {
+	done, err := s.done(ctx)
+	if err != nil || done {
+		return "", false, err
+	}
+	raw, err := os.ReadFile(s.tokenPath)
+	if errors.Is(err, os.ErrNotExist) || err == nil && len(raw) == 0 {
+		return "", true, nil
+	}
+	if err != nil {
+		return "", true, err
+	}
+	return s.Link(string(raw)), true, nil
 }
 
 // EnsureToken returns the setup token while setup is still needed, creating

@@ -1,0 +1,208 @@
+// Tests for serving the dashboard: the IP-based default address, plain HTTP,
+// the internal certificate, redirects to the primary address, and the
+// fallback to the internal certificate while no public one exists yet.
+package tlsx
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"io"
+	"net"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db/dbtest"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/pki"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
+)
+
+func TestDefaultPublicURL_IPv4AndIPv6(t *testing.T) {
+	for ip, want := range map[string]string{
+		"49.12.188.31":      "https://49-12-188-31.sslip.io",
+		"2a01:4f8:c17:1::1": "https://2a01-4f8-c17-1--1.sslip.io",
+	} {
+		if got := DefaultPublicURL(net.ParseIP(ip)); got != want {
+			t.Errorf("DefaultPublicURL(%s) = %q, want %q", ip, got, want)
+		}
+	}
+}
+
+func TestParseMode(t *testing.T) {
+	for in, want := range map[string]Mode{"": "", "auto": Auto, "internal": Internal, "off": Off} {
+		if got, err := ParseMode(in); err != nil || got != want {
+			t.Errorf("ParseMode(%q) = %q, %v", in, got, err)
+		}
+	}
+	if _, err := ParseMode("letsencrypt"); err == nil || !strings.Contains(err.Error(), "auto, internal or off") {
+		t.Fatalf("bad mode error = %v", err)
+	}
+}
+
+func TestCookieSecureUnlessTLSOff(t *testing.T) {
+	if Off.SecureCookies() || !Auto.SecureCookies() || !Internal.SecureCookies() {
+		t.Fatal("cookies must be Secure whenever the dashboard is served over HTTPS")
+	}
+}
+
+func testCA(t *testing.T) *pki.CA {
+	t.Helper()
+	box, err := secrets.LoadOrCreateKey(filepath.Join(t.TempDir(), "k"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca, err := pki.LoadOrCreateCA(context.Background(), dbtest.New(t), box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ca
+}
+
+var hello = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "dashboard") })
+
+type addrs struct{ http, https string }
+
+// start runs Serve and returns the bound addresses and a stop function.
+func start(t *testing.T, o Options) addrs {
+	t.Helper()
+	o.HTTPAddr, o.HTTPSAddr = "127.0.0.1:0", "127.0.0.1:0"
+	ready := make(chan addrs, 1)
+	o.Ready = func(h, hs string) { ready <- addrs{h, hs} }
+	o.Logf = t.Logf
+	s, err := New(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- s.Serve(ctx, hello) }()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Logf("Serve ended with: %v", err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Error("Serve did not stop")
+		}
+	})
+	select {
+	case a := <-ready:
+		return a
+	case err := <-done:
+		t.Fatalf("Serve stopped early: %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("Serve did not become ready")
+	}
+	return addrs{}
+}
+
+// client talks to addr whatever the URL's host, trusting roots, never following redirects.
+func client(addr string, roots *x509.CertPool) *http.Client {
+	d := &net.Dialer{}
+	return &http.Client{
+		Transport: &http.Transport{
+			DialContext:     func(ctx context.Context, n, _ string) (net.Conn, error) { return d.DialContext(ctx, n, addr) },
+			TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12},
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		Timeout:       10 * time.Second,
+	}
+}
+
+func TestServe_OffServesPlainHTTP(t *testing.T) {
+	a := start(t, Options{Mode: Off, Hosts: func() []string { return []string{"localhost"} }})
+	if a.https != "" {
+		t.Fatalf("off mode opened an HTTPS port: %s", a.https)
+	}
+	res, err := client(a.http, nil).Get("http://localhost/anything")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(res.Body)
+	_ = res.Body.Close()
+	if res.StatusCode != 200 || string(b) != "dashboard" {
+		t.Fatalf("off = %d %q", res.StatusCode, b)
+	}
+}
+
+func TestServe_InternalServesCAIssuedCertAndRedirects(t *testing.T) {
+	ca := testCA(t)
+	roots := x509.NewCertPool()
+	roots.AppendCertsFromPEM(ca.CertPEM())
+	a := start(t, Options{Mode: Internal, CA: ca, Hosts: func() []string { return []string{"dash.test", "old.test"} }})
+
+	c := client(a.https, roots)
+	res, err := c.Get("https://dash.test/servers")
+	if err != nil {
+		t.Fatalf("internal certificate not trusted by the CA: %v", err)
+	}
+	b, _ := io.ReadAll(res.Body)
+	_ = res.Body.Close()
+	if res.StatusCode != 200 || string(b) != "dashboard" {
+		t.Fatalf("primary = %d %q", res.StatusCode, b)
+	}
+
+	// An older address keeps working by sending people to the current one.
+	res, err = c.Get("https://old.test/servers?x=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusMovedPermanently || res.Header.Get("Location") != "https://dash.test/servers?x=1" {
+		t.Fatalf("old address = %d %q", res.StatusCode, res.Header.Get("Location"))
+	}
+
+	// Port 80 sends everyone to HTTPS.
+	res, err = client(a.http, nil).Get("http://dash.test/setup?token=abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusMovedPermanently || res.Header.Get("Location") != "https://dash.test/setup?token=abc" {
+		t.Fatalf("http = %d %q", res.StatusCode, res.Header.Get("Location"))
+	}
+}
+
+func TestServe_InternalCertFollowsNewPrimary(t *testing.T) {
+	ca := testCA(t)
+	roots := x509.NewCertPool()
+	roots.AppendCertsFromPEM(ca.CertPEM())
+	var primary atomic.Value
+	primary.Store("first.test")
+	a := start(t, Options{Mode: Internal, CA: ca, Hosts: func() []string { return []string{primary.Load().(string), "first.test"} }})
+	primary.Store("second.test")
+	res, err := client(a.https, roots).Get("https://second.test/")
+	if err != nil {
+		t.Fatalf("certificate does not cover the new primary address: %v", err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != 200 {
+		t.Fatalf("new primary = %d", res.StatusCode)
+	}
+}
+
+// With no public certificate yet (here the ACME server is unreachable), the
+// dashboard still answers over HTTPS with the internal certificate.
+func TestServe_AutoFallsBackToInternalCert(t *testing.T) {
+	ca := testCA(t)
+	roots := x509.NewCertPool()
+	roots.AppendCertsFromPEM(ca.CertPEM())
+	a := start(t, Options{
+		Mode: Auto, CA: ca, DataDir: t.TempDir(), ACMEDirectory: "https://127.0.0.1:1/directory",
+		Hosts: func() []string { return []string{"dash.test"} },
+	})
+	res, err := client(a.https, roots).Get("https://dash.test/")
+	if err != nil {
+		t.Fatalf("no HTTPS while waiting for a public certificate: %v", err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != 200 {
+		t.Fatalf("auto fallback = %d", res.StatusCode)
+	}
+}

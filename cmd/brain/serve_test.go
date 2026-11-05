@@ -16,6 +16,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/config"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db/dbtest"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tlsx"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -23,7 +24,7 @@ import (
 func TestServe_StartsBothListenersAndShutsDown(t *testing.T) {
 	cfg := config.Config{
 		DatabaseURL: dbtest.URL(t), DataDir: t.TempDir(),
-		HTTPAddr: "127.0.0.1:0", HelperAddr: "127.0.0.1:0",
+		TLS: tlsx.Off, HTTPAddr: "127.0.0.1:0", HelperAddr: "127.0.0.1:0",
 		PublicURL: "http://127.0.0.1", HelperPublicURL: "https://127.0.0.1:7443",
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -124,5 +125,29 @@ func TestServe_MissingConfigExplains(t *testing.T) {
 	var out, errOut bytes.Buffer
 	if code := run([]string{"serve"}, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "STACKSTEAD_DATABASE_URL") {
 		t.Fatalf("serve without config = %d, stderr %q", code, errOut.String())
+	}
+}
+
+func TestSetupLink_ExplainsThenPrints(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("STACKSTEAD_DATABASE_URL", dbtest.URL(t))
+	t.Setenv("STACKSTEAD_PUBLIC_URL", "https://49-12-188-31.sslip.io")
+	t.Setenv("STACKSTEAD_DATA_DIR", dir)
+	var out, errOut bytes.Buffer
+	if code := run([]string{"migrate"}, &out, &errOut); code != 0 {
+		t.Fatalf("migrate = %d %s", code, errOut.String())
+	}
+	out.Reset()
+	if code := run([]string{"setup-link"}, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "has not made its setup link yet") {
+		t.Fatalf("before serve = %d, stderr %q", code, errOut.String())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "setup-token")); !os.IsNotExist(err) {
+		t.Fatal("setup-link created the token file")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "setup-token"), []byte("tok123"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code := run([]string{"setup-link"}, &out, &errOut); code != 0 || out.String() != "https://49-12-188-31.sslip.io/setup?token=tok123\n" {
+		t.Fatalf("after = %d %q", code, out.String())
 	}
 }

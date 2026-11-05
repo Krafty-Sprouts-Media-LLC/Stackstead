@@ -88,6 +88,7 @@ The task runner is cross-platform Go, so it works on Windows without make: `go r
 | `lint` | golangci-lint. Install with `go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest`. |
 | `build` | Builds the dashboard (`web/`, needs Node 24) into `web/dist`, then both binaries into `bin/`; the control server embeds the dashboard. |
 | `web-check` | Dashboard checks: Biome (format and lint), the TypeScript type check, and the Vitest tests. |
+| `release` | Builds the release files the control-server installer downloads into `dist/release`: `stackstead-brain-linux-{amd64,arm64}` (dashboard built in) and `stackstead-agent-linux-{amd64,arm64}`. |
 | `dev-db` | Starts PostgreSQL 18 for development (`deploy/dev/compose.yml`) on host port 5440, or `STACKSTEAD_DEV_PG_PORT`. |
 | `dev` | Runs the control server locally (added in a later task). |
 | `dev-agent` | Runs a local helper (added in a later task). |

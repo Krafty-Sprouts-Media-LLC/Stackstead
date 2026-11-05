@@ -49,6 +49,10 @@ func toAPIError(err error) *Error {
 	switch {
 	case errors.As(err, &ae):
 		return ae
+	case errors.As(err, new(*actions.InvalidError)):
+		var ie *actions.InvalidError
+		errors.As(err, &ie)
+		return invalid(ie.Message)
 	case isServerInvalid(err):
 		msg, _ := servers.IsInvalid(err)
 		return invalid(msg)

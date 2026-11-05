@@ -4,6 +4,7 @@
 /.references/
 /demo/
 /demo-v2/
+/demo-v3/
 /notes/
 # Local editor/assistant settings
 /.claude/
@@ -11,6 +12,7 @@
 .superpowers/
 # Local dev state
 .dev/
+.playwright-mcp/
 # Build output
 /bin/
 /dist/

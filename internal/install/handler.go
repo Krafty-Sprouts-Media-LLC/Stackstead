@@ -20,6 +20,12 @@ var scriptTemplate string
 
 var script = template.Must(template.New("install.sh").Parse(scriptTemplate))
 
+// ControlScript installs a control server on a fresh machine. It is not a
+// template: it finds its own address when it runs.
+//
+//go:embed install-control.sh
+var ControlScript string
+
 // Arches are the helper builds the control server offers.
 var Arches = []string{"amd64", "arm64"}
 
@@ -32,17 +38,32 @@ func shellQuoted(s string) string { return strings.ReplaceAll(s, "'", `'\''`) }
 // Handler serves GET /install.sh, GET /ca.pem and GET /downloads/agent/linux/{arch}.
 // Helpers are read from <dataDir>/downloads/agent-linux-<arch>.
 func Handler(publicURL, dataDir string, ca CertSource) http.Handler {
+	return LiveHandler(func() string { return publicURL }, dataDir, ca)
+}
+
+// render fills the helper script template with the dashboard address.
+func render(publicURL string) []byte {
 	var buf bytes.Buffer
 	if err := script.Execute(&buf, struct{ PublicURL string }{shellQuoted(strings.TrimRight(publicURL, "/"))}); err != nil {
 		panic(err) // the template is embedded and tested; this cannot fail at run time
 	}
-	rendered, started := buf.Bytes(), time.Now()
+	return buf.Bytes()
+}
 
+// LiveHandler is Handler for an address that can change while running: the
+// script is rendered on each request with the current address.
+func LiveHandler(publicURL func() string, dataDir string, ca CertSource) http.Handler {
+	started := time.Now()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /install.sh", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		http.ServeContent(w, r, "install.sh", started, bytes.NewReader(rendered))
+		http.ServeContent(w, r, "install.sh", started, bytes.NewReader(render(publicURL())))
+	})
+	mux.HandleFunc("GET /install-control.sh", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		http.ServeContent(w, r, "install-control.sh", started, strings.NewReader(ControlScript))
 	})
 	mux.HandleFunc("GET /ca.pem", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/x-pem-file")

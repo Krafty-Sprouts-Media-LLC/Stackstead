@@ -319,3 +319,21 @@ func TestKnownAddresses_ExpireAndStayBounded(t *testing.T) {
 		t.Fatal("address still known after it expired")
 	}
 }
+
+// Pending only reads: the installer runs it as root, and a token file it
+// created would be unreadable to the service's own user.
+func TestSetup_PendingReadsWithoutCreating(t *testing.T) {
+	s, dir := newSetup(t)
+	ctx := context.Background()
+	if link, needed, err := s.Pending(ctx); err != nil || !needed || link != "" {
+		t.Fatalf("before the token exists = %q %v %v", link, needed, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "setup-token")); !os.IsNotExist(err) {
+		t.Fatal("Pending created the token file")
+	}
+	tok, _, _ := s.EnsureToken(ctx)
+	s.UseAddress(func() string { return "https://panel.example.com/" })
+	if link, needed, err := s.Pending(ctx); err != nil || !needed || link != "https://panel.example.com/setup?token="+tok {
+		t.Fatalf("after = %q %v %v", link, needed, err)
+	}
+}

@@ -29,7 +29,7 @@ func inviteURL(publicURL, token string) string {
 }
 
 // registerTenancyActions adds workspace.create and member.invite to reg.
-func registerTenancyActions(reg *actions.Registry, store *tenancy.Store, publicURL string) {
+func registerTenancyActions(reg *actions.Registry, store *tenancy.Store, publicURL func() string) {
 	reg.Register(actions.Definition{
 		Name: "workspace.create", Risk: actions.RiskNeverAI, InstanceLevel: true,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
@@ -52,7 +52,7 @@ func registerTenancyActions(reg *actions.Registry, store *tenancy.Store, publicU
 				return actions.Result{}, err
 			}
 			return actions.Result{
-				Output: map[string]any{"workspace": map[string]any{"id": ws.ID, "name": ws.Name}, "inviteUrl": inviteURL(publicURL, tok)},
+				Output: map[string]any{"workspace": map[string]any{"id": ws.ID, "name": ws.Name}, "inviteUrl": inviteURL(publicURL(), tok)},
 				Activity: activity.Entry{Summary: "Created workspace " + ws.Name + " and invited " + strings.TrimSpace(in.OwnerEmail) + " as Owner",
 					TargetKind: "workspace", TargetID: ws.ID.String()},
 			}, nil
@@ -89,7 +89,7 @@ func registerTenancyActions(reg *actions.Registry, store *tenancy.Store, publicU
 			}
 			email := strings.TrimSpace(in.Email)
 			return actions.Result{
-				Output:   map[string]any{"inviteUrl": inviteURL(publicURL, tok)},
+				Output:   map[string]any{"inviteUrl": inviteURL(publicURL(), tok)},
 				Activity: activity.Entry{Summary: "Invited " + email + " as " + roleLabel(in.Role), TargetKind: "invite", TargetID: email},
 			}, nil
 		},

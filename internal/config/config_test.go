@@ -2,13 +2,16 @@
 package config
 
 import (
+	"net"
 	"strings"
 	"testing"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tlsx"
 )
 
 func setEnv(t *testing.T, kv map[string]string) {
 	t.Helper()
-	for _, k := range []string{"STACKSTEAD_DATABASE_URL", "STACKSTEAD_DATA_DIR", "STACKSTEAD_HTTP_ADDR", "STACKSTEAD_HELPER_ADDR", "STACKSTEAD_PUBLIC_URL", "STACKSTEAD_HELPER_PUBLIC_URL"} {
+	for _, k := range []string{"STACKSTEAD_DATABASE_URL", "STACKSTEAD_DATA_DIR", "STACKSTEAD_HTTP_ADDR", "STACKSTEAD_HELPER_ADDR", "STACKSTEAD_PUBLIC_URL", "STACKSTEAD_HELPER_PUBLIC_URL", "STACKSTEAD_HTTPS_ADDR", "STACKSTEAD_TLS", "STACKSTEAD_ACME_EMAIL", "STACKSTEAD_ACME_STAGING", "STACKSTEAD_PUBLIC_IP"} {
 		t.Setenv(k, "")
 	}
 	for k, v := range kv {
@@ -38,7 +41,8 @@ func TestLoad_Defaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.HTTPAddr != ":8080" || c.HelperAddr != ":7443" || c.DataDir != "/var/lib/stackstead" {
+	// An https address means automatic HTTPS: port 80 answers certificate checks.
+	if c.TLS != tlsx.Auto || c.HTTPAddr != ":80" || c.HTTPSAddr != ":443" || c.HelperAddr != ":7443" || c.DataDir != "/var/lib/stackstead" {
 		t.Fatalf("defaults = %+v", c)
 	}
 	if c.HelperPublicURL != "https://control.example.com:7443" {
@@ -54,5 +58,37 @@ func TestLoad_HelperPublicURLDropsExistingPort(t *testing.T) {
 	}
 	if c.HelperPublicURL != "https://localhost:7443" {
 		t.Fatalf("HelperPublicURL = %q", c.HelperPublicURL)
+	}
+}
+
+func TestLoad_PlainHTTPMeansTLSOffOn8080(t *testing.T) {
+	setEnv(t, map[string]string{"STACKSTEAD_DATABASE_URL": "postgres://x", "STACKSTEAD_PUBLIC_URL": "http://localhost:8080"})
+	c, err := Load()
+	if err != nil || c.TLS != tlsx.Off || c.HTTPAddr != ":8080" {
+		t.Fatalf("plain http = %+v, %v", c, err)
+	}
+}
+
+func TestLoad_TLSSettings(t *testing.T) {
+	setEnv(t, map[string]string{
+		"STACKSTEAD_DATABASE_URL": "postgres://x", "STACKSTEAD_PUBLIC_URL": "https://49-12-188-31.sslip.io",
+		"STACKSTEAD_TLS": "internal", "STACKSTEAD_ACME_EMAIL": "ops@example.com", "STACKSTEAD_ACME_STAGING": "1",
+		"STACKSTEAD_PUBLIC_IP": "49.12.188.31",
+	})
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.TLS != tlsx.Internal || c.ACMEEmail != "ops@example.com" || !c.ACMEStaging || !c.PublicIP.Equal(net.ParseIP("49.12.188.31")) {
+		t.Fatalf("tls settings = %+v", c)
+	}
+}
+
+func TestLoad_RejectsBadTLSAndIP(t *testing.T) {
+	for k, v := range map[string]string{"STACKSTEAD_TLS": "letsencrypt", "STACKSTEAD_PUBLIC_IP": "not-an-ip"} {
+		setEnv(t, map[string]string{"STACKSTEAD_DATABASE_URL": "postgres://x", "STACKSTEAD_PUBLIC_URL": "https://c.example", k: v})
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), k) {
+			t.Errorf("%s=%s: err = %v", k, v, err)
+		}
 	}
 }

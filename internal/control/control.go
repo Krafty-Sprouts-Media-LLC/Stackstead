@@ -1,0 +1,198 @@
+// Package control manages the dashboard's own address. A fresh install uses an
+// IP-based sslip.io address; later the owner can switch to their own domain.
+// The switch is checked first (DNS must point here, a certificate must be
+// issued), and older addresses keep working by redirecting to the new one.
+package control
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/url"
+	"regexp"
+	"strings"
+	"sync"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// Address is the live dashboard address, read by everything that builds links.
+type Address struct {
+	mu    sync.RWMutex
+	hosts []string
+	base  url.URL // scheme and port from the configured public URL
+}
+
+// Load reads the stored addresses, seeding them from configured (the
+// STACKSTEAD_PUBLIC_URL) on the first start. Later starts keep what is stored.
+func Load(ctx context.Context, q db.Querier, configured string) (*Address, error) {
+	u, err := url.Parse(configured)
+	if err != nil || u.Hostname() == "" {
+		return nil, fmt.Errorf("the public address %q is not valid", configured)
+	}
+	var hosts []string
+	if err := q.QueryRow(ctx, `select public_hosts from instance where id = 1`).Scan(&hosts); err != nil {
+		return nil, err
+	}
+	if len(hosts) == 0 {
+		hosts = []string{strings.ToLower(u.Hostname())}
+		if _, err := q.Exec(ctx, `update instance set public_hosts = $1 where id = 1`, hosts); err != nil {
+			return nil, err
+		}
+	}
+	return &Address{hosts: hosts, base: url.URL{Scheme: u.Scheme, Host: u.Host}}, nil
+}
+
+// Hosts returns every address, the primary first.
+func (a *Address) Hosts() []string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return append([]string(nil), a.hosts...)
+}
+
+// Primary is the address people should use.
+func (a *Address) Primary() string { return a.Hosts()[0] }
+
+// PublicURL is the dashboard's base URL on the primary address, for links.
+func (a *Address) PublicURL() string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.urlFor(a.hosts[0])
+}
+
+// urlFor is the base URL with host in place of the configured one.
+func (a *Address) urlFor(host string) string {
+	u := a.base
+	if port := u.Port(); port != "" {
+		u.Host = net.JoinHostPort(host, port)
+	} else {
+		u.Host = host
+	}
+	return u.String()
+}
+
+func (a *Address) set(hosts []string) {
+	a.mu.Lock()
+	a.hosts = hosts
+	a.mu.Unlock()
+}
+
+// Resolver looks up a name's addresses (net.DefaultResolver satisfies it).
+type Resolver interface {
+	LookupIPAddr(ctx context.Context, host string) ([]net.IPAddr, error)
+}
+
+// Deps are what control.set_address needs.
+type Deps struct {
+	Address  *Address
+	Resolver Resolver
+	// OurIPs returns this server's public addresses.
+	OurIPs func(ctx context.Context) ([]net.IP, error)
+	// Obtain gets an HTTPS certificate for a host before it becomes primary.
+	Obtain func(ctx context.Context, host string) error
+}
+
+var hostRE = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
+
+// normalize accepts "Panel.Example.com", "https://panel.example.com/" and the like.
+func normalize(in string) (string, error) {
+	h := strings.ToLower(strings.TrimSpace(in))
+	if i := strings.Index(h, "://"); i >= 0 {
+		h = h[i+3:]
+	}
+	h = strings.TrimSuffix(strings.TrimSuffix(h, "/"), ".")
+	if strings.Contains(h, ":") {
+		return "", actions.Invalid("Enter the address without a port, for example panel.example.com. The dashboard always uses the standard HTTPS port.")
+	}
+	if net.ParseIP(h) != nil || !hostRE.MatchString(h) {
+		return "", actions.Invalid("Enter a domain name, for example panel.example.com.")
+	}
+	return h, nil
+}
+
+func ipList(ips []net.IP) string {
+	s := make([]string, len(ips))
+	for i, ip := range ips {
+		s[i] = ip.String()
+	}
+	return strings.Join(s, ", ")
+}
+
+// RegisterActions registers control.set_address.
+func RegisterActions(reg *actions.Registry, d Deps) {
+	reg.Register(actions.Definition{
+		Name: "control.set_address", Risk: actions.RiskNeverAI, InstanceLevel: true,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct{ Host string }
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			host, err := normalize(in.Host)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			old := d.Address.Primary()
+			if host == old {
+				return actions.Result{}, actions.Invalid("The dashboard already uses " + host + ".")
+			}
+
+			ours, err := d.OurIPs(ctx)
+			if err != nil || len(ours) == 0 {
+				return actions.Result{}, fmt.Errorf("could not tell this server's public address: %w", err)
+			}
+			found, err := d.Resolver.LookupIPAddr(ctx, host)
+			var dnsErr *net.DNSError
+			if errors.As(err, &dnsErr) && dnsErr.IsNotFound || err == nil && len(found) == 0 {
+				return actions.Result{}, actions.Invalid(fmt.Sprintf(
+					"%s has no address yet. Add an A record for %s pointing to %s at your DNS provider, then try again. New records can take a few minutes to appear.",
+					host, host, ipList(ours)))
+			}
+			if err != nil {
+				return actions.Result{}, actions.Invalid(fmt.Sprintf("Could not look up %s (%v). Try again in a minute.", host, err))
+			}
+			var theirs []net.IP
+			match := false
+			for _, a := range found {
+				theirs = append(theirs, a.IP)
+				for _, o := range ours {
+					if a.IP.Equal(o) {
+						match = true
+					}
+				}
+			}
+			if !match {
+				return actions.Result{}, actions.Invalid(fmt.Sprintf(
+					"%s points to %s, not this server (%s). Add an A record for %s pointing to %s, then try again.",
+					host, ipList(theirs), ipList(ours), host, ipList(ours)))
+			}
+
+			if err := d.Obtain(ctx, host); err != nil {
+				return actions.Result{}, actions.Invalid(err.Error())
+			}
+
+			hosts := []string{host}
+			for _, h := range d.Address.Hosts() {
+				if h != host {
+					hosts = append(hosts, h)
+				}
+			}
+			if _, err := tx.Exec(ctx, `update instance set public_hosts = $1 where id = 1`, hosts); err != nil {
+				return actions.Result{}, err
+			}
+			publicURL := d.Address.urlFor(host)
+			return actions.Result{
+				Output: map[string]any{"primary": host, "hosts": hosts, "publicUrl": publicURL},
+				Activity: activity.Entry{
+					Summary:    "Changed the dashboard address from " + old + " to " + host + ". The old address keeps working and redirects to the new one.",
+					TargetKind: "control", TargetID: host,
+				},
+				AfterCommit: func() { d.Address.set(hosts) },
+			}, nil
+		},
+	})
+}

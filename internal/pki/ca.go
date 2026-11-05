@@ -163,19 +163,17 @@ func ServerIDFromCert(cert *x509.Certificate) (uuid.UUID, error) {
 	return uuid.Parse(strings.TrimPrefix(cn, helperPrefix))
 }
 
-// HelperPortTLS returns the TLS config for the helper port: a server
-// certificate for hosts (names or IPs) issued by this CA, TLS 1.3 only, and
-// client certificates verified against this CA when presented. /join is
-// reached without a client certificate; /connect requires one.
-func (c *CA) HelperPortTLS(hosts []string) (*tls.Config, error) {
+// ServerCert issues a server certificate from this CA for hosts (names or IPs),
+// chained to the CA so clients that trust the CA can verify it.
+func (c *CA) ServerCert(commonName string, hosts []string) (tls.Certificate, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
-		return nil, err
+		return tls.Certificate{}, err
 	}
 	now := time.Now()
 	tmpl := &x509.Certificate{
 		SerialNumber: randomSerial(),
-		Subject:      pkix.Name{CommonName: "Stackstead helper port"},
+		Subject:      pkix.Name{CommonName: commonName},
 		NotBefore:    now.Add(-5 * time.Minute),
 		NotAfter:     now.Add(portValidity),
 		KeyUsage:     x509.KeyUsageDigitalSignature,
@@ -190,12 +188,24 @@ func (c *CA) HelperPortTLS(hosts []string) (*tls.Config, error) {
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, c.cert, &key.PublicKey, c.key)
 	if err != nil {
+		return tls.Certificate{}, err
+	}
+	return tls.Certificate{Certificate: [][]byte{der, c.cert.Raw}, PrivateKey: key}, nil
+}
+
+// HelperPortTLS returns the TLS config for the helper port: a server
+// certificate for hosts (names or IPs) issued by this CA, TLS 1.3 only, and
+// client certificates verified against this CA when presented. /join is
+// reached without a client certificate; /connect requires one.
+func (c *CA) HelperPortTLS(hosts []string) (*tls.Config, error) {
+	cert, err := c.ServerCert("Stackstead helper port", hosts)
+	if err != nil {
 		return nil, err
 	}
 	pool := x509.NewCertPool()
 	pool.AddCert(c.cert)
 	return &tls.Config{
-		Certificates: []tls.Certificate{{Certificate: [][]byte{der, c.cert.Raw}, PrivateKey: key}},
+		Certificates: []tls.Certificate{cert},
 		ClientAuth:   tls.VerifyClientCertIfGiven,
 		ClientCAs:    pool,
 		MinVersion:   tls.VersionTLS13,

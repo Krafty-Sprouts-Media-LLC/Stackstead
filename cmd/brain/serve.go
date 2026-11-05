@@ -9,14 +9,15 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/api"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/config"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/control"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/install"
@@ -25,6 +26,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tlsx"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/web"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -61,10 +63,38 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	if err != nil {
 		return fmt.Errorf("internal certificate authority: %w", err)
 	}
+	// The installer checks HTTPS against this file instead of switching checks off.
+	if err := os.WriteFile(filepath.Join(cfg.DataDir, "ca.pem"), ca.CertPEM(), 0o644); err != nil {
+		return fmt.Errorf("write ca.pem: %w", err)
+	}
+	address, err := control.Load(ctx, pool, cfg.PublicURL)
+	if err != nil {
+		return fmt.Errorf("dashboard address: %w", err)
+	}
 	store := tenancy.NewStore(pool)
 	setup := auth.NewSetup(pool, store, cfg.DataDir, cfg.PublicURL, logf)
+	setup.UseAddress(address.PublicURL)
 	if _, _, err := setup.EnsureToken(ctx); err != nil {
 		return fmt.Errorf("first-time setup: %w", err)
+	}
+
+	// Helper connections are long-lived websockets that Shutdown does not wait
+	// for; deriving their context from runCtx ends them when serving stops.
+	runCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	dashReady := make(chan string, 1)
+	web443, err := tlsx.New(tlsx.Options{
+		Mode: cfg.TLS, HTTPAddr: cfg.HTTPAddr, HTTPSAddr: cfg.HTTPSAddr, DataDir: cfg.DataDir,
+		Email: cfg.ACMEEmail, Staging: cfg.ACMEStaging, CA: ca, Hosts: address.Hosts, Logf: logf, BaseContext: runCtx,
+		Ready: func(httpAddr, httpsAddr string) {
+			if httpsAddr != "" {
+				httpAddr = httpsAddr
+			}
+			dashReady <- httpAddr
+		},
+	})
+	if err != nil {
+		return err
 	}
 
 	reg := actions.NewRegistry(pool)
@@ -72,15 +102,21 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	fd := fleet.Deps{Pool: pool, Servers: srvStore, CA: ca, HelperPublicURL: cfg.HelperPublicURL, Now: time.Now, Logf: logf}
 	hub := fleet.NewHub(fd)
 	servers.RegisterActions(reg, servers.ActionDeps{
-		Store: srvStore, CA: ca, PublicURL: cfg.PublicURL, HelperPublicURL: cfg.HelperPublicURL, OnRemove: hub.Disconnect,
+		Store: srvStore, CA: ca, PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL,
+		HelperPublicURL: cfg.HelperPublicURL, OnRemove: hub.Disconnect,
+	})
+	control.RegisterActions(reg, control.Deps{
+		Address: address, Resolver: net.DefaultResolver, OurIPs: ourIPs(cfg, address), Obtain: web443.Obtain,
 	})
 	mux := api.NewRouter(api.Deps{
 		Pool: pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool),
 		Limiter: auth.NewLimiter(5, 15*time.Minute, time.Now), Setup: setup, Actions: reg, Servers: srvStore,
-		PublicURL: cfg.PublicURL, Secure: strings.HasPrefix(cfg.PublicURL, "https://"), Now: time.Now, Logf: logf,
+		PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL, Control: address, TLSMode: string(cfg.TLS),
+		Secure: cfg.TLS.SecureCookies(), Now: time.Now, Logf: logf,
 	})
-	inst := install.Handler(cfg.PublicURL, cfg.DataDir, ca)
+	inst := install.LiveHandler(address.PublicURL, cfg.DataDir, ca)
 	mux.Handle("GET /install.sh", inst)
+	mux.Handle("GET /install-control.sh", inst)
 	mux.Handle("GET /ca.pem", inst)
 	mux.Handle("GET /downloads/", inst)
 	// Everything else is the dashboard; its handler answers /api paths with a JSON 404.
@@ -93,33 +129,31 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	helperMux := http.NewServeMux()
 	helperMux.Handle("POST /join", fleet.JoinHandler(fd))
 	helperMux.Handle("GET /connect", hub.ConnectHandler())
-
-	httpLn, err := net.Listen("tcp", cfg.HTTPAddr)
-	if err != nil {
-		return fmt.Errorf("could not listen on %s for the dashboard: %w", cfg.HTTPAddr, err)
-	}
 	helperLn, err := net.Listen("tcp", cfg.HelperAddr)
 	if err != nil {
-		_ = httpLn.Close()
 		return fmt.Errorf("could not listen on %s for helpers: %w", cfg.HelperAddr, err)
 	}
-
-	// Helper connections are long-lived websockets that Shutdown does not wait
-	// for; deriving their context from runCtx ends them when serving stops.
-	runCtx, stop := context.WithCancel(ctx)
-	defer stop()
-	base := func(net.Listener) context.Context { return runCtx }
-	dashboard := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, BaseContext: base}
-	helper := &http.Server{Handler: helperMux, TLSConfig: helperTLS, ReadHeaderTimeout: 10 * time.Second, BaseContext: base}
+	helper := &http.Server{
+		Handler: helperMux, TLSConfig: helperTLS, ReadHeaderTimeout: 10 * time.Second,
+		BaseContext: func(net.Listener) context.Context { return runCtx },
+	}
 
 	errc := make(chan error, 2)
-	go func() { errc <- dashboard.Serve(httpLn) }()
+	go func() { errc <- web443.Serve(runCtx, mux) }()
 	go func() { errc <- helper.ServeTLS(helperLn, "", "") }()
 	go prune(runCtx, pool, logf)
 
-	logf("Dashboard listening on %s (%s); helpers connect to %s (%s)", httpLn.Addr(), cfg.PublicURL, helperLn.Addr(), cfg.HelperPublicURL)
+	var dashAddr string
+	select {
+	case dashAddr = <-dashReady:
+	case err := <-errc:
+		_ = helperLn.Close()
+		return err
+	}
+	logf("Dashboard at %s (listening on %s, HTTPS: %s); helpers connect to %s (%s)",
+		address.PublicURL(), dashAddr, cfg.TLS, helperLn.Addr(), cfg.HelperPublicURL)
 	if o.Ready != nil {
-		o.Ready(httpLn.Addr().String(), helperLn.Addr().String())
+		o.Ready(dashAddr, helperLn.Addr().String())
 	}
 
 	var serveErr error
@@ -130,11 +164,38 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	stop()
 	sctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
-	shutErr := errors.Join(dashboard.Shutdown(sctx), helper.Shutdown(sctx))
+	shutErr := helper.Shutdown(sctx)
 	if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
 		return serveErr
 	}
+	// The dashboard server shuts itself down when runCtx ends; wait for it.
+	select {
+	case err := <-errc:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			shutErr = errors.Join(shutErr, err)
+		}
+	case <-sctx.Done():
+	}
 	return shutErr
+}
+
+// ourIPs returns this server's public addresses: STACKSTEAD_PUBLIC_IP if set,
+// otherwise whatever the current dashboard address resolves to.
+func ourIPs(cfg config.Config, address *control.Address) func(context.Context) ([]net.IP, error) {
+	return func(ctx context.Context) ([]net.IP, error) {
+		if cfg.PublicIP != nil {
+			return []net.IP{cfg.PublicIP}, nil
+		}
+		found, err := net.DefaultResolver.LookupIPAddr(ctx, address.Primary())
+		if err != nil {
+			return nil, err
+		}
+		ips := make([]net.IP, len(found))
+		for i, a := range found {
+			ips[i] = a.IP
+		}
+		return ips, nil
+	}
 }
 
 // helperHosts is the host name or IP the helper-port certificate must cover.

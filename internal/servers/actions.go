@@ -30,9 +30,11 @@ func (e *ErrInvalid) Error() string { return e.Message }
 
 // ActionDeps are what server actions need.
 type ActionDeps struct {
-	Store           *Store
-	CA              *pki.CA
-	PublicURL       string
+	Store     *Store
+	CA        *pki.CA
+	PublicURL string
+	// PublicURLFunc, if set, gives the live dashboard address and wins over PublicURL.
+	PublicURLFunc   func() string
 	HelperPublicURL string
 	// OnRemove is called after a removal is saved, to disconnect the helper.
 	OnRemove func(serverID uuid.UUID)
@@ -82,7 +84,11 @@ func RegisterActions(reg *actions.Registry, d ActionDeps) {
 				tenancy.HashToken(NormalizeCode(code)), c.WorkspaceID, name, by, expires); err != nil {
 				return actions.Result{}, err
 			}
-			command := "curl -fsSL " + strings.TrimRight(d.PublicURL, "/") + "/install.sh | sudo sh -s -- --control " +
+			publicURL := d.PublicURL
+			if d.PublicURLFunc != nil {
+				publicURL = d.PublicURLFunc()
+			}
+			command := "curl -fsSL " + strings.TrimRight(publicURL, "/") + "/install.sh | sudo sh -s -- --control " +
 				strings.TrimRight(d.HelperPublicURL, "/") + " --join " + code + " --ca-sha256 " + d.CA.Fingerprint()
 			return actions.Result{
 				Output:   map[string]any{"code": code, "expiresAt": expires, "command": command},

@@ -1,0 +1,157 @@
+// Tests for the dashboard address: seeding from config, and changing it to
+// your own domain only when its DNS points here and a certificate is ready.
+package control_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"strings"
+	"testing"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/control"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db/dbtest"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type fakeResolver map[string][]string
+
+func (f fakeResolver) LookupIPAddr(_ context.Context, host string) ([]net.IPAddr, error) {
+	var out []net.IPAddr
+	for _, s := range f[host] {
+		out = append(out, net.IPAddr{IP: net.ParseIP(s)})
+	}
+	if len(out) == 0 {
+		return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+	}
+	return out, nil
+}
+
+type env struct {
+	pool     *pgxpool.Pool
+	reg      *actions.Registry
+	addr     *control.Address
+	obtained []string
+	failWith error
+}
+
+const ourIP = "49.12.188.31"
+
+func newEnv(t *testing.T, dns fakeResolver) *env {
+	t.Helper()
+	ctx := context.Background()
+	e := &env{pool: dbtest.New(t), reg: nil}
+	e.reg = actions.NewRegistry(e.pool)
+	addr, err := control.Load(ctx, e.pool, "https://49-12-188-31.sslip.io")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.addr = addr
+	control.RegisterActions(e.reg, control.Deps{
+		Address:  addr,
+		Resolver: dns,
+		OurIPs:   func(context.Context) ([]net.IP, error) { return []net.IP{net.ParseIP(ourIP)}, nil },
+		Obtain: func(_ context.Context, host string) error {
+			e.obtained = append(e.obtained, host)
+			return e.failWith
+		},
+	})
+	return e
+}
+
+func (e *env) setAddress(host string) (any, error) {
+	raw, _ := json.Marshal(map[string]string{"host": host})
+	return e.reg.Execute(context.Background(), "control.set_address", actions.Call{
+		Actor: actions.Actor{Kind: actions.ActorPerson, Label: "k@example.com", InstanceAdmin: true}, Input: raw,
+	})
+}
+
+func TestLoad_SeedsFromConfigOnce(t *testing.T) {
+	e := newEnv(t, nil)
+	if got := e.addr.Hosts(); len(got) != 1 || got[0] != "49-12-188-31.sslip.io" {
+		t.Fatalf("hosts = %v", got)
+	}
+	// A later start with another configured address keeps what is stored.
+	again, err := control.Load(context.Background(), e.pool, "https://other.example")
+	if err != nil || again.Primary() != "49-12-188-31.sslip.io" {
+		t.Fatalf("reload = %v, %v", again.Hosts(), err)
+	}
+}
+
+func TestSetAddress_RejectsWhenDNSPointsElsewhere(t *testing.T) {
+	e := newEnv(t, fakeResolver{"panel.example.com": {"203.0.113.9"}})
+	_, err := e.setAddress("panel.example.com")
+	var inv *actions.InvalidError
+	if !errors.As(err, &inv) {
+		t.Fatalf("err = %v, want a plain validation message", err)
+	}
+	for _, want := range []string{"panel.example.com points to 203.0.113.9", "not this server (" + ourIP + ")", "Add an A record"} {
+		if !strings.Contains(inv.Message, want) {
+			t.Errorf("message %q lacks %q", inv.Message, want)
+		}
+	}
+	if len(e.obtained) != 0 || e.addr.Primary() != "49-12-188-31.sslip.io" {
+		t.Fatal("address changed or certificate requested although DNS points elsewhere")
+	}
+}
+
+func TestSetAddress_NoRecordYet(t *testing.T) {
+	e := newEnv(t, fakeResolver{})
+	_, err := e.setAddress("panel.example.com")
+	var inv *actions.InvalidError
+	if !errors.As(err, &inv) || !strings.Contains(inv.Message, "has no address yet") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestSetAddress_KeepsOldHostRedirecting(t *testing.T) {
+	e := newEnv(t, fakeResolver{"panel.example.com": {"2a01:4f8::1", ourIP}})
+	out, err := e.setAddress("HTTPS://Panel.Example.com/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := e.addr.Hosts(); len(got) != 2 || got[0] != "panel.example.com" || got[1] != "49-12-188-31.sslip.io" {
+		t.Fatalf("hosts = %v, want the new one first and the old one kept", got)
+	}
+	if e.addr.PublicURL() != "https://panel.example.com" || out.(map[string]any)["publicUrl"] != "https://panel.example.com" {
+		t.Fatalf("public URL = %q, output %v", e.addr.PublicURL(), out)
+	}
+	if len(e.obtained) != 1 || e.obtained[0] != "panel.example.com" {
+		t.Fatalf("certificate requests = %v", e.obtained)
+	}
+	rows, _ := activity.ListInstance(context.Background(), e.pool, activity.Filter{})
+	if len(rows) == 0 || !strings.Contains(rows[0].Summary, "panel.example.com") {
+		t.Fatalf("activity = %+v", rows)
+	}
+	// Stored: a restart keeps the new primary.
+	again, _ := control.Load(context.Background(), e.pool, "https://49-12-188-31.sslip.io")
+	if again.Primary() != "panel.example.com" {
+		t.Fatalf("after restart primary = %q", again.Primary())
+	}
+}
+
+func TestSetAddress_CertificateFailureChangesNothing(t *testing.T) {
+	e := newEnv(t, fakeResolver{"panel.example.com": {ourIP}})
+	e.failWith = errors.New("could not get an HTTPS certificate for panel.example.com: timeout")
+	if _, err := e.setAddress("panel.example.com"); err == nil {
+		t.Fatal("address changed although no certificate could be issued")
+	}
+	if e.addr.Primary() != "49-12-188-31.sslip.io" {
+		t.Fatalf("primary = %q", e.addr.Primary())
+	}
+}
+
+func TestSetAddress_RejectsNonsense(t *testing.T) {
+	e := newEnv(t, fakeResolver{})
+	for _, h := range []string{"", "not a host", "localhost", "49.12.188.31", "panel.example.com:8443"} {
+		_, err := e.setAddress(h)
+		var inv *actions.InvalidError
+		if !errors.As(err, &inv) {
+			t.Errorf("%q: err = %v, want a validation message", h, err)
+		}
+	}
+}

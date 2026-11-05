@@ -15,6 +15,8 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 - `brain serve` runs the control server: the dashboard API, the helper port, and the hourly clean-up of metrics older than 30 days. `brain migrate` brings the database up to date and exits.
 - Adding a server: the control server serves an install script at `/install.sh`. On Ubuntu 26.04 or 24.04, or Debian 13 or 12, it installs the helper, joins the server and starts the `stackstead-agent` service. Other systems get a plain message naming the supported ones.
 - The dashboard is built into the control server, so there is nothing extra to install or host. It follows your system's light or dark setting, works on phones, and loads its fonts from the control server, not from third parties. The screens arrive in the next updates.
+- Installing a control server: `install-control.sh` sets up PostgreSQL 18, the control server and its service on Ubuntu 26.04 or 24.04, or Debian 13 or 12, then prints a one-time link to create your account. No domain is needed: the dashboard gets a free address from the server's IP (for example `https://49-12-188-31.sslip.io`) with automatic HTTPS. If the free certificate cannot be issued yet, the dashboard uses a private one until it can, and switches over on its own.
+- Using your own domain: instance admins can move the dashboard to their own domain. Stackstead checks that the domain points to this server and gets its certificate before switching, and the old address keeps working by redirecting.
 
 ### Security
 - The helper trusts only the one control server certificate named in the join command. Before, extra certificates in the downloaded file were trusted too.

@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -11,8 +12,11 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/config"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/control"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 )
 
 // Version is the build version, set at link time with -ldflags "-X main.Version=...".
@@ -21,9 +25,10 @@ var Version = "dev"
 const usage = `usage: brain <command>
 
 commands:
-  serve     run the control server (settings come from STACKSTEAD_* variables)
-  migrate   bring the database up to date, then exit
-  version   print the version
+  serve       run the control server (settings come from STACKSTEAD_* variables)
+  migrate     bring the database up to date, then exit
+  setup-link  print the one-time link to create the first account
+  version     print the version
 `
 
 func main() {
@@ -40,7 +45,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "version":
 		_, _ = fmt.Fprintln(stdout, Version)
 		return 0
-	case "serve", "migrate":
+	case "serve", "migrate", "setup-link":
 		cfg, err := config.Load()
 		if err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
@@ -48,12 +53,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		if args[0] == "migrate" {
+		switch args[0] {
+		case "migrate":
 			err = migrate(ctx, cfg)
 			if err == nil {
 				_, _ = fmt.Fprintln(stdout, "The database is up to date.")
 			}
-		} else {
+		case "setup-link":
+			var link string
+			if link, err = setupLink(ctx, cfg); err == nil {
+				_, _ = fmt.Fprintln(stdout, link)
+			}
+		default:
 			logger := log.New(stderr, "", log.LstdFlags)
 			logger.Printf("Stackstead control server %s starting", Version)
 			err = serve(ctx, cfg, serveOptions{Logf: logger.Printf})
@@ -76,4 +87,30 @@ func migrate(ctx context.Context, cfg config.Config) error {
 	}
 	defer pool.Close()
 	return db.Migrate(ctx, pool)
+}
+
+// setupLink returns the first-time setup link without creating anything: the
+// installer runs it as root, after the service (its own user) made the token.
+func setupLink(ctx context.Context, cfg config.Config) (string, error) {
+	pool, err := db.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return "", fmt.Errorf("could not connect to the database: %w", err)
+	}
+	defer pool.Close()
+	address, err := control.Load(ctx, pool, cfg.PublicURL)
+	if err != nil {
+		return "", err
+	}
+	setup := auth.NewSetup(pool, tenancy.NewStore(pool), cfg.DataDir, cfg.PublicURL, func(string, ...any) {})
+	setup.UseAddress(address.PublicURL)
+	link, needed, err := setup.Pending(ctx)
+	switch {
+	case err != nil:
+		return "", err
+	case !needed:
+		return "First-time setup is already done. Sign in at " + address.PublicURL(), nil
+	case link == "":
+		return "", errors.New("the control server has not made its setup link yet. It does when it starts: run systemctl start stackstead-brain, then try again")
+	}
+	return link, nil
 }

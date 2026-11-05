@@ -60,6 +60,16 @@ type Call struct {
 	Input       json.RawMessage
 }
 
+// InvalidError is a validation failure with a message written for people
+// ("panel.example.com points to 203.0.113.9, not this server ..."). The API
+// returns Message as is.
+type InvalidError struct{ Message string }
+
+func (e *InvalidError) Error() string { return e.Message }
+
+// Invalid returns an InvalidError with msg.
+func Invalid(msg string) error { return &InvalidError{Message: msg} }
+
 // Decode unmarshals the call's input into v, returning ErrInvalidInput on bad JSON.
 func (c Call) Decode(v any) error {
 	if len(c.Input) == 0 {

@@ -37,7 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: shellcheck (preinstalled on GitHub's Ubuntu runners)
-        run: shellcheck --version && shellcheck internal/install/install.sh
+        run: shellcheck --version && shellcheck internal/install/install.sh internal/install/install-control.sh
   guard:
     runs-on: ubuntu-latest
     steps:
