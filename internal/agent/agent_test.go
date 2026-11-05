@@ -316,6 +316,36 @@ func TestRun_ByeStopsWithoutRetry(t *testing.T) {
 	}
 }
 
+// A server removed while its helper was offline is refused at connect (no bye
+// is possible); the helper must stop rather than retry forever.
+func TestRun_RemovedWhileOfflineStops(t *testing.T) {
+	b := newBrain(t)
+	dir := t.TempDir()
+	if err := agent.Join(context.Background(), joinOpts(b, dir)); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := agent.LoadState(dir)
+	raw, _ := json.Marshal(map[string]any{"serverId": st.ServerID})
+	if _, err := b.reg.Execute(context.Background(), "server.remove", actions.Call{
+		Actor: actions.Actor{Kind: actions.ActorPerson, Label: "k", Role: tenancy.RoleOwner}, WorkspaceID: b.ws, Input: raw}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- agent.Run(ctx, agent.RunOptions{StateDir: dir, Collector: &fakeCollector{}, Backoff: fastBackoff})
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Run returned %v, want nil for a removed server", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("helper kept retrying although the control server refused it as removed")
+	}
+}
+
 func TestDefaultBackoff_BoundsAndJitter(t *testing.T) {
 	for i := 0; i < 50; i++ {
 		if d := agent.DefaultBackoff(0); d < 800*time.Millisecond || d > 1200*time.Millisecond {

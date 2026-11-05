@@ -1,0 +1,81 @@
+// Package install serves what a new server needs to join: the install script,
+// the control server's internal CA certificate and the helper binaries.
+// All three are public: the script holds no secret, the CA certificate is
+// checked by fingerprint on the server, and the join code travels separately.
+package install
+
+import (
+	"bytes"
+	_ "embed"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"text/template"
+	"time"
+)
+
+//go:embed install.sh
+var scriptTemplate string
+
+var script = template.Must(template.New("install.sh").Parse(scriptTemplate))
+
+// Arches are the helper builds the control server offers.
+var Arches = []string{"amd64", "arm64"}
+
+// CertSource provides the internal CA certificate (*pki.CA satisfies it).
+type CertSource interface{ CertPEM() []byte }
+
+// shellQuoted makes s safe inside a single-quoted shell string.
+func shellQuoted(s string) string { return strings.ReplaceAll(s, "'", `'\''`) }
+
+// Handler serves GET /install.sh, GET /ca.pem and GET /downloads/agent/linux/{arch}.
+// Helpers are read from <dataDir>/downloads/agent-linux-<arch>.
+func Handler(publicURL, dataDir string, ca CertSource) http.Handler {
+	var buf bytes.Buffer
+	if err := script.Execute(&buf, struct{ PublicURL string }{shellQuoted(strings.TrimRight(publicURL, "/"))}); err != nil {
+		panic(err) // the template is embedded and tested; this cannot fail at run time
+	}
+	rendered, started := buf.Bytes(), time.Now()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /install.sh", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		http.ServeContent(w, r, "install.sh", started, bytes.NewReader(rendered))
+	})
+	mux.HandleFunc("GET /ca.pem", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/x-pem-file")
+		_, _ = w.Write(ca.CertPEM())
+	})
+	mux.HandleFunc("GET /downloads/agent/linux/{arch}", func(w http.ResponseWriter, r *http.Request) {
+		arch := r.PathValue("arch")
+		if !known(arch) {
+			http.Error(w, "Stackstead has helpers for amd64 and arm64 Linux servers only.", http.StatusNotFound)
+			return
+		}
+		f, err := os.Open(filepath.Join(dataDir, "downloads", "agent-linux-"+arch))
+		if err != nil {
+			http.Error(w, "The helper for linux/"+arch+" has not been built on this control server yet. Whoever runs the control server can build it with: make release-agents", http.StatusNotFound)
+			return
+		}
+		defer func() { _ = f.Close() }()
+		info, err := f.Stat()
+		if err != nil {
+			http.Error(w, "Could not read the helper file.", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/octet-stream")
+		http.ServeContent(w, r, "stackstead-agent", info.ModTime(), f)
+	})
+	return mux
+}
+
+func known(arch string) bool {
+	for _, a := range Arches {
+		if arch == a {
+			return true
+		}
+	}
+	return false
+}

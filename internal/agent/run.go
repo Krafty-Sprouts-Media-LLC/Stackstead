@@ -155,8 +155,13 @@ func Run(ctx context.Context, o RunOptions) error {
 func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello proto.Hello, buf *ring, interval *atomic.Int64, fresh, changed chan struct{}) error {
 	dctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	ws, _, err := websocket.Dial(dctx, connectURL, &websocket.DialOptions{HTTPClient: httpClient(tlsCfg)})
+	ws, res, err := websocket.Dial(dctx, connectURL, &websocket.DialOptions{HTTPClient: httpClient(tlsCfg)})
 	if err != nil {
+		// A verified control server answering 403 means this server was removed
+		// (or its certificate replaced) while the helper was offline: as final as a bye.
+		if res != nil && res.StatusCode == http.StatusForbidden {
+			return errBye
+		}
 		return err
 	}
 	defer func() { _ = ws.CloseNow() }()

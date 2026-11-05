@@ -12,3 +12,11 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ### Added
 - Repository foundation: control server and helper command-line entry points, contributor guide (`AGENTS.md`), decision records, continuous integration.
+- `brain serve` runs the control server: the dashboard API, the helper port, and the hourly clean-up of metrics older than 30 days. `brain migrate` brings the database up to date and exits.
+- Adding a server: the control server serves an install script at `/install.sh`. On Ubuntu 24.04 or Debian 12 or 13 it installs the helper, joins the server and starts the `stackstead-agent` service. Other systems get a plain message naming the supported ones.
+
+### Security
+- The helper trusts only the one control server certificate named in the join command. Before, extra certificates in the downloaded file were trusted too.
+- A helper whose server was removed while it was offline now stops instead of retrying forever.
+- Sign-in attempts are now limited per account across all addresses (30 per 15 minutes), as well as per address.
+- Invite links can be used by whoever holds them until email delivery exists. See decision 0006.

@@ -1,4 +1,4 @@
-# Continuous integration. Jobs for the web dashboard, install scripts and docs are
+# Continuous integration. Jobs for the web dashboard and docs are
 # added by the tasks that create them.
 name: ci
 on:
@@ -16,6 +16,12 @@ jobs:
         with:
           version: latest
       - run: go test -race ./...
+  install-script:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: shellcheck (preinstalled on GitHub's Ubuntu runners)
+        run: shellcheck --version && shellcheck internal/install/install.sh
   guard:
     runs-on: ubuntu-latest
     steps:

@@ -64,6 +64,22 @@ func start() {
 // when the test finishes.
 func New(t testing.TB) *pgxpool.Pool {
 	t.Helper()
+	pool, err := db.Open(context.Background(), URL(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close) // runs before URL's drop, which was registered first
+	if err := db.Migrate(context.Background(), pool); err != nil {
+		t.Fatalf("migrate test database: %v", err)
+	}
+	return pool
+}
+
+// URL creates a new, empty (not migrated) database and returns its connection
+// URL. The database is dropped when the test finishes. Use it to test code that
+// opens and migrates the database itself.
+func URL(t testing.TB) string {
+	t.Helper()
 	once.Do(start)
 	if startErr != nil {
 		t.Fatal(startErr)
@@ -82,6 +98,14 @@ func New(t testing.TB) *pgxpool.Pool {
 		t.Fatalf("create test database: %v", err)
 	}
 	_ = admin.Close(ctx)
+	t.Cleanup(func() {
+		admin, err := pgx.Connect(context.Background(), adminURL)
+		if err != nil {
+			return
+		}
+		_, _ = admin.Exec(context.Background(), "drop database if exists "+name+" with (force)")
+		_ = admin.Close(context.Background())
+	})
 
 	// pgx's ConnConfig.ConnString() returns the original string, so the database
 	// name has to be replaced in the URL itself.
@@ -90,21 +114,5 @@ func New(t testing.TB) *pgxpool.Pool {
 		t.Fatal(err)
 	}
 	u.Path = "/" + name
-	pool, err := db.Open(ctx, u.String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Migrate(ctx, pool); err != nil {
-		t.Fatalf("migrate test database: %v", err)
-	}
-	t.Cleanup(func() {
-		pool.Close()
-		admin, err := pgx.Connect(context.Background(), adminURL)
-		if err != nil {
-			return
-		}
-		_, _ = admin.Exec(context.Background(), "drop database if exists "+name+" with (force)")
-		_ = admin.Close(context.Background())
-	})
-	return pool
+	return u.String()
 }
