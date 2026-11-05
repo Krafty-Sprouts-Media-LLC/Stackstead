@@ -19,4 +19,6 @@
 
 **Rejected for Phase 1.** Email verification without email delivery is not possible. Blocking invites until mail exists would leave a team unable to add anyone.
 
+**Tracking.** Issue #11 (`status: deferred`) holds the three items above as a checklist.
+
 **Consequences.** Until email delivery exists, trust in an invited account rests on the inviter handing the link to the right person.

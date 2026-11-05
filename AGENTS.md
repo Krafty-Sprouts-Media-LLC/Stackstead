@@ -64,6 +64,20 @@ Further rules:
 - **Dependencies.** Add with `@latest`; never pin a version from memory.
 - **Commits.** Use Conventional Commits.
 
+## Tracking work
+Work is tracked in GitHub issues on `Krafty-Sprouts-Media-LLC/Stackstead`, filed as it happens rather than afterwards.
+- **One issue per piece of work.** File one for each plan task, each bug or security finding (including automated review findings), and each change of plan the owner asks for.
+- **Labels.**
+  - Exactly one status label: `status: planned`, `status: in progress`, `status: done`, `status: deferred`, or `status: blocked`.
+  - A type label: `task`, `bug`, `security`, or `enhancement`.
+  - The phase milestone, for example "Phase 1: Foundation".
+- **Moving status.**
+  - Set `status: in progress` when work starts.
+  - When finished, switch to `status: done` and close the issue as completed, with a comment naming the commit(s).
+  - For `deferred` or `blocked`, the issue says when or on what it moves.
+- **Issue text** follows the message style: what happened, whether it matters, what was done or what "done" means. Name the tests that prove it.
+- **Branches.** Work happens on the phase branch. After each finished task whose tests and lint pass, fast-forward `main` to it and push both.
+
 ## Commands
 The task runner is cross-platform Go, so it works on Windows without make: `go run ./tools/task <target>`. On Linux and macOS, `make <target>` does the same.
 
