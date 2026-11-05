@@ -10,9 +10,9 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"runtime"
 	"sync"
 	"testing"
-	"time"
 
 	"biokpo/internal/db"
 
@@ -27,35 +27,37 @@ var (
 	startErr error
 )
 
+// windowsDockerPipe is Docker Desktop's standard named pipe on Windows.
+const windowsDockerPipe = "npipe:////./pipe/docker_engine"
+
 // start finds the PostgreSQL server for tests. BIOKPO_TEST_DATABASE_URL reuses
 // an existing server (a superuser URL); otherwise one container is started per
-// test binary. Container start is retried because testcontainers' Docker
-// detection can fail when several test binaries start at the same moment on
-// Windows ("rootless Docker is not supported").
+// test binary.
+//
+// On Windows, testcontainers detects the Docker host once per process and caches
+// the result; when several test binaries start at the same moment that detection
+// can fail ("rootless Docker is not supported on Windows") and a retry cannot
+// recover. Naming Docker Desktop's pipe in DOCKER_HOST skips the detection.
 func start() {
 	if u := os.Getenv("BIOKPO_TEST_DATABASE_URL"); u != "" {
 		adminURL = u
 		return
 	}
-	ctx := context.Background()
-	var err error
-	for attempt := 0; attempt < 3; attempt++ {
-		if attempt > 0 {
-			time.Sleep(time.Duration(attempt) * 2 * time.Second)
-		}
-		var c *tcpostgres.PostgresContainer
-		c, err = tcpostgres.Run(ctx, "postgres:18-alpine",
-			tcpostgres.WithDatabase("postgres"),
-			tcpostgres.WithUsername("biokpo"),
-			tcpostgres.WithPassword("biokpo"),
-			tcpostgres.BasicWaitStrategies(),
-		)
-		if err == nil {
-			adminURL, startErr = c.ConnectionString(ctx, "sslmode=disable")
-			return
-		}
+	if runtime.GOOS == "windows" && os.Getenv("DOCKER_HOST") == "" {
+		_ = os.Setenv("DOCKER_HOST", windowsDockerPipe)
 	}
-	startErr = fmt.Errorf("start PostgreSQL test container (is Docker running?): %w", err)
+	ctx := context.Background()
+	c, err := tcpostgres.Run(ctx, "postgres:18-alpine",
+		tcpostgres.WithDatabase("postgres"),
+		tcpostgres.WithUsername("biokpo"),
+		tcpostgres.WithPassword("biokpo"),
+		tcpostgres.BasicWaitStrategies(),
+	)
+	if err != nil {
+		startErr = fmt.Errorf("start PostgreSQL test container (is Docker running?): %w", err)
+		return
+	}
+	adminURL, startErr = c.ConnectionString(ctx, "sslmode=disable")
 }
 
 // New returns a pool connected to a new, migrated database that is dropped
