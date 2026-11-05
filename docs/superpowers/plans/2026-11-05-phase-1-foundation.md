@@ -900,3 +900,19 @@ biokpo-platform/
   4. Both appear online with live charts.
   5. Stop one; it shows "Not reporting" after 45 s.
 - [ ] **Step 5:** Commit: `test(e2e): foundation join-and-report scenario; dev targets`.
+
+### Task 21: Docs site and Phase 1 guides
+
+**Files:**
+- Create: `docs/site/` (Astro Starlight, added `@latest`), pages `docs/site/src/content/docs/{index,install-control-server,add-a-server,people-and-roles,troubleshooting}.md`
+- Modify: `.github/workflows/ci.yml` (docs job: `npm ci && npm run build` in `docs/site`)
+- Test: the docs build plus Starlight's internal link validation (`starlight-links-validator`, added `@latest`)
+
+**Interfaces:**
+- Consumes: the exact UI copy and commands from Tasks 14, 17, 18 and 19.
+- Produces: `docs/site` builds to static HTML. Each page follows the message style: what you will do, steps, what you should see, and "if it doesn't work" (the what / does it matter / what to do form).
+
+- [ ] **Step 1:** Scaffold Starlight in `docs/site` and add the links validator. Run `npm --prefix docs/site run build`. Expected: PASS on the empty site.
+- [ ] **Step 2:** Write the 5 pages. Commands and copy are taken verbatim from the code: the install command, the setup-link output, the role descriptions, and the port-80 fallback message.
+- [ ] **Step 3:** Run `npm --prefix docs/site run build`. Expected: PASS with no broken links.
+- [ ] **Step 4:** Commit: `docs: docs site and Phase 1 guides`.
