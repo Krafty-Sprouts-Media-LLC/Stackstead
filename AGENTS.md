@@ -7,7 +7,7 @@ The guide for everyone, people and AI coding agents, who works on this repositor
 
 It is a product for anyone, not built around one person's sites.
 - Full design: `docs/superpowers/specs/2026-11-05-stackstead-platform-design.md`.
-- Clickable prototype (the UI reference): `docs/prototype/demo-v2/index.html`.
+- Clickable design (the UI reference): `docs/prototype/demo-v4` ([decision 0007](docs/decisions/0007-dashboard-design-v4.md); run it with `npm ci && npm run dev` in that folder). `docs/prototype/demo-v2` is the earlier plain-HTML version it was rebuilt from.
 
 **It is not** a GitHub Actions clone, a Kubernetes platform, a mail host, or a simplified toy. "Easy to understand" means **full depth, explained**, never hidden features.
 

@@ -1,5 +1,7 @@
 # 0004: Dashboard toolchain
 
+**Partly superseded by [0007](0007-dashboard-design-v4.md):** components are shadcn/ui on Base UI and icons are Lucide (not Phosphor); the rest of this record stands.
+
 **Context.** The dashboard is a single-page React app. It is built into `web/dist` and embedded in the control server binary (`web/embed.go`), so a release is one file with no separate web server. Versions were checked on npm on 2026-11-05 (Phase 1, Task 15).
 
 **Decision.**
