@@ -299,3 +299,23 @@ func TestSetup_ShortPasswordRejected(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestKnownAddresses_ExpireAndStayBounded(t *testing.T) {
+	now := time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)
+	k := auth.NewKnownAddresses(time.Hour, 2, func() time.Time { return now })
+	k.Remember("k@example.com", "198.51.100.1")
+	if !k.Known("k@example.com", "198.51.100.1") || k.Known("other@example.com", "198.51.100.1") {
+		t.Fatal("address not remembered for its own account only")
+	}
+	now = now.Add(time.Minute)
+	k.Remember("k@example.com", "198.51.100.2")
+	now = now.Add(time.Minute)
+	k.Remember("k@example.com", "198.51.100.3") // over the limit of 2: the oldest goes
+	if k.Known("k@example.com", "198.51.100.1") || !k.Known("k@example.com", "198.51.100.3") {
+		t.Fatal("oldest address not dropped at the limit")
+	}
+	now = now.Add(2 * time.Hour)
+	if k.Known("k@example.com", "198.51.100.3") {
+		t.Fatal("address still known after it expired")
+	}
+}

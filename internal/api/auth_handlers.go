@@ -52,10 +52,13 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	email := strings.ToLower(strings.TrimSpace(in.Email))
-	key, acct := email+"|"+clientIP(r), "account|"+email
+	ip := clientIP(r)
+	key, acct := email+"|"+ip, "account|"+email
 	// Per address and email (a person mistyping), and per account across all
-	// addresses (guesses spread over many machines).
-	if !s.Limiter.Attempt(key) || !s.AccountLimiter.Attempt(acct) {
+	// addresses (guesses spread over many machines). The account cap is skipped
+	// on addresses this account signed in from before, so filling it from
+	// elsewhere cannot lock the owner out of their own network.
+	if !s.Limiter.Attempt(key) || (!s.KnownAddresses.Known(email, ip) && !s.AccountLimiter.Attempt(acct)) {
 		WriteError(w, errRateLimited, s.Logf)
 		return
 	}
@@ -72,7 +75,9 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Limiter.Reset(key)
-	s.AccountLimiter.Reset(acct)
+	// The account counter is not reset: it reflects guesses from everywhere, and a
+	// success from a known address must not hand those guessers a fresh allowance.
+	s.KnownAddresses.Remember(email, ip)
 	tok, err := s.Sessions.Create(r.Context(), u.ID, !u.TOTPEnabled)
 	if err != nil {
 		WriteError(w, err, s.Logf)

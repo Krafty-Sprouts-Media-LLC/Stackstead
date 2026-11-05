@@ -202,6 +202,34 @@ func TestLogin_AccountCapAcrossAddresses(t *testing.T) {
 	}
 }
 
+// Someone filling the account cap from elsewhere must not lock the owner out
+// on a network they signed in from before.
+func TestLogin_AccountCapSparesKnownAddress(t *testing.T) {
+	e := newEnv(t)
+	e.admin()
+	login := func(ip, password string) int {
+		b, _ := json.Marshal(map[string]any{"email": "k@example.com", "password": password})
+		req := httptest.NewRequest("POST", "/api/v1/auth/login", bytes.NewReader(b))
+		req.Header.Set("Content-Type", "application/json")
+		req.RemoteAddr = ip + ":40000"
+		rec := httptest.NewRecorder()
+		e.srv.Config.Handler.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	if code := login("198.51.100.7", "a long password"); code != 200 {
+		t.Fatalf("first sign-in from home = %d", code)
+	}
+	for i := 0; i < api.AccountLoginLimit; i++ {
+		login(fmt.Sprintf("10.1.%d.%d", i/250, i%250+1), "wrong password")
+	}
+	if code := login("198.51.100.7", "a long password"); code != 200 {
+		t.Fatalf("sign-in from the known address after the cap filled = %d, want 200", code)
+	}
+	if code := login("203.0.113.5", "a long password"); code != 429 {
+		t.Fatalf("sign-in from a new address after the cap filled = %d, want 429", code)
+	}
+}
+
 func TestLogin_With2FARequiresCode(t *testing.T) {
 	e := newEnv(t)
 	c, _ := e.admin()

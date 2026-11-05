@@ -27,6 +27,9 @@ type Deps struct {
 	// AccountLimiter caps sign-in attempts per account across all addresses;
 	// nil means AccountLoginLimit per 15 minutes.
 	AccountLimiter *auth.Limiter
+	// KnownAddresses are where each account signed in before; the account cap
+	// does not apply there. nil means 30 days, up to 20 addresses per account.
+	KnownAddresses *auth.KnownAddresses
 	Setup          *auth.Setup
 	Actions        *actions.Registry
 	// Servers enables the servers API (nil in tests that do not need it).
@@ -40,8 +43,8 @@ type Deps struct {
 
 // AccountLoginLimit is how many sign-in attempts one account gets per 15 minutes
 // from all addresses together. It is far above what a person needs and far below
-// what guessing a 12-character password needs; reaching it locks the account
-// for 15 minutes, even for the right password.
+// what guessing a 12-character password needs. Reaching it refuses sign-in to
+// the account for 15 minutes, except from addresses it signed in from before.
 const AccountLoginLimit = 30
 
 type server struct{ Deps }
@@ -57,6 +60,9 @@ func NewRouter(d Deps) *http.ServeMux {
 	}
 	if d.AccountLimiter == nil {
 		d.AccountLimiter = auth.NewLimiter(AccountLoginLimit, 15*time.Minute, d.Now)
+	}
+	if d.KnownAddresses == nil {
+		d.KnownAddresses = auth.NewKnownAddresses(30*24*time.Hour, 20, d.Now)
 	}
 	s := &server{d}
 	registerTenancyActions(d.Actions, d.Store, d.PublicURL)
