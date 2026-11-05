@@ -78,6 +78,8 @@ func NewRouter(d Deps) *http.ServeMux {
 		publicURL = func() string { return fixed }
 	}
 	registerTenancyActions(d.Actions, d.Store, publicURL)
+	registerMemberActions(d.Actions, d.Store)
+	registerPeopleActions(d.Actions, d.Store, publicURL)
 
 	mux := http.NewServeMux()
 	h := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, s.jsonOnly(fn)) }
@@ -96,6 +98,8 @@ func NewRouter(d Deps) *http.ServeMux {
 	h("POST /api/v1/admin/workspaces", s.requireSession(false, s.requireInstanceAdmin(s.createWorkspace)))
 	h("POST /api/v1/workspaces/{ws}/invites", s.requireSession(false, s.requireWorkspace(s.invite)))
 	h("GET /api/v1/workspaces/{ws}/activity", s.requireSession(false, s.requireWorkspace(s.listActivity)))
+	s.mountMembers(h)
+	s.mountPeople(h)
 	if d.Servers != nil {
 		s.mountServers(h)
 	}

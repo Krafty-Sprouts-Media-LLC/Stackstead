@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 
 	"github.com/google/uuid"
@@ -73,5 +74,12 @@ func (s *Sessions) Delete(ctx context.Context, token string) error {
 // DeleteAllForUser signs a person out everywhere.
 func (s *Sessions) DeleteAllForUser(ctx context.Context, userID uuid.UUID) error {
 	_, err := s.pool.Exec(ctx, `delete from sessions where user_id = $1`, userID)
+	return err
+}
+
+// DeleteAllForUserIn signs a person out everywhere inside a transaction (q),
+// so it commits or rolls back together with the change that requires it.
+func DeleteAllForUserIn(ctx context.Context, q db.Querier, userID uuid.UUID) error {
+	_, err := q.Exec(ctx, `delete from sessions where user_id = $1`, userID)
 	return err
 }

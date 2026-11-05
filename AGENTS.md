@@ -50,7 +50,7 @@ Further rules:
 - No em dashes in UI copy.
 
 ## Hard rules
-- **One write path.** State changes go through `actions.Registry.Execute`. Handlers never write tables directly. Exempt: sessions, helper hello and metrics ingest, and the two bootstrap paths (first-time setup and helper join), which still write Activity.
+- **One write path.** State changes go through `actions.Registry.Execute`. Handlers never write tables directly. Exempt: sessions, helper hello and metrics ingest, and the signed-out paths (first-time setup, helper join and spending a password link), which still write Activity.
 - **Workspace scoping.** Every query on a workspace-owned table filters by `workspace_id`. Cross-workspace access returns *not found*.
 - **Secrets.**
   - Never logged, never returned after creation, never sent to an AI model.

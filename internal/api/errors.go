@@ -77,6 +77,8 @@ func toAPIError(err error) *Error {
 		return invalid(err.Error())
 	case errors.Is(err, tenancy.ErrAlreadyMember):
 		return invalid("You are already a member of this workspace. Sign in to open it.")
+	case errors.Is(err, tenancy.ErrLastOwner), errors.Is(err, tenancy.ErrLastInstanceAdmin), errors.Is(err, tenancy.ErrResetLinkInvalid):
+		return invalid(err.Error())
 	case errors.Is(err, tenancy.ErrPasswordRequired):
 		return invalid("Choose a password of at least 12 characters to create your account.")
 	}

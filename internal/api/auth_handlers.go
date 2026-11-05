@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
+
+	"github.com/google/uuid"
 )
 
 func clientIP(r *http.Request) string {
@@ -83,6 +85,9 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
+	if !u.TOTPEnabled {
+		s.touchLogin(r, u.ID)
+	}
 	s.setCookie(w, tok)
 	writeJSON(w, 200, map[string]any{"mfa_required": u.TOTPEnabled})
 }
@@ -116,6 +121,7 @@ func (s *server) verify2FA(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
+	s.touchLogin(r, userFrom(r).ID)
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
@@ -169,4 +175,11 @@ func (s *server) confirm2FA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+// touchLogin records a completed sign-in; a failure is logged, not shown.
+func (s *server) touchLogin(r *http.Request, id uuid.UUID) {
+	if err := s.Store.TouchLogin(r.Context(), id); err != nil {
+		s.Logf("could not record sign-in time: %v", err)
+	}
 }
