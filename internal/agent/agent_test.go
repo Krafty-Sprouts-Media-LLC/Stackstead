@@ -1,0 +1,319 @@
+// Tests for the helper: join with a checked CA, the run loop, reconnects,
+// offline buffering, bye, and backoff.
+package agent_test
+
+import (
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"biokpo/internal/actions"
+	"biokpo/internal/agent"
+	"biokpo/internal/db/dbtest"
+	"biokpo/internal/fleet"
+	"biokpo/internal/pki"
+	"biokpo/internal/secrets"
+	"biokpo/internal/servers"
+	"biokpo/internal/tenancy"
+	"biokpo/proto"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// brain is an in-process helper port (join + connect) that can be stopped and
+// restarted on the same address.
+type brain struct {
+	t       *testing.T
+	pool    *pgxpool.Pool
+	ca      *pki.CA
+	reg     *actions.Registry
+	hub     *fleet.Hub
+	ws      uuid.UUID
+	addr    string
+	hosts   []string
+	joins   atomic.Int32
+	mu      sync.Mutex
+	srv     *http.Server
+	caFile  string
+	control string
+}
+
+func newBrain(t *testing.T, hosts ...string) *brain {
+	t.Helper()
+	if len(hosts) == 0 {
+		hosts = []string{"127.0.0.1"}
+	}
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	box, _ := secrets.LoadOrCreateKey(filepath.Join(t.TempDir(), "k"))
+	ca, _ := pki.LoadOrCreateCA(ctx, pool, box)
+	ws, _ := tenancy.NewStore(pool).CreateWorkspace(ctx, pool, "W")
+	store := servers.NewStore(pool)
+	b := &brain{t: t, pool: pool, ca: ca, ws: ws.ID, hosts: hosts, reg: actions.NewRegistry(pool)}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.addr = ln.Addr().String()
+	b.control = "https://" + b.addr
+	b.hub = fleet.NewHub(fleet.Deps{Pool: pool, Servers: store, CA: ca, HelperPublicURL: b.control, Now: time.Now, MetricsInterval: 100 * time.Millisecond})
+	servers.RegisterActions(b.reg, servers.ActionDeps{Store: store, CA: ca, PublicURL: "https://c.example", HelperPublicURL: b.control, OnRemove: b.hub.Disconnect})
+	b.caFile = filepath.Join(t.TempDir(), "ca.pem")
+	_ = os.WriteFile(b.caFile, ca.CertPEM(), 0o600)
+	b.serve(ln)
+	t.Cleanup(b.stop)
+	return b
+}
+
+func (b *brain) serve(ln net.Listener) {
+	cfg, err := b.ca.HelperPortTLS(b.hosts)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	join := fleet.JoinHandler(fleet.Deps{Pool: b.pool, Servers: servers.NewStore(b.pool), CA: b.ca, HelperPublicURL: b.control, Now: time.Now})
+	mux.Handle("POST /join", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { b.joins.Add(1); join.ServeHTTP(w, r) }))
+	mux.Handle("GET /connect", b.hub.ConnectHandler())
+	srv := &http.Server{Handler: mux, TLSConfig: cfg}
+	b.mu.Lock()
+	b.srv = srv
+	b.mu.Unlock()
+	go func() { _ = srv.Serve(tls.NewListener(ln, cfg)) }()
+}
+
+func (b *brain) stop() {
+	b.mu.Lock()
+	srv := b.srv
+	b.srv = nil
+	b.mu.Unlock()
+	if srv != nil {
+		_ = srv.Close()
+	}
+}
+
+func (b *brain) restart() {
+	var ln net.Listener
+	var err error
+	for i := 0; i < 50; i++ {
+		if ln, err = net.Listen("tcp", b.addr); err == nil {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if err != nil {
+		b.t.Fatalf("relisten: %v", err)
+	}
+	b.serve(ln)
+}
+
+func (b *brain) code() string {
+	raw, _ := json.Marshal(map[string]any{"name": "edge-01"})
+	out, err := b.reg.Execute(context.Background(), "server.join_code.create", actions.Call{
+		Actor: actions.Actor{Kind: actions.ActorPerson, Label: "k", Role: tenancy.RoleOwner}, WorkspaceID: b.ws, Input: raw})
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return out.(map[string]any)["code"].(string)
+}
+
+func (b *brain) rows(id string) int {
+	var n int
+	_ = b.pool.QueryRow(context.Background(), `select count(*) from server_metrics where server_id = $1`, id).Scan(&n)
+	return n
+}
+
+type fakeCollector struct{ n atomic.Int64 }
+
+func (f *fakeCollector) Hello() (proto.Hello, error) {
+	return proto.Hello{Hostname: "edge-01.test", OS: "linux", Arch: "amd64", CPUCount: 2, AgentVersion: "test"}, nil
+}
+
+func (f *fakeCollector) Sample(context.Context) (proto.Metrics, error) {
+	f.n.Add(1)
+	return proto.Metrics{At: time.Now().Truncate(time.Millisecond), CPUPct: 12}, nil
+}
+
+func joinOpts(b *brain, state string) agent.JoinOptions {
+	return agent.JoinOptions{ControlURL: b.control, Code: b.code(), CASHA256: b.ca.Fingerprint(), CAFile: b.caFile, StateDir: state, Collector: &fakeCollector{}}
+}
+
+func waitFor(t *testing.T, what string, d time.Duration, f func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(d)
+	for time.Now().Before(deadline) {
+		if f() {
+			return
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+func fastBackoff(int) time.Duration { return 50 * time.Millisecond }
+
+func TestJoin_WrongFingerprintRefusesBeforeSendingCode(t *testing.T) {
+	b := newBrain(t)
+	o := joinOpts(b, t.TempDir())
+	o.CASHA256 = strings.Repeat("0", 64)
+	err := agent.Join(context.Background(), o)
+	if err == nil || !strings.Contains(err.Error(), "does not match the join command") {
+		t.Fatalf("err = %v", err)
+	}
+	if b.joins.Load() != 0 {
+		t.Fatal("the join code was sent although the CA did not match")
+	}
+}
+
+func TestJoin_WrongHostnameFailsTLS(t *testing.T) {
+	b := newBrain(t, "control.test")
+	if err := agent.Join(context.Background(), joinOpts(b, t.TempDir())); err == nil {
+		t.Fatal("join succeeded against a certificate for another host name")
+	}
+}
+
+func TestJoin_SavesStateFiles(t *testing.T) {
+	b := newBrain(t)
+	dir := t.TempDir()
+	if err := agent.Join(context.Background(), joinOpts(b, dir)); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"agent.key", "agent.crt", "ca.crt", "state.json"} {
+		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
+			t.Fatalf("%s missing: %v", f, err)
+		}
+	}
+	st, err := agent.LoadState(dir)
+	if err != nil || st.ServerID == "" || !strings.HasPrefix(st.ConnectURL, "wss://") {
+		t.Fatalf("state = %+v, %v", st, err)
+	}
+}
+
+func TestJoin_ReusedCodeShowsServerMessage(t *testing.T) {
+	b := newBrain(t)
+	o := joinOpts(b, t.TempDir())
+	if err := agent.Join(context.Background(), o); err != nil {
+		t.Fatal(err)
+	}
+	o.StateDir = t.TempDir()
+	err := agent.Join(context.Background(), o)
+	if err == nil || !strings.Contains(err.Error(), "already used or has expired") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func runAgent(t *testing.T, b *brain) (string, context.CancelFunc, chan error) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := agent.Join(context.Background(), joinOpts(b, dir)); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := agent.LoadState(dir)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- agent.Run(ctx, agent.RunOptions{StateDir: dir, Collector: &fakeCollector{}, Backoff: fastBackoff})
+	}()
+	t.Cleanup(func() { cancel(); <-done })
+	return st.ServerID, cancel, done
+}
+
+func TestRun_SendsHelloAndMetrics(t *testing.T) {
+	b := newBrain(t)
+	id, _, _ := runAgent(t, b)
+	waitFor(t, "3 metric rows", 3*time.Second, func() bool { return b.rows(id) >= 3 })
+	var host string
+	_ = b.pool.QueryRow(context.Background(), `select hostname from servers where id = $1`, id).Scan(&host)
+	if host != "edge-01.test" {
+		t.Fatalf("hostname = %q", host)
+	}
+}
+
+func TestRun_ReconnectsAfterServerRestart(t *testing.T) {
+	b := newBrain(t)
+	id, _, _ := runAgent(t, b)
+	waitFor(t, "first rows", 3*time.Second, func() bool { return b.rows(id) >= 1 })
+	b.stop()
+	time.Sleep(200 * time.Millisecond)
+	before := b.rows(id)
+	b.restart()
+	waitFor(t, "rows after restart", 5*time.Second, func() bool { return b.rows(id) > before+2 })
+	var n int
+	_ = b.pool.QueryRow(context.Background(), `select count(*) from servers`).Scan(&n)
+	if n != 1 {
+		t.Fatalf("%d server rows, want 1", n)
+	}
+}
+
+func TestRun_BufferedSamplesFlushedAfterReconnect(t *testing.T) {
+	b := newBrain(t)
+	id, _, _ := runAgent(t, b)
+	waitFor(t, "first rows", 3*time.Second, func() bool { return b.rows(id) >= 1 })
+	b.stop()
+	down := time.Now()
+	time.Sleep(600 * time.Millisecond)
+	up := time.Now()
+	b.restart()
+	waitFor(t, "samples taken while offline", 5*time.Second, func() bool {
+		var n int
+		_ = b.pool.QueryRow(context.Background(), `select count(*) from server_metrics where server_id = $1 and at > $2 and at < $3`, id, down.Add(100*time.Millisecond), up).Scan(&n)
+		return n >= 2
+	})
+}
+
+func TestRun_ByeStopsWithoutRetry(t *testing.T) {
+	b := newBrain(t)
+	id, _, done := runAgent(t, b)
+	waitFor(t, "connected", 3*time.Second, func() bool { return b.hub.Connected(uuid.MustParse(id)) })
+	raw, _ := json.Marshal(map[string]any{"serverId": id})
+	if _, err := b.reg.Execute(context.Background(), "server.remove", actions.Call{
+		Actor: actions.Actor{Kind: actions.ActorPerson, Label: "k", Role: tenancy.RoleOwner}, WorkspaceID: b.ws, Input: raw}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Run returned %v, want nil after bye", err)
+		}
+		done <- nil // let the cleanup's receive succeed
+	case <-time.After(3 * time.Second):
+		t.Fatal("helper kept running after its server was removed")
+	}
+}
+
+func TestDefaultBackoff_BoundsAndJitter(t *testing.T) {
+	for i := 0; i < 50; i++ {
+		if d := agent.DefaultBackoff(0); d < 800*time.Millisecond || d > 1200*time.Millisecond {
+			t.Fatalf("attempt 0 = %v", d)
+		}
+		if d := agent.DefaultBackoff(10); d > 72*time.Second || d < 48*time.Second {
+			t.Fatalf("attempt 10 = %v", d)
+		}
+	}
+	if d := agent.DefaultBackoff(3); d < 6400*time.Millisecond || d > 9600*time.Millisecond {
+		t.Fatalf("attempt 3 = %v", d)
+	}
+}
+
+func TestSystemCollector_HelloAndSample(t *testing.T) {
+	c := agent.NewSystemCollector("")
+	h, err := c.Hello()
+	if err != nil || h.Hostname == "" || h.CPUCount < 1 || h.MemTotalBytes == 0 {
+		t.Fatalf("Hello = %+v, %v", h, err)
+	}
+	m, err := c.Sample(context.Background())
+	if err != nil || m.At.IsZero() || m.MemUsedBytes == 0 {
+		t.Fatalf("Sample = %+v, %v", m, err)
+	}
+	_ = errors.New
+}

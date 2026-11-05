@@ -1,19 +1,29 @@
 // Command agent is the Biokpo helper that runs on every server and connects out
-// to the control server.
+// to the control server. The install script runs "join" once, then a systemd
+// service runs "run" for good.
 package main
 
 import (
+	"context"
+	"flag"
 	"fmt"
 	"io"
+	"log"
 	"os"
+	"os/signal"
+	"syscall"
+
+	"biokpo/internal/agent"
 )
 
 // Version is the build version, set at link time with -ldflags "-X main.Version=...".
 var Version = "dev"
 
-const usage = `usage: agent <command>
+const usage = `usage: agent <command> [flags]
 
 commands:
+  join      register this server: --control URL --join CODE --ca-sha256 FP --ca-file PATH [--state DIR]
+  run       stay connected to the control server [--state DIR]
   version   print the version
 `
 
@@ -27,12 +37,67 @@ func run(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprint(stderr, usage)
 		return 2
 	}
+	agent.Version = Version
 	switch args[0] {
 	case "version":
 		_, _ = fmt.Fprintln(stdout, Version)
 		return 0
+	case "join":
+		return join(args[1:], stdout, stderr)
+	case "run":
+		return runLoop(args[1:], stderr)
 	default:
 		_, _ = fmt.Fprintf(stderr, "unknown command %q\n\n%s", args[0], usage)
 		return 2
 	}
+}
+
+func join(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("join", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	control := fs.String("control", "", "control server helper address, for example https://control.example.com:7443")
+	code := fs.String("join", "", "join code from Servers, Add server")
+	fp := fs.String("ca-sha256", "", "fingerprint of the control server certificate")
+	caFile := fs.String("ca-file", "", "the control server certificate downloaded by the install script")
+	state := fs.String("state", agent.DefaultStateDir, "where the helper keeps its identity")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	for name, v := range map[string]string{"--control": *control, "--join": *code, "--ca-sha256": *fp, "--ca-file": *caFile} {
+		if v == "" {
+			_, _ = fmt.Fprintf(stderr, "missing %s. Copy the full command from Servers, Add server.\n", name)
+			return 2
+		}
+	}
+	err := agent.Join(context.Background(), agent.JoinOptions{
+		ControlURL: *control, Code: *code, CASHA256: *fp, CAFile: *caFile, StateDir: *state,
+		Collector: agent.NewSystemCollector(""),
+	})
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	_, _ = fmt.Fprintln(stdout, "Joined. This server now appears in your dashboard.")
+	return 0
+}
+
+func runLoop(args []string, stderr io.Writer) int {
+	fs := flag.NewFlagSet("run", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	state := fs.String("state", agent.DefaultStateDir, "where the helper keeps its identity")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if _, err := agent.LoadState(*state); err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	logger := log.New(stderr, "", log.LstdFlags)
+	if err := agent.Run(ctx, agent.RunOptions{StateDir: *state, Collector: agent.NewSystemCollector(""), Logf: logger.Printf}); err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	return 0
 }
