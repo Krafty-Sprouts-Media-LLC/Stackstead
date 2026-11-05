@@ -1,0 +1,164 @@
+// Package actions is the single write path. Every change that a person, the
+// assistant or an MCP client can make is a registered action with a minimum
+// role and a risk tier; Execute checks both, runs the change and writes its
+// Activity record in one transaction.
+package actions
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"biokpo/internal/activity"
+	"biokpo/internal/tenancy"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Risk is how dangerous an action is (design 5.10).
+type Risk int
+
+// Risk tiers, from harmless to never allowed for AI.
+const (
+	RiskSafe Risk = iota
+	RiskLow
+	RiskMedium
+	RiskHigh
+	RiskNeverAI
+)
+
+// ActorKind says who or what is acting.
+type ActorKind string
+
+// Actor kinds recorded in Activity.
+const (
+	ActorPerson    ActorKind = "person"
+	ActorAssistant ActorKind = "assistant"
+	ActorMCP       ActorKind = "mcp"
+	ActorGitHub    ActorKind = "github"
+	ActorSystem    ActorKind = "system"
+)
+
+// Actor is the person or system calling an action. Role is the actor's role in
+// the call's workspace; for the assistant and MCP it is the role of the person
+// who connected them.
+type Actor struct {
+	Kind          ActorKind
+	UserID        uuid.UUID
+	Label         string
+	Role          tenancy.Role
+	InstanceAdmin bool
+}
+
+// Call is one invocation of an action.
+type Call struct {
+	Actor       Actor
+	WorkspaceID uuid.UUID
+	Input       json.RawMessage
+}
+
+// Decode unmarshals the call's input into v, returning ErrInvalidInput on bad JSON.
+func (c Call) Decode(v any) error {
+	if len(c.Input) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(c.Input, v); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalidInput, err)
+	}
+	return nil
+}
+
+// Result is what an action returns: an output for the caller and the Activity
+// record to write. Execute fills in the actor fields and the action name.
+type Result struct {
+	Output   any
+	Activity activity.Entry
+}
+
+// Definition describes one action.
+type Definition struct {
+	Name          string
+	Risk          Risk
+	MinRole       tenancy.Role
+	InstanceLevel bool
+	Run           func(ctx context.Context, tx pgx.Tx, c Call) (Result, error)
+}
+
+// Errors returned by Execute.
+var (
+	ErrUnknownAction = errors.New("unknown action")
+	ErrForbidden     = errors.New("your role does not allow this")
+	ErrNeedsApproval = errors.New("this needs a person's approval")
+	ErrInvalidInput  = errors.New("invalid input")
+)
+
+// Registry holds every action.
+type Registry struct {
+	pool *pgxpool.Pool
+	defs map[string]Definition
+}
+
+// NewRegistry returns an empty registry that runs actions on pool.
+func NewRegistry(pool *pgxpool.Pool) *Registry {
+	return &Registry{pool: pool, defs: map[string]Definition{}}
+}
+
+// Register adds an action. Registering a name twice is a programming error and panics.
+func (r *Registry) Register(d Definition) {
+	if _, dup := r.defs[d.Name]; dup {
+		panic("actions: duplicate action " + d.Name)
+	}
+	r.defs[d.Name] = d
+}
+
+// Execute checks permission and risk, runs the action and writes Activity, all
+// in one transaction. Nothing is written if any step fails.
+func (r *Registry) Execute(ctx context.Context, name string, c Call) (any, error) {
+	d, ok := r.defs[name]
+	if !ok {
+		return nil, fmt.Errorf("%w: %s", ErrUnknownAction, name)
+	}
+	if d.InstanceLevel {
+		if !c.Actor.InstanceAdmin {
+			return nil, ErrForbidden
+		}
+	} else if !c.Actor.Role.AtLeast(d.MinRole) {
+		return nil, ErrForbidden
+	}
+	if c.Actor.Kind != ActorPerson && c.Actor.Kind != ActorSystem && d.Risk > RiskSafe {
+		return nil, ErrNeedsApproval
+	}
+
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	res, err := d.Run(ctx, tx, c)
+	if err != nil {
+		return nil, err
+	}
+	e := res.Activity
+	e.Action = name
+	e.ActorKind = string(c.Actor.Kind)
+	e.ActorLabel = c.Actor.Label
+	if c.Actor.UserID != uuid.Nil {
+		id := c.Actor.UserID
+		e.ActorID = &id
+	}
+	if !d.InstanceLevel && e.WorkspaceID == nil {
+		ws := c.WorkspaceID
+		e.WorkspaceID = &ws
+	}
+	if err := activity.Insert(ctx, tx, e); err != nil {
+		return nil, fmt.Errorf("record activity: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return res.Output, nil
+}
