@@ -1,0 +1,100 @@
+// Package servers stores the machines in each workspace and the actions that
+// add (join codes), rename and remove them.
+package servers
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"biokpo/internal/db"
+	"biokpo/proto"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// ErrNotFound means no such server in this workspace (or it was removed).
+var ErrNotFound = errors.New("server not found")
+
+// Server is one machine in a workspace.
+type Server struct {
+	ID             uuid.UUID
+	WorkspaceID    uuid.UUID
+	Name           string
+	Hostname       string
+	OS             string
+	OSVersion      string
+	Arch           string
+	AgentVersion   string
+	CPUCount       int
+	MemTotalBytes  int64
+	DiskTotalBytes int64
+	LastSeenAt     *time.Time
+	CreatedAt      time.Time
+	RemovedAt      *time.Time
+	CertSerial     string
+}
+
+// Store reads and writes servers.
+type Store struct {
+	pool *pgxpool.Pool
+}
+
+// NewStore returns a Store.
+func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
+
+const cols = `id, workspace_id, name, coalesce(hostname, ''), coalesce(os, ''), coalesce(os_version, ''), coalesce(arch, ''),
+	coalesce(agent_version, ''), coalesce(cpu_count, 0), coalesce(mem_total_bytes, 0), coalesce(disk_total_bytes, 0),
+	last_seen_at, created_at, removed_at, coalesce(cert_serial, '')`
+
+func scan(r pgx.Row) (Server, error) {
+	var s Server
+	err := r.Scan(&s.ID, &s.WorkspaceID, &s.Name, &s.Hostname, &s.OS, &s.OSVersion, &s.Arch, &s.AgentVersion,
+		&s.CPUCount, &s.MemTotalBytes, &s.DiskTotalBytes, &s.LastSeenAt, &s.CreatedAt, &s.RemovedAt, &s.CertSerial)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Server{}, ErrNotFound
+	}
+	return s, err
+}
+
+// List returns the workspace's servers (not removed), by name.
+func (st *Store) List(ctx context.Context, wsID uuid.UUID) ([]Server, error) {
+	rows, err := st.pool.Query(ctx, `select `+cols+` from servers where workspace_id = $1 and removed_at is null order by name`, wsID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Server, error) { return scan(r) })
+}
+
+// Get returns one server in the workspace, or ErrNotFound.
+func (st *Store) Get(ctx context.Context, wsID, id uuid.UUID) (Server, error) {
+	return getIn(ctx, st.pool, wsID, id)
+}
+
+func getIn(ctx context.Context, q db.Querier, wsID, id uuid.UUID) (Server, error) {
+	return scan(q.QueryRow(ctx, `select `+cols+` from servers where workspace_id = $1 and id = $2 and removed_at is null`, wsID, id))
+}
+
+// GetAny returns a server by id regardless of workspace or removal. Only the
+// helper connection uses it: the helper's certificate already proves which
+// server it is.
+func (st *Store) GetAny(ctx context.Context, id uuid.UUID) (Server, error) {
+	return scan(st.pool.QueryRow(ctx, `select `+cols+` from servers where id = $1`, id))
+}
+
+// ApplyHello records the facts a helper reports when it connects.
+func (st *Store) ApplyHello(ctx context.Context, id uuid.UUID, h proto.Hello, now time.Time) error {
+	_, err := st.pool.Exec(ctx,
+		`update servers set hostname = $2, os = $3, os_version = $4, arch = $5, cpu_count = $6,
+		 mem_total_bytes = $7, disk_total_bytes = $8, agent_version = $9, last_seen_at = $10 where id = $1`,
+		id, h.Hostname, h.OS, h.OSVersion, h.Arch, h.CPUCount, int64(h.MemTotalBytes), int64(h.DiskTotalBytes), h.AgentVersion, now)
+	return err
+}
+
+// Touch records that the helper was heard from.
+func (st *Store) Touch(ctx context.Context, id uuid.UUID, now time.Time) error {
+	_, err := st.pool.Exec(ctx, `update servers set last_seen_at = $2 where id = $1`, id, now)
+	return err
+}

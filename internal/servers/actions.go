@@ -1,0 +1,157 @@
+// Server actions: create a join code (adding a server), rename, remove.
+package servers
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"strings"
+	"time"
+
+	"biokpo/internal/actions"
+	"biokpo/internal/activity"
+	"biokpo/internal/pki"
+	"biokpo/internal/tenancy"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// JoinCodeTTL is how long a join code works.
+const JoinCodeTTL = time.Hour
+
+// codeAlphabet leaves out look-alike characters (0/O, 1/I).
+const codeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+// ErrInvalid carries a plain-words validation message for the API.
+type ErrInvalid struct{ Message string }
+
+func (e *ErrInvalid) Error() string { return e.Message }
+
+// ActionDeps are what server actions need.
+type ActionDeps struct {
+	Store           *Store
+	CA              *pki.CA
+	PublicURL       string
+	HelperPublicURL string
+	// OnRemove is called after a removal is saved, to disconnect the helper.
+	OnRemove func(serverID uuid.UUID)
+}
+
+// NewCode returns a random code like "K7QM-3XPA".
+func NewCode() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	out := make([]byte, 0, 9)
+	for i, x := range b {
+		if i == 4 {
+			out = append(out, '-')
+		}
+		out = append(out, codeAlphabet[int(x)%len(codeAlphabet)])
+	}
+	return string(out)
+}
+
+// NormalizeCode turns what someone typed into the stored form: upper case,
+// without dashes or spaces.
+func NormalizeCode(s string) string {
+	return strings.NewReplacer("-", "", " ", "").Replace(strings.ToUpper(strings.TrimSpace(s)))
+}
+
+// RegisterActions adds the server actions to reg.
+func RegisterActions(reg *actions.Registry, d ActionDeps) {
+	reg.Register(actions.Definition{
+		Name: "server.join_code.create", Risk: actions.RiskNeverAI, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct{ Name string }
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			name := strings.TrimSpace(in.Name)
+			if name == "" {
+				return actions.Result{}, &ErrInvalid{"Give the server a name, for example main-01 or edge-london."}
+			}
+			code := NewCode()
+			expires := time.Now().Add(JoinCodeTTL)
+			var by any
+			if c.Actor.UserID != uuid.Nil {
+				by = c.Actor.UserID
+			}
+			if _, err := tx.Exec(ctx,
+				`insert into join_codes (code_hash, workspace_id, server_name, created_by, expires_at) values ($1, $2, $3, $4, $5)`,
+				tenancy.HashToken(NormalizeCode(code)), c.WorkspaceID, name, by, expires); err != nil {
+				return actions.Result{}, err
+			}
+			command := "curl -fsSL " + strings.TrimRight(d.PublicURL, "/") + "/install.sh | sudo sh -s -- --control " +
+				strings.TrimRight(d.HelperPublicURL, "/") + " --join " + code + " --ca-sha256 " + d.CA.Fingerprint()
+			return actions.Result{
+				Output:   map[string]any{"code": code, "expiresAt": expires, "command": command},
+				Activity: activity.Entry{Summary: "Created a join code for server " + name, TargetKind: "server", TargetID: name},
+			}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "server.rename", Risk: actions.RiskLow, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				ServerID uuid.UUID
+				Name     string
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			name := strings.TrimSpace(in.Name)
+			if name == "" {
+				return actions.Result{}, &ErrInvalid{"Give the server a name."}
+			}
+			s, err := getIn(ctx, tx, c.WorkspaceID, in.ServerID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if _, err := tx.Exec(ctx, `update servers set name = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, in.ServerID, name); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{
+				Output:   map[string]any{"ok": true},
+				Activity: activity.Entry{Summary: "Renamed server " + s.Name + " to " + name, TargetKind: "server", TargetID: s.ID.String()},
+			}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "server.remove", Risk: actions.RiskHigh, MinRole: tenancy.RoleOwner,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct{ ServerID uuid.UUID }
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			s, err := getIn(ctx, tx, c.WorkspaceID, in.ServerID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if _, err := tx.Exec(ctx, `update servers set removed_at = now() where workspace_id = $1 and id = $2`, c.WorkspaceID, s.ID); err != nil {
+				return actions.Result{}, err
+			}
+			res := actions.Result{
+				Output: map[string]any{"ok": true},
+				Activity: activity.Entry{Summary: "Removed server " + s.Name + ". Its helper can no longer connect. The machine itself was not deleted at the provider.",
+					TargetKind: "server", TargetID: s.ID.String()},
+			}
+			if d.OnRemove != nil {
+				id := s.ID
+				res.AfterCommit = func() { d.OnRemove(id) }
+			}
+			return res, nil
+		},
+	})
+}
+
+// IsInvalid reports whether err is a validation message for people.
+func IsInvalid(err error) (string, bool) {
+	var e *ErrInvalid
+	if errors.As(err, &e) {
+		return e.Message, true
+	}
+	return "", false
+}

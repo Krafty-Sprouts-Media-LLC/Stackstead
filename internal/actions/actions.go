@@ -76,6 +76,9 @@ func (c Call) Decode(v any) error {
 type Result struct {
 	Output   any
 	Activity activity.Entry
+	// AfterCommit, if set, runs once the change is saved (never on failure),
+	// for side effects outside the database such as disconnecting a helper.
+	AfterCommit func()
 }
 
 // Definition describes one action.
@@ -159,6 +162,9 @@ func (r *Registry) Execute(ctx context.Context, name string, c Call) (any, error
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
+	}
+	if res.AfterCommit != nil {
+		res.AfterCommit()
 	}
 	return res.Output, nil
 }

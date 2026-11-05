@@ -160,3 +160,29 @@ func TestCall_InputDecodes(t *testing.T) {
 		t.Fatalf("err = %v, want ErrInvalidInput", err)
 	}
 }
+
+func TestExecute_AfterCommitRunsOnlyOnSuccess(t *testing.T) {
+	pool := dbtest.New(t)
+	ws, _ := tenancy.NewStore(pool).CreateWorkspace(context.Background(), pool, "W")
+	reg := actions.NewRegistry(pool)
+	ran := 0
+	reg.Register(actions.Definition{
+		Name: "test.hook", Risk: actions.RiskLow, MinRole: tenancy.RoleViewer,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			return actions.Result{Activity: activity.Entry{Summary: "s"}, AfterCommit: func() { ran++ }}, nil
+		},
+	})
+	reg.Register(actions.Definition{
+		Name: "test.hookfail", Risk: actions.RiskLow, MinRole: tenancy.RoleViewer,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			return actions.Result{AfterCommit: func() { ran += 100 }}, errors.New("boom")
+		},
+	})
+	if _, err := reg.Execute(context.Background(), "test.hook", actions.Call{Actor: person(tenancy.RoleViewer), WorkspaceID: ws.ID}); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = reg.Execute(context.Background(), "test.hookfail", actions.Call{Actor: person(tenancy.RoleViewer), WorkspaceID: ws.ID})
+	if ran != 1 {
+		t.Fatalf("after-commit hook ran %d, want exactly once (success only)", ran)
+	}
+}

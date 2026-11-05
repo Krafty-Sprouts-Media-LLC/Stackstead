@@ -1,0 +1,138 @@
+// Package fleet is the control server's side of the helper connection: the
+// one-time /join endpoint and (in hub.go) the long-lived /connect socket.
+package fleet
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"time"
+
+	"biokpo/internal/activity"
+	"biokpo/internal/pki"
+	"biokpo/internal/servers"
+	"biokpo/internal/tenancy"
+	"biokpo/proto"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// HelperCertTTL is how long a helper's certificate is valid.
+const HelperCertTTL = 90 * 24 * time.Hour
+
+// Deps are the fleet's collaborators.
+type Deps struct {
+	Pool            *pgxpool.Pool
+	Servers         *servers.Store
+	CA              *pki.CA
+	HelperPublicURL string
+	Now             func() time.Time
+	MetricsInterval time.Duration
+	Logf            func(string, ...any)
+}
+
+var errCodeInvalid = errors.New("This join code was already used or has expired. Create a new one in Servers, Add server.") //nolint:staticcheck // user-facing sentence
+
+func writeErr(w http.ResponseWriter, status int, code, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": code, "message": msg}})
+}
+
+// connectURL turns https://host:port into wss://host:port/connect.
+func connectURL(helperPublicURL string) string {
+	u, err := url.Parse(helperPublicURL)
+	if err != nil {
+		return ""
+	}
+	u.Scheme = "wss"
+	u.Path = "/connect"
+	return u.String()
+}
+
+// JoinHandler serves POST /join on the helper port. With a valid, unused join
+// code it creates the server, signs the helper's certificate request and
+// records Activity, all in one transaction; a failed join leaves the code usable.
+func JoinHandler(d Deps) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req proto.JoinRequest
+		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req); err != nil {
+			writeErr(w, 400, "invalid", "The helper sent a request the control server could not read.")
+			return
+		}
+		res, err := join(r.Context(), d, req)
+		switch {
+		case errors.Is(err, errCodeInvalid):
+			writeErr(w, 422, "invalid", err.Error())
+		case errors.Is(err, errBadCSR):
+			writeErr(w, 422, "invalid", "The helper sent an invalid certificate request. Run the join command again.")
+		case err != nil:
+			if d.Logf != nil {
+				d.Logf("helper join failed: %v", err)
+			}
+			writeErr(w, 500, "internal", "Something went wrong on the control server. It has been logged.")
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(res)
+		}
+	})
+}
+
+var errBadCSR = errors.New("bad certificate request")
+
+func join(ctx context.Context, d Deps, req proto.JoinRequest) (proto.JoinResponse, error) {
+	tx, err := d.Pool.Begin(ctx)
+	if err != nil {
+		return proto.JoinResponse{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	codeHash := tenancy.HashToken(servers.NormalizeCode(req.Code))
+	var wsID uuid.UUID
+	var name string
+	err = tx.QueryRow(ctx,
+		`select workspace_id, server_name from join_codes
+		 where code_hash = $1 and used_at is null and expires_at > now() for update`, codeHash).Scan(&wsID, &name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return proto.JoinResponse{}, errCodeInvalid
+	}
+	if err != nil {
+		return proto.JoinResponse{}, err
+	}
+
+	id := uuid.Must(uuid.NewV7())
+	certPEM, serial, err := d.CA.SignHelperCSR([]byte(req.CSRPEM), id, HelperCertTTL)
+	if err != nil {
+		return proto.JoinResponse{}, errBadCSR
+	}
+	h := req.Hello
+	if _, err := tx.Exec(ctx,
+		`insert into servers (id, workspace_id, name, hostname, os, os_version, arch, cpu_count, mem_total_bytes,
+		 disk_total_bytes, agent_version, cert_serial) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+		id, wsID, name, h.Hostname, h.OS, h.OSVersion, h.Arch, h.CPUCount, int64(h.MemTotalBytes), int64(h.DiskTotalBytes),
+		h.AgentVersion, serial); err != nil {
+		return proto.JoinResponse{}, err
+	}
+	if _, err := tx.Exec(ctx, `update join_codes set used_at = now(), server_id = $2 where code_hash = $1`, codeHash, id); err != nil {
+		return proto.JoinResponse{}, err
+	}
+	label := "Helper on " + h.Hostname
+	if h.Hostname == "" {
+		label = "Helper"
+	}
+	if err := activity.Insert(ctx, tx, activity.Entry{
+		WorkspaceID: &wsID, ActorKind: "system", ActorLabel: label, Action: "server.join",
+		Summary: "Server " + name + " joined", TargetKind: "server", TargetID: id.String(),
+	}); err != nil {
+		return proto.JoinResponse{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return proto.JoinResponse{}, err
+	}
+	return proto.JoinResponse{ServerID: id.String(), CertPEM: string(certPEM), CAPEM: string(d.CA.CertPEM()), ConnectURL: connectURL(d.HelperPublicURL)}, nil
+}
