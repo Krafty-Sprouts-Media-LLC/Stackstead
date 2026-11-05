@@ -1,0 +1,67 @@
+// Package tenancy holds people, workspaces, memberships and invites: who belongs
+// where, and with which role.
+package tenancy
+
+import (
+	"errors"
+
+	"github.com/google/uuid"
+)
+
+// Role is a person's role inside one workspace.
+type Role string
+
+// Workspace roles, from least to most powerful.
+const (
+	RoleViewer    Role = "viewer"
+	RoleDeveloper Role = "developer"
+	RoleAdmin     Role = "admin"
+	RoleOwner     Role = "owner"
+)
+
+var rank = map[Role]int{RoleViewer: 1, RoleDeveloper: 2, RoleAdmin: 3, RoleOwner: 4}
+
+// AtLeast reports whether r is min or more powerful. Unknown roles satisfy nothing.
+func (r Role) AtLeast(min Role) bool {
+	have, ok := rank[r]
+	return ok && have >= rank[min]
+}
+
+// Valid reports whether r is one of the four known roles.
+func (r Role) Valid() bool { _, ok := rank[r]; return ok }
+
+// User is a person who can sign in.
+type User struct {
+	ID            uuid.UUID
+	Email         string
+	TOTPEnabled   bool
+	InstanceAdmin bool
+}
+
+// Workspace is a private space for one team or client.
+type Workspace struct {
+	ID   uuid.UUID
+	Name string
+}
+
+// Membership is a person's place in a workspace.
+type Membership struct {
+	Workspace Workspace
+	Role      Role
+}
+
+// WorkspaceSummary is what an instance admin sees about a workspace: its name,
+// owners and server count, never what is inside it.
+type WorkspaceSummary struct {
+	Workspace
+	Owners  []string
+	Servers int
+}
+
+// Errors returned by the store.
+var (
+	ErrNotFound      = errors.New("not found")
+	ErrNotMember     = errors.New("not a member of this workspace")
+	ErrEmailTaken    = errors.New("an account with this email already exists")
+	ErrInviteInvalid = errors.New("this invite link was already used or has expired")
+)
