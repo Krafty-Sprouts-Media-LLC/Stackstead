@@ -17,7 +17,7 @@ func TestRun_Version(t *testing.T) {
 func TestRun_JoinRequiresFlags(t *testing.T) {
 	var out, errOut bytes.Buffer
 	code := run([]string{"join", "--control", "https://c.example:7443"}, &out, &errOut)
-	if code != 2 || !strings.Contains(errOut.String(), "--join") {
+	if code != 2 || !strings.Contains(errOut.String(), "missing --join, --ca-sha256, --ca-file.") {
 		t.Fatalf("join without code = %d, stderr %q", code, errOut.String())
 	}
 }

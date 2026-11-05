@@ -11,6 +11,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent"
@@ -63,11 +64,15 @@ func join(args []string, stdout, stderr io.Writer) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	for name, v := range map[string]string{"--control": *control, "--join": *code, "--ca-sha256": *fp, "--ca-file": *caFile} {
-		if v == "" {
-			_, _ = fmt.Fprintf(stderr, "missing %s. Copy the full command from Servers, Add server.\n", name)
-			return 2
+	var missing []string // fixed order, so the message is the same every time
+	for _, f := range []struct{ name, v string }{{"--control", *control}, {"--join", *code}, {"--ca-sha256", *fp}, {"--ca-file", *caFile}} {
+		if f.v == "" {
+			missing = append(missing, f.name)
 		}
+	}
+	if len(missing) > 0 {
+		_, _ = fmt.Fprintf(stderr, "missing %s. Copy the full command from Servers, Add server.\n", strings.Join(missing, ", "))
+		return 2
 	}
 	err := agent.Join(context.Background(), agent.JoinOptions{
 		ControlURL: *control, Code: *code, CASHA256: *fp, CAFile: *caFile, StateDir: *state,
@@ -77,7 +82,7 @@ func join(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}
-	_, _ = fmt.Fprintln(stdout, "Joined. This server now appears in your dashboard.")
+	_, _ = fmt.Fprintln(stdout, "Joined.")
 	return 0
 }
 
