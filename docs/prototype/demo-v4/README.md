@@ -27,7 +27,7 @@ Open http://localhost:5182. `npm run typecheck` checks the types.
 - **Adding a shadcn component.** Components come from the official registry, not the shadcn CLI. Download the item's JSON from `https://ui.shadcn.com/r/styles/base-nova/<name>.json` into a folder, then run:
 
   ```bash
-  node tools/install-shadcn.cjs <folder-with-json> src
+  node ../../../web/scripts/install-shadcn.cjs <folder-with-json> src
   ```
 
   It writes the files into `src/components/ui`, fixes the import paths, and swaps icon placeholders for Lucide icons.

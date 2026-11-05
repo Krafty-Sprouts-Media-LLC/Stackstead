@@ -1,0 +1,109 @@
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import type { MetricsRange } from '@/api/types'
+import { PrefsProvider } from '@/lib/prefs'
+import { EmptyState, Facts, Hint, Meter, RangePicker, SimpleTable, Status } from './kit'
+import { chartRows } from './metric-chart'
+
+describe('Status', () => {
+	it('says the state in words and hides the dot from screen readers', () => {
+		const { container } = render(<Status tone="err">Failed</Status>)
+		expect(screen.getByText('Failed')).toBeInTheDocument()
+		expect(container.querySelector('[data-tone="err"]')).toHaveAttribute('aria-hidden')
+	})
+})
+
+describe('Meter', () => {
+	it('reports its value and clamps it to 0..100', () => {
+		render(<Meter pct={140} label="Disk" />)
+		expect(screen.getByRole('meter', { name: 'Disk' })).toHaveAttribute('aria-valuenow', '100')
+	})
+
+	it('turns amber at warnAt and red at errAt', () => {
+		const fill = (pct: number) => {
+			const { container, unmount } = render(<Meter pct={pct} />)
+			const cls = (container.querySelector('[role=meter] > div') as HTMLElement).className
+			unmount()
+			return cls
+		}
+		expect(fill(50)).toContain('bg-zinc-800')
+		expect(fill(85)).toContain('bg-amber-500')
+		expect(fill(95)).toContain('bg-rose-500')
+	})
+})
+
+describe('SimpleTable', () => {
+	const cols = [{ id: 'name', h: 'Name', cell: (r: { id: string; name: string }) => r.name }]
+
+	it('shows the empty message when there are no rows', () => {
+		render(<SimpleTable cols={cols} rows={[]} rowKey={(r) => r.id} empty="No servers yet." />)
+		expect(screen.getByText('No servers yet.')).toBeInTheDocument()
+		expect(screen.queryByRole('table')).not.toBeInTheDocument()
+	})
+
+	it('renders rows and opens one on click', async () => {
+		const onRow = vi.fn()
+		const rows = [
+			{ id: 'a', name: 'edge-01' },
+			{ id: 'b', name: 'main-01' },
+		]
+		render(<SimpleTable cols={cols} rows={rows} rowKey={(r) => r.id} onRow={onRow} />)
+		expect(screen.getByRole('columnheader', { name: 'Name' })).toBeInTheDocument()
+		await userEvent.click(screen.getByText('main-01'))
+		expect(onRow).toHaveBeenCalledWith(rows[1])
+	})
+})
+
+describe('RangePicker', () => {
+	it('offers the five API ranges and reports a pick', async () => {
+		const onChange = vi.fn<(r: MetricsRange) => void>()
+		render(<RangePicker value="24h" onChange={onChange} />)
+		const group = screen.getByRole('group', { name: 'Time range' })
+		expect(group).toHaveTextContent('1h6h24h7d30d')
+		await userEvent.click(screen.getByRole('button', { name: '7d' }))
+		expect(onChange).toHaveBeenCalledWith('7d')
+	})
+})
+
+describe('Hint', () => {
+	it('hides when guidance hints are off', () => {
+		localStorage.setItem('stackstead.hints', 'off')
+		render(
+			<PrefsProvider>
+				<Hint>Helpful words</Hint>
+			</PrefsProvider>,
+		)
+		expect(screen.queryByText('Helpful words')).not.toBeInTheDocument()
+		localStorage.removeItem('stackstead.hints')
+	})
+})
+
+describe('Facts and EmptyState', () => {
+	it('render their content', () => {
+		render(
+			<>
+				<Facts items={[['Region', 'fsn1']]} />
+				<EmptyState icon="ph-hard-drives" title="No servers yet" text="Add your first server." />
+			</>,
+		)
+		expect(screen.getByText('fsn1')).toBeInTheDocument()
+		expect(screen.getByText('No servers yet')).toBeInTheDocument()
+	})
+})
+
+describe('chartRows', () => {
+	it('keeps missing samples as null so the line breaks there', () => {
+		const rows = chartRows(['10:00', '10:01', '10:02'], [{ key: 'cpu', name: 'CPU', values: [12, null, 30] }])
+		expect(rows).toEqual([
+			{ label: '10:00', cpu: 12 },
+			{ label: '10:01', cpu: null },
+			{ label: '10:02', cpu: 30 },
+		])
+	})
+
+	it('fills a short series with null rather than zero', () => {
+		const rows = chartRows(['a', 'b'], [{ key: 'm', name: 'Memory', values: [5] }])
+		expect(rows[1].m).toBeNull()
+	})
+})

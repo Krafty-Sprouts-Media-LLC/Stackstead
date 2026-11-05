@@ -1,6 +1,6 @@
 # 0004: Dashboard toolchain
 
-**Partly superseded by [0007](0007-dashboard-design-v4.md):** components are shadcn/ui on Base UI and icons are Lucide (not Phosphor); the rest of this record stands.
+**Partly superseded by [0007](0007-dashboard-design-v4.md):** components are shadcn/ui on Base UI and icons are Lucide (not Phosphor). The table below shows the stack after the move to demo v4's stack (#28); the rest of this record stands.
 
 **Context.** The dashboard is a single-page React app. It is built into `web/dist` and embedded in the control server binary (`web/embed.go`), so a release is one file with no separate web server. Versions were checked on npm on 2026-11-05 (Phase 1, Task 15).
 
@@ -11,11 +11,14 @@
 | TypeScript | 7.0.2 | Type checking (`tsc -b`) |
 | React | 19.3 | UI |
 | Vite | 8.3 | Dev server and build |
-| Tailwind CSS | 4.3 (`@tailwindcss/vite`) | Styling, with the prototype's tokens in `src/styles.css` |
+| Tailwind CSS | 4.3 (`@tailwindcss/vite`) | Styling, with demo v4's theme in `src/styles.css` |
+| shadcn/ui (base-nova) on Base UI | Base UI 1.9 | Components, copied into `src/components/ui` |
+| Recharts | 3.10 | Charts, through shadcn's chart component |
 | TanStack Router | 1.170 | Routing, code-based routes |
 | TanStack Query | 5.106 | Server data and caching |
 | TanStack Table | 9.3 | Tables (headless) |
-| Phosphor Icons | 2.1 | Icons |
+| Lucide | 1.69 | Icons |
+| Sonner, cmdk, input-otp | 2.0, 1.1, 1.5 | Toasts, the command palette, the two-step code field |
 | Geist, Geist Mono | Fontsource 5.3 | Fonts, bundled |
 | Vitest | 5.1 + Testing Library, jsdom | Tests |
 | Biome | 2.6 | Formatting and linting |
@@ -38,8 +41,10 @@
 
 **Rejected.**
 - **Next.js and other server-rendered frameworks.** The control server is Go. The dashboard is a static app it embeds, and a Node server would add a second runtime to every install.
-- **A component kit as a dependency.** The dashboard's display components (status, verdict, facts, chart, meter) are small and specific to Stackstead, ported from the approved prototype. Whether interactive pieces (dialogs, menus, popovers) use copy-in shadcn/ui primitives is decided with the owner before Task 16.
+- **A component kit as a dependency.** shadcn/ui components are copied into `src/components/ui`, not installed as a package, so they can be read and changed. Stackstead's own display pieces (status, facts, panel, meter, table) are in `src/components/kit.tsx`.
+- **The shadcn CLI and package.** Components come from the registry JSON through `web/scripts/install-shadcn.cjs`. The one stylesheet the components need from the `shadcn` package is copied to `src/shadcn.css`, instead of installing the CLI and its 32 dependencies.
+- **next-themes.** It injects an inline script meant for server-rendered sites, which React 19 rejects and a strict Content-Security-Policy would block. `src/lib/theme.tsx` does the same job in 50 lines.
 
 **Consequences.**
 - `make build` needs Node 24 and npm. The Go tests alone do not: `web/dist/.keep` keeps the embed valid before the first dashboard build.
-- CI runs Biome, the type check, the tests and a build (`web` job).
+- CI runs Biome, the type check, the tests and a build (`web` job). Biome skips the copied shadcn files (`src/components/ui`, `src/hooks`, `src/shadcn.css`), so a re-install from the registry gives a clean diff.

@@ -242,7 +242,7 @@ function Topbar() {
 	return (
 		<header className="sticky top-0 z-20 flex h-12 shrink-0 items-center gap-2 border-b bg-background/90 px-3 backdrop-blur md:px-5">
 			<SidebarTrigger className="-ml-1" />
-			<Separator orientation="vertical" className="mr-1 h-4" />
+			<Separator orientation="vertical" className="mr-1 h-4 data-vertical:self-center" />
 			<Crumbs />
 			<div className="ml-auto flex items-center gap-1.5">
 				<span className="hidden text-[11px] text-muted-foreground xl:inline">Demo. Sample data, nothing is sent anywhere.</span>

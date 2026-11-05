@@ -10,7 +10,7 @@
 
 - **Scope:** every dashboard page, plus the signed-out screens: first-time setup, sign in, the two-step code, accepting an invite, and setting a password from a password link, each with its error states.
 - **Components:**
-  - shadcn/ui on **Base UI**, style "nova", installed from the official registry (`ui.shadcn.com/r/styles/base-nova/*.json`) with `docs/prototype/demo-v4/tools/install-shadcn.cjs`. The shadcn CLI is not used.
+  - shadcn/ui on **Base UI**, style "nova", installed from the official registry (`ui.shadcn.com/r/styles/base-nova/*.json`) with `web/scripts/install-shadcn.cjs`. The shadcn CLI is not used.
   - **Look:** shadcn's zinc palette, v2's cobalt accent (`cobalt-*`, the focus ring and chart colour 1), Geist and Geist Mono, 8 px corners.
 - **Layout:**
   - **Navigation:** v2's six groups (Overview, Ship, Data, Infrastructure, Observe, Assistant) plus Settings.
