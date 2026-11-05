@@ -285,3 +285,47 @@ func TestStatusSentence_PlainWordsNoEmDash(t *testing.T) {
 		}
 	}
 }
+
+func TestConnect_RemovedDuringSessionIsDropped(t *testing.T) {
+	e := newHubEnv(t)
+	id, cert := e.newServer(t, "edge-01")
+	c := e.dial(t, cert)
+	send(t, c, proto.TypeHello, proto.Hello{})
+	recv(t, c)
+	// The server is removed, but (say) its Disconnect raced the registration.
+	_, _ = e.pool.Exec(context.Background(), `update servers set removed_at = now() where id = $1`, id)
+	send(t, c, proto.TypeMetrics, proto.Metrics{At: time.Now(), CPUPct: 1})
+	env := recv(t, c)
+	if env.Type != proto.TypeBye {
+		t.Fatalf("got %s, want bye for a removed server", env.Type)
+	}
+	var n int
+	_ = e.pool.QueryRow(context.Background(), `select count(*) from server_metrics where server_id = $1`, id).Scan(&n)
+	if n != 0 {
+		t.Fatal("metrics stored for a removed server")
+	}
+	eventually(t, "removed server to be unregistered", func() bool { return !e.hub.Connected(id) })
+}
+
+func TestConnect_ReplacingUnresponsiveConnectionDoesNotBlockHub(t *testing.T) {
+	e := newHubEnv(t)
+	id, cert := e.newServer(t, "edge-01")
+	first := e.dial(t, cert)
+	send(t, first, proto.TypeHello, proto.Hello{})
+	recv(t, first) // after this, first never reads again, so its close handshake stalls
+	second := e.dial(t, cert)
+	send(t, second, proto.TypeHello, proto.Hello{})
+	recv(t, second)
+	start := time.Now()
+	done := make(chan bool, 1)
+	go func() { done <- e.hub.Connected(id) }()
+	select {
+	case ok := <-done:
+		if !ok {
+			t.Fatal("second connection not registered")
+		}
+	case <-time.After(time.Second):
+		t.Fatalf("hub blocked for over a second while closing the old connection")
+	}
+	_ = start
+}

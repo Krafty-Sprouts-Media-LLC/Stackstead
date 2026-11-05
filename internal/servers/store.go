@@ -84,17 +84,26 @@ func (st *Store) GetAny(ctx context.Context, id uuid.UUID) (Server, error) {
 	return scan(st.pool.QueryRow(ctx, `select `+cols+` from servers where id = $1`, id))
 }
 
-// ApplyHello records the facts a helper reports when it connects.
+// ApplyHello records the facts a helper reports when it connects. It returns
+// ErrNotFound if the server has been removed.
 func (st *Store) ApplyHello(ctx context.Context, id uuid.UUID, h proto.Hello, now time.Time) error {
-	_, err := st.pool.Exec(ctx,
+	tag, err := st.pool.Exec(ctx,
 		`update servers set hostname = $2, os = $3, os_version = $4, arch = $5, cpu_count = $6,
-		 mem_total_bytes = $7, disk_total_bytes = $8, agent_version = $9, last_seen_at = $10 where id = $1`,
+		 mem_total_bytes = $7, disk_total_bytes = $8, agent_version = $9, last_seen_at = $10
+		 where id = $1 and removed_at is null`,
 		id, h.Hostname, h.OS, h.OSVersion, h.Arch, h.CPUCount, int64(h.MemTotalBytes), int64(h.DiskTotalBytes), h.AgentVersion, now)
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
 	return err
 }
 
-// Touch records that the helper was heard from.
-func (st *Store) Touch(ctx context.Context, id uuid.UUID, now time.Time) error {
-	_, err := st.pool.Exec(ctx, `update servers set last_seen_at = $2 where id = $1`, id, now)
-	return err
+// Touch records that the helper was heard from and reports whether the server
+// still exists (false once it has been removed).
+func (st *Store) Touch(ctx context.Context, id uuid.UUID, now time.Time) (bool, error) {
+	tag, err := st.pool.Exec(ctx, `update servers set last_seen_at = $2 where id = $1 and removed_at is null`, id, now)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
 }

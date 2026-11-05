@@ -146,14 +146,19 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn) {
 		return
 	}
 
-	// One live connection per server: a newer one replaces an older one.
+	// One live connection per server: a newer one replaces an older one. The
+	// old connection is taken out under the lock but closed outside it, because
+	// closing waits for the other side and must not stall the hub.
 	h.mu.Lock()
-	if old := h.conns[id]; old != nil {
-		_ = old.ws.Close(websocket.StatusGoingAway, "replaced by a newer connection")
-		old.cancel()
-	}
+	old := h.conns[id]
 	h.conns[id] = c
 	h.mu.Unlock()
+	if old != nil {
+		go func() {
+			old.cancel()
+			_ = old.ws.Close(websocket.StatusGoingAway, "replaced by a newer connection")
+		}()
+	}
 	defer func() {
 		h.mu.Lock()
 		if h.conns[id] == c {
@@ -161,6 +166,13 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn) {
 		}
 		h.mu.Unlock()
 	}()
+
+	// Re-check after registering: if the server was removed between the
+	// certificate check and now, its Disconnect may have found nothing to close.
+	if srv, err := h.d.Servers.GetAny(ctx, id); err != nil || srv.RemovedAt != nil {
+		h.bye(ctx, c)
+		return
+	}
 
 	for {
 		_, b, err := ws.Read(ctx)
@@ -172,7 +184,21 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn) {
 			continue
 		}
 		switch env.Type {
-		case proto.TypeMetrics:
+		case proto.TypeMetrics, proto.TypePing:
+			// Every message checks the server still exists; a removed server's
+			// helper is told to stop and nothing more is stored.
+			alive, err := h.d.Servers.Touch(ctx, id, h.d.Now())
+			if err != nil {
+				continue
+			}
+			if !alive {
+				h.bye(ctx, c)
+				return
+			}
+			if env.Type == proto.TypePing {
+				_ = c.send(ctx, proto.TypePong, struct{}{})
+				continue
+			}
 			var m proto.Metrics
 			if json.Unmarshal(env.Body, &m) != nil {
 				continue
@@ -181,10 +207,15 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn) {
 				m.At = h.d.Now()
 			}
 			_ = metrics.Insert(ctx, h.d.Pool, id, m)
-			_ = h.d.Servers.Touch(ctx, id, h.d.Now())
-		case proto.TypePing:
-			_ = h.d.Servers.Touch(ctx, id, h.d.Now())
-			_ = c.send(ctx, proto.TypePong, struct{}{})
 		}
 	}
+}
+
+// bye tells a helper its server is gone and closes the connection in the background.
+func (h *Hub) bye(ctx context.Context, c *conn) {
+	_ = c.send(ctx, proto.TypeBye, proto.Bye{Reason: "server removed"})
+	go func() {
+		_ = c.ws.Close(websocket.StatusNormalClosure, "server removed")
+		c.cancel()
+	}()
 }
