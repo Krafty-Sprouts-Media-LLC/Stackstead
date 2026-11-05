@@ -6,12 +6,14 @@ package fleet
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/pki"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 
 	"github.com/coder/websocket"
@@ -52,6 +54,9 @@ func NewHub(d Deps) *Hub {
 	}
 	if d.MetricsInterval == 0 {
 		d.MetricsInterval = 15 * time.Second
+	}
+	if d.Logf == nil {
+		d.Logf = func(string, ...any) {}
 	}
 	return &Hub{d: d, conns: map[uuid.UUID]*conn{}}
 }
@@ -107,8 +112,14 @@ func (h *Hub) ConnectHandler() http.Handler {
 			return
 		}
 		srv, err := h.d.Servers.GetAny(r.Context(), id)
-		if err != nil || srv.RemovedAt != nil || srv.CertSerial != leaf.SerialNumber.Text(16) {
-			http.Error(w, "this server was removed or its certificate was replaced", http.StatusForbidden)
+		switch {
+		case errors.Is(err, servers.ErrNotFound) || (err == nil && (srv.RemovedAt != nil || srv.CertSerial != leaf.SerialNumber.Text(16))):
+			http.Error(w, "this server was removed or its certificate was replaced", proto.StatusRemoved)
+			return
+		case err != nil:
+			// Not a verdict on the helper: it must retry, not stop.
+			h.d.Logf("Could not check helper %s: %v", id, err)
+			http.Error(w, "the control server could not check this helper right now", http.StatusServiceUnavailable)
 			return
 		}
 		ws, err := websocket.Accept(w, r, nil)

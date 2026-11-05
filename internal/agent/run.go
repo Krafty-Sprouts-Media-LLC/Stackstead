@@ -157,9 +157,10 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 	defer cancel()
 	ws, res, err := websocket.Dial(dctx, connectURL, &websocket.DialOptions{HTTPClient: httpClient(tlsCfg)})
 	if err != nil {
-		// A verified control server answering 403 means this server was removed
-		// (or its certificate replaced) while the helper was offline: as final as a bye.
-		if res != nil && res.StatusCode == http.StatusForbidden {
+		// The verified control server says this server was removed (or its
+		// certificate replaced) while the helper was offline: as final as a bye.
+		// Any other refusal, such as 503 while it cannot check, is retried.
+		if res != nil && res.StatusCode == proto.StatusRemoved {
 			return errBye
 		}
 		return err

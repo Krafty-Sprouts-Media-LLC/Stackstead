@@ -14,6 +14,12 @@ import (
 // Version is the envelope version this build speaks.
 const Version = 1
 
+// StatusRemoved is the HTTP status (410 Gone) /connect answers when the server
+// was removed or its certificate replaced. It is final: the helper stops for
+// good. Every other refusal (403 for a missing certificate, 503 when the
+// control server cannot check) is retried.
+const StatusRemoved = 410
+
 // Message types.
 const (
 	TypeHello   = "hello"   // helper -> brain, first message after connecting

@@ -346,6 +346,36 @@ func TestRun_RemovedWhileOfflineStops(t *testing.T) {
 	}
 }
 
+// A control server that cannot check the helper (database trouble) is not a
+// removal: the helper keeps retrying and connects once it can.
+func TestRun_LookupFailureKeepsRetrying(t *testing.T) {
+	b := newBrain(t)
+	dir := t.TempDir()
+	if err := agent.Join(context.Background(), joinOpts(b, dir)); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := agent.LoadState(dir)
+	ctx := context.Background()
+	if _, err := b.pool.Exec(ctx, `alter table servers rename to servers_unavailable`); err != nil {
+		t.Fatal(err)
+	}
+	rctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- agent.Run(rctx, agent.RunOptions{StateDir: dir, Collector: &fakeCollector{}, Backoff: fastBackoff})
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("helper stopped (%v) although the server was never removed", err)
+	case <-time.After(time.Second):
+	}
+	if _, err := b.pool.Exec(ctx, `alter table servers_unavailable rename to servers`); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "connected after the lookup recovered", 3*time.Second, func() bool { return b.hub.Connected(uuid.MustParse(st.ServerID)) })
+}
+
 func TestDefaultBackoff_BoundsAndJitter(t *testing.T) {
 	for i := 0; i < 50; i++ {
 		if d := agent.DefaultBackoff(0); d < 800*time.Millisecond || d > 1200*time.Millisecond {

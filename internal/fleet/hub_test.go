@@ -150,17 +150,45 @@ func TestConnect_NoClientCert403(t *testing.T) {
 	}
 }
 
-func TestConnect_RemovedServer403(t *testing.T) {
-	e := newHubEnv(t)
-	id, cert := e.newServer(t, "edge-01")
-	_, _ = e.pool.Exec(context.Background(), `update servers set removed_at = now() where id = $1`, id)
+func (e *hubEnv) connectStatus(t *testing.T, cert tls.Certificate) int {
+	t.Helper()
 	res, err := e.client(&cert).Get(e.srv.URL + "/connect")
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = res.Body.Close()
-	if res.StatusCode != 403 {
-		t.Fatalf("status = %d, want 403", res.StatusCode)
+	return res.StatusCode
+}
+
+// Removal is final, so it has its own status (410) that helpers stop on.
+func TestConnect_RemovedServer410(t *testing.T) {
+	e := newHubEnv(t)
+	id, cert := e.newServer(t, "edge-01")
+	_, _ = e.pool.Exec(context.Background(), `update servers set removed_at = now() where id = $1`, id)
+	if code := e.connectStatus(t, cert); code != proto.StatusRemoved {
+		t.Fatalf("status = %d, want %d", code, proto.StatusRemoved)
+	}
+}
+
+func TestConnect_ReplacedCertificate410(t *testing.T) {
+	e := newHubEnv(t)
+	id, cert := e.newServer(t, "edge-01")
+	_, _ = e.pool.Exec(context.Background(), `update servers set cert_serial = 'ffff' where id = $1`, id)
+	if code := e.connectStatus(t, cert); code != proto.StatusRemoved {
+		t.Fatalf("status = %d, want %d", code, proto.StatusRemoved)
+	}
+}
+
+// A failed lookup is not a removal: answering 410 would switch healthy helpers
+// off for good during a database hiccup.
+func TestConnect_LookupFailure503(t *testing.T) {
+	e := newHubEnv(t)
+	_, cert := e.newServer(t, "edge-01")
+	if _, err := e.pool.Exec(context.Background(), `alter table servers rename to servers_unavailable`); err != nil {
+		t.Fatal(err)
+	}
+	if code := e.connectStatus(t, cert); code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503", code)
 	}
 }
 
