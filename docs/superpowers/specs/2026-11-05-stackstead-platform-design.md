@@ -61,7 +61,7 @@ The first prototype hid depth and was rejected as "shallow, bare, not an admin c
 - Kubernetes support. Docker on plain VPSes only.
 - Running a hosted public service, signup or billing. The architecture must allow it later (section 13).
 - Email hosting, edge/CDN, error tracking (Sentry-style), session replay, product analytics.
-- Windows servers, and Linux other than the supported list. **Supported in v1 (my call):** Ubuntu 24.04 LTS and Debian 12/13 on x86-64 and arm64. The firewall uses nftables (through ufw on Ubuntu), and updates use unattended-upgrades. Other distributions are v1.x and community-tested.
+- Windows servers, and Linux other than the supported list. **Supported in v1:** Ubuntu 26.04 LTS (recommended for new servers) and 24.04 LTS, and Debian 13 and 12, on x86-64 and arm64. Docker Engine supports all four. The firewall uses nftables (through ufw on Ubuntu), and updates use unattended-upgrades. Other distributions are v1.x and community-tested.
 
 ### Anti-goals (failure even if it technically works)
 - **Hiding depth to look simple.** A rejected first prototype already made this mistake.

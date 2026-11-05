@@ -30,7 +30,7 @@
 - **Repository.** A new git repository. Location: `C:\Users\kings\Downloads\Projects\biokpo` (the folder keeps its working name; the product is Stackstead). Remote: `https://github.com/Krafty-Sprouts-Media-LLC/Stackstead`. Research folders (`.references/`, `demo/`, `demo-v2/`, `notes/`) are git-ignored and never pushed.
 - **Versions.** Go `1.27` in `go.mod`, PostgreSQL `18`, React 19, Vite 8, Tailwind 4, TanStack Router 1.x, Query 5.x, Table 9.x. TypeScript 7.x if Vite and Biome accept it, otherwise 6.x; record which in `docs/decisions/0004-dashboard-toolchain.md`.
 - **Adding dependencies.** Add with `go get <pkg>@latest` or `npm i <pkg>@latest`. The resolved version is recorded by `go.mod` and `package-lock.json`. Never pin from memory.
-- **Helper platforms.** The helper targets Linux `amd64` and `arm64`. The install script accepts Ubuntu 24.04 and Debian 12/13 only, and refuses anything else with a plain message.
+- **Helper platforms.** The helper targets Linux `amd64` and `arm64`. The install script accepts Ubuntu 26.04 or 24.04 and Debian 13 or 12 only, and refuses anything else with a plain message.
 - **Glossary.** UI copy and API names use exactly: workspace, project, environment, service, server, helper, control server, Activity. The default view never says "agent", "node" or "container". In code the helper package is `agent`.
 - **Message style.** Every user-facing error has `message` (plain words: what happened and what to do) and an optional `detail` (technical). No em dashes in UI copy.
 - **One write path.** Every state change a person, the assistant or MCP can trigger goes through `actions.Registry.Execute`. Handlers never write tables directly. Exempt: auth sessions and helper ingest of hello and metrics.
@@ -617,7 +617,7 @@ stackstead-platform/
   - **The install script:**
     - `set -eu`;
     - requires root;
-    - reads `/etc/os-release` and accepts only `ID=ubuntu VERSION_ID=24.04` or `ID=debian VERSION_ID=12|13`; otherwise prints "This server runs <PRETTY_NAME>. Supported: Ubuntu 24.04, Debian 12 or 13." and exits 1;
+    - reads `/etc/os-release` and accepts only `ID=ubuntu VERSION_ID=26.04|24.04` or `ID=debian VERSION_ID=13|12`; otherwise prints "This server runs <PRETTY_NAME>. Supported: Ubuntu 26.04 or 24.04, Debian 13 or 12." and exits 1;
     - maps `uname -m` `x86_64|aarch64` to `amd64|arm64`;
     - downloads the binary to `/usr/local/bin/stackstead-agent` (0755);
     - runs `stackstead-agent join "$@"`;
@@ -895,7 +895,7 @@ stackstead-platform/
 - [ ] **Step 4: Manual check** (record the result in the PR description):
   1. Run `make dev-db`, then `make dev`, and open the setup link from the log.
   2. Create the admin. Turn on 2FA from the banner and confirm that sign-in then asks for the code; also confirm sign-in works without 2FA for a second account.
-  3. **Real server check (optional):** on a fresh Ubuntu 24.04 VPS, run `install-control.sh` with `STACKSTEAD_ACME_STAGING=1`. Confirm the printed `https://<ip>.sslip.io/setup?token=...` link opens over HTTPS.
+  3. **Real server check (optional):** on a fresh Ubuntu 26.04 VPS, run `install-control.sh` with `STACKSTEAD_ACME_STAGING=1`. Confirm the printed `https://<ip>.sslip.io/setup?token=...` link opens over HTTPS.
   3. Add a server; run `make dev-agent N=1 ...` and `N=2` in two terminals.
   4. Both appear online with live charts.
   5. Stop one; it shows "Not reporting" after 45 s.

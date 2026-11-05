@@ -35,7 +35,7 @@ func TestInstallScript_RefusesUnsupportedOSMessage(t *testing.T) {
 	for _, want := range []string{
 		"#!/bin/sh",
 		"set -eu",
-		"Supported: Ubuntu 24.04, Debian 12 or 13.",
+		"Supported: Ubuntu 26.04 or 24.04, Debian 13 or 12.",
 		"STACKSTEAD_URL='https://control.example.com'",
 		"--ca-file",
 		"systemctl enable --now stackstead-agent",

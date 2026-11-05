@@ -21,13 +21,13 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 if [ ! -r /etc/os-release ]; then
-	fail "Cannot tell which system this server runs (/etc/os-release is missing). Supported: Ubuntu 24.04, Debian 12 or 13."
+	fail "Cannot tell which system this server runs (/etc/os-release is missing). Supported: Ubuntu 26.04 or 24.04, Debian 13 or 12."
 fi
 # shellcheck disable=SC1091
 . /etc/os-release
 case "${ID:-}:${VERSION_ID:-}" in
-ubuntu:24.04 | debian:12 | debian:13) ;;
-*) fail "This server runs ${PRETTY_NAME:-an unknown system}. Supported: Ubuntu 24.04, Debian 12 or 13." ;;
+ubuntu:26.04 | ubuntu:24.04 | debian:13 | debian:12) ;;
+*) fail "This server runs ${PRETTY_NAME:-an unknown system}. Supported: Ubuntu 26.04 or 24.04, Debian 13 or 12." ;;
 esac
 
 MACHINE=$(uname -m)
@@ -38,7 +38,7 @@ aarch64 | arm64) ARCH=arm64 ;;
 esac
 
 if ! command -v systemctl >/dev/null 2>&1; then
-	fail "This server does not use systemd, which keeps the helper running. Supported: Ubuntu 24.04, Debian 12 or 13."
+	fail "This server does not use systemd, which keeps the helper running. Supported: Ubuntu 26.04 or 24.04, Debian 13 or 12."
 fi
 
 mkdir -p "$STATE_DIR"
