@@ -1,0 +1,99 @@
+// Shapes of the control server API responses, matching internal/api. Times are
+// RFC 3339 strings; ids are UUID strings.
+
+/** A workspace role, lowest to highest. */
+export type Role = 'viewer' | 'developer' | 'admin' | 'owner'
+
+/** GET /api/v1/setup/status */
+export type SetupStatus = { needed: boolean }
+
+/** POST /api/v1/auth/login. The snake_case name is tracked in issue #20. */
+export type LoginResult = { mfa_required: boolean }
+
+/** GET /api/v1/me */
+export type Me = {
+	user: { id: string; email: string; instanceAdmin: boolean; totpEnabled: boolean }
+	workspaces: { id: string; name: string; role: Role }[]
+}
+
+/** GET /api/v1/invites/{token} */
+export type InviteInfo = { workspace: string; role: Role; email: string; hasAccount: boolean }
+
+/** POST /api/v1/invites/accept */
+export type InviteAccepted = { signedIn: boolean; workspace: { id: string; name: string } }
+
+/** POST /api/v1/me/2fa/begin */
+export type TwoFactorBegin = { otpauthUrl: string }
+
+/** A row of GET /api/v1/admin/workspaces */
+export type WorkspaceSummary = { id: string; name: string; owners: string[]; servers: number }
+
+/** Server connection state, from the helper's last contact. */
+export type ServerStatus = 'waiting' | 'online' | 'offline'
+
+/** The most recent sample for a server. */
+export type LatestSample = {
+	at: string
+	cpuPct: number
+	memUsedBytes: number
+	diskUsedBytes: number
+	load1: number
+}
+
+/** A server, as listed and as fetched alone. */
+export type Server = {
+	id: string
+	name: string
+	hostname: string
+	os: string
+	osVersion: string
+	arch: string
+	agentVersion: string
+	cpuCount: number
+	memTotalBytes: number
+	diskTotalBytes: number
+	lastSeenAt: string | null
+	createdAt: string
+	status: ServerStatus
+	/** A plain sentence saying what the status means, ready to show. */
+	statusSentence: string
+	latest: LatestSample | null
+}
+
+/** POST /api/v1/workspaces/{ws}/servers/join-codes */
+export type JoinCode = { code: string; expiresAt: string; command: string }
+
+/** A metrics time range. */
+export type MetricsRange = '1h' | '6h' | '24h' | '7d' | '30d'
+
+/** GET /api/v1/workspaces/{ws}/servers/{id}/metrics. Null means no sample in that bucket. */
+export type ServerMetrics = {
+	range: MetricsRange
+	stepSeconds: number
+	times: string[]
+	cpuPct: (number | null)[]
+	memUsedBytes: (number | null)[]
+	diskUsedBytes: (number | null)[]
+	load1: (number | null)[]
+	netRxBps: (number | null)[]
+	netTxBps: (number | null)[]
+	memTotalBytes: number
+	diskTotalBytes: number
+}
+
+/** Who did something. */
+export type ActorKind = 'person' | 'assistant' | 'mcp' | 'github' | 'system'
+
+/** A row of GET /api/v1/workspaces/{ws}/activity */
+export type ActivityItem = {
+	id: number
+	at: string
+	actorKind: ActorKind
+	actorLabel: string
+	action: string
+	targetKind: string
+	targetId: string
+	summary: string
+	tag: string
+	detail: Record<string, unknown> | null
+}

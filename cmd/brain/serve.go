@@ -25,6 +25,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/web"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -82,6 +83,8 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	mux.Handle("GET /install.sh", inst)
 	mux.Handle("GET /ca.pem", inst)
 	mux.Handle("GET /downloads/", inst)
+	// Everything else is the dashboard; its handler answers /api paths with a JSON 404.
+	mux.Handle("/", web.Handler())
 
 	helperTLS, err := ca.HelperPortTLS(helperHosts(cfg.HelperPublicURL))
 	if err != nil {
@@ -106,11 +109,11 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	runCtx, stop := context.WithCancel(ctx)
 	defer stop()
 	base := func(net.Listener) context.Context { return runCtx }
-	web := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, BaseContext: base}
+	dashboard := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, BaseContext: base}
 	helper := &http.Server{Handler: helperMux, TLSConfig: helperTLS, ReadHeaderTimeout: 10 * time.Second, BaseContext: base}
 
 	errc := make(chan error, 2)
-	go func() { errc <- web.Serve(httpLn) }()
+	go func() { errc <- dashboard.Serve(httpLn) }()
 	go func() { errc <- helper.ServeTLS(helperLn, "", "") }()
 	go prune(runCtx, pool, logf)
 
@@ -127,7 +130,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	stop()
 	sctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
-	shutErr := errors.Join(web.Shutdown(sctx), helper.Shutdown(sctx))
+	shutErr := errors.Join(dashboard.Shutdown(sctx), helper.Shutdown(sctx))
 	if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
 		return serveErr
 	}

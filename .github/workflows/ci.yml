@@ -1,10 +1,26 @@
-# Continuous integration. Jobs for the web dashboard and docs are
-# added by the tasks that create them.
+# Continuous integration. The docs job is added by the task that creates the docs site.
 name: ci
 on:
   push:
   pull_request:
 jobs:
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
   go:
     runs-on: ubuntu-latest
     steps:

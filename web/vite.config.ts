@@ -1,0 +1,29 @@
+// Vite builds the dashboard into web/dist, which the control server embeds.
+// In development, /api and the install routes go to a local `brain serve`.
+import tailwindcss from '@tailwindcss/vite'
+import react from '@vitejs/plugin-react'
+import { defineConfig } from 'vitest/config'
+
+const brain = 'http://localhost:8080'
+
+export default defineConfig({
+	plugins: [react(), tailwindcss()],
+	server: {
+		proxy: {
+			'/api': brain,
+			'/install.sh': brain,
+			'/ca.pem': brain,
+			'/downloads': brain,
+		},
+	},
+	build: {
+		outDir: 'dist',
+		// Keep web/dist/.keep so the Go embed always has a directory to embed.
+		emptyOutDir: false,
+	},
+	test: {
+		environment: 'jsdom',
+		setupFiles: ['./src/test/setup.ts'],
+		css: false,
+	},
+})

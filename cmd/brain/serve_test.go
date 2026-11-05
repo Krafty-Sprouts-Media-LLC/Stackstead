@@ -63,6 +63,15 @@ func TestServe_StartsBothListenersAndShutsDown(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(cfg.DataDir, "setup-token")); err != nil {
 		t.Fatalf("setup token not created: %v", err)
 	}
+	// The dashboard is mounted at /, but an unknown API path still gets a JSON 404.
+	res, err := http.Get("http://" + a.http + "/api/v1/no-such-thing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != 404 || !strings.Contains(res.Header.Get("Content-Type"), "json") {
+		t.Fatalf("unknown API path = %d %q", res.StatusCode, res.Header.Get("Content-Type"))
+	}
 
 	roots := x509.NewCertPool()
 	if !roots.AppendCertsFromPEM(getOK("/ca.pem")) {

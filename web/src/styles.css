@@ -1,0 +1,60 @@
+/* Dashboard styles: Tailwind plus the design tokens from the approved prototype
+   (docs/prototype/demo-v2): zinc neutrals, one cobalt accent, Geist and Geist
+   Mono, 8 px radius. Colour only ever means state (ok, warn, err, idle, run). */
+@import "tailwindcss";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+/* Follow the system light/dark preference; a .dark class on <html> forces dark. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+	--font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+	--font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, monospace;
+	--radius-lg: 0.5rem;
+	--color-accent-50: #eef3ff;
+	--color-accent-100: #dbe5ff;
+	--color-accent-200: #bccdff;
+	--color-accent-300: #93aefc;
+	--color-accent-400: #6a8af5;
+	--color-accent-500: #4a6aeb;
+	--color-accent-600: #3753d4;
+	--color-accent-700: #2d43ab;
+	--color-accent-900: #1c2966;
+	--color-accent-950: #121a45;
+}
+
+@layer base {
+	html {
+		color-scheme: light dark;
+	}
+	body {
+		@apply bg-white font-sans text-[14px] text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100;
+	}
+	/* Grid children may shrink below their content, so wide tables scroll instead of widening the page. */
+	.grid > * {
+		min-width: 0;
+	}
+	:focus-visible {
+		@apply outline-2 outline-offset-2 outline-accent-500;
+	}
+}
+
+.scroll-thin {
+	scrollbar-width: thin;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.pulse-dot {
+		animation: pulse-dot 1.6s ease-in-out infinite;
+	}
+	@keyframes pulse-dot {
+		0%,
+		100% {
+			opacity: 1;
+		}
+		50% {
+			opacity: 0.35;
+		}
+	}
+}

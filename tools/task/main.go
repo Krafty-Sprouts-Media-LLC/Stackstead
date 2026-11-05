@@ -20,9 +20,23 @@ func cmd(args ...string) step { return step{args: args} }
 
 // targets maps a task name to the steps it runs, in order.
 var targets = map[string]func() []step{
-	"test":           func() []step { return []step{cmd("go", "test", "./...")} },
-	"lint":           func() []step { return []step{cmd("golangci-lint", "run", "./...")} },
-	"build":          func() []step { return []step{cmd("go", "build", "-o", "bin/", "./cmd/brain", "./cmd/agent")} },
+	"test": func() []step { return []step{cmd("go", "test", "./...")} },
+	"lint": func() []step { return []step{cmd("golangci-lint", "run", "./...")} },
+	// build compiles the dashboard first: the brain binary embeds web/dist.
+	"build": func() []step {
+		return []step{
+			cmd("npm", "--prefix", "web", "ci"),
+			cmd("npm", "--prefix", "web", "run", "build"),
+			cmd("go", "build", "-o", "bin/", "./cmd/brain", "./cmd/agent"),
+		}
+	},
+	"web-check": func() []step {
+		return []step{
+			cmd("npm", "--prefix", "web", "run", "check"),
+			cmd("npm", "--prefix", "web", "run", "typecheck"),
+			cmd("npm", "--prefix", "web", "test"),
+		}
+	},
 	"dev-db":         func() []step { return []step{cmd("docker", "compose", "-f", "deploy/dev/compose.yml", "up", "-d")} },
 	"release-agents": releaseAgents,
 }

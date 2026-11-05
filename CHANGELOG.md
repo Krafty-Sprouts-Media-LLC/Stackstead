@@ -14,6 +14,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 - Repository foundation: control server and helper command-line entry points, contributor guide (`AGENTS.md`), decision records, continuous integration.
 - `brain serve` runs the control server: the dashboard API, the helper port, and the hourly clean-up of metrics older than 30 days. `brain migrate` brings the database up to date and exits.
 - Adding a server: the control server serves an install script at `/install.sh`. On Ubuntu 26.04 or 24.04, or Debian 13 or 12, it installs the helper, joins the server and starts the `stackstead-agent` service. Other systems get a plain message naming the supported ones.
+- The dashboard is built into the control server, so there is nothing extra to install or host. It follows your system's light or dark setting, works on phones, and loads its fonts from the control server, not from third parties. The screens arrive in the next updates.
 
 ### Security
 - The helper trusts only the one control server certificate named in the join command. Before, extra certificates in the downloaded file were trusted too.

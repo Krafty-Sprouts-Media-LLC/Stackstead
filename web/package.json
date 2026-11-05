@@ -1,0 +1,42 @@
+{
+	"name": "stackstead-dashboard",
+	"private": true,
+	"version": "0.0.0",
+	"type": "module",
+	"scripts": {
+		"dev": "vite",
+		"build": "tsc -b && vite build",
+		"test": "vitest run",
+		"typecheck": "tsc -b",
+		"check": "biome check .",
+		"format": "biome check --write .",
+		"preview": "vite preview"
+	},
+	"dependencies": {
+		"@fontsource-variable/geist": "^5.3.0",
+		"@fontsource-variable/geist-mono": "^5.3.0",
+		"@phosphor-icons/react": "^2.1.10",
+		"@tailwindcss/vite": "^4.3.4",
+		"@tanstack/react-query": "^5.106.1",
+		"@tanstack/react-router": "^1.170.46",
+		"@tanstack/react-table": "^9.3.1",
+		"react": "^19.3.1",
+		"react-dom": "^19.3.1",
+		"tailwindcss": "^4.3.4"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "^2.6.5",
+		"@testing-library/jest-dom": "^7.0.1",
+		"@testing-library/react": "^16.3.3",
+		"@testing-library/user-event": "^14.6.8",
+		"@types/node": "^26.6.6",
+		"@types/react": "^19.3.0",
+		"@types/react-dom": "^19.3.0",
+		"@vitejs/plugin-react": "^6.2.1",
+		"jsdom": "^31.0.0",
+		"typescript": "^7.0.2",
+		"vite": "^8.3.6",
+		"vitest": "^5.1.0"
+	},
+	"description": "The Stackstead dashboard: served by the control server (brain) from web/dist."
+}

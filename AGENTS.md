@@ -67,6 +67,7 @@ Further rules:
 ## Tracking work
 Work is tracked in GitHub issues on `Krafty-Sprouts-Media-LLC/Stackstead`, filed as it happens rather than afterwards.
 - **One issue per piece of work.** File one for each plan task, each bug or security finding (including automated review findings), and each change of plan the owner asks for.
+- **Log first, don't detour.** A finding that does not block the task at hand is filed as an issue (`status: planned`, with what happened and why it matters) and left for later; the current task carries on. Fix it on the spot only when it blocks the current task: its tests cannot pass, or the build is broken. The owner decides when logged issues get scheduled.
 - **Labels.**
   - Exactly one status label: `status: planned`, `status: in progress`, `status: done`, `status: deferred`, or `status: blocked`.
   - A type label: `task`, `bug`, `security`, or `enhancement`.
@@ -85,7 +86,8 @@ The task runner is cross-platform Go, so it works on Windows without make: `go r
 |---|---|
 | `test` | `go test ./...`. Docker must be running: tests start PostgreSQL 18 in a container. |
 | `lint` | golangci-lint. Install with `go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest`. |
-| `build` | Builds the dashboard (when present) and both binaries into `bin/`. |
-| `dev-db` | Starts PostgreSQL 18 for development (`deploy/dev/compose.yml`). |
+| `build` | Builds the dashboard (`web/`, needs Node 24) into `web/dist`, then both binaries into `bin/`; the control server embeds the dashboard. |
+| `web-check` | Dashboard checks: Biome (format and lint), the TypeScript type check, and the Vitest tests. |
+| `dev-db` | Starts PostgreSQL 18 for development (`deploy/dev/compose.yml`) on host port 5440, or `STACKSTEAD_DEV_PG_PORT`. |
 | `dev` | Runs the control server locally (added in a later task). |
 | `dev-agent` | Runs a local helper (added in a later task). |

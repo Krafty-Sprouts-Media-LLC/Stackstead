@@ -7,7 +7,9 @@ services:
       POSTGRES_PASSWORD: stackstead
       POSTGRES_DB: stackstead
     ports:
-      - "5432:5432"
+      # Host port 5440 (change with STACKSTEAD_DEV_PG_PORT): 5432 is often taken by
+      # a local PostgreSQL or another project.
+      - "${STACKSTEAD_DEV_PG_PORT:-5440}:5432"
     volumes:
       - stackstead-dev-pg:/var/lib/postgresql
 volumes:

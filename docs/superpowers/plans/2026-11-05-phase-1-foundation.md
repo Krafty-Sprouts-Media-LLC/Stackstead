@@ -122,7 +122,7 @@ stackstead-platform/
 - Test: `cmd/brain/main_test.go`
 
 **Interfaces:**
-- Produces: `make test`, `make lint`, `make build`, `make dev-db` (starts `postgres:18-alpine` on 5432 from compose), and `var Version = "dev"` in both `main` packages (set by `-ldflags`).
+- Produces: `make test`, `make lint`, `make build`, `make dev-db` (starts `postgres:18-alpine` on host port 5440 from compose; `STACKSTEAD_DEV_PG_PORT` changes it), and `var Version = "dev"` in both `main` packages (set by `-ldflags`).
 
 - [ ] **Step 1:** `git init` at the chosen location. `go mod init stackstead`. Set `go 1.27`.
 - [ ] **Step 2: Write the failing test.** `TestVersionFlag` runs `brain version` via `exec.Command(os.Args[0])` with the helper-process pattern and asserts stdout is `dev\n`.
