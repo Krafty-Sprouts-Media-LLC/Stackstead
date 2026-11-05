@@ -90,5 +90,5 @@ The task runner is cross-platform Go, so it works on Windows without make: `go r
 | `web-check` | Dashboard checks: Biome (format and lint), the TypeScript type check, and the Vitest tests. |
 | `release` | Builds the release files the control-server installer downloads into `dist/release`: `stackstead-brain-linux-{amd64,arm64}` (dashboard built in) and `stackstead-agent-linux-{amd64,arm64}`. |
 | `dev-db` | Starts PostgreSQL 18 for development (`deploy/dev/compose.yml`) on host port 5440, or `STACKSTEAD_DEV_PG_PORT`. |
-| `dev` | Runs the control server locally (added in a later task). |
-| `dev-agent` | Runs a local helper (added in a later task). |
+| `dev` | Runs the control server on http://localhost:8080 (dev database, data in `.dev/brain`) and the dashboard's Vite dev server on http://localhost:5173 together. Stopping one stops the other. |
+| `dev-agent` | Simulates a server on this machine: `make dev-agent N=1 CODE=<code> FP=<fingerprint>` joins once (state in `.dev/agent1`), then runs; later just `make dev-agent N=1`. Use another N for more servers. |

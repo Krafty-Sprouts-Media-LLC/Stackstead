@@ -4,9 +4,12 @@ package main
 
 import (
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 )
 
@@ -83,23 +86,146 @@ func envOr(key, def string) string {
 	return def
 }
 
+// custom targets do more than run steps in order.
+var custom = map[string]func() error{
+	"dev":       dev,
+	"dev-agent": devAgent,
+}
+
+func command(s step) *exec.Cmd {
+	c := exec.Command(s.args[0], s.args[1:]...)
+	c.Env = append(os.Environ(), s.env...)
+	c.Stdout, c.Stderr, c.Stdin = os.Stdout, os.Stderr, os.Stdin
+	return c
+}
+
+// devDatabaseURL is the dev database from `dev-db` (deploy/dev/compose.yml).
+func devDatabaseURL() string {
+	return "postgres://stackstead:stackstead@localhost:" + envOr("STACKSTEAD_DEV_PG_PORT", "5440") + "/stackstead?sslmode=disable"
+}
+
+// dev runs the control server on http://localhost:8080 (helper port 7443) and
+// the dashboard's Vite dev server (with live reload, proxying /api) together.
+// Stop both with Ctrl+C.
+func dev() error {
+	bin, err := buildDev("brain")
+	if err != nil {
+		return err
+	}
+	brain := command(step{
+		env: []string{
+			"STACKSTEAD_DATABASE_URL=" + devDatabaseURL(),
+			"STACKSTEAD_PUBLIC_URL=http://localhost:8080",
+			"STACKSTEAD_DATA_DIR=" + filepath.Join(".dev", "brain"),
+			"STACKSTEAD_TLS=off",
+		},
+		args: []string{bin, "serve"},
+	})
+	vite := command(cmd("npm", "--prefix", "web", "run", "dev"))
+	prepare(brain)
+	prepare(vite)
+	if err := brain.Start(); err != nil {
+		return err
+	}
+	if err := vite.Start(); err != nil {
+		killTree(brain)
+		return err
+	}
+	done := make(chan error, 2)
+	go func() { done <- brain.Wait() }()
+	go func() { done <- vite.Wait() }()
+	err = <-done // when either stops, stop the other
+	killTree(brain)
+	killTree(vite)
+	return err
+}
+
+// devAgent simulates one more server on this machine: N picks its own state
+// folder (.dev/agent<N>). The first run joins with CODE and FP (the join code
+// and --ca-sha256 from the dashboard's join command); later runs just run.
+func devAgent() error {
+	bin, err := buildDev("agent")
+	if err != nil {
+		return err
+	}
+	n := envOr("N", "1")
+	state := filepath.Join(".dev", "agent"+n)
+	if _, err := os.Stat(filepath.Join(state, "state.json")); err != nil {
+		code, fp := os.Getenv("CODE"), os.Getenv("FP")
+		if code == "" || fp == "" {
+			return fmt.Errorf("helper %s has not joined yet: set CODE and FP from the join command, for example: make dev-agent N=%s CODE=K7QM-4WZP FP=<fingerprint>", n, n)
+		}
+		if err := os.MkdirAll(state, 0o700); err != nil {
+			return err
+		}
+		caFile := filepath.Join(state, "ca-download.pem")
+		if err := download("http://localhost:8080/ca.pem", caFile); err != nil {
+			return fmt.Errorf("could not fetch the control server certificate (is make dev running?): %w", err)
+		}
+		join := command(cmd(bin, "join", "--control", "https://localhost:7443",
+			"--join", code, "--ca-sha256", fp, "--ca-file", caFile, "--state", state))
+		if err := join.Run(); err != nil {
+			return err
+		}
+	}
+	return command(cmd(bin, "run", "--state", state)).Run()
+}
+
+func download(url, path string) error {
+	res, err := http.Get(url) //nolint:gosec,noctx // a fixed local address
+	if err != nil {
+		return err
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("%s answered %s", url, res.Status)
+	}
+	b, err := io.ReadAll(res.Body)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, b, 0o600)
+}
+
 func main() {
-	if len(os.Args) != 2 || targets[os.Args[1]] == nil {
-		names := make([]string, 0, len(targets))
+	if len(os.Args) != 2 || (targets[os.Args[1]] == nil && custom[os.Args[1]] == nil) {
+		names := make([]string, 0, len(targets)+len(custom))
 		for k := range targets {
+			names = append(names, k)
+		}
+		for k := range custom {
 			names = append(names, k)
 		}
 		sort.Strings(names)
 		_, _ = fmt.Fprintf(os.Stderr, "usage: go run ./tools/task <target>\ntargets: %v\n", names)
 		os.Exit(2)
 	}
+	if fn := custom[os.Args[1]]; fn != nil {
+		if err := fn(); err != nil {
+			_, _ = fmt.Fprintf(os.Stderr, "task %s: %v\n", os.Args[1], err)
+			os.Exit(1)
+		}
+		return
+	}
 	for _, s := range targets[os.Args[1]]() {
-		c := exec.Command(s.args[0], s.args[1:]...)
-		c.Env = append(os.Environ(), s.env...)
-		c.Stdout, c.Stderr, c.Stdin = os.Stdout, os.Stderr, os.Stdin
-		if err := c.Run(); err != nil {
+		if err := command(s).Run(); err != nil {
 			_, _ = fmt.Fprintf(os.Stderr, "task %s: %v\n", os.Args[1], err)
 			os.Exit(1)
 		}
 	}
+}
+
+// buildDev compiles cmd/<name> into .dev/bin and returns its path. Running the
+// binary itself (not `go run`) means stopping it really stops it: go run starts
+// a separate child process that outlives a killed parent on Windows.
+func buildDev(name string) (string, error) {
+	out := filepath.Join(".dev", "bin", name)
+	if runtime.GOOS == "windows" {
+		out += ".exe"
+	}
+	if err := command(cmd("go", "build", "-o", out, "./cmd/"+name)).Run(); err != nil {
+		return "", err
+	}
+	abs, err := filepath.Abs(out)
+	return abs, err
 }

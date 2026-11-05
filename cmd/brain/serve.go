@@ -42,6 +42,8 @@ type serveOptions struct {
 	Logf func(string, ...any)
 	// Ready, if set, is called with the bound dashboard and helper addresses.
 	Ready func(httpAddr, helperAddr string)
+	// MetricsInterval overrides how often helpers report (tests); zero means the default.
+	MetricsInterval time.Duration
 }
 
 // serve runs the control server until ctx ends.
@@ -99,7 +101,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 
 	reg := actions.NewRegistry(pool)
 	srvStore := servers.NewStore(pool)
-	fd := fleet.Deps{Pool: pool, Servers: srvStore, CA: ca, HelperPublicURL: cfg.HelperPublicURL, Now: time.Now, Logf: logf}
+	fd := fleet.Deps{Pool: pool, Servers: srvStore, CA: ca, HelperPublicURL: cfg.HelperPublicURL, Now: time.Now, MetricsInterval: o.MetricsInterval, Logf: logf}
 	hub := fleet.NewHub(fd)
 	servers.RegisterActions(reg, servers.ActionDeps{
 		Store: srvStore, CA: ca, PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL,
