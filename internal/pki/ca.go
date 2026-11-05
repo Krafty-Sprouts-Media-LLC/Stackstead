@@ -1,0 +1,203 @@
+// Package pki is the control server's private certificate authority. It issues
+// each helper a client certificate at join and the helper port its server
+// certificate, so helpers and the control server authenticate each other.
+package pki
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/hex"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"math/big"
+	"net"
+	"strings"
+	"time"
+
+	"biokpo/internal/secrets"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+const (
+	caKeyAAD     = "ca-key"
+	helperPrefix = "helper:"
+	caValidity   = 10 * 365 * 24 * time.Hour
+	portValidity = 365 * 24 * time.Hour
+)
+
+// CA is the loaded certificate authority.
+type CA struct {
+	cert    *x509.Certificate
+	certPEM []byte
+	key     *ecdsa.PrivateKey
+}
+
+// LoadOrCreateCA loads the CA from the instance row, creating it on first start.
+// The private key is stored sealed with the master key.
+func LoadOrCreateCA(ctx context.Context, pool *pgxpool.Pool, box *secrets.Box) (*CA, error) {
+	var certPEM *string
+	var sealed []byte
+	if err := pool.QueryRow(ctx, `select ca_cert_pem, ca_key_sealed from instance where id = 1`).Scan(&certPEM, &sealed); err != nil {
+		return nil, fmt.Errorf("read CA: %w", err)
+	}
+	if certPEM == nil {
+		if err := create(ctx, pool, box); err != nil {
+			return nil, err
+		}
+		return LoadOrCreateCA(ctx, pool, box)
+	}
+	keyDER, err := box.Open(sealed, caKeyAAD)
+	if err != nil {
+		return nil, fmt.Errorf("unseal CA key (was the master key replaced?): %w", err)
+	}
+	key, err := x509.ParseECPrivateKey(keyDER)
+	if err != nil {
+		return nil, err
+	}
+	b, _ := pem.Decode([]byte(*certPEM))
+	if b == nil {
+		return nil, errors.New("stored CA certificate is damaged")
+	}
+	cert, err := x509.ParseCertificate(b.Bytes)
+	if err != nil {
+		return nil, err
+	}
+	return &CA{cert: cert, certPEM: []byte(*certPEM), key: key}, nil
+}
+
+// create makes a new CA. If another process created one first, the conditional
+// update matches no row and the caller reloads theirs.
+func create(ctx context.Context, pool *pgxpool.Pool, box *secrets.Box) error {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	tmpl := &x509.Certificate{
+		SerialNumber:          randomSerial(),
+		Subject:               pkix.Name{CommonName: "Biokpo internal CA"},
+		NotBefore:             now.Add(-5 * time.Minute),
+		NotAfter:              now.Add(caValidity),
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		return err
+	}
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		return err
+	}
+	sealed, err := box.Seal(keyDER, caKeyAAD)
+	if err != nil {
+		return err
+	}
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	_, err = pool.Exec(ctx, `update instance set ca_cert_pem = $1, ca_key_sealed = $2 where id = 1 and ca_cert_pem is null`, string(certPEM), sealed)
+	return err
+}
+
+func randomSerial() *big.Int {
+	n, _ := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
+	return n
+}
+
+// CertPEM is the CA certificate, safe to publish (helpers download it at join).
+func (c *CA) CertPEM() []byte { return c.certPEM }
+
+// Fingerprint is the lowercase hex SHA-256 of the CA certificate; it goes in the
+// join command so the helper can check it is talking to the right control server.
+func (c *CA) Fingerprint() string {
+	sum := sha256.Sum256(c.cert.Raw)
+	return hex.EncodeToString(sum[:])
+}
+
+// SignHelperCSR issues a client certificate for a helper. Only the key from the
+// request is used: names and other fields the helper asked for are ignored.
+func (c *CA) SignHelperCSR(csrPEM []byte, serverID uuid.UUID, validFor time.Duration) ([]byte, string, error) {
+	b, _ := pem.Decode(csrPEM)
+	if b == nil || b.Type != "CERTIFICATE REQUEST" {
+		return nil, "", errors.New("the helper sent an invalid certificate request")
+	}
+	req, err := x509.ParseCertificateRequest(b.Bytes)
+	if err != nil {
+		return nil, "", err
+	}
+	if err := req.CheckSignature(); err != nil {
+		return nil, "", fmt.Errorf("certificate request signature: %w", err)
+	}
+	serial := randomSerial()
+	now := time.Now()
+	tmpl := &x509.Certificate{
+		SerialNumber: serial,
+		Subject:      pkix.Name{CommonName: helperPrefix + serverID.String()},
+		NotBefore:    now.Add(-5 * time.Minute),
+		NotAfter:     now.Add(validFor),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, c.cert, req.PublicKey, c.key)
+	if err != nil {
+		return nil, "", err
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), serial.Text(16), nil
+}
+
+// ServerIDFromCert reads the server id from a helper certificate.
+func ServerIDFromCert(cert *x509.Certificate) (uuid.UUID, error) {
+	cn := cert.Subject.CommonName
+	if !strings.HasPrefix(cn, helperPrefix) {
+		return uuid.Nil, errors.New("not a helper certificate")
+	}
+	return uuid.Parse(strings.TrimPrefix(cn, helperPrefix))
+}
+
+// HelperPortTLS returns the TLS config for the helper port: a server
+// certificate for hosts (names or IPs) issued by this CA, TLS 1.3 only, and
+// client certificates verified against this CA when presented. /join is
+// reached without a client certificate; /connect requires one.
+func (c *CA) HelperPortTLS(hosts []string) (*tls.Config, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	tmpl := &x509.Certificate{
+		SerialNumber: randomSerial(),
+		Subject:      pkix.Name{CommonName: "Biokpo helper port"},
+		NotBefore:    now.Add(-5 * time.Minute),
+		NotAfter:     now.Add(portValidity),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	for _, h := range hosts {
+		if ip := net.ParseIP(h); ip != nil {
+			tmpl.IPAddresses = append(tmpl.IPAddresses, ip)
+		} else if h != "" {
+			tmpl.DNSNames = append(tmpl.DNSNames, h)
+		}
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, c.cert, &key.PublicKey, c.key)
+	if err != nil {
+		return nil, err
+	}
+	pool := x509.NewCertPool()
+	pool.AddCert(c.cert)
+	return &tls.Config{
+		Certificates: []tls.Certificate{{Certificate: [][]byte{der, c.cert.Raw}, PrivateKey: key}},
+		ClientAuth:   tls.VerifyClientCertIfGiven,
+		ClientCAs:    pool,
+		MinVersion:   tls.VersionTLS13,
+	}, nil
+}
