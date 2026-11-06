@@ -1,0 +1,226 @@
+// Variable actions: set, delete and reveal. Setting and deleting are staged
+// (they take effect with the next deploy); revealing a secret is logged.
+package variables
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+)
+
+// MaxValue is the largest value a variable can hold (64 KiB).
+const MaxValue = 64 << 10
+
+var varName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// where names the place a variable lives, for Activity.
+func where(ctx context.Context, tx pgx.Tx, wsID uuid.UUID, serviceID *uuid.UUID, envName string) string {
+	if serviceID == nil {
+		return envName + " (shared)"
+	}
+	var name string
+	_ = tx.QueryRow(ctx, `select name from services where workspace_id = $1 and id = $2`, wsID, *serviceID).Scan(&name)
+	return name
+}
+
+// getRow loads one variable and checks the person may see its project.
+func getRow(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID) (row, string, error) {
+	var envID uuid.UUID
+	err := tx.QueryRow(ctx, `select environment_id from variables where workspace_id = $1 and id = $2`, c.WorkspaceID, id).Scan(&envID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return row{}, "", projects.ErrNotFound
+	}
+	if err != nil {
+		return row{}, "", err
+	}
+	env, err := projects.GetEnvironment(ctx, tx, c.Actor, c.WorkspaceID, envID)
+	if err != nil {
+		return row{}, "", err
+	}
+	rows, err := load(ctx, tx, c.WorkspaceID, envID)
+	if err != nil {
+		return row{}, "", err
+	}
+	for _, x := range rows {
+		if x.ID == id {
+			return x, env.Name, nil
+		}
+	}
+	return row{}, "", projects.ErrNotFound
+}
+
+// RegisterActions adds the variable actions to reg.
+func RegisterActions(reg *actions.Registry, box *secrets.Box) {
+	reg.Register(actions.Definition{
+		Name: "variable.set", Risk: actions.RiskMedium, MinRole: tenancy.RoleDeveloper,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				EnvironmentID uuid.UUID
+				ServiceID     *uuid.UUID
+				Name          string
+				Value         string
+				Secret        bool
+				AsFile        string
+				LimitedTo     []uuid.UUID
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			env, err := projects.GetEnvironment(ctx, tx, c.Actor, c.WorkspaceID, in.EnvironmentID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			name := strings.TrimSpace(in.Name)
+			if !varName.MatchString(name) {
+				return actions.Result{}, actions.Invalid("Use letters, digits and underscores for the variable name, starting with a letter or underscore, for example SMTP_HOST.")
+			}
+			if len(in.Value) > MaxValue {
+				return actions.Result{}, actions.Invalid("A variable can hold at most 64 KB. Put larger files in a volume.")
+			}
+			if in.AsFile != "" && (!strings.HasPrefix(in.AsFile, "/") || path.Clean(in.AsFile) != in.AsFile || in.AsFile == "/") {
+				return actions.Result{}, actions.Invalid("The file path must be a full path inside the app, for example /run/secrets/db_password.")
+			}
+			inEnv := func(id uuid.UUID) error {
+				var ok bool
+				if err := tx.QueryRow(ctx, `select exists (select 1 from services where workspace_id = $1 and environment_id = $2 and id = $3)`, c.WorkspaceID, env.ID, id).Scan(&ok); err != nil {
+					return err
+				}
+				if !ok {
+					return actions.Invalid("A variable can only be given to services in its own environment.")
+				}
+				return nil
+			}
+			if in.ServiceID != nil {
+				if len(in.LimitedTo) > 0 {
+					return actions.Result{}, actions.Invalid("Only shared variables can be limited to some services.")
+				}
+				if err := inEnv(*in.ServiceID); err != nil {
+					return actions.Result{}, err
+				}
+			}
+			for _, id := range in.LimitedTo {
+				if err := inEnv(id); err != nil {
+					return actions.Result{}, err
+				}
+			}
+			slices.SortFunc(in.LimitedTo, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+			meta := Meta{Secret: in.Secret, AsFile: in.AsFile, LimitedTo: slices.Compact(in.LimitedTo), Version: 1}
+
+			var id uuid.UUID
+			var nextRaw, liveRaw []byte
+			err = tx.QueryRow(ctx, `select id, next, live from variables where workspace_id = $1 and environment_id = $2 and service_id is not distinct from $3 and name = $4`,
+				c.WorkspaceID, env.ID, in.ServiceID, name).Scan(&id, &nextRaw, &liveRaw)
+			switch {
+			case errors.Is(err, pgx.ErrNoRows):
+				id = uuid.Must(uuid.NewV7())
+				sealed, err := box.Seal([]byte(in.Value), aad(id))
+				if err != nil {
+					return actions.Result{}, err
+				}
+				mb, _ := json.Marshal(meta)
+				if _, err := tx.Exec(ctx, `insert into variables (id, workspace_id, environment_id, service_id, name, next, next_value_sealed) values ($1, $2, $3, $4, $5, $6, $7)`,
+					id, c.WorkspaceID, env.ID, in.ServiceID, name, mb, sealed); err != nil {
+					return actions.Result{}, err
+				}
+			case err != nil:
+				return actions.Result{}, err
+			default:
+				for _, raw := range [][]byte{nextRaw, liveRaw} {
+					var m Meta
+					if raw != nil && json.Unmarshal(raw, &m) == nil && m.Version >= meta.Version {
+						meta.Version = m.Version + 1
+					}
+				}
+				sealed, err := box.Seal([]byte(in.Value), aad(id))
+				if err != nil {
+					return actions.Result{}, err
+				}
+				mb, _ := json.Marshal(meta)
+				if _, err := tx.Exec(ctx, `update variables set next = $3, next_value_sealed = $4, updated_at = now() where workspace_id = $1 and id = $2`,
+					c.WorkspaceID, id, mb, sealed); err != nil {
+					return actions.Result{}, err
+				}
+			}
+			kind := "variable"
+			if in.Secret {
+				kind = "secret"
+			}
+			return actions.Result{
+				Output: map[string]any{"id": id, "version": meta.Version},
+				Activity: activity.Entry{Summary: "Set " + kind + " " + name + " for " + where(ctx, tx, c.WorkspaceID, in.ServiceID, env.Name) + ". It takes effect with the next deploy.",
+					TargetKind: "variable", TargetID: id.String()},
+			}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "variable.delete", Risk: actions.RiskMedium, MinRole: tenancy.RoleDeveloper,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct{ ID uuid.UUID }
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			x, envName, err := getRow(ctx, tx, c, in.ID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if x.Live == nil {
+				_, err = tx.Exec(ctx, `delete from variables where workspace_id = $1 and id = $2`, c.WorkspaceID, x.ID)
+			} else {
+				_, err = tx.Exec(ctx, `update variables set next = null, next_value_sealed = null, updated_at = now() where workspace_id = $1 and id = $2`, c.WorkspaceID, x.ID)
+			}
+			if err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{
+				Output: map[string]any{"ok": true},
+				Activity: activity.Entry{Summary: "Removed variable " + x.Name + " from " + where(ctx, tx, c.WorkspaceID, x.ServiceID, envName) + ". It goes with the next deploy.",
+					TargetKind: "variable", TargetID: x.ID.String()},
+			}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "variable.reveal", Risk: actions.RiskHigh, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct{ ID uuid.UUID }
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			x, envName, err := getRow(ctx, tx, c, in.ID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			m, sealed := x.Next, x.NextSealed
+			if m == nil {
+				m, sealed = x.Live, x.LiveSealed
+			}
+			v, err := box.Open(sealed, aad(x.ID))
+			if err != nil {
+				return actions.Result{}, err
+			}
+			kind := "variable"
+			if m.Secret {
+				kind = "secret"
+			}
+			return actions.Result{
+				Output: map[string]any{"value": string(v)},
+				Activity: activity.Entry{Summary: "Revealed " + kind + " " + x.Name + " of " + where(ctx, tx, c.WorkspaceID, x.ServiceID, envName),
+					TargetKind: "variable", TargetID: x.ID.String()},
+			}, nil
+		},
+	})
+}

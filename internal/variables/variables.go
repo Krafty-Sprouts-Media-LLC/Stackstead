@@ -1,0 +1,251 @@
+// Package variables stores an environment's variables and secrets in three
+// layers (automatic, shared by the environment, set on a service), seals every
+// value at rest, works out what a service gets, and masks secret values in
+// any text before it is stored or shown. A change is staged: it takes effect
+// with the next deploy that includes it.
+package variables
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// Which picks the value set a deploy uses.
+type Which int
+
+// Next is what the next deploy uses (a dashboard deploy, with staged
+// changes); Live is what runs now (a CI or registry deploy, which changes
+// only the image).
+const (
+	Next Which = iota
+	Live
+)
+
+// Source says which layer a value came from.
+type Source string
+
+// The three layers, lowest precedence first.
+const (
+	FromAutomatic   Source = "automatic"
+	FromEnvironment Source = "environment"
+	FromService     Source = "service"
+)
+
+// Automatic is a value Stackstead fills in (a linked database's address, the
+// service's public address). A database address carries a password, so it is
+// secret.
+type Automatic struct {
+	Value  string
+	Secret bool
+}
+
+// Meta is a variable's attributes; it never holds the value.
+type Meta struct {
+	Secret    bool        `json:"secret"`
+	AsFile    string      `json:"asFile,omitempty"`
+	LimitedTo []uuid.UUID `json:"limitedTo,omitempty"`
+	Version   int         `json:"version"`
+}
+
+// Resolved is what one service gets.
+type Resolved struct {
+	Env     map[string]string
+	Files   []proto.File
+	Sources map[string]Source
+	secrets []string // secret values, for Mask
+}
+
+// SecretValues returns the secret values (for masking elsewhere).
+func (r Resolved) SecretValues() []string { return slices.Clone(r.secrets) }
+
+func aad(id uuid.UUID) string { return "variables:" + id.String() }
+
+type row struct {
+	ID         uuid.UUID
+	ServiceID  *uuid.UUID
+	Name       string
+	Next, Live *Meta
+	NextSealed []byte
+	LiveSealed []byte
+}
+
+func load(ctx context.Context, q db.Querier, wsID, envID uuid.UUID) ([]row, error) {
+	rows, err := q.Query(ctx, `select id, service_id, name, next, next_value_sealed, live, live_value_sealed
+		from variables where workspace_id = $1 and environment_id = $2 order by name, service_id nulls first`, wsID, envID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (row, error) {
+		var x row
+		var next, live []byte
+		if err := r.Scan(&x.ID, &x.ServiceID, &x.Name, &next, &x.NextSealed, &live, &x.LiveSealed); err != nil {
+			return x, err
+		}
+		for _, p := range []struct {
+			b []byte
+			m **Meta
+		}{{next, &x.Next}, {live, &x.Live}} {
+			if p.b != nil {
+				var m Meta
+				if err := json.Unmarshal(p.b, &m); err != nil {
+					return x, err
+				}
+				*p.m = &m
+			}
+		}
+		return x, nil
+	})
+}
+
+func (x row) pick(w Which) (*Meta, []byte) {
+	if w == Live {
+		return x.Live, x.LiveSealed
+	}
+	return x.Next, x.NextSealed
+}
+
+// Resolve works out a service's variables and files: automatic values, then
+// the environment's shared ones (unless limited to other services), then the
+// service's own, each overriding the one before by name.
+func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceID uuid.UUID, automatic map[string]Automatic, which Which) (Resolved, error) {
+	var envID uuid.UUID
+	err := q.QueryRow(ctx, `select environment_id from services where workspace_id = $1 and id = $2`, wsID, serviceID).Scan(&envID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Resolved{}, projects.ErrNotFound
+	}
+	if err != nil {
+		return Resolved{}, err
+	}
+	rows, err := load(ctx, q, wsID, envID)
+	if err != nil {
+		return Resolved{}, err
+	}
+	type val struct {
+		value  string
+		meta   Meta
+		source Source
+	}
+	final := map[string]val{}
+	for n, a := range automatic {
+		final[n] = val{a.Value, Meta{Secret: a.Secret}, FromAutomatic}
+	}
+	for _, layer := range []Source{FromEnvironment, FromService} {
+		for _, x := range rows {
+			if (layer == FromEnvironment) != (x.ServiceID == nil) {
+				continue
+			}
+			if layer == FromService && *x.ServiceID != serviceID {
+				continue
+			}
+			m, sealed := x.pick(which)
+			if m == nil {
+				continue
+			}
+			if layer == FromEnvironment && len(m.LimitedTo) > 0 && !slices.Contains(m.LimitedTo, serviceID) {
+				continue
+			}
+			v, err := box.Open(sealed, aad(x.ID))
+			if err != nil {
+				return Resolved{}, err
+			}
+			final[x.Name] = val{string(v), *m, layer}
+		}
+	}
+	r := Resolved{Env: map[string]string{}, Sources: map[string]Source{}}
+	names := make([]string, 0, len(final))
+	for n := range final {
+		names = append(names, n)
+	}
+	slices.Sort(names)
+	for _, n := range names {
+		v := final[n]
+		r.Sources[n] = v.source
+		if v.meta.Secret {
+			r.secrets = append(r.secrets, v.value)
+		}
+		if v.meta.AsFile != "" {
+			r.Files = append(r.Files, proto.File{Path: v.meta.AsFile, Content: []byte(v.value), Mode: 0o444})
+			continue
+		}
+		r.Env[n] = v.value
+	}
+	return r, nil
+}
+
+// MaskWith is what replaces a secret value.
+const MaskWith = "••••"
+
+// Mask replaces every secret value (4 characters or longer) in text, longest
+// first so one secret inside another is still hidden.
+func Mask(r Resolved, text string) string { return MaskValues(r.secrets, text) }
+
+// MaskValues is Mask for a plain list of secret values.
+func MaskValues(values []string, text string) string {
+	vs := slices.Clone(values)
+	slices.SortFunc(vs, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
+	for _, v := range vs {
+		if len(v) >= 4 {
+			text = strings.ReplaceAll(text, v, MaskWith)
+		}
+	}
+	return text
+}
+
+// Entry is a variable as the dashboard lists it. Value is set only for
+// variables that are not secret.
+type Entry struct {
+	ID        uuid.UUID   `json:"id"`
+	Name      string      `json:"name"`
+	ServiceID *uuid.UUID  `json:"serviceId"`
+	Secret    bool        `json:"secret"`
+	Set       bool        `json:"set"`
+	Value     *string     `json:"value,omitempty"`
+	AsFile    string      `json:"asFile,omitempty"`
+	LimitedTo []uuid.UUID `json:"limitedTo,omitempty"`
+	Version   int         `json:"version"`
+	Pending   Change      `json:"pending,omitempty"` // what the next deploy changes
+}
+
+// List returns an environment's variables, shared and per service, as the
+// next deploy will use them (deletions still pending are shown as such).
+// Secret values are never included.
+func List(ctx context.Context, q db.Querier, box *secrets.Box, a actions.Actor, wsID, envID uuid.UUID) ([]Entry, error) {
+	if _, err := projects.GetEnvironment(ctx, q, a, wsID, envID); err != nil {
+		return nil, err
+	}
+	rows, err := load(ctx, q, wsID, envID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Entry, 0, len(rows))
+	for _, x := range rows {
+		m, sealed := x.Next, x.NextSealed
+		if m == nil {
+			m, sealed = x.Live, x.LiveSealed
+		}
+		e := Entry{ID: x.ID, Name: x.Name, ServiceID: x.ServiceID, Secret: m.Secret, Set: true, AsFile: m.AsFile, LimitedTo: m.LimitedTo, Version: m.Version, Pending: change(x)}
+		if !m.Secret {
+			v, err := box.Open(sealed, aad(x.ID))
+			if err != nil {
+				return nil, err
+			}
+			s := string(v)
+			e.Value = &s
+		}
+		out = append(out, e)
+	}
+	return out, nil
+}

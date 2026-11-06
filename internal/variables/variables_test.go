@@ -1,0 +1,226 @@
+// Tests for variables: the three layers, files, limits to services, sealing
+// at rest, masking, revealing, and next versus live values.
+package variables_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db/dbtest"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
+)
+
+type fixture struct {
+	pool        *pgxpool.Pool
+	box         *secrets.Box
+	reg         *actions.Registry
+	ws, env     uuid.UUID
+	web, worker uuid.UUID
+}
+
+func as(role tenancy.Role) actions.Actor {
+	return actions.Actor{Kind: actions.ActorPerson, Label: "p@example.com", Role: role}
+}
+
+func setup(t *testing.T) *fixture {
+	t.Helper()
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	box, _ := secrets.LoadOrCreateKey(filepath.Join(t.TempDir(), "k"))
+	ws, _ := tenancy.NewStore(pool).CreateWorkspace(ctx, pool, "W")
+	srv := uuid.Must(uuid.NewV7())
+	_, _ = pool.Exec(ctx, `insert into servers (id, workspace_id, name) values ($1, $2, 'main-01')`, srv, ws.ID)
+	f := &fixture{pool: pool, box: box, reg: actions.NewRegistry(pool), ws: ws.ID}
+	projects.RegisterActions(f.reg)
+	services.RegisterActions(f.reg)
+	variables.RegisterActions(f.reg, box)
+	p := f.must(t, as(tenancy.RoleOwner), "project.create", map[string]any{"name": "Booking"})
+	e := f.must(t, as(tenancy.RoleOwner), "environment.create", map[string]any{"projectId": p["id"], "name": "production", "serverId": srv})
+	f.env = e["id"].(uuid.UUID)
+	f.web = f.must(t, as(tenancy.RoleOwner), "service.create", map[string]any{"environmentId": f.env, "name": "web", "image": "app"})["id"].(uuid.UUID)
+	f.worker = f.must(t, as(tenancy.RoleOwner), "service.create", map[string]any{"environmentId": f.env, "name": "worker", "image": "app"})["id"].(uuid.UUID)
+	return f
+}
+
+func (f *fixture) exec(a actions.Actor, name string, in any) (map[string]any, error) {
+	raw, _ := json.Marshal(in)
+	out, err := f.reg.Execute(context.Background(), name, actions.Call{Actor: a, WorkspaceID: f.ws, Input: raw})
+	m, _ := out.(map[string]any)
+	return m, err
+}
+
+func (f *fixture) must(t *testing.T, a actions.Actor, name string, in any) map[string]any {
+	t.Helper()
+	out, err := f.exec(a, name, in)
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	return out
+}
+
+func (f *fixture) set(t *testing.T, in map[string]any) uuid.UUID {
+	t.Helper()
+	in["environmentId"] = f.env
+	return f.must(t, as(tenancy.RoleDeveloper), "variable.set", in)["id"].(uuid.UUID)
+}
+
+func (f *fixture) resolve(t *testing.T, svc uuid.UUID, which variables.Which, auto map[string]variables.Automatic) variables.Resolved {
+	t.Helper()
+	r, err := variables.Resolve(context.Background(), f.pool, f.box, f.ws, svc, auto, which)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func TestResolve_Precedence(t *testing.T) {
+	f := setup(t)
+	f.set(t, map[string]any{"name": "PORT", "value": "8080"})
+	f.set(t, map[string]any{"name": "PORT", "value": "3000", "serviceId": f.web})
+	f.set(t, map[string]any{"name": "DATABASE_URL", "value": "postgres://override"})
+	auto := map[string]variables.Automatic{"DATABASE_URL": {Value: "postgres://auto", Secret: true}, "PUBLIC_URL": {Value: "https://web.example"}}
+	r := f.resolve(t, f.web, variables.Next, auto)
+	if r.Env["PORT"] != "3000" || r.Sources["PORT"] != variables.FromService {
+		t.Fatalf("PORT = %q from %s, want the service's 3000", r.Env["PORT"], r.Sources["PORT"])
+	}
+	if r.Env["DATABASE_URL"] != "postgres://override" || r.Sources["DATABASE_URL"] != variables.FromEnvironment {
+		t.Fatalf("DATABASE_URL = %q from %s, want the environment's", r.Env["DATABASE_URL"], r.Sources["DATABASE_URL"])
+	}
+	if r.Env["PUBLIC_URL"] != "https://web.example" || r.Sources["PUBLIC_URL"] != variables.FromAutomatic {
+		t.Fatalf("PUBLIC_URL = %q from %s", r.Env["PUBLIC_URL"], r.Sources["PUBLIC_URL"])
+	}
+	if w := f.resolve(t, f.worker, variables.Next, nil); w.Env["PORT"] != "8080" {
+		t.Fatalf("worker PORT = %q, want the shared 8080", w.Env["PORT"])
+	}
+}
+
+func TestResolve_LimitedTo(t *testing.T) {
+	f := setup(t)
+	f.set(t, map[string]any{"name": "S3_KEY", "value": "abc", "limitedTo": []uuid.UUID{f.worker}})
+	if _, ok := f.resolve(t, f.web, variables.Next, nil).Env["S3_KEY"]; ok {
+		t.Fatal("web got a variable limited to worker")
+	}
+	if f.resolve(t, f.worker, variables.Next, nil).Env["S3_KEY"] != "abc" {
+		t.Fatal("worker did not get its variable")
+	}
+	other := uuid.New()
+	if _, err := f.exec(as(tenancy.RoleDeveloper), "variable.set", map[string]any{"environmentId": f.env, "name": "X", "value": "1", "limitedTo": []uuid.UUID{other}}); err == nil {
+		t.Fatal("limiting to a service outside the environment was allowed")
+	}
+}
+
+func TestResolve_AsFile(t *testing.T) {
+	f := setup(t)
+	f.set(t, map[string]any{"name": "DB_PASSWORD", "value": "hunter22", "secret": true, "asFile": "/run/secrets/db_password"})
+	r := f.resolve(t, f.web, variables.Next, nil)
+	if _, ok := r.Env["DB_PASSWORD"]; ok {
+		t.Fatal("a variable mounted as a file is also in the environment")
+	}
+	if len(r.Files) != 1 || r.Files[0].Path != "/run/secrets/db_password" || string(r.Files[0].Content) != "hunter22" {
+		t.Fatalf("files = %+v", r.Files)
+	}
+	if _, err := f.exec(as(tenancy.RoleDeveloper), "variable.set", map[string]any{"environmentId": f.env, "name": "Y", "value": "1", "asFile": "relative/path"}); err == nil {
+		t.Fatal("a relative file path was allowed")
+	}
+}
+
+func TestResolve_NextAndLive(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	f.set(t, map[string]any{"name": "MODE", "value": "one"})
+	if _, ok := f.resolve(t, f.web, variables.Live, nil).Env["MODE"]; ok {
+		t.Fatal("a variable never deployed is live")
+	}
+	if err := variables.ApplyNext(ctx, f.pool, f.ws, f.env); err != nil {
+		t.Fatal(err)
+	}
+	f.set(t, map[string]any{"name": "MODE", "value": "two"})
+	if got := f.resolve(t, f.web, variables.Live, nil).Env["MODE"]; got != "one" {
+		t.Fatalf("live MODE = %q, want the deployed one", got)
+	}
+	if got := f.resolve(t, f.web, variables.Next, nil).Env["MODE"]; got != "two" {
+		t.Fatalf("next MODE = %q", got)
+	}
+	pending, err := variables.Pending(ctx, f.pool, f.box, f.ws, f.env)
+	if err != nil || len(pending) != 1 || pending[0].Name != "MODE" || pending[0].Change != variables.Changed || pending[0].Before != "one" || pending[0].After != "two" {
+		t.Fatalf("pending = %+v, %v", pending, err)
+	}
+	if err := variables.Discard(ctx, f.pool, f.ws, f.env, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.resolve(t, f.web, variables.Next, nil).Env["MODE"]; got != "one" {
+		t.Fatalf("after discard, next MODE = %q", got)
+	}
+}
+
+func TestSecrets_SealedAtRestAndNeverReturned(t *testing.T) {
+	f := setup(t)
+	id := f.set(t, map[string]any{"name": "STRIPE_KEY", "value": "sk_live_verysecret", "secret": true})
+	var raw []byte
+	if err := f.pool.QueryRow(context.Background(), `select next_value_sealed from variables where id = $1`, id).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(raw, []byte("verysecret")) {
+		t.Fatal("the secret is stored in plain text")
+	}
+	list, err := variables.List(context.Background(), f.pool, f.box, as(tenancy.RoleDeveloper), f.ws, f.env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(list)
+	if bytes.Contains(b, []byte("verysecret")) || !strings.Contains(string(b), `"secret":true`) || !strings.Contains(string(b), `"set":true`) {
+		t.Fatalf("list = %s", b)
+	}
+	// Activity never has the value either.
+	acts, _ := activity.List(context.Background(), f.pool, f.ws, activity.Filter{})
+	if a, _ := json.Marshal(acts); bytes.Contains(a, []byte("verysecret")) {
+		t.Fatal("the secret is in Activity")
+	}
+}
+
+func TestMask_ReplacesEverySecretOccurrence(t *testing.T) {
+	f := setup(t)
+	f.set(t, map[string]any{"name": "TOKEN", "value": "tok-abc123", "secret": true})
+	f.set(t, map[string]any{"name": "PLAIN", "value": "visible-value"})
+	r := f.resolve(t, f.web, variables.Next, map[string]variables.Automatic{"DATABASE_URL": {Value: "postgresql://app:pw-xyz-789@db:5432/app", Secret: true}})
+	got := variables.Mask(r, "TOKEN=tok-abc123 again tok-abc123; url postgresql://app:pw-xyz-789@db:5432/app; PLAIN=visible-value")
+	if strings.Contains(got, "tok-abc123") || strings.Contains(got, "pw-xyz-789") || !strings.Contains(got, "visible-value") || strings.Count(got, "••••") != 3 {
+		t.Fatalf("masked = %q", got)
+	}
+}
+
+func TestReveal_LoggedAdminOnly(t *testing.T) {
+	f := setup(t)
+	id := f.set(t, map[string]any{"name": "STRIPE_KEY", "value": "sk_test_123", "secret": true, "serviceId": f.web})
+	if _, err := f.exec(as(tenancy.RoleDeveloper), "variable.reveal", map[string]any{"id": id}); !errors.Is(err, actions.ErrForbidden) {
+		t.Fatalf("developer reveal = %v, want forbidden", err)
+	}
+	out, err := f.exec(as(tenancy.RoleAdmin), "variable.reveal", map[string]any{"id": id})
+	if err != nil || out["value"] != "sk_test_123" {
+		t.Fatalf("admin reveal = %v, %v", out, err)
+	}
+	acts, _ := activity.List(context.Background(), f.pool, f.ws, activity.Filter{})
+	found := false
+	for _, a := range acts {
+		if a.Summary == "Revealed secret STRIPE_KEY of web" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("revealing was not recorded in Activity")
+	}
+}

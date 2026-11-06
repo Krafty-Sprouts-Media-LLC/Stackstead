@@ -13,9 +13,11 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/control"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -35,6 +37,8 @@ type Deps struct {
 	KnownAddresses *auth.KnownAddresses
 	Setup          *auth.Setup
 	Actions        *actions.Registry
+	// Box seals secrets; it enables the variables API (nil in tests that do not need it).
+	Box *secrets.Box
 	// Servers enables the servers API (nil in tests that do not need it).
 	Servers   *servers.Store
 	PublicURL string
@@ -84,6 +88,9 @@ func NewRouter(d Deps) *http.ServeMux {
 	registerPeopleActions(d.Actions, d.Store, publicURL)
 	projects.RegisterActions(d.Actions)
 	services.RegisterActions(d.Actions)
+	if d.Box != nil {
+		variables.RegisterActions(d.Actions, d.Box)
+	}
 
 	mux := http.NewServeMux()
 	h := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, s.jsonOnly(fn)) }
@@ -105,6 +112,9 @@ func NewRouter(d Deps) *http.ServeMux {
 	s.mountMembers(h)
 	s.mountPeople(h)
 	s.mountProjects(h)
+	if d.Box != nil {
+		s.mountVariables(h)
+	}
 	if d.Servers != nil {
 		s.mountServers(h)
 	}

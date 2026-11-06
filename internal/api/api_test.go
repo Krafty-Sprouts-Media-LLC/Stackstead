@@ -49,6 +49,7 @@ func newEnv(t *testing.T) *env {
 		Limiter:   auth.NewLimiter(5, 15*time.Minute, time.Now),
 		Setup:     auth.NewSetup(pool, store, t.TempDir(), "https://control.example.com", func(string, ...any) {}),
 		Actions:   actions.NewRegistry(pool),
+		Box:       box,
 		PublicURL: "https://control.example.com",
 		Now:       time.Now,
 		Logf:      t.Logf,

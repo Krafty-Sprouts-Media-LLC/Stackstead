@@ -3,6 +3,7 @@
 package api_test
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -63,5 +64,31 @@ func TestProjectAPI_CreateListAndLimitedMember404(t *testing.T) {
 	}
 	if code, out := e.do(owner, "POST", base+"/environments/"+env["id"].(string)+"/services", map[string]any{"name": "ss-x", "image": "nginx"}); code != 422 {
 		t.Fatalf("reserved name = %d %v, want 422", code, out)
+	}
+}
+
+func TestVariablesAPI_SecretNeverReturned(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	srv := e.addServer(t, ws, "main-01", nil)
+	base := "/api/v1/workspaces/" + ws
+	_, p := e.do(owner, "POST", base+"/projects", map[string]any{"name": "Booking"})
+	_, env := e.do(owner, "POST", base+"/projects/"+p["id"].(string)+"/environments", map[string]any{"name": "production", "serverId": srv})
+	envBase := base + "/environments/" + env["id"].(string)
+	_, svc := e.do(owner, "POST", envBase+"/services", map[string]any{"name": "web", "image": "nginx"})
+
+	code, v := e.do(owner, "POST", envBase+"/variables", map[string]any{"name": "STRIPE_KEY", "value": "sk_live_hidden", "secret": true, "serviceId": svc["id"]})
+	if code != 200 {
+		t.Fatalf("set = %d %v", code, v)
+	}
+	e.do(owner, "POST", envBase+"/variables", map[string]any{"name": "APP_ENV", "value": "production"})
+	for _, path := range []string{envBase + "/variables", base + "/services/" + svc["id"].(string) + "/variables"} {
+		if raw := e.raw(owner, path); strings.Contains(raw, "sk_live_hidden") || !strings.Contains(raw, "STRIPE_KEY") || !strings.Contains(raw, `"production"`) {
+			t.Fatalf("%s = %s", path, raw)
+		}
+	}
+	code, rev := e.do(owner, "POST", base+"/variables/"+v["id"].(string)+"/reveal", nil)
+	if code != 200 || rev["value"] != "sk_live_hidden" {
+		t.Fatalf("reveal = %d %v", code, rev)
 	}
 }

@@ -111,7 +111,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Address: address, Resolver: net.DefaultResolver, OurIPs: ourIPs(cfg, address), Obtain: web443.Obtain,
 	})
 	mux := api.NewRouter(api.Deps{
-		Pool: pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool),
+		Pool: pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,
 		Limiter: auth.NewLimiter(5, 15*time.Minute, time.Now), Setup: setup, Actions: reg, Servers: srvStore,
 		PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL, Control: address, TLSMode: string(cfg.TLS),
 		Secure: cfg.TLS.SecureCookies(), Now: time.Now, Logf: logf,

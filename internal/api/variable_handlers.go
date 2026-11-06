@@ -1,0 +1,77 @@
+// Handlers for variables and secrets. Lists never carry secret values;
+// revealing one is an action, so it is logged.
+package api
+
+import (
+	"net/http"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
+)
+
+func (s *server) mountVariables(h func(string, http.HandlerFunc)) {
+	ws := func(fn http.HandlerFunc) http.HandlerFunc { return s.requireSession(false, s.requireWorkspace(fn)) }
+	act := func(name string, status int, path map[string]string) http.HandlerFunc {
+		return ws(func(w http.ResponseWriter, r *http.Request) { s.runWithPath(w, r, name, status, path) })
+	}
+	h("GET /api/v1/workspaces/{ws}/environments/{id}/variables", ws(s.listVariables))
+	h("POST /api/v1/workspaces/{ws}/environments/{id}/variables", act("variable.set", 200, map[string]string{"id": "environmentId"}))
+	h("DELETE /api/v1/workspaces/{ws}/variables/{id}", act("variable.delete", 200, map[string]string{"id": "id"}))
+	h("POST /api/v1/workspaces/{ws}/variables/{id}/reveal", act("variable.reveal", 200, map[string]string{"id": "id"}))
+	h("GET /api/v1/workspaces/{ws}/services/{id}/variables", ws(s.serviceVariables))
+}
+
+func (s *server) listVariables(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	list, err := variables.List(r.Context(), s.Pool, s.Box, actorFrom(r), workspaceFrom(r), id)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"variables": list})
+}
+
+// serviceVariables is the final list a service gets with its next deploy,
+// with where each value comes from. Secret values are left out.
+func (s *server) serviceVariables(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	ctx, ws := r.Context(), workspaceFrom(r)
+	if _, err := services.Get(ctx, s.Pool, actorFrom(r), ws, id); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	res, err := variables.Resolve(ctx, s.Pool, s.Box, ws, id, nil, variables.Next)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	secret := map[string]bool{}
+	for _, v := range res.SecretValues() {
+		secret[v] = true
+	}
+	items := []map[string]any{}
+	for name, src := range res.Sources {
+		item := map[string]any{"name": name, "source": src}
+		if v, ok := res.Env[name]; ok {
+			if secret[v] {
+				item["secret"] = true
+			} else {
+				item["value"] = v
+			}
+		} else {
+			item["asFile"] = true
+		}
+		items = append(items, item)
+	}
+	writeJSON(w, 200, map[string]any{"variables": items})
+}
