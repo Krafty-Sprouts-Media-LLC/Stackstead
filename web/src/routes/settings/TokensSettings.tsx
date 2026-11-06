@@ -193,7 +193,7 @@ export function TokensSettings() {
 	return (
 		<div className="space-y-5">
 			<Panel
-				title="API tokens"
+				title={admin ? 'Tokens in this workspace' : 'Your tokens'}
 				hint={
 					admin
 						? "You see everyone's tokens in this workspace because you are an owner or admin. Developers and viewers see only their own."

@@ -120,6 +120,12 @@ export function DeployDialog({
 		(c.data ?? []).map((p) => (units.length > 1 ? { ...p, what: `${units[i].name}: ${p.what}` } : p)),
 	)
 	const blocked = problems.some((p) => !p.warning)
+	// Every service here is being added: nothing runs yet, so nothing is interrupted.
+	const first =
+		units.length > 0 &&
+		units.every((u) =>
+			staged.some((c) => c.kind === 'service' && c.change === 'added' && c.serviceId === u.id),
+		)
 
 	useEffect(() => {
 		if (open) {
@@ -143,7 +149,7 @@ export function DeployDialog({
 			}
 			toast.success(
 				units.length === 1
-					? `Deploying ${units[0].name}. If anything fails, the version running now keeps serving.`
+					? `Deploying ${units[0].name}.${first ? '' : ' If anything fails, the version running now keeps serving.'}`
 					: `Deploying ${units.length} services.`,
 			)
 			onOpenChange(false)
@@ -165,7 +171,9 @@ export function DeployDialog({
 						{staged.length
 							? `Takes ${staged.length} staged change${staged.length === 1 ? '' : 's'} live. `
 							: 'No staged changes; the current settings are used. '}
-						If anything fails, the version that is running now keeps serving.
+						{first
+							? 'Nothing runs yet, so nothing is interrupted.'
+							: 'If anything fails, the version that is running now keeps serving.'}
 					</DialogDescription>
 				</DialogHeader>
 				<div className="max-h-[60dvh] space-y-4 overflow-y-auto">
@@ -225,10 +233,23 @@ export function DeployDialog({
 					<div>
 						<p className="mb-1.5 text-[13px] font-medium">What happens</p>
 						<ul className="list-disc space-y-0.5 pl-5 text-[13px] text-muted-foreground">
-							<li>The release step, if there is one, runs once while the old version keeps serving</li>
-							<li>New copies start next to the old ones (services set to one copy at a time stop first)</li>
-							<li>Visitors switch only after the health check passes</li>
-							<li>If anything fails, the current version keeps running</li>
+							{first ? (
+								<>
+									<li>The image is downloaded and the service starts for the first time</li>
+									<li>The release step, if there is one, runs once before it starts</li>
+									<li>Visitors reach it only after its health check passes</li>
+									<li>If anything fails, nothing else changes: fix it and deploy again</li>
+								</>
+							) : (
+								<>
+									<li>The release step, if there is one, runs once while the old version keeps serving</li>
+									<li>
+										New copies start next to the old ones (services set to one copy at a time stop first)
+									</li>
+									<li>Visitors switch only after the health check passes</li>
+									<li>If anything fails, the current version keeps running</li>
+								</>
+							)}
 						</ul>
 					</div>
 					<FormError>{error}</FormError>

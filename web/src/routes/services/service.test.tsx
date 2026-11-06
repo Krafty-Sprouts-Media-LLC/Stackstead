@@ -287,6 +287,35 @@ describe('service page', () => {
 		)
 	})
 
+	it('a first deploy says nothing runs yet', async () => {
+		api('developer', {
+			[`GET ${W}/services/s1`]: { body: { ...service, status: 'new', liveSettings: null } },
+			[`GET ${W}/environments/e1/staged`]: {
+				body: {
+					changes: [
+						{
+							id: 'service:s1',
+							kind: 'service',
+							serviceId: 's1',
+							serviceName: 'booking-api',
+							target: 'booking-api',
+							change: 'added',
+						},
+					],
+				},
+			},
+			[`GET ${W}/services/s1/deploy-check`]: { body: { problems: [] } },
+		})
+		renderAt('/w/w1/services/s1')
+		await userEvent.click(await screen.findByRole('button', { name: 'Deploy' }))
+		const dialog = await screen.findByRole('dialog')
+		expect(within(dialog).getByText(/Nothing runs yet, so nothing is interrupted/)).toBeInTheDocument()
+		expect(
+			within(dialog).queryByText(/the version that is running now keeps serving/),
+		).not.toBeInTheDocument()
+		expect(within(dialog).queryByText(/next to the old ones/)).not.toBeInTheDocument()
+	})
+
 	it('trigger log shows why a deploy was ignored', async () => {
 		api('developer', {
 			[`GET ${W}/services/s1/triggers`]: {
