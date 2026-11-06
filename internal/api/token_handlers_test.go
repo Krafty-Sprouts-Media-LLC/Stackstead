@@ -6,6 +6,7 @@ package api_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -136,5 +137,23 @@ func TestRevokedTokenRejected(t *testing.T) {
 	}
 	if e.bearer(old, "GET", "/api/v1/workspaces/"+ws+"/projects", "") != 401 || e.bearer(rot["token"].(string), "GET", "/api/v1/workspaces/"+ws+"/projects", "") != 200 {
 		t.Fatal("after rotating, the old token still works or the new one does not")
+	}
+}
+
+func TestWhoami_TellsATokensWorkspace(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	_, out := e.do(owner, "POST", "/api/v1/workspaces/"+ws+"/tokens", map[string]any{"name": "laptop", "scope": "personal"})
+	req, _ := http.NewRequest(http.MethodGet, e.srv.URL+"/api/v1/whoami", nil)
+	req.Header.Set("Authorization", "Bearer "+out["token"].(string))
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	var who map[string]any
+	_ = json.NewDecoder(res.Body).Decode(&who)
+	if res.StatusCode != 200 || who["workspaceId"] != ws || who["email"] != "k@example.com" || who["scope"] != "personal" {
+		t.Fatalf("whoami = %d %v", res.StatusCode, who)
 	}
 }

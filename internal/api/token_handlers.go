@@ -4,6 +4,7 @@ package api
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tokens"
@@ -15,6 +16,7 @@ func (s *server) mountTokens(h func(string, http.HandlerFunc)) {
 		return ws(func(w http.ResponseWriter, r *http.Request) { s.runWithPath(w, r, name, status, path) })
 	}
 	h("GET /api/v1/workspaces/{ws}/tokens", ws(s.listTokens))
+	h("GET /api/v1/whoami", s.whoami)
 	h("POST /api/v1/workspaces/{ws}/tokens", act("token.create", 200, nil))
 	h("DELETE /api/v1/workspaces/{ws}/tokens/{id}", act("token.revoke", 200, map[string]string{"id": "id"}))
 	h("POST /api/v1/workspaces/{ws}/tokens/{id}/rotate", act("token.rotate", 200, map[string]string{"id": "id"}))
@@ -31,4 +33,21 @@ func (s *server) listTokens(w http.ResponseWriter, r *http.Request) {
 		list = []tokens.Token{}
 	}
 	writeJSON(w, 200, map[string]any{"tokens": list})
+}
+
+// whoami tells a token's holder (the command-line tool) whose token it is
+// and which workspace it works in.
+func (s *server) whoami(w http.ResponseWriter, r *http.Request) {
+	raw, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	t, err := tokens.Lookup(r.Context(), s.Pool, strings.TrimSpace(raw))
+	if err != nil {
+		WriteError(w, errBadToken, s.Logf)
+		return
+	}
+	u, err := s.Store.UserByID(r.Context(), t.UserID)
+	if err != nil {
+		WriteError(w, errBadToken, s.Logf)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"workspaceId": t.WorkspaceID, "email": u.Email, "scope": t.Scope, "name": t.Name, "targetId": t.TargetID})
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -65,5 +66,22 @@ func TestInstallCommand_PassesArgsOnUpgrade(t *testing.T) {
 	}
 	if got := installCommand("/tmp/x", true, ""); got != "sh /tmp/x/install-control.sh --from /tmp/x --upgrade" {
 		t.Fatalf("plain upgrade = %q", got)
+	}
+}
+
+// Releases carry the command-line tool for Linux, macOS and Windows on
+// x86_64 and ARM, listed in SHA256SUMS like every other file.
+func TestRelease_IncludesCommandLineTool(t *testing.T) {
+	built := map[string]bool{}
+	for _, s := range releaseBuild("out") {
+		if i := slices.Index(s.args, "-o"); i >= 0 {
+			built[filepath.Base(s.args[i+1])] = true
+		}
+	}
+	for _, name := range []string{"stackstead-cli-linux-amd64", "stackstead-cli-linux-arm64", "stackstead-cli-darwin-amd64",
+		"stackstead-cli-darwin-arm64", "stackstead-cli-windows-amd64.exe", "stackstead-cli-windows-arm64.exe"} {
+		if !built[name] || !slices.Contains(releaseNames, name) {
+			t.Errorf("%s: built %v, in SHA256SUMS %v", name, built[name], slices.Contains(releaseNames, name))
+		}
 	}
 }

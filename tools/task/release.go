@@ -33,10 +33,16 @@ var releaseNames = []string{
 	"stackstead-agent-linux-arm64",
 	"stackstead-brain-linux-amd64",
 	"stackstead-brain-linux-arm64",
+	"stackstead-cli-darwin-amd64",
+	"stackstead-cli-darwin-arm64",
+	"stackstead-cli-linux-amd64",
+	"stackstead-cli-linux-arm64",
+	"stackstead-cli-windows-amd64.exe",
+	"stackstead-cli-windows-arm64.exe",
 }
 
-// releaseBuild compiles the dashboard, then both binaries for both
-// architectures into dir.
+// releaseBuild compiles the dashboard, then the control server and helper
+// for both architectures, and the command-line tool, into dir.
 func releaseBuild(dir string) []step {
 	ldflags := "-s -w -X main.Version=" + envOr("STACKSTEAD_VERSION", "dev")
 	steps := []step{cmd("npm", "--prefix", "web", "ci"), cmd("npm", "--prefix", "web", "run", "build")}
@@ -46,6 +52,19 @@ func releaseBuild(dir string) []step {
 				env: []string{"GOOS=linux", "GOARCH=" + arch, "CGO_ENABLED=0"},
 				args: []string{"go", "build", "-trimpath", "-ldflags", ldflags,
 					"-o", filepath.Join(dir, "stackstead-"+bin+"-linux-"+arch), "./cmd/" + bin},
+			})
+		}
+	}
+	// The command-line tool runs on people's own computers.
+	for _, osName := range []string{"darwin", "linux", "windows"} {
+		for _, arch := range []string{"amd64", "arm64"} {
+			name := "stackstead-cli-" + osName + "-" + arch
+			if osName == "windows" {
+				name += ".exe"
+			}
+			steps = append(steps, step{
+				env:  []string{"GOOS=" + osName, "GOARCH=" + arch, "CGO_ENABLED=0"},
+				args: []string{"go", "build", "-trimpath", "-ldflags", ldflags, "-o", filepath.Join(dir, name), "./cmd/stackstead"},
 			})
 		}
 	}
