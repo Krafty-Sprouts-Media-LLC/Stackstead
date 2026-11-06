@@ -209,9 +209,15 @@ func deploy() error {
 	}
 
 	// Only what this server needs: its own control server binary, both
-	// helpers (it serves them to other servers), the installer and the sums.
+	// helpers and the command-line tool (it serves them for download), the
+	// installer and the sums.
 	send := []string{"install-control.sh", "SHA256SUMS", "stackstead-brain-linux-" + arch,
 		"stackstead-agent-linux-amd64", "stackstead-agent-linux-arm64"}
+	for _, f := range releaseNames {
+		if strings.HasPrefix(f, "stackstead-cli-") {
+			send = append(send, f)
+		}
+	}
 	sort.Strings(send)
 	remoteDir := "/root/stackstead-" + strings.NewReplacer("/", "-", " ", "-").Replace(version)
 	if user != "root" {

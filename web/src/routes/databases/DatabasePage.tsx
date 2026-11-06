@@ -607,6 +607,15 @@ function Cmd({ text, out }: { text: string; out?: ReactNode }) {
 	)
 }
 
+/** The command-line tool builds the control server hands out (/downloads/cli/<os>/<arch>). */
+const CLI_BUILDS: [label: string, path: string][] = [
+	['macOS (Apple silicon)', 'darwin/arm64'],
+	['macOS (Intel)', 'darwin/amd64'],
+	['Windows', 'windows/amd64'],
+	['Linux (x86_64)', 'linux/amd64'],
+	['Linux (ARM)', 'linux/arm64'],
+]
+
 function ConnectFromComputer({ c }: { c: Ctx }) {
 	const admin = atLeast(c.w.role, 'admin')
 	const allowed = admin || (c.w.role === 'developer' && !!c.d.allowDeveloperTunnel)
@@ -628,7 +637,26 @@ function ConnectFromComputer({ c }: { c: Ctx }) {
 					</p>
 					<ol className="space-y-3">
 						<li>
-							<p className="mb-1.5 font-medium">1. Sign in with an API token</p>
+							<p className="mb-1.5 font-medium">1. Install the stackstead command</p>
+							<p>
+								Download it from this control server:{' '}
+								{CLI_BUILDS.map(([label, path], i) => (
+									<span key={path}>
+										{i > 0 && ', '}
+										<a className="underline underline-offset-2" href={`/downloads/cli/${path}`} download>
+											{label}
+										</a>
+									</span>
+								))}
+								.
+							</p>
+							<Hint className="mt-1">
+								On macOS and Linux, make it runnable and put it on your path, for example: chmod +x stackstead
+								&amp;&amp; sudo mv stackstead /usr/local/bin/
+							</Hint>
+						</li>
+						<li>
+							<p className="mb-1.5 font-medium">2. Sign in with an API token</p>
 							<Cmd text={`stackstead login --url ${window.location.origin} --token ss_p_...`} />
 							<Hint className="mt-1">
 								Make a personal token in{' '}
@@ -639,7 +667,7 @@ function ConnectFromComputer({ c }: { c: Ctx }) {
 							</Hint>
 						</li>
 						<li>
-							<p className="mb-1.5 font-medium">2. Open the tunnel</p>
+							<p className="mb-1.5 font-medium">3. Open the tunnel</p>
 							<Cmd
 								text={`stackstead db connect ${c.s.name}`}
 								out={

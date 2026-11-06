@@ -35,7 +35,8 @@ type CertSource interface{ CertPEM() []byte }
 // shellQuoted makes s safe inside a single-quoted shell string.
 func shellQuoted(s string) string { return strings.ReplaceAll(s, "'", `'\''`) }
 
-// Handler serves GET /install.sh, GET /ca.pem and GET /downloads/agent/linux/{arch}.
+// Handler serves GET /install.sh, GET /ca.pem, GET /downloads/agent/linux/{arch}
+// and GET /downloads/cli/{os}/{arch}.
 // Helpers are read from <dataDir>/downloads/agent-linux-<arch>.
 func Handler(publicURL, dataDir string, ca CertSource) http.Handler {
 	return LiveHandler(func() string { return publicURL }, dataDir, ca)
@@ -88,6 +89,33 @@ func LiveHandler(publicURL func() string, dataDir string, ca CertSource) http.Ha
 		}
 		w.Header().Set("Content-Type", "application/octet-stream")
 		http.ServeContent(w, r, "stackstead-agent", info.ModTime(), f)
+	})
+	// The command-line tool (stackstead login, deploy, db connect), for the
+	// computers people work on. Read from <dataDir>/downloads/cli-<os>-<arch>.
+	mux.HandleFunc("GET /downloads/cli/{os}/{arch}", func(w http.ResponseWriter, r *http.Request) {
+		goos, arch := r.PathValue("os"), r.PathValue("arch")
+		if !known(arch) || goos != "linux" && goos != "darwin" && goos != "windows" {
+			http.Error(w, "The stackstead command is built for Linux, macOS and Windows, on amd64 and arm64.", http.StatusNotFound)
+			return
+		}
+		name, file := "stackstead", "cli-"+goos+"-"+arch
+		if goos == "windows" {
+			name, file = name+".exe", file+".exe"
+		}
+		f, err := os.Open(filepath.Join(dataDir, "downloads", file))
+		if err != nil {
+			http.Error(w, "The stackstead command for "+goos+"/"+arch+" has not been built on this control server yet. Whoever runs the control server gets it with the next upgrade.", http.StatusNotFound)
+			return
+		}
+		defer func() { _ = f.Close() }()
+		info, err := f.Stat()
+		if err != nil {
+			http.Error(w, "Could not read the file.", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+		http.ServeContent(w, r, name, info.ModTime(), f)
 	})
 	return mux
 }

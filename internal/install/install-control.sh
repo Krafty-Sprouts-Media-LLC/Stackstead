@@ -254,6 +254,21 @@ save_download() {
 	runuser -u stackstead -- cat "$DATA_DIR/downloads/$1" >"$2" 2>/dev/null
 }
 
+# put_cli puts the command-line tool (stackstead login, deploy, db connect)
+# where the control server hands it out, at /downloads/cli/<os>/<arch>.
+# Builds a release does not list are skipped (releases before the tool).
+put_cli() {
+	stage=$(mktemp -d)
+	for f in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64 windows-amd64.exe windows-arm64.exe; do
+		if [ -n "$SUMS" ] && ! awk -v n="stackstead-cli-$f" '$2 == n { found = 1 } END { exit !found }' "$SUMS"; then
+			continue
+		fi
+		fetch "stackstead-cli-$f" "$stage/cli-$f"
+		put_download "$stage/cli-$f" "cli-$f"
+	done
+	rm -rf "$stage"
+}
+
 if [ -n "$ENABLE_APPS" ] && [ -z "$UPGRADE" ]; then
 	enable_apps
 	exit 0
@@ -300,6 +315,7 @@ if [ -n "$UPGRADE" ]; then
 		fail "The upgrade to $NEW was undone and $OLD is running again. See what happened with: journalctl -u stackstead-brain -n 50"
 	fi
 	rm -rf "$BIN.previous" "$STAGE"
+	put_cli
 	echo
 	echo "Upgraded the control server from $OLD to $NEW. Your data and settings are unchanged."
 	echo "Servers added from now on get helper $NEW; existing helpers keep their version until they update."
@@ -343,6 +359,7 @@ for a in amd64 arm64; do
 	put_download "$STAGE/agent-linux-$a" "agent-linux-$a"
 done
 rm -rf "$STAGE"
+put_cli
 
 if [ -z "$IP" ]; then
 	IP=$(curl -fsS --max-time 5 https://api.ipify.org || true)

@@ -147,3 +147,20 @@ func TestControlScript_CaddyImageMatchesHelper(t *testing.T) {
 		t.Fatalf("install-control.sh pulls another Caddy than the helper runs (%s)", agent.CaddyImage)
 	}
 }
+
+// The control server hands out the command-line tool, so the installer puts
+// every CLI build in place, on install and on upgrade, as the service account.
+func TestControlScript_InstallsCLIBuilds(t *testing.T) {
+	s := install.ControlScript
+	for _, f := range []string{"linux-amd64", "linux-arm64", "darwin-amd64", "darwin-arm64", "windows-amd64.exe", "windows-arm64.exe"} {
+		if !strings.Contains(s, f) {
+			t.Errorf("install-control.sh does not install the CLI for %s", f)
+		}
+	}
+	if !strings.Contains(s, `put_download "$stage/cli-$f" "cli-$f"`) {
+		t.Error("CLI files must be put in place by the service account")
+	}
+	if strings.Count(s, "\n\tput_cli\n")+strings.Count(s, "\nput_cli\n") < 2 {
+		t.Error("put_cli must run on install and on upgrade")
+	}
+}

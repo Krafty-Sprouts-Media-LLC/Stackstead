@@ -43,7 +43,7 @@ func (s *server) mountCI(h func(string, http.HandlerFunc)) {
 func (s *server) ciDeploy(w http.ResponseWriter, r *http.Request, raw string, pathTarget uuid.UUID) {
 	ctx := r.Context()
 	if raw == "" {
-		WriteError(w, &Error{Status: 401, Code: "unauthenticated", Message: "Send a deploy token: Authorization: Bearer ss_d_... (create one in the service's settings, Deploy)."}, s.Logf)
+		WriteError(w, &Error{Status: 401, Code: "unauthenticated", Message: "Send a deploy token: Authorization: Bearer ss_d_... (create one in Settings, API tokens)."}, s.Logf)
 		return
 	}
 	t, err := tokens.Lookup(ctx, s.Pool, raw)
@@ -115,7 +115,13 @@ func (s *server) ciDeploy(w http.ResponseWriter, r *http.Request, raw string, pa
 		return
 	}
 	id := out.(map[string]any)["deploymentId"].(uuid.UUID)
-	url := strings.TrimRight(s.publicURL(), "/") + "/w/" + t.WorkspaceID.String() + "/deployments/" + id.String()
+	// The dashboard shows deployments on a service's page; a group's go to
+	// its first service by name.
+	page := target
+	if g, ok := in["groupId"]; ok {
+		_ = s.Pool.QueryRow(ctx, `select id from services where workspace_id = $1 and group_id = $2 order by name limit 1`, t.WorkspaceID, g).Scan(&page)
+	}
+	url := strings.TrimRight(s.publicURL(), "/") + "/w/" + t.WorkspaceID.String() + "/services/" + page.String() + "?tab=deployments"
 	if r.URL.Query().Get("wait") == "false" {
 		writeJSON(w, http.StatusAccepted, map[string]any{"deploymentId": id, "status": "queued", "url": url})
 		return

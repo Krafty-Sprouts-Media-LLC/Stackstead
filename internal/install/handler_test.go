@@ -162,3 +162,30 @@ func TestDownloads_ServesBuiltHelper(t *testing.T) {
 		t.Fatalf("download = %d %q %q", code, body, hdr.Get("Content-Type"))
 	}
 }
+
+// The command-line tool is served for Linux, macOS and Windows, so people
+// can install it from their own control server (stackstead db connect).
+func TestDownloads_ServesCLI(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "downloads"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{"cli-darwin-arm64": "MACHO", "cli-windows-amd64.exe": "MZ"} {
+		if err := os.WriteFile(filepath.Join(dir, "downloads", name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := install.Handler("https://c.example", dir, fakeCA("pem"))
+	if code, body, hdr := get(t, h, "/downloads/cli/darwin/arm64"); code != http.StatusOK || body != "MACHO" || !strings.Contains(hdr.Get("Content-Disposition"), `filename="stackstead"`) {
+		t.Fatalf("macOS download = %d %q %q", code, body, hdr.Get("Content-Disposition"))
+	}
+	if code, body, hdr := get(t, h, "/downloads/cli/windows/amd64"); code != http.StatusOK || body != "MZ" || !strings.Contains(hdr.Get("Content-Disposition"), `filename="stackstead.exe"`) {
+		t.Fatalf("Windows download = %d %q %q", code, body, hdr.Get("Content-Disposition"))
+	}
+	if code, body, _ := get(t, h, "/downloads/cli/linux/amd64"); code != http.StatusNotFound || !strings.Contains(body, "has not been built") {
+		t.Fatalf("missing build = %d %q", code, body)
+	}
+	if code, _, _ := get(t, h, "/downloads/cli/plan9/amd64"); code != http.StatusNotFound {
+		t.Fatalf("unknown system = %d", code)
+	}
+}

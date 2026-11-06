@@ -179,6 +179,21 @@ describe('database page', () => {
 		).toBeGreaterThan(0)
 	})
 
+	it('connect steps start with downloading the command from this control server', async () => {
+		api('developer', { ...PG, allowDeveloperTunnel: true })
+		renderAt('/w/w1/databases/d1')
+		const mac = await screen.findByRole('link', { name: 'macOS (Apple silicon)' })
+		expect(mac).toHaveAttribute('href', '/downloads/cli/darwin/arm64')
+		expect(screen.getByRole('link', { name: 'Windows' })).toHaveAttribute(
+			'href',
+			'/downloads/cli/windows/amd64',
+		)
+		expect(screen.getByRole('link', { name: 'Linux (x86_64)' })).toHaveAttribute(
+			'href',
+			'/downloads/cli/linux/amd64',
+		)
+	})
+
 	it('viewers cannot connect from their computer', async () => {
 		api('viewer', { ...PG, allowDeveloperTunnel: true })
 		renderAt('/w/w1/databases/d1')
