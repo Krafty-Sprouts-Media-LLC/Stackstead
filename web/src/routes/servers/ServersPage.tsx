@@ -12,6 +12,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ago } from '@/lib/format'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 import { AddServerDialog } from './AddServerDialog'
+import { HelperUpdates } from './HelperUpdates'
 import { ServerStatus, size, UsageCell, usage, version } from './parts'
 import { serversQuery } from './queries'
 
@@ -186,6 +187,7 @@ export function ServersPage({ adding }: { adding: boolean }) {
 				status={servers.data?.length ? fleetStatus(servers.data, link) : undefined}
 				actions={servers.data?.length ? addButton : undefined}
 			/>
+			<HelperUpdates />
 			<Panel pad={false}>{body}</Panel>
 			{canAdd && <AddServerDialog ws={w.id} open={adding} onOpenChange={setAdding} />}
 		</>

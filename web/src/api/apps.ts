@@ -49,8 +49,19 @@ export type ServiceSettings = {
 	database?: unknown
 }
 
+/** A deploy group, as a grouped service's page sees it. watchEvery is a Go duration ("5m0s"); empty when not watching. */
+export type ServiceGroup = {
+	id: string
+	name: string
+	releaseCommand: string[] | null
+	watchPattern: string
+	watchEvery: string
+}
+
 /** One service, as GET /services/{id} returns it. */
 export type Service = ServiceSummary & {
+	/** The deploy group, when the service is in one. */
+	group?: ServiceGroup
 	environmentId: string
 	projectId: string
 	settings: ServiceSettings

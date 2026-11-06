@@ -1,7 +1,248 @@
-// The staged-changes bar for an environment, or one service of it.
-// Placeholder: the page itself lands in Task 25.
+// The staged-changes bar for an environment, or one service of it (demo v4
+// staged.tsx): settings and variables changed in the dashboard wait here
+// until a deploy from the dashboard takes them live. Review lists each change
+// before and after (secret values never, only whether they are set), with
+// Discard per row; Discard all and Deploy sit on the bar. Hidden for viewers.
+import { useQuery } from '@tanstack/react-query'
+import { LayersIcon, RocketIcon, Undo2Icon } from 'lucide-react'
+import { useState } from 'react'
+import { toast } from 'sonner'
+import { projectsQuery, type StagedChange, stagedQuery } from '@/api/apps'
+import { api } from '@/api/client'
+import { FormError } from '@/auth/layout'
+import { A, Hint, Tag } from '@/components/kit'
+import { Button } from '@/components/ui/button'
+import {
+	Sheet,
+	SheetContent,
+	SheetDescription,
+	SheetFooter,
+	SheetHeader,
+	SheetTitle,
+} from '@/components/ui/sheet'
+import { Spinner } from '@/components/ui/spinner'
+import { atLeast, useCurrentWorkspace } from '@/workspace'
+import { DeployDialog } from './DeployDialog'
+import { type DeployUnit, useRefreshService, wsPath } from './queries'
+
+const HINT =
+	'Deploys from CI or registry watching change only the image; staged changes wait for a deploy from here.'
+
+/** One staged change in words: what it is, before and after. Secrets: set / changed only. */
+export function describeChange(c: StagedChange): { kind: string; before: string; after: string } {
+	if (c.kind === 'service') return { kind: 'Service', before: 'not there', after: 'added' }
+	if (c.kind === 'variable') {
+		if (c.secret)
+			return {
+				kind: 'Secret',
+				before: c.change === 'added' ? 'not set' : 'set',
+				after: c.change === 'deleted' ? 'removed' : c.change === 'added' ? 'set' : 'set, changed',
+			}
+		return {
+			kind: 'Variable',
+			before: c.change === 'added' ? 'not set' : (c.before ?? '(empty)'),
+			after: c.change === 'deleted' ? 'removed' : (c.after ?? '(empty)'),
+		}
+	}
+	const show = (v: string | undefined, gone: boolean) =>
+		gone ? '(not set)' : v === '' || v == null ? '(empty)' : v
+	return {
+		kind: c.kind === 'image' ? 'Image' : 'Setting',
+		before: show(c.before, c.change === 'added'),
+		after: show(c.after, c.change === 'deleted'),
+	}
+}
 
 /** Changes waiting for a deploy, with Review, Discard and Deploy. */
-export function StagedBar(_: { envId: string; serviceId?: string }) {
-	return null
+export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: string }) {
+	const w = useCurrentWorkspace()
+	const can = atLeast(w.role, 'developer')
+	const staged = useQuery({ ...stagedQuery(w.id, envId), enabled: can })
+	const projects = useQuery({ ...projectsQuery(w.id), enabled: can })
+	const refresh = useRefreshService()
+	const [review, setReview] = useState(false)
+	const [deploy, setDeploy] = useState(false)
+	const [busy, setBusy] = useState<string | null>(null)
+	const [error, setError] = useState('')
+	if (!can || !staged.data) return null
+	const rows = serviceId ? staged.data.filter((c) => c.serviceId === serviceId) : staged.data
+	if (rows.length === 0) return null
+
+	const env = projects.data?.flatMap((p) => p.environments).find((e) => e.id === envId)
+	const n = rows.length
+	const count = `${n} change${n === 1 ? '' : 's'} not deployed yet`
+	const touched = new Set(rows.map((r) => r.serviceId))
+	// A change to a shared variable reaches every service of the environment.
+	const targets = (env?.services ?? []).filter((s) => touched.has(null) || touched.has(s.id))
+	const units: DeployUnit[] = []
+	for (const s of targets) {
+		const u: DeployUnit = s.groupId
+			? { kind: 'groups', id: s.groupId, name: s.name }
+			: { kind: 'services', id: s.id, name: s.name }
+		if (!units.some((x) => x.kind === u.kind && x.id === u.id)) units.push(u)
+	}
+	const discardable = rows.filter((r) => r.kind !== 'service')
+
+	const discard = async (ids: string[] | null, what: string) => {
+		setBusy(ids ? ids.join() : 'all')
+		setError('')
+		try {
+			await api(`${wsPath(w.id)}/environments/${envId}/staged/discard`, {
+				method: 'POST',
+				body: ids ? { ids } : {},
+			})
+			toast(what)
+			await refresh(w.id, serviceId, envId)
+		} catch (e) {
+			setError(e instanceof Error ? e.message : 'Nothing was discarded. Try again.')
+		} finally {
+			setBusy(null)
+		}
+	}
+	const discardAll = () =>
+		discard(
+			serviceId ? discardable.map((r) => r.id) : null,
+			'Discarded. Settings are back to what is running.',
+		)
+
+	const groups = new Map<string, StagedChange[]>()
+	for (const r of rows) {
+		const k = r.serviceId ?? ''
+		groups.set(k, [...(groups.get(k) ?? []), r])
+	}
+
+	return (
+		<>
+			<div className="mb-5 rounded-lg border bg-muted/40 px-4 py-2.5">
+				<div className="flex flex-wrap items-center gap-3 text-[13px]">
+					<LayersIcon className="size-4 shrink-0 text-amber-600" aria-hidden />
+					<span className="min-w-0 flex-1">
+						<b>{count}</b>
+						{!serviceId && env && <> in {env.name}</>}.{' '}
+						<span className="text-muted-foreground">
+							Nothing changes on the server until you deploy them.
+						</span>
+					</span>
+					<div className="flex flex-wrap gap-1.5">
+						{discardable.length > 0 && (
+							<Button size="sm" variant="ghost" disabled={!!busy} onClick={discardAll}>
+								{busy === 'all' || (serviceId && busy === discardable.map((r) => r.id).join()) ? (
+									<Spinner data-icon="inline-start" />
+								) : null}
+								Discard all
+							</Button>
+						)}
+						<Button size="sm" variant="outline" onClick={() => setReview(true)}>
+							Review
+						</Button>
+						<Button size="sm" disabled={units.length === 0} onClick={() => setDeploy(true)}>
+							<RocketIcon data-icon="inline-start" />
+							Deploy
+						</Button>
+					</div>
+				</div>
+				<Hint className="mt-1 pl-7">{HINT}</Hint>
+				{!review && <FormError>{error}</FormError>}
+			</div>
+
+			<Sheet open={review} onOpenChange={setReview}>
+				<SheetContent side="right" className="w-full sm:max-w-lg">
+					<SheetHeader>
+						<SheetTitle>{count}</SheetTitle>
+						<SheetDescription>
+							What is running now, and what it becomes after the deploy. Secret values are never shown, only
+							whether they are set.
+						</SheetDescription>
+					</SheetHeader>
+					<div className="min-h-0 flex-1 overflow-y-auto px-4">
+						{[...groups.entries()].map(([sid, list]) => (
+							<section key={sid || 'shared'} className="mb-4">
+								<h3 className="mb-1.5 text-[13px] font-semibold">
+									{sid ? (
+										<A to="/w/$ws/services/$id" params={{ ws: w.id, id: sid }}>
+											{list[0].serviceName ?? 'Service'}
+										</A>
+									) : (
+										'Shared variables'
+									)}{' '}
+									{env && <Tag>{env.name}</Tag>}
+								</h3>
+								<ul className="divide-y rounded-lg border">
+									{list.map((r) => {
+										const d = describeChange(r)
+										return (
+											<li key={r.id} className="flex items-start gap-3 px-3 py-2.5">
+												<div className="min-w-0 flex-1">
+													<p className="text-[13px]">
+														<span className="text-muted-foreground">{d.kind}</span>{' '}
+														<span className="font-mono text-[12px]">{r.target}</span>
+													</p>
+													<p className="mt-0.5 text-[12px] break-words">
+														{r.kind === 'service' ? (
+															<span>
+																Added. Nothing runs until its first deploy. To drop it, delete the service.
+															</span>
+														) : (
+															<>
+																<span className="font-mono text-muted-foreground">{d.before}</span>{' '}
+																<span aria-hidden>→</span>
+																<span className="sr-only">becomes</span>{' '}
+																<span className="font-mono">{d.after}</span>
+															</>
+														)}
+													</p>
+												</div>
+												{r.kind !== 'service' && (
+													<Button
+														size="xs"
+														variant="ghost"
+														disabled={!!busy}
+														aria-label={`Discard ${r.target}`}
+														onClick={() =>
+															discard(
+																[r.id],
+																`Discarded the change to ${r.target}. It is back to what is running.`,
+															)
+														}
+													>
+														{busy === r.id ? (
+															<Spinner data-icon="inline-start" />
+														) : (
+															<Undo2Icon data-icon="inline-start" />
+														)}
+														Discard
+													</Button>
+												)}
+											</li>
+										)
+									})}
+								</ul>
+							</section>
+						))}
+						<Hint>{HINT}</Hint>
+						<FormError>{error}</FormError>
+					</div>
+					<SheetFooter className="flex-row justify-end">
+						{discardable.length > 0 && (
+							<Button variant="ghost" disabled={!!busy} onClick={discardAll}>
+								Discard all
+							</Button>
+						)}
+						<Button
+							disabled={units.length === 0}
+							onClick={() => {
+								setReview(false)
+								setDeploy(true)
+							}}
+						>
+							<RocketIcon data-icon="inline-start" />
+							Deploy
+						</Button>
+					</SheetFooter>
+				</SheetContent>
+			</Sheet>
+
+			<DeployDialog open={deploy} onOpenChange={setDeploy} units={units} staged={rows} />
+		</>
+	)
 }

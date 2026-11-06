@@ -1,0 +1,133 @@
+// Settings, Integrations: Cloudflare with its test result, registry logins,
+// the app domain, and the note for people who cannot manage them.
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it } from 'vitest'
+import { apiError, ME, mockApi, type Reply, renderAt } from '@/test/app'
+
+afterEach(() => localStorage.clear())
+
+const W = '/api/v1/workspaces/w1'
+const as = (role: string) => ({ ...ME, workspaces: [{ ...ME.workspaces[0], role }] })
+const CF = {
+	id: 'i1',
+	kind: 'cloudflare',
+	name: 'Cloudflare',
+	meta: { domains: 'example.com, shop.example', zones: '[]' },
+	createdAt: '2026-11-01T10:00:00Z',
+	lastCheckAt: '2026-11-01T10:00:00Z',
+}
+const REG = {
+	id: 'i2',
+	kind: 'registry',
+	name: 'ghcr.io',
+	meta: { server: 'ghcr.io', username: 'acme-bot' },
+	createdAt: '2026-11-01T10:00:00Z',
+	lastCheckAt: '2026-11-01T10:00:00Z',
+}
+
+function api(
+	role: string,
+	list: () => object[],
+	extra: Record<string, Reply | ((b: unknown) => Reply)> = {},
+) {
+	return mockApi({
+		'GET /api/v1/setup/status': { body: { needed: false } },
+		'GET /api/v1/me': { body: as(role) },
+		[`GET ${W}/integrations`]: () => ({ body: { integrations: list() } }),
+		...extra,
+	})
+}
+
+describe('integrations', () => {
+	it('developers see a short note and no controls', async () => {
+		api('developer', () => [])
+		renderAt('/w/w1/settings?tab=integrations')
+		expect(await screen.findByText('Only owners and admins manage integrations')).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Connect Cloudflare' })).not.toBeInTheDocument()
+	})
+
+	it('shows empty states and Cloudflare refusing a token', async () => {
+		const msg = 'Cloudflare does not accept this token. Check that it was copied whole and has not expired.'
+		api('admin', () => [], { [`POST ${W}/integrations/cloudflare`]: apiError(422, 'invalid', msg) })
+		renderAt('/w/w1/settings?tab=integrations')
+		expect(await screen.findByText('No registry logins')).toBeInTheDocument()
+		expect(screen.getByText('Not connected')).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Connect Cloudflare' }))
+		const dialog = await screen.findByRole('dialog')
+		await userEvent.type(within(dialog).getByLabelText('API token'), 'bad-token')
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Test and connect' }))
+		expect(await within(dialog).findByText(msg)).toBeInTheDocument()
+	})
+
+	it('connects Cloudflare and lists the domains it covers', async () => {
+		let list: object[] = []
+		const calls = api('admin', () => list, {
+			[`POST ${W}/integrations/cloudflare`]: () => {
+				list = [CF]
+				return { body: { id: 'i1', domains: ['example.com', 'shop.example'] } }
+			},
+		})
+		renderAt('/w/w1/settings?tab=integrations')
+		await userEvent.click(await screen.findByRole('button', { name: 'Connect Cloudflare' }))
+		const dialog = await screen.findByRole('dialog')
+		await userEvent.type(within(dialog).getByLabelText('API token'), 'cf-token-value')
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Test and connect' }))
+		expect(await screen.findByText('shop.example')).toBeInTheDocument()
+		expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ token: 'cf-token-value' })
+		expect(screen.queryByText('cf-token-value')).not.toBeInTheDocument()
+	})
+
+	it('adds a registry login with a test image, and removes one', async () => {
+		let list: object[] = [REG]
+		const calls = api('owner', () => list, {
+			[`POST ${W}/integrations/registries`]: { body: { id: 'i3' } },
+			[`DELETE ${W}/integrations/i2`]: () => {
+				list = []
+				return { body: { ok: true } }
+			},
+		})
+		renderAt('/w/w1/settings?tab=integrations')
+		const row = (await screen.findByText('acme-bot')).closest('tr') as HTMLElement
+		await userEvent.click(screen.getByRole('button', { name: 'Add registry login' }))
+		const dialog = await screen.findByRole('dialog')
+		await userEvent.type(within(dialog).getByLabelText('Registry'), 'registry.gitlab.com')
+		await userEvent.type(within(dialog).getByLabelText('Username'), 'deployer')
+		await userEvent.type(within(dialog).getByLabelText('Token or password'), 'glpat-x')
+		await userEvent.type(
+			within(dialog).getByLabelText('Test image (optional)'),
+			'registry.gitlab.com/acme/app:1',
+		)
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Test and save' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.path.endsWith('/registries'))?.body).toEqual({
+				server: 'registry.gitlab.com',
+				username: 'deployer',
+				token: 'glpat-x',
+				testImage: 'registry.gitlab.com/acme/app:1',
+			}),
+		)
+		await userEvent.click(within(row).getByRole('button', { name: 'Remove the login for ghcr.io' }))
+		await userEvent.click(
+			within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove login' }),
+		)
+		expect(await screen.findByText('No registry logins')).toBeInTheDocument()
+	})
+
+	it('the app domain needs Cloudflare', async () => {
+		api('admin', () => [])
+		renderAt('/w/w1/settings?tab=integrations')
+		expect(await screen.findByText(/Connect Cloudflare first/)).toBeInTheDocument()
+		expect(screen.queryByLabelText('App domain')).not.toBeInTheDocument()
+	})
+
+	it('sets the app domain', async () => {
+		const calls = api('admin', () => [CF], { [`PUT ${W}/app-domain`]: { body: { ok: true } } })
+		renderAt('/w/w1/settings?tab=integrations')
+		await userEvent.type(await screen.findByLabelText('App domain'), 'apps.example.com')
+		await userEvent.click(screen.getByRole('button', { name: 'Use this domain' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ domain: 'apps.example.com' }),
+		)
+	})
+})

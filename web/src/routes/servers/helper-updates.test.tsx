@@ -1,0 +1,130 @@
+// Helper updates on Servers: instance admins only, paused and stopped states,
+// Pause and Resume; and the software versions on a server's page.
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it } from 'vitest'
+import { apiError, ME, mockApi, type Reply, renderAt } from '@/test/app'
+
+afterEach(() => localStorage.clear())
+
+const SERVER = {
+	id: 's1',
+	name: 'web-01',
+	hostname: 'web-01.example',
+	os: 'Ubuntu',
+	osVersion: '24.04',
+	arch: 'amd64',
+	agentVersion: '0.4.1',
+	dockerVersion: '28.1.1',
+	caddyVersion: 'v2.10.0',
+	cpuCount: 2,
+	memTotalBytes: 4e9,
+	diskTotalBytes: 80e9,
+	lastSeenAt: new Date().toISOString(),
+	createdAt: '2026-11-01T10:00:00Z',
+	status: 'online',
+	statusSentence: 'Online.',
+	latest: null,
+}
+const STATUS = { target: '0.5.0', updated: 3, total: 9, waiting: 1, stopped: false, paused: false }
+
+function api(
+	admin: boolean,
+	status: () => Reply,
+	extra: Record<string, Reply | ((b: unknown) => Reply)> = {},
+) {
+	return mockApi({
+		'GET /api/v1/setup/status': { body: { needed: false } },
+		'GET /api/v1/me': { body: { ...ME, user: { ...ME.user, instanceAdmin: admin } } },
+		'GET /api/v1/workspaces/w1/servers': { body: { servers: [SERVER] } },
+		'GET /api/v1/admin/helper-updates': status,
+		...extra,
+	})
+}
+
+describe('helper updates', () => {
+	it('shows the stages and pauses', async () => {
+		const calls = api(true, () => ({ body: STATUS }), {
+			'POST /api/v1/admin/helper-updates/pause': { body: { ok: true } },
+		})
+		renderAt('/w/w1/servers')
+		const card = await screen.findByRole('region', { name: 'Helper updates' })
+		expect(
+			await within(card).findByText(
+				'Updating in stages: one server first, then up to a quarter at a time. 3 of 9 servers updated.',
+			),
+		).toBeInTheDocument()
+		await userEvent.click(within(card).getByRole('button', { name: 'Pause' }))
+		await waitFor(() => expect(calls.some((c) => c.path.endsWith('/pause'))).toBe(true))
+	})
+
+	it('helper updates shows paused and resumes', async () => {
+		let paused = true
+		const calls = api(true, () => ({ body: { ...STATUS, paused } }), {
+			'POST /api/v1/admin/helper-updates/resume': () => {
+				paused = false
+				return { body: { ok: true } }
+			},
+		})
+		renderAt('/w/w1/servers')
+		const card = await screen.findByRole('region', { name: 'Helper updates' })
+		expect(await within(card).findByText('Paused')).toBeInTheDocument()
+		expect(
+			within(card).getByText('Paused. Servers keep running their current helper until you resume.'),
+		).toBeInTheDocument()
+		await userEvent.click(within(card).getByRole('button', { name: 'Resume' }))
+		expect(await within(card).findByText('Updating')).toBeInTheDocument()
+		expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/resume'))).toBe(true)
+	})
+
+	it('shows why it stopped', async () => {
+		api(true, () => ({
+			body: {
+				...STATUS,
+				stopped: true,
+				reason: 'a server could not update: the download does not match its checksum',
+			},
+		}))
+		renderAt('/w/w1/servers')
+		const card = await screen.findByRole('region', { name: 'Helper updates' })
+		expect(
+			await within(card).findByText(
+				'Stopped: a server could not update: the download does not match its checksum. Resume when fixed.',
+			),
+		).toBeInTheDocument()
+		expect(within(card).getByRole('button', { name: 'Resume' })).toBeInTheDocument()
+	})
+
+	it('is not shown to people who are not instance admins', async () => {
+		const calls = api(false, () => ({ body: STATUS }))
+		renderAt('/w/w1/servers')
+		await screen.findByRole('link', { name: 'web-01' })
+		expect(screen.queryByRole('region', { name: 'Helper updates' })).not.toBeInTheDocument()
+		expect(calls.some((c) => c.path === '/api/v1/admin/helper-updates')).toBe(false)
+	})
+
+	it('is not shown when updates are not set up', async () => {
+		api(true, () => apiError(404, 'not_found', 'Not found.'))
+		renderAt('/w/w1/servers')
+		await screen.findByRole('link', { name: 'web-01' })
+		await waitFor(() =>
+			expect(screen.queryByRole('region', { name: 'Helper updates' })).not.toBeInTheDocument(),
+		)
+	})
+})
+
+describe('server software', () => {
+	it('shows the helper, Docker and web proxy versions', async () => {
+		api(false, () => ({ body: STATUS }), {
+			'GET /api/v1/workspaces/w1/servers/s1': { body: SERVER },
+			'GET /api/v1/workspaces/w1/servers/s1/metrics?range=24h': {
+				body: { range: '24h', stepSeconds: 60, times: [], cpuPct: [], memPct: [], diskPct: [] },
+			},
+		})
+		renderAt('/w/w1/servers/s1')
+		const panel = await screen.findByRole('region', { name: 'What runs here' })
+		expect(within(panel).getByText('28.1.1')).toBeInTheDocument()
+		expect(within(panel).getByText('v2.10.0')).toBeInTheDocument()
+		expect(within(panel).getByText('v0.4.1')).toBeInTheDocument()
+	})
+})

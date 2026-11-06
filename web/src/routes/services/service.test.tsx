@@ -1,0 +1,337 @@
+// Tests for the service page (Task 25): roles hide what they cannot use,
+// secrets show only "set", the staged bar counts and discards, deploys show
+// pre-deploy problems first, and the trigger log says why a deploy was ignored.
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it } from 'vitest'
+import type { Role } from '@/api/types'
+import { ME, mockApi, type Reply, renderAt } from '@/test/app'
+
+afterEach(() => localStorage.clear())
+
+const W = '/api/v1/workspaces/w1'
+
+const settings = {
+	port: 8080,
+	health: { kind: 'http', path: '/health', port: 8080, timeout: '5m0s' },
+	replicas: 2,
+	stopGrace: '30s',
+	requiredVars: ['STRIPE_SECRET_KEY'],
+}
+
+const service = {
+	id: 's1',
+	name: 'booking-api',
+	kind: 'app',
+	status: 'running',
+	image: 'ghcr.io/hp/booking-api',
+	tag: 'v2.3.1',
+	groupId: null,
+	environmentId: 'e1',
+	projectId: 'p1',
+	settings,
+	liveSettings: { ...settings, replicas: 1 },
+	createdAt: '2026-11-01T10:00:00Z',
+}
+
+const projects = [
+	{
+		id: 'p1',
+		name: 'portal',
+		createdAt: '2026-11-01T10:00:00Z',
+		environments: [
+			{
+				id: 'e1',
+				name: 'production',
+				serverId: 'sv1',
+				serverName: 'edge-01',
+				services: [
+					{
+						id: 's1',
+						name: 'booking-api',
+						kind: 'app',
+						status: 'running',
+						image: service.image,
+						tag: service.tag,
+						groupId: null,
+					},
+				],
+			},
+			{ id: 'e2', name: 'staging', serverId: 'sv1', serverName: 'edge-01', services: [] },
+		],
+	},
+]
+
+const deployment = {
+	id: 'd1',
+	trigger: 'dashboard',
+	tag: 'v2.3.1',
+	status: 'succeeded',
+	failedStep: null,
+	reason: null,
+	startedBy: 'ada@example.com',
+	createdAt: '2026-11-05T10:00:00Z',
+	startedAt: '2026-11-05T10:00:01Z',
+	finishedAt: '2026-11-05T10:01:00Z',
+}
+
+const STAGED = [
+	{
+		id: 'settings:s1:replicas',
+		kind: 'settings',
+		serviceId: 's1',
+		serviceName: 'booking-api',
+		target: 'replicas',
+		change: 'changed',
+		before: '1',
+		after: '2',
+	},
+	{
+		id: 'v1',
+		kind: 'variable',
+		serviceId: 's1',
+		serviceName: 'booking-api',
+		target: 'STRIPE_SECRET_KEY',
+		change: 'changed',
+		secret: true,
+	},
+]
+
+/** The API for a signed-in person with role in w1, looking at booking-api. */
+function api(role: Role, extra: Record<string, Reply | ((b: unknown) => Reply)> = {}) {
+	return mockApi({
+		'GET /api/v1/setup/status': { body: { needed: false } },
+		'GET /api/v1/me': { body: { user: ME.user, workspaces: [{ id: 'w1', name: 'Harbour & Pine', role }] } },
+		[`GET ${W}/projects`]: { body: { projects } },
+		[`GET ${W}/services/s1`]: { body: service },
+		[`GET ${W}/environments/e1/staged`]: { body: { changes: STAGED } },
+		[`GET ${W}/services/s1/deployments`]: { body: { deployments: [deployment] } },
+		[`GET ${W}/services/s1/triggers`]: { body: { triggers: [] } },
+		[`GET ${W}/services/s1/addresses`]: { body: { addresses: [] } },
+		[`GET ${W}/services/s1/variables`]: { body: { variables: [] } },
+		[`GET ${W}/environments/e1/variables`]: { body: { variables: [] } },
+		...extra,
+	})
+}
+
+describe('service page', () => {
+	it('viewer sees no deploy or settings controls and no logs', async () => {
+		api('viewer')
+		renderAt('/w/w1/services/s1')
+		expect(await screen.findByRole('heading', { name: /booking-api/ })).toBeInTheDocument()
+		expect(await screen.findByText('Recent deployments')).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Deploy' })).not.toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'More deploy actions' })).not.toBeInTheDocument()
+		expect(screen.queryByRole('tab', { name: /Logs/ })).not.toBeInTheDocument()
+		expect(screen.queryByRole('tab', { name: /Settings/ })).not.toBeInTheDocument()
+		expect(screen.queryByText(/not deployed yet/)).not.toBeInTheDocument()
+		expect(screen.queryByText('Latest log lines')).not.toBeInTheDocument()
+	})
+
+	it('viewer opening the logs address is told why there are none', async () => {
+		api('viewer')
+		renderAt('/w/w1/services/s1?tab=logs')
+		expect(await screen.findByText("Viewers cannot read an app's output")).toBeInTheDocument()
+		expect(screen.queryByRole('log')).not.toBeInTheDocument()
+	})
+
+	it('secret variable shows set, never its value', async () => {
+		const calls = api('admin', {
+			[`GET ${W}/services/s1/variables`]: {
+				body: {
+					variables: [
+						{ name: 'STRIPE_SECRET_KEY', source: 'service', secret: true },
+						{ name: 'APP_ENV', source: 'environment', value: 'production' },
+						{ name: 'DATABASE_URL', source: 'automatic', secret: true },
+					],
+				},
+			},
+			[`GET ${W}/environments/e1/variables`]: {
+				body: {
+					variables: [
+						{ id: 'v1', name: 'STRIPE_SECRET_KEY', serviceId: 's1', secret: true, set: true, version: 2 },
+						{
+							id: 'v2',
+							name: 'APP_ENV',
+							serviceId: null,
+							secret: false,
+							set: true,
+							value: 'production',
+							version: 1,
+						},
+					],
+				},
+			},
+			[`POST ${W}/variables/v1/reveal`]: { body: { value: 'sk_live_51abc' } },
+		})
+		renderAt('/w/w1/services/s1?tab=settings')
+		const row = (await screen.findByText('STRIPE_SECRET_KEY', { selector: 'td *' })).closest(
+			'tr',
+		) as HTMLElement
+		expect(within(row).getByText('set')).toBeInTheDocument()
+		expect(within(row).getByText('Service')).toBeInTheDocument()
+		const shared = screen.getByText('APP_ENV', { selector: 'td *' }).closest('tr') as HTMLElement
+		expect(within(shared).getByText('production')).toBeInTheDocument()
+		expect(within(shared).getByText('Environment, shared')).toBeInTheDocument()
+		expect(screen.queryByText('sk_live_51abc')).not.toBeInTheDocument()
+
+		await userEvent.click(within(row).getByRole('button', { name: 'Reveal STRIPE_SECRET_KEY' }))
+		expect(await screen.findByText('sk_live_51abc')).toBeInTheDocument()
+		expect(calls.some((c) => c.method === 'POST' && c.path === `${W}/variables/v1/reveal`)).toBe(true)
+	})
+
+	it('developer cannot reveal a secret', async () => {
+		api('developer', {
+			[`GET ${W}/services/s1/variables`]: {
+				body: { variables: [{ name: 'STRIPE_SECRET_KEY', source: 'service', secret: true }] },
+			},
+			[`GET ${W}/environments/e1/variables`]: {
+				body: {
+					variables: [
+						{ id: 'v1', name: 'STRIPE_SECRET_KEY', serviceId: 's1', secret: true, set: true, version: 2 },
+					],
+				},
+			},
+		})
+		renderAt('/w/w1/services/s1?tab=settings')
+		const row = (await screen.findByText('STRIPE_SECRET_KEY', { selector: 'td *' })).closest(
+			'tr',
+		) as HTMLElement
+		expect(within(row).getByText('set')).toBeInTheDocument()
+		expect(within(row).queryByRole('button', { name: /Reveal/ })).not.toBeInTheDocument()
+	})
+
+	it('staged bar counts and discards', async () => {
+		let staged = [...STAGED]
+		const calls = api('developer', {
+			[`GET ${W}/environments/e1/staged`]: () => ({ body: { changes: staged } }),
+			[`POST ${W}/environments/e1/staged/discard`]: (b) => {
+				const ids = (b as { ids?: string[] }).ids
+				staged = ids ? staged.filter((c) => !ids.includes(c.id)) : []
+				return { body: { discarded: 1, pending: staged.length } }
+			},
+		})
+		renderAt('/w/w1/services/s1')
+		expect(await screen.findByText('2 changes not deployed yet')).toBeInTheDocument()
+
+		await userEvent.click(screen.getByRole('button', { name: 'Review' }))
+		const sheet = await screen.findByRole('dialog')
+		expect(within(sheet).getByText('replicas')).toBeInTheDocument()
+		expect(within(sheet).getByText('set, changed')).toBeInTheDocument()
+		await userEvent.click(within(sheet).getByRole('button', { name: 'Discard replicas' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.path === `${W}/environments/e1/staged/discard`)?.body).toEqual({
+				ids: ['settings:s1:replicas'],
+			}),
+		)
+		expect(await screen.findAllByText('1 change not deployed yet')).not.toHaveLength(0)
+		await userEvent.keyboard('{Escape}')
+
+		await userEvent.click(await screen.findByRole('button', { name: 'Discard all' }))
+		await waitFor(() => expect(screen.queryByText(/not deployed yet/)).not.toBeInTheDocument())
+		const discards = calls.filter((c) => c.path === `${W}/environments/e1/staged/discard`)
+		expect(discards).toHaveLength(2)
+		expect(discards[1].body).toEqual({ ids: ['v1'] })
+	})
+
+	it('deploy shows pre-deploy problems before confirming', async () => {
+		const calls = api('developer', {
+			[`GET ${W}/services/s1/deploy-check`]: {
+				body: {
+					problems: [
+						{
+							what: 'booking-api is missing STRIPE_SECRET_KEY',
+							matters: 'The app reads it when it starts; without it, it usually fails to start.',
+							todo: "Set it in booking-api's variables, then deploy again.",
+						},
+						{
+							what: 'shop.example.com does not point to this server yet',
+							matters: 'Visitors using that address do not reach it.',
+							todo: 'Add an A record pointing to 203.0.113.9.',
+							warning: true,
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w/w1/services/s1')
+		await userEvent.click(await screen.findByRole('button', { name: 'Deploy' }))
+		const dialog = await screen.findByRole('dialog')
+		expect(await within(dialog).findByText('booking-api is missing STRIPE_SECRET_KEY')).toBeInTheDocument()
+		expect(within(dialog).getByText(/without it, it usually fails to start/)).toBeInTheDocument()
+		expect(
+			within(dialog).getByText("Set it in booking-api's variables, then deploy again."),
+		).toBeInTheDocument()
+		expect(within(dialog).getByText('Blocks the deploy')).toBeInTheDocument()
+		expect(within(dialog).getByText('Warning')).toBeInTheDocument()
+		expect(within(dialog).getByRole('button', { name: 'Deploy now' })).toBeDisabled()
+		expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/deploy'))).toBe(false)
+	})
+
+	it('deploy goes ahead when there are only warnings', async () => {
+		const calls = api('developer', {
+			[`GET ${W}/services/s1/deploy-check`]: {
+				body: { problems: [{ what: 'Weak health check', matters: 'm', todo: 't', warning: true }] },
+			},
+			[`POST ${W}/services/s1/deploy`]: { body: { deploymentId: 'd2' } },
+		})
+		renderAt('/w/w1/services/s1')
+		await userEvent.click(await screen.findByRole('button', { name: 'Deploy' }))
+		const dialog = await screen.findByRole('dialog')
+		await within(dialog).findByText('Weak health check')
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Deploy now' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'POST' && c.path === `${W}/services/s1/deploy`)?.body).toEqual(
+				{},
+			),
+		)
+	})
+
+	it('trigger log shows why a deploy was ignored', async () => {
+		api('developer', {
+			[`GET ${W}/services/s1/triggers`]: {
+				body: {
+					triggers: [
+						{
+							id: 't1',
+							groupId: null,
+							serviceId: 's1',
+							at: '2026-11-06T09:00:00Z',
+							source: 'registry',
+							outcome: 'ignored',
+							reason: 'v3.0.0 does not match the pattern v2.*',
+							deploymentId: null,
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w/w1/services/s1?tab=deployments')
+		expect(await screen.findByText('Trigger log')).toBeInTheDocument()
+		const row = (await screen.findByText('v3.0.0 does not match the pattern v2.*')).closest(
+			'tr',
+		) as HTMLElement
+		expect(within(row).getByText('Ignored')).toBeInTheDocument()
+		expect(within(row).getByText('Registry')).toBeInTheDocument()
+	})
+	it('deploy behaviour starts from the group saved values', async () => {
+		api('admin', {
+			[`GET ${W}/services/s1`]: {
+				body: {
+					...service,
+					groupId: 'g1',
+					group: {
+						id: 'g1',
+						name: 'booking',
+						releaseCommand: ['php', 'artisan', 'migrate', '--force'],
+						watchPattern: 'v2.*',
+						watchEvery: '5m0s',
+					},
+				},
+			},
+		})
+		renderAt('/w/w1/services/s1?tab=settings')
+		expect(await screen.findByDisplayValue('php artisan migrate --force')).toBeInTheDocument()
+		expect(screen.getByDisplayValue('v2.*')).toBeInTheDocument()
+	})
+})

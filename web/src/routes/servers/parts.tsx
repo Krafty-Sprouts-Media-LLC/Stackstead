@@ -3,7 +3,7 @@
 import { CircleHelpIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { ServerStatus as Conn, Server } from '@/api/types'
-import { Meter, MeterCell, Status, type Tone } from '@/components/kit'
+import { Meter, MeterCell, Panel, Status, type Tone } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { ago, gb, pct } from '@/lib/format'
@@ -77,6 +77,63 @@ export function UsageCell({
 /** The helper version for display: "v0.4.1", or a build name such as "dev" as is. */
 export function version(v: string): string {
 	return /^\d/.test(v) ? `v${v}` : v
+}
+
+/** The software versions a server's helper reports (internal/api server_handlers.go). */
+export type Software = { dockerVersion?: string; caddyVersion?: string }
+
+/**
+ * What runs on a server: the helper, Docker Engine and the web proxy, with
+ * the versions its helper last reported.
+ */
+export function WhatRunsHere({ s }: { s: Server & Software }) {
+	if (s.status === 'waiting')
+		return (
+			<section aria-label="What runs here" className="mt-5">
+				<Panel title="What runs here">
+					<p className="text-[13px] text-muted-foreground">
+						Versions appear once the helper connects: the helper itself, Docker Engine and the web proxy.
+					</p>
+				</Panel>
+			</section>
+		)
+	const last = s.status === 'offline' ? ' (last reported)' : ''
+	const rows: [string, string | undefined, string?][] = [
+		[
+			'Stackstead helper',
+			s.agentVersion && version(s.agentVersion),
+			'Connects out to the control server and does the work on this machine.',
+		],
+		['Docker Engine', s.dockerVersion],
+		['Web proxy', s.caddyVersion, 'Serves your addresses and gets their HTTPS certificates.'],
+	]
+	return (
+		<section aria-label="What runs here" className="mt-5">
+			<Panel
+				title="What runs here"
+				hint="Stackstead installs and keeps these up to date. Apps and databases are yours."
+			>
+				<dl className="divide-y text-[13px]">
+					{rows.map(([label, v, help]) => (
+						<div key={label} className="grid gap-1 py-2 sm:grid-cols-[200px_1fr] sm:gap-4">
+							<dt className="font-medium">{label}</dt>
+							<dd>
+								{v ? (
+									<>
+										<span className="font-mono">{v}</span>
+										{last}
+									</>
+								) : (
+									<span className="text-muted-foreground">Not reported yet</span>
+								)}
+								{help && <span className="block text-[12px] text-muted-foreground">{help}</span>}
+							</dd>
+						</div>
+					))}
+				</dl>
+			</Panel>
+		</section>
+	)
 }
 
 /** A load average with two decimals. */

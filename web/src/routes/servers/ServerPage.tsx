@@ -28,7 +28,7 @@ import { ago, chartTime, gb, pct, rate, when } from '@/lib/format'
 import { Icon } from '@/lib/icons'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 import { AddServerDialog } from './AddServerDialog'
-import { BigIcon, ChartCard, CONN, load, size, UsageCard, usage, version } from './parts'
+import { BigIcon, ChartCard, CONN, load, size, UsageCard, usage, version, WhatRunsHere } from './parts'
 import { metricsQuery, serverQuery } from './queries'
 
 /** The server page's tabs. */
@@ -260,6 +260,7 @@ function Overview({ s, range }: { s: Server; range: MetricsRange }) {
 				error={m.error}
 				now={now}
 			/>
+			<WhatRunsHere s={s} />
 		</>
 	)
 }

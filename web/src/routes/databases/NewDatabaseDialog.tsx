@@ -1,11 +1,314 @@
-// New managed database in an environment.
-// Placeholder: the page itself lands in Task 26.
+// New managed database in an environment: PostgreSQL 16, 17 or 18 (optionally
+// with pgvector) or Redis 8, from internal/databases. It is created empty and
+// staged: it starts with the environment's next deploy. Owners and admins
+// only (database.create).
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
+import { useEffect, useId, useState } from 'react'
+import { toast } from 'sonner'
+import { projectsQuery } from '@/api/apps'
+import { api } from '@/api/client'
+import { FormError } from '@/auth/layout'
+import { Pick } from '@/components/confirm'
+import { Hint } from '@/components/kit'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { Spinner } from '@/components/ui/spinner'
+import { cn } from '@/lib/utils'
+import { atLeast, useCurrentWorkspace } from '@/workspace'
+import { type Engine, POSTGRES_VERSIONS } from './queries'
+
+const POLICIES = [
+	'noeviction',
+	'allkeys-lru',
+	'allkeys-lfu',
+	'allkeys-random',
+	'volatile-lru',
+	'volatile-lfu',
+	'volatile-random',
+	'volatile-ttl',
+]
+const PERSISTENCE: [string, string, string][] = [
+	['rdb', 'Snapshots (rdb)', 'Saved every few minutes.'],
+	['aof', 'Every write (aof)', 'Nothing is lost, a little slower.'],
+	['none', 'None', 'A restart empties it: a cache.'],
+]
+
+/** A row of radio choices, each with a visible label that is also its accessible name. */
+export function Choices({
+	label,
+	value,
+	onChange,
+	options,
+}: {
+	label: string
+	value: string
+	onChange: (v: string) => void
+	options: [value: string, label: string, help?: string][]
+}) {
+	const uid = useId()
+	return (
+		<RadioGroup
+			value={value}
+			onValueChange={(v) => onChange(String(v))}
+			aria-label={label}
+			className="flex flex-wrap gap-1.5"
+		>
+			{options.map(([v, l, help]) => (
+				<label
+					key={v}
+					htmlFor={`${uid}-${v}`}
+					className={cn(
+						'flex cursor-pointer items-start gap-2 rounded-md border px-2.5 py-1.5 text-[13px]',
+						value === v && 'border-foreground',
+					)}
+				>
+					<RadioGroupItem id={`${uid}-${v}`} value={v} aria-label={l} className="mt-0.5" />
+					<span>
+						<span className="font-medium">{l}</span>
+						{help && <span className="block text-[12px] text-muted-foreground">{help}</span>}
+					</span>
+				</label>
+			))}
+		</RadioGroup>
+	)
+}
 
 /** The new-database dialog; envId preselects the environment. */
-export function NewDatabaseDialog(_: {
+export function NewDatabaseDialog({
+	envId,
+	open,
+	onOpenChange,
+}: {
 	envId?: string
 	open: boolean
 	onOpenChange: (open: boolean) => void
 }) {
-	return null
+	const w = useCurrentWorkspace()
+	const qc = useQueryClient()
+	const navigate = useNavigate()
+	const projects = useQuery({ ...projectsQuery(w.id), enabled: open })
+	const envs = (projects.data ?? []).flatMap((p) =>
+		p.environments.map((e) => [e.id, `${p.name} / ${e.name}`] as [string, string]),
+	)
+	const [env, setEnv] = useState(envId ?? '')
+	const [name, setName] = useState('')
+	const [engine, setEngine] = useState<Engine>('postgres')
+	const [version, setVersion] = useState<string>('18')
+	const [vector, setVector] = useState(false)
+	const [policy, setPolicy] = useState('noeviction')
+	const [persistence, setPersistence] = useState('rdb')
+	const [maxMb, setMaxMb] = useState('')
+	const target = envId ?? (env || envs[0]?.[0] || '')
+
+	useEffect(() => {
+		if (!open) return
+		setEnv(envId ?? '')
+		setName('')
+		setEngine('postgres')
+		setVersion('18')
+		setVector(false)
+		setPolicy('noeviction')
+		setPersistence('rdb')
+		setMaxMb('')
+	}, [open, envId])
+
+	const create = useMutation({
+		mutationFn: () => {
+			const body =
+				engine === 'postgres'
+					? { name: name.trim(), engine, version, extensions: vector ? ['pgvector'] : [] }
+					: {
+							name: name.trim(),
+							engine,
+							version: '8',
+							redis: {
+								policy,
+								persistence,
+								...(Number(maxMb) > 0 ? { maxmemoryBytes: Math.round(Number(maxMb) * 1024 * 1024) } : {}),
+							},
+						}
+			return api<{ id: string }>(`/api/v1/workspaces/${w.id}/environments/${target}/databases`, {
+				method: 'POST',
+				body,
+			})
+		},
+		onSuccess: async (r) => {
+			await qc.invalidateQueries({ queryKey: ['projects', w.id] })
+			toast.success(`Created ${name.trim()}. It starts with the next deploy of its environment.`)
+			onOpenChange(false)
+			navigate({ to: '/w/$ws/databases/$id', params: { ws: w.id, id: r.id } })
+		},
+	})
+	const admin = atLeast(w.role, 'admin')
+	const memOk = maxMb === '' || Number(maxMb) > 0
+	const ok = admin && !!target && !!name.trim() && memOk
+
+	return (
+		<Dialog
+			open={open}
+			onOpenChange={(o) => {
+				if (!o) create.reset()
+				onOpenChange(o)
+			}}
+		>
+			<DialogContent className="sm:max-w-lg">
+				<DialogHeader>
+					<DialogTitle>New database</DialogTitle>
+					<DialogDescription>
+						A real, full database on the environment's server, reachable only by the apps in that environment.
+						It starts new and empty with the next deploy.
+					</DialogDescription>
+				</DialogHeader>
+				{!admin ? (
+					<p className="text-[13px] text-muted-foreground">
+						Only owners and admins can add databases. Ask one to add it, then link it to your app.
+					</p>
+				) : (
+					<form
+						className="grid gap-4 text-[13px]"
+						onSubmit={(e) => {
+							e.preventDefault()
+							if (ok) create.mutate()
+						}}
+					>
+						{!envId && (
+							<div className="grid gap-1.5">
+								<span className="font-medium">Project and environment</span>
+								{envs.length ? (
+									<Pick
+										label="Project and environment"
+										value={target}
+										onChange={setEnv}
+										options={envs}
+										className="w-full"
+									/>
+								) : (
+									<p className="text-muted-foreground">
+										{projects.isPending
+											? 'Loading projects.'
+											: 'There is no project yet. Create a project first: a database belongs to one of its environments.'}
+									</p>
+								)}
+							</div>
+						)}
+						<div className="grid gap-1.5">
+							<label htmlFor="db-name" className="font-medium">
+								Name
+							</label>
+							<Input
+								id="db-name"
+								value={name}
+								onChange={(e) => setName(e.target.value)}
+								placeholder={engine === 'redis' ? 'cache' : 'app-db'}
+								autoComplete="off"
+								className="font-mono"
+							/>
+							<Hint>
+								Apps in the environment reach it by this name. Lowercase letters, digits and hyphens.
+							</Hint>
+						</div>
+						<div className="grid gap-1.5">
+							<span className="font-medium">Engine</span>
+							<Choices
+								label="Engine"
+								value={engine}
+								onChange={(v) => {
+									setEngine(v as Engine)
+									setVersion(v === 'redis' ? '8' : '18')
+								}}
+								options={[
+									['postgres', 'PostgreSQL'],
+									['redis', 'Redis'],
+								]}
+							/>
+						</div>
+						{engine === 'postgres' ? (
+							<div className="flex flex-wrap items-end gap-4">
+								<div className="grid gap-1.5">
+									<span className="font-medium">Version</span>
+									<Choices
+										label="PostgreSQL version"
+										value={version}
+										onChange={setVersion}
+										options={POSTGRES_VERSIONS.map((v) => [v, v])}
+									/>
+								</div>
+								<label htmlFor="db-pgvector" className="flex items-center gap-2 pb-2">
+									<Checkbox
+										id="db-pgvector"
+										checked={vector}
+										onCheckedChange={(on) => setVector(!!on)}
+										aria-label="With pgvector"
+									/>
+									With pgvector
+								</label>
+							</div>
+						) : (
+							<>
+								<p>
+									<span className="font-medium">Version</span> Redis 8
+								</p>
+								<div className="grid gap-1.5">
+									<span className="font-medium">Persistence</span>
+									<Choices
+										label="Persistence"
+										value={persistence}
+										onChange={setPersistence}
+										options={PERSISTENCE}
+									/>
+								</div>
+								<div className="flex flex-wrap gap-4">
+									<div className="grid gap-1.5">
+										<span className="font-medium">When memory is full</span>
+										<Pick
+											label="Eviction policy"
+											value={policy}
+											onChange={setPolicy}
+											options={POLICIES.map((p) => [p, p])}
+											className="w-44"
+										/>
+									</div>
+									<div className="grid gap-1.5">
+										<label htmlFor="db-maxmem" className="font-medium">
+											Memory limit (MB)
+										</label>
+										<Input
+											id="db-maxmem"
+											value={maxMb}
+											onChange={(e) => setMaxMb(e.target.value.replace(/[^\d]/g, ''))}
+											placeholder="No limit"
+											inputMode="numeric"
+											className="w-28"
+										/>
+									</div>
+								</div>
+								<Hint>noeviction is safest for data you need; allkeys-lru suits a cache.</Hint>
+							</>
+						)}
+						<FormError>{create.error?.message}</FormError>
+						<DialogFooter>
+							<Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+								Cancel
+							</Button>
+							<Button type="submit" disabled={!ok || create.isPending}>
+								{create.isPending && <Spinner data-icon="inline-start" />}
+								Create database
+							</Button>
+						</DialogFooter>
+					</form>
+				)}
+			</DialogContent>
+		</Dialog>
+	)
 }

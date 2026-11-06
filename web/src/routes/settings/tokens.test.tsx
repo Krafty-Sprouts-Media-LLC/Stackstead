@@ -1,0 +1,144 @@
+// Settings, API tokens: shown once, revoke with a confirmation, rotate only
+// your own, and the empty state.
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it } from 'vitest'
+import { ME, mockApi, type Reply, renderAt } from '@/test/app'
+
+afterEach(() => localStorage.clear())
+
+const W = '/api/v1/workspaces/w1'
+const as = (role: string) => ({ ...ME, workspaces: [{ ...ME.workspaces[0], role }] })
+const MINE = {
+	id: 't1',
+	userId: 'u1',
+	name: 'laptop',
+	scope: 'personal',
+	targetId: null,
+	expiresAt: null,
+	lastUsedAt: null,
+	createdAt: '2026-11-01T10:00:00Z',
+}
+const THEIRS = { ...MINE, id: 't2', userId: 'u2', name: 'github-actions', scope: 'deploy', targetId: 'a1' }
+const PROJECTS = {
+	body: {
+		projects: [
+			{
+				id: 'p1',
+				name: 'Shop',
+				createdAt: '2026-11-01T10:00:00Z',
+				environments: [
+					{
+						id: 'e1',
+						name: 'production',
+						serverId: 's1',
+						serverName: 'web-01',
+						services: [
+							{ id: 'a1', name: 'web', kind: 'app', status: 'running', image: 'x', tag: '1', groupId: null },
+						],
+					},
+				],
+			},
+		],
+	},
+}
+
+function api(
+	role: string,
+	tokens: () => object[],
+	extra: Record<string, Reply | ((b: unknown) => Reply)> = {},
+) {
+	return mockApi({
+		'GET /api/v1/setup/status': { body: { needed: false } },
+		'GET /api/v1/me': { body: as(role) },
+		[`GET ${W}/tokens`]: () => ({ body: { tokens: tokens() } }),
+		[`GET ${W}/projects`]: PROJECTS,
+		...extra,
+	})
+}
+
+describe('API tokens', () => {
+	it('token shown once', async () => {
+		let list: object[] = []
+		const calls = api('developer', () => list, {
+			[`POST ${W}/tokens`]: () => {
+				list = [MINE]
+				return {
+					body: { id: 't1', name: 'laptop', scope: 'personal', token: 'ss_p_onceonlyvalue', expiresAt: null },
+				}
+			},
+		})
+		renderAt('/w/w1/settings?tab=tokens')
+		expect(await screen.findByText('No tokens yet')).toBeInTheDocument()
+		await userEvent.click(screen.getAllByRole('button', { name: 'New token' })[0])
+		const dialog = await screen.findByRole('dialog')
+		await userEvent.type(within(dialog).getByLabelText('Name'), 'laptop')
+		await userEvent.click(within(dialog).getByRole('radio', { name: /Never/ }))
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Create token' }))
+		expect(await screen.findByText('ss_p_onceonlyvalue')).toBeInTheDocument()
+		expect(screen.getByText('Copy it now: it is not shown again.')).toBeInTheDocument()
+		expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
+			name: 'laptop',
+			scope: 'personal',
+			expiresInDays: 0,
+		})
+		await userEvent.click(screen.getByRole('button', { name: 'Done' }))
+		await waitFor(() => expect(screen.queryByText('ss_p_onceonlyvalue')).not.toBeInTheDocument())
+		expect(await screen.findByText('laptop')).toBeInTheDocument()
+	})
+
+	it('a deploy token needs a target', async () => {
+		const calls = api('developer', () => [], {
+			[`POST ${W}/tokens`]: {
+				body: { id: 't3', name: 'ci', scope: 'deploy', token: 'ss_d_x', expiresAt: null },
+			},
+		})
+		renderAt('/w/w1/settings?tab=tokens')
+		await userEvent.click((await screen.findAllByRole('button', { name: 'New token' }))[0])
+		const dialog = await screen.findByRole('dialog')
+		await userEvent.click(within(dialog).getByRole('radio', { name: /Deploy/ }))
+		await userEvent.type(within(dialog).getByLabelText('Name'), 'ci')
+		await userEvent.click(within(dialog).getByRole('radio', { name: /web/ }))
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Create token' }))
+		await screen.findByText('ss_d_x')
+		expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
+			name: 'ci',
+			scope: 'deploy',
+			targetId: 'a1',
+			expiresInDays: 90,
+		})
+	})
+
+	it("rotate is offered only for the person's own tokens; revoke asks first", async () => {
+		let list = [MINE, THEIRS]
+		const calls = api('owner', () => list, {
+			[`DELETE ${W}/tokens/t2`]: () => {
+				list = [MINE]
+				return { body: { ok: true } }
+			},
+		})
+		renderAt('/w/w1/settings?tab=tokens')
+		const mine = (await screen.findByText('laptop')).closest('tr') as HTMLElement
+		const theirs = screen.getByText('github-actions').closest('tr') as HTMLElement
+		expect(within(mine).getByRole('button', { name: 'Rotate laptop' })).toBeInTheDocument()
+		expect(within(theirs).queryByRole('button', { name: /Rotate/ })).not.toBeInTheDocument()
+		expect(within(theirs).getByText('Can only deploy web')).toBeInTheDocument()
+		await userEvent.click(within(theirs).getByRole('button', { name: 'Revoke github-actions' }))
+		const confirm = await screen.findByRole('alertdialog')
+		await userEvent.click(within(confirm).getByRole('button', { name: 'Revoke token' }))
+		await waitFor(() => expect(screen.queryByText('github-actions')).not.toBeInTheDocument())
+		expect(calls.some((c) => c.method === 'DELETE' && c.path === `${W}/tokens/t2`)).toBe(true)
+	})
+
+	it('rotating shows the new token once', async () => {
+		api('developer', () => [MINE], {
+			[`POST ${W}/tokens/t1/rotate`]: { body: { id: 't1', token: 'ss_p_rotatedvalue' } },
+		})
+		renderAt('/w/w1/settings?tab=tokens')
+		await userEvent.click(await screen.findByRole('button', { name: 'Rotate laptop' }))
+		await userEvent.click(
+			within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Rotate token' }),
+		)
+		expect(await screen.findByText('ss_p_rotatedvalue')).toBeInTheDocument()
+	})
+})
