@@ -157,3 +157,19 @@ func (e *env) envOf(t *testing.T, c *http.Client, ws, svc string) string {
 	_, s := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/services/"+svc, nil)
 	return s["environmentId"].(string)
 }
+
+func TestIntegrationsAPI_RegistryLoginAndWatch(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	_, _, _, group := e.project(t, owner, ws)
+	base := "/api/v1/workspaces/" + ws
+	if code, out := e.do(owner, "POST", base+"/integrations/registries", map[string]any{"server": "ghcr.io", "username": "bot", "token": "ghp_hiddentoken"}); code != 200 {
+		t.Fatalf("add login = %d %v", code, out)
+	}
+	if raw := e.raw(owner, base+"/integrations"); strings.Contains(raw, "ghp_hiddentoken") || !strings.Contains(raw, `"server":"ghcr.io"`) {
+		t.Fatalf("list = %s", raw)
+	}
+	if code, out := e.do(owner, "PUT", base+"/groups/"+group+"/watch", map[string]any{"pattern": "v2.*"}); code != 422 {
+		t.Fatalf("watch without an image repository = %d %v, want 422", code, out)
+	}
+}

@@ -26,6 +26,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/install"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/pki"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/registry"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
@@ -117,7 +118,12 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	}
 	hub := fleet.NewHub(fd)
 	behind := sharedProxy(cfg, address)
-	engine, err = deploys.NewEngine(ctx, deploys.EngineDeps{Pool: pool, Box: box, Hub: hub, Logf: logf, Dashboard: behind.route})
+	engine, err = deploys.NewEngine(ctx, deploys.EngineDeps{Pool: pool, Box: box, Hub: hub, Logf: logf, Dashboard: behind.route,
+		Auth: func(ctx context.Context, q db.Querier, ws uuid.UUID, image string) (*proto.RegistryAuth, error) {
+			return registry.AuthFor(ctx, q, box, ws, image)
+		},
+		Checks: []deploys.Check{registry.ImageCheck(registry.Client{}, box)},
+	})
 	if err != nil {
 		return err
 	}
@@ -127,6 +133,8 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	if _, err := pool.Exec(ctx, `update servers set desired_revision = desired_revision + 1 where removed_at is null`); err != nil {
 		return err
 	}
+	watcher := &registry.Watcher{Pool: pool, Box: box, Deploy: engine.Deploy, Logf: logf}
+	go watcher.Run(runCtx)
 	obtain := web443.Obtain
 	if behind.on() {
 		obtain = func(ctx context.Context, host string) error { return behind.obtain(ctx, engine, host) }

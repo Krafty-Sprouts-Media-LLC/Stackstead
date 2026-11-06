@@ -1,0 +1,220 @@
+// Package registry reads image registries for the control server: whether an
+// image exists and is built for a server's platform (a pre-deploy check),
+// which tags a repository has, and what digest a tag points at (for watching
+// a tag such as latest). It never pulls images; helpers do that.
+package registry
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"path"
+	"slices"
+	"strings"
+
+	"github.com/google/go-containerregistry/pkg/authn"
+	"github.com/google/go-containerregistry/pkg/name"
+	v1 "github.com/google/go-containerregistry/pkg/v1"
+	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
+	"golang.org/x/mod/semver"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// Errors a registry check can end with.
+var (
+	ErrNotFound    = errors.New("image not found")
+	ErrPlatform    = errors.New("image not built for this platform")
+	ErrAuth        = errors.New("registry login refused")
+	ErrRateLimited = errors.New("the registry asked us to slow down")
+)
+
+// Problem is a registry error with a sentence for people; errors.Is
+// matches its kind (ErrNotFound, ErrPlatform, ErrAuth).
+type Problem struct {
+	Kind    error
+	Message string
+}
+
+func (p *Problem) Error() string { return p.Message }
+
+// Is reports whether target is the problem's kind.
+func (p *Problem) Is(target error) bool { return target == p.Kind }
+
+func problem(kind error, format string, args ...any) error {
+	return &Problem{Kind: kind, Message: fmt.Sprintf(format, args...)}
+}
+
+// Client talks to registries. Insecure allows plain HTTP (tests only).
+type Client struct {
+	Insecure bool
+}
+
+func (c Client) opts() []name.Option {
+	if c.Insecure {
+		return []name.Option{name.Insecure}
+	}
+	return nil
+}
+
+func remoteOpts(ctx context.Context, auth *proto.RegistryAuth) []remote.Option {
+	o := []remote.Option{remote.WithContext(ctx)}
+	if auth != nil {
+		o = append(o, remote.WithAuth(authn.FromConfig(authn.AuthConfig{Username: auth.Username, Password: auth.Password})))
+	}
+	return o
+}
+
+// ServerOf names an image's registry the way people write it: docker.io for
+// Docker Hub, otherwise the host (and port).
+func ServerOf(image string) string {
+	r, err := name.ParseReference(image)
+	if err != nil {
+		return ""
+	}
+	if s := r.Context().RegistryStr(); s != name.DefaultRegistry {
+		return s
+	}
+	return "docker.io"
+}
+
+// classify turns a registry error into one of ours, with a plain message.
+func classify(ref string, err error) error {
+	var te *transport.Error
+	if errors.As(err, &te) {
+		switch te.StatusCode {
+		case http.StatusNotFound:
+			return problem(ErrNotFound, "The image %s cannot be found. Check its name and tag.", ref)
+		case http.StatusUnauthorized, http.StatusForbidden:
+			return problem(ErrAuth, "%s refused to let Stackstead read %s. Add or fix the registry login in Settings, Integrations.", ServerOf(ref), ref)
+		case http.StatusTooManyRequests:
+			return ErrRateLimited
+		}
+		for _, d := range te.Errors {
+			if d.Code == transport.ManifestUnknownErrorCode || d.Code == transport.NameUnknownErrorCode {
+				return problem(ErrNotFound, "The image %s cannot be found. Check its name and tag.", ref)
+			}
+		}
+	}
+	return err
+}
+
+// Check says whether ref exists and is built for platform ("linux/amd64").
+func (c Client) Check(ctx context.Context, ref string, auth *proto.RegistryAuth, platform string) error {
+	r, err := name.ParseReference(ref, c.opts()...)
+	if err != nil {
+		return problem(ErrNotFound, "%q is not an image name.", ref)
+	}
+	desc, err := remote.Get(r, remoteOpts(ctx, auth)...)
+	if err != nil {
+		return classify(ref, err)
+	}
+	want, err := v1.ParsePlatform(platform)
+	if err != nil {
+		return err
+	}
+	var have []string
+	if desc.MediaType.IsIndex() {
+		idx, err := desc.ImageIndex()
+		if err != nil {
+			return err
+		}
+		m, err := idx.IndexManifest()
+		if err != nil {
+			return err
+		}
+		for _, d := range m.Manifests {
+			if d.Platform == nil || d.Platform.OS == "unknown" {
+				continue // attestations
+			}
+			if d.Platform.OS == want.OS && d.Platform.Architecture == want.Architecture {
+				return nil
+			}
+			have = append(have, d.Platform.Architecture)
+		}
+	} else {
+		img, err := desc.Image()
+		if err != nil {
+			return err
+		}
+		cf, err := img.ConfigFile()
+		if err != nil {
+			return err
+		}
+		if cf.OS == want.OS && cf.Architecture == want.Architecture {
+			return nil
+		}
+		have = append(have, cf.Architecture)
+	}
+	slices.Sort(have)
+	have = slices.Compact(have)
+	only := strings.Join(have, ", ")
+	if len(have) == 1 {
+		only += " only"
+	}
+	return problem(ErrPlatform, "The image %s is built for %s; this server is %s.", ref, only, want.Architecture)
+}
+
+// Tags lists a repository's tags.
+func (c Client) Tags(ctx context.Context, repo string, auth *proto.RegistryAuth) ([]string, error) {
+	r, err := name.NewRepository(repo, c.opts()...)
+	if err != nil {
+		return nil, problem(ErrNotFound, "%q is not a repository name.", repo)
+	}
+	tags, err := remote.List(r, remoteOpts(ctx, auth)...)
+	if err != nil {
+		return nil, classify(repo, err)
+	}
+	return tags, nil
+}
+
+// Digest returns what a tag points at now.
+func (c Client) Digest(ctx context.Context, ref string, auth *proto.RegistryAuth) (string, error) {
+	r, err := name.ParseReference(ref, c.opts()...)
+	if err != nil {
+		return "", problem(ErrNotFound, "%q is not an image name.", ref)
+	}
+	desc, err := remote.Head(r, remoteOpts(ctx, auth)...)
+	if err != nil {
+		return "", classify(ref, err)
+	}
+	return desc.Digest.String(), nil
+}
+
+func canonical(tag string) string {
+	v := tag
+	if !strings.HasPrefix(v, "v") {
+		v = "v" + v
+	}
+	if !semver.IsValid(v) {
+		return ""
+	}
+	return v
+}
+
+// PickNewer chooses, among tags matching pattern (a glob such as v* or v2.*),
+// the highest release version newer than live. Pre-releases are skipped.
+// ignored names the highest newer tag that does not match, for the trigger log.
+func PickNewer(tags []string, pattern, live string) (pick, ignored string) {
+	liveV := canonical(live)
+	var best, bestIgnored string
+	for _, t := range tags {
+		v := canonical(t)
+		if v == "" || semver.Prerelease(v) != "" {
+			continue
+		}
+		if liveV != "" && semver.Compare(v, liveV) <= 0 {
+			continue
+		}
+		if ok, _ := path.Match(pattern, t); ok {
+			if best == "" || semver.Compare(v, canonical(best)) > 0 {
+				best = t
+			}
+		} else if bestIgnored == "" || semver.Compare(v, canonical(bestIgnored)) > 0 {
+			bestIgnored = t
+		}
+	}
+	return best, bestIgnored
+}

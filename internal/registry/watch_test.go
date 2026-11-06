@@ -1,0 +1,185 @@
+// Tests for registry logins, image checks and watching, with the database
+// and an in-process registry; deploys go to a recording fake.
+package registry_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db/dbtest"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/integrations"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/registry"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+)
+
+type fixture struct {
+	pool  *pgxpool.Pool
+	box   *secrets.Box
+	reg   *actions.Registry
+	ws    uuid.UUID
+	group uuid.UUID
+	web   uuid.UUID
+	host  string
+
+	mu       sync.Mutex
+	deployed []deploys.Request
+}
+
+var admin = actions.Actor{Kind: actions.ActorPerson, Label: "a@example.com", Role: tenancy.RoleAdmin}
+
+func setup(t *testing.T) *fixture {
+	t.Helper()
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	box, _ := secrets.LoadOrCreateKey(filepath.Join(t.TempDir(), "k"))
+	ws, _ := tenancy.NewStore(pool).CreateWorkspace(ctx, pool, "W")
+	srv := uuid.Must(uuid.NewV7())
+	_, _ = pool.Exec(ctx, `insert into servers (id, workspace_id, name, arch) values ($1, $2, 'main-01', 'amd64')`, srv, ws.ID)
+	f := &fixture{pool: pool, box: box, reg: actions.NewRegistry(pool), ws: ws.ID, host: testRegistry(t)}
+	projects.RegisterActions(f.reg)
+	services.RegisterActions(f.reg)
+	integrations.RegisterActions(f.reg, box, registry.Client{Insecure: true})
+	owner := admin
+	owner.Role = tenancy.RoleOwner
+	p := f.must(t, owner, "project.create", map[string]any{"name": "Booking"})
+	e := f.must(t, owner, "environment.create", map[string]any{"projectId": p["id"], "name": "production", "serverId": srv})
+	f.web = f.must(t, admin, "service.create", map[string]any{"environmentId": e["id"], "name": "web", "image": f.host + "/org/app", "tag": "v2.3.1"})["id"].(uuid.UUID)
+	f.group = f.must(t, admin, "group.create", map[string]any{"environmentId": e["id"], "name": "booking", "imageRepo": f.host + "/org/app"})["id"].(uuid.UUID)
+	f.must(t, admin, "service.set_group", map[string]any{"serviceId": f.web, "groupId": f.group})
+	_, _ = pool.Exec(ctx, `update services set live_tag = 'v2.3.1', live_image = image, live_settings = settings where id = $1`, f.web)
+	return f
+}
+
+func (f *fixture) must(t *testing.T, a actions.Actor, name string, in any) map[string]any {
+	t.Helper()
+	raw, _ := json.Marshal(in)
+	out, err := f.reg.Execute(context.Background(), name, actions.Call{Actor: a, WorkspaceID: f.ws, Input: raw})
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	m, _ := out.(map[string]any)
+	return m
+}
+
+func (f *fixture) watcher() *registry.Watcher {
+	return &registry.Watcher{Pool: f.pool, Box: f.box, Client: registry.Client{Insecure: true},
+		Deploy: func(_ context.Context, req deploys.Request) (uuid.UUID, error) {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.deployed = append(f.deployed, req)
+			return uuid.Nil, nil // no deployment row exists in these tests
+		}}
+}
+
+func (f *fixture) lastTrigger(t *testing.T) deploys.TriggerEvent {
+	t.Helper()
+	list, err := deploys.Triggers(context.Background(), f.pool, f.ws, &f.group, nil, 1)
+	if err != nil || len(list) == 0 {
+		t.Fatalf("trigger log = %v %v", list, err)
+	}
+	return list[0]
+}
+
+func TestWatch_FixedTagDeploysOnDigestChange(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	push(t, f.host+"/org/app:latest", "linux/amd64")
+	f.must(t, admin, "group.set_watch", map[string]any{"groupId": f.group, "pattern": "latest"})
+	w := f.watcher()
+	w.CheckGroup(ctx, f.group) // the first check only notes what latest is now
+	if len(f.deployed) != 0 || f.lastTrigger(t).Outcome != deploys.OutcomeNothingNew {
+		t.Fatalf("first check deployed %v", f.deployed)
+	}
+	w.CheckGroup(ctx, f.group)
+	if len(f.deployed) != 0 {
+		t.Fatal("an unchanged latest was deployed")
+	}
+	push(t, f.host+"/org/app:latest", "linux/amd64")
+	w.CheckGroup(ctx, f.group)
+	if len(f.deployed) != 1 || !strings.HasPrefix(f.deployed[0].Tag, "latest@sha256:") || f.deployed[0].Trigger != deploys.TriggerRegistry || f.deployed[0].IncludeStaged {
+		t.Fatalf("after a new latest, deployed = %+v", f.deployed)
+	}
+	if e := f.lastTrigger(t); e.Outcome != deploys.OutcomeDeployed || e.Source != "registry" {
+		t.Fatalf("trigger = %+v", e)
+	}
+}
+
+func TestWatch_PatternPicksHighestNewer(t *testing.T) {
+	f := setup(t)
+	for _, tag := range []string{"v2.3.1", "v2.4.0", "v2.10.0", "v1.9.9"} {
+		push(t, f.host+"/org/app:"+tag, "linux/amd64")
+	}
+	f.must(t, admin, "group.set_watch", map[string]any{"groupId": f.group, "pattern": "v2.*"})
+	f.watcher().CheckGroup(context.Background(), f.group)
+	if len(f.deployed) != 1 || f.deployed[0].Tag != "v2.10.0" || *f.deployed[0].GroupID != f.group {
+		t.Fatalf("deployed = %+v", f.deployed)
+	}
+}
+
+func TestWatch_IgnoredReasonLogged(t *testing.T) {
+	f := setup(t)
+	push(t, f.host+"/org/app:v3.0.0", "linux/amd64")
+	f.must(t, admin, "group.set_watch", map[string]any{"groupId": f.group, "pattern": "v2.*"})
+	f.watcher().CheckGroup(context.Background(), f.group)
+	if e := f.lastTrigger(t); len(f.deployed) != 0 || e.Outcome != deploys.OutcomeIgnored || e.Reason != "ignored: tag v3.0.0 does not match v2.*" {
+		t.Fatalf("deployed %v, trigger %+v", f.deployed, e)
+	}
+}
+
+func TestRegistryCredential_SealedAndTested(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	push(t, f.host+"/org/private:v1", "linux/amd64")
+	out := f.must(t, admin, "integration.registry.add", map[string]any{"server": f.host, "username": "deploy-bot", "token": "ghp_secretvalue123", "testImage": f.host + "/org/private:v1"})
+	var sealed []byte
+	_ = f.pool.QueryRow(ctx, `select secret_sealed from integrations where id = $1`, out["id"]).Scan(&sealed)
+	if len(sealed) == 0 || bytes.Contains(sealed, []byte("ghp_secretvalue123")) {
+		t.Fatal("the registry token is not sealed")
+	}
+	auth, err := registry.AuthFor(ctx, f.pool, f.box, f.ws, f.host+"/org/app:v2")
+	if err != nil || auth == nil || auth.Username != "deploy-bot" || auth.Password != "ghp_secretvalue123" {
+		t.Fatalf("AuthFor = %+v %v", auth, err)
+	}
+	if auth, _ := registry.AuthFor(ctx, f.pool, f.box, f.ws, "nginx:1.27"); auth != nil {
+		t.Fatal("a login for another registry was used for Docker Hub")
+	}
+	raw, _ := json.Marshal(map[string]any{"server": f.host, "username": "x", "token": "y", "testImage": f.host + "/org/missing:v1"})
+	if _, err := f.reg.Execute(ctx, "integration.registry.add", actions.Call{Actor: admin, WorkspaceID: f.ws, Input: raw}); err == nil || !strings.Contains(err.Error(), "cannot be found") {
+		t.Fatalf("a test image that does not exist = %v", err)
+	}
+	list, _ := integrations.List(ctx, f.pool, f.ws)
+	if b, _ := json.Marshal(list); len(list) != 1 || bytes.Contains(b, []byte("ghp_")) {
+		t.Fatalf("list = %s", b)
+	}
+}
+
+func TestImageCheck_ProblemsForMissingAndWrongPlatform(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	push(t, f.host+"/org/app:v2", "linux/arm64")
+	check := registry.ImageCheck(registry.Client{Insecure: true}, f.box)
+	s, _ := services.Get(ctx, f.pool, admin, f.ws, f.web)
+	var server uuid.UUID
+	_ = f.pool.QueryRow(ctx, `select server_id from environments where id = $1`, s.EnvironmentID).Scan(&server)
+	probs := check(ctx, f.pool, deploys.Plan{Service: s, ServerID: server, Snapshot: deploys.ServiceSnapshot{Image: f.host + "/org/app", Tag: "v2"}})
+	if len(probs) != 1 || !strings.Contains(probs[0].What, "built for arm64 only; this server is amd64") || probs[0].ToDo == "" {
+		t.Fatalf("wrong platform = %+v", probs)
+	}
+	probs = check(ctx, f.pool, deploys.Plan{Service: s, ServerID: server, Snapshot: deploys.ServiceSnapshot{Image: f.host + "/org/app", Tag: "v9"}})
+	if len(probs) != 1 || !strings.Contains(probs[0].What, "cannot be found") {
+		t.Fatalf("missing tag = %+v", probs)
+	}
+}

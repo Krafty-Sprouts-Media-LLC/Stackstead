@@ -1,0 +1,131 @@
+// Tests for registry checks and watching, against an in-process registry.
+package registry_test
+
+import (
+	"context"
+	"errors"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/google/go-containerregistry/pkg/name"
+	ggcr "github.com/google/go-containerregistry/pkg/registry"
+	v1 "github.com/google/go-containerregistry/pkg/v1"
+	"github.com/google/go-containerregistry/pkg/v1/empty"
+	"github.com/google/go-containerregistry/pkg/v1/mutate"
+	"github.com/google/go-containerregistry/pkg/v1/random"
+	"github.com/google/go-containerregistry/pkg/v1/remote"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/registry"
+)
+
+// testRegistry is an empty registry on a local port; repo is host/org/app.
+func testRegistry(t *testing.T) (host string) {
+	t.Helper()
+	srv := httptest.NewServer(ggcr.New())
+	t.Cleanup(srv.Close)
+	return strings.TrimPrefix(srv.URL, "http://")
+}
+
+// push puts a random image built for platform at ref.
+func push(t *testing.T, ref, platform string) {
+	t.Helper()
+	img, err := random.Image(64, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cf, _ := img.ConfigFile()
+	p, _ := v1.ParsePlatform(platform)
+	cf.OS, cf.Architecture = p.OS, p.Architecture
+	img, _ = mutate.ConfigFile(img, cf)
+	r, _ := name.ParseReference(ref, name.Insecure)
+	if err := remote.Write(r, img); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// pushIndex puts a multi-platform image at ref.
+func pushIndex(t *testing.T, ref string, platforms ...string) {
+	t.Helper()
+	var idx v1.ImageIndex = empty.Index
+	for _, pl := range platforms {
+		img, _ := random.Image(64, 1)
+		p, _ := v1.ParsePlatform(pl)
+		idx = mutate.AppendManifests(idx, mutate.IndexAddendum{Add: img, Descriptor: v1.Descriptor{Platform: p}})
+	}
+	r, _ := name.ParseReference(ref, name.Insecure)
+	if err := remote.WriteIndex(r, idx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCheck_PlatformMismatchMessage(t *testing.T) {
+	host := testRegistry(t)
+	c := registry.Client{Insecure: true}
+	ctx := context.Background()
+	push(t, host+"/org/app:v2", "linux/amd64")
+	err := c.Check(ctx, host+"/org/app:v2", nil, "linux/arm64")
+	if !errors.Is(err, registry.ErrPlatform) || err.Error() != "The image "+host+"/org/app:v2 is built for amd64 only; this server is arm64." {
+		t.Fatalf("Check = %v", err)
+	}
+	if err := c.Check(ctx, host+"/org/app:v2", nil, "linux/amd64"); err != nil {
+		t.Fatalf("matching platform = %v", err)
+	}
+	pushIndex(t, host+"/org/multi:v1", "linux/amd64", "linux/arm64")
+	if err := c.Check(ctx, host+"/org/multi:v1", nil, "linux/arm64"); err != nil {
+		t.Fatalf("multi-platform image = %v", err)
+	}
+	if err := c.Check(ctx, host+"/org/app:nope", nil, "linux/amd64"); !errors.Is(err, registry.ErrNotFound) {
+		t.Fatalf("missing tag = %v, want not found", err)
+	}
+}
+
+func TestPickNewer(t *testing.T) {
+	tags := []string{"latest", "v1.9.0", "v2.0.0", "v2.3.1", "v2.10.0", "v3.0.0-rc.1", "v3.0.0", "nightly"}
+	for _, tc := range []struct {
+		pattern, live, want, ignored string
+	}{
+		{"v2.*", "v2.3.1", "v2.10.0", "v3.0.0"}, // highest matching, by version not by text
+		{"v*", "v2.10.0", "v3.0.0", ""},         // pre-releases are not picked
+		{"v2.*", "v2.10.0", "", "v3.0.0"},       // nothing newer that matches: the newer one is ignored
+		{"v1.*", "v1.9.0", "", "v3.0.0"},
+	} {
+		got, ignored := registry.PickNewer(tags, tc.pattern, tc.live)
+		if got != tc.want || ignored != tc.ignored {
+			t.Errorf("PickNewer(%s, live %s) = %q ignoring %q, want %q ignoring %q", tc.pattern, tc.live, got, ignored, tc.want, tc.ignored)
+		}
+	}
+}
+
+func TestTagsAndDigest(t *testing.T) {
+	host := testRegistry(t)
+	c := registry.Client{Insecure: true}
+	ctx := context.Background()
+	push(t, host+"/org/app:latest", "linux/amd64")
+	push(t, host+"/org/app:v1.0.0", "linux/amd64")
+	tags, err := c.Tags(ctx, host+"/org/app", nil)
+	if err != nil || len(tags) != 2 {
+		t.Fatalf("Tags = %v %v", tags, err)
+	}
+	d1, err := c.Digest(ctx, host+"/org/app:latest", nil)
+	if err != nil || !strings.HasPrefix(d1, "sha256:") {
+		t.Fatalf("Digest = %q %v", d1, err)
+	}
+	push(t, host+"/org/app:latest", "linux/amd64") // a new image under the same tag
+	if d2, _ := c.Digest(ctx, host+"/org/app:latest", nil); d2 == d1 {
+		t.Fatal("a re-pushed latest kept its digest")
+	}
+}
+
+func TestServerOf(t *testing.T) {
+	for in, want := range map[string]string{
+		"nginx":                       "docker.io",
+		"redis:8":                     "docker.io",
+		"ghcr.io/org/app:v2":          "ghcr.io",
+		"registry.example.com:5000/x": "registry.example.com:5000",
+	} {
+		if got := registry.ServerOf(in); got != want {
+			t.Errorf("ServerOf(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

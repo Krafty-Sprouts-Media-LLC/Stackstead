@@ -5,9 +5,11 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -314,6 +316,50 @@ func RegisterActions(reg *actions.Registry) {
 				return actions.Result{}, err
 			}
 			return actions.Result{Output: map[string]any{"ok": true}, Activity: activity.Entry{Summary: summary, TargetKind: "group", TargetID: g.ID.String()}}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "group.set_watch", Risk: actions.RiskMedium, MinRole: tenancy.RoleDeveloper,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				GroupID uuid.UUID
+				Pattern string
+				Every   Duration
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			g, err := GetGroup(ctx, tx, c.Actor, c.WorkspaceID, in.GroupID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			pattern := strings.TrimSpace(in.Pattern)
+			if pattern == "" {
+				if _, err := tx.Exec(ctx, `update deploy_groups set watch_pattern = null, watch_last = null where workspace_id = $1 and id = $2`, c.WorkspaceID, g.ID); err != nil {
+					return actions.Result{}, err
+				}
+				return actions.Result{Output: map[string]any{"ok": true}, Activity: activity.Entry{Summary: "Stopped watching the registry for " + g.Name, TargetKind: "group", TargetID: g.ID.String()}}, nil
+			}
+			if g.ImageRepo == "" {
+				return actions.Result{}, actions.Invalid("Set the deploy group's image repository first, for example ghcr.io/your-org/app.")
+			}
+			if _, err := path.Match(pattern, "x"); err != nil || strings.ContainsAny(pattern, " /:@") {
+				return actions.Result{}, actions.Invalid("Follow a tag (latest) or a version pattern such as v* or v2.*.")
+			}
+			every := in.Every.Duration
+			if every == 0 {
+				every = time.Minute
+			}
+			if every < time.Minute || every > time.Hour {
+				return actions.Result{}, actions.Invalid("Check the registry every 1 minute at least, and at most every hour.")
+			}
+			if _, err := tx.Exec(ctx, `update deploy_groups set watch_pattern = $3, watch_every = $4, watch_last = null where workspace_id = $1 and id = $2`,
+				c.WorkspaceID, g.ID, pattern, every); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{Output: map[string]any{"ok": true}, Activity: activity.Entry{
+				Summary: "Watching " + g.ImageRepo + " for " + pattern + " every " + every.String() + "; new images in " + g.Name + " deploy by themselves", TargetKind: "group", TargetID: g.ID.String()}}, nil
 		},
 	})
 

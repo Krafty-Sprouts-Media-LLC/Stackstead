@@ -1,0 +1,263 @@
+// Registry logins for deploys, the pre-deploy image check, and watching: a
+// deploy group can follow a fixed tag (latest: deploy when it points at a new
+// image) or a version pattern (v2.*: deploy the highest newer version). Every
+// check is written to the trigger log with what came of it.
+package registry
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// AuthFor returns the workspace's login for an image's registry, or nil.
+func AuthFor(ctx context.Context, q db.Querier, box *secrets.Box, wsID uuid.UUID, image string) (*proto.RegistryAuth, error) {
+	server := ServerOf(image)
+	if server == "" {
+		return nil, nil
+	}
+	var id uuid.UUID
+	var username string
+	var sealed []byte
+	err := q.QueryRow(ctx, `select id, meta->>'username', secret_sealed from integrations
+		where workspace_id = $1 and kind = 'registry' and meta->>'server' = $2`, wsID, server).Scan(&id, &username, &sealed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	pw, err := box.Open(sealed, "integrations:"+id.String())
+	if err != nil {
+		return nil, err
+	}
+	return &proto.RegistryAuth{Server: server, Username: username, Password: string(pw)}, nil
+}
+
+// ImageCheck is the pre-deploy check that the image exists, can be read
+// with the workspace's login, and is built for the server's processor. A
+// registry that cannot be reached does not stop the deploy (the pull step
+// will say so if it is really down).
+func ImageCheck(c Client, box *secrets.Box) deploys.Check {
+	return func(ctx context.Context, q db.Querier, p deploys.Plan) []deploys.Problem {
+		var arch string
+		if err := q.QueryRow(ctx, `select coalesce(arch, '') from servers where id = $1`, p.ServerID).Scan(&arch); err != nil || arch == "" {
+			return nil
+		}
+		image := p.Snapshot.Image + ":" + p.Snapshot.Tag
+		auth, err := AuthFor(ctx, q, box, p.Service.WorkspaceID, image)
+		if err != nil {
+			return nil
+		}
+		err = c.Check(ctx, image, auth, "linux/"+arch)
+		var pr *Problem
+		if !errors.As(err, &pr) {
+			return nil
+		}
+		out := deploys.Problem{What: pr.Message}
+		switch {
+		case errors.Is(err, ErrPlatform):
+			out.Matters = "It cannot run on this server's processor."
+			out.ToDo = "Build the image for both (docker buildx build --platform linux/amd64,linux/arm64), or deploy to a server with the image's processor."
+		case errors.Is(err, ErrAuth):
+			out.Matters = "The server would not be able to download it either."
+			out.ToDo = "Add or fix the login for " + ServerOf(image) + " in Settings, Integrations."
+		default:
+			out.Matters = "The server cannot download it, so the deploy would stop at its first step."
+			out.ToDo = "Check the image name and tag (is the new version pushed yet?). For a private image, add a registry login in Settings, Integrations."
+		}
+		return []deploys.Problem{out}
+	}
+}
+
+// Watcher checks watched deploy groups and deploys new images by itself.
+type Watcher struct {
+	Pool   *pgxpool.Pool
+	Box    *secrets.Box
+	Client Client
+	Deploy func(ctx context.Context, req deploys.Request) (uuid.UUID, error)
+	Now    func() time.Time
+	Logf   func(string, ...any)
+
+	mu   sync.Mutex
+	next map[uuid.UUID]time.Time // when each group is due
+	wait map[uuid.UUID]time.Duration
+}
+
+func (w *Watcher) now() time.Time {
+	if w.Now != nil {
+		return w.Now()
+	}
+	return time.Now()
+}
+
+// Run checks every watched group when it is due, until ctx ends.
+func (w *Watcher) Run(ctx context.Context) {
+	t := time.NewTicker(15 * time.Second)
+	defer t.Stop()
+	for {
+		rows, err := w.Pool.Query(ctx, `select id, watch_every from deploy_groups where watch_pattern is not null`)
+		if err == nil {
+			type due struct {
+				id    uuid.UUID
+				every time.Duration
+			}
+			var list []due
+			for rows.Next() {
+				var d due
+				if rows.Scan(&d.id, &d.every) == nil {
+					list = append(list, d)
+				}
+			}
+			rows.Close()
+			for _, d := range list {
+				w.mu.Lock()
+				if w.next == nil {
+					w.next, w.wait = map[uuid.UUID]time.Time{}, map[uuid.UUID]time.Duration{}
+				}
+				ready := !w.now().Before(w.next[d.id])
+				if ready {
+					w.next[d.id] = w.now().Add(max(d.every, time.Minute))
+				}
+				w.mu.Unlock()
+				if ready {
+					w.CheckGroup(ctx, d.id)
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// slowDown backs a group off after a rate limit: twice the wait, up to an hour.
+func (w *Watcher) slowDown(id uuid.UUID, every time.Duration) time.Time {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.next == nil {
+		w.next, w.wait = map[uuid.UUID]time.Time{}, map[uuid.UUID]time.Duration{}
+	}
+	d := min(max(w.wait[id]*2, every*2, 2*time.Minute), time.Hour)
+	w.wait[id] = d
+	w.next[id] = w.now().Add(d)
+	return w.next[id]
+}
+
+// CheckGroup checks one watched group now.
+func (w *Watcher) CheckGroup(ctx context.Context, groupID uuid.UUID) {
+	var ws uuid.UUID
+	if w.Pool.QueryRow(ctx, `select workspace_id from deploy_groups where id = $1`, groupID).Scan(&ws) != nil {
+		return
+	}
+	g, err := services.GetGroup(ctx, w.Pool, actions.Actor{Kind: actions.ActorSystem}, ws, groupID)
+	if err != nil {
+		return
+	}
+	if g.WatchPattern == "" || g.ImageRepo == "" {
+		return
+	}
+	log := func(outcome, reason string, dep *uuid.UUID) {
+		if err := deploys.LogTrigger(ctx, w.Pool, deploys.TriggerEvent{WorkspaceID: g.WorkspaceID, GroupID: &g.ID, Source: "registry", Outcome: outcome, Reason: reason, DeploymentID: dep}); err != nil && w.Logf != nil {
+			w.Logf("registry watch: could not write the trigger log: %v", err)
+		}
+	}
+	auth, err := AuthFor(ctx, w.Pool, w.Box, g.WorkspaceID, g.ImageRepo)
+	if err != nil {
+		log(deploys.OutcomeFailed, "registry check failed: could not read the registry login", nil)
+		return
+	}
+	fail := func(err error) {
+		if errors.Is(err, ErrRateLimited) {
+			at := w.slowDown(g.ID, g.WatchEvery)
+			log(deploys.OutcomeFailed, "registry asked us to slow down; next check at "+at.Format("15:04"), nil)
+			return
+		}
+		msg := err.Error()
+		var p *Problem
+		if errors.As(err, &p) {
+			msg = p.Message
+		}
+		log(deploys.OutcomeFailed, "registry check failed: "+msg, nil)
+	}
+	deploy := func(tag string) (*uuid.UUID, error) {
+		id, err := w.Deploy(ctx, deploys.Request{WorkspaceID: g.WorkspaceID, GroupID: &g.ID, Tag: tag, Trigger: deploys.TriggerRegistry,
+			Actor: actions.Actor{Kind: actions.ActorSystem, Label: "Registry watch"}})
+		if id == uuid.Nil {
+			return nil, err
+		}
+		return &id, err
+	}
+	if !strings.ContainsAny(g.WatchPattern, "*?[") {
+		// A fixed tag: deploy when it points at a new image.
+		digest, err := w.Client.Digest(ctx, g.ImageRepo+":"+g.WatchPattern, auth)
+		if err != nil {
+			fail(err)
+			return
+		}
+		if g.WatchLast == "" {
+			_, _ = w.Pool.Exec(ctx, `update deploy_groups set watch_last = $2 where id = $1`, g.ID, digest)
+			log(deploys.OutcomeNothingNew, "now following "+g.WatchPattern+" ("+short(digest)+")", nil)
+			return
+		}
+		if digest == g.WatchLast {
+			log(deploys.OutcomeNothingNew, g.WatchPattern+" has not changed", nil)
+			return
+		}
+		dep, err := deploy(g.WatchPattern + "@" + digest)
+		if err != nil {
+			log(deploys.OutcomeFailed, "could not start a deploy: "+err.Error(), nil)
+			return
+		}
+		_, _ = w.Pool.Exec(ctx, `update deploy_groups set watch_last = $2 where id = $1`, g.ID, digest)
+		log(deploys.OutcomeDeployed, fmt.Sprintf("deploying %s, which now points at a new image (%s)", g.WatchPattern, short(digest)), dep)
+		return
+	}
+	tags, err := w.Client.Tags(ctx, g.ImageRepo, auth)
+	if err != nil {
+		fail(err)
+		return
+	}
+	live := ""
+	if svcs, err := services.InGroup(ctx, w.Pool, g.WorkspaceID, g.ID); err == nil && len(svcs) > 0 {
+		live, _, _ = strings.Cut(svcs[0].LiveTag, "@")
+	}
+	pick, ignored := PickNewer(tags, g.WatchPattern, live)
+	switch {
+	case pick != "":
+		dep, err := deploy(pick)
+		if err != nil {
+			log(deploys.OutcomeFailed, "could not start a deploy of "+pick+": "+err.Error(), nil)
+			return
+		}
+		log(deploys.OutcomeDeployed, "deploying "+pick+", the newest version matching "+g.WatchPattern, dep)
+	case ignored != "":
+		log(deploys.OutcomeIgnored, "ignored: tag "+ignored+" does not match "+g.WatchPattern, nil)
+	default:
+		log(deploys.OutcomeNothingNew, "no version newer than "+live+" matches "+g.WatchPattern, nil)
+	}
+}
+
+func short(digest string) string {
+	_, h, _ := strings.Cut(digest, ":")
+	if len(h) > 12 {
+		h = h[:12]
+	}
+	return h
+}

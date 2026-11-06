@@ -1,0 +1,167 @@
+// Package integrations stores a workspace's connections to outside services:
+// registry logins (for private images) and, later, the Cloudflare connector.
+// Their secrets are sealed and never returned; lists show names and details.
+package integrations
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/registry"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// Kinds of integration.
+const (
+	KindRegistry   = "registry"
+	KindCloudflare = "cloudflare"
+)
+
+// Integration is one connection, without its secret.
+type Integration struct {
+	ID          uuid.UUID         `json:"id"`
+	Kind        string            `json:"kind"`
+	Name        string            `json:"name"`
+	Meta        map[string]string `json:"meta"`
+	CreatedAt   time.Time         `json:"createdAt"`
+	LastCheckAt *time.Time        `json:"lastCheckAt"`
+	LastError   string            `json:"lastError,omitempty"`
+}
+
+// AAD is the sealing context of an integration's secret.
+func AAD(id uuid.UUID) string { return "integrations:" + id.String() }
+
+// List returns a workspace's integrations.
+func List(ctx context.Context, q db.Querier, wsID uuid.UUID) ([]Integration, error) {
+	rows, err := q.Query(ctx, `select id, kind, name, meta, created_at, last_check_at, coalesce(last_error, '') from integrations
+		where workspace_id = $1 order by kind, lower(name)`, wsID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Integration, error) {
+		var i Integration
+		var meta []byte
+		if err := r.Scan(&i.ID, &i.Kind, &i.Name, &meta, &i.CreatedAt, &i.LastCheckAt, &i.LastError); err != nil {
+			return i, err
+		}
+		return i, json.Unmarshal(meta, &i.Meta)
+	})
+}
+
+// save adds or replaces an integration by kind and name.
+func save(ctx context.Context, tx pgx.Tx, box *secrets.Box, wsID uuid.UUID, kind, name string, meta map[string]string, secret string) (uuid.UUID, bool, error) {
+	id := uuid.Must(uuid.NewV7())
+	var existing uuid.UUID
+	err := tx.QueryRow(ctx, `select id from integrations where workspace_id = $1 and kind = $2 and lower(name) = lower($3)`, wsID, kind, name).Scan(&existing)
+	replaced := err == nil
+	if replaced {
+		id = existing
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, false, err
+	}
+	sealed, err := box.Seal([]byte(secret), AAD(id))
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	mb, _ := json.Marshal(meta)
+	_, err = tx.Exec(ctx, `insert into integrations (id, workspace_id, kind, name, meta, secret_sealed, last_check_at) values ($1, $2, $3, $4, $5, $6, now())
+		on conflict (id) do update set meta = excluded.meta, secret_sealed = excluded.secret_sealed, last_check_at = now(), last_error = null`,
+		id, wsID, kind, name, mb, sealed)
+	return id, replaced, err
+}
+
+func normalizeServer(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	s = strings.TrimPrefix(strings.TrimPrefix(s, "https://"), "http://")
+	s = strings.TrimSuffix(s, "/")
+	switch s {
+	case "index.docker.io", "registry-1.docker.io", "hub.docker.com":
+		s = "docker.io"
+	}
+	return s
+}
+
+// RegisterActions adds the integration actions. c reads registries when a
+// login is tested.
+func RegisterActions(reg *actions.Registry, box *secrets.Box, c registry.Client) {
+	reg.Register(actions.Definition{
+		Name: "integration.registry.add", Risk: actions.RiskNeverAI, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, call actions.Call) (actions.Result, error) {
+			var in struct {
+				Server, Username, Token, TestImage string
+			}
+			if err := call.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			server := normalizeServer(in.Server)
+			if server == "" || strings.ContainsAny(server, " /") {
+				return actions.Result{}, actions.Invalid("Give the registry's address, for example ghcr.io or registry.example.com.")
+			}
+			if strings.TrimSpace(in.Username) == "" || in.Token == "" {
+				return actions.Result{}, actions.Invalid("Give the username and the token (or password) to sign in with.")
+			}
+			note := " It is checked at the next deploy."
+			if img := strings.TrimSpace(in.TestImage); img != "" {
+				if registry.ServerOf(img) != server {
+					return actions.Result{}, actions.Invalid("The test image must be on " + server + ".")
+				}
+				if _, err := c.Digest(ctx, img, &proto.RegistryAuth{Server: server, Username: in.Username, Password: in.Token}); err != nil {
+					var p *registry.Problem
+					if errors.As(err, &p) {
+						msg := "Could not sign in to " + server + " with this login: " + p.Message
+						if errors.Is(err, registry.ErrAuth) && server == "ghcr.io" {
+							msg += " For GitHub, the token needs the read:packages scope."
+						}
+						return actions.Result{}, actions.Invalid(msg)
+					}
+					return actions.Result{}, actions.Invalid("Could not reach " + server + " to test the login. Try again, or save it without a test image.")
+				}
+				note = " It worked with " + img + "."
+			}
+			id, replaced, err := save(ctx, tx, box, call.WorkspaceID, KindRegistry, server, map[string]string{"server": server, "username": in.Username}, in.Token)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			verb := "Added"
+			if replaced {
+				verb = "Replaced"
+			}
+			return actions.Result{
+				Output:   map[string]any{"id": id},
+				Activity: activity.Entry{Summary: verb + " the registry login for " + server + " (" + in.Username + ")." + note, TargetKind: "integration", TargetID: id.String()},
+			}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "integration.delete", Risk: actions.RiskHigh, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, call actions.Call) (actions.Result, error) {
+			var in struct{ ID uuid.UUID }
+			if err := call.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			var kind, name string
+			err := tx.QueryRow(ctx, `delete from integrations where workspace_id = $1 and id = $2 returning kind, name`, call.WorkspaceID, in.ID).Scan(&kind, &name)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return actions.Result{}, projects.ErrNotFound
+			}
+			if err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{Output: map[string]any{"ok": true},
+				Activity: activity.Entry{Summary: "Removed the " + kind + " connection " + name, TargetKind: "integration", TargetID: in.ID.String()}}, nil
+		},
+	})
+}
