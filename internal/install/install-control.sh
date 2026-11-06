@@ -149,36 +149,42 @@ if [ -n "$UPGRADE" ]; then
 	fetch "stackstead-brain-linux-$ARCH" "$BIN.new"
 	chmod 0755 "$BIN.new"
 	NEW=$("$BIN.new" version)
+	# Helper files are staged in a root-only folder and put in place with
+	# install, which replaces whatever is at the destination instead of
+	# following it: the downloads folder belongs to the service account, so a
+	# link planted there must never make root write or chown a system file.
+	STAGE=$(mktemp -d)
 	for a in amd64 arm64; do
-		fetch "stackstead-agent-linux-$a" "$DATA_DIR/downloads/agent-linux-$a.new"
+		fetch "stackstead-agent-linux-$a" "$STAGE/agent-linux-$a.new"
 	done
 	# Bring the database up to date while the old version keeps serving.
 	# Database changes only ever add, so the old version keeps working on them.
 	run_brain "$BIN.new" migrate >/dev/null || {
-		rm -f "$BIN.new" "$DATA_DIR"/downloads/agent-linux-*.new
+		rm -rf "$BIN.new" "$STAGE"
 		fail "Could not update the database for $NEW. Nothing was changed; $OLD keeps running. See the message above."
 	}
 	cp -p "$BIN" "$BIN.previous"
 	mv "$BIN.new" "$BIN"
 	for a in amd64 arm64; do
 		f="$DATA_DIR/downloads/agent-linux-$a"
-		if [ -f "$f" ]; then cp -p "$f" "$f.previous"; fi
-		mv "$f.new" "$f"
+		if [ -f "$f" ] && [ ! -L "$f" ]; then cp -p "$f" "$STAGE/agent-linux-$a.previous"; fi
+		install -o stackstead -g stackstead -m 0755 "$STAGE/agent-linux-$a.new" "$f"
 	done
-	chown stackstead:stackstead "$DATA_DIR"/downloads/agent-linux-*
 	systemctl restart stackstead-brain
 	HOST=$(sed -n 's#^STACKSTEAD_PUBLIC_URL=https://##p' "$ENV_FILE")
 	if [ -z "$(wait_ready "$HOST")" ]; then
 		echo "$NEW did not start. Going back to $OLD..." >&2
 		mv "$BIN.previous" "$BIN"
 		for a in amd64 arm64; do
-			f="$DATA_DIR/downloads/agent-linux-$a"
-			if [ -f "$f.previous" ]; then mv "$f.previous" "$f"; fi
+			if [ -f "$STAGE/agent-linux-$a.previous" ]; then
+				install -o stackstead -g stackstead -m 0755 "$STAGE/agent-linux-$a.previous" "$DATA_DIR/downloads/agent-linux-$a"
+			fi
 		done
+		rm -rf "$STAGE"
 		systemctl restart stackstead-brain
 		fail "The upgrade to $NEW was undone and $OLD is running again. See what happened with: journalctl -u stackstead-brain -n 50"
 	fi
-	rm -f "$BIN.previous" "$DATA_DIR"/downloads/agent-linux-*.previous
+	rm -rf "$BIN.previous" "$STAGE"
 	echo
 	echo "Upgraded the control server from $OLD to $NEW. Your data and settings are unchanged."
 	echo "Servers added from now on get helper $NEW; existing helpers keep their version until they update."
@@ -212,10 +218,12 @@ install -d -o stackstead -g stackstead -m 0750 "$DATA_DIR" "$DATA_DIR/downloads"
 
 fetch "stackstead-brain-linux-$ARCH" "$BIN"
 chmod 0755 "$BIN"
+STAGE=$(mktemp -d)
 for a in amd64 arm64; do
-	fetch "stackstead-agent-linux-$a" "$DATA_DIR/downloads/agent-linux-$a"
+	fetch "stackstead-agent-linux-$a" "$STAGE/agent-linux-$a"
+	install -o stackstead -g stackstead -m 0755 "$STAGE/agent-linux-$a" "$DATA_DIR/downloads/agent-linux-$a"
 done
-chown -R stackstead:stackstead "$DATA_DIR/downloads"
+rm -rf "$STAGE"
 
 if [ -z "$IP" ]; then
 	IP=$(curl -fsS --max-time 5 https://api.ipify.org || true)

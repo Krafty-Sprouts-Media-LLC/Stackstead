@@ -82,6 +82,16 @@ func TestControlScript_Upgrade(t *testing.T) {
 			t.Errorf("install-control.sh is missing %q", want)
 		}
 	}
+	// Root never writes or chowns inside the service-owned downloads folder
+	// through a path that could be a planted link.
+	for _, bad := range []string{`chown stackstead:stackstead "$DATA_DIR"/downloads/agent-linux-*`, "chown -R stackstead:stackstead \"$DATA_DIR/downloads\"", `"$DATA_DIR/downloads/agent-linux-$a.new"`} {
+		if strings.Contains(s, bad) {
+			t.Errorf("install-control.sh still contains %q", bad)
+		}
+	}
+	if !strings.Contains(s, `install -o stackstead -g stackstead -m 0755 "$STAGE/agent-linux-$a.new" "$f"`) {
+		t.Error("helper files must be put in place with install from a root-only staging folder")
+	}
 	// The database is updated before the switch, and the old binary is kept
 	// until the new one answers.
 	if strings.Index(s, `run_brain "$BIN.new" migrate`) > strings.Index(s, `mv "$BIN.new" "$BIN"`) {
