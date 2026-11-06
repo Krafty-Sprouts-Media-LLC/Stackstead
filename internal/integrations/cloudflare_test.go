@@ -1,0 +1,134 @@
+// Tests for the Cloudflare connector against a fake Cloudflare API.
+package integrations_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/integrations"
+)
+
+// fakeCF is a tiny Cloudflare API: one zone, some records, and switches
+// for what the token may do.
+type fakeCF struct {
+	mu       sync.Mutex
+	canEdit  bool
+	records  []map[string]any
+	requests []string
+}
+
+func (f *fakeCF) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.requests = append(f.requests, r.Method+" "+r.URL.Path)
+	ok := func(result any) { _ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": result}) }
+	deny := func() {
+		w.WriteHeader(403)
+		_, _ = w.Write([]byte(`{"success":false,"errors":[{"code":10000,"message":"Authentication error"}]}`))
+	}
+	switch {
+	case r.URL.Path == "/user/tokens/verify":
+		ok(map[string]any{"status": "active"})
+	case r.URL.Path == "/zones":
+		ok([]map[string]any{{"id": "z1", "name": "example.com"}})
+	case r.URL.Path == "/zones/z1/dns_records" && r.Method == http.MethodGet:
+		var out []map[string]any
+		for _, rec := range f.records {
+			if rec["name"] == r.URL.Query().Get("name") {
+				out = append(out, rec)
+			}
+		}
+		ok(out)
+	case r.URL.Path == "/zones/z1/dns_records" && r.Method == http.MethodPost:
+		if !f.canEdit {
+			deny()
+			return
+		}
+		var rec map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&rec)
+		rec["id"] = "r" + string(rune('0'+len(f.records)))
+		f.records = append(f.records, rec)
+		ok(rec)
+	case strings.HasPrefix(r.URL.Path, "/zones/z1/dns_records/"):
+		if !f.canEdit {
+			deny()
+			return
+		}
+		id := strings.TrimPrefix(r.URL.Path, "/zones/z1/dns_records/")
+		for i, rec := range f.records {
+			if rec["id"] == id {
+				if r.Method == http.MethodDelete {
+					f.records = append(f.records[:i], f.records[i+1:]...)
+				} else {
+					var patch map[string]any
+					_ = json.NewDecoder(r.Body).Decode(&patch)
+					for k, v := range patch {
+						rec[k] = v
+					}
+				}
+				ok(rec)
+				return
+			}
+		}
+		w.WriteHeader(404)
+	default:
+		w.WriteHeader(404)
+	}
+}
+
+func TestCloudflare_TokenScopeMessage(t *testing.T) {
+	f := &fakeCF{canEdit: false}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	cf := integrations.Cloudflare{BaseURL: srv.URL, Token: "t"}
+	_, err := cf.Test(context.Background())
+	if err == nil || err.Error() != "This token cannot edit DNS for example.com. Create one with Zone, DNS, Edit." {
+		t.Fatalf("Test = %v", err)
+	}
+	f.canEdit = true
+	zones, err := cf.Test(context.Background())
+	if err != nil || len(zones) != 1 || zones[0].Name != "example.com" {
+		t.Fatalf("Test with an editing token = %v %v", zones, err)
+	}
+	if len(f.records) != 0 {
+		t.Fatalf("the check record was left behind: %v", f.records)
+	}
+}
+
+func TestCloudflare_NeverTouchesUnmanagedRecords(t *testing.T) {
+	f := &fakeCF{canEdit: true, records: []map[string]any{
+		{"id": "own", "type": "A", "name": "shop.example.com", "content": "198.51.100.9", "comment": ""},
+		{"id": "ours", "type": "A", "name": "app.example.com", "content": "198.51.100.1", "comment": integrations.ManagedComment},
+	}}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	cf := integrations.Cloudflare{BaseURL: srv.URL, Token: "t"}
+	zone := integrations.Zone{ID: "z1", Name: "example.com"}
+	ctx := context.Background()
+	if _, err := cf.Ensure(ctx, zone, "shop.example.com", "203.0.113.7", false); !errors.Is(err, integrations.ErrNotOurs) {
+		t.Fatalf("Ensure over someone else's record = %v", err)
+	}
+	for _, r := range f.requests {
+		if strings.HasPrefix(r, "PATCH") || strings.HasPrefix(r, "DELETE") {
+			t.Fatalf("a record Stackstead did not make was changed: %v", f.requests)
+		}
+	}
+	if what, err := cf.Ensure(ctx, zone, "app.example.com", "203.0.113.7", false); err != nil || what != "updated" || f.records[1]["content"] != "203.0.113.7" {
+		t.Fatalf("Ensure over our own record = %q %v %v", what, err, f.records[1])
+	}
+	if what, err := cf.Ensure(ctx, zone, "new.example.com", "203.0.113.7", false); err != nil || what != "created" || f.records[2]["comment"] != integrations.ManagedComment {
+		t.Fatalf("Ensure of a new record = %q %v %v", what, err, f.records)
+	}
+	if z, ok := integrations.ZoneFor([]integrations.Zone{zone}, "a.b.example.com"); !ok || z.ID != "z1" {
+		t.Fatal("ZoneFor did not find the parent zone")
+	}
+	if _, ok := integrations.ZoneFor([]integrations.Zone{zone}, "notexample.com"); ok {
+		t.Fatal("ZoneFor matched a different domain")
+	}
+}

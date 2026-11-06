@@ -1,0 +1,245 @@
+// Certificates the control server obtains through DNS (DNS-01) with the
+// Cloudflare connector: for own domains in a connected zone, and the
+// wildcard of the workspace's app domain. They are stored sealed, pushed to
+// the servers that serve those names, and renewed 30 days before expiry.
+package domains
+
+import (
+	"context"
+	"crypto/x509"
+	"encoding/pem"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/caddyserver/certmagic"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/libdns/cloudflare"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/integrations"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// RenewBefore is how long before expiry a certificate is renewed.
+const RenewBefore = 30 * 24 * time.Hour
+
+// Issuer obtains a certificate for hosts, proving them through Cloudflare
+// DNS with token.
+type Issuer interface {
+	Obtain(ctx context.Context, token string, hosts []string) (certPEM, keyPEM []byte, notAfter time.Time, err error)
+}
+
+// Certs keeps DNS-01 certificates.
+type Certs struct {
+	Pool          *pgxpool.Pool
+	Box           *secrets.Box
+	Issuer        Issuer
+	CloudflareURL string
+	Push          func(ctx context.Context, serverID uuid.UUID)
+	Logf          func(string, ...any)
+}
+
+func certAAD(id uuid.UUID, part string) string { return "certificates:" + id.String() + ":" + part }
+
+// Obtain gets (or renews) the certificate for hosts in a workspace, then
+// sends it to the workspace's servers. A failure is kept, to be shown.
+func (c *Certs) Obtain(ctx context.Context, wsID uuid.UUID, hosts []string) error {
+	cf, _, ok, err := integrations.CloudflareFor(ctx, c.Pool, c.Box, wsID, strings.TrimPrefix(hosts[0], "*."), c.CloudflareURL)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("no Cloudflare connection covers " + hosts[0])
+	}
+	var id uuid.UUID
+	err = c.Pool.QueryRow(ctx, `insert into certificates (id, workspace_id, hosts) values ($1, $2, $3)
+		on conflict (workspace_id, hosts) do update set updated_at = now() returning id`, uuid.Must(uuid.NewV7()), wsID, hosts).Scan(&id)
+	if err != nil {
+		return err
+	}
+	certPEM, keyPEM, notAfter, err := c.Issuer.Obtain(ctx, cf.Token, hosts)
+	if err != nil {
+		_, _ = c.Pool.Exec(ctx, `update certificates set last_error = $2, updated_at = now() where id = $1`, id, err.Error())
+		return err
+	}
+	cs, err := c.Box.Seal(certPEM, certAAD(id, "cert"))
+	if err != nil {
+		return err
+	}
+	ks, err := c.Box.Seal(keyPEM, certAAD(id, "key"))
+	if err != nil {
+		return err
+	}
+	if _, err := c.Pool.Exec(ctx, `update certificates set cert_sealed = $2, key_sealed = $3, not_after = $4, last_error = null, updated_at = now() where id = $1`,
+		id, cs, ks, notAfter); err != nil {
+		return err
+	}
+	c.pushWorkspace(ctx, wsID)
+	return nil
+}
+
+func (c *Certs) pushWorkspace(ctx context.Context, wsID uuid.UUID) {
+	if c.Push == nil {
+		return
+	}
+	rows, err := c.Pool.Query(ctx, `select distinct server_id from environments where workspace_id = $1`, wsID)
+	if err != nil {
+		return
+	}
+	var ids []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if rows.Scan(&id) == nil {
+			ids = append(ids, id)
+		}
+	}
+	rows.Close()
+	for _, id := range ids {
+		c.Push(ctx, id)
+	}
+}
+
+// Bundles are the certificates a server's proxy loads: those of its workspace.
+func (c *Certs) Bundles(ctx context.Context, q db.Querier, serverID uuid.UUID) ([]proto.CertBundle, error) {
+	rows, err := q.Query(ctx, `select c.id, c.hosts, c.cert_sealed, c.key_sealed from certificates c join servers s on s.workspace_id = c.workspace_id
+		where s.id = $1 and c.cert_sealed is not null order by c.id`, serverID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []proto.CertBundle
+	for rows.Next() {
+		var id uuid.UUID
+		var hosts []string
+		var cs, ks []byte
+		if err := rows.Scan(&id, &hosts, &cs, &ks); err != nil {
+			return nil, err
+		}
+		cert, err := c.Box.Open(cs, certAAD(id, "cert"))
+		if err != nil {
+			return nil, err
+		}
+		key, err := c.Box.Open(ks, certAAD(id, "key"))
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, proto.CertBundle{Hosts: hosts, CertPEM: cert, KeyPEM: key})
+	}
+	return out, rows.Err()
+}
+
+// Loop renews certificates near expiry and keeps app-domain records right,
+// until ctx ends.
+func (c *Certs) Loop(ctx context.Context) {
+	t := time.NewTicker(5 * time.Minute)
+	defer t.Stop()
+	for {
+		rows, err := c.Pool.Query(ctx, `select workspace_id, hosts from certificates where not_after is null and updated_at < now() - interval '1 hour'
+			or not_after < now() + $1::interval`, "720 hours")
+		if err == nil {
+			type due struct {
+				ws    uuid.UUID
+				hosts []string
+			}
+			var list []due
+			for rows.Next() {
+				var d due
+				if rows.Scan(&d.ws, &d.hosts) == nil {
+					list = append(list, d)
+				}
+			}
+			rows.Close()
+			for _, d := range list {
+				if err := c.Obtain(ctx, d.ws, d.hosts); err != nil && c.Logf != nil {
+					c.Logf("certificate for %s: %v", strings.Join(d.hosts, ", "), err)
+				}
+			}
+		}
+		c.syncAppRecords(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// syncAppRecords points each app's address under its workspace's app domain
+// at its server (a wildcard record cannot, with servers in several places).
+func (c *Certs) syncAppRecords(ctx context.Context) {
+	rows, err := c.Pool.Query(ctx, `select w.id, w.app_domain, s.name, e.name, sv.public_ip from workspaces w
+		join environments e on e.workspace_id = w.id join servers sv on sv.id = e.server_id
+		join services s on s.environment_id = e.id
+		where w.app_domain is not null and s.kind = 'app' and sv.public_ip is not null and (s.settings->>'port')::int > 0`)
+	if err != nil {
+		return
+	}
+	type rec struct {
+		ws                   uuid.UUID
+		domain, svc, env, ip string
+	}
+	var list []rec
+	for rows.Next() {
+		var r rec
+		if rows.Scan(&r.ws, &r.domain, &r.svc, &r.env, &r.ip) == nil {
+			list = append(list, r)
+		}
+	}
+	rows.Close()
+	for _, r := range list {
+		host := appHost(r.svc, r.env, r.domain)
+		cf, zone, ok, err := integrations.CloudflareFor(ctx, c.Pool, c.Box, r.ws, host, c.CloudflareURL)
+		if err != nil || !ok {
+			continue
+		}
+		if _, err := cf.Ensure(ctx, zone, host, r.ip, false); err != nil && c.Logf != nil {
+			c.Logf("DNS record for %s: %v", host, err)
+		}
+	}
+}
+
+// ACME obtains real certificates from Let's Encrypt with certmagic, proving
+// names through Cloudflare DNS.
+type ACME struct {
+	DataDir string
+	Email   string
+	Staging bool
+}
+
+// Obtain implements Issuer.
+func (a ACME) Obtain(ctx context.Context, token string, hosts []string) ([]byte, []byte, time.Time, error) {
+	storage := &certmagic.FileStorage{Path: a.DataDir + "/dns01"}
+	cfg := certmagic.NewDefault()
+	cfg.Storage = storage
+	ca := certmagic.LetsEncryptProductionCA
+	if a.Staging {
+		ca = certmagic.LetsEncryptStagingCA
+	}
+	issuer := certmagic.NewACMEIssuer(cfg, certmagic.ACMEIssuer{
+		CA: ca, Email: a.Email, Agreed: true, DisableHTTPChallenge: true, DisableTLSALPNChallenge: true,
+		DNS01Solver: &certmagic.DNS01Solver{DNSManager: certmagic.DNSManager{DNSProvider: &cloudflare.Provider{APIToken: token}}},
+	})
+	cfg.Issuers = []certmagic.Issuer{issuer}
+	name := hosts[0]
+	if err := cfg.ObtainCertSync(ctx, name); err != nil {
+		return nil, nil, time.Time{}, err
+	}
+	cert, err := storage.Load(ctx, certmagic.StorageKeys.SiteCert(issuer.IssuerKey(), name))
+	if err != nil {
+		return nil, nil, time.Time{}, err
+	}
+	key, err := storage.Load(ctx, certmagic.StorageKeys.SitePrivateKey(issuer.IssuerKey(), name))
+	if err != nil {
+		return nil, nil, time.Time{}, err
+	}
+	notAfter := time.Now().Add(60 * 24 * time.Hour)
+	if b, _ := pem.Decode(cert); b != nil {
+		if leaf, err := x509.ParseCertificate(b.Bytes); err == nil {
+			notAfter = leaf.NotAfter
+		}
+	}
+	return cert, key, notAfter, nil
+}

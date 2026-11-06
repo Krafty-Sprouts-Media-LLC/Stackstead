@@ -130,6 +130,8 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	hub := fleet.NewHub(fd)
 	tunnels = fleet.NewTunnels(hub)
 	behind := sharedProxy(cfg, address)
+	// Certificates through DNS (the Cloudflare connector); Push is set once the engine exists.
+	certs := &domains.Certs{Pool: pool, Box: box, Issuer: domains.ACME{DataDir: cfg.DataDir, Email: cfg.ACMEEmail, Staging: cfg.ACMEStaging}, Logf: logf}
 	engine, err = deploys.NewEngine(ctx, deploys.EngineDeps{Pool: pool, Box: box, Hub: hub, Logf: logf, Dashboard: behind.route,
 		Auth: func(ctx context.Context, q db.Querier, ws uuid.UUID, image string) (*proto.RegistryAuth, error) {
 			return registry.AuthFor(ctx, q, box, ws, image)
@@ -150,7 +152,10 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			maps.Copy(out, public)
 			return out, nil
 		},
-		Routes:    domains.Routes,
+		Routes: domains.Routes,
+		Certs: func(ctx context.Context, q db.Querier, id uuid.UUID) ([]proto.CertBundle, error) {
+			return certs.Bundles(ctx, q, id)
+		},
 		OnActual:  func(ctx context.Context, id uuid.UUID, a proto.Actual) { domains.SaveCerts(ctx, pool, id, a.Certs) },
 		OnMessage: tunnels.Handle,
 		Digest: func(ctx context.Context, ws uuid.UUID, image string) (string, error) {
@@ -170,6 +175,12 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	if _, err := pool.Exec(ctx, `update servers set desired_revision = desired_revision + 1 where removed_at is null`); err != nil {
 		return err
 	}
+	certs.Push = func(ctx context.Context, id uuid.UUID) {
+		if err := engine.PushDesired(ctx, id, nil); err != nil {
+			logf("could not update server %s: %v", id, err)
+		}
+	}
+	go certs.Loop(runCtx)
 	watcher := &registry.Watcher{Pool: pool, Box: box, Deploy: engine.Deploy, Logf: logf}
 	go watcher.Run(runCtx)
 	obtain := web443.Obtain
@@ -188,7 +199,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Pool: pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,
 		Limiter: auth.NewLimiter(5, 15*time.Minute, time.Now), Setup: setup, Actions: reg, Servers: srvStore,
 		PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL, Control: address, TLSMode: string(cfg.TLS),
-		Secure: cfg.TLS.SecureCookies(), Now: time.Now, Logf: logf, Engine: engine, Tunnels: tunnels,
+		Secure: cfg.TLS.SecureCookies(), Now: time.Now, Logf: logf, Engine: engine, Tunnels: tunnels, Certs: certs,
 	})
 	inst := install.LiveHandler(address.PublicURL, cfg.DataDir, ca)
 	mux.Handle("GET /install.sh", inst)

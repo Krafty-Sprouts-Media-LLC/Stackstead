@@ -51,7 +51,7 @@ func setup(t *testing.T) *fixture {
 	f := &fixture{pool: pool, box: box, reg: actions.NewRegistry(pool), ws: ws.ID, host: testRegistry(t)}
 	projects.RegisterActions(f.reg)
 	services.RegisterActions(f.reg)
-	integrations.RegisterActions(f.reg, box, registry.Client{Insecure: true})
+	integrations.RegisterActions(f.reg, box, integrations.Options{Registry: registry.Client{Insecure: true}})
 	owner := admin
 	owner.Role = tenancy.RoleOwner
 	p := f.must(t, owner, "project.create", map[string]any{"name": "Booking"})

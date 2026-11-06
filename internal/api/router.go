@@ -20,7 +20,6 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/integrations"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/registry"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
@@ -52,6 +51,8 @@ type Deps struct {
 	Engine *deploys.Engine
 	// Tunnels relays database tunnels; it enables the tunnel endpoint.
 	Tunnels *fleet.Tunnels
+	// Certs obtains certificates through DNS with the Cloudflare connector (optional).
+	Certs *domains.Certs
 	// Servers enables the servers API (nil in tests that do not need it).
 	Servers   *servers.Store
 	PublicURL string
@@ -105,7 +106,7 @@ func NewRouter(d Deps) *http.ServeMux {
 	if d.Box != nil {
 		variables.RegisterActions(d.Actions, d.Box)
 		deploys.RegisterActions(d.Actions, d.Box)
-		integrations.RegisterActions(d.Actions, d.Box, registry.Client{})
+		integrations.RegisterActions(d.Actions, d.Box, integrations.Options{})
 		databases.RegisterActions(d.Actions, d.Box)
 	}
 
@@ -136,11 +137,11 @@ func NewRouter(d Deps) *http.ServeMux {
 		s.mountIntegrations(h)
 	}
 	if d.Engine != nil {
-		domains.RegisterActions(d.Actions, func(ctx context.Context, server uuid.UUID) {
+		domains.RegisterActions(d.Actions, &domains.Deps{Box: d.Box, Certs: d.Certs, Push: func(ctx context.Context, server uuid.UUID) {
 			if err := d.Engine.PushDesired(ctx, server, nil); err != nil {
 				d.Logf("could not update server %s: %v", server, err)
 			}
-		})
+		}})
 		s.mountDeploys(h)
 		s.mountDomains(h)
 		s.mountCI(h)

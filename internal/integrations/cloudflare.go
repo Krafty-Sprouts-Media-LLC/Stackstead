@@ -1,0 +1,175 @@
+// The Cloudflare connector: with an API token, Stackstead creates and fixes
+// the DNS records of its own domains, and proves domains through DNS for
+// their HTTPS certificates. It only ever changes records it made itself,
+// which carry the comment "managed by Stackstead".
+package integrations
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// CloudflareAPI is Cloudflare's API address.
+const CloudflareAPI = "https://api.cloudflare.com/client/v4"
+
+// ManagedComment marks the DNS records Stackstead made.
+const ManagedComment = "managed by Stackstead"
+
+// ErrNotOurs means a record of that name exists that Stackstead did not make.
+var ErrNotOurs = errors.New("a DNS record of that name exists that Stackstead did not make")
+
+// Cloudflare talks to Cloudflare's API with one token.
+type Cloudflare struct {
+	BaseURL string // empty means CloudflareAPI
+	Token   string
+	HTTP    *http.Client
+}
+
+// Zone is a Cloudflare zone (a domain).
+type Zone struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// Record is a DNS record.
+type Record struct {
+	ID      string `json:"id,omitempty"`
+	Type    string `json:"type"`
+	Name    string `json:"name"`
+	Content string `json:"content"`
+	TTL     int    `json:"ttl,omitempty"`
+	Proxied bool   `json:"proxied"`
+	Comment string `json:"comment"`
+}
+
+type cfError struct {
+	status int
+	msg    string
+}
+
+func (e *cfError) Error() string { return e.msg }
+
+func (c Cloudflare) do(ctx context.Context, method, path string, body, out any) error {
+	base := c.BaseURL
+	if base == "" {
+		base = CloudflareAPI
+	}
+	var rd io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		rd = strings.NewReader(string(b))
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, method, base+path, rd)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.Token)
+	req.Header.Set("Content-Type", "application/json")
+	hc := c.HTTP
+	if hc == nil {
+		hc = http.DefaultClient
+	}
+	res, err := hc.Do(req)
+	if err != nil {
+		return fmt.Errorf("could not reach Cloudflare: %w", err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	var env struct {
+		Success bool
+		Errors  []struct{ Message string }
+		Result  json.RawMessage
+	}
+	_ = json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(&env)
+	if res.StatusCode >= 300 || !env.Success {
+		msg := res.Status
+		if len(env.Errors) > 0 {
+			msg = env.Errors[0].Message
+		}
+		return &cfError{status: res.StatusCode, msg: msg}
+	}
+	if out != nil {
+		return json.Unmarshal(env.Result, out)
+	}
+	return nil
+}
+
+// Test checks the token: it works, sees at least one zone, and may edit DNS
+// there (by adding and removing a TXT record). It returns the zones.
+func (c Cloudflare) Test(ctx context.Context) ([]Zone, error) {
+	var v struct{ Status string }
+	if err := c.do(ctx, http.MethodGet, "/user/tokens/verify", nil, &v); err != nil || v.Status != "active" {
+		return nil, errors.New("Cloudflare does not accept this token. Check that it was copied whole and has not expired.") //nolint:staticcheck // a sentence for people
+	}
+	zones, err := c.Zones(ctx)
+	if err != nil || len(zones) == 0 {
+		return nil, errors.New("This token cannot see any domains. Create one with Zone, Zone, Read and Zone, DNS, Edit.") //nolint:staticcheck // a sentence for people
+	}
+	z := zones[0]
+	var rec Record
+	if err := c.do(ctx, http.MethodPost, "/zones/"+z.ID+"/dns_records", Record{Type: "TXT", Name: "_stackstead-check." + z.Name, Content: "stackstead token check", TTL: 60, Comment: ManagedComment}, &rec); err != nil {
+		return nil, fmt.Errorf("This token cannot edit DNS for %s. Create one with Zone, DNS, Edit.", z.Name) //nolint:staticcheck // a sentence for people
+	}
+	_ = c.do(ctx, http.MethodDelete, "/zones/"+z.ID+"/dns_records/"+rec.ID, nil, nil)
+	return zones, nil
+}
+
+// Zones lists the domains the token can see.
+func (c Cloudflare) Zones(ctx context.Context) ([]Zone, error) {
+	var zones []Zone
+	err := c.do(ctx, http.MethodGet, "/zones?per_page=50", nil, &zones)
+	return zones, err
+}
+
+// ZoneFor finds the zone a host belongs to (the longest matching name).
+func ZoneFor(zones []Zone, host string) (Zone, bool) {
+	var best Zone
+	for _, z := range zones {
+		if (host == z.Name || strings.HasSuffix(host, "."+z.Name)) && len(z.Name) > len(best.Name) {
+			best = z
+		}
+	}
+	return best, best.ID != ""
+}
+
+// Ensure makes host point to ip with a record Stackstead manages: it adds
+// one, or fixes its own. A record of that name it did not make is left
+// alone (ErrNotOurs). It says what it did: created, updated or unchanged.
+func (c Cloudflare) Ensure(ctx context.Context, z Zone, host, ip string, proxied bool) (string, error) {
+	typ := "A"
+	if parsed := net.ParseIP(ip); parsed != nil && parsed.To4() == nil {
+		typ = "AAAA"
+	}
+	var recs []Record
+	if err := c.do(ctx, http.MethodGet, "/zones/"+z.ID+"/dns_records?name="+url.QueryEscape(host), nil, &recs); err != nil {
+		return "", err
+	}
+	var ours *Record
+	for i, r := range recs {
+		if r.Type != typ && r.Type != "CNAME" {
+			continue
+		}
+		if r.Comment != ManagedComment {
+			return "", ErrNotOurs
+		}
+		ours = &recs[i]
+	}
+	if ours == nil {
+		err := c.do(ctx, http.MethodPost, "/zones/"+z.ID+"/dns_records", Record{Type: typ, Name: host, Content: ip, TTL: 1, Proxied: proxied, Comment: ManagedComment}, nil)
+		return "created", err
+	}
+	if ours.Content == ip && ours.Proxied == proxied {
+		return "unchanged", nil
+	}
+	err := c.do(ctx, http.MethodPatch, "/zones/"+z.ID+"/dns_records/"+ours.ID, map[string]any{"content": ip, "proxied": proxied}, nil)
+	return "updated", err
+}

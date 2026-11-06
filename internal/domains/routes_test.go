@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db/dbtest"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
@@ -45,7 +46,13 @@ type fixture struct {
 	reg          *actions.Registry
 	eng          *deploys.Engine
 	hub          *recorder
+	deps         *domains.Deps
 	ws, srv, web uuid.UUID
+}
+
+// reg2 gives the domain actions certificates and Cloudflare.
+func (f *fixture) reg2(_ *testing.T, certs *domains.Certs, box *secrets.Box) {
+	f.deps.Certs, f.deps.Box, f.deps.CloudflareURL = certs, box, certs.CloudflareURL
 }
 
 var admin = actions.Actor{Kind: actions.ActorPerson, Label: "a@example.com", Role: tenancy.RoleAdmin}
@@ -58,14 +65,22 @@ func setup(t *testing.T) *fixture {
 	ws, _ := tenancy.NewStore(pool).CreateWorkspace(ctx, pool, "W")
 	f := &fixture{pool: pool, reg: actions.NewRegistry(pool), hub: &recorder{}, ws: ws.ID, srv: uuid.Must(uuid.NewV7())}
 	_, _ = pool.Exec(ctx, `insert into servers (id, workspace_id, name, public_ip) values ($1, $2, 'main-01', '203.0.113.7')`, f.srv, ws.ID)
-	eng, err := deploys.NewEngine(ctx, deploys.EngineDeps{Pool: pool, Box: box, Hub: f.hub, Routes: domains.Routes})
+	f.deps = &domains.Deps{}
+	eng, err := deploys.NewEngine(ctx, deploys.EngineDeps{Pool: pool, Box: box, Hub: f.hub, Routes: domains.Routes,
+		Certs: func(ctx context.Context, q db.Querier, server uuid.UUID) ([]proto.CertBundle, error) {
+			if f.deps.Certs == nil {
+				return nil, nil
+			}
+			return f.deps.Certs.Bundles(ctx, q, server)
+		}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.eng = eng
 	projects.RegisterActions(f.reg)
 	services.RegisterActions(f.reg)
-	domains.RegisterActions(f.reg, func(ctx context.Context, server uuid.UUID) { _ = eng.PushDesired(ctx, server, nil) })
+	f.deps.Push = func(ctx context.Context, server uuid.UUID) { _ = eng.PushDesired(ctx, server, nil) }
+	domains.RegisterActions(f.reg, f.deps)
 	owner := admin
 	owner.Role = tenancy.RoleOwner
 	p := f.must(t, owner, "project.create", map[string]any{"name": "Shop"})

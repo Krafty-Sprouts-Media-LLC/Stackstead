@@ -17,6 +17,8 @@ func (s *server) mountIntegrations(h func(string, http.HandlerFunc)) {
 	h("GET /api/v1/workspaces/{ws}/integrations", ws(s.listIntegrations))
 	// Adding a secret needs a person at a browser, not a token.
 	h("POST /api/v1/workspaces/{ws}/integrations/registries", sess(act("integration.registry.add", 200, nil)))
+	h("POST /api/v1/workspaces/{ws}/integrations/cloudflare", sess(act("integration.cloudflare.add", 200, nil)))
+	h("PUT /api/v1/workspaces/{ws}/app-domain", sess(act("workspace.set_app_domain", 200, nil)))
 	h("DELETE /api/v1/workspaces/{ws}/integrations/{id}", sess(act("integration.delete", 200, map[string]string{"id": "id"})))
 	h("PUT /api/v1/workspaces/{ws}/groups/{id}/watch", ws(act("group.set_watch", 200, map[string]string{"id": "groupId"})))
 	h("POST /api/v1/workspaces/{ws}/environments/{id}/databases", ws(act("database.create", 201, map[string]string{"id": "environmentId"})))

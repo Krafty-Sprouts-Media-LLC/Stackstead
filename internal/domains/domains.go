@@ -21,7 +21,9 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/integrations"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
@@ -75,13 +77,28 @@ func where(ctx context.Context, q db.Querier, s services.Service) (env string, i
 }
 
 // Temporary is a service's temporary address, or "" if it has none (no
-// port, or the server has not connected yet).
+// port, or the server has not connected yet). With a workspace app domain,
+// it is <service>[-env].<app domain>.
 func Temporary(ctx context.Context, q db.Querier, s services.Service) string {
 	if s.Kind != services.KindApp || s.Settings.Port == 0 || s.Settings.Schedule != "" {
 		return ""
 	}
 	env, ip, _ := where(ctx, q, s)
+	var app *string
+	_ = q.QueryRow(ctx, `select app_domain from workspaces where id = $1`, s.WorkspaceID).Scan(&app)
+	if app != nil && *app != "" {
+		return appHost(s.Name, env, *app)
+	}
 	return TemporaryHost(s.Name, env, ip)
+}
+
+// appHost is an app's address under the workspace's app domain.
+func appHost(service, env, domain string) string {
+	label := service
+	if env != "production" {
+		label += "-" + env
+	}
+	return label + "." + domain
 }
 
 // Routes are a server's web routes: for every app it runs with a port, its
@@ -193,9 +210,22 @@ func normalize(in string) string {
 
 func itoa(n int) string { return strconv.Itoa(n) }
 
-// RegisterActions adds domain.add and domain.remove. push sends a server
-// its desired state again (after the change is saved).
-func RegisterActions(reg *actions.Registry, push func(ctx context.Context, serverID uuid.UUID)) {
+// Deps are what the domain actions use. Box, Certs and CloudflareURL are
+// for the Cloudflare connector; without them domains still work (HTTP-01).
+type Deps struct {
+	Push          func(ctx context.Context, serverID uuid.UUID) // send a server its desired state again
+	Box           *secrets.Box
+	Certs         *Certs
+	CloudflareURL string
+}
+
+// RegisterActions adds domain.add, domain.remove and workspace.set_app_domain.
+func RegisterActions(reg *actions.Registry, d *Deps) {
+	push := func(ctx context.Context, id uuid.UUID) {
+		if d.Push != nil {
+			d.Push(ctx, id)
+		}
+	}
 	reg.Register(actions.Definition{
 		Name: "domain.add", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
@@ -206,6 +236,7 @@ func RegisterActions(reg *actions.Registry, push func(ctx context.Context, serve
 				WWWRedirect bool
 				BasicAuth   *struct{ Username, Password string }
 				PathPrefix  string
+				Proxied     bool // the Cloudflare proxy, when Stackstead makes the record
 			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
@@ -240,6 +271,29 @@ func RegisterActions(reg *actions.Registry, push func(ctx context.Context, serve
 			if p := strings.Trim(in.PathPrefix, "/"); p != "" {
 				prefix = "/" + p
 			}
+			// With a connected Cloudflare zone, the record is made or fixed now,
+			// so a problem is said at once, and the certificate comes through DNS.
+			note := " Its HTTPS certificate is requested when it points to the server."
+			viaDNS := false
+			_, ip, _ := where(ctx, tx, s)
+			if d.Box != nil {
+				cf, zone, ok, err := integrations.CloudflareFor(ctx, tx, d.Box, c.WorkspaceID, host, d.CloudflareURL)
+				if err != nil {
+					return actions.Result{}, err
+				}
+				if ok {
+					viaDNS = d.Certs != nil
+					if ip == nil {
+						note = " Its DNS record is made once the server has connected."
+					} else if what, err := cf.Ensure(ctx, zone, host, ip.String(), in.Proxied); errors.Is(err, integrations.ErrNotOurs) {
+						note = " " + host + " already has a DNS record Stackstead did not make, so it was left alone: point it to " + ip.String() + " yourself."
+					} else if err != nil {
+						return actions.Result{}, actions.Invalid("Cloudflare refused the DNS record for " + host + ": " + err.Error())
+					} else {
+						note = " Its DNS record was " + what + " in Cloudflare, and its certificate comes through DNS."
+					}
+				}
+			}
 			id := uuid.Must(uuid.NewV7())
 			_, err = tx.Exec(ctx, `insert into domains (id, workspace_id, service_id, host, force_https, www_redirect, basic_auth_user, basic_auth_hash, path_prefix)
 				values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, id, c.WorkspaceID, s.ID, host, force, in.WWWRedirect, user, hash, prefix)
@@ -251,9 +305,19 @@ func RegisterActions(reg *actions.Registry, push func(ctx context.Context, serve
 			}
 			_, _, server := where(ctx, tx, s)
 			return actions.Result{
-				Output:      map[string]any{"id": id, "host": host},
-				Activity:    activity.Entry{Summary: "Added " + host + " to " + s.Name + ". Its HTTPS certificate is requested when it points to the server.", TargetKind: "domain", TargetID: id.String()},
-				AfterCommit: func() { push(context.Background(), server) },
+				Output:   map[string]any{"id": id, "host": host},
+				Activity: activity.Entry{Summary: "Added " + host + " to " + s.Name + "." + note, TargetKind: "domain", TargetID: id.String()},
+				AfterCommit: func() {
+					push(context.Background(), server)
+					if viaDNS {
+						ws := c.WorkspaceID
+						go func() {
+							if err := d.Certs.Obtain(context.Background(), ws, []string{host}); err != nil && d.Certs.Logf != nil {
+								d.Certs.Logf("certificate for %s: %v", host, err)
+							}
+						}()
+					}
+				},
 			}, nil
 		},
 	})
@@ -286,6 +350,53 @@ func RegisterActions(reg *actions.Registry, push func(ctx context.Context, serve
 				Output:      map[string]any{"ok": true},
 				Activity:    activity.Entry{Summary: "Removed " + host + " from " + s.Name, TargetKind: "domain", TargetID: in.ID.String()},
 				AfterCommit: func() { push(context.Background(), server) },
+			}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "workspace.set_app_domain", Risk: actions.RiskHigh, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct{ Domain string }
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			domain := normalize(in.Domain)
+			if domain == "" {
+				if _, err := tx.Exec(ctx, `update workspaces set app_domain = null where id = $1`, c.WorkspaceID); err != nil {
+					return actions.Result{}, err
+				}
+				return actions.Result{Output: map[string]any{"ok": true}, Activity: activity.Entry{Summary: "Apps use temporary sslip.io addresses again", TargetKind: "workspace", TargetID: c.WorkspaceID.String()}}, nil
+			}
+			if !hostRE.MatchString(domain) {
+				return actions.Result{}, actions.Invalid(in.Domain + " is not a domain name. Use one like apps.example.com.")
+			}
+			if d.Box == nil || d.Certs == nil {
+				return actions.Result{}, actions.Invalid("An app domain needs the Cloudflare connector (Settings, Integrations), for its wildcard certificate.")
+			}
+			if _, _, ok, err := integrations.CloudflareFor(ctx, tx, d.Box, c.WorkspaceID, domain, d.CloudflareURL); err != nil || !ok {
+				if err != nil {
+					return actions.Result{}, err
+				}
+				return actions.Result{}, actions.Invalid(domain + " is not in a domain connected to Cloudflare. Connect its zone in Settings, Integrations first.")
+			}
+			if _, err := tx.Exec(ctx, `update workspaces set app_domain = $2 where id = $1`, c.WorkspaceID, domain); err != nil {
+				return actions.Result{}, err
+			}
+			ws := c.WorkspaceID
+			return actions.Result{
+				Output: map[string]any{"ok": true},
+				Activity: activity.Entry{Summary: "Apps now get addresses under " + domain + " (for example web." + domain + "), with one wildcard certificate",
+					TargetKind: "workspace", TargetID: ws.String()},
+				AfterCommit: func() {
+					go func() {
+						ctx := context.Background()
+						if err := d.Certs.Obtain(ctx, ws, []string{"*." + domain}); err != nil && d.Certs.Logf != nil {
+							d.Certs.Logf("wildcard certificate for %s: %v", domain, err)
+						}
+						d.Certs.syncAppRecords(ctx)
+					}()
+				},
 			}, nil
 		},
 	})

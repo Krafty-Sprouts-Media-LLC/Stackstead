@@ -93,9 +93,15 @@ func normalizeServer(s string) string {
 	return s
 }
 
-// RegisterActions adds the integration actions. c reads registries when a
-// login is tested.
-func RegisterActions(reg *actions.Registry, box *secrets.Box, c registry.Client) {
+// Options are what the integration actions talk to.
+type Options struct {
+	Registry      registry.Client // reads registries when a login is tested
+	CloudflareURL string          // empty means Cloudflare's API
+}
+
+// RegisterActions adds the integration actions.
+func RegisterActions(reg *actions.Registry, box *secrets.Box, o Options) {
+	c := o.Registry
 	reg.Register(actions.Definition{
 		Name: "integration.registry.add", Risk: actions.RiskNeverAI, MinRole: tenancy.RoleAdmin,
 		Run: func(ctx context.Context, tx pgx.Tx, call actions.Call) (actions.Result, error) {
@@ -146,6 +152,44 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, c registry.Client)
 	})
 
 	reg.Register(actions.Definition{
+		Name: "integration.cloudflare.add", Risk: actions.RiskNeverAI, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, call actions.Call) (actions.Result, error) {
+			var in struct{ Name, Token string }
+			if err := call.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			name := strings.TrimSpace(in.Name)
+			if name == "" {
+				name = "Cloudflare"
+			}
+			if strings.TrimSpace(in.Token) == "" {
+				return actions.Result{}, actions.Invalid("Paste an API token from Cloudflare (My Profile, API Tokens) with Zone, Zone, Read and Zone, DNS, Edit.")
+			}
+			zones, err := Cloudflare{BaseURL: o.CloudflareURL, Token: in.Token}.Test(ctx)
+			if err != nil {
+				return actions.Result{}, actions.Invalid(err.Error())
+			}
+			zb, _ := json.Marshal(zones)
+			var names []string
+			for _, z := range zones {
+				names = append(names, z.Name)
+			}
+			id, replaced, err := save(ctx, tx, box, call.WorkspaceID, KindCloudflare, name, map[string]string{"zones": string(zb), "domains": strings.Join(names, ", ")}, in.Token)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			verb := "Connected"
+			if replaced {
+				verb = "Reconnected"
+			}
+			return actions.Result{
+				Output:   map[string]any{"id": id, "domains": names},
+				Activity: activity.Entry{Summary: verb + " Cloudflare (" + strings.Join(names, ", ") + "). Stackstead adds and fixes DNS records it makes, and never touches others.", TargetKind: "integration", TargetID: id.String()},
+			}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
 		Name: "integration.delete", Risk: actions.RiskHigh, MinRole: tenancy.RoleAdmin,
 		Run: func(ctx context.Context, tx pgx.Tx, call actions.Call) (actions.Result, error) {
 			var in struct{ ID uuid.UUID }
@@ -164,4 +208,39 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, c registry.Client)
 				Activity: activity.Entry{Summary: "Removed the " + kind + " connection " + name, TargetKind: "integration", TargetID: in.ID.String()}}, nil
 		},
 	})
+}
+
+// CloudflareFor finds a connected Cloudflare zone that host belongs to.
+func CloudflareFor(ctx context.Context, q db.Querier, box *secrets.Box, wsID uuid.UUID, host, baseURL string) (Cloudflare, Zone, bool, error) {
+	rows, err := q.Query(ctx, `select id, meta->>'zones', secret_sealed from integrations where workspace_id = $1 and kind = 'cloudflare'`, wsID)
+	if err != nil {
+		return Cloudflare{}, Zone{}, false, err
+	}
+	type row struct {
+		id     uuid.UUID
+		zones  string
+		sealed []byte
+	}
+	var list []row
+	for rows.Next() {
+		var r row
+		if rows.Scan(&r.id, &r.zones, &r.sealed) == nil {
+			list = append(list, r)
+		}
+	}
+	rows.Close()
+	for _, r := range list {
+		var zones []Zone
+		_ = json.Unmarshal([]byte(r.zones), &zones)
+		z, ok := ZoneFor(zones, host)
+		if !ok {
+			continue
+		}
+		tok, err := box.Open(r.sealed, AAD(r.id))
+		if err != nil {
+			return Cloudflare{}, Zone{}, false, err
+		}
+		return Cloudflare{BaseURL: baseURL, Token: string(tok)}, z, true, nil
+	}
+	return Cloudflare{}, Zone{}, false, nil
 }
