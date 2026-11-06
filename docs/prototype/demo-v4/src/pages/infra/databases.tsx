@@ -27,6 +27,8 @@ import { series } from '../../data/series'
 import type { Service } from '../../data/types'
 import { useApp } from '../../state'
 import { Choice, copy, LogView, type LogLine, restorePoints, RouteTabs, Row, Rows, Segmented, SvcIcon, useOnce } from './common'
+import { ConnectFromComputer, DbDetails, DbVersionRow, LinkedApps, NewDbVersion, RedisSettings, TunnelAccessRow, UpgradeCheck } from './db-phase2'
+import { engineLabel, setDbx, useP2 } from './phase2'
 import { RestoreWizard } from './restore'
 
 /* ---------- Databases list ---------- */
@@ -42,7 +44,8 @@ function DbBackup({ d }: { d: Service }) {
 }
 
 export function DatabasesPage() {
-	const { ws, go, project } = useApp()
+	const { ws, go, project, wsId } = useApp()
+	const p2 = useP2()
 	const dbs = ws.services.filter((s) => s.kind === 'database')
 	const [adding, setAdding] = useState(false)
 	const { cfg } = useBackups()
@@ -93,7 +96,7 @@ export function DatabasesPage() {
 											<SvcIcon s={d} />
 											<div>
 												<A to={`#/database/${d.id}`}>{d.name}</A>
-												<div className="text-[12px] text-muted-foreground">{d.engine}</div>
+												<div className="text-[12px] text-muted-foreground">{engineLabel(p2, wsId, d)}</div>
 											</div>
 										</div>
 									),
@@ -159,8 +162,10 @@ function NewDatabaseDialog({ open, onOpenChange }: { open: boolean; onOpenChange
 }
 
 function NewDatabase({ close }: { close: () => void }) {
-	const { ws, update, go } = useApp()
+	const { ws, update, go, wsId } = useApp()
 	const [type, setType] = useState('postgres')
+	const [major, setMajor] = useState('18')
+	const [vector, setVector] = useState(false)
 	const [name, setName] = useState('')
 	const [proj, setProj] = useState(ws.projects[0]?.id ?? '')
 	const [server, setServer] = useState(ws.servers.find((s) => s.role !== 'Builds')?.id ?? ws.servers[0]?.id ?? '')
@@ -169,7 +174,8 @@ function NewDatabase({ close }: { close: () => void }) {
 	const p = ws.projects.find((x) => x.id === proj)
 	const taken = ws.services.some((s) => s.id === name)
 	const valid = /^[a-z][a-z0-9-]{1,30}$/.test(name) && !taken
-	const e = ENGINES[type]
+	const e0 = ENGINES[type]
+	const e = type === 'postgres' ? { ...e0, label: `PostgreSQL ${major}`, engine: `PostgreSQL ${major}` } : e0
 	const create = useOnce(() => {
 		setDone(true)
 		update((w) => {
@@ -197,6 +203,12 @@ function NewDatabase({ close }: { close: () => void }) {
 			})
 			w.activity.unshift({ t: 'now', day: 'Today', actor: 'user', who: 'Kingsley', what: `created the ${e.label} database`, target: name })
 		})
+		const made = { id: name, name, type, engine: e.engine, memLimitMb: e.mem } as Service
+		setDbx(wsId, made, (x) => {
+			x.major = type === 'postgres' ? major : x.major
+			x.minor = type === 'postgres' ? `${major}.1` : x.minor
+			x.pgvector = type === 'postgres' && vector
+		})
 		toast.success(`${name} is running and backed up hourly.`)
 	})
 	return (
@@ -207,15 +219,17 @@ function NewDatabase({ close }: { close: () => void }) {
 			</DialogHeader>
 			{running ? (
 				<StepRunner
-					steps={[`Pulling ${e.engine} image on ${server}`, 'Creating a private volume', 'Generating a strong password (stored encrypted)', 'Starting and waiting for it to accept connections', type === 'redis' ? 'Backing up its settings nightly' : 'Attaching the Databases hourly backup policy']}
+					steps={[`Pulling ${e.engine}${type === 'postgres' && vector ? ' with pgvector' : ''} image on ${server}`, 'Creating a private volume', 'Generating a strong password (stored encrypted, given to the container as a file)', 'Starting and waiting for it to accept connections', type === 'redis' ? 'Backing up its settings nightly' : 'Attaching the Databases hourly backup policy']}
 					onDone={create}
 				/>
 			) : (
 				<div className="space-y-3 text-[13px]">
 					<div>
 						<p className="mb-1 font-medium">Engine</p>
-						<Segmented label="Engine" value={type} onChange={setType} options={Object.entries(ENGINES).map(([k, v]) => [k, v.label])} />
+						<Segmented label="Engine" value={type} onChange={setType} options={Object.entries(ENGINES).map(([k, v]) => [k, k === 'postgres' ? 'PostgreSQL' : v.label])} />
 					</div>
+					<NewDbVersion type={type} major={major} setMajor={setMajor} vector={vector} setVector={setVector} />
+					<Hint>One copy, always: a database never runs as several copies. Its data lives on its own volume.</Hint>
 					<div>
 						<label htmlFor="db-name" className="mb-1 block font-medium">
 							Name
@@ -311,7 +325,8 @@ function BackupNow({ d }: { d: Service }) {
 }
 
 export function DatabasePage() {
-	const { route, svc, ws, go } = useApp()
+	const { route, svc, ws, go, wsId } = useApp()
+	const p2 = useP2()
 	const d = svc(route.parts[1] ?? '')
 	const { cfg } = useBackups()
 	if (!d || d.kind !== 'database')
@@ -356,7 +371,7 @@ export function DatabasePage() {
 					<PageHeader
 						crumb={
 							<>
-								<A to="#/databases">Databases</A> / {d.title}. {d.engine}
+								<A to="#/databases">Databases</A> / {d.title}. {engineLabel(p2, wsId, d)}
 							</>
 						}
 						title={
@@ -379,7 +394,7 @@ export function DatabasePage() {
 			</div>
 			<Facts
 				items={[
-					['Engine', d.engine],
+					['Engine', engineLabel(p2, wsId, d), 'One copy, always'],
 					['Size', `${d.sizeGb} GB`],
 					['Connections', `${d.conns} of ${d.maxConns}`],
 					[
@@ -463,7 +478,7 @@ function Overview({ d }: { d: Service }) {
 												<CopyIcon />
 											</Button>
 										) : (
-											<Button size="sm" variant="outline" onClick={() => toast('Public access is off. Turn it on in Settings, or connect through an SSH tunnel.')}>
+											<Button size="sm" variant="outline" onClick={() => toast('Public access is off. Turn it on in Settings, or connect from your computer with stackstead db connect (below).')}>
 												Enable
 											</Button>
 										),
@@ -471,8 +486,9 @@ function Overview({ d }: { d: Service }) {
 							]}
 						/>
 					</div>
-					<Hint className="px-4 pb-3">Services in the same environment already have these values as environment variables (DB_HOST, DB_PASSWORD), linked automatically.</Hint>
+					<Hint className="px-4 pb-3">Linked apps get this address with the password filled in as {d.type === 'redis' ? 'REDIS_URL' : 'DATABASE_URL'}, set automatically. See Linked apps.</Hint>
 				</Panel>
+				<ConnectFromComputer d={d} />
 				<div className="grid gap-4 md:grid-cols-2">
 					<div className="md:col-span-2 flex justify-end">
 						<RangePicker />
@@ -501,6 +517,8 @@ function Overview({ d }: { d: Service }) {
 				)}
 			</div>
 			<div className="space-y-5">
+				<DbDetails d={d} />
+				<LinkedApps d={d} />
 				<Panel title="Storage">
 					<div className="text-[13px]">
 						<div className="mb-1 flex justify-between">
@@ -852,20 +870,15 @@ function SettingsTab({ d }: { d: Service }) {
 	const [mem, setMem] = useState(staged('Memory limit')?.replace(' MB', '') ?? String(d.memLimitMb))
 	const [cfg, setCfg] = useState(staged('Custom configuration') ?? cfg0)
 	const pub = staged('Public access') === 'On'
+	const [checking, setChecking] = useState(false)
 	return (
 		<Panel title="Settings" hint="Changes wait in the bar at the bottom until you apply them.">
 			<Rows>
-				<Row label="Version">
-					<div className="flex flex-wrap items-center gap-2">
-						<span>{d.engine}</span>
-						<Button size="sm" variant="outline" onClick={() => toast('Upgrade wizard: takes a backup, upgrades a copy, runs checks, then switches (demo).')}>
-							Check upgrades
-						</Button>
-					</div>
-				</Row>
+				<DbVersionRow d={d} onCheck={() => setChecking(true)} />
 				<Row label="Public access" help="Off: only services in this environment can connect.">
 					<Switch aria-label="Public access" checked={pub} onCheckedChange={(on) => stage({ svc: d.id, field: 'Public access', from: 'Off', to: on ? 'On' : 'Off' })} />
 				</Row>
+				<TunnelAccessRow d={d} />
 				<Row label="Memory limit" htmlFor="db-mem">
 					<span className="inline-flex items-center gap-2">
 						<Input
@@ -887,7 +900,9 @@ function SettingsTab({ d }: { d: Service }) {
 						<BackupWord s={d} />
 					</A>
 				</Row>
+				{d.type === 'redis' && <RedisSettings d={d} />}
 			</Rows>
+			<UpgradeCheck d={d} open={checking} onOpenChange={setChecking} />
 		</Panel>
 	)
 }

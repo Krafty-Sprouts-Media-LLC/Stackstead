@@ -8,7 +8,6 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Icon } from '@/lib/icons'
@@ -20,6 +19,10 @@ import type { Service } from '../../data/types'
 import { useApp } from '../../state'
 import { ActionDialog, type ActionSpec, Field, logActivity, Pick, Rows, Segmented, SvcIcon, svcHref, typeLabel } from './common'
 import { NewServiceDialog } from './new-service'
+import { ComposeImportDialog } from './compose-import'
+import { PromoteDialog } from './deploy-dialog'
+import { StagedBar, useDemoSeed } from './staged'
+import { copyServiceStore, key, scheduleOf, setShared, sharedOf, useShip, varsOf, getShip } from './store'
 
 /** Worst state across services: a tone and a word. */
 function health(svcs: Service[]): [Tone, string] {
@@ -52,6 +55,7 @@ function healthSentence(svcs: Service[]) {
 
 export function ProjectsPage() {
 	const { ws, update, go } = useApp()
+	useDemoSeed()
 	const [newSvc, setNewSvc] = useState(false)
 	const [newProj, setNewProj] = useState(false)
 	const [tone, word] = health(ws.services)
@@ -201,6 +205,7 @@ export function ProjectPage() {
 	const { route, project, ws, go } = useApp()
 	const p = project(route.parts[1] ?? '')
 	const [newEnv, setNewEnv] = useState(false)
+	useDemoSeed()
 	if (!p)
 		return (
 			<>
@@ -267,6 +272,8 @@ export function ProjectPage() {
 				}
 			/>
 
+			<StagedBar services={svcs} label={`in ${env}`} />
+
 			<Tabs value={tab} onValueChange={(v) => go(href(env, v as string))} className="mb-4">
 				<TabsList variant="line" className="w-full justify-start overflow-x-auto border-b">
 					<TabsTrigger value="services" className="flex-none">
@@ -293,7 +300,7 @@ export function ProjectPage() {
 			</Tabs>
 
 			{tab === 'services' && <ServicesTab projectId={p.id} env={env} svcs={svcs} />}
-			{tab === 'variables' && <VariablesTab env={env} />}
+			{tab === 'variables' && <VariablesTab projectId={p.id} env={env} />}
 			{tab === 'previews' && <PreviewsTab />}
 			{tab === 'backups' && <ProjectBackups projectId={p.id} />}
 			{tab === 'settings' && <ProjectSettings projectId={p.id} />}
@@ -304,7 +311,12 @@ export function ProjectPage() {
 }
 
 function ServicesTab({ projectId, env, svcs }: { projectId: string; env: string; svcs: Service[] }) {
-	const { ws, update, project } = useApp()
+	const { ws, update, project, wsId, pending } = useApp()
+	const st = useShip()
+	const [importAgain, setImportAgain] = useState(false)
+	const [promote, setPromote] = useState<Service | null>(null)
+	const isFresh = (s: Service) => !!st.fresh[key(wsId, s.id)] || pending.some((x) => x.svc === s.id && x.field === 'Service')
+	const prod = project(projectId)?.envs.includes('production') && env !== 'production'
 	const p = project(projectId)!
 	const [q, setQ] = useState('')
 	const [sel, setSel] = useState<string[]>([])
@@ -394,7 +406,11 @@ function ServicesTab({ projectId, env, svcs }: { projectId: string; env: string;
 						</Button>
 					</div>
 				)}
-				<div className="ml-auto flex gap-2">
+				<div className="ml-auto flex flex-wrap gap-2">
+					<Button variant="outline" size="sm" onClick={() => setImportAgain(true)}>
+						<Icon name="ph-arrow-square-in" data-icon="inline-start" />
+						{svcs.length ? 'Import again' : 'Import Compose file'}
+					</Button>
 					<Button variant="outline" size="sm" onClick={clone} disabled={!svcs.length}>
 						<CopyIcon data-icon="inline-start" />
 						Clone environment
@@ -440,7 +456,15 @@ function ServicesTab({ projectId, env, svcs }: { projectId: string; env: string;
 										</div>
 									),
 								},
-								{ h: 'Status', cell: (s) => <SvcStatus status={s.status} /> },
+								{
+									h: 'Status',
+									cell: (s) => {
+										if (isFresh(s)) return <Status tone="idle">Not deployed yet</Status>
+										const sch = scheduleOf(st, wsId, s)
+										if (sch) return <span className="whitespace-nowrap"><Status tone="ok">Scheduled</Status> <span className="text-[12px] text-muted-foreground">{sch.words}</span></span>
+										return <SvcStatus status={s.status} />
+									},
+								},
 								{ h: 'Address', cell: (s) => <span className="font-mono text-[12px]">{s.url}</span> },
 								{ h: 'Server', className: 'hidden md:table-cell', cell: (s) => <A to={`#/server/${s.server}`}>{s.server}</A> },
 								{
@@ -457,9 +481,23 @@ function ServicesTab({ projectId, env, svcs }: { projectId: string; env: string;
 									className: 'hidden lg:table-cell',
 									cell: (s) => {
 										const d = ws.deployments.find((x) => x.id === s.lastDeploy)
-										return d ? <span className="text-[12px]">{d.started}</span> : <span className="text-[12px] text-muted-foreground">n/a</span>
+										return d ? <span className="text-[12px]">{d.started}</span> : <span className="text-[12px] text-muted-foreground">{isFresh(s) ? 'Never' : 'n/a'}</span>
 									},
 								},
+								...(prod
+									? [
+											{
+												h: <span className="sr-only">Promote</span>,
+												className: 'text-right',
+												cell: (s: Service) =>
+													s.kind === 'app' && !isFresh(s) ? (
+														<Button size="xs" variant="outline" onClick={() => setPromote(s)}>
+															Promote
+														</Button>
+													) : null,
+											},
+										]
+									: []),
 							]}
 						/>
 					</div>
@@ -489,26 +527,38 @@ function ServicesTab({ projectId, env, svcs }: { projectId: string; env: string;
 			)}
 			<NewServiceDialog open={newSvc} onOpenChange={setNewSvc} />
 			<ActionDialog spec={action} onClose={() => setAction(null)} />
+			<ComposeImportDialog key={`${projectId}|${env}|${importAgain}`} open={importAgain} onOpenChange={setImportAgain} project={projectId} env={env} again={svcs.length > 0} />
+			{promote && <PromoteDialog s={promote} open onClose={() => setPromote(null)} />}
 		</>
 	)
 }
 
-const SHARED: [key: string, value: string, usedBy: string, scope: string][] = [
-	['APP_ENV', '', 'All services', 'Environment'],
-	['MAIL_FROM', 'hello@harbourpine.example', '3 services', 'Project'],
-	['SENTRY_DSN', '••••••••••••', 'portal-web, booking-api', 'Environment'],
-	['TZ', 'Africa/Lagos', 'All services', 'Workspace'],
-]
-
-function VariablesTab({ env }: { env: string }) {
-	const [rows, setRows] = useState(() => SHARED.map((r) => (r[0] === 'APP_ENV' ? ([r[0], env, r[2], r[3]] as typeof r) : r)))
+/** The environment's shared variables: one layer between automatic values and each service's own. */
+function VariablesTab({ projectId, env }: { projectId: string; env: string }) {
+	const { ws, wsId, meta, update, project } = useApp()
+	const st = useShip()
+	const rows = sharedOf(st, wsId, projectId, env)
+	const names = ws.services.filter((s) => s.project === projectId && s.env === env && s.kind === 'app').map((s) => s.name)
 	const [open, setOpen] = useState(false)
 	const [k, setK] = useState('')
 	const [v, setV] = useState('')
-	const [scope, setScope] = useState('Environment')
+	const [secret, setSecret] = useState(false)
+	const [some, setSome] = useState(false)
+	const [only, setOnly] = useState<string[]>([])
+	const [shown, setShown] = useState<string[]>([])
+	const admin = meta.role === 'Owner' || meta.role === 'Admin'
+	const pName = project(projectId)?.name ?? projectId
+	const reset = () => {
+		setK('')
+		setV('')
+		setSecret(false)
+		setSome(false)
+		setOnly([])
+	}
 	return (
 		<Panel
 			title={`Shared variables for ${env}`}
+			hint="Every service in this environment gets these, unless it sets its own value with the same key."
 			pad={false}
 			actions={
 				<Button variant="outline" size="sm" onClick={() => setOpen(true)}>
@@ -517,23 +567,85 @@ function VariablesTab({ env }: { env: string }) {
 				</Button>
 			}
 		>
-			<div className="overflow-x-auto">
-				<SimpleTable
-					rows={rows}
-					cols={[
-						{ h: 'Key', cell: (r) => <span className="font-mono text-[12px]">{r[0]}</span> },
-						{ h: 'Value', cell: (r) => <span className="font-mono text-[12px] text-muted-foreground">{r[1]}</span> },
-						{ h: 'Used by', cell: (r) => r[2] },
-						{ h: 'Scope', cell: (r) => <Tag>{r[3]}</Tag> },
-					]}
+			{rows.length === 0 ? (
+				<EmptyState
+					icon="ph-brackets-curly"
+					title={`No shared variables in ${env}`}
+					text="Add one to give every service here the same value, for example MAIL_FROM or SENTRY_DSN. Automatic values such as DATABASE_URL need no setting."
+					action={
+						<Button variant="outline" onClick={() => setOpen(true)}>
+							Add shared variable
+						</Button>
+					}
 				/>
-			</div>
-			<Hint className="border-t px-4 py-2.5">Precedence, highest first: service value, environment, project, workspace. A service always shows where each value came from.</Hint>
-			<Dialog open={open} onOpenChange={setOpen}>
+			) : (
+				<div className="overflow-x-auto">
+					<SimpleTable
+						rows={rows}
+						cols={[
+							{ h: 'Key', cell: (r) => <span className="font-mono text-[12px]">{r.key}</span> },
+							{
+								h: 'Value',
+								cell: (r) =>
+									r.secret ? (
+										<span className="inline-flex items-center gap-2">
+											<span className="font-mono text-[12px] text-muted-foreground">{shown.includes(r.key) ? r.value : 'set'}</span>
+											{!shown.includes(r.key) &&
+												(admin ? (
+													<button
+														type="button"
+														className="text-[12px] text-muted-foreground hover:underline"
+														onClick={() => {
+															setShown((x) => [...x, r.key])
+															update((w) => logActivity(w, `revealed the shared secret ${r.key} of ${env}`, pName))
+															toast('Revealed. Revealing is recorded in Activity.')
+														}}
+													>
+														Reveal
+													</button>
+												) : (
+													<span className="text-[11px] text-muted-foreground">Only admins can reveal</span>
+												))}
+										</span>
+									) : (
+										<span className="font-mono text-[12px] text-muted-foreground">{r.value}</span>
+									),
+							},
+							{ h: 'Used by', cell: (r) => (r.only ? <span className="text-[13px]">Only {r.only.join(', ')}</span> : `All services in ${env}`) },
+							{ h: 'Source', cell: () => <Tag>Environment, shared</Tag> },
+							{
+								h: <span className="sr-only">Actions</span>,
+								className: 'text-right',
+								cell: (r) => (
+									<Button
+										size="xs"
+										variant="ghost"
+										onClick={() => {
+											setShared(wsId, projectId, env, (x) => x.filter((y) => y.key !== r.key))
+											update((w) => logActivity(w, `removed the shared variable ${r.key} from ${env}`, pName))
+											toast(`Removed ${r.key}. Services stop getting it on their next deploy from the dashboard.`)
+										}}
+									>
+										Remove
+									</Button>
+								),
+							},
+						]}
+					/>
+				</div>
+			)}
+			<Hint className="border-t px-4 py-2.5">Three layers, highest first: the service's own value, then shared variables of the environment, then automatic values made by Stackstead (DATABASE_URL, PUBLIC_URL). A service always shows where each value came from.</Hint>
+			<Dialog
+				open={open}
+				onOpenChange={(o) => {
+					setOpen(o)
+					if (!o) reset()
+				}}
+			>
 				<DialogContent className="sm:max-w-md">
 					<DialogHeader>
 						<DialogTitle>Add shared variable</DialogTitle>
-						<DialogDescription>Every service in the scope gets it on its next deploy, unless it sets its own value.</DialogDescription>
+						<DialogDescription>Services in {env} get it on their next deploy from the dashboard, unless they set their own value.</DialogDescription>
 					</DialogHeader>
 					<div className="space-y-3">
 						<div className="space-y-1.5">
@@ -542,25 +654,40 @@ function VariablesTab({ env }: { env: string }) {
 						</div>
 						<div className="space-y-1.5">
 							<Label htmlFor="sv-v">Value</Label>
-							<Input id="sv-v" className="font-mono" value={v} onChange={(e) => setV(e.target.value)} />
+							<Input id="sv-v" className="font-mono" value={v} onChange={(e) => setV(e.target.value)} type={secret ? 'password' : 'text'} />
 						</div>
-						<div className="space-y-1.5">
-							<Label>Scope</Label>
-							<Pick className="w-full" label="Scope" value={scope} onChange={setScope} options={['Environment', 'Project', 'Workspace']} />
-						</div>
+						<label className="flex items-center gap-2 text-[13px]">
+							<Checkbox checked={secret} onCheckedChange={(c) => setSecret(!!c)} /> Secret (encrypted, shown only as set)
+						</label>
+						<label className="flex items-center gap-2 text-[13px]">
+							<Checkbox checked={some} onCheckedChange={(c) => setSome(!!c)} /> Only for some services
+						</label>
+						{some &&
+							(names.length ? (
+								<div className="space-y-1.5 rounded-lg border p-2.5">
+									{names.map((n) => (
+										<label key={n} className="flex items-center gap-2 text-[13px]">
+											<Checkbox checked={only.includes(n)} onCheckedChange={(c) => setOnly((x) => (c ? [...x, n] : x.filter((y) => y !== n)))} />
+											<span className="font-mono text-[12px]">{n}</span>
+										</label>
+									))}
+								</div>
+							) : (
+								<p className="text-[12px] text-muted-foreground">There are no apps in {env} yet to choose from.</p>
+							))}
 					</div>
 					<DialogFooter>
 						<Button variant="ghost" onClick={() => setOpen(false)}>
 							Cancel
 						</Button>
 						<Button
-							disabled={!k}
+							disabled={!k || (some && only.length === 0)}
 							onClick={() => {
-								setRows((r) => [...r, [k, v, 'All services', scope]])
+								setShared(wsId, projectId, env, (x) => [...x.filter((y) => y.key !== k), { key: k, value: v, secret, only: some ? only : undefined }])
+								update((w) => logActivity(w, `added the shared variable ${k} to ${env}`, pName))
 								setOpen(false)
-								setK('')
-								setV('')
-								toast.success(`Added ${k}. Services pick it up on their next deploy.`)
+								toast.success(`Added ${k}${some ? ` for ${only.join(', ')}` : ''}. Services pick it up on their next deploy from the dashboard.`)
+								reset()
 							}}
 						>
 							Add variable
@@ -788,36 +915,120 @@ function ProjectSettings({ projectId }: { projectId: string }) {
 	)
 }
 
+/** Add environment: a copy of another environment (or empty), on a server you choose. The copy is staged: nothing runs until its first deploy. */
 function NewEnvDialog({ projectId, open, onOpenChange }: { projectId: string; open: boolean; onOpenChange: (o: boolean) => void }) {
-	const { project, ws, update, go } = useApp()
+	const { project, ws, wsId, update, go, stage } = useApp()
 	const p = project(projectId)!
 	const [name, setName] = useState('')
-	const [from, setFrom] = useState('copy')
-	const [running, setRunning] = useState(false)
-	const prodSvcs = ws.services.filter((s) => s.project === p.id && s.env === p.envs[0])
+	const [from, setFrom] = useState(p.envs[0] ?? 'empty')
+	const apps = ws.servers.filter((s) => s.role !== 'Builds')
+	const [srv, setSrv] = useState('same')
+	const [phase, setPhase] = useState<'ask' | 'run' | 'done'>('ask')
+	const [result, setResult] = useState<{ env: string; from: string; secrets: string[]; dbs: string[]; n: number } | null>(null)
+	const done = useRef(false)
+	const srcSvcs = ws.services.filter((s) => s.project === p.id && s.env === from)
 	const slug = name.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-')
 	const taken = p.envs.includes(slug)
+	const copy = from !== 'empty'
+	const close = (o: boolean) => {
+		if (phase === 'run') return
+		onOpenChange(o)
+		if (!o)
+			setTimeout(() => {
+				setPhase('ask')
+				setName('')
+				setResult(null)
+				done.current = false
+			}, 200)
+	}
 	const finish = () => {
+		if (done.current) return
+		done.current = true
+		const made: Service[] = []
+		const secrets = new Set<string>()
+		const dbs: string[] = []
+		if (copy)
+			for (const s of srcSvcs) {
+				let id = `${s.id}-${slug}`
+				while (ws.services.some((x) => x.id === id)) id = `${id}-2`
+				made.push({
+					...structuredClone(s),
+					id,
+					env: slug,
+					lastDeploy: null,
+					preview: undefined,
+					status: 'stopped',
+					server: srv === 'same' ? s.server : srv,
+					url: s.kind === 'database' ? s.url : `${slug}-${s.url}`,
+					urls: s.kind === 'database' ? s.urls : (s.urls ?? []).map((u) => `${slug}-${u}`),
+					sizeGb: s.kind === 'database' ? 0 : s.sizeGb,
+					conns: s.kind === 'database' ? 0 : s.conns,
+					cpu: 0,
+					memMb: 0,
+				})
+				if (s.kind === 'database') dbs.push(s.name)
+				else for (const v of varsOf(getShip(), wsId, s)) if (v.secret && !v.note?.startsWith('Linked')) secrets.add(v.key)
+			}
 		update((w) => {
 			const x = w.projects.find((y) => y.id === projectId)
 			if (x && !x.envs.includes(slug)) x.envs.push(slug)
-			if (from === 'copy') for (const s of prodSvcs) w.services.push({ ...structuredClone(s), id: `${s.id}-${slug}`, env: slug, lastDeploy: null, url: s.kind === 'database' ? s.url : `${slug}-${s.url}` })
+			w.services.push(...made)
+			logActivity(w, copy ? `made ${slug} as a copy of ${from}, staged` : `added the empty environment ${slug}`, p.name)
 		})
-		toast.success(`Environment ${slug} is ready.`)
-		setRunning(false)
-		onOpenChange(false)
-		setName('')
-		go(`#/project/${projectId}?env=${slug}`)
+		made.forEach((m, i) => {
+			copyServiceStore(wsId, srcSvcs[i], m.id)
+			stage({ svc: m.id, field: 'Service', from: '(none)', to: 'added' })
+		})
+		if (copy) {
+			const shared = sharedOf(getShip(), wsId, projectId, from)
+			setShared(wsId, projectId, slug, () => shared.filter((v) => !v.secret).map((v) => (v.key === 'APP_ENV' ? { ...v, value: slug } : v)))
+			for (const v of shared) if (v.secret) secrets.add(v.key)
+		}
+		setResult({ env: slug, from, secrets: [...secrets], dbs, n: made.length })
+		setPhase('done')
+		toast.success(copy ? `Made ${slug} as a copy of ${from}. Nothing runs until its first deploy.` : `Environment ${slug} is ready.`)
 	}
 	return (
-		<Dialog open={open} onOpenChange={(o) => !running && onOpenChange(o)}>
+		<Dialog open={open} onOpenChange={close}>
 			<DialogContent className="sm:max-w-md">
 				<DialogHeader>
-					<DialogTitle>New environment</DialogTitle>
-					<DialogDescription>An environment is a separate copy of the project, for example staging, with its own addresses and settings.</DialogDescription>
+					<DialogTitle>Add environment</DialogTitle>
+					<DialogDescription>An environment is a separate copy of the project, for example staging, with its own addresses, variables and private network.</DialogDescription>
 				</DialogHeader>
-				{running ? (
-					<StepRunner steps={['Creating environment', ...(from === 'copy' ? prodSvcs.map((s) => `Copying ${s.name}`) : []), 'Ready']} onDone={finish} />
+				{phase === 'run' ? (
+					<StepRunner
+						steps={[
+							`Creating ${slug}`,
+							...(copy ? srcSvcs.map((s) => (s.kind === 'database' ? `Making a new, empty ${s.name}` : `Copying the settings of ${s.name} (secrets are not copied)`)) : []),
+							copy ? 'Staged: nothing runs until its first deploy' : 'Ready',
+						]}
+						onDone={finish}
+					/>
+				) : phase === 'done' && result ? (
+					<div className="space-y-3 text-[13px]">
+						{result.from === 'empty' ? (
+							<p>
+								<Status tone="ok">Ready</Status> {result.env} is empty. Add services to it, or import a Compose file.
+							</p>
+						) : (
+							<>
+								<p>
+									Made {result.env} as a copy of {result.from}. Nothing runs until its first deploy.
+									{result.secrets.length > 0 && <> Secrets to set before it: {result.secrets.join(', ')}.</>}
+								</p>
+								{result.dbs.length > 0 && (
+									<ul className="space-y-0.5">
+										{result.dbs.map((d) => (
+											<li key={d}>
+												<span className="font-mono text-[12px]">{d}</span> <span className="text-muted-foreground">(new and empty)</span>
+											</li>
+										))}
+									</ul>
+								)}
+								<Hint>Databases start new and empty; copy data in from a backup if you need it. Deploy each service from the bar on the environment page when its secrets are set.</Hint>
+							</>
+						)}
+					</div>
 				) : (
 					<div className="space-y-3">
 						<div className="space-y-1.5">
@@ -825,31 +1036,43 @@ function NewEnvDialog({ projectId, open, onOpenChange }: { projectId: string; op
 							<Input id="ne-name" className="font-mono" value={name} onChange={(e) => setName(e.target.value)} placeholder="staging" aria-invalid={taken || undefined} />
 							{taken && <p className="text-[12px] text-destructive">{slug} already exists in this project.</p>}
 						</div>
-						<RadioGroup value={from} onValueChange={(v) => setFrom(v as string)} className="gap-2">
-							<label className="flex cursor-pointer gap-3 rounded-lg border p-3 has-data-checked:border-foreground">
-								<RadioGroupItem value="copy" className="mt-0.5" />
-								<span>
-									<span className="block text-[13px] font-semibold">Copy from {p.envs[0]}</span>
-									<span className="text-[12px] text-muted-foreground">{prodSvcs.length} services with their settings. Databases start from a copy.</span>
-								</span>
-							</label>
-							<label className="flex cursor-pointer gap-3 rounded-lg border p-3 has-data-checked:border-foreground">
-								<RadioGroupItem value="empty" className="mt-0.5" />
-								<span>
-									<span className="block text-[13px] font-semibold">Start empty</span>
-									<span className="text-[12px] text-muted-foreground">Add services to it yourself.</span>
-								</span>
-							</label>
-						</RadioGroup>
+						<div className="space-y-1.5">
+							<Label>Start as</Label>
+							<Pick className="w-full" label="Start as" value={from} onChange={setFrom} options={[...p.envs.map((e): [string, string] => [e, `A copy of ${e}`]), ['empty', 'Empty']]} />
+							<p className="text-[12px] text-muted-foreground">
+								{copy
+									? `${srcSvcs.length} service${srcSvcs.length === 1 ? '' : 's'} with their settings and variables. Secrets are not copied, and databases start new and empty.`
+									: 'Add services to it yourself, or import a Compose file.'}
+							</p>
+						</div>
+						{copy && (
+							<div className="space-y-1.5">
+								<Label>Server</Label>
+								<Pick className="w-full" label="Server" value={srv} onChange={setSrv} options={[['same', `Same servers as ${from}`], ...apps.map((s): [string, string] => [s.id, `${s.name}${s.status === 'offline' ? ' (offline)' : ''}`])]} />
+							</div>
+						)}
 					</div>
 				)}
 				<DialogFooter>
-					<Button variant="ghost" disabled={running} onClick={() => onOpenChange(false)}>
-						Cancel
-					</Button>
-					<Button disabled={!slug || taken || running} onClick={() => setRunning(true)}>
-						Create environment
-					</Button>
+					{phase === 'done' && result ? (
+						<Button
+							onClick={() => {
+								close(false)
+								go(`#/project/${projectId}?env=${result.env}`)
+							}}
+						>
+							Open {result.env}
+						</Button>
+					) : (
+						<>
+							<Button variant="ghost" disabled={phase === 'run'} onClick={() => close(false)}>
+								Cancel
+							</Button>
+							<Button disabled={!slug || taken || phase === 'run'} onClick={() => setPhase('run')}>
+								{copy ? 'Make the copy' : 'Add environment'}
+							</Button>
+						</>
+					)}
 				</DialogFooter>
 			</DialogContent>
 		</Dialog>

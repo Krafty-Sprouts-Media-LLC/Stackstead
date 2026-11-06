@@ -15,11 +15,12 @@ import { StepRunner } from '../../components/steps'
 import type { Service } from '../../data/types'
 import { useApp } from '../../state'
 import { CheckList, Pick } from './common'
+import { ComposeImportDialog } from './compose-import'
 
 const SOURCES: [key: string, title: string, desc: string, icon: string][] = [
 	['git', 'Git repository', 'GitHub, GitLab, Gitea or any Git URL. Builds on every push.', 'ph-git-branch'],
 	['image', 'Docker image', 'Any public or private registry image.', 'ph-cube'],
-	['compose', 'Docker Compose', 'Paste or point to a compose file. Each part becomes a service.', 'ph-stack'],
+	['compose', 'Docker Compose', 'Paste or upload a Compose file and the small files it mounts. Each part becomes a service, staged until the first deploy.', 'ph-stack'],
 	['template', 'Template', 'WordPress, n8n, Ghost and 20+ more.', 'ph-squares-four'],
 	['database', 'Database', 'PostgreSQL, MySQL, MariaDB, Redis, MongoDB, ClickHouse.', 'ph-database'],
 	['import', 'Import from another platform', 'Dokploy, Coolify, CapRover, or a server over SSH.', 'ph-arrow-square-in'],
@@ -46,6 +47,7 @@ export function NewServiceDialog({ open, onOpenChange, template }: { open: boole
 	const [srv, setSrv] = useState('auto')
 	const [addr, setAddr] = useState('')
 	const [newId, setNewId] = useState('')
+	const [compose, setCompose] = useState(false)
 
 	const roomiest = [...ws.servers].filter((s) => s.role !== 'Builds').sort((a, b) => a.cpu + a.mem - (b.cpu + b.mem))[0]
 	const target = srv === 'auto' ? roomiest?.id : srv
@@ -129,6 +131,7 @@ export function NewServiceDialog({ open, onOpenChange, template }: { open: boole
 
 	const steps = ['Source', 'Configure', 'Review']
 	return (
+		<>
 		<Dialog open={open} onOpenChange={close}>
 			<DialogContent className="gap-0 p-0 sm:max-w-3xl">
 				<DialogHeader className="border-b px-5 py-3">
@@ -170,8 +173,13 @@ export function NewServiceDialog({ open, onOpenChange, template }: { open: boole
 											go('#/databases')
 											return
 										}
-										if (k === 'compose' || k === 'import') {
-											toast(k === 'compose' ? 'Paste a compose file: each part becomes a service you can review before it starts.' : 'Import reads the other platform, lists what it found and copies nothing until you confirm.')
+										if (k === 'compose') {
+											close(false)
+											setCompose(true)
+											return
+										}
+										if (k === 'import') {
+											toast('Import reads the other platform, lists what it found and copies nothing until you confirm.')
 											return
 										}
 										setSrc(k)
@@ -297,5 +305,7 @@ export function NewServiceDialog({ open, onOpenChange, template }: { open: boole
 				</DialogFooter>
 			</DialogContent>
 		</Dialog>
+		<ComposeImportDialog open={compose} onOpenChange={setCompose} />
+		</>
 	)
 }

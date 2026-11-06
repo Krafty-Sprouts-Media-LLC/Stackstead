@@ -22,6 +22,8 @@ import type { Server } from '../../data/types'
 import { useApp } from '../../state'
 import { AddServerDialog } from './add-server'
 import { BigIcon, ChartCard, conn, RouteTabs, ServerStatus, UsageCard } from './common'
+import { DOCKER_VERSION, runsControl, useP2 } from './phase2'
+import { ControlNote, helperFact, HelperUpdatesCard, SoftwareCell, WhatRunsHere } from './server-phase2'
 import { DockerTab, MaintenanceTab, NotYet, ProxyTab, SecurityTab, ServicesTab, SettingsTab, TerminalTab } from './server-tabs'
 
 /* ---------- Servers list ---------- */
@@ -113,6 +115,8 @@ export function ServersPage() {
 				</div>
 			</Panel>
 
+			<HelperUpdatesCard />
+
 			<Panel pad={false}>
 				{ws.servers.length ? (
 					<div className="overflow-x-auto">
@@ -126,7 +130,8 @@ export function ServersPage() {
 										<>
 											<A to={`#/server/${s.id}`}>{s.name}</A>
 											<div className="text-[12px] text-muted-foreground">{s.label || 'No label yet'}</div>
-										</>
+												<ControlNote s={s} />
+											</>
 									),
 								},
 								{ h: 'Status', cell: (s) => <ServerStatus s={s} /> },
@@ -151,6 +156,7 @@ export function ServersPage() {
 								{ h: 'Memory', className: 'w-28', cell: (s) => <Usage s={s} pct={s.mem} warnAt={85} label="memory" /> },
 								{ h: 'Disk', className: 'w-28', cell: (s) => <Usage s={s} pct={s.disk} label="disk" /> },
 								{ h: 'Role', cell: (s) => <Tag>{s.role}</Tag> },
+								{ h: 'Software', cell: (s) => <SoftwareCell s={s} /> },
 								{ h: 'IP', cell: (s) => (s.ip ? <span className="font-mono text-[12px]">{s.ip}</span> : <span className="text-muted-foreground">Not known yet</span>) },
 							]}
 						/>
@@ -206,6 +212,7 @@ const hhmm = (minAgo: number) => new Date(Date.now() - minAgo * 60000).toLocaleT
 
 export function ServerPage() {
 	const { route, server, ws, go, update } = useApp()
+	const p2 = useP2()
 	const [reboot, setReboot] = useState(false)
 	const [install, setInstall] = useState(false)
 	const s = server(route.parts[1] ?? '')
@@ -272,6 +279,7 @@ export function ServerPage() {
 						title={
 							<span className="inline-flex flex-wrap items-center gap-2">
 								{s.name} <Tag>{s.role}</Tag>
+								{runsControl(s) && <Tag>Runs the control server too</Tag>}
 							</span>
 						}
 						status={status}
@@ -305,11 +313,11 @@ export function ServerPage() {
 			<Facts
 				items={[
 					['IP address', s.ip ? <span className="font-mono text-[12px]">{s.ip}</span> : unknown, s.ipv6 ? `IPv6 ${s.ipv6}` : undefined],
-					['System', s.os ? `${s.os}, Docker ${s.docker}` : unknown],
+					['System', s.os ? `${s.os}, Docker ${c === 'waiting' ? s.docker : DOCKER_VERSION}` : unknown],
 					['Size', s.vcpu ? `${s.vcpu} vCPU, ${s.ram} GB, ${s.diskGb} GB` : unknown],
 					['Uptime', c === 'online' ? s.uptime : c === 'offline' ? 'Not reporting' : unknown],
 					['Load (1, 5, 15 min)', c === 'online' ? s.load.join(', ') : c === 'offline' ? 'No live data' : unknown],
-					['Helper', c === 'waiting' ? 'Not connected yet' : `v${s.agent}, ${c === 'offline' ? `last seen ${s.seen}` : s.seen}`],
+					['Helper', helperFact(p2, s)],
 				]}
 			/>
 			<div className="mt-5">
@@ -367,6 +375,7 @@ function Overview({ s }: { s: Server }) {
 	const usedMem = ((s.ram * s.mem) / 100).toFixed(1)
 	const usedDisk = Math.round((s.diskGb * s.disk) / 100)
 	const cleanup = ws.approvals.find((a) => a.id === 'apr-1')
+	const svcs = ws.services.filter((x) => x.server === s.id)
 	return (
 		<>
 			<div className="grid gap-4 md:grid-cols-3">
@@ -404,6 +413,8 @@ function Overview({ s }: { s: Server }) {
 					}
 				/>
 			</div>
+
+			<WhatRunsHere s={s} svcs={svcs} />
 
 			<div className="mt-5 mb-3 flex flex-wrap items-center justify-between gap-2">
 				<Hint>Hover any chart to see exact values. Data is kept for 30 days on the control server.</Hint>

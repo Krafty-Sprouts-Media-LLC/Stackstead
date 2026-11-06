@@ -8,13 +8,12 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { EmptyState, Hint, Panel, SimpleTable, Status } from '../../components/kit'
-import type { Token } from '../../data/types'
+import { Hint, Panel, SimpleTable, Status } from '../../components/kit'
 import { useApp } from '../../state'
 import { McpResult } from './assistant'
+import { AddLogin, CloudflareField, RegistryLoginsPanel } from './cloudflare'
 import { useControl } from './store'
-import { Chip, Code, Confirm, Field, Fields, LocalPick, Pick, Seg, TextField } from './ui'
+import { Chip, Code, Field, Fields, LocalPick, Seg, TextField } from './ui'
 
 /* ---------- Connect dialog (paste a token) ---------- */
 
@@ -97,55 +96,49 @@ function Git() {
 }
 
 function Registries() {
+	const [adding, setAdding] = useState(false)
 	return (
-		<Panel id="s-registries" title="Container registries" pad={false} actions={<Button size="sm" variant="outline" onClick={() => toast('Add a registry: address, user name and a token with pull access.')}><PlusIcon data-icon="inline-start" />Add registry</Button>}>
-			<SimpleTable
-				rows={[
-					['Built-in registry on build-01', 'Images built by Stackstead (kept 5 per service)'],
-					['GitHub Container Registry', 'Pulling ghcr.io images'],
-					['Docker Hub (authenticated)', 'Avoiding rate limits'],
-				]}
-				cols={[
-					{ h: 'Registry', cell: (r) => <b>{r[0]}</b> },
-					{ h: 'Used for', cell: (r) => r[1] },
-					{ h: 'Status', cell: () => <Status tone="ok">Connected</Status> },
-				]}
-			/>
-		</Panel>
+		<>
+			<Panel
+				id="s-registries"
+				title="Container registries"
+				pad={false}
+				actions={
+					<Button size="sm" variant="outline" onClick={() => setAdding(true)}>
+						<PlusIcon data-icon="inline-start" />
+						Add registry
+					</Button>
+				}
+			>
+				<SimpleTable
+					rows={[
+						['Built-in registry on build-01', 'Images built by Stackstead (kept 5 per service)'],
+						['GitHub Container Registry', 'Pulling ghcr.io images'],
+						['Docker Hub (authenticated)', 'Avoiding rate limits'],
+					]}
+					cols={[
+						{ h: 'Registry', cell: (r) => <b>{r[0]}</b> },
+						{ h: 'Used for', cell: (r) => r[1] },
+						{ h: 'Status', cell: () => <Status tone="ok">Connected</Status> },
+					]}
+				/>
+				<Hint className="border-t px-4 py-2.5">Adding a registry means adding a login for it: address, username and a token with pull access. Logins are listed below.</Hint>
+			</Panel>
+			<RegistryLoginsPanel />
+			<AddLogin open={adding} onOpenChange={setAdding} />
+		</>
 	)
 }
 
 function Dns() {
-	const [cf, setCf] = useState(false)
-	const [connecting, setConnecting] = useState<string | null>(null)
 	return (
 		<Panel id="s-dns" title="DNS providers">
 			<Fields>
-				<Field label="Cloudflare" help="Lets Stackstead create DNS records and fix wrong ones, after you approve.">
-					{cf ? (
-						<span className="flex flex-wrap items-center gap-2">
-							<Status tone="ok">Connected</Status>
-							<span className="text-[12px] text-muted-foreground">scoped token, 2 zones</span>
-						</span>
-					) : (
-						<Button size="sm" variant="outline" onClick={() => setConnecting('Cloudflare')}>
-							Connect
-						</Button>
-					)}
-				</Field>
+				<CloudflareField />
 				<Field label="Others">
 					<span className="text-muted-foreground">Route 53, Porkbun, Namecheap, OVH, DigitalOcean DNS</span>
 				</Field>
 			</Fields>
-			<ConnectDialog
-				what={connecting}
-				help="Paste a scoped Cloudflare API token (Zone: DNS edit). Stackstead then creates and fixes records for you, after approval."
-				onClose={() => setConnecting(null)}
-				onDone={() => {
-					setCf(true)
-					toast.success('Cloudflare is connected. booking.harbourpine.example can now be fixed for you, after approval.')
-				}}
-			/>
 		</Panel>
 	)
 }
@@ -344,150 +337,6 @@ export function IntegrationsSettings() {
 
 /* ---------- API tokens ---------- */
 
-const ALLOWS = ['Read only', 'Deploy', 'Manage everything', 'MCP: read only', 'MCP: read + safe actions']
-const EXPIRES: [string, string][] = [
-	['30', 'In 30 days'],
-	['60', 'In 60 days'],
-	['90', 'In 90 days'],
-	['365', 'In 1 year'],
-]
-
-function NewToken({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
-	const { ws, update } = useApp()
-	const [name, setName] = useState('')
-	const [allows, setAllows] = useState('Deploy')
-	const [project, setProject] = useState('All projects')
-	const [exp, setExp] = useState('90')
-	const [secret, setSecret] = useState<string | null>(null)
-	const close = () => {
-		onOpenChange(false)
-		setSecret(null)
-		setName('')
-	}
-	return (
-		<Dialog open={open} onOpenChange={(o) => (o ? onOpenChange(true) : close())}>
-			<DialogContent className="sm:max-w-lg">
-				<DialogHeader>
-					<DialogTitle>{secret ? `Token "${name}" created` : 'New API token'}</DialogTitle>
-					<DialogDescription>{secret ? 'Copy it now. It is stored hashed, so it cannot be shown again.' : 'For CI, scripts and MCP clients. Give each its own token so you can revoke one without the others.'}</DialogDescription>
-				</DialogHeader>
-				{secret ? (
-					<Code text={secret} />
-				) : (
-					<div className="grid gap-3">
-						<TextField id="tok-name" label="Name" value={name} onChange={setName} placeholder="GitHub Actions deploy" />
-						<div className="grid gap-3 sm:grid-cols-2">
-							<div className="grid gap-1.5">
-								<Label className="text-[13px]">What it may do</Label>
-								<Pick label="What it may do" value={allows} onChange={setAllows} options={ALLOWS} className="w-full" />
-							</div>
-							<div className="grid gap-1.5">
-								<Label className="text-[13px]">Projects</Label>
-								<Pick label="Projects" value={project} onChange={setProject} options={['All projects', ...ws.projects.map((p) => p.name)]} className="w-full" />
-							</div>
-						</div>
-						<div className="grid gap-1.5">
-							<Label className="text-[13px]">Expires</Label>
-							<Pick label="Expires" value={exp} onChange={setExp} options={EXPIRES} className="w-40" />
-						</div>
-					</div>
-				)}
-				<DialogFooter>
-					{secret ? (
-						<Button onClick={close}>Done</Button>
-					) : (
-						<>
-							<Button variant="outline" onClick={close}>
-								Cancel
-							</Button>
-							<Button
-								disabled={!name.trim()}
-								onClick={() => {
-									const scope = allows.startsWith('MCP') ? allows : `${allows}${project === 'All projects' ? '' : `: ${project}`}`
-									update((w) => {
-										w.tokens.unshift({ name: name.trim(), scope, created: 'Just now', last: 'Never', expires: EXPIRES.find((e) => e[0] === exp)?.[1] ?? 'In 90 days' })
-										w.activity.unshift({ t: 'now', day: 'Today', actor: 'user', who: 'Kingsley', what: `created API token "${name.trim()}" (${scope})`, target: 'tokens' })
-									})
-									setSecret(`sst_${Array.from({ length: 32 }, (_, i) => 'abcdefghjkmnpqrstuvwxyz23456789'[(i * 7 + name.length * 13) % 31]).join('')}`)
-								}}
-							>
-								Create token
-							</Button>
-						</>
-					)}
-				</DialogFooter>
-			</DialogContent>
-		</Dialog>
-	)
-}
-
-export function TokensSettings() {
-	const { ws, update } = useApp()
-	const [adding, setAdding] = useState(false)
-	const [revoking, setRevoking] = useState<Token | null>(null)
-	return (
-		<>
-			<Panel
-				title="API tokens"
-				hint="Each token can do only what you allow. Tokens are stored hashed and shown once, when created."
-				pad={false}
-				actions={
-					<Button size="sm" variant="outline" onClick={() => setAdding(true)}>
-						<PlusIcon data-icon="inline-start" />
-						New token
-					</Button>
-				}
-			>
-				{ws.tokens.length ? (
-					<SimpleTable
-						rows={ws.tokens}
-						cols={[
-							{ h: 'Name', cell: (t) => <b>{t.name}</b> },
-							{ h: 'Allows', cell: (t) => t.scope },
-							{ h: 'Created', cell: (t) => t.created },
-							{ h: 'Last used', cell: (t) => t.last },
-							{ h: 'Expires', cell: (t) => t.expires },
-							{
-								h: <span className="sr-only">Actions</span>,
-								className: 'text-right',
-								cell: (t) => (
-									<Button size="sm" variant="ghost" onClick={() => setRevoking(t)}>
-										Revoke
-									</Button>
-								),
-							},
-						]}
-					/>
-				) : (
-					<EmptyState
-						icon="ph-lock-simple"
-						title="No tokens yet"
-						text="Create a token for CI deploys, scripts or an MCP client. Each gets only the access you pick."
-						action={
-							<Button size="sm" onClick={() => setAdding(true)}>
-								New token
-							</Button>
-						}
-					/>
-				)}
-			</Panel>
-			<NewToken open={adding} onOpenChange={setAdding} />
-			<Confirm
-				open={!!revoking}
-				onOpenChange={(o) => !o && setRevoking(null)}
-				title={`Revoke "${revoking?.name}"?`}
-				desc="Anything using it stops working straight away: deploys from CI, scripts or the MCP client. This cannot be undone; create a new token instead."
-				action="Revoke token"
-				typed={revoking?.name}
-				onConfirm={() => {
-					const n = revoking?.name
-					update((w) => {
-						w.tokens = w.tokens.filter((t) => t.name !== n)
-						w.activity.unshift({ t: 'now', day: 'Today', actor: 'user', who: 'Kingsley', what: `revoked API token "${n}"`, target: 'tokens' })
-					})
-					toast(`Revoked "${n}".`)
-				}}
-			/>
-		</>
-	)
-}
+// API tokens moved to tokens.tsx (personal and deploy tokens, Phase 2). Kept
+// exported here so existing imports keep working.
+export { ApiTokensSettings as TokensSettings } from './tokens'

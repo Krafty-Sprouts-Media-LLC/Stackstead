@@ -22,6 +22,8 @@ import { A, EmptyState, Explain, Facts, Hint, Meter, Panel, SimpleTable, Status,
 import type { Server, Service, ServiceStatus } from '../../data/types'
 import { useApp } from '../../state'
 import { BarRow, Choice, conn, Row, Rows, Segmented } from './common'
+import { helperVersion, PROXY_VERSION, useP2 } from './phase2'
+import { HelperWord, UpdateHelperButton } from './server-phase2'
 
 /** For tabs that need a connected helper. */
 export function NotYet({ s }: { s: Server }) {
@@ -87,6 +89,7 @@ export function ServicesTab({ s, svcs }: { s: Server; svcs: Service[] }) {
 }
 
 export function DockerTab({ s, svcs }: { s: Server; svcs: Service[] }) {
+	const p2 = useP2()
 	const ctrs: { n: string; img: string; st: ServiceStatus; cpu: number; mem: number; up: string }[] = svcs
 		.flatMap((x) =>
 			Array.from({ length: x.replicas || 1 }, (_, i) => ({
@@ -99,8 +102,8 @@ export function DockerTab({ s, svcs }: { s: Server; svcs: Service[] }) {
 			})),
 		)
 		.concat([
-			{ n: 'stackstead-helper', img: `stackstead/helper:${s.agent}`, st: 'healthy', cpu: 1, mem: 38, up: s.uptime },
-			{ n: 'caddy', img: 'caddy:2.11', st: 'healthy', cpu: 1, mem: 44, up: s.uptime },
+			{ n: 'stackstead-helper', img: `stackstead/helper:${helperVersion(p2, s)}`, st: 'healthy', cpu: 1, mem: 38, up: s.uptime },
+			{ n: 'caddy', img: `caddy:${PROXY_VERSION.replace('Caddy v', '')}`, st: 'healthy', cpu: 1, mem: 44, up: s.uptime },
 		])
 	const vols = svcs.reduce((a, x) => a + (x.volumes ?? []).length, 0) + svcs.filter((x) => x.kind === 'database').length
 	const act = (what: string, n: string) => toast(`${what} for ${n} (demo).`)
@@ -174,7 +177,7 @@ export function ProxyTab({ s }: { s: Server }) {
 		<>
 			<Facts
 				items={[
-					['Proxy', 'Caddy 2.11, embedded'],
+					['Proxy', `${PROXY_VERSION}, embedded`],
 					['Status', <Status tone="ok">Running</Status>],
 					['Routes', String(doms.length)],
 					['Certificates', `${renew.length} valid`],
@@ -444,7 +447,7 @@ export function TerminalTab({ s }: { s: Server }) {
 			setLines([])
 			setCmd('')
 			return
-		} else if (/^docker ps/.test(c)) out.push({ t: `CONTAINER ID   IMAGE                     STATUS\n3f1c0a9e2b71   stackstead/helper:${s.agent}   Up ${s.uptime}\n8d22e41f0c55   caddy:2.11                Up ${s.uptime}` })
+		} else if (/^docker ps/.test(c)) out.push({ t: `CONTAINER ID   IMAGE                     STATUS\n3f1c0a9e2b71   stackstead/helper:${s.agent}   Up ${s.uptime}\n8d22e41f0c55   caddy:2.11.7              Up ${s.uptime}` })
 		else if (/^(free|free -h)$/.test(c)) out.push({ t: `               total        used        free\nMem:            ${s.ram}Gi       ${((s.ram * s.mem) / 100).toFixed(1)}Gi       ${((s.ram * (100 - s.mem)) / 100).toFixed(1)}Gi` })
 		else out.push({ t: `(demo) ${c.split(' ')[0]}: ran. The command is recorded in Activity.`, cls: 'text-zinc-400' })
 		setLines((l) => [...l, ...out])
@@ -501,6 +504,7 @@ export function TerminalTab({ s }: { s: Server }) {
 
 export function SettingsTab({ s, svcs, onInstall }: { s: Server; svcs: Service[]; onInstall: () => void }) {
 	const { update, go, meta } = useApp()
+	const p2 = useP2()
 	const [name, setName] = useState(s.name)
 	const [label, setLabel] = useState(s.label)
 	const [role, setRole] = useState(s.role === 'Builds' ? 'Builds' : s.role === 'Both' ? 'Both' : 'Apps')
@@ -568,15 +572,14 @@ export function SettingsTab({ s, svcs, onInstall }: { s: Server; svcs: Service[]
 							<span className="inline-flex flex-wrap items-center gap-2">
 								{c === 'online' ? <Status tone="ok">Connected</Status> : <Status tone="err">Not connected</Status>}
 								<span className="text-[12px] text-muted-foreground">
-									v{s.agent}, outbound TLS to control-01, last check-in {s.seen}
+									v{helperVersion(p2, s)}, outbound TLS to control-01, last check-in {s.seen}
 								</span>
+								<HelperWord s={s} />
 							</span>
 						)}
 					</Row>
 					<Row label="Update helper">
-						<Button size="sm" variant="outline" disabled={c === 'waiting'} onClick={() => toast(`The helper on ${s.name} is up to date (v${s.agent}).`)}>
-							Check for update
-						</Button>
+						<UpdateHelperButton s={s} />
 					</Row>
 					<Row label="Re-install command" help="A new single-use command, for example after reinstalling the machine.">
 						<Button size="sm" variant="outline" onClick={onInstall}>

@@ -1,16 +1,19 @@
 // Domains & HTTPS (demo v2's infra.js): every address, its DNS and its
 // certificate; "Fix DNS" shows the exact record to add; "Add domain" picks a
 // service and shows the record before adding.
-import { CopyIcon, PlugIcon, PlusIcon } from 'lucide-react'
+import { CopyIcon, PlugIcon, PlusIcon, Settings2Icon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
 import { A, EmptyState, Facts, Hint, PageHeader, Panel, SimpleTable, Status } from '../../components/kit'
 import type { Domain } from '../../data/types'
 import { useApp } from '../../state'
 import { Choice, copy } from './common'
+import { AppDomainPanel, CertCell, DnsCell, dnsSentence, DomainSettingsSheet, OptionTags, TempAddresses, useDns } from './domain-phase2'
+import { CF_ZONES, inCloudflare, setDomx, useP2 } from './phase2'
 
 /** The DNS records a host needs to reach a service's server. */
 function records(host: string, ip: string, ipv6: string): [string, string, string, string][] {
@@ -48,9 +51,12 @@ function RecordTable({ rows }: { rows: [string, string, string, string][] }) {
 }
 
 export function DomainsPage() {
-	const { ws, svc, server, update } = useApp()
+	const { ws, svc, server, update, wsId } = useApp()
+	const p2 = useP2()
+	const dnsOf = useDns()
 	const d = ws.domains
 	const [fix, setFix] = useState<Domain | null>(null)
+	const [opts, setOpts] = useState<Domain | null>(null)
 	const [adding, setAdding] = useState(false)
 	const wrong = d.filter((x) => x.dns !== 'ok')
 	const valid = d.filter((x) => x.expires)
@@ -61,6 +67,7 @@ export function DomainsPage() {
 		return { s, srv }
 	}
 	const fixT = fix ? target(fix) : null
+	const fixI = fix ? dnsOf(fix) : null
 	return (
 		<>
 			<PageHeader
@@ -92,7 +99,17 @@ export function DomainsPage() {
 				}
 				actions={
 					<>
-						<Button size="sm" variant="outline" onClick={() => toast('Connect Cloudflare, Route 53, Porkbun or others under Settings, DNS providers, and records are created for you.')}>
+						<Button
+							size="sm"
+							variant="outline"
+							onClick={() =>
+								toast(
+									p2.cloudflare[wsId]
+										? `Cloudflare is connected (${CF_ZONES.join(', ')}). Records in those zones are made for you and marked managed by Stackstead.`
+										: 'Connect Cloudflare, Route 53, Porkbun or others under Settings, DNS providers, and records are created for you.',
+								)
+							}
+						>
 							<PlugIcon data-icon="inline-start" />
 							Connect DNS provider
 						</Button>
@@ -109,6 +126,7 @@ export function DomainsPage() {
 					['DNS correct', `${d.length - wrong.length} / ${d.length}`],
 					['Certificates valid', String(valid.length)],
 					['Renewing soonest', soonest != null ? `${soonest} days (auto)` : 'n/a'],
+					['DNS provider', p2.cloudflare[wsId] ? `Cloudflare, ${CF_ZONES.length} zones` : 'None connected'],
 				]}
 			/>
 			<Panel className="mt-5" pad={false}>
@@ -119,34 +137,25 @@ export function DomainsPage() {
 							cols={[
 								{ h: 'Address', cell: (x) => <span className="font-mono text-[12px]">{x.host}</span> },
 								{ h: 'Service', cell: (x) => (svc(x.svc) ? <A to={`#/service/${x.svc}`}>{svc(x.svc)?.name}</A> : <span className="text-muted-foreground">{x.svc}</span>) },
-								{
-									h: 'DNS',
-									cell: (x) => (x.dns === 'ok' ? <Status tone="ok">Points here</Status> : x.dns === 'none' ? <Status tone="idle">No record yet</Status> : <Status tone="err">Points elsewhere</Status>),
-								},
-								{
-									h: 'Certificate',
-									cell: (x) =>
-										x.expires ? (
-											<>
-												{x.cert}
-												<div className="text-[12px] text-muted-foreground">renews automatically, {x.expires} days left</div>
-											</>
-										) : (
-											<Status tone="idle">Waiting for DNS</Status>
-										),
-								},
+								{ h: 'What DNS says', cell: (x) => <DnsCell x={x} /> },
+								{ h: 'Certificate', cell: (x) => <CertCell x={x} /> },
 								{ h: 'Redirect', cell: (x) => (x.redirect ? <span className="text-[12px]">{x.redirect}</span> : '') },
+								{ h: 'Options', cell: (x) => <OptionTags x={x} /> },
 								{
 									h: <span className="sr-only">Actions</span>,
 									className: 'text-right',
-									cell: (x) =>
-										x.dns !== 'ok' ? (
-											<Button size="sm" variant="outline" onClick={() => setFix(x)}>
-												Fix DNS
+									cell: (x) => (
+										<span className="inline-flex gap-1">
+											{x.dns !== 'ok' && (
+												<Button size="sm" variant="outline" onClick={() => setFix(x)}>
+													Fix DNS
+												</Button>
+											)}
+											<Button size="icon-sm" variant="ghost" aria-label={`Options for ${x.host}`} onClick={() => setOpts(x)}>
+												<Settings2Icon />
 											</Button>
-										) : (
-											''
-										),
+										</span>
+									),
 								},
 							]}
 						/>
@@ -166,23 +175,28 @@ export function DomainsPage() {
 				)}
 			</Panel>
 
+			<TempAddresses />
+			<AppDomainPanel />
+			<DomainSettingsSheet x={opts} onOpenChange={(o) => !o && setOpts(null)} />
+
 			<Dialog open={fix != null} onOpenChange={(o) => !o && setFix(null)}>
 				<DialogContent className="sm:max-w-xl">
-					{fix && fixT && (
+					{fix && fixT && fixI && (
 						<>
 							<DialogHeader>
 								<DialogTitle>Point {fix.host} here</DialogTitle>
 								<DialogDescription>Add or change this record at your domain provider. HTTPS is issued automatically once it resolves.</DialogDescription>
 							</DialogHeader>
+							{dnsSentence(fix, fixI) && <p className="text-[13px]">{dnsSentence(fix, fixI)}</p>}
 							<RecordTable rows={records(fix.host, fixT.srv?.ip ?? '', fixT.srv?.ipv6 ?? '')} />
 							<Hint>Using Cloudflare? Connect it under Settings, DNS providers and Stackstead will create these records for you.</Hint>
 							<p className="flex flex-wrap items-center gap-2 text-[13px]">
 								Current answer:{' '}
-								{fix.dns === 'none' ? (
+								{fixI.kind === 'missing' ? (
 									<Status tone="idle">no record</Status>
 								) : (
 									<>
-										<span className="font-mono">104.21.7.88</span> <Status tone="err">not pointing here</Status>
+										<span className="font-mono">{fixI.answer}</span> <Status tone="err">not pointing here</Status>
 									</>
 								)}
 							</p>
@@ -190,7 +204,7 @@ export function DomainsPage() {
 								<Button
 									variant="outline"
 									onClick={() =>
-										toast(fix.dns === 'none' ? `Checked again: no record for ${fix.host} yet. DNS changes can take up to an hour.` : 'Checked again: still 104.21.7.88. DNS changes can take up to an hour.')
+										toast(fixI.kind === 'missing' ? `Checked again: no record for ${fix.host} yet. DNS changes can take up to an hour.` : `Checked again: still ${fixI.answer}. DNS changes can take up to an hour.`)
 									}
 								>
 									Check again
@@ -223,7 +237,9 @@ export function DomainsPage() {
 }
 
 function AddDomain({ close, onAdd }: { close: () => void; onAdd: (d: Domain) => void }) {
-	const { ws, server } = useApp()
+	const { ws, server, wsId } = useApp()
+	const p2 = useP2()
+	const [proxied, setProxied] = useState(false)
 	const apps = ws.services.filter((s) => s.kind === 'app')
 	const [svcId, setSvcId] = useState(apps[0]?.id ?? '')
 	const [host, setHost] = useState('')
@@ -232,6 +248,7 @@ function AddDomain({ close, onAdd }: { close: () => void; onAdd: (d: Domain) => 
 	const h = host.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '')
 	const ok = /^([a-z0-9-]+\.)+[a-z]{2,}$/.test(h)
 	const taken = ws.domains.some((x) => x.host === h)
+	const cf = ok && inCloudflare(p2, wsId, h)
 	if (!apps.length)
 		return (
 			<>
@@ -262,10 +279,23 @@ function AddDomain({ close, onAdd }: { close: () => void; onAdd: (d: Domain) => 
 					<Input id="dom-host" value={host} onChange={(e) => setHost(e.target.value)} placeholder="shop.example.com" className="font-mono" autoComplete="off" aria-invalid={taken || undefined} />
 					{taken && <p className="mt-1 text-[12px] text-destructive">{h} is already added.</p>}
 				</div>
-				{ok && !taken && (
+				{ok && !taken && !cf && (
 					<div className="space-y-2">
 						<p className="font-medium">Add this record at your domain provider</p>
 						<RecordTable rows={records(h, srv?.ip ?? '', srv?.ipv6 ?? '')} />
+					</div>
+				)}
+				{ok && !taken && cf && (
+					<div className="space-y-2">
+						<p className="font-medium">Stackstead makes this record in Cloudflare for you</p>
+						<RecordTable rows={records(h, srv?.ip ?? '', srv?.ipv6 ?? '')} />
+						<label className="flex items-center gap-2">
+							<Switch aria-label="Proxied through Cloudflare" checked={proxied} onCheckedChange={setProxied} />
+							Proxied through Cloudflare
+						</label>
+						<Hint>
+							The record is marked managed by Stackstead. If {h} already has a record Stackstead did not make, it is left alone and you point it here yourself. The certificate is issued through DNS (Cloudflare).
+						</Hint>
 					</div>
 				)}
 			</div>
@@ -276,7 +306,11 @@ function AddDomain({ close, onAdd }: { close: () => void; onAdd: (d: Domain) => 
 				<Button
 					disabled={!ok || taken || !s}
 					onClick={() => {
-						onAdd({ host: h, svc: svcId, dns: 'none', cert: 'Waiting for DNS', expires: null, redirect: null })
+						if (cf)
+							setDomx(wsId, h, 'ok', (x) => {
+								x.proxied = proxied
+							})
+						onAdd({ host: h, svc: svcId, dns: cf ? 'ok' : 'none', cert: cf ? "Let's Encrypt" : 'Waiting for DNS', expires: null, redirect: null })
 						close()
 					}}
 				>

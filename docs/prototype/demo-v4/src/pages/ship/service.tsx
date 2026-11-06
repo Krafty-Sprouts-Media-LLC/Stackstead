@@ -18,6 +18,10 @@ import { DeploymentsTab } from './service-deployments'
 import { LogsTab, MetricsTab, TerminalTab } from './service-tabs'
 import { OverviewTab } from './service-overview'
 import { SettingsTab } from './service-settings'
+import { DeployDialog, PromoteDialog } from './deploy-dialog'
+import { RunsTab } from './runs'
+import { StagedBar, useDemoSeed, useFresh } from './staged'
+import { runsOf, scheduleOf, useShip } from './store'
 
 const TABS: [key: string, label: string, icon: string][] = [
 	['overview', 'Overview', 'ph-gauge'],
@@ -68,6 +72,12 @@ export function ServicePage() {
 	const s = svc(route.parts[1] ?? '')
 	const [action, setAction] = useState<ActionSpec | null>(null)
 	const { cfg } = useBackups()
+	const [deploy, setDeploy] = useState<'no' | 'latest' | 'tag'>('no')
+	const [promote, setPromote] = useState(false)
+	const { wsId } = useApp()
+	const st = useShip()
+	const fresh = useFresh({ id: route.parts[1] ?? '' })
+	useDemoSeed()
 	if (!s)
 		return (
 			<>
@@ -101,7 +111,12 @@ export function ServicePage() {
 			</>
 		)
 
-	const tab = TABS.some(([k]) => k === (route.q.tab || route.parts[2])) ? (route.q.tab || route.parts[2])! : 'overview'
+	const sched = scheduleOf(st, wsId, s)
+	const lastRun = runsOf(st, wsId, s)[0]
+	const tabs: typeof TABS = sched ? [...TABS.slice(0, 2), ['runs', 'Runs', 'ph-clock'], ...TABS.slice(2)] : TABS
+	const tab = tabs.some(([k]) => k === (route.q.tab || route.parts[2])) ? (route.q.tab || route.parts[2])! : 'overview'
+	const prodEnv = ws.projects.find((p) => p.id === s.project)?.envs.find((e) => e === 'production')
+	const canPromote = s.env !== 'production' && !!prodEnv
 	const depId = route.q.dep || route.parts[3]
 	const deps = ws.deployments.filter((d) => d.svc === s.id)
 	const last = ws.deployments.find((d) => d.id === s.lastDeploy)
@@ -145,6 +160,26 @@ export function ServicePage() {
 				{s.errRate ? `${s.errRate}% errors, ` : 'no errors, '}up {s.uptime30}% over 30 days.
 			</>
 		)
+	if (sched && !fresh) {
+		tone = lastRun?.outcome === 'failed' ? 'err' : lastRun?.outcome === 'timed out' ? 'warn' : 'ok'
+		word = 'Scheduled'
+		sentence = (
+			<>
+				Runs {sched.words} (<span className="font-mono">{sched.cron}</span>), in the server's time zone. It is not kept running: it starts for each run and stops when the command exits.
+				{lastRun && (
+					<>
+						{' '}
+						Last run {lastRun.started}: <A to={`#/service/${s.id}?tab=runs`}>{lastRun.outcome}</A>.
+					</>
+				)}
+			</>
+		)
+	}
+	if (fresh) {
+		tone = 'idle'
+		word = 'Not deployed yet'
+		sentence = <>Made by an import or an environment copy. Nothing runs until its first deploy; its settings are staged below.</>
+	}
 	if (running) {
 		if (s.status !== 'degraded') {
 			tone = 'run'
@@ -165,6 +200,8 @@ export function ServicePage() {
 		})
 
 	const menu: ([icon: string, label: string, run: () => void] | null)[] = [
+		['ph-rocket-launch', 'Deploy a tag', () => setDeploy('tag')],
+		...(canPromote ? [['ph-arrow-up-right', `Promote to ${prodEnv}`, () => setPromote(true)] as [string, string, () => void]] : []),
 		['ph-arrows-clockwise', 'Redeploy current version', () => setAction(deploySpec(s, update, { title: `Redeploy ${s.name}`, msg: last?.msg ?? 'Redeploy current version', via: 'Redeploy' }))],
 		['ph-broom', 'Rebuild without cache', () => setAction(deploySpec(s, update, { title: `Rebuild ${s.name} without cache`, msg: last?.msg ?? 'Rebuild without cache', via: 'Rebuild (no cache)', nocache: true }))],
 		[
@@ -312,7 +349,7 @@ export function ServicePage() {
 							Terminal
 						</Button>
 						<div className="inline-flex">
-							<Button size="sm" className="rounded-r-none" onClick={() => setAction(deploySpec(s, update))}>
+							<Button size="sm" className="rounded-r-none" onClick={() => setDeploy('latest')}>
 								<RocketIcon data-icon="inline-start" />
 								Deploy
 							</Button>
@@ -370,9 +407,11 @@ export function ServicePage() {
 				]}
 			/>
 
+			<StagedBar services={[s]} className="mt-5 mb-0" />
+
 			<Tabs value={tab} onValueChange={(v) => go(`#/service/${s.id}?tab=${v}`)} className="mt-5 mb-5">
 				<TabsList variant="line" className="w-full justify-start overflow-x-auto border-b">
-					{TABS.map(([k, l, ic]) => (
+					{tabs.map(([k, l, ic]) => (
 						<TabsTrigger key={k} value={k} className="flex-none">
 							<Icon name={ic} />
 							{l}
@@ -383,7 +422,8 @@ export function ServicePage() {
 			</Tabs>
 
 			{tab === 'overview' && <OverviewTab s={s} />}
-			{tab === 'deployments' && <DeploymentsTab s={s} depId={depId} onDeploy={() => setAction(deploySpec(s, update))} />}
+			{tab === 'deployments' && <DeploymentsTab s={s} depId={depId} onDeploy={() => setDeploy('latest')} />}
+			{tab === 'runs' && <RunsTab s={s} />}
 			{tab === 'logs' && <LogsTab s={s} />}
 			{tab === 'metrics' && <MetricsTab s={s} />}
 			{tab === 'terminal' && <TerminalTab s={s} />}
@@ -391,6 +431,8 @@ export function ServicePage() {
 			{tab === 'settings' && <SettingsTab s={s} />}
 
 			<ActionDialog spec={action} onClose={() => setAction(null)} />
+			<DeployDialog key={deploy === 'tag' ? 'tag' : 'latest'} open={deploy !== 'no'} onClose={() => setDeploy('no')} targets={[s]} tagFirst={deploy === 'tag'} />
+			{canPromote && <PromoteDialog s={s} open={promote} onClose={() => setPromote(false)} to={prodEnv} />}
 		</>
 	)
 }

@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Panel, Status } from '../../components/kit'
 import { StepRunner } from '../../components/steps'
 import { useApp } from '../../state'
+import { AppsOnControlField } from './apps-on-control'
 import { CONTROL_IP, SSLIP, useControl } from './store'
 import { copy, Field, Fields } from './ui'
 
@@ -174,6 +175,7 @@ export function ControlSettings() {
 							CPU {c.cpu}%, memory {c.mem}%, disk {c.disk}%
 						</span>
 					</Field>
+					<AppsOnControlField />
 					<Field label="Build concurrency" help="How many builds run at once across all build servers.">
 						<Input value={builds} onChange={(e) => setBuilds(e.target.value.replace(/\D/g, '').slice(0, 2))} onBlur={() => toast(`Up to ${builds || 1} builds run at once.`)} className="h-8 w-20 text-[13px]" aria-label="Build concurrency" />
 					</Field>

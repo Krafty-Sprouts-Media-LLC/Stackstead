@@ -11,6 +11,8 @@ import { A, DepStatus, EmptyState, Panel, SimpleTable, Status, type Tone } from 
 import type { Deployment, Service } from '../../data/types'
 import { useApp } from '../../state'
 import { ActionDialog, type ActionSpec, depHref, logActivity, nextDepId, recordDeploy } from './common'
+import { addTrigger } from './store'
+import { TriggerLog } from './triggers'
 
 const STAGES: [name: string, desc: string][] = [
 	['Queued', 'Waiting for a build slot'],
@@ -31,12 +33,12 @@ function stageState(d: Deployment, i: number): [Tone, string] {
 }
 
 /** Roll back to a kept deployment: image and settings snapshot, no rebuild. */
-export function rollbackSpec(s: Service, d: Deployment, update: ReturnType<typeof useApp>['update']): ActionSpec {
+export function rollbackSpec(s: Service, d: Deployment, update: ReturnType<typeof useApp>['update'], after?: () => void): ActionSpec {
 	return {
 		title: `Roll back to ${d.id}?`,
-		desc: "Restores that deployment's image and settings. Your data is not changed.",
-		bullets: [`"${d.msg}"${d.commit ? ` (${d.commit})` : ''}, from ${d.started}`, 'The current version is kept, so you can roll forward again'],
-		steps: ['Using the kept image (no rebuild needed)', 'Restoring settings snapshot', 'Health check passed', 'Traffic switched'],
+		desc: "Runs that deployment's image again. Database changes are not undone, and variables keep their current values.",
+		bullets: [`"${d.msg}"${d.commit ? ` (${d.commit})` : ''}, from ${d.started}`, 'Only the image changes: settings and variables stay as they are now', 'Database changes are not undone, so the old version must still work with the database as it is', 'The current version is kept, so you can roll forward again'],
+		steps: ['Using the kept image (no rebuild needed)', 'Variables keep their current values', 'Health check passed', 'Traffic switched'],
 		confirm: 'Roll back',
 		icon: 'ph-arrow-counter-clockwise',
 		onDone: () => {
@@ -48,13 +50,15 @@ export function rollbackSpec(s: Service, d: Deployment, update: ReturnType<typeo
 				if (sv) sv.lastDeploy = d.id
 				logActivity(w, `rolled back to ${d.id}`, s.name)
 			})
+			after?.()
 			toast.success('Rolled back in 9 seconds.')
 		},
 	}
 }
 
 export function DeploymentsTab({ s, depId, onDeploy }: { s: Service; depId?: string; onDeploy: () => void }) {
-	const { ws, update, go } = useApp()
+	const { ws, wsId, update, go } = useApp()
+	const rollback = (d: Deployment) => rollbackSpec(s, d, update, () => addTrigger(wsId, s, ws, { at: 'just now', source: 'Rollback', outcome: 'deployed', reason: `rolled back to ${d.id}; database changes were not undone and variables kept their current values`, dep: d.id }))
 	const [action, setAction] = useState<ActionSpec | null>(null)
 	const deps = ws.deployments.filter((d) => d.svc === s.id)
 	const cancel = (d: Deployment) => {
@@ -79,7 +83,7 @@ export function DeploymentsTab({ s, depId, onDeploy }: { s: Service; depId?: str
 					</a>
 				</div>
 				{d ? (
-					<Detail s={s} d={d} onRollback={() => setAction(rollbackSpec(s, d, update))} onCancel={() => cancel(d)} onDeploy={onDeploy} onRetry={() => setAction(retrySpec(s, d))} />
+					<Detail s={s} d={d} onRollback={() => setAction(rollback(d))} onCancel={() => cancel(d)} onDeploy={onDeploy} onRetry={() => setAction(retrySpec(s, d))} />
 				) : (
 					<EmptyState icon="ph-rocket" title="Deployment not found" text={`${depId} is not a deployment of ${s.name}.`} />
 				)}
@@ -189,7 +193,7 @@ export function DeploymentsTab({ s, depId, onDeploy }: { s: Service; depId?: str
 												size="sm"
 												onClick={(e) => {
 													e.stopPropagation()
-													setAction(rollbackSpec(s, d, update))
+													setAction(rollback(d))
 												}}
 											>
 												<RotateCcwIcon data-icon="inline-start" />
@@ -213,6 +217,7 @@ export function DeploymentsTab({ s, depId, onDeploy }: { s: Service; depId?: str
 					</div>
 				)}
 			</Panel>
+			<TriggerLog s={s} />
 			<ActionDialog spec={action} onClose={() => setAction(null)} />
 		</>
 	)
@@ -370,7 +375,7 @@ function Detail({ s, d, onRollback, onCancel, onDeploy, onRetry }: { s: Service;
 					</Panel>
 				</div>
 				<Panel title="Settings snapshot">
-					<p className="text-[13px] text-muted-foreground">What this deployment ran with. Rolling back restores code and these settings.</p>
+					<p className="text-[13px] text-muted-foreground">What this deployment ran with. Rolling back runs this image again; settings and variables keep their current values, and database changes are not undone.</p>
 					<dl className="mt-3 space-y-1.5 text-[13px]">
 						{(
 							[

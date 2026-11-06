@@ -302,8 +302,12 @@ function Topbar() {
 
 /** Staged changes: saved but not live until deployed together (ZaneOps pattern). */
 function PendingBar() {
-	const { pending, discardPending, applyPending } = useApp()
-	if (pending.length === 0) return null
+	const { pending, discardPending, route, go, svc } = useApp()
+	// Service and project pages show their own staged-changes bar, with the
+	// review and the pre-deploy checks; this one only points there.
+	if (pending.length === 0 || route.page === 'service' || route.page === 'project') return null
+	const first = svc(pending[0].svc)
+	const target = first?.kind === 'database' ? `#/database/${first.id}` : `#/service/${pending[0].svc}`
 	const svcs = [...new Set(pending.map((p) => p.svc))].join(', ')
 	return (
 		<div className="flex flex-wrap items-center gap-3 border-b bg-muted/60 px-4 py-2 text-[13px] md:px-6">
@@ -317,9 +321,9 @@ function PendingBar() {
 			<Button size="sm" variant="ghost" onClick={discardPending}>
 				Discard all
 			</Button>
-			<Button size="sm" onClick={applyPending}>
+			<Button size="sm" onClick={() => go(target)}>
 				<RocketIcon data-icon="inline-start" />
-				Deploy changes
+				Review and deploy
 			</Button>
 		</div>
 	)
