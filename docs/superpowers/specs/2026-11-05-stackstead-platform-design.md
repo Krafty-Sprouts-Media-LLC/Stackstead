@@ -539,9 +539,9 @@ TypeScript 7 is the new Go-native compiler. Confirm the dashboard toolchain supp
     - In v1.x an optional **organization** groups workspaces for agency billing, white-label and a cross-client overview.
     - The schema reserves a nullable `organization_id` on workspaces now, so this needs no rewrite.
   - **Hosted service later:** the operator is the instance admin; customers are workspace owners. Section 5.8 explains why the operator cannot read customer backups.
-- **The intended money model** (my proposal, not yet confirmed by the owner):
-  - the self-hosted edition is free;
-  - revenue comes from a **hosted control server**, priced per connected server, where customers bring their own servers and install helpers;
+- **The money model** (confirmed by the owner on 2026-11-06; decision 0008):
+  - Stackstead first runs the owner's own systems; then it is sold as a **hosted control panel**, priced per connected server, where customers bring their own servers and install helpers; managed hosting may follow for one niche only if the panel shows demand;
+  - **no free self-hosted edition for now**, and the source stays private under a proprietary licence (if a free edition comes later, the preferred licence is FSL);
   - add-ons: managed backup storage, external multi-region uptime probes, AI allowance, team and agency features (client workspaces, white-label);
   - **monitoring, backups, alerts and restore are never paywalled.**
 - **Server provisioning:** v1 uses the user's own provider API key (Hetzner first, then DigitalOcean and Vultr), creating servers in **their** account. Reselling servers from a KSM account is later and needs fraud and payment controls, plus a check of each provider's reseller terms.

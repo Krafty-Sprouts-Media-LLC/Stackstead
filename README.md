@@ -29,3 +29,7 @@ You need Go 1.27, Node 24 and Docker. On Windows, use `go run ./tools/task <targ
    Use `N=2` with a second join code for a second server. Later runs only need `make dev-agent N=1`.
 
 Run the checks with `make test`, `make lint` and `make web-check`. `AGENTS.md` lists every target.
+
+## Licence
+
+Proprietary: copyright Krafty Sprouts Media LLC, all rights reserved (see `LICENSE`). Report security problems privately (see `SECURITY.md`).
