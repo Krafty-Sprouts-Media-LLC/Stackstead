@@ -97,3 +97,34 @@ export type ActivityItem = {
 	tag: string
 	detail: Record<string, unknown> | null
 }
+
+/** A row of GET /api/v1/workspaces/{ws}/members */
+export type Member = {
+	userId: string
+	email: string
+	role: Role
+	totpEnabled: boolean
+	lastLoginAt: string | null
+	joinedAt: string
+}
+
+/** A row of GET /api/v1/workspaces/{ws}/invites (the link itself is never stored). */
+export type PendingInvite = {
+	id: string
+	email: string
+	role: Role
+	invitedBy: string
+	createdAt: string
+	expiresAt: string
+}
+
+/** A row of GET /api/v1/admin/users: how many workspaces, never which. */
+export type Account = {
+	id: string
+	email: string
+	totpEnabled: boolean
+	instanceAdmin: boolean
+	workspaces: number
+	lastLoginAt: string | null
+	createdAt: string
+}

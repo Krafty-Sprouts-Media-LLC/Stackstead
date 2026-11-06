@@ -66,6 +66,8 @@ function api(
 		'GET /api/v1/workspaces/w1/servers': { body: { servers } },
 		'GET /api/v1/workspaces/w1/activity?limit=5': { body: { items: [] } },
 		'GET /api/v1/workspaces/w1/activity?limit=50': { body: { items: [] } },
+		'GET /api/v1/workspaces/w1/members': { body: { members: [] } },
+		'GET /api/v1/workspaces/w1/invites': { body: { invites: [] } },
 		...extra,
 	})
 }
@@ -161,7 +163,8 @@ describe('shell', () => {
 	it('non-admins see only their own settings', async () => {
 		api('owner', [])
 		renderAt('/w/w1/settings?tab=workspaces')
-		expect((await screen.findAllByRole('heading', { name: 'Two-step sign-in' })).length).toBeGreaterThan(0)
+		expect(await screen.findByRole('heading', { name: 'Members & roles' })).toBeInTheDocument()
 		expect(screen.queryByRole('link', { name: /Workspaces/ })).not.toBeInTheDocument()
+		expect(screen.queryByRole('link', { name: /People/ })).not.toBeInTheDocument()
 	})
 })

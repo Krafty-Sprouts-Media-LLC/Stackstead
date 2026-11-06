@@ -225,11 +225,13 @@ const activityRoute = createRoute({
 	},
 })
 
+const SETTINGS_TABS = new Set<string>(['members', 'people', 'two-step', 'workspaces'])
+
 const settingsRoute = createRoute({
 	getParentRoute: () => wsRoute,
 	path: '/settings',
 	validateSearch: (s: Record<string, unknown>): { tab?: SettingsTab } =>
-		s.tab === 'two-step' || s.tab === 'workspaces' ? { tab: s.tab } : {},
+		typeof s.tab === 'string' && SETTINGS_TABS.has(s.tab) ? { tab: s.tab as SettingsTab } : {},
 	component: function Settings() {
 		const { tab } = settingsRoute.useSearch()
 		return <SettingsPage tab={tab} />

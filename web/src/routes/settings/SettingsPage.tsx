@@ -6,17 +6,26 @@ import { useMe } from '@/auth/session'
 import { PageHeader, Tag } from '@/components/kit'
 import { cn } from '@/lib/utils'
 import { useCurrentWorkspace } from '@/workspace'
+import { MembersSettings } from './MembersSettings'
+import { PeopleSettings } from './PeopleSettings'
 import { TwoStepSettings } from './TwoStepSettings'
 import { WorkspacesSettings } from './WorkspacesSettings'
 
 /** A settings section key. */
-export type SettingsTab = 'two-step' | 'workspaces'
+export type SettingsTab = 'members' | 'people' | 'two-step' | 'workspaces'
 
 type Item = { key: SettingsTab; label: string; instance?: boolean }
 
 function groups(instanceAdmin: boolean): [string, Item[]][] {
-	const g: [string, Item[]][] = []
-	if (instanceAdmin) g.push(['Platform', [{ key: 'workspaces', label: 'Workspaces', instance: true }]])
+	const g: [string, Item[]][] = [['Workspace', [{ key: 'members', label: 'Members & roles' }]]]
+	if (instanceAdmin)
+		g.push([
+			'Platform',
+			[
+				{ key: 'people', label: 'People', instance: true },
+				{ key: 'workspaces', label: 'Workspaces', instance: true },
+			],
+		])
 	g.push(['You', [{ key: 'two-step', label: 'Two-step sign-in' }]])
 	return g
 }
@@ -28,7 +37,7 @@ export function SettingsPage({ tab }: { tab?: SettingsTab }) {
 	const admin = Boolean(me.data?.user.instanceAdmin)
 	const G = groups(admin)
 	const items = G.flatMap(([, i]) => i)
-	const current = items.find((i) => i.key === tab) ?? (items.find((i) => i.key === 'two-step') as Item)
+	const current = items.find((i) => i.key === tab) ?? (items.find((i) => i.key === 'members') as Item)
 	return (
 		<>
 			<PageHeader
@@ -67,7 +76,10 @@ export function SettingsPage({ tab }: { tab?: SettingsTab }) {
 				</nav>
 				<div className="min-w-0">
 					<h2 className="mb-3 text-lg font-semibold">{current.label}</h2>
-					{current.key === 'workspaces' ? <WorkspacesSettings /> : <TwoStepSettings />}
+					{current.key === 'members' && <MembersSettings />}
+					{current.key === 'people' && <PeopleSettings />}
+					{current.key === 'workspaces' && <WorkspacesSettings />}
+					{current.key === 'two-step' && <TwoStepSettings />}
 				</div>
 			</div>
 		</>

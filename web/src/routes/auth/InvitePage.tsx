@@ -9,7 +9,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { ApiError, api } from '@/api/client'
-import type { InviteAccepted, InviteInfo, Role } from '@/api/types'
+import type { InviteAccepted, InviteInfo } from '@/api/types'
 import { AuthLayout, FormError, MIN_PASSWORD, PasswordHint } from '@/auth/layout'
 import { meQuery } from '@/auth/session'
 import { EmptyState, Tag } from '@/components/kit'
@@ -17,21 +17,8 @@ import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
+import { ROLE_TEXT } from '@/roles'
 import { Loading } from './Loading'
-
-/** What each role can do, in the words of the design (spec 9, roles). */
-export const ROLE_TEXT: Record<Role, [label: string, text: string]> = {
-	owner: ['Owner', 'Everything, including removing servers and deleting the workspace.'],
-	admin: ['Admin', 'Everything except removing owners, removing servers and deleting the workspace.'],
-	developer: [
-		'Developer',
-		'Deploy and change apps, read logs, use app terminals. No access to people, servers or integrations.',
-	],
-	viewer: [
-		'Viewer',
-		'See status, charts, uptime and backups. Cannot change anything, and cannot read logs or secret values.',
-	],
-}
 
 /** The invite screen for one invite token. */
 export function InvitePage({ token }: { token: string }) {

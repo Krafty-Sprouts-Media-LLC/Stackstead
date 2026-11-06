@@ -1,0 +1,177 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it } from 'vitest'
+import type { Account, Member, Role } from '@/api/types'
+import { ROLE_TEXT } from '@/roles'
+import { ME, mockApi, type Reply, renderAt } from '@/test/app'
+
+afterEach(() => localStorage.clear())
+
+const member = (email: string, role: Role, userId = email): Member => ({
+	userId,
+	email,
+	role,
+	totpEnabled: false,
+	lastLoginAt: null,
+	joinedAt: '2026-11-01T10:00:00Z',
+})
+
+/** A signed-in person (u1, ada@example.com) with role in w1. */
+function api(
+	role: Role,
+	members: Member[],
+	extra: Record<string, Reply | ((b: unknown) => Reply)> = {},
+	admin = false,
+) {
+	return mockApi({
+		'GET /api/v1/setup/status': { body: { needed: false } },
+		'GET /api/v1/me': {
+			body: {
+				user: { ...ME.user, instanceAdmin: admin },
+				workspaces: [{ id: 'w1', name: 'Harbour & Pine', role }],
+			},
+		},
+		'GET /api/v1/workspaces/w1/members': { body: { members } },
+		'GET /api/v1/workspaces/w1/invites': { body: { invites: [] } },
+		...extra,
+	})
+}
+
+const team = [
+	member('ada@example.com', 'owner', 'u1'),
+	member('bo@example.com', 'owner', 'u2'),
+	member('cy@example.com', 'developer', 'u3'),
+]
+
+describe('members', () => {
+	it('viewer sees no role selectors', async () => {
+		api('viewer', team)
+		renderAt('/w/w1/settings?tab=members')
+		expect(await screen.findByText('Only owners and admins manage members')).toBeInTheDocument()
+		expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Invite' })).not.toBeInTheDocument()
+	})
+
+	it('role descriptions match copy', async () => {
+		api('owner', team)
+		renderAt('/w/w1/settings?tab=members')
+		await userEvent.click(await screen.findByRole('button', { name: 'Invite' }))
+		const dialog = await screen.findByRole('dialog')
+		for (const r of ['owner', 'admin', 'developer', 'viewer'] as Role[])
+			expect(within(dialog).getByText(ROLE_TEXT[r][1])).toBeInTheDocument()
+		expect(ROLE_TEXT.owner[1]).toBe('Everything, including removing servers and deleting the workspace.')
+		expect(ROLE_TEXT.viewer[1]).toBe(
+			'See status, charts, uptime and backups. Cannot change anything, and cannot read logs or secret values.',
+		)
+	})
+
+	it('admins cannot change owners or offer the owner role', async () => {
+		api('admin', [
+			member('ada@example.com', 'admin', 'u1'),
+			member('bo@example.com', 'owner', 'u2'),
+			member('cy@example.com', 'developer', 'u3'),
+		])
+		renderAt('/w/w1/settings?tab=members')
+		expect(await screen.findByRole('combobox', { name: 'Role for cy@example.com' })).toBeInTheDocument()
+		expect(screen.queryByRole('combobox', { name: 'Role for bo@example.com' })).not.toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Actions for bo@example.com' })).not.toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Invite' }))
+		const dialog = await screen.findByRole('dialog')
+		expect(within(dialog).queryByText('Owner')).not.toBeInTheDocument()
+		expect(within(dialog).getByText('Only owners can grant or remove the owner role.')).toBeInTheDocument()
+	})
+
+	it('the last owner cannot leave', async () => {
+		api('owner', [member('ada@example.com', 'owner', 'u1'), member('cy@example.com', 'developer', 'u3')])
+		renderAt('/w/w1/settings?tab=members')
+		expect(
+			await screen.findByText('A workspace needs at least one owner. Make someone else owner first.'),
+		).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: /^Leave/ })).not.toBeInTheDocument()
+	})
+
+	it('invites several people and shows a link for each', async () => {
+		const calls = api('owner', team, {
+			'POST /api/v1/workspaces/w1/invites': (b) => ({
+				body: { inviteUrl: `https://ctl.example/invite/${(b as { email: string }).email}` },
+			}),
+		})
+		renderAt('/w/w1/settings?tab=members')
+		await userEvent.click(await screen.findByRole('button', { name: 'Invite' }))
+		await userEvent.type(screen.getByLabelText('Email addresses'), 'dee@example.com, eli@example.com')
+		await userEvent.click(screen.getByRole('button', { name: 'Create invite links' }))
+		expect(await screen.findByText('https://ctl.example/invite/dee@example.com')).toBeInTheDocument()
+		expect(screen.getByText('https://ctl.example/invite/eli@example.com')).toBeInTheDocument()
+		expect(calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([
+			{ email: 'dee@example.com', role: 'developer' },
+			{ email: 'eli@example.com', role: 'developer' },
+		])
+	})
+
+	it('shows the server message when removing fails', async () => {
+		const msg = 'A workspace needs at least one owner. Make someone else owner first.'
+		api('owner', team, {
+			'DELETE /api/v1/workspaces/w1/members/u2': {
+				status: 422,
+				body: { error: { code: 'invalid', message: msg } },
+			},
+		})
+		renderAt('/w/w1/settings?tab=members')
+		await userEvent.click(await screen.findByRole('button', { name: 'Actions for bo@example.com' }))
+		await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove from workspace' }))
+		const dialog = await screen.findByRole('alertdialog')
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }))
+		expect(await within(dialog).findByText(msg)).toBeInTheDocument()
+	})
+})
+
+describe('people (instance admins)', () => {
+	const accounts: Account[] = [
+		{
+			id: 'u1',
+			email: 'ada@example.com',
+			totpEnabled: true,
+			instanceAdmin: true,
+			workspaces: 2,
+			lastLoginAt: null,
+			createdAt: '',
+		},
+		{
+			id: 'u9',
+			email: 'zed@example.com',
+			totpEnabled: false,
+			instanceAdmin: false,
+			workspaces: 0,
+			lastLoginAt: null,
+			createdAt: '',
+		},
+	]
+
+	it('shows counts, not workspace names, and hands out a password link', async () => {
+		api(
+			'owner',
+			team,
+			{
+				'GET /api/v1/admin/users': { body: { users: accounts } },
+				'POST /api/v1/admin/users/u9/password-link': {
+					body: { link: 'https://ctl.example/reset/abc', expiresAt: '2026-11-06T11:00:00Z' },
+				},
+			},
+			true,
+		)
+		renderAt('/w/w1/settings?tab=people')
+		const row = (await screen.findByText('zed@example.com')).closest('tr') as HTMLElement
+		expect(within(row).getByText('0')).toBeInTheDocument()
+		await userEvent.click(within(row).getByRole('button', { name: 'Actions for zed@example.com' }))
+		await userEvent.click(await screen.findByRole('menuitem', { name: 'Password link' }))
+		expect(await screen.findByText('https://ctl.example/reset/abc')).toBeInTheDocument()
+	})
+
+	it('is not offered to people who are not instance admins', async () => {
+		api('owner', team)
+		const router = renderAt('/w/w1/settings?tab=people')
+		await waitFor(() => expect(screen.getByRole('heading', { name: 'Members & roles' })).toBeInTheDocument())
+		expect(router.state.location.search).toEqual({ tab: 'people' })
+		expect(screen.queryByText('People on this installation')).not.toBeInTheDocument()
+	})
+})
