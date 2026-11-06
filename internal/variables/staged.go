@@ -116,14 +116,16 @@ func ApplyNext(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, service
 }
 
 // Discard drops staged changes (only ids, or all when ids is nil): a changed
-// variable goes back to its live value, a new one is removed.
-func Discard(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, ids []uuid.UUID) error {
+// variable goes back to its live value, a new one is removed. Variables of
+// the services in keep are never touched: they belong to a service that has
+// not been deployed yet, and go with it.
+func Discard(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, ids []uuid.UUID, keep map[uuid.UUID]bool) error {
 	rows, err := load(ctx, q, wsID, envID)
 	if err != nil {
 		return err
 	}
 	for _, x := range rows {
-		if change(x) == "" || ids != nil && !slices.Contains(ids, x.ID) {
+		if change(x) == "" || ids != nil && !slices.Contains(ids, x.ID) || x.ServiceID != nil && keep[*x.ServiceID] {
 			continue
 		}
 		if x.Live == nil {

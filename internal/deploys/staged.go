@@ -64,11 +64,13 @@ func Pending(ctx context.Context, q db.Querier, box *secrets.Box, wsID, envID uu
 		return nil, err
 	}
 	names := map[uuid.UUID]string{}
+	fresh := map[uuid.UUID]bool{} // never deployed: one "added" change, variables included
 	var out []StagedChange
 	for _, s := range svcs {
 		id := s.ID
 		names[id] = s.Name
 		if s.LiveSettings == nil {
+			fresh[id] = true
 			out = append(out, StagedChange{ID: "service:" + id.String(), Kind: KindService, ServiceID: &id, ServiceName: s.Name, Target: s.Name, Change: "added", After: s.Image + ":" + s.Tag})
 			continue
 		}
@@ -108,6 +110,9 @@ func Pending(ctx context.Context, q db.Querier, box *secrets.Box, wsID, envID uu
 		return nil, err
 	}
 	for _, v := range vars {
+		if v.ServiceID != nil && fresh[*v.ServiceID] {
+			continue
+		}
 		c := StagedChange{ID: v.ID.String(), Kind: KindVariable, ServiceID: v.ServiceID, Target: v.Name, Change: string(v.Change), Secret: v.Secret, Before: v.Before, After: v.After}
 		if v.ServiceID != nil {
 			c.ServiceName = names[*v.ServiceID]
@@ -126,8 +131,10 @@ func Discard(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, ids []str
 		return err
 	}
 	want := func(id string) bool { return ids == nil || slices.Contains(ids, id) }
+	fresh := map[uuid.UUID]bool{}
 	for _, s := range svcs {
 		if s.LiveSettings == nil {
+			fresh[s.ID] = true
 			continue
 		}
 		if s.LiveTag != "" && want("image:"+s.ID.String()) {
@@ -164,7 +171,7 @@ func Discard(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, ids []str
 			}
 		}
 	}
-	return variables.Discard(ctx, q, wsID, envID, varIDs)
+	return variables.Discard(ctx, q, wsID, envID, varIDs, fresh)
 }
 
 func mergeKeys(a, b map[string]json.RawMessage) map[string]bool {

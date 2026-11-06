@@ -153,6 +153,37 @@ func TestStaged_DiscardDropsOnlyChosen(t *testing.T) {
 	}
 }
 
+// A service that has never been deployed is one staged change, "added": its
+// own variables (a new database's password, say) are part of it, and
+// discarding everything never drops them.
+func TestStaged_NewServiceIsOneChangeWithItsVariables(t *testing.T) {
+	f := setup(t)
+	f.deployAll(t)
+	db := f.must(t, dev, "service.create", map[string]any{"environmentId": f.env, "name": "db", "image": "postgres", "tag": "18"})["id"].(uuid.UUID)
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "serviceId": db, "name": "POSTGRES_PASSWORD", "value": "s3cret", "secret": true})
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "SHARED", "value": "1"})
+	p := f.pending(t)
+	if len(p) != 2 {
+		t.Fatalf("pending = %+v, want the new service and the shared variable", p)
+	}
+	for _, c := range p {
+		if c.Target == "POSTGRES_PASSWORD" {
+			t.Fatalf("a new service's own variable is listed on its own: %+v", c)
+		}
+	}
+	f.must(t, dev, "staged.discard", map[string]any{"environmentId": f.env})
+	if p := f.pending(t); len(p) != 1 || p[0].Change != "added" {
+		t.Fatalf("after discarding all, pending = %+v, want only the new service", p)
+	}
+	next, err := variables.Resolve(context.Background(), f.pool, f.box, f.ws, db, nil, variables.Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := next.Env["POSTGRES_PASSWORD"]; !ok {
+		t.Fatal("discarding everything dropped the new service's own password")
+	}
+}
+
 func TestSnapshot_HasNoSecretValues(t *testing.T) {
 	f := setup(t)
 	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "serviceId": f.web, "name": "STRIPE_KEY", "value": "sk_live_snapshot_secret", "secret": true})
