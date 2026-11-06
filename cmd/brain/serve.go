@@ -123,6 +123,13 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			return registry.AuthFor(ctx, q, box, ws, image)
 		},
 		Checks: []deploys.Check{registry.ImageCheck(registry.Client{}, box)},
+		Digest: func(ctx context.Context, ws uuid.UUID, image string) (string, error) {
+			auth, err := registry.AuthFor(ctx, pool, box, ws, image)
+			if err != nil {
+				return "", err
+			}
+			return registry.Client{}.Digest(ctx, image, auth)
+		},
 	})
 	if err != nil {
 		return err

@@ -1,0 +1,139 @@
+// Adding an environment by copying another: its apps, deploy groups and
+// variables come along (staged, so nothing runs until the first deploy).
+// Secret values never do: their names join each service's required
+// variables, so the first deploy says which to set.
+package deploys
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
+)
+
+func copyEnvironment(ctx context.Context, tx pgx.Tx, box *secrets.Box, c actions.Call, from projects.Environment, name string, serverID uuid.UUID) (actions.Result, error) {
+	raw, _ := json.Marshal(map[string]any{"projectId": from.ProjectID, "name": name, "serverId": serverID})
+	// The new environment goes through the same checks as one made from scratch.
+	env, err := createEnvironment(ctx, tx, c, raw)
+	if err != nil {
+		return actions.Result{}, err
+	}
+	groups, err := services.Groups(ctx, tx, c.WorkspaceID, from.ID)
+	if err != nil {
+		return actions.Result{}, err
+	}
+	newGroup := map[uuid.UUID]uuid.UUID{}
+	for _, g := range groups {
+		id := uuid.Must(uuid.NewV7())
+		var cmd any
+		if len(g.ReleaseCommand) > 0 {
+			cmd = g.ReleaseCommand
+		}
+		if _, err := tx.Exec(ctx, `insert into deploy_groups (id, workspace_id, environment_id, name, image_repo, release_command) values ($1, $2, $3, $4, $5, $6)`,
+			id, c.WorkspaceID, env, g.Name, g.ImageRepo, cmd); err != nil {
+			return actions.Result{}, err
+		}
+		newGroup[g.ID] = id
+	}
+	svcs, err := services.InEnvironment(ctx, tx, c.WorkspaceID, from.ID)
+	if err != nil {
+		return actions.Result{}, err
+	}
+	newSvc := map[uuid.UUID]uuid.UUID{}
+	var copied []string
+	for _, s := range svcs {
+		if s.Kind != services.KindApp {
+			continue // databases are made new and empty (Phase 2 Task 16)
+		}
+		id := uuid.Must(uuid.NewV7())
+		newSvc[s.ID] = id
+		var group any
+		if s.GroupID != nil {
+			group = newGroup[*s.GroupID]
+		}
+		b, _ := json.Marshal(s.Settings)
+		if _, err := tx.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, group_id, image, tag, settings) values ($1, $2, $3, 'app', $4, $5, $6, $7, $8)`,
+			id, c.WorkspaceID, env, s.Name, group, s.Image, s.Tag, b); err != nil {
+			return actions.Result{}, err
+		}
+		copied = append(copied, s.Name)
+	}
+	vars, err := variables.Copyable(ctx, tx, box, c.WorkspaceID, from.ID)
+	if err != nil {
+		return actions.Result{}, err
+	}
+	needs := map[uuid.UUID][]string{} // service -> secret names to set
+	var toSet []string
+	for _, v := range vars {
+		var svc *uuid.UUID
+		if v.ServiceID != nil {
+			id, ok := newSvc[*v.ServiceID]
+			if !ok {
+				continue
+			}
+			svc = &id
+		}
+		if v.Secret {
+			toSet = append(toSet, v.Name)
+			for old, id := range newSvc {
+				if v.ServiceID == nil || *v.ServiceID == old {
+					needs[id] = append(needs[id], v.Name)
+				}
+			}
+			continue
+		}
+		var limited []uuid.UUID
+		for _, l := range v.LimitedTo {
+			if id, ok := newSvc[l]; ok {
+				limited = append(limited, id)
+			}
+		}
+		if err := variables.Insert(ctx, tx, box, c.WorkspaceID, env, svc, v.Name, v.Value, variables.Meta{AsFile: v.AsFile, LimitedTo: limited, Version: 1}); err != nil {
+			return actions.Result{}, err
+		}
+	}
+	for id, names := range needs {
+		s, err := services.Get(ctx, tx, actions.Actor{Kind: actions.ActorSystem}, c.WorkspaceID, id)
+		if err != nil {
+			return actions.Result{}, err
+		}
+		s.Settings.RequiredVars = append(s.Settings.RequiredVars, names...)
+		slices.Sort(s.Settings.RequiredVars)
+		s.Settings.RequiredVars = slices.Compact(s.Settings.RequiredVars)
+		b, _ := json.Marshal(s.Settings)
+		if _, err := tx.Exec(ctx, `update services set settings = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, id, b); err != nil {
+			return actions.Result{}, err
+		}
+	}
+	slices.Sort(toSet)
+	toSet = slices.Compact(toSet)
+	summary := fmt.Sprintf("Made environment %s as a copy of %s (%s). Nothing runs until its first deploy.", name, from.Name, strings.Join(copied, ", "))
+	if len(toSet) > 0 {
+		summary += " Secrets to set before it: " + strings.Join(toSet, ", ") + "."
+	}
+	return actions.Result{
+		Output:   map[string]any{"id": env, "secretsToSet": toSet},
+		Activity: activity.Entry{Summary: summary, TargetKind: "environment", TargetID: env.String()},
+	}, nil
+}
+
+// createEnvironment runs environment.create's checks and insert (shared with it).
+func createEnvironment(ctx context.Context, tx pgx.Tx, c actions.Call, raw json.RawMessage) (uuid.UUID, error) {
+	c.Input = raw
+	res, err := projects.CreateEnvironment(ctx, tx, c)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return res.Output.(map[string]any)["id"].(uuid.UUID), nil
+}

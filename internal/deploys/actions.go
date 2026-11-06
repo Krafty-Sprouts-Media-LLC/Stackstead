@@ -19,6 +19,29 @@ import (
 // RegisterActions adds staged.discard to reg.
 func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 	reg.Register(actions.Definition{
+		Name: "environment.copy", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				FromEnvironmentID uuid.UUID
+				Name              string
+				ServerID          uuid.UUID
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			from, err := projects.GetEnvironment(ctx, tx, c.Actor, c.WorkspaceID, in.FromEnvironmentID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			out, err := copyEnvironment(ctx, tx, box, c, from, in.Name, in.ServerID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			return out, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
 		Name: "staged.discard", Risk: actions.RiskMedium, MinRole: tenancy.RoleDeveloper,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
 			var in struct {

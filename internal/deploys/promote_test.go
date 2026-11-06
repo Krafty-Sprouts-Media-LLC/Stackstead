@@ -1,0 +1,95 @@
+// Tests for copying an environment and promoting a tested version.
+package deploys_test
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
+)
+
+// staging copies production (f.env) onto the same server.
+func (f *fixture) staging(t *testing.T) uuid.UUID {
+	t.Helper()
+	var server uuid.UUID
+	_ = f.pool.QueryRow(context.Background(), `select server_id from environments where id = $1`, f.env).Scan(&server)
+	owner := dev
+	owner.Role = "owner"
+	out := f.must(t, owner, "environment.copy", map[string]any{"fromEnvironmentId": f.env, "name": "staging", "serverId": server})
+	return out["id"].(uuid.UUID)
+}
+
+func TestEnvironmentCopy_SecretsNotCopied(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "APP_ENV", "value": "production"})
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "serviceId": f.web, "name": "STRIPE_KEY", "value": "sk_live_x", "secret": true})
+	st := f.staging(t)
+	svcs, _ := services.InEnvironment(ctx, f.pool, f.ws, st)
+	if len(svcs) != 1 || svcs[0].Name != "web" || svcs[0].Image != "ghcr.io/org/web" || svcs[0].LiveSettings != nil {
+		t.Fatalf("copied services = %+v", svcs)
+	}
+	res, _ := variables.Resolve(ctx, f.pool, f.box, f.ws, svcs[0].ID, nil, variables.Next)
+	if res.Env["APP_ENV"] != "production" {
+		t.Fatalf("plain variable not copied: %v", res.Env)
+	}
+	if _, ok := res.Env["STRIPE_KEY"]; ok || !strings.Contains(strings.Join(svcs[0].Settings.RequiredVars, ","), "STRIPE_KEY") {
+		t.Fatalf("secret copied, or not marked as needed: env %v, required %v", res.Env, svcs[0].Settings.RequiredVars)
+	}
+}
+
+func TestPromote_UsesDigestNotTag(t *testing.T) {
+	f := setup(t)
+	h := newHelper()
+	e, err := deploys.NewEngine(context.Background(), deploys.EngineDeps{Pool: f.pool, Box: f.box, Hub: h,
+		Digest: func(_ context.Context, _ uuid.UUID, image string) (string, error) {
+			return "sha256:1111222233334444555566667777888899990000aaaabbbbccccddddeeeeffff", nil
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.eng = e
+	e.RegisterActions(f.reg)
+	st := f.staging(t)
+	stWeb, _ := services.InEnvironment(context.Background(), f.pool, f.ws, st)
+	// staging runs v2.3.1, tested; production gets exactly that image.
+	f.deploy(t, e, deploys.Request{ServiceID: &stWeb[0].ID, Tag: "v2.3.1", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	out := f.must(t, dev, "deploy.promote", map[string]any{"fromServiceId": stWeb[0].ID, "toEnvironmentId": f.env})
+	ids := out["deploymentIds"].([]uuid.UUID)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	d, err := e.Wait(ctx, ids[0])
+	if err != nil || d.Status != deploys.StatusSucceeded || d.Trigger != deploys.TriggerPromote {
+		t.Fatalf("promote = %+v %v", d, err)
+	}
+	if s := f.svc(t); s.LiveTag != "v2.3.1@sha256:1111222233334444555566667777888899990000aaaabbbbccccddddeeeeffff" {
+		t.Fatalf("production live tag = %q, want the digest of staging's", s.LiveTag)
+	}
+}
+
+func TestPromote_MatchesServicesByName(t *testing.T) {
+	f := setup(t)
+	e, _ := newEngine(t, f)
+	st := f.staging(t)
+	worker := f.must(t, dev, "service.create", map[string]any{"environmentId": st, "name": "media-worker", "image": "ghcr.io/org/web", "tag": "v1"})["id"].(uuid.UUID)
+	f.deploy(t, e, deploys.Request{ServiceID: &worker, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	_, err := f.exec(dev, "deploy.promote", map[string]any{"fromServiceId": worker, "toEnvironmentId": f.env})
+	if err == nil || err.Error() != "production has no service called media-worker." {
+		t.Fatalf("promote to a missing service = %v", err)
+	}
+}
+
+func (f *fixture) exec(a actions.Actor, name string, in any) (map[string]any, error) {
+	raw, _ := json.Marshal(in)
+	out, err := f.reg.Execute(context.Background(), name, actions.Call{Actor: a, WorkspaceID: f.ws, Input: raw})
+	m, _ := out.(map[string]any)
+	return m, err
+}

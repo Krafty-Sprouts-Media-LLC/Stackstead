@@ -135,51 +135,7 @@ func RegisterActions(reg *actions.Registry) {
 
 	reg.Register(actions.Definition{
 		Name: "environment.create", Risk: actions.RiskLow, MinRole: tenancy.RoleAdmin,
-		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
-			var in struct {
-				ProjectID uuid.UUID
-				Name      string
-				ServerID  uuid.UUID
-			}
-			if err := c.Decode(&in); err != nil {
-				return actions.Result{}, err
-			}
-			p, err := Get(ctx, tx, c.Actor, c.WorkspaceID, in.ProjectID)
-			if err != nil {
-				return actions.Result{}, err
-			}
-			name := strings.TrimSpace(in.Name)
-			if !envName.MatchString(name) {
-				return actions.Result{}, actions.Invalid("Use lowercase letters, digits and dashes for the environment name, starting with a letter, for example production or staging.")
-			}
-			if in.ServerID == uuid.Nil {
-				return actions.Result{}, actions.Invalid("Choose the server this environment runs on. Each environment runs on one server.")
-			}
-			var serverName string
-			err = tx.QueryRow(ctx, `select name from servers where workspace_id = $1 and id = $2 and removed_at is null`, c.WorkspaceID, in.ServerID).Scan(&serverName)
-			if err == pgx.ErrNoRows {
-				return actions.Result{}, ErrNotFound
-			}
-			if err != nil {
-				return actions.Result{}, err
-			}
-			var taken bool
-			if err := tx.QueryRow(ctx, `select exists (select 1 from environments where project_id = $1 and lower(name) = lower($2))`, p.ID, name).Scan(&taken); err != nil {
-				return actions.Result{}, err
-			}
-			if taken {
-				return actions.Result{}, actions.Invalid(p.Name + " already has an environment called " + name + ".")
-			}
-			id := uuid.Must(uuid.NewV7())
-			if _, err := tx.Exec(ctx, `insert into environments (id, workspace_id, project_id, name, server_id) values ($1, $2, $3, $4, $5)`,
-				id, c.WorkspaceID, p.ID, name, in.ServerID); err != nil {
-				return actions.Result{}, err
-			}
-			return actions.Result{
-				Output:   map[string]any{"id": id, "name": name},
-				Activity: activity.Entry{Summary: "Added environment " + name + " to " + p.Name + ", on server " + serverName, TargetKind: "environment", TargetID: id.String()},
-			}, nil
-		},
+		Run: CreateEnvironment,
 	})
 
 	reg.Register(actions.Definition{
@@ -235,4 +191,52 @@ func RegisterActions(reg *actions.Registry) {
 			}, nil
 		},
 	})
+}
+
+// CreateEnvironment is environment.create: a project's new environment on one
+// server. Copying an environment uses it too.
+func CreateEnvironment(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+	var in struct {
+		ProjectID uuid.UUID
+		Name      string
+		ServerID  uuid.UUID
+	}
+	if err := c.Decode(&in); err != nil {
+		return actions.Result{}, err
+	}
+	p, err := Get(ctx, tx, c.Actor, c.WorkspaceID, in.ProjectID)
+	if err != nil {
+		return actions.Result{}, err
+	}
+	name := strings.TrimSpace(in.Name)
+	if !envName.MatchString(name) {
+		return actions.Result{}, actions.Invalid("Use lowercase letters, digits and dashes for the environment name, starting with a letter, for example production or staging.")
+	}
+	if in.ServerID == uuid.Nil {
+		return actions.Result{}, actions.Invalid("Choose the server this environment runs on. Each environment runs on one server.")
+	}
+	var serverName string
+	err = tx.QueryRow(ctx, `select name from servers where workspace_id = $1 and id = $2 and removed_at is null`, c.WorkspaceID, in.ServerID).Scan(&serverName)
+	if err == pgx.ErrNoRows {
+		return actions.Result{}, ErrNotFound
+	}
+	if err != nil {
+		return actions.Result{}, err
+	}
+	var taken bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from environments where project_id = $1 and lower(name) = lower($2))`, p.ID, name).Scan(&taken); err != nil {
+		return actions.Result{}, err
+	}
+	if taken {
+		return actions.Result{}, actions.Invalid(p.Name + " already has an environment called " + name + ".")
+	}
+	id := uuid.Must(uuid.NewV7())
+	if _, err := tx.Exec(ctx, `insert into environments (id, workspace_id, project_id, name, server_id) values ($1, $2, $3, $4, $5)`,
+		id, c.WorkspaceID, p.ID, name, in.ServerID); err != nil {
+		return actions.Result{}, err
+	}
+	return actions.Result{
+		Output:   map[string]any{"id": id, "name": name},
+		Activity: activity.Entry{Summary: "Added environment " + name + " to " + p.Name + ", on server " + serverName, TargetKind: "environment", TargetID: id.String()},
+	}, nil
 }

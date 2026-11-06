@@ -4,6 +4,7 @@ package variables
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 
 	"github.com/google/uuid"
@@ -192,4 +193,53 @@ func ApplyVersions(ctx context.Context, q db.Querier, wsID uuid.UUID, refs []Ref
 		}
 	}
 	return nil
+}
+
+// CopyVar is a variable to copy into another environment. Value is empty
+// for secrets, which are never copied.
+type CopyVar struct {
+	Name      string
+	ServiceID *uuid.UUID
+	Secret    bool
+	Value     string
+	AsFile    string
+	LimitedTo []uuid.UUID
+}
+
+// Copyable lists an environment's variables as the next deploy uses them,
+// with the values of the ones that are not secret.
+func Copyable(ctx context.Context, q db.Querier, box *secrets.Box, wsID, envID uuid.UUID) ([]CopyVar, error) {
+	rows, err := load(ctx, q, wsID, envID)
+	if err != nil {
+		return nil, err
+	}
+	var out []CopyVar
+	for _, x := range rows {
+		if x.Next == nil {
+			continue
+		}
+		v := CopyVar{Name: x.Name, ServiceID: x.ServiceID, Secret: x.Next.Secret, AsFile: x.Next.AsFile, LimitedTo: x.Next.LimitedTo}
+		if !v.Secret {
+			b, err := box.Open(x.NextSealed, aad(x.ID))
+			if err != nil {
+				return nil, err
+			}
+			v.Value = string(b)
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+// Insert adds a new (staged) variable.
+func Insert(ctx context.Context, q db.Querier, box *secrets.Box, wsID, envID uuid.UUID, serviceID *uuid.UUID, name, value string, meta Meta) error {
+	id := uuid.Must(uuid.NewV7())
+	sealed, err := box.Seal([]byte(value), aad(id))
+	if err != nil {
+		return err
+	}
+	mb, _ := json.Marshal(meta)
+	_, err = q.Exec(ctx, `insert into variables (id, workspace_id, environment_id, service_id, name, next, next_value_sealed) values ($1, $2, $3, $4, $5, $6, $7)`,
+		id, wsID, envID, serviceID, name, mb, sealed)
+	return err
 }

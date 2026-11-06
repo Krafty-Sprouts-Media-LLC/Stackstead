@@ -22,6 +22,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
@@ -69,6 +70,8 @@ type EngineDeps struct {
 	Automatic func(ctx context.Context, q db.Querier, s services.Service) (map[string]variables.Automatic, error)
 	// Auth gives the registry login for an image.
 	Auth func(ctx context.Context, q db.Querier, wsID uuid.UUID, image string) (*proto.RegistryAuth, error)
+	// Digest gives what an image's tag points at now (promote deploys exactly that).
+	Digest func(ctx context.Context, wsID uuid.UUID, image string) (string, error)
 	// Routes, Certs and Dashboard fill in a server's web proxy.
 	Routes    func(ctx context.Context, q db.Querier, serverID uuid.UUID) ([]proto.Route, error)
 	Certs     func(ctx context.Context, q db.Querier, serverID uuid.UUID) ([]proto.CertBundle, error)
@@ -829,6 +832,79 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 				Output:      map[string]any{"deploymentId": id},
 				Activity:    activityEntry("Deploy of "+serviceNames(svcs)+" to "+strings.TrimSpace(in.Tag)+" requested from CI", "deployment", id),
 				AfterCommit: func() { e.Start(id) },
+			}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "deploy.promote", Risk: actions.RiskHigh, MinRole: tenancy.RoleDeveloper,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				FromServiceID   *uuid.UUID
+				FromGroupID     *uuid.UUID
+				ToEnvironmentID uuid.UUID
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			from, fromEnv, err := targets(ctx, tx, Request{WorkspaceID: c.WorkspaceID, ServiceID: in.FromServiceID, GroupID: in.FromGroupID, Actor: c.Actor})
+			if err != nil {
+				return actions.Result{}, err
+			}
+			to, err := projects.GetEnvironment(ctx, tx, c.Actor, c.WorkspaceID, in.ToEnvironmentID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			src, err := projects.GetEnvironment(ctx, tx, c.Actor, c.WorkspaceID, fromEnv)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if src.ProjectID != to.ProjectID || src.ID == to.ID {
+				return actions.Result{}, actions.Invalid("Promote to another environment of the same project.")
+			}
+			dest, err := services.InEnvironment(ctx, tx, c.WorkspaceID, to.ID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			byName := map[string]services.Service{}
+			for _, s := range dest {
+				byName[s.Name] = s
+			}
+			var ids []uuid.UUID
+			var parts []string
+			for _, s := range from {
+				t, ok := byName[s.Name]
+				if !ok {
+					return actions.Result{}, actions.Invalid(to.Name + " has no service called " + s.Name + ".")
+				}
+				if s.LiveTag == "" {
+					return actions.Result{}, actions.Invalid(s.Name + " in " + src.Name + " has not been deployed yet, so there is nothing to promote.")
+				}
+				tag := s.LiveTag
+				if e.d.Digest != nil && !strings.Contains(tag, "@") {
+					d, err := e.d.Digest(ctx, c.WorkspaceID, s.LiveImage+":"+tag)
+					if err != nil {
+						return actions.Result{}, actions.Invalid("Could not read the exact image of " + s.Name + " from its registry: " + err.Error())
+					}
+					tag += "@" + d
+				}
+				tid := t.ID
+				id, err := e.Create(ctx, tx, Request{WorkspaceID: c.WorkspaceID, ServiceID: &tid, Tag: tag, Trigger: TriggerPromote, Actor: c.Actor, Source: "from " + src.Name})
+				if err != nil {
+					return actions.Result{}, err
+				}
+				ids = append(ids, id)
+				shown, _, _ := strings.Cut(tag, "@")
+				parts = append(parts, s.Name+" "+shown)
+			}
+			return actions.Result{
+				Output:   map[string]any{"deploymentIds": ids},
+				Activity: activityEntry("Promoted "+strings.Join(parts, ", ")+" from "+src.Name+" to "+to.Name, "environment", to.ID),
+				AfterCommit: func() {
+					for _, id := range ids {
+						e.Start(id)
+					}
+				},
 			}, nil
 		},
 	})
