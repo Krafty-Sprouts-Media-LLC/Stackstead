@@ -20,6 +20,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/config"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/control"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
@@ -122,7 +123,8 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Auth: func(ctx context.Context, q db.Querier, ws uuid.UUID, image string) (*proto.RegistryAuth, error) {
 			return registry.AuthFor(ctx, q, box, ws, image)
 		},
-		Checks: []deploys.Check{registry.ImageCheck(registry.Client{}, box)},
+		Checks:    []deploys.Check{registry.ImageCheck(registry.Client{}, box)},
+		Automatic: databases.Automatic(box),
 		Digest: func(ctx context.Context, ws uuid.UUID, image string) (string, error) {
 			auth, err := registry.AuthFor(ctx, pool, box, ws, image)
 			if err != nil {

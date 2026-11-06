@@ -1,0 +1,417 @@
+// Package databases creates and connects managed databases: real, full
+// PostgreSQL (16 to 18, optionally with pgvector) and Redis. A database is a
+// service of kind "database" that always runs one copy, keeps its data on a
+// volume, and is reachable only on its environment's private network.
+// Passwords are generated, sealed, and never put in a container's
+// environment. Linking a database to a service fills in its address.
+package databases
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/big"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
+)
+
+// Engines and the versions offered.
+const (
+	Postgres = "postgres"
+	Redis    = "redis"
+)
+
+var (
+	postgresVersions = []string{"16", "17", "18"}
+	redisVersions    = []string{"8"}
+	redisPolicies    = []string{"noeviction", "allkeys-lru", "allkeys-lfu", "allkeys-random", "volatile-lru", "volatile-lfu", "volatile-random", "volatile-ttl"}
+)
+
+// Paths inside the database containers.
+const (
+	PostgresPasswordFile = "/run/secrets/postgres_password"
+	RedisConfigFile      = "/usr/local/etc/redis/stackstead.conf"
+)
+
+// RedisSettings are one Redis instance's own settings.
+type RedisSettings struct {
+	MaxmemoryBytes int64  `json:"maxmemoryBytes,omitempty"`
+	Policy         string `json:"policy,omitempty"`
+	Persistence    string `json:"persistence,omitempty"` // none, rdb or aof
+}
+
+// Settings is a database's part of its service settings.
+type Settings struct {
+	Engine               string        `json:"engine"`
+	Version              string        `json:"version"`
+	Extensions           []string      `json:"extensions,omitempty"`
+	Redis                RedisSettings `json:"redis,omitzero"`
+	AllowDeveloperTunnel bool          `json:"allowDeveloperTunnel,omitempty"`
+}
+
+// Of reads a database service's settings.
+func Of(s services.Service) (Settings, error) {
+	var d Settings
+	if s.Kind != services.KindDatabase || len(s.Settings.Database) == 0 {
+		return d, errors.New("not a database")
+	}
+	return d, json.Unmarshal(s.Settings.Database, &d)
+}
+
+// Password returns 32 random letters and digits.
+func Password() string {
+	const alphabet = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+	b := make([]byte, 32)
+	for i := range b {
+		n, _ := rand.Int(rand.Reader, big.NewInt(int64(len(alphabet))))
+		b[i] = alphabet[n.Int64()]
+	}
+	return string(b)
+}
+
+// redisConfig is the whole Redis configuration, password included.
+func redisConfig(password string, r RedisSettings) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "requirepass %s\nbind * -::*\ndir /data\n", password)
+	if r.MaxmemoryBytes > 0 {
+		fmt.Fprintf(&b, "maxmemory %d\n", r.MaxmemoryBytes)
+	}
+	fmt.Fprintf(&b, "maxmemory-policy %s\n", r.Policy)
+	switch r.Persistence {
+	case "none":
+		b.WriteString("save \"\"\nappendonly no\n")
+	case "aof":
+		b.WriteString("appendonly yes\n")
+	default:
+		b.WriteString("save 3600 1 300 100 60 10000\nappendonly no\n")
+	}
+	return b.String()
+}
+
+func checkRedis(r *RedisSettings) error {
+	if r.Policy == "" {
+		r.Policy = "noeviction"
+	}
+	if !slices.Contains(redisPolicies, r.Policy) {
+		return actions.Invalid("The eviction policy must be one of " + strings.Join(redisPolicies, ", ") + ".")
+	}
+	if r.Persistence == "" {
+		r.Persistence = "rdb"
+	}
+	if r.Persistence != "none" && r.Persistence != "rdb" && r.Persistence != "aof" {
+		return actions.Invalid("Persistence is none (a cache), rdb (snapshots) or aof (every write).")
+	}
+	if r.MaxmemoryBytes < 0 {
+		return actions.Invalid("The memory limit cannot be negative.")
+	}
+	return nil
+}
+
+// plan works out a new database's image, settings and variables.
+func plan(d *Settings, name string) (image, tag string, st services.Settings, err error) {
+	st = services.Defaults()
+	st.Replicas, st.OneCopyAtATime = 1, true
+	st.StopGrace = services.Duration{Duration: time.Minute}
+	switch d.Engine {
+	case Postgres:
+		if !slices.Contains(postgresVersions, d.Version) {
+			return "", "", st, actions.Invalid("PostgreSQL " + d.Version + " is not offered. Choose 16, 17 or 18.")
+		}
+		for _, x := range d.Extensions {
+			if x != "pgvector" {
+				return "", "", st, actions.Invalid("The extension " + x + " needs its own image; pgvector is offered. Others that come with PostgreSQL can be turned on with CREATE EXTENSION.")
+			}
+		}
+		image, tag = "postgres", d.Version
+		if slices.Contains(d.Extensions, "pgvector") {
+			image, tag = "pgvector/pgvector", "pg"+d.Version
+		}
+		path := "/var/lib/postgresql/data"
+		if d.Version >= "18" {
+			path = "/var/lib/postgresql" // PostgreSQL 18 images keep data in a versioned folder under it
+		}
+		st.Port = 5432
+		st.Volumes = []services.Volume{{Name: "db-" + name, Path: path}}
+		st.Health = services.Health{Kind: "exec", Command: []string{"pg_isready", "-U", "app", "-d", "app"}}
+	case Redis:
+		if !slices.Contains(redisVersions, d.Version) {
+			return "", "", st, actions.Invalid("Redis " + d.Version + " is not offered. Choose 8.")
+		}
+		if err := checkRedis(&d.Redis); err != nil {
+			return "", "", st, err
+		}
+		image, tag = "redis", d.Version
+		st.Port = 6379
+		st.Command = []string{"redis-server", RedisConfigFile}
+		st.Volumes = []services.Volume{{Name: "db-" + name, Path: "/data"}}
+		st.Health = services.Health{Kind: "exec", Command: []string{"sh", "-c", `REDISCLI_AUTH="$(sed -n 's/^requirepass //p' ` + RedisConfigFile + `)" redis-cli ping | grep -q PONG`}}
+	default:
+		return "", "", st, actions.Invalid("Choose postgres or redis.")
+	}
+	raw, _ := json.Marshal(d)
+	st.Database = raw
+	return image, tag, st, st.Check()
+}
+
+// Create adds a database service with a new password to an environment.
+// Copying an environment uses it too, so copies get new, empty databases.
+func Create(ctx context.Context, tx pgx.Tx, box *secrets.Box, wsID uuid.UUID, env projects.Environment, name string, d Settings) (uuid.UUID, error) {
+	name, err := services.CheckName(name)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	image, tag, st, err := plan(&d, name)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	var taken bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from services where environment_id = $1 and lower(name) = $2)`, env.ID, name).Scan(&taken); err != nil {
+		return uuid.Nil, err
+	}
+	if taken {
+		return uuid.Nil, actions.Invalid("This environment already has a service called " + name + ".")
+	}
+	id := uuid.Must(uuid.NewV7())
+	b, _ := json.Marshal(st)
+	if _, err := tx.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings) values ($1, $2, $3, 'database', $4, $5, $6, $7)`,
+		id, wsID, env.ID, name, image, tag, b); err != nil {
+		return uuid.Nil, err
+	}
+	pw := Password()
+	set := func(n, v string, m variables.Meta) error {
+		return variables.Insert(ctx, tx, box, wsID, env.ID, &id, n, v, m)
+	}
+	switch d.Engine {
+	case Postgres:
+		err = errors.Join(
+			set("POSTGRES_PASSWORD", pw, variables.Meta{Secret: true, AsFile: PostgresPasswordFile, Version: 1}),
+			set("POSTGRES_PASSWORD_FILE", PostgresPasswordFile, variables.Meta{Version: 1}),
+			set("POSTGRES_USER", "app", variables.Meta{Version: 1}),
+			set("POSTGRES_DB", "app", variables.Meta{Version: 1}),
+		)
+	case Redis:
+		// The password lives only in the config file; REDIS_URL reads it from there.
+		err = set("REDIS_CONFIG", redisConfig(pw, d.Redis), variables.Meta{Secret: true, AsFile: RedisConfigFile, Version: 1})
+	}
+	return id, err
+}
+
+// Automatic fills in the addresses of the databases linked to a service. With
+// several of one engine, the first linked keeps DATABASE_URL (or REDIS_URL)
+// and the others get the database's name as a suffix (DATABASE_URL_ANALYTICS).
+func Automatic(box *secrets.Box) func(ctx context.Context, q db.Querier, s services.Service) (map[string]variables.Automatic, error) {
+	return func(ctx context.Context, q db.Querier, s services.Service) (map[string]variables.Automatic, error) {
+		rows, err := q.Query(ctx, `select d.id from database_links l join services d on d.id = l.database_id
+			where l.service_id = $1 and d.workspace_id = $2 order by l.created_at, d.name`, s.ID, s.WorkspaceID)
+		if err != nil {
+			return nil, err
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		if err != nil {
+			return nil, err
+		}
+		out := map[string]variables.Automatic{}
+		seen := map[string]bool{}
+		for _, id := range ids {
+			d, err := services.Get(ctx, q, actions.Actor{Kind: actions.ActorSystem}, s.WorkspaceID, id)
+			if err != nil {
+				continue
+			}
+			ds, err := Of(d)
+			if err != nil {
+				continue
+			}
+			var base, url string
+			switch ds.Engine {
+			case Postgres:
+				pw, err := variables.ValueOf(ctx, q, box, s.WorkspaceID, d.ID, "POSTGRES_PASSWORD")
+				if err != nil {
+					return nil, err
+				}
+				base, url = "DATABASE_URL", "postgresql://app:"+pw+"@"+d.Name+":5432/app"
+			case Redis:
+				conf, err := variables.ValueOf(ctx, q, box, s.WorkspaceID, d.ID, "REDIS_CONFIG")
+				if err != nil {
+					return nil, err
+				}
+				pw := redisPassword(conf)
+				base, url = "REDIS_URL", "redis://:"+pw+"@"+d.Name+":6379/0"
+			default:
+				continue
+			}
+			key := base
+			if seen[base] {
+				key += "_" + strings.ToUpper(strings.ReplaceAll(d.Name, "-", "_"))
+			}
+			seen[base] = true
+			out[key] = variables.Automatic{Value: url, Secret: true}
+		}
+		return out, nil
+	}
+}
+
+func getDatabase(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID) (services.Service, Settings, error) {
+	s, err := services.Get(ctx, tx, c.Actor, c.WorkspaceID, id)
+	if err != nil {
+		return s, Settings{}, err
+	}
+	d, err := Of(s)
+	if err != nil {
+		return s, d, projects.ErrNotFound
+	}
+	return s, d, nil
+}
+
+// RegisterActions adds the database actions to reg.
+func RegisterActions(reg *actions.Registry, box *secrets.Box) {
+	reg.Register(actions.Definition{
+		Name: "database.create", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				EnvironmentID uuid.UUID
+				Name          string
+				Engine        string
+				Version       string
+				Extensions    []string
+				Redis         RedisSettings
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			env, err := projects.GetEnvironment(ctx, tx, c.Actor, c.WorkspaceID, in.EnvironmentID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			id, err := Create(ctx, tx, box, c.WorkspaceID, env, in.Name, Settings{Engine: in.Engine, Version: in.Version, Extensions: in.Extensions, Redis: in.Redis})
+			if err != nil {
+				return actions.Result{}, err
+			}
+			what := "PostgreSQL " + in.Version
+			if in.Engine == Redis {
+				what = "Redis " + in.Version
+			}
+			return actions.Result{
+				Output:   map[string]any{"id": id},
+				Activity: activity.Entry{Summary: "Created database " + in.Name + " (" + what + ") in " + env.Name + ". It starts with its first deploy.", TargetKind: "service", TargetID: id.String()},
+			}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "database.link", Risk: actions.RiskMedium, MinRole: tenancy.RoleDeveloper,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				DatabaseID uuid.UUID
+				ServiceIDs []uuid.UUID
+				Unlink     bool
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			d, _, err := getDatabase(ctx, tx, c, in.DatabaseID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			var names []string
+			for _, sid := range in.ServiceIDs {
+				s, err := services.Get(ctx, tx, c.Actor, c.WorkspaceID, sid)
+				if err != nil {
+					return actions.Result{}, err
+				}
+				if s.EnvironmentID != d.EnvironmentID || s.Kind != services.KindApp {
+					return actions.Result{}, actions.Invalid("A database can be linked to apps in its own environment.")
+				}
+				if in.Unlink {
+					_, err = tx.Exec(ctx, `delete from database_links where database_id = $1 and service_id = $2`, d.ID, s.ID)
+				} else {
+					_, err = tx.Exec(ctx, `insert into database_links (database_id, service_id) values ($1, $2) on conflict do nothing`, d.ID, s.ID)
+				}
+				if err != nil {
+					return actions.Result{}, err
+				}
+				names = append(names, s.Name)
+			}
+			verb := "Linked " + d.Name + " to "
+			if in.Unlink {
+				verb = "Unlinked " + d.Name + " from "
+			}
+			return actions.Result{Output: map[string]any{"ok": true}, Activity: activity.Entry{
+				Summary: verb + strings.Join(names, ", ") + ". Their connection address changes with their next deploy.", TargetKind: "service", TargetID: d.ID.String()}}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "database.set_tunnel_access", Risk: actions.RiskHigh, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				DatabaseID uuid.UUID
+				Allow      bool
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			s, d, err := getDatabase(ctx, tx, c, in.DatabaseID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			d.AllowDeveloperTunnel = in.Allow
+			raw, _ := json.Marshal(d)
+			if _, err := tx.Exec(ctx, `update services set settings = jsonb_set(settings, '{database}', $3::jsonb),
+				live_settings = case when live_settings is null then null else jsonb_set(live_settings, '{database}', $3::jsonb) end
+				where workspace_id = $1 and id = $2`, c.WorkspaceID, s.ID, raw); err != nil {
+				return actions.Result{}, err
+			}
+			summary := "Developers can no longer connect to " + s.Name + " from their computers"
+			if in.Allow {
+				summary = "Developers can now connect to " + s.Name + " from their computers (full access to its data)"
+			}
+			return actions.Result{Output: map[string]any{"ok": true}, Activity: activity.Entry{Summary: summary, TargetKind: "service", TargetID: s.ID.String()}}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "database.upgrade", Risk: actions.RiskHigh, MinRole: tenancy.RoleOwner,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				DatabaseID uuid.UUID
+				Version    string
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			s, d, err := getDatabase(ctx, tx, c, in.DatabaseID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if in.Version == d.Version {
+				return actions.Result{}, actions.Invalid(s.Name + " already runs version " + d.Version + ". Deploying it again gets the newest patch of that version.")
+			}
+			return actions.Result{}, actions.Invalid("Major version upgrades need a dump and restore; they come with backups in Phase 4.")
+		},
+	})
+}
+
+// redisPassword reads requirepass from a Redis configuration.
+func redisPassword(conf string) string {
+	for _, line := range strings.Split(conf, "\n") {
+		if v, ok := strings.CutPrefix(line, "requirepass "); ok {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}

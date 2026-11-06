@@ -243,3 +243,24 @@ func Insert(ctx context.Context, q db.Querier, box *secrets.Box, wsID, envID uui
 		id, wsID, envID, serviceID, name, mb, sealed)
 	return err
 }
+
+// ValueOf returns one variable's value on a service (live if deployed,
+// otherwise the one the next deploy uses), or "" if it is not set.
+func ValueOf(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceID uuid.UUID, name string) (string, error) {
+	var id uuid.UUID
+	var next, live []byte
+	err := q.QueryRow(ctx, `select id, next_value_sealed, live_value_sealed from variables where workspace_id = $1 and service_id = $2 and name = $3`,
+		wsID, serviceID, name).Scan(&id, &next, &live)
+	if err != nil {
+		return "", nil //nolint:nilerr // not set
+	}
+	sealed := live
+	if sealed == nil {
+		sealed = next
+	}
+	if sealed == nil {
+		return "", nil
+	}
+	v, err := box.Open(sealed, aad(id))
+	return string(v), err
+}

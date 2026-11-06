@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
@@ -92,4 +93,39 @@ func (f *fixture) exec(a actions.Actor, name string, in any) (map[string]any, er
 	out, err := f.reg.Execute(context.Background(), name, actions.Call{Actor: a, WorkspaceID: f.ws, Input: raw})
 	m, _ := out.(map[string]any)
 	return m, err
+}
+
+// A copied environment gets its own, new databases: same engine and
+// version, a new password, the same links.
+func TestEnvironmentCopy_DatabasesAreNewAndEmpty(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	databases.RegisterActions(f.reg, f.box)
+	owner := dev
+	owner.Role = "owner"
+	db := f.must(t, owner, "database.create", map[string]any{"environmentId": f.env, "name": "orders-db", "engine": "postgres", "version": "18"})["id"].(uuid.UUID)
+	f.must(t, dev, "database.link", map[string]any{"databaseId": db, "serviceIds": []uuid.UUID{f.web}})
+	st := f.staging(t)
+	svcs, _ := services.InEnvironment(ctx, f.pool, f.ws, st)
+	var copyDB, copyWeb services.Service
+	for _, s := range svcs {
+		switch s.Name {
+		case "orders-db":
+			copyDB = s
+		case "web":
+			copyWeb = s
+		}
+	}
+	if copyDB.Kind != services.KindDatabase || copyDB.Tag != "18" {
+		t.Fatalf("copied database = %+v", copyDB)
+	}
+	oldPW, _ := variables.ValueOf(ctx, f.pool, f.box, f.ws, db, "POSTGRES_PASSWORD")
+	newPW, _ := variables.ValueOf(ctx, f.pool, f.box, f.ws, copyDB.ID, "POSTGRES_PASSWORD")
+	if newPW == "" || newPW == oldPW {
+		t.Fatal("the copy's database does not have its own password")
+	}
+	auto, _ := databases.Automatic(f.box)(ctx, f.pool, copyWeb)
+	if !strings.Contains(auto["DATABASE_URL"].Value, newPW) {
+		t.Fatalf("the copied app is not linked to the copy's database: %v", auto)
+	}
 }

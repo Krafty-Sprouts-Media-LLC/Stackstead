@@ -16,6 +16,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
@@ -52,9 +53,28 @@ func copyEnvironment(ctx context.Context, tx pgx.Tx, box *secrets.Box, c actions
 	}
 	newSvc := map[uuid.UUID]uuid.UUID{}
 	var copied []string
+	newEnv, err := projects.GetEnvironment(ctx, tx, c.Actor, c.WorkspaceID, env)
+	if err != nil {
+		return actions.Result{}, err
+	}
 	for _, s := range svcs {
+		if s.Kind == services.KindDatabase {
+			// A new, empty database of the same kind, with its own password.
+			ds, err := databases.Of(s)
+			if err != nil {
+				continue
+			}
+			ds.AllowDeveloperTunnel = false
+			id, err := databases.Create(ctx, tx, box, c.WorkspaceID, newEnv, s.Name, ds)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			newSvc[s.ID] = id
+			copied = append(copied, s.Name+" (new and empty)")
+			continue
+		}
 		if s.Kind != services.KindApp {
-			continue // databases are made new and empty (Phase 2 Task 16)
+			continue
 		}
 		id := uuid.Must(uuid.NewV7())
 		newSvc[s.ID] = id
@@ -69,9 +89,24 @@ func copyEnvironment(ctx context.Context, tx pgx.Tx, box *secrets.Box, c actions
 		}
 		copied = append(copied, s.Name)
 	}
+	// Links between the copied apps and databases.
+	olds, news := pairs(newSvc)
+	for old, id := range newSvc {
+		if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id)
+			select $2, n.new from database_links l join unnest($3::uuid[], $4::uuid[]) as n(old, new) on n.old = l.service_id
+			where l.database_id = $1 on conflict do nothing`, old, id, olds, news); err != nil {
+			return actions.Result{}, err
+		}
+	}
 	vars, err := variables.Copyable(ctx, tx, box, c.WorkspaceID, from.ID)
 	if err != nil {
 		return actions.Result{}, err
+	}
+	databaseIDs := map[uuid.UUID]bool{}
+	for _, s := range svcs {
+		if s.Kind == services.KindDatabase {
+			databaseIDs[s.ID] = true
+		}
 	}
 	needs := map[uuid.UUID][]string{} // service -> secret names to set
 	var toSet []string
@@ -79,14 +114,17 @@ func copyEnvironment(ctx context.Context, tx pgx.Tx, box *secrets.Box, c actions
 		var svc *uuid.UUID
 		if v.ServiceID != nil {
 			id, ok := newSvc[*v.ServiceID]
-			if !ok {
-				continue
+			if !ok || databaseIDs[*v.ServiceID] {
+				continue // a new database made its own variables
 			}
 			svc = &id
 		}
 		if v.Secret {
 			toSet = append(toSet, v.Name)
 			for old, id := range newSvc {
+				if databaseIDs[old] {
+					continue
+				}
 				if v.ServiceID == nil || *v.ServiceID == old {
 					needs[id] = append(needs[id], v.Name)
 				}
@@ -136,4 +174,12 @@ func createEnvironment(ctx context.Context, tx pgx.Tx, c actions.Call, raw json.
 		return uuid.Nil, err
 	}
 	return res.Output.(map[string]any)["id"].(uuid.UUID), nil
+}
+
+// pairs lists a map's keys and values in matching order.
+func pairs(m map[uuid.UUID]uuid.UUID) (ks, vs []uuid.UUID) {
+	for k, v := range m {
+		ks, vs = append(ks, k), append(vs, v)
+	}
+	return ks, vs
 }

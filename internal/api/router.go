@@ -12,6 +12,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/control"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/integrations"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
@@ -99,6 +100,7 @@ func NewRouter(d Deps) *http.ServeMux {
 		variables.RegisterActions(d.Actions, d.Box)
 		deploys.RegisterActions(d.Actions, d.Box)
 		integrations.RegisterActions(d.Actions, d.Box, registry.Client{})
+		databases.RegisterActions(d.Actions, d.Box)
 	}
 
 	mux := http.NewServeMux()

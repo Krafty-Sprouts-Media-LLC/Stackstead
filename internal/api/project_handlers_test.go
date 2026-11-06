@@ -173,3 +173,26 @@ func TestIntegrationsAPI_RegistryLoginAndWatch(t *testing.T) {
 		t.Fatalf("watch without an image repository = %d %v, want 422", code, out)
 	}
 }
+
+func TestDatabasesAPI_CreateLinkAndHidePassword(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	_, env, svc, _ := e.project(t, owner, ws)
+	base := "/api/v1/workspaces/" + ws
+	code, d := e.do(owner, "POST", base+"/environments/"+env+"/databases", map[string]any{"name": "orders-db", "engine": "postgres", "version": "18"})
+	if code != 201 {
+		t.Fatalf("create = %d %v", code, d)
+	}
+	if code, out := e.do(owner, "POST", base+"/databases/"+d["id"].(string)+"/link", map[string]any{"serviceIds": []string{svc}}); code != 200 {
+		t.Fatalf("link = %d %v", code, out)
+	}
+	raw := e.raw(owner, envVariablesPath(base, env))
+	if !strings.Contains(raw, `"POSTGRES_PASSWORD"`) || strings.Count(raw, `"value"`) > 3 {
+		t.Fatalf("variables = %s", raw)
+	}
+	if code, _ := e.do(owner, "PUT", base+"/databases/"+d["id"].(string)+"/tunnel-access", map[string]any{"allow": true}); code != 200 {
+		t.Fatalf("tunnel access = %d", code)
+	}
+}
+
+func envVariablesPath(base, env string) string { return base + "/environments/" + env + "/variables" }

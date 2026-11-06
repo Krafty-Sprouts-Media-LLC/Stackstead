@@ -1,5 +1,5 @@
 // Handlers for a workspace's connections to outside services (registry
-// logins). Secrets are never returned.
+// logins) and its managed databases. Secrets are never returned.
 package api
 
 import (
@@ -19,6 +19,10 @@ func (s *server) mountIntegrations(h func(string, http.HandlerFunc)) {
 	h("POST /api/v1/workspaces/{ws}/integrations/registries", sess(act("integration.registry.add", 200, nil)))
 	h("DELETE /api/v1/workspaces/{ws}/integrations/{id}", sess(act("integration.delete", 200, map[string]string{"id": "id"})))
 	h("PUT /api/v1/workspaces/{ws}/groups/{id}/watch", ws(act("group.set_watch", 200, map[string]string{"id": "groupId"})))
+	h("POST /api/v1/workspaces/{ws}/environments/{id}/databases", ws(act("database.create", 201, map[string]string{"id": "environmentId"})))
+	h("POST /api/v1/workspaces/{ws}/databases/{id}/link", ws(act("database.link", 200, map[string]string{"id": "databaseId"})))
+	h("PUT /api/v1/workspaces/{ws}/databases/{id}/tunnel-access", sess(act("database.set_tunnel_access", 200, map[string]string{"id": "databaseId"})))
+	h("POST /api/v1/workspaces/{ws}/databases/{id}/upgrade", sess(act("database.upgrade", 200, map[string]string{"id": "databaseId"})))
 }
 
 func (s *server) listIntegrations(w http.ResponseWriter, r *http.Request) {
