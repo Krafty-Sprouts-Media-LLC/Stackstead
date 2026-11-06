@@ -109,12 +109,14 @@ func NewRouter(d Deps) *http.ServeMux {
 	return mux
 }
 
-// jsonOnly rejects state-changing requests whose body is not JSON. Browsers
-// cannot send a cross-site JSON body without a CORS preflight, so together
-// with SameSite cookies this blocks cross-site request forgery.
+// jsonOnly rejects state-changing requests that are not marked as JSON, even
+// ones with no body. A page on another site, or on another subdomain of the
+// same site (where SameSite=Lax still sends the cookie), cannot set that
+// header without a CORS preflight, so this blocks request forgery: including
+// bodyless POSTs such as leaving a workspace or resetting two-step sign-in.
 func (s *server) jsonOnly(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.ContentLength != 0 &&
+		if r.Method != http.MethodGet && r.Method != http.MethodHead &&
 			!strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
 			WriteError(w, errContentType, s.Logf)
 			return

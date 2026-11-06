@@ -36,6 +36,7 @@ import { NoWorkspacePage } from './routes/NoWorkspacePage'
 import { ServerPage, type ServerTab } from './routes/servers/ServerPage'
 import { ServersPage } from './routes/servers/ServersPage'
 import { SettingsPage, type SettingsTab } from './routes/settings/SettingsPage'
+import { WorkspaceGate } from './routes/WorkspaceGate'
 import { Shell } from './shell/shell'
 import { defaultWorkspace, rememberWorkspace } from './workspace'
 
@@ -178,7 +179,7 @@ const wsRoute = createRoute({
 		if (!context.me.workspaces.some((w) => w.id === params.ws)) throw notFound()
 		rememberWorkspace(params.ws)
 	},
-	component: () => <Outlet />,
+	component: WorkspaceGate,
 })
 
 const homeRoute = createRoute({ getParentRoute: () => wsRoute, path: '/', component: HomePage })

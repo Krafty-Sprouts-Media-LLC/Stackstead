@@ -1,10 +1,11 @@
 // Test helpers: render the real router at an address, with fetch answered by
 // a table of fake API responses.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router'
 import { render } from '@testing-library/react'
 import { vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { makeQueryClient, onSignedOutPage } from '@/query-client'
 import { routeTree } from '@/router'
 
 /** A fake answer: status and JSON body. */
@@ -38,7 +39,15 @@ export function mockApi(routes: Record<string, Reply | ((body: unknown) => Reply
 
 /** Renders the app's router at path; returns the router to inspect where it went. */
 export function renderAt(path: string) {
-	const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+	const queryClient = makeQueryClient(
+		() => {
+			const loc = router.state.location
+			if (onSignedOutPage(loc.pathname)) return
+			queryClient.clear()
+			router.navigate({ to: '/signin', search: { redirect: loc.href } })
+		},
+		{ retry: false },
+	)
 	const router = createRouter({
 		routeTree,
 		context: { queryClient },

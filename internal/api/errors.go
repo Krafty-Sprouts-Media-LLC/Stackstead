@@ -37,7 +37,7 @@ var (
 	errBadLogin = &Error{Status: 401, Code: "unauthenticated",
 		Message: "That email and password don't match. Check for typos, or ask your workspace owner to reset access."}
 	errRateLimited = &Error{Status: 429, Code: "rate_limited", Message: "Too many attempts. Wait 15 minutes, then try again."}
-	errContentType = &Error{Status: 415, Code: "unsupported_media_type", Message: "Send the request body as JSON."}
+	errContentType = &Error{Status: 415, Code: "unsupported_media_type", Message: "Send changes as JSON, with the header Content-Type: application/json, even when there is no body."}
 	errInternal    = &Error{Status: 500, Code: "internal", Message: "Something went wrong on the control server. It has been logged."}
 )
 

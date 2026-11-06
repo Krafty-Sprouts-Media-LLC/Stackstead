@@ -6,7 +6,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { LogOutIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
-import { useMe } from '@/auth/session'
+import { isSignedOut, useMe } from '@/auth/session'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import {
 	DropdownMenu,
@@ -29,7 +29,11 @@ export function AccountMenu() {
 			qc.clear()
 			navigate({ to: '/signin' })
 		},
-		onError: (err) => toast.error(err.message),
+		// "Not signed in" means the session already ended: the cache handler
+		// takes the person to sign in, so there is nothing to report.
+		onError: (err) => {
+			if (!isSignedOut(err)) toast.error(err.message)
+		},
 	})
 	const email = me.data?.user.email ?? ''
 	return (

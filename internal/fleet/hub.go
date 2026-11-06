@@ -180,8 +180,18 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn) {
 
 	// Re-check after registering: if the server was removed between the
 	// certificate check and now, its Disconnect may have found nothing to close.
-	if srv, err := h.d.Servers.GetAny(ctx, id); err != nil || srv.RemovedAt != nil {
+	// Only a server that is really gone gets bye, which stops its helper for
+	// good. A failed lookup (the database restarting, the pool full) closes
+	// with "try again later", so the helper reconnects.
+	srv, err := h.d.Servers.GetAny(ctx, id)
+	switch {
+	case errors.Is(err, servers.ErrNotFound) || err == nil && srv.RemovedAt != nil:
 		h.bye(ctx, c)
+		return
+	case err != nil:
+		h.d.Logf("helper %s: could not re-check the server after connecting: %v", id, err)
+		_ = c.ws.Close(websocket.StatusTryAgainLater, "temporary problem on the control server")
+		c.cancel()
 		return
 	}
 

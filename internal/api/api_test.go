@@ -76,7 +76,8 @@ func (e *env) do(c *http.Client, method, path string, body any) (int, map[string
 		rd = bytes.NewReader(b)
 	}
 	req, _ := http.NewRequest(method, e.srv.URL+path, rd)
-	if body != nil {
+	// Like the dashboard: every change is marked as JSON, with or without a body.
+	if method != http.MethodGet {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	res, err := c.Do(req)
@@ -383,6 +384,20 @@ func TestStateChange_RequiresJSONContentType(t *testing.T) {
 	_ = res.Body.Close()
 	if res.StatusCode != 415 {
 		t.Fatalf("text/plain POST = %d, want 415", res.StatusCode)
+	}
+}
+
+// A bodyless POST (what a form or a no-cors fetch from another subdomain can
+// send) is refused too, so it cannot trigger leave, reset-2fa or logout.
+func TestStateChange_BodylessRequestNeedsJSONContentType(t *testing.T) {
+	e := newEnv(t)
+	res, err := http.Post(e.srv.URL+"/api/v1/auth/logout", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != 415 {
+		t.Fatalf("bodyless POST without Content-Type = %d, want 415", res.StatusCode)
 	}
 }
 

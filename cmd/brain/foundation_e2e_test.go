@@ -69,7 +69,8 @@ func (b *browser) call(method, path string, body any) (int, map[string]any) {
 		rd = bytes.NewReader(raw)
 	}
 	req, _ := http.NewRequest(method, b.base+path, rd)
-	if body != nil {
+	// Like the dashboard: every change is marked as JSON, with or without a body.
+	if method != http.MethodGet {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	res, err := b.c.Do(req)

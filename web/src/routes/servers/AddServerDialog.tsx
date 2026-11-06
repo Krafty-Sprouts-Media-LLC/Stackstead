@@ -7,7 +7,7 @@ import { CheckIcon, CopyIcon, LoaderCircleIcon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
-import type { JoinCode } from '@/api/types'
+import type { JoinCode, Server } from '@/api/types'
 import { FormError } from '@/auth/layout'
 import { Hint, Status } from '@/components/kit'
 import { Button } from '@/components/ui/button'
@@ -61,12 +61,22 @@ function AddServer({ ws, initialName = '', close }: { ws: string; initialName?: 
 	const navigate = useNavigate()
 	const [name, setName] = useState(initialName)
 	const create = useMutation({
-		mutationFn: (n: string) =>
-			api<JoinCode>(`/api/v1/workspaces/${ws}/servers/join-codes`, { method: 'POST', body: { name: n } }),
+		// Note which servers already exist first: names are not unique, so only a
+		// server that appears after this command counts as the one that called in.
+		mutationFn: async (n: string) => {
+			const before = await api<{ servers: Server[] }>(`/api/v1/workspaces/${ws}/servers`)
+			const code = await api<JoinCode>(`/api/v1/workspaces/${ws}/servers/join-codes`, {
+				method: 'POST',
+				body: { name: n },
+			})
+			return { ...code, before: new Set(before.servers.map((s) => s.id)) }
+		},
 	})
 	// While the command is showing, check every 3 s whether the server called in.
 	const servers = useQuery({ ...serversQuery(ws), refetchInterval: create.data ? 3_000 : false })
-	const joined = create.data ? servers.data?.find((s) => s.name === name) : undefined
+	const joined = create.data
+		? servers.data?.find((s) => s.name === name && !create.data.before.has(s.id))
+		: undefined
 	const valid = NAME.test(name)
 
 	if (create.data) {

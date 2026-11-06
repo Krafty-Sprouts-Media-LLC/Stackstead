@@ -25,7 +25,10 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
 	const { body, headers, ...rest } = init
 	const h = new Headers(headers)
 	h.set('Accept', 'application/json')
-	if (body !== undefined) h.set('Content-Type', 'application/json')
+	// Every change is marked as JSON, even one without a body: the control
+	// server refuses changes without it, which is what stops request forgery.
+	const method = (rest.method ?? 'GET').toUpperCase()
+	if (body !== undefined || (method !== 'GET' && method !== 'HEAD')) h.set('Content-Type', 'application/json')
 
 	let res: Response
 	try {
