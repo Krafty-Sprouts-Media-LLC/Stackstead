@@ -3,7 +3,9 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"github.com/google/uuid"
 	"io"
 	"net/http"
 	"strings"
@@ -14,6 +16,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/control"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/integrations"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
@@ -133,7 +136,13 @@ func NewRouter(d Deps) *http.ServeMux {
 		s.mountIntegrations(h)
 	}
 	if d.Engine != nil {
+		domains.RegisterActions(d.Actions, func(ctx context.Context, server uuid.UUID) {
+			if err := d.Engine.PushDesired(ctx, server, nil); err != nil {
+				d.Logf("could not update server %s: %v", server, err)
+			}
+		})
 		s.mountDeploys(h)
+		s.mountDomains(h)
 		s.mountCI(h)
 	}
 	if d.Tunnels != nil {

@@ -452,6 +452,12 @@ func TestRun_AppliesDesiredAndReportsActual(t *testing.T) {
 	if !ok || !hello.SupportsApps() || hello.DockerVersion != "29.9.3" {
 		t.Fatalf("hello = %+v %v, want protocol level 2 with Docker", hello, ok)
 	}
+	// The server's address is recorded, for its apps' temporary addresses.
+	var ip *string
+	_ = b.pool.QueryRow(context.Background(), `select public_ip from servers where id = $1`, id).Scan(&ip)
+	if ip == nil || *ip != "127.0.0.1" {
+		t.Fatalf("public_ip = %v, want 127.0.0.1", ip)
+	}
 	// What the server runs is reported as soon as it connects.
 	waitFor(t, "first actual", 3*time.Second, func() bool { return len(b.received(proto.TypeActual)) > 0 })
 

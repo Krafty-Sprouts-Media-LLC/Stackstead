@@ -3,6 +3,7 @@
 package api_test
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
@@ -196,3 +197,21 @@ func TestDatabasesAPI_CreateLinkAndHidePassword(t *testing.T) {
 }
 
 func envVariablesPath(base, env string) string { return base + "/environments/" + env + "/variables" }
+
+func TestAddressesAPI_TemporaryAndOwn(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	srv := e.addServer(t, ws, "main-01", nil)
+	_, _ = e.deps.Pool.Exec(context.Background(), `update servers set public_ip = '203.0.113.7' where id = $1`, srv)
+	base := "/api/v1/workspaces/" + ws
+	_, p := e.do(owner, "POST", base+"/projects", map[string]any{"name": "Shop"})
+	_, env := e.do(owner, "POST", base+"/projects/"+p["id"].(string)+"/environments", map[string]any{"name": "production", "serverId": srv})
+	_, svc := e.do(owner, "POST", base+"/environments/"+env["id"].(string)+"/services", map[string]any{"name": "web", "image": "nginx", "settings": map[string]any{"port": 80}})
+	if code, out := e.do(owner, "POST", base+"/services/"+svc["id"].(string)+"/domains", map[string]any{"host": "shop.invalid"}); code != 201 {
+		t.Fatalf("add domain = %d %v", code, out)
+	}
+	raw := e.raw(owner, base+"/services/"+svc["id"].(string)+"/addresses")
+	if !strings.Contains(raw, `"web.203-0-113-7.sslip.io"`) || !strings.Contains(raw, `"shop.invalid"`) || !strings.Contains(raw, `"state":"missing"`) {
+		t.Fatalf("addresses = %s", raw)
+	}
+}

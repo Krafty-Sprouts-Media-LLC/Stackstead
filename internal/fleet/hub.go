@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -168,6 +169,11 @@ func (h *Hub) ConnectHandler() http.Handler {
 			return
 		}
 		ws.SetReadLimit(1 << 20)
+		// The address the helper connects from is the server's public address
+		// (its apps' temporary addresses are built from it).
+		if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+			_, _ = h.d.Pool.Exec(r.Context(), `update servers set public_ip = $2 where id = $1 and public_ip is distinct from $2`, id, host)
+		}
 		h.serve(r.Context(), id, ws)
 	})
 }

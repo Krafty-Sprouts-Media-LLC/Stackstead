@@ -43,6 +43,8 @@ type Problem struct {
 	What    string `json:"what"`
 	Matters string `json:"matters"`
 	ToDo    string `json:"todo"`
+	// Warning problems are shown and logged but do not stop the deploy.
+	Warning bool `json:"warning,omitempty"`
 }
 
 // Check looks for problems in a deploy before it starts.
@@ -73,9 +75,11 @@ type EngineDeps struct {
 	// Digest gives what an image's tag points at now (promote deploys exactly that).
 	Digest func(ctx context.Context, wsID uuid.UUID, image string) (string, error)
 	// Routes, Certs and Dashboard fill in a server's web proxy.
-	Routes    func(ctx context.Context, q db.Querier, serverID uuid.UUID) ([]proto.Route, error)
+	Routes    func(ctx context.Context, q db.Querier, serverID uuid.UUID, svcs []proto.DesiredService) ([]proto.Route, error)
 	Certs     func(ctx context.Context, q db.Querier, serverID uuid.UUID) ([]proto.CertBundle, error)
 	Dashboard func(serverID uuid.UUID) (upstream string, hosts []string)
+	// OnActual receives what a server reports it runs (certificate state...).
+	OnActual func(ctx context.Context, serverID uuid.UUID, a proto.Actual)
 	// OnMessage receives helper messages the engine does not use itself (logs, tunnels).
 	OnMessage func(ctx context.Context, serverID uuid.UUID, env proto.Envelope)
 }
@@ -160,6 +164,9 @@ func (e *Engine) HandleMessage(ctx context.Context, serverID uuid.UUID, env prot
 		e.mu.Lock()
 		e.actuals[serverID] = a
 		e.mu.Unlock()
+		if e.d.OnActual != nil {
+			go e.d.OnActual(context.WithoutCancel(ctx), serverID, a)
+		}
 		go e.resend(context.WithoutCancel(ctx), serverID, a.Revision)
 	case proto.TypeJobRun:
 		var r proto.JobRun
@@ -545,13 +552,17 @@ func (r *deployRun) steps(ctx context.Context) error {
 	_ = e.d.Pool.QueryRow(ctx, `select name from servers where id = $1`, server).Scan(&serverName)
 	r.log("Deploying %s to %s on %s", names(plans), plans[0].Snapshot.Tag, serverName)
 
-	// 1. Pre-deploy checks.
-	if probs := e.problems(ctx, plans); len(probs) > 0 {
-		var parts []string
-		for _, p := range probs {
-			parts = append(parts, p.What+". "+p.ToDo)
+	// 1. Pre-deploy checks. Warnings are logged; anything else stops the deploy.
+	var blocking []string
+	for _, p := range e.problems(ctx, plans) {
+		if p.Warning {
+			r.log("Warning: %s. %s", p.What, p.ToDo)
+			continue
 		}
-		return stepError{"checks", strings.Join(parts, " ")}
+		blocking = append(blocking, p.What+". "+p.ToDo)
+	}
+	if len(blocking) > 0 {
+		return stepError{"checks", strings.Join(blocking, " ")}
 	}
 	job := func(kind proto.JobKind, ds proto.DesiredService, old []string, timeout time.Duration) (proto.JobResult, error) {
 		res, err := e.job(ctx, server, proto.Job{ID: uuid.NewString(), Kind: kind, Service: ds, Auth: ds.Auth, Old: old, Timeout: timeout})

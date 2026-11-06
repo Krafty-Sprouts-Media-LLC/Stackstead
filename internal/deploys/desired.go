@@ -135,7 +135,7 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 		}
 	}
 	if e.d.Routes != nil {
-		if d.Proxy.Routes, err = e.d.Routes(ctx, q, serverID); err != nil {
+		if d.Proxy.Routes, err = e.d.Routes(ctx, q, serverID, d.Services); err != nil {
 			return d, err
 		}
 	}

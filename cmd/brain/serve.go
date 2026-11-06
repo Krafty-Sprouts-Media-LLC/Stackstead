@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -23,6 +24,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/install"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
@@ -30,8 +32,10 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/registry"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tlsx"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/web"
 
@@ -130,8 +134,24 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Auth: func(ctx context.Context, q db.Querier, ws uuid.UUID, image string) (*proto.RegistryAuth, error) {
 			return registry.AuthFor(ctx, q, box, ws, image)
 		},
-		Checks:    []deploys.Check{registry.ImageCheck(registry.Client{}, box)},
-		Automatic: databases.Automatic(box),
+		Checks: []deploys.Check{registry.ImageCheck(registry.Client{}, box), domains.DNSWarnings(net.DefaultResolver)},
+		Automatic: func(ctx context.Context, q db.Querier, s services.Service) (map[string]variables.Automatic, error) {
+			out, err := databases.Automatic(box)(ctx, q, s)
+			if err != nil {
+				return nil, err
+			}
+			public, err := domains.Automatic(ctx, q, s)
+			if err != nil {
+				return nil, err
+			}
+			if out == nil {
+				out = map[string]variables.Automatic{}
+			}
+			maps.Copy(out, public)
+			return out, nil
+		},
+		Routes:    domains.Routes,
+		OnActual:  func(ctx context.Context, id uuid.UUID, a proto.Actual) { domains.SaveCerts(ctx, pool, id, a.Certs) },
 		OnMessage: tunnels.Handle,
 		Digest: func(ctx context.Context, ws uuid.UUID, image string) (string, error) {
 			auth, err := registry.AuthFor(ctx, pool, box, ws, image)
