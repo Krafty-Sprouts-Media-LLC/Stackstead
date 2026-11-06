@@ -1,5 +1,5 @@
 // Projects (demo v2's ship.js): the project grid, and a project's page with its
-// environments and the tabs Services, Shared variables, Preview rules, Settings.
+// environments and the tabs Services, Shared variables, Preview rules, Backups, Settings.
 import { ArrowRightIcon, CopyIcon, FolderPlusIcon, PlusIcon, SearchIcon } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
@@ -13,11 +13,12 @@ import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Icon } from '@/lib/icons'
 import { cn } from '@/lib/utils'
+import { BackupWord, NONE, PolicySelect, policyName, policyOptions, useBackups } from '../../components/backup-settings'
 import { A, Dot, EmptyState, Hint, PageHeader, Panel, SimpleTable, Status, SvcStatus, svcTone, Tag, type Tone } from '../../components/kit'
 import { StepRunner } from '../../components/steps'
 import type { Service } from '../../data/types'
 import { useApp } from '../../state'
-import { ActionDialog, type ActionSpec, Field, Pick, Rows, Segmented, SvcIcon, svcHref, typeLabel } from './common'
+import { ActionDialog, type ActionSpec, Field, logActivity, Pick, Rows, Segmented, SvcIcon, svcHref, typeLabel } from './common'
 import { NewServiceDialog } from './new-service'
 
 /** Worst state across services: a tone and a word. */
@@ -280,6 +281,10 @@ export function ProjectPage() {
 						<Icon name="ph-git-pull-request" />
 						Preview rules
 					</TabsTrigger>
+					<TabsTrigger value="backups" className="flex-none">
+						<Icon name="ph-shield-check" />
+						Backups
+					</TabsTrigger>
 					<TabsTrigger value="settings" className="flex-none">
 						<Icon name="ph-gear" />
 						Settings
@@ -290,6 +295,7 @@ export function ProjectPage() {
 			{tab === 'services' && <ServicesTab projectId={p.id} env={env} svcs={svcs} />}
 			{tab === 'variables' && <VariablesTab env={env} />}
 			{tab === 'previews' && <PreviewsTab />}
+			{tab === 'backups' && <ProjectBackups projectId={p.id} />}
 			{tab === 'settings' && <ProjectSettings projectId={p.id} />}
 
 			<NewEnvDialog projectId={p.id} open={newEnv} onOpenChange={setNewEnv} />
@@ -616,6 +622,118 @@ function PreviewsTab() {
 				</Field>
 			</Rows>
 		</Panel>
+	)
+}
+
+/* ---------- Backups ---------- */
+
+/** The project's backups: coverage of its services (every environment) and the default policy for new ones. */
+function ProjectBackups({ projectId }: { projectId: string }) {
+	const { ws, project, update } = useApp()
+	const { cfg, projectDefault, setProjectDefault, setSvc } = useBackups()
+	const p = project(projectId)!
+	const svcs = ws.services.filter((s) => s.project === projectId)
+	const state = (s: Service): [Tone, string] => {
+		const c = cfg(s)
+		if (c.policy === NONE) return ['warn', 'Not backed up']
+		if (s.backup.files === 'fail' && c.files) return ['err', 'Volumes failing']
+		return ['ok', 'Backed up']
+	}
+	const failing = svcs.filter((s) => state(s)[0] === 'err')
+	const none = svcs.filter((s) => cfg(s).policy === NONE)
+	const ok = svcs.length - failing.length - none.length
+	const parts = (s: Service) => {
+		const c = cfg(s)
+		const l = [s.backup.db !== 'na' && c.db && 'Database', s.backup.files !== 'na' && c.files && 'Volumes', c.settings && 'Settings'].filter(Boolean)
+		return l.length ? l.join(', ') : 'Nothing'
+	}
+	const def = projectDefault(projectId)
+	return (
+		<div className="space-y-5">
+			<Panel
+				title="Coverage"
+				pad={false}
+				hint={
+					svcs.length ? (
+						<>
+							{ok} of {svcs.length} services fully backed up
+							{failing.length > 0 && `, ${failing.length} failing`}
+							{none.length > 0 && `, ${none.length} with no policy`}. Every environment is listed.
+						</>
+					) : undefined
+				}
+				actions={
+					<Button size="sm" variant="ghost" nativeButton={false} render={<a href="#/backups" />}>
+						Backups hub
+					</Button>
+				}
+			>
+				<div className="overflow-x-auto">
+					<SimpleTable
+						rows={svcs}
+						empty="No services in this project yet. Each new one starts on the default policy below."
+						cols={[
+							{
+								h: 'Service',
+								cell: (s) => (
+									<span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+										<A to={`${svcHref(s)}?tab=backups`}>{s.name}</A> <Tag>{s.env}</Tag>
+									</span>
+								),
+							},
+							{ h: 'State', cell: (s) => <Status tone={state(s)[0]}>{state(s)[1]}</Status> },
+							{ h: 'Policy', cell: (s) => <BackupWord s={s} /> },
+							{ h: 'What', cell: (s) => <span className="text-[12px] whitespace-nowrap">{cfg(s).policy === NONE ? 'n/a' : parts(s)}</span> },
+							{
+								h: 'Last good',
+								cell: (s) =>
+									cfg(s).policy === NONE ? (
+										<span className="text-[12px] text-muted-foreground">n/a</span>
+									) : (
+										<span className="text-[12px] whitespace-nowrap">{s.backup.files === 'fail' && cfg(s).files ? 'Volumes: 9 days ago' : s.kind === 'database' ? 'Today 10:00' : 'Today 02:00'}</span>
+									),
+							},
+						]}
+					/>
+				</div>
+			</Panel>
+			<Panel title="Defaults for new services" hint={`Apps and databases added to ${p.name} later start with these. Existing services keep their own settings.`}>
+				<Rows>
+					<Field label="Backup policy" help="Change one service's policy on its Backups tab.">
+						<PolicySelect
+							label="Default backup policy"
+							value={def}
+							options={policyOptions(ws)}
+							onChange={(id) => {
+								setProjectDefault(projectId, id)
+								update((w) => logActivity(w, `set the default backup policy for new services to ${policyName(ws, id)}`, p.name))
+								toast.success(id === NONE ? `New services in ${p.name} start with no backups.` : `New services in ${p.name} start on ${policyName(ws, id)}.`)
+							}}
+						/>
+						{def === NONE && (
+							<p className="mt-2 text-[13px]">
+								<Status tone="warn">New services are not backed up</Status> <span className="text-muted-foreground">until someone chooses a policy for each one.</span>
+							</p>
+						)}
+					</Field>
+					{none.length > 0 && def !== NONE && (
+						<Field label="Services with no policy" help="Put them on the default policy in one step.">
+							<Button
+								size="sm"
+								variant="outline"
+								onClick={() => {
+									for (const s of none) setSvc(s, { policy: def })
+									update((w) => logActivity(w, `put ${none.length} service${none.length === 1 ? '' : 's'} on ${policyName(ws, def)}`, p.name))
+									toast.success(`${none.map((s) => s.name).join(', ')} now on ${policyName(ws, def)}. Applies from the next run.`)
+								}}
+							>
+								Use {policyName(ws, def)} for {none.length} service{none.length === 1 ? '' : 's'}
+							</Button>
+						</Field>
+					)}
+				</Rows>
+			</Panel>
+		</div>
 	)
 }
 

@@ -17,6 +17,8 @@ import { cn } from '@/lib/utils'
 import { Hint, Panel, SimpleTable, Status, Tag } from '../../components/kit'
 import type { Service } from '../../data/types'
 import { useApp } from '../../state'
+import { useBackups } from '../../components/backup-settings'
+import { DeployFromCi, ServiceIdField, webhookUrl } from './deploy-from-ci'
 import { ActionDialog, type ActionSpec, Field, logActivity, type Option, Pick, Rows } from './common'
 
 const SECTIONS: [id: string, label: string][] = [
@@ -29,6 +31,7 @@ const SECTIONS: [id: string, label: string][] = [
 	['jobs', 'Workers & scheduled jobs'],
 	['network', 'Networking'],
 	['deploy', 'Deploy behaviour'],
+	['ci', 'Deploy from your CI'],
 	['notify', 'Notifications'],
 	['danger', 'Danger zone'],
 ]
@@ -62,6 +65,7 @@ function SSelect({ s, field, value, options, className }: { s: Service; field: s
 
 export function SettingsTab({ s }: { s: Service }) {
 	const { ws, server, route, pending } = useApp()
+	const { cfg } = useBackups()
 	const [active, setActive] = useState('source')
 	const [action, setAction] = useState<ActionSpec | null>(null)
 	const mine = pending.filter((p) => p.svc === s.id).length
@@ -271,15 +275,16 @@ export function SettingsTab({ s }: { s: Service }) {
 						<Field label="Zero-downtime" help="Start the new version next to the old one and switch only when healthy.">
 							<SSwitch s={s} field="Zero-downtime" on />
 						</Field>
-						<Field label="Snapshot data before each deploy" help="A database snapshot is taken so a bad migration can be undone.">
-							<SSwitch s={s} field="Snapshot before deploy" on />
+						<Field label="Snapshot data before each deploy" help="A database snapshot is taken so a bad migration can be undone. Also on the Backups tab.">
+							<SSwitch s={s} field="Snapshot before deploy" on={cfg(s).snapshot} />
 						</Field>
 						<Field label="Keep previous versions" help="How many old images to keep for instant rollback.">
 							<SInput s={s} field="Keep previous versions" value="5" className="w-20" />
 						</Field>
-						<Field label="Deploy webhook">
+						<ServiceIdField s={s} />
+						<Field label="Deploy webhook" help="Deploys the latest image, or the tag you send. Used by Deploy from your CI below.">
 							<div className="flex gap-2">
-								<Input readOnly aria-label="Deploy webhook" className="h-8 font-mono text-[12px]" value={`https://control.harbourpine.example/hooks/deploy/${s.id}?t=••••`} />
+								<Input readOnly aria-label="Deploy webhook" className="h-8 font-mono text-[12px]" value={`${webhookUrl(s)}••••`} />
 								<Button variant="outline" size="sm" onClick={() => toast.success('Webhook token rotated. The old URL stops working now.')}>
 									Rotate
 								</Button>
@@ -287,6 +292,8 @@ export function SettingsTab({ s }: { s: Service }) {
 						</Field>
 					</Rows>
 				</Panel>
+
+				<DeployFromCi s={s} />
 
 				<Panel id="set-notify" title="Notifications">
 					<Rows>

@@ -1,5 +1,6 @@
 // Service backups tab: what is covered, restore points with the restore
-// wizard (test copy first), and the policy that applies.
+// wizard (test copy first), and the backup settings (staged like other
+// service settings).
 import { CloudUploadIcon, LoaderCircleIcon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
@@ -9,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Icon } from '@/lib/icons'
 import { cn } from '@/lib/utils'
+import { BackupSettingsPanel, NONE, useBackups } from '../../components/backup-settings'
 import { Hint, Panel, SimpleTable, Status, Tag, type Tone } from '../../components/kit'
 import { StepRunner } from '../../components/steps'
 import type { BackupState, Service } from '../../data/types'
@@ -40,10 +42,17 @@ export function BackupsTab({ s }: { s: Service }) {
 	const { update, ws } = useApp()
 	const [busy, setBusy] = useState(false)
 	const [restore, setRestore] = useState<Point | null>(null)
-	const policy = ws.backups.policies[0]
-	const dest = ws.backups.destinations.map((d) => d.name.replace(/ \(.*\)/, '')).join(' + ')
-	const failing = s.backup.files === 'fail'
+	const { cfg } = useBackups()
+	const live = cfg(s)
+	const on: Record<keyof Service['backup'], boolean> = { db: live.db, files: live.files, settings: live.settings }
+	const tile = (k: keyof Service['backup']): [Tone, string] =>
+		live.policy === NONE ? ['warn', 'Not backed up'] : s.backup[k] !== 'na' && !on[k] ? ['idle', 'Turned off'] : ST[s.backup[k]]
+	const failing = s.backup.files === 'fail' && live.policy !== NONE && live.files
 	const backupNow = () => {
+		if (live.policy === NONE) {
+			toast('This service has no backup policy. Choose one under Backup settings below first.')
+			return
+		}
 		setBusy(true)
 		setTimeout(() => {
 			setBusy(false)
@@ -70,73 +79,49 @@ export function BackupsTab({ s }: { s: Service }) {
 						</div>
 						<Hint className="mt-0.5">{d}</Hint>
 						<div className="mt-2">
-							<Status tone={ST[s.backup[k]][0]}>{ST[s.backup[k]][1]}</Status>
+							<Status tone={tile(k)[0]}>{tile(k)[1]}</Status>
 						</div>
 						{k === 'files' && failing && <p className="mt-1 text-[12px] text-muted-foreground">The Backblaze bucket hit its 100 GB quota. The database backup still works.</p>}
 					</Panel>
 				))}
 			</div>
-			<div className="mt-5 grid gap-5 xl:grid-cols-3">
-				<div className="min-w-0 xl:col-span-2">
-					<Panel
-						title="Restore points"
-						pad={false}
-						actions={
-							<Button variant="outline" size="sm" disabled={busy} onClick={backupNow}>
-								{busy ? <LoaderCircleIcon data-icon="inline-start" className="animate-spin" /> : <CloudUploadIcon data-icon="inline-start" />}
-								{busy ? 'Backing up' : 'Back up now'}
-							</Button>
-						}
-					>
-						<div className="overflow-x-auto">
-							<SimpleTable
-								rows={points()}
-								cols={[
-									{ h: 'Taken', cell: (p) => <span className="whitespace-nowrap">{p.when}</span> },
-									{ h: 'Type', cell: (p) => <Tag>{p.kind}</Tag> },
-									{ h: 'Snapshot', cell: (p) => <span className="font-mono text-[12px]">{p.id}</span> },
-									{ h: 'Size', cell: (p) => p.size },
-									{
-										h: <span className="sr-only">Actions</span>,
-										className: 'text-right',
-										cell: (p) => (
-											<Button variant="outline" size="sm" onClick={() => setRestore(p)}>
-												Restore
-											</Button>
-										),
-									},
-								]}
-							/>
-						</div>
-					</Panel>
+			<Panel
+				className="mt-5"
+				title="Restore points"
+				pad={false}
+				actions={
+					<Button variant="outline" size="sm" disabled={busy} onClick={backupNow}>
+						{busy ? <LoaderCircleIcon data-icon="inline-start" className="animate-spin" /> : <CloudUploadIcon data-icon="inline-start" />}
+						{busy ? 'Backing up' : 'Back up now'}
+					</Button>
+				}
+			>
+				<div className="overflow-x-auto">
+					<SimpleTable
+						rows={points()}
+						cols={[
+							{ h: 'Taken', cell: (p) => <span className="whitespace-nowrap">{p.when}</span> },
+							{ h: 'Type', cell: (p) => <Tag>{p.kind}</Tag> },
+							{ h: 'Snapshot', cell: (p) => <span className="font-mono text-[12px]">{p.id}</span> },
+							{ h: 'Size', cell: (p) => p.size },
+							{
+								h: <span className="sr-only">Actions</span>,
+								className: 'text-right',
+								cell: (p) => (
+									<Button variant="outline" size="sm" onClick={() => setRestore(p)}>
+										Restore
+									</Button>
+								),
+							},
+						]}
+					/>
 				</div>
-				<Panel
-					title="Policy"
-					actions={
-						<Button variant="ghost" size="sm" nativeButton={false} render={<a href="#/backups?tab=policies" />}>
-							Change
-						</Button>
-					}
-				>
-					<dl className="space-y-2 text-[13px]">
-						{(
-							[
-								['Policy', policy?.name ?? 'Standard nightly'],
-								['Schedule', policy?.schedule ?? 'Every day at 02:00'],
-								['Keep', policy?.keep ?? '7 daily, 4 weekly, 6 monthly'],
-								['Stored in', ws.backups.destinations.length > 1 ? `${dest} copy` : dest],
-								['Encryption', 'restic, key held by you'],
-								['Before each deploy', 'Snapshot automatically'],
-								['Last drill', ws.backups.drills.length ? 'Passed, last Sunday' : 'None yet'],
-							] as const
-						).map(([k, v]) => (
-							<div key={k} className="flex justify-between gap-3">
-								<dt className="text-muted-foreground">{k}</dt>
-								<dd className="text-right">{v}</dd>
-							</div>
-						))}
-					</dl>
-				</Panel>
+				<p className="border-t px-4 py-2.5 text-[12px] text-muted-foreground">
+					Encrypted with your key (restic) before it leaves the server. Last restore drill: {ws.backups.drills.length ? 'passed last Sunday' : 'none yet'}.
+				</p>
+			</Panel>
+			<div className="mt-5">
+				<BackupSettingsPanel s={s} />
 			</div>
 			<RestoreDialog s={s} point={restore} onClose={() => setRestore(null)} />
 		</>

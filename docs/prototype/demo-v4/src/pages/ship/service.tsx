@@ -9,6 +9,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Icon } from '@/lib/icons'
 import { A, DepStatus, EmptyState, Facts, PageHeader, Status, svcTone, Tag, type Tone } from '../../components/kit'
+import { NONE, useBackups } from '../../components/backup-settings'
 import type { Service } from '../../data/types'
 import { useApp } from '../../state'
 import { ActionDialog, type ActionSpec, memLabel, Pick, recordDeploy, SvcIcon, typeLabel, logActivity } from './common'
@@ -66,6 +67,7 @@ export function ServicePage() {
 	const { route, svc, ws, go, update } = useApp()
 	const s = svc(route.parts[1] ?? '')
 	const [action, setAction] = useState<ActionSpec | null>(null)
+	const { cfg } = useBackups()
 	if (!s)
 		return (
 			<>
@@ -364,7 +366,7 @@ export function ServicePage() {
 						),
 					],
 					['Resources', `${s.cpuLimit} CPU, ${memLabel(s.memLimitMb)}`],
-					['Backups', failing.length ? <Status tone="err">{failing.join(', ')} failing</Status> : <Status tone="ok">All covered</Status>],
+					['Backups', cfg(s).policy === NONE ? <Status tone="warn">Not backed up</Status> : failing.length ? <Status tone="err">{failing.join(', ')} failing</Status> : <Status tone="ok">All covered</Status>],
 				]}
 			/>
 
