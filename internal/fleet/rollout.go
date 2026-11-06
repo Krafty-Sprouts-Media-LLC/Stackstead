@@ -30,6 +30,7 @@ type HelperInfo struct {
 type RolloutStatus struct {
 	Target  string `json:"target"`
 	Updated int    `json:"updated"`
+	Total   int    `json:"total"`
 	Waiting int    `json:"waiting"`
 	Stopped bool   `json:"stopped"`
 	Paused  bool   `json:"paused"`
@@ -139,6 +140,7 @@ func (r *Rollout) Status() RolloutStatus {
 	defer r.mu.Unlock()
 	s := RolloutStatus{Target: version, Stopped: r.stopped != "", Paused: r.paused, Reason: r.stopped, Waiting: len(r.pending)}
 	for _, h := range r.Helpers() {
+		s.Total++
 		if h.Version == version {
 			s.Updated++
 		}

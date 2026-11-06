@@ -54,6 +54,8 @@ type Deps struct {
 	Tunnels *fleet.Tunnels
 	// Logs relays live service output; it enables the output streams.
 	Logs *fleet.Logs
+	// HelperUpdates is the helper rollout; it enables the helper-update endpoints.
+	HelperUpdates *fleet.Rollout
 	// Certs obtains certificates through DNS with the Cloudflare connector (optional).
 	Certs *domains.Certs
 	// Servers enables the servers API (nil in tests that do not need it).
@@ -162,6 +164,9 @@ func NewRouter(d Deps) *http.ServeMux {
 	}
 	if d.Control != nil {
 		s.mountControl(h)
+	}
+	if d.HelperUpdates != nil {
+		s.mountHelperUpdates(h)
 	}
 	return mux
 }

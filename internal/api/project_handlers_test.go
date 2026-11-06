@@ -254,3 +254,27 @@ func TestLogsStream_ViewerForbidden(t *testing.T) {
 		t.Fatalf("owner stream = %d %s", res.StatusCode, res.Header.Get("Content-Type"))
 	}
 }
+
+// Copying an environment and promoting a service have their own addresses,
+// so the dashboard can offer them (Task 24, Task 25).
+func TestProjectAPI_CopyEnvironmentAndPromoteRoutes(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	srv := e.addServer(t, ws, "main-01", nil)
+	base := "/api/v1/workspaces/" + ws
+
+	_, p := e.do(owner, "POST", base+"/projects", map[string]any{"name": "Booking"})
+	_, prod := e.do(owner, "POST", base+"/projects/"+p["id"].(string)+"/environments", map[string]any{"name": "production", "serverId": srv})
+	_, svc := e.do(owner, "POST", base+"/environments/"+prod["id"].(string)+"/services", map[string]any{"name": "web", "image": "nginx", "tag": "1.29"})
+
+	code, out := e.do(owner, "POST", base+"/environments/"+prod["id"].(string)+"/copy", map[string]any{"name": "staging", "serverId": srv})
+	if code != 201 {
+		t.Fatalf("copy environment = %d %v", code, out)
+	}
+	// Promoting from an environment to itself is refused by the action, which
+	// shows the route reaches it.
+	code, out = e.do(owner, "POST", base+"/services/"+svc["id"].(string)+"/promote", map[string]any{"toEnvironmentId": prod["id"]})
+	if code != 422 || !strings.Contains(errMessage(out), "another environment") {
+		t.Fatalf("promote to itself = %d %v", code, out)
+	}
+}

@@ -32,6 +32,8 @@ func (s *server) mountProjects(h func(string, http.HandlerFunc)) {
 	h("PUT /api/v1/workspaces/{ws}/services/{id}/required-vars", act("service.set_required_vars", 200, map[string]string{"id": "serviceId"}))
 	h("PUT /api/v1/workspaces/{ws}/groups/{id}/release", act("group.set_release", 200, map[string]string{"id": "groupId"}))
 	h("PUT /api/v1/workspaces/{ws}/members/{id}/projects", act("member.set_projects", 200, map[string]string{"id": "userId"}))
+	h("POST /api/v1/workspaces/{ws}/environments/{id}/copy", act("environment.copy", 201, map[string]string{"id": "fromEnvironmentId"}))
+	h("POST /api/v1/workspaces/{ws}/services/{id}/promote", act("deploy.promote", 200, map[string]string{"id": "fromServiceId"}))
 }
 
 // runWithPath runs an action whose input is the JSON body plus ids from the
