@@ -131,3 +131,24 @@ func TestWebhook_RotatedTokenStopsWorking(t *testing.T) {
 		t.Fatalf("rotated webhook token = %d", code)
 	}
 }
+
+// A deploy token acts with its creator's current access: once they leave
+// the workspace or become a viewer, it stops working (issue #95).
+func TestDeployToken_FollowsItsCreatorsAccess(t *testing.T) {
+	e := newHealthyEnv(t)
+	owner, ws := e.admin()
+	_, _, svc, _ := e.project(t, owner, ws)
+	dev, devID := e.join(owner, ws, "dev@example.com", "developer")
+	_, tok := e.deployToken(t, dev, ws, svc)
+	if code, out := e.ci(t, tok, "/api/v1/deploy", `{"tag":"v1"}`); code != 200 {
+		t.Fatalf("while a developer = %d %v", code, out)
+	}
+	e.do(owner, "PATCH", "/api/v1/workspaces/"+ws+"/members/"+devID, map[string]any{"role": "viewer"})
+	if code, _ := e.ci(t, tok, "/api/v1/deploy", `{"tag":"v2"}`); code != 401 {
+		t.Fatalf("after becoming a viewer = %d, want 401", code)
+	}
+	e.do(owner, "DELETE", "/api/v1/workspaces/"+ws+"/members/"+devID, nil)
+	if code, _ := e.ci(t, tok, "/api/v1/deploy", `{"tag":"v3"}`); code != 401 {
+		t.Fatalf("after leaving = %d, want 401", code)
+	}
+}

@@ -70,6 +70,12 @@ func (s *server) ciDeploy(w http.ResponseWriter, r *http.Request, raw string, pa
 	actor := actions.Actor{Kind: actions.ActorSystem, UserID: t.UserID, Label: "Token " + t.Name, Role: tenancy.RoleDeveloper}
 	switch t.Scope {
 	case tokens.ScopeDeploy:
+		// The token deploys with its creator's access, as it is now (#95).
+		m, err := s.Store.Membership(ctx, t.WorkspaceID, t.UserID)
+		if err != nil || !m.Role.AtLeast(tenancy.RoleDeveloper) {
+			WriteError(w, &Error{Status: 401, Code: "unauthenticated", Message: "The person who made this deploy token can no longer deploy here. Ask a developer to make a new one."}, s.Logf)
+			return
+		}
 		if target == uuid.Nil {
 			target = *t.TargetID
 		}
