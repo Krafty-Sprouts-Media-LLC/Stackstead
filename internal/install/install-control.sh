@@ -141,6 +141,24 @@ wait_ready() {
 	done
 }
 
+# The data folder belongs to the service account. Root never writes, reads or
+# changes ownership inside it directly: that account could swap any path there
+# for a link to a system file. These run as the account instead, so a planted
+# link reaches nothing the account could not already reach.
+#
+# put_download SRC NAME: write SRC (a root-only staged file) as
+# $DATA_DIR/downloads/NAME, replacing it whole.
+put_download() {
+	# shellcheck disable=SC2016 # $1 is expanded by the inner shell, on purpose: the path is passed as an argument, never spliced into the command.
+	runuser -u stackstead -- sh -c 'umask 022; cat >"$1.tmp" && chmod 0755 "$1.tmp" && mv -f "$1.tmp" "$1"' _ "$DATA_DIR/downloads/$2" <"$1"
+}
+
+# save_download NAME DEST: copy $DATA_DIR/downloads/NAME to DEST, reading it
+# as the service account. Returns non-zero if it does not exist.
+save_download() {
+	runuser -u stackstead -- cat "$DATA_DIR/downloads/$1" >"$2" 2>/dev/null
+}
+
 if [ -n "$UPGRADE" ]; then
 	[ -f "$ENV_FILE" ] || fail "Stackstead is not installed on this server yet ($ENV_FILE is missing). Run the installer without --upgrade."
 	load_sums
@@ -149,10 +167,8 @@ if [ -n "$UPGRADE" ]; then
 	fetch "stackstead-brain-linux-$ARCH" "$BIN.new"
 	chmod 0755 "$BIN.new"
 	NEW=$("$BIN.new" version)
-	# Helper files are staged in a root-only folder and put in place with
-	# install, which replaces whatever is at the destination instead of
-	# following it: the downloads folder belongs to the service account, so a
-	# link planted there must never make root write or chown a system file.
+	# Helper files are staged in a root-only folder, then put in place by the
+	# service account (put_download), never by root.
 	STAGE=$(mktemp -d)
 	for a in amd64 arm64; do
 		fetch "stackstead-agent-linux-$a" "$STAGE/agent-linux-$a.new"
@@ -166,9 +182,8 @@ if [ -n "$UPGRADE" ]; then
 	cp -p "$BIN" "$BIN.previous"
 	mv "$BIN.new" "$BIN"
 	for a in amd64 arm64; do
-		f="$DATA_DIR/downloads/agent-linux-$a"
-		if [ -f "$f" ] && [ ! -L "$f" ]; then cp -p "$f" "$STAGE/agent-linux-$a.previous"; fi
-		install -o stackstead -g stackstead -m 0755 "$STAGE/agent-linux-$a.new" "$f"
+		save_download "agent-linux-$a" "$STAGE/agent-linux-$a.previous" || rm -f "$STAGE/agent-linux-$a.previous"
+		put_download "$STAGE/agent-linux-$a.new" "agent-linux-$a"
 	done
 	systemctl restart stackstead-brain
 	HOST=$(sed -n 's#^STACKSTEAD_PUBLIC_URL=https://##p' "$ENV_FILE")
@@ -176,8 +191,8 @@ if [ -n "$UPGRADE" ]; then
 		echo "$NEW did not start. Going back to $OLD..." >&2
 		mv "$BIN.previous" "$BIN"
 		for a in amd64 arm64; do
-			if [ -f "$STAGE/agent-linux-$a.previous" ]; then
-				install -o stackstead -g stackstead -m 0755 "$STAGE/agent-linux-$a.previous" "$DATA_DIR/downloads/agent-linux-$a"
+			if [ -s "$STAGE/agent-linux-$a.previous" ]; then
+				put_download "$STAGE/agent-linux-$a.previous" "agent-linux-$a"
 			fi
 		done
 		rm -rf "$STAGE"
@@ -221,7 +236,7 @@ chmod 0755 "$BIN"
 STAGE=$(mktemp -d)
 for a in amd64 arm64; do
 	fetch "stackstead-agent-linux-$a" "$STAGE/agent-linux-$a"
-	install -o stackstead -g stackstead -m 0755 "$STAGE/agent-linux-$a" "$DATA_DIR/downloads/agent-linux-$a"
+	put_download "$STAGE/agent-linux-$a" "agent-linux-$a"
 done
 rm -rf "$STAGE"
 

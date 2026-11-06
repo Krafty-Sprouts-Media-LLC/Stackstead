@@ -89,8 +89,12 @@ func TestControlScript_Upgrade(t *testing.T) {
 			t.Errorf("install-control.sh still contains %q", bad)
 		}
 	}
-	if !strings.Contains(s, `install -o stackstead -g stackstead -m 0755 "$STAGE/agent-linux-$a.new" "$f"`) {
-		t.Error("helper files must be put in place with install from a root-only staging folder")
+	if !strings.Contains(s, `put_download "$STAGE/agent-linux-$a.new" "agent-linux-$a"`) ||
+		!strings.Contains(s, "runuser -u stackstead -- sh -c") || !strings.Contains(s, "runuser -u stackstead -- cat") {
+		t.Error("helper files must be written and read by the service account, from a root-only staging folder")
+	}
+	if strings.Contains(s, `install -o stackstead -g stackstead -m 0755 "$STAGE`) {
+		t.Error("root must not write into the service-owned downloads folder")
 	}
 	// The database is updated before the switch, and the old binary is kept
 	// until the new one answers.
