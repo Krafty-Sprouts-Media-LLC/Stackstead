@@ -163,3 +163,19 @@ func TestDomainAdd_RefusesBadHosts(t *testing.T) {
 		}
 	}
 }
+
+// A password on any of a service's domains protects its temporary address
+// too, or the site is open there (issue #103).
+func TestDomainBasicAuth_ProtectsTemporaryAddress(t *testing.T) {
+	f := setup(t)
+	f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "shop.example.com",
+		"basicAuth": map[string]any{"username": "team", "password": "a long password!"}})
+	f.hub.mu.Lock()
+	defer f.hub.mu.Unlock()
+	d := f.hub.desired[len(f.hub.desired)-1]
+	for _, r := range d.Proxy.Routes {
+		if r.BasicAuth == nil || r.BasicAuth.Username != "team" {
+			t.Fatalf("route %v is not protected", r.Hosts)
+		}
+	}
+}

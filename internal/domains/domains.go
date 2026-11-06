@@ -126,12 +126,21 @@ func Routes(ctx context.Context, q db.Querier, serverID uuid.UUID, svcs []proto.
 			continue
 		}
 		up := []string{proto.UpstreamAlias(ds) + ":" + itoa(port)}
-		if t := Temporary(ctx, q, s); t != "" {
-			out = append(out, proto.Route{Hosts: []string{t}, Upstreams: up, ForceHTTPS: true})
-		}
 		own, err := OfService(ctx, q, s.ID)
 		if err != nil {
 			return nil, err
+		}
+		if t := Temporary(ctx, q, s); t != "" {
+			// A password on any of the service's domains protects its
+			// temporary address too, or the site would be open there (#103).
+			temp := proto.Route{Hosts: []string{t}, Upstreams: up, ForceHTTPS: true}
+			for _, d := range own {
+				if d.BasicAuth != "" {
+					temp.BasicAuth = &proto.BasicAuth{Username: d.BasicAuth, PasswordHash: d.authHash}
+					break
+				}
+			}
+			out = append(out, temp)
 		}
 		for _, d := range own {
 			r := proto.Route{Hosts: []string{d.Host}, Upstreams: up, ForceHTTPS: d.ForceHTTPS, WWWRedirect: d.WWWRedirect, PathPrefix: d.PathPrefix}
