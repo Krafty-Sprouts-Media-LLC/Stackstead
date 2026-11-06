@@ -11,7 +11,7 @@ import { ApiError } from './api/client'
 import { PRODUCT_NAME } from './brand'
 import { PrefsProvider } from './lib/prefs'
 import { applyTheme, savedTheme, ThemeProvider } from './lib/theme'
-import { router } from './router'
+import { makeRouter } from './router'
 import './styles.css'
 
 document.title = PRODUCT_NAME
@@ -27,6 +27,8 @@ const queryClient = new QueryClient({
 		},
 	},
 })
+
+const router = makeRouter(queryClient)
 
 const root = document.getElementById('root')
 if (!root) throw new Error('index.html has no #root element')

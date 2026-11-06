@@ -62,8 +62,8 @@ type WorkspaceSummary struct {
 var (
 	ErrNotFound      = errors.New("not found")
 	ErrNotMember     = errors.New("not a member of this workspace")
-	ErrEmailTaken    = errors.New("an account with this email already exists")
-	ErrInviteInvalid = errors.New("this invite link was already used or has expired")
+	ErrEmailTaken    = errors.New("An account with this email already exists. Sign in with it instead.")                      //nolint:staticcheck // user-facing sentence
+	ErrInviteInvalid = errors.New("This invite link was already used or has expired. Ask whoever invited you for a new one.") //nolint:staticcheck // user-facing sentence
 	// ErrAlreadyMember: invites never change an existing member's role.
 	ErrAlreadyMember = errors.New("already a member of this workspace")
 	// ErrPasswordRequired: a new account needs a password.

@@ -75,6 +75,7 @@ const MAP: Record<string, LucideIcon> = {
 	'ph-house': L.House,
 	'ph-leaf': L.Leaf,
 	'ph-lightbulb': L.Lightbulb,
+	'ph-link': L.Link,
 	'ph-lightning': L.Zap,
 	'ph-list': L.Menu,
 	'ph-list-checks': L.ListChecks,

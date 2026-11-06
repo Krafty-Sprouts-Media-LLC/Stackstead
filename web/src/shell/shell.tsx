@@ -1,9 +1,8 @@
 // The app shell, from the approved design (docs/prototype/demo-v4/src/shell):
 // a collapsible sidebar (brand, navigation groups, settings, guidance hints,
-// light or dark) and a topbar with the sidebar toggle and breadcrumbs.
-// Navigation lists only screens that exist: an entry that leads nowhere is a
-// broken state. The workspace switcher and account menu arrive with sign-in
-// (#13, #14).
+// light or dark) and a topbar with the sidebar toggle, breadcrumbs and the
+// account menu. Navigation lists only screens that exist: an entry that leads
+// nowhere is a broken state. The workspace switcher arrives with #14.
 import { Link, useMatchRoute, useRouterState } from '@tanstack/react-router'
 import { LayersIcon, MoonIcon, SunIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
@@ -28,6 +27,7 @@ import { Switch } from '@/components/ui/switch'
 import { Icon } from '@/lib/icons'
 import { usePrefs } from '@/lib/prefs'
 import { useTheme } from '@/lib/theme'
+import { AccountMenu } from './account-menu'
 import { NAV, pageLabel } from './nav'
 
 function AppSidebar() {
@@ -122,6 +122,7 @@ function Topbar() {
 			<nav aria-label="Breadcrumb" className="min-w-0 truncate text-[13px] text-muted-foreground">
 				{pageLabel(path)}
 			</nav>
+			<AccountMenu />
 		</header>
 	)
 }
