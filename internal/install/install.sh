@@ -2,8 +2,10 @@
 # Stackstead helper installer. The control server serves this at /install.sh with
 # its own address filled in. Run it with the command from Servers, Add server:
 #   curl -fsSL <control>/install.sh | sudo sh -s -- --control <helper address> --join <code> --ca-sha256 <fingerprint>
-# It installs the helper, joins this server to the control server, and starts
-# the helper service. Docker is installed in a later version, not by this script.
+# It installs Docker Engine (which runs your apps) if it is missing, adds a swap
+# file on small servers without one (skip with --no-swap), installs the helper,
+# joins this server to the control server, and starts the helper service. Other
+# options go to the helper's join command.
 set -eu
 
 STACKSTEAD_URL='{{.PublicURL}}'
@@ -14,6 +16,47 @@ UNIT=/etc/systemd/system/stackstead-agent.service
 fail() {
 	printf '%s\n' "$*" >&2
 	exit 1
+}
+
+# Take this script's own options out; the rest are for the join command.
+NO_SWAP=
+for a in "$@"; do
+	shift
+	case "$a" in
+	--no-swap) NO_SWAP=1 ;;
+	*) set -- "$@" "$a" ;;
+	esac
+done
+
+# add_swap: small servers without swap stop apps when memory runs out (#51).
+# Adds /swapfile (as large as memory, at most 4 GiB) on servers under 8 GiB
+# with no swap, when the disk has 5 GiB to spare beyond it. --no-swap skips it.
+add_swap() {
+	[ -z "$NO_SWAP" ] || return 0
+	[ -z "$(swapon --show --noheadings 2>/dev/null)" ] || return 0
+	MEM_KB=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
+	[ "$MEM_KB" -lt 8388608 ] || return 0
+	SWAP_MB=$((MEM_KB / 1024))
+	[ "$SWAP_MB" -le 4096 ] || SWAP_MB=4096
+	FREE_MB=$(df -Pm / | awk 'NR == 2 {print $4}')
+	if [ "$FREE_MB" -lt $((SWAP_MB + 5120)) ]; then
+		echo "Skipped adding a swap file: the disk has $FREE_MB MB free, and a swap file needs $((SWAP_MB + 5120)) MB to leave room for your apps."
+		return 0
+	fi
+	if [ -e /swapfile ]; then
+		echo "Skipped adding a swap file: /swapfile already exists but is not in use. Turn it on with: swapon /swapfile"
+		return 0
+	fi
+	fallocate -l "${SWAP_MB}M" /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count="$SWAP_MB" status=none
+	chmod 600 /swapfile
+	mkswap /swapfile >/dev/null
+	swapon /swapfile
+	grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >>/etc/fstab
+	echo 'vm.swappiness=10' >/etc/sysctl.d/90-stackstead-swap.conf
+	sysctl -q -w vm.swappiness=10
+	SWAP_GB=$(((SWAP_MB + 512) / 1024))
+	[ "$SWAP_GB" -ge 1 ] || SWAP_GB=1
+	echo "Added a $SWAP_GB GB swap file: small servers without swap stop apps when memory runs out. (Skip this with --no-swap.)"
 }
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -39,6 +82,29 @@ esac
 
 if ! command -v systemctl >/dev/null 2>&1; then
 	fail "This server does not use systemd, which keeps the helper running. Supported: Ubuntu 26.04 or 24.04, Debian 13 or 12."
+fi
+
+add_swap
+
+if ! command -v docker >/dev/null 2>&1; then
+	echo "Installing Docker (it runs your apps)..."
+	export DEBIAN_FRONTEND=noninteractive
+	# Ubuntu's needrestart would list services to restart; nothing here needs it.
+	export NEEDRESTART_SUSPEND=1
+	apt-get update -qq
+	apt-get install -y -qq curl ca-certificates >/dev/null
+	install -m 0755 -d /etc/apt/keyrings
+	if ! curl -fsSL "https://download.docker.com/linux/$ID/gpg" -o /etc/apt/keyrings/docker.asc; then
+		fail "Could not download Docker's signing key from download.docker.com. Check that this server can reach the internet, then run the command again."
+	fi
+	chmod a+r /etc/apt/keyrings/docker.asc
+	echo "deb [arch=$ARCH signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/$ID ${VERSION_CODENAME:-} stable" >/etc/apt/sources.list.d/docker.list
+	apt-get update -qq
+	apt-get install -y -qq docker-ce docker-ce-cli containerd.io >/dev/null
+fi
+systemctl enable --now docker >/dev/null 2>&1 || true
+if ! docker info >/dev/null 2>&1; then
+	fail "Docker is installed but not running. See why with: journalctl -u docker -n 50"
 fi
 
 mkdir -p "$STATE_DIR"
@@ -67,8 +133,8 @@ cat >"$UNIT" <<'EOF'
 [Unit]
 Description=Stackstead helper
 Documentation=https://github.com/Krafty-Sprouts-Media-LLC/Stackstead
-After=network-online.target
-Wants=network-online.target
+After=network-online.target docker.service
+Wants=network-online.target docker.service
 
 [Service]
 ExecStart=/usr/local/bin/stackstead-agent run

@@ -11,7 +11,9 @@
 #   --staging       use Let's Encrypt's test service (certificates browsers do not trust)
 #   --upgrade       replace the control server and helper files of an existing
 #                   install with this release, keeping all data and settings
-# It installs PostgreSQL 18, the control server and its service, then prints a
+#   --no-swap       do not add a swap file on a small server without one
+# It adds a swap file on small servers without one, installs PostgreSQL 18, the
+# control server and its service, then prints a
 # one-time link to create the first account. Every file is checked against the
 # release's SHA256SUMS before it is used.
 set -eu
@@ -35,6 +37,7 @@ VERSION=
 FROM=
 STAGING=
 UPGRADE=
+NO_SWAP=
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--domain) DOMAIN=${2:-} && shift 2 ;;
@@ -44,9 +47,42 @@ while [ $# -gt 0 ]; do
 	--from) FROM=${2:-} && shift 2 ;;
 	--staging) STAGING=1 && shift ;;
 	--upgrade) UPGRADE=1 && shift ;;
-	*) fail "Unknown option $1. Options: --domain, --ip, --email, --version, --from, --staging, --upgrade." ;;
+	--no-swap) NO_SWAP=1 && shift ;;
+	*) fail "Unknown option $1. Options: --domain, --ip, --email, --version, --from, --staging, --upgrade, --no-swap." ;;
 	esac
 done
+
+# add_swap: small servers without swap stop apps when memory runs out (#51).
+# Adds /swapfile (as large as memory, at most 4 GiB) on servers under 8 GiB
+# with no swap, when the disk has 5 GiB to spare beyond it. --no-swap skips it.
+# The same function is in install.sh; keep the two alike.
+add_swap() {
+	[ -z "$NO_SWAP" ] || return 0
+	[ -z "$(swapon --show --noheadings 2>/dev/null)" ] || return 0
+	MEM_KB=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
+	[ "$MEM_KB" -lt 8388608 ] || return 0
+	SWAP_MB=$((MEM_KB / 1024))
+	[ "$SWAP_MB" -le 4096 ] || SWAP_MB=4096
+	FREE_MB=$(df -Pm / | awk 'NR == 2 {print $4}')
+	if [ "$FREE_MB" -lt $((SWAP_MB + 5120)) ]; then
+		echo "Skipped adding a swap file: the disk has $FREE_MB MB free, and a swap file needs $((SWAP_MB + 5120)) MB to leave room for your apps."
+		return 0
+	fi
+	if [ -e /swapfile ]; then
+		echo "Skipped adding a swap file: /swapfile already exists but is not in use. Turn it on with: swapon /swapfile"
+		return 0
+	fi
+	fallocate -l "${SWAP_MB}M" /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count="$SWAP_MB" status=none
+	chmod 600 /swapfile
+	mkswap /swapfile >/dev/null
+	swapon /swapfile
+	grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >>/etc/fstab
+	echo 'vm.swappiness=10' >/etc/sysctl.d/90-stackstead-swap.conf
+	sysctl -q -w vm.swappiness=10
+	SWAP_GB=$(((SWAP_MB + 512) / 1024))
+	[ "$SWAP_GB" -ge 1 ] || SWAP_GB=1
+	echo "Added a $SWAP_GB GB swap file: small servers without swap stop apps when memory runs out. (Skip this with --no-swap.)"
+}
 
 if [ "$(id -u)" -ne 0 ]; then
 	fail "This needs to run as root. Put sudo in front of sh, as in the install command."
@@ -211,6 +247,7 @@ if [ -f "$ENV_FILE" ]; then
 fi
 load_sums
 
+add_swap
 echo "Installing PostgreSQL 18..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq

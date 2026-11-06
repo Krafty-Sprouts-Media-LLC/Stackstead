@@ -52,6 +52,66 @@ func TestInstallScript_RefusesUnsupportedOSMessage(t *testing.T) {
 	}
 }
 
+// Docker runs the apps, so the helper installer adds Docker Engine from
+// Docker's own signed repository when it is missing.
+func TestInstallScript_InstallsDockerFromDockerRepo(t *testing.T) {
+	h := install.Handler("https://control.example.com", t.TempDir(), fakeCA("pem"))
+	_, body, _ := get(t, h, "/install.sh")
+	for _, want := range []string{
+		"command -v docker",
+		"https://download.docker.com/linux/$ID/gpg",
+		"/etc/apt/keyrings/docker.asc",
+		"signed-by=/etc/apt/keyrings/docker.asc",
+		"docker-ce docker-ce-cli containerd.io",
+		"systemctl enable --now docker",
+		"Installing Docker (it runs your apps)...",
+		"After=network-online.target docker.service",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("script is missing %q", want)
+		}
+	}
+	if strings.Contains(body, "later version, not by this script") {
+		t.Error("script still says Docker comes later")
+	}
+}
+
+// Small servers without swap stop apps when memory runs out, so both
+// installers offer a swap file (issue #51), and --no-swap skips it.
+func TestInstallScript_OffersSwapOnSmallServers(t *testing.T) {
+	h := install.Handler("https://control.example.com", t.TempDir(), fakeCA("pem"))
+	_, helper, _ := get(t, h, "/install.sh")
+	for name, body := range map[string]string{"install.sh": helper, "install-control.sh": install.ControlScript} {
+		for _, want := range []string{
+			"--no-swap",
+			"swapon --show",
+			"8388608",       // 8 GiB in KiB: servers this size or larger are left alone
+			"4096",          // the swap file is capped at 4 GiB
+			"+ 5120",        // and needs 5 GiB of free disk beyond its own size
+			"/swapfile none swap sw 0 0",
+			"vm.swappiness=10",
+			"swap file: small servers without swap stop apps when memory runs out.",
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s is missing %q", name, want)
+			}
+		}
+	}
+	// The two installers carry the same function; they must not drift apart.
+	fn := func(s string) string {
+		i := strings.Index(s, "add_swap() {")
+		j := strings.Index(s[i:], "\n}\n")
+		return s[i : i+j]
+	}
+	if fn(helper) != fn(install.ControlScript) {
+		t.Error("add_swap differs between install.sh and install-control.sh")
+	}
+	// --no-swap is the installer's own option: it must not reach the helper's join command.
+	if !strings.Contains(helper, `--no-swap) NO_SWAP=1 ;;`) {
+		t.Error("install.sh does not take --no-swap out of the join arguments")
+	}
+}
+
 // The public address goes into a single-quoted shell string; a quote in it
 // must not end the string and run as a command.
 func TestInstallScript_QuotesPublicURL(t *testing.T) {
