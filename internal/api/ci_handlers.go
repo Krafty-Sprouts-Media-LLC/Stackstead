@@ -1,0 +1,147 @@
+// Deploying from CI: one call with a deploy token (or a personal one) and an
+// image tag. It waits for the result (up to 30 minutes), so a deploy that
+// fails also fails the CI run. The webhook form carries the token in the
+// address, for tools that cannot set headers.
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tokens"
+)
+
+// CIWait is how long the deploy call waits before answering 202.
+const CIWait = 30 * time.Minute
+
+func (s *server) mountCI(h func(string, http.HandlerFunc)) {
+	h("POST /api/v1/deploy", func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		s.ciDeploy(w, r, strings.TrimSpace(raw), uuid.Nil)
+	})
+	h("POST /hooks/deploy/{target}", func(w http.ResponseWriter, r *http.Request) {
+		target, err := uuid.Parse(r.PathValue("target"))
+		if err != nil {
+			WriteError(w, errNotFound, s.Logf)
+			return
+		}
+		s.ciDeploy(w, r, r.URL.Query().Get("t"), target)
+	})
+}
+
+func (s *server) ciDeploy(w http.ResponseWriter, r *http.Request, raw string, pathTarget uuid.UUID) {
+	ctx := r.Context()
+	if raw == "" {
+		WriteError(w, &Error{Status: 401, Code: "unauthenticated", Message: "Send a deploy token: Authorization: Bearer ss_d_... (create one in the service's settings, Deploy)."}, s.Logf)
+		return
+	}
+	t, err := tokens.Lookup(ctx, s.Pool, raw)
+	if err != nil {
+		WriteError(w, errBadToken, s.Logf)
+		return
+	}
+	var body struct {
+		Target *uuid.UUID
+		Tag    string
+	}
+	if err := decode(r, &body); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	target := pathTarget
+	if body.Target != nil {
+		if target != uuid.Nil && *body.Target != target {
+			WriteError(w, errNotFound, s.Logf)
+			return
+		}
+		target = *body.Target
+	}
+	actor := actions.Actor{Kind: actions.ActorSystem, UserID: t.UserID, Label: "Token " + t.Name, Role: tenancy.RoleDeveloper}
+	switch t.Scope {
+	case tokens.ScopeDeploy:
+		if target == uuid.Nil {
+			target = *t.TargetID
+		}
+		if target != *t.TargetID {
+			WriteError(w, errNotFound, s.Logf) // a deploy token deploys its own target only
+			return
+		}
+	default:
+		u, err := s.Store.UserByID(ctx, t.UserID)
+		if err != nil {
+			WriteError(w, errBadToken, s.Logf)
+			return
+		}
+		m, err := s.Store.Membership(ctx, t.WorkspaceID, u.ID)
+		if err != nil {
+			WriteError(w, errNotFound, s.Logf)
+			return
+		}
+		actor = actions.Actor{Kind: actions.ActorPerson, UserID: u.ID, Label: "Token " + t.Name + " (" + u.Email + ")", Role: m.Role}
+		if target == uuid.Nil {
+			WriteError(w, invalid("Say what to deploy: {\"target\": \"<deploy group or service id>\", \"tag\": \"v2.3.1\"}."), s.Logf)
+			return
+		}
+	}
+	in := map[string]any{"tag": body.Tag, "source": r.Header.Get("X-Stackstead-CI-Run")}
+	if _, err := services.GetGroup(ctx, s.Pool, actor, t.WorkspaceID, target); err == nil {
+		in["groupId"] = target
+	} else if _, err := services.Get(ctx, s.Pool, actor, t.WorkspaceID, target); err == nil {
+		in["serviceId"] = target
+	} else {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	out, err := s.Actions.Execute(ctx, "deploy.request", actions.Call{Actor: actor, WorkspaceID: t.WorkspaceID, Input: mustJSON(in)})
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	id := out.(map[string]any)["deploymentId"].(uuid.UUID)
+	url := strings.TrimRight(s.publicURL(), "/") + "/w/" + t.WorkspaceID.String() + "/deployments/" + id.String()
+	if r.URL.Query().Get("wait") == "false" {
+		writeJSON(w, http.StatusAccepted, map[string]any{"deploymentId": id, "status": "queued", "url": url})
+		return
+	}
+	wctx, cancel := context.WithTimeout(ctx, CIWait)
+	defer cancel()
+	d, err := s.Engine.Wait(wctx, id)
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		writeJSON(w, http.StatusAccepted, map[string]any{"deploymentId": id, "status": "running", "url": url,
+			"message": "The deploy is still running after 30 minutes. Follow it at the address given."})
+	case errors.Is(err, projects.ErrNotFound) || err != nil:
+		WriteError(w, err, s.Logf)
+	case d.Status == deploys.StatusSucceeded:
+		writeJSON(w, http.StatusOK, map[string]any{"deploymentId": id, "status": d.Status, "tag": d.Tag, "url": url})
+	default:
+		writeJSON(w, 422, map[string]any{
+			"error":        map[string]any{"code": "deploy_failed", "message": d.Reason, "detail": "Failed at " + d.FailedStep + ". The current version keeps running."},
+			"deploymentId": id, "status": d.Status, "url": url,
+		})
+	}
+}
+
+func mustJSON(v any) json.RawMessage {
+	b, _ := json.Marshal(v)
+	return b
+}
+
+// publicURL is the dashboard's address now.
+func (s *server) publicURL() string {
+	if s.PublicURLFunc != nil {
+		return s.PublicURLFunc()
+	}
+	return s.PublicURL
+}

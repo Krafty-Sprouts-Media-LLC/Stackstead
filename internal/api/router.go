@@ -129,6 +129,7 @@ func NewRouter(d Deps) *http.ServeMux {
 	}
 	if d.Engine != nil {
 		s.mountDeploys(h)
+		s.mountCI(h)
 	}
 	if d.Servers != nil {
 		s.mountServers(h)

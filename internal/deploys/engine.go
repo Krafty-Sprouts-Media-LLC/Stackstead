@@ -808,6 +808,32 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 	})
 
 	reg.Register(actions.Definition{
+		Name: "deploy.request", Risk: actions.RiskMedium, MinRole: tenancy.RoleDeveloper,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				GroupID   *uuid.UUID
+				ServiceID *uuid.UUID
+				Tag       string
+				Source    string
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			req := Request{WorkspaceID: c.WorkspaceID, GroupID: in.GroupID, ServiceID: in.ServiceID, Tag: in.Tag, Trigger: TriggerCI, Source: in.Source, Actor: c.Actor}
+			id, err := e.Create(ctx, tx, req)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			svcs, _, _ := targets(ctx, tx, req)
+			return actions.Result{
+				Output:      map[string]any{"deploymentId": id},
+				Activity:    activityEntry("Deploy of "+serviceNames(svcs)+" to "+strings.TrimSpace(in.Tag)+" requested from CI", "deployment", id),
+				AfterCommit: func() { e.Start(id) },
+			}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
 		Name: "deploy.rollback", Risk: actions.RiskHigh, MinRole: tenancy.RoleDeveloper,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
 			var in struct{ DeploymentID uuid.UUID }

@@ -1,0 +1,133 @@
+// Tests for deploying from CI: the call waits for the result, a failure
+// fails the call with the reason, a deploy token works only for its target,
+// CI deploys change only the image, and the webhook form follows rotation.
+package api_test
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+)
+
+// post sends a CI-style request: a token, JSON, maybe a run link.
+func (e *env) ci(t *testing.T, token, path, body string) (int, map[string]any) {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, e.srv.URL+path, strings.NewReader(body))
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Stackstead-CI-Run", "https://github.com/org/app/actions/runs/4512")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	b, _ := io.ReadAll(res.Body)
+	var out map[string]any
+	_ = json.Unmarshal(b, &out)
+	return res.StatusCode, out
+}
+
+func (e *env) deployToken(t *testing.T, c *http.Client, ws, target string) (id, token string) {
+	t.Helper()
+	code, out := e.do(c, "POST", "/api/v1/workspaces/"+ws+"/tokens", map[string]any{"name": "github", "scope": "deploy", "targetId": target})
+	if code != 200 {
+		t.Fatalf("deploy token = %d %v", code, out)
+	}
+	return out["id"].(string), out["token"].(string)
+}
+
+func TestDeployEndpoint_WaitsAndReturnsResult(t *testing.T) {
+	e := newHealthyEnv(t)
+	owner, ws := e.admin()
+	_, _, svc, _ := e.project(t, owner, ws)
+	_, tok := e.deployToken(t, owner, ws, svc)
+	code, out := e.ci(t, tok, "/api/v1/deploy", `{"tag":"1.27.3"}`)
+	if code != 200 || out["status"] != "succeeded" || !strings.Contains(out["url"].(string), "/deployments/") {
+		t.Fatalf("deploy = %d %v", code, out)
+	}
+	_, s := e.do(owner, "GET", "/api/v1/workspaces/"+ws+"/services/"+svc, nil)
+	if s["tag"] != "1.27.3" {
+		t.Fatalf("service tag = %v", s["tag"])
+	}
+	raw := e.raw(owner, "/api/v1/workspaces/"+ws+"/services/"+svc+"/triggers")
+	if !strings.Contains(raw, `"source":"CI"`) || !strings.Contains(raw, "runs/4512") {
+		t.Fatalf("trigger log = %s", raw)
+	}
+	if !strings.Contains(e.raw(owner, "/api/v1/workspaces/"+ws+"/activity"), "from CI") {
+		t.Fatal("the CI deploy is not in Activity")
+	}
+}
+
+func TestDeployEndpoint_FailureIs422WithReason(t *testing.T) {
+	e := newServerEnv(t) // no helper connected: the deploy fails
+	owner, ws := e.admin()
+	_, _, svc, _ := e.project(t, owner, ws)
+	_, tok := e.deployToken(t, owner, ws, svc)
+	code, out := e.ci(t, tok, "/api/v1/deploy", `{"tag":"v2"}`)
+	er, _ := out["error"].(map[string]any)
+	if code != 422 || er["code"] != "deploy_failed" || !strings.Contains(er["message"].(string), "not connected") || out["deploymentId"] == nil {
+		t.Fatalf("failed deploy = %d %v", code, out)
+	}
+	if code, out := e.ci(t, tok, "/api/v1/deploy?wait=false", `{"tag":"v3"}`); code != 202 || out["deploymentId"] == nil {
+		t.Fatalf("no wait = %d %v", code, out)
+	}
+	if code, _ := e.ci(t, tok, "/api/v1/deploy", `{}`); code != 422 {
+		t.Fatalf("no tag = %d, want 422", code)
+	}
+}
+
+func TestDeployEndpoint_TokenForOtherTargetIs404(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	_, env, svc, group := e.project(t, owner, ws)
+	_, other := e.do(owner, "POST", "/api/v1/workspaces/"+ws+"/environments/"+env+"/services", map[string]any{"name": "other", "image": "nginx"})
+	_, tok := e.deployToken(t, owner, ws, svc)
+	for _, target := range []string{other["id"].(string), group, uuid.NewString()} {
+		if code, out := e.ci(t, tok, "/api/v1/deploy", `{"target":"`+target+`","tag":"v2"}`); code != 404 {
+			t.Fatalf("deploy token on another target = %d %v, want 404", code, out)
+		}
+	}
+	if code, _ := e.ci(t, "", "/api/v1/deploy", `{"tag":"v2"}`); code != 401 {
+		t.Fatalf("no token = %d, want 401", code)
+	}
+}
+
+func TestDeployEndpoint_ChangesOnlyImage(t *testing.T) {
+	e := newHealthyEnv(t)
+	owner, ws := e.admin()
+	_, env, svc, _ := e.project(t, owner, ws)
+	_, tok := e.deployToken(t, owner, ws, svc)
+	if code, out := e.ci(t, tok, "/api/v1/deploy", `{"tag":"v1"}`); code != 200 {
+		t.Fatalf("first deploy = %d %v", code, out)
+	}
+	e.do(owner, "POST", "/api/v1/workspaces/"+ws+"/environments/"+env+"/variables", map[string]any{"name": "STAGED", "value": "x"})
+	if code, out := e.ci(t, tok, "/api/v1/deploy", `{"tag":"v2"}`); code != 200 {
+		t.Fatalf("second deploy = %d %v", code, out)
+	}
+	if raw := e.raw(owner, "/api/v1/workspaces/"+ws+"/environments/"+env+"/staged"); !strings.Contains(raw, `"STAGED"`) {
+		t.Fatalf("the CI deploy took a staged change: %s", raw)
+	}
+}
+
+func TestWebhook_RotatedTokenStopsWorking(t *testing.T) {
+	e := newHealthyEnv(t)
+	owner, ws := e.admin()
+	_, _, svc, _ := e.project(t, owner, ws)
+	id, tok := e.deployToken(t, owner, ws, svc)
+	if code, out := e.ci(t, "", "/hooks/deploy/"+svc+"?t="+tok, `{"tag":"v5"}`); code != 200 {
+		t.Fatalf("webhook = %d %v", code, out)
+	}
+	_, rot := e.do(owner, "POST", "/api/v1/workspaces/"+ws+"/tokens/"+id+"/rotate", nil)
+	if code, _ := e.ci(t, "", "/hooks/deploy/"+svc+"?t="+tok, `{"tag":"v6"}`); code != 401 {
+		t.Fatalf("old webhook token = %d, want 401", code)
+	}
+	if code, _ := e.ci(t, "", "/hooks/deploy/"+svc+"?t="+rot["token"].(string), `{"tag":"v6"}`); code != 200 {
+		t.Fatalf("rotated webhook token = %d", code)
+	}
+}

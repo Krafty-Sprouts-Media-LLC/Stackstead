@@ -3,6 +3,7 @@ package api_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
@@ -21,8 +22,34 @@ import (
 	"github.com/google/uuid"
 )
 
-// newServerEnv is newEnv plus the servers API and actions.
+// newServerEnv is newEnv plus the servers, projects and deploy APIs. No
+// helper is connected: deploys fail at their first step.
 func newServerEnv(t *testing.T) *env {
+	t.Helper()
+	return newServerEnvWith(t, nil)
+}
+
+// healthyServer finishes every deploy step at once, as a working server would.
+type healthyServer struct{ eng *deploys.Engine }
+
+func (h *healthyServer) Send(_ context.Context, server uuid.UUID, typ string, body any) error {
+	if typ == proto.TypeJob {
+		j := body.(proto.Job)
+		go func() {
+			raw, _ := json.Marshal(proto.JobResult{ID: j.ID, OK: true, Step: string(j.Kind)})
+			h.eng.HandleMessage(context.Background(), server, proto.Envelope{V: proto.Version, Type: proto.TypeJobResult, Body: raw})
+		}()
+	}
+	return nil
+}
+
+// newHealthyEnv is newServerEnv with a server that finishes every deploy step.
+func newHealthyEnv(t *testing.T) *env {
+	t.Helper()
+	return newServerEnvWith(t, &healthyServer{})
+}
+
+func newServerEnvWith(t *testing.T, healthy *healthyServer) *env {
 	t.Helper()
 	e := newEnv(t)
 	e.srv.Close()
@@ -34,10 +61,16 @@ func newServerEnv(t *testing.T) *env {
 	e.deps.Servers = servers.NewStore(e.deps.Pool)
 	e.deps.Actions = actions.NewRegistry(e.deps.Pool) // NewRouter registers the workspace actions again
 	servers.RegisterActions(e.deps.Actions, servers.ActionDeps{Store: e.deps.Servers, CA: ca, PublicURL: e.deps.PublicURL, HelperPublicURL: "https://control.example.com:7443"})
-	// No helper connects in these tests: deploys fail at their first step.
-	eng, err := deploys.NewEngine(context.Background(), deploys.EngineDeps{Pool: e.deps.Pool, Box: e.deps.Box, Hub: fleet.NewHub(fleet.Deps{Pool: e.deps.Pool, Servers: e.deps.Servers})})
+	var hub deploys.Sender = fleet.NewHub(fleet.Deps{Pool: e.deps.Pool, Servers: e.deps.Servers})
+	if healthy != nil {
+		hub = healthy
+	}
+	eng, err := deploys.NewEngine(context.Background(), deploys.EngineDeps{Pool: e.deps.Pool, Box: e.deps.Box, Hub: hub})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if healthy != nil {
+		healthy.eng = eng
 	}
 	eng.RegisterActions(e.deps.Actions)
 	e.deps.Engine = eng
