@@ -1,18 +1,32 @@
-// The sidebar's navigation. Groups follow the approved design (Overview, Ship,
-// Data, Infrastructure, Observe, Assistant); only screens that exist are
-// listed, so groups appear as their first screen lands.
-import type { LinkProps } from '@tanstack/react-router'
+// The sidebar's navigation, inside a workspace. Groups follow the approved
+// design (Overview, Ship, Data, Infrastructure, Observe, Assistant); only
+// screens that exist are listed, so groups appear as their first screen lands.
 
-/** One navigation entry: a route path, its label and its icon (demo v4 names). */
-export type NavItem = { to: NonNullable<LinkProps['to']>; label: string; icon: string }
+/** A workspace page path. */
+export type WsPath = '/w/$ws' | '/w/$ws/servers' | '/w/$ws/activity' | '/w/$ws/settings'
+
+/** One navigation entry: a workspace path, its label and its icon (demo v4 names). */
+export type NavItem = { to: WsPath; label: string; icon: string }
 
 /** Navigation groups, in sidebar order. */
 export const NAV: { group: string; items: NavItem[] }[] = [
-	{ group: 'Overview', items: [{ to: '/', label: 'Home', icon: 'ph-house' }] },
+	{
+		group: 'Overview',
+		items: [
+			{ to: '/w/$ws', label: 'Home', icon: 'ph-house' },
+			{ to: '/w/$ws/activity', label: 'Activity', icon: 'ph-list-checks' },
+		],
+	},
+	{ group: 'Infrastructure', items: [{ to: '/w/$ws/servers', label: 'Servers', icon: 'ph-hard-drives' }] },
 ]
 
-/** The label for a path, for the breadcrumb. */
+/** Settings sits at the bottom of the sidebar. */
+export const SETTINGS: NavItem = { to: '/w/$ws/settings', label: 'Settings', icon: 'ph-gear' }
+
+/** The breadcrumb label for a path inside a workspace ("/w/<id>/servers/<x>" -> "Servers"). */
 export function pageLabel(path: string): string {
-	for (const g of NAV) for (const it of g.items) if (it.to === path) return it.label
-	return 'Page not found'
+	const part = path.split('/')[3] ?? ''
+	return (
+		{ '': 'Home', servers: 'Servers', activity: 'Activity', settings: 'Settings' }[part] ?? 'Page not found'
+	)
 }

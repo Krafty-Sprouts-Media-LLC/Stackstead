@@ -30,6 +30,21 @@ export function chartRows(labels: string[], series: ChartSeries[]): Record<strin
 	})
 }
 
+/** True where a sample has no sample on either side: a line cannot show it. */
+export function isolated(values: (number | null)[]): boolean[] {
+	return values.map((v, i) => v != null && values[i - 1] == null && values[i + 1] == null)
+}
+
+/** Draws a dot only for isolated samples, so a lone reading is never invisible. */
+function loneDot(lone: boolean[], color: string) {
+	return (p: { cx?: number; cy?: number; index?: number }) =>
+		p.index != null && lone[p.index] && p.cx != null && p.cy != null ? (
+			<circle key={p.index} cx={p.cx} cy={p.cy} r={2.5} fill={color} />
+		) : (
+			<g key={p.index} />
+		)
+}
+
 /** The chart. */
 export function MetricChart({
 	series,
@@ -139,6 +154,7 @@ export function MetricChart({
 							stroke={`var(--color-${s.key})`}
 							strokeWidth={1.6}
 							fill={`url(#fill-${s.key})`}
+							dot={loneDot(isolated(s.values), `var(--color-${s.key})`)}
 							connectNulls={false}
 							isAnimationActive={false}
 						/>
@@ -154,7 +170,7 @@ export function MetricChart({
 							type="monotone"
 							stroke={`var(--color-${s.key})`}
 							strokeWidth={1.6}
-							dot={false}
+							dot={loneDot(isolated(s.values), `var(--color-${s.key})`)}
 							connectNulls={false}
 							isAnimationActive={false}
 						/>

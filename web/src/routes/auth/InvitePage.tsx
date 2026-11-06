@@ -51,7 +51,7 @@ export function InvitePage({ token }: { token: string }) {
 		onSuccess: async (res) => {
 			await qc.invalidateQueries({ queryKey: meQuery.queryKey })
 			toast.success(`You joined ${res.workspace.name}.`)
-			navigate({ to: '/' })
+			navigate({ to: '/w/$ws', params: { ws: res.workspace.id } })
 		},
 	})
 	const signOut = useMutation({

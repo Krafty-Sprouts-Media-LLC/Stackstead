@@ -2,8 +2,8 @@
 // (docs/prototype/demo-v4/src/components/kit.tsx).
 // Rules: colour only means state, and state is always a dot plus a word; page
 // status is a pill and one quiet line in the header, never a banner.
-import { Link } from '@tanstack/react-router'
-import type { ComponentProps, ReactNode } from 'react'
+import { createLink } from '@tanstack/react-router'
+import type { AnchorHTMLAttributes, ReactNode } from 'react'
 import type { MetricsRange } from '@/api/types'
 import { Badge } from '@/components/ui/badge'
 import { Card } from '@/components/ui/card'
@@ -78,10 +78,9 @@ export function Hint({ children, className }: { children: ReactNode; className?:
 	return <p className={cn('text-[12px] leading-relaxed text-muted-foreground', className)}>{children}</p>
 }
 
-/** An underlined internal link. */
-export function A({ className, ...props }: ComponentProps<typeof Link>) {
+function UnderlinedAnchor({ className, ...props }: AnchorHTMLAttributes<HTMLAnchorElement>) {
 	return (
-		<Link
+		<a
 			className={cn(
 				'font-medium text-foreground underline decoration-border underline-offset-2 hover:decoration-foreground',
 				className,
@@ -90,6 +89,9 @@ export function A({ className, ...props }: ComponentProps<typeof Link>) {
 		/>
 	)
 }
+
+/** An underlined internal link, with the router's typed to/params/search. */
+export const A = createLink(UnderlinedAnchor)
 
 /* ---------- Layout ---------- */
 

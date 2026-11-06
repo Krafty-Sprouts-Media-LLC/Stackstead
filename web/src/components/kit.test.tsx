@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { MetricsRange } from '@/api/types'
 import { PrefsProvider } from '@/lib/prefs'
 import { EmptyState, Facts, Hint, Meter, RangePicker, SimpleTable, Status } from './kit'
-import { chartRows } from './metric-chart'
+import { chartRows, isolated } from './metric-chart'
 
 describe('Status', () => {
 	it('says the state in words and hides the dot from screen readers', () => {
@@ -105,5 +105,12 @@ describe('chartRows', () => {
 	it('fills a short series with null rather than zero', () => {
 		const rows = chartRows(['a', 'b'], [{ key: 'm', name: 'Memory', values: [5] }])
 		expect(rows[1].m).toBeNull()
+	})
+})
+
+describe('isolated', () => {
+	it('marks samples with no neighbour, which a line alone cannot show', () => {
+		expect(isolated([null, 5, null, 3, 4, null])).toEqual([false, true, false, false, false, false])
+		expect(isolated([7])).toEqual([true])
 	})
 })

@@ -13,14 +13,17 @@ import {
 	createRoute,
 	createRouter,
 	type ErrorComponentProps,
+	notFound,
 	Outlet,
 	redirect,
 	useRouter,
 } from '@tanstack/react-router'
-import type { Me } from './api/types'
+import type { ActorKind, Me, MetricsRange } from './api/types'
 import { AuthLayout, FormError } from './auth/layout'
 import { isSignedOut, meQuery, safeRedirect, setupStatusQuery } from './auth/session'
+import { RANGES } from './components/kit'
 import { Button } from './components/ui/button'
+import { ActivityPage, WHO } from './routes/ActivityPage'
 import { CodePage } from './routes/auth/CodePage'
 import { InvitePage } from './routes/auth/InvitePage'
 import { Loading } from './routes/auth/Loading'
@@ -29,7 +32,12 @@ import { SetupPage } from './routes/auth/SetupPage'
 import { SignInPage } from './routes/auth/SignInPage'
 import { HomePage } from './routes/HomePage'
 import { NotFoundPage } from './routes/NotFoundPage'
+import { NoWorkspacePage } from './routes/NoWorkspacePage'
+import { ServerPage, type ServerTab } from './routes/servers/ServerPage'
+import { ServersPage } from './routes/servers/ServersPage'
+import { SettingsPage, type SettingsTab } from './routes/settings/SettingsPage'
 import { Shell } from './shell/shell'
+import { defaultWorkspace, rememberWorkspace } from './workspace'
 
 /** What every route can reach: the query cache, for guards that fetch. */
 export type RouterContext = { queryClient: QueryClient }
@@ -139,8 +147,9 @@ const shellRoute = createRoute({
 	id: 'shell',
 	beforeLoad: async ({ context, location }) => {
 		if ((await context.queryClient.ensureQueryData(setupStatusQuery)).needed) throw redirect({ to: '/setup' })
-		if (!(await currentUser(context.queryClient)))
-			throw redirect({ to: '/signin', search: { redirect: location.href } })
+		const me = await currentUser(context.queryClient)
+		if (!me) throw redirect({ to: '/signin', search: { redirect: location.href } })
+		return { me }
 	},
 	errorComponent: Unreachable,
 	component: () => (
@@ -150,7 +159,82 @@ const shellRoute = createRoute({
 	),
 })
 
-const homeRoute = createRoute({ getParentRoute: () => shellRoute, path: '/', component: HomePage })
+/** "/" opens the workspace used last in this browser, or the first one. */
+const indexRoute = createRoute({
+	getParentRoute: () => shellRoute,
+	path: '/',
+	beforeLoad: ({ context }) => {
+		const w = defaultWorkspace(context.me)
+		if (w) throw redirect({ to: '/w/$ws', params: { ws: w.id } })
+	},
+	component: NoWorkspacePage,
+})
+
+/** Everything inside one workspace: /w/<id>/... */
+const wsRoute = createRoute({
+	getParentRoute: () => shellRoute,
+	path: '/w/$ws',
+	beforeLoad: ({ context, params }) => {
+		if (!context.me.workspaces.some((w) => w.id === params.ws)) throw notFound()
+		rememberWorkspace(params.ws)
+	},
+	component: () => <Outlet />,
+})
+
+const homeRoute = createRoute({ getParentRoute: () => wsRoute, path: '/', component: HomePage })
+
+const serversRoute = createRoute({
+	getParentRoute: () => wsRoute,
+	path: '/servers',
+	validateSearch: (s: Record<string, unknown>): { add?: boolean } =>
+		s.add === true || s.add === '1' || s.add === 'true' ? { add: true } : {},
+	component: function Servers() {
+		const { add } = serversRoute.useSearch()
+		return <ServersPage adding={Boolean(add)} />
+	},
+})
+
+const RANGE_KEYS = new Set<string>(RANGES)
+
+const serverRoute = createRoute({
+	getParentRoute: () => wsRoute,
+	path: '/servers/$id',
+	validateSearch: (s: Record<string, unknown>): { tab?: ServerTab; range?: MetricsRange } => ({
+		tab: s.tab === 'settings' ? 'settings' : undefined,
+		range: typeof s.range === 'string' && RANGE_KEYS.has(s.range) ? (s.range as MetricsRange) : undefined,
+	}),
+	component: function ServerRoute() {
+		const { id } = serverRoute.useParams()
+		const { tab, range } = serverRoute.useSearch()
+		return <ServerPage key={id} id={id} tab={tab ?? 'overview'} range={range ?? '24h'} />
+	},
+})
+
+const ACTORS = new Set(WHO.map(([k]) => k))
+
+const activityRoute = createRoute({
+	getParentRoute: () => wsRoute,
+	path: '/activity',
+	validateSearch: (s: Record<string, unknown>): { who?: ActorKind } =>
+		typeof s.who === 'string' && s.who !== 'all' && ACTORS.has(s.who as ActorKind)
+			? { who: s.who as ActorKind }
+			: {},
+	component: function Activity() {
+		const { who } = activityRoute.useSearch()
+		return <ActivityPage who={who ?? 'all'} />
+	},
+})
+
+const settingsRoute = createRoute({
+	getParentRoute: () => wsRoute,
+	path: '/settings',
+	validateSearch: (s: Record<string, unknown>): { tab?: SettingsTab } =>
+		s.tab === 'two-step' || s.tab === 'workspaces' ? { tab: s.tab } : {},
+	component: function Settings() {
+		const { tab } = settingsRoute.useSearch()
+		return <SettingsPage tab={tab} />
+	},
+})
 
 /** The route tree, exported for tests. */
 export const routeTree = rootRoute.addChildren([
@@ -159,7 +243,10 @@ export const routeTree = rootRoute.addChildren([
 	codeRoute,
 	inviteRoute,
 	resetRoute,
-	shellRoute.addChildren([homeRoute]),
+	shellRoute.addChildren([
+		indexRoute,
+		wsRoute.addChildren([homeRoute, serversRoute, serverRoute, activityRoute, settingsRoute]),
+	]),
 ])
 
 /** Builds the dashboard router around a query cache. */

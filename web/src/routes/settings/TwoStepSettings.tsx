@@ -1,0 +1,162 @@
+// Settings, You, Two-step sign-in: set up an authenticator app by scanning a
+// QR code (or typing the key), then confirming one code.
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import { toast } from 'sonner'
+import { encode } from 'uqr'
+import { api } from '@/api/client'
+import type { TwoFactorBegin } from '@/api/types'
+import { FormError } from '@/auth/layout'
+import { meQuery, useMe } from '@/auth/session'
+import { Panel, Status } from '@/components/kit'
+import { Button } from '@/components/ui/button'
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from '@/components/ui/dialog'
+import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp'
+import { Spinner } from '@/components/ui/spinner'
+
+/** A QR code drawn as SVG squares (dark on white, with a quiet border). */
+export function QRCode({ text, label }: { text: string; label: string }) {
+	const { data, size } = encode(text, { border: 2 })
+	let d = ''
+	data.forEach((row, y) => {
+		row.forEach((on, x) => {
+			if (on) d += `M${x} ${y}h1v1h-1z`
+		})
+	})
+	return (
+		<svg
+			viewBox={`0 0 ${size} ${size}`}
+			className="size-44 rounded-md bg-white p-1"
+			role="img"
+			aria-label={label}
+		>
+			<path d={d} fill="#09090b" />
+		</svg>
+	)
+}
+
+/** The secret from an otpauth:// address, grouped in fours for typing. */
+export function keyFrom(otpauthUrl: string): string {
+	const secret = new URL(otpauthUrl).searchParams.get('secret') ?? ''
+	return secret.replace(/(.{4})/g, '$1 ').trim()
+}
+
+/** The section. */
+export function TwoStepSettings() {
+	const me = useMe()
+	const qc = useQueryClient()
+	const [code, setCode] = useState('')
+	const on = me.data?.user.totpEnabled
+	const begin = useMutation({
+		mutationFn: () => api<TwoFactorBegin>('/api/v1/me/2fa/begin', { method: 'POST' }),
+	})
+	const confirm = useMutation({
+		mutationFn: (c: string) => api('/api/v1/me/2fa/confirm', { method: 'POST', body: { code: c } }),
+		onSuccess: async () => {
+			begin.reset()
+			setCode('')
+			await qc.invalidateQueries({ queryKey: meQuery.queryKey })
+			toast.success('Two-step sign-in is on. You will be asked for a code each time you sign in.')
+		},
+		onError: () => setCode(''),
+	})
+	const close = () => {
+		begin.reset()
+		confirm.reset()
+		setCode('')
+	}
+
+	return (
+		<>
+			<Panel
+				title="Two-step sign-in"
+				hint="After your password, you confirm it is you with a 6-digit code from an app on your phone. This is for your account, in every workspace."
+			>
+				<div className="grid gap-1.5 text-[13px] sm:grid-cols-[200px_1fr] sm:items-center">
+					<span className="font-medium">Authenticator app</span>
+					{on ? (
+						<div>
+							<Status tone="ok">On</Status>
+							<p className="mt-1 text-[12px] text-muted-foreground">
+								Lost your phone? An instance admin can reset it for you from Settings, People.
+							</p>
+						</div>
+					) : (
+						<span className="flex flex-wrap items-center gap-2">
+							<Status tone="warn">Off</Status>
+							<Button size="sm" disabled={begin.isPending} onClick={() => begin.mutate()}>
+								{begin.isPending && <Spinner data-icon="inline-start" />}
+								Set up
+							</Button>
+						</span>
+					)}
+				</div>
+				<div className="mt-2">
+					<FormError>{begin.error?.message}</FormError>
+				</div>
+			</Panel>
+
+			<Dialog open={Boolean(begin.data)} onOpenChange={(o) => !o && close()}>
+				<DialogContent className="sm:max-w-md">
+					<DialogHeader>
+						<DialogTitle>Set up an authenticator app</DialogTitle>
+						<DialogDescription>
+							Scan this code with an app like 1Password, Google Authenticator or Aegis, then type the 6-digit
+							code it shows.
+						</DialogDescription>
+					</DialogHeader>
+					{begin.data && (
+						<div className="grid justify-items-center gap-3">
+							<QRCode
+								text={begin.data.otpauthUrl}
+								label="QR code to add Stackstead to your authenticator app"
+							/>
+							<p className="text-center text-[12px] text-muted-foreground">
+								Can't scan? Type this key instead:
+								<br />
+								<span className="font-mono text-[13px] text-foreground select-all">
+									{keyFrom(begin.data.otpauthUrl)}
+								</span>
+							</p>
+							<InputOTP
+								maxLength={6}
+								pattern="^[0-9]*$"
+								inputMode="numeric"
+								autoComplete="one-time-code"
+								value={code}
+								onChange={(v: string) => {
+									setCode(v)
+									if (v.length === 6 && !confirm.isPending) confirm.mutate(v)
+								}}
+								aria-label="Six-digit code"
+							>
+								<InputOTPGroup>
+									{[0, 1, 2, 3, 4, 5].map((i) => (
+										<InputOTPSlot key={i} index={i} />
+									))}
+								</InputOTPGroup>
+							</InputOTP>
+							<FormError>{confirm.error?.message}</FormError>
+						</div>
+					)}
+					<DialogFooter>
+						<Button variant="outline" onClick={close}>
+							Cancel
+						</Button>
+						<Button disabled={code.length !== 6 || confirm.isPending} onClick={() => confirm.mutate(code)}>
+							{confirm.isPending && <Spinner data-icon="inline-start" />}
+							Turn on
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
+		</>
+	)
+}

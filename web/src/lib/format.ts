@@ -1,0 +1,45 @@
+// Formatting numbers and times for people: sizes in GB, rates in Mb/s,
+// "3 min ago", and percentages without false precision.
+
+const GB = 1024 ** 3
+
+/** Bytes as GB with one decimal under 10 GB, whole GB above ("3.4 GB", "160 GB"). */
+export function gb(bytes: number): string {
+	const v = bytes / GB
+	return `${v < 10 ? v.toFixed(1) : Math.round(v)} GB`
+}
+
+/** used as a whole percentage of total (0 when total is unknown). */
+export function pct(used: number, total: number): number {
+	return total > 0 ? Math.round((used / total) * 100) : 0
+}
+
+/** Bits per second from bytes per second, as Mb/s or kb/s. */
+export function rate(bytesPerSec: number): string {
+	const bits = bytesPerSec * 8
+	if (bits >= 1e6) return `${(bits / 1e6).toFixed(bits >= 1e7 ? 0 : 1)} Mb/s`
+	return `${Math.round(bits / 1e3)} kb/s`
+}
+
+/** "just now", "5 min ago", "3 h ago", "2 days ago". */
+export function ago(iso: string | null | undefined, now = Date.now()): string {
+	if (!iso) return 'never'
+	const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000))
+	if (s < 45) return 'just now'
+	if (s < 3600) return `${Math.max(1, Math.round(s / 60))} min ago`
+	if (s < 48 * 3600) return `${Math.round(s / 3600)} h ago`
+	return `${Math.round(s / 86400)} days ago`
+}
+
+/** A short local time for chart labels: "14:05", or "Mon 14:05" for ranges over a day. */
+export function chartTime(iso: string, withDay: boolean): string {
+	const d = new Date(iso)
+	const t = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+	return withDay ? `${d.toLocaleDateString([], { weekday: 'short' })} ${t}` : t
+}
+
+/** A local date and time for tables: "6 Nov, 14:05". */
+export function when(iso: string): string {
+	const d = new Date(iso)
+	return `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })}, ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+}
