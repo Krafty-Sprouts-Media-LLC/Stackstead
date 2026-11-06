@@ -1,0 +1,100 @@
+// Package tokens issues and checks API tokens. A personal token acts as the
+// person who made it, with their current role, in one workspace (for the
+// command-line tool and coding agents). A deploy token can only start deploys
+// of one deploy group or service (for CI). A token is shown once; only its
+// SHA-256 is kept.
+package tokens
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base32"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+)
+
+// Scopes.
+const (
+	ScopePersonal = "personal"
+	ScopeDeploy   = "deploy"
+)
+
+// ErrInvalid means the token is unknown, revoked or expired.
+var ErrInvalid = errors.New("this API token is not valid: it may have been revoked or have expired")
+
+// Token is a stored token (never its secret).
+type Token struct {
+	ID          uuid.UUID  `json:"id"`
+	WorkspaceID uuid.UUID  `json:"-"`
+	UserID      uuid.UUID  `json:"userId"`
+	Name        string     `json:"name"`
+	Scope       string     `json:"scope"`
+	TargetID    *uuid.UUID `json:"targetId"`
+	ExpiresAt   *time.Time `json:"expiresAt"`
+	LastUsedAt  *time.Time `json:"lastUsedAt"`
+	CreatedAt   time.Time  `json:"createdAt"`
+}
+
+var b32 = base32.StdEncoding.WithPadding(base32.NoPadding)
+
+// New returns a fresh token for scope: ss_p_... or ss_d_..., 32 random bytes.
+func New(scope string) string {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b)
+	return "ss_" + scope[:1] + "_" + strings.ToLower(b32.EncodeToString(b))
+}
+
+// Looks reports whether s has the shape of a Stackstead token.
+func Looks(s string) bool { return strings.HasPrefix(s, "ss_p_") || strings.HasPrefix(s, "ss_d_") }
+
+const cols = `id, workspace_id, user_id, name, scope, target_id, expires_at, last_used_at, created_at`
+
+func scan(r pgx.Row) (Token, error) {
+	var t Token
+	err := r.Scan(&t.ID, &t.WorkspaceID, &t.UserID, &t.Name, &t.Scope, &t.TargetID, &t.ExpiresAt, &t.LastUsedAt, &t.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Token{}, ErrInvalid
+	}
+	return t, err
+}
+
+// Lookup checks a token and records when it was last used (at most once a
+// minute).
+func Lookup(ctx context.Context, q db.Querier, raw string) (Token, error) {
+	if !Looks(raw) {
+		return Token{}, ErrInvalid
+	}
+	t, err := scan(q.QueryRow(ctx, `select `+cols+` from api_tokens where hash = $1 and revoked_at is null and (expires_at is null or expires_at > now())`,
+		tenancy.HashToken(raw)))
+	if err != nil {
+		return Token{}, err
+	}
+	if !strings.HasPrefix(raw, "ss_"+t.Scope[:1]+"_") {
+		return Token{}, ErrInvalid
+	}
+	_, _ = q.Exec(ctx, `update api_tokens set last_used_at = now() where id = $1 and (last_used_at is null or last_used_at < now() - interval '1 minute')`, t.ID)
+	return t, nil
+}
+
+// Get returns one token in a workspace.
+func Get(ctx context.Context, q db.Querier, wsID, id uuid.UUID) (Token, error) {
+	return scan(q.QueryRow(ctx, `select `+cols+` from api_tokens where workspace_id = $1 and id = $2 and revoked_at is null`, wsID, id))
+}
+
+// List returns a workspace's tokens that still work: everyone's for admins,
+// otherwise only the person's own.
+func List(ctx context.Context, q db.Querier, wsID, userID uuid.UUID, all bool) ([]Token, error) {
+	rows, err := q.Query(ctx, `select `+cols+` from api_tokens where workspace_id = $1 and revoked_at is null and ($3 or user_id = $2)
+		and (expires_at is null or expires_at > now()) order by created_at desc`, wsID, userID, all)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Token, error) { return scan(r) })
+}

@@ -5,10 +5,12 @@ package api
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tokens"
 
 	"github.com/google/uuid"
 )
@@ -20,6 +22,7 @@ const (
 	keyUser
 	keyActor
 	keyWorkspace
+	keyAPIToken
 )
 
 func userFrom(r *http.Request) tenancy.User   { return r.Context().Value(keyUser).(tenancy.User) }
@@ -74,6 +77,41 @@ func (s *server) requireSession(allowPendingMFA bool, next http.HandlerFunc) htt
 	}
 }
 
+var errBadToken = &Error{Status: 401, Code: "unauthenticated", Message: "This API token is not valid. It may have been revoked or have expired. Create a new one in Settings, API tokens."}
+
+// requireAuth lets a request in with a session, or with a personal API token
+// (Authorization: Bearer ss_p_...), which acts as the person who made it.
+// Deploy tokens only work on the deploy endpoint: anywhere else they find
+// nothing. Routes that need a person at a browser (signing in, two-step
+// sign-in, managing tokens) use requireSession, which reads only the cookie.
+func (s *server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !ok {
+			s.requireSession(false, next)(w, r)
+			return
+		}
+		t, err := tokens.Lookup(r.Context(), s.Pool, strings.TrimSpace(raw))
+		if err != nil {
+			WriteError(w, errBadToken, s.Logf)
+			return
+		}
+		if t.Scope != tokens.ScopePersonal {
+			WriteError(w, errNotFound, s.Logf)
+			return
+		}
+		u, err := s.Store.UserByID(r.Context(), t.UserID)
+		if err != nil {
+			WriteError(w, errBadToken, s.Logf)
+			return
+		}
+		ctx := context.WithValue(r.Context(), keyToken, "")
+		ctx = context.WithValue(ctx, keyUser, u)
+		ctx = context.WithValue(ctx, keyAPIToken, t)
+		next(w, r.WithContext(ctx))
+	}
+}
+
 // requireWorkspace checks membership of the {ws} path workspace. Non-members
 // get "not found", so the response never reveals that the workspace exists.
 func (s *server) requireWorkspace(next http.HandlerFunc) http.HandlerFunc {
@@ -84,12 +122,21 @@ func (s *server) requireWorkspace(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		u := userFrom(r)
+		t, viaToken := r.Context().Value(keyAPIToken).(tokens.Token)
+		if viaToken && t.WorkspaceID != wsID {
+			WriteError(w, errNotFound, s.Logf) // a token works in its own workspace only
+			return
+		}
 		m, err := s.Store.Membership(r.Context(), wsID, u.ID)
 		if err != nil {
 			WriteError(w, err, s.Logf)
 			return
 		}
 		a := actions.Actor{Kind: actions.ActorPerson, UserID: u.ID, Label: u.Email, Role: m.Role, InstanceAdmin: u.InstanceAdmin}
+		if viaToken {
+			a.Label = "Token " + t.Name + " (" + u.Email + ")"
+			a.InstanceAdmin = false // instance-wide powers need a session
+		}
 		ctx := context.WithValue(r.Context(), keyActor, a)
 		ctx = context.WithValue(ctx, keyWorkspace, wsID)
 		next(w, r.WithContext(ctx))

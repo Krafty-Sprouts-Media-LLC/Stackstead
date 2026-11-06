@@ -15,7 +15,7 @@ import (
 )
 
 func (s *server) mountServers(h func(string, http.HandlerFunc)) {
-	ws := func(fn http.HandlerFunc) http.HandlerFunc { return s.requireSession(false, s.requireWorkspace(fn)) }
+	ws := func(fn http.HandlerFunc) http.HandlerFunc { return s.requireAuth(s.requireWorkspace(fn)) }
 	h("GET /api/v1/workspaces/{ws}/servers", ws(s.listServers))
 	h("POST /api/v1/workspaces/{ws}/servers/join-codes", ws(func(w http.ResponseWriter, r *http.Request) {
 		s.runAction(w, r, "server.join_code.create", 200)

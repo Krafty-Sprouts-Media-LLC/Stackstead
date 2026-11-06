@@ -14,7 +14,7 @@ import (
 )
 
 func (s *server) mountProjects(h func(string, http.HandlerFunc)) {
-	ws := func(fn http.HandlerFunc) http.HandlerFunc { return s.requireSession(false, s.requireWorkspace(fn)) }
+	ws := func(fn http.HandlerFunc) http.HandlerFunc { return s.requireAuth(s.requireWorkspace(fn)) }
 	act := func(name string, status int, path map[string]string) http.HandlerFunc {
 		return ws(func(w http.ResponseWriter, r *http.Request) { s.runWithPath(w, r, name, status, path) })
 	}

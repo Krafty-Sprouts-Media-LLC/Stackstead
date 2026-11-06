@@ -18,6 +18,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tokens"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -89,6 +90,7 @@ func NewRouter(d Deps) *http.ServeMux {
 	registerPeopleActions(d.Actions, d.Store, publicURL)
 	projects.RegisterActions(d.Actions)
 	services.RegisterActions(d.Actions)
+	tokens.RegisterActions(d.Actions)
 	if d.Box != nil {
 		variables.RegisterActions(d.Actions, d.Box)
 		deploys.RegisterActions(d.Actions, d.Box)
@@ -114,6 +116,7 @@ func NewRouter(d Deps) *http.ServeMux {
 	s.mountMembers(h)
 	s.mountPeople(h)
 	s.mountProjects(h)
+	s.mountTokens(h)
 	if d.Box != nil {
 		s.mountVariables(h)
 		s.mountStaged(h)
