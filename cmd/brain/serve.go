@@ -121,12 +121,14 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	if err != nil {
 		return err
 	}
+	// Every helper gets its desired state built afresh when it next connects:
+	// the control server's own setup may have changed while it was down
+	// (for example the dashboard moving behind the shared proxy, or back).
+	if _, err := pool.Exec(ctx, `update servers set desired_revision = desired_revision + 1 where removed_at is null`); err != nil {
+		return err
+	}
 	obtain := web443.Obtain
 	if behind.on() {
-		// The local helper gets the dashboard's route as soon as it connects.
-		if _, err := pool.Exec(ctx, `update servers set desired_revision = desired_revision + 1 where id = $1`, cfg.LocalServerID); err != nil {
-			return err
-		}
 		obtain = func(ctx context.Context, host string) error { return behind.obtain(ctx, engine, host) }
 	}
 	engine.RegisterActions(reg)

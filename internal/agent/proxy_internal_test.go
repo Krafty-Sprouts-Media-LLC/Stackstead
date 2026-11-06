@@ -323,3 +323,16 @@ func TestProxyConfig_DashboardRoute(t *testing.T) {
 		t.Fatalf("the dashboard is served over plain HTTP: %s", h)
 	}
 }
+
+// A server with no app routes needs no proxy, unless the dashboard goes through it.
+func TestProxy_NeededForDashboardAlone(t *testing.T) {
+	if needsProxy(proto.ProxyConfig{}) {
+		t.Fatal("an empty server starts a proxy")
+	}
+	if !needsProxy(proto.ProxyConfig{DashboardUpstream: "127.0.0.1:8080", DashboardHosts: []string{"2-29-115-157.sslip.io"}}) {
+		t.Fatal("the control server's machine gets no proxy for its dashboard")
+	}
+	if !needsProxy(proto.ProxyConfig{Routes: []proto.Route{{Hosts: []string{"a.example.com"}}}}) {
+		t.Fatal("a server with an app route gets no proxy")
+	}
+}

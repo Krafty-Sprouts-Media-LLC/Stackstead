@@ -170,7 +170,7 @@ func (p *Proxy) Apply(ctx context.Context, c proto.ProxyConfig) error {
 	if err != nil {
 		return err
 	}
-	if !up && len(c.Routes) == 0 {
+	if !up && !needsProxy(c) {
 		return nil
 	}
 	if same && up && p.adminUp(ctx) {
@@ -366,4 +366,10 @@ func buildCaddyConfig(c proto.ProxyConfig, ports Ports) ([]byte, error) {
 		apps["tls"] = obj{"certificates": obj{"load_pem": pems}}
 	}
 	return json.Marshal(obj{"admin": obj{"listen": ports.Admin}, "apps": apps})
+}
+
+// needsProxy reports whether a server needs the proxy at all: for an app
+// route, or for the dashboard on the control server's own machine.
+func needsProxy(c proto.ProxyConfig) bool {
+	return len(c.Routes) > 0 || c.DashboardUpstream != "" && len(c.DashboardHosts) > 0
 }
