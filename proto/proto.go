@@ -52,6 +52,11 @@ type Hello struct {
 	CPUCount       int    `json:"cpuCount"`
 	MemTotalBytes  uint64 `json:"memTotalBytes"`
 	DiskTotalBytes uint64 `json:"diskTotalBytes"`
+	// ProtocolLevel is the feature level the helper speaks (see ProtocolLevel);
+	// Phase 1 helpers do not send it, so it reads as 0.
+	ProtocolLevel int `json:"protocolLevel,omitempty"`
+	// DockerVersion is the Docker Engine version, empty when Docker is missing.
+	DockerVersion string `json:"dockerVersion,omitempty"`
 }
 
 // Welcome confirms the connection and sets the metrics interval.

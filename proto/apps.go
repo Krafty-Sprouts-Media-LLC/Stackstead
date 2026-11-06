@@ -1,0 +1,304 @@
+// Phase 2 messages: what a server should run (desired state), what it runs
+// (actual state), deploy step jobs, scheduled job runs, log streaming, the
+// database tunnel and helper self-updates. The brain sends these only to
+// helpers whose Hello reports ProtocolLevel 2 or higher.
+package proto
+
+import (
+	"encoding/binary"
+	"errors"
+	"time"
+)
+
+// ProtocolLevel is the feature level this build speaks. It is separate from
+// the envelope Version: new message types raise the level, and older peers
+// keep working because unknown types are ignored. Level 2 runs apps.
+const ProtocolLevel = 2
+
+// SupportsApps reports whether the helper understands desired state, jobs,
+// logs, tunnels and updates.
+func (h Hello) SupportsApps() bool { return h.ProtocolLevel >= 2 }
+
+// Phase 2 message types.
+const (
+	TypeDesired         = "desired"         // brain -> helper: everything this server should run
+	TypeActual          = "actual"          // helper -> brain: what it runs, on connect and every 30 s
+	TypeJob             = "job"             // brain -> helper: one deploy step
+	TypeJobResult       = "jobResult"       // helper -> brain: the step's outcome
+	TypeJobRun          = "jobRun"          // helper -> brain: a scheduled job finished
+	TypeLogsSubscribe   = "logsSubscribe"   // brain -> helper: start sending a service's output
+	TypeLogsUnsubscribe = "logsUnsubscribe" // brain -> helper: stop sending it
+	TypeLogLines        = "logLines"        // helper -> brain: new output lines
+	TypeTunnelOpen      = "tunnelOpen"      // brain -> helper: connect a tunnel stream to a database
+	TypeTunnelClose     = "tunnelClose"     // either side: the stream ended
+	TypeUpdate          = "update"          // brain -> helper: install this helper version
+	TypeUpdateResult    = "updateResult"    // helper -> brain: how the update went
+)
+
+// Desired is the whole state a server should run. Brain -> helper. The helper
+// saves it to disk before acting, and keeps healing towards it while the brain
+// is unreachable. A higher Revision replaces a lower one.
+type Desired struct {
+	Revision   int64            `json:"revision"`
+	Networks   []Network        `json:"networks"`
+	Volumes    []Volume         `json:"volumes"`
+	Services   []DesiredService `json:"services"`
+	Proxy      ProxyConfig      `json:"proxy"`
+	KeepImages []string         `json:"keepImages,omitempty"` // images kept for rollback
+}
+
+// Network is a private Docker network, one per environment.
+type Network struct {
+	Name   string            `json:"name"`
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
+// Volume is a named Docker volume that keeps a service's data.
+type Volume struct {
+	Name   string            `json:"name"`
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
+// DesiredService is one service as it should run. Brain -> helper.
+type DesiredService struct {
+	ID             string            `json:"id"`
+	Name           string            `json:"name"`
+	Image          string            `json:"image"`
+	Command        []string          `json:"command,omitempty"`
+	Env            map[string]string `json:"env,omitempty"`
+	Files          []File            `json:"files,omitempty"`
+	Volumes        []Mount           `json:"volumes,omitempty"`
+	Ports          []PublishedPort   `json:"ports,omitempty"`
+	Network        string            `json:"network"`
+	Aliases        []string          `json:"aliases,omitempty"`
+	Replicas       int               `json:"replicas"`
+	CPU            float64           `json:"cpu,omitempty"`         // cores; 0 is no limit
+	MemoryBytes    int64             `json:"memoryBytes,omitempty"` // 0 is no limit
+	Health         HealthCheck       `json:"health"`
+	StopGrace      time.Duration     `json:"stopGrace"`
+	Labels         map[string]string `json:"labels,omitempty"`
+	OneCopyAtATime bool              `json:"oneCopyAtATime,omitempty"`
+	Schedule       string            `json:"schedule,omitempty"` // 5-field cron; set means a scheduled job
+}
+
+// File is a variable mounted as a file inside the container.
+type File struct {
+	Path    string `json:"path"`
+	Content []byte `json:"content"`
+	Mode    uint32 `json:"mode"`
+}
+
+// Mount puts a volume at a path inside the container.
+type Mount struct {
+	Volume string `json:"volume"`
+	Path   string `json:"path"`
+}
+
+// PublishedPort opens a raw port on the server (for example SFTP on 2222).
+type PublishedPort struct {
+	Host      int    `json:"host"`
+	Container int    `json:"container"`
+	Proto     string `json:"proto"` // tcp or udp
+}
+
+// HealthCheck says how to tell a new copy is ready.
+type HealthCheck struct {
+	Kind    string        `json:"kind"` // http, tcp, exec, image or stays-up
+	Path    string        `json:"path,omitempty"`
+	Port    int           `json:"port,omitempty"`
+	Command []string      `json:"command,omitempty"`
+	Timeout time.Duration `json:"timeout,omitempty"`
+}
+
+// ProxyConfig is the web proxy's whole configuration on one server.
+type ProxyConfig struct {
+	Routes            []Route      `json:"routes"`
+	Certs             []CertBundle `json:"certs,omitempty"`
+	DashboardUpstream string       `json:"dashboardUpstream,omitempty"` // set on the control server's own machine
+}
+
+// Route sends requests for some hosts to some upstreams.
+type Route struct {
+	Hosts       []string   `json:"hosts"`
+	Upstreams   []string   `json:"upstreams"` // container:port on the environment network
+	ForceHTTPS  bool       `json:"forceHttps,omitempty"`
+	WWWRedirect bool       `json:"wwwRedirect,omitempty"`
+	BasicAuth   *BasicAuth `json:"basicAuth,omitempty"`
+	PathPrefix  string     `json:"pathPrefix,omitempty"`
+}
+
+// BasicAuth asks for a username and password before the route.
+type BasicAuth struct {
+	Username     string `json:"username"`
+	PasswordHash string `json:"passwordHash"` // bcrypt
+}
+
+// CertBundle is a certificate the brain obtained (DNS-01) for the proxy to use.
+type CertBundle struct {
+	Hosts   []string `json:"hosts"`
+	CertPEM []byte   `json:"certPem"`
+	KeyPEM  []byte   `json:"keyPem"`
+}
+
+// RegistryAuth signs in to a private image registry for a pull.
+type RegistryAuth struct {
+	Server   string `json:"server"`
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+// Actual is what the server really runs. Helper -> brain.
+type Actual struct {
+	Revision     int64           `json:"revision"` // the desired revision the helper last applied
+	Services     []ActualService `json:"services"`
+	ProxyOK      bool            `json:"proxyOk"`
+	CaddyVersion string          `json:"caddyVersion,omitempty"`
+	Certs        []CertState     `json:"certs,omitempty"`
+}
+
+// ActualService lists one service's containers.
+type ActualService struct {
+	ID         string           `json:"id"`
+	Containers []ContainerState `json:"containers"`
+}
+
+// ContainerState is one running (or stopped) copy.
+type ContainerState struct {
+	Name        string    `json:"name"`
+	Image       string    `json:"image"`
+	State       string    `json:"state"`            // running, exited, restarting...
+	Health      string    `json:"health,omitempty"` // healthy, unhealthy, starting
+	StartedAt   time.Time `json:"startedAt"`
+	Restarts    int       `json:"restarts"`
+	CPUPercent  float64   `json:"cpuPercent"`
+	MemoryBytes int64     `json:"memoryBytes"`
+	ListensOn   []int     `json:"listensOn,omitempty"` // TCP ports the process opened
+}
+
+// CertState is a certificate's state in the proxy.
+type CertState struct {
+	Host      string    `json:"host"`
+	Issuer    string    `json:"issuer,omitempty"`
+	NotAfter  time.Time `json:"notAfter"`
+	LastError string    `json:"lastError,omitempty"`
+}
+
+// JobKind names a deploy step.
+type JobKind string
+
+// Deploy steps, in the order a deploy runs them. The switch itself happens
+// through a Desired push; its job confirms the proxy took the new upstreams.
+const (
+	JobPull    JobKind = "pull"
+	JobRelease JobKind = "release"
+	JobStart   JobKind = "start"
+	JobHealth  JobKind = "health"
+	JobSwitch  JobKind = "switch"
+	JobStop    JobKind = "stop"
+)
+
+// Job is one deploy step for one service. Brain -> helper.
+type Job struct {
+	ID      string         `json:"id"`
+	Kind    JobKind        `json:"kind"`
+	Service DesiredService `json:"service"`
+	Auth    *RegistryAuth  `json:"auth,omitempty"`
+	Old     []string       `json:"old,omitempty"` // containers being replaced
+	Timeout time.Duration  `json:"timeout"`
+}
+
+// JobResult is a step's outcome. Helper -> brain.
+type JobResult struct {
+	ID         string   `json:"id"`
+	OK         bool     `json:"ok"`
+	Step       string   `json:"step"`
+	Message    string   `json:"message,omitempty"`
+	Detail     string   `json:"detail,omitempty"`
+	Output     string   `json:"output,omitempty"`
+	Containers []string `json:"containers,omitempty"` // containers the step started
+}
+
+// JobRun is one finished run of a scheduled job. Helper -> brain.
+type JobRun struct {
+	ServiceID  string    `json:"serviceId"`
+	StartedAt  time.Time `json:"startedAt"`
+	FinishedAt time.Time `json:"finishedAt"`
+	ExitCode   int       `json:"exitCode"`
+	Output     string    `json:"output"` // at most JobRunOutputMax bytes
+}
+
+// JobRunOutputMax caps a scheduled run's output (64 KiB).
+const JobRunOutputMax = 64 << 10
+
+// LogsSubscribe asks the helper to stream a service's output from Since. Brain -> helper.
+type LogsSubscribe struct {
+	ServiceID string    `json:"serviceId"`
+	Since     time.Time `json:"since"`
+}
+
+// LogsUnsubscribe stops a service's output stream. Brain -> helper.
+type LogsUnsubscribe struct {
+	ServiceID string `json:"serviceId"`
+}
+
+// LogLines carries new output lines. Helper -> brain.
+type LogLines struct {
+	ServiceID string    `json:"serviceId"`
+	Lines     []LogLine `json:"lines"`
+}
+
+// LogLine is one line a container wrote.
+type LogLine struct {
+	At        time.Time `json:"at"`
+	Stream    string    `json:"stream"` // stdout or stderr
+	Text      string    `json:"text"`
+	Container string    `json:"container"`
+}
+
+// TunnelOpen asks the helper to connect a stream to a database's port. Brain -> helper.
+type TunnelOpen struct {
+	StreamID  uint32 `json:"streamId"`
+	ServiceID string `json:"serviceId"`
+	Port      int    `json:"port"`
+}
+
+// TunnelClose ends a stream. Either side.
+type TunnelClose struct {
+	StreamID uint32 `json:"streamId"`
+	Reason   string `json:"reason,omitempty"`
+}
+
+// Update asks the helper to install another version of itself. Brain -> helper.
+type Update struct {
+	Version string `json:"version"`
+	URL     string `json:"url"`
+	SHA256  string `json:"sha256"`
+}
+
+// UpdateResult reports how an update went. Helper -> brain.
+type UpdateResult struct {
+	Version string `json:"version"`
+	OK      bool   `json:"ok"`
+	Message string `json:"message,omitempty"`
+}
+
+// ErrShortFrame means a binary frame is too short to hold a stream id.
+var ErrShortFrame = errors.New("proto: binary frame shorter than its stream id")
+
+// EncodeFrame builds a binary WebSocket frame for tunnel bytes: the stream id
+// as 4 big-endian bytes, then the payload.
+func EncodeFrame(id uint32, p []byte) []byte {
+	b := make([]byte, 4+len(p))
+	binary.BigEndian.PutUint32(b, id)
+	copy(b[4:], p)
+	return b
+}
+
+// DecodeFrame splits a binary frame into its stream id and payload. The
+// payload shares b's memory.
+func DecodeFrame(b []byte) (uint32, []byte, error) {
+	if len(b) < 4 {
+		return 0, nil, ErrShortFrame
+	}
+	return binary.BigEndian.Uint32(b), b[4:], nil
+}

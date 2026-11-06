@@ -1,0 +1,91 @@
+// Tests for the Phase 2 messages: desired state, jobs, logs, the tunnel and
+// helper updates, and the binary frames that carry tunnel bytes.
+package proto_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+func TestEnvelope_RoundTripsEveryNewType(t *testing.T) {
+	at := time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
+	svc := proto.DesiredService{
+		ID: "svc1", Name: "booking-api", Image: "ghcr.io/org/app:v2", Command: []string{"node", "server.js"},
+		Env:     map[string]string{"PORT": "3000"},
+		Files:   []proto.File{{Path: "/run/secrets/key", Content: []byte("k"), Mode: 0o400}},
+		Volumes: []proto.Mount{{Volume: "ss-vol-1", Path: "/data"}},
+		Ports:   []proto.PublishedPort{{Host: 2222, Container: 22, Proto: "tcp"}},
+		Network: "ss-env-abc", Aliases: []string{"booking-api"}, Replicas: 2, CPU: 0.5, MemoryBytes: 512 << 20,
+		Health:    proto.HealthCheck{Kind: "http", Path: "/health", Port: 3000, Timeout: 5 * time.Minute},
+		StopGrace: 30 * time.Second, Labels: map[string]string{"stackstead.managed": "true"},
+		OneCopyAtATime: true, Schedule: "0 3 * * *",
+	}
+	roundTrip(t, proto.TypeDesired, proto.Desired{
+		Revision: 7,
+		Networks: []proto.Network{{Name: "ss-env-abc", Labels: map[string]string{"stackstead.managed": "true"}}},
+		Volumes:  []proto.Volume{{Name: "ss-vol-1"}},
+		Services: []proto.DesiredService{svc},
+		Proxy: proto.ProxyConfig{
+			Routes: []proto.Route{{Hosts: []string{"a.example.com"}, Upstreams: []string{"ss-1-2-1:3000"}, ForceHTTPS: true, WWWRedirect: true,
+				BasicAuth: &proto.BasicAuth{Username: "u", PasswordHash: "$2a$..."}, PathPrefix: "/api"}},
+			Certs:             []proto.CertBundle{{Hosts: []string{"*.apps.example.com"}, CertPEM: []byte("c"), KeyPEM: []byte("k")}},
+			DashboardUpstream: "127.0.0.1:8080",
+		},
+		KeepImages: []string{"ghcr.io/org/app:v1"},
+	})
+	roundTrip(t, proto.TypeActual, proto.Actual{
+		Revision: 7, ProxyOK: true, CaddyVersion: "v2.11.7",
+		Services: []proto.ActualService{{ID: "svc1", Containers: []proto.ContainerState{{
+			Name: "ss-1-2-1", Image: "ghcr.io/org/app:v2", State: "running", Health: "healthy", StartedAt: at,
+			Restarts: 1, CPUPercent: 3.5, MemoryBytes: 1 << 20, ListensOn: []int{3000}}}}},
+		Certs: []proto.CertState{{Host: "a.example.com", Issuer: "Let's Encrypt", NotAfter: at, LastError: ""}},
+	})
+	roundTrip(t, proto.TypeJob, proto.Job{ID: "j1", Kind: proto.JobRelease, Service: svc,
+		Auth: &proto.RegistryAuth{Server: "ghcr.io", Username: "me", Password: "tok"}, Old: []string{"ss-1-1-1"}, Timeout: time.Minute})
+	roundTrip(t, proto.TypeJobResult, proto.JobResult{ID: "j1", OK: false, Step: "health", Message: "m", Detail: "d", Output: "o", Containers: []string{"c"}})
+	roundTrip(t, proto.TypeJobRun, proto.JobRun{ServiceID: "svc1", StartedAt: at, FinishedAt: at.Add(time.Second), ExitCode: 2, Output: "out"})
+	roundTrip(t, proto.TypeLogsSubscribe, proto.LogsSubscribe{ServiceID: "svc1", Since: at})
+	roundTrip(t, proto.TypeLogsUnsubscribe, proto.LogsUnsubscribe{ServiceID: "svc1"})
+	roundTrip(t, proto.TypeLogLines, proto.LogLines{ServiceID: "svc1", Lines: []proto.LogLine{{At: at, Stream: "stderr", Text: "boom", Container: "ss-1-2-1"}}})
+	roundTrip(t, proto.TypeTunnelOpen, proto.TunnelOpen{StreamID: 9, ServiceID: "db1", Port: 5432})
+	roundTrip(t, proto.TypeTunnelClose, proto.TunnelClose{StreamID: 9, Reason: "idle"})
+	roundTrip(t, proto.TypeUpdate, proto.Update{Version: "v0.2.0", URL: "https://c/downloads/agent/linux/amd64", SHA256: "ab"})
+	roundTrip(t, proto.TypeUpdateResult, proto.UpdateResult{Version: "v0.2.0", OK: true, Message: "updated"})
+}
+
+func TestBinaryFrame_StreamIDAndPayload(t *testing.T) {
+	b := proto.EncodeFrame(0x01020304, []byte("SELECT 1"))
+	if !bytes.Equal(b[:4], []byte{1, 2, 3, 4}) {
+		t.Fatalf("stream id is not big-endian first: % x", b[:4])
+	}
+	id, p, err := proto.DecodeFrame(b)
+	if err != nil || id != 0x01020304 || string(p) != "SELECT 1" {
+		t.Fatalf("DecodeFrame = %d %q %v", id, p, err)
+	}
+	if _, _, err := proto.DecodeFrame([]byte{1, 2, 3}); err == nil {
+		t.Fatal("a frame shorter than its stream id must be an error")
+	}
+	if id, p, err := proto.DecodeFrame(proto.EncodeFrame(5, nil)); err != nil || id != 5 || len(p) != 0 {
+		t.Fatalf("empty payload = %d %q %v", id, p, err)
+	}
+}
+
+// A Phase 1 helper sends no protocolLevel, so it reads as level 0 and gets no
+// Phase 2 messages.
+func TestHello_OldHelperHasLevel0(t *testing.T) {
+	var h proto.Hello
+	if err := json.Unmarshal([]byte(`{"agentVersion":"v0.1.0","hostname":"s1"}`), &h); err != nil {
+		t.Fatal(err)
+	}
+	if h.ProtocolLevel != 0 || h.SupportsApps() {
+		t.Fatalf("old hello = level %d, supports apps %v", h.ProtocolLevel, h.SupportsApps())
+	}
+	h.ProtocolLevel = proto.ProtocolLevel
+	if !h.SupportsApps() || proto.ProtocolLevel != 2 {
+		t.Fatalf("level %d does not support apps", proto.ProtocolLevel)
+	}
+}
