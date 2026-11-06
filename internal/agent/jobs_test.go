@@ -1,0 +1,106 @@
+// Tests for deploy steps on the helper: start, health (with the port the app
+// really listens on), release, one-copy services, and the two kinds of stop.
+package agent_test
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+func job(kind proto.JobKind, s proto.DesiredService, old ...string) proto.Job {
+	return proto.Job{ID: "j-" + string(kind), Kind: kind, Service: s, Old: old, Timeout: time.Minute}
+}
+
+func TestJobs_StartNamesCopiesAndHoldsTheService(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	ctx := context.Background()
+	v1 := svc("aaaaaaaa-0000", "web:v1", 2)
+	_ = r.Apply(ctx, desired(1, v1))
+	v2 := svc("aaaaaaaa-0000", "web:v2", 2)
+	res := r.RunJob(ctx, job(proto.JobStart, v2))
+	want := []string{proto.ContainerName(v2, 1), proto.ContainerName(v2, 2)}
+	if !res.OK || !slices.Equal(res.Containers, want) {
+		t.Fatalf("start = %+v, want copies %v", res, want)
+	}
+	// Until the switch, healing leaves both versions running.
+	_ = r.Heal(ctx)
+	if got := f.names(v1.ID); len(got) != 4 {
+		t.Fatalf("during the deploy, copies = %v", got)
+	}
+}
+
+func TestJobs_WrongPortMessageNamesListeningPort(t *testing.T) {
+	f := newFakeDocker()
+	f.healthErr = errors.New("did not answer on port 3000 at / within 5m0s")
+	f.listening = []int{8080}
+	r := newReconciler(t, f, t.TempDir())
+	s := svc("aaaaaaaa-0000", "booking-api:v2", 1)
+	s.Name = "booking-api"
+	s.Health = proto.HealthCheck{Kind: "http", Port: 3000, Path: "/", Timeout: 5 * time.Minute}
+	res := r.RunJob(context.Background(), job(proto.JobHealth, s, proto.ContainerName(s, 1)))
+	want := "booking-api did not answer on port 3000 within 5 min. It listens on 8080: set the port to 8080."
+	if res.OK || res.Message != want {
+		t.Fatalf("health = %+v\nwant message %q", res, want)
+	}
+}
+
+func TestJobs_ReleaseOutputReturned(t *testing.T) {
+	f := newFakeDocker()
+	f.execOut, f.execCode = "Migrating: 2026_11_06_add_email\nSQLSTATE[42701]: column already exists\n", 1
+	r := newReconciler(t, f, t.TempDir())
+	s := svc("aaaaaaaa-0000", "app:v2", 1)
+	s.Command = []string{"php", "artisan", "migrate", "--force"}
+	res := r.RunJob(context.Background(), job(proto.JobRelease, s))
+	if res.OK || !strings.Contains(res.Output, "column already exists") || res.Message != "The release step exited with code 1. Nothing was changed; the current version keeps running." {
+		t.Fatalf("release = %+v", res)
+	}
+}
+
+func TestJobs_OneCopyAtATime(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	ctx := context.Background()
+	v1 := svc("aaaaaaaa-0000", "sqlite-app:v1", 1)
+	v1.OneCopyAtATime = true
+	_ = r.Apply(ctx, desired(1, v1))
+	v2 := v1
+	v2.Image = "sqlite-app:v2"
+	if res := r.RunJob(ctx, job(proto.JobStart, v2)); !res.OK {
+		t.Fatalf("start = %+v", res)
+	}
+	if f.maxRunning[v1.ID] != 1 || !slices.Equal(f.names(v1.ID), []string{proto.ContainerName(v2, 1)}) {
+		t.Fatalf("most at once %d, copies %v", f.maxRunning[v1.ID], f.names(v1.ID))
+	}
+}
+
+func TestJobs_StopCleanupVersusRetire(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	ctx := context.Background()
+	v1 := svc("aaaaaaaa-0000", "web:v1", 1)
+	_ = r.Apply(ctx, desired(1, v1))
+	v2 := svc("aaaaaaaa-0000", "web:v2", 1)
+	started := r.RunJob(ctx, job(proto.JobStart, v2)).Containers
+	// After a failed health check: only the new copies go, the current version stays.
+	if res := r.RunJob(ctx, job(proto.JobStop, v2, started...)); !res.OK {
+		t.Fatalf("cleanup stop = %+v", res)
+	}
+	if got := f.names(v1.ID); !slices.Equal(got, []string{proto.ContainerName(v1, 1)}) {
+		t.Fatalf("after cleanup, copies = %v", got)
+	}
+	// After a switch: every copy of an older version goes, even ones the brain did not list.
+	r.RunJob(ctx, job(proto.JobStart, v2))
+	if res := r.RunJob(ctx, job(proto.JobStop, v2)); !res.OK {
+		t.Fatalf("retire stop = %+v", res)
+	}
+	if got := f.names(v1.ID); !slices.Equal(got, []string{proto.ContainerName(v2, 1)}) {
+		t.Fatalf("after retiring, copies = %v", got)
+	}
+}

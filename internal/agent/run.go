@@ -239,6 +239,20 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 			case proto.TypeBye:
 				readErr <- errBye
 				return
+			case proto.TypeJob:
+				var j proto.Job
+				if json.Unmarshal(env.Body, &j) != nil {
+					continue
+				}
+				go func() {
+					res := proto.JobResult{ID: j.ID, Step: string(j.Kind), Message: "This server cannot run apps: Docker is not available on it. Install Docker, then restart the helper."}
+					if rec != nil {
+						res = rec.RunJob(sctx, j)
+					}
+					if err := send(proto.TypeJobResult, res); err != nil {
+						logf("Could not report a deploy step: %v", err)
+					}
+				}()
 			case proto.TypeDesired:
 				var d proto.Desired
 				if rec == nil || json.Unmarshal(env.Body, &d) != nil {

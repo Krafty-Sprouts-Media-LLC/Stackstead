@@ -207,3 +207,105 @@ func TestProxy_LoadsIntoRealCaddy(t *testing.T) {
 		t.Fatalf("State = %v %q", ok, version)
 	}
 }
+
+// A whole deploy through the real proxy, with requests sent the whole time:
+// start the new copy beside the old one, check it, switch, stop the old one.
+// Not one request may fail.
+func TestJobs_StartHealthSwitchStop_NoDowntime(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("proxy tests run on Linux (use make test-docker)")
+	}
+	ctx := context.Background()
+	d, err := docker.New()
+	if err != nil || d.Ping(ctx) != nil {
+		t.Skip("Docker is not available")
+	}
+	const netName = "ss-test-nodowntime"
+	r, err := NewReconciler(d, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Proxy = &Proxy{Driver: d, Resolve: d.Resolve, Ports: Ports{HTTP: 18081, HTTPS: 18444, Admin: "127.0.0.1:12020"}, Name: "stackstead-proxy-nodowntime", Volume: "stackstead-proxy-nodowntime"}
+	svc := func(version string) proto.DesiredService {
+		return proto.DesiredService{ID: "nodowntime-app", Name: "app", Image: "traefik/whoami:v1.11", Network: netName, Replicas: 1,
+			Env: map[string]string{"VERSION": version}, StopGrace: 2 * time.Second,
+			Health: proto.HealthCheck{Kind: "http", Port: 80, Path: "/", Timeout: time.Minute}}
+	}
+	route := func(s proto.DesiredService) proto.ProxyConfig {
+		return proto.ProxyConfig{Routes: []proto.Route{{Hosts: []string{"app.localhost"}, Upstreams: []string{proto.UpstreamAlias(s) + ":80"}}}}
+	}
+	des := func(rev int64, s proto.DesiredService) proto.Desired {
+		return proto.Desired{Revision: rev, Networks: []proto.Network{{Name: netName}}, Services: []proto.DesiredService{s}, Proxy: route(s)}
+	}
+	t.Cleanup(func() {
+		for _, c := range must(d.List(ctx, "nodowntime-app")) {
+			_ = d.Remove(ctx, c.Name)
+		}
+		_ = d.Remove(ctx, r.Proxy.(*Proxy).name())
+		_ = d.RemoveNetwork(ctx, netName)
+	})
+	v1, v2 := svc("one"), svc("two")
+	if err := d.Pull(ctx, v1.Image, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Apply(ctx, des(1, v1)); err != nil {
+		t.Fatal(err)
+	}
+	get := func() int {
+		req, _ := http.NewRequest(http.MethodGet, "http://127.0.0.1:18081/", nil)
+		req.Host = "app.localhost"
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return 0
+		}
+		_ = res.Body.Close()
+		return res.StatusCode
+	}
+	for i := 0; get() != 200; i++ {
+		if i > 100 {
+			t.Fatal("version one never answered through the proxy")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	stop := make(chan struct{})
+	failures, total := make(chan int, 1), make(chan int, 1)
+	go func() {
+		bad, n := 0, 0
+		for {
+			select {
+			case <-stop:
+				failures <- bad
+				total <- n
+				return
+			default:
+			}
+			if get() != 200 {
+				bad++
+			}
+			n++
+		}
+	}()
+	started := r.RunJob(ctx, proto.Job{ID: "s", Kind: proto.JobStart, Service: v2, Timeout: time.Minute})
+	if !started.OK {
+		t.Fatalf("start = %+v", started)
+	}
+	if res := r.RunJob(ctx, proto.Job{ID: "h", Kind: proto.JobHealth, Service: v2, Old: started.Containers, Timeout: time.Minute}); !res.OK {
+		t.Fatalf("health = %+v", res)
+	}
+	if err := r.Apply(ctx, des(2, v2)); err != nil { // the switch
+		t.Fatal(err)
+	}
+	if res := r.RunJob(ctx, proto.Job{ID: "x", Kind: proto.JobStop, Service: v2, Timeout: time.Minute}); !res.OK {
+		t.Fatalf("stop = %+v", res)
+	}
+	time.Sleep(500 * time.Millisecond)
+	close(stop)
+	if bad, n := <-failures, <-total; bad != 0 || n < 20 {
+		t.Fatalf("%d of %d requests failed during the deploy", bad, n)
+	}
+	if got := must(d.List(ctx, "nodowntime-app")); len(got) != 1 || got[0].Name != proto.ContainerName(v2, 1) {
+		t.Fatalf("copies after the deploy = %+v", got)
+	}
+}
+
+func must[T any](v T, _ error) T { return v }

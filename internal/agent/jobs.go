@@ -1,0 +1,185 @@
+// Deploy steps the control server asks for, one job at a time: pull, release
+// step, start the new copies (holding the service so healing leaves both
+// versions alone until the switch), health checks (saying which port the app
+// really listens on), and stop (either the new copies after a failure, or
+// every older copy after a switch).
+package agent
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// DeployHold is how long a start job keeps healing away from a service's
+// other versions. A deploy switches well within it; if the control server
+// stops mid-deploy, the hold ends and the unfinished copies are removed.
+const DeployHold = 30 * time.Minute
+
+// RunJob carries out one deploy step and reports how it went.
+func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
+	res := proto.JobResult{ID: j.ID, Step: string(j.Kind), OK: true}
+	fail := func(format string, args ...any) proto.JobResult {
+		res.OK, res.Message = false, fmt.Sprintf(format, args...)
+		return res
+	}
+	s := j.Service
+	timeout := j.Timeout
+	if timeout <= 0 {
+		timeout = 5 * time.Minute
+	}
+	switch j.Kind {
+	case proto.JobPull:
+		if err := r.Driver.Pull(ctx, s.Image, j.Auth); err != nil {
+			return fail("%v", err)
+		}
+	case proto.JobRelease:
+		out, code, err := r.Driver.Exec(ctx, s.Image, Prepare(s), s.Command, timeout)
+		res.Output = out
+		if err != nil {
+			return fail("The release step did not finish: %v. Nothing was changed; the current version keeps running.", err)
+		}
+		if code != 0 {
+			return fail("The release step exited with code %d. Nothing was changed; the current version keeps running.", code)
+		}
+	case proto.JobStart:
+		names, err := r.startCopies(ctx, s)
+		res.Containers = names
+		if err != nil {
+			return fail("%s could not start: %v", s.Name, err)
+		}
+	case proto.JobHealth:
+		for _, name := range j.Old {
+			if err := r.Driver.Health(ctx, name, s.Health, s.Health.Timeout); err != nil {
+				return fail("%s", r.healthMessage(ctx, s, name, err))
+			}
+		}
+	case proto.JobSwitch:
+		// The switch is the desired state push; nothing to do here.
+	case proto.JobStop:
+		if left := r.stopCopies(ctx, s, j.Old); len(left) > 0 {
+			return fail("These copies did not stop: %s. The server keeps trying.", strings.Join(left, ", "))
+		}
+	default:
+		return fail("This helper does not know the step %q. Update the helper.", j.Kind)
+	}
+	return res
+}
+
+// startCopies starts the new version's copies next to the old ones (or,
+// for one-copy services, after stopping the old one).
+func (r *Reconciler) startCopies(ctx context.Context, s proto.DesiredService) ([]string, error) {
+	r.Hold(s.ID, DeployHold)
+	if s.Network != "" && s.Network != "host" {
+		if err := r.Driver.EnsureNetwork(ctx, s.Network, s.Labels); err != nil {
+			return nil, err
+		}
+	}
+	for _, m := range s.Volumes {
+		if err := r.Driver.EnsureVolume(ctx, m.Volume, s.Labels); err != nil {
+			return nil, err
+		}
+	}
+	hash := proto.SpecHash(s)
+	list, err := r.Driver.List(ctx, s.ID)
+	if err != nil {
+		return nil, err
+	}
+	running := map[string]bool{}
+	for _, c := range list {
+		h, _, ok := proto.ParseContainerName(c.Name)
+		switch {
+		case ok && h == hash && c.State == "running":
+			running[c.Name] = true
+		case ok && h == hash:
+			_ = r.Driver.Remove(ctx, c.Name) // a stopped copy of this version from an earlier try
+		case s.OneCopyAtATime:
+			// Never two copies: the old one stops first (the UI warned of the short downtime).
+			if c.State == "running" {
+				_ = r.Driver.Stop(ctx, c.Name, s.StopGrace)
+			}
+			_ = r.Driver.Remove(ctx, c.Name)
+		}
+	}
+	var names []string
+	for n := 1; n <= max(want(s), 1); n++ {
+		name := proto.ContainerName(s, n)
+		names = append(names, name)
+		if running[name] {
+			continue
+		}
+		if err := r.start(ctx, s, name); err != nil {
+			return names, err
+		}
+	}
+	return names, nil
+}
+
+// stopCopies stops and removes copies. If old holds copies of s's own
+// version, this is the clean-up after a failed deploy: only those go, and the
+// hold ends. Otherwise it is the end of a switch: old, and every other copy of
+// an older version, go.
+func (r *Reconciler) stopCopies(ctx context.Context, s proto.DesiredService, old []string) []string {
+	hash := proto.SpecHash(s)
+	cleanup := slices.ContainsFunc(old, func(n string) bool { h, _, ok := proto.ParseContainerName(n); return ok && h == hash })
+	targets := slices.Clone(old)
+	list, _ := r.Driver.List(ctx, s.ID)
+	if !cleanup {
+		for _, c := range list {
+			if h, _, ok := proto.ParseContainerName(c.Name); ok && h != hash && !slices.Contains(targets, c.Name) {
+				targets = append(targets, c.Name)
+			}
+		}
+	}
+	for _, name := range targets {
+		_ = r.Driver.Stop(ctx, name, s.StopGrace)
+		_ = r.Driver.Remove(ctx, name)
+	}
+	if cleanup {
+		r.Release(s.ID)
+	}
+	var left []string
+	if after, err := r.Driver.List(ctx, s.ID); err == nil {
+		for _, c := range after {
+			if slices.Contains(targets, c.Name) {
+				left = append(left, c.Name)
+			}
+		}
+	}
+	return left
+}
+
+// healthMessage says plainly why a copy is not healthy, naming the port the
+// app really listens on when it is not the one set.
+func (r *Reconciler) healthMessage(ctx context.Context, s proto.DesiredService, name string, err error) string {
+	hc := s.Health
+	timeout := hc.Timeout
+	if timeout <= 0 {
+		timeout = 5 * time.Minute
+	}
+	if hc.Kind == "http" || hc.Kind == "tcp" {
+		ports, _ := r.Driver.Listening(ctx, name)
+		if len(ports) > 0 && !slices.Contains(ports, hc.Port) {
+			list := make([]string, len(ports))
+			for i, p := range ports {
+				list[i] = strconv.Itoa(p)
+			}
+			return fmt.Sprintf("%s did not answer on port %d within %s. It listens on %s: set the port to %d.",
+				s.Name, hc.Port, pretty(timeout), strings.Join(list, ", "), ports[0])
+		}
+	}
+	return s.Name + " " + strings.TrimPrefix(err.Error(), "the copy ") + "."
+}
+
+// pretty writes 5m0s as "5 min" and 30s as "30 s".
+func pretty(d time.Duration) string {
+	if d >= time.Minute && d%time.Minute == 0 {
+		return strconv.Itoa(int(d/time.Minute)) + " min"
+	}
+	return strconv.Itoa(int(d.Round(time.Second)/time.Second)) + " s"
+}

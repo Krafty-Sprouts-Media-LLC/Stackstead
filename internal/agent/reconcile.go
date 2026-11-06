@@ -43,6 +43,8 @@ type Driver interface {
 	Exec(ctx context.Context, image string, s proto.DesiredService, cmd []string, timeout time.Duration) (string, int, error)
 	RemoveImage(ctx context.Context, image string) error
 	Usage(ctx context.Context, id string) (float64, int64, error)
+	Health(ctx context.Context, id string, hc proto.HealthCheck, timeout time.Duration) error
+	Listening(ctx context.Context, id string) ([]int, error)
 }
 
 // ProxyApplier loads web proxy routes (the Caddy manager, proxy.go).

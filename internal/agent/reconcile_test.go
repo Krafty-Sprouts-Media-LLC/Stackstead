@@ -27,6 +27,8 @@ type fakeDocker struct {
 	execGate   chan struct{}
 	execOut    string
 	execCode   int
+	healthErr  error // returned by every Health call
+	listening  []int
 }
 
 func newFakeDocker() *fakeDocker {
@@ -129,6 +131,15 @@ func (f *fakeDocker) RemoveImage(_ context.Context, image string) error {
 func (f *fakeDocker) Usage(context.Context, string) (float64, int64, error) {
 	return 1.5, 64 << 20, nil
 }
+
+func (f *fakeDocker) Health(_ context.Context, id string, _ proto.HealthCheck, _ time.Duration) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.note("health " + id)
+	return f.healthErr
+}
+
+func (f *fakeDocker) Listening(context.Context, string) ([]int, error) { return f.listening, nil }
 
 func (f *fakeDocker) names(svc string) []string {
 	f.mu.Lock()

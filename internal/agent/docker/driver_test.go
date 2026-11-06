@@ -310,3 +310,64 @@ func TestDriver_UsageAndLogs(t *testing.T) {
 		t.Fatalf("Usage = %d, %v", mem, err)
 	}
 }
+
+// A health path is always requested from the copy itself: text in the path
+// cannot point the request at another host (issue #84).
+func TestDriver_HealthPathCannotChangeHost(t *testing.T) {
+	d, netName, run := setup(t)
+	ctx := context.Background()
+	s := service("svc-hpath-"+run, whoami, netName, run)
+	id, err := d.Start(ctx, s, "ss-test-hpath-"+run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// "@127.0.0.1:9/" would make 127.0.0.1:9 the host if glued onto "http://ip:80".
+	// Nothing listens on port 9, so passing proves the copy itself was asked.
+	if err := d.Health(ctx, id, proto.HealthCheck{Kind: "http", Port: 80, Path: "@127.0.0.1:9/"}, 20*time.Second); err != nil {
+		t.Fatalf("health with a tricky path = %v", err)
+	}
+}
+
+// Upstream lookup trusts Stackstead's own container names, not network
+// aliases a service can copy (issue #85).
+func TestDriver_ResolveIgnoresCopiedAliases(t *testing.T) {
+	d, netName, run := setup(t)
+	ctx := context.Background()
+	real := service("svc-real-"+run, whoami, netName, run)
+	alias := proto.UpstreamAlias(real)
+	real.Aliases = []string{alias} // as the helper starts every copy
+	realID, err := d.Start(ctx, real, alias+"-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _ := client.New(client.FromEnv)
+	defer func() { _ = c.Close() }()
+	in, _ := c.ContainerInspect(ctx, realID, client.ContainerInspectOptions{})
+	realIP := in.Container.NetworkSettings.Networks[netName].IPAddress.String()
+	impostor := service("svc-impostor-"+run, whoami, netName, run)
+	impostor.Aliases = []string{alias} // claims the other service's alias
+	if _, err := d.Start(ctx, impostor, "ss-test-impostor-"+run); err != nil {
+		t.Fatal(err)
+	}
+	ips, err := d.Resolve(ctx, alias)
+	if err != nil || len(ips) != 1 || ips[0] != realIP {
+		t.Fatalf("Resolve = %v %v, want only the real copy %s", ips, err, realIP)
+	}
+}
+
+func TestDriver_ListeningPorts(t *testing.T) {
+	d, netName, run := setup(t)
+	ctx := context.Background()
+	id, err := d.Start(ctx, service("svc-listen-"+run, whoami, netName, run), "ss-test-listen-"+run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ports []int
+	for range 50 {
+		if ports, err = d.Listening(ctx, id); err == nil && slices.Contains(ports, 80) {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatalf("Listening = %v %v, want 80", ports, err)
+}

@@ -16,6 +16,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
+	"os"
 	"path"
 	"slices"
 	"strconv"
@@ -350,9 +352,11 @@ func (d *Driver) RemoveNetwork(ctx context.Context, name string) error {
 	return err
 }
 
-// Resolve returns the addresses of the running copies that answer to a
-// network alias, the way Docker's own DNS would. The web proxy runs on the
-// host network, where that DNS does not reach.
+// Resolve returns the addresses of the running copies of one version (an
+// upstream alias ss-<service>-<version>). It matches the copies' own names,
+// which only Stackstead sets, never network aliases, which a service name can
+// copy (#85). The web proxy runs on the host network, where Docker's DNS does
+// not reach, so it needs this.
 func (d *Driver) Resolve(ctx context.Context, alias string) ([]string, error) {
 	res, err := d.c.ContainerList(ctx, client.ContainerListOptions{Filters: client.Filters{}.Add("label", LabelManaged+"=true")})
 	if err != nil {
@@ -360,12 +364,23 @@ func (d *Driver) Resolve(ctx context.Context, alias string) ([]string, error) {
 	}
 	var out []string
 	for _, s := range res.Items {
+		name := ""
+		if len(s.Names) > 0 {
+			name = strings.TrimPrefix(s.Names[0], "/")
+		}
+		rest, ok := strings.CutPrefix(name, alias+"-")
+		if !ok || strings.Contains(rest, "-") || s.Labels[LabelOneOff] == "true" {
+			continue
+		}
+		if _, _, ok := proto.ParseContainerName(name); !ok {
+			continue
+		}
 		in, err := d.c.ContainerInspect(ctx, s.ID, client.ContainerInspectOptions{})
 		if err != nil || in.Container.NetworkSettings == nil {
 			continue
 		}
 		for _, ep := range in.Container.NetworkSettings.Networks {
-			if ep != nil && ep.IPAddress.IsValid() && (slices.Contains(ep.Aliases, alias) || slices.Contains(ep.DNSNames, alias)) {
+			if ep != nil && ep.IPAddress.IsValid() {
 				out = append(out, ep.IPAddress.String())
 			}
 		}
@@ -555,7 +570,10 @@ func (d *Driver) probe(ctx context.Context, httpc *http.Client, in container.Ins
 			_ = c.Close()
 			return true, ""
 		}
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+hostPort+hcPath(hc), nil)
+		// The URL is built from parts, so nothing in the path can change the host (#84).
+		p, query, _ := strings.Cut(hcPath(hc), "?")
+		u := url.URL{Scheme: "http", Host: hostPort, Path: "/" + strings.TrimPrefix(p, "/"), RawQuery: query}
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 		resp, err := httpc.Do(req)
 		if err != nil {
 			return false, ""
@@ -742,4 +760,46 @@ func (d *Driver) Logs(ctx context.Context, id string, since time.Time, follow bo
 		_ = errR.Close()
 	}()
 	return out, nil
+}
+
+// Listening returns the TCP ports a copy's process listens on, read from the
+// host's /proc for the copy's main process (so it works for any image, with
+// no tools inside it). The helper runs as root on the host, where this works.
+func (d *Driver) Listening(ctx context.Context, id string) ([]int, error) {
+	in, err := d.inspectManaged(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if in.State == nil || in.State.Pid == 0 {
+		return nil, errors.New("the copy is not running")
+	}
+	var ports []int
+	for _, f := range []string{"tcp", "tcp6"} {
+		b, err := os.ReadFile(fmt.Sprintf("/proc/%d/net/%s", in.State.Pid, f))
+		if err != nil {
+			continue
+		}
+		ports = append(ports, listenPorts(string(b))...)
+	}
+	slices.Sort(ports)
+	return slices.Compact(ports), nil
+}
+
+// listenPorts reads the listening ports from a /proc/net/tcp table.
+func listenPorts(table string) []int {
+	var out []int
+	for _, line := range strings.Split(table, "\n")[1:] {
+		f := strings.Fields(line)
+		if len(f) < 4 || f[3] != "0A" { // 0A is LISTEN
+			continue
+		}
+		_, port, ok := strings.Cut(f[1], ":")
+		if !ok {
+			continue
+		}
+		if n, err := strconv.ParseUint(port, 16, 16); err == nil {
+			out = append(out, int(n))
+		}
+	}
+	return out
 }

@@ -56,7 +56,7 @@ var targets = map[string]func() []step{
 func testDocker() []step {
 	wd, _ := os.Getwd()
 	return []step{cmd("docker", "run", "--rm", "--network", "host",
-		"-v", "/var/run/docker.sock:/var/run/docker.sock",
+		"--pid", "host", "-v", "/var/run/docker.sock:/var/run/docker.sock",
 		"-v", wd+":/src", "-w", "/src",
 		"-v", "stackstead-gomod:/go/pkg/mod", "-v", "stackstead-gocache:/root/.cache/go-build",
 		"golang:1.27", "go", "test", "-count=1", envOr("PKGS", "./internal/agent/..."))}

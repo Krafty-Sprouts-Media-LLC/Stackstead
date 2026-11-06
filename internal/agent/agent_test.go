@@ -471,6 +471,19 @@ func TestRun_AppliesDesiredAndReportsActual(t *testing.T) {
 	if got := f.names(web.ID); len(got) != 1 {
 		t.Fatalf("copies = %v", got)
 	}
+	// A deploy step sent through the hub comes back as a job result.
+	if err := b.hub.Send(context.Background(), id, proto.TypeJob, proto.Job{ID: "j1", Kind: proto.JobPull, Service: web, Timeout: time.Minute}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "job result", 3*time.Second, func() bool {
+		for _, raw := range b.received(proto.TypeJobResult) {
+			var r proto.JobResult
+			if json.Unmarshal(raw, &r) == nil && r.ID == "j1" && r.OK {
+				return true
+			}
+		}
+		return false
+	})
 	if err := b.hub.Send(context.Background(), uuid.New(), proto.TypeDesired, desired(2)); !errors.Is(err, fleet.ErrNotConnected) {
 		t.Fatalf("Send to an unknown server = %v, want ErrNotConnected", err)
 	}
