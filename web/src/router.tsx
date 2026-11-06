@@ -225,7 +225,7 @@ const activityRoute = createRoute({
 	},
 })
 
-const SETTINGS_TABS = new Set<string>(['members', 'people', 'two-step', 'workspaces'])
+const SETTINGS_TABS = new Set<string>(['members', 'control', 'people', 'two-step', 'workspaces'])
 
 const settingsRoute = createRoute({
 	getParentRoute: () => wsRoute,

@@ -6,13 +6,14 @@ import { useMe } from '@/auth/session'
 import { PageHeader, Tag } from '@/components/kit'
 import { cn } from '@/lib/utils'
 import { useCurrentWorkspace } from '@/workspace'
+import { ControlSettings } from './ControlSettings'
 import { MembersSettings } from './MembersSettings'
 import { PeopleSettings } from './PeopleSettings'
 import { TwoStepSettings } from './TwoStepSettings'
 import { WorkspacesSettings } from './WorkspacesSettings'
 
 /** A settings section key. */
-export type SettingsTab = 'members' | 'people' | 'two-step' | 'workspaces'
+export type SettingsTab = 'members' | 'control' | 'people' | 'two-step' | 'workspaces'
 
 type Item = { key: SettingsTab; label: string; instance?: boolean }
 
@@ -22,6 +23,7 @@ function groups(instanceAdmin: boolean): [string, Item[]][] {
 		g.push([
 			'Platform',
 			[
+				{ key: 'control', label: 'Control server', instance: true },
 				{ key: 'people', label: 'People', instance: true },
 				{ key: 'workspaces', label: 'Workspaces', instance: true },
 			],
@@ -77,6 +79,7 @@ export function SettingsPage({ tab }: { tab?: SettingsTab }) {
 				<div className="min-w-0">
 					<h2 className="mb-3 text-lg font-semibold">{current.label}</h2>
 					{current.key === 'members' && <MembersSettings />}
+					{current.key === 'control' && <ControlSettings />}
 					{current.key === 'people' && <PeopleSettings />}
 					{current.key === 'workspaces' && <WorkspacesSettings />}
 					{current.key === 'two-step' && <TwoStepSettings />}
