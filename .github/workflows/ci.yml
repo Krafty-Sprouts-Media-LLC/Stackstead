@@ -46,7 +46,9 @@ jobs:
       - uses: golangci/golangci-lint-action@v9
         with:
           version: latest
-      - run: go test -race ./...
+      # -p 1: the helper tests heal Docker, which removes every Stackstead container
+      # it does not expect, including other packages' test containers.
+      - run: go test -race -p 1 ./...
   install-script:
     runs-on: ubuntu-latest
     steps:

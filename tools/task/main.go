@@ -59,7 +59,7 @@ func testDocker() []step {
 		"--pid", "host", "-v", "/var/run/docker.sock:/var/run/docker.sock",
 		"-v", wd+":/src", "-w", "/src",
 		"-v", "stackstead-gomod:/go/pkg/mod", "-v", "stackstead-gocache:/root/.cache/go-build",
-		"golang:1.27", "go", "test", "-count=1", envOr("PKGS", "./internal/agent/..."))}
+		"golang:1.27", "go", "test", "-p", "1", "-count=1", envOr("PKGS", "./internal/agent/..."))}
 }
 
 // releaseAgents cross-compiles the helper for every Linux architecture the
