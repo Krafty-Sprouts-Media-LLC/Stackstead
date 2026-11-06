@@ -46,6 +46,20 @@ var targets = map[string]func() []step{
 		return []step{cmd("npm", "--prefix", site, "ci"), cmd("npm", "--prefix", site, "run", "build")}
 	},
 	"release-agents": releaseAgents,
+	"test-docker":    testDocker,
+}
+
+// testDocker runs the helper's Docker integration tests inside a Linux
+// container on the host network, so they can reach containers at their
+// addresses even on Docker Desktop. PKGS picks the packages (default: the
+// helper's). The Go module and build caches are kept in Docker volumes.
+func testDocker() []step {
+	wd, _ := os.Getwd()
+	return []step{cmd("docker", "run", "--rm", "--network", "host",
+		"-v", "/var/run/docker.sock:/var/run/docker.sock",
+		"-v", wd+":/src", "-w", "/src",
+		"-v", "stackstead-gomod:/go/pkg/mod", "-v", "stackstead-gocache:/root/.cache/go-build",
+		"golang:1.27", "go", "test", "-count=1", envOr("PKGS", "./internal/agent/..."))}
 }
 
 // releaseAgents cross-compiles the helper for every Linux architecture the

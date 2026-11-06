@@ -85,9 +85,9 @@ func TestInstallScript_OffersSwapOnSmallServers(t *testing.T) {
 		for _, want := range []string{
 			"--no-swap",
 			"swapon --show",
-			"8388608",       // 8 GiB in KiB: servers this size or larger are left alone
-			"4096",          // the swap file is capped at 4 GiB
-			"+ 5120",        // and needs 5 GiB of free disk beyond its own size
+			"8388608", // 8 GiB in KiB: servers this size or larger are left alone
+			"4096",    // the swap file is capped at 4 GiB
+			"+ 5120",  // and needs 5 GiB of free disk beyond its own size
 			"/swapfile none swap sw 0 0",
 			"vm.swappiness=10",
 			"swap file: small servers without swap stop apps when memory runs out.",
