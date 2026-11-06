@@ -6,7 +6,7 @@ Stackstead is proprietary software of Krafty Sprouts Media LLC (see `LICENSE`). 
 
 In short:
 1. Every piece of work has a GitHub issue with one status label (`status: planned`, `in progress`, `done`, `deferred` or `blocked`) and a type label.
-2. Work happens on the current phase branch. A finished task has passing tests and lint (`make test`, `make lint`, `make web-check`, `make docs`), and its commit closes its issue.
+2. Work happens on the current phase branch. A finished task has passing tests and lint (`make test`, `make lint`, `make web-check`, `make docs`) and is committed; pushes happen in batches.
 3. Findings that do not block the task at hand are logged as issues, not fixed in passing.
 4. Security problems are never reported in public; see `SECURITY.md`.
 
