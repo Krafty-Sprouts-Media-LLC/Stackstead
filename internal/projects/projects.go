@@ -1,0 +1,138 @@
+// Package projects stores projects and their environments, and decides who
+// may see which project. A member can be limited to assigned projects; every
+// query and action on project-owned data goes through Can, so a project the
+// person may not see is "not found", exactly like one in another workspace.
+package projects
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+)
+
+// ErrNotFound means no such project, environment or service that this person
+// may see in this workspace.
+var ErrNotFound = errors.New("not found")
+
+// Project groups the environments of one product.
+type Project struct {
+	ID          uuid.UUID
+	WorkspaceID uuid.UUID
+	Name        string
+	CreatedAt   time.Time
+}
+
+// Environment is one copy of a project (production, staging) on one server.
+type Environment struct {
+	ID          uuid.UUID
+	WorkspaceID uuid.UUID
+	ProjectID   uuid.UUID
+	Name        string
+	ServerID    uuid.UUID
+	CreatedAt   time.Time
+}
+
+// Visible returns the projects a person may see: all of them (all is true),
+// or only ids. Owners, admins and system actors always see all; so does a
+// member with no assigned projects.
+func Visible(ctx context.Context, q db.Querier, a actions.Actor, wsID uuid.UUID) (all bool, ids []uuid.UUID, err error) {
+	if a.Role.AtLeast(tenancy.RoleAdmin) || a.Kind == actions.ActorSystem || a.UserID == uuid.Nil {
+		return true, nil, nil
+	}
+	rows, err := q.Query(ctx, `select project_id from member_projects where workspace_id = $1 and user_id = $2`, wsID, a.UserID)
+	if err != nil {
+		return false, nil, err
+	}
+	ids, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return false, nil, err
+	}
+	return len(ids) == 0, ids, nil
+}
+
+// Can returns ErrNotFound unless the project exists in the workspace and the
+// person may see it.
+func Can(ctx context.Context, q db.Querier, a actions.Actor, wsID, projectID uuid.UUID) error {
+	_, err := Get(ctx, q, a, wsID, projectID)
+	return err
+}
+
+func scanProject(r pgx.Row) (Project, error) {
+	var p Project
+	err := r.Scan(&p.ID, &p.WorkspaceID, &p.Name, &p.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Project{}, ErrNotFound
+	}
+	return p, err
+}
+
+// Get returns one project the person may see.
+func Get(ctx context.Context, q db.Querier, a actions.Actor, wsID, id uuid.UUID) (Project, error) {
+	p, err := scanProject(q.QueryRow(ctx, `select id, workspace_id, name, created_at from projects where workspace_id = $1 and id = $2`, wsID, id))
+	if err != nil {
+		return Project{}, err
+	}
+	all, ids, err := Visible(ctx, q, a, wsID)
+	if err != nil {
+		return Project{}, err
+	}
+	if !all && !slices.Contains(ids, id) {
+		return Project{}, ErrNotFound
+	}
+	return p, nil
+}
+
+// List returns the projects the person may see, by name.
+func List(ctx context.Context, q db.Querier, a actions.Actor, wsID uuid.UUID) ([]Project, error) {
+	all, ids, err := Visible(ctx, q, a, wsID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.Query(ctx, `select id, workspace_id, name, created_at from projects
+		where workspace_id = $1 and ($2 or id = any($3)) order by lower(name)`, wsID, all, ids)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Project, error) { return scanProject(r) })
+}
+
+const envCols = `id, workspace_id, project_id, name, server_id, created_at`
+
+func scanEnv(r pgx.Row) (Environment, error) {
+	var e Environment
+	err := r.Scan(&e.ID, &e.WorkspaceID, &e.ProjectID, &e.Name, &e.ServerID, &e.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Environment{}, ErrNotFound
+	}
+	return e, err
+}
+
+// GetEnvironment returns one environment in a project the person may see.
+func GetEnvironment(ctx context.Context, q db.Querier, a actions.Actor, wsID, id uuid.UUID) (Environment, error) {
+	e, err := scanEnv(q.QueryRow(ctx, `select `+envCols+` from environments where workspace_id = $1 and id = $2`, wsID, id))
+	if err != nil {
+		return Environment{}, err
+	}
+	if err := Can(ctx, q, a, wsID, e.ProjectID); err != nil {
+		return Environment{}, err
+	}
+	return e, nil
+}
+
+// Environments returns a project's environments, by name. The caller has
+// already checked the project.
+func Environments(ctx context.Context, q db.Querier, wsID, projectID uuid.UUID) ([]Environment, error) {
+	rows, err := q.Query(ctx, `select `+envCols+` from environments where workspace_id = $1 and project_id = $2 order by lower(name)`, wsID, projectID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Environment, error) { return scanEnv(r) })
+}

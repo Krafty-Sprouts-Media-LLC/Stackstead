@@ -1,0 +1,305 @@
+// Service actions: create, rename and delete apps; deploy groups and their
+// release step; required variables.
+package services
+
+import (
+	"context"
+	"encoding/json"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+)
+
+// serviceName: names become network names (other services reach a service by
+// its name) and parts of addresses.
+var serviceName = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$`)
+
+// CheckName lowercases a name and refuses names that cannot be network
+// names, and names starting with ss-, which Stackstead uses for its own
+// copies (issue #85).
+func CheckName(s string) (string, error) {
+	name := strings.ToLower(strings.TrimSpace(s))
+	switch {
+	case name == "":
+		return "", actions.Invalid("Give the service a name, for example web or booking-api.")
+	case strings.HasPrefix(strings.ToLower(name), "ss-"):
+		return "", actions.Invalid("Service names cannot start with ss-: Stackstead uses those for its own copies.")
+	case !serviceName.MatchString(name):
+		return "", actions.Invalid("Use lowercase letters, digits and dashes for the service name (for example booking-api), starting with a letter, at most 40 characters.")
+	}
+	return name, nil
+}
+
+func checkImage(s string) (string, error) {
+	img := strings.TrimSpace(s)
+	if img == "" || strings.ContainsAny(img, " \t\n") || strings.Contains(img, "@") && !strings.Contains(img, "@sha256:") {
+		return "", actions.Invalid("Give the image without spaces, for example ghcr.io/your-org/app or nginx.")
+	}
+	return img, nil
+}
+
+func nameFree(ctx context.Context, tx pgx.Tx, envID uuid.UUID, name string, except uuid.UUID) error {
+	var taken bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from services where environment_id = $1 and lower(name) = lower($2) and id <> $3)`, envID, name, except).Scan(&taken); err != nil {
+		return err
+	}
+	if taken {
+		return actions.Invalid("This environment already has a service called " + strings.ToLower(name) + ". Choose another name.")
+	}
+	return nil
+}
+
+func saveSettings(ctx context.Context, tx pgx.Tx, wsID, id uuid.UUID, s Settings) error {
+	b, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `update services set settings = $3 where workspace_id = $1 and id = $2`, wsID, id, b)
+	return err
+}
+
+// RegisterActions adds the service and deploy group actions to reg.
+func RegisterActions(reg *actions.Registry) {
+	reg.Register(actions.Definition{
+		Name: "service.create", Risk: actions.RiskLow, MinRole: tenancy.RoleDeveloper,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				EnvironmentID uuid.UUID
+				Kind          string
+				Name          string
+				Image         string
+				Tag           string
+				Settings      json.RawMessage
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			env, err := projects.GetEnvironment(ctx, tx, c.Actor, c.WorkspaceID, in.EnvironmentID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if in.Kind != "" && in.Kind != KindApp {
+				return actions.Result{}, actions.Invalid("Create databases from Databases, New database.")
+			}
+			name, err := CheckName(in.Name)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			image, err := checkImage(in.Image)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			tag := strings.TrimSpace(in.Tag)
+			if tag == "" {
+				tag = "latest"
+			}
+			settings, err := ParseSettings(in.Settings)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if err := nameFree(ctx, tx, env.ID, name, uuid.Nil); err != nil {
+				return actions.Result{}, err
+			}
+			id := uuid.Must(uuid.NewV7())
+			b, _ := json.Marshal(settings)
+			if _, err := tx.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings) values ($1, $2, $3, 'app', $4, $5, $6, $7)`,
+				id, c.WorkspaceID, env.ID, name, image, tag, b); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{
+				Output:   map[string]any{"id": id, "name": name},
+				Activity: activity.Entry{Summary: "Added app " + name + " (" + image + ":" + tag + ") to " + env.Name + ". It starts with the first deploy.", TargetKind: "service", TargetID: id.String()},
+			}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "service.rename", Risk: actions.RiskLow, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				ServiceID uuid.UUID
+				Name      string
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			s, err := Get(ctx, tx, c.Actor, c.WorkspaceID, in.ServiceID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			name, err := CheckName(in.Name)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if err := nameFree(ctx, tx, s.EnvironmentID, name, s.ID); err != nil {
+				return actions.Result{}, err
+			}
+			if _, err := tx.Exec(ctx, `update services set name = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, s.ID, name); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{
+				Output: map[string]any{"ok": true},
+				Activity: activity.Entry{Summary: "Renamed " + s.Name + " to " + name + ". Other services reach it by the new name after its next deploy.",
+					TargetKind: "service", TargetID: s.ID.String()},
+			}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "service.delete", Risk: actions.RiskHigh, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct{ ServiceID uuid.UUID }
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			s, err := Get(ctx, tx, c.Actor, c.WorkspaceID, in.ServiceID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if _, err := tx.Exec(ctx, `delete from services where workspace_id = $1 and id = $2`, c.WorkspaceID, s.ID); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{
+				Output:   map[string]any{"ok": true},
+				Activity: activity.Entry{Summary: "Deleted " + s.Name + ". Its copies stop on the server; its volumes are kept.", TargetKind: "service", TargetID: s.ID.String()},
+			}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "service.set_required_vars", Risk: actions.RiskLow, MinRole: tenancy.RoleDeveloper,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				ServiceID  uuid.UUID
+				Names      []string
+				EnvExample string
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			s, err := Get(ctx, tx, c.Actor, c.WorkspaceID, in.ServiceID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			names := append(slices.Clone(in.Names), VarsFromEnvExample(in.EnvExample)...)
+			slices.Sort(names)
+			s.Settings.RequiredVars = slices.Compact(names)
+			if err := s.Settings.Check(); err != nil {
+				return actions.Result{}, err
+			}
+			if err := saveSettings(ctx, tx, c.WorkspaceID, s.ID, s.Settings); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{
+				Output: map[string]any{"requiredVars": s.Settings.RequiredVars},
+				Activity: activity.Entry{Summary: "Set the variables " + s.Name + " needs: " + strings.Join(s.Settings.RequiredVars, ", "),
+					TargetKind: "service", TargetID: s.ID.String()},
+			}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "group.create", Risk: actions.RiskLow, MinRole: tenancy.RoleDeveloper,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				EnvironmentID uuid.UUID
+				Name          string
+				ImageRepo     string
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			env, err := projects.GetEnvironment(ctx, tx, c.Actor, c.WorkspaceID, in.EnvironmentID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			name, err := CheckName(in.Name)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			var taken bool
+			if err := tx.QueryRow(ctx, `select exists (select 1 from deploy_groups where environment_id = $1 and lower(name) = lower($2))`, env.ID, name).Scan(&taken); err != nil {
+				return actions.Result{}, err
+			}
+			if taken {
+				return actions.Result{}, actions.Invalid("This environment already has a deploy group called " + name + ".")
+			}
+			id := uuid.Must(uuid.NewV7())
+			if _, err := tx.Exec(ctx, `insert into deploy_groups (id, workspace_id, environment_id, name, image_repo) values ($1, $2, $3, $4, $5)`,
+				id, c.WorkspaceID, env.ID, name, strings.TrimSpace(in.ImageRepo)); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{
+				Output:   map[string]any{"id": id, "name": name},
+				Activity: activity.Entry{Summary: "Created deploy group " + name + " in " + env.Name, TargetKind: "group", TargetID: id.String()},
+			}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "group.set_release", Risk: actions.RiskMedium, MinRole: tenancy.RoleDeveloper,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				GroupID uuid.UUID
+				Command []string
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			g, err := GetGroup(ctx, tx, c.Actor, c.WorkspaceID, in.GroupID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			var cmd any
+			summary := "Removed the release step of " + g.Name
+			if len(in.Command) > 0 {
+				cmd = in.Command
+				summary = "Set the release step of " + g.Name + " to: " + strings.Join(in.Command, " ")
+			}
+			if _, err := tx.Exec(ctx, `update deploy_groups set release_command = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, g.ID, cmd); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{Output: map[string]any{"ok": true}, Activity: activity.Entry{Summary: summary, TargetKind: "group", TargetID: g.ID.String()}}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "service.set_group", Risk: actions.RiskLow, MinRole: tenancy.RoleDeveloper,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				ServiceID uuid.UUID
+				GroupID   *uuid.UUID
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			s, err := Get(ctx, tx, c.Actor, c.WorkspaceID, in.ServiceID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			summary := s.Name + " no longer deploys with a group"
+			if in.GroupID != nil {
+				g, err := GetGroup(ctx, tx, c.Actor, c.WorkspaceID, *in.GroupID)
+				if err != nil {
+					return actions.Result{}, err
+				}
+				if g.EnvironmentID != s.EnvironmentID {
+					return actions.Result{}, actions.Invalid("A service can only join a deploy group in its own environment.")
+				}
+				summary = s.Name + " now deploys with group " + g.Name
+			}
+			if _, err := tx.Exec(ctx, `update services set group_id = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, s.ID, in.GroupID); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{Output: map[string]any{"ok": true}, Activity: activity.Entry{Summary: summary, TargetKind: "service", TargetID: s.ID.String()}}, nil
+		},
+	})
+}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 )
@@ -56,7 +57,8 @@ func toAPIError(err error) *Error {
 	case isServerInvalid(err):
 		msg, _ := servers.IsInvalid(err)
 		return invalid(msg)
-	case errors.Is(err, tenancy.ErrNotFound), errors.Is(err, tenancy.ErrNotMember), errors.Is(err, servers.ErrNotFound):
+	case errors.Is(err, tenancy.ErrNotFound), errors.Is(err, tenancy.ErrNotMember), errors.Is(err, servers.ErrNotFound),
+		errors.Is(err, projects.ErrNotFound):
 		return errNotFound
 	case errors.Is(err, actions.ErrForbidden):
 		return errForbidden

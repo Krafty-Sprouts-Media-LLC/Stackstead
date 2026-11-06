@@ -1,0 +1,286 @@
+// Service settings: how an app runs (command, port, health check, copies,
+// limits, graceful stop, volumes, published ports, schedule), with the
+// defaults and limits the design pins, checked before anything is saved so
+// nothing unsafe reaches a server.
+package services
+
+import (
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/robfig/cron/v3"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+)
+
+// Limits and defaults (design section 9).
+const (
+	DefaultStopGrace     = 30 * time.Second
+	MaxStopGrace         = 60 * time.Minute
+	DefaultHealthTimeout = 5 * time.Minute
+	MaxHealthTimeout     = 60 * time.Minute
+	MaxReplicas          = 20
+)
+
+// Duration is a time.Duration written as "30s" or "5m" in JSON. A plain
+// number is read as seconds.
+type Duration struct{ time.Duration }
+
+// MarshalJSON writes the duration as text.
+func (d Duration) MarshalJSON() ([]byte, error) { return json.Marshal(d.String()) }
+
+// UnmarshalJSON reads "30s" or a number of seconds.
+func (d *Duration) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err == nil {
+		v, err := time.ParseDuration(s)
+		if err != nil {
+			return fmt.Errorf("%q is not a duration (use 30s, 5m or 1h)", s)
+		}
+		d.Duration = v
+		return nil
+	}
+	var secs float64
+	if err := json.Unmarshal(b, &secs); err != nil {
+		return err
+	}
+	d.Duration = time.Duration(secs * float64(time.Second))
+	return nil
+}
+
+// Health says how a new copy shows it is ready.
+type Health struct {
+	Kind    string   `json:"kind"` // http, tcp, exec, image or stays-up
+	Path    string   `json:"path,omitempty"`
+	Port    int      `json:"port,omitempty"`
+	Command []string `json:"command,omitempty"`
+	Timeout Duration `json:"timeout"`
+}
+
+// Volume keeps data at a path across deploys.
+type Volume struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+// Port is a raw port published on the server.
+type Port struct {
+	Host      int    `json:"host"`
+	Container int    `json:"container"`
+	Proto     string `json:"proto,omitempty"`
+}
+
+// Settings is how one app runs.
+type Settings struct {
+	Command        []string `json:"command,omitempty"`
+	Port           int      `json:"port,omitempty"`
+	Health         Health   `json:"health"`
+	Replicas       int      `json:"replicas"`
+	CPU            float64  `json:"cpu,omitempty"`
+	MemoryBytes    int64    `json:"memoryBytes,omitempty"`
+	StopGrace      Duration `json:"stopGrace"`
+	OneCopyAtATime bool     `json:"oneCopyAtATime,omitempty"`
+	Volumes        []Volume `json:"volumes,omitempty"`
+	Ports          []Port   `json:"ports,omitempty"`
+	Schedule       string   `json:"schedule,omitempty"` // 5-field cron
+	RequiredVars   []string `json:"requiredVars,omitempty"`
+	// Database holds a database's own settings (Phase 2 Task 16).
+	Database json.RawMessage `json:"database,omitempty"`
+}
+
+// Defaults are the settings of a new app before anything is chosen.
+func Defaults() Settings {
+	return Settings{Replicas: 1, StopGrace: Duration{DefaultStopGrace}, Health: Health{Kind: "stays-up", Timeout: Duration{DefaultHealthTimeout}}}
+}
+
+// ParseSettings reads settings JSON over the defaults and checks them.
+func ParseSettings(raw json.RawMessage) (Settings, error) {
+	s := Defaults()
+	if len(raw) > 0 && string(raw) != "null" {
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return Settings{}, actions.Invalid("Some settings are not in the expected format: " + err.Error())
+		}
+	}
+	return s, s.Check()
+}
+
+var (
+	varName    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	volumeName = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,62}$`)
+)
+
+func validPort(p int) bool { return p >= 1 && p <= 65535 }
+
+// Check refuses settings that cannot run, or that are unsafe to send to a
+// server, with a message saying what to change. It also fills in values that
+// follow from others (the health check port from the app's port).
+func (s *Settings) Check() error {
+	if s.Port != 0 && !validPort(s.Port) {
+		return actions.Invalid("The port must be between 1 and 65535.")
+	}
+	h := &s.Health
+	if h.Kind == "" {
+		h.Kind = "stays-up"
+	}
+	switch h.Kind {
+	case "http", "tcp":
+		if h.Port == 0 {
+			h.Port = s.Port
+		}
+		if h.Port == 0 {
+			return actions.Invalid("Set the port the health check uses (the port your app listens on).")
+		}
+		if !validPort(h.Port) {
+			return actions.Invalid("The health check port must be between 1 and 65535.")
+		}
+		if h.Kind == "http" {
+			if h.Path == "" {
+				h.Path = "/"
+			}
+			if !strings.HasPrefix(h.Path, "/") || strings.ContainsFunc(h.Path, func(r rune) bool { return r <= ' ' || r == 0x7f }) {
+				return actions.Invalid("The health check path must start with / (for example /health) and contain no spaces.")
+			}
+		}
+	case "exec":
+		if len(h.Command) == 0 {
+			return actions.Invalid("Give the command the health check runs inside the app, for example pg_isready.")
+		}
+	case "image", "stays-up":
+	default:
+		return actions.Invalid("The health check must be http, tcp, exec, image or stays-up.")
+	}
+	if h.Timeout.Duration == 0 {
+		h.Timeout.Duration = DefaultHealthTimeout
+	}
+	if h.Timeout.Duration < 0 || h.Timeout.Duration > MaxHealthTimeout {
+		return actions.Invalid("The health check can wait at most 60 minutes.")
+	}
+	if s.Replicas < 0 || s.Replicas > MaxReplicas {
+		return actions.Invalid(fmt.Sprintf("Copies must be between 0 and %d.", MaxReplicas))
+	}
+	if s.StopGrace.Duration == 0 {
+		s.StopGrace.Duration = DefaultStopGrace
+	}
+	if s.StopGrace.Duration < 0 || s.StopGrace.Duration > MaxStopGrace {
+		return actions.Invalid("The graceful stop can be at most 60 minutes.")
+	}
+	if s.CPU < 0 || s.CPU > 256 {
+		return actions.Invalid("The CPU limit must be between 0 (no limit) and 256 cores.")
+	}
+	if s.MemoryBytes != 0 && s.MemoryBytes < 6<<20 {
+		return actions.Invalid("The memory limit must be at least 6 MB, or 0 for no limit.")
+	}
+	for i := range s.Volumes {
+		v := &s.Volumes[i]
+		if !volumeName.MatchString(v.Name) {
+			return actions.Invalid("Volume names use lowercase letters, digits, dots, dashes and underscores.")
+		}
+		if !strings.HasPrefix(v.Path, "/") {
+			return actions.Invalid("A volume's path inside the app must start with /, for example /var/www/uploads.")
+		}
+	}
+	for i := range s.Ports {
+		p := &s.Ports[i]
+		if !validPort(p.Host) || !validPort(p.Container) {
+			return actions.Invalid("Published ports must be between 1 and 65535.")
+		}
+		if p.Proto == "" {
+			p.Proto = "tcp"
+		}
+		if p.Proto != "tcp" && p.Proto != "udp" {
+			return actions.Invalid("A published port is tcp or udp.")
+		}
+	}
+	if s.Schedule != "" {
+		c, err := ParseSchedule(s.Schedule)
+		if err != nil {
+			return err
+		}
+		s.Schedule = c
+	}
+	for _, n := range s.RequiredVars {
+		if !varName.MatchString(n) {
+			return actions.Invalid(n + " is not a variable name. Use letters, digits and underscores, starting with a letter or underscore.")
+		}
+	}
+	return nil
+}
+
+var (
+	everyN    = regexp.MustCompile(`^every (\d+) (minute|minutes|hour|hours)$`)
+	everyDay  = regexp.MustCompile(`^every day at (\d{1,2}):(\d{2})$`)
+	everyWeek = regexp.MustCompile(`^every (monday|tuesday|wednesday|thursday|friday|saturday|sunday) at (\d{1,2}):(\d{2})$`)
+	weekdays  = []string{"sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"}
+)
+
+func errSchedule() error {
+	return actions.Invalid("Use cron (for example 0 3 * * *) or a form like 'every day at 03:00', 'every 15 minutes', 'every hour' or 'every monday at 09:00'.")
+}
+
+// ParseSchedule accepts standard 5-field cron, or plain forms such as "every
+// 15 minutes", "every hour", "every day at 03:00" and "every monday at
+// 09:15" (in the server's time zone), and returns cron.
+func ParseSchedule(in string) (string, error) {
+	s := strings.Join(strings.Fields(strings.ToLower(in)), " ")
+	if len(strings.Fields(s)) == 5 {
+		if _, err := cron.ParseStandard(s); err == nil {
+			return s, nil
+		}
+	}
+	clock := func(hh, mm string) (int, int, bool) {
+		h, _ := strconv.Atoi(hh)
+		m, _ := strconv.Atoi(mm)
+		return h, m, h < 24 && m < 60
+	}
+	switch {
+	case s == "every minute":
+		return "* * * * *", nil
+	case s == "every hour":
+		return "0 * * * *", nil
+	case everyN.MatchString(s):
+		g := everyN.FindStringSubmatch(s)
+		n, _ := strconv.Atoi(g[1])
+		if strings.HasPrefix(g[2], "minute") && n >= 1 && n <= 59 {
+			return fmt.Sprintf("*/%d * * * *", n), nil
+		}
+		if strings.HasPrefix(g[2], "hour") && n >= 1 && n <= 23 {
+			return fmt.Sprintf("0 */%d * * *", n), nil
+		}
+	case everyDay.MatchString(s):
+		g := everyDay.FindStringSubmatch(s)
+		if h, m, ok := clock(g[1], g[2]); ok {
+			return fmt.Sprintf("%d %d * * *", m, h), nil
+		}
+	case everyWeek.MatchString(s):
+		g := everyWeek.FindStringSubmatch(s)
+		if h, m, ok := clock(g[2], g[3]); ok {
+			return fmt.Sprintf("%d %d * * %d", m, h, slices.Index(weekdays, g[1])), nil
+		}
+	}
+	return "", errSchedule()
+}
+
+// VarsFromEnvExample reads the variable names from a .env.example file. The
+// values in it are ignored.
+func VarsFromEnvExample(text string) []string {
+	var out []string
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		line = strings.TrimPrefix(line, "export ")
+		name, _, _ := strings.Cut(line, "=")
+		name = strings.TrimSpace(name)
+		if varName.MatchString(name) {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}

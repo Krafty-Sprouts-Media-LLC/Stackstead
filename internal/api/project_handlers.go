@@ -1,0 +1,124 @@
+// Handlers for projects, environments, services and deploy groups. Reads show
+// only projects the person may see; changes go through the actions.
+package api
+
+import (
+	"encoding/json"
+	"maps"
+	"net/http"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+)
+
+func (s *server) mountProjects(h func(string, http.HandlerFunc)) {
+	ws := func(fn http.HandlerFunc) http.HandlerFunc { return s.requireSession(false, s.requireWorkspace(fn)) }
+	act := func(name string, status int, path map[string]string) http.HandlerFunc {
+		return ws(func(w http.ResponseWriter, r *http.Request) { s.runWithPath(w, r, name, status, path) })
+	}
+	h("GET /api/v1/workspaces/{ws}/projects", ws(s.listProjects))
+	h("POST /api/v1/workspaces/{ws}/projects", act("project.create", 201, nil))
+	h("PATCH /api/v1/workspaces/{ws}/projects/{id}", act("project.rename", 200, map[string]string{"id": "projectId"}))
+	h("DELETE /api/v1/workspaces/{ws}/projects/{id}", act("project.delete", 200, map[string]string{"id": "projectId"}))
+	h("POST /api/v1/workspaces/{ws}/projects/{id}/environments", act("environment.create", 201, map[string]string{"id": "projectId"}))
+	h("POST /api/v1/workspaces/{ws}/environments/{id}/services", act("service.create", 201, map[string]string{"id": "environmentId"}))
+	h("POST /api/v1/workspaces/{ws}/environments/{id}/groups", act("group.create", 201, map[string]string{"id": "environmentId"}))
+	h("GET /api/v1/workspaces/{ws}/services/{id}", ws(s.getService))
+	h("PATCH /api/v1/workspaces/{ws}/services/{id}", act("service.rename", 200, map[string]string{"id": "serviceId"}))
+	h("DELETE /api/v1/workspaces/{ws}/services/{id}", act("service.delete", 200, map[string]string{"id": "serviceId"}))
+	h("PUT /api/v1/workspaces/{ws}/services/{id}/group", act("service.set_group", 200, map[string]string{"id": "serviceId"}))
+	h("PUT /api/v1/workspaces/{ws}/services/{id}/required-vars", act("service.set_required_vars", 200, map[string]string{"id": "serviceId"}))
+	h("PUT /api/v1/workspaces/{ws}/groups/{id}/release", act("group.set_release", 200, map[string]string{"id": "groupId"}))
+	h("PUT /api/v1/workspaces/{ws}/members/{id}/projects", act("member.set_projects", 200, map[string]string{"id": "userId"}))
+}
+
+// runWithPath runs an action whose input is the JSON body plus ids from the
+// path (path value name -> input field).
+func (s *server) runWithPath(w http.ResponseWriter, r *http.Request, name string, status int, path map[string]string) {
+	in := map[string]any{}
+	if err := decode(r, &in); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	for pv, field := range path {
+		id, err := uuid.Parse(r.PathValue(pv))
+		if err != nil {
+			WriteError(w, errNotFound, s.Logf)
+			return
+		}
+		in[field] = id
+	}
+	raw, _ := json.Marshal(in)
+	out, err := s.Actions.Execute(r.Context(), name, callFor(r, raw))
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, status, out)
+}
+
+func serviceSummary(x services.Service) map[string]any {
+	return map[string]any{"id": x.ID, "name": x.Name, "kind": x.Kind, "status": x.Status, "image": x.Image, "tag": x.Tag, "groupId": x.GroupID}
+}
+
+func (s *server) listProjects(w http.ResponseWriter, r *http.Request) {
+	ctx, ws, actor := r.Context(), workspaceFrom(r), actorFrom(r)
+	list, err := projects.List(ctx, s.Pool, actor, ws)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	serverNames := map[uuid.UUID]string{}
+	rows, err := s.Pool.Query(ctx, `select id, name from servers where workspace_id = $1`, ws)
+	if err == nil {
+		for rows.Next() {
+			var id uuid.UUID
+			var n string
+			if rows.Scan(&id, &n) == nil {
+				serverNames[id] = n
+			}
+		}
+		rows.Close()
+	}
+	items := make([]map[string]any, 0, len(list))
+	for _, p := range list {
+		envs, err := projects.Environments(ctx, s.Pool, ws, p.ID)
+		if err != nil {
+			WriteError(w, err, s.Logf)
+			return
+		}
+		envItems := make([]map[string]any, 0, len(envs))
+		for _, e := range envs {
+			svcs, err := services.InEnvironment(ctx, s.Pool, ws, e.ID)
+			if err != nil {
+				WriteError(w, err, s.Logf)
+				return
+			}
+			svcItems := make([]map[string]any, 0, len(svcs))
+			for _, x := range svcs {
+				svcItems = append(svcItems, serviceSummary(x))
+			}
+			envItems = append(envItems, map[string]any{"id": e.ID, "name": e.Name, "serverId": e.ServerID, "serverName": serverNames[e.ServerID], "services": svcItems})
+		}
+		items = append(items, map[string]any{"id": p.ID, "name": p.Name, "createdAt": p.CreatedAt, "environments": envItems})
+	}
+	writeJSON(w, 200, map[string]any{"projects": items})
+}
+
+func (s *server) getService(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	x, err := services.Get(r.Context(), s.Pool, actorFrom(r), workspaceFrom(r), id)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	out := serviceSummary(x)
+	maps.Copy(out, map[string]any{"environmentId": x.EnvironmentID, "projectId": x.ProjectID, "settings": x.Settings, "liveSettings": x.LiveSettings, "createdAt": x.CreatedAt})
+	writeJSON(w, 200, out)
+}

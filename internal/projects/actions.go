@@ -1,0 +1,238 @@
+// Project actions: create, rename and delete projects, add environments, and
+// limit members to projects.
+package projects
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+)
+
+// envName: environment names appear in addresses (booking-api-staging.<ip>.sslip.io).
+var envName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,29}$`)
+
+func projectName(s string) (string, error) {
+	name := strings.TrimSpace(s)
+	switch {
+	case name == "":
+		return "", actions.Invalid("Give the project a name, for example Booking or Company website.")
+	case len(name) > 60:
+		return "", actions.Invalid("Keep the project name under 60 characters.")
+	}
+	return name, nil
+}
+
+func nameTaken(ctx context.Context, tx pgx.Tx, wsID uuid.UUID, name string, except uuid.UUID) (bool, error) {
+	var taken bool
+	err := tx.QueryRow(ctx, `select exists (select 1 from projects where workspace_id = $1 and lower(name) = lower($2) and id <> $3)`, wsID, name, except).Scan(&taken)
+	return taken, err
+}
+
+// RegisterActions adds the project actions to reg.
+func RegisterActions(reg *actions.Registry) {
+	reg.Register(actions.Definition{
+		Name: "project.create", Risk: actions.RiskLow, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct{ Name string }
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			name, err := projectName(in.Name)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if taken, err := nameTaken(ctx, tx, c.WorkspaceID, name, uuid.Nil); err != nil || taken {
+				if err == nil {
+					err = actions.Invalid("This workspace already has a project called " + name + ". Choose another name.")
+				}
+				return actions.Result{}, err
+			}
+			id := uuid.Must(uuid.NewV7())
+			if _, err := tx.Exec(ctx, `insert into projects (id, workspace_id, name) values ($1, $2, $3)`, id, c.WorkspaceID, name); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{
+				Output:   map[string]any{"id": id, "name": name},
+				Activity: activity.Entry{Summary: "Created project " + name, TargetKind: "project", TargetID: id.String()},
+			}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "project.rename", Risk: actions.RiskLow, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				ProjectID uuid.UUID
+				Name      string
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			p, err := Get(ctx, tx, c.Actor, c.WorkspaceID, in.ProjectID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			name, err := projectName(in.Name)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if taken, err := nameTaken(ctx, tx, c.WorkspaceID, name, p.ID); err != nil || taken {
+				if err == nil {
+					err = actions.Invalid("This workspace already has a project called " + name + ". Choose another name.")
+				}
+				return actions.Result{}, err
+			}
+			if _, err := tx.Exec(ctx, `update projects set name = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, p.ID, name); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{
+				Output:   map[string]any{"ok": true},
+				Activity: activity.Entry{Summary: "Renamed project " + p.Name + " to " + name, TargetKind: "project", TargetID: p.ID.String()},
+			}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "project.delete", Risk: actions.RiskHigh, MinRole: tenancy.RoleOwner,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct{ ProjectID uuid.UUID }
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			p, err := Get(ctx, tx, c.Actor, c.WorkspaceID, in.ProjectID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			var n int
+			if err := tx.QueryRow(ctx, `select count(*) from services s join environments e on e.id = s.environment_id
+				where e.workspace_id = $1 and e.project_id = $2`, c.WorkspaceID, p.ID).Scan(&n); err != nil {
+				return actions.Result{}, err
+			}
+			if n > 0 {
+				noun := "services"
+				if n == 1 {
+					noun = "service"
+				}
+				return actions.Result{}, actions.Invalid(fmt.Sprintf("This project still has %d %s. Delete them first.", n, noun))
+			}
+			if _, err := tx.Exec(ctx, `delete from projects where workspace_id = $1 and id = $2`, c.WorkspaceID, p.ID); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{
+				Output:   map[string]any{"ok": true},
+				Activity: activity.Entry{Summary: "Deleted project " + p.Name, TargetKind: "project", TargetID: p.ID.String()},
+			}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "environment.create", Risk: actions.RiskLow, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				ProjectID uuid.UUID
+				Name      string
+				ServerID  uuid.UUID
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			p, err := Get(ctx, tx, c.Actor, c.WorkspaceID, in.ProjectID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			name := strings.TrimSpace(in.Name)
+			if !envName.MatchString(name) {
+				return actions.Result{}, actions.Invalid("Use lowercase letters, digits and dashes for the environment name, starting with a letter, for example production or staging.")
+			}
+			if in.ServerID == uuid.Nil {
+				return actions.Result{}, actions.Invalid("Choose the server this environment runs on. Each environment runs on one server.")
+			}
+			var serverName string
+			err = tx.QueryRow(ctx, `select name from servers where workspace_id = $1 and id = $2 and removed_at is null`, c.WorkspaceID, in.ServerID).Scan(&serverName)
+			if err == pgx.ErrNoRows {
+				return actions.Result{}, ErrNotFound
+			}
+			if err != nil {
+				return actions.Result{}, err
+			}
+			var taken bool
+			if err := tx.QueryRow(ctx, `select exists (select 1 from environments where project_id = $1 and lower(name) = lower($2))`, p.ID, name).Scan(&taken); err != nil {
+				return actions.Result{}, err
+			}
+			if taken {
+				return actions.Result{}, actions.Invalid(p.Name + " already has an environment called " + name + ".")
+			}
+			id := uuid.Must(uuid.NewV7())
+			if _, err := tx.Exec(ctx, `insert into environments (id, workspace_id, project_id, name, server_id) values ($1, $2, $3, $4, $5)`,
+				id, c.WorkspaceID, p.ID, name, in.ServerID); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{
+				Output:   map[string]any{"id": id, "name": name},
+				Activity: activity.Entry{Summary: "Added environment " + name + " to " + p.Name + ", on server " + serverName, TargetKind: "environment", TargetID: id.String()},
+			}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "member.set_projects", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				UserID     uuid.UUID
+				ProjectIDs []uuid.UUID
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			var role tenancy.Role
+			var email string
+			err := tx.QueryRow(ctx, `select m.role, u.email from memberships m join users u on u.id = m.user_id
+				where m.workspace_id = $1 and m.user_id = $2`, c.WorkspaceID, in.UserID).Scan(&role, &email)
+			if err == pgx.ErrNoRows {
+				return actions.Result{}, ErrNotFound
+			}
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if role.AtLeast(tenancy.RoleAdmin) && len(in.ProjectIDs) > 0 {
+				return actions.Result{}, actions.Invalid("Owners and admins always see every project. Change their role to developer or viewer first.")
+			}
+			var names []string
+			for _, id := range in.ProjectIDs {
+				var name string
+				if err := tx.QueryRow(ctx, `select name from projects where workspace_id = $1 and id = $2`, c.WorkspaceID, id).Scan(&name); err != nil {
+					if err == pgx.ErrNoRows {
+						return actions.Result{}, ErrNotFound
+					}
+					return actions.Result{}, err
+				}
+				names = append(names, name)
+			}
+			if _, err := tx.Exec(ctx, `delete from member_projects where workspace_id = $1 and user_id = $2`, c.WorkspaceID, in.UserID); err != nil {
+				return actions.Result{}, err
+			}
+			for _, id := range in.ProjectIDs {
+				if _, err := tx.Exec(ctx, `insert into member_projects (workspace_id, user_id, project_id) values ($1, $2, $3) on conflict do nothing`,
+					c.WorkspaceID, in.UserID, id); err != nil {
+					return actions.Result{}, err
+				}
+			}
+			summary := email + " can now see every project"
+			if len(names) > 0 {
+				summary = email + " can now see only: " + strings.Join(names, ", ")
+			}
+			return actions.Result{
+				Output:   map[string]any{"ok": true},
+				Activity: activity.Entry{Summary: summary, TargetKind: "member", TargetID: in.UserID.String()},
+			}, nil
+		},
+	})
+}

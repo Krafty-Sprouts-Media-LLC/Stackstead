@@ -12,7 +12,9 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/control"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -80,6 +82,8 @@ func NewRouter(d Deps) *http.ServeMux {
 	registerTenancyActions(d.Actions, d.Store, publicURL)
 	registerMemberActions(d.Actions, d.Store)
 	registerPeopleActions(d.Actions, d.Store, publicURL)
+	projects.RegisterActions(d.Actions)
+	services.RegisterActions(d.Actions)
 
 	mux := http.NewServeMux()
 	h := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, s.jsonOnly(fn)) }
@@ -100,6 +104,7 @@ func NewRouter(d Deps) *http.ServeMux {
 	h("GET /api/v1/workspaces/{ws}/activity", s.requireSession(false, s.requireWorkspace(s.listActivity)))
 	s.mountMembers(h)
 	s.mountPeople(h)
+	s.mountProjects(h)
 	if d.Servers != nil {
 		s.mountServers(h)
 	}

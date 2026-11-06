@@ -1,0 +1,147 @@
+// Package services stores apps and databases, the deploy groups that move
+// several services to one version together, and the actions that create and
+// change them. Every read checks project access (internal/projects).
+package services
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+)
+
+// Service kinds.
+const (
+	KindApp      = "app"
+	KindDatabase = "database"
+)
+
+// Service is one app or database in an environment.
+type Service struct {
+	ID            uuid.UUID
+	WorkspaceID   uuid.UUID
+	EnvironmentID uuid.UUID
+	ProjectID     uuid.UUID
+	Kind          string
+	Name          string
+	GroupID       *uuid.UUID
+	Image         string
+	Tag           string
+	Settings      Settings  // what the next deploy uses
+	LiveSettings  *Settings // what runs now; nil before the first deploy
+	Status        string
+	CreatedAt     time.Time
+}
+
+// Group is services that deploy together, at one version.
+type Group struct {
+	ID             uuid.UUID
+	WorkspaceID    uuid.UUID
+	EnvironmentID  uuid.UUID
+	Name           string
+	ImageRepo      string
+	ReleaseCommand []string
+	WatchPattern   string
+	WatchEvery     time.Duration
+	CreatedAt      time.Time
+}
+
+const cols = `s.id, s.workspace_id, s.environment_id, e.project_id, s.kind, s.name, s.group_id, s.image, s.tag, s.settings, s.live_settings, s.status, s.created_at`
+
+func scan(r pgx.Row) (Service, error) {
+	var s Service
+	var settings []byte
+	var live []byte
+	err := r.Scan(&s.ID, &s.WorkspaceID, &s.EnvironmentID, &s.ProjectID, &s.Kind, &s.Name, &s.GroupID, &s.Image, &s.Tag, &settings, &live, &s.Status, &s.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Service{}, projects.ErrNotFound
+	}
+	if err != nil {
+		return Service{}, err
+	}
+	s.Settings = Defaults()
+	if err := json.Unmarshal(settings, &s.Settings); err != nil {
+		return Service{}, err
+	}
+	if live != nil {
+		ls := Defaults()
+		if err := json.Unmarshal(live, &ls); err != nil {
+			return Service{}, err
+		}
+		s.LiveSettings = &ls
+	}
+	return s, nil
+}
+
+// Get returns one service in a project the person may see.
+func Get(ctx context.Context, q db.Querier, a actions.Actor, wsID, id uuid.UUID) (Service, error) {
+	s, err := scan(q.QueryRow(ctx, `select `+cols+` from services s join environments e on e.id = s.environment_id
+		where s.workspace_id = $1 and s.id = $2`, wsID, id))
+	if err != nil {
+		return Service{}, err
+	}
+	if err := projects.Can(ctx, q, a, wsID, s.ProjectID); err != nil {
+		return Service{}, err
+	}
+	return s, nil
+}
+
+// InEnvironment returns an environment's services, by name. The caller has
+// already checked the environment.
+func InEnvironment(ctx context.Context, q db.Querier, wsID, envID uuid.UUID) ([]Service, error) {
+	rows, err := q.Query(ctx, `select `+cols+` from services s join environments e on e.id = s.environment_id
+		where s.workspace_id = $1 and s.environment_id = $2 order by lower(s.name)`, wsID, envID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Service, error) { return scan(r) })
+}
+
+// InGroup returns a deploy group's services, by name.
+func InGroup(ctx context.Context, q db.Querier, wsID, groupID uuid.UUID) ([]Service, error) {
+	rows, err := q.Query(ctx, `select `+cols+` from services s join environments e on e.id = s.environment_id
+		where s.workspace_id = $1 and s.group_id = $2 order by lower(s.name)`, wsID, groupID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Service, error) { return scan(r) })
+}
+
+const groupCols = `id, workspace_id, environment_id, name, image_repo, coalesce(release_command, '{}'), coalesce(watch_pattern, ''), watch_every, created_at`
+
+func scanGroup(r pgx.Row) (Group, error) {
+	var g Group
+	err := r.Scan(&g.ID, &g.WorkspaceID, &g.EnvironmentID, &g.Name, &g.ImageRepo, &g.ReleaseCommand, &g.WatchPattern, &g.WatchEvery, &g.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Group{}, projects.ErrNotFound
+	}
+	return g, err
+}
+
+// GetGroup returns one deploy group in a project the person may see.
+func GetGroup(ctx context.Context, q db.Querier, a actions.Actor, wsID, id uuid.UUID) (Group, error) {
+	g, err := scanGroup(q.QueryRow(ctx, `select `+groupCols+` from deploy_groups where workspace_id = $1 and id = $2`, wsID, id))
+	if err != nil {
+		return Group{}, err
+	}
+	if _, err := projects.GetEnvironment(ctx, q, a, wsID, g.EnvironmentID); err != nil {
+		return Group{}, err
+	}
+	return g, nil
+}
+
+// Groups returns an environment's deploy groups, by name.
+func Groups(ctx context.Context, q db.Querier, wsID, envID uuid.UUID) ([]Group, error) {
+	rows, err := q.Query(ctx, `select `+groupCols+` from deploy_groups where workspace_id = $1 and environment_id = $2 order by lower(name)`, wsID, envID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Group, error) { return scanGroup(r) })
+}
