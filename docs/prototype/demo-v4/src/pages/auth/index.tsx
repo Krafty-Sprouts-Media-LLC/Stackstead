@@ -64,7 +64,7 @@ export function SetupPage() {
 			title="Set up Stackstead"
 			desc="You are the first person here. Create the admin account and your first workspace."
 			states={states}
-			footer="This link works once. If you lose it, run the install command on the control server again: it prints the link at the end."
+			footer="This link works once. If you lose it, print it again on the control server: sudo sh -c 'set -a; . /etc/stackstead/brain.env; stackstead-brain setup-link'"
 		>
 			<form
 				onSubmit={(e) => {

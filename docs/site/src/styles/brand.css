@@ -1,0 +1,12 @@
+/* Stackstead's cobalt accent (the dashboard's cobalt-* scale), so the docs
+   match the product. Starlight reads these custom properties. */
+:root {
+	--sl-color-accent-low: #121a45;
+	--sl-color-accent: #4a6aeb;
+	--sl-color-accent-high: #bccdff;
+}
+:root[data-theme='light'] {
+	--sl-color-accent-low: #dbe5ff;
+	--sl-color-accent: #3753d4;
+	--sl-color-accent-high: #1c2966;
+}

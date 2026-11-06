@@ -36,7 +36,7 @@ func TestControlScript_PrintsSetupLinkAndSupportedOSCheck(t *testing.T) {
 		"LINK=$(run_brain setup-link)",
 		"Your control server is ready.",
 		"Open this link to create your account (it works once):",
-		"Later you can switch to your own domain in Instance, Control server.",
+		"Later you can switch to your own domain in Settings, Control server.",
 		"port 80 seems blocked",
 	} {
 		if !strings.Contains(s, want) {

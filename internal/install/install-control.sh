@@ -214,5 +214,5 @@ fi
 echo
 echo "Helpers on other servers connect on port 7443: keep it open too."
 if [ -z "$DOMAIN" ]; then
-	echo "Later you can switch to your own domain in Instance, Control server."
+	echo "Later you can switch to your own domain in Settings, Control server."
 fi

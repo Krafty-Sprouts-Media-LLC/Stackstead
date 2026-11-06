@@ -18,6 +18,9 @@
 /bin/
 /dist/
 web/node_modules/
+docs/site/node_modules/
+docs/site/dist/
+docs/site/.astro/
 web/dist/*
 !web/dist/.keep
 *.test

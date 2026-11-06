@@ -40,7 +40,11 @@ var targets = map[string]func() []step{
 			cmd("npm", "--prefix", "web", "test"),
 		}
 	},
-	"dev-db":         func() []step { return []step{cmd("docker", "compose", "-f", "deploy/dev/compose.yml", "up", "-d")} },
+	"dev-db": func() []step { return []step{cmd("docker", "compose", "-f", "deploy/dev/compose.yml", "up", "-d")} },
+	"docs": func() []step {
+		site := filepath.Join("docs", "site")
+		return []step{cmd("npm", "--prefix", site, "ci"), cmd("npm", "--prefix", site, "run", "build")}
+	},
 	"release-agents": releaseAgents,
 	"release":        release,
 }

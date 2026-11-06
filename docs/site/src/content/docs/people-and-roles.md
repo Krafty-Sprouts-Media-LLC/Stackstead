@@ -1,0 +1,78 @@
+---
+title: People and roles
+description: Invite people to a workspace, choose what each can do, and help someone who is locked out.
+---
+
+**What you will do:** invite people to a workspace with a role that decides what they can see and do, change roles later, and, as an instance admin, help someone who lost their password or phone.
+
+## Workspaces, members and instance admins
+
+- A **workspace** has its own servers, members and settings. Nobody sees across workspaces.
+- A **member** belongs to a workspace with one **role**. The same person can be in several workspaces with different roles.
+- An **instance admin** manages the installation itself: every account, the workspaces, and the control server. Being an instance admin gives no access to a workspace's apps; that still needs a role in the workspace. The person who installs Stackstead is the first instance admin.
+
+## Roles
+
+| Role | Can |
+|---|---|
+| Owner | Everything, including removing servers and deleting the workspace. |
+| Admin | Everything except removing owners, removing servers and deleting the workspace. |
+| Developer | Deploy and change apps, read logs, use app terminals. No access to people, servers or integrations. |
+| Viewer | See status, charts, uptime and backups. Cannot change anything, and cannot read logs or secret values. |
+
+Only owners can grant or remove the owner role, and a workspace always keeps at least one owner.
+
+## Invite people
+
+You need to be an owner or admin.
+
+1. Open **Settings, Members & roles** and choose **Invite**.
+2. Enter one or more email addresses, separated by commas.
+3. Choose a role. Each role shows what it can do. Admins are not offered the owner role.
+4. Choose **Create invite link**.
+
+**What you should see:** one link per person. Stackstead does not send email yet, so send each person their link yourself. A link works once, for 7 days, and is not shown again: links are stored scrambled. The invite is listed under **Pending invites** until it is used; **Revoke** stops it working.
+
+When someone opens their link:
+
+- **New to Stackstead:** they choose a password and are in.
+- **Already has an account:** they sign in, and come straight back to join with one click.
+- **Signed in as someone else:** they are asked to sign out first.
+
+## Change a role, remove someone, or leave
+
+In **Settings, Members & roles**:
+
+- **Role:** pick a new one in the person's row. It applies straight away.
+- **Remove from workspace:** in the row's menu. They lose access to this workspace; their account stays, and what they changed stays in Activity.
+- **Leave:** at the bottom of the page, type the workspace name to confirm. An owner can invite you again.
+
+The last owner cannot be removed, demoted or leave. Stackstead says: *A workspace needs at least one owner. Make someone else owner first.*
+
+## Two-step sign-in
+
+Two-step sign-in asks for a 6-digit code from an app on your phone after your password. It is for your account, in every workspace.
+
+1. Open **Settings, Two-step sign-in** and choose **Set up**.
+2. Scan the QR code with an app like 1Password, Google Authenticator or Aegis. If you cannot scan it, type the key shown under it.
+3. Type the 6-digit code the app shows. It turns on as soon as the code is right.
+
+## Help someone who is locked out (instance admins)
+
+Open **Settings, People**. It lists every account on the installation with how many workspaces each is in (never which ones), whether two-step sign-in is on, and when they last signed in. In a person's menu:
+
+- **Reset two-step sign-in:** for a lost phone. Their authenticator stops working and they are signed out everywhere; they sign in with their password and can set it up again. Check that it is really them first.
+- **Password link:** for a forgotten password. You get a link to send them; it works once, for one hour, and is shown only once. Setting a password with it signs them out everywhere.
+- **Make instance admin** or **Remove instance admin.** The installation always keeps at least one instance admin.
+
+New workspaces are made in **Settings, Workspaces** with **New workspace**: give it a name and its first owner's email, and you get an invite link for that person.
+
+## If it doesn't work
+
+| What you see | Does it matter | What to do |
+|---|---|---|
+| *This invite link was already used or has expired. Ask whoever invited you for a new one.* | Invite links work once, for 7 days. | An owner or admin revokes it and invites them again. |
+| *This password link was already used or has expired. Ask an instance admin for a new one.* | Password links work once, for one hour. | Create a new one in **Settings, People**. |
+| *Only owners and admins manage members* | Developers and viewers cannot see or change members. | Ask an owner. |
+
+More in [Troubleshooting](/troubleshooting/).

@@ -16,6 +16,10 @@ import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { Loading } from './Loading'
 
+/** Prints the setup link again (the installer's settings must be loaded first). */
+export const SETUP_LINK_COMMAND =
+	"sudo sh -c 'set -a; . /etc/stackstead/brain.env; stackstead-brain setup-link'"
+
 type SetupInput = { token: string; email: string; password: string; workspaceName: string }
 
 /** The setup screen. token comes from the link's ?token=. */
@@ -72,7 +76,14 @@ export function SetupPage({ token }: { token?: string }) {
 		<AuthLayout
 			title={`Set up ${PRODUCT_NAME}`}
 			desc="You are the first person here. Create the admin account and your first workspace."
-			footer="This link works once. If you lose it, run the install command on the control server again: it prints the link at the end."
+			footer={
+				<>
+					This link works once. If you lose it, print it again on the control server:
+					<code className="mt-1 block font-mono text-[11px] break-all text-foreground select-all">
+						{SETUP_LINK_COMMAND}
+					</code>
+				</>
+			}
 		>
 			<form
 				onSubmit={(e) => {

@@ -1,0 +1,21 @@
+// The Stackstead documentation site. Starlight builds static HTML; the links
+// validator fails the build on any broken internal link.
+import starlight from '@astrojs/starlight'
+import { defineConfig } from 'astro/config'
+import starlightLinksValidator from 'starlight-links-validator'
+
+export default defineConfig({
+	integrations: [
+		starlight({
+			title: 'Stackstead',
+			description:
+				'Run apps and databases on your own servers, with backups, monitoring and plain-language explanations.',
+			customCss: ['./src/styles/brand.css'],
+			plugins: [starlightLinksValidator()],
+			sidebar: [
+				{ label: 'Start here', items: ['', 'install-control-server', 'add-a-server', 'people-and-roles'] },
+				{ label: 'Help', items: ['troubleshooting'] },
+			],
+		}),
+	],
+})

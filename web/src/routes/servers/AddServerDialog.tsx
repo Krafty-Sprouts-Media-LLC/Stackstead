@@ -83,8 +83,8 @@ function AddServer({ ws, initialName = '', close }: { ws: string; initialName?: 
 				<div>
 					<p className="text-[13px] font-medium">Run this on {name} as root</p>
 					<Hint>
-						It checks the system, installs Docker if missing and the Stackstead helper, then the server calls
-						in by itself. No ports or SSH passwords are shared.
+						It checks the system and installs the Stackstead helper, then the server calls in by itself. No
+						ports or SSH passwords are shared.
 					</Hint>
 					<div className="relative mt-2">
 						<pre className="overflow-x-auto rounded-md bg-zinc-950 p-3 pr-20 font-mono text-[12px] leading-relaxed break-all whitespace-pre-wrap text-zinc-200">

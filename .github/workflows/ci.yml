@@ -1,4 +1,5 @@
-# Continuous integration. The docs job is added by the task that creates the docs site.
+# Continuous integration: the dashboard, the Go code, the installers, and the
+# docs site (its build fails on broken internal links).
 name: ci
 on:
   push:
@@ -20,6 +21,20 @@ jobs:
       - run: npm run check
       - run: npm run typecheck
       - run: npm test
+      - run: npm run build
+  docs:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: docs/site
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: docs/site/package-lock.json
+      - run: npm ci
       - run: npm run build
   go:
     runs-on: ubuntu-latest
