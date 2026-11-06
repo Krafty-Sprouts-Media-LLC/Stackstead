@@ -138,3 +138,24 @@ func TestDiff_OnlyDifferences(t *testing.T) {
 		t.Fatalf("diff = %+v", d)
 	}
 }
+
+// A Compose file can never make the control server read its own files:
+// include, extends from another file and env_file are refused (issue #107).
+func TestPlan_RefusesFilesOutsideTheImport(t *testing.T) {
+	for name, file := range map[string]string{
+		"env_file":     "services:\n  web:\n    image: nginx\n    env_file: /etc/stackstead/brain.env\n",
+		"include":      "include:\n  - /etc/stackstead/other.yaml\nservices:\n  web:\n    image: nginx\n",
+		"extends file": "services:\n  web:\n    image: nginx\n    extends:\n      file: /etc/passwd\n      service: x\n",
+		"relative up":  "services:\n  web:\n    image: nginx\n    extends:\n      file: ../../secrets.yaml\n      service: x\n",
+	} {
+		_, err := compose.Plan(context.Background(), []byte(file), nil)
+		if err == nil || !strings.Contains(err.Error(), "not supported") {
+			t.Errorf("%s: Plan = %v, want a refusal", name, err)
+		}
+	}
+	// extends within the same file still works.
+	same := "services:\n  base:\n    image: nginx\n  web:\n    extends:\n      service: base\n"
+	if _, err := compose.Plan(context.Background(), []byte(same), nil); err != nil {
+		t.Fatalf("extends in the same file = %v", err)
+	}
+}

@@ -7,6 +7,7 @@ package compose
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/compose-spec/compose-go/v2/loader"
 	"github.com/compose-spec/compose-go/v2/types"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 )
@@ -87,6 +89,9 @@ func splitImage(ref string) (string, string) {
 // Plan reads a Compose file (and the small files it mounts, by name) and
 // works out what importing it would make.
 func Plan(ctx context.Context, file []byte, files map[string][]byte) (ImportPlan, error) {
+	if err := refuseOutsideFiles(file); err != nil {
+		return ImportPlan{}, err
+	}
 	dir, err := os.MkdirTemp("", "stackstead-compose-")
 	if err != nil {
 		return ImportPlan{}, err
@@ -337,4 +342,38 @@ func Diff(before, after ImportPlan) Difference {
 
 func same(a, b PlannedService) bool {
 	return fmt.Sprintf("%v|%v|%+v|%+v", a.Image, a.Tag, a.Settings, a.Vars) == fmt.Sprintf("%v|%v|%+v|%+v", b.Image, b.Tag, b.Settings, b.Vars)
+}
+
+// refuseOutsideFiles reads the file as plain YAML, touching no file, and
+// refuses what would make the Compose loader read other files: include,
+// env_file, and extends from another file (#107). Pasted files are mounted
+// as variables instead.
+func refuseOutsideFiles(file []byte) error {
+	var doc struct {
+		Include  any                       `yaml:"include"`
+		Services map[string]map[string]any `yaml:"services"`
+	}
+	if err := yaml.Unmarshal(file, &doc); err != nil {
+		return fmt.Errorf("this is not a Compose file: %w", err)
+	}
+	if doc.Include != nil {
+		return errors.New("include is not supported: paste one Compose file with all its services")
+	}
+	names := make([]string, 0, len(doc.Services))
+	for n := range doc.Services {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		svc := doc.Services[n]
+		if _, ok := svc["env_file"]; ok {
+			return fmt.Errorf("%s: env_file is not supported; set those variables in Stackstead after the import", n)
+		}
+		if ext, ok := svc["extends"].(map[string]any); ok {
+			if _, fromFile := ext["file"]; fromFile {
+				return fmt.Errorf("%s: extends from another file is not supported; paste one Compose file with all its services", n)
+			}
+		}
+	}
+	return nil
 }
