@@ -13,6 +13,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/control"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
@@ -108,6 +109,7 @@ func NewRouter(d Deps) *http.ServeMux {
 		deploys.RegisterActions(d.Actions, d.Box)
 		integrations.RegisterActions(d.Actions, d.Box, integrations.Options{})
 		databases.RegisterActions(d.Actions, d.Box)
+		compose.RegisterActions(d.Actions, d.Box)
 	}
 
 	mux := http.NewServeMux()
@@ -135,6 +137,7 @@ func NewRouter(d Deps) *http.ServeMux {
 		s.mountVariables(h)
 		s.mountStaged(h)
 		s.mountIntegrations(h)
+		s.mountCompose(h)
 	}
 	if d.Engine != nil {
 		domains.RegisterActions(d.Actions, &domains.Deps{Box: d.Box, Certs: d.Certs, Push: func(ctx context.Context, server uuid.UUID) {

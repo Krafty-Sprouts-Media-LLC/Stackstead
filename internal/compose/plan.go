@@ -1,0 +1,340 @@
+// Package compose imports a Compose file once, as ordinary services: images,
+// commands, variables, volumes, ports, health checks, copies and graceful
+// stop periods. Phase 2 takes ready images only. Anything it cannot carry
+// over is listed in plain words, never dropped silently, and the report never
+// contains a variable's value.
+package compose
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/compose-spec/compose-go/v2/loader"
+	"github.com/compose-spec/compose-go/v2/types"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+)
+
+// Report levels.
+const (
+	Info        = "info"
+	Warn        = "warn"
+	Unsupported = "unsupported"
+)
+
+// ReportLine says what happened to part of the file.
+type ReportLine struct {
+	Level string `json:"level"`
+	Text  string `json:"text"`
+}
+
+// PlannedVar is a variable a service gets. Value is never shown in reports.
+type PlannedVar struct {
+	Name   string `json:"name"`
+	Value  string `json:"-"`
+	Secret bool   `json:"secret"`
+	AsFile string `json:"asFile,omitempty"`
+}
+
+// PlannedService is one app the import makes.
+type PlannedService struct {
+	Name      string            `json:"name"`
+	Image     string            `json:"image"`
+	Tag       string            `json:"tag"`
+	Settings  services.Settings `json:"settings"`
+	Vars      []PlannedVar      `json:"variables"`
+	DependsOn []string          `json:"dependsOn,omitempty"`
+}
+
+// PlannedDatabase is a database image that can become a managed database.
+type PlannedDatabase struct {
+	Name    string `json:"name"`
+	Engine  string `json:"engine"`
+	Version string `json:"version"`
+}
+
+// ImportPlan is what an import would make.
+type ImportPlan struct {
+	Services  []PlannedService  `json:"services"`
+	Databases []PlannedDatabase `json:"databases"` // offered; also listed as services until chosen
+	Report    []ReportLine      `json:"report"`
+}
+
+func (p *ImportPlan) note(level, format string, args ...any) {
+	p.Report = append(p.Report, ReportLine{Level: level, Text: fmt.Sprintf(format, args...)})
+}
+
+var (
+	refRE    = regexp.MustCompile(`\$\{?([A-Za-z_][A-Za-z0-9_]*)`)
+	secretRE = regexp.MustCompile(`(?i)(PASS|SECRET|TOKEN|KEY|PRIVATE|CREDENTIAL)`)
+)
+
+// splitImage splits "ghcr.io/org/app:v2" into image and tag (latest when none).
+func splitImage(ref string) (string, string) {
+	if i := strings.LastIndex(ref, ":"); i > strings.LastIndex(ref, "/") {
+		return ref[:i], ref[i+1:]
+	}
+	return ref, "latest"
+}
+
+// Plan reads a Compose file (and the small files it mounts, by name) and
+// works out what importing it would make.
+func Plan(ctx context.Context, file []byte, files map[string][]byte) (ImportPlan, error) {
+	dir, err := os.MkdirTemp("", "stackstead-compose-")
+	if err != nil {
+		return ImportPlan{}, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	main := filepath.Join(dir, "compose.yaml")
+	if err := os.WriteFile(main, file, 0o600); err != nil {
+		return ImportPlan{}, err
+	}
+	for name, b := range files {
+		clean := filepath.Clean(name)
+		if filepath.IsAbs(clean) || strings.HasPrefix(clean, "..") {
+			return ImportPlan{}, fmt.Errorf("%s: give files by their name next to the Compose file", name)
+		}
+		p := filepath.Join(dir, clean)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			return ImportPlan{}, err
+		}
+		if err := os.WriteFile(p, b, 0o600); err != nil {
+			return ImportPlan{}, err
+		}
+	}
+	// ${VAR} references are left as written, so they can be found below.
+	proj, err := loader.LoadWithContext(ctx, types.ConfigDetails{WorkingDir: dir, ConfigFiles: []types.ConfigFile{{Filename: main}}, Environment: types.Mapping{}},
+		func(o *loader.Options) {
+			o.SkipInterpolation = true
+			o.Profiles = []string{"*"}
+			o.SetProjectName("import", true)
+		})
+	if err != nil {
+		return ImportPlan{}, fmt.Errorf("this Compose file could not be read: %w", err)
+	}
+	var p ImportPlan
+	names := make([]string, 0, len(proj.Services))
+	for n := range proj.Services {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for name, nw := range proj.Networks {
+		if name == "default" {
+			continue
+		}
+		p.note(Info, "%s: dropped. Every environment has its own private network, where services reach each other by name.", nw.Name)
+	}
+	profiles := map[string][]string{}
+	for _, n := range names {
+		sc := proj.Services[n]
+		for _, pr := range sc.Profiles {
+			profiles[pr] = append(profiles[pr], n)
+		}
+		if sc.Build != nil {
+			p.note(Unsupported, "%s: builds its image from source. Build it in CI and use the image, or wait for Git builds (Phase 3).", n)
+			continue
+		}
+		if sc.Image == "" {
+			p.note(Unsupported, "%s: has no image.", n)
+			continue
+		}
+		ps, db := planService(&p, dir, files, n, sc)
+		if db != nil {
+			p.Databases = append(p.Databases, *db)
+		}
+		p.Services = append(p.Services, ps)
+	}
+	for pr, svcs := range profiles {
+		p.note(Info, "Profile %s (%s) was imported too; delete what you do not need.", pr, strings.Join(svcs, ", "))
+	}
+	return p, nil
+}
+
+// planService maps one Compose service.
+func planService(p *ImportPlan, dir string, files map[string][]byte, n string, sc types.ServiceConfig) (PlannedService, *PlannedDatabase) {
+	image, tag := splitImage(sc.Image)
+	ps := PlannedService{Name: n, Image: image, Tag: tag, Settings: services.Defaults()}
+	st := &ps.Settings
+	if len(sc.Entrypoint) > 0 {
+		st.Command = append(slices.Clone([]string(sc.Entrypoint)), sc.Command...)
+		p.note(Info, "%s: its entrypoint and command were joined into one command.", n)
+	} else if len(sc.Command) > 0 {
+		st.Command = slices.Clone([]string(sc.Command))
+	}
+	// Variables: references become required; literal values are kept.
+	keys := make([]string, 0, len(sc.Environment))
+	for k := range sc.Environment {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		v := sc.Environment[k]
+		if v == nil {
+			st.RequiredVars = append(st.RequiredVars, k)
+			continue
+		}
+		if refs := refRE.FindAllStringSubmatch(*v, -1); len(refs) > 0 {
+			for _, r := range refs {
+				st.RequiredVars = append(st.RequiredVars, r[1])
+			}
+			p.note(Info, "%s: %s comes from a variable you set in Stackstead.", n, k)
+			continue
+		}
+		ps.Vars = append(ps.Vars, PlannedVar{Name: k, Value: *v, Secret: secretRE.MatchString(k)})
+	}
+	if len(sc.EnvFiles) > 0 {
+		p.note(Warn, "%s: reads an env file; set those variables in Stackstead instead.", n)
+	}
+	slices.Sort(st.RequiredVars)
+	st.RequiredVars = slices.Compact(st.RequiredVars)
+	// Volumes: named volumes are kept (shared by name in the environment);
+	// a pasted file becomes a file variable.
+	for _, v := range sc.Volumes {
+		switch v.Type {
+		case types.VolumeTypeVolume:
+			if v.Source == "" {
+				p.note(Warn, "%s: %s is an unnamed volume; it was given the name %s-data so its data is kept.", n, v.Target, n)
+				v.Source = n + "-data"
+			}
+			st.Volumes = append(st.Volumes, services.Volume{Name: strings.ToLower(v.Source), Path: v.Target})
+		case types.VolumeTypeBind:
+			rel, err := filepath.Rel(dir, v.Source)
+			if b, ok := files[filepath.ToSlash(rel)]; err == nil && ok {
+				ps.Vars = append(ps.Vars, PlannedVar{Name: fileVarName(v.Target), Value: string(b), AsFile: v.Target})
+				continue
+			}
+			p.note(Unsupported, "%s: mounts %s from the server's disk at %s. Paste the file with the import, or use a named volume.", n, filepath.ToSlash(rel), v.Target)
+		default:
+			p.note(Unsupported, "%s: a %s mount at %s is not supported.", n, v.Type, v.Target)
+		}
+	}
+	// Ports: the first is the app's own port, served through the web proxy.
+	for i, port := range sc.Ports {
+		if i == 0 {
+			st.Port = int(port.Target)
+			if port.Published != "" {
+				p.note(Info, "%s: port %d is served at its web address (HTTPS) instead of a raw port %s.", n, port.Target, port.Published)
+			}
+			continue
+		}
+		if port.Published == "" {
+			continue
+		}
+		var host int
+		_, _ = fmt.Sscan(port.Published, &host)
+		st.Ports = append(st.Ports, services.Port{Host: host, Container: int(port.Target), Proto: port.Protocol})
+		p.note(Warn, "%s: port %s is published on the server and open to the internet.", n, port.Published)
+	}
+	if hc := sc.HealthCheck; hc != nil {
+		switch {
+		case hc.Disable:
+			st.Health = services.Health{Kind: "stays-up"}
+		case len(hc.Test) > 1 && (hc.Test[0] == "CMD" || hc.Test[0] == "CMD-SHELL"):
+			cmd := slices.Clone([]string(hc.Test[1:]))
+			if hc.Test[0] == "CMD-SHELL" {
+				cmd = []string{"sh", "-c", strings.Join(hc.Test[1:], " ")}
+			}
+			st.Health = services.Health{Kind: "exec", Command: cmd}
+			if hc.Timeout != nil {
+				st.Health.Timeout = services.Duration{Duration: time.Duration(*hc.Timeout)}
+			}
+		}
+	}
+	if sc.StopGracePeriod != nil {
+		st.StopGrace = services.Duration{Duration: time.Duration(*sc.StopGracePeriod)}
+	}
+	if d := sc.Deploy; d != nil {
+		if d.Replicas != nil {
+			st.Replicas = *d.Replicas
+		}
+		if lim := d.Resources.Limits; lim != nil {
+			st.CPU = float64(lim.NanoCPUs)
+			st.MemoryBytes = int64(lim.MemoryBytes)
+		}
+	}
+	for dep := range sc.DependsOn {
+		ps.DependsOn = append(ps.DependsOn, dep)
+	}
+	sort.Strings(ps.DependsOn)
+	if len(ps.DependsOn) > 0 {
+		p.note(Info, "%s: depends_on (%s) does not order starts here; all services start together and apps should retry their connections.", n, strings.Join(ps.DependsOn, ", "))
+	}
+	if len(sc.Labels) > 0 {
+		kinds := "labels"
+		for k := range sc.Labels {
+			if strings.HasPrefix(k, "traefik.") {
+				kinds = "traefik labels"
+			}
+		}
+		p.note(Info, "%s: %s were dropped; set its web address in Domains.", n, kinds)
+	}
+	if len(sc.Secrets) > 0 || len(sc.Configs) > 0 {
+		p.note(Unsupported, "%s: Compose secrets and configs are not carried over; set them as variables (mounted as files if needed).", n)
+	}
+	if sc.Restart == "no" {
+		p.note(Info, "%s: restart: no is ignored; Stackstead restarts services that stop.", n)
+	}
+	var db *PlannedDatabase
+	switch image {
+	case "postgres", "pgvector/pgvector":
+		v := strings.TrimPrefix(strings.SplitN(tag, ".", 2)[0], "pg")
+		db = &PlannedDatabase{Name: n, Engine: "postgres", Version: strings.SplitN(v, "-", 2)[0]}
+	case "redis":
+		db = &PlannedDatabase{Name: n, Engine: "redis", Version: strings.SplitN(strings.SplitN(tag, ".", 2)[0], "-", 2)[0]}
+	case "mariadb", "mysql":
+		p.note(Info, "%s: imported as an app; managed MariaDB comes later. Its data stays on its volume.", n)
+	}
+	if err := st.Check(); err != nil {
+		p.note(Warn, "%s: %s", n, err.Error())
+	}
+	return ps, db
+}
+
+// fileVarName names the variable that holds a mounted file.
+func fileVarName(target string) string {
+	base := strings.ToUpper(filepath.Base(target))
+	base = regexp.MustCompile(`[^A-Z0-9]+`).ReplaceAllString(base, "_")
+	return "FILE_" + strings.Trim(base, "_")
+}
+
+// Difference is what re-importing a file would change.
+type Difference struct {
+	Added   []PlannedService `json:"added"`
+	Changed []PlannedService `json:"changed"`
+	Removed []string         `json:"removed"` // only reported; nothing is deleted
+}
+
+// Diff compares an earlier plan with a new one, service by service.
+func Diff(before, after ImportPlan) Difference {
+	var d Difference
+	old := map[string]PlannedService{}
+	for _, s := range before.Services {
+		old[s.Name] = s
+	}
+	for _, s := range after.Services {
+		o, ok := old[s.Name]
+		switch {
+		case !ok:
+			d.Added = append(d.Added, s)
+		case !same(o, s):
+			d.Changed = append(d.Changed, s)
+		}
+		delete(old, s.Name)
+	}
+	for n := range old {
+		d.Removed = append(d.Removed, n)
+	}
+	sort.Strings(d.Removed)
+	return d
+}
+
+func same(a, b PlannedService) bool {
+	return fmt.Sprintf("%v|%v|%+v|%+v", a.Image, a.Tag, a.Settings, a.Vars) == fmt.Sprintf("%v|%v|%+v|%+v", b.Image, b.Tag, b.Settings, b.Vars)
+}

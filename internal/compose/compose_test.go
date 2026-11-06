@@ -1,0 +1,140 @@
+// Tests for Compose import: mapping stacks onto services, reporting what is
+// not supported in plain words, never showing values, and re-import staging
+// only the differences.
+package compose_test
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
+)
+
+func load(t *testing.T, name string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func plan(t *testing.T, file []byte, files map[string][]byte) compose.ImportPlan {
+	t.Helper()
+	p, err := compose.Plan(context.Background(), file, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func svc(p compose.ImportPlan, name string) *compose.PlannedService {
+	for i := range p.Services {
+		if p.Services[i].Name == name {
+			return &p.Services[i]
+		}
+	}
+	return nil
+}
+
+func report(p compose.ImportPlan) string {
+	var b strings.Builder
+	for _, l := range p.Report {
+		b.WriteString(l.Level + ": " + l.Text + "\n")
+	}
+	return b.String()
+}
+
+func TestPlan_WordPressStack(t *testing.T) {
+	p := plan(t, load(t, "wordpress.yaml"), nil)
+	wp, cron, db := svc(p, "wordpress"), svc(p, "cron"), svc(p, "db")
+	if wp == nil || cron == nil || db == nil {
+		t.Fatalf("services = %+v", p.Services)
+	}
+	if wp.Image != "wordpress" || wp.Tag != "6.8-php8.3" || wp.Settings.Port != 80 {
+		t.Fatalf("wordpress = %+v", wp)
+	}
+	// The cron sidecar shares the uploads volume, by name.
+	if len(wp.Settings.Volumes) != 1 || len(cron.Settings.Volumes) != 1 || wp.Settings.Volumes[0].Name != cron.Settings.Volumes[0].Name {
+		t.Fatalf("volumes: wordpress %+v, cron %+v", wp.Settings.Volumes, cron.Settings.Volumes)
+	}
+	if strings.Join(cron.Settings.Command, " ") != "sh -c while true; do php /var/www/html/wp-cron.php; sleep 300; done" {
+		t.Fatalf("cron command = %v", cron.Settings.Command)
+	}
+	// Redis is offered as a managed database; MariaDB imports as an app until it is managed.
+	if len(p.Databases) != 1 || p.Databases[0].Name != "cache" || p.Databases[0].Engine != "redis" || p.Databases[0].Version != "8" {
+		t.Fatalf("databases = %+v", p.Databases)
+	}
+	if !strings.Contains(report(p), "depends_on") {
+		t.Fatalf("start order not explained: %s", report(p))
+	}
+}
+
+func TestPlan_BuildIsUnsupportedWithMessage(t *testing.T) {
+	dir := filepath.Join("testdata", "nginx-app")
+	file := load(t, "nginx-app/compose.yaml")
+	conf, _ := os.ReadFile(filepath.Join(dir, "nginx.conf"))
+	p := plan(t, file, map[string][]byte{"nginx.conf": conf})
+	r := report(p)
+	if !strings.Contains(r, "unsupported: api: builds its image from source. Build it in CI and use the image, or wait for Git builds (Phase 3).") {
+		t.Fatalf("report = %s", r)
+	}
+	if svc(p, "api") != nil {
+		t.Fatal("a service that builds from source was imported")
+	}
+	web := svc(p, "web")
+	if web == nil || len(web.Vars) != 1 || web.Vars[0].AsFile != "/etc/nginx/conf.d/default.conf" || !strings.Contains(web.Vars[0].Value, "proxy_pass") {
+		t.Fatalf("the pasted nginx config is not mounted: %+v", web)
+	}
+}
+
+func TestPlan_DokployNetworkDropped(t *testing.T) {
+	r := report(plan(t, load(t, "wordpress.yaml"), nil))
+	if !strings.Contains(r, "dokploy-network") || !strings.Contains(r, "own private network") || !strings.Contains(r, "traefik") {
+		t.Fatalf("report = %s", r)
+	}
+}
+
+func TestPlan_RequiredVarsCollected(t *testing.T) {
+	p := plan(t, load(t, "wordpress.yaml"), nil)
+	wp := svc(p, "wordpress")
+	if !slices.Contains(wp.Settings.RequiredVars, "DB_PASSWORD") {
+		t.Fatalf("required = %v", wp.Settings.RequiredVars)
+	}
+	for _, v := range wp.Vars {
+		if v.Name == "WORDPRESS_DB_PASSWORD" {
+			t.Fatalf("a value that refers to ${DB_PASSWORD} was stored: %+v", v)
+		}
+	}
+	db := svc(p, "db")
+	for _, v := range db.Vars {
+		if v.Name == "MARIADB_ROOT_PASSWORD" && !v.Secret {
+			t.Fatal("a password was imported as a plain variable")
+		}
+	}
+}
+
+func TestPlan_ReportHasNoValues(t *testing.T) {
+	p := plan(t, load(t, "wordpress.yaml"), nil)
+	b, _ := json.Marshal(p.Report)
+	for _, secret := range []string{"rootsecret-literal", "WP_CACHE"} {
+		if strings.Contains(string(b), secret) {
+			t.Fatalf("the report shows a value (%s): %s", secret, b)
+		}
+	}
+}
+
+func TestDiff_OnlyDifferences(t *testing.T) {
+	before := plan(t, load(t, "wordpress.yaml"), nil)
+	changed := strings.Replace(string(load(t, "wordpress.yaml")), "wordpress:6.8-php8.3\n    ports", "wordpress:6.9-php8.3\n    ports", 1)
+	after := plan(t, []byte(changed), nil)
+	d := compose.Diff(before, after)
+	if len(d.Changed) != 1 || d.Changed[0].Name != "wordpress" || len(d.Added) != 0 || len(d.Removed) != 0 {
+		t.Fatalf("diff = %+v", d)
+	}
+}

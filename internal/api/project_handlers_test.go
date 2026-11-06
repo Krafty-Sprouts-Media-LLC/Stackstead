@@ -4,6 +4,7 @@ package api_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -213,5 +214,21 @@ func TestAddressesAPI_TemporaryAndOwn(t *testing.T) {
 	raw := e.raw(owner, base+"/services/"+svc["id"].(string)+"/addresses")
 	if !strings.Contains(raw, `"web.203-0-113-7.sslip.io"`) || !strings.Contains(raw, `"shop.invalid"`) || !strings.Contains(raw, `"state":"missing"`) {
 		t.Fatalf("addresses = %s", raw)
+	}
+}
+
+func TestComposeAPI_PlanThenImport(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	_, env, _, _ := e.project(t, owner, ws)
+	base := "/api/v1/workspaces/" + ws + "/environments/" + env + "/compose"
+	file := "services:\n  shop:\n    image: ghcr.io/org/shop:v1\n    ports: [\"3000:3000\"]\n    environment:\n      STRIPE_KEY: sk_live_from_file\n  builder:\n    build: .\n"
+	code, p := e.do(owner, "POST", base+"/plan", map[string]any{"file": file})
+	raw, _ := json.Marshal(p)
+	if code != 200 || strings.Contains(string(raw), "sk_live_from_file") || !strings.Contains(string(raw), "builds its image from source") {
+		t.Fatalf("plan = %d %s", code, raw)
+	}
+	if code, out := e.do(owner, "POST", base+"/import", map[string]any{"file": file}); code != 200 || len(out["created"].([]any)) != 1 {
+		t.Fatalf("import = %d %v", code, out)
 	}
 }

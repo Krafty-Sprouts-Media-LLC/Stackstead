@@ -1,0 +1,36 @@
+services:
+  wordpress:
+    image: wordpress:6.8-php8.3
+    ports:
+      - "8080:80"
+    environment:
+      WORDPRESS_DB_HOST: db
+      WORDPRESS_DB_USER: wp
+      WORDPRESS_DB_PASSWORD: ${DB_PASSWORD}
+      WORDPRESS_CONFIG_EXTRA: "define('WP_CACHE', true);"
+    volumes:
+      - wp-content:/var/www/html/wp-content
+    depends_on: [db, cache]
+    labels:
+      traefik.enable: "true"
+    networks: [dokploy-network, default]
+  cron:
+    image: wordpress:6.8-php8.3
+    command: ["sh", "-c", "while true; do php /var/www/html/wp-cron.php; sleep 300; done"]
+    volumes:
+      - wp-content:/var/www/html/wp-content
+  db:
+    image: mariadb:11.4
+    environment:
+      MARIADB_ROOT_PASSWORD: rootsecret-literal
+      MARIADB_DATABASE: wp
+    volumes:
+      - db-data:/var/lib/mysql
+  cache:
+    image: redis:8
+volumes:
+  wp-content: {}
+  db-data: {}
+networks:
+  dokploy-network:
+    external: true
