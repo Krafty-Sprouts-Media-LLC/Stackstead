@@ -10,6 +10,8 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/api"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/pki"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
@@ -32,6 +34,13 @@ func newServerEnv(t *testing.T) *env {
 	e.deps.Servers = servers.NewStore(e.deps.Pool)
 	e.deps.Actions = actions.NewRegistry(e.deps.Pool) // NewRouter registers the workspace actions again
 	servers.RegisterActions(e.deps.Actions, servers.ActionDeps{Store: e.deps.Servers, CA: ca, PublicURL: e.deps.PublicURL, HelperPublicURL: "https://control.example.com:7443"})
+	// No helper connects in these tests: deploys fail at their first step.
+	eng, err := deploys.NewEngine(context.Background(), deploys.EngineDeps{Pool: e.deps.Pool, Box: e.deps.Box, Hub: fleet.NewHub(fleet.Deps{Pool: e.deps.Pool, Servers: e.deps.Servers})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng.RegisterActions(e.deps.Actions)
+	e.deps.Engine = eng
 	e.srv = httptest.NewServer(api.NewRouter(e.deps))
 	t.Cleanup(e.srv.Close)
 	return e

@@ -100,14 +100,18 @@ func SpecHash(s DesiredService) string {
 	return hex.EncodeToString(sum[:4])
 }
 
-// shortID is the first 8 characters of a service id, without dashes.
-func shortID(id string) string {
+// ShortID is the last n hex characters of an id, without dashes. The end of
+// a UUIDv7 is random; its start is a timestamp that changes only about once a
+// minute, so ids made close together would share it.
+func ShortID(id string, n int) string {
 	id = strings.ReplaceAll(id, "-", "")
-	if len(id) > 8 {
-		id = id[:8]
+	if len(id) > n {
+		id = id[len(id)-n:]
 	}
 	return id
 }
+
+func shortID(id string) string { return ShortID(id, 8) }
 
 // UpstreamAlias is the network name every copy of this version of s answers
 // to. Proxy routes point at it, so copies the helper starts while healing are

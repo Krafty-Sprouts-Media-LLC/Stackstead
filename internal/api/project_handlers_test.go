@@ -3,8 +3,10 @@
 package api_test
 
 import (
+	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestProjectAPI_CreateListAndLimitedMember404(t *testing.T) {
@@ -118,4 +120,40 @@ func TestStagedAPI_ListAndDiscard(t *testing.T) {
 			t.Fatalf("GET %s = %d", path, code)
 		}
 	}
+}
+
+func TestDeployAPI_StartReadAndCheck(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	_, _, svc, _ := e.project(t, owner, ws)
+	base := "/api/v1/workspaces/" + ws
+	e.do(owner, "PUT", base+"/services/"+svc+"/required-vars", map[string]any{"names": []string{"APP_KEY"}})
+	code, chk := e.do(owner, "GET", base+"/services/"+svc+"/deploy-check", nil)
+	if probs, _ := chk["problems"].([]any); code != 200 || len(probs) != 1 {
+		t.Fatalf("check = %d %v", code, chk)
+	}
+	e.do(owner, "POST", base+"/environments/"+e.envOf(t, owner, ws, svc)+"/variables", map[string]any{"name": "APP_KEY", "value": "x"})
+	code, out := e.do(owner, "POST", base+"/services/"+svc+"/deploy", map[string]any{"tag": "1.27"})
+	if code != 200 || out["deploymentId"] == nil {
+		t.Fatalf("deploy = %d %v", code, out)
+	}
+	// No helper is connected in this test: the deploy fails at its first step and says why.
+	var d map[string]any
+	for range 100 {
+		_, d = e.do(owner, "GET", base+"/deployments/"+out["deploymentId"].(string), nil)
+		if d["status"] == "failed" {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if d["status"] != "failed" || !strings.Contains(d["reason"].(string), "is not connected") || d["log"] == "" {
+		t.Fatalf("deployment = %v", d)
+	}
+}
+
+// envOf returns the environment id of a service.
+func (e *env) envOf(t *testing.T, c *http.Client, ws, svc string) string {
+	t.Helper()
+	_, s := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/services/"+svc, nil)
+	return s["environmentId"].(string)
 }

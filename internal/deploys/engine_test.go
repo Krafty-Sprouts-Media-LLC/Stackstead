@@ -1,0 +1,365 @@
+// Tests for the deploy engine against a fake helper: the order of steps,
+// failures at each step leaving the current version running, groups, CI
+// deploys without staged changes, queuing, masking, rollback, and a restart
+// of the control server mid-deploy.
+package deploys_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// fakeHelper answers jobs like a helper would. fail[kind] makes that step
+// fail; gate[kind] holds that step until the channel is closed.
+type fakeHelper struct {
+	mu      sync.Mutex
+	eng     *deploys.Engine
+	steps   []string // job kinds and "desired", in order
+	desired []proto.Desired
+	fail    map[proto.JobKind]string
+	output  map[proto.JobKind]string
+	gate    map[proto.JobKind]chan struct{}
+}
+
+func newHelper() *fakeHelper {
+	return &fakeHelper{fail: map[proto.JobKind]string{}, output: map[proto.JobKind]string{}, gate: map[proto.JobKind]chan struct{}{}}
+}
+
+func (h *fakeHelper) Send(ctx context.Context, server uuid.UUID, typ string, body any) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	switch typ {
+	case proto.TypeDesired:
+		h.steps = append(h.steps, "desired")
+		h.desired = append(h.desired, body.(proto.Desired))
+	case proto.TypeJob:
+		j := body.(proto.Job)
+		h.steps = append(h.steps, string(j.Kind))
+		res := proto.JobResult{ID: j.ID, OK: h.fail[j.Kind] == "", Step: string(j.Kind), Message: h.fail[j.Kind], Output: h.output[j.Kind]}
+		if j.Kind == proto.JobStart {
+			res.Containers = []string{proto.ContainerName(j.Service, 1)}
+		}
+		gate := h.gate[j.Kind]
+		go func() {
+			if gate != nil {
+				<-gate
+			}
+			raw, _ := json.Marshal(res)
+			h.eng.HandleMessage(context.Background(), server, proto.Envelope{V: proto.Version, Type: proto.TypeJobResult, Body: raw})
+		}()
+	}
+	return nil
+}
+
+func (h *fakeHelper) kinds() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(h.steps)
+}
+
+func (h *fakeHelper) lastDesired() proto.Desired {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.desired[len(h.desired)-1]
+}
+
+func newEngine(t *testing.T, f *fixture) (*deploys.Engine, *fakeHelper) {
+	t.Helper()
+	h := newHelper()
+	e, err := deploys.NewEngine(context.Background(), deploys.EngineDeps{Pool: f.pool, Box: f.box, Hub: h})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.eng = e
+	e.RegisterActions(f.reg)
+	return e, h
+}
+
+func (f *fixture) deploy(t *testing.T, e *deploys.Engine, req deploys.Request) deploys.Deployment {
+	t.Helper()
+	req.WorkspaceID = f.ws
+	req.Actor = dev
+	id, err := e.Deploy(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	d, err := e.Wait(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+func (f *fixture) group(t *testing.T, release []string, members ...uuid.UUID) uuid.UUID {
+	t.Helper()
+	g := f.must(t, dev, "group.create", map[string]any{"environmentId": f.env, "name": "booking", "imageRepo": "ghcr.io/org/web"})["id"].(uuid.UUID)
+	if release != nil {
+		f.must(t, dev, "group.set_release", map[string]any{"groupId": g, "command": release})
+	}
+	for _, m := range members {
+		f.must(t, dev, "service.set_group", map[string]any{"serviceId": m, "groupId": g})
+	}
+	return g
+}
+
+func (f *fixture) svc(t *testing.T) services.Service {
+	t.Helper()
+	s, err := services.Get(context.Background(), f.pool, dev, f.ws, f.web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestDeploy_OrderOfSteps(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	g := f.group(t, []string{"php", "artisan", "migrate", "--force"}, f.web)
+	d := f.deploy(t, e, deploys.Request{GroupID: &g, Tag: "v2", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	if d.Status != deploys.StatusSucceeded {
+		t.Fatalf("status = %s (%s: %s)", d.Status, d.FailedStep, d.Reason)
+	}
+	want := []string{"pull", "release", "start", "health", "desired", "stop"}
+	if got := h.kinds(); !slices.Equal(got, want) {
+		t.Fatalf("steps = %v, want %v", got, want)
+	}
+	if s := f.svc(t); s.LiveTag != "v2" || s.Tag != "v2" || s.LiveSettings == nil {
+		t.Fatalf("service after deploy = tag %s, live %s", s.Tag, s.LiveTag)
+	}
+	des := h.lastDesired()
+	if len(des.Services) != 1 || des.Services[0].Image != "ghcr.io/org/web:v2" || des.Services[0].Network != "ss-env-"+proto.ShortID(f.env.String(), 12) {
+		t.Fatalf("desired = %+v", des.Services)
+	}
+}
+
+func TestDeploy_ReleaseFailsNothingStarts(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	g := f.group(t, []string{"migrate"}, f.web)
+	h.fail[proto.JobRelease] = "the command exited with code 1"
+	h.output[proto.JobRelease] = "ERROR: column \"email\" already exists"
+	d := f.deploy(t, e, deploys.Request{GroupID: &g, Tag: "v2", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	if d.Status != deploys.StatusFailed || d.FailedStep != "release" || !strings.Contains(d.Log, `column "email" already exists`) {
+		t.Fatalf("deployment = %s at %s; log %q", d.Status, d.FailedStep, d.Log)
+	}
+	if got := h.kinds(); slices.Contains(got, "start") || slices.Contains(got, "desired") {
+		t.Fatalf("steps after a failed release = %v", got)
+	}
+	if s := f.svc(t); s.LiveTag != "" {
+		t.Fatalf("live tag = %q after a failed first deploy", s.LiveTag)
+	}
+}
+
+func TestDeploy_HealthFailsOldKeepsServing(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	first := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	if first.Status != deploys.StatusSucceeded {
+		t.Fatalf("first deploy = %s %s", first.Status, first.Reason)
+	}
+	pushes := len(h.desired)
+	h.fail[proto.JobHealth] = "web did not answer on port 3000 within 5m0s"
+	d := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v2", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	if d.Status != deploys.StatusFailed || d.FailedStep != "health" || !strings.Contains(d.Reason, "port 3000") {
+		t.Fatalf("deployment = %s at %s: %s", d.Status, d.FailedStep, d.Reason)
+	}
+	if len(h.desired) != pushes {
+		t.Fatal("a failed deploy switched traffic")
+	}
+	if got := h.kinds(); got[len(got)-1] != "stop" {
+		t.Fatalf("the new copies were not stopped after the failure: %v", got)
+	}
+	if s := f.svc(t); s.LiveTag != "v1" {
+		t.Fatalf("live tag = %s, want v1 still", s.LiveTag)
+	}
+}
+
+func TestDeploy_GroupMovesAllToSameTag(t *testing.T) {
+	f := setup(t)
+	e, _ := newEngine(t, f)
+	worker := f.must(t, dev, "service.create", map[string]any{"environmentId": f.env, "name": "worker", "image": "ghcr.io/org/web", "tag": "v1", "settings": map[string]any{"command": []string{"php", "artisan", "queue:work"}}})["id"].(uuid.UUID)
+	g := f.group(t, nil, f.web, worker)
+	d := f.deploy(t, e, deploys.Request{GroupID: &g, Tag: "v3", Trigger: deploys.TriggerCI})
+	if d.Status != deploys.StatusSucceeded || len(d.ServiceIDs) != 2 {
+		t.Fatalf("deployment = %s, %d services", d.Status, len(d.ServiceIDs))
+	}
+	for _, id := range []uuid.UUID{f.web, worker} {
+		s, _ := services.Get(context.Background(), f.pool, dev, f.ws, id)
+		if s.LiveTag != "v3" {
+			t.Fatalf("%s live tag = %s, want v3", s.Name, s.LiveTag)
+		}
+	}
+}
+
+func TestDeploy_CIDoesNotIncludeStaged(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "serviceId": f.web, "name": "MODE", "value": "staged-only"})
+	f.must(t, dev, "service.update_settings", map[string]any{"serviceId": f.web, "settings": map[string]any{"replicas": 3}})
+	d := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v2", Trigger: deploys.TriggerCI, Source: "https://github.com/org/web/actions/runs/4512"})
+	if d.Status != deploys.StatusSucceeded {
+		t.Fatalf("CI deploy = %s %s", d.Status, d.Reason)
+	}
+	ds := h.lastDesired().Services[0]
+	if ds.Image != "ghcr.io/org/web:v2" || ds.Env["MODE"] != "" || ds.Replicas != 1 {
+		t.Fatalf("CI deploy took staged changes: image %s, MODE %q, replicas %d", ds.Image, ds.Env["MODE"], ds.Replicas)
+	}
+	trig, _ := deploys.Triggers(context.Background(), f.pool, f.ws, nil, &f.web, 10)
+	if len(trig) == 0 || !strings.Contains(trig[0].Reason, "2 staged changes were not included") || !strings.Contains(trig[0].Reason, "runs/4512") {
+		t.Fatalf("trigger log = %+v", trig)
+	}
+	if s := f.svc(t); s.Tag != "v2" || s.LiveTag != "v2" || s.Settings.Replicas != 3 {
+		t.Fatalf("after CI: tag %s live %s replicas(next) %d", s.Tag, s.LiveTag, s.Settings.Replicas)
+	}
+}
+
+func TestDeploy_SecondDeployQueued(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	h.gate[proto.JobStart] = make(chan struct{})
+	ctx := context.Background()
+	first, err := e.Deploy(ctx, deploys.Request{WorkspaceID: f.ws, Actor: dev, ServiceID: &f.web, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, func() bool { return slices.Contains(h.kinds(), "start") })
+	second, err := e.Deploy(ctx, deploys.Request{WorkspaceID: f.ws, Actor: dev, ServiceID: &f.web, Tag: "v2", Trigger: deploys.TriggerCI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, func() bool {
+		trig, _ := deploys.Triggers(ctx, f.pool, f.ws, nil, &f.web, 10)
+		return len(trig) > 0 && trig[0].Outcome == deploys.OutcomeQueued
+	})
+	if d, _ := deploys.Get(ctx, f.pool, f.ws, second); d.Status != deploys.StatusQueued {
+		t.Fatalf("second deploy = %s, want queued", d.Status)
+	}
+	close(h.gate[proto.JobStart])
+	wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	d1, _ := e.Wait(wctx, first)
+	d2, _ := e.Wait(wctx, second)
+	if d1.Status != deploys.StatusSucceeded || d2.Status != deploys.StatusSucceeded || !d2.StartedAt.After(*d1.FinishedAt) && !d2.StartedAt.Equal(*d1.FinishedAt) {
+		t.Fatalf("first %s, second %s (the second must start after the first ends)", d1.Status, d2.Status)
+	}
+}
+
+func TestDeploy_LogMasksSecrets(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "DB_PASSWORD", "value": "pa55-w0rd-xyz", "secret": true})
+	g := f.group(t, []string{"env"}, f.web)
+	h.output[proto.JobRelease] = "PATH=/usr/bin\nDB_PASSWORD=pa55-w0rd-xyz\n"
+	d := f.deploy(t, e, deploys.Request{GroupID: &g, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	if strings.Contains(d.Log, "pa55-w0rd-xyz") || !strings.Contains(d.Log, "DB_PASSWORD=••••") {
+		t.Fatalf("log = %q", d.Log)
+	}
+	if strings.Contains(string(d.Snapshot), "pa55-w0rd-xyz") {
+		t.Fatal("the snapshot has the secret")
+	}
+}
+
+func TestRollback_RedeploysSnapshot(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	ctx := context.Background()
+	v1 := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	f.must(t, dev, "service.update_settings", map[string]any{"serviceId": f.web, "settings": map[string]any{"port": 9000}})
+	f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v2", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	out := f.must(t, dev, "deploy.rollback", map[string]any{"deploymentId": v1.ID})
+	wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	d, err := e.Wait(wctx, out["deploymentId"].(uuid.UUID))
+	if err != nil || d.Status != deploys.StatusSucceeded || d.Trigger != deploys.TriggerRollback {
+		t.Fatalf("rollback = %+v %v", d, err)
+	}
+	if ds := h.lastDesired().Services[0]; ds.Image != "ghcr.io/org/web:v1" {
+		t.Fatalf("rolled back to %s", ds.Image)
+	}
+	if s := f.svc(t); s.LiveTag != "v1" || s.LiveSettings.Port != 3000 {
+		t.Fatalf("after rollback: live %s port %d", s.LiveTag, s.LiveSettings.Port)
+	}
+	acts, _ := activity.List(ctx, f.pool, f.ws, activity.Filter{})
+	if !slices.ContainsFunc(acts, func(a activity.Row) bool {
+		return strings.HasPrefix(a.Summary, "Rolled back web to v1") && strings.Contains(a.Summary, "Database changes were not undone")
+	}) {
+		t.Fatal("rollback is not in Activity with its warning")
+	}
+}
+
+func TestRestartMarksRunningFailed(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	id, _ := deploys.Create(ctx, f.pool, deploys.Deployment{WorkspaceID: f.ws, EnvironmentID: f.env, ServiceID: &f.web, Trigger: deploys.TriggerCI, Tag: "v9"})
+	_ = deploys.SetStatus(ctx, f.pool, f.ws, id, deploys.StatusRunning, "", "")
+	newEngine(t, f) // the control server starts again
+	d, _ := deploys.Get(ctx, f.pool, f.ws, id)
+	if d.Status != deploys.StatusFailed || d.Reason != "The control server restarted during this deploy; nothing changed." {
+		t.Fatalf("interrupted deploy = %s %q", d.Status, d.Reason)
+	}
+}
+
+func TestChecks_MissingRequiredVariable(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	f.must(t, dev, "service.set_required_vars", map[string]any{"serviceId": f.web, "names": []string{"APP_KEY", "SMTP_HOST", "PORT"}})
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "PORT", "value": "3000"})
+	d := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	if d.Status != deploys.StatusFailed || d.FailedStep != "checks" || !strings.Contains(d.Reason, "APP_KEY, SMTP_HOST") {
+		t.Fatalf("deployment = %s at %s: %q", d.Status, d.FailedStep, d.Reason)
+	}
+	if len(h.kinds()) != 0 {
+		t.Fatalf("a deploy that failed its checks reached the server: %v", h.kinds())
+	}
+	problems, err := e.Check(context.Background(), deploys.Request{WorkspaceID: f.ws, Actor: dev, ServiceID: &f.web, IncludeStaged: true})
+	if err != nil || len(problems) != 1 || problems[0].ToDo == "" || problems[0].Matters == "" {
+		t.Fatalf("Check = %+v %v", problems, err)
+	}
+}
+
+func TestDeploy_ServerNotConnected(t *testing.T) {
+	f := setup(t)
+	h := newHelper()
+	e, err := deploys.NewEngine(context.Background(), deploys.EngineDeps{Pool: f.pool, Box: f.box, Hub: offline{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.eng = e
+	d := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	if d.Status != deploys.StatusFailed || !strings.Contains(d.Reason, "main-01 is not connected") {
+		t.Fatalf("deploy to an offline server = %s: %q", d.Status, d.Reason)
+	}
+}
+
+type offline struct{}
+
+func (offline) Send(context.Context, uuid.UUID, string, any) error {
+	return errors.New("the server is not connected")
+}
+
+func waitUntil(t *testing.T, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !ok() {
+		if time.Now().After(deadline) {
+			t.Fatal("condition not met within 5 s")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

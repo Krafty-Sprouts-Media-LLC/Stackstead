@@ -94,13 +94,13 @@ func TestSpecHash_IgnoresReplicasAndAuth(t *testing.T) {
 	if len(h) != 8 {
 		t.Fatalf("spec hash %q is not 8 characters", h)
 	}
-	if got := proto.UpstreamAlias(a); got != "ss-0f9c2b7e-"+h {
+	if got := proto.UpstreamAlias(a); got != "ss-55556666-"+h { // the random tail of the id, not its timestamp
 		t.Fatalf("UpstreamAlias = %q", got)
 	}
-	if got := proto.ContainerName(a, 2); got != "ss-0f9c2b7e-"+h+"-2" {
+	if got := proto.ContainerName(a, 2); got != "ss-55556666-"+h+"-2" {
 		t.Fatalf("ContainerName = %q", got)
 	}
-	if hash, n, ok := proto.ParseContainerName("ss-0f9c2b7e-" + h + "-2"); !ok || hash != h || n != 2 {
+	if hash, n, ok := proto.ParseContainerName("ss-55556666-" + h + "-2"); !ok || hash != h || n != 2 {
 		t.Fatalf("ParseContainerName = %q %d %v", hash, n, ok)
 	}
 	if _, _, ok := proto.ParseContainerName("stackstead-proxy"); ok {

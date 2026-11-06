@@ -41,6 +41,8 @@ type Deps struct {
 	Actions        *actions.Registry
 	// Box seals secrets; it enables the variables API (nil in tests that do not need it).
 	Box *secrets.Box
+	// Engine runs deploys; it enables the deploy API (nil in tests that do not need it).
+	Engine *deploys.Engine
 	// Servers enables the servers API (nil in tests that do not need it).
 	Servers   *servers.Store
 	PublicURL string
@@ -120,6 +122,9 @@ func NewRouter(d Deps) *http.ServeMux {
 	if d.Box != nil {
 		s.mountVariables(h)
 		s.mountStaged(h)
+	}
+	if d.Engine != nil {
+		s.mountDeploys(h)
 	}
 	if d.Servers != nil {
 		s.mountServers(h)

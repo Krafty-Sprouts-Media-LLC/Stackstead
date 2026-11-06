@@ -19,6 +19,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/config"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/control"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/install"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
@@ -27,8 +28,10 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tlsx"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/web"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -102,7 +105,20 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	reg := actions.NewRegistry(pool)
 	srvStore := servers.NewStore(pool)
 	fd := fleet.Deps{Pool: pool, Servers: srvStore, CA: ca, HelperPublicURL: cfg.HelperPublicURL, Now: time.Now, MetricsInterval: o.MetricsInterval, Logf: logf}
+	// The deploy engine takes the helper messages the hub does not handle
+	// itself; it is made right after the hub, before any helper connects.
+	var engine *deploys.Engine
+	fd.OnMessage = func(ctx context.Context, id uuid.UUID, env proto.Envelope) {
+		if engine != nil {
+			engine.HandleMessage(ctx, id, env)
+		}
+	}
 	hub := fleet.NewHub(fd)
+	engine, err = deploys.NewEngine(ctx, deploys.EngineDeps{Pool: pool, Box: box, Hub: hub, Logf: logf})
+	if err != nil {
+		return err
+	}
+	engine.RegisterActions(reg)
 	servers.RegisterActions(reg, servers.ActionDeps{
 		Store: srvStore, CA: ca, PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL,
 		HelperPublicURL: cfg.HelperPublicURL, OnRemove: hub.Disconnect,
@@ -114,7 +130,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Pool: pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,
 		Limiter: auth.NewLimiter(5, 15*time.Minute, time.Now), Setup: setup, Actions: reg, Servers: srvStore,
 		PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL, Control: address, TLSMode: string(cfg.TLS),
-		Secure: cfg.TLS.SecureCookies(), Now: time.Now, Logf: logf,
+		Secure: cfg.TLS.SecureCookies(), Now: time.Now, Logf: logf, Engine: engine,
 	})
 	inst := install.LiveHandler(address.PublicURL, cfg.DataDir, ca)
 	mux.Handle("GET /install.sh", inst)
