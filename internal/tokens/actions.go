@@ -137,6 +137,11 @@ func RegisterActions(reg *actions.Registry) {
 			if err != nil {
 				return actions.Result{}, err
 			}
+			// Rotating hands out the new secret, so only the token's owner may
+			// (an admin may revoke it instead) (#88).
+			if t.UserID != c.Actor.UserID {
+				return actions.Result{}, projects.ErrNotFound
+			}
 			raw := New(t.Scope)
 			if _, err := tx.Exec(ctx, `update api_tokens set hash = $3, last_used_at = null where workspace_id = $1 and id = $2`, c.WorkspaceID, t.ID, tenancy.HashToken(raw)); err != nil {
 				return actions.Result{}, err

@@ -157,3 +157,22 @@ func TestWhoami_TellsATokensWorkspace(t *testing.T) {
 		t.Fatalf("whoami = %d %v", res.StatusCode, who)
 	}
 }
+
+// Only a token's owner may rotate it: rotating returns the new secret, so an
+// admin rotating someone else's token could act as them (issue #88).
+func TestToken_AdminCannotRotateSomeoneElses(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	admin, _ := e.join(owner, ws, "admin@example.com", "admin")
+	_, out := e.do(owner, "POST", "/api/v1/workspaces/"+ws+"/tokens", map[string]any{"name": "laptop", "scope": "personal"})
+	if code, _ := e.do(admin, "POST", "/api/v1/workspaces/"+ws+"/tokens/"+out["id"].(string)+"/rotate", nil); code != 404 {
+		t.Fatalf("admin rotating the owner's token = %d, want 404", code)
+	}
+	if code := e.bearer(out["token"].(string), "GET", "/api/v1/workspaces/"+ws+"/projects", ""); code != 200 {
+		t.Fatalf("the owner's token stopped working: %d", code)
+	}
+	// An admin may still revoke it.
+	if code, _ := e.do(admin, "DELETE", "/api/v1/workspaces/"+ws+"/tokens/"+out["id"].(string), nil); code != 200 {
+		t.Fatalf("admin revoking = %d", code)
+	}
+}
