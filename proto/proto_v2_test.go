@@ -74,6 +74,40 @@ func TestBinaryFrame_StreamIDAndPayload(t *testing.T) {
 	}
 }
 
+// The spec hash names a version of a service: scaling or a new registry
+// token does not make a new version, any other change does.
+func TestSpecHash_IgnoresReplicasAndAuth(t *testing.T) {
+	a := proto.DesiredService{ID: "0f9c2b7e-1111-2222-3333-444455556666", Image: "app:v1", Replicas: 1, Env: map[string]string{"A": "1", "B": "2"}}
+	b := a
+	b.Replicas = 3
+	b.Auth = &proto.RegistryAuth{Server: "ghcr.io", Password: "new"}
+	b.Env = map[string]string{"B": "2", "A": "1"}
+	if proto.SpecHash(a) != proto.SpecHash(b) {
+		t.Fatal("replicas, auth or map order changed the spec hash")
+	}
+	c := a
+	c.Image = "app:v2"
+	if proto.SpecHash(a) == proto.SpecHash(c) {
+		t.Fatal("a new image kept the same spec hash")
+	}
+	h := proto.SpecHash(a)
+	if len(h) != 8 {
+		t.Fatalf("spec hash %q is not 8 characters", h)
+	}
+	if got := proto.UpstreamAlias(a); got != "ss-0f9c2b7e-"+h {
+		t.Fatalf("UpstreamAlias = %q", got)
+	}
+	if got := proto.ContainerName(a, 2); got != "ss-0f9c2b7e-"+h+"-2" {
+		t.Fatalf("ContainerName = %q", got)
+	}
+	if hash, n, ok := proto.ParseContainerName("ss-0f9c2b7e-" + h + "-2"); !ok || hash != h || n != 2 {
+		t.Fatalf("ParseContainerName = %q %d %v", hash, n, ok)
+	}
+	if _, _, ok := proto.ParseContainerName("stackstead-proxy"); ok {
+		t.Fatal("a name outside the pattern parsed")
+	}
+}
+
 // A Phase 1 helper sends no protocolLevel, so it reads as level 0 and gets no
 // Phase 2 messages.
 func TestHello_OldHelperHasLevel0(t *testing.T) {

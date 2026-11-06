@@ -1,6 +1,8 @@
 // The run loop: sample on a timer whether connected or not, keep the connection
 // open (reconnecting with backoff), send buffered samples oldest first, stop for
-// good when the control server says the server was removed.
+// good when the control server says the server was removed. With a Reconciler
+// it also runs apps: it applies desired state the control server sends, reports
+// what runs (on connect and every 30 s) and reports scheduled job runs.
 package agent
 
 import (
@@ -33,7 +35,17 @@ type RunOptions struct {
 	// Backoff returns the wait before reconnect attempt n (0-based); nil means DefaultBackoff.
 	Backoff func(attempt int) time.Duration
 	Logf    func(string, ...any)
+	// Reconciler runs apps on this server; nil when Docker is not available.
+	Reconciler *Reconciler
+	// DockerVersion is reported in Hello with the Reconciler.
+	DockerVersion string
 }
+
+// ActualEvery is how often the helper reports what runs.
+const ActualEvery = 30 * time.Second
+
+// HealEvery is how often the helper re-checks its services.
+const HealEvery = 10 * time.Second
 
 // DefaultBackoff is 1 s doubling to 60 s, with ±20% jitter.
 func DefaultBackoff(attempt int) time.Duration {
@@ -104,6 +116,13 @@ func Run(ctx context.Context, o RunOptions) error {
 	if err != nil {
 		return err
 	}
+	rec := o.Reconciler
+	if rec != nil {
+		hello.ProtocolLevel = proto.ProtocolLevel
+		hello.DockerVersion = o.DockerVersion
+		rec.Logf = o.Logf
+		go rec.Loop(ctx, HealEvery)
+	}
 
 	buf := &ring{}
 	var interval atomic.Int64
@@ -131,7 +150,7 @@ func Run(ctx context.Context, o RunOptions) error {
 	attempt := 0
 	for ctx.Err() == nil {
 		start := time.Now()
-		err := session(ctx, st.ConnectURL, tlsCfg, hello, buf, &interval, fresh, changed)
+		err := session(ctx, st.ConnectURL, tlsCfg, hello, buf, &interval, fresh, changed, rec, o.Logf)
 		if errors.Is(err, errBye) {
 			o.Logf("The control server says this server was removed. The helper is stopping and will not reconnect.")
 			return nil
@@ -152,7 +171,7 @@ func Run(ctx context.Context, o RunOptions) error {
 	return nil
 }
 
-func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello proto.Hello, buf *ring, interval *atomic.Int64, fresh, changed chan struct{}) error {
+func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello proto.Hello, buf *ring, interval *atomic.Int64, fresh, changed chan struct{}, rec *Reconciler, logf func(string, ...any)) error {
 	dctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	ws, res, err := websocket.Dial(dctx, connectURL, &websocket.DialOptions{HTTPClient: httpClient(tlsCfg)})
@@ -201,6 +220,9 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 		}
 	}
 
+	// Desired state is applied off the read loop (starting containers takes
+	// time), one at a time, newest wins.
+	desired := make(chan proto.Desired, 1)
 	readErr := make(chan error, 1)
 	go func() {
 		for {
@@ -209,12 +231,76 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 				readErr <- err
 				return
 			}
-			if env, err := proto.Decode(b); err == nil && env.Type == proto.TypeBye {
+			env, err := proto.Decode(b)
+			if err != nil {
+				continue
+			}
+			switch env.Type {
+			case proto.TypeBye:
 				readErr <- errBye
 				return
+			case proto.TypeDesired:
+				var d proto.Desired
+				if rec == nil || json.Unmarshal(env.Body, &d) != nil {
+					continue
+				}
+				select {
+				case <-desired: // drop an older one still waiting
+				default:
+				}
+				desired <- d
 			}
 		}
 	}()
+	sendActual := func() error {
+		if rec == nil {
+			return nil
+		}
+		return send(proto.TypeActual, rec.Actual(sctx))
+	}
+	sendRuns := func() error {
+		if rec == nil {
+			return nil
+		}
+		for _, run := range rec.PendingRuns() {
+			if err := send(proto.TypeJobRun, run); err != nil {
+				return err
+			}
+			if err := rec.AckRuns(1); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	var runsWaiting <-chan struct{}
+	applied := make(chan struct{}, 1)
+	if rec != nil {
+		runsWaiting = rec.RunsWaiting()
+		go func() {
+			for {
+				select {
+				case <-sctx.Done():
+					return
+				case d := <-desired:
+					if err := rec.Apply(sctx, d); err != nil && sctx.Err() == nil {
+						logf("Could not apply everything the control server asked for: %v", err)
+					}
+					select {
+					case applied <- struct{}{}:
+					default:
+					}
+				}
+			}
+		}()
+	}
+	if err := sendActual(); err != nil {
+		return err
+	}
+	if err := sendRuns(); err != nil {
+		return err
+	}
+	actual := time.NewTicker(ActualEvery)
+	defer actual.Stop()
 
 	flush := func() error {
 		for {
@@ -246,6 +332,18 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 			}
 		case <-ping.C:
 			if err := send(proto.TypePing, struct{}{}); err != nil {
+				return err
+			}
+		case <-applied:
+			if err := sendActual(); err != nil {
+				return err
+			}
+		case <-actual.C:
+			if err := sendActual(); err != nil {
+				return err
+			}
+		case <-runsWaiting:
+			if err := sendRuns(); err != nil {
 				return err
 			}
 		}

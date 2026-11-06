@@ -5,8 +5,13 @@
 package proto
 
 import (
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -79,6 +84,55 @@ type DesiredService struct {
 	Labels         map[string]string `json:"labels,omitempty"`
 	OneCopyAtATime bool              `json:"oneCopyAtATime,omitempty"`
 	Schedule       string            `json:"schedule,omitempty"` // 5-field cron; set means a scheduled job
+	// Auth lets the helper download the image again while healing, with the
+	// brain unreachable. It is not part of the spec hash.
+	Auth *RegistryAuth `json:"auth,omitempty"`
+}
+
+// SpecHash names one version of a service: 8 hex characters of a SHA-256
+// over everything that changes how a copy runs. The number of copies and the
+// registry login are left out, so scaling or a new token keeps the version.
+func SpecHash(s DesiredService) string {
+	s.Replicas = 0
+	s.Auth = nil
+	b, _ := json.Marshal(s) // map keys are sorted, so the hash is stable
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:4])
+}
+
+// shortID is the first 8 characters of a service id, without dashes.
+func shortID(id string) string {
+	id = strings.ReplaceAll(id, "-", "")
+	if len(id) > 8 {
+		id = id[:8]
+	}
+	return id
+}
+
+// UpstreamAlias is the network name every copy of this version of s answers
+// to. Proxy routes point at it, so copies the helper starts while healing are
+// reached without a new route.
+func UpstreamAlias(s DesiredService) string {
+	return "ss-" + shortID(s.ID) + "-" + SpecHash(s)
+}
+
+// ContainerName names copy n of this version of s: ss-<service>-<version>-<n>.
+func ContainerName(s DesiredService, n int) string {
+	return UpstreamAlias(s) + "-" + strconv.Itoa(n)
+}
+
+// ParseContainerName reads the version hash and copy number from a name
+// made by ContainerName.
+func ParseContainerName(name string) (hash string, n int, ok bool) {
+	parts := strings.Split(name, "-")
+	if len(parts) != 4 || parts[0] != "ss" || len(parts[2]) != 8 {
+		return "", 0, false
+	}
+	n, err := strconv.Atoi(parts[3])
+	if err != nil || n < 1 {
+		return "", 0, false
+	}
+	return parts[2], n, true
 }
 
 // File is a variable mounted as a file inside the container.
@@ -165,6 +219,7 @@ type ActualService struct {
 // ContainerState is one running (or stopped) copy.
 type ContainerState struct {
 	Name        string    `json:"name"`
+	ServiceID   string    `json:"serviceId,omitempty"`
 	Image       string    `json:"image"`
 	State       string    `json:"state"`            // running, exited, restarting...
 	Health      string    `json:"health,omitempty"` // healthy, unhealthy, starting
@@ -224,8 +279,17 @@ type JobRun struct {
 	StartedAt  time.Time `json:"startedAt"`
 	FinishedAt time.Time `json:"finishedAt"`
 	ExitCode   int       `json:"exitCode"`
-	Output     string    `json:"output"` // at most JobRunOutputMax bytes
+	Outcome    string    `json:"outcome"` // succeeded, failed, skipped or timed out
+	Output     string    `json:"output"`  // at most JobRunOutputMax bytes
 }
+
+// Scheduled run outcomes.
+const (
+	RunSucceeded = "succeeded"
+	RunFailed    = "failed"
+	RunSkipped   = "skipped"
+	RunTimedOut  = "timed out"
+)
 
 // JobRunOutputMax caps a scheduled run's output (64 KiB).
 const JobRunOutputMax = 64 << 10

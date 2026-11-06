@@ -1,0 +1,427 @@
+// Tests for the helper's desired state: healing, version changes, holds
+// during deploys, image clean-up and scheduled jobs, against a fake Docker.
+package agent_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// fakeDocker is an in-memory Docker. It records the most copies of each
+// service that ever ran at once.
+type fakeDocker struct {
+	mu         sync.Mutex
+	containers map[string]*proto.ContainerState // by name
+	maxRunning map[string]int
+	calls      []string
+	removed    []string // images removed
+	execGate   chan struct{}
+	execOut    string
+	execCode   int
+}
+
+func newFakeDocker() *fakeDocker {
+	return &fakeDocker{containers: map[string]*proto.ContainerState{}, maxRunning: map[string]int{}}
+}
+
+func (f *fakeDocker) note(s string) { f.calls = append(f.calls, s) }
+
+func (f *fakeDocker) running(svc string) int {
+	n := 0
+	for _, c := range f.containers {
+		if c.ServiceID == svc && c.State == "running" {
+			n++
+		}
+	}
+	return n
+}
+
+func (f *fakeDocker) Pull(_ context.Context, image string, _ *proto.RegistryAuth) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.note("pull " + image)
+	return nil
+}
+func (f *fakeDocker) EnsureNetwork(_ context.Context, name string, _ map[string]string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.note("network " + name)
+	return nil
+}
+func (f *fakeDocker) EnsureVolume(_ context.Context, name string, _ map[string]string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.note("volume " + name)
+	return nil
+}
+func (f *fakeDocker) Start(_ context.Context, s proto.DesiredService, name string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.containers[name]; ok {
+		return "", fmt.Errorf("name %s in use", name)
+	}
+	f.note("start " + name)
+	f.containers[name] = &proto.ContainerState{Name: name, ServiceID: s.ID, Image: s.Image, State: "running", StartedAt: time.Now()}
+	if n := f.running(s.ID); n > f.maxRunning[s.ID] {
+		f.maxRunning[s.ID] = n
+	}
+	return name, nil
+}
+func (f *fakeDocker) Stop(_ context.Context, id string, _ time.Duration) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.note("stop " + id)
+	if c, ok := f.containers[id]; ok {
+		c.State = "exited"
+	}
+	return nil
+}
+func (f *fakeDocker) Remove(_ context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.note("remove " + id)
+	delete(f.containers, id)
+	return nil
+}
+func (f *fakeDocker) List(_ context.Context, serviceID string) ([]proto.ContainerState, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []proto.ContainerState
+	for _, c := range f.containers {
+		if serviceID == "" || c.ServiceID == serviceID {
+			out = append(out, *c)
+		}
+	}
+	slices.SortFunc(out, func(a, b proto.ContainerState) int { return strings.Compare(a.Name, b.Name) })
+	return out, nil
+}
+func (f *fakeDocker) Exec(ctx context.Context, image string, s proto.DesiredService, cmd []string, timeout time.Duration) (string, int, error) {
+	f.mu.Lock()
+	f.note("exec " + s.ID)
+	gate := f.execGate
+	f.mu.Unlock()
+	if gate != nil {
+		select {
+		case <-gate:
+		case <-time.After(timeout):
+			return "partial", -1, errors.New("the command did not finish within " + timeout.String())
+		case <-ctx.Done():
+			return "", -1, ctx.Err()
+		}
+	}
+	return f.execOut, f.execCode, nil
+}
+func (f *fakeDocker) RemoveImage(_ context.Context, image string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.removed = append(f.removed, image)
+	return nil
+}
+func (f *fakeDocker) Usage(context.Context, string) (float64, int64, error) {
+	return 1.5, 64 << 20, nil
+}
+
+func (f *fakeDocker) names(svc string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for n, c := range f.containers {
+		if c.ServiceID == svc && c.State == "running" {
+			out = append(out, n)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func (f *fakeDocker) countCalls(prefix string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, c := range f.calls {
+		if strings.HasPrefix(c, prefix) {
+			n++
+		}
+	}
+	return n
+}
+
+func svc(id, image string, replicas int) proto.DesiredService {
+	return proto.DesiredService{ID: id, Name: id, Image: image, Network: "ss-env-1", Replicas: replicas, StopGrace: time.Second}
+}
+
+func desired(rev int64, svcs ...proto.DesiredService) proto.Desired {
+	return proto.Desired{Revision: rev, Networks: []proto.Network{{Name: "ss-env-1"}}, Services: svcs}
+}
+
+func newReconciler(t *testing.T, f *fakeDocker, dir string) *agent.Reconciler {
+	t.Helper()
+	r, err := agent.NewReconciler(f, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func TestReconcile_StartsMissingAndRemovesUnwanted(t *testing.T) {
+	f := newFakeDocker()
+	gone := svc("bbbbbbbb-0000", "old:v1", 1)
+	f.containers[proto.ContainerName(gone, 1)] = &proto.ContainerState{Name: proto.ContainerName(gone, 1), ServiceID: gone.ID, State: "running"}
+	r := newReconciler(t, f, t.TempDir())
+	web := svc("aaaaaaaa-0000", "web:v1", 2)
+	if err := r.Apply(context.Background(), desired(1, web)); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{proto.ContainerName(web, 1), proto.ContainerName(web, 2)}
+	if got := f.names(web.ID); !slices.Equal(got, want) {
+		t.Fatalf("web copies = %v, want %v", got, want)
+	}
+	if got := f.names(gone.ID); len(got) != 0 || f.countCalls("remove "+proto.ContainerName(gone, 1)) != 1 {
+		t.Fatalf("removed service still has copies %v (calls %v)", got, f.calls)
+	}
+	if f.countCalls("network ss-env-1") == 0 {
+		t.Fatal("the environment network was not made")
+	}
+}
+
+func TestReconcile_RestartsCrashedContainers(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	web := svc("aaaaaaaa-0000", "web:v1", 2)
+	if err := r.Apply(context.Background(), desired(1, web)); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.containers[proto.ContainerName(web, 2)].State = "exited"
+	f.mu.Unlock()
+	if err := r.Heal(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.names(web.ID); len(got) != 2 {
+		t.Fatalf("after healing, running copies = %v", got)
+	}
+}
+
+func TestReconcile_SurvivesRestartFromSavedState(t *testing.T) {
+	dir := t.TempDir()
+	f := newFakeDocker()
+	web := svc("aaaaaaaa-0000", "web:v1", 1)
+	if err := newReconciler(t, f, dir).Apply(context.Background(), desired(3, web)); err != nil {
+		t.Fatal(err)
+	}
+	// The server rebooted and its containers are gone; the brain is unreachable.
+	f2 := newFakeDocker()
+	r2 := newReconciler(t, f2, dir)
+	if r2.Revision() != 3 {
+		t.Fatalf("saved revision = %d, want 3", r2.Revision())
+	}
+	if err := r2.Heal(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := f2.names(web.ID); len(got) != 1 {
+		t.Fatalf("after restart, copies = %v", got)
+	}
+}
+
+func TestReconcile_SameRevisionIsNoOp(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	ctx := context.Background()
+	web := svc("aaaaaaaa-0000", "web:v1", 1)
+	if err := r.Apply(ctx, desired(5, web)); err != nil {
+		t.Fatal(err)
+	}
+	starts := f.countCalls("start ")
+	if err := r.Apply(ctx, desired(5, web)); err != nil {
+		t.Fatal(err)
+	}
+	// An older revision arriving late is ignored, not applied.
+	if err := r.Apply(ctx, desired(4, svc("aaaaaaaa-0000", "web:v0", 1))); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.countCalls("start "); got != starts || r.Revision() != 5 {
+		t.Fatalf("starts %d -> %d, revision %d", starts, got, r.Revision())
+	}
+}
+
+func TestReconcile_NewVersionReplacesOldAfterStarting(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	ctx := context.Background()
+	v1 := svc("aaaaaaaa-0000", "web:v1", 2)
+	v2 := svc("aaaaaaaa-0000", "web:v2", 2)
+	_ = r.Apply(ctx, desired(1, v1))
+	if err := r.Apply(ctx, desired(2, v2)); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{proto.ContainerName(v2, 1), proto.ContainerName(v2, 2)}
+	if got := f.names(v1.ID); !slices.Equal(got, want) {
+		t.Fatalf("copies = %v, want %v", got, want)
+	}
+	// The old copies were stopped only after the new ones started.
+	if f.maxRunning[v1.ID] != 4 {
+		t.Fatalf("most copies at once = %d, want 4 (overlap)", f.maxRunning[v1.ID])
+	}
+}
+
+func TestReconcile_OneCopyAtATimeNeverRunsTwo(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	ctx := context.Background()
+	v1 := svc("aaaaaaaa-0000", "sqlite-app:v1", 2) // asks for 2, gets 1
+	v1.OneCopyAtATime = true
+	v2 := v1
+	v2.Image = "sqlite-app:v2"
+	_ = r.Apply(ctx, desired(1, v1))
+	_ = r.Apply(ctx, desired(2, v2))
+	_ = r.Heal(ctx)
+	if got := f.names(v1.ID); !slices.Equal(got, []string{proto.ContainerName(v2, 1)}) {
+		t.Fatalf("copies = %v", got)
+	}
+	if f.maxRunning[v1.ID] != 1 {
+		t.Fatalf("most copies at once = %d, want 1", f.maxRunning[v1.ID])
+	}
+}
+
+func TestReconcile_LeavesHeldServiceAlone(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	now := time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
+	r.Now = func() time.Time { return now }
+	ctx := context.Background()
+	v1 := svc("aaaaaaaa-0000", "web:v1", 1)
+	_ = r.Apply(ctx, desired(1, v1))
+	// A deploy started a copy of the next version before the switch.
+	v2 := svc("aaaaaaaa-0000", "web:v2", 1)
+	r.Hold(v1.ID, time.Minute)
+	if _, err := f.Start(ctx, v2, proto.ContainerName(v2, 1)); err != nil {
+		t.Fatal(err)
+	}
+	_ = r.Heal(ctx)
+	if got := f.names(v1.ID); len(got) != 2 {
+		t.Fatalf("held service was changed: %v", got)
+	}
+	// The control server never switched (it died mid-deploy): when the hold
+	// ends, the unfinished copy goes and the current version keeps serving.
+	now = now.Add(2 * time.Minute)
+	_ = r.Heal(ctx)
+	if got := f.names(v1.ID); !slices.Equal(got, []string{proto.ContainerName(v1, 1)}) {
+		t.Fatalf("after the hold, copies = %v", got)
+	}
+}
+
+func TestReconcile_KeepsRollbackImages(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	ctx := context.Background()
+	for i, img := range []string{"web:v1", "web:v2", "web:v3"} {
+		_ = r.Apply(ctx, desired(int64(i+1), svc("aaaaaaaa-0000", img, 1)))
+	}
+	d := desired(4, svc("aaaaaaaa-0000", "web:v3", 1))
+	d.KeepImages = []string{"web:v2"}
+	_ = r.Apply(ctx, d)
+	if err := r.CollectImages(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.removed, []string{"web:v1"}) {
+		t.Fatalf("removed images = %v, want only web:v1", f.removed)
+	}
+}
+
+func TestSchedule_SkipsWhilePreviousRuns(t *testing.T) {
+	f := newFakeDocker()
+	f.execGate = make(chan struct{})
+	f.execOut = "done"
+	r := newReconciler(t, f, t.TempDir())
+	now := time.Date(2026, 11, 6, 3, 0, 30, 0, time.UTC)
+	var mu sync.Mutex
+	r.Now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	setNow := func(t time.Time) { mu.Lock(); now = t; mu.Unlock() }
+	ctx := context.Background()
+	job := svc("cccccccc-0000", "app:v1", 1)
+	job.Schedule = "* * * * *"
+	job.Command = []string{"php", "artisan", "schedule:run"}
+	_ = r.Apply(ctx, desired(1, job))
+	if got := f.names(job.ID); len(got) != 0 {
+		t.Fatalf("a scheduled job is kept running: %v", got)
+	}
+	setNow(now.Add(time.Minute)) // 03:01:30, the 03:01 run is due
+	r.RunDue(ctx)
+	waitUntil(t, func() bool { return f.countCalls("exec "+job.ID) == 1 })
+	setNow(now.Add(time.Minute)) // 03:02:30, still running
+	r.RunDue(ctx)
+	close(f.execGate)
+	waitUntil(t, func() bool { return len(r.PendingRuns()) == 2 })
+	runs := r.PendingRuns()
+	if runs[0].Outcome != proto.RunSkipped || !strings.Contains(runs[0].Output, "previous run is still going") {
+		t.Fatalf("first report = %+v, want a skipped run", runs[0])
+	}
+	if runs[1].Outcome != proto.RunSucceeded || runs[1].Output != "done" || runs[1].ServiceID != job.ID {
+		t.Fatalf("second report = %+v", runs[1])
+	}
+	if f.countCalls("exec "+job.ID) != 1 {
+		t.Fatal("a second run started while the first was going")
+	}
+}
+
+func TestSchedule_RunsQueuedWhileOffline(t *testing.T) {
+	dir := t.TempDir()
+	f := newFakeDocker()
+	f.execCode = 2
+	r := newReconciler(t, f, dir)
+	now := time.Date(2026, 11, 6, 3, 0, 30, 0, time.UTC)
+	r.Now = func() time.Time { return now }
+	ctx := context.Background()
+	job := svc("cccccccc-0000", "app:v1", 1)
+	job.Schedule = "* * * * *"
+	_ = r.Apply(ctx, desired(1, job))
+	now = now.Add(time.Minute)
+	r.RunDue(ctx)
+	waitUntil(t, func() bool { return len(r.PendingRuns()) == 1 })
+	// The helper restarts before it could report the run: the run is still there.
+	r2 := newReconciler(t, f, dir)
+	runs := r2.PendingRuns()
+	if len(runs) != 1 || runs[0].Outcome != proto.RunFailed || runs[0].ExitCode != 2 {
+		t.Fatalf("runs after restart = %+v", runs)
+	}
+	if err := r2.AckRuns(1); err != nil {
+		t.Fatal(err)
+	}
+	if len(newReconciler(t, f, dir).PendingRuns()) != 0 {
+		t.Fatal("acknowledged runs came back")
+	}
+}
+
+func TestReconcile_ActualReportsWhatRuns(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	web := svc("aaaaaaaa-0000", "web:v1", 1)
+	_ = r.Apply(context.Background(), desired(9, web))
+	a := r.Actual(context.Background())
+	if a.Revision != 9 || len(a.Services) != 1 || len(a.Services[0].Containers) != 1 {
+		t.Fatalf("Actual = %+v", a)
+	}
+	if c := a.Services[0].Containers[0]; c.MemoryBytes != 64<<20 || c.CPUPercent != 1.5 {
+		t.Fatalf("usage missing: %+v", c)
+	}
+}
+
+func waitUntil(t *testing.T, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !ok() {
+		if time.Now().After(deadline) {
+			t.Fatal("condition not met within 5 s")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

@@ -47,6 +47,7 @@ type brain struct {
 	srv     *http.Server
 	caFile  string
 	control string
+	msgs    []proto.Envelope // messages the hub passed to OnMessage
 }
 
 func newBrain(t *testing.T, hosts ...string) *brain {
@@ -67,7 +68,12 @@ func newBrain(t *testing.T, hosts ...string) *brain {
 	}
 	b.addr = ln.Addr().String()
 	b.control = "https://" + b.addr
-	b.hub = fleet.NewHub(fleet.Deps{Pool: pool, Servers: store, CA: ca, HelperPublicURL: b.control, Now: time.Now, MetricsInterval: 100 * time.Millisecond})
+	b.hub = fleet.NewHub(fleet.Deps{Pool: pool, Servers: store, CA: ca, HelperPublicURL: b.control, Now: time.Now, MetricsInterval: 100 * time.Millisecond,
+		OnMessage: func(_ context.Context, _ uuid.UUID, env proto.Envelope) {
+			b.mu.Lock()
+			b.msgs = append(b.msgs, env)
+			b.mu.Unlock()
+		}})
 	servers.RegisterActions(b.reg, servers.ActionDeps{Store: store, CA: ca, PublicURL: "https://c.example", HelperPublicURL: b.control, OnRemove: b.hub.Disconnect})
 	b.caFile = filepath.Join(t.TempDir(), "ca.pem")
 	_ = os.WriteFile(b.caFile, ca.CertPEM(), 0o600)
@@ -401,4 +407,71 @@ func TestSystemCollector_HelloAndSample(t *testing.T) {
 		t.Fatalf("Sample = %+v, %v", m, err)
 	}
 	_ = errors.New
+}
+
+// received returns the bodies of messages of one type the helper sent.
+func (b *brain) received(typ string) []json.RawMessage {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var out []json.RawMessage
+	for _, e := range b.msgs {
+		if e.Type == typ {
+			out = append(out, e.Body)
+		}
+	}
+	return out
+}
+
+func TestRun_AppliesDesiredAndReportsActual(t *testing.T) {
+	b := newBrain(t)
+	dir := t.TempDir()
+	if err := agent.Join(context.Background(), joinOpts(b, dir)); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := agent.LoadState(dir)
+	id := uuid.MustParse(st.ServerID)
+	f := newFakeDocker()
+	rec, err := agent.NewReconciler(f, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- agent.Run(ctx, agent.RunOptions{StateDir: dir, Collector: &fakeCollector{}, Backoff: fastBackoff, Reconciler: rec, DockerVersion: "29.9.3"})
+	}()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Logf("run ended with: %v", err)
+		}
+	})
+
+	waitFor(t, "connected", 3*time.Second, func() bool { return b.hub.Connected(id) })
+	hello, ok := b.hub.Hello(id)
+	if !ok || !hello.SupportsApps() || hello.DockerVersion != "29.9.3" {
+		t.Fatalf("hello = %+v %v, want protocol level 2 with Docker", hello, ok)
+	}
+	// What the server runs is reported as soon as it connects.
+	waitFor(t, "first actual", 3*time.Second, func() bool { return len(b.received(proto.TypeActual)) > 0 })
+
+	web := svc("aaaaaaaa-0000", "web:v1", 1)
+	if err := b.hub.Send(context.Background(), id, proto.TypeDesired, desired(1, web)); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "actual at revision 1", 3*time.Second, func() bool {
+		for _, raw := range b.received(proto.TypeActual) {
+			var a proto.Actual
+			if json.Unmarshal(raw, &a) == nil && a.Revision == 1 && len(a.Services) == 1 && len(a.Services[0].Containers) == 1 {
+				return true
+			}
+		}
+		return false
+	})
+	if got := f.names(web.ID); len(got) != 1 {
+		t.Fatalf("copies = %v", got)
+	}
+	if err := b.hub.Send(context.Background(), uuid.New(), proto.TypeDesired, desired(2)); !errors.Is(err, fleet.ErrNotConnected) {
+		t.Fatalf("Send to an unknown server = %v, want ErrNotConnected", err)
+	}
 }

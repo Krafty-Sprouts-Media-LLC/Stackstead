@@ -1,0 +1,528 @@
+// The desired state: what this server should run, saved to disk before the
+// helper acts on it, and healed towards every few seconds whether or not the
+// control server is reachable. Copies are named after their version (a hash
+// of their spec), so the helper can tell current copies from old ones alone.
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/robfig/cron/v3"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// Files the reconciler keeps in the state directory.
+const (
+	desiredFile = "desired.json"
+	imagesFile  = "images.json"
+	runsFile    = "jobruns.json"
+)
+
+// DefaultJobTimeout stops a scheduled run that sets no timeout of its own.
+const DefaultJobTimeout = time.Hour
+
+// Driver is what the reconciler needs from Docker (internal/agent/docker).
+type Driver interface {
+	Pull(ctx context.Context, image string, auth *proto.RegistryAuth) error
+	EnsureNetwork(ctx context.Context, name string, labels map[string]string) error
+	EnsureVolume(ctx context.Context, name string, labels map[string]string) error
+	Start(ctx context.Context, s proto.DesiredService, name string) (string, error)
+	Stop(ctx context.Context, id string, grace time.Duration) error
+	Remove(ctx context.Context, id string) error
+	List(ctx context.Context, serviceID string) ([]proto.ContainerState, error)
+	Exec(ctx context.Context, image string, s proto.DesiredService, cmd []string, timeout time.Duration) (string, int, error)
+	RemoveImage(ctx context.Context, image string) error
+	Usage(ctx context.Context, id string) (float64, int64, error)
+}
+
+// ProxyApplier loads web proxy routes (the Caddy manager, proxy.go).
+type ProxyApplier interface {
+	Apply(ctx context.Context, c proto.ProxyConfig) error
+}
+
+// ProxyReporter is implemented by a proxy that can say how it is doing.
+type ProxyReporter interface {
+	State(ctx context.Context) (ok bool, version string, certs []proto.CertState)
+}
+
+// Reconciler keeps the server's containers matching the desired state.
+type Reconciler struct {
+	Driver   Driver
+	StateDir string
+	Proxy    ProxyApplier // optional
+	Now      func() time.Time
+	Logf     func(string, ...any)
+
+	heal sync.Mutex // one Apply or Heal at a time
+
+	mu      sync.Mutex
+	desired proto.Desired
+	holds   map[string]time.Time // service id -> hold ends
+	images  map[string]bool      // every image a desired version used
+	runs    []proto.JobRun       // scheduled runs not yet reported
+	running map[string]bool      // scheduled jobs running now
+	checked map[string]time.Time // scheduled jobs: last time due runs were looked for
+	runsOut chan struct{}        // a new run is waiting to be reported
+}
+
+// NewReconciler loads the saved desired state, images and unreported runs.
+func NewReconciler(d Driver, stateDir string) (*Reconciler, error) {
+	r := &Reconciler{
+		Driver: d, StateDir: stateDir, Now: time.Now, Logf: func(string, ...any) {},
+		holds: map[string]time.Time{}, images: map[string]bool{}, running: map[string]bool{},
+		checked: map[string]time.Time{}, runsOut: make(chan struct{}, 1),
+	}
+	var imgs []string
+	for name, v := range map[string]any{desiredFile: &r.desired, imagesFile: &imgs, runsFile: &r.runs} {
+		if err := loadJSON(filepath.Join(stateDir, name), v); err != nil {
+			return nil, err
+		}
+	}
+	for _, i := range imgs {
+		r.images[i] = true
+	}
+	return r, nil
+}
+
+func loadJSON(path string, v any) error {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(b, v); err != nil {
+		return fmt.Errorf("%s is damaged: %w", filepath.Base(path), err)
+	}
+	return nil
+}
+
+// saveJSON writes atomically (a temporary file, then rename), readable by root only.
+func saveJSON(dir, name string, v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	tmp := filepath.Join(dir, name+".tmp")
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, filepath.Join(dir, name))
+}
+
+// Revision is the desired revision last saved.
+func (r *Reconciler) Revision() int64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.desired.Revision
+}
+
+// Hold leaves a service's other versions alone for d while a deploy starts
+// new copies. When the hold ends without a new desired state (the control
+// server stopped mid-deploy), the unfinished copies are removed.
+func (r *Reconciler) Hold(serviceID string, d time.Duration) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.holds[serviceID] = r.Now().Add(d)
+}
+
+// Release ends a hold.
+func (r *Reconciler) Release(serviceID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.holds, serviceID)
+}
+
+func (r *Reconciler) held(serviceID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.Now().Before(r.holds[serviceID])
+}
+
+// Apply saves d and makes the server match it. A revision that is not newer
+// than the saved one is ignored.
+func (r *Reconciler) Apply(ctx context.Context, d proto.Desired) error {
+	r.mu.Lock()
+	if d.Revision <= r.desired.Revision {
+		r.mu.Unlock()
+		return nil
+	}
+	now := r.Now()
+	for _, s := range d.Services {
+		r.images[s.Image] = true
+		// A version change of a service ends its deploy hold: it is current now.
+		delete(r.holds, s.ID)
+		// A new scheduled job counts its next run from now.
+		if _, ok := r.checked[s.ID]; s.Schedule != "" && !ok {
+			r.checked[s.ID] = now
+		}
+	}
+	imgs := make([]string, 0, len(r.images))
+	for i := range r.images {
+		imgs = append(imgs, i)
+	}
+	slices.Sort(imgs)
+	if err := saveJSON(r.StateDir, desiredFile, d); err != nil {
+		r.mu.Unlock()
+		return fmt.Errorf("could not save the desired state: %w", err)
+	}
+	_ = saveJSON(r.StateDir, imagesFile, imgs)
+	r.desired = d
+	r.mu.Unlock()
+	return r.Heal(ctx)
+}
+
+// Prepare returns s as it runs: its copies also answer to their version's
+// upstream alias, which proxy routes point at.
+func Prepare(s proto.DesiredService) proto.DesiredService {
+	alias := proto.UpstreamAlias(s)
+	s.Aliases = append(slices.Clone(s.Aliases), alias)
+	return s
+}
+
+// want is how many copies of s should run.
+func want(s proto.DesiredService) int {
+	n := max(s.Replicas, 0)
+	if s.OneCopyAtATime && n > 1 {
+		n = 1
+	}
+	return n
+}
+
+// Heal makes the containers match the saved desired state: missing copies
+// are started, stopped copies replaced, copies of old versions retired once
+// enough current ones run, and services no longer wanted removed.
+func (r *Reconciler) Heal(ctx context.Context) error {
+	r.heal.Lock()
+	defer r.heal.Unlock()
+	r.mu.Lock()
+	d := r.desired
+	r.mu.Unlock()
+
+	var errs []error
+	for _, n := range d.Networks {
+		if err := r.Driver.EnsureNetwork(ctx, n.Name, n.Labels); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	for _, v := range d.Volumes {
+		if err := r.Driver.EnsureVolume(ctx, v.Name, v.Labels); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	all, err := r.Driver.List(ctx, "")
+	if err != nil {
+		return err
+	}
+	byService := map[string][]proto.ContainerState{}
+	for _, c := range all {
+		byService[c.ServiceID] = append(byService[c.ServiceID], c)
+	}
+
+	type retire struct {
+		s    proto.DesiredService
+		olds []proto.ContainerState
+	}
+	var retiring []retire
+	wanted := map[string]bool{}
+	for _, s := range d.Services {
+		wanted[s.ID] = true
+		if s.Schedule != "" {
+			continue // scheduled jobs run on their schedule, not all the time
+		}
+		hash := proto.SpecHash(s)
+		var current, olds []proto.ContainerState
+		used := map[int]bool{}
+		for _, c := range byService[s.ID] {
+			h, n, ok := proto.ParseContainerName(c.Name)
+			switch {
+			case ok && h == hash && (c.State == "running" || c.State == "restarting"):
+				current = append(current, c)
+				used[n] = true
+			case ok && h == hash:
+				// A current copy that stopped: replace it.
+				if err := r.Driver.Remove(ctx, c.Name); err != nil {
+					errs = append(errs, err)
+				}
+			default:
+				olds = append(olds, c)
+			}
+		}
+		held := r.held(s.ID)
+		missing := want(s) - len(current)
+		if missing > 0 && s.OneCopyAtATime && !held {
+			// Never two copies: the old one stops before the new one starts.
+			for _, c := range olds {
+				errs = append(errs, r.retire(ctx, s, c))
+			}
+			olds = nil
+		}
+		for n := 1; missing > 0; n++ {
+			if used[n] {
+				continue
+			}
+			if err := r.start(ctx, s, proto.ContainerName(s, n)); err != nil {
+				errs = append(errs, err)
+				break
+			}
+			used[n] = true
+			missing--
+		}
+		if !held && missing <= 0 && len(olds) > 0 {
+			retiring = append(retiring, retire{s, olds})
+		}
+	}
+	// Routes move to the current copies before the old ones stop.
+	if r.Proxy != nil {
+		if err := r.Proxy.Apply(ctx, d.Proxy); err != nil {
+			errs = append(errs, fmt.Errorf("could not update the web proxy: %w", err))
+		}
+	}
+	for _, rt := range retiring {
+		for _, c := range rt.olds {
+			errs = append(errs, r.retire(ctx, rt.s, c))
+		}
+	}
+	for id, cs := range byService {
+		if wanted[id] || r.held(id) {
+			continue
+		}
+		for _, c := range cs {
+			errs = append(errs, r.retire(ctx, proto.DesiredService{StopGrace: 30 * time.Second}, c))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (r *Reconciler) start(ctx context.Context, s proto.DesiredService, name string) error {
+	run := Prepare(s)
+	if _, err := r.Driver.Start(ctx, run, name); err == nil {
+		return nil
+	}
+	// Usually the image is missing (a cleaned-up or rebooted server): fetch it, then try once more.
+	if err := r.Driver.Pull(ctx, s.Image, s.Auth); err != nil {
+		return err
+	}
+	_, err := r.Driver.Start(ctx, run, name)
+	return err
+}
+
+func (r *Reconciler) retire(ctx context.Context, s proto.DesiredService, c proto.ContainerState) error {
+	if c.State == "running" || c.State == "restarting" {
+		if err := r.Driver.Stop(ctx, c.Name, s.StopGrace); err != nil {
+			return err
+		}
+	}
+	return r.Driver.Remove(ctx, c.Name)
+}
+
+// CollectImages removes images that no current service uses and that are
+// not kept for rollback. Docker refuses images a container still uses.
+func (r *Reconciler) CollectImages(ctx context.Context) error {
+	r.mu.Lock()
+	keep := map[string]bool{}
+	for _, s := range r.desired.Services {
+		keep[s.Image] = true
+	}
+	for _, i := range r.desired.KeepImages {
+		keep[i] = true
+	}
+	var drop []string
+	for i := range r.images {
+		if !keep[i] {
+			drop = append(drop, i)
+		}
+	}
+	r.mu.Unlock()
+	slices.Sort(drop)
+	var errs []error
+	for _, i := range drop {
+		if err := r.Driver.RemoveImage(ctx, i); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		r.mu.Lock()
+		delete(r.images, i)
+		r.mu.Unlock()
+	}
+	r.mu.Lock()
+	imgs := make([]string, 0, len(r.images))
+	for i := range r.images {
+		imgs = append(imgs, i)
+	}
+	r.mu.Unlock()
+	slices.Sort(imgs)
+	errs = append(errs, saveJSON(r.StateDir, imagesFile, imgs))
+	return errors.Join(errs...)
+}
+
+// RunDue starts every scheduled job whose time has come since it was last
+// checked. A job still running skips its turn, and the skip is reported.
+func (r *Reconciler) RunDue(ctx context.Context) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := r.Now()
+	for _, s := range r.desired.Services {
+		if s.Schedule == "" {
+			continue
+		}
+		sched, err := cron.ParseStandard(s.Schedule)
+		if err != nil {
+			continue // the control server checks schedules; a bad one never runs
+		}
+		last, ok := r.checked[s.ID]
+		r.checked[s.ID] = now
+		if !ok || sched.Next(last).After(now) {
+			continue
+		}
+		if r.running[s.ID] {
+			r.addRun(proto.JobRun{ServiceID: s.ID, StartedAt: now, FinishedAt: now, ExitCode: -1,
+				Outcome: proto.RunSkipped, Output: "skipped: the previous run is still going"})
+			continue
+		}
+		r.running[s.ID] = true
+		go r.runJob(ctx, s, now)
+	}
+}
+
+func (r *Reconciler) runJob(ctx context.Context, s proto.DesiredService, started time.Time) {
+	timeout := s.Health.Timeout
+	if timeout <= 0 {
+		timeout = DefaultJobTimeout
+	}
+	out, code, err := r.Driver.Exec(ctx, s.Image, Prepare(s), s.Command, timeout)
+	run := proto.JobRun{ServiceID: s.ID, StartedAt: started, ExitCode: code}
+	switch {
+	case err != nil && strings.Contains(err.Error(), "did not finish within"):
+		run.Outcome = proto.RunTimedOut
+		out = strings.TrimSpace(out + "\n" + err.Error())
+	case err != nil:
+		run.Outcome = proto.RunFailed
+		out = strings.TrimSpace(out + "\n" + err.Error())
+	case code == 0:
+		run.Outcome = proto.RunSucceeded
+	default:
+		run.Outcome = proto.RunFailed
+	}
+	if len(out) > proto.JobRunOutputMax {
+		out = out[len(out)-proto.JobRunOutputMax:] // keep the end, where errors are
+	}
+	run.Output = out
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	run.FinishedAt = r.Now()
+	r.running[s.ID] = false
+	r.addRun(run)
+}
+
+// addRun queues a run for reporting and saves the queue. Called with r.mu held.
+func (r *Reconciler) addRun(run proto.JobRun) {
+	r.runs = append(r.runs, run)
+	if len(r.runs) > 1000 { // a long time offline: keep the newest
+		r.runs = r.runs[len(r.runs)-1000:]
+	}
+	if err := saveJSON(r.StateDir, runsFile, r.runs); err != nil {
+		r.Logf("Could not save a scheduled run's result: %v", err)
+	}
+	select {
+	case r.runsOut <- struct{}{}:
+	default:
+	}
+}
+
+// PendingRuns returns the scheduled runs not yet reported, oldest first.
+func (r *Reconciler) PendingRuns() []proto.JobRun {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.runs)
+}
+
+// AckRuns drops the first n pending runs once the control server has them.
+func (r *Reconciler) AckRuns(n int) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n = min(n, len(r.runs))
+	r.runs = slices.Clone(r.runs[n:])
+	return saveJSON(r.StateDir, runsFile, r.runs)
+}
+
+// RunsWaiting signals when a run is waiting to be reported.
+func (r *Reconciler) RunsWaiting() <-chan struct{} { return r.runsOut }
+
+// Actual reports what the server runs: every managed copy, grouped by
+// service, with its usage, and the proxy's state.
+func (r *Reconciler) Actual(ctx context.Context) proto.Actual {
+	r.mu.Lock()
+	a := proto.Actual{Revision: r.desired.Revision}
+	order := make([]string, 0, len(r.desired.Services))
+	for _, s := range r.desired.Services {
+		order = append(order, s.ID)
+	}
+	r.mu.Unlock()
+	all, err := r.Driver.List(ctx, "")
+	if err != nil {
+		r.Logf("Could not list containers: %v", err)
+	}
+	byService := map[string][]proto.ContainerState{}
+	for _, c := range all {
+		if c.State == "running" {
+			c.CPUPercent, c.MemoryBytes, _ = r.Driver.Usage(ctx, c.Name)
+		}
+		if !slices.Contains(order, c.ServiceID) {
+			order = append(order, c.ServiceID) // not wanted any more: shown, so drift is visible
+		}
+		byService[c.ServiceID] = append(byService[c.ServiceID], c)
+	}
+	for _, id := range order {
+		a.Services = append(a.Services, proto.ActualService{ID: id, Containers: byService[id]})
+	}
+	if p, ok := r.Proxy.(ProxyReporter); ok {
+		a.ProxyOK, a.CaddyVersion, a.Certs = p.State(ctx)
+	}
+	return a
+}
+
+// Loop heals every `every`, runs scheduled jobs on time and cleans up images
+// hourly, for as long as ctx lasts, connected or not.
+func (r *Reconciler) Loop(ctx context.Context, every time.Duration) {
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	var lastHeal, lastImages time.Time
+	for {
+		now := r.Now()
+		if now.Sub(lastHeal) >= every {
+			if err := r.Heal(ctx); err != nil && ctx.Err() == nil {
+				r.Logf("Could not bring every service to its desired state: %v", err)
+			}
+			lastHeal = now
+		}
+		r.RunDue(ctx)
+		if now.Sub(lastImages) >= time.Hour {
+			if !lastImages.IsZero() {
+				if err := r.CollectImages(ctx); err != nil && ctx.Err() == nil {
+					r.Logf("Could not remove unused images: %v", err)
+				}
+			}
+			lastImages = now
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}

@@ -15,6 +15,7 @@ import (
 	"syscall"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
 )
 
 // Version is the build version, set at link time with -ldflags "-X main.Version=...".
@@ -100,9 +101,31 @@ func runLoop(args []string, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	logger := log.New(stderr, "", log.LstdFlags)
-	if err := agent.Run(ctx, agent.RunOptions{StateDir: *state, Collector: agent.NewSystemCollector(""), Logf: logger.Printf}); err != nil {
+	o := agent.RunOptions{StateDir: *state, Collector: agent.NewSystemCollector(""), Logf: logger.Printf}
+	o.Reconciler, o.DockerVersion = apps(ctx, *state, logger)
+	if err := agent.Run(ctx, o); err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}
 	return 0
+}
+
+// apps sets up running apps when Docker answers. Without Docker the helper
+// still reports metrics, and says once why it cannot run apps.
+func apps(ctx context.Context, state string, logger *log.Logger) (*agent.Reconciler, string) {
+	d, err := docker.New()
+	if err == nil {
+		err = d.Ping(ctx)
+	}
+	if err != nil {
+		logger.Printf("Docker is not available (%v), so this server cannot run apps. Install it with the Add server command.", err)
+		return nil, ""
+	}
+	version, _ := d.Version(ctx)
+	rec, err := agent.NewReconciler(d, state)
+	if err != nil {
+		logger.Printf("Could not load what this server should run: %v", err)
+		return nil, version
+	}
+	return rec, version
 }

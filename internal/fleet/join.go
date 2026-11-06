@@ -34,6 +34,10 @@ type Deps struct {
 	Now             func() time.Time
 	MetricsInterval time.Duration
 	Logf            func(string, ...any)
+	// OnMessage receives every helper message the hub does not handle itself
+	// (actual state, job results, logs...). It runs on the connection's read
+	// loop, so it must not block.
+	OnMessage func(ctx context.Context, serverID uuid.UUID, env proto.Envelope)
 }
 
 var errCodeInvalid = errors.New("This join code was already used or has expired. Create a new one in Servers, Add server.") //nolint:staticcheck // user-facing sentence

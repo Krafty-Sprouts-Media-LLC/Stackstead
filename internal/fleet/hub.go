@@ -26,6 +26,7 @@ type conn struct {
 	ws     *websocket.Conn
 	cancel context.CancelFunc
 	mu     sync.Mutex // serialises writes
+	hello  proto.Hello
 }
 
 func (c *conn) send(ctx context.Context, typ string, body any) error {
@@ -59,6 +60,31 @@ func NewHub(d Deps) *Hub {
 		d.Logf = func(string, ...any) {}
 	}
 	return &Hub{d: d, conns: map[uuid.UUID]*conn{}}
+}
+
+// ErrNotConnected means the server's helper is not connected right now.
+var ErrNotConnected = errors.New("the server is not connected")
+
+// Send delivers one message to a connected helper.
+func (h *Hub) Send(ctx context.Context, id uuid.UUID, typ string, body any) error {
+	h.mu.Lock()
+	c := h.conns[id]
+	h.mu.Unlock()
+	if c == nil {
+		return ErrNotConnected
+	}
+	return c.send(ctx, typ, body)
+}
+
+// Hello returns what a connected helper said about itself when it connected.
+func (h *Hub) Hello(id uuid.UUID) (proto.Hello, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	c := h.conns[id]
+	if c == nil {
+		return proto.Hello{}, false
+	}
+	return c.hello, true
 }
 
 // Connected reports whether the server's helper is connected right now.
@@ -150,6 +176,7 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn) {
 	}
 	var hello proto.Hello
 	_ = json.Unmarshal(env.Body, &hello)
+	c.hello = hello
 	if err := h.d.Servers.ApplyHello(ctx, id, hello, h.d.Now()); err != nil {
 		return
 	}
@@ -228,6 +255,10 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn) {
 				m.At = h.d.Now()
 			}
 			_ = metrics.Insert(ctx, h.d.Pool, id, m)
+		default:
+			if h.d.OnMessage != nil {
+				h.d.OnMessage(ctx, id, env)
+			}
 		}
 	}
 }
