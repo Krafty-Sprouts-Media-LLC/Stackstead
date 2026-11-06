@@ -230,6 +230,9 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 	}
 	byService := map[string][]proto.ContainerState{}
 	for _, c := range all {
+		if isProxy(c.ServiceID) {
+			continue // the proxy looks after its own container
+		}
 		byService[c.ServiceID] = append(byService[c.ServiceID], c)
 	}
 
@@ -307,6 +310,10 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 	}
 	return errors.Join(errs...)
 }
+
+// isProxy reports whether a container belongs to the web proxy, which the
+// reconciler never heals or removes.
+func isProxy(serviceID string) bool { return strings.HasPrefix(serviceID, ProxyServiceID) }
 
 func (r *Reconciler) start(ctx context.Context, s proto.DesiredService, name string) error {
 	run := Prepare(s)
@@ -479,6 +486,9 @@ func (r *Reconciler) Actual(ctx context.Context) proto.Actual {
 	}
 	byService := map[string][]proto.ContainerState{}
 	for _, c := range all {
+		if isProxy(c.ServiceID) {
+			continue
+		}
 		if c.State == "running" {
 			c.CPUPercent, c.MemoryBytes, _ = r.Driver.Usage(ctx, c.Name)
 		}

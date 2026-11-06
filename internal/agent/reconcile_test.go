@@ -425,3 +425,22 @@ func waitUntil(t *testing.T, ok func() bool) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+// The proxy container is managed by the proxy, not by the desired services:
+// healing must never stop it.
+func TestReconcile_LeavesProxyAlone(t *testing.T) {
+	f := newFakeDocker()
+	f.containers[agent.ProxyServiceID] = &proto.ContainerState{Name: agent.ProxyServiceID, ServiceID: agent.ProxyServiceID, State: "running"}
+	r := newReconciler(t, f, t.TempDir())
+	if err := r.Apply(context.Background(), desired(1, svc("aaaaaaaa-0000", "web:v1", 1))); err != nil {
+		t.Fatal(err)
+	}
+	if f.countCalls("stop "+agent.ProxyServiceID) != 0 || f.countCalls("remove "+agent.ProxyServiceID) != 0 {
+		t.Fatalf("healing touched the proxy: %v", f.calls)
+	}
+	for _, s := range r.Actual(context.Background()).Services {
+		if s.ID == agent.ProxyServiceID {
+			t.Fatal("the proxy is reported as an unwanted service")
+		}
+	}
+}

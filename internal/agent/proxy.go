@@ -1,0 +1,363 @@
+// The web proxy: Caddy in its own container (stackstead-proxy) on the host
+// network, configured as a whole through its admin API on 127.0.0.1. It
+// serves every route on this server with HTTPS (certificates from Let's
+// Encrypt over HTTP-01, or pushed by the control server), and keeps serving
+// its last routes after a reboot, before the helper reconnects (decision 0009).
+package agent
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// CaddyImage is the pinned Caddy image (decision 0009: the newest 2.11.x
+// patch at least 7 days old when chosen). CaddyVersion is its version.
+const (
+	CaddyImage   = "caddy:2.11.7"
+	CaddyVersion = "v2.11.7"
+)
+
+// ProxyServiceID names the proxy container (and its service label). The
+// reconciler leaves every container whose service starts with it alone.
+const ProxyServiceID = "stackstead-proxy"
+
+// Ports are where the proxy listens.
+type Ports struct {
+	HTTP, HTTPS int
+	Admin       string // host:port, always on 127.0.0.1
+}
+
+// DefaultPorts are the standard web ports and Caddy's usual admin address.
+var DefaultPorts = Ports{HTTP: 80, HTTPS: 443, Admin: "127.0.0.1:2019"}
+
+// Proxy manages the Caddy container and its routes.
+type Proxy struct {
+	Driver  Driver
+	Resolve func(ctx context.Context, alias string) ([]string, error)
+	Ports   Ports  // zero means DefaultPorts
+	Name    string // container name; default ProxyServiceID
+	Volume  string // volume name prefix; default ProxyServiceID
+	Image   string // default CaddyImage
+
+	mu       sync.Mutex
+	lastJSON []byte
+	hosts    []string // route hosts, for certificate checks
+}
+
+func (p *Proxy) ports() Ports {
+	if p.Ports.HTTP == 0 {
+		return DefaultPorts
+	}
+	return p.Ports
+}
+
+func (p *Proxy) name() string   { return cmp.Or(p.Name, ProxyServiceID) }
+func (p *Proxy) volume() string { return cmp.Or(p.Volume, ProxyServiceID) }
+func (p *Proxy) image() string  { return cmp.Or(p.Image, CaddyImage) }
+
+// running reports whether the proxy container runs the pinned image.
+func (p *Proxy) running(ctx context.Context) (bool, []proto.ContainerState, error) {
+	list, err := p.Driver.List(ctx, p.name())
+	if err != nil {
+		return false, nil, err
+	}
+	for _, c := range list {
+		if c.Name == p.name() && c.State == "running" && c.Image == p.image() {
+			return true, list, nil
+		}
+	}
+	return false, list, nil
+}
+
+// Ensure starts the proxy container (replacing one of another version) and
+// waits for its admin API.
+func (p *Proxy) Ensure(ctx context.Context) error {
+	ok, list, err := p.running(ctx)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		for _, c := range list {
+			_ = p.Driver.Stop(ctx, c.Name, 30*time.Second)
+			if err := p.Driver.Remove(ctx, c.Name); err != nil {
+				return err
+			}
+		}
+		for _, v := range []string{p.volume() + "-data", p.volume() + "-config"} {
+			if err := p.Driver.EnsureVolume(ctx, v, nil); err != nil {
+				return err
+			}
+		}
+		initial, _ := json.Marshal(map[string]any{"admin": map[string]any{"listen": p.ports().Admin}})
+		s := proto.DesiredService{
+			ID: p.name(), Name: p.name(), Image: p.image(), Network: "host", Replicas: 1,
+			// --resume: after a restart Caddy serves the routes it had, even before the helper is back.
+			Command: []string{"caddy", "run", "--config", "/etc/stackstead/caddy.json", "--resume"},
+			Files:   []proto.File{{Path: "/etc/stackstead/caddy.json", Content: initial, Mode: 0o444}},
+			Volumes: []proto.Mount{{Volume: p.volume() + "-data", Path: "/data"}, {Volume: p.volume() + "-config", Path: "/config"}},
+		}
+		if _, err := p.Driver.Start(ctx, s, p.name()); err != nil {
+			if perr := p.Driver.Pull(ctx, s.Image, nil); perr != nil {
+				return perr
+			}
+			if _, err := p.Driver.Start(ctx, s, p.name()); err != nil {
+				return err
+			}
+		}
+		p.mu.Lock()
+		p.lastJSON = nil
+		p.mu.Unlock()
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	for !p.adminUp(ctx) {
+		if time.Now().After(deadline) {
+			return errors.New("the web proxy started but its admin API did not answer within 30 s")
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	return nil
+}
+
+func (p *Proxy) adminURL(path string) string { return "http://" + p.ports().Admin + path }
+
+func (p *Proxy) adminUp(ctx context.Context) bool {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, p.adminURL("/config/"), nil)
+	resp, err := (&http.Client{Timeout: 2 * time.Second}).Do(req)
+	if err != nil {
+		return false
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
+}
+
+// Apply loads c into the proxy, starting it if needed. A server with no
+// routes does not get a proxy, so ports 80 and 443 stay free. An unchanged
+// configuration is not loaded again.
+func (p *Proxy) Apply(ctx context.Context, c proto.ProxyConfig) error {
+	rc := p.resolve(ctx, c)
+	b, err := buildCaddyConfig(rc, p.ports())
+	if err != nil {
+		return err
+	}
+	var hosts []string
+	for _, r := range c.Routes {
+		hosts = append(hosts, r.Hosts...)
+	}
+	p.mu.Lock()
+	p.hosts = hosts
+	same := bytes.Equal(b, p.lastJSON)
+	p.mu.Unlock()
+
+	up, _, err := p.running(ctx)
+	if err != nil {
+		return err
+	}
+	if !up && len(c.Routes) == 0 {
+		return nil
+	}
+	if same && up && p.adminUp(ctx) {
+		return nil
+	}
+	if err := p.Ensure(ctx); err != nil {
+		return err
+	}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, p.adminURL("/load"), bytes.NewReader(b))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		var msg bytes.Buffer
+		_, _ = msg.ReadFrom(resp.Body)
+		return fmt.Errorf("the web proxy refused its new routes: %s", strings.TrimSpace(msg.String()))
+	}
+	p.mu.Lock()
+	p.lastJSON = b
+	p.mu.Unlock()
+	return nil
+}
+
+// resolve turns upstream aliases (ss-...:port) into the addresses of the
+// copies answering to them. Fixed addresses are kept as they are.
+func (p *Proxy) resolve(ctx context.Context, c proto.ProxyConfig) proto.ProxyConfig {
+	out := c
+	out.Routes = make([]proto.Route, len(c.Routes))
+	for i, r := range c.Routes {
+		r.Upstreams = nil
+		for _, u := range c.Routes[i].Upstreams {
+			host, port, err := net.SplitHostPort(u)
+			if err != nil || !strings.HasPrefix(host, "ss-") || p.Resolve == nil {
+				r.Upstreams = append(r.Upstreams, u)
+				continue
+			}
+			ips, _ := p.Resolve(ctx, host)
+			for _, ip := range ips {
+				r.Upstreams = append(r.Upstreams, net.JoinHostPort(ip, port))
+			}
+		}
+		out.Routes[i] = r
+	}
+	return out
+}
+
+// State reports whether the proxy answers, its version, and the certificate
+// each route host is served with (by asking for it, as a browser would).
+func (p *Proxy) State(ctx context.Context) (bool, string, []proto.CertState) {
+	if !p.adminUp(ctx) {
+		return false, "", nil
+	}
+	p.mu.Lock()
+	hosts := slices.Clone(p.hosts)
+	p.mu.Unlock()
+	var certs []proto.CertState
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(p.ports().HTTPS))
+	for _, h := range hosts {
+		cs := proto.CertState{Host: h}
+		d := &tls.Dialer{Config: &tls.Config{ServerName: h, InsecureSkipVerify: true}} //nolint:gosec // reading which certificate is served, not trusting it
+		dctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		conn, err := d.DialContext(dctx, "tcp", addr)
+		cancel()
+		if err != nil {
+			cs.LastError = err.Error()
+		} else {
+			if pc := conn.(*tls.Conn).ConnectionState().PeerCertificates; len(pc) > 0 {
+				cs.NotAfter = pc[0].NotAfter
+				cs.Issuer = cmp.Or(strings.Join(pc[0].Issuer.Organization, ", "), pc[0].Issuer.CommonName)
+			}
+			_ = conn.Close()
+		}
+		certs = append(certs, cs)
+	}
+	return true, CaddyVersion, certs
+}
+
+// covered reports whether host is named by a certificate host (exactly, or
+// by a one-label wildcard).
+func covered(host string, certHosts []string) bool {
+	for _, c := range certHosts {
+		if c == host {
+			return true
+		}
+		if rest, ok := strings.CutPrefix(c, "*."); ok {
+			if _, after, ok := strings.Cut(host, "."); ok && after == rest {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+type obj = map[string]any
+
+func redirect(location string) obj {
+	return obj{"handler": "static_response", "status_code": 308, "headers": obj{"Location": []string{location}}}
+}
+
+// buildCaddyConfig turns proxy routes (with upstreams already resolved to
+// addresses) into Caddy's JSON configuration: an HTTPS server with every
+// route, and an HTTP server that redirects to HTTPS or serves the same
+// routes when HTTPS is not forced.
+func buildCaddyConfig(c proto.ProxyConfig, ports Ports) ([]byte, error) {
+	routes := slices.Clone(c.Routes)
+	// Longer path prefixes first, so /api wins over / on the same host.
+	slices.SortStableFunc(routes, func(a, b proto.Route) int { return len(b.PathPrefix) - len(a.PathPrefix) })
+
+	var certHosts []string
+	for _, b := range c.Certs {
+		certHosts = append(certHosts, b.Hosts...)
+	}
+	skip := slices.Clone(certHosts)
+	httpsRoutes, httpRoutes := []any{}, []any{}
+	for _, r := range routes {
+		if len(r.Hosts) == 0 {
+			return nil, errors.New("a route has no host names")
+		}
+		match := obj{"host": r.Hosts}
+		if r.PathPrefix != "" {
+			p := "/" + strings.Trim(r.PathPrefix, "/")
+			match["path"] = []string{p, p + "/*"}
+		}
+		var handle []any
+		if r.BasicAuth != nil {
+			handle = append(handle, obj{"handler": "authentication", "providers": obj{"http_basic": obj{
+				"accounts": []any{obj{"username": r.BasicAuth.Username, "password": r.BasicAuth.PasswordHash}},
+				"hash":     obj{"algorithm": "bcrypt"},
+			}}})
+		}
+		if len(r.Upstreams) == 0 {
+			handle = append(handle, obj{"handler": "static_response", "status_code": 503, "body": "This app has no running copies right now."})
+		} else {
+			ups := make([]any, 0, len(r.Upstreams))
+			for _, u := range r.Upstreams {
+				ups = append(ups, obj{"dial": u})
+			}
+			handle = append(handle,
+				obj{"handler": "encode", "encodings": obj{"zstd": obj{}, "gzip": obj{}}, "prefer": []string{"zstd", "gzip"}},
+				obj{"handler": "reverse_proxy", "upstreams": ups})
+		}
+		app := obj{"match": []any{match}, "handle": handle, "terminal": true}
+
+		var wwwRoutes []any
+		var wwwHosts []string
+		if r.WWWRedirect {
+			for _, h := range r.Hosts {
+				if strings.HasPrefix(h, "www.") || strings.HasPrefix(h, "*.") {
+					continue
+				}
+				wwwHosts = append(wwwHosts, "www."+h)
+				wwwRoutes = append(wwwRoutes, obj{"match": []any{obj{"host": []string{"www." + h}}}, "handle": []any{redirect("https://" + h + "{http.request.uri}")}, "terminal": true})
+			}
+		}
+		httpsRoutes = append(append(httpsRoutes, wwwRoutes...), app)
+		if r.ForceHTTPS {
+			httpRoutes = append(httpRoutes, obj{"match": []any{obj{"host": append(slices.Clone(r.Hosts), wwwHosts...)}}, "handle": []any{redirect("https://{http.request.host}{http.request.uri}")}, "terminal": true})
+		} else {
+			httpRoutes = append(append(httpRoutes, wwwRoutes...), app)
+		}
+		for _, h := range append(slices.Clone(r.Hosts), wwwHosts...) {
+			if covered(h, certHosts) {
+				skip = append(skip, h)
+			}
+		}
+	}
+	slices.Sort(skip)
+	skip = slices.Compact(skip)
+
+	auto := obj{"disable_redirects": true}
+	if len(skip) > 0 {
+		auto["skip_certificates"] = skip
+	}
+	// Caddy turns HTTPS off only for servers on its http_port, so both ports are stated.
+	apps := obj{"http": obj{"http_port": ports.HTTP, "https_port": ports.HTTPS, "servers": obj{
+		"https": obj{"listen": []string{":" + strconv.Itoa(ports.HTTPS)}, "automatic_https": auto, "routes": httpsRoutes},
+		"http":  obj{"listen": []string{":" + strconv.Itoa(ports.HTTP)}, "routes": httpRoutes},
+	}}}
+	if len(c.Certs) > 0 {
+		var pems []any
+		for _, b := range c.Certs {
+			pems = append(pems, obj{"certificate": string(b.CertPEM), "key": string(b.KeyPEM)})
+		}
+		apps["tls"] = obj{"certificates": obj{"load_pem": pems}}
+	}
+	return json.Marshal(obj{"admin": obj{"listen": ports.Admin}, "apps": apps})
+}

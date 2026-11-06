@@ -123,6 +123,9 @@ func apps(ctx context.Context, state string, logger *log.Logger) (*agent.Reconci
 	}
 	version, _ := d.Version(ctx)
 	rec, err := agent.NewReconciler(d, state)
+	if err == nil {
+		rec.Proxy = &agent.Proxy{Driver: d, Resolve: d.Resolve}
+	}
 	if err != nil {
 		logger.Printf("Could not load what this server should run: %v", err)
 		return nil, version

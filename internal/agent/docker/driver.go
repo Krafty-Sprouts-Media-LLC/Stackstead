@@ -334,6 +334,46 @@ func (d *Driver) Remove(ctx context.Context, id string) error {
 	return err
 }
 
+// RemoveNetwork deletes a network Stackstead made. One that is gone already is fine.
+func (d *Driver) RemoveNetwork(ctx context.Context, name string) error {
+	in, err := d.c.NetworkInspect(ctx, name, client.NetworkInspectOptions{})
+	if cerrdefs.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if in.Network.Labels[LabelManaged] != "true" {
+		return fmt.Errorf("network %s: %w", name, ErrNotManaged)
+	}
+	_, err = d.c.NetworkRemove(ctx, name, client.NetworkRemoveOptions{})
+	return err
+}
+
+// Resolve returns the addresses of the running copies that answer to a
+// network alias, the way Docker's own DNS would. The web proxy runs on the
+// host network, where that DNS does not reach.
+func (d *Driver) Resolve(ctx context.Context, alias string) ([]string, error) {
+	res, err := d.c.ContainerList(ctx, client.ContainerListOptions{Filters: client.Filters{}.Add("label", LabelManaged+"=true")})
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, s := range res.Items {
+		in, err := d.c.ContainerInspect(ctx, s.ID, client.ContainerInspectOptions{})
+		if err != nil || in.Container.NetworkSettings == nil {
+			continue
+		}
+		for _, ep := range in.Container.NetworkSettings.Networks {
+			if ep != nil && ep.IPAddress.IsValid() && (slices.Contains(ep.Aliases, alias) || slices.Contains(ep.DNSNames, alias)) {
+				out = append(out, ep.IPAddress.String())
+			}
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out), nil
+}
+
 // List returns a service's copies (one-off runs excluded), or every managed
 // copy when serviceID is empty.
 func (d *Driver) List(ctx context.Context, serviceID string) ([]proto.ContainerState, error) {
