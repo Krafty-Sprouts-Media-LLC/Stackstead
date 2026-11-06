@@ -122,6 +122,52 @@ func RegisterActions(reg *actions.Registry) {
 	})
 
 	reg.Register(actions.Definition{
+		Name: "service.update_settings", Risk: actions.RiskMedium, MinRole: tenancy.RoleDeveloper,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				ServiceID uuid.UUID
+				Settings  json.RawMessage
+				Image     string
+				Tag       string
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			s, err := Get(ctx, tx, c.Actor, c.WorkspaceID, in.ServiceID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			// Fields not sent keep their value.
+			if len(in.Settings) > 0 && string(in.Settings) != "null" {
+				if err := json.Unmarshal(in.Settings, &s.Settings); err != nil {
+					return actions.Result{}, actions.Invalid("Some settings are not in the expected format: " + err.Error())
+				}
+			}
+			if err := s.Settings.Check(); err != nil {
+				return actions.Result{}, err
+			}
+			image, tag := s.Image, s.Tag
+			if strings.TrimSpace(in.Image) != "" {
+				if image, err = checkImage(in.Image); err != nil {
+					return actions.Result{}, err
+				}
+			}
+			if t := strings.TrimSpace(in.Tag); t != "" {
+				tag = t
+			}
+			b, _ := json.Marshal(s.Settings)
+			if _, err := tx.Exec(ctx, `update services set settings = $3, image = $4, tag = $5 where workspace_id = $1 and id = $2`,
+				c.WorkspaceID, s.ID, b, image, tag); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{
+				Output:   map[string]any{"ok": true},
+				Activity: activity.Entry{Summary: "Changed the settings of " + s.Name + ". They take effect with the next deploy.", TargetKind: "service", TargetID: s.ID.String()},
+			}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
 		Name: "service.rename", Risk: actions.RiskLow, MinRole: tenancy.RoleAdmin,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
 			var in struct {

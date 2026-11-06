@@ -92,3 +92,30 @@ func TestVariablesAPI_SecretNeverReturned(t *testing.T) {
 		t.Fatalf("reveal = %d %v", code, rev)
 	}
 }
+
+func TestStagedAPI_ListAndDiscard(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	srv := e.addServer(t, ws, "main-01", nil)
+	base := "/api/v1/workspaces/" + ws
+	_, p := e.do(owner, "POST", base+"/projects", map[string]any{"name": "Booking"})
+	_, env := e.do(owner, "POST", base+"/projects/"+p["id"].(string)+"/environments", map[string]any{"name": "production", "serverId": srv})
+	envBase := base + "/environments/" + env["id"].(string)
+	_, svc := e.do(owner, "POST", envBase+"/services", map[string]any{"name": "web", "image": "nginx"})
+	e.do(owner, "POST", envBase+"/variables", map[string]any{"name": "TOKEN", "value": "t0ps3cret", "secret": true})
+	if code, out := e.do(owner, "PATCH", base+"/services/"+svc["id"].(string)+"/settings", map[string]any{"settings": map[string]any{"port": 8080}}); code != 200 {
+		t.Fatalf("update settings = %d %v", code, out)
+	}
+	raw := e.raw(owner, envBase+"/staged")
+	if !strings.Contains(raw, `"TOKEN"`) || !strings.Contains(raw, `"kind":"service"`) || strings.Contains(raw, "t0ps3cret") {
+		t.Fatalf("staged = %s", raw)
+	}
+	if code, out := e.do(owner, "POST", envBase+"/staged/discard", map[string]any{}); code != 200 || out["pending"].(float64) != 1 {
+		t.Fatalf("discard = %d %v (the never-deployed service stays)", code, out)
+	}
+	for _, path := range []string{"/deployments", "/triggers", "/runs"} {
+		if code, _ := e.do(owner, "GET", base+"/services/"+svc["id"].(string)+path, nil); code != 200 {
+			t.Fatalf("GET %s = %d", path, code)
+		}
+	}
+}

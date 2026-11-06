@@ -1,0 +1,276 @@
+// Deployment records with their capped log, the trigger log, and scheduled
+// job runs.
+package deploys
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// Limits on what is kept.
+const (
+	LogMax      = 1 << 20 // a deployment log keeps its first and last 512 KB
+	TriggerKeep = 500     // trigger log entries per group or service
+	RunsKeep    = 100     // scheduled runs per service
+)
+
+// Trigger is what started a deployment.
+type Trigger string
+
+// Triggers.
+const (
+	TriggerDashboard Trigger = "dashboard"
+	TriggerCI        Trigger = "ci"
+	TriggerRegistry  Trigger = "registry"
+	TriggerRollback  Trigger = "rollback"
+	TriggerPromote   Trigger = "promote"
+)
+
+// Status is where a deployment is.
+type Status string
+
+// Statuses.
+const (
+	StatusQueued    Status = "queued"
+	StatusRunning   Status = "running"
+	StatusSucceeded Status = "succeeded"
+	StatusFailed    Status = "failed"
+	StatusCancelled Status = "cancelled"
+)
+
+// Deployment is one deploy of a service or group.
+type Deployment struct {
+	ID            uuid.UUID
+	WorkspaceID   uuid.UUID
+	EnvironmentID uuid.UUID
+	GroupID       *uuid.UUID
+	ServiceID     *uuid.UUID
+	ServiceIDs    []uuid.UUID
+	Trigger       Trigger
+	Tag           string
+	Status        Status
+	FailedStep    string
+	Reason        string
+	Snapshot      json.RawMessage // map of service id to ServiceSnapshot
+	Log           string
+	StartedBy     string
+	CreatedAt     time.Time
+	StartedAt     *time.Time
+	FinishedAt    *time.Time
+}
+
+// Create records a new (queued) deployment.
+func Create(ctx context.Context, q db.Querier, d Deployment) (uuid.UUID, error) {
+	id := uuid.Must(uuid.NewV7())
+	if d.ServiceIDs == nil {
+		d.ServiceIDs = []uuid.UUID{}
+	}
+	_, err := q.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, group_id, service_id, service_ids, trigger, tag, snapshot, started_by)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+		id, d.WorkspaceID, d.EnvironmentID, d.GroupID, d.ServiceID, d.ServiceIDs, d.Trigger, d.Tag, d.Snapshot, d.StartedBy)
+	return id, err
+}
+
+const depCols = `id, workspace_id, environment_id, group_id, service_id, service_ids, trigger, tag, status, coalesce(failed_step, ''), coalesce(reason, ''),
+	snapshot, log, started_by, created_at, started_at, finished_at`
+
+func scanDep(r pgx.Row) (Deployment, error) {
+	var d Deployment
+	err := r.Scan(&d.ID, &d.WorkspaceID, &d.EnvironmentID, &d.GroupID, &d.ServiceID, &d.ServiceIDs, &d.Trigger, &d.Tag, &d.Status, &d.FailedStep, &d.Reason,
+		&d.Snapshot, &d.Log, &d.StartedBy, &d.CreatedAt, &d.StartedAt, &d.FinishedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Deployment{}, projects.ErrNotFound
+	}
+	return d, err
+}
+
+// Get returns one deployment. Callers check project access through its environment.
+func Get(ctx context.Context, q db.Querier, wsID, id uuid.UUID) (Deployment, error) {
+	return scanDep(q.QueryRow(ctx, `select `+depCols+` from deployments where workspace_id = $1 and id = $2`, wsID, id))
+}
+
+// ForService returns a service's newest deployments (its own and its group's).
+func ForService(ctx context.Context, q db.Querier, wsID, serviceID uuid.UUID, limit int) ([]Deployment, error) {
+	rows, err := q.Query(ctx, `select `+depCols+` from deployments where workspace_id = $1 and $2 = any(service_ids)
+		order by created_at desc limit $3`, wsID, serviceID, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Deployment, error) { return scanDep(r) })
+}
+
+// SetStatus moves a deployment on; finished statuses set finished_at.
+func SetStatus(ctx context.Context, q db.Querier, wsID, id uuid.UUID, s Status, failedStep, reason string) error {
+	_, err := q.Exec(ctx, `update deployments set status = $3, failed_step = nullif($4, ''), reason = nullif($5, ''),
+		started_at = case when $3 = 'running' and started_at is null then now() else started_at end,
+		finished_at = case when $3 in ('succeeded', 'failed', 'cancelled') then now() else finished_at end
+		where workspace_id = $1 and id = $2`, wsID, id, s, failedStep, reason)
+	return err
+}
+
+// FailInterrupted marks every deployment still queued or running as failed,
+// with reason. The control server calls it when it starts, so a deploy cut
+// short by a restart does not look as if it is still going.
+func FailInterrupted(ctx context.Context, q db.Querier, reason string) (int64, error) {
+	tag, err := q.Exec(ctx, `update deployments set status = 'failed', reason = $1, finished_at = now() where status in ('queued', 'running')`, reason)
+	return tag.RowsAffected(), err
+}
+
+var leftOut = regexp.MustCompile(`\n\[\.\.\. (\d+) lines left out \.\.\.\]\n`)
+
+// AppendLog adds text (already masked) to a deployment's log. Past LogMax
+// the log keeps its first half and its newest half, and says how many lines
+// were left out between them.
+func AppendLog(ctx context.Context, q db.Querier, wsID, id uuid.UUID, add string) error {
+	var cur string
+	if err := q.QueryRow(ctx, `select log from deployments where workspace_id = $1 and id = $2 for update`, wsID, id).Scan(&cur); err != nil {
+		return err
+	}
+	_, err := q.Exec(ctx, `update deployments set log = $3 where workspace_id = $1 and id = $2`, wsID, id, capLog(cur, add))
+	return err
+}
+
+func capLog(cur, add string) string {
+	if len(cur)+len(add) <= LogMax {
+		return cur + add
+	}
+	half := LogMax / 2
+	var head, tail string
+	dropped := 0
+	if loc := leftOut.FindStringSubmatchIndex(cur); loc != nil {
+		head, tail = cur[:loc[0]], cur[loc[1]:]
+		dropped, _ = strconv.Atoi(cur[loc[2]:loc[3]])
+	} else {
+		head = cur
+		if len(head) > half {
+			cut := strings.LastIndexByte(head[:half], '\n') + 1
+			if cut <= 0 {
+				cut = half
+			}
+			head, tail = head[:cut], head[cut:]
+		}
+	}
+	tail += add
+	for len(tail) > half {
+		nl := strings.IndexByte(tail, '\n')
+		if nl < 0 || nl+1 >= len(tail) {
+			tail = tail[len(tail)-half:]
+			dropped++
+			break
+		}
+		tail = tail[nl+1:]
+		dropped++
+	}
+	return strings.TrimRight(head, "\n") + fmt.Sprintf("\n[... %d lines left out ...]\n", dropped) + tail
+}
+
+// Trigger log outcomes.
+const (
+	OutcomeDeployed   = "deployed"
+	OutcomeNothingNew = "nothing new"
+	OutcomeIgnored    = "ignored"
+	OutcomeFailed     = "failed"
+	OutcomeQueued     = "queued"
+)
+
+// TriggerEvent is one deploy request or registry check, with what came of it.
+type TriggerEvent struct {
+	ID           uuid.UUID  `json:"id"`
+	WorkspaceID  uuid.UUID  `json:"-"`
+	GroupID      *uuid.UUID `json:"groupId"`
+	ServiceID    *uuid.UUID `json:"serviceId"`
+	At           time.Time  `json:"at"`
+	Source       string     `json:"source"`  // dashboard, CI, registry
+	Outcome      string     `json:"outcome"` // deployed, nothing new, ignored, failed, queued
+	Reason       string     `json:"reason"`
+	DeploymentID *uuid.UUID `json:"deploymentId"`
+}
+
+// LogTrigger records an event (its reason already masked) and keeps the
+// newest TriggerKeep for its group or service.
+func LogTrigger(ctx context.Context, q db.Querier, e TriggerEvent) error {
+	if e.ID == uuid.Nil {
+		e.ID = uuid.Must(uuid.NewV7())
+	}
+	if e.At.IsZero() {
+		e.At = time.Now()
+	}
+	if _, err := q.Exec(ctx, `insert into trigger_events (id, workspace_id, group_id, service_id, at, source, outcome, reason, deployment_id)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, e.ID, e.WorkspaceID, e.GroupID, e.ServiceID, e.At, e.Source, e.Outcome, e.Reason, e.DeploymentID); err != nil {
+		return err
+	}
+	_, err := q.Exec(ctx, `delete from trigger_events where workspace_id = $1 and group_id is not distinct from $2 and service_id is not distinct from $3
+		and id not in (select id from trigger_events where workspace_id = $1 and group_id is not distinct from $2 and service_id is not distinct from $3
+			order by at desc, id desc limit $4)`, e.WorkspaceID, e.GroupID, e.ServiceID, TriggerKeep)
+	return err
+}
+
+// Triggers returns a group's or service's newest trigger log entries.
+func Triggers(ctx context.Context, q db.Querier, wsID uuid.UUID, groupID, serviceID *uuid.UUID, limit int) ([]TriggerEvent, error) {
+	rows, err := q.Query(ctx, `select id, group_id, service_id, at, source, outcome, reason, deployment_id from trigger_events
+		where workspace_id = $1 and group_id is not distinct from $2 and service_id is not distinct from $3 order by at desc, id desc limit $4`,
+		wsID, groupID, serviceID, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (TriggerEvent, error) {
+		var e TriggerEvent
+		e.WorkspaceID = wsID
+		err := r.Scan(&e.ID, &e.GroupID, &e.ServiceID, &e.At, &e.Source, &e.Outcome, &e.Reason, &e.DeploymentID)
+		return e, err
+	})
+}
+
+// Run is one finished scheduled job run.
+type Run struct {
+	ID         uuid.UUID `json:"id"`
+	StartedAt  time.Time `json:"startedAt"`
+	FinishedAt time.Time `json:"finishedAt"`
+	ExitCode   *int      `json:"exitCode"`
+	Outcome    string    `json:"outcome"`
+	Output     string    `json:"output"`
+}
+
+// RecordRun stores a run the helper reported (its output already masked)
+// and keeps the newest RunsKeep for the service.
+func RecordRun(ctx context.Context, q db.Querier, wsID uuid.UUID, r proto.JobRun) error {
+	svc, err := uuid.Parse(r.ServiceID)
+	if err != nil {
+		return projects.ErrNotFound
+	}
+	var code *int
+	if r.Outcome != proto.RunSkipped {
+		code = &r.ExitCode
+	}
+	if _, err := q.Exec(ctx, `insert into job_runs (id, workspace_id, service_id, started_at, finished_at, exit_code, outcome, output)
+		select $1, $2, $3, $4, $5, $6, $7, $8 where exists (select 1 from services where workspace_id = $2 and id = $3)`,
+		uuid.Must(uuid.NewV7()), wsID, svc, r.StartedAt, r.FinishedAt, code, r.Outcome, r.Output); err != nil {
+		return err
+	}
+	_, err = q.Exec(ctx, `delete from job_runs where workspace_id = $1 and service_id = $2 and id not in
+		(select id from job_runs where workspace_id = $1 and service_id = $2 order by started_at desc limit $3)`, wsID, svc, RunsKeep)
+	return err
+}
+
+// Runs returns a scheduled job's newest runs.
+func Runs(ctx context.Context, q db.Querier, wsID, serviceID uuid.UUID, limit int) ([]Run, error) {
+	rows, err := q.Query(ctx, `select id, started_at, finished_at, exit_code, outcome, output from job_runs
+		where workspace_id = $1 and service_id = $2 order by started_at desc limit $3`, wsID, serviceID, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Run])
+}

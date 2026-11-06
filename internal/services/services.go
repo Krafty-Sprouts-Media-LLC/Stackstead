@@ -36,6 +36,8 @@ type Service struct {
 	Tag           string
 	Settings      Settings  // what the next deploy uses
 	LiveSettings  *Settings // what runs now; nil before the first deploy
+	LiveImage     string    // the image and tag running now; empty before the first deploy
+	LiveTag       string
 	Status        string
 	CreatedAt     time.Time
 }
@@ -53,13 +55,13 @@ type Group struct {
 	CreatedAt      time.Time
 }
 
-const cols = `s.id, s.workspace_id, s.environment_id, e.project_id, s.kind, s.name, s.group_id, s.image, s.tag, s.settings, s.live_settings, s.status, s.created_at`
+const cols = `s.id, s.workspace_id, s.environment_id, e.project_id, s.kind, s.name, s.group_id, s.image, s.tag, s.settings, s.live_settings, s.status, s.created_at, coalesce(s.live_image, ''), coalesce(s.live_tag, '')`
 
 func scan(r pgx.Row) (Service, error) {
 	var s Service
 	var settings []byte
 	var live []byte
-	err := r.Scan(&s.ID, &s.WorkspaceID, &s.EnvironmentID, &s.ProjectID, &s.Kind, &s.Name, &s.GroupID, &s.Image, &s.Tag, &settings, &live, &s.Status, &s.CreatedAt)
+	err := r.Scan(&s.ID, &s.WorkspaceID, &s.EnvironmentID, &s.ProjectID, &s.Kind, &s.Name, &s.GroupID, &s.Image, &s.Tag, &settings, &live, &s.Status, &s.CreatedAt, &s.LiveImage, &s.LiveTag)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Service{}, projects.ErrNotFound
 	}

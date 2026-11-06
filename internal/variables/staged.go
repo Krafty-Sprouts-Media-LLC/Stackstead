@@ -137,3 +137,59 @@ func Discard(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, ids []uui
 	}
 	return nil
 }
+
+// Ref names one variable version a deploy used. It never holds the value.
+type Ref struct {
+	ID      uuid.UUID `json:"id"`
+	Name    string    `json:"name"`
+	Shared  bool      `json:"shared"`
+	Secret  bool      `json:"secret"`
+	Version int       `json:"version"`
+}
+
+// Refs lists the variable versions a service's next deploy uses, and the
+// variables whose deletion it carries out.
+func Refs(ctx context.Context, q db.Querier, wsID, serviceID uuid.UUID) (refs []Ref, deleted []uuid.UUID, err error) {
+	var envID uuid.UUID
+	if err := q.QueryRow(ctx, `select environment_id from services where workspace_id = $1 and id = $2`, wsID, serviceID).Scan(&envID); err != nil {
+		return nil, nil, err
+	}
+	rows, err := load(ctx, q, wsID, envID)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, x := range rows {
+		if x.ServiceID != nil && *x.ServiceID != serviceID {
+			continue
+		}
+		if x.Next == nil {
+			if x.Live != nil {
+				deleted = append(deleted, x.ID)
+			}
+			continue
+		}
+		if x.ServiceID == nil && len(x.Next.LimitedTo) > 0 && !slices.Contains(x.Next.LimitedTo, serviceID) {
+			continue
+		}
+		refs = append(refs, Ref{ID: x.ID, Name: x.Name, Shared: x.ServiceID == nil, Secret: x.Next.Secret, Version: x.Next.Version})
+	}
+	return refs, deleted, nil
+}
+
+// ApplyVersions puts exactly these versions live (a version changed since is
+// left staged) and carries out these deletions (unless the variable was set
+// again since).
+func ApplyVersions(ctx context.Context, q db.Querier, wsID uuid.UUID, refs []Ref, deleted []uuid.UUID) error {
+	for _, r := range refs {
+		if _, err := q.Exec(ctx, `update variables set live = next, live_value_sealed = next_value_sealed
+			where workspace_id = $1 and id = $2 and (next->>'version')::int = $3`, wsID, r.ID, r.Version); err != nil {
+			return err
+		}
+	}
+	for _, id := range deleted {
+		if _, err := q.Exec(ctx, `delete from variables where workspace_id = $1 and id = $2 and next is null`, wsID, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}

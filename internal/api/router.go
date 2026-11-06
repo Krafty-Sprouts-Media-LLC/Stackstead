@@ -12,6 +12,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/control"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
@@ -90,6 +91,7 @@ func NewRouter(d Deps) *http.ServeMux {
 	services.RegisterActions(d.Actions)
 	if d.Box != nil {
 		variables.RegisterActions(d.Actions, d.Box)
+		deploys.RegisterActions(d.Actions, d.Box)
 	}
 
 	mux := http.NewServeMux()
@@ -114,6 +116,7 @@ func NewRouter(d Deps) *http.ServeMux {
 	s.mountProjects(h)
 	if d.Box != nil {
 		s.mountVariables(h)
+		s.mountStaged(h)
 	}
 	if d.Servers != nil {
 		s.mountServers(h)
