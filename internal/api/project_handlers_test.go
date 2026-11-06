@@ -278,3 +278,35 @@ func TestProjectAPI_CopyEnvironmentAndPromoteRoutes(t *testing.T) {
 		t.Fatalf("promote to itself = %d %v", code, out)
 	}
 }
+
+// A grouped service's page shows its group's release step and registry
+// watching, so saving the form never blanks them.
+func TestProjectAPI_ServiceShowsItsGroup(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	srv := e.addServer(t, ws, "main-01", nil)
+	base := "/api/v1/workspaces/" + ws
+
+	_, p := e.do(owner, "POST", base+"/projects", map[string]any{"name": "Booking"})
+	_, env := e.do(owner, "POST", base+"/projects/"+p["id"].(string)+"/environments", map[string]any{"name": "production", "serverId": srv})
+	_, svc := e.do(owner, "POST", base+"/environments/"+env["id"].(string)+"/services", map[string]any{"name": "web", "image": "nginx", "tag": "1.29"})
+	_, g := e.do(owner, "POST", base+"/environments/"+env["id"].(string)+"/groups", map[string]any{"name": "booking"})
+	gid := g["id"].(string)
+	if code, out := e.do(owner, "PUT", base+"/services/"+svc["id"].(string)+"/group", map[string]any{"groupId": gid}); code != 200 {
+		t.Fatalf("set group = %d %v", code, out)
+	}
+	if code, out := e.do(owner, "PUT", base+"/groups/"+gid+"/release", map[string]any{"command": []string{"php", "artisan", "migrate", "--force"}}); code != 200 {
+		t.Fatalf("set release = %d %v", code, out)
+	}
+	code, out := e.do(owner, "GET", base+"/services/"+svc["id"].(string), nil)
+	grp, _ := out["group"].(map[string]any)
+	if code != 200 || grp == nil || grp["id"] != gid || grp["name"] != "booking" {
+		t.Fatalf("service = %d %v", code, out)
+	}
+	if cmd, _ := grp["releaseCommand"].([]any); len(cmd) != 4 || cmd[0] != "php" {
+		t.Fatalf("group = %v", grp)
+	}
+	if _, ok := grp["watchPattern"]; !ok {
+		t.Fatalf("group has no watchPattern: %v", grp)
+	}
+}

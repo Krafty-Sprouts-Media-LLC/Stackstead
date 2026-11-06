@@ -122,5 +122,17 @@ func (s *server) getService(w http.ResponseWriter, r *http.Request) {
 	}
 	out := serviceSummary(x)
 	maps.Copy(out, map[string]any{"environmentId": x.EnvironmentID, "projectId": x.ProjectID, "settings": x.Settings, "liveSettings": x.LiveSettings, "createdAt": x.CreatedAt})
+	if x.GroupID != nil {
+		g, err := services.GetGroup(r.Context(), s.Pool, actorFrom(r), workspaceFrom(r), *x.GroupID)
+		if err != nil {
+			WriteError(w, err, s.Logf)
+			return
+		}
+		every := ""
+		if g.WatchEvery > 0 {
+			every = g.WatchEvery.String()
+		}
+		out["group"] = map[string]any{"id": g.ID, "name": g.Name, "releaseCommand": g.ReleaseCommand, "watchPattern": g.WatchPattern, "watchEvery": every}
+	}
 	writeJSON(w, 200, out)
 }
