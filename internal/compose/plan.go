@@ -6,9 +6,11 @@
 package compose
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -118,6 +120,7 @@ func Plan(ctx context.Context, file []byte, files map[string][]byte) (ImportPlan
 	proj, err := loader.LoadWithContext(ctx, types.ConfigDetails{WorkingDir: dir, ConfigFiles: []types.ConfigFile{{Filename: main}}, Environment: types.Mapping{}},
 		func(o *loader.Options) {
 			o.SkipInterpolation = true
+			o.SkipInclude, o.SkipResolveEnvironment, o.SkipResolveLabels = true, true, true // never read other files (#107)
 			o.Profiles = []string{"*"}
 			o.SetProjectName("import", true)
 		})
@@ -344,36 +347,81 @@ func same(a, b PlannedService) bool {
 	return fmt.Sprintf("%v|%v|%+v|%+v", a.Image, a.Tag, a.Settings, a.Vars) == fmt.Sprintf("%v|%v|%+v|%+v", b.Image, b.Tag, b.Settings, b.Vars)
 }
 
-// refuseOutsideFiles reads the file as plain YAML, touching no file, and
-// refuses what would make the Compose loader read other files: include,
-// env_file, and extends from another file (#107). Pasted files are mounted
-// as variables instead.
-func refuseOutsideFiles(file []byte) error {
-	var doc struct {
-		Include  any                       `yaml:"include"`
-		Services map[string]map[string]any `yaml:"services"`
+// topKeys and serviceKeys are the Compose keys an import accepts. Anything
+// else is refused, so a key that makes the loader read a file (env_file,
+// label_file, include, extends from another file, and any added later) never
+// reaches it (#107).
+var topKeys = map[string]bool{"version": true, "name": true, "services": true, "networks": true, "volumes": true, "secrets": true, "configs": true}
+
+var serviceKeys = map[string]bool{}
+
+func init() {
+	for _, k := range strings.Fields(`annotations attach blkio_config build cap_add cap_drop cgroup cgroup_parent
+		command configs container_name cpu_count cpu_percent cpu_period cpu_quota cpu_rt_period cpu_rt_runtime
+		cpu_shares cpus cpuset depends_on deploy develop device_cgroup_rules devices dns dns_opt dns_search
+		domainname entrypoint environment expose extends external_links extra_hosts gpus group_add healthcheck
+		hostname image init ipc isolation labels links logging mac_address mem_limit mem_reservation
+		mem_swappiness memswap_limit network_mode networks oom_kill_disable oom_score_adj pid pids_limit
+		platform ports post_start pre_stop privileged profiles pull_policy read_only restart runtime scale
+		security_opt shm_size stdin_open stop_grace_period stop_signal storage_opt sysctls tmpfs tty ulimits
+		user userns_mode uts volumes volumes_from working_dir`) {
+		serviceKeys[k] = true
 	}
-	if err := yaml.Unmarshal(file, &doc); err != nil {
+}
+
+// refuseOutsideFiles reads the file as plain YAML, touching no file, and
+// refuses anything that could make the Compose loader read other files:
+// more than one document, keys it does not know, and env_file, label_file,
+// include or extends from another file (#107). Pasted files are mounted as
+// variables instead.
+func refuseOutsideFiles(file []byte) error {
+	dec := yaml.NewDecoder(bytes.NewReader(file))
+	var doc map[string]any
+	if err := dec.Decode(&doc); err != nil {
 		return fmt.Errorf("this is not a Compose file: %w", err)
 	}
-	if doc.Include != nil {
-		return errors.New("include is not supported: paste one Compose file with all its services")
+	var more any
+	if err := dec.Decode(&more); !errors.Is(err, io.EOF) {
+		return errors.New("several YAML documents in one file are not supported: paste one Compose file with all its services")
 	}
-	names := make([]string, 0, len(doc.Services))
-	for n := range doc.Services {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	for _, n := range names {
-		svc := doc.Services[n]
-		if _, ok := svc["env_file"]; ok {
-			return fmt.Errorf("%s: env_file is not supported; set those variables in Stackstead after the import", n)
+	for _, k := range sortedKeys(doc) {
+		switch {
+		case k == "include":
+			return errors.New("include is not supported: paste one Compose file with all its services")
+		case strings.HasPrefix(k, "x-"), topKeys[k]:
+		default:
+			return fmt.Errorf("%s is not supported in an import", k)
 		}
-		if ext, ok := svc["extends"].(map[string]any); ok {
-			if _, fromFile := ext["file"]; fromFile {
-				return fmt.Errorf("%s: extends from another file is not supported; paste one Compose file with all its services", n)
+	}
+	services, _ := doc["services"].(map[string]any)
+	for _, n := range sortedKeys(services) {
+		svc, _ := services[n].(map[string]any)
+		for _, k := range sortedKeys(svc) {
+			switch {
+			case k == "env_file":
+				return fmt.Errorf("%s: env_file is not supported; set those variables in Stackstead after the import", n)
+			case k == "label_file":
+				return fmt.Errorf("%s: label_file is not supported; set labels in the file itself", n)
+			case k == "extends":
+				if ext, ok := svc[k].(map[string]any); ok {
+					if _, fromFile := ext["file"]; fromFile {
+						return fmt.Errorf("%s: extends from another file is not supported; paste one Compose file with all its services", n)
+					}
+				}
+			case strings.HasPrefix(k, "x-"), serviceKeys[k]:
+			default:
+				return fmt.Errorf("%s: %s is not supported in an import", n, k)
 			}
 		}
 	}
 	return nil
+}
+
+func sortedKeys(m map[string]any) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }

@@ -143,10 +143,15 @@ func TestDiff_OnlyDifferences(t *testing.T) {
 // include, extends from another file and env_file are refused (issue #107).
 func TestPlan_RefusesFilesOutsideTheImport(t *testing.T) {
 	for name, file := range map[string]string{
-		"env_file":     "services:\n  web:\n    image: nginx\n    env_file: /etc/stackstead/brain.env\n",
-		"include":      "include:\n  - /etc/stackstead/other.yaml\nservices:\n  web:\n    image: nginx\n",
-		"extends file": "services:\n  web:\n    image: nginx\n    extends:\n      file: /etc/passwd\n      service: x\n",
-		"relative up":  "services:\n  web:\n    image: nginx\n    extends:\n      file: ../../secrets.yaml\n      service: x\n",
+		"env_file":        "services:\n  web:\n    image: nginx\n    env_file: /etc/stackstead/brain.env\n",
+		"include":         "include:\n  - /etc/stackstead/other.yaml\nservices:\n  web:\n    image: nginx\n",
+		"extends file":    "services:\n  web:\n    image: nginx\n    extends:\n      file: /etc/passwd\n      service: x\n",
+		"relative up":     "services:\n  web:\n    image: nginx\n    extends:\n      file: ../../secrets.yaml\n      service: x\n",
+		"second document": "services:\n  web:\n    image: nginx\n---\nservices:\n  web:\n    env_file: /etc/stackstead/brain.env\n",
+		"label_file":      "services:\n  web:\n    image: nginx\n    label_file: /etc/stackstead/brain.env\n",
+		"merge key":       "x-base: &base\n  env_file: /etc/stackstead/brain.env\nservices:\n  web:\n    image: nginx\n    <<: *base\n",
+		"unknown key":     "services:\n  web:\n    image: nginx\n    some_future_key: /etc/passwd\n",
+		"top-level key":   "models:\n  m:\n    model: x\nservices:\n  web:\n    image: nginx\n",
 	} {
 		_, err := compose.Plan(context.Background(), []byte(file), nil)
 		if err == nil || !strings.Contains(err.Error(), "not supported") {
