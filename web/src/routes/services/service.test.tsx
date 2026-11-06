@@ -3,7 +3,7 @@
 // pre-deploy problems first, and the trigger log says why a deploy was ignored.
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '@/api/types'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
@@ -333,5 +333,31 @@ describe('service page', () => {
 		renderAt('/w/w1/services/s1?tab=settings')
 		expect(await screen.findByDisplayValue('php artisan migrate --force')).toBeInTheDocument()
 		expect(screen.getByDisplayValue('v2.*')).toBeInTheDocument()
+	})
+	it('a service never deployed does not connect to its output', async () => {
+		const opened: string[] = []
+		vi.stubGlobal(
+			'EventSource',
+			class {
+				static CLOSED = 2
+				readyState = 0
+				onopen: (() => void) | null = null
+				onerror: (() => void) | null = null
+				constructor(url: string) {
+					opened.push(url)
+				}
+				addEventListener() {}
+				removeEventListener() {}
+				close() {}
+			},
+		)
+		api('developer', {
+			[`GET ${W}/services/s1`]: { body: { ...service, status: 'new', liveSettings: null } },
+		})
+		renderAt('/w/w1/services/s1')
+		expect(await screen.findByText('Nothing yet: it has not been deployed.')).toBeInTheDocument()
+		expect(screen.queryByText('Connecting')).not.toBeInTheDocument()
+		expect(opened.filter((u) => u.includes('/logs/stream'))).toEqual([])
+		vi.unstubAllGlobals()
 	})
 })

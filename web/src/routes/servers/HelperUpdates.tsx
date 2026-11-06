@@ -70,7 +70,8 @@ export function HelperUpdates() {
 		)
 	}
 	const r = status.data
-	if (!r.total || !r.target) return null
+	// A development build (version dev) is never rolled out to helpers.
+	if (!r.total || !r.target || r.target === 'dev') return null
 	const done = r.updated >= r.total && !r.stopped
 	const [tone, word]: [Tone, string] = r.stopped
 		? ['err', 'Stopped']

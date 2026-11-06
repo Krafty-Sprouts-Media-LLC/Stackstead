@@ -110,6 +110,8 @@ export const stagedQuery = (ws: string, envId: string) =>
 		queryKey: ['staged', ws, envId],
 		queryFn: () =>
 			api<{ changes: StagedChange[] }>(`${base(ws)}/environments/${envId}/staged`).then((r) => r.changes),
+		// A deploy started elsewhere (CI, another person) takes changes live too.
+		refetchInterval: 15_000,
 	})
 
 /** Finds a service's project and environment in the project list. */

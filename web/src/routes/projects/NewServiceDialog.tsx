@@ -101,7 +101,7 @@ function NewService({
 					[
 						'database',
 						'Database',
-						'A managed database with its own password and nightly backups.',
+						'A managed PostgreSQL or Redis database, with its own password.',
 						'ph-database',
 					] as Choice,
 				]

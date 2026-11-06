@@ -197,13 +197,14 @@ export function OverviewTab({ s }: { s: Service }) {
 
 function LatestOutput({ s }: { s: Service }) {
 	const w = useCurrentWorkspace()
-	const { lines, state } = useServiceLogs(w.id, s.id)
+	const ran = s.status !== 'new'
+	const { lines, state } = useServiceLogs(w.id, s.id, ran)
 	return (
 		<Panel
 			title="Latest log lines"
 			actions={
 				<>
-					<StreamStatus state={state} />
+					{ran && <StreamStatus state={state} />}
 					<Button
 						variant="ghost"
 						size="sm"

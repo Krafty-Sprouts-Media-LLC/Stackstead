@@ -111,6 +111,15 @@ describe('helper updates', () => {
 			expect(screen.queryByRole('region', { name: 'Helper updates' })).not.toBeInTheDocument(),
 		)
 	})
+
+	it('is not shown on a development build, which never rolls out', async () => {
+		api(true, () => ({ body: { ...STATUS, target: 'dev', updated: 1, total: 1 } }))
+		renderAt('/w/w1/servers')
+		await screen.findByRole('link', { name: 'web-01' })
+		// Give the status time to load before checking it stays hidden.
+		await new Promise((r) => setTimeout(r, 300))
+		expect(screen.queryByRole('region', { name: 'Helper updates' })).not.toBeInTheDocument()
+	})
 })
 
 describe('server software', () => {

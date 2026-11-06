@@ -213,6 +213,9 @@ function useDeploymentEvents(ws: string, d: Pick<Deployment, 'id' | 'status'>) {
 				if (st.status !== 'running' && st.status !== 'queued') {
 					void qc.invalidateQueries({ queryKey: ['services', ws] })
 					void qc.invalidateQueries({ queryKey: ['deployments', ws, d.id] })
+					// The deploy took the staged changes live: refresh the bar and the lists.
+					void qc.invalidateQueries({ queryKey: ['staged', ws] })
+					void qc.invalidateQueries({ queryKey: ['projects', ws] })
 				}
 			}
 		},

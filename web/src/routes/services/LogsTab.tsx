@@ -15,13 +15,16 @@ import { canStream, type LogLine, useEventStream, wsPath } from './queries'
 const KEEP = 2000
 
 /** Follows a service's output; returns the lines so far and the stream's state. */
-export function useServiceLogs(ws: string, serviceId: string) {
+export function useServiceLogs(ws: string, serviceId: string, on = true) {
 	const [lines, setLines] = useState<LogLine[]>([])
-	const state = useEventStream(`${wsPath(ws)}/services/${serviceId}/logs/stream`, ['line'], (_, data) =>
-		setLines((l) => {
-			const next = [...l, data as LogLine]
-			return next.length > KEEP ? next.slice(-KEEP) : next
-		}),
+	const state = useEventStream(
+		on ? `${wsPath(ws)}/services/${serviceId}/logs/stream` : null,
+		['line'],
+		(_, data) =>
+			setLines((l) => {
+				const next = [...l, data as LogLine]
+				return next.length > KEEP ? next.slice(-KEEP) : next
+			}),
 	)
 	return { lines, state }
 }
@@ -78,7 +81,8 @@ export function StreamStatus({ state }: { state: ReturnType<typeof useEventStrea
 /** The Logs tab. */
 export function LogsTab({ s }: { s: Service }) {
 	const w = useCurrentWorkspace()
-	const { lines, state } = useServiceLogs(w.id, s.id)
+	// A service that has never been deployed has no output to follow.
+	const { lines, state } = useServiceLogs(w.id, s.id, s.status !== 'new')
 	const [q, setQ] = useState('')
 	const [stream, setStream] = useState('all')
 	const shown = lines.filter(
@@ -122,9 +126,7 @@ export function LogsTab({ s }: { s: Service }) {
 						Errors (stderr)
 					</ToggleGroupItem>
 				</ToggleGroup>
-				<span className="ml-auto">
-					<StreamStatus state={state} />
-				</span>
+				<span className="ml-auto">{s.status !== 'new' && <StreamStatus state={state} />}</span>
 			</div>
 			<LogView lines={shown} height="h-[560px]" empty={empty} />
 			<Hint className="mt-2">
