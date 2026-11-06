@@ -173,6 +173,7 @@ type ProxyConfig struct {
 	Routes            []Route      `json:"routes"`
 	Certs             []CertBundle `json:"certs,omitempty"`
 	DashboardUpstream string       `json:"dashboardUpstream,omitempty"` // set on the control server's own machine
+	DashboardHosts    []string     `json:"dashboardHosts,omitempty"`    // the dashboard's addresses there
 }
 
 // Route sends requests for some hosts to some upstreams.

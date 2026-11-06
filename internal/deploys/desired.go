@@ -148,7 +148,7 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 		}
 	}
 	if e.d.Dashboard != nil {
-		d.Proxy.DashboardUpstream = e.d.Dashboard(serverID)
+		d.Proxy.DashboardUpstream, d.Proxy.DashboardHosts = e.d.Dashboard(serverID)
 	}
 	keep, err := keepImages(ctx, q, serverID)
 	if err != nil {

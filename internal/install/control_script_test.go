@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/install"
 )
 
@@ -100,5 +101,49 @@ func TestControlScript_Upgrade(t *testing.T) {
 	// until the new one answers.
 	if strings.Index(s, `run_brain "$BIN.new" migrate`) > strings.Index(s, `mv "$BIN.new" "$BIN"`) {
 		t.Error("the upgrade must update the database before switching binaries")
+	}
+}
+
+func TestControlScript_EnableAppsRequiresJoinedHelper(t *testing.T) {
+	s := install.ControlScript
+	for _, want := range []string{
+		"--enable-apps",
+		"/var/lib/stackstead-agent/state.json",
+		"Add this server in Servers, Add server first, then run this again",
+		"systemctl is-active --quiet stackstead-agent",
+		"STACKSTEAD_LOCAL_SERVER_ID=",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("script is missing %q", want)
+		}
+	}
+}
+
+// The switch to the shared proxy undoes itself if the dashboard does not
+// answer over HTTPS through the proxy in time.
+func TestControlScript_EnableAppsRollsBack(t *testing.T) {
+	s := install.ControlScript
+	order := []string{
+		`cp -p "$ENV_FILE" "$ENV_FILE.before-apps"`,
+		"STACKSTEAD_TLS=proxy",
+		"systemctl restart stackstead-brain",
+		"wait_https",
+		`mv "$ENV_FILE.before-apps" "$ENV_FILE"`,
+		"docker stop stackstead-proxy",
+		"Could not switch the dashboard behind the shared proxy. The dashboard is back as it was. See: journalctl -u stackstead-brain -n 50",
+	}
+	at := 0
+	for _, want := range order {
+		i := strings.Index(s[at:], want)
+		if i < 0 {
+			t.Fatalf("%q missing or out of order", want)
+		}
+		at += i
+	}
+}
+
+func TestControlScript_CaddyImageMatchesHelper(t *testing.T) {
+	if !strings.Contains(install.ControlScript, "CADDY_IMAGE="+agent.CaddyImage+"\n") {
+		t.Fatalf("install-control.sh pulls another Caddy than the helper runs (%s)", agent.CaddyImage)
 	}
 }

@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tlsx"
+
+	"github.com/google/uuid"
 )
 
 // Config holds the control server settings.
@@ -17,7 +19,7 @@ type Config struct {
 	DatabaseURL string
 	// DataDir holds the master key, certificates and downloads (STACKSTEAD_DATA_DIR).
 	DataDir string
-	// TLS is how the dashboard is served (STACKSTEAD_TLS: auto, internal or off).
+	// TLS is how the dashboard is served (STACKSTEAD_TLS: auto, internal, off or proxy).
 	// The default follows PublicURL: off for http://, auto for https://.
 	TLS tlsx.Mode
 	// HTTPAddr serves the dashboard when TLS is off; otherwise it is port 80,
@@ -38,6 +40,9 @@ type Config struct {
 	ACMEEmail string
 	// ACMEStaging uses Let's Encrypt's staging service (STACKSTEAD_ACME_STAGING=1), for testing.
 	ACMEStaging bool
+	// LocalServerID is the server (in Servers) on the control server's own
+	// machine, set when apps run beside it (STACKSTEAD_LOCAL_SERVER_ID).
+	LocalServerID uuid.UUID
 }
 
 // Load reads the configuration from the environment, applying defaults.
@@ -75,14 +80,22 @@ func Load() (Config, error) {
 	}
 	c.TLS = mode
 	defaultHTTP := ":80"
-	if mode == tlsx.Off {
+	switch mode {
+	case tlsx.Off:
 		defaultHTTP = ":8080"
+	case tlsx.Proxy:
+		defaultHTTP = "127.0.0.1:8080" // only the proxy on this machine reaches it
 	}
 	c.HTTPAddr = envOr("STACKSTEAD_HTTP_ADDR", defaultHTTP)
 
 	if s := os.Getenv("STACKSTEAD_PUBLIC_IP"); s != "" {
 		if c.PublicIP = net.ParseIP(s); c.PublicIP == nil {
 			return Config{}, fmt.Errorf("STACKSTEAD_PUBLIC_IP %q is not an IP address", s)
+		}
+	}
+	if s := os.Getenv("STACKSTEAD_LOCAL_SERVER_ID"); s != "" {
+		if c.LocalServerID, err = uuid.Parse(s); err != nil {
+			return Config{}, fmt.Errorf("STACKSTEAD_LOCAL_SERVER_ID %q is not a server id", s)
 		}
 	}
 	if c.HelperPublicURL == "" {

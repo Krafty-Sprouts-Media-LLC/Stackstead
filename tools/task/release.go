@@ -143,7 +143,7 @@ func copyFile(from, to string) error {
 //	HOST     server address (required)
 //	VERSION  a release tag such as v0.2.0, or "local" to build the working tree (required)
 //	SSH_USER defaults to root; SSH_KEY is an optional private key file
-//	ARGS     extra installer options for a first install, e.g. "--domain panel.example.com"
+//	ARGS     extra installer options, e.g. "--domain panel.example.com" or "--enable-apps"
 func deploy() error {
 	host, version := os.Getenv("HOST"), os.Getenv("VERSION")
 	if host == "" || version == "" {
@@ -213,12 +213,10 @@ func deploy() error {
 		return fmt.Errorf("copying to %s failed: %w", host, err)
 	}
 
-	install := "sh " + remoteDir + "/install-control.sh --from " + remoteDir
+	install := installCommand(remoteDir, installed == "yes", os.Getenv("ARGS"))
 	if installed == "yes" {
-		install += " --upgrade"
 		fmt.Printf("Upgrading the control server on %s to %s...\n", host, version)
 	} else {
-		install += " " + os.Getenv("ARGS")
 		fmt.Printf("Installing the control server on %s (%s)...\n", host, version)
 	}
 	if user != "root" {
@@ -226,4 +224,17 @@ func deploy() error {
 	}
 	run := install + "; rc=$?; rm -rf " + remoteDir + "; exit $rc"
 	return command(cmd(append(append([]string{"ssh"}, sshArgs...), target, run)...)).Run()
+}
+
+// installCommand runs the copied installer: an upgrade if Stackstead is
+// installed already, a first install otherwise, with any extra options.
+func installCommand(remoteDir string, installed bool, args string) string {
+	cmd := "sh " + remoteDir + "/install-control.sh --from " + remoteDir
+	if installed {
+		cmd += " --upgrade"
+	}
+	if a := strings.TrimSpace(args); a != "" {
+		cmd += " " + a
+	}
+	return cmd
 }

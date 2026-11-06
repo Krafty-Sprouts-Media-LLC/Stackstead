@@ -340,6 +340,12 @@ func buildCaddyConfig(c proto.ProxyConfig, ports Ports) ([]byte, error) {
 			}
 		}
 	}
+	// On the control server's machine, the dashboard's own addresses go to it, always over HTTPS.
+	if c.DashboardUpstream != "" && len(c.DashboardHosts) > 0 {
+		dash := obj{"match": []any{obj{"host": c.DashboardHosts}}, "handle": []any{obj{"handler": "reverse_proxy", "upstreams": []any{obj{"dial": c.DashboardUpstream}}}}, "terminal": true}
+		httpsRoutes = append([]any{dash}, httpsRoutes...)
+		httpRoutes = append([]any{obj{"match": []any{obj{"host": c.DashboardHosts}}, "handle": []any{redirect("https://{http.request.host}{http.request.uri}")}, "terminal": true}}, httpRoutes...)
+	}
 	slices.Sort(skip)
 	skip = slices.Compact(skip)
 

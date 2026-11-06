@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
@@ -114,9 +116,18 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		}
 	}
 	hub := fleet.NewHub(fd)
-	engine, err = deploys.NewEngine(ctx, deploys.EngineDeps{Pool: pool, Box: box, Hub: hub, Logf: logf})
+	behind := sharedProxy(cfg, address)
+	engine, err = deploys.NewEngine(ctx, deploys.EngineDeps{Pool: pool, Box: box, Hub: hub, Logf: logf, Dashboard: behind.route})
 	if err != nil {
 		return err
+	}
+	obtain := web443.Obtain
+	if behind.on() {
+		// The local helper gets the dashboard's route as soon as it connects.
+		if _, err := pool.Exec(ctx, `update servers set desired_revision = desired_revision + 1 where id = $1`, cfg.LocalServerID); err != nil {
+			return err
+		}
+		obtain = func(ctx context.Context, host string) error { return behind.obtain(ctx, engine, host) }
 	}
 	engine.RegisterActions(reg)
 	servers.RegisterActions(reg, servers.ActionDeps{
@@ -124,7 +135,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		HelperPublicURL: cfg.HelperPublicURL, OnRemove: hub.Disconnect,
 	})
 	control.RegisterActions(reg, control.Deps{
-		Address: address, Resolver: net.DefaultResolver, OurIPs: ourIPs(cfg, address), Obtain: web443.Obtain,
+		Address: address, Resolver: net.DefaultResolver, OurIPs: ourIPs(cfg, address), Obtain: obtain,
 	})
 	mux := api.NewRouter(api.Deps{
 		Pool: pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,
@@ -237,6 +248,66 @@ func prune(ctx context.Context, pool *pgxpool.Pool, logf func(string, ...any)) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		}
+	}
+}
+
+// proxied is the dashboard behind Stackstead's own web proxy, when apps run
+// on the control server's machine (STACKSTEAD_TLS=proxy).
+type proxied struct {
+	cfg     config.Config
+	address *control.Address
+	mu      sync.Mutex
+	pending string // an address being switched to, routed before it is primary
+}
+
+func sharedProxy(cfg config.Config, address *control.Address) *proxied {
+	return &proxied{cfg: cfg, address: address}
+}
+
+func (p *proxied) on() bool { return p.cfg.TLS == tlsx.Proxy && p.cfg.LocalServerID != uuid.Nil }
+
+// route gives the local server's proxy the dashboard's addresses.
+func (p *proxied) route(serverID uuid.UUID) (string, []string) {
+	if !p.on() || serverID != p.cfg.LocalServerID {
+		return "", nil
+	}
+	hosts := p.address.Hosts()
+	p.mu.Lock()
+	if p.pending != "" && !slices.Contains(hosts, p.pending) {
+		hosts = append(hosts, p.pending)
+	}
+	p.mu.Unlock()
+	return p.cfg.HTTPAddr, hosts
+}
+
+// obtain is "get a certificate before switching" behind the proxy: the
+// proxy gets the new address, and it must serve the dashboard over HTTPS
+// with a trusted certificate within 90 seconds.
+func (p *proxied) obtain(ctx context.Context, engine *deploys.Engine, host string) error {
+	p.mu.Lock()
+	p.pending = host
+	p.mu.Unlock()
+	if err := engine.PushDesired(ctx, p.cfg.LocalServerID, nil); err != nil {
+		return fmt.Errorf("could not give the web proxy the new address: %w", err)
+	}
+	c := &http.Client{Timeout: 10 * time.Second}
+	deadline := time.Now().Add(90 * time.Second)
+	for {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+host+"/api/v1/setup/status", nil)
+		if res, err := c.Do(req); err == nil {
+			_ = res.Body.Close()
+			if res.StatusCode == http.StatusOK {
+				return nil
+			}
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the web proxy did not get an HTTPS certificate for %s within 90 seconds", host)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(3 * time.Second):
 		}
 	}
 }

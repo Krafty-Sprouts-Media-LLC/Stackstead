@@ -54,3 +54,16 @@ func TestCopyFileUsesUnixLineEndings(t *testing.T) {
 		t.Fatalf("copied script still has CR characters: %q", b)
 	}
 }
+
+// Extra installer options reach upgrades too (for example --enable-apps).
+func TestInstallCommand_PassesArgsOnUpgrade(t *testing.T) {
+	if got := installCommand("/tmp/x", true, "--enable-apps"); got != "sh /tmp/x/install-control.sh --from /tmp/x --upgrade --enable-apps" {
+		t.Fatalf("upgrade = %q", got)
+	}
+	if got := installCommand("/tmp/x", false, "--domain p.example.com"); got != "sh /tmp/x/install-control.sh --from /tmp/x --domain p.example.com" {
+		t.Fatalf("install = %q", got)
+	}
+	if got := installCommand("/tmp/x", true, ""); got != "sh /tmp/x/install-control.sh --from /tmp/x --upgrade" {
+		t.Fatalf("plain upgrade = %q", got)
+	}
+}

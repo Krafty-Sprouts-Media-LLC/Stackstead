@@ -11,7 +11,7 @@ import (
 
 func setEnv(t *testing.T, kv map[string]string) {
 	t.Helper()
-	for _, k := range []string{"STACKSTEAD_DATABASE_URL", "STACKSTEAD_DATA_DIR", "STACKSTEAD_HTTP_ADDR", "STACKSTEAD_HELPER_ADDR", "STACKSTEAD_PUBLIC_URL", "STACKSTEAD_HELPER_PUBLIC_URL", "STACKSTEAD_HTTPS_ADDR", "STACKSTEAD_TLS", "STACKSTEAD_ACME_EMAIL", "STACKSTEAD_ACME_STAGING", "STACKSTEAD_PUBLIC_IP"} {
+	for _, k := range []string{"STACKSTEAD_DATABASE_URL", "STACKSTEAD_DATA_DIR", "STACKSTEAD_HTTP_ADDR", "STACKSTEAD_HELPER_ADDR", "STACKSTEAD_PUBLIC_URL", "STACKSTEAD_HELPER_PUBLIC_URL", "STACKSTEAD_HTTPS_ADDR", "STACKSTEAD_TLS", "STACKSTEAD_ACME_EMAIL", "STACKSTEAD_ACME_STAGING", "STACKSTEAD_PUBLIC_IP", "STACKSTEAD_LOCAL_SERVER_ID"} {
 		t.Setenv(k, "")
 	}
 	for k, v := range kv {
@@ -90,5 +90,23 @@ func TestLoad_RejectsBadTLSAndIP(t *testing.T) {
 		if _, err := Load(); err == nil || !strings.Contains(err.Error(), k) {
 			t.Errorf("%s=%s: err = %v", k, v, err)
 		}
+	}
+}
+
+// Behind the shared proxy the control server listens on this machine only,
+// and knows which server is its own machine.
+func TestConfig_ProxyModeListensLocally(t *testing.T) {
+	setEnv(t, map[string]string{"STACKSTEAD_DATABASE_URL": "postgres://x", "STACKSTEAD_PUBLIC_URL": "https://control.example.com",
+		"STACKSTEAD_TLS": "proxy", "STACKSTEAD_LOCAL_SERVER_ID": "0195f4c2-1111-7222-8333-444455556666"})
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.TLS != tlsx.Proxy || c.HTTPAddr != "127.0.0.1:8080" || c.LocalServerID.String() != "0195f4c2-1111-7222-8333-444455556666" || !c.TLS.SecureCookies() {
+		t.Fatalf("proxy mode = %+v", c)
+	}
+	t.Setenv("STACKSTEAD_LOCAL_SERVER_ID", "not-an-id")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "STACKSTEAD_LOCAL_SERVER_ID") {
+		t.Fatalf("bad id = %v", err)
 	}
 }

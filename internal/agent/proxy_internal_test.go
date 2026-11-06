@@ -309,3 +309,17 @@ func TestJobs_StartHealthSwitchStop_NoDowntime(t *testing.T) {
 }
 
 func must[T any](v T, _ error) T { return v }
+
+// On the control server's own machine, the proxy passes the dashboard's
+// addresses to the control server, always over HTTPS.
+func TestProxyConfig_DashboardRoute(t *testing.T) {
+	got := caddyJSON(t, proto.ProxyConfig{DashboardUpstream: "127.0.0.1:8080", DashboardHosts: []string{"2-29-115-157.sslip.io", "panel.example.com"}})
+	b, _ := json.Marshal(dig(got, "apps", "http", "servers", "https", "routes"))
+	if !strings.Contains(string(b), `"host":["2-29-115-157.sslip.io","panel.example.com"]`) || !strings.Contains(string(b), `"dial":"127.0.0.1:8080"`) {
+		t.Fatalf("https routes = %s", b)
+	}
+	h, _ := json.Marshal(dig(got, "apps", "http", "servers", "http", "routes"))
+	if strings.Contains(string(h), "reverse_proxy") {
+		t.Fatalf("the dashboard is served over plain HTTP: %s", h)
+	}
+}

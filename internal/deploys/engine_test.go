@@ -363,3 +363,28 @@ func waitUntil(t *testing.T, ok func() bool) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+func TestDesired_ControlMachineHasDashboardRoute(t *testing.T) {
+	f := setup(t)
+	h := newHelper()
+	var server uuid.UUID
+	_ = f.pool.QueryRow(context.Background(), `select server_id from environments where id = $1`, f.env).Scan(&server)
+	e, err := deploys.NewEngine(context.Background(), deploys.EngineDeps{Pool: f.pool, Box: f.box, Hub: h,
+		Dashboard: func(id uuid.UUID) (string, []string) {
+			if id == server {
+				return "127.0.0.1:8080", []string{"2-29-115-157.sslip.io"}
+			}
+			return "", nil
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.eng = e
+	if err := e.PushDesired(context.Background(), server, nil); err != nil {
+		t.Fatal(err)
+	}
+	p := h.lastDesired().Proxy
+	if p.DashboardUpstream != "127.0.0.1:8080" || len(p.DashboardHosts) != 1 {
+		t.Fatalf("proxy = %+v", p)
+	}
+}

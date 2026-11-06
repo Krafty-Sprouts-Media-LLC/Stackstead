@@ -33,7 +33,7 @@ func TestDefaultPublicURL_IPv4AndIPv6(t *testing.T) {
 }
 
 func TestParseMode(t *testing.T) {
-	for in, want := range map[string]Mode{"": "", "auto": Auto, "internal": Internal, "off": Off} {
+	for in, want := range map[string]Mode{"": "", "auto": Auto, "internal": Internal, "off": Off, "proxy": Proxy} {
 		if got, err := ParseMode(in); err != nil || got != want {
 			t.Errorf("ParseMode(%q) = %q, %v", in, got, err)
 		}
@@ -67,7 +67,10 @@ var hello = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _
 type addrs struct{ http, https string }
 
 // start runs Serve and returns the bound addresses and a stop function.
-func start(t *testing.T, o Options) addrs {
+func start(t *testing.T, o Options) addrs { t.Helper(); return startWith(t, o, hello) }
+
+// startWith serves h with o on free local ports.
+func startWith(t *testing.T, o Options, h http.Handler) addrs {
 	t.Helper()
 	o.HTTPAddr, o.HTTPSAddr = "127.0.0.1:0", "127.0.0.1:0"
 	ready := make(chan addrs, 1)
@@ -79,7 +82,7 @@ func start(t *testing.T, o Options) addrs {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- s.Serve(ctx, hello) }()
+	go func() { done <- s.Serve(ctx, h) }()
 	t.Cleanup(func() {
 		cancel()
 		select {
@@ -204,5 +207,44 @@ func TestServe_AutoFallsBackToInternalCert(t *testing.T) {
 	_ = res.Body.Close()
 	if res.StatusCode != 200 {
 		t.Fatalf("auto fallback = %d", res.StatusCode)
+	}
+}
+
+// Behind the shared proxy: plain HTTP on this machine only, other addresses
+// redirect to the primary, and the visitor's address comes from the proxy's
+// X-Forwarded-For only when the request comes from this machine.
+func TestServe_ProxyModeTrustsLocalProxyOnly(t *testing.T) {
+	var seen atomic.Value
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen.Store(r.RemoteAddr)
+		_, _ = io.WriteString(w, "dashboard")
+	})
+	a := startWith(t, Options{Mode: Proxy, HTTPAddr: "127.0.0.1:0", Hosts: func() []string { return []string{"control.example.com", "old.example.com"} }}, h)
+	if a.https != "" {
+		t.Fatalf("proxy mode opened an HTTPS port: %s", a.https)
+	}
+	req, _ := http.NewRequest(http.MethodGet, "http://control.example.com/x", nil)
+	req.Header.Set("X-Forwarded-For", "203.0.113.7")
+	res, err := client(a.http, nil).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != 200 || !strings.HasPrefix(seen.Load().(string), "203.0.113.7") {
+		t.Fatalf("through the proxy = %d, client %v", res.StatusCode, seen.Load())
+	}
+	res, err = client(a.http, nil).Get("http://old.example.com/x?y=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusMovedPermanently || res.Header.Get("Location") != "https://control.example.com/x?y=1" {
+		t.Fatalf("old address = %d %s", res.StatusCode, res.Header.Get("Location"))
+	}
+	if got := proxiedAddr(&http.Request{RemoteAddr: "198.51.100.9:5555", Header: http.Header{"X-Forwarded-For": {"203.0.113.7"}}}); got != "198.51.100.9:5555" {
+		t.Fatalf("a header from another machine was trusted: %s", got)
+	}
+	if got := proxiedAddr(&http.Request{RemoteAddr: "127.0.0.1:5555", Header: http.Header{"X-Forwarded-For": {"10.0.0.1, 203.0.113.7"}}}); got != "203.0.113.7:0" {
+		t.Fatalf("last hop = %s", got)
 	}
 }

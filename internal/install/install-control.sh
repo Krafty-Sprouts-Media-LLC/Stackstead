@@ -12,6 +12,9 @@
 #   --upgrade       replace the control server and helper files of an existing
 #                   install with this release, keeping all data and settings
 #   --no-swap       do not add a swap file on a small server without one
+#   --enable-apps   let apps run on this machine beside the control server:
+#                   Stackstead's web proxy takes ports 80 and 443 and passes
+#                   the dashboard through (add this server in Servers first)
 # It adds a swap file on small servers without one, installs PostgreSQL 18, the
 # control server and its service, then prints a
 # one-time link to create the first account. Every file is checked against the
@@ -23,6 +26,8 @@ DATA_DIR=/var/lib/stackstead
 ENV_DIR=/etc/stackstead
 ENV_FILE=$ENV_DIR/brain.env
 BIN=/usr/local/bin/stackstead-brain
+# CADDY_IMAGE is the web proxy's image; keep it equal to agent.CaddyImage.
+CADDY_IMAGE=caddy:2.11.7
 UNIT=/etc/systemd/system/stackstead-brain.service
 
 fail() {
@@ -38,6 +43,7 @@ FROM=
 STAGING=
 UPGRADE=
 NO_SWAP=
+ENABLE_APPS=
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--domain) DOMAIN=${2:-} && shift 2 ;;
@@ -48,7 +54,8 @@ while [ $# -gt 0 ]; do
 	--staging) STAGING=1 && shift ;;
 	--upgrade) UPGRADE=1 && shift ;;
 	--no-swap) NO_SWAP=1 && shift ;;
-	*) fail "Unknown option $1. Options: --domain, --ip, --email, --version, --from, --staging, --upgrade, --no-swap." ;;
+	--enable-apps) ENABLE_APPS=1 && shift ;;
+	*) fail "Unknown option $1. Options: --domain, --ip, --email, --version, --from, --staging, --upgrade, --no-swap, --enable-apps." ;;
 	esac
 done
 
@@ -177,6 +184,58 @@ wait_ready() {
 	done
 }
 
+# wait_https HOST: the dashboard answers over HTTPS with a trusted
+# certificate, through the shared web proxy, within 90 seconds.
+wait_https() {
+	i=0
+	while [ $i -lt 30 ]; do
+		if curl -fsS --max-time 5 --resolve "$1:443:127.0.0.1" "https://$1/api/v1/setup/status" >/dev/null 2>&1; then
+			return 0
+		fi
+		i=$((i + 1))
+		sleep 3
+	done
+	return 1
+}
+
+# enable_apps moves the dashboard behind Stackstead's own web proxy (Caddy),
+# so apps can run on this machine beside the control server. Caddy takes
+# ports 80 and 443 and passes the dashboard's addresses to the control
+# server, which then listens on 127.0.0.1:8080 only. If the dashboard does
+# not answer over HTTPS through the proxy in time, everything goes back.
+enable_apps() {
+	[ -f "$ENV_FILE" ] || fail "Stackstead is not installed on this server yet ($ENV_FILE is missing). Install it first, then run this again with --enable-apps."
+	AGENT_STATE=/var/lib/stackstead-agent/state.json
+	if [ ! -f "$AGENT_STATE" ] || ! systemctl is-active --quiet stackstead-agent; then
+		fail "This machine's helper is not set up. Add this server in Servers, Add server first, then run this again with --enable-apps."
+	fi
+	SERVER_ID=$(sed -n 's/.*"serverId": *"\([0-9a-f-]*\)".*/\1/p' "$AGENT_STATE")
+	[ -n "$SERVER_ID" ] || fail "Could not read this server's id from $AGENT_STATE. Add this server in Servers, Add server first, then run this again with --enable-apps."
+	if grep -q '^STACKSTEAD_TLS=proxy' "$ENV_FILE"; then
+		echo "Apps can already run on this server beside the control server."
+		return 0
+	fi
+	command -v docker >/dev/null 2>&1 || fail "Docker is missing on this server. Run the Add server command again (it installs Docker), then run this again."
+	HOST=$(sed -n 's#^STACKSTEAD_PUBLIC_URL=https://##p' "$ENV_FILE")
+	echo "Downloading the web proxy (Caddy)..."
+	docker pull -q "$CADDY_IMAGE" >/dev/null || fail "Could not download $CADDY_IMAGE. Check that this server can reach Docker Hub, then run this again."
+	cp -p "$ENV_FILE" "$ENV_FILE.before-apps"
+	sed -i -e 's/^STACKSTEAD_TLS=/# before --enable-apps: STACKSTEAD_TLS=/' -e 's/^STACKSTEAD_HTTP_ADDR=/# before --enable-apps: STACKSTEAD_HTTP_ADDR=/' "$ENV_FILE"
+	printf 'STACKSTEAD_TLS=proxy\nSTACKSTEAD_HTTP_ADDR=127.0.0.1:8080\nSTACKSTEAD_LOCAL_SERVER_ID=%s\n' "$SERVER_ID" >>"$ENV_FILE"
+	echo "Moving the dashboard behind the shared web proxy (it may be unreachable for up to a minute)..."
+	systemctl restart stackstead-brain
+	if wait_https "$HOST"; then
+		rm -f "$ENV_FILE.before-apps"
+		echo "Done. Apps can now run on this server beside the control server. The dashboard keeps its address: https://$HOST"
+		return 0
+	fi
+	echo "The dashboard did not answer through the shared proxy in time. Going back..." >&2
+	mv "$ENV_FILE.before-apps" "$ENV_FILE"
+	docker stop stackstead-proxy >/dev/null 2>&1 || true
+	systemctl restart stackstead-brain
+	fail "Could not switch the dashboard behind the shared proxy. The dashboard is back as it was. See: journalctl -u stackstead-brain -n 50"
+}
+
 # The data folder belongs to the service account. Root never writes, reads or
 # changes ownership inside it directly: that account could swap any path there
 # for a link to a system file. These run as the account instead, so a planted
@@ -194,6 +253,11 @@ put_download() {
 save_download() {
 	runuser -u stackstead -- cat "$DATA_DIR/downloads/$1" >"$2" 2>/dev/null
 }
+
+if [ -n "$ENABLE_APPS" ] && [ -z "$UPGRADE" ]; then
+	enable_apps
+	exit 0
+fi
 
 if [ -n "$UPGRADE" ]; then
 	[ -f "$ENV_FILE" ] || fail "Stackstead is not installed on this server yet ($ENV_FILE is missing). Run the installer without --upgrade."
@@ -239,6 +303,9 @@ if [ -n "$UPGRADE" ]; then
 	echo
 	echo "Upgraded the control server from $OLD to $NEW. Your data and settings are unchanged."
 	echo "Servers added from now on get helper $NEW; existing helpers keep their version until they update."
+	if [ -n "$ENABLE_APPS" ]; then
+		enable_apps
+	fi
 	exit 0
 fi
 

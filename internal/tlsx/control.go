@@ -7,6 +7,10 @@
 //     reachable. No restart or retry command is needed.
 //   - internal: a certificate from the control server's own CA (browsers warn).
 //   - off: plain HTTP, for development or behind another proxy.
+//   - proxy: plain HTTP on this machine only, behind Stackstead's own web
+//     proxy (Caddy) when apps run on the control server's machine. Caddy
+//     holds the certificates; other addresses still redirect to the primary,
+//     and the visitor's address comes from Caddy's X-Forwarded-For.
 //
 // In auto and internal mode, port 80 answers ACME challenges and redirects to
 // HTTPS, and any address other than the primary one redirects to the primary.
@@ -38,12 +42,13 @@ const (
 	Auto     Mode = "auto"
 	Internal Mode = "internal"
 	Off      Mode = "off"
+	Proxy    Mode = "proxy"
 )
 
 // ParseMode reads STACKSTEAD_TLS. Empty means "decide from the address".
 func ParseMode(s string) (Mode, error) {
 	switch m := Mode(strings.ToLower(strings.TrimSpace(s))); m {
-	case "", Auto, Internal, Off:
+	case "", Auto, Internal, Off, Proxy:
 		return m, nil
 	default:
 		return "", fmt.Errorf("STACKSTEAD_TLS %q is not valid: use auto, internal or off", s)
@@ -104,14 +109,14 @@ func New(o Options) (*Server, error) {
 		o.Logf = func(string, ...any) {}
 	}
 	switch o.Mode {
-	case Auto, Internal, Off:
+	case Auto, Internal, Off, Proxy:
 	default:
-		return nil, fmt.Errorf("unknown HTTPS mode %q: use auto, internal or off", o.Mode)
+		return nil, fmt.Errorf("unknown HTTPS mode %q: use auto, internal, off or proxy", o.Mode)
 	}
 	if o.Hosts == nil || len(o.Hosts()) == 0 {
 		return nil, errors.New("the dashboard needs at least one address")
 	}
-	if o.Mode != Off && o.CA == nil {
+	if o.Mode != Off && o.Mode != Proxy && o.CA == nil {
 		return nil, errors.New("HTTPS needs the internal certificate authority")
 	}
 	s := &Server{o: o}
@@ -232,7 +237,10 @@ func (s *Server) Serve(ctx context.Context, h http.Handler) error {
 		return err
 	}
 	var httpsLn net.Listener
-	if s.o.Mode == Off {
+	if s.o.Mode == Off || s.o.Mode == Proxy {
+		if s.o.Mode == Proxy {
+			h = fromProxy(s.toPrimary(h))
+		}
 		srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, BaseContext: baseCtx}
 		servers = append(servers, srv)
 		go func() { errc <- srv.Serve(httpLn) }()
@@ -287,4 +295,36 @@ func (s *Server) Serve(ctx context.Context, h http.Handler) error {
 		return serveErr
 	}
 	return errors.Join(errs...)
+}
+
+// fromProxy takes the visitor's address from the proxy's X-Forwarded-For,
+// but only for requests from this machine, where the proxy runs.
+func fromProxy(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.RemoteAddr = proxiedAddr(r)
+		next.ServeHTTP(w, r)
+	})
+}
+
+// proxiedAddr is the visitor's address: the last X-Forwarded-For entry when
+// the request came from this machine (Caddy replaces any header the visitor
+// sent), otherwise the connection's own address.
+func proxiedAddr(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+		return r.RemoteAddr
+	}
+	xff := r.Header.Get("X-Forwarded-For")
+	if xff == "" {
+		return r.RemoteAddr
+	}
+	parts := strings.Split(xff, ",")
+	last := strings.TrimSpace(parts[len(parts)-1])
+	if net.ParseIP(last) == nil {
+		return r.RemoteAddr
+	}
+	return net.JoinHostPort(last, "0")
 }
