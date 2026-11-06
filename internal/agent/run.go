@@ -220,16 +220,35 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 		}
 	}
 
+	// Database tunnels ride this connection as binary frames.
+	var tunnels *Tunnels
+	if rec != nil {
+		tunnels = NewTunnels(rec.DialDatabase,
+			func(id uint32, p []byte) error {
+				wctx, c := context.WithTimeout(sctx, 30*time.Second)
+				defer c()
+				return ws.Write(wctx, websocket.MessageBinary, proto.EncodeFrame(id, p))
+			},
+			func(c proto.TunnelClose) error { return send(proto.TypeTunnelClose, c) })
+		defer tunnels.CloseAll()
+	}
+
 	// Desired state is applied off the read loop (starting containers takes
 	// time), one at a time, newest wins.
 	desired := make(chan proto.Desired, 1)
 	readErr := make(chan error, 1)
 	go func() {
 		for {
-			_, b, err := ws.Read(sctx)
+			typ, b, err := ws.Read(sctx)
 			if err != nil {
 				readErr <- err
 				return
+			}
+			if typ == websocket.MessageBinary {
+				if id, p, err := proto.DecodeFrame(b); err == nil && tunnels != nil {
+					tunnels.Frame(id, p)
+				}
+				continue
 			}
 			env, err := proto.Decode(b)
 			if err != nil {
@@ -239,6 +258,21 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 			case proto.TypeBye:
 				readErr <- errBye
 				return
+			case proto.TypeTunnelOpen:
+				var o proto.TunnelOpen
+				if json.Unmarshal(env.Body, &o) != nil {
+					continue
+				}
+				if tunnels == nil {
+					_ = send(proto.TypeTunnelClose, proto.TunnelClose{StreamID: o.StreamID, Reason: "this server cannot run apps (Docker is not available)"})
+					continue
+				}
+				go tunnels.Open(sctx, o)
+			case proto.TypeTunnelClose:
+				var c proto.TunnelClose
+				if json.Unmarshal(env.Body, &c) == nil && tunnels != nil {
+					tunnels.Close(c.StreamID)
+				}
 			case proto.TypeJob:
 				var j proto.Job
 				if json.Unmarshal(env.Body, &j) != nil {

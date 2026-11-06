@@ -1,0 +1,116 @@
+// Tests for database tunnels on the control server's side: bytes go both
+// ways as frames, idle tunnels close, and the helper can end one.
+package fleet_test
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// echoHelper answers every frame with the same bytes, like a database
+// behind a helper that repeats what it gets.
+type echoHelper struct {
+	mu     sync.Mutex
+	t      *fleet.Tunnels
+	opened []proto.TunnelOpen
+	closed []proto.TunnelClose
+}
+
+func (h *echoHelper) Send(_ context.Context, _ uuid.UUID, typ string, body any) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	switch typ {
+	case proto.TypeTunnelOpen:
+		h.opened = append(h.opened, body.(proto.TunnelOpen))
+	case proto.TypeTunnelClose:
+		h.closed = append(h.closed, body.(proto.TunnelClose))
+	}
+	return nil
+}
+
+func (h *echoHelper) SendFrame(_ context.Context, server uuid.UUID, id uint32, p []byte) error {
+	back := append([]byte(nil), p...)
+	go h.t.Frame(server, id, back)
+	return nil
+}
+
+func TestTunnel_BytesRoundTrip(t *testing.T) {
+	h := &echoHelper{}
+	tun := fleet.NewTunnels(h)
+	h.t = tun
+	ctx := context.Background()
+	s, err := tun.Open(ctx, uuid.New(), "db1", 5432, "dev@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close("done")
+	if len(h.opened) != 1 || h.opened[0].Port != 5432 || h.opened[0].ServiceID != "db1" {
+		t.Fatalf("open messages = %+v", h.opened)
+	}
+	if err := s.Send(ctx, []byte("SELECT 1;")); err != nil {
+		t.Fatal(err)
+	}
+	rctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	got, err := s.Recv(rctx)
+	if err != nil || string(got) != "SELECT 1;" {
+		t.Fatalf("Recv = %q %v", got, err)
+	}
+	if n := tun.Count("dev@example.com"); n != 1 {
+		t.Fatalf("open tunnels for the person = %d", n)
+	}
+}
+
+func TestTunnel_IdleClose(t *testing.T) {
+	h := &echoHelper{}
+	tun := fleet.NewTunnels(h)
+	h.t = tun
+	tun.Idle = 100 * time.Millisecond
+	s, err := tun.Open(context.Background(), uuid.New(), "db1", 5432, "dev@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-s.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("an idle tunnel stayed open")
+	}
+	if !strings.Contains(s.Reason(), "without use") {
+		t.Fatalf("reason = %q", s.Reason())
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.closed) != 1 {
+		t.Fatalf("the helper was not told: %+v", h.closed)
+	}
+	if tun.Count("dev@example.com") != 0 {
+		t.Fatal("a closed tunnel still counts")
+	}
+}
+
+func TestTunnel_HelperCloses(t *testing.T) {
+	h := &echoHelper{}
+	tun := fleet.NewTunnels(h)
+	h.t = tun
+	server := uuid.New()
+	s, _ := tun.Open(context.Background(), server, "db1", 5432, "dev@example.com")
+	raw, _ := json.Marshal(proto.TunnelClose{StreamID: h.opened[0].StreamID, Reason: "the database refused the connection"})
+	tun.Handle(context.Background(), server, proto.Envelope{V: proto.Version, Type: proto.TypeTunnelClose, Body: raw})
+	select {
+	case <-s.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("the tunnel stayed open after the helper closed it")
+	}
+	if s.Reason() != "the database refused the connection" {
+		t.Fatalf("reason = %q", s.Reason())
+	}
+}

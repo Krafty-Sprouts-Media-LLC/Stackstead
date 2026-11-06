@@ -76,6 +76,21 @@ func (h *Hub) Send(ctx context.Context, id uuid.UUID, typ string, body any) erro
 	return c.send(ctx, typ, body)
 }
 
+// SendFrame sends tunnel bytes to a connected helper as a binary frame.
+func (h *Hub) SendFrame(ctx context.Context, id uuid.UUID, streamID uint32, p []byte) error {
+	h.mu.Lock()
+	c := h.conns[id]
+	h.mu.Unlock()
+	if c == nil {
+		return ErrNotConnected
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	wctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	return c.ws.Write(wctx, websocket.MessageBinary, proto.EncodeFrame(streamID, p))
+}
+
 // Hello returns what a connected helper said about itself when it connected.
 func (h *Hub) Hello(id uuid.UUID) (proto.Hello, bool) {
 	h.mu.Lock()
@@ -223,9 +238,15 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn) {
 	}
 
 	for {
-		_, b, err := ws.Read(ctx)
+		typ, b, err := ws.Read(ctx)
 		if err != nil {
 			return
+		}
+		if typ == websocket.MessageBinary {
+			if sid, p, err := proto.DecodeFrame(b); err == nil && h.d.OnFrame != nil {
+				h.d.OnFrame(id, sid, p)
+			}
+			continue
 		}
 		env, err := proto.Decode(b)
 		if err != nil {

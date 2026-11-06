@@ -14,6 +14,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/control"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/integrations"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/registry"
@@ -46,6 +47,8 @@ type Deps struct {
 	Box *secrets.Box
 	// Engine runs deploys; it enables the deploy API (nil in tests that do not need it).
 	Engine *deploys.Engine
+	// Tunnels relays database tunnels; it enables the tunnel endpoint.
+	Tunnels *fleet.Tunnels
 	// Servers enables the servers API (nil in tests that do not need it).
 	Servers   *servers.Store
 	PublicURL string
@@ -132,6 +135,9 @@ func NewRouter(d Deps) *http.ServeMux {
 	if d.Engine != nil {
 		s.mountDeploys(h)
 		s.mountCI(h)
+	}
+	if d.Tunnels != nil {
+		s.mountTunnels(h)
 	}
 	if d.Servers != nil {
 		s.mountServers(h)

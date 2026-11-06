@@ -141,6 +141,8 @@ func (f *fakeDocker) Health(_ context.Context, id string, _ proto.HealthCheck, _
 
 func (f *fakeDocker) Listening(context.Context, string) ([]int, error) { return f.listening, nil }
 
+func (f *fakeDocker) Address(context.Context, string) (string, error) { return "127.0.0.1", nil }
+
 func (f *fakeDocker) names(svc string) []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()

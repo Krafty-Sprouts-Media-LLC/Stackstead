@@ -112,12 +112,19 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// The deploy engine takes the helper messages the hub does not handle
 	// itself; it is made right after the hub, before any helper connects.
 	var engine *deploys.Engine
+	var tunnels *fleet.Tunnels
 	fd.OnMessage = func(ctx context.Context, id uuid.UUID, env proto.Envelope) {
 		if engine != nil {
 			engine.HandleMessage(ctx, id, env)
 		}
 	}
+	fd.OnFrame = func(id uuid.UUID, stream uint32, p []byte) {
+		if tunnels != nil {
+			tunnels.Frame(id, stream, p)
+		}
+	}
 	hub := fleet.NewHub(fd)
+	tunnels = fleet.NewTunnels(hub)
 	behind := sharedProxy(cfg, address)
 	engine, err = deploys.NewEngine(ctx, deploys.EngineDeps{Pool: pool, Box: box, Hub: hub, Logf: logf, Dashboard: behind.route,
 		Auth: func(ctx context.Context, q db.Querier, ws uuid.UUID, image string) (*proto.RegistryAuth, error) {
@@ -125,6 +132,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		},
 		Checks:    []deploys.Check{registry.ImageCheck(registry.Client{}, box)},
 		Automatic: databases.Automatic(box),
+		OnMessage: tunnels.Handle,
 		Digest: func(ctx context.Context, ws uuid.UUID, image string) (string, error) {
 			auth, err := registry.AuthFor(ctx, pool, box, ws, image)
 			if err != nil {
@@ -160,7 +168,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Pool: pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,
 		Limiter: auth.NewLimiter(5, 15*time.Minute, time.Now), Setup: setup, Actions: reg, Servers: srvStore,
 		PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL, Control: address, TLSMode: string(cfg.TLS),
-		Secure: cfg.TLS.SecureCookies(), Now: time.Now, Logf: logf, Engine: engine,
+		Secure: cfg.TLS.SecureCookies(), Now: time.Now, Logf: logf, Engine: engine, Tunnels: tunnels,
 	})
 	inst := install.LiveHandler(address.PublicURL, cfg.DataDir, ca)
 	mux.Handle("GET /install.sh", inst)

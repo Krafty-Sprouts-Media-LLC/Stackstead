@@ -73,6 +73,9 @@ func Of(s services.Service) (Settings, error) {
 	return d, json.Unmarshal(s.Settings.Database, &d)
 }
 
+// ErrTunnelForbidden means this person may not connect to this database.
+var ErrTunnelForbidden = errors.New("Only owners and admins can connect to this database from their computer. An admin can allow developers in the database's settings.") //nolint:staticcheck // a sentence for people
+
 // Password returns 32 random letters and digits.
 func Password() string {
 	const alphabet = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -381,6 +384,37 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 				summary = "Developers can now connect to " + s.Name + " from their computers (full access to its data)"
 			}
 			return actions.Result{Output: map[string]any{"ok": true}, Activity: activity.Entry{Summary: summary, TargetKind: "service", TargetID: s.ID.String()}}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "tunnel.open", Risk: actions.RiskHigh, MinRole: tenancy.RoleDeveloper,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				DatabaseID uuid.UUID
+				From       string
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			s, d, err := getDatabase(ctx, tx, c, in.DatabaseID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			// A tunnel gives full access to the data: owners and admins, or
+			// developers where an admin allowed it.
+			allowed := c.Actor.Role.AtLeast(tenancy.RoleAdmin) || c.Actor.Role == tenancy.RoleDeveloper && d.AllowDeveloperTunnel
+			if !allowed {
+				return actions.Result{}, ErrTunnelForbidden
+			}
+			var server uuid.UUID
+			if err := tx.QueryRow(ctx, `select server_id from environments where id = $1`, s.EnvironmentID).Scan(&server); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{
+				Output:   map[string]any{"serverId": server, "serviceId": s.ID, "port": s.Settings.Port, "name": s.Name},
+				Activity: activity.Entry{Summary: "Opened a database tunnel to " + s.Name + " (from " + in.From + ")", TargetKind: "service", TargetID: s.ID.String()},
+			}, nil
 		},
 	})
 

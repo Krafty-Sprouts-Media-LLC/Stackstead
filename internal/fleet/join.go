@@ -38,6 +38,8 @@ type Deps struct {
 	// (actual state, job results, logs...). It runs on the connection's read
 	// loop, so it must not block.
 	OnMessage func(ctx context.Context, serverID uuid.UUID, env proto.Envelope)
+	// OnFrame receives a helper's binary frames (database tunnel bytes).
+	OnFrame func(serverID uuid.UUID, streamID uint32, p []byte)
 }
 
 var errCodeInvalid = errors.New("This join code was already used or has expired. Create a new one in Servers, Add server.") //nolint:staticcheck // user-facing sentence

@@ -762,6 +762,15 @@ func (d *Driver) Logs(ctx context.Context, id string, since time.Time, follow bo
 	return out, nil
 }
 
+// Address returns a copy's address on its network.
+func (d *Driver) Address(ctx context.Context, id string) (string, error) {
+	in, err := d.inspectManaged(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	return address(in), nil
+}
+
 // Listening returns the TCP ports a copy's process listens on, read from the
 // host's /proc for the copy's main process (so it works for any image, with
 // no tools inside it). The helper runs as root on the host, where this works.

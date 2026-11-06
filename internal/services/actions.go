@@ -68,6 +68,10 @@ func saveSettings(ctx context.Context, tx pgx.Tx, wsID, id uuid.UUID, s Settings
 	return err
 }
 
+// errDatabase: databases change only through their own actions, which need
+// an admin (issue #99).
+var errDatabase = actions.Invalid("This is a database: change it from its database page (an admin's action), not as an app.")
+
 // RegisterActions adds the service and deploy group actions to reg.
 func RegisterActions(reg *actions.Registry) {
 	reg.Register(actions.Definition{
@@ -138,6 +142,9 @@ func RegisterActions(reg *actions.Registry) {
 			s, err := Get(ctx, tx, c.Actor, c.WorkspaceID, in.ServiceID)
 			if err != nil {
 				return actions.Result{}, err
+			}
+			if s.Kind == KindDatabase {
+				return actions.Result{}, errDatabase
 			}
 			// Fields not sent keep their value.
 			if len(in.Settings) > 0 && string(in.Settings) != "null" {
@@ -376,6 +383,9 @@ func RegisterActions(reg *actions.Registry) {
 			s, err := Get(ctx, tx, c.Actor, c.WorkspaceID, in.ServiceID)
 			if err != nil {
 				return actions.Result{}, err
+			}
+			if s.Kind == KindDatabase {
+				return actions.Result{}, errDatabase
 			}
 			summary := s.Name + " no longer deploys with a group"
 			if in.GroupID != nil {

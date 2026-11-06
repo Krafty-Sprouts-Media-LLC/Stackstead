@@ -187,3 +187,19 @@ func TestUpgrade_RefusesMajorPostgres(t *testing.T) {
 		t.Fatalf("major upgrade = %v", err)
 	}
 }
+
+// Databases change only through database actions: the general settings
+// action cannot turn on developer tunnels or change a database (issue #99).
+func TestDatabase_GeneralSettingsActionRefused(t *testing.T) {
+	f := setup(t)
+	id := f.db(t, "orders-db", "postgres", "18", nil)
+	dev := admin
+	dev.Role = tenancy.RoleDeveloper
+	_, err := f.exec(dev, "service.update_settings", map[string]any{"serviceId": id, "settings": map[string]any{"database": map[string]any{"engine": "postgres", "version": "18", "allowDeveloperTunnel": true}}})
+	if err == nil || !strings.Contains(err.Error(), "database") {
+		t.Fatalf("update_settings on a database = %v", err)
+	}
+	if _, err := f.exec(dev, "service.set_group", map[string]any{"serviceId": id}); err == nil {
+		t.Fatal("set_group on a database was allowed")
+	}
+}

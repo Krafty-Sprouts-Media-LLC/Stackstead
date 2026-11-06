@@ -30,7 +30,17 @@ func newServerEnv(t *testing.T) *env {
 }
 
 // healthyServer finishes every deploy step at once, as a working server would.
-type healthyServer struct{ eng *deploys.Engine }
+type healthyServer struct {
+	eng *deploys.Engine
+	tun *fleet.Tunnels
+}
+
+// SendFrame repeats tunnel bytes back, like a database that echoes.
+func (h *healthyServer) SendFrame(_ context.Context, server uuid.UUID, id uint32, p []byte) error {
+	back := append([]byte(nil), p...)
+	go h.tun.Frame(server, id, back)
+	return nil
+}
 
 func (h *healthyServer) Send(_ context.Context, server uuid.UUID, typ string, body any) error {
 	if typ == proto.TypeJob {
@@ -69,8 +79,14 @@ func newServerEnvWith(t *testing.T, healthy *healthyServer) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var frames fleet.FrameSender = fleet.NewHub(fleet.Deps{Pool: e.deps.Pool, Servers: e.deps.Servers})
 	if healthy != nil {
 		healthy.eng = eng
+		frames = healthy
+	}
+	e.deps.Tunnels = fleet.NewTunnels(frames)
+	if healthy != nil {
+		healthy.tun = e.deps.Tunnels
 	}
 	eng.RegisterActions(e.deps.Actions)
 	e.deps.Engine = eng
