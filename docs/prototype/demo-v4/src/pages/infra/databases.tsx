@@ -20,6 +20,7 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import { A, EmptyState, Explain, Facts, Hint, Meter, PageHeader, Panel, RangePicker, SimpleTable, Status, SvcStatus, svcTone, Tag } from '../../components/kit'
+import { BackupSettingsPanel, BackupWord, NONE, policyName, useBackups } from '../../components/backup-settings'
 import { MetricChart } from '../../components/metric-chart'
 import { StepRunner } from '../../components/steps'
 import { series } from '../../data/series'
@@ -30,12 +31,23 @@ import { RestoreWizard } from './restore'
 
 /* ---------- Databases list ---------- */
 
+/** The Backups column: live backup settings, not the sample data's. */
+function DbBackup({ d }: { d: Service }) {
+	const { ws } = useApp()
+	const { cfg } = useBackups()
+	const c = cfg(d)
+	if (c.policy === NONE) return <Status tone="warn">Not backed up</Status>
+	if (d.backup.db !== 'ok') return <Status tone="idle">Settings only (cache)</Status>
+	return <Status tone="ok">{c.pitr ? 'Point-in-time' : policyName(ws, c.policy)}</Status>
+}
+
 export function DatabasesPage() {
 	const { ws, go, project } = useApp()
 	const dbs = ws.services.filter((s) => s.kind === 'database')
 	const [adding, setAdding] = useState(false)
+	const { cfg } = useBackups()
 	const unhealthy = dbs.filter((d) => d.status !== 'healthy')
-	const pitr = dbs.filter((d) => d.pitr)
+	const pitr = dbs.filter((d) => cfg(d).pitr && cfg(d).policy !== NONE)
 	return (
 		<>
 			<PageHeader
@@ -108,7 +120,7 @@ export function DatabasesPage() {
 										</>
 									),
 								},
-								{ h: 'Backups', cell: (d) => (d.backup.db === 'ok' ? <Status tone="ok">{d.pitr ? 'Point-in-time' : 'Hourly'}</Status> : <Status tone="idle">Not needed (cache)</Status>) },
+								{ h: 'Backups', cell: (d) => <DbBackup d={d} /> },
 								{ h: 'Server', cell: (d) => <A to={`#/server/${d.server}`}>{d.server}</A> },
 							]}
 						/>
@@ -301,6 +313,7 @@ function BackupNow({ d }: { d: Service }) {
 export function DatabasePage() {
 	const { route, svc, ws, go } = useApp()
 	const d = svc(route.parts[1] ?? '')
+	const { cfg } = useBackups()
 	if (!d || d.kind !== 'database')
 		return (
 			<>
@@ -318,11 +331,12 @@ export function DatabasePage() {
 			</>
 		)
 	const tab = TABS.some(([k]) => k === route.q.tab) ? route.q.tab : 'overview'
+	const bk = cfg(d)
 	const usedBy = ws.services.filter((s) => (s.depends ?? []).includes(d.id))
 	const sentence =
 		d.type === 'redis'
 			? 'This is a cache: its contents can be rebuilt, so only its settings are backed up.'
-			: `${d.conns} active connections out of ${d.maxConns}. ${d.pitr ? 'You can restore to any second in the last 7 days.' : 'Backed up every hour, last at 10:00.'} No slow queries in the last hour${d.id === 'orders-db' ? ' except 2 from booking-api (see below)' : ''}.`
+			: `${d.conns} active connections out of ${d.maxConns}. ${bk.policy === NONE ? 'It is not backed up.' : bk.pitr ? 'You can restore to any second in the last 7 days.' : 'Backed up every hour, last at 10:00.'} No slow queries in the last hour${d.id === 'orders-db' ? ' except 2 from booking-api (see below)' : ''}.`
 	const body: Record<string, ReactNode> = {
 		overview: <Overview d={d} />,
 		data: <DataTab d={d} />,
@@ -379,7 +393,7 @@ export function DatabasePage() {
 								))
 							: 'n/a',
 					],
-					['Backups', d.pitr ? 'Any second, last 7 days' : d.backup.db === 'ok' ? 'Hourly' : 'Not needed'],
+					['Backups', bk.policy === NONE ? <Status tone="warn">Not backed up</Status> : bk.pitr ? 'Any second, last 7 days' : d.backup.db === 'ok' ? 'Hourly' : 'Settings only'],
 					['Server', <A to={`#/server/${d.server}`}>{d.server}</A>],
 				]}
 			/>
@@ -649,6 +663,8 @@ function DataTab({ d }: { d: Service }) {
 }
 
 function BackupsTab({ d }: { d: Service }) {
+	const { cfg } = useBackups()
+	const live = cfg(d)
 	const [restore, setRestore] = useState<string | null>(null)
 	const [at, setAt] = useState('2026-11-05T09:05')
 	const fmtAt = () => {
@@ -658,11 +674,10 @@ function BackupsTab({ d }: { d: Service }) {
 	const points = restorePoints()
 		.map((p) => ({ ...p, size: `${((d.sizeGb ?? 0) * 0.11).toFixed(2)} GB`, kind: 'Hourly' }))
 		.slice(0, 6)
-	if (d.backup.db === 'na' && d.backup.settings !== 'ok')
-		return <EmptyState icon="ph-shield-check" title="Nothing is backed up" text="This database has no backup policy. Attach one under Backups, Policies." />
+	const none = live.policy === NONE
 	return (
 		<>
-			{d.pitr && (
+			{live.pitr && !none && (
 				<Panel title="Restore to a point in time" className="mb-5">
 					<div className="flex flex-wrap items-end gap-3">
 						<div>
@@ -714,6 +729,9 @@ function BackupsTab({ d }: { d: Service }) {
 					/>
 				</div>
 			</Panel>
+			<div className="mt-5">
+				<BackupSettingsPanel s={d} />
+			</div>
 			<RestoreWizard open={restore != null} onOpenChange={(o) => !o && setRestore(null)} svcId={d.id} when={restore ?? undefined} />
 		</>
 	)
@@ -865,7 +883,9 @@ function SettingsTab({ d }: { d: Service }) {
 					<Textarea id="db-cfg" rows={3} value={cfg} onChange={(e) => setCfg(e.target.value)} onBlur={() => stage({ svc: d.id, field: 'Custom configuration', from: cfg0, to: cfg })} className="font-mono text-[13px]" />
 				</Row>
 				<Row label="Backups">
-					<A to="#/backups?tab=policies">{d.pitr ? 'Point-in-time + Databases hourly' : d.type === 'redis' ? 'Settings only' : 'Databases hourly'}</A>
+					<A to={`#/database/${d.id}?tab=backups`}>
+						<BackupWord s={d} />
+					</A>
 				</Row>
 			</Rows>
 		</Panel>

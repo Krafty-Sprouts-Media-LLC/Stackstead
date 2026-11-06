@@ -1,17 +1,19 @@
 // The Backups hub (demo v2's data.js): coverage, runs, policies, storage and
 // restore drills, plus the restore wizard. Problems sit where they apply: the
 // failing backup is an attention item above the coverage table.
-import { CircleCheckIcon, CircleXIcon, HistoryIcon, LockIcon, MinusIcon, PlayIcon, PlusIcon } from 'lucide-react'
+import { CircleCheckIcon, CircleDashedIcon, CircleXIcon, HistoryIcon, LockIcon, MinusIcon, PlayIcon, PlusIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Icon } from '@/lib/icons'
+import { BackupWord, NONE, policyName, useBackups } from '../../components/backup-settings'
 import { IssueItem } from '../../components/issues'
 import { A, EmptyState, Facts, Hint, Meter, PageHeader, Panel, SimpleTable, Status, StatusPill, Tag } from '../../components/kit'
 import { StepRunner } from '../../components/steps'
-import type { BackupState, Backups } from '../../data/types'
+import type { BackupState, Backups, Service } from '../../data/types'
 import { useApp } from '../../state'
 import { Choice, RouteTabs, useOnce } from './common'
 import { RestoreWizard } from './restore'
@@ -19,7 +21,14 @@ import { RestoreWizard } from './restore'
 type Policy = Backups['policies'][number]
 type Dest = Backups['destinations'][number]
 
-function Cell({ v }: { v: BackupState }) {
+function Cell({ v, off }: { v: BackupState; off?: string }) {
+	if (off && v !== 'na')
+		return (
+			<span title={off} className="inline-flex">
+				<CircleDashedIcon className="size-[18px] text-amber-500" aria-hidden />
+				<span className="sr-only">{off}</span>
+			</span>
+		)
 	if (v === 'ok')
 		return (
 			<span title="Backed up" className="inline-flex">
@@ -54,8 +63,10 @@ export function BackupsPage() {
 	const { ws, route, update } = useApp()
 	const b = ws.backups
 	const svcs = ws.services
-	const failing = svcs.filter((s) => Object.values(s.backup).includes('fail'))
-	const full = svcs.length - failing.length
+	const { cfg } = useBackups()
+	const uncovered = svcs.filter((s) => cfg(s).policy === NONE)
+	const failing = svcs.filter((s) => cfg(s).policy !== NONE && Object.values(s.backup).includes('fail'))
+	const full = svcs.length - failing.length - uncovered.length
 	const tab = TABS.some(([k]) => k === route.q.tab) ? route.q.tab : 'overview'
 	const [restore, setRestore] = useState(false)
 	const lastDrill = b.drills[0]
@@ -76,18 +87,34 @@ export function BackupsPage() {
 				title="Backups"
 				desc="One place for every backup: databases, volumes, settings and the platform itself. Each service's backup covers all its parts, so a restore brings back the whole service."
 				status={{
-					tone: failing.length ? 'warn' : 'ok',
-					word: failing.length ? `${failing.length} failing` : 'All backed up',
-					sentence: failing.length ? (
+					tone: failing.length || uncovered.length ? 'warn' : 'ok',
+					word: failing.length ? `${failing.length} failing` : uncovered.length ? `${uncovered.length} not backed up` : 'All backed up',
+					sentence: failing.length || uncovered.length ? (
 						<>
 							{full} of {svcs.length} services are fully backed up.{' '}
-							{failing.map((s, i) => (
-								<span key={s.id}>
-									{i > 0 && ', '}
-									<A to={`#/service/${s.id}?tab=backups`}>{s.name}</A>
-								</span>
-							))}
-							: volume backups have been failing for 9 days because Backblaze storage is full.
+							{failing.length > 0 && (
+								<>
+									{failing.map((s, i) => (
+										<span key={s.id}>
+											{i > 0 && ', '}
+											<A to={`#/service/${s.id}?tab=backups`}>{s.name}</A>
+										</span>
+									))}
+									: volume backups have been failing for 9 days because Backblaze storage is full.{' '}
+								</>
+							)}
+							{uncovered.length > 0 && (
+								<>
+									No policy:{' '}
+									{uncovered.map((s, i) => (
+										<span key={s.id}>
+											{i > 0 && ', '}
+											<A to={`#/${s.kind === 'database' ? 'database' : 'service'}/${s.id}?tab=backups`}>{s.name}</A>
+										</span>
+									))}
+									.
+								</>
+							)}
 						</>
 					) : (
 						<>
@@ -134,6 +161,8 @@ export function BackupsPage() {
 
 function Coverage() {
 	const { ws, project } = useApp()
+	const { cfg } = useBackups()
+	const off = (s: Service, part: 'db' | 'files' | 'settings') => (cfg(s).policy === NONE ? 'Not backed up' : !cfg(s)[part] ? 'Turned off' : undefined)
 	const issues = ws.issues.filter((i) => i.kind === 'Backup failing')
 	return (
 		<div className="space-y-5">
@@ -161,14 +190,16 @@ function Coverage() {
 								),
 							},
 							{ h: 'Project', cell: (s) => project(s.project)?.name },
-							{ h: 'Database', className: 'text-center', cell: (s) => <Cell v={s.backup.db} /> },
-							{ h: 'Volumes', className: 'text-center', cell: (s) => <Cell v={s.backup.files} /> },
-							{ h: 'Settings', className: 'text-center', cell: (s) => <Cell v={s.backup.settings} /> },
-							{ h: 'Policy', cell: (s) => <span className="text-[12px]">{s.pitr ? 'Point-in-time' : s.kind === 'database' && s.type !== 'redis' ? 'Databases hourly' : 'Standard nightly'}</span> },
+							{ h: 'Database', className: 'text-center', cell: (s) => <Cell v={s.backup.db} off={off(s, 'db')} /> },
+							{ h: 'Volumes', className: 'text-center', cell: (s) => <Cell v={s.backup.files} off={off(s, 'files')} /> },
+							{ h: 'Settings', className: 'text-center', cell: (s) => <Cell v={s.backup.settings} off={off(s, 'settings')} /> },
+							{ h: 'Policy', cell: (s) => <BackupWord s={s} /> },
 							{
 								h: 'Last good',
 								cell: (s) =>
-									s.backup.files === 'fail' ? (
+									cfg(s).policy === NONE ? (
+										<span className="text-[12px] text-muted-foreground">n/a</span>
+									) : s.backup.files === 'fail' ? (
 										<Status tone="err">Volumes: 9 days ago</Status>
 									) : (
 										<span className="text-[12px] whitespace-nowrap">{s.kind === 'database' ? 'Today 10:00' : 'Today 02:00'}</span>
@@ -192,6 +223,9 @@ function Coverage() {
 				</span>
 				<span className="inline-flex items-center gap-1">
 					<CircleXIcon className="size-3.5 text-rose-500" aria-hidden /> Failing
+				</span>
+				<span className="inline-flex items-center gap-1">
+					<CircleDashedIcon className="size-3.5 text-amber-500" aria-hidden /> Not backed up or turned off
 				</span>
 				<span className="inline-flex items-center gap-1">
 					<MinusIcon className="size-3.5" aria-hidden /> Nothing to back up
@@ -241,61 +275,101 @@ function Runs() {
 
 function Policies() {
 	const { ws, update } = useApp()
+	const { attached } = useBackups()
 	const b = ws.backups
-	const [edit, setEdit] = useState<Policy | null>(null)
+	const [edit, setEdit] = useState<Policy | 'new' | null>(null)
+	const [attach, setAttach] = useState<string | null>(null)
 	const destName = (dest: string) =>
 		dest
 			.split(' + ')
 			.map((x) => b.destinations.find((d) => d.id === x)?.name ?? x)
 			.join(' + ')
+	const count = (p: Policy) => (p.id === 'control' ? p.applied : attached(p.id).length)
 	return (
 		<>
+			<div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+				<Hint>A service is on one policy. Point-in-time is extra, for PostgreSQL databases.</Hint>
+				<Button size="sm" onClick={() => setEdit('new')}>
+					<PlusIcon data-icon="inline-start" />
+					New policy
+				</Button>
+			</div>
 			{b.policies.length ? (
 				<div className="grid gap-4 lg:grid-cols-2">
-					{b.policies.map((p) => (
-						<Panel key={p.id}>
-							<div className="flex items-start justify-between gap-2">
-								<div>
-									<p className="font-semibold">{p.name}</p>
-									<p className="text-[13px] text-muted-foreground">{p.what}</p>
-								</div>
-								<Tag>{p.applied} attached</Tag>
-							</div>
-							<dl className="mt-3 space-y-1.5 text-[13px]">
-								{(
-									[
-										['Schedule', p.schedule],
-										['Keep', p.keep],
-										['Stored in', destName(p.dest)],
-										['Before each deploy', 'Snapshot'],
-										['Alert if', 'A run fails, or nothing succeeded in 26 h'],
-									] as const
-								).map(([k, v]) => (
-									<div key={k} className="flex justify-between gap-3">
-										<dt className="text-muted-foreground">{k}</dt>
-										<dd className="text-right">{v}</dd>
+					{b.policies.map((p) => {
+						const on = attached(p.id)
+						return (
+							<Panel key={p.id}>
+								<div className="flex items-start justify-between gap-2">
+									<div>
+										<p className="font-semibold">{p.name}</p>
+										<p className="text-[13px] text-muted-foreground">{p.what}</p>
 									</div>
-								))}
-							</dl>
-							<div className="mt-3 flex gap-1.5">
-								<Button size="sm" variant="outline" onClick={() => setEdit(p)}>
-									Edit
-								</Button>
-								<Button
-									size="sm"
-									variant="ghost"
-									onClick={() => {
-										update((w) => {
-											w.activity.unshift({ t: 'now', day: 'Today', actor: 'user', who: 'Kingsley', what: `ran the ${p.name} policy by hand (${p.applied} service${p.applied === 1 ? '' : 's'})`, target: 'backups' })
-										})
-										toast(`Started a run for every service on ${p.name}.`)
-									}}
-								>
-									Run now
-								</Button>
-							</div>
-						</Panel>
-					))}
+									<Tag>{count(p)} attached</Tag>
+								</div>
+								<dl className="mt-3 space-y-1.5 text-[13px]">
+									{(
+										[
+											['Schedule', p.schedule],
+											['Keep', p.keep],
+											['Stored in', destName(p.dest)],
+											['Before each deploy', 'Snapshot'],
+											['Alert if', 'A run fails, or nothing succeeded in 26 h'],
+										] as const
+									).map(([k, v]) => (
+										<div key={k} className="flex justify-between gap-3">
+											<dt className="text-muted-foreground">{k}</dt>
+											<dd className="text-right">{v}</dd>
+										</div>
+									))}
+									<div className="flex justify-between gap-3">
+										<dt className="text-muted-foreground">{p.id === 'pitr' ? 'Turned on for' : 'Services'}</dt>
+										<dd className="min-w-0 text-right">
+											{p.id === 'control' ? (
+												'The control server'
+											) : on.length ? (
+												<>
+													{on.slice(0, 5).map((s, i) => (
+														<span key={s.id}>
+															{i > 0 && ', '}
+															<A to={`#/${s.kind === 'database' ? 'database' : 'service'}/${s.id}?tab=backups`}>{s.name}</A>
+															{s.env !== 'production' && <span className="text-muted-foreground"> ({s.env})</span>}
+														</span>
+													))}
+													{on.length > 5 && <span className="text-muted-foreground">, {on.length - 5} more</span>}
+												</>
+											) : (
+												<Status tone="idle">None yet</Status>
+											)}
+										</dd>
+									</div>
+								</dl>
+								<div className="mt-3 flex flex-wrap gap-1.5">
+									<Button size="sm" variant="outline" onClick={() => setEdit(p)}>
+										Edit
+									</Button>
+									{p.id !== 'control' && (
+										<Button size="sm" variant="outline" onClick={() => setAttach(p.id)}>
+											{p.id === 'pitr' ? 'Choose databases' : 'Attach or detach'}
+										</Button>
+									)}
+									<Button
+										size="sm"
+										variant="ghost"
+										disabled={count(p) === 0}
+										onClick={() => {
+											update((w) => {
+												w.activity.unshift({ t: 'now', day: 'Today', actor: 'user', who: 'Kingsley', what: `ran the ${p.name} policy by hand (${count(p)} service${count(p) === 1 ? '' : 's'})`, target: 'backups' })
+											})
+											toast(`Started a run for every service on ${p.name}.`)
+										}}
+									>
+										Run now
+									</Button>
+								</div>
+							</Panel>
+						)
+					})}
 				</div>
 			) : (
 				<Panel pad={false}>
@@ -304,32 +378,147 @@ function Policies() {
 			)}
 			<Hint className="mt-3">Retention example: "7 daily, 4 weekly, 6 monthly" keeps one backup per day for a week, one per week for a month, and one per month for half a year.</Hint>
 			<Dialog open={edit != null} onOpenChange={(o) => !o && setEdit(null)}>
-				<DialogContent className="sm:max-w-lg">{edit && <EditPolicy p={edit} close={() => setEdit(null)} />}</DialogContent>
+				<DialogContent className="sm:max-w-lg">
+					{edit && (
+						<EditPolicy
+							p={edit === 'new' ? null : edit}
+							close={(createdId) => {
+								setEdit(null)
+								if (createdId) setAttach(createdId)
+							}}
+						/>
+					)}
+				</DialogContent>
+			</Dialog>
+			<Dialog open={attach != null} onOpenChange={(o) => !o && setAttach(null)}>
+				<DialogContent className="sm:max-w-lg">{attach && <AttachServices policyId={attach} close={() => setAttach(null)} />}</DialogContent>
 			</Dialog>
 		</>
 	)
 }
 
-function EditPolicy({ p, close }: { p: Policy; close: () => void }) {
+/** Attach services to a policy, or detach them, from the policy side. Point-in-time picks PostgreSQL databases. */
+function AttachServices({ policyId, close }: { policyId: string; close: () => void }) {
 	const { ws, update } = useApp()
-	const [name, setName] = useState(p.name)
-	const [schedule, setSchedule] = useState(p.schedule)
-	const [keep, setKeep] = useState(p.keep)
-	const [dest, setDest] = useState(p.dest)
-	const dests = ws.backups.destinations
-	const destOptions: [string, string][] = [...dests.map((d): [string, string] => [d.id, d.name]), ...(dests.length > 1 ? [[dests.map((d) => d.id).join(' + '), 'All of them'] as [string, string]] : [])]
+	const { cfg, attached, setSvc } = useBackups()
+	const pitr = policyId === 'pitr'
+	const name = policyName(ws, policyId)
+	const choices = ws.services.filter((s) => (pitr ? s.type === 'postgres' : true))
+	const before = attached(policyId).map((s) => s.id)
+	const [sel, setSel] = useState<string[]>(before)
+	const added = sel.filter((id) => !before.includes(id))
+	const removed = before.filter((id) => !sel.includes(id))
+	const moving = added.map((id) => choices.find((s) => s.id === id)!).filter((s) => !pitr && cfg(s).policy !== NONE)
+	const byProject = ws.projects.map((p) => [p, choices.filter((s) => s.project === p.id)] as const).filter(([, l]) => l.length)
 	return (
 		<>
 			<DialogHeader>
-				<DialogTitle>Edit {p.name}</DialogTitle>
-				<DialogDescription>Applies to the {p.applied} service{p.applied === 1 ? '' : 's'} on this policy from the next run.</DialogDescription>
+				<DialogTitle>{pitr ? 'Point-in-time recovery' : `Services on ${name}`}</DialogTitle>
+				<DialogDescription>
+					{pitr ? 'Continuous archiving for PostgreSQL databases, on top of their policy.' : 'A service is on one policy, so attaching moves it here from its current one.'} Takes effect from the next run. Nothing is redeployed.
+				</DialogDescription>
+			</DialogHeader>
+			{choices.length ? (
+				<div className="max-h-[50vh] space-y-3 overflow-y-auto text-[13px]">
+					{byProject.map(([p, list]) => (
+						<div key={p.id}>
+							<p className="mb-1 text-[12px] font-medium text-muted-foreground">{p.name}</p>
+							<div className="divide-y rounded-md border">
+								{list.map((s) => {
+									const c = cfg(s)
+									const checked = sel.includes(s.id)
+									return (
+										<label key={s.id} className="flex cursor-pointer items-center gap-2.5 px-3 py-2">
+											<Checkbox checked={checked} onCheckedChange={(on) => setSel((x) => (on ? [...x, s.id] : x.filter((y) => y !== s.id)))} />
+											<span className="min-w-0 flex-1">
+												<span className="font-medium">{s.name}</span> <Tag>{s.env}</Tag>
+											</span>
+											<span className="text-right text-[12px] text-muted-foreground">
+												{pitr ? (c.pitr ? 'On' : 'Off') : c.policy === policyId ? 'On this policy' : c.policy === NONE ? 'No backups' : `Now on ${policyName(ws, c.policy)}`}
+											</span>
+										</label>
+									)
+								})}
+							</div>
+						</div>
+					))}
+				</div>
+			) : (
+				<EmptyState icon="ph-database" title={pitr ? 'No PostgreSQL databases' : 'No services yet'} text={pitr ? 'Point-in-time recovery is for PostgreSQL. Other databases use hourly or daily copies.' : 'Add an app or database first.'} />
+			)}
+			{(moving.length > 0 || (removed.length > 0 && !pitr)) && (
+				<ul className="space-y-1 text-[12px] text-muted-foreground">
+					{moving.map((s) => (
+						<li key={s.id}>
+							{s.name} moves from {policyName(ws, cfg(s).policy)}.
+						</li>
+					))}
+					{!pitr && removed.length > 0 && (
+						<li>
+							<Status tone="warn">
+								{removed.length} service{removed.length === 1 ? '' : 's'} will have no backups
+							</Status>{' '}
+							until you choose another policy for {removed.length === 1 ? 'it' : 'them'}.
+						</li>
+					)}
+				</ul>
+			)}
+			<DialogFooter>
+				<Button variant="ghost" onClick={close}>
+					Cancel
+				</Button>
+				<Button
+					disabled={!added.length && !removed.length}
+					onClick={() => {
+						for (const id of added) setSvc(choices.find((s) => s.id === id)!, pitr ? { pitr: true } : { policy: policyId })
+						for (const id of removed) setSvc(choices.find((s) => s.id === id)!, pitr ? { pitr: false } : { policy: NONE })
+						update((w) => {
+							w.activity.unshift({
+								t: 'now',
+								day: 'Today',
+								actor: 'user',
+								who: 'Kingsley',
+								what: `${pitr ? 'changed point-in-time recovery' : `changed the services on ${name}`}: ${added.length} added, ${removed.length} removed`,
+								target: 'backups',
+							})
+						})
+						toast.success(`${name}: ${added.length} added, ${removed.length} removed. Applies from the next run.`)
+						close()
+					}}
+				>
+					Save
+				</Button>
+			</DialogFooter>
+		</>
+	)
+}
+
+function EditPolicy({ p, close }: { p: Policy | null; close: (createdId?: string) => void }) {
+	const { ws, update } = useApp()
+	const { attached } = useBackups()
+	const dests = ws.backups.destinations
+	const [name, setName] = useState(p?.name ?? '')
+	const [schedule, setSchedule] = useState(p?.schedule ?? 'Every day at 03:00')
+	const [keep, setKeep] = useState(p?.keep ?? '7 daily, 4 weekly, 6 monthly')
+	const [dest, setDest] = useState(p?.dest ?? dests[0]?.id ?? '')
+	const n = p ? (p.id === 'control' ? p.applied : attached(p.id).length) : 0
+	const destOptions: [string, string][] = [...dests.map((d): [string, string] => [d.id, d.name]), ...(dests.length > 1 ? [[dests.map((d) => d.id).join(' + '), 'All of them'] as [string, string]] : [])]
+	const taken = ws.backups.policies.some((x) => x.id !== p?.id && x.name.toLowerCase() === name.trim().toLowerCase())
+	return (
+		<>
+			<DialogHeader>
+				<DialogTitle>{p ? `Edit ${p.name}` : 'New policy'}</DialogTitle>
+				<DialogDescription>
+					{p ? `Applies to the ${n} service${n === 1 ? '' : 's'} on this policy from the next run.` : 'After saving, choose the services it applies to. New services can get it as their project default.'}
+				</DialogDescription>
 			</DialogHeader>
 			<div className="space-y-3 text-[13px]">
 				<div>
 					<label htmlFor="pol-name" className="mb-1 block font-medium">
 						Name
 					</label>
-					<Input id="pol-name" value={name} onChange={(e) => setName(e.target.value)} />
+					<Input id="pol-name" value={name} placeholder="Weekly for staging" onChange={(e) => setName(e.target.value)} />
+					{taken && <p className="mt-1 text-[12px] text-rose-700 dark:text-rose-400">A policy with this name already exists.</p>}
 				</div>
 				<div>
 					<label htmlFor="pol-schedule" className="mb-1 block font-medium">
@@ -347,26 +536,42 @@ function EditPolicy({ p, close }: { p: Policy; close: () => void }) {
 				</div>
 				<div>
 					<p className="mb-1 font-medium">Stored in</p>
-					<Choice label="Stored in" value={dest} onChange={setDest} options={destOptions.some(([k]) => k === dest) ? destOptions : [[dest, dest], ...destOptions]} />
+					{dests.length ? (
+						<Choice label="Stored in" value={dest} onChange={setDest} options={destOptions.some(([k]) => k === dest) ? destOptions : [[dest, dest], ...destOptions]} />
+					) : (
+						<p className="text-muted-foreground">
+							No storage yet. <A to="#/backups?tab=destinations">Add storage</A> first.
+						</p>
+					)}
 				</div>
-				<p className="text-muted-foreground">Compression (zstd) and encryption with your key are always on. Hooks before and after each run can be added in the full product.</p>
+				<p className="text-muted-foreground">Compression (zstd) and encryption with your key are always on. Which parts are backed up (database, volumes, settings) is chosen per service. Hooks before and after each run can be added in the full product.</p>
 			</div>
 			<DialogFooter>
-				<Button variant="ghost" onClick={close}>
+				<Button variant="ghost" onClick={() => close()}>
 					Cancel
 				</Button>
 				<Button
-					disabled={!name.trim() || !schedule.trim() || !keep.trim()}
+					disabled={!name.trim() || !schedule.trim() || !keep.trim() || !dest || taken}
 					onClick={() => {
+						if (p) {
+							update((w) => {
+								const x = w.backups.policies.find((y) => y.id === p.id)
+								if (x) Object.assign(x, { name: name.trim(), schedule: schedule.trim(), keep: keep.trim(), dest })
+							})
+							toast.success(`Saved ${name.trim()}.`)
+							close()
+							return
+						}
+						const id = `pol-${name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${ws.backups.policies.length + 1}`
 						update((w) => {
-							const x = w.backups.policies.find((y) => y.id === p.id)
-							if (x) Object.assign(x, { name: name.trim(), schedule: schedule.trim(), keep: keep.trim(), dest })
+							w.backups.policies.push({ id, name: name.trim(), schedule: schedule.trim(), keep: keep.trim(), what: 'Whatever each service has ticked', dest, applied: 0 })
+							w.activity.unshift({ t: 'now', day: 'Today', actor: 'user', who: 'Kingsley', what: `created backup policy ${name.trim()}`, target: 'backups' })
 						})
-						toast.success(`Saved ${name.trim()}.`)
-						close()
+						toast.success(`Created ${name.trim()}. Now choose the services it applies to.`)
+						close(id)
 					}}
 				>
-					Save policy
+					{p ? 'Save policy' : 'Create policy'}
 				</Button>
 			</DialogFooter>
 		</>

@@ -29,6 +29,13 @@ export interface Pending {
 	to: string
 }
 
+/**
+ * Called with the staged changes when they are deployed, so a page that keeps
+ * its own settings (backup settings) can keep what went live. Most settings in
+ * the demo go back to their sample value after a deploy; these do not.
+ */
+export const onApplied = new Set<(applied: Pending[], wsId: string, ws: WorkspaceData) => void>()
+
 export interface ChatMessage {
 	from: 'you' | 'assistant'
 	text: string
@@ -175,6 +182,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 			},
 			applyPending: () => {
 				const n = pending.length
+				onApplied.forEach((f) => f(pending, wsId, ws))
 				setPending([])
 				update((w) => {
 					w.activity.unshift({ t: 'now', day: 'Today', actor: 'user', who: 'Kingsley', what: `deployed ${n} setting change${n === 1 ? '' : 's'}`, target: pending[0]?.svc ?? '' })
