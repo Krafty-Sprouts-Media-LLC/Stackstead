@@ -3,7 +3,13 @@
 // screens that exist are listed, so groups appear as their first screen lands.
 
 /** A workspace page path. */
-export type WsPath = '/w/$ws' | '/w/$ws/servers' | '/w/$ws/activity' | '/w/$ws/settings'
+export type WsPath =
+	| '/w/$ws'
+	| '/w/$ws/projects'
+	| '/w/$ws/databases'
+	| '/w/$ws/servers'
+	| '/w/$ws/activity'
+	| '/w/$ws/settings'
 
 /** One navigation entry: a workspace path, its label and its icon (demo v4 names). */
 export type NavItem = { to: WsPath; label: string; icon: string }
@@ -17,6 +23,8 @@ export const NAV: { group: string; items: NavItem[] }[] = [
 			{ to: '/w/$ws/activity', label: 'Activity', icon: 'ph-list-checks' },
 		],
 	},
+	{ group: 'Ship', items: [{ to: '/w/$ws/projects', label: 'Projects', icon: 'ph-folders' }] },
+	{ group: 'Data', items: [{ to: '/w/$ws/databases', label: 'Databases', icon: 'ph-database' }] },
 	{ group: 'Infrastructure', items: [{ to: '/w/$ws/servers', label: 'Servers', icon: 'ph-hard-drives' }] },
 ]
 
@@ -27,6 +35,14 @@ export const SETTINGS: NavItem = { to: '/w/$ws/settings', label: 'Settings', ico
 export function pageLabel(path: string): string {
 	const part = path.split('/')[3] ?? ''
 	return (
-		{ '': 'Home', servers: 'Servers', activity: 'Activity', settings: 'Settings' }[part] ?? 'Page not found'
+		{
+			'': 'Home',
+			projects: 'Projects',
+			services: 'Projects',
+			databases: 'Databases',
+			servers: 'Servers',
+			activity: 'Activity',
+			settings: 'Settings',
+		}[part] ?? 'Page not found'
 	)
 }

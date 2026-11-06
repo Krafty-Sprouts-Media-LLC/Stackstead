@@ -30,11 +30,16 @@ import { Loading } from './routes/auth/Loading'
 import { ResetPage } from './routes/auth/ResetPage'
 import { SetupPage } from './routes/auth/SetupPage'
 import { SignInPage } from './routes/auth/SignInPage'
+import { DatabasePage, type DatabaseTab } from './routes/databases/DatabasePage'
+import { DatabasesPage } from './routes/databases/DatabasesPage'
 import { HomePage } from './routes/HomePage'
 import { NotFoundPage } from './routes/NotFoundPage'
 import { NoWorkspacePage } from './routes/NoWorkspacePage'
+import { ProjectPage } from './routes/projects/ProjectPage'
+import { ProjectsPage } from './routes/projects/ProjectsPage'
 import { ServerPage, type ServerTab } from './routes/servers/ServerPage'
 import { ServersPage } from './routes/servers/ServersPage'
+import { ServicePage, type ServiceTab } from './routes/services/ServicePage'
 import { SettingsPage, type SettingsTab } from './routes/settings/SettingsPage'
 import { WorkspaceGate } from './routes/WorkspaceGate'
 import { Shell } from './shell/shell'
@@ -211,6 +216,55 @@ const serverRoute = createRoute({
 	},
 })
 
+const projectsRoute = createRoute({
+	getParentRoute: () => wsRoute,
+	path: '/projects',
+	component: ProjectsPage,
+})
+
+const projectRoute = createRoute({
+	getParentRoute: () => wsRoute,
+	path: '/projects/$id',
+	validateSearch: (s: Record<string, unknown>): { env?: string } => ({ env: str(s.env) }),
+	component: function ProjectRoute() {
+		const { id } = projectRoute.useParams()
+		const { env } = projectRoute.useSearch()
+		return <ProjectPage key={id} id={id} env={env} />
+	},
+})
+
+const SERVICE_TABS = new Set<string>(['deployments', 'logs', 'settings', 'runs'])
+
+const serviceRoute = createRoute({
+	getParentRoute: () => wsRoute,
+	path: '/services/$id',
+	validateSearch: (s: Record<string, unknown>): { tab?: ServiceTab } =>
+		typeof s.tab === 'string' && SERVICE_TABS.has(s.tab) ? { tab: s.tab as ServiceTab } : {},
+	component: function ServiceRoute() {
+		const { id } = serviceRoute.useParams()
+		const { tab } = serviceRoute.useSearch()
+		return <ServicePage key={id} id={id} tab={tab ?? 'overview'} />
+	},
+})
+
+const databasesRoute = createRoute({
+	getParentRoute: () => wsRoute,
+	path: '/databases',
+	component: DatabasesPage,
+})
+
+const databaseRoute = createRoute({
+	getParentRoute: () => wsRoute,
+	path: '/databases/$id',
+	validateSearch: (s: Record<string, unknown>): { tab?: DatabaseTab } =>
+		s.tab === 'settings' ? { tab: 'settings' } : {},
+	component: function DatabaseRoute() {
+		const { id } = databaseRoute.useParams()
+		const { tab } = databaseRoute.useSearch()
+		return <DatabasePage key={id} id={id} tab={tab ?? 'overview'} />
+	},
+})
+
 const ACTORS = new Set(WHO.map(([k]) => k))
 
 const activityRoute = createRoute({
@@ -226,7 +280,15 @@ const activityRoute = createRoute({
 	},
 })
 
-const SETTINGS_TABS = new Set<string>(['members', 'control', 'people', 'two-step', 'workspaces'])
+const SETTINGS_TABS = new Set<string>([
+	'members',
+	'integrations',
+	'tokens',
+	'control',
+	'people',
+	'two-step',
+	'workspaces',
+])
 
 const settingsRoute = createRoute({
 	getParentRoute: () => wsRoute,
@@ -248,7 +310,18 @@ export const routeTree = rootRoute.addChildren([
 	resetRoute,
 	shellRoute.addChildren([
 		indexRoute,
-		wsRoute.addChildren([homeRoute, serversRoute, serverRoute, activityRoute, settingsRoute]),
+		wsRoute.addChildren([
+			homeRoute,
+			projectsRoute,
+			projectRoute,
+			serviceRoute,
+			databasesRoute,
+			databaseRoute,
+			serversRoute,
+			serverRoute,
+			activityRoute,
+			settingsRoute,
+		]),
 	]),
 ])
 

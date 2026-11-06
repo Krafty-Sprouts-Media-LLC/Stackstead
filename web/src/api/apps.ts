@@ -1,0 +1,110 @@
+// Shared types and queries for running apps (Phase 2): projects, their
+// environments and services, and the staged changes of an environment.
+// Shapes follow internal/api (project_handlers.go, staged_handlers.go).
+// Screens add their own queries next to them; these are the ones several
+// screens share.
+import { queryOptions } from '@tanstack/react-query'
+import { api } from './client'
+
+/** A service in a project list: app, database or job. */
+export type ServiceSummary = {
+	id: string
+	name: string
+	kind: 'app' | 'database' | string
+	status: string
+	image: string
+	tag: string
+	groupId: string | null
+}
+
+/** An environment of a project: one server, its services. */
+export type Environment = {
+	id: string
+	name: string
+	serverId: string
+	serverName: string
+	services: ServiceSummary[]
+}
+
+/** A project the person may see, with its environments. */
+export type Project = { id: string; name: string; createdAt: string; environments: Environment[] }
+
+/** Health check kinds; "stays-up" is the weak fallback. */
+export type HealthKind = 'http' | 'tcp' | 'exec' | 'image' | 'stays-up'
+
+/** A service's settings (internal/services Settings). Durations are Go strings like "30s". */
+export type ServiceSettings = {
+	command?: string[]
+	port?: number
+	health: { kind: HealthKind; path?: string; port?: number; command?: string[]; timeout: string }
+	replicas: number
+	cpu?: number
+	memoryBytes?: number
+	stopGrace: string
+	oneCopyAtATime?: boolean
+	volumes?: { name: string; path: string }[]
+	ports?: { host: number; container: number; proto?: string }[]
+	schedule?: string
+	requiredVars?: string[]
+	database?: unknown
+}
+
+/** One service, as GET /services/{id} returns it. */
+export type Service = ServiceSummary & {
+	environmentId: string
+	projectId: string
+	settings: ServiceSettings
+	/** What runs now; null before the first deploy. */
+	liveSettings: ServiceSettings | null
+	createdAt: string
+}
+
+/** One change waiting for a deploy (internal/deploys StagedChange). */
+export type StagedChange = {
+	id: string
+	kind: string
+	/** null for a change to the environment's shared variables. */
+	serviceId: string | null
+	serviceName?: string
+	/** The setting or variable name. */
+	target: string
+	change: 'added' | 'changed' | 'deleted'
+	/** Secret changes never carry values. */
+	secret?: boolean
+	before?: string
+	after?: string
+}
+
+const base = (ws: string) => `/api/v1/workspaces/${ws}`
+
+/** GET /workspaces/{ws}/projects: projects with environments and services. */
+export const projectsQuery = (ws: string) =>
+	queryOptions({
+		queryKey: ['projects', ws],
+		queryFn: () => api<{ projects: Project[] }>(`${base(ws)}/projects`).then((r) => r.projects),
+		refetchInterval: 15_000,
+	})
+
+/** GET /workspaces/{ws}/services/{id}. */
+export const serviceQuery = (ws: string, id: string) =>
+	queryOptions({
+		queryKey: ['services', ws, id],
+		queryFn: () => api<Service>(`${base(ws)}/services/${id}`),
+		refetchInterval: 15_000,
+	})
+
+/** GET /workspaces/{ws}/environments/{id}/staged. */
+export const stagedQuery = (ws: string, envId: string) =>
+	queryOptions({
+		queryKey: ['staged', ws, envId],
+		queryFn: () =>
+			api<{ changes: StagedChange[] }>(`${base(ws)}/environments/${envId}/staged`).then((r) => r.changes),
+	})
+
+/** Finds a service's project and environment in the project list. */
+export function locate(projects: Project[] | undefined, serviceId: string) {
+	for (const p of projects ?? [])
+		for (const e of p.environments)
+			for (const s of e.services) if (s.id === serviceId) return { project: p, environment: e, service: s }
+	return undefined
+}

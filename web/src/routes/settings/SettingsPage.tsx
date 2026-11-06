@@ -7,18 +7,36 @@ import { PageHeader, Tag } from '@/components/kit'
 import { cn } from '@/lib/utils'
 import { useCurrentWorkspace } from '@/workspace'
 import { ControlSettings } from './ControlSettings'
+import { IntegrationsSettings } from './IntegrationsSettings'
 import { MembersSettings } from './MembersSettings'
 import { PeopleSettings } from './PeopleSettings'
+import { TokensSettings } from './TokensSettings'
 import { TwoStepSettings } from './TwoStepSettings'
 import { WorkspacesSettings } from './WorkspacesSettings'
 
 /** A settings section key. */
-export type SettingsTab = 'members' | 'control' | 'people' | 'two-step' | 'workspaces'
+export type SettingsTab =
+	| 'members'
+	| 'integrations'
+	| 'tokens'
+	| 'control'
+	| 'people'
+	| 'two-step'
+	| 'workspaces'
 
 type Item = { key: SettingsTab; label: string; instance?: boolean }
 
 function groups(instanceAdmin: boolean): [string, Item[]][] {
-	const g: [string, Item[]][] = [['Workspace', [{ key: 'members', label: 'Members & roles' }]]]
+	const g: [string, Item[]][] = [
+		[
+			'Workspace',
+			[
+				{ key: 'members', label: 'Members & roles' },
+				{ key: 'integrations', label: 'Integrations' },
+				{ key: 'tokens', label: 'API tokens' },
+			],
+		],
+	]
 	if (instanceAdmin)
 		g.push([
 			'Platform',
@@ -79,6 +97,8 @@ export function SettingsPage({ tab }: { tab?: SettingsTab }) {
 				<div className="min-w-0">
 					<h2 className="mb-3 text-lg font-semibold">{current.label}</h2>
 					{current.key === 'members' && <MembersSettings />}
+					{current.key === 'integrations' && <IntegrationsSettings />}
+					{current.key === 'tokens' && <TokensSettings />}
 					{current.key === 'control' && <ControlSettings />}
 					{current.key === 'people' && <PeopleSettings />}
 					{current.key === 'workspaces' && <WorkspacesSettings />}
