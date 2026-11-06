@@ -143,6 +143,13 @@ func (f *fakeDocker) Listening(context.Context, string) ([]int, error) { return 
 
 func (f *fakeDocker) Address(context.Context, string) (string, error) { return "127.0.0.1", nil }
 
+func (f *fakeDocker) Logs(ctx context.Context, id string, _ time.Time, _ bool) (<-chan proto.LogLine, error) {
+	ch := make(chan proto.LogLine, 4)
+	ch <- proto.LogLine{At: time.Now(), Stream: "stdout", Text: "hello from " + id, Container: id}
+	go func() { <-ctx.Done(); close(ch) }()
+	return ch, nil
+}
+
 func (f *fakeDocker) names(svc string) []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()

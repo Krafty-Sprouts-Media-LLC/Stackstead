@@ -134,6 +134,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	}
 	hub := fleet.NewHub(fd)
 	tunnels = fleet.NewTunnels(hub)
+	logs := fleet.NewLogs(hub)
 	// Helpers update themselves to this version, in stages (#52).
 	helperSums := agentSums(cfg.DataDir)
 	rollout = &fleet.Rollout{
@@ -183,6 +184,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		},
 		OnMessage: func(ctx context.Context, id uuid.UUID, env proto.Envelope) {
 			tunnels.Handle(ctx, id, env)
+			logs.Handle(ctx, id, env)
 			if env.Type == proto.TypeUpdateResult {
 				var r proto.UpdateResult
 				if json.Unmarshal(env.Body, &r) == nil {
@@ -231,7 +233,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Pool: pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,
 		Limiter: auth.NewLimiter(5, 15*time.Minute, time.Now), Setup: setup, Actions: reg, Servers: srvStore,
 		PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL, Control: address, TLSMode: string(cfg.TLS),
-		Secure: cfg.TLS.SecureCookies(), Now: time.Now, Logf: logf, Engine: engine, Tunnels: tunnels, Certs: certs,
+		Secure: cfg.TLS.SecureCookies(), Now: time.Now, Logf: logf, Engine: engine, Tunnels: tunnels, Certs: certs, Logs: logs,
 	})
 	inst := install.LiveHandler(address.PublicURL, cfg.DataDir, ca)
 	mux.Handle("GET /install.sh", inst)

@@ -232,3 +232,25 @@ func TestComposeAPI_PlanThenImport(t *testing.T) {
 		t.Fatalf("import = %d %v", code, out)
 	}
 }
+
+func TestLogsStream_ViewerForbidden(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	_, _, svc, _ := e.project(t, owner, ws)
+	path := "/api/v1/workspaces/" + ws + "/services/" + svc + "/logs/stream"
+	viewer, _ := e.join(owner, ws, "viewer@example.com", "viewer")
+	if code, _ := e.do(viewer, "GET", path, nil); code != 403 {
+		t.Fatalf("viewer reading output = %d, want 403", code)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, e.srv.URL+path, nil)
+	res, err := owner.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != 200 || res.Header.Get("Content-Type") != "text/event-stream" {
+		t.Fatalf("owner stream = %d %s", res.StatusCode, res.Header.Get("Content-Type"))
+	}
+}

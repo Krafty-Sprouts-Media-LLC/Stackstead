@@ -52,6 +52,8 @@ type Deps struct {
 	Engine *deploys.Engine
 	// Tunnels relays database tunnels; it enables the tunnel endpoint.
 	Tunnels *fleet.Tunnels
+	// Logs relays live service output; it enables the output streams.
+	Logs *fleet.Logs
 	// Certs obtains certificates through DNS with the Cloudflare connector (optional).
 	Certs *domains.Certs
 	// Servers enables the servers API (nil in tests that do not need it).
@@ -151,6 +153,9 @@ func NewRouter(d Deps) *http.ServeMux {
 	}
 	if d.Tunnels != nil {
 		s.mountTunnels(h)
+	}
+	if d.Logs != nil {
+		s.mountLogs(h)
 	}
 	if d.Servers != nil {
 		s.mountServers(h)

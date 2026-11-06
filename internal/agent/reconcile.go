@@ -46,6 +46,7 @@ type Driver interface {
 	Health(ctx context.Context, id string, hc proto.HealthCheck, timeout time.Duration) error
 	Listening(ctx context.Context, id string) ([]int, error)
 	Address(ctx context.Context, id string) (string, error)
+	Logs(ctx context.Context, id string, since time.Time, follow bool) (<-chan proto.LogLine, error)
 }
 
 // ProxyApplier loads web proxy routes (the Caddy manager, proxy.go).

@@ -271,6 +271,17 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 		defer tunnels.CloseAll()
 	}
 
+	// Live output the control server is watching, by service.
+	var followMu sync.Mutex
+	following := map[string]func(){}
+	defer func() {
+		followMu.Lock()
+		for _, stop := range following {
+			stop()
+		}
+		followMu.Unlock()
+	}()
+
 	// Desired state is applied off the read loop (starting containers takes
 	// time), one at a time, newest wins.
 	desired := make(chan proto.Desired, 1)
@@ -311,6 +322,20 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 				if json.Unmarshal(env.Body, &c) == nil && tunnels != nil {
 					tunnels.Close(c.StreamID)
 				}
+			case proto.TypeLogsSubscribe, proto.TypeLogsUnsubscribe:
+				var ls proto.LogsSubscribe
+				if rec == nil || json.Unmarshal(env.Body, &ls) != nil {
+					continue
+				}
+				followMu.Lock()
+				if stop := following[ls.ServiceID]; stop != nil {
+					stop()
+					delete(following, ls.ServiceID)
+				}
+				if env.Type == proto.TypeLogsSubscribe {
+					following[ls.ServiceID] = rec.FollowLogs(sctx, ls.ServiceID, func(ll proto.LogLines) error { return send(proto.TypeLogLines, ll) })
+				}
+				followMu.Unlock()
 			case proto.TypeUpdate:
 				var u proto.Update
 				if json.Unmarshal(env.Body, &u) != nil || up.BinPath == "" {

@@ -86,6 +86,7 @@ func newServerEnvWith(t *testing.T, healthy *healthyServer) *env {
 		frames = healthy
 	}
 	e.deps.Tunnels = fleet.NewTunnels(frames)
+	e.deps.Logs = fleet.NewLogs(frames)
 	if healthy != nil {
 		healthy.tun = e.deps.Tunnels
 	}
