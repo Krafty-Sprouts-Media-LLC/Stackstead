@@ -92,6 +92,17 @@ func (h *Hub) SendFrame(ctx context.Context, id uuid.UUID, streamID uint32, p []
 	return c.ws.Write(wctx, websocket.MessageBinary, proto.EncodeFrame(streamID, p))
 }
 
+// Helpers lists the connected helpers, for the update rollout.
+func (h *Hub) Helpers() []HelperInfo {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make([]HelperInfo, 0, len(h.conns))
+	for id, c := range h.conns {
+		out = append(out, HelperInfo{ID: id, Version: c.hello.AgentVersion, Arch: c.hello.Arch, Level: c.hello.ProtocolLevel})
+	}
+	return out
+}
+
 // Hello returns what a connected helper said about itself when it connected.
 func (h *Hub) Hello(id uuid.UUID) (proto.Hello, bool) {
 	h.mu.Lock()

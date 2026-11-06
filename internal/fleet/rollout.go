@@ -1,0 +1,182 @@
+// Rolling a new helper version out: one server first; once it is back with
+// the new version, up to a quarter of the servers at a time; stopped by the
+// first failure until an instance admin resumes it. Helpers that cannot run
+// apps (Phase 1 helpers) are left for their owners to reinstall.
+package fleet
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// HelperInfo is a connected helper, as the rollout sees it.
+type HelperInfo struct {
+	ID      uuid.UUID
+	Version string
+	Arch    string
+	Level   int
+}
+
+// RolloutStatus is how a rollout is going.
+type RolloutStatus struct {
+	Target  string `json:"target"`
+	Updated int    `json:"updated"`
+	Waiting int    `json:"waiting"`
+	Stopped bool   `json:"stopped"`
+	Paused  bool   `json:"paused"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+// Rollout decides which helpers get the new version, and when.
+type Rollout struct {
+	Target  func() (version string, sums map[string]string) // per architecture
+	URL     func(arch string) string
+	Helpers func() []HelperInfo
+	Send    func(id uuid.UUID, u proto.Update) error
+	Now     func() time.Time
+
+	mu      sync.Mutex
+	pending map[uuid.UUID]time.Time // sent, not back yet
+	proven  bool                    // the first one came back fine
+	stopped string
+	paused  bool
+}
+
+// UpdateWait is how long a helper has to come back with the new version.
+const UpdateWait = 5 * time.Minute
+
+func (r *Rollout) now() time.Time {
+	if r.Now != nil {
+		return r.Now()
+	}
+	return time.Now()
+}
+
+// Step sends the next updates, if it is time.
+func (r *Rollout) Step() {
+	version, sums := r.Target()
+	if version == "" || version == "dev" {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.pending == nil {
+		r.pending = map[uuid.UUID]time.Time{}
+	}
+	if r.stopped != "" || r.paused {
+		return
+	}
+	helpers := r.Helpers()
+	var behind []HelperInfo
+	for _, h := range helpers {
+		if h.Version == version {
+			delete(r.pending, h.ID)
+			continue
+		}
+		if sent, ok := r.pending[h.ID]; ok {
+			if r.now().Sub(sent) > UpdateWait {
+				r.stopped = "a server did not come back with " + version + " within 5 minutes"
+				return
+			}
+			continue
+		}
+		if h.Level >= proto.ProtocolLevel && sums[h.Arch] != "" {
+			behind = append(behind, h)
+		}
+	}
+	if len(r.pending) > 0 {
+		return // wait for the ones on their way
+	}
+	batch := 1
+	if r.proven {
+		batch = max(1, (len(helpers)+3)/4)
+	}
+	for _, h := range behind[:min(batch, len(behind))] {
+		if err := r.Send(h.ID, proto.Update{Version: version, URL: r.URL(h.Arch), SHA256: sums[h.Arch]}); err != nil {
+			continue
+		}
+		r.pending[h.ID] = r.now()
+	}
+}
+
+// Result takes a helper's report on its update.
+func (r *Rollout) Result(id uuid.UUID, res proto.UpdateResult) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !res.OK {
+		r.stopped = "a server could not update: " + res.Message
+		delete(r.pending, id)
+		return
+	}
+	r.proven = true
+}
+
+// Pause and Resume let an instance admin hold the rollout (Resume also
+// clears a stop after a failure).
+func (r *Rollout) Pause() { r.mu.Lock(); r.paused = true; r.mu.Unlock() }
+
+// Resume continues a paused or stopped rollout.
+func (r *Rollout) Resume() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.paused, r.stopped = false, ""
+	r.pending = map[uuid.UUID]time.Time{}
+}
+
+// Status says how the rollout is going.
+func (r *Rollout) Status() RolloutStatus {
+	version, _ := r.Target()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	s := RolloutStatus{Target: version, Stopped: r.stopped != "", Paused: r.paused, Reason: r.stopped, Waiting: len(r.pending)}
+	for _, h := range r.Helpers() {
+		if h.Version == version {
+			s.Updated++
+		}
+	}
+	return s
+}
+
+// Run steps the rollout every 30 seconds until stop is closed.
+func (r *Rollout) Run(stop <-chan struct{}) {
+	t := time.NewTicker(30 * time.Second)
+	defer t.Stop()
+	for {
+		r.Step()
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// RegisterRolloutActions adds fleet.update.pause and fleet.update.resume,
+// for instance admins.
+func RegisterRolloutActions(reg *actions.Registry, r *Rollout) {
+	for _, a := range []struct {
+		name, summary string
+		run           func()
+	}{
+		{"fleet.update.pause", "Paused helper updates", r.Pause},
+		{"fleet.update.resume", "Resumed helper updates", r.Resume},
+	} {
+		a := a
+		reg.Register(actions.Definition{
+			Name: a.name, Risk: actions.RiskMedium, InstanceLevel: true,
+			Run: func(context.Context, pgx.Tx, actions.Call) (actions.Result, error) {
+				return actions.Result{Output: map[string]any{"ok": true}, Activity: activity.Entry{Summary: a.summary, TargetKind: "instance"},
+					AfterCommit: a.run}, nil
+			},
+		})
+	}
+}

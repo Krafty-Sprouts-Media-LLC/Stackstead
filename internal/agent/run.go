@@ -39,6 +39,8 @@ type RunOptions struct {
 	Reconciler *Reconciler
 	// DockerVersion is reported in Hello with the Reconciler.
 	DockerVersion string
+	// BinPath is the helper's own executable, which updates replace ("" turns updates off).
+	BinPath string
 }
 
 // ActualEvery is how often the helper reports what runs.
@@ -116,6 +118,30 @@ func Run(ctx context.Context, o RunOptions) error {
 	if err != nil {
 		return err
 	}
+	// A version that just replaced another must reach the control server
+	// within TrialPeriod, or the previous one comes back.
+	up := Updater{BinPath: o.BinPath, HTTP: httpClient(tlsCfg)}
+	trial := o.BinPath != "" && up.OnTrial()
+	connected := make(chan struct{}, 1)
+	restart := make(chan struct{})
+	ctx, cancelRun := context.WithCancel(ctx)
+	defer cancelRun()
+	if trial {
+		go func() {
+			select {
+			case <-connected:
+				up.Confirm()
+				o.Logf("The updated helper reached the control server; it stays.")
+			case <-time.After(TrialPeriod):
+				o.Logf("The updated helper could not reach the control server within 3 minutes; going back to the previous version.")
+				if err := up.Restore(); err == nil {
+					close(restart)
+					cancelRun()
+				}
+			case <-ctx.Done():
+			}
+		}()
+	}
 	rec := o.Reconciler
 	if rec != nil {
 		hello.ProtocolLevel = proto.ProtocolLevel
@@ -150,7 +176,15 @@ func Run(ctx context.Context, o RunOptions) error {
 	attempt := 0
 	for ctx.Err() == nil {
 		start := time.Now()
-		err := session(ctx, st.ConnectURL, tlsCfg, hello, buf, &interval, fresh, changed, rec, o.Logf)
+		err := session(ctx, st.ConnectURL, tlsCfg, hello, buf, &interval, fresh, changed, rec, o.Logf, up, connected)
+		if errors.Is(err, ErrRestart) {
+			return ErrRestart
+		}
+		select {
+		case <-restart:
+			return ErrRestart
+		default:
+		}
 		if errors.Is(err, errBye) {
 			o.Logf("The control server says this server was removed. The helper is stopping and will not reconnect.")
 			return nil
@@ -171,7 +205,7 @@ func Run(ctx context.Context, o RunOptions) error {
 	return nil
 }
 
-func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello proto.Hello, buf *ring, interval *atomic.Int64, fresh, changed chan struct{}, rec *Reconciler, logf func(string, ...any)) error {
+func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello proto.Hello, buf *ring, interval *atomic.Int64, fresh, changed chan struct{}, rec *Reconciler, logf func(string, ...any), up Updater, connected chan struct{}) error {
 	dctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	ws, res, err := websocket.Dial(dctx, connectURL, &websocket.DialOptions{HTTPClient: httpClient(tlsCfg)})
@@ -213,6 +247,10 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 	}
 	var w proto.Welcome
 	_ = json.Unmarshal(env.Body, &w)
+	select {
+	case connected <- struct{}{}:
+	default:
+	}
 	if d := int64(w.Interval()); interval.Swap(d) != d {
 		select {
 		case changed <- struct{}{}:
@@ -273,6 +311,22 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 				if json.Unmarshal(env.Body, &c) == nil && tunnels != nil {
 					tunnels.Close(c.StreamID)
 				}
+			case proto.TypeUpdate:
+				var u proto.Update
+				if json.Unmarshal(env.Body, &u) != nil || up.BinPath == "" {
+					continue
+				}
+				go func() {
+					res := proto.UpdateResult{Version: u.Version, OK: true, Message: "updated; restarting"}
+					if err := up.Install(sctx, u); err != nil {
+						res.OK, res.Message = false, err.Error()
+					}
+					_ = send(proto.TypeUpdateResult, res)
+					if res.OK {
+						logf("Updated to %s; restarting.", u.Version)
+						readErr <- ErrRestart
+					}
+				}()
 			case proto.TypeJob:
 				var j proto.Job
 				if json.Unmarshal(env.Body, &j) != nil {

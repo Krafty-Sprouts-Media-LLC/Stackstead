@@ -34,7 +34,7 @@ func (s *server) serverJSON(x servers.Server, latest *proto.Metrics) map[string]
 	now := s.Now()
 	out := map[string]any{
 		"id": x.ID, "name": x.Name, "hostname": x.Hostname, "os": x.OS, "osVersion": x.OSVersion, "arch": x.Arch,
-		"agentVersion": x.AgentVersion, "cpuCount": x.CPUCount, "memTotalBytes": x.MemTotalBytes, "diskTotalBytes": x.DiskTotalBytes,
+		"agentVersion": x.AgentVersion, "dockerVersion": x.DockerVersion, "caddyVersion": x.CaddyVersion, "cpuCount": x.CPUCount, "memTotalBytes": x.MemTotalBytes, "diskTotalBytes": x.DiskTotalBytes,
 		"lastSeenAt": x.LastSeenAt, "createdAt": x.CreatedAt,
 		"status": fleet.StatusOf(x, now), "statusSentence": fleet.StatusSentence(x, now), "latest": nil,
 	}

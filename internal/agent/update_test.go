@@ -1,0 +1,83 @@
+// Tests for the helper updating itself: a download that does not match its
+// checksum is refused, and a new version that cannot connect goes back.
+package agent_test
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+func binaryServer(t *testing.T, body string) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(body)) }))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+func sum(s string) string {
+	h := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(h[:])
+}
+
+func TestUpdate_ChecksumMismatchRefused(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "stackstead-agent")
+	_ = os.WriteFile(bin, []byte("old helper"), 0o755)
+	u := agent.Updater{BinPath: bin, HTTP: http.DefaultClient}
+	err := u.Install(context.Background(), proto.Update{Version: "v0.2.0", URL: binaryServer(t, "tampered"), SHA256: sum("new helper")})
+	if err == nil || !strings.Contains(err.Error(), "checksum") {
+		t.Fatalf("Install = %v", err)
+	}
+	if b, _ := os.ReadFile(bin); string(b) != "old helper" {
+		t.Fatalf("the helper was replaced: %q", b)
+	}
+	if _, err := os.Stat(bin + ".new"); !os.IsNotExist(err) {
+		t.Fatal("the refused download was left behind")
+	}
+	if err := u.Install(context.Background(), proto.Update{Version: "v0.2.0", URL: binaryServer(t, "new helper"), SHA256: sum("new helper")}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(bin); string(b) != "new helper" {
+		t.Fatalf("after a good update, helper = %q", b)
+	}
+	if b, _ := os.ReadFile(bin + ".previous"); string(b) != "old helper" {
+		t.Fatalf("the previous helper was not kept: %q", b)
+	}
+}
+
+func TestUpdate_GuardRestoresPrevious(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "stackstead-agent")
+	_ = os.WriteFile(bin, []byte("new helper"), 0o755)
+	_ = os.WriteFile(bin+".previous", []byte("old helper"), 0o755)
+	u := agent.Updater{BinPath: bin}
+	if !u.OnTrial() {
+		t.Fatal("a helper with a previous version kept is not on trial")
+	}
+	// It never connected: back to the old one.
+	if err := u.Restore(); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(bin); string(b) != "old helper" {
+		t.Fatalf("after restoring, helper = %q", b)
+	}
+	if u.OnTrial() {
+		t.Fatal("still on trial after restoring")
+	}
+	// A new version that connects keeps itself.
+	_ = os.WriteFile(bin+".previous", []byte("older"), 0o755)
+	u.Confirm()
+	if _, err := os.Stat(bin + ".previous"); !os.IsNotExist(err) {
+		t.Fatal("the previous version was kept after the new one connected")
+	}
+}

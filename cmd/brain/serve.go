@@ -4,6 +4,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -13,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -117,6 +121,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// itself; it is made right after the hub, before any helper connects.
 	var engine *deploys.Engine
 	var tunnels *fleet.Tunnels
+	var rollout *fleet.Rollout
 	fd.OnMessage = func(ctx context.Context, id uuid.UUID, env proto.Envelope) {
 		if engine != nil {
 			engine.HandleMessage(ctx, id, env)
@@ -129,6 +134,20 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	}
 	hub := fleet.NewHub(fd)
 	tunnels = fleet.NewTunnels(hub)
+	// Helpers update themselves to this version, in stages (#52).
+	helperSums := agentSums(cfg.DataDir)
+	rollout = &fleet.Rollout{
+		Target: func() (string, map[string]string) { return Version, helperSums },
+		URL: func(arch string) string {
+			return strings.TrimRight(cfg.HelperPublicURL, "/") + "/downloads/agent/linux/" + arch
+		},
+		Helpers: hub.Helpers,
+		Send: func(id uuid.UUID, u proto.Update) error {
+			return hub.Send(context.Background(), id, proto.TypeUpdate, u)
+		},
+	}
+	fleet.RegisterRolloutActions(reg, rollout)
+	go rollout.Run(runCtx.Done())
 	behind := sharedProxy(cfg, address)
 	// Certificates through DNS (the Cloudflare connector); Push is set once the engine exists.
 	certs := &domains.Certs{Pool: pool, Box: box, Issuer: domains.ACME{DataDir: cfg.DataDir, Email: cfg.ACMEEmail, Staging: cfg.ACMEStaging}, Logf: logf}
@@ -156,8 +175,21 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Certs: func(ctx context.Context, q db.Querier, id uuid.UUID) ([]proto.CertBundle, error) {
 			return certs.Bundles(ctx, q, id)
 		},
-		OnActual:  func(ctx context.Context, id uuid.UUID, a proto.Actual) { domains.SaveCerts(ctx, pool, id, a.Certs) },
-		OnMessage: tunnels.Handle,
+		OnActual: func(ctx context.Context, id uuid.UUID, a proto.Actual) {
+			domains.SaveCerts(ctx, pool, id, a.Certs)
+			if a.CaddyVersion != "" {
+				_, _ = pool.Exec(ctx, `update servers set caddy_version = $2 where id = $1 and caddy_version is distinct from $2`, id, a.CaddyVersion)
+			}
+		},
+		OnMessage: func(ctx context.Context, id uuid.UUID, env proto.Envelope) {
+			tunnels.Handle(ctx, id, env)
+			if env.Type == proto.TypeUpdateResult {
+				var r proto.UpdateResult
+				if json.Unmarshal(env.Body, &r) == nil {
+					rollout.Result(id, r)
+				}
+			}
+		},
 		Digest: func(ctx context.Context, ws uuid.UUID, image string) (string, error) {
 			auth, err := registry.AuthFor(ctx, pool, box, ws, image)
 			if err != nil {
@@ -216,6 +248,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	helperMux := http.NewServeMux()
 	helperMux.Handle("POST /join", fleet.JoinHandler(fd))
 	helperMux.Handle("GET /connect", hub.ConnectHandler())
+	helperMux.Handle("GET /downloads/", inst) // helpers fetch updates over their pinned connection
 	helperLn, err := net.Listen("tcp", cfg.HelperAddr)
 	if err != nil {
 		return fmt.Errorf("could not listen on %s for helpers: %w", cfg.HelperAddr, err)
@@ -368,4 +401,19 @@ func (p *proxied) obtain(ctx context.Context, engine *deploys.Engine, host strin
 		case <-time.After(3 * time.Second):
 		}
 	}
+}
+
+// agentSums are the SHA-256 checksums of the helper builds this control
+// server hands out, by architecture.
+func agentSums(dataDir string) map[string]string {
+	out := map[string]string{}
+	for _, arch := range []string{"amd64", "arm64"} {
+		b, err := os.ReadFile(filepath.Join(dataDir, "downloads", "agent-linux-"+arch))
+		if err != nil {
+			continue
+		}
+		h := sha256.Sum256(b)
+		out[arch] = hex.EncodeToString(h[:])
+	}
+	return out
 }

@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -102,8 +103,13 @@ func runLoop(args []string, stderr io.Writer) int {
 	defer stop()
 	logger := log.New(stderr, "", log.LstdFlags)
 	o := agent.RunOptions{StateDir: *state, Collector: agent.NewSystemCollector(""), Logf: logger.Printf}
+	if exe, err := os.Executable(); err == nil {
+		o.BinPath = exe
+	}
 	o.Reconciler, o.DockerVersion = apps(ctx, *state, logger)
-	if err := agent.Run(ctx, o); err != nil {
+	if err := agent.Run(ctx, o); errors.Is(err, agent.ErrRestart) {
+		return agent.ExitRestart // systemd starts the helper again
+	} else if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}

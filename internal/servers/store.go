@@ -35,6 +35,8 @@ type Server struct {
 	CreatedAt      time.Time
 	RemovedAt      *time.Time
 	CertSerial     string
+	DockerVersion  string
+	CaddyVersion   string
 }
 
 // Store reads and writes servers.
@@ -47,12 +49,12 @@ func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 
 const cols = `id, workspace_id, name, coalesce(hostname, ''), coalesce(os, ''), coalesce(os_version, ''), coalesce(arch, ''),
 	coalesce(agent_version, ''), coalesce(cpu_count, 0), coalesce(mem_total_bytes, 0), coalesce(disk_total_bytes, 0),
-	last_seen_at, created_at, removed_at, coalesce(cert_serial, '')`
+	last_seen_at, created_at, removed_at, coalesce(cert_serial, ''), coalesce(docker_version, ''), coalesce(caddy_version, '')`
 
 func scan(r pgx.Row) (Server, error) {
 	var s Server
 	err := r.Scan(&s.ID, &s.WorkspaceID, &s.Name, &s.Hostname, &s.OS, &s.OSVersion, &s.Arch, &s.AgentVersion,
-		&s.CPUCount, &s.MemTotalBytes, &s.DiskTotalBytes, &s.LastSeenAt, &s.CreatedAt, &s.RemovedAt, &s.CertSerial)
+		&s.CPUCount, &s.MemTotalBytes, &s.DiskTotalBytes, &s.LastSeenAt, &s.CreatedAt, &s.RemovedAt, &s.CertSerial, &s.DockerVersion, &s.CaddyVersion)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Server{}, ErrNotFound
 	}
@@ -89,9 +91,9 @@ func (st *Store) GetAny(ctx context.Context, id uuid.UUID) (Server, error) {
 func (st *Store) ApplyHello(ctx context.Context, id uuid.UUID, h proto.Hello, now time.Time) error {
 	tag, err := st.pool.Exec(ctx,
 		`update servers set hostname = $2, os = $3, os_version = $4, arch = $5, cpu_count = $6,
-		 mem_total_bytes = $7, disk_total_bytes = $8, agent_version = $9, last_seen_at = $10
+		 mem_total_bytes = $7, disk_total_bytes = $8, agent_version = $9, last_seen_at = $10, docker_version = nullif($11, '')
 		 where id = $1 and removed_at is null`,
-		id, h.Hostname, h.OS, h.OSVersion, h.Arch, h.CPUCount, int64(h.MemTotalBytes), int64(h.DiskTotalBytes), h.AgentVersion, now)
+		id, h.Hostname, h.OS, h.OSVersion, h.Arch, h.CPUCount, int64(h.MemTotalBytes), int64(h.DiskTotalBytes), h.AgentVersion, now, h.DockerVersion)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}

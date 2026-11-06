@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -198,5 +199,18 @@ func TestServerAPI_RenameAndRemove(t *testing.T) {
 	}
 	if code, _ := e.do(c, "GET", base, nil); code != 404 {
 		t.Fatalf("removed server still readable: %d", code)
+	}
+}
+
+func TestServerAPI_ShowsVersions(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	id := e.addServer(t, ws, "main-01", nil)
+	_, _ = e.deps.Pool.Exec(context.Background(), `update servers set agent_version = 'v0.2.0', docker_version = '29.9.3', caddy_version = 'v2.11.7' where id = $1`, id)
+	raw := e.raw(c, "/api/v1/workspaces/"+ws+"/servers/"+id.String())
+	for _, want := range []string{`"agentVersion":"v0.2.0"`, `"dockerVersion":"29.9.3"`, `"caddyVersion":"v2.11.7"`} {
+		if !strings.Contains(raw, want) {
+			t.Fatalf("server = %s, missing %s", raw, want)
+		}
 	}
 }
