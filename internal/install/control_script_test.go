@@ -30,10 +30,10 @@ func TestControlScript_PrintsSetupLinkAndSupportedOSCheck(t *testing.T) {
 		"chmod 600",
 		"STACKSTEAD_PUBLIC_IP=",
 		"BIN=/usr/local/bin/stackstead-brain",
-		"run_brain migrate",
+		`run_brain "$BIN" migrate`,
 		"stackstead-brain.service",
 		"CAP_NET_BIND_SERVICE",
-		"LINK=$(run_brain setup-link)",
+		`LINK=$(run_brain "$BIN" setup-link)`,
 		"Your control server is ready.",
 		"Open this link to create your account (it works once):",
 		"Later you can switch to your own domain in Settings, Control server.",
@@ -57,5 +57,34 @@ func TestControlScript_Served(t *testing.T) {
 	body, _ := io.ReadAll(rec.Result().Body)
 	if rec.Code != 200 || string(body) != install.ControlScript {
 		t.Fatalf("install-control.sh = %d (%d bytes)", rec.Code, len(body))
+	}
+}
+
+// Upgrades replace the binaries of an existing install, check every file
+// against SHA256SUMS, update the database before switching, and go back to
+// the previous version if the new one does not answer.
+func TestControlScript_Upgrade(t *testing.T) {
+	s := install.ControlScript
+	for _, want := range []string{
+		"--upgrade) UPGRADE=1",
+		"Run the installer without --upgrade.",
+		"To update it, run the installer with --upgrade.",
+		"SHA256SUMS",
+		"does not match the release's SHA256SUMS",
+		`run_brain "$BIN.new" migrate`,
+		`cp -p "$BIN" "$BIN.previous"`,
+		"systemctl restart stackstead-brain",
+		`mv "$BIN.previous" "$BIN"`,
+		"was undone and $OLD is running again",
+		"Upgraded the control server from $OLD to $NEW. Your data and settings are unchanged.",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("install-control.sh is missing %q", want)
+		}
+	}
+	// The database is updated before the switch, and the old binary is kept
+	// until the new one answers.
+	if strings.Index(s, `run_brain "$BIN.new" migrate`) > strings.Index(s, `mv "$BIN.new" "$BIN"`) {
+		t.Error("the upgrade must update the database before switching binaries")
 	}
 }

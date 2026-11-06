@@ -9,8 +9,11 @@
 #   --version TAG   install this release instead of the latest
 #   --from DIR      install binaries from DIR instead of downloading them
 #   --staging       use Let's Encrypt's test service (certificates browsers do not trust)
+#   --upgrade       replace the control server and helper files of an existing
+#                   install with this release, keeping all data and settings
 # It installs PostgreSQL 18, the control server and its service, then prints a
-# one-time link to create the first account.
+# one-time link to create the first account. Every file is checked against the
+# release's SHA256SUMS before it is used.
 set -eu
 
 REPO=Krafty-Sprouts-Media-LLC/Stackstead
@@ -31,6 +34,7 @@ EMAIL=
 VERSION=
 FROM=
 STAGING=
+UPGRADE=
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--domain) DOMAIN=${2:-} && shift 2 ;;
@@ -39,7 +43,8 @@ while [ $# -gt 0 ]; do
 	--version) VERSION=${2:-} && shift 2 ;;
 	--from) FROM=${2:-} && shift 2 ;;
 	--staging) STAGING=1 && shift ;;
-	*) fail "Unknown option $1. Options: --domain, --ip, --email, --version, --from, --staging." ;;
+	--upgrade) UPGRADE=1 && shift ;;
+	*) fail "Unknown option $1. Options: --domain, --ip, --email, --version, --from, --staging, --upgrade." ;;
 	esac
 done
 
@@ -67,9 +72,123 @@ esac
 if ! command -v systemctl >/dev/null 2>&1; then
 	fail "This server does not use systemd, which keeps the control server running. Supported: Ubuntu 26.04 or 24.04, Debian 13 or 12."
 fi
-if [ -f "$ENV_FILE" ]; then
-	fail "Stackstead is already installed on this server ($ENV_FILE exists). To start over, remove it and the stackstead database first."
+# fetch NAME DEST: copy from --from, or download from the release, then check
+# it against SHA256SUMS.
+SUMS=
+fetch() {
+	if [ -n "$FROM" ]; then
+		[ -f "$FROM/$1" ] || fail "$FROM/$1 is missing. Build the release files with: make release"
+		cp "$FROM/$1" "$2"
+	else
+		if [ -n "$VERSION" ]; then
+			url="https://github.com/$REPO/releases/download/$VERSION/$1"
+		else
+			url="https://github.com/$REPO/releases/latest/download/$1"
+		fi
+		curl -fsSL "$url" -o "$2" || fail "Could not download $1 from $url. Check the version, or use --from with locally built files."
+	fi
+	if [ -n "$SUMS" ]; then
+		want=$(awk -v n="$1" '$2 == n { print $1 }' "$SUMS")
+		got=$(sha256sum "$2" | cut -d' ' -f1)
+		[ -n "$want" ] && [ "$want" = "$got" ] || fail "$1 does not match the release's SHA256SUMS. The file is damaged or was changed; nothing was installed from it."
+	fi
+}
+
+# load_sums: find SHA256SUMS next to the files, or download it.
+load_sums() {
+	if [ -n "$FROM" ]; then
+		if [ -f "$FROM/SHA256SUMS" ]; then
+			SUMS="$FROM/SHA256SUMS"
+		else
+			echo "Note: $FROM has no SHA256SUMS, so the files are not checked. make release creates it."
+		fi
+		return
+	fi
+	# Download it unchecked (SUMS is still empty), then check everything else.
+	t=$(mktemp)
+	fetch SHA256SUMS "$t"
+	SUMS=$t
+}
+
+# run_brain BINARY ARGS: run a control server binary with the installed settings.
+run_brain() {
+	(
+		set -a
+		# shellcheck source=/dev/null
+		. "$ENV_FILE"
+		set +a
+		"$@"
+	)
+}
+
+# wait_ready HOST: wait up to a minute for the dashboard to answer. Prints
+# "public" or "private" (which certificate it serves), or nothing.
+wait_ready() {
+	i=0
+	while [ $i -lt 30 ]; do
+		if curl -fsS --max-time 3 --resolve "$1:443:127.0.0.1" "https://$1/api/v1/setup/status" >/dev/null 2>&1; then
+			echo public
+			return
+		fi
+		# The private certificate counts only after 20 s, giving the free
+		# one time to arrive first.
+		if [ $i -ge 10 ] && curl -fsS --max-time 3 --cacert "$DATA_DIR/ca.pem" --resolve "$1:443:127.0.0.1" "https://$1/api/v1/setup/status" >/dev/null 2>&1; then
+			echo private
+			return
+		fi
+		i=$((i + 1))
+		sleep 2
+	done
+}
+
+if [ -n "$UPGRADE" ]; then
+	[ -f "$ENV_FILE" ] || fail "Stackstead is not installed on this server yet ($ENV_FILE is missing). Run the installer without --upgrade."
+	load_sums
+	OLD=$("$BIN" version 2>/dev/null || echo unknown)
+	echo "Upgrading the control server (now $OLD)..."
+	fetch "stackstead-brain-linux-$ARCH" "$BIN.new"
+	chmod 0755 "$BIN.new"
+	NEW=$("$BIN.new" version)
+	for a in amd64 arm64; do
+		fetch "stackstead-agent-linux-$a" "$DATA_DIR/downloads/agent-linux-$a.new"
+	done
+	# Bring the database up to date while the old version keeps serving.
+	# Database changes only ever add, so the old version keeps working on them.
+	run_brain "$BIN.new" migrate >/dev/null || {
+		rm -f "$BIN.new" "$DATA_DIR"/downloads/agent-linux-*.new
+		fail "Could not update the database for $NEW. Nothing was changed; $OLD keeps running. See the message above."
+	}
+	cp -p "$BIN" "$BIN.previous"
+	mv "$BIN.new" "$BIN"
+	for a in amd64 arm64; do
+		f="$DATA_DIR/downloads/agent-linux-$a"
+		if [ -f "$f" ]; then cp -p "$f" "$f.previous"; fi
+		mv "$f.new" "$f"
+	done
+	chown stackstead:stackstead "$DATA_DIR"/downloads/agent-linux-*
+	systemctl restart stackstead-brain
+	HOST=$(sed -n 's#^STACKSTEAD_PUBLIC_URL=https://##p' "$ENV_FILE")
+	if [ -z "$(wait_ready "$HOST")" ]; then
+		echo "$NEW did not start. Going back to $OLD..." >&2
+		mv "$BIN.previous" "$BIN"
+		for a in amd64 arm64; do
+			f="$DATA_DIR/downloads/agent-linux-$a"
+			if [ -f "$f.previous" ]; then mv "$f.previous" "$f"; fi
+		done
+		systemctl restart stackstead-brain
+		fail "The upgrade to $NEW was undone and $OLD is running again. See what happened with: journalctl -u stackstead-brain -n 50"
+	fi
+	rm -f "$BIN.previous" "$DATA_DIR"/downloads/agent-linux-*.previous
+	echo
+	echo "Upgraded the control server from $OLD to $NEW. Your data and settings are unchanged."
+	echo "Servers added from now on get helper $NEW; existing helpers keep their version until they update."
+	exit 0
 fi
+
+if [ -f "$ENV_FILE" ]; then
+	fail "Stackstead is already installed on this server ($ENV_FILE exists). To update it, run the installer with --upgrade. To start over, remove it and the stackstead database first."
+fi
+load_sums
 
 echo "Installing PostgreSQL 18..."
 export DEBIAN_FRONTEND=noninteractive
@@ -91,20 +210,6 @@ echo "Installing the control server..."
 id stackstead >/dev/null 2>&1 || useradd --system --home-dir "$DATA_DIR" --shell /usr/sbin/nologin stackstead
 install -d -o stackstead -g stackstead -m 0750 "$DATA_DIR" "$DATA_DIR/downloads"
 
-# fetch NAME DEST: copy from --from, or download from the release.
-fetch() {
-	if [ -n "$FROM" ]; then
-		[ -f "$FROM/$1" ] || fail "$FROM/$1 is missing. Build the release files with: make release"
-		cp "$FROM/$1" "$2"
-		return
-	fi
-	if [ -n "$VERSION" ]; then
-		url="https://github.com/$REPO/releases/download/$VERSION/$1"
-	else
-		url="https://github.com/$REPO/releases/latest/download/$1"
-	fi
-	curl -fsSL "$url" -o "$2" || fail "Could not download $1 from $url. Check the version, or use --from with locally built files."
-}
 fetch "stackstead-brain-linux-$ARCH" "$BIN"
 chmod 0755 "$BIN"
 for a in amd64 arm64; do
@@ -146,17 +251,7 @@ EOF
 chmod 600 "$ENV_FILE"
 umask 022
 
-# run_brain ARGS: run the control server binary with its settings.
-run_brain() {
-	(
-		set -a
-		# shellcheck source=/dev/null
-		. "$ENV_FILE"
-		set +a
-		"$BIN" "$@"
-	)
-}
-run_brain migrate >/dev/null
+run_brain "$BIN" migrate >/dev/null
 
 cat >"$UNIT" <<'EOF'
 [Unit]
@@ -182,25 +277,12 @@ systemctl daemon-reload
 systemctl enable --now stackstead-brain >/dev/null
 
 echo "Starting and getting an HTTPS certificate (up to a minute)..."
-CERT=
-i=0
-while [ $i -lt 30 ]; do
-	if curl -fsS --max-time 3 --resolve "$HOST:443:127.0.0.1" "https://$HOST/api/v1/setup/status" >/dev/null 2>&1; then
-		CERT=public
-		break
-	fi
-	i=$((i + 1))
-	sleep 2
-done
+CERT=$(wait_ready "$HOST")
 if [ -z "$CERT" ]; then
-	if curl -fsS --max-time 3 --cacert "$DATA_DIR/ca.pem" --resolve "$HOST:443:127.0.0.1" "https://$HOST/api/v1/setup/status" >/dev/null 2>&1; then
-		CERT=private
-	else
-		fail "The control server did not start. See what happened with: journalctl -u stackstead-brain -n 50"
-	fi
+	fail "The control server did not start. See what happened with: journalctl -u stackstead-brain -n 50"
 fi
 
-LINK=$(run_brain setup-link)
+LINK=$(run_brain "$BIN" setup-link)
 echo
 echo "Your control server is ready."
 echo "Open this link to create your account (it works once):"

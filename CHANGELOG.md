@@ -22,6 +22,8 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 - Settings: turn on two-step sign-in by scanning a QR code (or typing the key). Instance admins see every workspace and can create one, which gives them an invite link for its first owner.
 - People and roles: workspace admins list members, change roles, remove people and revoke pending invites; anyone can leave a workspace. Only owners give or take away the owner role, and a workspace always keeps at least one owner. Instance admins see every account (with how many workspaces each is in, never which), reset two-step sign-in, hand out single-use password links valid for one hour, and grant instance admin; the installation always keeps at least one. All of this is in Settings: Members & roles for each workspace (invite several people at once and get a link to send each; Stackstead does not send email yet), and People for instance admins.
 
+- Releases and updates: pushing a version tag builds a private release (the control server and helper for x86_64 and ARM, the installer and checksums). `make deploy` installs or updates a control server over SSH from your computer. Updates check every file, update the database before switching, and go back to the previous version by themselves if the new one does not start.
+
 ### Fixed
 - A helper no longer stops for good when the control server's database is briefly unavailable while it connects; it reconnects instead. Only a server that was really removed stops its helper.
 - When your session ends while the dashboard is open (it expired, you signed out elsewhere, or your password or two-step sign-in was reset), the dashboard takes you to sign in and back to the same page afterwards, instead of showing "Please sign in" everywhere.

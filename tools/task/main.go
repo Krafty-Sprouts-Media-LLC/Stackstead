@@ -46,25 +46,6 @@ var targets = map[string]func() []step{
 		return []step{cmd("npm", "--prefix", site, "ci"), cmd("npm", "--prefix", site, "run", "build")}
 	},
 	"release-agents": releaseAgents,
-	"release":        release,
-}
-
-// release builds what install-control.sh downloads, into dist/release: the
-// control server (with the dashboard built in) and the helper, for linux/amd64
-// and linux/arm64, named stackstead-{brain,agent}-linux-<arch>.
-func release() []step {
-	dir := filepath.Join("dist", "release")
-	ldflags := "-s -w -X main.Version=" + envOr("STACKSTEAD_VERSION", "dev")
-	steps := []step{cmd("npm", "--prefix", "web", "ci"), cmd("npm", "--prefix", "web", "run", "build")}
-	for _, arch := range []string{"amd64", "arm64"} {
-		for _, bin := range []string{"brain", "agent"} {
-			steps = append(steps, step{
-				env:  []string{"GOOS=linux", "GOARCH=" + arch, "CGO_ENABLED=0"},
-				args: []string{"go", "build", "-trimpath", "-ldflags", ldflags, "-o", filepath.Join(dir, "stackstead-"+bin+"-linux-"+arch), "./cmd/" + bin},
-			})
-		}
-	}
-	return steps
 }
 
 // releaseAgents cross-compiles the helper for every Linux architecture the
@@ -94,6 +75,8 @@ func envOr(key, def string) string {
 var custom = map[string]func() error{
 	"dev":       dev,
 	"dev-agent": devAgent,
+	"release":   release,
+	"deploy":    deploy,
 }
 
 func command(s step) *exec.Cmd {

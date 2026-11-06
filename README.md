@@ -4,15 +4,15 @@ Self-hosted deployment platform and control centre: run apps and databases on yo
 
 Status: Phase 1 (foundation) in progress. Start with `AGENTS.md`. The user guides are in `docs/site` (build them with `make docs`).
 
-## Install a control server
+## Install or update a control server
 
-On a fresh Ubuntu 26.04 or 24.04, or Debian 13 or 12 server, as root:
+Control servers are installed and updated from your computer, over SSH, from a release (see `docs/site`, "Install the control server"):
 
 ```sh
-curl -fsSL <release>/install-control.sh | sudo sh
+make deploy HOST=<server address> VERSION=v0.2.0 SSH_KEY=<key file>
 ```
 
-It installs PostgreSQL 18 and the control server, gives the dashboard an HTTPS address from the server's IP (no domain needed), and prints a one-time link to create your account. Until releases are published, build the files with `make release` and run the script with `--from dist/release`.
+Releases are made by pushing a `v*` tag; `VERSION=local` deploys the checked-out code instead. The server needs Ubuntu 26.04 or 24.04, or Debian 13 or 12.
 
 ## Develop locally
 

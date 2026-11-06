@@ -89,7 +89,8 @@ The task runner is cross-platform Go, so it works on Windows without make: `go r
 | `build` | Builds the dashboard (`web/`, needs Node 24) into `web/dist`, then both binaries into `bin/`; the control server embeds the dashboard. |
 | `web-check` | Dashboard checks: Biome (format and lint), the TypeScript type check, and the Vitest tests. |
 | `docs` | Builds the docs site (`docs/site`, Astro Starlight) into `docs/site/dist`. The build fails on any broken internal link. Edit pages in `docs/site/src/content/docs`. |
-| `release` | Builds the release files the control-server installer downloads into `dist/release`: `stackstead-brain-linux-{amd64,arm64}` (dashboard built in) and `stackstead-agent-linux-{amd64,arm64}`. |
+| `release` | Builds a complete release into `dist/release`: `stackstead-brain-linux-{amd64,arm64}` (dashboard built in), `stackstead-agent-linux-{amd64,arm64}`, `install-control.sh` and `SHA256SUMS`. Pushing a `v*` tag runs the same build in CI and publishes a private GitHub release (`-` in the tag marks a pre-release). |
+| `deploy` | Installs or upgrades a control server over SSH: `make deploy HOST=<address> VERSION=<tag or local> [SSH_KEY=<key>] [SSH_USER=root] [ARGS="--domain ..."]`. Checks `SHA256SUMS`, copies only what the server needs, runs the installer (`--upgrade` when already installed) and cleans up on both ends. |
 | `dev-db` | Starts PostgreSQL 18 for development (`deploy/dev/compose.yml`) on host port 5440, or `STACKSTEAD_DEV_PG_PORT`. |
 | `dev` | Runs the control server on http://localhost:8080 (dev database, data in `.dev/brain`) and the dashboard's Vite dev server on http://localhost:5173 together. Stopping one stops the other. |
 | `dev-agent` | Simulates a server on this machine: `make dev-agent N=1 CODE=<code> FP=<fingerprint>` joins once (state in `.dev/agent1`), then runs; later just `make dev-agent N=1`. Use another N for more servers. |

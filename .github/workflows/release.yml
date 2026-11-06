@@ -1,0 +1,46 @@
+# Release: pushing a version tag builds a release and attaches it to a GitHub
+# Release in this (private) repository.
+#   v0.2.0-rc.1  a pre-release: for the test server
+#   v0.2.0       a final release: for production
+# The files are what `make release` builds: the control server and helper for
+# linux/amd64 and linux/arm64, install-control.sh and SHA256SUMS. Install or
+# upgrade a server with: make deploy HOST=<address> VERSION=<tag>
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Test before releasing
+        run: go test ./...
+      - name: Build
+        env:
+          STACKSTEAD_VERSION: ${{ github.ref_name }}
+        run: go run ./tools/task release
+      - name: Check the files
+        working-directory: dist/release
+        run: |
+          sha256sum -c SHA256SUMS
+          ./stackstead-brain-linux-amd64 version | grep -qx "$GITHUB_REF_NAME"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          flags=""
+          case "$TAG" in *-*) flags="--prerelease" ;; esac
+          notes="Install or upgrade a control server from your computer: make deploy HOST=<address> VERSION=$TAG"
+          gh release create "$TAG" dist/release/* --title "Stackstead $TAG" --notes "$notes" --verify-tag $flags
