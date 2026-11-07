@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -279,22 +280,39 @@ func (p *Proxy) State(ctx context.Context) (bool, string, []proto.CertState) {
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(p.ports().HTTPS))
 	for _, h := range hosts {
 		cs := proto.CertState{Host: h}
-		d := &tls.Dialer{Config: &tls.Config{ServerName: h, InsecureSkipVerify: true}} //nolint:gosec // reading which certificate is served, not trusting it
-		dctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		conn, err := d.DialContext(dctx, "tcp", addr)
-		cancel()
-		if err != nil {
+		if cert, err := servedCert(ctx, addr, h); err != nil {
 			cs.LastError = err.Error()
 		} else {
-			if pc := conn.(*tls.Conn).ConnectionState().PeerCertificates; len(pc) > 0 {
-				cs.NotAfter = pc[0].NotAfter
-				cs.Issuer = cmp.Or(strings.Join(pc[0].Issuer.Organization, ", "), pc[0].Issuer.CommonName)
-			}
-			_ = conn.Close()
+			cs.NotAfter = cert.NotAfter
+			cs.Issuer = cmp.Or(strings.Join(cert.Issuer.Organization, ", "), cert.Issuer.CommonName)
 		}
 		certs = append(certs, cs)
 	}
 	return true, CaddyVersion, certs
+}
+
+// servedCert returns the certificate the proxy serves for host, as a browser
+// would see it. Verification stays on: when the certificate does not verify
+// (not issued yet, expired, a private one), the handshake error carries the
+// certificate that was presented, which is all this needs.
+func servedCert(ctx context.Context, addr, host string) (*x509.Certificate, error) {
+	d := &tls.Dialer{Config: &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}}
+	dctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	conn, err := d.DialContext(dctx, "tcp", addr)
+	if err != nil {
+		var ve *tls.CertificateVerificationError
+		if errors.As(err, &ve) && len(ve.UnverifiedCertificates) > 0 {
+			return ve.UnverifiedCertificates[0], nil
+		}
+		return nil, err
+	}
+	defer func() { _ = conn.Close() }()
+	pc := conn.(*tls.Conn).ConnectionState().PeerCertificates
+	if len(pc) == 0 {
+		return nil, errors.New("no certificate was served")
+	}
+	return pc[0], nil
 }
 
 // covered reports whether host is named by a certificate host (exactly, or

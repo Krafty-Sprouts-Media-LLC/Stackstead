@@ -18,7 +18,7 @@ func TestDockerBehind(t *testing.T) {
 		{"29.10.0", "29.9.3", false},
 		{"28.5.1", "29.0.0", true},
 		{"29.9.2", "29.9.10", true},
-		{"", "29.9.3", false},       // not reported: say nothing
+		{"", "29.9.3", false},            // not reported: say nothing
 		{"29.9.3-rc.1", "29.9.3", false}, // unreadable parts are left alone
 		{"weird", "29.9.3", false},
 	} {

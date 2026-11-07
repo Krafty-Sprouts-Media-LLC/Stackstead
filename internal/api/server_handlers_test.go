@@ -227,4 +227,3 @@ func TestServerAPI_DockerBehind(t *testing.T) {
 		t.Fatalf("server = %v", out)
 	}
 }
-

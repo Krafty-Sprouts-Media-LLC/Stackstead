@@ -18,10 +18,12 @@ func TestHelperUpdates_AdminSeesPausesAndResumes(t *testing.T) {
 	e := newEnv(t)
 	e.srv.Close()
 	r := &fleet.Rollout{
-		Target:  func() (string, map[string]string) { return "0.2.0", map[string]string{"amd64": "x"} },
-		URL:     func(string) string { return "" },
-		Helpers: func() []fleet.HelperInfo { return []fleet.HelperInfo{{ID: uuid.New(), Version: "0.2.0"}, {ID: uuid.New(), Version: "0.1.0"}} },
-		Send:    func(uuid.UUID, proto.Update) error { return nil },
+		Target: func() (string, map[string]string) { return "0.2.0", map[string]string{"amd64": "x"} },
+		URL:    func(string) string { return "" },
+		Helpers: func() []fleet.HelperInfo {
+			return []fleet.HelperInfo{{ID: uuid.New(), Version: "0.2.0"}, {ID: uuid.New(), Version: "0.1.0"}}
+		},
+		Send: func(uuid.UUID, proto.Update) error { return nil },
 	}
 	e.deps.Actions = actions.NewRegistry(e.deps.Pool)
 	fleet.RegisterRolloutActions(e.deps.Actions, r)
