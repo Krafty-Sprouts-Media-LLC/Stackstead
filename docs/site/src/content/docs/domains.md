@@ -60,11 +60,11 @@ While a domain's DNS is wrong, a deploy shows a **Warning**: *shop.example.com d
 
 ## Other options
 
-The dashboard offers the www redirect and the Cloudflare proxy. The API that adds a domain (`POST /api/v1/workspaces/<workspace>/services/<service>/domains`) also takes:
+Under **More options** when you add a domain:
 
-- `basicAuth` (`{"username": "...", "password": "..."}`, a password of at least 12 characters): visitors must sign in. A password on any of the app's domains protects its temporary address too, or the site would be open there.
-- `pathPrefix`, for example `/api`: only that path goes to this app.
-- `forceHttps`: on by default, so plain HTTP redirects to HTTPS.
+- **Send visitors from http to https**: on by default, so plain HTTP redirects to HTTPS.
+- **Only this path**, for example `/api`: only addresses under that path reach this app. Leave it empty to serve the whole domain.
+- **Password**: a user name and a password of at least 12 characters. Visitors are asked for them before they see the site. A password on any of the app's domains protects its temporary address too, or the site would be open there.
 
 ## Connect Cloudflare
 

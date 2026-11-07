@@ -31,6 +31,11 @@ export function DomainsSection({ s }: { s: Service }) {
 	const [host, setHost] = useState('')
 	const [www, setWww] = useState(false)
 	const [proxied, setProxied] = useState(false)
+	const [more, setMore] = useState(false)
+	const [https, setHttps] = useState(true)
+	const [prefix, setPrefix] = useState('')
+	const [user, setUser] = useState('')
+	const [pass, setPass] = useState('')
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState('')
 	const [removing, setRemoving] = useState<Own | null>(null)
@@ -41,10 +46,20 @@ export function DomainsSection({ s }: { s: Service }) {
 		try {
 			const r = await api<{ host: string }>(`${wsPath(w.id)}/services/${s.id}/domains`, {
 				method: 'POST',
-				body: { host: host.trim(), wwwRedirect: www, proxied },
+				body: {
+					host: host.trim(),
+					wwwRedirect: www,
+					proxied,
+					forceHttps: https,
+					...(prefix.trim() ? { pathPrefix: prefix.trim() } : {}),
+					...(user.trim() ? { basicAuth: { username: user.trim(), password: pass } } : {}),
+				},
 			})
 			toast.success(`Added ${r.host}. HTTPS is set up as soon as its DNS points here.`)
 			setHost('')
+			setPrefix('')
+			setUser('')
+			setPass('')
 			await q.refetch()
 		} catch (e) {
 			setError(e instanceof Error ? e.message : 'The domain was not added. Try again.')
@@ -177,7 +192,73 @@ export function DomainsSection({ s }: { s: Service }) {
 								Proxied through Cloudflare (when Stackstead makes the DNS record)
 							</Label>
 						</div>
+						<Button
+							type="button"
+							variant="link"
+							size="sm"
+							className="h-auto p-0"
+							onClick={() => setMore((m) => !m)}
+						>
+							{more ? 'Fewer options' : 'More options'}
+						</Button>
 					</div>
+					{more && (
+						<div className="space-y-3 rounded-md border p-3 text-[13px]">
+							<div className="flex items-center gap-2">
+								<Checkbox id="dom-https" checked={https} onCheckedChange={(c) => setHttps(!!c)} />
+								<Label htmlFor="dom-https" className="text-[13px] font-normal">
+									Send visitors from http to https (on by default)
+								</Label>
+							</div>
+							<div className="space-y-1">
+								<Label htmlFor="dom-prefix" className="text-[13px]">
+									Only this path
+								</Label>
+								<Input
+									id="dom-prefix"
+									className="h-8 w-56 text-[13px]"
+									placeholder="/api"
+									value={prefix}
+									onChange={(e) => setPrefix(e.target.value)}
+								/>
+								<Hint>
+									Leave empty to serve the whole domain. With /api, only addresses under /api reach this app.
+								</Hint>
+							</div>
+							<div className="space-y-1">
+								<p className="font-medium">Password</p>
+								<div className="flex flex-wrap gap-2">
+									<Label htmlFor="dom-user" className="sr-only">
+										User name
+									</Label>
+									<Input
+										id="dom-user"
+										className="h-8 w-40 text-[13px]"
+										placeholder="User name"
+										autoComplete="off"
+										value={user}
+										onChange={(e) => setUser(e.target.value)}
+									/>
+									<Label htmlFor="dom-pass" className="sr-only">
+										Password
+									</Label>
+									<Input
+										id="dom-pass"
+										type="password"
+										className="h-8 w-56 text-[13px]"
+										placeholder="At least 12 characters"
+										autoComplete="new-password"
+										value={pass}
+										onChange={(e) => setPass(e.target.value)}
+									/>
+								</div>
+								<Hint>
+									Visitors are asked for this user name and password before they see the site. It also
+									protects the app's temporary address. Leave empty for a public site.
+								</Hint>
+							</div>
+						</div>
+					)}
 					<FormError>{error}</FormError>
 				</form>
 			) : (

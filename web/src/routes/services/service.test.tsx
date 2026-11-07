@@ -316,6 +316,30 @@ describe('service page', () => {
 		expect(within(dialog).queryByText(/next to the old ones/)).not.toBeInTheDocument()
 	})
 
+	it('adding a domain sends its password, path and HTTPS choice', async () => {
+		const calls = api('admin', {
+			[`POST ${W}/services/s1/domains`]: { body: { host: 'shop.example.com' } },
+		})
+		renderAt('/w/w1/services/s1?tab=settings')
+		await userEvent.type(await screen.findByRole('textbox', { name: 'New domain' }), 'shop.example.com')
+		await userEvent.click(screen.getByRole('button', { name: 'More options' }))
+		await userEvent.click(screen.getByRole('checkbox', { name: /Send visitors from http to https/ }))
+		await userEvent.type(screen.getByRole('textbox', { name: 'Only this path' }), '/api')
+		await userEvent.type(screen.getByRole('textbox', { name: 'User name' }), 'team')
+		await userEvent.type(screen.getByLabelText('Password'), 'a-long-password-1')
+		await userEvent.click(screen.getByRole('button', { name: 'Add domain' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'POST' && c.path === `${W}/services/s1/domains`)?.body).toEqual({
+				host: 'shop.example.com',
+				wwwRedirect: false,
+				proxied: false,
+				forceHttps: false,
+				pathPrefix: '/api',
+				basicAuth: { username: 'team', password: 'a-long-password-1' },
+			}),
+		)
+	})
+
 	it('trigger log shows why a deploy was ignored', async () => {
 		api('developer', {
 			[`GET ${W}/services/s1/triggers`]: {
