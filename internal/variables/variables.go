@@ -317,16 +317,28 @@ func MaskerFor(ctx context.Context, q db.Querier, box *secrets.Box, wsID, servic
 	if err != nil {
 		return nil, err
 	}
+	// Every secret of the environment, next and live, whatever its scope:
+	// masking more than the service sees is safe, masking less is not.
 	var values []string
-	for _, w := range []Which{Next, Live} {
-		// The service's view (shared values, then its own), for filling in
-		// references of secret values made from other values.
-		view := map[string]string{}
-		type ref struct {
-			value string
-			meta  Meta
+	for _, x := range rows {
+		for _, w := range []Which{Next, Live} {
+			m, sealed := x.pick(w)
+			if m == nil || !m.Secret || sealed == nil {
+				continue
+			}
+			v, err := box.Open(sealed, aad(x.ID))
+			if err != nil {
+				return nil, err
+			}
+			values = append(values, string(v))
 		}
-		var refs []ref
+	}
+	// Secrets filled in from other values: work them out from the service's
+	// view (shared values it gets, then its own). Ones over MaxValue are
+	// skipped; they cannot be deployed, and their secret parts are masked above.
+	for _, w := range []Which{Next, Live} {
+		view := map[string]string{}
+		var secretRefs []string
 		for _, own := range []bool{false, true} {
 			for _, x := range rows {
 				if (x.ServiceID != nil) != own || own && *x.ServiceID != serviceID {
@@ -344,32 +356,15 @@ func MaskerFor(ctx context.Context, q db.Querier, box *secrets.Box, wsID, servic
 					return nil, err
 				}
 				view[x.Name] = string(v)
-				if m.Secret {
-					values = append(values, string(v))
-				}
 				if m.Expand && m.Secret {
-					refs = append(refs, ref{string(v), *m})
+					secretRefs = append(secretRefs, string(v))
 				}
 			}
 		}
-		// Other services' secrets are hidden as well; masking more is safe.
-		for _, x := range rows {
-			if x.ServiceID == nil || *x.ServiceID == serviceID {
-				continue
+		for _, r := range secretRefs {
+			if expanded, _ := expandRefs(r, view); len(expanded) <= MaxValue {
+				values = append(values, expanded)
 			}
-			m, sealed := x.pick(w)
-			if m == nil || !m.Secret || sealed == nil {
-				continue
-			}
-			v, err := box.Open(sealed, aad(x.ID))
-			if err != nil {
-				return nil, err
-			}
-			values = append(values, string(v))
-		}
-		for _, r := range refs {
-			expanded, _ := expandRefs(r.value, view)
-			values = append(values, expanded)
 		}
 	}
 	return func(text string) string { return MaskValues(values, text) }, nil

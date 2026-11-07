@@ -168,6 +168,15 @@ func TestResolve_ExpandedValueIsCapped(t *testing.T) {
 	if got := mask("login alpha-user@beta-host"); strings.Contains(got, "alpha-user@beta-host") {
 		t.Fatalf("an expanded secret is not masked: %s", got)
 	}
+	// Every secret of the environment is hidden, even one limited to another service.
+	f.set(t, map[string]any{"name": "WORKER_TOKEN", "value": "worker-only-secret", "secret": true, "limitedTo": []uuid.UUID{f.worker}})
+	mask, err = variables.MaskerFor(context.Background(), f.pool, f.box, f.ws, f.web, variables.Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := mask("saw worker-only-secret"); strings.Contains(got, "worker-only-secret") {
+		t.Fatalf("a secret limited to another service is not masked: %s", got)
+	}
 }
 
 func TestResolve_LimitedTo(t *testing.T) {
