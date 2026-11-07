@@ -237,7 +237,7 @@ export function VariablesSection({ s }: { s: Service }) {
 				{admin
 					? 'As an owner or admin you can reveal one; revealing is recorded in Activity.'
 					: 'Only owners and admins can reveal a secret.'}{' '}
-				Shared variables of the environment cannot be changed in the dashboard yet.
+				Shared variables are changed on the project page, for the whole environment.
 			</Hint>
 
 			<RequiredVars
@@ -245,7 +245,15 @@ export function VariablesSection({ s }: { s: Service }) {
 				have={new Set(rows.filter((r) => !r.over && r.entry?.pending !== 'deleted').map((r) => r.name))}
 			/>
 
-			<AddVariable s={s} open={add} onOpenChange={setAdd} onDone={done} existing={list.filter(mine)} />
+			<AddVariable
+				envId={s.environmentId}
+				serviceId={s.id}
+				owner={s.name}
+				open={add}
+				onOpenChange={setAdd}
+				onDone={done}
+				existing={list.filter(mine)}
+			/>
 			<Confirm
 				open={!!removing}
 				onOpenChange={(o) => !o && setRemoving(null)}
@@ -263,14 +271,23 @@ export function VariablesSection({ s }: { s: Service }) {
 	)
 }
 
-function AddVariable({
-	s,
+/**
+ * Adds or changes a variable, staged. With serviceId it is the service's own;
+ * without, it is shared by the environment (every service in it sees it).
+ */
+export function AddVariable({
+	envId,
+	serviceId,
+	owner,
 	open,
 	onOpenChange,
 	onDone,
 	existing,
 }: {
-	s: Service
+	envId: string
+	serviceId?: string
+	/** Who already has the variable: the service, or the environment. */
+	owner: string
 	open: boolean
 	onOpenChange: (o: boolean) => void
 	onDone: () => Promise<unknown>
@@ -297,17 +314,21 @@ function AddVariable({
 		setBusy(true)
 		setError('')
 		try {
-			await api(`${wsPath(w.id)}/environments/${s.environmentId}/variables`, {
+			await api(`${wsPath(w.id)}/environments/${envId}/variables`, {
 				method: 'POST',
 				body: {
-					serviceId: s.id,
+					...(serviceId ? { serviceId } : {}),
 					name,
 					value,
 					secret,
 					...(asFile ? { asFile: path || `/run/secrets/${name.toLowerCase()}` } : {}),
 				},
 			})
-			toast(`Staged ${name}. The app sees it after the next deploy from the dashboard.`)
+			toast(
+				serviceId
+					? `Staged ${name}. The app sees it after the next deploy from the dashboard.`
+					: `Staged ${name} for every service in ${owner}. They see it after the next deploy from the dashboard.`,
+			)
 			await onDone()
 			reset()
 			onOpenChange(false)
@@ -344,7 +365,7 @@ function AddVariable({
 						/>
 						{was && (
 							<p className="text-[12px] text-muted-foreground">
-								{s.name} already has {name}; saving replaces its value.
+								{owner} already has {name}; saving replaces its value.
 							</p>
 						)}
 					</div>

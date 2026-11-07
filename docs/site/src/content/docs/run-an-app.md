@@ -124,9 +124,9 @@ A variable holds at most 64 KB. In every deployment log and the trigger log, eac
 
 **Required variables** are names the app needs. A deploy from the dashboard is blocked while one of them is missing from every layer. Choose **Upload .env.example** to take the names from your app's example file (only the names are taken, never the values), or type one and choose **Add name**. Each shows `set` or `missing`.
 
-:::note[Shared variables]
-The dashboard says shared variables are changed on the project page, but that editor is not there yet. For now they come from copying an environment, or from the API (`POST /api/v1/workspaces/<workspace>/environments/<environment>/variables` without a `serviceId`).
-:::
+### Shared variables
+
+Variables every service in an environment needs, such as `APP_ENV` or a mail server, are set once on the project page, under **Shared variables** for the environment you have open. Choose **Add**, give a name and a value (tick **Secret** for a password or key), then **Stage variable**. Every service in the environment sees it after the next deploy from the dashboard, unless the service sets the same name itself.
 
 ## Health checks
 

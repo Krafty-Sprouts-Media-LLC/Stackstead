@@ -163,6 +163,47 @@ describe('project page', () => {
 		expect(screen.queryByRole('button', { name: 'Add environment' })).not.toBeInTheDocument()
 	})
 
+	it('shared variables: listed with secrets as set, and a new one is staged for the whole environment', async () => {
+		const calls = api('developer', [booking], {
+			'GET /api/v1/workspaces/w1/environments/e1/variables': {
+				body: {
+					variables: [
+						{
+							id: 'x1',
+							name: 'APP_ENV',
+							serviceId: null,
+							secret: false,
+							set: true,
+							value: 'production',
+							version: 1,
+						},
+						{ id: 'x2', name: 'MAIL_PASSWORD', serviceId: null, secret: true, set: true, version: 1 },
+						{ id: 'x3', name: 'ONLY_WEB', serviceId: 'v1', secret: false, set: true, value: 'w', version: 1 },
+					],
+				},
+			},
+			'POST /api/v1/workspaces/w1/environments/e1/variables': { body: { id: 'x4' } },
+		})
+		renderAt('/w/w1/projects/p1')
+		const panel = await screen.findByRole('region', { name: 'Shared variables' })
+		const row = (await within(panel).findByText('MAIL_PASSWORD')).closest('tr') as HTMLElement
+		expect(within(row).getByText('set')).toBeInTheDocument()
+		expect(within(panel).getByText('production')).toBeInTheDocument()
+		// A service's own variable belongs on that service's page, not here.
+		expect(within(panel).queryByText('ONLY_WEB')).not.toBeInTheDocument()
+		await userEvent.click(within(panel).getByRole('button', { name: 'Add' }))
+		const dialog = await screen.findByRole('dialog')
+		await userEvent.type(within(dialog).getByLabelText('Name'), 'TZ')
+		await userEvent.type(within(dialog).getByLabelText('Value'), 'Europe/Berlin')
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Stage variable' }))
+		await waitFor(() =>
+			expect(
+				calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/environments/e1/variables')
+					?.body,
+			).toEqual({ name: 'TZ', value: 'Europe/Berlin', secret: false }),
+		)
+	})
+
 	it('opens the environment named in the address', async () => {
 		api('viewer', [booking])
 		renderAt('/w/w1/projects/p1?env=staging')

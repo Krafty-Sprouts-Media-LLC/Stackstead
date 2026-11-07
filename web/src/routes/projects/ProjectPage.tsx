@@ -41,6 +41,7 @@ import { StagedBar } from '../services/StagedBar'
 import { NewServiceDialog } from './NewServiceDialog'
 import { defaultServer, serverOptions } from './ProjectsPage'
 import { type CopyResult, count, servicesSentence, servicesTone, serviceTone } from './queries'
+import { SharedVariables } from './SharedVariables'
 
 const envIcon = (e: string) =>
 	e.startsWith('pr-') ? 'ph-git-pull-request' : e === 'production' ? 'ph-broadcast' : 'ph-flask'
@@ -230,6 +231,7 @@ function ProjectView({ p, env, crumb }: { p: Project; env?: string; crumb: React
 							}
 						/>
 					</Panel>
+					<SharedVariables env={current} />
 					{canBuild && (
 						<>
 							<NewServiceDialog envId={current.id} open={newSvc} onOpenChange={setNewSvc} />
