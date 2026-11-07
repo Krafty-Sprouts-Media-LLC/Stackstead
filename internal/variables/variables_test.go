@@ -132,6 +132,21 @@ func TestResolve_ExpandsReferences(t *testing.T) {
 	if got := variables.Mask(r, "connecting with "+r.Env["DSN"]); strings.Contains(got, "s3cret-value") {
 		t.Fatalf("an expanded secret is not masked: %s", got)
 	}
+	// A value made from a secret is a secret itself: it is never shown.
+	if !r.Secret["DSN"] || !r.Secret["WORDPRESS_DB_PASSWORD"] || r.Secret["SCRIPT"] || r.Secret["DB_HOST"] {
+		t.Fatalf("secret flags = %v", r.Secret)
+	}
+}
+
+// References cannot make a value bigger than any value may be.
+func TestResolve_ExpandedValueIsCapped(t *testing.T) {
+	f := setup(t)
+	f.set(t, map[string]any{"name": "BIG", "value": strings.Repeat("x", 60<<10)})
+	f.set(t, map[string]any{"name": "HUGE", "value": "${BIG}${BIG}${BIG}", "expand": true, "serviceId": f.web})
+	_, err := variables.Resolve(context.Background(), f.pool, f.box, f.ws, f.web, nil, variables.Next)
+	if err == nil || !strings.Contains(err.Error(), "HUGE") {
+		t.Fatalf("resolve = %v, want a refusal naming HUGE", err)
+	}
 }
 
 func TestResolve_LimitedTo(t *testing.T) {

@@ -199,7 +199,7 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 			}
 			// Kept as a reference: the value is filled in at deploy, so the
 			// app gets the variable under the name it reads.
-			ps.Vars = append(ps.Vars, PlannedVar{Name: k, Value: *v, Expand: true})
+			ps.Vars = append(ps.Vars, PlannedVar{Name: k, Value: *v, Expand: true, Secret: secretRE.MatchString(k)})
 			p.note(Info, "%s: %s gets its value from %s, which you set in Stackstead.", n, k, strings.Join(slices.Compact(from), ", "))
 			continue
 		}

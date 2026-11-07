@@ -70,6 +70,9 @@ type Resolved struct {
 	Env     map[string]string
 	Files   []proto.File
 	Sources map[string]Source
+	// Secret marks each secret variable by name, including a value filled in
+	// from a secret through a reference. Secret values are never shown.
+	Secret  map[string]bool
 	secrets []string // secret values, for Mask
 }
 
@@ -175,12 +178,23 @@ func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 		base[n] = v.value
 	}
 	for n, v := range final {
-		if v.meta.Expand {
-			v.value = expandRefs(v.value, base)
-			final[n] = v
+		if !v.meta.Expand {
+			continue
 		}
+		value, refs := expandRefs(v.value, base)
+		if len(value) > MaxValue {
+			return Resolved{}, actions.Invalid(n + " is longer than 64 KB once its references are filled in. Shorten it or the variables it refers to.")
+		}
+		// A value made from a secret is a secret itself.
+		for _, ref := range refs {
+			if final[ref].meta.Secret {
+				v.meta.Secret = true
+			}
+		}
+		v.value = value
+		final[n] = v
 	}
-	r := Resolved{Env: map[string]string{}, Sources: map[string]Source{}}
+	r := Resolved{Env: map[string]string{}, Sources: map[string]Source{}, Secret: map[string]bool{}}
 	names := make([]string, 0, len(final))
 	for n := range final {
 		names = append(names, n)
@@ -190,6 +204,7 @@ func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 		v := final[n]
 		r.Sources[n] = v.source
 		if v.meta.Secret {
+			r.Secret[n] = true
 			r.secrets = append(r.secrets, v.value)
 		}
 		if v.meta.AsFile != "" {
@@ -270,13 +285,17 @@ func List(ctx context.Context, q db.Querier, box *secrets.Box, a actions.Actor, 
 var refPattern = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 
 // expandRefs replaces each ${NAME} with the value of NAME (empty when unset,
-// as Compose does). $${NAME} stays as the text ${NAME}.
-func expandRefs(value string, vars map[string]string) string {
+// as Compose does) and says which names it used. $${NAME} stays as the text
+// ${NAME}.
+func expandRefs(value string, vars map[string]string) (string, []string) {
+	var used []string
 	parts := strings.Split(value, "$${")
 	for i, part := range parts {
 		parts[i] = refPattern.ReplaceAllStringFunc(part, func(m string) string {
-			return vars[refPattern.FindStringSubmatch(m)[1]]
+			name := refPattern.FindStringSubmatch(m)[1]
+			used = append(used, name)
+			return vars[name]
 		})
 	}
-	return strings.Join(parts, "${")
+	return strings.Join(parts, "${"), used
 }

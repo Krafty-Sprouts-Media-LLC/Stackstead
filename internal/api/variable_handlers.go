@@ -63,10 +63,11 @@ func (s *server) serviceVariables(w http.ResponseWriter, r *http.Request) {
 	for name, src := range res.Sources {
 		item := map[string]any{"name": name, "source": src}
 		if v, ok := res.Env[name]; ok {
-			if secret[v] {
+			if res.Secret[name] || secret[v] {
 				item["secret"] = true
 			} else {
-				item["value"] = v
+				// Masked as well, in case a value contains a secret.
+				item["value"] = variables.Mask(res, v)
 			}
 		} else {
 			item["asFile"] = true

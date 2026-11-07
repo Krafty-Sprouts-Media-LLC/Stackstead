@@ -86,6 +86,8 @@ func TestVariablesAPI_SecretNeverReturned(t *testing.T) {
 		t.Fatalf("set = %d %v", code, v)
 	}
 	e.do(owner, "POST", envBase+"/variables", map[string]any{"name": "APP_ENV", "value": "production"})
+	// A value made from the secret through a reference is not shown either.
+	e.do(owner, "POST", envBase+"/variables", map[string]any{"name": "STRIPE_URL", "value": "https://api.example?key=${STRIPE_KEY}", "expand": true, "serviceId": svc["id"]})
 	for _, path := range []string{envBase + "/variables", base + "/services/" + svc["id"].(string) + "/variables"} {
 		if raw := e.raw(owner, path); strings.Contains(raw, "sk_live_hidden") || !strings.Contains(raw, "STRIPE_KEY") || !strings.Contains(raw, `"production"`) {
 			t.Fatalf("%s = %s", path, raw)
