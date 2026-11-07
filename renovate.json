@@ -1,0 +1,61 @@
+{
+	"$schema": "https://docs.renovatebot.com/renovate-schema.json",
+	"description": "Dependency updates as pull requests that CI tests (#90). Release rhythm: AGENTS.md, Releases. tools/task/renovate_test.go checks the pins below still match.",
+	"extends": ["config:recommended"],
+	"labels": ["dependencies"],
+	"postUpdateOptions": ["gomodTidy"],
+	"vulnerabilityAlerts": {
+		"enabled": true,
+		"labels": ["security"],
+		"schedule": ["at any time"]
+	},
+	"packageRules": [
+		{
+			"description": "Minor and patch updates together, once a week.",
+			"matchUpdateTypes": ["minor", "patch", "digest"],
+			"groupName": "minor and patch updates",
+			"schedule": ["before 6am on monday"]
+		},
+		{
+			"description": "The web proxy: the image and its version move together, and a new version waits 7 days (decision 0009).",
+			"matchDepNames": ["caddy"],
+			"groupName": "Caddy",
+			"minimumReleaseAge": "7 days"
+		},
+		{
+			"description": "The Docker Engine release servers are compared with (#92).",
+			"matchDepNames": ["docker"],
+			"groupName": "Docker Engine current release",
+			"minimumReleaseAge": "3 days"
+		}
+	],
+	"customManagers": [
+		{
+			"customType": "regex",
+			"description": "Caddy, pinned in the helper (image and version).",
+			"managerFilePatterns": ["/^internal/agent/proxy\\.go$/"],
+			"matchStrings": [
+				"CaddyImage\\s*=\\s*\"caddy:(?<currentValue>[0-9][0-9.]*)\"",
+				"CaddyVersion\\s*=\\s*\"v(?<currentValue>[0-9][0-9.]*)\""
+			],
+			"depNameTemplate": "caddy",
+			"datasourceTemplate": "docker"
+		},
+		{
+			"customType": "regex",
+			"description": "Caddy, pinned in the control server installer (--enable-apps).",
+			"managerFilePatterns": ["/^internal/install/install-control\\.sh$/"],
+			"matchStrings": ["CADDY_IMAGE=caddy:(?<currentValue>[0-9][0-9.]*)"],
+			"depNameTemplate": "caddy",
+			"datasourceTemplate": "docker"
+		},
+		{
+			"customType": "regex",
+			"description": "The current Docker Engine release (the official docker image follows Docker Engine's versions).",
+			"managerFilePatterns": ["/^internal/servers/docker\\.go$/"],
+			"matchStrings": ["DockerCurrent\\s*=\\s*\"(?<currentValue>[0-9][0-9.]*)\""],
+			"depNameTemplate": "docker",
+			"datasourceTemplate": "docker"
+		}
+	]
+}

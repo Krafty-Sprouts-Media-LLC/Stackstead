@@ -94,3 +94,8 @@ The task runner is cross-platform Go, so it works on Windows without make: `go r
 | `dev-db` | Starts PostgreSQL 18 for development (`deploy/dev/compose.yml`) on host port 5440, or `STACKSTEAD_DEV_PG_PORT`. |
 | `dev` | Runs the control server on http://localhost:8080 (dev database, data in `.dev/brain`) and the dashboard's Vite dev server on http://localhost:5173 together. Stopping one stops the other. |
 | `dev-agent` | Simulates a server on this machine: `make dev-agent N=1 CODE=<code> FP=<fingerprint>` joins once (state in `.dev/agent1`), then runs; later just `make dev-agent N=1`. Use another N for more servers. |
+
+## Releases and dependency updates
+- **Renovate** opens a pull request for every update, and CI tests it: Go modules, npm (`web`, `docs/site`), GitHub Actions, and the versions pinned in code (Caddy in `internal/agent/proxy.go` and `internal/install/install-control.sh`, the current Docker Engine in `internal/servers/docker.go`). Configuration: `renovate.json`; `tools/task/renovate_test.go` fails if a pin moves and the configuration no longer finds it.
+- **Grouping:** minor and patch updates arrive together each Monday; security updates arrive on their own, at once, labelled `security`. A new Caddy waits 7 days (decision 0009).
+- **Rhythm:** a security fix goes out in a patch release within days. Everything else is gathered into a regular release, about monthly. Helpers update themselves to the control server's version in stages; Caddy and the Docker Engine notice move with the release.
