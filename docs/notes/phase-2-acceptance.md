@@ -20,7 +20,7 @@ Plan Task 28, against design section 12. Written as the run goes.
 
 | # | Item | Result |
 |---|---|---|
-| 1 | Web app with PostgreSQL | Partly passes: deploy, temporary address with HTTPS, rollback work; requests are dropped at some switches ([#125](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/125)) |
+| 1 | Web app with PostgreSQL | Passes (own domain through Cloudflare not run). Dropped requests at the switch found and fixed ([#125](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/125)): 2,372 of 2,372 requests answered through six deploys |
 | 2 | Web app, three workers, Redis, PostgreSQL, release step | |
 | 3 | WordPress Compose stack | |
 | 4 | Compose app behind nginx | |
@@ -42,10 +42,13 @@ Project **Notes**, environment `production` on `server1`, made in the dashboard:
 - **Rollback** to v1.1.0 from the Deployments tab: the dialog said *Database changes are not undone, and variables keep their current values*; done in 2.6 s, trigger `rollback`.
 - **More deploys to measure the drop:** four more deploys (v1.2.0 and v1.1.0 in turn) with the rollback: 338 of 342 answered; 4 failed, each about a second before a deploy finished (3 empty replies, one 502 after 3.5 s).
   - **Cause 1, fixed** (`05dd6c1`): the stop of the old copies did not wait for the helper to apply the switch, so an old copy could stop while the proxy still sent it requests.
-  - **After the fix**, six deploys: one empty reply, at the switch. Plain proxy reloads (no deploy) sometimes drop a request from a distant client too (7 in one test of 10 reloads, none in another of 6, none from the server itself). Not yet found; filed as [#125](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/125), blocking.
+  - **After that fix**, six deploys: one empty reply, at the switch.
+  - **Cause 2, found:** with six clients over the internet, ten plain Caddy config reloads (no deploy) dropped 37 of 395 requests: every request in flight at a reload, even plain HTTP redirects; none from the server itself. Caddy opens new listening sockets on every reload (their inodes change), and connections still arriving from a distant visitor are reset or closed without an answer. Each deploy reloaded Caddy, because routes named each version's container addresses.
+  - **Cause 2, fixed** (`c270f92`, `1ee8b4d`): routes name each app by a stable name (`ss-<service>.stackstead.internal`) that the helper answers on `127.0.0.1:931` (a privileged port, so only the helper can take it), and Caddy looks it up every second. A switch changes the answer, waits for Caddy to look again, then the old copies stop; Caddy's configuration does not change. Domain changes still reload it.
+  - **Measured again**, six deploys (v1.2.0 and v1.1.0 in turn, 08:22 to 08:27) with six clients sending requests continuously from Claude's machine: **2,372 of 2,372 answered**, no Caddy reload. Deploys take about 4.5 s (the switch waits 2 s for Caddy).
 - **Linked apps** on the database page still said *No apps linked* right after linking (the list is worked out from the app's variables; see #115).
 
 ### Found in item 1
 
-- **[#125](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/125) (blocking):** requests dropped at the proxy switch, as above.
+- **[#125](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/125):** requests dropped at the proxy switch, as above. Fixed.
 - **Layout:** at about 800 px wide with the sidebar open, the project page is wider than the window, so the staged bar's buttons are cut off on the right.
