@@ -233,9 +233,23 @@ func targets(ctx context.Context, q db.Querier, req Request) ([]services.Service
 	return nil, uuid.Nil, actions.Invalid("Choose the service or deploy group to deploy.")
 }
 
+// withGroup turns a deploy of a service in a deploy group into a deploy of
+// the group (with its release step), so the group's services never run
+// different versions. A rollback restores exactly what was deployed, so it
+// is left as is.
+func withGroup(ctx context.Context, q db.Querier, req Request) Request {
+	if req.ServiceID != nil && req.GroupID == nil && req.rollback == nil {
+		if s, err := services.Get(ctx, q, req.Actor, req.WorkspaceID, *req.ServiceID); err == nil && s.GroupID != nil {
+			req.GroupID, req.ServiceID = s.GroupID, nil
+		}
+	}
+	return req
+}
+
 // Create records a queued deployment (in q, which may be the caller's
 // transaction). Start runs it once that is saved.
 func (e *Engine) Create(ctx context.Context, q db.Querier, req Request) (uuid.UUID, error) {
+	req = withGroup(ctx, q, req)
 	svcs, envID, err := targets(ctx, q, req)
 	if err != nil {
 		return uuid.Nil, err
@@ -838,7 +852,7 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 			if err != nil {
 				return actions.Result{}, err
 			}
-			svcs, _, _ := targets(ctx, tx, req)
+			svcs, _, _ := targets(ctx, tx, withGroup(ctx, tx, req))
 			return actions.Result{
 				Output:      map[string]any{"deploymentId": id},
 				Activity:    activityEntry("Deploy of "+serviceNames(svcs)+" to "+strings.TrimSpace(in.Tag)+" requested from CI", "deployment", id),

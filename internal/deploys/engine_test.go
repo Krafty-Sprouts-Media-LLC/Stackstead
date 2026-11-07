@@ -206,6 +206,25 @@ func TestDeploy_GroupMovesAllToSameTag(t *testing.T) {
 	}
 }
 
+// A deploy aimed at one service of a deploy group deploys the whole group,
+// with its release step, so its services never run different versions (#123).
+func TestDeploy_ServiceInGroupDeploysTheGroup(t *testing.T) {
+	f := setup(t)
+	e, _ := newEngine(t, f)
+	worker := f.must(t, dev, "service.create", map[string]any{"environmentId": f.env, "name": "worker", "image": "ghcr.io/org/web", "tag": "v1", "settings": map[string]any{"command": []string{"php", "artisan", "queue:work"}}})["id"].(uuid.UUID)
+	g := f.group(t, nil, f.web, worker)
+	d := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v3", Trigger: deploys.TriggerCI})
+	if d.Status != deploys.StatusSucceeded || len(d.ServiceIDs) != 2 || d.GroupID == nil || *d.GroupID != g {
+		t.Fatalf("deployment = %s, %d services, group %v", d.Status, len(d.ServiceIDs), d.GroupID)
+	}
+	for _, id := range []uuid.UUID{f.web, worker} {
+		s, _ := services.Get(context.Background(), f.pool, dev, f.ws, id)
+		if s.LiveTag != "v3" {
+			t.Fatalf("%s live tag = %s, want v3", s.Name, s.LiveTag)
+		}
+	}
+}
+
 func TestDeploy_CIDoesNotIncludeStaged(t *testing.T) {
 	f := setup(t)
 	e, h := newEngine(t, f)

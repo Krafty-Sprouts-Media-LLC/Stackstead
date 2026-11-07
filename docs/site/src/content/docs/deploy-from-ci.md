@@ -23,7 +23,7 @@ description: Deploy a new image tag from GitHub Actions or any CI with a deploy 
 5. Choose when it **Expires** (**Never**, or **After** a number of days from 1 to 3650), then **Create token**.
 6. Copy the token (it starts with `ss_d_`). It is shown once: *Copy it now: it is not shown again.*
 
-If the service is in a deploy group with a release step, make the token for the **group**. A token for one service deploys only that service, without the group's release step.
+If the service is in a deploy group, a deploy of it deploys the whole group, with the group's release step, so the group's services never run different versions. A token made for one service of a group can therefore move the whole group to the new tag.
 
 ### Store it in GitHub
 
