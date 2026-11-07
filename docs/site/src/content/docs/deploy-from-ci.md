@@ -23,7 +23,7 @@ description: Deploy a new image tag from GitHub Actions or any CI with a deploy 
 5. Choose when it **Expires** (**Never**, or **After** a number of days from 1 to 3650), then **Create token**.
 6. Copy the token (it starts with `ss_d_`). It is shown once: *Copy it now: it is not shown again.*
 
-If the service is in a deploy group, a deploy of it deploys the whole group, with the group's release step, so the group's services never run different versions. A token made for one service of a group can therefore move the whole group to the new tag.
+If the service is in a deploy group, make the token for the **group**. The group's services deploy together, with its release step, so they never run different versions. A token made for one service of a group is refused, because it would deploy more than it was made for.
 
 ### Store it in GitHub
 
@@ -151,6 +151,7 @@ A deploy token acts with its creator's access as it is now. If that person leave
 | `401` `This API token is not valid. It may have been revoked or have expired. Create a new one in Settings, API tokens.` | Nothing was deployed. | Make a new deploy token and update the CI secret. |
 | `401` `The person who made this deploy token can no longer deploy here. Ask a developer to make a new one.` | Its creator left or is now a viewer. | A developer, admin or owner makes a new token. |
 | `415` `Send changes as JSON, with the header Content-Type: application/json, even when there is no body.` | The call was refused. | Add `-H "Content-Type: application/json"`. |
+| `422` `booking-api deploys together with the rest of deploy group booking, so this token, made for booking-api alone, cannot deploy it. Make a deploy token for the group in Settings, API tokens.` | The service joined a deploy group after the token was made. Nothing was deployed. | Make a deploy token for the group and put it in your CI secret. |
 | `422` `Give the image tag to deploy, for example v2.3.1.` | A CI deploy always names a tag. | Send `{"tag": "..."}`. |
 | `404` `We couldn't find that. It may have been removed, or it belongs to a workspace you're not in.` | The target is not the token's own, or was deleted. | A deploy token deploys only its own target. Check the webhook's `<target>`, or make a token for the right one. |
 | `422` with `deploy_failed` | The deploy failed; the current version keeps running. | Read `message` and `detail`, or open `url`. See [Run an app](/run-an-app/#if-it-doesnt-work). |

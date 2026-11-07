@@ -83,6 +83,16 @@ func (s *server) ciDeploy(w http.ResponseWriter, r *http.Request, raw string, pa
 			WriteError(w, errNotFound, s.Logf) // a deploy token deploys its own target only
 			return
 		}
+		// A service in a deploy group deploys with the whole group. A token
+		// made for the service alone never deploys more than that.
+		if sv, err := services.Get(ctx, s.Pool, actor, t.WorkspaceID, target); err == nil && sv.GroupID != nil {
+			name := "its deploy group"
+			if g, err := services.GetGroup(ctx, s.Pool, actor, t.WorkspaceID, *sv.GroupID); err == nil {
+				name = "deploy group " + g.Name
+			}
+			WriteError(w, invalid(sv.Name+" deploys together with the rest of "+name+", so this token, made for "+sv.Name+" alone, cannot deploy it. Make a deploy token for the group in Settings, API tokens."), s.Logf)
+			return
+		}
 	default:
 		u, err := s.Store.UserByID(ctx, t.UserID)
 		if err != nil {

@@ -153,3 +153,24 @@ func TestDeployToken_FollowsItsCreatorsAccess(t *testing.T) {
 		t.Fatalf("after leaving = %d, want 401", code)
 	}
 }
+
+// A deploy token made for one service never deploys more than it was made
+// for: when that service is in a deploy group (which deploys together), the
+// token is refused with a message naming the group.
+func TestDeployToken_ForServiceInGroupIsRefused(t *testing.T) {
+	e := newHealthyEnv(t)
+	owner, ws := e.admin()
+	_, _, svc, g := e.project(t, owner, ws)
+	_, tok := e.deployToken(t, owner, ws, svc)
+	if code, out := e.do(owner, "PUT", "/api/v1/workspaces/"+ws+"/services/"+svc+"/group", map[string]any{"groupId": g}); code != 200 {
+		t.Fatalf("set group = %d %v", code, out)
+	}
+	code, out := e.ci(t, tok, "/api/v1/deploy", `{"tag":"1.27.3"}`)
+	if code != 422 || !strings.Contains(errMessage(out), "deploy group booking") {
+		t.Fatalf("deploy = %d %v", code, out)
+	}
+	_, s := e.do(owner, "GET", "/api/v1/workspaces/"+ws+"/services/"+svc, nil)
+	if s["tag"] == "1.27.3" {
+		t.Fatal("the refused token deployed anyway")
+	}
+}
