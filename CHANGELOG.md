@@ -7,6 +7,8 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [0.2.0-rc.1] - 2026-11-07
+
 ### Added (Phase 2: running apps)
 - Projects and environments: a project groups the services that work together, and each environment (production, staging) is a copy of them on one server, with its own private network where services reach each other by name. Owners and admins add an environment empty or as a copy of another; a copy brings the services with their settings and variables, staged, but never secret values, and its databases start new and empty.
 - Apps from any image, public or private. A registry login saved in Settings, Integrations is picked by the registry the image comes from. Settings and variables changed in the dashboard wait as staged changes, with a bar to review, discard or deploy them.
@@ -19,7 +21,20 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 - Importing a Docker Compose file: each service becomes a Stackstead service, staged, with a report of everything that could not be carried over. Importing it again stages only the differences and never overwrites variables.
 - Guides: [Run an app](docs/site/src/content/docs/run-an-app.md), [Deploy from CI](docs/site/src/content/docs/deploy-from-ci.md), [Databases](docs/site/src/content/docs/databases.md), [Domains and HTTPS](docs/site/src/content/docs/domains.md) and [Import a Compose file](docs/site/src/content/docs/compose.md).
 
+- The `stackstead` command-line tool (sign in with an API token, deploy, `db connect`) downloads from your own control server, for Linux, macOS and Windows; the database page links to it.
+- Servers whose Docker Engine is older than the current release are marked, with the command to upgrade it (Docker Engine updates with the server's packages, which Ubuntu's automatic updates skip).
+
 Nothing to do for existing installs: servers added before need no change, and Docker is installed by the Add server command. Backups and building from Git come in later phases.
+
+### Known issues
+This is a pre-release for trying Phase 2 out, not yet for real apps. Fix before relying on it:
+- While a server's helper restarts (for example when it updates itself), its apps answer with an error for a few seconds ([#134](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/134)).
+- Running apps can be restarted without a deploy when a shared variable, an app's address or a database link changes ([#133](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/133)).
+- Two deploys on the same server at the same time can make one of them fail ([#132](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/132)).
+- If the new version cannot reach the server, a deploy can still stop the old one and report success ([#135](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/135)).
+- A deploy token keeps working after its creator is limited to other projects ([#136](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/136)).
+
+## [0.1.0-rc.1] - 2026-11-06
 
 ### Changed
 - The product is now called Stackstead (working name Biokpo). Settings use the `STACKSTEAD_` prefix, the helper keeps its files in `/var/lib/stackstead-agent`, and the code lives at `github.com/Krafty-Sprouts-Media-LLC/Stackstead`. Nothing was released under the old name, so there is nothing to migrate.
