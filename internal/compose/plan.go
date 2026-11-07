@@ -45,6 +45,9 @@ type PlannedVar struct {
 	Value  string `json:"-"`
 	Secret bool   `json:"secret"`
 	AsFile string `json:"asFile,omitempty"`
+	// Expand marks a value with ${NAME} references, filled in at deploy from
+	// the variables set in Stackstead.
+	Expand bool `json:"expand,omitempty"`
 }
 
 // PlannedService is one app the import makes.
@@ -189,10 +192,15 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 			continue
 		}
 		if refs := refRE.FindAllStringSubmatch(*v, -1); len(refs) > 0 {
+			var from []string
 			for _, r := range refs {
 				st.RequiredVars = append(st.RequiredVars, r[1])
+				from = append(from, r[1])
 			}
-			p.note(Info, "%s: %s comes from a variable you set in Stackstead.", n, k)
+			// Kept as a reference: the value is filled in at deploy, so the
+			// app gets the variable under the name it reads.
+			ps.Vars = append(ps.Vars, PlannedVar{Name: k, Value: *v, Expand: true})
+			p.note(Info, "%s: %s gets its value from %s, which you set in Stackstead.", n, k, strings.Join(slices.Compact(from), ", "))
 			continue
 		}
 		ps.Vars = append(ps.Vars, PlannedVar{Name: k, Value: *v, Secret: secretRE.MatchString(k)})

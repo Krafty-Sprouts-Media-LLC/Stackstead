@@ -106,10 +106,17 @@ func TestPlan_RequiredVarsCollected(t *testing.T) {
 	if !slices.Contains(wp.Settings.RequiredVars, "DB_PASSWORD") {
 		t.Fatalf("required = %v", wp.Settings.RequiredVars)
 	}
-	for _, v := range wp.Vars {
+	// The variable that refers to ${DB_PASSWORD} is kept as a reference, filled
+	// in at deploy: dropping it left WordPress without its database password
+	// (found in the Phase 2 acceptance run).
+	var ref *compose.PlannedVar
+	for i, v := range wp.Vars {
 		if v.Name == "WORDPRESS_DB_PASSWORD" {
-			t.Fatalf("a value that refers to ${DB_PASSWORD} was stored: %+v", v)
+			ref = &wp.Vars[i]
 		}
+	}
+	if ref == nil || ref.Value != "${DB_PASSWORD}" || !ref.Expand {
+		t.Fatalf("WORDPRESS_DB_PASSWORD = %+v, want a reference to ${DB_PASSWORD}", ref)
 	}
 	db := svc(p, "db")
 	for _, v := range db.Vars {

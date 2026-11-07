@@ -75,6 +75,7 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 				Secret        bool
 				AsFile        string
 				LimitedTo     []uuid.UUID
+				Expand        bool
 			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
@@ -117,7 +118,7 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 				}
 			}
 			slices.SortFunc(in.LimitedTo, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
-			meta := Meta{Secret: in.Secret, AsFile: in.AsFile, LimitedTo: slices.Compact(in.LimitedTo), Version: 1}
+			meta := Meta{Secret: in.Secret, AsFile: in.AsFile, LimitedTo: slices.Compact(in.LimitedTo), Version: 1, Expand: in.Expand}
 
 			var id uuid.UUID
 			var nextRaw, liveRaw []byte

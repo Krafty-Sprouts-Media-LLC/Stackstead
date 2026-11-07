@@ -58,7 +58,7 @@ func createApp(ctx context.Context, tx pgx.Tx, box *secrets.Box, wsID, envID uui
 		return uuid.Nil, err
 	}
 	for _, v := range ps.Vars {
-		if err := variables.Insert(ctx, tx, box, wsID, envID, &id, v.Name, v.Value, variables.Meta{Secret: v.Secret, AsFile: v.AsFile, Version: 1}); err != nil {
+		if err := variables.Insert(ctx, tx, box, wsID, envID, &id, v.Name, v.Value, variables.Meta{Secret: v.Secret, AsFile: v.AsFile, Version: 1, Expand: v.Expand}); err != nil {
 			return uuid.Nil, err
 		}
 	}
@@ -180,7 +180,7 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 				for _, v := range ps.Vars {
 					i := slices.IndexFunc(have, func(h variables.CopyVar) bool { return h.Name == v.Name && h.ServiceID != nil && *h.ServiceID == s.ID })
 					if i < 0 {
-						if err := variables.Insert(ctx, tx, box, c.WorkspaceID, env.ID, &s.ID, v.Name, v.Value, variables.Meta{Secret: v.Secret, AsFile: v.AsFile, Version: 1}); err != nil {
+						if err := variables.Insert(ctx, tx, box, c.WorkspaceID, env.ID, &s.ID, v.Name, v.Value, variables.Meta{Secret: v.Secret, AsFile: v.AsFile, Version: 1, Expand: v.Expand}); err != nil {
 							return actions.Result{}, err
 						}
 						continue

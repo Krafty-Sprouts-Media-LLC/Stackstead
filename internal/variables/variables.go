@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -58,6 +59,10 @@ type Meta struct {
 	AsFile    string      `json:"asFile,omitempty"`
 	LimitedTo []uuid.UUID `json:"limitedTo,omitempty"`
 	Version   int         `json:"version"`
+	// Expand fills in ${NAME} with that variable's value at deploy (from any
+	// layer). Only marked values expand, so a value that merely contains ${
+	// (a script, say) is kept as written.
+	Expand bool `json:"expand,omitempty"`
 }
 
 // Resolved is what one service gets.
@@ -164,6 +169,17 @@ func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 			final[x.Name] = val{string(v), *m, layer}
 		}
 	}
+	// References read the other variables' own values (one level, no chains).
+	base := make(map[string]string, len(final))
+	for n, v := range final {
+		base[n] = v.value
+	}
+	for n, v := range final {
+		if v.meta.Expand {
+			v.value = expandRefs(v.value, base)
+			final[n] = v
+		}
+	}
 	r := Resolved{Env: map[string]string{}, Sources: map[string]Source{}}
 	names := make([]string, 0, len(final))
 	for n := range final {
@@ -248,4 +264,19 @@ func List(ctx context.Context, q db.Querier, box *secrets.Box, a actions.Actor, 
 		out = append(out, e)
 	}
 	return out, nil
+}
+
+// refPattern is a reference to another variable: ${NAME}.
+var refPattern = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
+
+// expandRefs replaces each ${NAME} with the value of NAME (empty when unset,
+// as Compose does). $${NAME} stays as the text ${NAME}.
+func expandRefs(value string, vars map[string]string) string {
+	parts := strings.Split(value, "$${")
+	for i, part := range parts {
+		parts[i] = refPattern.ReplaceAllStringFunc(part, func(m string) string {
+			return vars[refPattern.FindStringSubmatch(m)[1]]
+		})
+	}
+	return strings.Join(parts, "${")
 }

@@ -108,6 +108,32 @@ func TestResolve_Precedence(t *testing.T) {
 	}
 }
 
+// A variable can take another's value: ${NAME} in a variable marked to
+// expand is filled in at deploy (how a Compose file's
+// WORDPRESS_DB_PASSWORD: ${DB_PASSWORD} keeps working after an import).
+// Unmarked values keep ${...} as written, and the result stays masked.
+func TestResolve_ExpandsReferences(t *testing.T) {
+	f := setup(t)
+	f.set(t, map[string]any{"name": "DB_PASSWORD", "value": "s3cret-value", "secret": true})
+	f.set(t, map[string]any{"name": "DB_HOST", "value": "db"})
+	f.set(t, map[string]any{"name": "WORDPRESS_DB_PASSWORD", "value": "${DB_PASSWORD}", "expand": true, "serviceId": f.web})
+	f.set(t, map[string]any{"name": "DSN", "value": "mysql://wp:${DB_PASSWORD}@${DB_HOST}/wp?x=${MISSING}", "expand": true, "serviceId": f.web})
+	f.set(t, map[string]any{"name": "SCRIPT", "value": "echo ${HOME}", "serviceId": f.web})
+	r := f.resolve(t, f.web, variables.Next, nil)
+	if r.Env["WORDPRESS_DB_PASSWORD"] != "s3cret-value" {
+		t.Fatalf("WORDPRESS_DB_PASSWORD = %q", r.Env["WORDPRESS_DB_PASSWORD"])
+	}
+	if r.Env["DSN"] != "mysql://wp:s3cret-value@db/wp?x=" {
+		t.Fatalf("DSN = %q", r.Env["DSN"])
+	}
+	if r.Env["SCRIPT"] != "echo ${HOME}" {
+		t.Fatalf("an unmarked value was expanded: %q", r.Env["SCRIPT"])
+	}
+	if got := variables.Mask(r, "connecting with "+r.Env["DSN"]); strings.Contains(got, "s3cret-value") {
+		t.Fatalf("an expanded secret is not masked: %s", got)
+	}
+}
+
 func TestResolve_LimitedTo(t *testing.T) {
 	f := setup(t)
 	f.set(t, map[string]any{"name": "S3_KEY", "value": "abc", "limitedTo": []uuid.UUID{f.worker}})
