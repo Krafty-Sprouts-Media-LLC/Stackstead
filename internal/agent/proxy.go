@@ -39,6 +39,7 @@ const ProxyServiceID = "stackstead-proxy"
 type Ports struct {
 	HTTP, HTTPS int
 	Admin       string // host:port, always on 127.0.0.1
+	Names       string // where the helper answers app names; default NamesAddr
 }
 
 // DefaultPorts are the standard web ports and Caddy's usual admin address.
@@ -48,10 +49,13 @@ var DefaultPorts = Ports{HTTP: 80, HTTPS: 443, Admin: "127.0.0.1:2019"}
 type Proxy struct {
 	Driver  Driver
 	Resolve func(ctx context.Context, alias string) ([]string, error)
-	Ports   Ports  // zero means DefaultPorts
-	Name    string // container name; default ProxyServiceID
-	Volume  string // volume name prefix; default ProxyServiceID
-	Image   string // default CaddyImage
+	// Names, when set, answers each app's stable name, so a version switch
+	// changes an answer instead of reloading the proxy (#125).
+	Names  *Names
+	Ports  Ports  // zero means DefaultPorts
+	Name   string // container name; default ProxyServiceID
+	Volume string // volume name prefix; default ProxyServiceID
+	Image  string // default CaddyImage
 
 	mu       sync.Mutex
 	lastJSON []byte
@@ -152,8 +156,17 @@ func (p *Proxy) adminUp(ctx context.Context) bool {
 // routes does not get a proxy, so ports 80 and 443 stay free. An unchanged
 // configuration is not loaded again.
 func (p *Proxy) Apply(ctx context.Context, c proto.ProxyConfig) error {
-	rc := p.resolve(ctx, c)
-	b, err := buildCaddyConfig(rc, p.ports())
+	rc, table := p.resolve(ctx, c)
+	ports := p.ports()
+	if p.Names != nil {
+		ports.Names = cmp.Or(p.Names.Address(), NamesAddr)
+		if p.Names.Set(table) {
+			// A switch: the proxy looks the names up again within
+			// NamesRefresh. Old copies stop after Apply returns, so wait for it.
+			defer waitRefresh(ctx)
+		}
+	}
+	b, err := buildCaddyConfig(rc, ports)
 	if err != nil {
 		return err
 	}
@@ -197,10 +210,36 @@ func (p *Proxy) Apply(ctx context.Context, c proto.ProxyConfig) error {
 	return nil
 }
 
+// waitRefresh waits until the proxy has looked app names up again.
+func waitRefresh(ctx context.Context) {
+	d, _ := time.ParseDuration(NamesRefresh)
+	select {
+	case <-ctx.Done():
+	case <-time.After(d + time.Second):
+	}
+}
+
+// stableName is an app's name that does not change with its version:
+// ss-<service>-<version> becomes ss-<service>.stackstead.internal.
+func stableName(alias string) (string, bool) {
+	rest, ok := strings.CutPrefix(alias, "ss-")
+	if !ok {
+		return "", false
+	}
+	svc, _, ok := strings.Cut(rest, "-")
+	if !ok || svc == "" {
+		return "", false
+	}
+	return "ss-" + svc + "." + NamesDomain, true
+}
+
 // resolve turns upstream aliases (ss-...:port) into the addresses of the
-// copies answering to them. Fixed addresses are kept as they are.
-func (p *Proxy) resolve(ctx context.Context, c proto.ProxyConfig) proto.ProxyConfig {
+// copies answering to them. With Names, they become the app's stable name
+// instead, and the table says which addresses each name answers. Fixed
+// addresses are kept as they are.
+func (p *Proxy) resolve(ctx context.Context, c proto.ProxyConfig) (proto.ProxyConfig, map[string][]string) {
 	out := c
+	table := map[string][]string{}
 	out.Routes = make([]proto.Route, len(c.Routes))
 	for i, r := range c.Routes {
 		r.Upstreams = nil
@@ -211,13 +250,20 @@ func (p *Proxy) resolve(ctx context.Context, c proto.ProxyConfig) proto.ProxyCon
 				continue
 			}
 			ips, _ := p.Resolve(ctx, host)
+			if name, ok := stableName(host); ok && p.Names != nil {
+				if len(ips) > 0 {
+					table[name] = ips
+					r.Upstreams = append(r.Upstreams, net.JoinHostPort(name, port))
+				}
+				continue
+			}
 			for _, ip := range ips {
 				r.Upstreams = append(r.Upstreams, net.JoinHostPort(ip, port))
 			}
 		}
 		out.Routes[i] = r
 	}
-	return out
+	return out, table
 }
 
 // State reports whether the proxy answers, its version, and the certificate
@@ -307,13 +353,9 @@ func buildCaddyConfig(c proto.ProxyConfig, ports Ports) ([]byte, error) {
 		if len(r.Upstreams) == 0 {
 			handle = append(handle, obj{"handler": "static_response", "status_code": 503, "body": "This app has no running copies right now."})
 		} else {
-			ups := make([]any, 0, len(r.Upstreams))
-			for _, u := range r.Upstreams {
-				ups = append(ups, obj{"dial": u})
-			}
 			handle = append(handle,
 				obj{"handler": "encode", "encodings": obj{"zstd": obj{}, "gzip": obj{}}, "prefer": []string{"zstd", "gzip"}},
-				obj{"handler": "reverse_proxy", "upstreams": ups})
+				reverseProxy(r.Upstreams, ports))
 		}
 		app := obj{"match": []any{match}, "handle": handle, "terminal": true}
 
@@ -366,6 +408,32 @@ func buildCaddyConfig(c proto.ProxyConfig, ports Ports) ([]byte, error) {
 		apps["tls"] = obj{"certificates": obj{"load_pem": pems}}
 	}
 	return json.Marshal(obj{"admin": obj{"listen": ports.Admin}, "apps": apps})
+}
+
+// reverseProxy sends requests to upstreams. App names (ss-....stackstead.internal)
+// are looked up at the helper every NamesRefresh, so the configuration stays
+// the same when the app's copies change; fixed addresses are dialled as they are.
+func reverseProxy(upstreams []string, ports Ports) obj {
+	var sources []any
+	for _, u := range upstreams {
+		host, port, err := net.SplitHostPort(u)
+		if err != nil || !strings.HasSuffix(host, "."+NamesDomain) {
+			continue
+		}
+		sources = append(sources, obj{"source": "a", "name": host, "port": port, "refresh": NamesRefresh,
+			"resolver": obj{"addresses": []string{cmp.Or(ports.Names, NamesAddr)}}, "versions": obj{"ipv4": true}})
+	}
+	if len(sources) == len(upstreams) && len(sources) > 0 {
+		if len(sources) == 1 {
+			return obj{"handler": "reverse_proxy", "dynamic_upstreams": sources[0]}
+		}
+		return obj{"handler": "reverse_proxy", "dynamic_upstreams": obj{"source": "multi", "sources": sources}}
+	}
+	ups := make([]any, 0, len(upstreams))
+	for _, u := range upstreams {
+		ups = append(ups, obj{"dial": u})
+	}
+	return obj{"handler": "reverse_proxy", "upstreams": ups}
 }
 
 // needsProxy reports whether a server needs the proxy at all: for an app

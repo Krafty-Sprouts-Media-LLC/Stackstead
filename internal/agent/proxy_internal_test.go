@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -129,7 +130,7 @@ func TestProxy_ResolvesAliases(t *testing.T) {
 		}
 		return nil, nil
 	}}
-	c := p.resolve(context.Background(), proto.ProxyConfig{Routes: []proto.Route{
+	c, _ := p.resolve(context.Background(), proto.ProxyConfig{Routes: []proto.Route{
 		{Hosts: []string{"a.example.com"}, Upstreams: []string{"ss-aaaaaaaa-12345678:3000"}},
 		{Hosts: []string{"dash.example.com"}, Upstreams: []string{"127.0.0.1:8080"}},
 	}})
@@ -225,7 +226,14 @@ func TestJobs_StartHealthSwitchStop_NoDowntime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.Proxy = &Proxy{Driver: d, Resolve: d.Resolve, Ports: Ports{HTTP: 18081, HTTPS: 18444, Admin: "127.0.0.1:12020"}, Name: "stackstead-proxy-nodowntime", Volume: "stackstead-proxy-nodowntime"}
+	// The proxy looks the app up at the helper's name answerer, so the
+	// switch changes an answer, not the proxy's configuration (#125).
+	names := &Names{Addr: "127.0.0.1:15353"}
+	if err := names.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(names.Stop)
+	r.Proxy = &Proxy{Driver: d, Resolve: d.Resolve, Names: names, Ports: Ports{HTTP: 18081, HTTPS: 18444, Admin: "127.0.0.1:12020"}, Name: "stackstead-proxy-nodowntime", Volume: "stackstead-proxy-nodowntime"}
 	svc := func(version string) proto.DesiredService {
 		return proto.DesiredService{ID: "nodowntime-app", Name: "app", Image: "traefik/whoami:v1.11", Network: netName, Replicas: 1,
 			Env: map[string]string{"VERSION": version}, StopGrace: 2 * time.Second,
@@ -292,8 +300,18 @@ func TestJobs_StartHealthSwitchStop_NoDowntime(t *testing.T) {
 	if res := r.RunJob(ctx, proto.Job{ID: "h", Kind: proto.JobHealth, Service: v2, Old: started.Containers, Timeout: time.Minute}); !res.OK {
 		t.Fatalf("health = %+v", res)
 	}
+	px := r.Proxy.(*Proxy)
+	px.mu.Lock()
+	before := slices.Clone(px.lastJSON)
+	px.mu.Unlock()
 	if err := r.Apply(ctx, des(2, v2)); err != nil { // the switch
 		t.Fatal(err)
+	}
+	px.mu.Lock()
+	after := slices.Clone(px.lastJSON)
+	px.mu.Unlock()
+	if !bytes.Equal(before, after) {
+		t.Fatal("the switch reloaded the proxy; it should only change the app's name answer")
 	}
 	if res := r.RunJob(ctx, proto.Job{ID: "x", Kind: proto.JobStop, Service: v2, Timeout: time.Minute}); !res.OK {
 		t.Fatalf("stop = %+v", res)

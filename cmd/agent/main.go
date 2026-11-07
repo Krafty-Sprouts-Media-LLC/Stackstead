@@ -130,7 +130,16 @@ func apps(ctx context.Context, state string, logger *log.Logger) (*agent.Reconci
 	version, _ := d.Version(ctx)
 	rec, err := agent.NewReconciler(d, state)
 	if err == nil {
-		rec.Proxy = &agent.Proxy{Driver: d, Resolve: d.Resolve}
+		proxy := &agent.Proxy{Driver: d, Resolve: d.Resolve}
+		// App names for the web proxy, so deploys switch versions without
+		// reloading it (#125). Without them, every switch reloads the proxy.
+		names := &agent.Names{}
+		if nerr := names.Start(ctx); nerr != nil {
+			logger.Printf("Could not answer app names on %s (%v); deploys will reload the web proxy.", agent.NamesAddr, nerr)
+		} else {
+			proxy.Names = names
+		}
+		rec.Proxy = proxy
 	}
 	if err != nil {
 		logger.Printf("Could not load what this server should run: %v", err)
