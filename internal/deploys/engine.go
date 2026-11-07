@@ -199,8 +199,11 @@ func (e *Engine) recordRun(ctx context.Context, serverID uuid.UUID, r proto.JobR
 		where s.id = $1 and e.server_id = $2`, id, serverID).Scan(&ws); err != nil {
 		return // not a service of this server
 	}
-	if res, err := variables.Resolve(ctx, e.d.Pool, e.d.Box, ws, id, nil, variables.Live); err == nil {
-		r.Output = variables.Mask(res, r.Output)
+	// Without the secrets to hide, the output is not kept (fail closed).
+	if mask, err := variables.MaskerFor(ctx, e.d.Pool, e.d.Box, ws, id, variables.Live); err == nil {
+		r.Output = mask(r.Output)
+	} else {
+		r.Output = "(the output is hidden: the secrets to hide in it could not be read)"
 	}
 	if err := RecordRun(ctx, e.d.Pool, ws, r); err != nil {
 		e.d.Logf("could not store a scheduled run: %v", err)

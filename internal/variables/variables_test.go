@@ -147,6 +147,16 @@ func TestResolve_ExpandedValueIsCapped(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "HUGE") {
 		t.Fatalf("resolve = %v, want a refusal naming HUGE", err)
 	}
+	// Masking does not depend on filling references in, so a value that is
+	// too big never turns masking off.
+	f.set(t, map[string]any{"name": "API_KEY", "value": "key-123456789", "secret": true, "serviceId": f.web})
+	mask, err := variables.MaskerFor(context.Background(), f.pool, f.box, f.ws, f.web, variables.Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := mask("calling with key-123456789"); strings.Contains(got, "key-123456789") {
+		t.Fatalf("not masked: %s", got)
+	}
 }
 
 func TestResolve_LimitedTo(t *testing.T) {

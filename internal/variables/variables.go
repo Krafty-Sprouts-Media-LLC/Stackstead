@@ -299,3 +299,37 @@ func expandRefs(value string, vars map[string]string) (string, []string) {
 	}
 	return strings.Join(parts, "${"), used
 }
+
+// MaskerFor returns a function that hides the secret values a service's
+// environment holds (its own and shared ones, next and live) in text such as
+// logs. It does not fill references in, so it works even when a value is too
+// big to deploy. On error, callers must not show the text (fail closed).
+func MaskerFor(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceID uuid.UUID, _ Which) (func(string) string, error) {
+	var envID uuid.UUID
+	err := q.QueryRow(ctx, `select environment_id from services where workspace_id = $1 and id = $2`, wsID, serviceID).Scan(&envID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, projects.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	rows, err := load(ctx, q, wsID, envID)
+	if err != nil {
+		return nil, err
+	}
+	var values []string
+	for _, x := range rows {
+		for _, w := range []Which{Next, Live} {
+			m, sealed := x.pick(w)
+			if m == nil || !m.Secret || sealed == nil {
+				continue
+			}
+			v, err := box.Open(sealed, aad(x.ID))
+			if err != nil {
+				return nil, err
+			}
+			values = append(values, string(v))
+		}
+	}
+	return func(text string) string { return MaskValues(values, text) }, nil
+}

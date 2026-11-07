@@ -57,15 +57,17 @@ func (s *server) serviceLogs(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
-	var secret []string
-	if res, err := variables.Resolve(ctx, s.Pool, s.Box, x.WorkspaceID, x.ID, nil, variables.Live); err == nil {
-		secret = res.SecretValues()
+	// Without the secrets to hide, no output is shown at all (fail closed).
+	mask, err := variables.MaskerFor(ctx, s.Pool, s.Box, x.WorkspaceID, x.ID, variables.Live)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
 	}
 	send, ok := sse(w)
 	if !ok {
 		return
 	}
-	v := s.Logs.Watch(ctx, server, x.ID.String(), func(t string) string { return variables.MaskValues(secret, t) })
+	v := s.Logs.Watch(ctx, server, x.ID.String(), mask)
 	defer v.Stop()
 	keep := time.NewTicker(25 * time.Second)
 	defer keep.Stop()
