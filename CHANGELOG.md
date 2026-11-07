@@ -7,6 +7,20 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Added (Phase 2: running apps)
+- Projects and environments: a project groups the services that work together, and each environment (production, staging) is a copy of them on one server, with its own private network where services reach each other by name. Owners and admins add an environment empty or as a copy of another; a copy brings the services with their settings and variables, staged, but never secret values, and its databases start new and empty.
+- Apps from any image, public or private. A registry login saved in Settings, Integrations is picked by the registry the image comes from. Settings and variables changed in the dashboard wait as staged changes, with a bar to review, discard or deploy them.
+- Deploys with no downtime: pre-deploy checks (missing variables, an image that cannot be found or is built for another processor, a domain that does not point here yet), then pull, the release step, new copies next to the old ones, health checks, the switch, and stopping the old copies. A failure at any step leaves the current version running. Deploy a tag, roll back to one of the last 5 deployments, and promote the exact image to another environment. Every deployment has a live log with secret values masked.
+- Variables in three layers (automatic, shared by the environment, the service's own), secrets that show only "set" and that only owners and admins can reveal (recorded in Activity), files mounted from variables, and required variables taken from your `.env.example`.
+- Health checks (http, tcp, a command, the image's own), copies, CPU and memory limits, one copy at a time for apps that must never run twice, a graceful stop, published ports, live output, and scheduled jobs with their runs.
+- Deploying from CI: a deploy token for one service or deploy group, and one call that waits for the result, so a failed deploy fails the CI run. The `stackstead` command (downloaded from your control server) does the same, and registry watching deploys new images by itself. CI and registry deploys change only the image. A trigger log lists every request to deploy and what happened to it.
+- Managed PostgreSQL 16, 17 and 18 (with pgvector if you want it) and Redis 8, with their data on a volume and their password never in the environment. Linked apps get `DATABASE_URL` or `REDIS_URL`. `stackstead db connect` opens a tunnel from your computer for your database tool or a coding agent; it is recorded in Activity and closes on its own.
+- Addresses: every app gets a temporary sslip.io address at once, and owners and admins add their own domains with HTTPS certificates that renew by themselves. Connecting Cloudflare lets Stackstead make the DNS records, get certificates through DNS, and give all apps addresses under one domain of yours.
+- Importing a Docker Compose file: each service becomes a Stackstead service, staged, with a report of everything that could not be carried over. Importing it again stages only the differences and never overwrites variables.
+- Guides: [Run an app](docs/site/src/content/docs/run-an-app.md), [Deploy from CI](docs/site/src/content/docs/deploy-from-ci.md), [Databases](docs/site/src/content/docs/databases.md), [Domains and HTTPS](docs/site/src/content/docs/domains.md) and [Import a Compose file](docs/site/src/content/docs/compose.md).
+
+Nothing to do for existing installs: servers added before need no change, and Docker is installed by the Add server command. Backups and building from Git come in later phases.
+
 ### Changed
 - The product is now called Stackstead (working name Biokpo). Settings use the `STACKSTEAD_` prefix, the helper keeps its files in `/var/lib/stackstead-agent`, and the code lives at `github.com/Krafty-Sprouts-Media-LLC/Stackstead`. Nothing was released under the old name, so there is nothing to migrate.
 

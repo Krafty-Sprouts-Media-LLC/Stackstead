@@ -14,6 +14,7 @@ export default defineConfig({
 			plugins: [starlightLinksValidator()],
 			sidebar: [
 				{ label: 'Start here', items: ['', 'install-control-server', 'add-a-server', 'people-and-roles'] },
+				{ label: 'Run apps', items: ['run-an-app', 'deploy-from-ci', 'databases', 'domains', 'compose'] },
 				{ label: 'Help', items: ['troubleshooting'] },
 			],
 		}),

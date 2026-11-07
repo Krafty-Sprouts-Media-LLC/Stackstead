@@ -1,0 +1,161 @@
+---
+title: Deploy from CI
+description: Deploy a new image tag from GitHub Actions or any CI with a deploy token, or let Stackstead watch your registry and deploy new images by itself.
+---
+
+**What you will do:** make a deploy token for one service or deploy group, store it as a secret in your CI, and add one step that asks Stackstead to deploy the tag your CI just pushed. The step waits for the deploy to finish, so a deploy that fails also fails the CI run. If you would rather not touch CI, Stackstead can watch your registry instead.
+
+## Before you start
+
+- The service has been added in Stackstead (see [Run an app](/run-an-app/)). It may or may not have been deployed yet; a first deploy from CI takes all of its staged settings.
+- You are a **developer, admin or owner**. Viewers cannot make deploy tokens.
+- Your CI builds the image and pushes it to a registry the server can pull from (with a registry login in **Settings, Integrations** for a private image).
+- There is no official GitHub Action yet. The steps below use `curl` or the `stackstead` command.
+
+## Steps
+
+### Make a deploy token
+
+1. In the dashboard, open **Settings, API tokens** and choose **New token**.
+2. Under **Kind**, choose **Deploy** (*For CI: it can only start deploys of one deploy group or service.*).
+3. Give it a **Name** after where it is used, for example `GitHub Actions deploy`.
+4. Under **What it may deploy**, choose the service, for example `booking-api (Booking / production)`, or a deploy group (`Group: booking-api, booking-worker (Booking / production)`). It can start deploys of this and nothing else: no logs, settings or other services.
+5. Choose when it **Expires** (**Never**, or **After** a number of days from 1 to 3650), then **Create token**.
+6. Copy the token (it starts with `ss_d_`). It is shown once: *Copy it now: it is not shown again.*
+
+If the service is in a deploy group with a release step, make the token for the **group**. A token for one service deploys only that service, without the group's release step.
+
+### Store it in GitHub
+
+In your repository on GitHub, open **Settings, Secrets and variables, Actions** and add a repository secret named `STACKSTEAD_DEPLOY_TOKEN` with the token as its value.
+
+### Add the deploy step
+
+After the step that pushes the image, add:
+
+```yaml
+- name: Deploy to Stackstead
+  env:
+    STACKSTEAD_URL: https://panel.example.com
+    STACKSTEAD_TOKEN: ${{ secrets.STACKSTEAD_DEPLOY_TOKEN }}
+    TAG: ${{ github.ref_name }}
+  run: |
+    curl --fail-with-body --silent --show-error --max-time 1900 \
+      -X POST "$STACKSTEAD_URL/api/v1/deploy" \
+      -H "Authorization: Bearer $STACKSTEAD_TOKEN" \
+      -H "Content-Type: application/json" \
+      -H "X-Stackstead-CI-Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+      -d "{\"tag\": \"$TAG\"}"
+```
+
+- `STACKSTEAD_URL` is your dashboard's address.
+- `tag` is the image tag your CI pushed, for example `v2.3.1`. The image name is the one the service already has.
+- `Content-Type: application/json` is required; without it the call is refused.
+- `X-Stackstead-CI-Run` is optional. Set to the run's address, it is added to the reason in the trigger log, so you can find the run that asked for a deploy.
+
+## What you should see
+
+The call waits for the deploy, up to 30 minutes. When it succeeds, it answers `200`:
+
+```json
+{"deploymentId": "...", "status": "succeeded", "tag": "v2.3.1", "url": "https://panel.example.com/w/.../services/...?tab=deployments"}
+```
+
+`url` opens the service's **Deployments** tab. In the dashboard, the deployment shows **From** `CI`, and Activity says *Deploy of booking-api to v2.3.1 requested from CI*.
+
+When the deploy fails, the call answers `422`, so `curl --fail-with-body` fails the CI step:
+
+```json
+{"error": {"code": "deploy_failed", "message": "booking-api did not answer on port 8080 within 5 min. It listens on 8000: set the port to 8000.", "detail": "Failed at health. The current version keeps running."}, "deploymentId": "...", "status": "failed", "url": "..."}
+```
+
+If the deploy is still running after 30 minutes, the call answers `202` with `"status": "running"` and the message *The deploy is still running after 30 minutes. Follow it at the address given.*
+
+### Without waiting
+
+Add `?wait=false` to the address (`$STACKSTEAD_URL/api/v1/deploy?wait=false`) to start the deploy and return at once. The answer is `202` with `"status": "queued"` and the `url`. The CI run then does not know whether the deploy worked.
+
+## What a CI deploy changes
+
+A deploy from CI changes only the image tag. Settings and variables staged in the dashboard stay staged and wait for a deploy from the dashboard. The trigger log says how many were left out, for example *deployed v2.3.1; 1 staged change was not included*. The tag deployed from CI becomes the tag later dashboard deploys use.
+
+## Other ways to call it
+
+### The stackstead command
+
+The control server hands out a small command-line tool at `/downloads/cli/<os>/<arch>`, where `<os>` is `linux`, `darwin` (macOS) or `windows`, and `<arch>` is `amd64` or `arm64`. The Windows file is `stackstead.exe`. In CI it reads `STACKSTEAD_URL` and `STACKSTEAD_TOKEN` from the environment, and in GitHub Actions it sets the `X-Stackstead-CI-Run` header by itself:
+
+```yaml
+- name: Deploy to Stackstead
+  env:
+    STACKSTEAD_URL: https://panel.example.com
+    STACKSTEAD_TOKEN: ${{ secrets.STACKSTEAD_DEPLOY_TOKEN }}
+  run: |
+    curl -fsSL -o stackstead "$STACKSTEAD_URL/downloads/cli/linux/amd64"
+    chmod +x stackstead
+    ./stackstead deploy --tag "${{ github.ref_name }}"
+```
+
+It prints `Deploying v2.3.1...`, then `Deployed v2.3.1.` and the link, and exits with 0. When the deploy fails it prints `The deploy failed:` with the reason and exits with 1, which fails the step. `--no-wait` starts the deploy and returns. With a personal token instead of a deploy token, add `--target` with the deploy group or service id.
+
+### The webhook form
+
+For tools that cannot set headers, the token can go in the address:
+
+```text
+POST https://panel.example.com/hooks/deploy/<target>?t=ss_d_...
+```
+
+`<target>` is the id of the token's service or deploy group (a service's id is the last part of its page address in the dashboard). Send the same JSON body, `{"tag": "v2.3.1"}`, with `Content-Type: application/json`. A token in an address can end up in logs along the way, so prefer the header form when you can.
+
+## Watch the registry instead
+
+Stackstead can check your registry and deploy new images by itself, with nothing in CI. Watching belongs to a deploy group.
+
+1. On the service's **Settings** tab, under **Deploy behaviour**, make a deploy group: give it a name and the image repository (for example `ghcr.io/your-org/booking-api`), then choose **Make a group**. A service that is already in a group skips this.
+2. Under **Registry watching**, write what to follow:
+   - a tag, such as `latest`: a new image is deployed whenever the tag points at a new one;
+   - a version pattern, such as `v*` or `v2.*`: the newest release version that matches and is newer than the running one is deployed. Pre-releases (`v2.4.0-rc.1`) are skipped.
+3. Choose how often to **check every**: 1 minute (the default) up to 1 hour. Then choose **Watch**.
+
+It says *Watching for v2.\*. New images deploy by themselves.* Like a CI deploy, it changes only the image; staged changes wait for a deploy from the dashboard. **Stop watching** ends it.
+
+## The trigger log
+
+Every request to deploy is listed in the **Trigger log** on the **Deployments** tab, with what happened and why, including requests that changed nothing. The last 500 are kept.
+
+- **Source**: Dashboard, CI, Registry, Rollback or Promote.
+- **Outcome**:
+  - **Deployed**, for example *deployed v2.3.1*, or from watching *deploying v2.4.0, the newest version matching v2.\**;
+  - **Nothing new**, for example *latest has not changed* or *no version newer than v2.4.0 matches v2.\**;
+  - **Ignored**, for example *ignored: tag v3.0.0 does not match v2.\**;
+  - **Queued**: *waiting for the deploy that is running to finish*;
+  - **Failed**, with the step and the reason.
+
+When a deployment was started, **See the deployment** opens it.
+
+## Rotate or revoke a token
+
+In **Settings, API tokens**:
+
+- **Rotate** gives a new token with the same name and access. The old one stops working at once. Put the new one in your CI secret.
+- **Revoke** stops it for good: anything using it stops working now.
+
+A deploy token acts with its creator's access as it is now. If that person leaves the workspace or becomes a viewer, the token stops working.
+
+## If it doesn't work
+
+| What you see | Does it matter | What to do |
+|---|---|---|
+| `401` `Send a deploy token: Authorization: Bearer ss_d_... (create one in Settings, API tokens).` | No token reached Stackstead; nothing was deployed. | Check that the secret name in the workflow matches the one in GitHub. |
+| `401` `This API token is not valid. It may have been revoked or have expired. Create a new one in Settings, API tokens.` | Nothing was deployed. | Make a new deploy token and update the CI secret. |
+| `401` `The person who made this deploy token can no longer deploy here. Ask a developer to make a new one.` | Its creator left or is now a viewer. | A developer, admin or owner makes a new token. |
+| `415` `Send changes as JSON, with the header Content-Type: application/json, even when there is no body.` | The call was refused. | Add `-H "Content-Type: application/json"`. |
+| `422` `Give the image tag to deploy, for example v2.3.1.` | A CI deploy always names a tag. | Send `{"tag": "..."}`. |
+| `404` `We couldn't find that. It may have been removed, or it belongs to a workspace you're not in.` | The target is not the token's own, or was deleted. | A deploy token deploys only its own target. Check the webhook's `<target>`, or make a token for the right one. |
+| `422` with `deploy_failed` | The deploy failed; the current version keeps running. | Read `message` and `detail`, or open `url`. See [Run an app](/run-an-app/#if-it-doesnt-work). |
+| Registry watching: *registry check failed: ...* in the trigger log | Nothing was deployed. | Check the image repository and the registry login in **Settings, Integrations**. |
+| `Set the deploy group's image repository first, for example ghcr.io/your-org/app.` | Watching needs to know which repository to check. | Give the group its image repository. |
+| `Check the registry every 1 minute at least, and at most every hour.` | Nothing was changed. | Pick an interval from the list. |
+
+More in [Troubleshooting](/troubleshooting/).

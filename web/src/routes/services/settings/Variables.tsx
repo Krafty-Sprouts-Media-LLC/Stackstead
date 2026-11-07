@@ -237,7 +237,7 @@ export function VariablesSection({ s }: { s: Service }) {
 				{admin
 					? 'As an owner or admin you can reveal one; revealing is recorded in Activity.'
 					: 'Only owners and admins can reveal a secret.'}{' '}
-				Shared variables are changed on the project page.
+				Shared variables of the environment cannot be changed in the dashboard yet.
 			</Hint>
 
 			<RequiredVars

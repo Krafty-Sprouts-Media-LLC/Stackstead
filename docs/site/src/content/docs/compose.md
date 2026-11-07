@@ -1,0 +1,160 @@
+---
+title: Import a Compose file
+description: Turn a Docker Compose file into Stackstead services, see what carries over and what does not, and import it again when it changes.
+---
+
+**What you will do:** paste or upload a Compose file into an environment. Stackstead shows what each part becomes and lists, in plain words, everything it cannot carry over. Each service in the file becomes a Stackstead service, staged: nothing runs until the first deploy. This is also the way to move a stack from another tool, such as Dokploy.
+
+## Before you start
+
+- You are a **developer, admin or owner**. Turning a database image into a managed database is an **owner's or admin's** choice.
+- The environment you import into exists (see [Run an app](/run-an-app/)). A first import goes into an environment with no services of the same names.
+- Every service uses a ready image. Stackstead does not build images from source yet.
+- Small files the Compose file mounts, such as `nginx.conf`, are at hand, up to 256 KB each.
+
+## Steps
+
+1. On the project page, pick the environment and choose **Import Compose file** (or **New service**, then **From a Compose file**).
+2. Paste the file under **Compose file**, or choose **Upload a file**.
+3. Under **Files it mounts**, choose **Add files** for each small file the Compose file mounts. Name each as the Compose file names it, for example `config/nginx.conf`. Stackstead never reads files from the control server.
+4. Choose **Check the file**.
+5. Look at **Services it will make** and the **Report**. For a PostgreSQL or Redis image, choose under **Becomes** whether it is a **Managed database** or stays **As an app**.
+6. Choose **Import, staged**.
+7. Review the staged changes from the bar on the environment page, set the variables it needs, then deploy.
+
+## What you should see
+
+After **Check the file**, each service is listed with its **Image**, its **Variables** (names only, with **Secret** on the ones that look like passwords or keys), and what it **Becomes**. Values never appear: *Values never appear in this report. Secrets in the file are stored encrypted and shown only as set.*
+
+After importing: **Imported** *Made 3 services, staged. Nothing runs until the first deploy.*
+
+### The report
+
+Each line has a level:
+
+- **Not supported**: that part was not carried over. Fix it before you deploy, or do it another way in Stackstead.
+- **Warning**: carried over, but check it.
+- **Info**: carried over differently, which is usually fine.
+
+If everything maps as it is, the report says *Everything in the file maps to Stackstead as it is.* Lines you may see:
+
+| Level | Line |
+|---|---|
+| Not supported | `web: builds its image from source. Build it in CI and use the image, or wait for Git builds (Phase 3).` |
+| Not supported | `web: mounts config/nginx.conf from the server's disk at /etc/nginx/nginx.conf. Paste the file with the import, or use a named volume.` |
+| Not supported | `web: Compose secrets and configs are not carried over; set them as variables (mounted as files if needed).` |
+| Warning | `mailer: port 2525 is published on the server and open to the internet.` |
+| Warning | `worker: /data is an unnamed volume; it was given the name worker-data so its data is kept.` |
+| Info | `dokploy-network: dropped. Every environment has its own private network, where services reach each other by name.` |
+| Info | `booking-api: APP_KEY comes from a variable you set in Stackstead.` |
+| Info | `booking-api: port 8000 is served at its web address (HTTPS) instead of a raw port 8000.` |
+| Info | `booking-api: depends_on (cache, db) does not order starts here; all services start together and apps should retry their connections.` |
+| Info | `booking-api: traefik labels were dropped; set its web address in Domains.` |
+| Info | `db: imported as an app; managed MariaDB comes later. Its data stays on its volume.` (for a `mariadb` or `mysql` image) |
+
+### What carries over
+
+- **Images and tags**, **commands** (an entrypoint and command are joined into one), **copies** (`deploy.replicas`), **CPU and memory limits**, and the **graceful stop** (`stop_grace_period`).
+- **Variables** with a value are kept, as service variables. Names that look like passwords, secrets, tokens or keys become secrets. A variable written as `${APP_KEY}` or with no value becomes a required variable: set it in Stackstead, and the deploy is blocked until you do.
+- **Named volumes** keep their names. A mounted file you added becomes a variable mounted as a file at the same path.
+- **The first port** becomes the app's port, served at its web address with HTTPS. Further published ports are published on the server.
+- **Health checks** written as `CMD` or `CMD-SHELL` become a command health check.
+
+## What is refused
+
+Some files are refused as a whole, so nothing is imported until you change them. The message names the problem:
+
+| Message | What to do |
+|---|---|
+| `booking-api: env_file is not supported; set those variables in Stackstead after the import` | Remove `env_file` and set the variables in Stackstead. |
+| `include is not supported: paste one Compose file with all its services` | Merge the files into one. |
+| `booking-api: extends from another file is not supported; paste one Compose file with all its services` | Copy the extended service into the file. |
+| `several YAML documents in one file are not supported: paste one Compose file with all its services` | Remove the `---` separators and join the services. |
+| `booking-api: label_file is not supported; set labels in the file itself` | Write the labels in the file. |
+| `booking-api: foo is not supported in an import` (and `foo is not supported in an import` at the top level) | Remove the key Stackstead does not know. Keys starting with `x-` are allowed. |
+
+A service with `build` is not refused: it is listed as **Not supported** in the report and not made.
+
+## Databases in the file
+
+A `postgres`, `pgvector/pgvector` or `redis` image is offered as a managed database, with the version read from its tag. If an owner or admin picks **Managed database**, Stackstead creates a new, empty managed database with its own password instead (see [Databases](/databases/)), and links it to the apps that `depends_on` it, so they get `DATABASE_URL` or `REDIS_URL`. Data in the old database is not moved. Choose **As an app** to run the image as written.
+
+## Import again
+
+When the file changes, choose **Import again** on the environment and paste the new version. It compares the file with what the environment has now and stages only the differences: *Compares the file with what this environment has now and stages only the differences. Variables are never overwritten.* Choose **Stage the differences**.
+
+- New services are added, staged.
+- Services whose image, tag or settings changed are updated, staged.
+- New variables are added. A variable that already exists keeps its value. If the file has another value, you see *booking-api: APP_ENV differs in the file; change it in Variables if the file is right.*
+- A service that is no longer in the file is kept: *worker is not in the file any more; it was kept. Delete it yourself if it should go.*
+- Managed databases keep their own settings.
+
+It says, for example, *1 added, 2 changed, staged.*
+
+## Example: moving a stack from Dokploy
+
+A typical Dokploy stack for a Laravel API with PostgreSQL and Redis:
+
+```yaml
+services:
+  booking-api:
+    image: ghcr.io/your-org/booking-api:v2.3.1
+    ports:
+      - "8000:8000"
+    environment:
+      APP_ENV: production
+      APP_KEY: ${APP_KEY}
+      DB_HOST: db
+    depends_on: [db, cache]
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.booking.rule: Host(`shop.example.com`)
+    networks: [dokploy-network, default]
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+  cache:
+    image: redis:8
+networks:
+  dokploy-network:
+    external: true
+volumes:
+  db-data: {}
+```
+
+**Check the file** reports:
+
+```text
+Info  dokploy-network: dropped. Every environment has its own private network, where services reach each other by name.
+Info  booking-api: APP_KEY comes from a variable you set in Stackstead.
+Info  booking-api: port 8000 is served at its web address (HTTPS) instead of a raw port 8000.
+Info  booking-api: depends_on (cache, db) does not order starts here; all services start together and apps should retry their connections.
+Info  booking-api: traefik labels were dropped; set its web address in Domains.
+Info  db: POSTGRES_PASSWORD comes from a variable you set in Stackstead.
+```
+
+Then:
+
+1. For `db` and `cache`, choose **Managed database** (PostgreSQL 17 and Redis 8). `booking-api` is linked to both and gets `DATABASE_URL` and `REDIS_URL`; change your app to read them, or keep `DB_HOST: db`, which still reaches the database by name.
+2. Choose **Import, staged**.
+3. On `booking-api`, set `APP_KEY` as a secret in **Variables**. It is a required variable, so the deploy is blocked until it is set.
+4. Set the release step to `php artisan migrate --force` (see [Databases](/databases/#run-migrations-with-the-release-step)).
+5. Deploy from the bar, and check the app on its temporary address.
+6. Copy your data from the old database into the new one, for example with `pg_dump` on the old server and `psql` through `stackstead db connect db` on your computer.
+7. Add `shop.example.com` in **Settings, Domains**, and point its DNS at the new server (see [Domains and HTTPS](/domains/)).
+
+## If it doesn't work
+
+| What you see | Does it matter | What to do |
+|---|---|---|
+| `config/nginx.conf is larger than 256 KB. Only small text files can be added; use a volume for bigger ones.` | The file was not added. | Put bigger files on a volume. |
+| `this Compose file could not be read: ...` | Nothing was imported. | Fix the error it names; `docker compose config` on your computer shows the same. |
+| `this is not a Compose file: ...` | The text is not valid YAML. | Check the indentation, or upload the file instead of pasting. |
+| `This environment already has a service called booking-api. Import into an empty environment, or use Import again.` | Nothing was imported. | Use **Import again**, or import into another environment. |
+| A line marked **Not supported** | That part is not in Stackstead. | Do it the way the line says before you deploy. |
+| The deploy is blocked: `booking-api is missing APP_KEY` | Variables written as `${...}` must be set in Stackstead. | Set them in **Variables**, then deploy. |
+
+More in [Troubleshooting](/troubleshooting/).

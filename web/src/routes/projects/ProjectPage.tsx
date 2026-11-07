@@ -442,8 +442,8 @@ function AddEnvironment({
 						</ul>
 					)}
 					<Hint>
-						Secret values are never copied, and databases start new and empty; copy data in from a backup if
-						you need it. Deploy from the bar on the environment page once its secrets are set.
+						Secret values are never copied, and databases start new and empty. Deploy from the bar on the
+						environment page once its secrets are set.
 					</Hint>
 				</div>
 				<DialogFooter>

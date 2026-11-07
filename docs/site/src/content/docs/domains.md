@@ -1,0 +1,108 @@
+---
+title: Domains and HTTPS
+description: Every app gets a temporary address at once; add your own domains, with HTTPS certificates that renew by themselves, and let Cloudflare handle DNS if you use it.
+---
+
+**What you will do:** add your own domain to an app, point its DNS record at the server, and let Stackstead get its HTTPS certificate. If your domain is on Cloudflare, connect Cloudflare once and Stackstead makes the DNS records and certificates for you.
+
+## Before you start
+
+- You are an **owner or admin**. Developers and viewers see an app's domains but cannot add or remove them.
+- The app has a port set (**Settings, Network & ports, Port the app listens on**). Without one it has no web address.
+- The app's server has ports **80 and 443** open to the internet.
+- You can change DNS for the domain, at your DNS provider or in Cloudflare.
+
+## The temporary address
+
+Every app with a port gets a temporary address from its server's IP, through sslip.io, as soon as it is deployed: `booking-api.203-0-113-7.sslip.io` in production, and `booking-api-staging.203-0-113-7.sslip.io` in an environment called `staging`. It has HTTPS and needs no DNS. The dashboard lists it as *Temporary, for testing*; use your own domain for real visitors.
+
+## Steps
+
+1. Open the app, then **Settings, Domains**.
+2. Enter the domain, for example `shop.example.com`.
+3. Tick **Also answer on www and redirect it** if `www.shop.example.com` should redirect to it.
+4. Choose **Add domain**.
+5. At your DNS provider, add an **A record** for `shop.example.com` pointing to the server's IP, for example `203.0.113.7`. With Cloudflare connected, Stackstead does this for you.
+
+Domain changes apply at once; they are not staged and need no deploy.
+
+## What you should see
+
+*Added shop.example.com. HTTPS is set up as soon as its DNS points here.* The **Domains** list shows each address with its **DNS** and **HTTPS** state.
+
+**DNS** says what the domain points to now:
+
+| State | Meaning, and the line under the address |
+|---|---|
+| **Points here** | The record points to this server. |
+| **Proxied through Cloudflare** | The record points to Cloudflare's proxy. *Proxied through Cloudflare. If HTTPS fails, set Cloudflare's SSL/TLS mode to Full (strict), and make sure the record behind the proxy points to 203.0.113.7.* |
+| **Points elsewhere** | *shop.example.com points to 198.51.100.20, not this server. Change its A record to 203.0.113.7.* |
+| **No record yet** | *Add an A record for shop.example.com pointing to 203.0.113.7.* |
+
+**HTTPS** says where the certificate is:
+
+- **Waiting for DNS**: the record does not point here yet.
+- **Being issued**: DNS is right and the certificate is on its way.
+- **Valid, 87 days left**: it works. It shows as a warning in its last 14 days. Certificates renew by themselves.
+- **Not issued**: getting it failed. The reason is shown under the address, after `HTTPS:`.
+- **Expired**.
+
+The app's `PUBLIC_URL` variable becomes `https://shop.example.com` (its first own domain) with its next deploy.
+
+## How certificates are made
+
+Certificates are free, public ones, issued and renewed by themselves:
+
+- **By the web proxy on the server**, for most domains. The proxy proves the domain over port 80, so the record must point to the server and port 80 must be open.
+- **Through DNS, with Cloudflare**, for domains in a Cloudflare zone you connected. The control server gets the certificate from Let's Encrypt by adding a DNS record, renews it 30 days before it expires, and sends it to the server. This also works when the domain is proxied through Cloudflare.
+
+While a domain's DNS is wrong, a deploy shows a **Warning**: *shop.example.com does not point to this server yet*. It does not stop the deploy, because DNS is often pointed after the app is up.
+
+## Other options
+
+The dashboard offers the www redirect and the Cloudflare proxy. The API that adds a domain (`POST /api/v1/workspaces/<workspace>/services/<service>/domains`) also takes:
+
+- `basicAuth` (`{"username": "...", "password": "..."}`, a password of at least 12 characters): visitors must sign in. A password on any of the app's domains protects its temporary address too, or the site would be open there.
+- `pathPrefix`, for example `/api`: only that path goes to this app.
+- `forceHttps`: on by default, so plain HTTP redirects to HTTPS.
+
+## Connect Cloudflare
+
+With Cloudflare connected, Stackstead creates or fixes the DNS record when you add a domain, and gets certificates through DNS.
+
+1. In Cloudflare, open **My Profile, API Tokens** and create a token with **Zone, Zone, Read** and **Zone, DNS, Edit**, for the zones you want Stackstead to use.
+2. In Stackstead, open **Settings, Integrations** and choose **Connect Cloudflare** (owners and admins).
+3. Paste the token and choose **Test and connect**. Stackstead tests it with Cloudflare before saving it, by adding and removing a test record.
+
+You see *Cloudflare is connected. It covers 2 domains.* and the list of domains, each with **Can edit**. The token is stored encrypted on the control server and never shown again.
+
+Records Stackstead makes carry the comment `managed by Stackstead`. It never touches records it did not make: if `shop.example.com` already has one, adding the domain says *shop.example.com already has a DNS record Stackstead did not make, so it was left alone: point it to 203.0.113.7 yourself.* To have the record proxied, tick **Proxied through Cloudflare (when Stackstead makes the DNS record)** when you add the domain.
+
+**Disconnect** deletes the saved token. Records it already made stay in Cloudflare and keep working; certificates renew only while DNS still points here.
+
+## Give all apps addresses under your domain
+
+Instead of sslip.io, apps can get addresses under one domain of yours, for example `booking-api.apps.example.com`, with one wildcard certificate. This needs Cloudflare connected, because the wildcard certificate is checked through its DNS.
+
+1. In **Settings, Integrations**, under **App domain**, enter a domain in a zone Cloudflare covers, for example `apps.example.com`.
+2. Choose **Use this domain**.
+
+It says *Apps now get addresses under apps.example.com, for example web.apps.example.com. The wildcard certificate is on its way.* Existing apps move to it with their next deploy; an app in `staging` becomes `booking-api-staging.apps.example.com`. **Use temporary addresses** goes back to sslip.io. Your own domains on single apps are not changed either way.
+
+## If it doesn't work
+
+| What you see | Does it matter | What to do |
+|---|---|---|
+| `Set the port booking-api listens on first, in its settings.` | An app without a port has no web address. | Set **Port the app listens on** in **Settings, Network & ports**, deploy, then add the domain. |
+| `shop example.com is not a domain name. Use one like shop.example.com.` | Nothing was added. | Check the spelling. |
+| `That is a temporary address; every app gets one by itself. Add a domain you own.` | sslip.io and nip.io addresses are made by Stackstead. | Add a domain you own. |
+| `shop.example.com is already in use. A domain can belong to one service.` | Nothing was added. | Remove it from the other service first. |
+| **Points elsewhere** or **No record yet** | Visitors do not reach this app, and its certificate cannot be issued. | Change or add the A record as the line under the address says. DNS changes can take a while to spread. |
+| **Not issued** with an `HTTPS:` reason | The domain is served without a valid certificate. | Check that port 80 is open on the server and the record points to it. Behind Cloudflare's proxy, set SSL/TLS to **Full (strict)**. |
+| `Cloudflare does not accept this token. Check that it was copied whole and has not expired.` | Nothing was saved. | Copy the token again, or create a new one. |
+| `This token cannot see any domains. Create one with Zone, Zone, Read and Zone, DNS, Edit.` | The token has no zones. | Create a token with those permissions for your zones. |
+| `This token cannot edit DNS for example.com. Create one with Zone, DNS, Edit.` | Stackstead could not make records. | Add **Zone, DNS, Edit** to the token. |
+| `An app domain needs the Cloudflare connector (Settings, Integrations), for its wildcard certificate.` | The app domain was not set. | Connect Cloudflare first. |
+| `apps.example.com is not in a domain connected to Cloudflare. Connect its zone in Settings, Integrations first.` | The token does not cover that zone. | Use a token that covers it, then try again. |
+
+More in [Troubleshooting](/troubleshooting/).

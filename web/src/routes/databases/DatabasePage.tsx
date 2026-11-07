@@ -453,7 +453,7 @@ function LinkedApps({ c }: { c: Ctx }) {
 				hint={
 					redis
 						? 'Each linked app gets REDIS_URL. A second linked Redis gets its own name.'
-						: 'Each linked app gets DATABASE_URL. A second linked PostgreSQL gets its own name, for example DATABASE_URL_ANALYTICS for analytics-db.'
+						: 'Each linked app gets DATABASE_URL. A second linked PostgreSQL gets its own name, for example DATABASE_URL_ANALYTICS_DB for analytics-db.'
 				}
 				pad={false}
 				actions={
@@ -612,6 +612,7 @@ const CLI_BUILDS: [label: string, path: string][] = [
 	['macOS (Apple silicon)', 'darwin/arm64'],
 	['macOS (Intel)', 'darwin/amd64'],
 	['Windows', 'windows/amd64'],
+	['Windows (ARM)', 'windows/arm64'],
 	['Linux (x86_64)', 'linux/amd64'],
 	['Linux (ARM)', 'linux/arm64'],
 ]
