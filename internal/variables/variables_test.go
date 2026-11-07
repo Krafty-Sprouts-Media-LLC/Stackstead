@@ -157,6 +157,17 @@ func TestResolve_ExpandedValueIsCapped(t *testing.T) {
 	if got := mask("calling with key-123456789"); strings.Contains(got, "key-123456789") {
 		t.Fatalf("not masked: %s", got)
 	}
+	// A secret made only of other, non-secret values is hidden too.
+	f.set(t, map[string]any{"name": "USER_PART", "value": "alpha-user"})
+	f.set(t, map[string]any{"name": "HOST_PART", "value": "beta-host"})
+	f.set(t, map[string]any{"name": "COMBO", "value": "${USER_PART}@${HOST_PART}", "expand": true, "secret": true, "serviceId": f.web})
+	mask, err = variables.MaskerFor(context.Background(), f.pool, f.box, f.ws, f.web, variables.Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := mask("login alpha-user@beta-host"); strings.Contains(got, "alpha-user@beta-host") {
+		t.Fatalf("an expanded secret is not masked: %s", got)
+	}
 }
 
 func TestResolve_LimitedTo(t *testing.T) {

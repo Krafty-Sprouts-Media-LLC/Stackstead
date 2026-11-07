@@ -318,8 +318,45 @@ func MaskerFor(ctx context.Context, q db.Querier, box *secrets.Box, wsID, servic
 		return nil, err
 	}
 	var values []string
-	for _, x := range rows {
-		for _, w := range []Which{Next, Live} {
+	for _, w := range []Which{Next, Live} {
+		// The service's view (shared values, then its own), for filling in
+		// references of secret values made from other values.
+		view := map[string]string{}
+		type ref struct {
+			value string
+			meta  Meta
+		}
+		var refs []ref
+		for _, own := range []bool{false, true} {
+			for _, x := range rows {
+				if (x.ServiceID != nil) != own || own && *x.ServiceID != serviceID {
+					continue
+				}
+				m, sealed := x.pick(w)
+				if m == nil || sealed == nil {
+					continue
+				}
+				if !own && len(m.LimitedTo) > 0 && !slices.Contains(m.LimitedTo, serviceID) {
+					continue
+				}
+				v, err := box.Open(sealed, aad(x.ID))
+				if err != nil {
+					return nil, err
+				}
+				view[x.Name] = string(v)
+				if m.Secret {
+					values = append(values, string(v))
+				}
+				if m.Expand && m.Secret {
+					refs = append(refs, ref{string(v), *m})
+				}
+			}
+		}
+		// Other services' secrets are hidden as well; masking more is safe.
+		for _, x := range rows {
+			if x.ServiceID == nil || *x.ServiceID == serviceID {
+				continue
+			}
 			m, sealed := x.pick(w)
 			if m == nil || !m.Secret || sealed == nil {
 				continue
@@ -329,6 +366,10 @@ func MaskerFor(ctx context.Context, q db.Querier, box *secrets.Box, wsID, servic
 				return nil, err
 			}
 			values = append(values, string(v))
+		}
+		for _, r := range refs {
+			expanded, _ := expandRefs(r.value, view)
+			values = append(values, expanded)
 		}
 	}
 	return func(text string) string { return MaskValues(values, text) }, nil
