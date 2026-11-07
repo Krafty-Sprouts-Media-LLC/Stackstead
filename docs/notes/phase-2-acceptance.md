@@ -21,10 +21,10 @@ Plan Task 28, against design section 12. Written as the run goes.
 | # | Item | Result |
 |---|---|---|
 | 1 | Web app with PostgreSQL | Passes (own domain through Cloudflare not run). Dropped requests at the switch found and fixed ([#125](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/125)): 2,372 of 2,372 requests answered through six deploys |
-| 2 | Web app, three workers, Redis, PostgreSQL, release step | Passes for the group deploy, the failing migration and registry watching; the CI deploy waits on the owner's deploy token |
+| 2 | Web app, three workers, Redis, PostgreSQL, release step | Passes for the group deploy, the failing migration and registry watching. The CI deploy of the group was not run (owner's call) |
 | 3 | WordPress Compose stack | Passes after fixing `${VAR}` values the import dropped |
 | 4 | Compose app behind nginx | Passes after fixing temporary addresses shared between projects |
-| 5 | Moving data through the tunnel | Waits on the owner signing in the command-line tool |
+| 5 | Moving data through the tunnel | Not run (owner's call); the command-line tool downloads from the control server |
 | 6 | Staging and promote | Passes: 282 of 282 requests answered during the promote |
 | 7 | The shared machine | Passes with a brief interruption at the one-time switch (Task 6: 4 of 300 requests in a 9 s handover); none from deploys since |
 | | No secret value in any log or record | Passes: 32 secret values, none in the database, logs or proxy log |
@@ -60,7 +60,7 @@ Project **Orders**: PostgreSQL 18 `orders-db`, Redis 8 `orders-cache`, `web` (po
 - **First deploy** (staged bar): the databases came up. The group's release step first failed because Claude typed `/sample migrate`; the image's entrypoint is already `/sample`, and the release command replaces the image's command. Nothing changed. With `migrate`, migrations ran once, then all four started, were checked and switched together (08:51:54 to 08:52:11). Each visit is counted in PostgreSQL and queues a job in Redis; all three workers took jobs.
 - **A migration that fails:** `v1.3.0-badmigration` to the group gave *Failed at release: The release step exited with code 1. Nothing was changed; the current version keeps running.*, with the app's own line in the log. 80 of 80 requests were answered by v1.0.0 throughout.
 - **Registry watching** of `latest` on the group: the first check only noted where `latest` pointed (*now following latest (770ad3579f8d)*). A commit to `main` rebuilt `latest` in GitHub Actions; Stackstead deployed it by itself about a minute later, release step included (*deployed latest@sha256:e8348cab...*, 10:09:58).
-- **CI deploy of the group:** not run yet; it needs a deploy token for the group in the repository's secrets (owner).
+- **CI deploy of the group:** not run; the owner chose to skip it this round. The deploy endpoint's group behaviour is covered by tests (TestDeploy_ServiceInGroupDeploysTheGroup, TestDeployToken_ForServiceInGroupIsRefused).
 
 Found: the deploy dialog says *Deploy 3 services* for two databases and a group of four, and uses the running-version wording on a first deploy with a group ([#130](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/130)). While watching, the trigger log gains a *nothing new* line every minute and keeps only 500 ([#131](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/131)).
 
@@ -94,3 +94,13 @@ Everything above ran on the test VPS beside the control server, behind the share
 ## No secret value in any log or record
 
 32 secret values were read from the running containers (database passwords, Redis passwords, `DB_PASSWORD`, MariaDB's root password) and searched for in the control server's whole database dump (894 KB: deployment logs, trigger log, Activity and the rest), its log, the helper's log and the proxy's log: **none found**.
+
+## Item 5: moving data through the tunnel
+
+Not run; the owner chose to skip it this round (it needs the owner's personal token in the command-line tool). The tool's six builds are served by the control server (`/downloads/cli/linux/amd64` answered 200), and the tunnel is covered by tests (TestTunnel_* in the helper, fleet and API, and TestDbConnect_ListensAndRelays).
+
+## Left for a later round
+
+- Item 1 with the owner's own domain through Cloudflare (proxy on).
+- A second server.
+- Item 2's CI deploy of the group, and item 5's tunnel from Claude Code.
