@@ -23,8 +23,11 @@ import (
 const NamesDomain = "stackstead.internal"
 
 // NamesAddr is where the helper answers names. The web proxy runs on the
-// host network, so it reaches this address.
-const NamesAddr = "127.0.0.1:53531"
+// host network, so it reaches this address. The port is privileged, so only
+// root (the helper) can listen on it: a local user who took it could send
+// app traffic anywhere. When the helper cannot listen here, it does not use
+// names at all and routes name copies by address, as before.
+const NamesAddr = "127.0.0.1:931"
 
 // NamesRefresh is how often the web proxy looks a name up again, so a
 // switch reaches it within this time.

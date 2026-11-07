@@ -7,6 +7,7 @@ import (
 	"context"
 	"net"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -75,5 +76,20 @@ func TestProxy_VersionSwitchKeepsTheConfiguration(t *testing.T) {
 	}
 	if got := names.answer("ss-aaaaaaaa.stackstead.internal"); !slices.Equal(got, []string{"172.18.0.7"}) {
 		t.Fatalf("v2 answer = %v", got)
+	}
+}
+
+// The name answerer listens on a privileged port, so only root (the helper)
+// can take it: a local user who grabbed it could send app traffic anywhere.
+func TestNames_DefaultAddressIsPrivileged(t *testing.T) {
+	_, port, err := net.SplitHostPort(NamesAddr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := strconv.Atoi(port); p == 0 || p >= 1024 {
+		t.Fatalf("NamesAddr %s is not on a privileged port", NamesAddr)
+	}
+	if host, _, _ := net.SplitHostPort(NamesAddr); host != "127.0.0.1" {
+		t.Fatalf("NamesAddr %s is not on loopback", NamesAddr)
 	}
 }
