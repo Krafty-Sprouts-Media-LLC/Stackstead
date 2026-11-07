@@ -21,13 +21,13 @@ Plan Task 28, against design section 12. Written as the run goes.
 | # | Item | Result |
 |---|---|---|
 | 1 | Web app with PostgreSQL | Passes (own domain through Cloudflare not run). Dropped requests at the switch found and fixed ([#125](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/125)): 2,372 of 2,372 requests answered through six deploys |
-| 2 | Web app, three workers, Redis, PostgreSQL, release step | |
-| 3 | WordPress Compose stack | |
-| 4 | Compose app behind nginx | |
-| 5 | Moving data through the tunnel | |
-| 6 | Staging and promote | |
-| 7 | The shared machine | |
-| | No secret value in any log or record | |
+| 2 | Web app, three workers, Redis, PostgreSQL, release step | Passes for the group deploy, the failing migration and registry watching; the CI deploy waits on the owner's deploy token |
+| 3 | WordPress Compose stack | Passes after fixing `${VAR}` values the import dropped |
+| 4 | Compose app behind nginx | Passes after fixing temporary addresses shared between projects |
+| 5 | Moving data through the tunnel | Waits on the owner signing in the command-line tool |
+| 6 | Staging and promote | Passes: 282 of 282 requests answered during the promote |
+| 7 | The shared machine | Passes with a brief interruption at the one-time switch (Task 6: 4 of 300 requests in a 9 s handover); none from deploys since |
+| | No secret value in any log or record | Passes: 32 secret values, none in the database, logs or proxy log |
 
 ## Item 1: a web app with PostgreSQL
 
@@ -52,3 +52,45 @@ Project **Notes**, environment `production` on `server1`, made in the dashboard:
 
 - **[#125](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/125):** requests dropped at the proxy switch, as above. Fixed.
 - **Layout:** at about 800 px wide with the sidebar open, the project page is wider than the window, so the staged bar's buttons are cut off on the right.
+
+## Item 2: a web app with three workers, Redis, PostgreSQL and a release step
+
+Project **Orders**: PostgreSQL 18 `orders-db`, Redis 8 `orders-cache`, `web` (port 8080, http health check) and `worker-emails`, `worker-reports`, `worker-imports` (command `worker`), all four apps in deploy group `orders` with the release step `migrate`. Set up through the dashboard's API in the owner's session (item 1 had gone through each screen by hand).
+
+- **First deploy** (staged bar): the databases came up. The group's release step first failed because Claude typed `/sample migrate`; the image's entrypoint is already `/sample`, and the release command replaces the image's command. Nothing changed. With `migrate`, migrations ran once, then all four started, were checked and switched together (08:51:54 to 08:52:11). Each visit is counted in PostgreSQL and queues a job in Redis; all three workers took jobs.
+- **A migration that fails:** `v1.3.0-badmigration` to the group gave *Failed at release: The release step exited with code 1. Nothing was changed; the current version keeps running.*, with the app's own line in the log. 80 of 80 requests were answered by v1.0.0 throughout.
+- **Registry watching** of `latest` on the group: the first check only noted where `latest` pointed (*now following latest (770ad3579f8d)*). A commit to `main` rebuilt `latest` in GitHub Actions; Stackstead deployed it by itself about a minute later, release step included (*deployed latest@sha256:e8348cab...*, 10:09:58).
+- **CI deploy of the group:** not run yet; it needs a deploy token for the group in the repository's secrets (owner).
+
+Found: the deploy dialog says *Deploy 3 services* for two databases and a group of four, and uses the running-version wording on a first deploy with a group ([#130](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/130)). While watching, the trigger log gains a *nothing new* line every minute and keeps only 500 ([#131](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/131)).
+
+## Item 3: a WordPress Compose stack
+
+Project **Blog**, Import Compose file in the dashboard, with the WordPress, MariaDB, Redis and cron stack (Dokploy style, `${DB_PASSWORD}` for both passwords).
+
+- **The report** explained the dropped `dokploy-network` and Traefik labels and that `depends_on` does not order starts, showed no values, and offered Redis as a managed database (chosen). Imported 4 services, staged.
+- **Found and fixed:** the import dropped `WORDPRESS_DB_PASSWORD: ${DB_PASSWORD}` and `MARIADB_PASSWORD: ${DB_PASSWORD}`, so WordPress could not reach its database. Variables can now refer to others (`${NAME}`, filled in at deploy, `1ccccaf`). The security review of that change found that a value built from a secret was shown in the variable list and that masking could fail open; fixed in `5c9bd0b`, `3d2ef9f`, `569e862` and `6471956`, each with a test.
+- **Import again** with the same file added the two variables, but also staged removing the port and health check set in Stackstead ([#127](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/127)) and claimed an unchanged secret differed ([#128](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/128)). Those settings changes were discarded.
+- **MariaDB** had set itself up on its first start without the password (before the fix), so its `wp` user did not exist. It was created inside the container from the container's own variables; a fresh import does not need this.
+- **WordPress** then answered (302 to its setup page). Its Compose service lists no ports, so the import gave it none and said nothing ([#129](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/129)); port 80 was set by hand.
+- **Uploads survive a deploy:** a file written to `wp-content/uploads` was still there in the new copy after a deploy that replaced it, and the cron sidecar saw the same file.
+
+## Item 4: a small Compose app behind nginx
+
+Project **Shop**: nginx 1.29 with its `nginx.conf` pasted alongside, in front of `traefik/whoami`, on Dokploy's network. The report dropped the network with its explanation; the config became a file mounted at `/etc/nginx/conf.d/default.conf`.
+
+- **Found and fixed:** its `web` got the same temporary address as the Orders project's `web` (`web.2-29-115-157.sslip.io`), and the proxy sent both to one app. A later service with the same name and environment in another project now gets its project's short id (`web-cf2e36...`); the first keeps its address (`60b8352`).
+- After the fix, `/health` answered `ok` from nginx's own config, and `/` reached the API container through nginx by name.
+
+## Item 6: staging and promote
+
+- **Add environment** `staging` as a copy of Orders `production`: new empty PostgreSQL and Redis, the four apps and their own deploy group; no secrets to set (production's are automatic). Deployed at v1.2.0 (its own migration ran), at `web-staging.2-29-115-157.sslip.io`.
+- **Promote** from the staging `web` page (Deploy menu, Promote to another environment): the dialog explained that the exact image goes live and only the image changes. Production got `v1.2.0@sha256:d7709fde...`, the digest staging runs, with its release step first, for all four services. 282 of 282 requests to production were answered during it (196 by v1.0.0, then 86 by v1.2.0).
+
+## Item 7: the shared machine
+
+Everything above ran on the test VPS beside the control server, behind the shared Caddy proxy. The one-time switch to the shared proxy (Task 6) dropped 4 of 300 dashboard requests in a 9-second handover. Since #125, deploys do not reload the proxy, so they do not interrupt the dashboard; adding a domain still reloads it ([#126](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/126)).
+
+## No secret value in any log or record
+
+32 secret values were read from the running containers (database passwords, Redis passwords, `DB_PASSWORD`, MariaDB's root password) and searched for in the control server's whole database dump (894 KB: deployment logs, trigger log, Activity and the rest), its log, the helper's log and the proxy's log: **none found**.
