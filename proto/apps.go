@@ -265,6 +265,11 @@ type Job struct {
 	Auth    *RegistryAuth  `json:"auth,omitempty"`
 	Old     []string       `json:"old,omitempty"` // containers being replaced
 	Timeout time.Duration  `json:"timeout"`
+	// AfterRevision makes a stop wait until the helper has applied this
+	// desired revision (the switch that moves the routes), so old copies never
+	// stop while the web proxy still sends them requests. Older helpers
+	// ignore it.
+	AfterRevision int64 `json:"afterRevision,omitempty"`
 }
 
 // JobResult is a step's outcome. Helper -> brain.

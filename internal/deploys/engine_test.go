@@ -29,6 +29,7 @@ type fakeHelper struct {
 	eng     *deploys.Engine
 	steps   []string // job kinds and "desired", in order
 	desired []proto.Desired
+	jobs    []proto.Job
 	fail    map[proto.JobKind]string
 	output  map[proto.JobKind]string
 	gate    map[proto.JobKind]chan struct{}
@@ -48,6 +49,7 @@ func (h *fakeHelper) Send(ctx context.Context, server uuid.UUID, typ string, bod
 	case proto.TypeJob:
 		j := body.(proto.Job)
 		h.steps = append(h.steps, string(j.Kind))
+		h.jobs = append(h.jobs, j)
 		res := proto.JobResult{ID: j.ID, OK: h.fail[j.Kind] == "", Step: string(j.Kind), Message: h.fail[j.Kind], Output: h.output[j.Kind]}
 		if j.Kind == proto.JobStart {
 			res.Containers = []string{proto.ContainerName(j.Service, 1)}
@@ -222,6 +224,32 @@ func TestDeploy_ServiceInGroupDeploysTheGroup(t *testing.T) {
 		if s.LiveTag != "v3" {
 			t.Fatalf("%s live tag = %s, want v3", s.Name, s.LiveTag)
 		}
+	}
+}
+
+// The stop after the switch names the switch's desired revision, so the
+// helper stops old copies only once the web proxy points at the new ones.
+func TestDeploy_StopWaitsForTheSwitchRevision(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	d := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	if d.Status != deploys.StatusSucceeded {
+		t.Fatalf("deploy = %s %s", d.Status, d.Reason)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var stop *proto.Job
+	for i := range h.jobs {
+		if h.jobs[i].Kind == proto.JobStop {
+			stop = &h.jobs[i]
+		}
+	}
+	if stop == nil {
+		t.Fatalf("no stop job: %v", h.steps)
+	}
+	switchRev := h.desired[len(h.desired)-1].Revision
+	if stop.AfterRevision == 0 || stop.AfterRevision != switchRev {
+		t.Fatalf("stop waits for revision %d, the switch sent %d", stop.AfterRevision, switchRev)
 	}
 }
 

@@ -596,6 +596,14 @@ func (r *deployRun) steps(ctx context.Context) error {
 		return res, nil
 	}
 
+	stopAfter := func(rev int64, ds proto.DesiredService, old []string, timeout time.Duration) (proto.JobResult, error) {
+		res, err := e.job(ctx, server, proto.Job{ID: uuid.NewString(), Kind: proto.JobStop, Service: ds, Old: old, Timeout: timeout, AfterRevision: rev})
+		if err == nil && !res.OK {
+			err = stepError{string(proto.JobStop), res.Message}
+		}
+		return res, err
+	}
+
 	// 2. Pull the new images.
 	pulled := map[string]bool{}
 	for _, p := range plans {
@@ -710,7 +718,8 @@ func (r *deployRun) steps(ctx context.Context) error {
 		overrides[p.Service.ID] = p.Desired
 	}
 	r.log("Switching traffic to the new version")
-	if err := e.PushDesired(ctx, server, overrides); err != nil {
+	switchRev, err := e.pushDesired(ctx, server, overrides)
+	if err != nil {
 		r.log("The server did not take the new version yet (%v); it gets it when it reconnects", err)
 	}
 
@@ -724,7 +733,8 @@ func (r *deployRun) steps(ctx context.Context) error {
 		// other copy of an older version it finds.
 		old := oldCopies(a, p.Desired)
 		r.log("Stopping the old copies of %s (up to %s each)", p.Service.Name, p.Desired.StopGrace)
-		if _, err := job(proto.JobStop, p.Desired, old, p.Desired.StopGrace+time.Minute); err != nil {
+		// The helper stops them only once it has applied the switch (switchRev).
+		if _, err := stopAfter(switchRev, p.Desired, old, p.Desired.StopGrace+3*time.Minute); err != nil {
 			r.log("The old copies did not all stop cleanly; the server finishes stopping them")
 		}
 	}

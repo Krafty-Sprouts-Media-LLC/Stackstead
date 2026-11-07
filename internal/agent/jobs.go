@@ -62,6 +62,12 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 	case proto.JobSwitch:
 		// The switch is the desired state push; nothing to do here.
 	case proto.JobStop:
+		// After a switch, old copies stop only once the web proxy sends
+		// requests to the new ones. Should the switch never arrive, stop
+		// anyway after a while, as before.
+		if j.AfterRevision > 0 && !r.WaitApplied(ctx, j.AfterRevision, min(timeout, 2*time.Minute)) {
+			r.Logf("The switch to revision %d was not applied in time; stopping the old copies of %s anyway.", j.AfterRevision, s.Name)
+		}
 		if left := r.stopCopies(ctx, s, j.Old); len(left) > 0 {
 			return fail("These copies did not stop: %s. The server keeps trying.", strings.Join(left, ", "))
 		}

@@ -69,14 +69,16 @@ type Reconciler struct {
 
 	heal sync.Mutex // one Apply or Heal at a time
 
-	mu      sync.Mutex
-	desired proto.Desired
-	holds   map[string]time.Time // service id -> hold ends
-	images  map[string]bool      // every image a desired version used
-	runs    []proto.JobRun       // scheduled runs not yet reported
-	running map[string]bool      // scheduled jobs running now
-	checked map[string]time.Time // scheduled jobs: last time due runs were looked for
-	runsOut chan struct{}        // a new run is waiting to be reported
+	mu        sync.Mutex
+	desired   proto.Desired
+	applied   int64                // the desired revision last applied in full (proxy included)
+	appliedCh chan struct{}        // closed, and replaced, each time a revision is applied
+	holds     map[string]time.Time // service id -> hold ends
+	images    map[string]bool      // every image a desired version used
+	runs      []proto.JobRun       // scheduled runs not yet reported
+	running   map[string]bool      // scheduled jobs running now
+	checked   map[string]time.Time // scheduled jobs: last time due runs were looked for
+	runsOut   chan struct{}        // a new run is waiting to be reported
 }
 
 // NewReconciler loads the saved desired state, images and unreported runs.
@@ -84,7 +86,7 @@ func NewReconciler(d Driver, stateDir string) (*Reconciler, error) {
 	r := &Reconciler{
 		Driver: d, StateDir: stateDir, Now: time.Now, Logf: func(string, ...any) {},
 		holds: map[string]time.Time{}, images: map[string]bool{}, running: map[string]bool{},
-		checked: map[string]time.Time{}, runsOut: make(chan struct{}, 1),
+		checked: map[string]time.Time{}, runsOut: make(chan struct{}, 1), appliedCh: make(chan struct{}),
 	}
 	var imgs []string
 	for name, v := range map[string]any{desiredFile: &r.desired, imagesFile: &imgs, runsFile: &r.runs} {
@@ -95,6 +97,8 @@ func NewReconciler(d Driver, stateDir string) (*Reconciler, error) {
 	for _, i := range imgs {
 		r.images[i] = true
 	}
+	// The saved state is what the helper runs; it heals to it as it starts.
+	r.applied = r.desired.Revision
 	return r, nil
 }
 
@@ -187,7 +191,37 @@ func (r *Reconciler) Apply(ctx context.Context, d proto.Desired) error {
 	_ = saveJSON(r.StateDir, imagesFile, imgs)
 	r.desired = d
 	r.mu.Unlock()
-	return r.Heal(ctx)
+	err := r.Heal(ctx)
+	r.mu.Lock()
+	if d.Revision > r.applied {
+		r.applied = d.Revision
+		close(r.appliedCh)
+		r.appliedCh = make(chan struct{})
+	}
+	r.mu.Unlock()
+	return err
+}
+
+// WaitApplied waits until the desired revision rev has been applied in full
+// (the web proxy included), for at most max. It reports whether it was.
+func (r *Reconciler) WaitApplied(ctx context.Context, rev int64, max time.Duration) bool {
+	deadline := time.NewTimer(max)
+	defer deadline.Stop()
+	for {
+		r.mu.Lock()
+		done, ch := r.applied >= rev, r.appliedCh
+		r.mu.Unlock()
+		if done {
+			return true
+		}
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return false
+		case <-deadline.C:
+			return false
+		}
+	}
 }
 
 // Prepare returns s as it runs: its copies also answer to their version's

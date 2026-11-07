@@ -193,15 +193,22 @@ func keepImages(ctx context.Context, q db.Querier, serverID uuid.UUID) ([]string
 // PushDesired sends a server its desired state with a new revision.
 // overrides replace services' live form (see buildDesired).
 func (e *Engine) PushDesired(ctx context.Context, serverID uuid.UUID, overrides map[uuid.UUID]proto.DesiredService) error {
+	_, err := e.pushDesired(ctx, serverID, overrides)
+	return err
+}
+
+// pushDesired is PushDesired that also says which revision it sent (0 when
+// none was made).
+func (e *Engine) pushDesired(ctx context.Context, serverID uuid.UUID, overrides map[uuid.UUID]proto.DesiredService) (int64, error) {
 	var rev int64
 	if err := e.d.Pool.QueryRow(ctx, `update servers set desired_revision = desired_revision + 1 where id = $1 returning desired_revision`, serverID).Scan(&rev); err != nil {
-		return err
+		return 0, err
 	}
 	d, err := e.buildDesired(ctx, e.d.Pool, serverID, rev, overrides)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	return e.d.Hub.Send(ctx, serverID, proto.TypeDesired, d)
+	return rev, e.d.Hub.Send(ctx, serverID, proto.TypeDesired, d)
 }
 
 // resend gives a helper that is behind the current desired state again

@@ -104,3 +104,44 @@ func TestJobs_StopCleanupVersusRetire(t *testing.T) {
 		t.Fatalf("after retiring, copies = %v", got)
 	}
 }
+
+// The stop after a switch waits until the helper has applied the desired
+// state that moves the routes (AfterRevision): stopping old copies before the
+// web proxy points at the new ones drops requests (found in the Phase 2
+// acceptance run: one failed request in most deploys).
+func TestJobs_StopWaitsForTheSwitch(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	ctx := context.Background()
+	v1 := svc("aaaaaaaa-0000", "web:v1", 1)
+	_ = r.Apply(ctx, desired(1, v1))
+	v2 := svc("aaaaaaaa-0000", "web:v2", 1)
+	r.RunJob(ctx, job(proto.JobStart, v2))
+	stopped := make(chan proto.JobResult, 1)
+	go func() {
+		j := job(proto.JobStop, v2)
+		j.AfterRevision = 2
+		stopped <- r.RunJob(ctx, j)
+	}()
+	time.Sleep(300 * time.Millisecond)
+	f.mu.Lock()
+	early := slices.Contains(f.calls, "stop "+proto.ContainerName(v1, 1))
+	f.mu.Unlock()
+	if early {
+		t.Fatal("the old copy was stopped before the switch was applied")
+	}
+	if err := r.Apply(ctx, desired(2, v2)); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case res := <-stopped:
+		if !res.OK {
+			t.Fatalf("stop = %+v", res)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stop did not go ahead once the switch was applied")
+	}
+	if got := f.names(v1.ID); !slices.Equal(got, []string{proto.ContainerName(v2, 1)}) {
+		t.Fatalf("copies = %v", got)
+	}
+}
