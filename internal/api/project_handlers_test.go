@@ -217,6 +217,19 @@ func TestAddressesAPI_TemporaryAndOwn(t *testing.T) {
 	if !strings.Contains(raw, `"web.203-0-113-7.sslip.io"`) || !strings.Contains(raw, `"shop.invalid"`) || !strings.Contains(raw, `"state":"missing"`) {
 		t.Fatalf("addresses = %s", raw)
 	}
+	// Another project's web gets its own address (found in the acceptance
+	// run: both answered on web.<ip>.sslip.io); the first keeps its own.
+	_, p2 := e.do(owner, "POST", base+"/projects", map[string]any{"name": "Orders"})
+	_, env2 := e.do(owner, "POST", base+"/projects/"+p2["id"].(string)+"/environments", map[string]any{"name": "production", "serverId": srv})
+	_, svc2 := e.do(owner, "POST", base+"/environments/"+env2["id"].(string)+"/services", map[string]any{"name": "web", "image": "nginx", "settings": map[string]any{"port": 80}})
+	pid := p2["id"].(string)
+	want := `"web-` + pid[len(pid)-6:] + `.203-0-113-7.sslip.io"`
+	if raw := e.raw(owner, base+"/services/"+svc2["id"].(string)+"/addresses"); !strings.Contains(raw, want) {
+		t.Fatalf("second web's addresses = %s, want %s", raw, want)
+	}
+	if raw := e.raw(owner, base+"/services/"+svc["id"].(string)+"/addresses"); !strings.Contains(raw, `"web.203-0-113-7.sslip.io"`) {
+		t.Fatalf("the first web's address changed: %s", raw)
+	}
 }
 
 func TestComposeAPI_PlanThenImport(t *testing.T) {

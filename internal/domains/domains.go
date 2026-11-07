@@ -84,12 +84,32 @@ func Temporary(ctx context.Context, q db.Querier, s services.Service) string {
 		return ""
 	}
 	env, ip, _ := where(ctx, q, s)
+	label := temporaryLabel(ctx, q, s, env)
 	var app *string
 	_ = q.QueryRow(ctx, `select app_domain from workspaces where id = $1`, s.WorkspaceID).Scan(&app)
 	if app != nil && *app != "" {
-		return appHost(s.Name, env, *app)
+		return appHost(label, env, *app)
 	}
-	return TemporaryHost(s.Name, env, ip)
+	return TemporaryHost(label, env, ip)
+}
+
+// temporaryLabel is the name part of a service's temporary address: its own
+// name, or, when an older service of another project in the workspace has
+// the same name and environment, its name and its project's short id
+// (web-4d728f), so two projects never share an address. The first keeps the
+// plain one.
+func temporaryLabel(ctx context.Context, q db.Querier, s services.Service, env string) string {
+	var clash bool
+	_ = q.QueryRow(ctx, `select exists (
+		select 1 from services o join environments oe on oe.id = o.environment_id
+		where o.workspace_id = $1 and o.name = $2 and o.id <> $3 and oe.name = $4 and oe.project_id <> $5
+		  and (o.created_at, o.id) < ($6, $3))`,
+		s.WorkspaceID, s.Name, s.ID, env, s.ProjectID, s.CreatedAt).Scan(&clash)
+	if !clash {
+		return s.Name
+	}
+	pid := s.ProjectID.String()
+	return s.Name + "-" + pid[len(pid)-6:]
 }
 
 // appHost is an app's address under the workspace's app domain.
