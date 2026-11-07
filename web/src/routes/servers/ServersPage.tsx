@@ -13,7 +13,7 @@ import { ago } from '@/lib/format'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 import { AddServerDialog } from './AddServerDialog'
 import { HelperUpdates } from './HelperUpdates'
-import { ServerStatus, size, UsageCell, usage, version } from './parts'
+import { ServerStatus, type Software, size, UsageCell, usage, version } from './parts'
 import { serversQuery } from './queries'
 
 /** The header status for a set of servers: tone, word and one sentence. */
@@ -135,7 +135,20 @@ export function ServersPage({ adding }: { adding: boolean }) {
 								</>
 							),
 						},
-						{ id: 'status', h: 'Status', cell: (s) => <ServerStatus s={s} /> },
+						{
+							id: 'status',
+							h: 'Status',
+							cell: (s) => (
+								<>
+									<ServerStatus s={s} />
+									{(s as Server & Software).dockerBehind && (
+										<span className="mt-0.5 block text-[12px] text-amber-700 dark:text-amber-400">
+											Docker Engine is behind
+										</span>
+									)}
+								</>
+							),
+						},
 						{
 							id: 'size',
 							h: 'Size',

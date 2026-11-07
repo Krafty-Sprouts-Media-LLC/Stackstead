@@ -215,3 +215,16 @@ func TestServerAPI_ShowsVersions(t *testing.T) {
 		}
 	}
 }
+
+// A server whose Docker Engine is behind the current release says so (#92).
+func TestServerAPI_DockerBehind(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	srv := e.addServer(t, ws, "main-01", nil)
+	_, _ = e.deps.Pool.Exec(context.Background(), `update servers set docker_version = '27.0.1' where id = $1`, srv)
+	_, out := e.do(owner, "GET", "/api/v1/workspaces/"+ws+"/servers/"+srv.String(), nil)
+	if out["dockerBehind"] != true || out["dockerCurrent"] != servers.DockerCurrent {
+		t.Fatalf("server = %v", out)
+	}
+}
+

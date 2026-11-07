@@ -80,7 +80,14 @@ export function version(v: string): string {
 }
 
 /** The software versions a server's helper reports (internal/api server_handlers.go). */
-export type Software = { dockerVersion?: string; caddyVersion?: string }
+export type Software = {
+	dockerVersion?: string
+	caddyVersion?: string
+	/** The current Docker Engine release, and whether this server's is older (#92). */
+	dockerCurrent?: string
+	dockerBehind?: boolean
+	dockerUpgrade?: string
+}
 
 /**
  * What runs on a server: the helper, Docker Engine and the web proxy, with
@@ -98,20 +105,37 @@ export function WhatRunsHere({ s }: { s: Server & Software }) {
 			</section>
 		)
 	const last = s.status === 'offline' ? ' (last reported)' : ''
-	const rows: [string, string | undefined, string?][] = [
+	const rows: [string, string | undefined, ReactNode?][] = [
 		[
 			'Stackstead helper',
 			s.agentVersion && version(s.agentVersion),
 			'Connects out to the control server and does the work on this machine.',
 		],
-		['Docker Engine', s.dockerVersion],
+		[
+			'Docker Engine',
+			s.dockerVersion,
+			s.dockerBehind ? (
+				<span key="behind" className="mt-1 block space-y-1">
+					<Status tone="warn">Behind: {s.dockerCurrent} is current</Status>
+					<span className="block">
+						Docker Engine updates with the server's packages, which Ubuntu's automatic updates skip. Upgrade
+						it on the server; running apps restart once:
+					</span>
+					<code className="block rounded bg-muted px-2 py-1 font-mono text-[12px] break-all">
+						{s.dockerUpgrade}
+					</code>
+				</span>
+			) : (
+				"Updates with the server's packages; Stackstead says here when it is behind."
+			),
+		],
 		['Web proxy', s.caddyVersion, 'Serves your addresses and gets their HTTPS certificates.'],
 	]
 	return (
 		<section aria-label="What runs here" className="mt-5">
 			<Panel
 				title="What runs here"
-				hint="Stackstead installs and keeps these up to date. Apps and databases are yours."
+				hint="Stackstead installs these and keeps its helper and web proxy up to date. Apps and databases are yours."
 			>
 				<dl className="divide-y text-[13px]">
 					{rows.map(([label, v, help]) => (

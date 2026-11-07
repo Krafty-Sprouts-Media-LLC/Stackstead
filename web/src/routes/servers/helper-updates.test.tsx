@@ -136,4 +136,38 @@ describe('server software', () => {
 		expect(within(panel).getByText('v2.10.0')).toBeInTheDocument()
 		expect(within(panel).getByText('v0.4.1')).toBeInTheDocument()
 	})
+
+	it('marks a Docker Engine that is behind, with how to upgrade it', async () => {
+		const old = {
+			...SERVER,
+			dockerVersion: '27.0.1',
+			dockerCurrent: '29.9.3',
+			dockerBehind: true,
+			dockerUpgrade:
+				'sudo apt-get update && sudo apt-get install --only-upgrade docker-ce docker-ce-cli containerd.io',
+		}
+		api(false, () => ({ body: STATUS }), {
+			'GET /api/v1/workspaces/w1/servers': { body: { servers: [old] } },
+			'GET /api/v1/workspaces/w1/servers/s1': { body: old },
+			'GET /api/v1/workspaces/w1/servers/s1/metrics?range=24h': {
+				body: { range: '24h', stepSeconds: 60, times: [], cpuPct: [], memPct: [], diskPct: [] },
+			},
+		})
+		renderAt('/w/w1/servers/s1')
+		const panel = await screen.findByRole('region', { name: 'What runs here' })
+		expect(within(panel).getByText(/29\.9\.3 is current/)).toBeInTheDocument()
+		expect(within(panel).getByText(/apt-get install --only-upgrade docker-ce/)).toBeInTheDocument()
+		// Stackstead does not claim to keep Docker Engine up to date.
+		expect(within(panel).queryByText(/keeps these up to date/)).not.toBeInTheDocument()
+	})
+
+	it('marks the server in the list when its Docker Engine is behind', async () => {
+		api(false, () => ({ body: STATUS }), {
+			'GET /api/v1/workspaces/w1/servers': {
+				body: { servers: [{ ...SERVER, dockerBehind: true, dockerCurrent: '29.9.3' }] },
+			},
+		})
+		renderAt('/w/w1/servers')
+		expect(await screen.findByText('Docker Engine is behind')).toBeInTheDocument()
+	})
 })

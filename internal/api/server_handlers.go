@@ -41,6 +41,11 @@ func (s *server) serverJSON(x servers.Server, latest *proto.Metrics) map[string]
 	if latest != nil {
 		out["latest"] = latestJSON(*latest)
 	}
+	if x.DockerVersion != "" {
+		out["dockerCurrent"] = servers.DockerCurrent
+		out["dockerBehind"] = servers.DockerBehind(x.DockerVersion)
+		out["dockerUpgrade"] = servers.DockerUpgrade
+	}
 	return out
 }
 
