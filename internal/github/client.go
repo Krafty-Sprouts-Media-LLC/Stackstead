@@ -119,6 +119,9 @@ func (c *Client) send(ctx context.Context, method, address, auth string, in, out
 func bearer(jwt string) string    { return "Bearer " + jwt }
 func token(tok string) string     { return "token " + tok }
 func repoPath(repo string) string { return "/repos/" + repo }
+func commitPath(repo, sha string) string {
+	return repoPath(repo) + "/commits/" + url.PathEscape(sha)
+}
 
 // Conversion is what GitHub returns for a manifest code: the new app and its keys.
 type Conversion struct {
@@ -307,13 +310,51 @@ type CheckRun struct {
 	} `json:"app"`
 }
 
-// CheckRuns lists the check runs of a commit (installation token).
+// CheckRuns lists every check run of a commit, the latest of each name
+// (installation token).
 func (c *Client) CheckRuns(ctx context.Context, tok, repo, sha string) ([]CheckRun, error) {
-	var out struct {
-		CheckRuns []CheckRun `json:"check_runs"`
+	var all []CheckRun
+	for page := 1; ; page++ {
+		var out struct {
+			CheckRuns []CheckRun `json:"check_runs"`
+		}
+		if err := c.do(ctx, http.MethodGet, commitPath(repo, sha)+"/check-runs?per_page=100&page="+strconv.Itoa(page), token(tok), nil, &out); err != nil {
+			return nil, err
+		}
+		all = append(all, out.CheckRuns...)
+		if len(out.CheckRuns) < 100 {
+			return all, nil
+		}
 	}
-	err := c.do(ctx, http.MethodGet, repoPath(repo)+"/commits/"+url.PathEscape(sha)+"/check-runs?per_page=100", token(tok), nil, &out)
-	return out.CheckRuns, err
+}
+
+// CheckSuite is one app's set of checks on a commit. A GitHub Actions
+// workflow is one suite, running until its last job ends.
+type CheckSuite struct {
+	ID                   int64  `json:"id"`
+	Status               string `json:"status"` // queued, in_progress, completed
+	Conclusion           string `json:"conclusion"`
+	LatestCheckRunsCount int    `json:"latest_check_runs_count"`
+	App                  struct {
+		Slug string `json:"slug"`
+	} `json:"app"`
+}
+
+// CheckSuites lists every check suite of a commit (installation token).
+func (c *Client) CheckSuites(ctx context.Context, tok, repo, sha string) ([]CheckSuite, error) {
+	var all []CheckSuite
+	for page := 1; ; page++ {
+		var out struct {
+			CheckSuites []CheckSuite `json:"check_suites"`
+		}
+		if err := c.do(ctx, http.MethodGet, commitPath(repo, sha)+"/check-suites?per_page=100&page="+strconv.Itoa(page), token(tok), nil, &out); err != nil {
+			return nil, err
+		}
+		all = append(all, out.CheckSuites...)
+		if len(out.CheckSuites) < 100 {
+			return all, nil
+		}
+	}
 }
 
 // Status is one commit status (the older API some tools still use).
@@ -329,11 +370,21 @@ type CombinedStatus struct {
 	Statuses []Status `json:"statuses"`
 }
 
-// CombinedStatus reads a commit's statuses (installation token).
+// CombinedStatus reads all of a commit's statuses, the latest of each
+// context (installation token).
 func (c *Client) CombinedStatus(ctx context.Context, tok, repo, sha string) (CombinedStatus, error) {
-	var out CombinedStatus
-	err := c.do(ctx, http.MethodGet, repoPath(repo)+"/commits/"+url.PathEscape(sha)+"/status?per_page=100", token(tok), nil, &out)
-	return out, err
+	var all CombinedStatus
+	for page := 1; ; page++ {
+		var out CombinedStatus
+		if err := c.do(ctx, http.MethodGet, commitPath(repo, sha)+"/status?per_page=100&page="+strconv.Itoa(page), token(tok), nil, &out); err != nil {
+			return CombinedStatus{}, err
+		}
+		all.State = out.State
+		all.Statuses = append(all.Statuses, out.Statuses...)
+		if len(out.Statuses) < 100 {
+			return all, nil
+		}
+	}
 }
 
 // CheckOutput is a check run's title and summary.

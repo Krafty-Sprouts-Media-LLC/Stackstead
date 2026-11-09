@@ -20,8 +20,8 @@ type TokenSource interface {
 	Token(ctx context.Context, installationID int64) (string, error)
 }
 
-// Check is one service's check on one commit.
-type Check struct {
+// ServiceCheck is one service's check on one commit.
+type ServiceCheck struct {
 	InstallationID int64
 	Repo           string // owner/name
 	SHA            string // the deployed commit in full, never a branch
@@ -39,7 +39,7 @@ type Reporter struct {
 
 // Start adds the check as queued and gives GitHub's id for it, or 0 when
 // GitHub could not be told.
-func (r *Reporter) Start(ctx context.Context, c Check) int64 {
+func (r *Reporter) Start(ctx context.Context, c ServiceCheck) int64 {
 	tok, ok := r.ready(ctx, c.InstallationID, c.Repo, c.SHA, "the check for "+c.Service)
 	if !ok {
 		return 0
@@ -56,7 +56,7 @@ func (r *Reporter) Start(ctx context.Context, c Check) int64 {
 
 // Step shows the pipeline's current step on the check. It does nothing
 // when Start never reached GitHub.
-func (r *Reporter) Step(ctx context.Context, c Check, title string) {
+func (r *Reporter) Step(ctx context.Context, c ServiceCheck, title string) {
 	if r == nil || c.ID == 0 {
 		return
 	}
@@ -77,7 +77,7 @@ func (r *Reporter) Step(ctx context.Context, c Check, title string) {
 // link to the deployment. When Start never reached GitHub it adds the
 // check already finished, so the commit still shows how it went. It gives
 // the check's id, or 0 when there is none.
-func (r *Reporter) Finish(ctx context.Context, c Check, ok bool, summary string) int64 {
+func (r *Reporter) Finish(ctx context.Context, c ServiceCheck, ok bool, summary string) int64 {
 	tok, ready := r.ready(ctx, c.InstallationID, c.Repo, c.SHA, "the check for "+c.Service)
 	if !ready {
 		return 0

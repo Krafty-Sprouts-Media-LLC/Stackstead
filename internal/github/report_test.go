@@ -65,8 +65,8 @@ func newReportEnv(t *testing.T) *reportEnv {
 	return e
 }
 
-func (e *reportEnv) check(id int64) github.Check {
-	return github.Check{InstallationID: 42, Repo: "harbourpine/booking", SHA: deployedSHA, Service: "booking-api",
+func (e *reportEnv) check(id int64) github.ServiceCheck {
+	return github.ServiceCheck{InstallationID: 42, Repo: "harbourpine/booking", SHA: deployedSHA, Service: "booking-api",
 		DetailsURL: "https://panel.example.com/w/harbourpine/deployments/d1", ID: id}
 }
 
