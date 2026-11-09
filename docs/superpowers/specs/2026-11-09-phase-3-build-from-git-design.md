@@ -1,6 +1,6 @@
 # Phase 3 design: Build from Git
 
-Status: draft for the owner's approval (2026-11-09). It builds on the platform design (`2026-11-05-stackstead-platform-design.md`, "the spec") and the Phase 2 design (`2026-11-06-phase-2-run-services-design.md`). Where this document differs from them, it says so and this document wins. The questions behind it, the owner's answers and the evidence are in `docs/notes/phase-3-brainstorm.md`. Every decision below was checked against the reference platforms' code in `.references/`; section 15 says what was taken from which and what Stackstead does better.
+Status: approved by the owner (2026-11-09). It builds on the platform design (`2026-11-05-stackstead-platform-design.md`, "the spec") and the Phase 2 design (`2026-11-06-phase-2-run-services-design.md`). Where this document differs from them, it says so and this document wins. The questions behind it, the owner's answers and the evidence are in `docs/notes/phase-3-brainstorm.md`. Every decision below was checked against the reference platforms' code in `.references/`; section 15 says what was taken from which and what Stackstead does better.
 
 ## 1. Intent
 
