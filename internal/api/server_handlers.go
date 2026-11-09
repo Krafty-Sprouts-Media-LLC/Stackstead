@@ -24,6 +24,10 @@ func (s *server) mountServers(h func(string, http.HandlerFunc)) {
 	h("GET /api/v1/workspaces/{ws}/servers/{id}/metrics", ws(s.serverMetrics))
 	h("PATCH /api/v1/workspaces/{ws}/servers/{id}", ws(s.renameServer))
 	h("DELETE /api/v1/workspaces/{ws}/servers/{id}", ws(s.removeServer))
+	h("PUT /api/v1/workspaces/{ws}/servers/{id}/build-limits", ws(s.setBuildLimits))
+	h("DELETE /api/v1/workspaces/{ws}/servers/{id}/build-limits", ws(func(w http.ResponseWriter, r *http.Request) {
+		s.execWithServer(w, r, "server.reset_build_limits", nil)
+	}))
 }
 
 func latestJSON(m proto.Metrics) map[string]any {
@@ -104,7 +108,21 @@ func (s *server) getServer(w http.ResponseWriter, r *http.Request) {
 	if m, ok := latest[x.ID]; ok {
 		l = &m
 	}
-	writeJSON(w, 200, s.serverJSON(x, l))
+	out := s.serverJSON(x, l)
+	out["builds"] = buildsJSON(x)
+	writeJSON(w, 200, out)
+}
+
+// buildsJSON is a server's build limits beside the defaults for its size.
+// The cache in use and the builds running now are reported by the server's
+// helper.
+func buildsJSON(x servers.Server) map[string]any {
+	return map[string]any{
+		"limits":         servers.EffectiveBuildLimits(x),
+		"defaults":       servers.DefaultBuildLimits(x.CPUCount, x.MemTotalBytes, x.DiskTotalBytes),
+		"cacheUsedBytes": 0,
+		"running":        []any{},
+	}
 }
 
 func (s *server) serverMetrics(w http.ResponseWriter, r *http.Request) {
@@ -157,6 +175,23 @@ func (s *server) renameServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.execWithServer(w, r, "server.rename", map[string]any{"name": body.Name})
+}
+
+// setBuildLimits changes the build limits given in the body and leaves the
+// others as they are.
+func (s *server) setBuildLimits(w http.ResponseWriter, r *http.Request) {
+	var body map[string]any
+	if err := decode(r, &body); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	in := map[string]any{}
+	for _, k := range []string{"cpu", "memoryBytes", "slots", "cacheBytes"} {
+		if v, ok := body[k]; ok && v != nil {
+			in[k] = v
+		}
+	}
+	s.execWithServer(w, r, "server.set_build_limits", in)
 }
 
 func (s *server) removeServer(w http.ResponseWriter, r *http.Request) {

@@ -1,7 +1,8 @@
 -- Phase 3: building from Git. A service keeps both of its sources (an
 -- image from a registry, and a repository to build) with one of them
 -- active; an environment follows one branch; a deployment records which
--- source it came from and, when built from Git, the commit.
+-- source it came from and, when built from Git, the commit; a server keeps
+-- the build limits someone chose for it.
 
 -- +goose Up
 -- The registry source stays in image and tag; source holds which one is
@@ -15,7 +16,12 @@ alter table environments add column git_branch text not null default 'main';
 alter table deployments add column source text not null default 'registry' check (source in ('registry', 'git'));
 alter table deployments add column commit_sha text;
 
+-- The build limits someone chose for a server; null means every limit
+-- follows the default for the server's size.
+alter table servers add column build_limits jsonb;
+
 -- +goose Down
+alter table servers drop column build_limits;
 alter table deployments drop column commit_sha;
 alter table deployments drop column source;
 alter table environments drop column git_branch;

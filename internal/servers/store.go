@@ -4,6 +4,7 @@ package servers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -37,6 +38,9 @@ type Server struct {
 	CertSerial     string
 	DockerVersion  string
 	CaddyVersion   string
+	// SavedBuildLimits is the build limits someone chose for this server;
+	// nil means every limit follows the default for the server's size.
+	SavedBuildLimits *SavedBuildLimits
 }
 
 // Store reads and writes servers.
@@ -49,16 +53,26 @@ func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 
 const cols = `id, workspace_id, name, coalesce(hostname, ''), coalesce(os, ''), coalesce(os_version, ''), coalesce(arch, ''),
 	coalesce(agent_version, ''), coalesce(cpu_count, 0), coalesce(mem_total_bytes, 0), coalesce(disk_total_bytes, 0),
-	last_seen_at, created_at, removed_at, coalesce(cert_serial, ''), coalesce(docker_version, ''), coalesce(caddy_version, '')`
+	last_seen_at, created_at, removed_at, coalesce(cert_serial, ''), coalesce(docker_version, ''), coalesce(caddy_version, ''), build_limits`
 
 func scan(r pgx.Row) (Server, error) {
 	var s Server
+	var limits []byte
 	err := r.Scan(&s.ID, &s.WorkspaceID, &s.Name, &s.Hostname, &s.OS, &s.OSVersion, &s.Arch, &s.AgentVersion,
-		&s.CPUCount, &s.MemTotalBytes, &s.DiskTotalBytes, &s.LastSeenAt, &s.CreatedAt, &s.RemovedAt, &s.CertSerial, &s.DockerVersion, &s.CaddyVersion)
+		&s.CPUCount, &s.MemTotalBytes, &s.DiskTotalBytes, &s.LastSeenAt, &s.CreatedAt, &s.RemovedAt, &s.CertSerial, &s.DockerVersion, &s.CaddyVersion, &limits)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Server{}, ErrNotFound
 	}
-	return s, err
+	if err != nil {
+		return Server{}, err
+	}
+	if limits != nil {
+		s.SavedBuildLimits = &SavedBuildLimits{}
+		if err := json.Unmarshal(limits, s.SavedBuildLimits); err != nil {
+			return Server{}, err
+		}
+	}
+	return s, nil
 }
 
 // List returns the workspace's servers (not removed), by name.

@@ -1,0 +1,265 @@
+// Build limits: how much of a server its image builds may use. The defaults
+// come from the server's size, someone can save other values per server, and
+// every limit is a ceiling for builds, not a reservation taken from the apps.
+package servers
+
+import (
+	"context"
+	"encoding/json"
+	"strconv"
+	"strings"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+const gib = int64(1) << 30
+
+// The bounds of the defaults and of what someone may save.
+const (
+	maxDefaultBuildMemory = 12 * gib // the most memory builds get by default
+	maxDefaultBuildCache  = 40 * gib // the most disk the build cache gets by default
+	memoryPerBuildSlot    = 4 * gib  // one build at a time for each of these
+	maxDefaultBuildSlots  = 4
+	minBuildMemory        = gib
+	minBuildCache         = gib
+	minBuildCPU           = 0.5
+	maxBuildSlots         = 8
+)
+
+// BuildLimits is what image builds on one server may use: CPUs, memory
+// shared by the builds running at once, how many builds run at once, and
+// the disk the build cache may fill.
+type BuildLimits struct {
+	CPU         float64 `json:"cpu"`
+	MemoryBytes int64   `json:"memoryBytes"`
+	CacheBytes  int64   `json:"cacheBytes"`
+	Slots       int     `json:"slots"`
+}
+
+// SavedBuildLimits is the limits someone chose for a server. A nil field
+// follows the default for the server's size.
+type SavedBuildLimits struct {
+	CPU         *float64 `json:"cpu,omitempty"`
+	MemoryBytes *int64   `json:"memoryBytes,omitempty"`
+	Slots       *int     `json:"slots,omitempty"`
+	CacheBytes  *int64   `json:"cacheBytes,omitempty"`
+}
+
+// DefaultBuildLimits works the build limits out from a server's size: half
+// its CPUs (at least one), 40% of its memory up to 12 GiB, one build at a
+// time for every 4 GiB of that memory (between 1 and 4), and 10% of its
+// disk up to 40 GiB for the build cache. A server whose size is not known
+// yet gets no memory and no cache, so nothing builds there.
+func DefaultBuildLimits(cpus int, memBytes, diskBytes int64) BuildLimits {
+	l := BuildLimits{
+		CPU:         max(float64(cpus)/2, 1),
+		MemoryBytes: min(max(memBytes, 0)*2/5, maxDefaultBuildMemory),
+		CacheBytes:  min(max(diskBytes, 0)/10, maxDefaultBuildCache),
+	}
+	l.Slots = defaultBuildSlots(l.MemoryBytes)
+	return l
+}
+
+// defaultBuildSlots is one build at a time for every 4 GiB of build memory,
+// between 1 and 4.
+func defaultBuildSlots(memoryBytes int64) int {
+	return int(min(max(memoryBytes/memoryPerBuildSlot, 1), maxDefaultBuildSlots))
+}
+
+// EffectiveBuildLimits is the limits builds on a server run under: each
+// saved value over its default. Slots follow the build memory in use until
+// someone saves a number of slots.
+func EffectiveBuildLimits(s Server) BuildLimits {
+	l := DefaultBuildLimits(s.CPUCount, s.MemTotalBytes, s.DiskTotalBytes)
+	saved := s.SavedBuildLimits
+	if saved == nil {
+		return l
+	}
+	if saved.CPU != nil {
+		l.CPU = *saved.CPU
+	}
+	if saved.MemoryBytes != nil {
+		l.MemoryBytes = *saved.MemoryBytes
+		l.Slots = defaultBuildSlots(l.MemoryBytes)
+	}
+	if saved.Slots != nil {
+		l.Slots = *saved.Slots
+	}
+	if saved.CacheBytes != nil {
+		l.CacheBytes = *saved.CacheBytes
+	}
+	return l
+}
+
+// registerBuildActions adds the actions that change and reset a server's
+// build limits.
+func registerBuildActions(reg *actions.Registry) {
+	reg.Register(actions.Definition{
+		Name: "server.set_build_limits", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				ServerID    uuid.UUID
+				CPU         *float64
+				MemoryBytes *int64
+				Slots       *int
+				CacheBytes  *int64
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			s, err := lockIn(ctx, tx, c.WorkspaceID, in.ServerID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if in.CPU == nil && in.MemoryBytes == nil && in.Slots == nil && in.CacheBytes == nil {
+				return actions.Result{}, &ErrInvalid{"Say which build limit to change: CPUs, memory, build slots or build cache."}
+			}
+			if s.CPUCount <= 0 || s.MemTotalBytes <= 0 || s.DiskTotalBytes <= 0 {
+				return actions.Result{}, &ErrInvalid{s.Name + " has not connected yet, so its size is not known. Set its build limits after its helper connects."}
+			}
+			if msg := checkBuildLimits(s, in.CPU, in.MemoryBytes, in.Slots, in.CacheBytes); msg != "" {
+				return actions.Result{}, &ErrInvalid{msg}
+			}
+
+			before := EffectiveBuildLimits(s)
+			saved := SavedBuildLimits{}
+			if s.SavedBuildLimits != nil {
+				saved = *s.SavedBuildLimits
+			}
+			if in.CPU != nil {
+				saved.CPU = in.CPU
+			}
+			if in.MemoryBytes != nil {
+				saved.MemoryBytes = in.MemoryBytes
+			}
+			if in.Slots != nil {
+				saved.Slots = in.Slots
+			}
+			if in.CacheBytes != nil {
+				saved.CacheBytes = in.CacheBytes
+			}
+			raw, err := json.Marshal(saved)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if _, err := tx.Exec(ctx, `update servers set build_limits = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, s.ID, raw); err != nil {
+				return actions.Result{}, err
+			}
+			s.SavedBuildLimits = &saved
+			after := EffectiveBuildLimits(s)
+
+			summary := "Saved build limits on " + s.Name + " at the values builds already use."
+			if diff := buildLimitChanges(before, after); len(diff) > 0 {
+				summary = "Changed build limits on " + s.Name + ": " + strings.Join(diff, ", ") + ". The next builds use them."
+			}
+			return actions.Result{
+				Output:   map[string]any{"limits": after, "defaults": DefaultBuildLimits(s.CPUCount, s.MemTotalBytes, s.DiskTotalBytes)},
+				Activity: activity.Entry{Summary: summary, TargetKind: "server", TargetID: s.ID.String()},
+			}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "server.reset_build_limits", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct{ ServerID uuid.UUID }
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			s, err := lockIn(ctx, tx, c.WorkspaceID, in.ServerID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if _, err := tx.Exec(ctx, `update servers set build_limits = null where workspace_id = $1 and id = $2`, c.WorkspaceID, s.ID); err != nil {
+				return actions.Result{}, err
+			}
+			d := DefaultBuildLimits(s.CPUCount, s.MemTotalBytes, s.DiskTotalBytes)
+			summary := "Reset build limits on " + s.Name + " to the defaults for its size."
+			if s.MemTotalBytes > 0 && s.DiskTotalBytes > 0 {
+				summary = "Reset build limits on " + s.Name + " to the defaults: " + countOf(d.CPU, "CPU") + ", " + sizeOf(d.MemoryBytes) + " of memory, " +
+					countOf(float64(d.Slots), "build slot") + ", " + sizeOf(d.CacheBytes) + " of build cache. The next builds use them."
+			}
+			return actions.Result{
+				Output:   map[string]any{"limits": d, "defaults": d},
+				Activity: activity.Entry{Summary: summary, TargetKind: "server", TargetID: s.ID.String()},
+			}, nil
+		},
+	})
+}
+
+// lockIn reads a server and holds its row until the action's transaction
+// ends, so two changes to its limits cannot overwrite each other.
+func lockIn(ctx context.Context, tx pgx.Tx, wsID, id uuid.UUID) (Server, error) {
+	return scan(tx.QueryRow(ctx, `select `+cols+` from servers where workspace_id = $1 and id = $2 and removed_at is null for update`, wsID, id))
+}
+
+// checkBuildLimits returns why the given limits cannot be saved on s, in
+// plain words, or "" when they can. Only the limits given are checked.
+func checkBuildLimits(s Server, cpu *float64, memory *int64, slots *int, cache *int64) string {
+	if cpu != nil && (*cpu < minBuildCPU || *cpu > float64(s.CPUCount)) {
+		return "Build CPUs must be between " + number(minBuildCPU) + " and " + strconv.Itoa(s.CPUCount) + ", the number of CPUs " + s.Name + " has."
+	}
+	if memory != nil {
+		most := s.MemTotalBytes / 5 * 4
+		if most < minBuildMemory {
+			return s.Name + " has " + sizeOf(s.MemTotalBytes) + " of memory, too little to change build memory. Builds need at least " + sizeOf(minBuildMemory) + "."
+		}
+		if *memory < minBuildMemory || *memory > most {
+			return "Build memory must be at least " + sizeOf(minBuildMemory) + " and at most " + sizeOf(most) + ", which is 80% of the memory " + s.Name + " has."
+		}
+	}
+	if slots != nil && (*slots < 1 || *slots > maxBuildSlots) {
+		return "Build slots must be between 1 and " + strconv.Itoa(maxBuildSlots) + "."
+	}
+	if cache != nil {
+		most := s.DiskTotalBytes / 5 * 4
+		if most < minBuildCache {
+			return s.Name + " has a " + sizeOf(s.DiskTotalBytes) + " disk, too small to change the build cache. The cache needs at least " + sizeOf(minBuildCache) + "."
+		}
+		if *cache < minBuildCache || *cache > most {
+			return "The build cache must be at least " + sizeOf(minBuildCache) + " and at most " + sizeOf(most) + ", which is 80% of the disk " + s.Name + " has."
+		}
+	}
+	return ""
+}
+
+// buildLimitChanges names each limit that differs, old value then new.
+func buildLimitChanges(before, after BuildLimits) []string {
+	var out []string
+	if before.CPU != after.CPU {
+		out = append(out, "CPUs from "+number(before.CPU)+" to "+number(after.CPU))
+	}
+	if before.MemoryBytes != after.MemoryBytes {
+		out = append(out, "memory from "+sizeOf(before.MemoryBytes)+" to "+sizeOf(after.MemoryBytes))
+	}
+	if before.Slots != after.Slots {
+		out = append(out, "build slots from "+strconv.Itoa(before.Slots)+" to "+strconv.Itoa(after.Slots))
+	}
+	if before.CacheBytes != after.CacheBytes {
+		out = append(out, "build cache from "+sizeOf(before.CacheBytes)+" to "+sizeOf(after.CacheBytes))
+	}
+	return out
+}
+
+// number writes n with at most one decimal: 8, 1.5.
+func number(n float64) string {
+	return strconv.FormatFloat(float64(int64(n*10+0.5))/10, 'f', -1, 64)
+}
+
+// sizeOf writes a number of bytes the way the dashboard does: 12 GB, 1.6 GB.
+func sizeOf(bytes int64) string {
+	return number(float64(bytes)/float64(gib)) + " GB"
+}
+
+// countOf writes a number with its noun: 1 CPU, 8 CPUs, 3 build slots.
+func countOf(n float64, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return number(n) + " " + noun + "s"
+}

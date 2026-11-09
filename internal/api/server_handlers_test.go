@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -225,5 +226,67 @@ func TestServerAPI_DockerBehind(t *testing.T) {
 	_, out := e.do(owner, "GET", "/api/v1/workspaces/"+ws+"/servers/"+srv.String(), nil)
 	if out["dockerBehind"] != true || out["dockerCurrent"] != servers.DockerCurrent {
 		t.Fatalf("server = %v", out)
+	}
+}
+
+// A server's page shows its build limits beside the defaults for its size,
+// and an admin can change them and put them back.
+func TestServerAPI_BuildLimits(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	id := e.addServer(t, ws, "edge-01", nil) // 4 CPUs, 8 GiB of memory, a 160 GiB disk
+	base := "/api/v1/workspaces/" + ws + "/servers/" + id.String()
+	const gib = float64(1 << 30)
+	builds := func() map[string]any {
+		t.Helper()
+		code, out := e.do(c, "GET", base, nil)
+		b, ok := out["builds"].(map[string]any)
+		if code != 200 || !ok {
+			t.Fatalf("server = %d %v, want a builds block", code, out)
+		}
+		return b
+	}
+
+	b := builds()
+	limits, defaults := b["limits"].(map[string]any), b["defaults"].(map[string]any)
+	if limits["cpu"] != 2.0 || limits["memoryBytes"] != float64(int64(8*gib)*2/5) || limits["slots"] != 1.0 || limits["cacheBytes"] != 16*gib {
+		t.Fatalf("limits = %v", limits)
+	}
+	if !reflect.DeepEqual(limits, defaults) {
+		t.Fatalf("with nothing saved the limits %v differ from the defaults %v", limits, defaults)
+	}
+	if running, ok := b["running"].([]any); !ok || len(running) != 0 || b["cacheUsedBytes"] != 0.0 {
+		t.Fatalf("builds = %v, want no running builds and an empty cache", b)
+	}
+
+	if code, out := e.do(c, "PUT", base+"/build-limits", map[string]any{"memoryBytes": 4 * gib, "cpu": 3}); code != 200 {
+		t.Fatalf("set = %d %v", code, out)
+	}
+	b = builds()
+	if got := b["limits"].(map[string]any); got["memoryBytes"] != 4*gib || got["cpu"] != 3.0 || got["slots"] != 1.0 || got["cacheBytes"] != 16*gib {
+		t.Fatalf("after set, limits = %v", got)
+	}
+	if !reflect.DeepEqual(b["defaults"], any(defaults)) {
+		t.Fatalf("the defaults moved: %v", b["defaults"])
+	}
+	if code, out := e.do(c, "PUT", base+"/build-limits", map[string]any{"memoryBytes": 100}); code != 422 || !strings.Contains(errMessage(out), "at least 1 GB") {
+		t.Fatalf("too little memory = %d %v", code, out)
+	}
+
+	if code, out := e.do(c, "DELETE", base+"/build-limits", nil); code != 200 {
+		t.Fatalf("reset = %d %v", code, out)
+	}
+	if got := builds()["limits"]; !reflect.DeepEqual(got, any(defaults)) {
+		t.Fatalf("after reset, limits = %v, want %v", got, defaults)
+	}
+
+	_, inv := e.do(c, "POST", "/api/v1/workspaces/"+ws+"/invites", map[string]any{"email": "dev@x.example", "role": "developer"})
+	dev := e.client()
+	e.do(dev, "POST", "/api/v1/invites/accept", map[string]any{"token": inviteToken(inv), "password": "developer long password"})
+	if code, out := e.do(dev, "PUT", base+"/build-limits", map[string]any{"slots": 2}); code != 403 {
+		t.Fatalf("developer set = %d %v, want 403", code, out)
+	}
+	if code, out := e.do(dev, "DELETE", base+"/build-limits", nil); code != 403 {
+		t.Fatalf("developer reset = %d %v, want 403", code, out)
 	}
 }
