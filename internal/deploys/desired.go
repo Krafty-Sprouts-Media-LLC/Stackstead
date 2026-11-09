@@ -85,8 +85,10 @@ func (e *Engine) liveService(ctx context.Context, q db.Querier, s services.Servi
 	return toDesired(s, image, *s.LiveSettings, res, auth), res, nil
 }
 
-// buildDesired is everything a server should run. overrides replace a
-// service's live form (the exact copies a deploy just started).
+// buildDesired is everything a server should run: each deployed service as
+// its last deploy sent it. overrides replace that (the exact copies a deploy
+// just started). A service deployed before such records existed gets its
+// live form, recorded through q from then on.
 func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.UUID, revision int64, overrides map[uuid.UUID]proto.DesiredService) (proto.Desired, error) {
 	d := proto.Desired{Revision: revision, Networks: []proto.Network{}, Volumes: []proto.Volume{}, Services: []proto.DesiredService{}}
 	rows, err := q.Query(ctx, `select id, workspace_id from environments where server_id = $1 order by created_at`, serverID)
@@ -110,6 +112,10 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 		if err != nil {
 			return d, err
 		}
+		rec, err := e.running(ctx, q, en.id)
+		if err != nil {
+			return d, err
+		}
 		any := false
 		for _, s := range svcs {
 			ds, ok := overrides[s.ID]
@@ -117,7 +123,8 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 				if s.LiveSettings == nil || s.LiveTag == "" {
 					continue // never deployed
 				}
-				if ds, _, err = e.liveService(ctx, q, s); err != nil {
+				// What its last deploy sent, never values that changed since (#133).
+				if ds, err = e.runningService(ctx, q, s, rec); err != nil {
 					return d, fmt.Errorf("%s: %w", s.Name, err)
 				}
 			}
@@ -193,18 +200,19 @@ func keepImages(ctx context.Context, q db.Querier, serverID uuid.UUID) ([]string
 // PushDesired sends a server its desired state with a new revision.
 // overrides replace services' live form (see buildDesired).
 func (e *Engine) PushDesired(ctx context.Context, serverID uuid.UUID, overrides map[uuid.UUID]proto.DesiredService) error {
-	_, err := e.pushDesired(ctx, serverID, overrides)
+	_, err := e.pushDesired(ctx, e.d.Pool, serverID, overrides)
 	return err
 }
 
 // pushDesired is PushDesired that also says which revision it sent (0 when
-// none was made).
-func (e *Engine) pushDesired(ctx context.Context, serverID uuid.UUID, overrides map[uuid.UUID]proto.DesiredService) (int64, error) {
+// none was made). It reads and bumps the revision through q, so a deploy can
+// send its switch before committing it (#135).
+func (e *Engine) pushDesired(ctx context.Context, q db.Querier, serverID uuid.UUID, overrides map[uuid.UUID]proto.DesiredService) (int64, error) {
 	var rev int64
-	if err := e.d.Pool.QueryRow(ctx, `update servers set desired_revision = desired_revision + 1 where id = $1 returning desired_revision`, serverID).Scan(&rev); err != nil {
+	if err := q.QueryRow(ctx, `update servers set desired_revision = desired_revision + 1 where id = $1 returning desired_revision`, serverID).Scan(&rev); err != nil {
 		return 0, err
 	}
-	d, err := e.buildDesired(ctx, e.d.Pool, serverID, rev, overrides)
+	d, err := e.buildDesired(ctx, q, serverID, rev, overrides)
 	if err != nil {
 		return 0, err
 	}

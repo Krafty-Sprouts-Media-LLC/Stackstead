@@ -41,6 +41,15 @@ func (s *server) listStaged(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
+	if s.Engine != nil {
+		// Values that changed since a service's deploy wait for its next one (#133).
+		waiting, err := s.Engine.Waiting(ctx, ws, id)
+		if err != nil {
+			WriteError(w, err, s.Logf)
+			return
+		}
+		list = append(list, waiting...)
+	}
 	if list == nil {
 		list = []deploys.StagedChange{}
 	}

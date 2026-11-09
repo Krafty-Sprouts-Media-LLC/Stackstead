@@ -234,6 +234,33 @@ describe('service page', () => {
 		expect(discards[1].body).toEqual({ ids: ['v1'] })
 	})
 
+	it('values that changed since a deploy wait for the next one and cannot be discarded', async () => {
+		api('developer', {
+			[`GET ${W}/environments/e1/staged`]: {
+				body: {
+					changes: [
+						{
+							id: 'waiting:s1',
+							kind: 'waiting',
+							serviceId: 's1',
+							serviceName: 'booking-api',
+							target: 'MODE, PUBLIC_URL',
+							change: 'changed',
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w/w1/services/s1')
+		expect(await screen.findByText('1 change not deployed yet')).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Discard all' })).not.toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Review' }))
+		const sheet = await screen.findByRole('dialog')
+		expect(within(sheet).getByText('MODE, PUBLIC_URL')).toBeInTheDocument()
+		expect(within(sheet).getByText(/Changed since this service was deployed/)).toBeInTheDocument()
+		expect(within(sheet).queryByRole('button', { name: /^Discard/ })).not.toBeInTheDocument()
+	})
+
 	it('deploy shows pre-deploy problems before confirming', async () => {
 		const calls = api('developer', {
 			[`GET ${W}/services/s1/deploy-check`]: {

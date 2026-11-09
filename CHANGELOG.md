@@ -7,6 +7,14 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixed
+These were the known issues of 0.2.0-rc.1.
+- Apps keep answering while a server's helper restarts, crashes or updates itself. App names for the web proxy are now answered by a small service of their own, `stackstead-names`, which the helper installs and which keeps the last addresses it was given ([#134](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/134)). The helper update that brings this in is the last one with the few seconds of errors.
+- Running apps change only with a deploy. A shared variable that went live with another service's deploy, a new address or a new database link no longer restarts other apps on their own; each one shows the change as waiting for its next deploy, naming what changed ([#133](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/133)).
+- A deploy no longer fails when something else changes on the same server while its new version is being checked ([#132](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/132)).
+- When the new version cannot reach the server, the deploy fails at the switch and the current version keeps running, instead of stopping it and reporting success ([#135](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/135)).
+- A deploy token stops working once the person who made it can no longer see its project ([#136](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/136)).
+
 ## [0.2.0-rc.1] - 2026-11-07
 
 ### Added (Phase 2: running apps)

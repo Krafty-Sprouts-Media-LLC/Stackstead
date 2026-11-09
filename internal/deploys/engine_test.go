@@ -33,6 +33,8 @@ type fakeHelper struct {
 	fail    map[proto.JobKind]string
 	output  map[proto.JobKind]string
 	gate    map[proto.JobKind]chan struct{}
+	// desiredErr, when set, is what sending a desired state returns.
+	desiredErr error
 }
 
 func newHelper() *fakeHelper {
@@ -44,6 +46,9 @@ func (h *fakeHelper) Send(ctx context.Context, server uuid.UUID, typ string, bod
 	defer h.mu.Unlock()
 	switch typ {
 	case proto.TypeDesired:
+		if h.desiredErr != nil {
+			return h.desiredErr
+		}
 		h.steps = append(h.steps, "desired")
 		h.desired = append(h.desired, body.(proto.Desired))
 	case proto.TypeJob:
@@ -434,4 +439,103 @@ func TestDesired_ControlMachineHasDashboardRoute(t *testing.T) {
 	if p.DashboardUpstream != "127.0.0.1:8080" || len(p.DashboardHosts) != 1 {
 		t.Fatalf("proxy = %+v", p)
 	}
+}
+
+// When the switch does not reach the server, nothing old is stopped, the
+// deploy fails at the switch, and the current version stays live (#135).
+func TestDeploy_SwitchThatFailsStopsNothingOld(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	if d := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true}); d.Status != deploys.StatusSucceeded {
+		t.Fatalf("first deploy = %s %s", d.Status, d.Reason)
+	}
+	h.mu.Lock()
+	h.desiredErr = errors.New("server is not connected")
+	jobsBefore := len(h.jobs)
+	h.mu.Unlock()
+	d := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v2", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	if d.Status != deploys.StatusFailed || d.FailedStep != "switch" {
+		t.Fatalf("deployment = %s at %q: %s", d.Status, d.FailedStep, d.Reason)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var started []string
+	for _, j := range h.jobs[jobsBefore:] {
+		switch j.Kind {
+		case proto.JobStart:
+			started = append(started, proto.ContainerName(j.Service, 1))
+		case proto.JobStop:
+			if j.AfterRevision != 0 || !slices.Equal(j.Old, started) {
+				t.Fatalf("a stop job for %v (after revision %d): only the new copies %v may stop", j.Old, j.AfterRevision, started)
+			}
+		}
+	}
+	if s := f.svc(t); s.LiveTag != "v1" {
+		t.Fatalf("live tag = %q, want v1 still", s.LiveTag)
+	}
+}
+
+// A service runs what was deployed, nothing else: a shared variable that
+// went live with another service's deploy reaches it only with its own
+// deploy, and until then shows as a change waiting for it (#133).
+func TestDesired_ServicesRunWhatWasDeployed(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	ctx := context.Background()
+	api := f.must(t, dev, "service.create", map[string]any{"environmentId": f.env, "name": "api", "image": "ghcr.io/org/api", "tag": "v1", "settings": map[string]any{"port": 3000}})["id"].(uuid.UUID)
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "MODE", "value": "slow"})
+	for _, id := range []uuid.UUID{f.web, api} {
+		if d := f.deploy(t, e, deploys.Request{ServiceID: &id, Trigger: deploys.TriggerDashboard, IncludeStaged: true}); d.Status != deploys.StatusSucceeded {
+			t.Fatalf("first deploy = %s %s", d.Status, d.Reason)
+		}
+	}
+	web := func() proto.DesiredService {
+		for _, s := range h.lastDesired().Services {
+			if s.ID == f.web.String() {
+				return s
+			}
+		}
+		t.Fatal("web is not in the desired state")
+		return proto.DesiredService{}
+	}
+	deployed := proto.SpecHash(web())
+
+	// The shared value changes and goes live with api's deploy only.
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "MODE", "value": "fast"})
+	if d := f.deploy(t, e, deploys.Request{ServiceID: &api, Trigger: deploys.TriggerDashboard, IncludeStaged: true}); d.Status != deploys.StatusSucceeded {
+		t.Fatalf("api deploy = %s %s", d.Status, d.Reason)
+	}
+	if err := e.PushDesired(ctx, f.serverID(t), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := web(); proto.SpecHash(got) != deployed || got.Env["MODE"] != "slow" {
+		t.Fatalf("web changed without a deploy: MODE=%q", got.Env["MODE"])
+	}
+	waiting, err := e.Waiting(ctx, f.ws, f.env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(waiting) != 1 || waiting[0].ServiceID == nil || *waiting[0].ServiceID != f.web || waiting[0].Kind != deploys.KindWaiting || waiting[0].Target != "MODE" {
+		t.Fatalf("waiting = %+v, want one change for web naming MODE", waiting)
+	}
+
+	// web's own deploy brings it in.
+	if d := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Trigger: deploys.TriggerDashboard, IncludeStaged: true}); d.Status != deploys.StatusSucceeded {
+		t.Fatalf("web deploy = %s %s", d.Status, d.Reason)
+	}
+	if got := web(); got.Env["MODE"] != "fast" {
+		t.Fatalf("after web's deploy, MODE=%q", got.Env["MODE"])
+	}
+	if waiting, _ := e.Waiting(ctx, f.ws, f.env); len(waiting) != 0 {
+		t.Fatalf("after web's deploy, waiting = %+v", waiting)
+	}
+}
+
+func (f *fixture) serverID(t *testing.T) uuid.UUID {
+	t.Helper()
+	var server uuid.UUID
+	if err := f.pool.QueryRow(context.Background(), `select server_id from environments where id = $1`, f.env).Scan(&server); err != nil {
+		t.Fatal(err)
+	}
+	return server
 }

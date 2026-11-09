@@ -711,19 +711,32 @@ func (r *deployRun) steps(ctx context.Context) error {
 		}
 	}
 	if _, err := tx.Exec(ctx, `update services set status = 'running' where workspace_id = $1 and id = any($2)`, d.WorkspaceID, d.ServiceIDs); err != nil {
-		return err
-	}
-	if err := tx.Commit(ctx); err != nil {
+		stopNew()
 		return err
 	}
 	overrides := map[uuid.UUID]proto.DesiredService{}
 	for _, p := range plans {
 		overrides[p.Service.ID] = p.Desired
+		// What runs from now on, until the service's next deploy (#133).
+		if err := e.saveRunning(ctx, tx, d.WorkspaceID, p.Service.ID, p.Desired); err != nil {
+			stopNew()
+			return err
+		}
 	}
 	r.log("Switching traffic to the new version")
-	switchRev, err := e.pushDesired(ctx, server, overrides)
+	// The switch is sent before the new version is recorded as live: if it
+	// cannot be made or does not reach the server, nothing changes and the
+	// old copies keep serving (#135).
+	switchRev, err := e.pushDesired(ctx, tx, server, overrides)
 	if err != nil {
-		r.log("The server did not take the new version yet (%v); it gets it when it reconnects", err)
+		r.log("The switch did not reach %s: %v", serverName, err)
+		stopNew()
+		return stepError{"switch", "The switch to the new version did not reach " + serverName + ", so the current version keeps running. Check the server in Servers, then deploy again."}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		// The server has the new version, so its new copies stay; the next
+		// change sent to the server brings it back in line with what is recorded.
+		return err
 	}
 
 	// 7. Stop the old copies after their graceful stop.

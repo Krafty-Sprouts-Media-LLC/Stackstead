@@ -31,6 +31,7 @@ const HINT =
 /** One staged change in words: what it is, before and after. Secrets: set / changed only. */
 export function describeChange(c: StagedChange): { kind: string; before: string; after: string } {
 	if (c.kind === 'service') return { kind: 'Service', before: 'not there', after: 'added' }
+	if (c.kind === 'waiting') return { kind: 'Values', before: 'as deployed', after: 'changed since' }
 	if (c.kind === 'variable') {
 		if (c.secret)
 			return {
@@ -81,7 +82,10 @@ export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: str
 			: { kind: 'services', id: s.id, name: s.name }
 		if (!units.some((x) => x.kind === u.kind && x.id === u.id)) units.push(u)
 	}
-	const discardable = rows.filter((r) => r.kind !== 'service')
+	// New services are deleted instead; values that changed since a deploy
+	// (a shared variable another deploy made live, a new address) cannot be
+	// taken back here, only brought in by the service's next deploy.
+	const discardable = rows.filter((r) => r.kind !== 'service' && r.kind !== 'waiting')
 
 	const discard = async (ids: string[] | null, what: string) => {
 		setBusy(ids ? ids.join() : 'all')
@@ -182,6 +186,12 @@ export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: str
 															<span>
 																Added. Nothing runs until its first deploy. To drop it, delete the service.
 															</span>
+														) : r.kind === 'waiting' ? (
+															<span>
+																Changed since this service was deployed, for example by another service's
+																deploy or a new address. It keeps running with the values it was deployed with
+																until its next deploy.
+															</span>
 														) : (
 															<>
 																<span className="font-mono text-muted-foreground">{d.before}</span>{' '}
@@ -192,7 +202,7 @@ export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: str
 														)}
 													</p>
 												</div>
-												{r.kind !== 'service' && (
+												{r.kind !== 'service' && r.kind !== 'waiting' && (
 													<Button
 														size="xs"
 														variant="ghost"
