@@ -6,9 +6,13 @@
 package api_test
 
 import (
+	"bytes"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"net/http"
@@ -154,5 +158,54 @@ func TestGitHub_ConnectAndInstallThroughTheAPI(t *testing.T) {
 	insts, _ := out["installations"].([]any)
 	if code != 200 || out["connected"] != true || len(insts) != 1 || insts[0].(map[string]any)["accountLogin"] != "harbourpine" {
 		t.Fatalf("github = %d %v", code, out)
+	}
+}
+
+// GitHub's deliveries come to one address with no session: the signature is
+// what lets them in.
+func TestGitHub_WebhookAddressTakesOnlySignedDeliveries(t *testing.T) {
+	gh := fakeGitHubAPI(t)
+	e := newEnv(t)
+	e.srv.Close()
+	e.deps.Actions = actions.NewRegistry(e.deps.Pool)
+	e.deps.GitHubClient = &github.Client{API: gh.URL, Web: gh.URL, HTTP: gh.Client()}
+	e.srv = httptest.NewServer(api.NewRouter(e.deps))
+	t.Cleanup(e.srv.Close)
+	owner, _ := e.admin()
+
+	body := []byte(`{"zen":"Keep it logically awesome."}`)
+	mac := hmac.New(sha256.New, []byte("ws"))
+	mac.Write(body)
+	good := "sha256=" + hex.EncodeToString(mac.Sum(nil))
+	deliver := func(signature string) int {
+		t.Helper()
+		req, _ := http.NewRequest("POST", e.srv.URL+"/hooks/github", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-GitHub-Event", "ping")
+		req.Header.Set("X-GitHub-Delivery", "ping-1")
+		req.Header.Set("X-GitHub-Hook-Installation-Target-Id", "9001")
+		req.Header.Set("X-Hub-Signature-256", signature)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		return res.StatusCode
+	}
+	if code := deliver(good); code != 401 {
+		t.Fatalf("a delivery before GitHub is connected answered %d, want 401", code)
+	}
+	code, out := e.do(owner, "POST", "/api/v1/admin/github/connect", map[string]any{})
+	if code != 200 {
+		t.Fatalf("connect = %d %v", code, out)
+	}
+	if res := e.get(owner, "/api/v1/github/manifest?code=abc&state="+stateOf(t, out["url"].(string))); res.Header.Get("Location") != "/github?step=created" {
+		t.Fatalf("manifest callback = %d %s", res.StatusCode, res.Header.Get("Location"))
+	}
+	if code := deliver("sha256=" + strings.Repeat("0", 64)); code != 401 {
+		t.Fatalf("a delivery with the wrong signature answered %d, want 401", code)
+	}
+	if code := deliver(good); code != 200 {
+		t.Fatalf("a signed delivery answered %d, want 200", code)
 	}
 }

@@ -1,6 +1,6 @@
 -- Phase 3: the GitHub App this installation made for itself (at most one),
--- its setup states, the installations linked to workspaces, and their
--- repositories. The app's keys are sealed with the instance key.
+-- its setup states, the installations linked to workspaces, their
+-- repositories, and the webhook deliveries GitHub sent. The app's keys are sealed with the instance key.
 
 -- +goose Up
 create table github_apps (
@@ -46,7 +46,20 @@ create table github_repositories (
     primary key (installation_id, repo_id)
 );
 
+-- Every webhook delivery GitHub sent, by GitHub's id for it. One with an
+-- outcome or deployments was handled and is never handled again; one with
+-- neither failed on our side and is taken again when GitHub redelivers it.
+create table github_deliveries (
+    delivery_id    text primary key,
+    event          text not null,
+    received_at    timestamptz not null default now(),
+    deployment_ids uuid[],
+    outcome        text
+);
+create index github_deliveries_received on github_deliveries (received_at);
+
 -- +goose Down
+drop table github_deliveries;
 drop table github_repositories;
 drop table github_installations;
 drop table github_setup_states;

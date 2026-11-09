@@ -63,6 +63,9 @@ type Deps struct {
 	GitHubURL string
 	// GitHubClient talks to GitHub's API; nil means one for GitHubURL (tests pass a fake).
 	GitHubClient *github.Client
+	// GitHubHandler is the pipeline's side of GitHub's webhook; nil records
+	// pushes without deploying them.
+	GitHubHandler github.Handler
 	// Servers enables the servers API (nil in tests that do not need it).
 	Servers   *servers.Store
 	PublicURL string
@@ -149,6 +152,9 @@ func NewRouter(d Deps) *http.ServeMux {
 		s.mountCompose(h)
 		github.RegisterActions(d.Actions, d.Box, github.Options{BaseURL: d.GitHubURL, Client: d.GitHubClient, PublicURL: s.publicURL})
 		s.mountGitHub(h)
+		// GitHub's deliveries carry no session and are let in by their
+		// signature alone, so this address is not behind jsonOnly.
+		mux.Handle("POST /hooks/github", &github.Webhook{Pool: d.Pool, Box: d.Box, Client: d.GitHubClient, Handler: d.GitHubHandler, Logf: d.Logf})
 	}
 	if d.Engine != nil {
 		domains.RegisterActions(d.Actions, &domains.Deps{Box: d.Box, Certs: d.Certs, Push: func(ctx context.Context, server uuid.UUID) {
