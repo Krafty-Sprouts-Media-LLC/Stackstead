@@ -60,4 +60,6 @@ The owner's apps are evidence, not the target: Stackstead stays general (standin
 
 ## Still to settle
 - Where Stackstead-built images are kept beyond the server that built them: rollback needs only that server, but promoting the exact image to an environment on another server needs a registry both can reach.
-- The acceptance run's servers: the test VPS is being deleted for now (resource limits), so Phase 3's acceptance needs a server when it gets there.
+
+## Later, not blocking
+- The acceptance run's server (owner, 2026-11-09: decide when Phase 3 reaches its acceptance run). The proposal on the table: rent a server like the owner's by the hour for the run and delete it after (the speed targets need one that size), plus a quick check on a small 2 vCPU server; a sample repository shaped like real apps (several Dockerfiles, a release step, a database), and optionally one of the owner's repositories in a temporary environment.
