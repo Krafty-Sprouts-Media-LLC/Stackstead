@@ -36,6 +36,12 @@ The owner's apps are evidence, not the target: Stackstead stays general (standin
   - Private repositories are cloned with the token in a header, never in the address, so it cannot reach logs.
   - Reports back: a Check Run per service (with GitHub's re-run button meaning "deploy this commit again", as Openship does), always on the deployed commit (Stormkit posts to the branch head, a bug), and a GitHub Deployment per environment with the live address. None of the references use Deployments; it is ours.
   - Waiting for the commit's checks (none of the references do this; Reguant checks only the old status API, which misses GitHub Actions): read both check runs and statuses, ignore our own, treat "no checks" as passing after a short grace period, time out, and drop the wait when a newer push arrives. The image builds meanwhile; only going live waits.
+- **Moving between "GitHub builds it" and "Stackstead builds it"** (owner agreed; checked against the references: Coolify and ZaneOps fix the source when the app is made; Dokploy and Temps switch in place; HivePaaS keeps every source side by side):
+  - Switch in place. A service keeps both sources side by side (registry: image, tag, login, watching; Git: repository, branch, Dockerfile, build folder, watch paths) with one active (HivePaaS). Switching back loses nothing.
+  - Domains, variables, volumes, ports, health check, copies and history belong to the service and stay.
+  - Switching changes nothing that runs; the dashboard offers "Deploy now" (HivePaaS deploys on save without asking). Switching to Git first checks the repository can be reached and the Dockerfile exists.
+  - Each source deploys only its own way: registry through the dashboard, CI deploy tokens and registry watching; Git through pushes (watch paths, GitHub checks). A CI deploy call on a Git-built service is refused with a message saying why, never a second deploy (Temps deploys twice). Switching turns the other source's automatic deploys off. A commit or image already deploying is not queued again (Coolify).
+  - Each deployment records the exact image it ran (and the commit when built from Git), so rollback to any of the last 5 works across the switch (Temps); history entries say "Built from Git" or "From registry", and a rollback across them says so. Deployment records never hold passwords (Dokploy's do).
 - **GitHub-built images keep working** unchanged (Phase 2: the deploy call or registry watching). Stackstead's part of that path is under a minute.
 - **GitHub checks** (owner agreed my recommendation): the build starts on push, in parallel with GitHub's checks, but the app **goes live only once the commit's checks pass**. A per-app setting "Wait for GitHub checks before going live", on by default when the repository has checks. A failed check means nothing goes live, and the deployment names and links the check.
 - **Dockerfile builds first** (every deployed app of the owner's has one, often several per repository, e.g. `docker/Dockerfile.api`, `.web`, `.worker`, and in subfolders). Each service chooses its Dockerfile and build folder; one repository can feed several services, built side by side and deployed together through a deploy group with its release step. **Watch paths**: a service rebuilds only when files it cares about change.
@@ -52,6 +58,6 @@ The owner's apps are evidence, not the target: Stackstead stays general (standin
 - **Phase 3 starts by fixing the five deferred blocking bugs** in the deploy path (owner agreed): #132, #133, #134, #135, #136. A deploy on every push makes them routine.
 
 ## Still to settle
-- How an existing app moves from "GitHub builds it" to "Stackstead builds it" (and back).
+- Where Stackstead-built images are kept beyond the server that built them: rollback needs only that server, but promoting the exact image to an environment on another server needs a registry both can reach.
 - What the pipeline screen shows (demo v4 has a deployments view; a new screen gets a demo first).
 - The acceptance run's servers: the test VPS is being deleted for now (resource limits), so Phase 3's acceptance needs a server when it gets there.
