@@ -149,11 +149,9 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, o Options) {
 			}
 			// The installation number comes from an address anyone can
 			// write, so nothing is linked until GitHub says this person
-			// can reach it. There is no way to link without the code.
-			if err := app.VerifyInstaller(ctx, in.Code, in.InstallationID); err != nil {
-				return actions.Result{}, err
-			}
-			inst, repos, err := app.Installed(ctx, in.InstallationID)
+			// can reach it and manages every repository it covers. There
+			// is no way to link without the code.
+			inst, repos, err := app.VerifyInstaller(ctx, in.Code, in.InstallationID)
 			if err != nil {
 				return actions.Result{}, err
 			}

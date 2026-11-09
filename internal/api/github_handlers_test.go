@@ -54,6 +54,9 @@ func fakeGitHubAPI(t *testing.T) *httptest.Server {
 	mux.HandleFunc("GET /user/installations", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"installations": []any{map[string]any{"id": 42}}})
 	})
+	mux.HandleFunc("GET /user/installations/42/repositories", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"repositories": []any{map[string]any{"id": 7, "permissions": map[string]any{"admin": true}}}})
+	})
 	mux.HandleFunc("POST /app/installations/42/access_tokens", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"token": "ghs_x", "expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)})
 	})

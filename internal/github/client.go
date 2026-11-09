@@ -213,6 +213,35 @@ func (c *Client) UserInstallations(ctx context.Context, userToken string) ([]int
 	}
 }
 
+// UserAdminRepos reports which of an installation's repositories the person
+// behind userToken administers (the person's token). GitHub lists only the
+// repositories the person can reach, with their access to each.
+func (c *Client) UserAdminRepos(ctx context.Context, userToken string, installationID int64) (map[int64]bool, error) {
+	admin := map[int64]bool{}
+	path := "/user/installations/" + strconv.FormatInt(installationID, 10) + "/repositories?per_page=100&page="
+	for page := 1; ; page++ {
+		var out struct {
+			Repositories []struct {
+				ID          int64 `json:"id"`
+				Permissions struct {
+					Admin bool `json:"admin"`
+				} `json:"permissions"`
+			} `json:"repositories"`
+		}
+		if err := c.do(ctx, http.MethodGet, path+strconv.Itoa(page), bearer(userToken), nil, &out); err != nil {
+			return nil, err
+		}
+		for _, r := range out.Repositories {
+			if r.Permissions.Admin {
+				admin[r.ID] = true
+			}
+		}
+		if len(out.Repositories) < 100 {
+			return admin, nil
+		}
+	}
+}
+
 // Repo is a repository the installation can read.
 type Repo struct {
 	ID            int64  `json:"id"`

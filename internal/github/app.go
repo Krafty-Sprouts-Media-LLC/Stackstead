@@ -13,6 +13,7 @@ import (
 	"encoding/base64"
 	"encoding/pem"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -245,35 +246,56 @@ func LoadApp(ctx context.Context, q db.Querier, box *secrets.Box, c *Client) (*A
 	return a, nil
 }
 
-// VerifyInstaller proves that the person GitHub sent back can reach
-// installationID. The installation number on GitHub's return address is
-// only part of the address and can be made up, so the one-time code beside
-// it is traded for a token that stands for the person, and GitHub is asked
-// which installations of the app that person can reach. The token is used
-// for this one question and never stored.
-func (a *App) VerifyInstaller(ctx context.Context, code string, installationID int64) error {
+// VerifyInstaller proves that the person GitHub sent back may link
+// installationID, and returns the installation as GitHub describes it. The
+// installation number on GitHub's return address is only part of the
+// address and can be made up, so the one-time code beside it is traded for
+// a token that stands for the person, and GitHub is asked which
+// installations of the app that person can reach. Reaching one is not
+// enough: GitHub lists it for anyone who can read a single repository it
+// covers, while its token reads all of them. So the person must manage
+// every repository it covers, as whoever installed it does (#160). The
+// person's token is used for these questions and never stored.
+func (a *App) VerifyInstaller(ctx context.Context, code string, installationID int64) (Installation, []Repo, error) {
+	none := func(err error) (Installation, []Repo, error) { return Installation{}, nil, err }
 	unconfirmed := actions.Invalid("GitHub did not confirm who installed the app. Add the GitHub account again from Settings, GitHub.")
 	if strings.TrimSpace(code) == "" {
-		return unconfirmed
+		return none(unconfirmed)
 	}
 	tok, err := a.Client.ExchangeCode(ctx, a.ClientID, a.clientSecret, code)
 	var refused *Error
 	if errors.As(err, &refused) {
-		return unconfirmed
+		return none(unconfirmed)
 	}
 	if err != nil {
-		return err
+		return none(err)
 	}
 	ids, err := a.Client.UserInstallations(ctx, tok)
 	if err != nil {
-		return err
+		return none(err)
 	}
-	for _, id := range ids {
-		if id == installationID {
-			return nil
+	if !slices.Contains(ids, installationID) {
+		return none(actions.Invalid("Your GitHub account cannot reach that installation of the app. Add the GitHub account again from Settings, GitHub, signed in to GitHub as someone who can."))
+	}
+	inst, repos, err := a.Installed(ctx, installationID)
+	if err != nil {
+		return none(err)
+	}
+	// GitHub lists an installation for anyone who can read one repository
+	// it covers, while the installation's token reads all of them.
+	if len(repos) == 0 {
+		return none(actions.Invalid("The app has no repositories on " + inst.Account.Login + " yet. Give it at least one repository on GitHub, then add the GitHub account again."))
+	}
+	manages, err := a.Client.UserAdminRepos(ctx, tok, installationID)
+	if err != nil {
+		return none(err)
+	}
+	for _, r := range repos {
+		if !manages[r.ID] {
+			return none(actions.Invalid("Your GitHub account does not manage every repository the app can read on " + inst.Account.Login + ", so it cannot be connected here. Ask an owner of " + inst.Account.Login + " to add it."))
 		}
 	}
-	return actions.Invalid("Your GitHub account cannot reach that installation of the app. Add the GitHub account again from Settings, GitHub, signed in to GitHub as someone who can.")
+	return inst, repos, nil
 }
 
 // Installed checks an installation with GitHub before anything is saved,

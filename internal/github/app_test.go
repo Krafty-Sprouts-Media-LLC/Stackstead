@@ -110,12 +110,17 @@ type fakeGitHub struct {
 	exchange map[string]string
 	userAuth string
 	userURL  string
+	// what the person can do with the installation's repositories
+	personAdmin bool // the person administers repository 7
+	secondRepo  bool // the installation also covers repository 8, which the person cannot see
+	noRepos     bool // the installation covers nothing yet
+	reposAuth   string
 }
 
 func newFakeGitHub(t *testing.T, prefix string) *fakeGitHub {
 	t.Helper()
 	key, _ := rsa.GenerateKey(rand.Reader, 2048)
-	f := &fakeGitHub{key: key, expiresIn: time.Hour, known: map[int64]bool{42: true}}
+	f := &fakeGitHub{key: key, expiresIn: time.Hour, known: map[int64]bool{42: true}, personAdmin: true}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST "+prefix+"/app-manifests/{code}/conversions", func(w http.ResponseWriter, r *http.Request) {
 		pemKey := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
@@ -141,7 +146,24 @@ func newFakeGitHub(t *testing.T, prefix string) *fakeGitHub {
 		_ = json.NewEncoder(w).Encode(map[string]any{"token": "ghs_token" + string(rune('0'+n)), "expires_at": time.Now().Add(f.expiresIn).UTC().Format(time.RFC3339)})
 	})
 	mux.HandleFunc("GET "+prefix+"/installation/repositories", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"total_count": 1, "repositories": []any{map[string]any{"id": 7, "full_name": "harbourpine/booking", "default_branch": "main", "private": true}}})
+		repos := []any{map[string]any{"id": 7, "full_name": "harbourpine/booking", "default_branch": "main", "private": true}}
+		if f.secondRepo {
+			repos = append(repos, map[string]any{"id": 8, "full_name": "harbourpine/payroll", "default_branch": "main", "private": true})
+		}
+		if f.noRepos {
+			repos = []any{}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"total_count": len(repos), "repositories": repos})
+	})
+	// What the person can do with each repository of the installation.
+	mux.HandleFunc("GET "+prefix+"/user/installations/{id}/repositories", func(w http.ResponseWriter, r *http.Request) {
+		f.reposAuth = r.Header.Get("Authorization")
+		if f.reposAuth != "Bearer ghu_person" || r.PathValue("id") != "42" {
+			w.WriteHeader(404)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"total_count": 1, "repositories": []any{map[string]any{"id": 7, "full_name": "harbourpine/booking",
+			"permissions": map[string]any{"admin": f.personAdmin, "push": true, "pull": true}}}})
 	})
 	// The code exchange lives on GitHub's web address, not under the API.
 	mux.HandleFunc("POST /login/oauth/access_token", func(w http.ResponseWriter, r *http.Request) {
@@ -244,8 +266,9 @@ func TestVerifyInstaller_OnlyInstallationsThePersonCanReach(t *testing.T) {
 	ctx := context.Background()
 	gh := newFakeGitHub(t, "")
 	app := loadApp(t, gh, "https://github.com")
-	if err := app.VerifyInstaller(ctx, "good-code", 42); err != nil {
-		t.Fatalf("the person's own installation = %v", err)
+	inst, repos, err := app.VerifyInstaller(ctx, "good-code", 42)
+	if err != nil || inst.Account.Login != "harbourpine" || len(repos) != 1 || repos[0].ID != 7 {
+		t.Fatalf("the person's own installation = %+v %+v %v", inst, repos, err)
 	}
 	if gh.exchange["client_id"] != "Iv1.abc" || gh.exchange["client_secret"] != "client-secret-value" {
 		t.Fatalf("the code exchange carried %v", gh.exchange)
@@ -253,14 +276,46 @@ func TestVerifyInstaller_OnlyInstallationsThePersonCanReach(t *testing.T) {
 	if gh.userAuth != "Bearer ghu_person" || strings.Contains(gh.userURL, "ghu_person") {
 		t.Fatalf("the person's token travelled as %q on %q, want only in the header", gh.userAuth, gh.userURL)
 	}
-	if err := app.VerifyInstaller(ctx, "good-code", 43); err == nil || !strings.Contains(err.Error(), "cannot reach") {
+	if _, _, err := app.VerifyInstaller(ctx, "good-code", 43); err == nil || !strings.Contains(err.Error(), "cannot reach") {
 		t.Fatalf("someone else's installation = %v", err)
 	}
-	if err := app.VerifyInstaller(ctx, "stale-code", 42); err == nil || !strings.Contains(err.Error(), "did not confirm") {
+	if _, _, err := app.VerifyInstaller(ctx, "stale-code", 42); err == nil || !strings.Contains(err.Error(), "did not confirm") {
 		t.Fatalf("a bad code = %v", err)
 	}
-	if err := app.VerifyInstaller(ctx, "", 42); err == nil {
+	if _, _, err := app.VerifyInstaller(ctx, "", 42); err == nil {
 		t.Fatal("no code at all was accepted")
+	}
+}
+
+// Reaching an installation through one repository is not enough (#160): the
+// installation's token reads every repository it covers, so it is linked
+// only by someone who manages all of them, as the person who installed it does.
+func TestVerifyInstaller_OnlySomeoneWhoManagesEveryRepository(t *testing.T) {
+	ctx := context.Background()
+	gh := newFakeGitHub(t, "")
+	app := loadApp(t, gh, "https://github.com")
+
+	// Someone who can only read or push to the repository.
+	gh.personAdmin = false
+	if _, _, err := app.VerifyInstaller(ctx, "good-code", 42); err == nil || !strings.Contains(err.Error(), "does not manage every repository") {
+		t.Fatalf("a collaborator who does not manage the repository = %v", err)
+	}
+	if gh.reposAuth != "Bearer ghu_person" {
+		t.Fatalf("the person's repositories were asked for as %q", gh.reposAuth)
+	}
+	// Someone who manages one repository while the installation covers another they cannot see.
+	gh.personAdmin, gh.secondRepo = true, true
+	if _, _, err := app.VerifyInstaller(ctx, "good-code", 42); err == nil || !strings.Contains(err.Error(), "does not manage every repository") {
+		t.Fatalf("an installation that covers a repository the person cannot see = %v", err)
+	}
+	// Nothing to compare: refused rather than assumed.
+	gh.secondRepo, gh.noRepos = false, true
+	if _, _, err := app.VerifyInstaller(ctx, "good-code", 42); err == nil || !strings.Contains(err.Error(), "no repositories") {
+		t.Fatalf("an installation with no repositories = %v", err)
+	}
+	gh.noRepos = false
+	if _, _, err := app.VerifyInstaller(ctx, "good-code", 42); err != nil {
+		t.Fatalf("the person who manages everything it covers = %v", err)
 	}
 }
 
