@@ -1,0 +1,145 @@
+// Handlers for connecting GitHub (design 5.1). GitHub sends the browser
+// back twice: after creating the app (with a code) and after installing it
+// (with the installation). Both carry the single-use state from the step
+// that started them, which only the person who started it can use. The
+// browser then lands on the dashboard's /github page.
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
+)
+
+func (s *server) mountGitHub(h func(string, http.HandlerFunc)) {
+	admin := func(fn http.HandlerFunc) http.HandlerFunc { return s.requireSession(false, s.requireInstanceAdmin(fn)) }
+	sess := func(fn http.HandlerFunc) http.HandlerFunc { return s.requireSession(false, s.requireWorkspace(fn)) }
+	ws := func(fn http.HandlerFunc) http.HandlerFunc { return s.requireAuth(s.requireWorkspace(fn)) }
+	act := func(name string, path map[string]string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) { s.runWithPath(w, r, name, 200, path) }
+	}
+	h("POST /api/v1/admin/github/connect", admin(act("github.connect", nil)))
+	h("POST /api/v1/admin/github/replace", admin(act("github.replace", nil)))
+	h("GET /api/v1/github/manifest", s.requireSession(false, s.githubManifest))
+	h("GET /api/v1/github/installed", s.requireSession(false, s.githubInstalled))
+	h("GET /api/v1/workspaces/{ws}/github", ws(s.githubStatus))
+	h("POST /api/v1/workspaces/{ws}/github/install", sess(act("github.install_link", nil)))
+	h("DELETE /api/v1/workspaces/{ws}/github/installations/{id}", sess(act("github.unlink_installation", map[string]string{"id": "id"})))
+}
+
+// githubLanding sends the browser to the dashboard's GitHub page.
+func githubLanding(w http.ResponseWriter, r *http.Request, query string) {
+	http.Redirect(w, r, "/github?"+query, http.StatusSeeOther)
+}
+
+func (s *server) githubFailed(w http.ResponseWriter, r *http.Request, err error) {
+	msg := "Something went wrong on the control server. It has been logged."
+	var inv *actions.InvalidError
+	if errors.As(err, &inv) {
+		msg = inv.Message
+	} else {
+		s.Logf("github setup: %v", err)
+	}
+	githubLanding(w, r, "step=failed&message="+url.QueryEscape(msg))
+}
+
+// githubManifest finishes creating the app: GitHub's redirect carries code and state.
+func (s *server) githubManifest(w http.ResponseWriter, r *http.Request) {
+	u := userFrom(r)
+	purpose, err := github.ConsumeState(r.Context(), s.Pool, r.URL.Query().Get("state"), u.ID)
+	if err == nil && purpose != github.PurposeManifest {
+		err = github.ErrBadState
+	}
+	if err != nil {
+		s.githubFailed(w, r, err)
+		return
+	}
+	raw, _ := json.Marshal(map[string]any{"code": r.URL.Query().Get("code")})
+	actor := actions.Actor{Kind: actions.ActorPerson, UserID: u.ID, Label: u.Email, InstanceAdmin: u.InstanceAdmin}
+	if _, err := s.Actions.Execute(r.Context(), "github.save_app", actions.Call{Actor: actor, Input: raw}); err != nil {
+		s.githubFailed(w, r, err)
+		return
+	}
+	githubLanding(w, r, "step=created")
+}
+
+// githubInstalled links an installation: GitHub's redirect carries
+// installation_id, setup_action and the state, whose purpose names the workspace.
+func (s *server) githubInstalled(w http.ResponseWriter, r *http.Request) {
+	ctx, u, q := r.Context(), userFrom(r), r.URL.Query()
+	purpose, err := github.ConsumeState(ctx, s.Pool, q.Get("state"), u.ID)
+	wsID, perr := uuid.Parse(strings.TrimPrefix(purpose, "install:"))
+	if err == nil && (!strings.HasPrefix(purpose, "install:") || perr != nil) {
+		err = github.ErrBadState
+	}
+	if err != nil {
+		s.githubFailed(w, r, err)
+		return
+	}
+	if q.Get("setup_action") == "request" {
+		// An organisation member asked its owners to install the app.
+		githubLanding(w, r, "step=requested&ws="+wsID.String())
+		return
+	}
+	id, err := strconv.ParseInt(q.Get("installation_id"), 10, 64)
+	if err != nil {
+		s.githubFailed(w, r, actions.Invalid("GitHub did not say which installation was made. Try again from Settings."))
+		return
+	}
+	m, err := s.Store.Membership(ctx, wsID, u.ID)
+	if err != nil {
+		s.githubFailed(w, r, actions.Invalid("You are no longer a member of that workspace."))
+		return
+	}
+	raw, _ := json.Marshal(map[string]any{"installationId": id})
+	actor := actions.Actor{Kind: actions.ActorPerson, UserID: u.ID, Label: u.Email, Role: m.Role}
+	if _, err := s.Actions.Execute(ctx, "github.link_installation", actions.Call{Actor: actor, WorkspaceID: wsID, Input: raw}); err != nil {
+		s.githubFailed(w, r, err)
+		return
+	}
+	githubLanding(w, r, "step=installed&ws="+wsID.String())
+}
+
+// githubStatus says whether GitHub is connected and lists the workspace's installations.
+func (s *server) githubStatus(w http.ResponseWriter, r *http.Request) {
+	ctx, ws := r.Context(), workspaceFrom(r)
+	out := map[string]any{"connected": false, "installations": []any{}}
+	var slug, owner string
+	if err := s.Pool.QueryRow(ctx, `select slug, owner_login from github_apps`).Scan(&slug, &owner); err == nil {
+		out["connected"], out["app"] = true, map[string]any{"slug": slug, "owner": owner}
+	}
+	rows, err := s.Pool.Query(ctx, `select i.id, i.installation_id, i.account_login, i.account_type, i.suspended_at,
+			(select count(*) from github_repositories r where r.installation_id = i.installation_id and r.removed_at is null)
+		from github_installations i where i.workspace_id = $1 and i.removed_at is null order by i.account_login`, ws)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	defer rows.Close()
+	var list []any
+	for rows.Next() {
+		var id uuid.UUID
+		var instID int64
+		var login, typ string
+		var suspended *time.Time
+		var repos int
+		if err := rows.Scan(&id, &instID, &login, &typ, &suspended, &repos); err != nil {
+			WriteError(w, err, s.Logf)
+			return
+		}
+		list = append(list, map[string]any{"id": id, "installationId": instID, "accountLogin": login, "accountType": typ, "suspended": suspended != nil, "repositories": repos})
+	}
+	if list != nil {
+		out["installations"] = list
+	}
+	writeJSON(w, 200, out)
+}

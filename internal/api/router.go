@@ -19,6 +19,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/integrations"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
@@ -58,6 +59,10 @@ type Deps struct {
 	HelperUpdates *fleet.Rollout
 	// Certs obtains certificates through DNS with the Cloudflare connector (optional).
 	Certs *domains.Certs
+	// GitHubURL is GitHub's web address (GitHub Enterprise); empty means https://github.com.
+	GitHubURL string
+	// GitHubClient talks to GitHub's API; nil means one for GitHubURL (tests pass a fake).
+	GitHubClient *github.Client
 	// Servers enables the servers API (nil in tests that do not need it).
 	Servers   *servers.Store
 	PublicURL string
@@ -142,6 +147,8 @@ func NewRouter(d Deps) *http.ServeMux {
 		s.mountStaged(h)
 		s.mountIntegrations(h)
 		s.mountCompose(h)
+		github.RegisterActions(d.Actions, d.Box, github.Options{BaseURL: d.GitHubURL, Client: d.GitHubClient, PublicURL: s.publicURL})
+		s.mountGitHub(h)
 	}
 	if d.Engine != nil {
 		domains.RegisterActions(d.Actions, &domains.Deps{Box: d.Box, Certs: d.Certs, Push: func(ctx context.Context, server uuid.UUID) {

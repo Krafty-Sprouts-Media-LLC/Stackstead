@@ -1,0 +1,312 @@
+// Package github connects Stackstead to GitHub through a GitHub App that the
+// installation creates for itself (design section 5). This file is a thin
+// REST client with only the calls Stackstead makes; every call says which
+// credential it uses (none, the app's JWT, or an installation token), and
+// tokens travel only in the Authorization header.
+package github
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Client calls GitHub's REST API at API (https://api.github.com, or
+// <enterprise>/api/v3).
+type Client struct {
+	API  string
+	HTTP *http.Client
+}
+
+// APIBase is the REST address for a GitHub web address: github.com (or
+// empty) maps to api.github.com, GitHub Enterprise to <base>/api/v3.
+func APIBase(base string) string {
+	b := strings.TrimRight(strings.TrimSpace(base), "/")
+	if b == "" || b == "https://github.com" || b == "http://github.com" {
+		return "https://api.github.com"
+	}
+	return b + "/api/v3"
+}
+
+// NewClient is a client for the GitHub at base (see APIBase).
+func NewClient(base string) *Client {
+	return &Client{API: APIBase(base), HTTP: &http.Client{Timeout: 30 * time.Second}}
+}
+
+// Error is a refusal from GitHub.
+type Error struct {
+	Status  int
+	Message string
+}
+
+func (e *Error) Error() string { return fmt.Sprintf("GitHub answered %d: %s", e.Status, e.Message) }
+
+// IsNotFound reports whether err is GitHub's 404.
+func IsNotFound(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.Status == http.StatusNotFound
+}
+
+// do sends one request. auth is a full Authorization value or empty.
+func (c *Client) do(ctx context.Context, method, path, auth string, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(c.API, "/")+path, body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	req.Header.Set("User-Agent", "Stackstead")
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if auth != "" {
+		req.Header.Set("Authorization", auth)
+	}
+	hc := c.HTTP
+	if hc == nil {
+		hc = http.DefaultClient
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return fmt.Errorf("could not reach GitHub: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode >= 300 {
+		var e struct {
+			Message string `json:"message"`
+		}
+		_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&e)
+		return &Error{Status: resp.StatusCode, Message: e.Message}
+	}
+	if out == nil {
+		return nil
+	}
+	return json.NewDecoder(resp.Body).Decode(out)
+}
+
+func bearer(jwt string) string    { return "Bearer " + jwt }
+func token(tok string) string     { return "token " + tok }
+func repoPath(repo string) string { return "/repos/" + repo }
+
+// Conversion is what GitHub returns for a manifest code: the new app and its keys.
+type Conversion struct {
+	ID            int64  `json:"id"`
+	Slug          string `json:"slug"`
+	ClientID      string `json:"client_id"`
+	ClientSecret  string `json:"client_secret"`
+	WebhookSecret string `json:"webhook_secret"`
+	PEM           string `json:"pem"`
+	HTMLURL       string `json:"html_url"`
+	Owner         struct {
+		Login string `json:"login"`
+	} `json:"owner"`
+}
+
+// ConvertManifest turns the code from GitHub's manifest redirect into the app (no credential).
+func (c *Client) ConvertManifest(ctx context.Context, code string) (Conversion, error) {
+	var out Conversion
+	err := c.do(ctx, http.MethodPost, "/app-manifests/"+url.PathEscape(code)+"/conversions", "", nil, &out)
+	return out, err
+}
+
+// Installation is one account or organisation the app is installed on.
+type Installation struct {
+	ID      int64 `json:"id"`
+	Account struct {
+		Login string `json:"login"`
+		Type  string `json:"type"`
+	} `json:"account"`
+	SuspendedAt *time.Time `json:"suspended_at"`
+}
+
+// Installation reads one installation (app JWT).
+func (c *Client) Installation(ctx context.Context, appJWT string, id int64) (Installation, error) {
+	var out Installation
+	err := c.do(ctx, http.MethodGet, "/app/installations/"+strconv.FormatInt(id, 10), bearer(appJWT), nil, &out)
+	return out, err
+}
+
+// AccessToken makes an installation token (app JWT).
+func (c *Client) AccessToken(ctx context.Context, appJWT string, id int64) (string, time.Time, error) {
+	var out struct {
+		Token     string    `json:"token"`
+		ExpiresAt time.Time `json:"expires_at"`
+	}
+	err := c.do(ctx, http.MethodPost, "/app/installations/"+strconv.FormatInt(id, 10)+"/access_tokens", bearer(appJWT), nil, &out)
+	return out.Token, out.ExpiresAt, err
+}
+
+// Repo is a repository the installation can read.
+type Repo struct {
+	ID            int64  `json:"id"`
+	FullName      string `json:"full_name"`
+	DefaultBranch string `json:"default_branch"`
+	Private       bool   `json:"private"`
+}
+
+// InstallationRepos lists every repository the installation can read (installation token).
+func (c *Client) InstallationRepos(ctx context.Context, tok string) ([]Repo, error) {
+	var all []Repo
+	for page := 1; ; page++ {
+		var out struct {
+			Repositories []Repo `json:"repositories"`
+		}
+		if err := c.do(ctx, http.MethodGet, "/installation/repositories?per_page=100&page="+strconv.Itoa(page), token(tok), nil, &out); err != nil {
+			return nil, err
+		}
+		all = append(all, out.Repositories...)
+		if len(out.Repositories) < 100 {
+			return all, nil
+		}
+	}
+}
+
+// Comparison is what changed between two commits. GitHub lists at most 300 files.
+type Comparison struct {
+	Status       string `json:"status"` // ahead, behind, identical, diverged
+	TotalCommits int    `json:"total_commits"`
+	Files        []struct {
+		Filename         string `json:"filename"`
+		PreviousFilename string `json:"previous_filename"`
+	} `json:"files"`
+}
+
+// Compare lists the files changed from base to head (installation token).
+func (c *Client) Compare(ctx context.Context, tok, repo, base, head string) (Comparison, error) {
+	var out Comparison
+	err := c.do(ctx, http.MethodGet, repoPath(repo)+"/compare/"+url.PathEscape(base)+"..."+url.PathEscape(head), token(tok), nil, &out)
+	return out, err
+}
+
+// Contents reports whether path exists at ref (installation token).
+func (c *Client) Contents(ctx context.Context, tok, repo, ref, path string) (bool, error) {
+	err := c.do(ctx, http.MethodGet, repoPath(repo)+"/contents/"+strings.TrimLeft(path, "/")+"?ref="+url.QueryEscape(ref), token(tok), nil, nil)
+	if IsNotFound(err) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// CheckRun is one check on a commit.
+type CheckRun struct {
+	ID          int64      `json:"id"`
+	Name        string     `json:"name"`
+	Status      string     `json:"status"`     // queued, in_progress, completed
+	Conclusion  string     `json:"conclusion"` // success, failure, neutral, cancelled, skipped, timed_out, action_required
+	HTMLURL     string     `json:"html_url"`
+	StartedAt   *time.Time `json:"started_at"`
+	CompletedAt *time.Time `json:"completed_at"`
+	App         struct {
+		Slug string `json:"slug"`
+	} `json:"app"`
+}
+
+// CheckRuns lists the check runs of a commit (installation token).
+func (c *Client) CheckRuns(ctx context.Context, tok, repo, sha string) ([]CheckRun, error) {
+	var out struct {
+		CheckRuns []CheckRun `json:"check_runs"`
+	}
+	err := c.do(ctx, http.MethodGet, repoPath(repo)+"/commits/"+url.PathEscape(sha)+"/check-runs?per_page=100", token(tok), nil, &out)
+	return out.CheckRuns, err
+}
+
+// Status is one commit status (the older API some tools still use).
+type Status struct {
+	Context   string `json:"context"`
+	State     string `json:"state"` // pending, success, failure, error
+	TargetURL string `json:"target_url"`
+}
+
+// CombinedStatus is a commit's statuses.
+type CombinedStatus struct {
+	State    string   `json:"state"`
+	Statuses []Status `json:"statuses"`
+}
+
+// CombinedStatus reads a commit's statuses (installation token).
+func (c *Client) CombinedStatus(ctx context.Context, tok, repo, sha string) (CombinedStatus, error) {
+	var out CombinedStatus
+	err := c.do(ctx, http.MethodGet, repoPath(repo)+"/commits/"+url.PathEscape(sha)+"/status?per_page=100", token(tok), nil, &out)
+	return out, err
+}
+
+// CheckOutput is a check run's title and summary.
+type CheckOutput struct {
+	Title   string `json:"title"`
+	Summary string `json:"summary"`
+}
+
+// CheckRunInput creates or changes a check run.
+type CheckRunInput struct {
+	Name       string       `json:"name,omitempty"`
+	HeadSHA    string       `json:"head_sha,omitempty"`
+	Status     string       `json:"status,omitempty"`
+	Conclusion string       `json:"conclusion,omitempty"`
+	DetailsURL string       `json:"details_url,omitempty"`
+	ExternalID string       `json:"external_id,omitempty"`
+	Output     *CheckOutput `json:"output,omitempty"`
+}
+
+// CreateCheckRun adds a check run (installation token).
+func (c *Client) CreateCheckRun(ctx context.Context, tok, repo string, in CheckRunInput) (int64, error) {
+	var out struct {
+		ID int64 `json:"id"`
+	}
+	err := c.do(ctx, http.MethodPost, repoPath(repo)+"/check-runs", token(tok), in, &out)
+	return out.ID, err
+}
+
+// UpdateCheckRun changes a check run (installation token).
+func (c *Client) UpdateCheckRun(ctx context.Context, tok, repo string, id int64, in CheckRunInput) error {
+	return c.do(ctx, http.MethodPatch, repoPath(repo)+"/check-runs/"+strconv.FormatInt(id, 10), token(tok), in, nil)
+}
+
+// DeploymentInput creates a GitHub Deployment.
+type DeploymentInput struct {
+	Ref                   string   `json:"ref"`
+	Environment           string   `json:"environment"`
+	Description           string   `json:"description,omitempty"`
+	AutoMerge             bool     `json:"auto_merge"`
+	RequiredContexts      []string `json:"required_contexts"`
+	TransientEnvironment  bool     `json:"transient_environment"`
+	ProductionEnvironment bool     `json:"production_environment"`
+}
+
+// CreateDeployment adds a GitHub Deployment (installation token).
+func (c *Client) CreateDeployment(ctx context.Context, tok, repo string, in DeploymentInput) (int64, error) {
+	var out struct {
+		ID int64 `json:"id"`
+	}
+	err := c.do(ctx, http.MethodPost, repoPath(repo)+"/deployments", token(tok), in, &out)
+	return out.ID, err
+}
+
+// DeploymentStatusInput is a deployment's state.
+type DeploymentStatusInput struct {
+	State          string `json:"state"` // in_progress, success, failure, inactive
+	EnvironmentURL string `json:"environment_url,omitempty"`
+	LogURL         string `json:"log_url,omitempty"`
+	Description    string `json:"description,omitempty"`
+	AutoInactive   bool   `json:"auto_inactive"`
+}
+
+// CreateDeploymentStatus sets a deployment's state (installation token).
+func (c *Client) CreateDeploymentStatus(ctx context.Context, tok, repo string, id int64, in DeploymentStatusInput) error {
+	return c.do(ctx, http.MethodPost, repoPath(repo)+"/deployments/"+strconv.FormatInt(id, 10)+"/statuses", token(tok), in, nil)
+}

@@ -1,0 +1,293 @@
+// The GitHub App's setup (design 5.1): the manifest Stackstead hands to
+// GitHub, the single-use states that tie each setup step to the person who
+// started it, the app's sealed keys, and installations linked to
+// workspaces after GitHub confirms them.
+package github
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/pem"
+	"errors"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
+)
+
+// Permissions and Events are exactly what the app asks for (design 5.1).
+var (
+	Permissions = map[string]string{"contents": "read", "metadata": "read", "statuses": "read", "checks": "write", "deployments": "write"}
+	Events      = []string{"push", "check_suite", "check_run", "installation", "installation_repositories"}
+)
+
+// Manifest is GitHub's app manifest (docs: "Registering a GitHub App from a manifest").
+type Manifest struct {
+	Name           string `json:"name"`
+	URL            string `json:"url"`
+	HookAttributes struct {
+		URL    string `json:"url"`
+		Active bool   `json:"active"`
+	} `json:"hook_attributes"`
+	RedirectURL        string            `json:"redirect_url"`
+	SetupURL           string            `json:"setup_url"`
+	SetupOnUpdate      bool              `json:"setup_on_update"`
+	Public             bool              `json:"public"`
+	DefaultPermissions map[string]string `json:"default_permissions"`
+	DefaultEvents      []string          `json:"default_events"`
+}
+
+// ManifestFor is the manifest for the control server at publicURL. GitHub
+// app names are unique, so the name carries the server's host.
+func ManifestFor(publicURL, ownerLogin string) Manifest {
+	base := strings.TrimRight(publicURL, "/")
+	host := strings.TrimPrefix(strings.TrimPrefix(base, "https://"), "http://")
+	m := Manifest{
+		Name: "Stackstead " + host, URL: base,
+		RedirectURL: base + "/api/v1/github/manifest", SetupURL: base + "/api/v1/github/installed", SetupOnUpdate: true,
+		DefaultPermissions: map[string]string{}, DefaultEvents: append([]string(nil), Events...),
+	}
+	if len(m.Name) > 34 { // GitHub's limit on app names
+		m.Name = m.Name[:34]
+	}
+	m.HookAttributes.URL, m.HookAttributes.Active = base+"/hooks/github", true
+	for k, v := range Permissions {
+		m.DefaultPermissions[k] = v
+	}
+	_ = ownerLogin // the owner is chosen by where the manifest is posted (NewAppURL)
+	return m
+}
+
+// NewAppURL is where the manifest form is posted: the person's own account,
+// or an organisation's settings when org is set.
+func NewAppURL(base, org, state string) string {
+	b := strings.TrimRight(strings.TrimSpace(base), "/")
+	if b == "" {
+		b = "https://github.com"
+	}
+	if org != "" {
+		return b + "/organizations/" + org + "/settings/apps/new?state=" + state
+	}
+	return b + "/settings/apps/new?state=" + state
+}
+
+// PurposeManifest is the purpose of creating the app. (Installing it for a
+// workspace is PurposeInstall.)
+const PurposeManifest = "manifest"
+
+// PurposeInstall is the purpose of installing the app for workspace ws.
+func PurposeInstall(ws uuid.UUID) string { return "install:" + ws.String() }
+
+// StateLifetime is how long a setup state works.
+const StateLifetime = 10 * time.Minute
+
+// ErrBadState means a setup link was used by someone else, twice, or too late.
+var ErrBadState = actions.Invalid("This GitHub link has expired or was already used. Start again from Settings.")
+
+func hashState(s string) []byte { h := sha256.Sum256([]byte(s)); return h[:] }
+
+// StartSetup makes a single-use state for one person and one purpose.
+func StartSetup(ctx context.Context, q db.Querier, userID uuid.UUID, purpose string) (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	s := base64.RawURLEncoding.EncodeToString(b)
+	_, err := q.Exec(ctx, `insert into github_setup_states (hash, user_id, purpose) values ($1, $2, $3)`, hashState(s), userID, purpose)
+	if err != nil {
+		return "", err
+	}
+	_, _ = q.Exec(ctx, `delete from github_setup_states where created_at < now() - interval '1 day'`)
+	return s, nil
+}
+
+// ConsumeState uses a state once and returns its purpose. It fails for
+// another person, a second use, or a state older than StateLifetime.
+func ConsumeState(ctx context.Context, q db.Querier, state string, userID uuid.UUID) (string, error) {
+	var purpose string
+	var at time.Time
+	// Only the person who started the setup uses the state up; anyone else
+	// fails without spoiling it.
+	err := q.QueryRow(ctx, `delete from github_setup_states where hash = $1 and user_id = $2 returning purpose, created_at`, hashState(state), userID).Scan(&purpose, &at)
+	if err != nil || time.Since(at) > StateLifetime {
+		return "", ErrBadState
+	}
+	return purpose, nil
+}
+
+func aad(id uuid.UUID) string { return "github_apps:" + id.String() }
+
+// SaveApp stores the app GitHub created, its keys sealed. A second app is refused.
+func SaveApp(ctx context.Context, tx pgx.Tx, box *secrets.Box, c Conversion, base string) (uuid.UUID, error) {
+	var n int
+	if err := tx.QueryRow(ctx, `select count(*) from github_apps`).Scan(&n); err != nil {
+		return uuid.Nil, err
+	}
+	if n > 0 {
+		return uuid.Nil, actions.Invalid("This installation already has a GitHub App. Replace it from Settings if you need a new one.")
+	}
+	if _, err := parseKey(c.PEM); err != nil {
+		return uuid.Nil, errors.New("GitHub returned a private key Stackstead cannot read")
+	}
+	id := uuid.Must(uuid.NewV7())
+	seal := func(s string) ([]byte, error) { return box.Seal([]byte(s), aad(id)) }
+	key, err := seal(c.PEM)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	hook, err := seal(c.WebhookSecret)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	client, err := seal(c.ClientSecret)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	_, err = tx.Exec(ctx, `insert into github_apps (id, app_id, slug, client_id, owner_login, base_url, private_key, webhook_secret, client_secret)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, id, c.ID, c.Slug, c.ClientID, c.Owner.Login, strings.TrimRight(base, "/"), key, hook, client)
+	return id, err
+}
+
+func parseKey(p string) (*rsa.PrivateKey, error) {
+	b, _ := pem.Decode([]byte(p))
+	if b == nil {
+		return nil, errors.New("no PEM block")
+	}
+	if k, err := x509.ParsePKCS1PrivateKey(b.Bytes); err == nil {
+		return k, nil
+	}
+	k, err := x509.ParsePKCS8PrivateKey(b.Bytes)
+	if err != nil {
+		return nil, err
+	}
+	rk, ok := k.(*rsa.PrivateKey)
+	if !ok {
+		return nil, errors.New("not an RSA key")
+	}
+	return rk, nil
+}
+
+// ErrNoApp means GitHub has not been connected yet.
+var ErrNoApp = actions.Invalid("GitHub is not connected yet. An instance admin connects it in Settings, GitHub.")
+
+// App is the connected GitHub App, ready to make tokens.
+type App struct {
+	ID         uuid.UUID
+	AppID      int64
+	Slug       string
+	ClientID   string
+	OwnerLogin string
+	BaseURL    string
+	Client     *Client
+	Now        func() time.Time
+
+	key     *rsa.PrivateKey
+	webhook string
+	mu      sync.Mutex
+	tokens  map[int64]cachedToken
+}
+
+type cachedToken struct {
+	token   string
+	expires time.Time
+}
+
+// WebhookSecret is the secret GitHub signs deliveries with.
+func (a *App) WebhookSecret() string { return a.webhook }
+
+// LoadApp reads the connected app; c talks to its GitHub (nil: from its base address).
+func LoadApp(ctx context.Context, q db.Querier, box *secrets.Box, c *Client) (*App, error) {
+	a := &App{Now: time.Now, tokens: map[int64]cachedToken{}}
+	var key, hook []byte
+	err := q.QueryRow(ctx, `select id, app_id, slug, client_id, owner_login, base_url, private_key, webhook_secret from github_apps`).
+		Scan(&a.ID, &a.AppID, &a.Slug, &a.ClientID, &a.OwnerLogin, &a.BaseURL, &key, &hook)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNoApp
+	}
+	if err != nil {
+		return nil, err
+	}
+	pemKey, err := box.Open(key, aad(a.ID))
+	if err != nil {
+		return nil, err
+	}
+	if a.key, err = parseKey(string(pemKey)); err != nil {
+		return nil, err
+	}
+	h, err := box.Open(hook, aad(a.ID))
+	if err != nil {
+		return nil, err
+	}
+	a.webhook = string(h)
+	if c == nil {
+		c = NewClient(a.BaseURL)
+	}
+	a.Client = c
+	return a, nil
+}
+
+// Installed checks an installation with GitHub before anything is saved,
+// and lists the repositories it can read.
+func (a *App) Installed(ctx context.Context, installationID int64) (Installation, []Repo, error) {
+	jwt, err := a.JWT()
+	if err != nil {
+		return Installation{}, nil, err
+	}
+	inst, err := a.Client.Installation(ctx, jwt, installationID)
+	if IsNotFound(err) {
+		return Installation{}, nil, actions.Invalid("GitHub does not know this installation of the app. Install it again from Settings, GitHub.")
+	}
+	if err != nil {
+		return Installation{}, nil, err
+	}
+	tok, err := a.Token(ctx, installationID)
+	if err != nil {
+		return Installation{}, nil, err
+	}
+	repos, err := a.Client.InstallationRepos(ctx, tok)
+	return inst, repos, err
+}
+
+// LinkInstallation saves an installation GitHub confirmed, for workspace ws,
+// with its repositories. Linking it again refreshes the repositories.
+func LinkInstallation(ctx context.Context, tx pgx.Tx, ws uuid.UUID, inst Installation, repos []Repo) error {
+	var owner uuid.UUID
+	err := tx.QueryRow(ctx, `select workspace_id from github_installations where installation_id = $1`, inst.ID).Scan(&owner)
+	if err == nil && owner != ws {
+		return actions.Invalid("This GitHub account is already connected to another workspace.")
+	}
+	if _, err := tx.Exec(ctx, `insert into github_installations (id, workspace_id, installation_id, account_login, account_type, suspended_at)
+		values ($1, $2, $3, $4, $5, $6)
+		on conflict (installation_id) do update set account_login = excluded.account_login, account_type = excluded.account_type,
+			suspended_at = excluded.suspended_at, removed_at = null`,
+		uuid.Must(uuid.NewV7()), ws, inst.ID, inst.Account.Login, inst.Account.Type, inst.SuspendedAt); err != nil {
+		return err
+	}
+	return SetRepos(ctx, tx, inst.ID, repos)
+}
+
+// SetRepos replaces an installation's repositories: new ones are added, gone ones marked removed.
+func SetRepos(ctx context.Context, q db.Querier, installationID int64, repos []Repo) error {
+	ids := make([]int64, 0, len(repos))
+	for _, r := range repos {
+		ids = append(ids, r.ID)
+		if _, err := q.Exec(ctx, `insert into github_repositories (installation_id, repo_id, full_name, default_branch, private)
+			values ($1, $2, $3, $4, $5)
+			on conflict (installation_id, repo_id) do update set full_name = excluded.full_name, default_branch = excluded.default_branch,
+				private = excluded.private, removed_at = null`, installationID, r.ID, r.FullName, r.DefaultBranch, r.Private); err != nil {
+			return err
+		}
+	}
+	_, err := q.Exec(ctx, `update github_repositories set removed_at = now() where installation_id = $1 and removed_at is null and not (repo_id = any($2))`, installationID, ids)
+	return err
+}

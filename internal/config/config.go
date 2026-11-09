@@ -40,6 +40,8 @@ type Config struct {
 	ACMEEmail string
 	// ACMEStaging uses Let's Encrypt's staging service (STACKSTEAD_ACME_STAGING=1), for testing.
 	ACMEStaging bool
+	// GitHubURL is GitHub's web address, for GitHub Enterprise (STACKSTEAD_GITHUB_URL, default https://github.com).
+	GitHubURL string
 	// LocalServerID is the server (in Servers) on the control server's own
 	// machine, set when apps run beside it (STACKSTEAD_LOCAL_SERVER_ID).
 	LocalServerID uuid.UUID
@@ -56,6 +58,7 @@ func Load() (Config, error) {
 		HelperPublicURL: os.Getenv("STACKSTEAD_HELPER_PUBLIC_URL"),
 		ACMEEmail:       os.Getenv("STACKSTEAD_ACME_EMAIL"),
 		ACMEStaging:     os.Getenv("STACKSTEAD_ACME_STAGING") == "1",
+		GitHubURL:       envOr("STACKSTEAD_GITHUB_URL", "https://github.com"),
 	}
 	if c.DatabaseURL == "" {
 		return Config{}, fmt.Errorf("STACKSTEAD_DATABASE_URL is not set: point it at the PostgreSQL database for the control server")

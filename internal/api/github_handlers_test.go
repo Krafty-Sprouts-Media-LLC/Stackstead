@@ -1,0 +1,116 @@
+// Tests for connecting GitHub through the API: an instance admin creates the
+// app (GitHub redirects back with a code and the state), a workspace admin
+// installs it (GitHub redirects back with the installation), and the
+// workspace lists it. Only instance admins create the app, and a state
+// cannot be used by someone else.
+package api_test
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/api"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
+)
+
+func fakeGitHubAPI(t *testing.T) *httptest.Server {
+	t.Helper()
+	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /app-manifests/{code}/conversions", func(w http.ResponseWriter, r *http.Request) {
+		pemKey := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": 9001, "slug": "stackstead-panel", "client_id": "Iv1.abc", "client_secret": "cs",
+			"webhook_secret": "ws", "pem": string(pemKey), "owner": map[string]any{"login": "harbourpine"}})
+	})
+	mux.HandleFunc("GET /app/installations/42", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": 42, "account": map[string]any{"login": "harbourpine", "type": "Organization"}})
+	})
+	mux.HandleFunc("POST /app/installations/42/access_tokens", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"token": "ghs_x", "expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)})
+	})
+	mux.HandleFunc("GET /installation/repositories", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"repositories": []any{map[string]any{"id": 7, "full_name": "harbourpine/booking", "default_branch": "main", "private": true}}})
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// get sends a GET without following redirects, as a browser arriving from GitHub would see it.
+func (e *env) get(c *http.Client, path string) *http.Response {
+	e.t.Helper()
+	nc := *c
+	nc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	res, err := nc.Get(e.srv.URL + path)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	return res
+}
+
+func stateOf(t *testing.T, raw string) string {
+	t.Helper()
+	u, err := url.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u.Query().Get("state")
+}
+
+func TestGitHub_ConnectAndInstallThroughTheAPI(t *testing.T) {
+	gh := fakeGitHubAPI(t)
+	e := newEnv(t)
+	e.srv.Close()
+	e.deps.Actions = actions.NewRegistry(e.deps.Pool) // NewRouter registers the actions again
+	e.deps.GitHubClient = &github.Client{API: gh.URL, HTTP: gh.Client()}
+	e.srv = httptest.NewServer(api.NewRouter(e.deps))
+	t.Cleanup(e.srv.Close)
+	owner, ws := e.admin()
+	dev, _ := e.join(owner, ws, "dev@example.com", "admin") // a workspace admin, not an instance admin
+
+	if code, _ := e.do(dev, "POST", "/api/v1/admin/github/connect", map[string]any{}); code != 403 {
+		t.Fatalf("connect by a non-instance-admin = %d, want 403", code)
+	}
+	code, out := e.do(owner, "POST", "/api/v1/admin/github/connect", map[string]any{"org": "harbourpine"})
+	if code != 200 || !strings.HasPrefix(out["url"].(string), "https://github.com/organizations/harbourpine/settings/apps/new?state=") {
+		t.Fatalf("connect = %d %v", code, out)
+	}
+	state := stateOf(t, out["url"].(string))
+	// Someone else cannot finish it.
+	if res := e.get(dev, "/api/v1/github/manifest?code=abc&state="+state); res.StatusCode == http.StatusSeeOther && strings.Contains(res.Header.Get("Location"), "created") {
+		t.Fatal("another person finished the setup")
+	}
+	code, out = e.do(owner, "POST", "/api/v1/admin/github/connect", map[string]any{})
+	if code != 200 {
+		t.Fatalf("connect again = %d %v", code, out)
+	}
+	res := e.get(owner, "/api/v1/github/manifest?code=abc&state="+stateOf(t, out["url"].(string)))
+	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/github?step=created" {
+		t.Fatalf("manifest callback = %d %s", res.StatusCode, res.Header.Get("Location"))
+	}
+
+	code, out = e.do(owner, "POST", "/api/v1/workspaces/"+ws+"/github/install", map[string]any{})
+	if code != 200 || !strings.HasPrefix(out["url"].(string), "https://github.com/apps/stackstead-panel/installations/new?state=") {
+		t.Fatalf("install link = %d %v", code, out)
+	}
+	res = e.get(owner, "/api/v1/github/installed?installation_id=42&setup_action=install&state="+stateOf(t, out["url"].(string)))
+	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/github?step=installed&ws="+ws {
+		t.Fatalf("installed callback = %d %s", res.StatusCode, res.Header.Get("Location"))
+	}
+	code, out = e.do(owner, "GET", "/api/v1/workspaces/"+ws+"/github", nil)
+	insts, _ := out["installations"].([]any)
+	if code != 200 || out["connected"] != true || len(insts) != 1 || insts[0].(map[string]any)["accountLogin"] != "harbourpine" {
+		t.Fatalf("github = %d %v", code, out)
+	}
+}
