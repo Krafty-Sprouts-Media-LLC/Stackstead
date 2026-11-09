@@ -35,14 +35,14 @@ func TestNames_AnswersWhatItWasGiven(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(n.Stop)
-	n.Set(map[string][]string{"ss-aaaaaaaa.stackstead.internal": {"172.18.0.5", "172.18.0.4"}})
+	_, _ = n.Set(map[string][]string{"ss-aaaaaaaa.stackstead.internal": {"172.18.0.5", "172.18.0.4"}})
 	if got := lookup(t, n.Address(), "ss-aaaaaaaa.stackstead.internal"); !slices.Equal(got, []string{"172.18.0.4", "172.18.0.5"}) {
 		t.Fatalf("answer = %v", got)
 	}
 	if got := lookup(t, n.Address(), "ss-bbbbbbbb.stackstead.internal"); len(got) != 0 {
 		t.Fatalf("unknown name answered %v", got)
 	}
-	n.Set(map[string][]string{"ss-aaaaaaaa.stackstead.internal": {"172.18.0.9"}})
+	_, _ = n.Set(map[string][]string{"ss-aaaaaaaa.stackstead.internal": {"172.18.0.9"}})
 	if got := lookup(t, n.Address(), "ss-aaaaaaaa.stackstead.internal"); !slices.Equal(got, []string{"172.18.0.9"}) {
 		t.Fatalf("after a switch, answer = %v", got)
 	}
@@ -60,7 +60,7 @@ func TestProxy_VersionSwitchKeepsTheConfiguration(t *testing.T) {
 	}
 	ctx := context.Background()
 	c1, m1 := p.resolve(ctx, route("ss-aaaaaaaa-11111111"))
-	names.Set(m1)
+	_, _ = names.Set(m1)
 	b1, err := buildCaddyConfig(c1, DefaultPorts)
 	if err != nil {
 		t.Fatal(err)
@@ -69,7 +69,7 @@ func TestProxy_VersionSwitchKeepsTheConfiguration(t *testing.T) {
 		t.Fatalf("v1 answer = %v", got)
 	}
 	c2, m2 := p.resolve(ctx, route("ss-aaaaaaaa-22222222"))
-	names.Set(m2)
+	_, _ = names.Set(m2)
 	b2, _ := buildCaddyConfig(c2, DefaultPorts)
 	if string(b1) != string(b2) {
 		t.Fatalf("the configuration changed with the version:\n%s\n%s", b1, b2)

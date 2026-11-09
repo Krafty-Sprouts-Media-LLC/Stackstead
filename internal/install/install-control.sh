@@ -133,7 +133,9 @@ fetch() {
 	if [ -n "$SUMS" ]; then
 		want=$(awk -v n="$1" '$2 == n { print $1 }' "$SUMS")
 		got=$(sha256sum "$2" | cut -d' ' -f1)
-		[ -n "$want" ] && [ "$want" = "$got" ] || fail "$1 does not match the release's SHA256SUMS. The file is damaged or was changed; nothing was installed from it."
+		if [ -z "$want" ] || [ "$want" != "$got" ]; then
+			fail "$1 does not match the release's SHA256SUMS. The file is damaged or was changed; nothing was installed from it."
+		fi
 	fi
 }
 
