@@ -1,6 +1,6 @@
 # Phase 3 (Build from Git): brainstorm so far
 
-Paused on 2026-11-07 at the owner's request; resume from "Still to settle". Not a design yet: when the questions below are settled, this becomes `docs/superpowers/specs/<date>-phase-3-build-from-git-design.md` for approval, then a plan.
+Settled on 2026-11-09. The design is `docs/superpowers/specs/2026-11-09-phase-3-build-from-git-design.md`; this file keeps the questions, answers and evidence behind it.
 
 ## Why
 The owner's pain with Dokploy today is **time from push to live: about 15 minutes**. Measured on the owner's repositories (GitHub Actions, "Build and Deploy (GHCR -> Dokploy)" workflows, recent successful runs, medians): yenimibo 16.6 min, Beleteye 11.2, Bingegy 10.8, almanica 10.1, Telema 9.3, Biribo 7.2, biobele 5.3, Plantnimals 3.7.
