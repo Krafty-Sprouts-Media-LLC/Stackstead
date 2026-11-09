@@ -1,8 +1,11 @@
 // Handlers for connecting GitHub (design 5.1). GitHub sends the browser
 // back twice: after creating the app (with a code) and after installing it
-// (with the installation). Both carry the single-use state from the step
-// that started them, which only the person who started it can use. The
-// browser then lands on the dashboard's /github page.
+// (with the installation and a code that stands for the person). Both carry
+// the single-use state from the step that started them, which only the
+// person who started it can use. The state says who started the step here;
+// it does not say whose installation the address names, so that is checked
+// with GitHub using the code before anything is linked. The browser then
+// lands on the dashboard's /github page.
 package api
 
 import (
@@ -73,7 +76,8 @@ func (s *server) githubManifest(w http.ResponseWriter, r *http.Request) {
 }
 
 // githubInstalled links an installation: GitHub's redirect carries
-// installation_id, setup_action and the state, whose purpose names the workspace.
+// installation_id, setup_action, a code for the person, and the state,
+// whose purpose names the workspace.
 func (s *server) githubInstalled(w http.ResponseWriter, r *http.Request) {
 	ctx, u, q := r.Context(), userFrom(r), r.URL.Query()
 	purpose, err := github.ConsumeState(ctx, s.Pool, q.Get("state"), u.ID)
@@ -100,7 +104,7 @@ func (s *server) githubInstalled(w http.ResponseWriter, r *http.Request) {
 		s.githubFailed(w, r, actions.Invalid("You are no longer a member of that workspace."))
 		return
 	}
-	raw, _ := json.Marshal(map[string]any{"installationId": id})
+	raw, _ := json.Marshal(map[string]any{"installationId": id, "code": q.Get("code")})
 	actor := actions.Actor{Kind: actions.ActorPerson, UserID: u.ID, Label: u.Email, Role: m.Role}
 	if _, err := s.Actions.Execute(ctx, "github.link_installation", actions.Call{Actor: actor, WorkspaceID: wsID, Input: raw}); err != nil {
 		s.githubFailed(w, r, err)

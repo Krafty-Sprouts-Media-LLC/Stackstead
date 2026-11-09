@@ -39,12 +39,15 @@ type Manifest struct {
 		URL    string `json:"url"`
 		Active bool   `json:"active"`
 	} `json:"hook_attributes"`
-	RedirectURL        string            `json:"redirect_url"`
-	SetupURL           string            `json:"setup_url"`
-	SetupOnUpdate      bool              `json:"setup_on_update"`
-	Public             bool              `json:"public"`
-	DefaultPermissions map[string]string `json:"default_permissions"`
-	DefaultEvents      []string          `json:"default_events"`
+	RedirectURL string `json:"redirect_url"`
+	// GitHub returns here after an install, with a code that stands for the
+	// person (RequestOAuthOnInstall). There is no setup address: GitHub does
+	// not use one when it asks for the person's authorisation.
+	CallbackURLs          []string          `json:"callback_urls"`
+	RequestOAuthOnInstall bool              `json:"request_oauth_on_install"`
+	Public                bool              `json:"public"`
+	DefaultPermissions    map[string]string `json:"default_permissions"`
+	DefaultEvents         []string          `json:"default_events"`
 }
 
 // ManifestFor is the manifest for the control server at publicURL. GitHub
@@ -54,7 +57,7 @@ func ManifestFor(publicURL, ownerLogin string) Manifest {
 	host := strings.TrimPrefix(strings.TrimPrefix(base, "https://"), "http://")
 	m := Manifest{
 		Name: "Stackstead " + host, URL: base,
-		RedirectURL: base + "/api/v1/github/manifest", SetupURL: base + "/api/v1/github/installed", SetupOnUpdate: true,
+		RedirectURL: base + "/api/v1/github/manifest", CallbackURLs: []string{base + "/api/v1/github/installed"}, RequestOAuthOnInstall: true,
 		DefaultPermissions: map[string]string{}, DefaultEvents: append([]string(nil), Events...),
 	}
 	if len(m.Name) > 34 { // GitHub's limit on app names
@@ -191,10 +194,11 @@ type App struct {
 	Client     *Client
 	Now        func() time.Time
 
-	key     *rsa.PrivateKey
-	webhook string
-	mu      sync.Mutex
-	tokens  map[int64]cachedToken
+	key          *rsa.PrivateKey
+	webhook      string
+	clientSecret string
+	mu           sync.Mutex
+	tokens       map[int64]cachedToken
 }
 
 type cachedToken struct {
@@ -208,9 +212,9 @@ func (a *App) WebhookSecret() string { return a.webhook }
 // LoadApp reads the connected app; c talks to its GitHub (nil: from its base address).
 func LoadApp(ctx context.Context, q db.Querier, box *secrets.Box, c *Client) (*App, error) {
 	a := &App{Now: time.Now, tokens: map[int64]cachedToken{}}
-	var key, hook []byte
-	err := q.QueryRow(ctx, `select id, app_id, slug, client_id, owner_login, base_url, private_key, webhook_secret from github_apps`).
-		Scan(&a.ID, &a.AppID, &a.Slug, &a.ClientID, &a.OwnerLogin, &a.BaseURL, &key, &hook)
+	var key, hook, secret []byte
+	err := q.QueryRow(ctx, `select id, app_id, slug, client_id, owner_login, base_url, private_key, webhook_secret, client_secret from github_apps`).
+		Scan(&a.ID, &a.AppID, &a.Slug, &a.ClientID, &a.OwnerLogin, &a.BaseURL, &key, &hook, &secret)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNoApp
 	}
@@ -229,11 +233,47 @@ func LoadApp(ctx context.Context, q db.Querier, box *secrets.Box, c *Client) (*A
 		return nil, err
 	}
 	a.webhook = string(h)
+	cs, err := box.Open(secret, aad(a.ID))
+	if err != nil {
+		return nil, err
+	}
+	a.clientSecret = string(cs)
 	if c == nil {
 		c = NewClient(a.BaseURL)
 	}
 	a.Client = c
 	return a, nil
+}
+
+// VerifyInstaller proves that the person GitHub sent back can reach
+// installationID. The installation number on GitHub's return address is
+// only part of the address and can be made up, so the one-time code beside
+// it is traded for a token that stands for the person, and GitHub is asked
+// which installations of the app that person can reach. The token is used
+// for this one question and never stored.
+func (a *App) VerifyInstaller(ctx context.Context, code string, installationID int64) error {
+	unconfirmed := actions.Invalid("GitHub did not confirm who installed the app. Add the GitHub account again from Settings, GitHub.")
+	if strings.TrimSpace(code) == "" {
+		return unconfirmed
+	}
+	tok, err := a.Client.ExchangeCode(ctx, a.ClientID, a.clientSecret, code)
+	var refused *Error
+	if errors.As(err, &refused) {
+		return unconfirmed
+	}
+	if err != nil {
+		return err
+	}
+	ids, err := a.Client.UserInstallations(ctx, tok)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if id == installationID {
+			return nil
+		}
+	}
+	return actions.Invalid("Your GitHub account cannot reach that installation of the app. Add the GitHub account again from Settings, GitHub, signed in to GitHub as someone who can.")
 }
 
 // Installed checks an installation with GitHub before anything is saved,

@@ -45,9 +45,22 @@ func TestManifest_PermissionsAndEventsExactly(t *testing.T) {
 	if !slices.Equal(events, []string{"check_run", "check_suite", "installation", "installation_repositories", "push"}) {
 		t.Fatalf("events = %v", events)
 	}
-	if m.Public || m.RedirectURL != "https://panel.example.com/api/v1/github/manifest" ||
-		m.SetupURL != "https://panel.example.com/api/v1/github/installed" || m.HookAttributes.URL != "https://panel.example.com/hooks/github" {
+	if m.Public || m.RedirectURL != "https://panel.example.com/api/v1/github/manifest" || m.HookAttributes.URL != "https://panel.example.com/hooks/github" {
 		t.Fatalf("manifest = %+v", m)
+	}
+}
+
+// The install return must carry a code that stands for the person, so the
+// manifest asks for their authorisation during install; GitHub then returns
+// to the callback address, and no setup address is given.
+func TestManifest_AsksForThePersonsAuthorisationOnInstall(t *testing.T) {
+	m := github.ManifestFor("https://panel.example.com/", "")
+	if !m.RequestOAuthOnInstall || !slices.Equal(m.CallbackURLs, []string{"https://panel.example.com/api/v1/github/installed"}) {
+		t.Fatalf("manifest = %+v", m)
+	}
+	raw, _ := json.Marshal(m)
+	if strings.Contains(string(raw), "setup_url") || strings.Contains(string(raw), "setup_on_update") {
+		t.Fatalf("manifest still names a setup address: %s", raw)
 	}
 }
 
@@ -93,6 +106,10 @@ type fakeGitHub struct {
 	expiresIn time.Duration
 	known     map[int64]bool
 	paths     []string
+	// what the code exchange and the person's installation list received
+	exchange map[string]string
+	userAuth string
+	userURL  string
 }
 
 func newFakeGitHub(t *testing.T, prefix string) *fakeGitHub {
@@ -126,6 +143,24 @@ func newFakeGitHub(t *testing.T, prefix string) *fakeGitHub {
 	mux.HandleFunc("GET "+prefix+"/installation/repositories", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"total_count": 1, "repositories": []any{map[string]any{"id": 7, "full_name": "harbourpine/booking", "default_branch": "main", "private": true}}})
 	})
+	// The code exchange lives on GitHub's web address, not under the API.
+	mux.HandleFunc("POST /login/oauth/access_token", func(w http.ResponseWriter, r *http.Request) {
+		f.exchange = map[string]string{}
+		_ = json.NewDecoder(r.Body).Decode(&f.exchange)
+		if f.exchange["code"] != "good-code" { // GitHub answers 200 with an error inside
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": "bad_verification_code", "error_description": "The code passed is incorrect or expired."})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "ghu_person", "token_type": "bearer"})
+	})
+	mux.HandleFunc("GET "+prefix+"/user/installations", func(w http.ResponseWriter, r *http.Request) {
+		f.userAuth, f.userURL = r.Header.Get("Authorization"), r.URL.String()
+		if f.userAuth != "Bearer ghu_person" {
+			w.WriteHeader(401)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"total_count": 1, "installations": []any{map[string]any{"id": 42}}})
+	})
 	f.srv = httptest.NewServer(mux)
 	t.Cleanup(f.srv.Close)
 	return f
@@ -145,7 +180,7 @@ func TestConvert_StoresKeysSealedAndRefusesSecondApp(t *testing.T) {
 	pool := dbtest.New(t)
 	box := newBox(t)
 	gh := newFakeGitHub(t, "")
-	c := &github.Client{API: gh.srv.URL, HTTP: gh.srv.Client()}
+	c := &github.Client{API: gh.srv.URL, Web: gh.srv.URL, HTTP: gh.srv.Client()}
 	conv, err := c.ConvertManifest(ctx, "code123")
 	if err != nil {
 		t.Fatal(err)
@@ -176,7 +211,7 @@ func loadApp(t *testing.T, gh *fakeGitHub, base string) *github.App {
 	ctx := context.Background()
 	pool := dbtest.New(t)
 	box := newBox(t)
-	c := &github.Client{API: gh.srv.URL, HTTP: gh.srv.Client()}
+	c := &github.Client{API: gh.srv.URL, Web: gh.srv.URL, HTTP: gh.srv.Client()}
 	conv, _ := c.ConvertManifest(ctx, "code")
 	tx, _ := pool.Begin(ctx)
 	if _, err := github.SaveApp(ctx, tx, box, conv, base); err != nil {
@@ -200,6 +235,32 @@ func TestInstalled_ChecksInstallationWithGitHubBeforeSaving(t *testing.T) {
 	inst, repos, err := app.Installed(ctx, 42)
 	if err != nil || inst.Account.Login != "harbourpine" || len(repos) != 1 || repos[0].FullName != "harbourpine/booking" {
 		t.Fatalf("installed = %+v %+v %v", inst, repos, err)
+	}
+}
+
+// The installation number on GitHub's return address can be made up, so it
+// is linked only when GitHub says the person can reach it (#157).
+func TestVerifyInstaller_OnlyInstallationsThePersonCanReach(t *testing.T) {
+	ctx := context.Background()
+	gh := newFakeGitHub(t, "")
+	app := loadApp(t, gh, "https://github.com")
+	if err := app.VerifyInstaller(ctx, "good-code", 42); err != nil {
+		t.Fatalf("the person's own installation = %v", err)
+	}
+	if gh.exchange["client_id"] != "Iv1.abc" || gh.exchange["client_secret"] != "client-secret-value" {
+		t.Fatalf("the code exchange carried %v", gh.exchange)
+	}
+	if gh.userAuth != "Bearer ghu_person" || strings.Contains(gh.userURL, "ghu_person") {
+		t.Fatalf("the person's token travelled as %q on %q, want only in the header", gh.userAuth, gh.userURL)
+	}
+	if err := app.VerifyInstaller(ctx, "good-code", 43); err == nil || !strings.Contains(err.Error(), "cannot reach") {
+		t.Fatalf("someone else's installation = %v", err)
+	}
+	if err := app.VerifyInstaller(ctx, "stale-code", 42); err == nil || !strings.Contains(err.Error(), "did not confirm") {
+		t.Fatalf("a bad code = %v", err)
+	}
+	if err := app.VerifyInstaller(ctx, "", 42); err == nil {
+		t.Fatal("no code at all was accepted")
 	}
 }
 

@@ -136,12 +136,21 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, o Options) {
 	reg.Register(actions.Definition{
 		Name: "github.link_installation", Risk: actions.RiskNeverAI, MinRole: tenancy.RoleAdmin,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
-			var in struct{ InstallationID int64 }
+			var in struct {
+				InstallationID int64
+				Code           string // GitHub's one-time code for the person who installed
+			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
 			}
 			app, err := LoadApp(ctx, tx, box, o.client())
 			if err != nil {
+				return actions.Result{}, err
+			}
+			// The installation number comes from an address anyone can
+			// write, so nothing is linked until GitHub says this person
+			// can reach it. There is no way to link without the code.
+			if err := app.VerifyInstaller(ctx, in.Code, in.InstallationID); err != nil {
 				return actions.Result{}, err
 			}
 			inst, repos, err := app.Installed(ctx, in.InstallationID)

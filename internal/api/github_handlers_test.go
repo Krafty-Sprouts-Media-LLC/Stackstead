@@ -35,6 +35,25 @@ func fakeGitHubAPI(t *testing.T) *httptest.Server {
 	mux.HandleFunc("GET /app/installations/42", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"id": 42, "account": map[string]any{"login": "harbourpine", "type": "Organization"}})
 	})
+	// Installation 43 is real, but belongs to an account the person cannot reach.
+	mux.HandleFunc("GET /app/installations/43", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": 43, "account": map[string]any{"login": "someone-else", "type": "Organization"}})
+	})
+	mux.HandleFunc("POST /app/installations/43/access_tokens", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"token": "ghs_y", "expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)})
+	})
+	mux.HandleFunc("POST /login/oauth/access_token", func(w http.ResponseWriter, r *http.Request) {
+		var in map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		if in["code"] != "good-code" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": "bad_verification_code"})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "ghu_person"})
+	})
+	mux.HandleFunc("GET /user/installations", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"installations": []any{map[string]any{"id": 42}}})
+	})
 	mux.HandleFunc("POST /app/installations/42/access_tokens", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"token": "ghs_x", "expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)})
 	})
@@ -73,7 +92,7 @@ func TestGitHub_ConnectAndInstallThroughTheAPI(t *testing.T) {
 	e := newEnv(t)
 	e.srv.Close()
 	e.deps.Actions = actions.NewRegistry(e.deps.Pool) // NewRouter registers the actions again
-	e.deps.GitHubClient = &github.Client{API: gh.URL, HTTP: gh.Client()}
+	e.deps.GitHubClient = &github.Client{API: gh.URL, Web: gh.URL, HTTP: gh.Client()}
 	e.srv = httptest.NewServer(api.NewRouter(e.deps))
 	t.Cleanup(e.srv.Close)
 	owner, ws := e.admin()
@@ -104,7 +123,27 @@ func TestGitHub_ConnectAndInstallThroughTheAPI(t *testing.T) {
 	if code != 200 || !strings.HasPrefix(out["url"].(string), "https://github.com/apps/stackstead-panel/installations/new?state=") {
 		t.Fatalf("install link = %d %v", code, out)
 	}
-	res = e.get(owner, "/api/v1/github/installed?installation_id=42&setup_action=install&state="+stateOf(t, out["url"].(string)))
+	// The installation number in the address can be made up (#157): one the
+	// person cannot reach on GitHub is refused, and so is a return without
+	// GitHub's code. Neither links anything.
+	installLink := func() string {
+		t.Helper()
+		code, out := e.do(owner, "POST", "/api/v1/workspaces/"+ws+"/github/install", map[string]any{})
+		if code != 200 {
+			t.Fatalf("install link = %d %v", code, out)
+		}
+		return stateOf(t, out["url"].(string))
+	}
+	for _, q := range []string{"installation_id=43&setup_action=install&code=good-code", "installation_id=42&setup_action=install", "installation_id=42&setup_action=install&code=stale"} {
+		res = e.get(owner, "/api/v1/github/installed?"+q+"&state="+installLink())
+		if res.StatusCode != http.StatusSeeOther || !strings.HasPrefix(res.Header.Get("Location"), "/github?step=failed") {
+			t.Fatalf("%s: callback = %d %s, want a refusal", q, res.StatusCode, res.Header.Get("Location"))
+		}
+	}
+	if _, st := e.do(owner, "GET", "/api/v1/workspaces/"+ws+"/github", nil); len(st["installations"].([]any)) != 0 {
+		t.Fatalf("a refused return still linked an installation: %v", st["installations"])
+	}
+	res = e.get(owner, "/api/v1/github/installed?installation_id=42&setup_action=install&code=good-code&state="+stateOf(t, out["url"].(string)))
 	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/github?step=installed&ws="+ws {
 		t.Fatalf("installed callback = %d %s", res.StatusCode, res.Header.Get("Location"))
 	}

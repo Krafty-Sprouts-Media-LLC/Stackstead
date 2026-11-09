@@ -20,10 +20,21 @@ import (
 )
 
 // Client calls GitHub's REST API at API (https://api.github.com, or
-// <enterprise>/api/v3).
+// <enterprise>/api/v3). Web is GitHub's web address, where a person's code
+// is exchanged; empty means https://github.com.
 type Client struct {
 	API  string
+	Web  string
 	HTTP *http.Client
+}
+
+// WebBase is GitHub's web address for base (empty: https://github.com).
+func WebBase(base string) string {
+	b := strings.TrimRight(strings.TrimSpace(base), "/")
+	if b == "" {
+		return "https://github.com"
+	}
+	return b
 }
 
 // APIBase is the REST address for a GitHub web address: github.com (or
@@ -38,7 +49,7 @@ func APIBase(base string) string {
 
 // NewClient is a client for the GitHub at base (see APIBase).
 func NewClient(base string) *Client {
-	return &Client{API: APIBase(base), HTTP: &http.Client{Timeout: 30 * time.Second}}
+	return &Client{API: APIBase(base), Web: WebBase(base), HTTP: &http.Client{Timeout: 30 * time.Second}}
 }
 
 // Error is a refusal from GitHub.
@@ -55,8 +66,13 @@ func IsNotFound(err error) bool {
 	return errors.As(err, &e) && e.Status == http.StatusNotFound
 }
 
-// do sends one request. auth is a full Authorization value or empty.
+// do sends one request to the REST API. auth is a full Authorization value or empty.
 func (c *Client) do(ctx context.Context, method, path, auth string, in, out any) error {
+	return c.send(ctx, method, strings.TrimRight(c.API, "/")+path, auth, in, out)
+}
+
+// send sends one request to a full address.
+func (c *Client) send(ctx context.Context, method, address, auth string, in, out any) error {
 	var body io.Reader
 	if in != nil {
 		b, err := json.Marshal(in)
@@ -65,7 +81,7 @@ func (c *Client) do(ctx context.Context, method, path, auth string, in, out any)
 		}
 		body = bytes.NewReader(b)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(c.API, "/")+path, body)
+	req, err := http.NewRequestWithContext(ctx, method, address, body)
 	if err != nil {
 		return err
 	}
@@ -150,6 +166,51 @@ func (c *Client) AccessToken(ctx context.Context, appJWT string, id int64) (stri
 	}
 	err := c.do(ctx, http.MethodPost, "/app/installations/"+strconv.FormatInt(id, 10)+"/access_tokens", bearer(appJWT), nil, &out)
 	return out.Token, out.ExpiresAt, err
+}
+
+// ExchangeCode trades the one-time code GitHub puts on a person's return
+// address for a token that stands for that person (the app's client id and
+// secret, in the body). GitHub answers 200 even when it refuses the code.
+func (c *Client) ExchangeCode(ctx context.Context, clientID, clientSecret, code string) (string, error) {
+	var out struct {
+		AccessToken string `json:"access_token"`
+		Error       string `json:"error"`
+		Description string `json:"error_description"`
+	}
+	in := map[string]string{"client_id": clientID, "client_secret": clientSecret, "code": code}
+	if err := c.send(ctx, http.MethodPost, WebBase(c.Web)+"/login/oauth/access_token", "", in, &out); err != nil {
+		return "", err
+	}
+	if out.AccessToken == "" {
+		msg := out.Description
+		if msg == "" {
+			msg = out.Error
+		}
+		return "", &Error{Status: http.StatusUnauthorized, Message: msg}
+	}
+	return out.AccessToken, nil
+}
+
+// UserInstallations lists the ids of the app's installations that the
+// person behind userToken can reach (the person's token).
+func (c *Client) UserInstallations(ctx context.Context, userToken string) ([]int64, error) {
+	var ids []int64
+	for page := 1; ; page++ {
+		var out struct {
+			Installations []struct {
+				ID int64 `json:"id"`
+			} `json:"installations"`
+		}
+		if err := c.do(ctx, http.MethodGet, "/user/installations?per_page=100&page="+strconv.Itoa(page), bearer(userToken), nil, &out); err != nil {
+			return nil, err
+		}
+		for _, i := range out.Installations {
+			ids = append(ids, i.ID)
+		}
+		if len(out.Installations) < 100 {
+			return ids, nil
+		}
+	}
 }
 
 // Repo is a repository the installation can read.
