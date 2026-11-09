@@ -94,18 +94,13 @@ func (n *Names) Stop() {
 }
 
 // Set replaces the table. It reports whether any answer changed.
-func (n *Names) Set(table map[string][]string) bool {
-	clean := make(map[string][]string, len(table))
-	for k, v := range table {
-		ips := slices.Clone(v)
-		slices.Sort(ips)
-		clean[strings.ToLower(strings.TrimSuffix(k, "."))] = ips
-	}
+func (n *Names) Set(table map[string][]string) (bool, error) {
+	clean := cleanTable(table)
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	changed := !maps.EqualFunc(n.table, clean, slices.Equal[[]string])
 	n.table = clean
-	return changed
+	return changed, nil
 }
 
 // answer returns the addresses for name.

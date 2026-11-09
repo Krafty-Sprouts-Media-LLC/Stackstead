@@ -12,6 +12,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"runtime"
 	"strings"
 	"syscall"
 
@@ -27,6 +28,7 @@ const usage = `usage: agent <command> [flags]
 commands:
   join      register this server: --control URL --join CODE --ca-sha256 FP --ca-file PATH [--state DIR]
   run       stay connected to the control server [--state DIR]
+  names     answer app names for the web proxy (the stackstead-names service) [--table PATH]
   version   print the version
 `
 
@@ -49,6 +51,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return join(args[1:], stdout, stderr)
 	case "run":
 		return runLoop(args[1:], stderr)
+	case "names":
+		return serveNames(args[1:], stderr)
 	default:
 		_, _ = fmt.Fprintf(stderr, "unknown command %q\n\n%s", args[0], usage)
 		return 2
@@ -131,14 +135,7 @@ func apps(ctx context.Context, state string, logger *log.Logger) (*agent.Reconci
 	rec, err := agent.NewReconciler(d, state)
 	if err == nil {
 		proxy := &agent.Proxy{Driver: d, Resolve: d.Resolve}
-		// App names for the web proxy, so deploys switch versions without
-		// reloading it (#125). Without them, every switch reloads the proxy.
-		names := &agent.Names{}
-		if nerr := names.Start(ctx); nerr != nil {
-			logger.Printf("Could not answer app names on %s (%v); deploys will reload the web proxy.", agent.NamesAddr, nerr)
-		} else {
-			proxy.Names = names
-		}
+		proxy.Names = nameTable(ctx, logger)
 		rec.Proxy = proxy
 	}
 	if err != nil {
@@ -146,4 +143,49 @@ func apps(ctx context.Context, state string, logger *log.Logger) (*agent.Reconci
 		return nil, version
 	}
 	return rec, version
+}
+
+// nameTable chooses who answers app names for the web proxy, so deploys
+// switch versions without reloading it (#125). On a server with systemd it
+// is the stackstead-names service, which keeps answering while the helper
+// restarts (#134). Otherwise the helper answers itself; failing that, every
+// switch reloads the proxy.
+func nameTable(ctx context.Context, logger *log.Logger) agent.NameTable {
+	if runtime.GOOS == "linux" && os.Geteuid() == 0 {
+		if _, err := os.Stat("/run/systemd/system"); err == nil {
+			exe, err := os.Executable()
+			if err == nil {
+				err = agent.NamesUnit{Exec: exe}.Install(ctx)
+			}
+			if err == nil {
+				return &agent.NamesFile{}
+			}
+			logger.Printf("Could not start the app names service (%v); the helper answers app names itself.", err)
+		}
+	}
+	names := &agent.Names{}
+	if err := names.Start(ctx); err != nil {
+		logger.Printf("Could not answer app names on %s (%v); deploys will reload the web proxy.", agent.NamesAddr, err)
+		return nil
+	}
+	return names
+}
+
+// serveNames runs the stackstead-names service: it answers app names from
+// the table the helper writes, until it is stopped.
+func serveNames(args []string, stderr io.Writer) int {
+	fs := flag.NewFlagSet("names", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	table := fs.String("table", agent.NamesTable, "the names table the helper writes")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := (&agent.Names{}).Serve(ctx, *table, agent.NamesPoll); err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	<-ctx.Done()
+	return 0
 }

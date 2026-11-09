@@ -52,7 +52,7 @@ type Proxy struct {
 	Resolve func(ctx context.Context, alias string) ([]string, error)
 	// Names, when set, answers each app's stable name, so a version switch
 	// changes an answer instead of reloading the proxy (#125).
-	Names  *Names
+	Names  NameTable
 	Ports  Ports  // zero means DefaultPorts
 	Name   string // container name; default ProxyServiceID
 	Volume string // volume name prefix; default ProxyServiceID
@@ -161,9 +161,15 @@ func (p *Proxy) Apply(ctx context.Context, c proto.ProxyConfig) error {
 	ports := p.ports()
 	if p.Names != nil {
 		ports.Names = cmp.Or(p.Names.Address(), NamesAddr)
-		if p.Names.Set(table) {
+		changed, err := p.Names.Set(table)
+		if err != nil {
+			// The switch did not happen: say so, so old copies keep running.
+			return err
+		}
+		if changed {
 			// A switch: the proxy looks the names up again within
-			// NamesRefresh. Old copies stop after Apply returns, so wait for it.
+			// NamesRefresh (after the answerer service reads the table, within
+			// NamesPoll). Old copies stop after Apply returns, so wait for it.
 			defer waitRefresh(ctx)
 		}
 	}
@@ -216,7 +222,7 @@ func waitRefresh(ctx context.Context) {
 	d, _ := time.ParseDuration(NamesRefresh)
 	select {
 	case <-ctx.Done():
-	case <-time.After(d + time.Second):
+	case <-time.After(d + NamesPoll + time.Second):
 	}
 }
 
