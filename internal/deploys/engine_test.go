@@ -33,12 +33,13 @@ type fakeHelper struct {
 	fail    map[proto.JobKind]string
 	output  map[proto.JobKind]string
 	gate    map[proto.JobKind]chan struct{}
+	freed   map[proto.JobKind]int64
 	// desiredErr, when set, is what sending a desired state returns.
 	desiredErr error
 }
 
 func newHelper() *fakeHelper {
-	return &fakeHelper{fail: map[proto.JobKind]string{}, output: map[proto.JobKind]string{}, gate: map[proto.JobKind]chan struct{}{}}
+	return &fakeHelper{fail: map[proto.JobKind]string{}, output: map[proto.JobKind]string{}, gate: map[proto.JobKind]chan struct{}{}, freed: map[proto.JobKind]int64{}}
 }
 
 func (h *fakeHelper) Send(ctx context.Context, server uuid.UUID, typ string, body any) error {
@@ -55,7 +56,7 @@ func (h *fakeHelper) Send(ctx context.Context, server uuid.UUID, typ string, bod
 		j := body.(proto.Job)
 		h.steps = append(h.steps, string(j.Kind))
 		h.jobs = append(h.jobs, j)
-		res := proto.JobResult{ID: j.ID, OK: h.fail[j.Kind] == "", Step: string(j.Kind), Message: h.fail[j.Kind], Output: h.output[j.Kind]}
+		res := proto.JobResult{ID: j.ID, OK: h.fail[j.Kind] == "", Step: string(j.Kind), Message: h.fail[j.Kind], Output: h.output[j.Kind], FreedBytes: h.freed[j.Kind]}
 		if j.Kind == proto.JobStart {
 			res.Containers = []string{proto.ContainerName(j.Service, 1)}
 		}

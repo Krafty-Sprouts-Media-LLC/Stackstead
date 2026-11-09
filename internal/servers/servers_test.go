@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
@@ -29,6 +30,13 @@ type fixture struct {
 	wsA     uuid.UUID
 	wsB     uuid.UUID
 	removed []uuid.UUID
+
+	// What the build hooks see and answer. The cache is cleared in the
+	// background, so these are read and written under mu.
+	mu        sync.Mutex
+	pushed    []uuid.UUID // servers whose helpers were sent new build limits
+	connected map[uuid.UUID]bool
+	clear     func(ctx context.Context, id uuid.UUID) (int64, error)
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -43,10 +51,26 @@ func newFixture(t *testing.T) *fixture {
 	ts := tenancy.NewStore(pool)
 	a, _ := ts.CreateWorkspace(ctx, pool, "A")
 	b, _ := ts.CreateWorkspace(ctx, pool, "B")
-	f := &fixture{pool: pool, reg: actions.NewRegistry(pool), store: servers.NewStore(pool), ca: ca, wsA: a.ID, wsB: b.ID}
+	f := &fixture{pool: pool, reg: actions.NewRegistry(pool), store: servers.NewStore(pool), ca: ca, wsA: a.ID, wsB: b.ID, connected: map[uuid.UUID]bool{}}
 	servers.RegisterActions(f.reg, servers.ActionDeps{
 		Store: f.store, CA: ca, PublicURL: "https://control.example.com", HelperPublicURL: "https://control.example.com:7443",
 		OnRemove: func(id uuid.UUID) { f.removed = append(f.removed, id) },
+		Connected: func(id uuid.UUID) bool {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			return f.connected[id]
+		},
+		ClearBuildCache: func(ctx context.Context, id uuid.UUID) (int64, error) {
+			f.mu.Lock()
+			clear := f.clear
+			f.mu.Unlock()
+			return clear(ctx, id)
+		},
+		OnBuildLimits: func(id uuid.UUID) {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.pushed = append(f.pushed, id)
+		},
 	})
 	return f
 }

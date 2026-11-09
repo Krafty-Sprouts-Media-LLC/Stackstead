@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -91,6 +92,10 @@ func (e *Engine) liveService(ctx context.Context, q db.Querier, s services.Servi
 // live form, recorded through q from then on.
 func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.UUID, revision int64, overrides map[uuid.UUID]proto.DesiredService) (proto.Desired, error) {
 	d := proto.Desired{Revision: revision, Networks: []proto.Network{}, Volumes: []proto.Volume{}, Services: []proto.DesiredService{}}
+	var err error
+	if d.ServerName, d.Builds, err = servers.HelperBuilds(ctx, q, serverID); err != nil {
+		return d, err
+	}
 	rows, err := q.Query(ctx, `select id, workspace_id from environments where server_id = $1 order by created_at`, serverID)
 	if err != nil {
 		return d, err

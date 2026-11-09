@@ -8,10 +8,13 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -97,8 +100,8 @@ func EffectiveBuildLimits(s Server) BuildLimits {
 }
 
 // registerBuildActions adds the actions that change and reset a server's
-// build limits.
-func registerBuildActions(reg *actions.Registry) {
+// build limits, and the one that clears its build cache.
+func registerBuildActions(reg *actions.Registry, d ActionDeps) {
 	reg.Register(actions.Definition{
 		Name: "server.set_build_limits", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
@@ -158,8 +161,9 @@ func registerBuildActions(reg *actions.Registry) {
 				summary = "Changed build limits on " + s.Name + ": " + strings.Join(diff, ", ") + ". The next builds use them."
 			}
 			return actions.Result{
-				Output:   map[string]any{"limits": after, "defaults": DefaultBuildLimits(s.CPUCount, s.MemTotalBytes, s.DiskTotalBytes)},
-				Activity: activity.Entry{Summary: summary, TargetKind: "server", TargetID: s.ID.String()},
+				Output:      map[string]any{"limits": after, "defaults": DefaultBuildLimits(s.CPUCount, s.MemTotalBytes, s.DiskTotalBytes)},
+				Activity:    activity.Entry{Summary: summary, TargetKind: "server", TargetID: s.ID.String()},
+				AfterCommit: d.limitsChanged(s.ID),
 			}, nil
 		},
 	})
@@ -178,18 +182,80 @@ func registerBuildActions(reg *actions.Registry) {
 			if _, err := tx.Exec(ctx, `update servers set build_limits = null where workspace_id = $1 and id = $2`, c.WorkspaceID, s.ID); err != nil {
 				return actions.Result{}, err
 			}
-			d := DefaultBuildLimits(s.CPUCount, s.MemTotalBytes, s.DiskTotalBytes)
+			def := DefaultBuildLimits(s.CPUCount, s.MemTotalBytes, s.DiskTotalBytes)
 			summary := "Reset build limits on " + s.Name + " to the defaults for its size."
 			if s.MemTotalBytes > 0 && s.DiskTotalBytes > 0 {
-				summary = "Reset build limits on " + s.Name + " to the defaults: " + countOf(d.CPU, "CPU") + ", " + sizeOf(d.MemoryBytes) + " of memory, " +
-					countOf(float64(d.Slots), "build slot") + ", " + sizeOf(d.CacheBytes) + " of build cache. The next builds use them."
+				summary = "Reset build limits on " + s.Name + " to the defaults: " + countOf(def.CPU, "CPU") + ", " + sizeOf(def.MemoryBytes) + " of memory, " +
+					countOf(float64(def.Slots), "build slot") + ", " + sizeOf(def.CacheBytes) + " of build cache. The next builds use them."
 			}
 			return actions.Result{
-				Output:   map[string]any{"limits": d, "defaults": d},
-				Activity: activity.Entry{Summary: summary, TargetKind: "server", TargetID: s.ID.String()},
+				Output:      map[string]any{"limits": def, "defaults": def},
+				Activity:    activity.Entry{Summary: summary, TargetKind: "server", TargetID: s.ID.String()},
+				AfterCommit: d.limitsChanged(s.ID),
 			}, nil
 		},
 	})
+}
+
+// clearCacheWait is how long the control server waits for a helper to clear
+// its build cache before it records that it could not.
+const clearCacheWait = 2 * time.Hour
+
+// registerClearCache adds server.clear_build_cache. The action answers at
+// once and the helper clears the cache in the background, after the builds
+// running then; a second Activity record says what that freed.
+func registerClearCache(reg *actions.Registry, d ActionDeps) {
+	const name = "server.clear_build_cache"
+	reg.Register(actions.Definition{
+		Name: name, Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct{ ServerID uuid.UUID }
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			s, err := getIn(ctx, tx, c.WorkspaceID, in.ServerID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if d.ClearBuildCache == nil || d.Connected == nil || !d.Connected(s.ID) {
+				return actions.Result{}, &ErrInvalid{s.Name + " is not connected, so its build cache cannot be cleared now. Try again once its helper is back."}
+			}
+			return actions.Result{
+				Output: map[string]any{"clearing": true},
+				Activity: activity.Entry{
+					Summary:    "Started clearing the build cache on " + s.Name + ". It waits for running builds to finish.",
+					TargetKind: "server", TargetID: s.ID.String(),
+				},
+				AfterCommit: func() { go d.clearCache(name, c, s) },
+			}, nil
+		},
+	})
+}
+
+// clearCache has s's helper clear its build cache and records how it went.
+func (d ActionDeps) clearCache(name string, c actions.Call, s Server) {
+	ctx, cancel := context.WithTimeout(context.Background(), clearCacheWait)
+	defer cancel()
+	freed, err := d.ClearBuildCache(ctx, s.ID)
+	summary := "Cleared the build cache on " + s.Name + " (" + sizeOf(freed) + ")."
+	switch {
+	case err != nil:
+		summary = "Could not clear the build cache on " + s.Name + ": " + strings.TrimSuffix(err.Error(), ".") + "."
+	case freed == 0:
+		summary = "Cleared the build cache on " + s.Name + ". It was already empty."
+	}
+	e := actions.Followup(name, c, activity.Entry{Summary: summary, TargetKind: "server", TargetID: s.ID.String()})
+	// Nothing is left to tell if even this fails: the helper's own log has it.
+	_ = activity.Insert(context.WithoutCancel(ctx), d.Store.pool, e)
+}
+
+// limitsChanged sends a server's helper its new build limits once the change
+// is saved, or does nothing when no one listens.
+func (d ActionDeps) limitsChanged(id uuid.UUID) func() {
+	if d.OnBuildLimits == nil {
+		return nil
+	}
+	return func() { d.OnBuildLimits(id) }
 }
 
 // lockIn reads a server and holds its row until the action's transaction
@@ -262,4 +328,20 @@ func countOf(n float64, noun string) string {
 		return "1 " + noun
 	}
 	return number(n) + " " + noun + "s"
+}
+
+// HelperBuilds is what a server's helper is told about builds: the server's
+// name, for the messages it writes, and the limits builds run within. The
+// limits are nil while the server's size is not known (its helper has not
+// connected yet), so nothing builds on a guess.
+func HelperBuilds(ctx context.Context, q db.Querier, serverID uuid.UUID) (name string, limits *proto.BuildLimits, err error) {
+	s, err := scan(q.QueryRow(ctx, `select `+cols+` from servers where id = $1`, serverID))
+	if err != nil {
+		return "", nil, err
+	}
+	l := EffectiveBuildLimits(s)
+	if l.MemoryBytes <= 0 || l.CacheBytes <= 0 {
+		return s.Name, nil, nil
+	}
+	return s.Name, &proto.BuildLimits{CPU: l.CPU, MemoryBytes: l.MemoryBytes, CacheBytes: l.CacheBytes, Slots: l.Slots}, nil
 }

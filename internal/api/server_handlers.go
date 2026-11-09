@@ -28,6 +28,11 @@ func (s *server) mountServers(h func(string, http.HandlerFunc)) {
 	h("DELETE /api/v1/workspaces/{ws}/servers/{id}/build-limits", ws(func(w http.ResponseWriter, r *http.Request) {
 		s.execWithServer(w, r, "server.reset_build_limits", nil)
 	}))
+	// 202: the helper clears the cache after the builds running now finish,
+	// and Activity says what that freed.
+	h("DELETE /api/v1/workspaces/{ws}/servers/{id}/build-cache", ws(func(w http.ResponseWriter, r *http.Request) {
+		s.execWithServerStatus(w, r, "server.clear_build_cache", nil, http.StatusAccepted)
+	}))
 }
 
 func latestJSON(m proto.Metrics) map[string]any {
@@ -120,7 +125,7 @@ func buildsJSON(x servers.Server) map[string]any {
 	return map[string]any{
 		"limits":         servers.EffectiveBuildLimits(x),
 		"defaults":       servers.DefaultBuildLimits(x.CPUCount, x.MemTotalBytes, x.DiskTotalBytes),
-		"cacheUsedBytes": 0,
+		"cacheUsedBytes": x.BuildCacheBytes,
 		"running":        []any{},
 	}
 }
@@ -150,6 +155,11 @@ func (s *server) serverMetrics(w http.ResponseWriter, r *http.Request) {
 
 // execWithServer runs a server action whose input carries the {id} from the path.
 func (s *server) execWithServer(w http.ResponseWriter, r *http.Request, name string, extra map[string]any) {
+	s.execWithServerStatus(w, r, name, extra, http.StatusOK)
+}
+
+// execWithServerStatus is execWithServer answering with status on success.
+func (s *server) execWithServerStatus(w http.ResponseWriter, r *http.Request, name string, extra map[string]any, status int) {
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
 		WriteError(w, errNotFound, s.Logf)
@@ -165,7 +175,7 @@ func (s *server) execWithServer(w http.ResponseWriter, r *http.Request, name str
 		WriteError(w, err, s.Logf)
 		return
 	}
-	writeJSON(w, 200, out)
+	writeJSON(w, status, out)
 }
 
 func (s *server) renameServer(w http.ResponseWriter, r *http.Request) {

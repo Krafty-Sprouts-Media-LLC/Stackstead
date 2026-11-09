@@ -71,6 +71,19 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 		if left := r.stopCopies(ctx, s, j.Old); len(left) > 0 {
 			return fail("These copies did not stop: %s. The server keeps trying.", strings.Join(left, ", "))
 		}
+	case proto.JobClearCache:
+		if r.Builder == nil {
+			return fail("This server is not set up for builds, so it has no build cache to clear.")
+		}
+		// Clearing waits for the builds that run now, for as long as the
+		// job allows.
+		cctx, cancel := context.WithTimeout(ctx, timeout)
+		freed, err := r.Builder.Clear(cctx)
+		cancel()
+		if err != nil {
+			return fail("%v", err)
+		}
+		res.FreedBytes = freed
 	default:
 		return fail("This helper does not know the step %q. Update the helper.", j.Kind)
 	}

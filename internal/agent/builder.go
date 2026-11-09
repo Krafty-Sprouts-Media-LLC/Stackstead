@@ -1,0 +1,674 @@
+// The builder: one BuildKit container per server that every image build runs
+// in. The container holds the server's build limits (CPUs, memory, and a
+// cache that cleans itself), so a build can never take the server away from
+// the apps it runs. Builds take turns in slots; recreating the container,
+// the nightly clean-up and clearing the cache each wait until no build runs.
+package agent
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"net"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+
+	"github.com/moby/buildkit/client"
+	"github.com/shirou/gopsutil/v4/disk"
+)
+
+const (
+	// BuilderName is the builder's container name and its service id. The
+	// reconciler never heals, reports or removes it.
+	BuilderName = "stackstead-builder"
+	// BuildkitImage is the BuildKit the builder runs. Renovate proposes
+	// newer releases once they are 7 days old.
+	BuildkitImage = "moby/buildkit:v0.34.1"
+	// LabelBuilderSpec is the container label that says which image, limits
+	// and settings a builder was made with.
+	LabelBuilderSpec = "stackstead.spec"
+
+	builderVolume     = "stackstead-buildkit" // BuildKit's state: the build cache
+	builderStatePath  = "/var/lib/buildkit"
+	builderConfigPath = "/etc/buildkit/buildkitd.toml"
+
+	// cacheKeep is how long an unused layer stays in the build cache.
+	cacheKeep = 14 * 24 * time.Hour
+	// minFreeForBuild is the free disk a build needs, or a tenth of the disk
+	// when that is less.
+	minFreeForBuild = 2 * bytesPerGB
+	bytesPerGB      = int64(1) << 30
+
+	builderStopGrace = 10 * time.Second
+	builderStartWait = 30 * time.Second
+	cacheSizeMaxAge  = time.Minute // how old the reported cache size may be
+	pruneHour        = 4           // the nightly clean-up runs at 04:00
+)
+
+// BuilderDriver is what the builder needs from Docker on top of Driver. The
+// builder is the one privileged container Stackstead runs, so it has its own
+// way in: nothing in a desired state can ask for one.
+type BuilderDriver interface {
+	Driver
+	// StartBuilder creates and starts the builder container: privileged,
+	// with s.CPU and s.MemoryBytes as hard limits, no swap beyond its
+	// memory, a low share of CPU and disk when the server is busy, and no
+	// restart policy (the helper restarts it).
+	StartBuilder(ctx context.Context, s proto.DesiredService, name string) (string, error)
+	// BuilderState reads the container's state by name. A container that
+	// does not exist is not an error.
+	BuilderState(ctx context.Context, name string) (proto.BuilderState, error)
+	// Dial runs cmd inside the container and returns its input and output
+	// as a connection.
+	Dial(ctx context.Context, name string, cmd []string) (net.Conn, error)
+}
+
+// Kit is the part of BuildKit the builder's clean-ups use.
+type Kit interface {
+	// Used is the size of the build cache in bytes.
+	Used(ctx context.Context) (int64, error)
+	// Prune removes build cache nothing used for olderThan (0 means all of
+	// it) and returns the bytes freed. It never removes an image.
+	Prune(ctx context.Context, olderThan time.Duration) (int64, error)
+	Close() error
+}
+
+// Builder runs and guards the server's builder container.
+type Builder struct {
+	Driver BuilderDriver
+	Limits proto.BuildLimits // what builds may use; no memory or cache means this server does not build
+	Server string            // the server's name, for messages
+	// Disk measures the disk Docker stores its data on. The default reads
+	// the system disk.
+	Disk func() (free, total int64, err error)
+	// Kit opens BuildKit in the running builder. The default goes through Client.
+	Kit  func(ctx context.Context) (Kit, error)
+	Now  func() time.Time
+	Logf func(string, ...any)
+	// OldDocker is true on Docker 27 and older, where the helper also
+	// removes layers unused for 14 days every night at 04:00.
+	OldDocker bool
+
+	mu           sync.Mutex
+	wake         chan struct{} // closed, and replaced, each time a build or a clean-up ends
+	running      int           // builds holding a slot
+	excl         bool          // a recreate or a clean-up has the builder to itself
+	exclWaiting  int           // recreates and clean-ups waiting for the builds to end
+	tainted      bool          // the container ran out of memory: recreate it before the next build
+	kicking      bool          // a background Ensure runs
+	kickAgain    bool          // and another was asked for meanwhile
+	measuring    bool          // a background cache measurement runs
+	used         int64         // the build cache's size when last measured
+	usedAt       time.Time
+	lastPruneDay string // the day of the last nightly clean-up
+}
+
+// sentence is an error that is already a plain sentence for the person
+// reading it.
+type sentence string
+
+func (s sentence) Error() string { return string(s) }
+
+// Set gives the builder the limits and the server name the control server
+// sent. Nil limits mean this server does not build. The container follows at
+// the next Ensure, once no build runs.
+func (b *Builder) Set(limits *proto.BuildLimits, server string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if limits == nil {
+		b.Limits = proto.BuildLimits{}
+	} else {
+		b.Limits = *limits
+	}
+	if server != "" {
+		b.Server = server
+	}
+}
+
+func (b *Builder) settings() (proto.BuildLimits, string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	server := b.Server
+	if server == "" {
+		server = "This server"
+	}
+	return b.Limits, server
+}
+
+// buildsOn reports whether limits let a server build at all.
+func buildsOn(l proto.BuildLimits) bool { return l.MemoryBytes > 0 && l.CacheBytes > 0 }
+
+func notSetUp(server string) error {
+	return sentence(server + " is not set up for builds yet. Try again in a minute; the control server sends its build limits when the helper connects.")
+}
+
+func (b *Builder) now() time.Time {
+	if b.Now != nil {
+		return b.Now()
+	}
+	return time.Now()
+}
+
+func (b *Builder) logf(format string, args ...any) {
+	if b.Logf != nil {
+		b.Logf(format, args...)
+	}
+}
+
+// builderConfig writes BuildKit's settings file for limits: clean-up on,
+// first whatever nothing used for 14 days, then the oldest layers until the
+// cache fits its cap and a fifth of the disk is free. CPUs, memory and slots
+// are not BuildKit settings; the container and the helper hold those.
+func builderConfig(l proto.BuildLimits) string {
+	return "# Written by the Stackstead helper. Changes here are overwritten.\n" +
+		"[worker.oci]\n" +
+		"  gc = true\n" +
+		"\n" +
+		"  [[worker.oci.gcpolicy]]\n" +
+		"    all = true\n" +
+		"    keepDuration = \"" + strconv.Itoa(int(cacheKeep/time.Hour)) + "h\"\n" +
+		"\n" +
+		"  [[worker.oci.gcpolicy]]\n" +
+		"    all = true\n" +
+		"    maxUsedSpace = \"" + strconv.FormatInt(l.CacheBytes, 10) + "\"\n" +
+		"    minFreeSpace = \"20%\"\n"
+}
+
+// sizeWords writes a number of bytes the way the dashboard does: 12 GB, 1.4 GB.
+func sizeWords(bytes int64) string {
+	gb := float64(bytes) / float64(bytesPerGB)
+	return strconv.FormatFloat(float64(int64(gb*10+0.5))/10, 'f', -1, 64) + " GB"
+}
+
+// BuilderSpec is the builder container for limits: the image, the hard
+// limits, the settings file and the volume its cache lives in. Its spec label changes with the
+// image, the CPUs, the memory and the settings file, and with nothing else:
+// the number of slots is the helper's own business.
+func BuilderSpec(l proto.BuildLimits) proto.DesiredService {
+	config := builderConfig(l)
+	sum := sha256.Sum256([]byte(BuildkitImage + "\n" + strconv.FormatFloat(l.CPU, 'f', -1, 64) + "\n" + strconv.FormatInt(l.MemoryBytes, 10) + "\n" + config))
+	return proto.DesiredService{
+		ID: BuilderName, Name: BuilderName, Image: BuildkitImage, Replicas: 1,
+		CPU: l.CPU, MemoryBytes: l.MemoryBytes,
+		Files:   []proto.File{{Path: builderConfigPath, Content: []byte(config), Mode: 0o444}},
+		Volumes: []proto.Mount{{Volume: builderVolume, Path: builderStatePath}},
+		Labels:  map[string]string{LabelBuilderSpec: hex.EncodeToString(sum[:8])},
+	}
+}
+
+// signal wakes everyone waiting for a build or a clean-up to end. The caller
+// holds b.mu.
+func (b *Builder) signal() {
+	if b.wake != nil {
+		close(b.wake)
+	}
+	b.wake = make(chan struct{})
+}
+
+// waiter is the channel the next signal closes. The caller holds b.mu.
+func (b *Builder) waiter() <-chan struct{} {
+	if b.wake == nil {
+		b.wake = make(chan struct{})
+	}
+	return b.wake
+}
+
+// exclusive waits until no build runs and nothing else has the builder to
+// itself, then takes it. Builds that arrive meanwhile wait behind it, so a
+// busy server cannot put a clean-up off for ever.
+func (b *Builder) exclusive(ctx context.Context) (func(), error) {
+	b.mu.Lock()
+	b.exclWaiting++
+	for b.excl || b.running > 0 {
+		ch := b.waiter()
+		b.mu.Unlock()
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			b.mu.Lock()
+			b.exclWaiting--
+			b.signal()
+			b.mu.Unlock()
+			return nil, ctx.Err()
+		}
+		b.mu.Lock()
+	}
+	b.exclWaiting--
+	b.excl = true
+	b.mu.Unlock()
+	return func() {
+		b.mu.Lock()
+		b.excl = false
+		b.signal()
+		b.mu.Unlock()
+	}, nil
+}
+
+// current reports whether the builder container is the one spec asks for:
+// there, running, made with the same limits and not out of memory.
+func (b *Builder) current(ctx context.Context, spec proto.DesiredService) (bool, proto.BuilderState, error) {
+	st, err := b.Driver.BuilderState(ctx, BuilderName)
+	if err != nil {
+		return false, st, err
+	}
+	b.mu.Lock()
+	if st.Exists && st.OutOfMemory {
+		b.tainted = true
+	}
+	tainted := b.tainted
+	b.mu.Unlock()
+	return st.Exists && st.Running && !tainted && st.Spec == spec.Labels[LabelBuilderSpec], st, nil
+}
+
+// Ensure makes the builder container match the limits: it creates it,
+// recreates it after a limit change or after it ran out of memory, and
+// removes it on a server that does not build. Anything that replaces the
+// container waits until no build runs.
+func (b *Builder) Ensure(ctx context.Context) error {
+	limits, _ := b.settings()
+	if buildsOn(limits) {
+		if ok, _, err := b.current(ctx, BuilderSpec(limits)); err != nil || ok {
+			return err
+		}
+	} else if st, err := b.Driver.BuilderState(ctx, BuilderName); err != nil || !st.Exists {
+		return err
+	}
+	release, err := b.exclusive(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return b.settle(ctx)
+}
+
+// settle does Ensure's work. The caller has the builder to itself.
+func (b *Builder) settle(ctx context.Context) error {
+	limits, server := b.settings() // again: they may have changed while waiting
+	if !buildsOn(limits) {
+		st, err := b.Driver.BuilderState(ctx, BuilderName)
+		if err != nil || !st.Exists {
+			return err
+		}
+		return b.discard(ctx)
+	}
+	spec := BuilderSpec(limits)
+	ok, st, err := b.current(ctx, spec)
+	if err != nil || ok {
+		return err
+	}
+	if st.Exists {
+		if err := b.discard(ctx); err != nil {
+			return err
+		}
+	}
+	if err := b.Driver.EnsureVolume(ctx, builderVolume, nil); err != nil {
+		return err
+	}
+	if _, err := b.Driver.StartBuilder(ctx, spec, BuilderName); err != nil {
+		// Usually the image is missing: fetch it, then try once more.
+		if perr := b.Driver.Pull(ctx, BuildkitImage, nil); perr != nil {
+			return fmt.Errorf("could not start the builder on %s: %w", server, perr)
+		}
+		if _, err := b.Driver.StartBuilder(ctx, spec, BuilderName); err != nil {
+			return fmt.Errorf("could not start the builder on %s: %w", server, err)
+		}
+	}
+	b.mu.Lock()
+	b.tainted = false
+	b.mu.Unlock()
+
+	// BuildKit takes a moment to listen. Its first answer is the cache size.
+	deadline := time.Now().Add(builderStartWait)
+	for {
+		used, err := b.measure(ctx)
+		if err == nil {
+			b.remember(used)
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the builder on %s did not answer within %s: %w", server, builderStartWait, err)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
+
+// discard stops and removes the builder container. Its cache stays in the
+// volume.
+func (b *Builder) discard(ctx context.Context) error {
+	_ = b.Driver.Stop(ctx, BuilderName, builderStopGrace)
+	return b.Driver.Remove(ctx, BuilderName)
+}
+
+// Kick runs Ensure in the background, one at a time, so healing never waits
+// for a build to finish.
+func (b *Builder) Kick(ctx context.Context) {
+	b.mu.Lock()
+	if b.kicking {
+		b.kickAgain = true
+		b.mu.Unlock()
+		return
+	}
+	b.kicking = true
+	b.mu.Unlock()
+	go func() {
+		for {
+			if err := b.Ensure(ctx); err != nil && ctx.Err() == nil {
+				b.logf("Could not get the builder ready: %v", err)
+			}
+			b.mu.Lock()
+			if !b.kickAgain {
+				b.kicking = false
+				b.mu.Unlock()
+				return
+			}
+			b.kickAgain = false
+			b.mu.Unlock()
+		}
+	}()
+}
+
+// Slot waits for a free build slot, with the builder ready and enough free
+// disk, and returns the function that gives the slot back. At most
+// Limits.Slots builds hold one at a time. A build is refused, without
+// keeping a slot, when the server does not build or its disk is nearly full.
+func (b *Builder) Slot(ctx context.Context) (func(), error) {
+	for {
+		limits, server := b.settings()
+		if !buildsOn(limits) {
+			return nil, notSetUp(server)
+		}
+		if err := b.Ensure(ctx); err != nil {
+			return nil, err
+		}
+		b.mu.Lock()
+		if !b.excl && b.exclWaiting == 0 && !b.tainted && b.running < max(b.Limits.Slots, 1) {
+			b.running++
+			b.mu.Unlock()
+			break
+		}
+		ch := b.waiter()
+		b.mu.Unlock()
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	var once sync.Once
+	release := func() {
+		once.Do(func() {
+			b.mu.Lock()
+			b.running--
+			b.usedAt = time.Time{} // a build changed the cache: measure it again
+			b.signal()
+			b.mu.Unlock()
+		})
+	}
+	if err := b.FreeSpaceOK(); err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
+}
+
+// FreeSpaceOK refuses a build when the disk has less than 2 GiB free, or
+// less than a tenth of a small disk. A disk that cannot be measured does not
+// stop builds.
+func (b *Builder) FreeSpaceOK() error {
+	_, server := b.settings()
+	measure := b.Disk
+	if measure == nil {
+		measure = systemDisk
+	}
+	free, total, err := measure()
+	if err != nil {
+		b.logf("Could not measure free disk space before a build: %v", err)
+		return nil
+	}
+	need := min(minFreeForBuild, total/10)
+	if free >= need {
+		return nil
+	}
+	return sentence(server + " has " + sizeWords(free) + " free; builds need at least " + sizeWords(need) +
+		". Clear the build cache from the server's page, or free space.")
+}
+
+// systemDisk measures the system disk, where Docker keeps its data unless
+// someone moved it.
+func systemDisk() (free, total int64, err error) {
+	du, err := disk.Usage("/")
+	if err != nil {
+		return 0, 0, err
+	}
+	return int64(du.Free), int64(du.Total), nil
+}
+
+// Explain turns a failed build's error into the plain reason when the
+// builder ran out of memory: every build running at that moment failed for
+// it, whatever its own error says. Other errors come back unchanged. The
+// builder is replaced before the next build starts.
+func (b *Builder) Explain(ctx context.Context, err error) error {
+	if err == nil {
+		return nil
+	}
+	limits, server := b.settings()
+	b.mu.Lock()
+	tainted := b.tainted
+	b.mu.Unlock()
+	if !tainted {
+		// The build's own context may be over already.
+		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		st, serr := b.Driver.BuilderState(sctx, BuilderName)
+		cancel()
+		if serr != nil || !st.Exists || !st.OutOfMemory {
+			return err
+		}
+		b.mu.Lock()
+		b.tainted = true
+		b.mu.Unlock()
+	}
+	return sentence("The build ran out of memory (" + sizeWords(limits.MemoryBytes) + " for builds on " + server +
+		"). Raise build memory in the server's settings, or build fewer images at once.")
+}
+
+// PruneByAge removes build cache nothing used for 14 days. It waits until no
+// build runs, and does nothing when the builder is not running.
+func (b *Builder) PruneByAge(ctx context.Context) error {
+	release, err := b.exclusive(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	st, err := b.Driver.BuilderState(ctx, BuilderName)
+	if err != nil || !st.Running {
+		return err
+	}
+	_, err = b.prune(ctx, cacheKeep)
+	return err
+}
+
+// Tick starts the nightly clean-up when it is due: at 04:00 on Docker 27 and
+// older, once a night. The reconciler's loop calls it every second.
+func (b *Builder) Tick(ctx context.Context, now time.Time) {
+	if !b.OldDocker || now.Hour() != pruneHour {
+		return
+	}
+	day := now.Format(time.DateOnly)
+	b.mu.Lock()
+	due := b.lastPruneDay != day
+	b.lastPruneDay = day
+	b.mu.Unlock()
+	if !due {
+		return
+	}
+	go func() {
+		if err := b.PruneByAge(ctx); err != nil && ctx.Err() == nil {
+			b.logf("Could not clean up the build cache: %v", err)
+		}
+	}()
+}
+
+// Clear empties the build cache and returns the bytes freed. It waits for
+// running builds to finish, keeps the builder container, and removes no
+// image.
+func (b *Builder) Clear(ctx context.Context) (int64, error) {
+	limits, server := b.settings()
+	if !buildsOn(limits) {
+		return 0, notSetUp(server)
+	}
+	release, err := b.exclusive(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer release()
+	if err := b.settle(ctx); err != nil {
+		return 0, err
+	}
+	return b.prune(ctx, 0)
+}
+
+// prune removes build cache older than olderThan and measures what is left.
+// The caller has the builder to itself.
+func (b *Builder) prune(ctx context.Context, olderThan time.Duration) (int64, error) {
+	k, err := b.kit(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = k.Close() }()
+	freed, err := k.Prune(ctx, olderThan)
+	if err != nil {
+		return freed, err
+	}
+	if used, err := k.Used(ctx); err == nil {
+		b.remember(used)
+	}
+	return freed, nil
+}
+
+// measure asks BuildKit for the size of the build cache.
+func (b *Builder) measure(ctx context.Context) (int64, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	k, err := b.kit(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = k.Close() }()
+	return k.Used(ctx)
+}
+
+func (b *Builder) remember(used int64) {
+	b.mu.Lock()
+	b.used, b.usedAt = used, b.now()
+	b.mu.Unlock()
+}
+
+// Used is the size of the build cache when last measured. A measurement
+// older than a minute is refreshed in the background, so reporting the
+// server's state never waits for BuildKit.
+func (b *Builder) Used(ctx context.Context) int64 {
+	b.mu.Lock()
+	used := b.used
+	refresh := buildsOn(b.Limits) && !b.measuring && b.now().Sub(b.usedAt) > cacheSizeMaxAge
+	if refresh {
+		b.measuring = true
+	}
+	b.mu.Unlock()
+	if refresh {
+		go func() {
+			defer func() {
+				b.mu.Lock()
+				b.measuring = false
+				b.mu.Unlock()
+			}()
+			bg := context.WithoutCancel(ctx)
+			st, err := b.Driver.BuilderState(bg, BuilderName)
+			if err != nil || !st.Running {
+				return
+			}
+			if n, err := b.measure(bg); err == nil {
+				b.remember(n)
+			}
+		}()
+	}
+	return used
+}
+
+// Client opens BuildKit in the running builder container. The connection
+// goes through Docker (buildctl dial-stdio inside the container), so
+// BuildKit listens on no port and no socket outside its container. Close it
+// when done.
+func (b *Builder) Client(ctx context.Context) (*client.Client, error) {
+	return client.New(ctx, "", client.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
+		return b.Driver.Dial(ctx, BuilderName, []string{"buildctl", "dial-stdio"})
+	}))
+}
+
+func (b *Builder) kit(ctx context.Context) (Kit, error) {
+	if b.Kit != nil {
+		return b.Kit(ctx)
+	}
+	c, err := b.Client(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return buildkit{c}, nil
+}
+
+// buildkit is Kit over a BuildKit client.
+type buildkit struct{ c *client.Client }
+
+func (k buildkit) Used(ctx context.Context) (int64, error) {
+	du, err := k.c.DiskUsage(ctx)
+	if err != nil {
+		return 0, err
+	}
+	var n int64
+	for _, u := range du {
+		n += u.Size
+	}
+	return n, nil
+}
+
+// Prune asks BuildKit to remove build cache. It never passes "all", which
+// would also take BuildKit's own records, and BuildKit has no images of the
+// server's to remove.
+func (k buildkit) Prune(ctx context.Context, olderThan time.Duration) (int64, error) {
+	ch := make(chan client.UsageInfo)
+	var freed int64
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for u := range ch {
+			freed += u.Size
+		}
+	}()
+	var opts []client.PruneOption
+	if olderThan > 0 {
+		opts = append(opts, client.WithKeepOpt(olderThan, 0, 0, 0))
+	}
+	err := k.c.Prune(ctx, ch, opts...)
+	close(ch)
+	<-done
+	return freed, err
+}
+
+func (k buildkit) Close() error { return k.c.Close() }
+
+// OldDocker reports whether a Docker version is 27 or older, where the helper
+// also removes old build cache every night. A version it cannot read counts
+// as old: the extra clean-up does no harm.
+func OldDocker(version string) bool {
+	major, _, _ := strings.Cut(version, ".")
+	n, err := strconv.Atoi(major)
+	return err != nil || n <= 27
+}

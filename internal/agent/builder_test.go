@@ -1,0 +1,585 @@
+// Tests for the builder: the BuildKit container that holds a server's build
+// limits, the slots builds take turns in, the free-space check, the message
+// for a build that ran out of memory, and the build cache's clean-ups.
+package agent_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+const gib = int64(1) << 30
+
+// fakeBuilderDocker is fakeDocker plus what only the builder needs.
+type fakeBuilderDocker struct {
+	*fakeDocker
+	specs []proto.DesiredService // every builder container started, in order
+	oom   bool                   // Docker says the builder ran out of memory
+}
+
+func (f *fakeBuilderDocker) StartBuilder(_ context.Context, s proto.DesiredService, name string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.containers[name]; ok {
+		return "", fmt.Errorf("name %s in use", name)
+	}
+	f.note("builder " + name)
+	f.containers[name] = &proto.ContainerState{Name: name, ServiceID: s.ID, Image: s.Image, State: "running", StartedAt: time.Now()}
+	f.specs = append(f.specs, s)
+	f.oom = false // a new container starts with a clean record
+	return name, nil
+}
+
+func (f *fakeBuilderDocker) BuilderState(_ context.Context, name string) (proto.BuilderState, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, ok := f.containers[name]
+	if !ok {
+		return proto.BuilderState{}, nil
+	}
+	return proto.BuilderState{
+		Exists: true, Running: c.State == "running", OutOfMemory: f.oom,
+		Spec: f.specs[len(f.specs)-1].Labels[agent.LabelBuilderSpec],
+	}, nil
+}
+
+func (f *fakeBuilderDocker) Dial(context.Context, string, []string) (net.Conn, error) {
+	return nil, errors.New("there is no BuildKit in unit tests")
+}
+
+func (f *fakeBuilderDocker) started() []proto.DesiredService {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.specs)
+}
+
+func (f *fakeBuilderDocker) setOOM() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.oom = true
+}
+
+func (f *fakeBuilderDocker) exists(name string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, ok := f.containers[name]
+	return ok
+}
+
+// fakeKit is an in-memory build cache.
+type fakeKit struct {
+	mu     sync.Mutex
+	used   int64
+	prunes []time.Duration // the age each clean-up asked for, in order
+}
+
+func (k *fakeKit) Used(context.Context) (int64, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.used, nil
+}
+
+func (k *fakeKit) Prune(_ context.Context, olderThan time.Duration) (int64, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.prunes = append(k.prunes, olderThan)
+	freed := k.used
+	if olderThan > 0 {
+		freed = k.used / 4 // only the old part goes
+	}
+	k.used -= freed
+	return freed, nil
+}
+
+func (k *fakeKit) Close() error { return nil }
+
+func (k *fakeKit) pruned() []time.Duration {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return slices.Clone(k.prunes)
+}
+
+// ownersLimits is what a 16 CPU, 32 GiB, 320 GiB server gets by default.
+var ownersLimits = proto.BuildLimits{CPU: 8, MemoryBytes: 12 * gib, CacheBytes: 32 * gib, Slots: 3}
+
+func newBuilder(limits proto.BuildLimits) (*agent.Builder, *fakeBuilderDocker, *fakeKit) {
+	d := &fakeBuilderDocker{fakeDocker: newFakeDocker()}
+	k := &fakeKit{used: 31 * gib}
+	b := &agent.Builder{
+		Driver: d, Limits: limits, Server: "edge-01",
+		Disk: func() (int64, int64, error) { return 200 * gib, 320 * gib, nil },
+		Kit:  func(context.Context) (agent.Kit, error) { return k, nil },
+	}
+	return b, d, k
+}
+
+// never fails the test if done closes within a short while.
+func never(t *testing.T, what string, done <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-done:
+		t.Fatalf("%s, and it must wait", what)
+	case <-time.After(150 * time.Millisecond):
+	}
+}
+
+func soon(t *testing.T, what string, done <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("%s did not happen within 5 s", what)
+	}
+}
+
+func TestBuilder_StartsTheContainerWithItsLimits(t *testing.T) {
+	b, d, _ := newBuilder(ownersLimits)
+	ctx := context.Background()
+	if err := b.Ensure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got := d.started()
+	if len(got) != 1 {
+		t.Fatalf("builder containers started = %d, want 1", len(got))
+	}
+	s := got[0]
+	if s.ID != agent.BuilderName || s.Image != agent.BuildkitImage {
+		t.Fatalf("builder = %s from %s, want %s from %s", s.ID, s.Image, agent.BuilderName, agent.BuildkitImage)
+	}
+	if s.CPU != 8 || s.MemoryBytes != 12*gib {
+		t.Fatalf("limits on the container = %v CPUs, %d bytes; want 8 and 12 GiB", s.CPU, s.MemoryBytes)
+	}
+	if len(s.Volumes) != 1 || s.Volumes[0].Volume != "stackstead-buildkit" || s.Volumes[0].Path != "/var/lib/buildkit" {
+		t.Fatalf("volumes = %+v, want stackstead-buildkit for BuildKit's state", s.Volumes)
+	}
+	if len(s.Files) != 1 || s.Files[0].Path != "/etc/buildkit/buildkitd.toml" || !strings.Contains(string(s.Files[0].Content), `maxUsedSpace = "34359738368"`) {
+		t.Fatalf("files = %+v, want buildkitd.toml with the cache cap", s.Files)
+	}
+	if d.countCalls("volume stackstead-buildkit") != 1 {
+		t.Fatalf("calls = %v, want the state volume made first", d.calls)
+	}
+	// Asking again changes nothing.
+	if err := b.Ensure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(d.started()); n != 1 {
+		t.Fatalf("after a second Ensure, containers started = %d, want still 1", n)
+	}
+}
+
+func TestBuilder_RecreatedOnlyWhenIdle(t *testing.T) {
+	b, d, _ := newBuilder(ownersLimits)
+	ctx := context.Background()
+	release, err := b.Slot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// More memory, while a build runs: the running build keeps its builder.
+	more := ownersLimits
+	more.MemoryBytes = 16 * gib
+	b.Set(&more, "edge-01")
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if err := b.Ensure(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
+	never(t, "the builder was recreated while a build ran", done)
+	if n := len(d.started()); n != 1 {
+		t.Fatalf("containers started while a build runs = %d, want 1", n)
+	}
+	if d.countCalls("remove "+agent.BuilderName) != 0 {
+		t.Fatal("the builder was removed while a build ran")
+	}
+
+	release()
+	soon(t, "the recreate after the build finished", done)
+	got := d.started()
+	if len(got) != 2 || got[1].MemoryBytes != 16*gib {
+		t.Fatalf("after the build finished: %d containers, want a second one with 16 GiB", len(got))
+	}
+	if d.countCalls("remove "+agent.BuilderName) != 1 {
+		t.Fatalf("calls = %v, want the old builder removed once", d.calls)
+	}
+
+	// The number of slots is the helper's own business: no new container.
+	fewer := more
+	fewer.Slots = 1
+	b.Set(&fewer, "edge-01")
+	if err := b.Ensure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(d.started()); n != 2 {
+		t.Fatalf("after changing only the slots, containers started = %d, want still 2", n)
+	}
+}
+
+func TestBuilder_SlotsLimitConcurrency(t *testing.T) {
+	limits := ownersLimits
+	limits.Slots = 2
+	b, _, _ := newBuilder(limits)
+	ctx := context.Background()
+
+	var mu sync.Mutex
+	now, most := 0, 0
+	var wg sync.WaitGroup
+	for range 6 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			release, err := b.Slot(ctx)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			mu.Lock()
+			now++
+			most = max(most, now)
+			mu.Unlock()
+			time.Sleep(30 * time.Millisecond)
+			mu.Lock()
+			now--
+			mu.Unlock()
+			release()
+		}()
+	}
+	wg.Wait()
+	if most != 2 {
+		t.Fatalf("most builds at once = %d, want 2", most)
+	}
+
+	// A build that waits for a slot gives up when it is cancelled.
+	r1, _ := b.Slot(ctx)
+	r2, _ := b.Slot(ctx)
+	short, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancel()
+	if _, err := b.Slot(short); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("waiting build after its deadline: err = %v, want deadline exceeded", err)
+	}
+	r1()
+	r1() // releasing twice gives back one slot, not two
+	r3, err := b.Slot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	short2, cancel2 := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancel2()
+	if _, err := b.Slot(short2); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a third build got in after a double release: err = %v", err)
+	}
+	r2()
+	r3()
+}
+
+// A server that has no build limits yet does not build, and says so.
+func TestBuilder_NoLimitsNoBuilds(t *testing.T) {
+	b, d, _ := newBuilder(ownersLimits)
+	ctx := context.Background()
+	if err := b.Ensure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	b.Set(nil, "edge-01")
+	_, err := b.Slot(ctx)
+	if err == nil || !strings.Contains(err.Error(), "edge-01 is not set up for builds yet") {
+		t.Fatalf("err = %v, want a message that edge-01 is not set up for builds yet", err)
+	}
+	if err := b.Ensure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if d.exists(agent.BuilderName) {
+		t.Fatal("the builder container is still there on a server that does not build")
+	}
+}
+
+func TestBuilder_RefusesWhenDiskNearlyFull(t *testing.T) {
+	limits := ownersLimits
+	limits.Slots = 1
+	b, _, _ := newBuilder(limits)
+	ctx := context.Background()
+	free, total := 14*gib/10, 320*gib
+	b.Disk = func() (int64, int64, error) { return free, total, nil }
+
+	want := "edge-01 has 1.4 GB free; builds need at least 2 GB. Clear the build cache from the server's page, or free space."
+	if err := b.FreeSpaceOK(); err == nil || err.Error() != want {
+		t.Fatalf("err = %v\nwant  %s", err, want)
+	}
+	// A build is refused before it starts, and does not keep its slot.
+	if _, err := b.Slot(ctx); err == nil || err.Error() != want {
+		t.Fatalf("Slot err = %v\nwant       %s", err, want)
+	}
+	free = 3 * gib
+	release, err := b.Slot(ctx)
+	if err != nil {
+		t.Fatalf("with 3 GB free: %v", err)
+	}
+	release()
+
+	// On a small disk the floor is 10% of it, not 2 GB.
+	free, total = 14*gib/10, 10*gib
+	if err := b.FreeSpaceOK(); err != nil {
+		t.Fatalf("1.4 GB free of 10 GB: %v, want fine (the floor is 1 GB)", err)
+	}
+	free = gib / 2
+	if err := b.FreeSpaceOK(); err == nil || !strings.Contains(err.Error(), "edge-01 has 0.5 GB free; builds need at least 1 GB.") {
+		t.Fatalf("0.5 GB free of 10 GB: err = %v", err)
+	}
+	// A disk that cannot be measured does not stop builds.
+	b.Disk = func() (int64, int64, error) { return 0, 0, errors.New("no such device") }
+	if err := b.FreeSpaceOK(); err != nil {
+		t.Fatalf("unreadable disk: %v, want no refusal", err)
+	}
+}
+
+func TestBuilder_OutOfMemoryMessageNamesTheSetting(t *testing.T) {
+	b, d, _ := newBuilder(ownersLimits)
+	ctx := context.Background()
+
+	// A build that fails for its own reasons keeps its own error.
+	r0, err := b.Slot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := errors.New("npm run build exited with code 1")
+	if got := b.Explain(ctx, own); got != own {
+		t.Fatalf("an ordinary failure became %v", got)
+	}
+	r0()
+
+	r1, err := b.Slot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r2, err := b.Slot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.setOOM() // Docker killed a process in the builder for memory
+	want := "The build ran out of memory (12 GB for builds on edge-01). Raise build memory in the server's settings, or build fewer images at once."
+	for i := range 2 {
+		got := b.Explain(ctx, errors.New("process did not complete successfully: exit code: 137"))
+		if got == nil || got.Error() != want {
+			t.Fatalf("build %d: err = %v\nwant %s", i+1, got, want)
+		}
+	}
+	if strings.Contains(want, "—") {
+		t.Fatal("the message has an em dash")
+	}
+	if b.Explain(ctx, nil) != nil {
+		t.Fatal("a build that worked got an error")
+	}
+
+	// The next build gets a fresh builder, once the failed ones are done.
+	next := make(chan struct{})
+	go func() {
+		defer close(next)
+		r, err := b.Slot(ctx)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		r()
+	}()
+	never(t, "the next build started in the builder that ran out of memory", next)
+	r1()
+	r2()
+	soon(t, "the next build", next)
+	if n := len(d.started()); n != 2 {
+		t.Fatalf("builder containers started = %d, want 2 (a fresh one after running out of memory)", n)
+	}
+	if got := b.Explain(ctx, own); got != own {
+		t.Fatalf("in the fresh builder an ordinary failure became %v", got)
+	}
+}
+
+func TestBuilder_ClearCacheWaitsForRunningBuilds(t *testing.T) {
+	b, d, k := newBuilder(ownersLimits)
+	ctx := context.Background()
+	release, err := b.Slot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var freed int64
+	cleared := make(chan struct{})
+	go func() {
+		defer close(cleared)
+		var err error
+		if freed, err = b.Clear(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
+	never(t, "the cache was cleared while a build ran", cleared)
+	if got := k.pruned(); len(got) != 0 {
+		t.Fatalf("clean-ups while a build ran = %v, want none", got)
+	}
+
+	// A build that arrives while the clean-up waits goes after it.
+	late := make(chan struct{})
+	go func() {
+		defer close(late)
+		r, err := b.Slot(ctx)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if got := k.pruned(); len(got) != 1 {
+			t.Errorf("the late build started before the clean-up: clean-ups = %v", got)
+		}
+		r()
+	}()
+	never(t, "a new build started ahead of the waiting clean-up", late)
+
+	release()
+	soon(t, "the clean-up", cleared)
+	soon(t, "the late build", late)
+	if freed != 31*gib {
+		t.Fatalf("freed = %d, want 31 GiB", freed)
+	}
+	if got := k.pruned(); len(got) != 1 || got[0] != 0 {
+		t.Fatalf("clean-ups = %v, want one of every age", got)
+	}
+	// Only the build cache goes: no image is removed and the builder stays.
+	d.mu.Lock()
+	removed, calls := slices.Clone(d.removed), slices.Clone(d.calls)
+	d.mu.Unlock()
+	if len(removed) != 0 || slices.Contains(calls, "remove "+agent.BuilderName) {
+		t.Fatalf("clearing the cache removed images %v or the builder (calls %v)", removed, calls)
+	}
+	if got := b.Used(ctx); got != 0 {
+		t.Fatalf("cache in use after clearing = %d, want 0", got)
+	}
+}
+
+func TestBuilder_ClearCacheJob(t *testing.T) {
+	b, d, k := newBuilder(ownersLimits)
+	rec := newReconciler(t, d.fakeDocker, t.TempDir())
+	rec.Builder = b
+	res := rec.RunJob(context.Background(), proto.Job{ID: "j1", Kind: proto.JobClearCache, Timeout: time.Minute})
+	if !res.OK || res.FreedBytes != 31*gib {
+		t.Fatalf("result = %+v, want OK with 31 GiB freed", res)
+	}
+	if got := k.pruned(); len(got) != 1 || got[0] != 0 {
+		t.Fatalf("clean-ups = %v, want one of every age", got)
+	}
+
+	// A helper that cannot build says so instead of failing oddly.
+	rec.Builder = nil
+	res = rec.RunJob(context.Background(), proto.Job{ID: "j2", Kind: proto.JobClearCache, Timeout: time.Minute})
+	if res.OK || !strings.Contains(res.Message, "not set up for builds") {
+		t.Fatalf("without a builder: %+v, want a plain refusal", res)
+	}
+}
+
+// Docker 27 and older: layers unused for 14 days go nightly at 04:00, once a
+// night, and never while a build runs.
+func TestBuilder_AgePruneNightlyOnOldDocker(t *testing.T) {
+	ctx := context.Background()
+	at := func(day, hour, minute int) time.Time { return time.Date(2026, 11, day, hour, minute, 0, 0, time.Local) }
+
+	b, _, k := newBuilder(ownersLimits)
+	if err := b.Ensure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	b.Tick(ctx, at(9, 4, 0))
+	time.Sleep(100 * time.Millisecond)
+	if got := k.pruned(); len(got) != 0 {
+		t.Fatalf("on a current Docker: clean-ups = %v, want none (the builder's own rules do it)", got)
+	}
+
+	b.OldDocker = true
+	b.Tick(ctx, at(9, 3, 59))
+	time.Sleep(100 * time.Millisecond)
+	if got := k.pruned(); len(got) != 0 {
+		t.Fatalf("at 03:59: clean-ups = %v, want none", got)
+	}
+	release, err := b.Slot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Tick(ctx, at(9, 4, 0))
+	b.Tick(ctx, at(9, 4, 0))
+	b.Tick(ctx, at(9, 4, 1))
+	time.Sleep(150 * time.Millisecond)
+	if got := k.pruned(); len(got) != 0 {
+		t.Fatalf("while a build runs: clean-ups = %v, want none", got)
+	}
+	release()
+	waitUntil(t, func() bool { return len(k.pruned()) == 1 })
+	b.Tick(ctx, at(9, 4, 30))
+	time.Sleep(100 * time.Millisecond)
+	if got := k.pruned(); len(got) != 1 || got[0] != 14*24*time.Hour {
+		t.Fatalf("clean-ups that night = %v, want one for layers unused for 14 days", got)
+	}
+	b.Tick(ctx, at(10, 4, 0))
+	waitUntil(t, func() bool { return len(k.pruned()) == 2 })
+}
+
+// The reconciler leaves the builder's container to the builder, tells it the
+// limits the control server sent, and reports the size of the build cache.
+func TestBuilder_ReconcilerLeavesItToTheBuilder(t *testing.T) {
+	b, d, _ := newBuilder(proto.BuildLimits{})
+	ctx := context.Background()
+	rec := newReconciler(t, d.fakeDocker, t.TempDir())
+	rec.Builder = b
+
+	want := desired(1, svc("web", "app:1", 1))
+	want.Builds = &ownersLimits
+	want.ServerName = "edge-07"
+	if err := rec.Apply(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, func() bool { return len(d.started()) == 1 })
+	if got := d.started()[0]; got.MemoryBytes != 12*gib {
+		t.Fatalf("builder memory = %d, want the 12 GiB the control server sent", got.MemoryBytes)
+	}
+	if err := rec.Heal(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !d.exists(agent.BuilderName) {
+		t.Fatal("healing removed the builder")
+	}
+	a := rec.Actual(ctx)
+	for _, s := range a.Services {
+		if s.ID == agent.BuilderName {
+			t.Fatalf("the builder is reported as a service: %+v", a.Services)
+		}
+	}
+	waitUntil(t, func() bool { return rec.Actual(ctx).CacheUsedBytes == 31*gib })
+
+	// Messages name the server the control server said this is.
+	b.Disk = func() (int64, int64, error) { return gib, 320 * gib, nil }
+	if err := b.FreeSpaceOK(); err == nil || !strings.HasPrefix(err.Error(), "edge-07 has 1 GB free") {
+		t.Fatalf("err = %v, want it to name edge-07", err)
+	}
+
+	// A server that stops building loses its builder container.
+	stop := desired(2, svc("web", "app:1", 1))
+	if err := rec.Apply(ctx, stop); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, func() bool { return !d.exists(agent.BuilderName) })
+}
+
+func TestBuilder_OldDockerFromVersion(t *testing.T) {
+	for version, want := range map[string]bool{
+		"27.5.1": true, "26.1.4": true, "20.10.24+dfsg1": true,
+		"28.0.0": false, "29.7.2": false, "29.0.0-rc.1": false,
+		"": true, "dev": true, // unknown: the extra nightly clean-up does no harm
+	} {
+		if got := agent.OldDocker(version); got != want {
+			t.Errorf("OldDocker(%q) = %v, want %v", version, got, want)
+		}
+	}
+}

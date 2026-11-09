@@ -64,6 +64,7 @@ type Reconciler struct {
 	Driver   Driver
 	StateDir string
 	Proxy    ProxyApplier // optional
+	Builder  *Builder     // optional: the builder container image builds run in
 	Now      func() time.Time
 	Logf     func(string, ...any)
 
@@ -261,6 +262,13 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 	d := r.desired
 	r.mu.Unlock()
 
+	if r.Builder != nil {
+		// The builder follows the limits in the background: replacing its
+		// container waits for running builds, and healing must not.
+		r.Builder.Set(d.Builds, d.ServerName)
+		r.Builder.Kick(ctx)
+	}
+
 	var errs []error
 	for _, n := range d.Networks {
 		if err := r.Driver.EnsureNetwork(ctx, n.Name, n.Labels); err != nil {
@@ -278,8 +286,8 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 	}
 	byService := map[string][]proto.ContainerState{}
 	for _, c := range all {
-		if isProxy(c.ServiceID) {
-			continue // the proxy looks after its own container
+		if isProxy(c.ServiceID) || c.ServiceID == BuilderName {
+			continue // the proxy and the builder look after their own containers
 		}
 		byService[c.ServiceID] = append(byService[c.ServiceID], c)
 	}
@@ -534,7 +542,7 @@ func (r *Reconciler) Actual(ctx context.Context) proto.Actual {
 	}
 	byService := map[string][]proto.ContainerState{}
 	for _, c := range all {
-		if isProxy(c.ServiceID) {
+		if isProxy(c.ServiceID) || c.ServiceID == BuilderName {
 			continue
 		}
 		if c.State == "running" {
@@ -550,6 +558,9 @@ func (r *Reconciler) Actual(ctx context.Context) proto.Actual {
 	}
 	if p, ok := r.Proxy.(ProxyReporter); ok {
 		a.ProxyOK, a.CaddyVersion, a.Certs = p.State(ctx)
+	}
+	if r.Builder != nil {
+		a.CacheUsedBytes = r.Builder.Used(ctx)
 	}
 	return a
 }
@@ -569,6 +580,9 @@ func (r *Reconciler) Loop(ctx context.Context, every time.Duration) {
 			lastHeal = now
 		}
 		r.RunDue(ctx)
+		if r.Builder != nil {
+			r.Builder.Tick(ctx, now)
+		}
 		if now.Sub(lastImages) >= time.Hour {
 			if !lastImages.IsZero() {
 				if err := r.CollectImages(ctx); err != nil && ctx.Err() == nil {

@@ -72,7 +72,12 @@ func newServerEnvWith(t *testing.T, healthy *healthyServer) *env {
 	}
 	e.deps.Servers = servers.NewStore(e.deps.Pool)
 	e.deps.Actions = actions.NewRegistry(e.deps.Pool) // NewRouter registers the workspace actions again
-	servers.RegisterActions(e.deps.Actions, servers.ActionDeps{Store: e.deps.Servers, CA: ca, PublicURL: e.deps.PublicURL, HelperPublicURL: "https://control.example.com:7443"})
+	servers.RegisterActions(e.deps.Actions, servers.ActionDeps{
+		Store: e.deps.Servers, CA: ca, PublicURL: e.deps.PublicURL, HelperPublicURL: "https://control.example.com:7443",
+		// Every helper is connected, and clearing a build cache frees 5 GiB.
+		Connected:       func(uuid.UUID) bool { return true },
+		ClearBuildCache: func(context.Context, uuid.UUID) (int64, error) { return 5 << 30, nil },
+	})
 	var hub deploys.Sender = fleet.NewHub(fleet.Deps{Pool: e.deps.Pool, Servers: e.deps.Servers})
 	if healthy != nil {
 		hub = healthy
@@ -288,5 +293,20 @@ func TestServerAPI_BuildLimits(t *testing.T) {
 	}
 	if code, out := e.do(dev, "DELETE", base+"/build-limits", nil); code != 403 {
 		t.Fatalf("developer reset = %d %v, want 403", code, out)
+	}
+
+	// What the helper last reported as its build cache is on the page, and
+	// an admin can clear it; the helper does that in the background.
+	if err := e.deps.Servers.SaveCacheUsed(context.Background(), id, 6<<30); err != nil {
+		t.Fatal(err)
+	}
+	if got := builds()["cacheUsedBytes"]; got != 6*gib {
+		t.Fatalf("cacheUsedBytes = %v, want 6 GiB", got)
+	}
+	if code, out := e.do(dev, "DELETE", base+"/build-cache", nil); code != 403 {
+		t.Fatalf("developer clear = %d %v, want 403", code, out)
+	}
+	if code, out := e.do(c, "DELETE", base+"/build-cache", nil); code != 202 || out["clearing"] != true {
+		t.Fatalf("clear = %d %v, want 202 and clearing", code, out)
 	}
 }

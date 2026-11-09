@@ -185,6 +185,12 @@ func envList(m map[string]string) []string {
 
 // create makes (but does not start) a container for s, with its files copied in.
 func (d *Driver) create(ctx context.Context, s proto.DesiredService, name string, cmd []string, extraLabels map[string]string, restart bool) (string, error) {
+	return d.createWith(ctx, s, name, cmd, extraLabels, restart, nil)
+}
+
+// createWith is create with a last word on the container's host settings,
+// for the builder: nothing a service's own spec says can set them.
+func (d *Driver) createWith(ctx context.Context, s proto.DesiredService, name string, cmd []string, extraLabels map[string]string, restart bool, tune func(*container.HostConfig)) (string, error) {
 	labels := managedLabels(s.Labels)
 	labels[LabelService] = s.ID
 	for k, v := range extraLabels {
@@ -227,6 +233,9 @@ func (d *Driver) create(ctx context.Context, s proto.DesiredService, name string
 	default:
 		hc.NetworkMode = container.NetworkMode(s.Network)
 		nc = &network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{s.Network: {Aliases: s.Aliases}}}
+	}
+	if tune != nil {
+		tune(hc)
 	}
 	res, err := d.c.ContainerCreate(ctx, client.ContainerCreateOptions{Name: name, Config: cfg, HostConfig: hc, NetworkingConfig: nc})
 	if err != nil {

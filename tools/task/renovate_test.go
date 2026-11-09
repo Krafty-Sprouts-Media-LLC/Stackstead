@@ -45,6 +45,7 @@ func TestRenovate_EveryPinIsFound(t *testing.T) {
 		"internal/agent/proxy.go":             "caddy",
 		"internal/install/install-control.sh": "caddy",
 		"internal/servers/docker.go":          "docker",
+		"internal/agent/builder.go":           "moby/buildkit",
 	}
 	found := map[string]bool{}
 	for _, m := range c.CustomManagers {

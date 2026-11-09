@@ -178,3 +178,21 @@ func (r *Registry) Execute(ctx context.Context, name string, c Call) (any, error
 	}
 	return res.Output, nil
 }
+
+// Followup is the Activity record for something an action started that
+// finished after the action committed, such as a job a helper ran: the same
+// action, actor and workspace as the action's own record.
+func Followup(action string, c Call, e activity.Entry) activity.Entry {
+	e.Action = action
+	e.ActorKind = string(c.Actor.Kind)
+	e.ActorLabel = c.Actor.Label
+	if c.Actor.UserID != uuid.Nil {
+		id := c.Actor.UserID
+		e.ActorID = &id
+	}
+	if e.WorkspaceID == nil && c.WorkspaceID != uuid.Nil {
+		ws := c.WorkspaceID
+		e.WorkspaceID = &ws
+	}
+	return e
+}

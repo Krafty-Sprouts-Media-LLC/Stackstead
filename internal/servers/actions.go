@@ -38,6 +38,14 @@ type ActionDeps struct {
 	HelperPublicURL string
 	// OnRemove is called after a removal is saved, to disconnect the helper.
 	OnRemove func(serverID uuid.UUID)
+	// Connected says whether a server's helper is connected now.
+	Connected func(serverID uuid.UUID) bool
+	// ClearBuildCache has a server's helper clear its build cache and says
+	// how many bytes that freed. It waits for running builds to finish.
+	ClearBuildCache func(ctx context.Context, serverID uuid.UUID) (freed int64, err error)
+	// OnBuildLimits is called after a server's build limits change, to send
+	// its helper the new ones.
+	OnBuildLimits func(serverID uuid.UUID)
 }
 
 // NewCode returns a random code like "K7QM-3XPA".
@@ -125,7 +133,8 @@ func RegisterActions(reg *actions.Registry, d ActionDeps) {
 		},
 	})
 
-	registerBuildActions(reg)
+	registerBuildActions(reg, d)
+	registerClearCache(reg, d)
 
 	reg.Register(actions.Definition{
 		Name: "server.remove", Risk: actions.RiskHigh, MinRole: tenancy.RoleOwner,

@@ -50,6 +50,8 @@ type Desired struct {
 	Services   []DesiredService `json:"services"`
 	Proxy      ProxyConfig      `json:"proxy"`
 	KeepImages []string         `json:"keepImages,omitempty"` // images kept for rollback
+	Builds     *BuildLimits     `json:"builds,omitempty"`     // what image builds may use; nil when this server does not build
+	ServerName string           `json:"serverName,omitempty"` // the server's name, for the helper's messages
 }
 
 // Network is a private Docker network, one per environment.
@@ -213,6 +215,8 @@ type Actual struct {
 	ProxyOK      bool            `json:"proxyOk"`
 	CaddyVersion string          `json:"caddyVersion,omitempty"`
 	Certs        []CertState     `json:"certs,omitempty"`
+	// CacheUsedBytes is the disk the build cache fills now.
+	CacheUsedBytes int64 `json:"cacheUsedBytes,omitempty"`
 }
 
 // ActualService lists one service's containers.
@@ -281,6 +285,7 @@ type JobResult struct {
 	Detail     string   `json:"detail,omitempty"`
 	Output     string   `json:"output,omitempty"`
 	Containers []string `json:"containers,omitempty"` // containers the step started
+	FreedBytes int64    `json:"freedBytes,omitempty"` // disk a clean-up gave back
 }
 
 // JobRun is one finished run of a scheduled job. Helper -> brain.

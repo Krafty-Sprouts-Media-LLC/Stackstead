@@ -1009,3 +1009,20 @@ func serviceNames(svcs []services.Service) string {
 func activityEntry(summary, kind string, id uuid.UUID) activity.Entry {
 	return activity.Entry{Summary: summary, TargetKind: kind, TargetID: id.String()}
 }
+
+// ClearBuildCache has a server's helper remove its build cache and returns
+// how many bytes that freed. The helper waits for running builds first.
+func (e *Engine) ClearBuildCache(ctx context.Context, serverID uuid.UUID) (int64, error) {
+	res, err := e.job(ctx, serverID, proto.Job{ID: uuid.NewString(), Kind: proto.JobClearCache, Timeout: clearCacheTimeout})
+	if err != nil {
+		return 0, err
+	}
+	if !res.OK {
+		return 0, errors.New(res.Message) // the helper's own sentence
+	}
+	return res.FreedBytes, nil
+}
+
+// clearCacheTimeout is how long a helper may take to clear its build cache,
+// most of it waiting for the builds that were running to finish.
+const clearCacheTimeout = time.Hour

@@ -41,6 +41,8 @@ type Server struct {
 	// SavedBuildLimits is the build limits someone chose for this server;
 	// nil means every limit follows the default for the server's size.
 	SavedBuildLimits *SavedBuildLimits
+	// BuildCacheBytes is how big its build cache was when its helper last said.
+	BuildCacheBytes int64
 }
 
 // Store reads and writes servers.
@@ -53,13 +55,13 @@ func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 
 const cols = `id, workspace_id, name, coalesce(hostname, ''), coalesce(os, ''), coalesce(os_version, ''), coalesce(arch, ''),
 	coalesce(agent_version, ''), coalesce(cpu_count, 0), coalesce(mem_total_bytes, 0), coalesce(disk_total_bytes, 0),
-	last_seen_at, created_at, removed_at, coalesce(cert_serial, ''), coalesce(docker_version, ''), coalesce(caddy_version, ''), build_limits`
+	last_seen_at, created_at, removed_at, coalesce(cert_serial, ''), coalesce(docker_version, ''), coalesce(caddy_version, ''), build_limits, build_cache_bytes`
 
 func scan(r pgx.Row) (Server, error) {
 	var s Server
 	var limits []byte
 	err := r.Scan(&s.ID, &s.WorkspaceID, &s.Name, &s.Hostname, &s.OS, &s.OSVersion, &s.Arch, &s.AgentVersion,
-		&s.CPUCount, &s.MemTotalBytes, &s.DiskTotalBytes, &s.LastSeenAt, &s.CreatedAt, &s.RemovedAt, &s.CertSerial, &s.DockerVersion, &s.CaddyVersion, &limits)
+		&s.CPUCount, &s.MemTotalBytes, &s.DiskTotalBytes, &s.LastSeenAt, &s.CreatedAt, &s.RemovedAt, &s.CertSerial, &s.DockerVersion, &s.CaddyVersion, &limits, &s.BuildCacheBytes)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Server{}, ErrNotFound
 	}
@@ -122,4 +124,11 @@ func (st *Store) Touch(ctx context.Context, id uuid.UUID, now time.Time) (bool, 
 		return false, err
 	}
 	return tag.RowsAffected() == 1, nil
+}
+
+// SaveCacheUsed records how big a server's build cache is, as its helper last
+// reported it.
+func (st *Store) SaveCacheUsed(ctx context.Context, id uuid.UUID, bytes int64) error {
+	_, err := st.pool.Exec(ctx, `update servers set build_cache_bytes = $2 where id = $1 and build_cache_bytes <> $2`, id, max(bytes, 0))
+	return err
 }

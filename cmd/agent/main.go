@@ -137,6 +137,9 @@ func apps(ctx context.Context, state string, logger *log.Logger) (*agent.Reconci
 		proxy := &agent.Proxy{Driver: d, Resolve: d.Resolve}
 		proxy.Names = nameTable(ctx, logger)
 		rec.Proxy = proxy
+		// Builds wait for the control server's limits; until they arrive the
+		// builder refuses, and it starts its container when they do.
+		rec.Builder = &agent.Builder{Driver: d, Logf: logger.Printf, OldDocker: agent.OldDocker(version)}
 	}
 	if err != nil {
 		logger.Printf("Could not load what this server should run: %v", err)

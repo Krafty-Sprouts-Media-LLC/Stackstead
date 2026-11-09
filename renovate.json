@@ -27,6 +27,12 @@
 			"matchDepNames": ["docker"],
 			"groupName": "Docker Engine current release",
 			"minimumReleaseAge": "3 days"
+		},
+		{
+			"description": "The builder's BuildKit: every server runs it with privileges, so a new version waits 7 days.",
+			"matchDepNames": ["moby/buildkit"],
+			"groupName": "BuildKit",
+			"minimumReleaseAge": "7 days"
 		}
 	],
 	"customManagers": [
@@ -55,6 +61,14 @@
 			"managerFilePatterns": ["/^internal/servers/docker\\.go$/"],
 			"matchStrings": ["DockerCurrent\\s*=\\s*\"(?<currentValue>[0-9][0-9.]*)\""],
 			"depNameTemplate": "docker",
+			"datasourceTemplate": "docker"
+		},
+		{
+			"customType": "regex",
+			"description": "The BuildKit image every server's builder container runs.",
+			"managerFilePatterns": ["/^internal/agent/builder\\.go$/"],
+			"matchStrings": ["BuildkitImage\\s*=\\s*\"moby/buildkit:(?<currentValue>v[0-9][0-9.]*)\""],
+			"depNameTemplate": "moby/buildkit",
 			"datasourceTemplate": "docker"
 		}
 	]

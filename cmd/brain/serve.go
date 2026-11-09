@@ -181,6 +181,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			if a.CaddyVersion != "" {
 				_, _ = pool.Exec(ctx, `update servers set caddy_version = $2 where id = $1 and caddy_version is distinct from $2`, id, a.CaddyVersion)
 			}
+			_ = srvStore.SaveCacheUsed(ctx, id, a.CacheUsedBytes)
 		},
 		OnMessage: func(ctx context.Context, id uuid.UUID, env proto.Envelope) {
 			tunnels.Handle(ctx, id, env)
@@ -225,6 +226,14 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	servers.RegisterActions(reg, servers.ActionDeps{
 		Store: srvStore, CA: ca, PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL,
 		HelperPublicURL: cfg.HelperPublicURL, OnRemove: hub.Disconnect,
+		Connected: hub.Connected, ClearBuildCache: engine.ClearBuildCache,
+		// New limits reach the helper with its next desired state, which
+		// recreates its builder once no build runs.
+		OnBuildLimits: func(id uuid.UUID) {
+			if err := engine.PushDesired(ctx, id, nil); err != nil {
+				logf("could not send new build limits to server %s: %v", id, err)
+			}
+		},
 	})
 	control.RegisterActions(reg, control.Deps{
 		Address: address, Resolver: net.DefaultResolver, OurIPs: ourIPs(cfg, address), Obtain: obtain,
