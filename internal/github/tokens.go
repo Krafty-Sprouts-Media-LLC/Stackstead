@@ -56,3 +56,11 @@ func (a *App) Token(ctx context.Context, installationID int64) (string, error) {
 	a.mu.Unlock()
 	return tok, nil
 }
+
+// forget drops the kept token for installationID, so the next ask makes a
+// new one. GitHub refusing a token means it is no longer good.
+func (a *App) forget(installationID int64) {
+	a.mu.Lock()
+	delete(a.tokens, installationID)
+	a.mu.Unlock()
+}

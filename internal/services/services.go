@@ -40,6 +40,12 @@ type Service struct {
 	LiveTag       string
 	Status        string
 	CreatedAt     time.Time
+	// Source is where the next deploy's image comes from: both sources,
+	// and which one is active.
+	Source Source
+	// SourceAccessLostAt is set while GitHub no longer lets the app read
+	// the Git source's repository.
+	SourceAccessLostAt *time.Time
 }
 
 // Group is services that deploy together, at one version.
@@ -56,13 +62,13 @@ type Group struct {
 	CreatedAt      time.Time
 }
 
-const cols = `s.id, s.workspace_id, s.environment_id, e.project_id, s.kind, s.name, s.group_id, s.image, s.tag, s.settings, s.live_settings, s.status, s.created_at, coalesce(s.live_image, ''), coalesce(s.live_tag, '')`
+const cols = `s.id, s.workspace_id, s.environment_id, e.project_id, s.kind, s.name, s.group_id, s.image, s.tag, s.settings, s.live_settings, s.status, s.created_at, coalesce(s.live_image, ''), coalesce(s.live_tag, ''), s.source, s.source_access_lost_at`
 
 func scan(r pgx.Row) (Service, error) {
 	var s Service
 	var settings []byte
-	var live []byte
-	err := r.Scan(&s.ID, &s.WorkspaceID, &s.EnvironmentID, &s.ProjectID, &s.Kind, &s.Name, &s.GroupID, &s.Image, &s.Tag, &settings, &live, &s.Status, &s.CreatedAt, &s.LiveImage, &s.LiveTag)
+	var live, source []byte
+	err := r.Scan(&s.ID, &s.WorkspaceID, &s.EnvironmentID, &s.ProjectID, &s.Kind, &s.Name, &s.GroupID, &s.Image, &s.Tag, &settings, &live, &s.Status, &s.CreatedAt, &s.LiveImage, &s.LiveTag, &source, &s.SourceAccessLostAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Service{}, projects.ErrNotFound
 	}
@@ -80,6 +86,10 @@ func scan(r pgx.Row) (Service, error) {
 		}
 		s.LiveSettings = &ls
 	}
+	if err := json.Unmarshal(source, &s.Source); err != nil {
+		return Service{}, err
+	}
+	s.Source = s.Source.filled(s.Image, s.Tag)
 	return s, nil
 }
 

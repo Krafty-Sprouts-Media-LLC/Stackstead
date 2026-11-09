@@ -196,6 +196,31 @@ func TestDeploy_HealthFailsOldKeepsServing(t *testing.T) {
 	}
 }
 
+// A deployment says where its image came from: a registry, or a build of a
+// commit. Rollback and history read it back.
+func TestDeploy_RecordsItsSource(t *testing.T) {
+	f := setup(t)
+	e, _ := newEngine(t, f)
+	ctx := context.Background()
+	d := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v3", Trigger: deploys.TriggerDashboard})
+	if d.Source != services.SourceRegistry || d.CommitSHA != "" {
+		t.Fatalf("an image deploy recorded source %q, commit %q; want registry and no commit", d.Source, d.CommitSHA)
+	}
+	const sha = "4f1c2a9d0b6e8a7c5d3f1b2a4c6e8d0f1a3b5c7d"
+	id, err := deploys.Create(ctx, f.pool, deploys.Deployment{WorkspaceID: f.ws, EnvironmentID: f.env, ServiceID: &f.web, ServiceIDs: []uuid.UUID{f.web},
+		Trigger: deploys.TriggerDashboard, Tag: "4f1c2a9", StartedBy: "push", Source: services.SourceGit, CommitSHA: sha})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := deploys.Get(ctx, f.pool, f.ws, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Source != services.SourceGit || got.CommitSHA != sha {
+		t.Fatalf("a build recorded source %q, commit %q; want git and %s", got.Source, got.CommitSHA, sha)
+	}
+}
+
 func TestDeploy_GroupMovesAllToSameTag(t *testing.T) {
 	f := setup(t)
 	e, _ := newEngine(t, f)

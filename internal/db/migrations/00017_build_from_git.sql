@@ -1,0 +1,23 @@
+-- Phase 3: building from Git. A service keeps both of its sources (an
+-- image from a registry, and a repository to build) with one of them
+-- active; an environment follows one branch; a deployment records which
+-- source it came from and, when built from Git, the commit.
+
+-- +goose Up
+-- The registry source stays in image and tag; source holds which one is
+-- active and the Git source's settings.
+alter table services add column source jsonb not null default '{"active":"registry"}';
+-- Set when GitHub says the app can no longer read the service's repository.
+alter table services add column source_access_lost_at timestamptz;
+
+alter table environments add column git_branch text not null default 'main';
+
+alter table deployments add column source text not null default 'registry' check (source in ('registry', 'git'));
+alter table deployments add column commit_sha text;
+
+-- +goose Down
+alter table deployments drop column commit_sha;
+alter table deployments drop column source;
+alter table environments drop column git_branch;
+alter table services drop column source_access_lost_at;
+alter table services drop column source;

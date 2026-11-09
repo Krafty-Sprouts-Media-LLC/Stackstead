@@ -4,6 +4,7 @@
 package api_test
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -193,5 +194,49 @@ func TestDeployToken_FollowsItsCreatorsProjects(t *testing.T) {
 	code, out := e.ci(t, tok, "/api/v1/deploy", `{"tag":"v2"}`)
 	if code != 401 || !strings.Contains(errMessage(out), "no longer deploy") {
 		t.Fatalf("after the limit = %d %v, want 401", code, out)
+	}
+}
+
+// A service that builds from Git deploys on push, so a CI deploy call for
+// it, or for a deploy group it is in, is refused (design 8).
+func TestCI_GitBuiltServiceRefusedWith409(t *testing.T) {
+	e := newHealthyEnv(t)
+	owner, ws := e.admin()
+	_, _, svc, g := e.project(t, owner, ws)
+	_, tok := e.deployToken(t, owner, ws, svc)
+	_, gtok := e.deployToken(t, owner, ws, g)
+	git := func(active string) {
+		t.Helper()
+		if _, err := e.deps.Pool.Exec(context.Background(), `update services set source = jsonb_build_object('active', $2::text, 'git',
+			jsonb_build_object('installationId', 42, 'repoId', 7, 'fullName', 'harbourpine/booking')) where id = $1`, svc, active); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("git")
+	const want = "web builds from Git, so it deploys on push. Remove the Stackstead deploy step from your workflow, or switch the service back to an image from a registry."
+	code, out := e.ci(t, tok, "/api/v1/deploy", `{"tag":"1.27.3"}`)
+	if er, _ := out["error"].(map[string]any); code != 409 || er["code"] != "builds_from_git" || er["message"] != want {
+		t.Fatalf("deploy = %d %v", code, out)
+	}
+	// The webhook form is the same call.
+	if code, out := e.ci(t, "", "/hooks/deploy/"+svc+"?t="+tok, `{"tag":"1.27.3"}`); code != 409 {
+		t.Fatalf("webhook = %d %v", code, out)
+	}
+	// A deploy group with a Git-built service in it is refused the same way.
+	if code, out := e.do(owner, "PUT", "/api/v1/workspaces/"+ws+"/services/"+svc+"/group", map[string]any{"groupId": g}); code != 200 {
+		t.Fatalf("set group = %d %v", code, out)
+	}
+	if code, out := e.ci(t, gtok, "/api/v1/deploy", `{"tag":"1.27.3"}`); code != 409 || errMessage(out) != want {
+		t.Fatalf("group deploy = %d %v", code, out)
+	}
+	var n int
+	_ = e.deps.Pool.QueryRow(context.Background(), `select count(*) from deployments`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("%d deployments were started", n)
+	}
+	// The Git source being saved but not active refuses nothing.
+	git("registry")
+	if code, out := e.ci(t, gtok, "/api/v1/deploy?wait=false", `{"tag":"1.27.3"}`); code != 202 {
+		t.Fatalf("with the registry source active = %d %v", code, out)
 	}
 }

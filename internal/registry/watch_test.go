@@ -183,3 +183,27 @@ func TestImageCheck_ProblemsForMissingAndWrongPlatform(t *testing.T) {
 		t.Fatalf("missing tag = %+v", probs)
 	}
 }
+
+// A service that builds from Git deploys on push. A new image in the
+// registry must not deploy it, or its group, behind that (design 8).
+func TestWatch_SkipsGitBuiltServices(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	push(t, f.host+"/org/app:v2.4.0", "linux/amd64")
+	f.must(t, admin, "group.set_watch", map[string]any{"groupId": f.group, "pattern": "v2.*"})
+	if _, err := f.pool.Exec(ctx, `update services set source = '{"active":"git","git":{"installationId":42,"repoId":7,"fullName":"harbourpine/booking"}}' where id = $1`, f.web); err != nil {
+		t.Fatal(err)
+	}
+	f.watcher().CheckGroup(ctx, f.group)
+	if e := f.lastTrigger(t); len(f.deployed) != 0 || e.Outcome != deploys.OutcomeIgnored || e.Reason != "ignored: web builds from Git, so it deploys on push and new images are not deployed" {
+		t.Fatalf("deployed %v, trigger %+v", f.deployed, e)
+	}
+	// Back on its registry image, the watch deploys again.
+	if _, err := f.pool.Exec(ctx, `update services set source = jsonb_set(source, '{active}', '"registry"') where id = $1`, f.web); err != nil {
+		t.Fatal(err)
+	}
+	f.watcher().CheckGroup(ctx, f.group)
+	if len(f.deployed) != 1 || f.deployed[0].Tag != "v2.4.0" {
+		t.Fatalf("after switching back, deployed = %+v", f.deployed)
+	}
+}

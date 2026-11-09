@@ -287,9 +287,56 @@ func (c *Client) Compare(ctx context.Context, tok, repo, base, head string) (Com
 	return out, err
 }
 
-// Contents reports whether path exists at ref (installation token).
+// escapeSegments escapes each part of a path or branch name and keeps its slashes.
+func escapeSegments(p string) string {
+	parts := strings.Split(p, "/")
+	for i, s := range parts {
+		parts[i] = url.PathEscape(s)
+	}
+	return strings.Join(parts, "/")
+}
+
+// Contents reports whether path is a file at ref (installation token). A
+// folder or a submodule is not a file; an empty ref is the default branch.
+// A path that would leave the repository is not asked about.
 func (c *Client) Contents(ctx context.Context, tok, repo, ref, path string) (bool, error) {
-	err := c.do(ctx, http.MethodGet, repoPath(repo)+"/contents/"+strings.TrimLeft(path, "/")+"?ref="+url.QueryEscape(ref), token(tok), nil, nil)
+	path = strings.Trim(path, "/")
+	for _, seg := range strings.Split(path, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return false, nil
+		}
+	}
+	q := ""
+	if ref != "" {
+		q = "?ref=" + url.QueryEscape(ref)
+	}
+	var raw json.RawMessage
+	err := c.do(ctx, http.MethodGet, repoPath(repo)+"/contents/"+escapeSegments(path)+q, token(tok), nil, &raw)
+	if IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var entry struct {
+		Type string `json:"type"`
+	}
+	// A folder answers with a list, which does not decode into an entry.
+	return json.Unmarshal(raw, &entry) == nil && entry.Type == "file", nil
+}
+
+// Branch reports whether repo has the branch (installation token).
+func (c *Client) Branch(ctx context.Context, tok, repo, branch string) (bool, error) {
+	err := c.do(ctx, http.MethodGet, repoPath(repo)+"/branches/"+escapeSegments(branch), token(tok), nil, nil)
+	if IsNotFound(err) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// Readable reports whether the token can read repo at all (installation token).
+func (c *Client) Readable(ctx context.Context, tok, repo string) (bool, error) {
+	err := c.do(ctx, http.MethodGet, repoPath(repo), token(tok), nil, nil)
 	if IsNotFound(err) {
 		return false, nil
 	}

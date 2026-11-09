@@ -1,0 +1,99 @@
+// Access is how the rest of Stackstead asks GitHub something as an
+// installation, without holding the app's key or its tokens: it loads the
+// connected app once, keeps it (and so its installation tokens) between
+// questions, and loads it again only when another app has been connected.
+package github
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"sync"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
+)
+
+// Access is the connected app's access to GitHub. It is a TokenSource, and
+// it answers the questions a service's Git source asks (services.Repos).
+type Access struct {
+	Pool db.Querier
+	Box  *secrets.Box
+	// Client talks to GitHub; nil uses the app's own base address.
+	Client *Client
+
+	mu  sync.Mutex
+	app *App
+}
+
+// App returns the connected app, loaded once and kept while it is the one
+// stored. ErrNoApp when GitHub has not been connected.
+func (a *Access) App(ctx context.Context) (*App, error) {
+	var id uuid.UUID
+	err := a.Pool.QueryRow(ctx, `select id from github_apps`).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNoApp
+	}
+	if err != nil {
+		return nil, err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.app != nil && a.app.ID == id {
+		return a.app, nil
+	}
+	app, err := LoadApp(ctx, a.Pool, a.Box, a.Client)
+	if err != nil {
+		return nil, err
+	}
+	a.app = app
+	return app, nil
+}
+
+// Token is an installation token for installationID, made or reused.
+// ErrAccessRemoved when GitHub no longer knows the installation.
+func (a *Access) Token(ctx context.Context, installationID int64) (string, error) {
+	app, err := a.App(ctx)
+	if err != nil {
+		return "", err
+	}
+	tok, err := app.Token(ctx, installationID)
+	if accessGone(err) {
+		return "", fmt.Errorf("%w: %v", ErrAccessRemoved, err)
+	}
+	return tok, err
+}
+
+// Exists reports whether path is a file at ref in repo. An empty path asks
+// whether the branch ref exists; an empty ref and path ask whether the
+// repository can be read at all. Something that is not there is false with
+// no error; GitHub refusing the app is ErrAccessRemoved.
+func (a *Access) Exists(ctx context.Context, installationID int64, repo, ref, path string) (bool, error) {
+	app, err := a.App(ctx)
+	if err != nil {
+		return false, err
+	}
+	tok, err := a.Token(ctx, installationID)
+	if err != nil {
+		return false, err
+	}
+	var ok bool
+	switch {
+	case path != "":
+		ok, err = app.Client.Contents(ctx, tok, repo, ref, path)
+	case ref != "":
+		ok, err = app.Client.Branch(ctx, tok, repo, ref)
+	default:
+		ok, err = app.Client.Readable(ctx, tok, repo)
+	}
+	var e *Error
+	if errors.As(err, &e) && e.Status == http.StatusUnauthorized {
+		app.forget(installationID)
+		return false, fmt.Errorf("%w: %v", ErrAccessRemoved, err)
+	}
+	return ok, err
+}

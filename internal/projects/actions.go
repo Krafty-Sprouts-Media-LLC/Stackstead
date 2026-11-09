@@ -19,6 +19,29 @@ import (
 // envName: environment names appear in addresses (booking-api-staging.<ip>.sslip.io).
 var envName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,29}$`)
 
+// branchName returns s as a Git branch name: "refs/heads/" is dropped, and a
+// name Git itself would refuse (git check-ref-format) is refused here, so an
+// environment never follows a branch that cannot exist.
+func branchName(s string) (string, error) {
+	b := strings.TrimPrefix(strings.TrimSpace(s), "refs/heads/")
+	bad := actions.Invalid("Give the branch by its name, for example main or release/2026.")
+	if b == "" || len(b) > 255 || b == "@" || strings.HasPrefix(b, "refs/") || strings.HasPrefix(b, "-") ||
+		strings.HasSuffix(b, ".") || strings.Contains(b, "..") || strings.Contains(b, "@{") {
+		return "", bad
+	}
+	for _, r := range b {
+		if r <= 0x20 || r == 0x7f || strings.ContainsRune(`~^:?*[\`, r) {
+			return "", bad
+		}
+	}
+	for _, part := range strings.Split(b, "/") {
+		if part == "" || strings.HasPrefix(part, ".") || strings.HasSuffix(part, ".lock") {
+			return "", bad
+		}
+	}
+	return b, nil
+}
+
 func projectName(s string) (string, error) {
 	name := strings.TrimSpace(s)
 	switch {
@@ -136,6 +159,38 @@ func RegisterActions(reg *actions.Registry) {
 	reg.Register(actions.Definition{
 		Name: "environment.create", Risk: actions.RiskLow, MinRole: tenancy.RoleAdmin,
 		Run: CreateEnvironment,
+	})
+
+	reg.Register(actions.Definition{
+		Name: "environment.set_branch", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				EnvironmentID uuid.UUID
+				Branch        string
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			env, err := GetEnvironment(ctx, tx, c.Actor, c.WorkspaceID, in.EnvironmentID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			p, err := Get(ctx, tx, c.Actor, c.WorkspaceID, env.ProjectID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			branch, err := branchName(in.Branch)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if _, err := tx.Exec(ctx, `update environments set git_branch = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, env.ID, branch); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{
+				Output:   map[string]any{"ok": true, "branch": branch},
+				Activity: activity.Entry{Summary: "Environment " + env.Name + " of " + p.Name + " now follows the branch " + branch, TargetKind: "environment", TargetID: env.ID.String()},
+			}, nil
+		},
 	})
 
 	reg.Register(actions.Definition{

@@ -151,10 +151,14 @@ func NewRouter(d Deps) *http.ServeMux {
 		s.mountIntegrations(h)
 		s.mountCompose(h)
 		github.RegisterActions(d.Actions, d.Box, github.Options{BaseURL: d.GitHubURL, Client: d.GitHubClient, PublicURL: s.publicURL})
+		// A service's Git source asks GitHub as the installation, through
+		// one Access so installation tokens are reused between questions.
+		services.RegisterSourceActions(d.Actions, &github.Access{Pool: d.Pool, Box: d.Box, Client: d.GitHubClient})
 		s.mountGitHub(h)
 		// GitHub's deliveries carry no session and are let in by their
 		// signature alone, so this address is not behind jsonOnly.
-		mux.Handle("POST /hooks/github", &github.Webhook{Pool: d.Pool, Box: d.Box, Client: d.GitHubClient, Handler: d.GitHubHandler, Logf: d.Logf})
+		mux.Handle("POST /hooks/github", &github.Webhook{Pool: d.Pool, Box: d.Box, Client: d.GitHubClient, Handler: d.GitHubHandler,
+			AccessLost: services.SourceAccessLost, AccessRestored: services.SourceAccessRestored, Logf: d.Logf})
 	}
 	if d.Engine != nil {
 		domains.RegisterActions(d.Actions, &domains.Deps{Box: d.Box, Certs: d.Certs, Push: func(ctx context.Context, server uuid.UUID) {

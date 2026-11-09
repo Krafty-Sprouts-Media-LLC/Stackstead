@@ -120,12 +120,24 @@ func (s *server) ciDeploy(w http.ResponseWriter, r *http.Request, raw string, pa
 		}
 	}
 	in := map[string]any{"tag": body.Tag, "source": r.Header.Get("X-Stackstead-CI-Run")}
+	var targets []services.Service
 	if _, err := services.GetGroup(ctx, s.Pool, actor, t.WorkspaceID, target); err == nil {
 		in["groupId"] = target
-	} else if _, err := services.Get(ctx, s.Pool, actor, t.WorkspaceID, target); err == nil {
+		if targets, err = services.InGroup(ctx, s.Pool, t.WorkspaceID, target); err != nil {
+			WriteError(w, err, s.Logf)
+			return
+		}
+	} else if svc, err := services.Get(ctx, s.Pool, actor, t.WorkspaceID, target); err == nil {
 		in["serviceId"] = target
+		targets = []services.Service{svc}
 	} else {
 		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	// A service that builds from Git deploys on push; a tag from CI has
+	// nothing to say about it. One such service refuses its whole group.
+	if git := services.GitActive(targets); len(git) > 0 {
+		WriteError(w, &Error{Status: http.StatusConflict, Code: "builds_from_git", Message: git[0] + " builds from Git, so it deploys on push. Remove the Stackstead deploy step from your workflow, or switch the service back to an image from a registry."}, s.Logf)
 		return
 	}
 	out, err := s.Actions.Execute(ctx, "deploy.request", actions.Call{Actor: actor, WorkspaceID: t.WorkspaceID, Input: mustJSON(in)})

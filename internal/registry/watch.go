@@ -178,6 +178,17 @@ func (w *Watcher) CheckGroup(ctx context.Context, groupID uuid.UUID) {
 			w.Logf("registry watch: could not write the trigger log: %v", err)
 		}
 	}
+	// A service that builds from Git deploys on push, so new images are not
+	// for it; a group deploys as one, so one such service holds the group.
+	members, err := services.InGroup(ctx, w.Pool, g.WorkspaceID, g.ID)
+	if err != nil {
+		log(deploys.OutcomeFailed, "registry check failed: could not read the group's services", nil)
+		return
+	}
+	if git := services.GitActive(members); len(git) > 0 {
+		log(deploys.OutcomeIgnored, "ignored: "+git[0]+" builds from Git, so it deploys on push and new images are not deployed", nil)
+		return
+	}
 	auth, err := AuthFor(ctx, w.Pool, w.Box, g.WorkspaceID, g.ImageRepo)
 	if err != nil {
 		log(deploys.OutcomeFailed, "registry check failed: could not read the registry login", nil)

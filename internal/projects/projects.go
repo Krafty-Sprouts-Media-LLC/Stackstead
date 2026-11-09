@@ -38,6 +38,8 @@ type Environment struct {
 	Name        string
 	ServerID    uuid.UUID
 	CreatedAt   time.Time
+	// GitBranch is the branch this environment's Git-built services follow.
+	GitBranch string
 }
 
 // Visible returns the projects a person may see: all of them (all is true),
@@ -104,11 +106,11 @@ func List(ctx context.Context, q db.Querier, a actions.Actor, wsID uuid.UUID) ([
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Project, error) { return scanProject(r) })
 }
 
-const envCols = `id, workspace_id, project_id, name, server_id, created_at`
+const envCols = `id, workspace_id, project_id, name, server_id, created_at, git_branch`
 
 func scanEnv(r pgx.Row) (Environment, error) {
 	var e Environment
-	err := r.Scan(&e.ID, &e.WorkspaceID, &e.ProjectID, &e.Name, &e.ServerID, &e.CreatedAt)
+	err := r.Scan(&e.ID, &e.WorkspaceID, &e.ProjectID, &e.Name, &e.ServerID, &e.CreatedAt, &e.GitBranch)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Environment{}, ErrNotFound
 	}

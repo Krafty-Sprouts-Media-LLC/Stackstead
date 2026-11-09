@@ -17,6 +17,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -70,6 +71,11 @@ type Deployment struct {
 	CreatedAt     time.Time
 	StartedAt     *time.Time
 	FinishedAt    *time.Time
+	// Source is where the deployed image came from: services.SourceRegistry
+	// or services.SourceGit. Empty is saved as the registry.
+	Source string
+	// CommitSHA is the commit a deployment from Git built; empty otherwise.
+	CommitSHA string
 }
 
 // Create records a new (queued) deployment.
@@ -78,19 +84,22 @@ func Create(ctx context.Context, q db.Querier, d Deployment) (uuid.UUID, error) 
 	if d.ServiceIDs == nil {
 		d.ServiceIDs = []uuid.UUID{}
 	}
-	_, err := q.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, group_id, service_id, service_ids, trigger, tag, snapshot, started_by)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-		id, d.WorkspaceID, d.EnvironmentID, d.GroupID, d.ServiceID, d.ServiceIDs, d.Trigger, d.Tag, d.Snapshot, d.StartedBy)
+	if d.Source == "" {
+		d.Source = services.SourceRegistry
+	}
+	_, err := q.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, group_id, service_id, service_ids, trigger, tag, snapshot, started_by, source, commit_sha)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, nullif($12, ''))`,
+		id, d.WorkspaceID, d.EnvironmentID, d.GroupID, d.ServiceID, d.ServiceIDs, d.Trigger, d.Tag, d.Snapshot, d.StartedBy, d.Source, d.CommitSHA)
 	return id, err
 }
 
 const depCols = `id, workspace_id, environment_id, group_id, service_id, service_ids, trigger, tag, status, coalesce(failed_step, ''), coalesce(reason, ''),
-	snapshot, log, started_by, created_at, started_at, finished_at`
+	snapshot, log, started_by, created_at, started_at, finished_at, source, coalesce(commit_sha, '')`
 
 func scanDep(r pgx.Row) (Deployment, error) {
 	var d Deployment
 	err := r.Scan(&d.ID, &d.WorkspaceID, &d.EnvironmentID, &d.GroupID, &d.ServiceID, &d.ServiceIDs, &d.Trigger, &d.Tag, &d.Status, &d.FailedStep, &d.Reason,
-		&d.Snapshot, &d.Log, &d.StartedBy, &d.CreatedAt, &d.StartedAt, &d.FinishedAt)
+		&d.Snapshot, &d.Log, &d.StartedBy, &d.CreatedAt, &d.StartedAt, &d.FinishedAt, &d.Source, &d.CommitSHA)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Deployment{}, projects.ErrNotFound
 	}
