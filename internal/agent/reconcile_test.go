@@ -322,7 +322,7 @@ func TestReconcile_LeavesHeldServiceAlone(t *testing.T) {
 	_ = r.Apply(ctx, desired(1, v1))
 	// A deploy started a copy of the next version before the switch.
 	v2 := svc("aaaaaaaa-0000", "web:v2", 1)
-	r.Hold(v1.ID, time.Minute)
+	r.Hold(v2, time.Minute)
 	if _, err := f.Start(ctx, v2, proto.ContainerName(v2, 1)); err != nil {
 		t.Fatal(err)
 	}

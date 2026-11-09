@@ -80,7 +80,7 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 // startCopies starts the new version's copies next to the old ones (or,
 // for one-copy services, after stopping the old one).
 func (r *Reconciler) startCopies(ctx context.Context, s proto.DesiredService) ([]string, error) {
-	r.Hold(s.ID, DeployHold)
+	r.Hold(s, DeployHold)
 	if s.Network != "" && s.Network != "host" {
 		if err := r.Driver.EnsureNetwork(ctx, s.Network, s.Labels); err != nil {
 			return nil, err

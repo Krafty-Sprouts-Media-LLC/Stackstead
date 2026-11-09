@@ -145,3 +145,30 @@ func TestJobs_StopWaitsForTheSwitch(t *testing.T) {
 		t.Fatalf("copies = %v", got)
 	}
 }
+
+// A push that does not switch the service (another service's deploy, a new
+// domain, a resend) keeps the deploy's hold, so the new copies being checked
+// stay. Only the switch to the held version ends the hold (#132).
+func TestJobs_UnrelatedPushKeepsTheDeploysCopies(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	ctx := context.Background()
+	v1 := svc("aaaaaaaa-0000", "web:v1", 1)
+	other := svc("bbbbbbbb-0000", "api:v1", 1)
+	_ = r.Apply(ctx, desired(1, v1, other))
+	v2 := svc("aaaaaaaa-0000", "web:v2", 1)
+	if res := r.RunJob(ctx, job(proto.JobStart, v2)); !res.OK {
+		t.Fatalf("start = %+v", res)
+	}
+	// Something else changes while v2 is health-checked: web is still v1.
+	other2 := svc("bbbbbbbb-0000", "api:v2", 1)
+	_ = r.Apply(ctx, desired(2, v1, other2))
+	if got := f.names(v1.ID); !slices.Contains(got, proto.ContainerName(v2, 1)) {
+		t.Fatalf("an unrelated push removed the deploy's new copy: %v", got)
+	}
+	// The switch ends the hold, and the old version retires.
+	_ = r.Apply(ctx, desired(3, v2, other2))
+	if got := f.names(v1.ID); !slices.Equal(got, []string{proto.ContainerName(v2, 1)}) {
+		t.Fatalf("after the switch, copies = %v", got)
+	}
+}

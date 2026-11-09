@@ -73,7 +73,7 @@ type Reconciler struct {
 	desired   proto.Desired
 	applied   int64                // the desired revision last applied in full (proxy included)
 	appliedCh chan struct{}        // closed, and replaced, each time a revision is applied
-	holds     map[string]time.Time // service id -> hold ends
+	holds     map[string]hold      // service id -> the deploy that holds it
 	images    map[string]bool      // every image a desired version used
 	runs      []proto.JobRun       // scheduled runs not yet reported
 	running   map[string]bool      // scheduled jobs running now
@@ -85,7 +85,7 @@ type Reconciler struct {
 func NewReconciler(d Driver, stateDir string) (*Reconciler, error) {
 	r := &Reconciler{
 		Driver: d, StateDir: stateDir, Now: time.Now, Logf: func(string, ...any) {},
-		holds: map[string]time.Time{}, images: map[string]bool{}, running: map[string]bool{},
+		holds: map[string]hold{}, images: map[string]bool{}, running: map[string]bool{},
 		checked: map[string]time.Time{}, runsOut: make(chan struct{}, 1), appliedCh: make(chan struct{}),
 	}
 	var imgs []string
@@ -139,13 +139,21 @@ func (r *Reconciler) Revision() int64 {
 	return r.desired.Revision
 }
 
-// Hold leaves a service's other versions alone for d while a deploy starts
-// new copies. When the hold ends without a new desired state (the control
-// server stopped mid-deploy), the unfinished copies are removed.
-func (r *Reconciler) Hold(serviceID string, d time.Duration) {
+// hold is a deploy in progress: it starts copies of version, and healing
+// leaves the service's other versions alone until it switches to it.
+type hold struct {
+	until   time.Time
+	version string // proto.SpecHash of the version being deployed
+}
+
+// Hold leaves s's other versions alone for d while a deploy starts copies of
+// s. Only a desired state that switches the service to s ends it early; any
+// other push keeps it (#132). When the hold ends without the switch (the
+// control server stopped mid-deploy), the unfinished copies are removed.
+func (r *Reconciler) Hold(s proto.DesiredService, d time.Duration) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.holds[serviceID] = r.Now().Add(d)
+	r.holds[s.ID] = hold{until: r.Now().Add(d), version: proto.SpecHash(s)}
 }
 
 // Release ends a hold.
@@ -158,7 +166,7 @@ func (r *Reconciler) Release(serviceID string) {
 func (r *Reconciler) held(serviceID string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.Now().Before(r.holds[serviceID])
+	return r.Now().Before(r.holds[serviceID].until)
 }
 
 // Apply saves d and makes the server match it. A revision that is not newer
@@ -172,8 +180,10 @@ func (r *Reconciler) Apply(ctx context.Context, d proto.Desired) error {
 	now := r.Now()
 	for _, s := range d.Services {
 		r.images[s.Image] = true
-		// A version change of a service ends its deploy hold: it is current now.
-		delete(r.holds, s.ID)
+		// The switch to the held version ends its deploy hold: it is current now.
+		if h, ok := r.holds[s.ID]; ok && h.version == proto.SpecHash(s) {
+			delete(r.holds, s.ID)
+		}
 		// A new scheduled job counts its next run from now.
 		if _, ok := r.checked[s.ID]; s.Schedule != "" && !ok {
 			r.checked[s.ID] = now
