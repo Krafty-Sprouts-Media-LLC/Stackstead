@@ -83,6 +83,15 @@ func (s *server) ciDeploy(w http.ResponseWriter, r *http.Request, raw string, pa
 			WriteError(w, errNotFound, s.Logf) // a deploy token deploys its own target only
 			return
 		}
+		// ...including the projects they may see now (#136): the token itself
+		// acts as the system, which sees every project.
+		creator := actions.Actor{Kind: actions.ActorPerson, UserID: t.UserID, Role: m.Role}
+		if _, err := services.GetGroup(ctx, s.Pool, creator, t.WorkspaceID, target); err != nil {
+			if _, err := services.Get(ctx, s.Pool, creator, t.WorkspaceID, target); err != nil {
+				WriteError(w, &Error{Status: 401, Code: "unauthenticated", Message: "The person who made this deploy token can no longer deploy this project. Ask a developer who can to make a new one."}, s.Logf)
+				return
+			}
+		}
 		// A service in a deploy group deploys with the whole group. A token
 		// made for the service alone never deploys more than that.
 		if sv, err := services.Get(ctx, s.Pool, actor, t.WorkspaceID, target); err == nil && sv.GroupID != nil {

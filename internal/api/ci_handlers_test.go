@@ -174,3 +174,24 @@ func TestDeployToken_ForServiceInGroupIsRefused(t *testing.T) {
 		t.Fatal("the refused token deployed anyway")
 	}
 }
+
+// A deploy token follows its creator's project limits too: once they are
+// limited to other projects, it stops deploying this one (issue #136).
+func TestDeployToken_FollowsItsCreatorsProjects(t *testing.T) {
+	e := newHealthyEnv(t)
+	owner, ws := e.admin()
+	_, _, svc, _ := e.project(t, owner, ws)
+	_, other := e.do(owner, "POST", "/api/v1/workspaces/"+ws+"/projects", map[string]any{"name": "Shop"})
+	dev, devID := e.join(owner, ws, "dev@example.com", "developer")
+	_, tok := e.deployToken(t, dev, ws, svc)
+	if code, out := e.ci(t, tok, "/api/v1/deploy", `{"tag":"v1"}`); code != 200 {
+		t.Fatalf("before the limit = %d %v", code, out)
+	}
+	if code, out := e.do(owner, "PUT", "/api/v1/workspaces/"+ws+"/members/"+devID+"/projects", map[string]any{"projectIds": []string{other["id"].(string)}}); code != 200 {
+		t.Fatalf("limit = %d %v", code, out)
+	}
+	code, out := e.ci(t, tok, "/api/v1/deploy", `{"tag":"v2"}`)
+	if code != 401 || !strings.Contains(errMessage(out), "no longer deploy") {
+		t.Fatalf("after the limit = %d %v, want 401", code, out)
+	}
+}
