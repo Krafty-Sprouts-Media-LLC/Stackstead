@@ -54,12 +54,16 @@ export function GitHubSettings() {
 		queryKey: ['github', w.id],
 		queryFn: () => api<GitHubStatus>(`/api/v1/workspaces/${w.id}/github`),
 	})
+	const [replacing, setReplacing] = useState(false)
+	// Replacing removes the app here first, then GitHub creates a new one.
 	const connect = useMutation({
-		mutationFn: (replace: boolean) =>
-			api<{ url: string; manifest: unknown }>(`/api/v1/admin/github/${replace ? 'replace' : 'connect'}`, {
+		mutationFn: async (replace: boolean) => {
+			if (replace) await api('/api/v1/admin/github/replace', { method: 'POST', body: {} })
+			return api<{ url: string; manifest: unknown }>('/api/v1/admin/github/connect', {
 				method: 'POST',
 				body: {},
-			}),
+			})
+		},
 		onSuccess: (r) => postManifest(r.url, r.manifest),
 	})
 	const install = useMutation({
@@ -80,12 +84,7 @@ export function GitHubSettings() {
 				actions={
 					instanceAdmin &&
 					(s.connected ? (
-						<Button
-							size="sm"
-							variant="ghost"
-							disabled={connect.isPending}
-							onClick={() => connect.mutate(true)}
-						>
+						<Button size="sm" variant="ghost" disabled={connect.isPending} onClick={() => setReplacing(true)}>
 							Replace
 						</Button>
 					) : (
@@ -166,6 +165,14 @@ export function GitHubSettings() {
 					<FormError>{install.error?.message}</FormError>
 				</Panel>
 			)}
+			<Confirm
+				open={replacing}
+				onOpenChange={setReplacing}
+				title="Replace the GitHub app?"
+				desc="The app is removed from this control server, and GitHub creates a new one. Until the accounts are added again, services that build from Git stop deploying on push. Delete the old app on GitHub afterwards."
+				action="Replace the app"
+				onConfirm={() => connect.mutateAsync(true)}
+			/>
 			<Confirm
 				open={unlink !== null}
 				onOpenChange={(o) => !o && setUnlink(null)}

@@ -1,7 +1,8 @@
 // Settings, GitHub: connecting the app is for instance admins; workspace
 // owners and admins add the accounts it can read.
-import { screen } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ME, mockApi, renderAt } from '@/test/app'
 
 afterEach(() => localStorage.clear())
@@ -33,6 +34,23 @@ function api(instanceAdmin: boolean, connected: boolean) {
 	})
 }
 
+/** Answers replace and connect as the control server does. */
+function mockReplace(calls: { method: string; path: string }[]) {
+	const real = globalThis.fetch
+	vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+		const path = String(input)
+		const method = init?.method ?? 'GET'
+		if (path === '/api/v1/admin/github/replace' || path === '/api/v1/admin/github/connect') {
+			calls.push({ method, path })
+			const body = path.endsWith('replace')
+				? { ok: true }
+				: { url: 'https://github.com/settings/apps/new?state=s1', manifest: { name: 'x' } }
+			return new Response(JSON.stringify(body), { status: 200 })
+		}
+		return real(input, init)
+	})
+}
+
 describe('github settings', () => {
 	it('connect GitHub is for instance admins only', async () => {
 		api(true, false)
@@ -55,5 +73,46 @@ describe('github settings', () => {
 		expect(screen.getByText('3 repositories')).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: 'Add an account or organisation' })).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Replace' })).not.toBeInTheDocument()
+	})
+
+	it('replace removes the app, then connects a new one through GitHub', async () => {
+		const calls = api(true, true)
+		mockReplace(calls)
+		const submit = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {})
+		renderAt('/w/w1/settings?tab=github')
+		await userEvent.click(await screen.findByRole('button', { name: 'Replace' }))
+		await userEvent.click(
+			within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Replace the app' }),
+		)
+		await waitFor(() => expect(submit).toHaveBeenCalled())
+		const form = submit.mock.contexts[0] as HTMLFormElement
+		expect(form.action).toBe('https://github.com/settings/apps/new?state=s1')
+		expect(calls.map((c) => `${c.method} ${c.path}`).filter((c) => c.startsWith('POST'))).toEqual([
+			'POST /api/v1/admin/github/replace',
+			'POST /api/v1/admin/github/connect',
+		])
+	})
+})
+
+describe('coming back from GitHub', () => {
+	it("says what went wrong, in the server's words", async () => {
+		api(false, true)
+		renderAt(
+			'/github?step=failed&message=Your%20GitHub%20account%20does%20not%20manage%20every%20repository.',
+		)
+		expect(
+			await screen.findByText('Your GitHub account does not manage every repository.'),
+		).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: 'Back to Settings, GitHub' })).toBeInTheDocument()
+	})
+
+	it('an installed account goes back to its workspace', async () => {
+		api(false, true)
+		renderAt('/github?step=installed&ws=w1')
+		expect(await screen.findByText(/GitHub can now share its repositories/)).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: 'Back to Settings, GitHub' })).toHaveAttribute(
+			'href',
+			'/w/w1/settings?tab=github',
+		)
 	})
 })

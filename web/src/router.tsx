@@ -41,6 +41,7 @@ import { ProjectsPage } from './routes/projects/ProjectsPage'
 import { ServerPage, type ServerTab } from './routes/servers/ServerPage'
 import { ServersPage } from './routes/servers/ServersPage'
 import { ServicePage, type ServiceTab } from './routes/services/ServicePage'
+import { GitHubLanding, type GitHubReturn } from './routes/settings/GitHubLanding'
 import { SettingsPage, type SettingsTab } from './routes/settings/SettingsPage'
 import { WorkspaceGate } from './routes/WorkspaceGate'
 import { Shell } from './shell/shell'
@@ -167,6 +168,19 @@ const shellRoute = createRoute({
 })
 
 /** "/" opens the workspace used last in this browser, or the first one. */
+const githubLandingRoute = createRoute({
+	getParentRoute: () => shellRoute,
+	path: '/github',
+	validateSearch: (s: Record<string, unknown>): GitHubReturn => ({
+		step: typeof s.step === 'string' ? s.step : undefined,
+		ws: typeof s.ws === 'string' ? s.ws : undefined,
+		message: typeof s.message === 'string' ? s.message : undefined,
+	}),
+	component: function GitHubLandingRoute() {
+		return <GitHubLanding {...githubLandingRoute.useSearch()} />
+	},
+})
+
 const indexRoute = createRoute({
 	getParentRoute: () => shellRoute,
 	path: '/',
@@ -321,6 +335,7 @@ export const routeTree = rootRoute.addChildren([
 	resetRoute,
 	shellRoute.addChildren([
 		indexRoute,
+		githubLandingRoute,
 		wsRoute.addChildren([
 			homeRoute,
 			projectsRoute,
