@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -358,5 +359,37 @@ func TestPipeline_BuildPushedToTheRegistrySet(t *testing.T) {
 	d := g.wait(t, ids[0])
 	if d.Status != deploys.StatusFailed || d.FailedStep != "build:"+g.web.String() || d.Reason != "ghcr.io/harbourpine/stackstead does not exist or this login cannot push to it." {
 		t.Fatalf("with the registry refusing: %s at %s: %s", d.Status, d.FailedStep, d.Reason)
+	}
+}
+
+// Two retries at the same moment start the deploy once (#181).
+func TestPipeline_RetryTwiceAtOnceRunsOnce(t *testing.T) {
+	g := setupGit(t)
+	for round := range 5 {
+		g.h.setFail(proto.JobHealth, "web did not answer")
+		ids, _ := g.onPush(t, fmt.Sprintf("d-%d", round), push(commit(byte('a'+round))))
+		if d := g.wait(t, ids[0]); d.Status != deploys.StatusFailed {
+			t.Fatalf("round %d: %s", round, d.Status)
+		}
+		g.h.setFail(proto.JobHealth, "")
+		errs := make(chan error, 2)
+		start := make(chan struct{})
+		for range 2 {
+			go func() {
+				<-start
+				errs <- g.try(dev, "deploy.retry", map[string]any{"deploymentId": ids[0]})
+			}()
+		}
+		close(start)
+		ok := 0
+		for range 2 {
+			if err := <-errs; err == nil {
+				ok++
+			}
+		}
+		if ok != 1 {
+			t.Fatalf("round %d: %d retries were taken, want 1", round, ok)
+		}
+		g.wait(t, ids[0])
 	}
 }

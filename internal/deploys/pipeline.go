@@ -817,8 +817,15 @@ func (e *Engine) registerPipelineActions(reg *actions.Registry) {
 					req.fixed = snaps
 				}
 			}
-			if _, err := tx.Exec(ctx, `update deployments set status = 'queued', failed_step = null, reason = null, finished_at = null where id = $1`, old.ID); err != nil {
+			// Only from failed or cancelled: a second retry at the same moment
+			// waits on this row, then finds it queued and is refused.
+			tag, err := tx.Exec(ctx, `update deployments set status = 'queued', failed_step = null, reason = null, finished_at = null
+				where id = $1 and status in ('failed', 'cancelled')`, old.ID)
+			if err != nil {
 				return actions.Result{}, err
+			}
+			if tag.RowsAffected() == 0 {
+				return actions.Result{}, actions.Invalid("This deploy is already being retried.")
 			}
 			svcs, _ := servicesByID(ctx, tx, c.WorkspaceID, old.ServiceIDs)
 			summary := "Retried the deploy of " + serviceNames(svcs)
