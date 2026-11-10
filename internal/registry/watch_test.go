@@ -182,6 +182,11 @@ func TestImageCheck_ProblemsForMissingAndWrongPlatform(t *testing.T) {
 	if len(probs) != 1 || !strings.Contains(probs[0].What, "cannot be found") {
 		t.Fatalf("missing tag = %+v", probs)
 	}
+	// An image built from Git is on the server, in no registry: nothing to check.
+	probs = check(ctx, f.pool, deploys.Plan{Service: s, ServerID: server, Built: true, Snapshot: deploys.ServiceSnapshot{Image: "stackstead/web", Tag: "production-aaaaaaa-d0190cccc"}})
+	if len(probs) != 0 {
+		t.Fatalf("a built image = %+v", probs)
+	}
 }
 
 // A service that builds from Git deploys on push. A new image in the

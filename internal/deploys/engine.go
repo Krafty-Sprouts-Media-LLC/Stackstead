@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -57,6 +58,9 @@ type Plan struct {
 	Snapshot ServiceSnapshot
 	Resolved variables.Resolved
 	ServerID uuid.UUID
+	// Built is true when the image is built from Git for this deploy: it is
+	// on the server once built, never pulled from a registry.
+	Built bool
 }
 
 // EngineDeps are what the engine needs. Every hook is optional.
@@ -82,19 +86,30 @@ type EngineDeps struct {
 	OnActual func(ctx context.Context, serverID uuid.UUID, a proto.Actual)
 	// OnMessage receives helper messages the engine does not use itself (logs, tunnels).
 	OnMessage func(ctx context.Context, serverID uuid.UUID, env proto.Envelope)
+	// GitHub builds services from GitHub and reports back; nil when GitHub
+	// is not connected here.
+	GitHub *GitHub
 }
 
-// Request asks for a deploy of a group or one service.
+// Request asks for a deploy of a group, one service, or (a push touching
+// more than one group) a list of services of one environment.
 type Request struct {
 	WorkspaceID   uuid.UUID
 	GroupID       *uuid.UUID
 	ServiceID     *uuid.UUID
+	ServiceIDs    []uuid.UUID
 	Tag           string // empty: each service's own tag
 	Trigger       Trigger
 	IncludeStaged bool   // dashboard deploys apply staged changes; CI and registry deploys change only the image
 	Source        string // where a CI deploy came from (a run URL), for the trigger log
 	Actor         actions.Actor
+	Commit        string // the commit a deploy from Git builds
+	Delivery      string // the GitHub delivery that asked for it
 	rollback      map[uuid.UUID]ServiceSnapshot
+	images        map[uuid.UUID]BuiltImage      // services to build from Git, with their commit
+	fixed         map[uuid.UUID]ServiceSnapshot // a retry deploys what the attempt before planned
+	retry         bool
+	retryFrom     string // the step the attempt before failed at
 }
 
 // Engine runs deploys.
@@ -109,6 +124,9 @@ type Engine struct {
 	actuals map[uuid.UUID]proto.Actual
 	steps   *Steps
 	builds  map[string]stepID // running build jobs, to the step their output belongs to
+	runs    map[uuid.UUID]*runState
+
+	pushMu sync.Mutex // one push queued at a time
 }
 
 // NewEngine returns an engine. Deploys still queued or running from before
@@ -125,7 +143,7 @@ func NewEngine(ctx context.Context, d EngineDeps) (*Engine, error) {
 	}
 	return &Engine{d: d, jobs: map[string]chan proto.JobResult{}, locks: map[uuid.UUID]chan struct{}{},
 		reqs: map[uuid.UUID]Request{}, done: map[uuid.UUID]chan struct{}{}, actuals: map[uuid.UUID]proto.Actual{},
-		steps: NewSteps(d.Pool, d.Box), builds: map[string]stepID{}}, nil
+		steps: NewSteps(d.Pool, d.Box), builds: map[string]stepID{}, runs: map[uuid.UUID]*runState{}}, nil
 }
 
 // Steps is where deployments keep their steps and logs.
@@ -259,6 +277,19 @@ func targets(ctx context.Context, q db.Querier, req Request) ([]services.Service
 			return nil, uuid.Nil, err
 		}
 		return []services.Service{s}, s.EnvironmentID, nil
+	case len(req.ServiceIDs) > 0:
+		var out []services.Service
+		for _, id := range req.ServiceIDs {
+			s, err := services.Get(ctx, q, req.Actor, req.WorkspaceID, id)
+			if err != nil {
+				return nil, uuid.Nil, err
+			}
+			if len(out) > 0 && s.EnvironmentID != out[0].EnvironmentID {
+				return nil, uuid.Nil, actions.Invalid("A deploy covers services of one environment.")
+			}
+			out = append(out, s)
+		}
+		return out, out[0].EnvironmentID, nil
 	}
 	return nil, uuid.Nil, actions.Invalid("Choose the service or deploy group to deploy.")
 }
@@ -285,26 +316,31 @@ func (e *Engine) Create(ctx context.Context, q db.Querier, req Request) (uuid.UU
 		return uuid.Nil, err
 	}
 	tag := strings.TrimSpace(req.Tag)
-	if tag == "" && !req.IncludeStaged && req.rollback == nil {
+	if tag == "" && !req.IncludeStaged && req.rollback == nil && req.Trigger != TriggerGit {
 		return uuid.Nil, actions.Invalid("Give the image tag to deploy, for example v2.3.1.")
 	}
 	ids := make([]uuid.UUID, 0, len(svcs))
+	source := services.SourceRegistry
 	for _, s := range svcs {
 		ids = append(ids, s.ID)
+		if req.rollback == nil && s.Source.Active == services.SourceGit && (req.Trigger != TriggerGit || req.images[s.ID].Commit != "") {
+			source = services.SourceGit
+		}
 	}
 	shown := tag
 	if shown == "" {
 		shown = svcs[0].Tag
 	}
+	if req.Commit != "" {
+		shown, source = short(req.Commit), services.SourceGit
+	}
 	id, err := Create(ctx, q, Deployment{WorkspaceID: req.WorkspaceID, EnvironmentID: envID, GroupID: req.GroupID, ServiceID: req.ServiceID,
-		ServiceIDs: ids, Trigger: req.Trigger, Tag: shown, StartedBy: req.Actor.Label})
+		ServiceIDs: ids, Trigger: req.Trigger, Tag: shown, StartedBy: req.Actor.Label, Source: source, CommitSHA: req.Commit,
+		Images: req.images, Delivery: req.Delivery})
 	if err != nil {
 		return uuid.Nil, err
 	}
-	e.mu.Lock()
-	e.reqs[id] = req
-	e.done[id] = make(chan struct{})
-	e.mu.Unlock()
+	e.register(id, req)
 	return id, nil
 }
 
@@ -356,11 +392,17 @@ func (e *Engine) Wait(ctx context.Context, id uuid.UUID) (Deployment, error) {
 }
 
 // lock takes every service of a deploy, in a fixed order, waiting (and
-// saying so in the trigger log) while another deploy has one of them.
-func (e *Engine) lock(ids []uuid.UUID, queued func()) func() {
+// saying so in the trigger log) while another deploy has one of them. It
+// gives up, holding nothing, when ctx ends first.
+func (e *Engine) lock(ctx context.Context, ids []uuid.UUID, queued func()) (func(), error) {
 	sorted := slices.Clone(ids)
 	slices.SortFunc(sorted, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
 	var held []chan struct{}
+	release := func() {
+		for _, ch := range held {
+			<-ch
+		}
+	}
 	said := false
 	for _, id := range sorted {
 		e.mu.Lock()
@@ -377,15 +419,16 @@ func (e *Engine) lock(ids []uuid.UUID, queued func()) func() {
 				queued()
 				said = true
 			}
-			ch <- struct{}{}
+			select {
+			case ch <- struct{}{}:
+			case <-ctx.Done():
+				release()
+				return nil, ctx.Err()
+			}
 		}
 		held = append(held, ch)
 	}
-	return func() {
-		for _, ch := range held {
-			<-ch
-		}
-	}
+	return release, nil
 }
 
 // deployRun is one deployment in progress.
@@ -393,7 +436,17 @@ type deployRun struct {
 	e      *Engine
 	d      Deployment
 	req    Request
+	rs     *runState
 	secret []string
+
+	mu      sync.Mutex
+	cur     string                   // the step being run, whose log gets what is logged
+	images  map[uuid.UUID]BuiltImage // what is built from Git, by service
+	names   map[uuid.UUID]string     // service names, for GitHub
+	envName string                   // the environment's name and the branch it follows
+	branch  string
+	prior   map[string]StepState // a retry: how each step ended in the attempt before
+	logTo   []TriggerEvent       // where trigger log entries go
 }
 
 func (r *deployRun) log(format string, args ...any) {
@@ -402,24 +455,72 @@ func (r *deployRun) log(format string, args ...any) {
 	if !strings.HasSuffix(line, "\n") {
 		line += "\n"
 	}
-	if err := AppendLog(context.Background(), r.e.d.Pool, r.d.WorkspaceID, r.d.ID, line); err != nil {
+	bg := context.Background()
+	if err := AppendLog(bg, r.e.d.Pool, r.d.WorkspaceID, r.d.ID, line); err != nil {
 		r.e.d.Logf("deployment %s: could not write its log: %v", r.d.ID, err)
+	}
+	if key := r.curKey(); key != "" {
+		if err := r.e.steps.Append(bg, r.d.ID, key, strings.Split(strings.TrimSuffix(line, "\n"), "\n")); err != nil {
+			r.e.d.Logf("deployment %s: could not write the log of step %s: %v", r.d.ID, key, err)
+		}
 	}
 }
 
+// trigger writes to the trigger log of the deploy's group or service; a
+// deploy of several groups writes to each.
 func (r *deployRun) trigger(outcome, reason string) {
 	src := string(r.req.Trigger)
-	if r.req.Trigger == TriggerCI {
+	switch r.req.Trigger {
+	case TriggerCI:
 		src = "CI"
+	case TriggerGit:
+		src = triggerGitHub
 	}
 	if r.req.Source != "" {
 		reason += " (" + r.req.Source + ")"
 	}
-	e := TriggerEvent{WorkspaceID: r.d.WorkspaceID, GroupID: r.d.GroupID, ServiceID: r.d.ServiceID, Source: src, Outcome: outcome,
-		Reason: variables.MaskValues(r.secret, reason), DeploymentID: &r.d.ID}
-	if err := LogTrigger(context.Background(), r.e.d.Pool, e); err != nil {
-		r.e.d.Logf("deployment %s: could not write the trigger log: %v", r.d.ID, err)
+	for _, at := range r.logTargets() {
+		ev := TriggerEvent{WorkspaceID: r.d.WorkspaceID, GroupID: at.GroupID, ServiceID: at.ServiceID, Source: src, Outcome: outcome,
+			Reason: variables.MaskValues(r.secret, reason), DeploymentID: &r.d.ID}
+		if err := LogTrigger(context.Background(), r.e.d.Pool, ev); err != nil {
+			r.e.d.Logf("deployment %s: could not write the trigger log: %v", r.d.ID, err)
+		}
 	}
+}
+
+func (r *deployRun) logTargets() []TriggerEvent {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.logTo != nil {
+		return r.logTo
+	}
+	if r.d.GroupID != nil || r.d.ServiceID != nil {
+		r.logTo = []TriggerEvent{{GroupID: r.d.GroupID, ServiceID: r.d.ServiceID}}
+		return r.logTo
+	}
+	seen := map[uuid.UUID]bool{}
+	rows, err := r.e.d.Pool.Query(context.Background(), `select id, group_id from services where id = any($1) order by created_at`, r.d.ServiceIDs)
+	if err == nil {
+		for rows.Next() {
+			var id uuid.UUID
+			var g *uuid.UUID
+			if rows.Scan(&id, &g) != nil {
+				continue
+			}
+			switch {
+			case g == nil:
+				r.logTo = append(r.logTo, TriggerEvent{ServiceID: &id})
+			case !seen[*g]:
+				seen[*g] = true
+				r.logTo = append(r.logTo, TriggerEvent{GroupID: g})
+			}
+		}
+		rows.Close()
+	}
+	if r.logTo == nil {
+		r.logTo = []TriggerEvent{{}}
+	}
+	return r.logTo
 }
 
 // stepError is a failed step, with a message for people.
@@ -428,51 +529,84 @@ type stepError struct{ step, msg string }
 func (s stepError) Error() string { return s.msg }
 
 func (e *Engine) run(id uuid.UUID) {
-	ctx := context.Background()
 	e.mu.Lock()
 	req := e.reqs[id]
 	done := e.done[id]
+	rs := e.runs[id]
 	e.mu.Unlock()
+	if rs == nil {
+		rs = newRunState()
+	}
+	ctx, bg := rs.ctx, context.Background()
 	defer func() {
+		rs.cancel(nil)
 		e.mu.Lock()
 		delete(e.reqs, id)
 		delete(e.done, id)
+		delete(e.runs, id)
 		e.mu.Unlock()
 		if done != nil {
 			close(done)
 		}
 	}()
-	d, err := Get(ctx, e.d.Pool, req.WorkspaceID, id)
+	d, err := Get(bg, e.d.Pool, req.WorkspaceID, id)
 	if err != nil {
 		e.d.Logf("deployment %s vanished: %v", id, err)
 		return
 	}
-	r := &deployRun{e: e, d: d, req: req}
-	release := e.lock(d.ServiceIDs, func() { r.trigger(OutcomeQueued, "waiting for the deploy that is running to finish") })
+	r := &deployRun{e: e, d: d, req: req, rs: rs, images: map[uuid.UUID]BuiltImage{}}
+	for sid, b := range d.Images {
+		r.images[sid] = b
+	}
+	// The commit's checks on GitHub show it queued from now on.
+	r.reportStart(bg)
+	release, err := e.lock(ctx, d.ServiceIDs, func() { r.trigger(OutcomeQueued, "waiting for the deploy that is running to finish") })
+	if err != nil {
+		reason, _ := stopReason(ctx, err)
+		r.reportCancel(bg, reason)
+		return
+	}
 	defer release()
-	if err := SetStatus(ctx, e.d.Pool, d.WorkspaceID, id, StatusRunning, "", ""); err != nil {
-		e.d.Logf("deployment %s: %v", id, err)
+	// Claimed only if still queued: one replaced or cancelled while it
+	// waited stays as it is.
+	tag, err := e.d.Pool.Exec(bg, `update deployments set status = 'running', started_at = coalesce(started_at, now())
+		where workspace_id = $1 and id = $2 and status = 'queued'`, d.WorkspaceID, id)
+	if err != nil || tag.RowsAffected() == 0 {
+		if err != nil {
+			e.d.Logf("deployment %s: %v", id, err)
+		}
+		r.reportCancel(bg, "This deploy was replaced or cancelled before it started.")
 		return
 	}
 	err = r.steps(ctx)
 	var se stepError
+	reason, isStopped := stopReason(ctx, err)
 	switch {
 	case err == nil:
-		_ = SetStatus(ctx, e.d.Pool, d.WorkspaceID, id, StatusSucceeded, "", "")
+		_ = SetStatus(bg, e.d.Pool, d.WorkspaceID, id, StatusSucceeded, "", "")
+		r.reportFinish(bg, true, "")
+	case isStopped:
+		r.log("Stopped: %s", reason)
+		_ = SetStatus(bg, e.d.Pool, d.WorkspaceID, id, StatusCancelled, "", reason)
+		r.trigger(OutcomeIgnored, "cancelled: "+reason)
+		r.reportCancel(bg, reason+" Nothing changed.")
 	case errors.As(err, &se):
 		r.log("Failed at %s: %s", se.step, se.msg)
-		_ = SetStatus(ctx, e.d.Pool, d.WorkspaceID, id, StatusFailed, se.step, variables.MaskValues(r.secret, se.msg))
-		r.trigger(OutcomeFailed, "failed at "+se.step+": "+se.msg)
+		_ = SetStatus(bg, e.d.Pool, d.WorkspaceID, id, StatusFailed, se.step, variables.MaskValues(r.secret, se.msg))
+		r.trigger(OutcomeFailed, "failed at "+stepName(se.step)+": "+se.msg)
+		r.reportFinish(bg, false, "Failed at the "+stepName(se.step)+" step: "+se.msg+" The version that was running keeps running.")
 	default:
 		r.log("Failed: %v", err)
-		_ = SetStatus(ctx, e.d.Pool, d.WorkspaceID, id, StatusFailed, "deploy", "Something went wrong on the control server. It has been logged.")
+		_ = SetStatus(bg, e.d.Pool, d.WorkspaceID, id, StatusFailed, "deploy", "Something went wrong on the control server. It has been logged.")
 		r.trigger(OutcomeFailed, "failed: an error on the control server")
+		r.reportFinish(bg, false, "Something went wrong on the control server. The version that was running keeps running.")
 		e.d.Logf("deployment %s: %v", id, err)
 	}
 }
 
-// plan works out what each service runs after the deploy.
-func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []services.Service, tag string) ([]Plan, error) {
+// plan works out what each service runs after the deploy. built names the
+// images built from Git, which run instead of a registry image.
+func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []services.Service, tag string, built map[uuid.UUID]BuiltImage) ([]Plan, error) {
 	var out []Plan
 	for _, s := range svcs {
 		var serverID uuid.UUID
@@ -488,6 +622,12 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 				return nil, actions.Invalid(s.Name + " was not part of that deployment.")
 			}
 			snap = ServiceSnapshot{Image: rs.Image, Tag: rs.Tag, Settings: rs.Settings}
+		case req.fixed[s.ID].Image != "":
+			// A retry: what the attempt before planned.
+			snap = req.fixed[s.ID]
+			if req.IncludeStaged || s.LiveSettings == nil {
+				which = variables.Next
+			}
 		case req.IncludeStaged || s.LiveSettings == nil:
 			// A dashboard deploy, or the first deploy of a service: everything staged goes.
 			var err error
@@ -501,6 +641,10 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 		if tag != "" {
 			snap.Tag = tag
 		}
+		b, isBuilt := built[s.ID]
+		if isBuilt {
+			snap.Image, snap.Tag, _ = strings.Cut(b.Image, ":")
+		}
 		auto, err := e.automatic(ctx, q, s)
 		if err != nil {
 			return nil, err
@@ -510,11 +654,13 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 			return nil, err
 		}
 		image := snap.Image + ":" + snap.Tag
-		auth, err := e.auth(ctx, q, s.WorkspaceID, image)
-		if err != nil {
-			return nil, err
+		var auth *proto.RegistryAuth
+		if !isBuilt {
+			if auth, err = e.auth(ctx, q, s.WorkspaceID, image); err != nil {
+				return nil, err
+			}
 		}
-		out = append(out, Plan{Service: s, Desired: toDesired(s, image, snap.Settings, res, auth), Snapshot: snap, Resolved: res, ServerID: serverID})
+		out = append(out, Plan{Service: s, Desired: toDesired(s, image, snap.Settings, res, auth), Snapshot: snap, Resolved: res, ServerID: serverID, Built: isBuilt})
 	}
 	return out, nil
 }
@@ -525,7 +671,7 @@ func (e *Engine) Check(ctx context.Context, req Request) ([]Problem, error) {
 	if err != nil {
 		return nil, err
 	}
-	plans, err := e.plan(ctx, e.d.Pool, req, svcs, req.Tag)
+	plans, err := e.plan(ctx, e.d.Pool, req, svcs, req.Tag, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -563,6 +709,7 @@ func requiredVars(p Plan) []Problem {
 
 func (r *deployRun) steps(ctx context.Context) error {
 	e, d := r.e, r.d
+	bg := context.WithoutCancel(ctx)
 	svcs := make([]services.Service, 0, len(d.ServiceIDs))
 	for _, id := range d.ServiceIDs {
 		s, err := services.Get(ctx, e.d.Pool, actions.Actor{Kind: actions.ActorSystem}, d.WorkspaceID, id)
@@ -571,12 +718,33 @@ func (r *deployRun) steps(ctx context.Context) error {
 		}
 		svcs = append(svcs, s)
 	}
+	if err := e.d.Pool.QueryRow(bg, `select name, git_branch from environments where id = $1`, d.EnvironmentID).Scan(&r.envName, &r.branch); err != nil {
+		return err
+	}
+	if r.req.retry {
+		r.prior = map[string]StepState{}
+		if list, err := e.steps.List(bg, d.ID); err == nil {
+			for _, s := range list {
+				r.prior[s.Key] = s.State
+			}
+		}
+		if r.req.retryFrom != "" {
+			r.log("Retrying from the %s step", stepName(r.req.retryFrom))
+		}
+	}
+	if err := r.prepareBuilds(ctx, svcs); err != nil {
+		return err
+	}
+	r.reportStart(bg)
+	r.mu.Lock()
+	built := maps.Clone(r.images)
+	r.mu.Unlock()
 	tag := strings.TrimSpace(r.req.Tag)
-	plans, err := e.plan(ctx, e.d.Pool, r.req, svcs, tag)
+	plans, err := e.plan(ctx, e.d.Pool, r.req, svcs, tag, built)
 	if err != nil {
 		var ie *actions.InvalidError
 		if errors.As(err, &ie) {
-			return stepError{"checks", ie.Message}
+			return r.failStep(ctx, "checks", ie.Message)
 		}
 		return err
 	}
@@ -587,14 +755,18 @@ func (r *deployRun) steps(ctx context.Context) error {
 	for _, p := range plans {
 		snaps[p.Service.ID] = p.Snapshot
 	}
+	shown := plans[0].Snapshot.Tag
+	if b, ok := built[plans[0].Service.ID]; ok {
+		shown = short(b.Commit)
+	}
 	raw, _ := json.Marshal(snaps)
-	if _, err := e.d.Pool.Exec(ctx, `update deployments set snapshot = $3, tag = $4 where workspace_id = $1 and id = $2`, d.WorkspaceID, d.ID, raw, plans[0].Snapshot.Tag); err != nil {
+	if _, err := e.d.Pool.Exec(bg, `update deployments set snapshot = $3, tag = $4 where workspace_id = $1 and id = $2`, d.WorkspaceID, d.ID, raw, shown); err != nil {
 		return err
 	}
 	server := plans[0].ServerID
 	var serverName string
-	_ = e.d.Pool.QueryRow(ctx, `select name from servers where id = $1`, server).Scan(&serverName)
-	r.log("Deploying %s to %s on %s", names(plans), plans[0].Snapshot.Tag, serverName)
+	_ = e.d.Pool.QueryRow(bg, `select name from servers where id = $1`, server).Scan(&serverName)
+	r.log("Deploying %s to %s on %s", names(plans), shown, serverName)
 
 	// 1. Pre-deploy checks. Warnings are logged; anything else stops the deploy.
 	var blocking []string
@@ -606,11 +778,14 @@ func (r *deployRun) steps(ctx context.Context) error {
 		blocking = append(blocking, p.What+". "+p.ToDo)
 	}
 	if len(blocking) > 0 {
-		return stepError{"checks", strings.Join(blocking, " ")}
+		return r.failStep(ctx, "checks", strings.Join(blocking, " "))
 	}
 	job := func(kind proto.JobKind, ds proto.DesiredService, old []string, timeout time.Duration) (proto.JobResult, error) {
 		res, err := e.job(ctx, server, proto.Job{ID: uuid.NewString(), Kind: kind, Service: ds, Auth: ds.Auth, Old: old, Timeout: timeout})
 		if err != nil {
+			if ctx.Err() != nil {
+				return res, context.Cause(ctx)
+			}
 			return res, stepError{string(kind), "The server " + serverName + " is not connected. Check it in Servers; deploy again once it is back."}
 		}
 		if res.Output != "" {
@@ -627,82 +802,207 @@ func (r *deployRun) steps(ctx context.Context) error {
 	}
 
 	stopAfter := func(rev int64, ds proto.DesiredService, old []string, timeout time.Duration) (proto.JobResult, error) {
-		res, err := e.job(ctx, server, proto.Job{ID: uuid.NewString(), Kind: proto.JobStop, Service: ds, Old: old, Timeout: timeout, AfterRevision: rev})
+		res, err := e.job(bg, server, proto.Job{ID: uuid.NewString(), Kind: proto.JobStop, Service: ds, Old: old, Timeout: timeout, AfterRevision: rev})
 		if err == nil && !res.OK {
 			err = stepError{string(proto.JobStop), res.Message}
 		}
 		return res, err
 	}
 
-	// 2. Pull the new images.
-	pulled := map[string]bool{}
+	// 2. Build the images from Git side by side, then wait for the
+	// commits' checks on GitHub before anything changes.
+	if err := r.buildImages(ctx, plans, server); err != nil {
+		return err
+	}
+	if err := r.waitChecks(ctx, plans); err != nil {
+		return err
+	}
+	if len(built) > 0 {
+		r.reportStep(bg, "Going live")
+	}
+
+	// 3. Download the new images (one built here is on the server already).
+	var pulls []proto.DesiredService
 	for _, p := range plans {
-		if pulled[p.Desired.Image] {
-			continue
+		if !p.Built && !slices.ContainsFunc(pulls, func(ds proto.DesiredService) bool { return ds.Image == p.Desired.Image }) {
+			pulls = append(pulls, p.Desired)
 		}
-		pulled[p.Desired.Image] = true
-		r.log("Downloading %s", p.Desired.Image)
-		if _, err := job(proto.JobPull, p.Desired, nil, 30*time.Minute); err != nil {
+	}
+	if len(pulls) > 0 {
+		if err := r.stage(ctx, "pull", func() error {
+			for _, ds := range pulls {
+				r.log("Downloading %s", ds.Image)
+				if _, err := job(proto.JobPull, ds, nil, 30*time.Minute); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
 			return err
 		}
 	}
 
-	// 3. The release step, once, while the old version keeps serving.
-	if cmd := r.releaseCommand(ctx); len(cmd) > 0 {
-		rd := plans[0].Desired
-		rd.Command = cmd
-		r.log("Running the release step: %s", strings.Join(cmd, " "))
-		if _, err := job(proto.JobRelease, rd, nil, 30*time.Minute); err != nil {
+	// 4. The release step, once per deploy group, while the old version keeps serving.
+	if rels := r.releases(bg, plans); len(rels) > 0 {
+		if r.req.retry && r.prior["release"] == StepSucceeded {
+			r.log("The release step succeeded in the earlier attempt, so it does not run again")
+		} else if err := r.stage(ctx, "release", func() error {
+			for _, rel := range rels {
+				rd := rel.plan.Desired
+				rd.Command = rel.cmd
+				r.log("Running the release step: %s", strings.Join(rel.cmd, " "))
+				if _, err := job(proto.JobRelease, rd, nil, 30*time.Minute); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
 			return err
 		}
 	}
 
-	// 4 and 5. Start the new copies next to the old ones, then check them.
+	// 5 and 6. Start the new copies next to the old ones, then check them.
 	started := map[uuid.UUID][]string{}
 	stopNew := func() {
 		for _, p := range plans {
 			if names := started[p.Service.ID]; len(names) > 0 {
 				r.log("Stopping the new copies of %s; the current version keeps running", p.Service.Name)
-				_, _ = e.job(ctx, server, proto.Job{ID: uuid.NewString(), Kind: proto.JobStop, Service: p.Desired, Old: names, Timeout: p.Desired.StopGrace + time.Minute})
+				_, _ = e.job(bg, server, proto.Job{ID: uuid.NewString(), Kind: proto.JobStop, Service: p.Desired, Old: names, Timeout: p.Desired.StopGrace + time.Minute})
 			}
 		}
 	}
-	for _, p := range plans {
-		if p.Desired.Schedule != "" {
-			continue // scheduled jobs run on their schedule, not all the time
+	if err := r.stage(ctx, "start", func() error {
+		for _, p := range plans {
+			if p.Desired.Schedule != "" {
+				continue // scheduled jobs run on their schedule, not all the time
+			}
+			r.log("Starting %d new cop%s of %s", p.Desired.Replicas, plural(p.Desired.Replicas, "y", "ies"), p.Service.Name)
+			res, err := job(proto.JobStart, p.Desired, nil, 5*time.Minute)
+			started[p.Service.ID] = res.Containers
+			if err != nil {
+				return err
+			}
 		}
-		r.log("Starting %d new cop%s of %s", p.Desired.Replicas, plural(p.Desired.Replicas, "y", "ies"), p.Service.Name)
-		res, err := job(proto.JobStart, p.Desired, nil, 5*time.Minute)
-		started[p.Service.ID] = res.Containers
-		if err != nil {
-			stopNew()
-			return err
-		}
+		return nil
+	}); err != nil {
+		stopNew()
+		return err
 	}
-	for _, p := range plans {
-		if p.Desired.Schedule != "" {
-			continue
+	if err := r.stage(ctx, "health", func() error {
+		for _, p := range plans {
+			if p.Desired.Schedule != "" {
+				continue
+			}
+			r.log("Checking %s is healthy (%s)", p.Service.Name, p.Desired.Health.Kind)
+			if _, err := job(proto.JobHealth, p.Desired, started[p.Service.ID], p.Desired.Health.Timeout+30*time.Second); err != nil {
+				return err
+			}
 		}
-		r.log("Checking %s is healthy (%s)", p.Service.Name, p.Desired.Health.Kind)
-		if _, err := job(proto.JobHealth, p.Desired, started[p.Service.ID], p.Desired.Health.Timeout+30*time.Second); err != nil {
-			stopNew()
-			return err
-		}
+		return nil
+	}); err != nil {
+		stopNew()
+		return err
 	}
 
-	// 6. Switch: what was deployed becomes live, and the server gets it.
-	staged, _ := Pending(ctx, e.d.Pool, e.d.Box, d.WorkspaceID, d.EnvironmentID)
+	// 7. Switch: what was deployed becomes live, and the server gets it.
+	// From here on the deploy can no longer be cancelled.
+	staged, _ := Pending(bg, e.d.Pool, e.d.Box, d.WorkspaceID, d.EnvironmentID)
 	left := 0
 	for _, c := range staged {
 		if c.ServiceID == nil || slices.ContainsFunc(plans, func(p Plan) bool { return p.Service.ID == *c.ServiceID }) {
 			left++
 		}
 	}
-	tx, err := e.d.Pool.Begin(ctx)
-	if err != nil {
+	var switchRev int64
+	if err := r.stage(ctx, "switch", func() error {
+		if !r.rs.goLive() {
+			return context.Cause(ctx)
+		}
+		tx, err := e.d.Pool.Begin(bg)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback(bg) }()
+		if err := r.makeLive(bg, tx, plans, snaps, tag); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(bg, `update services set status = 'running' where workspace_id = $1 and id = any($2)`, d.WorkspaceID, d.ServiceIDs); err != nil {
+			return err
+		}
+		overrides := map[uuid.UUID]proto.DesiredService{}
+		for _, p := range plans {
+			overrides[p.Service.ID] = p.Desired
+			// What runs from now on, until the service's next deploy (#133).
+			if err := e.saveRunning(bg, tx, d.WorkspaceID, p.Service.ID, p.Desired); err != nil {
+				return err
+			}
+		}
+		r.log("Switching traffic to the new version")
+		// The switch is sent before the new version is recorded as live: if it
+		// cannot be made or does not reach the server, nothing changes and the
+		// old copies keep serving (#135).
+		switchRev, err = e.pushDesired(bg, tx, server, overrides)
+		if err != nil {
+			r.log("The switch did not reach %s: %v", serverName, err)
+			return errSwitchNotSent{stepError{"switch", "The switch to the new version did not reach " + serverName + ", so the current version keeps running. Check the server in Servers, then deploy again."}}
+		}
+		// A failed commit leaves the server with the new version, so its new
+		// copies stay; the next change sent to the server brings it back in
+		// line with what is recorded.
+		return tx.Commit(bg)
+	}); err != nil {
+		var ns errSwitchNotSent
+		if errors.As(err, &ns) {
+			stopNew()
+			return ns.stepError
+		}
+		if _, ok := stopReason(ctx, err); ok {
+			stopNew()
+		}
 		return err
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
+
+	// 8. Stop the old copies after their graceful stop.
+	_ = r.stage(bg, "stop", func() error {
+		a, _ := e.Actual(server)
+		for _, p := range plans {
+			if p.Desired.Schedule != "" {
+				continue
+			}
+			// Old lists the copies the brain knows of; the helper also stops any
+			// other copy of an older version it finds.
+			old := oldCopies(a, p.Desired)
+			r.log("Stopping the old copies of %s (up to %s each)", p.Service.Name, p.Desired.StopGrace)
+			// The helper stops them only once it has applied the switch (switchRev).
+			if _, err := stopAfter(switchRev, p.Desired, old, p.Desired.StopGrace+3*time.Minute); err != nil {
+				r.log("The old copies did not all stop cleanly; the server finishes stopping them")
+			}
+		}
+		return nil
+	})
+	r.reportDeployed(bg, plans)
+
+	reason := "deployed " + shown
+	if r.req.rollback != nil {
+		reason = "rolled back to " + shown
+	}
+	if !r.req.IncludeStaged && r.req.rollback == nil && left > 0 {
+		reason += fmt.Sprintf("; %d staged change%s %s not included", left, plural(left, "", "s"), plural(left, "was", "were"))
+	}
+	r.log("Done: %s", reason)
+	r.trigger(OutcomeDeployed, reason)
+	return nil
+}
+
+// errSwitchNotSent is a switch that never reached the server: the new
+// copies are stopped again.
+type errSwitchNotSent struct{ stepError }
+
+func (e errSwitchNotSent) Unwrap() error { return e.stepError }
+
+// makeLive records what was deployed as live, in tx.
+func (r *deployRun) makeLive(ctx context.Context, tx pgx.Tx, plans []Plan, snaps map[uuid.UUID]ServiceSnapshot, tag string) error {
+	d := r.d
 	switch {
 	case r.req.rollback != nil:
 		// Going back: the next deploy starts from the rolled-back version too.
@@ -718,90 +1018,74 @@ func (r *deployRun) steps(ctx context.Context) error {
 			return err
 		}
 		if tag != "" {
-			// "Deploy a tag": the next deploy keeps that tag instead of going back.
-			if _, err := tx.Exec(ctx, `update services set tag = $3 where workspace_id = $1 and id = any($2)`, d.WorkspaceID, d.ServiceIDs, tag); err != nil {
+			// "Deploy a tag": the next deploy keeps that tag instead of going
+			// back. An image built from Git has no tag of its own to keep.
+			var ids []uuid.UUID
+			for _, p := range plans {
+				if !p.Built {
+					ids = append(ids, p.Service.ID)
+				}
+			}
+			if _, err := tx.Exec(ctx, `update services set tag = $3 where workspace_id = $1 and id = any($2)`, d.WorkspaceID, ids, tag); err != nil {
 				return err
 			}
 		}
 	default:
-		// CI and registry deploys change only the image; a first deploy of a service takes all of it.
+		// CI, registry and Git deploys change only the image; a first deploy of a service takes all of it.
 		for _, p := range plans {
 			if p.Service.LiveSettings == nil {
 				if err := ApplyStaged(ctx, tx, d.WorkspaceID, d.EnvironmentID, map[uuid.UUID]ServiceSnapshot{p.Service.ID: p.Snapshot}); err != nil {
 					return err
 				}
 			}
-			if _, err := tx.Exec(ctx, `update services set tag = $3, live_tag = $3, live_image = $4 where workspace_id = $1 and id = $2`,
-				d.WorkspaceID, p.Service.ID, p.Snapshot.Tag, p.Snapshot.Image); err != nil {
+			q := `update services set tag = $3, live_tag = $3, live_image = $4 where workspace_id = $1 and id = $2`
+			if p.Built || r.req.Trigger == TriggerGit {
+				// The registry image and tag stay as they are, for when the
+				// service goes back to its registry.
+				q = `update services set live_tag = $3, live_image = $4 where workspace_id = $1 and id = $2`
+			}
+			if _, err := tx.Exec(ctx, q, d.WorkspaceID, p.Service.ID, p.Snapshot.Tag, p.Snapshot.Image); err != nil {
 				return err
 			}
 		}
 	}
-	if _, err := tx.Exec(ctx, `update services set status = 'running' where workspace_id = $1 and id = any($2)`, d.WorkspaceID, d.ServiceIDs); err != nil {
-		stopNew()
-		return err
-	}
-	overrides := map[uuid.UUID]proto.DesiredService{}
-	for _, p := range plans {
-		overrides[p.Service.ID] = p.Desired
-		// What runs from now on, until the service's next deploy (#133).
-		if err := e.saveRunning(ctx, tx, d.WorkspaceID, p.Service.ID, p.Desired); err != nil {
-			stopNew()
-			return err
-		}
-	}
-	r.log("Switching traffic to the new version")
-	// The switch is sent before the new version is recorded as live: if it
-	// cannot be made or does not reach the server, nothing changes and the
-	// old copies keep serving (#135).
-	switchRev, err := e.pushDesired(ctx, tx, server, overrides)
-	if err != nil {
-		r.log("The switch did not reach %s: %v", serverName, err)
-		stopNew()
-		return stepError{"switch", "The switch to the new version did not reach " + serverName + ", so the current version keeps running. Check the server in Servers, then deploy again."}
-	}
-	if err := tx.Commit(ctx); err != nil {
-		// The server has the new version, so its new copies stay; the next
-		// change sent to the server brings it back in line with what is recorded.
-		return err
-	}
-
-	// 7. Stop the old copies after their graceful stop.
-	a, _ := e.Actual(server)
-	for _, p := range plans {
-		if p.Desired.Schedule != "" {
-			continue
-		}
-		// Old lists the copies the brain knows of; the helper also stops any
-		// other copy of an older version it finds.
-		old := oldCopies(a, p.Desired)
-		r.log("Stopping the old copies of %s (up to %s each)", p.Service.Name, p.Desired.StopGrace)
-		// The helper stops them only once it has applied the switch (switchRev).
-		if _, err := stopAfter(switchRev, p.Desired, old, p.Desired.StopGrace+3*time.Minute); err != nil {
-			r.log("The old copies did not all stop cleanly; the server finishes stopping them")
-		}
-	}
-	reason := "deployed " + plans[0].Snapshot.Tag
-	if r.req.rollback != nil {
-		reason = "rolled back to " + plans[0].Snapshot.Tag
-	}
-	if !r.req.IncludeStaged && r.req.rollback == nil && left > 0 {
-		reason += fmt.Sprintf("; %d staged change%s %s not included", left, plural(left, "", "s"), plural(left, "was", "were"))
-	}
-	r.log("Done: %s", reason)
-	r.trigger(OutcomeDeployed, reason)
 	return nil
 }
 
-func (r *deployRun) releaseCommand(ctx context.Context) []string {
-	if r.d.GroupID == nil {
-		return nil
+// release is a deploy group's release step and the service it runs as.
+type release struct {
+	cmd  []string
+	plan Plan
+}
+
+// releases are the release steps of the deploy's groups: the group's for a
+// deploy of a group, each group's for a deploy of several, none for one
+// service on its own (a rollback of one service of a group).
+func (r *deployRun) releases(ctx context.Context, plans []Plan) []release {
+	var groups []uuid.UUID
+	switch {
+	case r.d.GroupID != nil:
+		groups = []uuid.UUID{*r.d.GroupID}
+	case r.d.ServiceID == nil:
+		for _, p := range plans {
+			if g := p.Service.GroupID; g != nil && !slices.Contains(groups, *g) {
+				groups = append(groups, *g)
+			}
+		}
 	}
-	g, err := services.GetGroup(ctx, r.e.d.Pool, actions.Actor{Kind: actions.ActorSystem}, r.d.WorkspaceID, *r.d.GroupID)
-	if err != nil {
-		return nil
+	var out []release
+	for _, gid := range groups {
+		g, err := services.GetGroup(ctx, r.e.d.Pool, actions.Actor{Kind: actions.ActorSystem}, r.d.WorkspaceID, gid)
+		if err != nil || len(g.ReleaseCommand) == 0 {
+			continue
+		}
+		i := slices.IndexFunc(plans, func(p Plan) bool { return p.Service.GroupID != nil && *p.Service.GroupID == gid })
+		if i < 0 {
+			i = 0
+		}
+		out = append(out, release{cmd: g.ReleaseCommand, plan: plans[i]})
 	}
-	return g.ReleaseCommand
+	return out
 }
 
 // oldCopies names a service's copies that run another version than ds.
@@ -1020,6 +1304,8 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 			}, nil
 		},
 	})
+
+	e.registerPipelineActions(reg)
 }
 
 func serviceNames(svcs []services.Service) string {

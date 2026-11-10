@@ -30,6 +30,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/install"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/pki"
@@ -152,7 +153,23 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	behind := sharedProxy(cfg, address)
 	// Certificates through DNS (the Cloudflare connector); Push is set once the engine exists.
 	certs := &domains.Certs{Pool: pool, Box: box, Issuer: domains.ACME{DataDir: cfg.DataDir, Email: cfg.ACMEEmail, Staging: cfg.ACMEStaging}, Logf: logf}
+	// One GitHub client and one access (the app and its tokens) for the
+	// pipeline and the webhook.
+	ghClient := github.NewClient(cfg.GitHubURL)
+	ghAccess := &github.Access{Pool: pool, Box: box, Client: ghClient}
 	engine, err = deploys.NewEngine(ctx, deploys.EngineDeps{Pool: pool, Box: box, Hub: hub, Logf: logf, Dashboard: behind.route,
+		GitHub: &deploys.GitHub{Client: ghClient, Tokens: ghAccess,
+			Slug: func(ctx context.Context) string {
+				if app, err := ghAccess.App(ctx); err == nil {
+					return app.Slug
+				}
+				return ""
+			},
+			// The deployment's page in the dashboard (the pipeline screen).
+			DetailsURL: func(ws, dep uuid.UUID) string {
+				return strings.TrimRight(address.PublicURL(), "/") + "/w/" + ws.String() + "/deployments/" + dep.String()
+			},
+		},
 		Auth: func(ctx context.Context, q db.Querier, ws uuid.UUID, image string) (*proto.RegistryAuth, error) {
 			return registry.AuthFor(ctx, q, box, ws, image)
 		},
@@ -243,7 +260,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Limiter: auth.NewLimiter(5, 15*time.Minute, time.Now), Setup: setup, Actions: reg, Servers: srvStore,
 		PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL, Control: address, TLSMode: string(cfg.TLS),
 		Secure: cfg.TLS.SecureCookies(), Now: time.Now, Logf: logf, Engine: engine, Tunnels: tunnels, Certs: certs, Logs: logs, HelperUpdates: rollout,
-		GitHubURL: cfg.GitHubURL,
+		GitHubURL: cfg.GitHubURL, GitHubClient: ghClient, GitHubHandler: engine,
 	})
 	inst := install.LiveHandler(address.PublicURL, cfg.DataDir, ca)
 	mux.Handle("GET /install.sh", inst)

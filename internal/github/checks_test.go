@@ -436,6 +436,11 @@ func TestChecks_AccessRemovedEndsTheWait(t *testing.T) {
 	if !errors.Is(err, github.ErrAccessRemoved) {
 		t.Fatalf("with the app uninstalled: %v", err)
 	}
+	// The same, as Access says it: its token is refused with ErrAccessRemoved.
+	_, err = github.WaitChecks(context.Background(), e.client, fixedTokens{err: fmt.Errorf("%w: GitHub said 404", github.ErrAccessRemoved)}, 42, "harbourpine/booking", deployedSHA, e.opts())
+	if !errors.Is(err, github.ErrAccessRemoved) || e.clock.elapsed() != 0 {
+		t.Fatalf("with Access refusing a token: %v after %s", err, e.clock.elapsed())
+	}
 	// A branch is never waited on: its checks are another commit's by then.
 	if _, err := github.WaitChecks(context.Background(), e.client, fixedTokens{}, 42, "harbourpine/booking", "main", e.opts()); err == nil {
 		t.Fatal("waited on a branch name")

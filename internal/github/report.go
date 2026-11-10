@@ -102,6 +102,24 @@ func (r *Reporter) Finish(ctx context.Context, c ServiceCheck, ok bool, summary 
 	return id
 }
 
+// Cancel ends the check as cancelled: the deploy stopped before going live
+// because a newer push replaced it or someone cancelled it. It does
+// nothing when Start never reached GitHub.
+func (r *Reporter) Cancel(ctx context.Context, c ServiceCheck, summary string) {
+	if r == nil || c.ID == 0 {
+		return
+	}
+	tok, ok := r.ready(ctx, c.InstallationID, c.Repo, c.SHA, "the check for "+c.Service)
+	if !ok {
+		return
+	}
+	err := r.Client.UpdateCheckRun(ctx, tok, c.Repo, c.ID, CheckRunInput{Status: "completed", Conclusion: "cancelled", DetailsURL: c.DetailsURL,
+		Output: &CheckOutput{Title: "Not deployed", Summary: withLink(summary, c.DetailsURL)}})
+	if err != nil {
+		r.logf("github: the check for %s on %s was not cancelled: %v", c.Service, c.Repo, err)
+	}
+}
+
 // Deployed records a deployment of the commit to the environment, with
 // its live address when it has one. GitHub marks the environment's older
 // deployments inactive.

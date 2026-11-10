@@ -334,6 +334,20 @@ func (c *Client) Branch(ctx context.Context, tok, repo, branch string) (bool, er
 	return err == nil, err
 }
 
+// BranchHead is the commit branch points at now (installation token). A
+// branch that does not exist is a not-found Error.
+func (c *Client) BranchHead(ctx context.Context, tok, repo, branch string) (string, error) {
+	var out struct {
+		Commit struct {
+			SHA string `json:"sha"`
+		} `json:"commit"`
+	}
+	if err := c.do(ctx, http.MethodGet, repoPath(repo)+"/branches/"+escapeSegments(branch), token(tok), nil, &out); err != nil {
+		return "", err
+	}
+	return out.Commit.SHA, nil
+}
+
 // Readable reports whether the token can read repo at all (installation token).
 func (c *Client) Readable(ctx context.Context, tok, repo string) (bool, error) {
 	err := c.do(ctx, http.MethodGet, repoPath(repo), token(tok), nil, nil)

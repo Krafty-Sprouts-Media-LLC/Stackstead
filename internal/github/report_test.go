@@ -232,3 +232,35 @@ func TestReport_GitHubDownNeverFailsTheDeploy(t *testing.T) {
 		t.Fatal("a missing reporter reported something")
 	}
 }
+
+func TestReport_CancelledWhenReplacedOrStopped(t *testing.T) {
+	e := newReportEnv(t)
+	e.rep.Cancel(context.Background(), e.check(77), "A newer push (4f1c2a9) replaced this deploy.")
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if len(e.sent) != 1 || e.sent[0].Method != http.MethodPatch || e.sent[0].Path != "/repos/harbourpine/booking/check-runs/77" {
+		t.Fatalf("sent %+v", e.sent)
+	}
+	b := e.sent[0].Body
+	if title, summary := output(e.sent[0]); b["status"] != "completed" || b["conclusion"] != "cancelled" || title != "Not deployed" || !strings.Contains(summary, "replaced this deploy") {
+		t.Fatalf("cancel sent %v", b)
+	}
+}
+
+func TestClient_BranchHeadIsTheCommitTheBranchPointsAt(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/harbourpine/booking/branches/feature/sms" {
+			http.Error(w, `{"message":"Branch not found"}`, http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"name": "feature/sms", "commit": map[string]any{"sha": deployedSHA}})
+	}))
+	defer srv.Close()
+	c := &github.Client{API: srv.URL, Web: srv.URL, HTTP: srv.Client()}
+	if sha, err := c.BranchHead(context.Background(), "ghs_install", "harbourpine/booking", "feature/sms"); err != nil || sha != deployedSHA {
+		t.Fatalf("head = %q, %v", sha, err)
+	}
+	if _, err := c.BranchHead(context.Background(), "ghs_install", "harbourpine/booking", "gone"); !github.IsNotFound(err) {
+		t.Fatalf("a missing branch: %v", err)
+	}
+}

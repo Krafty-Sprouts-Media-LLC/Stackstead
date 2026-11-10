@@ -507,6 +507,23 @@ func TestBuilder_ClearCacheJob(t *testing.T) {
 	}
 }
 
+// A retry asks whether an image built before is still on the server, and
+// what its ID is, before using it instead of building it again.
+func TestBuilder_ImageJobAnswersTheImageID(t *testing.T) {
+	b, d, _ := newBuilder(ownersLimits)
+	rec := newReconciler(t, d.fakeDocker, t.TempDir())
+	rec.Builder = b
+	d.addImage("stackstead/web:production-aaaaaaa-d0190cccc", "sha256:feed")
+	res := rec.RunJob(context.Background(), proto.Job{ID: "j1", Kind: proto.JobImage, Service: proto.DesiredService{Image: "stackstead/web:production-aaaaaaa-d0190cccc"}, Timeout: time.Minute})
+	if !res.OK || res.Digest != "sha256:feed" {
+		t.Fatalf("result = %+v, want OK with sha256:feed", res)
+	}
+	res = rec.RunJob(context.Background(), proto.Job{ID: "j2", Kind: proto.JobImage, Service: proto.DesiredService{Image: "stackstead/web:gone"}, Timeout: time.Minute})
+	if res.OK || res.Digest != "" {
+		t.Fatalf("a missing image: %+v, want not OK", res)
+	}
+}
+
 // Docker 27 and older: layers unused for 14 days go nightly at 04:00, once a
 // night, and never while a build runs.
 func TestBuilder_AgePruneNightlyOnOldDocker(t *testing.T) {

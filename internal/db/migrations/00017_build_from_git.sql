@@ -41,7 +41,26 @@ create table deployment_steps (
     primary key (deployment_id, key)
 );
 
+-- What a deploy from Git built: for each service, the image, its ID on the
+-- server, the commit, the repository and GitHub's check for it. A retry
+-- reuses these images; a rollback finds them by ID.
+alter table deployments add column image_digests jsonb;
+-- false once an owner or admin chose to go live without waiting for checks.
+alter table deployments add column wait_checks boolean;
+-- The GitHub delivery that queued a deploy, so a redelivery never queues it again.
+alter table deployments add column delivery text;
+create index deployments_delivery on deployments (delivery) where delivery is not null;
+alter table deployments drop constraint deployments_trigger_check;
+alter table deployments add constraint deployments_trigger_check check (trigger in ('dashboard', 'ci', 'registry', 'rollback', 'promote', 'git'));
+
 -- +goose Down
+alter table deployments drop constraint deployments_trigger_check;
+update deployments set trigger = 'dashboard' where trigger = 'git';
+alter table deployments add constraint deployments_trigger_check check (trigger in ('dashboard', 'ci', 'registry', 'rollback', 'promote'));
+drop index deployments_delivery;
+alter table deployments drop column delivery;
+alter table deployments drop column wait_checks;
+alter table deployments drop column image_digests;
 drop table deployment_steps;
 alter table servers drop column build_cache_bytes;
 alter table servers drop column build_limits;

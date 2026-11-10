@@ -170,10 +170,12 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 	return d, nil
 }
 
-// keepImages lists the images of each service's last deployments, for rollback.
+// keepImages lists the images of each service's last deployments, for rollback,
+// and the images a deploy from Git built and did not take live, for a retry.
 func keepImages(ctx context.Context, q db.Querier, serverID uuid.UUID) ([]string, error) {
 	rows, err := q.Query(ctx, `select d.snapshot from deployments d join environments e on e.id = d.environment_id
-		where e.server_id = $1 and d.status = 'succeeded' and d.finished_at > now() - $2::interval and d.snapshot is not null
+		where e.server_id = $1 and d.finished_at > now() - $2::interval and d.snapshot is not null
+		and (d.status = 'succeeded' or (d.image_digests is not null and d.status in ('failed', 'cancelled')))
 		order by d.created_at desc`, serverID, fmt.Sprintf("%d seconds", int(KeepFor.Seconds())))
 	if err != nil {
 		return nil, err

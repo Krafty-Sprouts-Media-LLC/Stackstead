@@ -38,6 +38,7 @@ const (
 	TriggerRegistry  Trigger = "registry"
 	TriggerRollback  Trigger = "rollback"
 	TriggerPromote   Trigger = "promote"
+	TriggerGit       Trigger = "git" // a push to GitHub, or Re-run on GitHub
 )
 
 // Status is where a deployment is.
@@ -76,6 +77,24 @@ type Deployment struct {
 	Source string
 	// CommitSHA is the commit a deployment from Git built; empty otherwise.
 	CommitSHA string
+	// Images are the images built from Git for this deployment, by service.
+	Images map[uuid.UUID]BuiltImage
+	// WaitChecks is false once someone chose to go live without waiting for
+	// GitHub checks; nil follows each service's setting.
+	WaitChecks *bool
+	// Delivery is the GitHub webhook delivery that queued it.
+	Delivery string
+}
+
+// BuiltImage is an image built from Git for one service of a deployment.
+type BuiltImage struct {
+	Image          string `json:"image"`            // repository and tag, stackstead/...
+	Digest         string `json:"digest,omitempty"` // Docker's image ID on the server, once built
+	Commit         string `json:"commit"`
+	Repo           string `json:"repo"` // owner/name
+	RepoID         int64  `json:"repoId"`
+	InstallationID int64  `json:"installationId"`
+	CheckRunID     int64  `json:"checkRunId,omitempty"` // the service's check on GitHub
 }
 
 // Create records a new (queued) deployment.
@@ -87,21 +106,32 @@ func Create(ctx context.Context, q db.Querier, d Deployment) (uuid.UUID, error) 
 	if d.Source == "" {
 		d.Source = services.SourceRegistry
 	}
-	_, err := q.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, group_id, service_id, service_ids, trigger, tag, snapshot, started_by, source, commit_sha)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, nullif($12, ''))`,
-		id, d.WorkspaceID, d.EnvironmentID, d.GroupID, d.ServiceID, d.ServiceIDs, d.Trigger, d.Tag, d.Snapshot, d.StartedBy, d.Source, d.CommitSHA)
+	var images []byte
+	if d.Images != nil {
+		var err error
+		if images, err = json.Marshal(d.Images); err != nil {
+			return uuid.Nil, err
+		}
+	}
+	_, err := q.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, group_id, service_id, service_ids, trigger, tag, snapshot, started_by, source, commit_sha, image_digests, delivery)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, nullif($12, ''), $13, nullif($14, ''))`,
+		id, d.WorkspaceID, d.EnvironmentID, d.GroupID, d.ServiceID, d.ServiceIDs, d.Trigger, d.Tag, d.Snapshot, d.StartedBy, d.Source, d.CommitSHA, images, d.Delivery)
 	return id, err
 }
 
 const depCols = `id, workspace_id, environment_id, group_id, service_id, service_ids, trigger, tag, status, coalesce(failed_step, ''), coalesce(reason, ''),
-	snapshot, log, started_by, created_at, started_at, finished_at, source, coalesce(commit_sha, '')`
+	snapshot, log, started_by, created_at, started_at, finished_at, source, coalesce(commit_sha, ''), image_digests, wait_checks, coalesce(delivery, '')`
 
 func scanDep(r pgx.Row) (Deployment, error) {
 	var d Deployment
+	var images []byte
 	err := r.Scan(&d.ID, &d.WorkspaceID, &d.EnvironmentID, &d.GroupID, &d.ServiceID, &d.ServiceIDs, &d.Trigger, &d.Tag, &d.Status, &d.FailedStep, &d.Reason,
-		&d.Snapshot, &d.Log, &d.StartedBy, &d.CreatedAt, &d.StartedAt, &d.FinishedAt, &d.Source, &d.CommitSHA)
+		&d.Snapshot, &d.Log, &d.StartedBy, &d.CreatedAt, &d.StartedAt, &d.FinishedAt, &d.Source, &d.CommitSHA, &images, &d.WaitChecks, &d.Delivery)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Deployment{}, projects.ErrNotFound
+	}
+	if err == nil && images != nil {
+		err = json.Unmarshal(images, &d.Images)
 	}
 	return d, err
 }

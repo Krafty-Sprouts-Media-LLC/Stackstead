@@ -32,6 +32,11 @@ type BuilderState struct {
 // job carries a BuildJob.
 const JobBuild JobKind = "build"
 
+// JobImage asks whether the image Service.Image is on the server and, when
+// it is, answers with its ID in JobResult.Digest. A retry asks it before
+// using an image built for an earlier attempt.
+const JobImage JobKind = "image"
+
 // TypeJobLog carries lines a running job wrote (helper -> brain), so a
 // build's output shows while it runs.
 const TypeJobLog = "jobLog"

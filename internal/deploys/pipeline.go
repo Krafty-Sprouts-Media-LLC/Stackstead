@@ -1,0 +1,849 @@
+// The pipeline of a deploy from Git (design 7), before Phase 2's release
+// step: the images built side by side on the server, then the wait for
+// GitHub checks. Each step is recorded with its log for the pipeline
+// screen, and the commit's check on GitHub follows the deploy along. A
+// deploy can be cancelled until it switches, retried from the step that
+// failed with the images already built, and taken live without waiting
+// for checks by an owner or admin.
+package deploys
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// buildTimeout is how long one image may take to build, waiting for a
+// build slot included.
+const buildTimeout = time.Hour
+
+// runState is a deployment this control server has queued or is running.
+type runState struct {
+	ctx    context.Context
+	cancel context.CancelCauseFunc
+
+	mu         sync.Mutex
+	live       bool   // it switched: it can no longer be cancelled
+	superseded string // the newer commit that replaced it
+	shas       []string
+	skipped    bool
+	wake       chan struct{} // a webhook said a commit's checks changed
+	skip       chan struct{} // closed: go live without waiting for checks
+}
+
+func newRunState() *runState {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	return &runState{ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1), skip: make(chan struct{})}
+}
+
+// stopped ends a deploy before it goes live: the reason is what people see.
+type stopped struct{ reason string }
+
+func (s stopped) Error() string { return s.reason }
+
+// stop cancels the deploy, unless it has already switched.
+func (rs *runState) stop(reason string) bool {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if rs.live {
+		return false
+	}
+	rs.cancel(stopped{reason})
+	return true
+}
+
+// goLive marks the point of no return; false when it was cancelled first.
+func (rs *runState) goLive() bool {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if rs.ctx.Err() != nil {
+		return false
+	}
+	rs.live = true
+	return true
+}
+
+func (rs *runState) supersede(by string) {
+	rs.mu.Lock()
+	rs.superseded = by
+	rs.mu.Unlock()
+	rs.poke()
+}
+
+func (rs *runState) supersededBy() string {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	return rs.superseded
+}
+
+func (rs *runState) poke() {
+	select {
+	case rs.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (rs *runState) wakeFor(sha string) {
+	rs.mu.Lock()
+	match := slices.Contains(rs.shas, sha)
+	rs.mu.Unlock()
+	if match {
+		rs.poke()
+	}
+}
+
+func (rs *runState) setShas(shas []string) {
+	rs.mu.Lock()
+	rs.shas = shas
+	rs.mu.Unlock()
+}
+
+func (rs *runState) skipChecks() {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if !rs.skipped {
+		rs.skipped = true
+		close(rs.skip)
+	}
+}
+
+func (rs *runState) checksSkipped() bool {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	return rs.skipped
+}
+
+// register keeps what a queued deployment needs to run.
+func (e *Engine) register(id uuid.UUID, req Request) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.reqs[id] = req
+	e.done[id] = make(chan struct{})
+	e.runs[id] = newRunState()
+}
+
+func (e *Engine) runOf(id uuid.UUID) *runState {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.runs[id]
+}
+
+// stopRun cancels a deployment this server is running, unless it switched.
+func (e *Engine) stopRun(id uuid.UUID, reason string) bool {
+	if rs := e.runOf(id); rs != nil {
+		return rs.stop(reason)
+	}
+	return false
+}
+
+// supersede tells a running deployment a newer push replaced it: it stops
+// waiting for its checks.
+func (e *Engine) supersede(id uuid.UUID, by string) {
+	if rs := e.runOf(id); rs != nil {
+		rs.supersede(by)
+	}
+}
+
+// stopReason says why a deploy stopped before going live, or false when
+// it did not.
+func stopReason(ctx context.Context, err error) (string, bool) {
+	var s stopped
+	if errors.As(err, &s) {
+		return s.reason, true
+	}
+	if ctx.Err() != nil {
+		if errors.As(context.Cause(ctx), &s) {
+			return s.reason, true
+		}
+		return "Cancelled.", true
+	}
+	return "", false
+}
+
+// skipStep ends a step as skipped, with why.
+type skipStep struct{ msg string }
+
+func (s skipStep) Error() string { return s.msg }
+
+// stage runs one step of the deploy and records it: running while fn
+// runs, then how it ended. Lines logged meanwhile go to the step too.
+func (r *deployRun) stage(ctx context.Context, key string, fn func() error) error {
+	bg := context.WithoutCancel(ctx)
+	st := r.e.steps
+	if err := st.Begin(bg, r.d.ID, key); err != nil {
+		r.e.d.Logf("deployment %s: could not record step %s: %v", r.d.ID, key, err)
+	} else {
+		_ = st.Running(bg, r.d.ID, key)
+	}
+	r.setCur(key)
+	err := fn()
+	r.setCur("")
+	state, msg := StepSucceeded, ""
+	var se stepError
+	var sk skipStep
+	switch {
+	case err == nil:
+	case errors.As(err, &sk):
+		state, msg, err = StepSkipped, sk.msg, nil
+	case func() bool { _, ok := stopReason(ctx, err); return ok }():
+		state = StepCancelled
+	case errors.As(err, &se):
+		state, msg = StepFailed, variables.MaskValues(r.secret, se.msg)
+	default:
+		state, msg = StepFailed, "Something went wrong on the control server. It has been logged."
+	}
+	if err := st.Finish(bg, r.d.ID, key, state, msg); err != nil {
+		r.e.d.Logf("deployment %s: could not record how step %s ended: %v", r.d.ID, key, err)
+	}
+	return err
+}
+
+// failStep records a step that failed before it could start.
+func (r *deployRun) failStep(ctx context.Context, key, msg string) error {
+	bg := context.WithoutCancel(ctx)
+	_ = r.e.steps.Begin(bg, r.d.ID, key)
+	_ = r.e.steps.Finish(bg, r.d.ID, key, StepFailed, variables.MaskValues(r.secret, msg))
+	return stepError{key, msg}
+}
+
+func (r *deployRun) setCur(key string) {
+	r.mu.Lock()
+	r.cur = key
+	r.mu.Unlock()
+}
+
+func (r *deployRun) curKey() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.cur
+}
+
+func (r *deployRun) image(id uuid.UUID) (BuiltImage, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	b, ok := r.images[id]
+	return b, ok
+}
+
+func (r *deployRun) setImage(id uuid.UUID, b BuiltImage) {
+	r.mu.Lock()
+	r.images[id] = b
+	r.mu.Unlock()
+}
+
+// builtIDs lists the services built from Git, in a fixed order.
+func (r *deployRun) builtIDs() []uuid.UUID {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	ids := make([]uuid.UUID, 0, len(r.images))
+	for id := range r.images {
+		ids = append(ids, id)
+	}
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+	return ids
+}
+
+func (r *deployRun) saveImages(ctx context.Context) {
+	r.mu.Lock()
+	raw, err := json.Marshal(r.images)
+	r.mu.Unlock()
+	if err == nil {
+		_, err = r.e.d.Pool.Exec(ctx, `update deployments set image_digests = $2 where id = $1`, r.d.ID, raw)
+	}
+	if err != nil {
+		r.e.d.Logf("deployment %s: could not record its built images: %v", r.d.ID, err)
+	}
+}
+
+// accessLost marks the services that build from the repository: GitHub no
+// longer lets the app read it, so they stop deploying on push.
+func (r *deployRun) accessLost(ctx context.Context, b BuiltImage) {
+	if err := services.SourceAccessLost(ctx, r.e.d.Pool, b.InstallationID, b.RepoID); err != nil {
+		r.e.d.Logf("deployment %s: could not mark access to %s as lost: %v", r.d.ID, b.Repo, err)
+	}
+}
+
+// prepareBuilds settles which services this deploy builds from Git and at
+// which commit: those a push or a re-run named, and, for a deploy from the
+// dashboard, every service that builds from Git, at its branch's head. A
+// group member a push did not touch keeps running the image it runs.
+func (r *deployRun) prepareBuilds(ctx context.Context, svcs []services.Service) error {
+	bg := context.WithoutCancel(ctx)
+	for _, s := range svcs {
+		b, ok := r.image(s.ID)
+		if !ok {
+			if r.req.rollback != nil || s.Source.Active != services.SourceGit {
+				continue
+			}
+			if r.d.Trigger == TriggerGit && s.LiveImage != "" {
+				continue
+			}
+			g := s.Source.Git
+			b = BuiltImage{Repo: g.FullName, RepoID: g.RepoID, InstallationID: g.InstallationID}
+		}
+		if b.Commit == "" {
+			sha, err := r.branchHead(ctx, b)
+			if err != nil {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				return r.failStep(ctx, "build:"+s.ID.String(), err.Error())
+			}
+			b.Commit = sha
+		}
+		if b.Image == "" {
+			b.Image = imageName(s.Name, r.envName, b.Commit, r.d.ID)
+		}
+		r.setImage(s.ID, b)
+	}
+	ids := r.builtIDs()
+	if len(ids) == 0 {
+		return nil
+	}
+	r.saveImages(bg)
+	var shas []string
+	for _, id := range ids {
+		b, _ := r.image(id)
+		shas = append(shas, b.Commit)
+	}
+	r.rs.setShas(shas)
+	if r.d.CommitSHA == "" {
+		first, _ := r.image(ids[0])
+		for _, s := range svcs {
+			if b, ok := r.image(s.ID); ok {
+				first = b
+				break
+			}
+		}
+		r.d.CommitSHA = first.Commit
+		if _, err := r.e.d.Pool.Exec(bg, `update deployments set commit_sha = $2, source = 'git' where id = $1`, r.d.ID, first.Commit); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// branchHead is the commit the environment's branch points at now.
+func (r *deployRun) branchHead(ctx context.Context, b BuiltImage) (string, error) {
+	gh := r.e.d.GitHub
+	if gh == nil {
+		return "", errors.New("GitHub is not connected on this control server, so " + b.Repo + " cannot be built. Connect GitHub in Settings.")
+	}
+	tok, err := gh.Tokens.Token(ctx, b.InstallationID)
+	if errors.Is(err, github.ErrAccessRemoved) {
+		r.accessLost(context.WithoutCancel(ctx), b)
+		return "", errors.New(accessRemoved(b.Repo))
+	}
+	if err != nil {
+		return "", errors.New("GitHub could not be reached to read " + b.Repo + ": " + err.Error())
+	}
+	sha, err := gh.Client.BranchHead(ctx, tok, b.Repo, r.branch)
+	if github.IsNotFound(err) {
+		return "", errors.New("The branch " + r.branch + " is not in " + b.Repo + ". Choose the branch this environment follows in its settings.")
+	}
+	if err != nil {
+		return "", errors.New("GitHub could not be reached to read " + b.Repo + ": " + err.Error())
+	}
+	return sha, nil
+}
+
+// buildImages builds every image of the deploy at once; the server runs
+// as many side by side as its build slots allow. Each build is its own
+// step. When one fails the others still finish, so a retry reuses them.
+func (r *deployRun) buildImages(ctx context.Context, plans []Plan, server uuid.UUID) error {
+	var todo []Plan
+	for _, p := range plans {
+		if p.Built {
+			todo = append(todo, p)
+		}
+	}
+	if len(todo) == 0 {
+		return nil
+	}
+	bg := context.WithoutCancel(ctx)
+	r.reportStep(bg, "Building")
+	var arch string
+	_ = r.e.d.Pool.QueryRow(bg, `select coalesce(arch, '') from servers where id = $1`, server).Scan(&arch)
+	errs := make([]error, len(todo))
+	var wg sync.WaitGroup
+	for i, p := range todo {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs[i] = r.buildOne(ctx, p, server, arch)
+		}()
+	}
+	wg.Wait()
+	r.saveImages(bg)
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *deployRun) buildOne(ctx context.Context, p Plan, server uuid.UUID, arch string) error {
+	id := p.Service.ID
+	key := "build:" + id.String()
+	bg := context.WithoutCancel(ctx)
+	b, _ := r.image(id)
+	if b.Digest != "" {
+		// Built for an earlier attempt: used again while the server still has it.
+		res, err := r.e.job(ctx, server, proto.Job{ID: uuid.NewString(), Kind: proto.JobImage, Service: proto.DesiredService{Image: b.Image}, Timeout: time.Minute})
+		if err == nil && res.OK && res.Digest == b.Digest {
+			st := r.e.steps
+			_ = st.Begin(bg, r.d.ID, key)
+			_ = st.Running(bg, r.d.ID, key)
+			_ = st.Append(bg, r.d.ID, key, []string{"Using the image built for the earlier attempt: " + b.Image})
+			_ = st.Finish(bg, r.d.ID, key, StepSucceeded, "")
+			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		r.log("The image of %s built before is no longer on the server, so it is built again", p.Service.Name)
+		b.Digest = ""
+		r.setImage(id, b)
+	}
+	gh := r.e.d.GitHub
+	if gh == nil {
+		return r.failStep(ctx, key, "GitHub is not connected on this control server, so "+b.Repo+" cannot be built. Connect GitHub in Settings.")
+	}
+	tok, err := gh.Tokens.Token(ctx, b.InstallationID)
+	switch {
+	case errors.Is(err, github.ErrAccessRemoved):
+		r.accessLost(bg, b)
+		return r.failStep(ctx, key, accessRemoved(b.Repo))
+	case err != nil && ctx.Err() != nil:
+		return ctx.Err()
+	case err != nil:
+		return r.failStep(ctx, key, "GitHub could not be reached for access to "+b.Repo+": "+err.Error())
+	}
+	g := p.Service.Source.Git
+	secrets := map[string]string{}
+	for _, name := range g.SecretBuildArgs {
+		if v, ok := p.Resolved.Env[name]; ok {
+			secrets[name] = v
+		}
+	}
+	platform := ""
+	if arch != "" {
+		platform = "linux/" + arch
+	}
+	job := proto.BuildJob{RepoURL: strings.TrimRight(gh.Client.Web, "/") + "/" + b.Repo + ".git", Commit: b.Commit, Token: tok,
+		Dockerfile: g.Dockerfile, Context: g.Context, Tag: b.Image, Args: g.BuildArgs, Secrets: secrets, Platform: platform, StepKey: key}
+	digest, err := r.e.BuildImage(ctx, server, r.d.ID, job, buildTimeout)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return stepError{key, err.Error()}
+	}
+	b.Digest = digest
+	r.setImage(id, b)
+	return nil
+}
+
+// waitChecks waits, after the builds, for the GitHub checks of each commit
+// built: going live waits until they pass. A failed check stops the deploy
+// and names it; a newer push ends the wait; an owner or admin can go live
+// without it.
+func (r *deployRun) waitChecks(ctx context.Context, plans []Plan) error {
+	gh := r.e.d.GitHub
+	if gh == nil {
+		return nil
+	}
+	var targets []BuiltImage
+	seen := map[string]bool{}
+	for _, p := range plans {
+		b, ok := r.image(p.Service.ID)
+		if !ok || !p.Built {
+			continue
+		}
+		if w := p.Service.Source.Git.WaitForChecks; w != nil && !*w {
+			continue
+		}
+		if k := b.Repo + "@" + b.Commit; !seen[k] {
+			seen[k] = true
+			targets = append(targets, b)
+		}
+	}
+	if len(targets) == 0 {
+		return nil
+	}
+	if prior := r.prior["checks"]; prior == StepSucceeded || prior == StepSkipped {
+		r.log("The GitHub checks were settled in the earlier attempt")
+		return nil
+	}
+	bg := context.WithoutCancel(ctx)
+	return r.stage(ctx, "checks", func() error {
+		const skipped = "Went live without waiting for GitHub checks."
+		if (r.d.WaitChecks != nil && !*r.d.WaitChecks) || r.rs.checksSkipped() {
+			return skipStep{skipped}
+		}
+		r.reportStep(bg, "Waiting for GitHub checks")
+		slug := ""
+		if gh.Slug != nil {
+			slug = gh.Slug(bg)
+		}
+		longest := gh.Wait.Max
+		if longest <= 0 {
+			longest = github.ChecksMax
+		}
+		for _, b := range targets {
+			sha := short(b.Commit)
+			r.log("Waiting for the checks of %s on GitHub. The images are built; they go live only when every check passes.", sha)
+			o := gh.Wait
+			o.Since, o.Ignore, o.Wake = r.d.CreatedAt, slug, r.rs.wake
+			o.Superseded = func() bool { return r.rs.supersededBy() != "" }
+			said := map[string]string{}
+			o.Progress = func(c github.Checks) {
+				for _, i := range c.Items {
+					if k := i.Source + ":" + i.Name; said[k] != i.State {
+						said[k] = i.State
+						r.log("%s: %s", i.Name, map[string]string{"pending": "running", "passed": "passed", "failed": "failed"}[i.State])
+					}
+				}
+			}
+			wctx, cancel := context.WithCancel(ctx)
+			go func() {
+				select {
+				case <-r.rs.skip:
+					cancel()
+				case <-wctx.Done():
+				}
+			}()
+			got, err := github.WaitChecks(wctx, gh.Client, gh.Tokens, b.InstallationID, b.Repo, b.Commit, o)
+			cancel()
+			if r.rs.checksSkipped() && ctx.Err() == nil {
+				return skipStep{skipped}
+			}
+			switch {
+			case errors.Is(err, github.ErrSuperseded):
+				return stopped{"replaced by a newer push (" + r.rs.supersededBy() + ")"}
+			case errors.Is(err, github.ErrAccessRemoved):
+				r.accessLost(bg, b)
+				return stepError{"checks", accessRemoved(b.Repo)}
+			case errors.Is(err, github.ErrChecksTimedOut):
+				return stepError{"checks", fmt.Sprintf("The checks on %s did not finish within %s, so nothing changed. Deploy again once they finish.", sha, minutes(longest))}
+			case err != nil && ctx.Err() != nil:
+				return ctx.Err()
+			case err != nil:
+				return stepError{"checks", "The checks on " + sha + " could not be read: " + err.Error()}
+			case got.State == "failed":
+				f := got.Failed()[0]
+				msg := fmt.Sprintf("The check %s failed on %s, so nothing changed.", f.Name, sha)
+				if f.URL != "" {
+					msg += " " + f.URL
+				}
+				return stepError{"checks", msg}
+			case got.State == "none":
+				r.log("%s has no checks on GitHub", sha)
+			default:
+				r.log("Every check passed on %s", sha)
+			}
+		}
+		return nil
+	})
+}
+
+func minutes(d time.Duration) string {
+	if m := int(d.Minutes()); m >= 1 {
+		return fmt.Sprintf("%d minute%s", m, plural(m, "", "s"))
+	}
+	return d.String()
+}
+
+// What goes back to GitHub. None of it can fail the deploy.
+
+func (r *deployRun) reporter() *github.Reporter {
+	gh := r.e.d.GitHub
+	if gh == nil {
+		return nil
+	}
+	return &github.Reporter{Client: gh.Client, Tokens: gh.Tokens, Logf: r.e.d.Logf}
+}
+
+// serviceChecks are the checks on GitHub of the services built, by service.
+func (r *deployRun) serviceChecks(ctx context.Context) map[uuid.UUID]github.ServiceCheck {
+	ids := r.builtIDs()
+	if len(ids) == 0 {
+		return nil
+	}
+	if r.names == nil {
+		r.names = map[uuid.UUID]string{}
+		rows, err := r.e.d.Pool.Query(ctx, `select id, name from services where id = any($1)`, r.d.ServiceIDs)
+		if err == nil {
+			for rows.Next() {
+				var id uuid.UUID
+				var name string
+				if rows.Scan(&id, &name) == nil {
+					r.names[id] = name
+				}
+			}
+			rows.Close()
+		}
+	}
+	details := ""
+	if gh := r.e.d.GitHub; gh != nil && gh.DetailsURL != nil {
+		details = gh.DetailsURL(r.d.WorkspaceID, r.d.ID)
+	}
+	out := map[uuid.UUID]github.ServiceCheck{}
+	for _, id := range ids {
+		b, _ := r.image(id)
+		if b.Commit == "" {
+			continue
+		}
+		out[id] = github.ServiceCheck{InstallationID: b.InstallationID, Repo: b.Repo, SHA: b.Commit, Service: r.names[id], DetailsURL: details, ID: b.CheckRunID}
+	}
+	return out
+}
+
+// reportStart adds each built service's check, queued, on its commit.
+func (r *deployRun) reportStart(ctx context.Context) {
+	rep := r.reporter()
+	if rep == nil {
+		return
+	}
+	changed := false
+	for id, c := range r.serviceChecks(ctx) {
+		if c.ID != 0 {
+			continue
+		}
+		if n := rep.Start(ctx, c); n != 0 {
+			b, _ := r.image(id)
+			b.CheckRunID = n
+			r.setImage(id, b)
+			changed = true
+		}
+	}
+	if changed {
+		r.saveImages(ctx)
+	}
+}
+
+func (r *deployRun) reportStep(ctx context.Context, title string) {
+	rep := r.reporter()
+	if rep == nil {
+		return
+	}
+	for _, c := range r.serviceChecks(ctx) {
+		rep.Step(ctx, c, title)
+	}
+}
+
+func (r *deployRun) reportFinish(ctx context.Context, ok bool, summary string) {
+	rep := r.reporter()
+	if rep == nil {
+		return
+	}
+	for _, c := range r.serviceChecks(ctx) {
+		rep.Finish(ctx, c, ok, variables.MaskValues(r.secret, summary))
+	}
+}
+
+func (r *deployRun) reportCancel(ctx context.Context, summary string) {
+	rep := r.reporter()
+	if rep == nil {
+		return
+	}
+	for _, c := range r.serviceChecks(ctx) {
+		rep.Cancel(ctx, c, summary)
+	}
+}
+
+// reportDeployed records on GitHub, once for each repository and commit,
+// that the environment now runs it, with its address when it has one.
+func (r *deployRun) reportDeployed(ctx context.Context, plans []Plan) {
+	rep := r.reporter()
+	if rep == nil {
+		return
+	}
+	done := map[string]bool{}
+	for _, p := range plans {
+		b, ok := r.image(p.Service.ID)
+		if !ok || done[b.Repo+"@"+b.Commit] {
+			continue
+		}
+		done[b.Repo+"@"+b.Commit] = true
+		live := ""
+		if auto, err := r.e.automatic(ctx, r.e.d.Pool, p.Service); err == nil {
+			live = auto["PUBLIC_URL"].Value
+		}
+		rep.Deployed(ctx, b.InstallationID, b.Repo, b.Commit, r.envName, live)
+	}
+}
+
+// stepName is how a step key reads in a sentence.
+func stepName(key string) string {
+	if strings.HasPrefix(key, "build:") {
+		return "build"
+	}
+	return key
+}
+
+// registerPipelineActions adds deploy.retry, deploy.cancel and
+// deploy.skip_checks.
+func (e *Engine) registerPipelineActions(reg *actions.Registry) {
+	reg.Register(actions.Definition{
+		Name: "deploy.retry", Risk: actions.RiskHigh, MinRole: tenancy.RoleDeveloper,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct{ DeploymentID uuid.UUID }
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			old, err := visibleDeployment(ctx, tx, c, in.DeploymentID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if old.Status != StatusFailed && old.Status != StatusCancelled {
+				return actions.Result{}, actions.Invalid("Only a deploy that failed or was cancelled can be retried.")
+			}
+			if e.runOf(old.ID) != nil {
+				return actions.Result{}, actions.Invalid("This deploy is still running.")
+			}
+			var newer bool
+			if err := tx.QueryRow(ctx, `select exists (select 1 from deployments where workspace_id = $1 and id <> $2 and service_ids && $3
+				and created_at > $4 and status in ('queued', 'running', 'succeeded'))`, c.WorkspaceID, old.ID, old.ServiceIDs, old.CreatedAt).Scan(&newer); err != nil {
+				return actions.Result{}, err
+			}
+			if newer {
+				return actions.Result{}, actions.Invalid("A newer deploy of these services has run since, so retrying this one would go back to older code. Deploy again instead.")
+			}
+			req := Request{WorkspaceID: c.WorkspaceID, GroupID: old.GroupID, ServiceID: old.ServiceID, ServiceIDs: old.ServiceIDs, Trigger: old.Trigger,
+				IncludeStaged: old.Trigger == TriggerDashboard, Commit: old.CommitSHA, Actor: c.Actor, retry: true, retryFrom: old.FailedStep}
+			if old.Snapshot != nil {
+				var snaps map[uuid.UUID]ServiceSnapshot
+				if err := json.Unmarshal(old.Snapshot, &snaps); err != nil {
+					return actions.Result{}, err
+				}
+				if old.Trigger == TriggerRollback {
+					req.rollback = snaps
+				} else {
+					req.fixed = snaps
+				}
+			}
+			if _, err := tx.Exec(ctx, `update deployments set status = 'queued', failed_step = null, reason = null, finished_at = null where id = $1`, old.ID); err != nil {
+				return actions.Result{}, err
+			}
+			svcs, _ := servicesByID(ctx, tx, c.WorkspaceID, old.ServiceIDs)
+			summary := "Retried the deploy of " + serviceNames(svcs)
+			if old.FailedStep != "" {
+				summary += " from its " + stepName(old.FailedStep) + " step"
+			}
+			return actions.Result{
+				Output:   map[string]any{"deploymentId": old.ID},
+				Activity: activityEntry(summary, "deployment", old.ID),
+				AfterCommit: func() {
+					e.register(old.ID, req)
+					e.Start(old.ID)
+				},
+			}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "deploy.cancel", Risk: actions.RiskMedium, MinRole: tenancy.RoleDeveloper,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct{ DeploymentID uuid.UUID }
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			d, err := visibleDeployment(ctx, tx, c, in.DeploymentID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			reason := "Cancelled by " + c.Actor.Label + "."
+			switch d.Status {
+			case StatusQueued:
+				if _, err := tx.Exec(ctx, `update deployments set status = 'cancelled', reason = $2, finished_at = now() where id = $1 and status = 'queued'`, d.ID, reason); err != nil {
+					return actions.Result{}, err
+				}
+				e.stopRun(d.ID, reason)
+			case StatusRunning:
+				if !e.stopRun(d.ID, reason) {
+					return actions.Result{}, actions.Invalid("This deploy has already switched to the new version, so it can no longer be cancelled. Roll back to the version before instead.")
+				}
+			default:
+				return actions.Result{}, actions.Invalid("This deploy has already finished.")
+			}
+			svcs, _ := servicesByID(ctx, tx, c.WorkspaceID, d.ServiceIDs)
+			return actions.Result{Output: map[string]any{"deploymentId": d.ID}, Activity: activityEntry("Cancelled the deploy of "+serviceNames(svcs), "deployment", d.ID)}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "deploy.skip_checks", Risk: actions.RiskHigh, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct{ DeploymentID uuid.UUID }
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			d, err := visibleDeployment(ctx, tx, c, in.DeploymentID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if d.CommitSHA == "" {
+				return actions.Result{}, actions.Invalid("This deploy does not build from GitHub, so it does not wait for checks.")
+			}
+			if d.Status != StatusQueued && d.Status != StatusRunning {
+				return actions.Result{}, actions.Invalid("This deploy has already finished.")
+			}
+			if _, err := tx.Exec(ctx, `update deployments set wait_checks = false where id = $1`, d.ID); err != nil {
+				return actions.Result{}, err
+			}
+			rs := e.runOf(d.ID)
+			return actions.Result{
+				Output:   map[string]any{"deploymentId": d.ID},
+				Activity: activityEntry("Went live without waiting for GitHub checks on "+short(d.CommitSHA), "deployment", d.ID),
+				AfterCommit: func() {
+					if rs != nil {
+						rs.skipChecks()
+					}
+				},
+			}, nil
+		},
+	})
+}
+
+// visibleDeployment is a deployment of the workspace in a project open to
+// the person.
+func visibleDeployment(ctx context.Context, q pgx.Tx, c actions.Call, id uuid.UUID) (Deployment, error) {
+	d, err := Get(ctx, q, c.WorkspaceID, id)
+	if err != nil {
+		return Deployment{}, err
+	}
+	if _, err := projects.GetEnvironment(ctx, q, c.Actor, c.WorkspaceID, d.EnvironmentID); err != nil {
+		return Deployment{}, err
+	}
+	return d, nil
+}
+
+func servicesByID(ctx context.Context, q pgx.Tx, ws uuid.UUID, ids []uuid.UUID) ([]services.Service, error) {
+	var out []services.Service
+	for _, id := range ids {
+		s, err := services.Get(ctx, q, actions.Actor{Kind: actions.ActorSystem}, ws, id)
+		if err != nil {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}

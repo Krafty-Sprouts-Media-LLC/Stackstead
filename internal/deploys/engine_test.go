@@ -66,6 +66,9 @@ func (h *fakeHelper) Send(ctx context.Context, server uuid.UUID, typ string, bod
 			res.Digest = h.digest
 			logs = []proto.JobLog{{JobID: j.ID, StepKey: j.Build.StepKey, Started: true}, {JobID: j.ID, StepKey: j.Build.StepKey, Lines: h.buildLines}}
 		}
+		if j.Kind == proto.JobImage {
+			res.Digest = h.digest
+		}
 		if j.Kind == proto.JobStart {
 			res.Containers = []string{proto.ContainerName(j.Service, 1)}
 		}

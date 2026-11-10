@@ -125,6 +125,8 @@ func WaitChecks(ctx context.Context, c *Client, tokens TokenSource, installation
 		now := o.Clock.Now()
 		settled := !now.Before(settles)
 		switch {
+		case errors.Is(err, ErrAccessRemoved):
+			return last, err
 		case accessGone(err):
 			return last, fmt.Errorf("%w: %v", ErrAccessRemoved, err)
 		case err != nil:

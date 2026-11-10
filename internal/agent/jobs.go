@@ -86,6 +86,15 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 			return fail("%v", err)
 		}
 		res.FreedBytes = freed
+	case proto.JobImage:
+		if r.Builder == nil {
+			return fail("This server is not set up for builds, so it holds no built images.")
+		}
+		id, err := r.Builder.Driver.ImageID(ctx, j.Service.Image)
+		if err != nil {
+			return fail("The image %s is no longer on this server.", j.Service.Image)
+		}
+		res.Digest = id
 	default:
 		return fail("This helper does not know the step %q. Update the helper.", j.Kind)
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/control"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
@@ -157,8 +158,15 @@ func NewRouter(d Deps) *http.ServeMux {
 		s.mountGitHub(h)
 		// GitHub's deliveries carry no session and are let in by their
 		// signature alone, so this address is not behind jsonOnly.
-		mux.Handle("POST /hooks/github", &github.Webhook{Pool: d.Pool, Box: d.Box, Client: d.GitHubClient, Handler: d.GitHubHandler,
-			AccessLost: services.SourceAccessLost, AccessRestored: services.SourceAccessRestored, Logf: d.Logf})
+		hook := &github.Webhook{Pool: d.Pool, Box: d.Box, Client: d.GitHubClient, Handler: d.GitHubHandler,
+			AccessLost: services.SourceAccessLost, AccessRestored: services.SourceAccessRestored, Logf: d.Logf}
+		// A push whose commit asks not to deploy goes in the trigger log.
+		if sk, ok := d.GitHubHandler.(interface {
+			OnSkipped(context.Context, db.Querier, github.Push) error
+		}); ok {
+			hook.Skipped = sk.OnSkipped
+		}
+		mux.Handle("POST /hooks/github", hook)
 	}
 	if d.Engine != nil {
 		domains.RegisterActions(d.Actions, &domains.Deps{Box: d.Box, Certs: d.Certs, Push: func(ctx context.Context, server uuid.UUID) {

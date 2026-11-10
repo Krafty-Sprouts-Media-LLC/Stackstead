@@ -54,6 +54,9 @@ func AuthFor(ctx context.Context, q db.Querier, box *secrets.Box, wsID uuid.UUID
 // will say so if it is really down).
 func ImageCheck(c Client, box *secrets.Box) deploys.Check {
 	return func(ctx context.Context, q db.Querier, p deploys.Plan) []deploys.Problem {
+		if p.Built {
+			return nil // built on the server from Git: in no registry
+		}
 		var arch string
 		if err := q.QueryRow(ctx, `select coalesce(arch, '') from servers where id = $1`, p.ServerID).Scan(&arch); err != nil || arch == "" {
 			return nil
