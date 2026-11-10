@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Projects · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<div>
+			<div class="title-line">
+				<h1>Projects</h1>
+				<span class="state warn pill">2 need a look</span>
+				<button class="hint" title="A project groups the services that work together, such as a website, its database and its cache. Each project has environments such as production, staging and previews of pull requests."><svg class="icon"><use href="#i-info"/></svg></button>
+			</div>
+			<p class="verdict">3 projects, 11 services. booking-api is slow and analytics failed to update.</p>
+		</div>
+		<div class="title-actions">
+			<button class="btn btn-primary"><svg class="icon"><use href="#i-plus"/></svg>New project</button>
+		</div>
+	</div>
+
+	<div class="stack">
+		<div class="toolbar">
+			<span class="search-box"><svg class="icon"><use href="#i-search"/></svg>Filter projects and services</span>
+			<div class="seg" aria-label="Show">
+				<button aria-pressed="true">All<span class="n">3</span></button>
+				<button aria-pressed="false">Needs attention<span class="n">2</span></button>
+				<button aria-pressed="false">Healthy<span class="n">1</span></button>
+			</div>
+			<button class="select">All tags<svg class="icon"><use href="#i-chevron-down"/></svg></button>
+			<span class="spacer"></span>
+			<button class="select"><svg class="icon"><use href="#i-arrow-down-up"/></svg>Recently deployed<svg class="icon"><use href="#i-chevron-down"/></svg></button>
+			<div class="seg icons" id="view" aria-label="Show as">
+				<button aria-pressed="true" data-view="cards" title="Cards"><svg class="icon"><use href="#i-layout-grid"/></svg></button>
+				<button aria-pressed="false" data-view="rows" title="Rows"><svg class="icon"><use href="#i-rows-3"/></svg></button>
+			</div>
+		</div>
+
+		<div class="pcards" id="cards">
+			<section class="panel pcard">
+				<div class="pcard-head">
+					<span class="mono-tile">CP</span>
+					<span class="two"><b><a href="project.html">Customer Portal</a></b><span>Next.js portal and Laravel booking API</span></span>
+					<span class="state warn">1 slow</span>
+				</div>
+				<div class="tags"><a class="mono" href="#" style="font-size:12.5px;margin-right:auto">portal.example.com</a><span class="tag">product</span></div>
+				<div class="rows">
+					<div class="row"><a class="state ok plain" href="#">portal-web</a><small>Next.js</small><span class="muted num">Today 08:15</span></div>
+					<div class="row"><a class="state warn plain" href="service.html">booking-api</a><small>Laravel</small><span class="state warn" style="margin-left:auto;font-size:12.5px">Slow, building now</span></div>
+					<div class="row"><a class="state ok plain" href="#">orders-db</a><small>PostgreSQL 18</small><span class="muted num">Yesterday</span></div>
+					<div class="row"><a class="state ok plain" href="#">portal-web</a><small>pr-142</small><span class="muted num">Yesterday 17:40</span></div>
+				</div>
+				<div class="pcard-foot">
+					<div><span>Environments</span>production, pr-142</div>
+					<div><span>Server</span>edge-01</div>
+					<div><span>Backups</span><b class="state ok">All covered</b></div>
+				</div>
+			</section>
+
+			<section class="panel pcard">
+				<div class="pcard-head">
+					<span class="mono-tile">CB</span>
+					<span class="two"><b><a href="#">Corner Bakery</a></b><span>WooCommerce shop for a client bakery</span></span>
+					<span class="state ok">Healthy</span>
+				</div>
+				<div class="tags"><a class="mono" href="#" style="font-size:12.5px;margin-right:auto">shop.cornerbakery.example</a><span class="tag">client</span><span class="tag">wordpress</span></div>
+				<div class="rows">
+					<div class="row"><a class="state ok plain" href="#">bakery-shop</a><small>WordPress</small><span class="muted num">3 days ago</span></div>
+					<div class="row"><a class="state ok plain" href="#">bakery-db</a><small>MariaDB 11</small><span class="muted num">3 days ago</span></div>
+					<div class="row"><a class="state ok plain" href="#">bakery-cache</a><small>Redis 8</small><span class="muted num">3 days ago</span></div>
+				</div>
+				<div class="pcard-foot">
+					<div><span>Environments</span>production, staging</div>
+					<div><span>Server</span>main-01</div>
+					<div><span>Backups</span><b class="state err">1 failing</b></div>
+				</div>
+			</section>
+
+			<section class="panel pcard">
+				<div class="pcard-head">
+					<span class="mono-tile">IT</span>
+					<span class="two"><b><a href="#">Internal tools</a></b><span>Automations, status page and analytics</span></span>
+					<span class="state err">1 failed</span>
+				</div>
+				<div class="tags"><a class="mono" href="#" style="font-size:12.5px;margin-right:auto">flows.harbourpine.example</a><span class="tag">internal</span></div>
+				<div class="rows">
+					<div class="row"><a class="state ok plain" href="#">automations</a><small>n8n</small><span class="muted num">Monday</span></div>
+					<div class="row"><a class="state ok plain" href="#">status-page</a><small>Static site</small><span class="muted num">2 weeks ago</span></div>
+					<div class="row"><a class="state err plain" href="#">analytics</a><small>Plausible</small><span class="state err" style="margin-left:auto;font-size:12.5px">Update failed at 04:00</span></div>
+					<div class="row"><a class="state ok plain" href="#">analytics-db</a><small>ClickHouse</small><span class="muted num">2 weeks ago</span></div>
+				</div>
+				<div class="pcard-foot">
+					<div><span>Environments</span>production</div>
+					<div><span>Server</span>main-01</div>
+					<div><span>Backups</span><b class="state ok">All covered</b></div>
+				</div>
+			</section>
+		</div>
+
+		<section class="panel" id="rows" hidden>
+			<div class="proj head"><span>Project</span><span>Services</span><span>Server</span><span>Backups</span><span>State</span></div>
+			<div class="proj">
+				<a class="proj-name" href="project.html"><span class="mono-tile">CP</span><span class="two"><b>Customer Portal</b><span class="mono">portal.example.com</span></span></a>
+				<span class="svcs">
+					<a class="svc state ok" href="#">portal-web</a>
+					<a class="svc state warn" href="service.html">booking-api</a>
+					<a class="svc state ok" href="#">orders-db</a>
+					<a class="svc state ok" href="#">portal-web <small>pr-142</small></a>
+				</span>
+				<span>edge-01</span>
+				<span class="state ok">All covered</span>
+				<span class="state warn">1 slow</span>
+			</div>
+			<div class="proj">
+				<a class="proj-name" href="#"><span class="mono-tile">CB</span><span class="two"><b>Corner Bakery</b><span class="mono">shop.cornerbakery.example</span></span></a>
+				<span class="svcs">
+					<a class="svc state ok" href="#">bakery-shop</a>
+					<a class="svc state ok" href="#">bakery-db</a>
+					<a class="svc state ok" href="#">bakery-cache</a>
+				</span>
+				<span>main-01</span>
+				<span class="state err">1 failing</span>
+				<span class="state ok">Healthy</span>
+			</div>
+			<div class="proj">
+				<a class="proj-name" href="#"><span class="mono-tile">IT</span><span class="two"><b>Internal tools</b><span class="mono">flows.harbourpine.example</span></span></a>
+				<span class="svcs">
+					<a class="svc state ok" href="#">automations</a>
+					<a class="svc state ok" href="#">status-page</a>
+					<a class="svc state err" href="#">analytics</a>
+					<a class="svc state ok" href="#">analytics-db</a>
+				</span>
+				<span>main-01</span>
+				<span class="state ok">All covered</span>
+				<span class="state err">1 failed</span>
+			</div>
+		</section>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'projects',
+	crumbs: ['Projects'],
+}
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+<script>
+// The two small buttons on the right switch between cards and rows. ?view=rows opens on rows.
+const show = (view) => {
+	document.getElementById('cards').hidden = view !== 'cards'
+	document.getElementById('rows').hidden = view !== 'rows'
+	for (const b of document.querySelectorAll('#view button')) b.setAttribute('aria-pressed', String(b.dataset.view === view))
+}
+document.getElementById('view').addEventListener('click', (e) => {
+	const b = e.target.closest('button')
+	if (b) show(b.dataset.view)
+})
+if (new URLSearchParams(location.search).get('view') === 'rows') show('rows')
+document.documentElement.dataset.h = document.documentElement.scrollHeight
+</script>
+</body>
+</html>

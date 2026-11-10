@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>booking-api domains and routing · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" title="App"><svg class="icon"><use href="#i-code-xml"/></svg></span>
+		<div>
+			<div class="title-line">
+				<h1>booking-api</h1>
+				<span class="chip">production</span>
+				<span class="state warn pill">Degraded</span>
+			</div>
+			<p class="verdict">Answers on 3 addresses of its own and a temporary one. booking.harbourpine.example does not point here yet.</p>
+		</div>
+		<div class="title-actions">
+			<a class="btn" href="#"><svg class="icon"><use href="#i-arrow-up-right"/></svg>Open</a>
+			<span class="split">
+				<button class="btn btn-primary"><svg class="icon"><use href="#i-rocket"/></svg>Deploy</button>
+				<button class="btn btn-primary" aria-label="More ways to deploy"><svg class="icon"><use href="#i-chevron-down"/></svg></button>
+			</span>
+		</div>
+	</div>
+
+	<div class="stack">
+		<section class="panel" aria-labelledby="attention">
+			<div class="panel-head">
+				<h2 class="panel-title" id="attention">Needs attention</h2>
+				<span class="bubble" style="box-shadow:none">1</span>
+			</div>
+			<article class="issue">
+				<span class="issue-mark"><svg class="icon"><use href="#i-triangle-alert"/></svg></span>
+				<div>
+					<h3>booking.harbourpine.example points to another server</h3>
+					<p>It points to 198.51.100.20, where another site answers. Visitors who open it do not reach booking-api, and its certificate cannot be issued. Change this record where the domain's DNS is kept, at Namecheap:</p>
+					<div class="rec" style="max-width:600px;margin-top:10px">
+						<div class="rec-row head"><span>Type</span><span>Name</span><span>Value</span><span></span></div>
+						<div class="rec-row">
+							<span class="mono">A</span>
+							<span class="mono">booking</span>
+							<span><span class="mono strong">178.62.40.117</span> <span class="mono was" style="margin-left:8px">198.51.100.20</span></span>
+							<button class="btn btn-sm btn-ghost btn-icon" title="Copy the value"><svg class="icon"><use href="#i-copy"/></svg></button>
+						</div>
+						<div class="rec-note"><svg class="icon"><use href="#i-clock"/></svg><span>Checked 40 seconds ago, and again every minute. HTTPS is set up by itself once it points here.</span></div>
+					</div>
+				</div>
+				<div class="issue-side">
+					<span class="issue-meta">Action needed · for 2 days</span>
+					<div class="issue-actions">
+						<button class="btn btn-primary">Check now</button>
+						<button class="btn"><svg class="icon ai"><use href="#i-sparkles"/></svg>Investigate with AI</button>
+						<button class="btn btn-ghost">Remove the domain</button>
+					</div>
+				</div>
+			</article>
+		</section>
+
+		<section class="panel facts" aria-label="How visitors reach it" style="grid-template-columns:1.5fr 0.65fr 1.15fr 0.8fr 1.3fr 1.25fr">
+			<div class="fact">
+				<span class="k">Main address</span>
+				<span class="v"><a class="mono" href="#">api.portal.example.com</a><button title="Copy the address"><svg class="icon"><use href="#i-copy"/></svg></button></span>
+			</div>
+			<div class="fact">
+				<span class="k">Sends to</span>
+				<span class="v">Port 8080</span>
+			</div>
+			<div class="fact">
+				<span class="k">Records point to</span>
+				<span class="v"><span class="mono">178.62.40.117</span> <small>edge-01</small></span>
+			</div>
+			<div class="fact">
+				<span class="k">HTTPS</span>
+				<span class="v"><span class="state ok">3 of 4 valid</span></span>
+			</div>
+			<div class="fact">
+				<span class="k">Records made for you</span>
+				<span class="v">In example.com <small>Cloudflare</small></span>
+			</div>
+			<div class="fact">
+				<span class="k">A change here is</span>
+				<span class="v">Live in seconds <small>no deploy</small></span>
+			</div>
+		</section>
+
+		<div class="cols" style="grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);align-items:start">
+			<div class="stack">
+				<section class="panel" aria-labelledby="addresses">
+					<div class="panel-head">
+						<h2 class="panel-title" id="addresses">Addresses</h2>
+						<button class="hint" title="Every address visitors can use for this service. Pick one to see its way in and what happens when someone opens it."><svg class="icon"><use href="#i-info"/></svg></button>
+						<div class="panel-tools">
+							<a class="btn btn-sm btn-primary" href="add-domain.html"><svg class="icon"><use href="#i-plus"/></svg>Add domain</a>
+						</div>
+					</div>
+					<table class="table choose">
+						<thead>
+							<tr><th>Address</th><th>DNS</th><th>HTTPS</th><th></th></tr>
+						</thead>
+						<tbody id="rows"></tbody>
+					</table>
+					<div class="key-line">
+						<span><svg class="icon"><use href="#i-clock"/></svg>Every address is checked each minute</span>
+						<span>A change here is live in a few seconds and does not wait for a deploy</span>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="redirects">
+					<div class="panel-head">
+						<h2 class="panel-title" id="redirects">Redirects inside the site</h2>
+						<button class="hint" title="Send an old page to a new one. Written as from and to, with no patterns to learn."><svg class="icon"><use href="#i-info"/></svg></button>
+						<div class="panel-tools">
+							<button class="btn btn-sm"><svg class="icon"><use href="#i-plus"/></svg>Add a redirect</button>
+						</div>
+					</div>
+					<table class="table">
+						<thead>
+							<tr><th>When someone opens</th><th>Send them to</th><th>Kind</th><th></th></tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td class="mono">/pricing-2024</td>
+								<td class="mono">/pricing</td>
+								<td>Permanent</td>
+								<td class="right"><button class="link">Edit</button></td>
+							</tr>
+							<tr>
+								<td class="mono">/docs</td>
+								<td class="mono">https://docs.portal.example.com</td>
+								<td>Temporary</td>
+								<td class="right"><button class="link">Edit</button></td>
+							</tr>
+						</tbody>
+					</table>
+					<a class="panel-foot" href="#"><svg class="icon"><use href="#i-network"/></svg>Inside production, other services reach it at <span class="mono" style="margin:0 4px">booking-api:8080</span> on the private network<svg class="icon" style="margin-left:auto"><use href="#i-arrow-right"/></svg></a>
+				</section>
+			</div>
+
+			<section class="panel" id="chosen" aria-label="The chosen address"></section>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'projects',
+	thing: 'service',
+	section: 'domains',
+	crumbs: ['Customer Portal', 'production', 'booking-api'],
+}
+
+// The service's addresses. Each: what it does, what DNS and HTTPS say, and its way in.
+// A way-in line: state, name, what was found.
+const PORTS = ['ok', 'Ports', '80 and 443 answer on edge-01 from outside.']
+const SLOW = ['warn', 'The app', 'Answered on port 8080 in 1.8 s. It usually takes 0.4 s.']
+const ADDRESSES = [
+	{
+		host: 'api.portal.example.com',
+		main: true,
+		does: 'Shows booking-api',
+		dns: ['ok', 'Points here'],
+		https: ['ok', 'Valid', '44 days left'],
+		mode: 'show',
+		way: [
+			['ok', 'DNS', 'Points to 178.62.40.117, this server. Stackstead made the record in Cloudflare.'],
+			PORTS,
+			['ok', 'Certificate', 'Valid until 24 December, 44 days left. It renews by itself.'],
+			['ok', 'Proxy', 'Sends this address to booking-api.'],
+			SLOW,
+		],
+	},
+	{
+		host: 'bookings.portal.example.com',
+		does: 'Sends visitors to api.portal.example.com',
+		dns: ['ok', 'Points here'],
+		https: ['ok', 'Valid', '61 days left'],
+		mode: 'send',
+		way: [
+			['ok', 'DNS', 'Points to 178.62.40.117, this server. Stackstead made the record in Cloudflare.'],
+			PORTS,
+			['ok', 'Certificate', 'Valid until 10 January, 61 days left. It renews by itself.'],
+			['ok', 'Proxy', 'Sends visitors on to api.portal.example.com.'],
+			['idle', 'The app', 'Not used. Visitors are sent on before they reach it.'],
+		],
+	},
+	{
+		host: 'booking.harbourpine.example',
+		does: 'Will show booking-api',
+		dns: ['err', 'Points elsewhere'],
+		https: ['idle', 'Waiting for DNS', 'No certificate yet'],
+		mode: 'show',
+		way: [
+			['err', 'DNS', 'Points to 198.51.100.20, not this server. Change its A record to 178.62.40.117.'],
+			PORTS,
+			['idle', 'Certificate', 'Waiting for DNS. It is issued by itself once the record points here.'],
+			['ok', 'Proxy', 'Ready. It will send this address to booking-api.'],
+			SLOW,
+		],
+	},
+	{
+		host: 'booking-api.178-62-40-117.sslip.io',
+		temp: true,
+		does: 'Temporary, for testing',
+		dns: ['ok', 'Needs no record'],
+		https: ['ok', 'Valid', '71 days left'],
+		mode: 'show',
+		way: [
+			['ok', 'DNS', 'sslip.io answers with 178.62.40.117 by itself. There is nothing to set up.'],
+			PORTS,
+			['ok', 'Certificate', 'Valid until 20 January, 71 days left. It renews by itself.'],
+			['ok', 'Proxy', 'Sends this address to booking-api.'],
+			SLOW,
+		],
+	},
+]
+
+const $ = (id) => document.getElementById(id)
+const use = (name, cls = '') => `<svg class="icon ${cls}"><use href="#i-${name}"/></svg>`
+const asked = new URLSearchParams(location.search).get('pick')
+let sel = Math.max(0, ADDRESSES.findIndex((a) => a.host === asked))
+
+function rows() {
+	$('rows').innerHTML = ADDRESSES.map(
+		(a, i) => `<tr data-i="${i}" aria-selected="${i === sel}">
+			<td class="two"><b><span class="mono">${a.host}</span>${a.main ? '<span class="tag" style="margin-left:8px" title="Links and the PUBLIC_URL variable use the main address">Main</span>' : ''}</b><span>${a.does}</span></td>
+			<td><span class="state ${a.dns[0]}">${a.dns[1]}</span></td>
+			<td class="two"><b><span class="state ${a.https[0]}">${a.https[1]}</span></b><span>${a.https[2]}</span></td>
+			<td class="right">${use('chevron-right')}</td>
+		</tr>`,
+	).join('')
+}
+
+const sw = (on, title, note, locked) =>
+	`<div class="switch-line"><button class="switch" role="switch" aria-checked="${on}" aria-label="${title}"${locked ? ' disabled style="opacity:.5"' : ''}></button><span class="two"><b>${title}</b><span>${note}</span></span></div>`
+
+function chosen() {
+	const a = ADDRESSES[sel]
+	const way = a.way.map(([state, name, found]) => `<div class="check"><span class="state ${state}">${name}</span><p>${found}</p></div>`).join('')
+	const broken = a.way.find((w) => w[0] === 'err')
+	const opens = a.temp
+		? `<p class="muted" style="font-size:13px">A temporary address always shows the service. It is hidden from search engines, and a password on any other address protects it too.</p>`
+		: `<div class="choices compact" role="radiogroup" aria-label="When someone opens it">
+				<button class="choice" role="radio" aria-checked="${a.mode === 'show'}"><span class="choice-text"><b>Show booking-api</b><span>Visitors see the service.</span></span><span class="radio"></span></button>
+				<button class="choice" role="radio" aria-checked="${a.mode === 'send'}"><span class="choice-text"><b>Send them to another address</b><span>For an old name that should keep working.</span></span><span class="radio"></span></button>
+			</div>` +
+			(a.mode === 'send'
+				? `<div class="field">
+						<span class="label">Send them to</span>
+						<div class="input"><span class="mono">api.portal.example.com</span><span class="tail">The path stays the same</span></div>
+					</div>
+					<div class="field">
+						<span class="label">Kind</span>
+						<div class="seg" style="align-self:flex-start" aria-label="Kind of redirect"><button aria-pressed="true">Permanent</button><button aria-pressed="false">Temporary</button></div>
+						<span class="help">Browsers remember a permanent one. Use temporary until you are sure.</span>
+					</div>`
+				: sw(true, 'Always use HTTPS', 'Plain http is sent on to https.') +
+					sw(false, 'Ask for a password', 'Visitors enter a name and a password before they see anything.') +
+					sw(false, 'Only under a path', 'For example /api. Off means the whole address.') +
+					sw(true, 'Let search engines list it', 'Off tells them to stay away.'))
+	const foot = a.temp
+		? ''
+		: `<div class="panel-foot" style="gap:8px">${a.main ? '<span class="muted" style="font-weight:400">PUBLIC_URL uses the main address.</span>' : '<button class="btn btn-sm">Make it the main address</button>'}<span style="margin-left:auto"></span><button class="btn btn-sm btn-ghost" title="Stops answering on it, and keeps its settings">Switch off</button><button class="btn btn-sm btn-ghost">Remove</button></div>`
+	$('chosen').innerHTML = `<div class="panel-head">
+			<h2 class="panel-title mono" style="font-size:14px">${a.host}</h2>
+			${a.main ? '<span class="tag">Main</span>' : ''}
+			<div class="panel-tools"><a class="btn btn-sm" href="#">${use('arrow-up-right')}Open</a></div>
+		</div>
+		<div class="sub">
+			<div class="sub-head"><h3>The way in</h3><button class="hint" title="Each step a visitor's request takes, checked from the control server, which is outside this server.">${use('info')}</button></div>
+			<div class="fields">
+				<div class="checks">${way}</div>
+				<div class="checked-line"><span>Checked 40 seconds ago. Next check in 20 seconds.</span><button class="btn btn-sm">Check now</button></div>
+				${broken ? `<a class="link" href="add-domain.html">${use('copy')}Show the record to create</a>` : ''}
+			</div>
+		</div>
+		<div class="sub">
+			<div class="sub-head"><h3>When someone opens it</h3></div>
+			<div class="fields">${opens}</div>
+		</div>
+		${foot}`
+}
+
+rows()
+chosen()
+$('rows').addEventListener('click', (e) => {
+	const row = e.target.closest('tr')
+	if (!row) return
+	sel = Number(row.dataset.i)
+	for (const r of $('rows').children) r.setAttribute('aria-selected', String(r === row))
+	chosen()
+})
+// The switches and choices in the chosen address are live.
+$('chosen').addEventListener('click', (e) => {
+	const s = e.target.closest('.switch:not([disabled])')
+	if (s) s.setAttribute('aria-checked', String(s.getAttribute('aria-checked') !== 'true'))
+	const seg = e.target.closest('.seg button')
+	if (seg) for (const b of seg.parentElement.children) b.setAttribute('aria-pressed', String(b === seg))
+})
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>

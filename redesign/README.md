@@ -7,7 +7,7 @@ The new Stackstead UI/UX: one design that every area of the platform builds on. 
 - Every attempt gets a new numbered folder (`v1`, `v2`, ...). A screen the owner has given a verdict on is never redrawn in place or deleted; new screens are added beside it.
 - One piece at a time. Each piece (the sidebar, the dashboard, a service page) gets its own page, so it can be judged by itself. They are merged when the real dashboard is built.
 - Before a piece is drawn, what the references do for that piece is compared here first, with how Stackstead will do better.
-- The whole study comes first: every reference is read before a piece is proposed or drawn, not Dokploy and Coolify alone. The owner pointed out (2026-11-10) that this was not done for many pieces. Drawn before their whole study had been read, and to be gone over again: projects and creating a service (study in issue #191), servers (#195), backups (#196), variables and source (#197), deployments (#198, whose study was cut short). The sidebar and Home were compared from every reference's pictures, not their code.
+- The whole study comes first: every reference is read before a piece is proposed or drawn, not Dokploy and Coolify alone. The owner pointed out (2026-11-10) that this was not done for many pieces. Drawn before their whole study had been read: projects and creating a service (study in issue #191), servers (#195), backups (#196), variables and source (#197), deployments (#198, whose study was cut short). The owner asked for them to be gone over first ("Yes, go back first"); that is attempt 3. The sidebar and Home were compared from every reference's pictures, not their code.
 - The mock-ups are plain HTML and CSS, so they open by double-click with no server, no build and no internet. The real dashboard uses Tailwind CSS 4, whose theme is made of the same CSS variables as `system.css`, so the values carry over as they are.
 
 ## Attempts
@@ -16,8 +16,51 @@ The new Stackstead UI/UX: one design that every area of the platform builds on. 
 |---|---|---|---|
 | 1 | `v1/service.html` | The service page (booking-api). Everything demo v4's service page shows, in a fixed frame with far fewer sentences. The platform's areas sit across the top. | The page was approved as a direction ("Yes, do the rest"). The owner then questioned the top menu and the Databases link, and asked for a sidebar version (2026-11-10). |
 | 2 | `v2/sidebar.html`, `v2/index.html` (Home), `v2/projects.html`, `v2/project.html`, `v2/new-service.html`, `v2/service.html`, `v2/servers.html`, `v2/server.html`, `v2/add-server.html`, `v2/backups.html`, `v2/service-backups.html`, `v2/restore.html`, `v2/service-variables.html`, `v2/service-source.html`, `v2/staged.html`, `v2/service-deployments.html`, `v2/deployment.html`, `v2/rollback.html`, `v2/service-domains.html`, `v2/add-domain.html`, `v2/domains.html` | The same service page with a left sidebar, as the full-range references have. The menu holds demo v4's links without Databases. Inside a service it folds to its icons and the service's sections take its place. Also live: charts you can point at, a time range that redraws them, log lines that arrive, a light and dark switch. | Waiting (2026-11-10). |
+| 3 | `v3/`, every page of attempt 2 copied forward. Changed: `server.html`, `add-server.html`, `backups.html`, `service-variables.html`, `service-source.html`, `deployment.html`, `service-deployments.html`. New: `remove-server.html`, `service-source-image.html`, `deploy.html`, `new-project.html` | Attempt 2 gone over again, piece by piece, now that every reference has been read. The same frame and the same pages; only what a study changed is different. `v2/` is kept as it was, so the two can be opened side by side. New pieces are drawn here from now on. | Waiting (2026-11-10). |
 
 Pictures of each attempt are in `shots/`, taken at 1440 wide. `compare-v1.html` shows demo v4's service page beside attempt 1, and `compare-v2.html` shows attempt 1 beside attempt 2.
+
+## Attempt 3: what going back over the studies changed
+
+Each of the five pieces was compared again with its whole study. Only what a study changed was redrawn, in `v3/`. Where a study's idea would add weight without earning it, it stays in the study's issue.
+
+**Projects and creating a service** (study: a comment on issue #191). The New service flow already had seven of the study's eight points in it. Added:
+
+- `v3/new-project.html`: a project is a name and nothing else; a taken name is said and the next free one offered, never changed for you; creating goes straight on to the first service.
+- What blocks a deploy is said in one line with the way out. It is drawn in `v3/deploy.html`.
+
+**Servers** (issue #195):
+
+- `v3/add-server.html`: the last step now makes the checks Coolify, devpush and temps make (firewall, room, clock), and one nobody makes: ports 80 and 443 tried from outside.
+- `v3/server.html`: the server's one state is shown part by part (helper, Docker, proxy, disk, updates, firewall and SSH), each with its why, as Coolify and Zeabur do. Its proxy line now agrees with the Domains page.
+- `v3/remove-server.html`, new: one dialog in three situations. Services still run on it (named, with what each holds; nothing is deleted for you); nothing runs on it (what stays on the machine, and that the machine keeps running at the provider); it cannot be reached (what cannot be done, and the one command to clean it later). The product removes a server without looking today (issue #194).
+
+**Backups** (issue #196). Six of the study's eight points were drawn. Added the other two in `v3/backups.html`:
+
+- A tick only on evidence. Each service shows its last good copy, that it is kept off its server, and when a restore of it was last tested, or "Not yet". The policy column and the Restore link on every row went to make room.
+- The recovery kit is "Proved", by typing two words from it, and asked about again. Downloading it is not proof.
+
+**Variables and source** (issue #197):
+
+- `v3/service-variables.html`: one switch, "By source" or "What the app gets". The second is one list of the final values with where each comes from, what it replaced, and whether it reaches the running app or only the build. HivePaaS and temps each have part of this.
+- `v3/service-source-image.html`, new: Source & build for a service that runs an image, which was not drawn and is the owner's own case. The saved login is matched and never asked for again; stay on exactly one version or follow a tag; what the registry has now, with a newer version one click away.
+- `v3/deploy.html`, new: what the Deploy button opens. One question, what to deploy. From Openship: "only the saved changes", with nothing built. From ZaneOps: "build without the cache, this time only".
+
+**Deployments** (issue #198). Its study was finished first: Zeabur, HivePaaS, the rest of Openship, Stormkit, CapRover, Dokku, seelf and Kamal. Added in `v3/deployment.html` and `v3/service-deployments.html`:
+
+- The notice that a newer push will replace this deployment. It was in the approved pipeline page and left out of attempt 2; only Openship shows a push that was replaced.
+- A "Stopping" state. The page says so until the build has really stopped, and that a new deploy can start then. Openship does this; HivePaaS's cancel dialog has the buttons "Cancel deployment" and "Cancel".
+- One more kind of push that did not deploy: one to a branch the environment does not follow.
+
+Left in the issues, on purpose:
+
+- Checking that a provider's token still works: it means sending a secret to its provider, which is the owner's call.
+- Undo for a secret, a review of a pasted .env, a warning when a Dockerfile keeps a secret as a build argument, skipping on `[skip ci]`.
+- Pinning a version so its image is kept beyond the last five (Openship).
+- Clean-up that shows what it frees first; alerts that wait five minutes before telling you a server is offline.
+- Notifications that carry the reason, the end of the log and a link back, with a "Send test" button (Openship, HivePaaS, Zeabur): for when Notifications is drawn.
+
+Drawn in attempt 3 but not built yet: removing a server with a look first, and the helper's uninstall command; the checks after a server joins beyond Docker and the proxy; the restore-tested and kept-off-server columns; proving the recovery kit; the "What the app gets" list; "stay on exactly this version" and "what the registry has now"; "only the saved changes" and "without the cache, this time only"; the Stopping state; a taken project name offered as the next free one.
 
 ## What the eleven references do for navigation
 
@@ -243,6 +286,15 @@ The wider study came back cut short. It read ZaneOps, Peon, temps and devpush in
 - **A second push splits them.** ZaneOps and Peon queue it. temps and devpush let the newest win and stop the older one.
 - **Nobody lists the pushes that did not deploy.** Stackstead's trigger log already does.
 
+The rest of the references were read afterwards, when the owner asked for the earlier pieces to be gone over (Zeabur, HivePaaS and the rest of Openship in code; Stormkit, Dokku, seelf and Kamal in part; CapRover's server only):
+
+- **Named steps with a log each are rare:** only Stormkit, and Zeabur per build container. Openship has six named phases above one log. The others show one raw log, fetched again about every 5 seconds.
+- **A reason with a fix is rare:** Zeabur for every build failure ("The build ran out of memory. Raise this project's build memory, or make the build smaller", with a link), Openship for a few named cases. The other six show the log or a code.
+- **Cancel really stops the work in four** (Openship, HivePaaS, Dokku, Stormkit). Nobody retries from a step.
+- **A second push gets three answers:** refused (Dokku, Kamal), queued (HivePaaS, Stormkit, seelf, CapRover), or the newest wins (Zeabur, Openship for pushes). Only Openship tells you a push was replaced.
+- **Rollback rarely says what it leaves alone:** Openship ("code only, data is unchanged") and Zeabur (later settings are undone; config files and secrets stay). HivePaaS has no rollback; seelf's is a rebuild with today's variables; Kamal refuses when the version is not kept.
+- **Nobody keeps a full record of pushes that did not deploy.** Stackstead's trigger log does.
+
 The owner agreed to the proposal ("Yes, draw them", 2026-11-10), and asked whether the pipeline page was the approved `demo/pipeline-v2.html` or something else. It is that page, moved into the new frame. Three pieces are drawn:
 
 - `v2/service-deployments.html`: a service's Deployments section. What is live now and since when; the deployment that is running, with its nine steps; every deployment with its state and one reason, the change, what started it, when and how long, with "Go back to this" on the versions that ran; then every request to deploy and what happened to it, with why.
@@ -374,7 +426,7 @@ Name, environment, state, Open, Terminal and Deploy. The six facts (address, sou
 
 ## Looking at it
 
-Open `v2/service.html` (or `v1/service.html`) in a browser. No server is needed. In attempt 2 the moon button in the bar switches to dark; in attempt 1 add `?theme=dark` to the address.
+Open `v3/index.html` in a browser and follow the menu; `v2/` and `v1/service.html` are the earlier attempts, kept as they were. No server is needed. From attempt 2 on, the moon button in the bar switches to dark; in attempt 1 add `?theme=dark` to the address.
 
 ## Borrowed pieces
 

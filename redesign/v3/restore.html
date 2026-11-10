@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Restore · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page's own layout: the steps of one flow, shown side by side. */
+.sheet {
+	max-width: 1360px;
+	margin: 0 auto;
+	padding: 28px 32px 56px;
+}
+.sheet-head {
+	display: flex;
+	align-items: flex-end;
+	gap: 16px;
+	margin-bottom: 28px;
+}
+.sheet-head p {
+	max-width: 78ch;
+	margin-top: 4px;
+	color: var(--ink-2);
+}
+.flow {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 40px;
+	align-items: start;
+}
+.specimen > h2 {
+	font-size: 14px;
+	font-weight: 600;
+}
+.specimen > p {
+	min-height: 40px;
+	margin: 3px 0 12px;
+	color: var(--ink-2);
+	font-size: 13px;
+}
+</style>
+</head>
+<body>
+
+<main class="sheet">
+	<div class="sheet-head">
+		<div>
+			<h1>Restore</h1>
+			<p>Restoring booking-api. Three steps: choose the moment, let a test copy be made and checked, then swap it in. The live service is not touched until the last step, and an undo point is taken before that. The steps are shown side by side here; in the product they follow each other.</p>
+		</div>
+		<button class="btn" id="theme" style="margin-left:auto">Switch light and dark</button>
+	</div>
+
+	<div class="flow">
+		<section class="specimen">
+			<h2>1. Choose the moment and the parts</h2>
+			<p>Backups are listed by when and why they were taken. Dokploy asks you to type the database's name and find a file; Coolify asks for a file or a path.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<div class="dialog-step"><span class="pips"><i class="now"></i><i></i><i></i></span>Step 1 of 3</div>
+					<h2>Restore booking-api</h2>
+					<p>Pick the moment to go back to. Nothing changes yet.</p>
+				</div>
+				<div class="dialog-body">
+					<div class="choices compact" id="points" role="radiogroup" aria-label="The moment to go back to">
+						<button class="choice" role="radio" aria-checked="false">
+							<span class="choice-text"><b>Today 09:07</b><span>Before deploying <span class="mono">5d2c0aa</span>. Database only.</span></span>
+							<span class="tail">212 MB</span>
+							<span class="radio"></span>
+						</button>
+						<button class="choice" role="radio" aria-checked="true">
+							<span class="choice-text"><b>Today 02:00</b><span>Nightly. Database, files and settings.</span></span>
+							<span class="tail">1.41 GB</span>
+							<span class="radio"></span>
+						</button>
+						<button class="choice" role="radio" aria-checked="false">
+							<span class="choice-text"><b>Yesterday 02:00</b><span>Nightly. Database, files and settings.</span></span>
+							<span class="tail">1.41 GB</span>
+							<span class="radio"></span>
+						</button>
+						<button class="choice" role="radio" aria-checked="false">
+							<span class="choice-text"><b>Sunday 26 Oct 02:00</b><span>Weekly. This one passed a restore test.</span></span>
+							<span class="tail">1.38 GB</span>
+							<span class="radio"></span>
+						</button>
+					</div>
+					<a class="link" href="#">14 older ones<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+					<div class="field">
+						<span class="label">Bring back</span>
+						<div class="ticks">
+							<span class="tick"><button class="cb" role="checkbox" aria-checked="true" aria-label="Database"><svg class="icon"><use href="#i-check"/></svg></button>Database <small>212 MB</small></span>
+							<span class="tick"><button class="cb" role="checkbox" aria-checked="true" aria-label="Files"><svg class="icon"><use href="#i-check"/></svg></button>Files <small>1.2 GB</small></span>
+							<span class="tick"><button class="cb" role="checkbox" aria-checked="false" aria-label="Settings"><svg class="icon"><use href="#i-check"/></svg></button>Settings <small>keep today's</small></span>
+						</div>
+						<span class="help">portal-web and the rest of orders-db are not touched.</span>
+					</div>
+				</div>
+				<div class="dialog-foot">
+					<span class="spacer"></span>
+					<button class="btn">Cancel</button>
+					<button class="btn btn-primary">Make a test copy</button>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>2. A test copy is made, away from the live service</h2>
+			<p>Dokploy, Coolify and Peon write straight over the running database. Zeabur and temps can restore into a new copy; here that is the normal way, on the build server, with its own private address.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<div class="dialog-step"><span class="pips"><i class="done"></i><i class="now"></i><i></i></span>Step 2 of 3</div>
+					<h2>Making a test copy</h2>
+					<p>booking-api keeps running untouched while this happens.</p>
+				</div>
+				<div class="dialog-body">
+					<div class="steps boxed" aria-label="Progress">
+						<div class="step done"><svg class="icon"><use href="#i-circle-check"/></svg><span>Room checked on build-01: it needs 1.9 GB, 41 GB is free</span><span class="num">1s</span></div>
+						<div class="step done"><svg class="icon"><use href="#i-circle-check"/></svg><span>Backup from today 02:00 fetched and opened</span><span class="num">52s</span></div>
+						<div class="step done"><svg class="icon"><use href="#i-circle-check"/></svg><span>Database put back: 212 MB, 41 tables</span><span class="num">38s</span></div>
+						<div class="step now"><svg class="icon spin"><use href="#i-loader-circle"/></svg>Putting the files back, 1.2 GB<span class="num" data-elapsed="24">0m 24s</span></div>
+						<div class="step"><svg class="icon"><use href="#i-circle-dashed"/></svg>Start the copy</div>
+						<div class="step"><svg class="icon"><use href="#i-circle-dashed"/></svg>Check that it works</div>
+					</div>
+					<div class="field">
+						<span class="label">The copy's address</span>
+						<div class="input"><svg class="icon"><use href="#i-lock"/></svg><span class="mono">booking-api-restore-7f3a.178-62-40-117.sslip.io</span><span class="tail">Private, with a password</span></div>
+						<span class="help">Only you can open it. It is removed when you are done.</span>
+					</div>
+				</div>
+				<div class="dialog-foot">
+					<button class="btn">Stop and discard</button>
+					<span class="spacer"></span>
+					<span class="muted">You can close this. You are told when the copy is ready.</span>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>3. Checked for you, then swapped in</h2>
+			<p>No reference checks a restored copy for you or says what newer data you would lose. An undo point is taken before the swap, so the swap itself can be undone.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<div class="dialog-step"><span class="pips"><i class="done"></i><i class="done"></i><i class="now"></i></span>Step 3 of 3</div>
+					<h2>The copy works. Swap it in?</h2>
+					<p>It is the service as it was today at 02:00.</p>
+				</div>
+				<div class="dialog-body">
+					<span class="sub-title" style="margin-top:0">Checked for you</span>
+					<div class="checks">
+						<div class="check">
+							<span class="state ok">It starts</span>
+							<p>The copy answered in 2 seconds.</p>
+						</div>
+						<div class="check">
+							<span class="state ok">Pages</span>
+							<p>The home page and the health address both answer.</p>
+						</div>
+						<div class="check">
+							<span class="state ok">Data</span>
+							<p>18,204 bookings, the same as in the backup.</p>
+						</div>
+						<div class="check">
+							<span class="state warn">Newer data</span>
+							<p>About 310 bookings made since 02:00 today are not in the copy and would be lost.</p>
+						</div>
+					</div>
+					<a class="btn" href="#" style="align-self:flex-start"><svg class="icon"><use href="#i-arrow-up-right"/></svg>Open the copy and look</a>
+					<span class="sub-title">What swapping does</span>
+					<ul class="review">
+						<li><span>An <b>undo point</b> of the live service is taken first.</span></li>
+						<li><span>The copy takes over <span class="mono">api.portal.example.com</span> in about 5 seconds.</span></li>
+						<li><span>The old one is kept for 24 hours, one click to go back.</span></li>
+					</ul>
+				</div>
+				<div class="dialog-foot">
+					<button class="btn">Discard the copy</button>
+					<span class="spacer"></span>
+					<button class="btn btn-primary"><svg class="icon"><use href="#i-refresh-cw"/></svg>Swap it in</button>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>The risky way, kept apart and marked</h2>
+			<p>Writing straight over the live service is what Dokploy and Coolify always do. Here it is a separate choice for emergencies, with what it costs and a name to type.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<h2>Replace booking-api directly</h2>
+					<p>Without a test copy. Use this only when the service is already broken.</p>
+				</div>
+				<div class="dialog-body">
+					<div class="callout">
+						<b>High risk</b>
+						<p>This writes the backup from today 02:00 over the live service without checking it first. booking-api is offline for about 2 minutes, and about 310 bookings made since 02:00 are lost.</p>
+					</div>
+					<ul class="review">
+						<li><span>An <b>undo point</b> is still taken first, so this can be undone.</span></li>
+						<li><span>portal-web and the rest of orders-db are not touched.</span></li>
+					</ul>
+					<div class="field">
+						<span class="label">Type booking-api to confirm</span>
+						<div class="input focus"><span>booking-a</span></div>
+					</div>
+				</div>
+				<div class="dialog-foot">
+					<a class="link" href="#"><svg class="icon"><use href="#i-flask-conical"/></svg>Make a test copy instead</a>
+					<span class="spacer"></span>
+					<button class="btn">Cancel</button>
+					<button class="btn btn-danger" disabled style="opacity:.5">Replace directly</button>
+				</div>
+			</div>
+		</section>
+	</div>
+</main>
+
+<script>window.PAGE = { manual: true }</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+<script>
+// Step 1 is live: pick another moment, tick other parts.
+document.getElementById('points').addEventListener('click', (e) => {
+	const pick = e.target.closest('.choice')
+	if (!pick) return
+	for (const c of document.querySelectorAll('#points .choice')) c.setAttribute('aria-checked', String(c === pick))
+})
+for (const box of document.querySelectorAll('.tick .cb')) {
+	box.addEventListener('click', () => box.setAttribute('aria-checked', String(box.getAttribute('aria-checked') !== 'true')))
+}
+document.getElementById('theme').addEventListener('click', () => {
+	const root = document.documentElement
+	if (root.dataset.theme === 'dark') delete root.dataset.theme
+	else root.dataset.theme = 'dark'
+})
+document.documentElement.dataset.h = document.documentElement.scrollHeight
+</script>
+</body>
+</html>

@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Customer Portal · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" style="font-size:14px;font-weight:650">CP</span>
+		<div>
+			<div class="title-line">
+				<h1>Customer Portal</h1>
+				<span class="chip">production</span>
+				<span class="state warn pill">1 slow</span>
+			</div>
+			<p class="verdict">2 of 3 services are healthy. booking-api is slow, and a new version of it is building.</p>
+		</div>
+		<div class="title-actions">
+			<a class="btn" href="#"><svg class="icon"><use href="#i-arrow-up-right"/></svg>Open</a>
+			<a class="btn btn-primary" href="new-service.html"><svg class="icon"><use href="#i-plus"/></svg>New service</a>
+		</div>
+	</div>
+
+	<div class="stack">
+		<section class="panel facts" aria-label="Key facts" style="grid-template-columns:1.25fr 0.8fr 1.15fr 1.2fr 1.1fr 0.95fr">
+			<div class="fact">
+				<span class="k">Address</span>
+				<span class="v"><a class="mono" href="#">portal.example.com</a><button title="Copy the address"><svg class="icon"><use href="#i-copy"/></svg></button></span>
+			</div>
+			<div class="fact">
+				<span class="k">Server</span>
+				<span class="v">edge-01</span>
+			</div>
+			<div class="fact">
+				<span class="k">Environments</span>
+				<span class="v">production <small>and pr-142</small></span>
+			</div>
+			<div class="fact">
+				<span class="k">Last deploy</span>
+				<span class="v"><span class="state run">Building</span> <small class="num">2 min ago</small></span>
+			</div>
+			<div class="fact">
+				<span class="k">Requests, 24 h</span>
+				<span class="v num">812 K<span class="spark" data-spark="5:bump" style="margin-left:auto"></span></span>
+			</div>
+			<div class="fact">
+				<span class="k">Backups</span>
+				<span class="v"><span class="state ok">All covered</span></span>
+			</div>
+		</section>
+
+		<section class="panel" aria-labelledby="attention">
+			<div class="panel-head">
+				<h2 class="panel-title" id="attention">Needs attention</h2>
+				<span class="bubble" style="box-shadow:none">1</span>
+			</div>
+			<article class="issue">
+				<span class="issue-mark"><svg class="icon"><use href="#i-triangle-alert"/></svg></span>
+				<div>
+					<h3><a href="service.html">booking-api</a> is answering slowly: 1.8 s, usually 0.4 s</h3>
+					<p>Booking pages feel slow and 1.7% of requests time out. The CPU is at its 1-core limit and memory is 91% full. The assistant proposes raising the limits to 2 CPU and 1.5 GB.</p>
+					<code class="tech">p95 1840ms (baseline 410ms) · cpu throttled 38% of periods · mem 930/1024 MiB</code>
+				</div>
+				<div class="issue-side">
+					<span class="issue-meta">Advisory · for 1 h 20 min</span>
+					<div class="issue-actions">
+						<button class="btn btn-primary">Review proposed fix</button>
+						<button class="btn"><svg class="icon ai"><use href="#i-sparkles"/></svg>Investigate with AI</button>
+						<button class="btn btn-ghost">Snooze 24 h</button>
+					</div>
+				</div>
+			</article>
+		</section>
+
+		<section class="panel" aria-labelledby="services">
+			<div class="panel-head">
+				<h2 class="panel-title" id="services">Services</h2>
+				<span class="panel-note">3 in production</span>
+				<div class="panel-tools">
+					<div class="seg" aria-label="Show">
+						<button aria-pressed="true">All<span class="n">3</span></button>
+						<button aria-pressed="false">Needs attention<span class="n">1</span></button>
+						<button aria-pressed="false">Healthy<span class="n">2</span></button>
+					</div>
+					<button class="select" id="bulk" disabled style="opacity:.55" title="Tick services to deploy, restart or stop them together">Deploy, restart or stop<svg class="icon"><use href="#i-chevron-down"/></svg></button>
+				</div>
+			</div>
+			<table class="table" id="svc-table">
+				<thead>
+					<tr>
+						<th class="tight"><button class="cb" role="checkbox" aria-checked="false" aria-label="Tick every service"><svg class="icon"><use href="#i-check"/></svg></button></th>
+						<th>Service</th><th>State</th><th>Address</th><th>Running</th><th>CPU</th><th>Memory</th><th>Backups</th>
+					</tr>
+				</thead>
+				<tbody>
+					<tr>
+						<td class="tight"><button class="cb" role="checkbox" aria-checked="false" aria-label="Tick portal-web"><svg class="icon"><use href="#i-check"/></svg></button></td>
+						<td class="two"><b><a href="#">portal-web</a></b><span>Next.js app</span></td>
+						<td><span class="state ok">Healthy</span></td>
+						<td><a class="mono" href="#">portal.example.com</a></td>
+						<td class="two"><b>Fix login button on Safari</b><span><span class="mono">a3f9e21</span>, today 08:15</span></td>
+						<td><span class="meter"><b>12%</b><i style="--v:12%"></i></span></td>
+						<td><span class="meter"><b>31%</b><i style="--v:31%"></i></span></td>
+						<td class="muted">Nothing to back up</td>
+					</tr>
+					<tr>
+						<td class="tight"><button class="cb" role="checkbox" aria-checked="false" aria-label="Tick booking-api"><svg class="icon"><use href="#i-check"/></svg></button></td>
+						<td class="two"><b><a href="service.html">booking-api</a></b><span>Laravel app</span></td>
+						<td><span class="state warn">Slow</span></td>
+						<td><a class="mono" href="#">api.portal.example.com</a></td>
+						<td class="two"><b>Cache availability lookups</b><span><span class="state run" style="font-size:12.5px">Building the next one</span>, step 3 of 9</span></td>
+						<td><span class="meter warn"><b>68%</b><i style="--v:68%"></i></span></td>
+						<td><span class="meter warn"><b>91%</b><i style="--v:91%"></i></span></td>
+						<td><span class="state ok">Today 02:00</span></td>
+					</tr>
+					<tr>
+						<td class="tight"><button class="cb" role="checkbox" aria-checked="false" aria-label="Tick orders-db"><svg class="icon"><use href="#i-check"/></svg></button></td>
+						<td class="two"><b><a href="#">orders-db</a></b><span>PostgreSQL 18</span></td>
+						<td><span class="state ok">Healthy</span></td>
+						<td class="muted"><svg class="icon" style="width:14px;height:14px;vertical-align:-2px;margin-right:4px"><use href="#i-lock"/></svg>Private, <span class="mono">orders-db:5432</span></td>
+						<td class="two"><b>PostgreSQL 18.1</b><span>Up for 23 days</span></td>
+						<td><span class="meter"><b>8%</b><i style="--v:8%"></i></span></td>
+						<td><span class="meter"><b>40%</b><i style="--v:40%"></i></span></td>
+						<td><span class="state ok">Today 02:00</span></td>
+					</tr>
+				</tbody>
+			</table>
+		</section>
+
+		<section class="panel" aria-labelledby="connect">
+			<div class="panel-head">
+				<h2 class="panel-title" id="connect">How these services connect</h2>
+				<button class="hint" title="Services in the same environment reach each other by name on a private network. Databases are never open to the internet unless you turn public access on."><svg class="icon"><use href="#i-info"/></svg></button>
+			</div>
+			<div class="diagram">
+				<div class="node outside"><b>Visitors</b><span>The internet, over HTTPS</span></div>
+				<span class="wire"><svg class="icon"><use href="#i-arrow-right"/></svg></span>
+				<div class="node"><span class="state ok">portal-web</span><span class="mono">portal.example.com</span></div>
+				<span class="wire"><svg class="icon"><use href="#i-arrow-right"/></svg></span>
+				<div class="node"><span class="state warn">booking-api</span><span class="mono">api.portal.example.com</span></div>
+				<span class="wire"><svg class="icon"><use href="#i-arrow-right"/></svg></span>
+				<div class="node"><span class="state ok">orders-db</span><span>Private, port 5432</span></div>
+			</div>
+			<p class="diagram-note"><svg class="icon"><use href="#i-lock"/></svg>orders-db can only be reached from inside production. Services here find each other by name.</p>
+		</section>
+
+		<div class="cols">
+			<div class="stack">
+				<section class="panel" aria-labelledby="activity">
+					<div class="panel-head">
+						<h2 class="panel-title" id="activity">Recent activity</h2>
+						<div class="panel-tools"><a class="link" href="#" style="padding-right:8px">All activity<svg class="icon"><use href="#i-arrow-right"/></svg></a></div>
+					</div>
+					<div class="tl">
+						<div class="tl-item"><svg class="icon"><use href="#i-rocket"/></svg><span>Adaeze started deploying <a href="service.html"><b>booking-api</b></a>: Add SMS booking reminders</span><time>2 min ago</time></div>
+						<div class="tl-item"><svg class="icon"><use href="#i-sparkles"/></svg><span>The assistant proposed giving booking-api more room</span><time>9 min ago</time></div>
+						<div class="tl-item"><svg class="icon"><use href="#i-triangle-alert"/></svg><span>booking-api started answering slowly</span><time>21:20</time></div>
+						<div class="tl-item"><svg class="icon"><use href="#i-rocket"/></svg><span>Adaeze deployed booking-api: Cache availability lookups</span><time>Today 09:08</time></div>
+						<div class="tl-item"><svg class="icon"><use href="#i-rocket"/></svg><span>Tomasz deployed portal-web: Fix login button on Safari</span><time>Today 08:15</time></div>
+						<div class="tl-item"><svg class="icon"><use href="#i-shield-check"/></svg><span>orders-db was backed up, 212 MB</span><time>Today 02:00</time></div>
+						<div class="tl-item"><svg class="icon"><use href="#i-rocket"/></svg><span>Tomasz deployed portal-web to pr-142: Add dark mode toggle</span><time>Yesterday 17:40</time></div>
+						<div class="tl-item"><svg class="icon"><use href="#i-git-branch"/></svg><span>pr-142 was made for a pull request on portal-web</span><time>Yesterday 17:38</time></div>
+						<div class="tl-item"><svg class="icon"><use href="#i-braces"/></svg><span>Kingsley changed MAIL_HOST in the shared variables</span><time>Yesterday 16:40</time></div>
+						<div class="tl-item"><svg class="icon"><use href="#i-shield-check"/></svg><span>orders-db passed its weekly restore test</span><time>Sunday</time></div>
+					</div>
+				</section>
+			</div>
+
+			<section class="panel" aria-label="What this project has">
+				<div class="sub">
+					<div class="sub-head">
+						<h3>Domains</h3>
+						<span class="muted">2, both with HTTPS</span>
+					</div>
+					<div class="rows">
+						<div class="row">
+							<div class="row-main"><b class="mono">portal.example.com</b><span>Goes to portal-web</span></div>
+							<span class="state ok">Working</span>
+						</div>
+						<div class="row">
+							<div class="row-main"><b class="mono">api.portal.example.com</b><span>Goes to booking-api</span></div>
+							<span class="state ok">Working</span>
+						</div>
+					</div>
+				</div>
+				<div class="sub">
+					<div class="sub-head">
+						<h3>Shared variables</h3>
+						<button class="hint" title="Every service in production gets these, unless it sets its own value with the same name."><svg class="icon"><use href="#i-info"/></svg></button>
+						<span class="muted">6</span>
+					</div>
+					<div class="rows">
+						<a class="row" href="#">
+							<div class="row-main"><b class="mono">APP_ENV, SENTRY_DSN, MAIL_HOST</b><span>and 3 more, 2 of them secret</span></div>
+							<svg class="icon" style="align-self:center;margin:0;color:var(--ink-3)"><use href="#i-chevron-right"/></svg>
+						</a>
+					</div>
+				</div>
+				<div class="sub">
+					<div class="sub-head">
+						<h3>Storage</h3>
+						<span class="muted">4.6 GB kept</span>
+					</div>
+					<div class="rows">
+						<div class="row">
+							<div class="row-main"><b>orders-db data</b><span>Backed up nightly</span></div>
+							<span class="num">3.4 GB</span>
+						</div>
+						<div class="row">
+							<div class="row-main"><b>booking-storage</b><span>Backed up nightly</span></div>
+							<span class="num">1.2 GB</span>
+						</div>
+					</div>
+				</div>
+				<div class="sub">
+					<div class="sub-head">
+						<h3>Preview environments</h3>
+						<button class="hint" title="A copy of the project made for a pull request, removed when it is merged or closed."><svg class="icon"><use href="#i-info"/></svg></button>
+						<span class="muted">1</span>
+					</div>
+					<div class="rows">
+						<a class="row" href="#">
+							<div class="row-main"><b>pr-142</b><span>Add dark mode toggle, by Tomasz</span></div>
+							<span class="state ok">Live</span>
+						</a>
+					</div>
+				</div>
+			</section>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'projects',
+	thing: 'project',
+	section: 'services',
+	crumbs: ['Customer Portal', 'production'],
+}
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+<script>
+// Tick services to act on several at once. The button names how many are ticked.
+const table = document.getElementById('svc-table')
+const bulk = document.getElementById('bulk')
+const boxes = [...table.querySelectorAll('tbody .cb')]
+const all = table.querySelector('thead .cb')
+const refresh = () => {
+	const n = boxes.filter((b) => b.getAttribute('aria-checked') === 'true').length
+	all.setAttribute('aria-checked', String(n === boxes.length))
+	bulk.disabled = n === 0
+	bulk.style.opacity = n ? 1 : 0.55
+	bulk.firstChild.textContent = n ? `Deploy, restart or stop ${n}` : 'Deploy, restart or stop'
+}
+table.addEventListener('click', (e) => {
+	const box = e.target.closest('.cb')
+	if (!box) return
+	const on = box.getAttribute('aria-checked') !== 'true'
+	for (const b of box === all ? boxes : [box]) b.setAttribute('aria-checked', String(on))
+	refresh()
+})
+document.documentElement.dataset.h = document.documentElement.scrollHeight
+</script>
+</body>
+</html>

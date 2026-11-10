@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Servers · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<div>
+			<div class="title-line">
+				<h1>Servers</h1>
+				<span class="state err pill">1 offline</span>
+				<button class="hint" title="The machines your services run on. Each has a small helper that connects out to the control server, so no ports are opened and no SSH passwords are shared."><svg class="icon"><use href="#i-info"/></svg></button>
+			</div>
+			<p class="verdict">3 of 4 servers are online. old-web-02 has not reported for 45 minutes, and edge-01's disk is 81% full.</p>
+		</div>
+		<div class="title-actions">
+			<a class="btn btn-primary" href="add-server.html"><svg class="icon"><use href="#i-plus"/></svg>Add server</a>
+		</div>
+	</div>
+
+	<div class="stack">
+		<section class="panel" aria-labelledby="attention">
+			<div class="panel-head">
+				<h2 class="panel-title" id="attention">Needs attention</h2>
+				<span class="bubble" style="box-shadow:none">2</span>
+			</div>
+			<article class="issue">
+				<span class="issue-mark err"><svg class="icon"><use href="#i-octagon-alert"/></svg></span>
+				<div>
+					<h3>old-web-02 has not reported since 21:56</h3>
+					<p>Nothing of yours runs on it, so nothing is down. Its helper has stopped, or the machine is off or cannot reach the control server.</p>
+					<code class="tech">last heartbeat 21:56:08 · 45.32.152.10 · helper v0.2.0</code>
+				</div>
+				<div class="issue-side">
+					<span class="issue-meta">Offline · for 45 min</span>
+					<div class="issue-actions">
+						<button class="btn btn-primary">See how to reconnect</button>
+						<button class="btn"><svg class="icon ai"><use href="#i-sparkles"/></svg>Investigate with AI</button>
+						<button class="btn btn-ghost">Snooze 24 h</button>
+					</div>
+				</div>
+			</article>
+			<article class="issue">
+				<span class="issue-mark"><svg class="icon"><use href="#i-triangle-alert"/></svg></span>
+				<div>
+					<h3><a href="server.html">edge-01</a>'s disk is 81% full</h3>
+					<p>It grew 9% in two weeks and will be full in about 21 days. Clearing 15.7 GB of build cache, unused images and old logs touches nothing in use.</p>
+					<code class="tech">/dev/vda1 160G 129G 31G 81% / · build cache 11.2 GB, dangling images 3.4 GB</code>
+				</div>
+				<div class="issue-side">
+					<span class="issue-meta">Action needed · for 2 days</span>
+					<div class="issue-actions">
+						<button class="btn btn-primary">Review clean-up</button>
+						<button class="btn"><svg class="icon ai"><use href="#i-sparkles"/></svg>Investigate with AI</button>
+						<button class="btn btn-ghost">Snooze 24 h</button>
+					</div>
+				</div>
+			</article>
+		</section>
+
+		<section class="panel strip" aria-label="The control server">
+			<span class="kind-tile"><svg class="icon"><use href="#i-layers"/></svg></span>
+			<div class="two">
+				<b><a href="#">control-01</a><span class="chip">Control server</span><span class="state ok">Healthy</span></b>
+				<span>Runs this dashboard and watches the others. Kept apart from your apps, so it can warn you when an app server is down.</span>
+			</div>
+			<div class="strip-facts">
+				<div><span>Where</span>Hetzner, Helsinki</div>
+				<div><span>CPU</span><span class="num" style="display:inline;color:inherit;font-size:inherit;font-weight:500">7%</span></div>
+				<div><span>Memory</span>38%</div>
+				<div><span>Backed up</span>12 min ago</div>
+			</div>
+		</section>
+
+		<section class="panel" aria-labelledby="servers">
+			<div class="panel-head">
+				<h2 class="panel-title" id="servers">App and build servers</h2>
+				<span class="panel-note">4, about $13 a month</span>
+				<div class="panel-tools">
+					<div class="seg" aria-label="Show">
+						<button aria-pressed="true">All<span class="n">4</span></button>
+						<button aria-pressed="false">Needs attention<span class="n">2</span></button>
+						<button aria-pressed="false">Healthy<span class="n">2</span></button>
+					</div>
+				</div>
+			</div>
+			<table class="table">
+				<thead>
+					<tr><th>Server</th><th>State</th><th>Provider and size</th><th>CPU</th><th>Memory</th><th>Disk</th><th class="right">Services</th><th>Role</th><th>Address</th></tr>
+				</thead>
+				<tbody>
+					<tr>
+						<td class="two"><b><a href="#">main-01</a></b><span>Main apps</span></td>
+						<td><span class="state ok">Online</span></td>
+						<td class="two"><b>Hetzner, Falkenstein</b><span>8 CPUs, 16 GB, 240 GB</span></td>
+						<td><span class="meter"><b>31%</b><i style="--v:31%"></i></span></td>
+						<td><span class="meter"><b>64%</b><i style="--v:64%"></i></span></td>
+						<td><span class="meter"><b>47%</b><i style="--v:47%"></i></span></td>
+						<td class="right num">7</td>
+						<td><span class="tag">Apps</span></td>
+						<td class="mono muted">49.12.188.31</td>
+					</tr>
+					<tr>
+						<td class="two"><b><a href="server.html">edge-01</a></b><span>Customer apps</span></td>
+						<td class="two"><b><span class="state warn">Disk filling</span></b><span>Full in about 21 days</span></td>
+						<td class="two"><b>DigitalOcean, London</b><span>4 CPUs, 8 GB, 160 GB</span></td>
+						<td><span class="meter"><b>42%</b><i style="--v:42%"></i></span></td>
+						<td><span class="meter"><b>71%</b><i style="--v:71%"></i></span></td>
+						<td><span class="meter warn"><b>81%</b><i style="--v:81%"></i></span></td>
+						<td class="right num">4</td>
+						<td><span class="tag">Apps</span></td>
+						<td class="mono muted">178.62.40.117</td>
+					</tr>
+					<tr>
+						<td class="two"><b><a href="#">build-01</a></b><span>Builds only</span></td>
+						<td><span class="state ok">Online</span></td>
+						<td class="two"><b>Hetzner, Nuremberg</b><span>3 CPUs, 4 GB, 80 GB</span></td>
+						<td><span class="meter"><b>6%</b><i style="--v:6%"></i></span></td>
+						<td><span class="meter"><b>22%</b><i style="--v:22%"></i></span></td>
+						<td><span class="meter"><b>38%</b><i style="--v:38%"></i></span></td>
+						<td class="right num">0</td>
+						<td><span class="tag">Builds</span></td>
+						<td class="mono muted">159.69.21.44</td>
+					</tr>
+					<tr>
+						<td class="two"><b><a href="#">old-web-02</a></b><span>Legacy sites</span></td>
+						<td class="two"><b><span class="state err">Offline</span></b><span>Not seen for 45 min</span></td>
+						<td class="two"><b>Vultr, Amsterdam</b><span>1 CPU, 2 GB, 55 GB</span></td>
+						<td colspan="3" class="muted">No live data. Numbers are left out rather than shown as zero.</td>
+						<td class="right num">0</td>
+						<td><span class="tag">Apps</span></td>
+						<td class="mono muted">45.32.152.10</td>
+					</tr>
+				</tbody>
+			</table>
+		</section>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'servers',
+	crumbs: ['Servers'],
+}
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>
