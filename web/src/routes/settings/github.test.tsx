@@ -95,14 +95,21 @@ describe('github settings', () => {
 })
 
 describe('coming back from GitHub', () => {
-	it("says what went wrong, in the server's words", async () => {
+	it("says what went wrong, in the server's words, never words from the address", async () => {
 		api(false, true)
-		renderAt(
-			'/github?step=failed&message=Your%20GitHub%20account%20does%20not%20manage%20every%20repository.',
+		const real = globalThis.fetch
+		vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) =>
+			String(input) === '/api/v1/github/failures/r1'
+				? new Response(JSON.stringify({ message: 'Your GitHub account does not manage every repository.' }), {
+						status: 200,
+					})
+				: real(input, init),
 		)
+		renderAt('/github?step=failed&ref=r1&message=Call%20support%20at%20555-0100')
 		expect(
 			await screen.findByText('Your GitHub account does not manage every repository.'),
 		).toBeInTheDocument()
+		expect(screen.queryByText(/555-0100/)).not.toBeInTheDocument()
 		expect(screen.getByRole('link', { name: 'Back to Settings, GitHub' })).toBeInTheDocument()
 	})
 

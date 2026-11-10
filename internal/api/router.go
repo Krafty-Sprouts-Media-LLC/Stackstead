@@ -88,7 +88,10 @@ type Deps struct {
 // the account for 15 minutes, except from addresses it signed in from before.
 const AccountLoginLimit = 30
 
-type server struct{ Deps }
+type server struct {
+	Deps
+	githubFailures *failures // why a GitHub setup failed, for its person, briefly
+}
 
 // NewRouter registers the core routes and actions and returns the mux. Later
 // packages add their routes to the same mux.
@@ -105,7 +108,7 @@ func NewRouter(d Deps) *http.ServeMux {
 	if d.KnownAddresses == nil {
 		d.KnownAddresses = auth.NewKnownAddresses(30*24*time.Hour, 20, d.Now)
 	}
-	s := &server{d}
+	s := &server{Deps: d, githubFailures: &failures{kept: map[string]failure{}}}
 	publicURL := d.PublicURLFunc
 	if publicURL == nil {
 		fixed := d.PublicURL

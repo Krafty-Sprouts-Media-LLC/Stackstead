@@ -9,12 +9,15 @@
 package api
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -34,6 +37,7 @@ func (s *server) mountGitHub(h func(string, http.HandlerFunc)) {
 	h("POST /api/v1/admin/github/replace", admin(act("github.replace", nil)))
 	h("GET /api/v1/github/manifest", s.requireSession(false, s.githubManifest))
 	h("GET /api/v1/github/installed", s.requireSession(false, s.githubInstalled))
+	h("GET /api/v1/github/failures/{ref}", s.requireSession(false, s.githubFailure))
 	h("GET /api/v1/workspaces/{ws}/github", ws(s.githubStatus))
 	h("POST /api/v1/workspaces/{ws}/github/install", sess(act("github.install_link", nil)))
 	h("DELETE /api/v1/workspaces/{ws}/github/installations/{id}", sess(act("github.unlink_installation", map[string]string{"id": "id"})))
@@ -52,7 +56,60 @@ func (s *server) githubFailed(w http.ResponseWriter, r *http.Request, err error)
 	} else {
 		s.Logf("github setup: %v", err)
 	}
-	githubLanding(w, r, "step=failed&message="+url.QueryEscape(msg))
+	// The address carries only a reference: a link anyone could make must
+	// never put words on this page (#185). The reason is kept for the person
+	// who was setting GitHub up, for ten minutes.
+	ref := s.githubFailures.keep(userFrom(r).ID, msg, s.Now())
+	githubLanding(w, r, "step=failed&ref="+url.QueryEscape(ref))
+}
+
+// failures keeps why a GitHub setup failed, each for its person, briefly.
+type failures struct {
+	mu   sync.Mutex
+	kept map[string]failure
+}
+
+type failure struct {
+	user uuid.UUID
+	msg  string
+	at   time.Time
+}
+
+const failureKept = 10 * time.Minute
+
+func (f *failures) keep(user uuid.UUID, msg string, now time.Time) string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	ref := hex.EncodeToString(b)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for k, v := range f.kept {
+		if now.Sub(v.at) > failureKept {
+			delete(f.kept, k)
+		}
+	}
+	f.kept[ref] = failure{user: user, msg: msg, at: now}
+	return ref
+}
+
+func (f *failures) read(user uuid.UUID, ref string, now time.Time) (string, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	v, ok := f.kept[ref]
+	if !ok || v.user != user || now.Sub(v.at) > failureKept {
+		return "", false
+	}
+	return v.msg, true
+}
+
+// githubFailure answers why a GitHub setup failed, to the person it failed for.
+func (s *server) githubFailure(w http.ResponseWriter, r *http.Request) {
+	msg, ok := s.githubFailures.read(userFrom(r).ID, r.PathValue("ref"), s.Now())
+	if !ok {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"message": msg})
 }
 
 // githubManifest finishes creating the app: GitHub's redirect carries code and state.

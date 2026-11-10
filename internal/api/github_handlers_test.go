@@ -143,8 +143,17 @@ func TestGitHub_ConnectAndInstallThroughTheAPI(t *testing.T) {
 	}
 	for _, q := range []string{"installation_id=43&setup_action=install&code=good-code", "installation_id=42&setup_action=install", "installation_id=42&setup_action=install&code=stale"} {
 		res = e.get(owner, "/api/v1/github/installed?"+q+"&state="+installLink())
-		if res.StatusCode != http.StatusSeeOther || !strings.HasPrefix(res.Header.Get("Location"), "/github?step=failed") {
-			t.Fatalf("%s: callback = %d %s, want a refusal", q, res.StatusCode, res.Header.Get("Location"))
+		loc := res.Header.Get("Location")
+		if res.StatusCode != http.StatusSeeOther || !strings.HasPrefix(loc, "/github?step=failed&ref=") || strings.Contains(loc, "message") {
+			t.Fatalf("%s: callback = %d %s, want a refusal carrying only a reference", q, res.StatusCode, loc)
+		}
+		// The reason is kept for the person who was setting GitHub up, and only for them (#185).
+		ref := strings.TrimPrefix(loc, "/github?step=failed&ref=")
+		if code, out := e.do(owner, "GET", "/api/v1/github/failures/"+ref, nil); code != 200 || out["message"] == "" {
+			t.Fatalf("%s: reason = %d %v", q, code, out)
+		}
+		if code, _ := e.do(dev, "GET", "/api/v1/github/failures/"+ref, nil); code != 404 {
+			t.Fatalf("%s: someone else read the reason: %d", q, code)
 		}
 	}
 	if _, st := e.do(owner, "GET", "/api/v1/workspaces/"+ws+"/github", nil); len(st["installations"].([]any)) != 0 {

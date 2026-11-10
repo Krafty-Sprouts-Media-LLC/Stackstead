@@ -174,7 +174,7 @@ const githubLandingRoute = createRoute({
 	validateSearch: (s: Record<string, unknown>): GitHubReturn => ({
 		step: typeof s.step === 'string' ? s.step : undefined,
 		ws: typeof s.ws === 'string' ? s.ws : undefined,
-		message: typeof s.message === 'string' ? s.message : undefined,
+		ref: typeof s.ref === 'string' ? s.ref : undefined,
 	}),
 	component: function GitHubLandingRoute() {
 		return <GitHubLanding {...githubLandingRoute.useSearch()} />
