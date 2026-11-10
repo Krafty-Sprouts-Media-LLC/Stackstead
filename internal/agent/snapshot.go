@@ -1,0 +1,350 @@
+// Snapshots of PostgreSQL databases before a release step (design 9): a
+// pg_dump in its own compressed format, streamed out of the database's
+// container to /var/lib/stackstead/snapshots/<database>/<deployment>.dump,
+// written as a .partial file and renamed when whole, with a record of its
+// size, checksum, PostgreSQL version and commit beside it. The last three are
+// kept. A restore runs in one transaction, so one that fails changes nothing.
+package agent
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// SnapshotRoot is where snapshots live on a server.
+const SnapshotRoot = "/var/lib/stackstead/snapshots"
+
+// DBExec runs cmd in a database's running container, with stdin and stdout,
+// and gives what it wrote to stderr. A command that fails is an error.
+type DBExec func(ctx context.Context, cmd []string, stdin io.Reader, stdout io.Writer) (stderr string, err error)
+
+// Snapshots takes and restores one server's database snapshots.
+type Snapshots struct {
+	Root string
+	Exec DBExec
+	// Create opens a new file for writing; nil makes it 0600, never over
+	// another.
+	Create func(name string) (io.WriteCloser, error)
+	Now    func() time.Time
+}
+
+// SnapshotRecord is the record kept beside a snapshot.
+type SnapshotRecord struct {
+	Size      int64     `json:"size"`
+	SHA256    string    `json:"sha256"`
+	PGVersion string    `json:"pgVersion"`
+	Commit    string    `json:"commit"`
+	TakenAt   time.Time `json:"takenAt"`
+}
+
+// TooBigError is a database over the size a snapshot is taken for.
+type TooBigError struct{ Size int64 }
+
+func (e *TooBigError) Error() string {
+	return fmt.Sprintf("The database is %s, over the %s a snapshot is taken for.", sizeWords(e.Size), sizeWords(snapshotMax))
+}
+
+// snapshotMax is the largest database a snapshot is taken of by default.
+const snapshotMax = 10 << 30
+
+// snapshotError is a sentence for people about a snapshot or a restore.
+type snapshotError string
+
+func (e snapshotError) Error() string { return string(e) }
+
+var safeName = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
+
+func (s *Snapshots) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}
+
+func (s *Snapshots) create(name string) (io.WriteCloser, error) {
+	if s.Create != nil {
+		return s.Create(name)
+	}
+	return os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+}
+
+// query runs one SQL statement as the app's user and gives its one value.
+func (s *Snapshots) query(ctx context.Context, q string) (string, error) {
+	var out strings.Builder
+	stderr, err := s.Exec(ctx, []string{"psql", "-U", "app", "-d", "app", "-v", "ON_ERROR_STOP=1", "-Atc", q}, nil, &out)
+	if err != nil {
+		return "", fmt.Errorf("%v: %s", err, strings.TrimSpace(stderr))
+	}
+	return strings.TrimSpace(out.String()), nil
+}
+
+// Take dumps the database into Root/<databaseID>/<deploymentID>.dump and
+// keeps the last keep snapshots. A database over maxBytes is not dumped
+// (TooBigError). A full disk, a failed dump or a dump under 1% of the
+// median of the kept ones fails, and leaves the kept ones as they were.
+func (s *Snapshots) Take(ctx context.Context, databaseID, deploymentID, commit string, keep int, maxBytes int64) (proto.Snapshot, error) {
+	if !safeName.MatchString(databaseID) || !safeName.MatchString(deploymentID) {
+		return proto.Snapshot{}, errors.New("a snapshot is named by its database and deployment ids")
+	}
+	size, err := s.query(ctx, "select pg_database_size(current_database())")
+	if err != nil {
+		return proto.Snapshot{}, snapshotError("The database could not be asked its size: " + err.Error())
+	}
+	if n, err := strconv.ParseInt(size, 10, 64); err == nil && maxBytes > 0 && n > maxBytes {
+		return proto.Snapshot{}, &TooBigError{Size: n}
+	}
+	version, _ := s.query(ctx, "show server_version")
+
+	dir := filepath.Join(s.Root, databaseID)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return proto.Snapshot{}, err
+	}
+	final := filepath.Join(dir, deploymentID+".dump")
+	partial := final + ".partial"
+	_ = os.Remove(partial) // a partial file left by an earlier attempt
+	w, err := s.create(partial)
+	if err != nil {
+		return proto.Snapshot{}, diskError(err)
+	}
+	h := sha256.New()
+	cw := &countWriter{w: io.MultiWriter(w, h)}
+	stderr, dumpErr := s.Exec(ctx, []string{"pg_dump", "-U", "app", "-d", "app", "--format=custom"}, nil, cw)
+	closeErr := w.Close()
+	fail := func(err error) (proto.Snapshot, error) {
+		_ = os.Remove(partial)
+		return proto.Snapshot{}, err
+	}
+	switch {
+	case isDiskFull(dumpErr) || isDiskFull(closeErr):
+		return fail(snapshotError("The disk on this server is full, so the snapshot could not be written. The earlier snapshots are kept."))
+	case dumpErr != nil:
+		return fail(snapshotError("pg_dump failed: " + strings.TrimSpace(lastLines(stderr, 5)+" "+dumpErr.Error())))
+	case closeErr != nil:
+		return fail(closeErr)
+	}
+
+	kept := s.records(dir)
+	if len(kept) > 0 {
+		sizes := make([]int64, 0, len(kept))
+		for _, r := range kept {
+			sizes = append(sizes, r.Size)
+		}
+		slices.Sort(sizes)
+		if median := sizes[len(sizes)/2]; cw.n*100 < median {
+			return fail(snapshotError(fmt.Sprintf("The snapshot is far smaller than the earlier ones (%s against %s), so it counts as failed.", dumpSize(cw.n), dumpSize(median))))
+		}
+	}
+	rec := SnapshotRecord{Size: cw.n, SHA256: hex.EncodeToString(h.Sum(nil)), PGVersion: version, Commit: commit, TakenAt: s.now().UTC()}
+	raw, _ := json.Marshal(rec)
+	if err := os.WriteFile(filepath.Join(dir, deploymentID+".json"), raw, 0o600); err != nil {
+		return fail(diskError(err))
+	}
+	if err := os.Rename(partial, final); err != nil {
+		_ = os.Remove(filepath.Join(dir, deploymentID+".json"))
+		return fail(err)
+	}
+
+	// Only after a snapshot is whole do older ones go.
+	var removed []string
+	all := s.records(dir)
+	for i := keep; i < len(all) && keep > 0; i++ {
+		_ = os.Remove(filepath.Join(dir, all[i].id+".dump"))
+		_ = os.Remove(filepath.Join(dir, all[i].id+".json"))
+		removed = append(removed, filepath.Join(dir, all[i].id+".dump"))
+	}
+	return proto.Snapshot{Path: final, Size: rec.Size, SHA256: rec.SHA256, PGVersion: rec.PGVersion, TakenAt: rec.TakenAt, Removed: removed}, nil
+}
+
+type keptRecord struct {
+	SnapshotRecord
+	id string
+}
+
+// records lists a database's whole snapshots, newest first.
+func (s *Snapshots) records(dir string) []keptRecord {
+	entries, _ := os.ReadDir(dir)
+	var out []keptRecord
+	for _, e := range entries {
+		id, ok := strings.CutSuffix(e.Name(), ".json")
+		if !ok {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, id+".dump")); err != nil {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		var r keptRecord
+		if err != nil || json.Unmarshal(raw, &r.SnapshotRecord) != nil {
+			continue
+		}
+		r.id = id
+		out = append(out, r)
+	}
+	sort.SliceStable(out, func(a, b int) bool { return out[a].TakenAt.After(out[b].TakenAt) })
+	return out
+}
+
+// Restore puts the database back as the snapshot at path was, in one
+// transaction: other connections are closed first, and a restore that fails
+// changes nothing. Only a snapshot of that database whose file still has its
+// checksum is restored.
+func (s *Snapshots) Restore(ctx context.Context, databaseID, path, sum string) error {
+	dir := filepath.Join(s.Root, databaseID)
+	if !safeName.MatchString(databaseID) || filepath.Dir(filepath.Clean(path)) != dir || !strings.HasSuffix(path, ".dump") {
+		return snapshotError("That file is not a snapshot of this database.")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return snapshotError("The snapshot file is no longer on the server.")
+	}
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return err
+	}
+	if hex.EncodeToString(h.Sum(nil)) != sum {
+		return snapshotError("The snapshot file changed since it was taken, so it is not restored.")
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	if _, err := s.query(ctx, "select count(pg_terminate_backend(pid)) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid()"); err != nil {
+		return snapshotError("The other connections to the database could not be closed, so nothing changed: " + err.Error())
+	}
+	stderr, err := s.Exec(ctx, []string{"pg_restore", "-U", "app", "-d", "app", "--single-transaction", "--clean", "--if-exists", "--no-owner", "--no-acl", "--exit-on-error"}, f, io.Discard)
+	if err != nil {
+		return snapshotError("The restore failed, so nothing changed: " + strings.TrimSpace(lastLines(stderr, 5)))
+	}
+	return nil
+}
+
+func isDiskFull(err error) bool { return errors.Is(err, syscall.ENOSPC) }
+
+func diskError(err error) error {
+	if isDiskFull(err) {
+		return snapshotError("The disk on this server is full, so the snapshot could not be written. The earlier snapshots are kept.")
+	}
+	return err
+}
+
+func lastLines(s string, n int) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, " ")
+}
+
+// ContainerExec runs a command in a running container (docker.Driver).
+type ContainerExec interface {
+	ExecIn(ctx context.Context, name string, cmd []string, stdin io.Reader, stdout io.Writer) (string, error)
+}
+
+// restoreHold keeps the reconciler from starting a database's apps again
+// while a restore runs.
+const restoreHold = 2 * time.Hour
+
+// snapshotJob takes or restores a snapshot of the database j.Service, in its
+// running container.
+func (r *Reconciler) snapshotJob(ctx context.Context, j proto.Job) proto.JobResult {
+	res := proto.JobResult{ID: j.ID, Step: string(j.Kind), OK: true}
+	fail := func(msg string) proto.JobResult {
+		res.OK, res.Message = false, msg
+		return res
+	}
+	ex, ok := r.Driver.(ContainerExec)
+	if !ok {
+		return fail("This helper cannot run commands in containers. Update the helper.")
+	}
+	name, err := r.runningContainer(ctx, j.Service.ID)
+	if err != nil {
+		return fail("The database is not running on this server, so " + map[proto.JobKind]string{proto.JobSnapshot: "no snapshot was taken.", proto.JobRestore: "it was not restored."}[j.Kind])
+	}
+	root := r.SnapshotRoot
+	if root == "" {
+		root = SnapshotRoot
+	}
+	s := &Snapshots{Root: root, Exec: func(ctx context.Context, cmd []string, in io.Reader, out io.Writer) (string, error) {
+		return ex.ExecIn(ctx, name, cmd, in, out)
+	}}
+	switch {
+	case j.Kind == proto.JobSnapshot && j.Snapshot != nil:
+		snap, err := s.Take(ctx, j.Service.ID, j.Snapshot.DeploymentID, j.Snapshot.Commit, j.Snapshot.Keep, j.Snapshot.MaxBytes)
+		var big *TooBigError
+		switch {
+		case errors.As(err, &big):
+			res = fail(err.Error())
+			res.TooBig, res.SizeBytes = true, big.Size
+		case err != nil:
+			return fail(err.Error())
+		default:
+			res.Snapshot = &snap
+		}
+		return res
+	case j.Kind == proto.JobRestore && j.Restore != nil:
+		// The apps stop first and start again after, whatever happened.
+		for _, app := range j.Restore.Apps {
+			r.Hold(app, restoreHold)
+			cs, _ := r.Driver.List(ctx, app.ID)
+			for _, c := range cs {
+				if c.State == "running" {
+					_ = r.Driver.Stop(ctx, c.Name, app.StopGrace)
+				}
+			}
+		}
+		defer func() {
+			for _, app := range j.Restore.Apps {
+				r.Release(app.ID)
+			}
+			_ = r.Heal(context.WithoutCancel(ctx))
+		}()
+		if err := s.Restore(ctx, j.Service.ID, j.Restore.Path, j.Restore.SHA256); err != nil {
+			return fail(err.Error())
+		}
+		return res
+	}
+	return fail("The job did not say which snapshot.")
+}
+
+// runningContainer names a service's running container.
+func (r *Reconciler) runningContainer(ctx context.Context, serviceID string) (string, error) {
+	cs, err := r.Driver.List(ctx, serviceID)
+	if err != nil {
+		return "", err
+	}
+	for _, c := range cs {
+		if c.State == "running" {
+			return c.Name, nil
+		}
+	}
+	return "", errors.New("not running")
+}
+
+// dumpSize writes a snapshot's size for people: 61 MB, 412 KB, 150 bytes.
+func dumpSize(n int64) string {
+	switch {
+	case n >= 1<<30:
+		return fmt.Sprintf("%.1f GB", float64(n)/(1<<30))
+	case n >= 1<<20:
+		return fmt.Sprintf("%.0f MB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%.0f KB", float64(n)/(1<<10))
+	}
+	return fmt.Sprintf("%d bytes", n)
+}

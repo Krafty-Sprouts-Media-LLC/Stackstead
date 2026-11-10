@@ -46,6 +46,8 @@ type fakeHelper struct {
 	servers []uuid.UUID
 	lacking map[uuid.UUID]bool
 	relays  [][2]uuid.UUID
+	// dbBytes is how big databases say they are when a snapshot is asked for.
+	dbBytes int64
 }
 
 // Relay records an image copy relayed between two servers.
@@ -98,6 +100,15 @@ func (h *fakeHelper) Send(ctx context.Context, server uuid.UUID, typ string, bod
 			res.Digest = h.digest
 			if h.lacking[server] {
 				res.OK, res.Digest, res.Message, res.Layers = false, "", "The image is no longer on this server.", []string{"sha256:base"}
+			}
+		}
+		if j.Kind == proto.JobSnapshot && res.OK {
+			if h.dbBytes > j.Snapshot.MaxBytes {
+				res.OK, res.TooBig, res.SizeBytes = false, true, h.dbBytes
+				res.Message = "The database is over the size a snapshot is taken for."
+			} else {
+				res.Snapshot = &proto.Snapshot{Path: "/var/lib/stackstead/snapshots/" + j.Service.ID + "/" + j.Snapshot.DeploymentID + ".dump",
+					Size: 61 << 20, SHA256: strings.Repeat("ab", 32), PGVersion: "18.1", TakenAt: time.Now()}
 			}
 		}
 		if j.Kind == proto.JobImageImport {

@@ -55,10 +55,36 @@ alter table deployments add column label text;
 alter table deployments drop constraint deployments_trigger_check;
 alter table deployments add constraint deployments_trigger_check check (trigger in ('dashboard', 'ci', 'registry', 'rollback', 'promote', 'git'));
 
+-- A deploy waits for a person (a big database before its snapshot, a failed snapshot).
+alter table deployments drop constraint deployments_status_check;
+alter table deployments add constraint deployments_status_check check (status in ('queued', 'running', 'waiting', 'succeeded', 'failed', 'cancelled'));
+
+-- Snapshots of PostgreSQL databases taken before a release step, kept on
+-- the database's server (the last 3 per database).
+create table snapshots (
+    id            uuid primary key,
+    workspace_id  uuid not null references workspaces (id) on delete cascade,
+    database_id   uuid not null references services (id) on delete cascade,
+    deployment_id uuid references deployments (id) on delete set null,
+    server_id     uuid not null references servers (id) on delete cascade,
+    path          text not null,
+    size          bigint not null,
+    sha256        text not null,
+    pg_version    text not null default '',
+    commit_sha    text,
+    taken_at      timestamptz not null,
+    removed_at    timestamptz
+);
+create index snapshots_database on snapshots (database_id, taken_at desc);
+
 -- +goose Down
 alter table deployments drop constraint deployments_trigger_check;
 update deployments set trigger = 'dashboard' where trigger = 'git';
 alter table deployments add constraint deployments_trigger_check check (trigger in ('dashboard', 'ci', 'registry', 'rollback', 'promote'));
+drop table snapshots;
+alter table deployments drop constraint deployments_status_check;
+update deployments set status = 'failed' where status = 'waiting';
+alter table deployments add constraint deployments_status_check check (status in ('queued', 'running', 'succeeded', 'failed', 'cancelled'));
 alter table deployments drop column label;
 drop index deployments_delivery;
 alter table deployments drop column delivery;

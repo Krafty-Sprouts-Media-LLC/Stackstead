@@ -48,6 +48,7 @@ type Status string
 const (
 	StatusQueued    Status = "queued"
 	StatusRunning   Status = "running"
+	StatusWaiting   Status = "waiting" // for a person's choice (deploy.snapshot_choice)
 	StatusSucceeded Status = "succeeded"
 	StatusFailed    Status = "failed"
 	StatusCancelled Status = "cancelled"
@@ -167,7 +168,7 @@ func SetStatus(ctx context.Context, q db.Querier, wsID, id uuid.UUID, s Status, 
 // with reason. The control server calls it when it starts, so a deploy cut
 // short by a restart does not look as if it is still going.
 func FailInterrupted(ctx context.Context, q db.Querier, reason string) (int64, error) {
-	tag, err := q.Exec(ctx, `update deployments set status = 'failed', reason = $1, finished_at = now() where status in ('queued', 'running')`, reason)
+	tag, err := q.Exec(ctx, `update deployments set status = 'failed', reason = $1, finished_at = now() where status in ('queued', 'running', 'waiting')`, reason)
 	return tag.RowsAffected(), err
 }
 

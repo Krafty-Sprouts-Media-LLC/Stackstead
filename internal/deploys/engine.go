@@ -133,7 +133,8 @@ type Engine struct {
 	runs    map[uuid.UUID]*runState
 	streams atomic.Uint32 // image copy stream ids handed out
 
-	pushMu sync.Mutex // one push queued at a time
+	pushMu sync.Mutex        // one push queued at a time
+	reg    *actions.Registry // for what the engine does on a person's behalf later (a rollback after a restore)
 }
 
 // NewEngine returns an engine. Deploys still queued or running from before
@@ -387,7 +388,7 @@ func (e *Engine) Wait(ctx context.Context, id uuid.UUID) (Deployment, error) {
 		if err != nil {
 			return Deployment{}, err
 		}
-		if d.Status != StatusQueued && d.Status != StatusRunning {
+		if d.Status != StatusQueued && d.Status != StatusRunning && d.Status != StatusWaiting {
 			return d, nil
 		}
 		select {
@@ -856,8 +857,12 @@ func (r *deployRun) steps(ctx context.Context) error {
 		}
 	}
 
-	// 4. The release step, once per deploy group, while the old version keeps serving.
+	// 4. A snapshot of each linked PostgreSQL database, then the release
+	// step, once per deploy group, while the old version keeps serving.
 	if rels := r.releases(bg, plans); len(rels) > 0 {
+		if err := r.snapshots(ctx, server); err != nil {
+			return err
+		}
 		if r.req.retry && r.prior["release"] == StepSucceeded {
 			r.log("The release step succeeded in the earlier attempt, so it does not run again")
 		} else if err := r.stage(ctx, "release", func() error {
@@ -1473,6 +1478,8 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 	})
 
 	e.registerPipelineActions(reg)
+	e.registerSnapshotActions(reg)
+	e.reg = reg
 }
 
 func serviceNames(svcs []services.Service) string {

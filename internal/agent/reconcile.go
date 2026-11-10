@@ -69,8 +69,10 @@ type Reconciler struct {
 	// the ones it sends: images copied between servers ride on them.
 	SendFrame func(id uint32, p []byte) error
 	Streams   *Streams
-	Now       func() time.Time
-	Logf      func(string, ...any)
+	// SnapshotRoot is where database snapshots are kept (SnapshotRoot when empty).
+	SnapshotRoot string
+	Now          func() time.Time
+	Logf         func(string, ...any)
 
 	heal sync.Mutex // one Apply or Heal at a time
 

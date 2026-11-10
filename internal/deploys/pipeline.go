@@ -45,6 +45,8 @@ type runState struct {
 	skipped    bool
 	wake       chan struct{} // a webhook said a commit's checks changed
 	skip       chan struct{} // closed: go live without waiting for checks
+	choices    []string      // what a waiting deploy offers (deploy.snapshot_choice)
+	answer     chan string
 }
 
 func newRunState() *runState {
@@ -852,7 +854,7 @@ func (e *Engine) registerPipelineActions(reg *actions.Registry) {
 					return actions.Result{}, err
 				}
 				e.stopRun(d.ID, reason)
-			case StatusRunning:
+			case StatusRunning, StatusWaiting:
 				if !e.stopRun(d.ID, reason) {
 					return actions.Result{}, actions.Invalid("This deploy has already switched to the new version, so it can no longer be cancelled. Roll back to the version before instead.")
 				}
@@ -878,7 +880,7 @@ func (e *Engine) registerPipelineActions(reg *actions.Registry) {
 			if d.CommitSHA == "" {
 				return actions.Result{}, actions.Invalid("This deploy does not build from GitHub, so it does not wait for checks.")
 			}
-			if d.Status != StatusQueued && d.Status != StatusRunning {
+			if d.Status != StatusQueued && d.Status != StatusRunning && d.Status != StatusWaiting {
 				return actions.Result{}, actions.Invalid("This deploy has already finished.")
 			}
 			if _, err := tx.Exec(ctx, `update deployments set wait_checks = false where id = $1`, d.ID); err != nil {

@@ -280,6 +280,9 @@ type Job struct {
 	// as binary frames on Stream.
 	Copy   *ImageCopy `json:"copy,omitempty"`
 	Stream uint32     `json:"stream,omitempty"`
+	// Snapshot and Restore are a database snapshot to take or restore.
+	Snapshot *SnapshotJob `json:"snapshot,omitempty"`
+	Restore  *RestoreJob  `json:"restore,omitempty"`
 }
 
 // JobResult is a step's outcome. Helper -> brain.
@@ -297,6 +300,11 @@ type JobResult struct {
 	// found the image missing: what a copy to it can leave out.
 	Layers []string `json:"layers,omitempty"`
 	Sent   int64    `json:"sent,omitempty"` // bytes a JobImageExport sent
+	// Snapshot is the snapshot a JobSnapshot took; TooBig and SizeBytes say
+	// the database was over the size a snapshot is taken for.
+	Snapshot  *Snapshot `json:"snapshot,omitempty"`
+	TooBig    bool      `json:"tooBig,omitempty"`
+	SizeBytes int64     `json:"sizeBytes,omitempty"`
 }
 
 // JobRun is one finished run of a scheduled job. Helper -> brain.

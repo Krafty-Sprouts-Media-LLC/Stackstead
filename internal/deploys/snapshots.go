@@ -1,0 +1,301 @@
+// The snapshot before a release step (design 9): each PostgreSQL database
+// linked to the deploy's services is dumped on its server right before the
+// release step, which never starts while a dump runs. A database over 10 GB
+// asks to continue without a snapshot or cancel; a snapshot that fails asks
+// to retry, go on without it, or cancel. A restore stops the linked apps,
+// puts the database back in one transaction and can roll the app back too.
+package deploys
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// Time limits for a snapshot and a restore.
+const (
+	snapshotTimeout = 2 * time.Hour
+	restoreTimeout  = 2 * time.Hour
+)
+
+// offer waits for one of choices from deploy.snapshot_choice; nil takes the
+// offer back.
+func (rs *runState) offer(choices []string) <-chan string {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	rs.choices = choices
+	rs.answer = make(chan string, 1)
+	return rs.answer
+}
+
+// choose answers the question the deploy asks.
+func (rs *runState) choose(c string) bool {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if !slices.Contains(rs.choices, c) {
+		return false
+	}
+	rs.choices = nil
+	rs.answer <- c
+	return true
+}
+
+// ask stops the deploy until a person chooses: the deployment waits, its
+// reason is the question.
+func (r *deployRun) ask(ctx context.Context, question string, choices ...string) (string, error) {
+	bg := context.WithoutCancel(ctx)
+	r.log("%s", question)
+	ch := r.rs.offer(choices)
+	defer r.rs.offer(nil)
+	if _, err := r.e.d.Pool.Exec(bg, `update deployments set status = 'waiting', reason = $2 where id = $1`, r.d.ID, question); err != nil {
+		return "", err
+	}
+	var c string
+	select {
+	case c = <-ch:
+	case <-ctx.Done():
+		return "", context.Cause(ctx)
+	}
+	if _, err := r.e.d.Pool.Exec(bg, `update deployments set status = 'running', reason = null where id = $1 and status = 'waiting'`, r.d.ID); err != nil {
+		return "", err
+	}
+	return c, nil
+}
+
+func gigabytes(n int64) string { return fmt.Sprintf("%.1f GB", float64(n)/(1<<30)) }
+
+// snapshots takes a snapshot of each PostgreSQL database linked to the
+// deploy's services, before its release step.
+func (r *deployRun) snapshots(ctx context.Context, server uuid.UUID) error {
+	bg := context.WithoutCancel(ctx)
+	dbs, err := databases.LinkedPostgres(bg, r.e.d.Pool, r.d.WorkspaceID, r.d.ServiceIDs)
+	if err != nil {
+		return err
+	}
+	for _, db := range dbs {
+		key := "snapshot:" + db.ID.String()
+		if r.req.retry && r.prior[key] == StepSucceeded {
+			r.log("The snapshot of %s was taken in the earlier attempt", db.Name)
+			continue
+		}
+	again:
+		err := r.stage(ctx, key, func() error { return r.snapshot(ctx, server, db, key) })
+		var se stepError
+		switch {
+		case err == nil:
+			continue
+		case !errors.As(err, &se):
+			return err
+		}
+		choice, err := r.ask(ctx, db.Name+": "+se.msg+" Retry the snapshot, go on without it, or cancel.", "retry", "continue", "cancel")
+		if err != nil {
+			return err
+		}
+		switch choice {
+		case "retry":
+			goto again
+		case "cancel":
+			return stopped{"Cancelled before the release step, so nothing changed."}
+		}
+		r.log("Going on without a snapshot of %s", db.Name)
+		_ = r.e.steps.Finish(bg, r.d.ID, key, StepSkipped, "Went on without it: "+se.msg)
+	}
+	return nil
+}
+
+func (r *deployRun) snapshot(ctx context.Context, server uuid.UUID, db services.Service, key string) error {
+	bg := context.WithoutCancel(ctx)
+	r.log("Taking a snapshot of %s before the release step", db.Name)
+	res, err := r.e.job(ctx, server, proto.Job{ID: uuid.NewString(), Kind: proto.JobSnapshot, Service: proto.DesiredService{ID: db.ID.String(), Name: db.Name},
+		Snapshot: &proto.SnapshotJob{DeploymentID: r.d.ID.String(), Commit: r.d.CommitSHA, Keep: databases.KeepSnapshots, MaxBytes: databases.SnapshotMaxBytes}, Timeout: snapshotTimeout})
+	switch {
+	case err != nil && ctx.Err() != nil:
+		return context.Cause(ctx)
+	case err != nil:
+		return stepError{key, "The server is not connected, so no snapshot was taken."}
+	case res.TooBig:
+		q := fmt.Sprintf("%s is %s, over the %s a snapshot is taken for. Continue without a snapshot, or cancel.", db.Name, gigabytes(res.SizeBytes), gigabytes(databases.SnapshotMaxBytes))
+		choice, err := r.ask(ctx, q, "continue", "cancel")
+		if err != nil {
+			return err
+		}
+		if choice == "cancel" {
+			return stopped{"Cancelled before the release step, so nothing changed."}
+		}
+		return skipStep{fmt.Sprintf("Not taken: %s is %s, over %s.", db.Name, gigabytes(res.SizeBytes), gigabytes(databases.SnapshotMaxBytes))}
+	case !res.OK || res.Snapshot == nil:
+		msg := res.Message
+		if msg == "" {
+			msg = "The snapshot failed."
+		}
+		return stepError{key, msg}
+	}
+	s := res.Snapshot
+	id := r.d.ID
+	if _, err := databases.RecordSnapshot(bg, r.e.d.Pool, databases.Snapshot{WorkspaceID: r.d.WorkspaceID, DatabaseID: db.ID, DeploymentID: &id, ServerID: server,
+		Path: s.Path, Size: s.Size, SHA256: s.SHA256, PGVersion: s.PGVersion, Commit: r.d.CommitSHA, TakenAt: s.TakenAt}); err != nil {
+		return err
+	}
+	if err := databases.SnapshotsRemoved(bg, r.e.d.Pool, server, s.Removed); err != nil {
+		return err
+	}
+	r.log("Snapshot of %s done: %s, checksum recorded. The last %d are kept.", db.Name, gigabytesOrLess(s.Size), databases.KeepSnapshots)
+	return nil
+}
+
+func gigabytesOrLess(n int64) string {
+	if n >= 1<<30 {
+		return gigabytes(n)
+	}
+	return fmt.Sprintf("%d MB", (n+(1<<20)-1)/(1<<20))
+}
+
+// registerSnapshotActions adds deploy.snapshot_choice and database.restore_snapshot.
+func (e *Engine) registerSnapshotActions(reg *actions.Registry) {
+	reg.Register(actions.Definition{
+		Name: "deploy.snapshot_choice", Risk: actions.RiskHigh, MinRole: tenancy.RoleDeveloper,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				DeploymentID uuid.UUID
+				Choice       string // continue, retry or cancel, as the deploy offers
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			d, err := visibleDeployment(ctx, tx, c, in.DeploymentID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			rs := e.runOf(d.ID)
+			if d.Status != StatusWaiting || rs == nil {
+				return actions.Result{}, actions.Invalid("This deploy is not waiting for a choice.")
+			}
+			if !rs.choose(in.Choice) {
+				return actions.Result{}, actions.Invalid("That is not one of the choices this deploy offers.")
+			}
+			svcs, _ := servicesByID(ctx, tx, c.WorkspaceID, d.ServiceIDs)
+			words := map[string]string{"continue": "go on without a snapshot", "retry": "take the snapshot again", "cancel": "cancel"}[in.Choice]
+			return actions.Result{Output: map[string]any{"deploymentId": d.ID},
+				Activity: activityEntry("Chose to "+words+" in the deploy of "+serviceNames(svcs), "deployment", d.ID)}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "database.restore_snapshot", Risk: actions.RiskHigh, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				SnapshotID  uuid.UUID
+				Confirm     string // the database's name
+				RollbackApp bool   // also roll the app back to the deployment before
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			snap, err := databases.GetSnapshot(ctx, tx, c.WorkspaceID, in.SnapshotID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			db, err := services.Get(ctx, tx, c.Actor, c.WorkspaceID, snap.DatabaseID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if snap.RemovedAt != nil {
+				return actions.Result{}, actions.Invalid("That snapshot is no longer kept. Restore one of the last " + fmt.Sprint(databases.KeepSnapshots) + ".")
+			}
+			if strings.TrimSpace(in.Confirm) != db.Name {
+				return actions.Result{}, actions.Invalid("Type the database's name, " + db.Name + ", to restore it.")
+			}
+			apps, err := databases.LinkedApps(ctx, tx, c.WorkspaceID, db.ID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			running, err := e.running(ctx, tx, db.EnvironmentID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			var stop []proto.DesiredService
+			var names []string
+			for _, a := range apps {
+				ds, ok := running[a.ID]
+				if !ok {
+					ds = proto.DesiredService{ID: a.ID.String(), Name: a.Name}
+				}
+				stop = append(stop, ds)
+				names = append(names, a.Name)
+			}
+			var prev *uuid.UUID
+			if in.RollbackApp && snap.DeploymentID != nil {
+				var id uuid.UUID
+				err := tx.QueryRow(ctx, `select p.id from deployments p join deployments s on s.id = $2
+					where p.workspace_id = $1 and p.status = 'succeeded' and p.service_ids && s.service_ids and p.created_at < s.created_at
+					order by p.created_at desc limit 1`, c.WorkspaceID, *snap.DeploymentID).Scan(&id)
+				switch {
+				case err == nil:
+					prev = &id
+				case !errors.Is(err, pgx.ErrNoRows):
+					return actions.Result{}, err
+				}
+			}
+			summary := "Started restoring " + db.Name + " to the snapshot taken " + snap.TakenAt.Format("2 Jan 15:04")
+			if len(names) > 0 {
+				summary += "; " + strings.Join(names, ", ") + " stop" + plural(len(names), "s", "") + " while it restores"
+			}
+			if in.RollbackApp {
+				summary += ", then the app goes back to the deployment before"
+			}
+			actor, ws := c.Actor, c.WorkspaceID
+			return actions.Result{
+				Output:      map[string]any{"snapshotId": snap.ID},
+				Activity:    activityEntry(summary+".", "service", db.ID),
+				AfterCommit: func() { go e.restore(ws, actor, snap, db, stop, prev) },
+			}, nil
+		},
+	})
+}
+
+// restore has the database's server restore the snapshot, records how it
+// went in Activity, and on success rolls the app back when asked.
+func (e *Engine) restore(ws uuid.UUID, actor actions.Actor, snap databases.Snapshot, db services.Service, apps []proto.DesiredService, prev *uuid.UUID) {
+	ctx := context.Background()
+	note := func(summary string) {
+		if err := activity.Insert(ctx, e.d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: string(actions.ActorSystem), ActorLabel: "Stackstead",
+			Action: "database.restore_snapshot", TargetKind: "service", TargetID: db.ID.String(), Summary: summary}); err != nil {
+			e.d.Logf("could not record the restore of %s: %v", db.Name, err)
+		}
+	}
+	res, err := e.job(ctx, snap.ServerID, proto.Job{ID: uuid.NewString(), Kind: proto.JobRestore, Service: proto.DesiredService{ID: db.ID.String(), Name: db.Name},
+		Restore: &proto.RestoreJob{Path: snap.Path, SHA256: snap.SHA256, Apps: apps}, Timeout: restoreTimeout})
+	switch {
+	case err != nil:
+		note("The restore of " + db.Name + " failed, so nothing changed: its server is not connected.")
+		return
+	case !res.OK:
+		note("The restore of " + db.Name + " failed, so nothing changed: " + strings.TrimPrefix(res.Message, "The restore failed, so nothing changed: "))
+		return
+	}
+	note("Restored " + db.Name + " to the snapshot taken " + snap.TakenAt.Format("2 Jan 15:04") + ".")
+	if prev == nil {
+		return
+	}
+	if e.reg == nil {
+		return
+	}
+	raw, _ := json.Marshal(map[string]any{"deploymentId": *prev})
+	if _, err := e.reg.Execute(ctx, "deploy.rollback", actions.Call{Actor: actor, WorkspaceID: ws, Input: raw}); err != nil {
+		note("After restoring " + db.Name + ", the app could not be rolled back: " + err.Error())
+	}
+}

@@ -267,3 +267,36 @@ func (d *Driver) PushImage(ctx context.Context, local, remote string, auth proto
 	defer func() { _ = res.Close() }()
 	return res.Wait(ctx)
 }
+
+// ExecIn runs cmd in the running container name, with stdin (or none) and
+// stdout, and gives what it wrote to stderr (its last 4 KiB). A command that
+// ends with another exit code than 0 is an error.
+func (d *Driver) ExecIn(ctx context.Context, name string, cmd []string, stdin io.Reader, stdout io.Writer) (string, error) {
+	ex, err := d.c.ExecCreate(ctx, name, client.ExecCreateOptions{AttachStdin: stdin != nil, AttachStdout: true, AttachStderr: true, Cmd: cmd})
+	if err != nil {
+		return "", err
+	}
+	resp, err := d.c.ExecAttach(ctx, ex.ID, client.ExecAttachOptions{})
+	if err != nil {
+		return "", err
+	}
+	defer resp.Close()
+	if stdin != nil {
+		go func() {
+			_, _ = io.Copy(resp.Conn, stdin)
+			_ = resp.CloseWrite()
+		}()
+	}
+	stderr := &tailBuffer{} // its last 4 KiB
+	if _, err := stdcopy.StdCopy(stdout, stderr, resp.Reader); err != nil {
+		return stderr.String(), err
+	}
+	in, err := d.c.ExecInspect(context.WithoutCancel(ctx), ex.ID, client.ExecInspectOptions{})
+	if err != nil {
+		return stderr.String(), err
+	}
+	if in.ExitCode != 0 {
+		return stderr.String(), fmt.Errorf("%s ended with exit code %d", cmd[0], in.ExitCode)
+	}
+	return stderr.String(), nil
+}

@@ -44,9 +44,9 @@ func (g *gitFixture) stepState(dep uuid.UUID, key string) deploys.StepState {
 	return st
 }
 
-func (g *gitFixture) try(a actions.Actor, name string, in any) error {
+func (f *fixture) try(a actions.Actor, name string, in any) error {
 	raw, _ := json.Marshal(in)
-	_, err := g.reg.Execute(context.Background(), name, actions.Call{Actor: a, WorkspaceID: g.ws, Input: raw})
+	_, err := f.reg.Execute(context.Background(), name, actions.Call{Actor: a, WorkspaceID: f.ws, Input: raw})
 	return err
 }
 

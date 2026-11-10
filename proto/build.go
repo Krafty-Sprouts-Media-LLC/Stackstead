@@ -32,6 +32,41 @@ type BuilderState struct {
 // job carries a BuildJob.
 const JobBuild JobKind = "build"
 
+// JobSnapshot dumps the PostgreSQL database Service before a release step
+// (Job.Snapshot says for which deployment); JobRestore puts it back as a
+// snapshot was (Job.Restore). The helper runs both in the database's own
+// container.
+const (
+	JobSnapshot JobKind = "snapshot"
+	JobRestore  JobKind = "restore"
+)
+
+// SnapshotJob is one snapshot to take.
+type SnapshotJob struct {
+	DeploymentID string `json:"deploymentId"`
+	Commit       string `json:"commit,omitempty"`
+	Keep         int    `json:"keep"`     // snapshots kept per database, 3
+	MaxBytes     int64  `json:"maxBytes"` // a database over this is not dumped
+}
+
+// RestoreJob is one snapshot to restore. Apps are the services linked to
+// the database: stopped while it restores, then started again.
+type RestoreJob struct {
+	Path   string           `json:"path"`
+	SHA256 string           `json:"sha256"`
+	Apps   []DesiredService `json:"apps,omitempty"`
+}
+
+// Snapshot is a snapshot a helper took.
+type Snapshot struct {
+	Path      string    `json:"path"`
+	Size      int64     `json:"size"`
+	SHA256    string    `json:"sha256"`
+	PGVersion string    `json:"pgVersion"`
+	TakenAt   time.Time `json:"takenAt"`
+	Removed   []string  `json:"removed,omitempty"` // older snapshots let go
+}
+
 // RegistryPush is where a build is pushed after it is built (an optional
 // registry): the image name, and the login, which goes with the push only
 // and is never written to the server's disk.

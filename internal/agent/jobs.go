@@ -98,6 +98,10 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 			return res
 		}
 		res.Digest = id
+	case proto.JobSnapshot, proto.JobRestore:
+		cctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		return r.snapshotJob(cctx, j)
 	case proto.JobImageExport, proto.JobImageImport:
 		cctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
