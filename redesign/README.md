@@ -387,6 +387,87 @@ Drawn but not built yet:
 - an address that sends visitors to another address (only www does today), with permanent or temporary;
 - redirects inside the site; the switch for search engines; switching an address off; choosing the main address.
 
+## What the references do for a service's logs, metrics and terminal
+
+Compared on 2026-11-10, before anything was proposed or drawn. I read Dokploy's and Coolify's code. Two studies read every other reference: Zeabur, temps, Openship, HivePaaS, ZaneOps, Peon, devpush and Stormkit in code; CapRover's server (its dashboard is not in the folder); Dokku and Kamal, which are command-line tools; and a pass over the other ten folders (seelf, Reguant, RootPanel, shokku, peas, piku, flynn, deis, rack, capistrano, windmill), most of which have no screen for these. I checked twenty of the studies' quoted lines in the code. Stackstead's own Logs tab, its platform design and demo v4's Logs page were looked at again.
+
+### Logs
+
+| Product | Where, and several copies | How far back | Finding things | Reading and taking out | What it says when there is nothing |
+|---|---|---|---|---|---|
+| Dokploy | One container at a time, picked from a list | Docker's own, so gone when the container is replaced. Lines 100 to 5,000; since 1 hour to 30 days | Search; a level filter guessed from the text | Timestamps, pause, copy, download; "Analyze logs with AI" | "No logs found" |
+| Coolify | One container at a time. "Hidden (only admins can view)" | Docker's own. Up to 50,000 lines or all | "Find in logs"; levels | Timestamps, colour by level, follow, fullscreen. **Copies and downloads hide secrets; "the live view shows the raw output"** | "Runtime logs unavailable. No containers are running" |
+| Zeabur | One copy at a time (the picker shows its restart count), or History, which merges all | Live, "Previous" (the run before the last restart), and a store: hour to week | Text, and "Start with - to leave lines out". Level chips with counts and a small time line | Wrap, timestamps, follow that pauses when you scroll, "Jump to latest". Download only | **A sentence for every state:** "No previous run: the container has not restarted.", "web-abc was replaced. Showing web-xyz.", "Stream ended" |
+| temps | "All containers" merges up to 20 with a label; also a page for all services | Its own store, 30 days, survives redeploys | Text, level, service, container, **deployment (sets the time range to its lifespan)**, and lines of context around a match | JSON laid out; local time; follow pauses only on a real scroll. "Copy search link" | "Connected. Waiting for this container to write a log line."; "Not showing logs from X: could not connect. Other containers keep streaming." |
+| Openship | One target at a time | Docker's own; the last 100 lines, then live after you press Start | Search with next and previous | Copy, download, clear | "Container exited with code 137" |
+| HivePaaS | Tabs "Aggregation", "I1", "I2", "History" | A store, off until switched on | Match case and patterns; in History, levels and normal or error output | Wrap, timestamps, text size, 19 themes, three "full" buttons. Copy, download | Five exact reasons why History is unavailable |
+| ZaneOps | Under a deployment, not the service. All copies in one list, **"Filter by replica" on a line** | A store, 14 days | Text, level, dates, **"View in context"** on any line. All in the address | Colour; long lines cut with "see more" | "No logs maching the selected filters" (its typo) |
+| Peon | One container | Old containers' logs kept in outside storage and **shown above the live ones with a divider** | None | Download | "No log output. Is the container running?" |
+| devpush | One project page mixing deployment and runtime lines, each with a badge | A file store; runtime lines deleted after 24 hours, though the filter offers 30 days | A word; deployment, environment, date, branch | Local time, full detail on hover | "No logs yet. Deploy the project or reconnect the server" |
+| Stormkit | Under a deployment | A store, 30 days, no live stream | None | Nothing | "It's quite empty in here." |
+| CapRover, Dokku, Kamal, the rest | One blob of 500 lines, or a command with follow, lines, since and a search | Docker's own | A search option | Not applicable | Not applicable |
+| Stackstead today | The service's Logs tab; the copy's name on each line | The last 500 lines, then live. The design keeps 14 days on each server | "Search output"; All output or Errors | **Secret values are masked before they leave the control server.** Viewers cannot open it | "No output yet. New lines from booking-api appear here as it writes them." |
+
+### Metrics
+
+| Product | What is measured for one service | How it is shown | Kept | Does it say what a number means |
+|---|---|---|---|---|
+| Dokploy | CPU, memory against its limit, disk, block and network, live only | Charts that exist while the page is open | Nothing, unless paid | No |
+| Coolify | CPU and memory | Two charts; 5 minutes to 30 days | By its agent | A note that 100% means one core. "Metrics are not enabled" |
+| Zeabur | CPU and memory per copy against reserved and maximum; out-of-memory and restart marks | "Current usage" with a meter, then History: 1h, 6h, 24h, 7d; per copy or total; **limit lines; replaced copies faded** | An outside store | **Yes, the only one:** "is close to its memory maximum. Going over restarts it."; "Held at its CPU limit (throttled): slower, but not restarted." |
+| temps | CPU, memory, network; and from its proxy: requests, errors, response times | Three charts, a line per container; **"N running · M replaced by earlier redeploys, show"**; gaps left as gaps | 30 days raw, 90 hourly, a year daily | Alerts on another page; "No deploys in this window, rules out a release" |
+| Openship | CPU, memory, network, disk; proxy counts | Live and history joined in one card | 30 days in 5-minute steps | No. Honest labels: "Current hour · still counting" |
+| HivePaaS | From the proxy's log: requests, 4xx, 5xx, p95; per route by a probe; CPU, memory, out-of-memory kills | Tabs HTTP, Routes, Dependencies, Resources; a "Limit" line; top 20 paths | As long as its logs | No verdicts. **A footnote under each view saying where the numbers come from and how exact they are** |
+| ZaneOps | CPU, memory, network, disk | Four cards, an average line; 1 hour to 30 days | 30 days | No |
+| Peon, devpush, Stormkit, CapRover, the rest | Nothing per service (servers only, or visitor counts) | | | |
+| Stackstead today | Not built for a service; servers have charts. The design: CPU against its limit, memory against its limit, network, disk; from the proxy: requests, status classes, p50, p95, p99; every 15 s, 30 days | The redesign's overview already draws four health charts with a time range | | The overview's "needs attention" says it in words |
+
+### Terminal
+
+| Product | Is there one, and the choices | Safety | When it cannot open |
+|---|---|---|---|
+| Dokploy | A dialog on one container; Bash or sh | Closing asks "Are you sure?". Nothing else found | Nothing found |
+| Coolify | A page; choose a container; **a Shell mode and an Attach mode onto the app's own console** | A permission; **can be switched off per server**. Reconnects by itself | "Shell unavailable. This container does not include Bash or sh." |
+| Zeabur | A dock at the bottom that stays while you move around; choose the copy | Closed after 15 minutes idle | **The best wording:** no copy running; no shell ("as is common for slim images", with a debug shell beside the app); no permission, with the exact line to send an admin |
+| Openship | Opens by itself on a running service; bash if present, else sh | **A record of each session: who, start, end, how it ended, "never keystrokes".** Idle 15 minutes, 1 hour at most, 3 at once | "Start the service to open a shell."; "Waiting for the service"; after a reload, "Previous output is kept here." |
+| HivePaaS | A tab; four shells | A permission and a switch per app | General errors only. **A side list of ready-made commands** (database dumps, diagnostics) that paste into the terminal |
+| ZaneOps | Under a deployment; six shells and a user field | A role | Red text inside the terminal, with nothing to press |
+| Peon | A section; bash, else sh | Owners and admins; 1 hour at most | "is the worker running with the terminal server?" |
+| temps | No screen. Its server refuses a shell into a container that holds the Docker socket | A switch per environment | |
+| Dokku, Kamal, Convox, flynn (commands) | Enter a running copy, or **run a command in a fresh copy** that is thrown away | Kamal writes non-interactive commands to a log | |
+| devpush, Stormkit, CapRover, seelf, the rest | None | | |
+| Stackstead today | Not built. The design: choose the copy or worker, the shell and the user; every command recorded in Activity; dangerous commands stopped before they run; plain words turned into a read-only command that runs only on a click; off per server; copy and paste that feel native | | |
+
+What this shows:
+
+- **Logs live in two layers almost everywhere now:** what is being written, and a kept history. Stackstead's design has both (14 days on each server) but the tab shows only the first.
+- **Nobody masks secrets in live logs except Stackstead.** Coolify says outright that its live view is raw.
+- **Nobody states on the screen how long logs or numbers are kept,** or whether times are local.
+- **The level of a line is a guess everywhere, and nobody says so.**
+- **Only Zeabur says what a number means and what happens next.** Nobody compares with usual, forecasts, or sets an alert from a chart.
+- **A terminal's safety is thin everywhere:** a role, sometimes a time limit. Only Openship records sessions, and it shows them nowhere. Nobody warns before a shell opens on production, and no web panel offers a throwaway copy for risky commands.
+- **Zeabur and temps write a separate sentence for every empty or broken state.** Most others have one line for all of them.
+
+What each reference adds to the proposal:
+
+- **Zeabur:** a sentence per state; "start with - to leave lines out"; level counts with a small time line; limit lines on charts; a verdict in words with its consequence; the no-shell case.
+- **temps:** one list for all copies with a label; a deployment picker that sets the time range; lines of context; copies replaced by a redeploy hidden behind a count; "no deploys in this window".
+- **ZaneOps:** "only this copy" and "show the lines around this one" on any line.
+- **Peon:** the previous run shown above the live one with a divider.
+- **Coolify:** the per-server switch for the terminal; attaching to the app's own console when the image has no shell; saying plainly what is and is not masked.
+- **Openship:** the session record; visible time limits; "previous output is kept here" after a reload; the app's exit code said in words.
+- **HivePaaS:** a footnote on where numbers come from; ready-made commands; searching with patterns for those who want it.
+- **Dokploy:** explaining lines with the assistant (it sends the whole log; here one line or one group).
+- **Dokku, Kamal, Convox:** running a command in a fresh copy, for work like migrations.
+- **Left out on purpose:** HivePaaS's 19 themes and three "full" buttons; ZaneOps's six shells; Openship's manual Start.
+
+The proposal sent to the owner, four pages in `v3/`:
+
+1. **A service's Logs.** One list for all its copies and workers, live or over the 14 days kept. Search that starts plain; counts by level with a small time line; a deployment or a restart marked in the list, with the run before it above. On any line: the lines around it, only this copy, copy a link, explain. A group of repeated lines counted once. At the foot, what is true of the screen: secrets are masked, times are local, kept 14 days.
+2. **A service's Metrics.** One sentence that says whether it is fine, then two groups: what visitors feel (requests, response time, errors, counted by the proxy) and what it uses (CPU and memory against their limits, network, disk). Deployments, restarts and out-of-memory stops marked on every chart; a total or each copy; compare with last week or the version before; where each number comes from and how long it is kept.
+3. **A service's Terminal.** Before it opens: which copy, that changes to files are lost at the next deploy, and that the session is recorded. Then the shell, with the time left before it closes, ready-made commands for this kind of app, a dangerous command stopped before it runs, and the list of earlier sessions. And running a command in a fresh copy instead.
+4. **What each of the three says when it has nothing to show or cannot open,** one sentence and one way forward for each case.
+
 ## The frame attempt 2 proposes
 
 1. **A left sidebar holds the platform.** The workspace switcher, search and one strong New button at the top; then Home and Activity; Projects, Deployments and Templates; Servers, Domains and Backups; Alerts, Metrics, Logs and Uptime; Approvals & AI. Settings and the account sit at the bottom. Links carry their state: 1 deploying, 6 alerts, 3 approvals.
