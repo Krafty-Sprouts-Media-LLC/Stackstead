@@ -1,10 +1,10 @@
 // Stackstead redesign, attempt 2.
-// Draws the health charts from made-up numbers, so the file needs no server and
-// no library. Point at a chart to read a value; pick a time range to redraw.
-// Also streams sample log lines and keeps the range buttons in step.
+// Draws the charts and small trend lines from made-up numbers, so the files need
+// no server and no library. Point at a chart to read a value; pick a time range
+// to redraw. Also streams sample log lines and keeps running times ticking.
 ;(() => {
 	const NOW = 22 * 60 + 41 // the demo's clock: 22:41
-	const INCIDENT = 80 // minutes since the service got slow
+	const INCIDENT = 80 // minutes since booking-api got slow
 	const RANGES = {
 		'1h': { min: 60, x: ['21:41', '22:11', 'now'] },
 		'6h': { min: 360, x: ['16:41', '19:41', 'now'] },
@@ -23,7 +23,8 @@
 	}
 	const bump = (t, at, wide) => Math.exp(-(((t - at) / wide) ** 2))
 
-	// `bad` runs from 0 to 1 over the first quarter hour of the slow period.
+	// A chart has one line, or several under `series`. `bad` runs from 0 to 1 over
+	// the first quarter hour of the slow period.
 	const CHARTS = {
 		rps: {
 			max: 16, ticks: ['16', '8', '0'], seed: 7,
@@ -50,6 +51,21 @@
 			lines: [{ at: 1024, dash: '2 3', color: 'var(--ink-3)' }],
 			fmt: (v) => `${Math.round(v)} MB`,
 		},
+		traffic: {
+			max: 60, ticks: ['60', '45', '30', '15', '0'],
+			series: [
+				{
+					seed: 31, color: 'var(--data)',
+					at: (t, r) => 22 + 17 * bump(t, 0.66, 0.28) + 5 * t + (r() - 0.5) * 4.5,
+					fmt: (v) => `${v.toFixed(1)} requests a second`,
+				},
+				{
+					seed: 47, color: 'var(--err)',
+					at: (t, r, bad) => 3.4 + (r() - 0.5) * 2.4 + 1.5 * bump(t, 0.3, 0.02) + bad * (9 + (r() - 0.5) * 3),
+					fmt: (v) => `${v.toFixed(1)} errors per 1,000`,
+				},
+			],
+		},
 	}
 
 	const W = 300
@@ -68,48 +84,57 @@
 	function draw(el, range) {
 		const c = CHARTS[el.dataset.chart]
 		const R = RANGES[range]
-		const r = rng(c.seed + R.min)
 		const y = (v) => H - (Math.max(0, Math.min(c.max, v)) / c.max) * (H - 2) - 1
-		const values = Array.from({ length: N }, (_, i) => {
-			const t = i / (N - 1)
-			const ago = (1 - t) * R.min
-			const bad = Math.max(0, Math.min(1, (INCIDENT - ago) / 15))
-			return c.at(t, r, bad)
+		const series = (c.series ?? [{ ...c, color: 'var(--data)' }]).map((s) => {
+			const r = rng(s.seed + R.min)
+			const values = Array.from({ length: N }, (_, i) => {
+				const t = i / (N - 1)
+				const bad = Math.max(0, Math.min(1, (INCIDENT - (1 - t) * R.min) / 15))
+				return s.at(t, r, bad)
+			})
+			const line = values.map((v, i) => `${i ? 'L' : 'M'}${((i / (N - 1)) * W).toFixed(1)} ${y(v).toFixed(1)}`).join('')
+			return { ...s, values, line }
 		})
-		const pts = values.map((v, i) => [((i / (N - 1)) * W).toFixed(1), y(v).toFixed(1)])
-		const line = pts.map((p, i) => (i ? 'L' : 'M') + p.join(' ')).join('')
 		const id = `fill-${el.dataset.chart}`
-		const grid = [1, H / 2, H - 1].map((gy) => `<line x1="0" x2="${W}" y1="${gy}" y2="${gy}" stroke="var(--line)" vector-effect="non-scaling-stroke"/>`).join('')
+		const rows = c.ticks.length - 1
+		const grid = c.ticks.map((_, i) => {
+			const gy = Math.min(H - 1, Math.max(1, (i / rows) * H))
+			return `<line x1="0" x2="${W}" y1="${gy}" y2="${gy}" stroke="var(--line)" vector-effect="non-scaling-stroke"/>`
+		}).join('')
 		const marks = (c.lines ?? []).map((l) => `<line x1="0" x2="${W}" y1="${y(l.at)}" y2="${y(l.at)}" stroke="${l.color}" stroke-dasharray="${l.dash}" vector-effect="non-scaling-stroke"/>`).join('')
 		const flags = (c.lines ?? []).filter((l) => l.flag).map((l) => `<span class="chart-flag ${l.cls}" style="top:${(y(l.at) / H) * 100}%;right:auto;left:0">${l.flag}</span>`).join('')
+		const paths = series.map((s) => `<path d="${s.line}" fill="none" stroke="${s.color}" stroke-width="1.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`).join('')
 		el.innerHTML = `
 			<div class="chart-y">${c.ticks.map((t) => `<span>${t}</span>`).join('')}</div>
 			<div class="chart-plot">
 				<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="The last ${range}">
 					<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--data);stop-opacity:.2"/><stop offset="1" style="stop-color:var(--data);stop-opacity:0"/></linearGradient></defs>
 					${grid}
-					<path d="${line}L${W} ${H}L0 ${H}Z" fill="url(#${id})"/>
+					<path d="${series[0].line}L${W} ${H}L0 ${H}Z" fill="url(#${id})"/>
 					${marks}
-					<path d="${line}" fill="none" stroke="var(--data)" stroke-width="1.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+					${paths}
 				</svg>
 				${flags}
-				<i class="cross"></i><i class="dot"></i><span class="chart-tip"></span>
+				<i class="cross"></i>${series.map((s) => `<i class="dot" style="background:${s.color}"></i>`).join('')}<span class="chart-tip"></span>
 			</div>
 			<div class="chart-x">${R.x.map((t) => `<span>${t}</span>`).join('')}</div>`
 
 		const plot = el.querySelector('.chart-plot')
 		const cross = plot.querySelector('.cross')
-		const dot = plot.querySelector('.dot')
+		const dots = [...plot.querySelectorAll('.dot')]
 		const tip = plot.querySelector('.chart-tip')
 		plot.addEventListener('mousemove', (e) => {
 			const box = plot.getBoundingClientRect()
-			const t = Math.max(0, Math.min(1, (e.clientX - box.left) / box.width))
-			const i = Math.round(t * (N - 1))
+			const i = Math.round(Math.max(0, Math.min(1, (e.clientX - box.left) / box.width)) * (N - 1))
 			const left = (i / (N - 1)) * box.width
-			cross.style.left = dot.style.left = `${left}px`
-			dot.style.top = `${(y(values[i]) / H) * box.height}px`
-			tip.style.left = `${Math.max(60, Math.min(box.width - 60, left))}px`
-			tip.textContent = `${c.fmt(Math.max(0, values[i]))} · ${clock((1 - i / (N - 1)) * R.min, R.min)}`
+			cross.style.left = `${left}px`
+			dots.forEach((d, k) => {
+				d.style.left = `${left}px`
+				d.style.top = `${(y(series[k].values[i]) / H) * box.height}px`
+			})
+			const half = tip.offsetWidth / 2 || 90
+			tip.style.left = `${Math.max(half, Math.min(box.width - half, left))}px`
+			tip.textContent = `${series.map((s) => s.fmt(Math.max(0, s.values[i]))).join(' · ')} · ${clock((1 - i / (N - 1)) * R.min, R.min)}`
 			plot.classList.add('on')
 		})
 		plot.addEventListener('mouseleave', () => plot.classList.remove('on'))
@@ -129,9 +154,42 @@
 		})
 	}
 
+	// Small trend lines: <span class="spark" data-spark="seed:shape">. Shapes: flat, up, bump, spike, none.
+	const SHAPES = {
+		flat: (t, r) => 0.45 + (r() - 0.5) * 0.3,
+		up: (t, r) => 0.2 + 0.5 * t + (r() - 0.5) * 0.22,
+		bump: (t, r) => 0.25 + 0.5 * bump(t, 0.68, 0.22) + (r() - 0.5) * 0.18,
+		spike: (t, r) => 0.2 + (r() - 0.5) * 0.14 + (t > 0.9 ? 0.6 * ((t - 0.9) / 0.1) : 0),
+		none: (t, r) => (t < 0.55 ? 0.3 + (r() - 0.5) * 0.2 + 0.2 * bump(t, 0.4, 0.1) : null),
+	}
+	for (const el of document.querySelectorAll('[data-spark]')) {
+		const [seed, shape] = el.dataset.spark.split(':')
+		const r = rng(Number(seed))
+		const n = 44
+		let d = ''
+		for (let i = 0; i < n; i++) {
+			const v = SHAPES[shape](i / (n - 1), r)
+			if (v == null) continue
+			d += `${d ? 'L' : 'M'}${((i / (n - 1)) * 72).toFixed(1)} ${(21 - Math.max(0, Math.min(1, v)) * 20).toFixed(1)}`
+		}
+		el.innerHTML = `<svg viewBox="0 0 72 22" preserveAspectRatio="none" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`
+	}
+
+	// A running time keeps counting: <span data-elapsed="62">1m 02s</span>.
+	const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+	const running = [...document.querySelectorAll('[data-elapsed]')]
+	if (running.length && !calm) {
+		setInterval(() => {
+			for (const el of running) {
+				const s = Number(el.dataset.elapsed) + 1
+				el.dataset.elapsed = s
+				el.textContent = `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`
+			}
+		}, 1000)
+	}
+
 	// Log lines arrive while you watch, as they would from a running service.
 	const log = document.querySelector('.log[data-live]')
-	const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 	if (log && !calm) {
 		const NEXT = [
 			['info', 'GET /api/health 200 1304ms'],

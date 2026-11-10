@@ -9,7 +9,7 @@
 
 	// The platform's menu: daily links first, then infrastructure, then monitoring.
 	const AREAS = [
-		{ id: 'home', label: 'Home', icon: 'house' },
+		{ id: 'home', label: 'Home', icon: 'house', href: 'index.html' },
 		{ id: 'activity', label: 'Activity', icon: 'list-checks' },
 		{ group: 'Apps' },
 		{ id: 'projects', label: 'Projects', icon: 'folders' },
@@ -79,7 +79,7 @@
 			const here = a.id === current ? ' aria-current="page"' : ''
 			const dot = a.count ? ` data-dot="${a.tone}" title="${a.title}"` : ''
 			const count = a.count ? `<span class="bubble ${a.tone === 'warn' ? '' : a.tone}">${a.count}</span>` : ''
-			return `<a class="nav" href="#"${here}${dot}>${icon(a.icon)}${a.label}${count}</a>`
+			return `<a class="nav" href="${a.href || '#'}"${here}${dot}>${icon(a.icon)}${a.label}${count}</a>`
 		}).join('')
 		return `
 		<nav class="plat ${cls}" aria-label="Stackstead">

@@ -14,7 +14,7 @@ The new Stackstead UI/UX: one design that every area of the platform builds on. 
 | Attempt | Files | What it tries | Owner's verdict |
 |---|---|---|---|
 | 1 | `v1/service.html` | The service page (booking-api). Everything demo v4's service page shows, in a fixed frame with far fewer sentences. The platform's areas sit across the top. | The page was approved as a direction ("Yes, do the rest"). The owner then questioned the top menu and the Databases link, and asked for a sidebar version (2026-11-10). |
-| 2 | `v2/sidebar.html`, `v2/service.html` | The same service page with a left sidebar, as the full-range references have. The menu holds demo v4's links without Databases. Inside a service it folds to its icons and the service's sections take its place. Also live: charts you can point at, a time range that redraws them, log lines that arrive, a light and dark switch. | Waiting (2026-11-10). |
+| 2 | `v2/sidebar.html`, `v2/index.html` (Home), `v2/service.html` | The same service page with a left sidebar, as the full-range references have. The menu holds demo v4's links without Databases. Inside a service it folds to its icons and the service's sections take its place. Also live: charts you can point at, a time range that redraws them, log lines that arrive, a light and dark switch. | Waiting (2026-11-10). |
 
 Pictures of each attempt are in `shots/`, taken at 1440 wide. `compare-v1.html` shows demo v4's service page beside attempt 1, and `compare-v2.html` shows attempt 1 beside attempt 2.
 
@@ -71,7 +71,7 @@ What this shows:
 - **Peon and openship guide a first-time user** with a checklist or a welcome block where the content would be.
 - **Nobody shows these, and demo v4 does:** a backup summary, changes waiting for approval, a traffic and errors chart across all apps, and server meters with a trend.
 
-So Stackstead's Home can be the only one with all five, plus the four things only v4 has.
+So Stackstead's Home can be the only one with all five, plus the four things only v4 has. The owner agreed to that list ("begin", 2026-11-10) and `v2/index.html` is drawn from it, in this order: a greeting and one sentence; six numbers; needs attention, with approvals and the running deployment beside it; your projects; servers; the traffic chart with the backup summary; recent deployments. A new workspace would show a setup checklist in place of everything after the numbers; that state is not drawn yet.
 
 ## The frame attempt 2 proposes
 

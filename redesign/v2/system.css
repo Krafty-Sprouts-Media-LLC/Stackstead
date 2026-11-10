@@ -1637,6 +1637,377 @@ h1 {
 	cursor: crosshair;
 }
 
+/* ---------- More page parts: figures, lists of projects and servers, steps ---------- */
+
+/* The facts strip as key numbers: a label, a figure, one short note. */
+.facts.figures {
+	grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.facts.figures .fact {
+	padding-top: 13px;
+	padding-bottom: 12px;
+}
+.facts.figures .v {
+	font-size: 19px;
+	font-weight: 650;
+	letter-spacing: -0.015em;
+	line-height: 1.3;
+}
+.fact .n {
+	display: block;
+	overflow: hidden;
+	color: var(--ink-3);
+	font-size: 12.5px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* A small trend line. Its colour is a state, like everything else. */
+.spark {
+	display: block;
+	flex: none;
+	width: 72px;
+	height: 22px;
+	color: var(--data);
+}
+.spark svg {
+	display: block;
+	width: 100%;
+	height: 100%;
+	overflow: visible;
+}
+.spark.warn {
+	color: var(--warn);
+}
+.spark.idle {
+	color: var(--idle);
+}
+.fact .v .spark {
+	margin-left: auto;
+}
+
+/* A problem in a narrower column: its buttons sit under the text. */
+.issue.stacked {
+	grid-template-columns: 32px minmax(0, 1fr);
+}
+.issue.stacked .issue-side {
+	grid-column: 2;
+	flex-direction: row;
+	align-items: center;
+}
+.issue-mark.err {
+	background: var(--err-soft);
+	color: var(--err-ink);
+}
+.issue h3 a:hover,
+.table a:hover,
+.proj a:hover {
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+.panel-foot {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	padding: 11px 20px;
+	border-top: 1px solid var(--line);
+	color: var(--ink-2);
+	font-size: 13px;
+	font-weight: 500;
+}
+.panel-foot:hover {
+	color: var(--ink);
+}
+.panel-note {
+	margin-left: 4px;
+	color: var(--ink-3);
+	font-size: 13px;
+}
+
+/* Rows with a line between them, for things waiting on you. */
+.rows.divided {
+	padding: 0;
+}
+.rows.divided .row {
+	padding: 12px 16px 12px 20px;
+}
+.rows.divided .row + .row {
+	border-top: 1px solid var(--line);
+}
+.row > .icon {
+	align-self: flex-start;
+	margin-top: 2px;
+}
+.row-main .state {
+	display: inline-flex;
+	font-size: 12.5px;
+	font-weight: 500;
+}
+.row-main .by {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 2px 10px;
+	margin-top: 2px;
+}
+.row-main .by > span {
+	overflow: visible;
+}
+.row-main .by > .state {
+	display: inline-flex;
+}
+.row-main span > span {
+	display: inline;
+}
+/* In a pair of columns, the last panel of a stack fills what is left, so both sides end level. */
+.cols > .stack > .panel:last-child {
+	flex: 1;
+}
+
+/* The steps of something that is running. */
+.steps {
+	padding: 4px 0 10px;
+}
+.step {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 5px 20px;
+	color: var(--ink-3);
+	font-size: 13.5px;
+}
+.step .num {
+	margin-left: auto;
+	font-size: 12.5px;
+}
+.step.done {
+	color: var(--ink-2);
+}
+.step.done .icon {
+	color: var(--ok);
+}
+.step.now {
+	color: var(--ink);
+	font-weight: 500;
+}
+.step.now .icon {
+	color: var(--run);
+}
+.step.now .num {
+	color: var(--run-ink);
+}
+@media (prefers-reduced-motion: no-preference) {
+	.spin {
+		animation: spin 0.9s linear infinite;
+		transform-origin: center;
+	}
+}
+@keyframes spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+/* Projects: one line each, with every service and its state. */
+.proj {
+	display: grid;
+	grid-template-columns: minmax(0, 1.6fr) minmax(0, 3.2fr) minmax(0, 0.6fr) minmax(0, 0.9fr) minmax(0, 0.8fr);
+	align-items: center;
+	gap: 16px;
+	padding: 10px 20px;
+	border-top: 1px solid var(--line);
+	font-size: 13.5px;
+}
+.proj.head {
+	padding-top: 9px;
+	padding-bottom: 9px;
+	border-top: 0;
+	color: var(--ink-3);
+	font-size: 12px;
+	font-weight: 500;
+}
+.proj-name {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+}
+.proj-name .two {
+	min-width: 0;
+}
+.proj-name .two b {
+	font-weight: 600;
+}
+.proj-name .two span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.mono-tile {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 32px;
+	height: 32px;
+	border: 1px solid var(--line);
+	border-radius: 7px;
+	background: var(--bg);
+	color: var(--ink-2);
+	font-size: 11px;
+	font-weight: 650;
+}
+.proj .clip {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.svcs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+.svc {
+	height: 24px;
+	padding: 0 10px 0 8px;
+	border: 1px solid var(--line);
+	border-radius: 12px;
+	background: var(--surface);
+	font-size: 12.5px;
+}
+.svc.state {
+	color: var(--ink);
+}
+.svc:hover {
+	border-color: var(--line-strong);
+	background: var(--sunken);
+}
+.svc small {
+	color: var(--ink-3);
+	font-weight: 400;
+}
+
+/* A share of something: the figure, then a thin bar. */
+.meter {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-width: 104px;
+}
+.meter b {
+	width: 32px;
+	font-weight: 500;
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+.meter i,
+.bar-line {
+	position: relative;
+	display: block;
+	flex: 1;
+	height: 4px;
+	overflow: hidden;
+	border-radius: 2px;
+	background: var(--sunken);
+}
+.meter i::after,
+.bar-line::after {
+	content: "";
+	position: absolute;
+	inset: 0 auto 0 0;
+	width: var(--v);
+	border-radius: 2px;
+	background: var(--ink-2);
+}
+.meter.warn i::after,
+.bar-line.warn::after {
+	background: var(--warn);
+}
+.meter.err i::after,
+.bar-line.err::after {
+	background: var(--err);
+}
+.two b {
+	display: block;
+	font-weight: 500;
+}
+.two span {
+	display: block;
+	color: var(--ink-3);
+	font-size: 12.5px;
+}
+.table td .spark {
+	width: 96px;
+}
+
+/* A larger chart with a key above it. */
+.chart-wrap {
+	padding: 14px 20px 14px;
+}
+.chart.tall {
+	grid-template-rows: 196px 18px;
+	margin-top: 10px;
+}
+.legend {
+	display: flex;
+	gap: 18px;
+	color: var(--ink-2);
+	font-size: 12.5px;
+}
+.legend i {
+	display: inline-block;
+	width: 10px;
+	height: 3px;
+	margin-right: 7px;
+	border-radius: 2px;
+	background: var(--data);
+	vertical-align: middle;
+}
+.legend i.err {
+	background: var(--err);
+}
+.caption {
+	margin-top: 10px;
+	color: var(--ink-3);
+	font-size: 12.5px;
+}
+
+/* A short list of names and values. */
+.kv {
+	margin: 0;
+	padding: 6px 0;
+}
+.kv div {
+	display: flex;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 7px 20px;
+	font-size: 13.5px;
+}
+.kv dt {
+	color: var(--ink-2);
+}
+.kv dd {
+	margin: 0;
+	font-weight: 500;
+}
+.store {
+	padding: 12px 20px 2px;
+	border-top: 1px solid var(--line);
+	font-size: 13px;
+}
+.store + .store {
+	padding-top: 2px;
+	border-top: 0;
+}
+.store p {
+	display: flex;
+	justify-content: space-between;
+	margin-bottom: 6px;
+}
+.store .bar-line {
+	margin-bottom: 12px;
+}
+
 /* ---------- Footer ---------- */
 
 .foot {
