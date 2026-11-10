@@ -3874,6 +3874,242 @@ h1 {
 	font-weight: 500;
 }
 
+/* ---------- Alerts: short rows, worst first, one opened beside them ---------- */
+
+.al-list {
+	display: flex;
+	flex-direction: column;
+}
+
+.al-row {
+	display: grid;
+	grid-template-columns: 8px minmax(0, 1fr) auto;
+	gap: 1px 12px;
+	align-items: baseline;
+	padding: 12px 20px;
+	border-bottom: 1px solid var(--line);
+	color: inherit;
+}
+
+.al-row:last-child {
+	border-bottom: 0;
+}
+
+.al-row[aria-selected="true"] {
+	background: var(--accent-soft);
+	box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.al-dot {
+	align-self: center;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--warn);
+}
+
+.al-dot.err {
+	background: var(--err);
+}
+
+.al-dot.idle {
+	background: var(--idle);
+}
+
+.al-dot.ok {
+	background: var(--ok);
+}
+
+.al-row b {
+	grid-column: 2;
+	font-weight: 600;
+}
+
+.al-meta {
+	grid-column: 2;
+	color: var(--ink-3);
+	font-size: 12.5px;
+}
+
+.al-who {
+	grid-column: 3;
+	grid-row: 1 / span 2;
+	align-self: center;
+	max-width: 150px;
+	color: var(--ink-2);
+	font-size: 13px;
+	text-align: right;
+}
+
+.al-who.none {
+	color: var(--ink-3);
+}
+
+.al-who.wait {
+	color: var(--run-ink);
+	font-weight: 500;
+}
+
+/* The opened alert: three answers, then what can be done. */
+.al-answers {
+	margin: 0;
+	padding: 14px 20px 4px;
+}
+
+.al-answers div + div {
+	margin-top: 10px;
+}
+
+.al-answers dt {
+	color: var(--ink-3);
+	font-size: 12.5px;
+}
+
+.al-answers dd {
+	margin: 1px 0 0;
+	font-size: 14px;
+}
+
+.al-tech {
+	display: block;
+	padding: 8px 20px 0;
+	color: var(--ink-3);
+	font-family: var(--mono);
+	font-size: 12px;
+}
+
+.al-acts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding: 14px 20px 16px;
+}
+
+/* An alert's story: a time, what happened, how it went. */
+.al-story {
+	margin: 0;
+	padding: 2px 0 8px;
+	list-style: none;
+}
+
+.al-story li {
+	display: grid;
+	grid-template-columns: 44px minmax(0, 1fr) auto;
+	gap: 0 12px;
+	align-items: baseline;
+	padding: 6px 20px;
+	font-size: 13.5px;
+}
+
+.al-story time {
+	color: var(--ink-3);
+	font-size: 12.5px;
+	font-variant-numeric: tabular-nums;
+}
+
+.al-story span {
+	color: var(--ink-2);
+}
+
+.al-story .state {
+	font-size: 12.5px;
+}
+
+/* ---------- Alert rules: each rule is a sentence ---------- */
+
+.rl-head,
+.rl-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 104px 108px 44px;
+	gap: 0 16px;
+	align-items: center;
+	padding: 11px 20px;
+	border-bottom: 1px solid var(--line);
+	color: inherit;
+}
+
+.rl-head {
+	padding-top: 9px;
+	padding-bottom: 9px;
+	color: var(--ink-3);
+	font-size: 12.5px;
+}
+
+.rl-row[aria-selected="true"] {
+	background: var(--accent-soft);
+	box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.rl-row b {
+	display: block;
+	font-weight: 600;
+}
+
+.rl-row p {
+	color: var(--ink-2);
+	font-size: 13px;
+}
+
+.rl-row > span {
+	font-size: 13px;
+}
+
+.rl-row .num,
+.rl-head span:last-child {
+	justify-self: end;
+}
+
+/* ---------- Where alerts go: a channel, whether it is proven, when it last delivered ---------- */
+
+.ch-row {
+	display: grid;
+	grid-template-columns: 32px minmax(0, 1fr) 176px auto;
+	gap: 0 14px;
+	align-items: center;
+	padding: 13px 20px;
+	border-bottom: 1px solid var(--line);
+}
+
+.ch-row:last-child {
+	border-bottom: 0;
+}
+
+.ch-mark {
+	display: grid;
+	place-items: center;
+	width: 32px;
+	height: 32px;
+	border: 1px solid var(--line);
+	border-radius: var(--r);
+	color: var(--ink-2);
+}
+
+.ch-row b {
+	display: block;
+	font-weight: 600;
+}
+
+.ch-row p {
+	color: var(--ink-2);
+	font-size: 13px;
+}
+
+.ch-state small {
+	display: block;
+	margin-top: 1px;
+	color: var(--ink-3);
+	font-size: 12.5px;
+}
+
+.checks.wide .check .state {
+	width: 118px;
+}
+
+.btn[disabled] {
+	opacity: 0.45;
+	cursor: not-allowed;
+}
+
 /* ---------- Footer ---------- */
 
 .foot {

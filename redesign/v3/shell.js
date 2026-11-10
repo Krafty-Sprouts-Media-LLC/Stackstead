@@ -20,7 +20,7 @@
 		{ id: 'domains', label: 'Domains', icon: 'globe', href: 'domains.html' },
 		{ id: 'backups', label: 'Backups', icon: 'shield-check', href: 'backups.html' },
 		{ group: 'Monitoring' },
-		{ id: 'alerts', label: 'Alerts', icon: 'bell-ring', count: '6', tone: 'warn', title: '6 alerts are open' },
+		{ id: 'alerts', label: 'Alerts', icon: 'bell-ring', count: '6', tone: 'warn', title: '6 alerts are open', href: 'alerts.html' },
 		{ id: 'metrics', label: 'Metrics', icon: 'chart-line' },
 		{ id: 'logs', label: 'Logs', icon: 'scroll-text' },
 		{ id: 'uptime', label: 'Uptime', icon: 'heart-pulse' },
@@ -149,6 +149,20 @@
 				},
 			],
 		},
+		alerts: {
+			name: 'Alerts',
+			tone: 'warn',
+			groups: [
+				{
+					items: [
+						['open', 'Open', '6', '', 'alerts.html'],
+						['history', 'History', '', '', 'alerts-history.html'],
+						['rules', 'Rules', '7', '', 'alert-rules.html'],
+						['channels', 'Where alerts go', '3', '', 'alert-channels.html'],
+					],
+				},
+			],
+		},
 	}
 
 	function plat(current = P.area, cls = '') {
@@ -224,7 +238,7 @@
 			<nav class="crumbs" aria-label="Where you are">${crumbs}</nav>
 			<span class="bar-spacer"></span>
 			<a class="state run pill" href="#">1 deploying</a>
-			<button class="btn btn-icon" title="6 alerts are open">${icon('bell')}<span class="bubble">6</span></button>
+			<a class="btn btn-icon" href="bell.html" title="6 alerts are open">${icon('bell')}<span class="bubble">6</span></a>
 			<button class="btn btn-icon" id="theme" title="Switch between light and dark">${icon('moon', 'when-light')}${icon('sun', 'when-dark')}</button>
 			<button class="btn" title="Ask the assistant about this page">${icon('sparkles', 'ai')}Assistant</button>
 		</header>`

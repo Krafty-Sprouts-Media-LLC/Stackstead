@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>When alerts themselves need explaining · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page's own layout: three lists side by side. */
+.sheet {
+	max-width: 1360px;
+	margin: 0 auto;
+	padding: 28px 32px 56px;
+}
+.sheet-head {
+	display: flex;
+	align-items: flex-end;
+	gap: 16px;
+	margin-bottom: 28px;
+}
+.sheet-head p {
+	max-width: 78ch;
+	margin-top: 4px;
+	color: var(--ink-2);
+}
+.flow {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 28px;
+	align-items: start;
+}
+.specimen > h2 {
+	font-size: 14px;
+	font-weight: 600;
+}
+.specimen > p {
+	min-height: 58px;
+	margin: 3px 0 12px;
+	color: var(--ink-2);
+	font-size: 13px;
+}
+.specimen .checks {
+	background: var(--surface);
+}
+.specimen .check {
+	flex-direction: column;
+	gap: 3px;
+	padding: 12px 14px;
+}
+.specimen .check .state {
+	width: auto;
+	font-weight: 600;
+}
+.specimen .check p {
+	font-size: 13.5px;
+}
+.specimen .check .link {
+	margin-top: 3px;
+}
+</style>
+</head>
+<body>
+
+<main class="sheet">
+	<div class="sheet-head">
+		<div>
+			<h1>When alerts themselves need explaining</h1>
+			<p>What the list of alerts, the rules and the channels say when the answer is not simply "this is wrong". An empty list, a rule that tells nobody, a message that did not arrive: each says what is true, and one way forward.</p>
+		</div>
+		<button class="btn" id="theme" style="margin-left:auto">Switch light and dark</button>
+	</div>
+
+	<div class="flow">
+		<section class="specimen">
+			<h2>The list</h2>
+			<p>Openship's empty state says what was looked at. Zeabur says when something could not be read, and groups by cause. temps and windmill have "acknowledged", with no name on it.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state ok">Nothing is open</span>
+					<p>All 5 servers, 11 services, 9 addresses and 8 backup policies are fine. Checked 20 seconds ago.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">Something could not be checked</span>
+					<p>old-web-02 has not reported since 21:56, so its disk, its services and its backups are not known. A problem there may be missing from this list.</p>
+					<a class="link" href="server.html">See the server<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state err">One cause, 4 services</span>
+					<p>edge-01 cannot be reached. portal-web, booking-api, orders-db and the preview pr-142 are down with it. This is one alert, and it ends when edge-01 answers.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Someone is on it</span>
+					<p>Tomasz took this yesterday at 16:40: "Asked Backblaze for more room." It stays in the list until the backup works again.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">Taken, and still open after 3 days</span>
+					<p>Tomasz took it on Saturday. Nothing has changed since, and uploads are still not backed up.</p>
+					<a class="link" href="#">Take it over<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">It came back</span>
+					<p>This is the third time in 30 days that booking-api answers slowly. Each time it was at its CPU and memory limits.</p>
+					<a class="link" href="alerts-history.html">See the three together<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state ok">It ended by itself</span>
+					<p>main-01's CPU went back under 80% at 02:18, after 14 minutes. Nothing was done, and the group was told it is over.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">No alert, on purpose</span>
+					<p>Adaeze stopped booking-api at 21:50. A service someone stopped is not "down", so nobody was told.</p>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>Rules</h2>
+			<p>temps warns "This rule won't notify anyone yet". devpush ends a problem only when it is back under a lower line. Nobody shows how often a rule would have fired before it is saved.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state warn">This rule tells nobody</span>
+					<p>"A disk is filling up" is action needed. Action needed goes to your own address only, and that channel is paused.</p>
+					<a class="link" href="alert-channels.html">Choose where it goes<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">It would have been noisy</span>
+					<p>At 1.5 times its usual, this rule would have raised 41 alerts last month, and 30 of them lasted under 5 minutes.</p>
+					<a class="link" href="alert-rules.html">Go back to 3 times<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">Too new to know what is usual</span>
+					<p>report-builder has run for 2 days, and "its usual" needs 7. Until Monday this rule uses 1 second for it.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Held to one alert</span>
+					<p>main-01's CPU crossed 90% four times in an hour. That is one alert, not four. It ends when the CPU stays under 80% for 10 minutes.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Off for one service</span>
+					<p>"Slow responses" has been off for analytics since 2 October. Kingsley: "its reports are slow by nature."</p>
+					<a class="link" href="#">Switch it back on<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">It has never raised an alert</span>
+					<p>"Requests are failing" has stayed silent for 90 days. It is still checked every minute.</p>
+					<a class="link" href="#">Send a test alert<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>Where alerts go</h2>
+			<p>Zeabur marks a channel "Rejected" with the fix. Openship does not use a channel until a test arrives. Nobody pauses a channel that keeps failing, or tells you by another one.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state err">Nobody is told</span>
+					<p>There is no channel yet. Alerts show here and nowhere else, so an outage at night waits until someone opens Stackstead.</p>
+					<a class="link" href="add-channel.html">Add a channel<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state err">Telegram refuses messages</span>
+					<p>Since 21:24 it answers "the bot is not in this group". 2 messages went to the owners by email instead.</p>
+					<a class="link" href="alert-channels.html">Add the bot again<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state err">Paused after failing 5 times</span>
+					<p>hooks.harbourpine.example answered 500 five times in a row. Nothing more is sent to it until a test arrives. Kingsley and Adaeze were told by email.</p>
+					<a class="link" href="add-channel.html">See what it answered<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">The test has not arrived</span>
+					<p>A test email went to Adaeze 6 minutes ago and its button has not been pressed. Email is saved, and gets nothing until it is.</p>
+					<a class="link" href="#">Send it again<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state err">Email cannot be sent</span>
+					<p>The mail service refuses its key since 18:02. No alert, invitation or password reset is mailed. Telegram still works.</p>
+					<a class="link" href="#">Connect it again<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">Waiting for the morning</span>
+					<p>Quiet hours began at 23:00. 3 messages wait for 07:00, and are sent together if their problems are still going on.</p>
+				</div>
+				<div class="check">
+					<span class="state err">Sent in quiet hours</span>
+					<p>edge-01 could not be reached at 03:12. An outage always comes through, quiet hours or not.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">Told twice, and nobody took it</span>
+					<p>The group was told at 21:24 and reminded at 22:24. No more reminders are sent for this problem.</p>
+					<a class="link" href="alerts.html">I am on it<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+			</div>
+		</section>
+	</div>
+</main>
+
+<script>window.PAGE = { manual: true }</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+<script>
+document.getElementById('theme').addEventListener('click', () => {
+	const root = document.documentElement
+	if (root.dataset.theme === 'dark') delete root.dataset.theme
+	else root.dataset.theme = 'dark'
+})
+document.documentElement.dataset.h = document.documentElement.scrollHeight
+</script>
+</body>
+</html>

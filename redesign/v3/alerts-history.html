@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alerts history · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<div>
+			<div class="title-line">
+				<h1>History</h1>
+			</div>
+			<p class="verdict">14 problems ended in the last 90 days, 1 of them an outage of 12 minutes. Two problems keep coming back.</p>
+		</div>
+		<div class="title-actions">
+			<div class="seg" aria-label="How far back">
+				<button aria-pressed="false">30 days</button>
+				<button aria-pressed="true">90 days</button>
+			</div>
+		</div>
+	</div>
+
+	<div class="stack">
+		<section class="panel facts" aria-label="The last 90 days" style="grid-template-columns:repeat(5,1fr)">
+			<div class="fact">
+				<span class="k">Problems</span>
+				<span class="v num">14 <small>and 6 still open</small></span>
+			</div>
+			<div class="fact">
+				<span class="k">Outages</span>
+				<span class="v num">1 <small>12 minutes</small></span>
+			</div>
+			<div class="fact">
+				<span class="k">Ended by themselves</span>
+				<span class="v num">9 <small>of 14</small></span>
+			</div>
+			<div class="fact">
+				<span class="k">Until someone took one</span>
+				<span class="v num">18 min <small>usually</small></span>
+			</div>
+			<div class="fact">
+				<span class="k">Messages sent</span>
+				<span class="v num">31 <small>1 did not arrive</small></span>
+			</div>
+		</section>
+
+		<section class="panel" aria-labelledby="again">
+			<div class="panel-head">
+				<h2 class="panel-title" id="again">Coming back</h2>
+				<button class="hint" title="The same problem on the same thing, three times or more in 30 days. Fixing its cause is worth more than answering it each time."><svg class="icon"><use href="#i-info"/></svg></button>
+				<span class="panel-note">The same problem, 3 times or more in 30 days</span>
+			</div>
+			<div class="rows divided loose">
+				<div class="row">
+					<div class="row-main"><b>booking-api answers slowly</b><span>3 times, 4 hours 10 minutes in all. Each time it was at its CPU and memory limits. A change to its size is waiting for your OK.</span></div>
+					<a class="btn btn-sm" href="staged.html">Review the fix</a>
+				</div>
+				<div class="row">
+					<div class="row-main"><b>main-01's CPU goes above 90%</b><span>4 times, each under 20 minutes, always between 02:00 and 02:20 while the nightly backups run. It has ended by itself every time.</span></div>
+					<a class="btn btn-sm" href="alert-rules.html">Change the rule</a>
+				</div>
+			</div>
+		</section>
+
+		<section class="panel" aria-labelledby="ended">
+			<div class="panel-head">
+				<h2 class="panel-title" id="ended">Ended</h2>
+				<span class="panel-note">Newest first</span>
+				<div class="panel-tools"><label class="search-box"><svg class="icon"><use href="#i-search"/></svg><input placeholder="Find by name or thing" aria-label="Find"></label></div>
+			</div>
+			<table class="table">
+				<thead>
+					<tr><th>Problem</th><th>Where</th><th>Began</th><th>Lasted</th><th>What ended it</th></tr>
+				</thead>
+				<tbody>
+					<tr>
+						<td><span class="state warn plain">main-01's CPU above 90%</span></td>
+						<td class="muted">main-01</td>
+						<td class="num">Today 02:04</td>
+						<td class="num">14 min</td>
+						<td>It ended by itself</td>
+					</tr>
+					<tr>
+						<td><span class="state warn plain">automations stopped answering its health check</span></td>
+						<td class="muted">automations · Internal tools</td>
+						<td class="num">Yesterday 11:05</td>
+						<td class="num">6 min</td>
+						<td>The assistant restarted it, as its rules allow</td>
+					</tr>
+					<tr>
+						<td><span class="state warn plain">A scheduled job was missed</span></td>
+						<td class="muted">booking-api · Customer Portal</td>
+						<td class="num">Sunday 03:04</td>
+						<td class="num">1 day</td>
+						<td>The next run worked</td>
+					</tr>
+					<tr>
+						<td><span class="state warn plain">3 certificates could not be renewed</span></td>
+						<td class="muted">portal.example.com and 2 more</td>
+						<td class="num">Friday 09:30</td>
+						<td class="num">2 days</td>
+						<td>Kingsley fixed the DNS record; they renewed</td>
+					</tr>
+					<tr>
+						<td><span class="state warn plain">A deploy failed: Add loyalty points</span></td>
+						<td class="muted">booking-api · Customer Portal</td>
+						<td class="num">Thursday 11:02</td>
+						<td class="num">16 min</td>
+						<td>Adaeze deployed "Update payment library"</td>
+					</tr>
+					<tr>
+						<td><span class="state err plain">edge-01 could not be reached</span></td>
+						<td class="muted">edge-01 · 4 services on it</td>
+						<td class="num">28 October 14:10</td>
+						<td class="num">12 min</td>
+						<td>It ended by itself: edge-01 answered again</td>
+					</tr>
+					<tr>
+						<td><span class="state warn plain">booking-api answered slowly</span></td>
+						<td class="muted">booking-api · Customer Portal</td>
+						<td class="num">27 October 19:40</td>
+						<td class="num">1 h 05 min</td>
+						<td>It ended by itself</td>
+					</tr>
+				</tbody>
+			</table>
+			<a class="panel-foot" href="#">7 more, back to 12 August<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+		</section>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'alerts',
+	thing: 'alerts',
+	section: 'history',
+	plainPath: true,
+	crumbs: ['Alerts', 'History'],
+}
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>

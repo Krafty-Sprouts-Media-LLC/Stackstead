@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The bell · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page's own layout: what opens from the bell, in three moments. */
+.sheet {
+	max-width: 1360px;
+	margin: 0 auto;
+	padding: 28px 32px 56px;
+}
+.sheet-head {
+	display: flex;
+	align-items: flex-end;
+	gap: 16px;
+	margin-bottom: 28px;
+}
+.sheet-head p {
+	max-width: 78ch;
+	margin-top: 4px;
+	color: var(--ink-2);
+}
+.flow {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 32px;
+	align-items: start;
+}
+.specimen > h2 {
+	font-size: 14px;
+	font-weight: 600;
+}
+.specimen > p {
+	min-height: 78px;
+	margin: 3px 0 12px;
+	color: var(--ink-2);
+	font-size: 13px;
+}
+.bell-anchor {
+	display: flex;
+	justify-content: flex-end;
+	margin-bottom: 8px;
+}
+.pop {
+	border: 1px solid var(--line);
+	border-radius: 14px;
+	background: var(--surface);
+	box-shadow: var(--shadow-pop);
+	overflow: hidden;
+}
+.pop-head {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	padding: 13px 16px 11px;
+	border-bottom: 1px solid var(--line);
+}
+.pop-head b {
+	font-weight: 600;
+}
+.pop-head span {
+	color: var(--ink-3);
+	font-size: 12.5px;
+}
+.pop .nt-group {
+	padding: 7px 16px;
+}
+.pop .al-row {
+	padding: 10px 16px;
+}
+.pop .al-row .btn {
+	grid-column: 3;
+	grid-row: 1 / span 2;
+	align-self: center;
+}
+.pop-foot {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 10px 16px;
+	border-top: 1px solid var(--line);
+	background: var(--bg);
+	font-size: 13px;
+}
+.pop-empty {
+	padding: 26px 20px 24px;
+	text-align: center;
+}
+.pop-empty b {
+	display: block;
+	font-weight: 600;
+}
+.pop-empty p {
+	margin-top: 4px;
+	color: var(--ink-2);
+	font-size: 13px;
+}
+.toast {
+	display: grid;
+	grid-template-columns: 8px minmax(0, 1fr);
+	gap: 4px 12px;
+	padding: 14px 16px;
+	border: 1px solid var(--line);
+	border-left: 3px solid var(--err);
+	border-radius: var(--r-lg);
+	background: var(--surface);
+	box-shadow: var(--shadow-pop);
+}
+.toast .al-dot {
+	margin-top: 7px;
+	align-self: start;
+}
+.toast b {
+	font-weight: 600;
+}
+.toast p {
+	grid-column: 2;
+	color: var(--ink-2);
+	font-size: 13.5px;
+}
+.toast .issue-actions {
+	grid-column: 2;
+	margin-top: 8px;
+}
+</style>
+</head>
+<body>
+
+<main class="sheet">
+	<div class="sheet-head">
+		<div>
+			<h1>The bell</h1>
+			<p>The bell sits at the top of every page with the number of open alerts. It opens a short list: what is new since you last looked, then the rest. In the references a bell is a link to settings (Peon), team invitations (devpush) or a changelog (Stormkit). Only windmill's opens a list you can act on.</p>
+		</div>
+		<button class="btn" id="theme" style="margin-left:auto">Switch light and dark</button>
+	</div>
+
+	<div class="flow">
+		<section class="specimen">
+			<h2>Opened, with something new</h2>
+			<p>What is new comes first, with the one thing you can do about it. What you have already seen is one line each. Opening the bell marks them as seen; it does not take them.</p>
+			<div class="bell-anchor"><span class="btn btn-icon" aria-hidden="true"><svg class="icon"><use href="#i-bell"/></svg><span class="bubble">6</span></span></div>
+			<div class="pop" role="dialog" aria-label="Alerts">
+				<div class="pop-head"><b>6 open</b><span>2 new since you looked at 21:10</span></div>
+				<div class="nt-group">New</div>
+				<div class="al-list">
+					<div class="al-row">
+						<span class="al-dot"></span>
+						<b>old-web-02 has not reported</b>
+						<span class="al-meta">45 minutes · nothing runs on it</span>
+						<button class="btn btn-sm">I am on it</button>
+					</div>
+					<div class="al-row">
+						<span class="al-dot"></span>
+						<b>booking-api is answering slowly</b>
+						<span class="al-meta">since 21:21 · a fix is ready</span>
+						<a class="btn btn-sm btn-primary" href="staged.html">Review the fix</a>
+					</div>
+				</div>
+				<div class="nt-group" style="border-top:1px solid var(--line)">Seen before</div>
+				<div class="al-list">
+					<a class="al-row" href="alerts.html">
+						<span class="al-dot"></span>
+						<b style="font-weight:500">Bakery Shop's uploads: no backup for 9 days</b>
+						<span class="al-meta">Tomasz is on it</span>
+					</a>
+					<a class="al-row" href="alerts.html">
+						<span class="al-dot"></span>
+						<b style="font-weight:500">edge-01's disk will be full in about 21 days</b>
+						<span class="al-meta">a fix waits for your OK</span>
+					</a>
+					<a class="al-row" href="alerts.html">
+						<span class="al-dot"></span>
+						<b style="font-weight:500">The nightly update of Web analytics failed</b>
+						<span class="al-meta">nobody yet</span>
+					</a>
+					<a class="al-row" href="alerts.html">
+						<span class="al-dot idle"></span>
+						<b style="font-weight:500">booking.harbourpine.example does not point here</b>
+						<span class="al-meta">nobody yet</span>
+					</a>
+				</div>
+				<div class="pop-foot">
+					<a class="link" href="alerts.html">All alerts<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+					<span class="muted" style="margin-left:auto">Nothing ended since you looked</span>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>Opened, with nothing open</h2>
+			<p>Openship's empty state lists what was looked at, and Zeabur says when something could not be read. An empty list means little unless it says what was checked.</p>
+			<div class="bell-anchor"><span class="btn btn-icon" aria-hidden="true"><svg class="icon"><use href="#i-bell"/></svg></span></div>
+			<div class="pop" role="dialog" aria-label="Alerts">
+				<div class="pop-head"><b>Nothing is open</b></div>
+				<div class="pop-empty">
+					<b>All 5 servers, 11 services, 9 addresses and 8 backup policies are fine</b>
+					<p>Checked 20 seconds ago. The last problem ended today at 02:18.</p>
+				</div>
+				<div class="pop-foot">
+					<a class="link" href="alerts-history.html">History<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+					<span class="muted" style="margin-left:auto">7 rules are on</span>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>An outage, while you are on any page</h2>
+			<p>windmill raises a pop-up with "View" and "Acknowledge" for each critical alert. Here only an outage interrupts. Everything else raises the number on the bell and waits.</p>
+			<div class="toast" role="alert">
+				<span class="al-dot err"></span>
+				<b>Outage: edge-01 cannot be reached</b>
+				<p>4 services on it are down for visitors, since 14:10. The Telegram group and the owners were told.</p>
+				<div class="issue-actions">
+					<a class="btn btn-sm btn-primary" href="alerts.html">See it</a>
+					<button class="btn btn-sm">I am on it</button>
+				</div>
+			</div>
+			<p style="margin-top:14px;color:var(--ink-3);font-size:12.5px">It stays until you press one of the two, or the outage ends. The page's tab shows "Outage" in its title, so it is seen from another tab.</p>
+		</section>
+	</div>
+</main>
+
+<script>window.PAGE = { manual: true }</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+<script>
+document.getElementById('theme').addEventListener('click', () => {
+	const root = document.documentElement
+	if (root.dataset.theme === 'dark') delete root.dataset.theme
+	else root.dataset.theme = 'dark'
+})
+document.documentElement.dataset.h = document.documentElement.scrollHeight
+</script>
+</body>
+</html>
