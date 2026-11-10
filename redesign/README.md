@@ -990,6 +990,76 @@ Two things differ from demo v4. It said checks come "from several places in the 
 
 Drawn but not built yet: all of it. Nothing of uptime exists in the product today. The design covers checks from the control server for every public address and check-ins for jobs. Beyond the design, these pages add: the status page, planned work and the lifeline, which the owner agreed to; "not checked" shown apart and counted neither way; down only when two places agree; "nothing to check" as a state; what was happening each time an address was not up; a check by hand that alerts nobody; a word on the page; the five pages a visitor sees, with their rules; an incident drafted from its alert; and an update marked as edited.
 
+## What the references do for metrics and logs for everything
+
+Compared on 2026-11-10, before anything was proposed or drawn. One service's own Logs and Metrics pages were studied and drawn earlier; this is the level above: every server and service together. I read Dokploy's and Coolify's code. Two studies read every other reference: temps, Zeabur, Stormkit, devpush, Openship, ZaneOps, HivePaaS and Peon; CapRover's server; Dokku and Kamal; and a pass over the other eleven folders. I checked thirty-nine of the studies' quoted lines in the code and all were there. Stackstead's design and demo v4's Metrics and Logs pages were read again.
+
+### Metrics for everything
+
+| Product | One place | What it opens with | Ranking and comparing | Help in reading a number | Time, and how long it is kept | What it costs to run | Requests and visitors |
+|---|---|---|---|---|---|---|---|
+| Dokploy | "Monitoring": the charts of one server | Four charts: CPU, memory, disk, network | None. A service has the same four charts on its own tab | None | Not said | Not said | "Requests": the proxy's log as a table, switched on by hand, then "you need to reload traefik". **Its clean-up keeps "only the last 1000 entries"** |
+| Coolify | **"Fleet metrics"**: "Resource usage across every server" | An overview, four charts, then two tables | **"Servers": "Per-server resource pressure. Select a column header to sort." "Hottest containers": "Busiest containers across the fleet"**, each with a bar "% of the busiest" | "100% means that all cores are fully busy."; "Averaged across servers; not core-weighted" | Refreshed every 60 seconds | "This starts Sentinel; your applications keep running." | "Traffic analytics" from the proxy: requests, unique visitors, error rate, top paths, devices, referrers, locations. Switching it on "may" interrupt traffic. **Visitor addresses can be kept whole, shortened, or not at all** |
+| temps | No single page: a group of eight (analytics, traces, logs, errors, server metrics, alerts, proxy, status pages) | Server metrics: tiles, then charts, for one server or all | Requests ranked in "Traffic by service". Nothing ranks services by CPU or memory. "use the arrow keys to compare every panel at the same instant" | "Peak ... at ... in the last 24h"; the lines for "busy above" and "saturated above" named in the chart's description; **a disk forecast: "growing N/day over the last 7 days, full in N days"**, always from the longest window | 1 hour to 7 days. **Under every chart: the size of a point, the range, and "kept N days"** | **Said on the screen: "Approximately N MB/day of raw metric data based on N monitored services ..."** | A proxy page (requests, errors, time to answer, by status class) and analytics for everything from a script on the page |
+| Zeabur | The cluster's page; no charts at this level | Nodes, "Worst first", and "Resource usage" | **Led by a sentence: "x uses the most memory: N, S of the cluster."** Sorted by memory or CPU | A problem comes with its fix: "Set memory limits on the services that use the most, stop one you do not need, or add memory." **And what it cannot see: "Use is unknown ... The rows show what replicas reserve."** | History per service only, and only once a store is installed | A store must be installed by the user | Not found |
+| Stormkit | Outside the panel, in Grafana: "Nothing here runs unless you ask for it." | Three dashboards | Grafana's | The documents | Grafana's | An optional stack | **"Top domains by requests over the last 30 days period. Comparisons are made against previous 30 days."** Pages are counted on the server, "without any script" |
+| devpush | Per server only | Four charts | None | "N of M" | A fixed 24 hours, kept 7 days | Its agent | Not found |
+| Openship | "Monitoring" is its list of problems; no charts | Tiles per server | None | "N of M" | 24 hours, 7 days | | Per project: "Traffic Overview", "Top Paths" |
+| ZaneOps | No page for everything | | Several services on one chart, but only inside one Compose stack | | "Last hour" to "Previous 30 days" | Built in | Not found |
+| CapRover, Peon, HivePaaS | A link to NetData (CapRover); tiles per server (Peon, HivePaaS) | | None | | | | CapRover: reports from the proxy's logs |
+| The rest | None, or a command | | | | | | |
+| Stackstead today | Designed, not built. Demo v4's Metrics: "Compare any metric across services and servers." It opens with nothing chosen: "Pick at least one service" | | Pick one metric, click services onto one chart, a summary table | "Collected every 15 seconds, kept for 30 days." | Designed: 1 hour to 30 days | The design asks it to fit a control server with 2 CPUs and 4 GB | Designed: requests, status classes and time to answer per app, from the proxy. No visitors |
+
+### Logs for everything
+
+| Product | One place | Reading several together | Search | Time, and one line opened | Volume shown | Other kinds of log | Kept, and sent elsewhere |
+|---|---|---|---|---|---|---|---|
+| Dokploy | **None.** Logs are read per service, and per container on the Docker page | | | | | Requests on their own page | |
+| Coolify | **None.** Per resource only | | | | | Traffic on its own page | **Log drains** per server, one at a time: New Relic, Axiom, CloudWatch, or a Fluent Bit file of your own |
+| temps | **Yes**: "All services · application and database logs" | One stream, each row marked "owner / service". Views: list, patterns, by service | One box: "Search messages or add key:value…", with suggestions that carry counts. On the server. **Honest about its limit: "Search paused", how far back it got, that nothing older "has been checked yet", and "Keep searching"** | UTC only. Live as a poll every 5 seconds. "Surrounding lines", "Show ±25 lines". A line that is gone says "it has aged out of retention". A link to the search | A histogram by level or service, and it says "the text filter is not applied to these counts" | Proxy logs and the audit trail on pages of their own | Days per kind of log. A budget per container: "Lines over that are dropped ... each gap is marked" |
+| ZaneOps | Requests only: "See all http requests made to this server" | Yes, with a column for the source, the panel's own traffic among them | Filters by field, on the server. On an opened request: "Add Filter" on any field | A link to one request | None | | 14 days |
+| windmill | The platform's own logs: "written by the servers, workers and indexers of this instance, grouped by host" | By host | An index on the server, with counts per host. "With errors only" | A "Log context" drawer. "Logs appear about a minute after they are written" | Counts per host | An audit page | |
+| HivePaaS | No page. Settings: "Collect logs on every node and keep them after containers are gone." | | Per app, with regular expressions | | | Audit logs | "Run VictoriaLogs in the cluster (managed)" or "Use my own endpoint"; days and "Max disk usage %". **Each reason history is missing is said, with the fix** |
+| Zeabur | No page | Per service, every replica | "Start with - to leave lines out." | | | | **Who may read is said beside the log**: "Viewers read no logs." |
+| Openship | No page | | Per project | | | Requests per project. An audit log with where each act came from: dashboard, AI assistant, CLI, API | "Keep entries for" |
+| devpush | Per project | Deployments, environments, branches | On the server | Offers "Last 30 days" though logs are kept 24 hours | | | 24 hours |
+| Stormkit | Requests, for one app at a time | | One box; "Exclude bots", "Min duration (ms)" | | | | 30 days |
+| Dokku, Kamal, CapRover | A command | | Kamal: `--grep` | `--since` | | The proxy's logs, an events log, an audit file | A size limit. Dokku sends logs on by one line of setup |
+| The rest | A tail command or one deployment's log | | | | | | |
+| Stackstead today | Designed, not built: free text and filters such as `level:error service:booking-api`, counts per level and service, a histogram, "lines around this one". Demo v4 draws it, with saved searches, "Explain this" and "Summarise errors" | One stream | Each server is asked and the answers are joined | | | | 14 days on each server. Sending elsewhere is for later |
+
+What this shows:
+
+- **Neither main reference can search the logs of everything.** Only temps can. Stackstead's design already asks for it.
+- **A page that opens with an answer is rare.** Coolify's newest page ranks servers and containers, and Zeabur leads with a sentence naming the heaviest service. Demo v4 opens empty and asks you to pick. Nobody has a table of every service with its average, its peak and its limit.
+- **Nobody compares freely.** One chart with the servers or services you choose exists only inside a stack (ZaneOps), though the design asks for it.
+- **Only temps says what a chart is made of** (the size of a point, the range, how long it is kept) **and what monitoring costs in disk.** Nobody says what it costs in CPU and memory.
+- **Requests are everywhere, visitors in three.** Dokploy keeps 1000 lines. Coolify and temps go as far as countries and devices, and Coolify alone lets you choose how much of a visitor's address is kept.
+- **Kinds of log live on separate pages everywhere**: the app's output, requests, builds, the panel's own, the audit trail. Nobody saves a search, raises an alert from a line, or masks secrets in what is read.
+- **Honesty about limits is temps's best idea**: "Search paused", counts that ignore the text filter, a line that "has aged out". Stackstead asks each server and joins the answers, so it has one more thing to be honest about: a server that did not answer.
+
+What each reference adds to the proposal:
+
+- **Coolify:** servers ranked by pressure and the busiest containers, on a page that needs no picking; the plain meaning of 100% CPU; the choice of how much of a visitor's address to keep; a form for sending logs elsewhere.
+- **Zeabur:** the sentence that names the heaviest service and its share; a problem with its fix; saying what cannot be seen and what is shown instead; who may read logs, said beside the log.
+- **temps:** the disk forecast from the longest window; the line under each chart; what monitoring costs; requests ranked by service; one search box with filters and counts; "Search paused"; lines around a line; a line that has aged out; a budget with gaps marked.
+- **Stormkit:** this period against the one before; counting on the server, with no script on the page.
+- **ZaneOps:** several services on one chart; "Add Filter" from any field of an opened line; the panel's own traffic as a source.
+- **windmill:** "with errors only"; counts per server on a search; saying that lines appear a little late.
+- **HivePaaS:** every reason history is missing, with its fix.
+- **Dokploy:** the lesson of a request history 1000 lines long.
+- **Left out on purpose:** visitors, countries, devices and referrers, which are a website's analytics and not the platform's (Plausible can be run as an app); traces and error tracking; Grafana and a metrics store to install; a query language with regular expressions; sending logs elsewhere, which the design leaves for later.
+
+Three things in the proposal add to the design, so they are the owner's call: a Requests page for everything, with the busiest, slowest and most failing paths from the proxy's log and nothing about who the visitor is; "tell me when this appears", an alert from a saved log search; and reading builds, requests and Stackstead's own log in the same place as the apps' output.
+
+The proposal sent to the owner, five pages in `v3/`:
+
+1. **Metrics.** It opens with an answer, nothing to pick: one sentence naming what is fullest and what uses the most; the servers ranked by pressure, each with its disk forecast; every service in one table with what it uses now, its average, its peak and its limit; what could be made smaller; and one line on how often points are taken, how long they are kept and what collecting them costs.
+2. **Compare.** One metric, and the servers or services you choose on one chart, with the week before and deployments marked, and a table under it.
+3. **Requests.** Every address ranked by requests, errors and time to answer, each against the week before; then the busiest, slowest and most failing paths.
+4. **Logs.** One box for words and filters, with counts as you type. What kind (apps, builds, requests, Stackstead itself), which service, how bad. A time line of volume. One stream with each line marked by where it came from, and which servers answered. One line opened: its fields, the lines around it, "filter to this", the version that was live, a link to it. Saved searches, and "tell me when this appears".
+5. **What these say when something is wrong:** a server that is silent or did not answer a search; a gap; too new to compare; no limit to measure against; a search that is paused; a line that is gone; lines dropped because a service wrote too fast; nothing matches.
+
 ## The frame attempt 2 proposes
 
 1. **A left sidebar holds the platform.** The workspace switcher, search and one strong New button at the top; then Home and Activity; Projects, Deployments and Templates; Servers, Domains and Backups; Alerts, Metrics, Logs and Uptime; Approvals & AI. Settings and the account sit at the bottom. Links carry their state: 1 deploying, 6 alerts, 3 approvals.
