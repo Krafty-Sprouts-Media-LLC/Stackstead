@@ -14,7 +14,7 @@ The new Stackstead UI/UX: one design that every area of the platform builds on. 
 | Attempt | Files | What it tries | Owner's verdict |
 |---|---|---|---|
 | 1 | `v1/service.html` | The service page (booking-api). Everything demo v4's service page shows, in a fixed frame with far fewer sentences. The platform's areas sit across the top. | The page was approved as a direction ("Yes, do the rest"). The owner then questioned the top menu and the Databases link, and asked for a sidebar version (2026-11-10). |
-| 2 | `v2/sidebar.html`, `v2/index.html` (Home), `v2/projects.html`, `v2/project.html`, `v2/new-service.html`, `v2/service.html` | The same service page with a left sidebar, as the full-range references have. The menu holds demo v4's links without Databases. Inside a service it folds to its icons and the service's sections take its place. Also live: charts you can point at, a time range that redraws them, log lines that arrive, a light and dark switch. | Waiting (2026-11-10). |
+| 2 | `v2/sidebar.html`, `v2/index.html` (Home), `v2/projects.html`, `v2/project.html`, `v2/new-service.html`, `v2/service.html`, `v2/servers.html`, `v2/server.html`, `v2/add-server.html` | The same service page with a left sidebar, as the full-range references have. The menu holds demo v4's links without Databases. Inside a service it folds to its icons and the service's sections take its place. Also live: charts you can point at, a time range that redraws them, log lines that arrive, a light and dark switch. | Waiting (2026-11-10). |
 
 Pictures of each attempt are in `shots/`, taken at 1440 wide. `compare-v1.html` shows demo v4's service page beside attempt 1, and `compare-v2.html` shows attempt 1 beside attempt 2.
 
@@ -146,6 +146,12 @@ What this shows:
 - **Demo v4 is ahead of every reference here.** None of them shows state, usage and what runs on a server in one list, and none forecasts a full disk. This piece is mostly v4's content arranged in the new frame.
 - **Ideas worth taking:** Peon's three plain stages for a server that will not connect; devpush's notice when one is disconnected and its host facts; Dokploy's role tag.
 - **Where v4 is heavy:** a row of eight tabs, three large cards before six charts, and a two-line verdict.
+
+The owner agreed to the proposal ("Yes, draw them", 2026-11-10). Three pieces are drawn from it:
+
+- `v2/servers.html`: what needs attention first, the control server on its own strip, then one table with state and its reason, provider and size, three meters, services, role and address. An offline server shows no numbers rather than zeros.
+- `v2/server.html`: one server. Its sidebar lists v4's eight sections plus Builds, and the other servers. The page: state, what needs attention, room on the server in one strip, six charts that leave a gap where samples are missing, what runs here with each service's share and limit, and the host's facts.
+- `v2/add-server.html`: the Add server flow, its steps side by side: name it and say what it is for; run one command; watch it arrive stage by stage; and what the dialog says when it does not arrive.
 
 ## The frame attempt 2 proposes
 

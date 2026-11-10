@@ -66,6 +66,42 @@
 				},
 			],
 		},
+		// One server (edge-01). Its helper lost contact from 12:25 to 13:10, so every chart has that gap.
+		'srv-cpu': {
+			max: 100, ticks: ['100%', '50%', '0%'], seed: 61, gapAgo: [571, 616],
+			at: (t, r) => 28 + 12 * t + 9 * bump(t, 0.6, 0.2) + (r() - 0.5) * 9,
+			fmt: (v) => `${Math.round(v)}% of 4 cores`,
+		},
+		'srv-mem': {
+			max: 8, ticks: ['8 GB', '4 GB', '0'], seed: 62, gapAgo: [571, 616],
+			at: (t, r) => 5.35 + 0.35 * t + (r() - 0.5) * 0.12,
+			fmt: (v) => `${v.toFixed(1)} GB`,
+		},
+		'srv-disk': {
+			max: 160, ticks: ['160 GB', '80 GB', '0'], seed: 63, gapAgo: [571, 616],
+			at: (t, r) => 126 + 4 * t + (r() - 0.5) * 0.3,
+			lines: [{ at: 144, dash: '2 3', color: 'var(--err)', flag: 'alert at 90%', cls: 'err' }],
+			fmt: (v) => `${Math.round(v)} GB`,
+		},
+		'srv-net': {
+			max: 40, ticks: ['40', '20', '0'], gapAgo: [571, 616],
+			series: [
+				{ seed: 64, color: 'var(--data)', at: (t, r) => 9 + 9 * bump(t, 0.7, 0.2) + (r() - 0.5) * 5, fmt: (v) => `${v.toFixed(1)} Mbit/s in` },
+				{ seed: 65, color: 'var(--ink-3)', at: (t, r) => 5 + 3 * bump(t, 0.7, 0.2) + (r() - 0.5) * 2, fmt: (v) => `${v.toFixed(1)} out` },
+			],
+		},
+		'srv-load': {
+			max: 4, ticks: ['4', '2', '0'], seed: 66, gapAgo: [571, 616],
+			at: (t, r) => 1 + 0.5 * t + (r() - 0.5) * 0.7 + 0.4 * bump(t, 0.75, 0.1),
+			fmt: (v) => `load ${v.toFixed(1)}`,
+		},
+		'srv-io': {
+			max: 10, ticks: ['10', '5', '0'], gapAgo: [571, 616],
+			series: [
+				{ seed: 67, color: 'var(--data)', at: (t, r) => 3.6 + 2 * t + (r() - 0.5) * 1.6, fmt: (v) => `${v.toFixed(1)} MB/s written` },
+				{ seed: 68, color: 'var(--ink-3)', at: (t, r) => 1.6 + 0.8 * t + (r() - 0.5) * 0.9, fmt: (v) => `${v.toFixed(1)} read` },
+			],
+		},
 	}
 
 	const W = 300
@@ -89,11 +125,28 @@
 			const r = rng(s.seed + R.min)
 			const values = Array.from({ length: N }, (_, i) => {
 				const t = i / (N - 1)
-				const bad = Math.max(0, Math.min(1, (INCIDENT - (1 - t) * R.min) / 15))
-				return s.at(t, r, bad)
+				const ago = (1 - t) * R.min
+				const v = s.at(t, r, Math.max(0, Math.min(1, (INCIDENT - ago) / 15)))
+				// A stretch with no samples is left empty, never guessed.
+				return c.gapAgo && ago >= c.gapAgo[0] && ago <= c.gapAgo[1] ? null : v
 			})
-			const line = values.map((v, i) => `${i ? 'L' : 'M'}${((i / (N - 1)) * W).toFixed(1)} ${y(v).toFixed(1)}`).join('')
-			return { ...s, values, line }
+			let line = ''
+			let area = ''
+			let open = null
+			values.forEach((v, i) => {
+				const px = ((i / (N - 1)) * W).toFixed(1)
+				if (v == null) {
+					if (open) area += `L${open.last} ${H}L${open.first} ${H}Z`
+					open = null
+					return
+				}
+				const point = `${px} ${y(v).toFixed(1)}`
+				line += (open ? 'L' : 'M') + point
+				area += (open ? 'L' : 'M') + point
+				open = open ? { ...open, last: px } : { first: px, last: px }
+			})
+			if (open) area += `L${open.last} ${H}L${open.first} ${H}Z`
+			return { ...s, values, line, area }
 		})
 		const id = `fill-${el.dataset.chart}`
 		const rows = c.ticks.length - 1
@@ -110,7 +163,7 @@
 				<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="The last ${range}">
 					<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--data);stop-opacity:.2"/><stop offset="1" style="stop-color:var(--data);stop-opacity:0"/></linearGradient></defs>
 					${grid}
-					<path d="${series[0].line}L${W} ${H}L0 ${H}Z" fill="url(#${id})"/>
+					<path d="${series[0].area}" fill="url(#${id})"/>
 					${marks}
 					${paths}
 				</svg>
@@ -129,12 +182,15 @@
 			const left = (i / (N - 1)) * box.width
 			cross.style.left = `${left}px`
 			dots.forEach((d, k) => {
+				const v = series[k].values[i]
+				d.style.visibility = v == null ? 'hidden' : 'visible'
 				d.style.left = `${left}px`
-				d.style.top = `${(y(series[k].values[i]) / H) * box.height}px`
+				if (v != null) d.style.top = `${(y(v) / H) * box.height}px`
 			})
 			const half = tip.offsetWidth / 2 || 90
 			tip.style.left = `${Math.max(half, Math.min(box.width - half, left))}px`
-			tip.textContent = `${series.map((s) => s.fmt(Math.max(0, s.values[i]))).join(' · ')} · ${clock((1 - i / (N - 1)) * R.min, R.min)}`
+			const said = series[0].values[i] == null ? 'No samples' : series.map((s) => s.fmt(Math.max(0, s.values[i]))).join(' · ')
+			tip.textContent = `${said} · ${clock((1 - i / (N - 1)) * R.min, R.min)}`
 			plot.classList.add('on')
 		})
 		plot.addEventListener('mouseleave', () => plot.classList.remove('on'))

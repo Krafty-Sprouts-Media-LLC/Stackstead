@@ -1627,6 +1627,10 @@ h1 {
 .two span > .state {
 	display: inline-flex;
 }
+.two b > span {
+	display: inline-flex;
+	font-size: inherit;
+}
 .table td .spark {
 	width: 96px;
 }
@@ -2264,6 +2268,128 @@ h1 {
 	color: var(--ink-3);
 	font-size: 12.5px;
 	font-weight: 500;
+}
+
+/* ---------- Servers: capacity, the control server, a command to run ---------- */
+
+.metrics.three {
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.metrics.three .metric:nth-child(3n + 1) {
+	border-left: 0;
+}
+.metrics.three .metric:nth-child(n + 4) {
+	border-top: 1px solid var(--line);
+}
+.metric .bar-line {
+	margin: 10px 0 8px;
+}
+.metric-head .legend {
+	gap: 12px;
+	font-size: 12px;
+}
+.legend i.quiet {
+	background: var(--ink-3);
+}
+.strip {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	padding: 14px 20px;
+}
+.strip .two {
+	flex: 1;
+	min-width: 0;
+}
+.strip .two b {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 15px;
+	font-weight: 600;
+}
+.strip .two b .state,
+.strip .two b .chip {
+	font-size: 12.5px;
+}
+.strip-facts {
+	display: flex;
+	gap: 28px;
+}
+.strip-facts div {
+	font-weight: 500;
+	white-space: nowrap;
+}
+.strip-facts span {
+	display: block;
+	margin-bottom: 2px;
+	color: var(--ink-3);
+	font-size: 12px;
+	font-weight: 400;
+}
+.codebox {
+	position: relative;
+	padding: 14px 92px 14px 16px;
+	border-radius: var(--r);
+	background: var(--log-bg);
+	color: var(--log-ink);
+	font-family: var(--mono);
+	font-size: 12.5px;
+	line-height: 1.7;
+	overflow-wrap: anywhere;
+}
+.codebox .dim {
+	color: var(--log-dim);
+}
+.codebox .btn {
+	position: absolute;
+	top: 10px;
+	right: 10px;
+	border-color: oklch(1 0 0 / 0.18);
+	background: oklch(1 0 0 / 0.08);
+	color: var(--log-ink);
+	font-family: var(--font);
+}
+.codebox .btn .icon {
+	color: inherit;
+}
+.steps.boxed {
+	padding: 6px 0;
+	border: 1px solid var(--line);
+	border-radius: var(--r-lg);
+}
+.steps.boxed .step {
+	padding: 6px 14px;
+}
+.step small {
+	color: var(--ink-3);
+	font-size: 12.5px;
+	font-weight: 400;
+}
+.step.fail {
+	color: var(--ink);
+	font-weight: 500;
+}
+.step.fail .icon {
+	color: var(--err);
+}
+.callout {
+	padding: 12px 14px;
+	border-radius: var(--r-lg);
+	background: var(--err-soft);
+}
+.callout b {
+	display: block;
+	color: var(--err-ink);
+	font-weight: 600;
+}
+.callout p {
+	margin-top: 3px;
+	color: var(--ink);
+	font-size: 13.5px;
+}
+.choices.compact .choice {
+	padding: 9px 12px;
 }
 
 /* ---------- Footer ---------- */

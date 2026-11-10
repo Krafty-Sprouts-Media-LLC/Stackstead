@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>edge-01 · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" title="Server"><svg class="icon"><use href="#i-server"/></svg></span>
+		<div>
+			<div class="title-line">
+				<h1>edge-01</h1>
+				<span class="chip">Apps</span>
+				<span class="state warn pill">Disk filling</span>
+			</div>
+			<p class="verdict">Online and running normally. The disk is 81% full and will be full in about 21 days. A clean-up is waiting for your approval.</p>
+		</div>
+		<div class="title-actions">
+			<a class="btn" href="#"><svg class="icon"><use href="#i-square-terminal"/></svg>Terminal</a>
+			<button class="btn"><svg class="icon"><use href="#i-rotate-cw"/></svg>Reboot</button>
+		</div>
+	</div>
+
+	<div class="stack">
+		<section class="panel facts" aria-label="Key facts" style="grid-template-columns:1.05fr 1.3fr 1.1fr 1.2fr 0.9fr 1.1fr">
+			<div class="fact">
+				<span class="k">Address</span>
+				<span class="v"><span class="mono">178.62.40.117</span><button title="Copy the address"><svg class="icon"><use href="#i-copy"/></svg></button></span>
+			</div>
+			<div class="fact">
+				<span class="k">Provider</span>
+				<span class="v">DigitalOcean <small>London</small></span>
+			</div>
+			<div class="fact">
+				<span class="k">System</span>
+				<span class="v">Debian 12 <small>Docker 29.9</small></span>
+			</div>
+			<div class="fact">
+				<span class="k">Size</span>
+				<span class="v num">4 CPUs, 8 GB, 160 GB</span>
+			</div>
+			<div class="fact">
+				<span class="k">Up for</span>
+				<span class="v num">12 days <small>load 1.6</small></span>
+			</div>
+			<div class="fact">
+				<span class="k">Helper</span>
+				<span class="v"><span class="state ok">v0.2.0</span> <small class="num">seen 1 s ago</small></span>
+			</div>
+		</section>
+
+		<section class="panel" aria-labelledby="attention">
+			<div class="panel-head">
+				<h2 class="panel-title" id="attention">Needs attention</h2>
+				<span class="bubble" style="box-shadow:none">1</span>
+			</div>
+			<article class="issue">
+				<span class="issue-mark"><svg class="icon"><use href="#i-triangle-alert"/></svg></span>
+				<div>
+					<h3>The disk is 81% full and will be full in about 21 days</h3>
+					<p>It grew 9% in two weeks, mostly build cache and unused images left by deployments. A full disk stops deploys and can crash databases. Clearing 15.7 GB touches nothing in use.</p>
+					<code class="tech">/dev/vda1 160G 129G 31G 81% / · build cache 11.2 GB, dangling images 3.4 GB, old logs 1.1 GB</code>
+				</div>
+				<div class="issue-side">
+					<span class="issue-meta">Action needed · for 2 days</span>
+					<div class="issue-actions">
+						<button class="btn btn-primary">Review clean-up</button>
+						<button class="btn"><svg class="icon ai"><use href="#i-sparkles"/></svg>Investigate with AI</button>
+						<button class="btn btn-ghost">Snooze 24 h</button>
+					</div>
+				</div>
+			</article>
+		</section>
+
+		<section class="panel" aria-labelledby="capacity">
+			<div class="panel-head">
+				<h2 class="panel-title" id="capacity">Room on this server</h2>
+				<button class="hint" title="How much of the server is in use right now, and what that leaves for more services."><svg class="icon"><use href="#i-info"/></svg></button>
+			</div>
+			<div class="metrics three">
+				<div class="metric">
+					<div class="metric-head">CPU</div>
+					<div class="metric-value num">42<small>%</small> <small>1.7 of 4 CPUs busy</small></div>
+					<span class="bar-line" style="--v:42%"></span>
+					<div class="metric-note">Plenty of room for more services.</div>
+				</div>
+				<div class="metric">
+					<div class="metric-head">Memory</div>
+					<div class="metric-value num">71<small>%</small> <small>5.7 of 8 GB</small></div>
+					<span class="bar-line" style="--v:71%"></span>
+					<div class="metric-note">2.3 GB free for new services.</div>
+				</div>
+				<div class="metric">
+					<div class="metric-head">Disk</div>
+					<div class="metric-value num">81<small>%</small> <small>130 of 160 GB</small></div>
+					<span class="bar-line warn" style="--v:81%"></span>
+					<div class="metric-note warn">Full in about 21 days at this rate.</div>
+				</div>
+			</div>
+		</section>
+
+		<section class="panel" aria-labelledby="history">
+			<div class="panel-head">
+				<h2 class="panel-title" id="history">History</h2>
+				<span class="panel-note">Kept for 30 days. Point at a chart to read it.</span>
+				<div class="panel-tools">
+					<div class="seg" data-for="charts" aria-label="Time range">
+						<button aria-pressed="false">1h</button>
+						<button aria-pressed="false">6h</button>
+						<button aria-pressed="true">24h</button>
+						<button aria-pressed="false">7d</button>
+						<button aria-pressed="false">30d</button>
+					</div>
+				</div>
+			</div>
+			<div class="metrics three">
+				<div class="metric">
+					<div class="metric-head">CPU</div>
+					<div class="metric-value num">42<small>%</small></div>
+					<div class="metric-note">Of 4 CPUs</div>
+					<div class="chart" data-chart="srv-cpu"></div>
+				</div>
+				<div class="metric">
+					<div class="metric-head">Memory</div>
+					<div class="metric-value num">5.7<small>GB</small></div>
+					<div class="metric-note">Of 8 GB</div>
+					<div class="chart" data-chart="srv-mem"></div>
+				</div>
+				<div class="metric">
+					<div class="metric-head">Disk<button class="link ai"><svg class="icon"><use href="#i-sparkles"/></svg>Explain</button></div>
+					<div class="metric-value num">130<small>GB</small></div>
+					<div class="metric-note warn">Full in about 21 days</div>
+					<div class="chart" data-chart="srv-disk"></div>
+				</div>
+				<div class="metric">
+					<div class="metric-head">Network<span class="legend"><span><i></i>In</span><span><i class="quiet"></i>Out</span></span></div>
+					<div class="metric-value num">18<small>Mbit/s</small></div>
+					<div class="metric-note">In and out together</div>
+					<div class="chart" data-chart="srv-net"></div>
+				</div>
+				<div class="metric">
+					<div class="metric-head">Load</div>
+					<div class="metric-value num">1.6</div>
+					<div class="metric-note">Below 4 is comfortable on 4 CPUs</div>
+					<div class="chart" data-chart="srv-load"></div>
+				</div>
+				<div class="metric">
+					<div class="metric-head">Disk activity<span class="legend"><span><i></i>Written</span><span><i class="quiet"></i>Read</span></span></div>
+					<div class="metric-value num">4.8<small>MB/s</small></div>
+					<div class="metric-note">Written, with 2.1 MB/s read</div>
+					<div class="chart" data-chart="srv-io"></div>
+				</div>
+			</div>
+			<p class="caption" style="margin:0;padding:10px 20px 12px;border-top:1px solid var(--line)">No samples from 12:25 to 13:10: the helper could not reach the control server. The charts leave a gap rather than guess.</p>
+		</section>
+
+		<div class="cols">
+			<section class="panel" aria-labelledby="runs">
+				<div class="panel-head">
+					<h2 class="panel-title" id="runs">What runs here</h2>
+					<span class="panel-note">4 services from 1 project</span>
+					<div class="panel-tools"><a class="link" href="#" style="padding-right:8px">All 4<svg class="icon"><use href="#i-arrow-right"/></svg></a></div>
+				</div>
+				<table class="table">
+					<thead>
+						<tr><th>Service</th><th>State</th><th>CPU of this server</th><th>Memory</th><th>Memory limit</th></tr>
+					</thead>
+					<tbody>
+						<tr>
+							<td class="two"><b><a href="service.html">booking-api</a></b><span>Customer Portal, production</span></td>
+							<td><span class="state warn">Slow</span></td>
+							<td><span class="meter warn"><b>17%</b><i style="--v:17%"></i></span></td>
+							<td class="num">930 MB</td>
+							<td class="num">1 GB</td>
+						</tr>
+						<tr>
+							<td class="two"><b><a href="#">orders-db</a></b><span>Customer Portal, production</span></td>
+							<td><span class="state ok">Healthy</span></td>
+							<td><span class="meter"><b>2%</b><i style="--v:2%"></i></span></td>
+							<td class="num">412 MB</td>
+							<td class="num">1 GB</td>
+						</tr>
+						<tr>
+							<td class="two"><b><a href="#">portal-web</a></b><span>Customer Portal, production</span></td>
+							<td><span class="state ok">Healthy</span></td>
+							<td><span class="meter"><b>3%</b><i style="--v:3%"></i></span></td>
+							<td class="num">310 MB</td>
+							<td class="muted">No limit</td>
+						</tr>
+						<tr>
+							<td class="two"><b><a href="#">portal-web</a></b><span>Customer Portal, pr-142</span></td>
+							<td><span class="state ok">Healthy</span></td>
+							<td><span class="meter"><b>1%</b><i style="--v:1%"></i></span></td>
+							<td class="num">180 MB</td>
+							<td class="muted">No limit</td>
+						</tr>
+					</tbody>
+				</table>
+				<p class="caption" style="margin:0;padding:10px 20px 12px;border-top:1px solid var(--line)">Limits add up to 2 GB of this server's 8 GB. Two services have no limit and could take the rest.</p>
+			</section>
+
+			<section class="panel" aria-label="About this server">
+				<div class="sub">
+					<div class="sub-head">
+						<h3>Host</h3>
+						<span class="muted">Joined 14 Aug 2026</span>
+					</div>
+					<dl class="kv" style="padding:4px 0 8px">
+						<div><dt>System</dt><dd>Debian 12, kernel 6.1</dd></div>
+						<div><dt>Processor</dt><dd>4 CPUs, x86-64</dd></div>
+						<div><dt>Docker</dt><dd class="num">29.9</dd></div>
+						<div><dt>Updates</dt><dd><span class="state ok">Up to date</span></dd></div>
+						<div><dt>Firewall and SSH</dt><dd><span class="state ok">On, by key only</span></dd></div>
+					</dl>
+				</div>
+				<div class="sub">
+					<div class="sub-head">
+						<h3>Builds</h3>
+						<button class="hint" title="What image builds on this server may use, so running apps keep their share."><svg class="icon"><use href="#i-info"/></svg></button>
+						<span class="muted">None running</span>
+					</div>
+					<dl class="kv" style="padding:4px 0 8px">
+						<div><dt>May use</dt><dd class="num">2 CPUs, 3.2 GB, 2 at once</dd></div>
+						<div><dt>Build cache</dt><dd class="num">11.2 of 16 GB</dd></div>
+					</dl>
+				</div>
+				<div class="sub">
+					<div class="sub-head">
+						<h3>Proxy and certificates</h3>
+						<span class="muted">2 addresses</span>
+					</div>
+					<div class="rows">
+						<div class="row">
+							<div class="row-main"><b>HTTPS for both addresses</b><span>Next renewal 12 Feb 2027, by itself</span></div>
+							<span class="state ok">Working</span>
+						</div>
+					</div>
+				</div>
+			</section>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'servers',
+	thing: 'server',
+	section: 'overview',
+	crumbs: ['Servers', 'edge-01'],
+}
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>
