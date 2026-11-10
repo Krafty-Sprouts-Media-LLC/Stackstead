@@ -153,6 +153,25 @@ The owner agreed to the proposal ("Yes, draw them", 2026-11-10). Three pieces ar
 - `v2/server.html`: one server. Its sidebar lists v4's eight sections plus Builds, and the other servers. The page: state, what needs attention, room on the server in one strip, six charts that leave a gap where samples are missing, what runs here with each service's share and limit, and the host's facts.
 - `v2/add-server.html`: the Add server flow, its steps side by side: name it and say what it is for; run one command; watch it arrive stage by stage; and what the dialog says when it does not arrive.
 
+## What the references do for backups
+
+Compared on 2026-11-10, before this piece is drawn. Dokploy's and Coolify's backup code was read directly; none of the reference screenshots shows a backups screen except Zeabur's project page. A wider study of the other references is logged separately when it finishes.
+
+| Product | What is backed up | Where you set it and see it | Where it goes | Restore |
+|---|---|---|---|---|
+| Dokploy | Databases as dumps, volumes as archives, and the panel itself | Five places: each database's Backups tab; a Compose service's backups, where the database user and password are typed again; each app's Volume Backups tab; the panel's own under settings; and a list under Overview. Each backup is a cron line, a file-name prefix and "keep the latest N". | S3-compatible storage, with a test button | A dialog: choose the storage, type the database's name and kind, pick the file. It restores over that database. No test first. |
+| Coolify | Databases, volumes, and Coolify's own database | On each database: how often; keep by count, by days or by size; a list of runs. Volume backups on each storage. Its own under Settings. No single page for everything, only a daily email. | The server's disk, S3-compatible storage, or both | An Import page on the database, which must be running. It restores in place. Some database kinds are not supported. |
+| Zeabur | Volumes and databases | A side column on the project page: each volume's last backup and state, a "Not backed up" tag, "3/4 scheduled" | Not seen | Not seen |
+| demo v4 | Each service as a whole (database, volumes and settings), and the platform itself | One hub: six numbers, what is failing, then one table of every service against database, volumes and settings, with its policy and last good backup, and the platform as its own row. Tabs for runs, policies, storage and restore tests. | Several storages, each with usage against its limit | A wizard: choose the point and the parts, restore into a test copy, check it, then swap it in. Weekly restore tests. |
+
+What this shows:
+
+- **Dokploy really is five places,** and its restore writes over the database with no test. This is the owner's reason for leaving, confirmed in its code.
+- **Coolify is better per database** but still has no one page that says what is and is not protected.
+- **Nobody has what demo v4 and the platform design have:** the service as the unit, one coverage table, restoring into a test copy first, and restore tests.
+- **Ideas worth taking from Coolify:** a notice when a backup that should have run did not; a warning when the backup was made but the upload failed; keeping by size as well as by count and age; and backing up the panel before an update, with the update not installed if that backup fails.
+- **Where v4 is heavy:** a row of five tabs and the three-paragraph problem card.
+
 ## The frame attempt 2 proposes
 
 1. **A left sidebar holds the platform.** The workspace switcher, search and one strong New button at the top; then Home and Activity; Projects, Deployments and Templates; Servers, Domains and Backups; Alerts, Metrics, Logs and Uptime; Approvals & AI. Settings and the account sit at the bottom. Links carry their state: 1 deploying, 6 alerts, 3 approvals.
