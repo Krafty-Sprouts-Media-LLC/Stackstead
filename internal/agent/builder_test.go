@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"slices"
 	"strings"
@@ -25,6 +26,30 @@ type fakeBuilderDocker struct {
 	*fakeDocker
 	specs []proto.DesiredService // every builder container started, in order
 	oom   bool                   // Docker says the builder ran out of memory
+
+	imu    sync.Mutex
+	images map[string]string // tag -> image ID
+}
+
+func (f *fakeBuilderDocker) LoadImage(context.Context, io.Reader) error { return nil }
+
+func (f *fakeBuilderDocker) ImageID(_ context.Context, ref string) (string, error) {
+	f.imu.Lock()
+	defer f.imu.Unlock()
+	id, ok := f.images[ref]
+	if !ok {
+		return "", errors.New("no such image: " + ref)
+	}
+	return id, nil
+}
+
+func (f *fakeBuilderDocker) addImage(tag, id string) {
+	f.imu.Lock()
+	defer f.imu.Unlock()
+	if f.images == nil {
+		f.images = map[string]string{}
+	}
+	f.images[tag] = id
 }
 
 func (f *fakeBuilderDocker) StartBuilder(_ context.Context, s proto.DesiredService, name string) (string, error) {

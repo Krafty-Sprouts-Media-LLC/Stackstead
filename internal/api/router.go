@@ -167,6 +167,7 @@ func NewRouter(d Deps) *http.ServeMux {
 			}
 		}})
 		s.mountDeploys(h)
+		s.mountBuilds(h)
 		s.mountDomains(h)
 		s.mountCI(h)
 	}

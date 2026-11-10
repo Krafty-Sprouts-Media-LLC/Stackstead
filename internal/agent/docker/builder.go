@@ -5,6 +5,8 @@ package docker
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -148,3 +150,37 @@ func (t *tailBuffer) Write(p []byte) (int, error) {
 }
 
 func (t *tailBuffer) String() string { return string(t.b) }
+
+// LoadImage adds the images in a docker save archive to Docker, with their
+// tags. Docker answers with a stream of messages; an error is one of them.
+func (d *Driver) LoadImage(ctx context.Context, archive io.Reader) error {
+	res, err := d.c.ImageLoad(ctx, archive, client.ImageLoadWithQuiet(true))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = res.Close() }()
+	dec := json.NewDecoder(res)
+	for {
+		var m struct {
+			Error string `json:"error"`
+		}
+		if err := dec.Decode(&m); errors.Is(err, io.EOF) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if m.Error != "" {
+			return errors.New(m.Error)
+		}
+	}
+}
+
+// ImageID is the ID of the image ref names: what a container can be started
+// from even after the tag moves.
+func (d *Driver) ImageID(ctx context.Context, ref string) (string, error) {
+	in, err := d.c.ImageInspect(ctx, ref)
+	if err != nil {
+		return "", err
+	}
+	return in.ID, nil
+}

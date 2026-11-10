@@ -34,6 +34,10 @@ type fakeHelper struct {
 	output  map[proto.JobKind]string
 	gate    map[proto.JobKind]chan struct{}
 	freed   map[proto.JobKind]int64
+	// buildLines is what a build job writes while it runs, and digest the
+	// image it makes.
+	buildLines []string
+	digest     string
 	// desiredErr, when set, is what sending a desired state returns.
 	desiredErr error
 }
@@ -57,6 +61,11 @@ func (h *fakeHelper) Send(ctx context.Context, server uuid.UUID, typ string, bod
 		h.steps = append(h.steps, string(j.Kind))
 		h.jobs = append(h.jobs, j)
 		res := proto.JobResult{ID: j.ID, OK: h.fail[j.Kind] == "", Step: string(j.Kind), Message: h.fail[j.Kind], Output: h.output[j.Kind], FreedBytes: h.freed[j.Kind]}
+		var logs []proto.JobLog
+		if j.Kind == proto.JobBuild {
+			res.Digest = h.digest
+			logs = []proto.JobLog{{JobID: j.ID, StepKey: j.Build.StepKey, Started: true}, {JobID: j.ID, StepKey: j.Build.StepKey, Lines: h.buildLines}}
+		}
 		if j.Kind == proto.JobStart {
 			res.Containers = []string{proto.ContainerName(j.Service, 1)}
 		}
@@ -64,6 +73,10 @@ func (h *fakeHelper) Send(ctx context.Context, server uuid.UUID, typ string, bod
 		go func() {
 			if gate != nil {
 				<-gate
+			}
+			for _, l := range logs {
+				raw, _ := json.Marshal(l)
+				h.eng.HandleMessage(context.Background(), server, proto.Envelope{V: proto.Version, Type: proto.TypeJobLog, Body: raw})
 			}
 			raw, _ := json.Marshal(res)
 			h.eng.HandleMessage(context.Background(), server, proto.Envelope{V: proto.Version, Type: proto.TypeJobResult, Body: raw})

@@ -6,10 +6,12 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"net"
 	"strconv"
 	"strings"
@@ -66,6 +68,11 @@ type BuilderDriver interface {
 	// Dial runs cmd inside the container and returns its input and output
 	// as a connection.
 	Dial(ctx context.Context, name string, cmd []string) (net.Conn, error)
+	// LoadImage adds the images in a docker save archive to Docker, with
+	// their tags.
+	LoadImage(ctx context.Context, archive io.Reader) error
+	// ImageID is the ID of the image a tag names.
+	ImageID(ctx context.Context, ref string) (string, error)
 }
 
 // Kit is the part of BuildKit the builder's clean-ups use.
@@ -93,6 +100,17 @@ type Builder struct {
 	// OldDocker is true on Docker 27 and older, where the helper also
 	// removes layers unused for 14 days every night at 04:00.
 	OldDocker bool
+	// WorkDir is where checkouts go while they build; the system's temporary
+	// folder when empty.
+	WorkDir string
+	// Solve builds an image from a checkout and adds it to Docker under its
+	// tag, writing progress lines to line. The default runs BuildKit in the
+	// builder container.
+	Solve func(ctx context.Context, req ImageBuild, line func(string)) error
+	// Name and Volume are the builder container's name and the volume of its
+	// cache: BuilderName and stackstead-buildkit when empty. Tests set them
+	// so they leave a real builder alone.
+	Name, Volume string
 
 	mu           sync.Mutex
 	wake         chan struct{} // closed, and replaced, each time a build or a clean-up ends
@@ -201,6 +219,19 @@ func BuilderSpec(l proto.BuildLimits) proto.DesiredService {
 	}
 }
 
+// name is the builder container's name.
+func (b *Builder) name() string { return cmp.Or(b.Name, BuilderName) }
+
+// volume is the volume the build cache lives in.
+func (b *Builder) volume() string { return cmp.Or(b.Volume, builderVolume) }
+
+// spec is BuilderSpec with this builder's volume.
+func (b *Builder) spec(l proto.BuildLimits) proto.DesiredService {
+	s := BuilderSpec(l)
+	s.Volumes[0].Volume = b.volume()
+	return s
+}
+
 // signal wakes everyone waiting for a build or a clean-up to end. The caller
 // holds b.mu.
 func (b *Builder) signal() {
@@ -252,7 +283,7 @@ func (b *Builder) exclusive(ctx context.Context) (func(), error) {
 // current reports whether the builder container is the one spec asks for:
 // there, running, made with the same limits and not out of memory.
 func (b *Builder) current(ctx context.Context, spec proto.DesiredService) (bool, proto.BuilderState, error) {
-	st, err := b.Driver.BuilderState(ctx, BuilderName)
+	st, err := b.Driver.BuilderState(ctx, b.name())
 	if err != nil {
 		return false, st, err
 	}
@@ -272,10 +303,10 @@ func (b *Builder) current(ctx context.Context, spec proto.DesiredService) (bool,
 func (b *Builder) Ensure(ctx context.Context) error {
 	limits, _ := b.settings()
 	if buildsOn(limits) {
-		if ok, _, err := b.current(ctx, BuilderSpec(limits)); err != nil || ok {
+		if ok, _, err := b.current(ctx, b.spec(limits)); err != nil || ok {
 			return err
 		}
-	} else if st, err := b.Driver.BuilderState(ctx, BuilderName); err != nil || !st.Exists {
+	} else if st, err := b.Driver.BuilderState(ctx, b.name()); err != nil || !st.Exists {
 		return err
 	}
 	release, err := b.exclusive(ctx)
@@ -290,13 +321,13 @@ func (b *Builder) Ensure(ctx context.Context) error {
 func (b *Builder) settle(ctx context.Context) error {
 	limits, server := b.settings() // again: they may have changed while waiting
 	if !buildsOn(limits) {
-		st, err := b.Driver.BuilderState(ctx, BuilderName)
+		st, err := b.Driver.BuilderState(ctx, b.name())
 		if err != nil || !st.Exists {
 			return err
 		}
 		return b.discard(ctx)
 	}
-	spec := BuilderSpec(limits)
+	spec := b.spec(limits)
 	ok, st, err := b.current(ctx, spec)
 	if err != nil || ok {
 		return err
@@ -306,15 +337,15 @@ func (b *Builder) settle(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := b.Driver.EnsureVolume(ctx, builderVolume, nil); err != nil {
+	if err := b.Driver.EnsureVolume(ctx, b.volume(), nil); err != nil {
 		return err
 	}
-	if _, err := b.Driver.StartBuilder(ctx, spec, BuilderName); err != nil {
+	if _, err := b.Driver.StartBuilder(ctx, spec, b.name()); err != nil {
 		// Usually the image is missing: fetch it, then try once more.
 		if perr := b.Driver.Pull(ctx, BuildkitImage, nil); perr != nil {
 			return fmt.Errorf("could not start the builder on %s: %w", server, perr)
 		}
-		if _, err := b.Driver.StartBuilder(ctx, spec, BuilderName); err != nil {
+		if _, err := b.Driver.StartBuilder(ctx, spec, b.name()); err != nil {
 			return fmt.Errorf("could not start the builder on %s: %w", server, err)
 		}
 	}
@@ -344,8 +375,8 @@ func (b *Builder) settle(ctx context.Context) error {
 // discard stops and removes the builder container. Its cache stays in the
 // volume.
 func (b *Builder) discard(ctx context.Context) error {
-	_ = b.Driver.Stop(ctx, BuilderName, builderStopGrace)
-	return b.Driver.Remove(ctx, BuilderName)
+	_ = b.Driver.Stop(ctx, b.name(), builderStopGrace)
+	return b.Driver.Remove(ctx, b.name())
 }
 
 // Kick runs Ensure in the background, one at a time, so healing never waits
@@ -467,7 +498,7 @@ func (b *Builder) Explain(ctx context.Context, err error) error {
 	if !tainted {
 		// The build's own context may be over already.
 		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		st, serr := b.Driver.BuilderState(sctx, BuilderName)
+		st, serr := b.Driver.BuilderState(sctx, b.name())
 		cancel()
 		if serr != nil || !st.Exists || !st.OutOfMemory {
 			return err
@@ -488,7 +519,7 @@ func (b *Builder) PruneByAge(ctx context.Context) error {
 		return err
 	}
 	defer release()
-	st, err := b.Driver.BuilderState(ctx, BuilderName)
+	st, err := b.Driver.BuilderState(ctx, b.name())
 	if err != nil || !st.Running {
 		return err
 	}
@@ -591,7 +622,7 @@ func (b *Builder) Used(ctx context.Context) int64 {
 				b.mu.Unlock()
 			}()
 			bg := context.WithoutCancel(ctx)
-			st, err := b.Driver.BuilderState(bg, BuilderName)
+			st, err := b.Driver.BuilderState(bg, b.name())
 			if err != nil || !st.Running {
 				return
 			}
@@ -609,7 +640,7 @@ func (b *Builder) Used(ctx context.Context) int64 {
 // when done.
 func (b *Builder) Client(ctx context.Context) (*client.Client, error) {
 	return client.New(ctx, "", client.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
-		return b.Driver.Dial(ctx, BuilderName, []string{"buildctl", "dial-stdio"})
+		return b.Driver.Dial(ctx, b.name(), []string{"buildctl", "dial-stdio"})
 	}))
 }
 

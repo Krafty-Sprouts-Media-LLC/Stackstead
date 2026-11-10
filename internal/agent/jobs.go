@@ -71,6 +71,8 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 		if left := r.stopCopies(ctx, s, j.Old); len(left) > 0 {
 			return fail("These copies did not stop: %s. The server keeps trying.", strings.Join(left, ", "))
 		}
+	case proto.JobBuild:
+		return r.build(ctx, j, nil)
 	case proto.JobClearCache:
 		if r.Builder == nil {
 			return fail("This server is not set up for builds, so it has no build cache to clear.")

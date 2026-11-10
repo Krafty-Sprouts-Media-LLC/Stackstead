@@ -2,7 +2,8 @@
 -- image from a registry, and a repository to build) with one of them
 -- active; an environment follows one branch; a deployment records which
 -- source it came from and, when built from Git, the commit; a server keeps
--- the build limits someone chose for it and how big its build cache is.
+-- the build limits someone chose for it and how big its build cache is; and
+-- each deployment keeps its steps and their logs.
 
 -- +goose Up
 -- The registry source stays in image and tag; source holds which one is
@@ -22,7 +23,26 @@ alter table servers add column build_limits jsonb;
 -- How big the server's build cache was when its helper last reported.
 alter table servers add column build_cache_bytes bigint not null default 0;
 
+-- Each step of a deployment, for the pipeline screen. started_at is when the
+-- step began (waiting, for a build slot say) and run_at when it ran. A long
+-- log keeps its first half megabyte in log and its last in log_tail, with
+-- log_cut the bytes dropped between them.
+create table deployment_steps (
+    deployment_id uuid not null references deployments (id) on delete cascade,
+    key           text not null,
+    state         text not null default 'waiting' check (state in ('waiting', 'running', 'succeeded', 'failed', 'skipped', 'cancelled')),
+    started_at    timestamptz not null default now(),
+    run_at        timestamptz,
+    finished_at   timestamptz,
+    log           text not null default '',
+    log_tail      text not null default '',
+    log_cut       bigint not null default 0,
+    message       text,
+    primary key (deployment_id, key)
+);
+
 -- +goose Down
+drop table deployment_steps;
 alter table servers drop column build_cache_bytes;
 alter table servers drop column build_limits;
 alter table deployments drop column commit_sha;

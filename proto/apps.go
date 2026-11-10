@@ -274,6 +274,8 @@ type Job struct {
 	// stop while the web proxy still sends them requests. Older helpers
 	// ignore it.
 	AfterRevision int64 `json:"afterRevision,omitempty"`
+	// Build is the image a JobBuild builds.
+	Build *BuildJob `json:"build,omitempty"`
 }
 
 // JobResult is a step's outcome. Helper -> brain.
@@ -286,6 +288,7 @@ type JobResult struct {
 	Output     string   `json:"output,omitempty"`
 	Containers []string `json:"containers,omitempty"` // containers the step started
 	FreedBytes int64    `json:"freedBytes,omitempty"` // disk a clean-up gave back
+	Digest     string   `json:"digest,omitempty"`     // the image a build made, by its ID
 }
 
 // JobRun is one finished run of a scheduled job. Helper -> brain.

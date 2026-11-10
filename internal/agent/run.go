@@ -360,7 +360,7 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 				go func() {
 					res := proto.JobResult{ID: j.ID, Step: string(j.Kind), Message: "This server cannot run apps: Docker is not available on it. Install Docker, then restart the helper."}
 					if rec != nil {
-						res = rec.RunJob(sctx, j)
+						res = rec.RunJobWith(sctx, j, func(l proto.JobLog) error { return send(proto.TypeJobLog, l) })
 					}
 					if err := send(proto.TypeJobResult, res); err != nil {
 						logf("Could not report a deploy step: %v", err)

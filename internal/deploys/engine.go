@@ -107,6 +107,8 @@ type Engine struct {
 	reqs    map[uuid.UUID]Request
 	done    map[uuid.UUID]chan struct{}
 	actuals map[uuid.UUID]proto.Actual
+	steps   *Steps
+	builds  map[string]stepID // running build jobs, to the step their output belongs to
 }
 
 // NewEngine returns an engine. Deploys still queued or running from before
@@ -122,8 +124,12 @@ func NewEngine(ctx context.Context, d EngineDeps) (*Engine, error) {
 		return nil, err
 	}
 	return &Engine{d: d, jobs: map[string]chan proto.JobResult{}, locks: map[uuid.UUID]chan struct{}{},
-		reqs: map[uuid.UUID]Request{}, done: map[uuid.UUID]chan struct{}{}, actuals: map[uuid.UUID]proto.Actual{}}, nil
+		reqs: map[uuid.UUID]Request{}, done: map[uuid.UUID]chan struct{}{}, actuals: map[uuid.UUID]proto.Actual{},
+		steps: NewSteps(d.Pool, d.Box), builds: map[string]stepID{}}, nil
 }
+
+// Steps is where deployments keep their steps and logs.
+func (e *Engine) Steps() *Steps { return e.steps }
 
 func (e *Engine) automatic(ctx context.Context, q db.Querier, s services.Service) (map[string]variables.Automatic, error) {
 	if e.d.Automatic == nil {
@@ -155,6 +161,27 @@ func (e *Engine) HandleMessage(ctx context.Context, serverID uuid.UUID, env prot
 		e.mu.Unlock()
 		if ch != nil {
 			ch <- r
+		}
+	case proto.TypeJobLog:
+		// Handled in order, before the job's result, so a step's log is
+		// complete when the step ends.
+		var l proto.JobLog
+		if json.Unmarshal(env.Body, &l) != nil {
+			return
+		}
+		e.mu.Lock()
+		id, ok := e.builds[l.JobID]
+		e.mu.Unlock()
+		if !ok || id.key != l.StepKey {
+			return
+		}
+		if l.Started {
+			if err := e.steps.Running(ctx, id.dep, id.key); err != nil {
+				e.d.Logf("could not mark step %s of deployment %s running: %v", id.key, id.dep, err)
+			}
+		}
+		if err := e.steps.Append(ctx, id.dep, id.key, l.Lines); err != nil {
+			e.d.Logf("could not keep %d lines of step %s of deployment %s: %v", len(l.Lines), id.key, id.dep, err)
 		}
 	case proto.TypeActual:
 		var a proto.Actual
@@ -1026,3 +1053,41 @@ func (e *Engine) ClearBuildCache(ctx context.Context, serverID uuid.UUID) (int64
 // clearCacheTimeout is how long a helper may take to clear its build cache,
 // most of it waiting for the builds that were running to finish.
 const clearCacheTimeout = time.Hour
+
+// BuildImage has a server's helper build one image for deployment dep, with
+// the build's output kept in its step (b.StepKey), and returns the image's
+// ID.
+// The step waits while the build waits for a slot on the server, and runs
+// once the helper says the build started.
+func (e *Engine) BuildImage(ctx context.Context, server, dep uuid.UUID, b proto.BuildJob, timeout time.Duration) (string, error) {
+	key := b.StepKey
+	if err := e.steps.Begin(ctx, dep, key); err != nil {
+		return "", err
+	}
+	id := uuid.NewString()
+	e.mu.Lock()
+	e.builds[id] = stepID{dep, key}
+	e.mu.Unlock()
+	defer func() {
+		e.mu.Lock()
+		delete(e.builds, id)
+		e.mu.Unlock()
+	}()
+	res, err := e.job(ctx, server, proto.Job{ID: id, Kind: proto.JobBuild, Build: &b, Timeout: timeout})
+	after := context.WithoutCancel(ctx)
+	switch {
+	case err != nil && ctx.Err() != nil:
+		_ = e.steps.Finish(after, dep, key, StepCancelled, "")
+		return "", err
+	case err != nil:
+		_ = e.steps.Finish(after, dep, key, StepFailed, "The server could not be asked to build: "+err.Error())
+		return "", err
+	case !res.OK:
+		_ = e.steps.Finish(after, dep, key, StepFailed, res.Message)
+		return "", errors.New(res.Message) // the helper's own sentence
+	}
+	if err := e.steps.Finish(after, dep, key, StepSucceeded, ""); err != nil {
+		return "", err
+	}
+	return res.Digest, nil
+}
