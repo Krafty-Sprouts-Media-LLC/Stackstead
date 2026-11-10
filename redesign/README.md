@@ -483,6 +483,71 @@ Drawn but not built yet:
 
 One correction to sample data: the demo's clock is 22:41 on every page of `v3/`, so the running deployment began at 22:39 (attempt 2's pipeline page said 14:02).
 
+## What the references do for a service's health check, and its resources and scaling
+
+Compared on 2026-11-10, before anything was proposed or drawn. I read Dokploy's and Coolify's code. Two studies read every other reference: Zeabur, temps, Openship, HivePaaS, ZaneOps, Peon, devpush and Stormkit in code; CapRover's server (its dashboard is not in the folder); Dokku and Kamal from their documents, being command-line tools; and a pass over the other ten folders. I checked twenty-three of the studies' quoted lines in the code. The second study also re-checked the earlier resources study (issue #190) and corrected four of its claims. Stackstead's own guide and what the redesign already says about limits were looked at again.
+
+### Health check
+
+| Product | Kinds, and what happens with nothing set | The form | A check that fails during a deploy | A check that fails later | What is shown |
+|---|---|---|---|---|---|
+| Dokploy | A command only, under Advanced, Cluster Settings, in a dialog of ten forms. Nothing set: no check | "Test Commands", then Interval, Timeout and Start Period typed **in nanoseconds**, and Retries | Docker's own handling | Docker's own | Nothing |
+| Coolify | An HTTP request or a command. The Dockerfile's own check is used until you replace it, and it says so | Method, scheme, host, port, path, expected code, expected text; interval, timeout, retries, start period in seconds | Enabling warns: "If the healthcheck fails, your application will become inaccessible." | A restart limit stops the app and tells you | Not on this screen |
+| Zeabur | HTTP, a port, a command. **Three checks named by what they do:** "Traffic check", "Restart check", "Startup check" | Per check: kind, path, port, command, "Every (s)", "Failures". A button "HTTP on 8080" fills it in | The new copy gets no visitors until it passes; "Rollout stuck" | The restart check restarts it; "Keeps crashing", "Stopped retrying" | "2 of 3 replicas ready"; the failure count and what the check printed. **Warns when there is no check: "Running only means the container started."** |
+| temps | Automatic, HTTP, a port, "stays running", a command. Automatic is a GET on `/` when there is a port | Path, timeout, interval, "Startup timeout"; the command typed as a JSON list | The old copy keeps serving; the deployment fails after 5 minutes | **Nothing by design:** "No probe failure triggers automatic restart, rollback or reschedule". It marks and alerts | Healthy, unhealthy, unknown per copy, with history for 7 days |
+| Openship | Off by default: "the deploy finishes as soon as your app is running". On: a port or a path, and a watch for restart loops | Two switches and "If a check fails": keep it live and flag it, or "Fail the deploy and keep the previous version serving" | Your choice of the two | A sweep raises "Failing health checks" and "Crash looping" | Healthy, Unhealthy, Crash loop, Down, Unknown |
+| HivePaaS | The image's own, none, or a command; and separate scheduled checks of any address | Docker's fields; the scheduled check has expected code and body | Not found | Restart policy fields. The scheduled check tells you "when the result changes" and "a check that stays healthy sends nothing" | success or failure |
+| ZaneOps | A path or a command. Nothing set: running counts as healthy | Type, value, port, timeout, interval | Retried every 5 s; the previous deployment comes back on failure | Marked Healthy, Unhealthy or Restarting | Ten states. The reason is stored, not shown |
+| Peon | An HTTP check, off by default | Eleven fields in Docker's words | With "Rolling update" on: "removing new container, keeping the previous one" | Docker marks it | Seven states |
+| devpush | A path through the proxy, default `/` | One field: "Health check path" | In place: "zero downtime is not guaranteed" | Nothing | "Running" (no check) is a different badge from "Healthy" |
+| Dokku, Kamal (commands) | Dokku: path, command or "up for 10 s", typed startup, readiness or liveness. Kamal: GET `/up` | A file; Dokku has `checks:run` to **run a check now** | No visitors until it passes | Dokku: restart up to 10 times. Kamal stops checking once it is up | Lines in the terminal |
+| Stormkit, CapRover, seelf, the rest | None for a running app. Stormkit runs commands after a deploy; flynn, deis, Convox and Reguant have a simple check | | | | |
+| Stackstead today | One choice of five: a path answers, a port accepts, a command exits with 0, the image's own check, or "stays up for 10 seconds", which is the start and is marked **Weak** | The choice, its path and port, and "Wait at most" (5 minutes) | Visitors switch only after it passes; a failure leaves the current version. One message already finds the cause: "It listens on 8000: set the port to 8000." | Not said in the guide | Weak is marked. No last result |
+
+### Resources and scaling
+
+| Product | The fields | Does it know the server | Copies | Scaling by itself | When a limit is hit |
+|---|---|---|---|---|---|
+| Dokploy | Memory limit and reservation **in bytes**, CPU limit and reservation; "remember to click Redeploy" | No | "Replicas", for a cluster | None | Nothing |
+| Coolify | Seven: CPU limit, CPU set, CPU weight, memory reservation, memory limit, swap limit, swappiness, in Docker's units | No | On a cluster only | None | A restart limit |
+| Zeabur | Reserved and maximum, for CPU and memory, with one sentence that explains both. Size presets only when creating | "Largest node: 4 cores, 8 GB" under the fields, not checked there. **The review says "Not enough room"** and what happens next | 0 to 1,000; the review says "3 → 5 replicas", "stays up" or "down briefly" | Add-ons for the cluster, no form | **Said in words:** "ran out of memory and was stopped", "Held at its CPU limit (throttled): slower, but not restarted", with what to do |
+| HivePaaS | A long expert form: reservation, limit, PIDs, swap, swappiness and more | Not beside the fields. Home says "Memory limits exceed node memory on" a node | A number, on a cluster | **The only real rules:** least and most copies, by requests in flight or CPU, a delay, "Test It", and "Latest Scalings" with a Why column | Counts out-of-memory stops |
+| temps | CPU and memory, request and limit. One memory box has four meanings (default, uncapped, empty, 0) | No | A number, at least 1 | Sleep when idle: "currently sleeping. It will wake on the next request." | "Last termination was an OOM kill", with an "Edit limits" button beside it |
+| Openship | **Cards by size:** Full capacity (the start), Micro, Low, Medium, High, Extra large, Custom | **Yes:** "Machine: 4 vCPU · 8 GB"; a card too big is marked "Exceeds this machine", and the server refuses it | Workers 1 to 100 on one server; a scheduler is always single | "Auto Sleep" or "Always On" | An out-of-memory stop becomes an incident; it warns that the exit code alone "does not prove" it |
+| ZaneOps | CPU and memory, a box and **a slider that ends at the server's size** | The slider's end | Always one; a manual sleep | None | Nothing found |
+| Peon | CPU and memory as free text | No | None | None | Nothing |
+| devpush, Stormkit, seelf | None per service | | | Stormkit stops an idle process after 10 minutes | |
+| CapRover, Dokku, Kamal, flynn, deis, Convox | A count of copies and limits by command or file. CapRover allows one copy only when the app keeps data | No | By command | Dokku and Convox on a cluster, in a file | Nothing |
+| Stackstead today | CPU limit in cores and a memory limit; no start values | No (issue #189) | Up to 20 on one server, with no downtime; "One copy at a time" for apps that must never run twice | None | The app is restarted over its memory limit. Only builds report it |
+
+What this shows:
+
+- **Health checks are mostly Docker's own form with Docker's own words.** Only Zeabur names a check by what it does. Dokploy asks for times in nanoseconds.
+- **Nobody lets you try a check before saving,** and almost nobody shows the last result. Dokku's command to run a check now is the nearest.
+- **After a deploy almost nobody acts on a failing check.** temps says outright that it never does. A service that keeps restarting is its own state in only three.
+- **Nobody shows the use, or what the server has left, beside the limit.** Use is on another tab everywhere.
+- **Nobody suggests a size from what the service really used,** and nobody has a button that raises a limit after it was hit.
+- **Only Openship refuses a size the machine does not have;** nobody counts what the other services already hold.
+- **Real rules for scaling exist only in HivePaaS,** which runs on a cluster. On one server more copies share the same machine, so the rule that matters is whether they fit.
+
+What each reference adds to the proposal:
+
+- **Zeabur:** checks named by what they do; a sentence built from your values before saving ("A replica gets no traffic until GET / on port 8080 succeeds"); the warning when there is no real check; one sentence for limit and reservation; "Not enough room" in the review; CPU held back said differently from a memory stop.
+- **Openship:** sizes as cards with "Exceeds this machine"; "Fail the deploy and keep the previous version serving" as a plain choice; a scheduler that is always single; the caution that an exit code alone does not prove memory.
+- **temps:** an honest "unknown"; a history of results; "Edit limits" beside the out-of-memory notice; the sleeping notice.
+- **Coolify:** showing the image's own check and saying when yours replaces it; expected text in the reply; a stop after too many restarts.
+- **ZaneOps:** a control that cannot go past the server's size.
+- **HivePaaS:** if scaling by itself ever comes: least and most in plain bounds and a list of scalings with why.
+- **Dokku:** running a check now.
+- **devpush:** "Running" and "Healthy" as different words.
+- **Left out on purpose:** times in nanoseconds or as Docker's four timing boxes; CPU set, CPU weight, swappiness, PIDs; a request and a limit for everything; HivePaaS's rules for scaling, which need a cluster.
+
+The proposal sent to the owner, three pages in `v3/`:
+
+1. **A service's Health check.** Two questions in plain words: when is a new version ready, and what if it stops answering later. The kinds as a choice, filled in from what was read (the port, the image's own check). "Test now" with the answer, how long it took and what came back. One sentence, built from your values, that says what will happen. Beside it: each part's state now, the last results as a strip, and restarts.
+2. **A service's Resources & scaling.** Sizes as cards, with a suggestion from what it really used in the last week. For CPU and for memory, one line each: what it uses now, its limit, and what edge-01 has left. What happens at each limit, in one sentence. Copies per part, with the scheduler held at one and why. A fit check that counts the other services and room for builds.
+3. **What both say when something is wrong:** a test that fails, each with its cause; a weak check; a service that keeps restarting; a size that does not fit; and after it was stopped for memory, the sentence with a button that raises the limit.
+
 ## The frame attempt 2 proposes
 
 1. **A left sidebar holds the platform.** The workspace switcher, search and one strong New button at the top; then Home and Activity; Projects, Deployments and Templates; Servers, Domains and Backups; Alerts, Metrics, Logs and Uptime; Approvals & AI. Settings and the account sit at the bottom. Links carry their state: 1 deploying, 6 alerts, 3 approvals.
