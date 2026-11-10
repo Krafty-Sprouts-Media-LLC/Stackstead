@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Add SMS booking reminders · booking-api · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="page-top">
+		<a class="link" href="service-deployments.html"><svg class="icon"><use href="#i-arrow-left"/></svg>All deployments of booking-api</a>
+		<div class="demo-switch">Demo: show this deployment as
+			<div class="seg" id="scenes" aria-label="The state to show">
+				<button data-s="building">Building</button>
+				<button data-s="checks">Waiting for checks</button>
+				<button data-s="failed">Failed</button>
+				<button data-s="live">Live</button>
+			</div>
+		</div>
+	</div>
+
+	<div class="title-row">
+		<span class="kind-tile" title="Deployment"><svg class="icon"><use href="#i-rocket"/></svg></span>
+		<div>
+			<div class="title-line">
+				<h1>Add SMS booking reminders</h1>
+				<span id="pill"></span>
+			</div>
+			<p class="verdict" id="verdict"></p>
+		</div>
+		<div class="title-actions" id="actions"></div>
+	</div>
+
+	<div class="stack" id="stack">
+		<section class="panel facts" id="facts" aria-label="About this deployment" style="grid-template-columns:0.95fr 1.25fr 0.8fr 1.2fr 0.65fr 1.9fr"></section>
+
+		<div class="cols" style="grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)">
+			<section class="panel" aria-labelledby="steps">
+				<div class="panel-head">
+					<h2 class="panel-title" id="steps">Steps</h2>
+					<button class="hint" title="Every step has its own log. Pick a step to read it on the right."><svg class="icon"><use href="#i-info"/></svg></button>
+					<span class="panel-note" id="total"></span>
+				</div>
+				<div class="tline" id="tline"></div>
+				<div class="tl-key">
+					<span><i class="tbar wait"></i>Waiting, for a build slot or for checks</span>
+					<span><i class="tbar run"></i>Running</span>
+					<span><i class="tbar done"></i>Done</span>
+					<span><i class="tbar fail"></i>Failed</span>
+					<span id="now-key"><i class="now-key"></i>Now</span>
+				</div>
+			</section>
+
+			<section class="panel" id="logp" aria-label="The log of the chosen step"></section>
+		</div>
+	</div>
+
+	<p class="foot">Logs are kept with the deployment, so they are still here after a reload or a restart. Secret values are masked. Demo: sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'projects',
+	thing: 'service',
+	section: 'deployments',
+	crumbs: ['Customer Portal', 'production', 'booking-api'],
+}
+
+// One deployment, drawn from data. Each step: id, name, note, parent.
+const ROWS = [
+	['queued', 'Queued', 'waiting its turn'],
+	['clone', 'Fetch the code', '8c41f0e from GitHub'],
+	['build', 'Build the image', 'its Dockerfile, on edge-01'],
+	['checks', 'GitHub checks', 'must pass to go live'],
+	['c-lint', 'lint', 'GitHub Actions', 'checks'],
+	['c-tests', 'tests', 'GitHub Actions', 'checks'],
+	['snapshot', 'Snapshot', 'orders-db, 212 MB'],
+	['release', 'Release step', 'php artisan migrate --force'],
+	['start', 'Start and check', 'next to the old copy'],
+	['s-web', 'web', '1 copy, /api/health', 'start'],
+	['s-worker', 'queue worker', '1 copy', 'start'],
+	['s-sched', 'scheduler', 'one at a time', 'start'],
+	['switch', 'Switch', 'visitors move over'],
+	['stop', 'Stop the old copy', 'once its requests end'],
+]
+const BY = Object.fromEntries(ROWS.map((r) => [r[0], r]))
+
+// For each step: seconds after the push it began, seconds it waited, seconds it ran, its state.
+// States: ok, run, wait, err, idle (not begun), skip (never ran because an earlier step failed).
+const DONE = {
+	queued: [0, 0, 2, 'ok'],
+	clone: [2, 0, 3, 'ok'],
+	build: [5, 0, 112, 'ok'],
+	checks: [5, 133, 0, 'ok'],
+	'c-lint': [5, 0, 38, 'ok'],
+	'c-tests': [5, 0, 133, 'ok'],
+	snapshot: [138, 0, 8, 'ok'],
+	release: [146, 0, 6, 'ok'],
+	start: [152, 0, 22, 'ok'],
+	's-web': [152, 0, 22, 'ok'],
+	's-worker': [152, 0, 8, 'ok'],
+	's-sched': [152, 0, 6, 'ok'],
+	switch: [174, 0, 2, 'ok'],
+	stop: [176, 0, 6, 'ok'],
+}
+const LATER = ['snapshot', 'release', 'start', 's-web', 's-worker', 's-sched', 'switch', 'stop']
+const all = (ids, state) => Object.fromEntries(ids.map((id) => [id, [0, 0, 0, state]]))
+
+const SCENES = {
+	building: {
+		now: 95,
+		pill: ['run', 'Building'],
+		step: 3,
+		verdict: 'Step 3 of 9. The image is building on edge-01 while GitHub runs the tests. Visitors stay on the current version until the switch.',
+		pick: 'build',
+		notes: { build: 'usually 1m 50s', checks: '1 of 2 passed' },
+		st: {
+			...DONE,
+			build: [5, 0, 90, 'run'],
+			checks: [5, 90, 0, 'wait'],
+			'c-tests': [5, 0, 90, 'run'],
+			...all(LATER, 'idle'),
+		},
+	},
+	checks: {
+		now: 128,
+		pill: ['run', 'Waiting for checks'],
+		step: 4,
+		verdict: 'Step 4 of 9. Built, and waiting for the tests on GitHub. It goes live only if they pass.',
+		pick: 'c-tests',
+		notes: { checks: '1 of 2 passed' },
+		st: {
+			...DONE,
+			checks: [5, 123, 0, 'wait'],
+			'c-tests': [5, 0, 123, 'run'],
+			...all(LATER, 'idle'),
+		},
+	},
+	failed: {
+		now: null,
+		took: 152,
+		pill: ['err', 'Failed at the release step'],
+		verdict: 'Stopped at step 6 of 9. Nothing was switched, so visitors never left the version that was running.',
+		pick: 'release',
+		notes: {},
+		st: {
+			...DONE,
+			release: [146, 0, 6, 'err'],
+			...all(LATER.slice(2), 'skip'),
+		},
+	},
+	live: {
+		now: null,
+		took: 182,
+		pill: ['ok', 'Live'],
+		verdict: 'All 9 steps passed. Visitors moved to this version at 14:05 with nothing offline.',
+		pick: 'release',
+		notes: {},
+		st: DONE,
+	},
+}
+
+// Log lines: [kind, text, seconds after the push]. Kinds: dim, ok, warn, err, or none.
+const LOGS = {
+	queued: [
+		['dim', 'Queued: a push to main by Adaeze Nwosu (8c41f0e)', 0],
+		['', 'edge-01 has a free build slot. Starting.', 2],
+	],
+	clone: [
+		['', 'Fetching 8c41f0e from github.com/harbourpine/booking-api (1 commit, shallow)', 2],
+		['', 'Changed since the live version: 9 files under app/Notifications, routes/, database/migrations/', 4],
+		['', 'app/** and routes/** are in the watch paths, so this push deploys', 4],
+		['ok', 'Fetched in 3 s', 5],
+	],
+	build: [
+		['', '#1 [internal] load build definition from Dockerfile', 5],
+		['dim', '#5 [base 1/4] FROM php:8.4-fpm-alpine (cached)', 6],
+		['dim', '#8 [deps 2/4] RUN composer install --no-dev (cached)', 9],
+		['', '#11 [app 3/4] COPY . /app', 31],
+		['', '#12 [app 4/4] RUN php artisan optimize', 58],
+		['warn', '#12 WARN: route cache skipped for closures in routes/api.php', 74],
+		['ok', '#14 exporting layers, done in 1 m 52 s (9 of 14 steps from cache)', 117],
+	],
+	checks: [
+		['', 'Waiting for the checks of 8c41f0e on GitHub: lint, tests', 5],
+		['dim', 'The image builds meanwhile. It goes live only when every check passes.', 5],
+		['ok', 'lint passed in 38 s', 43],
+		['ok', 'tests passed in 2 m 13 s', 138],
+		['ok', 'Every check passed. Going on.', 138],
+	],
+	'c-lint': [
+		['', 'GitHub check "lint" (GitHub Actions) on 8c41f0e', 5],
+		['ok', 'passed in 38 s', 43],
+		['dim', 'Open it on GitHub for its own log.', 43],
+	],
+	'c-tests': [
+		['', 'GitHub check "tests" (GitHub Actions) on 8c41f0e', 5],
+		['ok', 'passed in 2 m 13 s', 138],
+		['dim', 'Open it on GitHub for its own log.', 138],
+	],
+	snapshot: [
+		['', 'orders-db is 212 MB. Taking a snapshot before the release step.', 138],
+		['', 'pg_dump (custom format) to /var/lib/stackstead/snapshots/orders-db/8c41f0e.dump', 139],
+		['ok', 'Snapshot done in 8 s: 38 MB, checksum recorded. The last 3 are kept.', 146],
+	],
+	release: [
+		['', 'Running the release step in a one-off copy of booking-api: php artisan migrate --force', 146],
+		['', 'Migrating: 2026_11_10_add_sms_reminders', 148],
+		['ok', 'Migrated: 2026_11_10_add_sms_reminders (41 ms)', 151],
+		['ok', 'Release step done in 6 s', 152],
+	],
+	start: [
+		['', 'Starting the new copies next to the old ones', 152],
+		['ok', 'All 3 new copies are healthy in 22 s', 174],
+	],
+	's-web': [
+		['', 'Started booking-api 1', 153],
+		['', 'GET /api/health answered 200 in 180 ms', 174],
+		['ok', 'Healthy', 174],
+	],
+	's-worker': [
+		['', 'Started the queue worker', 153],
+		['ok', 'Running (no health check: it stays up)', 160],
+	],
+	's-sched': [
+		['', 'One at a time: the old scheduler stops first', 152],
+		['ok', 'Started the scheduler', 158],
+	],
+	switch: [
+		['', 'Sending visitors to the new copy', 174],
+		['ok', 'api.portal.example.com now answers from 8c41f0e', 176],
+	],
+	stop: [
+		['', 'The old copy finishes its requests (up to 30 s), then stops', 176],
+		['ok', 'Stopped the old copy. Deployed 8c41f0e.', 182],
+	],
+}
+const RELEASE_FAILED = [
+	['', 'Running the release step in a one-off copy of booking-api: php artisan migrate --force', 146],
+	['', 'Migrating: 2026_11_10_add_sms_reminders', 148],
+	['err cause', 'SQLSTATE[42701]: Duplicate column: 7 ERROR: column "reminder_sent_at" of relation "bookings" already exists', 151],
+	['err', 'The release step ended with exit code 1.', 152],
+	['dim', 'Nothing was switched. The current version keeps running.', 152],
+]
+
+const asked = new URLSearchParams(location.search).get('state')
+const scene = SCENES[asked] ? asked : 'building'
+const sc = SCENES[scene]
+const st = sc.st
+const SPAN = 240 // seconds across the time line
+let sel = sc.pick
+let search = ''
+
+const $ = (id) => document.getElementById(id)
+const use = (name, cls = '') => `<svg class="icon ${cls}"><use href="#i-${name}"/></svg>`
+const fmt = (s) => (s >= 60 ? `${Math.floor(s / 60)}m ${String(Math.round(s % 60)).padStart(2, '0')}s` : `${Math.round(s)}s`)
+const pct = (s) => `${(s / SPAN) * 100}%`
+const esc = (x) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+const clock = (s) => `14:0${2 + Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+const mark = (state) =>
+	({
+		ok: use('circle-check', 'ok'),
+		run: use('loader-circle', 'spin run'),
+		wait: use('clock', 'idle'),
+		err: use('circle-x', 'err'),
+		idle: use('circle-dashed', 'idle'),
+		skip: use('circle-dashed', 'idle'),
+	})[state]
+
+function head() {
+	$('pill').outerHTML = `<span class="state ${sc.pill[0]} pill" id="pill">${sc.pill[1]}</span>`
+	const pips = sc.step
+		? `<span class="pips" title="Step ${sc.step} of 9">${Array.from({ length: 9 }, (_, i) => `<i class="${i < sc.step - 1 ? 'done' : i === sc.step - 1 ? 'now' : ''}"></i>`).join('')}</span>`
+		: ''
+	$('verdict').innerHTML = pips + sc.verdict
+	$('actions').innerHTML = {
+		building: '<button class="btn" title="Stops the build. Nothing was switched, so the current version keeps running.">Cancel</button>',
+		checks:
+			'<button class="btn" title="The built image is kept for 24 hours.">Cancel</button><button class="btn" title="For owners and admins. It is recorded in Activity.">Go live without waiting</button>',
+		failed: `<button class="btn">${use('sparkles', 'ai')}Investigate with AI</button>`,
+		live: `<button class="btn">${use('rotate-cw')}Redeploy</button><a class="btn" href="rollback.html">${use('undo-2')}Go back to the version before</a>`,
+	}[scene]
+
+	const running = sc.now != null
+	const facts = [
+		['Commit', '<a class="mono" href="#">8c41f0e</a> <small>on main</small>'],
+		['Started by', 'A push <small>by Adaeze Nwosu</small>'],
+		['Started', '<span class="num">Today 14:02</span>'],
+		running
+			? ['So far', `<span class="num" data-elapsed="${sc.now}">${fmt(sc.now)}</span> <small>usually 2m 40s</small>`]
+			: scene === 'live'
+				? ['Took', '<span class="num">3m 02s</span> <small>2m 13s for checks</small>']
+				: ['Took', '<span class="num">2m 32s</span> <small>until it stopped</small>'],
+		['Built on', 'edge-01'],
+		scene === 'live'
+			? ['Visitors get', '<span class="state ok">This version</span> <small>since 14:05</small>']
+			: ['Visitors get', `Cache availability lookups <small>${scene === 'failed' ? 'nothing changed' : 'until the switch'}</small>`],
+	]
+	$('facts').innerHTML = facts.map(([k, v]) => `<div class="fact"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('')
+
+	if (scene === 'failed') {
+		$('stack').insertAdjacentHTML(
+			'afterbegin',
+			`<section class="panel" aria-label="Why it failed">
+				<article class="issue">
+					<span class="issue-mark err">${use('octagon-alert')}</span>
+					<div>
+						<h3>The release step failed: the column it adds is already there</h3>
+						<p>The migration adds <span class="mono">reminder_sent_at</span> to <span class="mono">bookings</span>, but that column exists, probably added by hand or by an earlier try. Make the migration skip the column when it exists and push again, or remove the column and retry.</p>
+						<code class="tech">SQLSTATE[42701] duplicate column "reminder_sent_at" of relation "bookings" · exit code 1 after 6 s</code>
+					</div>
+					<div class="issue-side">
+						<span class="issue-meta">A snapshot of orders-db was taken at 14:04, just before</span>
+						<div class="issue-actions">
+							<button class="btn btn-primary" title="Runs again from the release step with the image already built. Nothing is rebuilt.">Retry from the release step</button>
+							<button class="btn" title="Puts orders-db back as it was at 14:04. You check a test copy first.">Restore the snapshot</button>
+						</div>
+					</div>
+				</article>
+			</section>`,
+		)
+	}
+	for (const b of document.querySelectorAll('#scenes button')) {
+		b.setAttribute('aria-pressed', String(b.dataset.s === scene))
+		b.addEventListener('click', () => {
+			location.search = `?state=${b.dataset.s}`
+		})
+	}
+	const title = { building: 'Building', checks: 'Waiting for checks', failed: 'Failed', live: 'Live' }[scene]
+	document.title = `${title} · Add SMS booking reminders · Stackstead`
+}
+
+function timeline() {
+	const ticks = [
+		[0, '0'],
+		[60, '1m'],
+		[120, '2m'],
+		[180, '3m'],
+	]
+	const now = sc.now
+	const scale =
+		ticks
+			.filter(([t]) => now == null || Math.abs(t - now) > 30)
+			.map(([t, label]) => `<span style="left:${pct(t)}">${label}</span>`)
+			.join('') + (now != null ? `<span class="now-label" style="left:${pct(now)}">now</span>` : '')
+	let rows = ''
+	for (const [id, name, note, parent] of ROWS) {
+		const [start, wait, run, state] = st[id]
+		// A parent's parts are listed once it has begun.
+		if (parent && (st[parent][3] === 'idle' || st[parent][3] === 'skip')) continue
+		const live = state === 'run' || state === 'wait'
+		const later = state === 'idle' || state === 'skip'
+		const bars = later
+			? ''
+			: (wait ? `<i class="tbar wait" style="left:${pct(start)};width:${pct(wait)}" title="Waited ${fmt(wait)}"></i>` : '') +
+				(run ? `<i class="tbar ${state === 'err' ? 'fail' : state === 'run' ? 'run' : 'done'}" style="left:${pct(start + wait)};width:${pct(run)}" title="Ran ${fmt(run)}"></i>` : '')
+		const took = state === 'idle' ? '' : state === 'skip' ? 'skipped' : live ? `<span data-elapsed="${wait + run}">${fmt(wait + run)}</span>` : fmt(wait + run)
+		rows += `<button class="trow ${parent ? 'child' : ''} ${later ? 'later' : ''}" data-id="${id}" aria-pressed="${sel === id}">
+			<span class="name">${mark(state)}<b>${name}</b><small>${sc.notes[id] || note}</small></span>
+			<span class="took">${took}</span>
+			<span class="track">${bars}${now != null ? `<i class="now-line" style="left:${pct(now)}"></i>` : ''}</span>
+		</button>`
+	}
+	$('tline').innerHTML = `<div class="tl-cols"><span>Step</span><span class="right">Took</span><div class="tl-scale">${scale}</div></div><div>${rows}</div>`
+	$('total').textContent = now != null ? 'Pick a step to read its log' : `${fmt(sc.took)} in all`
+	if (now == null) $('now-key').remove()
+	$('tline').addEventListener('click', (e) => {
+		const row = e.target.closest('.trow')
+		if (!row) return
+		sel = row.dataset.id
+		search = ''
+		for (const r of document.querySelectorAll('.trow')) r.setAttribute('aria-pressed', String(r === row))
+		logPanel()
+	})
+}
+
+function linesFor(id, state) {
+	if (id === 'release' && state === 'err') return RELEASE_FAILED
+	const lines = LOGS[id]
+	if (sc.now == null) return lines
+	// While it runs, only the lines written so far.
+	const seen = lines.filter((l) => l[2] <= sc.now)
+	if (id === 'c-tests') return [seen[0], ['warn', 'running', 5], ['dim', 'Open it on GitHub for its own log.', 5]]
+	return seen
+}
+
+function logLines() {
+	const [, , , state] = st[sel]
+	const needle = search.trim().toLowerCase()
+	$('lines').innerHTML = linesFor(sel, state)
+		.map(([kind, text, at]) => {
+			let t = esc(text)
+			if (needle) t = t.replace(new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), (m) => `<mark>${m}</mark>`)
+			const cause = kind.includes('cause')
+			return `<div class="${cause ? 'cause' : ''}"><span class="t">${clock(at)}</span><span class="${kind.replace(' cause', '')}">${t}</span></div>`
+		})
+		.join('')
+}
+
+function logPanel() {
+	const [id, name, , parent] = BY[sel]
+	const [start, wait, run, state] = st[sel]
+	const title = parent ? `${BY[parent][1]}: ${name}` : name
+	const live = state === 'run' || state === 'wait'
+	const later = state === 'idle' || state === 'skip'
+	const head = `<div class="panel-head">${mark(state)}<h2 class="panel-title">${title}</h2>${live ? '<span class="state run live">Following</span>' : ''}</div>`
+	if (later) {
+		$('logp').innerHTML = `${head}<div class="log-empty">${state === 'skip' ? 'Skipped, because an earlier step failed.' : 'This step has not started yet.'}</div>`
+		return
+	}
+	const foot =
+		`<span>Started <b>${fmt(start)}</b> after the push</span>` +
+		(wait ? `<span>${state === 'wait' ? 'Waiting for' : 'Waited'} <b>${fmt(wait)}</b></span>` : '') +
+		(run ? `<span>${state === 'run' ? 'Running for' : 'Took'} <b>${fmt(run)}</b></span>` : '') +
+		(state === 'err' ? '<span>The marked line is why it failed</span>' : '') +
+		(id.startsWith('c-') ? '<a class="link" href="#">Open on GitHub</a>' : '')
+	$('logp').innerHTML = `${head}
+		<div class="log-tools">
+			<label class="search-box">${use('search')}<input id="q" type="search" placeholder="Search this log" aria-label="Search this log"></label>
+			<button class="btn btn-sm btn-ghost" title="This step's log, with secret values removed">${use('download')}Download</button>
+			<button class="btn btn-sm btn-ghost" title="Every step's log in one file, with secret values removed">Whole log</button>
+		</div>
+		<div class="log steplog" id="lines" role="log" aria-label="${title}"></div>
+		<div class="log-foot">${foot}</div>`
+	logLines()
+	$('q').addEventListener('input', (e) => {
+		search = e.target.value
+		logLines()
+	})
+}
+
+head()
+timeline()
+logPanel()
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>

@@ -14,7 +14,7 @@ The new Stackstead UI/UX: one design that every area of the platform builds on. 
 | Attempt | Files | What it tries | Owner's verdict |
 |---|---|---|---|
 | 1 | `v1/service.html` | The service page (booking-api). Everything demo v4's service page shows, in a fixed frame with far fewer sentences. The platform's areas sit across the top. | The page was approved as a direction ("Yes, do the rest"). The owner then questioned the top menu and the Databases link, and asked for a sidebar version (2026-11-10). |
-| 2 | `v2/sidebar.html`, `v2/index.html` (Home), `v2/projects.html`, `v2/project.html`, `v2/new-service.html`, `v2/service.html`, `v2/servers.html`, `v2/server.html`, `v2/add-server.html`, `v2/backups.html`, `v2/service-backups.html`, `v2/restore.html`, `v2/service-variables.html`, `v2/service-source.html`, `v2/staged.html` | The same service page with a left sidebar, as the full-range references have. The menu holds demo v4's links without Databases. Inside a service it folds to its icons and the service's sections take its place. Also live: charts you can point at, a time range that redraws them, log lines that arrive, a light and dark switch. | Waiting (2026-11-10). |
+| 2 | `v2/sidebar.html`, `v2/index.html` (Home), `v2/projects.html`, `v2/project.html`, `v2/new-service.html`, `v2/service.html`, `v2/servers.html`, `v2/server.html`, `v2/add-server.html`, `v2/backups.html`, `v2/service-backups.html`, `v2/restore.html`, `v2/service-variables.html`, `v2/service-source.html`, `v2/staged.html`, `v2/service-deployments.html`, `v2/deployment.html`, `v2/rollback.html` | The same service page with a left sidebar, as the full-range references have. The menu holds demo v4's links without Databases. Inside a service it folds to its icons and the service's sections take its place. Also live: charts you can point at, a time range that redraws them, log lines that arrive, a light and dark switch. | Waiting (2026-11-10). |
 
 Pictures of each attempt are in `shots/`, taken at 1440 wide. `compare-v1.html` shows demo v4's service page beside attempt 1, and `compare-v2.html` shows attempt 1 beside attempt 2.
 
@@ -232,6 +232,30 @@ What this shows:
 - **Every reference shows one raw log.** None splits a deployment into named steps with their own logs, shows waiting apart from running, or retries from the step that failed. Stackstead's Phase 3 page already does all three.
 - **Ideas worth taking:** Coolify's log tools (find, follow, timestamps, copy and download with secrets hidden); devpush's one sentence in a red banner saying what failed; Zeabur's "2 of 3 copies ready" while new copies start.
 - **So this piece is the approved pipeline page in the new frame,** plus the list and rolling back, which have no drawn form in the new design yet.
+
+The wider study came back cut short. It read ZaneOps, Peon, temps and devpush in code, and Openship in part; the other references were not reached. What it adds:
+
+- **Only temps shows named steps with a log each.** The other four show one raw log, most often fetched again every 2 seconds.
+- **Only temps says why a deployment failed in plain words,** with a way to fix it and a button to the right setting. Nobody marks the log line that caused the failure.
+- **"Rollback" means three things.** Peon and devpush build the old commit again. temps and Openship start the image they kept and build only when it is gone. ZaneOps deploys an old deployment again. Only Openship says which, before you confirm, and it says the data is left alone.
+- **Dokploy's rollbacks are off until you switch them on and choose a registry;** its confirmation asks only "Are you sure?". Coolify lists the images it kept by commit code and starts at once. Both were read in their code.
+- **A second push splits them.** ZaneOps and Peon queue it. temps and devpush let the newest win and stop the older one.
+- **Nobody lists the pushes that did not deploy.** Stackstead's trigger log already does.
+
+The owner agreed to the proposal ("Yes, draw them", 2026-11-10), and asked whether the pipeline page was the approved `demo/pipeline-v2.html` or something else. It is that page, moved into the new frame. Three pieces are drawn:
+
+- `v2/service-deployments.html`: a service's Deployments section. What is live now and since when; the deployment that is running, with its nine steps; every deployment with its state and one reason, the change, what started it, when and how long, with "Go back to this" on the versions that ran; then every request to deploy and what happened to it, with why.
+- `v2/deployment.html`: the pipeline page for one deployment, in four states (Building, Waiting for checks, Failed, Live; the switch at the top right, or `?state=`). The state and one sentence, six facts, then the steps on a time line beside the chosen step's log, which can be searched and downloaded. Waiting is drawn hatched and grey, apart from running. When it fails, the cause and the fix come first in plain words with "Retry from the release step" and "Restore the snapshot", and the log line that caused it is marked.
+- `v2/rollback.html`: going back to an earlier version, its steps side by side: choose the version by what it changed; see what comes back and what does not, with what the database went through since and the choice to restore the snapshot too; confirm, with a note for the team. And what is asked when the image is no longer on the server: copy the exact image from another server, or build it again, marked as a rebuild.
+
+What changed from the approved page, and what is not drawn:
+
+- **The banners became the sentence under the title.** Only a failure gets its own block, as the page order says.
+- **Waiting is grey, not amber.** In this design amber means something needs attention, and waiting for GitHub's tests does not.
+- **GitHub checks is drawn as waiting,** with each check under it running or done. The approved page drew it as running.
+- **One service is shown, not a group of four,** so parent steps do not fold. Folding stays for groups.
+- **Not drawn:** the notice that a newer push will replace this deployment; a failed deployment that a later one has already overtaken, where "Retry" would be wrong and "Deploy this commit again" takes its place; the pipeline page of a roll-back itself.
+- **Drawn but not built yet:** "usually 2m 40s" beside the running time; "with no alerts" on a version you can go back to; the note for the team; the count of release steps run since a version; the marked log line; the plain-words cause of a failure.
 
 ## The frame attempt 2 proposes
 

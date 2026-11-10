@@ -41,7 +41,7 @@
 				{
 					items: [
 						['overview', 'Overview', '', '', 'service.html'],
-						['deployments', 'Deployments', '4'],
+						['deployments', 'Deployments', '6', '', 'service-deployments.html'],
 						['logs', 'Logs'],
 						['metrics', 'Metrics'],
 						['terminal', 'Terminal'],

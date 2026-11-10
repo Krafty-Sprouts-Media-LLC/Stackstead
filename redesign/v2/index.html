@@ -153,7 +153,7 @@
 				<section class="panel" aria-labelledby="deploying">
 					<div class="panel-head">
 						<h2 class="panel-title" id="deploying">Deploying now</h2>
-						<div class="panel-tools"><a class="link" href="#" style="padding-right:8px">Open pipeline<svg class="icon"><use href="#i-arrow-right"/></svg></a></div>
+						<div class="panel-tools"><a class="link" href="deployment.html" style="padding-right:8px">Open pipeline<svg class="icon"><use href="#i-arrow-right"/></svg></a></div>
 					</div>
 					<div class="rows">
 						<div class="row">
@@ -163,13 +163,13 @@
 							</div>
 						</div>
 					</div>
-					<div class="steps" aria-label="Stage 3 of 6">
-						<div class="step done"><svg class="icon"><use href="#i-circle-check"/></svg>Get the code<span class="num">4s</span></div>
-						<div class="step done"><svg class="icon"><use href="#i-circle-check"/></svg>Install and compile<span class="num">58s</span></div>
-						<div class="step now"><svg class="icon spin"><use href="#i-loader-circle"/></svg>Build the image<span class="num" data-elapsed="62">1m 02s</span></div>
+					<div class="steps" aria-label="Step 3 of 9">
+						<div class="step done"><svg class="icon"><use href="#i-circle-check"/></svg>Queued, then the code was fetched<span class="num">5s</span></div>
+						<div class="step now"><svg class="icon spin"><use href="#i-loader-circle"/></svg>Build the image<span class="num" data-elapsed="90">1m 30s</span></div>
+						<div class="step now"><svg class="icon spin"><use href="#i-loader-circle"/></svg>GitHub checks<span class="num">1 of 2 passed</span></div>
+						<div class="step"><svg class="icon"><use href="#i-circle-dashed"/></svg>Snapshot of orders-db<span class="num">waiting</span></div>
 						<div class="step"><svg class="icon"><use href="#i-circle-dashed"/></svg>Release step<span class="num">waiting</span></div>
-						<div class="step"><svg class="icon"><use href="#i-circle-dashed"/></svg>Start and check health<span class="num">waiting</span></div>
-						<div class="step"><svg class="icon"><use href="#i-circle-dashed"/></svg>Switch traffic<span class="num">waiting</span></div>
+						<div class="step"><svg class="icon"><use href="#i-circle-dashed"/></svg>Start, check, switch, stop the old copy<span class="num">waiting</span></div>
 					</div>
 				</section>
 			</div>
@@ -340,7 +340,7 @@
 						<td class="muted"><span class="mono">8c41f0e</span> on <span class="mono">main</span></td>
 						<td>Adaeze Nwosu</td>
 						<td class="num">2 min ago</td>
-						<td class="right num">Stage 3 of 6</td>
+						<td class="right num">Step 3 of 9</td>
 					</tr>
 					<tr>
 						<td><span class="state ok">Live</span></td>
@@ -382,7 +382,7 @@
 						<td><span class="state idle">Superseded</span></td>
 						<td class="strong"><a href="#">portal-web</a></td>
 						<td>Add order history page</td>
-						<td class="muted"><span class="mono">77c01bd</span> on <span class="mono">main</span></td>
+						<td class="muted"><span class="mono">c40e9b7</span> on <span class="mono">main</span></td>
 						<td>Adaeze Nwosu</td>
 						<td class="num">Monday 16:02</td>
 						<td class="right num">2m 11s</td>
