@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>booking-api health check · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" title="App"><svg class="icon"><use href="#i-code-xml"/></svg></span>
+		<div>
+			<div class="title-line">
+				<h1>booking-api</h1>
+				<span class="chip">production</span>
+				<span class="state warn pill">Degraded</span>
+			</div>
+			<p class="verdict">It passes its check, but slowly: /api/health answers in 1.8 s, usually 0.2 s. A new version must pass it before it takes any visitors.</p>
+		</div>
+		<div class="title-actions">
+			<a class="btn" href="#"><svg class="icon"><use href="#i-arrow-up-right"/></svg>Open</a>
+			<span class="split">
+				<a class="btn btn-primary" href="deploy.html"><svg class="icon"><use href="#i-rocket"/></svg>Deploy</a>
+				<button class="btn btn-primary" aria-label="More ways to deploy"><svg class="icon"><use href="#i-chevron-down"/></svg></button>
+			</span>
+		</div>
+	</div>
+
+	<div class="stack">
+		<div class="staged" role="status">
+			<svg class="icon"><use href="#i-git-compare-arrows"/></svg>
+			<div class="staged-text"><b>3 changes are saved but not live.</b> <span>2 in Environment variables and 1 in Resources &amp; scaling. None on this page.</span></div>
+			<a class="btn btn-sm" href="staged.html">Review</a>
+			<button class="btn btn-sm btn-ghost">Discard</button>
+			<a class="btn btn-sm btn-primary" href="deploy.html">Deploy changes</a>
+		</div>
+
+		<section class="panel facts" aria-label="The check now" style="grid-template-columns:1.25fr 1.15fr 1.3fr 0.8fr 1.05fr 1fr">
+			<div class="fact">
+				<span class="k">The check</span>
+				<span class="v mono">GET /api/health</span>
+			</div>
+			<div class="fact">
+				<span class="k">Result now</span>
+				<span class="v"><span class="state warn">Passes, slowly</span> <small class="num">1.8 s</small></span>
+			</div>
+			<div class="fact">
+				<span class="k">Last failed</span>
+				<span class="v">Not since 09:08</span>
+			</div>
+			<div class="fact">
+				<span class="k">Asked</span>
+				<span class="v">Every 10 s</span>
+			</div>
+			<div class="fact">
+				<span class="k">A new version waits</span>
+				<span class="v">Up to 5 min</span>
+			</div>
+			<div class="fact">
+				<span class="k">If it fails later</span>
+				<span class="v">You are told</span>
+			</div>
+		</section>
+
+		<div class="cols" style="grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:start">
+			<section class="panel" aria-label="Health check settings">
+				<div class="sub">
+					<div class="sub-head">
+						<h3>When is a new version ready?</h3>
+						<button class="hint" title="A deploy starts the new version next to the old one. Visitors move over only after this check passes, so a version that cannot answer never goes live."><svg class="icon"><use href="#i-info"/></svg></button>
+					</div>
+					<div class="fields">
+						<div class="choices compact" id="kind" role="radiogroup" aria-label="How to check it">
+							<button class="choice" role="radio" aria-checked="true">
+								<span class="choice-text"><b>An address inside it answers</b><span>A request comes back without an error. The right one for anything with a web side.</span></span>
+								<span class="radio"></span>
+							</button>
+							<button class="choice" role="radio" aria-checked="false">
+								<span class="choice-text"><b>Its port accepts a connection</b><span>For things that do not speak web, such as a mail server.</span></span>
+								<span class="radio"></span>
+							</button>
+							<button class="choice" role="radio" aria-checked="false">
+								<span class="choice-text"><b>A command inside it succeeds</b><span>For example <span class="mono">pg_isready</span>. It passes when the command exits with 0.</span></span>
+								<span class="radio"></span>
+							</button>
+							<button class="choice" role="radio" aria-checked="false">
+								<span class="choice-text"><b>The image's own check</b><span>Its image brings one: <span class="mono">curl -f localhost:8080/up</span></span></span>
+								<span class="radio"></span>
+							</button>
+							<button class="choice" role="radio" aria-checked="false">
+								<span class="choice-text"><b>It stays up for 10 seconds</b><span>A version that starts but cannot answer would still go live.</span></span>
+								<span class="state warn plain" style="font-size:12.5px">Weak</span>
+								<span class="radio"></span>
+							</button>
+						</div>
+						<div class="field-row">
+							<div class="field">
+								<span class="label">Address to ask</span>
+								<div class="input"><span class="mono">/api/health</span><span class="tail">Found in routes/api.php</span></div>
+							</div>
+							<div class="field">
+								<span class="label">On port</span>
+								<div class="input"><span class="mono">8080</span><span class="tail">The port it listens on</span></div>
+							</div>
+						</div>
+						<div class="field-row">
+							<div class="field">
+								<span class="label">It must answer within</span>
+								<div class="input"><span class="num">5 seconds</span></div>
+							</div>
+							<div class="field">
+								<span class="label">A new version may take up to</span>
+								<div class="input"><span class="num">5 minutes</span></div>
+								<span class="help">Raise it if the app runs migrations or warms up when it starts.</span>
+							</div>
+						</div>
+						<div class="found">
+							<div class="found-head" style="display:flex;align-items:center;gap:10px">Tried just now, on the copy that is running<button class="btn btn-sm" style="margin-left:auto"><svg class="icon"><use href="#i-play"/></svg>Test now</button></div>
+							<ul>
+								<li class="warn"><svg class="icon"><use href="#i-triangle-alert"/></svg><span>It answered <b>200 OK in 1.82 s</b>. That passes, because the limit is 5 s, but it usually takes 0.2 s.</span></li>
+								<li><svg class="icon"><use href="#i-file-text"/></svg><span class="mono" style="font-size:12.5px">{"status":"ok","database":"ok","queue":"ok"}</span></li>
+							</ul>
+						</div>
+						<div class="found">
+							<div class="found-head">So, in plain words</div>
+							<ul>
+								<li><svg class="icon"><use href="#i-circle-check"/></svg><span>A new version takes visitors only after <span class="mono">GET /api/health</span> on port 8080 answers without an error.</span></li>
+								<li><svg class="icon"><use href="#i-circle-check"/></svg><span>If it has not within 5 minutes, the deploy stops and the version before keeps running.</span></li>
+							</ul>
+						</div>
+					</div>
+				</div>
+
+				<div class="sub">
+					<div class="sub-head">
+						<h3>What if it stops answering later?</h3>
+						<button class="hint" title="The same check keeps being asked every 10 seconds while the service runs."><svg class="icon"><use href="#i-info"/></svg></button>
+					</div>
+					<div class="fields">
+						<div class="choices compact" id="later" role="radiogroup" aria-label="What to do when it fails later">
+							<button class="choice" role="radio" aria-checked="true">
+								<span class="choice-text"><b>Tell me</b><span>After 3 failures in a row, about 30 seconds, it is marked unhealthy and you get an alert. Nothing is restarted.</span></span>
+								<span class="radio"></span>
+							</button>
+							<button class="choice" role="radio" aria-checked="false">
+								<span class="choice-text"><b>Restart it, and tell me</b><span>After 3 failures in a row it is restarted. If that happens 5 times in 10 minutes, Stackstead stops trying and says so.</span></span>
+								<span class="radio"></span>
+							</button>
+						</div>
+					</div>
+				</div>
+			</section>
+
+			<div class="stack">
+				<section class="panel" aria-labelledby="now">
+					<div class="panel-head">
+						<h2 class="panel-title" id="now">Each part, now</h2>
+						<button class="hint" title="Healthy means it passed its check. Running means it is up and has no check that asks it anything."><svg class="icon"><use href="#i-info"/></svg></button>
+					</div>
+					<div class="rows divided loose">
+						<div class="row">
+							<div class="row-main"><b>web</b><span>Answered 200 in 1.8 s, 4 seconds ago. It usually takes 0.2 s.</span></div>
+							<span class="state warn">Healthy, slow</span>
+						</div>
+						<div class="row">
+							<div class="row-main"><b>queue worker</b><span>It has no address to ask, so it only has to stay up. Up since 09:08.</span></div>
+							<span class="state ok">Running</span>
+						</div>
+						<div class="row">
+							<div class="row-main"><b>scheduler</b><span>Runs every minute. The last run was at 22:40 and took 1 s.</span></div>
+							<span class="state ok">On time</span>
+						</div>
+					</div>
+					<div class="panel-foot" style="font-weight:400">No part has restarted since the deployment at 09:08.</div>
+				</section>
+
+				<section class="panel" aria-labelledby="results">
+					<div class="panel-head">
+						<h2 class="panel-title" id="results">The last 2 hours</h2>
+						<span class="panel-note">web, one mark for every 2 minutes</span>
+					</div>
+					<div class="hc-strip" id="strip" title="Each mark is the slowest answer in those 2 minutes"></div>
+					<div class="hc-ends"><span>20:41</span><span>now</span></div>
+					<div class="key-line">
+						<span class="state ok plain">Passed</span>
+						<span class="state warn plain">Passed, over 1 s</span>
+						<span class="state err plain">Failed</span>
+						<span style="margin-left:auto">Slowest: 2.3 s at 22:17. It never failed.</span>
+					</div>
+				</section>
+			</div>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'projects',
+	thing: 'service',
+	section: 'health',
+	crumbs: ['Customer Portal', 'production', 'booking-api'],
+}
+// The last 2 hours: it turned slow 80 minutes ago.
+document.getElementById('strip').innerHTML = Array.from({ length: 60 }, (_, i) => `<i class="${i >= 20 ? 'slow' : ''}"></i>`).join('')
+// The choices are live.
+for (const group of document.querySelectorAll('.choices[role="radiogroup"]')) {
+	group.addEventListener('click', (e) => {
+		const pick = e.target.closest('.choice')
+		if (!pick) return
+		for (const c of group.querySelectorAll('.choice')) c.setAttribute('aria-checked', String(c === pick))
+	})
+}
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>

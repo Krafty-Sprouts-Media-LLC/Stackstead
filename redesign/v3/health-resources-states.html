@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>When something is wrong · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page's own layout: the cases side by side. */
+.sheet {
+	max-width: 1360px;
+	margin: 0 auto;
+	padding: 28px 32px 56px;
+}
+.sheet-head {
+	display: flex;
+	align-items: flex-end;
+	gap: 16px;
+	margin-bottom: 28px;
+}
+.sheet-head p {
+	max-width: 78ch;
+	margin-top: 4px;
+	color: var(--ink-2);
+}
+.flow {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 36px 40px;
+	align-items: start;
+}
+.specimen > h2 {
+	font-size: 14px;
+	font-weight: 600;
+}
+.specimen > p {
+	min-height: 40px;
+	margin: 3px 0 12px;
+	color: var(--ink-2);
+	font-size: 13px;
+}
+.specimen .checks {
+	background: var(--surface);
+}
+.specimen .check {
+	flex-direction: column;
+	gap: 3px;
+	padding: 12px 14px;
+}
+.specimen .check .state {
+	width: auto;
+	font-weight: 600;
+}
+.specimen .check p {
+	font-size: 13.5px;
+}
+.specimen .check .link {
+	margin-top: 3px;
+}
+.specimen .issue {
+	grid-template-columns: 32px minmax(0, 1fr);
+}
+.specimen .issue .issue-side {
+	grid-column: 2;
+	flex-direction: row;
+	align-items: center;
+}
+</style>
+</head>
+<body>
+
+<main class="sheet">
+	<div class="sheet-head">
+		<div>
+			<h1>When something is wrong</h1>
+			<p>What a service's Health check and its Resources &amp; scaling say when a check fails, a size does not fit, or a limit was hit. Each case names its cause and offers the one thing that fixes it. Most references leave these to the log.</p>
+		</div>
+		<button class="btn" id="theme" style="margin-left:auto">Switch light and dark</button>
+	</div>
+
+	<div class="flow">
+		<section class="specimen">
+			<h2>"Test now", when the check does not pass</h2>
+			<p>No reference lets you try a check before saving. Stackstead's deploy already finds one of these causes by itself ("It listens on 8000: set the port to 8000"); here the test finds it before a deploy does.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state err">Nothing answered</span>
+					<p>Nothing is listening on port 8080. booking-api listens on 8000.</p>
+					<a class="link" href="#">Use port 8000<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state err">It answered with an error</span>
+					<p>It came back 500 in 0.3 s, saying <span class="mono">could not connect to orders-db</span>. The check works; the app does not.</p>
+					<a class="link" href="service-logs.html">See its logs from that moment<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">Too slow to count</span>
+					<p>It answered 200 after 6.2 s. The limit is 5 s, so a deploy would call this a failure.</p>
+					<a class="link" href="#">Allow 10 seconds<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">No such address</span>
+					<p><span class="mono">/healthz</span> came back 404. The app has <span class="mono">/api/health</span> and <span class="mono">/up</span>.</p>
+					<a class="link" href="#">Use /api/health<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">Not known</span>
+					<p>booking-api is not running, so there is nothing to ask. It is tried on its next deploy. Not known is never counted as healthy.</p>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>A size that does not fit</h2>
+			<p>Openship refuses a size the machine does not have, and ZaneOps's slider stops at it. Zeabur's review says "Not enough room". Nobody counts what the other services already hold, or keeps room for builds.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state err">More than the server has</span>
+					<p>4 CPUs is all of edge-01, and builds keep 2. The most one copy can have here is 3.</p>
+					<a class="link" href="#">Use 3 CPUs<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">Not enough room</span>
+					<p>2 copies at 1.5 GB is 3 GB, and edge-01 has 2.3 GB free once builds and the other services have theirs. It would still deploy, but when memory runs short this service or orders-db is stopped first.</p>
+					<a class="link" href="#">Keep 1 copy, or use 2 at 1 GB<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">No limit</span>
+					<p>With no memory limit it can take all of edge-01 until the server runs short. Then the system stops whatever uses the most, which may be orders-db.</p>
+					<a class="link" href="#">Use the suggested 1.5 GB<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">Less than it uses</span>
+					<p>512 MB is under the 930 MB it uses now. It would be restarted as soon as it started working.</p>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>A check that is too weak</h2>
+			<p>Zeabur warns that "Running only means the container started". Openship says plainly that its deploy waits for nothing. Stackstead already marks this Weak; here it also offers what it found.</p>
+			<div class="panel">
+				<article class="issue">
+					<span class="issue-mark"><svg class="icon"><use href="#i-triangle-alert"/></svg></span>
+					<div>
+						<h3>A broken version of booking-api would still go live</h3>
+						<p>Its check is only "stays up for 10 seconds". A version that starts but cannot answer passes that. The code has an address made for this, <span class="mono">/api/health</span>, and it answers now in 0.2 s.</p>
+					</div>
+					<div class="issue-side">
+						<div class="issue-actions">
+							<button class="btn btn-primary">Check /api/health from now on</button>
+							<button class="btn btn-ghost">Leave it</button>
+						</div>
+					</div>
+				</article>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>After it was stopped for memory</h2>
+			<p>Zeabur and temps say it in words, and temps puts "Edit limits" beside it. Nobody has a button that raises the limit. Openship warns that the exit code alone "does not prove" memory was the cause, so here the proof is named.</p>
+			<div class="panel">
+				<article class="issue">
+					<span class="issue-mark err"><svg class="icon"><use href="#i-octagon-alert"/></svg></span>
+					<div>
+						<h3>booking-api was stopped 3 times today for going over its 1 GB of memory</h3>
+						<p>Each time it was back in about 4 seconds, and visitors saw errors for that long. It was importing bookings each time. 1.5 GB would have covered every peak of the last 7 days, and it fits on edge-01.</p>
+						<code class="tech">edge-01's own record names it: out of memory, 1024/1024 MiB at 22:17:04 · exit code 137</code>
+					</div>
+					<div class="issue-side">
+						<div class="issue-actions">
+							<button class="btn btn-primary">Raise it to 1.5 GB</button>
+							<button class="btn"><svg class="icon ai"><use href="#i-sparkles"/></svg>Find what used it</button>
+							<button class="btn btn-ghost">Snooze 24 h</button>
+						</div>
+					</div>
+				</article>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>It keeps restarting</h2>
+			<p>Coolify stops an app after a set number of restarts and tells you. Zeabur says "Keeps crashing" and "Stopped retrying". Openship notes that a look at one moment "always reads healthy" for these.</p>
+			<div class="panel">
+				<article class="issue">
+					<span class="issue-mark err"><svg class="icon"><use href="#i-octagon-alert"/></svg></span>
+					<div>
+						<h3>booking-api restarted 5 times in 10 minutes, and Stackstead has stopped trying</h3>
+						<p>It starts, runs for about 40 seconds and stops. Visitors get an error page. It began with the deployment at 22:39, so going back to the version before is the quick way out.</p>
+						<code class="tech">exited with code 1 after 41 s · last line: Fatal: SMS_API_KEY is not set</code>
+					</div>
+					<div class="issue-side">
+						<div class="issue-actions">
+							<a class="btn btn-primary" href="rollback.html">Go back to the version before</a>
+							<a class="btn" href="service-logs.html">See the last lines</a>
+							<button class="btn btn-ghost">Try once more</button>
+						</div>
+					</div>
+				</article>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>A part that must run once</h2>
+			<p>Openship's scheduler is always a single copy, and CapRover allows one copy when an app keeps its own data. HivePaaS only warns. Here the count is held and the reason is said.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state idle">Held at 1 copy</span>
+					<p>The scheduler runs once, always. Two would run every job twice.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Held at 1 copy</span>
+					<p>orders-db is a database. More copies need a setup of their own.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">Offline on each deploy</span>
+					<p>"One copy at a time" is on for this service, so the old copy stops before the new one starts. Each deploy means a few seconds offline.</p>
+					<a class="link" href="service-resources.html">Change it<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+			</div>
+		</section>
+	</div>
+</main>
+
+<script>window.PAGE = { manual: true }</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+<script>
+document.getElementById('theme').addEventListener('click', () => {
+	const root = document.documentElement
+	if (root.dataset.theme === 'dark') delete root.dataset.theme
+	else root.dataset.theme = 'dark'
+})
+document.documentElement.dataset.h = document.documentElement.scrollHeight
+</script>
+</body>
+</html>

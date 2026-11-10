@@ -3463,6 +3463,133 @@ h1 {
 	font-size: 12px;
 }
 
+/* ---------- Health check: the last results, one mark each ---------- */
+
+.hc-strip {
+	display: flex;
+	gap: 2px;
+	padding: 14px 20px 4px;
+}
+.hc-strip i {
+	flex: 1;
+	height: 20px;
+	border-radius: 2px;
+	background: var(--ok);
+}
+.hc-strip i.slow {
+	background: var(--warn);
+}
+.hc-strip i.bad {
+	background: var(--err);
+}
+.hc-ends {
+	display: flex;
+	justify-content: space-between;
+	padding: 0 20px 10px;
+	color: var(--ink-3);
+	font-size: 11.5px;
+	font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Resources: sizes as cards, use against a limit, a count of copies ---------- */
+
+.sizes {
+	display: grid;
+	grid-template-columns: repeat(5, minmax(0, 1fr));
+	gap: 8px;
+}
+.sizes .choice {
+	position: relative;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 1px;
+	padding: 10px 12px 11px;
+}
+.sizes .choice b {
+	font-weight: 600;
+}
+.sizes .choice span {
+	color: var(--ink-2);
+	font-size: 13px;
+}
+.sizes .choice small {
+	margin-top: 3px;
+	color: var(--ink-3);
+	font-size: 12px;
+}
+.sizes .choice .radio {
+	position: absolute;
+	top: 11px;
+	right: 11px;
+}
+.sizes .choice[disabled] {
+	opacity: 0.55;
+}
+.use-rows {
+	display: grid;
+	grid-template-columns: 70px minmax(0, 1.1fr) 196px minmax(0, 1fr);
+	gap: 16px 18px;
+	align-items: center;
+}
+.use-rows .lbl {
+	font-size: 13px;
+	font-weight: 600;
+}
+.use-rows .use > span,
+.use-rows .srv {
+	display: block;
+	color: var(--ink-2);
+	font-size: 12.5px;
+}
+.use-rows .use > span {
+	margin-top: 6px;
+}
+.use-bar {
+	position: relative;
+	display: block;
+	height: 8px;
+	border-radius: 4px;
+	background: var(--sunken);
+}
+.use-bar i {
+	position: absolute;
+	inset: 0 auto 0 0;
+	width: var(--v);
+	border-radius: 4px;
+	background: var(--ink-2);
+}
+.use-bar.warn i {
+	background: var(--warn);
+}
+/* The highest it reached in the range. */
+.use-bar b {
+	position: absolute;
+	top: -3px;
+	bottom: -3px;
+	left: var(--peak);
+	width: 2px;
+	background: var(--ink);
+}
+.stepper {
+	display: inline-flex;
+	align-items: center;
+	border: 1px solid var(--line-strong);
+	border-radius: var(--r);
+	background: var(--surface);
+}
+.stepper button {
+	display: grid;
+	place-items: center;
+	width: 32px;
+	height: 34px;
+	color: var(--ink-2);
+}
+.stepper b {
+	min-width: 34px;
+	font-variant-numeric: tabular-nums;
+	text-align: center;
+}
+
 /* ---------- Footer ---------- */
 
 .foot {

@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>booking-api resources and scaling · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" title="App"><svg class="icon"><use href="#i-code-xml"/></svg></span>
+		<div>
+			<div class="title-line">
+				<h1>booking-api</h1>
+				<span class="chip">production</span>
+				<span class="state warn pill">Degraded</span>
+			</div>
+			<p class="verdict">1 copy with 1 CPU and 1 GB. It is using all of that CPU and 91% of the memory, and edge-01 has room to give it more.</p>
+		</div>
+		<div class="title-actions">
+			<a class="btn" href="#"><svg class="icon"><use href="#i-arrow-up-right"/></svg>Open</a>
+			<span class="split">
+				<a class="btn btn-primary" href="deploy.html"><svg class="icon"><use href="#i-rocket"/></svg>Deploy</a>
+				<button class="btn btn-primary" aria-label="More ways to deploy"><svg class="icon"><use href="#i-chevron-down"/></svg></button>
+			</span>
+		</div>
+	</div>
+
+	<div class="stack">
+		<div class="staged" role="status">
+			<svg class="icon"><use href="#i-git-compare-arrows"/></svg>
+			<div class="staged-text"><b>3 changes are saved but not live.</b> <span>1 here: the memory limit goes from 1 GB to 1.5 GB. 2 are in Environment variables.</span></div>
+			<a class="btn btn-sm" href="staged.html">Review</a>
+			<button class="btn btn-sm btn-ghost">Discard</button>
+			<a class="btn btn-sm btn-primary" href="deploy.html">Deploy changes</a>
+		</div>
+
+		<div class="cols" style="grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);align-items:start">
+			<div class="stack">
+				<section class="panel" aria-labelledby="size">
+					<div class="panel-head">
+						<h2 class="panel-title" id="size">Size of each web copy</h2>
+						<button class="hint" title="The most one copy may use. Over its memory limit it is restarted. At its CPU limit it is slowed down, not restarted."><svg class="icon"><use href="#i-info"/></svg></button>
+						<span class="panel-note">The most one copy may use</span>
+					</div>
+					<div class="fields">
+						<div class="found">
+							<div class="found-head" style="display:flex;align-items:center;gap:10px">Suggested from what it used in the last 7 days<button class="btn btn-sm" style="margin-left:auto">Use 2 CPUs and 1.5 GB</button></div>
+							<ul>
+								<li class="warn"><svg class="icon"><use href="#i-triangle-alert"/></svg><span>It was held at its 1 CPU for 38% of the last hour. On a normal day it peaks at 0.7.</span></li>
+								<li class="warn"><svg class="icon"><use href="#i-triangle-alert"/></svg><span>Memory peaked at 1,004 MB of its 1,024. One more step and it would have been restarted.</span></li>
+							</ul>
+						</div>
+
+						<div class="sizes" id="sizes" role="radiogroup" aria-label="Size">
+							<button class="choice" role="radio" aria-checked="false" disabled>
+								<b>Small</b><span>0.5 CPU, 512 MB</span><small>Less than it uses</small><span class="radio"></span>
+							</button>
+							<button class="choice" role="radio" aria-checked="false">
+								<b>Medium</b><span>1 CPU, 1 GB</span><small>Running now</small><span class="radio"></span>
+							</button>
+							<button class="choice" role="radio" aria-checked="false">
+								<b>Large</b><span>2 CPUs, 2 GB</span><small>Fits on edge-01</small><span class="radio"></span>
+							</button>
+							<button class="choice" role="radio" aria-checked="true">
+								<b>Your own</b><span>1 CPU, 1.5 GB</span><small>Saved, not live yet</small><span class="radio"></span>
+							</button>
+							<button class="choice" role="radio" aria-checked="false">
+								<b>No limit</b><span>All of edge-01</span><small>Can squeeze its neighbours</small><span class="radio"></span>
+							</button>
+						</div>
+
+						<div class="use-rows">
+							<span class="lbl">CPU</span>
+							<div class="use">
+								<span class="use-bar warn" style="--v:100%;--peak:100%"><i></i></span>
+								<span>Using <b>1.00 of 1</b> now, and held back at that limit</span>
+							</div>
+							<div class="input"><span class="num">1 CPU</span></div>
+							<span class="srv">edge-01 has 4, with 1.7 busy now. Up to 3 can go to one copy.</span>
+
+							<span class="lbl">Memory</span>
+							<div class="use">
+								<span class="use-bar warn" style="--v:91%;--peak:98%"><i></i><b title="The most it reached in 7 days: 1,004 MB"></b></span>
+								<span>Using <b>930 MB of 1 GB</b> now. The mark is its 7-day peak.</span>
+							</div>
+							<div class="input"><span><span class="was num">1 GB</span> <span class="strong num">1.5 GB</span></span><span class="mark" style="margin-left:auto">Changed</span></div>
+							<span class="srv">edge-01 has 2.3 GB free once builds and the other services have theirs. <b>1.5 GB fits.</b></span>
+						</div>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="copies">
+					<div class="panel-head">
+						<h2 class="panel-title" id="copies">Copies</h2>
+						<button class="hint" title="More copies share the visitors and keep the service up while one restarts. They all run on edge-01, so they share its CPU and memory."><svg class="icon"><use href="#i-info"/></svg></button>
+						<span class="panel-note">How many run side by side</span>
+					</div>
+					<div class="fields">
+						<div class="field-row" style="grid-template-columns:auto minmax(0,1fr);align-items:center;gap:20px">
+							<span class="stepper" aria-label="Copies of web">
+								<button id="less" aria-label="One fewer"><svg class="icon"><use href="#i-minus"/></svg></button>
+								<b id="count">1</b>
+								<button id="more" aria-label="One more"><svg class="icon"><use href="#i-plus"/></svg></button>
+							</span>
+							<div class="checks" style="flex:1">
+								<div class="check" id="fit"></div>
+							</div>
+						</div>
+						<div class="switch-line">
+							<button class="switch" role="switch" aria-checked="false" aria-label="One copy at a time"></button>
+							<span class="two"><b>One copy at a time</b><span>Only for an app that must never run twice. The old copy then stops before the new one starts, so each deploy means a few seconds offline.</span></span>
+						</div>
+						<div class="field" style="max-width:320px">
+							<span class="label">Time to finish open requests when stopping</span>
+							<div class="input"><span class="num">30 seconds</span></div>
+						</div>
+					</div>
+					<a class="panel-foot" href="#" style="font-weight:400">The queue worker and the scheduler have their own size. The scheduler always runs once.<svg class="icon" style="margin-left:auto"><use href="#i-arrow-right"/></svg></a>
+				</section>
+			</div>
+
+			<div class="stack">
+				<section class="panel" aria-labelledby="did">
+					<div class="panel-head">
+						<h2 class="panel-title" id="did">What the limits did</h2>
+						<span class="panel-note">Last 7 days</span>
+						<div class="panel-tools"><a class="link" href="service-metrics.html" style="padding-right:8px">Metrics<svg class="icon"><use href="#i-arrow-right"/></svg></a></div>
+					</div>
+					<div class="rows divided loose">
+						<div class="row">
+							<div class="row-main"><b>Stopped for going over its memory</b><span>Over the limit it is restarted at once, and visitors see errors for a few seconds.</span></div>
+							<span class="state ok">Never</span>
+						</div>
+						<div class="row">
+							<div class="row-main"><b>Slowed at its CPU limit</b><span>For 38% of the last hour. It is slower then, but it keeps running.</span></div>
+							<span class="state warn">Now</span>
+						</div>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="room">
+					<div class="panel-head">
+						<h2 class="panel-title" id="room">Room on edge-01</h2>
+						<div class="panel-tools"><a class="link" href="server.html" style="padding-right:8px">The server<svg class="icon"><use href="#i-arrow-right"/></svg></a></div>
+					</div>
+					<dl class="kv">
+						<div><dt>CPUs</dt><dd class="num">1.7 of 4 busy</dd></div>
+						<div><dt>Memory in use</dt><dd class="num">5.7 of 8 GB</dd></div>
+						<div><dt>Kept for builds</dt><dd class="num">Up to 3.2 GB, 2 CPUs</dd></div>
+						<div><dt>Other services' limits</dt><dd class="num">1 GB, and 2 with no limit</dd></div>
+					</dl>
+					<div class="panel-foot" style="display:block;font-weight:400">portal-web has no limit, so it can take what is left. <a class="link" href="#" style="display:inline;text-decoration:underline">Give it one</a></div>
+				</section>
+			</div>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'projects',
+	thing: 'service',
+	section: 'resources',
+	crumbs: ['Customer Portal', 'production', 'booking-api'],
+}
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+<script>
+// The count of copies is live: the fit against edge-01's free memory changes with it.
+const FREE = 2.3
+const EACH = 1.5
+const asked = Number(new URLSearchParams(location.search).get('copies'))
+let n = asked >= 1 && asked <= 6 ? asked : 1
+function fit() {
+	document.getElementById('count').textContent = n
+	const total = n * EACH
+	const gb = (v) => `${Number.isInteger(v) ? v : v.toFixed(1)} GB`
+	document.getElementById('fit').innerHTML =
+		total <= FREE
+			? `<span class="state ok">It fits</span><p>${n} ${n === 1 ? 'copy' : 'copies'} at 1.5 GB is ${gb(total)}. edge-01 has ${gb(FREE)} free once builds and the other services have theirs.</p>`
+			: `<span class="state warn">No room</span><p>${n} copies at 1.5 GB is ${gb(total)}, and edge-01 has ${gb(FREE)} free. It would still deploy, but when memory runs short this service or orders-db is stopped first. ${Math.floor(FREE / EACH)} ${Math.floor(FREE / EACH) === 1 ? 'copy fits' : 'copies fit'}, or 2 at 1 GB.</p>`
+}
+document.getElementById('less').addEventListener('click', () => { n = Math.max(1, n - 1); fit() })
+document.getElementById('more').addEventListener('click', () => { n = Math.min(20, n + 1); fit() })
+fit()
+for (const sw of document.querySelectorAll('.switch')) {
+	sw.addEventListener('click', () => sw.setAttribute('aria-checked', String(sw.getAttribute('aria-checked') !== 'true')))
+}
+document.getElementById('sizes').addEventListener('click', (e) => {
+	const pick = e.target.closest('.choice:not([disabled])')
+	if (!pick) return
+	for (const c of document.querySelectorAll('#sizes .choice')) c.setAttribute('aria-checked', String(c === pick))
+})
+document.documentElement.dataset.h = document.documentElement.scrollHeight
+</script>
+</body>
+</html>
