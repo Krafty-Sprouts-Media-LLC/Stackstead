@@ -23,7 +23,7 @@
 		{ id: 'alerts', label: 'Alerts', icon: 'bell-ring', count: '6', tone: 'warn', title: '6 alerts are open', href: 'alerts.html' },
 		{ id: 'metrics', label: 'Metrics', icon: 'chart-line' },
 		{ id: 'logs', label: 'Logs', icon: 'scroll-text' },
-		{ id: 'uptime', label: 'Uptime', icon: 'heart-pulse' },
+		{ id: 'uptime', label: 'Uptime', icon: 'heart-pulse', href: 'uptime.html' },
 		{ group: 'Assistant' },
 		{ id: 'assistant', label: 'Approvals & AI', icon: 'sparkles', count: '3', tone: 'accent', title: '3 changes wait for your approval' },
 	]
@@ -159,6 +159,19 @@
 						['history', 'History', '', '', 'alerts-history.html'],
 						['rules', 'Rules', '7', '', 'alert-rules.html'],
 						['channels', 'Where alerts go', '3', '', 'alert-channels.html'],
+					],
+				},
+			],
+		},
+		uptime: {
+			name: 'Uptime',
+			tone: 'warn',
+			groups: [
+				{
+					items: [
+						['checks', 'Checks', '9', '', 'uptime.html'],
+						['status', 'Status pages', '2', '', 'status-page.html'],
+						['planned', 'Planned work', '1', '', 'status-page.html'],
 					],
 				},
 			],

@@ -4110,6 +4110,76 @@ h1 {
 	cursor: not-allowed;
 }
 
+/* ---------- Uptime: one bar a day, and "not checked" shown apart ---------- */
+
+.up-bars {
+	display: flex;
+	align-items: stretch;
+	gap: 1px;
+	height: 22px;
+}
+
+.up-bars i {
+	flex: none;
+	width: 3px;
+	border-radius: 1px;
+	background: var(--ok);
+	opacity: 0.5;
+}
+
+.up-bars i.w {
+	opacity: 1;
+	background: var(--warn);
+}
+
+.up-bars i.e {
+	opacity: 1;
+	background: var(--err);
+}
+
+.up-bars i.n {
+	opacity: 1;
+	background: var(--line-strong);
+}
+
+.up-bars i.x {
+	background: var(--line);
+	opacity: 0.6;
+}
+
+.up-bars.tall {
+	height: 30px;
+}
+
+.up-key {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.up-key i {
+	width: 3px;
+	height: 12px;
+	border-radius: 1px;
+	background: var(--ok);
+	opacity: 0.5;
+}
+
+.up-key i.w {
+	opacity: 1;
+	background: var(--warn);
+}
+
+.up-key i.e {
+	opacity: 1;
+	background: var(--err);
+}
+
+.up-key i.n {
+	opacity: 1;
+	background: var(--line-strong);
+}
+
 /* ---------- Footer ---------- */
 
 .foot {

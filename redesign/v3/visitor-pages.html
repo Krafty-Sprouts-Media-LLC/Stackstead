@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What a visitor sees when an app does not answer · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page's own layout: five small pages as a visitor would see them. */
+.sheet {
+	max-width: 1360px;
+	margin: 0 auto;
+	padding: 28px 32px 56px;
+}
+.sheet-head {
+	display: flex;
+	align-items: flex-end;
+	gap: 16px;
+	margin-bottom: 28px;
+}
+.sheet-head p {
+	max-width: 80ch;
+	margin-top: 4px;
+	color: var(--ink-2);
+}
+.flow {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 32px 28px;
+	align-items: start;
+}
+.specimen > h2 {
+	font-size: 14px;
+	font-weight: 600;
+}
+.specimen > p {
+	min-height: 58px;
+	margin: 3px 0 12px;
+	color: var(--ink-2);
+	font-size: 13px;
+}
+.browser {
+	border: 1px solid var(--line);
+	border-radius: var(--r-lg);
+	background: var(--surface);
+	overflow: hidden;
+}
+.browser-bar {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 12px;
+	border-bottom: 1px solid var(--line);
+	background: var(--bg);
+	color: var(--ink-3);
+	font-family: var(--mono);
+	font-size: 12px;
+}
+.browser-bar .code {
+	margin-left: auto;
+	font-family: var(--font);
+}
+.vp {
+	display: grid;
+	place-items: center;
+	min-height: 230px;
+	padding: 28px 26px;
+	text-align: center;
+}
+.vp b {
+	display: block;
+	font-size: 17px;
+	font-weight: 600;
+}
+.vp p {
+	max-width: 32ch;
+	margin: 6px auto 0;
+	color: var(--ink-2);
+	font-size: 13.5px;
+}
+.vp small {
+	display: block;
+	margin-top: 14px;
+	color: var(--ink-3);
+	font-size: 12.5px;
+}
+</style>
+</head>
+<body>
+
+<main class="sheet">
+	<div class="sheet-head">
+		<div>
+			<h1>What a visitor sees when an app does not answer</h1>
+			<p>The pages Stackstead's proxy shows in place of an app. They are read by strangers, so each says one thing in plain words and nothing about servers. Most references show the proxy's bare error or a line meant for the developer.</p>
+		</div>
+		<button class="btn" id="theme" style="margin-left:auto">Switch light and dark</button>
+	</div>
+
+	<div class="flow">
+		<section class="specimen">
+			<h2>It does not answer</h2>
+			<p>Openship: "This address is configured, but the application behind it is not responding." Dokku's page reloads by itself when the app is back. CapRover: "NGINX 502 Error :/".</p>
+			<div class="browser">
+				<div class="browser-bar"><span>api.portal.example.com</span><span class="code">502</span></div>
+				<div class="vp"><div>
+					<b>This site is not answering right now</b>
+					<p>It is set up, but it did not respond. That is usually over in a moment.</p>
+					<small>This page tries again by itself every 5 seconds.</small>
+				</div></div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>It is starting for the first time</h2>
+			<p>No reference has a page for this: a first deploy looks the same as a broken site. A visitor who opens a new address too early should not think it failed.</p>
+			<div class="browser">
+				<div class="browser-bar"><span>bookings.portal.example.com</span><span class="code">503</span></div>
+				<div class="vp"><div>
+					<b>This site is being set up</b>
+					<p>Its first version is starting. It will open here by itself when it is ready.</p>
+					<small>Usually under a minute.</small>
+				</div></div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>Its owner stopped it</h2>
+			<p>Coolify shows one page "for unknown domains and for stopped, deploying or unhealthy resources". Those are four different things to a visitor, so each gets its own words here.</p>
+			<div class="browser">
+				<div class="browser-bar"><span>staging-shop.cornerbakery.example</span><span class="code">503</span></div>
+				<div class="vp"><div>
+					<b>This site is switched off</b>
+					<p>Its owner has stopped it for now.</p>
+				</div></div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>Planned work</h2>
+			<p>Zeabur: "x is under maintenance", "We'll be back soon." Kamal takes a message and gives open requests time to finish. Here the words and the end time come from the planned work itself.</p>
+			<div class="browser">
+				<div class="browser-bar"><span>api.portal.example.com</span><span class="code">503</span></div>
+				<div class="vp"><div>
+					<b>Bookings will be back at 02:30</b>
+					<p>We are moving the bookings database to a larger disk. The website stays up.</p>
+					<small>Sunday 15 November, your time. <a href="status-public.html">See the status page</a></small>
+				</div></div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>No app at this address</h2>
+			<p>Openship: "This server is reachable, but no application is configured for the address you requested." ZaneOps: "a URL that doesn't exist yet on ZaneOps". A stranger needs neither product's name.</p>
+			<div class="browser">
+				<div class="browser-bar"><span>old.portal.example.com</span><span class="code">404</span></div>
+				<div class="vp"><div>
+					<b>Nothing is here</b>
+					<p>No site is set up at this address. If you typed it, check the spelling.</p>
+				</div></div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>The rules all five follow</h2>
+			<p>Taken from the two references that wrote theirs with care, Openship and Zeabur, and from Dokku's reload.</p>
+			<div class="checks wide">
+				<div class="check">
+					<span class="state ok">The true code</span>
+					<p>502, 503 or 404 is still sent, so search engines and checks are not misled.</p>
+				</div>
+				<div class="check">
+					<span class="state ok">Nothing internal</span>
+					<p>No server name, no product name, no link into Stackstead.</p>
+				</div>
+				<div class="check">
+					<span class="state ok">The app's own</span>
+					<p>An error page the app sends itself is never replaced.</p>
+				</div>
+				<div class="check">
+					<span class="state ok">It reloads</span>
+					<p>The page opens the site by itself once it answers.</p>
+				</div>
+				<div class="check">
+					<span class="state ok">Your own page</span>
+					<p>A project can put one page of its own in place of all five.</p>
+				</div>
+			</div>
+		</section>
+	</div>
+</main>
+
+<script>window.PAGE = { manual: true }</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+<script>
+document.getElementById('theme').addEventListener('click', () => {
+	const root = document.documentElement
+	if (root.dataset.theme === 'dark') delete root.dataset.theme
+	else root.dataset.theme = 'dark'
+})
+document.documentElement.dataset.h = document.documentElement.scrollHeight
+</script>
+</body>
+</html>

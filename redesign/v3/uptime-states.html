@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>When a check, a job or the status page needs explaining · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page's own layout: three lists side by side. */
+.sheet {
+	max-width: 1360px;
+	margin: 0 auto;
+	padding: 28px 32px 56px;
+}
+.sheet-head {
+	display: flex;
+	align-items: flex-end;
+	gap: 16px;
+	margin-bottom: 28px;
+}
+.sheet-head p {
+	max-width: 78ch;
+	margin-top: 4px;
+	color: var(--ink-2);
+}
+.flow {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 28px;
+	align-items: start;
+}
+.specimen > h2 {
+	font-size: 14px;
+	font-weight: 600;
+}
+.specimen > p {
+	min-height: 58px;
+	margin: 3px 0 12px;
+	color: var(--ink-2);
+	font-size: 13px;
+}
+.specimen .checks {
+	background: var(--surface);
+}
+.specimen .check {
+	flex-direction: column;
+	gap: 3px;
+	padding: 12px 14px;
+}
+.specimen .check .state {
+	width: auto;
+	font-weight: 600;
+}
+.specimen .check p {
+	font-size: 13.5px;
+}
+.specimen .check .link {
+	margin-top: 3px;
+}
+</style>
+</head>
+<body>
+
+<main class="sheet">
+	<div class="sheet-head">
+		<div>
+			<h1>When a check, a job or the status page needs explaining</h1>
+			<p>What Uptime says in the cases between "up" and "down", and what the status page and planned work say when they are not simply on. Each case says what is known, what is not, and one way forward.</p>
+		</div>
+		<button class="btn" id="theme" style="margin-left:auto">Switch light and dark</button>
+	</div>
+
+	<div class="flow">
+		<section class="specimen">
+			<h2>A check</h2>
+			<p>temps has "Nothing to check" as a state and shows time with no checks apart. Openship wants a fault seen twice, and one alert for a server. Reguant counts any answer at all as up.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state idle">Nothing to check yet</span>
+					<p>booking.harbourpine.example points to another server, so asking it would test someone else's site. The check starts by itself when it points here.</p>
+					<a class="link" href="service-domains.html">See the record to change<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">Not checked for 40 minutes</span>
+					<p>control-01 was being updated on 8 September from 03:00 to 03:40. What happened then is not known, so it counts neither as up nor as down.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">One place cannot reach it</span>
+					<p>main-01 gets no answer; control-01 gets one in 0.4 s. That points at the network between two servers, not at the site. It is not called down.</p>
+				</div>
+				<div class="check">
+					<span class="state err">Down, from both places</span>
+					<p>No answer since 14:10. edge-01 itself cannot be reached, so this is one alert for the server, covering its 5 addresses.</p>
+					<a class="link" href="alerts.html">See the alert<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">It answers, with "not found"</span>
+					<p><span class="mono">/api/health</span> gives 404. The site may be fine and the check is asking for something that is not there.</p>
+					<a class="link" href="uptime-check.html">Change what it asks<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state err">A browser would refuse it</span>
+					<p>It answers, but its certificate ended yesterday at 14:02. Visitors get a warning in place of the site, so this counts as down.</p>
+					<a class="link" href="service-domains.html">See why HTTPS was not renewed<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">Down for 8 seconds in a deploy</span>
+					<p>"One copy at a time" is on, so the old copy stopped before the new one started. Visitors saw it, so it is counted. Nobody was told.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">A preview</span>
+					<p>pr-142 is checked like any address and its bars are kept. When it is down, nobody is told.</p>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>A job that reports in, and the lifeline</h2>
+			<p>temps tells "missed" from "timeout" from "error". No reference has anything that notices the panel itself going silent.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state idle">Waiting for its first call</span>
+					<p>"Daily invoice job" was added today. It is expected tomorrow at 06:00. Nothing is wrong until then.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">Late</span>
+					<p>It should have reported at 06:00. It is 06:14 and nothing has come. It may not have started at all.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">Started, and not finished</span>
+					<p>It said "started" at 06:00 and nothing since. It usually takes 2 minutes, and 30 is the longest it may.</p>
+				</div>
+				<div class="check">
+					<span class="state err">It reported a failure</span>
+					<p>At 06:02 it called <span class="mono">/fail</span> with: "could not connect to the accounts server". The run before worked.</p>
+				</div>
+				<div class="check">
+					<span class="state ok">Back on time</span>
+					<p>It reported at 06:00 today after missing yesterday. The group was told it is over.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">No lifeline</span>
+					<p>Nothing outside is watching Stackstead. If control-01 stopped tonight, every check would stop with it and nobody would be told.</p>
+					<a class="link" href="add-check.html">Set one up<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state err">The lifeline is not getting through</span>
+					<p>The address outside has answered 404 since 21:10. If control-01 stopped now, that service would not know.</p>
+					<a class="link" href="add-check.html">Check its address<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">After a silence</span>
+					<p>control-01 was silent from 03:00 to 03:40. The lifeline's service told you at 03:03. Every check shows those 40 minutes as "not checked".</p>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>The status page and planned work</h2>
+			<p>temps keeps an incident private until a public update is posted, and says "No downtime detected by checks." Nobody has planned work as a window, or marks an update as edited.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state idle">A draft</span>
+					<p>Corner Bakery's page has 2 parts chosen and is not published. Only you can open it, by its preview address.</p>
+					<a class="link" href="#">Publish it<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state run">A message waits for you</span>
+					<p>"Bookings are slower than usual" was written from the alert at 21:31. Visitors see the part as slower; they see no message until you post one.</p>
+					<a class="link" href="status-page.html">Read it<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">The checks saw nothing</span>
+					<p>You posted "Emails are delayed". The site answered the whole time, so the bars stay green and the page says "our checks saw no downtime".</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Edited after posting</span>
+					<p>The 10:02 update was changed at 10:05. The page marks it as edited and says what the earlier version said.</p>
+				</div>
+				<div class="check">
+					<span class="state run">Planned work is running</span>
+					<p>Since 02:00, until 02:30. Bookings shows "back soon", its alerts are silent, and these minutes stay out of the uptime number.</p>
+					<a class="link" href="#">End it now<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state err">Planned work ran over</span>
+					<p>It was to end at 02:30. It is 02:41 and Bookings is still off. From 02:30 it counts as down, and alerts are back on.</p>
+					<a class="link" href="#">Say how much longer<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">It overlaps a busy time</span>
+					<p>Friday 18:00 to 19:00 is when Bookings gets most of its visitors in a week. Sunday 02:00 is its quietest hour.</p>
+					<a class="link" href="#">Move it to Sunday 02:00<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">The page shares a server with what it reports</span>
+					<p>Stackstead's own status would be served from control-01. If control-01 stops, this page stops too, and only the lifeline tells you.</p>
+				</div>
+			</div>
+		</section>
+	</div>
+</main>
+
+<script>window.PAGE = { manual: true }</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+<script>
+document.getElementById('theme').addEventListener('click', () => {
+	const root = document.documentElement
+	if (root.dataset.theme === 'dark') delete root.dataset.theme
+	else root.dataset.theme = 'dark'
+})
+document.documentElement.dataset.h = document.documentElement.scrollHeight
+</script>
+</body>
+</html>

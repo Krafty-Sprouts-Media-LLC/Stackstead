@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Customer Portal's status page · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<div>
+			<div class="title-line">
+				<h1>Customer Portal's status page</h1>
+				<span class="state ok pill">Published</span>
+			</div>
+			<p class="verdict">Visitors see 2 parts: one working, one slower than usual. A message about the slowness is written and waits for you; nothing is posted until you say.</p>
+		</div>
+		<div class="title-actions">
+			<a class="btn" href="status-public.html"><svg class="icon"><use href="#i-arrow-up-right"/></svg>Open the page</a>
+			<button class="btn"><svg class="icon"><use href="#i-plus"/></svg>Write an incident</button>
+		</div>
+	</div>
+
+	<div class="stack">
+		<section class="panel" aria-labelledby="draft">
+			<div class="panel-head">
+				<h2 class="panel-title" id="draft">Waiting for you</h2>
+				<span class="bubble" style="box-shadow:none">1</span>
+				<span class="panel-note">Written from the alert. Private until you post it.</span>
+			</div>
+			<article class="issue">
+				<span class="issue-mark"><svg class="icon"><use href="#i-pencil"/></svg></span>
+				<div>
+					<h3>"Bookings are slower than usual"</h3>
+					<p>"Booking pages are taking longer to load since 21:21 this evening. Bookings still go through. We are working on it."</p>
+					<code class="tech">From the alert "booking-api is answering slowly". Nothing about servers, limits or names you did not choose is in it.</code>
+				</div>
+				<div class="issue-side">
+					<span class="issue-meta">Affects Bookings · slower or partly affected</span>
+					<div class="issue-actions">
+						<button class="btn btn-primary">Post it</button>
+						<button class="btn">Edit</button>
+						<button class="btn btn-ghost">Keep it private</button>
+					</div>
+				</div>
+			</article>
+		</section>
+
+		<div class="cols" style="grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:start">
+			<div class="stack">
+				<section class="panel" aria-labelledby="parts">
+					<div class="panel-head">
+						<h2 class="panel-title" id="parts">What visitors see</h2>
+						<button class="hint" title="Each part is one address, under a name you choose. Its state and its 90 days come from the checks and cannot be typed in."><svg class="icon"><use href="#i-info"/></svg></button>
+						<span class="panel-note">Only the names you choose</span>
+						<div class="panel-tools"><button class="btn btn-sm"><svg class="icon"><use href="#i-plus"/></svg>Add a part</button></div>
+					</div>
+					<table class="table">
+						<thead>
+							<tr><th>Shown as</th><th>Here it is</th><th>Now</th><th class="right">90 days</th></tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td><b style="font-weight:600">Website</b></td>
+								<td class="two"><b class="mono" style="font-weight:400">portal.example.com</b><span>portal-web</span></td>
+								<td><span class="state ok">Working</span></td>
+								<td class="right num">99.98%</td>
+							</tr>
+							<tr>
+								<td><b style="font-weight:600">Bookings</b></td>
+								<td class="two"><b class="mono" style="font-weight:400">api.portal.example.com</b><span>booking-api</span></td>
+								<td><span class="state warn">Slower than usual</span></td>
+								<td class="right num">99.97%</td>
+							</tr>
+						</tbody>
+					</table>
+					<div class="key-line">
+						<span>Not shown: orders-db, which has no address, and the preview pr-142</span>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="planned">
+					<div class="panel-head">
+						<h2 class="panel-title" id="planned">Planned work</h2>
+						<button class="hint" title="Work you know is coming. For its length alerts are silent and the time stays out of the uptime number. It is announced on the status page ahead of time."><svg class="icon"><use href="#i-info"/></svg></button>
+						<div class="panel-tools"><button class="btn btn-sm"><svg class="icon"><use href="#i-plus"/></svg>Plan work</button></div>
+					</div>
+					<div class="rows divided loose">
+						<div class="row">
+							<div class="row-main"><b>Sunday 15 November, 02:00 to 02:30</b><span>"Moving the bookings database to a larger disk. Bookings will be offline; the website stays up." By Adaeze.</span></div>
+							<span class="state run">In 4 days</span>
+						</div>
+					</div>
+					<div class="fields" style="border-top:1px solid var(--line)">
+						<div class="checks wide">
+							<div class="check">
+								<span class="state ok">Announced</span>
+								<p>On the status page since yesterday, and as a banner here in Stackstead.</p>
+							</div>
+							<div class="check">
+								<span class="state ok">Alerts</span>
+								<p>Silent for Bookings from 02:00 to 02:30. An outage of anything else still comes through.</p>
+							</div>
+							<div class="check">
+								<span class="state ok">The number</span>
+								<p>Those 30 minutes stay out of the uptime number. If it runs over, the extra counts as down.</p>
+							</div>
+							<div class="check">
+								<span class="state ok">Visitors</span>
+								<p>See the "back soon" page with the time it ends, after open requests get 30 seconds to finish.</p>
+							</div>
+						</div>
+					</div>
+				</section>
+			</div>
+
+			<div class="stack">
+				<section class="panel" aria-labelledby="where">
+					<div class="panel-head">
+						<h2 class="panel-title" id="where">Where it is</h2>
+					</div>
+					<dl class="kv">
+						<div><dt>Address</dt><dd class="mono" style="font-weight:400">status.portal.example.com</dd></div>
+						<div><dt>Who can open it</dt><dd>Anyone with the address</dd></div>
+						<div><dt>Search engines</dt><dd>Asked not to list it</dd></div>
+						<div><dt>Times shown in</dt><dd>The visitor's own time</dd></div>
+					</dl>
+					<div class="fields" style="border-top:1px solid var(--line)">
+						<div class="found">
+							<div class="found-head">It is served from control-01</div>
+							<ul>
+								<li><svg class="icon"><use href="#i-circle-check"/></svg><span>If edge-01 goes down, the page stays up and says so. That is when visitors look for it.</span></li>
+								<li class="warn"><svg class="icon"><use href="#i-triangle-alert"/></svg><span>If control-01 goes down, the page goes down with it. The lifeline tells you; visitors are not told.</span></li>
+							</ul>
+						</div>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="past">
+					<div class="panel-head">
+						<h2 class="panel-title" id="past">Posted before</h2>
+						<span class="panel-note">Kept on the page for 90 days</span>
+					</div>
+					<div class="rows divided loose">
+						<div class="row">
+							<div class="row-main"><b>28 October: "The portal could not be reached"</b><span>12 minutes. 2 updates. The checks saw the same 12 minutes.</span></div>
+							<span class="state idle">Ended</span>
+						</div>
+						<div class="row">
+							<div class="row-main"><b>3 October: "Emails are delayed"</b><span>2 hours. 3 updates, 1 edited after posting. The checks saw no downtime, and the page says so.</span></div>
+							<span class="state idle">Ended</span>
+						</div>
+					</div>
+				</section>
+
+				<section class="panel" aria-label="Other status pages">
+					<div class="rows divided loose">
+						<a class="row" href="#">
+							<div class="row-main"><b>Corner Bakery's status page</b><span>A draft. 2 parts chosen, not published.</span></div>
+							<span class="state idle">Draft</span>
+						</a>
+					</div>
+				</section>
+			</div>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'uptime',
+	thing: 'uptime',
+	section: 'status',
+	plainPath: true,
+	crumbs: ['Uptime', 'Status pages', 'Customer Portal'],
+}
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>
