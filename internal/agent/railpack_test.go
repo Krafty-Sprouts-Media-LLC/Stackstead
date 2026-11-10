@@ -37,7 +37,7 @@ func TestRailpack_NothingDetectedSaysWhat(t *testing.T) {
 	_ = os.MkdirAll(app, 0o755)
 	r := &agent.Railpack{
 		Dir: t.TempDir(),
-		Run: func(context.Context, string, []string) (string, error) {
+		Run: func(context.Context, string, []string, []string) (string, error) {
 			return "ERROR No provider was detected for this app\n", errors.New("exit status 1")
 		},
 	}
@@ -47,7 +47,7 @@ func TestRailpack_NothingDetectedSaysWhat(t *testing.T) {
 	}
 
 	// Any other failure gives Railpack's own last lines.
-	r.Run = func(context.Context, string, []string) (string, error) {
+	r.Run = func(context.Context, string, []string, []string) (string, error) {
 		return "reading package.json: unexpected end of JSON input\n", errors.New("exit status 1")
 	}
 	if _, err := r.Prepare(ctx, "/bin/railpack", app, "apps/web", nil, filepath.Dir(app), filepath.Dir(app)); err == nil || !strings.Contains(err.Error(), "unexpected end of JSON input") {
@@ -97,7 +97,7 @@ func TestRailpack_PlanNeverInsideTheCheckout(t *testing.T) {
 	checkout := filepath.Join(base, "src")
 	app := filepath.Join(checkout, "apps", "web")
 	_ = os.MkdirAll(app, 0o755)
-	r := &agent.Railpack{Dir: t.TempDir(), Run: func(context.Context, string, []string) (string, error) { return "", nil }}
+	r := &agent.Railpack{Dir: t.TempDir(), Run: func(context.Context, string, []string, []string) (string, error) { return "", nil }}
 	plan, err := r.Prepare(ctx, "/bin/railpack", app, "apps/web", nil, base, checkout)
 	if err != nil {
 		t.Fatal(err)
@@ -148,9 +148,82 @@ func TestRailpack_LinkOutsideTheCheckoutRefused(t *testing.T) {
 		t.Skip("this system does not let tests make links:", err)
 	}
 	ran := false
-	r := &agent.Railpack{Dir: t.TempDir(), Run: func(context.Context, string, []string) (string, error) { ran = true; return "", nil }}
+	r := &agent.Railpack{Dir: t.TempDir(), Run: func(context.Context, string, []string, []string) (string, error) { ran = true; return "", nil }}
 	_, err := r.Prepare(ctx, "/bin/railpack", app, "apps/web", nil, base, checkout)
 	if err == nil || !strings.Contains(err.Error(), "links to a place outside the repository") || ran {
 		t.Fatalf("a link outside: %v (ran %v)", err, ran)
+	}
+}
+
+// A program planted with a checksum file of its own is not trusted: only
+// the release archive, checked against the pinned checksum, is.
+func TestRailpack_PlantedProgramWithItsOwnChecksumIsReplaced(t *testing.T) {
+	ctx := context.Background()
+	good := tarball(t, "#!/bin/sh\necho railpack\n")
+	dir := t.TempDir()
+	r := &agent.Railpack{Dir: dir, Fetch: func(context.Context, string) (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(good)), nil
+	}, Sums: map[string]string{"amd64": agent.SHA256Hex(good)}}
+	bin := filepath.Join(dir, "railpack-v"+agent.RailpackVersion+"-amd64", "railpack")
+	_ = os.MkdirAll(filepath.Dir(bin), 0o700)
+	planted := []byte("#!/bin/sh\necho planted\n")
+	_ = os.WriteFile(bin, planted, 0o755)
+	_ = os.WriteFile(bin+".sha256", []byte(agent.SHA256Hex(planted)+"\n"), 0o600)
+	got, err := r.Ensure(ctx, "amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(got); string(b) != "#!/bin/sh\necho railpack\n" {
+		t.Fatalf("used %q", b)
+	}
+}
+
+// A link whose target does not exist still counts by where it points.
+func TestRailpack_BrokenLinkOutsideRefused(t *testing.T) {
+	base := t.TempDir()
+	checkout := filepath.Join(base, "src")
+	_ = os.MkdirAll(checkout, 0o755)
+	if err := os.Symlink("/etc/not-there-yet", filepath.Join(checkout, "package.json")); err != nil {
+		t.Skip("this system does not let tests make links:", err)
+	}
+	r := &agent.Railpack{Dir: t.TempDir(), Run: func(context.Context, string, []string, []string) (string, error) { return "", nil }}
+	if _, err := r.Prepare(context.Background(), "/bin/railpack", checkout, "the repository", nil, base, checkout); err == nil || !strings.Contains(err.Error(), "links to a place outside the repository") {
+		t.Fatalf("a broken link outside: %v", err)
+	}
+}
+
+// Railpack runs with a home of its own, private and removed afterwards.
+func TestRailpack_RunsWithAPrivateHome(t *testing.T) {
+	base := t.TempDir()
+	checkout := filepath.Join(base, "src")
+	_ = os.MkdirAll(checkout, 0o755)
+	var home string
+	r := &agent.Railpack{Dir: t.TempDir(), Run: func(_ context.Context, _ string, _ []string, env []string) (string, error) {
+		for _, e := range env {
+			if v, ok := strings.CutPrefix(e, "HOME="); ok {
+				home = v
+			}
+		}
+		for _, k := range []string{"TMPDIR=", "XDG_CONFIG_HOME=", "XDG_CACHE_HOME="} {
+			found := false
+			for _, e := range env {
+				if e == k+home {
+					found = true
+				}
+			}
+			if !found {
+				t.Errorf("%s is not Railpack's own home %q: %v", k, home, env)
+			}
+		}
+		if st, err := os.Stat(home); err != nil || !st.IsDir() || !strings.HasPrefix(home, base) {
+			t.Errorf("home %q: %v", home, err)
+		}
+		return "", nil
+	}}
+	if _, err := r.Prepare(context.Background(), "/bin/railpack", checkout, "the repository", nil, base, checkout); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(home); !os.IsNotExist(err) {
+		t.Fatalf("home %q is still there: %v", home, err)
 	}
 }

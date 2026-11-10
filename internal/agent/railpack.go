@@ -8,6 +8,7 @@ package agent
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -52,8 +53,8 @@ var railpackArch = map[string]string{"amd64": "x86_64", "arm64": "arm64"}
 type Railpack struct {
 	// Dir keeps the fetched release.
 	Dir string
-	// Run runs the binary with args and gives what it wrote; nil runs it.
-	Run func(ctx context.Context, bin string, args []string) (string, error)
+	// Run runs the binary with args and env and gives what it wrote; nil runs it.
+	Run func(ctx context.Context, bin string, args, env []string) (string, error)
 	// Fetch downloads a release archive; nil uses HTTPS.
 	Fetch func(ctx context.Context, url string) (io.ReadCloser, error)
 	// Sums are the published checksums by processor; nil uses the pinned ones.
@@ -85,84 +86,98 @@ func (r *Railpack) Ensure(ctx context.Context, arch string) (string, error) {
 	}
 	dir := filepath.Join(r.Dir, "railpack-v"+RailpackVersion+"-"+arch)
 	bin := filepath.Join(dir, "railpack")
+	archive := filepath.Join(dir, "railpack.tar.gz")
 	if err := safeToolDir(r.Dir); err != nil {
 		return "", err
 	}
-	// A program already there is used only when it is the one fetched and
-	// checked here: its own checksum, recorded beside it, still matches.
-	if sum, err := os.ReadFile(bin + ".sha256"); err == nil {
-		if st, err := os.Lstat(bin); err == nil && st.Mode().IsRegular() {
-			if got, err := fileSHA256(bin); err == nil && got == strings.TrimSpace(string(sum)) {
-				return bin, nil
-			}
-		}
-	}
-	_ = os.RemoveAll(dir) // anything else there is not ours: fetch it again
 	sums := r.Sums
 	if sums == nil {
 		sums = railpackSums
 	}
-	url := fmt.Sprintf("https://github.com/railwayapp/railpack/releases/download/v%s/railpack-v%s-%s-unknown-linux-musl.tar.gz", RailpackVersion, RailpackVersion, name)
-	fetch := r.Fetch
-	if fetch == nil {
-		fetch = httpFetch
+	// The program is never trusted as found: it is taken again, each time,
+	// from the release archive, which must still match the pinned checksum.
+	raw, err := os.ReadFile(archive)
+	if err != nil || SHA256Hex(raw) != sums[arch] {
+		url := fmt.Sprintf("https://github.com/railwayapp/railpack/releases/download/v%s/railpack-v%s-%s-unknown-linux-musl.tar.gz", RailpackVersion, RailpackVersion, name)
+		fetch := r.Fetch
+		if fetch == nil {
+			fetch = httpFetch
+		}
+		rc, err := fetch(ctx, url)
+		if err != nil {
+			return "", railpackError("Railpack could not be downloaded from GitHub: " + err.Error())
+		}
+		raw, err = io.ReadAll(io.LimitReader(rc, 200<<20))
+		_ = rc.Close()
+		if err != nil {
+			return "", railpackError("Railpack could not be downloaded from GitHub: " + err.Error())
+		}
+		if SHA256Hex(raw) != sums[arch] {
+			return "", railpackError("The Railpack download did not match its published checksum, so it was not used.")
+		}
+		_ = os.RemoveAll(dir) // nothing found there is kept
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return "", err
+		}
+		if err := safeToolDir(dir); err != nil {
+			return "", err
+		}
+		if err := writeNew(dir, archive, raw, 0o600); err != nil {
+			return "", err
+		}
 	}
-	rc, err := fetch(ctx, url)
-	if err != nil {
-		return "", railpackError("Railpack could not be downloaded from GitHub: " + err.Error())
-	}
-	defer func() { _ = rc.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(rc, 200<<20))
-	if err != nil {
-		return "", railpackError("Railpack could not be downloaded from GitHub: " + err.Error())
-	}
-	if SHA256Hex(raw) != sums[arch] {
-		return "", railpackError("The Railpack download did not match its published checksum, so it was not used.")
-	}
-	zr, err := gzip.NewReader(strings.NewReader(string(raw)))
+	prog, err := programIn(raw)
 	if err != nil {
 		return "", err
+	}
+	if err := writeNew(dir, bin, prog, 0o700); err != nil {
+		return "", err
+	}
+	return bin, nil
+}
+
+// programIn takes the railpack program out of a release archive.
+func programIn(raw []byte) ([]byte, error) {
+	zr, err := gzip.NewReader(bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
 	}
 	tr := tar.NewReader(zr)
 	for {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
-			return "", railpackError("The Railpack release holds no railpack program.")
+			return nil, railpackError("The Railpack release holds no railpack program.")
 		}
 		if err != nil {
-			return "", err
+			return nil, err
 		}
-		if filepath.Base(h.Name) != "railpack" || h.Typeflag != tar.TypeReg {
-			continue
+		if filepath.Base(h.Name) == "railpack" && h.Typeflag == tar.TypeReg {
+			return io.ReadAll(io.LimitReader(tr, 200<<20))
 		}
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return "", err
-		}
-		tmp, err := os.CreateTemp(dir, "railpack-*")
-		if err != nil {
-			return "", err
-		}
-		if _, err := io.Copy(tmp, io.LimitReader(tr, 200<<20)); err != nil {
-			_ = tmp.Close()
-			_ = os.Remove(tmp.Name())
-			return "", err
-		}
-		_ = tmp.Close()
-		if err := os.Chmod(tmp.Name(), 0o755); err != nil {
-			return "", err
-		}
-		sum, err := fileSHA256(tmp.Name())
-		if err != nil {
-			return "", err
-		}
-		if err := os.WriteFile(bin+".sha256", []byte(sum+"\n"), 0o600); err != nil {
-			return "", err
-		}
-		if err := os.Rename(tmp.Name(), bin); err != nil {
-			return "", err
-		}
-		return bin, nil
 	}
+}
+
+// writeNew writes b to path through a new file in dir, so whatever was at
+// path (a link, another program) is replaced, never written through.
+func writeNew(dir, path string, b []byte, mode os.FileMode) error {
+	tmp, err := os.CreateTemp(dir, ".new-*")
+	if err != nil {
+		return err
+	}
+	_, err = tmp.Write(b)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(tmp.Name(), mode)
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), path)
+	}
+	if err != nil {
+		_ = os.Remove(tmp.Name())
+	}
+	return err
 }
 
 func httpFetch(ctx context.Context, url string) (io.ReadCloser, error) {
@@ -213,6 +228,14 @@ func (r *Railpack) Prepare(ctx context.Context, bin, dir, folder string, args ma
 		return "", err
 	}
 	plan := filepath.Join(out, "railpack-plan.json")
+	// Railpack's own home: private to this run and removed after it.
+	home, err := os.MkdirTemp(outBase, "railpack-home-")
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = os.RemoveAll(home) }()
+	env := []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME=" + home, "TMPDIR=" + home,
+		"XDG_CONFIG_HOME=" + home, "XDG_CACHE_HOME=" + home, "XDG_DATA_HOME=" + home}
 	cmd := []string{"prepare", dir, "--plan-out", plan, "--info-out", filepath.Join(out, "railpack-info.json")}
 	for k, v := range args {
 		cmd = append(cmd, "--env", k+"="+v)
@@ -221,7 +244,7 @@ func (r *Railpack) Prepare(ctx context.Context, bin, dir, folder string, args ma
 	if run == nil {
 		run = runCommand
 	}
-	said, err := run(ctx, bin, cmd)
+	said, err := run(ctx, bin, cmd, env)
 	switch {
 	case err != nil && nothingFound.MatchString(said):
 		return "", railpackError("Railpack found no supported language in " + folder + ". Add a Dockerfile, or point the build folder at the app.")
@@ -245,11 +268,16 @@ func linksStayInside(root string) error {
 		if err != nil || d.Type()&os.ModeSymlink == 0 {
 			return err
 		}
-		real, err := filepath.EvalSymlinks(p)
+		target, err := os.Readlink(p)
 		if err != nil {
-			return nil // a broken link reads nothing
+			return err
 		}
-		if real != top && !strings.HasPrefix(real, top+string(filepath.Separator)) {
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(p), target)
+		}
+		// Judged by where it points, whether or not that exists yet; every
+		// link is checked, so a chain of them stays inside too.
+		if real := filepath.Clean(target); real != top && !strings.HasPrefix(real, top+string(filepath.Separator)) {
 			rel, _ := filepath.Rel(top, p)
 			return railpackError("The file " + filepath.ToSlash(rel) + " links to a place outside the repository, so Railpack does not read this commit. Remove the link, or add a Dockerfile.")
 		}
@@ -267,31 +295,17 @@ func safeToolDir(dir string) error {
 	if err != nil {
 		return err
 	}
-	if !st.IsDir() || (runtime.GOOS != "windows" && st.Mode().Perm()&0o022 != 0) {
-		return railpackError("The folder " + dir + " for Railpack is a link or others can write to it, so Railpack is not run from it.")
+	if !st.IsDir() || !ownedByHelper(st) || (runtime.GOOS != "windows" && st.Mode().Perm()&0o022 != 0) {
+		return railpackError("The folder " + dir + " for Railpack is a link, belongs to someone else, or others can write to it, so Railpack is not run from it.")
 	}
 	return nil
 }
 
-func fileSHA256(p string) (string, error) {
-	f, err := os.Open(p)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = f.Close() }()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-func runCommand(ctx context.Context, bin string, args []string) (string, error) {
+func runCommand(ctx context.Context, bin string, args, env []string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
-	// None of the helper's own settings reach Railpack.
-	cmd.Env = []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME=" + os.TempDir()}
+	cmd.Env = env // none of the helper's own settings reach Railpack
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
