@@ -78,6 +78,27 @@ describe('integrations', () => {
 		expect(screen.queryByText('cf-token-value')).not.toBeInTheDocument()
 	})
 
+	it('a registry login can take every build, into one repository', async () => {
+		const calls = api('owner', () => [], { [`POST ${W}/integrations/registries`]: { body: { id: 'i3' } } })
+		renderAt('/w/w1/settings?tab=integrations')
+		await userEvent.click(await screen.findByRole('button', { name: 'Add registry login' }))
+		const dialog = await screen.findByRole('dialog')
+		await userEvent.type(within(dialog).getByLabelText('Registry'), 'ghcr.io')
+		await userEvent.type(within(dialog).getByLabelText('Username'), 'acme-bot')
+		await userEvent.type(within(dialog).getByLabelText('Token or password'), 'ghp_x')
+		await userEvent.type(
+			within(dialog).getByLabelText('Push every build to (optional)'),
+			'ghcr.io/acme/stackstead',
+		)
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.path.endsWith('/registries'))?.body).toMatchObject({
+				pushBuilds: true,
+				repository: 'ghcr.io/acme/stackstead',
+			}),
+		)
+	})
+
 	it('adds a registry login with a test image, and removes one', async () => {
 		let list: object[] = [REG]
 		const calls = api('owner', () => list, {

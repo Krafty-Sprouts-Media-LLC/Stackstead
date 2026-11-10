@@ -6,7 +6,7 @@ description: Run apps and databases on your own servers, with backups, monitorin
 Stackstead runs your apps and databases on servers you own, backs them up, watches them, and explains what is happening in plain words. You use it from a dashboard in your browser.
 
 :::note[What works today]
-This is **Phase 2**. You can install the control server, add servers and watch them, invite people with roles, and see every change in Activity. You can also [run apps](/run-an-app/) from container images, [deploy from CI](/deploy-from-ci/), add [PostgreSQL and Redis databases](/databases/), give apps [your own domains](/domains/) with certificates, and [import a Docker Compose file](/compose/). Builds from Git and backups arrive in the next phases.
+This is **Phase 3**. You can install the control server, add servers and watch them, invite people with roles, and see every change in Activity. You can also [run apps](/run-an-app/) from container images or [build them from Git](/build-from-git/) on every push, [deploy from CI](/deploy-from-ci/), add [PostgreSQL and Redis databases](/databases/), give apps [your own domains](/domains/) with certificates, and [import a Docker Compose file](/compose/). Backups arrive in the next phase.
 :::
 
 ## How it fits together

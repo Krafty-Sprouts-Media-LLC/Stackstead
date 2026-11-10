@@ -440,11 +440,18 @@ function AddRegistry({
 	const [username, setUsername] = useState('')
 	const [token, setToken] = useState('')
 	const [image, setImage] = useState('')
+	const [repo, setRepo] = useState('')
 	const save = useMutation({
 		mutationFn: () =>
 			api(`/api/v1/workspaces/${w.id}/integrations/registries`, {
 				method: 'POST',
-				body: { server: server.trim(), username: username.trim(), token, testImage: image.trim() },
+				body: {
+					server: server.trim(),
+					username: username.trim(),
+					token,
+					testImage: image.trim(),
+					...(repo.trim() ? { pushBuilds: true, repository: repo.trim() } : {}),
+				},
 			}),
 		onSuccess: async () => {
 			await qc.invalidateQueries({ queryKey: ['integrations', w.id] })
@@ -462,6 +469,7 @@ function AddRegistry({
 			setUsername('')
 			setToken('')
 			setImage('')
+			setRepo('')
 			save.reset()
 		}
 		onOpenChange(o)
@@ -523,6 +531,14 @@ function AddRegistry({
 						setImage,
 						{ placeholder: 'ghcr.io/your-org/app:latest', className: 'font-mono' },
 						'Stackstead signs in and reads this image before saving, so you know the login works.',
+					)}
+					{field(
+						'reg-push',
+						'Push every build to (optional)',
+						repo,
+						setRepo,
+						{ placeholder: 'ghcr.io/your-org/stackstead', className: 'font-mono' },
+						'Every image built from Git is also pushed to this repository, under its own tag, never latest. The login must be able to push there; it is checked before saving.',
 					)}
 					{save.error && (
 						<Alert variant="destructive">

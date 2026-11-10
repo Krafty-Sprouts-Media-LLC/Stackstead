@@ -7,6 +7,21 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Added (Phase 3: build from Git)
+- Build from Git: an instance admin connects GitHub once (GitHub creates the app from Stackstead's settings, with read access to code and checks and nothing more), and workspace owners and admins add the accounts and organisations whose repositories their services build from. A service keeps its registry image and its Git source side by side; switching changes nothing until the next deploy, and switching back loses nothing.
+- Deploy on push: a push to the branch an environment follows builds each affected service's image on its own server and deploys it. Watch paths limit which pushes deploy a service; deploy groups go together; a newer push replaces one still waiting; a deleted branch, a tag or a `[skip ci]` commit deploys nothing and the trigger log says why.
+- Going live waits for the commit's GitHub checks (30 seconds when it has none, at most 30 minutes); a failed check stops the deploy and names it. Owners and admins can go live without waiting, recorded in Activity. Each service gets a check on the commit and the environment a GitHub deployment; GitHub being down never fails a deploy.
+- The pipeline page: every step of a deployment on one time line, waiting drawn apart from running, with each step's log, searchable and saved with secrets removed. A failed deploy retries from the step that failed with the images already built. Each history entry says "Built from Git" with the commit or "From registry" with the tag.
+- Build limits per server (CPU, memory, builds at once, build cache), from its size, changed by admins; a build that runs out of memory or disk says so plainly.
+- A snapshot of each linked PostgreSQL database before a release step, the last three kept, and a restore that stops the linked apps, runs in one transaction (a failed restore changes nothing) and can roll the app back too.
+- Rollback runs the exact image that ran, by its ID, whichever source the service uses now; the last five images of each service are kept. When one is gone, rollback offers to copy it from a server that has it or to rebuild its commit, labelled as a rebuild. Promote to an environment on another server copies the exact image through Stackstead's own connections, only the layers that server lacks.
+- Optional: a registry login can take every build too, into one repository, each under its own tag (never `latest`).
+- Guide: [Build from Git](docs/site/src/content/docs/build-from-git.md).
+
+### What to do
+- A deploy call from CI for a service that now builds from Git is refused with a message: remove the deploy step from that workflow once you switch.
+- Servers that build need Docker 24 or newer and room on the disk for the build cache (10% of it by default).
+
 ### Fixed
 These were the known issues of 0.2.0-rc.1.
 - Apps keep answering while a server's helper restarts, crashes or updates itself. App names for the web proxy are now answered by a small service of their own, `stackstead-names`, which the helper installs and which keeps the last addresses it was given ([#134](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/134)). The helper update that brings this in is the last one with the few seconds of errors.
