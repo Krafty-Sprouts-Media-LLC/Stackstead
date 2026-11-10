@@ -1072,6 +1072,76 @@ Two things differ from demo v4. Its Metrics page opened empty with "Pick at leas
 
 Drawn but not built yet: all of it. The product has one service's Logs tab and nothing else here. The design covers the measures per server, per container and per app, 15-second points kept 30 days, comparing across services, and a log search that asks every server, with filters, counts, a histogram and the lines around a line. Beyond the design, these pages add: the three items the owner agreed to; the table of every service with its average, peak and limit; "could be smaller"; the disk forecast per server on this page; "what changed" beside a line that turned; what collecting costs; which servers answered a search and which did not; a search that says how far back it has looked; a link to one line; the version that was live when a line was written; and how many days of logs each server really keeps.
 
+## What the references do for every deployment in one list, and for activity
+
+Compared on 2026-11-10, before anything was proposed or drawn. One service's own deployments, one deployment's page and going back were studied and drawn earlier; this is the level above. I read Dokploy's and Coolify's code. Two studies read every other reference: Openship, temps, Zeabur, devpush, ZaneOps, Stormkit, HivePaaS and Peon; CapRover's server; Dokku and Kamal; and a pass over the other eleven folders. I checked forty of the studies' quoted lines in the code and all were there. Stackstead's design, its Phase 3 design, its built Activity page and demo v4's two pages were read again.
+
+### Every deployment in one list
+
+| Product | One list for everything | What a row says | Finding | Running and waiting | Acting from the list | Numbers, and what is kept |
+|---|---|---|---|---|---|---|
+| Dokploy | A tab under Overview: "All application and compose deployments in one place." | Service, project, environment, server, title, status, created | A search, "All statuses", "All types" | **A second tab shows the job runner's own table**: Job ID, a label such as "Application 1a2b3c4d…" with no name, State, Added, Processed, Finished, Error. Nothing on how many run at once or why one waits | Open. Cancel, for an active job | None |
+| Coolify | **None.** A small list in the top bar of what is "In progress" or "Queued" | Project and environment | None | | Open | |
+| Openship | **A top-level page**: "{deployments} total across {projects} projects", newest first | The project, a version, a state, **one chip per service**, the commit message, the age, the build time, the branch. Not who started it | A search, tabs by state, a project, 7 / 30 / 90 days, all in the address | **"Build queued · Position {n}" with the reason**: "Waiting for a simultaneous build slot." / "Waiting for available CPU or memory on the server." "It will start automatically." But only on its cloud | Cancel, "Rollback to this version", pin | **"Success rate", with its sum said**; daily outcomes; the average build; "Top 6 by failures". Releases to keep is a setting, and a rollback says when "its image has been pruned" |
+| Stormkit | "Team Deployments": "all of your team's deployments in a single view" | The commit, the branch, "by author", how long, "priority", "published" | None | A limit of 10, in a variable. **"Run next"** on a waiting one, and a pattern in the commit message that jumps the queue | Publish, run next, restart, stop | None |
+| devpush | "Latest deployments" on the team's home; the full list is per project | Project, environment, branch, the commit message or "Manual deploy" | Per project: environment, state, date, branch | One at a time per environment, the newest wins, **and the reason is kept**: "Canceled because a newer webhook deployment was queued." | Redeploy, roll back | None |
+| HivePaaS | One list of all tasks; a deploy is one kind | State, kind, how long, retries | Project, app, kind, state, dates | A limit of 10, in a config file | "Cancel task" | None |
+| Peon | No page. A notice for the whole workspace: "N deployments running" | "project / service", "Queued" or "Deploying", and "preview" | | | Open | |
+| temps | None | | | **A build server's rule in one sentence**: "Now: up to N builds at a time. A build waits up to X for a slot and stops after Y." A build that ran out of memory says to lower that number | | A calendar of deploys per project |
+| ZaneOps, Zeabur, CapRover | None | | | A limit in a variable (ZaneOps). Zeabur: "This build starts when another one finishes." CapRover: one build at a time for the whole server | | |
+| Dokku, Kamal | A command lists what is building now (Dokku). A lock that names who holds it (Kamal) | Dokku: the exact thing that started it | | | Cancel | Dokku: "pruned by count, not by age", 20 for each app |
+| seelf, windmill | A jobs page (seelf). windmill's runs page has about fifteen filters, who and what started it among them | | | windmill: a counter "Waiting for workers" and a chart of how long jobs waited | **windmill: "Cancel all jobs matching filters"** | |
+| The rest | Per app, or nothing | | | | | |
+| Stackstead today | The page of one deployment is built. Demo v4 draws a Deployments page: a sentence, chips by state, a table, and a "Build queue" card | | By state | Built: build slots on each server, "one per 4 GB of build memory, 1 to 4"; a push with more images than slots "builds them in turns, shown as waiting"; a newer push replaces an older deployment | | |
+
+### Who did what
+
+| Product | Where it is, and who sees it | What is recorded | What an entry says | Before and after | Finding | Kept, and taken out |
+|---|---|---|---|---|---|---|
+| Dokploy | **A paid feature**: "Audit logs are available as part of Dokploy Enterprise." | "Track all actions performed by members": created, updated, deleted, deployed, cancelled, sign-ins | A table: date, email, action, resource, name, role, metadata | None | User, name, action, resource, dates | **Export** for spreadsheets or in full, with its limit said: "Only the newest N of M entries are included." |
+| Coolify | In the team's settings: "Activity from the last 90 days for the current team." | Actions by people, tokens, the API, an AI client, webhooks, the system and the scheduler | Actor, activity, source, time. A token shows by its name | **"View changes": the field, "Previous value", "New value"**, with secrets replaced by "[REDACTED]" | A search, the action, the source | 90 days. No export |
+| Openship | **A page of its own, "not a settings tab: nothing here is a setting"** | About 120 kinds. **Refusals**: "tried to delete", "App deletion refused". What the system did by itself, about a third of all rows. **Switching recording off is itself recorded** | **A sentence**: "Sarah deployed api-gateway", with where it came from: "Dashboard", "AI assistant", "CLI", "API", "Webhook", "System". An AI client shows under its own name. Opened: who, "Came from", the address | "Before" / "After" / "Removed" as data, behind "Technical details" | Tabs by kind with counts, a search, a person, a period, a source, all in the address; grouped by day | 7 to 365 days, 90 by default. "Older entries are deleted automatically." No export |
+| temps | A top-level page, for admins | Widely, **with failures**: a failed sign-in, "permission denied", a refused second step | A sentence with the raw code under it: "Assigned role admin to x". The address with its city and country | None | Kind, user, a time range | "Audit records are the system's history of record and must outlive the accounts they describe" |
+| HivePaaS | One list for the system, and the same list for one project | 31 kinds, few on purpose. **A refusal is first-class**: "a denied attempt is the only signal that somebody is trying doors" | A card: allowed or denied, the kind, the person, an "API Key" mark, the address, the session | A detail that "must never hold a secret value, not even shortened or hashed" | Project, app, kind, source, result, person, dates | "Rows are append-only." 90 days, **and the record of a revealed secret cannot be aged out early**: "shortening it would be a supported way to erase the record of one's own reveals" |
+| Peon | In settings, for the owner | "Mutating actions in this workspace" | When, actor, action, target, with the actor's role at the time | Data | A search, action, actor, dates | Not found |
+| windmill | A top-level page. "You can only see your own audit logs unless you are an admin." | Operations by kind | A table with raw operation names | The parameters | **Click a value to filter by it**; a time line that zooms; "View run" | 365 days by default; a download of what is on the screen |
+| Stormkit | An "Activity Feed" for a team or one app. **Paid** | Changes, publishes, "Revealed environment variable values" | A sentence with links, "by x" or "x api key" | **A "Diff" for each row**, and a secret as a mark, not a value: "(SMTP password changed)" | None | Not found |
+| Kamal, capistrano, Dokku | A text file on the server | Deploys and commands | One line: "deployed as release x by user" | | | A file that is only added to |
+| Zeabur, ZaneOps, devpush, CapRover and the rest | None | | | | | |
+| Stackstead today | **Built**: an Activity page with When, Who, What and a tag, and a filter by who made the change. Designed: "immutable from the UI and retained for 1 year", an export, and every action "where possible, undoable" | Every change, by a person, the assistant, an MCP client, GitHub or the scheduler; every terminal command; every restore test | A sentence | Not built | By who | A year |
+
+What this shows:
+
+- **A list of every deployment exists in a few places, and it is always history first.** Nobody puts what is running and waiting above it, and nobody says what a waiting deployment waits behind. Dokploy shows its job runner's table with ids in place of names.
+- **How many may run at once is hidden.** It is a variable or a config file nearly everywhere. Only temps says a build server's rule in a sentence. Stackstead already has build slots, and no screen says so.
+- **The row rarely says who or what started a deployment**, and only windmill can filter by it.
+- **Numbers about deploying exist once** (Openship), with the sum behind the success rate said.
+- **Who did what is paid in two references** (Dokploy, Stormkit) and missing in five. Stackstead has it built and free.
+- **The best records keep refusals and what the system did by itself** (Openship, HivePaaS, temps), and three keep before and after (Coolify, Openship, Stormkit). Only Coolify lists the fields in words; the others show data side by side.
+- **Nobody acts from an entry.** No undo, no "this was not me", no ending a session. Stackstead's design already says every action declares a way to undo it.
+- **HivePaaS has the sharpest rule:** the record of a revealed secret cannot be made to disappear by shortening how long entries are kept.
+
+What each reference adds to the proposal:
+
+- **Openship:** one row for one push, with a chip for each service; a waiting deployment with its place and its reason; the success rate with its sum; saying when an old version's image is gone. For activity: a page of its own; sentences; refusals; where an act came from, with an AI client under its own name; every filter in the address; recording its own switching off.
+- **Coolify:** before and after as fields in words, with secrets replaced; the small list of what is in progress, kept in the top bar.
+- **temps:** a build server's rule in one sentence; failed sign-ins and denials; the address with its place; entries that outlive the account.
+- **HivePaaS:** refusals as a result you can filter by; the floor under revealed secrets; the same list for one project; few kinds.
+- **devpush:** the reason a deployment was stopped, kept and shown; the confirm that says what it will stop.
+- **Stormkit:** "Run next" on a waiting deployment; a secret as a mark and not a value.
+- **windmill:** click a value to filter by it; "stop all that match"; how long things waited.
+- **Zeabur:** the plain sentence for waiting. **Dokku:** the exact thing that started a deployment; how many are kept, said. **Kamal:** a hold that names who holds it, which the redesign already has.
+- **Dokploy:** an export that says what it leaves out; and the lesson of a queue shown as the runner's own table.
+- **Left out on purpose:** pinning a version (the redesign keeps the last 5 and says so); a pattern in a commit message that jumps the queue; deleting a deployment from the list; raw operation codes as the main text of an entry.
+
+Three things in the proposal add to the design, so they are the owner's call: "this was not me" on an entry, which ends that session or cancels that token and tells the owners; sign-ins and refused attempts kept in Activity beside changes; and "run next" on a waiting deployment.
+
+The proposal sent to the owner, three pages in `v3/`:
+
+1. **Deployments.** What is running and what is waiting comes first, and each waiting one says what it waits for by name: a build slot, checks, a hold, or the deployment in front of it. Then the history, one row for each push: what changed, which service and project, who or what started it, how it ended and how long it took, with previews marked. Filters by state, project and who started it. Stop, try again and go back, from the row. A line on each build server's rule and how long builds waited. Numbers for 30 days: how many, how many went live, the usual time, and the step that fails most.
+2. **Activity.** A sentence for each entry, grouped by day, with who it was and where it came from: a person, the assistant, an AI client by name, GitHub, the scheduler, a token. What Stackstead did by itself can be hidden. Refused attempts and sign-ins are there too. One entry opened: before and after, field by field, with a secret shown as "changed" and never as a value; where it came from; the approval behind it; "Undo this" where the action can be undone; and "This was not me". Search, filters you can link to, and an export that says what it holds.
+3. **What both say when something is unusual:** a deployment waiting behind another by name, held, replaced, stopped by a person, lost with its server, out of memory; an entry by someone since removed, by a token since cancelled, refused, an undo that is no longer possible, and what "this was not me" did.
+
 ## The frame attempt 2 proposes
 
 1. **A left sidebar holds the platform.** The workspace switcher, search and one strong New button at the top; then Home and Activity; Projects, Deployments and Templates; Servers, Domains and Backups; Alerts, Metrics, Logs and Uptime; Approvals & AI. Settings and the account sit at the bottom. Links carry their state: 1 deploying, 6 alerts, 3 approvals.
