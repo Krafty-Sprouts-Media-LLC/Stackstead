@@ -8,9 +8,10 @@ The new Stackstead UI/UX: one design that every area of the platform builds on. 
 
 | Attempt | Files | What it tries | Owner's verdict |
 |---|---|---|---|
-| 1 | `v1/service.html` | The service page (booking-api). Everything demo v4's service page shows, in a fixed frame with far fewer sentences. | Waiting (2026-11-10). |
+| 1 | `v1/service.html` | The service page (booking-api). Everything demo v4's service page shows, in a fixed frame with far fewer sentences. The platform's areas sit across the top. | The page was approved as a direction ("Yes, do the rest"). The owner then questioned the top menu and the Databases link, and asked for a sidebar version (2026-11-10). |
+| 2 | `v2/service.html` | The same service page with a left sidebar, as the full-range references have. The menu holds demo v4's links without Databases. Inside a service it folds to its icons and the service's sections take its place. Also live: charts you can point at, a time range that redraws them, log lines that arrive, a light and dark switch. | Waiting (2026-11-10). |
 
-Pictures of each attempt are in `shots/`, taken at 1440 wide. `compare-v1.html` shows demo v4's service page beside attempt 1.
+Pictures of each attempt are in `shots/`, taken at 1440 wide. `compare-v1.html` shows demo v4's service page beside attempt 1, and `compare-v2.html` shows attempt 1 beside attempt 2.
 
 ## What the eleven references do for navigation
 
@@ -39,7 +40,18 @@ What this shows:
 
 Attempt 1 put the areas across the top. That goes against the first point, and its Databases link against the second. Both are open questions for the next attempt.
 
-## The frame attempt 1 proposes
+## The frame attempt 2 proposes
+
+1. **A left sidebar holds the platform.** The workspace switcher, search and one strong New button at the top; then Home and Activity; Projects, Deployments and Templates; Servers, Domains and Backups; Alerts, Metrics, Logs and Uptime; Approvals & AI. Settings and the account sit at the bottom. Links carry their state: 1 deploying, 6 alerts, 3 approvals.
+2. **No Databases link.** A database lives in its project, like any other service, as in every reference.
+3. **Open a service, server or database and the sidebar becomes that thing.** A way back to the project, the thing's name (which switches to its neighbours), then all of its sections as words. No tab row.
+4. **The platform never disappears.** Inside a thing its menu folds to a strip of icons in the same order. Point at the strip, or press the button at the left of the bar, and the full menu slides out over the sections.
+5. **A slim bar on top:** where you are on the left; what is deploying, alerts, the theme switch and the assistant on the right.
+6. Page order, short statements, state colours and the saved-once rule are as in attempt 1.
+
+In `v2/`, `system.css` holds the tokens and every shared part, `shell.js` builds the sidebar and the bar from a few lines each page sets, and `charts.js` draws the charts and feeds the log.
+
+## The frame attempt 1 proposed
 
 These are the rules every later screen would follow.
 
@@ -67,7 +79,7 @@ Name, environment, state, Open, Terminal and Deploy. The six facts (address, sou
 
 ## Looking at it
 
-Open `v1/service.html` in a browser. No server is needed. Add `?theme=dark` to the address for the dark version.
+Open `v2/service.html` (or `v1/service.html`) in a browser. No server is needed. In attempt 2 the moon button in the bar switches to dark; in attempt 1 add `?theme=dark` to the address.
 
 ## Borrowed pieces
 
