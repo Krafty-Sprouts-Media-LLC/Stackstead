@@ -559,6 +559,80 @@ Drawn but not built yet:
 - Health check: the five kinds, the address, the port and "wait at most" exist. Not built: "Test now" and its answer; reading the address and the image's own check for you; "what if it stops answering later" with a restart after failures and a stop after too many; each part's state with its last result; the strip of results; "not known" as a state.
 - Resources: copies, the two limits, "one copy at a time" and the stop time exist. Not built: sizes as cards; the suggestion from real use; use, peak and the server's room beside each field; the fit check that counts builds and the other services (issue #189); a refusal above the server's size; the sentence after a stop for memory with its button; a count of how often a limit was hit.
 
+## What the references do for a service's storage, and its workers and scheduled jobs
+
+Compared on 2026-11-10, before anything was proposed or drawn. I read Dokploy's and Coolify's code. Two studies read every other reference: Zeabur, temps, Openship, HivePaaS, ZaneOps, Peon, devpush and Stormkit in code; CapRover's server (its dashboard is not in the folder); Dokku and Kamal from their documents, being command-line tools; and a pass over the other ten folders. I checked twenty of the studies' quoted lines in the code. Stackstead's own guide, its platform design and what the redesign already says about booking-api's parts were looked at again.
+
+### Storage
+
+| Product | Kinds, and the form | What it shows afterwards | Does it say what is lost | More than one copy | Removing |
+|---|---|---|---|---|---|
+| Dokploy | A folder of the server, a named volume, or a file with its content; on the Advanced tab | The list | No | Warns only for a cluster | "Are you sure you want to delete this volume?" |
+| Coolify | A volume (name, path inside), a file, a file or folder of the server. For previews: "Adds -pr-N ... so each preview uses isolated data. Disabling it shares production data with previews." | **Whether a backup is on for each row, and where it goes** | No | Not found | Type the storage's name |
+| Zeabur | A path, a size ("A volume can grow but never shrink"), read-only | **How full it is**, where it is kept, which services use it; a file browser with a "Kept" column | **Yes, alone:** "Files anywhere else in the container are lost on restart", and it spots a known database that keeps its data on no volume, with a one-click fix | Warns in the plan before applying | Removing keeps the data; deleting says the data goes |
+| temps | A name, a size, "Keep the data when the volume is deleted" (on); then a path. **Refuses** `/`, `/proc`, `/sys` and more, with the reason | Where the data is; "The next deployment mounts 1 attached volume." | No | **Refused** with more than one copy | The words change with what will really happen; a typed name only when data goes |
+| Openship | "On the host", "Inside the service", read only. Folders of the server are off unless the operator allows them | **Bytes used** per volume, measured when asked | No | Not checked | "Start with empty storage" keeps the old one: "Its previous data and backups will be kept." |
+| HivePaaS | Volumes are things of their own, with Docker's options; the Docker socket is never allowed | A table; which apps read this app's storage; "Reset permissions" | No. It warns when the folder already has data | Warns where copies are set | "Also delete the stored data", unticked |
+| ZaneOps | Mode, path inside, path on the server, name; another service's volume; files | A list | No | Not found | Refused while shared |
+| Peon | A name and a path | A list | No | Not found | Deleting the service deletes its volumes |
+| devpush, seelf | From the Compose file only | | seelf warns in the deploy log that a folder of the server "is not supported" | | devpush: "Persistent volumes are retained for 7 days" |
+| Dokku, Kamal, CapRover | A command or a file. Dokku has presets for who owns the files. CapRover holds an app with data at one copy | Reports in the terminal | Dokku's documents warn of data loss under `/app` | One copy (CapRover) | Dokku keeps the server's folder unless told otherwise |
+| Stackstead today | A named volume with a path. The Compose import names unnamed volumes and says so, and turns a small mounted file into a variable placed as a file | The name and the path | The redesign's terminal page says it; the product does not | A database always runs one copy | Volumes are kept when a service is deleted |
+
+### Workers
+
+| Product | More than one process of the same app | The form | Deploying together | What is shown |
+|---|---|---|---|---|
+| Dokploy, Coolify, Zeabur, temps, HivePaaS, ZaneOps, Peon, devpush, Stormkit, CapRover, seelf | **No.** A worker is a second application or service with no port | | Deployed on its own | |
+| Openship | **Yes: "Workers & schedulers"**, kinds Web, Worker, Scheduler | Name, type, command, copies (1 to 100), "Single instance", a stop time. **Suggested from the code** (Laravel's queue and scheduler, Sidekiq), never started unasked | Same image always. New workers start beside the old; a scheduler stops first. A part that dies in its first 15 seconds fails the deploy | Per copy: state, restarts, logs |
+| Dokku, Kamal (commands) | Yes: process types from a Procfile; roles | A line per type | One version for all; a stop signal, a wait, then a hard stop | Reports in the terminal |
+| Stackstead today | The design says workers are "processes of the same service". **Built: a worker is its own service, tied to the app by a deploy group** so they deploy together and never run different versions | A service with no port | Together, with the release step | Its own page |
+
+### Scheduled jobs
+
+| Product | Where the command runs | Entering the schedule | Runs | A run that fails or is missed |
+|---|---|---|---|---|
+| Dokploy | Inside the running container | A cron line with seven presets; a time zone picker | "Run manually"; output kept | Nothing found |
+| Coolify | Inside the running container | "daily" or a cron line; "Runs in the server timezone" | Recent runs with output | **"Disabled because it keeps failing"** |
+| Zeabur | A new container copied from the service. It stays on the old image after a deploy, and says so | A cron line, **read back in words**; a time zone; **"If the last run is still running": skip, run both, or stop the last** | The newest 50; "Run now"; pause | Feeds the service's diagnosis |
+| temps | A new container from the current version; set in a file only | A file | The last 10 | **A skipped run is recorded with its reason.** A separate page notices outside jobs that never started |
+| HivePaaS | Inside the running container | An interval or a cron line, with **"Next Runs" listed** and the time zone named | Tasks with live output; "Run Now"; cancel | A notice per job |
+| Openship | On the server itself, on a page apart from the app | A cron line in UTC | Trigger, attempt, exit code, output, live; "Run now" | A notice per job; a run cut off by a restart is closed as "Interrupted" |
+| Peon | Inside the running container | A cron line; the clock is not said | Runs with output | A notice |
+| Stormkit | A web address is called, no command | A cron line with a link to a site that explains it; a note "who to ping when it breaks" | Past calls | Retries for 5 minutes |
+| Dokku (commands) | A new container from the current image | A file; allow, forbid or replace overlap | Output only by mail | Mail |
+| ZaneOps, devpush, CapRover, seelf, Kamal | None for an app | | | |
+| Stackstead today | A scheduled service starts for each run and stops after | A five-field cron line, in the server's time zone | The last 100 with start, duration, exit code and output | An overlapping run is skipped and says why |
+
+What this shows:
+
+- **Only Zeabur says what is not kept.** Everyone else says volumes "keep data across deploys" and leaves the rest to be found out. Nobody reads the folders an image declares, and nobody notices a service writing where nothing is kept.
+- **How full a volume is, is shown by two** (Zeabur, Openship). Nobody shows how fast it grows.
+- **Deleting is split:** kept unless you tick (HivePaaS, temps, Dokku) or gone with the service (Peon, seelf). Only devpush keeps a deleted volume for a while, and it has no button to bring it back.
+- **Workers inside the service exist in one panel only, Openship.** Everywhere else a worker is a second service, which is also what Stackstead builds today, against its own design.
+- **The schedule is a raw cron line everywhere.** Zeabur reads it back in words, HivePaaS lists the next runs; nobody does both, and only Dokploy has presets.
+- **A job that did not run is nearly invisible.** Only temps records a skipped run with a reason.
+
+What each reference adds to the proposal:
+
+- **Zeabur:** the sentence on what is lost and a "kept" mark per place; how full, and what happens when full; removing against deleting, said truthfully; the overlap question in its own words; the schedule read back.
+- **temps:** refusing dangerous paths with the reason; saying where a change stands ("the next deployment mounts it"); the skipped run as a row; running a job on the current version.
+- **Openship:** workers as rows of the service, suggested from the code; a scheduler held at one copy; bytes used; "start with empty storage" that keeps the old data.
+- **Coolify:** the backup state on each storage row; previews with their own copy of the data; a job switched off after failing again and again.
+- **HivePaaS:** the next runs listed with the time zone; the warning when a folder already holds another database's data; keeping data unless a box is ticked.
+- **Dokploy:** presets for a schedule.
+- **devpush:** keeping a deleted volume for 7 days.
+- **Dokku, Kamal:** a wait before a hard stop, per part; who owns the files.
+- **Left out on purpose:** folders of the server mounted in (Stackstead refuses them on import already); Docker's mount options; jobs that run on the server itself; calling a web address on a schedule.
+
+One thing for the owner to settle. The platform design says workers are processes of the same service, and the redesign's menu already shows "Workers & scheduled jobs" inside booking-api. The product today makes a worker its own service in a deploy group. The proposal draws the design's shape: a deploy group is shown as one service with parts. Building it means either changing the model or showing groups that way.
+
+The proposal sent to the owner, three pages in `v3/`:
+
+1. **A service's Storage.** One sentence on what is kept and what is not. Each kept place with how full it is, how fast it grows, when it was last written and whether it is backed up. Places the service writes to that are not kept, found for you, each with "Keep it". Adding a place with paths suggested from the image and the kind of app, and dangerous ones refused with the reason.
+2. **A service's Workers & scheduled jobs.** Workers as rows under the web part: command, copies, state, and how long one may take to finish a job when stopping; suggested from the code. Scheduled jobs with the schedule in words, the next runs with the time zone, the last result, and "has not run since". One job opened: where it runs, what to do if the last run is still going, and its runs with output.
+3. **What both say when something is wrong:** a full volume; a path that is refused; a folder that already holds data; removing against deleting, and a deleted volume kept for 7 days; a worker cut off during a deploy; a run that failed, was skipped or was missed; a job switched off after failing again and again.
+
 ## The frame attempt 2 proposes
 
 1. **A left sidebar holds the platform.** The workspace switcher, search and one strong New button at the top; then Home and Activity; Projects, Deployments and Templates; Servers, Domains and Backups; Alerts, Metrics, Logs and Uptime; Approvals & AI. Settings and the account sit at the bottom. Links carry their state: 1 deploying, 6 alerts, 3 approvals.
