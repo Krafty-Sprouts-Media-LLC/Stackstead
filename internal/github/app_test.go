@@ -169,6 +169,12 @@ func newFakeGitHub(t *testing.T, prefix string) *fakeGitHub {
 	mux.HandleFunc("POST /login/oauth/access_token", func(w http.ResponseWriter, r *http.Request) {
 		f.exchange = map[string]string{}
 		_ = json.NewDecoder(r.Body).Decode(&f.exchange)
+		// As GitHub: JSON only when asked for it, form-encoded otherwise (#178).
+		if r.Header.Get("Accept") != "application/json" {
+			w.Header().Set("Content-Type", "application/x-www-form-urlencoded")
+			_, _ = w.Write([]byte("access_token=ghu_person&scope=&token_type=bearer"))
+			return
+		}
 		if f.exchange["code"] != "good-code" { // GitHub answers 200 with an error inside
 			_ = json.NewEncoder(w).Encode(map[string]any{"error": "bad_verification_code", "error_description": "The code passed is incorrect or expired."})
 			return

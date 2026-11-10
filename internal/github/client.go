@@ -73,6 +73,11 @@ func (c *Client) do(ctx context.Context, method, path, auth string, in, out any)
 
 // send sends one request to a full address.
 func (c *Client) send(ctx context.Context, method, address, auth string, in, out any) error {
+	return c.sendAs(ctx, method, address, auth, "application/vnd.github+json", in, out)
+}
+
+// sendAs sends one request asking for the answer as accept.
+func (c *Client) sendAs(ctx context.Context, method, address, auth, accept string, in, out any) error {
 	var body io.Reader
 	if in != nil {
 		b, err := json.Marshal(in)
@@ -85,7 +90,7 @@ func (c *Client) send(ctx context.Context, method, address, auth string, in, out
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("Accept", accept)
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	req.Header.Set("User-Agent", "Stackstead")
 	if in != nil {
@@ -181,7 +186,8 @@ func (c *Client) ExchangeCode(ctx context.Context, clientID, clientSecret, code 
 		Description string `json:"error_description"`
 	}
 	in := map[string]string{"client_id": clientID, "client_secret": clientSecret, "code": code}
-	if err := c.send(ctx, http.MethodPost, WebBase(c.Web)+"/login/oauth/access_token", "", in, &out); err != nil {
+	// GitHub answers this one form-encoded unless asked for JSON.
+	if err := c.sendAs(ctx, http.MethodPost, WebBase(c.Web)+"/login/oauth/access_token", "", "application/json", in, &out); err != nil {
 		return "", err
 	}
 	if out.AccessToken == "" {
