@@ -168,7 +168,7 @@ const SCENES = {
 		now: null,
 		took: 182,
 		pill: ['ok', 'Live'],
-		verdict: 'All 9 steps passed. Visitors moved to this version at 14:05 with nothing offline.',
+		verdict: 'All 9 steps passed. Visitors moved to this version at 22:42 with nothing offline.',
 		pick: 'release',
 		notes: {},
 		st: DONE,
@@ -271,7 +271,7 @@ const use = (name, cls = '') => `<svg class="icon ${cls}"><use href="#i-${name}"
 const fmt = (s) => (s >= 60 ? `${Math.floor(s / 60)}m ${String(Math.round(s % 60)).padStart(2, '0')}s` : `${Math.round(s)}s`)
 const pct = (s) => `${(s / SPAN) * 100}%`
 const esc = (x) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;')
-const clock = (s) => `14:0${2 + Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+const clock = (s) => `22:${39 + Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 const mark = (state) =>
 	({
 		ok: use('circle-check', 'ok'),
@@ -301,7 +301,7 @@ function head() {
 	const facts = [
 		['Commit', '<a class="mono" href="#">8c41f0e</a> <small>on main</small>'],
 		['Started by', 'A push <small>by Adaeze Nwosu</small>'],
-		['Started', '<span class="num">Today 14:02</span>'],
+		['Started', '<span class="num">Today 22:39</span>'],
 		running
 			? ['So far', `<span class="num" data-elapsed="${sc.now}">${fmt(sc.now)}</span> <small>usually 2m 40s</small>`]
 			: scene === 'live'
@@ -309,7 +309,7 @@ function head() {
 				: ['Took', '<span class="num">2m 32s</span> <small>until it stopped</small>'],
 		['Built on', 'edge-01'],
 		scene === 'live'
-			? ['Visitors get', '<span class="state ok">This version</span> <small>since 14:05</small>']
+			? ['Visitors get', '<span class="state ok">This version</span> <small>since 22:42</small>']
 			: ['Visitors get', `Cache availability lookups <small>${scene === 'failed' ? 'nothing changed' : 'until the switch'}</small>`],
 	]
 	$('facts').innerHTML = facts.map(([k, v]) => `<div class="fact"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('')
@@ -336,10 +336,10 @@ function head() {
 						<code class="tech">SQLSTATE[42701] duplicate column "reminder_sent_at" of relation "bookings" · exit code 1 after 6 s</code>
 					</div>
 					<div class="issue-side">
-						<span class="issue-meta">A snapshot of orders-db was taken at 14:04, just before</span>
+						<span class="issue-meta">A snapshot of orders-db was taken at 22:41, just before</span>
 						<div class="issue-actions">
 							<button class="btn btn-primary" title="Runs again from the release step with the image already built. Nothing is rebuilt.">Retry from the release step</button>
-							<button class="btn" title="Puts orders-db back as it was at 14:04. You check a test copy first.">Restore the snapshot</button>
+							<button class="btn" title="Puts orders-db back as it was at 22:41. You check a test copy first.">Restore the snapshot</button>
 						</div>
 					</div>
 				</article>

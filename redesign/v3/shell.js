@@ -42,9 +42,9 @@
 					items: [
 						['overview', 'Overview', '', '', 'service.html'],
 						['deployments', 'Deployments', '6', '', 'service-deployments.html'],
-						['logs', 'Logs'],
-						['metrics', 'Metrics'],
-						['terminal', 'Terminal'],
+						['logs', 'Logs', '', '', 'service-logs.html'],
+						['metrics', 'Metrics', '', '', 'service-metrics.html'],
+						['terminal', 'Terminal', '', '', 'service-terminal.html'],
 						['backups', 'Backups', '', '', 'service-backups.html'],
 					],
 				},

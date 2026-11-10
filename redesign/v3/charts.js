@@ -66,6 +66,59 @@
 				},
 			],
 		},
+		// One service (booking-api), on its Metrics page. `usual` is what the same hours
+		// looked like a week before; `events` are marked on the time axis.
+		'm-rps': {
+			max: 16, ticks: ['16', '8', '0'], seed: 7, events: true,
+			at: (t, r) => 5.2 + 7.5 * bump(t, 0.74, 0.17) + 1.6 * bump(t, 0.05, 0.08) + (r() - 0.5) * 1.8 - 2.2 * bump(t, 1, 0.07),
+			usual: (t, r) => 5 + 7 * bump(t, 0.73, 0.18) + 1.4 * bump(t, 0.05, 0.08) + (r() - 0.5) * 1.2,
+			fmt: (v) => `${v.toFixed(1)} requests per second`,
+		},
+		'm-lat': {
+			max: 2600, ticks: ['2.6 s', '1.3 s', '0'], events: true,
+			lines: [{ at: 1000, dash: '2 3', color: 'var(--err)', flag: 'alert at 1 s', cls: 'err' }],
+			usual: (t, r) => 400 + (r() - 0.5) * 120,
+			series: [
+				{ seed: 21, color: 'var(--data)', at: (t, r, bad) => 400 + (r() - 0.5) * 150 + 160 * bump(t, 0.62, 0.02) + bad * (1400 + (r() - 0.5) * 120), fmt: (v) => `p95 ${Math.round(v).toLocaleString('en')} ms` },
+				{ seed: 22, color: 'var(--ink-3)', at: (t, r, bad) => 150 + (r() - 0.5) * 50 + bad * (620 + (r() - 0.5) * 60), fmt: (v) => `p50 ${Math.round(v)} ms` },
+				{ seed: 23, color: 'var(--warn)', at: (t, r, bad) => 690 + (r() - 0.5) * 220 + 260 * bump(t, 0.62, 0.02) + bad * (1650 + (r() - 0.5) * 240), fmt: (v) => `p99 ${Math.round(v).toLocaleString('en')} ms` },
+			],
+		},
+		'm-err': {
+			max: 30, ticks: ['30', '15', '0'], events: true,
+			series: [
+				{ seed: 47, color: 'var(--err)', at: (t, r, bad) => 1.2 + (r() - 0.5) * 1.2 + 1.5 * bump(t, 0.3, 0.02) + bad * (15 + (r() - 0.5) * 4), fmt: (v) => `${v.toFixed(1)} server errors per 1,000` },
+				{ seed: 48, color: 'var(--ink-3)', at: (t, r) => 4.2 + (r() - 0.5) * 2.6, fmt: (v) => `${v.toFixed(1)} refused requests` },
+			],
+		},
+		'm-cpu': {
+			max: 120, ticks: ['120%', '60%', '0%'], seed: 3, events: true,
+			at: (t, r, bad) => Math.min(100, 26 + 16 * t + 22 * bump(t, 0.74, 0.16) + (r() - 0.5) * 14 + bad * 42),
+			usual: (t, r) => 24 + 14 * t + 20 * bump(t, 0.73, 0.17) + (r() - 0.5) * 9,
+			lines: [{ at: 100, dash: '2 3', color: 'var(--ink-2)', flag: 'limit, 1 core' }],
+			fmt: (v) => `${Math.round(v)}% of 1 core`,
+		},
+		'm-mem': {
+			max: 1200, ticks: ['1.2 GB', '600 MB', '0'], seed: 11, events: true,
+			at: (t, r, bad) => 640 + 180 * t ** 1.4 + (r() - 0.5) * 16 + bad * 105,
+			usual: (t, r) => 610 + 60 * t + (r() - 0.5) * 14,
+			lines: [{ at: 1024, dash: '2 3', color: 'var(--ink-2)', flag: 'limit, 1 GB' }],
+			fmt: (v) => `${Math.round(v)} MB`,
+		},
+		'm-net': {
+			max: 8, ticks: ['8', '4', '0'], events: true,
+			series: [
+				{ seed: 71, color: 'var(--data)', at: (t, r) => 1.6 + 2.6 * bump(t, 0.74, 0.17) + (r() - 0.5) * 0.7, fmt: (v) => `${v.toFixed(1)} Mbit/s in` },
+				{ seed: 72, color: 'var(--ink-3)', at: (t, r) => 2.4 + 3.6 * bump(t, 0.74, 0.17) + (r() - 0.5) * 0.9, fmt: (v) => `${v.toFixed(1)} out` },
+			],
+		},
+		'm-io': {
+			max: 4, ticks: ['4', '2', '0'], events: true,
+			series: [
+				{ seed: 73, color: 'var(--data)', at: (t, r) => 0.5 + 0.5 * t + (r() - 0.5) * 0.4, fmt: (v) => `${v.toFixed(1)} MB/s written` },
+				{ seed: 74, color: 'var(--ink-3)', at: (t, r) => 0.9 + 0.7 * bump(t, 0.74, 0.17) + (r() - 0.5) * 0.4, fmt: (v) => `${v.toFixed(1)} read` },
+			],
+		},
 		// One server (edge-01). Its helper lost contact from 12:25 to 13:10, so every chart has that gap.
 		'srv-cpu': {
 			max: 100, ticks: ['100%', '50%', '0%'], seed: 61, gapAgo: [571, 616],
@@ -107,6 +160,11 @@
 	const W = 300
 	const H = 84
 	const N = 120
+	// What happened to booking-api, in minutes before the demo's clock.
+	const EVENTS = [
+		{ ago: 813, what: 'Deployed "Cache availability lookups" today at 09:08' },
+		{ ago: 7403, what: 'Deployed "Update payment library" last Thursday at 11:18' },
+	]
 
 	function clock(minutesAgo, rangeMin) {
 		if (rangeMin > 1440) {
@@ -121,7 +179,10 @@
 		const c = CHARTS[el.dataset.chart]
 		const R = RANGES[range]
 		const y = (v) => H - (Math.max(0, Math.min(c.max, v)) / c.max) * (H - 2) - 1
-		const series = (c.series ?? [{ ...c, color: 'var(--data)' }]).map((s) => {
+		const compared = document.documentElement.dataset.compare === 'on' && c.usual
+		const all = [...(c.series ?? [{ ...c, color: 'var(--data)' }])]
+		if (compared) all.push({ seed: 900 + (c.seed ?? 0), color: 'var(--ink-3)', dash: '3 3', at: c.usual, fmt: (v) => `a week before ${Math.round(v).toLocaleString('en')}` })
+		const series = all.map((s) => {
 			const r = rng(s.seed + R.min)
 			const values = Array.from({ length: N }, (_, i) => {
 				const t = i / (N - 1)
@@ -156,7 +217,10 @@
 		}).join('')
 		const marks = (c.lines ?? []).map((l) => `<line x1="0" x2="${W}" y1="${y(l.at)}" y2="${y(l.at)}" stroke="${l.color}" stroke-dasharray="${l.dash}" vector-effect="non-scaling-stroke"/>`).join('')
 		const flags = (c.lines ?? []).filter((l) => l.flag).map((l) => `<span class="chart-flag ${l.cls}" style="top:${(y(l.at) / H) * 100}%;right:auto;left:0">${l.flag}</span>`).join('')
-		const paths = series.map((s) => `<path d="${s.line}" fill="none" stroke="${s.color}" stroke-width="1.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`).join('')
+		const paths = series.map((s) => `<path d="${s.line}" fill="none" stroke="${s.color}" stroke-width="1.5" stroke-linejoin="round"${s.dash ? ` stroke-dasharray="${s.dash}"` : ''} vector-effect="non-scaling-stroke"/>`).join('')
+		// Deployments in this range, as a mark on the time axis.
+		const happened = c.events ? EVENTS.filter((e) => e.ago < R.min) : []
+		const events = happened.map((e) => `<i class="chart-mark" style="left:${(1 - e.ago / R.min) * 100}%" title="${e.what}"></i>`).join('')
 		el.innerHTML = `
 			<div class="chart-y">${c.ticks.map((t) => `<span>${t}</span>`).join('')}</div>
 			<div class="chart-plot">
@@ -167,7 +231,7 @@
 					${marks}
 					${paths}
 				</svg>
-				${flags}
+				${flags}${events}
 				<i class="cross"></i>${series.map((s) => `<i class="dot" style="background:${s.color}"></i>`).join('')}<span class="chart-tip"></span>
 			</div>
 			<div class="chart-x">${R.x.map((t) => `<span>${t}</span>`).join('')}</div>`
@@ -197,8 +261,13 @@
 	}
 
 	const charts = [...document.querySelectorAll('[data-chart]')]
-	const redraw = (range) => charts.forEach((el) => draw(el, range))
+	let shown = '24h'
+	const redraw = (range = shown) => {
+		shown = range
+		charts.forEach((el) => draw(el, range))
+	}
 	redraw('24h')
+	window.redrawCharts = redraw
 
 	// A choice of one: pressing a button in a .seg group releases the others.
 	for (const seg of document.querySelectorAll('.seg')) {

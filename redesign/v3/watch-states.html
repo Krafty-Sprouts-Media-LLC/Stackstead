@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>When there is nothing to show · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page's own layout: three lists side by side. */
+.sheet {
+	max-width: 1360px;
+	margin: 0 auto;
+	padding: 28px 32px 56px;
+}
+.sheet-head {
+	display: flex;
+	align-items: flex-end;
+	gap: 16px;
+	margin-bottom: 28px;
+}
+.sheet-head p {
+	max-width: 78ch;
+	margin-top: 4px;
+	color: var(--ink-2);
+}
+.flow {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 28px;
+	align-items: start;
+}
+.specimen > h2 {
+	font-size: 14px;
+	font-weight: 600;
+}
+.specimen > p {
+	min-height: 58px;
+	margin: 3px 0 12px;
+	color: var(--ink-2);
+	font-size: 13px;
+}
+.specimen .checks {
+	background: var(--surface);
+}
+.specimen .check {
+	flex-direction: column;
+	gap: 3px;
+	padding: 12px 14px;
+}
+.specimen .check .state {
+	width: auto;
+	font-weight: 600;
+}
+.specimen .check p {
+	font-size: 13.5px;
+}
+.specimen .check .link {
+	margin-top: 3px;
+}
+</style>
+</head>
+<body>
+
+<main class="sheet">
+	<div class="sheet-head">
+		<div>
+			<h1>When there is nothing to show</h1>
+			<p>What a service's Logs, Metrics and Terminal say when they are empty or cannot open. Each case has its own sentence and one way forward, so an empty box never has to be worked out. Zeabur, temps and Openship write their states this way; most of the others have one line for every case.</p>
+		</div>
+		<button class="btn" id="theme" style="margin-left:auto">Switch light and dark</button>
+	</div>
+
+	<div class="flow">
+		<section class="specimen">
+			<h2>Logs</h2>
+			<p>Dokploy says "No logs found" for all of these. Stormkit says "It's quite empty in here." Zeabur names the copy that was replaced; Openship gives the exit code.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state idle">Never deployed</span>
+					<p>booking-api has not been deployed yet, so it has written nothing.</p>
+					<a class="link" href="deploy.html">Deploy it<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state ok">Connected, and quiet</span>
+					<p>Nothing has been written for 14 minutes. New lines appear here as it writes them.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Stopped</span>
+					<p>Adaeze stopped it today at 21:50. The lines up to then are kept, and are shown above.</p>
+					<a class="link" href="#">Start it<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state err">It keeps stopping</span>
+					<p>It has stopped 5 times in 10 minutes with exit code 137, which means it ran out of memory. The last lines before each stop are marked.</p>
+					<a class="link" href="#">Give it more memory<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state run">A copy was replaced</span>
+					<p>The deployment at 09:08 replaced the web copy. The new one is shown; the old one's lines are above the mark.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">The live stream dropped</span>
+					<p>Trying again in 5 seconds. Nothing is lost: the lines are kept on edge-01 and appear when it is back.</p>
+					<a class="link" href="#">Try now<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">Nothing matches</span>
+					<p>No line in the last hour contains "timeoutt".</p>
+					<a class="link" href="#">Search all 14 days kept<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>Metrics</h2>
+			<p>ZaneOps writes "No data" in every card. Zeabur and HivePaaS name the cause and the setting. Nobody names a gap, and nobody says when all is normal.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state ok">All normal</span>
+					<p>Nothing unusual in the last 24 hours. Every line is within what the last four weeks looked like.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Too new</span>
+					<p>It started 20 seconds ago. The first numbers appear about 30 seconds after it starts.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">A gap</span>
+					<p>No samples from 14:02 to 14:20: booking-api was stopped. The charts leave the gap rather than guess.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">No address</span>
+					<p>Requests are counted where visitors come in. This service has no address, so only what it uses is shown.</p>
+					<a class="link" href="add-domain.html">Add a domain<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">The server is silent</span>
+					<p>edge-01's helper has not reported since 21:56, so nothing new is arriving. What was collected before is kept.</p>
+					<a class="link" href="server.html">See the server<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">Older than is kept</span>
+					<p>Numbers are kept in full for 30 days. This range starts before that, so the charts begin on 11 October.</p>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>Terminal</h2>
+			<p>ZaneOps prints red text inside the terminal with nothing to press. Openship and Zeabur word each case. Zeabur alone deals with an image that has no shell.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state idle">Stopped</span>
+					<p>A shell opens inside a running part, and booking-api is stopped.</p>
+					<a class="link" href="#">Start it, or use a fresh copy<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state run">Starting</span>
+					<p>It is starting. The shell opens by itself when it is ready.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">No shell in the image</span>
+					<p>This image has no shell, which is common for small ones. A toolbox can be opened beside it, with the same files and network.</p>
+					<a class="link" href="#">Open a toolbox beside it<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state err">The server cannot be reached</span>
+					<p>edge-01 has not been heard from for 45 minutes, so nothing can be opened on it.</p>
+					<a class="link" href="server.html">See the server<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">Not allowed</span>
+					<p>Opening a terminal needs the Developer role in Customer Portal. Kingsley, an owner, can give it.</p>
+					<a class="link" href="#">Ask for it<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">Switched off</span>
+					<p>Terminals are switched off for edge-01. An owner can change that in the server's Security.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Closed</span>
+					<p>Closed after 15 minutes without input. What was on the screen is kept above.</p>
+					<a class="link" href="service-terminal.html">Open it again<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+			</div>
+		</section>
+	</div>
+</main>
+
+<script>window.PAGE = { manual: true }</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+<script>
+document.getElementById('theme').addEventListener('click', () => {
+	const root = document.documentElement
+	if (root.dataset.theme === 'dark') delete root.dataset.theme
+	else root.dataset.theme = 'dark'
+})
+document.documentElement.dataset.h = document.documentElement.scrollHeight
+</script>
+</body>
+</html>
