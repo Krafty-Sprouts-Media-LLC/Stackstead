@@ -62,6 +62,55 @@ Left in the issues, on purpose:
 
 Drawn in attempt 3 but not built yet: removing a server with a look first, and the helper's uninstall command; the checks after a server joins beyond Docker and the proxy; the restore-tested and kept-off-server columns; proving the recovery kit; the "What the app gets" list; "stay on exactly this version" and "what the registry has now"; "only the saved changes" and "without the cache, this time only"; the Stopping state; a taken project name offered as the next free one.
 
+## Coverage: every screen and process, against the references
+
+The owner asked on 2026-11-10: "so have we covered every screen/processes like the references??" The answer then was no. This table is the list to finish. It was made by listing every page of Dokploy (`apps/dokploy/pages`, 45 pages and the 11 tabs of an application) and every page route of Coolify (`routes/web.php`, about 150 different paths), then the menus of the other references from the navigation study below, and setting each against the pages in `v3/`. Keep it up to date as pieces are drawn.
+
+| Area | What the references have | In the redesign | State |
+|---|---|---|---|
+| **Getting in** | Sign in, register, reset a password, accept an invitation (Dokploy). Verify an email, a forced new password, two-step sign-in, passkeys (Coolify) | Nothing | **Not drawn** |
+| **First run** | An onboarding flow (Coolify, Dokploy) | Nothing. The first-run checklist is named | **Not drawn** |
+| **The frame** | Sidebar, account, workspace switcher, a bell | `sidebar.html`, `bell.html` | Drawn |
+| | Search across everything (Coolify, Dokploy, ZaneOps) | The "Find anything" button only | **Not drawn** |
+| | What the New button opens | `new-project.html`, `new-service.html`; the menu itself is not | Partly |
+| **Home** | A dashboard (all) | `index.html` | Drawn |
+| **Projects** | The list, one project, a new one | `projects.html`, `project.html`, `new-project.html` | Drawn |
+| | Environments: make, copy, move between (Dokploy, Coolify) | Named in the project's menu | **Not drawn** |
+| | Shared variables (Dokploy, Coolify) | Named in the project's menu | **Not drawn** |
+| | Preview environments (Dokploy, Coolify) | Named in the project's menu | **Not drawn** |
+| | A project's settings | Named | **Not drawn** |
+| **Creating a service** | From a repository or an image | `new-service.html` | Drawn |
+| | From a Compose file, from a template, a database (Dokploy, Coolify) | The choice is drawn; these three paths are not | Partly |
+| **An app** | 11 tabs (Dokploy); about 20 pages (Coolify) | `service.html` and all 16 sections, with `staged.html`, `deploy.html`, `deployment.html`, `rollback.html`, `add-domain.html` and five sheets of states | **Drawn, all of it** |
+| **A database** | Six kinds, each with general, variables, logs, monitoring, backups, advanced (Dokploy). Connection, import, public access, backups and their runs (Coolify) | It uses the service's pages. Its own parts (connecting, users, import, upgrade, public access) are not drawn | **Not drawn** |
+| **A Compose stack** | Its own page (Dokploy, Coolify) | Stackstead turns each Compose service into a service, so only the import is needed | **Not drawn** |
+| **Deployments** | One deployment, a service's list | `deployment.html`, `service-deployments.html` | Drawn |
+| | Every deployment in one list (Dokploy, Openship) | Named in the menu | **Not drawn** |
+| **Servers** | The list, one server, add, remove | `servers.html`, `server.html`, `add-server.html`, `remove-server.html` | Drawn |
+| | Inside a server: containers, images and volumes (Dokploy "Docker"; Coolify "Resources"); proxy, certificates and its logs (both); patches and terminal access (Coolify); clean-up (Coolify); its terminal; its metrics; log drains; a tunnel | Named in the server's menu | **Not drawn** |
+| | The control server itself (Dokploy "Web Server"; Coolify settings) | Named | **Not drawn** |
+| **Domains** | A service's domains; every domain | `service-domains.html`, `add-domain.html`, `domains.html` | Drawn |
+| | Certificates of your own (Dokploy, Coolify) | Nothing | **Not drawn** |
+| **Backups** | Coverage, a service's backups, restore | `backups.html`, `service-backups.html`, `restore.html` | Drawn |
+| | Runs, policies, where they are kept (Dokploy "S3 Destinations"; Coolify "Storages"), restore tests, the recovery key | Named in the Backups menu | **Not drawn** |
+| **Watching** | Alerts and channels (Dokploy and Coolify: channels only) | Seven pages, from `alerts.html` to `alert-states.html` | Drawn |
+| | Uptime checks and a status page (temps) | The study is running | **Not drawn** |
+| | Metrics for everything (Dokploy "Monitoring"; Coolify "Metrics") | Named in the menu | **Not drawn** |
+| | Logs for everything | Named in the menu | **Not drawn** |
+| | Requests and visitors (Dokploy "Requests"; Coolify "Analytics"; temps) | Nothing. To decide whether Stackstead has it | **Not drawn** |
+| | Every scheduled job in one list (Dokploy "Schedules"; Coolify) | Nothing | **Not drawn** |
+| **Activity** | An audit log (Dokploy, Coolify) | Named in the menu | **Not drawn** |
+| **Templates** | A catalogue (Dokploy, Coolify) | Put on the backlog by the owner (issue #192) | Later |
+| **Assistant** | AI settings (Dokploy); chat and MCP (Peon) | Named: approvals, the assistant, MCP | **Not drawn** |
+| **Settings: people** | Users and roles (Dokploy); team and members (Coolify); profile, sessions (both) | Nothing | **Not drawn** |
+| **Settings: connections** | Git (both), registries (both), DNS providers (Dokploy), cloud providers (Coolify), a mail server (Coolify), sign-in with another provider (both), API tokens (Coolify), an AI provider (Dokploy) | Only where alerts go is drawn | **Not drawn** |
+| **Settings: the platform** | Updates, its own backup, advanced (Coolify); logs and metrics (Dokploy); tags (both); secrets (Dokploy) | Nothing | **Not drawn** |
+| **Moving in** | Nobody | Stackstead's design has an import from Dokploy | **Not drawn** |
+| **On a phone, and in the dark** | | Every page has a dark mode; no page has been checked on a phone | **Not checked** |
+| **Left out on purpose** | Docker Swarm (both); a Traefik file editor (Dokploy); billing, a licence, white-labelling (hosted products); SSH keys (both), which Stackstead does not need because a server joins by one command | | Left out |
+
+In short: an app is covered completely, and more deeply than in any reference. The lists around it (projects, servers, domains, backups, alerts) have their first page. Still to draw, in the order proposed: uptime and the status page; metrics and logs for everything; every deployment, and activity; a database; a project's other sections with previews; a server's other sections and the control server; the rest of Backups; people and roles; connections; the platform's own settings; getting in and the first run; the assistant; search and the New menu; the Compose and Dokploy imports; then a pass on a phone.
+
 ## What the eleven references do for navigation
 
 All eleven were opened and compared on 2026-11-10, after attempt 1 was drawn. The screenshots are in `fable/references/`.
