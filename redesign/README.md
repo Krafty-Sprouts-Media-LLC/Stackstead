@@ -647,6 +647,110 @@ Drawn but not built yet:
 - Workers: a worker exists as its own service in a deploy group. Not built: workers as parts of one service (issue #203); a worker suggested from the code; a stop time for each part; a scheduler held at one copy and stopped first; the notice when a worker was cut off in a deploy; the check that the stop signal reaches it; a size for workers apart from the web part.
 - Scheduled jobs: a service that runs on a schedule exists, with a cron line in the server's time zone, the last 100 runs, and an overlapping run skipped with its reason. Not built: several jobs inside one service; the schedule read back in words with the next three runs; "Run both" and "Stop the last one"; "Give up after"; switching a job off after 5 failures; a missed run as a row; "has not run since"; "Run now" and "Pause"; the suggestion for a schedule that is not understood.
 
+## What the references do for a service's networking, deploy behaviour, notifications and danger zone
+
+Compared on 2026-11-10, before anything was proposed or drawn. These are the last four sections of a service's setup. I read Dokploy's and Coolify's code. Two studies read every other reference: Zeabur, temps, Openship, HivePaaS, ZaneOps, Peon, devpush and Stormkit in code; CapRover's server (its dashboard is not in the folder); Dokku from its documents and Kamal from its code, being command-line tools; and a pass over the other eleven folders. I checked thirty-three of the studies' quoted lines in the code and all were there. Stackstead's own settings code and its platform design were read again.
+
+### Networking
+
+| Product | How another service reaches it | Opening a port to the outside | Does it say who can reach it | Limits on who gets in |
+|---|---|---|---|---|
+| Dokploy | Shown for databases only: "Internal Host" and "Internal Connection URL". **Every service on a server shares one network** unless you detach it | "Published Port", mode, "Target Port", protocol. "the ports allows you to expose your application to the internet". No warning | No | "Add basic auth to your application" |
+| Coolify | A block "Internal access": hostname with copy, the network, ports, aliases. "Internal hostnames are only reachable by resources connected to this Docker network." | "Port mappings", with "Rolling update is not supported if you have a port mapped to the host." A database: "Private" or "Public through TCP proxy" | In part. It **checks the PORT variable against the form**: "PORT mismatch detected". "No ports exposed ... This behavior is normal for background workers" | One username and password. A maintenance page |
+| Zeabur | "Private network": "Other services in the cluster connect to it at these addresses. The internet can't reach them." | "Public ports", **with the risk said**: "is a database. Anyone on the internet can connect to it." "Its own password is then all that protects the data, and bots try common passwords on open database ports within minutes." | Closest: "can't receive connections ... A background service that only makes outgoing connections needs neither" | "IP limits" in and out; a password per domain |
+| temps | Not shown; linking a database puts its values in the app's variables | A "Host port" field | No | Allow or block IP addresses per project, **with "Your address:" beside the list**; a password; rate limits |
+| Openship | "Internal address": "Other services reach this one at this address." | Marks "Publicly exposed" or "Internal only" | In part | A shared password. **"Saved, but not confirmed on the edge ... do not share it as private yet."** |
+| ZaneOps | "You can reach this service using these values", two names with copy | A form whose only warning is "Adding ports will disable zero-downtime deployments" | No | A password per environment |
+| Peon | A database gets "URL (internal)" and "URL (public)", the second saying how to get one | "Publicly accessible ... Prefer keeping this off and using private networking when possible." | No | None found |
+| HivePaaS | Networks and aliases | "Not reachable from outside the cluster. To expose it, add a TCP domain" | In part | A password |
+| devpush, Stormkit | Nothing found | | | |
+| CapRover, Dokku, Kamal | By name on a network | Host ports in a file or a command. Kamal's documents note "the security implications of exposing ports publicly" | No | CapRover: a password |
+| Stackstead today | "Internal address", `name:port`: "Other services in this environment reach it here." Each environment has its own private network | "Published ports", each marked "This port is open to the internet."; 80 and 443 refused with the reason | No | A password per domain is designed, not built |
+
+### Deploy behaviour
+
+| Product | Deploy on push | How the new version replaces the old | Commands around a deploy | When it fails | A newer push, guards, a hook |
+|---|---|---|---|---|---|
+| Dokploy | A switch "Autodeploy", no words | Docker Swarm's form: "Update order strategy", "Stop First" or "Start First", parallelism, delay, failure ratio | None | Swarm's "Failure Action". Rollbacks are a switch that needs a registry | None found |
+| Coolify | "Automatically deploy new commits based on Git webhooks." | Rolling by default, **lost silently**: only the help of other fields says "You will lose the rolling update feature!" A stop wait and a drain time | "Pre-deployment": "in the existing container before the deployment begins"; "Post-deployment": "in the newly built container". Nothing on a failure | "Max restart count" stops the app and tells you | Two switches for cancelling older queued or building deployments, well worded. A deploy webhook that needs an API token |
+| Zeabur | "Auto-deploy new builds": "Each new build goes live as soon as it finishes." | Rolling, no choice. **The confirm says it**: "replaced one at a time, so the service stays up", "One replica, may be down a few seconds" | None | "Rollout stuck" with the reason and a "Roll back" button. "A rollback leaves config file and secret contents as they are." | "A newer build replaced this one, or someone cancelled it." |
+| temps | "Every push to this branch deploys production." / "Pushes do not deploy. Deploy manually or through the API." | Fixed, behind a readiness check | None found | Not read | Newest wins. **A "Protected" environment**: "Git pushes will not auto-deploy. Deployments must be promoted from another environment." Deploy tokens shown once |
+| Openship | "Pushes trigger deployments automatically" / "Deployments must be started manually" | By the kind of app, and the documents say the gap: "a brief unavoidable gap while the port changes hands" | No step that can stop a deploy; a backup before it | The old one keeps serving. Rollback: "This restores the application code only. Database and volume data are unchanged." | "Cancel obsolete builds ... Manual deployments and rollbacks are preserved." |
+| HivePaaS | Not found | Not found | Two bare fields, and **"Restore point before deploy"**: "a migration that breaks data then has its way back already marked" | Not found | A manual cancel |
+| ZaneOps | "A new deployment will be triggered when you make a push" | Blue and green, no choice; ports and volumes turn it off | None | Not read | "Cleanup Queue on deploy ?". **"Deploy webhook URL ... Remember to keep this a secret."** with "Regenerate URL" |
+| Peon | "Turn off to require manual Deploy / Redeploy only." | **A switch that says what it does**: "Start the new container beside the old one, wait until it is healthy, then stop the old container. Requires a domain and no host port mappings." | Pre-deploy runs in the old container and **its failure is ignored, which the screen does not say**; a failing post-deploy fails the deploy | "removing new container, keeping the previous one" | None |
+| devpush | Not found | Not found | "Runs once before services are updated", **with a choice of which service runs it** | Not read | The confirm says "Any queued or running deployment ... will be canceled." |
+| Stormkit | All branches, chosen branches, or commits by pattern | **Deploying and going live are two steps**: "Auto publish" | "Status Checks": commands that must pass before going live | Not published | "Deploy triggers" |
+| CapRover, Dokku, Kamal | A push or a command | CapRover picks start-first, or stop-first when the app has a volume. Dokku waits 60 s before retiring the old one. Kamal goes in groups | Dokku's predeploy, release, postdeploy; Kamal's hook files | Dokku and Kamal keep the old one | **A lock**: `apps:lock`, and Kamal's with a required message |
+| Stackstead today | Per branch, with watch paths and "wait for GitHub checks" (Source & build) | Start beside, check, switch, stop the old; or "One copy at a time": "a few seconds of downtime on each deploy". Stop time 30 s | "Release step": "Runs once, before new copies start, while the old version keeps serving." "If it fails, nothing changes for visitors." A snapshot of a linked database before it | "Failure at any stage leaves the current version running." | A newer push replaces an older deployment. "Registry watching". A deploy group, which the redesign turns into parts of one service |
+
+### Notifications
+
+| Product | Where they are set | Channels | Events | For one service | Noise, and a message that did not arrive |
+|---|---|---|---|---|---|
+| Dokploy | One page for the installation | Twelve: Slack, Telegram, Discord, Lark, Teams, Email, Resend, Gotify, ntfy, Mattermost, Pushover, a custom call | Eight switches: App Deploy, App Build Error, three kinds of backup, Docker Cleanup, Dokploy Restart, Server Threshold | No | A test button. Nothing else |
+| Coolify | One page per channel, for the team | Six | Grouped: deployments, "Resource status changes", "Restart limit reached", backups, scheduled tasks, servers | No | Success or failure, chosen apart. A test button |
+| Zeabur | Per project, and a cluster page | Six | Twelve, among them "Crash loop", "Out of memory", "Volume almost full", "Certificate expiring or not issued" | No | Grouped, repeated every 12 hours, a "Resolved" message. **A channel shows "Rejected" with the fix**: "The channel's saved URL or token is gone." |
+| temps | Channels for the installation, routes by severity, rules per project | Not all read | Switches by area | No | "Batch similar notifications", "Minimum alert severity", a weekly digest |
+| Openship | A grid of events against channels; defaults that "Members can override" | Seven, with one in the app | **Each event has a sentence**: a successful deploy is off by default because "most teams find it noisy"; "Never fires for a service you stopped yourself."; a server that cannot be reached is one alert, "never one per service on it" | No | At most twice per outage, then once on recovery. Channels "Verified" or not. **"Delivery history" with attempts and the error** |
+| HivePaaS | **Per app**: "On Success" and "On Failure", each with "Use Default" | Four | Success and failure only | **Yes** | Nothing found |
+| Peon | One page: "Where deploy and health alerts go" | Six | Four per channel | No | A test button |
+| devpush | Per person, email only | Email | Failures and "recovery after a failure" | **A mute per project or workspace** | Failures and recovery only |
+| Stormkit | Per app, a call to an address | A call | After a deploy, a failure, going live | Yes, as calls | None |
+| ZaneOps, CapRover, Dokku, Kamal | None, or a hook script | | | | |
+| Stackstead today | Nothing built for one service. The design: three severities, typed kinds, each alert with what happened, whether it matters and what to do; "Routing is by severity, and every channel has a test button"; snooze, resolve by itself, a history | Email, Telegram and a signed call first | The typed kinds | Named in the design as a section, not described | Snooze and resolve are designed |
+
+### Danger zone
+
+| Product | Actions beside delete | Confirming a delete | What it says goes and what stays | Undo | Moving and copying |
+|---|---|---|---|---|---|
+| Dokploy | Stop, Reload, Rebuild, each "Are you sure ...?" | Type the name. One box, unticked: "Delete volumes associated with this compose" | "This will permanently delete the service." Nothing on domains, backups or what uses it | None | **"Transfer to another server"**, with what stops, DNS and what is left behind said. Move and duplicate from the project page |
+| Coolify | "Flush all data" for a cache. A maintenance page | Tick boxes for volumes, networks, configuration files and a clean-up, then type the name | Three bullets. **And when the server cannot be reached**: "Deleting removes this ... from Coolify only. Its containers, volumes ... remain on the server and can start again when the server is back." | None | **Clone with "What is copied"**, migrate to another server ("Source volumes are left in place for safety"), move to another environment |
+| Zeabur | Stop is "scale to zero", with Undo | Type the name | **Per object**: "Also deletes what ... owns", "stays: ... also use it", "... still read ...: their new replicas will not start without it". A database: "Backups in object storage are kept." | For a stop only | Not found |
+| temps | Stop, warning "Every linked service will lose access to it" | **One dialog for the whole product, held by a test**; a typed name | "Its deployments, environments, domains, environment variables and all associated data are permanently removed." | A volume may be kept | Not found |
+| Openship | Pause; export as a file | **It scans first**, then one switch whose two states both say what happens: "Volumes will be permanently removed - database contents, caches, uploads ..." or "their named volumes stay on disk. Re-attach them later by name." | As left | An export first | Move or copy to another server: "The copy starts with no domains" |
+| HivePaaS | **Disable**: "you can restore it at any time" | Type the name. "Also delete the stored data": "... are kept unless you tick this."; "Also disable the apps created with it" | As left | Disable | Not found |
+| ZaneOps | "Put this service to sleep" | Type project, environment and service | "permanently delete all its deployments". Volumes not named, and removed. **Refused when another service shares its volume**, with the fix | None; a record is archived | Not found |
+| Peon | **Suspend**: "Deploys, git webhooks, scheduled tasks, and backups are paused until you resume. Configuration, domains, and volumes are kept." | Type the name | "including Docker volumes. That data cannot be recovered. **Use Stop or Suspend if you only want to pause it.**" "If the server is unreachable, Peon still removes the service from your account." | None | Not found |
+| devpush | | Type the name. A box, ticked | **"Persistent volumes are retained for 7 days."** | Seven days, with no button | Not found |
+| Stormkit, seelf | | Stormkit: type a fixed phrase. seelf: "IRREVERSIBLE and will DELETE ALL DATA" | All goes | None | |
+| CapRover, Dokku, Kamal | Dokku: rename, clone, a deploy lock | Dokku: type the name. Kamal: yes or no | CapRover skips a volume another app uses and says which. Dokku will not destroy a database while an app is linked | None | Dokku's `apps:clone` |
+| Stackstead today | Rename: "Other services reach it by this name ... after its next deploy." | One dialog, with the name typed | "Its copies stop on the server and its addresses stop answering. Its volumes are kept, and Activity keeps the record of what happened." | None. The redesign's storage sheet already keeps a deleted volume for 7 days | None |
+
+What this shows:
+
+- **Nobody says, in one place, who can reach a service.** The pieces are scattered: a hostname here, a port form there, a password under domains. Zeabur comes closest, and it alone warns in plain words before a database is opened to the internet.
+- **Nobody looks at what the running service is listening on.** Coolify compares a variable with a field; Zeabur reads what the image declares.
+- **How a new version replaces the old one is almost never one story.** It is decided for you and lost silently (Coolify, ZaneOps, CapRover), or it is Docker's own form (Dokploy). Only Peon's switch and Zeabur's confirm say what happens. What a failing command does to a deploy is said by nobody but Stackstead.
+- **Nobody can hold deploys from the screen.** A lock exists only in the command-line tools, and only temps has a protected environment.
+- **Notifications are set above the service everywhere but HivePaaS.** Nobody can quiet one service, or send its problems to another place, and keep the workspace's defaults.
+- **A deleted service cannot be brought back anywhere.** devpush keeps the volumes for 7 days and has no button. Nobody names what depends on the service, offers a last backup in the dialog, or lets a service be protected from deletion.
+
+What each reference adds to the proposal:
+
+- **Zeabur:** the words for a private address and for a port opened to everyone, with the database warning; "can't receive connections" for a worker; the delete consequences object by object; the downtime said in the confirm; a channel marked rejected with its fix.
+- **Coolify:** the internal access block; the check that the port in the form is the port the app uses; the two "newer push" switches in its words; what a delete means when the server cannot be reached; "What is copied" for a copy; the maintenance page.
+- **Dokploy:** a move to another server with what stops, what DNS needs and what is left behind; and the lesson of one shared network for everything.
+- **Openship:** scanning before the delete dialog, with both states of the switch explained; "saved, but not confirmed yet" for a limit; events with a sentence each and noisy ones off; twice per problem and once on recovery; the delivery history; "restores the code only" on a rollback.
+- **Peon:** the softer action offered inside the delete text; suspend, with what pauses and what is kept; internal and public addresses of a database side by side; the switch that says how the swap happens.
+- **HivePaaS:** "Use default" per service; the restore point before a command that changes data; "kept unless you tick this".
+- **temps:** "Your address" beside an IP list; a protected environment; one delete dialog everywhere.
+- **devpush:** seven days for deleted data; a mute per project; which part runs the command; the confirm that says what is cancelled.
+- **ZaneOps:** a deploy address that is a secret, with a new one on request; refusing a delete that would break another service, with the fix.
+- **Stormkit:** deploying and going live as two steps is noted, and left for previews.
+- **Dokku, Kamal:** a lock on deploys with a reason.
+- **Left out on purpose:** Docker's network form (driver, subnet, gateway); extra network names; Swarm's update numbers; the restart policy's windows; raw Docker options; a choice of canary or blue and green; setting up channels and each person's own preferences, which belong to the platform's Alerts and Settings.
+
+Three things in the proposal are new behaviour, not only a new screen, so they are the owner's call: a deleted service kept for 7 days with "Bring it back"; going back by itself when a new version turns unhealthy soon after going live; and holding deploys with a reason.
+
+The proposal sent to the owner, five pages in `v3/`:
+
+1. **A service's Networking.** One sentence on who can reach it. Then the ways in, one line each: visitors through its addresses, other services in the environment by its internal address (with copy, and which services use it), everything else not at all. The port it really listens on, checked against the setting. What it connects to. Ports opened to the outside, each with who may use them, and the warning in plain words.
+2. **A service's Deploy behaviour.** One story of a deploy in order, built from the settings: what starts one, what holds one, the release step and where it runs, how the new version takes over (with what would cost downtime said), what happens if it fails, and what is kept for going back. Plus the deploy address for outside tools, with when it was last used.
+3. **A service's Notifications.** Who is told about this service and where: each kind of event with the workspace's default and what this service changes; quiet for a while with a reason; and what was sent lately, with whether it arrived.
+4. **A service's Danger zone.** The actions in order of weight, each with what it does and what it keeps: restart, stop, a maintenance page, rename, move, copy, protect from deletion, delete. Delete shows what goes, what stays and who depends on it before any dialog, offers a last backup, and keeps everything for 7 days.
+5. **What these four say when something is wrong:** nothing listening on the port; a port already taken; a database about to be opened to everyone; a release step that failed; deploys held; a channel that rejects messages; a delete that would break another service; a delete while the server cannot be reached; and a deleted service brought back.
+
 ## The frame attempt 2 proposes
 
 1. **A left sidebar holds the platform.** The workspace switcher, search and one strong New button at the top; then Home and Activity; Projects, Deployments and Templates; Servers, Domains and Backups; Alerts, Metrics, Logs and Uptime; Approvals & AI. Settings and the account sit at the bottom. Links carry their state: 1 deploying, 6 alerts, 3 approvals.
