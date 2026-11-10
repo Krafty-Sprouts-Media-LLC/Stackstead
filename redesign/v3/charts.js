@@ -131,6 +131,29 @@
 				{ seed: 83, color: 'var(--ink-3)', at: (t, r) => 21 + 1.5 * bump(t, 0.3, 0.1) + (r() - 0.5) * 1.2, fmt: (v) => `analytics ${Math.round(v)}%` },
 			],
 		},
+		// One database (orders-db). Its numbers come from PostgreSQL itself, not from its container.
+		'db-conn': {
+			max: 110, ticks: ['100', '50', '0'], seed: 91, events: true,
+			at: (t, r, bad) => 12 + 4 * bump(t, 0.74, 0.17) + (r() - 0.5) * 3 + bad * (16 + (r() - 0.5) * 3),
+			lines: [{ at: 100, dash: '2 3', color: 'var(--ink-2)', flag: 'the most allowed' }],
+			fmt: (v) => `${Math.round(v)} of 100 connections`,
+		},
+		'db-qps': {
+			max: 200, ticks: ['200', '100', '0'], seed: 92, events: true,
+			at: (t, r) => 62 + 90 * bump(t, 0.74, 0.17) + 18 * bump(t, 0.05, 0.08) + (r() - 0.5) * 20 - 26 * bump(t, 1, 0.07),
+			fmt: (v) => `${Math.round(v)} queries a second`,
+		},
+		'db-size': {
+			max: 2.4, ticks: ['2.4 GB', '1.2 GB', '0'], seed: 93,
+			at: (t, r) => 1.94 + 0.16 * t + (r() - 0.5) * 0.004,
+			fmt: (v) => `${v.toFixed(2)} GB`,
+		},
+		'db-mem': {
+			max: 1100, ticks: ['1 GB', '512 MB', '0'], seed: 94,
+			at: (t, r) => 396 + 14 * t + (r() - 0.5) * 10,
+			lines: [{ at: 1024, dash: '2 3', color: 'var(--ink-2)', flag: 'limit, 1 GB' }],
+			fmt: (v) => `${Math.round(v)} MB`,
+		},
 		// One server (edge-01). Its helper lost contact from 12:25 to 13:10, so every chart has that gap.
 		'srv-cpu': {
 			max: 100, ticks: ['100%', '50%', '0%'], seed: 61, gapAgo: [571, 616],

@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>orders-db settings · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" title="Database"><svg class="icon"><use href="#i-database"/></svg></span>
+		<div>
+			<div class="title-line">
+				<h1>orders-db</h1>
+				<span class="chip">production</span>
+				<span class="state ok pill">Healthy</span>
+			</div>
+			<p class="verdict">PostgreSQL's own settings. Most are worked out from its 1 GB of memory. Each one says what changing it costs. One change is saved and waits for a restart.</p>
+		</div>
+	</div>
+
+	<div class="stack">
+		<section class="panel" aria-labelledby="wait">
+			<div class="panel-head">
+				<h2 class="panel-title" id="wait">Saved, waiting for a restart</h2>
+				<span class="bubble" style="box-shadow:none">1</span>
+			</div>
+			<article class="issue">
+				<span class="issue-mark"><svg class="icon"><use href="#i-rotate-cw"/></svg></span>
+				<div>
+					<h3>pgvector: off to on</h3>
+					<p>Saved by Adaeze at 21:50. It needs a restart: orders-db is away for about 20 seconds, its 31 connections are closed, and booking-api's requests wait and then go on. Nothing else is restarted.</p>
+				</div>
+				<div class="issue-side">
+					<span class="issue-meta">Not live yet</span>
+					<div class="issue-actions">
+						<button class="btn btn-primary">In Sunday's planned work</button>
+						<button class="btn">Restart now</button>
+						<button class="btn btn-ghost">Undo the change</button>
+					</div>
+				</div>
+			</article>
+		</section>
+
+		<div class="cols" style="grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);align-items:start">
+			<div class="stack">
+				<section class="panel" aria-labelledby="set">
+					<div class="panel-head">
+						<h2 class="panel-title" id="set">Settings</h2>
+						<span class="panel-note">What it is for, its value, and what changing it costs</span>
+					</div>
+					<div class="db-set">
+						<div><b>Most connections at once</b><p>More than this are refused. 31 are open now; the most this month was 44.</p></div>
+						<div class="input"><span class="num">100</span></div>
+						<span class="db-cost restart"><svg class="icon"><use href="#i-rotate-cw"/></svg>Needs a restart, about 20 s</span>
+					</div>
+					<div class="db-set">
+						<div><b>Stop a query that runs longer than</b><p>So one bad query cannot hold the others up. The job "Prune old bookings" takes 38 seconds and is left out.</p></div>
+						<div class="input"><span class="num">2 minutes</span><svg class="icon"><use href="#i-chevron-down"/></svg></div>
+						<span class="db-cost"><svg class="icon"><use href="#i-circle-check"/></svg>Applies at once</span>
+					</div>
+					<div class="db-set">
+						<div><b>Note queries slower than</b><p>They go to its log and are counted on the Overview. 380 an hour are noted now.</p></div>
+						<div class="input"><span class="num">1 second</span><svg class="icon"><use href="#i-chevron-down"/></svg></div>
+						<span class="db-cost"><svg class="icon"><use href="#i-circle-check"/></svg>Applies at once</span>
+					</div>
+					<div class="db-set">
+						<div><b>Close a connection that waits inside a change for</b><p>A change that was started and forgotten holds locks, and others queue behind it.</p></div>
+						<div class="input"><span class="num">10 minutes</span><svg class="icon"><use href="#i-chevron-down"/></svg></div>
+						<span class="db-cost"><svg class="icon"><use href="#i-circle-check"/></svg>Applies at once</span>
+					</div>
+					<div class="db-set">
+						<div><b>Time zone</b><p>How dates are shown to a tool that does not say its own. Dates are stored the same either way.</p></div>
+						<div class="input"><span>UTC</span><svg class="icon"><use href="#i-chevron-down"/></svg></div>
+						<span class="db-cost"><svg class="icon"><use href="#i-circle-check"/></svg>Applies to new connections</span>
+					</div>
+					<div class="key-line">
+						<span>A setting that is not listed can be added by name, by an owner. It is checked against PostgreSQL's own list, and says whether it needs a restart.</span>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="ext">
+					<div class="panel-head">
+						<h2 class="panel-title" id="ext">Extensions</h2>
+					</div>
+					<div class="db-set">
+						<div><b class="mono">pg_stat_statements</b><p>Counts which queries take the time. "Where its time goes" on the Overview reads it.</p></div>
+						<span class="state ok">On, by Stackstead</span>
+						<span class="db-cost"><svg class="icon"><use href="#i-info"/></svg>Costs about 1% of its speed</span>
+					</div>
+					<div class="db-set">
+						<div><b class="mono">pgvector</b><p>Stores vectors and finds the nearest ones, for search and AI features.</p></div>
+						<span class="state warn">On, not live yet</span>
+						<span class="db-cost restart"><svg class="icon"><use href="#i-rotate-cw"/></svg>Needs a restart, about 20 s</span>
+					</div>
+					<div class="key-line">
+						<span>The 40 that come with PostgreSQL, such as pg_trgm and citext, are turned on from your own migrations and need nothing here.</span>
+					</div>
+				</section>
+			</div>
+
+			<div class="stack">
+				<section class="panel" aria-labelledby="auto">
+					<div class="panel-head">
+						<h2 class="panel-title" id="auto">Worked out for you</h2>
+						<button class="hint" title="PostgreSQL has to be told how much memory it may use. Stackstead works these out from the limit, and works them out again when the limit changes."><svg class="icon"><use href="#i-info"/></svg></button>
+					</div>
+					<dl class="kv">
+						<div><dt>Its memory limit</dt><dd class="num">1 GB</dd></div>
+						<div><dt>Kept in memory</dt><dd class="num">256 MB</dd></div>
+						<div><dt>For one sort</dt><dd class="num">4 MB</dd></div>
+						<div><dt>For upkeep</dt><dd class="num">64 MB</dd></div>
+					</dl>
+					<a class="panel-foot" href="service-resources.html">Change the limit in Resources, and these follow<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</section>
+
+				<section class="panel" aria-labelledby="restart">
+					<div class="panel-head">
+						<h2 class="panel-title" id="restart">A restart</h2>
+					</div>
+					<dl class="kv">
+						<div><dt>Last one</dt><dd class="num">18 October, 19 s</dd></div>
+						<div><dt>Who notices</dt><dd>booking-api waits, then goes on</dd></div>
+						<div><dt>Quietest hour</dt><dd class="num">03:00</dd></div>
+					</dl>
+					<div class="key-line">
+						<span>Nothing here restarts the database by itself. A change that needs one is saved and waits for you.</span>
+					</div>
+				</section>
+			</div>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'projects',
+	thing: 'database',
+	section: 'settings',
+	crumbs: ['Customer Portal', 'production', 'orders-db'],
+}
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>

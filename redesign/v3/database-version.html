@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>orders-db version · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" title="Database"><svg class="icon"><use href="#i-database"/></svg></span>
+		<div>
+			<div class="title-line">
+				<h1>orders-db</h1>
+				<span class="chip">production</span>
+				<span class="state ok pill">Healthy</span>
+			</div>
+			<p class="verdict">PostgreSQL 18.1. A small update, 18.2, is waiting and takes about 20 seconds. 18 is the newest PostgreSQL that Stackstead runs, so there is no bigger step to take.</p>
+		</div>
+	</div>
+
+	<div class="stack">
+		<div class="cols" style="grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);align-items:start">
+			<div class="stack">
+				<section class="panel" aria-labelledby="small">
+					<div class="panel-head">
+						<h2 class="panel-title" id="small">A small update: 18.1 to 18.2</h2>
+						<span class="state idle">Waiting for you</span>
+						<span class="panel-note">Out since 6 November</span>
+					</div>
+					<div class="story">
+						<div class="story-step">
+							<h3>What is in it</h3>
+							<p>Fixes from the PostgreSQL project, 2 of them for security. The way your data is stored does not change, so there is nothing to convert and nothing to rehearse.</p>
+						</div>
+						<div class="story-step">
+							<h3>What putting it in does</h3>
+							<p>A moment is named first. Then orders-db stops and starts again on 18.2: about 20 seconds, going by the last time. booking-api's requests wait for it and then go on. If 18.2 does not start, 18.1 starts again by itself and you are told why.</p>
+						</div>
+						<div class="story-step">
+							<h3>When</h3>
+							<div class="choices compact" id="when" role="radiogroup" aria-label="When to put the update in">
+								<button class="choice" role="radio" aria-checked="true">
+									<span class="choice-text"><b>In Sunday's planned work, 02:00</b><span>Visitors are already told about it, and those 30 minutes stay out of the uptime number.</span></span>
+									<span class="radio"></span>
+								</button>
+								<button class="choice" role="radio" aria-checked="false">
+									<span class="choice-text"><b>Tonight at 03:00</b><span>The quietest hour for booking-api: about 3 requests a minute.</span></span>
+									<span class="radio"></span>
+								</button>
+								<button class="choice" role="radio" aria-checked="false">
+									<span class="choice-text"><b>Now</b><span>31 connections are open, and booking-api is already slow.</span></span>
+									<span class="radio"></span>
+								</button>
+							</div>
+						</div>
+					</div>
+					<div class="acts" style="border-top:1px solid var(--line)">
+						<div class="act">
+							<b>Put small updates in without asking</b>
+							<p>In the quietest hour of the week, with a named moment first, and you are told afterwards. A bigger step, such as 18 to 19, always asks.</p>
+							<button class="switch" role="switch" aria-checked="false" aria-label="Put small updates in without asking"></button>
+						</div>
+					</div>
+					<div class="fields" style="border-top:1px solid var(--line)">
+						<button class="btn btn-primary" style="align-self:flex-start">Put it in on Sunday at 02:00</button>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="big">
+					<div class="panel-head">
+						<h2 class="panel-title" id="big">A new major version</h2>
+						<span class="state ok">On the newest</span>
+					</div>
+					<div class="story">
+						<div class="story-step">
+							<h3>It is rehearsed on a copy first</h3>
+							<p>Your last backup is restored beside the database and upgraded there. You see how long it took and whether every table came through, before anything real is touched.</p>
+						</div>
+						<div class="story-step">
+							<h3>Then it runs as steps you can watch</h3>
+							<p>A full copy and a named moment, the apps told, the old version stopped with its data kept, the upgrade, a count of every table, and the apps signing in again. If a step fails, the old version starts again as it was.</p>
+						</div>
+						<div class="story-step">
+							<h3>You can go back for 7 days</h3>
+							<p>The old data is kept for a week. Going back loses what was saved since the upgrade, and the page says how much that is before you choose.</p>
+						</div>
+					</div>
+					<a class="panel-foot" href="database-upgrade.html">See an upgrade from start to end, on bakery-db<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</section>
+			</div>
+
+			<div class="stack">
+				<section class="panel" aria-labelledby="now">
+					<div class="panel-head">
+						<h2 class="panel-title" id="now">What runs now</h2>
+					</div>
+					<dl class="kv">
+						<div><dt>Version</dt><dd class="num">PostgreSQL 18.1</dd></div>
+						<div><dt>Running since</dt><dd class="num">18 October, 23 days</dd></div>
+						<div><dt>Gets fixes until</dt><dd>November 2030</dd></div>
+						<div><dt>Stackstead also runs</dt><dd>17 and 16</dd></div>
+					</dl>
+					<div class="key-line">
+						<span>You are told a year before a version stops getting fixes</span>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="past">
+					<div class="panel-head">
+						<h2 class="panel-title" id="past">Before</h2>
+					</div>
+					<div class="rows divided loose">
+						<div class="row">
+							<div class="row-main"><b>18.0 to 18.1</b><span>A small update, by Kingsley. Away for 19 seconds.</span></div>
+							<span class="muted num">18 Oct</span>
+						</div>
+						<div class="row">
+							<div class="row-main"><b>17.6 to 18.0</b><span>Rehearsed, then upgraded by Adaeze. Away for 2 min 50 s. The way back was not used.</span></div>
+							<span class="muted num">3 Oct</span>
+						</div>
+						<div class="row">
+							<div class="row-main"><b>Made as 17.6</b><span>With the move from Dokploy</span></div>
+							<span class="muted num">14 Sept</span>
+						</div>
+					</div>
+					<a class="panel-foot" href="activity.html">In Activity<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</section>
+			</div>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'projects',
+	thing: 'database',
+	section: 'version',
+	crumbs: ['Customer Portal', 'production', 'orders-db'],
+}
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+<script>
+document.getElementById('when').addEventListener('click', (e) => {
+	const pick = e.target.closest('.choice')
+	if (!pick) return
+	for (const c of document.querySelectorAll('#when .choice')) c.setAttribute('aria-checked', String(c === pick))
+})
+</script>
+</body>
+</html>

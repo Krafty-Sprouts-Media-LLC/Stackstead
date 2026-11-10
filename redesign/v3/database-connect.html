@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>orders-db connect · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" title="Database"><svg class="icon"><use href="#i-database"/></svg></span>
+		<div>
+			<div class="title-line">
+				<h1>orders-db</h1>
+				<span class="chip">production</span>
+				<span class="state ok pill">Healthy</span>
+			</div>
+			<p class="verdict">One app uses it and is signed in now. Each app has a user of its own, so unlinking one ends its access. Nothing is open to the internet.</p>
+		</div>
+		<div class="title-actions">
+			<button class="btn btn-primary"><svg class="icon"><use href="#i-link-2"/></svg>Link an app</button>
+		</div>
+	</div>
+
+	<div class="stack">
+		<div class="cols" style="grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);align-items:start">
+			<div class="stack">
+				<section class="panel" aria-labelledby="apps">
+					<div class="panel-head">
+						<h2 class="panel-title" id="apps">Apps that use it</h2>
+						<button class="hint" title="A linked app gets the whole address in one variable, with a user and a password of its own. Stackstead then signs in from inside the app to prove it works."><svg class="icon"><use href="#i-info"/></svg></button>
+						<span class="panel-note">Checked from each app's side 20 seconds ago</span>
+					</div>
+					<table class="table">
+						<thead>
+							<tr><th>App</th><th>It gets</th><th>Its user</th><th>From the app's side</th></tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td class="two"><b><a href="service.html">booking-api</a></b><span>All 3 parts</span></td>
+								<td class="two"><b class="mono">DATABASE_URL</b><span>The whole address</span></td>
+								<td class="two"><b class="mono">booking_api</b><span>Full use of <span class="mono">orders</span></span></td>
+								<td class="two"><b><span class="state ok">Signed in</span></b><span>29 connections, 2 ms</span></td>
+							</tr>
+						</tbody>
+					</table>
+					<div class="fields" style="border-top:1px solid var(--line)">
+						<div class="found">
+							<div class="found-head">Not linked</div>
+							<ul>
+								<li><svg class="icon"><use href="#i-info"/></svg><span><b>portal-web</b> has no user here and cannot sign in. It gets its bookings through booking-api.</span></li>
+								<li><svg class="icon"><use href="#i-info"/></svg><span>Services in other environments and projects cannot reach orders-db at all. pr-142 has a database of its own.</span></li>
+							</ul>
+						</div>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="tunnel">
+					<div class="panel-head">
+						<h2 class="panel-title" id="tunnel">From your computer</h2>
+						<button class="hint" title="A tunnel through the server's helper. Nothing opens on the server. It closes when the command stops, after 30 minutes without use, or after 8 hours."><svg class="icon"><use href="#i-info"/></svg></button>
+						<span class="state ok">1 open</span>
+					</div>
+					<div class="fields">
+						<p class="help" style="color:var(--ink-2);font-size:13.5px">Run this, then point your database tool at the address it prints. No port is opened on edge-01, and the tunnel closes by itself.</p>
+						<div class="field">
+							<span class="label">On your computer</span>
+							<div class="input"><span class="mono">stackstead db connect orders-db</span><button class="btn btn-ghost btn-sm"><svg class="icon"><use href="#i-copy"/></svg>Copy</button></div>
+							<span class="help">It prints an address such as <span class="mono">localhost:15432</span>, a user and a password made for this tunnel only.</span>
+						</div>
+					</div>
+					<table class="table" style="border-top:1px solid var(--line)">
+						<thead>
+							<tr><th>Open now</th><th>Since</th><th>May</th><th>Closes</th></tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td class="two"><b>Tomasz Wiśniewski</b><span>From Kraków, his usual place</span></td>
+								<td class="num">22:12</td>
+								<td><span class="state idle">Read only</span></td>
+								<td class="two"><b class="num">By 06:12</b><span><a href="#">End it now</a></span></td>
+							</tr>
+						</tbody>
+					</table>
+					<div class="acts" style="border-top:1px solid var(--line)">
+						<div class="act">
+							<b>Developers may connect, reading only</b>
+							<p>Owners and admins may also write. A tunnel that can write gives full access to the data, so each one is recorded in Activity with who, when and from where.</p>
+							<button class="switch" role="switch" aria-checked="true" aria-label="Developers may connect, reading only"></button>
+						</div>
+					</div>
+				</section>
+			</div>
+
+			<div class="stack">
+				<section class="panel" aria-labelledby="addr">
+					<div class="panel-head">
+						<h2 class="panel-title" id="addr">The address</h2>
+						<span class="state idle">Private</span>
+					</div>
+					<dl class="kv">
+						<div><dt>For apps in production</dt><dd><span class="copy-line">orders-db:5432<button title="Copy" aria-label="Copy the address"><svg class="icon"><use href="#i-copy"/></svg></button></span></dd></div>
+						<div><dt>Database</dt><dd class="mono">orders</dd></div>
+						<div><dt>From the internet</dt><dd>Closed, no port open</dd></div>
+					</dl>
+					<a class="panel-foot" href="#">Networking: who can reach it<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</section>
+
+				<section class="panel" aria-labelledby="users">
+					<div class="panel-head">
+						<h2 class="panel-title" id="users">Users and passwords</h2>
+						<button class="hint" title="Passwords are made by Stackstead, 32 letters and digits, kept encrypted. A password is never typed."><svg class="icon"><use href="#i-info"/></svg></button>
+					</div>
+					<div class="rows divided loose">
+						<div class="row">
+							<div class="row-main"><b class="mono">booking_api</b><span>For booking-api. Password changed 12 Sept.</span></div>
+							<button class="btn btn-sm">Change</button>
+						</div>
+						<div class="row">
+							<div class="row-main"><b class="mono">reader</b><span>For read-only tunnels and the Data page. Cannot change anything.</span></div>
+							<span class="state idle">Made per use</span>
+						</div>
+						<div class="row">
+							<div class="row-main"><b class="mono">stackstead</b><span>For backups, upgrades and the numbers. Never given out.</span></div>
+							<span class="state idle">Kept by Stackstead</span>
+						</div>
+					</div>
+					<div class="fields" style="border-top:1px solid var(--line)">
+						<div class="found">
+							<div class="found-head">What "Change" does, in one go</div>
+							<ul>
+								<li><svg class="icon"><use href="#i-circle-check"/></svg><span>Makes a new password and sets it inside PostgreSQL.</span></li>
+								<li><svg class="icon"><use href="#i-circle-check"/></svg><span>Puts it in booking-api's <span class="mono">DATABASE_URL</span> and restarts its 3 parts one after another. Nobody is offline. About 40 seconds.</span></li>
+								<li><svg class="icon"><use href="#i-circle-check"/></svg><span>Signs in from booking-api's side to prove it. If that fails, the old password is put back in both places.</span></li>
+							</ul>
+						</div>
+						<button class="link" style="align-self:flex-start"><svg class="icon"><use href="#i-eye"/></svg>Show booking_api's password <small class="muted" style="margin-left:6px">Recorded in Activity</small></button>
+					</div>
+				</section>
+			</div>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'projects',
+	thing: 'database',
+	section: 'connect',
+	crumbs: ['Customer Portal', 'production', 'orders-db'],
+}
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>

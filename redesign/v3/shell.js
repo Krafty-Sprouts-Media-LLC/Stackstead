@@ -69,7 +69,49 @@
 				label: 'Also in production',
 				items: [
 					['portal-web', 'ok', 'Next.js'],
-					['orders-db', 'ok', 'PostgreSQL 18'],
+					['orders-db', 'ok', 'PostgreSQL 18', 'database.html'],
+				],
+			},
+		},
+		// A database is a service in its project. Source, domains, workers and deploy behaviour
+		// do not apply to it; connecting, its data, its version and its engine settings do.
+		database: {
+			back: 'Customer Portal',
+			backHref: 'project.html',
+			backTitle: 'Back to the project',
+			switchTitle: 'Switch to another service in production',
+			name: 'orders-db',
+			tone: 'ok',
+			groups: [
+				{
+					items: [
+						['overview', 'Overview', '', '', 'database.html'],
+						['connect', 'Connect', '1', '', 'database-connect.html'],
+						['data', 'Data', '', '', 'database-data.html'],
+						['logs', 'Logs'],
+						['metrics', 'Metrics'],
+						['backups', 'Backups'],
+					],
+				},
+				{
+					label: 'Setup',
+					items: [
+						['version', 'Version & upgrade', '', '', 'database-version.html'],
+						['import', 'Import & export', '', '', 'database-import.html'],
+						['settings', 'Settings', '', '', 'database-settings.html'],
+						['storage', 'Storage', '1'],
+						['resources', 'Resources'],
+						['networking', 'Networking'],
+						['notifications', 'Notifications'],
+						['danger', 'Danger zone', '', 'danger'],
+					],
+				},
+			],
+			siblings: {
+				label: 'Also in production',
+				items: [
+					['portal-web', 'ok', 'Next.js'],
+					['booking-api', 'warn', 'Laravel', 'service.html'],
 				],
 			},
 		},
@@ -96,7 +138,7 @@
 				items: [
 					['portal-web', 'ok', 'Next.js'],
 					['booking-api', 'warn', 'Laravel', 'service.html'],
-					['orders-db', 'ok', 'PostgreSQL 18'],
+					['orders-db', 'ok', 'PostgreSQL 18', 'database.html'],
 				],
 			},
 		},

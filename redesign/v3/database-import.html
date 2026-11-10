@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>orders-db import and export · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" title="Database"><svg class="icon"><use href="#i-database"/></svg></span>
+		<div>
+			<div class="title-line">
+				<h1>orders-db</h1>
+				<span class="chip">production</span>
+				<span class="state ok pill">Healthy</span>
+			</div>
+			<p class="verdict">Bring data in from a file or from another database, or take it out as a file or a copy. Data coming in is checked first and lands in a copy, so orders-db changes only when you say.</p>
+		</div>
+	</div>
+
+	<div class="stack">
+		<div class="cols" style="grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);align-items:start">
+			<section class="panel" aria-labelledby="in">
+				<div class="panel-head">
+					<h2 class="panel-title" id="in">Bring data in</h2>
+					<span class="panel-note">Nothing changes until the last step</span>
+				</div>
+				<div class="story">
+					<div class="story-step">
+						<h3>Where it comes from</h3>
+						<div class="choices compact" id="from" role="radiogroup" aria-label="Where the data comes from">
+							<button class="choice" role="radio" aria-checked="true">
+								<span class="choice-text"><b>A file from your computer</b><span>Up to 2 GB through the browser. A larger one goes on the server first.</span></span>
+								<span class="radio"></span>
+							</button>
+							<button class="choice" role="radio" aria-checked="false">
+								<span class="choice-text"><b>A file on edge-01, or in your backup storage</b><span>Any size. Give its path.</span></span>
+								<span class="radio"></span>
+							</button>
+							<button class="choice" role="radio" aria-checked="false">
+								<span class="choice-text"><b>Another database, by its address</b><span>Stackstead copies straight from it. The address is used for this import only and is never kept.</span></span>
+								<span class="radio"></span>
+							</button>
+						</div>
+						<div class="field">
+							<span class="label">File</span>
+							<div class="input"><svg class="icon"><use href="#i-file-up"/></svg><span class="mono">portal-2026-11-08.dump</span><span class="tail">640 MB, uploaded</span></div>
+						</div>
+					</div>
+
+					<div class="story-step">
+						<h3>Checked before anything changes</h3>
+						<div class="checks wide">
+							<div class="check">
+								<span class="state ok">A real dump</span>
+								<p>Made by PostgreSQL 16.4 on 8 November. 18 tables, about 2.0 GB once unpacked. 16 into 18 works.</p>
+							</div>
+							<div class="check">
+								<span class="state ok">It fits</span>
+								<p>The copy needs 2.0 GB. edge-01 has 31 GB free.</p>
+							</div>
+							<div class="check">
+								<span class="state warn">2 owners</span>
+								<p>The file names the users <span class="mono">rds_admin</span> and <span class="mono">app</span>, which do not exist here. Their tables will belong to <span class="mono">booking_api</span>. No passwords are taken from the file.</p>
+							</div>
+							<div class="check">
+								<span class="state idle">Same names</span>
+								<p>All 18 tables already exist in orders-db. Nothing is merged: the file's tables take their place, when you swap.</p>
+							</div>
+						</div>
+					</div>
+
+					<div class="story-step">
+						<h3>Where it goes</h3>
+						<div class="choices compact" id="to" role="radiogroup" aria-label="Where the data goes">
+							<button class="choice" role="radio" aria-checked="true">
+								<span class="choice-text"><b>Into a copy first</b><span>A database "orders-db-import" beside this one. You look inside, then swap. The swap names a moment first and takes about 5 seconds.</span></span>
+								<span class="radio"></span>
+							</button>
+							<button class="choice" role="radio" aria-checked="false">
+								<span class="choice-text"><b>Straight into orders-db, replacing what is there</b><span>For owners. booking-api is away while it runs, about 6 minutes. A moment is named first.</span></span>
+								<span class="radio"></span>
+							</button>
+						</div>
+						<p style="margin-top:10px">Either way it is all or nothing. If any part of the file fails, what was there before is still there, and you are shown the line that failed.</p>
+					</div>
+				</div>
+				<div class="fields" style="border-top:1px solid var(--line);flex-direction:row;align-items:center;gap:14px">
+					<button class="btn btn-primary">Import into a copy</button>
+					<a class="link" href="#">Show the command it runs</a>
+				</div>
+			</section>
+
+			<div class="stack">
+				<section class="panel" aria-labelledby="out">
+					<div class="panel-head">
+						<h2 class="panel-title" id="out">Take data out</h2>
+					</div>
+					<div class="acts">
+						<div class="act">
+							<b>Download a dump</b>
+							<p>Everything in orders-db as one file, about 212 MB. It is taken from one moment, and the database keeps running. Recorded in Activity.</p>
+							<button class="btn"><svg class="icon"><use href="#i-download"/></svg>Download</button>
+						</div>
+						<div class="act">
+							<b>Copy to a new database</b>
+							<p>The same data under a new name, in this project or another one. For a test, or to try a risky change first. About 3 minutes.</p>
+							<button class="btn"><svg class="icon"><use href="#i-copy"/></svg>Copy</button>
+						</div>
+						<div class="act">
+							<b>One table as a file</b>
+							<p>Rows from a table or from a question in SQL, as CSV.</p>
+							<a class="btn" href="database-data.html">Open Data</a>
+						</div>
+					</div>
+					<div class="key-line">
+						<span>A dump holds your customers' data. The link works once, for an hour, for you only.</span>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="past">
+					<div class="panel-head">
+						<h2 class="panel-title" id="past">Before</h2>
+					</div>
+					<div class="rows divided loose">
+						<div class="row">
+							<div class="row-main"><b>Dump downloaded</b><span>By Tomasz, 208 MB</span></div>
+							<span class="muted num">2 Nov</span>
+						</div>
+						<div class="row">
+							<div class="row-main"><b>Copied to "orders-db-test"</b><span>By Adaeze, into pr-138. Deleted with that preview.</span></div>
+							<span class="muted num">21 Oct</span>
+						</div>
+						<div class="row">
+							<div class="row-main"><b>Imported from Dokploy</b><span>From its PostgreSQL 16 by address, into a copy, then swapped. 1.7 GB in 5 min.</span></div>
+							<span class="muted num">14 Sept</span>
+						</div>
+					</div>
+				</section>
+			</div>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'projects',
+	thing: 'database',
+	section: 'import',
+	crumbs: ['Customer Portal', 'production', 'orders-db'],
+}
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+<script>
+for (const id of ['from', 'to']) {
+	document.getElementById(id).addEventListener('click', (e) => {
+		const pick = e.target.closest('.choice')
+		if (!pick) return
+		for (const c of document.querySelectorAll(`#${id} .choice`)) c.setAttribute('aria-checked', String(c === pick))
+	})
+}
+</script>
+</body>
+</html>

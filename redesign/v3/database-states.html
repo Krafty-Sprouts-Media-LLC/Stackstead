@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>When a database is in trouble · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page's own layout: three lists side by side. */
+.sheet {
+	max-width: 1360px;
+	margin: 0 auto;
+	padding: 28px 32px 56px;
+}
+.sheet-head {
+	display: flex;
+	align-items: flex-end;
+	gap: 16px;
+	margin-bottom: 28px;
+}
+.sheet-head p {
+	max-width: 78ch;
+	margin-top: 4px;
+	color: var(--ink-2);
+}
+.flow {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 28px;
+	align-items: start;
+}
+.specimen > h2 {
+	font-size: 14px;
+	font-weight: 600;
+}
+.specimen > p {
+	min-height: 76px;
+	margin: 3px 0 12px;
+	color: var(--ink-2);
+	font-size: 13px;
+}
+.specimen .checks {
+	background: var(--surface);
+}
+.specimen .check {
+	flex-direction: column;
+	gap: 3px;
+	padding: 12px 14px;
+}
+.specimen .check .state {
+	width: auto;
+	font-weight: 600;
+}
+.specimen .check p {
+	font-size: 13.5px;
+}
+.specimen .check .link {
+	margin-top: 3px;
+}
+</style>
+</head>
+<body>
+
+<main class="sheet">
+	<div class="sheet-head">
+		<div>
+			<h1>When a database is in trouble</h1>
+			<p>What a database's pages say when an app cannot get in, when the database itself struggles, and when a change to it does not go as planned. Each says what happened in the database's own terms, what it means for the apps, and one way forward.</p>
+		</div>
+		<button class="btn" id="theme" style="margin-left:auto">Switch light and dark</button>
+	</div>
+
+	<div class="flow">
+		<section class="specimen">
+			<h2>Getting in</h2>
+			<p>HivePaaS explains why a password typed into a panel does not change the one inside the database, and that apps then "all stop connecting". Coolify says the same in one line. Nobody notices it has happened, or fixes it.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state err">Too many connections</span>
+					<p>100 of 100 are open, so new ones are refused. booking-api holds 97, and 81 of those have done nothing for 10 minutes: it opens them and does not give them back.</p>
+					<a class="link" href="#">Close the 81 that do nothing<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state err">An app cannot sign in</span>
+					<p>booking-api is refused: wrong password. The password inside PostgreSQL was changed at 14:02 from a tunnel, by Tomasz, and booking-api still has the old one.</p>
+					<a class="link" href="database-connect.html">Set one password in both places<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">A password change stopped half way</span>
+					<p>PostgreSQL has the new password. booking-api's scheduler did not restart and still has the old one, so it cannot sign in. The web part and the queue worker are fine.</p>
+					<a class="link" href="#">Restart the scheduler<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">Linked, not signed in yet</span>
+					<p>report-builder was linked a minute ago. Its user is made. It gets <span class="mono">DATABASE_URL</span> when it next deploys, and is checked then.</p>
+					<a class="link" href="deploy.html">Deploy report-builder now<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">A second database for one app</span>
+					<p>booking-api already has <span class="mono">DATABASE_URL</span>, for orders-db. For this one it gets <span class="mono">DATABASE_URL_ANALYTICS_DB</span>. You can change the name before linking.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Unlinked</span>
+					<p>portal-web was unlinked. Its user was removed and its 3 open connections were closed, so it cannot get in any more. The data is untouched.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">The tunnel closed by itself</span>
+					<p>Nothing went through it for 30 minutes. Run the command again to open a new one. The old password no longer works.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Not allowed to connect</span>
+					<p>You are a developer here, and developers may not open a tunnel to this database. Kingsley or Adaeze can allow it, reading only.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">Open to the internet</span>
+					<p>Port 5432 was opened on edge-01 on 2 November. Anyone on the internet can try to sign in. The tunnel reaches the same data with nothing opened.</p>
+					<a class="link" href="service-networking.html?port=open">Close the port<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>While it runs</h2>
+			<p>temps alone reads numbers from the engine, and shows a failed start with a log excerpt and "has not changed or deleted this service's container or volumes". Nobody has words for a full disk or a query that holds the others up.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state run">Starting</span>
+					<p>PostgreSQL is reading back the last changes it had not finished writing. 40 seconds so far. Apps wait and are not refused.</p>
+				</div>
+				<div class="check">
+					<span class="state err">It did not start</span>
+					<p>It stopped 3 times in a minute: "database files are incompatible with server". The data was made by 17, and it was started as 18 from outside Stackstead. Stackstead has not changed or deleted its data.</p>
+					<a class="link" href="database-version.html">Start it as 17 again<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state err">It cannot save</span>
+					<p>edge-01's disk is full. Reading still works; every write is refused, so booking-api shows errors on "Book". Nothing saved before is lost.</p>
+					<a class="link" href="server.html">Free 11 GB of build cache<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">Stopped for using too much memory</span>
+					<p>At 20:14 it passed its 1 GB limit and was stopped, then started again by itself in 9 seconds. One report query asked for 700 MB.</p>
+					<a class="link" href="service-resources.html">Raise the limit, or see the query<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">One query holds 14 others up</span>
+					<p>A change started from Tomasz's tunnel at 21:02 was never finished. It holds a lock on <span class="mono">slots</span>, and 14 of booking-api's queries wait behind it.</p>
+					<a class="link" href="#">End that change<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">A gap in going back</span>
+					<p>You can go back to any second of the last 7 days, except Sunday 14:02 to 14:40, when the storage at Hetzner did not answer.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Stopped by Adaeze</span>
+					<p>At 22:10, "moving it on Sunday". booking-api cannot work without it and shows errors. Start it to bring both back.</p>
+					<a class="link" href="#">Start orders-db<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">Redis: memory is full</span>
+					<p>bakery-cache holds 256 MB of 256 MB and has dropped 4,200 entries this hour to make room, as it is set to. bakery-shop is slower, not broken.</p>
+					<a class="link" href="service-resources.html">Give it more memory<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">Redis: it started empty</span>
+					<p>bakery-cache restarted at 04:00 and keeps nothing across a restart, as you chose. bakery-shop fills it again as visitors come.</p>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>Changing it</h2>
+			<p>Coolify's import checks the file "before it changes the database". temps offers "All or nothing" and says a failed import "can leave part of the data" otherwise. Dokku will not delete a database while an app is linked. Nobody names the apps that will stop.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state err">The rehearsal failed</span>
+					<p>The copy would not upgrade to 18. PostgreSQL's own check says pgvector must be updated first. bakery-db was not touched and runs on 17 as before.</p>
+					<a class="link" href="database-settings.html">Update pgvector, then rehearse again<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">The upgrade stopped, and 17 is back</span>
+					<p>Step 4, rewriting the data, failed after 2 minutes: main-01 ran out of room. 17 started again on its own data. bakery-shop was away for 3 min 5 s. Nothing is lost.</p>
+					<a class="link" href="database-upgrade.html">Try again from step 4<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">The way back ends tomorrow</span>
+					<p>The data for 17 is deleted on Tuesday at 03:04 and frees 3.4 GB. After that, 18 is the only version this database has been.</p>
+				</div>
+				<div class="check">
+					<span class="state err">Not a dump</span>
+					<p><span class="mono">export.zip</span> holds 3 spreadsheets, not a PostgreSQL dump. Nothing was changed.</p>
+				</div>
+				<div class="check">
+					<span class="state err">The import failed, and nothing changed</span>
+					<p>Line 48,112 of the file refers to a customer that is not in it. The copy was thrown away. orders-db is as it was.</p>
+					<a class="link" href="#">See the line<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">Refused: that would change data</span>
+					<p>"delete from bookings" was not run. This page only reads. An owner can allow changes for 15 minutes.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">It would change every row</span>
+					<p>This statement has no "where", so it would change all 4.2 million rows of <span class="mono">bookings</span>. Type the table's name to run it.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Changes are no longer allowed</span>
+					<p>The 15 minutes ended at 22:56. Kingsley ran 2 statements, 15 rows changed. Both are in Activity, and the moment named before them is kept 7 days.</p>
+					<a class="link" href="activity.html">See them<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state err">Deleting orders-db</span>
+					<p>booking-api uses it and will stop working at once. The database is kept 7 days and can be brought back, and its backups stay as their policy says. Unlink booking-api first, or type both names.</p>
+				</div>
+			</div>
+		</section>
+	</div>
+</main>
+
+<script>window.PAGE = { manual: true }</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+<script>
+document.getElementById('theme').addEventListener('click', () => {
+	const root = document.documentElement
+	if (root.dataset.theme === 'dark') delete root.dataset.theme
+	else root.dataset.theme = 'dark'
+})
+document.documentElement.dataset.h = document.documentElement.scrollHeight
+</script>
+</body>
+</html>

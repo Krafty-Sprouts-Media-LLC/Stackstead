@@ -4403,6 +4403,138 @@ h1 {
 	align-self: center;
 }
 
+/* ---------- A database: its tables, a question in SQL, a setting with what changing it costs ---------- */
+
+.db-tables {
+	display: flex;
+	flex-direction: column;
+	padding: 6px 8px 10px;
+}
+
+.db-tables a {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 0 12px;
+	padding: 7px 12px;
+	border-radius: var(--r);
+	color: var(--ink);
+	font-size: 13.5px;
+	text-decoration: none;
+}
+
+.db-tables a small {
+	color: var(--ink-3);
+	font-size: 12.5px;
+	font-variant-numeric: tabular-nums;
+}
+
+.db-tables a:hover,
+.db-tables a[aria-current] {
+	background: var(--sunken);
+}
+
+.db-tables a[aria-current] b {
+	font-weight: 600;
+}
+
+.db-tables a b {
+	font-weight: 400;
+}
+
+.db-q {
+	margin: 14px 20px;
+	border: 1px solid var(--line-strong);
+	border-radius: var(--r-lg);
+	background: var(--surface);
+	overflow: hidden;
+}
+
+.db-q pre {
+	margin: 0;
+	padding: 12px 14px;
+	font-family: var(--mono);
+	font-size: 13px;
+	line-height: 1.6;
+	white-space: pre-wrap;
+}
+
+.db-q-foot {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 8px 10px 8px 14px;
+	border-top: 1px solid var(--line);
+	background: var(--bg);
+	color: var(--ink-3);
+	font-size: 12.5px;
+}
+
+.db-q-foot .spacer {
+	flex: 1;
+}
+
+.db-rows td,
+.db-rows th {
+	font-size: 13px;
+}
+
+.db-rows td {
+	font-family: var(--mono);
+	letter-spacing: -0.01em;
+}
+
+.db-set {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 220px;
+	gap: 6px 28px;
+	align-items: center;
+	padding: 13px 20px;
+}
+
+.db-set > :first-child {
+	grid-row: 1 / span 2;
+}
+
+.db-set > :nth-child(2) {
+	align-self: end;
+}
+
+.db-set > .db-cost {
+	grid-column: 2;
+	align-self: start;
+}
+
+.db-set + .db-set {
+	border-top: 1px solid var(--line);
+}
+
+.db-set b {
+	font-weight: 600;
+}
+
+.db-set p {
+	max-width: 62ch;
+	color: var(--ink-2);
+	font-size: 13.5px;
+}
+
+.db-cost {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--ink-3);
+	font-size: 12.5px;
+}
+
+.db-cost .icon {
+	width: 14px;
+	height: 14px;
+}
+
+.db-cost.restart {
+	color: var(--warn-ink);
+}
+
 /* ---------- Footer ---------- */
 
 .foot {

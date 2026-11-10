@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>New database · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page's own layout: the steps of one flow, shown side by side. */
+.sheet {
+	max-width: 1360px;
+	margin: 0 auto;
+	padding: 28px 32px 56px;
+}
+.sheet-head {
+	display: flex;
+	align-items: flex-end;
+	gap: 16px;
+	margin-bottom: 28px;
+}
+.sheet-head p {
+	max-width: 78ch;
+	margin-top: 4px;
+	color: var(--ink-2);
+}
+.flow {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 40px;
+	align-items: start;
+}
+.specimen > h2 {
+	font-size: 14px;
+	font-weight: 600;
+}
+.specimen > p {
+	min-height: 58px;
+	margin: 3px 0 12px;
+	color: var(--ink-2);
+	font-size: 13px;
+}
+</style>
+</head>
+<body>
+
+<main class="sheet">
+	<div class="sheet-head">
+		<div>
+			<h1>New database</h1>
+			<p>What follows when you pick "A database" in <a href="new-service.html">New service</a>, in Customer Portal, production. Two things to choose, a review, and then you watch it being made. The steps are shown side by side here; in the product they follow each other in one dialog.</p>
+		</div>
+		<button class="btn" id="theme" style="margin-left:auto">Switch light and dark</button>
+	</div>
+
+	<div class="flow">
+		<section class="specimen">
+			<h2>2. A kind and a name. The rest is done for you</h2>
+			<p>temps asks for a name alone. Zeabur pins each version exactly and makes the password. Dokploy asks for six fields, one of them a password you type, with some characters refused. HivePaaS asks for two passwords.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<div class="dialog-step"><span class="pips"><i class="done"></i><i class="now"></i><i></i></span>Step 2 of 3</div>
+					<h2>A database</h2>
+					<p>It will run on edge-01, private to production.</p>
+				</div>
+				<div class="dialog-body">
+					<div class="choices compact" id="kind" role="radiogroup" aria-label="Kind of database">
+						<button class="choice" role="radio" aria-checked="true">
+							<span class="choice-text"><b>PostgreSQL</b><span>For an app's main data. You can go back to any second of the last 7 days.</span></span>
+							<span class="radio"></span>
+						</button>
+						<button class="choice" role="radio" aria-checked="false">
+							<span class="choice-text"><b>Redis</b><span>For a cache, a queue or sessions. Fast, and kept in memory.</span></span>
+							<span class="radio"></span>
+						</button>
+					</div>
+					<div class="field-row">
+						<div class="field">
+							<span class="label">Name</span>
+							<div class="input focus"><span>orders-db</span></div>
+							<span class="help">Apps in production reach it by this name.</span>
+						</div>
+						<div class="field">
+							<span class="label">Version</span>
+							<div class="input"><span>18.2</span><span class="tail">Newest</span><svg class="icon"><use href="#i-chevron-down"/></svg></div>
+							<span class="help">Also 17.7 and 16.11. It stays on 18 until you upgrade.</span>
+						</div>
+					</div>
+					<div class="field">
+						<span class="label">Give it to <small>optional, and you can do it later</small></span>
+						<div class="found">
+							<ul>
+								<li><svg class="icon"><use href="#i-code-xml"/></svg><span><b>booking-api</b> gets <span class="mono">DATABASE_URL</span>, with a user of its own</span><button class="cb" role="checkbox" aria-checked="true" aria-label="Give it to booking-api"><svg class="icon"><use href="#i-check"/></svg></button></li>
+								<li><svg class="icon"><use href="#i-code-xml"/></svg><span><b>portal-web</b></span><button class="cb" role="checkbox" aria-checked="false" aria-label="Give it to portal-web"><svg class="icon"><use href="#i-check"/></svg></button></li>
+							</ul>
+						</div>
+						<span class="help">booking-api's code already asks for <span class="mono">DATABASE_URL</span>, so that name is kept.</span>
+					</div>
+					<button class="more"><svg class="icon"><use href="#i-chevron-right"/></svg>More settings <small>Memory, pgvector, another server</small></button>
+				</div>
+				<div class="dialog-foot">
+					<button class="btn"><svg class="icon"><use href="#i-arrow-left"/></svg>Back</button>
+					<span class="spacer"></span>
+					<button class="btn btn-primary">Continue</button>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>3. Review in plain words, then one button</h2>
+			<p>Zeabur shows a review before anything is made. The password that is never typed, the user for each app and the backup that is on from the first minute are said here, so nobody has to wonder.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<div class="dialog-step"><span class="pips"><i class="done"></i><i class="done"></i><i class="now"></i></span>Step 3 of 3</div>
+					<h2>Review and create</h2>
+					<p>Nothing has been made yet. This is what will happen.</p>
+				</div>
+				<div class="dialog-body">
+					<ul class="review">
+						<li><span>A <b>PostgreSQL 18.2</b> database called <b>orders-db</b> is made on edge-01, new and empty.</span></li>
+						<li><span>Only services in production can reach it. No port is opened.</span></li>
+						<li><span>Its passwords are made for you and kept encrypted. You never type one, and you can see one when you ask.</span></li>
+						<li><span><b>booking-api</b> gets a user of its own and <span class="mono">DATABASE_URL</span>. Its 3 parts restart one after another, about 40 seconds, nobody offline.</span></li>
+						<li><span>It is backed up from the first minute: any second of the last 7 days, kept off this server.</span></li>
+					</ul>
+					<span class="sub-title">Checked for you</span>
+					<div class="checks">
+						<div class="check">
+							<span class="state ok">It fits</span>
+							<p>It starts with 1 GB of memory. edge-01 has 2.3 GB of memory and 31 GB of disk free.</p>
+						</div>
+						<div class="check">
+							<span class="state ok">Backups</span>
+							<p>Your storage at Hetzner is connected and was proven on Sunday.</p>
+						</div>
+						<div class="check">
+							<span class="state warn">One server</span>
+							<p>It shares edge-01 with booking-api. If edge-01 is lost, both are, until you restore.</p>
+						</div>
+					</div>
+				</div>
+				<div class="dialog-foot">
+					<button class="btn"><svg class="icon"><use href="#i-arrow-left"/></svg>Back</button>
+					<span class="spacer"></span>
+					<button class="btn btn-primary"><svg class="icon"><use href="#i-database"/></svg>Create the database</button>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>Then you watch it being made</h2>
+			<p>Nobody checks from the app's side that the app can really sign in. Here that is the step that ends the making: until booking-api has signed in, the database is not called ready for it.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<h2>Making orders-db</h2>
+					<p>Started 20 seconds ago.</p>
+				</div>
+				<div class="dialog-body">
+					<div class="checks wide">
+						<div class="check">
+							<span class="state ok">Done</span>
+							<p>Made its passwords. They are given to PostgreSQL as files, never as text in a command.</p>
+						</div>
+						<div class="check">
+							<span class="state ok">Done, 6 s</span>
+							<p>Started PostgreSQL 18.2. It accepts connections.</p>
+						</div>
+						<div class="check">
+							<span class="state ok">Done</span>
+							<p>Made the user <span class="mono">booking_api</span> and put the address in booking-api's <span class="mono">DATABASE_URL</span>.</p>
+						</div>
+						<div class="check">
+							<span class="state run">Running</span>
+							<p>Restarting booking-api's parts, then signing in from inside each one. 2 of 3 have signed in.</p>
+						</div>
+						<div class="check">
+							<span class="state idle">Next</span>
+							<p>The first backup, and a restore of it to prove it.</p>
+						</div>
+					</div>
+				</div>
+				<div class="dialog-foot">
+					<span class="spacer"></span>
+					<a class="btn" href="database.html">Open orders-db</a>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>2, if you chose Redis</h2>
+			<p>The one question that matters for Redis is what happens to its data on a restart, and what it does when memory is full. Stackstead's form already asks both. Here each choice also says its cost.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<div class="dialog-step"><span class="pips"><i class="done"></i><i class="now"></i><i></i></span>Step 2 of 3</div>
+					<h2>A database</h2>
+					<p>Redis 8.2, on edge-01, private to production.</p>
+				</div>
+				<div class="dialog-body">
+					<div class="field-row">
+						<div class="field">
+							<span class="label">Name</span>
+							<div class="input"><span>portal-cache</span></div>
+						</div>
+						<div class="field">
+							<span class="label">Memory</span>
+							<div class="input"><span>256 MB</span><svg class="icon"><use href="#i-chevron-down"/></svg></div>
+						</div>
+					</div>
+					<div class="field">
+						<span class="label">What it keeps when it restarts</span>
+						<div class="choices compact" role="radiogroup" aria-label="What it keeps when it restarts">
+							<button class="choice" role="radio" aria-checked="true">
+								<span class="choice-text"><b>Nothing</b><span>Right for a cache. It starts empty, and nothing is backed up.</span></span>
+								<span class="radio"></span>
+							</button>
+							<button class="choice" role="radio" aria-checked="false">
+								<span class="choice-text"><b>A copy every few minutes</b><span>A restart can lose the last few minutes. Backed up nightly.</span></span>
+								<span class="radio"></span>
+							</button>
+							<button class="choice" role="radio" aria-checked="false">
+								<span class="choice-text"><b>Every write</b><span>For a queue you cannot lose. Slower, and backed up nightly.</span></span>
+								<span class="radio"></span>
+							</button>
+						</div>
+					</div>
+					<div class="field">
+						<span class="label">When memory is full</span>
+						<div class="input"><span>Drop what was used longest ago</span><svg class="icon"><use href="#i-chevron-down"/></svg></div>
+						<span class="help">Right for a cache. For a queue, choose "Refuse new writes", so nothing is dropped without your app knowing.</span>
+					</div>
+				</div>
+				<div class="dialog-foot">
+					<button class="btn"><svg class="icon"><use href="#i-arrow-left"/></svg>Back</button>
+					<span class="spacer"></span>
+					<button class="btn btn-primary">Continue</button>
+				</div>
+			</div>
+		</section>
+	</div>
+</main>
+
+<script>window.PAGE = { manual: true }</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script>
+document.getElementById('kind').addEventListener('click', (e) => {
+	const pick = e.target.closest('.choice')
+	if (!pick) return
+	for (const c of document.querySelectorAll('#kind .choice')) c.setAttribute('aria-checked', String(c === pick))
+})
+document.getElementById('theme').addEventListener('click', () => {
+	const root = document.documentElement
+	if (root.dataset.theme === 'dark') delete root.dataset.theme
+	else root.dataset.theme = 'dark'
+})
+document.documentElement.dataset.h = document.documentElement.scrollHeight
+</script>
+</body>
+</html>

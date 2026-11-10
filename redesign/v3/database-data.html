@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>orders-db data · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" title="Database"><svg class="icon"><use href="#i-database"/></svg></span>
+		<div>
+			<div class="title-line">
+				<h1>orders-db</h1>
+				<span class="chip">production</span>
+				<span class="state ok pill">Healthy</span>
+			</div>
+			<p class="verdict" data-when="rows query">18 tables, 2.1 GB. You are looking, not changing: nothing on this page can alter the data.</p>
+			<p class="verdict" data-when="write">18 tables, 2.1 GB. Changes are allowed for you until 22:56. A moment to go back to was named first.</p>
+		</div>
+		<div class="title-actions">
+			<div class="seg" aria-label="What to show">
+				<a class="btn-seg" href="database-data.html" style="display:contents"><button aria-pressed="false" data-seg="rows">Tables</button></a>
+				<a class="btn-seg" href="?view=query" style="display:contents"><button aria-pressed="false" data-seg="query">Ask in SQL</button></a>
+			</div>
+		</div>
+	</div>
+
+	<div class="stack">
+		<section class="panel" aria-labelledby="open" data-when="write">
+			<div class="panel-head">
+				<h2 class="panel-title" id="open">Changes are allowed</h2>
+			</div>
+			<article class="issue">
+				<span class="issue-mark"><svg class="icon"><use href="#i-pencil"/></svg></span>
+				<div>
+					<h3>For Kingsley, until 22:56</h3>
+					<p>The moment "Before changes by Kingsley" was named at 22:41, so everything can go back to how it was. Each statement you run is written to Activity in full. Other people still only read.</p>
+				</div>
+				<div class="issue-side">
+					<span class="issue-meta">14 minutes left</span>
+					<div class="issue-actions">
+						<button class="btn btn-primary">Stop allowing changes</button>
+						<a class="btn" href="restore.html">Go back to 22:41</a>
+					</div>
+				</div>
+			</article>
+		</section>
+
+		<div class="cols" style="grid-template-columns:260px minmax(0,1fr);align-items:start">
+			<section class="panel" aria-labelledby="tables">
+				<div class="panel-head">
+					<h2 class="panel-title" id="tables">Tables</h2>
+					<span class="panel-note">18</span>
+				</div>
+				<div class="fields" style="padding-bottom:4px">
+					<div class="input"><svg class="icon"><use href="#i-search"/></svg><span class="muted">Find a table</span></div>
+				</div>
+				<nav class="db-tables" aria-label="Tables, largest first">
+					<a href="#" aria-current="true"><b class="mono">bookings</b><small>4.2 M</small></a>
+					<a href="#"><b class="mono">audit_log</b><small>2.9 M</small></a>
+					<a href="#"><b class="mono">slots</b><small>1.2 M</small></a>
+					<a href="#"><b class="mono">customers</b><small>86,400</small></a>
+					<a href="#"><b class="mono">payments</b><small>71,200</small></a>
+					<a href="#"><b class="mono">reminders</b><small>64,900</small></a>
+					<a href="#"><b class="mono">venues</b><small>212</small></a>
+					<a href="#"><b class="mono">staff</b><small>38</small></a>
+					<a href="#"><b class="mono">migrations</b><small>94</small></a>
+				</nav>
+				<a class="panel-foot" href="#">9 more<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+			</section>
+
+			<div class="stack">
+				<section class="panel" aria-labelledby="rows" data-when="rows">
+					<div class="panel-head">
+						<h2 class="panel-title mono" id="rows">bookings</h2>
+						<span class="panel-note">4.2 million rows, 1.1 GB, 9 columns</span>
+						<div class="panel-tools">
+							<button class="btn btn-sm"><svg class="icon"><use href="#i-download"/></svg>Download these rows</button>
+						</div>
+					</div>
+					<div class="lv-bar">
+						<div class="lv-chips">
+							<span class="lv-chip"><span class="mono">status</span> is confirmed<button aria-label="Remove"><svg class="icon"><use href="#i-x"/></svg></button></span>
+							<span class="lv-chip"><span class="mono">created_at</span> is today<button aria-label="Remove"><svg class="icon"><use href="#i-x"/></svg></button></span>
+							<button class="btn btn-ghost btn-sm"><svg class="icon"><use href="#i-plus"/></svg>Add a filter</button>
+						</div>
+					</div>
+					<div style="overflow-x:auto">
+						<table class="table db-rows">
+							<thead>
+								<tr><th>id</th><th>customer_id</th><th>slot_id</th><th>status</th><th class="right">party</th><th>source</th><th>created_at</th></tr>
+							</thead>
+							<tbody>
+								<tr><td>4218807</td><td>86112</td><td>1190442</td><td>confirmed</td><td class="right">2</td><td>web</td><td>2026-11-10 22:38:14</td></tr>
+								<tr><td>4218806</td><td>12094</td><td>1190440</td><td>confirmed</td><td class="right">4</td><td>web</td><td>2026-11-10 22:36:52</td></tr>
+								<tr><td>4218804</td><td>80377</td><td>1190398</td><td>confirmed</td><td class="right">2</td><td>phone</td><td>2026-11-10 22:31:09</td></tr>
+								<tr><td>4218801</td><td>3391</td><td>1190442</td><td>confirmed</td><td class="right">6</td><td>web</td><td>2026-11-10 22:27:40</td></tr>
+								<tr><td>4218799</td><td>86109</td><td>1190371</td><td>confirmed</td><td class="right">2</td><td>web</td><td>2026-11-10 22:22:03</td></tr>
+								<tr><td>4218798</td><td>45520</td><td>1190440</td><td>confirmed</td><td class="right">3</td><td>web</td><td>2026-11-10 22:19:47</td></tr>
+								<tr><td>4218795</td><td>70012</td><td>1190398</td><td>confirmed</td><td class="right">2</td><td>partner</td><td>2026-11-10 22:14:30</td></tr>
+								<tr><td>4218793</td><td>86104</td><td>1190312</td><td>confirmed</td><td class="right">5</td><td>web</td><td>2026-11-10 22:10:58</td></tr>
+							</tbody>
+						</table>
+					</div>
+					<div class="key-line">
+						<span>214 rows match, newest first, 50 at a time</span>
+						<span>Read as the user "reader", which cannot change anything</span>
+						<span>2 more columns: notes, updated_at</span>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="ask" data-when="query">
+					<div class="panel-head">
+						<h2 class="panel-title" id="ask">Ask in SQL</h2>
+						<span class="state idle">Reading only</span>
+						<div class="panel-tools">
+							<button class="btn btn-ghost btn-sm ai"><svg class="icon"><use href="#i-sparkles"/></svg>Write it for me</button>
+						</div>
+					</div>
+					<div class="db-q">
+<pre>select status, count(*) as bookings, sum(party) as guests
+from bookings
+where created_at &gt; now() - interval '7 days'
+group by status
+order by bookings desc</pre>
+						<div class="db-q-foot">
+							<span>Stops after 30 seconds or 1,000 rows. A statement that would change anything is refused.</span>
+							<span class="spacer"></span>
+							<button class="btn btn-primary btn-sm"><svg class="icon"><use href="#i-play"/></svg>Run</button>
+						</div>
+					</div>
+					<div style="overflow-x:auto;border-top:1px solid var(--line)">
+						<table class="table db-rows">
+							<thead>
+								<tr><th>status</th><th class="right">bookings</th><th class="right">guests</th></tr>
+							</thead>
+							<tbody>
+								<tr><td>confirmed</td><td class="right">6,412</td><td class="right">17,930</td></tr>
+								<tr><td>cancelled</td><td class="right">488</td><td class="right">1,311</td></tr>
+								<tr><td>pending</td><td class="right">97</td><td class="right">240</td></tr>
+								<tr><td>no_show</td><td class="right">61</td><td class="right">158</td></tr>
+							</tbody>
+						</table>
+					</div>
+					<div class="key-line">
+						<span>4 rows in 38 ms</span>
+						<span><a href="#">Download as a file</a></span>
+						<span><a href="#">Save this question</a></span>
+					</div>
+				</section>
+
+				<section class="panel" aria-label="Allow changes" data-when="query">
+					<div class="acts">
+						<div class="act">
+							<b>Allow changes for 15 minutes</b>
+							<p>For owners. A moment is named first, so you can go back. Each statement is tried without keeping it and tells you how many rows it would change before you run it. Each one is written to Activity.</p>
+							<a class="btn" href="?view=write"><svg class="icon"><use href="#i-pencil"/></svg>Allow changes</a>
+						</div>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="change" data-when="write">
+					<div class="panel-head">
+						<h2 class="panel-title" id="change">Ask in SQL</h2>
+						<span class="state warn">Changes allowed</span>
+					</div>
+					<div class="db-q">
+<pre>update slots
+set capacity = 12
+where day = '2026-11-27' and venue_id = 14 and capacity = 10</pre>
+						<div class="db-q-foot">
+							<span>Tried without keeping it, in 40 ms.</span>
+							<span class="spacer"></span>
+							<button class="btn btn-sm">Cancel</button>
+							<button class="btn btn-primary btn-sm"><svg class="icon"><use href="#i-play"/></svg>Change 14 rows</button>
+						</div>
+					</div>
+					<div class="fields" style="border-top:1px solid var(--line)">
+						<div class="found">
+							<div class="found-head">What it would do</div>
+							<ul>
+								<li><svg class="icon"><use href="#i-circle-check"/></svg><span>Change <b>14 rows</b> in <span class="mono">slots</span>, and nothing else.</span></li>
+								<li><svg class="icon"><use href="#i-circle-check"/></svg><span>No table is added, dropped or reshaped. Those belong in a migration, so that the next deploy does not undo them.</span></li>
+								<li><svg class="icon"><use href="#i-info"/></svg><span>It will be written to Activity as "Kingsley changed 14 rows in slots", with the statement.</span></li>
+							</ul>
+						</div>
+					</div>
+				</section>
+			</div>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere. <a href="database-data.html">A table's rows</a> · <a href="?view=query">A question in SQL</a> · <a href="?view=write">With changes allowed</a></p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'projects',
+	thing: 'database',
+	section: 'data',
+	crumbs: ['Customer Portal', 'production', 'orders-db'],
+}
+// The demo's three states: a table's rows, a question in SQL, and the short time in which an owner may change data.
+const view = new URLSearchParams(location.search).get('view') || 'rows'
+document.querySelectorAll('[data-when]').forEach((el) => {
+	if (!el.dataset.when.split(' ').includes(view)) el.remove()
+})
+document.querySelectorAll('[data-seg]').forEach((b) => {
+	b.setAttribute('aria-pressed', String(b.dataset.seg === (view === 'rows' ? 'rows' : 'query')))
+})
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>
