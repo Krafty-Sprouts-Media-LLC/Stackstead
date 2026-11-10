@@ -766,6 +766,86 @@ Drawn but not built yet:
 - Notifications: nothing is built for one service. Channels, kinds and severities are designed for the workspace. Not built: a service's own changes on top of the defaults; quiet for a while; the list of what was sent with whether it arrived; the two rules against noise; "It is back".
 - Danger zone: rename and delete with the name typed exist, and volumes are kept. Not built: restart and stop as actions with their consequences said; the "back soon" page; move and copy; working out what a delete would do, with what depends on it by name; a backup first; keeping a deleted service for 7 days with "Bring it back"; protecting a service from deletion; what a delete means when the server cannot be reached.
 
+## What the references do for the platform's Alerts and their channels
+
+Compared on 2026-11-10, before anything was proposed or drawn. This is the first piece of the platform's own pages after the service. I read Dokploy's and Coolify's code. Two studies read every other reference: Zeabur, temps, Openship, HivePaaS, ZaneOps, Peon, devpush and Stormkit in code; CapRover's server; Dokku and Kamal; and a pass over the other eleven folders, of which windmill turned out to matter. I checked forty of the studies' quoted lines in the code and all were there. Stackstead's design, and the Alerts and channels pages of demo v4, were read again. The study of a service's notifications (the section before this one) already has each product's channel kinds, events and test buttons; this one adds how a channel is set up and what happens inside the product.
+
+### A place that lists problems
+
+| Product | Where problems are listed | What one says | Its life | Does it say what to do |
+|---|---|---|---|---|
+| Dokploy | **Nowhere.** Messages only | "Server CPU Alert" with "Current Value" and "Threshold" as two percentages | None | No |
+| Coolify | **Nowhere.** A resource's state shows on its own page | "Your server 'x' is unreachable."; "x has been stopped after N restarts (limit: M)." with a link | It sends "Server reachable" when it is over | No |
+| Zeabur | A block on Home, **"What needs you"**, grouped by cause: "One cause takes down several services; fixing it fixes them all." | **Cause, why, fix** as three sentences: "keeps crashing and restarting." / "It has restarted N times; the cluster starts it again each time ..." / "The error is in the logs of the run before the restart." | Worked out from the present state, so it clears by itself. Nobody can take or quiet one | Links to the screen that fixes it. It also admits gaps: "Zeabur couldn't read all of the cluster's state, so a problem may be missing here." |
+| temps | An "Alarms" table, **per project**: severity, alarm, scope, status, fired | "Disk usage on x has reached N%, exceeding the configured threshold of M%. ... Please free up disk space or increase the threshold in Settings > System Monitoring." | **Firing, Acknowledged, Resolved**; "Silence" for 1 hour, 4 hours, 24 hours, 7 days; resolves by itself | Buttons that do it: "Restart", "Redeploy", "Autofix". "Investigate with AI" |
+| Openship | A "Monitoring" page for the whole organisation, and a card on Home with "Hide until something changes" | "The deploy succeeded but its edge route didn't sync, so the public URL may not resolve yet." | Incidents are "opened once, escalated only when it gets worse, resolved once with a downtime duration". The rest "simply stops appearing here". 30 days of history | **Buttons that do it**: "Retry routing", "Renew certificate", "Reject and roll back". Empty: "Nothing needs attention", with what was checked |
+| HivePaaS | A card on Home, five kinds. "Only CRITICAL: the list is for what cannot wait" | "x keeps restarting", "N failures in the last hour", the last error | None | "View logs" |
+| windmill | A window of "Critical alerts" with a count in the sidebar | A message and its context | **"Acknowledge", "Acknowledge all"**, and a pop-up with "View" and "Acknowledge" | No |
+| devpush, Peon | Nowhere; email or chat only | "Disk usage on x is at least 90%. Free space to avoid failed deployments and backups." | devpush sends a recovery | One sentence |
+| ZaneOps, Stormkit, CapRover, Dokku, Kamal | Nowhere | | | |
+| Stackstead today | Banners on each thing's own page. **Designed, not built:** an Alerts page with three severities and four fields per alert (what happened, does it matter, what to do, a technical line). Demo v4 draws it with each alert as a tall card and three buttons | | Snooze, resolve by itself and a history are designed | "Fix it", "Review proposed fix", "Investigate with AI" in demo v4 |
+
+### Rules
+
+| Product | Where a rule is set | The form | Beyond a fixed number |
+|---|---|---|---|
+| Dokploy | Per server, in its monitoring setup, far from notifications | Two percentages: "Alert when CPU usage exceeds this percentage", and memory | No |
+| Coolify | Per server ("Disk usage") and per app ("Max restart count") | A percentage, a cron line for how often to look, and hours between messages | No |
+| Zeabur | Shipped with the product, not editable | Crash loop for 5 minutes; a volume under 10% free; a certificate under 14 days | No |
+| temps | Per service and per server, with rules seeded for you | Metric, aggregation, comparator, threshold, "Evaluation window (seconds)", "For duration (seconds)", severity | **Yes:** "Learns a baseline band from history and fires when the metric deviates from it". And on a rule: **"This rule won't notify anyone yet"** |
+| Openship, HivePaaS, devpush, CapRover | Fixed in the code | devpush: offline for 5 minutes; a disk at 90%, over when back under 85% | No |
+| Stackstead today | Designed: rules "prefer baselines ... over fixed numbers", and disks "use forecasts". Demo v4 has seven rules written as sentences, and a new rule from words or from a metric, a condition and a time | | Designed |
+
+### Setting up where messages go
+
+| Product | Adding a channel | Email | A call to your own address | Who gets what | Is a channel known to work | When a message does not arrive |
+|---|---|---|---|---|---|---|
+| Dokploy | Twelve kinds; bare fields with sample values | SMTP typed per channel, or Resend | Custom headers | Eight switches per channel | "Test Notification" says "Connection Success" | Nothing found |
+| Coolify | A page per channel: "Create a bot with BotFather to obtain this token." | SMTP or Resend per team, "Copy from instance settings" | "Send JSON event payloads to your own HTTP endpoint." | Events ticked per channel | "Send test" | Nothing found |
+| Zeabur | A dialog with a review step and a hint per field: "A number. Group chats start with -100." | SMTP typed per channel | A token, no signature | Events per channel; the cluster and each project apart | A test by hand | The row says "Rejected" with the fix. "No channels yet. Alerts aren't sent anywhere." |
+| temps | Three steps; **the first channel gets a route made for it**: "Send a test to confirm messages arrive before you rely on it." | SMTP per provider, or a mail service with no SMTP | Custom headers and **a sample of what is sent** | **By severity** | A test that says "Test reached N of M providers" | Repeats slow down: "This stops a flapping container from generating one email every 15 minutes forever." |
+| Openship | One form | The instance's mail server, and the form says when there is none: "No email server is set up on this instance ..." "Set up SMTP" | **Signed**, the secret "shown only once" | A grid of events against channels; defaults that members override | **"Unverified" until a test arrives, and not used until then**; "{count} of {total} channels ready" | "Delivery history" with attempts and the error |
+| HivePaaS | Saved accounts, then named targets | A saved account | | **By role**: "Notify Admins", "Notify Project Owners", "Notify Project Members", "Custom Addresses" | A test for email | Nothing found |
+| Peon | Six fixed kinds on one page | **Built in**: "no SMTP setup is needed" | A "Signing secret" field that the sender never uses | Events per channel | "Send test" | Written to the server's console only |
+| devpush | Email only | A mail service key | | Owners, admins and whoever started it; each person chooses kinds | | A recovery goes only to those who got the failure |
+| windmill | "Critical alert channels", "Test all channels" | A badge "SMTP configured" or not, with "Configure SMTP" | | Critical only | | "No critical alert channels are set up" |
+| Stackstead today | Demo v4: "Where alerts go", with email, Telegram, WhatsApp and a signed address; "Add email first, then Telegram or WhatsApp for outages." | Not said | "Address (signed)" | By severity | "Send test" | Not designed |
+
+Inside the product, a bell means little anywhere: a link to settings (Peon), team invitations (devpush), a changelog (Stormkit), or an unseen count with no screen found (Openship). Only windmill's is a list you act on.
+
+What this shows:
+
+- **The two main references have no list of problems at all.** They send a message and keep nothing. Where a list exists it is either worked out from the present state with no life (Zeabur, Openship, HivePaaS) or a stored table with a life but for one project (temps). Nobody has one list for the whole installation that is both.
+- **Messages state a fact and stop.** Only Zeabur writes cause, why and fix, and only Openship and temps put the fix on a button.
+- **Nobody says who is dealing with it.** Acknowledge exists in temps and windmill as a state, with no name and no note.
+- **Rules are fixed numbers nearly everywhere**, set per server in two of the products and not editable in four. Only temps has a baseline, and nobody has a forecast such as "full in 21 days".
+- **A channel is assumed to work.** Only Openship refuses to use one until a test has arrived. Nobody switches off a channel that keeps failing, shows when one last delivered, or tells you by another way.
+- **Quiet hours, an order of who is told next, and routing by environment exist nowhere.**
+
+What each reference adds to the proposal:
+
+- **Zeabur:** cause, why and fix as three sentences; one alert for one cause when it takes down several services; the line that says a problem may be missing because something could not be read; a broken channel's fix on its row.
+- **Openship:** severities named by what you must do, which Stackstead's design shares; the fix on a button; open once, tell again only when worse, close with how long it lasted; the empty state that lists what was checked; "not used until a test arrives"; a signed call with the secret shown once; the delivery history; "no mail server is set up" said inside the form.
+- **temps:** taken and resolved as states; quiet for 1 hour, 4 hours, a day; a baseline as a kind of rule; "this rule tells nobody yet"; a route made with the first channel; a test that says how many it reached; the sample of what a call sends; repeats that slow down.
+- **windmill:** taking an alert from the pop-up itself, and "take all".
+- **HivePaaS:** email by role; only what cannot wait on the short list.
+- **devpush:** a problem is over only when it is back under a lower line, so it does not flap; the end is told to those who heard the start.
+- **Coolify:** telling when it is over; the hours between repeats.
+- **Dokploy:** the lesson of thresholds set per server, away from where messages are set.
+- **Left out on purpose:** Docker-level metrics rules with aggregation and windows in seconds; decorating messages with emoji; a channel per person across organisations; uptime checks and a public status page, which are the next piece; on-call schedules.
+
+Three things in the proposal add to the design, so they are the owner's call: an alert can be taken, "I am on it", with a name and a note; a channel is used only after a test has arrived, and one that keeps failing is paused while you are told another way; and quiet hours, in which everything but an outage waits for the morning.
+
+The proposal sent to the owner, seven pages in `v3/`, two of them small:
+
+1. **Alerts: what is open.** One sentence. The open alerts as short rows, worst first, each with what, where, since when and who is on it. One alert opened beside the list: what happened, does it matter, what to do; the button that does it; its story in order (when it started, who was told and whether it arrived, who took it); and the rule that raised it, with a way to change it. Several services down for one cause are one alert.
+2. **History** (small). The last 90 days: how long each lasted and what ended it, and which problems keep coming back.
+3. **Rules.** Each rule as a sentence, with how bad it is, what it covers and how often it fired in 30 days. One rule being changed: a number, "unusual for this service", or a forecast, with how often it would have fired last month, and a warning when it would tell nobody.
+4. **Where alerts go.** Each channel with whether it is proven to work and when it last delivered. Who is told for an outage, for action needed and for an advisory, and what previews do. Email by role. Quiet hours.
+5. **Adding a channel.** Telegram, email and a signed address, step by step, ending in a test that must arrive.
+6. **The bell** (small). What opens from the bell on every page: the open alerts and what changed since you last looked.
+7. **What these say when something is wrong:** nothing open, with what was checked; something that could not be checked; a rule that tells nobody; a channel that refuses messages; an alert that came back; one held back because it flaps; one that ended by itself.
+
 ## The frame attempt 2 proposes
 
 1. **A left sidebar holds the platform.** The workspace switcher, search and one strong New button at the top; then Home and Activity; Projects, Deployments and Templates; Servers, Domains and Backups; Alerts, Metrics, Logs and Uptime; Approvals & AI. Settings and the account sit at the bottom. Links carry their state: 1 deploying, 6 alerts, 3 approvals.
