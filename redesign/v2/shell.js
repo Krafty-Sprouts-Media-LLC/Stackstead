@@ -18,7 +18,7 @@
 		{ group: 'Infrastructure' },
 		{ id: 'servers', label: 'Servers', icon: 'server', href: 'servers.html' },
 		{ id: 'domains', label: 'Domains', icon: 'globe' },
-		{ id: 'backups', label: 'Backups', icon: 'shield-check' },
+		{ id: 'backups', label: 'Backups', icon: 'shield-check', href: 'backups.html' },
 		{ group: 'Monitoring' },
 		{ id: 'alerts', label: 'Alerts', icon: 'bell-ring', count: '6', tone: 'warn', title: '6 alerts are open' },
 		{ id: 'metrics', label: 'Metrics', icon: 'chart-line' },
@@ -45,7 +45,7 @@
 						['logs', 'Logs'],
 						['metrics', 'Metrics'],
 						['terminal', 'Terminal'],
-						['backups', 'Backups'],
+						['backups', 'Backups', '', '', 'service-backups.html'],
 					],
 				},
 				{
@@ -132,6 +132,23 @@
 				],
 			},
 		},
+		// An area with sections of its own. It has no way back and nothing to switch to.
+		backups: {
+			name: 'Backups',
+			tone: 'err',
+			groups: [
+				{
+					items: [
+						['coverage', 'Coverage', '', '', 'backups.html'],
+						['runs', 'Runs', '8'],
+						['policies', 'Policies', '3'],
+						['storage', 'Storage', '2'],
+						['tests', 'Restore tests'],
+						['key', 'Recovery key'],
+					],
+				},
+			],
+		},
 	}
 
 	function plat(current = P.area, cls = '') {
@@ -178,8 +195,12 @@
 			: ''
 		return `
 		<nav class="pnav" aria-label="${t.name}">
-			<a class="back" href="${t.backHref || '#'}" title="${t.backTitle}">${icon('arrow-left')}${t.back}</a>
-			<button class="thing-name" title="${t.switchTitle}"><span class="state ${t.tone}">${t.name}</span>${icon('chevrons-up-down')}</button>
+			${t.back ? `<a class="back" href="${t.backHref || '#'}" title="${t.backTitle}">${icon('arrow-left')}${t.back}</a>` : ''}
+			${
+				t.switchTitle
+					? `<button class="thing-name" title="${t.switchTitle}"><span class="state ${t.tone}">${t.name}</span>${icon('chevrons-up-down')}</button>`
+					: `<div class="thing-name"><span class="state ${t.tone}">${t.name}</span></div>`
+			}
 			${groups}
 			${sib}
 		</nav>`
@@ -191,7 +212,7 @@
 		const crumbs = (P.crumbs || [])
 			.map((c, i, all) => {
 				const last = i === all.length - 1
-				const step = P.thing
+				const step = P.thing && !P.plainPath
 					? `<button class="crumb ${last ? 'here' : ''}">${c}${icon('chevrons-up-down')}</button>`
 					: `<span class="crumb ${last ? 'here' : ''}">${c}</span>`
 				return step + (last ? '' : '<span class="sep">/</span>')

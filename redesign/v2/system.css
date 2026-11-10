@@ -2066,6 +2066,9 @@ h1 {
 	color: var(--ink-2);
 	font-size: 13px;
 }
+.choice-text span > span {
+	display: inline;
+}
 .radio {
 	flex: none;
 	width: 16px;
@@ -2390,6 +2393,84 @@ h1 {
 }
 .choices.compact .choice {
 	padding: 9px 12px;
+}
+
+/* ---------- Backups: what is covered, and a button for the risky way ---------- */
+
+.cov {
+	display: inline-grid;
+	place-items: center;
+	width: 18px;
+	height: 18px;
+	color: var(--ink-3);
+}
+.cov .icon {
+	width: 17px;
+	height: 17px;
+}
+.cov.ok {
+	color: var(--ok);
+}
+.cov.err {
+	color: var(--err);
+}
+.table td.mid,
+.table th.mid {
+	text-align: center;
+}
+.key-line {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 18px;
+	padding: 10px 20px 12px;
+	border-top: 1px solid var(--line);
+	color: var(--ink-3);
+	font-size: 12.5px;
+}
+.key-line span {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+.table tr.platform td {
+	background: color-mix(in oklch, var(--bg) 60%, var(--surface));
+}
+.btn-danger {
+	border-color: var(--err);
+	background: var(--err);
+	color: oklch(1 0 0);
+}
+.btn-danger:hover {
+	background: color-mix(in oklch, var(--err) 88%, black);
+}
+.btn-danger .icon {
+	color: inherit;
+}
+.ticks {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 20px;
+}
+.tick {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 13.5px;
+}
+.tick small {
+	color: var(--ink-3);
+	font-size: 12.5px;
+}
+.choice-text .mono {
+	font-size: 12px;
+}
+.choice .tail {
+	color: var(--ink-3);
+	font-size: 12.5px;
+	white-space: nowrap;
+}
+.thing-name:not(button):hover {
+	background: none;
 }
 
 /* ---------- Footer ---------- */

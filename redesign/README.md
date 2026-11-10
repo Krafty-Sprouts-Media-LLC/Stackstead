@@ -14,7 +14,7 @@ The new Stackstead UI/UX: one design that every area of the platform builds on. 
 | Attempt | Files | What it tries | Owner's verdict |
 |---|---|---|---|
 | 1 | `v1/service.html` | The service page (booking-api). Everything demo v4's service page shows, in a fixed frame with far fewer sentences. The platform's areas sit across the top. | The page was approved as a direction ("Yes, do the rest"). The owner then questioned the top menu and the Databases link, and asked for a sidebar version (2026-11-10). |
-| 2 | `v2/sidebar.html`, `v2/index.html` (Home), `v2/projects.html`, `v2/project.html`, `v2/new-service.html`, `v2/service.html`, `v2/servers.html`, `v2/server.html`, `v2/add-server.html` | The same service page with a left sidebar, as the full-range references have. The menu holds demo v4's links without Databases. Inside a service it folds to its icons and the service's sections take its place. Also live: charts you can point at, a time range that redraws them, log lines that arrive, a light and dark switch. | Waiting (2026-11-10). |
+| 2 | `v2/sidebar.html`, `v2/index.html` (Home), `v2/projects.html`, `v2/project.html`, `v2/new-service.html`, `v2/service.html`, `v2/servers.html`, `v2/server.html`, `v2/add-server.html`, `v2/backups.html`, `v2/service-backups.html`, `v2/restore.html` | The same service page with a left sidebar, as the full-range references have. The menu holds demo v4's links without Databases. Inside a service it folds to its icons and the service's sections take its place. Also live: charts you can point at, a time range that redraws them, log lines that arrive, a light and dark switch. | Waiting (2026-11-10). |
 
 Pictures of each attempt are in `shots/`, taken at 1440 wide. `compare-v1.html` shows demo v4's service page beside attempt 1, and `compare-v2.html` shows attempt 1 beside attempt 2.
 
@@ -168,9 +168,15 @@ What this shows:
 
 - **Dokploy really is five places,** and its restore writes over the database with no test. This is the owner's reason for leaving, confirmed in its code.
 - **Coolify is better per database** but still has no one page that says what is and is not protected.
-- **Nobody has what demo v4 and the platform design have:** the service as the unit, one coverage table, restoring into a test copy first, and restore tests.
+- **Nobody has all of what demo v4 and the platform design have:** the service as the unit, one coverage table, and restore tests. Restoring into a copy first is not unique: the wider study (GitHub issue #196) found that Zeabur restores into a new database and temps can clone into a new service. No reference checks the restored copy for you or tests restores.
 - **Ideas worth taking from Coolify:** a notice when a backup that should have run did not; a warning when the backup was made but the upload failed; keeping by size as well as by count and age; and backing up the panel before an update, with the update not installed if that backup fails.
 - **Where v4 is heavy:** a row of five tabs and the three-paragraph problem card.
+
+The owner agreed to the proposal ("Yes, draw them", 2026-11-10). Three pieces are drawn from it:
+
+- `v2/backups.html`: the Backups page. Its sidebar lists Coverage, Runs, Policies, Storage, Restore tests and Recovery key. The page: one sentence, six numbers, what is failing, the coverage table with the platform as its own row, where backups are kept and how full each is, restore tests and the recovery kit.
+- `v2/service-backups.html`: a service's Backups section: the three parts a backup holds, the moments you can go back to and why each was taken, its policy, where it is kept, and its restore tests.
+- `v2/restore.html`: the restore flow, its steps side by side: choose the moment and the parts; a test copy is made away from the live service; it is checked for you, then swapped in with an undo point; and the direct replace, kept apart and marked high risk.
 
 ## The frame attempt 2 proposes
 
