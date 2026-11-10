@@ -435,11 +435,11 @@ func (e *Engine) queuePush(ctx context.Context, ws, env uuid.UUID, affected []se
 		return uuid.Nil, false, err
 	}
 
-	// Older pushes of the branch: a queued one is replaced, a running one
-	// stops waiting for its checks.
+	// Older pushes of the branch: a queued one is replaced, one waiting for
+	// a choice is stopped, a running one stops waiting for its checks.
 	reason := "replaced by a newer push (" + short(p.After) + ")"
 	rows, err := pool.Query(ctx, `select id, status from deployments where workspace_id = $1 and environment_id = $2 and trigger = 'git'
-		and status in ('queued', 'running') and service_ids && $3`, ws, env, ids)
+		and status in ('queued', 'running', 'waiting') and service_ids && $3`, ws, env, ids)
 	if err != nil {
 		return uuid.Nil, false, err
 	}
@@ -464,6 +464,11 @@ func (e *Engine) queuePush(ctx context.Context, ws, env uuid.UUID, affected []se
 				e.stopRun(o.id, reason)
 				continue
 			}
+		}
+		// One waiting for a person's choice has not reached its release step:
+		// it stops, so a forgotten question never holds the environment.
+		if o.status == StatusWaiting && e.stopRun(o.id, reason) {
+			continue
 		}
 		e.supersede(o.id, short(p.After))
 	}

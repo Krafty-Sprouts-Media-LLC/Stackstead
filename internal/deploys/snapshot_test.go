@@ -173,3 +173,21 @@ func TestRestore_StopsAppsAndOffersRollback(t *testing.T) {
 		t.Fatal("a failed restore rolled the app back")
 	}
 }
+
+// A newer push replaces a deploy waiting for a snapshot choice, so a
+// forgotten question never holds the environment's deploys (#182).
+func TestPipeline_NewerPushReplacesAWaitingDeploy(t *testing.T) {
+	g := setupGit(t)
+	g.withDatabases(t)
+	g.group(t, []string{"migrate"}, g.web)
+	g.h.mu.Lock()
+	g.h.dbBytes = 12 << 30
+	g.h.mu.Unlock()
+	first, _ := g.onPush(t, "d-1", push(commit('a')))
+	eventually(t, "the first deploy to ask", func() bool { return g.state(t, first[0]).Status == deploys.StatusWaiting })
+	second, _ := g.onPush(t, "d-2", push(commit('b')))
+	if d := g.wait(t, first[0]); d.Status != deploys.StatusCancelled || !strings.Contains(d.Reason, "replaced by a newer push (bbbbbbb)") {
+		t.Fatalf("the waiting deploy = %s: %q", d.Status, d.Reason)
+	}
+	eventually(t, "the newer deploy to ask in turn", func() bool { return g.state(t, second[0]).Status == deploys.StatusWaiting })
+}
