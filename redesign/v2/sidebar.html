@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The sidebar · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page's own layout: the sidebar shown by itself, in each of its states. */
+.sheet {
+	max-width: 1320px;
+	margin: 0 auto;
+	padding: 28px 32px 48px;
+}
+.sheet-head {
+	display: flex;
+	align-items: flex-end;
+	gap: 16px;
+	margin-bottom: 24px;
+}
+.sheet-head p {
+	margin-top: 4px;
+	color: var(--ink-2);
+	max-width: 70ch;
+}
+.specimens {
+	display: flex;
+	gap: 28px;
+	align-items: flex-start;
+}
+.specimen h2 {
+	font-size: 14px;
+	font-weight: 600;
+}
+.specimen > p {
+	width: 272px;
+	min-height: 60px;
+	margin: 3px 0 10px;
+	color: var(--ink-2);
+	font-size: 13px;
+}
+.specimen.narrow > p,
+.specimen.narrow h2 {
+	width: 150px;
+}
+.frame {
+	position: relative;
+	width: 272px;
+	height: 880px;
+	overflow: hidden;
+	border: 1px solid var(--line-strong);
+	border-radius: 12px;
+	background: var(--bg);
+}
+.narrow .frame {
+	width: 56px;
+}
+.frame .side {
+	position: relative;
+	height: 100%;
+}
+</style>
+</head>
+<body>
+
+<main class="sheet">
+	<div class="sheet-head">
+		<div>
+			<h1>The sidebar</h1>
+			<p>The sidebar by itself, in each state it can be in. The second one is live: point at its icons and the full menu slides out.</p>
+		</div>
+		<button class="btn" id="theme" style="margin-left:auto">Switch light and dark</button>
+	</div>
+
+	<div class="specimens">
+		<section class="specimen">
+			<h2>1. On Home and other top pages</h2>
+			<p>The whole platform. Workspace at the top, account at the bottom, one New button, daily links first. Counts show what needs you.</p>
+			<div class="frame" id="s1"></div>
+		</section>
+		<section class="specimen">
+			<h2>2. Inside a service</h2>
+			<p>The menu folds to its icons, in the same order. The service's own sections take its place, as words. No tab row.</p>
+			<div class="frame" id="s2"></div>
+		</section>
+		<section class="specimen">
+			<h2>3. Inside a service, menu slid out</h2>
+			<p>Point at the icons, or press the button at the left of the bar, and the full menu covers the sections until you leave it.</p>
+			<div class="frame" id="s3"></div>
+		</section>
+		<section class="specimen narrow">
+			<h2>4. Folded on a top page</h2>
+			<p>For small screens, or by choice. It slides out the same way.</p>
+			<div class="frame" id="s4"></div>
+		</section>
+	</div>
+</main>
+
+<script>window.PAGE = { manual: true }</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script>
+const { plat, pnav } = window.Shell
+const put = (id, cls, html) => {
+	document.getElementById(id).innerHTML = `<aside class="side ${cls}">${html}</aside>`
+}
+put('s1', '', plat('home'))
+put('s2', 'rail', plat('projects') + pnav('service', 'overview'))
+put('s3', 'rail', plat('projects', 'open') + pnav('service', 'overview'))
+put('s4', 'rail', plat('home'))
+// The folded strip in 4 has no room to slide out inside its frame, so it stays put here.
+document.querySelector('#s4 .plat').style.pointerEvents = 'none'
+
+document.getElementById('theme').addEventListener('click', () => {
+	const root = document.documentElement
+	if (root.dataset.theme === 'dark') delete root.dataset.theme
+	else root.dataset.theme = 'dark'
+})
+document.documentElement.dataset.h = document.documentElement.scrollHeight
+</script>
+</body>
+</html>

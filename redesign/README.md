@@ -2,14 +2,19 @@
 
 The new Stackstead UI/UX: one design that every area of the platform builds on. Nothing here is product code. Until an attempt is approved, the design in use is still `docs/prototype/demo-v4`.
 
-**Rule for this folder:** every attempt gets a new numbered folder (`v1`, `v2`, ...). Once the owner has seen an attempt, it is never edited or deleted.
+**Rules for this folder:**
+
+- Every attempt gets a new numbered folder (`v1`, `v2`, ...). A screen the owner has given a verdict on is never redrawn in place or deleted; new screens are added beside it.
+- One piece at a time. Each piece (the sidebar, the dashboard, a service page) gets its own page, so it can be judged by itself. They are merged when the real dashboard is built.
+- Before a piece is drawn, what the references do for that piece is compared here first, with how Stackstead will do better.
+- The mock-ups are plain HTML and CSS, so they open by double-click with no server, no build and no internet. The real dashboard uses Tailwind CSS 4, whose theme is made of the same CSS variables as `system.css`, so the values carry over as they are.
 
 ## Attempts
 
 | Attempt | Files | What it tries | Owner's verdict |
 |---|---|---|---|
 | 1 | `v1/service.html` | The service page (booking-api). Everything demo v4's service page shows, in a fixed frame with far fewer sentences. The platform's areas sit across the top. | The page was approved as a direction ("Yes, do the rest"). The owner then questioned the top menu and the Databases link, and asked for a sidebar version (2026-11-10). |
-| 2 | `v2/service.html` | The same service page with a left sidebar, as the full-range references have. The menu holds demo v4's links without Databases. Inside a service it folds to its icons and the service's sections take its place. Also live: charts you can point at, a time range that redraws them, log lines that arrive, a light and dark switch. | Waiting (2026-11-10). |
+| 2 | `v2/sidebar.html`, `v2/service.html` | The same service page with a left sidebar, as the full-range references have. The menu holds demo v4's links without Databases. Inside a service it folds to its icons and the service's sections take its place. Also live: charts you can point at, a time range that redraws them, log lines that arrive, a light and dark switch. | Waiting (2026-11-10). |
 
 Pictures of each attempt are in `shots/`, taken at 1440 wide. `compare-v1.html` shows demo v4's service page beside attempt 1, and `compare-v2.html` shows attempt 1 beside attempt 2.
 
@@ -39,6 +44,34 @@ What this shows:
 - **Where they are weak:** Dokploy mixes 20 or more links with settings; HivePaaS hides most things in sub-menus; temps has icons with no words; three of them put a service's sections in a tab row that overflows. Only Peon avoids the tab row.
 
 Attempt 1 put the areas across the top. That goes against the first point, and its Databases link against the second. Both are open questions for the next attempt.
+
+## What the references show on their dashboard
+
+Compared on 2026-11-10, before Home is drawn. Screenshots are in `fable/references/`; openship's Home was read from its code.
+
+| Product | Opens with | Numbers | What is wrong | Projects | Servers | Recent work |
+|---|---|---|---|---|---|---|
+| Dokploy | "Welcome back, Demo" and Go to projects | 4 tiles: projects, services (apps, compose, databases), deploys in 7 days, status counts | Only the status tile (9 running, 1 errored, 2 idle) | Not on Home | Not on Home | Recent deployments: service, project and environment, server, state, when, logs |
+| Coolify | Nothing; straight to content | None | Nothing | A table: name, what it holds, description, add and settings | A table with CPU and memory meters and a reachable state | Recent deployments down the right |
+| Peon | "Overview" and Add server | 4 tiles: projects, services, servers, SSH keys | Nothing | Not on Home | A list with a state each | A "deployment running" notice |
+| HivePaaS | "Welcome back" and one line | 4 tiles: needs attention, projects, nodes, users | A list: one bold line, one detail line, one action, when | Not on Home | Nodes on the right | Recent activity, one line each |
+| Zeabur | "Home" and one sentence: 9 problems need attention, 1 service is rolling out | None | The whole page: problems grouped by cause, each one sentence and one or two buttons | Not on Home | Node problems only | An "In progress" row |
+| devpush | The workspace name | None | One notice with one button | Cards: name, address, repository | Not on Home | Latest deployments, one line each |
+| ZaneOps | "Dashboard" | None | Nothing | Cards with one pill: 3/3 services healthy | Not on Home | Recent deployments as small cards |
+| temps | "Projects" with New project and Create service | None | Nothing | Cards listing each service with a state dot, a trend line and a count | Not on Home | The latest deployment on each card |
+| openship | A greeting | None | Nothing | "Your projects" is the main block; a welcome guide when there are none | Not on Home | An activity column |
+| seelf | "Applications" | None | Nothing | A card per app with its environments and last result | Not on Home | On each card |
+| Stormkit | Not checked | | | | | |
+
+What this shows:
+
+- **A dashboard is made of the same five things in some order:** a few numbers, what is wrong, your projects, your servers, recent work. Nobody shows all five.
+- **Projects are on seven of the ten.** Demo v4's Home has none, although opening a project is the most common thing to do.
+- **Only Zeabur and HivePaaS say what is wrong, and both do it in one or two lines per problem.** Demo v4 uses three labelled paragraphs.
+- **Peon and openship guide a first-time user** with a checklist or a welcome block where the content would be.
+- **Nobody shows these, and demo v4 does:** a backup summary, changes waiting for approval, a traffic and errors chart across all apps, and server meters with a trend.
+
+So Stackstead's Home can be the only one with all five, plus the four things only v4 has.
 
 ## The frame attempt 2 proposes
 
