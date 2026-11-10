@@ -178,6 +178,36 @@ The owner agreed to the proposal ("Yes, draw them", 2026-11-10). Three pieces ar
 - `v2/service-backups.html`: a service's Backups section: the three parts a backup holds, the moments you can go back to and why each was taken, its policy, where it is kept, and its restore tests.
 - `v2/restore.html`: the restore flow, its steps side by side: choose the moment and the parts; a test copy is made away from the live service; it is checked for you, then swapped in with an undo point; and the direct replace, kept apart and marked high risk.
 
+## What the references do for a service's variables and its source
+
+Compared on 2026-11-10, before these pieces are drawn. Dokploy's and Coolify's code was read directly, and Zeabur's variables screen is in the screenshots. A wider study of the other references is logged separately when it finishes.
+
+### Environment variables
+
+| Product | How you edit them | Secrets | Where a value comes from |
+|---|---|---|---|
+| Dokploy | One text box in .env form, with one switch to show or hide the whole box. Two more boxes for build arguments and build secrets. Save, then redeploy by hand. | The whole box is hidden or shown together. Stored encrypted. | Project values are written as `${{project.NAME}}`. The screen does not show where a value came from. |
+| Coolify | A row per variable with switches for build time, run time, literal, several lines, required and "shown once"; a note on each; an order; a second view of the whole list as text; separate lists for production and previews. | "Shown once": a locked value can never be shown again. | Shared values at team, project and environment; a "resolved value" view. |
+| Zeabur | A list or a .env view. A button to add a database connection. | From config files and secrets, shown as "2 keys". | Grouped by source: set directly, from config files and secrets, filled in by the platform. An arrow shows which service a value points at. |
+| Stackstead today | Rows in three layers; changes are staged until the next deploy; required variables, with an upload of `.env.example`. | Show only "set". An owner or admin can reveal one, and that is recorded in Activity. | Each value says its layer: made by Stackstead, shared by the environment, or the service's own. |
+| demo v4 | The same three layers, plus "Edit as .env" and a secret mounted as a file. | As today. | As today. |
+
+### Source and build
+
+| Product | What you set |
+|---|---|
+| Dokploy | After creating, on the General tab: seven provider tabs (GitHub, GitLab, Bitbucket, Gitea, Docker, Git, Drop); repository, branch, build path, watch paths, submodules; an Autodeploy switch; then six build methods with their own fields. The Docker tab asks for the image, registry address, username and password each time. |
+| Coolify | One long General form of about forty fields: build pack, install, build and start commands with a preview of the final command, folders, Dockerfile, build stage, watch paths, commands before and after a deployment, custom Docker options, ports, labels. |
+| Stackstead today | A registry image or build from Git. For Git: the repository from the connected GitHub accounts, how to build (a Dockerfile, or Railpack with none), the Dockerfile's path, the build folder, watch paths, build arguments, secret build arguments, and waiting for GitHub checks. Switching the source keeps the other one's settings. |
+| demo v4 | Source, build method, build command, release command, watch paths, build server. |
+
+What this shows:
+
+- **Stackstead already does the hard part of variables:** every value says where it comes from, a secret is never shown by accident, and revealing one is recorded. Dokploy shows one text box; Coolify shows many switches.
+- **Ideas worth taking:** Zeabur's grouping by source, its arrow to the service a value points at, and its "add a database connection"; Coolify's note on each variable and its split between build time and run time; Dokploy's plain paste of a whole .env.
+- **For source and build, less is the improvement.** Coolify's forty fields and Dokploy's seven tabs are the heaviness to avoid. Stackstead's ten fields cover the same ground because the builder works the rest out.
+- **Missing from every reference:** a plain sentence of what will trigger a deploy ("every push to main that touches these folders"), and saying what a change will do before it goes live.
+
 ## The frame attempt 2 proposes
 
 1. **A left sidebar holds the platform.** The workspace switcher, search and one strong New button at the top; then Home and Activity; Projects, Deployments and Templates; Servers, Domains and Backups; Alerts, Metrics, Logs and Uptime; Approvals & AI. Settings and the account sit at the bottom. Links carry their state: 1 deploying, 6 alerts, 3 approvals.
