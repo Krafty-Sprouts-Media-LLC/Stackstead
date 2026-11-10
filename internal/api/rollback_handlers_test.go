@@ -102,3 +102,26 @@ func TestSourceAPI_SourceBranchAndRepositories(t *testing.T) {
 		t.Fatalf("environment %v", env)
 	}
 }
+
+// Removing a GitHub account marks the services building from its
+// repositories, as the dashboard says it does (#178).
+func TestGitHub_UnlinkMarksItsServices(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	_, _, svc, _ := e.project(t, owner, ws)
+	ctx := context.Background()
+	inst := uuid.Must(uuid.NewV7())
+	if _, err := e.deps.Pool.Exec(ctx, `insert into github_installations (id, workspace_id, installation_id, account_login, account_type) values ($1, $2, 42, 'harbourpine', 'Organization')`, inst, ws); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.deps.Pool.Exec(ctx, `update services set source = '{"active":"git","git":{"installationId":42,"repoId":7,"fullName":"harbourpine/booking"}}' where id = $1`, svc); err != nil {
+		t.Fatal(err)
+	}
+	base := "/api/v1/workspaces/" + ws
+	if code, out := e.do(owner, "DELETE", base+"/github/installations/"+inst.String(), nil); code != 200 {
+		t.Fatalf("unlink = %d %v", code, out)
+	}
+	if _, got := e.do(owner, "GET", base+"/services/"+svc, nil); got["sourceAccessLost"] != true {
+		t.Fatalf("after unlinking, the service = %v", got)
+	}
+}

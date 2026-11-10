@@ -13,6 +13,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
@@ -23,6 +24,9 @@ type Options struct {
 	BaseURL   string        // GitHub's web address; empty means https://github.com
 	Client    *Client       // nil: NewClient(BaseURL)
 	PublicURL func() string // the control server's address, for the manifest
+	// AccessLost marks the services building from an installation's
+	// repositories (services.SourceAccessLost); repoID 0 is all of them.
+	AccessLost func(ctx context.Context, q db.Querier, installationID, repoID int64) error
 }
 
 func (o Options) base() string {
@@ -105,8 +109,21 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, o Options) {
 			if err := tx.QueryRow(ctx, `delete from github_apps returning slug`).Scan(&slug); err != nil {
 				return actions.Result{}, actions.Invalid("GitHub is not connected, so there is nothing to replace.")
 			}
-			if _, err := tx.Exec(ctx, `update github_installations set removed_at = now() where removed_at is null`); err != nil {
+			rows, err := tx.Query(ctx, `update github_installations set removed_at = now() where removed_at is null returning installation_id`)
+			if err != nil {
 				return actions.Result{}, err
+			}
+			ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+			if err != nil {
+				return actions.Result{}, err
+			}
+			// Every service building from Git shows its access was removed.
+			for _, id := range ids {
+				if o.AccessLost != nil {
+					if err := o.AccessLost(ctx, tx, id, 0); err != nil {
+						return actions.Result{}, err
+					}
+				}
 			}
 			return actions.Result{
 				Output:   map[string]any{"ok": true},
@@ -177,9 +194,15 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, o Options) {
 				return actions.Result{}, err
 			}
 			var login string
-			if err := tx.QueryRow(ctx, `update github_installations set removed_at = now() where id = $1 and workspace_id = $2 and removed_at is null returning account_login`,
-				in.ID, c.WorkspaceID).Scan(&login); err != nil {
+			var instID int64
+			if err := tx.QueryRow(ctx, `update github_installations set removed_at = now() where id = $1 and workspace_id = $2 and removed_at is null returning account_login, installation_id`,
+				in.ID, c.WorkspaceID).Scan(&login, &instID); err != nil {
 				return actions.Result{}, projects.ErrNotFound
+			}
+			if o.AccessLost != nil {
+				if err := o.AccessLost(ctx, tx, instID, 0); err != nil {
+					return actions.Result{}, err
+				}
 			}
 			return actions.Result{
 				Output:   map[string]any{"ok": true},

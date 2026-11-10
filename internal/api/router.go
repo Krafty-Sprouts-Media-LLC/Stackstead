@@ -154,7 +154,7 @@ func NewRouter(d Deps) *http.ServeMux {
 		s.mountStaged(h)
 		s.mountIntegrations(h)
 		s.mountCompose(h)
-		github.RegisterActions(d.Actions, d.Box, github.Options{BaseURL: d.GitHubURL, Client: d.GitHubClient, PublicURL: s.publicURL})
+		github.RegisterActions(d.Actions, d.Box, github.Options{BaseURL: d.GitHubURL, Client: d.GitHubClient, PublicURL: s.publicURL, AccessLost: services.SourceAccessLost})
 		// A service's Git source asks GitHub as the installation, through
 		// one Access so installation tokens are reused between questions.
 		services.RegisterSourceActions(d.Actions, &github.Access{Pool: d.Pool, Box: d.Box, Client: d.GitHubClient})
