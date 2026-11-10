@@ -2473,6 +2473,241 @@ h1 {
 	background: none;
 }
 
+/* ---------- Setup pages: changes that are saved but not live, grouped lists, forms ---------- */
+
+/* The bar that says some changes are waiting for a deploy. */
+.staged {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 10px 12px 10px 16px;
+	border: 1px solid color-mix(in oklch, var(--accent) 28%, var(--line));
+	border-radius: var(--r-lg);
+	background: var(--accent-soft);
+}
+.staged > .icon {
+	color: var(--accent);
+}
+.staged-text {
+	flex: 1;
+	min-width: 0;
+}
+.staged-text b {
+	font-weight: 600;
+}
+.staged-text span {
+	color: var(--ink-2);
+}
+.staged.done {
+	border-color: color-mix(in oklch, var(--ok) 30%, var(--line));
+	background: var(--ok-soft);
+}
+.staged.done > .icon {
+	color: var(--ok);
+}
+/* A mark on a row whose change is not live yet. */
+.mark {
+	display: inline-flex;
+	align-items: center;
+	height: 20px;
+	padding: 0 7px;
+	border-radius: 5px;
+	background: var(--accent-soft);
+	color: var(--accent);
+	font-size: 12px;
+	font-weight: 600;
+	white-space: nowrap;
+}
+.mark.gone {
+	background: var(--sunken);
+	color: var(--ink-2);
+}
+.was {
+	color: var(--ink-3);
+	text-decoration: line-through;
+}
+/* A table in groups, each with a line that names it. */
+.table tr.group td {
+	padding-top: 14px;
+	padding-bottom: 8px;
+	background: color-mix(in oklch, var(--bg) 60%, var(--surface));
+	color: var(--ink-2);
+	font-size: 12.5px;
+	font-weight: 600;
+	white-space: normal;
+}
+.table tr.group td small {
+	margin-left: 8px;
+	color: var(--ink-3);
+	font-size: 12.5px;
+	font-weight: 400;
+}
+.table td .to {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	margin-left: 8px;
+	color: var(--ink-2);
+	font-size: 12.5px;
+}
+.table td .to .icon {
+	width: 13px;
+	height: 13px;
+	color: var(--ink-3);
+}
+.table td.acts {
+	width: 1%;
+	white-space: nowrap;
+}
+.table td.acts .btn {
+	width: 30px;
+	height: 28px;
+	padding: 0;
+	border-color: transparent;
+	background: transparent;
+}
+.table td.acts .btn:hover {
+	background: var(--sunken);
+}
+.secret {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	color: var(--ink-2);
+}
+.secret .dots {
+	letter-spacing: 2px;
+}
+.unset {
+	color: var(--warn-ink);
+	font-weight: 500;
+}
+/* A settings form: short groups of fields. */
+.fields {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	padding: 12px 20px 18px;
+}
+.fields .textarea {
+	white-space: pre-line;
+}
+.switch-line {
+	display: flex;
+	align-items: flex-start;
+	gap: 12px;
+}
+.switch-line .two b {
+	font-weight: 600;
+	font-size: 13px;
+}
+.switch {
+	position: relative;
+	flex: none;
+	width: 34px;
+	height: 20px;
+	margin-top: 1px;
+	border-radius: 10px;
+	background: var(--line-strong);
+}
+.switch::after {
+	content: "";
+	position: absolute;
+	top: 2px;
+	left: 2px;
+	width: 16px;
+	height: 16px;
+	border-radius: 50%;
+	background: var(--surface);
+	transition: transform 150ms ease-out;
+}
+.switch[aria-checked="true"] {
+	background: var(--ink);
+}
+.switch[aria-checked="true"]::after {
+	transform: translateX(14px);
+}
+.picks {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	min-height: 36px;
+	padding: 5px 6px;
+	border: 1px solid var(--line-strong);
+	border-radius: var(--r);
+	background: var(--surface);
+}
+.pick {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: 24px;
+	padding: 0 6px 0 8px;
+	border-radius: 5px;
+	background: var(--sunken);
+	font-family: var(--mono);
+	font-size: 12px;
+}
+.pick .icon {
+	width: 12px;
+	height: 12px;
+	color: var(--ink-3);
+}
+.picks .link {
+	padding: 0 6px;
+}
+/* One change, as it was and as it will be. */
+.change {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 2px 12px;
+	padding: 11px 14px;
+}
+.change + .change {
+	border-top: 1px solid var(--line);
+}
+.change b {
+	font-weight: 600;
+}
+.change .from-to {
+	grid-column: 1;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	font-size: 13.5px;
+}
+.change .from-to .icon {
+	width: 14px;
+	height: 14px;
+	color: var(--ink-3);
+}
+.change .who {
+	grid-column: 1;
+	color: var(--ink-3);
+	font-size: 12.5px;
+}
+.change .link {
+	grid-column: 2;
+	grid-row: 1 / span 3;
+	align-self: center;
+}
+.group-label {
+	padding: 9px 14px 7px;
+	border-bottom: 1px solid var(--line);
+	background: color-mix(in oklch, var(--bg) 60%, var(--surface));
+	color: var(--ink-2);
+	font-size: 12.5px;
+	font-weight: 600;
+}
+.group-label:first-child {
+	border-radius: var(--r-lg) var(--r-lg) 0 0;
+}
+.change + .group-label {
+	border-top: 1px solid var(--line);
+}
+
 /* ---------- Footer ---------- */
 
 .foot {

@@ -51,8 +51,8 @@
 				{
 					label: 'Setup',
 					items: [
-						['source', 'Source & build'],
-						['variables', 'Environment variables', '14'],
+						['source', 'Source & build', '', '', 'service-source.html'],
+						['variables', 'Environment variables', '14', '', 'service-variables.html'],
 						['domains', 'Domains & routing', '1'],
 						['storage', 'Storage', '1'],
 						['health', 'Health check'],

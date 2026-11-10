@@ -14,7 +14,7 @@ The new Stackstead UI/UX: one design that every area of the platform builds on. 
 | Attempt | Files | What it tries | Owner's verdict |
 |---|---|---|---|
 | 1 | `v1/service.html` | The service page (booking-api). Everything demo v4's service page shows, in a fixed frame with far fewer sentences. The platform's areas sit across the top. | The page was approved as a direction ("Yes, do the rest"). The owner then questioned the top menu and the Databases link, and asked for a sidebar version (2026-11-10). |
-| 2 | `v2/sidebar.html`, `v2/index.html` (Home), `v2/projects.html`, `v2/project.html`, `v2/new-service.html`, `v2/service.html`, `v2/servers.html`, `v2/server.html`, `v2/add-server.html`, `v2/backups.html`, `v2/service-backups.html`, `v2/restore.html` | The same service page with a left sidebar, as the full-range references have. The menu holds demo v4's links without Databases. Inside a service it folds to its icons and the service's sections take its place. Also live: charts you can point at, a time range that redraws them, log lines that arrive, a light and dark switch. | Waiting (2026-11-10). |
+| 2 | `v2/sidebar.html`, `v2/index.html` (Home), `v2/projects.html`, `v2/project.html`, `v2/new-service.html`, `v2/service.html`, `v2/servers.html`, `v2/server.html`, `v2/add-server.html`, `v2/backups.html`, `v2/service-backups.html`, `v2/restore.html`, `v2/service-variables.html`, `v2/service-source.html`, `v2/staged.html` | The same service page with a left sidebar, as the full-range references have. The menu holds demo v4's links without Databases. Inside a service it folds to its icons and the service's sections take its place. Also live: charts you can point at, a time range that redraws them, log lines that arrive, a light and dark switch. | Waiting (2026-11-10). |
 
 Pictures of each attempt are in `shots/`, taken at 1440 wide. `compare-v1.html` shows demo v4's service page beside attempt 1, and `compare-v2.html` shows attempt 1 beside attempt 2.
 
@@ -206,7 +206,13 @@ What this shows:
 - **Stackstead already does the hard part of variables:** every value says where it comes from, a secret is never shown by accident, and revealing one is recorded. Dokploy shows one text box; Coolify shows many switches.
 - **Ideas worth taking:** Zeabur's grouping by source, its arrow to the service a value points at, and its "add a database connection"; Coolify's note on each variable and its split between build time and run time; Dokploy's plain paste of a whole .env.
 - **For source and build, less is the improvement.** Coolify's forty fields and Dokploy's seven tabs are the heaviness to avoid. Stackstead's ten fields cover the same ground because the builder works the rest out.
-- **Missing from every reference:** a plain sentence of what will trigger a deploy ("every push to main that touches these folders"), and saying what a change will do before it goes live.
+- **Missing from Dokploy, Coolify and Stackstead's own Source screen:** a plain sentence of what will trigger a deploy ("every push to main that touches these folders").
+
+The owner agreed to the proposal ("Yes, draw them", 2026-11-10). Three pieces are drawn from it:
+
+- `v2/service-variables.html`: one list in three groups by where a value comes from (set on this service, shared by production, made by Stackstead). A secret shows "Set" with Reveal; a value that points at another service links to it; a change that is not live is marked on its row. Above it, what needs attention: a required variable with no value, and a secret-looking name in plain text.
+- `v2/service-source.html`: a strip of how it is built now, then about ten fields in three groups (where the code is, how it is built, when it deploys), ending with a plain-words summary of what triggers a deploy. Beside it: recent builds, the build cache, and where builds run.
+- `v2/staged.html`: changes that are saved but not live. The bar in its four states (waiting, going live, done with Undo, failed with the old version still running), the marks on a row, and the review that lists each change as before and after, says what deploying does, and runs checks.
 
 ## The frame attempt 2 proposes
 
