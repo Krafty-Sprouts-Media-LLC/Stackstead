@@ -1,0 +1,213 @@
+// What the pipeline screen draws from: a deployment, its steps, and the rows
+// of its timeline in the plan's step-key order (queued, clone, build,
+// build:<service>, checks, checks:<name>, snapshot, snapshot:<database>,
+// release, start, start:<service>, switch, stop), parents above their parts.
+import { queryOptions } from '@tanstack/react-query'
+import { api } from '@/api/client'
+import type { DeploymentDetail } from '../services/queries'
+
+/** A step's state (internal/deploys StepState). */
+export type StepState = 'waiting' | 'running' | 'succeeded' | 'failed' | 'skipped' | 'cancelled'
+
+/** One recorded step (GET .../deployments/{id}/steps). */
+export type Step = {
+	key: string
+	state: StepState
+	startedAt: string
+	runAt: string | null
+	finishedAt: string | null
+	message?: string | null
+}
+
+/** An image built from Git for one service. */
+export type BuiltImage = { image: string; digest: string; commit: string; repo: string }
+
+/** A deployment as the pipeline screen shows it (GET .../deployments/{id}). */
+export type Pipeline = Omit<DeploymentDetail, 'status'> & {
+	status: DeploymentDetail['status'] | 'waiting'
+	source: 'registry' | 'git' | string
+	commit: string
+	label: string
+	environmentId: string
+	environmentName: string
+	projectId: string
+	serverName: string
+	groupName: string
+	services: { id: string; name: string }[]
+	images: Record<string, BuiltImage>
+}
+
+const base = (ws: string) => `/api/v1/workspaces/${ws}/deployments`
+const live = (s?: string) => s === 'queued' || s === 'running' || s === 'waiting'
+
+/** GET .../deployments/{id}, read again every 2 seconds while it runs. */
+export const pipelineQuery = (ws: string, id: string) =>
+	queryOptions({
+		queryKey: ['pipeline', ws, id],
+		queryFn: () => api<Pipeline>(`${base(ws)}/${id}`),
+		refetchInterval: (q) => (live(q.state.data?.status) ? 2000 : false),
+	})
+
+/** GET .../deployments/{id}/steps, read again while the deployment runs. */
+export const stepsQuery = (ws: string, id: string, running: boolean) =>
+	queryOptions({
+		queryKey: ['pipeline', ws, id, 'steps'],
+		queryFn: async () => (await api<{ steps: Step[] }>(`${base(ws)}/${id}/steps`)).steps,
+		refetchInterval: running ? 2000 : false,
+	})
+
+/** A step's log as text. */
+export async function stepLog(ws: string, id: string, key: string): Promise<string> {
+	const res = await fetch(`${base(ws)}/${id}/steps/${encodeURI(key)}/log`, {
+		headers: { Accept: 'text/plain' },
+	})
+	if (res.status === 404) return ''
+	if (!res.ok) throw new Error('The log could not be read.')
+	return res.text()
+}
+
+/** The address a step's log downloads from. */
+export const logDownload = (ws: string, id: string, key: string) =>
+	`${base(ws)}/${id}/steps/${encodeURI(key)}/log?download=true`
+
+/** Whether a deployment is still going. */
+export const isLive = live
+
+/** The order of the top-level steps. */
+const ORDER = ['queued', 'clone', 'build', 'checks', 'snapshot', 'pull', 'release', 'start', 'switch', 'stop']
+const PARTS: Record<string, string> = {
+	build: 'build',
+	checks: 'checks',
+	snapshot: 'snapshot',
+	start: 'start',
+}
+
+/** The words for a top-level step. */
+export const STEP_LABEL: Record<string, string> = {
+	queued: 'Queued',
+	clone: 'Clone',
+	build: 'Build',
+	checks: 'Checks',
+	snapshot: 'Snapshot',
+	pull: 'Download',
+	release: 'Release step',
+	start: 'Start and check',
+	health: 'Start and check',
+	switch: 'Switch',
+	stop: 'Stop old',
+}
+
+/** A step as a sentence's word: "the release step", "the build step". */
+export function stepWord(key: string | null | undefined): string {
+	const top = (key ?? '').split(':')[0]
+	if (top === 'health') return 'start'
+	return top || 'deploy'
+}
+
+/** A row of the timeline. */
+export type Row = {
+	key: string
+	label: string
+	sub: string
+	parent?: string
+	state: StepState | 'idle'
+	startedAt?: string
+	runAt?: string | null
+	finishedAt?: string | null
+	message?: string | null
+	/** A row made of its parts (build, snapshot) has no log of its own. */
+	synthetic?: boolean
+}
+
+function merge(key: string, parts: Step[]): Omit<Row, 'label' | 'sub'> {
+	const has = (s: StepState) => parts.some((p) => p.state === s)
+	const state: StepState = has('failed')
+		? 'failed'
+		: has('running')
+			? 'running'
+			: has('waiting')
+				? 'waiting'
+				: has('cancelled')
+					? 'cancelled'
+					: 'succeeded'
+	const times = (f: (p: Step) => string | null) =>
+		parts
+			.map(f)
+			.filter((t): t is string => Boolean(t))
+			.sort()
+	const ends = times((p) => p.finishedAt)
+	return {
+		key,
+		state,
+		startedAt: times((p) => p.startedAt)[0],
+		runAt: times((p) => p.runAt)[0] ?? null,
+		finishedAt: ends.length === parts.length ? ends[ends.length - 1] : null,
+		synthetic: true,
+	}
+}
+
+/** The rows of a deployment's timeline, parents first, each followed by its parts. */
+export function rows(d: Pipeline, steps: Step[]): Row[] {
+	const names = Object.fromEntries(d.services.map((s) => [s.id, s.name]))
+	const byTop = new Map<string, { own?: Step; parts: Step[] }>()
+	for (const s of steps) {
+		const [top, ...rest] = s.key.split(':')
+		const t = top === 'health' ? 'start' : top
+		const e = byTop.get(t) ?? { parts: [] }
+		if (rest.length && PARTS[t]) e.parts.push(s)
+		else if (!e.own) e.own = s
+		byTop.set(t, e)
+	}
+	const tops = [...byTop.keys()].sort((a, b) => {
+		const ia = ORDER.indexOf(a)
+		const ib = ORDER.indexOf(b)
+		return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib)
+	})
+	const out: Row[] = []
+	for (const t of tops) {
+		const e = byTop.get(t)
+		if (!e) continue
+		const label = t === 'checks' && d.source === 'git' ? 'GitHub checks' : (STEP_LABEL[t] ?? t)
+		const head = e.own ? { ...e.own, key: e.own.key === 'health' ? 'start' : e.own.key } : merge(t, e.parts)
+		const sub =
+			t === 'build'
+				? `${e.parts.length} image${e.parts.length === 1 ? '' : 's'}`
+				: t === 'release'
+					? 'while the old version keeps serving'
+					: t === 'checks' && d.source === 'git'
+						? 'go live only if they pass'
+						: ''
+		out.push({ ...head, label, sub })
+		for (const p of e.parts) {
+			const name = p.key.slice(t.length + 1)
+			const svc = names[name]
+			out.push({
+				...p,
+				parent: t,
+				label: svc ?? (t === 'snapshot' ? 'Database' : name),
+				sub:
+					t === 'build'
+						? (d.images[name]?.image.split(':')[1] ?? '')
+						: t === 'snapshot'
+							? name.slice(-8)
+							: '',
+			})
+		}
+	}
+	return out
+}
+
+/** The row a person sees first: the failed one, else the one running, else the last. */
+export function chosen(list: Row[]): Row | undefined {
+	const pick = (s: Row['state']) => list.filter((r) => r.state === s)
+	return pick('failed').at(-1) ?? pick('running').at(-1) ?? pick('waiting').at(-1) ?? list.at(-1)
+}
+
+/** Seconds as "1 m 37 s". */
+export function secs(n: number): string {
+	const s = Math.max(0, Math.round(n))
+	if (s < 60) return `${s} s`
+	const m = Math.floor(s / 60)
+	if (m < 60) return `${m} m ${String(s % 60).padStart(2, '0')} s`
+	return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} m`
+}

@@ -32,16 +32,42 @@ func (s *server) getDeployment(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, ws := r.Context(), workspaceFrom(r)
 	d, err := deploys.Get(ctx, s.Pool, ws, id)
+	var env projects.Environment
 	if err == nil {
-		_, err = projects.GetEnvironment(ctx, s.Pool, actorFrom(r), ws, d.EnvironmentID)
+		env, err = projects.GetEnvironment(ctx, s.Pool, actorFrom(r), ws, d.EnvironmentID)
 	}
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
 	}
+	// What the pipeline screen's header says: the services by name, the
+	// environment and server, the group, and the images built from Git.
+	names := []map[string]any{}
+	rows, err := s.Pool.Query(ctx, `select id, name from services where workspace_id = $1 and id = any($2) order by name`, ws, d.ServiceIDs)
+	if err == nil {
+		for rows.Next() {
+			var sid uuid.UUID
+			var name string
+			if rows.Scan(&sid, &name) == nil {
+				names = append(names, map[string]any{"id": sid, "name": name})
+			}
+		}
+		rows.Close()
+	}
+	var serverName, groupName string
+	_ = s.Pool.QueryRow(ctx, `select name from servers where id = $1`, env.ServerID).Scan(&serverName)
+	if d.GroupID != nil {
+		_ = s.Pool.QueryRow(ctx, `select name from deploy_groups where id = $1`, *d.GroupID).Scan(&groupName)
+	}
+	images := map[string]any{}
+	for sid, b := range d.Images {
+		images[sid.String()] = map[string]any{"image": b.Image, "digest": b.Digest, "commit": b.Commit, "repo": b.Repo}
+	}
 	writeJSON(w, 200, map[string]any{"id": d.ID, "groupId": d.GroupID, "serviceId": d.ServiceID, "serviceIds": d.ServiceIDs, "trigger": d.Trigger,
 		"tag": d.Tag, "status": d.Status, "failedStep": d.FailedStep, "reason": d.Reason, "log": d.Log, "startedBy": d.StartedBy,
-		"createdAt": d.CreatedAt, "startedAt": d.StartedAt, "finishedAt": d.FinishedAt, "source": d.Source, "commit": d.CommitSHA, "label": d.Label})
+		"createdAt": d.CreatedAt, "startedAt": d.StartedAt, "finishedAt": d.FinishedAt, "source": d.Source, "commit": d.CommitSHA, "label": d.Label,
+		"environmentId": d.EnvironmentID, "environmentName": env.Name, "projectId": env.ProjectID, "serverName": serverName, "groupName": groupName,
+		"services": names, "images": images})
 }
 
 // deployCheck lists setup mistakes a deploy would hit, without deploying.

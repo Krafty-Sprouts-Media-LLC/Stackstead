@@ -54,6 +54,11 @@ func TestServiceDeployments_SaySourceCommitAndLabel(t *testing.T) {
 	if one["source"] != "git" || one["label"] == nil {
 		t.Fatalf("deployment %v", one)
 	}
+	// What the pipeline screen's header says: the services, where it runs.
+	names, _ := one["services"].([]any)
+	if len(names) != 1 || names[0].(map[string]any)["name"] != "web" || one["environmentName"] != "production" || one["serverName"] != "main-01" {
+		t.Fatalf("deployment header %v", one)
+	}
 }
 
 // The routes the dashboard uses for a service's source, an environment's

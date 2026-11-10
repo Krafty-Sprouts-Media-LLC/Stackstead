@@ -32,6 +32,7 @@ import { SetupPage } from './routes/auth/SetupPage'
 import { SignInPage } from './routes/auth/SignInPage'
 import { DatabasePage, type DatabaseTab } from './routes/databases/DatabasePage'
 import { DatabasesPage } from './routes/databases/DatabasesPage'
+import { DeploymentPage } from './routes/deployments/DeploymentPage'
 import { HomePage } from './routes/HomePage'
 import { NotFoundPage } from './routes/NotFoundPage'
 import { NoWorkspacePage } from './routes/NoWorkspacePage'
@@ -247,6 +248,15 @@ const serviceRoute = createRoute({
 	},
 })
 
+const deploymentRoute = createRoute({
+	getParentRoute: () => wsRoute,
+	path: '/deployments/$id',
+	component: function DeploymentRoute() {
+		const { id } = deploymentRoute.useParams()
+		return <DeploymentPage key={id} id={id} />
+	},
+})
+
 const databasesRoute = createRoute({
 	getParentRoute: () => wsRoute,
 	path: '/databases',
@@ -316,6 +326,7 @@ export const routeTree = rootRoute.addChildren([
 			projectsRoute,
 			projectRoute,
 			serviceRoute,
+			deploymentRoute,
 			databasesRoute,
 			databaseRoute,
 			serversRoute,

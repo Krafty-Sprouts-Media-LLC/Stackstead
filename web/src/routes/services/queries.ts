@@ -14,7 +14,7 @@ const base = (ws: string) => `/api/v1/workspaces/${ws}`
 /* ---------- Types ---------- */
 
 /** Where a deployment is (internal/deploys Status). */
-export type DeploymentStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
+export type DeploymentStatus = 'queued' | 'running' | 'waiting' | 'succeeded' | 'failed' | 'cancelled'
 
 /** What started a deployment (internal/deploys Trigger). */
 export type DeployTrigger = 'dashboard' | 'ci' | 'registry' | 'rollback' | 'promote'
@@ -31,6 +31,12 @@ export type Deployment = {
 	createdAt: string
 	startedAt: string | null
 	finishedAt: string | null
+	/** Where its image came from: registry or git. */
+	source?: string
+	/** The commit built, when built from Git. */
+	commit?: string
+	/** What it is when its tag does not say ("Rebuilt 1e77b03 (not the original image)"). */
+	label?: string
 }
 
 /** One deployment with its masked log (GET /deployments/{id}). */

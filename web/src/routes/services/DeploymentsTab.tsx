@@ -6,7 +6,7 @@ import { RotateCcwIcon } from 'lucide-react'
 import { useState } from 'react'
 import type { Service } from '@/api/apps'
 import { FormError } from '@/auth/layout'
-import { EmptyState, Panel, SimpleTable, Status, type Tone } from '@/components/kit'
+import { A, EmptyState, Panel, SimpleTable, Status, type Tone } from '@/components/kit'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -113,10 +113,21 @@ export function DeploymentsTab({ s, onDeploy }: { s: Service; onDeploy: () => vo
 								},
 								{
 									id: 'tag',
-									h: 'Tag',
+									h: 'Version',
 									cell: (d) => (
 										<>
-											<span className="font-mono text-[12px]">{d.tag}</span>
+											<span className="mr-2 text-[12px] text-muted-foreground">
+												{d.source === 'git' ? 'Built from Git' : 'From registry'}
+											</span>
+											<A
+												to="/w/$ws/deployments/$id"
+												params={{ ws: w.id, id: d.id }}
+												className="font-mono text-[12px]"
+												onClick={(e) => e.stopPropagation()}
+											>
+												{d.source === 'git' && d.commit ? d.commit.slice(0, 7) : d.tag}
+											</A>
+											{d.label && <span className="block text-[12px] text-muted-foreground">{d.label}</span>}
 											{d.status === 'failed' && (
 												<span className="block max-w-[340px] truncate text-[12px] text-muted-foreground">
 													Failed at {STEP_NAME[d.failedStep ?? ''] ?? d.failedStep}: {d.reason}

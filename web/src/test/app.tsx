@@ -8,8 +8,8 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { makeQueryClient, onSignedOutPage } from '@/query-client'
 import { routeTree } from '@/router'
 
-/** A fake answer: status and JSON body. */
-export type Reply = { status?: number; body?: unknown }
+/** A fake answer: status and JSON body, or text as it is (a step's log). */
+export type Reply = { status?: number; body?: unknown; text?: string }
 
 /** Builds an API error body like internal/api writes. */
 export const apiError = (status: number, code: string, message: string): Reply => ({
@@ -31,7 +31,7 @@ export function mockApi(routes: Record<string, Reply | ((body: unknown) => Reply
 		const r = routes[`${method} ${path}`]
 		const reply =
 			typeof r === 'function' ? r(body) : (r ?? apiError(599, 'unmocked', `No mock for ${method} ${path}`))
-		return new Response(JSON.stringify(reply.body ?? {}), { status: reply.status ?? 200 })
+		return new Response(reply.text ?? JSON.stringify(reply.body ?? {}), { status: reply.status ?? 200 })
 	})
 	vi.stubGlobal('fetch', fetchMock)
 	return calls
