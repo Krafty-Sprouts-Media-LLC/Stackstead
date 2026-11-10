@@ -214,6 +214,25 @@ The owner agreed to the proposal ("Yes, draw them", 2026-11-10). Three pieces ar
 - `v2/service-source.html`: a strip of how it is built now, then about ten fields in three groups (where the code is, how it is built, when it deploys), ending with a plain-words summary of what triggers a deploy. Beside it: recent builds, the build cache, and where builds run.
 - `v2/staged.html`: changes that are saved but not live. The bar in its four states (waiting, going live, done with Undo, failed with the old version still running), the marks on a row, and the review that lists each change as before and after, says what deploying does, and runs checks.
 
+## What the references do for deployments
+
+Compared on 2026-11-10, before this piece is drawn, from their screens and from Dokploy's and Coolify's code. Stackstead's own pipeline page, approved in Phase 3 (`demo/pipeline-v2.html`), was looked at again; a picture of it is in `shots/_ref/`. A wider study of the other references is logged separately when it finishes.
+
+| Product | The list | One deployment | What you can do |
+|---|---|---|---|
+| Dokploy | "The last 10 deployments": a card each with Done or Error, the commit message, the commit, how long ago and how long it took, View and Delete | A dialog with one raw log | Kill Build, Cancel Queues, Clear deployments, and a rollback setting |
+| Coolify | "Deployment history", filtered by state, source and server, with pull requests marked | One raw log: timestamps, find, follow, extra debug lines on demand, copy and download with secrets hidden | Cancel; roll back to one of the images it kept |
+| devpush | Rows with a state, an id, the environment, when, branch and commit message | State, time taken, environment, server, branch, commit; a red banner with one sentence ("Service web exited with code 1 during release"); then one raw log | Visit |
+| Zeabur | Not seen | On the service's page: "Rolling out 2/3" and a bar, "2 of 3 replicas ready" | Not seen |
+| demo v4 | Every deployment of every service: filters by state, a number, service and environment, the change with commit and branch, what started it and who, when, how long; a Queue button | Stages, the build log, the settings it ran with and what changed, roll back, "Debug with AI" | Roll back |
+| Stackstead today | A service's deployments, and a trigger log of every request to deploy with what happened and why | Every step on a time line, with waiting drawn apart from running; each step has its own log; banners offer what the state allows | Cancel (the build really stops); retry from the step that failed, reusing what was built; go live without waiting for checks; restore the database snapshot; roll back; promote |
+
+What this shows:
+
+- **Every reference shows one raw log.** None splits a deployment into named steps with their own logs, shows waiting apart from running, or retries from the step that failed. Stackstead's Phase 3 page already does all three.
+- **Ideas worth taking:** Coolify's log tools (find, follow, timestamps, copy and download with secrets hidden); devpush's one sentence in a red banner saying what failed; Zeabur's "2 of 3 copies ready" while new copies start.
+- **So this piece is the approved pipeline page in the new frame,** plus the list and rolling back, which have no drawn form in the new design yet.
+
 ## The frame attempt 2 proposes
 
 1. **A left sidebar holds the platform.** The workspace switcher, search and one strong New button at the top; then Home and Activity; Projects, Deployments and Templates; Servers, Domains and Backups; Alerts, Metrics, Logs and Uptime; Approvals & AI. Settings and the account sit at the bottom. Links carry their state: 1 deploying, 6 alerts, 3 approvals.
