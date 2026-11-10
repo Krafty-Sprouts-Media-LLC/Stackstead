@@ -19,6 +19,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 // GitHub is what the engine needs to build from GitHub and report back.
@@ -572,36 +573,10 @@ func (e *Engine) OnSkipped(ctx context.Context, q db.Querier, p github.Push) err
 	return nil
 }
 
-// imageName is the tag a service's image from Git is built as:
-// stackstead/<service>:<environment>-<commit>-d<deployment>, so every
-// build is its own image and none is ever "latest".
-func imageName(service, environment, commit string, dep uuid.UUID) string {
-	id := strings.ReplaceAll(dep.String(), "-", "")
-	repo := dockerPart(service, "._-")
-	if repo == "" {
-		repo = id[:12]
-	}
-	tag := dockerPart(environment, "._-")
-	if tag == "" {
-		tag = "env"
-	}
-	tag = fmt.Sprintf("%s-%s-d%s", tag, short(commit), id[len(id)-8:])
-	if len(tag) > 128 {
-		tag = tag[len(tag)-128:]
-	}
-	return "stackstead/" + repo + ":" + tag
-}
-
-// dockerPart keeps what Docker allows in a repository name or a tag.
-func dockerPart(s, extra string) string {
-	var b strings.Builder
-	for _, r := range strings.ToLower(s) {
-		switch {
-		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', strings.ContainsRune(extra, r):
-			b.WriteRune(r)
-		default:
-			b.WriteRune('-')
-		}
-	}
-	return strings.Trim(b.String(), "._-")
+// imageName is the tag a service's image from Git is built as (the plan's
+// Global Constraints): stackstead/<service>:<environment>-<commit>-d<deployment>,
+// each id cut to its last 8 hex digits (the random part of a v7 id), so
+// every build is its own image and none is ever "latest".
+func imageName(service, environment uuid.UUID, commit string, dep uuid.UUID) string {
+	return "stackstead/" + proto.ShortID(service.String(), 8) + ":" + proto.ShortID(environment.String(), 8) + "-" + short(commit) + "-d" + proto.ShortID(dep.String(), 8)
 }

@@ -880,31 +880,57 @@ func (r *deployRun) steps(ctx context.Context) error {
 		}
 	}
 	if err := r.stage(ctx, "start", func() error {
-		for _, p := range plans {
-			if p.Desired.Schedule != "" {
-				continue // scheduled jobs run on their schedule, not all the time
+		// Each service is a step of its own, start:<serviceID>: its new
+		// copies start, then they are checked.
+		sub := func(p Plan, fn func() error) error {
+			key := "start:" + p.Service.ID.String()
+			_ = e.steps.Begin(bg, d.ID, key)
+			_ = e.steps.Running(bg, d.ID, key)
+			err := fn()
+			state, msg := StepSucceeded, ""
+			var se stepError
+			switch {
+			case err == nil:
+			case errors.As(err, &se):
+				state, msg = StepFailed, variables.MaskValues(r.secret, se.msg)
+			default:
+				state = StepCancelled
 			}
-			r.log("Starting %d new cop%s of %s", p.Desired.Replicas, plural(p.Desired.Replicas, "y", "ies"), p.Service.Name)
-			res, err := job(proto.JobStart, p.Desired, nil, 5*time.Minute)
-			started[p.Service.ID] = res.Containers
-			if err != nil {
+			if err != nil || p.Desired.Schedule != "" {
+				_ = e.steps.Finish(bg, d.ID, key, state, msg)
+			}
+			return err
+		}
+		for _, p := range plans {
+			if err := sub(p, func() error {
+				if p.Desired.Schedule != "" {
+					r.log("%s runs on its schedule, so no copy starts now", p.Service.Name)
+					return nil // scheduled jobs run on their schedule, not all the time
+				}
+				r.log("Starting %d new cop%s of %s", p.Desired.Replicas, plural(p.Desired.Replicas, "y", "ies"), p.Service.Name)
+				res, err := job(proto.JobStart, p.Desired, nil, 5*time.Minute)
+				started[p.Service.ID] = res.Containers
+				return err
+			}); err != nil {
 				return err
 			}
 		}
-		return nil
-	}); err != nil {
-		stopNew()
-		return err
-	}
-	if err := r.stage(ctx, "health", func() error {
 		for _, p := range plans {
 			if p.Desired.Schedule != "" {
 				continue
 			}
+			key := "start:" + p.Service.ID.String()
 			r.log("Checking %s is healthy (%s)", p.Service.Name, p.Desired.Health.Kind)
 			if _, err := job(proto.JobHealth, p.Desired, started[p.Service.ID], p.Desired.Health.Timeout+30*time.Second); err != nil {
+				msg := ""
+				var se stepError
+				if errors.As(err, &se) {
+					msg = variables.MaskValues(r.secret, se.msg)
+				}
+				_ = e.steps.Finish(bg, d.ID, key, StepFailed, msg)
 				return err
 			}
+			_ = e.steps.Finish(bg, d.ID, key, StepSucceeded, "")
 		}
 		return nil
 	}); err != nil {

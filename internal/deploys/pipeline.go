@@ -308,7 +308,7 @@ func (r *deployRun) prepareBuilds(ctx context.Context, svcs []services.Service) 
 			b.Commit = sha
 		}
 		if b.Image == "" {
-			b.Image = imageName(s.Name, r.envName, b.Commit, r.d.ID)
+			b.Image = imageName(s.ID, r.d.EnvironmentID, b.Commit, r.d.ID)
 		}
 		r.setImage(s.ID, b)
 	}
@@ -513,15 +513,9 @@ func (r *deployRun) waitChecks(ctx context.Context, plans []Plan) error {
 			o := gh.Wait
 			o.Since, o.Ignore, o.Wake = r.d.CreatedAt, slug, r.rs.wake
 			o.Superseded = func() bool { return r.rs.supersededBy() != "" }
-			said := map[string]string{}
-			o.Progress = func(c github.Checks) {
-				for _, i := range c.Items {
-					if k := i.Source + ":" + i.Name; said[k] != i.State {
-						said[k] = i.State
-						r.log("%s: %s", i.Name, map[string]string{"pending": "running", "passed": "passed", "failed": "failed"}[i.State])
-					}
-				}
-			}
+			subs := &checkSteps{r: r, ctx: bg, said: map[string]string{}}
+			o.Progress = subs.progress
+			defer subs.end()
 			wctx, cancel := context.WithCancel(ctx)
 			go func() {
 				select {
@@ -562,6 +556,53 @@ func (r *deployRun) waitChecks(ctx context.Context, plans []Plan) error {
 		}
 		return nil
 	})
+}
+
+// checkSteps keeps a step for each GitHub check, checks:<name>; a second
+// check of the same name is checks:<name> 2.
+type checkSteps struct {
+	r    *deployRun
+	ctx  context.Context
+	said map[string]string // state by step key
+}
+
+func (c *checkSteps) progress(got github.Checks) {
+	st, dep := c.r.e.steps, c.r.d.ID
+	seen := map[string]int{}
+	for _, i := range got.Items {
+		seen[i.Name]++
+		key := "checks:" + i.Name
+		if n := seen[i.Name]; n > 1 {
+			key += fmt.Sprintf(" %d", n)
+		}
+		if c.said[key] == i.State {
+			continue
+		}
+		if c.said[key] == "" {
+			_ = st.Begin(c.ctx, dep, key)
+			_ = st.Running(c.ctx, dep, key)
+		}
+		c.said[key] = i.State
+		switch i.State {
+		case "passed":
+			c.r.log("%s passed", i.Name)
+			_ = st.Finish(c.ctx, dep, key, StepSucceeded, "")
+		case "failed":
+			c.r.log("%s failed", i.Name)
+			_ = st.Finish(c.ctx, dep, key, StepFailed, strings.TrimSpace(i.Name+" failed. "+i.URL))
+		default:
+			c.r.log("%s is running", i.Name)
+		}
+	}
+}
+
+// end stops waiting on checks that are still running.
+func (c *checkSteps) end() {
+	for key, state := range c.said {
+		if state == "pending" {
+			_ = c.r.e.steps.Finish(c.ctx, c.r.d.ID, key, StepCancelled, "No longer waited on.")
+		}
+	}
 }
 
 func minutes(d time.Duration) string {

@@ -89,9 +89,15 @@ func TestPipeline_BuildsSideBySideWithinSlots(t *testing.T) {
 	for _, j := range g.h.jobsOf(proto.JobBuild) {
 		b := j.Build
 		if b == nil || b.Commit != commit('a') || b.Token != "ghs_test" || b.RepoURL != g.gh.srv.URL+"/harbourpine/booking.git" ||
-			!strings.HasPrefix(b.Tag, "stackstead/") || !strings.Contains(b.Tag, "aaaaaaa") || b.Dockerfile != "Dockerfile" || !strings.HasPrefix(b.StepKey, "build:") || j.Timeout <= 0 {
+			!strings.HasPrefix(b.Tag, "stackstead/") || !strings.Contains(b.Tag, "-aaaaaaa-d") || strings.Contains(b.Tag, "latest") || b.Dockerfile != "Dockerfile" || !strings.HasPrefix(b.StepKey, "build:") || j.Timeout <= 0 {
 			t.Fatalf("build job %+v (%+v)", j, b)
 		}
+	}
+	// The tag is the plan's: short ids of the service, the environment and
+	// the deployment around the commit.
+	want := "stackstead/" + proto.ShortID(g.web.String(), 8) + ":" + proto.ShortID(g.env.String(), 8) + "-aaaaaaa-d" + proto.ShortID(ids[0].String(), 8)
+	if !slices.ContainsFunc(g.h.jobsOf(proto.JobBuild), func(j proto.Job) bool { return j.Build.Tag == want }) {
+		t.Fatalf("no build tagged %s", want)
 	}
 	// Built images are on the server already: nothing is downloaded.
 	if n := g.h.count(proto.JobPull); n != 0 {
@@ -109,7 +115,12 @@ func TestPipeline_BuildsSideBySideWithinSlots(t *testing.T) {
 		}
 		rest = append(rest, s.Key)
 	}
-	if want := []string{"checks", "start", "health", "switch", "stop"}; builds != 2 || !slices.Equal(rest, want) {
+	starts := []string{"start:" + g.web.String(), "start:" + api.String()}
+	slices.Sort(starts)
+	if len(rest) == 6 {
+		slices.Sort(rest[2:4]) // the services start in the deploy's order
+	}
+	if want := append([]string{"checks", "start"}, append(starts, "switch", "stop")...); builds != 2 || !slices.Equal(rest, want) {
 		t.Fatalf("steps: %d builds then %v, want 2 then %v", builds, rest, want)
 	}
 	if des := g.h.lastDesired(); !strings.HasPrefix(des.Services[0].Image, "stackstead/") {
@@ -136,6 +147,13 @@ func TestPipeline_FailedCheckStopsNothingChanges(t *testing.T) {
 	}
 	if s := g.svc(t); s.LiveImage != "ghcr.io/org/web" || s.LiveTag != "v1" {
 		t.Fatalf("web runs %s:%s after a failed check", s.LiveImage, s.LiveTag)
+	}
+	// Each GitHub check is a step of its own under checks.
+	if st := g.stepState(ids[0], "checks:lint"); st != deploys.StepFailed {
+		t.Fatalf("checks:lint = %s, want failed", st)
+	}
+	if st := g.stepState(ids[0], "checks:tests"); st != deploys.StepCancelled {
+		t.Fatalf("checks:tests = %s, want cancelled (no longer waited on)", st)
 	}
 	g.gh.mu.Lock()
 	defer g.gh.mu.Unlock()
