@@ -32,6 +32,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/install"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/integrations"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/pki"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/registry"
@@ -158,6 +159,8 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	ghClient := github.NewClient(cfg.GitHubURL)
 	ghAccess := &github.Access{Pool: pool, Box: box, Client: ghClient}
 	engine, err = deploys.NewEngine(ctx, deploys.EngineDeps{Pool: pool, Box: box, Hub: hub, Logf: logf, Dashboard: behind.route,
+		// Builds are also pushed to the registry set to take them, if any.
+		BuildPush: integrations.PushTarget(box),
 		GitHub: &deploys.GitHub{Client: ghClient, Tokens: ghAccess,
 			Slug: func(ctx context.Context) string {
 				if app, err := ghAccess.App(ctx); err == nil {

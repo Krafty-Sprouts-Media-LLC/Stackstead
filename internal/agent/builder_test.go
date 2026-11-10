@@ -43,6 +43,18 @@ func (f *fakeBuilderDocker) ImageID(_ context.Context, ref string) (string, erro
 	return id, nil
 }
 
+func (f *fakeBuilderDocker) SaveImage(_ context.Context, ref string) (io.ReadCloser, error) {
+	return nil, errors.New("no such image: " + ref)
+}
+
+func (f *fakeBuilderDocker) TagImage(context.Context, string, string) error { return nil }
+
+func (f *fakeBuilderDocker) PushImage(context.Context, string, string, proto.RegistryAuth) error {
+	return nil
+}
+
+func (f *fakeBuilderDocker) LayerChains(context.Context) ([]string, error) { return nil, nil }
+
 func (f *fakeBuilderDocker) addImage(tag, id string) {
 	f.imu.Lock()
 	defer f.imu.Unlock()

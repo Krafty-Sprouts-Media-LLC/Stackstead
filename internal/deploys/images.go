@@ -9,6 +9,7 @@ package deploys
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -110,10 +111,16 @@ func (e *Engine) missingImages(ctx context.Context, server uuid.UUID, images map
 	return missing, nil
 }
 
-// serversWith names the workspace's other servers that ran one of the
+// heldBy is a server that ran an image.
+type heldBy struct {
+	id   uuid.UUID
+	name string
+}
+
+// serversWith lists the workspace's other servers that ran one of the
 // image IDs, so still hold it unless it has been cleaned up there.
-func serversWith(ctx context.Context, q db.Querier, wsID, except uuid.UUID, digests []string) ([]string, error) {
-	rows, err := q.Query(ctx, `select distinct s.name from deployments d join environments e on e.id = d.environment_id join servers s on s.id = e.server_id
+func serversWith(ctx context.Context, q db.Querier, wsID, except uuid.UUID, digests []string) ([]heldBy, error) {
+	rows, err := q.Query(ctx, `select distinct s.id, s.name from deployments d join environments e on e.id = d.environment_id join servers s on s.id = e.server_id
 		where d.workspace_id = $1 and e.server_id <> $2 and d.status = 'succeeded' and d.image_digests is not null
 		and exists (select 1 from jsonb_each(d.image_digests) x where x.value->>'digest' = any($3))
 		order by s.name`, wsID, except, digests)
@@ -121,13 +128,106 @@ func serversWith(ctx context.Context, q db.Querier, wsID, except uuid.UUID, dige
 		return nil, err
 	}
 	defer rows.Close()
-	out := []string{}
+	var out []heldBy
 	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
+		var h heldBy
+		if err := rows.Scan(&h.id, &h.name); err != nil {
 			return nil, err
 		}
-		out = append(out, name)
+		out = append(out, h)
 	}
 	return out, rows.Err()
+}
+
+// Relayer forwards the frames of an image copy from one helper to another
+// (fleet.Hub).
+type Relayer interface {
+	Relay(from uuid.UUID, fromStream uint32, to uuid.UUID, toStream uint32) (stop func())
+}
+
+// copyTimeout is how long one image may take to copy between servers.
+const copyTimeout = time.Hour
+
+// CopyImage copies the image digest from server from to server to, where
+// it is named tag: only the layers to lacks travel, and to checks the image
+// is digest before it names it. A copy already there is not copied again.
+func (e *Engine) CopyImage(ctx context.Context, digest, tag string, from, to uuid.UUID) error {
+	relay, ok := e.d.Hub.(Relayer)
+	if !ok {
+		return errors.New("copying images between servers is not available on this control server")
+	}
+	res, err := e.job(ctx, to, proto.Job{ID: uuid.NewString(), Kind: proto.JobImage, Service: proto.DesiredService{Image: tag}, Timeout: imageCheckTimeout})
+	if err != nil {
+		return errors.New("the server to copy to is not connected")
+	}
+	if res.OK && res.Digest == digest {
+		return nil
+	}
+	have := res.Layers
+	for {
+		err := e.copyOnce(ctx, relay, digest, tag, from, to, have)
+		if err == nil || len(have) == 0 || ctx.Err() != nil {
+			return err
+		}
+		// The receiver could not use the layers it has: send them all.
+		have = nil
+	}
+}
+
+func (e *Engine) copyOnce(ctx context.Context, relay Relayer, digest, tag string, from, to uuid.UUID, have []string) error {
+	out, in := e.nextStream(), e.nextStream()
+	stop := relay.Relay(from, out, to, in)
+	defer stop()
+	cctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	// The receiver hears of the copy first, so it is ready for its first bytes.
+	wait, err := e.startJob(cctx, to, proto.Job{ID: uuid.NewString(), Kind: proto.JobImageImport, Copy: &proto.ImageCopy{Digest: digest, Tag: tag}, Stream: in, Timeout: copyTimeout})
+	if err != nil {
+		return errors.New("the server to copy to is not connected")
+	}
+	exp, err := e.job(cctx, from, proto.Job{ID: uuid.NewString(), Kind: proto.JobImageExport, Copy: &proto.ImageCopy{Digest: digest, Have: have}, Stream: out, Timeout: copyTimeout})
+	switch {
+	case err != nil:
+		cancel()
+		_, _ = wait()
+		return errors.New("the server that has the image is not connected")
+	case !exp.OK:
+		cancel()
+		_, _ = wait()
+		return errors.New(exp.Message)
+	}
+	imp, err := wait()
+	switch {
+	case err != nil:
+		return errors.New("the server to copy to is not connected")
+	case !imp.OK:
+		return errors.New(imp.Message)
+	case imp.Digest != digest:
+		return copyMismatch(digest)
+	}
+	return nil
+}
+
+// copyMismatch is a copy that arrived as another image.
+type copyMismatch string
+
+func (d copyMismatch) Error() string {
+	return "The copied image did not match (expected " + string(d) + ")."
+}
+
+// nextStream is a stream id for an image copy, never one a tunnel uses.
+func (e *Engine) nextStream() uint32 {
+	return proto.CopyStreamBase + e.streams.Add(1)%(1<<30)
+}
+
+// builtImageOf finds the record of the image built from Git a service runs.
+func builtImageOf(ctx context.Context, q db.Querier, ws, svc uuid.UUID, image string) (BuiltImage, bool) {
+	var raw []byte
+	err := q.QueryRow(ctx, `select image_digests->$2::text from deployments where workspace_id = $1 and status = 'succeeded'
+		and image_digests->$2::text->>'image' = $3 order by created_at desc limit 1`, ws, svc.String(), image).Scan(&raw)
+	var b BuiltImage
+	if err != nil || json.Unmarshal(raw, &b) != nil || b.Digest == "" {
+		return BuiltImage{}, false
+	}
+	return b, true
 }

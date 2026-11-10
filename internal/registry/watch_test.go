@@ -212,3 +212,28 @@ func TestWatch_SkipsGitBuiltServices(t *testing.T) {
 		t.Fatalf("after switching back, deployed = %+v", f.deployed)
 	}
 }
+
+// A registry login can be set to take every build: its repository is
+// checked when it is saved, and builds then go there under their own tags.
+func TestRegistryPush_TargetFromTheLoginSetToTakeBuilds(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	target := integrations.PushTarget(f.box)
+	const local = "stackstead/ad3c1518:4f677ce0-aaaaaaa-d6bac6f9"
+	if p, err := target(ctx, f.pool, f.ws, local); p != nil || err != nil {
+		t.Fatalf("with no registry set to take builds: %+v, %v", p, err)
+	}
+	raw, _ := json.Marshal(map[string]any{"server": f.host, "username": "deploy-bot", "token": "ghp_push123", "pushBuilds": true, "repository": "ghcr.io/harbourpine/stackstead"})
+	if _, err := f.reg.Execute(ctx, "integration.registry.add", actions.Call{Actor: admin, WorkspaceID: f.ws, Input: raw}); err == nil || !strings.Contains(err.Error(), "on "+f.host) {
+		t.Fatalf("a repository on another registry: %v", err)
+	}
+	f.must(t, admin, "integration.registry.add", map[string]any{"server": f.host, "username": "deploy-bot", "token": "ghp_push123", "pushBuilds": true, "repository": f.host + "/harbourpine/stackstead"})
+	p, err := target(ctx, f.pool, f.ws, local)
+	if err != nil || p == nil || p.Image != f.host+"/harbourpine/stackstead:ad3c1518-4f677ce0-aaaaaaa-d6bac6f9" || p.Auth.Password != "ghp_push123" || p.Auth.Username != "deploy-bot" {
+		t.Fatalf("push target %+v, %v", p, err)
+	}
+	list, _ := integrations.List(ctx, f.pool, f.ws)
+	if b, _ := json.Marshal(list); len(list) != 1 || list[0].Meta["pushBuilds"] != "true" || bytes.Contains(b, []byte("ghp_")) {
+		t.Fatalf("list = %s", b)
+	}
+}

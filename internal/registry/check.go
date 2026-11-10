@@ -218,3 +218,39 @@ func PickNewer(tags []string, pattern, live string) (pick, ignored string) {
 	}
 	return best, bestIgnored
 }
+
+// CanPush checks that repo (host/path, no tag) takes a push with auth: the
+// check made before the first build is pushed there.
+func (c Client) CanPush(ctx context.Context, repo string, auth *proto.RegistryAuth) error {
+	r, err := name.NewRepository(repo, c.opts()...)
+	if err != nil {
+		return problem(ErrNotFound, "%s is not a repository address, for example ghcr.io/harbourpine/booking-api.", repo)
+	}
+	kc := staticKeychain{authn.Anonymous}
+	if auth != nil {
+		kc = staticKeychain{authn.FromConfig(authn.AuthConfig{Username: auth.Username, Password: auth.Password})}
+	}
+	if err := remote.CheckPushPermission(r.Tag("stackstead-check"), kc, httpTransport(ctx)); err != nil {
+		return problem(ErrAuth, "%s does not exist or this login cannot push to it.", repo)
+	}
+	return nil
+}
+
+// staticKeychain answers every registry with one login.
+type staticKeychain struct{ a authn.Authenticator }
+
+func (k staticKeychain) Resolve(authn.Resource) (authn.Authenticator, error) { return k.a, nil }
+
+// httpTransport is the default transport, ended with ctx.
+func httpTransport(ctx context.Context) http.RoundTripper {
+	return ctxTransport{ctx: ctx, rt: http.DefaultTransport}
+}
+
+type ctxTransport struct {
+	ctx context.Context
+	rt  http.RoundTripper
+}
+
+func (t ctxTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	return t.rt.RoundTrip(r.WithContext(t.ctx))
+}

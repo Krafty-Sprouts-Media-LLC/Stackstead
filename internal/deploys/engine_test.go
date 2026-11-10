@@ -40,10 +40,37 @@ type fakeHelper struct {
 	digest     string
 	// desiredErr, when set, is what sending a desired state returns.
 	desiredErr error
+	// servers is the server each job went to; lacking lists servers that do
+	// not have built images (until one is copied there); relays are the
+	// copies relayed, from and to.
+	servers []uuid.UUID
+	lacking map[uuid.UUID]bool
+	relays  [][2]uuid.UUID
+}
+
+// Relay records an image copy relayed between two servers.
+func (h *fakeHelper) Relay(from uuid.UUID, _ uint32, to uuid.UUID, _ uint32) func() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.relays = append(h.relays, [2]uuid.UUID{from, to})
+	return func() {}
+}
+
+// jobsTo lists the jobs of a kind sent to a server.
+func (h *fakeHelper) jobsTo(server uuid.UUID, kind proto.JobKind) []proto.Job {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var out []proto.Job
+	for i, j := range h.jobs {
+		if j.Kind == kind && h.servers[i] == server {
+			out = append(out, j)
+		}
+	}
+	return out
 }
 
 func newHelper() *fakeHelper {
-	return &fakeHelper{fail: map[proto.JobKind]string{}, output: map[proto.JobKind]string{}, gate: map[proto.JobKind]chan struct{}{}, freed: map[proto.JobKind]int64{}}
+	return &fakeHelper{lacking: map[uuid.UUID]bool{}, fail: map[proto.JobKind]string{}, output: map[proto.JobKind]string{}, gate: map[proto.JobKind]chan struct{}{}, freed: map[proto.JobKind]int64{}}
 }
 
 func (h *fakeHelper) Send(ctx context.Context, server uuid.UUID, typ string, body any) error {
@@ -60,6 +87,7 @@ func (h *fakeHelper) Send(ctx context.Context, server uuid.UUID, typ string, bod
 		j := body.(proto.Job)
 		h.steps = append(h.steps, string(j.Kind))
 		h.jobs = append(h.jobs, j)
+		h.servers = append(h.servers, server)
 		res := proto.JobResult{ID: j.ID, OK: h.fail[j.Kind] == "", Step: string(j.Kind), Message: h.fail[j.Kind], Output: h.output[j.Kind], FreedBytes: h.freed[j.Kind]}
 		var logs []proto.JobLog
 		if j.Kind == proto.JobBuild {
@@ -68,6 +96,13 @@ func (h *fakeHelper) Send(ctx context.Context, server uuid.UUID, typ string, bod
 		}
 		if j.Kind == proto.JobImage {
 			res.Digest = h.digest
+			if h.lacking[server] {
+				res.OK, res.Digest, res.Message, res.Layers = false, "", "The image is no longer on this server.", []string{"sha256:base"}
+			}
+		}
+		if j.Kind == proto.JobImageImport {
+			res.Digest = j.Copy.Digest
+			delete(h.lacking, server)
 		}
 		if j.Kind == proto.JobStart {
 			res.Containers = []string{proto.ContainerName(j.Service, 1)}

@@ -65,8 +65,12 @@ type Reconciler struct {
 	StateDir string
 	Proxy    ProxyApplier // optional
 	Builder  *Builder     // optional: the builder container image builds run in
-	Now      func() time.Time
-	Logf     func(string, ...any)
+	// SendFrame sends binary frames to the control server and Streams takes
+	// the ones it sends: images copied between servers ride on them.
+	SendFrame func(id uint32, p []byte) error
+	Streams   *Streams
+	Now       func() time.Time
+	Logf      func(string, ...any)
 
 	heal sync.Mutex // one Apply or Heal at a time
 

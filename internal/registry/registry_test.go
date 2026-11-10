@@ -4,6 +4,7 @@ package registry_test
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/registry"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 // testRegistry is an empty registry on a local port; repo is host/org/app.
@@ -127,5 +129,24 @@ func TestServerOf(t *testing.T) {
 		if got := registry.ServerOf(in); got != want {
 			t.Errorf("ServerOf(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// A registry that builds are pushed to is checked before the first push:
+// the repository must take a push with the login given.
+func TestCanPush_RepositoryCheckedFirst(t *testing.T) {
+	host := testRegistry(t)
+	c := registry.Client{Insecure: true}
+	if err := c.CanPush(context.Background(), host+"/harbourpine/booking-api", nil); err != nil {
+		t.Fatalf("an open registry: %v", err)
+	}
+	closed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	t.Cleanup(closed.Close)
+	repo := strings.TrimPrefix(closed.URL, "http://") + "/harbourpine/booking-api"
+	err := c.CanPush(context.Background(), repo, &proto.RegistryAuth{Username: "kofi", Password: "nope"})
+	if err == nil || err.Error() != repo+" does not exist or this login cannot push to it." {
+		t.Fatalf("a refusing registry: %v", err)
 	}
 }

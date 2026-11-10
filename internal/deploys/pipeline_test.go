@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
@@ -323,5 +324,39 @@ func TestPipeline_ReportsToGitHubAndNeverFailsOnIt(t *testing.T) {
 	more, _ := g.onPush(t, "d-2", push(commit('b')))
 	if d := g.wait(t, more[0]); d.Status != deploys.StatusSucceeded {
 		t.Fatalf("with GitHub down the deployment = %s at %s: %s", d.Status, d.FailedStep, d.Reason)
+	}
+}
+
+// With a registry set to take every build, the helper is told where to
+// push each image and with which login; a registry that refuses fails the
+// build before it starts.
+func TestPipeline_BuildPushedToTheRegistrySet(t *testing.T) {
+	var refuse bool
+	g := setupGit(t, func(d *deploys.EngineDeps) {
+		d.BuildPush = func(_ context.Context, _ db.Querier, _ uuid.UUID, local string) (*proto.RegistryPush, error) {
+			if refuse {
+				return nil, errors.New("ghcr.io/harbourpine/stackstead does not exist or this login cannot push to it.")
+			}
+			repo, tag, _ := strings.Cut(strings.TrimPrefix(local, "stackstead/"), ":")
+			return &proto.RegistryPush{Image: "ghcr.io/harbourpine/stackstead:" + repo + "-" + tag, Auth: proto.RegistryAuth{Server: "ghcr.io", Username: "kofi", Password: "ghp_push"}}, nil
+		}
+	})
+	ids, _ := g.onPush(t, "d-1", push(commit('a')))
+	if d := g.wait(t, ids[0]); d.Status != deploys.StatusSucceeded {
+		t.Fatalf("deployment = %s: %s", d.Status, d.Reason)
+	}
+	b := g.h.jobsOf(proto.JobBuild)[0].Build
+	if b.Push == nil || !strings.HasPrefix(b.Push.Image, "ghcr.io/harbourpine/stackstead:"+proto.ShortID(g.web.String(), 8)+"-") || b.Push.Auth.Password != "ghp_push" {
+		t.Fatalf("push %+v", b.Push)
+	}
+	if strings.Contains(g.get(t, ids[0]).Log, "ghp_push") {
+		t.Fatal("the registry password is in the deployment log")
+	}
+
+	refuse = true
+	ids, _ = g.onPush(t, "d-2", push(commit('b')))
+	d := g.wait(t, ids[0])
+	if d.Status != deploys.StatusFailed || d.FailedStep != "build:"+g.web.String() || d.Reason != "ghcr.io/harbourpine/stackstead does not exist or this login cannot push to it." {
+		t.Fatalf("with the registry refusing: %s at %s: %s", d.Status, d.FailedStep, d.Reason)
 	}
 }

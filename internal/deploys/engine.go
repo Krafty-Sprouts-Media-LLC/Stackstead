@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -89,6 +90,9 @@ type EngineDeps struct {
 	// GitHub builds services from GitHub and reports back; nil when GitHub
 	// is not connected here.
 	GitHub *GitHub
+	// BuildPush says where a build is also pushed (the workspace's registry
+	// set to take builds), or nil; an error is a registry that cannot take it.
+	BuildPush func(ctx context.Context, q db.Querier, wsID uuid.UUID, local string) (*proto.RegistryPush, error)
 }
 
 // Request asks for a deploy of a group, one service, or (a push touching
@@ -109,8 +113,9 @@ type Request struct {
 	images        map[uuid.UUID]BuiltImage      // services to build from Git, with their commit
 	fixed         map[uuid.UUID]ServiceSnapshot // a retry deploys what the attempt before planned
 	retry         bool
-	retryFrom     string // the step the attempt before failed at
-	label         string // what the deploy is when its tag does not say
+	retryFrom     string    // the step the attempt before failed at
+	label         string    // what the deploy is when its tag does not say
+	copyFrom      uuid.UUID // a server holding the built images, to copy them from when missing
 }
 
 // Engine runs deploys.
@@ -126,6 +131,7 @@ type Engine struct {
 	steps   *Steps
 	builds  map[string]stepID // running build jobs, to the step their output belongs to
 	runs    map[uuid.UUID]*runState
+	streams atomic.Uint32 // image copy stream ids handed out
 
 	pushMu sync.Mutex // one push queued at a time
 }
@@ -317,7 +323,7 @@ func (e *Engine) Create(ctx context.Context, q db.Querier, req Request) (uuid.UU
 		return uuid.Nil, err
 	}
 	tag := strings.TrimSpace(req.Tag)
-	if tag == "" && !req.IncludeStaged && req.rollback == nil && req.Trigger != TriggerGit {
+	if tag == "" && !req.IncludeStaged && req.rollback == nil && req.Trigger != TriggerGit && len(req.images) == 0 {
 		return uuid.Nil, actions.Invalid("Give the image tag to deploy, for example v2.3.1.")
 	}
 	ids := make([]uuid.UUID, 0, len(svcs))
@@ -1174,27 +1180,40 @@ func plural(n int, one, many string) string {
 
 // job sends one step to a helper and waits for its result.
 func (e *Engine) job(ctx context.Context, server uuid.UUID, j proto.Job) (proto.JobResult, error) {
+	wait, err := e.startJob(ctx, server, j)
+	if err != nil {
+		return proto.JobResult{}, err
+	}
+	return wait()
+}
+
+// startJob sends one step to a helper; wait gives its result.
+func (e *Engine) startJob(ctx context.Context, server uuid.UUID, j proto.Job) (wait func() (proto.JobResult, error), err error) {
 	ch := make(chan proto.JobResult, 1)
 	e.mu.Lock()
 	e.jobs[j.ID] = ch
 	e.mu.Unlock()
-	defer func() {
+	forget := func() {
 		e.mu.Lock()
 		delete(e.jobs, j.ID)
 		e.mu.Unlock()
-	}()
+	}
 	if err := e.d.Hub.Send(ctx, server, proto.TypeJob, j); err != nil {
-		return proto.JobResult{}, err
+		forget()
+		return nil, err
 	}
-	wait := j.Timeout + time.Minute
-	select {
-	case r := <-ch:
-		return r, nil
-	case <-time.After(wait):
-		return proto.JobResult{ID: j.ID, Step: string(j.Kind), Message: fmt.Sprintf("the server did not finish this step within %s", wait)}, nil
-	case <-ctx.Done():
-		return proto.JobResult{}, ctx.Err()
-	}
+	return func() (proto.JobResult, error) {
+		defer forget()
+		limit := j.Timeout + time.Minute
+		select {
+		case r := <-ch:
+			return r, nil
+		case <-time.After(limit):
+			return proto.JobResult{ID: j.ID, Step: string(j.Kind), Message: fmt.Sprintf("the server did not finish this step within %s", limit)}, nil
+		case <-ctx.Done():
+			return proto.JobResult{}, ctx.Err()
+		}
+	}, nil
 }
 
 // RegisterActions adds deploy.start and deploy.rollback to reg.
@@ -1294,6 +1313,28 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 				if s.LiveTag == "" {
 					return actions.Result{}, actions.Invalid(s.Name + " in " + src.Name + " has not been deployed yet, so there is nothing to promote.")
 				}
+				tid := t.ID
+				if strings.HasPrefix(s.LiveImage, builtPrefix) {
+					// Built here from Git: the same image, by its ID, copied
+					// from the server it runs on when the other one lacks it.
+					b, ok := builtImageOf(ctx, tx, c.WorkspaceID, s.ID, s.LiveImage+":"+s.LiveTag)
+					if !ok {
+						return actions.Result{}, actions.Invalid(s.Name + " in " + src.Name + " runs an image whose record is missing, so it cannot be promoted. Deploy it again first.")
+					}
+					b.CheckRunID = 0
+					var from uuid.UUID
+					if err := tx.QueryRow(ctx, `select server_id from environments where id = $1`, src.ID).Scan(&from); err != nil {
+						return actions.Result{}, err
+					}
+					id, err := e.Create(ctx, tx, Request{WorkspaceID: c.WorkspaceID, ServiceID: &tid, Trigger: TriggerPromote, Actor: c.Actor, Source: "from " + src.Name,
+						Commit: b.Commit, images: map[uuid.UUID]BuiltImage{tid: b}, copyFrom: from})
+					if err != nil {
+						return actions.Result{}, err
+					}
+					ids = append(ids, id)
+					parts = append(parts, s.Name+" "+short(b.Commit))
+					continue
+				}
 				tag := s.LiveTag
 				if e.d.Digest != nil && !strings.Contains(tag, "@") {
 					d, err := e.d.Digest(ctx, c.WorkspaceID, s.LiveImage+":"+tag)
@@ -1302,7 +1343,6 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 					}
 					tag += "@" + d
 				}
-				tid := t.ID
 				id, err := e.Create(ctx, tx, Request{WorkspaceID: c.WorkspaceID, ServiceID: &tid, Tag: tag, Trigger: TriggerPromote, Actor: c.Actor, Source: "from " + src.Name})
 				if err != nil {
 					return actions.Result{}, err
@@ -1381,14 +1421,26 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 					}
 					switch in.How {
 					case "":
-						from, err := serversWith(ctx, tx, c.WorkspaceID, server, digests)
+						held, err := serversWith(ctx, tx, c.WorkspaceID, server, digests)
 						if err != nil {
 							return actions.Result{}, err
+						}
+						from := []string{}
+						for _, h := range held {
+							from = append(from, h.name)
 						}
 						return actions.Result{}, &ImageMissingError{Service: strings.Join(names, ", "), Commit: strings.Join(slices.Compact(commits), ", "),
 							Server: serverName, Choices: []string{"copy", "rebuild"}, CopyFrom: from}
 					case "copy":
-						return actions.Result{}, actions.Invalid("Copying an image from another server is not available on this control server yet. Rebuild it from its commit instead.")
+						held, err := serversWith(ctx, tx, c.WorkspaceID, server, digests)
+						if err != nil {
+							return actions.Result{}, err
+						}
+						if len(held) == 0 {
+							return actions.Result{}, actions.Invalid("No other server has this image. Rebuild it from its commit instead.")
+						}
+						req.copyFrom = held[0].id
+						summary += ", copied from " + held[0].name
 					case "rebuild":
 						for id := range missing {
 							b := built[id]

@@ -32,6 +32,35 @@ type BuilderState struct {
 // job carries a BuildJob.
 const JobBuild JobKind = "build"
 
+// RegistryPush is where a build is pushed after it is built (an optional
+// registry): the image name, and the login, which goes with the push only
+// and is never written to the server's disk.
+type RegistryPush struct {
+	Image string       `json:"image"`
+	Auth  RegistryAuth `json:"auth"`
+}
+
+// JobImageExport sends the image Copy.Digest to another server through
+// the control server, as a zstd-compressed docker save archive on Stream,
+// without the layers whose chain IDs are in Copy.Have. JobImageImport
+// takes it on the other server, checks it is Copy.Digest, loads it and
+// tags it Copy.Tag.
+const (
+	JobImageExport JobKind = "imageExport"
+	JobImageImport JobKind = "imageImport"
+)
+
+// ImageCopy is one image going from one server to another.
+type ImageCopy struct {
+	Digest string   `json:"digest"`
+	Tag    string   `json:"tag,omitempty"`
+	Have   []string `json:"have,omitempty"`
+}
+
+// CopyStreamBase is the first stream id of image copies; ids below it are
+// database tunnels.
+const CopyStreamBase uint32 = 1 << 31
+
 // JobImage asks whether the image Service.Image is on the server and, when
 // it is, answers with its ID in JobResult.Digest. A retry asks it before
 // using an image built for an earlier attempt.
@@ -57,6 +86,8 @@ type BuildJob struct {
 	Secrets    map[string]string `json:"secrets,omitempty"`
 	Platform   string            `json:"platform,omitempty"`
 	StepKey    string            `json:"stepKey"` // the pipeline step its lines belong to
+	// Push, when set, sends the image to a registry once it is built.
+	Push *RegistryPush `json:"push,omitempty"`
 }
 
 // JobLog is output a running job wrote since its last JobLog. Started is set

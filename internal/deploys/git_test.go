@@ -164,7 +164,7 @@ type gitFixture struct {
 
 // setupGit is the fixture with GitHub connected (installation 42,
 // harbourpine/booking) and web building from it.
-func setupGit(t *testing.T) *gitFixture {
+func setupGit(t *testing.T, opts ...func(*deploys.EngineDeps)) *gitFixture {
 	t.Helper()
 	f := setup(t)
 	ctx := context.Background()
@@ -179,13 +179,17 @@ func setupGit(t *testing.T) *gitFixture {
 	g := &gitFixture{fixture: f, gh: newFakeGitHub(t), tok: &testTokens{}}
 	g.h = newHelper()
 	g.h.digest = "sha256:b1d"
-	e, err := deploys.NewEngine(ctx, deploys.EngineDeps{Pool: f.pool, Box: f.box, Hub: g.h, GitHub: &deploys.GitHub{
+	deps := deploys.EngineDeps{Pool: f.pool, Box: f.box, Hub: g.h, GitHub: &deploys.GitHub{
 		Client:     g.gh.client,
 		Tokens:     g.tok,
 		Slug:       func(context.Context) string { return "stackstead" },
 		DetailsURL: func(ws, dep uuid.UUID) string { return "https://panel.example.com/deployments/" + dep.String() },
 		Wait:       github.WaitOptions{Grace: 150 * time.Millisecond, Poll: 20 * time.Millisecond},
-	}})
+	}}
+	for _, o := range opts {
+		o(&deps)
+	}
+	e, err := deploys.NewEngine(ctx, deps)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,6 +271,15 @@ func (g *gitFixture) wait(t *testing.T, id uuid.UUID) deploys.Deployment {
 	d, err := g.e.Wait(ctx, id)
 	if err != nil {
 		t.Fatalf("deployment %s did not finish: %v", id, err)
+	}
+	return d
+}
+
+func (g *gitFixture) get(t *testing.T, id uuid.UUID) deploys.Deployment {
+	t.Helper()
+	d, err := deploys.Get(context.Background(), g.pool, g.ws, id)
+	if err != nil {
+		t.Fatal(err)
 	}
 	return d
 }

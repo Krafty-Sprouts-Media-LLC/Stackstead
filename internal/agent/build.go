@@ -452,6 +452,9 @@ func (r *Reconciler) build(ctx context.Context, j proto.Job, logs func(proto.Job
 	for _, v := range bj.Secrets {
 		secrets = append(secrets, v)
 	}
+	if bj.Push != nil && bj.Push.Auth.Password != "" {
+		secrets = append(secrets, bj.Push.Auth.Password)
+	}
 	out := startOutput(j.ID, bj.StepKey, logs, secrets...)
 	defer out.close()
 
@@ -472,5 +475,15 @@ func (r *Reconciler) build(ctx context.Context, j proto.Job, logs func(proto.Job
 		return fail(b.Explain(ctx, err))
 	}
 	res.Digest = id
+	if p := bj.Push; p != nil {
+		// The registry is a copy kept elsewhere: the image on this server is
+		// what deploys, so a push that fails is said and the deploy goes on.
+		out.line("Pushing the image to " + p.Image)
+		if err := b.Driver.PushImage(ctx, bj.Tag, p.Image, p.Auth); err != nil {
+			out.line("Warning: the image was not pushed to " + p.Auth.Server + ": " + err.Error())
+		} else {
+			out.line("Pushed to " + p.Image)
+		}
+	}
 	return res
 }

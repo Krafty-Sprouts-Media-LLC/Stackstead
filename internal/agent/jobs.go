@@ -92,9 +92,19 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 		}
 		id, err := r.Builder.Driver.ImageID(ctx, j.Service.Image)
 		if err != nil {
-			return fail("The image %s is no longer on this server.", j.Service.Image)
+			res = fail("The image %s is no longer on this server.", j.Service.Image)
+			// What a copy to this server can leave out.
+			res.Layers, _ = r.Builder.Driver.LayerChains(ctx)
+			return res
 		}
 		res.Digest = id
+	case proto.JobImageExport, proto.JobImageImport:
+		cctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		if j.Kind == proto.JobImageExport {
+			return r.exportImage(cctx, j)
+		}
+		return r.importImage(cctx, j)
 	default:
 		return fail("This helper does not know the step %q. Update the helper.", j.Kind)
 	}

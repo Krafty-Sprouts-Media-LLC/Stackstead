@@ -291,8 +291,8 @@ func (r *deployRun) prepareBuilds(ctx context.Context, svcs []services.Service) 
 			if r.req.rollback != nil || s.Source.Active != services.SourceGit {
 				continue
 			}
-			if r.d.Trigger == TriggerGit && s.LiveImage != "" {
-				continue
+			if r.d.Trigger != TriggerDashboard && s.LiveImage != "" {
+				continue // a group member the deploy did not ask for keeps its image
 			}
 			g := s.Source.Git
 			b = BuiltImage{Repo: g.FullName, RepoID: g.RepoID, InstallationID: g.InstallationID}
@@ -418,6 +418,9 @@ func (r *deployRun) buildOne(ctx context.Context, p Plan, server uuid.UUID, arch
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		if from := r.req.copyFrom; from != uuid.Nil && from != server {
+			return r.copyImage(ctx, key, b, from, server)
+		}
 		r.log("The image of %s built before is no longer on the server, so it is built again", p.Service.Name)
 		b.Digest = ""
 		r.setImage(id, b)
@@ -449,6 +452,13 @@ func (r *deployRun) buildOne(ctx context.Context, p Plan, server uuid.UUID, arch
 	}
 	job := proto.BuildJob{RepoURL: strings.TrimRight(gh.Client.Web, "/") + "/" + b.Repo + ".git", Commit: b.Commit, Token: tok,
 		Dockerfile: g.Dockerfile, Context: g.Context, Tag: b.Image, Args: g.BuildArgs, Secrets: secrets, Platform: platform, StepKey: key}
+	if push := r.e.d.BuildPush; push != nil {
+		target, err := push(ctx, r.e.d.Pool, r.d.WorkspaceID, b.Image)
+		if err != nil {
+			return r.failStep(ctx, key, err.Error())
+		}
+		job.Push = target
+	}
 	digest, err := r.e.BuildImage(ctx, server, r.d.ID, job, buildTimeout)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -458,6 +468,30 @@ func (r *deployRun) buildOne(ctx context.Context, p Plan, server uuid.UUID, arch
 	}
 	b.Digest = digest
 	r.setImage(id, b)
+	return nil
+}
+
+// copyImage brings a built image from the server that has it, as the
+// service's build step.
+func (r *deployRun) copyImage(ctx context.Context, key string, b BuiltImage, from, to uuid.UUID) error {
+	bg := context.WithoutCancel(ctx)
+	st := r.e.steps
+	var name string
+	_ = r.e.d.Pool.QueryRow(bg, `select name from servers where id = $1`, from).Scan(&name)
+	_ = st.Begin(bg, r.d.ID, key)
+	_ = st.Running(bg, r.d.ID, key)
+	_ = st.Append(bg, r.d.ID, key, []string{"Copying " + b.Image + " (" + b.Digest + ") from " + name + "; only the layers this server lacks are sent"})
+	if err := r.e.CopyImage(ctx, b.Digest, b.Image, from, to); err != nil {
+		if ctx.Err() != nil {
+			_ = st.Finish(bg, r.d.ID, key, StepCancelled, "")
+			return ctx.Err()
+		}
+		msg := "The image could not be copied from " + name + ": " + err.Error()
+		_ = st.Finish(bg, r.d.ID, key, StepFailed, msg)
+		return stepError{key, msg}
+	}
+	_ = st.Append(bg, r.d.ID, key, []string{"Copied; the image is the same, " + b.Digest})
+	_ = st.Finish(bg, r.d.ID, key, StepSucceeded, "")
 	return nil
 }
 

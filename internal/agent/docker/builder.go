@@ -5,6 +5,9 @@ package docker
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -183,4 +186,84 @@ func (d *Driver) ImageID(ctx context.Context, ref string) (string, error) {
 		return "", err
 	}
 	return in.ID, nil
+}
+
+// SaveImage writes an image as a docker save archive.
+func (d *Driver) SaveImage(ctx context.Context, ref string) (io.ReadCloser, error) {
+	return d.c.ImageSave(ctx, []string{ref})
+}
+
+// TagImage names the image id as tag.
+func (d *Driver) TagImage(ctx context.Context, id, tag string) error {
+	_, err := d.c.ImageTag(ctx, client.ImageTagOptions{Source: id, Target: tag})
+	return err
+}
+
+// LayerChains lists the chain IDs of the layers of every image Docker has:
+// what a copy of another image to this server can leave out.
+func (d *Driver) LayerChains(ctx context.Context) ([]string, error) {
+	list, err := d.c.ImageList(ctx, client.ImageListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, img := range list.Items {
+		in, err := d.c.ImageInspect(ctx, img.ID)
+		if err != nil {
+			continue
+		}
+		for _, c := range chainIDs(in.RootFS.Layers) {
+			if !seen[c] {
+				seen[c] = true
+				out = append(out, c)
+			}
+		}
+	}
+	return out, nil
+}
+
+// chainIDs gives each layer's chain ID from the layers' diff IDs.
+func chainIDs(diffIDs []string) []string {
+	out := make([]string, 0, len(diffIDs))
+	for i, id := range diffIDs {
+		if i == 0 {
+			out = append(out, id)
+			continue
+		}
+		h := sha256.Sum256([]byte(out[i-1] + " " + id))
+		out = append(out, "sha256:"+hex.EncodeToString(h[:]))
+	}
+	return out
+}
+
+// PushImage pushes the image local to a registry as remote. The login goes
+// in the request to Docker for this push only; it is never written to
+// Docker's config. Tags never change once pushed: a tag already in the
+// registry is refused, and so is :latest (or no tag).
+func (d *Driver) PushImage(ctx context.Context, local, remote string, auth proto.RegistryAuth) error {
+	slash := strings.LastIndex(remote, "/")
+	colon := strings.LastIndex(remote, ":")
+	if colon <= slash || remote[colon+1:] == "latest" {
+		return errors.New("an image is pushed under its own tag, never :latest")
+	}
+	b, err := json.Marshal(map[string]string{"username": auth.Username, "password": auth.Password, "serveraddress": auth.Server})
+	if err != nil {
+		return err
+	}
+	enc := base64.URLEncoding.EncodeToString(b)
+	if _, err := d.c.DistributionInspect(ctx, remote, client.DistributionInspectOptions{EncodedRegistryAuth: enc}); err == nil {
+		return errors.New(remote + " is already in the registry; a pushed tag never changes")
+	}
+	if _, err := d.c.ImageTag(ctx, client.ImageTagOptions{Source: local, Target: remote}); err != nil {
+		return err
+	}
+	// Only the registry's name for it goes; the image stays under its own.
+	defer func() { _, _ = d.c.ImageRemove(context.WithoutCancel(ctx), remote, client.ImageRemoveOptions{}) }()
+	res, err := d.c.ImagePush(ctx, remote, client.ImagePushOptions{RegistryAuth: enc})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = res.Close() }()
+	return res.Wait(ctx)
 }

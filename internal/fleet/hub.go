@@ -44,9 +44,16 @@ func (c *conn) send(ctx context.Context, typ string, body any) error {
 
 // Hub tracks connected helpers.
 type Hub struct {
-	d     Deps
-	mu    sync.Mutex
-	conns map[uuid.UUID]*conn
+	d      Deps
+	mu     sync.Mutex
+	conns  map[uuid.UUID]*conn
+	relays map[relayEnd]relayEnd // a helper's stream to the stream it is relayed to
+}
+
+// relayEnd is one helper's stream.
+type relayEnd struct {
+	server uuid.UUID
+	stream uint32
 }
 
 // NewHub returns a Hub.
@@ -60,7 +67,7 @@ func NewHub(d Deps) *Hub {
 	if d.Logf == nil {
 		d.Logf = func(string, ...any) {}
 	}
-	return &Hub{d: d, conns: map[uuid.UUID]*conn{}}
+	return &Hub{d: d, conns: map[uuid.UUID]*conn{}, relays: map[relayEnd]relayEnd{}}
 }
 
 // ErrNotConnected means the server's helper is not connected right now.
@@ -90,6 +97,23 @@ func (h *Hub) SendFrame(ctx context.Context, id uuid.UUID, streamID uint32, p []
 	wctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	return c.ws.Write(wctx, websocket.MessageBinary, proto.EncodeFrame(streamID, p))
+}
+
+// Relay sends the binary frames helper from sends on fromStream to helper
+// to, on toStream, until stop is called: an image copied between servers
+// goes helper to control server to helper, on connections already open.
+// A frame waits while the receiving helper's connection is busy, which
+// slows the sender down to the receiver's pace.
+func (h *Hub) Relay(from uuid.UUID, fromStream uint32, to uuid.UUID, toStream uint32) (stop func()) {
+	k := relayEnd{from, fromStream}
+	h.mu.Lock()
+	h.relays[k] = relayEnd{to, toStream}
+	h.mu.Unlock()
+	return func() {
+		h.mu.Lock()
+		delete(h.relays, k)
+		h.mu.Unlock()
+	}
 }
 
 // Helpers lists the connected helpers, for the update rollout.
@@ -260,7 +284,19 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn) {
 			return
 		}
 		if typ == websocket.MessageBinary {
-			if sid, p, err := proto.DecodeFrame(b); err == nil && h.d.OnFrame != nil {
+			sid, p, err := proto.DecodeFrame(b)
+			if err != nil {
+				continue
+			}
+			h.mu.Lock()
+			dst, relayed := h.relays[relayEnd{id, sid}]
+			h.mu.Unlock()
+			switch {
+			case relayed:
+				if err := h.SendFrame(ctx, dst.server, dst.stream, p); err != nil {
+					h.d.Logf("relaying a copy from %s to %s: %v", id, dst.server, err)
+				}
+			case h.d.OnFrame != nil:
 				h.d.OnFrame(id, sid, p)
 			}
 			continue

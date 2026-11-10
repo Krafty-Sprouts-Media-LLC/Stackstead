@@ -258,9 +258,15 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 		}
 	}
 
-	// Database tunnels ride this connection as binary frames.
+	// Database tunnels and image copies ride this connection as binary frames.
 	var tunnels *Tunnels
 	if rec != nil {
+		rec.Streams = NewStreams()
+		rec.SendFrame = func(id uint32, p []byte) error {
+			wctx, c := context.WithTimeout(sctx, 30*time.Second)
+			defer c()
+			return ws.Write(wctx, websocket.MessageBinary, proto.EncodeFrame(id, p))
+		}
 		tunnels = NewTunnels(rec.DialDatabase,
 			func(id uint32, p []byte) error {
 				wctx, c := context.WithTimeout(sctx, 30*time.Second)
@@ -294,7 +300,12 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 				return
 			}
 			if typ == websocket.MessageBinary {
-				if id, p, err := proto.DecodeFrame(b); err == nil && tunnels != nil {
+				id, p, err := proto.DecodeFrame(b)
+				switch {
+				case err != nil:
+				case id >= proto.CopyStreamBase && rec != nil:
+					rec.Streams.Frame(id, p)
+				case tunnels != nil:
 					tunnels.Frame(id, p)
 				}
 				continue
@@ -356,6 +367,10 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 				var j proto.Job
 				if json.Unmarshal(env.Body, &j) != nil {
 					continue
+				}
+				if j.Kind == proto.JobImageImport && rec != nil {
+					// Opened before the next frame is read: the copy may follow at once.
+					rec.Streams.Prepare(j.Stream)
 				}
 				go func() {
 					res := proto.JobResult{ID: j.ID, Step: string(j.Kind), Message: "This server cannot run apps: Docker is not available on it. Install Docker, then restart the helper."}

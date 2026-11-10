@@ -73,6 +73,13 @@ type BuilderDriver interface {
 	LoadImage(ctx context.Context, archive io.Reader) error
 	// ImageID is the ID of the image a tag names.
 	ImageID(ctx context.Context, ref string) (string, error)
+	// SaveImage, TagImage and LayerChains copy images between servers (ImageStore).
+	SaveImage(ctx context.Context, ref string) (io.ReadCloser, error)
+	TagImage(ctx context.Context, id, tag string) error
+	LayerChains(ctx context.Context) ([]string, error)
+	// PushImage pushes the image local to a registry as remote, with auth
+	// for that push only. A tag already in the registry, or :latest, is refused.
+	PushImage(ctx context.Context, local, remote string, auth proto.RegistryAuth) error
 }
 
 // Kit is the part of BuildKit the builder's clean-ups use.

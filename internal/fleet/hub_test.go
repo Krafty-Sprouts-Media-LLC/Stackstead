@@ -357,3 +357,48 @@ func TestConnect_ReplacingUnresponsiveConnectionDoesNotBlockHub(t *testing.T) {
 	}
 	_ = start
 }
+
+// An image copy rides through the control server: frames one helper sends
+// on its stream arrive on the other helper's stream, until the relay stops.
+func TestRelay_FramesGoFromOneHelperToTheOther(t *testing.T) {
+	e := newHubEnv(t)
+	fromID, fromCert := e.newServer(t, "edge-01")
+	toID, toCert := e.newServer(t, "edge-02")
+	from, to := e.dial(t, fromCert), e.dial(t, toCert)
+	for _, c := range []*websocket.Conn{from, to} {
+		send(t, c, proto.TypeHello, proto.Hello{Hostname: "h", OS: "linux", Arch: "amd64", AgentVersion: "0.1.0"})
+		recv(t, c)
+	}
+	eventually(t, "both helpers to be connected", func() bool { return e.hub.Connected(fromID) && e.hub.Connected(toID) })
+	stop := e.hub.Relay(fromID, proto.CopyStreamBase+1, toID, proto.CopyStreamBase+2)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_ = from.Write(ctx, websocket.MessageBinary, proto.EncodeFrame(proto.CopyStreamBase+1, []byte("layer bytes")))
+	for {
+		typ, b, err := to.Read(ctx)
+		if err != nil {
+			t.Fatalf("the frame did not arrive: %v", err)
+		}
+		if typ != websocket.MessageBinary {
+			continue // metrics interval and the like
+		}
+		id, p, _ := proto.DecodeFrame(b)
+		if id != proto.CopyStreamBase+2 || string(p) != "layer bytes" {
+			t.Fatalf("arrived on %d: %q", id, p)
+		}
+		break
+	}
+	stop()
+	_ = from.Write(ctx, websocket.MessageBinary, proto.EncodeFrame(proto.CopyStreamBase+1, []byte("after the end")))
+	rctx, rcancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer rcancel()
+	for {
+		typ, b, err := to.Read(rctx)
+		if err != nil {
+			return // nothing more arrived
+		}
+		if typ == websocket.MessageBinary {
+			t.Fatalf("a frame arrived after the relay stopped: %q", b)
+		}
+	}
+}

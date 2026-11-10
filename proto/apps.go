@@ -276,6 +276,10 @@ type Job struct {
 	AfterRevision int64 `json:"afterRevision,omitempty"`
 	// Build is the image a JobBuild builds.
 	Build *BuildJob `json:"build,omitempty"`
+	// Copy is the image a JobImageExport sends or a JobImageImport takes,
+	// as binary frames on Stream.
+	Copy   *ImageCopy `json:"copy,omitempty"`
+	Stream uint32     `json:"stream,omitempty"`
 }
 
 // JobResult is a step's outcome. Helper -> brain.
@@ -289,6 +293,10 @@ type JobResult struct {
 	Containers []string `json:"containers,omitempty"` // containers the step started
 	FreedBytes int64    `json:"freedBytes,omitempty"` // disk a clean-up gave back
 	Digest     string   `json:"digest,omitempty"`     // the image a build made, by its ID
+	// Layers are the chain IDs of the layers the server has, when a JobImage
+	// found the image missing: what a copy to it can leave out.
+	Layers []string `json:"layers,omitempty"`
+	Sent   int64    `json:"sent,omitempty"` // bytes a JobImageExport sent
 }
 
 // JobRun is one finished run of a scheduled job. Helper -> brain.

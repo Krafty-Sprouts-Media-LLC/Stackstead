@@ -107,6 +107,9 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, o Options) {
 		Run: func(ctx context.Context, tx pgx.Tx, call actions.Call) (actions.Result, error) {
 			var in struct {
 				Server, Username, Token, TestImage string
+				// PushBuilds sends every image built from Git to Repository too.
+				PushBuilds bool
+				Repository string
 			}
 			if err := call.Decode(&in); err != nil {
 				return actions.Result{}, err
@@ -136,7 +139,28 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, o Options) {
 				}
 				note = " It worked with " + img + "."
 			}
-			id, replaced, err := save(ctx, tx, box, call.WorkspaceID, KindRegistry, server, map[string]string{"server": server, "username": in.Username}, in.Token)
+			meta := map[string]string{"server": server, "username": in.Username}
+			if in.PushBuilds {
+				repo := strings.TrimSuffix(strings.TrimSpace(in.Repository), "/")
+				if registry.ServerOf(repo) != server || strings.Contains(repo, ":") && strings.LastIndex(repo, ":") > strings.LastIndex(repo, "/") {
+					return actions.Result{}, actions.Invalid("Give the repository to push builds to on " + server + ", for example " + server + "/harbourpine/stackstead, without a tag.")
+				}
+				// Checked before the first push: the login must be able to push there.
+				if err := c.CanPush(ctx, repo, &proto.RegistryAuth{Server: server, Username: in.Username, Password: in.Token}); err != nil {
+					return actions.Result{}, actions.Invalid(err.Error())
+				}
+				var others int
+				if err := tx.QueryRow(ctx, `select count(*) from integrations where workspace_id = $1 and kind = 'registry' and meta->>'pushBuilds' = 'true' and lower(name) <> lower($2)`,
+					call.WorkspaceID, server).Scan(&others); err != nil {
+					return actions.Result{}, err
+				}
+				if others > 0 {
+					return actions.Result{}, actions.Invalid("Another registry already takes the builds. Turn that off first: builds go to one registry.")
+				}
+				meta["pushBuilds"], meta["repository"] = "true", repo
+				note += " Every build is pushed to " + repo + " too."
+			}
+			id, replaced, err := save(ctx, tx, box, call.WorkspaceID, KindRegistry, server, meta, in.Token)
 			if err != nil {
 				return actions.Result{}, err
 			}
@@ -243,4 +267,38 @@ func CloudflareFor(ctx context.Context, q db.Querier, box *secrets.Box, wsID uui
 		return Cloudflare{BaseURL: baseURL, Token: string(tok)}, z, true, nil
 	}
 	return Cloudflare{}, Zone{}, false, nil
+}
+
+// PushTarget gives where a build is also pushed: the workspace's registry
+// set to take builds, with its login, or nil. The image goes to that
+// repository under a tag of its own, the service's short id and the build's
+// tag (local is stackstead/<service>:<tag>), so no tag is ever pushed twice.
+func PushTarget(box *secrets.Box) func(ctx context.Context, q db.Querier, wsID uuid.UUID, local string) (*proto.RegistryPush, error) {
+	return func(ctx context.Context, q db.Querier, wsID uuid.UUID, local string) (*proto.RegistryPush, error) {
+		var id uuid.UUID
+		var meta []byte
+		var sealed []byte
+		err := q.QueryRow(ctx, `select id, meta, secret_sealed from integrations where workspace_id = $1 and kind = 'registry' and meta->>'pushBuilds' = 'true'
+			order by created_at limit 1`, wsID).Scan(&id, &meta, &sealed)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		var m map[string]string
+		if err := json.Unmarshal(meta, &m); err != nil {
+			return nil, err
+		}
+		pw, err := box.Open(sealed, AAD(id))
+		if err != nil {
+			return nil, errors.New("the login of the registry set to take builds could not be read; save it again in Settings")
+		}
+		svc, tag, ok := strings.Cut(strings.TrimPrefix(local, "stackstead/"), ":")
+		if !ok {
+			return nil, errors.New("the image " + local + " has no tag of its own")
+		}
+		return &proto.RegistryPush{Image: m["repository"] + ":" + svc + "-" + tag,
+			Auth: proto.RegistryAuth{Server: m["server"], Username: m["username"], Password: string(pw)}}, nil
+	}
 }

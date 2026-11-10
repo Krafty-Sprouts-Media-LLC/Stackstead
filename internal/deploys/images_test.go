@@ -207,3 +207,76 @@ func TestRollback_RebuildIsLabelled(t *testing.T) {
 		t.Fatalf("Activity: %q", a[0])
 	}
 }
+
+func TestPromote_OtherServerCopiesExactDigest(t *testing.T) {
+	g := setupGit(t)
+	ctx := context.Background()
+	main := g.serverID(t)
+	ids, _ := g.onPush(t, "d-1", push(commit('a')))
+	b := g.wait(t, ids[0]).Images[g.web]
+
+	// Staging runs on another server, which has never had the image.
+	edge := uuid.Must(uuid.NewV7())
+	if _, err := g.pool.Exec(ctx, `insert into servers (id, workspace_id, name) values ($1, $2, 'edge-02')`, edge, g.ws); err != nil {
+		t.Fatal(err)
+	}
+	cur, _ := projects.GetEnvironment(ctx, g.pool, owner, g.ws, g.env)
+	staging := g.must(t, owner, "environment.create", map[string]any{"projectId": cur.ProjectID, "name": "staging", "serverId": edge})["id"].(uuid.UUID)
+	stagingWeb := g.service(t, staging, "web")
+	g.h.mu.Lock()
+	g.h.lacking[edge] = true
+	g.h.mu.Unlock()
+	builds := g.h.count(proto.JobBuild)
+
+	out := g.must(t, dev, "deploy.promote", map[string]any{"fromServiceId": g.web, "toEnvironmentId": staging})
+	d := g.wait(t, out["deploymentIds"].([]uuid.UUID)[0])
+	if d.Status != deploys.StatusSucceeded {
+		t.Fatalf("promote = %s at %s: %s", d.Status, d.FailedStep, d.Reason)
+	}
+	exports, imports := g.h.jobsTo(main, proto.JobImageExport), g.h.jobsTo(edge, proto.JobImageImport)
+	if len(exports) != 1 || exports[0].Copy.Digest != b.Digest || !slices.Equal(exports[0].Copy.Have, []string{"sha256:base"}) {
+		t.Fatalf("exports from main-01: %+v", exports)
+	}
+	if len(imports) != 1 || imports[0].Copy.Digest != b.Digest || imports[0].Copy.Tag != b.Image || imports[0].Stream < proto.CopyStreamBase {
+		t.Fatalf("imports to edge-02: %+v", imports)
+	}
+	if len(g.h.relays) != 1 || g.h.relays[0] != [2]uuid.UUID{main, edge} {
+		t.Fatalf("relays %v", g.h.relays)
+	}
+	if g.h.count(proto.JobBuild) != builds || len(g.h.jobsTo(edge, proto.JobPull)) != 0 {
+		t.Fatal("the promote built or downloaded the image instead of copying it")
+	}
+	if got := d.Images[stagingWeb]; got.Digest != b.Digest || got.Image != b.Image || got.Commit != commit('a') {
+		t.Fatalf("promoted image %+v, want %+v", got, b)
+	}
+	s, _ := services.Get(ctx, g.pool, dev, g.ws, stagingWeb)
+	if s.LiveImage+":"+s.LiveTag != b.Image {
+		t.Fatalf("staging web runs %s:%s", s.LiveImage, s.LiveTag)
+	}
+
+	// main-01 cleaned the image up; a rollback there copies it back from edge-02.
+	if _, err := g.onPush(t, "d-2", push(commit('b'))); err != "" && !strings.HasPrefix(err, "queued") {
+		t.Fatalf("second push: %s", err)
+	}
+	var second uuid.UUID
+	eventually(t, "the second deploy", func() bool {
+		return g.pool.QueryRow(ctx, `select id from deployments where commit_sha = $1 and status = 'succeeded'`, commit('b')).Scan(&second) == nil
+	})
+	g.h.mu.Lock()
+	g.h.lacking[main] = true
+	g.h.mu.Unlock()
+	var missing *deploys.ImageMissingError
+	if err := g.try(dev, "deploy.rollback", map[string]any{"deploymentId": ids[0]}); !errors.As(err, &missing) || !slices.Equal(missing.CopyFrom, []string{"edge-02"}) {
+		t.Fatalf("rollback with the image only on edge-02: %v", err)
+	}
+	out = g.must(t, dev, "deploy.rollback", map[string]any{"deploymentId": ids[0], "how": "copy"})
+	if d := g.wait(t, out["deploymentId"].(uuid.UUID)); d.Status != deploys.StatusSucceeded || d.Label != "" {
+		t.Fatalf("rollback by copy = %s (label %q): %s", d.Status, d.Label, d.Reason)
+	}
+	if len(g.h.jobsTo(edge, proto.JobImageExport)) != 1 || len(g.h.jobsTo(main, proto.JobImageImport)) != 1 {
+		t.Fatal("the rollback did not copy the image from edge-02 to main-01")
+	}
+	if g.h.count(proto.JobBuild) != builds+1 {
+		t.Fatalf("%d builds; only the second push builds", g.h.count(proto.JobBuild))
+	}
+}
