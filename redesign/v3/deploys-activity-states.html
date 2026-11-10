@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>When a deployment or an entry is unusual · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page's own layout: three lists side by side. */
+.sheet {
+	max-width: 1360px;
+	margin: 0 auto;
+	padding: 28px 32px 56px;
+}
+.sheet-head {
+	display: flex;
+	align-items: flex-end;
+	gap: 16px;
+	margin-bottom: 28px;
+}
+.sheet-head p {
+	max-width: 78ch;
+	margin-top: 4px;
+	color: var(--ink-2);
+}
+.flow {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 28px;
+	align-items: start;
+}
+.specimen > h2 {
+	font-size: 14px;
+	font-weight: 600;
+}
+.specimen > p {
+	min-height: 58px;
+	margin: 3px 0 12px;
+	color: var(--ink-2);
+	font-size: 13px;
+}
+.specimen .checks {
+	background: var(--surface);
+}
+.specimen .check {
+	flex-direction: column;
+	gap: 3px;
+	padding: 12px 14px;
+}
+.specimen .check .state {
+	width: auto;
+	font-weight: 600;
+}
+.specimen .check p {
+	font-size: 13.5px;
+}
+.specimen .check .link {
+	margin-top: 3px;
+}
+</style>
+</head>
+<body>
+
+<main class="sheet">
+	<div class="sheet-head">
+		<div>
+			<h1>When a deployment or an entry is unusual</h1>
+			<p>What the Deployments list says about a deployment that waits, stops or is lost, and what Activity says about an entry that was refused, cannot be undone, or was not made by who it seems. Each says why, and one way forward.</p>
+		</div>
+		<button class="btn" id="theme" style="margin-left:auto">Switch light and dark</button>
+	</div>
+
+	<div class="flow">
+		<section class="specimen">
+			<h2>A deployment in the list</h2>
+			<p>Openship gives a waiting build its place and a reason: "Waiting for a simultaneous build slot." devpush: "Canceled because a newer webhook deployment was queued." Dokku has "abandoned" for a run that died. Dokploy shows a job ID.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state idle">Waiting for build-01</span>
+					<p>build-01 builds one at a time and is busy with booking-api. This one is next, in about 2 minutes.</p>
+					<a class="link" href="deployments.html?state=busy">See what is building<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">Waiting for GitHub's checks</span>
+					<p>It is built. It goes on when "tests" passes, and stops if it fails. Waiting 4 minutes so far.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Held</span>
+					<p>Tomasz is holding Corner Bakery's deploys until Thursday 09:00: "The client is running a sale." It goes live by itself when the hold ends.</p>
+					<a class="link" href="service-deploy-behaviour.html?hold=on">Ask to end the hold<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">Nothing to deploy</span>
+					<p>The push changed only files under <span class="mono">docs/</span>, which booking-api is set to skip. No deployment was made.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Replaced by a newer push</span>
+					<p>"WIP: queue retries" was still building when the next push arrived, so it was stopped. Its changes are in the newer one.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Stopped by Adaeze</span>
+					<p>At step 3, Build, after 1 minute. Nothing had changed for visitors.</p>
+					<a class="link" href="#">Try again<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">Lost with its server</span>
+					<p>build-01 stopped answering at 14:02 while this was building. It is marked lost, not left as "building" for ever. Nothing went live.</p>
+					<a class="link" href="#">Try again<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state err">The build ran out of memory</span>
+					<p>This build needed more than the 1.6 GB that build-01 keeps for a build. Trying again will end the same way.</p>
+					<a class="link" href="server.html">Give builds more memory on build-01<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state err">It gave up waiting</span>
+					<p>It waited 30 minutes for build-01 while one large image was building. Nothing changed for visitors.</p>
+					<a class="link" href="#">Try again<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>An entry in Activity</h2>
+			<p>HivePaaS: "a denied attempt is the only signal that somebody is trying doors". temps and Peon keep names as they were, so an entry outlives the account. Openship lets recording be switched off, and records that.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state err">Refused</span>
+					<p>The token "ci-deploy" tried to delete orders-db at 16:20. booking-api uses it, so the delete was refused. A refused attempt is kept like any other.</p>
+				</div>
+				<div class="check">
+					<span class="state err">5 failed sign-ins</span>
+					<p>For Kingsley's account in 2 minutes, from 198.51.100.7. That address is refused for 15 minutes. Nobody got in.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">A sign-in from somewhere new</span>
+					<p>Kingsley, on a device not seen before, in Lagos. The second step was passed.</p>
+					<a class="link" href="#">This was not me<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">A secret was looked at</span>
+					<p>Tomasz looked at <span class="mono">SMTP_PASSWORD</span> on portal-web. The value is not in the record. This entry is kept the full year, whatever the setting.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">By an AI client</span>
+					<p>"Claude Code, for Kingsley": the entry carries both names, and the approval that allowed the act.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">By someone no longer here</span>
+					<p>Chidi left the workspace on 2 October. Their 86 entries stay, with the name and role they had then.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">By a token since cancelled</span>
+					<p>"ci-deploy" was cancelled today at 16:25. Its 214 entries stay, under its name.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">It cannot be switched off</span>
+					<p>Activity has no off switch. An entry is written before its act takes effect, so an act with no entry does not happen.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Older than a year</span>
+					<p>You asked for October of last year. Entries are kept for one year, so the list begins on 10 November 2025.</p>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>Acting from an entry</h2>
+			<p>No reference undoes anything from its record, and none has "this was not me". Stackstead's design asks every action to say how it is undone, so the entry is where the undo lives.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state ok">Undone</span>
+					<p>Kingsley undid Adaeze's change at 22:50. <span class="mono">LOG_LEVEL</span> is "info" again and <span class="mono">SMS_API_KEY</span> is not set. The undo is an entry of its own.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">It cannot be undone any more</span>
+					<p>Tomasz changed <span class="mono">LOG_LEVEL</span> again at 22:10. Undoing the 21:44 change now would undo his too.</p>
+					<a class="link" href="#">See both changes<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">Undone another way</span>
+					<p>A deployment that went live is undone by going back, which is a deployment of its own.</p>
+					<a class="link" href="rollback.html">Go back to the version before<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">It cannot be unseen</span>
+					<p>A secret that was looked at stays looked at. What can be done is to change it.</p>
+					<a class="link" href="service-variables.html">Change SMTP_PASSWORD<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state err">"This was not me", for a sign-in</span>
+					<p>That device was signed out at once, and the owners were told by email and Telegram. It had done 3 things since 14:05. They are listed, and none was undone for you.</p>
+					<a class="link" href="activity.html">See the 3<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state err">"This was not me", for a token</span>
+					<p>"ci-deploy" was cancelled at once. The 2 pipelines that use it fail until they get a new one.</p>
+					<a class="link" href="#">Make a new token<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">Exported</span>
+					<p>The file holds the 2,140 entries that match, from 1 October to today, with no secret values. The export is itself an entry.</p>
+				</div>
+			</div>
+		</section>
+	</div>
+</main>
+
+<script>window.PAGE = { manual: true }</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+<script>
+document.getElementById('theme').addEventListener('click', () => {
+	const root = document.documentElement
+	if (root.dataset.theme === 'dark') delete root.dataset.theme
+	else root.dataset.theme = 'dark'
+})
+document.documentElement.dataset.h = document.documentElement.scrollHeight
+</script>
+</body>
+</html>

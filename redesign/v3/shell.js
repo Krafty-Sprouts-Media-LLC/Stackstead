@@ -10,10 +10,10 @@
 	// The platform's menu: daily links first, then infrastructure, then monitoring.
 	const AREAS = [
 		{ id: 'home', label: 'Home', icon: 'house', href: 'index.html' },
-		{ id: 'activity', label: 'Activity', icon: 'list-checks' },
+		{ id: 'activity', label: 'Activity', icon: 'list-checks', href: 'activity.html' },
 		{ group: 'Apps' },
 		{ id: 'projects', label: 'Projects', icon: 'folders', href: 'projects.html' },
-		{ id: 'deployments', label: 'Deployments', icon: 'rocket', count: '1', tone: 'run', title: '1 deployment is running' },
+		{ id: 'deployments', label: 'Deployments', icon: 'rocket', count: '1', tone: 'run', title: '1 deployment is running', href: 'deployments.html' },
 		{ id: 'templates', label: 'Templates', icon: 'layout-template' },
 		{ group: 'Infrastructure' },
 		{ id: 'servers', label: 'Servers', icon: 'server', href: 'servers.html' },
@@ -287,7 +287,7 @@
 			<button class="btn btn-ghost btn-icon" id="menu" title="Show or fold the menu" style="margin-left:-8px">${icon('panel-left')}</button>
 			<nav class="crumbs" aria-label="Where you are">${crumbs}</nav>
 			<span class="bar-spacer"></span>
-			<a class="state run pill" href="#">1 deploying</a>
+			<a class="state run pill" href="deployments.html">1 deploying</a>
 			<a class="btn btn-icon" href="bell.html" title="6 alerts are open">${icon('bell')}<span class="bubble">6</span></a>
 			<button class="btn btn-icon" id="theme" title="Switch between light and dark">${icon('moon', 'when-light')}${icon('sun', 'when-dark')}</button>
 			<button class="btn" title="Ask the assistant about this page">${icon('sparkles', 'ai')}Assistant</button>

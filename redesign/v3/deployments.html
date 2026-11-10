@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deployments · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<div>
+			<div class="title-line">
+				<h1>Deployments</h1>
+				<span class="state run pill" data-when="quiet">1 running</span>
+				<span class="state run pill" data-when="busy">1 running</span>
+				<span class="state idle pill" data-when="busy">3 waiting</span>
+				<span class="state idle pill" data-when="busy">1 held</span>
+			</div>
+			<p class="verdict" data-when="quiet">One deployment is running and nothing waits. Every service runs its newest version except analytics, whose update failed this morning and left the version before in place.</p>
+			<p class="verdict" data-when="busy">One build is running on build-01, which builds one at a time. Three more wait their turn behind it, and one is held on purpose.</p>
+		</div>
+		<div class="title-actions">
+			<button class="btn" data-when="busy">Stop all that wait</button>
+		</div>
+	</div>
+
+	<div class="stack">
+		<section class="panel" aria-labelledby="now">
+			<div class="panel-head">
+				<h2 class="panel-title" id="now">Now</h2>
+				<span class="panel-note">Running first, then what waits, each with what it waits for</span>
+			</div>
+
+			<div class="dq-row">
+				<span class="state run">Building</span>
+				<div><b><a href="deployment.html">Add SMS booking reminders</a></b><small>booking-api · Customer Portal</small></div>
+				<p>Step 3 of 9, on build-01. 2 minutes so far; it usually takes 3 min 40 s in all. Started by Adaeze's push at 22:39.</p>
+				<div class="dq-acts"><button class="btn btn-sm">Stop</button></div>
+			</div>
+
+			<div class="dq-row" data-when="busy">
+				<span class="state idle">Waiting, next</span>
+				<div><b><a href="#">Add a dark mode toggle</a></b><small>portal-web · Customer Portal</small></div>
+				<p><b style="display:inline">For build-01,</b> which builds one at a time. It starts when booking-api's build ends, in about 2 minutes. Started by Tomasz's push at 22:40.</p>
+				<div class="dq-acts"><button class="btn btn-sm btn-ghost">Stop</button></div>
+			</div>
+			<div class="dq-row" data-when="busy">
+				<span class="state idle">Waiting</span>
+				<div><b><a href="#">Fix the footer links</a> <span class="tag">Preview</span></b><small>portal-web pr-143 · Customer Portal</small></div>
+				<p><b style="display:inline">Behind portal-web,</b> for build-01. About 5 minutes. Started when Tomasz opened pull request 143.</p>
+				<div class="dq-acts"><button class="btn btn-sm">Run next</button><button class="btn btn-sm btn-ghost">Stop</button></div>
+			</div>
+			<div class="dq-row" data-when="busy">
+				<span class="state idle">Waiting</span>
+				<div><b><a href="#">Monthly totals by client</a></b><small>report-builder · Internal tools</small></div>
+				<p><b style="display:inline">Behind 2 others,</b> for build-01. About 8 minutes. Started by Adaeze with the Deploy button.</p>
+				<div class="dq-acts"><button class="btn btn-sm">Run next</button><button class="btn btn-sm btn-ghost">Stop</button></div>
+			</div>
+			<div class="dq-row" data-when="busy">
+				<span class="state idle">Held</span>
+				<div><b><a href="#">WordPress 6.8.3</a></b><small>bakery-shop · Corner Bakery</small></div>
+				<p><b style="display:inline">By Tomasz, until Thursday 09:00:</b> "The client is running a sale." The new image is ready and goes live by itself when the hold ends.</p>
+				<div class="dq-acts"><a class="btn btn-sm" href="service-deploy-behaviour.html?hold=on">See the hold</a></div>
+			</div>
+
+			<div class="key-line" data-when="quiet">
+				<span>Nothing waits. build-01 builds one at a time and is busy with this one.</span>
+			</div>
+		</section>
+
+		<section class="panel" aria-labelledby="history">
+			<div class="panel-head">
+				<h2 class="panel-title" id="history">Before</h2>
+				<span class="panel-note">One row for each push, newest first</span>
+				<div class="panel-tools" style="gap:8px">
+					<div class="seg" aria-label="How it ended" style="white-space:nowrap">
+						<button aria-pressed="true">All</button>
+						<button aria-pressed="false">Live</button>
+						<button aria-pressed="false">Failed <span class="num">2</span></button>
+						<button aria-pressed="false">Stopped</button>
+					</div>
+					<button class="select" style="height:32px"><span>Any project</span><svg class="icon"><use href="#i-chevron-down"/></svg></button>
+					<button class="select" style="height:32px"><span>Started by anyone</span><svg class="icon"><use href="#i-chevron-down"/></svg></button>
+					<span class="tick"><button class="cb" role="checkbox" aria-checked="true" aria-label="Show previews"><svg class="icon"><use href="#i-check"/></svg></button>Previews</span>
+				</div>
+			</div>
+			<table class="table">
+				<thead>
+					<tr><th>How it ended</th><th>What changed</th><th>Service</th><th>Started by</th><th>Started</th><th class="right">Took</th><th></th></tr>
+				</thead>
+				<tbody>
+					<tr>
+						<td class="two"><b><span class="state ok">Live</span></b><span>Since 09:08</span></td>
+						<td class="two"><b><a href="deployment.html?state=live">Cache availability lookups</a></b><span><span class="mono">5d2c0aa</span> on <span class="mono">main</span></span></td>
+						<td class="two"><b>booking-api</b><span>Customer Portal</span></td>
+						<td class="two"><b>A push</b><span>Adaeze Nwosu</span></td>
+						<td class="num">Today 09:08</td>
+						<td class="right num">3m 12s</td>
+						<td class="right"><a class="link" href="rollback.html">Go back</a></td>
+					</tr>
+					<tr>
+						<td class="two"><b><span class="state ok">Live</span></b><span>Since 08:15</span></td>
+						<td class="two"><b><a href="#">Fix login button on Safari</a></b><span><span class="mono">a41f7d3</span> on <span class="mono">main</span></span></td>
+						<td class="two"><b>portal-web</b><span>Customer Portal</span></td>
+						<td class="two"><b>A push</b><span>Tomasz Wiśniewski</span></td>
+						<td class="num">Today 08:15</td>
+						<td class="right num">2m 40s</td>
+						<td class="right"><a class="link" href="rollback.html">Go back</a></td>
+					</tr>
+					<tr>
+						<td class="two"><b><span class="state err">Failed</span></b><span>At "Start and check"</span></td>
+						<td class="two"><b><a href="deployment.html?state=failed">Version 2.1.5</a></b><span>The version before, 2.1.4, still runs</span></td>
+						<td class="two"><b>analytics</b><span>Internal tools</span></td>
+						<td class="two"><b>A new image</b><span>Found by Stackstead</span></td>
+						<td class="num">Today 04:00</td>
+						<td class="right num">5m 02s</td>
+						<td class="right"><button class="link">Try again</button></td>
+					</tr>
+					<tr>
+						<td class="two"><b><span class="state ok">Live</span></b><span>A preview</span></td>
+						<td class="two"><b><a href="#">Add a dark mode toggle</a> <span class="tag">Preview</span></b><span><span class="mono">9be2c10</span> on <span class="mono">dark-mode</span></span></td>
+						<td class="two"><b>portal-web pr-142</b><span>Customer Portal</span></td>
+						<td class="two"><b>A pull request</b><span>Tomasz Wiśniewski</span></td>
+						<td class="num">Yesterday 17:40</td>
+						<td class="right num">2m 55s</td>
+						<td></td>
+					</tr>
+					<tr>
+						<td class="two"><b><span class="state idle">Replaced</span></b><span>Ran for 5 days</span></td>
+						<td class="two"><b><a href="#">Update payment library</a></b><span><span class="mono">77c01bd</span> on <span class="mono">main</span></span></td>
+						<td class="two"><b>booking-api</b><span>Customer Portal</span></td>
+						<td class="two"><b>A push</b><span>Tomasz Wiśniewski</span></td>
+						<td class="num">Thursday 11:18</td>
+						<td class="right num">3m 30s</td>
+						<td class="right"><a class="link" href="rollback.html">Go back to this</a></td>
+					</tr>
+					<tr>
+						<td class="two"><b><span class="state err">Failed</span></b><span>At the release step</span></td>
+						<td class="two"><b><a href="deployment.html?state=failed">Add loyalty points</a></b><span><span class="mono">e5d9a40</span> on <span class="mono">main</span></span></td>
+						<td class="two"><b>booking-api</b><span>Customer Portal</span></td>
+						<td class="two"><b>A push</b><span>Tomasz Wiśniewski</span></td>
+						<td class="num">Thursday 11:02</td>
+						<td class="right num">48s</td>
+						<td></td>
+					</tr>
+					<tr>
+						<td class="two"><b><span class="state idle">Stopped</span></b><span>A newer push replaced it</span></td>
+						<td class="two"><b><a href="#">WIP: queue retries</a></b><span><span class="mono">e19a4c2</span> on <span class="mono">main</span></span></td>
+						<td class="two"><b>booking-api</b><span>Customer Portal</span></td>
+						<td class="two"><b>A push</b><span>Adaeze Nwosu</span></td>
+						<td class="num">Wednesday 16:02</td>
+						<td class="right num">1m 05s</td>
+						<td></td>
+					</tr>
+					<tr>
+						<td class="two"><b><span class="state ok">Live</span></b><span>Went back</span></td>
+						<td class="two"><b><a href="#">Back to "Autumn menu"</a></b><span>After "Winter menu" broke the checkout</span></td>
+						<td class="two"><b>bakery-shop</b><span>Corner Bakery</span></td>
+						<td class="two"><b>Going back</b><span>Kingsley</span></td>
+						<td class="num">3 November 14:20</td>
+						<td class="right num">9s</td>
+						<td></td>
+					</tr>
+				</tbody>
+			</table>
+			<a class="panel-foot" href="#">30 more in the last 30 days<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+		</section>
+
+		<div class="cols" style="grid-template-columns:repeat(3,minmax(0,1fr));align-items:start">
+			<section class="panel" aria-labelledby="numbers">
+				<div class="panel-head">
+					<h2 class="panel-title" id="numbers">The last 30 days</h2>
+				</div>
+				<dl class="kv">
+					<div><dt>Deployments</dt><dd class="num">38</dd></div>
+					<div><dt>Went live</dt><dd class="num">33 of 36</dd></div>
+					<div><dt>Usual time, start to live</dt><dd class="num">3 min 10 s</dd></div>
+					<div><dt>Fails most at</dt><dd>Start and check, 2 of 3</dd></div>
+				</dl>
+				<div class="key-line">
+					<span>"Went live" leaves out the 2 that someone stopped</span>
+				</div>
+			</section>
+
+			<section class="panel" aria-labelledby="builds">
+				<div class="panel-head">
+					<h2 class="panel-title" id="builds">Where builds run</h2>
+				</div>
+				<div class="rows divided loose">
+					<div class="row">
+						<div class="row-main"><b>build-01</b><span>One build at a time: it has 4 GB, and a build may use 1.6 GB of it. The next waits its turn, and gives up after 30 minutes. This week the longest wait was 6 minutes.</span></div>
+						<span class="state run" data-when="quiet">Building</span>
+						<span class="state warn" data-when="busy">3 waiting</span>
+					</div>
+					<div class="row">
+						<div class="row-main"><b>edge-01, main-01</b><span>Build nothing while build-01 answers, so a build never slows an app.</span></div>
+						<span class="state idle">Apps only</span>
+					</div>
+				</div>
+				<a class="panel-foot" href="server.html">Change how many build at once<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+			</section>
+
+			<section class="panel" aria-labelledby="kept">
+				<div class="panel-head">
+					<h2 class="panel-title" id="kept">What is kept</h2>
+				</div>
+				<dl class="kv">
+					<div><dt>Ready to start again in seconds</dt><dd>The version before, 24 h</dd></div>
+					<div><dt>Can be started again</dt><dd>The last 5 of each service</dd></div>
+					<div><dt>This list, and each log</dt><dd>1 year</dd></div>
+				</dl>
+				<div class="key-line">
+					<span>Older than the last 5 can still be built again from its commit</span>
+				</div>
+			</section>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere. <a href="deployments.html">A quiet moment</a> · <a href="?state=busy">A busy one</a></p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'deployments',
+	crumbs: ['Deployments'],
+}
+// Two scenes: one deployment running (the demo's moment), or a busy moment with a queue.
+const busy = new URLSearchParams(location.search).get('state') === 'busy'
+document.querySelectorAll('[data-when]').forEach((el) => {
+	if ((el.dataset.when === 'busy') !== busy) el.remove()
+})
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>

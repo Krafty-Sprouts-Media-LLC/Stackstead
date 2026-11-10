@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Activity · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<div>
+			<div class="title-line">
+				<h1>Activity</h1>
+			</div>
+			<p class="verdict">41 things happened today: 9 by people, 6 by the assistant and AI clients, and 26 by Stackstead itself. One attempt was refused, and one secret was looked at.</p>
+		</div>
+		<div class="title-actions">
+			<button class="btn"><svg class="icon"><use href="#i-download"/></svg>Export</button>
+		</div>
+	</div>
+
+	<div class="stack">
+		<section class="panel" aria-label="Find">
+			<div class="lv-bar">
+				<label class="search-box" style="flex:1"><svg class="icon"><use href="#i-search"/></svg><input type="search" placeholder="A person, a service, a server, a domain, or a word" aria-label="Search activity"></label>
+				<div class="seg" aria-label="Who" style="white-space:nowrap">
+					<button aria-pressed="true">Everyone</button>
+					<button aria-pressed="false">People</button>
+					<button aria-pressed="false">Assistant and AI</button>
+					<button aria-pressed="false">GitHub</button>
+					<button aria-pressed="false">Stackstead</button>
+				</div>
+				<button class="select" style="height:32px"><span>Any kind</span><svg class="icon"><use href="#i-chevron-down"/></svg></button>
+				<button class="select" style="height:32px"><span>Today and yesterday</span><svg class="icon"><use href="#i-chevron-down"/></svg></button>
+			</div>
+			<div class="lv-chips" style="border-bottom:0">
+				<button class="lv-chip" aria-pressed="false">Refused<span class="n">1</span></button>
+				<button class="lv-chip" aria-pressed="false">Secrets seen<span class="n">1</span></button>
+				<button class="lv-chip" aria-pressed="false">Sign-ins<span class="n">4</span></button>
+				<button class="lv-chip" aria-pressed="false">Waits for you<span class="n">2</span></button>
+				<span class="tick" style="margin-left:auto"><button class="cb" role="checkbox" aria-checked="true" aria-label="Fold routine work"><svg class="icon"><use href="#i-check"/></svg></button>Fold routine work by Stackstead <small>22 entries</small></span>
+			</div>
+		</section>
+
+		<div class="cols" style="grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);align-items:start">
+			<section class="panel" aria-label="Entries">
+				<div class="ac-day">Today, Tuesday 10 November</div>
+				<a class="ac-row" href="#" aria-selected="false">
+					<time>22:39</time><span class="ac-who" title="GitHub"><svg class="icon"><use href="#i-git-branch"/></svg></span>
+					<span><b>Adaeze's push</b> started a deployment of <b>booking-api</b>: Add SMS booking reminders</span>
+					<span class="tag">Running</span>
+				</a>
+				<a class="ac-row" href="#" aria-selected="false">
+					<time>22:32</time><span class="ac-who" title="The assistant"><svg class="icon"><use href="#i-sparkles"/></svg></span>
+					<span><b>The assistant</b> proposed giving <b>booking-api</b> 2 CPUs and 1.5 GB</span>
+					<span class="tag warn">Waits for you</span>
+				</a>
+				<a class="ac-row" href="#" aria-selected="false">
+					<time>22:31</time><span class="ac-who" title="An AI client, through MCP"><svg class="icon"><use href="#i-plug-zap"/></svg></span>
+					<span><b>Claude Code</b>, for Kingsley, asked to run a migration on <b>booking-api</b></span>
+					<span class="tag warn">Waits for you</span>
+				</a>
+				<a class="ac-row" href="#" aria-selected="true">
+					<time>21:44</time><span class="ac-who" title="Adaeze Nwosu">A</span>
+					<span><b>Adaeze</b> changed 2 variables on <b>booking-api</b></span>
+					<span class="tag">Not live yet</span>
+				</a>
+				<a class="ac-row" href="#" aria-selected="false">
+					<time>21:34</time><span class="ac-who" title="Stackstead itself"><svg class="icon"><use href="#i-circle"/></svg></span>
+					<span><b>Stackstead</b> paused the channel "an address of your own" after 5 failed calls, and told the owners by email</span>
+					<span></span>
+				</a>
+				<a class="ac-row" href="#" aria-selected="false">
+					<time>21:24</time><span class="ac-who" title="Stackstead itself"><svg class="icon"><use href="#i-circle"/></svg></span>
+					<span><b>Stackstead</b> raised an alert: <b>booking-api</b> is answering slowly</span>
+					<span></span>
+				</a>
+				<a class="ac-row" href="#" aria-selected="false">
+					<time>18:40</time><span class="ac-who" title="Tomasz Wiśniewski">T</span>
+					<span><b>Tomasz</b> looked at the value of <span class="mono">SMTP_PASSWORD</span> on <b>portal-web</b></span>
+					<span class="tag warn">Secret seen</span>
+				</a>
+				<a class="ac-row" href="#" aria-selected="false">
+					<time>16:20</time><span class="ac-who" title="An access token"><svg class="icon"><use href="#i-key-round"/></svg></span>
+					<span><b>The token "ci-deploy"</b> tried to delete <b>orders-db</b>. booking-api uses it.</span>
+					<span class="tag err">Refused</span>
+				</a>
+				<a class="ac-row" href="#" aria-selected="false">
+					<time>14:05</time><span class="ac-who" title="Kingsley">K</span>
+					<span><b>Kingsley</b> signed in on a device not seen before, in Lagos</span>
+					<span class="tag">Sign-in</span>
+				</a>
+				<a class="ac-row" href="#" aria-selected="false">
+					<time>09:08</time><span class="ac-who" title="GitHub"><svg class="icon"><use href="#i-git-branch"/></svg></span>
+					<span><b>Adaeze's push</b> deployed <b>booking-api</b>: Cache availability lookups</span>
+					<span></span>
+				</a>
+				<a class="ac-row" href="#" aria-selected="false">
+					<time>04:00</time><span class="ac-who" title="Stackstead itself"><svg class="icon"><use href="#i-circle"/></svg></span>
+					<span><b>Stackstead</b> tried to update <b>analytics</b> to 2.1.5. It failed its check, and 2.1.4 kept running.</span>
+					<span class="tag err">Failed</span>
+				</a>
+				<a class="ac-row" href="#" aria-selected="false">
+					<time>02:00</time><span class="ac-who" title="Stackstead itself"><svg class="icon"><use href="#i-circle"/></svg></span>
+					<span><b>Stackstead</b> ran the nightly backups: 11 worked, 1 failed. And 21 more routine entries.</span>
+					<span class="tag">22 folded</span>
+				</a>
+				<div class="ac-day" style="border-top:1px solid var(--line)">Yesterday, Monday 9 November</div>
+				<a class="ac-row" href="#" aria-selected="false">
+					<time>17:40</time><span class="ac-who" title="GitHub"><svg class="icon"><use href="#i-git-branch"/></svg></span>
+					<span><b>Tomasz's pull request 142</b> made the preview <b>pr-142</b> of portal-web</span>
+					<span></span>
+				</a>
+				<a class="ac-row" href="#" aria-selected="false">
+					<time>16:31</time><span class="ac-who" title="Kingsley">K</span>
+					<span><b>Kingsley</b> added the domain <span class="mono">booking.harbourpine.example</span> to <b>booking-api</b></span>
+					<span></span>
+				</a>
+				<a class="ac-row" href="#" aria-selected="false">
+					<time>11:05</time><span class="ac-who" title="The assistant"><svg class="icon"><use href="#i-sparkles"/></svg></span>
+					<span><b>The assistant</b> restarted <b>automations</b> after its health check failed 3 times, as its rules allow</span>
+					<span class="tag">Fixed by itself</span>
+				</a>
+				<div class="key-line">
+					<span>Kept for 1 year. Nobody can change or remove an entry, owners included.</span>
+					<span>A secret being looked at is kept the full year, whatever the setting.</span>
+				</div>
+			</section>
+
+			<section class="panel" aria-labelledby="one">
+				<div class="panel-head">
+					<h2 class="panel-title" id="one">Adaeze changed 2 variables on booking-api</h2>
+				</div>
+				<dl class="ac-diff">
+					<div><dt class="mono">LOG_LEVEL</dt><dd class="mono was">info</dd><svg class="icon"><use href="#i-arrow-right"/></svg><dd class="mono">debug</dd></div>
+					<div><dt class="mono">SMS_API_KEY</dt><dd class="muted">Not set</dd><svg class="icon"><use href="#i-arrow-right"/></svg><dd>Set <span class="muted">(a secret: its value is never kept here)</span></dd></div>
+				</dl>
+				<div class="fields" style="border-top:1px solid var(--line)">
+					<div class="found">
+						<ul>
+							<li><svg class="icon"><use href="#i-info"/></svg><span>Not live yet. Both wait with 1 other change for the next deploy of booking-api. <a href="staged.html">Review them</a></span></li>
+						</ul>
+					</div>
+				</div>
+				<div class="sub">
+					<div class="sub-head"><h3>Who, and from where</h3></div>
+					<dl class="kv">
+						<div><dt>Who</dt><dd>Adaeze Nwosu, an admin</dd></div>
+						<div><dt>Through</dt><dd>The dashboard</dd></div>
+						<div><dt>When</dt><dd class="num">Today 21:44:12</dd></div>
+						<div><dt>Device</dt><dd>Chrome on a Mac, signed in at 20:55</dd></div>
+						<div><dt>From</dt><dd>86.12.44.9, London <span class="muted" style="font-weight:400">· as usual</span></dd></div>
+					</dl>
+				</div>
+				<div class="al-acts" style="border-top:1px solid var(--line)">
+					<button class="btn"><svg class="icon"><use href="#i-undo-2"/></svg>Undo this</button>
+					<a class="btn btn-ghost" href="service-variables.html">Open the variables</a>
+					<button class="btn btn-ghost" style="margin-left:auto;color:var(--err-ink)">This was not me</button>
+				</div>
+				<div class="key-line">
+					<span>Undo puts both back as they were. It is possible because nothing has changed them since.</span>
+					<span>"This was not me" signs that device out, and tells the owners.</span>
+				</div>
+			</section>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'activity',
+	crumbs: ['Activity'],
+}
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>
