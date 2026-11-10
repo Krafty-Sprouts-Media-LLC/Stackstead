@@ -12,6 +12,33 @@ The new Stackstead UI/UX: one design that every area of the platform builds on. 
 
 Pictures of each attempt are in `shots/`, taken at 1440 wide. `compare-v1.html` shows demo v4's service page beside attempt 1.
 
+## What the eleven references do for navigation
+
+All eleven were opened and compared on 2026-11-10, after attempt 1 was drawn. The screenshots are in `fable/references/`.
+
+| Product | Where the menu is | What is in it | When you open one service |
+|---|---|---|---|
+| openship | Left sidebar | Home, Projects, Deployments, Settings, Servers, Monitoring, Domains. One strong New Project button and the account at the bottom. | Not in the screenshots. |
+| Dokploy | Left sidebar | 8 links (Home, Projects, Overview, Monitoring, Schedules, Traefik File System, Docker, Requests), then about 15 more under Settings. | A row of 10 tabs that scrolls sideways. |
+| Coolify | Left sidebar | Dashboard, Projects, Monitoring, Terminal; Servers, Integrations, Shared Variables; Team, Notifications, Keys & Tokens, Tags, Settings. Search at the top. | Not in the screenshots. |
+| Peon | Left sidebar | Dashboard, Chat, Projects; Servers, Storages, MCP & SSH Keys, Git Sources, Notifications, Settings. | The sidebar becomes the service's own 11 sections, with the project's links under them. No tabs. |
+| HivePaaS | Left sidebar | Home, Projects, Integrations, Settings, Cluster, System, Operations, User Management, Your Account. Most open a sub-menu. | Not checked. |
+| temps | Left rail of about 15 icons, no words | Not readable from the picture. | Not in the screenshots. |
+| devpush | Across the top | Overview, Projects, Servers, Settings. | Not checked. |
+| ZaneOps | Top bar only | No menu: a logo, Create project, search and the account. | Not in the screenshots. |
+| Stormkit | Across the top | Per app: Environments, Activity Feed, Settings, then a second row of 7 tabs. | The same two rows. |
+| seelf | Across the top | Applications, Targets, Registries, Jobs. | Not in the screenshots. |
+| Zeabur | No sidebar on the service page | Not seen. | A row of 8 tabs. |
+
+What this shows:
+
+- **Every product with Stackstead's range uses a left sidebar** (openship, Dokploy, Coolify, Peon, HivePaaS). The ones with a menu across the top have four words in it.
+- **None has a Databases menu.** A database is always made inside a project, like any other service.
+- **Positions repeat:** the workspace switcher at the top left, the account at the bottom of the sidebar, a bell at the top right, one strong New button, daily links first and admin links last.
+- **Where they are weak:** Dokploy mixes 20 or more links with settings; HivePaaS hides most things in sub-menus; temps has icons with no words; three of them put a service's sections in a tab row that overflows. Only Peon avoids the tab row.
+
+Attempt 1 put the areas across the top. That goes against the first point, and its Databases link against the second. Both are open questions for the next attempt.
+
 ## The frame attempt 1 proposes
 
 These are the rules every later screen would follow.
