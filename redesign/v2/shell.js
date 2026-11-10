@@ -125,10 +125,15 @@
 	}
 
 	function bar() {
+		// The workspace is named once, in the sidebar, so the path starts below it.
+		// Inside a thing each step can switch to its neighbours; a top-level page is just its name.
 		const crumbs = (P.crumbs || [])
 			.map((c, i, all) => {
 				const last = i === all.length - 1
-				return `<button class="crumb ${last ? 'here' : ''}">${c}${icon('chevrons-up-down')}</button>${last ? '' : '<span class="sep">/</span>'}`
+				const step = P.thing
+					? `<button class="crumb ${last ? 'here' : ''}">${c}${icon('chevrons-up-down')}</button>`
+					: `<span class="crumb ${last ? 'here' : ''}">${c}</span>`
+				return step + (last ? '' : '<span class="sep">/</span>')
 			})
 			.join('')
 		return `
