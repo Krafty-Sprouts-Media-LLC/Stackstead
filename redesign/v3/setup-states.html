@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>When the way in, a deploy, a message or a delete goes wrong · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page's own layout: four lists side by side. */
+.sheet {
+	max-width: 1640px;
+	margin: 0 auto;
+	padding: 28px 32px 56px;
+}
+.sheet-head {
+	display: flex;
+	align-items: flex-end;
+	gap: 16px;
+	margin-bottom: 28px;
+}
+.sheet-head p {
+	max-width: 86ch;
+	margin-top: 4px;
+	color: var(--ink-2);
+}
+.flow {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 24px;
+	align-items: start;
+}
+.specimen > h2 {
+	font-size: 14px;
+	font-weight: 600;
+}
+.specimen > p {
+	min-height: 78px;
+	margin: 3px 0 12px;
+	color: var(--ink-2);
+	font-size: 13px;
+}
+.specimen .checks {
+	background: var(--surface);
+}
+.specimen .check {
+	flex-direction: column;
+	gap: 3px;
+	padding: 12px 14px;
+}
+.specimen .check .state {
+	width: auto;
+	font-weight: 600;
+}
+.specimen .check p {
+	font-size: 13.5px;
+}
+.specimen .check .link {
+	margin-top: 3px;
+}
+</style>
+</head>
+<body>
+
+<main class="sheet">
+	<div class="sheet-head">
+		<div>
+			<h1>When the way in, a deploy, a message or a delete goes wrong</h1>
+			<p>What a service's Networking, Deploy behaviour, Notifications and Danger zone say when something is wrong or about to be. Each case says what happened, what is safe, and one way forward. Most of these moments are silent in the references: a port form with no warning, a command whose failure is not explained, a delete that cannot be taken back.</p>
+		</div>
+		<button class="btn" id="theme" style="margin-left:auto">Switch light and dark</button>
+	</div>
+
+	<div class="flow">
+		<section class="specimen">
+			<h2>Networking</h2>
+			<p>Coolify compares a variable with a field. Zeabur warns before a database is opened: "Anyone on the internet can connect to it." Nobody looks at what the running service listens on.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state err">Nothing is listening on port 8080</span>
+					<p>The setting says 8080. Inside the running service something listens on 3000, so visitors get "Bad gateway".</p>
+					<a class="link" href="#">Use 3000<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state err">It listens only to itself</span>
+					<p>It listens on <span class="mono">127.0.0.1:8080</span>, which nothing outside it can reach. Start it listening on <span class="mono">0.0.0.0</span>.</p>
+					<a class="link" href="#">Show me how for Laravel<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">You are about to open a database to the internet</span>
+					<p>Anyone can then try to sign in to orders-db, and its password is all that protects the bookings. Services in production already reach it at <span class="mono">orders-db:5432</span> without this.</p>
+					<a class="link" href="#">Open it for my address only<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state err">Port 2525 is taken on edge-01</span>
+					<p>mail-relay in Corner Bakery holds it. 2526 is free.</p>
+					<a class="link" href="#">Use 2526<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state run">The limit is being applied</span>
+					<p>The list of 2 addresses for port 2525 is saved and is being set on edge-01. Until this says "In force", the port is open to everyone.</p>
+				</div>
+				<div class="check">
+					<span class="state err">It cannot reach orders-db</span>
+					<p><span class="mono">orders-db:5432</span> refused 3 connections in the last minute. orders-db is restarting.</p>
+					<a class="link" href="#">See orders-db<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">Nothing can reach it, and that is fine</span>
+					<p>report-builder has no address and no open port. A service that only does work needs neither, and it can still reach the others.</p>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>Deploy behaviour</h2>
+			<p>Peon runs a pre-deploy command and ignores its failure without saying so. Coolify and ZaneOps drop the no-downtime swap silently. A hold exists only in Dokku's and Kamal's terminals.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state err">The release step failed</span>
+					<p><span class="mono">php artisan migrate --force</span> stopped after 4 seconds: "column loyalty_points already exists". The deploy stopped and visitors saw nothing. If the migration got halfway, the snapshot of orders-db from 11:01 is the way back.</p>
+					<a class="link" href="deployment.html?state=failed">See the line<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state run">Held</span>
+					<p>Kingsley is holding deploys until tomorrow 09:00: "Bookings open tonight." Your push is built and waits.</p>
+					<a class="link" href="service-deploy-behaviour.html?hold=on">Ask to end the hold<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">Replaced by a newer push</span>
+					<p>"Fix a typo" was still building when "Add SMS booking reminders" arrived, so it was stopped. Its changes are in the newer one.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">It went back by itself</span>
+					<p>"Add loyalty points" went live at 11:02 and failed its health check 3 minutes later. "Update payment library" is running again. Code and settings went back; data did not.</p>
+					<a class="link" href="#">See what failed<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">Each deploy now means a few seconds offline</span>
+					<p>Port 2525 is open to the internet, and two copies cannot hold one port. So the old copy stops before the new one starts.</p>
+					<a class="link" href="service-networking.html?port=open">See the port<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state err">The deploy address was refused</span>
+					<p>It was called 12 times in an hour with a wrong secret, from 198.51.100.7. Nothing was deployed.</p>
+					<a class="link" href="#">Make a new address<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">Waiting for GitHub's checks</span>
+					<p>The push is built. It goes on when "tests" passes, and stops if it fails. Waiting 4 minutes so far.</p>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>Notifications</h2>
+			<p>Zeabur marks a channel "Rejected" with the fix. Openship keeps a delivery history and never tells you about a stop you made. Elsewhere a message that did not arrive leaves no trace.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state err">Telegram refuses messages</span>
+					<p>Since Thursday 11:02: the bot is no longer in the group "Harbour &amp; Pine ops". 3 messages about booking-api went to email only.</p>
+					<a class="link" href="#">Fix the channel<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">Nobody is told</span>
+					<p>An outage of this service would go nowhere: the workspace has no channel yet, and email is not set up.</p>
+					<a class="link" href="#">Add a channel<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">Quiet until 23:41</span>
+					<p>Adaeze: "moving the database tonight". 2 messages are waiting. Outages still come through.</p>
+					<a class="link" href="#">End it now<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">Not sent, on purpose</span>
+					<p>Adaeze stopped booking-api at 21:50, so "It is down" was not sent.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Held back</span>
+					<p>This would be the third message about the same slow responses. You get the first, one reminder after an hour, and one when it is over.</p>
+				</div>
+				<div class="check">
+					<span class="state ok">It is back</span>
+					<p>The slow responses ended at 22:58, after 1 hour 37 minutes. Sent to Telegram, where the problem went.</p>
+				</div>
+				<div class="check">
+					<span class="state ok">Test sent</span>
+					<p>To Telegram and to Kingsley's email at 22:41. It should arrive within a minute. If it does not, the channel says why.</p>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>Danger zone</h2>
+			<p>ZaneOps refuses a delete that would break a shared volume. Coolify and Peon say what a delete means when the server is unreachable. devpush keeps volumes for 7 days. Nobody can bring a service back.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state err">It cannot be deleted yet</span>
+					<p>booking-api uses orders-db, through <span class="mono">DATABASE_URL</span>. Deleting orders-db would stop every booking. Remove that link first, or delete both together.</p>
+					<a class="link" href="#">See what uses it<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">Protected</span>
+					<p>Kingsley protected booking-api from deletion on 3 November. An owner can turn that off.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">The server cannot be reached</span>
+					<p>edge-01 has not answered for 45 minutes. Deleting now removes booking-api from Stackstead only. Its copies and files stay on the server and are cleaned up when it answers again.</p>
+					<a class="link" href="server.html">See the server<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">Deleted, kept for 7 days</span>
+					<p>Tomasz deleted booking-api today at 16:20. Its settings, variables, storage and versions are kept until 17 November. Its addresses have stopped answering.</p>
+					<a class="link" href="#">Bring it back<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state ok">Brought back</span>
+					<p>booking-api is back as it was at 16:20, and stopped. Its addresses answer again once it runs.</p>
+					<a class="link" href="#">Start it<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">Gone for good</span>
+					<p>old-reports was deleted on 3 November and its 7 days ended today. Its nightly backups are kept until 3 December.</p>
+					<a class="link" href="restore.html">Restore from a backup<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state run">Being moved</span>
+					<p>Copying 1.2 GB to main-01: 61%, about 2 minutes left. booking-api is stopped until it finishes. If the copy fails, it starts again on edge-01.</p>
+				</div>
+				<div class="check">
+					<span class="state err">That name is taken</span>
+					<p>production already has a service called bookings. A name is an address here, so it must be the only one in its environment.</p>
+				</div>
+			</div>
+		</section>
+	</div>
+</main>
+
+<script>window.PAGE = { manual: true }</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+<script>
+document.getElementById('theme').addEventListener('click', () => {
+	const root = document.documentElement
+	if (root.dataset.theme === 'dark') delete root.dataset.theme
+	else root.dataset.theme = 'dark'
+})
+document.documentElement.dataset.h = document.documentElement.scrollHeight
+</script>
+</body>
+</html>

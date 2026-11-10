@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>booking-api deploy behaviour · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" title="App"><svg class="icon"><use href="#i-code-xml"/></svg></span>
+		<div>
+			<div class="title-line">
+				<h1>booking-api</h1>
+				<span class="chip">production</span>
+				<span class="state warn pill">Degraded</span>
+			</div>
+			<p class="verdict" data-when="free">A push to main deploys it with no downtime. If a deploy fails, the version before keeps running.</p>
+			<p class="verdict" data-when="held">Deploys are held until tomorrow 09:00. A push to main is built and waits; nothing goes live.</p>
+		</div>
+		<div class="title-actions">
+			<a class="btn" href="#"><svg class="icon"><use href="#i-arrow-up-right"/></svg>Open</a>
+			<span class="split">
+				<a class="btn btn-primary" href="deploy.html"><svg class="icon"><use href="#i-rocket"/></svg>Deploy</a>
+				<button class="btn btn-primary" aria-label="More ways to deploy"><svg class="icon"><use href="#i-chevron-down"/></svg></button>
+			</span>
+		</div>
+	</div>
+
+	<div class="stack">
+		<section class="panel" aria-labelledby="attention" data-when="held">
+			<div class="panel-head">
+				<h2 class="panel-title" id="attention">Deploys are held</h2>
+			</div>
+			<article class="issue">
+				<span class="issue-mark"><svg class="icon"><use href="#i-lock"/></svg></span>
+				<div>
+					<h3>Held by Kingsley until tomorrow 09:00</h3>
+					<p>"Black Friday bookings open tonight. Nothing new goes live until the morning." 1 push is built and waiting: Fix a typo in the reminder text. It goes live by itself when the hold ends, unless you say otherwise.</p>
+				</div>
+				<div class="issue-side">
+					<span class="issue-meta">Since today 18:00</span>
+					<div class="issue-actions">
+						<button class="btn btn-primary">End the hold</button>
+						<button class="btn">Deploy this one anyway</button>
+					</div>
+				</div>
+			</article>
+		</section>
+
+		<div class="cols" style="grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);align-items:start">
+			<section class="panel" aria-labelledby="story">
+				<div class="panel-head">
+					<h2 class="panel-title" id="story">What happens on a deploy</h2>
+					<span class="panel-note">In order. All three parts deploy together.</span>
+				</div>
+				<div class="story">
+					<div class="story-step">
+						<h3>Something starts it</h3>
+						<div class="checks">
+							<div class="check">
+								<span class="state ok">A push to main</span>
+								<p>Deploys by itself, once GitHub's checks pass. Pushes that only touch <span class="mono">docs/</span> are skipped.</p>
+								<a class="link" href="service-source.html">Source &amp; build</a>
+							</div>
+							<div class="check">
+								<span class="state ok">The Deploy button</span>
+								<p>Anyone with the Developer role. The assistant asks first.</p>
+							</div>
+							<div class="check">
+								<span class="state idle">A new image</span>
+								<p>Not watched. This service is built from its repository.</p>
+							</div>
+						</div>
+					</div>
+
+					<div class="story-step">
+						<h3>A newer push replaces an older one</h3>
+						<p>If a second push arrives while the first is still building, the first is stopped and only the newest goes on. One that has started taking over always finishes. Deploys you start by hand, and going back, are never replaced.</p>
+					</div>
+
+					<div class="story-step">
+						<h3>The release step runs, once</h3>
+						<p>In a fresh copy of the new version, while the old version keeps serving. So the command must still work with the old code running. If it fails, the deploy stops and nothing changes for visitors.</p>
+						<div class="field">
+							<span class="label">Command</span>
+							<div class="input"><span class="mono">php artisan migrate --force</span><span class="tail">Found in the code</span></div>
+						</div>
+						<div class="switch-line">
+							<button class="switch" role="switch" aria-checked="true" aria-label="Snapshot of orders-db first"></button>
+							<span class="two"><b>Take a snapshot of orders-db first</b><span>A migration that breaks data then has its way back. The last one took 6 seconds.</span></span>
+						</div>
+					</div>
+
+					<div class="story-step">
+						<h3>The new version takes over</h3>
+						<div class="choices compact" id="swap" role="radiogroup" aria-label="How the new version takes over">
+							<button class="choice" role="radio" aria-checked="true">
+								<span class="choice-text"><b>Start the new one beside the old</b><span>Visitors move over only after the <a href="service-health.html">health check</a> passes. Nothing is offline.</span></span>
+								<span class="radio"></span>
+							</button>
+							<button class="choice" role="radio" aria-checked="false">
+								<span class="choice-text"><b>Stop the old one first</b><span>For an app that must never run twice. A few seconds offline on each deploy.</span></span>
+								<span class="radio"></span>
+							</button>
+						</div>
+						<p style="margin-top:10px">Two settings would force the second way: a port opened to the internet, and "one copy at a time". Neither is set here. The scheduler is always swapped stop-first, so a timed task never starts twice.</p>
+					</div>
+
+					<div class="story-step">
+						<h3>The old version finishes and stops</h3>
+						<p>The web part gets 30 seconds to finish open requests. The queue worker gets 2 minutes to finish the job it is on. <a class="link" href="service-workers.html" style="display:inline-flex">Workers &amp; scheduled jobs<svg class="icon"><use href="#i-arrow-right"/></svg></a></p>
+					</div>
+
+					<div class="story-step">
+						<h3>If it turns bad after going live</h3>
+						<div class="choices compact" id="after" role="radiogroup" aria-label="If it turns unhealthy after going live">
+							<button class="choice" role="radio" aria-checked="true">
+								<span class="choice-text"><b>Tell me</b><span>You get an alert with "Go back" in it. Nothing changes by itself.</span></span>
+								<span class="radio"></span>
+							</button>
+							<button class="choice" role="radio" aria-checked="false">
+								<span class="choice-text"><b>Go back by itself, and tell me</b><span>If the health check fails within 10 minutes of going live, the version before takes over again. Code and settings go back. Data does not.</span></span>
+								<span class="radio"></span>
+							</button>
+						</div>
+					</div>
+
+					<div class="story-step">
+						<h3>The version before is kept</h3>
+						<p>Ready to start again for 24 hours, so going back takes seconds. The last 5 versions are kept after that and take about a minute. <a class="link" href="rollback.html" style="display:inline-flex">Go back to an earlier version<svg class="icon"><use href="#i-arrow-right"/></svg></a></p>
+					</div>
+				</div>
+			</section>
+
+			<div class="stack">
+				<section class="panel" aria-labelledby="proof">
+					<div class="panel-head">
+						<h2 class="panel-title" id="proof">How that has gone</h2>
+						<span class="panel-note">Last 30 days</span>
+					</div>
+					<dl class="kv">
+						<div><dt>Deploys</dt><dd class="num">14</dd></div>
+						<div><dt>Stopped before going live</dt><dd class="num">1, last Thursday</dd></div>
+						<div><dt>Offline because of a deploy</dt><dd class="num">0 seconds</dd></div>
+						<div><dt>Usual time, push to live</dt><dd class="num">3 min 40 s</dd></div>
+						<div><dt>Jobs cut off when stopping</dt><dd class="num">1, today 09:10</dd></div>
+					</dl>
+					<a class="panel-foot" href="service-deployments.html">All deployments<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</section>
+
+				<section class="panel" aria-labelledby="hold" data-when="free">
+					<div class="panel-head">
+						<h2 class="panel-title" id="hold">Hold deploys</h2>
+						<button class="hint" title="While held, pushes are still built and wait. The Deploy button says who is holding and why. An owner or admin can end it."><svg class="icon"><use href="#i-info"/></svg></button>
+					</div>
+					<div class="fields">
+						<p class="help" style="color:var(--ink-2);font-size:13.5px">Nothing is held. Use this before a busy day: pushes are built and wait, and nothing goes live until you say.</p>
+						<div class="field">
+							<span class="label">Until</span>
+							<div class="seg" style="align-self:flex-start" aria-label="Hold until">
+								<button aria-pressed="false">1 hour</button>
+								<button aria-pressed="true">Tomorrow 09:00</button>
+								<button aria-pressed="false">I say so</button>
+							</div>
+						</div>
+						<div class="field">
+							<span class="label">Why <small>shown to anyone who tries to deploy</small></span>
+							<div class="input"><span class="muted">For example: bookings open tonight</span></div>
+						</div>
+						<button class="btn" style="align-self:flex-start"><svg class="icon"><use href="#i-lock"/></svg>Hold deploys</button>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="hook">
+					<div class="panel-head">
+						<h2 class="panel-title" id="hook">Deploy address</h2>
+						<button class="hint" title="A secret web address. Calling it starts a deploy of the newest commit on main, the same as the Deploy button. For tools outside GitHub."><svg class="icon"><use href="#i-info"/></svg></button>
+					</div>
+					<div class="fields">
+						<div class="codebox">panel.harbourpine.example<br>/hooks/deploy/<span class="dim">••••••k3Qd</span><button class="btn btn-sm"><svg class="icon"><use href="#i-copy"/></svg>Copy</button></div>
+						<div class="found">
+							<ul>
+								<li class="warn"><svg class="icon"><use href="#i-triangle-alert"/></svg><span><b>Never used.</b> Tomasz made it on 2 October. An address nobody uses is a way in that nobody watches.</span></li>
+							</ul>
+						</div>
+						<div style="display:flex;gap:8px">
+							<button class="btn btn-sm">Remove it</button>
+							<button class="btn btn-sm btn-ghost">Make a new one</button>
+						</div>
+					</div>
+				</section>
+			</div>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere. <a href="?hold=on">With deploys held</a> · <a href="service-deploy-behaviour.html">Without</a></p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'projects',
+	thing: 'service',
+	section: 'deploy',
+	crumbs: ['Customer Portal', 'production', 'booking-api'],
+}
+// The demo's two states: deploys run freely (the usual), or held with a reason.
+const held = new URLSearchParams(location.search).get('hold') === 'on'
+document.querySelectorAll('[data-when]').forEach((el) => {
+	if ((el.dataset.when === 'held') !== held) el.remove()
+})
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>

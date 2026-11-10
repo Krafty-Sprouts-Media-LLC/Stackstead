@@ -3590,6 +3590,290 @@ h1 {
 	text-align: center;
 }
 
+/* ---------- Who can reach a service: one line per way in ---------- */
+
+.reach {
+	display: flex;
+	flex-direction: column;
+}
+
+.reach-row {
+	display: grid;
+	grid-template-columns: 22px minmax(0, 1fr) auto;
+	gap: 0 14px;
+	align-items: center;
+	padding: 13px 20px;
+}
+
+.reach-row + .reach-row {
+	border-top: 1px solid var(--line);
+}
+
+.reach-row > .icon {
+	width: 18px;
+	height: 18px;
+	color: var(--ink-3);
+}
+
+.reach-row b {
+	display: block;
+	font-weight: 600;
+}
+
+.reach-row p {
+	color: var(--ink-2);
+	font-size: 13.5px;
+}
+
+.reach-row .state {
+	justify-self: end;
+	font-size: 13px;
+}
+
+.copy-line {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 1px 4px 1px 7px;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	background: var(--bg);
+	color: var(--ink);
+	font-family: var(--mono);
+	font-size: 12.5px;
+	vertical-align: baseline;
+}
+
+.copy-line .icon {
+	width: 13px;
+	height: 13px;
+	color: var(--ink-3);
+}
+
+/* ---------- A deploy told in order: numbered steps, one sentence each ---------- */
+
+.story {
+	counter-reset: story;
+}
+
+.story-step {
+	display: grid;
+	grid-template-columns: 24px minmax(0, 1fr);
+	gap: 0 14px;
+	padding: 15px 20px 17px;
+}
+
+.story-step + .story-step {
+	border-top: 1px solid var(--line);
+}
+
+.story-step::before {
+	counter-increment: story;
+	content: counter(story);
+	display: grid;
+	place-items: center;
+	grid-row: 1 / span 6;
+	align-self: start;
+	width: 24px;
+	height: 24px;
+	border: 1px solid var(--line-strong);
+	border-radius: 50%;
+	color: var(--ink-2);
+	font-size: 12px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+.story-step > * {
+	grid-column: 2;
+}
+
+.story-step h3 {
+	font-size: 14px;
+	font-weight: 600;
+	line-height: 24px;
+}
+
+.story-step > p {
+	max-width: 74ch;
+	color: var(--ink-2);
+	font-size: 13.5px;
+}
+
+.story-step > .checks,
+.story-step > .choices,
+.story-step > .field,
+.story-step > .field-row,
+.story-step > .switch-line {
+	margin-top: 11px;
+}
+
+.story-step .check .state {
+	width: 132px;
+}
+
+/* ---------- An action with its consequences, in the danger zone ---------- */
+
+.acts {
+	display: flex;
+	flex-direction: column;
+}
+
+.act {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 2px 20px;
+	align-items: center;
+	padding: 14px 20px;
+}
+
+.act + .act {
+	border-top: 1px solid var(--line);
+}
+
+.act b {
+	font-weight: 600;
+}
+
+.act p {
+	grid-column: 1;
+	max-width: 70ch;
+	color: var(--ink-2);
+	font-size: 13.5px;
+}
+
+.act > .btn,
+.act > .switch {
+	grid-column: 2;
+	grid-row: 1 / span 2;
+}
+
+.outcome {
+	margin: 0;
+	padding: 4px 0 6px;
+	list-style: none;
+}
+
+.outcome li {
+	display: grid;
+	grid-template-columns: 16px minmax(0, 1fr);
+	gap: 10px;
+	padding: 6px 20px;
+	font-size: 13.5px;
+}
+
+.outcome li .icon {
+	width: 15px;
+	height: 15px;
+	margin-top: 3px;
+	color: var(--ink-3);
+}
+
+.outcome li.goes .icon {
+	color: var(--err);
+}
+
+.outcome li.stays .icon {
+	color: var(--ok);
+}
+
+.outcome li.hurts .icon {
+	color: var(--warn);
+}
+
+.outcome li span {
+	color: var(--ink-2);
+}
+
+.outcome li b {
+	color: var(--ink);
+	font-weight: 600;
+}
+
+/* ---------- What a service tells you about: event, where it goes, what is changed here ---------- */
+
+.nt-head,
+.nt-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 200px 104px;
+	gap: 0 18px;
+	align-items: center;
+	padding: 11px 20px;
+}
+
+.nt-head {
+	padding-top: 9px;
+	padding-bottom: 9px;
+	border-bottom: 1px solid var(--line);
+	color: var(--ink-3);
+	font-size: 12.5px;
+}
+
+.nt-group {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	padding: 8px 20px;
+	border-bottom: 1px solid var(--line);
+	background: var(--bg);
+	font-size: 12.5px;
+	font-weight: 600;
+}
+
+.nt-group small {
+	color: var(--ink-3);
+	font-size: 12.5px;
+	font-weight: 400;
+}
+
+.nt-row {
+	border-bottom: 1px solid var(--line);
+}
+
+.nt-row:last-child {
+	border-bottom: 0;
+}
+
+.nt-row + .key-line {
+	border-top: 0;
+}
+
+.nt-row b {
+	display: block;
+	font-weight: 600;
+}
+
+.nt-row p {
+	color: var(--ink-2);
+	font-size: 13px;
+}
+
+.nt-to {
+	color: var(--ink);
+	font-size: 13.5px;
+}
+
+.nt-to.off {
+	color: var(--ink-3);
+}
+
+.nt-to small {
+	display: block;
+	color: var(--ink-3);
+	font-size: 12.5px;
+}
+
+.nt-here {
+	justify-self: end;
+	color: var(--ink-3);
+	font-size: 13px;
+}
+
+.nt-here.changed {
+	color: var(--run-ink);
+	font-weight: 500;
+}
+
 /* ---------- Footer ---------- */
 
 .foot {
