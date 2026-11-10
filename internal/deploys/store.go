@@ -84,6 +84,9 @@ type Deployment struct {
 	WaitChecks *bool
 	// Delivery is the GitHub webhook delivery that queued it.
 	Delivery string
+	// Label says what the deploy is when its tag does not, for example
+	// "Rebuilt 1e77b03 (not the original image)".
+	Label string
 }
 
 // BuiltImage is an image built from Git for one service of a deployment.
@@ -113,20 +116,20 @@ func Create(ctx context.Context, q db.Querier, d Deployment) (uuid.UUID, error) 
 			return uuid.Nil, err
 		}
 	}
-	_, err := q.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, group_id, service_id, service_ids, trigger, tag, snapshot, started_by, source, commit_sha, image_digests, delivery)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, nullif($12, ''), $13, nullif($14, ''))`,
-		id, d.WorkspaceID, d.EnvironmentID, d.GroupID, d.ServiceID, d.ServiceIDs, d.Trigger, d.Tag, d.Snapshot, d.StartedBy, d.Source, d.CommitSHA, images, d.Delivery)
+	_, err := q.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, group_id, service_id, service_ids, trigger, tag, snapshot, started_by, source, commit_sha, image_digests, delivery, label)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, nullif($12, ''), $13, nullif($14, ''), nullif($15, ''))`,
+		id, d.WorkspaceID, d.EnvironmentID, d.GroupID, d.ServiceID, d.ServiceIDs, d.Trigger, d.Tag, d.Snapshot, d.StartedBy, d.Source, d.CommitSHA, images, d.Delivery, d.Label)
 	return id, err
 }
 
 const depCols = `id, workspace_id, environment_id, group_id, service_id, service_ids, trigger, tag, status, coalesce(failed_step, ''), coalesce(reason, ''),
-	snapshot, log, started_by, created_at, started_at, finished_at, source, coalesce(commit_sha, ''), image_digests, wait_checks, coalesce(delivery, '')`
+	snapshot, log, started_by, created_at, started_at, finished_at, source, coalesce(commit_sha, ''), image_digests, wait_checks, coalesce(delivery, ''), coalesce(label, '')`
 
 func scanDep(r pgx.Row) (Deployment, error) {
 	var d Deployment
 	var images []byte
 	err := r.Scan(&d.ID, &d.WorkspaceID, &d.EnvironmentID, &d.GroupID, &d.ServiceID, &d.ServiceIDs, &d.Trigger, &d.Tag, &d.Status, &d.FailedStep, &d.Reason,
-		&d.Snapshot, &d.Log, &d.StartedBy, &d.CreatedAt, &d.StartedAt, &d.FinishedAt, &d.Source, &d.CommitSHA, &images, &d.WaitChecks, &d.Delivery)
+		&d.Snapshot, &d.Log, &d.StartedBy, &d.CreatedAt, &d.StartedAt, &d.FinishedAt, &d.Source, &d.CommitSHA, &images, &d.WaitChecks, &d.Delivery, &d.Label)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Deployment{}, projects.ErrNotFound
 	}

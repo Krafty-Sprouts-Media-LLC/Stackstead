@@ -11,6 +11,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
@@ -22,6 +23,8 @@ type Error struct {
 	Code    string
 	Message string
 	Detail  string
+	// Fields go in the error's JSON beside code and message.
+	Fields map[string]any
 }
 
 func (e *Error) Error() string { return e.Code + ": " + e.Message }
@@ -50,6 +53,11 @@ func toAPIError(err error) *Error {
 	switch {
 	case errors.As(err, &ae):
 		return ae
+	case errors.As(err, new(*deploys.ImageMissingError)):
+		var me *deploys.ImageMissingError
+		errors.As(err, &me)
+		return &Error{Status: http.StatusConflict, Code: "image_missing", Message: me.Error(),
+			Fields: map[string]any{"choices": me.Choices, "copyFrom": me.CopyFrom}}
 	case errors.As(err, new(*actions.InvalidError)):
 		var ie *actions.InvalidError
 		errors.As(err, &ie)
@@ -104,6 +112,9 @@ func WriteError(w http.ResponseWriter, err error, logf func(string, ...any)) {
 	body := map[string]any{"code": ae.Code, "message": ae.Message}
 	if ae.Detail != "" {
 		body["detail"] = ae.Detail
+	}
+	for k, v := range ae.Fields {
+		body[k] = v
 	}
 	writeJSON(w, ae.Status, map[string]any{"error": body})
 }

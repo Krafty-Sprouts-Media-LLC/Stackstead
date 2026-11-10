@@ -50,6 +50,8 @@ alter table deployments add column wait_checks boolean;
 -- The GitHub delivery that queued a deploy, so a redelivery never queues it again.
 alter table deployments add column delivery text;
 create index deployments_delivery on deployments (delivery) where delivery is not null;
+-- What a deploy is, when its tag does not say: "Rebuilt 1e77b03 (not the original image)".
+alter table deployments add column label text;
 alter table deployments drop constraint deployments_trigger_check;
 alter table deployments add constraint deployments_trigger_check check (trigger in ('dashboard', 'ci', 'registry', 'rollback', 'promote', 'git'));
 
@@ -57,6 +59,7 @@ alter table deployments add constraint deployments_trigger_check check (trigger 
 alter table deployments drop constraint deployments_trigger_check;
 update deployments set trigger = 'dashboard' where trigger = 'git';
 alter table deployments add constraint deployments_trigger_check check (trigger in ('dashboard', 'ci', 'registry', 'rollback', 'promote'));
+alter table deployments drop column label;
 drop index deployments_delivery;
 alter table deployments drop column delivery;
 alter table deployments drop column wait_checks;

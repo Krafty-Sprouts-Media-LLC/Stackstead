@@ -110,6 +110,7 @@ type Request struct {
 	fixed         map[uuid.UUID]ServiceSnapshot // a retry deploys what the attempt before planned
 	retry         bool
 	retryFrom     string // the step the attempt before failed at
+	label         string // what the deploy is when its tag does not say
 }
 
 // Engine runs deploys.
@@ -336,7 +337,7 @@ func (e *Engine) Create(ctx context.Context, q db.Querier, req Request) (uuid.UU
 	}
 	id, err := Create(ctx, q, Deployment{WorkspaceID: req.WorkspaceID, EnvironmentID: envID, GroupID: req.GroupID, ServiceID: req.ServiceID,
 		ServiceIDs: ids, Trigger: req.Trigger, Tag: shown, StartedBy: req.Actor.Label, Source: source, CommitSHA: req.Commit,
-		Images: req.images, Delivery: req.Delivery})
+		Images: req.images, Delivery: req.Delivery, Label: req.label})
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -767,6 +768,13 @@ func (r *deployRun) steps(ctx context.Context) error {
 	var serverName string
 	_ = e.d.Pool.QueryRow(bg, `select name from servers where id = $1`, server).Scan(&serverName)
 	r.log("Deploying %s to %s on %s", names(plans), shown, serverName)
+	if r.req.rollback != nil {
+		for _, p := range plans {
+			if note := crossSources(p.Service, built[p.Service.ID], p.Snapshot, "this rollback runs"); note != "" {
+				r.log("%s", note)
+			}
+		}
+	}
 
 	// 1. Pre-deploy checks. Warnings are logged; anything else stops the deploy.
 	var blocking []string
@@ -1005,11 +1013,16 @@ func (r *deployRun) makeLive(ctx context.Context, tx pgx.Tx, plans []Plan, snaps
 	d := r.d
 	switch {
 	case r.req.rollback != nil:
-		// Going back: the next deploy starts from the rolled-back version too.
-		for id, s := range snaps {
+		// Going back: the next deploy starts from the rolled-back version
+		// too. An image built from Git leaves the registry tag as it is.
+		for _, p := range plans {
+			s := snaps[p.Service.ID]
 			b, _ := json.Marshal(s.Settings)
-			if _, err := tx.Exec(ctx, `update services set settings = $3, tag = $4, live_settings = $3, live_image = $5, live_tag = $4 where workspace_id = $1 and id = $2`,
-				d.WorkspaceID, id, b, s.Tag, s.Image); err != nil {
+			q := `update services set settings = $3, tag = $4, live_settings = $3, live_image = $5, live_tag = $4 where workspace_id = $1 and id = $2`
+			if p.Built {
+				q = `update services set settings = $3, live_settings = $3, live_image = $5, live_tag = $4 where workspace_id = $1 and id = $2`
+			}
+			if _, err := tx.Exec(ctx, q, d.WorkspaceID, p.Service.ID, b, s.Tag, s.Image); err != nil {
 				return err
 			}
 		}
@@ -1050,6 +1063,19 @@ func (r *deployRun) makeLive(ctx context.Context, tx pgx.Tx, plans []Plan, snaps
 		}
 	}
 	return nil
+}
+
+// crossSources says when a rollback runs an image from the other source
+// than the one the service uses now, or "".
+func crossSources(s services.Service, b BuiltImage, snap ServiceSnapshot, runs string) string {
+	isBuilt := b.Commit != "" || strings.HasPrefix(snap.Image, builtPrefix)
+	switch {
+	case isBuilt && s.Source.Active != services.SourceGit:
+		return s.Name + " deploys from its registry now; " + runs + " the image built from GitHub at " + short(b.Commit)
+	case !isBuilt && s.Source.Active == services.SourceGit:
+		return s.Name + " builds from GitHub now; " + runs + " the registry image " + snap.Image + ":" + snap.Tag
+	}
+	return ""
 }
 
 // release is a deploy group's release step and the service it runs as.
@@ -1274,7 +1300,10 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 	reg.Register(actions.Definition{
 		Name: "deploy.rollback", Risk: actions.RiskHigh, MinRole: tenancy.RoleDeveloper,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
-			var in struct{ DeploymentID uuid.UUID }
+			var in struct {
+				DeploymentID uuid.UUID
+				How          string // copy or rebuild, when the image is no longer on the server
+			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
 			}
@@ -1289,14 +1318,74 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 			if err := json.Unmarshal(old.Snapshot, &snaps); err != nil {
 				return actions.Result{}, err
 			}
-			req := Request{WorkspaceID: c.WorkspaceID, GroupID: old.GroupID, ServiceID: old.ServiceID, Trigger: TriggerRollback, Actor: c.Actor, rollback: snaps}
+			if in.How != "" && in.How != "copy" && in.How != "rebuild" {
+				return actions.Result{}, actions.Invalid("Choose how to bring the image back: copy it from another server, or rebuild it from its commit.")
+			}
+			req := Request{WorkspaceID: c.WorkspaceID, GroupID: old.GroupID, ServiceID: old.ServiceID, ServiceIDs: old.ServiceIDs, Trigger: TriggerRollback, Actor: c.Actor, rollback: snaps}
+			svcs, _, _ := targets(ctx, tx, req)
+			summary := "Rolled back " + serviceNames(svcs) + " to " + old.Tag
+
+			// Images built from Git run as they were: the server is asked
+			// whether it still has each one, by its image ID.
+			built := map[uuid.UUID]BuiltImage{}
+			for id, b := range old.Images {
+				if _, ok := snaps[id]; ok && b.Digest != "" {
+					b.CheckRunID = 0
+					built[id] = b
+				}
+			}
+			if len(built) > 0 {
+				var server uuid.UUID
+				var serverName string
+				if err := tx.QueryRow(ctx, `select s.id, s.name from environments e join servers s on s.id = e.server_id where e.id = $1`, old.EnvironmentID).Scan(&server, &serverName); err != nil {
+					return actions.Result{}, err
+				}
+				missing, err := e.missingImages(ctx, server, built)
+				if err != nil {
+					return actions.Result{}, actions.Invalid("The server " + serverName + " is not connected, so it cannot be asked whether it still has the image to roll back to. Check it in Servers.")
+				}
+				if len(missing) > 0 {
+					var names, commits, digests []string
+					for _, s := range svcs {
+						if missing[s.ID] {
+							names = append(names, s.Name)
+							commits = append(commits, short(built[s.ID].Commit))
+							digests = append(digests, built[s.ID].Digest)
+						}
+					}
+					switch in.How {
+					case "":
+						from, err := serversWith(ctx, tx, c.WorkspaceID, server, digests)
+						if err != nil {
+							return actions.Result{}, err
+						}
+						return actions.Result{}, &ImageMissingError{Service: strings.Join(names, ", "), Commit: strings.Join(slices.Compact(commits), ", "),
+							Server: serverName, Choices: []string{"copy", "rebuild"}, CopyFrom: from}
+					case "copy":
+						return actions.Result{}, actions.Invalid("Copying an image from another server is not available on this control server yet. Rebuild it from its commit instead.")
+					case "rebuild":
+						for id := range missing {
+							b := built[id]
+							b.Image, b.Digest = "", ""
+							built[id] = b
+						}
+						shown := strings.Join(slices.Compact(commits), ", ")
+						req.label = "Rebuilt " + shown + " (not the original image)"
+						summary += ", rebuilt from " + shown + ", not the original image"
+					}
+				}
+				req.images, req.Commit = built, old.CommitSHA
+			}
 			id, err := e.Create(ctx, tx, req)
 			if err != nil {
 				return actions.Result{}, err
 			}
-			svcs, _, _ := targets(ctx, tx, req)
-			summary := fmt.Sprintf("Rolled back %s to %s (deployment of %s). Database changes were not undone, and variables keep their current values.",
-				serviceNames(svcs), old.Tag, old.CreatedAt.Format("2 Jan 15:04"))
+			summary += fmt.Sprintf(" (deployment of %s). Database changes were not undone, and variables keep their current values.", old.CreatedAt.Format("2 Jan 15:04"))
+			for _, s := range svcs {
+				if note := crossSources(s, built[s.ID], snaps[s.ID], "this runs"); note != "" {
+					summary += " " + note + "."
+				}
+			}
 			return actions.Result{
 				Output:      map[string]any{"deploymentId": id},
 				Activity:    activityEntry(summary, "deployment", id),
