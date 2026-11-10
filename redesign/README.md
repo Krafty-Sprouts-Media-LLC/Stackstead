@@ -128,6 +128,25 @@ The owner agreed to the proposal ("Yes, draw them", 2026-11-10). Three pieces ar
 - `v2/project.html`: one project. Its sidebar lists the project's five sections and its services. The page opens with what is wrong, then the services with live figures and ticks for acting on several, then how they connect, then activity beside domains, shared variables, storage and previews.
 - `v2/new-service.html`: the New service flow, its steps side by side: say what to run; one thing to pick or type and the rest read for you; a review in plain words with checks; then Create and deploy.
 
+## What the references do for servers
+
+Compared on 2026-11-10 from their screens, before this piece is drawn. A study of their code (how each adds a server and what it lets you do to one) is logged separately when it finishes.
+
+| Product | The list shows | One server's page | Adding one |
+|---|---|---|---|
+| Dokploy | Cards: name, a build or deploy tag, IP, port, user, whether an SSH key is set. Buttons for setup, terminal, security, edit, monitoring, delete. No state and no usage. | Not a page: dialogs behind the card's buttons | SSH details first, then a Setup Server button |
+| Coolify | A table on its dashboard: name, description, CPU and memory meters, reachable or not | Not in the screenshots | Not in the screenshots |
+| Peon | Name, IP, a state pill | Six tabs. Four tiles for CPU, memory and disk. A connection panel in three plain stages (SSH online, setup ready, agent waiting) with a Reconnect button. A settings form. | An SSH key and the server's address |
+| devpush | State, name, IP, when it was last seen. A notice across the top when one is disconnected, with a button to it. | One page with four sections listed beside it: general, host (system, cores, memory, kernel, agent version), metrics for 24 hours with gaps left visible, and a danger section | A name, then an install command to run on the server |
+| HivePaaS | Name, role, size, ready or not | Not checked | Not checked |
+| demo v4 | The control server on its own strip; then a table: purpose, state with its reason, provider and plan, size, three meters, role, IP | A two-line verdict; six facts; eight tabs; three large meters with a sentence each; six charts with a disk forecast and a note where samples are missing; Review clean-up, Terminal, Reboot | A dialog: a join command, or create one at a provider |
+
+What this shows:
+
+- **Demo v4 is ahead of every reference here.** None of them shows state, usage and what runs on a server in one list, and none forecasts a full disk. This piece is mostly v4's content arranged in the new frame.
+- **Ideas worth taking:** Peon's three plain stages for a server that will not connect; devpush's notice when one is disconnected and its host facts; Dokploy's role tag.
+- **Where v4 is heavy:** a row of eight tabs, three large cards before six charts, and a two-line verdict.
+
 ## The frame attempt 2 proposes
 
 1. **A left sidebar holds the platform.** The workspace switcher, search and one strong New button at the top; then Home and Activity; Projects, Deployments and Templates; Servers, Domains and Backups; Alerts, Metrics, Logs and Uptime; Approvals & AI. Settings and the account sit at the bottom. Links carry their state: 1 deploying, 6 alerts, 3 approvals.
