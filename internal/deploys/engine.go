@@ -1537,6 +1537,13 @@ func (e *Engine) BuildImage(ctx context.Context, server, dep uuid.UUID, b proto.
 	after := context.WithoutCancel(ctx)
 	switch {
 	case err != nil && ctx.Err() != nil:
+		// The deploy was cancelled or replaced: the server stops the build
+		// too, so its build slot is free at once.
+		go func() {
+			cctx, cancel := context.WithTimeout(after, time.Minute)
+			defer cancel()
+			_, _ = e.job(cctx, server, proto.Job{ID: uuid.NewString(), Kind: proto.JobCancel, Target: id, Timeout: 30 * time.Second})
+		}()
 		_ = e.steps.Finish(after, dep, key, StepCancelled, "")
 		return "", err
 	case err != nil:

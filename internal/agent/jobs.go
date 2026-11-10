@@ -98,6 +98,9 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 			return res
 		}
 		res.Digest = id
+	case proto.JobCancel:
+		// Nothing to stop is not a failure: the job already ended.
+		r.cancelJob(j.Target)
 	case proto.JobSnapshot, proto.JobRestore:
 		cctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()

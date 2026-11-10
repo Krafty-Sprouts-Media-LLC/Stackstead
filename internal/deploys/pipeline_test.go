@@ -393,3 +393,27 @@ func TestPipeline_RetryTwiceAtOnceRunsOnce(t *testing.T) {
 		g.wait(t, ids[0])
 	}
 }
+
+// Cancelling a deploy while it builds tells the server to stop the build,
+// so its build slot is not held for nothing (#175).
+func TestPipeline_CancelStopsTheBuildOnTheServer(t *testing.T) {
+	g := setupGit(t)
+	gate := make(chan struct{})
+	g.h.gate[proto.JobBuild] = gate
+	defer close(gate)
+	ids, _ := g.onPush(t, "d-1", push(commit('a')))
+	eventually(t, "the build to be sent", func() bool { return g.h.count(proto.JobBuild) == 1 })
+	build := g.h.jobsOf(proto.JobBuild)[0]
+	g.must(t, dev, "deploy.cancel", map[string]any{"deploymentId": ids[0]})
+	eventually(t, "a cancel of that build", func() bool {
+		for _, j := range g.h.jobsOf(proto.JobCancel) {
+			if j.Target == build.ID {
+				return true
+			}
+		}
+		return false
+	})
+	if d := g.wait(t, ids[0]); d.Status != deploys.StatusCancelled {
+		t.Fatalf("deployment = %s", d.Status)
+	}
+}

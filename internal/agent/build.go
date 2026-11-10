@@ -427,9 +427,47 @@ func (o *jobOutput) close() {
 // receives it, labelled with the job and its pipeline step.
 func (r *Reconciler) RunJobWith(ctx context.Context, j proto.Job, logs func(proto.JobLog) error) proto.JobResult {
 	if j.Kind == proto.JobBuild {
-		return r.build(ctx, j, logs)
+		// A build can be stopped by a JobCancel naming it.
+		ctx, stop := r.cancellable(ctx, j.ID)
+		defer stop()
+		res := r.build(ctx, j, logs)
+		if !res.OK && errors.Is(context.Cause(ctx), errJobCancelled) {
+			res.Message = "The build was cancelled."
+		}
+		return res
 	}
 	return r.RunJob(ctx, j)
+}
+
+// errJobCancelled is why a job a JobCancel stopped ended.
+var errJobCancelled = errors.New("cancelled")
+
+// cancellable lets a JobCancel stop the job id while it runs.
+func (r *Reconciler) cancellable(ctx context.Context, id string) (context.Context, func()) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	r.mu.Lock()
+	if r.cancels == nil {
+		r.cancels = map[string]context.CancelCauseFunc{}
+	}
+	r.cancels[id] = cancel
+	r.mu.Unlock()
+	return ctx, func() {
+		r.mu.Lock()
+		delete(r.cancels, id)
+		r.mu.Unlock()
+		cancel(nil)
+	}
+}
+
+// cancelJob stops the job id if it still runs; true when it did.
+func (r *Reconciler) cancelJob(id string) bool {
+	r.mu.Lock()
+	cancel := r.cancels[id]
+	r.mu.Unlock()
+	if cancel != nil {
+		cancel(errJobCancelled)
+	}
+	return cancel != nil
 }
 
 // build runs a JobBuild: it waits for a build slot, clones the commit,

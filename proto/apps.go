@@ -283,6 +283,8 @@ type Job struct {
 	// Snapshot and Restore are a database snapshot to take or restore.
 	Snapshot *SnapshotJob `json:"snapshot,omitempty"`
 	Restore  *RestoreJob  `json:"restore,omitempty"`
+	// Target is the job a JobCancel stops.
+	Target string `json:"target,omitempty"`
 }
 
 // JobResult is a step's outcome. Helper -> brain.

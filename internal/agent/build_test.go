@@ -285,3 +285,33 @@ func TestBuild_ImageIsCleanedUpWhenNotKept(t *testing.T) {
 		t.Fatalf("removed %v; the built image no deploy keeps is still there a day later", got)
 	}
 }
+
+// A cancel for a build stops it on the server: the build slot is free
+// again at once, not when the build would have finished (#175).
+func TestBuild_CancelStopsTheBuild(t *testing.T) {
+	srv := newGitServer(t, testToken, map[string]string{"Dockerfile": "FROM busybox:1.37\n"})
+	r, b, _, _ := buildSetup(t)
+	started := make(chan struct{})
+	b.Solve = func(ctx context.Context, _ agent.ImageBuild, _ func(string)) error {
+		close(started)
+		<-ctx.Done() // a long build
+		return ctx.Err()
+	}
+	job := proto.Job{ID: "j1", Kind: proto.JobBuild, Timeout: time.Hour, Build: &proto.BuildJob{
+		RepoURL: srv.URL, Commit: srv.Commits[0], Token: testToken, Dockerfile: "Dockerfile", Context: ".", Tag: "stackstead/a:b", StepKey: "build:s",
+	}}
+	done := make(chan proto.JobResult, 1)
+	go func() { done <- r.RunJobWith(context.Background(), job, (&logSink{}).send) }()
+	<-started
+	if res := r.RunJob(context.Background(), proto.Job{ID: "c1", Kind: proto.JobCancel, Target: "j1", Timeout: time.Minute}); !res.OK {
+		t.Fatalf("cancel: %+v", res)
+	}
+	select {
+	case res := <-done:
+		if res.OK || !strings.Contains(res.Message, "cancelled") {
+			t.Fatalf("the build after a cancel: %+v", res)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the build went on after it was cancelled")
+	}
+}

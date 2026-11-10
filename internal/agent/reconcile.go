@@ -80,15 +80,16 @@ type Reconciler struct {
 
 	mu        sync.Mutex
 	desired   proto.Desired
-	applied   int64                // the desired revision last applied in full (proxy included)
-	appliedCh chan struct{}        // closed, and replaced, each time a revision is applied
-	holds     map[string]hold      // service id -> the deploy that holds it
-	images    map[string]bool      // every image a desired version used
-	made      map[string]time.Time // images built or copied here, and when
-	runs      []proto.JobRun       // scheduled runs not yet reported
-	running   map[string]bool      // scheduled jobs running now
-	checked   map[string]time.Time // scheduled jobs: last time due runs were looked for
-	runsOut   chan struct{}        // a new run is waiting to be reported
+	applied   int64                              // the desired revision last applied in full (proxy included)
+	appliedCh chan struct{}                      // closed, and replaced, each time a revision is applied
+	holds     map[string]hold                    // service id -> the deploy that holds it
+	images    map[string]bool                    // every image a desired version used
+	made      map[string]time.Time               // images built or copied here, and when
+	cancels   map[string]context.CancelCauseFunc // running jobs a JobCancel can stop
+	runs      []proto.JobRun                     // scheduled runs not yet reported
+	running   map[string]bool                    // scheduled jobs running now
+	checked   map[string]time.Time               // scheduled jobs: last time due runs were looked for
+	runsOut   chan struct{}                      // a new run is waiting to be reported
 }
 
 // NewReconciler loads the saved desired state, images and unreported runs.

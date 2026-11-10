@@ -32,6 +32,10 @@ type BuilderState struct {
 // job carries a BuildJob.
 const JobBuild JobKind = "build"
 
+// JobCancel stops the job Target if it is still running on the helper (a
+// build of a deploy that was cancelled or replaced).
+const JobCancel JobKind = "cancel"
+
 // JobSnapshot dumps the PostgreSQL database Service before a release step
 // (Job.Snapshot says for which deployment); JobRestore puts it back as a
 // snapshot was (Job.Restore). The helper runs both in the database's own
