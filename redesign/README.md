@@ -909,6 +909,73 @@ One sample fact changed from demo v4: booking-api answering slowly is "Action ne
 
 Drawn but not built yet: all of it. Nothing of alerts exists in the product today; problems show as banners on their own pages. The design (5.9) covers the three severities, the four fields, baselines and forecasts, three kinds of channel, routing by how bad it is, a test button, snooze, resolving by itself and a history. Beyond the design, these pages add: taking an alert; one alert for one cause; an alert's story with whether each message arrived; what was checked and what could not be; problems that keep coming back; a rule's lower line for being over; how often a rule would have fired; "this rule tells nobody"; a channel proven by a test and paused when it fails; quiet hours; previews kept to the dashboard; email by role; a Telegram setup that finds the chat; the calls to an address with their answers; and the bell.
 
+## What the references do for uptime checks, a status page, and what visitors see
+
+Compared on 2026-11-10, before anything was proposed or drawn. I read Dokploy's and Coolify's code, which have almost nothing here. Two studies read every other reference: temps, Openship, Zeabur, HivePaaS, ZaneOps, Peon, devpush and Stormkit; CapRover's server; Dokku and Kamal; and a pass over the other eleven folders. I checked thirty-six of the studies' quoted lines in the code and all were there. Stackstead's design and demo v4's Uptime page were read again.
+
+### Checking from outside whether an address answers
+
+| Product | Checks from outside | Made for you | Where the check runs | What counts as down | What is shown | A job that runs somewhere else | Planned work |
+|---|---|---|---|---|---|---|---|
+| Dokploy | **None.** "Uptime" means how long a server has been on | | | | | | |
+| Coolify | **None.** "Server unreachable" is the panel failing to reach its server, the view from inside | | | | | | A maintenance page for visitors |
+| temps | **Yes**, the only full one: a GET to a path. "Use / to check the site root, or a path such as /health." No method, expected answer or word on the page | **Yes**, one for each environment, every 60 seconds. With no address: "Nothing to check: nobody can reach this environment yet" | The control server itself, through its own proxy. Nothing is said about that | 5xx or no answer after 3 tries. A 4xx is "Degraded". An alert on the first failure | Uptime %, hourly and daily bars, the usual time to answer, the last error. **Time with no checks is not counted as up**: "No checks for" a stated time, and grey bars | "Check-ins": "fails, starts late or runs too long", with "Start grace", "Maximum runtime", "Failures before alert". It needs a library in the job, not a plain address | None. A check-in can be paused |
+| Openship | No. It asks each server's Docker once a minute | For every service | The control server | **Four rules against false alarms**: a deploy in progress; a stop someone made; "A box we can't reach tells us nothing about the thirty services on it. One alert for the box"; "A fault must be seen twice before it pages" | "Check now refreshes status only; it does not create incidents or send alerts." | | A deploy and a stop are left out |
+| Reguant | A bare one: a GET every 60 seconds, and any answer at all counts as up | For every app | The same server | One failure | A flag | | |
+| Zeabur | Only a part that can be installed; no screen | | | | | | A maintenance page |
+| Kamal, Dokku | Only while deploying | | | | | Dokku's cron has a `maintenance` flag for a task | A page for visitors |
+| windmill | None | | | | | | A banner "for maintenance windows and incidents" |
+| HivePaaS, ZaneOps, Peon, devpush, Stormkit, CapRover and the rest | None found | | | | | | |
+| Stackstead today | Designed, not built: "probes from the control server (plus, optionally, other servers) for every public address". Demo v4 draws a page that says "from several places in the world" and offers regions, which version 1 does not have | Designed: for every public address. Demo v4 adds them by hand | Designed: the control server | The alert rule drawn: no answer for 1 minute | Demo v4: a state, the address, uptime %, 90 daily bars | Designed: "check-ins" by a plain address | Nothing |
+
+### A status page, and what visitors see when something is wrong
+
+| Product | A status page | Incidents written for visitors | A maintenance page | When the app does not answer |
+|---|---|---|---|---|
+| Dokploy | None | | None | The proxy's bare error. A title and a line can be set only in its paid white-labelling |
+| Coolify | None | | **Per service**: "Show a maintenance page with a 503 status on all domains of this resource. The containers keep running" | Per server, "Unknown requests": the default 503, a redirect, or one HTML page of your own "for unknown domains and for stopped, deploying or unhealthy resources" |
+| temps | **Yes, the only one.** The parts you pick, under public names. Only the names you choose are shown, never an address or an error text. 90 daily bars. A secret link that can be changed, or a domain of its own. "Publish right away", or a draft first | Opened by a check or by hand. **"Incidents your monitors open are private until you post a public update."** Investigating, identified, monitoring, resolved. Three levels in plain words. The uptime number comes from the checks, never typed: "N of M checks failed", or "No downtime detected by checks." | None | "Service Unavailable": "This application is temporarily unable to handle requests." |
+| Zeabur | None | | **Per address**, with words ready: "x is under maintenance", "We'll be back soon." And its cost said first: "idle, it uses about N of memory" | **Pages of your own** for 502, 503 and 504: "x isn't responding", "x took too long to respond", "Try again in a few minutes." |
+| Openship | None | | None | **"Application unavailable"**: "This address is configured, but the application behind it is not responding." with three likely reasons. No name of the project or the server on it; the true status code is kept; the app's own error page is never replaced |
+| Kamal | None | | `kamal app maintenance` with a message and a time for open requests to finish | Pages shipped with the app |
+| Dokku | None | | A plugin | "If you are the application owner check the logs for more information." **The page reloads by itself when the app is back** |
+| CapRover | None | | None | "NGINX 502 Error :/": "If you are the developer, check your application's logs." |
+| ZaneOps, Stormkit, flynn | None | | None | A plain 404 or "Service Unavailable" |
+| The rest | None | | | |
+| Stackstead today | Not in the design. In demo v4 it is an app of its own, linked from Uptime | | Drawn in the danger zone as a "back soon" page | Not designed |
+
+What this shows:
+
+- **Checking from outside is rare.** One reference of more than twenty does it properly. Dokploy and Coolify know only what the server tells them, so a broken DNS record or an expired certificate is invisible to them.
+- **Where a check exists, it runs on the machine it is checking, and nobody says so.** If that machine is down, nobody is checking and nobody is told. No reference has a way for the panel's own death to be noticed.
+- **temps is honest about gaps:** time when nothing was checking is shown apart and not counted as up. Nobody else is.
+- **Nobody has planned work as a thing:** a start and an end that silences alerts, stays out of the uptime number and is announced.
+- **A status page exists in one reference.** Its strong idea is the wall between what the team sees and what visitors see. It has no subscribers, no planned work, no durations, and updates can be hidden afterwards. Nobody has an answer to the page going down with the server it reports on.
+- **What a visitor sees when an app is down is an afterthought nearly everywhere.** Openship and Zeabur wrote theirs with care; Dokku's reloads by itself; the rest show the proxy's bare error or a line meant for the developer.
+
+What each reference adds to the proposal:
+
+- **temps:** a check made for every address; "nothing to check" as a state with its fix; unknown time shown apart; a 4xx as "answers, with an error" and not as down; check-ins that tell failed from late from too long; public names and the wall between private and public; the uptime number from checks only, with what the checks saw on each day.
+- **Openship:** the four rules against false alarms; "Check now" that alerts nobody; the wording and the rules of the page a stranger sees.
+- **Zeabur:** maintenance and error pages per address with words ready and editable; saying what a feature costs before it is switched on.
+- **Coolify:** one page of your own for unknown addresses and stopped services; the maintenance page that needs no deploy.
+- **Dokku:** the page that reloads by itself when the app is back.
+- **Kamal:** a message, and time for open requests to finish, when going into maintenance.
+- **windmill:** a banner for planned work inside the product.
+- **Left out on purpose:** checks from several regions, which belong to a hosted service later (the design says so); a library inside a job in place of a plain address; subscribers by email or a feed, which can come after the page exists; a badge.
+
+Three things in the proposal are new to the design, so they are the owner's call: a status page as part of Stackstead, one for each project, served from the control server; planned work, with a start and an end, that silences alerts, stays out of the uptime number and is announced; and a lifeline, in which Stackstead calls an outside address every minute so that its own silence is noticed.
+
+The proposal sent to the owner, seven pages in `v3/`:
+
+1. **Uptime.** One sentence. Every public address as a row made for you: its state, 90 daily bars with "not checked" shown apart, the share of checked time it was up, and its usual time to answer. Where the checks run from, said plainly, and whether anything watches Stackstead itself. Jobs that report in from elsewhere.
+2. **One check.** What it asks and what counts as slow and as down; the last 24 hours; each time it was down, with how long and what was happening then (a deploy, a server); "Check now", which alerts nobody.
+3. **Adding a check, a check-in and the lifeline.** A check for something Stackstead does not run; a plain address for a job elsewhere to call, with "late after" and "too long after"; and the address Stackstead itself calls.
+4. **The status page, as you set it up.** Which parts are shown and under what names; where it is served from and what happens to it if a server is down; incidents, each drafted from the alert behind it and private until you post it; planned work.
+5. **The status page, as visitors see it.** The state now, each part's 90 days, an incident with its updates, planned work, and past incidents with how long each lasted.
+6. **What a visitor sees when an app does not answer.** Not answering, starting for the first time, stopped, back soon, and no app at this address.
+7. **What these say when something is wrong:** nothing to check; not checked for a while; down from one place only; a job that is late, missed or too long; the lifeline silent; an incident the checks did not see; planned work running.
+
 ## The frame attempt 2 proposes
 
 1. **A left sidebar holds the platform.** The workspace switcher, search and one strong New button at the top; then Home and Activity; Projects, Deployments and Templates; Servers, Domains and Backups; Alerts, Metrics, Logs and Uptime; Approvals & AI. Settings and the account sit at the bottom. Links carry their state: 1 deploying, 6 alerts, 3 approvals.
