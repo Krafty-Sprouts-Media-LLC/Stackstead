@@ -152,6 +152,7 @@ export function Banner({ d, steps, list }: { d: Pipeline; steps: Step[]; list: R
 function RestoreSnapshot({ d, databaseId }: { d: Pipeline; databaseId: string }) {
 	const w = useCurrentWorkspace()
 	const [open, setOpen] = useState(false)
+	const [rollback, setRollback] = useState(false)
 	const db = useQuery({
 		queryKey: ['services', w.id, databaseId],
 		queryFn: () => api<{ name: string }>(`/api/v1/workspaces/${w.id}/services/${databaseId}`),
@@ -176,13 +177,21 @@ function RestoreSnapshot({ d, databaseId }: { d: Pipeline; databaseId: string })
 				open={open}
 				onOpenChange={setOpen}
 				title={`Restore ${db.data.name}?`}
-				desc={`The apps linked to it stop while it restores, in one transaction: a restore that fails changes nothing. It goes back to how it was at ${when(snap.takenAt)}, just before this release step. Changes since then are lost.`}
+				desc={
+					<>
+						<span className="block">{`The apps linked to it stop while it restores, in one transaction: a restore that fails changes nothing. It goes back to how it was at ${when(snap.takenAt)}, just before this release step. Changes since then are lost.`}</span>
+						<label className="mt-3 flex items-center gap-2 text-foreground">
+							<input type="checkbox" checked={rollback} onChange={(e) => setRollback(e.target.checked)} />
+							Also roll the app back to the version before this deploy
+						</label>
+					</>
+				}
 				action="Restore"
 				typed={db.data.name}
 				onConfirm={async () => {
 					await api(`/api/v1/workspaces/${w.id}/snapshots/${snap.id}/restore`, {
 						method: 'POST',
-						body: { confirm: db.data?.name, rollbackApp: true },
+						body: { confirm: db.data?.name, rollbackApp: rollback },
 					})
 					toast.success(`Restoring ${db.data?.name}. Activity says when it is done.`)
 				}}

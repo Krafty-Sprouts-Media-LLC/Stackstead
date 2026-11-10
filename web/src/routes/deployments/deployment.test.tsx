@@ -178,4 +178,32 @@ describe('the pipeline screen', () => {
 		renderAt('/w/w1/deployments/d1')
 		await waitFor(() => expect(document.title).toMatch(/^✕ Failed · booking · Stackstead$/))
 	})
+
+	it('restoring the snapshot offers the app rollback, off unless chosen', async () => {
+		const steps = () => [
+			...FAILED_STEPS.slice(0, 3),
+			step('snapshot:db1', 'succeeded', 96, 96, 99),
+			FAILED_STEPS[3],
+		]
+		const calls = api('admin', () => deployment(), steps, {
+			[`GET ${W}/services/db1`]: { body: { id: 'db1', name: 'orders-db' } },
+			[`GET ${W}/databases/db1/snapshots`]: {
+				body: { snapshots: [{ id: 'sn1', deploymentId: 'd1', takenAt: at(98) }] },
+			},
+			[`GET ${W}/deployments/d1/steps/snapshot:db1/log`]: { text: 'Snapshot done' },
+			[`POST ${W}/snapshots/sn1/restore`]: { status: 202, body: { snapshotId: 'sn1' } },
+		})
+		renderAt('/w/w1/deployments/d1')
+		await userEvent.click(await screen.findByRole('button', { name: /^Restore the snapshot of orders-db/ }))
+		const dialog = await screen.findByRole('alertdialog')
+		expect(within(dialog).getByRole('checkbox', { name: /Also roll the app back/ })).not.toBeChecked()
+		await userEvent.type(within(dialog).getByRole('textbox'), 'orders-db')
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Restore' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/restore'))?.body).toEqual({
+				confirm: 'orders-db',
+				rollbackApp: false,
+			}),
+		)
+	})
 })
