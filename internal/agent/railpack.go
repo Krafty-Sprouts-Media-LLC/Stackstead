@@ -26,6 +26,10 @@ import (
 	"time"
 )
 
+// RailpackTools is where the helper keeps Railpack: its own folder, which
+// only root can write to.
+const RailpackTools = "/var/lib/stackstead/tools"
+
 // RailpackVersion is the Railpack release builds use (renovate.json keeps it
 // current, a week after each release).
 const RailpackVersion = "0.43.0"
@@ -81,9 +85,19 @@ func (r *Railpack) Ensure(ctx context.Context, arch string) (string, error) {
 	}
 	dir := filepath.Join(r.Dir, "railpack-v"+RailpackVersion+"-"+arch)
 	bin := filepath.Join(dir, "railpack")
-	if st, err := os.Stat(bin); err == nil && st.Mode().IsRegular() {
-		return bin, nil
+	if err := safeToolDir(r.Dir); err != nil {
+		return "", err
 	}
+	// A program already there is used only when it is the one fetched and
+	// checked here: its own checksum, recorded beside it, still matches.
+	if sum, err := os.ReadFile(bin + ".sha256"); err == nil {
+		if st, err := os.Lstat(bin); err == nil && st.Mode().IsRegular() {
+			if got, err := fileSHA256(bin); err == nil && got == strings.TrimSpace(string(sum)) {
+				return bin, nil
+			}
+		}
+	}
+	_ = os.RemoveAll(dir) // anything else there is not ours: fetch it again
 	sums := r.Sums
 	if sums == nil {
 		sums = railpackSums
@@ -121,7 +135,7 @@ func (r *Railpack) Ensure(ctx context.Context, arch string) (string, error) {
 		if filepath.Base(h.Name) != "railpack" || h.Typeflag != tar.TypeReg {
 			continue
 		}
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return "", err
 		}
 		tmp, err := os.CreateTemp(dir, "railpack-*")
@@ -135,6 +149,13 @@ func (r *Railpack) Ensure(ctx context.Context, arch string) (string, error) {
 		}
 		_ = tmp.Close()
 		if err := os.Chmod(tmp.Name(), 0o755); err != nil {
+			return "", err
+		}
+		sum, err := fileSHA256(tmp.Name())
+		if err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(bin+".sha256", []byte(sum+"\n"), 0o600); err != nil {
 			return "", err
 		}
 		if err := os.Rename(tmp.Name(), bin); err != nil {
@@ -178,11 +199,17 @@ func (c closeAll) Close() error { defer c.cancel(); return c.c.Close() }
 var nothingFound = regexp.MustCompile(`(?i)no provider|could not determine|unable to (detect|generate)|no supported`)
 
 // Prepare has Railpack write the build plan for the app in dir (shown to
-// people as folder) and gives the plan's path, beside dir. args are build
-// arguments, which the app's build may read as variables.
-func (r *Railpack) Prepare(ctx context.Context, bin, dir, folder string, args map[string]string) (string, error) {
-	out := filepath.Join(filepath.Dir(dir), ".railpack-"+filepath.Base(dir))
-	if err := os.MkdirAll(out, 0o755); err != nil {
+// people as folder) and gives the plan's path. The plan goes to a fresh
+// folder made in outBase, outside the checkout, so nothing in the
+// repository can choose where it is written. A checkout (root) holding a
+// link that leads outside it is refused before Railpack reads anything.
+// args are build arguments, which the app's build may read as variables.
+func (r *Railpack) Prepare(ctx context.Context, bin, dir, folder string, args map[string]string, outBase, root string) (string, error) {
+	if err := linksStayInside(root); err != nil {
+		return "", err
+	}
+	out, err := os.MkdirTemp(outBase, "railpack-")
+	if err != nil {
 		return "", err
 	}
 	plan := filepath.Join(out, "railpack-plan.json")
@@ -204,10 +231,68 @@ func (r *Railpack) Prepare(ctx context.Context, bin, dir, folder string, args ma
 	return plan, nil
 }
 
+// linksStayInside refuses a checkout holding a link whose target is outside
+// it: Railpack runs on the server and must never read the server's files.
+func linksStayInside(root string) error {
+	if root == "" {
+		return nil
+	}
+	top, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return err
+	}
+	return filepath.WalkDir(top, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.Type()&os.ModeSymlink == 0 {
+			return err
+		}
+		real, err := filepath.EvalSymlinks(p)
+		if err != nil {
+			return nil // a broken link reads nothing
+		}
+		if real != top && !strings.HasPrefix(real, top+string(filepath.Separator)) {
+			rel, _ := filepath.Rel(top, p)
+			return railpackError("The file " + filepath.ToSlash(rel) + " links to a place outside the repository, so Railpack does not read this commit. Remove the link, or add a Dockerfile.")
+		}
+		return nil
+	})
+}
+
+// safeToolDir refuses a tools folder that is a link or that others could
+// write to: the helper runs what it finds there.
+func safeToolDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	st, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if !st.IsDir() || (runtime.GOOS != "windows" && st.Mode().Perm()&0o022 != 0) {
+		return railpackError("The folder " + dir + " for Railpack is a link or others can write to it, so Railpack is not run from it.")
+	}
+	return nil
+}
+
+func fileSHA256(p string) (string, error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
 func runCommand(ctx context.Context, bin string, args []string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, bin, args...).CombinedOutput()
+	cmd := exec.CommandContext(ctx, bin, args...)
+	// None of the helper's own settings reach Railpack.
+	cmd.Env = []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME=" + os.TempDir()}
+	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
 
@@ -215,7 +300,7 @@ func runCommand(ctx context.Context, bin string, args []string) (string, error) 
 func (b *Builder) RailpackPlan(ctx context.Context, req ImageBuild, line func(string)) (string, error) {
 	rp := b.Railpack
 	if rp == nil {
-		rp = &Railpack{Dir: filepath.Join(cmpOr(b.WorkDir, os.TempDir()), "tools")}
+		rp = &Railpack{Dir: RailpackTools}
 		b.Railpack = rp
 	}
 	contextDir, _, err := (ImageBuild{Dir: req.Dir, Context: req.Context, Plan: "-"}).paths()
@@ -231,17 +316,11 @@ func (b *Builder) RailpackPlan(ctx context.Context, req ImageBuild, line func(st
 		folder = "the repository"
 	}
 	line("Railpack " + RailpackVersion + " is working out how to build " + folder)
-	plan, err := rp.Prepare(ctx, bin, contextDir, folder, req.Args)
+	// The plan goes beside the checkout, in the folder this build made.
+	plan, err := rp.Prepare(ctx, bin, contextDir, folder, req.Args, filepath.Dir(req.Dir), req.Dir)
 	if err != nil {
 		return "", err
 	}
 	line("Railpack made a build plan; building it with its frontend " + RailpackFrontend)
 	return plan, nil
-}
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }
