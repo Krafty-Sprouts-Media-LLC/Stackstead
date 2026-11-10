@@ -23,6 +23,8 @@ export type Environment = {
 	name: string
 	serverId: string
 	serverName: string
+	/** The branch whose pushes deploy its Git-built services. */
+	gitBranch?: string
 	services: ServiceSummary[]
 }
 
@@ -68,7 +70,45 @@ export type Service = ServiceSummary & {
 	/** What runs now; null before the first deploy. */
 	liveSettings: ServiceSettings | null
 	createdAt: string
+	/** Where the next deploy's image comes from (internal/services Source). */
+	source?: ServiceSource
+	/** GitHub no longer lets Stackstead read the service's repository. */
+	sourceAccessLost?: boolean
 }
+
+/** A repository to build (internal/services GitSource). */
+export type GitSource = {
+	installationId?: number
+	repoId?: number
+	fullName?: string
+	dockerfile?: string
+	context?: string
+	watchPaths?: string[]
+	buildArgs?: Record<string, string>
+	secretBuildArgs?: string[]
+	/** null or absent: wait when the repository has checks. */
+	waitForChecks?: boolean | null
+}
+
+/** A service's two sources, side by side, and which one is active. */
+export type ServiceSource = { active: 'registry' | 'git'; git: GitSource }
+
+/** A repository the workspace's GitHub accounts share (GET .../github/repositories). */
+export type Repository = {
+	installationId: number
+	repoId: number
+	fullName: string
+	defaultBranch: string
+	private: boolean
+}
+
+/** GET /workspaces/{ws}/github/repositories */
+export const repositoriesQuery = (ws: string) =>
+	queryOptions({
+		queryKey: ['github', ws, 'repositories'],
+		queryFn: async () =>
+			(await api<{ repositories: Repository[] }>(`${base(ws)}/github/repositories`)).repositories,
+	})
 
 /** One change waiting for a deploy (internal/deploys StagedChange). */
 export type StagedChange = {

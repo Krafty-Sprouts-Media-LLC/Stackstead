@@ -38,6 +38,7 @@ import { atLeast, useCurrentWorkspace } from '@/workspace'
 import { serversQuery } from '../servers/queries'
 import { ComposeImportDialog } from '../services/ComposeImport'
 import { StagedBar } from '../services/StagedBar'
+import { EnvironmentBranch } from './EnvironmentBranch'
 import { NewServiceDialog } from './NewServiceDialog'
 import { defaultServer, serverOptions } from './ProjectsPage'
 import { type CopyResult, count, servicesSentence, servicesTone, serviceTone } from './queries'
@@ -232,6 +233,7 @@ function ProjectView({ p, env, crumb }: { p: Project; env?: string; crumb: React
 						/>
 					</Panel>
 					<SharedVariables env={current} />
+					<EnvironmentBranch ws={w.id} env={current} admin={isAdmin} />
 					{canBuild && (
 						<>
 							<NewServiceDialog envId={current.id} open={newSvc} onOpenChange={setNewSvc} />

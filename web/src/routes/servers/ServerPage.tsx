@@ -1,5 +1,6 @@
 // One server: status, facts, usage with a time range (gaps where the helper
 // could not report), and its settings (rename; remove for owners).
+
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { TerminalSquareIcon } from 'lucide-react'
@@ -28,6 +29,7 @@ import { ago, chartTime, gb, pct, rate, when } from '@/lib/format'
 import { Icon } from '@/lib/icons'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 import { AddServerDialog } from './AddServerDialog'
+import { BuildsSection } from './Builds'
 import { BigIcon, ChartCard, CONN, load, size, UsageCard, usage, version, WhatRunsHere } from './parts'
 import { metricsQuery, serverQuery } from './queries'
 
@@ -394,6 +396,7 @@ function ServerSettings({ s }: { s: Server }) {
 
 	return (
 		<div className="space-y-5">
+			<BuildsSection s={s} />
 			<Panel
 				title="General"
 				actions={

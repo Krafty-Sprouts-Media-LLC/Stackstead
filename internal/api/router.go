@@ -156,6 +156,7 @@ func NewRouter(d Deps) *http.ServeMux {
 		// one Access so installation tokens are reused between questions.
 		services.RegisterSourceActions(d.Actions, &github.Access{Pool: d.Pool, Box: d.Box, Client: d.GitHubClient})
 		s.mountGitHub(h)
+		s.mountSources(h)
 		// GitHub's deliveries carry no session and are let in by their
 		// signature alone, so this address is not behind jsonOnly.
 		hook := &github.Webhook{Pool: d.Pool, Box: d.Box, Client: d.GitHubClient, Handler: d.GitHubHandler,
@@ -176,6 +177,7 @@ func NewRouter(d Deps) *http.ServeMux {
 		}})
 		s.mountDeploys(h)
 		s.mountBuilds(h)
+		s.mountPipeline(h)
 		s.mountDomains(h)
 		s.mountCI(h)
 	}

@@ -7,6 +7,7 @@ import { PageHeader, Tag } from '@/components/kit'
 import { cn } from '@/lib/utils'
 import { useCurrentWorkspace } from '@/workspace'
 import { ControlSettings } from './ControlSettings'
+import { GitHubSettings } from './GitHub'
 import { IntegrationsSettings } from './IntegrationsSettings'
 import { MembersSettings } from './MembersSettings'
 import { PeopleSettings } from './PeopleSettings'
@@ -18,6 +19,7 @@ import { WorkspacesSettings } from './WorkspacesSettings'
 export type SettingsTab =
 	| 'members'
 	| 'integrations'
+	| 'github'
 	| 'tokens'
 	| 'control'
 	| 'people'
@@ -33,6 +35,7 @@ function groups(instanceAdmin: boolean): [string, Item[]][] {
 			[
 				{ key: 'members', label: 'Members & roles' },
 				{ key: 'integrations', label: 'Integrations' },
+				{ key: 'github', label: 'GitHub' },
 				{ key: 'tokens', label: 'API tokens' },
 			],
 		],
@@ -98,6 +101,7 @@ export function SettingsPage({ tab }: { tab?: SettingsTab }) {
 					<h2 className="mb-3 text-lg font-semibold">{current.label}</h2>
 					{current.key === 'members' && <MembersSettings />}
 					{current.key === 'integrations' && <IntegrationsSettings />}
+					{current.key === 'github' && <GitHubSettings />}
 					{current.key === 'tokens' && <TokensSettings />}
 					{current.key === 'control' && <ControlSettings />}
 					{current.key === 'people' && <PeopleSettings />}

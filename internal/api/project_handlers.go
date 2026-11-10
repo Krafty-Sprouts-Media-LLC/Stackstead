@@ -102,7 +102,7 @@ func (s *server) listProjects(w http.ResponseWriter, r *http.Request) {
 			for _, x := range svcs {
 				svcItems = append(svcItems, serviceSummary(x))
 			}
-			envItems = append(envItems, map[string]any{"id": e.ID, "name": e.Name, "serverId": e.ServerID, "serverName": serverNames[e.ServerID], "services": svcItems})
+			envItems = append(envItems, map[string]any{"id": e.ID, "name": e.Name, "serverId": e.ServerID, "serverName": serverNames[e.ServerID], "gitBranch": e.GitBranch, "services": svcItems})
 		}
 		items = append(items, map[string]any{"id": p.ID, "name": p.Name, "createdAt": p.CreatedAt, "environments": envItems})
 	}
@@ -121,7 +121,8 @@ func (s *server) getService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := serviceSummary(x)
-	maps.Copy(out, map[string]any{"environmentId": x.EnvironmentID, "projectId": x.ProjectID, "settings": x.Settings, "liveSettings": x.LiveSettings, "createdAt": x.CreatedAt})
+	maps.Copy(out, map[string]any{"environmentId": x.EnvironmentID, "projectId": x.ProjectID, "settings": x.Settings, "liveSettings": x.LiveSettings, "createdAt": x.CreatedAt,
+		"source": x.Source, "sourceAccessLost": x.SourceAccessLostAt != nil})
 	if x.GroupID != nil {
 		g, err := services.GetGroup(r.Context(), s.Pool, actorFrom(r), workspaceFrom(r), *x.GroupID)
 		if err != nil {

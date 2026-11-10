@@ -283,6 +283,7 @@ const activityRoute = createRoute({
 const SETTINGS_TABS = new Set<string>([
 	'members',
 	'integrations',
+	'github',
 	'tokens',
 	'control',
 	'people',

@@ -55,3 +55,45 @@ func TestServiceDeployments_SaySourceCommitAndLabel(t *testing.T) {
 		t.Fatalf("deployment %v", one)
 	}
 }
+
+// The routes the dashboard uses for a service's source, an environment's
+// branch and the repositories it can build from.
+func TestSourceAPI_SourceBranchAndRepositories(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	_, envID, svc, _ := e.project(t, owner, ws)
+	ctx := context.Background()
+	if _, err := e.deps.Pool.Exec(ctx, `insert into github_installations (id, workspace_id, installation_id, account_login, account_type) values ($1, $2, 42, 'harbourpine', 'Organization')`, uuid.Must(uuid.NewV7()), ws); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.deps.Pool.Exec(ctx, `insert into github_repositories (installation_id, repo_id, full_name, default_branch, private) values (42, 7, 'harbourpine/booking', 'main', true), (42, 8, 'harbourpine/old', 'main', false)`); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = e.deps.Pool.Exec(ctx, `update github_repositories set removed_at = now() where repo_id = 8`)
+	base := "/api/v1/workspaces/" + ws
+
+	code, out := e.do(owner, "GET", base+"/github/repositories", nil)
+	repos, _ := out["repositories"].([]any)
+	if code != 200 || len(repos) != 1 || repos[0].(map[string]any)["fullName"] != "harbourpine/booking" || repos[0].(map[string]any)["repoId"] != float64(7) {
+		t.Fatalf("repositories = %d %v", code, out)
+	}
+	if code, out := e.do(owner, "PUT", base+"/services/"+svc+"/source", map[string]any{"registry": map[string]any{"image": "ghcr.io/org/web", "tag": "v3"}}); code != 200 {
+		t.Fatalf("set source = %d %v", code, out)
+	}
+	code, got := e.do(owner, "GET", base+"/services/"+svc, nil)
+	src, _ := got["source"].(map[string]any)
+	if code != 200 || src["active"] != "registry" || got["sourceAccessLost"] != false {
+		t.Fatalf("service = %d %v", code, got)
+	}
+	if code, out := e.do(owner, "PUT", base+"/services/"+svc+"/source/active", map[string]any{"to": "git"}); code != 422 {
+		t.Fatalf("switching to Git with no repository = %d %v", code, out)
+	}
+	if code, out := e.do(owner, "PUT", base+"/environments/"+envID+"/branch", map[string]any{"branch": "release/2026"}); code != 200 || out["branch"] != "release/2026" {
+		t.Fatalf("branch = %d %v", code, out)
+	}
+	_, list := e.do(owner, "GET", base+"/projects", nil)
+	env := list["projects"].([]any)[0].(map[string]any)["environments"].([]any)[0].(map[string]any)
+	if env["gitBranch"] != "release/2026" {
+		t.Fatalf("environment %v", env)
+	}
+}

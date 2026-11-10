@@ -1,0 +1,299 @@
+// Service settings, Source (design 8): an image from a registry or a build
+// from Git, side by side, one of them active. Switching changes nothing
+// until the next deploy and then offers one; the Git source names the
+// repository, the Dockerfile and folder, the paths whose changes deploy,
+// build arguments (and secret ones, by variable name) and whether going
+// live waits for GitHub checks.
+import { useQuery } from '@tanstack/react-query'
+import { type ReactNode, useState } from 'react'
+import { toast } from 'sonner'
+import { type GitSource, repositoriesQuery, type Service } from '@/api/apps'
+import { api } from '@/api/client'
+import { FormError } from '@/auth/layout'
+import { Hint, Panel } from '@/components/kit'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
+import { Textarea } from '@/components/ui/textarea'
+import { cn } from '@/lib/utils'
+import { useCurrentWorkspace } from '@/workspace'
+import { useRefreshService, wsPath } from '../queries'
+import { Field, Rows } from './words'
+
+type Kind = 'registry' | 'git'
+
+const LABEL: Record<Kind, string> = { registry: 'Image from a registry', git: 'Build from Git' }
+
+/** The Source section: which source is active, and the Git source. registry is the registry image's own panel. */
+export function SourceSection({ s, badge, registry }: { s: Service; badge: ReactNode; registry: ReactNode }) {
+	const w = useCurrentWorkspace()
+	const refresh = useRefreshService()
+	const active: Kind = s.source?.active ?? 'registry'
+	const [view, setView] = useState<Kind>(active)
+	const [switched, setSwitched] = useState<Kind | null>(null)
+	const [error, setError] = useState('')
+	const [busy, setBusy] = useState(false)
+	const git = s.source?.git ?? {}
+
+	const pick = async (k: Kind) => {
+		setView(k)
+		setError('')
+		if (k === active || (k === 'git' && !git.repoId)) return
+		setBusy(true)
+		try {
+			await api(`${wsPath(w.id)}/services/${s.id}/source/active`, { method: 'PUT', body: { to: k } })
+			await refresh(w.id, s.id, s.environmentId)
+			setSwitched(k)
+		} catch (e) {
+			setError((e as Error).message)
+			setView(active)
+		} finally {
+			setBusy(false)
+		}
+	}
+	const deployNow = async () => {
+		try {
+			await api(`${wsPath(w.id)}/services/${s.id}/deploy`, { method: 'POST', body: {} })
+			setSwitched(null)
+			toast.success(`Deploying ${s.name}.`)
+		} catch (e) {
+			setError((e as Error).message)
+		}
+	}
+
+	return (
+		<>
+			<Panel
+				id="set-source"
+				title={<span className="inline-flex items-center gap-2">Source {badge}</span>}
+				hint="Where the next deploy's image comes from. Each source keeps its own settings, so switching back loses nothing."
+			>
+				<fieldset className="flex flex-wrap gap-2" disabled={busy}>
+					<legend className="sr-only">Source</legend>
+					{(['registry', 'git'] as Kind[]).map((k) => (
+						<label
+							key={k}
+							className={cn(
+								'flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-[13px]',
+								view === k && 'border-foreground/40 bg-muted font-medium',
+							)}
+						>
+							<input
+								type="radio"
+								name="source"
+								className="accent-foreground"
+								checked={view === k}
+								onChange={() => pick(k)}
+							/>
+							{LABEL[k]}
+							{active === k && <span className="text-[11px] text-muted-foreground">(in use)</span>}
+						</label>
+					))}
+				</fieldset>
+				{s.sourceAccessLost && (
+					<Alert variant="destructive" className="mt-3">
+						<AlertTitle>GitHub access was removed</AlertTitle>
+						<AlertDescription>
+							Stackstead can no longer read {git.fullName ?? 'the repository'}, so pushes do not deploy. Add
+							the repository back to the app on GitHub, or switch to an image from a registry.
+						</AlertDescription>
+					</Alert>
+				)}
+				{switched && (
+					<div
+						role="status"
+						aria-label="Source switched"
+						className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted/40 px-3 py-2 text-[13px]"
+					>
+						<span>
+							{s.name} now uses {LABEL[switched].toLowerCase()}. Nothing changes until the next deploy; the
+							version running keeps running.
+						</span>
+						<Button size="sm" onClick={deployNow}>
+							Deploy now
+						</Button>
+					</div>
+				)}
+				{view === 'git' && !git.repoId && (
+					<Hint className="mt-3">
+						Choose the repository and save it below, then switch to building from Git.
+					</Hint>
+				)}
+				<FormError>{error}</FormError>
+			</Panel>
+			{view === 'registry' ? registry : <GitPanel s={s} git={git} />}
+		</>
+	)
+}
+
+const lines = (t: string) =>
+	t
+		.split('\n')
+		.map((l) => l.trim())
+		.filter(Boolean)
+
+function GitPanel({ s, git }: { s: Service; git: GitSource }) {
+	const w = useCurrentWorkspace()
+	const refresh = useRefreshService()
+	const repos = useQuery(repositoriesQuery(w.id))
+	const [repoId, setRepoId] = useState(git.repoId ? String(git.repoId) : '')
+	const [dockerfile, setDockerfile] = useState(git.dockerfile ?? 'Dockerfile')
+	const [context, setContext] = useState(git.context ?? '.')
+	const [watch, setWatch] = useState((git.watchPaths ?? []).join('\n'))
+	const [args, setArgs] = useState(
+		Object.entries(git.buildArgs ?? {})
+			.map(([k, v]) => `${k}=${v}`)
+			.join('\n'),
+	)
+	const [secretArgs, setSecretArgs] = useState((git.secretBuildArgs ?? []).join(', '))
+	const [wait, setWait] = useState(git.waitForChecks !== false)
+	const [error, setError] = useState('')
+	const [busy, setBusy] = useState(false)
+
+	const save = async () => {
+		const repo = repos.data?.find((r) => String(r.repoId) === repoId)
+		setBusy(true)
+		setError('')
+		try {
+			await api(`${wsPath(w.id)}/services/${s.id}/source`, {
+				method: 'PUT',
+				body: {
+					git: {
+						installationId: repo?.installationId ?? git.installationId,
+						repoId: Number(repoId),
+						fullName: repo?.fullName ?? git.fullName,
+						dockerfile: dockerfile.trim(),
+						context: context.trim(),
+						watchPaths: lines(watch),
+						buildArgs: Object.fromEntries(
+							lines(args).map((l) => {
+								const i = l.indexOf('=')
+								return i < 0 ? [l, ''] : [l.slice(0, i).trim(), l.slice(i + 1)]
+							}),
+						),
+						secretBuildArgs: secretArgs
+							.split(',')
+							.map((n) => n.trim())
+							.filter(Boolean),
+						waitForChecks: wait,
+					},
+				},
+			})
+			await refresh(w.id, s.id, s.environmentId)
+			toast.success('Saved the Git source. It is used from the next deploy.')
+		} catch (e) {
+			setError((e as Error).message)
+		} finally {
+			setBusy(false)
+		}
+	}
+
+	return (
+		<Panel
+			title="Build from Git"
+			hint="Pushes to the branch this environment follows build the image on the server, then deploy it."
+			actions={
+				<Button size="sm" disabled={busy || !repoId} onClick={save}>
+					Save the Git source
+				</Button>
+			}
+		>
+			<Rows>
+				<Field
+					label="Repository"
+					htmlFor="git-repo"
+					help="From the GitHub accounts added in Settings, GitHub."
+				>
+					<select
+						id="git-repo"
+						className="h-8 rounded-md border bg-transparent px-2 text-[13px]"
+						value={repoId}
+						onChange={(e) => setRepoId(e.target.value)}
+					>
+						<option value="">Choose a repository</option>
+						{(repos.data ?? []).map((r) => (
+							<option key={r.repoId} value={r.repoId}>
+								{r.fullName}
+							</option>
+						))}
+					</select>
+				</Field>
+				<Field label="Dockerfile" htmlFor="git-dockerfile" help="Its path in the repository.">
+					<Input
+						id="git-dockerfile"
+						className="h-8 font-mono text-[12px]"
+						value={dockerfile}
+						onChange={(e) => setDockerfile(e.target.value)}
+					/>
+				</Field>
+				<Field
+					label="Build folder"
+					htmlFor="git-context"
+					help="What the build sees; . is the whole repository."
+				>
+					<Input
+						id="git-context"
+						className="h-8 w-60 font-mono text-[12px]"
+						value={context}
+						onChange={(e) => setContext(e.target.value)}
+					/>
+				</Field>
+				<Field
+					label="Watch paths"
+					htmlFor="git-watch"
+					help="One per line. A push deploys only when it changes a matching file, for example api/** or !api/docs/**. Empty: every push."
+				>
+					<Textarea
+						id="git-watch"
+						className="min-h-16 font-mono text-[12px]"
+						placeholder={'api/**\n!api/docs/**'}
+						value={watch}
+						onChange={(e) => setWatch(e.target.value)}
+					/>
+				</Field>
+				<Field
+					label="Build arguments"
+					htmlFor="git-args"
+					help="One per line, NAME=value. They stay in the image's history: never put secrets here."
+				>
+					<Textarea
+						id="git-args"
+						className="min-h-16 font-mono text-[12px]"
+						placeholder="NODE_ENV=production"
+						value={args}
+						onChange={(e) => setArgs(e.target.value)}
+					/>
+				</Field>
+				<Field
+					label="Secret build arguments"
+					htmlFor="git-secrets"
+					help="Names of this service's secret variables, separated by commas. The build reads them as secrets; they never reach the image."
+				>
+					<Input
+						id="git-secrets"
+						className="h-8 font-mono text-[12px]"
+						placeholder="NPM_TOKEN"
+						value={secretArgs}
+						onChange={(e) => setSecretArgs(e.target.value)}
+					/>
+				</Field>
+				<Field
+					label="GitHub checks"
+					help="When the repository has checks, the image builds at once and goes live once they pass."
+				>
+					<span className="inline-flex items-center gap-2 text-[13px]">
+						<Switch
+							checked={wait}
+							onCheckedChange={setWait}
+							id="git-wait"
+							aria-label="Wait for GitHub checks before going live"
+						/>
+						<label htmlFor="git-wait">Wait for GitHub checks before going live</label>
+					</span>
+				</Field>
+			</Rows>
+			<FormError>{error}</FormError>
+		</Panel>
+	)
+}

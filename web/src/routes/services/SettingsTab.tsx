@@ -19,6 +19,7 @@ import { useCurrentWorkspace } from '@/workspace'
 import { dur, toGo, useRefreshService, wsPath } from './queries'
 import { DangerZone, DeployBehaviour, splitCommand } from './settings/Behaviour'
 import { DomainsSection } from './settings/Domains'
+import { SourceSection } from './settings/Source'
 import { VariablesSection } from './settings/Variables'
 import { Field, Rows } from './settings/words'
 
@@ -129,7 +130,7 @@ export function SettingsTab({ s }: { s: Service }) {
 			</nav>
 
 			<div className="min-w-0 space-y-5">
-				<SourceSection s={s} badge={badge('source')} />
+				<SourceSection s={s} badge={badge('source')} registry={<RegistrySource s={s} />} />
 				<VariablesSection s={s} />
 				<DomainsSection s={s} />
 				<HealthSection s={s} badge={badge('health')} />
@@ -145,7 +146,7 @@ export function SettingsTab({ s }: { s: Service }) {
 
 /* ---------- Source ---------- */
 
-function SourceSection({ s, badge }: { s: Service; badge: ReactNode }) {
+function RegistrySource({ s }: { s: Service }) {
 	const st = useStage(s)
 	const [image, setImage] = useState(s.image)
 	const [tag, setTag] = useState(s.tag)
@@ -153,8 +154,8 @@ function SourceSection({ s, badge }: { s: Service; badge: ReactNode }) {
 		s.image.includes('/') && s.image.split('/')[0].includes('.') ? s.image.split('/')[0] : 'docker.io'
 	return (
 		<Panel
-			id="set-source"
-			title={<span className="inline-flex items-center gap-2">Source {badge}</span>}
+			id="set-registry"
+			title="Image from a registry"
 			hint="The image this service runs. A new image or tag is staged; CI and registry watching change only the tag."
 			actions={
 				<StageButton
