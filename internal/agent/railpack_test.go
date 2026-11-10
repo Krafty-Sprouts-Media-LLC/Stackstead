@@ -227,3 +227,27 @@ func TestRailpack_RunsWithAPrivateHome(t *testing.T) {
 		t.Fatalf("home %q is still there: %v", home, err)
 	}
 }
+
+// A link is judged by where it really leads, as the system follows it, not
+// by its text: in s, y -> . and x -> y/../.. read as inside, but x leads
+// above the checkout (#186). A link inside, even through .., is fine.
+func TestRailpack_LinkJudgedByWhereItReallyLeads(t *testing.T) {
+	base := t.TempDir()
+	checkout := filepath.Join(base, "src")
+	s := filepath.Join(checkout, "s")
+	_ = os.MkdirAll(s, 0o755)
+	_ = os.MkdirAll(filepath.Join(checkout, "shared"), 0o755)
+	_ = os.WriteFile(filepath.Join(checkout, "shared", "config.js"), []byte("module.exports = {}"), 0o644)
+	if err := os.Symlink("../shared/config.js", filepath.Join(s, "config.js")); err != nil {
+		t.Skip("this system does not let tests make links:", err)
+	}
+	r := &agent.Railpack{Dir: t.TempDir(), Run: func(context.Context, string, []string, []string) (string, error) { return "", nil }}
+	if _, err := r.Prepare(context.Background(), "/bin/railpack", checkout, "the repository", nil, base, checkout); err != nil {
+		t.Fatalf("a link to a file inside, through ..: %v", err)
+	}
+	_ = os.Symlink(".", filepath.Join(s, "y"))
+	_ = os.Symlink("y/../..", filepath.Join(s, "x"))
+	if _, err := r.Prepare(context.Background(), "/bin/railpack", checkout, "the repository", nil, base, checkout); err == nil || !strings.Contains(err.Error(), "links to a place outside the repository") {
+		t.Fatalf("y/../.. through y -> .: %v", err)
+	}
+}

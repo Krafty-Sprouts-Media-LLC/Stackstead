@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -268,16 +269,23 @@ func linksStayInside(root string) error {
 		if err != nil || d.Type()&os.ModeSymlink == 0 {
 			return err
 		}
-		target, err := os.Readlink(p)
+		// Judged by the real place it leads to, following every link on the
+		// way as the system does: its text alone can mislead (#186).
+		real, err := filepath.EvalSymlinks(p)
 		if err != nil {
-			return err
+			// It leads nowhere yet: only a plain relative name, with no
+			// way up, is let through.
+			target, rerr := os.Readlink(p)
+			if rerr != nil {
+				return rerr
+			}
+			if filepath.IsAbs(target) || slices.Contains(strings.Split(filepath.ToSlash(target), "/"), "..") {
+				real = string(filepath.Separator) // treated as outside
+			} else {
+				real = top
+			}
 		}
-		if !filepath.IsAbs(target) {
-			target = filepath.Join(filepath.Dir(p), target)
-		}
-		// Judged by where it points, whether or not that exists yet; every
-		// link is checked, so a chain of them stays inside too.
-		if real := filepath.Clean(target); real != top && !strings.HasPrefix(real, top+string(filepath.Separator)) {
+		if real != top && !strings.HasPrefix(real, top+string(filepath.Separator)) {
 			rel, _ := filepath.Rel(top, p)
 			return railpackError("The file " + filepath.ToSlash(rel) + " links to a place outside the repository, so Railpack does not read this commit. Remove the link, or add a Dockerfile.")
 		}
