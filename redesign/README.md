@@ -7,6 +7,7 @@ The new Stackstead UI/UX: one design that every area of the platform builds on. 
 - Every attempt gets a new numbered folder (`v1`, `v2`, ...). A screen the owner has given a verdict on is never redrawn in place or deleted; new screens are added beside it.
 - One piece at a time. Each piece (the sidebar, the dashboard, a service page) gets its own page, so it can be judged by itself. They are merged when the real dashboard is built.
 - Before a piece is drawn, what the references do for that piece is compared here first, with how Stackstead will do better.
+- The whole study comes first: every reference is read before a piece is proposed or drawn, not Dokploy and Coolify alone. The owner pointed out (2026-11-10) that this was not done for many pieces. Drawn before their whole study had been read, and to be gone over again: projects and creating a service (study in issue #191), servers (#195), backups (#196), variables and source (#197), deployments (#198, whose study was cut short). The sidebar and Home were compared from every reference's pictures, not their code.
 - The mock-ups are plain HTML and CSS, so they open by double-click with no server, no build and no internet. The real dashboard uses Tailwind CSS 4, whose theme is made of the same CSS variables as `system.css`, so the values carry over as they are.
 
 ## Attempts
@@ -14,7 +15,7 @@ The new Stackstead UI/UX: one design that every area of the platform builds on. 
 | Attempt | Files | What it tries | Owner's verdict |
 |---|---|---|---|
 | 1 | `v1/service.html` | The service page (booking-api). Everything demo v4's service page shows, in a fixed frame with far fewer sentences. The platform's areas sit across the top. | The page was approved as a direction ("Yes, do the rest"). The owner then questioned the top menu and the Databases link, and asked for a sidebar version (2026-11-10). |
-| 2 | `v2/sidebar.html`, `v2/index.html` (Home), `v2/projects.html`, `v2/project.html`, `v2/new-service.html`, `v2/service.html`, `v2/servers.html`, `v2/server.html`, `v2/add-server.html`, `v2/backups.html`, `v2/service-backups.html`, `v2/restore.html`, `v2/service-variables.html`, `v2/service-source.html`, `v2/staged.html`, `v2/service-deployments.html`, `v2/deployment.html`, `v2/rollback.html` | The same service page with a left sidebar, as the full-range references have. The menu holds demo v4's links without Databases. Inside a service it folds to its icons and the service's sections take its place. Also live: charts you can point at, a time range that redraws them, log lines that arrive, a light and dark switch. | Waiting (2026-11-10). |
+| 2 | `v2/sidebar.html`, `v2/index.html` (Home), `v2/projects.html`, `v2/project.html`, `v2/new-service.html`, `v2/service.html`, `v2/servers.html`, `v2/server.html`, `v2/add-server.html`, `v2/backups.html`, `v2/service-backups.html`, `v2/restore.html`, `v2/service-variables.html`, `v2/service-source.html`, `v2/staged.html`, `v2/service-deployments.html`, `v2/deployment.html`, `v2/rollback.html`, `v2/service-domains.html`, `v2/add-domain.html`, `v2/domains.html` | The same service page with a left sidebar, as the full-range references have. The menu holds demo v4's links without Databases. Inside a service it folds to its icons and the service's sections take its place. Also live: charts you can point at, a time range that redraws them, log lines that arrive, a light and dark switch. | Waiting (2026-11-10). |
 
 Pictures of each attempt are in `shots/`, taken at 1440 wide. `compare-v1.html` shows demo v4's service page beside attempt 1, and `compare-v2.html` shows attempt 1 beside attempt 2.
 
@@ -275,6 +276,64 @@ What this shows:
 - **Neither says whether an automatic certificate was issued, or why not.** Stackstead already does.
 - **Nobody checks the whole way in:** DNS, the open ports, the certificate, the proxy and the app answering. Each checks DNS only. And nobody says what a domain points at now, before you take it over.
 - **What they have and Stackstead does not:** redirects you write yourself (Dokploy), a switch for search engines and permanent or temporary redirects (Coolify), switching a domain off without removing it (Dokploy), and a page of every domain (Dokploy, demo v4).
+
+### The other references, read before drawing
+
+The owner asked, when drawing began from Dokploy and Coolify alone: "is your drawing not waiting for the others?? openship and the rest??" It was not, and it should have been. Drawing stopped until the rest were read. From here on the whole study comes first for every piece.
+
+Read in code: Zeabur, temps, Openship, Peon, HivePaaS, ZaneOps and devpush. In part: Stormkit (its screen's words) and CapRover (its server; its dashboard is not in the folder). From their documents, because they have no domains screen: Dokku, seelf and Kamal. Fourteen of the claims below were checked again in the code.
+
+| Product | Adding a domain | Help with DNS | The HTTPS certificate | The rest | When it takes effect | Every domain in one place |
+|---|---|---|---|---|---|---|
+| Zeabur | The host name only; the port shows as "Sends to" in the review | The record as Type, Name, Value **under the field before you add it**, and again on the row. Checked for you, with "Check again". States in words: "Valid configuration", "Points elsewhere", "Not confirmed". "Points elsewhere" adds "That's expected behind a CDN or proxy" | "Certificate valid until", or "Certificate failed" with "retries on its own" and the issuer's own words folded away. A separate sentence for Let's Encrypt's limits, and for the limit sslip.io shares | Small named panels per domain: "Redirect or password" ("When someone opens it: show the service, or send them to another domain"), "Maintenance and error pages". IP limits per service | A draft you review and apply, and the screen says so | Per project, with "N without HTTPS". It notices when a server's address changed |
+| temps | Two levels: the platform's domains with "How it gets HTTPS", then a project picks one | "DNS A record required" with the record; links to outside checkers | Through the web or through DNS, or uploaded ("not renewed automatically"). Expiry, renewal history, "Order error" with its kind | Redirect in the form; security headers, rate limits and IP lists in the project's security settings | Not said | **A real page:** "Every domain this install serves, and how each gets HTTPS", with status, HTTPS source and expiry |
+| Openship | Custom domain, "Maps to port", "Include www"; one domain is the main one | The records before you add, "so propagation starts now". **Checks on a schedule and says so:** last check, next check, failed attempts, "Retry now". Also tries the app's port: "Nothing responded on port 3000, requests may 502" | A state you can press for the reason; "Renew SSL"; an upload | www choices (apex, www or both); an editor for redirects, rewrites and headers | Mixed, and said: "takes effect on your next deploy" | An empty page |
+| Peon | A list of addresses and three switches | The record with copy buttons, and a line to run yourself: `dig +short` "should print" the IP. No check | Automatic "on the first request". No state | Force HTTPS, compression, strip prefix | "Redeploy to apply changes" | Not found |
+| HivePaaS | Domains with a protocol, a certificate picked from a list, a redirect and a port each | None found | Certificates are things of their own: five issuers, a table with status and expiry | The most: password, allowed IPs, headers, rewrites, rate limit, per-path rules. A long technical form | Not read | A certificate table only. Preview addresses sit beside the app's (`pr-42-shop.example.com`), so one wildcard covers them |
+| ZaneOps | Domain, base path, strip prefix, port, "Is redirect?" | A link to its documents | Not found | Redirect and strip prefix | Staged, applied on the next deploy | Not found |
+| devpush | Routes apart from domains | The record, a "Verify" button, "DNS resolves to X; expected Y". Tells you to turn a CDN's proxy off | Automatic. No state | Strip prefix | "Deploy again to apply the verified domain" | Not found |
+| CapRover, Stormkit | A domain and a few switches | A check that answers only "Verification Failed.", or a TXT record to prove ownership | Automatic or custom. No state | Password, redirect, raw proxy file (CapRover); redirects with a try-it box (Stormkit) | Not read | Not found |
+| Dokku, seelf, Kamal | Commands or a settings file | None | A command or a setting | Little | On the command or the deploy | A text report (Dokku) |
+
+What the others add:
+
+- **The record block is common** (Zeabur, temps, Openship, Peon, devpush), but only Zeabur and Openship show it before you save.
+- **A check you must press, with yes or no for an answer, is the norm.** Only Openship says when it last checked and when it will check again.
+- **Only three say why a certificate failed** (Zeabur, temps, Openship). Zeabur's shape is the one to take: plain words, the issuer's own words folded away, and a sentence of its own for rate limits.
+- **Only temps has a real page of every domain.** Openship left its page empty; Zeabur stops at the project.
+- **Changes need a deploy almost everywhere.** Stackstead's apply at once, and no reference can say "live in a few seconds, no deploy" next to the button.
+- **The extras come two ways:** HivePaaS has nearly everything as one long technical form; Zeabur has few, each in a small panel named for what it does. Nobody has both the range and the plain names.
+- **Nobody joins DNS, the certificate and the app's port in one answer.** Openship's port check comes closest.
+
+What this changed in the proposal the owner had approved ("Yes, draw them"):
+
+1. **The record appears while you type,** before the domain is added (Zeabur, Openship).
+2. **Checks run on a schedule and the row says so:** last check, next check, "Check now" (Openship).
+3. **A failed certificate reads Zeabur's way:** plain words, what to do, the issuer's own words folded away, and a line of its own when Let's Encrypt says wait.
+4. **"Behind Cloudflare" stays a calm state,** not a warning (Zeabur's wording; Stackstead already tells Cloudflare apart by name, as Dokploy does).
+5. **Each address says what it does in a sentence:** "shows booking-api" or "sends visitors to another address", with permanent or temporary and "use temporary until you are sure" (Zeabur).
+6. **One address is the main one** and can be changed (Openship).
+7. **The way-in check includes the app's port** (Openship's port check), after DNS, the server's ports and the certificate.
+8. **"Live in a few seconds. No deploy." sits beside the button.**
+9. **The Domains page gains "how it gets HTTPS"** (temps), a "without HTTPS" count (Zeabur) and where each server's records should point.
+10. **A line to check it yourself** (`dig +short`) is offered with the record (Peon).
+
+Left for later and logged with the study: headers, rate limits and limits by IP address as small named panels; maintenance and error pages; noticing that a server's address changed; preview addresses beside the app's name; uploading a certificate.
+
+Three pieces are drawn from it:
+
+- `v2/service-domains.html`: a service's Domains & routing section. What needs attention with the record to change; six facts; every address with what it does, its DNS and its HTTPS; pick an address to see its way in (DNS, ports, certificate, proxy, the app) and what happens when someone opens it; redirects inside the site. `?pick=` chooses an address.
+- `v2/add-domain.html`: adding a domain, its steps side by side: type it and see what it points at now and the record to change; the same with Cloudflare connected, where there is nothing to copy; watching it arrive step by step; and what it says when it does not arrive, each case with its one fix.
+- `v2/domains.html`: the Domains page for the whole platform. One sentence, six numbers, what needs attention, every address grouped by project with where its records should point, how each gets HTTPS, where your DNS is kept, and what address a new app gets.
+
+Drawn but not built yet:
+
+- the page of every domain itself;
+- the way-in check beyond DNS and the certificate: the server's ports, the proxy, and the app answering on its port;
+- what a domain points at now and who keeps its DNS, said before you add it, and the record while you type;
+- "checked 40 seconds ago, next check in 20" and "Check now";
+- an address that sends visitors to another address (only www does today), with permanent or temporary;
+- redirects inside the site; the switch for search engines; switching an address off; choosing the main address.
 
 ## The frame attempt 2 proposes
 

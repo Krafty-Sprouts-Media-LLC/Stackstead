@@ -17,7 +17,7 @@
 		{ id: 'templates', label: 'Templates', icon: 'layout-template' },
 		{ group: 'Infrastructure' },
 		{ id: 'servers', label: 'Servers', icon: 'server', href: 'servers.html' },
-		{ id: 'domains', label: 'Domains', icon: 'globe' },
+		{ id: 'domains', label: 'Domains', icon: 'globe', href: 'domains.html' },
 		{ id: 'backups', label: 'Backups', icon: 'shield-check', href: 'backups.html' },
 		{ group: 'Monitoring' },
 		{ id: 'alerts', label: 'Alerts', icon: 'bell-ring', count: '6', tone: 'warn', title: '6 alerts are open' },
@@ -53,7 +53,7 @@
 					items: [
 						['source', 'Source & build', '', '', 'service-source.html'],
 						['variables', 'Environment variables', '14', '', 'service-variables.html'],
-						['domains', 'Domains & routing', '1'],
+						['domains', 'Domains & routing', '3', '', 'service-domains.html'],
 						['storage', 'Storage', '1'],
 						['health', 'Health check'],
 						['resources', 'Resources & scaling'],

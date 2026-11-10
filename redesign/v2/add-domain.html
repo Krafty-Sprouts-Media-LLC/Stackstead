@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Add a domain · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page's own layout: the steps of one flow, shown side by side. */
+.sheet {
+	max-width: 1360px;
+	margin: 0 auto;
+	padding: 28px 32px 56px;
+}
+.sheet-head {
+	display: flex;
+	align-items: flex-end;
+	gap: 16px;
+	margin-bottom: 28px;
+}
+.sheet-head p {
+	max-width: 78ch;
+	margin-top: 4px;
+	color: var(--ink-2);
+}
+.flow {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 40px;
+	align-items: start;
+}
+.specimen > h2 {
+	font-size: 14px;
+	font-weight: 600;
+}
+.specimen > p {
+	min-height: 40px;
+	margin: 3px 0 12px;
+	color: var(--ink-2);
+	font-size: 13px;
+}
+</style>
+</head>
+<body>
+
+<main class="sheet">
+	<div class="sheet-head">
+		<div>
+			<h1>Add a domain</h1>
+			<p>Adding a domain to booking-api. Two steps: type it, then watch it arrive. The record to create shows while you type, and a domain in a connected Cloudflare account needs no record from you at all. The steps are shown side by side here; in the product they follow each other.</p>
+		</div>
+		<button class="btn" id="theme" style="margin-left:auto">Switch light and dark</button>
+	</div>
+
+	<div class="flow">
+		<section class="specimen">
+			<h2>1. Type the domain. The record shows as you type</h2>
+			<p>Dokploy asks for about eleven fields. Zeabur and Openship show the record before you save, so it can spread while you finish. Nobody says what the domain points at now, before you take it over.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<div class="dialog-step"><span class="pips"><i class="now"></i><i></i></span>Step 1 of 2</div>
+					<h2>Add a domain to booking-api</h2>
+					<p>Visitors who open it will see booking-api, on port 8080.</p>
+				</div>
+				<div class="dialog-body">
+					<div class="field">
+						<span class="label">Domain</span>
+						<div class="input focus"><svg class="icon"><use href="#i-globe"/></svg><span class="mono">booking.harbourpine.example</span></div>
+					</div>
+					<div class="found">
+						<div class="found-head">What it points at now</div>
+						<ul>
+							<li class="warn"><svg class="icon"><use href="#i-triangle-alert"/></svg><span>It points to <span class="mono">198.51.100.20</span>, where another site answers. Visitors keep going there until you change the record.</span></li>
+							<li><svg class="icon"><use href="#i-circle-check"/></svg><span>Its DNS is kept at Namecheap.</span></li>
+							<li><svg class="icon"><use href="#i-circle-check"/></svg><span>No other service here uses it.</span></li>
+						</ul>
+					</div>
+					<span class="sub-title">The record to change at Namecheap</span>
+					<div class="rec">
+						<div class="rec-row head"><span>Type</span><span>Name</span><span>Value</span><span></span></div>
+						<div class="rec-row">
+							<span class="mono">A</span>
+							<span class="mono">booking</span>
+							<span class="mono strong">178.62.40.117</span>
+							<button class="btn btn-sm btn-ghost btn-icon" title="Copy the value"><svg class="icon"><use href="#i-copy"/></svg></button>
+						</div>
+						<div class="rec-note"><svg class="icon"><use href="#i-info"/></svg><span>Change it now, so it spreads while you finish here. It can take a few minutes, sometimes longer.</span></div>
+					</div>
+					<button class="more"><svg class="icon"><use href="#i-chevron-right"/></svg>More options <small>www, a password, only a path</small></button>
+				</div>
+				<div class="dialog-foot">
+					<span class="muted">Live in a few seconds. No deploy.</span>
+					<span class="spacer"></span>
+					<button class="btn">Cancel</button>
+					<button class="btn btn-primary">Add domain</button>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>With Cloudflare connected, there is nothing to copy</h2>
+			<p>Stackstead already makes the record itself for a domain in a connected Cloudflare account, and never touches one it did not make. The others leave the record to you.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<div class="dialog-step"><span class="pips"><i class="now"></i><i></i></span>Step 1 of 2</div>
+					<h2>Add a domain to booking-api</h2>
+					<p>Visitors who open it will see booking-api, on port 8080.</p>
+				</div>
+				<div class="dialog-body">
+					<div class="field">
+						<span class="label">Domain</span>
+						<div class="input focus"><svg class="icon"><use href="#i-globe"/></svg><span class="mono">bookings.portal.example.com</span></div>
+					</div>
+					<div class="found">
+						<div class="found-head">What it points at now</div>
+						<ul>
+							<li><svg class="icon"><use href="#i-circle-check"/></svg><span>Nothing. No record exists for it yet.</span></li>
+							<li><svg class="icon"><use href="#i-circle-check"/></svg><span><b>example.com</b> is in your Cloudflare account, so Stackstead makes the record.</span></li>
+						</ul>
+					</div>
+					<span class="sub-title">The record Stackstead will make</span>
+					<div class="rec">
+						<div class="rec-row head"><span>Type</span><span>Name</span><span>Value</span><span></span></div>
+						<div class="rec-row">
+							<span class="mono">A</span>
+							<span class="mono">bookings.portal</span>
+							<span class="mono strong">178.62.40.117</span>
+							<span></span>
+						</div>
+						<div class="rec-note"><svg class="icon"><use href="#i-info"/></svg><span>It is marked "managed by Stackstead" in Cloudflare. Records you made yourself are never changed.</span></div>
+					</div>
+					<div class="switch-line">
+						<button class="switch" role="switch" aria-checked="false" aria-label="Proxied through Cloudflare"></button>
+						<span class="two"><b>Proxied through Cloudflare</b><span>Visitors go through Cloudflare first. HTTPS still works, because the certificate is proven through DNS.</span></span>
+					</div>
+				</div>
+				<div class="dialog-foot">
+					<span class="muted">Live in about a minute. No deploy.</span>
+					<span class="spacer"></span>
+					<button class="btn">Cancel</button>
+					<button class="btn btn-primary">Add domain</button>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>2. Watch it arrive</h2>
+			<p>Most references make you press Verify and answer yes or no. Openship says when it last checked and when it checks next. Here each step is named as it passes, and nothing has to be pressed.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<div class="dialog-step"><span class="pips"><i class="done"></i><i class="now"></i></span>Step 2 of 2</div>
+					<h2>booking.harbourpine.example is on its way</h2>
+					<p>You can close this. You are told when it is ready.</p>
+				</div>
+				<div class="dialog-body">
+					<div class="steps boxed" aria-label="Progress">
+						<div class="step done"><svg class="icon"><use href="#i-circle-check"/></svg><span>Saved. The proxy on edge-01 is ready for it</span><span class="num">1s</span></div>
+						<div class="step done"><svg class="icon"><use href="#i-circle-check"/></svg><span>The record points here: <span class="mono">178.62.40.117</span></span><span class="num">after 4 min</span></div>
+						<div class="step now"><svg class="icon spin"><use href="#i-loader-circle"/></svg>Let's Encrypt is issuing the certificate<span class="num" data-elapsed="12">0m 12s</span></div>
+						<div class="step"><svg class="icon"><use href="#i-circle-dashed"/></svg>booking-api answers on it over HTTPS</div>
+					</div>
+					<div class="checked-line"><span>Checked 5 seconds ago. Next check in 10 seconds.</span><button class="btn btn-sm">Check now</button></div>
+				</div>
+				<div class="dialog-foot">
+					<button class="btn btn-ghost">Remove the domain</button>
+					<span class="spacer"></span>
+					<button class="btn">Close</button>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>When it does not arrive</h2>
+			<p>CapRover's whole answer is "Verification Failed." Zeabur is the model: plain words, the fix, and the issuer's own words folded away. Here being behind Cloudflare is not an error.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<h2>booking.harbourpine.example is not reachable yet</h2>
+					<p>Added 2 days ago. Your other addresses are not affected.</p>
+				</div>
+				<div class="dialog-body">
+					<div class="steps boxed" aria-label="Progress">
+						<div class="step done"><svg class="icon"><use href="#i-circle-check"/></svg><span>Saved. The proxy on edge-01 is ready for it</span><span class="num">2 days ago</span></div>
+						<div class="step fail"><svg class="icon"><use href="#i-circle-x"/></svg><span>The record points to <span class="mono">198.51.100.20</span>, not this server</span><span class="num">still checking</span></div>
+						<div class="step"><svg class="icon"><use href="#i-circle-dashed"/></svg>The certificate</div>
+					</div>
+					<div class="rec">
+						<div class="rec-row head"><span>Type</span><span>Name</span><span>Value</span><span></span></div>
+						<div class="rec-row">
+							<span class="mono">A</span>
+							<span class="mono">booking</span>
+							<span><span class="mono strong">178.62.40.117</span> <span class="mono was" style="margin-left:8px">198.51.100.20</span></span>
+							<button class="btn btn-sm btn-ghost btn-icon" title="Copy the value"><svg class="icon"><use href="#i-copy"/></svg></button>
+						</div>
+						<div class="rec-note"><svg class="icon"><use href="#i-square-terminal"/></svg><span>To check it yourself: <span class="mono">dig +short booking.harbourpine.example</span> should print <span class="mono">178.62.40.117</span></span></div>
+					</div>
+					<span class="sub-title">Other things it can say, each with its one fix</span>
+					<div class="checks">
+						<div class="check">
+							<span class="state ok">Cloudflare</span>
+							<p>The record points to Cloudflare's proxy. That is fine. If HTTPS fails, set Cloudflare's SSL mode to Full (strict).</p>
+						</div>
+						<div class="check">
+							<span class="state idle">No record</span>
+							<p>Nothing is set for the name yet. Create the record above.</p>
+						</div>
+						<div class="check">
+							<span class="state err">Port 80</span>
+							<p>Port 80 is closed on edge-01, so the certificate cannot be proven. Open it in DigitalOcean's firewall.</p>
+						</div>
+						<div class="check">
+							<span class="state warn">Limit</span>
+							<p>Let's Encrypt limits new certificates for a domain each week and turned this one down. Stackstead tries again on Thursday.</p>
+						</div>
+					</div>
+					<button class="more"><svg class="icon"><use href="#i-chevron-right"/></svg>What Let's Encrypt said <small>its own words, for when you need them</small></button>
+				</div>
+				<div class="dialog-foot">
+					<a class="link ai" href="#"><svg class="icon"><use href="#i-sparkles"/></svg>Ask the assistant</a>
+					<span class="spacer"></span>
+					<button class="btn">Remove the domain</button>
+					<button class="btn btn-primary">Check now</button>
+				</div>
+			</div>
+		</section>
+	</div>
+</main>
+
+<script>window.PAGE = { manual: true }</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+<script>
+// The switch is live.
+for (const sw of document.querySelectorAll('.switch')) {
+	sw.addEventListener('click', () => sw.setAttribute('aria-checked', String(sw.getAttribute('aria-checked') !== 'true')))
+}
+document.getElementById('theme').addEventListener('click', () => {
+	const root = document.documentElement
+	if (root.dataset.theme === 'dark') delete root.dataset.theme
+	else root.dataset.theme = 'dark'
+})
+document.documentElement.dataset.h = document.documentElement.scrollHeight
+</script>
+</body>
+</html>

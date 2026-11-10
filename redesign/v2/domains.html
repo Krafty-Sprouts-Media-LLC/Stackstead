@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Domains · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" title="Domains"><svg class="icon"><use href="#i-globe"/></svg></span>
+		<div>
+			<div class="title-line">
+				<h1>Domains</h1>
+				<span class="state warn pill">1 needs DNS</span>
+				<button class="hint" title="Every address that reaches your services, and whether DNS and HTTPS are right. Certificates are issued and renewed by themselves; this page tells you when DNS needs your help."><svg class="icon"><use href="#i-info"/></svg></button>
+			</div>
+			<p class="verdict">10 of 11 addresses point here and have HTTPS. booking.harbourpine.example points to another server.</p>
+		</div>
+		<div class="title-actions">
+			<button class="btn"><svg class="icon"><use href="#i-refresh-cw"/></svg>Check all now</button>
+			<a class="btn btn-primary" href="add-domain.html"><svg class="icon"><use href="#i-plus"/></svg>Add domain</a>
+		</div>
+	</div>
+
+	<div class="stack">
+		<section class="panel facts figures" aria-label="Key numbers">
+			<div class="fact">
+				<span class="k">Addresses</span>
+				<span class="v num">11</span>
+				<span class="n">On 2 servers</span>
+			</div>
+			<div class="fact">
+				<span class="k">DNS correct</span>
+				<span class="v num">10 / 11</span>
+				<span class="n">1 points elsewhere</span>
+			</div>
+			<div class="fact">
+				<span class="k">HTTPS valid</span>
+				<span class="v num">10</span>
+				<span class="n">1 waits for DNS</span>
+			</div>
+			<div class="fact">
+				<span class="k">Next renewal</span>
+				<span class="v num">In 4 days</span>
+				<span class="n">The automations address</span>
+			</div>
+			<div class="fact">
+				<span class="k">Records made for you</span>
+				<span class="v num">4</span>
+				<span class="n">In Cloudflare</span>
+			</div>
+			<div class="fact">
+				<span class="k">Last checked</span>
+				<span class="v num">40 s ago</span>
+				<span class="n">Every minute</span>
+			</div>
+		</section>
+
+		<section class="panel" aria-labelledby="attention">
+			<div class="panel-head">
+				<h2 class="panel-title" id="attention">Needs attention</h2>
+				<span class="bubble" style="box-shadow:none">1</span>
+			</div>
+			<article class="issue">
+				<span class="issue-mark"><svg class="icon"><use href="#i-triangle-alert"/></svg></span>
+				<div>
+					<h3>booking.harbourpine.example points to another server</h3>
+					<p>It points to 198.51.100.20, where another site answers. Visitors who open it do not reach <a href="service-domains.html">booking-api</a>, and its certificate cannot be issued. Its DNS is kept at Namecheap, so the record is yours to change.</p>
+					<code class="tech">A booking.harbourpine.example is 198.51.100.20 · should be 178.62.40.117 (edge-01)</code>
+				</div>
+				<div class="issue-side">
+					<span class="issue-meta">Action needed · for 2 days</span>
+					<div class="issue-actions">
+						<a class="btn btn-primary" href="service-domains.html?pick=booking.harbourpine.example">See the record to change</a>
+						<button class="btn">Check now</button>
+						<button class="btn btn-ghost">Snooze 24 h</button>
+					</div>
+				</div>
+			</article>
+		</section>
+
+		<section class="panel" aria-labelledby="all">
+			<div class="panel-head">
+				<h2 class="panel-title" id="all">Every address</h2>
+				<span class="panel-note">Grouped by project, with where its records should point</span>
+				<div class="panel-tools">
+					<span class="search-box" style="width:230px;height:30px;font-size:13px"><svg class="icon"><use href="#i-search"/></svg>Find an address or a service</span>
+					<div class="seg" aria-label="Show">
+						<button aria-pressed="true">All<span class="n">11</span></button>
+						<button aria-pressed="false">Needs attention<span class="n">1</span></button>
+						<button aria-pressed="false">Redirects<span class="n">2</span></button>
+						<button aria-pressed="false">Temporary<span class="n">11</span></button>
+					</div>
+				</div>
+			</div>
+			<table class="table">
+				<thead>
+					<tr><th>Address</th><th>Service</th><th>DNS</th><th>HTTPS</th><th>How it gets HTTPS</th><th></th></tr>
+				</thead>
+				<tbody id="rows"></tbody>
+			</table>
+			<div class="key-line">
+				<span><svg class="icon"><use href="#i-clock"/></svg>Checked every minute from the control server</span>
+				<span>Certificates renew by themselves about 30 days before they end</span>
+				<span>Temporary addresses are left out until you ask for them</span>
+			</div>
+		</section>
+
+		<div class="cols" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+			<section class="panel" aria-labelledby="providers">
+				<div class="panel-head">
+					<h2 class="panel-title" id="providers">Where your DNS is kept</h2>
+					<button class="hint" title="With a provider connected, Stackstead makes and fixes the records itself, and can get certificates through DNS. It never touches a record it did not make."><svg class="icon"><use href="#i-info"/></svg></button>
+				</div>
+				<div class="rows divided loose">
+					<div class="row">
+						<div class="row-main"><b>Cloudflare</b><span>example.com and portal.preview.example. Stackstead makes the records and gets certificates through DNS.</span></div>
+						<span class="state ok">Connected</span>
+					</div>
+					<div class="row">
+						<div class="row-main"><b>Namecheap</b><span>harbourpine.example and cornerbakery.example. It cannot be connected yet, so their records are yours to make.</span></div>
+						<span class="state idle">By hand</span>
+					</div>
+				</div>
+			</section>
+
+			<section class="panel" aria-labelledby="newapps">
+				<div class="panel-head">
+					<h2 class="panel-title" id="newapps">Addresses for new apps</h2>
+					<button class="hint" title="Every app with a port gets an address the moment it is deployed, so it can be opened before you own a domain for it."><svg class="icon"><use href="#i-info"/></svg></button>
+				</div>
+				<div class="rows divided loose">
+					<div class="row">
+						<div class="row-main"><b>Temporary, for testing</b><span>A new app gets an address from its server's IP, like <span class="mono">name.178-62-40-117.sslip.io</span>, with HTTPS and no DNS.</span></div>
+						<span class="state ok">In use</span>
+					</div>
+					<div class="row">
+						<div class="row-main"><b>Under a domain of yours</b><span>Like <span class="mono">name.apps.example.com</span>, with one certificate for all of them. It needs a domain kept at Cloudflare.</span></div>
+						<button class="btn btn-sm">Set it up</button>
+					</div>
+				</div>
+			</section>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'domains',
+	crumbs: ['Domains'],
+}
+
+// Each group: its name, the server and where records should point; then its addresses.
+// An address: host, what it does, service, chip, DNS, HTTPS, days, how it gets HTTPS, link.
+const OK = ['ok', 'Points here']
+const GROUPS = [
+	[
+		'Customer Portal',
+		'edge-01',
+		'178.62.40.117',
+		[
+			['portal.example.com', 'Shows portal-web', 'portal-web', '', OK, ['ok', 'Valid'], '44 days left', 'Through DNS, with Cloudflare'],
+			['api.portal.example.com', 'Shows booking-api', 'booking-api', '', OK, ['ok', 'Valid'], '44 days left', 'Through DNS, with Cloudflare', 'service-domains.html'],
+			['bookings.portal.example.com', 'Sends visitors to api.portal.example.com', 'booking-api', '', OK, ['ok', 'Valid'], '61 days left', 'Through DNS, with Cloudflare', 'service-domains.html?pick=bookings.portal.example.com'],
+			['booking.harbourpine.example', 'Will show booking-api', 'booking-api', '', ['err', 'Points elsewhere'], ['idle', 'Waiting for DNS'], 'No certificate yet', 'By the proxy, once it points here', 'service-domains.html?pick=booking.harbourpine.example', 'Fix DNS'],
+			['pr-142.portal.preview.example', 'Shows the preview of pull request 142', 'portal-web', 'pr-142', OK, ['ok', 'Valid'], '80 days left', 'One wildcard for every preview'],
+		],
+	],
+	[
+		'Corner Bakery',
+		'main-01',
+		'49.12.188.31',
+		[
+			['shop.cornerbakery.example', 'Shows bakery-shop', 'bakery-shop', '', OK, ['ok', 'Valid'], '61 days left', 'By the proxy'],
+			['www.cornerbakery.example', 'Sends visitors to shop.cornerbakery.example', 'bakery-shop', '', OK, ['ok', 'Valid'], '61 days left', 'By the proxy'],
+		],
+	],
+	[
+		'Internal tools',
+		'main-01',
+		'49.12.188.31',
+		[
+			['flows.harbourpine.example', 'Shows automations', 'automations', '', OK, ['ok', 'Valid'], '34 days left, renews in 4', 'By the proxy'],
+			['status.harbourpine.example', 'Shows status-page', 'status-page', '', OK, ['ok', 'Valid'], '75 days left', 'By the proxy'],
+			['stats.harbourpine.example', 'Shows analytics', 'analytics', '', OK, ['ok', 'Valid'], '75 days left', 'By the proxy'],
+		],
+	],
+]
+
+const copy = '<svg class="icon" style="width:13px;height:13px;margin-left:4px;vertical-align:-2px"><use href="#i-copy"/></svg>'
+document.getElementById('rows').innerHTML =
+	GROUPS.map(
+		([project, server, ip, list]) =>
+			`<tr class="group"><td colspan="6">${project}<small>on ${server}, records point to <span class="mono">${ip}</span><button title="Copy the IP address">${copy}</button></small></td></tr>` +
+			list
+				.map(
+					([host, does, service, chip, dns, https, days, how, href, act]) => `<tr>
+				<td class="two"><b><a class="mono" href="${href || '#'}">${host}</a></b><span>${does}</span></td>
+				<td><a class="strong" href="${href ? 'service-domains.html' : '#'}">${service}</a>${chip ? ` <span class="chip">${chip}</span>` : ''}</td>
+				<td><span class="state ${dns[0]}">${dns[1]}</span></td>
+				<td class="two"><b><span class="state ${https[0]}">${https[1]}</span></b><span>${days}</span></td>
+				<td class="muted">${how}</td>
+				<td class="right">${act ? `<a class="btn btn-sm" href="${href}">${act}</a>` : ''}</td>
+			</tr>`,
+				)
+				.join(''),
+	).join('') +
+	`<tr class="platform">
+		<td class="two"><b><a class="mono" href="#">panel.harbourpine.example</a></b><span>The dashboard you are looking at</span></td>
+		<td><a class="strong" href="#">control-01</a> <span class="chip">Platform</span></td>
+		<td><span class="state ok">Points here</span></td>
+		<td class="two"><b><span class="state ok">Valid</span></b><span>52 days left</span></td>
+		<td class="muted">By the proxy</td>
+		<td></td>
+	</tr>`
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>
