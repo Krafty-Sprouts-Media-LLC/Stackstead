@@ -8,7 +8,7 @@ description: Connect GitHub, point a service at a repository, and deploy every p
 ## Before you start
 
 - An instance admin of your control server connects GitHub, once. Owners and admins of a workspace then add the GitHub accounts and organisations whose code they build.
-- The repository has a `Dockerfile` (or, later in this guide, none at all).
+- The repository has a `Dockerfile`, or an app Railpack can build without one (see below).
 - The server that runs the environment does the building. It needs Docker 24 or newer and room on its disk: builds keep a cache of their layers.
 
 ## Connect GitHub
@@ -29,6 +29,12 @@ Open the service, then **Settings, Source**, and choose **Build from Git**.
 - **Secret build arguments**: the names of the service's secret variables the build may read. They reach the build as secrets and never end up in the image. In the Dockerfile, read one with `RUN --mount=type=secret,id=NPM_TOKEN`.
 
 Save, then choose the source. Switching changes nothing until the next deploy; Stackstead offers **Deploy now**. The registry image and its settings are kept, so switching back loses nothing.
+
+## Without a Dockerfile
+
+Under **How to build**, choose **Without a Dockerfile (Railpack)**. [Railpack](https://railpack.com) looks at the build folder's files (Node, Python, Go, PHP, Ruby, Java and more) and works out how to build the app; the image is built on the server like any other, inside the same build limits. Stackstead uses one release of Railpack at a time, checked against its published checksum, and moves to a newer one a week after it comes out.
+
+If a switch to Git fails because there is no Dockerfile, Stackstead offers **Build without a Dockerfile (Railpack)**. A Dockerfile left in the build folder is ignored, and the switch says so. When Railpack finds nothing it knows how to build, the build step says what to do: add a Dockerfile, or point the build folder at the app.
 
 ## The branch each environment follows
 

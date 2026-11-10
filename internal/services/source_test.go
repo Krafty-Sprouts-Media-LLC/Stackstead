@@ -466,3 +466,34 @@ func TestSource_EnvironmentBranch(t *testing.T) {
 		t.Fatalf("saving the same branch again = %v", err)
 	}
 }
+
+// A Git source can build without a Dockerfile, with Railpack: switching to
+// it checks the branch, not a Dockerfile, and says when a Dockerfile in the
+// build folder will be ignored.
+func TestSource_RailpackNeedsNoDockerfile(t *testing.T) {
+	f := sourceSetup(t)
+	if err := f.setGit(f.svc, map[string]any{"installationId": 42, "repoId": 8, "builder": "railpack", "context": "apps/web"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.switchTo(f.svc, "git"); err != nil {
+		t.Fatalf("switching with Railpack and no Dockerfile: %v", err)
+	}
+	if s := f.get(f.svc); s.Source.Git.Builder != "railpack" {
+		t.Fatalf("builder %q", s.Source.Git.Builder)
+	}
+	if a := f.lastActivity(); !strings.Contains(a, "Railpack") || strings.Contains(a, "ignored") {
+		t.Fatalf("activity %q", a)
+	}
+	// With a Dockerfile in the build folder, the switch says it is ignored.
+	_ = f.switchTo(f.svc, "registry")
+	f.repos.files["harbourpine/payroll@main:apps/web/Dockerfile"] = true
+	if err := f.switchTo(f.svc, "git"); err != nil {
+		t.Fatal(err)
+	}
+	if a := f.lastActivity(); !strings.Contains(a, "The Dockerfile in apps/web is ignored") {
+		t.Fatalf("activity %q", a)
+	}
+	if msg := invalid(t, f.setGit(f.svc, map[string]any{"installationId": 42, "repoId": 8, "builder": "nixpacks"})); !strings.Contains(msg, "Railpack") {
+		t.Fatalf("an unknown builder = %q", msg)
+	}
+}

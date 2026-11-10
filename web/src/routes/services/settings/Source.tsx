@@ -52,6 +52,26 @@ export function SourceSection({ s, badge, registry }: { s: Service; badge: React
 			setBusy(false)
 		}
 	}
+	// The Dockerfile is not on the branch: build without one, with Railpack.
+	const noDockerfile = /Dockerfile/.test(error) && /not found|no file/i.test(error)
+	const switchToRailpack = async () => {
+		setBusy(true)
+		setError('')
+		try {
+			await api(`${wsPath(w.id)}/services/${s.id}/source`, {
+				method: 'PUT',
+				body: { git: { ...git, builder: 'railpack' } },
+			})
+			await api(`${wsPath(w.id)}/services/${s.id}/source/active`, { method: 'PUT', body: { to: 'git' } })
+			await refresh(w.id, s.id, s.environmentId)
+			setView('git')
+			setSwitched('git')
+		} catch (e) {
+			setError((e as Error).message)
+		} finally {
+			setBusy(false)
+		}
+	}
 	const deployNow = async () => {
 		try {
 			await api(`${wsPath(w.id)}/services/${s.id}/deploy`, { method: 'POST', body: {} })
@@ -121,8 +141,18 @@ export function SourceSection({ s, badge, registry }: { s: Service; badge: React
 					</Hint>
 				)}
 				<FormError>{error}</FormError>
+				{noDockerfile && (
+					<div className="mt-2 flex flex-wrap items-center gap-2 text-[13px]">
+						<span className="text-muted-foreground">
+							Railpack can work out how to build it from its files instead.
+						</span>
+						<Button size="sm" variant="outline" disabled={busy} onClick={switchToRailpack}>
+							Build without a Dockerfile (Railpack)
+						</Button>
+					</div>
+				)}
 			</Panel>
-			{view === 'registry' ? registry : <GitPanel s={s} git={git} />}
+			{view === 'registry' ? registry : <GitPanel key={git.builder ?? ''} s={s} git={git} />}
 		</>
 	)
 }
@@ -148,6 +178,7 @@ function GitPanel({ s, git }: { s: Service; git: GitSource }) {
 	)
 	const [secretArgs, setSecretArgs] = useState((git.secretBuildArgs ?? []).join(', '))
 	const [wait, setWait] = useState(git.waitForChecks !== false)
+	const [railpack, setRailpack] = useState(git.builder === 'railpack')
 	const [error, setError] = useState('')
 	const [busy, setBusy] = useState(false)
 
@@ -166,6 +197,7 @@ function GitPanel({ s, git }: { s: Service; git: GitSource }) {
 						dockerfile: dockerfile.trim(),
 						context: context.trim(),
 						watchPaths: lines(watch),
+						builder: railpack ? 'railpack' : '',
 						buildArgs: Object.fromEntries(
 							lines(args).map((l) => {
 								const i = l.indexOf('=')
@@ -219,14 +251,37 @@ function GitPanel({ s, git }: { s: Service; git: GitSource }) {
 						))}
 					</select>
 				</Field>
-				<Field label="Dockerfile" htmlFor="git-dockerfile" help="Its path in the repository.">
-					<Input
-						id="git-dockerfile"
-						className="h-8 font-mono text-[12px]"
-						value={dockerfile}
-						onChange={(e) => setDockerfile(e.target.value)}
-					/>
+				<Field
+					label="How to build"
+					help="Railpack works out how to build an app from its files: Node, Python, Go, PHP, Ruby, Java and more."
+				>
+					<fieldset className="flex flex-wrap gap-3 text-[13px]">
+						<legend className="sr-only">How to build</legend>
+						<label className="inline-flex items-center gap-1.5">
+							<input
+								type="radio"
+								name="git-builder"
+								checked={!railpack}
+								onChange={() => setRailpack(false)}
+							/>
+							With the Dockerfile
+						</label>
+						<label className="inline-flex items-center gap-1.5">
+							<input type="radio" name="git-builder" checked={railpack} onChange={() => setRailpack(true)} />
+							Without a Dockerfile (Railpack)
+						</label>
+					</fieldset>
 				</Field>
+				{!railpack && (
+					<Field label="Dockerfile" htmlFor="git-dockerfile" help="Its path in the repository.">
+						<Input
+							id="git-dockerfile"
+							className="h-8 font-mono text-[12px]"
+							value={dockerfile}
+							onChange={(e) => setDockerfile(e.target.value)}
+						/>
+					</Field>
+				)}
 				<Field
 					label="Build folder"
 					htmlFor="git-context"

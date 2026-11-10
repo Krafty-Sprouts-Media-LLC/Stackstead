@@ -110,6 +110,8 @@ type Builder struct {
 	// WorkDir is where checkouts go while they build; the system's temporary
 	// folder when empty.
 	WorkDir string
+	// Railpack builds apps without a Dockerfile; nil keeps it under WorkDir.
+	Railpack *Railpack
 	// Solve builds an image from a checkout and adds it to Docker under its
 	// tag, writing progress lines to line. The default runs BuildKit in the
 	// builder container.

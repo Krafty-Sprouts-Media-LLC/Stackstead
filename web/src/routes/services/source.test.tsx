@@ -1,7 +1,7 @@
 // Tests for a service's source: switching between a registry image and a
 // build from Git says nothing changes until a deploy, and the server's own
 // words come back when the repository has no Dockerfile where it was said.
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import { apiError, ME, mockApi, type Reply, renderAt } from '@/test/app'
@@ -122,5 +122,29 @@ describe('service source', () => {
 		expect(put?.body).toMatchObject({
 			git: { repoId: 7, dockerfile: 'docker/Dockerfile.api', watchPaths: ['api/**'] },
 		})
+	})
+
+	it('source settings offer Railpack when there is no Dockerfile', async () => {
+		let active: 'registry' | 'git' = 'registry'
+		let tries = 0
+		const calls = api(() => service(active), {
+			[`PUT ${W}/services/s1/source/active`]: () => {
+				tries++
+				if (tries === 1)
+					return apiError(422, 'invalid', 'Dockerfile was not found on main in harbourpine/booking.')
+				active = 'git'
+				return { body: { ok: true } }
+			},
+			[`PUT ${W}/services/s1/source`]: { body: { ok: true } },
+		})
+		renderAt('/w/w1/services/s1?tab=settings')
+		await userEvent.click(await screen.findByRole('radio', { name: 'Build from Git' }))
+		await userEvent.click(
+			await screen.findByRole('button', { name: 'Build without a Dockerfile (Railpack)' }),
+		)
+		await waitFor(() => expect(tries).toBe(2))
+		const put = calls.find((c) => c.method === 'PUT' && c.path === `${W}/services/s1/source`)
+		expect(put?.body).toMatchObject({ git: { repoId: 7, builder: 'railpack' } })
+		expect(await screen.findByRole('status', { name: 'Source switched' })).toBeInTheDocument()
 	})
 })

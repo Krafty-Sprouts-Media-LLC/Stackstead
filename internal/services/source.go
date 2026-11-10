@@ -67,6 +67,9 @@ type GitSource struct {
 	RepoID         int64 `json:"repoId,omitempty"`
 	// FullName is owner/name as GitHub last told us, never as a request did.
 	FullName string `json:"fullName,omitempty"`
+	// Builder is how the image is built: "" with the Dockerfile, or
+	// "railpack" without one (Railpack works out how from the files).
+	Builder string `json:"builder,omitempty"`
 	// Dockerfile and Context are paths inside the repository.
 	Dockerfile string `json:"dockerfile,omitempty"`
 	Context    string `json:"context,omitempty"`
@@ -124,10 +127,20 @@ func repoRelative(p, fallback, what string) (string, error) {
 	return path.Clean(p), nil
 }
 
+// BuilderRailpack builds without a Dockerfile.
+const BuilderRailpack = "railpack"
+
 // checkGit returns g as it is stored: cleaned, with its defaults, or the
 // refusal a person can act on. The repository is checked by the caller.
 func checkGit(g GitSource) (GitSource, error) {
 	var err error
+	switch g.Builder = strings.ToLower(strings.TrimSpace(g.Builder)); g.Builder {
+	case "", "dockerfile":
+		g.Builder = ""
+	case BuilderRailpack:
+	default:
+		return GitSource{}, actions.Invalid("Build with the Dockerfile, or without one with Railpack.")
+	}
 	if g.Dockerfile, err = repoRelative(g.Dockerfile, "Dockerfile", "the Dockerfile"); err != nil {
 		return GitSource{}, err
 	}
@@ -282,7 +295,11 @@ func RegisterSourceActions(reg *actions.Registry, repos Repos) {
 				if err := saveSource(ctx, tx, s, src, true); err != nil {
 					return actions.Result{}, err
 				}
-				said = append(said, "it builds "+git.FullName+" with "+git.Dockerfile)
+				if git.Builder == BuilderRailpack {
+					said = append(said, "it builds "+git.FullName+" with Railpack, without a Dockerfile")
+				} else {
+					said = append(said, "it builds "+git.FullName+" with "+git.Dockerfile)
+				}
 			}
 			return actions.Result{
 				Output:   map[string]any{"ok": true},
@@ -330,6 +347,13 @@ func RegisterSourceActions(reg *actions.Registry, repos Repos) {
 					return actions.Result{}, err
 				}
 				summary = "Switched " + s.Name + " to build from Git (" + src.Git.FullName + ", " + env.GitBranch + ")."
+				if src.Git.Builder == BuilderRailpack {
+					summary = "Switched " + s.Name + " to build from Git with Railpack, without a Dockerfile (" + src.Git.FullName + ", " + env.GitBranch + ")."
+					df := path.Join(src.Git.Context, "Dockerfile")
+					if ok, err := repos.Exists(ctx, src.Git.InstallationID, src.Git.FullName, env.GitBranch, df); err == nil && ok {
+						summary += " The Dockerfile in " + src.Git.Context + " is ignored: Railpack works out how to build from the files."
+					}
+				}
 			}
 			// GitHub answered a switch to Git, so the repository is readable.
 			if err := saveSource(ctx, tx, s, src, to == SourceGit); err != nil {
@@ -370,7 +394,12 @@ func checkBuildable(ctx context.Context, repos Repos, name string, g GitSource, 
 			return false, actions.Invalid("GitHub could not be reached to check " + g.FullName + ". Nothing was switched. Try again in a moment.")
 		}
 	}
-	if ok, err := ask(branch, g.Dockerfile); err != nil || ok {
+	if g.Builder == BuilderRailpack {
+		// Railpack needs no Dockerfile: the branch is enough.
+		if ok, err := ask(branch, ""); err != nil || ok {
+			return err
+		}
+	} else if ok, err := ask(branch, g.Dockerfile); err != nil || ok {
 		return err
 	}
 	if ok, err := ask(branch, ""); err != nil {

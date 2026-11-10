@@ -15,6 +15,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 - Build limits per server (CPU, memory, builds at once, build cache), from its size, changed by admins; a build that runs out of memory or disk says so plainly.
 - A snapshot of each linked PostgreSQL database before a release step, the last three kept, and a restore that stops the linked apps, runs in one transaction (a failed restore changes nothing) and can roll the app back too.
 - Rollback runs the exact image that ran, by its ID, whichever source the service uses now; the last five images of each service are kept. When one is gone, rollback offers to copy it from a server that has it or to rebuild its commit, labelled as a rebuild. Promote to an environment on another server copies the exact image through Stackstead's own connections, only the layers that server lacks.
+- Building without a Dockerfile: Railpack works out how to build an app from its files (Node, Python, Go, PHP, Ruby, Java and more), pinned to one release checked against its published checksum, inside the same build limits.
 - Optional: a registry login can take every build too, into one repository, each under its own tag (never `latest`).
 - Guide: [Build from Git](docs/site/src/content/docs/build-from-git.md).
 

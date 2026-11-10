@@ -62,6 +62,9 @@ type ImageBuild struct {
 	Args       map[string]string
 	Secrets    map[string]string // reach the build as secret mounts, by name
 	Platform   string
+	// Plan is a Railpack build plan; set, the image is built from it with
+	// Railpack's frontend instead of from the Dockerfile.
+	Plan string
 }
 
 // paths returns the build folder and the Dockerfile as real paths, refusing
@@ -91,6 +94,9 @@ func (req ImageBuild) paths() (contextDir, dockerfile string, err error) {
 	}
 	if contextDir, err = resolve(req.Context, "build folder"); err != nil {
 		return "", "", err
+	}
+	if req.Plan != "" {
+		return contextDir, req.Plan, nil
 	}
 	if dockerfile, err = resolve(req.Dockerfile, "Dockerfile"); err != nil {
 		return "", "", err
@@ -243,6 +249,11 @@ func (b *Builder) buildkitSolve(ctx context.Context, req ImageBuild, line func(s
 		return err
 	}
 	attrs := map[string]string{"filename": filepath.Base(dockerfile)}
+	frontend := "dockerfile.v0"
+	if req.Plan != "" {
+		// Railpack's own frontend, at the pinned version, builds the plan.
+		frontend, attrs["source"] = "gateway.v0", RailpackFrontend
+	}
 	for k, v := range req.Args {
 		attrs["build-arg:"+k] = v
 	}
@@ -282,7 +293,7 @@ func (b *Builder) buildkitSolve(ctx context.Context, req ImageBuild, line func(s
 		_, _ = disp.UpdateFrom(context.WithoutCancel(ctx), status)
 	}()
 	_, err = c.Solve(ctx, nil, client.SolveOpt{
-		Frontend:      "dockerfile.v0",
+		Frontend:      frontend,
 		FrontendAttrs: attrs,
 		LocalMounts:   map[string]fsutil.FS{"context": ctxFS, "dockerfile": dfFS},
 		Session:       []bksession.Attachable{secretsprovider.FromMap(secrets)},
@@ -467,10 +478,18 @@ func (r *Reconciler) build(ctx context.Context, j proto.Job, logs func(proto.Job
 	if err := Clone(ctx, src, *bj, out.line); err != nil {
 		return fail(err)
 	}
-	id, err := b.Build(ctx, ImageBuild{
+	ib := ImageBuild{
 		Dir: src, Dockerfile: bj.Dockerfile, Context: bj.Context, Tag: bj.Tag,
 		Args: bj.Args, Secrets: bj.Secrets, Platform: bj.Platform,
-	}, out.line)
+	}
+	if bj.Builder == "railpack" {
+		plan, err := b.RailpackPlan(ctx, ib, out.line)
+		if err != nil {
+			return fail(err)
+		}
+		ib.Plan = plan
+	}
+	id, err := b.Build(ctx, ib, out.line)
 	if err != nil {
 		return fail(b.Explain(ctx, err))
 	}

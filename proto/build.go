@@ -111,9 +111,12 @@ const TypeJobLog = "jobLog"
 // reach the build as BuildKit secret mounts (RUN --mount=type=secret,id=NAME),
 // never as build arguments, so they stay out of the image.
 type BuildJob struct {
-	RepoURL    string            `json:"repoUrl"`
-	Commit     string            `json:"commit"`
-	Token      string            `json:"token,omitempty"`
+	RepoURL string `json:"repoUrl"`
+	Commit  string `json:"commit"`
+	Token   string `json:"token,omitempty"`
+	// Builder is how the image is built: "" or "dockerfile" with the
+	// Dockerfile, "railpack" without one.
+	Builder    string            `json:"builder,omitempty"`
 	Dockerfile string            `json:"dockerfile"` // relative to the repository's root
 	Context    string            `json:"context"`    // the build folder, relative to the root
 	Tag        string            `json:"tag"`

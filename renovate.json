@@ -33,6 +33,12 @@
 			"matchDepNames": ["moby/buildkit"],
 			"groupName": "BuildKit",
 			"minimumReleaseAge": "7 days"
+		},
+		{
+			"description": "Railpack, which builds apps without a Dockerfile: a new release waits 7 days. Its pull request must also update railpackSums in internal/agent/railpack.go from the release's checksums.txt, or servers refuse the download.",
+			"matchDepNames": ["railwayapp/railpack"],
+			"groupName": "Railpack",
+			"minimumReleaseAge": "7 days"
 		}
 	],
 	"customManagers": [
@@ -70,6 +76,15 @@
 			"matchStrings": ["BuildkitImage\\s*=\\s*\"moby/buildkit:(?<currentValue>v[0-9][0-9.]*)\""],
 			"depNameTemplate": "moby/buildkit",
 			"datasourceTemplate": "docker"
+		},
+		{
+			"customType": "regex",
+			"description": "Railpack, pinned in the helper (the program and its BuildKit frontend move together).",
+			"managerFilePatterns": ["/^internal/agent/railpack\\.go$/"],
+			"matchStrings": ["RailpackVersion\\s*=\\s*\"(?<currentValue>[0-9][0-9.]*)\""],
+			"depNameTemplate": "railwayapp/railpack",
+			"datasourceTemplate": "github-releases",
+			"extractVersionTemplate": "^v(?<version>.*)$"
 		}
 	]
 }

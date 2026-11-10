@@ -78,6 +78,8 @@ export type Service = ServiceSummary & {
 
 /** A repository to build (internal/services GitSource). */
 export type GitSource = {
+	/** "railpack" builds without a Dockerfile; absent uses the Dockerfile. */
+	builder?: 'railpack' | ''
 	installationId?: number
 	repoId?: number
 	fullName?: string

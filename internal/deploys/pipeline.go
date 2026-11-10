@@ -452,7 +452,7 @@ func (r *deployRun) buildOne(ctx context.Context, p Plan, server uuid.UUID, arch
 	if arch != "" {
 		platform = "linux/" + arch
 	}
-	job := proto.BuildJob{RepoURL: strings.TrimRight(gh.Client.Web, "/") + "/" + b.Repo + ".git", Commit: b.Commit, Token: tok,
+	job := proto.BuildJob{RepoURL: strings.TrimRight(gh.Client.Web, "/") + "/" + b.Repo + ".git", Commit: b.Commit, Token: tok, Builder: g.Builder,
 		Dockerfile: g.Dockerfile, Context: g.Context, Tag: b.Image, Args: g.BuildArgs, Secrets: secrets, Platform: platform, StepKey: key}
 	if push := r.e.d.BuildPush; push != nil {
 		target, err := push(ctx, r.e.d.Pool, r.d.WorkspaceID, b.Image)
