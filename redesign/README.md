@@ -257,6 +257,25 @@ What changed from the approved page, and what is not drawn:
 - **Not drawn:** the notice that a newer push will replace this deployment; a failed deployment that a later one has already overtaken, where "Retry" would be wrong and "Deploy this commit again" takes its place; the pipeline page of a roll-back itself.
 - **Drawn but not built yet:** "usually 2m 40s" beside the running time; "with no alerts" on a version you can go back to; the note for the team; the count of release steps run since a version; the marked log line; the plain-words cause of a failure.
 
+## What the references do for domains and routing
+
+Compared on 2026-11-10, before this piece is drawn, from Dokploy's and Coolify's code; no pictures of their domains screens are in the folder. Stackstead's own guide (`docs/site/src/content/docs/domains.md`), what the dashboard has today, and demo v4's Domains page were looked at again. A wider study of the other references is logged separately when it finishes.
+
+| Product | Adding a domain | Help with DNS | The HTTPS certificate | Redirects, passwords and the rest | Every domain in one place |
+|---|---|---|---|---|---|
+| Dokploy | A dialog of about eleven fields: host, path, internal path, strip path, container port, custom entrypoint, HTTPS, certificate provider (None, Let's Encrypt, Custom), custom resolver, and middlewares typed by their Traefik names. A button makes a free sslip.io address, which has no HTTPS | A "Validate DNS" badge to click on each domain: "DNS Valid", "Behind Cloudflare", or "resolves to X but should point to Y". A help dialog: add an A record, wait 15 to 30 minutes | A badge "Cert: letsencrypt". Whether it was issued, or why not, is not shown. Uploaded certificates have their own page with expiry | Redirects sit on the Advanced tab as a pattern and a replacement, with two presets (to www, to non-www). A password sits under Advanced, Security. The proxy's raw file can be edited. A domain can be switched off. Compose domains need a redeploy | A table: service, host, path, port, entrypoint, protocol, certificate, created, status, with filters |
+| Coolify | A dialog with the address in parts, and "Generate domain" from the server's wildcard domain. Saving checks DNS and asks "add it anyway?" when it does not point to the server | A DNS state per domain, checked in the background. "Check all DNS". A list of the records still missing as Type, Name, Value, with a copy as a zone file. A Cloudflare button in the hosted version | Automatic. No state on this screen | Per domain: protocol redirect, www redirect, internal port, and whether search engines may index it. For the service: HTTP to HTTPS, and permanent or temporary redirects | Not found |
+| demo v4 | Not drawn | "Fix DNS" on the row, "Connect DNS provider" | Issuer, "renews automatically", days left; "Waiting for DNS" | A redirect column | The Domains & HTTPS page: one sentence, four numbers, every address with its service, DNS state, certificate and redirect |
+| Stackstead today | One field, and a tick for www. More options: http to https, only this path, a password. Every app has a temporary address with HTTPS from the start | Four DNS states, each with the exact record to fix. With Cloudflare connected it makes the record itself | Five states, with days left, and the reason when issuing fails. Certificates through DNS and one wildcard for all apps, with Cloudflare | www, http to https, a path, a password. Changes apply at once, with no deploy | On each service only. No page of all domains yet |
+
+What this shows:
+
+- **Dokploy shows its proxy's own words:** entrypoint, resolver, middleware, strip path. Stackstead's one field is the improvement to keep.
+- **Coolify's newest screen is the reference to beat:** a DNS state per domain, one button to check them all, and the missing records listed ready to copy.
+- **Neither says whether an automatic certificate was issued, or why not.** Stackstead already does.
+- **Nobody checks the whole way in:** DNS, the open ports, the certificate, the proxy and the app answering. Each checks DNS only. And nobody says what a domain points at now, before you take it over.
+- **What they have and Stackstead does not:** redirects you write yourself (Dokploy), a switch for search engines and permanent or temporary redirects (Coolify), switching a domain off without removing it (Dokploy), and a page of every domain (Dokploy, demo v4).
+
 ## The frame attempt 2 proposes
 
 1. **A left sidebar holds the platform.** The workspace switcher, search and one strong New button at the top; then Home and Activity; Projects, Deployments and Templates; Servers, Domains and Backups; Alerts, Metrics, Logs and Uptime; Approvals & AI. Settings and the account sit at the bottom. Links carry their state: 1 deploying, 6 alerts, 3 approvals.
