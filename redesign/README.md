@@ -14,7 +14,7 @@ The new Stackstead UI/UX: one design that every area of the platform builds on. 
 | Attempt | Files | What it tries | Owner's verdict |
 |---|---|---|---|
 | 1 | `v1/service.html` | The service page (booking-api). Everything demo v4's service page shows, in a fixed frame with far fewer sentences. The platform's areas sit across the top. | The page was approved as a direction ("Yes, do the rest"). The owner then questioned the top menu and the Databases link, and asked for a sidebar version (2026-11-10). |
-| 2 | `v2/sidebar.html`, `v2/index.html` (Home), `v2/service.html` | The same service page with a left sidebar, as the full-range references have. The menu holds demo v4's links without Databases. Inside a service it folds to its icons and the service's sections take its place. Also live: charts you can point at, a time range that redraws them, log lines that arrive, a light and dark switch. | Waiting (2026-11-10). |
+| 2 | `v2/sidebar.html`, `v2/index.html` (Home), `v2/projects.html`, `v2/project.html`, `v2/new-service.html`, `v2/service.html` | The same service page with a left sidebar, as the full-range references have. The menu holds demo v4's links without Databases. Inside a service it folds to its icons and the service's sections take its place. Also live: charts you can point at, a time range that redraws them, log lines that arrive, a light and dark switch. | Waiting (2026-11-10). |
 
 Pictures of each attempt are in `shots/`, taken at 1440 wide. `compare-v1.html` shows demo v4's service page beside attempt 1, and `compare-v2.html` shows attempt 1 beside attempt 2.
 
@@ -119,6 +119,14 @@ What this shows:
 - **The best single ideas:** Zeabur's review in plain words with a fit check, and its port read from the image; openship's detected framework with one Deploy button; devpush starting from the repository; Zeabur's project page that opens with what is wrong.
 - **Stackstead already does one thing none of them does:** it matches a saved registry login to the image, so it is never typed twice.
 - **Stackstead's gap:** you cannot start from a Git repository when creating; you make the service first and switch its source afterwards.
+
+The study of their code finished the same day and is logged on GitHub issue #191. It corrects two rows above: Coolify does start from the source and scans the repository (Dockerfile, port, `.env.example`), and ZaneOps checks the image and the repository live. It also confirms from Dokploy's code that its Docker source has its own registry URL, username and password fields and ignores the registries saved in settings.
+
+The owner agreed to the proposal ("Yes, draw them", 2026-11-10). Three pieces are drawn from it:
+
+- `v2/projects.html`: the list, as cards that show every service and its state, with a switch to rows.
+- `v2/project.html`: one project. Its sidebar lists the project's five sections and its services. The page opens with what is wrong, then the services with live figures and ticks for acting on several, then how they connect, then activity beside domains, shared variables, storage and previews.
+- `v2/new-service.html`: the New service flow, its steps side by side: say what to run; one thing to pick or type and the rest read for you; a review in plain words with checks; then Create and deploy.
 
 ## The frame attempt 2 proposes
 

@@ -12,7 +12,7 @@
 		{ id: 'home', label: 'Home', icon: 'house', href: 'index.html' },
 		{ id: 'activity', label: 'Activity', icon: 'list-checks' },
 		{ group: 'Apps' },
-		{ id: 'projects', label: 'Projects', icon: 'folders' },
+		{ id: 'projects', label: 'Projects', icon: 'folders', href: 'projects.html' },
 		{ id: 'deployments', label: 'Deployments', icon: 'rocket', count: '1', tone: 'run', title: '1 deployment is running' },
 		{ id: 'templates', label: 'Templates', icon: 'layout-template' },
 		{ group: 'Infrastructure' },
@@ -32,13 +32,15 @@
 	const THINGS = {
 		service: {
 			back: 'Customer Portal',
-			env: 'production',
+			backHref: 'project.html',
+			backTitle: 'Back to the project',
+			switchTitle: 'Switch to another service in production',
 			name: 'booking-api',
 			tone: 'warn',
 			groups: [
 				{
 					items: [
-						['overview', 'Overview'],
+						['overview', 'Overview', '', '', 'service.html'],
 						['deployments', 'Deployments', '4'],
 						['logs', 'Logs'],
 						['metrics', 'Metrics'],
@@ -67,6 +69,33 @@
 				label: 'Also in production',
 				items: [
 					['portal-web', 'ok', 'Next.js'],
+					['orders-db', 'ok', 'PostgreSQL 18'],
+				],
+			},
+		},
+		project: {
+			back: 'Projects',
+			backHref: 'projects.html',
+			backTitle: 'Back to all projects',
+			switchTitle: 'Switch to another project',
+			name: 'Customer Portal',
+			tone: 'warn',
+			groups: [
+				{
+					items: [
+						['services', 'Services', '3', '', 'project.html'],
+						['variables', 'Shared variables', '6'],
+						['previews', 'Preview environments', '1'],
+						['backups', 'Backups'],
+						['settings', 'Settings'],
+					],
+				},
+			],
+			siblings: {
+				label: 'Services in production',
+				items: [
+					['portal-web', 'ok', 'Next.js'],
+					['booking-api', 'warn', 'Laravel', 'service.html'],
 					['orders-db', 'ok', 'PostgreSQL 18'],
 				],
 			},
@@ -102,9 +131,9 @@
 			.map((g) => {
 				const label = g.label ? `<div class="sec-label">${g.label}</div>` : ''
 				const items = g.items
-					.map(([id, text, count, cls]) => {
+					.map(([id, text, count, cls, href]) => {
 						const here = id === section ? ' aria-current="page"' : ''
-						return `<a class="sec ${cls || ''}" href="#"${here}>${text}${count ? `<span class="count">${count}</span>` : ''}</a>`
+						return `<a class="sec ${cls || ''}" href="${href || '#'}"${here}>${text}${count ? `<span class="count">${count}</span>` : ''}</a>`
 					})
 					.join('')
 				return label + items
@@ -112,13 +141,13 @@
 			.join('')
 		const sib = t.siblings
 			? `<div class="siblings"><div class="sec-label">${t.siblings.label}</div>${t.siblings.items
-					.map(([name, tone, kind2]) => `<a class="sec" href="#"><span class="state ${tone} plain">${name}</span><span class="count">${kind2}</span></a>`)
+					.map(([name, tone, kind2, href]) => `<a class="sec" href="${href || '#'}"><span class="state ${tone} plain">${name}</span><span class="count">${kind2}</span></a>`)
 					.join('')}</div>`
 			: ''
 		return `
 		<nav class="pnav" aria-label="${t.name}">
-			<a class="back" href="#" title="Back to the project">${icon('arrow-left')}${t.back}</a>
-			<button class="thing-name" title="Switch to another service in ${t.env}"><span class="state ${t.tone}">${t.name}</span>${icon('chevrons-up-down')}</button>
+			<a class="back" href="${t.backHref || '#'}" title="${t.backTitle}">${icon('arrow-left')}${t.back}</a>
+			<button class="thing-name" title="${t.switchTitle}"><span class="state ${t.tone}">${t.name}</span>${icon('chevrons-up-down')}</button>
 			${groups}
 			${sib}
 		</nav>`

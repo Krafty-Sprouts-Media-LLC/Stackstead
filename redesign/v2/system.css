@@ -1621,6 +1621,12 @@ h1 {
 	color: var(--ink-3);
 	font-size: 12.5px;
 }
+.two span > span {
+	display: inline;
+}
+.two span > .state {
+	display: inline-flex;
+}
 .table td .spark {
 	width: 96px;
 }
@@ -1692,6 +1698,572 @@ h1 {
 }
 .store .bar-line {
 	margin-bottom: 12px;
+}
+
+/* ---------- Lists you can filter, cards for a few things, a picture of how they connect ---------- */
+
+.toolbar {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.toolbar .spacer {
+	flex: 1;
+}
+.search-box {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 260px;
+	height: 34px;
+	padding: 0 10px;
+	border: 1px solid var(--line);
+	border-radius: var(--r);
+	background: var(--surface);
+	color: var(--ink-3);
+	font-size: 13.5px;
+}
+.seg .n {
+	margin-left: 5px;
+	color: var(--ink-3);
+	font-weight: 500;
+}
+.select {
+	display: inline-flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	height: 34px;
+	padding: 0 8px 0 12px;
+	border: 1px solid var(--line-strong);
+	border-radius: var(--r);
+	background: var(--surface);
+	color: var(--ink);
+	font-size: 13.5px;
+	font-weight: 500;
+	white-space: nowrap;
+}
+.select .icon {
+	color: var(--ink-3);
+}
+.seg.icons button {
+	display: inline-grid;
+	place-items: center;
+	width: 30px;
+	padding: 0;
+}
+
+/* Projects as cards: for a handful, each shows what is in it. */
+.pcards {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 16px;
+}
+.pcard {
+	display: flex;
+	flex-direction: column;
+}
+.pcard-head {
+	display: flex;
+	align-items: flex-start;
+	gap: 12px;
+	min-height: 78px;
+	padding: 16px 16px 10px 20px;
+}
+.pcard-head > .state {
+	margin-top: 2px;
+}
+.pcard-head .two {
+	flex: 1;
+	min-width: 0;
+}
+.pcard-head .two b {
+	font-size: 15px;
+	font-weight: 600;
+}
+.pcard-head .two span {
+	line-height: 1.35;
+}
+.pcard .rows {
+	flex: 1;
+	padding: 6px 0;
+	border-top: 1px solid var(--line);
+}
+.pcard .row {
+	padding: 5px 20px;
+	font-size: 13.5px;
+}
+.pcard .row small {
+	color: var(--ink-3);
+	font-size: 12.5px;
+}
+.pcard .row .state {
+	font-size: 13.5px;
+}
+.pcard .row > .muted {
+	margin-left: auto;
+	font-size: 12.5px;
+}
+.pcard-foot {
+	display: grid;
+	grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.9fr) minmax(0, 1.15fr);
+	border-top: 1px solid var(--line);
+}
+.pcard-foot div {
+	min-width: 0;
+	padding: 10px 12px 11px;
+	overflow: hidden;
+	border-left: 1px solid var(--line);
+	font-size: 13px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.pcard-foot div:first-child {
+	padding-left: 20px;
+	border-left: 0;
+}
+.pcard-foot span {
+	display: block;
+	margin-bottom: 2px;
+	color: var(--ink-3);
+	font-size: 12px;
+}
+.tags {
+	display: flex;
+	gap: 6px;
+	padding: 0 20px 12px;
+}
+.tag {
+	display: inline-flex;
+	align-items: center;
+	height: 20px;
+	padding: 0 7px;
+	border-radius: 5px;
+	background: var(--sunken);
+	color: var(--ink-2);
+	font-size: 12px;
+	font-weight: 500;
+}
+
+/* A tick box. */
+.cb {
+	display: inline-grid;
+	place-items: center;
+	width: 16px;
+	height: 16px;
+	border: 1px solid var(--line-strong);
+	border-radius: 4px;
+	background: var(--surface);
+	color: var(--surface);
+	vertical-align: middle;
+}
+.cb .icon {
+	width: 12px;
+	height: 12px;
+	stroke-width: 2.5;
+	opacity: 0;
+}
+.cb[aria-checked="true"] {
+	border-color: var(--ink);
+	background: var(--ink);
+}
+.cb[aria-checked="true"] .icon {
+	opacity: 1;
+}
+.table td.tight,
+.table th.tight {
+	width: 1%;
+	padding-right: 0;
+}
+
+/* How the services of one environment reach each other. */
+.diagram {
+	display: flex;
+	align-items: stretch;
+	gap: 0;
+	padding: 18px 20px 6px;
+}
+.node {
+	flex: 1;
+	min-width: 0;
+	padding: 10px 12px 11px;
+	border: 1px solid var(--line);
+	border-radius: var(--r);
+	background: var(--surface);
+}
+.node.outside {
+	border-style: dashed;
+	background: var(--bg);
+}
+.node b {
+	display: block;
+	font-weight: 600;
+}
+.node span {
+	display: block;
+	overflow: hidden;
+	color: var(--ink-3);
+	font-size: 12.5px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.node .state {
+	display: inline-flex;
+	color: var(--ink);
+	font-size: 14px;
+	font-weight: 600;
+}
+.wire {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 44px;
+	color: var(--ink-3);
+}
+.diagram-note {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 20px 16px;
+	color: var(--ink-3);
+	font-size: 12.5px;
+}
+
+/* What happened, newest first. */
+.tl {
+	padding: 6px 0 8px;
+}
+.tl-item {
+	display: grid;
+	grid-template-columns: 16px minmax(0, 1fr) auto;
+	gap: 12px;
+	align-items: baseline;
+	padding: 7px 20px;
+	font-size: 13.5px;
+}
+.tl-item .icon {
+	align-self: center;
+	color: var(--ink-3);
+}
+.tl-item time {
+	color: var(--ink-3);
+	font-size: 12.5px;
+	font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Forms and dialogs ---------- */
+
+.dialog {
+	display: flex;
+	flex-direction: column;
+	border: 1px solid var(--line);
+	border-radius: 14px;
+	background: var(--surface);
+	box-shadow: var(--shadow-pop);
+}
+.dialog-head {
+	padding: 20px 24px 16px;
+	border-bottom: 1px solid var(--line);
+}
+.dialog-step {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	margin-bottom: 10px;
+	color: var(--ink-3);
+	font-size: 12.5px;
+	font-weight: 500;
+}
+.dialog-step .pips i {
+	width: 22px;
+}
+.dialog-step .pips {
+	margin: 0;
+}
+.dialog-head h2 {
+	font-size: 18px;
+	font-weight: 650;
+	letter-spacing: -0.015em;
+}
+.dialog-head p {
+	margin-top: 3px;
+	color: var(--ink-2);
+}
+.dialog-body {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 16px;
+	padding: 20px 24px;
+}
+.dialog-foot {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 14px 24px;
+	border-top: 1px solid var(--line);
+	border-radius: 0 0 14px 14px;
+	background: color-mix(in oklch, var(--bg) 60%, var(--surface));
+}
+.dialog-foot .spacer {
+	flex: 1;
+}
+.dialog-foot .muted {
+	font-size: 13px;
+}
+
+/* A choice among a few, each with a sentence. */
+.choices {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+.choice {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	padding: 12px 14px;
+	border: 1px solid var(--line);
+	border-radius: var(--r-lg);
+	background: var(--surface);
+	text-align: left;
+}
+.choice:hover {
+	border-color: var(--line-strong);
+}
+.choice[aria-checked="true"] {
+	border-color: var(--accent);
+	background: var(--accent-soft);
+	box-shadow: 0 0 0 1px var(--accent);
+}
+.choice .kind-tile {
+	width: 36px;
+	height: 36px;
+	border-radius: var(--r);
+}
+.choice .kind-tile .icon {
+	width: 18px;
+	height: 18px;
+}
+.choice[aria-checked="true"] .kind-tile {
+	border-color: transparent;
+	color: var(--accent);
+}
+.choice-text {
+	flex: 1;
+	min-width: 0;
+}
+.choice-text b {
+	display: block;
+	font-weight: 600;
+}
+.choice-text span {
+	display: block;
+	color: var(--ink-2);
+	font-size: 13px;
+}
+.radio {
+	flex: none;
+	width: 16px;
+	height: 16px;
+	border: 1px solid var(--line-strong);
+	border-radius: 50%;
+	background: var(--surface);
+}
+.choice[aria-checked="true"] .radio {
+	border: 5px solid var(--accent);
+}
+
+.field {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+}
+.field > label,
+.field > .label {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	font-size: 13px;
+	font-weight: 600;
+}
+.field > label small,
+.field > .label small {
+	color: var(--ink-3);
+	font-size: 12.5px;
+	font-weight: 400;
+}
+.field-row {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 16px;
+}
+.input,
+.textarea {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 36px;
+	padding: 0 11px;
+	border: 1px solid var(--line-strong);
+	border-radius: var(--r);
+	background: var(--surface);
+	color: var(--ink);
+}
+.input .icon {
+	color: var(--ink-3);
+}
+.input > span:first-of-type {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.input .tail {
+	color: var(--ink-3);
+	font-size: 12.5px;
+	white-space: nowrap;
+}
+.input.focus {
+	border-color: var(--accent);
+	box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.textarea {
+	display: block;
+	padding: 9px 11px;
+	font-family: var(--mono);
+	font-size: 12.5px;
+	line-height: 1.7;
+	white-space: pre;
+	overflow: hidden;
+}
+.field .help {
+	color: var(--ink-3);
+	font-size: 12.5px;
+}
+.field .help.ok {
+	display: flex;
+	gap: 7px;
+	color: var(--ok-ink);
+}
+.field .help.ok .icon {
+	margin-top: 1px;
+	color: var(--ok);
+}
+
+/* What Stackstead read for you, so you do not have to type it. */
+.found {
+	border: 1px solid var(--line);
+	border-radius: var(--r-lg);
+	background: color-mix(in oklch, var(--bg) 55%, var(--surface));
+}
+.found-head {
+	padding: 10px 14px 0;
+	color: var(--ink-3);
+	font-size: 12.5px;
+	font-weight: 500;
+}
+.found ul {
+	margin: 0;
+	padding: 6px 14px 10px;
+	list-style: none;
+}
+.found li {
+	display: flex;
+	gap: 9px;
+	padding: 4px 0;
+	font-size: 13.5px;
+}
+.found li .icon {
+	margin-top: 2px;
+	color: var(--ok);
+}
+.found li.warn .icon {
+	color: var(--warn);
+}
+.found li small {
+	color: var(--ink-3);
+	font-size: 12.5px;
+}
+.found li .cb {
+	margin-left: auto;
+	align-self: center;
+}
+.more {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	color: var(--ink-2);
+	font-size: 13.5px;
+	font-weight: 500;
+	text-align: left;
+}
+.more small {
+	color: var(--ink-3);
+	font-size: 12.5px;
+	font-weight: 400;
+}
+
+/* A review in plain words, before anything is made. */
+.review {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.review li {
+	display: flex;
+	gap: 10px;
+	padding: 5px 0;
+}
+.review li::before {
+	content: "";
+	flex: none;
+	width: 5px;
+	height: 5px;
+	margin-top: 8px;
+	border-radius: 50%;
+	background: var(--ink-3);
+}
+.review b {
+	font-weight: 600;
+}
+.checks {
+	display: flex;
+	flex-direction: column;
+	border: 1px solid var(--line);
+	border-radius: var(--r-lg);
+}
+.check {
+	display: flex;
+	align-items: flex-start;
+	gap: 12px;
+	padding: 10px 14px;
+}
+.check + .check {
+	border-top: 1px solid var(--line);
+}
+.check .state {
+	flex: none;
+	width: 96px;
+	margin-top: 1px;
+	font-size: 13px;
+}
+.check p {
+	flex: 1;
+	color: var(--ink-2);
+	font-size: 13.5px;
+}
+.check .link {
+	flex: none;
+	margin-top: 1px;
+}
+.sub-title {
+	margin-bottom: -6px;
+	color: var(--ink-3);
+	font-size: 12.5px;
+	font-weight: 500;
 }
 
 /* ---------- Footer ---------- */
