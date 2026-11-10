@@ -517,5 +517,6 @@ func (r *Reconciler) importImage(ctx context.Context, j proto.Job) proto.JobResu
 		}
 		return fail("The copied image could not be loaded: " + err.Error())
 	}
+	r.MadeImage(j.Copy.Tag)
 	return proto.JobResult{ID: j.ID, Step: string(j.Kind), OK: true, Digest: j.Copy.Digest}
 }

@@ -494,6 +494,7 @@ func (r *Reconciler) build(ctx context.Context, j proto.Job, logs func(proto.Job
 		return fail(b.Explain(ctx, err))
 	}
 	res.Digest = id
+	r.MadeImage(bj.Tag)
 	if p := bj.Push; p != nil {
 		// The registry is a copy kept elsewhere: the image on this server is
 		// what deploys, so a push that fails is said and the deploy goes on.

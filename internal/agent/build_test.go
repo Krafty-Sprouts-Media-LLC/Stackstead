@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -247,5 +248,40 @@ func TestBuild_NotSetUpYet(t *testing.T) {
 	res := r.RunJobWith(context.Background(), job, (&logSink{}).send)
 	if res.OK || !strings.Contains(res.Message, "not set up for builds") {
 		t.Fatalf("result %+v", res)
+	}
+}
+
+// An image built here is cleaned up like any other once no deploy keeps
+// it: one built for a deploy that never went live is not kept for ever (#176).
+func TestBuild_ImageIsCleanedUpWhenNotKept(t *testing.T) {
+	srv := newGitServer(t, testToken, map[string]string{"Dockerfile": "FROM busybox:1.37\n"})
+	r, b, d, _ := buildSetup(t)
+	b.Solve = func(_ context.Context, req agent.ImageBuild, _ func(string)) error {
+		d.addImage(req.Tag, "sha256:feed")
+		return nil
+	}
+	tag := "stackstead/0190aaaa:0190bbbb-abc1234-d0190cccc"
+	job := proto.Job{ID: "j1", Kind: proto.JobBuild, Timeout: time.Minute, Build: &proto.BuildJob{
+		RepoURL: srv.URL, Commit: srv.Commits[0], Token: testToken, Dockerfile: "Dockerfile", Context: ".", Tag: tag, StepKey: "build:s",
+	}}
+	if res := r.RunJobWith(context.Background(), job, (&logSink{}).send); !res.OK {
+		t.Fatalf("build: %+v", res)
+	}
+	removed := func() []string {
+		if err := r.CollectImages(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		return slices.Clone(d.removed)
+	}
+	// Its deploy may still be waiting for checks: kept for a day after it was made.
+	if got := removed(); slices.Contains(got, tag) {
+		t.Fatalf("removed %v right after building it", got)
+	}
+	later := time.Now().Add(25 * time.Hour)
+	r.Now = func() time.Time { return later }
+	if got := removed(); !slices.Contains(got, tag) {
+		t.Fatalf("removed %v; the built image no deploy keeps is still there a day later", got)
 	}
 }

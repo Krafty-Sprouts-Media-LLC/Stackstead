@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,6 +26,7 @@ import (
 const (
 	desiredFile = "desired.json"
 	imagesFile  = "images.json"
+	madeFile    = "made.json" // images built or copied here, and when
 	runsFile    = "jobruns.json"
 )
 
@@ -82,6 +84,7 @@ type Reconciler struct {
 	appliedCh chan struct{}        // closed, and replaced, each time a revision is applied
 	holds     map[string]hold      // service id -> the deploy that holds it
 	images    map[string]bool      // every image a desired version used
+	made      map[string]time.Time // images built or copied here, and when
 	runs      []proto.JobRun       // scheduled runs not yet reported
 	running   map[string]bool      // scheduled jobs running now
 	checked   map[string]time.Time // scheduled jobs: last time due runs were looked for
@@ -92,16 +95,22 @@ type Reconciler struct {
 func NewReconciler(d Driver, stateDir string) (*Reconciler, error) {
 	r := &Reconciler{
 		Driver: d, StateDir: stateDir, Now: time.Now, Logf: func(string, ...any) {},
-		holds: map[string]hold{}, images: map[string]bool{}, running: map[string]bool{},
+		holds: map[string]hold{}, images: map[string]bool{}, made: map[string]time.Time{}, running: map[string]bool{},
 		checked: map[string]time.Time{}, runsOut: make(chan struct{}, 1), appliedCh: make(chan struct{}),
 	}
 	var imgs []string
-	for name, v := range map[string]any{desiredFile: &r.desired, imagesFile: &imgs, runsFile: &r.runs} {
+	for name, v := range map[string]any{desiredFile: &r.desired, imagesFile: &imgs, runsFile: &r.runs, madeFile: &r.made} {
 		if err := loadJSON(filepath.Join(stateDir, name), v); err != nil {
 			return nil, err
 		}
 	}
 	for _, i := range imgs {
+		r.images[i] = true
+	}
+	if r.made == nil {
+		r.made = map[string]time.Time{}
+	}
+	for i := range r.made {
 		r.images[i] = true
 	}
 	// The saved state is what the helper runs; it heals to it as it starts.
@@ -411,10 +420,17 @@ func (r *Reconciler) CollectImages(ctx context.Context) error {
 		keep[i] = true
 	}
 	var drop []string
+	now := r.Now()
 	for i := range r.images {
-		if !keep[i] {
-			drop = append(drop, i)
+		if keep[i] {
+			continue
 		}
+		// Built or copied for a deploy that may still be on its way (waiting
+		// for checks, say): kept for a day after it was made.
+		if at, ok := r.made[i]; ok && now.Sub(at) < madeKept {
+			continue
+		}
+		drop = append(drop, i)
 	}
 	r.mu.Unlock()
 	slices.Sort(drop)
@@ -426,6 +442,7 @@ func (r *Reconciler) CollectImages(ctx context.Context) error {
 		}
 		r.mu.Lock()
 		delete(r.images, i)
+		delete(r.made, i)
 		r.mu.Unlock()
 	}
 	r.mu.Lock()
@@ -436,6 +453,10 @@ func (r *Reconciler) CollectImages(ctx context.Context) error {
 	r.mu.Unlock()
 	slices.Sort(imgs)
 	errs = append(errs, saveJSON(r.StateDir, imagesFile, imgs))
+	r.mu.Lock()
+	made := maps.Clone(r.made)
+	r.mu.Unlock()
+	errs = append(errs, saveJSON(r.StateDir, madeFile, made))
 	return errors.Join(errs...)
 }
 
@@ -602,5 +623,23 @@ func (r *Reconciler) Loop(ctx context.Context, every time.Duration) {
 			return
 		case <-tick.C:
 		}
+	}
+}
+
+// madeKept is how long an image built or copied here is kept although no
+// deploy keeps it yet.
+const madeKept = 24 * time.Hour
+
+// MadeImage remembers an image this helper built or copied in, so the
+// clean-up removes it once no deploy keeps it, a day after it was made: one
+// built for a deploy that never went live is not kept for ever.
+func (r *Reconciler) MadeImage(ref string) {
+	r.mu.Lock()
+	r.images[ref] = true
+	r.made[ref] = r.Now()
+	made := maps.Clone(r.made)
+	r.mu.Unlock()
+	if err := saveJSON(r.StateDir, madeFile, made); err != nil {
+		r.Logf("could not save the images made here: %v", err)
 	}
 }
