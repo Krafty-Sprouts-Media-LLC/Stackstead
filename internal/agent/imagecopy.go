@@ -170,19 +170,20 @@ func ImportImage(ctx context.Context, d ImageStore, digest, tag, dir string, r i
 		return copyError("The image did not arrive whole: " + err.Error())
 	}
 
-	// Every blob is checked against its name; the image is the one asked
-	// for when its config (Docker's image ID) or one of its manifests is.
-	ids, err := checkArchive(f)
+	// Every blob is checked against its name, the archive must hold exactly
+	// the image asked for, and Docker gets a copy of it rebuilt from the
+	// checked blobs alone: no names a sending server could slip in (tags,
+	// a repositories file, other images) ever reach it.
+	a, err := checkArchive(f)
 	if err != nil {
 		return err
 	}
-	if !ids[digest] {
-		return mismatch(digest)
-	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
+	clean, err := a.rebuild(f, digest, dir)
+	if err != nil {
 		return err
 	}
-	if err := d.LoadImage(ctx, f); err != nil {
+	defer func() { _ = clean.Close(); _ = os.Remove(clean.Name()) }()
+	if err := d.LoadImage(ctx, clean); err != nil {
 		return copyError("Docker could not load the copied image: " + err.Error())
 	}
 	if got, err := d.ImageID(ctx, digest); err != nil || got != digest {
@@ -191,18 +192,28 @@ func ImportImage(ctx context.Context, d ImageStore, digest, tag, dir string, r i
 	return d.TagImage(ctx, digest, tag)
 }
 
-// checkArchive hashes every blob of an archive and returns the IDs it
-// proves: its config's and its manifests'.
-func checkArchive(f *os.File) (map[string]bool, error) {
+// descriptor is one manifest of an OCI index.
+type descriptor struct {
+	MediaType string `json:"mediaType"`
+	Digest    string `json:"digest"`
+	Size      int64  `json:"size"`
+}
+
+// checkedArchive is what a copy holds, every blob checked against its name.
+type checkedArchive struct {
+	blobs map[string]bool // hex digests of the blobs it holds
+	man   []archiveManifest
+	index []descriptor
+}
+
+// checkArchive hashes every blob of an archive and reads its manifest and index.
+func checkArchive(f *os.File) (checkedArchive, error) {
+	a := checkedArchive{blobs: map[string]bool{}}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return nil, err
+		return a, err
 	}
-	blobs := map[string]bool{}
-	var man []archiveManifest
 	var index struct {
-		Manifests []struct {
-			Digest string `json:"digest"`
-		} `json:"manifests"`
+		Manifests []descriptor `json:"manifests"`
 	}
 	tr := tar.NewReader(f)
 	for {
@@ -211,42 +222,139 @@ func checkArchive(f *os.File) (map[string]bool, error) {
 			break
 		}
 		if err != nil {
-			return nil, copyError("The image did not arrive whole: " + err.Error())
+			return a, copyError("The image did not arrive whole: " + err.Error())
 		}
 		name := path.Clean(h.Name)
 		switch {
 		case strings.HasPrefix(name, "blobs/sha256/"):
 			hs := sha256.New()
 			if _, err := io.Copy(hs, tr); err != nil {
-				return nil, err
+				return a, err
 			}
 			want := strings.TrimPrefix(name, "blobs/sha256/")
 			if hex.EncodeToString(hs.Sum(nil)) != want {
-				return nil, copyError("The copied image did not match: " + name + " changed on the way.")
+				return a, copyError("The copied image did not match: " + name + " changed on the way.")
 			}
-			blobs["sha256:"+want] = true
+			a.blobs[want] = true
 		case name == "manifest.json":
-			if err := json.NewDecoder(tr).Decode(&man); err != nil {
-				return nil, err
+			if err := json.NewDecoder(tr).Decode(&a.man); err != nil {
+				return a, err
 			}
 		case name == "index.json":
 			if err := json.NewDecoder(tr).Decode(&index); err != nil {
-				return nil, err
+				return a, err
 			}
 		}
 	}
-	ids := map[string]bool{}
-	for _, m := range man {
-		if c := strings.TrimPrefix(path.Clean(m.Config), "blobs/sha256/"); c != m.Config && blobs["sha256:"+c] {
-			ids["sha256:"+c] = true
+	a.index = index.Manifests
+	return a, nil
+}
+
+// blobHex is the digest a blob path names, or "".
+func blobHex(p string) string {
+	if h, ok := strings.CutPrefix(path.Clean(p), "blobs/sha256/"); ok && len(h) == 64 {
+		return h
+	}
+	return ""
+}
+
+// rebuild writes the archive Docker loads: the checked blobs, a manifest
+// of the one image without names, and, when the image is known by its
+// manifest (Docker's containerd store), an index of that manifest alone.
+func (a checkedArchive) rebuild(f *os.File, digest, dir string) (*os.File, error) {
+	if len(a.man) != 1 {
+		return nil, copyError("The copy held more than one image, so it was refused.")
+	}
+	m := a.man[0]
+	cfg := blobHex(m.Config)
+	if cfg == "" || !a.blobs[cfg] {
+		return nil, mismatch(digest)
+	}
+	for _, l := range m.Layers {
+		if blobHex(l) == "" {
+			return nil, copyError("The copy named a layer outside its blobs, so it was refused.")
 		}
 	}
-	for _, m := range index.Manifests {
-		if blobs[m.Digest] {
-			ids[m.Digest] = true
+	var index []descriptor
+	switch {
+	case digest == "sha256:"+cfg:
+	case len(a.index) == 1 && a.index[0].Digest == digest && a.blobs[strings.TrimPrefix(digest, "sha256:")]:
+		index = []descriptor{{MediaType: a.index[0].MediaType, Digest: a.index[0].Digest, Size: a.index[0].Size}}
+	default:
+		return nil, mismatch(digest)
+	}
+
+	out, err := os.CreateTemp(dir, "load-*.tar")
+	if err != nil {
+		return nil, err
+	}
+	fail := func(err error) (*os.File, error) {
+		_ = out.Close()
+		_ = os.Remove(out.Name())
+		return nil, err
+	}
+	tw := tar.NewWriter(out)
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return fail(err)
+	}
+	tr := tar.NewReader(f)
+	for {
+		h, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return fail(err)
+		}
+		if hx := blobHex(h.Name); hx == "" || !a.blobs[hx] || h.Typeflag != tar.TypeReg {
+			continue
+		}
+		if err := tw.WriteHeader(&tar.Header{Name: "blobs/sha256/" + blobHex(h.Name), Mode: 0o644, Size: h.Size, Typeflag: tar.TypeReg}); err != nil {
+			return fail(err)
+		}
+		if _, err := io.Copy(tw, tr); err != nil {
+			return fail(err)
 		}
 	}
-	return ids, nil
+	type named struct {
+		Config   string
+		RepoTags []string
+		Layers   []string
+	}
+	files := []struct {
+		name string
+		v    any
+	}{{"manifest.json", []named{{Config: "blobs/sha256/" + cfg, Layers: m.Layers}}}}
+	if index != nil {
+		files = append(files,
+			struct {
+				name string
+				v    any
+			}{"index.json", map[string]any{"schemaVersion": 2, "mediaType": "application/vnd.oci.image.index.v1+json", "manifests": index}},
+			struct {
+				name string
+				v    any
+			}{"oci-layout", map[string]string{"imageLayoutVersion": "1.0.0"}})
+	}
+	for _, file := range files {
+		b, err := json.Marshal(file.v)
+		if err != nil {
+			return fail(err)
+		}
+		if err := tw.WriteHeader(&tar.Header{Name: file.name, Mode: 0o644, Size: int64(len(b)), Typeflag: tar.TypeReg}); err != nil {
+			return fail(err)
+		}
+		if _, err := tw.Write(b); err != nil {
+			return fail(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		return fail(err)
+	}
+	if _, err := out.Seek(0, io.SeekStart); err != nil {
+		return fail(err)
+	}
+	return out, nil
 }
 
 // readEntry calls fn with the archive entry named name.

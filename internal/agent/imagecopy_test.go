@@ -27,12 +27,13 @@ func sha(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:
 // copyStore is an image store: archives it saves and loads, tags, and the
 // layer chains it has.
 type copyStore struct {
-	mu       sync.Mutex
-	archives map[string][]byte // image ID -> docker save archive
-	images   map[string]bool   // image IDs it has
-	chains   []string
-	tags     map[string]string
-	loaded   [][]string // names in each archive loaded
+	mu        sync.Mutex
+	archives  map[string][]byte // image ID -> docker save archive
+	images    map[string]bool   // image IDs it has
+	chains    []string
+	tags      map[string]string
+	loaded    [][]string // names in each archive loaded
+	manifests []string   // the manifest.json of each archive loaded
 }
 
 func newCopyStore() *copyStore {
@@ -105,6 +106,7 @@ func (s *copyStore) LoadImage(_ context.Context, r io.Reader) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.loaded = append(s.loaded, names)
+	s.manifests = append(s.manifests, strings.TrimSpace(string(contents["manifest.json"])))
 	s.images["sha256:"+sha(cfg)] = true
 	return nil
 }
@@ -219,5 +221,52 @@ func TestImageCopy_DigestMismatchRefused(t *testing.T) {
 	_ = zw.Close()
 	if err := agent.ImportImage(ctx, dst, id, "stackstead/a:b", t.TempDir(), &bad); err == nil || !strings.Contains(err.Error(), "did not match") {
 		t.Fatalf("a changed blob: %v", err)
+	}
+}
+
+// A sending server cannot name images on the receiver: names in the
+// archive (RepoTags, a repositories file, more than one image) never reach
+// Docker; only the tag the receiver was asked for is applied.
+func TestImageCopy_ArchiveCannotNameOtherImages(t *testing.T) {
+	ctx := context.Background()
+	dst := newCopyStore()
+	layer := []byte("evil layer")
+	cfg, _ := json.Marshal(map[string]any{"rootfs": map[string]any{"type": "layers", "diff_ids": []string{"sha256:" + sha(layer)}}})
+	id := "sha256:" + sha(cfg)
+	build := func(man any, extra map[string][]byte) *bytes.Buffer {
+		var buf bytes.Buffer
+		zw, _ := zstd.NewWriter(&buf)
+		tw := tar.NewWriter(zw)
+		files := map[string][]byte{"blobs/sha256/" + sha(layer): layer, "blobs/sha256/" + sha(cfg): cfg}
+		files["manifest.json"], _ = json.Marshal(man)
+		for k, v := range extra {
+			files[k] = v
+		}
+		for n, b := range files {
+			_ = tw.WriteHeader(&tar.Header{Name: n, Mode: 0o644, Size: int64(len(b))})
+			_, _ = tw.Write(b)
+		}
+		_ = tw.Close()
+		_ = zw.Close()
+		return &buf
+	}
+	one := map[string]any{"Config": "blobs/sha256/" + sha(cfg), "RepoTags": []string{"postgres:18"}, "Layers": []string{"blobs/sha256/" + sha(layer)}}
+	wire := build([]any{one}, map[string][]byte{"repositories": []byte(`{"postgres":{"18":"` + sha(cfg) + `"}}`)})
+	if err := agent.ImportImage(ctx, dst, id, "stackstead/a:b", t.TempDir(), wire); err != nil {
+		t.Fatal(err)
+	}
+	got := dst.loaded[0]
+	if slices.Contains(got, "repositories") {
+		t.Fatalf("the repositories file reached Docker: %v", got)
+	}
+	if len(dst.tags) != 1 || dst.tags["stackstead/a:b"] != id {
+		t.Fatalf("tags %v", dst.tags)
+	}
+	if dst.manifests[0] != `[{"Config":"blobs/sha256/`+sha(cfg)+`","RepoTags":null,"Layers":["blobs/sha256/`+sha(layer)+`"]}]` {
+		t.Fatalf("manifest given to Docker: %s", dst.manifests[0])
+	}
+	// Two images in one copy are refused.
+	if err := agent.ImportImage(ctx, newCopyStore(), id, "stackstead/a:b", t.TempDir(), build([]any{one, one}, nil)); err == nil {
+		t.Fatal("a copy holding two images was loaded")
 	}
 }
