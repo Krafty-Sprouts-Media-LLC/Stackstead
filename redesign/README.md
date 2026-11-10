@@ -73,6 +73,53 @@ What this shows:
 
 So Stackstead's Home can be the only one with all five, plus the four things only v4 has. The owner agreed to that list ("begin", 2026-11-10) and `v2/index.html` is drawn from it, in this order: a greeting and one sentence; six numbers; needs attention, with approvals and the running deployment beside it; your projects; servers; the traffic chart with the backup summary; recent deployments. A new workspace would show a setup checklist in place of everything after the numbers; that state is not drawn yet.
 
+## What the references do for projects and for creating an application
+
+Compared on 2026-11-10 from their screens, before these pieces are drawn. A study of their code (what each asks for and what it works out by itself) is logged separately when it finishes.
+
+### The list of projects
+
+| Product | Shape | Each project shows |
+|---|---|---|
+| Dokploy | Cards, three across; filter, tags, sort | Name, description, when it was made, how many services |
+| Coolify | Table or cards | Name, counts of what it holds, description |
+| devpush | Cards | Name, address, repository |
+| ZaneOps | Cards; search, sort | Name, description, one pill: 3/3 services healthy |
+| temps | Cards; filter | Every service with a state dot, a trend line and a count; the latest deployment |
+| demo v4 | Cards | Name, state, description, each service with a state dot, environments, tags |
+
+### One project's page
+
+| Product | Services shown as | Around them |
+|---|---|---|
+| Dokploy | Cards with a state dot in the corner: name, description, kind, server | Environment switcher, shared variables, bulk actions, filters by kind and server |
+| Coolify | A table: name, kind, state, domain, server, tags | Search, filter, shared variables, a canvas view |
+| Peon | A table: name, kind, state, created | The sidebar becomes the project's: Services, Members, Settings |
+| HivePaaS | A table: environment, state, last updated | Seven tabs across the top |
+| Zeabur | A table with live figures: copies, restarts, CPU, memory, domain | The project's state and its problems first; then activity; a side column of domains, storage, databases and backups |
+| demo v4 | A table with bulk actions | Five tabs: Services, Variables, Previews, Backups, Settings; "how these services connect" |
+
+### Creating an application
+
+| Product | What you do | What it works out for you |
+|---|---|---|
+| Dokploy | Pick a kind from a menu, then a dialog: name, server, app name, description. The source, variables and domain are set afterwards on the app's tabs, then Deploy. | The app name. Nothing runs until you have visited the tabs. |
+| HivePaaS | A dialog: name, environment, note, tags. Everything else afterwards. | Nothing |
+| Peon | One dialog with about nine fields: type, name, server, port, folder, build pack, Git source, connection, repository, branch | Nothing; the port is a placeholder |
+| devpush | Pick a repository, then confirm the defaults | The defaults for a first deployment |
+| openship | One long form: framework, build and start commands, port, build location, domain, with a summary beside it and one Deploy button | The framework, and from it the commands and the port |
+| Zeabur | Type the image. Name, port and a public address are filled in. More settings stay folded. Then a review in plain words, then Create. | The port (read from the image), a generated address with HTTPS, and whether it fits on the server |
+| Stackstead today | New service offers an image, a Compose file or a database. Building from Git is chosen afterwards in the service's settings. | The registry login, matched to the image by itself |
+| demo v4 | New service offers six sources: Git repository, Docker image, Compose, template, database, import | Not shown |
+
+What this shows:
+
+- **There are two schools.** Dokploy and HivePaaS ask for a name and leave an empty shell to fill in over several tabs. Zeabur, openship and devpush ask what to run, fill in the rest, and get it running in one go.
+- **The second school is where the owner's pain was:** after creating in Dokploy the next visits were for "env, images", and a saved registry was asked for again.
+- **The best single ideas:** Zeabur's review in plain words with a fit check, and its port read from the image; openship's detected framework with one Deploy button; devpush starting from the repository; Zeabur's project page that opens with what is wrong.
+- **Stackstead already does one thing none of them does:** it matches a saved registry login to the image, so it is never typed twice.
+- **Stackstead's gap:** you cannot start from a Git repository when creating; you make the service first and switch its source afterwards.
+
 ## The frame attempt 2 proposes
 
 1. **A left sidebar holds the platform.** The workspace switcher, search and one strong New button at the top; then Home and Activity; Projects, Deployments and Templates; Servers, Domains and Backups; Alerts, Metrics, Logs and Uptime; Approvals & AI. Settings and the account sit at the bottom. Links carry their state: 1 deploying, 6 alerts, 3 approvals.
