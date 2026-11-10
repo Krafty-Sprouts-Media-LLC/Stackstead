@@ -389,7 +389,7 @@ Drawn but not built yet:
 
 ## What the references do for a service's logs, metrics and terminal
 
-Compared on 2026-11-10, before anything was proposed or drawn. I read Dokploy's and Coolify's code. Two studies read every other reference: Zeabur, temps, Openship, HivePaaS, ZaneOps, Peon, devpush and Stormkit in code; CapRover's server (its dashboard is not in the folder); Dokku and Kamal, which are command-line tools; and a pass over the other ten folders (seelf, Reguant, RootPanel, shokku, peas, piku, flynn, deis, rack, capistrano, windmill), most of which have no screen for these. I checked twenty of the studies' quoted lines in the code. Stackstead's own Logs tab, its platform design and demo v4's Logs page were looked at again.
+Compared on 2026-11-10, before anything was proposed or drawn. I read Dokploy's and Coolify's code. Two studies read every other reference: Zeabur, temps, Openship, HivePaaS, ZaneOps, Peon, devpush and Stormkit in code; CapRover's server (its dashboard is not in the folder); Dokku and Kamal, which are command-line tools; and a pass over the other ten folders (seelf, Reguant, RootPanel, shokku, peas, piku, flynn, deis, rack, capistrano, windmill), most of which have no screen for these. I checked twenty-two of the studies' quoted lines in the code. Stackstead's own Logs tab, its platform design and demo v4's Logs page were looked at again.
 
 ### Logs
 
@@ -561,7 +561,7 @@ Drawn but not built yet:
 
 ## What the references do for a service's storage, and its workers and scheduled jobs
 
-Compared on 2026-11-10, before anything was proposed or drawn. I read Dokploy's and Coolify's code. Two studies read every other reference: Zeabur, temps, Openship, HivePaaS, ZaneOps, Peon, devpush and Stormkit in code; CapRover's server (its dashboard is not in the folder); Dokku and Kamal from their documents, being command-line tools; and a pass over the other ten folders. I checked twenty of the studies' quoted lines in the code. Stackstead's own guide, its platform design and what the redesign already says about booking-api's parts were looked at again.
+Compared on 2026-11-10, before anything was proposed or drawn. I read Dokploy's and Coolify's code. Two studies read every other reference: Zeabur, temps, Openship, HivePaaS, ZaneOps, Peon, devpush and Stormkit in code; CapRover's server (its dashboard is not in the folder); Dokku and Kamal from their documents, being command-line tools; and a pass over the other ten folders. I checked twenty-two of the studies' quoted lines in the code. Stackstead's own guide, its platform design and what the redesign already says about booking-api's parts were looked at again.
 
 ### Storage
 
