@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compare · Metrics · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<div>
+			<div class="title-line">
+				<h1>Compare</h1>
+			</div>
+			<p class="verdict">Of the 4 services chosen, only booking-api has climbed: from 62% to 91% of its memory limit since yesterday. The other three are where they were a week ago.</p>
+		</div>
+		<div class="title-actions">
+			<button class="btn"><svg class="icon"><use href="#i-plus"/></svg>Save this view</button>
+		</div>
+	</div>
+
+	<div class="stack">
+		<section class="panel" aria-labelledby="chart">
+			<div class="panel-head">
+				<h2 class="panel-title" id="chart">Memory, as a share of each one's limit</h2>
+				<div class="panel-tools" style="gap:8px">
+					<div class="seg" aria-label="Range" style="white-space:nowrap">
+						<button aria-pressed="false" data-range="1h">1 hour</button>
+						<button aria-pressed="true" data-range="24h">24 hours</button>
+						<button aria-pressed="false" data-range="7d">7 days</button>
+						<button aria-pressed="false" data-range="30d">30 days</button>
+					</div>
+				</div>
+			</div>
+			<div class="lv-bar" style="border-bottom:1px solid var(--line)">
+				<div class="seg" aria-label="What to compare" style="white-space:nowrap">
+					<button aria-pressed="true">Memory</button>
+					<button aria-pressed="false">CPU</button>
+					<button aria-pressed="false">Time to answer</button>
+					<button aria-pressed="false">Requests</button>
+					<button aria-pressed="false">Errors</button>
+				</div>
+				<div class="seg" aria-label="Shown as" style="white-space:nowrap">
+					<button aria-pressed="true">Share of its limit</button>
+					<button aria-pressed="false">Amount</button>
+				</div>
+				<span class="tick" style="margin-left:auto"><button class="cb" role="checkbox" aria-checked="true" aria-label="Show the week before"><svg class="icon"><use href="#i-check"/></svg></button>The week before, for the first one</span>
+			</div>
+			<div class="lv-chips" style="border-bottom:0">
+				<button class="lv-chip" aria-pressed="true"><i style="width:8px;height:8px;border-radius:50%;background:var(--warn)"></i>booking-api<span class="n">91%</span></button>
+				<button class="lv-chip" aria-pressed="true"><i style="width:8px;height:8px;border-radius:50%;background:var(--data)"></i>bakery-shop<span class="n">55%</span></button>
+				<button class="lv-chip" aria-pressed="true"><i style="width:8px;height:8px;border-radius:50%;background:var(--ok)"></i>orders-db<span class="n">40%</span></button>
+				<button class="lv-chip" aria-pressed="true"><i style="width:8px;height:8px;border-radius:50%;background:var(--ink-3)"></i>analytics<span class="n">21%</span></button>
+				<button class="btn btn-sm btn-ghost"><svg class="icon"><use href="#i-plus"/></svg>Add a service or a server</button>
+			</div>
+			<div style="padding:4px 20px 6px">
+				<div class="chart tall" data-chart="cmp-mem" style="grid-template-rows:230px 18px"></div>
+			</div>
+			<div class="key-line">
+				<span class="legend" style="gap:18px"><span><i class="mark"></i>A deployment of booking-api</span><span><i class="dash"></i>booking-api, the same hours a week before</span></span>
+				<span style="margin-left:auto">A point every 5 minutes · 24 hours · kept 30 days</span>
+			</div>
+		</section>
+
+		<section class="panel" aria-labelledby="table">
+			<div class="panel-head">
+				<h2 class="panel-title" id="table">The same, in numbers</h2>
+				<span class="panel-note">The last 24 hours</span>
+				<div class="panel-tools"><button class="btn btn-sm btn-ghost"><svg class="icon"><use href="#i-download"/></svg>Download as a table</button></div>
+			</div>
+			<table class="table">
+				<thead>
+					<tr><th>Service</th><th class="right">Now</th><th class="right">Average</th><th class="right">Peak</th><th class="right">Its limit</th><th class="right">A week before</th><th>What changed</th></tr>
+				</thead>
+				<tbody>
+					<tr>
+						<td><i style="display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;background:var(--warn)"></i><b style="font-weight:600">booking-api</b></td>
+						<td class="right num">930 MB</td>
+						<td class="right num">780 MB</td>
+						<td class="right num">1,004 MB</td>
+						<td class="right num">1 GB</td>
+						<td class="right num">640 MB <span class="delta up">+45%</span></td>
+						<td>It began to climb after the deployment at 09:08, "Cache availability lookups"</td>
+					</tr>
+					<tr>
+						<td><i style="display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;background:var(--data)"></i>bakery-shop</td>
+						<td class="right num">1.1 GB</td>
+						<td class="right num">1.0 GB</td>
+						<td class="right num">1.4 GB</td>
+						<td class="right num">2 GB</td>
+						<td class="right num">1.1 GB <span class="delta">the same</span></td>
+						<td class="muted">Nothing</td>
+					</tr>
+					<tr>
+						<td><i style="display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;background:var(--ok)"></i>orders-db</td>
+						<td class="right num">412 MB</td>
+						<td class="right num">400 MB</td>
+						<td class="right num">520 MB</td>
+						<td class="right num">1 GB</td>
+						<td class="right num">398 MB <span class="delta">+4%</span></td>
+						<td class="muted">Nothing</td>
+					</tr>
+					<tr>
+						<td><i style="display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;background:var(--ink-3)"></i>analytics</td>
+						<td class="right num">430 MB</td>
+						<td class="right num">420 MB</td>
+						<td class="right num">440 MB</td>
+						<td class="right num">2 GB</td>
+						<td class="right num">425 MB <span class="delta">+1%</span></td>
+						<td class="muted">Nothing. It could be smaller</td>
+					</tr>
+				</tbody>
+			</table>
+			<div class="key-line">
+				<span>"What changed" names a deployment, a change of settings or a restart in the hour before a line turns</span>
+			</div>
+		</section>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'metrics',
+	thing: 'metrics',
+	section: 'compare',
+	plainPath: true,
+	crumbs: ['Metrics', 'Compare'],
+}
+// The dashed line: the first service, the same hours a week before.
+document.documentElement.dataset.compare = 'on'
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>

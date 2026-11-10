@@ -119,6 +119,18 @@
 				{ seed: 74, color: 'var(--ink-3)', at: (t, r) => 0.9 + 0.7 * bump(t, 0.74, 0.17) + (r() - 0.5) * 0.4, fmt: (v) => `${v.toFixed(1)} read` },
 			],
 		},
+		// Several services on one chart, each as a share of its own memory limit (the Compare page).
+		'cmp-mem': {
+			max: 100, ticks: ['100%', '50%', '0%'], events: true,
+			lines: [{ at: 100, dash: '2 3', color: 'var(--ink-2)', flag: 'its limit' }],
+			usual: (t, r) => 60 + 6 * t + (r() - 0.5) * 1.4,
+			series: [
+				{ seed: 11, color: 'var(--warn)', at: (t, r, bad) => 62 + 17 * t ** 1.4 + (r() - 0.5) * 1.6 + bad * 10, fmt: (v) => `booking-api ${Math.round(v)}%` },
+				{ seed: 81, color: 'var(--data)', at: (t, r) => 52 + 5 * bump(t, 0.7, 0.2) + (r() - 0.5) * 2, fmt: (v) => `bakery-shop ${Math.round(v)}%` },
+				{ seed: 82, color: 'var(--ok)', at: (t, r) => 40 + 2 * t + (r() - 0.5) * 1.5, fmt: (v) => `orders-db ${Math.round(v)}%` },
+				{ seed: 83, color: 'var(--ink-3)', at: (t, r) => 21 + 1.5 * bump(t, 0.3, 0.1) + (r() - 0.5) * 1.2, fmt: (v) => `analytics ${Math.round(v)}%` },
+			],
+		},
 		// One server (edge-01). Its helper lost contact from 12:25 to 13:10, so every chart has that gap.
 		'srv-cpu': {
 			max: 100, ticks: ['100%', '50%', '0%'], seed: 61, gapAgo: [571, 616],

@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Logs · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<div>
+			<div class="title-line">
+				<h1>Logs</h1>
+			</div>
+			<p class="verdict" id="verdict"></p>
+		</div>
+		<div class="title-actions">
+			<button class="btn" data-when="open"><svg class="icon"><use href="#i-bell"/></svg>Tell me when this appears</button>
+			<button class="btn"><svg class="icon"><use href="#i-plus"/></svg>Save this search</button>
+		</div>
+	</div>
+
+	<div class="stack">
+		<section class="panel" aria-label="Search">
+			<div class="lv-bar">
+				<label class="search-box" style="flex:1"><svg class="icon"><use href="#i-search"/></svg><input id="q" type="search" placeholder="Words, or filters such as service:booking-api level:error. Start a word with - to leave lines out" aria-label="Search every log"></label>
+				<div class="seg" aria-label="Which kind of log" style="white-space:nowrap">
+					<button aria-pressed="true">Apps</button>
+					<button aria-pressed="false">Builds</button>
+					<button aria-pressed="false">Requests</button>
+					<button aria-pressed="false">Stackstead</button>
+				</div>
+				<button class="select" style="height:32px" title="Live, a time range, or the time around one moment"><span id="when"></span><svg class="icon"><use href="#i-chevron-down"/></svg></button>
+				<button class="btn btn-sm btn-ghost" title="Copy or download what is shown, with secret values masked"><svg class="icon"><use href="#i-download"/></svg>Export</button>
+			</div>
+			<div class="lv-chips">
+				<span id="chips" style="display:contents"></span>
+				<div class="lv-time-wrap">
+					<div class="lv-time" id="time" title="Lines each minute. Drag across it to read only that time."></div>
+					<div class="lv-time-ends" id="ends"></div>
+				</div>
+			</div>
+			<div class="lg-asked" id="asked"></div>
+		</section>
+
+		<div class="cols" id="body" style="align-items:start">
+			<section class="panel" aria-label="Lines">
+				<div class="log lv wide" id="lines" role="log" aria-label="Log lines"></div>
+				<div class="lv-foot" id="foot"></div>
+			</section>
+
+			<section class="panel" aria-labelledby="one" data-when="open">
+				<div class="panel-head">
+					<h2 class="panel-title" id="one">One line</h2>
+					<span class="panel-note">22:31:07 · booking-api</span>
+					<div class="panel-tools"><button class="btn btn-sm btn-ghost"><svg class="icon"><use href="#i-link-2"/></svg>Copy a link to it</button></div>
+				</div>
+				<p class="lg-msg">upstream timed out (30 s) while reading /api/availability. SQLSTATE[HY000]: General error: 2006 server has gone away</p>
+				<dl class="lg-fields">
+					<div><dt>Service</dt><dd>booking-api, its web part</dd><button class="link">Only this</button></div>
+					<div><dt>Server</dt><dd>edge-01</dd><button class="link">Only this</button></div>
+					<div><dt>Level</dt><dd>Error <span class="muted">(the app said so)</span></dd><button class="link">Leave out</button></div>
+					<div><dt>Version</dt><dd>Cache availability lookups, live since 09:08</dd><a class="link" href="deployment.html?state=live">See it</a></div>
+					<div><dt>Seen</dt><dd>212 times in the last hour, first at 21:22</dd><button class="link">Only like this</button></div>
+				</dl>
+				<div class="sub">
+					<div class="sub-head"><h3>The lines around it</h3><span class="muted">From booking-api's web part</span><button class="link" style="margin-left:auto">Show 25 each way</button></div>
+					<div class="log lv" style="border-radius:0">
+						<div><span class="t">22:31:02</span><span class="src">web</span><span class="info">INFO</span><span>GET /api/bookings/8812 200 1441ms</span></div>
+						<div><span class="t">22:31:04</span><span class="src">web</span><span class="warn">WARN</span><span class="warn">slow request /api/availability took 1.95s</span></div>
+						<div class="open"><span class="t">22:31:07</span><span class="src">web</span><span class="err">ERROR</span><span class="err">upstream timed out (30 s) while reading /api/availability</span></div>
+						<div><span class="t">22:31:07</span><span class="src">web</span><span class="info">INFO</span><span>GET /api/availability 504 30002ms</span></div>
+						<div><span class="t">22:31:09</span><span class="src">web</span><span class="info">INFO</span><span>cache miss: availability:2026-11-12 (rebuilding)</span></div>
+					</div>
+				</div>
+				<div class="al-acts" style="border-top:1px solid var(--line)">
+					<a class="btn btn-primary" href="alerts.html">See the alert it belongs to</a>
+					<button class="btn btn-ghost"><svg class="icon ai"><use href="#i-sparkles"/></svg>Explain this line</button>
+				</div>
+			</section>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere. <a href="logs.html">Everything</a> · <a href="?line=open">A search, with one line opened</a></p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'logs',
+	thing: 'logs',
+	section: 'search',
+	plainPath: true,
+	crumbs: ['Logs'],
+}
+
+// Two scenes: every line of the last 15 minutes, or a search with one line opened.
+const open = new URLSearchParams(location.search).get('line') === 'open'
+document.querySelectorAll('[data-when]').forEach((el) => {
+	if ((el.dataset.when === 'open') !== open) el.remove()
+})
+const $ = (id) => document.getElementById(id)
+const WORD = { info: 'INFO', warn: 'WARN', err: 'ERROR' }
+
+const SCENE = open
+	? {
+			verdict: '212 lines in the last hour say "timed out". All are from booking-api, and the first was at 21:22. old-web-02 did not answer, so its lines are not in this result.',
+			q: 'timed out level:error',
+			when: 'The last hour',
+			chips: [['booking-api', '212', true], ['portal-web', '0'], ['bakery-shop', '0'], ['automations', '0'], ['7 more', '0']],
+			ends: ['21:41', '22:11', 'now'],
+			cols: 'minmax(0,1.1fr) minmax(0,1fr)',
+			lines: [
+				['22:28:44', 'booking-api', 'err', 'upstream timed out (30 s) while reading /api/availability'],
+				['22:29:12', 'booking-api', 'err', 'upstream timed out (30 s) while reading /api/availability'],
+				['22:29:58', 'booking-api', 'err', 'upstream timed out (30 s) while reading /api/bookings'],
+				['22:30:21', 'booking-api', 'err', 'upstream timed out (30 s) while reading /api/availability'],
+				['22:31:07', 'booking-api', 'err', 'upstream timed out (30 s) while reading /api/availability', true],
+				['22:32:40', 'booking-api', 'err', 'upstream timed out (30 s) while reading /api/availability'],
+				['22:33:15', 'booking-api', 'err', 'upstream timed out (30 s) while reading /api/availability'],
+				['22:35:02', 'booking-api', 'err', 'upstream timed out (30 s) while reading /api/availability'],
+				['22:36:48', 'booking-api', 'err', 'upstream timed out (30 s) while reading /api/bookings'],
+				['22:38:09', 'booking-api', 'err', 'upstream timed out (30 s) while reading /api/availability'],
+				['22:39:51', 'booking-api', 'err', 'upstream timed out (30 s) while reading /api/availability'],
+				['22:40:33', 'booking-api', 'err', 'upstream timed out (30 s) while reading /api/availability'],
+			],
+			foot: '12 of 212 shown, newest at the bottom',
+		}
+	: {
+			verdict: '1,840 lines in the last 15 minutes, from 10 services on 4 servers. 58 are errors, all from booking-api. old-web-02 did not answer, so its lines are not here.',
+			q: '',
+			when: 'Live, the last 15 minutes',
+			chips: [['All', '1,840', true], ['booking-api', '612'], ['portal-web', '402'], ['bakery-shop', '388'], ['automations', '196'], ['6 more', '242'], ['Errors', '58'], ['Warnings', '131']],
+			ends: ['22:26', '22:33', 'now'],
+			cols: 'minmax(0,1fr)',
+			lines: [
+				['22:40:03', 'bakery-shop', 'info', 'POST /shop/ 200 314ms'],
+				['22:40:06', 'automations', 'info', 'workflow "Daily stock mail" finished in 2.1s'],
+				['22:40:07', 'booking-api', 'info', 'GET /api/bookings/8812 200 1441ms'],
+				['22:40:07', 'portal-web', 'info', 'GET /dashboard 200 49ms'],
+				['22:40:09', 'portal-web', 'info', 'cache miss: availability:2026-11-12 (rebuilding)'],
+				['22:40:12', 'orders-db', 'info', 'checkpoint complete: wrote 412 buffers (0.3%)'],
+				['22:40:21', 'bakery-shop', 'info', 'GET /checkout/ 200 444ms'],
+				['22:40:21', 'booking-api', 'warn', 'slow request /api/availability took 1.95s (query: select * from slots where day = ?)'],
+				['22:40:24', 'analytics', 'info', 'GET /api/event 202 12ms'],
+				['22:40:33', 'booking-api', 'err', 'upstream timed out (30 s) while reading /api/availability'],
+				['22:40:36', 'bakery-shop', 'warn', 'PHP Warning: Undefined array key "variation" in wp-content/plugins/woo-extra/cart.php on line 88'],
+				['22:40:41', 'booking-api', 'info', 'SMS_API_KEY=•••••••• loaded from environment'],
+				['22:40:44', 'portal-web', 'info', 'GET /orders 200 38ms'],
+				['22:40:52', 'report-builder', 'info', 'queued report 2026-11 for Corner Bakery'],
+				['22:40:58', 'booking-api', 'info', 'GET /api/slots?day=2026-11-12 200 882ms'],
+			],
+			foot: 'Following: new lines arrive at the bottom',
+		}
+
+$('verdict').textContent = SCENE.verdict
+$('q').value = SCENE.q
+$('when').textContent = SCENE.when
+$('body').style.gridTemplateColumns = SCENE.cols
+$('chips').innerHTML = SCENE.chips.map(([name, n, on]) => `<button class="lv-chip" aria-pressed="${!!on}">${name}<span class="n">${n}</span></button>`).join('')
+
+// Lines each minute; the tinted minutes hold errors.
+$('time').innerHTML = Array.from({ length: 60 }, (_, i) => {
+	const h = open ? (i < 20 ? 4 : 30 + ((i * 37) % 23) * 2.6) : 36 + ((i * 37) % 23) * 2.4
+	const cls = open ? (i < 20 ? '' : 'err') : i % 9 === 4 ? 'err' : i % 5 === 1 ? 'warn' : ''
+	return `<i class="${cls}" style="height:${Math.min(100, h)}%"></i>`
+}).join('')
+$('ends').innerHTML = SCENE.ends.map((t) => `<span>${t}</span>`).join('')
+
+$('asked').innerHTML = `
+	<span class="state ok">4 servers answered in 0.8 s</span>
+	<span>edge-01 ${open ? '212' : '1,014'} · main-01 ${open ? '0' : '826'} · build-01 0 · control-01 0</span>
+	<span class="state warn" style="margin-left:auto">old-web-02 did not answer</span>
+	<button class="link">Ask it again</button>`
+
+$('lines').innerHTML = SCENE.lines
+	.map(([at, src, level, text, isOpen]) => {
+		const tint = level === 'info' ? '' : level
+		return `<div class="${isOpen ? 'open' : ''}"><span class="t">${at}</span><span class="src" title="${src}">${src}</span><span class="${tint || 'info'}">${WORD[level]}</span><span class="${tint}">${text}</span></div>`
+	})
+	.join('')
+
+$('foot').innerHTML = `${SCENE.foot}<span class="spacer"></span><span>Secret values are masked</span><span>Your time, UTC+0</span><span>Kept 14 days on each server</span>`
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>

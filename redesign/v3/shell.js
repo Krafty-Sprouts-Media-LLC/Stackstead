@@ -21,8 +21,8 @@
 		{ id: 'backups', label: 'Backups', icon: 'shield-check', href: 'backups.html' },
 		{ group: 'Monitoring' },
 		{ id: 'alerts', label: 'Alerts', icon: 'bell-ring', count: '6', tone: 'warn', title: '6 alerts are open', href: 'alerts.html' },
-		{ id: 'metrics', label: 'Metrics', icon: 'chart-line' },
-		{ id: 'logs', label: 'Logs', icon: 'scroll-text' },
+		{ id: 'metrics', label: 'Metrics', icon: 'chart-line', href: 'metrics.html' },
+		{ id: 'logs', label: 'Logs', icon: 'scroll-text', href: 'logs.html' },
 		{ id: 'uptime', label: 'Uptime', icon: 'heart-pulse', href: 'uptime.html' },
 		{ group: 'Assistant' },
 		{ id: 'assistant', label: 'Approvals & AI', icon: 'sparkles', count: '3', tone: 'accent', title: '3 changes wait for your approval' },
@@ -172,6 +172,43 @@
 						['checks', 'Checks', '9', '', 'uptime.html'],
 						['status', 'Status pages', '2', '', 'status-page.html'],
 						['planned', 'Planned work', '1', '', 'status-page.html'],
+					],
+				},
+			],
+		},
+		metrics: {
+			name: 'Metrics',
+			tone: 'warn',
+			groups: [
+				{
+					items: [
+						['use', 'What is in use', '', '', 'metrics.html'],
+						['compare', 'Compare', '', '', 'metrics-compare.html'],
+						['requests', 'Requests', '', '', 'requests.html'],
+					],
+				},
+				{
+					label: 'Saved views',
+					items: [
+						['v-portal', 'Portal at a glance', '', '', 'metrics-compare.html'],
+						['v-memory', 'Memory on main-01'],
+					],
+				},
+			],
+		},
+		logs: {
+			name: 'Logs',
+			tone: 'ok',
+			groups: [
+				{
+					items: [['search', 'Search', '', '', 'logs.html']],
+				},
+				{
+					label: 'Saved searches',
+					items: [
+						['s-errors', 'Errors everywhere'],
+						['s-booking', 'Booking timeouts', 'tells you', '', 'logs.html?line=open'],
+						['s-signin', 'Failed sign-ins'],
 					],
 				},
 			],

@@ -4180,6 +4180,95 @@ h1 {
 	background: var(--line-strong);
 }
 
+/* ---------- Metrics for everything: use against a limit, in a table cell ---------- */
+
+.mx-use {
+	display: grid;
+	grid-template-columns: 96px auto;
+	gap: 0 10px;
+	align-items: center;
+}
+
+.mx-use small {
+	color: var(--ink-3);
+	font-size: 12.5px;
+}
+
+.mx-use.none .use-bar {
+	background: repeating-linear-gradient(135deg, var(--sunken) 0 4px, transparent 4px 7px);
+}
+
+.delta {
+	color: var(--ink-3);
+	font-size: 12.5px;
+	font-variant-numeric: tabular-nums;
+}
+
+.delta.up {
+	color: var(--warn-ink);
+}
+
+/* ---------- Logs for everything: the stream beside one opened line ---------- */
+
+.log.lv.wide > div {
+	grid-template-columns: 68px 118px 46px minmax(0, 1fr);
+}
+
+.lg-asked {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 16px;
+	padding: 9px 20px;
+	border-top: 1px solid var(--line);
+	color: var(--ink-2);
+	font-size: 13px;
+}
+
+.lg-asked .state {
+	font-size: 13px;
+}
+
+.lg-msg {
+	margin: 0;
+	padding: 14px 20px;
+	border-bottom: 1px solid var(--line);
+	color: var(--ink);
+	font-family: var(--mono);
+	font-size: 12.5px;
+	line-height: 1.6;
+	overflow-wrap: anywhere;
+}
+
+.lg-fields {
+	margin: 0;
+	padding: 6px 0;
+}
+
+.lg-fields div {
+	display: grid;
+	grid-template-columns: 96px minmax(0, 1fr) auto;
+	gap: 10px;
+	align-items: baseline;
+	padding: 5px 20px;
+	font-size: 13.5px;
+}
+
+.lg-fields dt {
+	color: var(--ink-3);
+}
+
+.lg-fields dd {
+	margin: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.lg-fields .link {
+	font-size: 12.5px;
+}
+
 /* ---------- Footer ---------- */
 
 .foot {
