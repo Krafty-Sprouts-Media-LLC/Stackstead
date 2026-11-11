@@ -15,7 +15,7 @@
 				<h1>Good evening, Kingsley</h1>
 				<span class="state warn pill">6 need attention</span>
 			</div>
-			<p class="verdict">9 of 11 services are healthy. booking-api is slow and one backup is failing. 3 fixes wait for your approval.</p>
+			<p class="verdict">9 of 11 services are healthy. booking-api is slow and one backup reaches only one of its two storages. 3 fixes wait for your approval.</p>
 		</div>
 	</div>
 
@@ -62,10 +62,10 @@
 				</div>
 
 				<article class="issue stacked">
-					<span class="issue-mark err"><svg class="icon"><use href="#i-octagon-alert"/></svg></span>
+					<span class="issue-mark"><svg class="icon"><use href="#i-triangle-alert"/></svg></span>
 					<div>
-						<h3>bakery-shop's uploads have not been backed up for 9 days</h3>
-						<p>The backup storage reached its 100 GB limit on 27 Oct, so the nightly copy of the uploads fails. The database is still backed up. Up to 9 days of product photos could be lost. Removing 2 expired snapshots (4.2 GB) makes room.</p>
+						<h3>bakery-shop's uploads have been backed up to one place only for 9 days</h3>
+						<p>The main backup storage reached its 100 GB limit on 27 Oct, so the nightly copy of the uploads reaches only the second storage. Nothing is lost today. If that one storage were lost, 9 days of product photos would go with it. Removing 2 expired snapshots (4.2 GB) makes room.</p>
 						<code class="tech">restic: Fatal: unable to save snapshot: storage quota exceeded (b2:hp-backups 100.0/100 GB)</code>
 					</div>
 					<div class="issue-side">
@@ -205,7 +205,7 @@
 					<a class="svc state ok" href="#">bakery-cache</a>
 				</span>
 				<span>main-01</span>
-				<span class="state err">1 failing</span>
+				<span class="state warn">1 in one place</span>
 				<span class="state ok">Healthy</span>
 			</div>
 			<div class="proj">
@@ -307,7 +307,7 @@
 				</div>
 				<dl class="kv">
 					<div><dt>Covered</dt><dd class="num">10 of 11 services</dd></div>
-					<div><dt>Last good run</dt><dd class="num">Today 10:00</dd></div>
+					<div><dt>Last good run</dt><dd class="num">Today 22:00</dd></div>
 					<div><dt>Failing</dt><dd><span class="state err">1 volume, storage full</span></dd></div>
 					<div><dt>Last restore test</dt><dd><span class="state ok">Passed Sunday</span></dd></div>
 					<div><dt>Control server backup</dt><dd><span class="state ok">12 min ago</span></dd></div>

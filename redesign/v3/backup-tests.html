@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Restore tests · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* The third column holds sentences, so it may wrap. */
+#tests-table td:nth-child(3) {
+	white-space: normal;
+}
+</style>
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" title="Backups"><svg class="icon"><use href="#i-shield-check"/></svg></span>
+		<div>
+			<div class="title-line">
+				<h1>Backups</h1>
+				<span class="state warn pill">1 in one place only</span>
+			</div>
+			<p class="verdict">A backup is only known to work once it has been restored. 9 of 11 services have been, the last one on Sunday. 1 has never been tested, and Stackstead's own backup has never been tried either.</p>
+		</div>
+		<div class="title-actions">
+			<button class="btn"><svg class="icon"><use href="#i-flask-conical"/></svg>Test one now</button>
+		</div>
+	</div>
+
+	<div class="stack">
+		<section class="panel" aria-labelledby="attention">
+			<div class="panel-head">
+				<h2 class="panel-title" id="attention">Needs attention</h2>
+				<span class="bubble" style="box-shadow:none">2</span>
+			</div>
+			<article class="issue">
+				<span class="issue-mark"><svg class="icon"><use href="#i-flask-conical"/></svg></span>
+				<div>
+					<h3>bakery-shop's next test will not fit</h3>
+					<p>Its turn is on 6 December. The copy to restore is 54 GB, and a test wants that plus a fifth to spare: 65 GB. build-01, where tests run, has 49 GB free. The test will be skipped, not forced, unless there is room.</p>
+				</div>
+				<div class="issue-side">
+					<span class="issue-meta">Advisory · in 26 days</span>
+					<div class="issue-actions">
+						<button class="btn btn-primary">Run its test on main-01</button>
+						<button class="btn btn-ghost">Test its database only</button>
+					</div>
+				</div>
+			</article>
+			<article class="issue">
+				<span class="issue-mark"><svg class="icon"><use href="#i-flask-conical"/></svg></span>
+				<div>
+					<h3>Stackstead's own backup has never been tried</h3>
+					<p>It is made every hour and has never been used to rebuild anything. A rehearsal builds a throwaway machine from the newest copy and deletes it again. About 10 minutes.</p>
+				</div>
+				<div class="issue-side">
+					<span class="issue-meta">Advisory · since 14 August</span>
+					<div class="issue-actions">
+						<a class="btn btn-primary" href="rebuild.html">Rehearse a rebuild</a>
+					</div>
+				</div>
+			</article>
+		</section>
+
+		<div class="cols" style="grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);align-items:start">
+			<section class="panel" aria-labelledby="tests">
+				<div class="panel-head">
+					<h2 class="panel-title" id="tests">Each service's last test</h2>
+					<span class="panel-note">Longest ago first</span>
+				</div>
+				<table class="table" id="tests-table">
+					<thead>
+						<tr><th>Service</th><th>Last test</th><th>What was checked</th><th>Next</th></tr>
+					</thead>
+					<tbody>
+						<tr>
+							<td><b style="font-weight:500">bakery-shop</b> <span class="chip">staging</span></td>
+							<td><span class="state warn">Never tested</span></td>
+							<td class="muted">Backed up since 21 October</td>
+							<td class="num">22 Nov</td>
+						</tr>
+						<tr>
+							<td class="strong">portal-web</td>
+							<td class="two"><b><span class="state ok">Passed</span></b><span class="num">13 Sept, 8 weeks ago</span></td>
+							<td>Opened, started, home page answered</td>
+							<td class="two"><b class="num">This Sunday</b><span>03:00</span></td>
+						</tr>
+						<tr>
+							<td class="strong">status-page</td>
+							<td class="two"><b><span class="state ok">Passed</span></b><span class="num">20 Sept</span></td>
+							<td>Opened, started, home page answered</td>
+							<td class="num">29 Nov</td>
+						</tr>
+						<tr>
+							<td class="strong">bakery-shop</td>
+							<td class="two"><b><span class="state ok">Passed</span></b><span class="num">27 Sept</span></td>
+							<td>Opened, 41,200 files, shop page answered, in 41 min</td>
+							<td class="two"><b><span class="state warn">6 Dec</span></b><span>Will not fit</span></td>
+						</tr>
+						<tr>
+							<td class="strong">automations</td>
+							<td class="two"><b><span class="state ok">Passed</span></b><span class="num">4 Oct</span></td>
+							<td>Opened, started, sign-in page answered</td>
+							<td class="num">13 Dec</td>
+						</tr>
+						<tr>
+							<td class="strong">analytics</td>
+							<td class="two"><b><span class="state ok">Passed</span></b><span class="num">11 Oct</span></td>
+							<td>Opened, tables counted, home page answered</td>
+							<td class="num">20 Dec</td>
+						</tr>
+						<tr>
+							<td class="strong">bakery-db</td>
+							<td class="two"><b><span class="state ok">Passed</span></b><span class="num">18 Oct</span></td>
+							<td>Opened, 46 tables counted</td>
+							<td class="num">27 Dec</td>
+						</tr>
+						<tr>
+							<td class="strong"><a href="service-backups.html">booking-api</a></td>
+							<td class="two"><b><span class="state ok">Passed</span></b><span class="num">25 Oct</span></td>
+							<td class="two"><b style="font-weight:400">Opened, started, files counted</b><span>Your check: <span class="mono">/api/health</span> answered</span></td>
+							<td class="num">3 Jan</td>
+						</tr>
+						<tr>
+							<td class="strong">bakery-cache</td>
+							<td class="two"><b><span class="state ok">Passed</span></b><span class="num">1 Nov</span></td>
+							<td>Settings only: it keeps no data</td>
+							<td class="num">10 Jan</td>
+						</tr>
+						<tr>
+							<td class="strong"><a href="database.html">orders-db</a></td>
+							<td class="two"><b><span class="state ok">Passed</span></b><span class="num">Sunday, 2 days ago</span></td>
+							<td class="two"><b style="font-weight:400">Opened at a random second, 18 tables, in 3 min</b><span>Your check: more than 4 million bookings</span></td>
+							<td class="two"><b class="num">This Sunday</b><span>Every week</span></td>
+						</tr>
+					</tbody>
+				</table>
+				<div class="key-line">
+					<span>pr-142 is not tested: a preview holds sample data, and only its settings are kept.</span>
+					<span>Every result is also in Activity.</span>
+				</div>
+			</section>
+
+			<div class="stack">
+				<section class="panel" aria-labelledby="how">
+					<div class="panel-head">
+						<h2 class="panel-title" id="how">What a test does</h2>
+					</div>
+					<div class="story">
+						<div class="story-step">
+							<h3>Fetches the newest copy, and opens it with your key</h3>
+							<p>From the storage, not from the server, so it proves the copy that would be left after a loss.</p>
+						</div>
+						<div class="story-step">
+							<h3>Restores it into a hidden copy</h3>
+							<p>On build-01, with no address and no way to reach your real services or send mail.</p>
+						</div>
+						<div class="story-step">
+							<h3>Checks it</h3>
+							<p>That it starts, that the database opens and its tables are counted, that its first page answers. Then your own check, if you gave one.</p>
+						</div>
+						<div class="story-step">
+							<h3>Throws the copy away, and writes down the result</h3>
+							<p>A test that fails raises an alert and keeps the copy for a day, so you can look.</p>
+						</div>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="when">
+					<div class="panel-head">
+						<h2 class="panel-title" id="when">When and where</h2>
+						<button class="btn btn-sm" style="margin-left:auto">Change</button>
+					</div>
+					<dl class="kv">
+						<div><dt>When</dt><dd>Sundays 03:00 to 05:00, London time</dd></div>
+						<div><dt>Each Sunday</dt><dd>orders-db, and one other in turn</dd></div>
+						<div><dt>Where</dt><dd>build-01, held to 2 CPUs and 3 GB</dd></div>
+						<div><dt>No room</dt><dd>Skipped and said, never forced</dd></div>
+					</dl>
+				</section>
+
+				<section class="panel" aria-labelledby="own">
+					<div class="panel-head">
+						<h2 class="panel-title" id="own">A check of your own</h2>
+						<span class="panel-note">On booking-api</span>
+					</div>
+					<div class="fields">
+						<div class="field">
+							<span class="label">An address in the copy that must answer</span>
+							<div class="input"><span class="mono">/api/health</span><span class="tail">Answered 200 on 25 Oct</span></div>
+						</div>
+						<div class="field">
+							<span class="label">Or a question its database must answer <small>reading only</small></span>
+							<div class="input"><span class="muted mono">select count(*) from bookings</span><span class="tail">more than 0</span></div>
+						</div>
+						<span class="help">Without one, a test proves that the copy restores and starts. With one, it proves that what matters to you is in it.</span>
+					</div>
+				</section>
+			</div>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'backups',
+	thing: 'backups',
+	section: 'tests',
+	plainPath: true,
+	crumbs: ['Backups', 'Restore tests'],
+}
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>

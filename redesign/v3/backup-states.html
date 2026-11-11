@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>When a backup does not go as planned · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page's own layout: three lists side by side. */
+.sheet {
+	max-width: 1360px;
+	margin: 0 auto;
+	padding: 28px 32px 56px;
+}
+.sheet-head {
+	display: flex;
+	align-items: flex-end;
+	gap: 16px;
+	margin-bottom: 28px;
+}
+.sheet-head p {
+	max-width: 78ch;
+	margin-top: 4px;
+	color: var(--ink-2);
+}
+.flow {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 28px;
+	align-items: start;
+}
+.specimen > h2 {
+	font-size: 14px;
+	font-weight: 600;
+}
+.specimen > p {
+	min-height: 76px;
+	margin: 3px 0 12px;
+	color: var(--ink-2);
+	font-size: 13px;
+}
+.specimen .checks {
+	background: var(--surface);
+}
+.specimen .check {
+	flex-direction: column;
+	gap: 3px;
+	padding: 12px 14px;
+}
+.specimen .check .state {
+	width: auto;
+	font-weight: 600;
+}
+.specimen .check p {
+	font-size: 13.5px;
+}
+.specimen .check .link {
+	margin-top: 3px;
+}
+</style>
+</head>
+<body>
+
+<main class="sheet">
+	<div class="sheet-head">
+		<div>
+			<h1>When a backup does not go as planned</h1>
+			<p>What the Backups pages say about a run, a storage, a restore test and the recovery key when something is unusual. Each says what happened, whether your data is still safe, and one way forward.</p>
+		</div>
+		<button class="btn" id="theme" style="margin-left:auto">Switch light and dark</button>
+	</div>
+
+	<div class="flow">
+		<section class="specimen">
+			<h2>A run</h2>
+			<p>Zeabur writes the cause and what follows: "Some objects or volume files weren't copied; the rest is saved." temps keeps "Backup has not started" apart from failed. devpush: "A due occurrence is skipped if another backup is active." Everyone else shows the tool's own error.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state warn">In one place only</span>
+					<p>bakery-shop's uploads reached hp-offsite. hp-backups refused them: it is full. Nothing is lost. Both are tried again tonight.</p>
+					<a class="link" href="backup-storage.html">Make room<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state err">Failed: reached no storage</span>
+					<p>Neither storage answered main-01 between 02:00 and 02:20. The copy is kept on main-01, 1.1 GB, and sent as soon as one answers. The last copy off the server is from yesterday.</p>
+					<a class="link" href="#">Try again now<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">Saved in part</span>
+					<p>booking-api's files and settings were saved. Its database was not: orders-db refused the connection at 02:00, during its small update. The database's own policy covers it to the second.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Did not happen</span>
+					<p>bakery-db's 14:00 run was not started, because the 13:00 run was still going. The 15:00 run went as usual.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Late</span>
+					<p>automations was due at 02:00. main-01 was not connected until 02:06, so it ran then.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">Far slower than usual</span>
+					<p>71 minutes, where 9 seconds is usual. main-01 was busy with a restore test. The copy is good.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">Far larger than usual</span>
+					<p>analytics sent 8.2 GB new tonight, where 40 MB is usual. Something wrote a lot into its files. At this pace hp-backups cannot take it tomorrow.</p>
+					<a class="link" href="service-storage.html">See what grew<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state err">Nothing saved for 26 hours</span>
+					<p>status-page has no copy since Monday 02:00. Its last two runs did not start and left no error. Its server, main-01, is connected.</p>
+					<a class="link" href="#">Back it up now<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">Stopped by Adaeze</span>
+					<p>At 02:01, after 40 seconds. What had been sent is kept and reused by the next run. Nothing is half saved.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Kept for good</span>
+					<p>This copy is outside the rules: "The day we moved from Dokploy", by Kingsley. No policy deletes it. It takes 1.4 GB.</p>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>A storage</h2>
+			<p>devpush: "Backups will not silently fall back to local storage." Coolify says what removing a storage does: schedules "will stop saving to S3. Existing objects in this storage will not be deleted." Zeabur warns when storage sits "inside this cluster". Nobody tells full from refused from unreachable.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state err">Full</span>
+					<p>hp-backups holds 99.6 of its 100 GB. It can be read, and small copies fit. The limit is set at Backblaze, in your account.</p>
+					<a class="link" href="backup-storage.html">Four ways to make room<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">Full in 12 days</span>
+					<p>At 1.9 GB a week it would last 6 months. Since Friday it has grown 4 GB a day, all of it analytics.</p>
+				</div>
+				<div class="check">
+					<span class="state err">The keys stopped working</span>
+					<p>Cloudflare refuses the access key since 14:02. It was deleted or cut back in your Cloudflare account. Nothing is wrong with the bucket.</p>
+					<a class="link" href="add-storage.html">Give it a new key<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state err">Cannot be reached from one server</span>
+					<p>edge-01 gets no answer from hp-offsite. main-01 does. So it is the way from edge-01, not the storage. edge-01's copies go to hp-backups only meanwhile.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">It can write but not delete</span>
+					<p>The key lost its leave to delete. Copies are saved, but none can be removed when its time is up, so the bucket only grows.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">Too close to what it protects</span>
+					<p>hp-third is at Hetzner in Falkenstein, where main-01 is. As the only storage for main-01's services, one fault could take both.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Copies of something that is gone</span>
+					<p>9 copies of old-web, deleted on 2 September, 3.2 GB. They are kept until 2 December as its policy said, and can be restored as a new service.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">Something in the bucket is not ours</span>
+					<p>212 files in hp-backups were not written by Stackstead, 1.3 GB. They count against the limit. Stackstead never deletes them.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Removed from Stackstead</span>
+					<p>hp-old is no longer listed. Its 41 GB of copies are still in the bucket at Wasabi and still cost you there. Delete the bucket in your Wasabi account, or add it back to list them.</p>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>A test, the key, a rebuild</h2>
+			<p>HivePaaS shows "Not run yet" for a restore test. Zeabur warns that without the key "the backups can't be read, so keep a copy somewhere else". CapRover refuses a wrong key: "Salt does not match the restoration data". temps says a rebuild error can leave things "partially replaced".</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state err">A restore test failed</span>
+					<p>analytics restored and started, but its home page answered 500: a table the app expects is not in the copy. The live service is fine. The copy is kept until tomorrow so you can look.</p>
+					<a class="link" href="#">Open the copy's log<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state err">Your own check failed</span>
+					<p>orders-db restored, and holds 0 bookings where you asked for more than 4 million. The copy is from a moment when the table was empty: Sunday 02:00, during a migration.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Skipped: no room</span>
+					<p>bakery-shop needs 65 GB on build-01, which has 49 GB free. Nothing was forced. It is tried again next Sunday.</p>
+					<a class="link" href="backup-tests.html">Run it on main-01<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">Never tested</span>
+					<p>bakery-shop in staging has been backed up for 20 days and never restored. Its turn is on 22 November.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">The kit was not proved</span>
+					<p>Kingsley was asked on 12 November and has not answered for 7 days. If the kit is lost, change the key now, while the servers still hold it.</p>
+					<a class="link" href="backup-key.html">Prove it, or change the key<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state err">Those are not the words</span>
+					<p>Words 4 and 22 do not match the kit made on 14 August. You may be holding an older kit. 2 tries are left today.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">The key was changed</span>
+					<p>By Kingsley, today. The new kit was proved first. Every copy in both storages opens with the new key, and the kit from 14 August opens nothing.</p>
+				</div>
+				<div class="check">
+					<span class="state err">Rebuild: the key does not open it</span>
+					<p>This kit is from 14 August, and the key was changed on 2 October. Nothing was written. Use the newer kit.</p>
+				</div>
+				<div class="check">
+					<span class="state err">Rebuild: the backup is from a newer Stackstead</span>
+					<p>It was made by 0.3.0, and this machine installed 0.2.0. Nothing was written. The kit's install command gets the right version.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">Rebuild: the newest backup is not whole</span>
+					<p>The 22:29 copy is missing a part: control-01 stopped while sending it. The one from 21:29 is whole and is offered instead.</p>
+				</div>
+			</div>
+		</section>
+	</div>
+</main>
+
+<script>window.PAGE = { manual: true }</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+<script>
+document.getElementById('theme').addEventListener('click', () => {
+	const root = document.documentElement
+	if (root.dataset.theme === 'dark') delete root.dataset.theme
+	else root.dataset.theme = 'dark'
+})
+document.documentElement.dataset.h = document.documentElement.scrollHeight
+</script>
+</body>
+</html>

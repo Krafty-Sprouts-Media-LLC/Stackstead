@@ -178,16 +178,16 @@
 		// An area with sections of its own. It has no way back and nothing to switch to.
 		backups: {
 			name: 'Backups',
-			tone: 'err',
+			tone: 'warn',
 			groups: [
 				{
 					items: [
 						['coverage', 'Coverage', '', '', 'backups.html'],
-						['runs', 'Runs', '8'],
-						['policies', 'Policies', '3'],
-						['storage', 'Storage', '2'],
-						['tests', 'Restore tests'],
-						['key', 'Recovery key'],
+						['runs', 'Runs', '', '', 'backup-runs.html'],
+						['policies', 'Policies', '3', '', 'backup-policies.html'],
+						['storage', 'Storage', '2', '', 'backup-storage.html'],
+						['tests', 'Restore tests', '', '', 'backup-tests.html'],
+						['key', 'Recovery key', '', '', 'backup-key.html'],
 					],
 				},
 			],

@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recovery key · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" title="Backups"><svg class="icon"><use href="#i-key-round"/></svg></span>
+		<div>
+			<div class="title-line">
+				<h1>Backups</h1>
+				<span class="state warn pill">1 in one place only</span>
+			</div>
+			<p class="verdict">Every backup is locked with one key before it leaves a server. Your servers hold it to make backups; you hold it in the recovery kit. Kingsley proved he has the kit on 14 August and is asked again on Thursday. Nobody else has one.</p>
+		</div>
+		<div class="title-actions">
+			<a class="btn" href="rebuild.html"><svg class="icon"><use href="#i-history"/></svg>Rebuild on a new machine</a>
+		</div>
+	</div>
+
+	<div class="stack">
+		<section class="panel" aria-labelledby="attention">
+			<div class="panel-head">
+				<h2 class="panel-title" id="attention">Worth doing</h2>
+				<span class="bubble" style="box-shadow:none">1</span>
+			</div>
+			<article class="issue">
+				<span class="issue-mark"><svg class="icon"><use href="#i-users"/></svg></span>
+				<div>
+					<h3>Only one person holds the recovery kit</h3>
+					<p>If every server were lost on a day Kingsley cannot be reached, nobody could open the backups. A second owner, or a sealed copy in a safe place, closes that gap. The workspace has 1 owner today.</p>
+				</div>
+				<div class="issue-side">
+					<span class="issue-meta">Advisory · since 14 August</span>
+					<div class="issue-actions">
+						<button class="btn btn-primary">Give someone a kit</button>
+						<button class="btn btn-ghost">A printed copy is kept</button>
+					</div>
+				</div>
+			</article>
+		</section>
+
+		<div class="cols" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);align-items:start">
+			<div class="stack">
+				<section class="panel" aria-labelledby="who">
+					<div class="panel-head">
+						<h2 class="panel-title" id="who">Who holds the kit</h2>
+						<button class="hint" title="Holding a kit is proved by typing two words from it. Nobody is asked to type the whole key."><svg class="icon"><use href="#i-info"/></svg></button>
+					</div>
+					<table class="table">
+						<thead>
+							<tr><th>Person</th><th>Got it</th><th>Last proved</th><th>Asked again</th></tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td class="two"><b>Kingsley</b><span>Owner</span></td>
+								<td class="two"><b class="num">14 August</b><span>Downloaded as a file</span></td>
+								<td class="two"><b><span class="state ok">14 August</span></b><span>By typing words 7 and 19</span></td>
+								<td class="two"><b class="num">Thursday 12 Nov</b><span>Every 90 days</span></td>
+							</tr>
+						</tbody>
+					</table>
+					<div class="fields" style="border-top:1px solid var(--line)">
+						<div class="field">
+							<span class="label">Prove it now <small>type word 4 and word 22 from your kit</small></span>
+							<div class="field-row">
+								<div class="input"><span class="muted">Word 4</span></div>
+								<div class="input"><span class="muted">Word 22</span></div>
+							</div>
+							<span class="help">Two words are enough to show you can find the kit, and too few to give the key away. If you cannot find it, change the key below while your servers still hold it.</span>
+						</div>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="change">
+					<div class="panel-head">
+						<h2 class="panel-title" id="change">Changing the key</h2>
+						<span class="panel-note">For an owner. Never needed in the ordinary course</span>
+					</div>
+					<div class="story">
+						<div class="story-step">
+							<h3>When to do it</h3>
+							<p>Someone who held a kit has left, a kit may have been copied, or you cannot find yours. And when a server that held the key is lost or sold.</p>
+						</div>
+						<div class="story-step">
+							<h3>A new key and a new kit are made</h3>
+							<p>You download the new kit. Nothing has changed yet: the old kit still opens everything.</p>
+						</div>
+						<div class="story-step">
+							<h3>You prove the new kit</h3>
+							<p>By typing two words from it. Until you do, the change does not go on. This is what stops a change from leaving you with a kit that does not work.</p>
+						</div>
+						<div class="story-step">
+							<h3>Every copy is locked to the new key</h3>
+							<p>In both storages, in about a minute. The copies themselves are not sent again. Each connected server gets the new key. Then the old kit opens nothing.</p>
+						</div>
+					</div>
+					<div class="fields" style="border-top:1px solid var(--line)">
+						<div class="found">
+							<ul>
+								<li class="warn"><svg class="icon"><use href="#i-triangle-alert"/></svg><span><b>old-web-02 still holds the key</b> and has not connected since 21:56. If that machine is gone for good, change the key: whoever has its disk has the key.</span></li>
+							</ul>
+						</div>
+						<button class="btn" style="align-self:flex-start"><svg class="icon"><use href="#i-refresh-cw"/></svg>Change the key</button>
+					</div>
+				</section>
+			</div>
+
+			<div class="stack">
+				<section class="panel" aria-labelledby="kit">
+					<div class="panel-head">
+						<h2 class="panel-title" id="kit">What is in the kit</h2>
+						<span class="panel-note">One page, to print</span>
+					</div>
+					<ul class="outcome">
+						<li class="stays"><svg class="icon"><use href="#i-key-round"/></svg><span><b>The recovery key</b>, as 24 words. It opens every backup of your services.</span></li>
+						<li class="stays"><svg class="icon"><use href="#i-key-round"/></svg><span><b>Stackstead's own key</b>, for the backup of its settings, people and history.</span></li>
+						<li class="stays"><svg class="icon"><use href="#i-hard-drive"/></svg><span><b>Where the backups are:</b> the two storages, by provider, place and bucket.</span></li>
+						<li class="stays"><svg class="icon"><use href="#i-file-text"/></svg><span><b>How to rebuild</b>, in six steps, with the command that installs this version, 0.2.0.</span></li>
+						<li class="hurts"><svg class="icon"><use href="#i-triangle-alert"/></svg><span><b>Not in it:</b> the storages' own access keys. You make new ones at Backblaze and Cloudflare when you rebuild, so a found kit alone opens nothing.</span></li>
+					</ul>
+					<div class="acts" style="border-top:1px solid var(--line)">
+						<div class="act">
+							<b>Download the kit again</b>
+							<p>Asks for your password. Recorded in Activity, and the other owners are told.</p>
+							<button class="btn btn-sm"><svg class="icon"><use href="#i-download"/></svg>Download</button>
+						</div>
+						<div class="act">
+							<b>Show the key on the screen</b>
+							<p>The same, for 60 seconds.</p>
+							<button class="btn btn-sm"><svg class="icon"><use href="#i-eye"/></svg>Show</button>
+						</div>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="lives">
+					<div class="panel-head">
+						<h2 class="panel-title" id="lives">Where the key lives</h2>
+					</div>
+					<dl class="kv">
+						<div><dt>edge-01, main-01, build-01</dt><dd><span class="state ok">Each holds it</span></dd></div>
+						<div><dt>old-web-02</dt><dd><span class="state warn">Holds it, not connected</span></dd></div>
+						<div><dt>control-01</dt><dd>Never. It cannot open your backups</dd></div>
+						<div><dt>Your kit</dt><dd>With Kingsley</dd></div>
+					</dl>
+					<div class="key-line">
+						<span>If every server and every kit were lost, nobody could open the backups. Not you, and not the people who make Stackstead.</span>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="past">
+					<div class="panel-head">
+						<h2 class="panel-title" id="past">Before</h2>
+					</div>
+					<div class="rows divided loose">
+						<div class="row">
+							<div class="row-main"><b>Kingsley proved the kit</b><span>Words 7 and 19</span></div>
+							<span class="muted num">14 Aug</span>
+						</div>
+						<div class="row">
+							<div class="row-main"><b>The key and the kit were made</b><span>When Stackstead was set up. Downloaded once.</span></div>
+							<span class="muted num">14 Aug</span>
+						</div>
+					</div>
+					<div class="key-line">
+						<span>The key has never been shown on a screen, and never changed.</span>
+					</div>
+				</section>
+			</div>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'backups',
+	thing: 'backups',
+	section: 'key',
+	plainPath: true,
+	crumbs: ['Backups', 'Recovery key'],
+}
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>

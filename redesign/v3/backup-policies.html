@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Backup policies · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" title="Backups"><svg class="icon"><use href="#i-shield-check"/></svg></span>
+		<div>
+			<div class="title-line">
+				<h1>Backups</h1>
+				<span class="state warn pill">1 in one place only</span>
+			</div>
+			<p class="verdict">3 policies cover all 11 services. A policy says when to back up, how long each copy is kept and where it goes. A new service gets one by itself.</p>
+		</div>
+		<div class="title-actions">
+			<button class="btn btn-primary"><svg class="icon"><use href="#i-plus"/></svg>New policy</button>
+		</div>
+	</div>
+
+	<div class="stack">
+		<div class="cols" style="grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:start">
+			<div class="stack">
+				<section class="panel" aria-labelledby="p1">
+					<div class="panel-head">
+						<h2 class="panel-title" id="p1">Standard, nightly</h2>
+						<span class="chip">New apps start here</span>
+						<div class="panel-tools"><button class="btn btn-sm">Change</button></div>
+					</div>
+					<dl class="kv">
+						<div><dt>When</dt><dd>Every night at 02:00, and before each deploy</dd></div>
+						<div><dt>Next</dt><dd class="num">Tonight 02:00, in 3 h 19 min</dd></div>
+						<div><dt>Kept</dt><dd>7 nights, then 4 weeks, then 6 months</dd></div>
+						<div><dt>Goes to</dt><dd>hp-backups and hp-offsite, each by itself</dd></div>
+						<div><dt>Exists now</dt><dd class="num">126 copies, the oldest from 14 August, 96 GB</dd></div>
+					</dl>
+					<div class="key-line">
+						<span>On 9 services: booking-api, portal-web, bakery-shop, bakery-cache, automations, status-page, analytics, and 2 in other environments</span>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="p2">
+					<div class="panel-head">
+						<h2 class="panel-title" id="p2">Databases, hourly</h2>
+						<div class="panel-tools"><button class="btn btn-sm">Change</button></div>
+					</div>
+					<dl class="kv">
+						<div><dt>When</dt><dd>Every hour, on the hour</dd></div>
+						<div><dt>Next</dt><dd class="num">23:00, in 19 min</dd></div>
+						<div><dt>Kept</dt><dd>24 hours, then 7 nights, then 4 weeks</dd></div>
+						<div><dt>Goes to</dt><dd>hp-backups and hp-offsite, each by itself</dd></div>
+						<div><dt>Exists now</dt><dd class="num">35 copies, the oldest from 13 Oct, 9 GB</dd></div>
+					</dl>
+					<div class="key-line">
+						<span>On 1 service: bakery-db</span>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="p3">
+					<div class="panel-head">
+						<h2 class="panel-title" id="p3">Any moment, last 7 days</h2>
+						<span class="chip">New PostgreSQL databases start here</span>
+						<div class="panel-tools"><button class="btn btn-sm">Change</button></div>
+					</div>
+					<dl class="kv">
+						<div><dt>When</dt><dd>Every change as it is made, and a full copy at 02:00</dd></div>
+						<div><dt>Kept</dt><dd>7 days of changes, so you can go back to any second</dd></div>
+						<div><dt>Goes to</dt><dd>hp-backups and hp-offsite, each by itself</dd></div>
+						<div><dt>Exists now</dt><dd class="num">Back to Tue 3 Nov 22:41, 4.1 GB</dd></div>
+					</dl>
+					<div class="key-line">
+						<span>On 1 service: <a href="database.html">orders-db</a></span>
+						<span>Only PostgreSQL can do this. Other databases use hourly or nightly copies.</span>
+					</div>
+				</section>
+			</div>
+
+			<div class="stack">
+				<section class="panel" aria-labelledby="chg">
+					<div class="panel-head">
+						<h2 class="panel-title" id="chg">A change, before it is saved</h2>
+						<span class="panel-note">Standard, nightly</span>
+					</div>
+					<div class="fields">
+						<div class="field">
+							<span class="label">Keep monthly copies for</span>
+							<div class="input focus"><span class="num">1 month</span><span class="tail">was 6</span><svg class="icon"><use href="#i-chevron-down"/></svg></div>
+						</div>
+					</div>
+					<ul class="outcome">
+						<li class="goes"><svg class="icon"><use href="#i-circle-x"/></svg><span><b>18 copies would be deleted</b>, the monthly ones from August and September, on all 9 services. The oldest copy would then be from 1 October.</span></li>
+						<li class="stays"><svg class="icon"><use href="#i-circle-check"/></svg><span><b>9.8 GB is freed in hp-backups</b>, enough for it to take bakery-shop's uploads again. hp-offsite holds none of these copies.</span></li>
+						<li class="stays"><svg class="icon"><use href="#i-lock"/></svg><span><b>1 copy stays</b> although it is older: booking-api, 14 September, kept for good.</span></li>
+					</ul>
+					<div class="fields" style="border-top:1px solid var(--line);flex-direction:row;gap:10px">
+						<button class="btn btn-primary">Save, and delete the 18</button>
+						<button class="btn">Cancel</button>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="good">
+					<div class="panel-head">
+						<h2 class="panel-title" id="good">Kept for good</h2>
+						<button class="hint" title="A copy you marked to keep. No policy deletes it. Mark one from a service's Backups page."><svg class="icon"><use href="#i-info"/></svg></button>
+						<span class="panel-note">1 copy, 1.4 GB</span>
+					</div>
+					<div class="rows divided loose">
+						<div class="row">
+							<div class="row-main"><b>booking-api, 14 September 18:20</b><span>"The day we moved from Dokploy." Kept by Kingsley.</span></div>
+							<button class="btn btn-sm btn-ghost">Let it go</button>
+						</div>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="rules">
+					<div class="panel-head">
+						<h2 class="panel-title" id="rules">What happens when</h2>
+					</div>
+					<div class="rows divided loose">
+						<div class="row">
+							<div class="row-main"><b>A run is still going when the next is due</b><span>The next one does not start, and is listed as "did not happen".</span></div>
+						</div>
+						<div class="row">
+							<div class="row-main"><b>A server was away at the time</b><span>The run starts when it is back, once, and says how late it was.</span></div>
+						</div>
+						<div class="row">
+							<div class="row-main"><b>Nothing was saved for 26 hours</b><span>You get an alert, whatever the reason.</span></div>
+						</div>
+						<div class="row">
+							<div class="row-main"><b>A service is deleted</b><span>Its copies stay as its policy says, and say whose they were.</span></div>
+						</div>
+					</div>
+					<div class="key-line">
+						<span>Times are London time, as on your servers. <a href="#">Show them in mine</a></span>
+						<span>Stackstead itself is backed up every hour. That is not a policy and cannot be switched off.</span>
+					</div>
+				</section>
+			</div>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'backups',
+	thing: 'backups',
+	section: 'policies',
+	plainPath: true,
+	crumbs: ['Backups', 'Policies'],
+}
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>

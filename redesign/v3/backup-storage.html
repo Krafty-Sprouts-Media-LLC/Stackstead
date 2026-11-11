@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Backup storage · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" title="Backups"><svg class="icon"><use href="#i-shield-check"/></svg></span>
+		<div>
+			<div class="title-line">
+				<h1>Backups</h1>
+				<span class="state warn pill">1 in one place only</span>
+			</div>
+			<p class="verdict">Backups go to 2 storages, each written by itself. The main one, hp-backups, is full and has refused new copies of one service for 9 days. The second, hp-offsite, takes everything and has room for about 2 years.</p>
+		</div>
+		<div class="title-actions">
+			<a class="btn btn-primary" href="add-storage.html"><svg class="icon"><use href="#i-plus"/></svg>Add storage</a>
+		</div>
+	</div>
+
+	<div class="stack">
+		<section class="panel" aria-labelledby="full">
+			<div class="panel-head">
+				<h2 class="panel-title" id="full">hp-backups is full</h2>
+				<span class="panel-note">Backblaze B2, the main copy</span>
+				<div class="panel-tools"><span class="state err">99.6 of 100 GB</span></div>
+			</div>
+			<dl class="al-answers">
+				<div><dt>What happened</dt><dd>It reached the 100 GB limit set on the bucket at Backblaze on 27 October. Small copies still fit in the 0.4 GB that is left. bakery-shop's uploads, about 1 GB a night, have not fitted since 1 November.</dd></div>
+				<div><dt>Does it matter</dt><dd>Every copy still goes to hp-offsite, so nothing is unprotected. But 1 service is in one place only, and the next large copy from any other service will be refused too.</dd></div>
+			</dl>
+			<div class="acts" style="border-top:1px solid var(--line)">
+				<div class="act">
+					<b>Raise the limit at Backblaze</b>
+					<p>The lasting fix. It grows 1.9 GB a week, so 150 GB gives about 6 months. Stackstead cannot change it for you: the limit is set in your Backblaze account. When it is done, "Check again" finds it.</p>
+					<button class="btn btn-primary">Check again</button>
+				</div>
+				<div class="act">
+					<b>Remove 2 copies that are past their time, 4.2 GB</b>
+					<p>They should have gone on 29 October and could not be removed while the storage refused changes. This makes room tonight, and it is full again in about 2 weeks.</p>
+					<button class="btn">Remove them</button>
+				</div>
+				<div class="act">
+					<b>Keep less</b>
+					<p>Keeping monthly copies for 1 month frees 9.8 GB here. You see what would be deleted before you save.</p>
+					<a class="btn" href="backup-policies.html">See the change</a>
+				</div>
+				<div class="act">
+					<b>Make hp-offsite the main copy</b>
+					<p>Restores then read from hp-offsite first. hp-backups keeps what it has and takes what fits.</p>
+					<button class="btn">Switch</button>
+				</div>
+			</div>
+		</section>
+
+		<section class="panel" aria-labelledby="where">
+			<div class="panel-head">
+				<h2 class="panel-title" id="where">Where backups are kept</h2>
+				<button class="hint" title="Each storage is written by itself from each server. Everything is encrypted with your key before it leaves the server."><svg class="icon"><use href="#i-info"/></svg></button>
+			</div>
+			<table class="table">
+				<thead>
+					<tr><th>Storage</th><th>Holds</th><th>Used</th><th>Grows</th><th>Full in</th><th>Last proved</th><th>Used by</th></tr>
+				</thead>
+				<tbody>
+					<tr>
+						<td class="two"><b>hp-backups</b><span>Backblaze B2, Amsterdam</span></td>
+						<td>The main copy</td>
+						<td><span class="mx-use"><span class="use-bar warn"><i style="width:99.6%"></i></span><small class="num">99.6 of 100 GB</small></span></td>
+						<td class="num">1.9 GB a week</td>
+						<td><span class="state err">Full now</span></td>
+						<td class="two"><b><span class="state warn">Reads, cannot write</span></b><span class="num">3 min ago</span></td>
+						<td>3 policies</td>
+					</tr>
+					<tr>
+						<td class="two"><b>hp-offsite</b><span>Cloudflare R2, Western Europe</span></td>
+						<td class="two"><b>A second copy</b><span>Since 2 October</span></td>
+						<td><span class="mx-use"><span class="use-bar"><i style="width:16.4%"></i></span><small class="num">41 of 250 GB</small></span></td>
+						<td class="num">1.9 GB a week</td>
+						<td class="num">About 2 years</td>
+						<td class="two"><b><span class="state ok">Wrote, read, deleted</span></b><span class="num">3 min ago, in 1.4 s</span></td>
+						<td>3 policies</td>
+					</tr>
+				</tbody>
+			</table>
+			<div class="key-line">
+				<span>Proved every hour from each server: a small file is written, read back and deleted.</span>
+				<span>Neither storage is on a server it protects, or with the same provider as one.</span>
+			</div>
+		</section>
+
+		<div class="cols" style="grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:start">
+			<section class="panel" aria-labelledby="holds">
+				<div class="panel-head">
+					<h2 class="panel-title" id="holds">What takes the space</h2>
+					<div class="panel-tools">
+						<div class="seg" aria-label="Which storage">
+							<button aria-pressed="true">hp-backups</button>
+							<button aria-pressed="false">hp-offsite</button>
+						</div>
+					</div>
+				</div>
+				<table class="table">
+					<thead>
+						<tr><th>Whose</th><th>Size</th><th class="right">Copies</th><th>Largest</th></tr>
+					</thead>
+					<tbody>
+						<tr>
+							<td class="strong">Corner Bakery</td>
+							<td><span class="mx-use"><span class="use-bar"><i style="width:61%"></i></span><small class="num">61.2 GB</small></span></td>
+							<td class="right num">91</td>
+							<td class="muted">bakery-shop's uploads, 54 GB</td>
+						</tr>
+						<tr>
+							<td class="strong">Internal tools</td>
+							<td><span class="mx-use"><span class="use-bar"><i style="width:19%"></i></span><small class="num">18.8 GB</small></span></td>
+							<td class="right num">42</td>
+							<td class="muted">analytics, 11 GB</td>
+						</tr>
+						<tr>
+							<td class="strong">Stackstead itself</td>
+							<td><span class="mx-use"><span class="use-bar"><i style="width:10%"></i></span><small class="num">9.6 GB</small></span></td>
+							<td class="right num">55</td>
+							<td class="muted">Hourly, kept 2 days, then daily</td>
+						</tr>
+						<tr>
+							<td class="strong"><a href="project-backups.html">Customer Portal</a></td>
+							<td><span class="mx-use"><span class="use-bar"><i style="width:7%"></i></span><small class="num">6.8 GB</small></span></td>
+							<td class="right num">45</td>
+							<td class="muted">orders-db, 4.1 GB</td>
+						</tr>
+						<tr>
+							<td class="two"><b>Things that are gone</b><span>old-web, deleted 2 Sept</span></td>
+							<td><span class="mx-use"><span class="use-bar"><i style="width:3%"></i></span><small class="num">3.2 GB</small></span></td>
+							<td class="right num">9</td>
+							<td class="muted">Kept until 2 Dec, as its policy said</td>
+						</tr>
+					</tbody>
+				</table>
+				<div class="key-line">
+					<span>Nothing in the bucket is unknown to Stackstead. <a href="#">Look again</a></span>
+				</div>
+			</section>
+
+			<div class="stack">
+				<section class="panel" aria-labelledby="rule">
+					<div class="panel-head">
+						<h2 class="panel-title" id="rule">When a storage cannot take a copy</h2>
+					</div>
+					<div class="rows divided loose">
+						<div class="row">
+							<div class="row-main"><b>The other storage still gets it</b><span>The run is "in one place only", and you are told the first time and again after 3 days.</span></div>
+						</div>
+						<div class="row">
+							<div class="row-main"><b>Neither can take it</b><span>The run fails. The copy is kept on the server until a storage takes it, if the server has room.</span></div>
+						</div>
+						<div class="row">
+							<div class="row-main"><b>Nothing is moved quietly</b><span>A copy never goes somewhere you did not choose.</span></div>
+						</div>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="rm">
+					<div class="panel-head">
+						<h2 class="panel-title" id="rm">Removing a storage</h2>
+					</div>
+					<ul class="outcome">
+						<li class="hurts"><svg class="icon"><use href="#i-triangle-alert"/></svg><span><b>Removing hp-offsite</b> would leave all 3 policies with one place, and bakery-shop's uploads with no new copies at all.</span></li>
+						<li class="stays"><svg class="icon"><use href="#i-circle-check"/></svg><span><b>What is in the bucket stays there.</b> Stackstead stops listing it, and can list it again if you add the storage back with the same recovery key.</span></li>
+					</ul>
+				</section>
+			</div>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'backups',
+	thing: 'backups',
+	section: 'storage',
+	plainPath: true,
+	crumbs: ['Backups', 'Storage'],
+}
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>

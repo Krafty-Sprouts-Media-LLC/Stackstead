@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rebuilding Stackstead on a new machine · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page's own layout: the steps of one flow, shown side by side. */
+.sheet {
+	max-width: 1360px;
+	margin: 0 auto;
+	padding: 28px 32px 56px;
+}
+.sheet-head {
+	display: flex;
+	align-items: flex-end;
+	gap: 16px;
+	margin-bottom: 28px;
+}
+.sheet-head p {
+	max-width: 78ch;
+	margin-top: 4px;
+	color: var(--ink-2);
+}
+.flow {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 40px;
+	align-items: start;
+}
+.specimen > h2 {
+	font-size: 14px;
+	font-weight: 600;
+}
+.specimen > p {
+	min-height: 58px;
+	margin: 3px 0 12px;
+	color: var(--ink-2);
+	font-size: 13px;
+}
+</style>
+</head>
+<body>
+
+<main class="sheet">
+	<div class="sheet-head">
+		<div>
+			<h1>Rebuilding Stackstead on a new machine</h1>
+			<p>control-01 is lost. The apps on edge-01 and main-01 are still running, but nobody can deploy, and no alert is sent. With the recovery kit and a fresh machine, Stackstead comes back as it was at its last hourly backup. Four steps, shown side by side. A rehearsal is the same four steps on a throwaway machine that is deleted at the end.</p>
+		</div>
+		<button class="btn" id="theme" style="margin-left:auto">Switch light and dark</button>
+	</div>
+
+	<div class="flow">
+		<section class="specimen">
+			<h2>1. On the new machine: the kit, and where the backups are</h2>
+			<p>temps does this by command and needs "The S3 bucket, recovery index prefix, region, endpoint, access key, and secret key." Openship imports a file by hand. CapRover restores when it finds a file at first start. None asks on a screen.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<div class="dialog-step"><span class="pips"><i class="now"></i><i></i><i></i><i></i></span>Step 1 of 4</div>
+					<h2>Rebuild from a backup</h2>
+					<p>You ran the install command from your kit on this machine. Nothing is set up yet.</p>
+				</div>
+				<div class="dialog-body">
+					<div class="field">
+						<span class="label">Your recovery kit</span>
+						<div class="input"><svg class="icon"><use href="#i-file-up"/></svg><span class="mono">stackstead-recovery-kit.pdf</span><span class="tail">Read: made 14 August</span></div>
+						<span class="help">Or type the 24 words. The kit also says where the backups are.</span>
+					</div>
+					<div class="found">
+						<div class="found-head">From the kit</div>
+						<ul>
+							<li><svg class="icon"><use href="#i-circle-check"/></svg><span>Backups are in <b>hp-backups</b> at Backblaze, Amsterdam, and <b>hp-offsite</b> at Cloudflare.</span></li>
+							<li><svg class="icon"><use href="#i-info"/></svg><span>The kit does not hold the storages' access keys. Make a new key at one of them, with leave to read. One storage is enough.</span></li>
+						</ul>
+					</div>
+					<div class="field-row">
+						<div class="field">
+							<span class="label">Storage to read from</span>
+							<div class="input"><span>hp-offsite, Cloudflare R2</span><svg class="icon"><use href="#i-chevron-down"/></svg></div>
+						</div>
+						<div class="field">
+							<span class="label">A new access key for it</span>
+							<div class="input"><span class="secret"><span class="dots muted">••••••••••••</span></span></div>
+						</div>
+					</div>
+				</div>
+				<div class="dialog-foot">
+					<a class="link" href="#">Set up a new, empty Stackstead instead</a>
+					<span class="spacer"></span>
+					<button class="btn btn-primary">Look, and change nothing</button>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>2. A look that changes nothing</h2>
+			<p>temps: "The dry run performs no writes. It verifies:" each piece, and it says plainly that a rebuild "does not recreate missing application containers". Openship refuses an older version "before the source is paused". Here the look ends in three lists.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<div class="dialog-step"><span class="pips"><i class="done"></i><i class="now"></i><i></i><i></i></span>Step 2 of 4</div>
+					<h2>This is what a rebuild would do</h2>
+					<p>Nothing has been written, here or on your servers.</p>
+				</div>
+				<div class="dialog-body">
+					<div class="checks wide">
+						<div class="check">
+							<span class="state ok">Found</span>
+							<p>Stackstead's backup from Tuesday 22:29, 410 MB. Every part of it is there.</p>
+						</div>
+						<div class="check">
+							<span class="state ok">It opens</span>
+							<p>Your kit's key opens it, and the secrets inside it.</p>
+						</div>
+						<div class="check">
+							<span class="state ok">It fits</span>
+							<p>Made by 0.2.0. This machine installed 0.2.0.</p>
+						</div>
+						<div class="check">
+							<span class="state ok">Servers</span>
+							<p>edge-01 and main-01 answer and still run their services. build-01 answers. old-web-02 does not.</p>
+						</div>
+					</div>
+					<ul class="outcome" style="margin:0 -20px">
+						<li class="stays"><svg class="icon"><use href="#i-circle-check"/></svg><span><b>Comes back:</b> 3 projects, 11 services with their settings and secrets, 3 people with their roles and sign-in, policies, alert rules, the status pages, and history up to 22:29.</span></li>
+						<li class="hurts"><svg class="icon"><use href="#i-clock"/></svg><span><b>Lost:</b> what was changed between 22:29 and when control-01 stopped, at most an hour. Servers hand over their own numbers and events from that time when they reconnect.</span></li>
+						<li class="hurts"><svg class="icon"><use href="#i-triangle-alert"/></svg><span><b>Yours to do afterwards:</b> point <span class="mono">panel.harbourpine.example</span> at this machine, and everybody signs in again.</span></li>
+						<li><svg class="icon"><use href="#i-info"/></svg><span><b>Not touched:</b> the apps. They keep running throughout. A server that is gone is brought back afterwards, service by service, from Backups.</span></li>
+					</ul>
+				</div>
+				<div class="dialog-foot">
+					<button class="btn"><svg class="icon"><use href="#i-arrow-left"/></svg>Back</button>
+					<span class="spacer"></span>
+					<button class="btn">Choose an earlier backup</button>
+					<button class="btn btn-primary">Rebuild</button>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>3. The rebuild</h2>
+			<p>Zeabur admits its tool "can report a restore as done even when it failed, so check the files". temps: an error "may leave the target database partially replaced". Here each step is checked before the next, and a failure leaves this machine empty again.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<div class="dialog-step"><span class="pips"><i class="done"></i><i class="done"></i><i class="now"></i><i></i></span>Step 3 of 4</div>
+					<h2>Rebuilding</h2>
+					<p>Started 2 minutes ago. About 1 minute left.</p>
+				</div>
+				<div class="dialog-body">
+					<div class="checks wide">
+						<div class="check">
+							<span class="state ok">Done, 48 s</span>
+							<p>Fetched the backup and checked every part against its own fingerprint.</p>
+						</div>
+						<div class="check">
+							<span class="state ok">Done, 31 s</span>
+							<p>Restored settings, people and history. Counted: every table has what the backup says.</p>
+						</div>
+						<div class="check">
+							<span class="state ok">Done</span>
+							<p>Unlocked the secrets with Stackstead's own key, from your kit.</p>
+						</div>
+						<div class="check">
+							<span class="state run">Running</span>
+							<p>Servers are told there is a new control server. edge-01 and main-01 have accepted it; build-01 is answering.</p>
+						</div>
+						<div class="check">
+							<span class="state idle">Next</span>
+							<p>Compare what each server runs with what the backup says it should.</p>
+						</div>
+						<div class="check">
+							<span class="state idle">Next</span>
+							<p>Start checks, alerts and backups again.</p>
+						</div>
+					</div>
+					<div class="found">
+						<ul>
+							<li><svg class="icon"><use href="#i-undo-2"/></svg><span>If a step fails, this machine is emptied again and says which step and why. Your servers have changed nothing until they accept the new control server, and they accept it only when it proves it came from your backup.</span></li>
+						</ul>
+					</div>
+				</div>
+				<div class="dialog-foot">
+					<span class="spacer"></span>
+					<button class="btn" disabled>Open the dashboard</button>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>4. Back, and counted</h2>
+			<p>Openship ends with a count, "{count} rows restored", "{count} secrets restored", and says "secrets NOT restored" when the passphrase was wrong. Nobody says what changed on the servers while the panel was away.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<div class="dialog-step"><span class="pips"><i class="done"></i><i class="done"></i><i class="done"></i><i class="now"></i></span>Step 4 of 4</div>
+					<h2>Stackstead is back</h2>
+					<p>As it was on Tuesday at 22:29. It was away for 3 hours 10 minutes. The apps were not.</p>
+				</div>
+				<div class="dialog-body">
+					<div class="checks wide">
+						<div class="check">
+							<span class="state ok">Counted</span>
+							<p>3 projects, 11 services, 3 people, 3 policies, 7 alert rules, 214 secrets. All as in the backup.</p>
+						</div>
+						<div class="check">
+							<span class="state ok">3 servers</span>
+							<p>edge-01, main-01 and build-01 are connected, and handed over their numbers for the time in between.</p>
+						</div>
+						<div class="check">
+							<span class="state warn">1 differs</span>
+							<p>booking-api runs "Add SMS booking reminders", which went live at 22:44, after the backup. Stackstead now knows it as live.</p>
+						</div>
+						<div class="check">
+							<span class="state warn">1 away</span>
+							<p>old-web-02 did not answer, as before.</p>
+						</div>
+					</div>
+					<span class="sub-title">Left for you</span>
+					<ul class="review">
+						<li><span>Point <span class="mono">panel.harbourpine.example</span> at <span class="mono">65.21.90.14</span>. Until then the dashboard is at a temporary address.</span></li>
+						<li><span>Delete the access key you made for this rebuild, at Cloudflare. Stackstead has its own keys back, and backups went on at 02:00 as usual.</span></li>
+						<li><span>If the old control-01 ever starts again, your servers refuse it: there is one control server, and it is this one.</span></li>
+					</ul>
+				</div>
+				<div class="dialog-foot">
+					<a class="link" href="activity.html">What was done, in Activity</a>
+					<span class="spacer"></span>
+					<button class="btn btn-primary">Open the dashboard</button>
+				</div>
+			</div>
+		</section>
+	</div>
+</main>
+
+<script>window.PAGE = { manual: true }</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script>
+document.getElementById('theme').addEventListener('click', () => {
+	const root = document.documentElement
+	if (root.dataset.theme === 'dark') delete root.dataset.theme
+	else root.dataset.theme = 'dark'
+})
+document.documentElement.dataset.h = document.documentElement.scrollHeight
+</script>
+</body>
+</html>

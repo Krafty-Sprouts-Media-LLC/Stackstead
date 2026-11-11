@@ -14,10 +14,10 @@
 		<div>
 			<div class="title-line">
 				<h1>Backups</h1>
-				<span class="state err pill">1 failing</span>
+				<span class="state warn pill">1 in one place only</span>
 				<button class="hint" title="One place for every backup. A service's backup covers its database, its files and its settings together, so a restore brings back the whole service."><svg class="icon"><use href="#i-info"/></svg></button>
 			</div>
-			<p class="verdict">10 of 11 services are fully backed up. bakery-shop's uploads have not been backed up for 9 days, because the main storage is full.</p>
+			<p class="verdict">Every service is backed up. bakery-shop's uploads have reached only one of their two storages for 9 days, because the main storage is full.</p>
 		</div>
 		<div class="title-actions">
 			<button class="btn"><svg class="icon"><use href="#i-play"/></svg>Back up everything now</button>
@@ -30,15 +30,15 @@
 			<div class="fact">
 				<span class="k">Fully covered</span>
 				<span class="v num">10 / 11</span>
-				<span class="n">1 has a part failing</span>
+				<span class="n">1 is in one place only</span>
 			</div>
 			<div class="fact">
 				<span class="k">Last backup</span>
-				<span class="v num">Today 10:00</span>
+				<span class="v num">Today 22:00</span>
 				<span class="n">bakery-db, every hour</span>
 			</div>
 			<div class="fact">
-				<span class="k">Failed, 7 days</span>
+				<span class="k">Short of 2 places, 7 days</span>
 				<span class="v num">9</span>
 				<span class="n">All bakery-shop's uploads</span>
 			</div>
@@ -65,16 +65,16 @@
 				<span class="bubble" style="box-shadow:none">1</span>
 			</div>
 			<article class="issue">
-				<span class="issue-mark err"><svg class="icon"><use href="#i-octagon-alert"/></svg></span>
+				<span class="issue-mark"><svg class="icon"><use href="#i-triangle-alert"/></svg></span>
 				<div>
-					<h3>bakery-shop's uploads have not been backed up for 9 days</h3>
-					<p>The main storage reached its 100 GB limit on 27 Oct, so the nightly copy of the uploads fails. The database is still backed up. Up to 9 days of product photos could be lost. Removing 2 expired backups (4.2 GB) makes room.</p>
+					<h3>bakery-shop's uploads have been in one place only for 9 days</h3>
+					<p>The main storage reached its 100 GB limit on 27 Oct, so the nightly copy of the uploads reaches only the second storage. Nothing is lost today. If that one storage were lost, 9 days of product photos would go with it. Removing 2 expired backups (4.2 GB) makes room.</p>
 					<code class="tech">restic: Fatal: unable to save snapshot: storage quota exceeded (b2:hp-backups 100.0/100 GB)</code>
 				</div>
 				<div class="issue-side">
 					<span class="issue-meta">Action needed · for 9 days</span>
 					<div class="issue-actions">
-						<button class="btn btn-primary">Fix it</button>
+						<a class="btn btn-primary" href="backup-storage.html">Fix it</a>
 						<button class="btn"><svg class="icon ai"><use href="#i-sparkles"/></svg>Investigate with AI</button>
 						<button class="btn btn-ghost">Snooze 24 h</button>
 					</div>
@@ -89,8 +89,8 @@
 				<div class="panel-tools">
 					<div class="seg" aria-label="Show">
 						<button aria-pressed="true">All<span class="n">11</span></button>
-						<button aria-pressed="false">Failing<span class="n">1</span></button>
-						<button aria-pressed="false">Covered<span class="n">10</span></button>
+						<button aria-pressed="false">One place only<span class="n">1</span></button>
+						<button aria-pressed="false">In 2 places<span class="n">10</span></button>
 					</div>
 				</div>
 			</div>
@@ -124,7 +124,7 @@
 							<td class="two"><b>Backblaze B2</b><span class="mono">hp-backups</span></td>
 							<td>The main copy</td>
 							<td><span class="meter err" style="min-width:170px"><b style="width:auto">99.6 of 100 GB</b><i style="--v:99.6%"></i></span></td>
-							<td class="two"><b><span class="state err">Full</span></b><span>Backups to it fail</span></td>
+							<td class="two"><b><span class="state err">Full</span></b><span>Takes no large copies</span></td>
 							<td class="num muted">2 min ago</td>
 						</tr>
 						<tr>
@@ -142,7 +142,7 @@
 				<div class="sub">
 					<div class="sub-head">
 						<h3>Restore tests</h3>
-						<button class="hint" title="Each week one service is restored into a hidden copy and checked, so you know the backups really work."><svg class="icon"><use href="#i-info"/></svg></button>
+						<button class="hint" title="Each Sunday orders-db and one other service, in turn, are restored into hidden copies and checked, so you know the backups really work."><svg class="icon"><use href="#i-info"/></svg></button>
 						<span class="muted">Every Sunday</span>
 					</div>
 					<div class="rows">
@@ -151,7 +151,7 @@
 							<span class="state ok">Passed</span>
 						</div>
 						<div class="row">
-							<div class="row-main"><b>booking-api</b><span>Next, this Sunday at 03:00</span></div>
+							<div class="row-main"><b>portal-web</b><span>Next, this Sunday at 03:00</span></div>
 							<span class="state idle">Waiting</span>
 						</div>
 					</div>
@@ -191,23 +191,24 @@ window.PAGE = {
 // When each service's backup was last restored into a hidden copy and checked.
 const TESTED = {
 	'orders-db|production': 'Last Sunday',
-	'booking-api|production': '26 Oct',
-	'bakery-db|production': '19 Oct',
-	'analytics|production': '12 Oct',
-	'automations|production': '5 Oct',
-	'bakery-shop|production': '28 Sep',
-	'status-page|production': '21 Sep',
-	'portal-web|production': '14 Sep',
+	'booking-api|production': '25 Oct',
+	'bakery-db|production': '18 Oct',
+	'analytics|production': '11 Oct',
+	'automations|production': '4 Oct',
+	'bakery-shop|production': '27 Sep',
+	'status-page|production': '20 Sep',
+	'bakery-cache|production': '1 Nov',
+	'portal-web|production': '13 Sep',
 }
 // The coverage table: one row per service. y is backed up, n is failing, - is nothing to back up.
 const ROWS = [
-	['bakery-shop', 'production', 'Corner Bakery', 'y', 'n', 'y', 'Standard, nightly', 'err:Files: 9 days ago'],
-	['bakery-db', 'production', 'Corner Bakery', 'y', '-', 'y', 'Databases, hourly', 'Today 10:00'],
+	['bakery-shop', 'production', 'Corner Bakery', 'y', 'y', 'y', 'Standard, nightly', 'Today 02:00'],
+	['bakery-db', 'production', 'Corner Bakery', 'y', '-', 'y', 'Databases, hourly', 'Today 22:00'],
 	['bakery-cache', 'production', 'Corner Bakery', '-', '-', 'y', 'Standard, nightly', 'Today 02:00'],
 	['bakery-shop', 'staging', 'Corner Bakery', 'y', 'y', 'y', 'Standard, nightly', 'Today 02:00'],
 	['portal-web', 'production', 'Customer Portal', '-', 'y', 'y', 'Standard, nightly', 'Today 02:00'],
 	['booking-api', 'production', 'Customer Portal', 'y', 'y', 'y', 'Standard, nightly', 'Today 02:00', 'service-backups.html'],
-	['orders-db', 'production', 'Customer Portal', 'y', '-', 'y', 'Any moment, last 7 days', 'Today 10:00'],
+	['orders-db', 'production', 'Customer Portal', 'y', '-', 'y', 'Any moment, last 7 days', 'Today 22:00'],
 	['portal-web', 'pr-142', 'Customer Portal', '-', '-', 'y', 'Standard, nightly', 'Today 02:00'],
 	['automations', 'production', 'Internal tools', 'y', 'y', 'y', 'Standard, nightly', 'Today 02:00'],
 	['status-page', 'production', 'Internal tools', '-', 'y', 'y', 'Standard, nightly', 'Today 02:00'],
@@ -227,7 +228,7 @@ body.innerHTML =
 			<td class="muted">${project}</td>
 			<td class="mid">${MARK[db]}</td><td class="mid">${MARK[files]}</td><td class="mid">${MARK[settings]}</td>
 			<td>${good}</td>
-			<td><span class="state ok">2 places</span></td>
+			<td>${name === 'bakery-shop' && env === 'production' ? '<span class="state warn">1 place: files, 9 days</span>' : '<span class="state ok">2 places</span>'}</td>
 			<td>${TESTED[`${name}|${env}`] ? `<span class="state ok">${TESTED[`${name}|${env}`]}</span>` : '<span class="muted">Not yet</span>'}</td>
 		</tr>`
 	}).join('') +
