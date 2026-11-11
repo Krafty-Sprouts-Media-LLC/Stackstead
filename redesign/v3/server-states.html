@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>When something on a server is unusual · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page's own layout: three lists side by side. */
+.sheet {
+	max-width: 1360px;
+	margin: 0 auto;
+	padding: 28px 32px 56px;
+}
+.sheet-head {
+	display: flex;
+	align-items: flex-end;
+	gap: 16px;
+	margin-bottom: 28px;
+}
+.sheet-head p {
+	max-width: 78ch;
+	margin-top: 4px;
+	color: var(--ink-2);
+}
+.flow {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 28px;
+	align-items: start;
+}
+.specimen > h2 {
+	font-size: 14px;
+	font-weight: 600;
+}
+.specimen > p {
+	min-height: 76px;
+	margin: 3px 0 12px;
+	color: var(--ink-2);
+	font-size: 13px;
+}
+.specimen .checks {
+	background: var(--surface);
+}
+.specimen .check {
+	flex-direction: column;
+	gap: 3px;
+	padding: 12px 14px;
+}
+.specimen .check .state {
+	width: auto;
+	font-weight: 600;
+}
+.specimen .check p {
+	font-size: 13.5px;
+}
+.specimen .check .link {
+	margin-top: 3px;
+}
+</style>
+</head>
+<body>
+
+<main class="sheet">
+	<div class="sheet-head">
+		<div>
+			<h1>When something on a server is unusual</h1>
+			<p>What a server's pages say when the disk, the proxy, a login or an update does not go as planned, and what the control server's page says about itself. Each says what happened, what it means for the apps on that server, and one way forward.</p>
+		</div>
+		<button class="btn" id="theme" style="margin-left:auto">Switch light and dark</button>
+	</div>
+
+	<div class="flow">
+		<section class="specimen">
+			<h2>What runs there, and the disk</h2>
+			<p>Peon's confirm says what the saved settings mean now: "Unused volumes are kept (toggle is off in saved settings)." ZaneOps says of volumes: "This can delete data." temps explains a slow answer from Docker. Dokploy's clean-up buttons say nothing.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state err">The disk is full</span>
+					<p>edge-01 has 0.4 GB left. orders-db cannot save, deploys are refused, and logs are being dropped. Reading still works.</p>
+					<a class="link" href="server-maintenance.html">Free 15.7 GB now<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state ok">Cleaned up</span>
+					<p>Freed 15.6 GB in 40 seconds: the build cache, 9 images and old logs. 1 image was left because a container started using it meanwhile.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">A clean-up stopped half way</span>
+					<p>3.4 GB was freed, then Docker stopped answering. Nothing in use was touched. The rest is tried again at 03:30.</p>
+					<a class="link" href="#">Try the rest now<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">No clean-up for 3 days</span>
+					<p>The nightly clean-up has not run since Saturday. Each night a backup ran long, and a clean-up waits for backups. It runs as soon as tonight's backup ends.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">This image is what going back needs</span>
+					<p>It is version 4 of 5 kept for booking-api. Delete it and going back to "Update payment library" means building it again, about 3 minutes.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">A volume cannot be deleted</span>
+					<p>booking-storage belongs to booking-api, which runs. Remove it from the service first, on its Storage page.</p>
+					<a class="link" href="service-storage.html">booking-api's storage<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">A container Stackstead did not start uses 2.1 GB</span>
+					<p><span class="mono">n8n</span> was started by hand on 11 June and uses a quarter of edge-01's memory. Stackstead will not stop it for you.</p>
+					<a class="link" href="server-services.html">Stop it, or make it a service<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">Sizes are being measured</span>
+					<p>Docker is counting every image and volume. On a busy server that takes up to a minute. The numbers from 22:00 are shown meanwhile.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Taking no new deploys</span>
+					<p>Held by Kingsley until Sunday 05:00: "resizing the machine". 2 deployments wait for it. Everything that runs keeps running.</p>
+					<a class="link" href="deployments.html?state=busy">See what waits<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>The proxy, certificates and getting in</h2>
+			<p>Dokploy says it straight: "Traefik keeps restarting, so your applications are unreachable." Openship names a cause: "another web server is still serving :80". HivePaaS takes a change back "unless it is confirmed". Zeabur: "retries on its own."</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state err">The proxy is not answering</span>
+					<p>Nothing on edge-01 can be reached from outside. The apps themselves run. It stopped 40 seconds ago and is being started again.</p>
+					<a class="link" href="logs.html">Its last lines<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state err">Something else holds port 80</span>
+					<p><span class="mono">nginx</span>, installed on the machine itself, took port 80 after the reboot, so the proxy cannot start. Stackstead did not install it and will not remove it.</p>
+					<a class="link" href="server-terminal.html">Stop nginx, in the terminal<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">Its config was changed by hand</span>
+					<p>The proxy's config no longer matches what Stackstead wrote: 4 lines were added on the machine at 16:02. They are kept aside and shown; Stackstead's version is put back.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">A certificate ends in 9 days</span>
+					<p>Renewing api.portal.example.com failed twice: Let's Encrypt turned it down for now, having issued too many for example.com this week. The next try is Thursday 02:00, in time.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">A certificate nothing uses</span>
+					<p>old.portal.example.com has no service any more. Its certificate ends on 4 December and is not renewed.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Put back: nobody confirmed</span>
+					<p>The firewall change from 22:41 was not confirmed within 2 minutes, so edge-01 put the old rules back. Port 22 accepts 2 addresses again.</p>
+				</div>
+				<div class="check">
+					<span class="state err">Refused: it would cut Stackstead off</span>
+					<p>Blocking outgoing connections would stop the helper from reaching control-01. This rule is not applied.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">A port is open around the firewall</span>
+					<p>Port 9100 can be reached from the internet. <span class="mono">node-exporter</span> was started with the port published, and Docker lets that in before the firewall sees it.</p>
+					<a class="link" href="server-services.html">Stop it, or bind it to this machine only<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">Someone is logged in over SSH</span>
+					<p>tomasz, from 203.0.113.40, since 22:10. That is one of the 2 addresses allowed, with a key on the list.</p>
+					<a class="link" href="#">End the session<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">Could not be tried from outside</span>
+					<p>control-01 could not reach the internet for this check, so "from outside" is as of 21:55. What listens is read from edge-01 and is current.</p>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>Updates, restarts, the helper and the control server</h2>
+			<p>Openship reboots and waits: "awaiting kernel verification". devpush's agent update "restores the previous binary" when it fails to start. temps says losing contact during an update "is expected". Nobody has words for a machine that did not come back.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state warn">A restart is needed</span>
+					<p>Last night's update of the kernel takes effect after a reboot. It is set for Sunday 04:00, in the maintenance window. You were told today.</p>
+					<a class="link" href="server-maintenance.html">Reboot sooner<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state run">Rebooting</span>
+					<p>edge-01 went down at 04:00:10. Its 6 services are offline and their visitors see "Back in a moment". Usually back in 90 seconds.</p>
+				</div>
+				<div class="check">
+					<span class="state err">It did not come back</span>
+					<p>5 minutes have passed and edge-01's helper has not connected. Its services are offline. Look at the machine's console at DigitalOcean: it may be waiting at a disk check.</p>
+					<a class="link" href="#">What to look for<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state ok">Back, and checked</span>
+					<p>edge-01 was away for 84 seconds. It runs the new kernel, all 6 services passed their health checks, and the database started first.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">An update could not go in</span>
+					<p>The nightly security fixes stopped: another program on the machine was holding the package list. Nothing was half installed. It is tried again tomorrow.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">The helper is one version behind</span>
+					<p>0.2.0, and control-01 is on 0.2.1. Everything works. It updates tonight at 03:00, after build-01 went first.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">The helper is too old</span>
+					<p>0.1.4 no longer understands deploys from this Stackstead. What runs keeps running; deploys to old-web-02 are refused until it is updated.</p>
+					<a class="link" href="server-settings.html">Update the helper<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state ok">The helper went back by itself</span>
+					<p>0.2.1 did not start on main-01, so 0.2.0 was started again after 8 seconds. No service was touched. The other servers were not updated.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">On control-01: it was away</span>
+					<p>Stackstead was not running from 14:02 to 14:09. Apps were not affected. Checks and alerts were silent for those 7 minutes, and the lifeline told you at 14:05.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">On control-01: its own disk is filling</span>
+					<p>80% full. 30 days of numbers and 14 days of its logs take most of it. Your apps are not on this machine and are not at risk.</p>
+				</div>
+			</div>
+		</section>
+	</div>
+</main>
+
+<script>window.PAGE = { manual: true }</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+<script>
+document.getElementById('theme').addEventListener('click', () => {
+	const root = document.documentElement
+	if (root.dataset.theme === 'dark') delete root.dataset.theme
+	else root.dataset.theme = 'dark'
+})
+document.documentElement.dataset.h = document.documentElement.scrollHeight
+</script>
+</body>
+</html>

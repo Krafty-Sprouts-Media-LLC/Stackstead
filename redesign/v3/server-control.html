@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>control-01 · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" title="The control server"><svg class="icon"><use href="#i-workflow"/></svg></span>
+		<div>
+			<div class="title-line">
+				<h1>control-01</h1>
+				<span class="chip">Control server</span>
+				<span class="state ok pill">Healthy</span>
+			</div>
+			<p class="verdict">The machine that runs Stackstead itself: this dashboard, the checks and the alerts. It runs none of your apps, so they keep going when it stops. It is backed up every hour, and rebuilding it from a backup has never been tried.</p>
+		</div>
+		<div class="title-actions">
+			<a class="btn" href="logs.html"><svg class="icon"><use href="#i-scroll-text"/></svg>Its log</a>
+		</div>
+	</div>
+
+	<div class="stack">
+		<section class="panel facts" aria-label="Key facts" style="grid-template-columns:1fr 1.2fr 1.2fr 1.1fr 1fr 1.2fr">
+			<div class="fact">
+				<span class="k">Address</span>
+				<span class="v"><span class="mono">95.217.14.62</span></span>
+			</div>
+			<div class="fact">
+				<span class="k">Provider</span>
+				<span class="v">Hetzner <small>Helsinki</small></span>
+			</div>
+			<div class="fact">
+				<span class="k">Size</span>
+				<span class="v num">2 CPUs, 4 GB, 80 GB</span>
+			</div>
+			<div class="fact">
+				<span class="k">In use</span>
+				<span class="v num">7% CPU <small>38% memory</small></span>
+			</div>
+			<div class="fact">
+				<span class="k">Stackstead</span>
+				<span class="v num">0.2.0 <small>since 8 Sept</small></span>
+			</div>
+			<div class="fact">
+				<span class="k">Backed up</span>
+				<span class="v"><span class="state ok">12 min ago</span></span>
+			</div>
+		</section>
+
+		<section class="panel" aria-labelledby="attention">
+			<div class="panel-head">
+				<h2 class="panel-title" id="attention">Worth doing</h2>
+				<span class="bubble" style="box-shadow:none">1</span>
+			</div>
+			<article class="issue">
+				<span class="issue-mark"><svg class="icon"><use href="#i-flask-conical"/></svg></span>
+				<div>
+					<h3>Rebuilding Stackstead from its backup has never been tried</h3>
+					<p>The hourly backup holds every setting, the secrets (encrypted), people and history. A rehearsal restores the newest one onto a throwaway machine, checks that it starts and that the 3 servers would accept it, then deletes the machine. About 10 minutes, and control-01 is not touched.</p>
+				</div>
+				<div class="issue-side">
+					<span class="issue-meta">Advisory · since 14 August</span>
+					<div class="issue-actions">
+						<button class="btn btn-primary">Rehearse a rebuild</button>
+						<a class="btn" href="backups.html">The recovery kit</a>
+					</div>
+				</div>
+			</article>
+		</section>
+
+		<div class="cols" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);align-items:start">
+			<div class="stack">
+				<section class="panel" aria-labelledby="down">
+					<div class="panel-head">
+						<h2 class="panel-title" id="down">If control-01 stops</h2>
+						<button class="hint" title="Each server's helper keeps the last instructions it was given and goes on following them."><svg class="icon"><use href="#i-info"/></svg></button>
+					</div>
+					<ul class="outcome">
+						<li class="stays"><svg class="icon"><use href="#i-circle-check"/></svg><span><b>Keeps going:</b> every app and database, their addresses and certificates, health checks that restart a stuck service, scheduled jobs, and backups, which each server runs itself.</span></li>
+						<li class="hurts"><svg class="icon"><use href="#i-clock"/></svg><span><b>Waits until it is back:</b> deploys and previews, changes to settings, new certificates for new addresses, and this dashboard.</span></li>
+						<li class="goes"><svg class="icon"><use href="#i-circle-x"/></svg><span><b>Stops:</b> uptime checks and alerts, because control-01 sends them. The lifeline is what tells you then.</span></li>
+						<li class="stays"><svg class="icon"><use href="#i-circle-check"/></svg><span><b>Not lost:</b> servers keep their numbers and events and hand them over when it returns, so charts have no hole.</span></li>
+					</ul>
+					<div class="key-line">
+						<span>It last stopped on 8 September, for 40 minutes, while it was being updated. No app noticed; uptime shows that time as "not checked".</span>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="runs">
+					<div class="panel-head">
+						<h2 class="panel-title" id="runs">What runs on it</h2>
+						<span class="panel-note">All of it is Stackstead's. Nothing here is yours to manage</span>
+					</div>
+					<table class="table">
+						<thead>
+							<tr><th>Part</th><th>State</th><th>Memory</th><th>Holds</th></tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td class="two"><b>Stackstead</b><span>The dashboard, the checks, the assistant</span></td>
+								<td><span class="state ok">Running</span></td>
+								<td class="num">410 MB</td>
+								<td class="muted">Nothing on disk</td>
+							</tr>
+							<tr>
+								<td class="two"><b>Its database</b><span>PostgreSQL 18</span></td>
+								<td><span class="state ok">Running</span></td>
+								<td class="num">620 MB</td>
+								<td class="two"><b class="num">3.1 GB</b><span>Settings and history</span></td>
+							</tr>
+							<tr>
+								<td class="two"><b>Its proxy</b><span>For the dashboard and the status pages</span></td>
+								<td><span class="state ok">Answering</span></td>
+								<td class="num">96 MB</td>
+								<td class="muted">2 certificates</td>
+							</tr>
+							<tr>
+								<td class="two"><b>Logs it gathers</b><span>From Stackstead itself</span></td>
+								<td><span class="state ok">Running</span></td>
+								<td class="num">180 MB</td>
+								<td class="two"><b class="num">1.9 GB</b><span>14 days</span></td>
+							</tr>
+						</tbody>
+					</table>
+					<div class="key-line">
+						<span>A 2 CPU, 4 GB machine is the size it was made for. It is for watching and steering, not for running apps.</span>
+					</div>
+				</section>
+			</div>
+
+			<div class="stack">
+				<section class="panel" aria-labelledby="life">
+					<div class="panel-head">
+						<h2 class="panel-title" id="life">Who watches it</h2>
+						<span class="state ok">Watched</span>
+					</div>
+					<dl class="kv">
+						<div><dt>The lifeline</dt><dd class="num">Called out at 22:41</dd></div>
+						<div><dt>If the calls stop</dt><dd>The outside service tells you</dd></div>
+						<div><dt>Its servers</dt><dd>3 of 4 connected</dd></div>
+					</dl>
+					<a class="panel-foot" href="uptime.html">The lifeline, in Uptime<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</section>
+
+				<section class="panel" aria-labelledby="bak">
+					<div class="panel-head">
+						<h2 class="panel-title" id="bak">Its own backup</h2>
+						<span class="state ok">Every hour</span>
+					</div>
+					<dl class="kv">
+						<div><dt>Last good copy</dt><dd class="num">22:29, 410 MB</dd></div>
+						<div><dt>Kept in</dt><dd>2 places, off this machine</dd></div>
+						<div><dt>Holds</dt><dd>Settings, encrypted secrets, people, history</dd></div>
+						<div><dt>Does not hold</dt><dd>Your apps' data: each server backs that up</dd></div>
+						<div><dt>Rebuild tried</dt><dd><span class="state warn">Never</span></dd></div>
+					</dl>
+					<a class="panel-foot" href="backups.html">In Backups<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</section>
+
+				<section class="panel" aria-labelledby="ver">
+					<div class="panel-head">
+						<h2 class="panel-title" id="ver">Versions</h2>
+						<span class="state ok">Newest</span>
+					</div>
+					<dl class="kv">
+						<div><dt>Stackstead here</dt><dd class="num">0.2.0, since 8 September</dd></div>
+						<div><dt>Helpers on 0.2.0</dt><dd>edge-01, main-01, build-01</dd></div>
+						<div><dt>Behind</dt><dd>old-web-02 on 0.1.4, not connected</dd></div>
+					</dl>
+					<div class="key-line">
+						<span>Updating Stackstead, and what stops while it does, is in Settings, under Updates.</span>
+					</div>
+				</section>
+			</div>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'servers',
+	crumbs: ['Servers', 'control-01'],
+}
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>

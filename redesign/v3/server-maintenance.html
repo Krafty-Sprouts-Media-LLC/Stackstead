@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>edge-01 maintenance · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" title="Server"><svg class="icon"><use href="#i-server"/></svg></span>
+		<div>
+			<div class="title-line">
+				<h1>edge-01</h1>
+				<span class="chip">Apps</span>
+				<span class="state warn pill">Disk filling</span>
+			</div>
+			<p class="verdict">129 of 160 GB are used. A clean-up that frees 15.7 GB waits for your approval and touches nothing in use. Another 60 GB is old data Stackstead did not make, and only you can decide on it.</p>
+		</div>
+		<div class="title-actions">
+			<button class="btn"><svg class="icon"><use href="#i-rotate-cw"/></svg>Reboot</button>
+		</div>
+	</div>
+
+	<div class="stack">
+		<section class="panel" aria-labelledby="disk">
+			<div class="panel-head">
+				<h2 class="panel-title" id="disk">What is on the disk</h2>
+				<button class="hint" title="Measured by the helper every hour. Each part says whose it is and whether anything still needs it."><svg class="icon"><use href="#i-info"/></svg></button>
+				<span class="panel-note">Measured 22:00. 31 GB free, full in about 21 days</span>
+			</div>
+			<div class="dk-bar" role="img" aria-label="The disk, part by part">
+				<i class="a" style="width:3.1%" title="Your data, 5.0 GB"></i>
+				<i class="b" style="width:17.1%" title="Images, 27.4 GB"></i>
+				<i class="b" style="width:5.3%" title="Going back and logs, 8.5 GB"></i>
+				<i class="f" style="width:9.8%" title="The clean-up that waits, 15.7 GB"></i>
+				<i class="c" style="width:37.5%" title="Not Stackstead's, 60.0 GB"></i>
+				<i class="d" style="width:7.8%" title="The system and Stackstead, 12.4 GB"></i>
+			</div>
+			<table class="table">
+				<thead>
+					<tr><th>Part</th><th class="right">Size</th><th>Whose, and is it needed</th><th></th></tr>
+				</thead>
+				<tbody>
+					<tr>
+						<td><span class="dk-key a"></span><b style="font-weight:500">Your data</b></td>
+						<td class="right num">5.0 GB</td>
+						<td class="muted">orders-db, booking-storage and the preview's sample data. Backed up.</td>
+						<td><a class="link" href="server-docker.html">Volumes</a></td>
+					</tr>
+					<tr>
+						<td><span class="dk-key b"></span><b style="font-weight:500">Images</b></td>
+						<td class="right num">27.4 GB</td>
+						<td class="muted">9.8 GB runs now. 17.6 GB is the last 5 versions of each service, kept so going back takes seconds.</td>
+						<td><a class="link" href="server-docker.html">Images</a></td>
+					</tr>
+					<tr>
+						<td><span class="dk-key b"></span><b style="font-weight:500">Going back, and logs</b></td>
+						<td class="right num">8.5 GB</td>
+						<td class="muted">7 days of orders-db's changes, 6.2 GB, and 14 days of logs, 2.3 GB.</td>
+						<td></td>
+					</tr>
+					<tr>
+						<td><span class="dk-key f"></span><b style="font-weight:500">Nothing needs it</b></td>
+						<td class="right num">15.7 GB</td>
+						<td class="muted">Old build cache, 9 images nothing uses, and logs past 14 days. This is the clean-up below.</td>
+						<td></td>
+					</tr>
+					<tr>
+						<td><span class="dk-key c"></span><b style="font-weight:500">Not Stackstead's</b></td>
+						<td class="right num">60.0 GB</td>
+						<td class="muted" style="white-space:normal">4 volumes nothing uses, 34 GB, left by Dokploy and by hand. And 26 GB of other files, the largest <span class="mono">/root/dokploy-export.tar</span>, 19 GB.</td>
+						<td><a class="link" href="server-docker.html">Decide</a></td>
+					</tr>
+					<tr>
+						<td><span class="dk-key d"></span><b style="font-weight:500">The system and Stackstead</b></td>
+						<td class="right num">12.4 GB</td>
+						<td class="muted">Debian and Docker, 11 GB. The helper, the proxy and their own files, 1.4 GB.</td>
+						<td></td>
+					</tr>
+				</tbody>
+			</table>
+		</section>
+
+		<div class="cols" style="grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:start">
+			<div class="stack">
+				<section class="panel" aria-labelledby="clean">
+					<div class="panel-head">
+						<h2 class="panel-title" id="clean">The clean-up that waits</h2>
+						<span class="state idle">Waiting for you, 2 days</span>
+						<span class="panel-note">Asked for by the alert "Disk filling up"</span>
+					</div>
+					<ul class="outcome">
+						<li class="goes"><svg class="icon"><use href="#i-circle-x"/></svg><span><b>Build cache, 11.2 GB.</b> Left from when edge-01 built its own images. build-01 has built them since 28 October, so nothing here reads this cache.</span></li>
+						<li class="goes"><svg class="icon"><use href="#i-circle-x"/></svg><span><b>9 images nothing uses, 3.4 GB.</b> Older than the last 5 versions of each service. The newest of them is from 2 October.</span></li>
+						<li class="goes"><svg class="icon"><use href="#i-circle-x"/></svg><span><b>Logs older than 14 days, 1.1 GB.</b> They should have gone by themselves. The rule for logs was switched off on 27 October.</span></li>
+						<li class="stays"><svg class="icon"><use href="#i-circle-check"/></svg><span><b>Not touched:</b> every volume, the 5 versions you can go back to, anything that runs, and everything Stackstead did not make.</span></li>
+					</ul>
+					<div class="key-line">
+						<span>After it: 113 of 160 GB used, 71%. At the pace of the last two weeks that is full in about 5 weeks, not 3.</span>
+					</div>
+					<div class="fields" style="border-top:1px solid var(--line);flex-direction:row;align-items:center;gap:10px">
+						<button class="btn btn-primary">Free 15.7 GB</button>
+						<button class="btn">See all 9 images</button>
+						<button class="btn btn-ghost" style="margin-left:auto">Not now</button>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="rules">
+					<div class="panel-head">
+						<h2 class="panel-title" id="rules">What is cleaned up by itself</h2>
+						<span class="panel-note">Daily at 03:30. Never a volume</span>
+					</div>
+					<div class="db-set">
+						<div><b>Images nothing uses</b><p>Except the last 5 versions of each service, which going back needs.</p></div>
+						<div class="input"><span>Older than 7 days</span><svg class="icon"><use href="#i-chevron-down"/></svg></div>
+						<span class="db-cost"><svg class="icon"><use href="#i-circle-check"/></svg>On</span>
+					</div>
+					<div class="db-set">
+						<div><b>Build cache</b><p>The least used goes first, and never while a build runs.</p></div>
+						<div class="input"><span>Over 10 GB</span><svg class="icon"><use href="#i-chevron-down"/></svg></div>
+						<span class="db-cost restart"><svg class="icon"><use href="#i-triangle-alert"/></svg>Off since 28 Oct, with builds</span>
+					</div>
+					<div class="db-set">
+						<div><b>Logs</b><p>What Logs can search is 14 days. Older lines are of no use to it.</p></div>
+						<div class="input"><span>Older than 14 days</span><svg class="icon"><use href="#i-chevron-down"/></svg></div>
+						<span class="db-cost restart"><svg class="icon"><use href="#i-triangle-alert"/></svg>Off since 27 Oct, by Tomasz</span>
+					</div>
+					<div class="db-set">
+						<div><b>Also when the disk passes</b><p>Then it runs at once and does not wait for 03:30.</p></div>
+						<div class="input"><span>80% full</span><svg class="icon"><use href="#i-chevron-down"/></svg></div>
+						<span class="db-cost"><svg class="icon"><use href="#i-circle-check"/></svg>On</span>
+					</div>
+					<div class="key-line">
+						<span>Two rules are off, which is why 12.3 GB piled up. The clean-up above turns nothing on; that is a choice here.</span>
+					</div>
+				</section>
+			</div>
+
+			<div class="stack">
+				<section class="panel" aria-labelledby="past">
+					<div class="panel-head">
+						<h2 class="panel-title" id="past">Past clean-ups</h2>
+					</div>
+					<div class="rows divided loose">
+						<div class="row">
+							<div class="row-main"><b>Today 03:30</b><span>Freed 0.2 GB: 2 images. Build cache and logs skipped, their rules are off.</span></div>
+							<span class="state ok">Ran</span>
+						</div>
+						<div class="row">
+							<div class="row-main"><b>Yesterday 03:30</b><span>Freed nothing: nothing was old enough.</span></div>
+							<span class="state ok">Ran</span>
+						</div>
+						<div class="row">
+							<div class="row-main"><b>29 October 03:30</b><span>Did not run: Kingsley was restarting edge-01.</span></div>
+							<span class="state warn">Missed</span>
+						</div>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="boot">
+					<div class="panel-head">
+						<h2 class="panel-title" id="boot">Restarting the machine</h2>
+						<span class="state ok">Not needed</span>
+					</div>
+					<dl class="kv">
+						<div><dt>Up since</dt><dd class="num">29 October, 12 days</dd></div>
+						<div><dt>Maintenance window</dt><dd>Sundays 04:00 to 05:00, London time</dd></div>
+						<div><dt>Told beforehand</dt><dd>A day before, where alerts go</dd></div>
+					</dl>
+					<div class="fields" style="border-top:1px solid var(--line)">
+						<div class="found">
+							<div class="found-head">A reboot now would</div>
+							<ul>
+								<li class="warn"><svg class="icon"><use href="#i-triangle-alert"/></svg><span>Take portal-web, booking-api and orders-db offline for about 90 seconds, and pr-142 with them. Visitors see "Back in a moment".</span></li>
+								<li><svg class="icon"><use href="#i-circle-check"/></svg><span>Wait for the backup or job that is running to finish. Nothing is running now.</span></li>
+								<li><svg class="icon"><use href="#i-circle-check"/></svg><span>Start every service again in order, the database first, and tell you if edge-01 is not back in 5 minutes.</span></li>
+							</ul>
+						</div>
+					</div>
+				</section>
+
+				<section class="panel" aria-label="No new deploys">
+					<div class="acts">
+						<div class="act">
+							<b>Take no new deploys here</b>
+							<p>For work on the machine. What runs keeps running and keeps being backed up. Deploys and new previews for edge-01 wait and say why. You give a reason and an end.</p>
+							<button class="btn btn-sm"><svg class="icon"><use href="#i-lock"/></svg>Hold</button>
+						</div>
+					</div>
+				</section>
+			</div>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'servers',
+	thing: 'server',
+	section: 'maintenance',
+	crumbs: ['Servers', 'edge-01'],
+}
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>

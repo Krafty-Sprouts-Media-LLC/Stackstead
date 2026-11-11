@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>edge-01 security · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" title="Server"><svg class="icon"><use href="#i-server"/></svg></span>
+		<div>
+			<div class="title-line">
+				<h1>edge-01</h1>
+				<span class="chip">Apps</span>
+				<span class="state warn pill">Disk filling</span>
+			</div>
+			<p class="verdict" data-when="calm">Only the web ports are open to everyone, and that was checked from outside 20 seconds ago. Logging in is by key, from 2 addresses. Security updates went in last night.</p>
+			<p class="verdict" data-when="changed">A firewall change is being tried. If you do not confirm it in 1 minute 42 seconds, it goes back to how it was.</p>
+		</div>
+		<div class="title-actions">
+			<button class="btn"><svg class="icon"><use href="#i-refresh-cw"/></svg>Check again from outside</button>
+		</div>
+	</div>
+
+	<div class="stack">
+		<section class="panel" aria-labelledby="trying" data-when="changed">
+			<div class="panel-head">
+				<h2 class="panel-title" id="trying">A change is being tried</h2>
+			</div>
+			<article class="issue">
+				<span class="issue-mark"><svg class="icon"><use href="#i-undo-2"/></svg></span>
+				<div>
+					<h3>Port 22 now accepts only 86.12.44.9. It goes back in 1:42 unless you confirm.</h3>
+					<p>203.0.113.40 was taken off the list by Kingsley at 22:41. The helper is still connected, and you are reading this through it, so Stackstead can still reach edge-01. If you also log in over SSH, try that now. The countdown runs on edge-01 itself: closing this page does not stop it.</p>
+				</div>
+				<div class="issue-side">
+					<span class="issue-meta">Applied 18 seconds ago</span>
+					<div class="issue-actions">
+						<button class="btn btn-primary">It works, keep it</button>
+						<button class="btn">Put it back now</button>
+					</div>
+				</div>
+			</article>
+		</section>
+
+		<section class="panel" aria-labelledby="ports">
+			<div class="panel-head">
+				<h2 class="panel-title" id="ports">What can be reached</h2>
+				<button class="hint" title="Read from the server, then tried from outside by control-01 in Helsinki. A port can be listening and still closed to the internet."><svg class="icon"><use href="#i-info"/></svg></button>
+				<span class="panel-note">Tried from outside 20 seconds ago</span>
+			</div>
+			<table class="table">
+				<thead>
+					<tr><th>Port</th><th>What listens</th><th>The firewall lets in</th><th>From outside</th><th>Why</th></tr>
+				</thead>
+				<tbody>
+					<tr>
+						<td class="num strong">443</td>
+						<td>The proxy</td>
+						<td>Everyone</td>
+						<td><span class="state ok">Reached</span></td>
+						<td class="muted">Your websites and APIs, over HTTPS</td>
+					</tr>
+					<tr>
+						<td class="num strong">80</td>
+						<td>The proxy</td>
+						<td>Everyone</td>
+						<td><span class="state ok">Reached</span></td>
+						<td class="muted">Sends visitors to HTTPS, and proves certificates</td>
+					</tr>
+					<tr data-when="calm">
+						<td class="num strong">22</td>
+						<td>SSH</td>
+						<td class="two"><b>2 addresses</b><span class="mono">86.12.44.9, 203.0.113.40</span></td>
+						<td><span class="state idle">Closed to us</span></td>
+						<td class="muted">For you, in an emergency. Stackstead does not use it</td>
+					</tr>
+					<tr data-when="changed">
+						<td class="num strong">22 <span class="mark" style="margin-left:6px">Trying</span></td>
+						<td>SSH</td>
+						<td class="two"><b>1 address</b><span><span class="mono">86.12.44.9</span>, was 2</span></td>
+						<td><span class="state idle">Closed to us</span></td>
+						<td class="muted">For you, in an emergency. Stackstead does not use it</td>
+					</tr>
+					<tr>
+						<td class="num strong">9100</td>
+						<td class="two"><b class="mono">node-exporter</b><span>Not Stackstead's</span></td>
+						<td>Nobody</td>
+						<td><span class="state idle">Closed</span></td>
+						<td class="muted">It listens on this machine only</td>
+					</tr>
+					<tr>
+						<td class="strong">Everything else</td>
+						<td class="muted">Nothing</td>
+						<td>Nobody</td>
+						<td><span class="state idle">Closed</span></td>
+						<td class="muted">orders-db's 5432 is on a private network, not on the machine</td>
+					</tr>
+				</tbody>
+			</table>
+			<div class="key-line">
+				<span>Nothing is open for Stackstead: the helper connects out to control-01.</span>
+				<span>A port that a service opens goes around this firewall, so it is listed here and tried from outside too. None is open now.</span>
+				<button class="link" style="margin-left:auto"><svg class="icon"><use href="#i-plus"/></svg>Let an address in</button>
+			</div>
+		</section>
+
+		<div class="cols" style="grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:start">
+			<div class="stack">
+				<section class="panel" aria-labelledby="login">
+					<div class="panel-head">
+						<h2 class="panel-title" id="login">Logging in to the machine</h2>
+						<span class="panel-note">Over SSH. Changed with a way back</span>
+					</div>
+					<div class="acts">
+						<div class="act">
+							<b>Passwords are refused</b>
+							<p>Only a key can log in. This is the safe setting.</p>
+							<button class="switch" role="switch" aria-checked="true" aria-label="Refuse passwords"></button>
+						</div>
+						<div class="act">
+							<b>root cannot log in</b>
+							<p>People log in as themselves and ask for more when they need it. Stackstead does not need root over SSH.</p>
+							<button class="switch" role="switch" aria-checked="true" aria-label="Refuse root"></button>
+						</div>
+						<div class="act">
+							<b>Block an address after 5 failed tries</b>
+							<p>For 1 hour. With port 22 open to 2 addresses only, nothing has got far enough to be blocked.</p>
+							<button class="switch" role="switch" aria-checked="true" aria-label="Block repeated failures"></button>
+						</div>
+					</div>
+					<table class="table" style="border-top:1px solid var(--line)">
+						<thead>
+							<tr><th>Keys that may log in</th><th>As</th><th>Last used</th><th></th></tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td class="two"><b>Kingsley's laptop</b><span class="mono">ed25519 …f3Qk</span></td>
+								<td class="mono">kingsley</td>
+								<td class="num">29 Oct, from 86.12.44.9</td>
+								<td class="acts"><button class="btn" title="Take this key away"><svg class="icon"><use href="#i-ellipsis"/></svg></button></td>
+							</tr>
+							<tr>
+								<td class="two"><b>Tomasz's laptop</b><span class="mono">ed25519 …9aPd</span></td>
+								<td class="mono">tomasz</td>
+								<td class="num">3 Sept, from 203.0.113.40</td>
+								<td class="acts"><button class="btn" title="Take this key away"><svg class="icon"><use href="#i-ellipsis"/></svg></button></td>
+							</tr>
+						</tbody>
+					</table>
+					<div class="key-line">
+						<span>Nobody is logged in now.</span>
+						<span>4,180 tries on port 22 were dropped by the firewall this week. None reached a login.</span>
+					</div>
+				</section>
+			</div>
+
+			<div class="stack">
+				<section class="panel" aria-labelledby="upd">
+					<div class="panel-head">
+						<h2 class="panel-title" id="upd">Updates of the system</h2>
+						<span class="state ok">Up to date</span>
+					</div>
+					<dl class="kv">
+						<div><dt>System</dt><dd>Debian 12, gets fixes until June 2028</dd></div>
+						<div><dt>Security fixes</dt><dd>Go in by themselves, nightly at 02:30</dd></div>
+						<div><dt>Last night</dt><dd>3 went in: openssl, curl, libxml2</dd></div>
+						<div><dt>Waiting</dt><dd>Nothing</dd></div>
+						<div><dt>Restart needed</dt><dd>No</dd></div>
+					</dl>
+					<div class="key-line">
+						<span>A fix that needs a restart waits for the maintenance window, Sundays 04:00. Other updates wait for you.</span>
+					</div>
+					<a class="panel-foot" href="server-maintenance.html">Reboot and the maintenance window<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</section>
+
+				<section class="panel" aria-labelledby="back">
+					<div class="panel-head">
+						<h2 class="panel-title" id="back">A change here can lock you out</h2>
+					</div>
+					<div class="key-line" style="border-top:0">
+						<span>So a change to the firewall or to logging in is tried for 2 minutes. If you do not confirm, edge-01 puts it back by itself, even if it can no longer reach Stackstead.</span>
+					</div>
+					<a class="panel-foot" href="?change=on" data-when="calm">See a change being tried<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</section>
+			</div>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere. <a href="server-security.html">As it is</a> · <a href="?change=on">With a change being tried</a></p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'servers',
+	thing: 'server',
+	section: 'security',
+	crumbs: ['Servers', 'edge-01'],
+}
+// The demo's two states: nothing pending, or a firewall change that goes back unless confirmed.
+const changed = new URLSearchParams(location.search).get('change') === 'on'
+document.querySelectorAll('[data-when]').forEach((el) => {
+	if ((el.dataset.when === 'changed') !== changed) el.remove()
+})
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>

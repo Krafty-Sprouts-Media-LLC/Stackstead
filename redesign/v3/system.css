@@ -4535,6 +4535,57 @@ h1 {
 	color: var(--warn-ink);
 }
 
+/* ---------- A server's disk as one bar, with a row for each part ---------- */
+
+.dk-bar {
+	display: flex;
+	height: 14px;
+	margin: 16px 20px 4px;
+	border-radius: 7px;
+	background: var(--sunken);
+	overflow: hidden;
+}
+
+.dk-bar i {
+	display: block;
+	border-right: 2px solid var(--surface);
+}
+
+.dk-bar .a,
+.dk-key.a {
+	background: var(--data);
+}
+
+.dk-bar .b,
+.dk-key.b {
+	background: var(--data);
+	opacity: 0.45;
+}
+
+.dk-bar .c,
+.dk-key.c {
+	background: var(--ink-3);
+}
+
+.dk-bar .d,
+.dk-key.d {
+	background: var(--ink-3);
+	opacity: 0.4;
+}
+
+.dk-bar .f,
+.dk-key.f {
+	background: repeating-linear-gradient(135deg, var(--warn) 0 4px, color-mix(in oklch, var(--warn) 35%, var(--surface)) 4px 7px);
+}
+
+.dk-key {
+	display: inline-block;
+	width: 10px;
+	height: 10px;
+	margin-right: 8px;
+	border-radius: 3px;
+}
+
 /* ---------- Footer ---------- */
 
 .foot {

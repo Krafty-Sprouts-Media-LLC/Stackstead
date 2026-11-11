@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>edge-01 Docker · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" title="Server"><svg class="icon"><use href="#i-server"/></svg></span>
+		<div>
+			<div class="title-line">
+				<h1>edge-01</h1>
+				<span class="chip">Apps</span>
+				<span class="state warn pill">Disk filling</span>
+			</div>
+			<p class="verdict">Docker 29.9 keeps 31 images and 7 volumes here. 4 of the volumes belong to nothing that runs and hold 34 GB. Stackstead never deletes a volume by itself, so those are yours to decide.</p>
+		</div>
+		<div class="title-actions">
+			<div class="seg" aria-label="What to show">
+				<button aria-pressed="true">Volumes<span class="n">7</span></button>
+				<button aria-pressed="false">Images<span class="n">31</span></button>
+				<button aria-pressed="false">Containers<span class="n">13</span></button>
+			</div>
+		</div>
+	</div>
+
+	<div class="stack">
+		<section class="panel" aria-labelledby="vols">
+			<div class="panel-head">
+				<h2 class="panel-title" id="vols">Volumes</h2>
+				<button class="hint" title="A volume is a folder Docker keeps between restarts. It is where a service's data lives."><svg class="icon"><use href="#i-info"/></svg></button>
+				<span class="panel-note">39 GB</span>
+			</div>
+			<table class="table">
+				<thead>
+					<tr><th>Volume</th><th>Belongs to</th><th class="right">Size</th><th>Last written</th><th>Backed up</th><th></th></tr>
+				</thead>
+				<tbody>
+					<tr class="group"><td colspan="6">In use<small>3 volumes, 5.0 GB</small></td></tr>
+					<tr>
+						<td class="mono strong">orders-db-data</td>
+						<td><a href="database.html">orders-db</a>, production</td>
+						<td class="right num">3.4 GB</td>
+						<td class="num">Seconds ago</td>
+						<td><span class="state ok">Any second, 7 days</span></td>
+						<td></td>
+					</tr>
+					<tr>
+						<td class="mono strong">booking-storage</td>
+						<td><a href="service-storage.html">booking-api</a>, production</td>
+						<td class="right num">1.2 GB</td>
+						<td class="num">4 min ago</td>
+						<td><span class="state ok">Today 02:00</span></td>
+						<td></td>
+					</tr>
+					<tr>
+						<td class="mono strong">pr-142-orders-db-data</td>
+						<td><a href="project-previews.html">orders-db</a>, pr-142</td>
+						<td class="right num">0.4 GB</td>
+						<td class="num">50 min ago</td>
+						<td class="muted">Sample data, not kept</td>
+						<td></td>
+					</tr>
+					<tr class="group"><td colspan="6">Nothing uses these<small>4 volumes, 34.0 GB. None was made by Stackstead.</small></td></tr>
+					<tr>
+						<td class="mono strong">dokploy-postgres-data</td>
+						<td class="two"><b><span class="state idle">Nothing</span></b><span>Made by Dokploy, 2 March</span></td>
+						<td class="right num">21.0 GB</td>
+						<td class="num">14 Sept</td>
+						<td><span class="state warn">Never</span></td>
+						<td class="acts"><button class="btn" title="Look inside, back up once, or delete"><svg class="icon"><use href="#i-ellipsis"/></svg></button></td>
+					</tr>
+					<tr>
+						<td class="mono strong">old-portal-uploads</td>
+						<td class="two"><b><span class="state idle">Nothing</span></b><span>Made by Dokploy, 2 March</span></td>
+						<td class="right num">9.6 GB</td>
+						<td class="num">14 Sept</td>
+						<td><span class="state warn">Never</span></td>
+						<td class="acts"><button class="btn" title="Look inside, back up once, or delete"><svg class="icon"><use href="#i-ellipsis"/></svg></button></td>
+					</tr>
+					<tr>
+						<td class="mono strong">n8n_data</td>
+						<td class="two"><b><span class="state idle">Nothing</span></b><span>Made by hand, 11 June</span></td>
+						<td class="right num">3.1 GB</td>
+						<td class="num">2 Aug</td>
+						<td><span class="state warn">Never</span></td>
+						<td class="acts"><button class="btn" title="Look inside, back up once, or delete"><svg class="icon"><use href="#i-ellipsis"/></svg></button></td>
+					</tr>
+					<tr>
+						<td class="mono strong">traefik-acme</td>
+						<td class="two"><b><span class="state idle">Nothing</span></b><span>Made by Dokploy, 2 March</span></td>
+						<td class="right num">0.3 GB</td>
+						<td class="num">14 Sept</td>
+						<td><span class="state warn">Never</span></td>
+						<td class="acts"><button class="btn" title="Look inside, back up once, or delete"><svg class="icon"><use href="#i-ellipsis"/></svg></button></td>
+					</tr>
+				</tbody>
+			</table>
+			<div class="key-line">
+				<span>The first two were last written on 14 September, the day Customer Portal moved here from Dokploy. Their data was copied into orders-db and booking-storage that day.</span>
+			</div>
+		</section>
+
+		<div class="cols" style="grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:start">
+			<section class="panel" aria-labelledby="del">
+				<div class="panel-head">
+					<h2 class="panel-title" id="del">Deleting a volume nothing uses</h2>
+					<span class="panel-note">For example dokploy-postgres-data</span>
+				</div>
+				<div class="story">
+					<div class="story-step">
+						<h3>Look first</h3>
+						<p>It holds a PostgreSQL 16 data folder with 2 databases, <span class="mono">portal</span> and <span class="mono">dokploy</span>. The newest row in <span class="mono">portal</span> is from 14 September 08:52. orders-db has every row it has, and 57 days more.</p>
+					</div>
+					<div class="story-step">
+						<h3>Keep a copy, if you want one</h3>
+						<p>"Back up once" sends it to your backup storage, 6.1 GB packed, and keeps it for 90 days. Nothing else ever backed this volume up.</p>
+					</div>
+					<div class="story-step">
+						<h3>Type its name</h3>
+						<p>Deleting frees 21.0 GB at once and cannot be undone from here. It is written to Activity with who did it.</p>
+					</div>
+				</div>
+				<div class="fields" style="border-top:1px solid var(--line);flex-direction:row;gap:10px">
+					<button class="btn"><svg class="icon"><use href="#i-eye"/></svg>Look inside</button>
+					<button class="btn"><svg class="icon"><use href="#i-shield-check"/></svg>Back up once</button>
+					<button class="btn btn-danger" style="margin-left:auto"><svg class="icon"><use href="#i-trash-2"/></svg>Delete</button>
+				</div>
+			</section>
+
+			<div class="stack">
+				<section class="panel" aria-labelledby="img">
+					<div class="panel-head">
+						<h2 class="panel-title" id="img">Images</h2>
+						<span class="panel-note">31, 30.8 GB</span>
+					</div>
+					<dl class="kv">
+						<div><dt>Running now</dt><dd class="num">8 images, 9.8 GB</dd></div>
+						<div><dt>Kept so you can go back</dt><dd class="num">14 images, 17.6 GB</dd></div>
+						<div><dt>Nothing uses them</dt><dd class="num">9 images, 3.4 GB</dd></div>
+					</dl>
+					<div class="key-line">
+						<span>"Kept" is the last 5 versions of each service. Deleting one means going back to it takes a rebuild. The 9 that nothing uses are in the clean-up that waits.</span>
+					</div>
+					<a class="panel-foot" href="server-maintenance.html">The clean-up that waits<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</section>
+
+				<section class="panel" aria-labelledby="eng">
+					<div class="panel-head">
+						<h2 class="panel-title" id="eng">Docker itself</h2>
+						<span class="state ok">Running</span>
+					</div>
+					<dl class="kv">
+						<div><dt>Version</dt><dd class="num">29.9, the newest for Debian 12</dd></div>
+						<div><dt>Each container's log</dt><dd class="num">At most 50 MB, then the oldest goes</dd></div>
+						<div><dt>Networks</dt><dd class="num">2, one for each environment</dd></div>
+					</dl>
+					<div class="key-line">
+						<span>An update of Docker restarts every container here. It waits for the maintenance window, like a reboot.</span>
+					</div>
+				</section>
+			</div>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'servers',
+	thing: 'server',
+	section: 'docker',
+	crumbs: ['Servers', 'edge-01'],
+}
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>
