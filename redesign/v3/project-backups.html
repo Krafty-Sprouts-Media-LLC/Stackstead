@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Customer Portal backups · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" style="font-size:14px;font-weight:650">CP</span>
+		<div>
+			<div class="title-line">
+				<h1>Customer Portal</h1>
+				<span class="state warn pill">1 slow</span>
+			</div>
+			<p class="verdict">Everything this project keeps is backed up, kept off its server, and has been restored as a test. The oldest test is portal-web's, 8 weeks ago.</p>
+		</div>
+		<div class="title-actions">
+			<a class="btn" href="restore.html"><svg class="icon"><use href="#i-history"/></svg>Restore something</a>
+			<button class="btn"><svg class="icon"><use href="#i-play"/></svg>Back up the project now</button>
+		</div>
+	</div>
+
+	<div class="stack">
+		<section class="panel" aria-labelledby="cover">
+			<div class="panel-head">
+				<h2 class="panel-title" id="cover">What is covered</h2>
+				<button class="hint" title="A service has up to three parts worth keeping: a database, files it wrote, and its settings."><svg class="icon"><use href="#i-info"/></svg></button>
+				<div class="panel-tools"><a class="link" href="backups.html" style="padding-right:8px">Every project, in Backups<svg class="icon"><use href="#i-arrow-right"/></svg></a></div>
+			</div>
+			<table class="table">
+				<thead>
+					<tr><th>Service</th><th class="mid">Database</th><th class="mid">Files</th><th class="mid">Settings</th><th>How often</th><th>Last good copy</th><th>Kept off its server</th><th>Restore tested</th></tr>
+				</thead>
+				<tbody>
+					<tr>
+						<td><a class="strong" href="database.html">orders-db</a> <span class="chip">production</span></td>
+						<td class="mid"><span class="cov ok" title="Backed up"><svg class="icon"><use href="#i-circle-check"/></svg></span></td>
+						<td class="mid"><span class="cov" title="Nothing to back up"><svg class="icon"><use href="#i-minus"/></svg></span></td>
+						<td class="mid"><span class="cov ok" title="Backed up"><svg class="icon"><use href="#i-circle-check"/></svg></span></td>
+						<td class="two"><b>Every change</b><span>Any second of the last 7 days</span></td>
+						<td class="num">Today 10:00</td>
+						<td><span class="state ok">2 places</span></td>
+						<td><span class="state ok">Last Sunday</span></td>
+					</tr>
+					<tr>
+						<td><a class="strong" href="service-backups.html">booking-api</a> <span class="chip">production</span></td>
+						<td class="mid"><span class="cov ok" title="Backed up"><svg class="icon"><use href="#i-circle-check"/></svg></span></td>
+						<td class="mid"><span class="cov ok" title="Backed up"><svg class="icon"><use href="#i-circle-check"/></svg></span></td>
+						<td class="mid"><span class="cov ok" title="Backed up"><svg class="icon"><use href="#i-circle-check"/></svg></span></td>
+						<td class="two"><b>Nightly</b><span>Standard: 7 daily, 4 weekly, 6 monthly</span></td>
+						<td class="num">Today 02:00</td>
+						<td><span class="state ok">2 places</span></td>
+						<td><span class="state ok">26 Oct</span></td>
+					</tr>
+					<tr>
+						<td><a class="strong" href="#">portal-web</a> <span class="chip">production</span></td>
+						<td class="mid"><span class="cov" title="Nothing to back up"><svg class="icon"><use href="#i-minus"/></svg></span></td>
+						<td class="mid"><span class="cov ok" title="Backed up"><svg class="icon"><use href="#i-circle-check"/></svg></span></td>
+						<td class="mid"><span class="cov ok" title="Backed up"><svg class="icon"><use href="#i-circle-check"/></svg></span></td>
+						<td class="two"><b>Nightly</b><span>Standard: 7 daily, 4 weekly, 6 monthly</span></td>
+						<td class="num">Today 02:00</td>
+						<td><span class="state ok">2 places</span></td>
+						<td><span class="state warn">14 Sept</span></td>
+					</tr>
+					<tr class="group"><td colspan="8">Previews<small>only their settings: their data is sample data and goes with the pull request</small></td></tr>
+					<tr>
+						<td><a class="strong" href="project-previews.html">pr-142</a> <span class="chip">preview</span></td>
+						<td class="mid"><span class="cov" title="Not kept"><svg class="icon"><use href="#i-minus"/></svg></span></td>
+						<td class="mid"><span class="cov" title="Not kept"><svg class="icon"><use href="#i-minus"/></svg></span></td>
+						<td class="mid"><span class="cov ok" title="Backed up"><svg class="icon"><use href="#i-circle-check"/></svg></span></td>
+						<td class="two"><b>Nightly</b><span>Settings only</span></td>
+						<td class="num">Today 02:00</td>
+						<td><span class="state ok">2 places</span></td>
+						<td class="muted">Not needed</td>
+					</tr>
+				</tbody>
+			</table>
+			<div class="key-line">
+				<span>2 places: Backblaze B2 and Cloudflare R2</span>
+				<span>The project's own settings, shared variables and preview rules are in the platform's backup, 12 minutes ago</span>
+			</div>
+		</section>
+
+		<div class="cols" style="grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:start">
+			<section class="panel" aria-labelledby="new">
+				<div class="panel-head">
+					<h2 class="panel-title" id="new">What a new service here starts with</h2>
+					<button class="hint" title="Services already in the project keep the policy they have. Change one on its own Backups page."><svg class="icon"><use href="#i-info"/></svg></button>
+				</div>
+				<div class="db-set">
+					<div><b>An app</b><p>Its files and settings, from its first deploy.</p></div>
+					<div class="input"><span>Standard, nightly</span><svg class="icon"><use href="#i-chevron-down"/></svg></div>
+					<span class="db-cost"><svg class="icon"><use href="#i-circle-check"/></svg>7 daily, 4 weekly, 6 monthly</span>
+				</div>
+				<div class="db-set">
+					<div><b>A PostgreSQL database</b><p>Every change, so you can go back to any second.</p></div>
+					<div class="input"><span>Any moment, 7 days</span><svg class="icon"><use href="#i-chevron-down"/></svg></div>
+					<span class="db-cost"><svg class="icon"><use href="#i-circle-check"/></svg>And a full copy nightly</span>
+				</div>
+				<div class="db-set">
+					<div><b>A restore test</b><p>The newest copy is restored beside the service, opened and counted, then thrown away.</p></div>
+					<div class="input"><span>Every 8 weeks</span><svg class="icon"><use href="#i-chevron-down"/></svg></div>
+					<span class="db-cost"><svg class="icon"><use href="#i-info"/></svg>Databases: every week</span>
+				</div>
+				<div class="key-line">
+					<span>A new service is never left without a backup. To have none, you switch it off on that service and give a reason.</span>
+				</div>
+			</section>
+
+			<section class="panel" aria-labelledby="size">
+				<div class="panel-head">
+					<h2 class="panel-title" id="size">What this project's backups take</h2>
+				</div>
+				<dl class="kv">
+					<div><dt>In storage</dt><dd class="num">6.8 GB, in each place</dd></div>
+					<div><dt>Largest</dt><dd>orders-db, 4.1 GB</dd></div>
+					<div><dt>Grows</dt><dd class="num">About 90 MB a week</dd></div>
+					<div><dt>Next test</dt><dd>portal-web, tonight 03:00</dd></div>
+				</dl>
+				<a class="panel-foot" href="backups.html">Storage, policies and the recovery kit<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+			</section>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'projects',
+	thing: 'project',
+	section: 'backups',
+	crumbs: ['Customer Portal'],
+}
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>

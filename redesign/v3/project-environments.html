@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Customer Portal environments · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" style="font-size:14px;font-weight:650">CP</span>
+		<div>
+			<div class="title-line">
+				<h1>Customer Portal</h1>
+				<span class="state warn pill">1 slow</span>
+			</div>
+			<p class="verdict">One environment, production, and one preview made for a pull request. There is no staging: a new version goes from a pull request's preview straight to production.</p>
+		</div>
+		<div class="title-actions">
+			<a class="btn btn-primary" href="environment-flows.html"><svg class="icon"><use href="#i-plus"/></svg>Add an environment</a>
+		</div>
+	</div>
+
+	<div class="stack">
+		<section class="panel" aria-labelledby="envs">
+			<div class="panel-head">
+				<h2 class="panel-title" id="envs">Environments</h2>
+				<button class="hint" title="An environment is one copy of the project's services on one server, with its own addresses, its own values and its own private network."><svg class="icon"><use href="#i-info"/></svg></button>
+			</div>
+			<table class="table">
+				<thead>
+					<tr><th>Environment</th><th>Follows</th><th>Runs on</th><th>What runs there</th><th>Last deploy</th><th>Memory</th></tr>
+				</thead>
+				<tbody>
+					<tr>
+						<td class="two"><b><a href="project.html">production</a> <span class="chip" style="margin-left:6px"><svg class="icon" style="width:12px;height:12px;vertical-align:-1px;margin-right:3px"><use href="#i-lock"/></svg>Guarded</span></b><span class="mono">portal.example.com</span></td>
+						<td class="two"><b class="mono">main</b><span>Deploys on a push</span></td>
+						<td>edge-01</td>
+						<td class="two"><b><span class="state ok">portal-web</span> <span class="mono muted" style="margin:0 10px 0 4px">a3f9e21</span><span class="state warn">booking-api</span> <span class="mono muted" style="margin-left:4px">5d2c0aa</span></b><span>and orders-db, PostgreSQL 18.1</span></td>
+						<td class="two"><b><span class="state run">Building</span></b><span>booking-api, 2 min ago</span></td>
+						<td class="num">1.6 GB</td>
+					</tr>
+					<tr class="group"><td colspan="6">Previews<small>made for a pull request, and gone with it</small><a class="link" href="project-previews.html" style="float:right">Their rules<svg class="icon"><use href="#i-arrow-right"/></svg></a></td></tr>
+					<tr>
+						<td class="two"><b><a href="project-previews.html">pr-142</a></b><span class="mono">pr-142.portal.preview.example</span></td>
+						<td class="two"><b>Pull request 142</b><span>Add dark mode toggle, by Tomasz</span></td>
+						<td>edge-01</td>
+						<td class="two"><b><span class="state ok">portal-web</span> <span class="mono muted" style="margin:0 10px 0 4px">c07be14</span><span class="state ok">booking-api</span> <span class="mono muted" style="margin-left:4px">5d2c0aa</span></b><span>and an orders-db of its own, new and empty</span></td>
+						<td class="two"><b><span class="state ok">Live</span></b><span>Yesterday 17:40</span></td>
+						<td class="num">510 MB</td>
+					</tr>
+				</tbody>
+			</table>
+			<div class="key-line">
+				<span>Each has a private network of its own: nothing in pr-142 can reach production's database.</span>
+			</div>
+		</section>
+
+		<div class="cols" style="grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:start">
+			<section class="panel" aria-labelledby="add">
+				<div class="panel-head">
+					<h2 class="panel-title" id="add">Add an environment</h2>
+					<span class="panel-note">For example staging, to try a version before production</span>
+				</div>
+				<div class="acts">
+					<div class="act">
+						<b>As a copy of production</b>
+						<p>Its 3 services with their settings and plain values. Not copied: secret values, data, and addresses. Its databases start new and empty, and nothing runs until its first deploy.</p>
+						<a class="btn" href="environment-flows.html"><svg class="icon"><use href="#i-copy"/></svg>Copy production</a>
+					</div>
+					<div class="act">
+						<b>Empty</b>
+						<p>A name, a server and a branch to follow. You add services to it yourself, or import a Compose file.</p>
+						<button class="btn"><svg class="icon"><use href="#i-plus"/></svg>Add an empty one</button>
+					</div>
+				</div>
+				<div class="key-line">
+					<span>edge-01 has 2.3 GB of memory free. A copy of production would ask for about 1.6 GB, so main-01 is the better place for it.</span>
+				</div>
+			</section>
+
+			<section class="panel" aria-labelledby="guard">
+				<div class="panel-head">
+					<h2 class="panel-title" id="guard">production is guarded</h2>
+					<button class="hint" title="A project always has the environment its visitors use. Stackstead makes it hard to harm by accident."><svg class="icon"><use href="#i-info"/></svg></button>
+				</div>
+				<div class="rows divided loose">
+					<div class="row">
+						<div class="row-main"><b>It cannot be deleted by itself</b><span>Only with the whole project, which is kept 7 days.</span></div>
+					</div>
+					<div class="row">
+						<div class="row-main"><b>Moving a version into it asks again</b><span>After showing what differs from where the version comes from.</span></div>
+					</div>
+					<div class="row">
+						<div class="row-main"><b>Renaming it asks an owner</b><span>Its name is in links, alerts and the status page.</span></div>
+					</div>
+				</div>
+				<div class="acts" style="border-top:1px solid var(--line)">
+					<div class="act">
+						<b>Guard another environment too</b>
+						<p>For one that clients look at, such as a demo.</p>
+						<button class="btn btn-sm">Choose</button>
+					</div>
+				</div>
+			</section>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'projects',
+	thing: 'project',
+	section: 'environments',
+	crumbs: ['Customer Portal'],
+}
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>

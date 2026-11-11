@@ -126,10 +126,11 @@
 				{
 					items: [
 						['services', 'Services', '3', '', 'project.html'],
-						['variables', 'Shared variables', '6'],
-						['previews', 'Preview environments', '1'],
-						['backups', 'Backups'],
-						['settings', 'Settings'],
+						['environments', 'Environments', '', '', 'project-environments.html'],
+						['variables', 'Shared variables', '6', '', 'project-variables.html'],
+						['previews', 'Preview environments', '1', '', 'project-previews.html'],
+						['backups', 'Backups', '', '', 'project-backups.html'],
+						['settings', 'Settings', '', '', 'project-settings.html'],
 					],
 				},
 			],

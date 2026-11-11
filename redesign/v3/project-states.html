@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>When something in a project is unusual · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page's own layout: three lists side by side. */
+.sheet {
+	max-width: 1360px;
+	margin: 0 auto;
+	padding: 28px 32px 56px;
+}
+.sheet-head {
+	display: flex;
+	align-items: flex-end;
+	gap: 16px;
+	margin-bottom: 28px;
+}
+.sheet-head p {
+	max-width: 78ch;
+	margin-top: 4px;
+	color: var(--ink-2);
+}
+.flow {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 28px;
+	align-items: start;
+}
+.specimen > h2 {
+	font-size: 14px;
+	font-weight: 600;
+}
+.specimen > p {
+	min-height: 76px;
+	margin: 3px 0 12px;
+	color: var(--ink-2);
+	font-size: 13px;
+}
+.specimen .checks {
+	background: var(--surface);
+}
+.specimen .check {
+	flex-direction: column;
+	gap: 3px;
+	padding: 12px 14px;
+}
+.specimen .check .state {
+	width: auto;
+	font-weight: 600;
+}
+.specimen .check p {
+	font-size: 13.5px;
+}
+.specimen .check .link {
+	margin-top: 3px;
+}
+</style>
+</head>
+<body>
+
+<main class="sheet">
+	<div class="sheet-head">
+		<div>
+			<h1>When something in a project is unusual</h1>
+			<p>What a project's pages say about a shared value, an environment and a preview when things are not plain. The third column also holds what Stackstead writes on a pull request, because for a preview that comment is the screen most people read.</p>
+		</div>
+		<button class="btn" id="theme" style="margin-left:auto">Switch light and dark</button>
+	</div>
+
+	<div class="flow">
+		<section class="specimen">
+			<h2>A shared value</h2>
+			<p>temps says it where you set the value: a service's own variable "always wins". Openship names the keys a service overrides. Coolify warns of a reference "to a shared variable that does not exist". Nobody names the services a change reaches.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state idle">Changed, not live</span>
+					<p>MAIL_HOST reaches portal-web and booking-api. Both keep the old value until they deploy.</p>
+					<a class="link" href="project-variables.html?change=on">Deploy those 2<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">Changed, and one app will not get it</span>
+					<p>TZ goes to both apps, but booking-api sets its own, Europe/London. Only portal-web gets the new value.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">Removing it would leave an app without</span>
+					<p>portal-web asks for AUTH_SECRET and has no value of its own. Without it portal-web will not start on its next deploy.</p>
+					<a class="link" href="service-variables.html">Give portal-web its own first<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">The app sets its own, the same</span>
+					<p>booking-api's own APP_ENV is "production", as here. A change here would not reach it.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">Asked for, and set nowhere</span>
+					<p>booking-api's list of variables names SMTP_PASSWORD. It is not shared and not set on booking-api. Booking emails fail.</p>
+					<a class="link" href="service-variables.html">Set it<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">A secret in plain text</span>
+					<p>PAYMENT_KEY was added as a plain value. Everyone who can open the project can read it, and a preview would get it.</p>
+					<a class="link" href="#">Make it a secret<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">A secret, and a preview needs one</span>
+					<p>Production's value is never passed on. Choose: a new one made for each preview, a value you type for previews, or nothing.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">You cannot see the value</span>
+					<p>You are a viewer here. You see that AUTH_SECRET is set, and who changed it last, and no more.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Undone</span>
+					<p>MAIL_HOST is back to smtp.postmark.example, as it was before yesterday 16:40. The undo is saved and waits for a deploy, like any change.</p>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>An environment, and moving a version on</h2>
+			<p>Dokploy refuses with "You cannot delete the default environment" only after you try. Coolify says a copy of data stops the source while it runs. devpush: changing a server "does not move containers or data". Nobody compares two environments.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state idle">Made, and nothing runs yet</span>
+					<p>staging has 3 services and 4 secrets still to set. It starts with its first deploy.</p>
+					<a class="link" href="environment-flows.html">See what is left<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state err">No room for the copy</span>
+					<p>A copy of production asks for about 1.6 GB of memory. edge-01 would be left with 0.7 GB, less than the 1 GB a preview is promised. Choose main-01, or smaller limits.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Asleep</span>
+					<p>staging has had no visit since Friday 18:02 and uses no memory. It wakes on the next visit in about 5 seconds, or when you deploy to it.</p>
+				</div>
+				<div class="check">
+					<span class="state err">Promote is stopped: a value is missing</span>
+					<p>GIFT_CARD_SECRET is set in staging and not in production, and the new version asks for it.</p>
+					<a class="link" href="service-variables.html">Set it in production<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">Promote would go backwards</span>
+					<p>staging runs "Fix basket rounding". production already runs "Add gift cards", which is newer. Promoting would put the older version live.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Nothing to promote</span>
+					<p>staging and production run the same image, c41d2aa. Their 11 differing values are the ones that should differ.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">The image has to travel</span>
+					<p>staging is on main-01 and production on edge-01. The image is copied across first, 212 MB, about 20 seconds. It is not built again.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">production cannot be deleted by itself</span>
+					<p>It is the environment visitors use. It goes only with the whole project, which is kept 7 days.</p>
+					<a class="link" href="project-settings.html">Project settings<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">The project was deleted</span>
+					<p>Customer Portal was deleted by Kingsley on Tuesday. Everything is kept until 17 November. Its addresses answer "This site is paused".</p>
+					<a class="link" href="#">Bring it back<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state err">Its server does not answer</span>
+					<p>edge-01 has not reported since 21:56, so the state of production's 3 services is not known. Settings can be changed and are applied when it returns. Deploys wait.</p>
+					<a class="link" href="server.html">See edge-01<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>A preview, and its pull request</h2>
+			<p>Openship says trouble plainly: "Preview domain is not ready. Point *.x at the deployment server and retry." ZaneOps tells a fork's pull request that a member must approve. At the limit, ZaneOps and Dokploy make no preview and say nothing.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state idle">On the pull request: waiting for approval</span>
+					<p>"This pull request comes from a fork, so a member of the team has to allow a preview. Nothing was built."</p>
+				</div>
+				<div class="check">
+					<span class="state warn">On the pull request: no room</span>
+					<p>"No preview was made: 3 previews are running, which is this project's limit. One is made by itself when another closes."</p>
+					<a class="link" href="project-previews.html">See the 3<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state err">On the pull request: the build failed</span>
+					<p>"The preview could not be built: step 3 of 9, Build. The last preview, from 5e1f9a0, is still up." People on the team see the log in Stackstead; the comment does not carry it.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">A draft</span>
+					<p>Pull request 147 is a draft. No preview is made until it is marked ready for review.</p>
+				</div>
+				<div class="check">
+					<span class="state err">No address for previews</span>
+					<p><span class="mono">*.portal.preview.example</span> does not point to edge-01, so a preview would have no address. Previews are paused until it does.</p>
+					<a class="link" href="add-domain.html">See the record to add<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">Asleep</span>
+					<p>pr-142 has had no visit for 2 hours and uses no memory. A visitor sees "Waking up" for about 5 seconds.</p>
+					<a class="link" href="visitor-pages.html">What the visitor sees<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">At its memory cap</span>
+					<p>pr-142's booking-api was stopped at the preview's 1 GB cap and started again. Production was not touched. That is what the cap is for.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">Quiet for 14 days</span>
+					<p>Pull request 131 has had no commit and no visit since 27 October, and its preview still holds 380 MB of disk. It is asleep. Remove it, or leave it.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Gone with its pull request</span>
+					<p>Pull request 138 was merged. Its preview, its sample data and its address were removed. The record of its deployments is kept.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">Could not be removed</span>
+					<p>pr-138 is closed, but edge-01 did not answer, so its services may still run there. Stackstead tries again every 5 minutes and tells you if an hour passes.</p>
+				</div>
+			</div>
+		</section>
+	</div>
+</main>
+
+<script>window.PAGE = { manual: true }</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+<script>
+document.getElementById('theme').addEventListener('click', () => {
+	const root = document.documentElement
+	if (root.dataset.theme === 'dark') delete root.dataset.theme
+	else root.dataset.theme = 'dark'
+})
+document.documentElement.dataset.h = document.documentElement.scrollHeight
+</script>
+</body>
+</html>

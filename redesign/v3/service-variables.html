@@ -133,7 +133,8 @@ const GROUPS = [
 		['SMTP_PASSWORD', 'unset', 'Running', 'Required by the app'],
 		['TZ', 'Europe/London', 'Running', 'Replaces the shared value, UTC'],
 	]],
-	['Shared by production', '3, the same for every service in this environment', [
+	['Shared by production', '4, set once for the services in this environment', [
+		['APP_ENV', 'over:production', 'Running', 'Not used here: this service sets its own, the same value'],
 		['MAIL_HOST', 'smtp.postmark.example', 'Running', 'Postmark'],
 		['SENTRY_DSN', 'secret', 'Running', ''],
 		['TZ', 'over:UTC', 'Running', 'Not used here: this service sets its own'],
@@ -161,7 +162,7 @@ const mark = (m) => (m ? ` <span class="mark" style="margin-left:8px">${m}</span
 function bySource() {
 	document.getElementById('cols').innerHTML = '<th>Name</th><th>Value</th><th>Used</th><th>Note</th><th></th>'
 	document.getElementById('rows').innerHTML = GROUPS.map(([name, about, rows], g) => {
-		const head = `<tr class="group"><td colspan="5">${name}<small>${about}</small>${g === 1 ? `<a class="link" href="project.html" style="float:right">Change them in the project${use('arrow-right')}</a>` : ''}</td></tr>`
+		const head = `<tr class="group"><td colspan="5">${name}<small>${about}</small>${g === 1 ? `<a class="link" href="project-variables.html" style="float:right">Change them in the project${use('arrow-right')}</a>` : ''}</td></tr>`
 		return head + rows.map(([key, v, used, note, m, to, kind]) => `<tr>
 		<td><span class="mono strong">${key}</span>${mark(m)}</td>
 		<td>${value(v, kind)}${to ? `<a class="to" href="#">${use('link-2')}${to}</a>` : ''}</td>
