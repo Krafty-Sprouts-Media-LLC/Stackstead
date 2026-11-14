@@ -192,6 +192,42 @@
 				},
 			],
 		},
+		// Settings: the workspace, what it is connected to, the installation, and you.
+		// Only the people side is drawn so far; the other sections are named and not linked.
+		settings: {
+			name: 'Settings',
+			tone: 'idle',
+			groups: [
+				{
+					label: 'Workspace',
+					items: [
+						['general', 'General'],
+						['members', 'Members & roles', '3', '', 'members.html'],
+						['tokens', 'API tokens'],
+						['usage', 'Usage & costs'],
+					],
+				},
+				{
+					label: 'Integrations',
+					items: [['git', 'Git'], ['registries', 'Registries'], ['dns', 'DNS'], ['cloud', 'Cloud providers'], ['notifications', 'Notifications'], ['ai', 'AI provider'], ['mcp', 'MCP']],
+				},
+				{
+					label: 'Platform',
+					items: [
+						['control', 'Control server', '', '', 'server-control.html'],
+						['updates', 'Updates'],
+						['security', 'Security'],
+						['retention', 'Retention'],
+						['people', 'People', '6', '', 'installation-people.html'],
+						['workspaces', 'Workspaces', '2', '', 'workspaces.html'],
+					],
+				},
+				{
+					label: 'You',
+					items: [['account', 'Your account', '', '', 'account.html']],
+				},
+			],
+		},
 		alerts: {
 			name: 'Alerts',
 			tone: 'warn',
@@ -274,7 +310,7 @@
 			<div class="plat-links">${links}</div>
 			<div class="plat-foot">
 				<span class="state ok">control-01 healthy</span>
-				<a class="nav" href="#"${current === 'settings' ? ' aria-current="page"' : ''}>${icon('settings')}Settings</a>
+				<a class="nav" href="members.html"${current === 'settings' ? ' aria-current="page"' : ''}>${icon('settings')}Settings</a>
 				<button class="me" title="Your account, guidance hints and theme"><span class="ws-tile">K</span><span class="ws-text"><b>Kingsley</b><span>Owner</span></span>${icon('chevrons-up-down')}</button>
 			</div>
 		</nav>`

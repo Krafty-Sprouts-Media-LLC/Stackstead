@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your account · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" style="font-size:15px;font-weight:650">K</span>
+		<div>
+			<div class="title-line">
+				<h1>Your account</h1>
+				<span class="state warn pill">1 device not seen before</span>
+			</div>
+			<p class="verdict">You sign in with a password and a code from your phone, or with a passkey. You are signed in on 2 devices, and one of them, an iPhone in Lagos, was not seen before today. This is your account in every workspace on this installation.</p>
+		</div>
+	</div>
+
+	<div class="stack">
+		<section class="panel" aria-labelledby="attention">
+			<div class="panel-head">
+				<h2 class="panel-title" id="attention">Needs you</h2>
+				<span class="bubble" style="box-shadow:none">1</span>
+			</div>
+			<article class="issue">
+				<span class="issue-mark"><svg class="icon"><use href="#i-triangle-alert"/></svg></span>
+				<div>
+					<h3>An iPhone in Lagos signed in as you today at 14:05</h3>
+					<p>It knew your password and passed the second step. It last did something at 14:31: 3 things, all of them looking. If it is yours, say so and it is not asked about again. If it is not, it is signed out at once, the other owners are told, and you are asked for a new password.</p>
+				</div>
+				<div class="issue-side">
+					<span class="issue-meta">You are in London now</span>
+					<div class="issue-actions">
+						<button class="btn">It is mine</button>
+						<button class="btn btn-danger">This was not me</button>
+					</div>
+				</div>
+			</article>
+		</section>
+
+		<div class="cols" style="grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:start">
+			<div class="stack">
+				<section class="panel" aria-labelledby="devices">
+					<div class="panel-head">
+						<h2 class="panel-title" id="devices">Where you are signed in</h2>
+						<span class="panel-note">A sign-in ends by itself after 14 days</span>
+					</div>
+					<table class="table">
+						<thead>
+							<tr><th>Device</th><th>From</th><th>Signed in</th><th>Last active</th><th></th></tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td class="two"><b>Chrome on a Mac</b><span>This device</span></td>
+								<td class="two"><b>London</b><span class="mono">86.12.44.9</span></td>
+								<td class="two"><b class="num">Today 19:20</b><span>With your passkey</span></td>
+								<td class="muted num">Now</td>
+								<td class="right"><button class="btn btn-sm btn-ghost">Sign out</button></td>
+							</tr>
+							<tr>
+								<td class="two"><b>Safari on an iPhone</b><span><span class="state warn">Not seen before</span></span></td>
+								<td class="two"><b>Lagos</b><span class="mono">192.0.2.57</span></td>
+								<td class="two"><b class="num">Today 14:05</b><span>Password and a code</span></td>
+								<td class="muted num">14:31</td>
+								<td class="right"><button class="btn btn-sm">Sign out</button></td>
+							</tr>
+						</tbody>
+					</table>
+					<div class="acts" style="border-top:1px solid var(--line)">
+						<div class="act">
+							<b>Sign out everywhere else</b>
+							<p>The iPhone is signed out. You stay signed in here.</p>
+							<button class="btn btn-sm">Sign out the other</button>
+						</div>
+						<div class="act">
+							<b>Sign out everywhere</b>
+							<p>This device too. Your tokens and AI clients keep working; they are ended one by one.</p>
+							<button class="btn btn-sm">Sign out all</button>
+						</div>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="signin">
+					<div class="panel-head">
+						<h2 class="panel-title" id="signin">How you sign in</h2>
+						<span class="panel-note">2 ways in</span>
+					</div>
+					<div class="rows divided loose">
+						<div class="row">
+							<svg class="icon"><use href="#i-lock"/></svg>
+							<div class="row-main"><b>A password, then a code from your phone</b><span>Password chosen 14 August. The code comes from an authenticator app, set up the same day.</span></div>
+							<button class="btn btn-sm">Change password</button>
+						</div>
+						<div class="row">
+							<svg class="icon"><use href="#i-key-round"/></svg>
+							<div class="row-main"><b>The passkey "MacBook Pro"</b><span>Added 2 September. Last used today at 19:20. It needs no code: the Mac asks for your finger.</span></div>
+							<button class="btn btn-sm btn-ghost">Rename or remove</button>
+						</div>
+					</div>
+					<div class="fields" style="border-top:1px solid var(--line)">
+						<div class="found">
+							<ul>
+								<li><svg class="icon"><use href="#i-info"/></svg><span><b>Changing your password signs your other devices out.</b> It asks for the current one first.</span></li>
+								<li class="warn"><svg class="icon"><use href="#i-triangle-alert"/></svg><span><b>If you lose your phone, the passkey is your way back in.</b> An instance admin can reset a lost second step, and you are the only one. Add a passkey on a second device, or make someone else an instance admin.</span></li>
+								<li><svg class="icon"><use href="#i-lock"/></svg><span><b>Your last way in cannot be removed.</b> Add another first.</span></li>
+							</ul>
+						</div>
+						<div style="display:flex;gap:8px">
+							<button class="btn"><svg class="icon"><use href="#i-plus"/></svg>Add a passkey</button>
+							<a class="btn btn-ghost" href="installation-people.html">Instance admins</a>
+						</div>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="profile">
+					<div class="panel-head">
+						<h2 class="panel-title" id="profile">You</h2>
+					</div>
+					<div class="fields">
+						<div class="field-row">
+							<div class="field">
+								<span class="label">Name <small>shown beside everything you do</small></span>
+								<div class="input"><span>Kingsley</span></div>
+							</div>
+							<div class="field">
+								<span class="label">Mark</span>
+								<div class="input"><span>K</span><span class="tail">Or a picture</span></div>
+							</div>
+						</div>
+						<div class="field">
+							<span class="label">Email <small>you sign in with it, and alerts for you go to it</small></span>
+							<div class="input"><span>kingsley@harbourpine.example</span></div>
+							<span class="help">A new address is used only after you press a link sent to it, and a link sent to this one. Until both are pressed, nothing changes.</span>
+						</div>
+					</div>
+				</section>
+			</div>
+
+			<div class="stack">
+				<section class="panel" aria-labelledby="lately">
+					<div class="panel-head">
+						<h2 class="panel-title" id="lately">Lately on your account</h2>
+						<span class="panel-note">Sign-ins and sign-in changes</span>
+					</div>
+					<div class="rows divided loose">
+						<div class="row">
+							<div class="row-main"><b>Signed in with your passkey</b><span>Chrome on a Mac, London</span></div>
+							<span class="muted num">19:20</span>
+						</div>
+						<div class="row">
+							<div class="row-main"><b><span class="state warn">Signed in on a device not seen before</span></b><span>Safari on an iPhone, Lagos. Password and a code.</span></div>
+							<span class="muted num">14:05</span>
+						</div>
+						<div class="row">
+							<div class="row-main"><b><span class="state err">5 wrong passwords in 2 minutes</span></b><span>From 198.51.100.7. That address was refused for 15 minutes. Nobody got in.</span></div>
+							<span class="muted num">Sun 03:12</span>
+						</div>
+						<div class="row">
+							<div class="row-main"><b>Added the passkey "MacBook Pro"</b><span>Chrome on a Mac, London</span></div>
+							<span class="muted num">2 Sep</span>
+						</div>
+						<div class="row">
+							<div class="row-main"><b>Turned on the second step</b><span>When Stackstead was set up</span></div>
+							<span class="muted num">14 Aug</span>
+						</div>
+					</div>
+					<a class="panel-foot" href="activity.html">Everything you did, in Activity<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</section>
+
+				<section class="panel" aria-labelledby="told">
+					<div class="panel-head">
+						<h2 class="panel-title" id="told">What you are told</h2>
+					</div>
+					<dl class="kv">
+						<div><dt>Alerts</dt><dd><a href="alert-channels.html">As an owner: by email, and in the Telegram group</a></dd></div>
+						<div><dt>About your account</dt><dd>By email, always</dd></div>
+					</dl>
+					<div class="key-line">
+						<span>A changed password, a changed email and a reset second step are always sent to you. They cannot be switched off.</span>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="acting">
+					<div class="panel-head">
+						<h2 class="panel-title" id="acting">Acting as you</h2>
+					</div>
+					<div class="rows divided loose">
+						<div class="row">
+							<svg class="icon"><use href="#i-sparkles"/></svg>
+							<div class="row-main"><b>Claude Code, an AI client</b><span>Connected 12 October. Each change it makes waits for an approval and carries both names.</span></div>
+						</div>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="leave">
+					<div class="panel-head">
+						<h2 class="panel-title" id="leave">Leaving</h2>
+					</div>
+					<div class="acts">
+						<div class="act">
+							<b>Leave Harbour &amp; Pine Studio</b>
+							<p>Not now: you are its only owner, and a workspace needs at least one. <a href="members.html">Make someone else owner first.</a></p>
+							<button class="btn btn-sm" disabled>Leave</button>
+						</div>
+						<div class="act">
+							<b>Delete your account</b>
+							<p>Not now, for the same reason, and because you are the only instance admin. When it is possible, it lists what you hold and what becomes of each.</p>
+							<button class="btn btn-sm" disabled>Delete</button>
+						</div>
+					</div>
+				</section>
+			</div>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'settings',
+	thing: 'settings',
+	section: 'account',
+	plainPath: true,
+	crumbs: ['Settings', 'Your account'],
+}
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>

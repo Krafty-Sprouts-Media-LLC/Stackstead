@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inviting people · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page's own layout: the steps of one flow, shown side by side. */
+.sheet {
+	max-width: 1360px;
+	margin: 0 auto;
+	padding: 28px 32px 56px;
+}
+.sheet-head {
+	display: flex;
+	align-items: flex-end;
+	gap: 16px;
+	margin-bottom: 28px;
+}
+.sheet-head p {
+	max-width: 78ch;
+	margin-top: 4px;
+	color: var(--ink-2);
+}
+.flow {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 40px;
+	align-items: start;
+}
+.specimen > h2 {
+	font-size: 14px;
+	font-weight: 600;
+}
+.specimen > p {
+	min-height: 58px;
+	margin: 3px 0 12px;
+	color: var(--ink-2);
+	font-size: 13px;
+}
+/* The addresses box: one address a line, as typed or pasted. */
+.inv-box {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 8px 12px;
+	border: 1px solid var(--line-strong, var(--line));
+	border-radius: var(--r);
+	background: var(--surface);
+	font-family: var(--mono);
+	font-size: 12.5px;
+}
+.inv-box .out {
+	color: var(--ink-3);
+	text-decoration: line-through;
+}
+</style>
+</head>
+<body>
+
+<main class="sheet">
+	<div class="sheet-head">
+		<div>
+			<h1>Inviting people</h1>
+			<p>Two people at Corner Bakery, the client, are let in to watch their own shop and nothing else. Three steps: who and as what, what that lets them do, then sending. The fourth picture is what an invited person sees. The steps are shown side by side here; in the product they follow each other in one dialog.</p>
+		</div>
+		<button class="btn" id="theme" style="margin-left:auto">Switch light and dark</button>
+	</div>
+
+	<div class="flow">
+		<section class="specimen">
+			<h2>1. Who, and as what</h2>
+			<p>devpush takes many addresses at once and skips the ones that are no use. ZaneOps never lets Viewer be the role you get by not choosing. Dokploy ticks projects, environments and services one by one. Here a role is always chosen by you, and projects are the only thing ticked.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<div class="dialog-step"><span class="pips"><i class="now"></i><i></i><i></i></span>Step 1 of 3</div>
+					<h2>Invite people to Harbour &amp; Pine Studio</h2>
+					<p>They join this workspace only. Each chooses their own password; you never see or set it.</p>
+				</div>
+				<div class="dialog-body">
+					<div class="field">
+						<span class="label">Email addresses <small>separated by commas, spaces or new lines</small></span>
+						<div class="inv-box">
+							<span>ngozi@cornerbakery.example</span>
+							<span>emeka@cornerbakery.example</span>
+							<span class="out">adaeze@harbourpine.example</span>
+						</div>
+						<span class="help">adaeze@harbourpine.example is already a member, so it is left out.</span>
+					</div>
+					<div class="field">
+						<span class="label">Role <small>none is chosen for you</small></span>
+						<div class="choices compact" id="role" role="radiogroup" aria-label="Role">
+							<button class="choice" role="radio" aria-checked="false">
+								<span class="choice-text"><b>Admin</b><span>Everything except removing owners, removing servers and deleting the workspace.</span></span>
+								<span class="radio"></span>
+							</button>
+							<button class="choice" role="radio" aria-checked="false">
+								<span class="choice-text"><b>Developer</b><span>Deploy and change apps, read logs, use app terminals. No access to people, servers or integrations.</span></span>
+								<span class="radio"></span>
+							</button>
+							<button class="choice" role="radio" aria-checked="true">
+								<span class="choice-text"><b>Viewer</b><span>See status, charts, uptime and backups. Cannot change anything, and cannot read logs or secret values.</span></span>
+								<span class="radio"></span>
+							</button>
+						</div>
+						<span class="help">An owner is made from a member, never invited.</span>
+					</div>
+					<div class="field">
+						<span class="label">Projects <small>a viewer or a developer sees only these</small></span>
+						<div class="ticks">
+							<span class="tick"><button class="cb" role="checkbox" aria-checked="false" aria-label="Customer Portal"><svg class="icon"><use href="#i-check"/></svg></button>Customer Portal</span>
+							<span class="tick"><button class="cb" role="checkbox" aria-checked="true" aria-label="Corner Bakery"><svg class="icon"><use href="#i-check"/></svg></button>Corner Bakery</span>
+							<span class="tick"><button class="cb" role="checkbox" aria-checked="false" aria-label="Internal tools"><svg class="icon"><use href="#i-check"/></svg></button>Internal tools</span>
+						</div>
+					</div>
+				</div>
+				<div class="dialog-foot">
+					<span class="spacer"></span>
+					<button class="btn">Cancel</button>
+					<button class="btn btn-primary">Continue</button>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>2. What they will and will not be able to do</h2>
+			<p>Openship lists "Will be able to" and "Will not be able to", but only for API clients. Zeabur and ZaneOps say what a viewer cannot read. No reference shows it for the people you are about to invite, with your own projects named.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<div class="dialog-step"><span class="pips"><i class="done"></i><i class="now"></i><i></i></span>Step 2 of 3</div>
+					<h2>2 people, as viewers of Corner Bakery</h2>
+					<p>Read it as they will meet it. Nothing is sent yet.</p>
+				</div>
+				<div class="dialog-body">
+					<span class="sub-title" style="margin:0">They will be able to</span>
+					<ul class="outcome" style="padding:0">
+						<li class="stays"><svg class="icon"><use href="#i-circle-check"/></svg><span>See whether bakery-shop, bakery-db and bakery-cache are up, in production and in staging.</span></li>
+						<li class="stays"><svg class="icon"><use href="#i-circle-check"/></svg><span>See their charts and uptime, and that backups ran and when.</span></li>
+					</ul>
+					<span class="sub-title" style="margin:0">They will not be able to</span>
+					<ul class="outcome" style="padding:0">
+						<li class="goes"><svg class="icon"><use href="#i-circle-x"/></svg><span>Read logs, or the name or value of any variable.</span></li>
+						<li class="goes"><svg class="icon"><use href="#i-circle-x"/></svg><span>Deploy, restart, stop or change anything. No button that changes something is shown to them.</span></li>
+						<li class="goes"><svg class="icon"><use href="#i-circle-x"/></svg><span>See Customer Portal, Internal tools, the servers, or who else is in the workspace.</span></li>
+					</ul>
+					<ul class="review">
+						<li><span>Each gets an email from Stackstead with a link. A link works <b>once</b>, for <b>7 days</b>, and only for the address it was sent to.</span></li>
+						<li><span>You can change their role or their projects at any time, and it holds from their next click.</span></li>
+					</ul>
+				</div>
+				<div class="dialog-foot">
+					<button class="btn"><svg class="icon"><use href="#i-arrow-left"/></svg>Back</button>
+					<span class="spacer"></span>
+					<button class="btn btn-primary">Send 2 invitations</button>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>3. Sent, or a link to pass on</h2>
+			<p>Coolify and Openship say outright when mail is not set up, and give a link. Stackstead today has links only, kept scrambled and shown once. With a mail service connected it sends, and says what became of each one, with the link as the way out when an email does not arrive.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<div class="dialog-step"><span class="pips"><i class="done"></i><i class="done"></i><i class="now"></i></span>Step 3 of 3</div>
+					<h2>1 sent, 1 not delivered</h2>
+					<p>Both are listed under "Invited, not in yet", with who sent them and when they end.</p>
+				</div>
+				<div class="dialog-body">
+					<div class="checks wide">
+						<div class="check">
+							<span class="state ok">Sent</span>
+							<p><span class="mono">ngozi@cornerbakery.example</span> The mail service took it at 22:41. It ends on Tuesday 17 November.</p>
+						</div>
+						<div class="check">
+							<span class="state err">Not delivered</span>
+							<p><span class="mono">emeka@cornerbakery.example</span> Their mail server answered "no such mailbox". Check the spelling, or pass the link on yourself.</p>
+						</div>
+					</div>
+					<div class="field">
+						<span class="label">The link for emeka@cornerbakery.example</span>
+						<div class="field-row" style="grid-template-columns:minmax(0,1fr) auto">
+							<div class="input"><span class="mono">panel.harbourpine.example/join/9fQ2…</span></div>
+							<button class="btn"><svg class="icon"><use href="#i-copy"/></svg>Copy</button>
+						</div>
+						<span class="help">Shown this once. It is kept scrambled, so it cannot be shown again. If it is lost, make a new one from the list; the old one stops working.</span>
+					</div>
+				</div>
+				<div class="dialog-foot">
+					<button class="btn btn-ghost">Correct the address</button>
+					<span class="spacer"></span>
+					<button class="btn btn-primary">Done</button>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>What the invited person sees</h2>
+			<p>Openship's page shows who invited you and as what, with Decline. ServerOS says plainly when a link is for someone else, has ended or was already used. Here the page also says what the role means, before anything is accepted.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<h2>Kingsley invited you to Harbour &amp; Pine Studio</h2>
+					<p>As a viewer of Corner Bakery. This invitation is for ngozi@cornerbakery.example and ends on Tuesday 17 November.</p>
+				</div>
+				<div class="dialog-body">
+					<div class="found">
+						<div class="found-head">As a viewer you can</div>
+						<ul>
+							<li><svg class="icon"><use href="#i-eye"/></svg><span>See status, charts, uptime and backups. Cannot change anything, and cannot read logs or secret values.</span></li>
+						</ul>
+					</div>
+					<div class="field">
+						<span class="label">Your name</span>
+						<div class="input focus"><span>Ngozi Eze</span></div>
+					</div>
+					<div class="field">
+						<span class="label">Choose a password</span>
+						<div class="input"><span class="secret"><span class="dots muted">••••••••••••••••</span></span></div>
+						<span class="help">At least 12 characters. A short sentence you will remember works well.</span>
+					</div>
+					<ul class="review">
+						<li><span>Nobody at Harbour &amp; Pine Studio sees your password. A second step for signing in is offered straight after.</span></li>
+					</ul>
+				</div>
+				<div class="dialog-foot">
+					<button class="btn btn-ghost">This is not for me</button>
+					<span class="spacer"></span>
+					<button class="btn btn-primary">Join</button>
+				</div>
+			</div>
+		</section>
+	</div>
+</main>
+
+<script>window.PAGE = { manual: true }</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script>
+document.getElementById('role').addEventListener('click', (e) => {
+	const pick = e.target.closest('.choice')
+	if (!pick) return
+	for (const c of document.querySelectorAll('#role .choice')) c.setAttribute('aria-checked', String(c === pick))
+})
+document.getElementById('theme').addEventListener('click', () => {
+	const root = document.documentElement
+	if (root.dataset.theme === 'dark') delete root.dataset.theme
+	else root.dataset.theme = 'dark'
+})
+document.documentElement.dataset.h = document.documentElement.scrollHeight
+</script>
+</body>
+</html>

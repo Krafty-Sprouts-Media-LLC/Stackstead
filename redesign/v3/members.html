@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Members &amp; roles · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page: a role's sentence may wrap in its table. */
+#roles-table td:nth-child(2) { white-space: normal; min-width: 30ch; }
+</style>
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" title="Members and roles"><svg class="icon"><use href="#i-users"/></svg></span>
+		<div>
+			<div class="title-line">
+				<h1>Members &amp; roles</h1>
+				<span class="state warn pill">1 password only</span>
+			</div>
+			<p class="verdict">3 people can sign in to Harbour &amp; Pine Studio, and 2 more are invited. Tomasz has no second step when he signs in. Kingsley is the only owner.</p>
+		</div>
+		<div class="title-actions">
+			<a class="btn btn-primary" href="invite.html"><svg class="icon"><use href="#i-plus"/></svg>Invite people</a>
+		</div>
+	</div>
+
+	<div class="stack">
+		<section class="panel" aria-labelledby="attention">
+			<div class="panel-head">
+				<h2 class="panel-title" id="attention">Worth doing</h2>
+				<span class="bubble" style="box-shadow:none">2</span>
+			</div>
+			<article class="issue">
+				<span class="issue-mark"><svg class="icon"><use href="#i-key-round"/></svg></span>
+				<div>
+					<h3>Tomasz signs in with a password only</h3>
+					<p>He can deploy, read secret values and open a terminal in Customer Portal and Corner Bakery. Anyone who learns his password can too. The second step is his to turn on. You can ask, and he is asked each time he signs in.</p>
+				</div>
+				<div class="issue-side">
+					<span class="issue-meta">Since he joined, 20 August</span>
+					<div class="issue-actions">
+						<button class="btn btn-primary">Ask him to turn it on</button>
+						<a class="btn btn-ghost" href="person.html">See Tomasz</a>
+					</div>
+				</div>
+			</article>
+			<article class="issue">
+				<span class="issue-mark"><svg class="icon"><use href="#i-clock"/></svg></span>
+				<div>
+					<h3>An invitation ends tomorrow, and its link was never opened</h3>
+					<p>sam@harbourpine.example was invited by Kingsley last Wednesday. The email arrived. After tomorrow the link stops working and a new one is needed.</p>
+				</div>
+				<div class="issue-side">
+					<span class="issue-meta">Ends Wednesday 11 Nov</span>
+					<div class="issue-actions">
+						<button class="btn">Send again</button>
+						<button class="btn btn-ghost">Cancel it</button>
+					</div>
+				</div>
+			</article>
+		</section>
+
+		<section class="panel" aria-labelledby="people">
+			<div class="panel-head">
+				<h2 class="panel-title" id="people">People</h2>
+				<span class="panel-note">In this workspace only</span>
+			</div>
+			<table class="table">
+				<thead>
+					<tr><th>Person</th><th>Role</th><th>Can reach</th><th>Signs in with</th><th>Last here</th></tr>
+				</thead>
+				<tbody>
+					<tr>
+						<td class="two"><b><a href="account.html">Kingsley</a> <span class="muted" style="font-weight:400">· you</span></b><span>kingsley@harbourpine.example</span></td>
+						<td class="two"><b>Owner</b><span>The only one</span></td>
+						<td>Every project, and the servers</td>
+						<td class="two"><b><span class="state ok">Password and a code</span></b><span>Or a passkey</span></td>
+						<td class="muted num">Now</td>
+					</tr>
+					<tr>
+						<td class="two"><b><a href="#">Adaeze Nwosu</a></b><span>adaeze@harbourpine.example</span></td>
+						<td><button class="btn btn-sm" title="Change Adaeze's role">Admin<svg class="icon"><use href="#i-chevron-down"/></svg></button></td>
+						<td>Every project, and the servers</td>
+						<td class="two"><b><span class="state ok">Password and a code</span></b><span>From her phone</span></td>
+						<td class="muted num">21:50</td>
+					</tr>
+					<tr>
+						<td class="two"><b><a href="person.html">Tomasz Wiśniewski</a></b><span>tomasz@harbourpine.example</span></td>
+						<td><button class="btn btn-sm" title="Change Tomasz's role">Developer<svg class="icon"><use href="#i-chevron-down"/></svg></button></td>
+						<td class="two"><b>2 of 3 projects</b><span>Customer Portal, Corner Bakery</span></td>
+						<td class="two"><b><span class="state warn">Password only</span></b><span>No second step</span></td>
+						<td class="muted num">22:12</td>
+					</tr>
+				</tbody>
+			</table>
+			<div class="key-line">
+				<span>Also acting here: 1 deploy token and 2 AI clients. Each acts for the person who made it, with that person's role and never more.</span>
+			</div>
+		</section>
+
+		<section class="panel" aria-labelledby="invited">
+			<div class="panel-head">
+				<h2 class="panel-title" id="invited">Invited, not in yet</h2>
+				<span class="panel-note">An invitation works once, for 7 days, for the address it was sent to</span>
+			</div>
+			<table class="table">
+				<thead>
+					<tr><th>Invited</th><th>As</th><th>Sent</th><th>Its link</th><th>Ends</th><th></th></tr>
+				</thead>
+				<tbody>
+					<tr>
+						<td class="mono">ifeoma@cornerbakery.example</td>
+						<td class="two"><b>Viewer</b><span>Corner Bakery only</span></td>
+						<td class="two"><b>Monday 9 Nov</b><span>By Adaeze, by email</span></td>
+						<td class="two"><b>Opened</b><span>Monday 17:20, not accepted</span></td>
+						<td class="num">Mon 16 Nov</td>
+						<td class="right"><span style="display:inline-flex;gap:4px"><button class="btn btn-sm">Send again</button><button class="btn btn-sm btn-ghost btn-icon" title="Copy the link, or cancel the invitation"><svg class="icon"><use href="#i-ellipsis"/></svg></button></span></td>
+					</tr>
+					<tr>
+						<td class="mono">sam@harbourpine.example</td>
+						<td class="two"><b>Developer</b><span>Customer Portal</span></td>
+						<td class="two"><b>Wednesday 4 Nov</b><span>By Kingsley, by email</span></td>
+						<td class="two"><b>Never opened</b><span>The email arrived</span></td>
+						<td><span class="state warn">Tomorrow</span></td>
+						<td class="right"><span style="display:inline-flex;gap:4px"><button class="btn btn-sm">Send again</button><button class="btn btn-sm btn-ghost btn-icon" title="Copy the link, or cancel the invitation"><svg class="icon"><use href="#i-ellipsis"/></svg></button></span></td>
+					</tr>
+				</tbody>
+			</table>
+		</section>
+
+		<div class="cols" style="grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:start">
+			<section class="panel" aria-labelledby="roles">
+				<div class="panel-head">
+					<h2 class="panel-title" id="roles">What each role may do</h2>
+					<span class="panel-note">Four roles, the same in every workspace</span>
+				</div>
+				<table class="table" id="roles-table">
+					<thead>
+						<tr><th>Role</th><th>In a sentence</th><th>Secret values</th><th>Logs and terminals</th></tr>
+					</thead>
+					<tbody>
+						<tr>
+							<td class="strong">Owner</td>
+							<td>Everything, including removing servers and deleting the workspace.</td>
+							<td>Reads them</td>
+							<td>Yes</td>
+						</tr>
+						<tr>
+							<td class="strong">Admin</td>
+							<td>Everything except removing owners, removing servers and deleting the workspace.</td>
+							<td>Reads them</td>
+							<td>Yes</td>
+						</tr>
+						<tr>
+							<td class="strong">Developer</td>
+							<td>Deploy and change apps, read logs, use app terminals. No access to people, servers or integrations.</td>
+							<td>Reads them</td>
+							<td>In their projects</td>
+						</tr>
+						<tr>
+							<td class="strong">Viewer</td>
+							<td>See status, charts, uptime and backups. Cannot change anything, and cannot read logs or secret values.</td>
+							<td class="muted">Never</td>
+							<td class="muted">No</td>
+						</tr>
+					</tbody>
+				</table>
+				<div class="key-line">
+					<span>A developer or a viewer sees only the projects they are given. Each time a secret value is looked at, it is recorded in Activity with the person's name.</span>
+				</div>
+			</section>
+
+			<div class="stack">
+				<section class="panel" aria-labelledby="rules">
+					<div class="panel-head">
+						<h2 class="panel-title" id="rules">Always true here</h2>
+					</div>
+					<div class="fields">
+						<div class="found">
+							<ul>
+								<li><svg class="icon"><use href="#i-lock"/></svg><span><b>A workspace needs at least one owner.</b> Kingsley is the only one, so he cannot leave or take another role until someone else is an owner.</span></li>
+								<li><svg class="icon"><use href="#i-lock"/></svg><span><b>Only owners can grant or remove the owner role.</b> An owner is made from a member, never invited.</span></li>
+								<li><svg class="icon"><use href="#i-lock"/></svg><span><b>Nobody gives more than they have.</b> An admin cannot make an owner, and a developer cannot invite.</span></li>
+							</ul>
+						</div>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="left">
+					<div class="panel-head">
+						<h2 class="panel-title" id="left">No longer here</h2>
+					</div>
+					<div class="rows divided loose">
+						<div class="row">
+							<div class="row-main"><b>Chidi</b><span>A developer until 2 October. Their 86 entries stay in Activity.</span></div>
+							<a class="btn btn-sm btn-ghost" href="activity.html">See them</a>
+						</div>
+					</div>
+				</section>
+			</div>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'settings',
+	thing: 'settings',
+	section: 'members',
+	plainPath: true,
+	crumbs: ['Settings', 'Members & roles'],
+}
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>

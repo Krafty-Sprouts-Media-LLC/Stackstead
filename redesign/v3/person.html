@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tomasz Wiśniewski · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page: what he can do in a project may wrap. */
+#reach td:nth-child(3) { white-space: normal; }
+</style>
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" style="font-size:14px;font-weight:650">TW</span>
+		<div>
+			<div class="title-line">
+				<h1>Tomasz Wiśniewski</h1>
+				<span class="state warn pill">Password only</span>
+			</div>
+			<p class="verdict">A developer here since 20 August, in Customer Portal and Corner Bakery. He signs in with a password and no second step, from Kraków. A tunnel to orders-db is open from his computer now, reading only.</p>
+		</div>
+		<div class="title-actions">
+			<button class="btn">Ask him to add a second step</button>
+		</div>
+	</div>
+
+	<div class="stack">
+		<div class="staged" role="status" data-when="changed">
+			<svg class="icon"><use href="#i-git-compare-arrows"/></svg>
+			<div class="staged-text"><b>Corner Bakery is being taken from Tomasz. Not saved yet.</b> <span>He keeps Customer Portal. What ends and what stays is listed below.</span></div>
+			<button class="btn btn-sm btn-ghost">Discard</button>
+			<button class="btn btn-sm btn-primary">Save</button>
+		</div>
+
+		<div class="cols" style="grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:start">
+			<div class="stack">
+				<section class="panel" aria-labelledby="reach-t">
+					<div class="panel-head">
+						<h2 class="panel-title" id="reach-t">What he can reach</h2>
+						<div class="panel-tools"><button class="btn btn-sm" title="Change his role">Developer<svg class="icon"><use href="#i-chevron-down"/></svg></button></div>
+					</div>
+					<table class="table" id="reach">
+						<thead>
+							<tr><th>Project</th><th>As</th><th>There he can</th><th>Last there</th><th></th></tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td class="strong"><a href="project-settings.html">Customer Portal</a></td>
+								<td>Developer</td>
+								<td>Deploy and change apps, read logs and secret values, open terminals</td>
+								<td class="muted num">22:12</td>
+								<td class="acts"><button class="btn" title="Take Customer Portal away"><svg class="icon"><use href="#i-x"/></svg></button></td>
+							</tr>
+							<tr>
+								<td class="strong">Corner Bakery <span class="mark" data-when="changed">Being taken away</span></td>
+								<td>Developer</td>
+								<td>The same</td>
+								<td class="muted num">Yesterday</td>
+								<td class="acts"><button class="btn" title="Take Corner Bakery away"><svg class="icon"><use href="#i-x"/></svg></button></td>
+							</tr>
+							<tr>
+								<td class="muted">Internal tools</td>
+								<td class="muted">Not given</td>
+								<td class="muted">He does not see that it exists</td>
+								<td></td>
+								<td class="acts"><button class="btn" title="Give him Internal tools"><svg class="icon"><use href="#i-plus"/></svg></button></td>
+							</tr>
+						</tbody>
+					</table>
+					<div class="key-line">
+						<span>For no developer, anywhere: people, servers and integrations.</span>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="save" data-when="changed">
+					<div class="panel-head">
+						<h2 class="panel-title" id="save">What changes when you save</h2>
+						<span class="panel-note">It holds from his next click</span>
+					</div>
+					<ul class="outcome">
+						<li class="goes"><svg class="icon"><use href="#i-circle-x"/></svg><span><b>Ends at once:</b> he no longer sees Corner Bakery, its logs, its variables or its backups. A terminal or a tunnel of his into it would be closed, with a line saying why. None is open.</span></li>
+						<li class="stays"><svg class="icon"><use href="#i-clock"/></svg><span><b>Stays until Thursday 09:00:</b> his hold on Corner Bakery's deploys, "The client is running a sale." You or Adaeze can end it sooner.</span></li>
+						<li class="stays"><svg class="icon"><use href="#i-list-checks"/></svg><span><b>Stays for good:</b> what he did there, in Activity under his name.</span></li>
+						<li class="hurts"><svg class="icon"><use href="#i-triangle-alert"/></svg><span><b>Not Stackstead's to end:</b> he can still push to the bakery's repository on GitHub, and a push to main deploys as before. Take his access there too if that is not wanted.</span></li>
+					</ul>
+				</section>
+
+				<section class="panel" aria-labelledby="signin">
+					<div class="panel-head">
+						<h2 class="panel-title" id="signin">How he signs in</h2>
+						<span class="panel-note">His to change, not yours</span>
+					</div>
+					<dl class="kv">
+						<div><dt>Password</dt><dd>Chosen by him on 20 August, not changed since</dd></div>
+						<div><dt>Second step</dt><dd><span class="state warn">None</span></dd></div>
+						<div><dt>Passkeys</dt><dd>None</dd></div>
+						<div><dt>Usually from</dt><dd>Kraków</dd></div>
+						<div><dt>Asked to add a second step</dt><dd>By you on 2 November, and each time he signs in</dd></div>
+					</dl>
+					<div class="key-line">
+						<span>If he is locked out, an instance admin sends him a link to choose a new password. Nobody can see or set his password for him.</span>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="lately">
+					<div class="panel-head">
+						<h2 class="panel-title" id="lately">Lately</h2>
+					</div>
+					<div class="rows divided loose">
+						<div class="row">
+							<div class="row-main"><b>Pushed "Add a dark mode toggle" to portal-web</b><span>Its deploy waits behind booking-api's build</span></div>
+							<span class="muted num">22:40</span>
+						</div>
+						<div class="row">
+							<div class="row-main"><b>Opened a tunnel to orders-db</b><span>Reading only. Still open.</span></div>
+							<span class="muted num">22:12</span>
+						</div>
+						<div class="row">
+							<div class="row-main"><b>Looked at SMTP_PASSWORD on portal-web</b><span>A secret that was shown</span></div>
+							<span class="muted num">18:40</span>
+						</div>
+						<div class="row">
+							<div class="row-main"><b>Deployed portal-web: Fix login button on Safari</b><span>By a push to main</span></div>
+							<span class="muted num">08:15</span>
+						</div>
+						<div class="row">
+							<div class="row-main"><b>Took the alert about hp-backups being full</b><span>"Asked Backblaze for more room."</span></div>
+							<span class="muted num">Mon 16:40</span>
+						</div>
+					</div>
+					<a class="panel-foot" href="activity.html">Everything he did, in Activity<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</section>
+			</div>
+
+			<div class="stack">
+				<section class="panel" aria-labelledby="devices">
+					<div class="panel-head">
+						<h2 class="panel-title" id="devices">Signed in now</h2>
+						<span class="panel-note">1 device</span>
+					</div>
+					<div class="rows divided loose">
+						<div class="row">
+							<div class="row-main"><b>Firefox on Linux</b><span>Kraków, as usual. Signed in today at 08:02, last active 22:12.</span></div>
+						</div>
+					</div>
+					<div class="key-line">
+						<span>A sign-in ends by itself after 14 days. He can end one sooner from his own account.</span>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="acting">
+					<div class="panel-head">
+						<h2 class="panel-title" id="acting">Acting as him</h2>
+						<button class="hint" title="A token or an AI client can do what the person who made it can do, never more. Each thing it does is recorded with both names."><svg class="icon"><use href="#i-info"/></svg></button>
+					</div>
+					<div class="rows divided loose">
+						<div class="row">
+							<svg class="icon"><use href="#i-key-round"/></svg>
+							<div class="row-main"><b>The token "tomasz-cli"</b><span>Made 21 August. Last used today at 21:02.</span></div>
+						</div>
+						<div class="row">
+							<svg class="icon"><use href="#i-sparkles"/></svg>
+							<div class="row-main"><b>Cursor, an AI client</b><span>Connected 2 November. Last used yesterday.</span></div>
+						</div>
+					</div>
+					<div class="fields" style="border-top:1px solid var(--line)">
+						<div class="found">
+							<div class="found-head">Not through Stackstead</div>
+							<ul>
+								<li class="warn"><svg class="icon"><use href="#i-triangle-alert"/></svg><span>A key of his is on <b>edge-01</b>, and its firewall lets his address in for SSH. Changing his role here does not touch either. <a href="server-security.html">edge-01's security</a></span></li>
+							</ul>
+						</div>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="remove">
+					<div class="panel-head">
+						<h2 class="panel-title" id="remove">Remove from the workspace</h2>
+						<span class="panel-note">For an owner or an admin</span>
+					</div>
+					<ul class="outcome">
+						<li class="goes"><svg class="icon"><use href="#i-circle-x"/></svg><span><b>Ends at once:</b> his access, the device he is signed in on, his tunnel to orders-db, his token and his AI client.</span></li>
+						<li class="stays"><svg class="icon"><use href="#i-circle-check"/></svg><span><b>Stays:</b> his account on this installation. The preview pr-142, and the deploy waiting from his push at 22:40. Everything he did, in Activity under his name.</span></li>
+						<li class="stays"><svg class="icon"><use href="#i-clock"/></svg><span><b>Stays until Thursday 09:00:</b> his hold on Corner Bakery's deploys.</span></li>
+						<li class="hurts"><svg class="icon"><use href="#i-triangle-alert"/></svg><span><b>Yours to undo elsewhere:</b> his key on edge-01, the firewall rule for 203.0.113.40, and his access to the repositories on GitHub.</span></li>
+					</ul>
+					<div class="acts" style="border-top:1px solid var(--line)">
+						<div class="act">
+							<b>Remove Tomasz</b>
+							<p>It asks you to type his email. He can be invited again later.</p>
+							<button class="btn btn-danger"><svg class="icon"><use href="#i-trash-2"/></svg>Remove</button>
+						</div>
+					</div>
+				</section>
+			</div>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere. <a href="person.html">As it is</a> · <a href="?change=on">With a project being taken away</a></p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'settings',
+	thing: 'settings',
+	section: 'members',
+	plainPath: true,
+	crumbs: ['Settings', 'Members & roles', 'Tomasz Wiśniewski'],
+}
+// The demo's two states: as it is, or with one project being taken away and not saved yet.
+const changed = new URLSearchParams(location.search).get('change') === 'on'
+document.querySelectorAll('[data-when]').forEach((el) => {
+	if ((el.dataset.when === 'changed') !== changed) el.remove()
+})
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>
