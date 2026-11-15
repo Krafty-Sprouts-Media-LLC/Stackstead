@@ -1934,6 +1934,77 @@ Decisions made while drawing, for the owner to overrule: going back is possible 
 
 Drawn but not built yet. Built today: the dashboard's address and HTTPS with older addresses redirecting; helpers updating themselves in stages and going back when they do not start; invitations only; sign-ins of 14 days and passwords of 12 characters. Not built: updating the control server from a screen, its backup inside the update and going back; measuring how long an update kept it away; the version list and how updates are taken; the retention page and any setting on it; the health checks page; the count and its page; narrowing who can reach the dashboard; moving the address with the list of what it touches; the workspace's time zone and defaults.
 
+## What the references do for getting in and the first run
+
+Compared on 2026-11-15, before anything was proposed or drawn. This is installing Stackstead, making the first account, what the first visit looks like, and then signing in every day: the password, the second step, a forgotten password, a session that ended, and joining from an invitation. Your own account and its devices are drawn already, and so is inviting. I read Dokploy's, Coolify's and ServerOS's code and documents. Two studies read every other reference, ServerAvatar included; 300 of their quoted lines were found in the code by a check, the rest sit in documents the check does not read, and each quote below was checked by hand.
+
+### Installing, and the first account
+
+| Reference | Before it changes anything | While it works, and at the end | Who becomes the administrator, and how strangers are kept out |
+|---|---|---|---|
+| Dokploy | Not read | Not read | A page to "Setup the server"; the first to register |
+| Coolify | Not read | Not read | **A window of time**: "This first account becomes the root user." It can be made only in the first minutes after Coolify starts; when it has closed, a command on the server opens it again |
+| ServerOS | The installer checks the server; "Anything in red has to be fixed first; the rest is advice." | A set-up code on the first page: "Only someone who can get into this server has it." "Finishing makes your account and workspace, and closes this installer for good." | The person with the code |
+| Zeabur | **A plan first**: "The installer doesn't change the server until you click “Install.”" Checks, and warnings that do not block | **The time, before it starts**: "about 10 to 20 minutes"; "Closing the page doesn't interrupt installation." | **A link that works once**: "Whoever opens it first gets full control of the cluster"; "The link can be used once and expires after 24 hours." |
+| HivePaaS | The settings shown back, masked, then "Install HivePaaS with these settings?" | Numbered steps; on failure "Fix what the output above says, then run it again: it picks up where it stopped." At the end, the address and how to sign in | Asked in the installer, so nobody can claim it from outside |
+| ServerAvatar | **A dry run** that lists what it would do, then "Run again without --dry-run to install." | On failure, "Nothing on this server was changed." when that is true, and "What to do:" | The first to register. It says so loudly, at the end and at every sign-in on the server: "Until you do, anyone who reaches this address can" "claim the administrator account." |
+| ZaneOps | "This script will:" with what it will do, and a yes | Steps marked done; the address at the end | The first visitor makes the first user |
+| temps | A checksum checked | In the terminal: "IMPORTANT: Save this password now!"; "This is the only time it will be displayed." | Made in the terminal |
+| Dokku, Kamal | Dokku counts down before it removes files | The time it took, at the end; Dokku lists the "Slowest steps" | No panel |
+| CapRover | Checks the server | "Please wait at least 60 seconds before trying to access CapRover." | **A fixed default password** |
+| Stackstead today | **Built**: the installer adds swap only when the disk has room and says why; checks downloads | **Built**: "Your control server is ready." and "Open this link to create your account (it works once):"; when the certificate is not yet issued it says why and keeps trying | **Built**: a set-up link that works once ("You are the first person here. Create the admin account and your first workspace."), printed again by a command on the server |
+
+### The first visit
+
+| Reference | A guide after the first account | Empty pages | A first deploy |
+|---|---|---|---|
+| Coolify | "Welcome to Coolify" / "Connect your first server and start deploying in minutes."; this machine, a server you manage, or a cloud provider; "Skip setup" | Not read | Through the guide |
+| ServerOS | **"Get set up", five steps that tick themselves**, with "Skip for now" and a way to resume; a welcome that asks what you run and how many servers | Three different empty states for one list (no server, looking, nothing found) | From the library |
+| HivePaaS | **A "Get started" card that follows real state**: "Secure the dashboard", "Get the certificate", and why the order: "GitHub sends its webhooks only to a site with a valid certificate: secure the dashboard first." | Not read | Not read |
+| ServerAvatar | "Set up your server", with "{done} of {total} recommended installed" and a banner to finish later | "Let's get your first website online"; "Trends appear once a few samples have been collected." | "From idea to a running application", three steps |
+| temps | Nine steps that skip what is already done; the place is kept in the browser only | "Get started by setting up a Git provider like GitHub or GitLab" | From the terminal, or a sample |
+| Zeabur | "Missing setup" on Home, counted from the cluster: "Without one, Running only means the container started." | "Add one if the app must keep files, such as uploads or a database's data." | "You don't need a Git repository. It takes about five minutes." |
+| devpush, CapRover | None | devpush: "No deployments yet." | **A sample app**: devpush points to one in its repository; CapRover ships several to upload |
+| Stackstead today | Not built | Empty states on each page | Not built |
+
+### Signing in every day
+
+| Reference | A wrong password, too many tries | The second step | A forgotten password | A session that ended |
+|---|---|---|---|---|
+| Dokploy | One line; "Your email is not verified. We've sent a new verification link to your email." | Code or backup code: "Lost access to your authenticator app?" | "To reset your password, please contact your administrator." | Not read |
+| Coolify | Not read | Code, or "Use a recovery code"; "Not your account?" | "Transactional email is not configured" said on the page | Not read |
+| ServerOS | "That doesn’t look like an email address." | Code or recovery code | A link by email | Not read |
+| temps | "Invalid email or password." for every cause; "Too many incorrect verification codes. Try again in {} seconds." | **One field takes a code or a recovery code** | "If an account exists" ... "The link expires in 1 hour."; **with no mail**: "Password reset unavailable" | Back to where you were, on the same site only |
+| Openship | "Invalid email or password."; "Could not reach the server. Is the API running?" | A switch to a recovery code: "Each code works once."; "This sign-in attempt expired. Sign in again to start a new one." | A 6-digit code instead of a link, so you never leave the tab | Not read |
+| HivePaaS | Not found | "Trust this device" | A link | Not read |
+| ServerAvatar | "Too many sign-in attempts. Wait a minute, then try again." | None | Made by an admin | **"Your session has expired. Sign in again to pick up where you left off."** |
+| Zeabur | Passkeys only | Passkeys | "Reset after a lost device", by an admin | **"Nothing is read or changed until you sign in again."**; "A session ends after 12 hours, or after an hour without use." |
+| HivePaaS's sign-in by a provider | The page picks safe words from a code: "No user has the email address you signed in with. Ask an administrator to add you, or sign in another way." | | | |
+| Stackstead today | **Built**: sign in; "Forgot your password? An instance admin can give you a password link" | **Built**: "Lost your phone? An instance admin can reset two-step sign-in for you from Settings, People." | **Built**: "Password links work once, within one hour. Ask an instance admin for a new one."; a new password signs every other place out | Not built |
+
+What this shows:
+
+- **Three ways keep a stranger from taking the first account:** asking in the installer (HivePaaS, temps), a link that works once (Zeabur, and Stackstead, built), and a window of minutes (Coolify). Four leave it to the first visitor, and one uses a fixed password. ServerAvatar alone says the danger out loud.
+- **Only Zeabur says how long the install takes before it starts.** Two have a run that changes nothing (Zeabur, ServerAvatar). The others tell you at the end, or not at all.
+- **A guide that ticks itself from real state exists in four** (ServerOS, HivePaaS, ServerAvatar, Zeabur), and all of them stop at the setup: nobody ticks a first deploy, a first backup or a restore test. temps keeps its place in the browser, so another device starts again.
+- **A sample to deploy before your own code** is in documents or files to upload (devpush, CapRover, Zeabur). Nobody offers it from the panel.
+- **A wrong password is one vague line everywhere,** which is right before the password is known. Nobody says the real reason (paused, no workspace) after the right password, and nobody says how many tries are left.
+- **A session that ended is said kindly in two** (ServerAvatar, Zeabur). Two carry you back to the page you were on. Nobody keeps what you were typing.
+- **Without mail, a forgotten password goes to an admin** in most. Stackstead already says who to ask.
+
+What each reference adds:
+
+- **Zeabur:** the time before it starts; a plan that changes nothing; a link that works once for the first account; a session that ended said as a fact with its effect.
+- **Coolify:** a window of minutes for the first account, and the command to open it again.
+- **ServerOS:** a set-up code only someone on the server has; an installer that closes for good; a guide that ticks itself.
+- **HivePaaS:** settings shown back before the install; a run that picks up where it stopped; a guide whose order says why; safe words for a provider's refusal.
+- **ServerAvatar:** a dry run; "Nothing on this server was changed."; warning loudly about an unclaimed panel; "pick up where you left off".
+- **temps:** one field for a code or a recovery code; a forgotten password with no mail said plainly; going back only to a page on the same site.
+- **Openship:** a reset code that keeps you in the tab; "Each code works once." **devpush and CapRover:** a sample app. **Dokku:** the slowest steps named at the end.
+- **Left out on purpose:** open sign-up for the first visitor; a fixed first password; a sign-up page for strangers; a product tour; a "what's new" window (the Updates page holds it); signing in by a code sent by email; seeing the panel as someone else.
+
+Five things in the proposal add to the design, so they are the owner's call: the installer says how long it will take before it changes anything, and can run once without changing anything; the first visit has a guide on Home that ticks itself from real data, through a first deploy, a first backup and a restore test, and someone else invited, the same on any device; a sample app can be deployed from the guide in one click, to see a deploy before your own code; after the right password, a sign-in that cannot go on says why (paused, no workspace, two-step required), and before it, how many tries remain before a short pause; and a sign-in that ended brings you back to the same page with what you were typing kept.
+
 ## Two references added later: ServerOS and ServerAvatar OSS
 
 The owner added two folders to `.references/` on 2026-11-14, after twenty-two pieces had been compared and drawn. This section sets both against every piece, so that nothing drawn and nothing still to draw rests on a comparison that left them out. From the next piece on, both are read with all the others, and ServerOS is one I read in code myself, beside Dokploy and Coolify, because it is the closest to Stackstead in shape.
