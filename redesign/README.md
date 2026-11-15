@@ -2020,7 +2020,7 @@ Drawn but not built yet. Built today: the installer, with swap added only when t
 
 ## What the references do for the assistant: approvals, the AI provider, and AI clients
 
-Compared on 2026-11-15, before anything was proposed or drawn. This is the assistant inside Stackstead, the approvals around what it and outside AI clients want to do, the AI provider it runs on, and AI clients such as Claude Code connecting over MCP. API tokens are drawn already. I read Dokploy's, Coolify's and ServerOS's code. Two studies read every other reference, ServerAvatar included; 210 of their quoted lines were found in the code by a check, and each quote below was checked by hand.
+Compared on 2026-11-15, before anything was proposed or drawn. This is the assistant inside Stackstead, the approvals around what it and outside AI clients want to do, the AI provider it runs on, and AI clients such as Claude Code connecting over MCP. API tokens are drawn already. I read Dokploy's, Coolify's and ServerOS's code. Two studies read every other reference, ServerAvatar included; 193 of their 207 quoted lines were found in the code by a check (the rest are the helpers own summary phrases and a few lines split in the code), and each quote below was checked by hand.
 
 ### The assistant inside the panel, and what it may do
 
