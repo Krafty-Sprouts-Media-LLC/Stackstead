@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What the assistant may do · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page: examples may wrap. */
+#tiers td:nth-child(2) { white-space: normal; }
+</style>
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" title="What the assistant may do"><svg class="icon"><use href="#i-sliders-horizontal"/></svg></span>
+		<div>
+			<div class="title-line">
+				<h1>What the assistant may do</h1>
+				<span class="state ok pill">Fix safe things, ask for the rest</span>
+			</div>
+			<p class="verdict">The assistant runs on your Anthropic account, with claude-opus-5-5. It may do safe things alone and tell you; everything else waits for a yes, and some things it never does. It has cost $11.80 of the $40 a month you allowed.</p>
+		</div>
+	</div>
+
+	<div class="stack">
+		<div class="cols" style="grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:start">
+			<div class="stack">
+				<section class="panel" aria-labelledby="mode">
+					<div class="panel-head">
+						<h2 class="panel-title" id="mode">How much it does alone</h2>
+						<span class="panel-note">For the assistant and for every AI client</span>
+					</div>
+					<div class="choices compact" id="modes" role="radiogroup" aria-label="How much it does alone">
+						<button class="choice" role="radio" aria-checked="false">
+							<span class="choice-text"><b>Always ask first</b><span>It explains and proposes; nothing runs without a yes.</span></span>
+							<span class="radio"></span>
+						</button>
+						<button class="choice" role="radio" aria-checked="true">
+							<span class="choice-text"><b>Fix safe things, ask for the rest</b><span>Recommended. Safe fixes are done and reported in Approvals and Activity.</span></span>
+							<span class="radio"></span>
+						</button>
+						<button class="choice" role="radio" aria-checked="false">
+							<span class="choice-text"><b>Fix what it can, report after</b><span>For experienced teams. Production data still needs two people, and some things are never done.</span></span>
+							<span class="radio"></span>
+						</button>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="tiers-t">
+					<div class="panel-head">
+						<h2 class="panel-title" id="tiers-t">In this mode</h2>
+					</div>
+					<table class="table" id="tiers">
+						<thead>
+							<tr><th>Kind</th><th>For example</th><th>Who says yes</th></tr>
+						</thead>
+						<tbody>
+							<tr><td class="strong">Safe</td><td>Read anything you may read; restart something stuck; retry a backup; renew a certificate</td><td>Nobody. Done, then told</td></tr>
+							<tr><td class="strong">Small</td><td>Clear build cache or unused images</td><td>An owner or admin</td></tr>
+							<tr><td class="strong">A change</td><td>Change limits or parts; deploy; go back to a version</td><td>Anyone allowed to make it</td></tr>
+							<tr><td class="strong">Production data</td><td>Database changes; a restore over live data; a domain</td><td>Two people, not the asker</td></tr>
+							<tr><td class="strong">Never</td><td>Delete anything; spend money; add or remove servers</td><td><span class="state idle">Refused</span></td></tr>
+						</tbody>
+					</table>
+					<div class="key-line">
+						<span>Every change it proposes is tried first without changing anything, and says how to undo it.</span>
+					</div>
+				</section>
+			</div>
+
+			<div class="stack">
+				<section class="panel" aria-labelledby="provider">
+					<div class="panel-head">
+						<h2 class="panel-title" id="provider">The AI provider</h2>
+						<span class="state ok">Working</span>
+					</div>
+					<dl class="kv">
+						<div><dt>Provider</dt><dd>Anthropic</dd></div>
+						<div><dt>Key</dt><dd>Ends …4Fq, by Kingsley</dd></div>
+						<div><dt>Model</dt><dd>claude-opus-5-5</dd></div>
+						<div><dt>For "Explain"</dt><dd>claude-haiku-5-5, cheaper</dd></div>
+					</dl>
+					<div class="key-line">
+						<span>Billed by Anthropic, to your key. Stackstead never sees a bill.</span>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="cap">
+					<div class="panel-head">
+						<h2 class="panel-title" id="cap">Spending</h2>
+					</div>
+					<div class="fields">
+						<span class="use-bar"><i style="width:29.5%"></i></span>
+						<p class="muted" style="margin:0">$11.80 of $40 this month. At $40 it pauses until 1 December and tells owners and admins. Its biggest: "Automations keeps stopping", $0.31.</p>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="sees">
+					<div class="panel-head">
+						<h2 class="panel-title" id="sees">What it may see</h2>
+					</div>
+					<ul class="outcome">
+						<li class="stays"><svg class="icon"><use href="#i-eye"/></svg><span><b>Sees:</b> numbers, logs, settings and deploy history, as far as the person asking may.</span></li>
+						<li class="stays"><svg class="icon"><use href="#i-eye"/></svg><span><b>Only when you ask for a query:</b> database rows, reading only.</span></li>
+						<li class="goes"><svg class="icon"><use href="#i-eye-off"/></svg><span><b>Never sent to Anthropic:</b> secret values, passwords, keys and tokens, the recovery key, and what is inside a backup. They are hidden before anything leaves.</span></li>
+					</ul>
+				</section>
+			</div>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'assistant',
+	thing: 'assistant',
+	section: 'settings',
+	plainPath: true,
+	crumbs: ['Approvals & AI', 'What it may do'],
+}
+document.getElementById('modes').addEventListener('click', (e) => {
+	const pick = e.target.closest('.choice')
+	if (!pick) return
+	for (const c of document.querySelectorAll('#modes .choice')) c.setAttribute('aria-checked', String(c === pick))
+})
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>

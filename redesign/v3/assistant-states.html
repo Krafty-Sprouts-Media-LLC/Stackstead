@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The assistant, when something is unusual · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page's own layout: three lists side by side. */
+.sheet {
+	max-width: 1360px;
+	margin: 0 auto;
+	padding: 28px 32px 56px;
+}
+.sheet-head {
+	display: flex;
+	align-items: flex-end;
+	gap: 16px;
+	margin-bottom: 28px;
+}
+.sheet-head p {
+	max-width: 78ch;
+	margin-top: 4px;
+	color: var(--ink-2);
+}
+.flow {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 28px;
+	align-items: start;
+}
+.specimen > h2 {
+	font-size: 14px;
+	font-weight: 600;
+}
+.specimen > p {
+	min-height: 114px;
+	margin: 3px 0 12px;
+	color: var(--ink-2);
+	font-size: 13px;
+}
+.specimen .checks {
+	background: var(--surface);
+}
+.specimen .check {
+	flex-direction: column;
+	gap: 3px;
+	padding: 12px 14px;
+}
+.specimen .check .state {
+	width: auto;
+	font-weight: 600;
+}
+.specimen .check p {
+	font-size: 13.5px;
+}
+.specimen .check .link {
+	margin-top: 3px;
+}
+</style>
+</head>
+<body>
+
+<main class="sheet">
+	<div class="sheet-head">
+		<div>
+			<h1>The assistant, when something is unusual</h1>
+			<p>What the assistant, its approvals and AI clients say when things do not go the plain way. Each says what changed, what did not, and one way forward.</p>
+		</div>
+		<button class="btn" id="theme" style="margin-left:auto">Switch light and dark</button>
+	</div>
+
+
+	<div class="flow">
+		<section class="specimen">
+			<h2>A proposal and its approval</h2>
+			<p>temps: "Approve &amp; run" or "Deny", with an optional reason. windmill names the button after the act. ServerOS needs the second step to approve. Nobody tries a change first without changing anything, or sends it to someone else.</p>
+			<div class="checks">
+				<div class="check"><span class="state err">The try failed</span><p>Tried without changing anything: edge-01 would have 0.1 GB left. It is not offered as it is; the assistant proposes 1.3 GB instead.</p></div>
+				<div class="check"><span class="state idle">Waiting for the second person</span><p>Kingsley approved at 22:40. Adaeze has been asked; it runs when she says yes, or ends unanswered at 09:00.</p></div>
+				<div class="check"><span class="state idle">Sent to someone else</span><p>Tomasz sent it to Adaeze: "You know this database better." It waits in her list, and his.</p></div>
+				<div class="check"><span class="state warn">Outdated</span><p>booking-api changed at 22:50, after this was proposed. It is tried again before it can be approved.</p></div>
+				<div class="check"><span class="state err">Declined</span><p>Adaeze declined: "Not during the sale." Nothing changed. The asker was told, with her reason.</p></div>
+				<div class="check"><span class="state ok">Done, and undone</span><p>Approved at 22:41, and undone by Kingsley at 23:10 in one step. booking-api has 1 GB again.</p></div>
+				<div class="check"><span class="state idle">Approval needs your second step</span><p>Approving a change to production asks for your code first.</p></div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>The assistant itself</h2>
+			<p>ServerOS: "Answers can be wrong." temps shows what each chat cost and how to recover from a provider's failure. windmill: "Free Windmill AI used up". Nobody undoes a whole conversation.</p>
+			<div class="checks">
+				<div class="check"><span class="state warn">Not sure</span><p>"I could not tell why. The logs end at 21:58, when edge-01's helper lost contact." It says what it could not read, and asks nothing to change.</p></div>
+				<div class="check"><span class="state ok">Undo all of it</span><p>This conversation changed 2 things. Undo both in one step: booking-api's memory, and automations' restart policy.</p></div>
+				<div class="check"><span class="state warn">One part cannot be undone</span><p>Of 3 changes, a sent alert cannot be taken back. The other 2 are undone; it says which.</p></div>
+				<div class="check"><span class="state err">Anthropic refused the key</span><p>The key ended or was changed at Anthropic. Nothing was read or sent. Replace it in What it may do.</p></div>
+				<div class="check"><span class="state warn">The cap is reached</span><p>$40 this month. The assistant pauses until 1 December. Owners and admins were told; raise the cap to go on now.</p></div>
+				<div class="check"><span class="state idle">Asked for a secret</span><p>It needs SMS_API_KEY to test the change. You type it into Stackstead; Anthropic never sees it.</p></div>
+				<div class="check"><span class="state idle">Never by AI</span><p>"Delete pr-138's database" is something it never does. Do it yourself on the page, where it asks you first.</p></div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>AI clients</h2>
+			<p>Openship asks in the browser and shows "Will be able to" and "Will not be able to". temps and HivePaaS get the yes inside the client's chat. HivePaaS lists recent calls as "Answered" or "Refused". Nobody holds a client's call in the panel.</p>
+			<div class="checks">
+				<div class="check"><span class="state warn">Waiting in the panel</span><p>Cursor asked to change orders-db at 22:36. Tomasz was told it waits in Approvals. Cursor is told to wait, not refused.</p></div>
+				<div class="check"><span class="state idle">Refused</span><p>Claude Code asked to delete pr-138's database. AI clients never delete. It was refused, and Kingsley was told.</p></div>
+				<div class="check"><span class="state idle">Outside its projects</span><p>Cursor asked about Internal tools. Tomasz is not in it, so neither is Cursor.</p></div>
+				<div class="check"><span class="state idle">Paused</span><p>Kingsley paused Claude Code at 09:00. Its calls are refused until it is resumed, with what to do in the reply.</p></div>
+				<div class="check"><span class="state err">Its person left</span><p>Tomasz was removed, so Cursor's access ended with him. It is listed for 30 days, then removed.</p></div>
+				<div class="check"><span class="state warn">Many calls</span><p>Claude Code made 400 calls in 10 minutes, far above its usual. They go on; Kingsley was told, in case it is stuck in a loop.</p></div>
+			</div>
+		</section>
+	</div>
+</main>
+
+<script>window.PAGE = { manual: true }</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script>
+document.getElementById('theme').addEventListener('click', () => {
+	const root = document.documentElement
+	if (root.dataset.theme === 'dark') delete root.dataset.theme
+	else root.dataset.theme = 'dark'
+})
+document.documentElement.dataset.h = document.documentElement.scrollHeight
+</script>
+</body>
+</html>

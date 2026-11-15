@@ -25,7 +25,7 @@
 		{ id: 'logs', label: 'Logs', icon: 'scroll-text', href: 'logs.html' },
 		{ id: 'uptime', label: 'Uptime', icon: 'heart-pulse', href: 'uptime.html' },
 		{ group: 'Assistant' },
-		{ id: 'assistant', label: 'Approvals & AI', icon: 'sparkles', count: '3', tone: 'accent', title: '3 changes wait for your approval' },
+		{ id: 'assistant', label: 'Approvals & AI', icon: 'sparkles', count: '3', tone: 'accent', title: '3 changes wait for your approval', href: 'approvals.html' },
 	]
 
 	// What each kind of thing lists when you open one.
@@ -192,6 +192,20 @@
 				},
 			],
 		},
+		assistant: {
+			name: 'Approvals & AI',
+			tone: 'run',
+			groups: [
+				{
+					items: [
+						['approvals', 'Waiting for you', '3', '', 'approvals.html'],
+						['conversations', 'Conversations', '', '', 'assistant.html'],
+						['settings', 'What it may do', '', '', 'ai-settings.html'],
+						['clients', 'AI clients', '2', '', 'ai-clients.html'],
+					],
+				},
+			],
+		},
 		// Settings: the workspace, what it is connected to, the installation, and you.
 		// Only the people side is drawn so far; the other sections are named and not linked.
 		settings: {
@@ -217,8 +231,8 @@
 						['cloud', 'Cloud providers', '1', '', 'cloud.html'],
 						['mail', 'Mail', '1', '', 'mail.html'],
 						['notifications', 'Notifications', '3', '', 'alert-channels.html'],
-						['ai', 'AI provider'],
-						['mcp', 'MCP'],
+						['ai', 'AI provider', '', '', 'ai-settings.html'],
+						['mcp', 'AI clients', '2', '', 'ai-clients.html'],
 					],
 				},
 				{

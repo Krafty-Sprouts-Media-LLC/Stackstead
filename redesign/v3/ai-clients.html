@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI clients · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page: a client's last calls may wrap. */
+#clients td:nth-child(3) { white-space: normal; }
+#calls td:nth-child(3) { white-space: normal; }
+</style>
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" title="AI clients"><svg class="icon"><use href="#i-plug-zap"/></svg></span>
+		<div>
+			<div class="title-line">
+				<h1>AI clients</h1>
+				<span class="state warn pill">1 call waiting</span>
+			</div>
+			<p class="verdict">Two AI clients work in Harbour &amp; Pine Studio: Claude Code for Kingsley and Cursor for Tomasz. Each acts as its person and never more. A risky call waits in Approvals, not in the client's chat, and its person is told.</p>
+		</div>
+		<div class="title-actions">
+			<button class="btn"><svg class="icon"><use href="#i-copy"/></svg>Copy the address</button>
+		</div>
+	</div>
+
+	<div class="stack">
+		<section class="panel" aria-labelledby="list">
+			<div class="panel-head">
+				<h2 class="panel-title" id="list">Connected</h2>
+				<span class="panel-note">Each connected through the browser by its person</span>
+			</div>
+			<table class="table" id="clients">
+				<thead>
+					<tr><th>Client</th><th>May</th><th>Last calls</th><th>This month</th><th></th></tr>
+				</thead>
+				<tbody>
+					<tr>
+						<td class="two"><b>Claude Code</b><span>For Kingsley, since 12 Oct</span></td>
+						<td class="two"><b>Look, and safe acts</b><span>Every change asks</span></td>
+						<td class="two"><b>18:12 read the open alerts</b><span>Yesterday: deleting pr-138's database, refused</span></td>
+						<td class="two"><b class="num">212 calls</b><span>$0 here; Claude Code uses its own AI</span></td>
+						<td class="acts"><button class="btn" title="Change what it may do, pause it, or disconnect it"><svg class="icon"><use href="#i-ellipsis"/></svg></button></td>
+					</tr>
+					<tr>
+						<td class="two"><b>Cursor</b><span>For Tomasz, since 2 Nov</span></td>
+						<td class="two"><b>Look, and ask</b><span>Customer Portal and Corner Bakery</span></td>
+						<td class="two"><b><span class="state warn">22:36 database changes on orders-db, waiting</span></b><span>Yesterday 11:40 read portal-web's variable names</span></td>
+						<td class="two"><b class="num">96 calls</b><span>$0 here; Cursor uses its own AI</span></td>
+						<td class="acts"><button class="btn" title="Change what it may do, pause it, or disconnect it"><svg class="icon"><use href="#i-ellipsis"/></svg></button></td>
+					</tr>
+				</tbody>
+			</table>
+			<div class="key-line">
+				<span>Clients connect at panel.harbourpine.example/mcp. A client can be paused without disconnecting it.</span>
+			</div>
+		</section>
+
+		<div class="cols" style="grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:start">
+			<section class="panel" aria-labelledby="calls-t">
+				<div class="panel-head">
+					<h2 class="panel-title" id="calls-t">Recent calls</h2>
+					<span class="panel-note">What was asked, with secret values hidden</span>
+				</div>
+				<table class="table" id="calls">
+					<thead>
+						<tr><th>When</th><th>Client</th><th>Asked</th><th>Result</th></tr>
+					</thead>
+					<tbody>
+						<tr><td class="num">22:36</td><td>Cursor, Tomasz</td><td>Run 2 database changes on orders-db</td><td><span class="state warn">Waiting</span></td></tr>
+						<tr><td class="num">22:35</td><td>Cursor, Tomasz</td><td>Read booking-api's build, step 3</td><td><span class="state ok">Answered</span></td></tr>
+						<tr><td class="num">18:12</td><td>Claude Code, Kingsley</td><td>Read the open alerts</td><td><span class="state ok">Answered</span></td></tr>
+						<tr><td class="muted num">Yesterday</td><td>Claude Code, Kingsley</td><td>Delete pr-138's database</td><td><span class="state idle">Refused</span></td></tr>
+					</tbody>
+				</table>
+				<a class="panel-foot" href="activity.html">Every call, in Activity<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+			</section>
+
+			<section class="panel" aria-labelledby="connect">
+				<div class="panel-head">
+					<h2 class="panel-title" id="connect">Connecting one</h2>
+				</div>
+				<div class="story">
+					<div class="story-step"><h3>Add the address to the client</h3><p>It opens Stackstead in the browser. No key to copy.</p></div>
+					<div class="story-step"><h3>Choose what it may do</h3><p>Look only; look and safe acts; or look and ask for every change. Never more than you, and only the projects you pick.</p></div>
+					<div class="story-step"><h3>Read what it will and will not be able to do</h3><p>Even looking can show what you can see, so it is said before you agree.</p></div>
+				</div>
+			</section>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'assistant',
+	thing: 'assistant',
+	section: 'clients',
+	plainPath: true,
+	crumbs: ['Approvals & AI', 'AI clients'],
+}
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>
