@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cloud providers · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" title="Cloud providers"><svg class="icon"><use href="#i-server"/></svg></span>
+		<div>
+			<div class="title-line">
+				<h1>Cloud providers</h1>
+				<span class="state ok pill">Working</span>
+			</div>
+			<p class="verdict">Stackstead can make servers in your Hetzner Cloud account, project harbour-pine. It made one, build-01, on 28 October. Hetzner bills you for it directly; Stackstead never does.</p>
+		</div>
+		<div class="title-actions">
+			<a class="btn btn-primary" href="add-server.html"><svg class="icon"><use href="#i-plus"/></svg>Make a server at Hetzner</a>
+		</div>
+	</div>
+
+	<div class="stack">
+		<section class="panel" aria-labelledby="servers">
+			<div class="panel-head">
+				<h2 class="panel-title" id="servers">Servers in harbour-pine</h2>
+				<span class="panel-note">As Hetzner listed them at 22:30, prices with tax</span>
+			</div>
+			<table class="table">
+				<thead>
+					<tr><th>Server</th><th>Size and place</th><th>A month</th><th>How it came</th><th>Stackstead may</th></tr>
+				</thead>
+				<tbody>
+					<tr>
+						<td class="two"><b><a href="servers.html">build-01</a></b><span>Builds</span></td>
+						<td class="two"><b>3 CPU, 4 GB, 80 GB</b><span>Nuremberg</span></td>
+						<td class="num">€8.97</td>
+						<td class="two"><b>Made here</b><span>By Kingsley, 28 Oct</span></td>
+						<td>See its price, resize it, delete it after asking</td>
+					</tr>
+					<tr>
+						<td class="two"><b><a href="servers.html">main-01</a></b><span>Apps</span></td>
+						<td class="two"><b>8 CPU, 16 GB</b><span>Falkenstein</span></td>
+						<td class="num">€30.49</td>
+						<td class="two"><b>Joined by command</b><span>Made by you at Hetzner</span></td>
+						<td>See its price. Nothing else</td>
+					</tr>
+					<tr>
+						<td class="two"><b><a href="server-control.html">control-01</a></b><span>Stackstead itself</span></td>
+						<td class="two"><b>2 CPU, 4 GB</b><span>Helsinki</span></td>
+						<td class="num">€5.49</td>
+						<td class="two"><b>Joined by command</b><span>Made by you at Hetzner</span></td>
+						<td>See its price. Nothing else</td>
+					</tr>
+				</tbody>
+			</table>
+			<div class="key-line">
+				<span>€44.95 a month at Hetzner for these 3. edge-01 is at DigitalOcean, which is not connected, so its price is not known here.</span>
+			</div>
+		</section>
+
+		<div class="cols" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);align-items:start">
+			<div class="stack">
+				<section class="panel" aria-labelledby="does">
+					<div class="panel-head">
+						<h2 class="panel-title" id="does">What the connection is for</h2>
+					</div>
+					<ul class="outcome">
+						<li class="stays"><svg class="icon"><use href="#i-plus"/></svg><span><b>Making a server:</b> the sizes and places Hetzner offers, each with its price a month, then the server is made, joins Stackstead by itself and is checked like any other.</span></li>
+						<li class="stays"><svg class="icon"><use href="#i-eye"/></svg><span><b>Seeing what a server costs</b>, on its page and here.</span></li>
+						<li class="hurts"><svg class="icon"><use href="#i-lock"/></svg><span><b>Never:</b> resizing, rebooting or deleting a server Stackstead did not make. main-01 and control-01 are yours to change at Hetzner.</span></li>
+					</ul>
+				</section>
+
+				<section class="panel" aria-labelledby="perms">
+					<div class="panel-head">
+						<h2 class="panel-title" id="perms">What the token can do</h2>
+						<span class="panel-note">Read back from Hetzner at 22:30</span>
+					</div>
+					<dl class="kv">
+						<div><dt>Project</dt><dd>harbour-pine, and no other</dd></div>
+						<div><dt>Access</dt><dd>Read and write</dd></div>
+						<div><dt>Ends</dt><dd>Never</dd></div>
+					</dl>
+					<div class="key-line">
+						<span>Hetzner gives a token one project, to read or to read and write; it cannot be narrower than that. Making servers needs write, so this is the smallest token that works.</span>
+					</div>
+				</section>
+			</div>
+
+			<div class="stack">
+				<section class="panel" aria-labelledby="conn">
+					<div class="panel-head">
+						<h2 class="panel-title" id="conn">Hetzner Cloud</h2>
+						<span class="state ok">Working</span>
+					</div>
+					<dl class="kv">
+						<div><dt>Token</dt><dd>Ends …k2Q, by Kingsley</dd></div>
+						<div><dt>Connected</dt><dd>28 October</dd></div>
+						<div><dt>Last checked</dt><dd>22:30</dd></div>
+					</dl>
+				</section>
+
+				<section class="panel" aria-labelledby="remove">
+					<div class="panel-head">
+						<h2 class="panel-title" id="remove">Disconnecting Hetzner</h2>
+					</div>
+					<ul class="outcome">
+						<li class="stays"><svg class="icon"><use href="#i-circle-check"/></svg><span><b>Stays:</b> build-01, main-01 and control-01, running, in Stackstead and at Hetzner.</span></li>
+						<li class="hurts"><svg class="icon"><use href="#i-triangle-alert"/></svg><span><b>Still billed:</b> Hetzner goes on billing you for build-01. Disconnecting does not delete it.</span></li>
+						<li class="goes"><svg class="icon"><use href="#i-circle-x"/></svg><span><b>Stops:</b> making servers, prices on server pages, and deleting build-01 from here.</span></li>
+						<li class="hurts"><svg class="icon"><use href="#i-key-round"/></svg><span><b>Yours to end:</b> the token stays valid at Hetzner until you delete it there.</span></li>
+					</ul>
+				</section>
+			</div>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'settings',
+	thing: 'settings',
+	section: 'cloud',
+	plainPath: true,
+	crumbs: ['Settings', 'Cloud providers'],
+}
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>

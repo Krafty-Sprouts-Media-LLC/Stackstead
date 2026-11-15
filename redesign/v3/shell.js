@@ -203,13 +203,23 @@
 					items: [
 						['general', 'General'],
 						['members', 'Members & roles', '3', '', 'members.html'],
-						['tokens', 'API tokens'],
+						['tokens', 'API tokens', '4', '', 'tokens.html'],
 						['usage', 'Usage & costs'],
 					],
 				},
 				{
 					label: 'Integrations',
-					items: [['git', 'Git'], ['registries', 'Registries'], ['dns', 'DNS'], ['cloud', 'Cloud providers'], ['notifications', 'Notifications'], ['ai', 'AI provider'], ['mcp', 'MCP']],
+					items: [
+						['connections', 'All connections', '7', '', 'connections.html'],
+						['git', 'Git', '2', '', 'git.html'],
+						['registries', 'Registries', '3', '', 'registries.html'],
+						['dns', 'DNS', '1', '', 'dns.html'],
+						['cloud', 'Cloud providers', '1', '', 'cloud.html'],
+						['mail', 'Mail', '1', '', 'mail.html'],
+						['notifications', 'Notifications', '3', '', 'alert-channels.html'],
+						['ai', 'AI provider'],
+						['mcp', 'MCP'],
+					],
 				},
 				{
 					label: 'Platform',

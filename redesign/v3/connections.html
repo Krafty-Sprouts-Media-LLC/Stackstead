@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connections · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page: what a connection is for may wrap. */
+#conns td:nth-child(2) { white-space: normal; min-width: 22ch; }
+</style>
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" title="Connections"><svg class="icon"><use href="#i-plug-zap"/></svg></span>
+		<div>
+			<div class="title-line">
+				<h1>Connections</h1>
+				<span class="state warn pill">3 need you</span>
+			</div>
+			<p class="verdict">Stackstead is connected to 7 things outside it. 6 worked when they were checked at 22:30. Docker Hub did not answer, which says nothing about its login. Two keys end soon, and Cloudflare's token can do more than Stackstead needs.</p>
+		</div>
+		<div class="title-actions">
+			<button class="btn btn-primary"><svg class="icon"><use href="#i-plus"/></svg>Connect something</button>
+		</div>
+	</div>
+
+	<div class="stack">
+		<section class="panel" aria-labelledby="attention">
+			<div class="panel-head">
+				<h2 class="panel-title" id="attention">Worth doing</h2>
+				<span class="bubble" style="box-shadow:none">3</span>
+			</div>
+			<article class="issue">
+				<span class="issue-mark"><svg class="icon"><use href="#i-clock"/></svg></span>
+				<div>
+					<h3>The deploy token "ci-deploy" ends on Thursday at 09:00</h3>
+					<p>2 pipelines in harbourpine/booking-api deploy with it. After Thursday they fail until they get a new token. A new one with the same access takes a minute; you put it in GitHub's secrets.</p>
+				</div>
+				<div class="issue-side">
+					<span class="issue-meta">In 2 days · told on 29 Oct and today</span>
+					<div class="issue-actions">
+						<a class="btn btn-primary" href="tokens.html">Make its next one</a>
+					</div>
+				</div>
+			</article>
+			<article class="issue">
+				<span class="issue-mark"><svg class="icon"><use href="#i-clock"/></svg></span>
+				<div>
+					<h3>The ghcr.io login ends on Thursday 19 November</h3>
+					<p>status-page's image is private on ghcr.io. After that day, a deploy of status-page, or a restart on another server, cannot pull it. GitHub lets you extend the token; nothing changes here when you do.</p>
+				</div>
+				<div class="issue-side">
+					<span class="issue-meta">In 9 days</span>
+					<div class="issue-actions">
+						<a class="btn" href="registries.html">See the login</a>
+					</div>
+				</div>
+			</article>
+			<article class="issue">
+				<span class="issue-mark"><svg class="icon"><use href="#i-key-round"/></svg></span>
+				<div>
+					<h3>Cloudflare's token can change records Stackstead never uses</h3>
+					<p>It reaches all 3 zones in the account, cornerbakery.example too, and can edit Cloudflare Tunnels. Stackstead needs 2 zones and no tunnels. If the token leaked, all of that would be open.</p>
+				</div>
+				<div class="issue-side">
+					<span class="issue-meta">Read back from Cloudflare at 22:30</span>
+					<div class="issue-actions">
+						<a class="btn" href="dns.html">Make a narrower one</a>
+					</div>
+				</div>
+			</article>
+		</section>
+
+		<section class="panel" aria-labelledby="list">
+			<div class="panel-head">
+				<h2 class="panel-title" id="list">Connected</h2>
+				<span class="panel-note">Each is checked every hour</span>
+			</div>
+			<table class="table" id="conns">
+				<thead>
+					<tr><th>Connection</th><th>What it lets Stackstead do</th><th>At the last check</th><th>Used by</th><th>Connected by</th></tr>
+				</thead>
+				<tbody>
+					<tr>
+						<td class="two"><b><a href="git.html">GitHub</a></b><span>Harbour &amp; Pine GitHub App, on harbourpine</span></td>
+						<td>Read the code of 5 services, hear their pushes, make previews</td>
+						<td class="two"><b><span class="state ok">Working</span></b><span>22:30</span></td>
+						<td class="two"><b>5 services</b><span>Last push 22:40</span></td>
+						<td class="two"><b>Kingsley</b><span>14 Aug</span></td>
+					</tr>
+					<tr>
+						<td class="two"><b><a href="git.html">code.harbourpine.example</a></b><span>Forgejo, one repository</span></td>
+						<td>Read report-builder's code, and nothing else</td>
+						<td class="two"><b><span class="state ok">Working</span></b><span>22:30</span></td>
+						<td class="two"><b>report-builder</b><span>Last push Mon</span></td>
+						<td class="two"><b>Kingsley</b><span>3 Sep</span></td>
+					</tr>
+					<tr>
+						<td class="two"><b><a href="registries.html">ghcr.io</a></b><span>As harbourpine</span></td>
+						<td>Pull private images</td>
+						<td class="two"><b><span class="state warn">Ends in 9 days</span></b><span>Working at 22:30</span></td>
+						<td class="two"><b>status-page</b><span>Last pull 06:00</span></td>
+						<td class="two"><b>Adaeze</b><span>14 Sep</span></td>
+					</tr>
+					<tr>
+						<td class="two"><b><a href="registries.html">Docker Hub</a></b><span>As harbourpine</span></td>
+						<td>Pull public images without Docker Hub's lower limit</td>
+						<td class="two"><b><span class="state idle">Could not check</span></b><span>No answer at 22:30. Worked at 21:30</span></td>
+						<td class="two"><b>14 images</b><span>On 4 servers</span></td>
+						<td class="two"><b>Kingsley</b><span>14 Aug</span></td>
+					</tr>
+					<tr>
+						<td class="two"><b><a href="dns.html">Cloudflare</a></b><span>example.com, preview.example</span></td>
+						<td>Make DNS records, and prove certificates through DNS</td>
+						<td class="two"><b><span class="state warn">Wider than needed</span></b><span>Working at 22:30</span></td>
+						<td class="two"><b>4 records</b><span>4 certificates</span></td>
+						<td class="two"><b>Kingsley</b><span>14 Aug</span></td>
+					</tr>
+					<tr>
+						<td class="two"><b><a href="cloud.html">Hetzner Cloud</a></b><span>Project harbour-pine</span></td>
+						<td>Make servers in your account, and show what each costs</td>
+						<td class="two"><b><span class="state ok">Working</span></b><span>22:30</span></td>
+						<td class="two"><b>build-01</b><span>Made here, 28 Oct</span></td>
+						<td class="two"><b>Kingsley</b><span>28 Oct</span></td>
+					</tr>
+					<tr>
+						<td class="two"><b><a href="mail.html">ZeptoMail</a></b><span>stackstead@harbourpine.example</span></td>
+						<td>Send Stackstead's own email</td>
+						<td class="two"><b><span class="state ok">Working</span></b><span>Last sent 22:41</span></td>
+						<td class="two"><b>5 kinds of email</b><span>No app yet</span></td>
+						<td class="two"><b>Kingsley</b><span>14 Aug</span></td>
+					</tr>
+				</tbody>
+			</table>
+			<div class="key-line">
+				<span>Owners and admins connect things here. A developer sees which connection a service uses, and nothing about its key.</span>
+			</div>
+		</section>
+
+		<div class="cols" style="grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:start">
+			<section class="panel" aria-labelledby="how">
+				<div class="panel-head">
+					<h2 class="panel-title" id="how">How a connection is watched</h2>
+				</div>
+				<div class="checks wide">
+					<div class="check">
+						<span class="state ok">Working</span>
+						<p>It answered, and it accepted the key.</p>
+					</div>
+					<div class="check">
+						<span class="state err">Not working</span>
+						<p>It answered and refused the key. Yours to fix: the key was ended, changed or narrowed there.</p>
+					</div>
+					<div class="check">
+						<span class="state idle">Could not check</span>
+						<p>It did not answer. Nobody's fault yet. The key is not blamed, and you are told only if it lasts 6 hours.</p>
+					</div>
+					<div class="check">
+						<span class="state warn">Ends soon</span>
+						<p>A key with an end date. You are told 14 days and 2 days before, as an alert to owners and admins.</p>
+					</div>
+				</div>
+				<div class="key-line">
+					<span>Every hour, and before any deploy that needs it. "Check now" on each connection's page.</span>
+				</div>
+			</section>
+
+			<div class="stack">
+				<section class="panel" aria-labelledby="elsewhere">
+					<div class="panel-head">
+						<h2 class="panel-title" id="elsewhere">Connected elsewhere</h2>
+					</div>
+					<div class="rows divided loose">
+						<a class="row" href="backup-storage.html">
+							<svg class="icon"><use href="#i-hard-drive"/></svg>
+							<div class="row-main"><b>Backup storages</b><span>2, in Backups. hp-backups is full.</span></div>
+						</a>
+						<a class="row" href="alert-channels.html">
+							<svg class="icon"><use href="#i-bell"/></svg>
+							<div class="row-main"><b>Where alerts go</b><span>3 channels. One is paused.</span></div>
+						</a>
+						<div class="row">
+							<svg class="icon"><use href="#i-sparkles"/></svg>
+							<div class="row-main"><b>AI provider and AI clients</b><span>With the assistant</span></div>
+						</div>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="not">
+					<div class="panel-head">
+						<h2 class="panel-title" id="not">Not connected</h2>
+					</div>
+					<dl class="kv">
+						<div><dt>Git</dt><dd>GitLab, Bitbucket, Gitea</dd></div>
+						<div><dt>DNS</dt><dd>Cloudflare only, for now</dd></div>
+						<div><dt>Cloud</dt><dd>Hetzner only, for now</dd></div>
+					</dl>
+				</section>
+			</div>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'settings',
+	thing: 'settings',
+	section: 'connections',
+	plainPath: true,
+	crumbs: ['Settings', 'Connections'],
+}
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>

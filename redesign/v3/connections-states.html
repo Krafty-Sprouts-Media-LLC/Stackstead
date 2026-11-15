@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connections, when something is unusual · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page's own layout: three lists side by side. */
+.sheet {
+	max-width: 1360px;
+	margin: 0 auto;
+	padding: 28px 32px 56px;
+}
+.sheet-head {
+	display: flex;
+	align-items: flex-end;
+	gap: 16px;
+	margin-bottom: 28px;
+}
+.sheet-head p {
+	max-width: 78ch;
+	margin-top: 4px;
+	color: var(--ink-2);
+}
+.flow {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 28px;
+	align-items: start;
+}
+.specimen > h2 {
+	font-size: 14px;
+	font-weight: 600;
+}
+.specimen > p {
+	min-height: 114px;
+	margin: 3px 0 12px;
+	color: var(--ink-2);
+	font-size: 13px;
+}
+.specimen .checks {
+	background: var(--surface);
+}
+.specimen .check {
+	flex-direction: column;
+	gap: 3px;
+	padding: 12px 14px;
+}
+.specimen .check .state {
+	width: auto;
+	font-weight: 600;
+}
+.specimen .check p {
+	font-size: 13.5px;
+}
+.specimen .check .link {
+	margin-top: 3px;
+}
+</style>
+</head>
+<body>
+
+<main class="sheet">
+	<div class="sheet-head">
+		<div>
+			<h1>Connections, when something is unusual</h1>
+			<p>What Settings says about a connection or a key when things do not go the plain way. Each says whose it is to fix, what still works meanwhile, and one way forward.</p>
+		</div>
+		<button class="btn" id="theme" style="margin-left:auto">Switch light and dark</button>
+	</div>
+
+
+	<div class="flow">
+		<section class="specimen">
+			<h2>Is it still working</h2>
+			<p>ServerAvatar: "The provider did not respond. Nothing is wrong with your token." Openship keeps "rejected" apart from "Couldn't reach". temps checks every day and counts failures in a row. windmill warns a week before a token ends. Nobody tells you by an alert.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state ok">Working</span>
+					<p>Cloudflare answered at 22:30 and accepted the token. Checked every hour, and before each deploy that needs it.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Could not check</span>
+					<p>Docker Hub did not answer at 22:30. The login is not blamed. Images already on servers keep running. You are told only if it lasts 6 hours.</p>
+				</div>
+				<div class="check">
+					<span class="state err">Not working</span>
+					<p>ghcr.io refused the login at 22:30, after accepting it at 21:30. The token was ended or narrowed on GitHub. status-page runs on; its next pull would fail.</p>
+					<a class="link" href="#">Replace the token<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state idle">Not checked yet</span>
+					<p>Connected a minute ago. The first check runs now.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">Ends soon</span>
+					<p>The ghcr.io login ends on 19 November. Owners and admins were told on 5 November by email and Telegram, and are told again on the 17th.</p>
+				</div>
+				<div class="check">
+					<span class="state err">Ended</span>
+					<p>The Cloudflare token ended at 00:00. The 4 records stay and work. New records and certificate renewals wait for a new token. The first certificate ends in 44 days.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">Wider than needed</span>
+					<p>The token can edit cornerbakery.example and Cloudflare Tunnels too. Nothing is wrong today; less would be safer.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Cannot be read back</span>
+					<p>ZeptoMail does not say what a key may do. Stackstead knows only that sending works.</p>
+				</div>
+				<div class="check">
+					<span class="state err">The replacement was refused</span>
+					<p>Cloudflare did not accept the new token. Nothing changed: the old token is still in place and working.</p>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>Git and registries</h2>
+			<p>Peon: "Suspended on GitHub. Reconnect or unsuspend the app." temps names the projects when a delete is refused. Stormkit says when pushes are refused for a missing secret. Nobody says why one repository is missing, or when the last push arrived.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state err">Uninstalled on GitHub</span>
+					<p>Someone removed the app from harbourpine at 14:02. 5 services stopped deploying on push. They keep running.</p>
+					<a class="link" href="#">Install it again on GitHub<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state warn">Repository renamed</span>
+					<p>harbourpine/portal-web is now harbourpine/portal. GitHub forwards the old name, so nothing broke. portal-web's Source now says the new name.</p>
+				</div>
+				<div class="check">
+					<span class="state err">Repository no longer given</span>
+					<p>harbourpine/analytics was taken out of the app's repositories on GitHub. analytics keeps running and cannot be built.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">No push for 40 minutes</span>
+					<p>GitHub's messages stopped arriving at 21:58. Stackstead looks for new commits itself, once a minute. Tomasz's commit at 22:40 was found at 22:41.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">GitHub is limiting Stackstead</span>
+					<p>Too many requests in an hour. Checks wait until 23:00. Pushes still arrive and deploy.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Waiting for an owner</span>
+					<p>An owner of cornerbakery on GitHub has been asked to approve the app. The account shows here by itself once they do.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">No login for this image</span>
+					<p>registry.gitlab.com/cornerbakery/print-worker is private, and no saved login matches registry.gitlab.com.</p>
+					<a class="link" href="#">Add a login for it<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state err">The login cannot read this image</span>
+					<p>ghcr.io accepted the login and refused ghcr.io/kestrel/app: it belongs to an account the token cannot see.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">Docker Hub's limit reached</span>
+					<p>main-01 pulled too many images without a login. The next pull waits 2 hours. The saved login lifts the limit; it is used from the next pull.</p>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>DNS, servers, mail and keys</h2>
+			<p>temps marks a zone "Token lacks zone access". Openship shows each record change first. Coolify puts a server's price on its button. Stormkit says what happens to mail after the sender is removed. Every failed test mail elsewhere shows the mail server's own error.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state warn">A record not ours</span>
+					<p>status.portal.example.com was made by hand. Stackstead shows the change and waits for a yes before touching it.</p>
+				</div>
+				<div class="check">
+					<span class="state err">The token cannot reach this zone</span>
+					<p>shop.cornerbakery.example is in Cloudflare, but the token was narrowed to 2 zones. Add the zone to the token, or make the record by hand.</p>
+				</div>
+				<div class="check">
+					<span class="state err">Hetzner refused the server</span>
+					<p>That size is not available in Nuremberg today. Nothing was made or billed. Falkenstein has it, at the same price.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">Made, not joined yet</span>
+					<p>build-02 was made at Hetzner 4 minutes ago and is billed from now. It has not joined Stackstead. Delete it here if it has not by 23:00.</p>
+				</div>
+				<div class="check">
+					<span class="state err">Test failed: wrong key</span>
+					<p>ZeptoMail refused the key. It was ended or changed there. Nothing was sent.</p>
+				</div>
+				<div class="check">
+					<span class="state err">Test failed: the way out is closed</span>
+					<p>control-01 could not reach the mail server on port 587. Some providers block mail ports on new accounts; ask them to open it, or send by the provider's API instead.</p>
+				</div>
+				<div class="check">
+					<span class="state err">Sender refused</span>
+					<p>ZeptoMail will not send from stackstead@harbourpine.example until the domain is verified there.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">A token paused</span>
+					<p>tomasz-cli was paused by Adaeze at 10:00. Its requests are refused and recorded. Resume it to undo.</p>
+				</div>
+				<div class="check">
+					<span class="state err">A token ended while in use</span>
+					<p>ci-deploy ended at 09:00. A pipeline tried it at 09:14 and was refused. The deploy did not start; booking-api runs as before.</p>
+					<a class="link" href="#">Make its next one<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+			</div>
+		</section>
+	</div>
+</main>
+
+<script>window.PAGE = { manual: true }</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script>
+document.getElementById('theme').addEventListener('click', () => {
+	const root = document.documentElement
+	if (root.dataset.theme === 'dark') delete root.dataset.theme
+	else root.dataset.theme = 'dark'
+})
+document.documentElement.dataset.h = document.documentElement.scrollHeight
+</script>
+</body>
+</html>

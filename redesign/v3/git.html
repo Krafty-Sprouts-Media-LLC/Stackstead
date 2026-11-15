@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Git · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page: why a permission is needed may wrap. */
+#granted td:nth-child(3) { white-space: normal; }
+</style>
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" title="Git"><svg class="icon"><use href="#i-git-branch"/></svg></span>
+		<div>
+			<div class="title-line">
+				<h1>Git</h1>
+				<span class="state ok pill">Working</span>
+			</div>
+			<p class="verdict">Stackstead reads the code of 6 services from 2 places: GitHub, through its app, and your own Forgejo, through a read-only key for one repository. The last push arrived at 22:40.</p>
+		</div>
+		<div class="title-actions">
+			<a class="btn" href="connect-git.html"><svg class="icon"><use href="#i-plus"/></svg>Connect another</a>
+		</div>
+	</div>
+
+	<div class="stack">
+		<div class="cols" style="grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:start">
+			<div class="stack">
+				<section class="panel" aria-labelledby="gh">
+					<div class="panel-head">
+						<h2 class="panel-title" id="gh">GitHub</h2>
+						<span class="panel-note">Through the Harbour &amp; Pine GitHub App, made by Kingsley on 14 August</span>
+						<div class="panel-tools"><button class="btn btn-sm">Choose repositories on GitHub<svg class="icon"><use href="#i-arrow-up-right"/></svg></button></div>
+					</div>
+					<table class="table">
+						<thead>
+							<tr><th>Account</th><th>Repositories it may read</th><th>Last push</th><th>At 22:30</th></tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td class="two"><b>harbourpine</b><span>An organisation</span></td>
+								<td class="two"><b>7 chosen on GitHub</b><span>5 in use here</span></td>
+								<td class="two"><b class="num">22:40</b><span>Tomasz, to portal-web</span></td>
+								<td><span class="state ok">Working</span></td>
+							</tr>
+						</tbody>
+					</table>
+					<div class="key-line">
+						<span>Which repositories the app may read is chosen on GitHub, by an owner of harbourpine. Stackstead never asks for more.</span>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="granted-t">
+					<div class="panel-head">
+						<h2 class="panel-title" id="granted-t">What GitHub granted, and why</h2>
+						<span class="panel-note">Read back from GitHub at 22:30</span>
+					</div>
+					<table class="table" id="granted">
+						<thead>
+							<tr><th>Permission</th><th>Granted</th><th>Stackstead uses it to</th></tr>
+						</thead>
+						<tbody>
+							<tr><td class="strong">Contents</td><td>Read</td><td>Fetch the code it builds</td></tr>
+							<tr><td class="strong">Metadata</td><td>Read</td><td>List the repositories it may read</td></tr>
+							<tr><td class="strong">Checks</td><td>Read and write</td><td>Wait for your checks to pass, and report each deploy on its commit</td></tr>
+							<tr><td class="strong">Deployments</td><td>Write</td><td>Show on GitHub where each commit is live</td></tr>
+							<tr><td class="strong">Pull requests</td><td>Read and write</td><td>Make a preview for a pull request, and say on it why one could not be made</td></tr>
+						</tbody>
+					</table>
+					<div class="key-line">
+						<span>Exactly what it needs, and nothing that can push code. Events it hears: pushes, pull requests and check runs.</span>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="repos">
+					<div class="panel-head">
+						<h2 class="panel-title" id="repos">Repositories</h2>
+					</div>
+					<table class="table">
+						<thead>
+							<tr><th>Repository</th><th>Built by</th><th>Last push</th></tr>
+						</thead>
+						<tbody>
+							<tr><td class="mono">harbourpine/portal-web</td><td>portal-web</td><td class="muted num">22:40</td></tr>
+							<tr><td class="mono">harbourpine/booking-api</td><td>booking-api</td><td class="muted num">22:39</td></tr>
+							<tr><td class="mono">harbourpine/bakery-shop</td><td>bakery-shop</td><td class="muted num">Yesterday</td></tr>
+							<tr><td class="mono">harbourpine/automations</td><td>automations</td><td class="muted num">2 Nov</td></tr>
+							<tr><td class="mono">harbourpine/analytics</td><td>analytics</td><td class="muted num">28 Oct</td></tr>
+							<tr><td class="mono">harbourpine/status-page</td><td class="muted">None here. Built by GitHub Actions, run from ghcr.io</td><td class="muted num">Mon</td></tr>
+							<tr><td class="mono">harbourpine/website</td><td class="muted">None</td><td class="muted num">19 Oct</td></tr>
+						</tbody>
+					</table>
+				</section>
+			</div>
+
+			<div class="stack">
+				<section class="panel" aria-labelledby="missing">
+					<div class="panel-head">
+						<h2 class="panel-title" id="missing">A repository is not in the list?</h2>
+					</div>
+					<div class="fields">
+						<div class="field">
+							<span class="label">Its name</span>
+							<div class="input focus"><span class="mono">harbourpine/old-portal</span></div>
+						</div>
+						<div class="found">
+							<div class="found-head">Why it is missing</div>
+							<ul>
+								<li class="warn"><svg class="icon"><use href="#i-info"/></svg><span><b>It is not one of the 7 repositories the app may read.</b> It is in harbourpine, and it is archived. An owner of harbourpine can add it on GitHub, and it shows here within a minute. An archived repository can be built, and never pushed to.</span></li>
+							</ul>
+						</div>
+						<span class="help">Other answers it can give: renamed, with its new name; in an account the app is not installed on; private to someone else; GitHub did not answer.</span>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="forgejo">
+					<div class="panel-head">
+						<h2 class="panel-title" id="forgejo">code.harbourpine.example</h2>
+						<span class="state ok">Working</span>
+					</div>
+					<dl class="kv">
+						<div><dt>What</dt><dd>Forgejo, your own</dd></div>
+						<div><dt>Repository</dt><dd class="mono">kingsley/report-builder</dd></div>
+						<div><dt>How</dt><dd>A read-only key Stackstead made</dd></div>
+						<div><dt>Pushes</dt><dd>By its webhook. Last Monday 11:12</dd></div>
+						<div><dt>Built by</dt><dd>report-builder</dd></div>
+					</dl>
+					<div class="key-line">
+						<span>The key opens this one repository and cannot push. It never ends; delete it in Forgejo's deploy keys to end it there.</span>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="pushes">
+					<div class="panel-head">
+						<h2 class="panel-title" id="pushes">When pushes stop</h2>
+					</div>
+					<div class="fields">
+						<p class="muted" style="margin:0">If GitHub's messages stop arriving, Stackstead looks for new commits itself, once a minute, and says so on the services. Nothing is missed; it is only slower.</p>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="remove">
+					<div class="panel-head">
+						<h2 class="panel-title" id="remove">Removing harbourpine</h2>
+					</div>
+					<ul class="outcome">
+						<li class="goes"><svg class="icon"><use href="#i-circle-x"/></svg><span><b>Stops:</b> pushes deploying portal-web, booking-api, bakery-shop, automations and analytics, and new previews.</span></li>
+						<li class="stays"><svg class="icon"><use href="#i-circle-check"/></svg><span><b>Stays:</b> all 5 running as they are, with their images. A rollback still works.</span></li>
+						<li class="hurts"><svg class="icon"><use href="#i-triangle-alert"/></svg><span><b>Yours to undo on GitHub:</b> the app stays installed on harbourpine until you uninstall it there.</span></li>
+					</ul>
+					<div class="acts" style="border-top:1px solid var(--line)">
+						<div class="act">
+							<b>Remove harbourpine</b>
+							<p>For an owner or an admin.</p>
+							<button class="btn btn-sm btn-danger">Remove</button>
+						</div>
+					</div>
+				</section>
+			</div>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'settings',
+	thing: 'settings',
+	section: 'git',
+	plainPath: true,
+	crumbs: ['Settings', 'Git'],
+}
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>

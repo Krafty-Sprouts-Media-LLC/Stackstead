@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mail · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" title="Mail"><svg class="icon"><use href="#i-file-text"/></svg></span>
+		<div>
+			<div class="title-line">
+				<h1>Mail</h1>
+				<span class="state warn pill">1 record missing</span>
+			</div>
+			<p class="verdict">Stackstead sends its own email through ZeptoMail, from stackstead@harbourpine.example. 41 emails this week; 1 could not be delivered, to an address that does not exist. One record is missing on harbourpine.example, which makes mail more likely to land in spam.</p>
+		</div>
+	</div>
+
+	<div class="stack">
+		<section class="panel" aria-labelledby="attention">
+			<div class="panel-head">
+				<h2 class="panel-title" id="attention">Worth doing</h2>
+				<span class="bubble" style="box-shadow:none">1</span>
+			</div>
+			<article class="issue">
+				<span class="issue-mark"><svg class="icon"><use href="#i-globe"/></svg></span>
+				<div>
+					<h3>harbourpine.example has no DMARC record</h3>
+					<p>Without it, some providers put Stackstead's email in spam, and anyone can send mail that claims to come from harbourpine.example. Add this one record where harbourpine.example's DNS is kept. It is not in your Cloudflare account, so Stackstead cannot add it for you.</p>
+					<span class="tech">_dmarc.harbourpine.example  TXT  "v=DMARC1; p=none; rua=mailto:kingsley@harbourpine.example"</span>
+				</div>
+				<div class="issue-side">
+					<span class="issue-meta">Checked at 22:30</span>
+					<div class="issue-actions">
+						<button class="btn"><svg class="icon"><use href="#i-copy"/></svg>Copy the record</button>
+						<button class="btn btn-ghost">Check again</button>
+					</div>
+				</div>
+			</article>
+		</section>
+
+		<div class="cols" style="grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:start">
+			<div class="stack">
+				<section class="panel" aria-labelledby="uses">
+					<div class="panel-head">
+						<h2 class="panel-title" id="uses">What sends through it</h2>
+						<span class="panel-note">And what happens if it stops</span>
+					</div>
+					<table class="table">
+						<thead>
+							<tr><th>Email</th><th>This week</th><th>Without mail</th></tr>
+						</thead>
+						<tbody>
+							<tr><td class="two"><b>Alerts</b><span>To owners and admins</span></td><td class="num">31</td><td>Telegram only</td></tr>
+							<tr><td class="two"><b>Invitations</b><span>To the person invited</span></td><td class="num">3</td><td>A link to pass on</td></tr>
+							<tr><td class="two"><b>Password links</b><span>To the person</span></td><td class="num">0</td><td>Made by an instance admin</td></tr>
+							<tr><td class="two"><b>Account notices</b><span>A changed password or email</span></td><td class="num">1</td><td>Not sent at all</td></tr>
+							<tr><td class="two"><b>Monday's summary</b><span>To owners and admins</span></td><td class="num">2</td><td>Not sent at all</td></tr>
+						</tbody>
+					</table>
+					<div class="key-line">
+						<span>No app sends through it yet. portal-web and booking-api use their own mail service, set in their variables.</span>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="recent">
+					<div class="panel-head">
+						<h2 class="panel-title" id="recent">Lately</h2>
+					</div>
+					<div class="rows divided loose">
+						<div class="row">
+							<div class="row-main"><b>Invitation to ngozi@cornerbakery.example</b><span>Delivered</span></div>
+							<span class="muted num">22:41</span>
+						</div>
+						<div class="row">
+							<div class="row-main"><b><span class="state err">Not delivered</span></b><span>Invitation to emeka@cornerbakery.example. Their mail server answered "no such mailbox".</span></div>
+							<span class="muted num">22:41</span>
+						</div>
+						<div class="row">
+							<div class="row-main"><b>Alert: hp-backups is full</b><span>To Kingsley and Adaeze. Delivered</span></div>
+							<span class="muted num">Mon 02:14</span>
+						</div>
+						<div class="row">
+							<div class="row-main"><b>Monday's summary</b><span>To Kingsley and Adaeze. Delivered</span></div>
+							<span class="muted num">Mon 08:00</span>
+						</div>
+					</div>
+				</section>
+			</div>
+
+			<div class="stack">
+				<section class="panel" aria-labelledby="conn">
+					<div class="panel-head">
+						<h2 class="panel-title" id="conn">ZeptoMail</h2>
+						<span class="state ok">Working</span>
+					</div>
+					<dl class="kv">
+						<div><dt>From</dt><dd>Stackstead at Harbour &amp; Pine</dd></div>
+						<div><dt>Address</dt><dd>stackstead@harbourpine.example</dd></div>
+						<div><dt>Key</dt><dd>Ends …x9P, by Kingsley</dd></div>
+						<div><dt>Connected</dt><dd>14 August</dd></div>
+						<div><dt>Last test</dt><dd>14 Aug, arrived in 4 s</dd></div>
+					</dl>
+					<div class="acts" style="border-top:1px solid var(--line)">
+						<div class="act">
+							<b>Send a test</b>
+							<p>To kingsley@harbourpine.example. If it fails, you are told why in plain words.</p>
+							<button class="btn btn-sm">Send</button>
+						</div>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="domain">
+					<div class="panel-head">
+						<h2 class="panel-title" id="domain">harbourpine.example</h2>
+						<span class="panel-note">The records mail is judged by</span>
+					</div>
+					<dl class="kv">
+						<div><dt>SPF</dt><dd><span class="state ok">Includes ZeptoMail</span></dd></div>
+						<div><dt>DKIM</dt><dd><span class="state ok">Signed</span></dd></div>
+						<div><dt>Bounce address</dt><dd><span class="state ok">Set</span></dd></div>
+						<div><dt>DMARC</dt><dd><span class="state warn">Missing</span></dd></div>
+					</dl>
+				</section>
+
+				<section class="panel" aria-labelledby="remove">
+					<div class="panel-head">
+						<h2 class="panel-title" id="remove">Disconnecting mail</h2>
+					</div>
+					<div class="fields">
+						<p class="muted" style="margin:0">Alerts go to Telegram only, invitations become links to pass on, and password links are made by an instance admin. The key stays valid at ZeptoMail until you end it there.</p>
+					</div>
+				</section>
+			</div>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'settings',
+	thing: 'settings',
+	section: 'mail',
+	plainPath: true,
+	crumbs: ['Settings', 'Mail'],
+}
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>
