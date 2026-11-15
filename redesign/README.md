@@ -1830,6 +1830,94 @@ Decisions made while drawing, for the owner to overrule: "could not check" tells
 
 Drawn but not built yet. Built today: Cloudflare with its token tested, the domains it covers, an app domain with a wildcard certificate and the rule never to touch a record it did not make; registry logins tested with an image, matched by address, and pushing builds; one GitHub app for the control server with accounts added per workspace; personal and deploy tokens with an end date, rotate and revoke, and only a fingerprint kept. Not built: a check on a schedule and the four states; warnings before a key ends; reading back what a token can do; the list of what uses a connection; the answer for a missing repository; any Git host but GitHub; the key for one repository; the registry on build-01 as a page; a record change waiting for a yes; the Hetzner connection and making servers; the mail connection, and sending any email; a key's last act, pause, and AI clients in the same list.
 
+## What the references do for the platform's own settings
+
+Compared on 2026-11-15, before anything was proposed or drawn. This is Stackstead itself, not the apps it runs: updating it and its helpers, its own health, what leaves the installation, the dashboard's address, rules for the whole installation, how long things are kept, and the workspace's General page. The control server's page, its backup and rebuilding it are drawn already, and so are people, connections and tokens. Usage and costs is a later version in the design. I read Dokploy's, Coolify's and ServerOS's code and documents. Two studies read every other reference, ServerAvatar included. 291 of their quoted lines were found in the code by a check; the rest sit in documents and key names the check does not read, and each quote in the tables below was checked by hand.
+
+### Updating the panel and its helpers
+
+| Reference | Learning of a version | Before the update | What stops, said | When it fails | Helpers on servers |
+|---|---|---|---|---|---|
+| Dokploy | "New version available:", "release notes" linked; "Automatically check for new updates" | **It checks its own parts first**: "Checking PostgreSQL and Traefik...", then "Some services are not healthy. You can still proceed with the update." | "You will not be able to use the panel during the update process." | Its own error. No backup, no way back | Traefik's version against the one this release recommends: "Traefik runs a custom image, so Dokploy won't update it." |
+| Coolify | A channel: "The versions this instance upgrades to."; a warning for nightly builds: "Back up first and use nightly only on an instance you can rebuild." | **A backup before every update**: "If the backup fails, the update is not installed." | "Any deployments running during the update process will fail." Then the minutes so far: "Large updates can take 10+ minutes." | Where the logs are on the server | Not on a screen |
+| ServerOS | No screen. A command that "backs up first, pulls the newest image, and restarts on it." A version can be chosen and is kept | The backup, in the command | Not said | Not said | Rules for each machine: automatic, ask first, or stay on one; a major version always waits; a new daemon that cannot reconnect three times is put back |
+| HivePaaS | Stable and beta channels: "Tested releases, for installations people rely on. Recommended." | **What each part will do, shown first**, and a backup ticked by default: "A failed migration is undone from this backup." | "The dashboard and the API stop for a few minutes while HivePaaS updates itself. Your apps keep running." The proxy only when it restarts | The database is put back from the backup. Going back a version is refused: "database changes only run forward." | Part of the plan |
+| ServerAvatar | "What's new", "Full release notes" | **Checks that hold the button** ("{passed} of {total} ready"), and a **"Dry run"**: "Nothing was changed. The run shows exactly what a real update would do." | "The panel goes offline for a few minutes while it updates, then restarts. Hosted applications are unaffected." | **Three endings**: "The previous version was restored, so the panel is still working."; "Nothing was changed; this panel already contains that release."; one that "may be in an inconsistent state", with a reference | One server |
+| temps | A banner on the channel it follows | Steps named as they run, with each database change | "is unavailable for a few seconds while it restarts. The previous binary is kept alongside the new one so you can roll back by hand." | "The update did not complete." and which version still runs | Not on a screen |
+| Zeabur | "has known security problems" with the versions that fix them | A plan to read first | **A length**: "The Kubernetes API stops answering for about 10 seconds. Running apps keep serving."; "Everyone signs in again once the Zeabur replica is replaced." | Only a snapshot taken before | Version skew said per node |
+| devpush | A helper is "recommended" or "required", with the feature that needs it | Waits for running work to finish | "Application containers keep running." | **The helper goes back to its old version by itself** if it does not start | Each server by hand, or a daily timer |
+| Openship, ZaneOps, Stormkit, CapRover | A banner or a message; Openship marks "Critical", "Recommended" or "Advisory" | None | Openship: "Openship will restart" | Openship: "Update failed" and "Retry" | None |
+| Kamal, Dokku | Commands | Dokku: stop apps first when Docker changes too | Dokku says why | None | Kamal: "Upgrade one host at a time" |
+| Stackstead today | **Built**: helpers update themselves from the control server in stages, can be paused, and a helper that does not start goes back (demo v4: "A server that is offline updates when it comes back.") | None for the control server | `server-control.html` says it last stopped on 8 September, for 40 minutes, while it was updated | Not designed for the control server | Built |
+
+### Its own health, and what leaves the installation
+
+| Reference | A health page | What it sends home | Turning it off |
+|---|---|---|---|
+| Dokploy | None found | Not found | Not found |
+| Coolify | None | "Anonymous telemetry": "Control installation counting and error reports." Nothing lists what is in them | A switch |
+| ServerOS | None in the panel | **Every field listed in its guide**, with what is never sent ("no names, emails, domains, hostnames, IP addresses or workspace names"), a command that shows what would be sent without sending it, and the two other requests it makes and why they stay | One setting |
+| ServerAvatar | **"System health"**: "Automated checks that confirm this panel can actually run on the server.", each failed check with its fix ("Jobs are queued but nothing is processing them."), "Copy report"; a local error log with a reference on each failure | Nothing found | Not needed |
+| Zeabur | Components installed or missing | **A table of every event and property**, a list of what is never sent, and a mode that prints the exact request instead of sending it | Several ways; one wins over all |
+| temps | A doctor on the command line, each check with its fix | Off by default; when on, the fields are printed | Off |
+| ZaneOps, CapRover, flynn | None | On by default, said nowhere on a screen | A setting on the server |
+| The others | None | None found | None |
+| Stackstead today | Not built | Not designed | Not designed |
+
+### The dashboard's address, and rules for the whole installation
+
+| Reference | The address | Who may make an account | Reaching the dashboard | Other rules |
+|---|---|---|---|---|
+| Dokploy | "If you change the Dokploy Server URL make sure to update your Github Apps to keep the auto-deploy working and preview deployments working." | Invitations | **Closing the port that bypasses the domain**, only once you came in by the domain, with the command to open it again from the server | None |
+| Coolify | The full address; "Passkeys are tied to this domain."; a clash with an app's domain lists what breaks | "When disabled, only administrators can create accounts." | "Allowed IPs" for the API and AI clients, with a warning while it is open to everyone | Confirmation for destructive acts; DNS checked before deploys |
+| temps | "External URL", and a second public address for callbacks when the dashboard sits behind a VPN | Not found | **"Allowed IPs / CIDRs"** for the dashboard: "Leave empty to allow any source." | "Password login keeps working alongside any SSO provider you add." |
+| Stormkit | Separate addresses for the API, the dashboard and previews | **Off, on, or by approval**, with email domains allowed or refused. "Changes will take effect for new users." | Not found | None |
+| HivePaaS | A list of the dashboard's own domains | Not read | "Allowed IPs" on each domain | Plain switches that say what they risk: "Such an app has full control of its node" |
+| CapRover | **Refuses to change the root domain once HTTPS is on**: "read docs for consequences!" | None | None | A code at sign-in |
+| devpush, Peon | None | devpush: "An empty allowlist means no restrictions."; Peon: registration on or off | None | None |
+| ServerAvatar | None | An admin creates people | None | "Applies to everyone with an account here." |
+| Stackstead today | **Built**: "It works straight after install, before you own a domain."; "Stackstead checks it, gets a certificate and switches over. The current address keeps working and redirects." | Invitations only | Not built | Sign-ins last 14 days; passwords of 12 characters |
+
+### How long things are kept, and the workspace's own page
+
+| Reference | How long things are kept | The workspace's General page |
+|---|---|---|
+| Dokploy | Not found | Name, and tags |
+| Coolify | Not found | Name, description, picture; "Build server fallback"; two-step sign-in for the team |
+| ServerOS | Its own nightly backup "keeping the last 14"; log storage in your own database | Logo, name, address ("The address can't be changed yet."), danger zone: "nothing on the machines themselves is touched" |
+| temps | "Data retention" for each kind, with **"Retention permanently deletes old data"** and "Rows older than 90 days are permanently deleted." Empty means kept for ever | Not read |
+| ServerAvatar | **One sentence and a choice**, with the count and the oldest beside it: "Delete activity log entries older than"; "{entries} entries, oldest from {date}" | None |
+| ZaneOps | "Http Log Retention Days": "An empty value means store http logs indefinitely"; the build cache limited "In Bytes" | Name; hand over; delete with the name typed |
+| HivePaaS | One form of raw durations for each kind of record ("180d"), on a schedule | Not read |
+| windmill | "Audit log retention (days)" with a default of 365, and overrides for each workspace | Not read |
+| Openship, Stormkit, Kamal, CapRover | Keep the last N releases or images; "Older versions are pruned to reclaim disk." | Openship: **"Stop every project but keep the workspace"** before deleting |
+| Stackstead today | Metrics 30 days (design); Activity a year (drawn); backups by policy (drawn) | `workspaces.html` and `project-settings.html` have parts of it |
+
+What this shows:
+
+- **An update says the panel stops and your apps do not, in nearly every careful reference.** Only Zeabur gives a length, and it is fixed text. Nobody measures how long the last update took on this installation.
+- **A backup inside the update exists in two** (Coolify, HivePaaS), and ServerOS's command takes one. HivePaaS alone undoes a failed database change from it. ServerAvatar alone puts the code back by itself, and its own comment admits the database is not.
+- **Nobody goes back to the previous version from a screen** after an update that turned out bad. Two refuse it, because database changes run one way.
+- **Helpers updated a few servers at a time exist only on the command line** elsewhere (Kamal, rack). Stackstead has it built.
+- **A health page with a fix for each check exists in one** (ServerAvatar).
+- **What leaves the installation is listed field by field in two** (ServerOS and Zeabur, both in documents). Nobody shows it on a screen, or shows the last report sent.
+- **Changing the dashboard's address is a text field almost everywhere.** Dokploy names one thing it breaks, CapRover points to its documents, Stackstead keeps the old address redirecting.
+- **How long things are kept is spread over many pages in many units** (days, seconds, bytes, "180d", a count). Nobody shows what each kind takes in disk, or what a shorter time would delete. ServerAvatar comes closest: a sentence, a choice, and how many entries there are now.
+- **The workspace's danger zone looks the same everywhere.** Openship adds stopping every project as a step that can be undone.
+
+What each reference adds:
+
+- **Dokploy:** checking the panel's own parts before an update; a port that bypasses the domain, closed only once you came in by the domain, with the command to undo it.
+- **Coolify:** a backup before every update that stops the update when it fails; a channel with a plain warning; allowed addresses for the API and AI clients.
+- **ServerOS:** the update command that backs up first; what the install sends, field by field, with a way to see it without sending; machine rules for helper updates.
+- **HivePaaS:** what each part of the system will do in an update, shown first; the database put back when a change fails; refusing to go back a version, and saying why.
+- **ServerAvatar:** a dry run; checks that hold the button; three plain endings of a failed update; a health page with fixes; retention as a sentence with the count beside it.
+- **temps:** the steps named as they run; which version still runs after a failure; a warning that shortening a time deletes data; allowed addresses for the dashboard.
+- **Zeabur:** a length for the stop; everyone signs in again, said; a table of everything sent and never sent. **devpush:** a helper that waits for running work and goes back by itself. **Stormkit:** account rules with the people they apply to. **Openship:** stopping a whole workspace before deleting it. **windmill:** a workspace can keep things for a different time than the installation.
+- **Left out on purpose:** nightly builds and custom image tags; cron lines for when to check or update; uninstalling from a screen (a command, said on the page); usage and costs, which the design puts later; tags; raw tuning switches; a second public address for callbacks.
+
+Five things in the proposal add to the design, so they are the owner's call: the control server is backed up inside every update, and the update goes back by itself, code and database, when it fails its checks; how long Stackstead was away in its last update, measured here, is said before you start the next; how long each kind of history is kept is shown with what it takes in disk, and a shorter time shows what it would delete before you save; what leaves the installation is listed on a screen, field by field, with the last report sent, and nothing is sent until an instance admin says yes; and changing the dashboard's address lists what it touches (the GitHub app, Cloudflare, invitations, sign-ins) before it is done.
+
 ## Two references added later: ServerOS and ServerAvatar OSS
 
 The owner added two folders to `.references/` on 2026-11-14, after twenty-two pieces had been compared and drawn. This section sets both against every piece, so that nothing drawn and nothing still to draw rests on a comparison that left them out. From the next piece on, both are read with all the others, and ServerOS is one I read in code myself, beside Dokploy and Coolify, because it is the closest to Stackstead in shape.
