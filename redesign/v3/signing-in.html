@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signing in · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page's own layout: the steps of one flow, shown side by side. */
+.sheet {
+	max-width: 1360px;
+	margin: 0 auto;
+	padding: 28px 32px 56px;
+}
+.sheet-head {
+	display: flex;
+	align-items: flex-end;
+	gap: 16px;
+	margin-bottom: 28px;
+}
+.sheet-head p {
+	max-width: 78ch;
+	margin-top: 4px;
+	color: var(--ink-2);
+}
+.flow {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 40px;
+	align-items: start;
+}
+.specimen > h2 {
+	font-size: 14px;
+	font-weight: 600;
+}
+.specimen > p {
+	min-height: 58px;
+	margin: 3px 0 12px;
+	color: var(--ink-2);
+	font-size: 13px;
+}
+</style>
+</head>
+<body>
+
+<main class="sheet">
+	<div class="sheet-head">
+		<div>
+			<h1>Signing in</h1>
+			<p>Tomasz signing in on a Tuesday morning. The password; the second step; a sign-in that cannot go on, said only once the password is right; and coming back after a sign-in ended, to the same page with what he was typing. These are separate pages in the product, shown side by side here.</p>
+		</div>
+		<button class="btn" id="theme" style="margin-left:auto">Switch light and dark</button>
+	</div>
+
+	<div class="flow">
+		<section class="specimen">
+			<h2>1. The password</h2>
+			<p>temps, Openship and seelf say one vague line for every cause, which is right before the password is known. ServerAvatar and CapRover say "wait", sometimes for how long. Nobody says how many tries are left. Here the line stays vague, and the pause is said before it comes.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<h2>Sign in to Stackstead</h2>
+					<p>panel.harbourpine.example</p>
+				</div>
+				<div class="dialog-body">
+					<div class="field">
+						<span class="label">Email</span>
+						<div class="input"><span>tomasz@harbourpine.example</span></div>
+					</div>
+					<div class="field">
+						<span class="label">Password</span>
+						<div class="input focus"><span class="secret"><span class="dots muted">••••••••••••••</span></span></div>
+					</div>
+					<div class="found">
+						<ul>
+							<li class="warn"><svg class="icon"><use href="#i-triangle-alert"/></svg><span><b>That email and password do not match.</b> 2 more tries, then sign-in from this address pauses for 15 minutes.</span></li>
+						</ul>
+					</div>
+					<span class="help">Forgot it? An instance admin can give you a password link, or use "Email me a link" if your account has mail.</span>
+				</div>
+				<div class="dialog-foot">
+					<button class="btn btn-ghost">Email me a link</button>
+					<span class="spacer"></span>
+					<button class="btn btn-ghost"><svg class="icon"><use href="#i-key-round"/></svg>Use a passkey</button>
+					<button class="btn btn-primary">Sign in</button>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>2. The second step</h2>
+			<p>Dokploy and Coolify switch between a code and a backup code; temps takes either in one field. Stackstead's built page says who can help when the phone is lost. Here the same, with how long a sign-in lasts said on the way in.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<h2>Two-step sign-in</h2>
+					<p>Enter the 6-digit code from your authenticator app.</p>
+				</div>
+				<div class="dialog-body">
+					<div class="field">
+						<span class="label">Code</span>
+						<div class="input focus"><span class="mono">482 1__</span></div>
+					</div>
+					<ul class="review">
+						<li><span>You stay signed in on this browser for 14 days, or until you sign out.</span></li>
+					</ul>
+					<span class="help">Lost your phone? An instance admin can reset two-step sign-in for you from Settings, People. Here that is Kingsley.</span>
+				</div>
+				<div class="dialog-foot">
+					<button class="btn btn-ghost">Use a different account</button>
+					<span class="spacer"></span>
+					<button class="btn btn-primary">Continue</button>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>3. Right password, and still no way in</h2>
+			<p>Nobody says why once the password is right; Dokploy says it only for an unverified email, HivePaaS only for a provider's refusal. The person has proved who they are, so the real reason is safe to say, with who can change it.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<h2>You are not in any workspace now</h2>
+					<p>Your password and code were right. Adaeze removed you from Harbour &amp; Pine Studio today at 10:02. Your account is still here.</p>
+				</div>
+				<div class="dialog-body">
+					<div class="checks wide">
+						<div class="check"><span class="state idle">Ask</span><p>Kingsley or Adaeze can invite you again.</p></div>
+						<div class="check"><span class="state idle">Your account</span><p>Kept until an instance admin removes it. You can delete it yourself.</p></div>
+					</div>
+					<span class="help">Other reasons said here: the account is paused by an instance admin; the workspace asks for two-step sign-in and you have none yet, so you set it up now.</span>
+				</div>
+				<div class="dialog-foot">
+					<button class="btn btn-ghost">Delete my account</button>
+					<span class="spacer"></span>
+					<button class="btn">Sign out</button>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>4. Back after a sign-in ended</h2>
+			<p>ServerAvatar: "Sign in again to pick up where you left off." temps and ZaneOps carry you back to the page; temps only to a page on the same site. Nobody keeps what you were typing. Here both.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<h2>Your sign-in ended</h2>
+					<p>After 14 days, at 09:12. Nothing was saved or changed since. Sign in again and you go back to booking-api's variables.</p>
+				</div>
+				<div class="dialog-body">
+					<div class="found">
+						<div class="found-head">Kept on this browser, not saved</div>
+						<ul>
+							<li><svg class="icon"><use href="#i-pencil"/></svg><span><b>SMS_SENDER</b> = "HarbourPine", which you were adding. It is put back in the form, still not saved.</span></li>
+						</ul>
+					</div>
+					<span class="help">Kept only in this browser, and only until you sign in. Secret values are never kept.</span>
+				</div>
+				<div class="dialog-foot">
+					<button class="btn btn-ghost">Discard it</button>
+					<span class="spacer"></span>
+					<button class="btn btn-primary">Sign in again</button>
+				</div>
+			</div>
+		</section>
+	</div>
+</main>
+
+<script>window.PAGE = { manual: true }</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script>
+document.getElementById('theme').addEventListener('click', () => {
+	const root = document.documentElement
+	if (root.dataset.theme === 'dark') delete root.dataset.theme
+	else root.dataset.theme = 'dark'
+})
+document.documentElement.dataset.h = document.documentElement.scrollHeight
+</script>
+</body>
+</html>

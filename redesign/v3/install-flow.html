@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Installing Stackstead · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page's own layout: the steps of one flow, shown side by side. */
+.sheet {
+	max-width: 1360px;
+	margin: 0 auto;
+	padding: 28px 32px 56px;
+}
+.sheet-head {
+	display: flex;
+	align-items: flex-end;
+	gap: 16px;
+	margin-bottom: 28px;
+}
+.sheet-head p {
+	max-width: 78ch;
+	margin-top: 4px;
+	color: var(--ink-2);
+}
+.flow {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 40px;
+	align-items: start;
+}
+.specimen > h2 {
+	font-size: 14px;
+	font-weight: 600;
+}
+.specimen > p {
+	min-height: 58px;
+	margin: 3px 0 12px;
+	color: var(--ink-2);
+	font-size: 13px;
+}
+</style>
+</head>
+<body>
+
+<main class="sheet">
+	<div class="sheet-head">
+		<div>
+			<h1>Installing Stackstead</h1>
+			<p>Kingsley installing on control-01 on 14 August. The installer in the terminal: what it checks and how long it will take before it changes anything; a run that changes nothing; the end, with a link that works once; and the set-up page that link opens. Shown side by side here.</p>
+		</div>
+		<button class="btn" id="theme" style="margin-left:auto">Switch light and dark</button>
+	</div>
+
+	<div class="flow">
+		<section class="specimen">
+			<h2>1. Before it changes anything</h2>
+			<p>Zeabur alone says the time before it starts ("about 10 to 20 minutes"). HivePaaS shows its settings back and asks. ZaneOps lists what it will do. Here the checks, the time and what will change, then one yes.</p>
+			<div class="term">
+				<div class="term-bar"><span><b>control-01</b> · root</span><span class="spacer"></span></div>
+				<div class="term-body"><span class="p">root@control-01:~#</span> curl -fsSL https://get.stackstead.example | sh
+<span class="dim">Stackstead 0.1.3, installer</span>
+
+Checking this server, nothing is changed yet:
+  ok    Debian 12, x86-64, 2 CPU, 4 GB, 40 GB free
+  ok    Ports 80, 443 and 7443 are free
+  ok    The clock is right
+  note  No swap. A 2 GB swap file will be added, because small
+        servers stop apps when memory runs out.
+
+It will install PostgreSQL 18, the control server and its web proxy,
+and ask Let's Encrypt for a certificate.
+About 4 minutes on a server like this one.
+
+Go on? [y/N] <span class="caret"></span></div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>2. A run that changes nothing</h2>
+			<p>ServerAvatar's --dry-run lists what it would do. Zeabur's plan does the same before "Install". Here the same checks, and the exact steps, with nothing touched.</p>
+			<div class="term">
+				<div class="term-bar"><span><b>control-01</b> · root</span><span class="spacer"></span></div>
+				<div class="term-body"><span class="p">root@control-01:~#</span> sh install.sh --check
+Checking this server, nothing is changed:
+  ok    Debian 12, x86-64, 2 CPU, 4 GB, 40 GB free
+  ok    Ports 80, 443 and 7443 are free
+
+A real run would:
+  1  add a 2 GB swap file at /swapfile
+  2  install PostgreSQL 18 from apt.postgresql.org
+  3  install the control server in /opt/stackstead
+  4  start it, with a private certificate until Let's Encrypt answers
+  5  print a link to make the first account, good once
+
+Nothing was changed. Run without --check to install.</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>3. The end</h2>
+			<p>HivePaaS ends with the address and how to sign in. ServerAvatar warns that anyone could claim an unclaimed panel. Dokku names its slowest steps. Stackstead's built installer already prints a link that works once.</p>
+			<div class="term">
+				<div class="term-bar"><span><b>control-01</b> · root</span><span class="spacer"></span></div>
+				<div class="term-body">  done  Swap file, 2 GB                      6 s
+  done  PostgreSQL 18                       1 min 12 s
+  done  The control server                  41 s
+  done  HTTPS certificate                   18 s
+
+Your control server is ready, in 2 min 23 s.
+Open this link to create your account (it works once):
+  https://95-217-14-62.sslip.io/setup?token=Vb7…q2
+
+Nobody can make an account here without it. Lost it? On this server:
+  stackstead setup-link
+
+Helpers on other servers connect on port 7443: keep it open.
+<span class="p">root@control-01:~#</span> <span class="caret"></span></div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>4. The set-up page</h2>
+			<p>ServerOS asks for a set-up code only someone on the server has, and closes its installer for good. Zeabur's first link works once for 24 hours. Built in Stackstead: the link, the account and the first workspace.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<h2>Set up Stackstead</h2>
+					<p>You are the first person here. Make the admin account and your first workspace. This link works once.</p>
+				</div>
+				<div class="dialog-body">
+					<div class="field-row">
+						<div class="field"><span class="label">Your name</span><div class="input"><span>Kingsley</span></div></div>
+						<div class="field"><span class="label">Your email</span><div class="input"><span>kingsley@harbourpine.example</span></div></div>
+					</div>
+					<div class="field">
+						<span class="label">Password</span>
+						<div class="input focus"><span class="secret"><span class="dots muted">••••••••••••••••</span></span></div>
+						<span class="help">At least 12 characters. A short sentence you will remember works well.</span>
+					</div>
+					<div class="field">
+						<span class="label">Workspace <small>your team or company; clients get their own later</small></span>
+						<div class="input"><span>Harbour &amp; Pine Studio</span></div>
+					</div>
+					<ul class="review">
+						<li><span>You become an owner of the workspace and the instance admin. Two-step sign-in is offered next.</span></li>
+						<li><span>Using this link closes it for good.</span></li>
+					</ul>
+				</div>
+				<div class="dialog-foot">
+					<span class="spacer"></span>
+					<button class="btn btn-primary">Create account and open the dashboard</button>
+				</div>
+			</div>
+		</section>
+	</div>
+</main>
+
+<script>window.PAGE = { manual: true }</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script>
+document.getElementById('theme').addEventListener('click', () => {
+	const root = document.documentElement
+	if (root.dataset.theme === 'dark') delete root.dataset.theme
+	else root.dataset.theme = 'dark'
+})
+document.documentElement.dataset.h = document.documentElement.scrollHeight
+</script>
+</body>
+</html>

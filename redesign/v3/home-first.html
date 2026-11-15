@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home, the first day · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page: the guide's steps. */
+.gd-step { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 4px 14px; align-items: start; padding: 14px 20px; }
+.gd-step + .gd-step { border-top: 1px solid var(--line); }
+.gd-step > .icon { width: 20px; height: 20px; margin-top: 1px; color: var(--ink-3); }
+.gd-step.done > .icon { color: var(--ok); }
+.gd-step.now > .icon { color: var(--run); }
+.gd-step b { font-weight: 600; }
+.gd-step p { margin-top: 2px; color: var(--ink-2); font-size: 13.5px; }
+.gd-step.done b { font-weight: 500; color: var(--ink-2); }
+</style>
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" style="font-size:14px;font-weight:650">HP</span>
+		<div>
+			<div class="title-line">
+				<h1>Welcome, Kingsley</h1>
+				<span class="state run pill">3 of 7 done</span>
+			</div>
+			<p class="verdict">Stackstead is running on control-01, edge-01 has joined, and portal-web is deploying for the first time. Next, its backups. Each step ticks itself when it is really done, on any device.</p>
+		</div>
+	</div>
+
+	<div class="stack">
+		<div class="cols" style="grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);align-items:start">
+			<section class="panel" aria-labelledby="guide">
+				<div class="panel-head">
+					<h2 class="panel-title" id="guide">Getting started</h2>
+					<span class="panel-note">Leave it any time; it waits here</span>
+					<div class="panel-tools"><button class="btn btn-sm btn-ghost">Hide the guide</button></div>
+				</div>
+				<div class="gd-step done">
+					<svg class="icon"><use href="#i-circle-check"/></svg>
+					<div><b>Your account and workspace</b><p>Harbour &amp; Pine Studio, at 14:02.</p></div>
+				</div>
+				<div class="gd-step done">
+					<svg class="icon"><use href="#i-circle-check"/></svg>
+					<div><b>A server to run apps on</b><p>edge-01 joined at 14:20.</p></div>
+				</div>
+				<div class="gd-step done">
+					<svg class="icon"><use href="#i-circle-check"/></svg>
+					<div><b>Your code</b><p>GitHub, harbourpine, 7 repositories.</p></div>
+				</div>
+				<div class="gd-step now">
+					<svg class="icon"><use href="#i-loader-circle"/></svg>
+					<div><b>A first deploy</b><p>portal-web is building on edge-01, step 3 of 9. It ticks when it answers at its address.</p></div>
+					<a class="btn btn-sm" href="deployment.html">Watch it</a>
+				</div>
+				<div class="gd-step">
+					<svg class="icon"><use href="#i-circle-dashed"/></svg>
+					<div><b>Backups</b><p>Somewhere off your servers, and a first copy made. Two storages are safer than one.</p></div>
+					<a class="btn btn-sm btn-primary" href="add-storage.html">Add a storage</a>
+				</div>
+				<div class="gd-step">
+					<svg class="icon"><use href="#i-circle-dashed"/></svg>
+					<div><b>A first restore test</b><p>Proves a backup can be brought back. It runs by itself the Sunday after the first copy.</p></div>
+				</div>
+				<div class="gd-step">
+					<svg class="icon"><use href="#i-circle-dashed"/></svg>
+					<div><b>Someone else in</b><p>A second person who can help, so you are not the only way in.</p></div>
+					<a class="btn btn-sm" href="invite.html">Invite</a>
+				</div>
+			</section>
+
+			<div class="stack">
+				<section class="panel" aria-labelledby="sample">
+					<div class="panel-head">
+						<h2 class="panel-title" id="sample">Try a deploy first</h2>
+					</div>
+					<div class="fields">
+						<p class="muted" style="margin:0">A small sample app, deployed to edge-01 in about a minute, with an address and HTTPS. It shows what a deploy, its logs and a rollback look like before your own code. Delete it in one step afterwards.</p>
+						<button class="btn" style="align-self:flex-start"><svg class="icon"><use href="#i-play"/></svg>Deploy the sample</button>
+					</div>
+				</section>
+
+				<section class="panel" aria-labelledby="later">
+					<div class="panel-head">
+						<h2 class="panel-title" id="later">Later, when you want</h2>
+					</div>
+					<div class="rows divided loose">
+						<a class="row" href="platform-rules.html">
+							<svg class="icon"><use href="#i-globe"/></svg>
+							<div class="row-main"><b>Your own address for the dashboard</b><span>Now 95-217-14-62.sslip.io, which works.</span></div>
+						</a>
+						<a class="row" href="alert-channels.html">
+							<svg class="icon"><use href="#i-bell"/></svg>
+							<div class="row-main"><b>Where alerts go</b><span>Email to you, for now.</span></div>
+						</a>
+						<a class="row" href="account.html">
+							<svg class="icon"><use href="#i-key-round"/></svg>
+							<div class="row-main"><b>A passkey</b><span>A second way in if you lose your phone.</span></div>
+						</a>
+					</div>
+				</section>
+			</div>
+		</div>
+	</div>
+
+	<p class="foot">Demo. Sample data from 14 August, the first day, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'home',
+	crumbs: ['Home'],
+}
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+<script>
+// The first day: no alerts and no approvals yet, so the shell's usual counts are taken away.
+document.querySelectorAll('.plat .bubble, .bar a[href="bell.html"] .bubble').forEach((e) => {
+	if (!e.closest('a[href="deployments.html"]')) e.remove()
+})
+document.querySelectorAll('.plat [data-dot]').forEach((e) => {
+	if (e.getAttribute('href') !== 'deployments.html') e.removeAttribute('data-dot')
+})
+</script>
+</body>
+</html>
