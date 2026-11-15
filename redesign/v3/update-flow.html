@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>An update · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page's own layout: the steps of one flow, shown side by side. */
+.sheet {
+	max-width: 1360px;
+	margin: 0 auto;
+	padding: 28px 32px 56px;
+}
+.sheet-head {
+	display: flex;
+	align-items: flex-end;
+	gap: 16px;
+	margin-bottom: 28px;
+}
+.sheet-head p {
+	max-width: 78ch;
+	margin-top: 4px;
+	color: var(--ink-2);
+}
+.flow {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 40px;
+	align-items: start;
+}
+.specimen > h2 {
+	font-size: 14px;
+	font-weight: 600;
+}
+.specimen > p {
+	min-height: 58px;
+	margin: 3px 0 12px;
+	color: var(--ink-2);
+	font-size: 13px;
+}
+</style>
+</head>
+<body>
+
+<main class="sheet">
+	<div class="sheet-head">
+		<div>
+			<h1>An update</h1>
+			<p>Updating Stackstead from 0.2.0 to 0.2.1. Checks first, then what stops and the backup; the update step by step; and its two endings: done, or gone back by itself. The steps are shown side by side here; in the product they follow each other in one dialog, and the dashboard shows the progress while it is away.</p>
+		</div>
+		<button class="btn" id="theme" style="margin-left:auto">Switch light and dark</button>
+	</div>
+
+	<div class="flow">
+		<section class="specimen">
+			<h2>1. Checks, what stops, and the backup</h2>
+			<p>Dokploy checks its database and proxy first and lets you go on anyway. ServerAvatar holds the button until its checks pass. HivePaaS ticks a backup by default and says the dashboard stops for a few minutes while apps keep running. Here the stop is measured on this installation.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<div class="dialog-step"><span class="pips"><i class="now"></i><i></i><i></i></span>Step 1 of 3</div>
+					<h2>Update to 0.2.1</h2>
+					<p>For an instance admin. Nothing has changed yet.</p>
+				</div>
+				<div class="dialog-body">
+					<div class="checks wide">
+						<div class="check"><span class="state ok">Database</span><p>Answers, and its last backup at 22:29 is whole.</p></div>
+						<div class="check"><span class="state ok">Room</span><p>control-01 has 27 GB free. The update needs 1.2 GB.</p></div>
+						<div class="check"><span class="state ok">Running work</span><p>booking-api's build ends in about 2 minutes. The update waits for it.</p></div>
+						<div class="check"><span class="state ok">The download</span><p>0.2.1 is downloaded and matches its signature.</p></div>
+					</div>
+					<ul class="review">
+						<li><span>The dashboard is away for <b>about 5 to 10 minutes</b>. Your apps keep running.</span></li>
+						<li><span>A backup of control-01 is taken first. If the update fails its checks, Stackstead goes back to 0.2.0 from it, code and database, by itself.</span></li>
+						<li><span>Everyone stays signed in.</span></li>
+					</ul>
+				</div>
+				<div class="dialog-foot">
+					<button class="btn btn-ghost">Try it without changing anything</button>
+					<span class="spacer"></span>
+					<button class="btn">Not now</button>
+					<button class="btn btn-primary">Update</button>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>2. While it is away</h2>
+			<p>temps names each step as it runs, the database changes among them. Coolify counts the minutes. HivePaaS says what to do when it takes longer than expected. Here the page stays open and goes on by itself.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<div class="dialog-step"><span class="pips"><i class="done"></i><i class="now"></i><i></i></span>Step 2 of 3</div>
+					<h2>Updating to 0.2.1</h2>
+					<p>4 minutes so far. You can close this page; it goes on.</p>
+				</div>
+				<div class="dialog-body">
+					<div class="checks wide">
+						<div class="check"><span class="state ok">Backup</span><p>410 MB, written and read back. 1 min 10 s.</p></div>
+						<div class="check"><span class="state ok">Stopped</span><p>The dashboard stopped at 23:01. Apps run on.</p></div>
+						<div class="check"><span class="state run">Database</span><p>Adding one table. 1 of 1.</p></div>
+						<div class="check"><span class="state idle">Starting</span><p>Next: 0.2.1 starts and is checked.</p></div>
+						<div class="check"><span class="state idle">Checks</span><p>Then: sign-in, the database, each helper connected, and a deploy queue that moves.</p></div>
+					</div>
+				</div>
+				<div class="dialog-foot">
+					<span class="muted" style="font-size:13px">If it takes more than 20 minutes, you are told by email and Telegram.</span>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>3. Done</h2>
+			<p>ServerAvatar reloads with a countdown and says the version. Coolify says "Successfully upgraded to". Here the length is kept, so the next update can say how long it will be.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<div class="dialog-step"><span class="pips"><i class="done"></i><i class="done"></i><i class="done"></i></span>Step 3 of 3</div>
+					<h2>Stackstead runs 0.2.1</h2>
+					<p>The dashboard was away for 6 minutes 40 seconds, from 23:01.</p>
+				</div>
+				<div class="dialog-body">
+					<div class="checks wide">
+						<div class="check"><span class="state ok">Checks</span><p>All 4 passed. Held deploys started; 2 alerts that waited were sent.</p></div>
+						<div class="check"><span class="state run">Helpers</span><p>build-01 now, then main-01. edge-01 on Sunday at 04:00.</p></div>
+						<div class="check"><span class="state ok">Going back</span><p>Possible from today's backup until the next update.</p></div>
+					</div>
+				</div>
+				<div class="dialog-foot">
+					<span class="spacer"></span>
+					<a class="btn btn-primary" href="updates.html">Done</a>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>When it fails its checks</h2>
+			<p>ServerAvatar has three endings: put back, nothing changed, or possibly inconsistent; its own code admits the database is not put back. HivePaaS undoes a failed database change. Here the backup taken in step 1 puts back both, and the page says what was lost.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<h2>Stackstead went back to 0.2.0</h2>
+					<p>0.2.1 started, and its deploy queue did not move within 2 minutes. Nothing you did caused it.</p>
+				</div>
+				<div class="dialog-body">
+					<div class="checks wide">
+						<div class="check"><span class="state ok">Put back</span><p>Code and database, from the backup of 23:01. Away 11 minutes in all.</p></div>
+						<div class="check"><span class="state ok">Nothing lost</span><p>Nothing was saved in Stackstead while it was away.</p></div>
+						<div class="check"><span class="state idle">Helpers</span><p>Not touched. They stay on 0.2.0.</p></div>
+					</div>
+					<ul class="review">
+						<li><span>The report is kept with a reference. Sending it to the people who make Stackstead is your choice; it holds no names, addresses or secrets.</span></li>
+					</ul>
+				</div>
+				<div class="dialog-foot">
+					<button class="btn btn-ghost">See the report</button>
+					<span class="spacer"></span>
+					<button class="btn btn-primary">Close</button>
+				</div>
+			</div>
+		</section>
+	</div>
+</main>
+
+<script>window.PAGE = { manual: true }</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script>
+document.getElementById('theme').addEventListener('click', () => {
+	const root = document.documentElement
+	if (root.dataset.theme === 'dark') delete root.dataset.theme
+	else root.dataset.theme = 'dark'
+})
+document.documentElement.dataset.h = document.documentElement.scrollHeight
+</script>
+</body>
+</html>

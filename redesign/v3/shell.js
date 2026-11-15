@@ -201,7 +201,7 @@
 				{
 					label: 'Workspace',
 					items: [
-						['general', 'General'],
+						['general', 'General', '', '', 'workspace-general.html'],
 						['members', 'Members & roles', '3', '', 'members.html'],
 						['tokens', 'API tokens', '4', '', 'tokens.html'],
 						['usage', 'Usage & costs'],
@@ -225,9 +225,10 @@
 					label: 'Platform',
 					items: [
 						['control', 'Control server', '', '', 'server-control.html'],
-						['updates', 'Updates'],
-						['security', 'Security'],
-						['retention', 'Retention'],
+						['updates', 'Updates', '1', '', 'updates.html'],
+						['security', 'Rules & address', '', '', 'platform-rules.html'],
+						['retention', 'Retention', '', '', 'retention.html'],
+						['health', 'Health & what leaves', '', '', 'health.html'],
 						['people', 'People', '6', '', 'installation-people.html'],
 						['workspaces', 'Workspaces', '2', '', 'workspaces.html'],
 					],

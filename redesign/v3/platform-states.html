@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The platform, when something is unusual · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page's own layout: three lists side by side. */
+.sheet {
+	max-width: 1360px;
+	margin: 0 auto;
+	padding: 28px 32px 56px;
+}
+.sheet-head {
+	display: flex;
+	align-items: flex-end;
+	gap: 16px;
+	margin-bottom: 28px;
+}
+.sheet-head p {
+	max-width: 78ch;
+	margin-top: 4px;
+	color: var(--ink-2);
+}
+.flow {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 28px;
+	align-items: start;
+}
+.specimen > h2 {
+	font-size: 14px;
+	font-weight: 600;
+}
+.specimen > p {
+	min-height: 114px;
+	margin: 3px 0 12px;
+	color: var(--ink-2);
+	font-size: 13px;
+}
+.specimen .checks {
+	background: var(--surface);
+}
+.specimen .check {
+	flex-direction: column;
+	gap: 3px;
+	padding: 12px 14px;
+}
+.specimen .check .state {
+	width: auto;
+	font-weight: 600;
+}
+.specimen .check p {
+	font-size: 13.5px;
+}
+.specimen .check .link {
+	margin-top: 3px;
+}
+</style>
+</head>
+<body>
+
+<main class="sheet">
+	<div class="sheet-head">
+		<div>
+			<h1>The platform, when something is unusual</h1>
+			<p>What Settings says about an update, Stackstead's own health, its address and rules, and how long things are kept, when things do not go the plain way. Each says what still runs, and one way forward.</p>
+		</div>
+		<button class="btn" id="theme" style="margin-left:auto">Switch light and dark</button>
+	</div>
+
+
+	<div class="flow">
+		<section class="specimen">
+			<h2>An update</h2>
+			<p>ServerAvatar: "The previous version was restored, so the panel is still working." HivePaaS refuses to go back a version: "database changes only run forward." Coolify does not update when its backup fails. temps says which version still runs.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state warn">A security fix is out</span>
+					<p>0.2.1 fixes a password link that could be used twice. Instance admins were told by email and Telegram on Monday.</p>
+					<a class="link" href="update-flow.html">Review the update<svg class="icon"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="check">
+					<span class="state err">A check holds it</span>
+					<p>control-01 has 0.8 GB free; the update needs 1.2 GB. Nothing was started. Shorter retention or a bigger disk frees room.</p>
+				</div>
+				<div class="check">
+					<span class="state err">The backup failed, so no update</span>
+					<p>The backup could not be read back whole. 0.2.0 runs on, untouched. Try again, or look at the backup first.</p>
+				</div>
+				<div class="check">
+					<span class="state ok">Went back by itself</span>
+					<p>0.2.1 started and its checks failed. Code and database were put back from the backup of 23:01. Away 11 minutes.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Taking longer</span>
+					<p>20 minutes so far, longer than ever here. It goes on. Instance admins were told; the page goes on by itself.</p>
+				</div>
+				<div class="check">
+					<span class="state err">Not back after an hour</span>
+					<p>control-01 has not answered. Your apps run on. On the server, stackstead status says where it stopped; the kit's rebuild works too.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">A helper did not start</span>
+					<p>build-01's helper did not start on 0.2.1 and went back to 0.2.0. main-01 and edge-01 wait. Builds go on.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Going back</span>
+					<p>To 0.2.0, from today's backup. Anything saved since 23:08 would be lost: 1 deployment and 3 changes, listed first.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Too old to go back</span>
+					<p>Going back to 0.1.4 is not possible: 0.2.0 changed the database for good. Only a rebuild from a backup of that time would.</p>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>Health and what leaves</h2>
+			<p>ServerAvatar's health page gives each failed check its fix, and "Copy report". ServerOS and Zeabur list in their documents every field sent and never sent, and how to see it without sending. Nobody shows it on a screen.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state err">The work queue is stuck</span>
+					<p>3 deploys have waited 12 minutes and nothing takes them. stackstead restart worker on control-01 starts it again; nothing is lost.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">A helper is behind</span>
+					<p>old-web-02 runs 0.1.4 and is not connected. It updates itself when it is back, before it takes any work.</p>
+				</div>
+				<div class="check">
+					<span class="state err">The clock is off</span>
+					<p>control-01 is 3 minutes from true time. Sign-in codes may be refused and certificates misjudged. Its time service has stopped.</p>
+				</div>
+				<div class="check">
+					<span class="state err">Own backup late</span>
+					<p>The hourly backup of control-01 has not run since 19:29. hp-backups is full. Stackstead's own backup goes to hp-offsite meanwhile.</p>
+				</div>
+				<div class="check">
+					<span class="state ok">The count was sent</span>
+					<p>Today at 06:12, the 6 fields shown, to Stackstead's makers. The page keeps the last one sent.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">The count could not be sent</span>
+					<p>No answer. It is not sent again today, and nothing else is tried.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">No check for new versions</span>
+					<p>GitHub did not answer for 6 hours. Nothing is wrong here; you may miss a new version until it does.</p>
+				</div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>Address, rules and keeping</h2>
+			<p>CapRover refuses to change its root domain once HTTPS is on and points to its documents. Dokploy gives the command to open its port again if you shut yourself out. temps warns that shortening a time deletes data. ServerAvatar shows how many entries there are now.</p>
+			<div class="checks">
+				<div class="check">
+					<span class="state err">The new address does not point here</span>
+					<p>stackstead.harbourpine.example points to 203.0.113.80. Nothing was moved. The record to make is shown.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">Moved; GitHub not changed yet</span>
+					<p>The dashboard is at its new address. No push has arrived since, because the GitHub App still calls the old one. It redirects, which GitHub does not follow.</p>
+				</div>
+				<div class="check">
+					<span class="state err">This would shut you out</span>
+					<p>The address you are on, 86.12.44.9, is not in the new list. It was not saved.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">The certificate cannot renew</span>
+					<p>Port 80 on control-01 does not answer from outside. The current certificate has 9 days left.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">A shorter time deletes</span>
+					<p>Logs from 14 days to 7: 2.3 GB, every line from before 3 November, deleted on saving. It cannot be undone.</p>
+				</div>
+				<div class="check">
+					<span class="state idle">Less than the minimum</span>
+					<p>Activity cannot be kept less than 90 days, so 30 days is not offered.</p>
+				</div>
+				<div class="check">
+					<span class="state warn">History filling the disk</span>
+					<p>Logs grew to 900 MB a day this week, three times the usual. booking-api writes most. At this pace control-01 is full in 26 days.</p>
+				</div>
+			</div>
+		</section>
+	</div>
+</main>
+
+<script>window.PAGE = { manual: true }</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script>
+document.getElementById('theme').addEventListener('click', () => {
+	const root = document.documentElement
+	if (root.dataset.theme === 'dark') delete root.dataset.theme
+	else root.dataset.theme = 'dark'
+})
+document.documentElement.dataset.h = document.documentElement.scrollHeight
+</script>
+</body>
+</html>
