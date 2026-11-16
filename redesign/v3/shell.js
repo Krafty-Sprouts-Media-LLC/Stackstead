@@ -330,8 +330,8 @@
 		return `
 		<nav class="plat ${cls}" aria-label="Stackstead">
 			<button class="ws" title="Switch workspace"><span class="ws-tile">HP</span><span class="ws-text"><b>Harbour &amp; Pine Studio</b><span>Self-hosted</span></span>${icon('chevrons-up-down')}</button>
-			<button class="find">${icon('search')}<span>Find anything</span><kbd>Ctrl K</kbd></button>
-			<button class="btn btn-primary new">${icon('plus')}New</button>
+			<a class="find" href="search.html">${icon('search')}<span>Find anything</span><kbd>Ctrl K</kbd></a>
+			<a class="btn btn-primary new" href="new-menu.html">${icon('plus')}New</a>
 			<div class="plat-links">${links}</div>
 			<div class="plat-foot">
 				<span class="state ok">control-01 healthy</span>
