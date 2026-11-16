@@ -78,6 +78,9 @@ type Deployment struct {
 	Source string
 	// CommitSHA is the commit a deployment from Git built; empty otherwise.
 	CommitSHA string
+	// CommitMessage is the first line of the pushed commit's message, at most
+	// 200 characters; empty for a deployment not made from a push.
+	CommitMessage string
 	// Images are the images built from Git for this deployment, by service.
 	Images map[uuid.UUID]BuiltImage
 	// WaitChecks is false once someone chose to go live without waiting for
@@ -88,6 +91,16 @@ type Deployment struct {
 	// Label says what the deploy is when its tag does not, for example
 	// "Rebuilt 1e77b03 (not the original image)".
 	Label string
+}
+
+// FirstLine is a commit message's first line, trimmed, at most 200 characters.
+func FirstLine(msg string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(msg), "\n")
+	line = strings.TrimSpace(line)
+	if r := []rune(line); len(r) > 200 {
+		line = string(r[:200])
+	}
+	return line
 }
 
 // BuiltImage is an image built from Git for one service of a deployment.
@@ -117,20 +130,20 @@ func Create(ctx context.Context, q db.Querier, d Deployment) (uuid.UUID, error) 
 			return uuid.Nil, err
 		}
 	}
-	_, err := q.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, group_id, service_id, service_ids, trigger, tag, snapshot, started_by, source, commit_sha, image_digests, delivery, label)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, nullif($12, ''), $13, nullif($14, ''), nullif($15, ''))`,
-		id, d.WorkspaceID, d.EnvironmentID, d.GroupID, d.ServiceID, d.ServiceIDs, d.Trigger, d.Tag, d.Snapshot, d.StartedBy, d.Source, d.CommitSHA, images, d.Delivery, d.Label)
+	_, err := q.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, group_id, service_id, service_ids, trigger, tag, snapshot, started_by, source, commit_sha, image_digests, delivery, label, commit_message)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, nullif($12, ''), $13, nullif($14, ''), nullif($15, ''), $16)`,
+		id, d.WorkspaceID, d.EnvironmentID, d.GroupID, d.ServiceID, d.ServiceIDs, d.Trigger, d.Tag, d.Snapshot, d.StartedBy, d.Source, d.CommitSHA, images, d.Delivery, d.Label, FirstLine(d.CommitMessage))
 	return id, err
 }
 
 const depCols = `id, workspace_id, environment_id, group_id, service_id, service_ids, trigger, tag, status, coalesce(failed_step, ''), coalesce(reason, ''),
-	snapshot, log, started_by, created_at, started_at, finished_at, source, coalesce(commit_sha, ''), image_digests, wait_checks, coalesce(delivery, ''), coalesce(label, '')`
+	snapshot, log, started_by, created_at, started_at, finished_at, source, coalesce(commit_sha, ''), image_digests, wait_checks, coalesce(delivery, ''), coalesce(label, ''), commit_message`
 
 func scanDep(r pgx.Row) (Deployment, error) {
 	var d Deployment
 	var images []byte
 	err := r.Scan(&d.ID, &d.WorkspaceID, &d.EnvironmentID, &d.GroupID, &d.ServiceID, &d.ServiceIDs, &d.Trigger, &d.Tag, &d.Status, &d.FailedStep, &d.Reason,
-		&d.Snapshot, &d.Log, &d.StartedBy, &d.CreatedAt, &d.StartedAt, &d.FinishedAt, &d.Source, &d.CommitSHA, &images, &d.WaitChecks, &d.Delivery, &d.Label)
+		&d.Snapshot, &d.Log, &d.StartedBy, &d.CreatedAt, &d.StartedAt, &d.FinishedAt, &d.Source, &d.CommitSHA, &images, &d.WaitChecks, &d.Delivery, &d.Label, &d.CommitMessage)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Deployment{}, projects.ErrNotFound
 	}

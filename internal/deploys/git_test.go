@@ -581,3 +581,17 @@ func TestPush_SkipCommitIsLoggedNotDeployed(t *testing.T) {
 		t.Fatalf("trigger log %+v", events)
 	}
 }
+
+func TestPush_DeploymentKeepsTheCommitMessage(t *testing.T) {
+	g := setupGit(t)
+	p := push(commit('a'))
+	p.HeadMessage = "Add SMS booking reminders\n\nLonger body that is not kept."
+	ids, _ := g.onPush(t, "d-msg", p)
+	if len(ids) != 1 {
+		t.Fatalf("queued %v", ids)
+	}
+	d := g.wait(t, ids[0])
+	if d.CommitMessage != "Add SMS booking reminders" {
+		t.Fatalf("commit message %q", d.CommitMessage)
+	}
+}

@@ -85,7 +85,7 @@ func (s *server) serviceDeployments(w http.ResponseWriter, r *http.Request) {
 	for _, d := range list {
 		items = append(items, map[string]any{"id": d.ID, "trigger": d.Trigger, "tag": d.Tag, "status": d.Status, "failedStep": d.FailedStep,
 			"reason": d.Reason, "startedBy": d.StartedBy, "createdAt": d.CreatedAt, "startedAt": d.StartedAt, "finishedAt": d.FinishedAt,
-			"source": d.Source, "commit": d.CommitSHA, "label": d.Label})
+			"source": d.Source, "commit": d.CommitSHA, "commitMessage": d.CommitMessage, "label": d.Label})
 	}
 	writeJSON(w, 200, map[string]any{"deployments": items})
 }

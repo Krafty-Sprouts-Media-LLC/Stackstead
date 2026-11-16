@@ -108,6 +108,7 @@ type Request struct {
 	Source        string // where a CI deploy came from (a run URL), for the trigger log
 	Actor         actions.Actor
 	Commit        string // the commit a deploy from Git builds
+	CommitMessage string // the pushed commit's message, kept on the deployment
 	Delivery      string // the GitHub delivery that asked for it
 	rollback      map[uuid.UUID]ServiceSnapshot
 	images        map[uuid.UUID]BuiltImage      // services to build from Git, with their commit
@@ -343,7 +344,7 @@ func (e *Engine) Create(ctx context.Context, q db.Querier, req Request) (uuid.UU
 		shown, source = short(req.Commit), services.SourceGit
 	}
 	id, err := Create(ctx, q, Deployment{WorkspaceID: req.WorkspaceID, EnvironmentID: envID, GroupID: req.GroupID, ServiceID: req.ServiceID,
-		ServiceIDs: ids, Trigger: req.Trigger, Tag: shown, StartedBy: req.Actor.Label, Source: source, CommitSHA: req.Commit,
+		ServiceIDs: ids, Trigger: req.Trigger, Tag: shown, StartedBy: req.Actor.Label, Source: source, CommitSHA: req.Commit, CommitMessage: req.CommitMessage,
 		Images: req.images, Delivery: req.Delivery, Label: req.label})
 	if err != nil {
 		return uuid.Nil, err

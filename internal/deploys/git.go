@@ -473,7 +473,7 @@ func (e *Engine) queuePush(ctx context.Context, ws, env uuid.UUID, affected []se
 		e.supersede(o.id, short(p.After))
 	}
 
-	req := Request{WorkspaceID: ws, Trigger: TriggerGit, Commit: p.After, Delivery: delivery,
+	req := Request{WorkspaceID: ws, Trigger: TriggerGit, Commit: p.After, CommitMessage: p.HeadMessage, Delivery: delivery,
 		Actor: actions.Actor{Kind: actions.ActorSystem, Label: p.Pusher}, images: map[uuid.UUID]BuiltImage{}}
 	for _, s := range affected {
 		req.images[s.ID] = BuiltImage{Commit: p.After, Repo: p.FullName, RepoID: p.RepoID, InstallationID: p.InstallationID}
