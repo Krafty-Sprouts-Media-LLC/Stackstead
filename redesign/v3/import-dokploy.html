@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moving in from Dokploy · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page's own layout: the steps of the move, side by side. */
+.sheet { max-width: 1360px; margin: 0 auto; padding: 28px 32px 56px; }
+.sheet-head { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 28px; }
+.sheet-head p { max-width: 82ch; margin-top: 4px; color: var(--ink-2); }
+.flow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px; align-items: start; }
+.specimen > h2 { font-size: 14px; font-weight: 600; }
+.specimen > p { min-height: 58px; margin: 3px 0 12px; color: var(--ink-2); font-size: 13px; }
+.wide { grid-column: 1 / -1; }
+.grade { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; white-space: nowrap; }
+.grade::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); }
+.grade.ok::before { background: var(--ok); }
+.grade.note::before { background: var(--run, var(--ink-3)); }
+.grade.step::before { background: var(--warn); }
+.grade.stay::before { background: transparent; border: 1.5px solid var(--ink-3); }
+#report td:nth-child(3) { white-space: normal; }
+#switch td:nth-child(2) { white-space: normal; }
+.cmp { display: grid; grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr)) auto; gap: 0; font-size: 13px; }
+.cmp > * { padding: 7px 0; border-top: 1px solid var(--line); }
+.cmp > .h { border-top: 0; color: var(--ink-3); font-size: 12px; font-weight: 600; }
+.cmp .num { font-variant-numeric: tabular-nums; }
+.dns { margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.dns li { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
+.dns li:first-child { border-top: 0; }
+.dns li .icon { width: 16px; height: 16px; margin-top: 2px; color: var(--ok); }
+.dns li.now .icon { color: var(--run, var(--ink-2)); }
+.dns li.wait .icon { color: var(--ink-3); }
+.dns li span:last-child { color: var(--ink-3); font-size: 12.5px; }
+</style>
+</head>
+<body>
+
+<main class="sheet">
+	<div class="sheet-head">
+		<div>
+			<h1>Moving in from Dokploy</h1>
+			<p>Kingsley moves Lakeside Florist, a client still on an old Dokploy server (dok-01, 65.108.12.40), into Stackstead. Dokploy is only read, the data is copied and checked, everything runs first on temporary addresses, and each service is switched on its own while Dokploy keeps serving. Opened from New, Import. Only owners import.</p>
+		</div>
+		<button class="btn" id="theme" style="margin-left:auto">Switch light and dark</button>
+	</div>
+
+	<div class="flow">
+		<section class="specimen">
+			<h2>1. Connect, reading only</h2>
+			<p>temps asks for each panel's own login and graded plan. Openship reminds you to remove its connection afterwards. Here an API key that only reads, and a helper on the Dokploy server that only copies data, removed at the end.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<div class="dialog-step">Step 1 of 5 <span class="pips"><i></i><i></i><i></i><i></i><i></i></span></div>
+					<h2>Connect to your Dokploy</h2>
+					<p>Nothing in Dokploy is changed. Your sites keep running there until you switch each one.</p>
+				</div>
+				<div class="dialog-body">
+					<div class="field"><span class="label">Dokploy's address</span><div class="input"><span>https://panel.lakesideflorist.example</span></div></div>
+					<div class="field"><span class="label">API key <small>Dokploy, Settings, Profile, API</small></span><div class="input"><span class="dots muted">••••••••••••••••••••</span></div><span class="help">Used to read settings only. Pasted by you; kept encrypted, and deleted when the move ends.</span></div>
+					<div class="field">
+						<span class="label">To copy the data, on dok-01 <small>once, as root</small></span>
+						<div class="copy-line"><code>curl -fsSL https://panel.harbourpine.example/move | sh -s -- 7Hq2…</code><button class="btn btn-sm"><svg class="icon"><use href="#i-copy"/></svg>Copy</button></div>
+						<span class="help">Starts Stackstead's helper in a mode that only reads volumes and dumps databases. It opens no ports and leaves Dokploy's proxy alone. Removed at the end.</span>
+					</div>
+				</div>
+				<div class="dialog-foot"><span class="state ok">dok-01 helper connected</span><span class="spacer"></span><button class="btn btn-primary">Look at what is there</button></div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>2. The report, before anything moves</h2>
+			<p>temps grades each item down to data that may be lost. ServerAvatar gives a reason for each thing it skips. Here each Dokploy item, what it becomes, and one of four grades. The report is kept after the move, to read or download.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<div class="dialog-step">Step 2 of 5 <span class="pips"><i></i><i></i><i></i><i></i><i></i></span></div>
+					<h2>Lakeside Florist: 7 things found</h2>
+					<p><span class="grade ok">Comes over</span> 3 · <span class="grade note">With a note</span> 2 · <span class="grade step">Data needs a step</span> 1 · <span class="grade stay">Stays behind</span> 1</p>
+				</div>
+				<div class="dialog-body" style="padding-top:4px">
+					<table class="table" id="report">
+						<thead><tr><th>In Dokploy</th><th>Becomes</th><th>Note</th></tr></thead>
+						<tbody>
+							<tr><td class="two"><b>shop-web</b><span>Application, from Git</span></td><td><span class="grade ok">shop-web</span></td><td>Built again from main, the same commit as live.</td></tr>
+							<tr><td class="two"><b>shop-api</b><span>Application, an image</span></td><td><span class="grade ok">shop-api</span></td><td>11 variables, 3 of them secret.</td></tr>
+							<tr><td class="two"><b>florist-db</b><span>Postgres 16, 1.8 GB</span></td><td><span class="grade ok">florist-db</span></td><td>A managed Postgres 16. Copied by a dump, then checked.</td></tr>
+							<tr><td class="two"><b>florist-cache</b><span>Redis</span></td><td><span class="grade note">florist-cache</span></td><td>Starts empty: what is cached is made again.</td></tr>
+							<tr><td class="two"><b>stats</b><span>Compose, Umami</span></td><td><span class="grade note">stats, stats-db</span></td><td>Two services from its file; dokploy-network dropped.</td></tr>
+							<tr><td class="two"><b>uploads</b><span>Volume of shop-api, 3.2 GB</span></td><td><span class="grade step">kept folder</span></td><td>Copied while shop-api writes to it: a last copy at the switch takes about 40 s.</td></tr>
+							<tr><td class="two"><b>2 unused volumes</b><span>No service uses them, 640 MB</span></td><td><span class="grade stay">left behind</span></td><td>On dok-01, untouched. Their names are in the report.</td></tr>
+						</tbody>
+					</table>
+				</div>
+				<div class="dialog-foot"><button class="btn"><svg class="icon"><use href="#i-download"/></svg>Download the report</button><span class="spacer"></span><button class="btn btn-primary">Copy into a new project, on edge-01</button></div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>3. Copied, and checked before anything switches</h2>
+			<p>Dokku tells you to check your data yourself after a move. Nobody checks it for you. Here each copy is compared on both sides, and a service runs on a temporary address before it can be switched.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<div class="dialog-step">Step 3 of 5 <span class="pips"><i></i><i></i><i></i><i></i><i></i></span></div>
+					<h2>Everything runs, on temporary addresses</h2>
+					<p>Dokploy still serves every visitor. Open each one below and try it.</p>
+				</div>
+				<div class="dialog-body">
+					<div class="cmp">
+						<span class="h">Data</span><span class="h">On dok-01</span><span class="h">In Stackstead</span><span class="h"></span>
+						<span>florist-db, 14 tables</span><span class="num">412,880 rows</span><span class="num">412,880 rows</span><span class="state ok">Same</span>
+						<span>florist-db, newest order</span><span class="num">22:37</span><span class="num">22:37</span><span class="state ok">Same</span>
+						<span>uploads, files</span><span class="num">18,204 · 3.2 GB</span><span class="num">18,204 · 3.2 GB</span><span class="state ok">Same</span>
+						<span>stats-db</span><span class="num">96 MB</span><span class="num">96 MB</span><span class="state ok">Same</span>
+					</div>
+					<ul class="review" style="margin-top:12px">
+						<li><span><b>shop-web</b> at shop-web-lf.harbourpine.example: answers 200, 210 ms.</span></li>
+						<li><span><b>shop-api</b> at shop-api-lf.harbourpine.example: answers, health check passing.</span></li>
+						<li><span>Orders placed on Dokploy since the copy are copied again at the switch.</span></li>
+					</ul>
+				</div>
+				<div class="dialog-foot"><span class="muted">Copied 22:10 to 22:31</span><span class="spacer"></span><button class="btn btn-primary">Choose what to switch</button></div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>4. Switching, one service at a time</h2>
+			<p>temps leaves DNS to you; Openship waits "Awaiting cutover". Nobody shortens how long the old record is remembered, checks the new one, or switches back. Here all three: Cloudflare holds lakesideflorist.example, so Stackstead changes the records itself.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<div class="dialog-step">Step 4 of 5 <span class="pips"><i></i><i></i><i></i><i></i><i></i></span></div>
+					<h2>Switch shop-web and shop-api</h2>
+					<p>lakesideflorist.example, www and api move to edge-01 (178.62.40.117).</p>
+				</div>
+				<div class="dialog-body">
+					<ul class="dns">
+						<li><svg class="icon"><use href="#i-circle-check"/></svg><span>At 21:40, the records were told to be remembered for 1 minute, not 1 hour</span><span>done</span></li>
+						<li><svg class="icon"><use href="#i-circle-check"/></svg><span>A last copy of uploads and of new orders</span><span>38 s</span></li>
+						<li class="now"><svg class="icon"><use href="#i-loader-circle"/></svg><span>3 records now point to edge-01; HTTPS issued for all 3</span><span>now</span></li>
+						<li class="wait"><svg class="icon"><use href="#i-circle-dashed"/></svg><span>Checked from outside: all visitors reach edge-01</span><span>about 2 min</span></li>
+					</ul>
+					<ul class="outcome" style="margin-top:12px">
+						<li class="stays"><svg class="icon"><use href="#i-undo-2"/></svg><span><b>Switch back</b> for 7 days: the records go back to dok-01, and orders taken here are copied back first. Dokploy keeps running until you let it go.</span></li>
+					</ul>
+				</div>
+				<div class="dialog-foot"><span class="muted">stats switches on its own, later</span><span class="spacer"></span><button class="btn">Switch back</button></div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>5. Letting Dokploy go</h2>
+			<p>Openship removes the old containers only with your approval. ServerAvatar retires the old agent. Here the helper leaves dok-01, the key is deleted, and Dokploy is yours to remove; the report stays.</p>
+			<div class="dialog">
+				<div class="dialog-head">
+					<div class="dialog-step">Step 5 of 5 <span class="pips"><i></i><i></i><i></i><i></i><i></i></span></div>
+					<h2>Lakeside Florist has moved</h2>
+					<p>All 4 addresses have reached edge-01 for 3 days with no problem. Switching back ends in 4 days.</p>
+				</div>
+				<div class="dialog-body">
+					<ul class="outcome">
+						<li class="goes"><svg class="icon"><use href="#i-trash-2"/></svg><span><b>Removed now:</b> the helper on dok-01 and the Dokploy API key.</span></li>
+						<li class="stays"><svg class="icon"><use href="#i-server"/></svg><span><b>Left as it is:</b> Dokploy and everything on dok-01. Stackstead never deletes there; shut it down when you are sure.</span></li>
+						<li class="stays"><svg class="icon"><use href="#i-file-text"/></svg><span><b>Kept:</b> the move's report, in Lakeside Florist's Activity, with what came, what was left and every check.</span></li>
+					</ul>
+				</div>
+				<div class="dialog-foot"><button class="btn">Not yet</button><span class="spacer"></span><button class="btn btn-primary">Finish the move</button></div>
+			</div>
+		</section>
+
+		<section class="specimen">
+			<h2>What it says when something is unusual</h2>
+			<div class="checks wide">
+				<div class="check"><span class="state err">Not the same</span><p>florist-db has 412,880 rows there and 412,871 here. Nothing can switch; copy again, or see the 9 rows that differ.</p></div>
+				<div class="check"><span class="state warn">DNS elsewhere</span><p>The domain is at Namecheap. The exact records to change are shown, and checked every minute until they point here.</p></div>
+				<div class="check"><span class="state warn">Too new</span><p>This Dokploy is newer than the one the importer knows. It reads what it can, and says what it could not.</p></div>
+				<div class="check"><span class="state idle">Key reads more</span><p>The API key can also change Dokploy. It is only read; you may make a narrower one.</p></div>
+				<div class="check"><span class="state warn">Helper silent</span><p>dok-01's helper stopped answering at 22:20. The copy waits; nothing switched.</p></div>
+				<div class="check"><span class="state ok">Switched back</span><p>At 09:12 Kingsley switched shop-web back. 6 orders taken here were copied to Dokploy first.</p></div>
+			</div>
+		</section>
+	</div>
+</main>
+
+<script>window.PAGE = { manual: true }</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script>
+document.getElementById('theme').addEventListener('click', () => {
+	const root = document.documentElement
+	if (root.dataset.theme === 'dark') delete root.dataset.theme
+	else root.dataset.theme = 'dark'
+})
+document.documentElement.dataset.h = document.documentElement.scrollHeight
+</script>
+</body>
+</html>
