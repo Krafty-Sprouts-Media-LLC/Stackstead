@@ -118,27 +118,10 @@ func (s *server) workspaceDeployments(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, invalid("status must be queued, running, waiting, succeeded, failed or cancelled."), s.Logf)
 		return
 	}
-	list, err := projects.List(ctx, s.Pool, actorFrom(r), ws)
+	where, envIDs, _, err := s.visibleEnvironments(ctx, actorFrom(r), ws)
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
-	}
-	type place struct {
-		projectID    uuid.UUID
-		project, env string
-	}
-	where := map[uuid.UUID]place{}
-	envIDs := []uuid.UUID{}
-	for _, p := range list {
-		envs, err := projects.Environments(ctx, s.Pool, ws, p.ID)
-		if err != nil {
-			WriteError(w, err, s.Logf)
-			return
-		}
-		for _, e := range envs {
-			where[e.ID] = place{p.ID, p.Name, e.Name}
-			envIDs = append(envIDs, e.ID)
-		}
 	}
 	deps, err := deploys.ForWorkspace(ctx, s.Pool, ws, envIDs, before, status, limit)
 	if err != nil {
@@ -164,7 +147,7 @@ func (s *server) workspaceDeployments(w http.ResponseWriter, r *http.Request) {
 			svcNames = append(svcNames, names[id])
 		}
 		items = append(items, map[string]any{"id": d.ID, "serviceIds": d.ServiceIDs, "serviceNames": svcNames,
-			"projectId": at.projectID, "projectName": at.project, "environmentId": d.EnvironmentID, "environmentName": at.env,
+			"projectId": at.projectID, "projectName": at.project, "environmentId": d.EnvironmentID, "environmentName": at.envNm,
 			"trigger": d.Trigger, "tag": d.Tag, "status": d.Status, "failedStep": d.FailedStep, "reason": d.Reason,
 			"startedBy": d.StartedBy, "createdAt": d.CreatedAt, "startedAt": d.StartedAt, "finishedAt": d.FinishedAt,
 			"source": d.Source, "commit": d.CommitSHA, "commitMessage": d.CommitMessage, "label": d.Label})

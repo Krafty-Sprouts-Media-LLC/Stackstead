@@ -152,6 +152,7 @@ func NewRouter(d Deps) *http.ServeMux {
 	if d.Box != nil {
 		s.mountVariables(h)
 		s.mountStaged(h)
+		s.mountSearch(h)
 		s.mountIntegrations(h)
 		s.mountCompose(h)
 		github.RegisterActions(d.Actions, d.Box, github.Options{BaseURL: d.GitHubURL, Client: d.GitHubClient, PublicURL: s.publicURL, AccessLost: services.SourceAccessLost})
