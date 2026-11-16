@@ -2084,6 +2084,65 @@ Decisions made while drawing, for the owner to overrule: "Fix safe things, ask f
 
 Drawn but not built yet: all of it. Nothing of the assistant, the approvals, the AI provider or AI clients is built. The design (5.10) covers the action layer with risk and undo, the three modes, the approvals queue, secrets never sent, receipts, the entry points, the providers and the cap, and MCP with OAuth and recent calls. Beyond the design, these pages add the five additions above.
 
+## What the references do for search and the New menu
+
+Compared on 2026-11-16, before anything was proposed or drawn. This is the search that opens from anywhere (the "Find anything" button and Ctrl K in the sidebar) and the "New" button under it. Both are in the frame since attempt 2 but were never drawn. I read Dokploy's, Coolify's and ServerOS's code, and Stackstead's design, demo v4 and built dashboard. Two studies read every other reference, ServerAvatar included; all 66 of their quoted lines were found in the code by a check.
+
+### Search from anywhere
+
+| Reference | How it opens | What it finds | With nothing typed, and with nothing found | Actions from it |
+|---|---|---|---|---|
+| Dokploy | Ctrl or Cmd J, with **no button to show it exists**; Ctrl K only puts the cursor in a page's own filter | "Search projects or settings": projects, services with their state, a hidden list of pages; Monitoring only with the right to see it | Every project and service; with no match, **"No projects added yet. Click on Create project."**, even when there are projects | None |
+| Coolify | "⌘K" or "Ctrl+K" by computer, and "/"; Tab switches to "This page" | "Search resources, paths, everything (type new for create)...": apps by name, **address** and id, services, every kind of database, servers by name and **IP**, projects, environments, about thirty pages with other words for each ("notifications alerts email discord telegram slack pushover"); pages hidden without the right; kept 5 minutes | "No results found"; "Nothing on this page" | **Typing "new" creates**: "new postgres", "new server", "new compose", then "Select server", "Select project", "Select environment" in the box |
+| ServerOS | Cmd or Ctrl K; "Search (⌘K)" in the sidebar, beside "Ask AI (⌘J)" | Machines by name or **IP**, services with "name · machine", monitors by address, workflows with On or Off, five of each, from 2 letters; pages; workspaces | Pages and workspaces; "Nothing matches “:query”." | **"Search logs for “:needle”"** for any 2 letters; "New monitor", "New workflow" |
+| ZaneOps | Ctrl or Cmd K, a "Command palette" button | "Search pages, resources, actions...": projects, services, environments, five of each, production first, **only what you may reach** | Pages; "No results"; "Searching..." | `>` for actions; **Tab on a service shows its actions** ("Deploy Service", "Start Service", "Stop Service", which run at once); opens already set to the service on screen; Escape steps back before it closes |
+| Zeabur | Cmd or Ctrl K, "Search" in the sidebar | "Jump to a project, service, replica, or domain"; services with a state dot; every word must match | **"Recent"**, the last 5 places; "Nothing found." | **"Open logs of ${name}"**, "Edit variables of ${name}", "Deploy an image in ${project}", for the service on screen and for one the words name |
+| temps | Cmd or Ctrl K, "Find…" (always shows ⌘K, also on Windows) | "Search projects, services, settings, and tools…"; about fifteen pages inside every project without opening it; ranked by the name, then **how often and how lately you opened it** | **"Suggested searches"** made from your own projects; "No results found." | Only the theme |
+| windmill | Ctrl or Cmd K | One box with signs: `>` "Search across completed runs", `#` "Search scripts/flows/apps based on content", `!` the service's own logs ("Service logs are only available to superadmins"); pages you may not open are greyed | With no match, it offers to ask the AI | Go to |
+| Peon | Cmd or Ctrl K, no button | "Search or jump to…": twelve fixed pages | "No results found." | None |
+| ServerAvatar | No search from anywhere. A switcher of applications: "Showing {shown} of {total} · type to search"; **switching keeps you on the same section** of the other app | Applications only, asked 250 ms after the last key | "No application matches “{query}”." | None |
+| Reguant | A box on the apps page only | "Search applications by name, repo, or domain..." | "Create a new deployment or refine your search input." | None |
+| Openship, HivePaaS, Stormkit, devpush, seelf, shokku, RootPanel, CapRover | None; a filter on a page at most | | | |
+| Dokku, Deis, Flynn, piku, Peas, Convox, Kamal, Capistrano | Command line: a list of apps, no filter; Deis lists "applications visible to the current user"; a wrong command: "Found no matching command, try 'deis help'" | | | |
+| Stackstead today | **Not built**: the dashboard has no search. The design: "Ctrl/Cmd+K palette: search resources, pages and individual settings; `>` for actions." Demo v4 draws it as "Find anything": "Search apps, servers, settings, or an action..."; groups Apps, Databases, Servers, Pages, Settings (each setting with where it lives), Actions (deploy booking-api, add a server, run all backups now, switch workspace, ask the assistant); "No matches. Try a server, app or setting name." | | | |
+
+### The New menu
+
+| Reference | Where | What it offers | When it cannot |
+|---|---|---|---|
+| Dokploy | Inside an environment only: "Create Service", a list headed "Actions" | Application, Database, Compose, Template, AI Assistant, Import; "No services added yet. Click on Create Service." | |
+| Coolify | In the search box ("type new for create"), and a button on each page | Project, server, team, storage, keys, Git sources, every kind of app and database; then which server, project and environment | "No servers available", "No projects available" |
+| ServerOS | A button on each page: "Connect machine", "Deploy a service" (a library with "Search services", "All services", "Your own code") | | |
+| ZaneOps | Inside an environment: "New" with "Service" and "Compose Stack"; "New project" on the list | "From Git provider", "From public Git repo URL", "From Docker Image" | Actions in search are kept to roles |
+| Zeabur | Inside a project: "New", and "New in ${project}" in its sidebar; "New project" on the list | "Docker image", "Deploy from Git", "Upload a folder", "Docker Compose", "App template", each database, "Object storage"; "Advanced": "From YAML…" | **"Install ${names} first"**, opening the steps; someone who may only look sees it closed, with the role that opens it |
+| windmill | "New" on the home list | Script, Flow, apps, "AI agent" and more; imports in one submenu (**"Import a hub project"**); **a short description of the option under the pointer** | Options kept to what your role may make |
+| Openship | **One button in the sidebar, "New Project"**, the only reference with one there | A library: "Deploy an app or import your own project." | In the mail part it becomes "Add mailbox", hidden until a mail server exists |
+| HivePaaS | On the page: "New Project" ("Empty project", "From Docker Compose"); in a project "New App", "New Function", "New From" | | **Shown but not usable** without the right to change |
+| ServerAvatar | A button on each page: "Create application", "Create a database" | "Pick an app, then fill in a few details." | **Not usable, with why**: "Your role does not include Application with Manage access. Ask an administrator to grant it." (its dashboard hides it instead) |
+| seelf, temps, devpush, Stormkit, shokku, Reguant, Peon | A button on each page, or the last line of a switcher ("New service", "Add new project") | | seelf: "No targets found", with a link to make one first |
+| The command-line tools | One create command for each kind (`apps:create`); Deis, Convox and Peas take the name from the folder or the Git remote; Dokku and piku make the app on the first push | | Dokku: "Re-enable app auto-creation or create an app with 'dokku apps:create %s'" |
+| Stackstead today | **Not built.** The v3 frame has a "New" button in the sidebar, never opened. Pages to create things are drawn: `new-project.html`, `new-service.html`, `new-database.html`, `add-server.html`, `add-domain.html`, `invite.html`, `add-check.html`, `add-channel.html`, `connect-git.html` | | |
+
+What this shows:
+
+- **Eight of twenty-five have search from anywhere.** It is how you get somewhere: everyone finds projects and services, and several find pages. **Only Coolify and ServerOS find a server by its IP, only Coolify and Zeabur find an address, and nobody finds a deployment by its commit or message, a person, or a variable's name.**
+- **With nothing typed** most show a fixed list. Zeabur shows the last places you were, temps suggests searches made from your own things. **Nobody shows what is waiting for you.**
+- **Doing something from search** exists in four (Coolify, ServerOS, ZaneOps, Zeabur): Zeabur's "Open logs of" and ZaneOps's actions for a chosen service are the best. **ZaneOps deploys and stops straight from the box, with no check.** Nobody sends a risky act to its usual confirmation.
+- **When nothing is found,** only ServerOS offers to look in the logs and only windmill offers to ask the AI. Nobody says why something you may not see is missing.
+- **Nobody has a New menu that works everywhere.** It is a button on each page, or a list inside one project. Openship's sidebar button is the nearest, and it only makes projects. Coolify alone creates from search.
+- **When you cannot make something,** ServerAvatar and Zeabur say why (the role, or what to install first), HivePaaS shows it unusable without a reason, and the rest hide it.
+- **Dokploy hides its search** behind a key nobody is told about, and tells you to create a project when nothing matches.
+
+What each reference adds:
+
+- **Coolify:** addresses, IPs and ids searchable; other words for each page; "This page" with Tab; creating from search with the server and project asked in the box.
+- **ServerOS:** "Search logs for" what you typed; five of each kind; the shortcut beside the assistant's.
+- **ZaneOps:** Tab on a result shows what you can do to it; opens set to what is on screen; Escape steps back; results kept to what you may reach, on the server too.
+- **Zeabur:** the last 5 places; a state dot on each service; verbs for a service the words name; "Install first" in the New menu; the role that opens a closed item.
+- **temps:** suggested searches from your own things; ranked by how often and how lately; pages inside every project. **windmill:** signs in one box for other kinds of search; ask the AI when nothing is found; a description of each New option; imports grouped.
+- **ServerAvatar:** "Showing {shown} of {total} · type to search"; switching keeps the section; a pause before asking the server; a create button that says which right is missing. **seelf:** a link to make what is missing first.
+- **Left out on purpose:** searching inside variable values or secrets; deleting from search; a search of the documentation (Stackstead has none yet); creating a workspace or a team from New, which stays in Settings.
+
 ## Two references added later: ServerOS and ServerAvatar OSS
 
 The owner added two folders to `.references/` on 2026-11-14, after twenty-two pieces had been compared and drawn. This section sets both against every piece, so that nothing drawn and nothing still to draw rests on a comparison that left them out. From the next piece on, both are read with all the others, and ServerOS is one I read in code myself, beside Dokploy and Coolify, because it is the closest to Stackstead in shape.
