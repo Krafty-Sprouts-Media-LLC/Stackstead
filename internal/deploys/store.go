@@ -168,6 +168,20 @@ func ForService(ctx context.Context, q db.Querier, wsID, serviceID uuid.UUID, li
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Deployment, error) { return scanDep(r) })
 }
 
+// ForWorkspace lists a workspace's deployments in the given environments,
+// newest first: those made before before (when set) and with the given
+// status (when not empty), at most limit.
+func ForWorkspace(ctx context.Context, q db.Querier, wsID uuid.UUID, envIDs []uuid.UUID, before *time.Time, status Status, limit int) ([]Deployment, error) {
+	rows, err := q.Query(ctx, `select `+depCols+` from deployments
+		where workspace_id = $1 and environment_id = any($2)
+		and ($3::timestamptz is null or created_at < $3) and ($4 = '' or status = $4)
+		order by created_at desc limit $5`, wsID, envIDs, before, string(status), limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Deployment, error) { return scanDep(r) })
+}
+
 // SetStatus moves a deployment on; finished statuses set finished_at.
 func SetStatus(ctx context.Context, q db.Querier, wsID, id uuid.UUID, s Status, failedStep, reason string) error {
 	_, err := q.Exec(ctx, `update deployments set status = $3, failed_step = nullif($4, ''), reason = nullif($5, ''),

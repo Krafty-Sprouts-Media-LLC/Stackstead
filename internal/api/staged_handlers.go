@@ -4,6 +4,8 @@ package api
 
 import (
 	"net/http"
+	"strconv"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -21,6 +23,7 @@ func (s *server) mountStaged(h func(string, http.HandlerFunc)) {
 	h("POST /api/v1/workspaces/{ws}/environments/{id}/staged/discard", act("staged.discard", 200, map[string]string{"id": "environmentId"}))
 	h("PATCH /api/v1/workspaces/{ws}/services/{id}/settings", act("service.update_settings", 200, map[string]string{"id": "serviceId"}))
 	h("GET /api/v1/workspaces/{ws}/services/{id}/deployments", ws(s.serviceDeployments))
+	h("GET /api/v1/workspaces/{ws}/deployments", ws(s.workspaceDeployments))
 	h("GET /api/v1/workspaces/{ws}/services/{id}/triggers", ws(s.serviceTriggers))
 	h("GET /api/v1/workspaces/{ws}/services/{id}/runs", ws(s.serviceRuns))
 }
@@ -85,6 +88,85 @@ func (s *server) serviceDeployments(w http.ResponseWriter, r *http.Request) {
 	for _, d := range list {
 		items = append(items, map[string]any{"id": d.ID, "trigger": d.Trigger, "tag": d.Tag, "status": d.Status, "failedStep": d.FailedStep,
 			"reason": d.Reason, "startedBy": d.StartedBy, "createdAt": d.CreatedAt, "startedAt": d.StartedAt, "finishedAt": d.FinishedAt,
+			"source": d.Source, "commit": d.CommitSHA, "commitMessage": d.CommitMessage, "label": d.Label})
+	}
+	writeJSON(w, 200, map[string]any{"deployments": items})
+}
+
+// workspaceDeployments lists every deployment in the projects the caller is
+// in, newest first: ?limit= (50, at most 200), ?before= (RFC 3339) and
+// ?status= (queued, running, waiting, succeeded, failed, cancelled).
+func (s *server) workspaceDeployments(w http.ResponseWriter, r *http.Request) {
+	ctx, ws, q := r.Context(), workspaceFrom(r), r.URL.Query()
+	limit := 50
+	if n, err := strconv.Atoi(q.Get("limit")); err == nil && n > 0 {
+		limit = min(n, 200)
+	}
+	var before *time.Time
+	if v := q.Get("before"); v != "" {
+		t, err := time.Parse(time.RFC3339Nano, v)
+		if err != nil {
+			WriteError(w, invalid("before must be a time, as the list gives it."), s.Logf)
+			return
+		}
+		before = &t
+	}
+	status := deploys.Status(q.Get("status"))
+	switch status {
+	case "", deploys.StatusQueued, deploys.StatusRunning, deploys.StatusWaiting, deploys.StatusSucceeded, deploys.StatusFailed, deploys.StatusCancelled:
+	default:
+		WriteError(w, invalid("status must be queued, running, waiting, succeeded, failed or cancelled."), s.Logf)
+		return
+	}
+	list, err := projects.List(ctx, s.Pool, actorFrom(r), ws)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	type place struct {
+		projectID    uuid.UUID
+		project, env string
+	}
+	where := map[uuid.UUID]place{}
+	envIDs := []uuid.UUID{}
+	for _, p := range list {
+		envs, err := projects.Environments(ctx, s.Pool, ws, p.ID)
+		if err != nil {
+			WriteError(w, err, s.Logf)
+			return
+		}
+		for _, e := range envs {
+			where[e.ID] = place{p.ID, p.Name, e.Name}
+			envIDs = append(envIDs, e.ID)
+		}
+	}
+	deps, err := deploys.ForWorkspace(ctx, s.Pool, ws, envIDs, before, status, limit)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	names := map[uuid.UUID]string{}
+	if rows, err := s.Pool.Query(ctx, `select id, name from services where workspace_id = $1`, ws); err == nil {
+		for rows.Next() {
+			var id uuid.UUID
+			var n string
+			if rows.Scan(&id, &n) == nil {
+				names[id] = n
+			}
+		}
+		rows.Close()
+	}
+	items := make([]map[string]any, 0, len(deps))
+	for _, d := range deps {
+		at := where[d.EnvironmentID]
+		svcNames := make([]string, 0, len(d.ServiceIDs))
+		for _, id := range d.ServiceIDs {
+			svcNames = append(svcNames, names[id])
+		}
+		items = append(items, map[string]any{"id": d.ID, "serviceIds": d.ServiceIDs, "serviceNames": svcNames,
+			"projectId": at.projectID, "projectName": at.project, "environmentId": d.EnvironmentID, "environmentName": at.env,
+			"trigger": d.Trigger, "tag": d.Tag, "status": d.Status, "failedStep": d.FailedStep, "reason": d.Reason,
+			"startedBy": d.StartedBy, "createdAt": d.CreatedAt, "startedAt": d.StartedAt, "finishedAt": d.FinishedAt,
 			"source": d.Source, "commit": d.CommitSHA, "commitMessage": d.CommitMessage, "label": d.Label})
 	}
 	writeJSON(w, 200, map[string]any{"deployments": items})
