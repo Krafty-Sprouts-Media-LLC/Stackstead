@@ -2156,6 +2156,59 @@ Decisions made while drawing, for the owner to overrule: the shortcut is Ctrl K,
 
 Drawn but not built yet: all of it. The built dashboard has no search and no New menu. The design has a Ctrl/Cmd+K palette for resources, pages and settings with `>` for actions; demo v4 drew it. Beyond the design, these sheets add the five additions above and the New menu itself.
 
+## What the references do for moving in: a Compose file, another panel, and what already runs
+
+Compared on 2026-11-16, before anything was proposed or drawn. This is bringing in what a person already has: a Compose file, a whole Dokploy, and apps already running on a server that Stackstead did not start. I read Dokploy's, Coolify's and ServerOS's code, and Stackstead's design, Phase 2 plan and built code. Two studies read every other reference, ServerAvatar included; all 93 of their quoted lines were found in the code by a check.
+
+### A Compose file
+
+| Reference | What it becomes | What it says about what it could not take | Before anything runs | Afterwards |
+|---|---|---|---|---|
+| Dokploy | **One "compose" thing**, its file in an editor. "Import Compose" takes only Dokploy's own export: "Paste your base64-encoded compose export here..." | Nothing | "Review the template information before importing": the file, domains, mounts | Edited as a file |
+| Coolify | **One stack**, "Create a multi-container service directly from a Compose file."; databases recognised by their image | Only that the file has at least one service | None | The file stays in charge |
+| ZaneOps | One stack, a card for each service | Refuses with a reason ("Build from source is not supported."); **adds its own networks, labels and policies without saying so**, shown read-only as "Computed stack file contents" | None: "Create New Stack", then "Deploy Now" | Edits wait as pending changes. Also "From Dokploy template", "Not all Dokploy templates are compatible with ZaneOps." |
+| Zeabur | **Each service its own**, and "Zeabur doesn't keep the file: once imported, the services are edited like any other." | **One line for each thing left out, with why and what to do**: "privileged is left out: a container doesn't get full access to the node."; "Not created: it has no image, only build:. Deploy it from Git instead." | "You review the objects before anything is created."; "The text changed. Read the file again to review it."; what it reads, said for each service ("Starts once ${names} accept connections") | A database image can become a managed one, honestly: "Data isn't copied." |
+| HivePaaS | **Each service an app**: "Each service becomes an app of the env you choose, reached by the same name; nothing the project has is changed." | Graded: blocked, fixable, warning, skipped; "Left out:" for each service; **"Change the passwords it gives: they are the example's, known to anybody."** | "Nothing is created until you confirm"; a plan that goes stale: "Something changed on this installation since the plan was made, and so did the plan." | Secrets "Kept as secrets of the app"; a clashing name: "Create it under another key" |
+| ServerAvatar | **One app**: "Runs the compose file you provided." | **Refused with the reason, before anything is written**: "runs privileged, which gives it the whole host."; "Use a published image instead."; which port to serve when several are published | "Ports open on this server only, and folders stay inside this application's folder." | **A new file that will not start is put back**: "If the new file won't start, the panel puts the previous one back." |
+| Openship | "Service stack" or "Single app", from the repository | | Changes as a diff: "Removed services stop during deployment; their persistent data is kept." | A deploy with failed services: "Keep it and fix them later, or reject it to restore the previous version." |
+| CapRover | Each service its own app, in `depends_on` order | **Keys it does not read are dropped silently**, only logged "so that we can track what to add next" | Steps as it goes ("Parsing the template") | A failure leaves what was made |
+| seelf, Peon, temps | One thing: the file as it is ("Run compose check" in temps tests it without deploying) | Nothing | None | |
+| The others | No Compose; Dokku and Deis read Heroku's files, with "not all Heroku functionality is supported by Dokku." | | | |
+| Stackstead today | **Built** (Phase 2): "Each service in the file becomes a Stackstead service. Everything is staged: nothing runs until the first deploy."; a database can become a managed one ("Copy your data in after the import."); small files it mounts | **Each note in plain words**: a network "dropped. Every environment has its own private network, where services reach each other by name."; an unnamed volume "was given the name … so its data is kept"; a published port "open to the internet"; `depends_on` does not order starts; `build:` reported | "Check the file", a report; "Values never appear in this report." | "Import the Compose file again" "stages only the differences. Variables are never overwritten." |
+
+### Another panel, and what already runs
+
+| Reference | Bringing in from another panel | Taking over what already runs on a server | Copying data, and the switch | Letting go |
+|---|---|---|---|---|
+| Dokploy, Coolify | None | None | | |
+| ServerOS | None | **"Connect a machine and everything already running on it shows up here: apps, sites, databases, workers."**; Compose projects grouped as "Compose stack"; **"Adopting changes nothing about the service itself."**; backups only after: "Deploy or adopt one first." | Adopted in place, nothing copied | Removing an adopted one stops only its container; "Its volumes are kept unless you choose otherwise, and folders it uses on the machine are never touched." |
+| ServerAvatar | None | **"Server Sync"**: "Find applications, users and settings that already exist on this server but aren't in the panel yet, then add them."; "Nothing has been changed on your server."; a confidence for each find ("Best guess"); **a reason for each one skipped**; an order ("Sync system users first, then run this again."); things made outside labelled "Added by hand" | In place; "Finish moving from the old agent" retires the old one | "added items must be removed one by one." |
+| temps | **The widest: Coolify, Dokploy, CapRover, Portainer, Kamal, Kubernetes**, "Select import source", find, "Review import plan", with a dry run; each item graded, down to data that may be lost; gaps named ("Enable 'public port' on these databases in Coolify before migrating") | | Databases on a page of their own, "Copy a database from another server into this service.", "Replace the database if it holds data", "All or nothing"; **DNS left to you** | None |
+| Openship | None | **"Inspect this server's running apps and adopt them into Openship."**; "Take over reuses the existing volume in place. Copy duplicates it" | **"Plan for downtime."** while data is copied; "Awaiting cutover"; "Removing original containers requires your approval."; on failure "Remove copied data from target", "Rolled back" | "For migrations only. Remove the connection when you're done." |
+| Zeabur | None | Kubernetes namespaces: "Adds the project label to the namespace. Nothing in it changes."; "Made outside Zeabur. Change it where it was made." | | **"Stop showing as a project"**: "Nothing in it is deleted." |
+| Flynn, Convox | One app exported and imported elsewhere, with its database ("Create a new application using exported configuration and data."); the old one keeps running; old routes only when asked | | | |
+| Dokku, CapRover | A whole server's files carried over; "all datastores should be individually started and checked for data integrity", by you | | | |
+| The others | None | Shokku lists Dokku's apps as they are | | |
+| Stackstead today | **Designed, not built**: Dokploy first, read-only with an API key; a helper on each Dokploy server in a mode that only reads volumes and dumps databases; scan, a mapping with notes, unused volumes left behind; copy; run on temporary addresses; **switch per service**; Dokploy untouched until you remove it. Later: Coolify, CapRover, Compose, a WordPress server | **Not designed**: the server page shows containers that are not Stackstead's and leaves them alone | Designed: databases by dump and restore, volumes streamed | Not designed |
+
+What this shows:
+
+- **A Compose file is turned into separate services by five** (Zeabur, HivePaaS, CapRover, Openship's stack mode, Stackstead as built). Dokploy, Coolify, ZaneOps, ServerAvatar, seelf and Peon keep the stack as one thing.
+- **Saying what was not taken** is done well by Zeabur, HivePaaS, ServerAvatar and Stackstead's built import. ZaneOps changes the file without saying so, and CapRover drops keys silently. Only HivePaaS warns that example passwords are known to everybody.
+- **Bringing in a whole other panel** exists only in temps, and it leaves DNS to you. Stackstead's design is the only one that copies volumes and databases, runs everything first on temporary addresses, and switches one service at a time while the old panel keeps running.
+- **Taking over what already runs** exists in ServerOS, ServerAvatar, Openship and Zeabur, all in place, all saying nothing changes. Stackstead's design leaves it out.
+- **Letting go** is one action only in Zeabur. Nobody hands something back as a Compose file, nobody switches back after a switch, and nobody checks that copied data arrived whole: Dokku tells you to check it yourself.
+- **Nobody keeps a report of the move** to read or download afterwards, and nobody lowers DNS waiting times or checks a record before switching.
+
+What each reference adds:
+
+- **Zeabur:** one line for each thing left out, with why and what instead; read again when the text changed; the file not kept; taking over and letting go each one action that says what does not change.
+- **HivePaaS:** graded issues; a plan that goes stale; example passwords flagged; a clashing name handled. **ServerAvatar:** refused before anything is written, with the reason; a new file that fails is put back; a scan that only reads, a confidence for each find, a reason for each one skipped, the order things must come in; retiring the old agent.
+- **temps:** many panels behind one wizard with a dry run; each item graded down to data that may be lost; a database copy that says whether it is all or nothing.
+- **Openship:** take over in place or copy; a wait before the switch; the old removed only with approval; copied data removed on failure; the connection to the old server removed after. **ServerOS:** everything already running shown at once; adopting changes nothing; removing an adopted one keeps its data.
+- **Flynn and Convox:** one app with its data, carried elsewhere while the old keeps running. **ZaneOps:** the computed file shown read-only.
+- **Left out on purpose:** importing from Heroku or Kubernetes; building `build:` entries from an uploaded folder (Git builds cover it); running old and new side by side behind one address.
+
 ## Two references added later: ServerOS and ServerAvatar OSS
 
 The owner added two folders to `.references/` on 2026-11-14, after twenty-two pieces had been compared and drawn. This section sets both against every piece, so that nothing drawn and nothing still to draw rests on a comparison that left them out. From the next piece on, both are read with all the others, and ServerOS is one I read in code myself, beside Dokploy and Coolify, because it is the closest to Stackstead in shape.
