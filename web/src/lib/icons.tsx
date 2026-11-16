@@ -118,12 +118,23 @@ const MAP: Record<string, LucideIcon> = {
 	'ph-x-circle': L.CircleX,
 }
 
-/** The Lucide icon for a v2 icon name (a plain box if unknown). */
+const pascal = (name: string) =>
+	name
+		.split('-')
+		.map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+		.join('')
+
+/**
+ * The Lucide icon for a name: a v2 name ("ph-bell") or a Lucide name as the
+ * redesign uses them ("triangle-alert"); a plain box if unknown.
+ */
 export function iconFor(name: string): LucideIcon {
-	return MAP[name] ?? L.Box
+	if (MAP[name]) return MAP[name]
+	const found = (L as unknown as Record<string, LucideIcon | undefined>)[pascal(name)]
+	return found && name.length > 0 && !name.startsWith('ph-') ? found : L.Box
 }
 
-/** Renders a v2-named icon: <Icon name="ph-rocket-launch" />. */
+/** Renders an icon by name: <Icon name="ph-rocket-launch" /> or <Icon name="rocket" />. */
 export function Icon({ name, ...props }: { name: string } & LucideProps) {
 	const C = iconFor(name)
 	return <C aria-hidden {...props} />

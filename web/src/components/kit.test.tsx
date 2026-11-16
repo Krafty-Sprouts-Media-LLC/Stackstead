@@ -3,7 +3,21 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { MetricsRange } from '@/api/types'
 import { PrefsProvider } from '@/lib/prefs'
-import { EmptyState, Facts, Hint, Meter, RangePicker, SimpleTable, Status } from './kit'
+import {
+	EmptyState,
+	Facts,
+	Hint,
+	Issue,
+	Issues,
+	KV,
+	Meter,
+	Numbers,
+	Outcome,
+	PageTitle,
+	RangePicker,
+	SimpleTable,
+	Status,
+} from './kit'
 import { chartRows, isolated } from './metric-chart'
 
 describe('Status', () => {
@@ -112,5 +126,65 @@ describe('isolated', () => {
 	it('marks samples with no neighbour, which a line alone cannot show', () => {
 		expect(isolated([null, 5, null, 3, 4, null])).toEqual([false, true, false, false, false, false])
 		expect(isolated([7])).toEqual([true])
+	})
+})
+
+describe('PageTitle', () => {
+	it('renders kind, title, state and sentence', () => {
+		const { container } = render(
+			<PageTitle
+				kind="server"
+				title="edge-01"
+				state={{ tone: 'warn', label: 'Disk 81%' }}
+				sentence="It is filling up."
+			/>,
+		)
+		expect(screen.getByRole('heading', { level: 1, name: 'edge-01' })).toBeInTheDocument()
+		expect(screen.getByText('Disk 81%')).toBeInTheDocument()
+		expect(container.querySelector('[data-tone="warn"]')).not.toBeNull()
+		expect(screen.getByText('It is filling up.').tagName).toBe('P')
+		expect(container.querySelector('[data-kind-tile]')).not.toBeNull()
+	})
+})
+
+describe('Issues', () => {
+	it('counts its issues in the head', () => {
+		render(
+			<Issues>
+				<Issue title="One" body="a" />
+				<Issue title="Two" body="b" />
+				<Issue title="Three" body="c" />
+			</Issues>,
+		)
+		expect(screen.getByRole('heading', { name: 'Needs attention' })).toBeInTheDocument()
+		expect(screen.getByLabelText('3 to look at')).toHaveTextContent('3')
+	})
+})
+
+describe('Outcome', () => {
+	it('marks each item by kind', () => {
+		const { container } = render(
+			<Outcome
+				items={[
+					{ kind: 'stays', icon: 'check', title: 'Kept', body: 'a' },
+					{ kind: 'goes', icon: 'x', title: 'Gone', body: 'b' },
+					{ kind: 'hurts', icon: 'triangle-alert', title: 'Careful', body: 'c' },
+				]}
+			/>,
+		)
+		expect(container.querySelectorAll('li')[2]).toHaveAttribute('data-kind', 'hurts')
+	})
+})
+
+describe('KV and Numbers', () => {
+	it('lists label and value pairs', () => {
+		render(<KV items={[['Provider', 'Hetzner']]} />)
+		expect(screen.getByText('Provider').tagName).toBe('DT')
+		expect(screen.getByText('Hetzner').tagName).toBe('DD')
+	})
+	it('shows each number with its note', () => {
+		render(<Numbers items={[{ label: 'Servers', value: '3 of 4', note: 'one is silent', tone: 'warn' }]} />)
+		expect(screen.getByText('3 of 4')).toBeInTheDocument()
+		expect(screen.getByText('one is silent')).toBeInTheDocument()
 	})
 })

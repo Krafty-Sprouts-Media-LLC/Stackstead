@@ -1,9 +1,8 @@
-/* Dashboard theme, from the approved design (docs/prototype/demo-v4, decision
-   0007): demo v2's look on shadcn/ui (base-nova).
-   - shadcn's zinc palette (ui.shadcn.com/r/colors/zinc.json) = v2's greys;
-   - v2's cobalt accent as its own scale (cobalt-*), the focus ring and chart 1
-     ("accent" is taken: shadcn uses it for hover backgrounds);
-   - Geist and Geist Mono; v2's tighter 8 px corners.
+/* Dashboard theme: the redesign (redesign/v3/system.css) on shadcn/ui (base-nova),
+   decision 0007. Before the new frame (2026-11-16) it was demo v2's look.
+   - neutrals, one accent (brand) and five state colours, light and dark;
+   - shadcn's names (background, card, border, ...) mapped onto them;
+   - Geist and Geist Mono; 8 px corners.
    Colour only ever means state (ok, warn, err, idle, run). */
 @import "tailwindcss";
 @import "tw-animate-css";
@@ -13,73 +12,95 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* The redesign's tokens (redesign/v3/system.css), then shadcn's names mapped onto them. */
 :root {
-	--background: oklch(1 0 0);
-	--foreground: oklch(0.141 0.005 285.823);
-	--card: oklch(1 0 0);
-	--card-foreground: oklch(0.141 0.005 285.823);
-	--popover: oklch(1 0 0);
-	--popover-foreground: oklch(0.141 0.005 285.823);
-	--primary: oklch(0.21 0.006 285.885);
-	--primary-foreground: oklch(0.985 0 0);
-	--secondary: oklch(0.967 0.001 286.375);
-	--secondary-foreground: oklch(0.21 0.006 285.885);
-	--muted: oklch(0.967 0.001 286.375);
-	--muted-foreground: oklch(0.552 0.016 285.938);
-	--accent: oklch(0.967 0.001 286.375);
-	--accent-foreground: oklch(0.21 0.006 285.885);
-	--destructive: oklch(0.577 0.245 27.325);
-	--border: oklch(0.92 0.004 286.32);
-	--input: oklch(0.92 0.004 286.32);
-	--ring: #4a6aeb;
-	--chart-1: #3753d4;
-	--chart-2: #0e9f6e;
-	--chart-3: #d97706;
-	--chart-4: #be185d;
-	--chart-5: #6b7280;
+	--bg: oklch(0.971 0.004 262);
+	--surface: oklch(1 0 0);
+	--sunken: oklch(0.952 0.006 262);
+	--line: oklch(0.912 0.007 262);
+	--line-strong: oklch(0.855 0.01 262);
+	--ink: oklch(0.21 0.022 262);
+	--ink-2: oklch(0.4 0.02 262);
+	--ink-3: oklch(0.52 0.016 262);
+	--brand: oklch(0.5 0.2 262);
+	--brand-soft: oklch(0.955 0.025 262);
+	--data: oklch(0.56 0.17 262);
+	--ok: oklch(0.64 0.16 152);
+	--ok-ink: oklch(0.42 0.11 152);
+	--ok-soft: oklch(0.962 0.035 152);
+	--warn: oklch(0.77 0.155 70);
+	--warn-ink: oklch(0.46 0.105 60);
+	--warn-soft: oklch(0.965 0.04 82);
+	--err: oklch(0.61 0.21 25);
+	--err-ink: oklch(0.47 0.17 25);
+	--err-soft: oklch(0.962 0.025 25);
+	--run: oklch(0.58 0.19 262);
+	--run-ink: var(--brand);
+	--run-soft: var(--brand-soft);
+	--idle: oklch(0.72 0.012 262);
+	--idle-ink: var(--ink-2);
+	--idle-soft: var(--sunken);
+	--shadow-pop: 0 1px 2px oklch(0.2 0.02 262 / 0.06), 0 12px 32px -8px oklch(0.2 0.02 262 / 0.22);
+
+	--background: var(--bg);
+	--foreground: var(--ink);
+	--card: var(--surface);
+	--card-foreground: var(--ink);
+	--popover: var(--surface);
+	--popover-foreground: var(--ink);
+	--primary: var(--ink);
+	--primary-foreground: var(--surface);
+	--secondary: var(--sunken);
+	--secondary-foreground: var(--ink);
+	--muted: var(--sunken);
+	--muted-foreground: var(--ink-3);
+	--accent: var(--sunken);
+	--accent-foreground: var(--ink);
+	--destructive: var(--err);
+	--border: var(--line);
+	--input: var(--line-strong);
+	--ring: var(--brand);
+	--chart-1: var(--data);
+	--chart-2: var(--ok);
+	--chart-3: var(--warn);
+	--chart-4: oklch(0.6 0.18 330);
+	--chart-5: var(--idle);
 	--radius: 0.5rem;
-	--sidebar: oklch(0.985 0 0);
-	--sidebar-foreground: oklch(0.141 0.005 285.823);
-	--sidebar-primary: oklch(0.21 0.006 285.885);
-	--sidebar-primary-foreground: oklch(0.985 0 0);
-	--sidebar-accent: oklch(0.92 0.004 286.32 / 60%);
-	--sidebar-accent-foreground: oklch(0.21 0.006 285.885);
-	--sidebar-border: oklch(0.92 0.004 286.32);
-	--sidebar-ring: #4a6aeb;
+	--sidebar: var(--surface);
+	--sidebar-foreground: var(--ink-2);
+	--sidebar-primary: var(--brand);
+	--sidebar-primary-foreground: var(--surface);
+	--sidebar-accent: var(--brand-soft);
+	--sidebar-accent-foreground: var(--brand);
+	--sidebar-border: var(--line);
+	--sidebar-ring: var(--brand);
 }
 
 .dark {
-	--background: oklch(0.141 0.005 285.823);
-	--foreground: oklch(0.985 0 0);
-	--card: oklch(0.21 0.006 285.885);
-	--card-foreground: oklch(0.985 0 0);
-	--popover: oklch(0.21 0.006 285.885);
-	--popover-foreground: oklch(0.985 0 0);
-	--primary: oklch(0.92 0.004 286.32);
-	--primary-foreground: oklch(0.21 0.006 285.885);
-	--secondary: oklch(0.274 0.006 286.033);
-	--secondary-foreground: oklch(0.985 0 0);
-	--muted: oklch(0.274 0.006 286.033);
-	--muted-foreground: oklch(0.705 0.015 286.067);
-	--accent: oklch(0.274 0.006 286.033);
-	--accent-foreground: oklch(0.985 0 0);
-	--destructive: oklch(0.704 0.191 22.216);
-	--border: oklch(1 0 0 / 10%);
-	--input: oklch(1 0 0 / 15%);
-	--ring: #6a8af5;
-	--chart-1: #6a8af5;
-	--chart-2: #34d399;
-	--chart-3: #fbbf24;
-	--chart-4: #f472b6;
-	--chart-5: #a1a1aa;
-	--sidebar: oklch(0.21 0.006 285.885);
-	--sidebar-foreground: oklch(0.985 0 0);
-	--sidebar-primary: #6a8af5;
-	--sidebar-primary-foreground: oklch(0.985 0 0);
-	--sidebar-accent: oklch(0.274 0.006 286.033);
-	--sidebar-accent-foreground: oklch(0.985 0 0);
-	--sidebar-border: oklch(1 0 0 / 10%);
-	--sidebar-ring: #6a8af5;
+	--bg: oklch(0.165 0.012 262);
+	--surface: oklch(0.205 0.014 262);
+	--sunken: oklch(0.245 0.016 262);
+	--line: oklch(0.275 0.016 262);
+	--line-strong: oklch(0.36 0.018 262);
+	--ink: oklch(0.955 0.005 262);
+	--ink-2: oklch(0.79 0.012 262);
+	--ink-3: oklch(0.66 0.014 262);
+	--brand: oklch(0.74 0.13 262);
+	--brand-soft: oklch(0.28 0.06 262);
+	--data: oklch(0.7 0.15 262);
+	--ok: oklch(0.72 0.17 152);
+	--ok-ink: oklch(0.82 0.14 152);
+	--ok-soft: oklch(0.27 0.05 152);
+	--warn: oklch(0.8 0.15 75);
+	--warn-ink: oklch(0.85 0.12 80);
+	--warn-soft: oklch(0.29 0.05 75);
+	--err: oklch(0.68 0.2 25);
+	--err-ink: oklch(0.8 0.13 25);
+	--err-soft: oklch(0.28 0.06 25);
+	--run: oklch(0.7 0.15 262);
+	--idle: oklch(0.55 0.012 262);
+	--shadow-pop: 0 1px 2px oklch(0 0 0 / 0.4), 0 12px 32px -8px oklch(0 0 0 / 0.6);
+	--chart-4: oklch(0.72 0.15 330);
 }
 
 @theme inline {
@@ -122,7 +143,33 @@
 	--color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
 	--color-sidebar-border: var(--sidebar-border);
 	--color-sidebar-ring: var(--sidebar-ring);
-	/* v2's cobalt accent. */
+	/* The redesign's state and neutral colours, as Tailwind colours (bg-ok, text-ink-3, ...). */
+	--color-surface: var(--surface);
+	--color-sunken: var(--sunken);
+	--color-line: var(--line);
+	--color-line-strong: var(--line-strong);
+	--color-ink: var(--ink);
+	--color-ink-2: var(--ink-2);
+	--color-ink-3: var(--ink-3);
+	--color-brand: var(--brand);
+	--color-brand-soft: var(--brand-soft);
+	--color-ok: var(--ok);
+	--color-ok-ink: var(--ok-ink);
+	--color-ok-soft: var(--ok-soft);
+	--color-warn: var(--warn);
+	--color-warn-ink: var(--warn-ink);
+	--color-warn-soft: var(--warn-soft);
+	--color-err: var(--err);
+	--color-err-ink: var(--err-ink);
+	--color-err-soft: var(--err-soft);
+	--color-run: var(--run);
+	--color-run-ink: var(--run-ink);
+	--color-run-soft: var(--run-soft);
+	--color-idle: var(--idle);
+	--color-idle-ink: var(--idle-ink);
+	--color-idle-soft: var(--idle-soft);
+	--shadow-pop: var(--shadow-pop);
+	/* v2's cobalt accent, kept for screens not yet redrawn. */
 	--color-cobalt-50: #eef3ff;
 	--color-cobalt-100: #dbe5ff;
 	--color-cobalt-200: #bccdff;
