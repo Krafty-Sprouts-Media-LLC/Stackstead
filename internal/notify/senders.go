@@ -23,6 +23,7 @@ import (
 	"net/smtp"
 	"net/url"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -96,7 +97,23 @@ func (s SMTP) Send(ctx context.Context, c Channel, secret string, m Message) err
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	var d net.Dialer
+	if c.WorkspaceID != nil {
+		// A workspace's channel must not reach the control server's own
+		// network (its database, a cloud's metadata address). Checked on the
+		// address actually dialled, so a name that resolves differently later
+		// can't get round it. The installation's channel may use a local relay.
+		d.Control = func(_, address string, _ syscall.RawConn) error {
+			h, _, _ := net.SplitHostPort(address)
+			if ip := net.ParseIP(h); ip == nil || !publicIP(ip) {
+				return errInternalAddress
+			}
+			return nil
+		}
+	}
 	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(host, c.Config["port"]))
+	if errors.Is(err, errInternalAddress) {
+		return errInternalAddress
+	}
 	if err != nil {
 		return fmt.Errorf("could not reach the mail server: %w", err)
 	}
@@ -156,6 +173,23 @@ func (s SMTP) Send(ctx context.Context, c Channel, secret string, m Message) err
 		return fmt.Errorf("the mail server did not take the message: %w", err)
 	}
 	return cl.Quit()
+}
+
+// errInternalAddress is a workspace channel aimed at a private address.
+var errInternalAddress = errors.New("that mail server's address is not allowed: it is on a private or local network. Use your provider's public address")
+
+// publicIP reports whether ip is on the public internet.
+func publicIP(ip net.IP) bool {
+	return !(ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.IsUnspecified() || ip.IsMulticast() || ip.IsInterfaceLocalMulticast() ||
+		ip.Equal(net.IPv4bcast) || isSharedOrBenchmark(ip))
+}
+
+// isSharedOrBenchmark is carrier-grade NAT (100.64.0.0/10) and the
+// benchmarking range (198.18.0.0/15), which are not public either.
+func isSharedOrBenchmark(ip net.IP) bool {
+	v4 := ip.To4()
+	return v4 != nil && ((v4[0] == 100 && v4[1]&0xc0 == 64) || (v4[0] == 198 && (v4[1] == 18 || v4[1] == 19)))
 }
 
 // Telegram sends through a Telegram bot.

@@ -23,6 +23,8 @@ import (
 
 	"context"
 
+	"github.com/google/uuid"
+
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 )
 
@@ -207,5 +209,28 @@ func TestSMTPRefusesPasswordWithoutTLS(t *testing.T) {
 	err := s.Send(context.Background(), c, "pw", msg)
 	if err == nil || !strings.Contains(err.Error(), "encrypted") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// A workspace's email channel can't reach the control server's own network:
+// loopback, private, link-local and metadata addresses are refused when
+// connecting. The installation's own channel may use a local relay.
+func TestSMTPWorkspaceChannelRefusesInternalAddresses(t *testing.T) {
+	f := newFakeSMTP(t)
+	host, port, _ := net.SplitHostPort(f.ln.Addr().String())
+	ws := uuid.New()
+	s := notify.SMTP{TLS: &tls.Config{RootCAs: f.roots}}
+	for _, h := range []string{host, "localhost", "10.0.0.5", "192.168.1.10", "169.254.169.254", "0.0.0.0", "[::1]"} {
+		c := notify.Channel{WorkspaceID: &ws, Kind: "email", Config: map[string]string{"host": strings.Trim(h, "[]"), "port": port, "tls": "starttls",
+			"from": "a@example.com", "to": "b@example.com"}}
+		err := s.Send(context.Background(), c, "", msg)
+		if err == nil || !strings.Contains(err.Error(), "not allowed") {
+			t.Fatalf("%s: err = %v", h, err)
+		}
+	}
+	// The installation's channel (no workspace) still reaches a local relay.
+	c := notify.Channel{Kind: "email", Config: map[string]string{"host": host, "port": port, "tls": "starttls", "from": "a@example.com", "to": "b@example.com"}}
+	if err := s.Send(context.Background(), c, "", msg); err != nil {
+		t.Fatal(err)
 	}
 }
