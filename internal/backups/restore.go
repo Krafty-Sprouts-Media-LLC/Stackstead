@@ -247,7 +247,14 @@ func registerRestoreActions(reg *actions.Registry, d *Deps) {
 			if _, _, err := serviceOf(ctx, tx, c, x.ServiceID); err != nil {
 				return actions.Result{}, err
 			}
-			if x.State != RestoreReady && x.State != RestoreFailed {
+			if len(x.detail.Previous) > 0 {
+				return actions.Result{}, actions.Invalid("This restore already switched live services to the restored data, so discarding it would delete that data. Use Undo to put them back.")
+			}
+			ok, err := claim(ctx, tx, x.ID, RestoreDiscarded, d.now(), RestoreReady, RestoreFailed)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if !ok {
 				return actions.Result{}, actions.Invalid("This restore can't be discarded now: it is " + x.State + ".")
 			}
 			return actions.Result{Output: map[string]any{"ok": true},
@@ -255,6 +262,18 @@ func registerRestoreActions(reg *actions.Registry, d *Deps) {
 				AfterCommit: func() { d.goRestore(func(ctx context.Context) { d.discard(ctx, x.ID) }) }}, nil
 		},
 	})
+}
+
+// claim moves a restore to a new state only from one of the expected ones,
+// and only while nothing has switched live services (an empty "previous"),
+// unless the new state is applying; ok is false when it was not there.
+func claim(ctx context.Context, q db.Querier, id uuid.UUID, to string, now time.Time, from ...string) (bool, error) {
+	tag, err := q.Exec(ctx, `update restores set state = $2, error = '', updated_at = $3 where id = $1 and state = any($4)
+		and ($2 = 'applying' or not (detail ? 'previous'))`, id, to, now, from)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
 }
 
 // linkedDatabases are the databases linked to an app.
@@ -461,11 +480,13 @@ func (d *Deps) discard(ctx context.Context, id uuid.UUID) {
 		}
 	}
 	slices.Sort(vols)
+	if len(x.detail.Previous) > 0 {
+		return // live services use these volumes now
+	}
 	if _, err := d.Pool.Exec(ctx, `delete from services where id = any($1) and restore_of is not null`, ids); err != nil {
 		d.logf("backups: restore %s: could not remove its copies: %v", id, err)
 		return
 	}
-	d.setState(ctx, id, RestoreDiscarded, "")
 	if d.Push != nil {
 		_ = d.Push(ctx, x.detail.Server)
 	}
@@ -509,10 +530,16 @@ func (d *Deps) cleanCopies(ctx context.Context, now time.Time) error {
 	}
 	rows.Close()
 	for _, o := range list {
+		ok, err := claim(ctx, d.Pool, o.id, RestoreDiscarded, now, RestoreReady, RestoreFailed)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			continue // applied, or switched, meanwhile
+		}
 		ws := o.ws
 		_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Backups", Action: "backup.restore.discard",
 			TargetKind: "service", TargetID: o.svc.String(), Summary: "Removed a test copy nobody used for 24 hours"})
-		d.setState(ctx, o.id, RestoreDiscarded, "")
 		id := o.id
 		d.goRestore(func(ctx context.Context) { d.discard(ctx, id) })
 	}

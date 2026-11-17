@@ -8,6 +8,7 @@ package backups_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -262,5 +263,96 @@ func TestReplaceNeedsTypedName(t *testing.T) {
 	a.d.WaitRestores()
 	if s := a.restore(t, out["id"].(uuid.UUID)).State; s != "applied" {
 		t.Fatalf("state = %s", s)
+	}
+}
+
+// A restore whose apply failed after switching names the restored volumes in
+// the live settings: discarding it would delete them, so only Undo is offered.
+func TestDiscardRefusedOnceApplySwitched(t *testing.T) {
+	a := newApplyWorld(t)
+	id := a.ready(t, []string{"volumes"})
+	a.d.Deploy = func(context.Context, uuid.UUID, actions.Actor, []uuid.UUID) error {
+		return errors.New("the deploy failed: image pull")
+	}
+	got := a.apply(t, id)
+	if got.State != "failed" {
+		t.Fatalf("state = %s", got.State)
+	}
+	_, err := a.exec(t, developer, "backup.restore.discard", map[string]any{"id": id})
+	if err == nil || !strings.Contains(err.Error(), "Undo") {
+		t.Fatalf("discard after a switch = %v", err)
+	}
+	if _, err := a.exec(t, admin, "backup.undo", map[string]any{"id": id}); err != nil {
+		t.Fatalf("undo after a failed switch = %v", err)
+	}
+}
+
+// Two Apply clicks at once: one apply runs.
+func TestApplyTwiceAtOnceRunsOnce(t *testing.T) {
+	a := newApplyWorld(t)
+	id := a.ready(t, []string{"volumes"})
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	ok := 0
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := a.exec(t, admin, "backup.restore.apply", map[string]any{"id": id}); err == nil {
+				mu.Lock()
+				ok++
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	a.d.WaitRestores()
+	if ok != 1 || len(a.deployed) != 1 {
+		t.Fatalf("applies accepted = %d, deploys = %d", ok, len(a.deployed))
+	}
+	if got := a.restore(t, id); got.State != "applied" {
+		t.Fatalf("state = %s", got.State)
+	}
+	if _, err := a.exec(t, admin, "backup.undo", map[string]any{"id": id}); err != nil {
+		t.Fatalf("undo after a double click = %v (what came before was lost)", err)
+	}
+}
+
+// A restore the control server was working on when it restarted is closed
+// with a reason, keeping what Undo needs.
+func TestRecoverClosesRestoresInProgress(t *testing.T) {
+	a := newApplyWorld(t)
+	id := a.ready(t, []string{"volumes"})
+	if _, err := a.pool.Exec(context.Background(), `update restores set state = 'applying' where id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.s.Recover(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got := a.restore(t, id)
+	if got.State != "failed" || !strings.Contains(got.Error, "restarted") {
+		t.Fatalf("restore after a restart = %+v", got)
+	}
+}
+
+// Replacing directly has nobody to read the checks, so a failed check stops it.
+func TestReplaceStopsOnFailedCheck(t *testing.T) {
+	a := newApplyWorld(t)
+	answer := a.f.answer
+	a.f.answer = func(s uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackupRestore && j.Backup.Into != nil && j.Backup.Into.Database != nil {
+			return proto.JobResult{ID: j.ID, Message: "The dump did not load: pg_restore: error"}, true
+		}
+		return answer(s, j)
+	}
+	out, err := a.exec(t, admin, "backup.restore.replace", map[string]any{"serviceId": a.notes, "storageId": a.st, "at": a.now,
+		"parts": []string{"volumes"}, "confirmName": "notes"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.d.WaitRestores()
+	got := a.restore(t, out["id"].(uuid.UUID))
+	if got.State != "ready" || !strings.Contains(got.Error, "check") || len(a.deployed) != 0 {
+		t.Fatalf("replace with a failed check = %+v, deploys %d", got, len(a.deployed))
 	}
 }

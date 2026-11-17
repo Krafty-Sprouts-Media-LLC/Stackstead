@@ -228,6 +228,25 @@ func (d *Deps) undoPoints(ctx context.Context, x Restore) ([]uuid.UUID, error) {
 	return ids, nil
 }
 
+// switchSettings saves what Undo needs and the services' new settings in one
+// transaction.
+func (d *Deps) switchSettings(ctx context.Context, id uuid.UUID, detail restoreDetail, ps []planned) error {
+	tx, err := d.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := d.saveDetail(ctx, tx, id, detail); err != nil {
+		return err
+	}
+	for _, p := range ps {
+		if _, err := tx.Exec(ctx, `update services set settings = $2 where id = $1`, p.id, p.new); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
 // waitGone waits for a server to stop running the copies.
 func (d *Deps) waitGone(ctx context.Context, server uuid.UUID, copies []uuid.UUID) bool {
 	deadline := time.Now().Add(startWait)
@@ -315,18 +334,16 @@ func (d *Deps) apply(ctx context.Context, id uuid.UUID, actor actions.Actor) {
 	var ids []uuid.UUID
 	for _, p := range ps {
 		x.detail.Previous[p.id.String()] = p.old
-		if _, err := d.Pool.Exec(ctx, `update services set settings = $2 where id = $1`, p.id, p.new); err != nil {
-			d.setState(ctx, id, RestoreFailed, sentence(err))
-			return
-		}
 		ids = append(ids, p.id)
 	}
 	for from := range x.renames() {
 		x.detail.Replaced = append(x.detail.Replaced, from)
 	}
 	slices.Sort(x.detail.Replaced)
-	if err := d.saveDetail(ctx, d.Pool, id, x.detail); err != nil {
-		d.logf("backups: restore %s: %v", id, err)
+	// All or nothing: the switch and what Undo needs are saved together.
+	if err := d.switchSettings(ctx, id, x.detail, ps); err != nil {
+		d.setState(ctx, id, RestoreFailed, "Could not switch the services, so nothing live changed: "+sentence(err))
+		return
 	}
 	if len(ids) > 0 && d.Deploy != nil {
 		if err := d.Deploy(ctx, x.WorkspaceID, actor, ids); err != nil {
@@ -471,8 +488,12 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 			if err := d.waiting(ctx, tx, x, ps); err != nil {
 				return actions.Result{}, err
 			}
-			if _, err := tx.Exec(ctx, `update restores set state = 'applying', error = '', updated_at = $2 where id = $1`, x.ID, d.now()); err != nil {
+			ok, err := claim(ctx, tx, x.ID, RestoreApplying, d.now(), RestoreReady)
+			if err != nil {
 				return actions.Result{}, err
+			}
+			if !ok {
+				return actions.Result{}, actions.Invalid("This restore is already being applied.")
 			}
 			actor := c.Actor
 			return actions.Result{Output: map[string]any{"ok": true},
@@ -540,6 +561,13 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 						if err != nil || x.State != RestoreReady {
 							return
 						}
+						for _, ch := range x.Checks {
+							if !ch.OK {
+								d.setState(ctx, id, RestoreReady, "A check did not pass, so nothing live was replaced: "+ch.Name+". "+ch.Detail+
+									" Look at the test copy, then apply or discard it.")
+								return
+							}
+						}
 						ps, err := plan(ctx, d.Pool, x)
 						if err == nil {
 							err = d.waiting(ctx, d.Pool, x, ps)
@@ -548,7 +576,9 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 							d.setState(ctx, id, RestoreReady, sentence(err))
 							return
 						}
-						d.setState(ctx, id, RestoreApplying, "")
+						if ok, err := claim(ctx, d.Pool, id, RestoreApplying, d.now(), RestoreReady); err != nil || !ok {
+							return
+						}
 						d.apply(ctx, id, actor)
 					})
 				}}, nil
