@@ -96,7 +96,7 @@ func TestKnownVector(t *testing.T) {
 			Wrapped: b64.EncodeToString(w),
 			Secret:  b64.EncodeToString(secret),
 		}
-		out, _ := json.MarshalIndent(v, "", "  ")
+		out, _ := json.MarshalIndent(v, "", "	")
 		for _, path := range []string{"testdata/vector.json", webVector} {
 			if err := os.WriteFile(path, append(out, '\n'), 0o644); err != nil {
 				t.Fatal(err)

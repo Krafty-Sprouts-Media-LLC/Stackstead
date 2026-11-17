@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest'
 import { fromB64, newPair, toB64, unwrap } from './keywrap'
 import vectorJSON from './testdata/keywrap-vector.json'
 
-
 const vector = vectorJSON as {
 	jwk: JsonWebKey
 	public: string
