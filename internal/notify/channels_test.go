@@ -264,3 +264,40 @@ func TestMessagesHaveNoEmDash(t *testing.T) {
 		}
 	}
 }
+
+func TestPlatformFailingGoesToInstanceChannels(t *testing.T) {
+	w := newNWorld(t)
+	ctx := context.Background()
+	w.turnOn(t, w.telegram(t)) // a workspace's channel: hears nothing about the platform
+	inst := instanceAdmin()
+	raw, _ := json.Marshal(map[string]any{"kind": "email", "name": "Ops mail", "host": "smtp.example.com", "port": "587", "tls": "starttls",
+		"from": "a@example.com", "to": "b@example.com"})
+	out, err := w.reg.Execute(ctx, "notify.instance.channel.save", actions.Call{Actor: inst, Input: raw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := out.(map[string]any)["id"].(uuid.UUID)
+	raw, _ = json.Marshal(map[string]any{"id": id})
+	if _, err := w.reg.Execute(ctx, "notify.instance.channel.test", actions.Call{Actor: inst, Input: raw}); err != nil {
+		t.Fatal(err)
+	}
+	w.rec.mu.Lock()
+	w.rec.sent = nil
+	w.rec.mu.Unlock()
+	b := &notify.Backups{D: w.d}
+	b.PlatformFailing(ctx, "Access Denied.")
+	b.PlatformFailing(ctx, "Access Denied.")
+	_ = w.d.Deliver(ctx)
+	if w.rec.count() != 1 || !strings.Contains(w.rec.sent[0].Subject, "Stackstead") {
+		t.Fatalf("sent = %+v", w.rec.sent)
+	}
+	b.PlatformRecovered(ctx)
+	_ = w.d.Deliver(ctx)
+	if w.rec.count() != 2 {
+		t.Fatalf("sent after recovery = %d", w.rec.count())
+	}
+}
+
+func instanceAdmin() actions.Actor {
+	return actions.Actor{Kind: actions.ActorPerson, Label: "root@example.com", Role: tenancy.RoleOwner, InstanceAdmin: true}
+}

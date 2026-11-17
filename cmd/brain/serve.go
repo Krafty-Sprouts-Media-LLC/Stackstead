@@ -290,11 +290,16 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			return fmt.Errorf("the deploy did not finish within 30 minutes")
 		}}
 	go backups.NewScheduler(backupDeps).Run(runCtx)
+	// The control server's own hourly backup, with restic run on this machine.
+	platform := &backups.Platform{Pool: pool, Box: box, DataDir: cfg.DataDir, MasterKeyPath: filepath.Join(cfg.DataDir, "master.key"),
+		Restic: (&backups.LocalRestic{Dir: filepath.Join(cfg.DataDir, "tools")}).Run, Dump: backups.PgDump(cfg.DatabaseURL),
+		Now: time.Now, Logf: logf, Notify: &notify.Backups{D: notifyDeps}}
+	go platform.Run(runCtx)
 	mux := api.NewRouter(api.Deps{
 		Pool: pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,
 		Limiter: auth.NewLimiter(5, 15*time.Minute, time.Now), Setup: setup, Actions: reg, Servers: srvStore,
 		PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL, Control: address, TLSMode: string(cfg.TLS), DevSignIn: cfg.DevSignIn,
-		Secure: cfg.TLS.SecureCookies(), Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Tunnels: tunnels, Certs: certs, Logs: logs, HelperUpdates: rollout,
+		Secure: cfg.TLS.SecureCookies(), Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Platform: platform, Tunnels: tunnels, Certs: certs, Logs: logs, HelperUpdates: rollout,
 		GitHubURL: cfg.GitHubURL, GitHubClient: ghClient, GitHubHandler: engine,
 	})
 	inst := install.LiveHandler(address.PublicURL, cfg.DataDir, ca)

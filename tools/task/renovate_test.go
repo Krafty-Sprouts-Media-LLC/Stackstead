@@ -47,6 +47,7 @@ func TestRenovate_EveryPinIsFound(t *testing.T) {
 		"internal/servers/docker.go":          "docker",
 		"internal/agent/builder.go":           "moby/buildkit",
 		"internal/agent/restic.go":            "restic/restic",
+		"internal/backups/localrestic.go":     "restic/restic",
 	}
 	found := map[string]bool{}
 	for _, m := range c.CustomManagers {

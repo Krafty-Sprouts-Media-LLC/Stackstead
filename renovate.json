@@ -99,6 +99,14 @@
 			"matchStrings": ["ResticImage\\s*=\\s*\"restic/restic:(?<currentValue>[0-9][0-9.]*)@(?<currentDigest>sha256:[a-f0-9]{64})\""],
 			"depNameTemplate": "restic/restic",
 			"datasourceTemplate": "docker"
+		},
+		{
+			"customType": "regex",
+			"description": "restic on the control server (the platform's own backup), the same version as the helpers'. Its pull request must also update resticSums in internal/backups/localrestic.go from the release's SHA256SUMS.",
+			"managerFilePatterns": ["/^internal/backups/localrestic\\.go$/"],
+			"matchStrings": ["ResticVersion\\s*=\\s*\"(?<currentValue>[0-9][0-9.]*)\""],
+			"depNameTemplate": "restic/restic",
+			"datasourceTemplate": "docker"
 		}
 	]
 }

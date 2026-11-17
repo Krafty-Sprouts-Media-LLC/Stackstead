@@ -70,7 +70,9 @@ func TestBackupCoverageAndBackUpNowWithoutPolicy(t *testing.T) {
 	_, _, svc, _ := e.project(t, c, ws)
 	code, out := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/backups/coverage", nil)
 	list, _ := out["services"].([]any)
-	if code != 200 || len(list) != 1 || list[0].(map[string]any)["state"] != "none" {
+	// The instance admin sees Stackstead's own backup first, then the service.
+	if code != 200 || len(list) != 2 || list[0].(map[string]any)["name"] != "Stackstead itself" ||
+		list[1].(map[string]any)["serviceId"] != svc || list[1].(map[string]any)["state"] != "none" {
 		t.Fatalf("coverage = %d %v", code, out)
 	}
 	code, out = e.do(c, "POST", "/api/v1/workspaces/"+ws+"/services/"+svc+"/backup/run", map[string]any{})

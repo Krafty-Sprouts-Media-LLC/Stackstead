@@ -61,6 +61,8 @@ type Deps struct {
 	Backups *backups.Deps
 	// Notify sends email and Telegram messages; nil turns the channels API off.
 	Notify *notify.Deps
+	// Platform backs up the control server itself; nil turns its API off.
+	Platform *backups.Platform
 	// Tunnels relays database tunnels; it enables the tunnel endpoint.
 	Tunnels *fleet.Tunnels
 	// Logs relays live service output; it enables the output streams.
@@ -142,6 +144,9 @@ func NewRouter(d Deps) *http.ServeMux {
 	if d.Notify != nil {
 		notify.RegisterActions(d.Actions, d.Notify)
 	}
+	if d.Platform != nil {
+		backups.RegisterPlatformActions(d.Actions, d.Platform)
+	}
 
 	mux := http.NewServeMux()
 	h := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, s.localOnly(s.jsonOnly(fn))) }
@@ -170,6 +175,9 @@ func NewRouter(d Deps) *http.ServeMux {
 	}
 	if d.Notify != nil {
 		s.mountNotify(h)
+	}
+	if d.Platform != nil {
+		s.mountPlatformBackup(h)
 	}
 	if d.Box != nil {
 		s.mountVariables(h)

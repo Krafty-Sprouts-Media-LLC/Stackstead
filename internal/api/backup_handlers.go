@@ -188,3 +188,37 @@ func (s *server) getRestore(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, x)
 }
+
+// The platform's own backup, for instance admins.
+func (s *server) mountPlatformBackup(h func(string, http.HandlerFunc)) {
+	inst := func(fn http.HandlerFunc) http.HandlerFunc { return s.requireSession(false, s.requireInstanceAdmin(fn)) }
+	act := func(name string, path map[string]string) http.HandlerFunc {
+		return inst(func(w http.ResponseWriter, r *http.Request) { s.runWithPath(w, r, name, 200, path) })
+	}
+	h("GET /api/v1/instance/backup", inst(s.platformBackup))
+	h("POST /api/v1/instance/backup/storage", act("platform.backup.storage.save", nil))
+	h("PUT /api/v1/instance/backup/storage/{id}", act("platform.backup.storage.save", map[string]string{"id": "id"}))
+	h("POST /api/v1/instance/backup/storage/{id}/test", act("platform.backup.storage.test", map[string]string{"id": "id"}))
+	h("POST /api/v1/instance/backup/kit", act("platform.backup.kit", nil))
+}
+
+func (s *server) platformBackup(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	cov, err := backups.PlatformCoverage(ctx, s.Pool, s.Now())
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	var storage *backups.Storage
+	var id *uuid.UUID
+	_ = s.Pool.QueryRow(ctx, `select storage_id from instance_backup where id = 1`).Scan(&id)
+	if id == nil {
+		_ = s.Pool.QueryRow(ctx, `select id from backup_storages where workspace_id is null order by created_at desc limit 1`).Scan(&id)
+	}
+	if id != nil {
+		if st, err := backups.GetStorage(ctx, s.Pool, uuid.Nil, *id); err == nil {
+			storage = &st
+		}
+	}
+	writeJSON(w, 200, map[string]any{"coverage": cov, "storage": storage})
+}

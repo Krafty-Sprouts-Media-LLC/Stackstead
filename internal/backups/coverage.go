@@ -68,7 +68,16 @@ func Coverage(ctx context.Context, q db.Querier, ws uuid.UUID, actor actions.Act
 	for i, p := range list {
 		ids[i] = p.ID
 	}
-	return coverageOf(ctx, q, ws, nil, ids, now)
+	out, err := coverageOf(ctx, q, ws, nil, ids, now)
+	if err != nil || !actor.InstanceAdmin {
+		return out, err
+	}
+	// Instance admins also see the platform's own backup.
+	pc, err := PlatformCoverage(ctx, q, now)
+	if err != nil {
+		return nil, err
+	}
+	return append([]ServiceCoverage{pc}, out...), nil
 }
 
 // last is what the latest runs of one part in one storage say.

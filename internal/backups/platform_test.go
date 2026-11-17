@@ -1,0 +1,257 @@
+// Tests for the platform's own backup: hourly, with its own key sealed by
+// the master key, shown only to instance admins, failures sent to the
+// installation's channels, and restic fetched with its published checksum.
+package backups_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+var instanceAdmin = actions.Actor{Kind: actions.ActorPerson, Label: "root@example.com", Role: tenancy.RoleOwner, InstanceAdmin: true}
+
+// platformWorld is a world with the platform backup set up.
+type platformWorld struct {
+	*world
+	p      *backups.Platform
+	mu     sync.Mutex
+	calls  [][]string
+	fail   error
+	now    time.Time
+	failed []string
+	ok     int
+}
+
+func (pw *platformWorld) PlatformFailing(_ context.Context, reason string) {
+	pw.mu.Lock()
+	defer pw.mu.Unlock()
+	pw.failed = append(pw.failed, reason)
+}
+func (pw *platformWorld) PlatformRecovered(context.Context) {
+	pw.mu.Lock()
+	defer pw.mu.Unlock()
+	pw.ok++
+}
+
+func newPlatformWorld(t *testing.T) *platformWorld {
+	t.Helper()
+	w := newWorld(t)
+	d := w.withBackups(t, newFleet())
+	dir := t.TempDir()
+	key := filepath.Join(dir, "master.key")
+	_ = os.WriteFile(key, []byte("the-master-key-bytes"), 0o600)
+	pw := &platformWorld{world: w, now: time.Date(2026, 11, 17, 2, 0, 0, 0, time.UTC)}
+	pw.p = &backups.Platform{Pool: w.pool, Box: d.Box, DataDir: dir, MasterKeyPath: key, Now: func() time.Time { return pw.now }, Logf: t.Logf, Notify: pw,
+		Restic: func(_ context.Context, repo proto.Repo, password []byte, args []string, stdin io.Reader, stdout io.Writer) (string, error) {
+			if stdin != nil {
+				_, _ = io.Copy(io.Discard, stdin)
+			}
+			pw.mu.Lock()
+			pw.calls = append(pw.calls, args)
+			fail := pw.fail
+			pw.mu.Unlock()
+			if fail != nil {
+				return "", fail
+			}
+			switch args[0] {
+			case "backup":
+				_, _ = io.WriteString(stdout, `{"message_type":"summary","snapshot_id":"abcdef12","data_added":10}`+"\n")
+			case "stats":
+				_, _ = io.WriteString(stdout, `{"total_size":99}`)
+			}
+			return "", nil
+		},
+		Dump: func(context.Context) (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("PGDMP")), nil },
+	}
+	backups.RegisterPlatformActions(w.reg, pw.p)
+	return pw
+}
+
+func (pw *platformWorld) execAs(t *testing.T, a actions.Actor, name string, in any) (map[string]any, error) {
+	t.Helper()
+	raw, _ := json.Marshal(in)
+	out, err := pw.reg.Execute(context.Background(), name, actions.Call{Actor: a, Input: raw})
+	m, _ := out.(map[string]any)
+	return m, err
+}
+
+func (pw *platformWorld) setUp(t *testing.T) {
+	t.Helper()
+	out, err := pw.execAs(t, instanceAdmin, "platform.backup.storage.save", storageInput())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, err := pw.execAs(t, instanceAdmin, "platform.backup.storage.test", map[string]any{"id": out["id"]}); err != nil || res["ok"] != true {
+		t.Fatalf("test = %v, %v", res, err)
+	}
+}
+
+func (pw *platformWorld) count(word string) int {
+	pw.mu.Lock()
+	defer pw.mu.Unlock()
+	n := 0
+	for _, c := range pw.calls {
+		if c[0] == word {
+			n++
+		}
+	}
+	return n
+}
+
+func TestPlatformBackupHourly(t *testing.T) {
+	pw := newPlatformWorld(t)
+	ctx := context.Background()
+	pw.setUp(t)
+	for _, at := range []time.Duration{0, 30 * time.Minute, 61 * time.Minute} {
+		pw.now = time.Date(2026, 11, 17, 2, 0, 0, 0, time.UTC).Add(at)
+		if err := pw.p.Tick(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := pw.count("backup"); n != 4 { // the database and the files, twice
+		t.Fatalf("backups = %d, want 4", n)
+	}
+	var forget []string
+	for _, c := range pw.calls {
+		if c[0] == "forget" {
+			forget = c
+		}
+	}
+	got := strings.Join(forget, " ")
+	for _, want := range []string{"--tag platform", "--keep-hourly 48", "--keep-daily 30", "--keep-tag keep"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("forget %q lacks %q", got, want)
+		}
+	}
+	var files []string
+	for _, c := range pw.calls {
+		if c[0] == "backup" && !strings.Contains(strings.Join(c, " "), "--stdin") {
+			files = c
+		}
+	}
+	if !strings.Contains(strings.Join(files, " "), pw.p.DataDir) || !strings.Contains(strings.Join(files, " "), "--exclude") {
+		t.Fatalf("files backup = %v", files)
+	}
+}
+
+func TestPlatformKeySealed(t *testing.T) {
+	pw := newPlatformWorld(t)
+	pw.setUp(t)
+	var sealed []byte
+	if err := pw.pool.QueryRow(context.Background(), `select key_sealed from instance_backup where id = 1`).Scan(&sealed); err != nil {
+		t.Fatal(err)
+	}
+	key, err := pw.p.Box.Open(sealed, "platform-backup")
+	if err != nil || len(key) != 32 || bytes.Contains(sealed, key) {
+		t.Fatalf("platform key: %d bytes, %v", len(key), err)
+	}
+}
+
+func TestPlatformActionsForInstanceAdminsOnly(t *testing.T) {
+	pw := newPlatformWorld(t)
+	if _, err := pw.execAs(t, actions.Actor{Kind: actions.ActorPerson, Label: "o@example.com", Role: tenancy.RoleOwner}, "platform.backup.storage.save", storageInput()); err == nil {
+		t.Fatal("a workspace owner set the platform's storage")
+	}
+}
+
+func TestPlatformRowOnlyForInstanceAdmins(t *testing.T) {
+	pw := newPlatformWorld(t)
+	ctx := context.Background()
+	pw.setUp(t)
+	if err := pw.p.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	row := func(a actions.Actor) *backups.ServiceCoverage {
+		list, err := backups.Coverage(ctx, pw.pool, pw.ws, a, pw.now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range list {
+			if list[i].Name == "Stackstead itself" {
+				return &list[i]
+			}
+		}
+		return nil
+	}
+	if row(owner) != nil {
+		t.Fatal("a workspace owner sees the platform's backup")
+	}
+	r := row(instanceAdmin)
+	if r == nil || r.State != "covered" {
+		t.Fatalf("platform row = %+v", r)
+	}
+}
+
+func TestPlatformFailureNotifiesInstance(t *testing.T) {
+	pw := newPlatformWorld(t)
+	pw.setUp(t)
+	pw.fail = errors.New("Access Denied")
+	_ = pw.p.Tick(context.Background())
+	if len(pw.failed) != 1 || !strings.Contains(pw.failed[0], "Access Denied") {
+		t.Fatalf("failed = %v", pw.failed)
+	}
+}
+
+func TestPlatformKitForInstanceAdmins(t *testing.T) {
+	pw := newPlatformWorld(t)
+	pw.setUp(t)
+	out, err := pw.execAs(t, instanceAdmin, "platform.backup.kit", map[string]any{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _ := out["key"].(string)
+	kit, _ := out["kit"].(string)
+	if len(key) != 64 || !strings.Contains(kit, "the-master-key-bytes") && !strings.Contains(kit, "dGhlLW1hc3Rlci1rZXktYnl0ZXM") {
+		t.Fatalf("kit = %q key %q", kit, key)
+	}
+	var n int
+	_ = pw.pool.QueryRow(context.Background(), `select count(*) from activity where workspace_id is null and summary like 'Showed the platform recovery kit%'`).Scan(&n)
+	if n != 1 {
+		t.Fatalf("activity = %d", n)
+	}
+}
+
+func TestLocalResticRefusesBadChecksum(t *testing.T) {
+	dir := t.TempDir()
+	l := &backups.LocalRestic{Dir: dir, Arch: "amd64",
+		Fetch: func(context.Context, string) (io.ReadCloser, error) {
+			return io.NopCloser(strings.NewReader("not restic")), nil
+		}}
+	if _, err := l.Ensure(context.Background()); err == nil || !strings.Contains(err.Error(), "checksum") {
+		t.Fatalf("err = %v", err)
+	}
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "restic") {
+			t.Fatalf("a refused download was kept: %s", e.Name())
+		}
+	}
+	sum := sha256.Sum256([]byte("not restic"))
+	l.Sums = map[string]string{"amd64": hex.EncodeToString(sum[:])}
+	if _, err := l.Ensure(context.Background()); err == nil {
+		t.Fatal("a download that is not bzip2 was taken")
+	}
+}
+
+func TestLocalResticVersionMatchesHelper(t *testing.T) {
+	if !strings.Contains(agent.ResticImage, ":"+backups.ResticVersion+"@") {
+		t.Fatalf("the control server's restic %s is not the helpers' %s", backups.ResticVersion, agent.ResticImage)
+	}
+}

@@ -152,3 +152,37 @@ func (b *Backups) StorageNearlyFull(ctx context.Context, ws, storage uuid.UUID, 
 		b.say(ctx, &ws, "backup.storage-full", "backup-storage", storage.String(), fullMsg(b.D.public(), ws, name, used, limit))
 	}
 }
+
+// platformSubject is the platform's own backup, in notification_state.
+const platformSubject = "backup:platform"
+
+// PlatformFailing reports the platform's own backup failing, to the
+// installation's channels: when it starts, then once a day.
+func (b *Backups) PlatformFailing(ctx context.Context, reason string) {
+	if !b.once(ctx, platformSubject) {
+		return
+	}
+	b.say(ctx, nil, "backup.platform-failing", "installation", "platform-backup", Message{
+		Subject: "Backup failing: Stackstead itself",
+		What:    "The control server's own backup failed.",
+		Matters: "If this server were lost now, rebuilding it would lose everything since the last good backup: projects, settings and history.",
+		Todo:    "Open Settings, This installation, to read the reason, put it right, and check the next hourly backup.",
+		Detail:  reason,
+		Link:    b.D.public() + "/",
+	})
+}
+
+// PlatformRecovered reports the platform's own backup working again, once.
+func (b *Backups) PlatformRecovered(ctx context.Context) {
+	tag, err := b.D.Pool.Exec(ctx, `delete from notification_state where subject = $1`, platformSubject)
+	if err != nil || tag.RowsAffected() == 0 {
+		return
+	}
+	b.say(ctx, nil, "backup.platform-recovered", "installation", "platform-backup", Message{
+		Subject: "Backups working again: Stackstead itself",
+		What:    "The control server's own backup works again.",
+		Matters: "Its newest restore point is fresh.",
+		Todo:    "Nothing to do.",
+		Link:    b.D.public() + "/",
+	})
+}
