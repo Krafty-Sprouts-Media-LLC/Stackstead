@@ -7,7 +7,7 @@ import type { ReactNode } from 'react'
 import { api } from '@/api/client'
 import type { ActivityItem, ActorKind } from '@/api/types'
 import { FormError } from '@/auth/layout'
-import { PageHeader, Panel, SimpleTable, Tag } from '@/components/kit'
+import { PageTitle, Panel, SimpleTable, Tag } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
@@ -89,9 +89,10 @@ export function ActivityPage({ who }: { who: 'all' | ActorKind }) {
 	const rows = q.data?.pages.flat() ?? []
 	return (
 		<>
-			<PageHeader
+			<PageTitle
+				kind="list-checks"
 				title="Activity"
-				desc="Every change, who or what made it, and when. Changes by the assistant and by MCP clients will be recorded here exactly like a person's, so nothing happens behind your back."
+				sentence="Every change, who or what made it, and when: people, tokens, CI, GitHub and Stackstead itself, recorded the same way."
 			/>
 			<ToggleGroup
 				variant="outline"

@@ -44,7 +44,11 @@ import { ServersPage } from './routes/servers/ServersPage'
 import { ServicePage, type ServiceTab } from './routes/services/ServicePage'
 import type { SetupSection } from './routes/services/SettingsTab'
 import { GitHubLanding, type GitHubReturn } from './routes/settings/GitHubLanding'
-import { SettingsPage, type SettingsTab } from './routes/settings/SettingsPage'
+import {
+	SettingsPage,
+	type SettingsSection as SettingsPart,
+	type SettingsTab,
+} from './routes/settings/SettingsPage'
 import { WorkspaceGate } from './routes/WorkspaceGate'
 import { Shell } from './shell/shell'
 import { THINGS, type ThingKind, visibleSections } from './shell/things'
@@ -428,7 +432,7 @@ const settingsRoute = createRoute({
 			})
 	},
 	component: function Settings() {
-		return <SettingsPage tab={undefined} />
+		return <SettingsPage />
 	},
 })
 
@@ -444,24 +448,13 @@ const SECTION_OF_TAB: Record<SettingsTab, string> = {
 	'two-step': 'account',
 }
 
-/** The settings page's tab for a section, until Task 14 redraws Settings. */
-const TAB_OF_SECTION: Record<string, SettingsTab> = {
-	members: 'members',
-	tokens: 'tokens',
-	connections: 'integrations',
-	git: 'github',
-	control: 'control',
-	installation: 'people',
-	account: 'two-step',
-}
-
 const settingsSectionRoute = createRoute({
 	getParentRoute: () => wsRoute,
 	path: '/settings/$section',
 	beforeLoad: ({ context, params }) => checkSection('settings', params.section, context.me, params.ws),
 	component: function SettingsSection() {
 		const { section } = settingsSectionRoute.useParams()
-		return <SettingsPage tab={TAB_OF_SECTION[section]} />
+		return <SettingsPage section={section as SettingsPart} />
 	},
 })
 

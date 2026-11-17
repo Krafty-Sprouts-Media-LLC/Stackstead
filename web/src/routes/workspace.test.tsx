@@ -157,7 +157,8 @@ describe('shell', () => {
 	it('admin sees Instance section; non-admin does not', async () => {
 		api('owner', [], {}, true)
 		renderAt('/w/w1/settings')
-		expect(await screen.findByRole('link', { name: /Workspaces/ })).toBeInTheDocument()
+		const nav = await screen.findByRole('navigation', { name: 'Settings' })
+		expect(within(nav).getByRole('link', { name: 'This installation' })).toBeInTheDocument()
 	})
 
 	it('non-admins see only their own settings', async () => {

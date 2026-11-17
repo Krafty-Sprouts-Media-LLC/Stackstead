@@ -174,3 +174,25 @@ describe('people (instance admins)', () => {
 		expect(screen.queryByText('People on this installation')).not.toBeInTheDocument()
 	})
 })
+
+describe('Settings in the redesign', () => {
+	it('This installation holds people and workspaces', async () => {
+		api('owner', team, {}, true)
+		renderAt('/w/w1/settings/installation')
+		expect(await screen.findByRole('heading', { level: 1, name: 'This installation' })).toBeInTheDocument()
+		expect(await screen.findByText(/People on this installation/)).toBeInTheDocument()
+		expect(screen.getByRole('heading', { name: 'Workspaces' })).toBeInTheDocument()
+		expect(screen.queryByRole('navigation', { name: 'Settings sections' })).not.toBeInTheDocument()
+	})
+
+	it('a non-admin sees no Platform group in the sidebar', async () => {
+		api('owner', team)
+		renderAt('/w/w1/settings/members')
+		const nav = await screen.findByRole('navigation', { name: 'Settings' })
+		expect(within(nav).queryByText('Platform')).not.toBeInTheDocument()
+		expect(within(nav).getByRole('link', { name: 'Your account' })).toHaveAttribute(
+			'href',
+			'/w/w1/settings/account',
+		)
+	})
+})

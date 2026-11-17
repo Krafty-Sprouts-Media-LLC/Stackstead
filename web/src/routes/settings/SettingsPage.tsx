@@ -1,10 +1,10 @@
-// Settings, grouped by what they affect (Workspace, Platform, You), from the
-// approved design. Only sections that exist are listed; Platform sections are
-// for instance admins.
-import { Link } from '@tanstack/react-router'
+// Settings, one section per address (redesign/v3 members.html, tokens.html,
+// git.html, connections.html, server-control.html, the merged "This
+// installation", account.html). The sections are in the sidebar
+// (shell/things.ts): Workspace, Integrations, Platform (instance admins) and
+// You. Only sections that exist are listed.
 import { useMe } from '@/auth/session'
-import { PageHeader, Tag } from '@/components/kit'
-import { cn } from '@/lib/utils'
+import { PageTitle } from '@/components/kit'
 import { useCurrentWorkspace } from '@/workspace'
 import { ControlSettings } from './ControlSettings'
 import { GitHubSettings } from './GitHub'
@@ -15,7 +15,7 @@ import { TokensSettings } from './TokensSettings'
 import { TwoStepSettings } from './TwoStepSettings'
 import { WorkspacesSettings } from './WorkspacesSettings'
 
-/** A settings section key. */
+/** Settings' old tab names, which old addresses still carry (the router redirects them). */
 export type SettingsTab =
 	| 'members'
 	| 'integrations'
@@ -26,88 +26,84 @@ export type SettingsTab =
 	| 'two-step'
 	| 'workspaces'
 
-type Item = { key: SettingsTab; label: string; instance?: boolean }
+/** A settings section, as its address names it. */
+export type SettingsSection =
+	| 'members'
+	| 'tokens'
+	| 'git'
+	| 'connections'
+	| 'control'
+	| 'installation'
+	| 'account'
 
-function groups(instanceAdmin: boolean): [string, Item[]][] {
-	const g: [string, Item[]][] = [
-		[
-			'Workspace',
-			[
-				{ key: 'members', label: 'Members & roles' },
-				{ key: 'integrations', label: 'Integrations' },
-				{ key: 'github', label: 'GitHub' },
-				{ key: 'tokens', label: 'API tokens' },
-			],
-		],
-	]
-	if (instanceAdmin)
-		g.push([
-			'Platform',
-			[
-				{ key: 'control', label: 'Control server', instance: true },
-				{ key: 'people', label: 'People', instance: true },
-				{ key: 'workspaces', label: 'Workspaces', instance: true },
-			],
-		])
-	g.push(['You', [{ key: 'two-step', label: 'Two-step sign-in' }]])
-	return g
+const HEAD: Record<SettingsSection, { kind: string; title: string; sentence: (ws: string) => string }> = {
+	members: {
+		kind: 'users',
+		title: 'Members & roles',
+		sentence: (ws) => `Who is in ${ws}, what each may do, and who is invited.`,
+	},
+	tokens: {
+		kind: 'key-round',
+		title: 'API tokens',
+		sentence: () =>
+			'Keys for scripts and CI. Each acts with the rights it was given and shows when it was last used.',
+	},
+	git: {
+		kind: 'git-branch',
+		title: 'Git',
+		sentence: () => 'The GitHub account Stackstead builds from, and the repositories it may read.',
+	},
+	connections: {
+		kind: 'plug-zap',
+		title: 'All connections',
+		sentence: () => 'What Stackstead is connected to outside it, and whether each still works.',
+	},
+	control: {
+		kind: 'server',
+		title: 'Control server',
+		sentence: () => 'The server Stackstead itself runs on: its address, its version and its own settings.',
+	},
+	installation: {
+		kind: 'layout-grid',
+		title: 'This installation',
+		sentence: () => 'Everyone who can sign in here, and every workspace on this installation.',
+	},
+	account: {
+		kind: 'user',
+		title: 'Your account',
+		sentence: () => 'How you sign in.',
+	},
 }
 
-/** The settings page, showing section tab. */
-export function SettingsPage({ tab }: { tab?: SettingsTab }) {
+/** One settings section. */
+export function SettingsPage({ section = 'members' }: { section?: SettingsSection }) {
 	const w = useCurrentWorkspace()
 	const me = useMe()
-	const admin = Boolean(me.data?.user.instanceAdmin)
-	const G = groups(admin)
-	const items = G.flatMap(([, i]) => i)
-	const current = items.find((i) => i.key === tab) ?? (items.find((i) => i.key === 'members') as Item)
+	const head = HEAD[section]
 	return (
 		<>
-			<PageHeader
-				title="Settings"
-				desc="Grouped by what they affect. Settings for a single server live on that server's page."
+			<PageTitle
+				kind={head.kind}
+				title={head.title}
+				sentence={
+					section === 'account' && me.data
+						? `${head.sentence(w.name)} Signed in as ${me.data.user.email}.`
+						: head.sentence(w.name)
+				}
 			/>
-			<div className="grid gap-6 lg:grid-cols-[220px_1fr]">
-				<nav aria-label="Settings sections" className="space-y-4">
-					{G.map(([g, list]) => (
-						<div key={g}>
-							<p className="mb-1 px-2 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-								{g}
-							</p>
-							<div className="flex flex-wrap gap-1 lg:block">
-								{list.map((i) => (
-									<Link
-										key={i.key}
-										to="/w/$ws/settings"
-										params={{ ws: w.id }}
-										search={{ tab: i.key }}
-										aria-current={i.key === current.key ? 'page' : undefined}
-										className={cn(
-											'flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-[13px]',
-											i.key === current.key
-												? 'bg-muted font-medium'
-												: 'text-muted-foreground hover:bg-muted/60 hover:text-foreground',
-										)}
-									>
-										{i.label}
-										{i.instance && <Tag>Instance</Tag>}
-									</Link>
-								))}
-							</div>
-						</div>
-					))}
-				</nav>
-				<div className="min-w-0">
-					<h2 className="mb-3 text-lg font-semibold">{current.label}</h2>
-					{current.key === 'members' && <MembersSettings />}
-					{current.key === 'integrations' && <IntegrationsSettings />}
-					{current.key === 'github' && <GitHubSettings />}
-					{current.key === 'tokens' && <TokensSettings />}
-					{current.key === 'control' && <ControlSettings />}
-					{current.key === 'people' && <PeopleSettings />}
-					{current.key === 'workspaces' && <WorkspacesSettings />}
-					{current.key === 'two-step' && <TwoStepSettings />}
-				</div>
+			<div className="min-w-0 space-y-5">
+				{section === 'members' && <MembersSettings />}
+				{section === 'tokens' && <TokensSettings />}
+				{section === 'git' && <GitHubSettings />}
+				{section === 'connections' && <IntegrationsSettings />}
+				{section === 'control' && <ControlSettings />}
+				{section === 'installation' && (
+					<>
+						<PeopleSettings />
+						<WorkspacesSettings />
+					</>
+				)}
+				{section === 'account' && <TwoStepSettings />}
 			</div>
 		</>
 	)
