@@ -441,12 +441,12 @@ func TestOneBackupAtATime(t *testing.T) {
 
 func TestForgetByIDs(t *testing.T) {
 	h := newHelperWorld(t)
-	res := h.job(proto.JobBackupForget, proto.BackupJob{ForgetIDs: []string{"aaa111", "bbb222"}})
+	res := h.job(proto.JobBackupForget, proto.BackupJob{ForgetIDs: []string{"aaa11111", "bbb22222"}})
 	if !res.OK {
 		t.Fatalf("forget failed: %s", res.Message)
 	}
 	got := strings.Join(h.f.find("forget")[0].o.Cmd, " ")
-	if got != "forget aaa111 bbb222" {
+	if got != "forget -- aaa11111 bbb22222" {
 		t.Fatalf("forget args = %q", got)
 	}
 }
@@ -472,14 +472,36 @@ func TestForgetWithoutRulesRefuses(t *testing.T) {
 
 func TestTagKeepAddsAndRemoves(t *testing.T) {
 	h := newHelperWorld(t)
-	if res := h.job(proto.JobBackupTag, proto.BackupJob{SnapshotID: "abc", TagAdd: []string{"keep"}}); !res.OK {
+	if res := h.job(proto.JobBackupTag, proto.BackupJob{SnapshotID: "abcd1234", TagAdd: []string{"keep"}}); !res.OK {
 		t.Fatalf("tag: %s", res.Message)
 	}
-	if res := h.job(proto.JobBackupTag, proto.BackupJob{SnapshotID: "abc", TagRemove: []string{"keep"}}); !res.OK {
+	if res := h.job(proto.JobBackupTag, proto.BackupJob{SnapshotID: "abcd1234", TagRemove: []string{"keep"}}); !res.OK {
 		t.Fatalf("untag: %s", res.Message)
 	}
 	tags := h.f.find("tag")
-	if len(tags) != 2 || strings.Join(tags[0].o.Cmd, " ") != "tag --add keep abc" || strings.Join(tags[1].o.Cmd, " ") != "tag --remove keep abc" {
+	if len(tags) != 2 || strings.Join(tags[0].o.Cmd, " ") != "tag --add keep -- abcd1234" || strings.Join(tags[1].o.Cmd, " ") != "tag --remove keep -- abcd1234" {
 		t.Fatalf("tag calls = %+v", tags)
+	}
+}
+
+// Snapshot names reach restic as arguments, so only restic's own hex names
+// pass: a name that looks like an option never runs.
+func TestSnapshotIDsMustBeHex(t *testing.T) {
+	h := newHelperWorld(t)
+	for _, j := range []struct {
+		kind proto.JobKind
+		b    proto.BackupJob
+	}{
+		{proto.JobBackupForget, proto.BackupJob{ForgetIDs: []string{"--keep-last=0"}}},
+		{proto.JobBackupForget, proto.BackupJob{ForgetIDs: []string{"abcd1234", "-x"}}},
+		{proto.JobBackupTag, proto.BackupJob{SnapshotID: "--remove-everything", TagAdd: []string{"keep"}}},
+		{proto.JobBackupTag, proto.BackupJob{SnapshotID: "abcd1234", TagAdd: []string{"--x"}}},
+	} {
+		if res := h.job(j.kind, j.b); res.OK {
+			t.Fatalf("%s with %+v ran", j.kind, j.b)
+		}
+	}
+	if len(h.f.calls) != 0 {
+		t.Fatalf("restic ran: %+v", h.f.calls)
 	}
 }

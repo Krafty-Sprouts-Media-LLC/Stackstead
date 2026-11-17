@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -31,6 +32,13 @@ const backupTimeout = 6 * time.Hour
 
 // resticRepoMissing is restic's exit code for "no repository here".
 const resticRepoMissing = 10
+
+// snapshotName is restic's name for a snapshot (hex, short or full). Names
+// reach restic as arguments, so nothing else passes.
+var snapshotName = regexp.MustCompile(`^[0-9a-f]{8,64}$`)
+
+// tagName is a tag a job may add or remove.
+var tagName = regexp.MustCompile(`^[a-z][a-z0-9:-]{0,62}$`)
 
 // isBackupKind reports whether a job is a backup job.
 func isBackupKind(k proto.JobKind) bool {
@@ -131,17 +139,23 @@ func (r *Reconciler) backupJob(ctx context.Context, j proto.Job, logs func(proto
 		}
 		return res
 	case proto.JobBackupTag:
-		if b.SnapshotID == "" || len(b.TagAdd)+len(b.TagRemove) == 0 {
+		if !snapshotName.MatchString(b.SnapshotID) || len(b.TagAdd)+len(b.TagRemove) == 0 {
 			return fail("The job did not say which restore point to mark.")
 		}
 		args := []string{"tag"}
 		for _, t := range b.TagAdd {
+			if !tagName.MatchString(t) {
+				return fail("%q is not a tag a restore point can have.", t)
+			}
 			args = append(args, "--add", t)
 		}
 		for _, t := range b.TagRemove {
+			if !tagName.MatchString(t) {
+				return fail("%q is not a tag a restore point can have.", t)
+			}
 			args = append(args, "--remove", t)
 		}
-		if _, err := r.Restic.Run(ctx, b.Repo, pw, append(args, b.SnapshotID), nil, nil, io.Discard); err != nil {
+		if _, err := r.Restic.Run(ctx, b.Repo, pw, append(args, "--", b.SnapshotID), nil, nil, io.Discard); err != nil {
 			return fail("%s", resticMessage(err))
 		}
 		return res
@@ -409,9 +423,16 @@ func (r *Reconciler) holdsSQLite(ctx context.Context, repo proto.Repo, pw []byte
 // points kept for good and undo points; prune frees space when asked.
 func (r *Reconciler) forget(ctx context.Context, b *proto.BackupJob, pw []byte) error {
 	if len(b.ForgetIDs) > 0 {
-		args := append([]string{"forget"}, b.ForgetIDs...)
+		args := []string{"forget"}
 		if b.Prune {
 			args = append(args, "--prune")
+		}
+		args = append(args, "--")
+		for _, id := range b.ForgetIDs {
+			if !snapshotName.MatchString(id) {
+				return fmt.Errorf("%q is not a restore point's name", id)
+			}
+			args = append(args, id)
 		}
 		_, err := r.Restic.Run(ctx, b.Repo, pw, args, nil, nil, io.Discard)
 		return err

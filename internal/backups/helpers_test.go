@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -116,7 +117,7 @@ func (f *fleet) RunJob(_ context.Context, server uuid.UUID, j proto.Job, _ func(
 	case proto.JobBackup:
 		res.Backup.SnapshotIDs = map[string]string{}
 		for _, p := range j.Backup.Parts {
-			res.Backup.SnapshotIDs[p] = "snap-" + p + "-" + j.ID[:8]
+			res.Backup.SnapshotIDs[p] = strings.ReplaceAll(j.ID, "-", "") // hex, like restic's
 		}
 		res.Backup.Bytes = 100
 	}

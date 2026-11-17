@@ -421,7 +421,7 @@ func TestUndoPointsForgottenAfter7Days(t *testing.T) {
 	for _, u := range []struct {
 		snap string
 		age  time.Duration
-	}{{"undo-old", 8 * 24 * time.Hour}, {"undo-new", 6 * 24 * time.Hour}} {
+	}{{"0dd0aaaa", 8 * 24 * time.Hour}, {"0dd0bbbb", 6 * 24 * time.Hour}} {
 		if _, err := x.pool.Exec(ctx, `insert into backup_runs (id, workspace_id, service_id, storage_id, server_id, part, status,
 			snapshot_id, trigger, queued_at, started_at, finished_at) values ($1, $2, $3, $4, $5, 'settings', 'succeeded', $6, 'undo', $7, $7, $7)`,
 			uuid.Must(uuid.NewV7()), x.ws, x.app, x.st, x.server, u.snap, at(2, 0).Add(-u.age)); err != nil {
@@ -435,7 +435,7 @@ func TestUndoPointsForgottenAfter7Days(t *testing.T) {
 			forget = &x.f.sent[i]
 		}
 	}
-	if forget == nil || strings.Join(forget.Backup.ForgetIDs, ",") != "undo-old" {
+	if forget == nil || strings.Join(forget.Backup.ForgetIDs, ",") != "0dd0aaaa" {
 		t.Fatalf("forget job = %+v", forget)
 	}
 	x.tick(t, at(2, 1))
@@ -463,7 +463,7 @@ func TestSQLiteHintRecorded(t *testing.T) {
 			if len(j.Backup.Volumes) != 1 || !strings.HasSuffix(j.Backup.Volumes[0], "-data") {
 				return proto.JobResult{ID: j.ID, Message: "wrong volumes " + strings.Join(j.Backup.Volumes, ",")}, true
 			}
-			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{SnapshotIDs: map[string]string{"volumes": "v1"}, SQLite: true}}, true
+			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{SnapshotIDs: map[string]string{"volumes": "a1b2c3d4"}, SQLite: true}}, true
 		}
 		return proto.JobResult{}, false
 	}
@@ -518,5 +518,22 @@ func TestRecoverFailsRunsLeftRunning(t *testing.T) {
 	got := x.runs(t, x.app)[0]
 	if got.Status != backups.RunFailed || !strings.Contains(got.Reason, "restarted") {
 		t.Fatalf("run = %+v", got)
+	}
+}
+
+// A restore point's name reaches restic as an argument later, so a name that
+// is not restic's hex is never recorded.
+func TestBadSnapshotNameRefused(t *testing.T) {
+	x := newSched(t)
+	x.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackup {
+			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{SnapshotIDs: map[string]string{"settings": "--keep-last=0"}}}, true
+		}
+		return proto.JobResult{}, false
+	}
+	x.tick(t, at(2, 0))
+	r := x.runs(t, x.app)[0]
+	if r.Status != backups.RunFailed || r.SnapshotID != "" {
+		t.Fatalf("run = %+v", r)
 	}
 }

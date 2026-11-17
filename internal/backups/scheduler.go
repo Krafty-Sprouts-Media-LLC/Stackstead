@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,6 +25,10 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
+
+// snapshotName is restic's name for a snapshot. Names are sent back to
+// helpers as restic arguments, so nothing else is recorded.
+var snapshotName = regexp.MustCompile(`^[0-9a-f]{8,64}$`)
 
 // How long things wait (design, Global Constraints of the plan).
 const (
@@ -404,7 +409,7 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 		return
 	}
 	snap := res.Backup.SnapshotIDs[r.Part]
-	if snap == "" {
+	if !snapshotName.MatchString(snap) {
 		fail("The server did not say which restore point it made.")
 		return
 	}
