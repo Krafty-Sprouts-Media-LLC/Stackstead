@@ -172,7 +172,7 @@ export function serverOptions(servers: Server[]): [string, string][] {
 	return servers.map((s) => [s.id, s.status === 'online' ? s.name : `${s.name} (${s.status})`])
 }
 
-function NewProjectDialog({
+export function NewProjectDialog({
 	ws,
 	open,
 	onOpenChange,

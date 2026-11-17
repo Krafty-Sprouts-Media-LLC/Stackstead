@@ -25,6 +25,7 @@ import { cn } from '@/lib/utils'
 import { defaultWorkspace, type MyWorkspace, useWorkspace } from '@/workspace'
 import { AccountMenu } from './account-menu'
 import { AREAS, type Area, pageLabel } from './nav'
+import { NewMenu } from './new-menu'
 import { SearchDialog, shortcutLabel } from './search/SearchDialog'
 import { HrefLink, ThingNav } from './thing-nav'
 import { thingAt } from './things'
@@ -172,14 +173,7 @@ function PlatformNav({ folded, running, onFind }: { folded: boolean; running: nu
 							<kbd className="rounded border bg-sunken px-1.5 text-[11px] text-ink-3">{shortcutLabel()}</kbd>
 						)}
 					</button>
-					<button
-						type="button"
-						className="mt-1.5 mb-2 flex h-[34px] w-full items-center gap-[11px] rounded-lg bg-ink px-2 text-[14px] font-medium text-surface hover:opacity-90"
-						title={folded ? 'New' : undefined}
-					>
-						<PlusIcon className="size-[18px] shrink-0" />
-						<span className={cn(folded && 'sr-only')}>New</span>
-					</button>
+					<NewMenu folded={folded} />
 					<div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto">
 						{AREAS.map((g) => (
 							<div key={g.group ?? 'top'} className="flex flex-col gap-px">
