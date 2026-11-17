@@ -144,6 +144,7 @@
 	--color-sidebar-border: var(--sidebar-border);
 	--color-sidebar-ring: var(--sidebar-ring);
 	/* The redesign's state and neutral colours, as Tailwind colours (bg-ok, text-ink-3, ...). */
+	--color-bg: var(--bg);
 	--color-surface: var(--surface);
 	--color-sunken: var(--sunken);
 	--color-line: var(--line);

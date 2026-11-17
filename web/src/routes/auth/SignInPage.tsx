@@ -50,7 +50,7 @@ export function SignInPage({ redirect, email: initialEmail = '' }: { redirect: s
 			footer={
 				<>
 					Forgot your password? An instance admin can give you a password link from{' '}
-					<span className="font-medium text-foreground">Settings, People</span>.
+					<span className="font-medium text-foreground">Settings, This installation</span>.
 				</>
 			}
 		>
@@ -97,7 +97,12 @@ export function SignInPage({ redirect, email: initialEmail = '' }: { redirect: s
 			</form>
 			{status.data?.devSignIn && (
 				<div className="mt-4 border-t pt-4">
-					<Button variant="outline" className="w-full" disabled={dev.isPending} onClick={() => dev.mutate()}>
+					<Button
+						variant="outline"
+						className="h-auto min-h-8 w-full py-1.5 whitespace-normal"
+						disabled={dev.isPending}
+						onClick={() => dev.mutate()}
+					>
 						{dev.isPending && <Spinner data-icon="inline-start" />}
 						{`Sign in as ${status.data.devSignIn} (local development)`}
 					</Button>

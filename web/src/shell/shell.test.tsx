@@ -159,3 +159,13 @@ describe("a thing's sections", () => {
 		expect(within(nav).getByTitle(long)).toHaveClass('truncate')
 	})
 })
+
+describe('the browser walk', () => {
+	it('Home is lit only on Home', async () => {
+		api('owner')
+		renderAt('/w/w1/servers')
+		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
+		expect(within(nav).getByRole('link', { name: /^Servers/ })).toHaveAttribute('aria-current', 'page')
+		expect(within(nav).getByRole('link', { name: /^Home/ })).not.toHaveAttribute('aria-current')
+	})
+})

@@ -238,6 +238,10 @@ export function HomePage() {
 						>
 							{projects.isError ? (
 								<Unread what="projects" error={projects.error} />
+							) : projects.data?.length === 0 ? (
+								<p className="px-5 py-4 text-ink-2">
+									No projects yet. A project holds the services that work together.
+								</p>
 							) : (
 								<ul className="divide-y">
 									{(projects.data ?? []).map((p) => (

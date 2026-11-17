@@ -120,11 +120,19 @@ const NAV =
 
 function AreaLink({ area, ws, count, folded }: { area: Area; ws: string; count?: number; folded: boolean }) {
 	const matchRoute = useMatchRoute()
-	const here = Boolean(matchRoute({ to: area.to, params: { ws }, fuzzy: area.to !== '/w/$ws' }))
+	const path = useRouterState({ select: (s) => s.location.pathname })
+	// Home is lit only on Home; the rest also for the pages inside them.
+	const here =
+		area.to === '/w/$ws'
+			? path.replace(/\/$/, '') === `/w/${ws}`
+			: Boolean(matchRoute({ to: area.to, params: { ws }, fuzzy: true }))
 	return (
 		<Link
 			to={area.to}
 			params={{ ws }}
+			// The router marks a link current for every page under its route;
+			// Home's route holds every workspace page, so Home matches exactly.
+			activeOptions={{ exact: area.to === '/w/$ws' }}
 			className={NAV}
 			aria-current={here ? 'page' : undefined}
 			title={folded ? area.label : undefined}

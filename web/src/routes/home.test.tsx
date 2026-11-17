@@ -207,3 +207,11 @@ describe('Home, final review', () => {
 		expect(screen.getByText('An owner or admin of this workspace adds servers.')).toBeInTheDocument()
 	})
 })
+
+describe('Home, the browser walk', () => {
+	it('says there are no projects yet, instead of an empty panel', async () => {
+		api({ [`GET ${W}/projects`]: { body: { projects: [] } } })
+		renderAt('/w/w1')
+		expect(await screen.findByText(/No projects yet/)).toBeInTheDocument()
+	})
+})

@@ -221,3 +221,11 @@ describe('local development sign-in', () => {
 		expect(screen.queryByRole('button', { name: /local development/ })).not.toBeInTheDocument()
 	})
 })
+
+describe('sign-in page, the browser walk', () => {
+	it('points a forgotten password at This installation', async () => {
+		mockApi({ ...SETUP_DONE, ...SIGNED_OUT })
+		renderAt('/signin')
+		expect(await screen.findByText('Settings, This installation')).toBeInTheDocument()
+	})
+})
