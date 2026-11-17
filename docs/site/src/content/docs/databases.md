@@ -9,7 +9,7 @@ description: Add a managed PostgreSQL or Redis database, link it to your apps, r
 
 - You are an **owner or admin** to add a database. Developers can link databases to apps; developers and viewers cannot add them.
 - The project has an environment on a server (see [Run an app](/run-an-app/)).
-- Backups are not part of Stackstead yet. Until they are, keep your own copies of data you cannot lose.
+- Every database is backed up once a storage is added: see [Backups](/backups/).
 
 ## Steps
 

@@ -7,6 +7,20 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Added (Phase 4: backups)
+- **Backups.** Every service's database (a dump), files (its volumes) and settings are backed up on a schedule to S3-compatible storage: Backblaze B2, Cloudflare R2, Wasabi, AWS or MinIO. Your servers do the work with restic, pinned to one release; each backup is encrypted and sends only what changed. Each storage gets its own copy, so one that fails leaves a backup "in one place only", never lost.
+- **The backup key never leaves your servers in plain form.** Each server holds it in a form only it can open; the control server keeps only those locked copies and cannot read your backups. Owners download a **recovery kit** (the key and the restic commands to restore by hand), opened in the browser; showing it is kept in Activity.
+- **Policies:** the Daily policy (03:00 UTC, keeping 7 daily, 4 weekly and 6 monthly points) is made with the first storage and followed by every service, new ones included. Add others, such as hourly for a busy database. **Keep for good** protects a restore point from retention.
+- **Coverage** shows each service as covered, in one place only, late, failing or not backed up, with the reason; Home lists backup problems and counts covered services.
+- **Restore into a test copy:** an app and its linked databases are restored into hidden copies on a network of their own, checked (health check, table counts), opened at a temporary address with a password shown once, then applied with an undo point, or discarded. Replacing the live data directly is there for admins, after typing the service's name. The data an apply replaces is kept 7 days for **Undo**.
+- **Stackstead backs itself up** every hour (its database and data folder) to a storage the instance admin chooses, with a platform recovery kit that holds the platform key and the master key.
+- **Notifications:** email (SMTP) and Telegram channels, per workspace and for the installation, used once a test message arrives. Backup failures, late backups and full storages are sent once when they start, then at most once a day, and once more when fixed.
+- Guides: [Backups](docs/site/src/content/docs/backups.md), [Notifications](docs/site/src/content/docs/notifications.md).
+
+### What to do (Phase 4)
+- Add a storage in Backups, Storage, and test it, to start backups. Then download the recovery kit (owners) and keep it away from Stackstead.
+- Servers download the restic image (`restic/restic`, pinned by digest) on their first backup; the control server downloads the restic program of the same version from GitHub on its first own backup, checked against its published checksum. Both need to reach the internet.
+
 ### Changed (the new frame)
 - The dashboard has a new look and frame, from the redesign. A sidebar holds your workspace, **Find anything**, **New** and the menu (Home, Activity, Projects, Deployments, Servers). Inside a service, database, project, server or Settings the menu folds to icons and the thing's own sections take the sidebar; there are no tabs any more. Every section has its own address; old links with `?tab=` still work and land on the right section.
 - **Home** starts with a greeting and one sentence, then the numbers, what needs attention (a server not reporting or nearly full, a failed latest deploy, changes waiting to deploy) beside the deployment running now, your projects with every service and its state, servers with their meters, and recent deployments. A new workspace gets a guide that ticks itself.
