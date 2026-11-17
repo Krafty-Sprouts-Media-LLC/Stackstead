@@ -1,8 +1,9 @@
-// One service (demo v4 service.tsx): header with status, image and tag,
-// environment and server, the Deploy split button (Deploy, Deploy a tag,
-// Rollback, Promote), the staged-changes bar, and tabs in the address:
-// overview, deployments, runs (scheduled services), logs and settings.
-// Viewers see no deploy or settings controls and no logs.
+// One service, in the redesign (redesign/v3/service.html): the title row with
+// its state and one sentence, the Deploy split button (Deploy, Deploy a tag,
+// Rollback, Promote), its facts, the staged-changes bar, then the section the
+// address names (overview, deployments, scheduled runs, logs or setup). The
+// sections are in the sidebar (shell/things.ts); there are no tabs. Viewers
+// see no deploy or setup controls and no logs.
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { ArrowUpRightIcon, ChevronDownIcon, RocketIcon } from 'lucide-react'
@@ -10,7 +11,7 @@ import { type ReactNode, useState } from 'react'
 import { locate, projectsQuery, serviceQuery, stagedQuery } from '@/api/apps'
 import { ApiError } from '@/api/client'
 import { FormError } from '@/auth/layout'
-import { A, EmptyState, Facts, PageHeader, Status, Tag, type Tone } from '@/components/kit'
+import { A, EmptyState, Facts, PageHeader, PageTitle, Status, Tag, type Tone } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import {
 	DropdownMenu,
@@ -19,9 +20,9 @@ import {
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ago } from '@/lib/format'
 import { Icon } from '@/lib/icons'
+import { HrefLink } from '@/shell/thing-nav'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 import { DeployDialog, PromoteDialog, RollbackDialog } from './DeployDialog'
 import { DeploymentsTab } from './DeploymentsTab'
@@ -42,14 +43,6 @@ import { StagedBar } from './StagedBar'
 
 /** A service page tab. */
 export type ServiceTab = 'overview' | 'deployments' | 'logs' | 'settings' | 'runs'
-
-const TABS: [key: ServiceTab, label: string, icon: string][] = [
-	['overview', 'Overview', 'ph-gauge'],
-	['deployments', 'Deployments', 'ph-rocket-launch'],
-	['runs', 'Runs', 'ph-clock'],
-	['logs', 'Logs', 'ph-scroll'],
-	['settings', 'Settings', 'ph-gear'],
-]
 
 /** One service. */
 export function ServicePage({ id, tab }: { id: string; tab: ServiceTab }) {
@@ -148,9 +141,12 @@ export function ServicePage({ id, tab }: { id: string; tab: ServiceTab }) {
 			<>
 				Deploying {running.tag || s.tag} now. If anything fails, the version running now keeps serving.{' '}
 				{tab !== 'deployments' && (
-					<A to="/w/$ws/services/$id" params={{ ws: w.id, id }} search={{ tab: 'deployments' }}>
+					<HrefLink
+						href={`/w/${w.id}/services/${id}/deployments`}
+						className="font-medium underline underline-offset-2"
+					>
 						See its progress
-					</A>
+					</HrefLink>
 				)}
 			</>
 		)
@@ -179,16 +175,7 @@ export function ServicePage({ id, tab }: { id: string; tab: ServiceTab }) {
 			</>
 		)
 
-	const tabs = TABS.filter(
-		([k]) => (k !== 'runs' || scheduled) && ((k !== 'logs' && k !== 'settings') || can),
-	)
-	const setTab = (t: string) =>
-		navigate({
-			to: '/w/$ws/services/$id',
-			params: { ws: w.id, id },
-			search: { tab: t === 'overview' ? undefined : (t as ServiceTab) },
-		})
-	const toDeployments = () => setTab('deployments')
+	const toDeployments = () => navigate({ href: `/w/${w.id}/services/${id}/deployments` })
 	const open = addresses.data?.find((a) => a.kind === 'own') ?? addresses.data?.[0]
 	const lastTone: [Tone, string] | undefined = last ? DEP_STATUS[last.status] : undefined
 
@@ -216,32 +203,16 @@ export function ServicePage({ id, tab }: { id: string; tab: ServiceTab }) {
 
 	return (
 		<>
-			<PageHeader
-				crumb={
-					loc ? (
-						<>
-							<A
-								to="/w/$ws/projects/$id"
-								params={{ ws: w.id, id: loc.project.id }}
-								search={{ env: loc.environment.name }}
-							>
-								{loc.project.name}
-							</A>{' '}
-							/ {loc.environment.name}
-						</>
-					) : (
-						<A to="/w/$ws/projects" params={{ ws: w.id }}>
-							Projects
-						</A>
-					)
+			<PageTitle
+				kind="box"
+				title={s.name}
+				state={{ tone, label: word }}
+				sentence={
+					<>
+						{env && <Tag className="mr-2">{env.name}</Tag>}
+						{sentence}
+					</>
 				}
-				title={
-					<span className="flex flex-wrap items-center gap-2.5">
-						{s.name}
-						{env && <Tag>{env.name}</Tag>}
-					</span>
-				}
-				status={{ tone, word, sentence }}
 				actions={
 					<>
 						{open && (
@@ -356,22 +327,6 @@ export function ServicePage({ id, tab }: { id: string; tab: ServiceTab }) {
 			<div className="mt-5">
 				<StagedBar envId={s.environmentId} serviceId={s.id} />
 			</div>
-
-			<Tabs value={tab} onValueChange={setTab} className="mb-5">
-				<div className="overflow-x-auto border-b">
-					<TabsList variant="line" className="h-9">
-						{tabs.map(([k, l, icon]) => (
-							<TabsTrigger key={k} value={k} className="text-[13px]">
-								<Icon name={icon} className="size-3.5" />
-								{l}
-								{k === 'deployments' && list.length > 0 && (
-									<span className="rounded bg-muted px-1 text-[11px]">{list.length}</span>
-								)}
-							</TabsTrigger>
-						))}
-					</TabsList>
-				</div>
-			</Tabs>
 
 			{tab === 'overview' && <OverviewTab s={s} />}
 			{tab === 'deployments' && <DeploymentsTab s={s} onDeploy={() => setDeploy('current')} />}

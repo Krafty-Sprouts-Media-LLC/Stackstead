@@ -35,6 +35,8 @@ export type Deployment = {
 	source?: string
 	/** The commit built, when built from Git. */
 	commit?: string
+	/** The first line of the pushed commit's message, when made from a push. */
+	commitMessage?: string
 	/** What it is when its tag does not say ("Rebuilt 1e77b03 (not the original image)"). */
 	label?: string
 }

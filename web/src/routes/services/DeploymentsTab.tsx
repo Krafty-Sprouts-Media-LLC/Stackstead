@@ -127,6 +127,14 @@ export function DeploymentsTab({ s, onDeploy }: { s: Service; onDeploy: () => vo
 											>
 												{d.source === 'git' && d.commit ? d.commit.slice(0, 7) : d.tag}
 											</A>
+											{d.commitMessage && (
+												<span
+													className="block max-w-[340px] truncate text-[13px] text-foreground"
+													title={d.commitMessage}
+												>
+													{d.commitMessage}
+												</span>
+											)}
 											{d.label && <span className="block text-[12px] text-muted-foreground">{d.label}</span>}
 											{d.status === 'failed' && (
 												<span className="block max-w-[340px] truncate text-[12px] text-muted-foreground">
