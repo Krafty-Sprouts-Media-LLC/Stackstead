@@ -162,9 +162,46 @@ describe('shell', () => {
 
 	it('non-admins see only their own settings', async () => {
 		api('owner', [])
-		renderAt('/w/w1/settings?tab=workspaces')
-		expect(await screen.findByRole('heading', { name: 'Members & roles' })).toBeInTheDocument()
-		expect(screen.queryByRole('link', { name: /Workspaces/ })).not.toBeInTheDocument()
-		expect(screen.queryByRole('link', { name: /People/ })).not.toBeInTheDocument()
+		renderAt('/w/w1/settings/members')
+		const nav = await screen.findByRole('navigation', { name: 'Settings' })
+		expect(within(nav).getByRole('link', { name: 'Members & roles' })).toBeInTheDocument()
+		expect(within(nav).queryByRole('link', { name: 'This installation' })).not.toBeInTheDocument()
+		expect(within(nav).queryByRole('link', { name: 'Control server' })).not.toBeInTheDocument()
+	})
+})
+
+describe('sections as addresses', () => {
+	const old = async (from: string, to: string, role: Role = 'owner') => {
+		api(role, [])
+		const router = renderAt(from)
+		await waitFor(() => expect(router.state.location.pathname).toBe(to))
+	}
+
+	it('old tab addresses redirect to their sections', async () => {
+		await old('/w/w1/services/s1?tab=settings', '/w/w1/services/s1/source')
+	})
+	it('a service tab of deployments redirects', async () => {
+		await old('/w/w1/services/s1?tab=deployments', '/w/w1/services/s1/deployments')
+	})
+	it('a settings tab redirects to its new name', async () => {
+		await old('/w/w1/settings?tab=github', '/w/w1/settings/git')
+	})
+	it('a database tab redirects', async () => {
+		await old('/w/w1/databases/d1?tab=settings', '/w/w1/databases/d1/settings')
+	})
+	it('a server tab redirects', async () => {
+		await old('/w/w1/servers/s1?tab=settings', '/w/w1/servers/s1/settings')
+	})
+
+	it('an unknown section is not found', async () => {
+		api('owner', [])
+		renderAt('/w/w1/services/s1/nope')
+		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
+	})
+
+	it("a viewer opening a service's variables is not found", async () => {
+		api('viewer', [])
+		renderAt('/w/w1/services/s1/variables')
+		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
 	})
 })

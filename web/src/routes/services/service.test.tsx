@@ -128,10 +128,10 @@ describe('service page', () => {
 		expect(screen.queryByText('Latest log lines')).not.toBeInTheDocument()
 	})
 
-	it('viewer opening the logs address is told why there are none', async () => {
+	it('viewer opening the logs address finds no such page', async () => {
 		api('viewer')
 		renderAt('/w/w1/services/s1?tab=logs')
-		expect(await screen.findByText("Viewers cannot read an app's output")).toBeInTheDocument()
+		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
 		expect(screen.queryByRole('log')).not.toBeInTheDocument()
 	})
 

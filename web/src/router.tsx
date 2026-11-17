@@ -46,6 +46,7 @@ import { GitHubLanding, type GitHubReturn } from './routes/settings/GitHubLandin
 import { SettingsPage, type SettingsTab } from './routes/settings/SettingsPage'
 import { WorkspaceGate } from './routes/WorkspaceGate'
 import { Shell } from './shell/shell'
+import { THINGS, type ThingKind, visibleSections } from './shell/things'
 import { defaultWorkspace, rememberWorkspace } from './workspace'
 
 /** What every route can reach: the query cache, for guards that fetch. */
@@ -62,6 +63,18 @@ async function currentUser(qc: QueryClient): Promise<Me | null> {
 }
 
 const str = (v: unknown) => (typeof v === 'string' && v !== '' ? v : undefined)
+
+/**
+ * A thing's section must exist on that kind of thing and be one the person
+ * may open; anything else is not found (the same answer as a thing that is
+ * not theirs). A scheduled service's runs are checked on its page.
+ */
+function checkSection(kind: ThingKind, section: string, me: Me, ws: string) {
+	if (!THINGS[kind].some((g) => g.items.some((s) => s.id === section))) throw notFound()
+	const role = me.workspaces.find((w) => w.id === ws)?.role
+	const open = visibleSections(kind, { role, instanceAdmin: me.user.instanceAdmin }, { scheduled: true })
+	if (!open.some((g) => g.items.some((s) => s.id === section))) throw notFound()
+}
 
 /** Shown when a guard cannot reach the control server. */
 function Unreachable({ error }: ErrorComponentProps) {
@@ -218,17 +231,45 @@ const serversRoute = createRoute({
 
 const RANGE_KEYS = new Set<string>(RANGES)
 
+const serverRange = (s: Record<string, unknown>): { range?: MetricsRange } => ({
+	range: typeof s.range === 'string' && RANGE_KEYS.has(s.range) ? (s.range as MetricsRange) : undefined,
+})
+
 const serverRoute = createRoute({
 	getParentRoute: () => wsRoute,
 	path: '/servers/$id',
 	validateSearch: (s: Record<string, unknown>): { tab?: ServerTab; range?: MetricsRange } => ({
 		tab: s.tab === 'settings' ? 'settings' : undefined,
-		range: typeof s.range === 'string' && RANGE_KEYS.has(s.range) ? (s.range as MetricsRange) : undefined,
+		...serverRange(s),
 	}),
+	// An old ?tab= address lands on its section.
+	beforeLoad: ({ params, search }) => {
+		if (search.tab === 'settings')
+			throw redirect({ to: '/w/$ws/servers/$id/$section', params: { ...params, section: 'settings' } })
+	},
 	component: function ServerRoute() {
 		const { id } = serverRoute.useParams()
-		const { tab, range } = serverRoute.useSearch()
-		return <ServerPage key={id} id={id} tab={tab ?? 'overview'} range={range ?? '24h'} />
+		const { range } = serverRoute.useSearch()
+		return <ServerPage key={id} id={id} tab="overview" range={range ?? '24h'} />
+	},
+})
+
+const serverSectionRoute = createRoute({
+	getParentRoute: () => wsRoute,
+	path: '/servers/$id/$section',
+	validateSearch: serverRange,
+	beforeLoad: ({ context, params }) => checkSection('server', params.section, context.me, params.ws),
+	component: function ServerSection() {
+		const { id, section } = serverSectionRoute.useParams()
+		const { range } = serverSectionRoute.useSearch()
+		return (
+			<ServerPage
+				key={id}
+				id={id}
+				tab={section === 'overview' ? 'overview' : 'settings'}
+				range={range ?? '24h'}
+			/>
+		)
 	},
 })
 
@@ -249,6 +290,18 @@ const projectRoute = createRoute({
 	},
 })
 
+const projectSectionRoute = createRoute({
+	getParentRoute: () => wsRoute,
+	path: '/projects/$id/$section',
+	validateSearch: (s: Record<string, unknown>): { env?: string } => ({ env: str(s.env) }),
+	beforeLoad: ({ context, params }) => checkSection('project', params.section, context.me, params.ws),
+	component: function ProjectSection() {
+		const { id } = projectSectionRoute.useParams()
+		const { env } = projectSectionRoute.useSearch()
+		return <ProjectPage key={id} id={id} env={env} />
+	},
+})
+
 const SERVICE_TABS = new Set<string>(['deployments', 'logs', 'settings', 'runs'])
 
 const serviceRoute = createRoute({
@@ -256,10 +309,35 @@ const serviceRoute = createRoute({
 	path: '/services/$id',
 	validateSearch: (s: Record<string, unknown>): { tab?: ServiceTab } =>
 		typeof s.tab === 'string' && SERVICE_TABS.has(s.tab) ? { tab: s.tab as ServiceTab } : {},
+	// An old ?tab= address lands on its section; settings opens Source & build.
+	beforeLoad: ({ params, search }) => {
+		if (search.tab)
+			throw redirect({
+				to: '/w/$ws/services/$id/$section',
+				params: { ...params, section: search.tab === 'settings' ? 'source' : search.tab },
+			})
+	},
 	component: function ServiceRoute() {
 		const { id } = serviceRoute.useParams()
-		const { tab } = serviceRoute.useSearch()
-		return <ServicePage key={id} id={id} tab={tab ?? 'overview'} />
+		return <ServicePage key={id} id={id} tab="overview" />
+	},
+})
+
+/** The service page's tab for a section; Setup's sections are its settings until Task 10 splits them. */
+const SERVICE_TAB: Record<string, ServiceTab> = {
+	overview: 'overview',
+	deployments: 'deployments',
+	runs: 'runs',
+	logs: 'logs',
+}
+
+const serviceSectionRoute = createRoute({
+	getParentRoute: () => wsRoute,
+	path: '/services/$id/$section',
+	beforeLoad: ({ context, params }) => checkSection('service', params.section, context.me, params.ws),
+	component: function ServiceSection() {
+		const { id, section } = serviceSectionRoute.useParams()
+		return <ServicePage key={id} id={id} tab={SERVICE_TAB[section] ?? 'settings'} />
 	},
 })
 
@@ -289,10 +367,23 @@ const databaseRoute = createRoute({
 	path: '/databases/$id',
 	validateSearch: (s: Record<string, unknown>): { tab?: DatabaseTab } =>
 		s.tab === 'settings' ? { tab: 'settings' } : {},
+	beforeLoad: ({ params, search }) => {
+		if (search.tab === 'settings')
+			throw redirect({ to: '/w/$ws/databases/$id/$section', params: { ...params, section: 'settings' } })
+	},
 	component: function DatabaseRoute() {
 		const { id } = databaseRoute.useParams()
-		const { tab } = databaseRoute.useSearch()
-		return <DatabasePage key={id} id={id} tab={tab ?? 'overview'} />
+		return <DatabasePage key={id} id={id} tab="overview" />
+	},
+})
+
+const databaseSectionRoute = createRoute({
+	getParentRoute: () => wsRoute,
+	path: '/databases/$id/$section',
+	beforeLoad: ({ context, params }) => checkSection('database', params.section, context.me, params.ws),
+	component: function DatabaseSection() {
+		const { id, section } = databaseSectionRoute.useParams()
+		return <DatabasePage key={id} id={id} tab={section === 'settings' ? 'settings' : 'overview'} />
 	},
 })
 
@@ -327,9 +418,49 @@ const settingsRoute = createRoute({
 	path: '/settings',
 	validateSearch: (s: Record<string, unknown>): { tab?: SettingsTab } =>
 		typeof s.tab === 'string' && SETTINGS_TABS.has(s.tab) ? { tab: s.tab as SettingsTab } : {},
+	// An old ?tab= address lands on its section, by its new name.
+	beforeLoad: ({ params, search }) => {
+		if (search.tab)
+			throw redirect({
+				to: '/w/$ws/settings/$section',
+				params: { ...params, section: SECTION_OF_TAB[search.tab] },
+			})
+	},
 	component: function Settings() {
-		const { tab } = settingsRoute.useSearch()
-		return <SettingsPage tab={tab} />
+		return <SettingsPage tab={undefined} />
+	},
+})
+
+/** Settings' old tab names and the sections they became. */
+const SECTION_OF_TAB: Record<SettingsTab, string> = {
+	members: 'members',
+	tokens: 'tokens',
+	integrations: 'connections',
+	github: 'git',
+	control: 'control',
+	people: 'installation',
+	workspaces: 'installation',
+	'two-step': 'account',
+}
+
+/** The settings page's tab for a section, until Task 14 redraws Settings. */
+const TAB_OF_SECTION: Record<string, SettingsTab> = {
+	members: 'members',
+	tokens: 'tokens',
+	connections: 'integrations',
+	git: 'github',
+	control: 'control',
+	installation: 'people',
+	account: 'two-step',
+}
+
+const settingsSectionRoute = createRoute({
+	getParentRoute: () => wsRoute,
+	path: '/settings/$section',
+	beforeLoad: ({ context, params }) => checkSection('settings', params.section, context.me, params.ws),
+	component: function SettingsSection() {
+		const { section } = settingsSectionRoute.useParams()
+		return <SettingsPage tab={TAB_OF_SECTION[section]} />
 	},
 })
 
@@ -347,15 +478,20 @@ export const routeTree = rootRoute.addChildren([
 			homeRoute,
 			projectsRoute,
 			projectRoute,
+			projectSectionRoute,
 			serviceRoute,
+			serviceSectionRoute,
 			deploymentsRoute,
 			deploymentRoute,
 			databasesRoute,
 			databaseRoute,
+			databaseSectionRoute,
 			serversRoute,
 			serverRoute,
+			serverSectionRoute,
 			activityRoute,
 			settingsRoute,
+			settingsSectionRoute,
 		]),
 	]),
 ])

@@ -169,9 +169,8 @@ describe('people (instance admins)', () => {
 
 	it('is not offered to people who are not instance admins', async () => {
 		api('owner', team)
-		const router = renderAt('/w/w1/settings?tab=people')
-		await waitFor(() => expect(screen.getByRole('heading', { name: 'Members & roles' })).toBeInTheDocument())
-		expect(router.state.location.search).toEqual({ tab: 'people' })
+		renderAt('/w/w1/settings?tab=people')
+		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
 		expect(screen.queryByText('People on this installation')).not.toBeInTheDocument()
 	})
 })
