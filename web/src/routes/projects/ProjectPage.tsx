@@ -30,6 +30,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { Icon } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
+import { ProjectBackups } from '../backups/ProjectBackups'
 import { serversQuery } from '../servers/queries'
 import { ComposeImportDialog } from '../services/ComposeImport'
 import { StagedBar } from '../services/StagedBar'
@@ -43,7 +44,7 @@ const envIcon = (e: string) =>
 	e.startsWith('pr-') ? 'ph-git-pull-request' : e === 'production' ? 'ph-broadcast' : 'ph-flask'
 
 /** A section of a project. */
-export type ProjectSection = 'services' | 'variables' | 'settings'
+export type ProjectSection = 'services' | 'variables' | 'settings' | 'backups'
 
 /** One project; env is the environment name from the address. */
 export function ProjectPage({
@@ -170,6 +171,7 @@ function ProjectView({ p, env, section }: { p: Project; env?: string; section: P
 				}
 			/>
 
+			{section === 'backups' && <ProjectBackups projectId={p.id} />}
 			{section === 'settings' && (
 				<div className="grid gap-5">
 					<Panel

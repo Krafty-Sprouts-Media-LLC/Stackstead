@@ -7,6 +7,7 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { projectsQuery, stagedQuery, type WorkspaceDeployment, workspaceDeploymentsQuery } from '@/api/apps'
+import { coverageQuery } from '@/api/backups'
 import { Dot, Issue, Issues, Numbers, PageTitle, Panel, Status, type Tone } from '@/components/kit'
 import { ago } from '@/lib/format'
 import { HrefLink } from '@/shell/thing-nav'
@@ -93,6 +94,7 @@ export function HomePage() {
 	const servers = useQuery(serversQuery(w.id))
 	const projects = useQuery(projectsQuery(w.id))
 	const recent = useQuery(workspaceDeploymentsQuery(w.id, 'limit=50'))
+	const coverage = useQuery(coverageQuery(w.id))
 	const envs = (projects.data ?? []).flatMap((p) =>
 		p.environments.map((e) => ({ env: e, where: `${p.name} · ${e.name}`, projectId: p.id })),
 	)
@@ -104,10 +106,11 @@ export function HomePage() {
 		count: staged[i]?.data?.length ?? 0,
 	}))
 	const deps = recent.data ?? []
-	const items = attention(servers.data ?? [], deps, waiting)
+	const items = attention(servers.data ?? [], deps, waiting, coverage.data ?? [])
 	const services = (projects.data ?? []).flatMap((p) => p.environments.flatMap((e) => e.services))
 	const healthy = services.filter((s) => serviceTone(s.status)[0] === 'ok').length
 	const online = (servers.data ?? []).filter((s) => s.status === 'online').length
+	const backedUp = (coverage.data ?? []).filter((c) => c.kind !== 'platform')
 	const today = deps.filter((d) => sameDay(d.createdAt))
 	const running = deps.filter((d) => d.status === 'running')
 	const empty = servers.data?.length === 0 && projects.data?.length === 0
@@ -117,6 +120,7 @@ export function HomePage() {
 		recent.isError && 'the deployments',
 		projects.isError && 'the projects',
 		staged.some((s) => s.isError) && 'the changes waiting',
+		coverage.isError && 'the backups',
 	].filter((x): x is string => !!x)
 	const looking =
 		servers.isPending || recent.isPending || projects.isPending || staged.some((s) => s.isPending)
@@ -181,6 +185,17 @@ export function HomePage() {
 							note: servers.isError ? 'Could not be read' : undefined,
 						},
 						{ label: 'Projects', value: projects.data?.length ?? 0, note: `${services.length} services` },
+						...(backedUp.length
+							? [
+									{
+										label: 'Backups',
+										value: `${backedUp.filter((c) => c.state === 'covered').length} of ${backedUp.length} covered`,
+										tone: backedUp.some((c) => c.state === 'late' || c.state === 'failing')
+											? ('err' as const)
+											: undefined,
+									},
+								]
+							: []),
 					]}
 				/>
 

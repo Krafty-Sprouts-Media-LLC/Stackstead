@@ -49,6 +49,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { when } from '@/lib/format'
 import { atLeast, type MyWorkspace, useCurrentWorkspace } from '@/workspace'
+import { ServiceBackups } from '../backups/ServiceBackups'
 import { copy } from '../servers/AddServerDialog'
 import { Choices } from './NewDatabaseDialog'
 import {
@@ -65,7 +66,7 @@ import {
 } from './queries'
 
 /** A database page tab. */
-export type DatabaseTab = 'overview' | 'settings'
+export type DatabaseTab = 'overview' | 'settings' | 'backups'
 
 /** The API's own words for a developer who may not connect (databases.ErrTunnelForbidden). */
 const FORBIDDEN =
@@ -198,7 +199,9 @@ export function DatabasePage({ id, tab }: { id: string; tab: DatabaseTab }) {
 					['Added', when(s.createdAt)],
 				]}
 			/>
-			{tab === 'settings' ? (
+			{tab === 'backups' ? (
+				<ServiceBackups id={s.id} name={s.name} kind="database" />
+			) : tab === 'settings' ? (
 				<div className="mt-5 space-y-5">
 					<VersionPanel c={ctx} />
 					<TunnelAccess c={ctx} />

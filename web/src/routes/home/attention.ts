@@ -1,8 +1,10 @@
 // What Home's "Needs attention" lists, worked out from data Phases 1 to 3
 // have: a server that is not reporting or nearly full, a service whose latest
-// deployment failed, and changes waiting to deploy. Alerts (Phase 5) and
-// approvals (Phase 7) join it later.
+// deployment failed, changes waiting to deploy, and (Phase 4) backups that
+// fail, are late or are in one place only. Alerts (Phase 5) and approvals
+// (Phase 7) join it later.
 import type { WorkspaceDeployment } from '@/api/apps'
+import type { ServiceCoverage } from '@/api/backups'
 import type { Server } from '@/api/types'
 import type { Tone } from '@/components/kit'
 
@@ -32,13 +34,14 @@ export const DISK_FULL_PCT = 85
 
 /**
  * What needs attention, most urgent first: servers not reporting, disks nearly
- * full, failed latest deployments (newest first), then changes waiting.
- * deployments must be newest first, as the API lists them.
+ * full, failed latest deployments (newest first), backups in trouble, then
+ * changes waiting. deployments must be newest first, as the API lists them.
  */
 export function attention(
 	servers: Server[],
 	deployments: WorkspaceDeployment[],
 	waiting: Waiting[],
+	coverage: ServiceCoverage[] = [],
 ): AttentionItem[] {
 	const out: AttentionItem[] = []
 	for (const s of servers)
@@ -94,5 +97,23 @@ export function attention(
 				href: w.projectId ? `/projects/${w.projectId}` : '/projects',
 				action: 'Review',
 			})
+	const BACKUP: Partial<Record<ServiceCoverage['state'], [Tone, string]>> = {
+		failing: ['err', 'failing'],
+		late: ['err', 'late'],
+		'one-place': ['warn', 'in one place only'],
+	}
+	for (const c of coverage) {
+		const b = BACKUP[c.state]
+		if (!b || c.kind === 'platform') continue
+		out.push({
+			key: `backup-${c.serviceId}`,
+			tone: b[0],
+			icon: 'shield-check',
+			title: `${c.name}'s backups: ${b[1]}`,
+			body: c.reason,
+			href: `/${c.kind === 'database' ? 'databases' : 'services'}/${c.serviceId}/backups`,
+			action: 'Open its backups',
+		})
+	}
 	return out
 }

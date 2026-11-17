@@ -153,6 +153,12 @@ export const post = <T = unknown>(path: string, body: unknown = {}, method = 'PO
 
 export const backupsPath = base
 
+/**
+ * A restore's test-copy password, held in memory only between starting the
+ * restore and leaving its page: it is shown once and never fetched again.
+ */
+export const restorePasswords = new Map<string, string>()
+
 const GiB = 1024 ** 3
 
 /** "85.0 of 100.0 GB", or "85.0 GB" without a limit. */

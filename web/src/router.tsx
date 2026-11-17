@@ -31,6 +31,7 @@ import { ResetPage } from './routes/auth/ResetPage'
 import { SetupPage } from './routes/auth/SetupPage'
 import { SignInPage } from './routes/auth/SignInPage'
 import { BackupsPage, type BackupsPart } from './routes/backups/BackupsPage'
+import { RestorePage } from './routes/backups/RestorePage'
 import { DatabasePage, type DatabaseTab } from './routes/databases/DatabasePage'
 import { DatabasesPage } from './routes/databases/DatabasesPage'
 import { DeploymentPage } from './routes/deployments/DeploymentPage'
@@ -328,6 +329,7 @@ const SERVICE_TAB: Record<string, ServiceTab> = {
 	deployments: 'deployments',
 	runs: 'runs',
 	logs: 'logs',
+	backups: 'backups',
 }
 
 const serviceSectionRoute = createRoute({
@@ -389,7 +391,13 @@ const databaseSectionRoute = createRoute({
 	beforeLoad: ({ context, params }) => checkSection('database', params.section, context.me, params.ws),
 	component: function DatabaseSection() {
 		const { id, section } = databaseSectionRoute.useParams()
-		return <DatabasePage key={id} id={id} tab={section === 'settings' ? 'settings' : 'overview'} />
+		return (
+			<DatabasePage
+				key={id}
+				id={id}
+				tab={section === 'settings' ? 'settings' : section === 'backups' ? 'backups' : 'overview'}
+			/>
+		)
 	},
 })
 
@@ -477,6 +485,15 @@ const backupsSectionRoute = createRoute({
 	},
 })
 
+const restoreRoute = createRoute({
+	getParentRoute: () => wsRoute,
+	path: '/backups/restores/$id',
+	component: function Restore() {
+		const { id } = restoreRoute.useParams()
+		return <RestorePage key={id} id={id} />
+	},
+})
+
 /** The route tree, exported for tests. */
 export const routeTree = rootRoute.addChildren([
 	setupRoute,
@@ -507,6 +524,7 @@ export const routeTree = rootRoute.addChildren([
 			settingsSectionRoute,
 			backupsRoute,
 			backupsSectionRoute,
+			restoreRoute,
 		]),
 	]),
 ])

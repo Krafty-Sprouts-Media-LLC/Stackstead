@@ -33,6 +33,7 @@ export const THINGS: Record<ThingKind, SectionGroup[]> = {
 				{ id: 'deployments', label: 'Deployments' },
 				{ id: 'runs', label: 'Scheduled runs', when: (t) => !!t.scheduled },
 				{ id: 'logs', label: 'Logs', minRole: 'developer' },
+				{ id: 'backups', label: 'Backups' },
 			],
 		},
 		{
@@ -52,6 +53,7 @@ export const THINGS: Record<ThingKind, SectionGroup[]> = {
 		{
 			items: [
 				{ id: 'overview', label: 'Overview' },
+				{ id: 'backups', label: 'Backups' },
 				{ id: 'settings', label: 'Settings', minRole: 'developer' },
 			],
 		},
@@ -60,6 +62,7 @@ export const THINGS: Record<ThingKind, SectionGroup[]> = {
 		{
 			items: [
 				{ id: 'services', label: 'Services' },
+				{ id: 'backups', label: 'Backups' },
 				{ id: 'variables', label: 'Shared variables', minRole: 'developer' },
 				{ id: 'settings', label: 'Settings', minRole: 'developer' },
 			],

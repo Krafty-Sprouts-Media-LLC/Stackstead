@@ -24,6 +24,7 @@ import { ago } from '@/lib/format'
 import { Icon } from '@/lib/icons'
 import { HrefLink } from '@/shell/thing-nav'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
+import { ServiceBackups } from '../backups/ServiceBackups'
 import { DeployDialog, PromoteDialog, RollbackDialog } from './DeployDialog'
 import { DeploymentsTab } from './DeploymentsTab'
 import { LogsTab } from './LogsTab'
@@ -42,7 +43,7 @@ import { SettingsTab, type SetupSection } from './SettingsTab'
 import { StagedBar } from './StagedBar'
 
 /** A service page tab. */
-export type ServiceTab = 'overview' | 'deployments' | 'logs' | 'settings' | 'runs'
+export type ServiceTab = 'overview' | 'deployments' | 'logs' | 'settings' | 'runs' | 'backups'
 
 /** One service. */
 export function ServicePage({
@@ -339,6 +340,7 @@ export function ServicePage({
 			{tab === 'overview' && <OverviewTab s={s} />}
 			{tab === 'deployments' && <DeploymentsTab s={s} onDeploy={() => setDeploy('current')} />}
 			{tab === 'runs' && <RunsTab s={s} />}
+			{tab === 'backups' && <ServiceBackups id={s.id} name={s.name} kind={s.kind} />}
 			{tab === 'logs' &&
 				(can ? (
 					<LogsTab s={s} />

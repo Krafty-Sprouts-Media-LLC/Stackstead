@@ -18,7 +18,16 @@ const RUN: Record<BackupRun['status'], [Tone, string]> = {
 }
 
 /** The runs list, for the area or one service. */
-export function RunsTable({ service, limit = 100 }: { service?: string; limit?: number }) {
+export function RunsTable({
+	service,
+	limit = 100,
+	onRestore,
+}: {
+	service?: string
+	limit?: number
+	/** Offers Restore on each point that still exists. */
+	onRestore?: (r: BackupRun) => void
+}) {
 	const w = useCurrentWorkspace()
 	const qc = useQueryClient()
 	const runs = useQuery(runsQuery(w.id, { service, limit }))
@@ -79,6 +88,21 @@ export function RunsTable({ service, limit = 100 }: { service?: string; limit?: 
 							</span>
 						),
 					},
+					...(onRestore
+						? [
+								{
+									id: 'restore',
+									h: '',
+									className: 'text-right',
+									cell: (r: BackupRun) =>
+										r.status === 'succeeded' && r.snapshotId && r.part !== 'settings' ? (
+											<Button size="sm" variant="outline" onClick={() => onRestore(r)}>
+												Restore
+											</Button>
+										) : null,
+								},
+							]
+						: []),
 					...(admin
 						? [
 								{
