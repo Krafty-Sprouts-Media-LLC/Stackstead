@@ -1,35 +1,38 @@
-// The sidebar's navigation, inside a workspace. Groups follow the approved
-// design (Overview, Ship, Data, Infrastructure, Observe, Assistant); only
-// screens that exist are listed, so groups appear as their first screen lands.
+// The platform menu, from the redesign (redesign/v3/shell.js AREAS). Only
+// areas that are built are listed: an entry that leads nowhere is a broken
+// state, so Backups, Alerts and the rest join as their phases land.
 
-/** A workspace page path. */
+/** A workspace page path that the platform menu links to. */
 export type WsPath =
 	| '/w/$ws'
-	| '/w/$ws/projects'
-	| '/w/$ws/databases'
-	| '/w/$ws/servers'
 	| '/w/$ws/activity'
-	| '/w/$ws/settings'
+	| '/w/$ws/projects'
+	| '/w/$ws/deployments'
+	| '/w/$ws/servers'
 
-/** One navigation entry: a workspace path, its label and its icon (demo v4 names). */
-export type NavItem = { to: WsPath; label: string; icon: string }
+/** An area of the platform menu. */
+export type Area = { id: string; to: WsPath; label: string; icon: string }
 
-/** Navigation groups, in sidebar order. */
-export const NAV: { group: string; items: NavItem[] }[] = [
+/** The platform menu: groups and their areas, in sidebar order. */
+export const AREAS: { group?: string; items: Area[] }[] = [
 	{
-		group: 'Overview',
 		items: [
-			{ to: '/w/$ws', label: 'Home', icon: 'ph-house' },
-			{ to: '/w/$ws/activity', label: 'Activity', icon: 'ph-list-checks' },
+			{ id: 'home', to: '/w/$ws', label: 'Home', icon: 'house' },
+			{ id: 'activity', to: '/w/$ws/activity', label: 'Activity', icon: 'list-checks' },
 		],
 	},
-	{ group: 'Ship', items: [{ to: '/w/$ws/projects', label: 'Projects', icon: 'ph-folders' }] },
-	{ group: 'Data', items: [{ to: '/w/$ws/databases', label: 'Databases', icon: 'ph-database' }] },
-	{ group: 'Infrastructure', items: [{ to: '/w/$ws/servers', label: 'Servers', icon: 'ph-hard-drives' }] },
+	{
+		group: 'Apps',
+		items: [
+			{ id: 'projects', to: '/w/$ws/projects', label: 'Projects', icon: 'folders' },
+			{ id: 'deployments', to: '/w/$ws/deployments', label: 'Deployments', icon: 'rocket' },
+		],
+	},
+	{
+		group: 'Infrastructure',
+		items: [{ id: 'servers', to: '/w/$ws/servers', label: 'Servers', icon: 'server' }],
+	},
 ]
-
-/** Settings sits at the bottom of the sidebar. */
-export const SETTINGS: NavItem = { to: '/w/$ws/settings', label: 'Settings', icon: 'ph-gear' }
 
 /** The breadcrumb label for a path inside a workspace ("/w/<id>/servers/<x>" -> "Servers"). */
 export function pageLabel(path: string): string {
@@ -40,6 +43,7 @@ export function pageLabel(path: string): string {
 			projects: 'Projects',
 			services: 'Projects',
 			databases: 'Databases',
+			deployments: 'Deployments',
 			servers: 'Servers',
 			activity: 'Activity',
 			settings: 'Settings',

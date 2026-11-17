@@ -138,6 +138,44 @@ export const projectsQuery = (ws: string) =>
 		refetchInterval: 15_000,
 	})
 
+/** A deployment in the workspace's list (GET /workspaces/{ws}/deployments). */
+export interface WorkspaceDeployment {
+	id: string
+	serviceIds: string[]
+	serviceNames: string[]
+	projectId: string
+	projectName: string
+	environmentId: string
+	environmentName: string
+	trigger: string
+	tag: string
+	status: 'queued' | 'running' | 'waiting' | 'succeeded' | 'failed' | 'cancelled'
+	failedStep?: string
+	reason?: string
+	startedBy: string
+	createdAt: string
+	startedAt?: string | null
+	finishedAt?: string | null
+	source: string
+	commit: string
+	commitMessage: string
+	label: string
+}
+
+/**
+ * GET /workspaces/{ws}/deployments with a query string ("status=running",
+ * "limit=10"): every deployment in the projects the person is in, newest first.
+ */
+export const workspaceDeploymentsQuery = (ws: string, query: string) =>
+	queryOptions({
+		queryKey: ['deployments', ws, query],
+		queryFn: () =>
+			api<{ deployments: WorkspaceDeployment[] }>(`${base(ws)}/deployments?${query}`).then(
+				(r) => r.deployments,
+			),
+		refetchInterval: 10_000,
+	})
+
 /** GET /workspaces/{ws}/services/{id}. */
 export const serviceQuery = (ws: string, id: string) =>
 	queryOptions({

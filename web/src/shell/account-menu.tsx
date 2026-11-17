@@ -1,9 +1,9 @@
-// The avatar menu at the top right: who is signed in, and Sign out.
-// "Your account" and "Password and two-step sign-in" join it with their
-// settings screens (#14).
+// The avatar menu at the top right: who is signed in, light or dark,
+// guidance hints, and Sign out. In the new frame the theme and the hints
+// moved here from the sidebar's foot.
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { LogOutIcon } from 'lucide-react'
+import { LightbulbIcon, LogOutIcon, MoonIcon, SunIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
 import { isSignedOut, useMe } from '@/auth/session'
@@ -17,6 +17,8 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { usePrefs } from '@/lib/prefs'
+import { useTheme } from '@/lib/theme'
 
 /** The account menu. */
 export function AccountMenu() {
@@ -36,6 +38,9 @@ export function AccountMenu() {
 		},
 	})
 	const email = me.data?.user.email ?? ''
+	const { hints, setHints } = usePrefs()
+	const { resolvedTheme, setTheme } = useTheme()
+	const dark = resolvedTheme === 'dark'
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
@@ -56,6 +61,15 @@ export function AccountMenu() {
 						)}
 					</DropdownMenuLabel>
 				</DropdownMenuGroup>
+				<DropdownMenuSeparator />
+				<DropdownMenuItem onClick={() => setTheme(dark ? 'light' : 'dark')}>
+					{dark ? <SunIcon /> : <MoonIcon />}
+					{dark ? 'Light' : 'Dark'} mode
+				</DropdownMenuItem>
+				<DropdownMenuItem onClick={() => setHints(!hints)}>
+					<LightbulbIcon />
+					{hints ? 'Hide guidance hints' : 'Show guidance hints'}
+				</DropdownMenuItem>
 				<DropdownMenuSeparator />
 				<DropdownMenuItem disabled={signOut.isPending} onClick={() => signOut.mutate()}>
 					<LogOutIcon />
