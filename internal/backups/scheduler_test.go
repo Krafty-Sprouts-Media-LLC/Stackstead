@@ -401,18 +401,95 @@ func TestStorage95PercentEvent(t *testing.T) {
 	}
 }
 
-func TestRunWithoutWrapFailsWithWaitingMessage(t *testing.T) {
+// Review Focus 4: a server that has not been given the key yet keeps its
+// runs waiting (no failure, no message); they run once the key arrives, and
+// only after 2 hours are they skipped, saying why.
+func TestRunWaitsForTheKey(t *testing.T) {
+	x := newSched(t)
+	ctx := context.Background()
+	var wrapped []byte
+	_ = x.pool.QueryRow(ctx, `select wrapped from backup_key_wraps`).Scan(&wrapped)
+	if _, err := x.pool.Exec(ctx, `delete from backup_key_wraps`); err != nil {
+		t.Fatal(err)
+	}
+	x.tick(t, at(2, 0))
+	if r := x.runs(t, x.app); len(r) != 1 || r[0].Status != backups.RunQueued || x.f.backups.Load() != 0 || x.ev.count("failing") != 0 {
+		t.Fatalf("runs = %+v, backups sent %d, events %v", r, x.f.backups.Load(), x.ev.list)
+	}
+	if _, err := x.pool.Exec(ctx, `insert into backup_key_wraps (workspace_id, server_id, wrapped) values ($1, $2, $3)`, x.ws, x.server, wrapped); err != nil {
+		t.Fatal(err)
+	}
+	x.tick(t, at(2, 30))
+	if r := x.runs(t, x.app); r[0].Status != backups.RunSucceeded {
+		t.Fatalf("after the key arrived = %+v", r)
+	}
+}
+
+func TestRunWithoutKeySkippedAfterTwoHoursSaysWhy(t *testing.T) {
 	x := newSched(t)
 	if _, err := x.pool.Exec(context.Background(), `delete from backup_key_wraps`); err != nil {
 		t.Fatal(err)
 	}
 	x.tick(t, at(2, 0))
-	runs := x.runs(t, x.app)
-	if len(runs) != 1 || runs[0].Status != backups.RunFailed || !strings.Contains(runs[0].Reason, "Waiting for another server to share the backup key") {
-		t.Fatalf("runs = %+v", runs)
+	x.tick(t, at(4, 1))
+	var skipped *backups.Run
+	for _, r := range x.runs(t, x.app) {
+		if r.Status == backups.RunSkipped {
+			skipped = &r
+		}
 	}
-	if x.f.backups.Load() != 0 {
-		t.Fatal("a backup job was sent without the key")
+	if skipped == nil || !strings.Contains(skipped.Reason, "Waiting for another server to share the backup key") {
+		t.Fatalf("runs = %+v", x.runs(t, x.app))
+	}
+}
+
+// A server that drops offline in the middle of a backup frees its slot after
+// 10 minutes, so its other runs go once it is back; the lost run's late
+// result does not overwrite what was recorded.
+func TestRunOfServerThatDroppedFreesTheSlot(t *testing.T) {
+	x := newSched(t)
+	second := x.service(t, "shop-worker")
+	x.f.gate = make(chan struct{})
+	x.now = at(2, 0)
+	if err := x.s.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for x.f.backups.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	x.f.mu.Lock()
+	x.f.online[x.server] = false
+	x.f.mu.Unlock()
+	x.now = at(2, 11)
+	if err := x.s.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	x.f.mu.Lock()
+	x.f.online[x.server] = true
+	x.f.mu.Unlock()
+	x.now = at(2, 12)
+	if err := x.s.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	deadline = time.Now().Add(5 * time.Second)
+	for x.f.backups.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := x.f.backups.Load(); n != 2 {
+		t.Fatalf("backups started = %d, want 2 (the slot was freed)", n)
+	}
+	close(x.f.gate)
+	x.s.Wait()
+	all := append(x.runs(t, x.app), x.runs(t, second)...)
+	failed := 0
+	for _, r := range all {
+		if r.Status == backups.RunFailed && strings.Contains(r.Reason, "offline") {
+			failed++
+		}
+	}
+	if failed != 1 {
+		t.Fatalf("runs = %+v", all)
 	}
 }
 

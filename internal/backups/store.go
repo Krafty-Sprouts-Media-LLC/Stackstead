@@ -301,7 +301,9 @@ func FinishRun(ctx context.Context, q db.Querier, id uuid.UUID, status, reason, 
 
 // FinishRunAt records how a run ended, at a given time.
 func FinishRunAt(ctx context.Context, q db.Querier, id uuid.UUID, status, reason, snapshot string, bytes int64, at time.Time) error {
+	// A run given up (its server dropped) keeps what was recorded.
 	_, err := q.Exec(ctx, `update backup_runs set status = $2, reason = $3, snapshot_id = $4, bytes = $5,
-		finished_at = $6, started_at = coalesce(started_at, $6) where id = $1`, id, status, reason, snapshot, bytes, at)
+		finished_at = $6, started_at = coalesce(started_at, $6) where id = $1 and status in ('queued', 'running')`,
+		id, status, reason, snapshot, bytes, at)
 	return err
 }

@@ -122,6 +122,7 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 	}{
 		{"queueing due backups", s.queueDue},
 		{"skipping stale runs", s.skipStale},
+		{"freeing servers that dropped mid-run", s.freeDropped},
 		{"starting runs", s.startRuns},
 		{"removing old undo points", s.forgetUndo},
 		{"pruning storages", s.prune},
@@ -248,22 +249,25 @@ func (s *Scheduler) queueDue(ctx context.Context, now time.Time) error {
 }
 
 func (s *Scheduler) skipStale(ctx context.Context, now time.Time) error {
-	const why = "Skipped: the server was busy or offline for over 2 hours, so this backup did not start."
-	rows, err := s.d.Pool.Query(ctx, `update backup_runs r set status = 'skipped', reason = $2, finished_at = $1
+	const busy = "Skipped: the server was busy or offline for over 2 hours, so this backup did not start."
+	const noKey = "Skipped: this server has not been given the backup key yet. Waiting for another server to share the backup key: a server that holds it must be online."
+	rows, err := s.d.Pool.Query(ctx, `update backup_runs r set status = 'skipped', finished_at = $1,
+			reason = case when exists (select 1 from backup_key_wraps w where w.workspace_id = r.workspace_id and w.server_id = r.server_id)
+				then $2 else $4 end
 		from services s where s.id = r.service_id and r.status = 'queued' and r.queued_at < $3
-		returning r.workspace_id, r.service_id, s.name`, now, why, now.Add(-staleAfter))
+		returning r.workspace_id, r.service_id, s.name, r.reason`, now, busy, now.Add(-staleAfter), noKey)
 	if err != nil {
 		return err
 	}
 	type hit struct {
-		ws, svc uuid.UUID
-		name    string
+		ws, svc      uuid.UUID
+		name, reason string
 	}
 	var hits []hit
 	seen := map[uuid.UUID]bool{}
 	for rows.Next() {
 		var h hit
-		if err := rows.Scan(&h.ws, &h.svc, &h.name); err != nil {
+		if err := rows.Scan(&h.ws, &h.svc, &h.name, &h.reason); err != nil {
 			rows.Close()
 			return err
 		}
@@ -274,14 +278,61 @@ func (s *Scheduler) skipStale(ctx context.Context, now time.Time) error {
 	}
 	rows.Close()
 	for _, h := range hits {
-		s.d.failing(ctx, h.ws, h.svc, h.name, why)
+		s.d.failing(ctx, h.ws, h.svc, h.name, h.reason)
 	}
 	return rows.Err()
+}
+
+// droppedAfter is how long a run on a server that went offline keeps its
+// server's slot before it is given up.
+const droppedAfter = 10 * time.Minute
+
+// freeDropped gives up runs whose server went offline mid-run, so the
+// server's slot is free when it comes back; their late results are ignored.
+func (s *Scheduler) freeDropped(ctx context.Context, now time.Time) error {
+	rows, err := s.d.Pool.Query(ctx, `select distinct server_id from backup_runs where status = 'running' and server_id is not null
+		and started_at < $1`, now.Add(-droppedAfter))
+	if err != nil {
+		return err
+	}
+	servers, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return err
+	}
+	const why = "The server went offline during this backup, so its result was lost. The next run backs it up again."
+	for _, server := range servers {
+		if s.d.online(server) {
+			continue
+		}
+		rows, err := s.d.Pool.Query(ctx, `update backup_runs r set status = 'failed', reason = $3, finished_at = $2
+			from services s where s.id = r.service_id and r.status = 'running' and r.server_id = $1 and r.started_at < $4
+			returning r.workspace_id, r.service_id, s.name`, server, now, why, now.Add(-droppedAfter))
+		if err != nil {
+			return err
+		}
+		type hit struct {
+			ws, svc uuid.UUID
+			name    string
+		}
+		var hits []hit
+		for rows.Next() {
+			var h hit
+			if rows.Scan(&h.ws, &h.svc, &h.name) == nil {
+				hits = append(hits, h)
+			}
+		}
+		rows.Close()
+		for _, h := range hits {
+			s.d.failing(ctx, h.ws, h.svc, h.name, why)
+		}
+	}
+	return nil
 }
 
 func (s *Scheduler) startRuns(ctx context.Context, now time.Time) error {
 	rows, err := s.d.Pool.Query(ctx, `select distinct server_id from backup_runs r where status = 'queued' and server_id is not null
 		and service_id is not null
+		and exists (select 1 from backup_key_wraps w where w.workspace_id = r.workspace_id and w.server_id = r.server_id)
 		and not exists (select 1 from backup_runs x where x.server_id = r.server_id and x.status = 'running')`)
 	if err != nil {
 		return err
@@ -296,7 +347,8 @@ func (s *Scheduler) startRuns(ctx context.Context, now time.Time) error {
 		}
 		var r Run
 		err := s.d.Pool.QueryRow(ctx, `update backup_runs set status = 'running', started_at = $2
-			where id = (select id from backup_runs where server_id = $1 and status = 'queued' and service_id is not null
+			where id = (select id from backup_runs r where server_id = $1 and status = 'queued' and service_id is not null
+				and exists (select 1 from backup_key_wraps w where w.workspace_id = r.workspace_id and w.server_id = r.server_id)
 				order by queued_at, id limit 1 for update skip locked)
 			returning `+runCols, server, now).Scan(&r.ID, &r.WorkspaceID, &r.ServiceID, &r.StorageID, &r.ServerID, &r.Part, &r.Status,
 			&r.Reason, &r.SnapshotID, &r.Bytes, &r.Kept, &r.Trigger, &r.SQLite, &r.QueuedAt, &r.StartedAt, &r.FinishedAt)
