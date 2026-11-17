@@ -167,7 +167,12 @@ export function PageTitle({
 			</span>
 			<div className="min-w-0 flex-1">
 				<div className="flex flex-wrap items-center gap-2.5">
-					<h1 className="truncate text-[22px] font-semibold tracking-tight">{title}</h1>
+					<h1
+						className="truncate text-[22px] font-semibold tracking-tight"
+						title={typeof title === 'string' ? title : undefined}
+					>
+						{title}
+					</h1>
 					{state && <StatusPill tone={state.tone}>{state.label}</StatusPill>}
 				</div>
 				{sentence && <p className="mt-0.5 max-w-[90ch] text-ink-2">{sentence}</p>}

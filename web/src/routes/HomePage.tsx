@@ -111,6 +111,19 @@ export function HomePage() {
 	const today = deps.filter((d) => sameDay(d.createdAt))
 	const running = deps.filter((d) => d.status === 'running')
 	const empty = servers.data?.length === 0 && projects.data?.length === 0
+	// What needs attention is only "nothing" when every source answered.
+	const unread = [
+		servers.isError && 'the servers',
+		recent.isError && 'the deployments',
+		projects.isError && 'the projects',
+		staged.some((s) => s.isError) && 'the changes waiting',
+	].filter((x): x is string => !!x)
+	const looking =
+		servers.isPending || recent.isPending || projects.isPending || staged.some((s) => s.isPending)
+	const unreadNote =
+		unread.length > 0
+			? `What needs attention could not all be read: ${unread.join(', ')} did not answer, so something may be missing here.`
+			: undefined
 
 	const sentence: ReactNode = empty
 		? 'Nothing runs here yet. Three steps below get your first service live.'
@@ -118,7 +131,9 @@ export function HomePage() {
 				services.length > 0 && `${healthy} of ${services.length} services are healthy.`,
 				items.length > 0
 					? `${items.length} ${items.length === 1 ? 'thing needs' : 'things need'} you.`
-					: 'Nothing needs you.',
+					: unread.length || looking
+						? ''
+						: 'Nothing needs you.',
 			]
 				.filter(Boolean)
 				.join(' ')
@@ -146,12 +161,18 @@ export function HomePage() {
 						{
 							label: 'Services healthy',
 							value: `${healthy} / ${services.length}`,
-							note: services.length ? `${services.length - healthy} not running well` : 'None yet',
+							note: projects.isError
+								? 'Could not be read'
+								: services.length
+									? `${services.length - healthy} not running well`
+									: 'None yet',
 						},
 						{
 							label: 'Deploys today',
 							value: today.length,
-							note: `${today.filter((d) => d.status === 'running').length} running, ${today.filter((d) => d.status === 'failed').length} failed`,
+							note: recent.isError
+								? 'Could not be read'
+								: `${today.filter((d) => d.status === 'running').length} running, ${today.filter((d) => d.status === 'failed').length} failed`,
 						},
 						{
 							label: 'Servers',
@@ -164,7 +185,13 @@ export function HomePage() {
 				/>
 
 				{empty ? (
-					<FirstRun ws={w.id} hasServer={false} hasProject={false} hasDeploy={deps.length > 0} />
+					<FirstRun
+						ws={w.id}
+						role={w.role}
+						hasServer={false}
+						hasProject={false}
+						hasDeploy={deps.length > 0}
+					/>
 				) : (
 					<>
 						<div
@@ -175,23 +202,28 @@ export function HomePage() {
 							}
 						>
 							{items.length ? (
-								<Issues>
-									{items.slice(0, 5).map((i) => (
-										<Issue
-											key={i.key}
-											tone={i.tone}
-											icon={i.icon}
-											title={i.title}
-											body={i.body}
-											action={go(i.href, i.action)}
-										/>
-									))}
-								</Issues>
+								<div className="grid gap-2">
+									{unreadNote && <p className="text-[13px] text-warn-ink">{unreadNote}</p>}
+									<Issues>
+										{items.slice(0, 5).map((i) => (
+											<Issue
+												key={i.key}
+												tone={i.tone}
+												icon={i.icon}
+												title={i.title}
+												body={i.body}
+												action={go(i.href, i.action)}
+											/>
+										))}
+									</Issues>
+								</div>
 							) : (
 								<Panel title="Needs attention">
 									<p className="text-ink-2">
-										Nothing needs you. Servers report, the latest deploys went live, and nothing waits to
-										deploy.
+										{unreadNote ??
+											(looking
+												? 'Looking at the servers, the deployments and the changes waiting…'
+												: 'Nothing needs you. Servers report, the latest deploys went live, and nothing waits to deploy.')}
 									</p>
 								</Panel>
 							)}

@@ -189,3 +189,26 @@ describe('Find anything', () => {
 		expect(within(dialog).queryByText(/Nothing is called/)).not.toBeInTheDocument()
 	})
 })
+
+describe('Find anything, final review', () => {
+	it('Enter typed before the pause opens the first thing found, not what was on screen', async () => {
+		api({
+			[`GET ${W}/search?q=api`]: {
+				body: {
+					query: 'api',
+					groups: [
+						group('services', 1, [
+							{ id: 's1', label: 'booking-api', state: 'running', to: '/w/w1/services/s1' },
+						]),
+					],
+					looked,
+				},
+			},
+		})
+		const router = renderAt('/w/w1')
+		const dialog = await open()
+		await within(dialog).findByRole('group', { name: 'Waiting for you' })
+		await userEvent.type(within(dialog).getByRole('combobox'), 'api{Enter}')
+		await waitFor(() => expect(router.state.location.pathname).toBe('/w/w1/services/s1'))
+	})
+})

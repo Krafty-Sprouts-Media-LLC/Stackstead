@@ -110,16 +110,16 @@ describe('coming back from GitHub', () => {
 			await screen.findByText('Your GitHub account does not manage every repository.'),
 		).toBeInTheDocument()
 		expect(screen.queryByText(/555-0100/)).not.toBeInTheDocument()
-		expect(screen.getByRole('link', { name: 'Back to Settings, GitHub' })).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: 'Back to Settings, Git' })).toBeInTheDocument()
 	})
 
 	it('an installed account goes back to its workspace', async () => {
 		api(false, true)
 		renderAt('/github?step=installed&ws=w1')
 		expect(await screen.findByText(/GitHub can now share its repositories/)).toBeInTheDocument()
-		expect(screen.getByRole('link', { name: 'Back to Settings, GitHub' })).toHaveAttribute(
+		expect(screen.getByRole('link', { name: 'Back to Settings, Git' })).toHaveAttribute(
 			'href',
-			'/w/w1/settings?tab=github',
+			'/w/w1/settings/git',
 		)
 	})
 })

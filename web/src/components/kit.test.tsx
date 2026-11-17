@@ -188,3 +188,11 @@ describe('KV and Numbers', () => {
 		expect(screen.getByText('one is silent')).toBeInTheDocument()
 	})
 })
+
+describe('PageTitle, final review', () => {
+	it('shows a long title in full on hover', () => {
+		const long = 'Add SMS booking reminders and send them an hour before every booking, in the visitor zone'
+		render(<PageTitle kind="rocket" title={long} />)
+		expect(screen.getByRole('heading', { level: 1 })).toHaveAttribute('title', long)
+	})
+})

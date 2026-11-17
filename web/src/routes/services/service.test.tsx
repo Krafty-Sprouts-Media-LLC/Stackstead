@@ -458,3 +458,14 @@ describe('service page', () => {
 		vi.unstubAllGlobals()
 	})
 })
+
+describe('a service, final review', () => {
+	it('Set a schedule opens Resources & copies, where the schedule is', async () => {
+		api('developer', { [`GET ${W}/services/s1/runs`]: { body: { runs: [] } } })
+		renderAt('/w/w1/services/s1/runs')
+		expect((await screen.findByText('Set a schedule')).closest('a')).toHaveAttribute(
+			'href',
+			'/w/w1/services/s1/resources',
+		)
+	})
+})

@@ -567,9 +567,8 @@ function ScheduleSection({ s, badge }: { s: Service; badge: ReactNode }) {
 						<Switch aria-label="Run on a schedule" checked={on} onCheckedChange={setOn} />
 						{live && (
 							<A
-								to="/w/$ws/services/$id"
-								params={{ ws: w.id, id: s.id }}
-								search={{ tab: 'runs' }}
+								to="/w/$ws/services/$id/$section"
+								params={{ ws: w.id, id: s.id, section: 'runs' }}
 								className="text-[13px]"
 							>
 								See its runs

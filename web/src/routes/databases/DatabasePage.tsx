@@ -640,7 +640,7 @@ function ConnectFromComputer({ c }: { c: Ctx }) {
 							<Cmd text={`stackstead login --url ${window.location.origin} --token ss_p_...`} />
 							<Hint className="mt-1">
 								Make a personal token in{' '}
-								<A to="/w/$ws/settings" params={{ ws: c.w.id }} search={{ tab: 'tokens' }}>
+								<A to="/w/$ws/settings/$section" params={{ ws: c.w.id, section: 'tokens' }}>
 									Settings, API tokens
 								</A>
 								. It is shown once.

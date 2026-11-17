@@ -271,7 +271,7 @@ function FromImage({
 							<>
 								No login saved for {host}, so the image is pulled as public. For a private image,{' '}
 								{atLeast(w.role, 'admin') ? (
-									<A to="/w/$ws/settings" params={{ ws }} search={{ tab: 'integrations' }} onClick={close}>
+									<A to="/w/$ws/settings/$section" params={{ ws, section: 'connections' }} onClick={close}>
 										add a registry login
 									</A>
 								) : (

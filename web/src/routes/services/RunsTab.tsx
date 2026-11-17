@@ -32,7 +32,7 @@ export function RunsTab({ s }: { s: Service }) {
 				<EmptyState
 					icon="ph-clock"
 					title={`${s.name} has no schedule`}
-					text="It is kept running. Give it a schedule in Settings to run it as a job instead: it starts for each run and stops when the command exits."
+					text="It is kept running. Give it a schedule in Resources & copies to run it as a job instead: it starts for each run and stops when the command exits."
 					action={
 						atLeast(w.role, 'developer') && (
 							<Button
@@ -40,7 +40,10 @@ export function RunsTab({ s }: { s: Service }) {
 								size="sm"
 								nativeButton={false}
 								render={
-									<A to="/w/$ws/services/$id" params={{ ws: w.id, id: s.id }} search={{ tab: 'settings' }} />
+									<A
+										to="/w/$ws/services/$id/$section"
+										params={{ ws: w.id, id: s.id, section: 'resources' }}
+									/>
 								}
 							>
 								Set a schedule

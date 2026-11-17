@@ -33,7 +33,10 @@ export function OverviewTab({ s }: { s: Service }) {
 							size="sm"
 							nativeButton={false}
 							render={
-								<A to="/w/$ws/services/$id" params={{ ws: w.id, id: s.id }} search={{ tab: 'deployments' }} />
+								<A
+									to="/w/$ws/services/$id/$section"
+									params={{ ws: w.id, id: s.id, section: 'deployments' }}
+								/>
 							}
 						>
 							All
@@ -209,7 +212,7 @@ function LatestOutput({ s }: { s: Service }) {
 						variant="ghost"
 						size="sm"
 						nativeButton={false}
-						render={<A to="/w/$ws/services/$id" params={{ ws: w.id, id: s.id }} search={{ tab: 'logs' }} />}
+						render={<A to="/w/$ws/services/$id/$section" params={{ ws: w.id, id: s.id, section: 'logs' }} />}
 					>
 						Open logs
 					</Button>

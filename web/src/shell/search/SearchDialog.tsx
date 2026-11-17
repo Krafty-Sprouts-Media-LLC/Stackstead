@@ -215,6 +215,13 @@ function Box({ close }: { close: () => void }) {
 			if (!chosen && text.length >= 2) {
 				const answer = await qc.fetchQuery(searchQuery(id, text)).catch(() => undefined)
 				if (answer?.exact) return go({ href: answer.exact.to, label: text })
+				// Typed faster than the pause: what is on screen belongs to older
+				// words, so open the first thing these words found, or nothing.
+				if (text !== typed) {
+					const first = answer?.groups.find((g) => g.items.length > 0)?.items[0]
+					if (first) go({ href: first.to, label: first.label, hint: first.hint })
+					return
+				}
 			}
 			if (current) go(current)
 		}

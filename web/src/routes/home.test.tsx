@@ -176,3 +176,34 @@ describe('Home', () => {
 		expect(await screen.findByRole('heading', { name: 'Your projects' })).toBeInTheDocument()
 	})
 })
+
+describe('Home, final review', () => {
+	it('never says nothing needs you when the deployments could not be read', async () => {
+		api({
+			[`GET ${W}/deployments?limit=50`]: {
+				status: 500,
+				body: { error: { code: 'internal', message: 'Something went wrong.' } },
+			},
+		})
+		renderAt('/w/w1')
+		expect(await screen.findByText(/What needs attention could not all be read/)).toBeInTheDocument()
+		expect(screen.queryByText(/Nothing needs you/)).not.toBeInTheDocument()
+	})
+
+	it("a viewer's first-run guide does not offer what they cannot do", async () => {
+		mockApi({
+			'GET /api/v1/setup/status': { body: { needed: false } },
+			'GET /api/v1/me': {
+				body: { user: ME.user, workspaces: [{ id: 'w1', name: 'Harbour & Pine', role: 'viewer' }] },
+			},
+			[`GET ${W}/servers`]: { body: { servers: [] } },
+			[`GET ${W}/projects`]: { body: { projects: [] } },
+			[`GET ${W}/deployments?status=running`]: { body: { deployments: [] } },
+			[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
+		})
+		renderAt('/w/w1')
+		expect(await screen.findByText('Join your first server')).toBeInTheDocument()
+		expect(screen.queryByRole('link', { name: 'Add a server' })).not.toBeInTheDocument()
+		expect(screen.getByText('An owner or admin of this workspace adds servers.')).toBeInTheDocument()
+	})
+})
