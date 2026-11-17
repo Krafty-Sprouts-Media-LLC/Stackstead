@@ -1,0 +1,317 @@
+// Find anything (redesign/v3/search.html): Ctrl K or the sidebar's button.
+// With nothing typed: what waits for you, then the last places. Typing (2
+// letters, after a short pause): what the workspace search finds, grouped,
+// five of each with how many more. A whole commit, address or server name
+// opens its thing at once. Tab on a service shows what you can do with it:
+// its sections and Deploy, never Delete. Nothing found says what was looked
+// through; a search that fails says so. Searching logs and asking the
+// assistant join with Phases 8 and 7.
+import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
+import { SearchIcon } from 'lucide-react'
+import { type KeyboardEvent, useEffect, useMemo, useState } from 'react'
+import { workspaceDeploymentsQuery } from '@/api/apps'
+import { api } from '@/api/client'
+import { useMe } from '@/auth/session'
+import { Dot } from '@/components/kit'
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { Icon } from '@/lib/icons'
+import { cn } from '@/lib/utils'
+import { attention } from '@/routes/home/attention'
+import { serviceTone } from '@/routes/projects/queries'
+import { serversQuery } from '@/routes/servers/queries'
+import { useWorkspace } from '@/workspace'
+import { sectionPath, visibleSections } from '../things'
+import { type Place, recentPlaces, rememberPlace } from './recent'
+
+/** One thing the workspace search found. */
+interface Found {
+	id: string
+	label: string
+	hint: string
+	state?: string
+	to: string
+}
+
+/** What GET /workspaces/{ws}/search answers. */
+interface SearchAnswer {
+	query: string
+	exact?: { kind: string; id: string; to: string }
+	groups: { kind: string; total: number; items: Found[] }[]
+	looked: Record<string, number>
+}
+
+const searchQuery = (ws: string, q: string) =>
+	queryOptions({
+		queryKey: ['search', ws, q],
+		queryFn: () => api<SearchAnswer>(`/api/v1/workspaces/${ws}/search?q=${encodeURIComponent(q)}`),
+		staleTime: 10_000,
+	})
+
+const GROUP: Record<string, [label: string, icon: string]> = {
+	services: ['Services', 'box'],
+	databases: ['Databases', 'database'],
+	projects: ['Projects', 'folders'],
+	servers: ['Servers', 'server'],
+	addresses: ['Addresses', 'globe'],
+	deployments: ['Deployments', 'git-branch'],
+	people: ['People', 'users'],
+	variables: ['Variables', 'braces'],
+}
+
+/** A row the keyboard can move to. */
+interface Option {
+	key: string
+	group: string
+	icon: string
+	label: string
+	hint?: string
+	state?: string
+	href: string
+	/** A service: Tab shows what you can do with it. */
+	service?: { id: string; name: string }
+}
+
+/** "⌘K" on a Mac, "Ctrl K" elsewhere. */
+export const shortcutLabel = () =>
+	typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'
+
+/** The search box, open when open is true. */
+export function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+	return (
+		<Dialog open={open} onOpenChange={onOpenChange}>
+			<DialogContent
+				showCloseButton={false}
+				className="top-[18%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-xl"
+			>
+				<DialogTitle className="sr-only">Find anything</DialogTitle>
+				{open && <Box close={() => onOpenChange(false)} />}
+			</DialogContent>
+		</Dialog>
+	)
+}
+
+function Box({ close }: { close: () => void }) {
+	const ws = useWorkspace()
+	const me = useMe()
+	const id = ws?.id ?? ''
+	const navigate = useNavigate()
+	const qc = useQueryClient()
+	const [q, setQ] = useState('')
+	const [typed, setTyped] = useState('')
+	const [active, setActive] = useState(0)
+	const [chosen, setChosen] = useState<{ id: string; name: string } | null>(null)
+
+	useEffect(() => {
+		const t = setTimeout(() => setTyped(q.trim()), 200)
+		return () => clearTimeout(t)
+	}, [q])
+
+	const searching = typed.length >= 2
+	const found = useQuery({ ...searchQuery(id, typed), enabled: !!id && searching })
+	const servers = useQuery({ ...serversQuery(id), enabled: !!id })
+	const deps = useQuery({ ...workspaceDeploymentsQuery(id, 'limit=50'), enabled: !!id })
+
+	const go = (o: Pick<Option, 'href' | 'label' | 'hint'>) => {
+		rememberPlace(id, { label: o.label, hint: o.hint, href: o.href })
+		close()
+		navigate({ href: o.href })
+	}
+
+	const groups: { label: string; more?: number; options: Option[] }[] = useMemo(() => {
+		if (chosen) {
+			const sections = visibleSections('service', {
+				role: ws?.role,
+				instanceAdmin: me.data?.user.instanceAdmin,
+			})
+				.flatMap((g) => g.items)
+				.filter((s) => s.id !== 'danger' && s.id !== 'runs')
+			const options: Option[] = sections.map((s) => ({
+				key: `go-${s.id}`,
+				group: 'act',
+				icon: 'arrow-right',
+				label: s.label,
+				hint: chosen.name,
+				href: sectionPath(id, 'service', chosen.id, s.id),
+			}))
+			if (ws && ['developer', 'admin', 'owner'].includes(ws.role))
+				options.push({
+					key: 'deploy',
+					group: 'act',
+					icon: 'rocket',
+					label: 'Deploy…',
+					hint: 'Opens its deployments, with the Deploy button',
+					href: sectionPath(id, 'service', chosen.id, 'deployments'),
+				})
+			return [{ label: `What to do with ${chosen.name}`, options }]
+		}
+		if (!searching) {
+			const waiting = attention(servers.data ?? [], deps.data ?? [], []).slice(0, 4)
+			const recent = recentPlaces(id)
+			return [
+				{
+					label: 'Waiting for you',
+					options: waiting.map((a) => ({
+						key: a.key,
+						group: 'waiting',
+						icon: a.icon,
+						label: a.title,
+						hint: a.action,
+						href: `/w/${id}${a.href}`,
+					})),
+				},
+				{
+					label: 'Recent',
+					options: recent.map((p: Place) => ({
+						key: `recent-${p.href}`,
+						group: 'recent',
+						icon: 'history',
+						label: p.label,
+						hint: p.hint,
+						href: p.href,
+					})),
+				},
+			].filter((g) => g.options.length > 0)
+		}
+		return (found.data?.groups ?? [])
+			.filter((g) => g.items.length > 0)
+			.map((g) => ({
+				label: GROUP[g.kind]?.[0] ?? g.kind,
+				more: g.total - g.items.length,
+				options: g.items.map((it) => ({
+					key: `${g.kind}-${it.id}`,
+					group: g.kind,
+					icon: GROUP[g.kind]?.[1] ?? 'box',
+					label: it.label,
+					hint: it.hint,
+					state: it.state,
+					href: it.to,
+					service: g.kind === 'services' ? { id: it.id, name: it.label } : undefined,
+				})),
+			}))
+	}, [chosen, searching, found.data, servers.data, deps.data, id, ws, me.data])
+
+	const flat = groups.flatMap((g) => g.options)
+	const current = flat[Math.min(active, flat.length - 1)]
+
+	const onKey = async (e: KeyboardEvent<HTMLInputElement>) => {
+		if (e.key === 'ArrowDown') {
+			e.preventDefault()
+			setActive((a) => Math.min(a + 1, flat.length - 1))
+		} else if (e.key === 'ArrowUp') {
+			e.preventDefault()
+			setActive((a) => Math.max(a - 1, 0))
+		} else if (e.key === 'Tab' && !chosen && current?.service) {
+			e.preventDefault()
+			setChosen(current.service)
+			setActive(0)
+		} else if (e.key === 'Escape' && chosen) {
+			e.preventDefault()
+			e.stopPropagation()
+			setChosen(null)
+		} else if (e.key === 'Enter') {
+			e.preventDefault()
+			const text = q.trim()
+			if (!chosen && text.length >= 2) {
+				const answer = await qc.fetchQuery(searchQuery(id, text)).catch(() => undefined)
+				if (answer?.exact) return go({ href: answer.exact.to, label: text })
+			}
+			if (current) go(current)
+		}
+	}
+
+	const nothing = searching && found.data?.groups.every((g) => g.total === 0)
+	const looked = found.data?.looked
+	return (
+		<div>
+			<div className="flex h-[50px] items-center gap-2.5 border-b px-4">
+				<SearchIcon className="size-[18px] shrink-0 text-ink-3" />
+				<input
+					role="combobox"
+					aria-expanded="true"
+					aria-controls="find-list"
+					aria-label="Find anything"
+					// biome-ignore lint/a11y/noAutofocus: the box opens to be typed in.
+					autoFocus
+					value={q}
+					onChange={(e) => {
+						setQ(e.target.value)
+						setActive(0)
+						setChosen(null)
+					}}
+					onKeyDown={onKey}
+					placeholder={
+						chosen
+							? `What to do with ${chosen.name}…`
+							: 'Find a service, address, deployment, person or setting…'
+					}
+					className="h-full min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-ink-3"
+				/>
+				<kbd className="rounded border bg-sunken px-1.5 text-[11px] text-ink-3">Esc</kbd>
+			</div>
+			<div id="find-list" role="listbox" aria-label="Results" className="max-h-[60vh] overflow-y-auto p-1.5">
+				{searching && found.isError && (
+					<p className="px-3 py-6 text-center text-ink-2">Could not search. {found.error.message}</p>
+				)}
+				{nothing && (
+					<div className="px-3 py-5">
+						<b className="block font-semibold">{`Nothing is called "${typed}"`}</b>
+						{looked && (
+							<p className="mt-1 text-[13px] text-ink-2">
+								{`Looked through ${looked.services ?? 0} services, ${looked.servers ?? 0} servers, ${looked.deployments ?? 0} deployments, ${looked.people ?? 0} people and every variable's name, in the projects you are in. Values of variables and secrets are never searched.`}
+							</p>
+						)}
+					</div>
+				)}
+				{groups.map((g) => (
+					// biome-ignore lint/a11y/useSemanticElements: a group of options inside a listbox is ARIA's pattern; a fieldset is for forms.
+					<div key={g.label} role="group" aria-label={g.label}>
+						<div className="flex items-baseline gap-2 px-2.5 pt-2.5 pb-1 text-[12px] font-semibold text-ink-3">
+							{g.label}
+						</div>
+						{g.options.map((o) => {
+							const here = current?.key === o.key
+							return (
+								<div
+									key={o.key}
+									role="option"
+									aria-selected={here}
+									tabIndex={-1}
+									onMouseMove={() => setActive(flat.indexOf(o))}
+									onClick={() => go(o)}
+									onKeyDown={() => undefined}
+									className={cn(
+										'flex min-h-9 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1 text-[13.5px]',
+										here && 'bg-sunken',
+									)}
+								>
+									<Icon name={o.icon} className="size-4 shrink-0 text-ink-3" />
+									<b className="max-w-[60%] shrink-0 truncate font-medium" title={o.label}>
+										{o.label}
+									</b>
+									{o.hint && (
+										<span className="min-w-0 flex-1 truncate text-left text-[12.5px] text-ink-3">
+											{o.hint}
+										</span>
+									)}
+									{o.state && <Dot tone={serviceTone(o.state)[0]} className="ml-auto" />}
+									{here && o.service && !chosen && (
+										<kbd className="ml-1 rounded border bg-surface px-1.5 text-[11px] text-ink-3">Tab</kbd>
+									)}
+								</div>
+							)
+						})}
+						{g.more != null && g.more > 0 && (
+							<p className="px-2.5 pb-1 text-[12px] text-ink-3">{`${g.more} more`}</p>
+						)}
+					</div>
+				))}
+			</div>
+			<div className="flex items-center gap-3.5 border-t bg-bg px-4 py-2 text-[12px] text-ink-3">
+				<span>↑ ↓ move</span>
+				<span>Enter open</span>
+				<span>{chosen ? 'Esc back to the results' : 'Tab what you can do with a service'}</span>
+			</div>
+		</div>
+	)
+}

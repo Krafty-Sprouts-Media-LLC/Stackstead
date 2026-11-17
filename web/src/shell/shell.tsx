@@ -6,7 +6,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useMatchRoute, useNavigate, useRouterState } from '@tanstack/react-router'
 import { CheckIcon, ChevronsUpDownIcon, LayersIcon, PanelLeftIcon, PlusIcon, SearchIcon } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { workspaceDeploymentsQuery } from '@/api/apps'
 import { useMe } from '@/auth/session'
 import { PRODUCT_NAME } from '@/brand'
@@ -25,6 +25,7 @@ import { cn } from '@/lib/utils'
 import { defaultWorkspace, type MyWorkspace, useWorkspace } from '@/workspace'
 import { AccountMenu } from './account-menu'
 import { AREAS, type Area, pageLabel } from './nav'
+import { SearchDialog, shortcutLabel } from './search/SearchDialog'
 import { HrefLink, ThingNav } from './thing-nav'
 import { thingAt } from './things'
 
@@ -144,7 +145,7 @@ function AreaLink({ area, ws, count, folded }: { area: Area; ws: string; count?:
 }
 
 /** The platform menu: full in a list or Home, an icon strip inside a thing. */
-function PlatformNav({ folded, running }: { folded: boolean; running: number }) {
+function PlatformNav({ folded, running, onFind }: { folded: boolean; running: number; onFind: () => void }) {
 	const current = useShellWorkspace()
 	return (
 		<nav
@@ -163,10 +164,13 @@ function PlatformNav({ folded, running }: { folded: boolean; running: number }) 
 							'mt-2 flex h-[34px] w-full items-center gap-[11px] rounded-lg border bg-surface px-2 text-left text-ink-3 hover:border-line-strong',
 						)}
 						title={folded ? 'Find anything' : undefined}
+						onClick={onFind}
 					>
 						<SearchIcon className="size-[18px] shrink-0" />
 						<span className={cn('flex-1', folded && 'sr-only')}>Find anything</span>
-						{!folded && <kbd className="rounded border bg-sunken px-1.5 text-[11px] text-ink-3">Ctrl K</kbd>}
+						{!folded && (
+							<kbd className="rounded border bg-sunken px-1.5 text-[11px] text-ink-3">{shortcutLabel()}</kbd>
+						)}
 					</button>
 					<button
 						type="button"
@@ -268,6 +272,18 @@ export function Shell({ children }: { children: ReactNode }) {
 	const [open, setOpen] = useState(false)
 	const running = useQuery({ ...workspaceDeploymentsQuery(ws?.id ?? '', 'status=running'), enabled: !!ws })
 	const folded = !!thing && !open
+	const [finding, setFinding] = useState(false)
+	// Ctrl K (Cmd K on a Mac) opens Find anything on every page.
+	useEffect(() => {
+		const onKey = (e: globalThis.KeyboardEvent) => {
+			if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && ws) {
+				e.preventDefault()
+				setFinding((f) => !f)
+			}
+		}
+		window.addEventListener('keydown', onKey)
+		return () => window.removeEventListener('keydown', onKey)
+	}, [ws])
 	return (
 		<div className="flex min-h-svh bg-bg">
 			<aside
@@ -279,7 +295,7 @@ export function Shell({ children }: { children: ReactNode }) {
 					onMouseEnter={() => thing && setOpen(true)}
 					className={cn(open && thing && 'absolute z-30 h-full border-r shadow-pop')}
 				>
-					<PlatformNav folded={folded} running={running.data?.length ?? 0} />
+					<PlatformNav folded={folded} running={running.data?.length ?? 0} onFind={() => setFinding(true)} />
 				</div>
 				{thing && (
 					<div className={cn('w-[232px] bg-bg', open && 'ml-14')}>
@@ -290,6 +306,7 @@ export function Shell({ children }: { children: ReactNode }) {
 			<div className="flex min-w-0 flex-1 flex-col">
 				<TopBar onMenu={() => setOpen((o) => !o)} folded={!!thing} running={running.data} />
 				<main className="mx-auto w-full max-w-[1400px] flex-1 px-4 pt-[22px] pb-10 md:px-7">{children}</main>
+				{ws && <SearchDialog open={finding} onOpenChange={setFinding} />}
 			</div>
 		</div>
 	)
