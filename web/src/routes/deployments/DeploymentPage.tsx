@@ -6,7 +6,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { ApiError } from '@/api/client'
 import { FormError } from '@/auth/layout'
-import { A, EmptyState, PageHeader, Panel, Status, type Tone } from '@/components/kit'
+import { A, EmptyState, PageHeader, PageTitle, Panel, type Tone } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { when } from '@/lib/format'
@@ -126,13 +126,11 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 
 	return (
 		<>
-			<PageHeader
-				title={
-					<span className="inline-flex flex-wrap items-center gap-2">
-						{d.commit ? `${d.commit.slice(0, 7)}` : d.tag} <Status tone={tone}>{word}</Status>
-					</span>
-				}
-				desc={
+			<PageTitle
+				kind="rocket"
+				title={d.commitMessage || (d.commit ? d.commit.slice(0, 7) : d.tag)}
+				state={{ tone, label: word }}
+				sentence={
 					<span className="space-y-0.5">
 						<span className="block">
 							{d.commit && repo ? (
