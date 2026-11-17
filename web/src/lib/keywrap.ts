@@ -10,7 +10,7 @@
 const INFO = new TextEncoder().encode('stackstead backup key v1')
 
 /** A one-time P-256 key pair; the private key can't be exported. */
-export async function newPair(): Promise<{ publicRaw: Uint8Array; privateKey: CryptoKey }> {
+export async function newPair(): Promise<{ publicRaw: Uint8Array<ArrayBuffer>; privateKey: CryptoKey }> {
 	const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits'])
 	const publicRaw = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey))
 	return { publicRaw, privateKey: pair.privateKey }
@@ -19,9 +19,9 @@ export async function newPair(): Promise<{ publicRaw: Uint8Array; privateKey: Cr
 /** Opens a wrapped secret; publicRaw is the recipient's (this page's) public key. */
 export async function unwrap(
 	privateKey: CryptoKey,
-	publicRaw: Uint8Array,
-	wrapped: Uint8Array,
-): Promise<Uint8Array> {
+	publicRaw: Uint8Array<ArrayBuffer>,
+	wrapped: Uint8Array<ArrayBuffer>,
+): Promise<Uint8Array<ArrayBuffer>> {
 	if (wrapped.length < 65 + 12 + 16) throw new Error('The wrapped key is too short.')
 	const eph = await crypto.subtle.importKey(
 		'raw',
@@ -55,7 +55,7 @@ export function toB64(b: Uint8Array): string {
 }
 
 /** Reads base64 or base64url, with or without padding. */
-export function fromB64(s: string): Uint8Array {
+export function fromB64(s: string): Uint8Array<ArrayBuffer> {
 	const std = s.replace(/-/g, '+').replace(/_/g, '/')
 	const bin = atob(std + '='.repeat((4 - (std.length % 4)) % 4))
 	return Uint8Array.from(bin, (c) => c.charCodeAt(0))

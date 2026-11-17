@@ -15,6 +15,9 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/keywrap"
 )
 
+// webVector is the browser test's copy of the vector.
+const webVector = "../../web/src/lib/testdata/keywrap-vector.json"
+
 var update = flag.Bool("update", false, "write testdata/vector.json")
 
 func TestWrapUnwrap(t *testing.T) {
@@ -94,13 +97,18 @@ func TestKnownVector(t *testing.T) {
 			Secret:  b64.EncodeToString(secret),
 		}
 		out, _ := json.MarshalIndent(v, "", "  ")
-		if err := os.WriteFile("testdata/vector.json", append(out, '\n'), 0o644); err != nil {
-			t.Fatal(err)
+		for _, path := range []string{"testdata/vector.json", webVector} {
+			if err := os.WriteFile(path, append(out, '\n'), 0o644); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	raw, err := os.ReadFile("testdata/vector.json")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if web, err := os.ReadFile(webVector); err != nil || !bytes.Equal(web, raw) {
+		t.Fatalf("%s must equal testdata/vector.json (run with -update): %v", webVector, err)
 	}
 	var v vector
 	if err := json.Unmarshal(raw, &v); err != nil {

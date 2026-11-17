@@ -1,13 +1,12 @@
 // The browser opens what Go wraps (internal/keywrap): the shared vector in
-// internal/keywrap/testdata/vector.json was made by the Go test.
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+// internal/keywrap/testdata/vector.json was made by the Go test, which keeps
+// this copy (testdata/keywrap-vector.json) the same.
 import { describe, expect, it } from 'vitest'
 import { fromB64, newPair, toB64, unwrap } from './keywrap'
+import vectorJSON from './testdata/keywrap-vector.json'
 
-// Tests run from web/, so the repository root is one level up.
-const vectorPath = resolve(process.cwd(), '../internal/keywrap/testdata/vector.json')
-const vector = JSON.parse(readFileSync(vectorPath, 'utf8')) as {
+
+const vector = vectorJSON as {
 	jwk: JsonWebKey
 	public: string
 	wrapped: string
