@@ -1,0 +1,207 @@
+package docker
+
+// One-off containers that stream: restic runs in them (internal/agent/restic.go).
+// Each is created, fed stdin, read until it ends, and removed. Secret files
+// are copied into the container before it starts (read-only, mode 0400, in
+// Docker's root-only storage), so they never appear in its environment or
+// command line, and go away with it.
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"path"
+	"sort"
+
+	"github.com/moby/moby/api/pkg/stdcopy"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/mount"
+	"github.com/moby/moby/client"
+)
+
+// Mount is one mount of a one-off container: a named volume, or a host
+// folder (Bind).
+type Mount struct {
+	Volume   string
+	Bind     string
+	Target   string
+	ReadOnly bool
+}
+
+// OneShot is a short-lived container.
+type OneShot struct {
+	Image       string
+	Cmd         []string
+	Env         []string // never secrets: use Files
+	Files       map[string][]byte
+	Mounts      []Mount
+	NanoCPUs    int64
+	Memory      int64
+	BlkioWeight uint16
+	Labels      map[string]string
+}
+
+// ExitError is a one-off container that ended with an exit code other than 0.
+type ExitError struct {
+	Code   int
+	Stderr string
+}
+
+func (e *ExitError) Error() string {
+	if e.Stderr != "" {
+		return fmt.Sprintf("ended with exit code %d: %s", e.Code, e.Stderr)
+	}
+	return fmt.Sprintf("ended with exit code %d", e.Code)
+}
+
+// errNotStarted marks a one-off container that could not start: nothing was
+// read from its input yet, so it can be tried again.
+type errNotStarted struct{ err error }
+
+func (e errNotStarted) Error() string { return "could not start the container: " + e.err.Error() }
+func (e errNotStarted) Unwrap() error { return e.err }
+
+// RunOnce runs o, streaming stdin (when not nil) in and stdout out, and gives
+// the last 4 KiB of stderr. When reading stdin fails, the container is killed
+// and the error returned, so a half-fed input never counts as whole.
+//
+// Not every kernel can weigh disk use, and Docker finds out only when the
+// container starts, so one that does not start is tried once more without a
+// disk weight (as the builder does).
+func (d *Driver) RunOnce(ctx context.Context, o OneShot, stdin io.Reader, stdout io.Writer) (string, error) {
+	stderr, err := d.runOnce(ctx, o, stdin, stdout)
+	var ns errNotStarted
+	if errors.As(err, &ns) && o.BlkioWeight != 0 && ctx.Err() == nil {
+		o.BlkioWeight = 0
+		return d.runOnce(ctx, o, stdin, stdout)
+	}
+	return stderr, err
+}
+
+func (d *Driver) runOnce(ctx context.Context, o OneShot, stdin io.Reader, stdout io.Writer) (string, error) {
+	labels := managedLabels(o.Labels)
+	labels[LabelOneOff] = "true"
+	cfg := &container.Config{Image: o.Image, Cmd: o.Cmd, Env: o.Env, Labels: labels,
+		AttachStdout: true, AttachStderr: true, AttachStdin: stdin != nil, OpenStdin: stdin != nil, StdinOnce: stdin != nil}
+	hc := &container.HostConfig{}
+	hc.NanoCPUs = o.NanoCPUs
+	hc.Memory = o.Memory
+	hc.BlkioWeight = o.BlkioWeight
+	for _, m := range o.Mounts {
+		mm := mount.Mount{Type: mount.TypeVolume, Source: m.Volume, Target: m.Target, ReadOnly: m.ReadOnly}
+		if m.Bind != "" {
+			mm.Type, mm.Source = mount.TypeBind, m.Bind
+		}
+		hc.Mounts = append(hc.Mounts, mm)
+	}
+	res, err := d.c.ContainerCreate(ctx, client.ContainerCreateOptions{Config: cfg, HostConfig: hc})
+	if err != nil {
+		return "", fmt.Errorf("could not create the container: %w", err)
+	}
+	id := res.ID
+	defer func() {
+		_, _ = d.c.ContainerRemove(context.WithoutCancel(ctx), id, client.ContainerRemoveOptions{Force: true})
+	}()
+	if len(o.Files) > 0 {
+		if err := d.copySecretFiles(ctx, id, o.Files); err != nil {
+			return "", err
+		}
+	}
+	att, err := d.c.ContainerAttach(ctx, id, client.ContainerAttachOptions{Stream: true, Stdin: stdin != nil, Stdout: true, Stderr: true})
+	if err != nil {
+		return "", fmt.Errorf("could not attach to the container: %w", err)
+	}
+	defer att.Close()
+	w := d.c.ContainerWait(ctx, id, client.ContainerWaitOptions{Condition: container.WaitConditionNextExit})
+	if _, err := d.c.ContainerStart(ctx, id, client.ContainerStartOptions{}); err != nil {
+		return "", errNotStarted{err}
+	}
+	stdinErr := make(chan error, 1)
+	if stdin != nil {
+		go func() {
+			_, err := io.Copy(att.Conn, stdin)
+			if err != nil {
+				_, _ = d.c.ContainerKill(context.WithoutCancel(ctx), id, client.ContainerKillOptions{Signal: "KILL"})
+			} else {
+				_ = att.CloseWrite()
+			}
+			stdinErr <- err
+		}()
+	} else {
+		stdinErr <- nil
+	}
+	stderr := &tailBuffer{}
+	if stdout == nil {
+		stdout = io.Discard
+	}
+	_, copyErr := stdcopy.StdCopy(stdout, stderr, att.Reader)
+	code := -1
+	select {
+	case r := <-w.Result:
+		code = int(r.StatusCode)
+	case err := <-w.Error:
+		return stderr.String(), err
+	case <-ctx.Done():
+		return stderr.String(), ctx.Err()
+	}
+	if err := <-stdinErr; err != nil {
+		return stderr.String(), fmt.Errorf("the input stopped: %w", err)
+	}
+	if code != 0 {
+		return stderr.String(), &ExitError{Code: code, Stderr: stderr.String()}
+	}
+	if copyErr != nil {
+		return stderr.String(), copyErr
+	}
+	return stderr.String(), nil
+}
+
+// copySecretFiles puts files into a created container, read-only for root.
+func (d *Driver) copySecretFiles(ctx context.Context, id string, files map[string][]byte) error {
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	names := make([]string, 0, len(files))
+	for p := range files {
+		names = append(names, p)
+	}
+	sort.Strings(names)
+	dirs := map[string]bool{}
+	for _, p := range names {
+		p = path.Clean("/" + p)
+		for dir := path.Dir(p); dir != "/" && !dirs[dir]; dir = path.Dir(dir) {
+			dirs[dir] = true
+			if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeDir, Name: dir[1:] + "/", Mode: 0o700}); err != nil {
+				return err
+			}
+		}
+		b := files[p]
+		if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: p[1:], Mode: 0o400, Size: int64(len(b))}); err != nil {
+			return err
+		}
+		if _, err := tw.Write(b); err != nil {
+			return err
+		}
+	}
+	if err := tw.Close(); err != nil {
+		return err
+	}
+	if _, err := d.c.CopyToContainer(ctx, id, client.CopyToContainerOptions{DestinationPath: "/", Content: &buf}); err != nil {
+		return fmt.Errorf("could not copy files into the container: %w", err)
+	}
+	return nil
+}
+
+// HasImage reports whether an image is already on this server.
+func (d *Driver) HasImage(ctx context.Context, ref string) bool {
+	_, err := d.c.ImageInspect(ctx, ref)
+	return err == nil
+}
+
+// RemoveVolume removes a volume. A volume a container uses is not removed.
+func (d *Driver) RemoveVolume(ctx context.Context, name string) error {
+	_, err := d.c.VolumeRemove(ctx, name, client.VolumeRemoveOptions{})
+	return err
+}

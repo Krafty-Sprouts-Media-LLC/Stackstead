@@ -1,0 +1,80 @@
+package proto
+
+// Backup jobs (Phase 4, docs/superpowers/specs/2026-11-17-phase-4-backups-design.md).
+// The control server sends them; the helper runs restic in its pinned image.
+// The backup key travels only wrapped to this helper's own key pair
+// (internal/keywrap), never in plain form.
+const (
+	JobKeyMake       JobKind = "keyMake"       // make a workspace's backup key, wrapped to each of WrapTo
+	JobKeyWrap       JobKind = "keyWrap"       // open this helper's wrap and wrap the key to each of WrapTo
+	JobStorageCheck  JobKind = "storageCheck"  // open (or start) the repository and measure it
+	JobBackup        JobKind = "backup"        // back up a service's parts
+	JobBackupForget  JobKind = "backupForget"  // apply retention to tagged snapshots, pruning when asked
+	JobBackupRestore JobKind = "backupRestore" // restore a snapshot into new volumes or a database copy
+	JobVolumeRemove  JobKind = "volumeRemove"  // remove volumes no container uses
+)
+
+// BackupJob is what a backup job needs. Fields a kind does not use are empty.
+type BackupJob struct {
+	Repo     Repo       `json:"repo"`
+	Wrapped  []byte     `json:"wrapped,omitempty"` // the workspace key, wrapped to this helper
+	Parts    []string   `json:"parts,omitempty"`
+	Volumes  []string   `json:"volumes,omitempty"` // Docker volume names, for the volumes part
+	Database *DBRef     `json:"database,omitempty"`
+	Settings []byte     `json:"settings,omitempty"` // the settings part, as JSON
+	Tags     []string   `json:"tags,omitempty"`     // added to every snapshot (service:, run:)
+	Keep     *Retention `json:"keep,omitempty"`     // retention after a backup, or for a forget
+	Prune    bool       `json:"prune,omitempty"`
+	// SnapshotID is the snapshot a restore reads.
+	SnapshotID string         `json:"snapshotId,omitempty"`
+	Into       *RestoreTarget `json:"into,omitempty"`
+	// WrapTo are raw P-256 public keys to wrap the key to (key jobs).
+	WrapTo [][]byte `json:"wrapTo,omitempty"`
+}
+
+// Repo is a restic repository in an S3-compatible bucket. The secret key is
+// written to a 0600 file for restic, never to its environment.
+type Repo struct {
+	URL         string `json:"url"` // s3:https://endpoint/bucket/prefix/stackstead/<workspace>
+	Region      string `json:"region,omitempty"`
+	AccessKeyID string `json:"accessKeyId"`
+	SecretKey   string `json:"secretKey"`
+}
+
+// DBRef names a database service and its engine (postgres or redis).
+type DBRef struct {
+	ServiceID string `json:"serviceId"`
+	Engine    string `json:"engine"`
+}
+
+// Retention is restic's --keep-* counts.
+type Retention struct {
+	Hourly  int `json:"hourly,omitempty"`
+	Daily   int `json:"daily,omitempty"`
+	Weekly  int `json:"weekly,omitempty"`
+	Monthly int `json:"monthly,omitempty"`
+}
+
+// RestoreTarget is where a restore writes: new volumes, by the stored
+// volume's name, and a database copy.
+type RestoreTarget struct {
+	Volumes  map[string]string `json:"volumes,omitempty"`
+	Database *DBRef            `json:"database,omitempty"`
+}
+
+// BackupResult is what a backup job reports.
+type BackupResult struct {
+	SnapshotIDs map[string]string `json:"snapshotIds,omitempty"` // by part
+	Bytes       int64             `json:"bytes,omitempty"`       // added to the repository
+	RepoBytes   int64             `json:"repoBytes,omitempty"`   // the repository's size
+	Wraps       [][]byte          `json:"wraps,omitempty"`       // in WrapTo's order
+	Tables      []Count           `json:"tables,omitempty"`
+	SQLite      bool              `json:"sqlite,omitempty"` // a backed-up volume holds a .db or .sqlite file
+	Settings    []byte            `json:"settings,omitempty"`
+}
+
+// Count is a table's rows, or a Redis database's keys.
+type Count struct {
+	Name string `json:"name"`
+	N    int64  `json:"n"`
+}

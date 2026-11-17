@@ -285,6 +285,8 @@ type Job struct {
 	Restore  *RestoreJob  `json:"restore,omitempty"`
 	// Target is the job a JobCancel stops.
 	Target string `json:"target,omitempty"`
+	// Backup is what a backup job (proto/backup.go) needs.
+	Backup *BackupJob `json:"backup,omitempty"`
 }
 
 // JobResult is a step's outcome. Helper -> brain.
@@ -307,6 +309,8 @@ type JobResult struct {
 	Snapshot  *Snapshot `json:"snapshot,omitempty"`
 	TooBig    bool      `json:"tooBig,omitempty"`
 	SizeBytes int64     `json:"sizeBytes,omitempty"`
+	// Backup is what a backup job reports.
+	Backup *BackupResult `json:"backup,omitempty"`
 }
 
 // JobRun is one finished run of a scheduled job. Helper -> brain.

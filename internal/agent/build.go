@@ -436,6 +436,9 @@ func (r *Reconciler) RunJobWith(ctx context.Context, j proto.Job, logs func(prot
 		}
 		return res
 	}
+	if isBackupKind(j.Kind) {
+		return r.backupJob(ctx, j, logs)
+	}
 	return r.RunJob(ctx, j)
 }
 

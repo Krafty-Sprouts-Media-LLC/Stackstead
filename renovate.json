@@ -39,6 +39,12 @@
 			"matchDepNames": ["railwayapp/railpack"],
 			"groupName": "Railpack",
 			"minimumReleaseAge": "7 days"
+		},
+		{
+			"description": "restic, which runs every backup with the backup key: a new release waits 7 days, and the image is pinned by digest.",
+			"matchDepNames": ["restic/restic"],
+			"groupName": "restic",
+			"minimumReleaseAge": "7 days"
 		}
 	],
 	"customManagers": [
@@ -85,6 +91,14 @@
 			"depNameTemplate": "railwayapp/railpack",
 			"datasourceTemplate": "github-releases",
 			"extractVersionTemplate": "^v(?<version>.*)$"
+		},
+		{
+			"customType": "regex",
+			"description": "restic, pinned in the helper by version and digest (backups).",
+			"managerFilePatterns": ["/^internal/agent/restic\\.go$/"],
+			"matchStrings": ["ResticImage\\s*=\\s*\"restic/restic:(?<currentValue>[0-9][0-9.]*)@(?<currentDigest>sha256:[a-f0-9]{64})\""],
+			"depNameTemplate": "restic/restic",
+			"datasourceTemplate": "docker"
 		}
 	]
 }

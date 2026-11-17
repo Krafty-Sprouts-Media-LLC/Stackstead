@@ -73,8 +73,10 @@ type Reconciler struct {
 	Streams   *Streams
 	// SnapshotRoot is where database snapshots are kept (SnapshotRoot when empty).
 	SnapshotRoot string
-	Now          func() time.Time
-	Logf         func(string, ...any)
+	// Restic runs backup jobs (backup.go); nil when Docker is not available.
+	Restic *Restic
+	Now    func() time.Time
+	Logf   func(string, ...any)
 
 	heal sync.Mutex // one Apply or Heal at a time
 
@@ -90,6 +92,8 @@ type Reconciler struct {
 	running   map[string]bool                    // scheduled jobs running now
 	checked   map[string]time.Time               // scheduled jobs: last time due runs were looked for
 	runsOut   chan struct{}                      // a new run is waiting to be reported
+
+	backupSlot chan struct{} // one backup, forget, restore or removal at a time
 }
 
 // NewReconciler loads the saved desired state, images and unreported runs.
@@ -98,6 +102,7 @@ func NewReconciler(d Driver, stateDir string) (*Reconciler, error) {
 		Driver: d, StateDir: stateDir, Now: time.Now, Logf: func(string, ...any) {},
 		holds: map[string]hold{}, images: map[string]bool{}, made: map[string]time.Time{}, running: map[string]bool{},
 		checked: map[string]time.Time{}, runsOut: make(chan struct{}, 1), appliedCh: make(chan struct{}),
+		backupSlot: make(chan struct{}, 1),
 	}
 	var imgs []string
 	for name, v := range map[string]any{desiredFile: &r.desired, imagesFile: &imgs, runsFile: &r.runs, madeFile: &r.made} {

@@ -1,0 +1,126 @@
+// Tests for one-off containers (restic runs in them): stdin streams in and
+// stdout out, secret files are copied in read-only and never in the
+// environment, a read-only volume can't be written, a broken stdin stops the
+// container, and nothing is left behind. They need Docker on Linux (make
+// test-docker).
+package docker_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/moby/moby/client"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
+)
+
+func oneShot(run string, cmd ...string) docker.OneShot {
+	return docker.OneShot{Image: busybox, Cmd: cmd, Labels: map[string]string{"stackstead.test": run}}
+}
+
+func leftOver(t *testing.T, run string) int {
+	t.Helper()
+	c, err := client.New(client.FromEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	list, err := c.ContainerList(context.Background(), client.ContainerListOptions{All: true, Filters: client.Filters{}.Add("label", "stackstead.test="+run)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(list.Items)
+}
+
+func TestRunOnceStreamsStdinToStdout(t *testing.T) {
+	d, _, run := setup(t)
+	var out bytes.Buffer
+	if _, err := d.RunOnce(context.Background(), oneShot(run, "cat"), strings.NewReader("hello restic"), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "hello restic" {
+		t.Fatalf("stdout = %q", out.String())
+	}
+	if n := leftOver(t, run); n != 0 {
+		t.Fatalf("%d containers left behind", n)
+	}
+}
+
+func TestRunOnceFilesReadOnlyAndNotInEnv(t *testing.T) {
+	d, _, run := setup(t)
+	o := oneShot(run, "sh", "-c", "stat -c %a /run/stackstead/password; cat /run/stackstead/password; echo; env")
+	o.Files = map[string][]byte{"/run/stackstead/password": []byte("pw-9f3a")}
+	var out bytes.Buffer
+	if _, err := d.RunOnce(context.Background(), o, nil, &out); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(out.String(), "\n")
+	if lines[0] != "400" || lines[1] != "pw-9f3a" {
+		t.Fatalf("output = %q", out.String())
+	}
+	if strings.Contains(strings.Join(lines[2:], "\n"), "pw-9f3a") {
+		t.Fatal("the secret is in the environment")
+	}
+}
+
+func TestRunOnceReadOnlyVolume(t *testing.T) {
+	d, _, run := setup(t)
+	vol := "ss-test-vol-" + run
+	if err := d.EnsureVolume(context.Background(), vol, map[string]string{"stackstead.test": run}); err != nil {
+		t.Fatal(err)
+	}
+	o := oneShot(run, "touch", "/data/x")
+	o.Mounts = []docker.Mount{{Volume: vol, Target: "/data", ReadOnly: true}}
+	_, err := d.RunOnce(context.Background(), o, nil, io.Discard)
+	var ee *docker.ExitError
+	if !errors.As(err, &ee) || ee.Code == 0 {
+		t.Fatalf("err = %v, want an exit error", err)
+	}
+}
+
+type brokenReader struct{ n int }
+
+func (b *brokenReader) Read(p []byte) (int, error) {
+	if b.n > 0 {
+		b.n--
+		return copy(p, "some bytes"), nil
+	}
+	return 0, errors.New("the dump failed")
+}
+
+func TestRunOnceBrokenStdinStops(t *testing.T) {
+	d, _, run := setup(t)
+	start := time.Now()
+	_, err := d.RunOnce(context.Background(), oneShot(run, "sh", "-c", "cat > /dev/null; sleep 60"), &brokenReader{n: 2}, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "the dump failed") {
+		t.Fatalf("err = %v, want the stdin error", err)
+	}
+	if time.Since(start) > 30*time.Second {
+		t.Fatal("the container was not stopped")
+	}
+	if n := leftOver(t, run); n != 0 {
+		t.Fatalf("%d containers left behind", n)
+	}
+}
+
+// Not every kernel can weigh disk use; the container still runs without it.
+func TestRunOnceDiskWeightFallsBack(t *testing.T) {
+	d, _, run := setup(t)
+	o := oneShot(run, "echo", "ran")
+	o.BlkioWeight = 100
+	var out bytes.Buffer
+	if _, err := d.RunOnce(context.Background(), o, strings.NewReader("in"), &out); err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(out.String()) != "ran" {
+		t.Fatalf("stdout = %q", out.String())
+	}
+	if n := leftOver(t, run); n != 0 {
+		t.Fatalf("%d containers left behind", n)
+	}
+}

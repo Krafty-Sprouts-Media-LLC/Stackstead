@@ -1,0 +1,440 @@
+// Tests for restic on the helper: secrets only in files, the pinned image and
+// its limits, and every backup job kind against a fake Docker.
+package agent_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/keywrap"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// call is one restic container the fake was asked to run.
+type call struct {
+	o     docker.OneShot
+	stdin []byte
+}
+
+// fakeRestic plays restic: answer gives stdout and an error per command.
+type fakeRestic struct {
+	mu      sync.Mutex
+	calls   []call
+	pulled  []string
+	have    bool
+	answer  func(args []string, stdin []byte) (string, error)
+	started chan string // each command's first word, as it starts
+	gate    chan struct{}
+}
+
+func (f *fakeRestic) RunOnce(_ context.Context, o docker.OneShot, stdin io.Reader, stdout io.Writer) (string, error) {
+	if f.started != nil {
+		f.started <- o.Cmd[0]
+	}
+	if f.gate != nil {
+		<-f.gate
+	}
+	var in []byte
+	var readErr error
+	if stdin != nil {
+		in, readErr = io.ReadAll(stdin)
+	}
+	f.mu.Lock()
+	f.calls = append(f.calls, call{o, in})
+	f.mu.Unlock()
+	if readErr != nil {
+		return "", readErr
+	}
+	out, err := "", error(nil)
+	if f.answer != nil {
+		out, err = f.answer(o.Cmd, in)
+	}
+	_, _ = io.WriteString(stdout, out)
+	return "", err
+}
+
+func (f *fakeRestic) HasImage(context.Context, string) bool { return f.have }
+
+func (f *fakeRestic) Pull(_ context.Context, image string, _ *proto.RegistryAuth) error {
+	f.pulled = append(f.pulled, image)
+	f.have = true
+	return nil
+}
+
+func (f *fakeRestic) find(word string) []call {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []call
+	for _, c := range f.calls {
+		if c.o.Cmd[0] == word {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+var repo = proto.Repo{URL: "s3:https://s3.example.com/b/stackstead/ws1", Region: "eu", AccessKeyID: "AKIA1", SecretKey: "s3cr3t-key"}
+
+func TestResticSecretsOnlyInFiles(t *testing.T) {
+	f := &fakeRestic{have: true}
+	r := &agent.Restic{Driver: f}
+	if _, err := r.Run(context.Background(), repo, []byte("pw-backup-key"), []string{"snapshots"}, nil, nil, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	c := f.calls[0]
+	for _, s := range append(slices.Clone(c.o.Env), c.o.Cmd...) {
+		if strings.Contains(s, "s3cr3t-key") || strings.Contains(s, "pw-backup-key") {
+			t.Fatalf("a secret is in the environment or command: %q", s)
+		}
+	}
+	env := strings.Join(c.o.Env, "\n")
+	for _, want := range []string{"RESTIC_REPOSITORY=" + repo.URL, "RESTIC_PASSWORD_FILE=/run/stackstead/password",
+		"AWS_SHARED_CREDENTIALS_FILE=/run/stackstead/credentials", "AWS_DEFAULT_REGION=eu"} {
+		if !strings.Contains(env, want) {
+			t.Fatalf("env %q lacks %q", env, want)
+		}
+	}
+	if string(c.o.Files["/run/stackstead/password"]) != "pw-backup-key" {
+		t.Fatalf("password file = %q", c.o.Files["/run/stackstead/password"])
+	}
+	if !strings.Contains(string(c.o.Files["/run/stackstead/credentials"]), "aws_secret_access_key = s3cr3t-key") {
+		t.Fatalf("credentials file = %q", c.o.Files["/run/stackstead/credentials"])
+	}
+}
+
+func TestResticLimitsAndImage(t *testing.T) {
+	f := &fakeRestic{}
+	r := &agent.Restic{Driver: f}
+	if _, err := r.Run(context.Background(), repo, []byte("pw"), []string{"snapshots"}, nil, nil, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	o := f.calls[0].o
+	if o.Image != agent.ResticImage || !strings.HasPrefix(agent.ResticImage, "restic/restic:") || !strings.Contains(agent.ResticImage, "@sha256:") {
+		t.Fatalf("image = %q", o.Image)
+	}
+	if len(f.pulled) != 1 || f.pulled[0] != agent.ResticImage {
+		t.Fatalf("pulled = %v", f.pulled)
+	}
+	if o.NanoCPUs != 1e9 || o.Memory != 512<<20 || o.BlkioWeight != 100 {
+		t.Fatalf("limits = %d %d %d", o.NanoCPUs, o.Memory, o.BlkioWeight)
+	}
+}
+
+// helperWorld is a reconciler with a backup key pair, a workspace key
+// wrapped to it, and a fake restic.
+type helperWorld struct {
+	r       *agent.Reconciler
+	d       *dbDocker
+	f       *fakeRestic
+	key     []byte
+	wrapped []byte
+	dir     string
+}
+
+// dbDocker is the fake Docker with a database container to exec into.
+type dbDocker struct {
+	*fakeDocker
+	dump    string
+	dumpErr error
+	execs   [][]string
+}
+
+func (d *dbDocker) ExecIn(_ context.Context, name string, cmd []string, _ io.Reader, stdout io.Writer) (string, error) {
+	d.mu.Lock()
+	d.execs = append(d.execs, cmd)
+	d.mu.Unlock()
+	if d.dumpErr != nil {
+		_, _ = io.WriteString(stdout, d.dump[:len(d.dump)/2])
+		return "pg_dump: error: connection failed", d.dumpErr
+	}
+	_, err := io.WriteString(stdout, d.dump)
+	return "", err
+}
+
+func newHelperWorld(t *testing.T) *helperWorld {
+	t.Helper()
+	dir := t.TempDir()
+	d := &dbDocker{fakeDocker: newFakeDocker(), dump: "PGDMP-the-whole-dump"}
+	d.containers["ss-db-1"] = &proto.ContainerState{Name: "ss-db-1", ServiceID: "db1", State: "running"}
+	r, err := agent.NewReconciler(d, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeRestic{have: true, answer: func(args []string, _ []byte) (string, error) {
+		if args[0] == "backup" {
+			return `{"message_type":"status","percent_done":0.5}` + "\n" +
+				`{"message_type":"summary","snapshot_id":"snap-` + strings.TrimPrefix(args[len(args)-1], "/") + `","data_added":2048}` + "\n", nil
+		}
+		return "", nil
+	}}
+	r.Restic = &agent.Restic{Driver: f}
+	priv, err := agent.LoadOrCreateBackupKey(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := bytes.Repeat([]byte{0x42}, 32)
+	w, _ := keywrap.Wrap(priv.PublicKey(), key)
+	return &helperWorld{r: r, d: d, f: f, key: key, wrapped: w, dir: dir}
+}
+
+func (h *helperWorld) job(kind proto.JobKind, b proto.BackupJob) proto.JobResult {
+	b.Repo = repo
+	if b.Wrapped == nil {
+		b.Wrapped = h.wrapped
+	}
+	return h.r.RunJobWith(context.Background(), proto.Job{ID: "j1", Kind: kind, Backup: &b, Timeout: time.Minute},
+		func(proto.JobLog) error { return nil })
+}
+
+func TestBackupVolumesMountsOnlyThatService(t *testing.T) {
+	h := newHelperWorld(t)
+	res := h.job(proto.JobBackup, proto.BackupJob{Parts: []string{"volumes"}, Volumes: []string{"ss-vol-a-data", "ss-vol-a-up"},
+		Tags: []string{"service:svc1", "run:r1"}})
+	if !res.OK {
+		t.Fatalf("backup failed: %s", res.Message)
+	}
+	c := h.f.find("backup")[0]
+	var data []docker.Mount
+	for _, m := range c.o.Mounts {
+		if strings.HasPrefix(m.Target, "/data") {
+			data = append(data, m)
+		}
+	}
+	if len(data) != 2 || data[0].Volume != "ss-vol-a-data" || data[0].Target != "/data/ss-vol-a-data" || !data[0].ReadOnly ||
+		data[1].Volume != "ss-vol-a-up" || !data[1].ReadOnly {
+		t.Fatalf("data mounts = %+v", data)
+	}
+	args := strings.Join(c.o.Cmd, " ")
+	for _, want := range []string{"--tag service:svc1", "--tag run:r1", "--tag part:volumes", "--host svc1", "--json"} {
+		if !strings.Contains(args, want) {
+			t.Fatalf("args %q lack %q", args, want)
+		}
+	}
+	if res.Backup.SnapshotIDs["volumes"] != "snap-data" || res.Backup.Bytes != 2048 {
+		t.Fatalf("result = %+v", res.Backup)
+	}
+}
+
+func TestBackupDatabaseStreamsDump(t *testing.T) {
+	h := newHelperWorld(t)
+	res := h.job(proto.JobBackup, proto.BackupJob{Parts: []string{"database"}, Database: &proto.DBRef{ServiceID: "db1", Engine: "postgres"},
+		Tags: []string{"service:db1"}})
+	if !res.OK {
+		t.Fatalf("backup failed: %s", res.Message)
+	}
+	c := h.f.find("backup")[0]
+	if string(c.stdin) != "PGDMP-the-whole-dump" {
+		t.Fatalf("restic read %q", c.stdin)
+	}
+	if !strings.Contains(strings.Join(c.o.Cmd, " "), "--stdin --stdin-filename database.dump") {
+		t.Fatalf("args = %v", c.o.Cmd)
+	}
+	if got := strings.Join(h.d.execs[0], " "); !strings.Contains(got, "pg_dump") || !strings.Contains(got, "--format=custom") {
+		t.Fatalf("dump command = %q", got)
+	}
+	entries, _ := os.ReadDir(h.dir)
+	for _, e := range entries {
+		if strings.Contains(e.Name(), "dump") {
+			t.Fatalf("a dump file was written: %s", e.Name())
+		}
+	}
+}
+
+func TestBackupRedisDumpKeepsPasswordInside(t *testing.T) {
+	h := newHelperWorld(t)
+	res := h.job(proto.JobBackup, proto.BackupJob{Parts: []string{"database"}, Database: &proto.DBRef{ServiceID: "db1", Engine: "redis"},
+		Tags: []string{"service:db1"}})
+	if !res.OK {
+		t.Fatalf("backup failed: %s", res.Message)
+	}
+	got := strings.Join(h.d.execs[0], " ")
+	if !strings.Contains(got, "redis-cli") || !strings.Contains(got, "--rdb -") || !strings.Contains(got, "REDISCLI_AUTH") {
+		t.Fatalf("redis dump command = %q", got)
+	}
+	if !strings.Contains(strings.Join(h.f.find("backup")[0].o.Cmd, " "), "--stdin-filename database.rdb") {
+		t.Fatal("redis dump is not named database.rdb")
+	}
+}
+
+func TestBackupDatabaseDumpFailureFails(t *testing.T) {
+	h := newHelperWorld(t)
+	h.d.dumpErr = errors.New("pg_dump ended with exit code 1")
+	res := h.job(proto.JobBackup, proto.BackupJob{Parts: []string{"database"}, Database: &proto.DBRef{ServiceID: "db1", Engine: "postgres"},
+		Tags: []string{"service:db1"}})
+	if res.OK {
+		t.Fatal("a failed dump counted as a backup")
+	}
+	if !strings.Contains(res.Message, "connection failed") && !strings.Contains(res.Message, "exit code 1") {
+		t.Fatalf("message = %q", res.Message)
+	}
+}
+
+func TestBackupSettingsFromJob(t *testing.T) {
+	h := newHelperWorld(t)
+	res := h.job(proto.JobBackup, proto.BackupJob{Parts: []string{"settings"}, Settings: []byte(`{"env":{"A":"1"}}`), Tags: []string{"service:svc1"}})
+	if !res.OK {
+		t.Fatalf("backup failed: %s", res.Message)
+	}
+	c := h.f.find("backup")[0]
+	if string(c.stdin) != `{"env":{"A":"1"}}` || !strings.Contains(strings.Join(c.o.Cmd, " "), "--stdin-filename settings.json") {
+		t.Fatalf("settings backup = %q %v", c.stdin, c.o.Cmd)
+	}
+}
+
+func TestBackupRetentionKeepsTags(t *testing.T) {
+	h := newHelperWorld(t)
+	res := h.job(proto.JobBackup, proto.BackupJob{Parts: []string{"settings"}, Settings: []byte("{}"), Tags: []string{"service:svc1"},
+		Keep: &proto.Retention{Daily: 7, Weekly: 4, Monthly: 6}})
+	if !res.OK {
+		t.Fatalf("backup failed: %s", res.Message)
+	}
+	f := h.f.find("forget")
+	if len(f) != 1 {
+		t.Fatalf("forget calls = %d", len(f))
+	}
+	args := strings.Join(f[0].o.Cmd, " ")
+	for _, want := range []string{"--tag service:svc1", "--keep-daily 7", "--keep-weekly 4", "--keep-monthly 6", "--keep-tag keep", "--keep-tag undo"} {
+		if !strings.Contains(args, want) {
+			t.Fatalf("forget args %q lack %q", args, want)
+		}
+	}
+	if strings.Contains(args, "--keep-hourly") || strings.Contains(args, "--prune") {
+		t.Fatalf("forget args %q", args)
+	}
+}
+
+func TestBackupSQLiteDetected(t *testing.T) {
+	h := newHelperWorld(t)
+	base := h.f.answer
+	h.f.answer = func(args []string, in []byte) (string, error) {
+		if args[0] == "ls" {
+			return `{"struct_type":"snapshot","id":"x"}` + "\n" + `{"struct_type":"node","name":"app.db","type":"file","path":"/data/v/app.db"}` + "\n", nil
+		}
+		return base(args, in)
+	}
+	res := h.job(proto.JobBackup, proto.BackupJob{Parts: []string{"volumes"}, Volumes: []string{"v"}, Tags: []string{"service:s"}})
+	if !res.OK || !res.Backup.SQLite {
+		t.Fatalf("sqlite = %v, %s", res.Backup, res.Message)
+	}
+}
+
+func TestBackupWithBadWrapFails(t *testing.T) {
+	h := newHelperWorld(t)
+	res := h.job(proto.JobBackup, proto.BackupJob{Parts: []string{"settings"}, Settings: []byte("{}"), Wrapped: []byte("not a wrap at all")})
+	if res.OK || !strings.Contains(res.Message, "backup key") {
+		t.Fatalf("res = %+v", res)
+	}
+	if len(h.f.calls) != 0 {
+		t.Fatal("restic ran without the key")
+	}
+}
+
+func TestKeyMakeReturnsWrapsOnly(t *testing.T) {
+	h := newHelperWorld(t)
+	a, _ := keywrap.NewPair()
+	b, _ := keywrap.NewPair()
+	res := h.job(proto.JobKeyMake, proto.BackupJob{Wrapped: []byte{}, WrapTo: [][]byte{a.PublicKey().Bytes(), b.PublicKey().Bytes()}})
+	if !res.OK || len(res.Backup.Wraps) != 2 {
+		t.Fatalf("res = %+v", res)
+	}
+	ka, err := keywrap.Unwrap(a, res.Backup.Wraps[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	kb, err := keywrap.Unwrap(b, res.Backup.Wraps[1])
+	if err != nil || !bytes.Equal(ka, kb) || len(ka) != 32 {
+		t.Fatalf("keys differ or wrong length: %v", err)
+	}
+	raw, _ := json.Marshal(res)
+	if bytes.Contains(raw, ka) {
+		t.Fatal("the result carries the key in plain form")
+	}
+	_ = filepath.WalkDir(h.dir, func(p string, e os.DirEntry, _ error) error {
+		if e != nil && !e.IsDir() {
+			if b, _ := os.ReadFile(p); bytes.Contains(b, ka) {
+				t.Fatalf("%s holds the key", p)
+			}
+		}
+		return nil
+	})
+}
+
+func TestKeyWrapRewraps(t *testing.T) {
+	h := newHelperWorld(t)
+	other, _ := keywrap.NewPair()
+	res := h.job(proto.JobKeyWrap, proto.BackupJob{WrapTo: [][]byte{other.PublicKey().Bytes()}})
+	if !res.OK || len(res.Backup.Wraps) != 1 {
+		t.Fatalf("res = %+v", res)
+	}
+	got, err := keywrap.Unwrap(other, res.Backup.Wraps[0])
+	if err != nil || !bytes.Equal(got, h.key) {
+		t.Fatalf("rewrapped key = %x, %v", got, err)
+	}
+}
+
+func TestStorageCheckInitsWhenMissing(t *testing.T) {
+	h := newHelperWorld(t)
+	h.f.answer = func(args []string, _ []byte) (string, error) {
+		switch args[0] {
+		case "cat":
+			return "", &docker.ExitError{Code: 10, Stderr: "Fatal: repository does not exist"}
+		case "stats":
+			return `{"total_size":1234,"total_file_count":3}`, nil
+		}
+		return "", nil
+	}
+	res := h.job(proto.JobStorageCheck, proto.BackupJob{})
+	if !res.OK || res.Backup.RepoBytes != 1234 {
+		t.Fatalf("res = %+v", res)
+	}
+	if len(h.f.find("init")) != 1 {
+		t.Fatal("the repository was not started")
+	}
+}
+
+func TestStorageCheckWrongKeyExplains(t *testing.T) {
+	h := newHelperWorld(t)
+	h.f.answer = func(args []string, _ []byte) (string, error) {
+		return "", &docker.ExitError{Code: 1, Stderr: "Fatal: unable to open config file: Stat: The Access Key Id you provided does not exist in our records."}
+	}
+	res := h.job(proto.JobStorageCheck, proto.BackupJob{})
+	if res.OK || !strings.Contains(res.Message, "Access Key Id") {
+		t.Fatalf("res = %+v", res)
+	}
+	if len(h.f.find("init")) != 0 {
+		t.Fatal("init ran on a refused storage")
+	}
+}
+
+func TestOneBackupAtATime(t *testing.T) {
+	h := newHelperWorld(t)
+	h.f.started = make(chan string, 10)
+	h.f.gate = make(chan struct{})
+	done := make(chan proto.JobResult, 2)
+	for range 2 {
+		go func() {
+			done <- h.job(proto.JobBackup, proto.BackupJob{Parts: []string{"settings"}, Settings: []byte("{}"), Tags: []string{"service:s"}})
+		}()
+	}
+	<-h.f.started
+	select {
+	case w := <-h.f.started:
+		t.Fatalf("a second restic (%s) started while the first ran", w)
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(h.f.gate)
+	<-done
+	<-done
+}

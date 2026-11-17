@@ -1,0 +1,182 @@
+// A real backup: restic in its pinned image, an S3 bucket (rclone serve s3), a volume with
+// files and a PostgreSQL database with a table. It needs Docker on Linux
+// (make test-docker PKGS=./internal/agent/).
+package agent_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/testcontainers/testcontainers-go"
+	"github.com/testcontainers/testcontainers-go/wait"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/keywrap"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// realWorld is a reconciler on the real Docker with an S3 repository.
+type realWorld struct {
+	d       *docker.Driver
+	r       *agent.Reconciler
+	repo    proto.Repo
+	wrapped []byte
+	key     []byte
+}
+
+func newRealWorld(t *testing.T) *realWorld {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Skip("real backups run on Linux (make test-docker PKGS=./internal/agent/)")
+	}
+	ctx := context.Background()
+	d, err := docker.New()
+	if err != nil || d.Ping(ctx) != nil {
+		t.Skip("Docker is not available")
+	}
+	s3, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+		ContainerRequest: testcontainers.ContainerRequest{
+			// rclone serves a folder as an S3-compatible bucket store.
+			Image:        "rclone/rclone:1.75.2",
+			Entrypoint:   []string{"sh", "-c", "mkdir -p /data/backups && exec rclone serve s3 --addr :9000 --auth-key stackstead,stackstead-secret /data"},
+			ExposedPorts: []string{"9000/tcp"},
+			WaitingFor:   wait.ForListeningPort("9000/tcp").WithStartupTimeout(time.Minute),
+		},
+		Started: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s3.Terminate(context.Background()) })
+	ip, err := s3.ContainerIP(ctx) // restic reaches it over Docker's default network
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := agent.NewReconciler(d, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Restic = &agent.Restic{Driver: d}
+	priv, err := agent.LoadOrCreateBackupKey(r.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := bytes.Repeat([]byte{0x33}, 32)
+	w, _ := keywrap.Wrap(priv.PublicKey(), key)
+	return &realWorld{d: d, r: r, key: key, wrapped: w,
+		repo: proto.Repo{URL: "s3:http://" + ip + ":9000/backups/stackstead/ws1", Region: "us-east-1", AccessKeyID: "stackstead", SecretKey: "stackstead-secret"}}
+}
+
+func (w *realWorld) job(t *testing.T, kind proto.JobKind, b proto.BackupJob) proto.JobResult {
+	t.Helper()
+	b.Repo, b.Wrapped = w.repo, w.wrapped
+	return w.r.RunJobWith(context.Background(), proto.Job{ID: "it-" + string(kind), Kind: kind, Backup: &b, Timeout: 5 * time.Minute}, nil)
+}
+
+// startPostgres runs a PostgreSQL container as the database service db-it
+// with one table of three rows.
+func startPostgres(t *testing.T, d *docker.Driver, id, name string) {
+	t.Helper()
+	ctx := context.Background()
+	if err := d.Pull(ctx, "postgres:18-alpine", nil); err != nil {
+		t.Fatal(err)
+	}
+	cid, err := d.Start(ctx, proto.DesiredService{ID: id, Name: name, Image: "postgres:18-alpine",
+		Env: map[string]string{"POSTGRES_USER": "app", "POSTGRES_DB": "app", "POSTGRES_HOST_AUTH_METHOD": "trust"}}, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Remove(context.Background(), cid) })
+	deadline := time.Now().Add(90 * time.Second)
+	for {
+		_, err := d.ExecIn(ctx, name, []string{"psql", "-U", "app", "-d", "app", "-c", "select 1"}, nil, io.Discard)
+		if err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("PostgreSQL did not start: %v", err)
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+func psql(t *testing.T, d *docker.Driver, name, sql string) string {
+	t.Helper()
+	var out bytes.Buffer
+	if stderr, err := d.ExecIn(context.Background(), name, []string{"psql", "-U", "app", "-d", "app", "-tAc", sql}, nil, &out); err != nil {
+		t.Fatalf("psql %q: %v %s", sql, err, stderr)
+	}
+	return strings.TrimSpace(out.String())
+}
+
+func TestBackupAgainstS3(t *testing.T) {
+	w := newRealWorld(t)
+	ctx := context.Background()
+	vol := "ss-vol-it-" + time.Now().Format("150405")
+	if err := w.d.EnsureVolume(ctx, vol, nil); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = w.d.RemoveVolume(context.Background(), vol) })
+	fill := docker.OneShot{Image: "busybox:1.37", Cmd: []string{"sh", "-c", "echo hello > /v/a.txt && echo sqlite > /v/app.db"},
+		Mounts: []docker.Mount{{Volume: vol, Target: "/v"}}}
+	if err := w.d.Pull(ctx, "busybox:1.37", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.d.RunOnce(ctx, fill, nil, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	startPostgres(t, w.d, "db-it", "ss-db-it")
+	psql(t, w.d, "ss-db-it", "create table orders (id int); insert into orders values (1), (2), (3)")
+
+	if res := w.job(t, proto.JobStorageCheck, proto.BackupJob{}); !res.OK {
+		t.Fatalf("storage check: %s", res.Message)
+	}
+	res := w.job(t, proto.JobBackup, proto.BackupJob{
+		Parts: []string{"volumes", "database", "settings"}, Volumes: []string{vol},
+		Database: &proto.DBRef{ServiceID: "db-it", Engine: "postgres"}, Settings: []byte(`{"image":"shop"}`),
+		Tags: []string{"service:svc-it", "run:r1"}, Keep: &proto.Retention{Daily: 7},
+	})
+	if !res.OK {
+		t.Fatalf("backup: %s", res.Message)
+	}
+	if len(res.Backup.SnapshotIDs) != 3 || !res.Backup.SQLite {
+		t.Fatalf("result = %+v", res.Backup)
+	}
+	var out bytes.Buffer
+	if _, err := w.r.Restic.Run(ctx, w.repo, []byte(strings.ToLower(hexOf(w.key))), []string{"snapshots", "--json"}, nil, nil, &out); err != nil {
+		t.Fatal(err)
+	}
+	var snaps []struct {
+		Tags []string `json:"tags"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &snaps); err != nil || len(snaps) != 3 {
+		t.Fatalf("snapshots = %s (%v)", out.String(), err)
+	}
+	parts := map[string]bool{}
+	for _, s := range snaps {
+		for _, tag := range s.Tags {
+			if p, ok := strings.CutPrefix(tag, "part:"); ok {
+				parts[p] = true
+			}
+		}
+	}
+	if !parts["volumes"] || !parts["database"] || !parts["settings"] {
+		t.Fatalf("parts = %v", parts)
+	}
+}
+
+func hexOf(b []byte) string {
+	const digits = "0123456789abcdef"
+	out := make([]byte, 0, len(b)*2)
+	for _, x := range b {
+		out = append(out, digits[x>>4], digits[x&15])
+	}
+	return string(out)
+}

@@ -1,0 +1,424 @@
+package agent
+
+// Backup jobs (proto/backup.go): make or share the workspace's backup key,
+// check a storage, back up a service's parts, apply retention, and remove
+// volumes a restore replaced. The key reaches this helper only wrapped to its
+// own key pair (backupkey.go); it is opened in memory for one job and never
+// written down. One backup, forget, restore or removal runs at a time per
+// server, so backups never crowd the apps.
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/keywrap"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// backupTimeout ends a backup job that sets no timeout of its own.
+const backupTimeout = 6 * time.Hour
+
+// resticRepoMissing is restic's exit code for "no repository here".
+const resticRepoMissing = 10
+
+// isBackupKind reports whether a job is a backup job.
+func isBackupKind(k proto.JobKind) bool {
+	switch k {
+	case proto.JobKeyMake, proto.JobKeyWrap, proto.JobStorageCheck, proto.JobBackup,
+		proto.JobBackupForget, proto.JobBackupRestore, proto.JobVolumeRemove:
+		return true
+	}
+	return false
+}
+
+// queued reports whether a kind waits for the server's one backup slot.
+func queued(k proto.JobKind) bool {
+	switch k {
+	case proto.JobBackup, proto.JobBackupForget, proto.JobBackupRestore, proto.JobVolumeRemove:
+		return true
+	}
+	return false
+}
+
+// backupJob runs one backup job; logs (or nil) receives progress lines.
+func (r *Reconciler) backupJob(ctx context.Context, j proto.Job, logs func(proto.JobLog) error) proto.JobResult {
+	res := proto.JobResult{ID: j.ID, Step: string(j.Kind), OK: true, Backup: &proto.BackupResult{}}
+	fail := func(format string, args ...any) proto.JobResult {
+		res.OK, res.Message = false, fmt.Sprintf(format, args...)
+		return res
+	}
+	b := j.Backup
+	if b == nil {
+		return fail("The job did not say what to back up.")
+	}
+	timeout := j.Timeout
+	if timeout <= 0 {
+		timeout = backupTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	say := func(line string) {
+		if logs != nil {
+			_ = logs(proto.JobLog{JobID: j.ID, StepKey: string(j.Kind), Lines: []string{line}, At: r.Now()})
+		}
+	}
+	if queued(j.Kind) {
+		select {
+		case r.backupSlot <- struct{}{}:
+			defer func() { <-r.backupSlot }()
+		case <-ctx.Done():
+			return fail("Another backup on this server took too long, so this one did not start.")
+		}
+	}
+
+	switch j.Kind {
+	case proto.JobKeyMake:
+		key := make([]byte, 32)
+		if _, err := rand.Read(key); err != nil {
+			return fail("Could not make the backup key: %v", err)
+		}
+		defer clear(key)
+		return r.wrapTo(res, key, b.WrapTo)
+	case proto.JobVolumeRemove:
+		vr, ok := r.resticDriver().(volumeRemover)
+		if !ok {
+			return fail("This helper cannot remove volumes.")
+		}
+		for _, v := range b.Volumes {
+			if err := vr.RemoveVolume(ctx, v); err != nil {
+				return fail("Could not remove the volume %s: %v", v, err)
+			}
+		}
+		return res
+	}
+
+	key, err := r.openBackupKey(b.Wrapped)
+	if err != nil {
+		return fail("Could not open the backup key on this server: %v", err)
+	}
+	defer clear(key)
+	if j.Kind == proto.JobKeyWrap {
+		return r.wrapTo(res, key, b.WrapTo)
+	}
+	if r.Restic == nil {
+		return fail("This server cannot run backups: Docker is not available.")
+	}
+	// restic reads its password as text, so the key goes as hex.
+	pw := []byte(hex.EncodeToString(key))
+	defer clear(pw)
+
+	switch j.Kind {
+	case proto.JobStorageCheck:
+		say("Opening the storage…")
+		return r.storageCheck(ctx, res, b.Repo, pw)
+	case proto.JobBackup:
+		return r.backupParts(ctx, res, b, pw, say)
+	case proto.JobBackupForget:
+		say("Removing restore points past their keep date…")
+		if err := r.forget(ctx, b, pw); err != nil {
+			return fail("%s", resticMessage(err))
+		}
+		return res
+	case proto.JobBackupRestore:
+		return r.restoreJob(ctx, res, b, pw, say)
+	}
+	return fail("This helper does not know the backup step %q.", j.Kind)
+}
+
+func (r *Reconciler) resticDriver() ResticDriver {
+	if r.Restic == nil {
+		return nil
+	}
+	return r.Restic.Driver
+}
+
+// openBackupKey opens the workspace key wrapped to this helper.
+func (r *Reconciler) openBackupKey(wrapped []byte) ([]byte, error) {
+	if len(wrapped) == 0 {
+		return nil, errors.New("this server has not been given the key yet")
+	}
+	priv, err := LoadOrCreateBackupKey(r.StateDir)
+	if err != nil {
+		return nil, err
+	}
+	return keywrap.Unwrap(priv, wrapped)
+}
+
+// wrapTo wraps key to each public key, in order.
+func (r *Reconciler) wrapTo(res proto.JobResult, key []byte, to [][]byte) proto.JobResult {
+	for _, raw := range to {
+		pub, err := keywrap.ParsePublic(raw)
+		if err != nil {
+			res.OK, res.Message = false, "A server's backup public key is not valid."
+			return res
+		}
+		w, err := keywrap.Wrap(pub, key)
+		if err != nil {
+			res.OK, res.Message = false, "Could not wrap the backup key: "+err.Error()
+			return res
+		}
+		res.Backup.Wraps = append(res.Backup.Wraps, w)
+	}
+	return res
+}
+
+// resticMessage is restic's own reason, for people: the last line it wrote
+// to stderr, without "Fatal: ".
+func resticMessage(err error) string {
+	var ee *docker.ExitError
+	if errors.As(err, &ee) {
+		lines := strings.Split(strings.TrimSpace(ee.Stderr), "\n")
+		if last := strings.TrimSpace(lines[len(lines)-1]); last != "" {
+			return strings.TrimPrefix(last, "Fatal: ")
+		}
+		return fmt.Sprintf("restic ended with exit code %d.", ee.Code)
+	}
+	return err.Error()
+}
+
+// storageCheck opens the repository, starting it when it is new, and
+// measures it.
+func (r *Reconciler) storageCheck(ctx context.Context, res proto.JobResult, repo proto.Repo, pw []byte) proto.JobResult {
+	_, err := r.Restic.Run(ctx, repo, pw, []string{"cat", "config"}, nil, nil, io.Discard)
+	var ee *docker.ExitError
+	if errors.As(err, &ee) && ee.Code == resticRepoMissing {
+		if _, err := r.Restic.Run(ctx, repo, pw, []string{"init"}, nil, nil, io.Discard); err != nil {
+			res.OK, res.Message = false, "Could not start the backup store in this bucket: "+resticMessage(err)
+			return res
+		}
+	} else if err != nil {
+		res.OK, res.Message = false, resticMessage(err)
+		return res
+	}
+	var out bytes.Buffer
+	if _, err := r.Restic.Run(ctx, repo, pw, []string{"stats", "--mode", "raw-data", "--json"}, nil, nil, &out); err != nil {
+		res.OK, res.Message = false, "Could not measure the storage: "+resticMessage(err)
+		return res
+	}
+	var st struct {
+		TotalSize int64 `json:"total_size"`
+	}
+	_ = json.Unmarshal(out.Bytes(), &st)
+	res.Backup.RepoBytes = st.TotalSize
+	return res
+}
+
+// hostOf is the restic host a job's snapshots carry: the service's ID, so
+// retention groups each service's parts apart.
+func hostOf(b *proto.BackupJob) string {
+	for _, t := range b.Tags {
+		if id, ok := strings.CutPrefix(t, "service:"); ok {
+			return id
+		}
+	}
+	if b.Database != nil {
+		return b.Database.ServiceID
+	}
+	return "stackstead"
+}
+
+func tagArgs(tags []string, extra ...string) []string {
+	var out []string
+	for _, t := range append(append([]string{}, tags...), extra...) {
+		out = append(out, "--tag", t)
+	}
+	return out
+}
+
+// summary reads restic's --json backup output: the new snapshot and what it
+// added.
+func summary(out []byte) (id string, added int64) {
+	sc := bufio.NewScanner(bytes.NewReader(out))
+	sc.Buffer(make([]byte, 64<<10), 1<<20)
+	for sc.Scan() {
+		var m struct {
+			Type      string `json:"message_type"`
+			Snapshot  string `json:"snapshot_id"`
+			DataAdded int64  `json:"data_added"`
+		}
+		if json.Unmarshal(sc.Bytes(), &m) == nil && m.Type == "summary" {
+			id, added = m.Snapshot, m.DataAdded
+		}
+	}
+	return id, added
+}
+
+// backupParts backs up each part the job names, then applies retention.
+func (r *Reconciler) backupParts(ctx context.Context, res proto.JobResult, b *proto.BackupJob, pw []byte, say func(string)) proto.JobResult {
+	res.Backup.SnapshotIDs = map[string]string{}
+	host := hostOf(b)
+	for _, part := range b.Parts {
+		base := append([]string{"backup", "--json", "--host", host}, tagArgs(b.Tags, "part:"+part)...)
+		var out bytes.Buffer
+		var err error
+		switch part {
+		case "volumes":
+			if len(b.Volumes) == 0 {
+				continue
+			}
+			say("Copying the volumes…")
+			var mounts []docker.Mount
+			for _, v := range b.Volumes {
+				mounts = append(mounts, docker.Mount{Volume: v, Target: "/data/" + v, ReadOnly: true})
+			}
+			_, err = r.Restic.Run(ctx, b.Repo, pw, append(base, "/data"), mounts, nil, &out)
+		case "database":
+			say("Dumping the database…")
+			err = r.backupDatabase(ctx, b, pw, base, &out)
+		case "settings":
+			say("Saving the settings…")
+			_, err = r.Restic.Run(ctx, b.Repo, pw, append(base, "--stdin", "--stdin-filename", "settings.json"), nil, bytes.NewReader(b.Settings), &out)
+		default:
+			res.OK, res.Message = false, fmt.Sprintf("A backup has no part called %q.", part)
+			return res
+		}
+		if err != nil {
+			res.OK, res.Message = false, fmt.Sprintf("The %s backup failed: %s", part, resticMessage(err))
+			return res
+		}
+		id, added := summary(out.Bytes())
+		if id == "" {
+			res.OK, res.Message = false, fmt.Sprintf("The %s backup ended without saying which restore point it made.", part)
+			return res
+		}
+		res.Backup.SnapshotIDs[part] = id
+		res.Backup.Bytes += added
+		if part == "volumes" {
+			res.Backup.SQLite = r.holdsSQLite(ctx, b.Repo, pw, id)
+		}
+	}
+	if b.Keep != nil {
+		say("Removing restore points past their keep date…")
+		if err := r.forget(ctx, b, pw); err != nil {
+			// The backup itself is safe; retention runs again next time.
+			res.Detail = "Retention did not run: " + resticMessage(err)
+		}
+	}
+	return res
+}
+
+// backupDatabase streams the database's dump from its own container into
+// restic. A dump that fails part way makes the backup fail: restic only
+// saves a snapshot once its input ends whole.
+func (r *Reconciler) backupDatabase(ctx context.Context, b *proto.BackupJob, pw []byte, base []string, out io.Writer) error {
+	if b.Database == nil {
+		return errors.New("the job did not name the database")
+	}
+	ex, ok := r.Driver.(ContainerExec)
+	if !ok {
+		return errors.New("this helper cannot reach into containers")
+	}
+	name, err := r.runningContainer(ctx, b.Database.ServiceID)
+	if err != nil {
+		return errors.New("the database is not running, so it can't be dumped")
+	}
+	var cmd []string
+	file := "database.dump"
+	switch b.Database.Engine {
+	case "postgres":
+		cmd = []string{"pg_dump", "-U", "app", "-d", "app", "--format=custom"}
+	case "redis":
+		// The password stays inside the container: read from its own config.
+		cmd = []string{"sh", "-c", `REDISCLI_AUTH="$(sed -n 's/^requirepass //p' /usr/local/etc/redis/stackstead.conf)" redis-cli --rdb -`}
+		file = "database.rdb"
+	default:
+		return fmt.Errorf("backing up %s databases is not supported yet", b.Database.Engine)
+	}
+	pr, pwr := io.Pipe()
+	go func() {
+		stderr, err := ex.ExecIn(ctx, name, cmd, nil, pwr)
+		if err != nil {
+			if s := strings.TrimSpace(stderr); s != "" {
+				err = fmt.Errorf("%s (%w)", s, err)
+			}
+			_ = pwr.CloseWithError(err)
+			return
+		}
+		_ = pwr.Close()
+	}()
+	_, err = r.Restic.Run(ctx, b.Repo, pw, append(base, "--stdin", "--stdin-filename", file), nil, pr, out)
+	_ = pr.CloseWithError(io.ErrClosedPipe) // a dump still writing stops
+	return err
+}
+
+// sqliteWriter notices a file name that looks like a SQLite database in
+// restic's ls --json output, without keeping the listing.
+type sqliteWriter struct {
+	buf   []byte
+	found bool
+}
+
+func (w *sqliteWriter) Write(p []byte) (int, error) {
+	w.buf = append(w.buf, p...)
+	for {
+		i := bytes.IndexByte(w.buf, '\n')
+		if i < 0 {
+			break
+		}
+		var n struct {
+			Type string `json:"struct_type"`
+			Name string `json:"name"`
+		}
+		if json.Unmarshal(w.buf[:i], &n) == nil && n.Type == "node" {
+			l := strings.ToLower(n.Name)
+			if strings.HasSuffix(l, ".db") || strings.HasSuffix(l, ".sqlite") || strings.HasSuffix(l, ".sqlite3") {
+				w.found = true
+			}
+		}
+		w.buf = w.buf[i+1:]
+	}
+	return len(p), nil
+}
+
+// holdsSQLite reports whether a volumes snapshot holds a SQLite-looking file.
+func (r *Reconciler) holdsSQLite(ctx context.Context, repo proto.Repo, pw []byte, snapshot string) bool {
+	w := &sqliteWriter{}
+	if _, err := r.Restic.Run(ctx, repo, pw, []string{"ls", "--json", snapshot}, nil, nil, w); err != nil {
+		return false
+	}
+	return w.found
+}
+
+// forget applies retention to the job's service (or the platform), keeping
+// points kept for good and undo points; prune frees space when asked.
+func (r *Reconciler) forget(ctx context.Context, b *proto.BackupJob, pw []byte) error {
+	args := []string{"forget"}
+	for _, t := range b.Tags {
+		if strings.HasPrefix(t, "service:") || t == "platform" {
+			args = append(args, "--tag", t)
+		}
+	}
+	if k := b.Keep; k != nil {
+		for _, kv := range []struct {
+			flag string
+			n    int
+		}{{"--keep-hourly", k.Hourly}, {"--keep-daily", k.Daily}, {"--keep-weekly", k.Weekly}, {"--keep-monthly", k.Monthly}} {
+			if kv.n > 0 {
+				args = append(args, kv.flag, strconv.Itoa(kv.n))
+			}
+		}
+	}
+	args = append(args, "--keep-tag", "keep", "--keep-tag", "undo")
+	if b.Prune {
+		args = append(args, "--prune")
+	}
+	_, err := r.Restic.Run(ctx, b.Repo, pw, args, nil, nil, io.Discard)
+	return err
+}
+
+// restoreJob restores a snapshot (Task 10 fills this in).
+func (r *Reconciler) restoreJob(_ context.Context, res proto.JobResult, _ *proto.BackupJob, _ []byte, _ func(string)) proto.JobResult {
+	res.OK, res.Message = false, "Restoring is not supported by this helper yet."
+	return res
+}

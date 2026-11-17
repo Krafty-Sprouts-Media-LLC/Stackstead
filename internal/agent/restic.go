@@ -1,0 +1,87 @@
+package agent
+
+// restic, the backup engine (docs/superpowers/specs/2026-11-17-phase-4-backups-design.md,
+// section 4): the official image, pinned by version and digest, run as a
+// short-lived container with CPU and memory caps. The repository's password
+// and the storage's keys reach it only as files copied into the container
+// (docker.OneShot.Files), never in its environment or command line.
+
+import (
+	"context"
+	"fmt"
+	"io"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// ResticImage is the restic release backups use, pinned by digest
+// (renovate.json keeps it current, a week after each release).
+const ResticImage = "restic/restic:0.19.1@sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510"
+
+// Limits of a restic container: one core, 512 MB, low disk priority, so
+// backups never slow the apps down.
+const (
+	resticCPU    = 1e9
+	resticMemory = 512 << 20
+	resticBlkio  = 100
+)
+
+// resticCache is the volume restic keeps its cache in, shared by every job
+// on the server; it holds only encrypted repository data.
+const resticCache = "stackstead-restic-cache"
+
+// Where the secret files sit inside the container.
+const (
+	resticPasswordFile = "/run/stackstead/password"
+	resticCredsFile    = "/run/stackstead/credentials"
+)
+
+// ResticDriver is what restic needs from Docker (docker.Driver).
+type ResticDriver interface {
+	RunOnce(ctx context.Context, o docker.OneShot, stdin io.Reader, stdout io.Writer) (string, error)
+	HasImage(ctx context.Context, ref string) bool
+	Pull(ctx context.Context, image string, auth *proto.RegistryAuth) error
+}
+
+// volumeRemover is a ResticDriver that can also remove volumes.
+type volumeRemover interface {
+	RemoveVolume(ctx context.Context, name string) error
+}
+
+// Restic runs restic commands.
+type Restic struct {
+	Driver ResticDriver
+}
+
+// Run runs restic with args against repo, with mounts, stdin (or none) and
+// stdout, and gives the last of what it wrote to stderr. The image is pulled
+// the first time.
+func (r *Restic) Run(ctx context.Context, repo proto.Repo, password []byte, args []string, mounts []docker.Mount, stdin io.Reader, stdout io.Writer) (string, error) {
+	if !r.Driver.HasImage(ctx, ResticImage) {
+		if err := r.Driver.Pull(ctx, ResticImage, nil); err != nil {
+			return "", fmt.Errorf("could not download restic (%s): %w", ResticImage, err)
+		}
+	}
+	env := []string{
+		"RESTIC_REPOSITORY=" + repo.URL,
+		"RESTIC_PASSWORD_FILE=" + resticPasswordFile,
+		"AWS_SHARED_CREDENTIALS_FILE=" + resticCredsFile,
+		"RESTIC_CACHE_DIR=/cache",
+	}
+	if repo.Region != "" {
+		env = append(env, "AWS_DEFAULT_REGION="+repo.Region)
+	}
+	creds := fmt.Sprintf("[default]\naws_access_key_id = %s\naws_secret_access_key = %s\n", repo.AccessKeyID, repo.SecretKey)
+	o := docker.OneShot{
+		Image:       ResticImage,
+		Cmd:         args,
+		Env:         env,
+		Files:       map[string][]byte{resticPasswordFile: password, resticCredsFile: []byte(creds)},
+		Mounts:      append([]docker.Mount{{Volume: resticCache, Target: "/cache"}}, mounts...),
+		NanoCPUs:    resticCPU,
+		Memory:      resticMemory,
+		BlkioWeight: resticBlkio,
+	}
+	return r.Driver.RunOnce(ctx, o, stdin, stdout)
+}

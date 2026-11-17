@@ -140,6 +140,7 @@ func apps(ctx context.Context, state string, logger *log.Logger) (*agent.Reconci
 		// Builds wait for the control server's limits; until they arrive the
 		// builder refuses, and it starts its container when they do.
 		rec.Builder = &agent.Builder{Driver: d, Logf: logger.Printf, OldDocker: agent.OldDocker(version)}
+		rec.Restic = &agent.Restic{Driver: d}
 	}
 	if err != nil {
 		logger.Printf("Could not load what this server should run: %v", err)
