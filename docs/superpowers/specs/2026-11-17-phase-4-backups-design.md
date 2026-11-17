@@ -1,6 +1,6 @@
 # Phase 4 design: Backups
 
-Status: draft for the owner's approval (2026-11-17). This builds on the platform design (`2026-11-05-stackstead-platform-design.md`, "the spec"; section 5.8 is backups) and the Phase 3 design (`2026-11-09-phase-3-build-from-git-design.md`). Where this document is different, it says so, and this document wins. The screens are drawn in `redesign/v3/` (backups.html, backup-runs.html, backup-policies.html, backup-storage.html, backup-key.html, backup-states.html, service-backups.html, project-backups.html). Anything drawn there that this document does not build is parked in an issue (section 14).
+Status: approved by the owner (2026-11-17). This builds on the platform design (`2026-11-05-stackstead-platform-design.md`, "the spec"; section 5.8 is backups) and the Phase 3 design (`2026-11-09-phase-3-build-from-git-design.md`). Where this document is different, it says so, and this document wins. The screens are drawn in `redesign/v3/` (backups.html, backup-runs.html, backup-policies.html, backup-storage.html, backup-key.html, backup-states.html, service-backups.html, project-backups.html). Anything drawn there that this document does not build is parked in an issue (section 14).
 
 Decisions are marked **owner** (the owner chose it) or **my call** (the owner can overturn it while reading).
 
