@@ -34,6 +34,7 @@ func (s *server) mountBackups(h func(string, http.HandlerFunc)) {
 	h("GET /api/v1/workspaces/{ws}/backups/coverage", ws(s.backupCoverage))
 	h("GET /api/v1/workspaces/{ws}/backups/runs", ws(s.backupRuns))
 	h("POST /api/v1/workspaces/{ws}/backups/runs/{id}/keep", act("backup.keep", 200, map[string]string{"id": "runId"}))
+	h("POST /api/v1/workspaces/{ws}/backups/key/show", act("backup.key.show", 200, nil))
 }
 
 func (s *server) backupCoverage(w http.ResponseWriter, r *http.Request) {

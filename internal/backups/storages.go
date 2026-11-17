@@ -158,6 +158,7 @@ func (in *storageInput) check() error {
 func RegisterActions(reg *actions.Registry, d *Deps) {
 	registerPolicyActions(reg)
 	registerRunActions(reg, d)
+	registerKitActions(reg, d)
 	reg.Register(actions.Definition{
 		Name: "backup.storage.save", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
