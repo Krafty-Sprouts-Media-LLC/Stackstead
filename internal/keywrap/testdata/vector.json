@@ -1,0 +1,12 @@
+{
+  "jwk": {
+    "crv": "P-256",
+    "d": "zdYHxeHxSU3YzNdb8HiYt2dj1FNA1HZzoHgyhEV-c7E",
+    "kty": "EC",
+    "x": "ulGO0MpW9z-gjHmvU7jnZaOyz44ciPkKX_5ThyjNu18",
+    "y": "BJlsfMihU3XJ4QRoeUHKc_zYzTa1VZE8fKjubNwc5JQ"
+  },
+  "public": "BLpRjtDKVvc_oIx5r1O452Wjss-OHIj5Cl_-U4cozbtfBJlsfMihU3XJ4QRoeUHKc_zYzTa1VZE8fKjubNwc5JQ",
+  "wrapped": "BLRJ06jJKnUrEqwuAu0W9CyWjfHhu37Ui0LtpLaG4qqMA3MUWtWUtPynTGB3xVAKKTuua6X5JPpqeVUzcwW30kAaRspmC3MpFfng3c77LYHkiqFl2y_yjLYHmiCoTLIc1ZCBgpoT9ln4tlE528pfLPf7uw5iO7oCihUT9xk",
+  "secret": "WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo"
+}
