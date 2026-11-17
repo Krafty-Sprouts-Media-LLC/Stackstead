@@ -122,6 +122,7 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 		{"pruning storages", s.prune},
 		{"looking for late backups", s.late},
 		{"removing old test copies", s.d.cleanCopies},
+		{"removing data replaced over 7 days ago", s.d.removeReplaced},
 	} {
 		if err := step.fn(ctx, now); err != nil {
 			return fmt.Errorf("%s: %w", step.name, err)

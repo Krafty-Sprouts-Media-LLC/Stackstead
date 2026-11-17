@@ -1,0 +1,557 @@
+package backups
+
+// Applying a restore (design, section 8, step 4), undoing it, and replacing
+// a service directly.
+//
+// Apply, in this order, so a step that fails leaves nothing half changed:
+//  1. an undo point of every part being restored (nothing changes if it fails);
+//  2. the restored settings are read, when chosen;
+//  3. the copies stop: a copy and its live service must never run on the
+//     same data volume at once;
+//  4. each live service, and any other service sharing a replaced volume,
+//     switches to the restored volumes through a normal deploy (Docker
+//     volumes can't be renamed, so the switch is which volume a setting
+//     names);
+//  5. then the restored settings are put back as changes waiting to deploy,
+//     for people to review.
+//
+// The replaced volumes stay 7 days for Undo, then are removed.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// replacedKeep is how long replaced volumes stay for Undo.
+const replacedKeep = 7 * 24 * time.Hour
+
+// RestoreUndone is a restore whose apply was undone.
+const RestoreUndone = "undone"
+
+// switching are the members whose live service moves to restored volumes:
+// an app whose files were restored, and every database.
+func (x Restore) switching() []member {
+	var out []member
+	for _, m := range x.detail.Members {
+		if m.Kind == "database" || m.Points[PartVolumes] != "" {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// renames maps each replaced Docker volume to its restored one.
+func (x Restore) renames() map[string]string {
+	out := map[string]string{}
+	for _, m := range x.switching() {
+		for from, to := range m.Volumes {
+			out[from] = to
+		}
+	}
+	return out
+}
+
+// renameVolumes renames a service's settings volumes whose Docker volume is
+// replaced; changed is false when none is.
+func renameVolumes(raw []byte, env uuid.UUID, renames map[string]string) (out []byte, changed bool, err error) {
+	var st map[string]any
+	if err := json.Unmarshal(raw, &st); err != nil {
+		return nil, false, err
+	}
+	vols, _ := st["volumes"].([]any)
+	for _, v := range vols {
+		m, ok := v.(map[string]any)
+		if !ok {
+			continue
+		}
+		name, _ := m["name"].(string)
+		if to, ok := renames[deploys.VolumeName(env, name)]; ok {
+			// The setting names the volume without the environment's prefix.
+			m["name"] = strings.TrimPrefix(to, deploys.VolumeName(env, ""))
+			changed = true
+		}
+	}
+	if !changed {
+		return raw, false, nil
+	}
+	out, err = json.Marshal(st)
+	return out, true, err
+}
+
+// planned is one live service an apply changes.
+type planned struct {
+	id       uuid.UUID
+	name     string
+	env      uuid.UUID
+	old, new []byte
+}
+
+// plan lists the live services an apply switches: the restore's own, then
+// any other service sharing a replaced volume.
+func plan(ctx context.Context, q db.Querier, x Restore) ([]planned, error) {
+	renames := x.renames()
+	if len(renames) == 0 {
+		return nil, nil
+	}
+	rows, err := q.Query(ctx, `select s.id, s.name, s.environment_id, s.settings from services s
+		where s.workspace_id = $1 and s.restore_of is null
+		and s.environment_id = (select environment_id from services where id = $2)
+		order by s.created_at, s.id`, x.WorkspaceID, x.ServiceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	members := map[uuid.UUID]bool{}
+	for _, m := range x.switching() {
+		members[m.Live] = true
+	}
+	var own, others []planned
+	for rows.Next() {
+		var p planned
+		if err := rows.Scan(&p.id, &p.name, &p.env, &p.old); err != nil {
+			return nil, err
+		}
+		nw, changed, err := renameVolumes(p.old, p.env, renames)
+		if err != nil || !changed {
+			continue
+		}
+		p.new = nw
+		if members[p.id] {
+			own = append(own, p)
+		} else {
+			others = append(others, p)
+		}
+	}
+	return append(own, others...), rows.Err()
+}
+
+// alsoAffected names the services, besides the restore's own, that use a
+// volume an apply replaces.
+func alsoAffected(ctx context.Context, q db.Querier, x Restore) ([]string, error) {
+	out := []string{}
+	if x.State != RestoreReady && x.State != RestoreChecking && x.State != RestorePreparing {
+		return out, nil
+	}
+	ps, err := plan(ctx, q, x)
+	if err != nil {
+		return out, err
+	}
+	members := map[uuid.UUID]bool{}
+	for _, m := range x.detail.Members {
+		members[m.Live] = true
+	}
+	for _, p := range ps {
+		if !members[p.id] {
+			out = append(out, p.name)
+		}
+	}
+	return out, nil
+}
+
+// waiting refuses an apply while a service it deploys has other changes
+// waiting to deploy: they would go live with the restore.
+func (d *Deps) waiting(ctx context.Context, q db.Querier, x Restore, ps []planned) error {
+	if len(ps) == 0 {
+		return nil
+	}
+	pending, err := deploys.Pending(ctx, q, d.Box, x.WorkspaceID, ps[0].env)
+	if err != nil {
+		return err
+	}
+	for _, p := range ps {
+		for _, c := range pending {
+			if c.ServiceID != nil && *c.ServiceID == p.id {
+				return actions.Invalid(p.name + " has changes waiting to deploy. Deploy or discard them first, so they do not go live with the restore.")
+			}
+		}
+	}
+	return nil
+}
+
+func (d *Deps) saveDetail(ctx context.Context, q db.Querier, id uuid.UUID, detail restoreDetail) error {
+	raw, err := json.Marshal(detail)
+	if err != nil {
+		return err
+	}
+	_, err = q.Exec(ctx, `update restores set detail = $2, updated_at = $3 where id = $1`, id, raw, d.now())
+	return err
+}
+
+// undoPoints backs up every part a restore replaces, as undo points.
+func (d *Deps) undoPoints(ctx context.Context, x Restore) ([]uuid.UUID, error) {
+	s := &Scheduler{d: d}
+	var ids []uuid.UUID
+	for _, m := range x.detail.Members {
+		for _, part := range m.Parts {
+			r := Run{WorkspaceID: x.WorkspaceID, ServiceID: m.Live, StorageID: x.StorageID, ServerID: x.detail.Server, Part: part,
+				Trigger: "undo", Status: RunRunning, QueuedAt: d.now()}
+			if _, err := QueueRun(ctx, d.Pool, &r); err != nil {
+				return ids, err
+			}
+			ids = append(ids, r.ID)
+			j, _, err := s.job(ctx, r)
+			if err == nil {
+				j.Backup.Keep = nil // undo points are not part of retention
+				j.Backup.Tags = append(j.Backup.Tags, "undo")
+				res, rerr := d.Jobs.RunJob(ctx, r.ServerID, j, nil)
+				switch {
+				case rerr != nil:
+					err = rerr
+				case !res.OK || res.Backup == nil || !snapshotName.MatchString(res.Backup.SnapshotIDs[part]):
+					err = errors.New(res.Message)
+				default:
+					if ferr := FinishRunAt(ctx, d.Pool, r.ID, RunSucceeded, "", res.Backup.SnapshotIDs[part], res.Backup.Bytes, d.now()); ferr != nil {
+						return ids, ferr
+					}
+					continue
+				}
+			}
+			_ = FinishRunAt(ctx, d.Pool, r.ID, RunFailed, sentence(err), "", 0, d.now())
+			return ids, fmt.Errorf("the %s of %s: %s", part, m.Name, sentence(err))
+		}
+	}
+	return ids, nil
+}
+
+// waitGone waits for a server to stop running the copies.
+func (d *Deps) waitGone(ctx context.Context, server uuid.UUID, copies []uuid.UUID) bool {
+	deadline := time.Now().Add(startWait)
+	for {
+		running := false
+		if d.Actual != nil {
+			if a, ok := d.Actual(server); ok {
+				for _, s := range a.Services {
+					for _, c := range copies {
+						if s.ID == c.String() && len(s.Containers) > 0 {
+							running = true
+						}
+					}
+				}
+			}
+		}
+		if !running {
+			return true
+		}
+		if !time.Now().Before(deadline) || ctx.Err() != nil {
+			return false
+		}
+		time.Sleep(2 * time.Second)
+	}
+}
+
+// apply swaps a ready restore in. It runs in the background.
+func (d *Deps) apply(ctx context.Context, id uuid.UUID, actor actions.Actor) {
+	x, err := scanRestore(d.Pool.QueryRow(ctx, `select `+restoreCols+` from restores where id = $1`, id))
+	if err != nil {
+		d.logf("backups: restore %s: %v", id, err)
+		return
+	}
+	back := func(msg string) { d.setState(ctx, id, RestoreReady, msg) }
+
+	// 1. Undo points.
+	undo, err := d.undoPoints(ctx, x)
+	x.detail.UndoRuns = undo
+	if err != nil {
+		back("Could not make the undo point, so nothing live changed: " + err.Error())
+		return
+	}
+	// 2. The restored settings, read before anything changes.
+	var restored json.RawMessage
+	main := x.detail.Members[0]
+	if snap := main.Points[PartSettings]; snap != "" {
+		res, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: snap, Parts: []string{PartSettings}})
+		if err != nil {
+			back("Could not read the restored settings, so nothing live changed: " + sentence(err))
+			return
+		}
+		var part struct {
+			Settings json.RawMessage `json:"settings"`
+		}
+		if json.Unmarshal(res.Backup.Settings, &part) == nil {
+			restored = part.Settings
+		}
+	}
+	ps, err := plan(ctx, d.Pool, x)
+	if err != nil {
+		back(sentence(err))
+		return
+	}
+	// 3. The copies stop first.
+	var copies []uuid.UUID
+	for _, m := range x.detail.Members {
+		copies = append(copies, m.Copy)
+	}
+	if _, err := d.Pool.Exec(ctx, `delete from services where id = any($1) and restore_of is not null`, copies); err != nil {
+		back(sentence(err))
+		return
+	}
+	if d.Push != nil {
+		if err := d.Push(ctx, x.detail.Server); err != nil {
+			d.setState(ctx, id, RestoreFailed, "Could not tell the server to stop the copies: "+sentence(err))
+			return
+		}
+	}
+	if !d.waitGone(ctx, x.detail.Server, copies) {
+		d.setState(ctx, id, RestoreFailed, "The copies did not stop, so the live services were left as they were. Discard this restore and try again.")
+		return
+	}
+	// 4. The live services switch volumes through a deploy.
+	x.detail.Previous = map[string][]byte{}
+	var ids []uuid.UUID
+	for _, p := range ps {
+		x.detail.Previous[p.id.String()] = p.old
+		if _, err := d.Pool.Exec(ctx, `update services set settings = $2 where id = $1`, p.id, p.new); err != nil {
+			d.setState(ctx, id, RestoreFailed, sentence(err))
+			return
+		}
+		ids = append(ids, p.id)
+	}
+	for from := range x.renames() {
+		x.detail.Replaced = append(x.detail.Replaced, from)
+	}
+	slices.Sort(x.detail.Replaced)
+	if err := d.saveDetail(ctx, d.Pool, id, x.detail); err != nil {
+		d.logf("backups: restore %s: %v", id, err)
+	}
+	if len(ids) > 0 && d.Deploy != nil {
+		if err := d.Deploy(ctx, x.WorkspaceID, actor, ids); err != nil {
+			d.setState(ctx, id, RestoreFailed, "The deploy that switches to the restored data did not finish: "+sentence(err)+" Undo puts the services back.")
+			return
+		}
+	}
+	// 5. Restored settings come back as changes waiting to deploy.
+	if restored != nil {
+		var env uuid.UUID
+		err := d.Pool.QueryRow(ctx, `select environment_id from services where id = $1`, main.Live).Scan(&env)
+		var renamed []byte
+		if err == nil {
+			renamed, _, err = renameVolumes(restored, env, x.renames())
+		}
+		if err == nil {
+			_, err = d.Pool.Exec(ctx, `update services set settings = $2 where id = $1`, main.Live, renamed)
+		}
+		if err != nil {
+			d.logf("backups: restore %s: could not put the settings back: %v", id, err)
+		}
+	}
+	d.setState(ctx, id, RestoreApplied, "")
+	_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &x.WorkspaceID, ActorKind: string(actor.Kind), ActorID: actorID(actor),
+		ActorLabel: actor.Label, Action: "backup.restore.apply", TargetKind: "service", TargetID: x.ServiceID.String(),
+		Summary: fmt.Sprintf("Restored %s from %s. The data it replaced is kept 7 days for Undo.", strings.Join(memberNames(x), " and "),
+			x.PointAt.UTC().Format("2 Jan 15:04 UTC"))})
+}
+
+func memberNames(x Restore) []string {
+	var out []string
+	for _, m := range x.detail.Members {
+		out = append(out, m.Name)
+	}
+	return out
+}
+
+func actorID(a actions.Actor) *uuid.UUID {
+	if a.UserID == uuid.Nil {
+		return nil
+	}
+	id := a.UserID
+	return &id
+}
+
+// undo puts the replaced volumes back.
+func (d *Deps) undo(ctx context.Context, id uuid.UUID, actor actions.Actor) {
+	x, err := scanRestore(d.Pool.QueryRow(ctx, `select `+restoreCols+` from restores where id = $1`, id))
+	if err != nil {
+		return
+	}
+	var ids []uuid.UUID
+	for sid, old := range x.detail.Previous {
+		u := uuid.MustParse(sid)
+		if _, err := d.Pool.Exec(ctx, `update services set settings = $2 where id = $1`, u, old); err != nil {
+			d.setState(ctx, id, x.State, sentence(err))
+			return
+		}
+		ids = append(ids, u)
+	}
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+	if len(ids) > 0 && d.Deploy != nil {
+		if err := d.Deploy(ctx, x.WorkspaceID, actor, ids); err != nil {
+			d.setState(ctx, id, x.State, "The deploy that puts the old data back did not finish: "+sentence(err))
+			return
+		}
+	}
+	// The restored volumes are the ones left over now.
+	var restored []string
+	for _, to := range x.renames() {
+		restored = append(restored, to)
+	}
+	slices.Sort(restored)
+	x.detail.Replaced, x.detail.Previous = restored, nil
+	_ = d.saveDetail(ctx, d.Pool, id, x.detail)
+	d.setState(ctx, id, RestoreUndone, "")
+	_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &x.WorkspaceID, ActorKind: string(actor.Kind), ActorID: actorID(actor),
+		ActorLabel: actor.Label, Action: "backup.undo", TargetKind: "service", TargetID: x.ServiceID.String(),
+		Summary: "Undid the restore of " + strings.Join(memberNames(x), " and ") + ": the data from before it is back"})
+}
+
+// removeReplaced removes volumes replaced (or put back) over 7 days ago.
+func (d *Deps) removeReplaced(ctx context.Context, now time.Time) error {
+	rows, err := d.Pool.Query(ctx, `select `+restoreCols+` from restores where state in ('applied', 'undone', 'failed')
+		and updated_at < $1 and jsonb_array_length(coalesce(detail->'replaced', '[]')) > 0`, now.Add(-replacedKeep))
+	if err != nil {
+		return err
+	}
+	var list []Restore
+	for rows.Next() {
+		x, err := scanRestore(rows)
+		if err != nil {
+			rows.Close()
+			return err
+		}
+		list = append(list, x)
+	}
+	rows.Close()
+	for _, x := range list {
+		vols := x.detail.Replaced
+		x.detail.Replaced = nil
+		x.detail.Previous = nil // Undo is no longer possible
+		if _, err := d.Pool.Exec(ctx, `update restores set detail = $2 where id = $1`, x.ID, mustJSON(x.detail)); err != nil {
+			return err
+		}
+		ws, server := x.WorkspaceID, x.detail.Server
+		d.goRestore(func(ctx context.Context) { d.removeVolumes(ctx, ws, server, vols) })
+	}
+	return nil
+}
+
+func mustJSON(v any) []byte {
+	b, _ := json.Marshal(v)
+	return b
+}
+
+func registerApplyActions(reg *actions.Registry, d *Deps) {
+	reg.Register(actions.Definition{
+		Name: "backup.restore.apply", Risk: actions.RiskHigh, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				ID uuid.UUID `json:"id"`
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			x, err := GetRestore(ctx, tx, c.WorkspaceID, in.ID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			name, _, err := serviceOf(ctx, tx, c, x.ServiceID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if x.State != RestoreReady {
+				return actions.Result{}, actions.Invalid("This restore can't be applied now: it is " + x.State + ".")
+			}
+			ps, err := plan(ctx, tx, x)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if err := d.waiting(ctx, tx, x, ps); err != nil {
+				return actions.Result{}, err
+			}
+			if _, err := tx.Exec(ctx, `update restores set state = 'applying', error = '', updated_at = $2 where id = $1`, x.ID, d.now()); err != nil {
+				return actions.Result{}, err
+			}
+			actor := c.Actor
+			return actions.Result{Output: map[string]any{"ok": true},
+				Activity:    activity.Entry{Summary: "Started applying the restore of " + name, TargetKind: "service", TargetID: x.ServiceID.String()},
+				AfterCommit: func() { d.goRestore(func(ctx context.Context) { d.apply(ctx, x.ID, actor) }) }}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "backup.undo", Risk: actions.RiskHigh, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				ID uuid.UUID `json:"id"`
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			x, err := GetRestore(ctx, tx, c.WorkspaceID, in.ID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			name, _, err := serviceOf(ctx, tx, c, x.ServiceID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if (x.State != RestoreApplied && x.State != RestoreFailed) || len(x.detail.Previous) == 0 {
+				return actions.Result{}, actions.Invalid("This restore can't be undone: the data from before it is gone, or it was never applied.")
+			}
+			actor := c.Actor
+			return actions.Result{Output: map[string]any{"ok": true},
+				Activity:    activity.Entry{Summary: "Started undoing the restore of " + name, TargetKind: "service", TargetID: x.ServiceID.String()},
+				AfterCommit: func() { d.goRestore(func(ctx context.Context) { d.undo(ctx, x.ID, actor) }) }}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "backup.restore.replace", Risk: actions.RiskHigh, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				restoreInput
+				ConfirmName string `json:"confirmName"`
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			name, _, err := serviceOf(ctx, tx, c, in.ServiceID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if strings.TrimSpace(in.ConfirmName) != name {
+				return actions.Result{}, actions.Invalid("Type the service's name, " + name + ", to replace its live data.")
+			}
+			id, _, err := d.startRestore(ctx, tx, c, in.restoreInput)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			actor := c.Actor
+			return actions.Result{Output: map[string]any{"id": id},
+				Activity: activity.Entry{Summary: fmt.Sprintf("Started replacing %s with its backup from %s", name, in.At.UTC().Format("2 Jan 15:04 UTC")),
+					TargetKind: "service", TargetID: in.ServiceID.String()},
+				AfterCommit: func() {
+					d.goRestore(func(ctx context.Context) {
+						d.prepare(ctx, id)
+						x, err := GetRestore(ctx, d.Pool, c.WorkspaceID, id)
+						if err != nil || x.State != RestoreReady {
+							return
+						}
+						ps, err := plan(ctx, d.Pool, x)
+						if err == nil {
+							err = d.waiting(ctx, d.Pool, x, ps)
+						}
+						if err != nil {
+							d.setState(ctx, id, RestoreReady, sentence(err))
+							return
+						}
+						d.setState(ctx, id, RestoreApplying, "")
+						d.apply(ctx, id, actor)
+					})
+				}}, nil
+		},
+	})
+}

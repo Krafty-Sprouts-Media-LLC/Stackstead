@@ -38,7 +38,8 @@ const (
 	TriggerRegistry  Trigger = "registry"
 	TriggerRollback  Trigger = "rollback"
 	TriggerPromote   Trigger = "promote"
-	TriggerGit       Trigger = "git" // a push to GitHub, or Re-run on GitHub
+	TriggerGit       Trigger = "git"     // a push to GitHub, or Re-run on GitHub
+	TriggerRestore   Trigger = "restore" // a restore switching to restored data
 )
 
 // Status is where a deployment is.

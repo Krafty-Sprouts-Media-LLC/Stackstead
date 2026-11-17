@@ -266,7 +266,29 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	go notifyDeps.Run(runCtx)
 	backupDeps := &backups.Deps{Pool: pool, Box: box, Jobs: engine, Online: hub.Connected, Now: time.Now, Logf: logf,
 		Notify: &notify.Backups{D: notifyDeps}, Actual: engine.Actual,
-		Push: func(ctx context.Context, server uuid.UUID) error { return engine.PushDesired(ctx, server, nil) }}
+		Push: func(ctx context.Context, server uuid.UUID) error { return engine.PushDesired(ctx, server, nil) },
+		Deploy: func(ctx context.Context, ws uuid.UUID, actor actions.Actor, ids []uuid.UUID) error {
+			// A restore's volume switch, deployed like any change; it waits
+			// for the deploy to end, because what follows depends on it.
+			dep, err := engine.Deploy(ctx, deploys.Request{WorkspaceID: ws, ServiceIDs: ids, IncludeStaged: true,
+				Trigger: deploys.TriggerRestore, Actor: actor})
+			if err != nil {
+				return err
+			}
+			for deadline := time.Now().Add(30 * time.Minute); time.Now().Before(deadline); time.Sleep(2 * time.Second) {
+				var status, reason string
+				if err := pool.QueryRow(ctx, `select status, coalesce(reason, '') from deployments where id = $1`, dep).Scan(&status, &reason); err != nil {
+					return err
+				}
+				switch status {
+				case "succeeded":
+					return nil
+				case "failed", "cancelled":
+					return fmt.Errorf("the deploy %s: %s", status, reason)
+				}
+			}
+			return fmt.Errorf("the deploy did not finish within 30 minutes")
+		}}
 	go backups.NewScheduler(backupDeps).Run(runCtx)
 	mux := api.NewRouter(api.Deps{
 		Pool: pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,

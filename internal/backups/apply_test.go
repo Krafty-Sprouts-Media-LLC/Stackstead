@@ -1,0 +1,266 @@
+// Tests for applying a restore: an undo point first (nothing live changes
+// if it fails), the copies stop before the live services switch volumes by
+// a deploy, services sharing a volume are named and switched too, restored
+// settings come back as changes waiting for review, the old volumes go after
+// 7 days, and undo puts them back. Replacing directly needs the typed name.
+package backups_test
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// applyWorld is a restore world whose services are live, with a fake deploy
+// that records what each deploy saw.
+type applyWorld struct {
+	*restoreWorld
+	dmu      sync.Mutex
+	deployed [][]uuid.UUID
+	seen     []string // the notes app's settings at each deploy
+	order    []string // "push" and "deploy", in order
+}
+
+func newApplyWorld(t *testing.T) *applyWorld {
+	t.Helper()
+	r := newRestoreWorld(t)
+	a := &applyWorld{restoreWorld: r}
+	ctx := context.Background()
+	if _, err := r.pool.Exec(ctx, `update services set settings = settings || '{"volumes":[{"name":"pgdata","path":"/var/lib/postgresql/data"}]}' where id = $1`, r.db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.pool.Exec(ctx, `update services set live_settings = settings, live_image = image, live_tag = tag where restore_of is null`); err != nil {
+		t.Fatal(err)
+	}
+	push := r.d.Push
+	r.d.Push = func(ctx context.Context, server uuid.UUID) error {
+		a.dmu.Lock()
+		a.order = append(a.order, "push")
+		a.dmu.Unlock()
+		return push(ctx, server)
+	}
+	r.d.Deploy = func(ctx context.Context, ws uuid.UUID, _ actions.Actor, ids []uuid.UUID) error {
+		var st string
+		_ = r.pool.QueryRow(ctx, `select settings::text from services where id = $1`, r.notes).Scan(&st)
+		_, _ = r.pool.Exec(ctx, `update services set live_settings = settings where id = any($1)`, ids)
+		a.dmu.Lock()
+		defer a.dmu.Unlock()
+		a.deployed = append(a.deployed, ids)
+		a.seen = append(a.seen, st)
+		a.order = append(a.order, "deploy")
+		return nil
+	}
+	return a
+}
+
+func (a *applyWorld) settings(t *testing.T, id uuid.UUID) string {
+	t.Helper()
+	var s string
+	if err := a.pool.QueryRow(context.Background(), `select settings::text from services where id = $1`, id).Scan(&s); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// ready starts a restore and returns its id.
+func (a *applyWorld) ready(t *testing.T, parts []string) uuid.UUID {
+	t.Helper()
+	out := a.start(t, map[string]any{"parts": parts})
+	id := out["id"].(uuid.UUID)
+	if s := a.restore(t, id).State; s != "ready" {
+		t.Fatalf("restore state = %s", s)
+	}
+	return id
+}
+
+func (a *applyWorld) apply(t *testing.T, id uuid.UUID) backups.Restore {
+	t.Helper()
+	if _, err := a.exec(t, admin, "backup.restore.apply", map[string]any{"id": id}); err != nil {
+		t.Fatal(err)
+	}
+	a.d.WaitRestores()
+	return a.restore(t, id)
+}
+
+func TestApplyTakesUndoFirst(t *testing.T) {
+	a := newApplyWorld(t)
+	id := a.ready(t, []string{"volumes"})
+	before := a.settings(t, a.notes)
+	answer := a.f.answer
+	a.f.answer = func(s uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackup {
+			return proto.JobResult{ID: j.ID, Message: "Access Denied."}, true
+		}
+		return answer(s, j)
+	}
+	got := a.apply(t, id)
+	if got.State != "ready" || !strings.Contains(got.Error, "undo point") {
+		t.Fatalf("restore = %+v", got)
+	}
+	if a.settings(t, a.notes) != before || len(a.deployed) != 0 {
+		t.Fatal("something live changed without an undo point")
+	}
+}
+
+func TestApplySwitchesVolumesByDeploy(t *testing.T) {
+	a := newApplyWorld(t)
+	id := a.ready(t, []string{"volumes"})
+	a.order = nil
+	got := a.apply(t, id)
+	if got.State != "applied" {
+		t.Fatalf("restore = %+v", got)
+	}
+	suffix := strings.TrimPrefix(strings.Split(got.Address, ".")[0], "notes-restore-")
+	if !strings.Contains(a.settings(t, a.notes), `"data-r`+suffix+`"`) || !strings.Contains(a.settings(t, a.db), `"pgdata-r`+suffix+`"`) {
+		t.Fatalf("settings: notes %s, db %s", a.settings(t, a.notes), a.settings(t, a.db))
+	}
+	if len(a.deployed) != 1 || len(a.deployed[0]) != 2 {
+		t.Fatalf("deploys = %v", a.deployed)
+	}
+	if len(a.order) < 2 || a.order[0] != "push" || a.order[len(a.order)-1] != "deploy" {
+		t.Fatalf("order = %v (the copies must stop before the live services switch)", a.order)
+	}
+	var copies int
+	_ = a.pool.QueryRow(context.Background(), `select count(*) from services where restore_of is not null`).Scan(&copies)
+	var undo int
+	_ = a.pool.QueryRow(context.Background(), `select count(*) from backup_runs where trigger = 'undo' and status = 'succeeded'`).Scan(&undo)
+	if copies != 0 || undo != 2 {
+		t.Fatalf("copies %d, undo points %d", copies, undo)
+	}
+}
+
+func TestApplySharedVolumeListsAllServices(t *testing.T) {
+	a := newApplyWorld(t)
+	s, err := a.exec(t, owner, "service.create", map[string]any{"environmentId": a.env, "kind": "app", "name": "worker",
+		"image": "ghcr.io/org/worker", "tag": "v1", "settings": map[string]any{"volumes": []map[string]any{{"name": "data", "path": "/data"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker := s["id"].(uuid.UUID)
+	_, _ = a.pool.Exec(context.Background(), `update services set live_settings = settings, live_image = image, live_tag = tag where id = $1`, worker)
+	id := a.ready(t, []string{"volumes"})
+	if got := a.restore(t, id).AlsoAffected; len(got) != 1 || got[0] != "worker" {
+		t.Fatalf("also affected = %v", got)
+	}
+	a.apply(t, id)
+	if !strings.Contains(a.settings(t, worker), `"data-r`) {
+		t.Fatalf("the worker still uses the old volume: %s", a.settings(t, worker))
+	}
+	if len(a.deployed) != 1 || len(a.deployed[0]) != 3 {
+		t.Fatalf("deploys = %v", a.deployed)
+	}
+}
+
+func TestSettingsComeBackStaged(t *testing.T) {
+	a := newApplyWorld(t)
+	answer := a.f.answer
+	a.f.answer = func(s uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackupRestore && j.Backup.Into == nil {
+			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{
+				Settings: []byte(`{"service":{"name":"notes"},"settings":{"port":4000,"volumes":[{"name":"data","path":"/data"}]},"running":null}`)}}, true
+		}
+		return answer(s, j)
+	}
+	id := a.ready(t, []string{"volumes", "settings"})
+	a.apply(t, id)
+	if len(a.seen) != 1 || strings.Contains(a.seen[0], "4000") {
+		t.Fatalf("the restored settings went live with the deploy: %v", a.seen)
+	}
+	var st map[string]any
+	_ = json.Unmarshal([]byte(a.settings(t, a.notes)), &st)
+	vols := st["volumes"].([]any)
+	if st["port"] != float64(4000) || !strings.HasPrefix(vols[0].(map[string]any)["name"].(string), "data-r") {
+		t.Fatalf("settings after apply = %v", st)
+	}
+}
+
+func TestApplyRefusedWithChangesWaiting(t *testing.T) {
+	a := newApplyWorld(t)
+	id := a.ready(t, []string{"volumes"})
+	if _, err := a.pool.Exec(context.Background(), `update services set settings = settings || '{"port":5000}' where id = $1`, a.notes); err != nil {
+		t.Fatal(err)
+	}
+	_, err := a.exec(t, admin, "backup.restore.apply", map[string]any{"id": id})
+	if err == nil || !strings.Contains(err.Error(), "waiting to deploy") {
+		t.Fatalf("apply = %v", err)
+	}
+}
+
+func TestApplyNeedsAdmin(t *testing.T) {
+	a := newApplyWorld(t)
+	id := a.ready(t, []string{"volumes"})
+	if _, err := a.exec(t, developer, "backup.restore.apply", map[string]any{"id": id}); err == nil {
+		t.Fatal("a developer applied a restore")
+	}
+}
+
+func TestReplacedVolumesRemovedAfter7Days(t *testing.T) {
+	a := newApplyWorld(t)
+	id := a.ready(t, []string{"volumes"})
+	a.apply(t, id)
+	count := func() int {
+		n := 0
+		for _, j := range a.f.sent {
+			if j.Kind == proto.JobVolumeRemove {
+				for _, v := range j.Backup.Volumes {
+					if !strings.Contains(v, "-r") {
+						n++
+					}
+				}
+			}
+		}
+		return n
+	}
+	a.tick(t, a.now.Add(6*24*time.Hour))
+	if n := count(); n != 0 {
+		t.Fatalf("old volumes removed after 6 days: %d", n)
+	}
+	a.tick(t, a.now.Add(2*24*time.Hour))
+	a.d.WaitRestores()
+	if n := count(); n != 2 {
+		t.Fatalf("old volumes removed after 8 days = %d, want 2", n)
+	}
+}
+
+func TestUndoPutsVolumesBack(t *testing.T) {
+	a := newApplyWorld(t)
+	before := a.settings(t, a.notes)
+	id := a.ready(t, []string{"volumes"})
+	a.apply(t, id)
+	if _, err := a.exec(t, admin, "backup.undo", map[string]any{"id": id}); err != nil {
+		t.Fatal(err)
+	}
+	a.d.WaitRestores()
+	if got := a.settings(t, a.notes); got != before {
+		t.Fatalf("after undo = %s, want %s", got, before)
+	}
+	if s := a.restore(t, id).State; s != "undone" {
+		t.Fatalf("state = %s", s)
+	}
+}
+
+func TestReplaceNeedsTypedName(t *testing.T) {
+	a := newApplyWorld(t)
+	in := map[string]any{"serviceId": a.notes, "storageId": a.st, "at": a.now, "parts": []string{"volumes"}, "confirmName": "note"}
+	if _, err := a.exec(t, admin, "backup.restore.replace", in); err == nil || !strings.Contains(err.Error(), "name") {
+		t.Fatalf("replace with the wrong name = %v", err)
+	}
+	in["confirmName"] = "notes"
+	out, err := a.exec(t, admin, "backup.restore.replace", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.d.WaitRestores()
+	if s := a.restore(t, out["id"].(uuid.UUID)).State; s != "applied" {
+		t.Fatalf("state = %s", s)
+	}
+}

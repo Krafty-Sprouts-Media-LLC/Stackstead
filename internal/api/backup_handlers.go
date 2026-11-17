@@ -38,6 +38,9 @@ func (s *server) mountBackups(h func(string, http.HandlerFunc)) {
 	h("POST /api/v1/workspaces/{ws}/backups/restores", act("backup.restore.start", 200, nil))
 	h("GET /api/v1/workspaces/{ws}/backups/restores/{id}", ws(s.getRestore))
 	h("POST /api/v1/workspaces/{ws}/backups/restores/{id}/discard", act("backup.restore.discard", 200, map[string]string{"id": "id"}))
+	h("POST /api/v1/workspaces/{ws}/backups/restores/{id}/apply", act("backup.restore.apply", 200, map[string]string{"id": "id"}))
+	h("POST /api/v1/workspaces/{ws}/backups/restores/{id}/undo", act("backup.undo", 200, map[string]string{"id": "id"}))
+	h("POST /api/v1/workspaces/{ws}/backups/replace", act("backup.restore.replace", 200, nil))
 }
 
 func (s *server) backupCoverage(w http.ResponseWriter, r *http.Request) {

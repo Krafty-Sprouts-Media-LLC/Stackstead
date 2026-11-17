@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -56,6 +57,9 @@ type Deps struct {
 	Push func(ctx context.Context, server uuid.UUID) error
 	// Actual is what a server last said it runs (deploys.Engine.Actual).
 	Actual func(server uuid.UUID) (proto.Actual, bool)
+	// Deploy deploys services with their changes waiting (a restore's volume
+	// switch) and returns once the deploy has finished.
+	Deploy func(ctx context.Context, ws uuid.UUID, actor actions.Actor, services []uuid.UUID) error
 
 	restoring sync.WaitGroup // restore work running in the background
 

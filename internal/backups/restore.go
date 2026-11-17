@@ -217,79 +217,11 @@ func registerRestoreActions(reg *actions.Registry, d *Deps) {
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
 			}
-			name, kind, err := serviceOf(ctx, tx, c, in.ServiceID)
+			id, password, err := d.startRestore(ctx, tx, c, in)
 			if err != nil {
 				return actions.Result{}, err
 			}
-			if _, err := GetStorage(ctx, tx, c.WorkspaceID, in.StorageID); err != nil {
-				return actions.Result{}, err
-			}
-			can := partsOfKind(kind)
-			for _, p := range in.Parts {
-				if !slices.Contains(can, p) {
-					return actions.Result{}, actions.Invalid(fmt.Sprintf("%s has no %s to restore.", name, p))
-				}
-			}
-			if len(in.Parts) == 0 {
-				return actions.Result{}, actions.Invalid("Choose what to restore.")
-			}
-			suffix := randomWord(6, "abcdefghijklmnopqrstuvwxyz")
-			main, err := d.newMember(ctx, tx, c, in.ServiceID, in.Parts, in, suffix)
-			if err != nil {
-				return actions.Result{}, err
-			}
-			members := []member{main}
-			if kind == "app" {
-				linked, err := linkedDatabases(ctx, tx, in.ServiceID)
-				if err != nil {
-					return actions.Result{}, err
-				}
-				chosen := linked
-				if in.WithDatabases != nil {
-					chosen = nil
-					for _, id := range *in.WithDatabases {
-						if !slices.Contains(linked, id) {
-							return actions.Result{}, actions.Invalid("Only databases linked to " + name + " can be restored with it.")
-						}
-						chosen = append(chosen, id)
-					}
-				}
-				for _, dbID := range chosen {
-					m, err := d.newMember(ctx, tx, c, dbID, []string{PartDatabase}, in, suffix)
-					if err != nil {
-						return actions.Result{}, err
-					}
-					members = append(members, m)
-				}
-			}
-			var server uuid.UUID
-			if err := tx.QueryRow(ctx, `select e.server_id from services s join environments e on e.id = s.environment_id where s.id = $1`, in.ServiceID).Scan(&server); err != nil {
-				return actions.Result{}, err
-			}
-			// The copies: hidden services that start as the live ones are.
-			copies := map[string]string{}
-			for _, m := range members {
-				if _, err := tx.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings, restore_of)
-					select $1, workspace_id, environment_id, kind, $2, image, tag, settings, id from services where id = $3`,
-					m.Copy, m.Name+"-restore-"+suffix, m.Live); err != nil {
-					return actions.Result{}, err
-				}
-				copies[m.Live.String()] = m.Copy.String()
-			}
-			password := randomWord(20, passwordChars)
-			hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-			if err != nil {
-				return actions.Result{}, err
-			}
-			id := uuid.Must(uuid.NewV7())
-			detail, _ := json.Marshal(restoreDetail{Suffix: suffix, Server: server, Members: members})
-			copiesJSON, _ := json.Marshal(copies)
-			if _, err := tx.Exec(ctx, `insert into restores (id, workspace_id, service_id, storage_id, point_at, parts, state, copies, detail,
-					username, password_hash, created_at, updated_at)
-				values ($1, $2, $3, $4, $5, $6, 'preparing', $7, $8, $9, $10, $11, $11)`,
-				id, c.WorkspaceID, in.ServiceID, in.StorageID, in.At, in.Parts, copiesJSON, detail, restoreUser, string(hash), d.now()); err != nil {
-				return actions.Result{}, err
-			}
+			name, _, _ := serviceOf(ctx, tx, c, in.ServiceID)
 			return actions.Result{
 				Output: map[string]any{"id": id, "username": restoreUser, "password": password},
 				Activity: activity.Entry{Summary: fmt.Sprintf("Started restoring %s from %s into a test copy", name, in.At.UTC().Format("2 Jan 15:04 UTC")),
@@ -587,8 +519,81 @@ func (d *Deps) cleanCopies(ctx context.Context, now time.Time) error {
 	return nil
 }
 
-// alsoAffected names the services, other than the restore's copies' live
-// ones, that use a volume an apply would replace (Task 12 fills it in).
-func alsoAffected(ctx context.Context, q db.Querier, x Restore) ([]string, error) {
-	return []string{}, nil
+// startRestore checks a restore, makes its copies (hidden services) and
+// records it as preparing. The caller starts the preparing.
+func (d *Deps) startRestore(ctx context.Context, tx pgx.Tx, c actions.Call, in restoreInput) (uuid.UUID, string, error) {
+	name, kind, err := serviceOf(ctx, tx, c, in.ServiceID)
+	if err != nil {
+		return uuid.Nil, "", err
+	}
+	if _, err := GetStorage(ctx, tx, c.WorkspaceID, in.StorageID); err != nil {
+		return uuid.Nil, "", err
+	}
+	can := partsOfKind(kind)
+	for _, p := range in.Parts {
+		if !slices.Contains(can, p) {
+			return uuid.Nil, "", actions.Invalid(fmt.Sprintf("%s has no %s to restore.", name, p))
+		}
+	}
+	if len(in.Parts) == 0 {
+		return uuid.Nil, "", actions.Invalid("Choose what to restore.")
+	}
+	suffix := randomWord(6, "abcdefghijklmnopqrstuvwxyz")
+	main, err := d.newMember(ctx, tx, c, in.ServiceID, in.Parts, in, suffix)
+	if err != nil {
+		return uuid.Nil, "", err
+	}
+	members := []member{main}
+	if kind == "app" {
+		linked, err := linkedDatabases(ctx, tx, in.ServiceID)
+		if err != nil {
+			return uuid.Nil, "", err
+		}
+		chosen := linked
+		if in.WithDatabases != nil {
+			chosen = nil
+			for _, id := range *in.WithDatabases {
+				if !slices.Contains(linked, id) {
+					return uuid.Nil, "", actions.Invalid("Only databases linked to " + name + " can be restored with it.")
+				}
+				chosen = append(chosen, id)
+			}
+		}
+		for _, dbID := range chosen {
+			m, err := d.newMember(ctx, tx, c, dbID, []string{PartDatabase}, in, suffix)
+			if err != nil {
+				return uuid.Nil, "", err
+			}
+			members = append(members, m)
+		}
+	}
+	var server uuid.UUID
+	if err := tx.QueryRow(ctx, `select e.server_id from services s join environments e on e.id = s.environment_id where s.id = $1`, in.ServiceID).Scan(&server); err != nil {
+		return uuid.Nil, "", err
+	}
+	// The copies: hidden services that start as the live ones are.
+	copies := map[string]string{}
+	for _, m := range members {
+		if _, err := tx.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings, restore_of)
+				select $1, workspace_id, environment_id, kind, $2, image, tag, settings, id from services where id = $3`,
+			m.Copy, m.Name+"-restore-"+suffix, m.Live); err != nil {
+			return uuid.Nil, "", err
+		}
+		copies[m.Live.String()] = m.Copy.String()
+	}
+	password := randomWord(20, passwordChars)
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return uuid.Nil, "", err
+	}
+	id := uuid.Must(uuid.NewV7())
+	detail, _ := json.Marshal(restoreDetail{Suffix: suffix, Server: server, Members: members})
+	copiesJSON, _ := json.Marshal(copies)
+	if _, err := tx.Exec(ctx, `insert into restores (id, workspace_id, service_id, storage_id, point_at, parts, state, copies, detail,
+				username, password_hash, created_at, updated_at)
+			values ($1, $2, $3, $4, $5, $6, 'preparing', $7, $8, $9, $10, $11, $11)`,
+		id, c.WorkspaceID, in.ServiceID, in.StorageID, in.At, in.Parts, copiesJSON, detail, restoreUser, string(hash), d.now()); err != nil {
+		return uuid.Nil, "", err
+	}
+	return id, password, nil
 }
