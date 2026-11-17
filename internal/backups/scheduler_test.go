@@ -380,7 +380,8 @@ func TestKeepTagsAndRetentionKeepsTag(t *testing.T) {
 		t.Fatal(err)
 	}
 	last := x.f.sent[len(x.f.sent)-1]
-	if last.Kind != proto.JobBackupTag || last.Backup.SnapshotID != run.SnapshotID || strings.Join(last.Backup.TagAdd, ",") != "keep" {
+	// Found by its run tag: restic gives a tagged point a new name (C1).
+	if last.Kind != proto.JobBackupTag || strings.Join(last.Backup.Tags, ",") != "run:"+run.ID.String() || strings.Join(last.Backup.TagAdd, ",") != "keep" {
 		t.Fatalf("tag job = %+v", last)
 	}
 	if r := x.runs(t, x.app)[0]; !r.Kept {
