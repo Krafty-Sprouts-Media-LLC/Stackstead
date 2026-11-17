@@ -154,6 +154,12 @@ func Routes(ctx context.Context, q db.Querier, serverID uuid.UUID, svcs []proto.
 			// A password on any of the service's domains protects its
 			// temporary address too, or the site would be open there (#103).
 			temp := proto.Route{Hosts: []string{t}, Upstreams: up, ForceHTTPS: true}
+			// A restore's test copy is behind the password the restore showed once.
+			var user, hash string
+			if q.QueryRow(ctx, `select r.username, r.password_hash from restores r join services c on c.id = $1
+				where c.restore_of is not null and r.copies ->> c.restore_of::text = c.id::text and r.password_hash <> ''`, s.ID).Scan(&user, &hash) == nil {
+				temp.BasicAuth = &proto.BasicAuth{Username: user, PasswordHash: hash}
+			}
 			for _, d := range own {
 				if d.BasicAuth != "" {
 					temp.BasicAuth = &proto.BasicAuth{Username: d.BasicAuth, PasswordHash: d.authHash}

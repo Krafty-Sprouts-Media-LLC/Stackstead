@@ -265,7 +265,8 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	notifyDeps := &notify.Deps{Pool: pool, Box: box, Senders: notify.DefaultSenders(), Now: time.Now, Logf: logf, URL: address.PublicURL}
 	go notifyDeps.Run(runCtx)
 	backupDeps := &backups.Deps{Pool: pool, Box: box, Jobs: engine, Online: hub.Connected, Now: time.Now, Logf: logf,
-		Notify: &notify.Backups{D: notifyDeps}}
+		Notify: &notify.Backups{D: notifyDeps}, Actual: engine.Actual,
+		Push: func(ctx context.Context, server uuid.UUID) error { return engine.PushDesired(ctx, server, nil) }}
 	go backups.NewScheduler(backupDeps).Run(runCtx)
 	mux := api.NewRouter(api.Deps{
 		Pool: pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,

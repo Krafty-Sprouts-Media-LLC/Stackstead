@@ -1,0 +1,594 @@
+package backups
+
+// Restore (design, section 8) as a state machine kept in the database:
+// preparing (restore jobs, then the copies start), checking, ready; then
+// applied or discarded (Task 12 applies), or failed. A restore makes test
+// copies: hidden services (restore_of) on a network of their own, where an
+// app's copy reaches its databases' copies by the addresses it already
+// knows, never the live ones. A copy is not deployed, so no release step or
+// schedule runs. Its address has a password shown once. A copy nobody
+// applies or discards goes after 24 hours.
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/big"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"golang.org/x/crypto/bcrypt"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// Restore states.
+const (
+	RestorePreparing = "preparing"
+	RestoreChecking  = "checking"
+	RestoreReady     = "ready"
+	RestoreApplying  = "applying"
+	RestoreApplied   = "applied"
+	RestoreDiscarded = "discarded"
+	RestoreFailed    = "failed"
+)
+
+const (
+	copyTTL       = 24 * time.Hour
+	startWait     = 3 * time.Minute
+	pointWindow   = 15 * time.Minute // a set's other parts were backed up within this of the point
+	restoreUser   = "restore"
+	passwordChars = "abcdefghijkmnpqrstuvwxyz23456789"
+)
+
+// Check is one thing a restore checked.
+type Check struct {
+	Name   string `json:"name"`
+	OK     bool   `json:"ok"`
+	Detail string `json:"detail"`
+}
+
+// member is one service a restore copies.
+type member struct {
+	Live    uuid.UUID         `json:"live"`
+	Copy    uuid.UUID         `json:"copy"`
+	Name    string            `json:"name"`
+	Kind    string            `json:"kind"`
+	Engine  string            `json:"engine,omitempty"`
+	Parts   []string          `json:"parts"`
+	Points  map[string]string `json:"points"`  // part -> snapshot
+	Volumes map[string]string `json:"volumes"` // live volume -> the copy's new one
+}
+
+type restoreDetail struct {
+	Suffix  string    `json:"suffix"`
+	Server  uuid.UUID `json:"server"`
+	Members []member  `json:"members"`
+	// UndoRuns and Replaced are what an apply leaves for undo (Task 12).
+	UndoRuns []uuid.UUID       `json:"undoRuns,omitempty"`
+	Replaced []string          `json:"replaced,omitempty"`
+	Previous map[string][]byte `json:"previous,omitempty"`
+}
+
+// Restore is one restore as people see it. The password is never here.
+type Restore struct {
+	ID           uuid.UUID         `json:"id"`
+	WorkspaceID  uuid.UUID         `json:"-"`
+	ServiceID    uuid.UUID         `json:"serviceId"`
+	StorageID    uuid.UUID         `json:"storageId"`
+	PointAt      time.Time         `json:"pointAt"`
+	Parts        []string          `json:"parts"`
+	State        string            `json:"state"`
+	Copies       map[string]string `json:"copies"` // live service -> copy
+	Checks       []Check           `json:"checks"`
+	Address      string            `json:"address"`
+	Username     string            `json:"username"`
+	Error        string            `json:"error"`
+	CreatedAt    time.Time         `json:"createdAt"`
+	UpdatedAt    time.Time         `json:"updatedAt"`
+	Members      []string          `json:"members"`      // the services copied, by name
+	AlsoAffected []string          `json:"alsoAffected"` // other services an apply changes (shared volumes)
+	detail       restoreDetail
+}
+
+const restoreCols = `id, workspace_id, service_id, storage_id, point_at, parts, state, copies, checks, detail, address, username, error, created_at, updated_at`
+
+func scanRestore(r pgx.Row) (Restore, error) {
+	var x Restore
+	var copies, checks, detail []byte
+	err := r.Scan(&x.ID, &x.WorkspaceID, &x.ServiceID, &x.StorageID, &x.PointAt, &x.Parts, &x.State, &copies, &checks, &detail,
+		&x.Address, &x.Username, &x.Error, &x.CreatedAt, &x.UpdatedAt)
+	if err != nil {
+		return x, err
+	}
+	_ = json.Unmarshal(copies, &x.Copies)
+	_ = json.Unmarshal(checks, &x.Checks)
+	_ = json.Unmarshal(detail, &x.detail)
+	if x.Checks == nil {
+		x.Checks = []Check{}
+	}
+	for _, m := range x.detail.Members {
+		x.Members = append(x.Members, m.Name)
+	}
+	x.AlsoAffected = []string{}
+	return x, nil
+}
+
+// GetRestore returns one of a workspace's restores.
+func GetRestore(ctx context.Context, q db.Querier, ws, id uuid.UUID) (Restore, error) {
+	x, err := scanRestore(q.QueryRow(ctx, `select `+restoreCols+` from restores where workspace_id = $1 and id = $2`, ws, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Restore{}, ErrNotFound
+	}
+	if err != nil {
+		return x, err
+	}
+	x.AlsoAffected, err = alsoAffected(ctx, q, x)
+	return x, err
+}
+
+func (d *Deps) setState(ctx context.Context, id uuid.UUID, state, errMsg string) {
+	if _, err := d.Pool.Exec(ctx, `update restores set state = $2, error = $3, updated_at = $4 where id = $1`, id, state, errMsg, d.now()); err != nil {
+		d.logf("backups: restore %s: could not record %s: %v", id, state, err)
+	}
+}
+
+func randomWord(n int, alphabet string) string {
+	b := make([]byte, n)
+	for i := range b {
+		k, _ := rand.Int(rand.Reader, big.NewInt(int64(len(alphabet))))
+		b[i] = alphabet[k.Int64()]
+	}
+	return string(b)
+}
+
+// pointFor is the newest successful backup of a service's part in a storage
+// at or just after a point in time.
+func pointFor(ctx context.Context, q db.Querier, service, storage uuid.UUID, part string, at time.Time) (string, error) {
+	var snap string
+	err := q.QueryRow(ctx, `select snapshot_id from backup_runs where service_id = $1 and storage_id = $2 and part = $3
+		and status = 'succeeded' and snapshot_id <> '' and finished_at <= $4 order by finished_at desc limit 1`,
+		service, storage, part, at.Add(pointWindow)).Scan(&snap)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return snap, err
+}
+
+type restoreInput struct {
+	ServiceID     uuid.UUID    `json:"serviceId"`
+	StorageID     uuid.UUID    `json:"storageId"`
+	At            time.Time    `json:"at"`
+	Parts         []string     `json:"parts"`
+	WithDatabases *[]uuid.UUID `json:"withDatabases"`
+}
+
+// newMember builds a member: the live service, its running spec, and where
+// each part comes from.
+func (d *Deps) newMember(ctx context.Context, q db.Querier, c actions.Call, live uuid.UUID, parts []string, in restoreInput, suffix string) (member, error) {
+	name, kind, err := serviceOf(ctx, q, c, live)
+	if err != nil {
+		return member{}, err
+	}
+	m := member{Live: live, Copy: uuid.Must(uuid.NewV7()), Name: name, Kind: kind, Parts: parts, Points: map[string]string{}, Volumes: map[string]string{}}
+	if kind == "database" {
+		_ = q.QueryRow(ctx, `select coalesce(settings->>'engine', '') from services where id = $1`, live).Scan(&m.Engine)
+	}
+	ds, err := deploys.RunningOf(ctx, q, d.Box, live)
+	if err != nil {
+		return member{}, err
+	}
+	if ds == nil {
+		return member{}, actions.Invalid(name + " has not been deployed yet, so there is nothing to make a copy of.")
+	}
+	for _, v := range ds.Volumes {
+		m.Volumes[v.Volume] = v.Volume + "-r" + suffix
+	}
+	for _, part := range parts {
+		snap, err := pointFor(ctx, q, live, in.StorageID, part, in.At)
+		if err != nil {
+			return member{}, err
+		}
+		if snap == "" {
+			return member{}, actions.Invalid(fmt.Sprintf("There is no backup of %s's %s in that storage at that time.", name, part))
+		}
+		m.Points[part] = snap
+	}
+	return m, nil
+}
+
+func registerRestoreActions(reg *actions.Registry, d *Deps) {
+	reg.Register(actions.Definition{
+		Name: "backup.restore.start", Risk: actions.RiskMedium, MinRole: tenancy.RoleDeveloper,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in restoreInput
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			name, kind, err := serviceOf(ctx, tx, c, in.ServiceID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if _, err := GetStorage(ctx, tx, c.WorkspaceID, in.StorageID); err != nil {
+				return actions.Result{}, err
+			}
+			can := partsOfKind(kind)
+			for _, p := range in.Parts {
+				if !slices.Contains(can, p) {
+					return actions.Result{}, actions.Invalid(fmt.Sprintf("%s has no %s to restore.", name, p))
+				}
+			}
+			if len(in.Parts) == 0 {
+				return actions.Result{}, actions.Invalid("Choose what to restore.")
+			}
+			suffix := randomWord(6, "abcdefghijklmnopqrstuvwxyz")
+			main, err := d.newMember(ctx, tx, c, in.ServiceID, in.Parts, in, suffix)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			members := []member{main}
+			if kind == "app" {
+				linked, err := linkedDatabases(ctx, tx, in.ServiceID)
+				if err != nil {
+					return actions.Result{}, err
+				}
+				chosen := linked
+				if in.WithDatabases != nil {
+					chosen = nil
+					for _, id := range *in.WithDatabases {
+						if !slices.Contains(linked, id) {
+							return actions.Result{}, actions.Invalid("Only databases linked to " + name + " can be restored with it.")
+						}
+						chosen = append(chosen, id)
+					}
+				}
+				for _, dbID := range chosen {
+					m, err := d.newMember(ctx, tx, c, dbID, []string{PartDatabase}, in, suffix)
+					if err != nil {
+						return actions.Result{}, err
+					}
+					members = append(members, m)
+				}
+			}
+			var server uuid.UUID
+			if err := tx.QueryRow(ctx, `select e.server_id from services s join environments e on e.id = s.environment_id where s.id = $1`, in.ServiceID).Scan(&server); err != nil {
+				return actions.Result{}, err
+			}
+			// The copies: hidden services that start as the live ones are.
+			copies := map[string]string{}
+			for _, m := range members {
+				if _, err := tx.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings, restore_of)
+					select $1, workspace_id, environment_id, kind, $2, image, tag, settings, id from services where id = $3`,
+					m.Copy, m.Name+"-restore-"+suffix, m.Live); err != nil {
+					return actions.Result{}, err
+				}
+				copies[m.Live.String()] = m.Copy.String()
+			}
+			password := randomWord(20, passwordChars)
+			hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			id := uuid.Must(uuid.NewV7())
+			detail, _ := json.Marshal(restoreDetail{Suffix: suffix, Server: server, Members: members})
+			copiesJSON, _ := json.Marshal(copies)
+			if _, err := tx.Exec(ctx, `insert into restores (id, workspace_id, service_id, storage_id, point_at, parts, state, copies, detail,
+					username, password_hash, created_at, updated_at)
+				values ($1, $2, $3, $4, $5, $6, 'preparing', $7, $8, $9, $10, $11, $11)`,
+				id, c.WorkspaceID, in.ServiceID, in.StorageID, in.At, in.Parts, copiesJSON, detail, restoreUser, string(hash), d.now()); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{
+				Output: map[string]any{"id": id, "username": restoreUser, "password": password},
+				Activity: activity.Entry{Summary: fmt.Sprintf("Started restoring %s from %s into a test copy", name, in.At.UTC().Format("2 Jan 15:04 UTC")),
+					TargetKind: "service", TargetID: in.ServiceID.String()},
+				AfterCommit: func() { d.goRestore(func(ctx context.Context) { d.prepare(ctx, id) }) },
+			}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "backup.restore.discard", Risk: actions.RiskSafe, MinRole: tenancy.RoleDeveloper,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				ID uuid.UUID `json:"id"`
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			x, err := GetRestore(ctx, tx, c.WorkspaceID, in.ID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if _, _, err := serviceOf(ctx, tx, c, x.ServiceID); err != nil {
+				return actions.Result{}, err
+			}
+			if x.State != RestoreReady && x.State != RestoreFailed {
+				return actions.Result{}, actions.Invalid("This restore can't be discarded now: it is " + x.State + ".")
+			}
+			return actions.Result{Output: map[string]any{"ok": true},
+				Activity:    activity.Entry{Summary: "Discarded a test copy", TargetKind: "service", TargetID: x.ServiceID.String()},
+				AfterCommit: func() { d.goRestore(func(ctx context.Context) { d.discard(ctx, x.ID) }) }}, nil
+		},
+	})
+}
+
+// linkedDatabases are the databases linked to an app.
+func linkedDatabases(ctx context.Context, q db.Querier, app uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.Query(ctx, `select l.database_id from database_links l join services s on s.id = l.database_id
+		where l.service_id = $1 order by s.name`, app)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+}
+
+// goRestore runs restore work in the background; WaitRestores waits for it.
+func (d *Deps) goRestore(fn func(context.Context)) {
+	d.restoring.Add(1)
+	go func() {
+		defer d.restoring.Done()
+		fn(context.Background())
+	}()
+}
+
+// WaitRestores waits for restore work started in the background.
+func (d *Deps) WaitRestores() { d.restoring.Wait() }
+
+// restoreJob runs a restore job on the restore's server.
+func (d *Deps) restoreJob(ctx context.Context, x Restore, b *proto.BackupJob) (proto.JobResult, error) {
+	st, err := GetStorage(ctx, d.Pool, x.WorkspaceID, x.StorageID)
+	if err != nil {
+		return proto.JobResult{}, err
+	}
+	secret, err := d.secretOf(st)
+	if err != nil {
+		return proto.JobResult{}, err
+	}
+	wrapped, err := d.WrappedFor(ctx, x.WorkspaceID, x.detail.Server)
+	if err != nil {
+		return proto.JobResult{}, err
+	}
+	b.Repo, b.Wrapped = RepoFor(st, x.WorkspaceID, secret), wrapped
+	res, err := d.Jobs.RunJob(ctx, x.detail.Server, proto.Job{ID: uuid.NewString(), Kind: proto.JobBackupRestore, Timeout: backupTimeout, Backup: b}, nil)
+	if err != nil {
+		return res, fmt.Errorf("could not reach the server: %w", err)
+	}
+	if !res.OK {
+		return res, errors.New(res.Message)
+	}
+	return res, nil
+}
+
+// prepare restores into the copies, starts them and checks them.
+func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
+	x, err := scanRestore(d.Pool.QueryRow(ctx, `select `+restoreCols+` from restores where id = $1`, id))
+	if err != nil {
+		d.logf("backups: restore %s: %v", id, err)
+		return
+	}
+	fail := func(err error) { d.setState(ctx, id, RestoreFailed, sentence(err)) }
+	// Before the copies start: files into new volumes, Redis data in place.
+	for _, m := range x.detail.Members {
+		if snap := m.Points[PartVolumes]; snap != "" && len(m.Volumes) > 0 {
+			if _, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: snap, Into: &proto.RestoreTarget{Volumes: m.Volumes}}); err != nil {
+				fail(fmt.Errorf("restoring the files of %s: %w", m.Name, err))
+				return
+			}
+		}
+		if snap := m.Points[PartDatabase]; snap != "" && m.Engine == "redis" {
+			var data string
+			for _, v := range m.Volumes {
+				data = v
+			}
+			if _, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: snap, Into: &proto.RestoreTarget{
+				Database: &proto.DBRef{ServiceID: m.Copy.String(), Engine: "redis"}, Volumes: map[string]string{"data": data}}}); err != nil {
+				fail(fmt.Errorf("restoring the data of %s: %w", m.Name, err))
+				return
+			}
+		}
+	}
+	// The copies start, as the live services run, on the restore's network.
+	for _, m := range x.detail.Members {
+		live, err := deploys.RunningOf(ctx, d.Pool, d.Box, m.Live)
+		if err != nil || live == nil {
+			fail(fmt.Errorf("%s has no running settings to copy", m.Name))
+			return
+		}
+		ds := deploys.TestCopy(*live, m.Copy.String(), m.Name+"-restore-"+x.detail.Suffix, x.ID, m.Volumes)
+		if err := deploys.SaveRunning(ctx, d.Pool, d.Box, x.WorkspaceID, m.Copy, ds); err != nil {
+			fail(err)
+			return
+		}
+	}
+	if d.Push != nil {
+		if err := d.Push(ctx, x.detail.Server); err != nil {
+			fail(fmt.Errorf("could not tell the server to start the copies: %w", err))
+			return
+		}
+	}
+	d.setState(ctx, id, RestoreChecking, "")
+	var checks []Check
+	for _, m := range x.detail.Members {
+		up := d.waitRunning(ctx, x.detail.Server, m.Copy)
+		if m.Kind == "app" {
+			c := Check{Name: m.Name + " starts and passes its health check", OK: up == ""}
+			c.Detail = up
+			if up == "" {
+				c.Detail = "Running."
+			}
+			checks = append(checks, c)
+			continue
+		}
+		c := Check{Name: m.Name + " restored without errors"}
+		switch {
+		case up != "":
+			c.Detail = up
+		case m.Engine == "postgres" && m.Points[PartDatabase] != "":
+			res, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase],
+				Into: &proto.RestoreTarget{Database: &proto.DBRef{ServiceID: m.Copy.String(), Engine: "postgres"}}})
+			if err != nil {
+				c.Detail = sentence(err)
+			} else {
+				c.OK, c.Detail = true, counts(res.Backup.Tables)
+			}
+		case m.Engine == "redis":
+			res, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase],
+				Into: &proto.RestoreTarget{Database: &proto.DBRef{ServiceID: m.Copy.String(), Engine: "redis"}}})
+			if err != nil {
+				c.Detail = sentence(err)
+			} else {
+				c.OK, c.Detail = true, counts(res.Backup.Tables)
+			}
+		default:
+			c.OK, c.Detail = true, "Running."
+		}
+		checks = append(checks, c)
+	}
+	address := ""
+	if s, err := services.Get(ctx, d.Pool, actions.Actor{Kind: actions.ActorSystem}, x.WorkspaceID, x.detail.Members[0].Copy); err == nil {
+		if t := domains.Temporary(ctx, d.Pool, s); t != "" {
+			address = "https://" + t
+		}
+	}
+	raw, _ := json.Marshal(checks)
+	if _, err := d.Pool.Exec(ctx, `update restores set state = 'ready', checks = $2, address = $3, updated_at = $4 where id = $1 and state = 'checking'`,
+		id, raw, strings.TrimPrefix(address, "https://"), d.now()); err != nil {
+		d.logf("backups: restore %s: %v", id, err)
+	}
+}
+
+// counts is "orders: 3, customers: 12", or "No tables." for none.
+func counts(c []proto.Count) string {
+	if len(c) == 0 {
+		return "No tables."
+	}
+	parts := make([]string, len(c))
+	for i, x := range c {
+		parts[i] = fmt.Sprintf("%s: %d", x.Name, x.N)
+	}
+	return strings.Join(parts, ", ")
+}
+
+// waitRunning waits for a copy to run and not be unhealthy; it is the reason
+// it did not, or "".
+func (d *Deps) waitRunning(ctx context.Context, server, copy uuid.UUID) string {
+	deadline := time.Now().Add(startWait) // real time: copies start in real time
+	last := "It did not start."
+	for {
+		if d.Actual != nil {
+			if a, ok := d.Actual(server); ok {
+				for _, s := range a.Services {
+					if s.ID != copy.String() {
+						continue
+					}
+					for _, c := range s.Containers {
+						switch {
+						case c.State == "running" && c.Health != "unhealthy" && c.Health != "starting":
+							return ""
+						case c.Health == "unhealthy":
+							last = "It runs, but its health check fails."
+						case c.State != "":
+							last = "It is " + c.State + "."
+						}
+					}
+				}
+			}
+		}
+		if !time.Now().Before(deadline) || ctx.Err() != nil {
+			return last + " Waited " + startWait.String() + "."
+		}
+		time.Sleep(2 * time.Second)
+	}
+}
+
+// discard removes a restore's copies, then their volumes.
+func (d *Deps) discard(ctx context.Context, id uuid.UUID) {
+	x, err := scanRestore(d.Pool.QueryRow(ctx, `select `+restoreCols+` from restores where id = $1`, id))
+	if err != nil {
+		return
+	}
+	var ids []uuid.UUID
+	var vols []string
+	for _, m := range x.detail.Members {
+		ids = append(ids, m.Copy)
+		for _, v := range m.Volumes {
+			vols = append(vols, v)
+		}
+	}
+	slices.Sort(vols)
+	if _, err := d.Pool.Exec(ctx, `delete from services where id = any($1) and restore_of is not null`, ids); err != nil {
+		d.logf("backups: restore %s: could not remove its copies: %v", id, err)
+		return
+	}
+	d.setState(ctx, id, RestoreDiscarded, "")
+	if d.Push != nil {
+		_ = d.Push(ctx, x.detail.Server)
+	}
+	d.removeVolumes(ctx, x.WorkspaceID, x.detail.Server, vols)
+}
+
+// removeVolumes removes volumes on a server once nothing uses them, trying
+// a few times while the containers go.
+func (d *Deps) removeVolumes(ctx context.Context, ws, server uuid.UUID, vols []string) {
+	if len(vols) == 0 {
+		return
+	}
+	for try := range 3 {
+		res, err := d.Jobs.RunJob(ctx, server, proto.Job{ID: uuid.NewString(), Kind: proto.JobVolumeRemove, Timeout: time.Minute,
+			Backup: &proto.BackupJob{Volumes: vols}}, nil)
+		if err == nil && res.OK {
+			return
+		}
+		if try < 2 {
+			time.Sleep(10 * time.Second)
+		}
+	}
+	d.logf("backups: could not remove volumes %v on server %s yet", vols, server)
+}
+
+// cleanCopies discards copies left ready or failed for over 24 hours.
+func (d *Deps) cleanCopies(ctx context.Context, now time.Time) error {
+	rows, err := d.Pool.Query(ctx, `select id, workspace_id, service_id from restores where state in ('ready', 'failed') and created_at < $1`, now.Add(-copyTTL))
+	if err != nil {
+		return err
+	}
+	type old struct{ id, ws, svc uuid.UUID }
+	var list []old
+	for rows.Next() {
+		var o old
+		if err := rows.Scan(&o.id, &o.ws, &o.svc); err != nil {
+			rows.Close()
+			return err
+		}
+		list = append(list, o)
+	}
+	rows.Close()
+	for _, o := range list {
+		ws := o.ws
+		_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Backups", Action: "backup.restore.discard",
+			TargetKind: "service", TargetID: o.svc.String(), Summary: "Removed a test copy nobody used for 24 hours"})
+		d.setState(ctx, o.id, RestoreDiscarded, "")
+		id := o.id
+		d.goRestore(func(ctx context.Context) { d.discard(ctx, id) })
+	}
+	return nil
+}
+
+// alsoAffected names the services, other than the restore's copies' live
+// ones, that use a volume an apply would replace (Task 12 fills it in).
+func alsoAffected(ctx context.Context, q db.Querier, x Restore) ([]string, error) {
+	return []string{}, nil
+}

@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -50,6 +51,13 @@ type Deps struct {
 	Logf   func(string, ...any)
 	// Notify hears failures, late backups and full storages; nil drops them.
 	Notify Notifier
+	// Push sends a server its desired state again (deploys.Engine.PushDesired),
+	// so it starts or stops test copies.
+	Push func(ctx context.Context, server uuid.UUID) error
+	// Actual is what a server last said it runs (deploys.Engine.Actual).
+	Actual func(server uuid.UUID) (proto.Actual, bool)
+
+	restoring sync.WaitGroup // restore work running in the background
 
 	kick func() // the scheduler's, once it exists
 }

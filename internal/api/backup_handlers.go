@@ -35,6 +35,9 @@ func (s *server) mountBackups(h func(string, http.HandlerFunc)) {
 	h("GET /api/v1/workspaces/{ws}/backups/runs", ws(s.backupRuns))
 	h("POST /api/v1/workspaces/{ws}/backups/runs/{id}/keep", act("backup.keep", 200, map[string]string{"id": "runId"}))
 	h("POST /api/v1/workspaces/{ws}/backups/key/show", act("backup.key.show", 200, nil))
+	h("POST /api/v1/workspaces/{ws}/backups/restores", act("backup.restore.start", 200, nil))
+	h("GET /api/v1/workspaces/{ws}/backups/restores/{id}", ws(s.getRestore))
+	h("POST /api/v1/workspaces/{ws}/backups/restores/{id}/discard", act("backup.restore.discard", 200, map[string]string{"id": "id"}))
 }
 
 func (s *server) backupCoverage(w http.ResponseWriter, r *http.Request) {
@@ -164,4 +167,21 @@ func keyServers(ctx context.Context, s *server, ws uuid.UUID, holding bool) ([]k
 		out = []keyServer{}
 	}
 	return out, err
+}
+
+func (s *server) getRestore(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	x, err := backups.GetRestore(r.Context(), s.Pool, workspaceFrom(r), id)
+	if err == nil {
+		_, err = backups.CanSeeService(r.Context(), s.Pool, actorFrom(r), workspaceFrom(r), x.ServiceID)
+	}
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, x)
 }

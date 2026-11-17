@@ -143,6 +143,26 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 		if any {
 			d.Networks = append(d.Networks, proto.Network{Name: NetworkName(en.id), Labels: map[string]string{"stackstead.workspace": en.ws.String(), "stackstead.environment": en.id.String()}})
 		}
+		// A restore's test copies, on their own network.
+		copies, err := e.testCopies(ctx, q, en.id)
+		if err != nil {
+			return d, err
+		}
+		nets := map[string]bool{}
+		for _, ds := range copies {
+			d.Services = append(d.Services, ds)
+			labels := map[string]string{"stackstead.workspace": en.ws.String(), "stackstead.environment": en.id.String(), "stackstead.restore": ds.Labels["stackstead.restore"]}
+			if !nets[ds.Network] {
+				nets[ds.Network] = true
+				d.Networks = append(d.Networks, proto.Network{Name: ds.Network, Labels: labels})
+			}
+			for _, m := range ds.Volumes {
+				if !volumes[m.Volume] {
+					volumes[m.Volume] = true
+					d.Volumes = append(d.Volumes, proto.Volume{Name: m.Volume, Labels: labels})
+				}
+			}
+		}
 	}
 	if e.d.Routes != nil {
 		if d.Proxy.Routes, err = e.d.Routes(ctx, q, serverID, d.Services); err != nil {

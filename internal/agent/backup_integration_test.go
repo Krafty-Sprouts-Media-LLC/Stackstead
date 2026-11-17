@@ -189,7 +189,10 @@ func TestRestoreRoundTrip(t *testing.T) {
 	if err := w.d.EnsureVolume(ctx, vol, nil); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = w.d.RemoveVolume(context.Background(), vol); _ = w.d.RemoveVolume(context.Background(), newVol) })
+	t.Cleanup(func() {
+		_ = w.d.RemoveVolume(context.Background(), vol)
+		_ = w.d.RemoveVolume(context.Background(), newVol)
+	})
 	if err := w.d.Pull(ctx, "busybox:1.37", nil); err != nil {
 		t.Fatal(err)
 	}

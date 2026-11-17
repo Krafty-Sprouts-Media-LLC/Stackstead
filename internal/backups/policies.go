@@ -229,3 +229,10 @@ func serviceOf(ctx context.Context, q db.Querier, c actions.Call, id uuid.UUID) 
 	}
 	return name, kind, nil
 }
+
+// CanSeeService refuses (as not found) a service the actor may not see, and
+// gives its name.
+func CanSeeService(ctx context.Context, q db.Querier, a actions.Actor, ws, id uuid.UUID) (string, error) {
+	name, _, err := serviceOf(ctx, q, actions.Call{Actor: a, WorkspaceID: ws}, id)
+	return name, err
+}
