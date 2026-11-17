@@ -9,7 +9,6 @@
 // applies. GET .../tunnel is the tunnel itself (a WebSocket that records
 // "Opened a database tunnel" in Activity), so the page never calls it.
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
 import { CopyIcon, EyeIcon, EyeOffIcon, LinkIcon } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
@@ -24,7 +23,17 @@ import {
 import { ApiError, api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Confirm, useLast } from '@/components/confirm'
-import { A, EmptyState, Facts, Hint, PageHeader, Panel, SimpleTable, Status } from '@/components/kit'
+import {
+	A,
+	EmptyState,
+	Facts,
+	Hint,
+	PageHeader,
+	PageTitle,
+	Panel,
+	SimpleTable,
+	Status,
+} from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -38,9 +47,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { when } from '@/lib/format'
-import { Icon } from '@/lib/icons'
 import { atLeast, type MyWorkspace, useCurrentWorkspace } from '@/workspace'
 import { copy } from '../servers/AddServerDialog'
 import { Choices } from './NewDatabaseDialog'
@@ -82,7 +89,6 @@ type Ctx = {
 /** One database. */
 export function DatabasePage({ id, tab }: { id: string; tab: DatabaseTab }) {
 	const w = useCurrentWorkspace()
-	const navigate = useNavigate()
 	const svc = useQuery(serviceQuery(w.id, id))
 	const projects = useQuery(projectsQuery(w.id))
 	const [password, setPassword] = useState<string | null>(null)
@@ -170,30 +176,17 @@ export function DatabasePage({ id, tab }: { id: string; tab: DatabaseTab }) {
 		revealing: reveal.isPending,
 		revealError: reveal.error?.message,
 	}
-	const setTab = (t: string) =>
-		navigate({
-			to: '/w/$ws/databases/$id',
-			params: { ws: w.id, id },
-			search: t === 'settings' ? { tab: 'settings' } : {},
-		})
-
 	return (
 		<>
-			<PageHeader
-				crumb={
-					<A to="/w/$ws/databases" params={{ ws: w.id }}>
-						Databases
-					</A>
+			<PageTitle
+				kind="database"
+				title={s.name}
+				state={{ tone, label: word }}
+				sentence={
+					s.status === 'new'
+						? 'It starts with the next deploy of its environment. Until then it has no data.'
+						: `${engineLabel(d)}, in ${where ? `${where.project.name} · ${where.environment.name}` : 'its project'}.`
 				}
-				title={<span className="font-mono">{s.name}</span>}
-				status={{
-					tone,
-					word,
-					sentence:
-						s.status === 'new'
-							? 'It starts with the next deploy of its environment. Until then it has no data.'
-							: undefined,
-				}}
 			/>
 			<Facts
 				items={[
@@ -205,28 +198,14 @@ export function DatabasePage({ id, tab }: { id: string; tab: DatabaseTab }) {
 					['Added', when(s.createdAt)],
 				]}
 			/>
-			<Tabs value={tab} onValueChange={setTab} className="mt-5 mb-5">
-				<div className="overflow-x-auto border-b">
-					<TabsList variant="line" className="h-9">
-						<TabsTrigger value="overview" className="text-[13px]">
-							<Icon name="ph-database" className="size-3.5" />
-							Overview
-						</TabsTrigger>
-						<TabsTrigger value="settings" className="text-[13px]">
-							<Icon name="ph-gear" className="size-3.5" />
-							Settings
-						</TabsTrigger>
-					</TabsList>
-				</div>
-			</Tabs>
 			{tab === 'settings' ? (
-				<div className="space-y-5">
+				<div className="mt-5 space-y-5">
 					<VersionPanel c={ctx} />
 					<TunnelAccess c={ctx} />
 					{d.engine === 'redis' && <RedisPanel d={d} />}
 				</div>
 			) : (
-				<div className="space-y-5">
+				<div className="mt-5 space-y-5">
 					<Connection c={ctx} />
 					<LinkedApps c={ctx} />
 					<ConnectFromComputer c={ctx} />

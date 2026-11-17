@@ -251,3 +251,13 @@ describe('database page', () => {
 		expect(await screen.findByText(msg)).toBeInTheDocument()
 	})
 })
+
+describe('a database in the redesign', () => {
+	it('has no tabs, and its version is a panel in Settings', async () => {
+		api('owner', PG)
+		renderAt('/w/w1/databases/d1/settings')
+		expect(await screen.findByRole('heading', { name: 'Version' })).toBeInTheDocument()
+		expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+		expect(screen.getByRole('heading', { level: 1, name: /db/ })).toBeInTheDocument()
+	})
+})
