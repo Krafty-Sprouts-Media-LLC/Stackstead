@@ -1,0 +1,292 @@
+// Package backups keeps each service's database, volumes and settings safe
+// (docs/superpowers/specs/2026-11-17-phase-4-backups-design.md): where backups
+// go (storages), when they run and how many points are kept (policies), what
+// each service backs up (attachments), and every run. The helpers do the work
+// with restic; the control server orchestrates and never holds the key.
+package backups
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+)
+
+// Parts a backup can hold.
+const (
+	PartDatabase = "database"
+	PartVolumes  = "volumes"
+	PartSettings = "settings"
+)
+
+// Run states.
+const (
+	RunQueued    = "queued"
+	RunRunning   = "running"
+	RunSucceeded = "succeeded"
+	RunFailed    = "failed"
+	RunSkipped   = "skipped"
+)
+
+// Storage is an S3-compatible bucket backups go to. WorkspaceID is zero for
+// the installation's own storage. The sealed secret key never leaves as JSON.
+type Storage struct {
+	ID           uuid.UUID  `json:"id"`
+	WorkspaceID  uuid.UUID  `json:"-"`
+	Name         string     `json:"name"`
+	Endpoint     string     `json:"endpoint"`
+	Bucket       string     `json:"bucket"`
+	Region       string     `json:"region"`
+	Prefix       string     `json:"prefix"`
+	AccessKeyID  string     `json:"accessKeyId"`
+	SecretSealed []byte     `json:"-"`
+	LimitBytes   *int64     `json:"limitBytes"`
+	UsedBytes    int64      `json:"usedBytes"`
+	CheckedAt    *time.Time `json:"checkedAt"`
+	CheckError   string     `json:"checkError"`
+}
+
+// Policy says when to back up, how many points to keep, and where.
+type Policy struct {
+	ID          uuid.UUID   `json:"id"`
+	WorkspaceID uuid.UUID   `json:"-"`
+	Name        string      `json:"name"`
+	Every       string      `json:"every"` // "hour" or "day"
+	At          string      `json:"at"`    // "HH:MM" UTC, for "day"
+	KeepHourly  int         `json:"keepHourly"`
+	KeepDaily   int         `json:"keepDaily"`
+	KeepWeekly  int         `json:"keepWeekly"`
+	KeepMonthly int         `json:"keepMonthly"`
+	StorageIDs  []uuid.UUID `json:"storageIds"`
+	IsDefault   bool        `json:"isDefault"`
+}
+
+// Attachment is the policy a service follows and the parts it backs up.
+type Attachment struct {
+	ServiceID uuid.UUID `json:"serviceId"`
+	PolicyID  uuid.UUID `json:"policyId"`
+	Parts     []string  `json:"parts"`
+}
+
+// Run is one backup of one part of one service to one storage. ServiceID and
+// WorkspaceID are zero for the platform's own backup.
+type Run struct {
+	ID          uuid.UUID  `json:"id"`
+	WorkspaceID uuid.UUID  `json:"-"`
+	ServiceID   uuid.UUID  `json:"serviceId"`
+	StorageID   uuid.UUID  `json:"storageId"`
+	ServerID    uuid.UUID  `json:"serverId"`
+	Part        string     `json:"part"`
+	Status      string     `json:"status"`
+	Reason      string     `json:"reason"`
+	SnapshotID  string     `json:"snapshotId"`
+	Bytes       int64      `json:"bytes"`
+	Kept        bool       `json:"kept"`
+	Trigger     string     `json:"trigger"` // schedule, manual or undo
+	SQLite      bool       `json:"sqlite"`
+	QueuedAt    time.Time  `json:"queuedAt"`
+	StartedAt   *time.Time `json:"startedAt"`
+	FinishedAt  *time.Time `json:"finishedAt"`
+}
+
+// RunFilter narrows Runs.
+type RunFilter struct {
+	ServiceID *uuid.UUID
+	Status    string
+	Limit     int
+}
+
+// ErrNotFound is a storage, policy, run or restore that is not in the
+// workspace. The API answers it as "not found".
+var ErrNotFound = projects.ErrNotFound
+
+// nullable is nil for the zero UUID.
+func nullable(id uuid.UUID) *uuid.UUID {
+	if id == uuid.Nil {
+		return nil
+	}
+	return &id
+}
+
+func newID(id *uuid.UUID) {
+	if *id == uuid.Nil {
+		*id = uuid.Must(uuid.NewV7())
+	}
+}
+
+const storageCols = `id, coalesce(workspace_id, '00000000-0000-0000-0000-000000000000'), name, endpoint, bucket, region, prefix,
+	access_key_id, secret_sealed, limit_bytes, used_bytes, checked_at, check_error`
+
+func scanStorage(r pgx.Row) (Storage, error) {
+	var s Storage
+	err := r.Scan(&s.ID, &s.WorkspaceID, &s.Name, &s.Endpoint, &s.Bucket, &s.Region, &s.Prefix, &s.AccessKeyID,
+		&s.SecretSealed, &s.LimitBytes, &s.UsedBytes, &s.CheckedAt, &s.CheckError)
+	return s, err
+}
+
+// Storages lists a workspace's storages by name.
+func Storages(ctx context.Context, q db.Querier, ws uuid.UUID) ([]Storage, error) {
+	rows, err := q.Query(ctx, `select `+storageCols+` from backup_storages where workspace_id = $1 order by lower(name)`, ws)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Storage, error) { return scanStorage(r) })
+}
+
+// GetStorage returns one of a workspace's storages, or ErrNotFound.
+func GetStorage(ctx context.Context, q db.Querier, ws, id uuid.UUID) (Storage, error) {
+	s, err := scanStorage(q.QueryRow(ctx, `select `+storageCols+` from backup_storages
+		where id = $2 and workspace_id is not distinct from $1`, nullable(ws), id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Storage{}, ErrNotFound
+	}
+	return s, err
+}
+
+// SaveStorage inserts or updates a storage, giving it an ID when new.
+func SaveStorage(ctx context.Context, q db.Querier, s *Storage) error {
+	newID(&s.ID)
+	_, err := q.Exec(ctx, `insert into backup_storages (id, workspace_id, name, endpoint, bucket, region, prefix,
+			access_key_id, secret_sealed, limit_bytes, used_bytes, checked_at, check_error)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+		on conflict (id) do update set name = $3, endpoint = $4, bucket = $5, region = $6, prefix = $7,
+			access_key_id = $8, secret_sealed = $9, limit_bytes = $10, used_bytes = $11, checked_at = $12, check_error = $13`,
+		s.ID, nullable(s.WorkspaceID), s.Name, s.Endpoint, s.Bucket, s.Region, s.Prefix, s.AccessKeyID, s.SecretSealed,
+		s.LimitBytes, s.UsedBytes, s.CheckedAt, s.CheckError)
+	return err
+}
+
+const policyCols = `p.id, p.workspace_id, p.name, p.every, p.at, p.keep_hourly, p.keep_daily, p.keep_weekly, p.keep_monthly,
+	p.is_default, coalesce((select array_agg(storage_id order by storage_id) from backup_policy_storages where policy_id = p.id), '{}')`
+
+func scanPolicy(r pgx.Row) (Policy, error) {
+	var p Policy
+	err := r.Scan(&p.ID, &p.WorkspaceID, &p.Name, &p.Every, &p.At, &p.KeepHourly, &p.KeepDaily, &p.KeepWeekly,
+		&p.KeepMonthly, &p.IsDefault, &p.StorageIDs)
+	return p, err
+}
+
+// Policies lists a workspace's policies, the default first.
+func Policies(ctx context.Context, q db.Querier, ws uuid.UUID) ([]Policy, error) {
+	rows, err := q.Query(ctx, `select `+policyCols+` from backup_policies p where p.workspace_id = $1
+		order by p.is_default desc, lower(p.name)`, ws)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Policy, error) { return scanPolicy(r) })
+}
+
+// GetPolicy returns one of a workspace's policies, or ErrNotFound.
+func GetPolicy(ctx context.Context, q db.Querier, ws, id uuid.UUID) (Policy, error) {
+	p, err := scanPolicy(q.QueryRow(ctx, `select `+policyCols+` from backup_policies p where p.workspace_id = $1 and p.id = $2`, ws, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Policy{}, ErrNotFound
+	}
+	return p, err
+}
+
+// SavePolicy inserts or updates a policy and replaces its storages.
+func SavePolicy(ctx context.Context, q db.Querier, p *Policy) error {
+	newID(&p.ID)
+	if _, err := q.Exec(ctx, `insert into backup_policies (id, workspace_id, name, every, at, keep_hourly, keep_daily,
+			keep_weekly, keep_monthly, is_default)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		on conflict (id) do update set name = $3, every = $4, at = $5, keep_hourly = $6, keep_daily = $7,
+			keep_weekly = $8, keep_monthly = $9, is_default = $10`,
+		p.ID, p.WorkspaceID, p.Name, p.Every, p.At, p.KeepHourly, p.KeepDaily, p.KeepWeekly, p.KeepMonthly, p.IsDefault); err != nil {
+		return err
+	}
+	if _, err := q.Exec(ctx, `delete from backup_policy_storages where policy_id = $1`, p.ID); err != nil {
+		return err
+	}
+	for _, s := range p.StorageIDs {
+		if _, err := q.Exec(ctx, `insert into backup_policy_storages (policy_id, storage_id) values ($1, $2)`, p.ID, s); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Attach makes a service follow a policy with the given parts.
+func Attach(ctx context.Context, q db.Querier, a Attachment) error {
+	_, err := q.Exec(ctx, `insert into service_backup (service_id, policy_id, parts) values ($1, $2, $3)
+		on conflict (service_id) do update set policy_id = $2, parts = $3`, a.ServiceID, a.PolicyID, a.Parts)
+	return err
+}
+
+// Detach stops a service's backups.
+func Detach(ctx context.Context, q db.Querier, serviceID uuid.UUID) error {
+	_, err := q.Exec(ctx, `delete from service_backup where service_id = $1`, serviceID)
+	return err
+}
+
+// AttachmentOf returns a service's attachment, or nil when it has none.
+func AttachmentOf(ctx context.Context, q db.Querier, serviceID uuid.UUID) (*Attachment, error) {
+	var a Attachment
+	err := q.QueryRow(ctx, `select service_id, policy_id, parts from service_backup where service_id = $1`, serviceID).
+		Scan(&a.ServiceID, &a.PolicyID, &a.Parts)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
+// QueueRun records a queued run. created is false, and nothing changes, when
+// the same service, storage and part already has a run queued or running.
+func QueueRun(ctx context.Context, q db.Querier, r *Run) (created bool, err error) {
+	newID(&r.ID)
+	if r.Status == "" {
+		r.Status = RunQueued
+	}
+	if r.Trigger == "" {
+		r.Trigger = "schedule"
+	}
+	tag, err := q.Exec(ctx, `insert into backup_runs (id, workspace_id, service_id, storage_id, server_id, part, status, trigger)
+		values ($1, $2, $3, $4, $5, $6, $7, $8) on conflict do nothing`,
+		r.ID, nullable(r.WorkspaceID), nullable(r.ServiceID), r.StorageID, nullable(r.ServerID), r.Part, r.Status, r.Trigger)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+const runCols = `id, coalesce(workspace_id, '00000000-0000-0000-0000-000000000000'), coalesce(service_id, '00000000-0000-0000-0000-000000000000'),
+	storage_id, coalesce(server_id, '00000000-0000-0000-0000-000000000000'), part, status, reason, snapshot_id, bytes, kept,
+	trigger, sqlite, queued_at, started_at, finished_at`
+
+func scanRun(r pgx.Row) (Run, error) {
+	var x Run
+	err := r.Scan(&x.ID, &x.WorkspaceID, &x.ServiceID, &x.StorageID, &x.ServerID, &x.Part, &x.Status, &x.Reason,
+		&x.SnapshotID, &x.Bytes, &x.Kept, &x.Trigger, &x.SQLite, &x.QueuedAt, &x.StartedAt, &x.FinishedAt)
+	return x, err
+}
+
+// Runs lists a workspace's runs, newest first.
+func Runs(ctx context.Context, q db.Querier, ws uuid.UUID, f RunFilter) ([]Run, error) {
+	limit := f.Limit
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	rows, err := q.Query(ctx, `select `+runCols+` from backup_runs where workspace_id = $1
+		and ($2::uuid is null or service_id = $2) and ($3 = '' or status = $3)
+		order by queued_at desc, id desc limit $4`, ws, f.ServiceID, f.Status, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Run, error) { return scanRun(r) })
+}
+
+// FinishRun records how a run ended.
+func FinishRun(ctx context.Context, q db.Querier, id uuid.UUID, status, reason, snapshot string, bytes int64) error {
+	_, err := q.Exec(ctx, `update backup_runs set status = $2, reason = $3, snapshot_id = $4, bytes = $5,
+		finished_at = now(), started_at = coalesce(started_at, now()) where id = $1`, id, status, reason, snapshot, bytes)
+	return err
+}

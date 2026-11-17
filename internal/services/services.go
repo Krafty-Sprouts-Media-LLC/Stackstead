@@ -106,11 +106,12 @@ func Get(ctx context.Context, q db.Querier, a actions.Actor, wsID, id uuid.UUID)
 	return s, nil
 }
 
-// InEnvironment returns an environment's services, by name. The caller has
-// already checked the environment.
+// InEnvironment returns an environment's services, by name, leaving out test
+// copies made by a restore (restore_of set). The caller has already checked
+// the environment.
 func InEnvironment(ctx context.Context, q db.Querier, wsID, envID uuid.UUID) ([]Service, error) {
 	rows, err := q.Query(ctx, `select `+cols+` from services s join environments e on e.id = s.environment_id
-		where s.workspace_id = $1 and s.environment_id = $2 order by lower(s.name)`, wsID, envID)
+		where s.workspace_id = $1 and s.environment_id = $2 and s.restore_of is null order by lower(s.name)`, wsID, envID)
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +121,7 @@ func InEnvironment(ctx context.Context, q db.Querier, wsID, envID uuid.UUID) ([]
 // InGroup returns a deploy group's services, by name.
 func InGroup(ctx context.Context, q db.Querier, wsID, groupID uuid.UUID) ([]Service, error) {
 	rows, err := q.Query(ctx, `select `+cols+` from services s join environments e on e.id = s.environment_id
-		where s.workspace_id = $1 and s.group_id = $2 order by lower(s.name)`, wsID, groupID)
+		where s.workspace_id = $1 and s.group_id = $2 and s.restore_of is null order by lower(s.name)`, wsID, groupID)
 	if err != nil {
 		return nil, err
 	}

@@ -107,7 +107,7 @@ func (s *server) search(w http.ResponseWriter, r *http.Request) {
 	for _, kind := range []string{"app", "database"} {
 		g := searchGroup{Kind: map[string]string{"app": "services", "database": "databases"}[kind], Items: []searchItem{}}
 		rows, err := s.Pool.Query(ctx, `select id, environment_id, name, status, count(*) over ()
-			from services where workspace_id = $1 and kind = $2 and environment_id = any($3) and name ilike $4
+			from services where workspace_id = $1 and kind = $2 and environment_id = any($3) and restore_of is null and name ilike $4
 			order by (lower(name) like $5 || '%') desc, lower(name) limit $6`, ws, kind, envIDs, like, lower, searchEach)
 		if err != nil {
 			WriteError(w, err, s.Logf)
@@ -166,7 +166,7 @@ func (s *server) search(w http.ResponseWriter, r *http.Request) {
 	ag := searchGroup{Kind: "addresses", Items: []searchItem{}}
 	rows, err = s.Pool.Query(ctx, `select d.host, sv.id, sv.name, count(*) over ()
 		from domains d join services sv on sv.id = d.service_id
-		where d.workspace_id = $1 and sv.environment_id = any($2) and d.host ilike $3
+		where d.workspace_id = $1 and sv.environment_id = any($2) and sv.restore_of is null and d.host ilike $3
 		order by lower(d.host) limit $4`, ws, envIDs, like, searchEach)
 	if err != nil {
 		WriteError(w, err, s.Logf)
@@ -272,7 +272,7 @@ func (s *server) search(w http.ResponseWriter, r *http.Request) {
 	groups = append(groups, vg)
 
 	for _, kind := range []struct{ name, sql string }{
-		{"services", `select count(*) from services where workspace_id = $1 and environment_id = any($2)`},
+		{"services", `select count(*) from services where workspace_id = $1 and environment_id = any($2) and restore_of is null`},
 		{"deployments", `select count(*) from deployments where workspace_id = $1 and environment_id = any($2)`},
 	} {
 		var n int
