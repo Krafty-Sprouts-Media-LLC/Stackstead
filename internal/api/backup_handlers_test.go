@@ -63,3 +63,21 @@ func TestBackupKeyStateBeforeAnyStorage(t *testing.T) {
 		t.Fatalf("key = %d %v", code, out)
 	}
 }
+
+func TestBackupCoverageAndBackUpNowWithoutPolicy(t *testing.T) {
+	e := newBackupEnv(t)
+	c, ws := e.admin()
+	_, _, svc, _ := e.project(t, c, ws)
+	code, out := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/backups/coverage", nil)
+	list, _ := out["services"].([]any)
+	if code != 200 || len(list) != 1 || list[0].(map[string]any)["state"] != "none" {
+		t.Fatalf("coverage = %d %v", code, out)
+	}
+	code, out = e.do(c, "POST", "/api/v1/workspaces/"+ws+"/services/"+svc+"/backup/run", map[string]any{})
+	if code != 422 || !strings.Contains(errMessage(out), "follows no backup policy") {
+		t.Fatalf("back up now = %d %v", code, out)
+	}
+	if code, out := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/backups/runs?service="+svc, nil); code != 200 || out["runs"] == nil {
+		t.Fatalf("runs = %d %v", code, out)
+	}
+}

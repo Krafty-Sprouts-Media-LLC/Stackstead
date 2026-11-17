@@ -1,0 +1,611 @@
+package backups
+
+// The scheduler (design, sections 4 and 6): every minute it shares the key
+// with new servers, queues the runs policies make due, skips runs that waited
+// over 2 hours, starts the oldest queued run on each online server that runs
+// none, removes undo points past their 7 days, prunes each storage once a
+// week, and reports services that are late. Runs are one part of one service
+// to one storage; a server runs one at a time.
+
+import (
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// How long things wait (design, Global Constraints of the plan).
+const (
+	staleAfter    = 2 * time.Hour
+	lateAfter     = 26 * time.Hour
+	hourlyFresh   = 3 * time.Hour
+	undoKeep      = 7 * 24 * time.Hour
+	pruneEvery    = 7 * 24 * time.Hour
+	spread        = 10 * time.Minute
+	backupTimeout = 6 * time.Hour
+	failsInARow   = 3
+)
+
+// Notifier hears what backups need people to know (internal/notify).
+type Notifier interface {
+	Failing(ctx context.Context, ws, service uuid.UUID, name, reason string)
+	Late(ctx context.Context, ws, service uuid.UUID, name string, lastOK *time.Time)
+	Recovered(ctx context.Context, ws, service uuid.UUID, name string)
+	StorageNearlyFull(ctx context.Context, ws, storage uuid.UUID, name string, used, limit int64)
+}
+
+// Scheduler queues and starts backups.
+type Scheduler struct {
+	d    *Deps
+	wg   sync.WaitGroup
+	kick chan struct{}
+}
+
+// NewScheduler makes the scheduler; "Back up now" kicks it.
+func NewScheduler(d *Deps) *Scheduler {
+	s := &Scheduler{d: d, kick: make(chan struct{}, 1)}
+	d.kick = s.Kick
+	return s
+}
+
+// Kick makes the scheduler look again now, instead of within a minute.
+func (s *Scheduler) Kick() {
+	select {
+	case s.kick <- struct{}{}:
+	default:
+	}
+}
+
+// Wait waits for the runs and prunes the scheduler started.
+func (s *Scheduler) Wait() { s.wg.Wait() }
+
+// Run ticks every minute until ctx ends.
+func (s *Scheduler) Run(ctx context.Context) {
+	if err := s.Recover(ctx); err != nil {
+		s.d.logf("backups: could not close runs left running: %v", err)
+	}
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		if err := s.Tick(ctx); err != nil && ctx.Err() == nil {
+			s.d.logf("backups: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			s.Wait()
+			return
+		case <-t.C:
+		case <-s.kick:
+		}
+	}
+}
+
+// Recover fails runs a previous control server left running: their result
+// can no longer arrive.
+func (s *Scheduler) Recover(ctx context.Context) error {
+	_, err := s.d.Pool.Exec(ctx, `update backup_runs set status = 'failed', finished_at = $1,
+		reason = 'The control server restarted during this backup, so its result was lost. The next run backs it up again.'
+		where status = 'running'`, s.d.now())
+	return err
+}
+
+// Tick does one round.
+func (s *Scheduler) Tick(ctx context.Context) error {
+	now := s.d.now()
+	if err := s.d.ShareKey(ctx); err != nil {
+		s.d.logf("backups: sharing the key: %v", err)
+	}
+	for _, step := range []struct {
+		name string
+		fn   func(context.Context, time.Time) error
+	}{
+		{"queueing due backups", s.queueDue},
+		{"skipping stale runs", s.skipStale},
+		{"starting runs", s.startRuns},
+		{"removing old undo points", s.forgetUndo},
+		{"pruning storages", s.prune},
+		{"looking for late backups", s.late},
+	} {
+		if err := step.fn(ctx, now); err != nil {
+			return fmt.Errorf("%s: %w", step.name, err)
+		}
+	}
+	return nil
+}
+
+// jitter spreads a service's runs over up to 10 minutes, the same each time.
+func jitter(service uuid.UUID) time.Duration {
+	return time.Duration(binary.BigEndian.Uint64(service[8:])%uint64(spread/time.Second)) * time.Second
+}
+
+// lastSlot is the latest time a policy's run was due for a service.
+func lastSlot(every, at string, service uuid.UUID, now time.Time) time.Time {
+	now = now.UTC()
+	if every == "hour" {
+		slot := now.Truncate(time.Hour).Add(jitter(service))
+		if now.Before(slot) {
+			slot = slot.Add(-time.Hour)
+		}
+		return slot
+	}
+	h, m := 3, 0
+	if hh, mm, ok := strings.Cut(at, ":"); ok {
+		h, _ = strconv.Atoi(hh)
+		m, _ = strconv.Atoi(mm)
+	}
+	slot := time.Date(now.Year(), now.Month(), now.Day(), h, m, 0, 0, time.UTC).Add(jitter(service))
+	if now.Before(slot) {
+		slot = slot.AddDate(0, 0, -1)
+	}
+	return slot
+}
+
+// attached is a service that follows a policy, with what a run needs.
+type attached struct {
+	service, ws, env, server uuid.UUID
+	name, kind               string
+	volumes                  int
+	parts                    []string
+	policy                   Policy
+}
+
+func (s *Scheduler) attachments(ctx context.Context, ws *uuid.UUID, service *uuid.UUID) ([]attached, error) {
+	rows, err := s.d.Pool.Query(ctx, `select b.service_id, s.workspace_id, s.environment_id, coalesce(e.server_id, '00000000-0000-0000-0000-000000000000'),
+			s.name, s.kind, coalesce(jsonb_array_length(s.settings->'volumes'), 0), b.parts, `+policyCols+`
+		from service_backup b join services s on s.id = b.service_id join environments e on e.id = s.environment_id
+		join backup_policies p on p.id = b.policy_id
+		where s.restore_of is null and ($1::uuid is null or s.workspace_id = $1) and ($2::uuid is null or s.id = $2)
+		order by s.created_at, s.id`, ws, service)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (attached, error) {
+		var a attached
+		p := &a.policy
+		err := r.Scan(&a.service, &a.ws, &a.env, &a.server, &a.name, &a.kind, &a.volumes, &a.parts,
+			&p.ID, &p.WorkspaceID, &p.Name, &p.Every, &p.At, &p.KeepHourly, &p.KeepDaily, &p.KeepWeekly, &p.KeepMonthly, &p.IsDefault, &p.StorageIDs)
+		return a, err
+	})
+}
+
+// wanted is the parts a run backs up now: an app with no volumes has no
+// volumes to copy.
+func (a attached) wanted() []string {
+	var out []string
+	for _, p := range a.parts {
+		if p == PartVolumes && (a.kind == "database" || a.volumes == 0) {
+			continue
+		}
+		if p == PartDatabase && a.kind != "database" {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+// queue queues one run per part and storage; it returns how many were new.
+func (s *Scheduler) queue(ctx context.Context, a attached, trigger string, now time.Time) (int, error) {
+	n := 0
+	for _, part := range a.wanted() {
+		for _, st := range a.policy.StorageIDs {
+			r := Run{WorkspaceID: a.ws, ServiceID: a.service, StorageID: st, ServerID: a.server, Part: part, Trigger: trigger, QueuedAt: now}
+			created, err := QueueRun(ctx, s.d.Pool, &r)
+			if err != nil {
+				return n, err
+			}
+			if created {
+				n++
+			}
+		}
+	}
+	return n, nil
+}
+
+func (s *Scheduler) queueDue(ctx context.Context, now time.Time) error {
+	list, err := s.attachments(ctx, nil, nil)
+	if err != nil {
+		return err
+	}
+	for _, a := range list {
+		slot := lastSlot(a.policy.Every, a.policy.At, a.service, now)
+		var done bool
+		if err := s.d.Pool.QueryRow(ctx, `select exists (select 1 from backup_runs where service_id = $1 and trigger = 'schedule'
+			and queued_at >= $2)`, a.service, slot).Scan(&done); err != nil {
+			return err
+		}
+		if done {
+			continue
+		}
+		if _, err := s.queue(ctx, a, "schedule", now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Scheduler) skipStale(ctx context.Context, now time.Time) error {
+	const why = "Skipped: the server was busy or offline for over 2 hours, so this backup did not start."
+	rows, err := s.d.Pool.Query(ctx, `update backup_runs r set status = 'skipped', reason = $2, finished_at = $1
+		from services s where s.id = r.service_id and r.status = 'queued' and r.queued_at < $3
+		returning r.workspace_id, r.service_id, s.name`, now, why, now.Add(-staleAfter))
+	if err != nil {
+		return err
+	}
+	type hit struct {
+		ws, svc uuid.UUID
+		name    string
+	}
+	var hits []hit
+	seen := map[uuid.UUID]bool{}
+	for rows.Next() {
+		var h hit
+		if err := rows.Scan(&h.ws, &h.svc, &h.name); err != nil {
+			rows.Close()
+			return err
+		}
+		if !seen[h.svc] {
+			seen[h.svc] = true
+			hits = append(hits, h)
+		}
+	}
+	rows.Close()
+	for _, h := range hits {
+		s.d.failing(ctx, h.ws, h.svc, h.name, why)
+	}
+	return rows.Err()
+}
+
+func (s *Scheduler) startRuns(ctx context.Context, now time.Time) error {
+	rows, err := s.d.Pool.Query(ctx, `select distinct server_id from backup_runs r where status = 'queued' and server_id is not null
+		and service_id is not null
+		and not exists (select 1 from backup_runs x where x.server_id = r.server_id and x.status = 'running')`)
+	if err != nil {
+		return err
+	}
+	servers, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return err
+	}
+	for _, server := range servers {
+		if !s.d.online(server) {
+			continue
+		}
+		var r Run
+		err := s.d.Pool.QueryRow(ctx, `update backup_runs set status = 'running', started_at = $2
+			where id = (select id from backup_runs where server_id = $1 and status = 'queued' and service_id is not null
+				order by queued_at, id limit 1 for update skip locked)
+			returning `+runCols, server, now).Scan(&r.ID, &r.WorkspaceID, &r.ServiceID, &r.StorageID, &r.ServerID, &r.Part, &r.Status,
+			&r.Reason, &r.SnapshotID, &r.Bytes, &r.Kept, &r.Trigger, &r.SQLite, &r.QueuedAt, &r.StartedAt, &r.FinishedAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		s.wg.Add(1)
+		go func() {
+			defer s.wg.Done()
+			s.runOne(context.WithoutCancel(ctx), r)
+		}()
+	}
+	return nil
+}
+
+// settingsPart is the settings part: the service's record, its settings,
+// and what its last deploy runs (variables resolved), so the recovery kit
+// can bring its configuration back without Stackstead.
+func (s *Scheduler) settingsPart(ctx context.Context, service uuid.UUID) ([]byte, error) {
+	var name, kind, image, tag string
+	var settings json.RawMessage
+	if err := s.d.Pool.QueryRow(ctx, `select name, kind, image, tag, settings from services where id = $1`, service).
+		Scan(&name, &kind, &image, &tag, &settings); err != nil {
+		return nil, err
+	}
+	running, err := deploys.RunningOf(ctx, s.d.Pool, s.d.Box, service)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(map[string]any{
+		"service":  map[string]any{"id": service, "name": name, "kind": kind, "image": image, "tag": tag},
+		"settings": settings,
+		"running":  running,
+	})
+}
+
+// job builds the helper job for a run.
+func (s *Scheduler) job(ctx context.Context, r Run) (proto.Job, string, error) {
+	list, err := s.attachments(ctx, &r.WorkspaceID, &r.ServiceID)
+	if err != nil {
+		return proto.Job{}, "", err
+	}
+	if len(list) == 0 {
+		return proto.Job{}, "", errors.New("This service no longer follows a backup policy.")
+	}
+	a := list[0]
+	st, err := GetStorage(ctx, s.d.Pool, r.WorkspaceID, r.StorageID)
+	if err != nil {
+		return proto.Job{}, "", err
+	}
+	secret, err := s.d.secretOf(st)
+	if err != nil {
+		return proto.Job{}, a.name, err
+	}
+	wrapped, err := s.d.WrappedFor(ctx, r.WorkspaceID, r.ServerID)
+	if err != nil {
+		return proto.Job{}, a.name, err
+	}
+	b := &proto.BackupJob{Repo: RepoFor(st, r.WorkspaceID, secret), Wrapped: wrapped, Parts: []string{r.Part},
+		Tags: []string{"service:" + r.ServiceID.String(), "run:" + r.ID.String()},
+		Keep: &proto.Retention{Hourly: a.policy.KeepHourly, Daily: a.policy.KeepDaily, Weekly: a.policy.KeepWeekly, Monthly: a.policy.KeepMonthly}}
+	switch r.Part {
+	case PartVolumes:
+		var vols []struct {
+			Name string `json:"name"`
+		}
+		var raw []byte
+		if err := s.d.Pool.QueryRow(ctx, `select coalesce(settings->'volumes', '[]') from services where id = $1`, r.ServiceID).Scan(&raw); err != nil {
+			return proto.Job{}, a.name, err
+		}
+		_ = json.Unmarshal(raw, &vols)
+		for _, v := range vols {
+			b.Volumes = append(b.Volumes, deploys.VolumeName(a.env, v.Name))
+		}
+	case PartDatabase:
+		var engine string
+		if err := s.d.Pool.QueryRow(ctx, `select coalesce(settings->>'engine', '') from services where id = $1`, r.ServiceID).Scan(&engine); err != nil {
+			return proto.Job{}, a.name, err
+		}
+		b.Database = &proto.DBRef{ServiceID: r.ServiceID.String(), Engine: engine}
+	case PartSettings:
+		if b.Settings, err = s.settingsPart(ctx, r.ServiceID); err != nil {
+			return proto.Job{}, a.name, err
+		}
+	}
+	return proto.Job{ID: uuid.NewString(), Kind: proto.JobBackup, Timeout: backupTimeout, Backup: b}, a.name, nil
+}
+
+// runOne runs a started run on its server and records how it went.
+func (s *Scheduler) runOne(ctx context.Context, r Run) {
+	name := s.serviceName(ctx, r.ServiceID)
+	fail := func(reason string) {
+		if err := FinishRunAt(ctx, s.d.Pool, r.ID, RunFailed, reason, "", 0, s.d.now()); err != nil {
+			s.d.logf("backups: could not record run %s: %v", r.ID, err)
+		}
+		s.d.failing(ctx, r.WorkspaceID, r.ServiceID, name, reason)
+		// A failure can make it late (3 hourly failures in a row): say so now.
+		if c, err := coverageOf(ctx, s.d.Pool, r.WorkspaceID, &r.ServiceID, nil, s.d.now()); err == nil && len(c) == 1 && c[0].State == StateLate {
+			s.d.late(ctx, r.WorkspaceID, r.ServiceID, name, c[0].LastOK)
+		}
+	}
+	j, _, err := s.job(ctx, r)
+	if err != nil {
+		fail(sentence(err))
+		return
+	}
+	res, err := s.d.Jobs.RunJob(ctx, r.ServerID, j, nil)
+	if err != nil {
+		fail("Could not reach the server: " + err.Error())
+		return
+	}
+	if !res.OK || res.Backup == nil {
+		fail(res.Message)
+		return
+	}
+	snap := res.Backup.SnapshotIDs[r.Part]
+	if snap == "" {
+		fail("The server did not say which restore point it made.")
+		return
+	}
+	if err := FinishRunAt(ctx, s.d.Pool, r.ID, RunSucceeded, "", snap, res.Backup.Bytes, s.d.now()); err != nil {
+		s.d.logf("backups: could not record run %s: %v", r.ID, err)
+		return
+	}
+	if res.Backup.SQLite {
+		_, _ = s.d.Pool.Exec(ctx, `update backup_runs set sqlite = true where id = $1`, r.ID)
+	}
+	s.countBytes(ctx, r, res.Backup.Bytes)
+	if c, err := coverageOf(ctx, s.d.Pool, r.WorkspaceID, &r.ServiceID, nil, s.d.now()); err == nil && len(c) == 1 && c[0].State == StateCovered {
+		s.d.recovered(ctx, r.WorkspaceID, r.ServiceID, name)
+	}
+}
+
+// sentence makes an error read as a sentence for people.
+func sentence(err error) string {
+	m := err.Error()
+	if m == "" {
+		return m
+	}
+	m = strings.ToUpper(m[:1]) + m[1:]
+	if !strings.HasSuffix(m, ".") {
+		m += "."
+	}
+	return m
+}
+
+func (s *Scheduler) serviceName(ctx context.Context, id uuid.UUID) string {
+	var name string
+	_ = s.d.Pool.QueryRow(ctx, `select name from services where id = $1`, id).Scan(&name)
+	return name
+}
+
+// countBytes adds a run's bytes to its storage and warns when it nears its
+// limit.
+func (s *Scheduler) countBytes(ctx context.Context, r Run, added int64) {
+	var used int64
+	var limit *int64
+	var name string
+	if err := s.d.Pool.QueryRow(ctx, `update backup_storages set used_bytes = used_bytes + $2 where id = $1
+		returning used_bytes, limit_bytes, name`, r.StorageID, max(added, 0)).Scan(&used, &limit, &name); err != nil {
+		return
+	}
+	if limit != nil && *limit > 0 && used*100 >= *limit*95 {
+		s.d.nearlyFull(ctx, r.WorkspaceID, r.StorageID, name, used, *limit)
+	}
+}
+
+// forgetUndo removes undo points past their 7 days, by name.
+func (s *Scheduler) forgetUndo(ctx context.Context, now time.Time) error {
+	rows, err := s.d.Pool.Query(ctx, `select workspace_id, storage_id, array_agg(snapshot_id order by snapshot_id), array_agg(id)
+		from backup_runs where trigger = 'undo' and status = 'succeeded' and snapshot_id <> '' and finished_at < $1
+		and workspace_id is not null group by workspace_id, storage_id`, now.Add(-undoKeep))
+	if err != nil {
+		return err
+	}
+	type batch struct {
+		ws, storage uuid.UUID
+		snaps       []string
+		runs        []uuid.UUID
+	}
+	var batches []batch
+	for rows.Next() {
+		var b batch
+		if err := rows.Scan(&b.ws, &b.storage, &b.snaps, &b.runs); err != nil {
+			rows.Close()
+			return err
+		}
+		batches = append(batches, b)
+	}
+	rows.Close()
+	for _, b := range batches {
+		j, server, err := s.storageJob(ctx, b.ws, b.storage, &proto.BackupJob{ForgetIDs: b.snaps})
+		if err != nil {
+			continue // no server online with the key: next time
+		}
+		res, err := s.d.Jobs.RunJob(ctx, server, j, nil)
+		if err != nil || !res.OK {
+			continue
+		}
+		if _, err := s.d.Pool.Exec(ctx, `update backup_runs set snapshot_id = '', reason = 'Removed after 7 days.' where id = any($1)`, b.runs); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// storageJob is a forget job for a storage, on an online server that holds
+// the key.
+func (s *Scheduler) storageJob(ctx context.Context, ws, storage uuid.UUID, b *proto.BackupJob) (proto.Job, uuid.UUID, error) {
+	server, err := s.d.onlineHolder(ctx, s.d.Pool, ws)
+	if err != nil {
+		return proto.Job{}, uuid.Nil, err
+	}
+	st, err := GetStorage(ctx, s.d.Pool, ws, storage)
+	if err != nil {
+		return proto.Job{}, uuid.Nil, err
+	}
+	secret, err := s.d.secretOf(st)
+	if err != nil {
+		return proto.Job{}, uuid.Nil, err
+	}
+	wrapped, err := s.d.WrappedFor(ctx, ws, server)
+	if err != nil {
+		return proto.Job{}, uuid.Nil, err
+	}
+	b.Repo, b.Wrapped = RepoFor(st, ws, secret), wrapped
+	return proto.Job{ID: uuid.NewString(), Kind: proto.JobBackupForget, Timeout: backupTimeout, Backup: b}, server, nil
+}
+
+// prune frees the space of forgotten points, once a week per storage.
+func (s *Scheduler) prune(ctx context.Context, now time.Time) error {
+	rows, err := s.d.Pool.Query(ctx, `select workspace_id, id from backup_storages where workspace_id is not null
+		and checked_at is not null and check_error = '' and (pruned_at is null or pruned_at < $1)`, now.Add(-pruneEvery))
+	if err != nil {
+		return err
+	}
+	type due struct{ ws, storage uuid.UUID }
+	var list []due
+	for rows.Next() {
+		var d due
+		if err := rows.Scan(&d.ws, &d.storage); err != nil {
+			rows.Close()
+			return err
+		}
+		list = append(list, d)
+	}
+	rows.Close()
+	for _, d := range list {
+		j, server, err := s.storageJob(ctx, d.ws, d.storage, &proto.BackupJob{Prune: true})
+		if err != nil {
+			continue
+		}
+		// Marked first, so the next tick does not start it again.
+		if _, err := s.d.Pool.Exec(ctx, `update backup_storages set pruned_at = $2 where id = $1`, d.storage, now); err != nil {
+			return err
+		}
+		s.wg.Add(1)
+		go func() {
+			defer s.wg.Done()
+			res, err := s.d.Jobs.RunJob(context.WithoutCancel(ctx), server, j, nil)
+			if err != nil || !res.OK {
+				msg := "unreachable"
+				if err == nil {
+					msg = res.Message
+				}
+				s.d.logf("backups: pruning storage %s did not finish: %s", d.storage, msg)
+				_, _ = s.d.Pool.Exec(context.WithoutCancel(ctx), `update backup_storages set pruned_at = null where id = $1`, d.storage)
+			}
+		}()
+	}
+	return nil
+}
+
+// late reports services whose backups are late.
+func (s *Scheduler) late(ctx context.Context, now time.Time) error {
+	rows, err := s.d.Pool.Query(ctx, `select distinct workspace_id from service_backup b join services s on s.id = b.service_id`)
+	if err != nil {
+		return err
+	}
+	wss, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return err
+	}
+	for _, ws := range wss {
+		list, err := coverageOf(ctx, s.d.Pool, ws, nil, nil, now)
+		if err != nil {
+			return err
+		}
+		for _, c := range list {
+			if c.State == StateLate {
+				s.d.late(ctx, ws, c.ServiceID, c.Name, c.LastOK)
+			}
+		}
+	}
+	return nil
+}
+
+// The notifier, when there is one.
+func (d *Deps) failing(ctx context.Context, ws, svc uuid.UUID, name, reason string) {
+	if d.Notify != nil {
+		d.Notify.Failing(ctx, ws, svc, name, reason)
+	}
+}
+
+func (d *Deps) late(ctx context.Context, ws, svc uuid.UUID, name string, lastOK *time.Time) {
+	if d.Notify != nil {
+		d.Notify.Late(ctx, ws, svc, name, lastOK)
+	}
+}
+
+func (d *Deps) recovered(ctx context.Context, ws, svc uuid.UUID, name string) {
+	if d.Notify != nil {
+		d.Notify.Recovered(ctx, ws, svc, name)
+	}
+}
+
+func (d *Deps) nearlyFull(ctx context.Context, ws, storage uuid.UUID, name string, used, limit int64) {
+	if d.Notify != nil {
+		d.Notify.StorageNearlyFull(ctx, ws, storage, name, used, limit)
+	}
+}

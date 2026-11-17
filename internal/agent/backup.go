@@ -36,7 +36,7 @@ const resticRepoMissing = 10
 func isBackupKind(k proto.JobKind) bool {
 	switch k {
 	case proto.JobKeyMake, proto.JobKeyWrap, proto.JobStorageCheck, proto.JobBackup,
-		proto.JobBackupForget, proto.JobBackupRestore, proto.JobVolumeRemove:
+		proto.JobBackupForget, proto.JobBackupRestore, proto.JobVolumeRemove, proto.JobBackupTag:
 		return true
 	}
 	return false
@@ -127,6 +127,21 @@ func (r *Reconciler) backupJob(ctx context.Context, j proto.Job, logs func(proto
 	case proto.JobBackupForget:
 		say("Removing restore points past their keep date…")
 		if err := r.forget(ctx, b, pw); err != nil {
+			return fail("%s", resticMessage(err))
+		}
+		return res
+	case proto.JobBackupTag:
+		if b.SnapshotID == "" || len(b.TagAdd)+len(b.TagRemove) == 0 {
+			return fail("The job did not say which restore point to mark.")
+		}
+		args := []string{"tag"}
+		for _, t := range b.TagAdd {
+			args = append(args, "--add", t)
+		}
+		for _, t := range b.TagRemove {
+			args = append(args, "--remove", t)
+		}
+		if _, err := r.Restic.Run(ctx, b.Repo, pw, append(args, b.SnapshotID), nil, nil, io.Discard); err != nil {
 			return fail("%s", resticMessage(err))
 		}
 		return res
@@ -393,6 +408,22 @@ func (r *Reconciler) holdsSQLite(ctx context.Context, repo proto.Repo, pw []byte
 // forget applies retention to the job's service (or the platform), keeping
 // points kept for good and undo points; prune frees space when asked.
 func (r *Reconciler) forget(ctx context.Context, b *proto.BackupJob, pw []byte) error {
+	if len(b.ForgetIDs) > 0 {
+		args := append([]string{"forget"}, b.ForgetIDs...)
+		if b.Prune {
+			args = append(args, "--prune")
+		}
+		_, err := r.Restic.Run(ctx, b.Repo, pw, args, nil, nil, io.Discard)
+		return err
+	}
+	if b.Keep == nil {
+		if !b.Prune {
+			// Without rules, forget would keep only points kept for good.
+			return errors.New("the job gave no rule for which restore points to keep")
+		}
+		_, err := r.Restic.Run(ctx, b.Repo, pw, []string{"prune"}, nil, nil, io.Discard)
+		return err
+	}
 	args := []string{"forget"}
 	for _, t := range b.Tags {
 		if strings.HasPrefix(t, "service:") || t == "platform" {

@@ -1,0 +1,522 @@
+// Tests for the scheduler: runs queue at their policy's time, one at a time
+// per server, stale ones are skipped, "Back up now" never doubles a run, a
+// failing storage leaves a backup "in one place only", late and failing
+// services are reported, points are kept for good, undo points go after 7
+// days, and storages are pruned weekly.
+package backups_test
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+var developer = actions.Actor{Kind: actions.ActorPerson, Label: "d@example.com", Role: tenancy.RoleDeveloper}
+
+// events records what the scheduler reports.
+type events struct {
+	mu   sync.Mutex
+	list []string
+}
+
+func (e *events) add(s string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.list = append(e.list, s)
+}
+
+func (e *events) Failing(_ context.Context, _, _ uuid.UUID, name, reason string) {
+	e.add("failing " + name + ": " + reason)
+}
+func (e *events) Late(_ context.Context, _, _ uuid.UUID, name string, _ *time.Time) {
+	e.add("late " + name)
+}
+func (e *events) Recovered(_ context.Context, _, _ uuid.UUID, name string) {
+	e.add("recovered " + name)
+}
+func (e *events) StorageNearlyFull(_ context.Context, _, _ uuid.UUID, name string, used, limit int64) {
+	e.add("full " + name)
+}
+
+func (e *events) count(prefix string) int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	n := 0
+	for _, s := range e.list {
+		if strings.HasPrefix(s, prefix) {
+			n++
+		}
+	}
+	return n
+}
+
+// sched is a world with a tested storage, a clock and a scheduler.
+type sched struct {
+	*world
+	f   *fleet
+	d   *backups.Deps
+	s   *backups.Scheduler
+	now time.Time
+	ev  *events
+	st  uuid.UUID
+}
+
+func newSched(t *testing.T) *sched {
+	t.Helper()
+	w := newWorld(t)
+	f := newFleet()
+	f.join(t, w, w.server)
+	d := w.withBackups(t, f)
+	x := &sched{world: w, f: f, d: d, now: time.Date(2026, 11, 17, 2, 0, 0, 0, time.UTC), ev: &events{}}
+	d.Now = func() time.Time { return x.now }
+	d.Notify = x.ev
+	x.st = w.readyStorage(t, f)
+	x.s = backups.NewScheduler(d)
+	return x
+}
+
+func (x *sched) tick(t *testing.T, at time.Time) {
+	t.Helper()
+	x.now = at
+	if err := x.s.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	x.s.Wait()
+}
+
+func (x *sched) runs(t *testing.T, svc uuid.UUID) []backups.Run {
+	t.Helper()
+	list, err := backups.Runs(context.Background(), x.pool, x.ws, backups.RunFilter{ServiceID: &svc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return list
+}
+
+func (x *sched) coverage(t *testing.T, svc uuid.UUID) backups.ServiceCoverage {
+	t.Helper()
+	list, err := backups.Coverage(context.Background(), x.pool, x.ws, owner, x.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range list {
+		if c.ServiceID == svc {
+			return c
+		}
+	}
+	t.Fatalf("no coverage for %s", svc)
+	return backups.ServiceCoverage{}
+}
+
+func at(h, m int) time.Time { return time.Date(2026, 11, 17, h, m, 0, 0, time.UTC) }
+
+func TestDailyPolicyQueuesOnceAtItsTime(t *testing.T) {
+	x := newSched(t)
+	x.tick(t, at(2, 0)) // a newly protected service gets its first point at once
+	if n := len(x.runs(t, x.app)); n != 1 {
+		t.Fatalf("runs after first tick = %d, want 1", n)
+	}
+	x.tick(t, at(2, 59))
+	if n := len(x.runs(t, x.app)); n != 1 {
+		t.Fatalf("runs before 03:00 = %d, want 1", n)
+	}
+	x.tick(t, at(3, 11)) // 03:00 plus up to 10 minutes
+	x.tick(t, at(3, 12))
+	runs := x.runs(t, x.app)
+	if len(runs) != 2 || runs[0].Status != backups.RunSucceeded || runs[0].Part != "settings" {
+		t.Fatalf("runs = %+v", runs)
+	}
+	if runs[0].SnapshotID == "" || runs[0].Bytes != 100 {
+		t.Fatalf("run = %+v", runs[0])
+	}
+	if c := x.coverage(t, x.app); c.State != "covered" {
+		t.Fatalf("coverage = %+v", c)
+	}
+}
+
+func TestOneRunAtATimePerServer(t *testing.T) {
+	x := newSched(t)
+	second := x.service(t, "shop-worker")
+	x.f.gate = make(chan struct{})
+	x.now = at(2, 0)
+	if err := x.s.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for x.f.backups.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := x.s.Tick(context.Background()); err != nil { // the server is busy
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if n := x.f.backups.Load(); n != 1 {
+		t.Fatalf("backups sent while one ran = %d, want 1", n)
+	}
+	close(x.f.gate)
+	x.s.Wait()
+	x.tick(t, at(2, 1))
+	if n := x.f.backups.Load(); n != 2 {
+		t.Fatalf("backups after the first ended = %d, want 2", n)
+	}
+	if r := x.runs(t, second); len(r) != 1 || r[0].Status != backups.RunSucceeded {
+		t.Fatalf("second service runs = %+v", r)
+	}
+}
+
+func TestQueuedOverTwoHoursIsSkipped(t *testing.T) {
+	x := newSched(t)
+	x.f.online[x.server] = false
+	x.tick(t, at(2, 0))
+	x.tick(t, at(4, 1))
+	runs := x.runs(t, x.app)
+	var skipped *backups.Run
+	for i := range runs {
+		if runs[i].Status == backups.RunSkipped {
+			skipped = &runs[i]
+		}
+	}
+	if skipped == nil || !strings.Contains(skipped.Reason, "2 hours") {
+		t.Fatalf("runs = %+v", runs)
+	}
+	if x.ev.count("failing shop-web") != 1 {
+		t.Fatalf("events = %v", x.ev.list)
+	}
+}
+
+func TestReturningServerRunsOnlyFreshRuns(t *testing.T) {
+	x := newSched(t)
+	x.f.online[x.server] = false
+	x.tick(t, at(2, 0))
+	x.tick(t, at(4, 1)) // the 02:00 run is skipped; the 03:00 slot queues one
+	x.f.online[x.server] = true
+	x.tick(t, at(5, 0))
+	x.tick(t, at(5, 1))
+	if n := x.f.backups.Load(); n != 1 {
+		t.Fatalf("backups sent when the server came back = %d, want 1", n)
+	}
+}
+
+func TestBackUpNowWhileQueued(t *testing.T) {
+	x := newSched(t)
+	x.f.online[x.server] = false
+	x.tick(t, at(2, 0))
+	out, err := x.exec(t, developer, "backup.run", map[string]any{"serviceId": x.app})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out["alreadyQueued"] != true {
+		t.Fatalf("back up now = %v", out)
+	}
+	if n := len(x.runs(t, x.app)); n != 1 {
+		t.Fatalf("runs = %d, want 1", n)
+	}
+}
+
+func TestBackUpNowQueuesEveryPart(t *testing.T) {
+	x := newSched(t)
+	out, err := x.exec(t, developer, "backup.run", map[string]any{"serviceId": x.app})
+	if err != nil || out["queued"] != 1 {
+		t.Fatalf("back up now = %v, %v", out, err)
+	}
+	if r := x.runs(t, x.app); len(r) != 1 || r[0].Trigger != "manual" {
+		t.Fatalf("runs = %+v", r)
+	}
+	if _, err := x.exec(t, viewer, "backup.run", map[string]any{"serviceId": x.app}); err == nil {
+		t.Fatal("a viewer started a backup")
+	}
+}
+
+// secondStorage adds a tested storage in another bucket and puts it in the
+// default policy.
+func (x *sched) secondStorage(t *testing.T, bucket string) uuid.UUID {
+	t.Helper()
+	in := storageInput()
+	in["name"], in["bucket"] = "R2 copy", bucket
+	out, err := x.exec(t, admin, "backup.storage.save", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := out["id"].(uuid.UUID)
+	if out, err := x.exec(t, admin, "backup.storage.test", map[string]any{"id": id}); err != nil || out["ok"] != true {
+		t.Fatalf("test = %v %v", out, err)
+	}
+	def, _ := backups.DefaultPolicy(context.Background(), x.pool, x.ws)
+	if _, err := x.exec(t, admin, "backup.policy.save", map[string]any{"id": def.ID, "name": def.Name, "every": "day", "at": "03:00",
+		"keepDaily": 7, "keepWeekly": 4, "keepMonthly": 6, "storageIds": []uuid.UUID{x.st, id}}); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestOneStorageFailsShowsOnePlace(t *testing.T) {
+	x := newSched(t)
+	x.secondStorage(t, "r2-copy")
+	x.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackup && strings.Contains(j.Backup.Repo.URL, "/r2-copy/") {
+			return proto.JobResult{ID: j.ID, Message: "The settings backup failed: Access Denied."}, true
+		}
+		return proto.JobResult{}, false
+	}
+	x.tick(t, at(2, 0))
+	x.tick(t, at(2, 1))
+	runs := x.runs(t, x.app)
+	if len(runs) != 2 {
+		t.Fatalf("runs = %+v", runs)
+	}
+	failed := 0
+	for _, r := range runs {
+		if r.Status == backups.RunFailed {
+			failed++
+			if !strings.Contains(r.Reason, "Access Denied") {
+				t.Fatalf("reason = %q", r.Reason)
+			}
+		}
+	}
+	if failed != 1 {
+		t.Fatalf("failed runs = %d", failed)
+	}
+	c := x.coverage(t, x.app)
+	if c.State != "one-place" || len(c.Parts) != 1 || c.Parts[0].Held != 1 || c.Parts[0].Wanted != 2 {
+		t.Fatalf("coverage = %+v", c)
+	}
+	if n := x.ev.count("failing shop-web"); n != 1 {
+		t.Fatalf("failing events = %d (%v)", n, x.ev.list)
+	}
+}
+
+func TestRecoveredAfterFailing(t *testing.T) {
+	x := newSched(t)
+	x.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackup {
+			return proto.JobResult{ID: j.ID, Message: "Access Denied."}, true
+		}
+		return proto.JobResult{}, false
+	}
+	x.tick(t, at(2, 0))
+	if c := x.coverage(t, x.app); c.State != "failing" {
+		t.Fatalf("coverage = %+v", c)
+	}
+	x.f.answer = nil
+	if _, err := x.exec(t, developer, "backup.run", map[string]any{"serviceId": x.app}); err != nil {
+		t.Fatal(err)
+	}
+	x.tick(t, at(2, 5))
+	if x.ev.count("recovered shop-web") != 1 || x.coverage(t, x.app).State != "covered" {
+		t.Fatalf("events = %v", x.ev.list)
+	}
+}
+
+func TestLateAfter26Hours(t *testing.T) {
+	x := newSched(t)
+	x.tick(t, at(2, 0))
+	x.f.online[x.server] = false
+	x.tick(t, at(2, 0).Add(25*time.Hour))
+	if x.ev.count("late") != 0 {
+		t.Fatalf("late too early: %v", x.ev.list)
+	}
+	x.tick(t, at(2, 0).Add(27*time.Hour))
+	if x.ev.count("late shop-web") != 1 || x.coverage(t, x.app).State != "late" {
+		t.Fatalf("events = %v, coverage = %+v", x.ev.list, x.coverage(t, x.app))
+	}
+}
+
+func TestHourlyLateAfterThreeFailures(t *testing.T) {
+	x := newSched(t)
+	out, err := x.exec(t, admin, "backup.policy.save", map[string]any{"name": "Hourly", "every": "hour", "keepHourly": 24, "storageIds": []uuid.UUID{x.st}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.exec(t, admin, "backup.attach", map[string]any{"serviceId": x.app, "policyId": out["id"], "parts": []string{"settings"}}); err != nil {
+		t.Fatal(err)
+	}
+	x.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackup {
+			return proto.JobResult{ID: j.ID, Message: "Access Denied."}, true
+		}
+		return proto.JobResult{}, false
+	}
+	x.tick(t, at(2, 11))
+	x.tick(t, at(3, 11))
+	if x.ev.count("late") != 0 {
+		t.Fatalf("late after two failures: %v", x.ev.list)
+	}
+	x.tick(t, at(4, 11))
+	if x.ev.count("late shop-web") != 1 {
+		t.Fatalf("events = %v", x.ev.list)
+	}
+}
+
+func TestKeepTagsAndRetentionKeepsTag(t *testing.T) {
+	x := newSched(t)
+	x.tick(t, at(2, 0))
+	var backup proto.Job
+	for _, j := range x.f.sent {
+		if j.Kind == proto.JobBackup {
+			backup = j
+		}
+	}
+	if k := backup.Backup.Keep; k == nil || k.Daily != 7 || k.Weekly != 4 || k.Monthly != 6 {
+		t.Fatalf("retention sent = %+v", backup.Backup.Keep)
+	}
+	tags := strings.Join(backup.Backup.Tags, ",")
+	if !strings.Contains(tags, "service:"+x.app.String()) || !strings.Contains(tags, "run:") {
+		t.Fatalf("tags = %q", tags)
+	}
+	run := x.runs(t, x.app)[0]
+	if _, err := x.exec(t, developer, "backup.keep", map[string]any{"runId": run.ID, "keep": true}); err == nil {
+		t.Fatal("a developer kept a point for good")
+	}
+	if _, err := x.exec(t, admin, "backup.keep", map[string]any{"runId": run.ID, "keep": true}); err != nil {
+		t.Fatal(err)
+	}
+	last := x.f.sent[len(x.f.sent)-1]
+	if last.Kind != proto.JobBackupTag || last.Backup.SnapshotID != run.SnapshotID || strings.Join(last.Backup.TagAdd, ",") != "keep" {
+		t.Fatalf("tag job = %+v", last)
+	}
+	if r := x.runs(t, x.app)[0]; !r.Kept {
+		t.Fatal("the run is not marked kept")
+	}
+}
+
+func TestStorage95PercentEvent(t *testing.T) {
+	x := newSched(t)
+	ctx := context.Background()
+	if _, err := x.pool.Exec(ctx, `update backup_storages set limit_bytes = 1000, used_bytes = 900 where id = $1`, x.st); err != nil {
+		t.Fatal(err)
+	}
+	x.tick(t, at(2, 0)) // adds 100 bytes: 1000 of 1000
+	if x.ev.count("full B2 main") != 1 {
+		t.Fatalf("events = %v", x.ev.list)
+	}
+}
+
+func TestRunWithoutWrapFailsWithWaitingMessage(t *testing.T) {
+	x := newSched(t)
+	if _, err := x.pool.Exec(context.Background(), `delete from backup_key_wraps`); err != nil {
+		t.Fatal(err)
+	}
+	x.tick(t, at(2, 0))
+	runs := x.runs(t, x.app)
+	if len(runs) != 1 || runs[0].Status != backups.RunFailed || !strings.Contains(runs[0].Reason, "Waiting for another server to share the backup key") {
+		t.Fatalf("runs = %+v", runs)
+	}
+	if x.f.backups.Load() != 0 {
+		t.Fatal("a backup job was sent without the key")
+	}
+}
+
+func TestUndoPointsForgottenAfter7Days(t *testing.T) {
+	x := newSched(t)
+	ctx := context.Background()
+	for _, u := range []struct {
+		snap string
+		age  time.Duration
+	}{{"undo-old", 8 * 24 * time.Hour}, {"undo-new", 6 * 24 * time.Hour}} {
+		if _, err := x.pool.Exec(ctx, `insert into backup_runs (id, workspace_id, service_id, storage_id, server_id, part, status,
+			snapshot_id, trigger, queued_at, started_at, finished_at) values ($1, $2, $3, $4, $5, 'settings', 'succeeded', $6, 'undo', $7, $7, $7)`,
+			uuid.Must(uuid.NewV7()), x.ws, x.app, x.st, x.server, u.snap, at(2, 0).Add(-u.age)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	x.tick(t, at(2, 0))
+	var forget *proto.Job
+	for i, j := range x.f.sent {
+		if j.Kind == proto.JobBackupForget && len(j.Backup.ForgetIDs) > 0 {
+			forget = &x.f.sent[i]
+		}
+	}
+	if forget == nil || strings.Join(forget.Backup.ForgetIDs, ",") != "undo-old" {
+		t.Fatalf("forget job = %+v", forget)
+	}
+	x.tick(t, at(2, 1))
+	n := 0
+	for _, j := range x.f.sent {
+		if j.Kind == proto.JobBackupForget && len(j.Backup.ForgetIDs) > 0 {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("undo forgets = %d, want 1", n)
+	}
+}
+
+func TestSQLiteHintRecorded(t *testing.T) {
+	x := newSched(t)
+	s, err := x.exec(t, owner, "service.create", map[string]any{"environmentId": x.env, "kind": "app", "name": "notes",
+		"image": "ghcr.io/org/notes", "tag": "v1", "settings": map[string]any{"port": 3000, "volumes": []map[string]any{{"name": "data", "path": "/data"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	notes := s["id"].(uuid.UUID)
+	x.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackup && j.Backup.Parts[0] == "volumes" {
+			if len(j.Backup.Volumes) != 1 || !strings.HasSuffix(j.Backup.Volumes[0], "-data") {
+				return proto.JobResult{ID: j.ID, Message: "wrong volumes " + strings.Join(j.Backup.Volumes, ",")}, true
+			}
+			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{SnapshotIDs: map[string]string{"volumes": "v1"}, SQLite: true}}, true
+		}
+		return proto.JobResult{}, false
+	}
+	for i := range 4 {
+		x.tick(t, at(2, i))
+	}
+	found := false
+	for _, r := range x.runs(t, notes) {
+		if r.Part == "volumes" {
+			found = true
+			if r.Status != backups.RunSucceeded || !r.SQLite {
+				t.Fatalf("volumes run = %+v", r)
+			}
+		}
+	}
+	if !found || !x.coverage(t, notes).SQLite {
+		t.Fatalf("no sqlite hint: %+v", x.runs(t, notes))
+	}
+}
+
+func TestWeeklyPrune(t *testing.T) {
+	x := newSched(t)
+	count := func() int {
+		n := 0
+		for _, j := range x.f.sent {
+			if j.Kind == proto.JobBackupForget && j.Backup.Prune && len(j.Backup.ForgetIDs) == 0 {
+				n++
+			}
+		}
+		return n
+	}
+	x.tick(t, at(2, 0))
+	x.tick(t, at(2, 1))
+	if n := count(); n != 1 {
+		t.Fatalf("prunes = %d, want 1", n)
+	}
+	x.tick(t, at(2, 0).Add(8*24*time.Hour))
+	if n := count(); n != 2 {
+		t.Fatalf("prunes a week later = %d, want 2", n)
+	}
+}
+
+func TestRecoverFailsRunsLeftRunning(t *testing.T) {
+	x := newSched(t)
+	r := backups.Run{WorkspaceID: x.ws, ServiceID: x.app, StorageID: x.st, ServerID: x.server, Part: "settings", Status: backups.RunRunning}
+	if _, err := backups.QueueRun(context.Background(), x.pool, &r); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.s.Recover(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got := x.runs(t, x.app)[0]
+	if got.Status != backups.RunFailed || !strings.Contains(got.Reason, "restarted") {
+		t.Fatalf("run = %+v", got)
+	}
+}

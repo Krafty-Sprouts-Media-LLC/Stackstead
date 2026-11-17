@@ -12,6 +12,7 @@ import (
 	"errors"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/google/uuid"
@@ -33,6 +34,8 @@ type fleet struct {
 	plain   [][]byte // every plain backup key a helper made or opened
 	answer  func(server uuid.UUID, j proto.Job) (proto.JobResult, bool)
 	checkOK bool
+	backups atomic.Int32  // backup jobs that reached a helper
+	gate    chan struct{} // when set, backup jobs wait for it
 }
 
 func newFleet() *fleet {
@@ -62,6 +65,12 @@ func (f *fleet) Online(server uuid.UUID) bool {
 }
 
 func (f *fleet) RunJob(_ context.Context, server uuid.UUID, j proto.Job, _ func(proto.JobLog)) (proto.JobResult, error) {
+	if j.Kind == proto.JobBackup {
+		f.backups.Add(1)
+		if f.gate != nil {
+			<-f.gate
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.sent = append(f.sent, j)
@@ -104,6 +113,12 @@ func (f *fleet) RunJob(_ context.Context, server uuid.UUID, j proto.Job, _ func(
 			return proto.JobResult{ID: j.ID, Message: "The Access Key Id you provided does not exist in our records."}, nil
 		}
 		res.Backup.RepoBytes = 4096
+	case proto.JobBackup:
+		res.Backup.SnapshotIDs = map[string]string{}
+		for _, p := range j.Backup.Parts {
+			res.Backup.SnapshotIDs[p] = "snap-" + p + "-" + j.ID[:8]
+		}
+		res.Backup.Bytes = 100
 	}
 	return res, nil
 }

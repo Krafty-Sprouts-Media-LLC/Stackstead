@@ -1,0 +1,168 @@
+package backups
+
+// "Back up now" and keeping a restore point for good.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+func registerRunActions(reg *actions.Registry, d *Deps) {
+	reg.Register(actions.Definition{
+		Name: "backup.run", Risk: actions.RiskSafe, MinRole: tenancy.RoleDeveloper,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				ServiceID uuid.UUID `json:"serviceId"`
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			name, _, err := serviceOf(ctx, tx, c, in.ServiceID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			s := &Scheduler{d: d}
+			list, err := s.attachments(ctx, &c.WorkspaceID, &in.ServiceID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if len(list) == 0 {
+				return actions.Result{}, actions.Invalid(name + " follows no backup policy. Choose one first.")
+			}
+			n := 0
+			for _, part := range list[0].wanted() {
+				for _, st := range list[0].policy.StorageIDs {
+					r := Run{WorkspaceID: c.WorkspaceID, ServiceID: in.ServiceID, StorageID: st, ServerID: list[0].server,
+						Part: part, Trigger: "manual", QueuedAt: d.now()}
+					created, err := QueueRun(ctx, tx, &r)
+					if err != nil {
+						return actions.Result{}, err
+					}
+					if created {
+						n++
+					}
+				}
+			}
+			if n == 0 {
+				return actions.Result{Output: map[string]any{"alreadyQueued": true, "queued": 0}}, nil
+			}
+			if d.kick != nil {
+				defer d.kick()
+			}
+			return actions.Result{Output: map[string]any{"queued": n},
+				Activity: activity.Entry{Summary: "Started a backup of " + name, TargetKind: "service", TargetID: in.ServiceID.String()}}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "backup.keep", Risk: actions.RiskSafe, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				RunID uuid.UUID `json:"runId"`
+				Keep  bool      `json:"keep"`
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			var r Run
+			err := tx.QueryRow(ctx, `select `+runCols+` from backup_runs where workspace_id = $1 and id = $2`, c.WorkspaceID, in.RunID).
+				Scan(&r.ID, &r.WorkspaceID, &r.ServiceID, &r.StorageID, &r.ServerID, &r.Part, &r.Status, &r.Reason, &r.SnapshotID,
+					&r.Bytes, &r.Kept, &r.Trigger, &r.SQLite, &r.QueuedAt, &r.StartedAt, &r.FinishedAt)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return actions.Result{}, ErrNotFound
+			}
+			if err != nil {
+				return actions.Result{}, err
+			}
+			name, _, err := serviceOf(ctx, tx, c, r.ServiceID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if r.Status != RunSucceeded || r.SnapshotID == "" {
+				return actions.Result{}, actions.Invalid("Only a backup that succeeded and still exists can be kept.")
+			}
+			b := &proto.BackupJob{SnapshotID: r.SnapshotID}
+			if in.Keep {
+				b.TagAdd = []string{"keep"}
+			} else {
+				b.TagRemove = []string{"keep"}
+			}
+			j, server, err := (&Scheduler{d: d}).storageJob(ctx, c.WorkspaceID, r.StorageID, b)
+			if err != nil {
+				return actions.Result{}, actions.Invalid(sentence(err))
+			}
+			j.Kind = proto.JobBackupTag
+			res, err := d.Jobs.RunJob(ctx, server, j, nil)
+			if err != nil {
+				return actions.Result{}, actions.Invalid("Could not reach the server: " + err.Error())
+			}
+			if !res.OK {
+				return actions.Result{}, actions.Invalid(res.Message)
+			}
+			if _, err := tx.Exec(ctx, `update backup_runs set kept = $2 where id = $1`, r.ID, in.Keep); err != nil {
+				return actions.Result{}, err
+			}
+			when := r.QueuedAt.UTC().Format("2 Jan 15:04 UTC")
+			summary := fmt.Sprintf("Kept the %s backup of %s from %s for good", r.Part, name, when)
+			if !in.Keep {
+				summary = fmt.Sprintf("The %s backup of %s from %s follows its policy again", r.Part, name, when)
+			}
+			return actions.Result{Output: map[string]any{"ok": true},
+				Activity: activity.Entry{Summary: summary, TargetKind: "service", TargetID: r.ServiceID.String()}}, nil
+		},
+	})
+}
+
+// RunView is a run with the names people read.
+type RunView struct {
+	Run
+	Service string `json:"service"`
+	Storage string `json:"storage"`
+}
+
+// RunsFor lists the runs of services the actor may see, newest first.
+func RunsFor(ctx context.Context, q db.Querier, ws uuid.UUID, actor actions.Actor, f RunFilter) ([]RunView, error) {
+	list, err := projects.List(ctx, q, actor, ws)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]uuid.UUID, len(list))
+	for i, p := range list {
+		ids[i] = p.ID
+	}
+	limit := f.Limit
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	rows, err := q.Query(ctx, `select `+runColsR+`, s.name, st.name
+		from backup_runs r join services s on s.id = r.service_id join environments e on e.id = s.environment_id
+		join backup_storages st on st.id = r.storage_id
+		where r.workspace_id = $1 and e.project_id = any($2) and ($3::uuid is null or r.service_id = $3) and ($4 = '' or r.status = $4)
+		order by r.queued_at desc, r.id desc limit $5`, ws, ids, f.ServiceID, f.Status, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (RunView, error) {
+		var v RunView
+		x := &v.Run
+		err := r.Scan(&x.ID, &x.WorkspaceID, &x.ServiceID, &x.StorageID, &x.ServerID, &x.Part, &x.Status, &x.Reason,
+			&x.SnapshotID, &x.Bytes, &x.Kept, &x.Trigger, &x.SQLite, &x.QueuedAt, &x.StartedAt, &x.FinishedAt, &v.Service, &v.Storage)
+		return v, err
+	})
+}
+
+// runColsR is runCols for backup_runs as r.
+const runColsR = `r.id, coalesce(r.workspace_id, '00000000-0000-0000-0000-000000000000'), coalesce(r.service_id, '00000000-0000-0000-0000-000000000000'),
+	r.storage_id, coalesce(r.server_id, '00000000-0000-0000-0000-000000000000'), r.part, r.status, r.reason, r.snapshot_id, r.bytes, r.kept,
+	r.trigger, r.sqlite, r.queued_at, r.started_at, r.finished_at`

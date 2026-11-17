@@ -262,6 +262,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// Backups (Phase 4): helpers run them; the control server orchestrates
 	// and never holds the backup key.
 	backupDeps := &backups.Deps{Pool: pool, Box: box, Jobs: engine, Online: hub.Connected, Now: time.Now, Logf: logf}
+	go backups.NewScheduler(backupDeps).Run(runCtx)
 	mux := api.NewRouter(api.Deps{
 		Pool: pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,
 		Limiter: auth.NewLimiter(5, 15*time.Minute, time.Now), Setup: setup, Actions: reg, Servers: srvStore,

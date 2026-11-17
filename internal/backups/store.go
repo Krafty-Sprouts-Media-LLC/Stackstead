@@ -255,9 +255,13 @@ func QueueRun(ctx context.Context, q db.Querier, r *Run) (created bool, err erro
 	if r.Trigger == "" {
 		r.Trigger = "schedule"
 	}
-	tag, err := q.Exec(ctx, `insert into backup_runs (id, workspace_id, service_id, storage_id, server_id, part, status, trigger)
-		values ($1, $2, $3, $4, $5, $6, $7, $8) on conflict do nothing`,
-		r.ID, nullable(r.WorkspaceID), nullable(r.ServiceID), r.StorageID, nullable(r.ServerID), r.Part, r.Status, r.Trigger)
+	var queuedAt *time.Time
+	if !r.QueuedAt.IsZero() {
+		queuedAt = &r.QueuedAt
+	}
+	tag, err := q.Exec(ctx, `insert into backup_runs (id, workspace_id, service_id, storage_id, server_id, part, status, trigger, queued_at)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, coalesce($9, now())) on conflict do nothing`,
+		r.ID, nullable(r.WorkspaceID), nullable(r.ServiceID), r.StorageID, nullable(r.ServerID), r.Part, r.Status, r.Trigger, queuedAt)
 	if err != nil {
 		return false, err
 	}
@@ -290,9 +294,14 @@ func Runs(ctx context.Context, q db.Querier, ws uuid.UUID, f RunFilter) ([]Run, 
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Run, error) { return scanRun(r) })
 }
 
-// FinishRun records how a run ended.
+// FinishRun records how a run ended, now.
 func FinishRun(ctx context.Context, q db.Querier, id uuid.UUID, status, reason, snapshot string, bytes int64) error {
+	return FinishRunAt(ctx, q, id, status, reason, snapshot, bytes, time.Now())
+}
+
+// FinishRunAt records how a run ended, at a given time.
+func FinishRunAt(ctx context.Context, q db.Querier, id uuid.UUID, status, reason, snapshot string, bytes int64, at time.Time) error {
 	_, err := q.Exec(ctx, `update backup_runs set status = $2, reason = $3, snapshot_id = $4, bytes = $5,
-		finished_at = now(), started_at = coalesce(started_at, now()) where id = $1`, id, status, reason, snapshot, bytes)
+		finished_at = $6, started_at = coalesce(started_at, $6) where id = $1`, id, status, reason, snapshot, bytes, at)
 	return err
 }

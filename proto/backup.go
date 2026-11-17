@@ -12,6 +12,7 @@ const (
 	JobBackupForget  JobKind = "backupForget"  // apply retention to tagged snapshots, pruning when asked
 	JobBackupRestore JobKind = "backupRestore" // restore a snapshot into new volumes or a database copy
 	JobVolumeRemove  JobKind = "volumeRemove"  // remove volumes no container uses
+	JobBackupTag     JobKind = "backupTag"     // add or remove tags (keep) on a snapshot
 )
 
 // BackupJob is what a backup job needs. Fields a kind does not use are empty.
@@ -30,6 +31,12 @@ type BackupJob struct {
 	Into       *RestoreTarget `json:"into,omitempty"`
 	// WrapTo are raw P-256 public keys to wrap the key to (key jobs).
 	WrapTo [][]byte `json:"wrapTo,omitempty"`
+	// ForgetIDs are snapshots a forget removes by name (undo points past
+	// their 7 days); with them, Keep and Tags are not used.
+	ForgetIDs []string `json:"forgetIds,omitempty"`
+	// TagAdd and TagRemove change SnapshotID's tags (JobBackupTag).
+	TagAdd    []string `json:"tagAdd,omitempty"`
+	TagRemove []string `json:"tagRemove,omitempty"`
 }
 
 // Repo is a restic repository in an S3-compatible bucket. The secret key is

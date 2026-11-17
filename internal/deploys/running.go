@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -44,6 +45,26 @@ func (e *Engine) saveRunning(ctx context.Context, q db.Querier, wsID, serviceID 
 	}
 	_, err = q.Exec(ctx, `update services set running_spec = $3 where workspace_id = $1 and id = $2`, wsID, serviceID, sealed)
 	return err
+}
+
+// RunningOf is what one service runs, as its last deploy sent it, or nil
+// when it has not been deployed since these records existed. Backups keep it
+// as the service's settings part.
+func RunningOf(ctx context.Context, q db.Querier, box *secrets.Box, serviceID uuid.UUID) (*proto.DesiredService, error) {
+	var sealed []byte
+	if err := q.QueryRow(ctx, `select running_spec from services where id = $1`, serviceID).Scan(&sealed); err != nil || sealed == nil {
+		return nil, err
+	}
+	b, err := box.Open(sealed, runningAAD(serviceID))
+	if err != nil {
+		return nil, err
+	}
+	var ds proto.DesiredService
+	if err := json.Unmarshal(b, &ds); err != nil {
+		return nil, err
+	}
+	ds.Auth = nil
+	return &ds, nil
 }
 
 // running reads what each service of an environment runs, by service.

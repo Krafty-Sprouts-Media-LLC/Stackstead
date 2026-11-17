@@ -438,3 +438,48 @@ func TestOneBackupAtATime(t *testing.T) {
 	<-done
 	<-done
 }
+
+func TestForgetByIDs(t *testing.T) {
+	h := newHelperWorld(t)
+	res := h.job(proto.JobBackupForget, proto.BackupJob{ForgetIDs: []string{"aaa111", "bbb222"}})
+	if !res.OK {
+		t.Fatalf("forget failed: %s", res.Message)
+	}
+	got := strings.Join(h.f.find("forget")[0].o.Cmd, " ")
+	if got != "forget aaa111 bbb222" {
+		t.Fatalf("forget args = %q", got)
+	}
+}
+
+func TestPruneOnlyRunsPrune(t *testing.T) {
+	h := newHelperWorld(t)
+	res := h.job(proto.JobBackupForget, proto.BackupJob{Prune: true})
+	if !res.OK {
+		t.Fatalf("prune failed: %s", res.Message)
+	}
+	if len(h.f.find("forget")) != 0 || len(h.f.find("prune")) != 1 {
+		t.Fatalf("calls = %+v", h.f.calls)
+	}
+}
+
+func TestForgetWithoutRulesRefuses(t *testing.T) {
+	h := newHelperWorld(t)
+	res := h.job(proto.JobBackupForget, proto.BackupJob{})
+	if res.OK || len(h.f.calls) != 0 {
+		t.Fatalf("a forget with no rules ran: %+v", res)
+	}
+}
+
+func TestTagKeepAddsAndRemoves(t *testing.T) {
+	h := newHelperWorld(t)
+	if res := h.job(proto.JobBackupTag, proto.BackupJob{SnapshotID: "abc", TagAdd: []string{"keep"}}); !res.OK {
+		t.Fatalf("tag: %s", res.Message)
+	}
+	if res := h.job(proto.JobBackupTag, proto.BackupJob{SnapshotID: "abc", TagRemove: []string{"keep"}}); !res.OK {
+		t.Fatalf("untag: %s", res.Message)
+	}
+	tags := h.f.find("tag")
+	if len(tags) != 2 || strings.Join(tags[0].o.Cmd, " ") != "tag --add keep abc" || strings.Join(tags[1].o.Cmd, " ") != "tag --remove keep abc" {
+		t.Fatalf("tag calls = %+v", tags)
+	}
+}

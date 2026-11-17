@@ -6,6 +6,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"strconv"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -29,6 +30,40 @@ func (s *server) mountBackups(h func(string, http.HandlerFunc)) {
 	h("PUT /api/v1/workspaces/{ws}/backups/policies/{id}", act("backup.policy.save", 200, map[string]string{"id": "id"}))
 	h("DELETE /api/v1/workspaces/{ws}/backups/policies/{id}", act("backup.policy.delete", 200, map[string]string{"id": "id"}))
 	h("PUT /api/v1/workspaces/{ws}/services/{id}/backup", act("backup.attach", 200, map[string]string{"id": "serviceId"}))
+	h("POST /api/v1/workspaces/{ws}/services/{id}/backup/run", act("backup.run", 200, map[string]string{"id": "serviceId"}))
+	h("GET /api/v1/workspaces/{ws}/backups/coverage", ws(s.backupCoverage))
+	h("GET /api/v1/workspaces/{ws}/backups/runs", ws(s.backupRuns))
+	h("POST /api/v1/workspaces/{ws}/backups/runs/{id}/keep", act("backup.keep", 200, map[string]string{"id": "runId"}))
+}
+
+func (s *server) backupCoverage(w http.ResponseWriter, r *http.Request) {
+	list, err := backups.Coverage(r.Context(), s.Pool, workspaceFrom(r), actorFrom(r), s.Now())
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"services": list})
+}
+
+func (s *server) backupRuns(w http.ResponseWriter, r *http.Request) {
+	f := backups.RunFilter{Status: r.URL.Query().Get("status")}
+	if v := r.URL.Query().Get("service"); v != "" {
+		id, err := uuid.Parse(v)
+		if err != nil {
+			WriteError(w, errNotFound, s.Logf)
+			return
+		}
+		f.ServiceID = &id
+	}
+	if n, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil {
+		f.Limit = n
+	}
+	list, err := backups.RunsFor(r.Context(), s.Pool, workspaceFrom(r), actorFrom(r), f)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"runs": list})
 }
 
 func (s *server) listBackupPolicies(w http.ResponseWriter, r *http.Request) {

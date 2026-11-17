@@ -48,6 +48,10 @@ type Deps struct {
 	Online func(server uuid.UUID) bool
 	Now    func() time.Time
 	Logf   func(string, ...any)
+	// Notify hears failures, late backups and full storages; nil drops them.
+	Notify Notifier
+
+	kick func() // the scheduler's, once it exists
 }
 
 func (d *Deps) now() time.Time {
