@@ -9,7 +9,7 @@ description: Deploy a new image tag from GitHub Actions or any CI with a deploy 
 
 - The service has been added in Stackstead (see [Run an app](/run-an-app/)). It may or may not have been deployed yet; a first deploy from CI takes all of its staged settings.
 - You are a **developer, admin or owner**. Viewers cannot make deploy tokens.
-- Your CI builds the image and pushes it to a registry the server can pull from (with a registry login in **Settings, Integrations** for a private image).
+- Your CI builds the image and pushes it to a registry the server can pull from (with a registry login in **Settings, All connections** for a private image).
 - There is no official GitHub Action yet. The steps below use `curl` or the `stackstead` command.
 
 ## Steps
@@ -61,7 +61,7 @@ The call waits for the deploy, up to 30 minutes. When it succeeds, it answers `2
 {"deploymentId": "...", "status": "succeeded", "tag": "v2.3.1", "url": "https://panel.example.com/w/.../services/...?tab=deployments"}
 ```
 
-`url` opens the service's **Deployments** tab. In the dashboard, the deployment shows **From** `CI`, and Activity says *Deploy of booking-api to v2.3.1 requested from CI*.
+`url` opens the service's **Deployments** section. In the dashboard, the deployment shows **From** `CI`, and Activity says *Deploy of booking-api to v2.3.1 requested from CI*.
 
 When the deploy fails, the call answers `422`, so `curl --fail-with-body` fails the CI step:
 
@@ -112,7 +112,7 @@ POST https://panel.example.com/hooks/deploy/<target>?t=ss_d_...
 
 Stackstead can check your registry and deploy new images by itself, with nothing in CI. Watching belongs to a deploy group.
 
-1. On the service's **Settings** tab, under **Deploy behaviour**, make a deploy group: give it a name and the image repository (for example `ghcr.io/your-org/booking-api`), then choose **Make a group**. A service that is already in a group skips this.
+1. In the service's **Deploy behaviour** section, make a deploy group: give it a name and the image repository (for example `ghcr.io/your-org/booking-api`), then choose **Make a group**. A service that is already in a group skips this.
 2. Under **Registry watching**, write what to follow:
    - a tag, such as `latest`: a new image is deployed whenever the tag points at a new one;
    - a version pattern, such as `v*` or `v2.*`: the newest release version that matches and is newer than the running one is deployed. Pre-releases (`v2.4.0-rc.1`) are skipped.
@@ -122,7 +122,7 @@ It says *Watching for v2.\*. New images deploy by themselves.* Like a CI deploy,
 
 ## The trigger log
 
-Every request to deploy is listed in the **Trigger log** on the **Deployments** tab, with what happened and why, including requests that changed nothing. The last 500 are kept.
+Every request to deploy is listed in the **Trigger log** in the service's **Deployments** section, with what happened and why, including requests that changed nothing. The last 500 are kept.
 
 - **Source**: Dashboard, CI, Registry, Rollback or Promote.
 - **Outcome**:
@@ -155,7 +155,7 @@ A deploy token acts with its creator's access as it is now. If that person leave
 | `422` `Give the image tag to deploy, for example v2.3.1.` | A CI deploy always names a tag. | Send `{"tag": "..."}`. |
 | `404` `We couldn't find that. It may have been removed, or it belongs to a workspace you're not in.` | The target is not the token's own, or was deleted. | A deploy token deploys only its own target. Check the webhook's `<target>`, or make a token for the right one. |
 | `422` with `deploy_failed` | The deploy failed; the current version keeps running. | Read `message` and `detail`, or open `url`. See [Run an app](/run-an-app/#if-it-doesnt-work). |
-| Registry watching: *registry check failed: ...* in the trigger log | Nothing was deployed. | Check the image repository and the registry login in **Settings, Integrations**. |
+| Registry watching: *registry check failed: ...* in the trigger log | Nothing was deployed. | Check the image repository and the registry login in **Settings, All connections**. |
 | `Set the deploy group's image repository first, for example ghcr.io/your-org/app.` | Watching needs to know which repository to check. | Give the group its image repository. |
 | `Check the registry every 1 minute at least, and at most every hour.` | Nothing was changed. | Pick an interval from the list. |
 

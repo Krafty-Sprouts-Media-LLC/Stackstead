@@ -54,7 +54,7 @@ A second database of the same engine gets its name, in capitals with `_` for `-`
 
 The release step is a command that runs once per deploy, before the new copies start, while the old version keeps serving. Use it for database migrations.
 
-1. On the app's **Settings** tab, under **Deploy behaviour**, put the app in a deploy group (give the group a name and choose **Make a group**). A release step needs a deploy group.
+1. In the app's **Deploy behaviour** section, put the app in a deploy group (give the group a name and choose **Make a group**). A release step needs a deploy group.
 2. Under **Release step**, enter the command, for example:
 
    ```sh

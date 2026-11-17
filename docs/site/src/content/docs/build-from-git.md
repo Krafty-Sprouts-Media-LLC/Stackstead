@@ -44,7 +44,7 @@ A delete of a branch, or a push of a tag, deploys nothing. A commit whose messag
 
 ## What happens on a push
 
-Open the deployment from the service's **Deployments** tab. The pipeline page shows each step on one time line, waiting drawn apart from running:
+Open the deployment from the service's **Deployments** section, in the sidebar. The pipeline page shows each step on one time line, waiting drawn apart from running:
 
 1. **Build**: each image builds on the server, side by side, as many at once as the server's build slots allow.
 2. **GitHub checks**: going live waits for the commit's checks to pass. With no checks, it waits 30 seconds for one to appear. A failed check stops the deploy, names the check and links to it, and nothing changes. After 30 minutes the deploy stops and says so. Owners and admins can **Go live without waiting**, which is recorded in Activity. Turn the wait off for a service with **Wait for GitHub checks before going live**.
@@ -84,4 +84,4 @@ The last five images built for each service are kept on its server, whatever the
 
 **Promote** to an environment on another server copies the exact image there through Stackstead's own connections: only the layers the other server lacks travel, compressed, and the receiving server checks the image before using it. No registry is needed.
 
-If you would like every build in a registry too, an owner or admin sets a registry login in **Settings, Integrations** to take builds into one repository. Each build is pushed under its own tag, never `latest`, and a pushed tag never changes.
+If you would like every build in a registry too, an owner or admin sets a registry login in **Settings, All connections** to take builds into one repository. Each build is pushed under its own tag, never `latest`, and a pushed tag never changes.

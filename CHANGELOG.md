@@ -7,6 +7,14 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Changed (the new frame)
+- The dashboard has a new look and frame, from the redesign. A sidebar holds your workspace, **Find anything**, **New** and the menu (Home, Activity, Projects, Deployments, Servers). Inside a service, database, project, server or Settings the menu folds to icons and the thing's own sections take the sidebar; there are no tabs any more. Every section has its own address; old links with `?tab=` still work and land on the right section.
+- **Home** starts with a greeting and one sentence, then the numbers, what needs attention (a server not reporting or nearly full, a failed latest deploy, changes waiting to deploy) beside the deployment running now, your projects with every service and its state, servers with their meters, and recent deployments. A new workspace gets a guide that ticks itself.
+- **Find anything** (Ctrl K, or Cmd K on a Mac) finds services, databases, projects, servers, addresses, deployments (by commit or message), people and the names of variables, only in the projects you are in. It never searches or shows a variable's value.
+- **New** makes a service, a database, a Compose import, a project, a server or a person from anywhere; what you cannot make is shown greyed with who can.
+- **Deployments** lists every deployment in the workspace, running first. A deployment from a push now keeps the first line of its commit message and is titled by it.
+- Settings has sections of its own: Members & roles, API tokens, Git, All connections, and for instance admins the Control server and This installation (people and workspaces together), and Your account. The theme and guidance hints moved to the account menu.
+
 ### Added (Phase 3: build from Git)
 - Build from Git: an instance admin connects GitHub once (GitHub creates the app from Stackstead's settings, with read access to code and checks and nothing more), and workspace owners and admins add the accounts and organisations whose repositories their services build from. A service keeps its registry image and its Git source side by side; switching changes nothing until the next deploy, and switching back loses nothing.
 - Deploy on push: a push to the branch an environment follows builds each affected service's image on its own server and deploys it. Watch paths limit which pushes deploy a service; deploy groups go together; a newer push replaces one still waiting; a deleted branch, a tag or a `[skip ci]` commit deploys nothing and the trigger log says why.

@@ -60,7 +60,7 @@ For the first deploy the dialog says *Takes 1 staged change live. Nothing runs y
 - Visitors reach it only after its health check passes
 - If anything fails, nothing else changes: fix it and deploy again
 
-The **Deployments** tab follows the deploy live. Its log reads like this:
+The service's **Deployments** section follows the deploy live. Its log reads like this:
 
 ```text
 14:02:11  Deploying booking-api to v2.3.1 on app-02
@@ -72,11 +72,11 @@ The **Deployments** tab follows the deploy live. Its log reads like this:
 14:02:25  Done: deployed v2.3.1
 ```
 
-When it is done the service page says *Running v2.3.1 with 1 copy.* Under **Addresses** on the **Overview** tab you find its temporary address, for example `booking-api.203-0-113-7.sslip.io`, marked *Temporary, for testing*. To use your own domain, see [Domains and HTTPS](/domains/).
+When it is done the service page says *Running v2.3.1 with 1 copy.* Under **Addresses** on its **Overview** you find its temporary address, for example `booking-api.203-0-113-7.sslip.io`, marked *Temporary, for testing*. To use your own domain, see [Domains and HTTPS](/domains/).
 
 ## Staged changes
 
-Changes to settings and variables made in the dashboard are not applied at once. They wait as staged changes, and each section of a service's **Settings** tab shows **Staged** while it has one. Choosing **Stage changes** in a section says *Staged. It goes live with the next deploy from the dashboard.*
+Changes to settings and variables made in the dashboard are not applied at once. They wait as staged changes, and each Setup section of a service shows **Staged** while it has one. Choosing **Stage changes** in a section says *Staged. It goes live with the next deploy from the dashboard.*
 
 - **Review** lists every change as what runs now and what it becomes. Secret values are never shown, only whether they are set (`not set`, `set`, `set, changed`, `removed`).
 - **Discard** on a row undoes that one change: *Discarded the change to replicas. It is back to what is running.* **Discard all** undoes every change on the bar: *Discarded. Settings are back to what is running.*
@@ -87,7 +87,7 @@ Deploys from CI and from registry watching change only the image. Staged changes
 
 ## Deploying
 
-Each deploy runs the same steps, in this order. The **Deployments** tab shows them for every deployment: **Checks**, **Pull**, **Release step**, **Start new copies**, **Health check**, **Switch**, **Stop old copies**.
+Each deploy runs the same steps, in this order. The **Deployments** section shows them for every deployment: **Checks**, **Pull**, **Release step**, **Start new copies**, **Health check**, **Switch**, **Stop old copies**.
 
 1. **Checks.** Pre-deploy checks look for setup mistakes before anything changes. Each problem says what is wrong, whether it matters, and **What to do**. A problem marked **Blocks the deploy** stops it; the dialog says *Fix what blocks the deploy first.* A **Warning** is shown and logged, and the deploy goes ahead.
 2. **Pull.** The server downloads the image.
@@ -105,7 +105,7 @@ Only one deploy of a service runs at a time. A second one waits, and the trigger
 
 ## Variables
 
-The **Variables** section of a service's **Settings** tab lists every variable the app gets, with its **Source**. There are three layers:
+A service's **Environment variables** section lists every variable the app gets, with its **Source**. There are three layers:
 
 | Source | What it is |
 |---|---|
@@ -159,13 +159,13 @@ Web traffic reaches the app through its address. For traffic that is not web, su
 
 ## Live output
 
-The **Logs** tab shows the app's output: the last 500 lines first, then new ones as they happen. Search it, or choose **Errors (stderr)**. Secret values are replaced with `••••` before they leave the control server.
+The **Logs** section shows the app's output: the last 500 lines first, then new ones as they happen. Search it, or choose **Errors (stderr)**. Secret values are replaced with `••••` before they leave the control server.
 
-Viewers do not get this tab: output can contain personal data or secrets the app prints.
+Viewers do not get this section: output can contain personal data or secrets the app prints.
 
 ## Roll back
 
-On the **Deployments** tab, choose **Roll back** on a deployment that succeeded, or **Roll back to v2.3.0** in the service's menu. The confirmation says:
+In the **Deployments** section, choose **Roll back** on a deployment that succeeded, or **Roll back to v2.3.0** in the service's menu. The confirmation says:
 
 > Runs the image and settings of the deployment from (its date) again. Database changes are not undone, and variables keep their current values. The version running now is kept, so you can deploy it again.
 
@@ -173,7 +173,7 @@ Each deployment keeps a snapshot of its image and settings; the last 5 are kept 
 
 ## Environments
 
-Add one with the **+** button (**Add environment**) after the environment tabs on the project page (owners and admins).
+Add one with the **+** button (**Add environment**) after the environment switcher on the project page (owners and admins).
 
 - **Start as** **A copy of production** copies its services with their settings and variables, staged. Choose **Make the copy**. Nothing runs until its first deploy.
 - Secret values are never copied. The dialog lists them, for example *Secrets to set before it: APP_KEY.*, and they become required variables, so the first deploy is blocked until they are set.
@@ -190,7 +190,7 @@ A service with a schedule is not kept running: it starts for each run and stops 
 2. Under **When**, write a five-field cron, like `0 3 * * *` for every day at 03:00, in the server's time zone.
 3. Choose **Stage changes**, then deploy.
 
-The **Runs** tab lists each run with **Started**, **Duration**, **Exit code** and **Outcome**, and its output. If a run is still going when the next one is due, the next one is skipped, with the output `skipped: the previous run is still going`. The last 100 runs are kept.
+The **Scheduled runs** section lists each run with **Started**, **Duration**, **Exit code** and **Outcome**, and its output. If a run is still going when the next one is due, the next one is skipped, with the output `skipped: the previous run is still going`. The last 100 runs are kept.
 
 ## If it doesn't work
 
