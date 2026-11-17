@@ -1,0 +1,93 @@
+// The backups API (Phase 4): storages and the backup key's state. Every
+// change goes through an action (internal/backups); reads are for any member.
+// A storage's secret key is never returned.
+package api
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
+)
+
+func (s *server) mountBackups(h func(string, http.HandlerFunc)) {
+	ws := func(fn http.HandlerFunc) http.HandlerFunc { return s.requireAuth(s.requireWorkspace(fn)) }
+	act := func(name string, status int, path map[string]string) http.HandlerFunc {
+		return ws(func(w http.ResponseWriter, r *http.Request) { s.runWithPath(w, r, name, status, path) })
+	}
+	h("GET /api/v1/workspaces/{ws}/backups/storages", ws(s.listBackupStorages))
+	h("POST /api/v1/workspaces/{ws}/backups/storages", act("backup.storage.save", 200, nil))
+	h("PUT /api/v1/workspaces/{ws}/backups/storages/{id}", act("backup.storage.save", 200, map[string]string{"id": "id"}))
+	h("POST /api/v1/workspaces/{ws}/backups/storages/{id}/test", act("backup.storage.test", 200, map[string]string{"id": "id"}))
+	h("DELETE /api/v1/workspaces/{ws}/backups/storages/{id}", act("backup.storage.delete", 200, map[string]string{"id": "id"}))
+	h("GET /api/v1/workspaces/{ws}/backups/key", ws(s.backupKeyState))
+}
+
+// storageView is a storage as the dashboard sees it: ready once a test passed.
+type storageView struct {
+	backups.Storage
+	Ready bool `json:"ready"`
+}
+
+func (s *server) listBackupStorages(w http.ResponseWriter, r *http.Request) {
+	list, err := backups.Storages(r.Context(), s.Pool, workspaceFrom(r))
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	out := make([]storageView, len(list))
+	for i, st := range list {
+		out[i] = storageView{st, st.CheckedAt != nil && st.CheckError == ""}
+	}
+	writeJSON(w, 200, map[string]any{"storages": out})
+}
+
+type keyServer struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+// backupKeyState says whether the workspace's backup key exists, which
+// servers hold it, and which wait for it.
+func (s *server) backupKeyState(w http.ResponseWriter, r *http.Request) {
+	ctx, ws := r.Context(), workspaceFrom(r)
+	made, err := backups.HasKey(ctx, s.Pool, ws)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	holding, err := keyServers(ctx, s, ws, true)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	waiting, err := keyServers(ctx, s, ws, false)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	if !made {
+		waiting = []keyServer{}
+	}
+	writeJSON(w, 200, map[string]any{"made": made, "holding": holding, "waiting": waiting})
+}
+
+func keyServers(ctx context.Context, s *server, ws uuid.UUID, holding bool) ([]keyServer, error) {
+	rows, err := s.Pool.Query(ctx, `select s.id, s.name from servers s where s.workspace_id = $1 and s.removed_at is null
+		and exists (select 1 from backup_key_wraps w where w.workspace_id = s.workspace_id and w.server_id = s.id) = $2
+		order by lower(s.name)`, ws, holding)
+	if err != nil {
+		return nil, err
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (keyServer, error) {
+		var k keyServer
+		return k, r.Scan(&k.ID, &k.Name)
+	})
+	if out == nil {
+		out = []keyServer{}
+	}
+	return out, err
+}

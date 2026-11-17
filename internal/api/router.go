@@ -13,6 +13,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/control"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
@@ -55,6 +56,8 @@ type Deps struct {
 	Box *secrets.Box
 	// Engine runs deploys; it enables the deploy API (nil in tests that do not need it).
 	Engine *deploys.Engine
+	// Backups runs backups (Phase 4); nil turns the backups API off.
+	Backups *backups.Deps
 	// Tunnels relays database tunnels; it enables the tunnel endpoint.
 	Tunnels *fleet.Tunnels
 	// Logs relays live service output; it enables the output streams.
@@ -130,6 +133,9 @@ func NewRouter(d Deps) *http.ServeMux {
 		databases.RegisterActions(d.Actions, d.Box)
 		compose.RegisterActions(d.Actions, d.Box)
 	}
+	if d.Backups != nil {
+		backups.RegisterActions(d.Actions, d.Backups)
+	}
 
 	mux := http.NewServeMux()
 	h := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, s.localOnly(s.jsonOnly(fn))) }
@@ -153,6 +159,9 @@ func NewRouter(d Deps) *http.ServeMux {
 	s.mountPeople(h)
 	s.mountProjects(h)
 	s.mountTokens(h)
+	if d.Backups != nil {
+		s.mountBackups(h)
+	}
 	if d.Box != nil {
 		s.mountVariables(h)
 		s.mountStaged(h)

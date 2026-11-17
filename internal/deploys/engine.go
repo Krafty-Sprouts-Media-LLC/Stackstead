@@ -130,7 +130,8 @@ type Engine struct {
 	done    map[uuid.UUID]chan struct{}
 	actuals map[uuid.UUID]proto.Actual
 	steps   *Steps
-	builds  map[string]stepID // running build jobs, to the step their output belongs to
+	builds  map[string]stepID             // running build jobs, to the step their output belongs to
+	logs    map[string]func(proto.JobLog) // RunJob callers that take a job's output
 	runs    map[uuid.UUID]*runState
 	streams atomic.Uint32 // image copy stream ids handed out
 
@@ -152,7 +153,8 @@ func NewEngine(ctx context.Context, d EngineDeps) (*Engine, error) {
 	}
 	return &Engine{d: d, jobs: map[string]chan proto.JobResult{}, locks: map[uuid.UUID]chan struct{}{},
 		reqs: map[uuid.UUID]Request{}, done: map[uuid.UUID]chan struct{}{}, actuals: map[uuid.UUID]proto.Actual{},
-		steps: NewSteps(d.Pool, d.Box), builds: map[string]stepID{}, runs: map[uuid.UUID]*runState{}}, nil
+		steps: NewSteps(d.Pool, d.Box), builds: map[string]stepID{}, runs: map[uuid.UUID]*runState{},
+		logs: map[string]func(proto.JobLog){}}, nil
 }
 
 // Steps is where deployments keep their steps and logs.
@@ -198,7 +200,12 @@ func (e *Engine) HandleMessage(ctx context.Context, serverID uuid.UUID, env prot
 		}
 		e.mu.Lock()
 		id, ok := e.builds[l.JobID]
+		take := e.logs[l.JobID]
 		e.mu.Unlock()
+		if take != nil {
+			take(l)
+			return
+		}
 		if !ok || id.key != l.StepKey {
 			return
 		}
@@ -1182,6 +1189,23 @@ func plural(n int, one, many string) string {
 		return one
 	}
 	return many
+}
+
+// RunJob sends one job to a server's helper and waits for its result; logs
+// (or nil) receives the job's output as it comes, before the result. Other
+// packages run their jobs through it (backups).
+func (e *Engine) RunJob(ctx context.Context, server uuid.UUID, j proto.Job, logs func(proto.JobLog)) (proto.JobResult, error) {
+	if logs != nil {
+		e.mu.Lock()
+		e.logs[j.ID] = logs
+		e.mu.Unlock()
+		defer func() {
+			e.mu.Lock()
+			delete(e.logs, j.ID)
+			e.mu.Unlock()
+		}()
+	}
+	return e.job(ctx, server, j)
 }
 
 // job sends one step to a helper and waits for its result.
