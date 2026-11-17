@@ -10,7 +10,9 @@ import { ControlSettings } from './ControlSettings'
 import { GitHubSettings } from './GitHub'
 import { IntegrationsSettings } from './IntegrationsSettings'
 import { MembersSettings } from './MembersSettings'
+import { NotificationsSettings } from './NotificationsSettings'
 import { PeopleSettings } from './PeopleSettings'
+import { PlatformBackup } from './PlatformBackup'
 import { TokensSettings } from './TokensSettings'
 import { TwoStepSettings } from './TwoStepSettings'
 import { WorkspacesSettings } from './WorkspacesSettings'
@@ -30,6 +32,7 @@ export type SettingsTab =
 export type SettingsSection =
 	| 'members'
 	| 'tokens'
+	| 'notifications'
 	| 'git'
 	| 'connections'
 	| 'control'
@@ -47,6 +50,12 @@ const HEAD: Record<SettingsSection, { kind: string; title: string; sentence: (ws
 		title: 'API tokens',
 		sentence: () =>
 			'Keys for scripts and CI. Each acts with the rights it was given and shows when it was last used.',
+	},
+	notifications: {
+		kind: 'bell',
+		title: 'Notifications',
+		sentence: () =>
+			'Where Stackstead tells you about problems, by email and Telegram. Each channel is used once a test message arrives.',
 	},
 	git: {
 		kind: 'git-branch',
@@ -66,7 +75,8 @@ const HEAD: Record<SettingsSection, { kind: string; title: string; sentence: (ws
 	installation: {
 		kind: 'layout-grid',
 		title: 'This installation',
-		sentence: () => 'Everyone who can sign in here, and every workspace on this installation.',
+		sentence: () =>
+			"Everyone who can sign in here, every workspace on this installation, and Stackstead's own backup.",
 	},
 	account: {
 		kind: 'user',
@@ -94,6 +104,7 @@ export function SettingsPage({ section = 'members' }: { section?: SettingsSectio
 			<div className="min-w-0 space-y-5">
 				{section === 'members' && <MembersSettings />}
 				{section === 'tokens' && <TokensSettings />}
+				{section === 'notifications' && <NotificationsSettings ws={w.id} />}
 				{section === 'git' && <GitHubSettings />}
 				{section === 'connections' && <IntegrationsSettings />}
 				{section === 'control' && <ControlSettings />}
@@ -101,6 +112,7 @@ export function SettingsPage({ section = 'members' }: { section?: SettingsSectio
 					<>
 						<PeopleSettings />
 						<WorkspacesSettings />
+						<PlatformBackup />
 					</>
 				)}
 				{section === 'account' && <TwoStepSettings />}
