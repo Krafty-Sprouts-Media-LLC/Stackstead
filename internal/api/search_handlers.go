@@ -15,6 +15,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 )
 
 // searchEach is how many items each group returns; its total counts all.
@@ -41,17 +42,29 @@ func (s *server) visibleEnvironments(ctx context.Context, actor actions.Actor, w
 	}
 	where := map[uuid.UUID]envPlace{}
 	ids := []uuid.UUID{}
+	names := map[uuid.UUID]string{}
+	pids := make([]uuid.UUID, 0, len(list))
 	for _, p := range list {
-		envs, err := projects.Environments(ctx, s.Pool, ws, p.ID)
-		if err != nil {
+		names[p.ID] = p.Name
+		pids = append(pids, p.ID)
+	}
+	// One query for every visible project's environments.
+	rows, err := s.Pool.Query(ctx, `select id, project_id, name from environments
+		where workspace_id = $1 and project_id = any($2) order by created_at`, ws, pids)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, pid uuid.UUID
+		var name string
+		if err := rows.Scan(&id, &pid, &name); err != nil {
 			return nil, nil, nil, err
 		}
-		for _, e := range envs {
-			where[e.ID] = envPlace{p.ID, p.Name, e.Name}
-			ids = append(ids, e.ID)
-		}
+		where[id] = envPlace{pid, names[pid], name}
+		ids = append(ids, id)
 	}
-	return where, ids, list, nil
+	return where, ids, list, rows.Err()
 }
 
 type searchItem struct {
@@ -70,6 +83,9 @@ type searchGroup struct {
 
 func (s *server) search(w http.ResponseWriter, r *http.Request) {
 	ctx, ws := r.Context(), workspaceFrom(r)
+	// Setup (domains, variables) is for developers and above: a viewer is
+	// never offered a variable, and an address opens its service's overview.
+	setup := actorFrom(r).Role.AtLeast(tenancy.RoleDeveloper)
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	if n := utf8.RuneCountInString(q); n < 2 || n > 100 {
 		WriteError(w, invalid("Type at least 2 and at most 100 characters to search."), s.Logf)
@@ -160,7 +176,10 @@ func (s *server) search(w http.ResponseWriter, r *http.Request) {
 		var host, name string
 		var svc uuid.UUID
 		if rows.Scan(&host, &svc, &name, &ag.Total) == nil {
-			to := base + "/services/" + svc.String() + "/domains"
+			to := base + "/services/" + svc.String()
+			if setup {
+				to += "/domains"
+			}
 			ag.Items = append(ag.Items, searchItem{ID: svc.String(), Label: host, Hint: name, To: to})
 			if strings.EqualFold(host, q) {
 				exact = map[string]string{"kind": "address", "id": svc.String(), "to": to}
@@ -222,31 +241,34 @@ func (s *server) search(w http.ResponseWriter, r *http.Request) {
 	rows.Close()
 	groups = append(groups, mg)
 
-	// Variables: names only. A deleted one (next is null) is not found.
+	// Variables: names only. A deleted one (next is null) is not found. Not
+	// for viewers, who may not open a service's or project's variables.
 	vg := searchGroup{Kind: "variables", Items: []searchItem{}}
-	rows, err = s.Pool.Query(ctx, `select v.name, v.environment_id, v.service_id, coalesce(sv.name, ''), count(*) over ()
-		from variables v left join services sv on sv.id = v.service_id
-		where v.workspace_id = $1 and v.environment_id = any($2) and v.next is not null and v.name ilike $3
-		order by lower(v.name) limit $4`, ws, envIDs, like, searchEach)
-	if err != nil {
-		WriteError(w, err, s.Logf)
-		return
-	}
-	for rows.Next() {
-		var name, svcName string
-		var env uuid.UUID
-		var svc *uuid.UUID
-		if rows.Scan(&name, &env, &svc, &svcName, &vg.Total) == nil {
-			at := where[env]
-			it := searchItem{ID: name, Label: name, Hint: "Shared in " + at.project + " · " + at.envNm,
-				To: base + "/projects/" + at.projectID.String() + "/variables?env=" + at.envNm}
-			if svc != nil {
-				it.ID, it.Hint, it.To = svc.String()+"/"+name, svcName, base+"/services/"+svc.String()+"/variables"
-			}
-			vg.Items = append(vg.Items, it)
+	if setup {
+		rows, err = s.Pool.Query(ctx, `select v.name, v.environment_id, v.service_id, coalesce(sv.name, ''), count(*) over ()
+			from variables v left join services sv on sv.id = v.service_id
+			where v.workspace_id = $1 and v.environment_id = any($2) and v.next is not null and v.name ilike $3
+			order by lower(v.name) limit $4`, ws, envIDs, like, searchEach)
+		if err != nil {
+			WriteError(w, err, s.Logf)
+			return
 		}
+		for rows.Next() {
+			var name, svcName string
+			var env uuid.UUID
+			var svc *uuid.UUID
+			if rows.Scan(&name, &env, &svc, &svcName, &vg.Total) == nil {
+				at := where[env]
+				it := searchItem{ID: name, Label: name, Hint: "Shared in " + at.project + " · " + at.envNm,
+					To: base + "/projects/" + at.projectID.String() + "/variables?env=" + at.envNm}
+				if svc != nil {
+					it.ID, it.Hint, it.To = svc.String()+"/"+name, svcName, base+"/services/"+svc.String()+"/variables"
+				}
+				vg.Items = append(vg.Items, it)
+			}
+		}
+		rows.Close()
 	}
-	rows.Close()
 	groups = append(groups, vg)
 
 	for _, kind := range []struct{ name, sql string }{

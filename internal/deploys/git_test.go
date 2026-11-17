@@ -595,3 +595,28 @@ func TestPush_DeploymentKeepsTheCommitMessage(t *testing.T) {
 		t.Fatalf("commit message %q", d.CommitMessage)
 	}
 }
+
+// The workspace's list is polled often: it reads no deployment's log.
+func TestForWorkspace_ListsWithoutLogs(t *testing.T) {
+	g := setupGit(t)
+	ids, _ := g.onPush(t, "d-log", push(commit('b')))
+	if len(ids) != 1 {
+		t.Fatalf("queued %v", ids)
+	}
+	g.wait(t, ids[0])
+	ctx := context.Background()
+	id := ids[0]
+	if err := deploys.AppendLog(ctx, g.pool, g.ws, id, "a long build log\n"); err != nil {
+		t.Fatal(err)
+	}
+	list, err := deploys.ForWorkspace(ctx, g.pool, g.ws, []uuid.UUID{g.env}, nil, "", 10)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("list = %v, %v", list, err)
+	}
+	if list[0].Log != "" {
+		t.Fatalf("the list read the log: %q", list[0].Log)
+	}
+	if one, _ := deploys.Get(ctx, g.pool, g.ws, id); one.Log == "" {
+		t.Fatal("one deployment should still read its log")
+	}
+}

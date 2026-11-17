@@ -168,11 +168,15 @@ func ForService(ctx context.Context, q db.Querier, wsID, serviceID uuid.UUID, li
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Deployment, error) { return scanDep(r) })
 }
 
+// listCols are depCols without the log and the settings snapshot, which a
+// list never shows: the workspace's list is polled every few seconds.
+var listCols = strings.Replace(depCols, "snapshot, log,", "null::jsonb, ''::text,", 1)
+
 // ForWorkspace lists a workspace's deployments in the given environments,
 // newest first: those made before before (when set) and with the given
 // status (when not empty), at most limit.
 func ForWorkspace(ctx context.Context, q db.Querier, wsID uuid.UUID, envIDs []uuid.UUID, before *time.Time, status Status, limit int) ([]Deployment, error) {
-	rows, err := q.Query(ctx, `select `+depCols+` from deployments
+	rows, err := q.Query(ctx, `select `+listCols+` from deployments
 		where workspace_id = $1 and environment_id = any($2)
 		and ($3::timestamptz is null or created_at < $3) and ($4 = '' or status = $4)
 		order by created_at desc limit $5`, wsID, envIDs, before, string(status), limit)

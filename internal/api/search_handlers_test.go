@@ -152,3 +152,26 @@ func TestSearch_ShortQueryRefused(t *testing.T) {
 		t.Fatalf("one letter = %d, want 422", code)
 	}
 }
+
+// A viewer is never led to a page they may not open: no variables (Setup is
+// for developers), and an address opens its service's overview.
+func TestSearch_ViewerNeverLedToARefusal(t *testing.T) {
+	f := newSearchFixture(t)
+	f.e.do(f.owner, "POST", f.base+"/environments/"+f.shopEnv+"/variables", map[string]any{"name": "SHOP_KEY", "value": "x"})
+	if code, out := f.e.do(f.owner, "POST", f.base+"/services/"+f.shopSvc+"/domains", map[string]any{"host": "shop.example.com"}); code != 201 {
+		t.Fatalf("add domain = %d %v", code, out)
+	}
+	viewer, _ := f.e.join(f.owner, f.ws, "viewer@example.com", "viewer")
+	_, out := f.search(viewer, "shop")
+	if total, labels := group(out, "variables"); total != 0 {
+		t.Fatalf("a viewer found variables: %v", labels)
+	}
+	_, out = f.search(viewer, "shop.example.com")
+	ex, _ := out["exact"].(map[string]any)
+	if ex == nil || ex["to"] != "/w/"+f.ws+"/services/"+f.shopSvc {
+		t.Fatalf("a viewer's exact address = %v", out["exact"])
+	}
+	if strings.Contains(fmt.Sprint(out), "/domains") {
+		t.Fatalf("a viewer was sent to Domains: %v", out)
+	}
+}
