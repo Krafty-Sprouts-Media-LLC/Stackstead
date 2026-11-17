@@ -92,7 +92,8 @@ func registerRunActions(reg *actions.Registry, d *Deps) {
 			if r.Status != RunSucceeded || r.SnapshotID == "" {
 				return actions.Result{}, actions.Invalid("Only a backup that succeeded and still exists can be kept.")
 			}
-			b := &proto.BackupJob{SnapshotID: r.SnapshotID}
+			// By its run tag: tagging gives the point a new name, read back below.
+			b := &proto.BackupJob{Tags: []string{"run:" + r.ID.String()}}
 			if in.Keep {
 				b.TagAdd = []string{"keep"}
 			} else {
@@ -110,7 +111,11 @@ func registerRunActions(reg *actions.Registry, d *Deps) {
 			if !res.OK {
 				return actions.Result{}, actions.Invalid(res.Message)
 			}
-			if _, err := tx.Exec(ctx, `update backup_runs set kept = $2 where id = $1`, r.ID, in.Keep); err != nil {
+			snap := r.SnapshotID
+			if res.Backup != nil && snapshotName.MatchString(res.Backup.SnapshotIDs["tagged"]) {
+				snap = res.Backup.SnapshotIDs["tagged"]
+			}
+			if _, err := tx.Exec(ctx, `update backup_runs set kept = $2, snapshot_id = $3 where id = $1`, r.ID, in.Keep, snap); err != nil {
 				return actions.Result{}, err
 			}
 			when := r.QueuedAt.UTC().Format("2 Jan 15:04 UTC")

@@ -622,3 +622,23 @@ func TestRestoreSettingsReadsBack(t *testing.T) {
 		t.Fatalf("res = %+v", res)
 	}
 }
+
+// restic's tag command rewrites a snapshot under a new ID, so a tag job finds
+// the point by its run tag and reports the new ID.
+func TestTagByRunReturnsNewID(t *testing.T) {
+	h := newHelperWorld(t)
+	h.f.answer = func(args []string, _ []byte) (string, error) {
+		if args[0] == "snapshots" {
+			return `[{"id":"ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000","tags":["run:r1","keep"]}]`, nil
+		}
+		return "", nil
+	}
+	res := h.job(proto.JobBackupTag, proto.BackupJob{Tags: []string{"run:r1"}, TagAdd: []string{"keep"}})
+	if !res.OK || res.Backup.SnapshotIDs["tagged"] != "ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000" {
+		t.Fatalf("res = %+v", res)
+	}
+	tag := strings.Join(h.f.find("tag")[0].o.Cmd, " ")
+	if !strings.Contains(tag, "--add keep") || !strings.Contains(tag, "--tag run:r1") {
+		t.Fatalf("tag args = %q", tag)
+	}
+}

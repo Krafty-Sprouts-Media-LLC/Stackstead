@@ -537,3 +537,26 @@ func TestBadSnapshotNameRefused(t *testing.T) {
 		t.Fatalf("run = %+v", r)
 	}
 }
+
+// Keeping a point for good gives it a new name (restic rewrites it); the run
+// records the new one, so the point can still be restored and un-kept.
+func TestKeepRecordsTheNewSnapshotName(t *testing.T) {
+	x := newSched(t)
+	x.tick(t, at(2, 0))
+	run := x.runs(t, x.app)[0]
+	x.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackupTag {
+			if len(j.Backup.Tags) != 1 || j.Backup.Tags[0] != "run:"+run.ID.String() {
+				return proto.JobResult{ID: j.ID, Message: "tagged by snapshot name"}, true
+			}
+			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{SnapshotIDs: map[string]string{"tagged": "beefbeefbeefbeef"}}}, true
+		}
+		return proto.JobResult{}, false
+	}
+	if _, err := x.exec(t, admin, "backup.keep", map[string]any{"runId": run.ID, "keep": true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := x.runs(t, x.app)[0]; !got.Kept || got.SnapshotID != "beefbeefbeefbeef" {
+		t.Fatalf("run after keep = %+v", got)
+	}
+}

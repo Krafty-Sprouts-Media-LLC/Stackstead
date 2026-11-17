@@ -139,7 +139,16 @@ func (r *Reconciler) backupJob(ctx context.Context, j proto.Job, logs func(proto
 		}
 		return res
 	case proto.JobBackupTag:
-		if !snapshotName.MatchString(b.SnapshotID) || len(b.TagAdd)+len(b.TagRemove) == 0 {
+		// A point is found by its run tag: restic's tag command rewrites a
+		// snapshot under a new name, which is read back and reported.
+		var filter []string
+		for _, t := range b.Tags {
+			if !tagName.MatchString(t) {
+				return fail("%q is not a tag a restore point can have.", t)
+			}
+			filter = append(filter, "--tag", t)
+		}
+		if (len(filter) == 0 && !snapshotName.MatchString(b.SnapshotID)) || len(b.TagAdd)+len(b.TagRemove) == 0 {
 			return fail("The job did not say which restore point to mark.")
 		}
 		args := []string{"tag"}
@@ -155,8 +164,26 @@ func (r *Reconciler) backupJob(ctx context.Context, j proto.Job, logs func(proto
 			}
 			args = append(args, "--remove", t)
 		}
-		if _, err := r.Restic.Run(ctx, b.Repo, pw, append(args, "--", b.SnapshotID), nil, nil, io.Discard); err != nil {
+		if len(filter) > 0 {
+			args = append(args, filter...)
+		} else {
+			args = append(args, "--", b.SnapshotID)
+		}
+		if _, err := r.Restic.Run(ctx, b.Repo, pw, args, nil, nil, io.Discard); err != nil {
 			return fail("%s", resticMessage(err))
+		}
+		if len(filter) > 0 {
+			var out bytes.Buffer
+			if _, err := r.Restic.Run(ctx, b.Repo, pw, append([]string{"snapshots", "--json"}, filter...), nil, nil, &out); err != nil {
+				return fail("The point was marked, but its new name could not be read: %s", resticMessage(err))
+			}
+			var snaps []struct {
+				ID string `json:"id"`
+			}
+			_ = json.Unmarshal(out.Bytes(), &snaps)
+			if len(snaps) == 1 && snapshotName.MatchString(snaps[0].ID) {
+				res.Backup.SnapshotIDs = map[string]string{"tagged": snaps[0].ID}
+			}
 		}
 		return res
 	case proto.JobBackupRestore:
