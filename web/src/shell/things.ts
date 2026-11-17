@@ -5,7 +5,7 @@
 import type { Role } from '@/api/types'
 
 /** A kind of thing that has sections. */
-export type ThingKind = 'service' | 'database' | 'project' | 'server' | 'settings'
+export type ThingKind = 'service' | 'database' | 'project' | 'server' | 'settings' | 'backups'
 
 /** One section of a thing. */
 export interface Section {
@@ -74,6 +74,17 @@ export const THINGS: Record<ThingKind, SectionGroup[]> = {
 			],
 		},
 	],
+	backups: [
+		{
+			items: [
+				{ id: 'coverage', label: 'Coverage' },
+				{ id: 'runs', label: 'Runs' },
+				{ id: 'policies', label: 'Policies' },
+				{ id: 'storage', label: 'Storage' },
+				{ id: 'key', label: 'Recovery key' },
+			],
+		},
+	],
 	settings: [
 		{
 			label: 'Workspace',
@@ -127,19 +138,24 @@ const ROOT: Record<ThingKind, string> = {
 	project: 'projects',
 	server: 'servers',
 	settings: 'settings',
+	backups: 'backups',
 }
+
+/** Kinds with sections but no item: one per workspace. */
+const SINGLE = new Set<ThingKind>(['settings', 'backups'])
 
 /** The address of a thing's section: /w/<ws>/services/<id>/<section>, or /w/<ws>/settings/<section>. */
 export function sectionPath(ws: string, kind: ThingKind, id: string | undefined, section: string): string {
-	return kind === 'settings' ? `/w/${ws}/settings/${section}` : `/w/${ws}/${ROOT[kind]}/${id}/${section}`
+	return SINGLE.has(kind) ? `/w/${ws}/${ROOT[kind]}/${section}` : `/w/${ws}/${ROOT[kind]}/${id}/${section}`
 }
 
 /** Which thing an address is in, if any: ["service", "s1", "variables"]. */
 export function thingAt(path: string): { kind: ThingKind; id?: string; section?: string } | undefined {
 	const parts = path.split('/').filter(Boolean)
 	if (parts[0] !== 'w' || parts.length < 3) return undefined
-	if (parts[2] === 'settings') return { kind: 'settings', section: parts[3] }
-	const kind = (Object.keys(ROOT) as ThingKind[]).find((k) => ROOT[k] === parts[2] && k !== 'settings')
+	const single = [...SINGLE].find((k) => ROOT[k] === parts[2])
+	if (single) return { kind: single, section: parts[3] }
+	const kind = (Object.keys(ROOT) as ThingKind[]).find((k) => ROOT[k] === parts[2] && !SINGLE.has(k))
 	if (!kind || !parts[3]) return undefined
 	return { kind, id: parts[3], section: parts[4] }
 }

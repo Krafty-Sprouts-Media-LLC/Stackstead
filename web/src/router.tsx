@@ -30,6 +30,7 @@ import { Loading } from './routes/auth/Loading'
 import { ResetPage } from './routes/auth/ResetPage'
 import { SetupPage } from './routes/auth/SetupPage'
 import { SignInPage } from './routes/auth/SignInPage'
+import { BackupsPage, type BackupsPart } from './routes/backups/BackupsPage'
 import { DatabasePage, type DatabaseTab } from './routes/databases/DatabasePage'
 import { DatabasesPage } from './routes/databases/DatabasesPage'
 import { DeploymentPage } from './routes/deployments/DeploymentPage'
@@ -458,6 +459,24 @@ const settingsSectionRoute = createRoute({
 	},
 })
 
+const backupsRoute = createRoute({
+	getParentRoute: () => wsRoute,
+	path: '/backups',
+	beforeLoad: ({ params }) => {
+		throw redirect({ to: '/w/$ws/backups/$section', params: { ...params, section: 'coverage' } })
+	},
+})
+
+const backupsSectionRoute = createRoute({
+	getParentRoute: () => wsRoute,
+	path: '/backups/$section',
+	beforeLoad: ({ context, params }) => checkSection('backups', params.section, context.me, params.ws),
+	component: function BackupsSection() {
+		const { section } = backupsSectionRoute.useParams()
+		return <BackupsPage section={section as BackupsPart} />
+	},
+})
+
 /** The route tree, exported for tests. */
 export const routeTree = rootRoute.addChildren([
 	setupRoute,
@@ -486,6 +505,8 @@ export const routeTree = rootRoute.addChildren([
 			activityRoute,
 			settingsRoute,
 			settingsSectionRoute,
+			backupsRoute,
+			backupsSectionRoute,
 		]),
 	]),
 ])

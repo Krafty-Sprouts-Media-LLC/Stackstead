@@ -65,10 +65,14 @@ function useHead(kind: ThingKind, id: string | undefined): Head | undefined {
 	const ws = useWorkspace()?.id ?? ''
 	const isService = kind === 'service' || kind === 'database'
 	const svc = useQuery({ ...serviceQuery(ws, id ?? ''), enabled: isService && !!id })
-	const projects = useQuery({ ...projectsQuery(ws), enabled: kind !== 'server' && kind !== 'settings' })
+	const projects = useQuery({
+		...projectsQuery(ws),
+		enabled: kind !== 'server' && kind !== 'settings' && kind !== 'backups',
+	})
 	const server = useQuery({ ...serverQuery(ws, id ?? ''), enabled: kind === 'server' && !!id })
 	const servers = useQuery({ ...serversQuery(ws), enabled: kind === 'server' })
 	if (kind === 'settings') return { name: 'Settings' }
+	if (kind === 'backups') return { name: 'Backups' }
 	if (kind === 'server') {
 		if (!server.data) return undefined
 		const s = server.data

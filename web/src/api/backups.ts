@@ -1,0 +1,184 @@
+// The backups API (Phase 4): coverage, runs, policies, storages, the key
+// and restores. Storages never carry their secret key; the recovery key is
+// shown through a one-off request, never a cached query.
+import { queryOptions } from '@tanstack/react-query'
+import { api } from './client'
+
+export type CoverageState = 'covered' | 'one-place' | 'late' | 'failing' | 'none'
+
+export interface PartCoverage {
+	part: 'database' | 'volumes' | 'settings' | 'files'
+	lastAt: string | null
+	held: number
+	wanted: number
+}
+
+export interface ServiceCoverage {
+	serviceId: string
+	name: string
+	kind: 'app' | 'database' | 'platform'
+	projectId: string
+	project: string
+	env: string
+	policyId: string | null
+	policy: string
+	state: CoverageState
+	reason: string
+	parts: PartCoverage[]
+	lastOk: string | null
+	sqliteHint: boolean
+}
+
+export interface Storage {
+	id: string
+	name: string
+	endpoint: string
+	bucket: string
+	region: string
+	prefix: string
+	accessKeyId: string
+	limitBytes: number | null
+	usedBytes: number
+	checkedAt: string | null
+	checkError: string
+	ready: boolean
+}
+
+export interface Policy {
+	id: string
+	name: string
+	every: 'hour' | 'day'
+	at: string
+	keepHourly: number
+	keepDaily: number
+	keepWeekly: number
+	keepMonthly: number
+	storageIds: string[]
+	isDefault: boolean
+	services: number
+}
+
+export interface BackupRun {
+	id: string
+	serviceId: string
+	service: string
+	storageId: string
+	storage: string
+	part: string
+	status: 'queued' | 'running' | 'succeeded' | 'failed' | 'skipped'
+	reason: string
+	snapshotId: string
+	bytes: number
+	kept: boolean
+	trigger: 'schedule' | 'manual' | 'undo'
+	queuedAt: string
+	startedAt: string | null
+	finishedAt: string | null
+}
+
+export interface KeyState {
+	made: boolean
+	holding: { id: string; name: string }[]
+	waiting: { id: string; name: string }[]
+}
+
+export interface Restore {
+	id: string
+	serviceId: string
+	storageId: string
+	pointAt: string
+	parts: string[]
+	state: 'preparing' | 'checking' | 'ready' | 'applying' | 'applied' | 'discarded' | 'failed' | 'undone'
+	copies: Record<string, string>
+	checks: { name: string; ok: boolean; detail: string }[]
+	address: string
+	username: string
+	error: string
+	createdAt: string
+	updatedAt: string
+	members: string[]
+	alsoAffected: string[]
+}
+
+const base = (ws: string) => `/api/v1/workspaces/${ws}/backups`
+
+export const coverageQuery = (ws: string) =>
+	queryOptions({
+		queryKey: ['backups', ws, 'coverage'],
+		queryFn: () => api<{ services: ServiceCoverage[] }>(`${base(ws)}/coverage`).then((r) => r.services),
+		refetchInterval: 30_000,
+	})
+
+export const storagesQuery = (ws: string) =>
+	queryOptions({
+		queryKey: ['backups', ws, 'storages'],
+		queryFn: () => api<{ storages: Storage[] }>(`${base(ws)}/storages`).then((r) => r.storages),
+	})
+
+export const policiesQuery = (ws: string) =>
+	queryOptions({
+		queryKey: ['backups', ws, 'policies'],
+		queryFn: () => api<{ policies: Policy[] }>(`${base(ws)}/policies`).then((r) => r.policies),
+	})
+
+export const runsQuery = (ws: string, filter: { service?: string; status?: string; limit?: number } = {}) => {
+	const q = new URLSearchParams()
+	if (filter.service) q.set('service', filter.service)
+	if (filter.status) q.set('status', filter.status)
+	if (filter.limit) q.set('limit', String(filter.limit))
+	const qs = q.toString()
+	return queryOptions({
+		queryKey: ['backups', ws, 'runs', qs],
+		queryFn: () => api<{ runs: BackupRun[] }>(`${base(ws)}/runs${qs ? `?${qs}` : ''}`).then((r) => r.runs),
+		refetchInterval: 15_000,
+	})
+}
+
+export const keyQuery = (ws: string) =>
+	queryOptions({ queryKey: ['backups', ws, 'key'], queryFn: () => api<KeyState>(`${base(ws)}/key`) })
+
+export const restoreQuery = (ws: string, id: string) =>
+	queryOptions({
+		queryKey: ['backups', ws, 'restore', id],
+		queryFn: () => api<Restore>(`${base(ws)}/restores/${id}`),
+		refetchInterval: (q) => {
+			const s = q.state.data?.state
+			return s === 'preparing' || s === 'checking' || s === 'applying' ? 2000 : false
+		},
+	})
+
+/** Calls an action route with a JSON body. */
+export const post = <T = unknown>(path: string, body: unknown = {}, method = 'POST') =>
+	api<T>(path, { method, body })
+
+export const backupsPath = base
+
+const GiB = 1024 ** 3
+
+/** "85.0 of 100.0 GB", or "85.0 GB" without a limit. */
+export function usedOf(s: Pick<Storage, 'usedBytes' | 'limitBytes'>): string {
+	const used = (s.usedBytes / GiB).toFixed(1)
+	return s.limitBytes ? `${used} of ${(s.limitBytes / GiB).toFixed(1)} GB` : `${used} GB`
+}
+
+/** How full a storage with a limit is, 0 to 100 (0 without a limit). */
+export function fullness(s: Pick<Storage, 'usedBytes' | 'limitBytes'>): number {
+	return s.limitBytes ? Math.round((s.usedBytes / s.limitBytes) * 100) : 0
+}
+
+/** What a coverage state is called on screen. */
+export const STATE_LABEL: Record<CoverageState, string> = {
+	covered: 'Covered',
+	'one-place': 'In one place only',
+	late: 'Late',
+	failing: 'Failing',
+	none: 'Not backed up',
+}
+
+/** A part's name for people. */
+export const PART_LABEL: Record<string, string> = {
+	database: 'Database',
+	volumes: 'Files',
+	files: 'Files',
+	settings: 'Settings',
+}
