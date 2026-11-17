@@ -42,6 +42,7 @@ import { ProjectsPage } from './routes/projects/ProjectsPage'
 import { ServerPage, type ServerTab } from './routes/servers/ServerPage'
 import { ServersPage } from './routes/servers/ServersPage'
 import { ServicePage, type ServiceTab } from './routes/services/ServicePage'
+import type { SetupSection } from './routes/services/SettingsTab'
 import { GitHubLanding, type GitHubReturn } from './routes/settings/GitHubLanding'
 import { SettingsPage, type SettingsTab } from './routes/settings/SettingsPage'
 import { WorkspaceGate } from './routes/WorkspaceGate'
@@ -337,7 +338,14 @@ const serviceSectionRoute = createRoute({
 	beforeLoad: ({ context, params }) => checkSection('service', params.section, context.me, params.ws),
 	component: function ServiceSection() {
 		const { id, section } = serviceSectionRoute.useParams()
-		return <ServicePage key={id} id={id} tab={SERVICE_TAB[section] ?? 'settings'} />
+		return (
+			<ServicePage
+				key={id}
+				id={id}
+				tab={SERVICE_TAB[section] ?? 'settings'}
+				setup={section as SetupSection}
+			/>
+		)
 	},
 })
 

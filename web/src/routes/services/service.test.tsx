@@ -165,7 +165,7 @@ describe('service page', () => {
 			},
 			[`POST ${W}/variables/v1/reveal`]: { body: { value: 'sk_live_51abc' } },
 		})
-		renderAt('/w/w1/services/s1?tab=settings')
+		renderAt('/w/w1/services/s1/variables')
 		const row = (await screen.findByText('STRIPE_SECRET_KEY', { selector: 'td *' })).closest(
 			'tr',
 		) as HTMLElement
@@ -194,7 +194,7 @@ describe('service page', () => {
 				},
 			},
 		})
-		renderAt('/w/w1/services/s1?tab=settings')
+		renderAt('/w/w1/services/s1/variables')
 		const row = (await screen.findByText('STRIPE_SECRET_KEY', { selector: 'td *' })).closest(
 			'tr',
 		) as HTMLElement
@@ -348,7 +348,7 @@ describe('service page', () => {
 		const calls = api('admin', {
 			[`POST ${W}/services/s1/domains`]: { body: { host: 'shop.example.com' } },
 		})
-		renderAt('/w/w1/services/s1?tab=settings')
+		renderAt('/w/w1/services/s1/domains')
 		await userEvent.type(await screen.findByRole('textbox', { name: 'New domain' }), 'shop.example.com')
 		await userEvent.click(screen.getByRole('button', { name: 'More options' }))
 		await userEvent.click(screen.getByRole('checkbox', { name: /Send visitors from http to https/ }))
@@ -411,10 +411,26 @@ describe('service page', () => {
 				},
 			},
 		})
-		renderAt('/w/w1/services/s1?tab=settings')
+		renderAt('/w/w1/services/s1/deploy')
 		expect(await screen.findByDisplayValue('php artisan migrate --force')).toBeInTheDocument()
 		expect(screen.getByDisplayValue('v2.*')).toBeInTheDocument()
 	})
+	it('Reaching it holds the health check and the ports, and nothing else', async () => {
+		api('developer')
+		renderAt('/w/w1/services/s1/reaching')
+		expect(await screen.findByRole('heading', { name: 'Health check' })).toBeInTheDocument()
+		expect(screen.getByRole('heading', { name: 'Network & ports' })).toBeInTheDocument()
+		expect(screen.queryByRole('heading', { name: 'Resources & copies' })).not.toBeInTheDocument()
+		expect(screen.queryByRole('navigation', { name: 'Settings sections' })).not.toBeInTheDocument()
+	})
+
+	it('each Setup address shows its own section', async () => {
+		api('developer')
+		renderAt('/w/w1/services/s1/resources')
+		expect(await screen.findByRole('heading', { name: 'Resources & copies' })).toBeInTheDocument()
+		expect(screen.queryByRole('heading', { name: 'Health check' })).not.toBeInTheDocument()
+	})
+
 	it('a service never deployed does not connect to its output', async () => {
 		const opened: string[] = []
 		vi.stubGlobal(

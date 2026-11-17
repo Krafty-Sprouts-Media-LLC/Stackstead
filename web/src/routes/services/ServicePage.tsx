@@ -38,14 +38,22 @@ import {
 	serviceStatus,
 } from './queries'
 import { RunsTab } from './RunsTab'
-import { SettingsTab } from './SettingsTab'
+import { SettingsTab, type SetupSection } from './SettingsTab'
 import { StagedBar } from './StagedBar'
 
 /** A service page tab. */
 export type ServiceTab = 'overview' | 'deployments' | 'logs' | 'settings' | 'runs'
 
 /** One service. */
-export function ServicePage({ id, tab }: { id: string; tab: ServiceTab }) {
+export function ServicePage({
+	id,
+	tab,
+	setup = 'source',
+}: {
+	id: string
+	tab: ServiceTab
+	setup?: SetupSection
+}) {
 	const w = useCurrentWorkspace()
 	const navigate = useNavigate()
 	const service = useQuery(serviceQuery(w.id, id))
@@ -343,7 +351,7 @@ export function ServicePage({ id, tab }: { id: string; tab: ServiceTab }) {
 				))}
 			{tab === 'settings' &&
 				(can ? (
-					<SettingsTab s={s} />
+					<SettingsTab s={s} section={setup} />
 				) : (
 					<EmptyState
 						icon="ph-lock-simple"

@@ -1,7 +1,9 @@
-// Service settings (demo v4 service-settings.tsx): one page with a list of
-// sections. Setting changes are staged (PATCH .../settings) and go live
-// together with the next deploy from the dashboard; domains, the deploy
-// group and the danger zone apply at once. Developers and above only.
+// A service's Setup, one section per address (redesign/v3/service-source.html,
+// service-variables.html, service-domains.html, the merged "Reaching it",
+// service-resources.html, service-deploy-behaviour.html, service-danger.html);
+// the sections are in the sidebar. Setting changes are staged (PATCH
+// .../settings) and go live with the next deploy from the dashboard; domains,
+// the deploy group and the danger zone apply at once. Developers and above.
 import { useQuery } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
@@ -14,7 +16,6 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
-import { cn } from '@/lib/utils'
 import { useCurrentWorkspace } from '@/workspace'
 import { dur, toGo, useRefreshService, wsPath } from './queries'
 import { DangerZone, DeployBehaviour, splitCommand } from './settings/Behaviour'
@@ -23,17 +24,19 @@ import { SourceSection } from './settings/Source'
 import { VariablesSection } from './settings/Variables'
 import { Field, Rows } from './settings/words'
 
-const SECTIONS: [id: string, label: string, keys: string[]][] = [
-	['source', 'Source', ['image', 'tag']],
-	['variables', 'Variables', []],
-	['domains', 'Domains', []],
-	['health', 'Health check', ['health']],
-	['resources', 'Resources & copies', ['replicas', 'cpu', 'memoryBytes', 'oneCopyAtATime', 'stopGrace']],
-	['network', 'Network & ports', ['port', 'ports', 'command']],
-	['schedule', 'Schedule', ['schedule']],
-	['deploy', 'Deploy behaviour', []],
-	['danger', 'Danger zone', []],
-]
+/** A Setup section, as its address names it (shell/things.ts). */
+export type SetupSection = 'source' | 'variables' | 'domains' | 'reaching' | 'resources' | 'deploy' | 'danger'
+
+/** The settings each section's "Staged" mark looks at. */
+const KEYS: Record<SetupSection, string[]> = {
+	source: ['image', 'tag'],
+	variables: [],
+	domains: [],
+	reaching: ['health', 'port', 'ports', 'command'],
+	resources: ['replicas', 'cpu', 'memoryBytes', 'oneCopyAtATime', 'stopGrace', 'schedule'],
+	deploy: [],
+	danger: [],
+}
 
 /** Stages a change to a service's settings, image or tag. */
 function useStage(s: Service) {
@@ -75,71 +78,43 @@ function StageButton({
 	)
 }
 
-/** The Settings tab. */
-export function SettingsTab({ s }: { s: Service }) {
+/** One section of a service's Setup. */
+export function SettingsTab({ s, section }: { s: Service; section: SetupSection }) {
 	const w = useCurrentWorkspace()
 	const staged = useQuery(stagedQuery(w.id, s.environmentId))
 	const mine = (staged.data ?? []).filter((c) => c.serviceId === s.id)
-	const [active, setActive] = useState('source')
-	const stagedIn = (keys: string[]) =>
+	const badge = (keys: string[]): ReactNode =>
 		mine.some(
 			(c) =>
 				(c.kind === 'settings' && keys.includes(c.target)) || (c.kind === 'image' && keys.includes('image')),
-		)
-	const badge = (id: string): ReactNode => {
-		const keys = SECTIONS.find(([k]) => k === id)?.[2] ?? []
-		if (id === 'variables')
-			return mine.some((c) => c.kind === 'variable') ? <Status tone="warn">Staged</Status> : null
-		return stagedIn(keys) ? <Status tone="warn">Staged</Status> : null
-	}
+		) ? (
+			<Status tone="warn">Staged</Status>
+		) : null
 
 	return (
-		<div className="grid gap-6 lg:grid-cols-[200px_1fr]">
-			<nav aria-label="Settings sections" className="hidden lg:block">
-				<div className="sticky top-28 space-y-0.5">
-					{SECTIONS.map(([id, l]) => (
-						<a
-							key={id}
-							href={`#set-${id}`}
-							onClick={(e) => {
-								e.preventDefault()
-								setActive(id)
-								document.getElementById(`set-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-							}}
-							aria-current={active === id ? 'true' : undefined}
-							className={cn(
-								'block rounded px-2 py-1 text-[13px] text-muted-foreground hover:text-foreground',
-								active === id && 'bg-muted font-medium text-foreground',
-								id === 'danger' && 'text-rose-700 dark:text-rose-400',
-							)}
-						>
-							{l}
-						</a>
-					))}
-					<Hint className="px-2 pt-3 text-[11px]">
-						Setting changes are staged. Nothing goes live until you deploy them from the bar at the top.
-					</Hint>
-					{mine.length > 0 && (
-						<p className="px-2 pt-1 text-[12px]">
-							<Status tone="warn">
-								{mine.length} staged change{mine.length > 1 ? 's' : ''}
-							</Status>
-						</p>
-					)}
-				</div>
-			</nav>
-
-			<div className="min-w-0 space-y-5">
-				<SourceSection s={s} badge={badge('source')} registry={<RegistrySource s={s} />} />
-				<VariablesSection s={s} />
-				<DomainsSection s={s} />
-				<HealthSection s={s} badge={badge('health')} />
-				<ResourcesSection s={s} badge={badge('resources')} />
-				<NetworkSection s={s} badge={badge('network')} />
-				<ScheduleSection s={s} badge={badge('schedule')} />
-				<DeployBehaviour s={s} />
-				<DangerZone s={s} />
-			</div>
+		<div className="min-w-0 space-y-5">
+			{section === 'source' && (
+				<SourceSection s={s} badge={badge(KEYS.source)} registry={<RegistrySource s={s} />} />
+			)}
+			{section === 'variables' && <VariablesSection s={s} />}
+			{section === 'domains' && <DomainsSection s={s} />}
+			{section === 'reaching' && (
+				<>
+					<HealthSection s={s} badge={badge(['health'])} />
+					<NetworkSection s={s} badge={badge(['port', 'ports', 'command'])} />
+				</>
+			)}
+			{section === 'resources' && (
+				<>
+					<ResourcesSection s={s} badge={badge(KEYS.resources)} />
+					<ScheduleSection s={s} badge={badge(['schedule'])} />
+				</>
+			)}
+			{section === 'deploy' && <DeployBehaviour s={s} />}
+			{section === 'danger' && <DangerZone s={s} />}
+			<Hint>
+				Setting changes are staged. Nothing goes live until you deploy them from the bar at the top.
+			</Hint>
 		</div>
 	)
 }
