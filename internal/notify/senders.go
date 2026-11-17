@@ -1,0 +1,201 @@
+// Package notify tells people what they need to know, by email (SMTP) and
+// Telegram, in the style guide's four fields: what happened, does it matter,
+// what to do, and a technical line. In Phase 4 only backups use it
+// (docs/superpowers/specs/2026-11-17-phase-4-backups-design.md, section 10);
+// alert rules and more channels come with Phase 5. A channel is used only
+// after a test message has arrived, its secret (a mail password or bot
+// token) is sealed and never returned, and messages go through an outbox
+// that retries.
+package notify
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net"
+	"net/http"
+	"net/mail"
+	"net/smtp"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// Message is one notice.
+type Message struct {
+	Subject string `json:"subject"`
+	What    string `json:"what"`
+	Matters string `json:"matters"`
+	Todo    string `json:"todo"`
+	Detail  string `json:"detail,omitempty"`
+	Link    string `json:"link,omitempty"`
+}
+
+// Text is the message as plain text.
+func (m Message) Text() string {
+	var b strings.Builder
+	b.WriteString(m.What)
+	if m.Matters != "" {
+		b.WriteString("\n\nDoes it matter? " + m.Matters)
+	}
+	if m.Todo != "" {
+		b.WriteString("\n\nWhat to do: " + m.Todo)
+	}
+	if m.Detail != "" {
+		b.WriteString("\n\nDetail: " + m.Detail)
+	}
+	if m.Link != "" {
+		b.WriteString("\n\n" + m.Link)
+	}
+	return b.String()
+}
+
+// Sender delivers a message through one kind of channel.
+type Sender interface {
+	Send(ctx context.Context, c Channel, secret string, m Message) error
+}
+
+// DefaultSenders are the real email and Telegram senders.
+func DefaultSenders() map[string]Sender {
+	return map[string]Sender{
+		KindEmail:    SMTP{},
+		KindTelegram: Telegram{BaseURL: "https://api.telegram.org", Client: &http.Client{Timeout: 20 * time.Second}},
+	}
+}
+
+// SMTP sends email through a mail server. TLS (optional) is the base TLS
+// configuration, for tests that trust their own server.
+type SMTP struct {
+	TLS *tls.Config
+}
+
+// Send sends m to the channel's recipients.
+func (s SMTP) Send(ctx context.Context, c Channel, secret string, m Message) error {
+	host, mode, user := c.Config["host"], c.Config["tls"], c.Config["username"]
+	if mode == "none" && user != "" {
+		return errors.New("the mail server's connection is not encrypted, so the password is not sent to it: choose STARTTLS or TLS")
+	}
+	from, err := mail.ParseAddress(c.Config["from"])
+	if err != nil {
+		return fmt.Errorf("the sender address is not valid: %w", err)
+	}
+	to, err := mail.ParseAddressList(c.Config["to"])
+	if err != nil || len(to) == 0 {
+		return errors.New("the recipients are not valid email addresses")
+	}
+	cfg := &tls.Config{}
+	if s.TLS != nil {
+		cfg = s.TLS.Clone()
+	}
+	cfg.ServerName, cfg.MinVersion = host, tls.VersionTLS12
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	var d net.Dialer
+	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(host, c.Config["port"]))
+	if err != nil {
+		return fmt.Errorf("could not reach the mail server: %w", err)
+	}
+	if dl, ok := ctx.Deadline(); ok {
+		_ = conn.SetDeadline(dl)
+	}
+	if mode == "tls" {
+		tc := tls.Client(conn, cfg)
+		if err := tc.HandshakeContext(ctx); err != nil {
+			_ = conn.Close()
+			return fmt.Errorf("the mail server's TLS did not work: %w", err)
+		}
+		conn = tc
+	}
+	cl, err := smtp.NewClient(conn, host)
+	if err != nil {
+		_ = conn.Close()
+		return fmt.Errorf("the mail server did not answer as one: %w", err)
+	}
+	defer func() { _ = cl.Close() }()
+	if mode == "starttls" {
+		if ok, _ := cl.Extension("STARTTLS"); !ok {
+			return errors.New("the mail server does not offer STARTTLS: choose TLS, or another port")
+		}
+		if err := cl.StartTLS(cfg); err != nil {
+			return fmt.Errorf("STARTTLS did not work: %w", err)
+		}
+	}
+	if user != "" {
+		if err := cl.Auth(smtp.PlainAuth("", user, secret, host)); err != nil {
+			return fmt.Errorf("the mail server refused the login: %w", err)
+		}
+	}
+	if err := cl.Mail(from.Address); err != nil {
+		return fmt.Errorf("the mail server refused the sender: %w", err)
+	}
+	var names []string
+	for _, a := range to {
+		if err := cl.Rcpt(a.Address); err != nil {
+			return fmt.Errorf("the mail server refused %s: %w", a.Address, err)
+		}
+		names = append(names, a.String())
+	}
+	w, err := cl.Data()
+	if err != nil {
+		return err
+	}
+	var b bytes.Buffer
+	fmt.Fprintf(&b, "From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n",
+		from.String(), strings.Join(names, ", "), mime.QEncoding.Encode("utf-8", m.Subject), time.Now().Format(time.RFC1123Z))
+	b.WriteString(strings.ReplaceAll(m.Text(), "\n", "\r\n"))
+	b.WriteString("\r\n")
+	if _, err := w.Write(b.Bytes()); err != nil {
+		return err
+	}
+	if err := w.Close(); err != nil {
+		return fmt.Errorf("the mail server did not take the message: %w", err)
+	}
+	return cl.Quit()
+}
+
+// Telegram sends through a Telegram bot.
+type Telegram struct {
+	BaseURL string
+	Client  *http.Client
+}
+
+// Send posts m to the channel's chat. Errors never carry the bot token,
+// which is part of the address.
+func (t Telegram) Send(ctx context.Context, c Channel, token string, m Message) error {
+	body, _ := json.Marshal(map[string]any{"chat_id": c.Config["chatId"], "text": m.Subject + "\n\n" + m.Text(), "disable_web_page_preview": true})
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(t.BaseURL, "/")+"/bot"+token+"/sendMessage", bytes.NewReader(body))
+	if err != nil {
+		return errors.New("the bot token is not valid")
+	}
+	req.Header.Set("Content-Type", "application/json")
+	client := t.Client
+	if client == nil {
+		client = http.DefaultClient
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
+		return fmt.Errorf("could not reach Telegram: %v", err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode/100 != 2 {
+		var e struct {
+			Description string `json:"description"`
+		}
+		raw, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
+		_ = json.Unmarshal(raw, &e)
+		if e.Description == "" {
+			e.Description = res.Status
+		}
+		return fmt.Errorf("Telegram said: %s", e.Description)
+	}
+	return nil
+}

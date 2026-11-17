@@ -23,6 +23,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/integrations"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
@@ -58,6 +59,8 @@ type Deps struct {
 	Engine *deploys.Engine
 	// Backups runs backups (Phase 4); nil turns the backups API off.
 	Backups *backups.Deps
+	// Notify sends email and Telegram messages; nil turns the channels API off.
+	Notify *notify.Deps
 	// Tunnels relays database tunnels; it enables the tunnel endpoint.
 	Tunnels *fleet.Tunnels
 	// Logs relays live service output; it enables the output streams.
@@ -136,6 +139,9 @@ func NewRouter(d Deps) *http.ServeMux {
 	if d.Backups != nil {
 		backups.RegisterActions(d.Actions, d.Backups)
 	}
+	if d.Notify != nil {
+		notify.RegisterActions(d.Actions, d.Notify)
+	}
 
 	mux := http.NewServeMux()
 	h := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, s.localOnly(s.jsonOnly(fn))) }
@@ -161,6 +167,9 @@ func NewRouter(d Deps) *http.ServeMux {
 	s.mountTokens(h)
 	if d.Backups != nil {
 		s.mountBackups(h)
+	}
+	if d.Notify != nil {
+		s.mountNotify(h)
 	}
 	if d.Box != nil {
 		s.mountVariables(h)
