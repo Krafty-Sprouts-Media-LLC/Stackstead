@@ -460,7 +460,7 @@ func TestForgetByIDs(t *testing.T) {
 		t.Fatalf("forget failed: %s", res.Message)
 	}
 	got := strings.Join(h.f.find("forget")[0].o.Cmd, " ")
-	if got != "forget -- aaa11111 bbb22222" {
+	if got != "forget --retry-lock 30m -- aaa11111 bbb22222" {
 		t.Fatalf("forget args = %q", got)
 	}
 }
@@ -493,7 +493,7 @@ func TestTagKeepAddsAndRemoves(t *testing.T) {
 		t.Fatalf("untag: %s", res.Message)
 	}
 	tags := h.f.find("tag")
-	if len(tags) != 2 || strings.Join(tags[0].o.Cmd, " ") != "tag --add keep -- abcd1234" || strings.Join(tags[1].o.Cmd, " ") != "tag --remove keep -- abcd1234" {
+	if len(tags) != 2 || strings.Join(tags[0].o.Cmd, " ") != "tag --retry-lock 30m --add keep -- abcd1234" || strings.Join(tags[1].o.Cmd, " ") != "tag --retry-lock 30m --remove keep -- abcd1234" {
 		t.Fatalf("tag calls = %+v", tags)
 	}
 }
@@ -567,7 +567,7 @@ func TestRestoreVolumesIntoNewVolumes(t *testing.T) {
 	if len(data) != 1 || data[0].Volume != "ss-vol-a-data-rqwert" || data[0].Target != "/data/ss-vol-a-data" || data[0].ReadOnly {
 		t.Fatalf("mounts = %+v (the live volume must never be mounted)", data)
 	}
-	if got := strings.Join(c.o.Cmd, " "); got != "restore abcd1234 --target / --include /data/ss-vol-a-data" {
+	if got := strings.Join(c.o.Cmd, " "); got != "restore --retry-lock 30m abcd1234 --target / --include /data/ss-vol-a-data" {
 		t.Fatalf("args = %q", got)
 	}
 	if !slices.Contains(h.d.calls, "volume ss-vol-a-data-rqwert") {
@@ -588,7 +588,7 @@ func TestRestorePostgresPipesDump(t *testing.T) {
 	if !res.OK {
 		t.Fatalf("restore failed: %s", res.Message)
 	}
-	if got := strings.Join(h.f.find("dump")[0].o.Cmd, " "); got != "dump abcd1234 database.dump" {
+	if got := strings.Join(h.f.find("dump")[0].o.Cmd, " "); got != "dump --retry-lock 30m abcd1234 database.dump" {
 		t.Fatalf("dump args = %q", got)
 	}
 	if !strings.Contains(strings.Join(h.d.execs[0], " "), "pg_restore") || string(h.d.stdins[0]) != "PGDMP-restored" {
@@ -607,7 +607,7 @@ func TestRestoreRedisWritesRDBBeforeStart(t *testing.T) {
 		t.Fatalf("restore failed: %s", res.Message)
 	}
 	c := h.f.calls[len(h.f.calls)-1]
-	if len(c.o.Entrypoint) == 0 || !strings.Contains(strings.Join(c.o.Cmd, " "), "dump abcd1234 database.rdb > /out/dump.rdb") {
+	if len(c.o.Entrypoint) == 0 || !strings.Contains(strings.Join(c.o.Cmd, " "), "dump --retry-lock 30m abcd1234 database.rdb > /out/dump.rdb") {
 		t.Fatalf("redis restore = %+v %v", c.o.Entrypoint, c.o.Cmd)
 	}
 	if len(h.d.execs) != 0 {
@@ -640,5 +640,24 @@ func TestTagByRunReturnsNewID(t *testing.T) {
 	tag := strings.Join(h.f.find("tag")[0].o.Cmd, " ")
 	if !strings.Contains(tag, "--add keep") || !strings.Contains(tag, "--tag run:r1") {
 		t.Fatalf("tag args = %q", tag)
+	}
+}
+
+// Servers of one workspace share a repository: a command that takes a lock
+// waits for another server's (retention, prune) instead of failing.
+func TestResticWaitsForLocks(t *testing.T) {
+	f := &fakeRestic{have: true}
+	r := &agent.Restic{Driver: f}
+	for _, args := range [][]string{{"backup", "/data"}, {"forget", "--tag", "x"}, {"prune"}, {"restore", "abcd1234"}, {"cat", "config"}, {"init"}} {
+		if _, err := r.Run(context.Background(), repo, []byte("pw"), args, nil, nil, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := map[string]bool{"backup": true, "forget": true, "prune": true, "restore": true, "cat": false, "init": false}
+	for _, c := range f.calls {
+		has := len(c.o.Cmd) > 2 && c.o.Cmd[1] == "--retry-lock" && c.o.Cmd[2] == "30m"
+		if has != want[c.o.Cmd[0]] {
+			t.Fatalf("%v: retry-lock %v, want %v", c.o.Cmd, has, want[c.o.Cmd[0]])
+		}
 	}
 }

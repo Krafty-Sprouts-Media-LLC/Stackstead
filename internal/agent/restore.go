@@ -77,7 +77,7 @@ func (r *Reconciler) restoreJob(ctx context.Context, res proto.JobResult, b *pro
 		if err := r.Driver.EnsureVolume(ctx, target, map[string]string{"stackstead.restore": "true"}); err != nil {
 			return fail("Could not make the volume %s: %v", target, err)
 		}
-		script := "restic dump " + b.SnapshotID + " database.rdb > /out/dump.rdb"
+		script := "restic dump --retry-lock " + lockWait + " " + b.SnapshotID + " database.rdb > /out/dump.rdb"
 		if _, err := r.Restic.RunShell(ctx, b.Repo, pw, script, []docker.Mount{{Volume: target, Target: "/out"}}); err != nil {
 			return fail("Could not restore the Redis data: %s", resticMessage(err))
 		}

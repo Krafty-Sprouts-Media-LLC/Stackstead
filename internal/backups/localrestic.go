@@ -149,7 +149,7 @@ func (l *LocalRestic) Run(ctx context.Context, repo proto.Repo, password []byte,
 	if err := os.WriteFile(credsFile, []byte(creds), 0o600); err != nil {
 		return "", err
 	}
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := exec.CommandContext(ctx, bin, withLockWait(args)...)
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + l.Dir, "RESTIC_REPOSITORY=" + repo.URL, "RESTIC_PASSWORD_FILE=" + pwFile,
 		"AWS_SHARED_CREDENTIALS_FILE=" + credsFile, "RESTIC_CACHE_DIR=" + filepath.Join(l.Dir, "restic-cache")}
 	if repo.Region != "" {
@@ -196,4 +196,16 @@ func summary(out []byte) (id string, added int64) {
 		}
 	}
 	return id, added
+}
+
+// withLockWait adds --retry-lock to a command that takes a repository lock
+// (as agent.WithLockWait does for the helpers).
+func withLockWait(args []string) []string {
+	switch {
+	case len(args) == 0:
+		return args
+	case args[0] == "init" || args[0] == "cat" || args[0] == "version":
+		return args
+	}
+	return append([]string{args[0], "--retry-lock", "30m"}, args[1:]...)
 }

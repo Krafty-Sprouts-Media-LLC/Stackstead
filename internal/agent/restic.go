@@ -37,6 +37,23 @@ const (
 	resticCredsFile    = "/run/stackstead/credentials"
 )
 
+// lockWait is how long restic waits for another server's lock on a shared
+// repository (retention, prune) before it gives up.
+const lockWait = "30m"
+
+// locking are the commands that take a repository lock.
+var locking = map[string]bool{"backup": true, "forget": true, "prune": true, "tag": true, "restore": true,
+	"dump": true, "stats": true, "ls": true, "snapshots": true, "check": true}
+
+// WithLockWait adds --retry-lock to a command that takes a lock: every server
+// of a workspace writes to the same repository.
+func WithLockWait(args []string) []string {
+	if len(args) == 0 || !locking[args[0]] {
+		return args
+	}
+	return append([]string{args[0], "--retry-lock", lockWait}, args[1:]...)
+}
+
 // ResticDriver is what restic needs from Docker (docker.Driver).
 type ResticDriver interface {
 	RunOnce(ctx context.Context, o docker.OneShot, stdin io.Reader, stdout io.Writer) (string, error)
@@ -77,6 +94,7 @@ func (r *Restic) run(ctx context.Context, repo proto.Repo, password []byte, entr
 		env = append(env, "AWS_DEFAULT_REGION="+repo.Region)
 	}
 	creds := fmt.Sprintf("[default]\naws_access_key_id = %s\naws_secret_access_key = %s\n", repo.AccessKeyID, repo.SecretKey)
+	args = WithLockWait(args)
 	o := docker.OneShot{
 		Image:       ResticImage,
 		Entrypoint:  entrypoint,
