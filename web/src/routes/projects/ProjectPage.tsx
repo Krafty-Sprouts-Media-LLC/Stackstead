@@ -1,18 +1,19 @@
-// One project: its environments (the one shown is kept in the address as
-// ?env=<name>), the environment's services with their state, its staged
-// changes, and adding services and environments. Owners and admins add
-// environments and rename the project; only owners delete it (project.delete
-// needs the owner role).
+// One project, in three sections (redesign/v3/project.html,
+// project-variables.html, project-settings.html): its services, its shared
+// variables, and its settings (environments, each environment's branch,
+// renaming and deleting). The environment shown is kept in the address as
+// ?env=<name>. Owners and admins add environments and rename the project;
+// only owners delete it (project.delete needs the owner role).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { EllipsisIcon, PlusIcon } from 'lucide-react'
+import { PlusIcon } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import { type Environment, type Project, projectsQuery, type ServiceSummary } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Confirm, Pick } from '@/components/confirm'
-import { A, EmptyState, Hint, PageHeader, Panel, SimpleTable, Status } from '@/components/kit'
+import { A, EmptyState, Hint, PageHeader, PageTitle, Panel, SimpleTable, Status } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -22,12 +23,6 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from '@/components/ui/dialog'
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -47,8 +42,19 @@ import { SharedVariables } from './SharedVariables'
 const envIcon = (e: string) =>
 	e.startsWith('pr-') ? 'ph-git-pull-request' : e === 'production' ? 'ph-broadcast' : 'ph-flask'
 
+/** A section of a project. */
+export type ProjectSection = 'services' | 'variables' | 'settings'
+
 /** One project; env is the environment name from the address. */
-export function ProjectPage({ id, env }: { id: string; env?: string }) {
+export function ProjectPage({
+	id,
+	env,
+	section = 'services',
+}: {
+	id: string
+	env?: string
+	section?: ProjectSection
+}) {
 	const w = useCurrentWorkspace()
 	const projects = useQuery(projectsQuery(w.id))
 	const crumb = (
@@ -101,10 +107,10 @@ export function ProjectPage({ id, env }: { id: string; env?: string }) {
 				</Panel>
 			</>
 		)
-	return <ProjectView p={p} env={env} crumb={crumb} />
+	return <ProjectView p={p} env={env} section={section} />
 }
 
-function ProjectView({ p, env, crumb }: { p: Project; env?: string; crumb: ReactNode }) {
+function ProjectView({ p, env, section }: { p: Project; env?: string; section: ProjectSection }) {
 	const w = useCurrentWorkspace()
 	const qc = useQueryClient()
 	const navigate = useNavigate()
@@ -122,8 +128,8 @@ function ProjectView({ p, env, crumb }: { p: Project; env?: string; crumb: React
 	const envLink = (e: Environment) => (
 		<Link
 			key={e.id}
-			to="/w/$ws/projects/$id"
-			params={{ ws: w.id, id: p.id }}
+			to={section === 'services' ? '/w/$ws/projects/$id' : '/w/$ws/projects/$id/$section'}
+			params={{ ws: w.id, id: p.id, section }}
 			search={{ env: e.name }}
 			aria-current={e.id === current?.id ? 'page' : undefined}
 			className={cn(
@@ -140,53 +146,101 @@ function ProjectView({ p, env, crumb }: { p: Project; env?: string; crumb: React
 
 	return (
 		<>
-			<PageHeader
-				crumb={crumb}
+			<PageTitle
+				kind="folders"
 				title={p.name}
-				status={
-					current
-						? { tone, word, sentence: servicesSentence(current) }
-						: { tone: 'idle', word: 'Empty', sentence: `${p.name} has no environments yet.` }
-				}
+				state={current ? { tone, label: word } : { tone: 'idle', label: 'Empty' }}
+				sentence={current ? servicesSentence(current) : `${p.name} has no environments yet.`}
 				actions={
-					<>
-						{(p.environments.length > 0 || isAdmin) && (
-							<nav className="flex flex-wrap gap-1 rounded-lg border p-1" aria-label="Environments">
-								{p.environments.map(envLink)}
-								{isAdmin && (
-									<Button
-										variant="ghost"
-										size="icon-sm"
-										aria-label="Add environment"
-										onClick={() => setAddingEnv(true)}
-									>
-										<PlusIcon />
-									</Button>
-								)}
-							</nav>
-						)}
-						{isAdmin && (
-							<DropdownMenu>
-								<DropdownMenuTrigger
-									render={<Button variant="ghost" size="icon-sm" aria-label="Project actions" />}
+					(p.environments.length > 0 || isAdmin) && (
+						<nav className="flex flex-wrap gap-1 rounded-lg border p-1" aria-label="Environments">
+							{p.environments.map(envLink)}
+							{isAdmin && (
+								<Button
+									variant="ghost"
+									size="icon-sm"
+									aria-label="Add environment"
+									onClick={() => setAddingEnv(true)}
 								>
-									<EllipsisIcon />
-								</DropdownMenuTrigger>
-								<DropdownMenuContent align="end" className="min-w-44">
-									<DropdownMenuItem onClick={() => setRenaming(true)}>Rename</DropdownMenuItem>
-									{isOwner && (
-										<DropdownMenuItem variant="destructive" onClick={() => setDeleting(true)}>
-											Delete project
-										</DropdownMenuItem>
-									)}
-								</DropdownMenuContent>
-							</DropdownMenu>
-						)}
-					</>
+									<PlusIcon />
+								</Button>
+							)}
+						</nav>
+					)
 				}
 			/>
 
-			{current ? (
+			{section === 'settings' && (
+				<div className="grid gap-5">
+					<Panel
+						id="environments"
+						title="Environments"
+						note="Each is one copy of the project on one server"
+						actions={
+							isAdmin && (
+								<Button size="sm" variant="outline" onClick={() => setAddingEnv(true)}>
+									<PlusIcon data-icon="inline-start" />
+									Add environment
+								</Button>
+							)
+						}
+						pad={false}
+					>
+						<section aria-label="Environments">
+							{p.environments.length === 0 ? (
+								<p className="px-5 py-4 text-ink-2">No environments yet.</p>
+							) : (
+								<ul className="divide-y">
+									{p.environments.map((e) => (
+										<li key={e.id} className="flex items-center gap-3 px-5 py-3">
+											<Icon name={envIcon(e.name)} className="size-4 text-ink-3" />
+											<b className="font-medium">{e.name}</b>
+											<span className="text-ink-3">{count(e.services.length, 'service')}</span>
+											<span className="ml-auto text-[13px] text-ink-2">
+												{e.serverName ? (
+													<A to="/w/$ws/servers/$id" params={{ ws: w.id, id: e.serverId }}>
+														{e.serverName}
+													</A>
+												) : (
+													'a server that was removed'
+												)}
+											</span>
+										</li>
+									))}
+								</ul>
+							)}
+						</section>
+					</Panel>
+					{current && <EnvironmentBranch ws={w.id} env={current} admin={isAdmin} />}
+					{isAdmin && (
+						<Panel title="This project">
+							<div className="flex flex-wrap items-center gap-3">
+								<p className="flex-1 text-ink-2">
+									Renaming changes nothing that runs. Deleting needs the project to be empty, and only an
+									owner may.
+								</p>
+								<Button variant="outline" size="sm" onClick={() => setRenaming(true)}>
+									Rename
+								</Button>
+								{isOwner && (
+									<Button variant="destructive" size="sm" onClick={() => setDeleting(true)}>
+										Delete project
+									</Button>
+								)}
+							</div>
+						</Panel>
+					)}
+				</div>
+			)}
+
+			{section === 'variables' && current && (
+				<>
+					<StagedBar envId={current.id} />
+					<SharedVariables env={current} />
+				</>
+			)}
+
+			{section === 'services' && current ? (
 				<>
 					<StagedBar envId={current.id} />
 					<div className="mb-3 flex flex-wrap items-center gap-2">
@@ -232,8 +286,6 @@ function ProjectView({ p, env, crumb }: { p: Project; env?: string; crumb: React
 							}
 						/>
 					</Panel>
-					<SharedVariables env={current} />
-					<EnvironmentBranch ws={w.id} env={current} admin={isAdmin} />
 					{canBuild && (
 						<>
 							<NewServiceDialog envId={current.id} open={newSvc} onOpenChange={setNewSvc} />
@@ -246,7 +298,7 @@ function ProjectView({ p, env, crumb }: { p: Project; env?: string; crumb: React
 						</>
 					)}
 				</>
-			) : (
+			) : section !== 'services' ? null : (
 				<Panel>
 					<EmptyState
 						icon="ph-stack"

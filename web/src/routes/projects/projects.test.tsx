@@ -104,6 +104,14 @@ describe('projects', () => {
 		expect(screen.getByRole('button', { name: 'New project' })).toBeInTheDocument()
 	})
 
+	it('the list shows every service as a chip with its state', async () => {
+		api('owner', [booking])
+		renderAt('/w/w1/projects')
+		const chip = await screen.findByRole('link', { name: /^web/ })
+		expect(chip).toHaveAttribute('href', '/w/w1/services/v1')
+		expect(within(chip).getByText('web').previousElementSibling).toHaveAttribute('data-tone', 'ok')
+	})
+
 	it('owner sees every project', async () => {
 		api('owner', [booking, website])
 		renderAt('/w/w1/projects')
@@ -184,7 +192,7 @@ describe('project page', () => {
 			},
 			'POST /api/v1/workspaces/w1/environments/e1/variables': { body: { id: 'x4' } },
 		})
-		renderAt('/w/w1/projects/p1')
+		renderAt('/w/w1/projects/p1/variables')
 		const panel = await screen.findByRole('region', { name: 'Shared variables' })
 		const row = (await within(panel).findByText('MAIL_PASSWORD')).closest('tr') as HTMLElement
 		expect(within(row).getByText('set')).toBeInTheDocument()
@@ -271,10 +279,27 @@ describe('project page', () => {
 
 	it('admin cannot delete a project, owner can', async () => {
 		api('admin', [booking])
+		renderAt('/w/w1/projects/p1/settings')
+		expect(await screen.findByRole('button', { name: 'Rename' })).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Delete project' })).not.toBeInTheDocument()
+	})
+
+	it('shared variables are a section of their own', async () => {
+		api('owner', [booking], {
+			'GET /api/v1/workspaces/w1/environments/e1/variables': { body: { variables: [] } },
+		})
 		renderAt('/w/w1/projects/p1')
-		await userEvent.click(await screen.findByRole('button', { name: 'Project actions' }))
-		expect(await screen.findByRole('menuitem', { name: 'Rename' })).toBeInTheDocument()
-		expect(screen.queryByRole('menuitem', { name: 'Delete project' })).not.toBeInTheDocument()
+		expect(await screen.findByRole('link', { name: 'web' })).toBeInTheDocument()
+		expect(screen.queryByRole('region', { name: 'Shared variables' })).not.toBeInTheDocument()
+	})
+
+	it('environments are a panel in Settings, each with its server', async () => {
+		api('owner', [booking])
+		renderAt('/w/w1/projects/p1/settings')
+		const panel = await screen.findByRole('region', { name: 'Environments' })
+		expect(within(panel).getByText('production')).toBeInTheDocument()
+		expect(within(panel).getByText('staging')).toBeInTheDocument()
+		expect(within(panel).getAllByText('main-01').length).toBeGreaterThan(0)
 	})
 
 	it('unknown project says so', async () => {

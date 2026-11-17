@@ -37,7 +37,7 @@ import { DeploymentsPage } from './routes/deployments/DeploymentsPage'
 import { HomePage } from './routes/HomePage'
 import { NotFoundPage } from './routes/NotFoundPage'
 import { NoWorkspacePage } from './routes/NoWorkspacePage'
-import { ProjectPage } from './routes/projects/ProjectPage'
+import { ProjectPage, type ProjectSection as ProjectPart } from './routes/projects/ProjectPage'
 import { ProjectsPage } from './routes/projects/ProjectsPage'
 import { ServerPage, type ServerTab } from './routes/servers/ServerPage'
 import { ServersPage } from './routes/servers/ServersPage'
@@ -296,9 +296,9 @@ const projectSectionRoute = createRoute({
 	validateSearch: (s: Record<string, unknown>): { env?: string } => ({ env: str(s.env) }),
 	beforeLoad: ({ context, params }) => checkSection('project', params.section, context.me, params.ws),
 	component: function ProjectSection() {
-		const { id } = projectSectionRoute.useParams()
+		const { id, section } = projectSectionRoute.useParams()
 		const { env } = projectSectionRoute.useSearch()
-		return <ProjectPage key={id} id={id} env={env} />
+		return <ProjectPage key={id} id={id} env={env} section={section as ProjectPart} />
 	},
 })
 

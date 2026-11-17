@@ -12,7 +12,7 @@ import { api } from '@/api/client'
 import type { Server } from '@/api/types'
 import { FormError } from '@/auth/layout'
 import { Pick } from '@/components/confirm'
-import { A, Dot, EmptyState, Hint, PageHeader, Panel, Status } from '@/components/kit'
+import { A, Dot, EmptyState, Hint, PageTitle, Panel, Status } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -26,6 +26,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
+import { HrefLink } from '@/shell/thing-nav'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 import { serversQuery } from '../servers/queries'
 import { count, servicesTone, serviceTone } from './queries'
@@ -95,18 +96,15 @@ export function ProjectsPage() {
 	const [tone, word] = servicesTone(all)
 	return (
 		<>
-			<PageHeader
+			<PageTitle
+				kind="folders"
 				title="Projects"
-				status={
+				state={projects.data?.length ? { tone, label: word } : undefined}
+				sentence={
 					projects.data?.length
-						? {
-								tone,
-								word,
-								sentence: `${count(projects.data.length, 'project')} with ${count(all.length, 'service')}.`,
-							}
-						: undefined
+						? `${count(projects.data.length, 'project')} with ${count(all.length, 'service')}. A project groups the services that work together, each with environments such as production and staging.`
+						: 'A project groups the services that work together, for example a website, its database and its cache.'
 				}
-				desc="A project groups the services that work together, for example a website, its database and its cache. Each project has environments such as production and staging."
 				actions={projects.data?.length ? newButton : undefined}
 			/>
 			{body}
@@ -120,27 +118,32 @@ function ProjectCard({ ws, p }: { ws: string; p: Project }) {
 	const first = p.environments[0]
 	const [tone, word] = servicesTone(svcs)
 	return (
-		<Link
-			to="/w/$ws/projects/$id"
-			params={{ ws, id: p.id }}
-			className="block rounded-xl border bg-card p-4 transition hover:border-foreground/30"
-		>
+		<div className="rounded-[10px] border bg-surface p-4 transition hover:border-line-strong">
 			<div className="flex items-start justify-between gap-2">
-				<p className="min-w-0 truncate font-semibold">{p.name}</p>
+				<Link
+					to="/w/$ws/projects/$id"
+					params={{ ws, id: p.id }}
+					className="min-w-0 truncate font-semibold"
+					title={p.name}
+				>
+					{p.name}
+				</Link>
 				<Status tone={tone}>{word}</Status>
 			</div>
 			<div className="mt-4 flex flex-wrap gap-1.5">
 				{first?.services.map((s) => {
 					const [t, label] = serviceTone(s.status)
 					return (
-						<span
+						<HrefLink
 							key={s.id}
-							className="inline-flex items-center gap-1.5 rounded border px-1.5 py-0.5 text-[12px]"
+							href={`/w/${ws}/${s.kind === 'database' ? 'databases' : 'services'}/${s.id}`}
+							className="inline-flex max-w-[14rem] items-center gap-1.5 rounded-md border px-1.5 py-0.5 text-[12px] hover:border-line-strong"
+							title={s.name}
 						>
 							<Dot tone={t} />
-							{s.name}
+							<span className="truncate">{s.name}</span>
 							<span className="sr-only">: {label}</span>
-						</span>
+						</HrefLink>
 					)
 				})}
 				{first && first.services.length === 0 && (
@@ -155,7 +158,7 @@ function ProjectCard({ ws, p }: { ws: string; p: Project }) {
 				</span>
 				<span>{count(svcs.length, 'service')}</span>
 			</div>
-		</Link>
+		</div>
 	)
 }
 
