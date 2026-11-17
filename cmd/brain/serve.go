@@ -261,7 +261,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	mux := api.NewRouter(api.Deps{
 		Pool: pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,
 		Limiter: auth.NewLimiter(5, 15*time.Minute, time.Now), Setup: setup, Actions: reg, Servers: srvStore,
-		PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL, Control: address, TLSMode: string(cfg.TLS),
+		PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL, Control: address, TLSMode: string(cfg.TLS), DevSignIn: cfg.DevSignIn,
 		Secure: cfg.TLS.SecureCookies(), Now: time.Now, Logf: logf, Engine: engine, Tunnels: tunnels, Certs: certs, Logs: logs, HelperUpdates: rollout,
 		GitHubURL: cfg.GitHubURL, GitHubClient: ghClient, GitHubHandler: engine,
 	})
@@ -304,6 +304,9 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	}
 	logf("Dashboard at %s (listening on %s, HTTPS: %s); helpers connect to %s (%s)",
 		address.PublicURL(), dashAddr, cfg.TLS, helperLn.Addr(), cfg.HelperPublicURL)
+	if cfg.DevSignIn {
+		logf("Local development: the sign-in page offers signing in as the first instance admin without a password (STACKSTEAD_DEV_SIGNIN).")
+	}
 	if o.Ready != nil {
 		o.Ready(dashAddr, helperLn.Addr().String())
 	}

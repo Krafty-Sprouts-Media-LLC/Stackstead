@@ -1,12 +1,12 @@
 // Sign in with email and password. With two-step sign-in on, the next step
 // is the code; otherwise the person goes where they were heading.
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { ApiError, api } from '@/api/client'
 import type { LoginResult } from '@/api/types'
 import { AuthLayout, FormError } from '@/auth/layout'
-import { meQuery } from '@/auth/session'
+import { meQuery, setupStatusQuery } from '@/auth/session'
 import { Button } from '@/components/ui/button'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -26,6 +26,16 @@ export function SignInPage({ redirect, email: initialEmail = '' }: { redirect: s
 				navigate({ to: '/signin/code', search: { redirect } })
 				return
 			}
+			await qc.invalidateQueries({ queryKey: meQuery.queryKey })
+			navigate({ href: redirect })
+		},
+	})
+	// Local development only: the control server offers it when started by the
+	// dev command (STACKSTEAD_DEV_SIGNIN), and refuses it anywhere else.
+	const status = useQuery(setupStatusQuery)
+	const dev = useMutation({
+		mutationFn: () => api<{ email: string }>('/api/v1/auth/dev-signin', { method: 'POST' }),
+		onSuccess: async () => {
 			await qc.invalidateQueries({ queryKey: meQuery.queryKey })
 			navigate({ href: redirect })
 		},
@@ -85,6 +95,15 @@ export function SignInPage({ redirect, email: initialEmail = '' }: { redirect: s
 					</Button>
 				</FieldGroup>
 			</form>
+			{status.data?.devSignIn && (
+				<div className="mt-4 border-t pt-4">
+					<Button variant="outline" className="w-full" disabled={dev.isPending} onClick={() => dev.mutate()}>
+						{dev.isPending && <Spinner data-icon="inline-start" />}
+						{`Sign in as ${status.data.devSignIn} (local development)`}
+					</Button>
+					<FormError>{dev.error?.message}</FormError>
+				</div>
+			)}
 		</AuthLayout>
 	)
 }

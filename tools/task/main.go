@@ -119,6 +119,11 @@ func dev() error {
 			"STACKSTEAD_PUBLIC_URL=http://localhost:8080",
 			"STACKSTEAD_DATA_DIR=" + filepath.Join(".dev", "brain"),
 			"STACKSTEAD_TLS=off",
+			// Local development only: listen on this machine alone, and offer
+			// "Sign in as <the first instance admin>" without a password. The
+			// control server refuses this anywhere but plain HTTP on localhost.
+			"STACKSTEAD_HTTP_ADDR=127.0.0.1:8080",
+			"STACKSTEAD_DEV_SIGNIN=1",
 		},
 		args: []string{bin, "serve"},
 	})

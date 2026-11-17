@@ -35,6 +35,12 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
+	return newEnvWith(t, nil)
+}
+
+// newEnvWith is newEnv with a change to the dependencies before the server starts.
+func newEnvWith(t *testing.T, change func(*api.Deps)) *env {
+	t.Helper()
 	pool := dbtest.New(t)
 	box, err := secrets.LoadOrCreateKey(filepath.Join(t.TempDir(), "master.key"))
 	if err != nil {
@@ -53,6 +59,9 @@ func newEnv(t *testing.T) *env {
 		PublicURL: "https://control.example.com",
 		Now:       time.Now,
 		Logf:      t.Logf,
+	}
+	if change != nil {
+		change(&d)
 	}
 	tok, _, err := d.Setup.EnsureToken(context.Background())
 	if err != nil {

@@ -45,6 +45,11 @@ type Config struct {
 	// LocalServerID is the server (in Servers) on the control server's own
 	// machine, set when apps run beside it (STACKSTEAD_LOCAL_SERVER_ID).
 	LocalServerID uuid.UUID
+	// DevSignIn offers "Sign in as <the first instance admin>" without a
+	// password (STACKSTEAD_DEV_SIGNIN=1). Local development only: Load refuses
+	// it unless the dashboard is plain HTTP on localhost and listens on the
+	// loopback address alone. The dev command sets it; nothing else does.
+	DevSignIn bool
 }
 
 // Load reads the configuration from the environment, applying defaults.
@@ -101,10 +106,27 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("STACKSTEAD_LOCAL_SERVER_ID %q is not a server id", s)
 		}
 	}
+	if os.Getenv("STACKSTEAD_DEV_SIGNIN") == "1" {
+		if err := devSignInAllowed(c, u); err != nil {
+			return Config{}, err
+		}
+		c.DevSignIn = true
+	}
 	if c.HelperPublicURL == "" {
 		c.HelperPublicURL = "https://" + net.JoinHostPort(u.Hostname(), portOf(c.HelperAddr))
 	}
 	return c, nil
+}
+
+// devSignInAllowed refuses the dev sign-in on anything but this machine:
+// plain HTTP, a localhost address, and listening on the loopback address only.
+func devSignInAllowed(c Config, u *url.URL) error {
+	local := func(h string) bool { return h == "localhost" || net.ParseIP(h).IsLoopback() }
+	host, _, err := net.SplitHostPort(c.HTTPAddr)
+	if c.TLS != tlsx.Off || u.Scheme != "http" || !local(u.Hostname()) || err != nil || !local(host) {
+		return fmt.Errorf("STACKSTEAD_DEV_SIGNIN is for local development only: it needs STACKSTEAD_PUBLIC_URL on http://localhost, STACKSTEAD_TLS off and STACKSTEAD_HTTP_ADDR on 127.0.0.1")
+	}
+	return nil
 }
 
 // portOf returns the port part of a listen address such as ":7443", defaulting to 7443.

@@ -193,3 +193,31 @@ describe('safeRedirect', () => {
 		expect(safeRedirect(undefined)).toBe('/')
 	})
 })
+
+describe('local development sign-in', () => {
+	it('is offered only when the control server says so, and signs in', async () => {
+		let signedIn = false
+		const calls = mockApi({
+			'GET /api/v1/setup/status': { body: { needed: false, devSignIn: 'ada@example.com' } },
+			'GET /api/v1/me': () => (signedIn ? { body: ME } : apiError(401, 'unauthenticated', 'Please sign in.')),
+			'POST /api/v1/auth/dev-signin': () => {
+				signedIn = true
+				return { body: { email: 'ada@example.com' } }
+			},
+			'GET /api/v1/workspaces/w1/servers': { body: { servers: [] } },
+			'GET /api/v1/workspaces/w1/projects': { body: { projects: [] } },
+		})
+		renderAt('/signin')
+		await userEvent.click(
+			await screen.findByRole('button', { name: 'Sign in as ada@example.com (local development)' }),
+		)
+		await waitFor(() => expect(calls.some((c) => c.path === '/api/v1/auth/dev-signin')).toBe(true))
+	})
+
+	it('is not offered on a normal control server', async () => {
+		mockApi({ ...SETUP_DONE, ...SIGNED_OUT })
+		renderAt('/signin')
+		expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: /local development/ })).not.toBeInTheDocument()
+	})
+})

@@ -11,7 +11,7 @@ import (
 
 func setEnv(t *testing.T, kv map[string]string) {
 	t.Helper()
-	for _, k := range []string{"STACKSTEAD_DATABASE_URL", "STACKSTEAD_DATA_DIR", "STACKSTEAD_HTTP_ADDR", "STACKSTEAD_HELPER_ADDR", "STACKSTEAD_PUBLIC_URL", "STACKSTEAD_HELPER_PUBLIC_URL", "STACKSTEAD_HTTPS_ADDR", "STACKSTEAD_TLS", "STACKSTEAD_ACME_EMAIL", "STACKSTEAD_ACME_STAGING", "STACKSTEAD_PUBLIC_IP", "STACKSTEAD_LOCAL_SERVER_ID"} {
+	for _, k := range []string{"STACKSTEAD_DATABASE_URL", "STACKSTEAD_DATA_DIR", "STACKSTEAD_HTTP_ADDR", "STACKSTEAD_HELPER_ADDR", "STACKSTEAD_PUBLIC_URL", "STACKSTEAD_HELPER_PUBLIC_URL", "STACKSTEAD_HTTPS_ADDR", "STACKSTEAD_TLS", "STACKSTEAD_ACME_EMAIL", "STACKSTEAD_ACME_STAGING", "STACKSTEAD_PUBLIC_IP", "STACKSTEAD_LOCAL_SERVER_ID", "STACKSTEAD_DEV_SIGNIN"} {
 		t.Setenv(k, "")
 	}
 	for k, v := range kv {
@@ -108,5 +108,33 @@ func TestConfig_ProxyModeListensLocally(t *testing.T) {
 	t.Setenv("STACKSTEAD_LOCAL_SERVER_ID", "not-an-id")
 	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "STACKSTEAD_LOCAL_SERVER_ID") {
 		t.Fatalf("bad id = %v", err)
+	}
+}
+
+func TestLoad_DevSignInOnlyOnLocalPlainHTTP(t *testing.T) {
+	setEnv(t, map[string]string{
+		"STACKSTEAD_DATABASE_URL": "postgres://x",
+		"STACKSTEAD_PUBLIC_URL":   "http://localhost:8080",
+		"STACKSTEAD_HTTP_ADDR":    "127.0.0.1:8080",
+		"STACKSTEAD_DEV_SIGNIN":   "1",
+	})
+	c, err := Load()
+	if err != nil || !c.DevSignIn {
+		t.Fatalf("local plain HTTP: DevSignIn = %v, err = %v", c.DevSignIn, err)
+	}
+}
+
+func TestLoad_DevSignInRefusedAnywhereElse(t *testing.T) {
+	for name, env := range map[string]map[string]string{
+		"a real address":               {"STACKSTEAD_PUBLIC_URL": "https://control.example.com"},
+		"HTTPS on localhost":           {"STACKSTEAD_PUBLIC_URL": "https://localhost:8443", "STACKSTEAD_TLS": "internal"},
+		"listening on every interface": {"STACKSTEAD_PUBLIC_URL": "http://localhost:8080", "STACKSTEAD_HTTP_ADDR": ":8080"},
+	} {
+		env["STACKSTEAD_DATABASE_URL"] = "postgres://x"
+		env["STACKSTEAD_DEV_SIGNIN"] = "1"
+		setEnv(t, env)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "STACKSTEAD_DEV_SIGNIN") {
+			t.Fatalf("%s: err = %v, want a refusal naming STACKSTEAD_DEV_SIGNIN", name, err)
+		}
 	}
 }

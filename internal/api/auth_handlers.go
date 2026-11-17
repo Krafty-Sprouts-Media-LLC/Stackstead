@@ -24,7 +24,51 @@ func (s *server) setupStatus(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"needed": needed})
+	out := map[string]any{"needed": needed}
+	if s.DevSignIn && !needed {
+		if _, email, err := s.firstInstanceAdmin(r); err == nil {
+			out["devSignIn"] = email
+		}
+	}
+	writeJSON(w, 200, out)
+}
+
+// firstInstanceAdmin is the person the dev sign-in signs in as.
+func (s *server) firstInstanceAdmin(r *http.Request) (uuid.UUID, string, error) {
+	var id uuid.UUID
+	var email string
+	err := s.Pool.QueryRow(r.Context(), `select id, email from users where is_instance_admin order by created_at limit 1`).Scan(&id, &email)
+	return id, email, err
+}
+
+// devSignIn signs in as the first instance admin without a password. It
+// exists only when the control server was started for local development
+// (config.devSignInAllowed), and answers only requests from this machine.
+func (s *server) devSignIn(w http.ResponseWriter, r *http.Request) {
+	if !s.DevSignIn {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	if ip := net.ParseIP(clientIP(r)); ip == nil || !ip.IsLoopback() {
+		WriteError(w, errForbidden, s.Logf)
+		return
+	}
+	id, email, err := s.firstInstanceAdmin(r)
+	if err != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	tok, err := s.Sessions.Create(r.Context(), id, true)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	s.touchLogin(r, id)
+	if s.Logf != nil {
+		s.Logf("dev sign-in as %s (local development)", email)
+	}
+	s.setCookie(w, tok)
+	writeJSON(w, 200, map[string]any{"email": email})
 }
 
 func (s *server) setupComplete(w http.ResponseWriter, r *http.Request) {

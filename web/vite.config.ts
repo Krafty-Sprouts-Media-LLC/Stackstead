@@ -5,7 +5,9 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 
-const brain = 'http://localhost:8080'
+// 127.0.0.1, not localhost: the dev command has the control server listen on
+// the loopback address only, and localhost may resolve to ::1 first.
+const brain = 'http://127.0.0.1:8080'
 
 export default defineConfig({
 	plugins: [react(), tailwindcss()],

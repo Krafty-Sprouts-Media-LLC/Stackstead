@@ -47,7 +47,10 @@ type Deps struct {
 	// does not apply there. nil means 30 days, up to 20 addresses per account.
 	KnownAddresses *auth.KnownAddresses
 	Setup          *auth.Setup
-	Actions        *actions.Registry
+	// DevSignIn offers signing in as the first instance admin without a
+	// password, from this machine (config.Config.DevSignIn, local dev only).
+	DevSignIn bool
+	Actions   *actions.Registry
 	// Box seals secrets; it enables the variables API (nil in tests that do not need it).
 	Box *secrets.Box
 	// Engine runs deploys; it enables the deploy API (nil in tests that do not need it).
@@ -134,6 +137,7 @@ func NewRouter(d Deps) *http.ServeMux {
 	h("GET /api/v1/setup/status", s.setupStatus)
 	h("POST /api/v1/setup", s.setupComplete)
 	h("POST /api/v1/auth/login", s.login)
+	h("POST /api/v1/auth/dev-signin", s.devSignIn)
 	h("POST /api/v1/auth/2fa", s.requireSession(true, s.verify2FA))
 	h("POST /api/v1/auth/logout", s.requireSession(true, s.logout))
 	h("GET /api/v1/me", s.requireSession(false, s.me))
