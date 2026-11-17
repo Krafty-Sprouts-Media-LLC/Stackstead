@@ -263,14 +263,7 @@ const serverSectionRoute = createRoute({
 	component: function ServerSection() {
 		const { id, section } = serverSectionRoute.useParams()
 		const { range } = serverSectionRoute.useSearch()
-		return (
-			<ServerPage
-				key={id}
-				id={id}
-				tab={section === 'overview' ? 'overview' : 'settings'}
-				range={range ?? '24h'}
-			/>
-		)
+		return <ServerPage key={id} id={id} tab={section as ServerTab} range={range ?? '24h'} />
 	},
 })
 

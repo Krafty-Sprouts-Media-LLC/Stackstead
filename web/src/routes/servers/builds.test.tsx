@@ -49,7 +49,7 @@ function api(role: Role) {
 describe('server builds', () => {
 	it('build limits show defaults and only admins can change them', async () => {
 		api('developer')
-		const first = renderAt('/w/w1/servers/sv1?tab=settings')
+		const first = renderAt('/w/w1/servers/sv1/builds')
 		const panel = await screen.findByRole('region', { name: 'Builds' })
 		expect(within(panel).getByText('4 CPUs')).toBeInTheDocument()
 		expect(within(panel).getByText('Default 8 CPUs')).toBeInTheDocument()
@@ -61,7 +61,7 @@ describe('server builds', () => {
 
 	it('an admin changes a limit, resets them, and clears the cache', async () => {
 		const calls = api('admin')
-		renderAt('/w/w1/servers/sv1?tab=settings')
+		renderAt('/w/w1/servers/sv1/builds')
 		const panel = await screen.findByRole('region', { name: 'Builds' })
 		const cpu = within(panel).getByLabelText('CPUs for builds')
 		await userEvent.clear(cpu)
@@ -75,5 +75,22 @@ describe('server builds', () => {
 			within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Clear the cache' }),
 		)
 		expect(calls.some((c) => c.method === 'DELETE' && c.path.endsWith('/build-cache'))).toBe(true)
+	})
+})
+
+describe('a server in the redesign', () => {
+	it('Builds is a section of its own, apart from Settings', async () => {
+		api('admin')
+		renderAt('/w/w1/servers/sv1/builds')
+		expect(await screen.findByRole('region', { name: 'Builds' })).toBeInTheDocument()
+		expect(screen.queryByRole('heading', { name: 'General' })).not.toBeInTheDocument()
+		expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+	})
+
+	it('Settings holds General and the danger zone, not Builds', async () => {
+		api('admin')
+		renderAt('/w/w1/servers/sv1/settings')
+		expect(await screen.findByRole('heading', { name: 'General' })).toBeInTheDocument()
+		expect(screen.queryByRole('region', { name: 'Builds' })).not.toBeInTheDocument()
 	})
 })

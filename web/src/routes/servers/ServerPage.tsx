@@ -9,7 +9,16 @@ import { toast } from 'sonner'
 import { ApiError, api } from '@/api/client'
 import type { MetricsRange, Server, ServerMetrics } from '@/api/types'
 import { FormError } from '@/auth/layout'
-import { A, EmptyState, Facts, Hint, PageHeader, Panel, RangePicker, type Tone } from '@/components/kit'
+import {
+	EmptyState,
+	Facts,
+	Hint,
+	PageHeader,
+	PageTitle,
+	Panel,
+	RangePicker,
+	type Tone,
+} from '@/components/kit'
 import { MetricChart } from '@/components/metric-chart'
 import {
 	AlertDialog,
@@ -24,17 +33,15 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ago, chartTime, gb, pct, rate, when } from '@/lib/format'
-import { Icon } from '@/lib/icons'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 import { AddServerDialog } from './AddServerDialog'
 import { BuildsSection } from './Builds'
-import { BigIcon, ChartCard, CONN, load, size, UsageCard, usage, version, WhatRunsHere } from './parts'
+import { ChartCard, CONN, load, size, UsageCard, usage, version, WhatRunsHere } from './parts'
 import { metricsQuery, serverQuery } from './queries'
 
 /** The server page's tabs. */
-export type ServerTab = 'overview' | 'settings'
+export type ServerTab = 'overview' | 'builds' | 'settings'
 
 /** The page for server id. */
 export function ServerPage({ id, tab, range }: { id: string; tab: ServerTab; range: MetricsRange }) {
@@ -95,43 +102,23 @@ export function ServerPage({ id, tab, range }: { id: string; tab: ServerTab; ran
 				}
 			: { tone, word, sentence: s.statusSentence }
 	const unknown = <span className="text-muted-foreground">Not known yet</span>
-	const setTab = (t: string) =>
-		navigate({
-			to: '/w/$ws/servers/$id',
-			params: { ws: w.id, id },
-			search: {
-				tab: t === 'overview' ? undefined : (t as ServerTab),
-				range: range === '24h' ? undefined : range,
-			},
-		})
-
 	return (
 		<>
-			<div className="flex items-start gap-3">
-				<div className="hidden pt-5 sm:block">
-					<BigIcon name="ph-hard-drives" />
-				</div>
-				<div className="min-w-0 flex-1">
-					<PageHeader
-						crumb={
-							<A to="/w/$ws/servers" params={{ ws: w.id }}>
-								Servers
-							</A>
-						}
-						title={s.name}
-						status={status}
-						actions={
-							s.status === 'waiting' &&
-							atLeast(w.role, 'admin') && (
-								<Button size="sm" onClick={() => setInstall(true)}>
-									<TerminalSquareIcon data-icon="inline-start" />
-									Show install command
-								</Button>
-							)
-						}
-					/>
-				</div>
-			</div>
+			<PageTitle
+				kind="server"
+				title={s.name}
+				state={{ tone: status.tone, label: status.word }}
+				sentence={status.sentence}
+				actions={
+					s.status === 'waiting' &&
+					atLeast(w.role, 'admin') && (
+						<Button size="sm" onClick={() => setInstall(true)}>
+							<TerminalSquareIcon data-icon="inline-start" />
+							Show install command
+						</Button>
+					)
+				}
+			/>
 			<Facts
 				items={[
 					['Hostname', s.hostname || unknown],
@@ -152,21 +139,15 @@ export function ServerPage({ id, tab, range }: { id: string; tab: ServerTab; ran
 					['Added', when(s.createdAt)],
 				]}
 			/>
-			<Tabs value={tab} onValueChange={setTab} className="mt-5 mb-5">
-				<div className="overflow-x-auto border-b">
-					<TabsList variant="line" className="h-9">
-						<TabsTrigger value="overview" className="text-[13px]">
-							<Icon name="ph-gauge" className="size-3.5" />
-							Overview
-						</TabsTrigger>
-						<TabsTrigger value="settings" className="text-[13px]">
-							<Icon name="ph-gear" className="size-3.5" />
-							Settings
-						</TabsTrigger>
-					</TabsList>
-				</div>
-			</Tabs>
-			{tab === 'settings' ? <ServerSettings s={s} /> : <Overview s={s} range={range} />}
+			<div className="mt-5">
+				{tab === 'builds' ? (
+					<BuildsSection s={s} />
+				) : tab === 'settings' ? (
+					<ServerSettings s={s} />
+				) : (
+					<Overview s={s} range={range} />
+				)}
+			</div>
 			<AddServerDialog ws={w.id} open={install} onOpenChange={setInstall} name={s.name} />
 		</>
 	)
@@ -396,7 +377,6 @@ function ServerSettings({ s }: { s: Server }) {
 
 	return (
 		<div className="space-y-5">
-			<BuildsSection s={s} />
 			<Panel
 				title="General"
 				actions={

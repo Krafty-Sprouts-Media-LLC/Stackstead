@@ -6,7 +6,7 @@ import { PlusIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { Server } from '@/api/types'
 import { FormError } from '@/auth/layout'
-import { A, EmptyState, PageHeader, Panel, SimpleTable, type Tone } from '@/components/kit'
+import { A, EmptyState, PageTitle, Panel, SimpleTable, type Tone } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ago } from '@/lib/format'
@@ -192,12 +192,17 @@ export function ServersPage({ adding }: { adding: boolean }) {
 			</div>
 		)
 
+	const fleet = servers.data?.length ? fleetStatus(servers.data, link) : undefined
 	return (
 		<>
-			<PageHeader
+			<PageTitle
+				kind="server"
 				title="Servers"
-				desc="The machines your services run on. Each has a small helper that connects out to the control server, so no ports or SSH passwords need to be shared."
-				status={servers.data?.length ? fleetStatus(servers.data, link) : undefined}
+				state={fleet ? { tone: fleet.tone, label: fleet.word } : undefined}
+				sentence={
+					fleet?.sentence ??
+					'The machines your services run on. Each has a small helper that connects out to the control server, so no ports or SSH passwords need to be shared.'
+				}
 				actions={servers.data?.length ? addButton : undefined}
 			/>
 			<HelperUpdates />
