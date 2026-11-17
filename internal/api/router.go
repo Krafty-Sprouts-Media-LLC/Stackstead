@@ -132,7 +132,7 @@ func NewRouter(d Deps) *http.ServeMux {
 	}
 
 	mux := http.NewServeMux()
-	h := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, s.jsonOnly(fn)) }
+	h := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, s.localOnly(s.jsonOnly(fn))) }
 
 	h("GET /api/v1/setup/status", s.setupStatus)
 	h("POST /api/v1/setup", s.setupComplete)

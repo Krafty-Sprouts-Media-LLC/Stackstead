@@ -3,6 +3,7 @@
 package api_test
 
 import (
+	"net/http"
 	"testing"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/api"
@@ -34,5 +35,26 @@ func TestDevSignIn_SignsInTheFirstInstanceAdmin(t *testing.T) {
 	code, me := e.do(c, "GET", "/api/v1/me", nil)
 	if code != 200 || me["user"].(map[string]any)["email"] != "k@example.com" {
 		t.Fatalf("me after dev sign-in = %d %v", code, me)
+	}
+}
+
+// A page on another site that rebinds its name to 127.0.0.1 reaches this
+// machine but names its own host: the dev sign-in refuses it.
+func TestDevSignIn_RefusesAnotherHostName(t *testing.T) {
+	e := newEnvWith(t, func(d *api.Deps) { d.DevSignIn = true })
+	e.admin()
+	req, _ := http.NewRequest("POST", e.srv.URL+"/api/v1/auth/dev-signin", nil)
+	req.Header.Set("Content-Type", "application/json")
+	req.Host = "rebind.attacker.example"
+	res, err := e.client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != 403 {
+		t.Fatalf("dev sign-in for another host name = %d, want 403", res.StatusCode)
+	}
+	if len(res.Cookies()) != 0 {
+		t.Fatal("a session cookie was set for another host name")
 	}
 }

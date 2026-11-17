@@ -4,6 +4,7 @@ package api
 import (
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
@@ -39,6 +40,40 @@ func (s *server) firstInstanceAdmin(r *http.Request) (uuid.UUID, string, error) 
 	var email string
 	err := s.Pool.QueryRow(r.Context(), `select id, email from users where is_instance_admin order by created_at limit 1`).Scan(&id, &email)
 	return id, email, err
+}
+
+// isLocalName says whether a host name (with or without a port) names this
+// machine: localhost, 127.0.0.1 or ::1.
+func isLocalName(hostport string) bool {
+	h := hostport
+	if hh, _, err := net.SplitHostPort(hostport); err == nil {
+		h = hh
+	}
+	h = strings.Trim(h, "[]")
+	return h == "localhost" || (net.ParseIP(h) != nil && net.ParseIP(h).IsLoopback())
+}
+
+// localOnly, while the dev sign-in is on, answers only requests that name this
+// machine: a page on another site that rebinds its name to 127.0.0.1 still
+// names its own host (and origin), and is refused. Without the dev sign-in it
+// changes nothing.
+func (s *server) localOnly(next http.Handler) http.Handler {
+	if !s.DevSignIn {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !isLocalName(r.Host) {
+			WriteError(w, errForbidden, s.Logf)
+			return
+		}
+		if o := r.Header.Get("Origin"); o != "" {
+			if u, err := url.Parse(o); err != nil || !isLocalName(u.Host) {
+				WriteError(w, errForbidden, s.Logf)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // devSignIn signs in as the first instance admin without a password. It
