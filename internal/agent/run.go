@@ -118,6 +118,12 @@ func Run(ctx context.Context, o RunOptions) error {
 	if err != nil {
 		return err
 	}
+	// Helpers that joined before backups existed make their key pair here.
+	if bk, err := LoadOrCreateBackupKey(o.StateDir); err == nil {
+		hello.BackupKey = bk.PublicKey().Bytes()
+	} else {
+		o.Logf("could not make the backup key pair, so backups will wait: %v", err)
+	}
 	// A version that just replaced another must reach the control server
 	// within TrialPeriod, or the previous one comes back.
 	up := Updater{BinPath: o.BinPath, HTTP: httpClient(tlsCfg)}

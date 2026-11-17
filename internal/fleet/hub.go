@@ -236,6 +236,13 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn) {
 	if err := h.d.Servers.ApplyHello(ctx, id, hello, h.d.Now()); err != nil {
 		return
 	}
+	if len(hello.BackupKey) > 0 {
+		if kept, err := h.d.Servers.SaveBackupKey(ctx, id, hello.BackupKey); err != nil {
+			h.d.Logf("helper %s: could not save its backup key: %v", id, err)
+		} else if !kept {
+			h.d.Logf("helper %s sent a different backup key; the first one is kept until the server is removed", id)
+		}
+	}
 	if err := c.send(ctx, proto.TypeWelcome, h.welcome(id)); err != nil {
 		return
 	}

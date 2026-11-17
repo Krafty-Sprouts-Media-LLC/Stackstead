@@ -123,6 +123,9 @@ func Join(ctx context.Context, o JoinOptions) error {
 	if err := writeFile(o.StateDir, keyFile, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600); err != nil {
 		return err
 	}
+	if _, err := LoadOrCreateBackupKey(o.StateDir); err != nil {
+		return err
+	}
 	if err := writeFile(o.StateDir, certFile, []byte(jr.CertPEM), 0o644); err != nil {
 		return err
 	}

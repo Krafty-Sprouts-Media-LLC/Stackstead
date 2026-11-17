@@ -3,6 +3,7 @@
 package servers
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -114,6 +115,20 @@ func (st *Store) ApplyHello(ctx context.Context, id uuid.UUID, h proto.Hello, no
 		return ErrNotFound
 	}
 	return err
+}
+
+// SaveBackupKey records the public half of a server's backup key pair. A
+// server keeps its first key until it is removed: kept is false when the
+// helper sent a different one, which is ignored.
+func (st *Store) SaveBackupKey(ctx context.Context, id uuid.UUID, key []byte) (kept bool, err error) {
+	var saved []byte
+	err = st.pool.QueryRow(ctx, `insert into helper_backup_keys (server_id, public_key) values ($1, $2)
+		on conflict (server_id) do update set server_id = excluded.server_id
+		returning public_key`, id, key).Scan(&saved)
+	if err != nil {
+		return false, err
+	}
+	return bytes.Equal(saved, key), nil
 }
 
 // Touch records that the helper was heard from and reports whether the server

@@ -2,6 +2,7 @@
 package fleet_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -208,6 +209,37 @@ func TestConnect_HelloUpdatesFactsAndWelcomeSent(t *testing.T) {
 		t.Fatalf("server facts = %+v", s)
 	}
 	eventually(t, "hub to list the server as connected", func() bool { return e.hub.Connected(id) })
+}
+
+func TestHelloSavesBackupKey(t *testing.T) {
+	e := newHubEnv(t)
+	id, cert := e.newServer(t, "edge-01")
+	key := bytes.Repeat([]byte{4}, 65)
+	c := e.dial(t, cert)
+	send(t, c, proto.TypeHello, proto.Hello{Hostname: "h", BackupKey: key})
+	_ = recv(t, c)
+	var got []byte
+	_ = e.pool.QueryRow(context.Background(), `select public_key from helper_backup_keys where server_id = $1`, id).Scan(&got)
+	if !bytes.Equal(got, key) {
+		t.Fatalf("saved key = %x, want %x", got, key)
+	}
+}
+
+func TestHelloKeepsFirstBackupKey(t *testing.T) {
+	e := newHubEnv(t)
+	id, cert := e.newServer(t, "edge-01")
+	first := bytes.Repeat([]byte{4}, 65)
+	c := e.dial(t, cert)
+	send(t, c, proto.TypeHello, proto.Hello{Hostname: "h", BackupKey: first})
+	_ = recv(t, c)
+	c2 := e.dial(t, cert)
+	send(t, c2, proto.TypeHello, proto.Hello{Hostname: "h", BackupKey: bytes.Repeat([]byte{9}, 65)})
+	_ = recv(t, c2)
+	var got []byte
+	_ = e.pool.QueryRow(context.Background(), `select public_key from helper_backup_keys where server_id = $1`, id).Scan(&got)
+	if !bytes.Equal(got, first) {
+		t.Fatalf("saved key = %x, want the first one", got)
+	}
 }
 
 func TestConnect_MetricsStored(t *testing.T) {

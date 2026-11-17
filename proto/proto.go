@@ -57,6 +57,9 @@ type Hello struct {
 	ProtocolLevel int `json:"protocolLevel,omitempty"`
 	// DockerVersion is the Docker Engine version, empty when Docker is missing.
 	DockerVersion string `json:"dockerVersion,omitempty"`
+	// BackupKey is the public half of the helper's backup key pair (65 bytes,
+	// uncompressed P-256). Backup keys are wrapped to it (internal/keywrap).
+	BackupKey []byte `json:"backupKey,omitempty"`
 }
 
 // Welcome confirms the connection and sets the metrics interval.
