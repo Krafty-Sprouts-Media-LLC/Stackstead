@@ -174,6 +174,12 @@ func (p *Platform) Tick(ctx context.Context) error {
 		case err != nil:
 			failed = fmt.Sprintf("The %s backup failed: %s", part, sentence(err))
 			_ = FinishRunAt(ctx, p.Pool, r.ID, RunFailed, failed, "", 0, p.now())
+			// A point saved from a broken input must not stay as the newest.
+			if snapshotName.MatchString(id) {
+				if _, ferr := p.Restic(ctx, repo, pw, []string{"forget", "--", id}, nil, io.Discard); ferr != nil {
+					p.logf("platform backup: could not remove the incomplete point %s: %v", id, ferr)
+				}
+			}
 		case !snapshotName.MatchString(id):
 			failed = "restic did not say which restore point it made."
 			_ = FinishRunAt(ctx, p.Pool, r.ID, RunFailed, failed, "", 0, p.now())

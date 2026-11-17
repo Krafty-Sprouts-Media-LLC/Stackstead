@@ -149,6 +149,13 @@ func (l *LocalRestic) Run(ctx context.Context, repo proto.Repo, password []byte,
 	if err := os.WriteFile(credsFile, []byte(creds), 0o600); err != nil {
 		return "", err
 	}
+	// When the input fails part way, restic is killed before it can save
+	// what it got as a whole snapshot.
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	if stdin != nil {
+		stdin = stopOnError(stdin, stop)
+	}
 	cmd := exec.CommandContext(ctx, bin, withLockWait(args)...)
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + l.Dir, "RESTIC_REPOSITORY=" + repo.URL, "RESTIC_PASSWORD_FILE=" + pwFile,
 		"AWS_SHARED_CREDENTIALS_FILE=" + credsFile, "RESTIC_CACHE_DIR=" + filepath.Join(l.Dir, "restic-cache")}
@@ -208,4 +215,20 @@ func withLockWait(args []string) []string {
 		return args
 	}
 	return append([]string{args[0], "--retry-lock", "30m"}, args[1:]...)
+}
+
+// stopOnError calls stop when reading r fails (not at its end).
+func stopOnError(r io.Reader, stop func()) io.Reader { return &stoppingReader{r, stop} }
+
+type stoppingReader struct {
+	r    io.Reader
+	stop func()
+}
+
+func (s *stoppingReader) Read(p []byte) (int, error) {
+	n, err := s.r.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		s.stop()
+	}
+	return n, err
 }

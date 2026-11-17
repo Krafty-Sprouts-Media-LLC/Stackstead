@@ -255,3 +255,31 @@ func TestLocalResticVersionMatchesHelper(t *testing.T) {
 		t.Fatalf("the control server's restic %s is not the helpers' %s", backups.ResticVersion, agent.ResticImage)
 	}
 }
+
+// A dump that fails part way never stays as the newest platform backup: if
+// restic saved what it got, that point is forgotten.
+func TestPlatformTruncatedDumpIsForgotten(t *testing.T) {
+	pw := newPlatformWorld(t)
+	pw.setUp(t)
+	restic := pw.p.Restic
+	pw.p.Restic = func(ctx context.Context, repo proto.Repo, password []byte, args []string, stdin io.Reader, stdout io.Writer) (string, error) {
+		if args[0] == "backup" && stdin != nil {
+			_, _ = io.Copy(io.Discard, stdin)
+			_, _ = io.WriteString(stdout, `{"message_type":"summary","snapshot_id":"badd0123badd0123","data_added":5}`+"\n")
+			return "", errors.New("pg_dump failed: connection lost")
+		}
+		return restic(ctx, repo, password, args, stdin, stdout)
+	}
+	if err := pw.p.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	forgot := false
+	for _, c := range pw.calls {
+		if c[0] == "forget" && strings.Contains(strings.Join(c, " "), "badd0123badd0123") {
+			forgot = true
+		}
+	}
+	if !forgot || len(pw.failed) != 1 {
+		t.Fatalf("calls %v, failed %v", pw.calls, pw.failed)
+	}
+}
