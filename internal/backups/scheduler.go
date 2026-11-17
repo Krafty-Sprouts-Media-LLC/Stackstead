@@ -479,6 +479,9 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 	if res.Backup.SQLite {
 		_, _ = s.d.Pool.Exec(ctx, `update backup_runs set sqlite = true where id = $1`, r.ID)
 	}
+	if r.Part == PartVolumes && j.Backup != nil {
+		_, _ = s.d.Pool.Exec(ctx, `update backup_runs set volumes = $2 where id = $1`, r.ID, j.Backup.Volumes)
+	}
 	s.countBytes(ctx, r, res.Backup.Bytes)
 	if c, err := coverageOf(ctx, s.d.Pool, r.WorkspaceID, &r.ServiceID, nil, s.d.now()); err == nil && len(c) == 1 && c[0].State == StateCovered {
 		s.d.recovered(ctx, r.WorkspaceID, r.ServiceID, name)

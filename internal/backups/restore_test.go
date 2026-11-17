@@ -306,3 +306,29 @@ func TestRestoreNeedsDeployedService(t *testing.T) {
 		t.Fatalf("restore of a never-deployed service = %v", err)
 	}
 }
+
+// A point from before an earlier apply holds its files under the volume
+// names of that time; the restore reads them under those names, into new
+// volumes named after today's.
+func TestRestoreFromBeforeAnEarlierApply(t *testing.T) {
+	r := newRestoreWorld(t)
+	ctx := context.Background()
+	old := deploys.VolumeName(r.env, "data")
+	now := old + "-rabcdef" // an earlier apply switched the live app to this
+	ds := proto.DesiredService{ID: r.notes.String(), Name: "notes", Image: "ghcr.io/org/notes:v1", Network: deploys.NetworkName(r.env),
+		Aliases: []string{"notes"}, Volumes: []proto.Mount{{Volume: now, Path: "/data"}}, Replicas: 1}
+	if err := deploys.SaveRunning(ctx, r.pool, r.d.Box, r.ws, r.notes, ds); err != nil {
+		t.Fatal(err)
+	}
+	r.start(t, map[string]any{"parts": []string{"volumes"}})
+	for _, j := range r.f.sent {
+		if j.Kind == proto.JobBackupRestore && j.Backup.Into != nil && len(j.Backup.Into.Volumes) > 0 {
+			to, ok := j.Backup.Into.Volumes[old]
+			if !ok || !strings.HasPrefix(to, now+"-r") {
+				t.Fatalf("restore maps %v (want %s -> %s-r...)", j.Backup.Into.Volumes, old, now)
+			}
+			return
+		}
+	}
+	t.Fatal("no files restore was sent")
+}

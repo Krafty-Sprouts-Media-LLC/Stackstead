@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -70,6 +71,9 @@ type member struct {
 	Parts   []string          `json:"parts"`
 	Points  map[string]string `json:"points"`  // part -> snapshot
 	Volumes map[string]string `json:"volumes"` // live volume -> the copy's new one
+	// Stored maps the volumes as the files backup named them -> the copy's
+	// new ones; an earlier apply may have renamed them since.
+	Stored map[string]string `json:"stored,omitempty"`
 }
 
 type restoreDetail struct {
@@ -155,16 +159,52 @@ func randomWord(n int, alphabet string) string {
 }
 
 // pointFor is the newest successful backup of a service's part in a storage
-// at or just after a point in time.
-func pointFor(ctx context.Context, q db.Querier, service, storage uuid.UUID, part string, at time.Time) (string, error) {
+// at or just after a point in time, with the volumes a files backup copied.
+func pointFor(ctx context.Context, q db.Querier, service, storage uuid.UUID, part string, at time.Time) (string, []string, error) {
 	var snap string
-	err := q.QueryRow(ctx, `select snapshot_id from backup_runs where service_id = $1 and storage_id = $2 and part = $3
+	var vols []string
+	err := q.QueryRow(ctx, `select snapshot_id, volumes from backup_runs where service_id = $1 and storage_id = $2 and part = $3
 		and status = 'succeeded' and snapshot_id <> '' and finished_at <= $4 order by finished_at desc limit 1`,
-		service, storage, part, at.Add(pointWindow)).Scan(&snap)
+		service, storage, part, at.Add(pointWindow)).Scan(&snap, &vols)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
+		return "", nil, nil
 	}
-	return snap, err
+	return snap, vols, err
+}
+
+// restoredSuffix is what each apply adds to a volume's name.
+var restoredSuffix = regexp.MustCompile(`-r[a-z]{6}$`)
+
+// volumeBase is a Docker volume's setting name, without the environment's
+// prefix or the suffixes earlier applies added.
+func volumeBase(env uuid.UUID, name string) string {
+	b := strings.TrimPrefix(name, deploys.VolumeName(env, ""))
+	for restoredSuffix.MatchString(b) {
+		b = restoredSuffix.ReplaceAllString(b, "")
+	}
+	return b
+}
+
+// storedVolumes maps the volumes a backup copied to the copy's new volumes,
+// matching them to today's live volumes by their setting name.
+func storedVolumes(env uuid.UUID, stored []string, current map[string]string) (map[string]string, error) {
+	if len(stored) == 0 {
+		return current, nil // backed up before names were recorded: today's names
+	}
+	out := map[string]string{}
+	for _, s := range stored {
+		found := false
+		for c, to := range current {
+			if volumeBase(env, c) == volumeBase(env, s) {
+				out[s], found = to, true
+				break
+			}
+		}
+		if !found {
+			return nil, fmt.Errorf("its volume %s is no longer in its settings, so its files have nowhere to go", volumeBase(env, s))
+		}
+	}
+	return out, nil
 }
 
 type restoreInput struct {
@@ -196,8 +236,12 @@ func (d *Deps) newMember(ctx context.Context, q db.Querier, c actions.Call, live
 	for _, v := range ds.Volumes {
 		m.Volumes[v.Volume] = v.Volume + "-r" + suffix
 	}
+	var env uuid.UUID
+	if err := q.QueryRow(ctx, `select environment_id from services where id = $1`, live).Scan(&env); err != nil {
+		return member{}, err
+	}
 	for _, part := range parts {
-		snap, err := pointFor(ctx, q, live, in.StorageID, part, in.At)
+		snap, vols, err := pointFor(ctx, q, live, in.StorageID, part, in.At)
 		if err != nil {
 			return member{}, err
 		}
@@ -205,6 +249,11 @@ func (d *Deps) newMember(ctx context.Context, q db.Querier, c actions.Call, live
 			return member{}, actions.Invalid(fmt.Sprintf("There is no backup of %s's %s in that storage at that time.", name, part))
 		}
 		m.Points[part] = snap
+		if part == PartVolumes {
+			if m.Stored, err = storedVolumes(env, vols, m.Volumes); err != nil {
+				return member{}, actions.Invalid(name + " can't be restored from that point: " + err.Error() + ".")
+			}
+		}
 	}
 	return m, nil
 }
@@ -334,7 +383,11 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 	// Before the copies start: files into new volumes, Redis data in place.
 	for _, m := range x.detail.Members {
 		if snap := m.Points[PartVolumes]; snap != "" && len(m.Volumes) > 0 {
-			if _, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: snap, Into: &proto.RestoreTarget{Volumes: m.Volumes}}); err != nil {
+			into := m.Stored
+			if len(into) == 0 {
+				into = m.Volumes
+			}
+			if _, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: snap, Into: &proto.RestoreTarget{Volumes: into}}); err != nil {
 				fail(fmt.Errorf("restoring the files of %s: %w", m.Name, err))
 				return
 			}
