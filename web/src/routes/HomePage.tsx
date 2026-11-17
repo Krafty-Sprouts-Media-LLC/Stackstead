@@ -1,155 +1,305 @@
-// Home for one workspace, in Phase 1: how the servers are doing (one status
-// pill and sentence, never a banner), the servers with their meters, and the
-// latest changes. Later phases add apps, deploys and Needs attention.
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
-import { PlusIcon } from 'lucide-react'
-import type { Server } from '@/api/types'
-import { FormError } from '@/auth/layout'
-import { A, EmptyState, PageHeader, Panel, SimpleTable } from '@/components/kit'
-import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
-import { atLeast, useCurrentWorkspace } from '@/workspace'
-import { ActivityTable, activityQuery } from './ActivityPage'
+// Home, in the redesign's order (redesign/v3/index.html), with only what
+// Phases 1 to 3 have: a greeting and one sentence; the numbers; what needs
+// attention beside the running deployment's steps; your projects; servers
+// with their meters; recent deployments. Approvals, traffic and backups join
+// with their phases. A workspace with no server and no project gets the
+// first-run guide instead of everything after the numbers.
+import { useQueries, useQuery } from '@tanstack/react-query'
+import type { ReactNode } from 'react'
+import { projectsQuery, stagedQuery, type WorkspaceDeployment, workspaceDeploymentsQuery } from '@/api/apps'
+import { Dot, Issue, Issues, Numbers, PageTitle, Panel, Status, type Tone } from '@/components/kit'
+import { ago } from '@/lib/format'
+import { HrefLink } from '@/shell/thing-nav'
+import { useCurrentWorkspace } from '@/workspace'
+import { STEP_LABEL, stepsQuery } from './deployments/model'
+import { attention, type Waiting } from './home/attention'
+import { FirstRun } from './home/FirstRun'
+import { serviceTone } from './projects/queries'
 import { ServerStatus, UsageCell } from './servers/parts'
 import { serversQuery } from './servers/queries'
-import { fleetStatus } from './servers/ServersPage'
 
 function greeting(hour = new Date().getHours()) {
 	return hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
 }
 
+const DEP: Record<WorkspaceDeployment['status'], [Tone, string]> = {
+	queued: ['idle', 'Queued'],
+	running: ['run', 'Running'],
+	waiting: ['warn', 'Waiting'],
+	succeeded: ['ok', 'Live'],
+	failed: ['err', 'Failed'],
+	cancelled: ['idle', 'Cancelled'],
+}
+
+/** A block that could not be read says so, never "nothing". */
+function Unread({ what, error }: { what: string; error: Error }) {
+	return (
+		<p className="px-5 py-4 text-ink-2">
+			The {what} could not be read. {error.message}
+		</p>
+	)
+}
+
+const sameDay = (iso: string, now = new Date()) => new Date(iso).toDateString() === now.toDateString()
+
+/** The running deployment's steps, beside what needs attention. */
+function DeployingNow({ ws, d }: { ws: string; d: WorkspaceDeployment }) {
+	const steps = useQuery(stepsQuery(ws, d.id, true))
+	return (
+		<Panel
+			title="Deploying now"
+			actions={
+				<HrefLink href={`/w/${ws}/deployments/${d.id}`} className="pr-2 text-[13px] font-medium text-ink-2">
+					Open pipeline
+				</HrefLink>
+			}
+			pad={false}
+		>
+			<div className="px-5 pt-4 pb-2">
+				<b className="font-semibold">{d.serviceNames.join(', ')}</b>
+				{d.commitMessage && <span className="text-ink-2"> · {d.commitMessage}</span>}
+				<p className="text-[12.5px] text-ink-3">
+					{[d.commit.slice(0, 7), d.startedBy && `by ${d.startedBy}`, `started ${ago(d.createdAt)}`]
+						.filter(Boolean)
+						.join(', ')}
+				</p>
+			</div>
+			<ul className="px-5 pb-4">
+				{(steps.data ?? []).map((s) => (
+					<li key={s.key} className="flex items-center gap-2 py-1 text-[13.5px]">
+						<Dot
+							tone={
+								s.state === 'succeeded'
+									? 'ok'
+									: s.state === 'running'
+										? 'run'
+										: s.state === 'failed'
+											? 'err'
+											: 'idle'
+							}
+						/>
+						<span className="flex-1">{STEP_LABEL[s.key.split(':')[0]] ?? s.key}</span>
+						<span className="text-[12.5px] text-ink-3">{s.state === 'succeeded' ? 'done' : s.state}</span>
+					</li>
+				))}
+			</ul>
+		</Panel>
+	)
+}
+
 /** The workspace's Home. */
 export function HomePage() {
 	const w = useCurrentWorkspace()
-	const navigate = useNavigate()
 	const servers = useQuery(serversQuery(w.id))
-	const recent = useInfiniteQuery(activityQuery(w.id, undefined, 5))
-	const link = (s: Server) => (
-		<A to="/w/$ws/servers/$id" params={{ ws: w.id, id: s.id }}>
-			{s.name}
-		</A>
+	const projects = useQuery(projectsQuery(w.id))
+	const recent = useQuery(workspaceDeploymentsQuery(w.id, 'limit=50'))
+	const envs = (projects.data ?? []).flatMap((p) =>
+		p.environments.map((e) => ({ env: e, where: `${p.name} · ${e.name}`, projectId: p.id })),
 	)
-	const canAdd = atLeast(w.role, 'admin')
+	const staged = useQueries({ queries: envs.map((e) => stagedQuery(w.id, e.env.id)) })
+	const waiting: Waiting[] = envs.map((e, i) => ({
+		envId: e.env.id,
+		where: e.where,
+		projectId: e.projectId,
+		count: staged[i]?.data?.length ?? 0,
+	}))
+	const deps = recent.data ?? []
+	const items = attention(servers.data ?? [], deps, waiting)
+	const services = (projects.data ?? []).flatMap((p) => p.environments.flatMap((e) => e.services))
+	const healthy = services.filter((s) => serviceTone(s.status)[0] === 'ok').length
+	const online = (servers.data ?? []).filter((s) => s.status === 'online').length
+	const today = deps.filter((d) => sameDay(d.createdAt))
+	const running = deps.filter((d) => d.status === 'running')
+	const empty = servers.data?.length === 0 && projects.data?.length === 0
+
+	const sentence: ReactNode = empty
+		? 'Nothing runs here yet. Three steps below get your first service live.'
+		: [
+				services.length > 0 && `${healthy} of ${services.length} services are healthy.`,
+				items.length > 0
+					? `${items.length} ${items.length === 1 ? 'thing needs' : 'things need'} you.`
+					: 'Nothing needs you.',
+			]
+				.filter(Boolean)
+				.join(' ')
+
+	const go = (href: string, label: string) => (
+		<HrefLink
+			href={`/w/${w.id}${href}`}
+			className="rounded-lg border bg-surface px-3 py-1.5 text-[13px] font-medium whitespace-nowrap"
+		>
+			{label}
+		</HrefLink>
+	)
 
 	return (
 		<>
-			<PageHeader
+			<PageTitle
+				kind="house"
 				title={greeting()}
-				status={servers.data?.length ? fleetStatus(servers.data, link) : undefined}
-				desc={`What is happening in ${w.name}.`}
+				state={items.length ? { tone: 'warn', label: `${items.length} need attention` } : undefined}
+				sentence={sentence}
 			/>
 			<div className="grid gap-5">
-				<Panel
-					title="Servers"
-					pad={false}
-					actions={
-						<Button
-							size="sm"
-							variant="ghost"
-							onClick={() => navigate({ to: '/w/$ws/servers', params: { ws: w.id } })}
-						>
-							All servers
-						</Button>
-					}
-				>
-					{servers.isPending ? (
-						<div className="space-y-2 p-4" role="status" aria-label="Loading servers">
-							<Skeleton className="h-8 w-full" />
-							<Skeleton className="h-8 w-full" />
-						</div>
-					) : servers.isError ? (
-						<div className="space-y-3 p-4">
-							<FormError>{servers.error.message}</FormError>
-							<Button size="sm" variant="outline" onClick={() => servers.refetch()}>
-								Try again
-							</Button>
-						</div>
-					) : servers.data.length === 0 ? (
-						<EmptyState
-							icon="ph-hard-drives"
-							title="No servers yet"
-							text={
-								canAdd
-									? 'Add one with a single command. Any Ubuntu or Debian machine works.'
-									: 'An owner or admin of this workspace can add one.'
+				<Numbers
+					items={[
+						{
+							label: 'Services healthy',
+							value: `${healthy} / ${services.length}`,
+							note: services.length ? `${services.length - healthy} not running well` : 'None yet',
+						},
+						{
+							label: 'Deploys today',
+							value: today.length,
+							note: `${today.filter((d) => d.status === 'running').length} running, ${today.filter((d) => d.status === 'failed').length} failed`,
+						},
+						{
+							label: 'Servers',
+							value: `${online} of ${servers.data?.length ?? 0} online`,
+							tone: servers.data && online < servers.data.length ? 'warn' : undefined,
+							note: servers.isError ? 'Could not be read' : undefined,
+						},
+						{ label: 'Projects', value: projects.data?.length ?? 0, note: `${services.length} services` },
+					]}
+				/>
+
+				{empty ? (
+					<FirstRun ws={w.id} hasServer={false} hasProject={false} hasDeploy={deps.length > 0} />
+				) : (
+					<>
+						<div
+							className={
+								running.length
+									? 'grid items-start gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]'
+									: 'grid gap-5'
 							}
-							action={
-								canAdd && (
-									<Button
-										size="sm"
-										onClick={() =>
-											navigate({ to: '/w/$ws/servers', params: { ws: w.id }, search: { add: true } })
-										}
-									>
-										<PlusIcon data-icon="inline-start" />
-										Add server
-									</Button>
-								)
-							}
-						/>
-					) : (
-						<div className="overflow-x-auto">
-							<SimpleTable
-								rows={servers.data}
-								rowKey={(s) => s.id}
-								dense
-								onRow={(s) => navigate({ to: '/w/$ws/servers/$id', params: { ws: w.id, id: s.id } })}
-								cols={[
-									{ id: 'name', h: 'Server', cell: link },
-									{ id: 'status', h: 'Status', cell: (s) => <ServerStatus s={s} /> },
-									{
-										id: 'cpu',
-										h: 'CPU',
-										className: 'w-28',
-										cell: (s) => <UsageCell s={s} pick="cpu" label="CPU" />,
-									},
-									{
-										id: 'mem',
-										h: 'Memory',
-										className: 'w-28',
-										cell: (s) => <UsageCell s={s} pick="mem" warnAt={85} label="memory" />,
-									},
-									{
-										id: 'disk',
-										h: 'Disk',
-										className: 'w-28',
-										cell: (s) => <UsageCell s={s} pick="disk" label="disk" />,
-									},
-								]}
-							/>
-						</div>
-					)}
-				</Panel>
-				<Panel
-					title="Recent activity"
-					pad={false}
-					actions={
-						<Button
-							size="sm"
-							variant="ghost"
-							onClick={() => navigate({ to: '/w/$ws/activity', params: { ws: w.id } })}
 						>
-							All activity
-						</Button>
-					}
-				>
-					{recent.isPending ? (
-						<div className="space-y-2 p-4" role="status" aria-label="Loading activity">
-							<Skeleton className="h-7 w-full" />
-							<Skeleton className="h-7 w-full" />
+							{items.length ? (
+								<Issues>
+									{items.slice(0, 5).map((i) => (
+										<Issue
+											key={i.key}
+											tone={i.tone}
+											icon={i.icon}
+											title={i.title}
+											body={i.body}
+											action={go(i.href, i.action)}
+										/>
+									))}
+								</Issues>
+							) : (
+								<Panel title="Needs attention">
+									<p className="text-ink-2">
+										Nothing needs you. Servers report, the latest deploys went live, and nothing waits to
+										deploy.
+									</p>
+								</Panel>
+							)}
+							{running[0] && <DeployingNow ws={w.id} d={running[0]} />}
 						</div>
-					) : recent.isError ? (
-						<div className="p-4">
-							<FormError>{recent.error.message}</FormError>
-						</div>
-					) : (
-						<ActivityTable
-							rows={recent.data.pages[0] ?? []}
-							empty="Nothing has happened in this workspace yet."
-						/>
-					)}
-				</Panel>
+
+						<Panel
+							title="Your projects"
+							note={`${projects.data?.length ?? 0} projects, ${services.length} services`}
+							actions={go('/projects', 'All projects')}
+							pad={false}
+						>
+							{projects.isError ? (
+								<Unread what="projects" error={projects.error} />
+							) : (
+								<ul className="divide-y">
+									{(projects.data ?? []).map((p) => (
+										<li
+											key={p.id}
+											className="grid gap-2 px-5 py-3 md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto]"
+										>
+											<HrefLink
+												href={`/w/${w.id}/projects/${p.id}`}
+												className="truncate font-semibold"
+												title={p.name}
+											>
+												{p.name}
+											</HrefLink>
+											<div className="flex flex-wrap gap-1.5">
+												{p.environments.flatMap((e) =>
+													e.services.map((s) => (
+														<HrefLink
+															key={s.id}
+															href={`/w/${w.id}/${s.kind === 'database' ? 'databases' : 'services'}/${s.id}`}
+															className="inline-flex max-w-[16rem] items-center gap-1.5 rounded-md border bg-surface px-2 py-0.5 text-[12.5px]"
+															title={s.name}
+														>
+															<Dot tone={serviceTone(s.status)[0]} />
+															<span className="truncate">{s.name}</span>
+														</HrefLink>
+													)),
+												)}
+											</div>
+											<span className="text-[12.5px] text-ink-3">
+												{[...new Set(p.environments.map((e) => e.serverName))].join(', ')}
+											</span>
+										</li>
+									))}
+								</ul>
+							)}
+						</Panel>
+
+						<Panel title="Servers" actions={go('/servers', 'All servers')} pad={false}>
+							{servers.isError ? (
+								<Unread what="servers" error={servers.error} />
+							) : (
+								<ul className="divide-y">
+									{(servers.data ?? []).map((s) => (
+										<li
+											key={s.id}
+											className="grid items-center gap-3 px-5 py-2.5 md:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_7rem_7rem_7rem]"
+										>
+											<HrefLink
+												href={`/w/${w.id}/servers/${s.id}`}
+												className="truncate font-medium"
+												title={s.name}
+											>
+												{s.name}
+											</HrefLink>
+											<ServerStatus s={s} />
+											<UsageCell s={s} pick="cpu" label="CPU" />
+											<UsageCell s={s} pick="mem" warnAt={85} label="memory" />
+											<UsageCell s={s} pick="disk" label="disk" />
+										</li>
+									))}
+								</ul>
+							)}
+						</Panel>
+
+						<Panel title="Recent deployments" actions={go('/deployments', 'Every deployment')} pad={false}>
+							{recent.isError ? (
+								<Unread what="deployments" error={recent.error} />
+							) : deps.length === 0 ? (
+								<p className="px-5 py-4 text-ink-2">No deployments yet.</p>
+							) : (
+								<ul className="divide-y">
+									{deps.slice(0, 6).map((d) => (
+										<li key={d.id} className="flex items-center gap-3 px-5 py-2.5">
+											<HrefLink
+												href={`/w/${w.id}/deployments/${d.id}`}
+												className="min-w-0 flex-1 truncate font-medium"
+												title={d.commitMessage || d.tag}
+											>
+												{d.serviceNames.join(', ')}
+												<span className="font-normal text-ink-2">
+													{' '}
+													· {d.commitMessage || d.label || d.tag}
+												</span>
+											</HrefLink>
+											<Status tone={DEP[d.status][0]}>{DEP[d.status][1]}</Status>
+											<span className="w-20 text-right text-[12.5px] text-ink-3">{ago(d.createdAt)}</span>
+										</li>
+									))}
+								</ul>
+							)}
+						</Panel>
+					</>
+				)}
 			</div>
 		</>
 	)
