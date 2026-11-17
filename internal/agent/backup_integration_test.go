@@ -180,3 +180,60 @@ func hexOf(b []byte) string {
 	}
 	return string(out)
 }
+
+func TestRestoreRoundTrip(t *testing.T) {
+	w := newRealWorld(t)
+	ctx := context.Background()
+	stamp := time.Now().Format("150405")
+	vol, newVol := "ss-vol-rt-"+stamp, "ss-vol-rt-"+stamp+"-r1"
+	if err := w.d.EnsureVolume(ctx, vol, nil); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = w.d.RemoveVolume(context.Background(), vol); _ = w.d.RemoveVolume(context.Background(), newVol) })
+	if err := w.d.Pull(ctx, "busybox:1.37", nil); err != nil {
+		t.Fatal(err)
+	}
+	fill := docker.OneShot{Image: "busybox:1.37", Cmd: []string{"sh", "-c", "mkdir -p /v/up && echo hello > /v/up/a.txt"},
+		Mounts: []docker.Mount{{Volume: vol, Target: "/v"}}}
+	if _, err := w.d.RunOnce(ctx, fill, nil, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	startPostgres(t, w.d, "db-rt", "ss-db-rt-"+stamp)
+	psql(t, w.d, "ss-db-rt-"+stamp, "create table orders (id int); insert into orders values (1), (2), (3)")
+	if res := w.job(t, proto.JobStorageCheck, proto.BackupJob{}); !res.OK {
+		t.Fatalf("storage check: %s", res.Message)
+	}
+	res := w.job(t, proto.JobBackup, proto.BackupJob{Parts: []string{"volumes", "database", "settings"}, Volumes: []string{vol},
+		Database: &proto.DBRef{ServiceID: "db-rt", Engine: "postgres"}, Settings: []byte(`{"image":"shop"}`), Tags: []string{"service:svc-rt"}})
+	if !res.OK {
+		t.Fatalf("backup: %s", res.Message)
+	}
+	snaps := res.Backup.SnapshotIDs
+
+	// Files into a new volume; the live one is untouched.
+	if r := w.job(t, proto.JobBackupRestore, proto.BackupJob{SnapshotID: snaps["volumes"],
+		Into: &proto.RestoreTarget{Volumes: map[string]string{vol: newVol}}}); !r.OK {
+		t.Fatalf("restore files: %s", r.Message)
+	}
+	var out bytes.Buffer
+	read := docker.OneShot{Image: "busybox:1.37", Cmd: []string{"cat", "/n/up/a.txt"}, Mounts: []docker.Mount{{Volume: newVol, Target: "/n"}}}
+	if _, err := w.d.RunOnce(ctx, read, nil, &out); err != nil || strings.TrimSpace(out.String()) != "hello" {
+		t.Fatalf("restored file = %q, %v", out.String(), err)
+	}
+
+	// The database into a fresh copy.
+	startPostgres(t, w.d, "db-rt-copy", "ss-db-rt-copy-"+stamp)
+	r := w.job(t, proto.JobBackupRestore, proto.BackupJob{SnapshotID: snaps["database"],
+		Into: &proto.RestoreTarget{Database: &proto.DBRef{ServiceID: "db-rt-copy", Engine: "postgres"}}})
+	if !r.OK || len(r.Backup.Tables) != 1 || r.Backup.Tables[0] != (proto.Count{Name: "orders", N: 3}) {
+		t.Fatalf("restore database: %+v", r)
+	}
+	if got := psql(t, w.d, "ss-db-rt-copy-"+stamp, "select count(*) from orders"); got != "3" {
+		t.Fatalf("rows in the copy = %q", got)
+	}
+
+	// The settings read back.
+	if r := w.job(t, proto.JobBackupRestore, proto.BackupJob{SnapshotID: snaps["settings"], Parts: []string{"settings"}}); !r.OK || string(r.Backup.Settings) != `{"image":"shop"}` {
+		t.Fatalf("settings: %+v", r)
+	}
+}

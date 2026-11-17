@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -149,12 +150,25 @@ type dbDocker struct {
 	dump    string
 	dumpErr error
 	execs   [][]string
+	stdins  [][]byte
+	execOut func(cmd []string) (string, bool) // answers a command instead of the dump
 }
 
-func (d *dbDocker) ExecIn(_ context.Context, name string, cmd []string, _ io.Reader, stdout io.Writer) (string, error) {
+func (d *dbDocker) ExecIn(_ context.Context, name string, cmd []string, stdin io.Reader, stdout io.Writer) (string, error) {
+	var in []byte
+	if stdin != nil {
+		in, _ = io.ReadAll(stdin)
+	}
 	d.mu.Lock()
 	d.execs = append(d.execs, cmd)
+	d.stdins = append(d.stdins, in)
 	d.mu.Unlock()
+	if d.execOut != nil {
+		if out, ok := d.execOut(cmd); ok {
+			_, _ = io.WriteString(stdout, out)
+			return "", nil
+		}
+	}
 	if d.dumpErr != nil {
 		_, _ = io.WriteString(stdout, d.dump[:len(d.dump)/2])
 		return "pg_dump: error: connection failed", d.dumpErr
@@ -503,5 +517,108 @@ func TestSnapshotIDsMustBeHex(t *testing.T) {
 	}
 	if len(h.f.calls) != 0 {
 		t.Fatalf("restic ran: %+v", h.f.calls)
+	}
+}
+
+func restoreWorld(t *testing.T, free int64, size int64) *helperWorld {
+	t.Helper()
+	h := newHelperWorld(t)
+	h.r.DiskFree = func() (int64, error) { return free, nil }
+	h.f.answer = func(args []string, _ []byte) (string, error) {
+		switch args[0] {
+		case "stats":
+			return fmt.Sprintf(`{"total_size":%d}`, size), nil
+		case "dump":
+			if args[len(args)-1] == "settings.json" {
+				return `{"service":{"name":"shop-web"}}`, nil
+			}
+			return "PGDMP-restored", nil
+		}
+		return "", nil
+	}
+	return h
+}
+
+func TestRestoreRefusesWithoutRoom(t *testing.T) {
+	h := restoreWorld(t, 5<<30, 10<<30)
+	res := h.job(proto.JobBackupRestore, proto.BackupJob{SnapshotID: "abcd1234", Into: &proto.RestoreTarget{Volumes: map[string]string{"v": "v-r1"}}})
+	if res.OK || !strings.Contains(res.Message, "needs 12.0 GB free, has 5.0 GB") {
+		t.Fatalf("res = %+v", res)
+	}
+	if len(h.f.find("restore")) != 0 {
+		t.Fatal("restored without room")
+	}
+}
+
+func TestRestoreVolumesIntoNewVolumes(t *testing.T) {
+	h := restoreWorld(t, 100<<30, 1<<30)
+	res := h.job(proto.JobBackupRestore, proto.BackupJob{SnapshotID: "abcd1234",
+		Into: &proto.RestoreTarget{Volumes: map[string]string{"ss-vol-a-data": "ss-vol-a-data-rqwert"}}})
+	if !res.OK {
+		t.Fatalf("restore failed: %s", res.Message)
+	}
+	c := h.f.find("restore")[0]
+	var data []docker.Mount
+	for _, m := range c.o.Mounts {
+		if strings.HasPrefix(m.Target, "/data") {
+			data = append(data, m)
+		}
+	}
+	if len(data) != 1 || data[0].Volume != "ss-vol-a-data-rqwert" || data[0].Target != "/data/ss-vol-a-data" || data[0].ReadOnly {
+		t.Fatalf("mounts = %+v (the live volume must never be mounted)", data)
+	}
+	if got := strings.Join(c.o.Cmd, " "); got != "restore abcd1234 --target / --include /data/ss-vol-a-data" {
+		t.Fatalf("args = %q", got)
+	}
+	if !slices.Contains(h.d.calls, "volume ss-vol-a-data-rqwert") {
+		t.Fatalf("the new volume was not made: %v", h.d.calls)
+	}
+}
+
+func TestRestorePostgresPipesDump(t *testing.T) {
+	h := restoreWorld(t, 100<<30, 1<<30)
+	h.d.execOut = func(cmd []string) (string, bool) {
+		if cmd[0] == "psql" {
+			return "orders|3\ncustomers|12\n", true
+		}
+		return "", false
+	}
+	res := h.job(proto.JobBackupRestore, proto.BackupJob{SnapshotID: "abcd1234",
+		Into: &proto.RestoreTarget{Database: &proto.DBRef{ServiceID: "db1", Engine: "postgres"}}})
+	if !res.OK {
+		t.Fatalf("restore failed: %s", res.Message)
+	}
+	if got := strings.Join(h.f.find("dump")[0].o.Cmd, " "); got != "dump abcd1234 database.dump" {
+		t.Fatalf("dump args = %q", got)
+	}
+	if !strings.Contains(strings.Join(h.d.execs[0], " "), "pg_restore") || string(h.d.stdins[0]) != "PGDMP-restored" {
+		t.Fatalf("restore exec = %v, stdin %q", h.d.execs[0], h.d.stdins[0])
+	}
+	if len(res.Backup.Tables) != 2 || res.Backup.Tables[0] != (proto.Count{Name: "orders", N: 3}) {
+		t.Fatalf("tables = %+v", res.Backup.Tables)
+	}
+}
+
+func TestRestoreRedisWritesRDBBeforeStart(t *testing.T) {
+	h := restoreWorld(t, 100<<30, 1<<30)
+	res := h.job(proto.JobBackupRestore, proto.BackupJob{SnapshotID: "abcd1234",
+		Into: &proto.RestoreTarget{Database: &proto.DBRef{ServiceID: "db1", Engine: "redis"}, Volumes: map[string]string{"data": "ss-vol-e-data-rqwert"}}})
+	if !res.OK {
+		t.Fatalf("restore failed: %s", res.Message)
+	}
+	c := h.f.calls[len(h.f.calls)-1]
+	if len(c.o.Entrypoint) == 0 || !strings.Contains(strings.Join(c.o.Cmd, " "), "dump abcd1234 database.rdb > /out/dump.rdb") {
+		t.Fatalf("redis restore = %+v %v", c.o.Entrypoint, c.o.Cmd)
+	}
+	if len(h.d.execs) != 0 {
+		t.Fatal("the redis copy was reached into before it started")
+	}
+}
+
+func TestRestoreSettingsReadsBack(t *testing.T) {
+	h := restoreWorld(t, 100<<30, 1<<30)
+	res := h.job(proto.JobBackupRestore, proto.BackupJob{SnapshotID: "abcd1234", Parts: []string{"settings"}})
+	if !res.OK || string(res.Backup.Settings) != `{"service":{"name":"shop-web"}}` {
+		t.Fatalf("res = %+v", res)
 	}
 }

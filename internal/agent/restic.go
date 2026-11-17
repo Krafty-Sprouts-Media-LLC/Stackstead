@@ -58,6 +58,10 @@ type Restic struct {
 // stdout, and gives the last of what it wrote to stderr. The image is pulled
 // the first time.
 func (r *Restic) Run(ctx context.Context, repo proto.Repo, password []byte, args []string, mounts []docker.Mount, stdin io.Reader, stdout io.Writer) (string, error) {
+	return r.run(ctx, repo, password, nil, args, mounts, stdin, stdout)
+}
+
+func (r *Restic) run(ctx context.Context, repo proto.Repo, password []byte, entrypoint, args []string, mounts []docker.Mount, stdin io.Reader, stdout io.Writer) (string, error) {
 	if !r.Driver.HasImage(ctx, ResticImage) {
 		if err := r.Driver.Pull(ctx, ResticImage, nil); err != nil {
 			return "", fmt.Errorf("could not download restic (%s): %w", ResticImage, err)
@@ -75,6 +79,7 @@ func (r *Restic) Run(ctx context.Context, repo proto.Repo, password []byte, args
 	creds := fmt.Sprintf("[default]\naws_access_key_id = %s\naws_secret_access_key = %s\n", repo.AccessKeyID, repo.SecretKey)
 	o := docker.OneShot{
 		Image:       ResticImage,
+		Entrypoint:  entrypoint,
 		Cmd:         args,
 		Env:         env,
 		Files:       map[string][]byte{resticPasswordFile: password, resticCredsFile: []byte(creds)},
@@ -84,4 +89,10 @@ func (r *Restic) Run(ctx context.Context, repo proto.Repo, password []byte, args
 		BlkioWeight: resticBlkio,
 	}
 	return r.Driver.RunOnce(ctx, o, stdin, stdout)
+}
+
+// RunShell is Run for a shell script in the restic image, for writing what
+// restic dumps into a mounted volume ("restic dump ... > /out/file").
+func (r *Restic) RunShell(ctx context.Context, repo proto.Repo, password []byte, script string, mounts []docker.Mount) (string, error) {
+	return r.run(ctx, repo, password, []string{"/bin/sh", "-c"}, []string{script}, mounts, nil, io.Discard)
 }

@@ -1,0 +1,209 @@
+package agent
+
+// Restoring a restore point (design, section 8), always into something new:
+// new volumes, or a database copy. The live service's volumes are never
+// mounted. Before anything is written, the server must have the point's size
+// plus 20% free.
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// countRows counts every table's rows in the public schema exactly.
+const countRows = `select table_name, (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', table_schema, table_name), false, true, '')))[1]::text::bigint
+from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE' order by table_name`
+
+// redisAuth runs a command with the Redis password read inside the container.
+const redisAuth = `REDISCLI_AUTH="$(sed -n 's/^requirepass //p' /usr/local/etc/redis/stackstead.conf)" `
+
+func gbWords(n int64) string { return fmt.Sprintf("%.1f GB", float64(n)/(1<<30)) }
+
+// restoreJob restores b.SnapshotID into b.Into, or reads a settings part.
+func (r *Reconciler) restoreJob(ctx context.Context, res proto.JobResult, b *proto.BackupJob, pw []byte, say func(string)) proto.JobResult {
+	fail := func(format string, args ...any) proto.JobResult {
+		res.OK, res.Message = false, fmt.Sprintf(format, args...)
+		return res
+	}
+	if !snapshotName.MatchString(b.SnapshotID) {
+		return fail("The job did not say which restore point to restore.")
+	}
+	if b.Into == nil {
+		if !slices.Contains(b.Parts, "settings") {
+			return fail("The job did not say where to restore.")
+		}
+		var out bytes.Buffer
+		if _, err := r.Restic.Run(ctx, b.Repo, pw, []string{"dump", b.SnapshotID, "settings.json"}, nil, nil, &out); err != nil {
+			return fail("Could not read the settings: %s", resticMessage(err))
+		}
+		res.Backup.Settings = out.Bytes()
+		return res
+	}
+	db := b.Into.Database
+	redisCount := db != nil && db.Engine == "redis" && len(b.Into.Volumes) == 0
+	if !redisCount {
+		if msg := r.checkRoom(ctx, b, pw); msg != "" {
+			return fail("%s", msg)
+		}
+	}
+	switch {
+	case db != nil && db.Engine == "postgres":
+		say("Loading the database dump…")
+		return r.restorePostgres(ctx, res, b, pw)
+	case redisCount:
+		n, err := r.redisKeys(ctx, db.ServiceID)
+		if err != nil {
+			return fail("The Redis copy did not answer: %v", err)
+		}
+		res.Backup.Tables = []proto.Count{{Name: "keys", N: n}}
+		return res
+	case db != nil && db.Engine == "redis":
+		// Before the copy starts: Redis loads dump.rdb from its data folder.
+		say("Putting the Redis data in place…")
+		var target string
+		for _, v := range b.Into.Volumes {
+			target = v
+		}
+		if err := r.Driver.EnsureVolume(ctx, target, map[string]string{"stackstead.restore": "true"}); err != nil {
+			return fail("Could not make the volume %s: %v", target, err)
+		}
+		script := "restic dump " + b.SnapshotID + " database.rdb > /out/dump.rdb"
+		if _, err := r.Restic.RunShell(ctx, b.Repo, pw, script, []docker.Mount{{Volume: target, Target: "/out"}}); err != nil {
+			return fail("Could not restore the Redis data: %s", resticMessage(err))
+		}
+		return res
+	case len(b.Into.Volumes) > 0:
+		say("Restoring the files into new volumes…")
+		stored := make([]string, 0, len(b.Into.Volumes))
+		for s := range b.Into.Volumes {
+			stored = append(stored, s)
+		}
+		slices.Sort(stored)
+		args := []string{"restore", b.SnapshotID, "--target", "/"}
+		var mounts []docker.Mount
+		for _, s := range stored {
+			to := b.Into.Volumes[s]
+			if err := r.Driver.EnsureVolume(ctx, to, map[string]string{"stackstead.restore": "true"}); err != nil {
+				return fail("Could not make the volume %s: %v", to, err)
+			}
+			mounts = append(mounts, docker.Mount{Volume: to, Target: "/data/" + s})
+			args = append(args, "--include", "/data/"+s)
+		}
+		if _, err := r.Restic.Run(ctx, b.Repo, pw, args, mounts, nil, io.Discard); err != nil {
+			return fail("Could not restore the files: %s", resticMessage(err))
+		}
+		return res
+	}
+	return fail("The job did not say where to restore.")
+}
+
+// checkRoom is the reason a restore can't fit, or "".
+func (r *Reconciler) checkRoom(ctx context.Context, b *proto.BackupJob, pw []byte) string {
+	var out bytes.Buffer
+	if _, err := r.Restic.Run(ctx, b.Repo, pw, []string{"stats", b.SnapshotID, "--json"}, nil, nil, &out); err != nil {
+		return "Could not measure the restore point: " + resticMessage(err)
+	}
+	var st struct {
+		TotalSize int64 `json:"total_size"`
+	}
+	_ = json.Unmarshal(out.Bytes(), &st)
+	free := r.DiskFree
+	if free == nil {
+		free = func() (int64, error) {
+			f, _, err := systemDisk()
+			return f, err
+		}
+	}
+	have, err := free()
+	if err != nil {
+		return "Could not measure the free space on this server: " + err.Error()
+	}
+	need := st.TotalSize + st.TotalSize/5
+	if have < need {
+		name := r.desiredServerName()
+		if name == "" {
+			name = "this server"
+		}
+		return fmt.Sprintf("Not enough room: %s needs %s free, has %s. Free some space, then try again.", name, gbWords(need), gbWords(have))
+	}
+	return ""
+}
+
+func (r *Reconciler) desiredServerName() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.desired.ServerName
+}
+
+// restorePostgres streams the dump into the database copy and counts its
+// tables' rows.
+func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b *proto.BackupJob, pw []byte) proto.JobResult {
+	fail := func(format string, args ...any) proto.JobResult {
+		res.OK, res.Message = false, fmt.Sprintf(format, args...)
+		return res
+	}
+	ex, ok := r.Driver.(ContainerExec)
+	if !ok {
+		return fail("This helper cannot reach into containers.")
+	}
+	name, err := r.runningContainer(ctx, b.Into.Database.ServiceID)
+	if err != nil {
+		return fail("The database copy is not running.")
+	}
+	pr, pwr := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		_, err := r.Restic.Run(ctx, b.Repo, pw, []string{"dump", b.SnapshotID, "database.dump"}, nil, nil, pwr)
+		_ = pwr.CloseWithError(err)
+		done <- err
+	}()
+	stderr, err := ex.ExecIn(ctx, name, []string{"pg_restore", "-U", "app", "-d", "app", "--clean", "--if-exists", "--no-owner", "--no-acl", "--exit-on-error"}, pr, io.Discard)
+	_ = pr.CloseWithError(io.ErrClosedPipe)
+	if dumpErr := <-done; dumpErr != nil {
+		return fail("Could not read the dump: %s", resticMessage(dumpErr))
+	}
+	if err != nil {
+		return fail("The dump did not load: %s", strings.TrimSpace(stderr+" "+err.Error()))
+	}
+	var out bytes.Buffer
+	if _, err := ex.ExecIn(ctx, name, []string{"psql", "-U", "app", "-d", "app", "-tA", "-F", "|", "-c", countRows}, nil, &out); err != nil {
+		return fail("The database loaded, but its tables could not be counted: %v", err)
+	}
+	sc := bufio.NewScanner(&out)
+	for sc.Scan() {
+		t, n, ok := strings.Cut(sc.Text(), "|")
+		if !ok {
+			continue
+		}
+		v, _ := strconv.ParseInt(strings.TrimSpace(n), 10, 64)
+		res.Backup.Tables = append(res.Backup.Tables, proto.Count{Name: t, N: v})
+	}
+	return res
+}
+
+// redisKeys counts a Redis copy's keys.
+func (r *Reconciler) redisKeys(ctx context.Context, serviceID string) (int64, error) {
+	ex, ok := r.Driver.(ContainerExec)
+	if !ok {
+		return 0, fmt.Errorf("this helper cannot reach into containers")
+	}
+	name, err := r.runningContainer(ctx, serviceID)
+	if err != nil {
+		return 0, err
+	}
+	var out bytes.Buffer
+	if _, err := ex.ExecIn(ctx, name, []string{"sh", "-c", redisAuth + "redis-cli dbsize"}, nil, &out); err != nil {
+		return 0, err
+	}
+	return strconv.ParseInt(strings.TrimSpace(out.String()), 10, 64)
+}

@@ -34,6 +34,7 @@ type Mount struct {
 // OneShot is a short-lived container.
 type OneShot struct {
 	Image       string
+	Entrypoint  []string // replaces the image's, when set
 	Cmd         []string
 	Env         []string // never secrets: use Files
 	Files       map[string][]byte
@@ -86,6 +87,9 @@ func (d *Driver) runOnce(ctx context.Context, o OneShot, stdin io.Reader, stdout
 	labels[LabelOneOff] = "true"
 	cfg := &container.Config{Image: o.Image, Cmd: o.Cmd, Env: o.Env, Labels: labels,
 		AttachStdout: true, AttachStderr: true, AttachStdin: stdin != nil, OpenStdin: stdin != nil, StdinOnce: stdin != nil}
+	if len(o.Entrypoint) > 0 {
+		cfg.Entrypoint = o.Entrypoint
+	}
 	hc := &container.HostConfig{}
 	hc.NanoCPUs = o.NanoCPUs
 	hc.Memory = o.Memory

@@ -75,8 +75,11 @@ type Reconciler struct {
 	SnapshotRoot string
 	// Restic runs backup jobs (backup.go); nil when Docker is not available.
 	Restic *Restic
-	Now    func() time.Time
-	Logf   func(string, ...any)
+	// DiskFree is the free space where Docker keeps volumes; nil measures
+	// the system disk.
+	DiskFree func() (int64, error)
+	Now      func() time.Time
+	Logf     func(string, ...any)
 
 	heal sync.Mutex // one Apply or Heal at a time
 

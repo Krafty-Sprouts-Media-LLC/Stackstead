@@ -468,9 +468,3 @@ func (r *Reconciler) forget(ctx context.Context, b *proto.BackupJob, pw []byte) 
 	_, err := r.Restic.Run(ctx, b.Repo, pw, args, nil, nil, io.Discard)
 	return err
 }
-
-// restoreJob restores a snapshot (Task 10 fills this in).
-func (r *Reconciler) restoreJob(_ context.Context, res proto.JobResult, _ *proto.BackupJob, _ []byte, _ func(string)) proto.JobResult {
-	res.OK, res.Message = false, "Restoring is not supported by this helper yet."
-	return res
-}
