@@ -22,10 +22,10 @@ import (
 
 // world is a workspace with one server, one environment and one app.
 type world struct {
-	pool             *pgxpool.Pool
-	reg              *actions.Registry
-	ws, server, env  uuid.UUID
-	app              uuid.UUID
+	pool            *pgxpool.Pool
+	reg             *actions.Registry
+	ws, server, env uuid.UUID
+	app             uuid.UUID
 }
 
 var owner = actions.Actor{Kind: actions.ActorPerson, Label: "o@example.com", Role: tenancy.RoleOwner}
