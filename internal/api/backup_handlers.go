@@ -24,6 +24,44 @@ func (s *server) mountBackups(h func(string, http.HandlerFunc)) {
 	h("POST /api/v1/workspaces/{ws}/backups/storages/{id}/test", act("backup.storage.test", 200, map[string]string{"id": "id"}))
 	h("DELETE /api/v1/workspaces/{ws}/backups/storages/{id}", act("backup.storage.delete", 200, map[string]string{"id": "id"}))
 	h("GET /api/v1/workspaces/{ws}/backups/key", ws(s.backupKeyState))
+	h("GET /api/v1/workspaces/{ws}/backups/policies", ws(s.listBackupPolicies))
+	h("POST /api/v1/workspaces/{ws}/backups/policies", act("backup.policy.save", 200, nil))
+	h("PUT /api/v1/workspaces/{ws}/backups/policies/{id}", act("backup.policy.save", 200, map[string]string{"id": "id"}))
+	h("DELETE /api/v1/workspaces/{ws}/backups/policies/{id}", act("backup.policy.delete", 200, map[string]string{"id": "id"}))
+	h("PUT /api/v1/workspaces/{ws}/services/{id}/backup", act("backup.attach", 200, map[string]string{"id": "serviceId"}))
+}
+
+func (s *server) listBackupPolicies(w http.ResponseWriter, r *http.Request) {
+	list, err := backups.Policies(r.Context(), s.Pool, workspaceFrom(r))
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	// How many services follow each policy.
+	counts := map[uuid.UUID]int{}
+	rows, err := s.Pool.Query(r.Context(), `select b.policy_id, count(*) from service_backup b join services s on s.id = b.service_id
+		where s.workspace_id = $1 group by b.policy_id`, workspaceFrom(r))
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	for rows.Next() {
+		var id uuid.UUID
+		var n int
+		if rows.Scan(&id, &n) == nil {
+			counts[id] = n
+		}
+	}
+	rows.Close()
+	type view struct {
+		backups.Policy
+		Services int `json:"services"`
+	}
+	out := make([]view, len(list))
+	for i, p := range list {
+		out[i] = view{p, counts[p.ID]}
+	}
+	writeJSON(w, 200, map[string]any{"policies": out})
 }
 
 // storageView is a storage as the dashboard sees it: ready once a test passed.

@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 )
@@ -104,6 +105,11 @@ type RunFilter struct {
 // ErrNotFound is a storage, policy, run or restore that is not in the
 // workspace. The API answers it as "not found".
 var ErrNotFound = projects.ErrNotFound
+
+// canSee refuses (as not found) a project the caller is not in.
+func canSee(ctx context.Context, q db.Querier, c actions.Call, project uuid.UUID) error {
+	return projects.Can(ctx, q, c.Actor, c.WorkspaceID, project)
+}
 
 // nullable is nil for the zero UUID.
 func nullable(id uuid.UUID) *uuid.UUID {

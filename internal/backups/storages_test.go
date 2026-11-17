@@ -111,8 +111,8 @@ func TestFirstPassingStorageMakesDefaultPolicy(t *testing.T) {
 		t.Fatalf("default policy = %+v", p)
 	}
 	at, _ := backups.AttachmentOf(context.Background(), w.pool, w.app)
-	if at == nil || at.PolicyID != p.ID || strings.Join(at.Parts, ",") != "settings" {
-		t.Fatalf("app attachment = %+v (an app without volumes backs up its settings)", at)
+	if at == nil || at.PolicyID != p.ID || strings.Join(at.Parts, ",") != "volumes,settings" {
+		t.Fatalf("app attachment = %+v (an app backs up whatever volumes it has, and its settings)", at)
 	}
 	// A second passing storage does not make another default.
 	id2 := w.addStorage(t)

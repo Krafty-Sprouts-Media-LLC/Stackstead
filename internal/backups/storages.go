@@ -64,21 +64,22 @@ func (d *Deps) secretOf(s Storage) (string, error) {
 }
 
 // PartsFor is what a service backs up by default: a database its dump and
-// settings, an app its volumes (when it has any) and settings.
+// settings; an app whatever volumes it has at each run, and its settings.
+// The migration that attaches new services (00020) says the same.
 func PartsFor(ctx context.Context, q db.Querier, serviceID uuid.UUID) ([]string, error) {
 	var kind string
-	var vols int
-	err := q.QueryRow(ctx, `select kind, coalesce(jsonb_array_length(settings->'volumes'), 0) from services where id = $1`, serviceID).Scan(&kind, &vols)
-	if err != nil {
+	if err := q.QueryRow(ctx, `select kind from services where id = $1`, serviceID).Scan(&kind); err != nil {
 		return nil, err
 	}
-	switch {
-	case kind == "database":
-		return []string{PartDatabase, PartSettings}, nil
-	case vols > 0:
-		return []string{PartVolumes, PartSettings}, nil
+	return partsOfKind(kind), nil
+}
+
+// partsOfKind is the parts a kind of service can back up.
+func partsOfKind(kind string) []string {
+	if kind == "database" {
+		return []string{PartDatabase, PartSettings}
 	}
-	return []string{PartSettings}, nil
+	return []string{PartVolumes, PartSettings}
 }
 
 // DefaultPolicy is a workspace's default policy, or nil before its first
@@ -155,6 +156,7 @@ func (in *storageInput) check() error {
 
 // RegisterActions adds the backups actions.
 func RegisterActions(reg *actions.Registry, d *Deps) {
+	registerPolicyActions(reg)
 	reg.Register(actions.Definition{
 		Name: "backup.storage.save", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {

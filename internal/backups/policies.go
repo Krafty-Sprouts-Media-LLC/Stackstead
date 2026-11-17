@@ -1,0 +1,231 @@
+package backups
+
+// Policies (design, 6.1): when to back up, how many points to keep, and to
+// which storages; and which policy and parts each service follows.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+)
+
+var clock = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
+
+// maxKeep is the most restore points of one kind a policy keeps.
+const maxKeep = 1000
+
+type policyInput struct {
+	ID          *uuid.UUID  `json:"id"`
+	Name        string      `json:"name"`
+	Every       string      `json:"every"`
+	At          string      `json:"at"`
+	KeepHourly  int         `json:"keepHourly"`
+	KeepDaily   int         `json:"keepDaily"`
+	KeepWeekly  int         `json:"keepWeekly"`
+	KeepMonthly int         `json:"keepMonthly"`
+	StorageIDs  []uuid.UUID `json:"storageIds"`
+}
+
+func (in *policyInput) check() error {
+	in.Name = strings.TrimSpace(in.Name)
+	switch {
+	case in.Name == "" || len(in.Name) > 60:
+		return actions.Invalid("Give the policy a name of up to 60 characters.")
+	case in.Every != "hour" && in.Every != "day":
+		return actions.Invalid("A policy runs every hour or every day.")
+	case in.Every == "day" && !clock.MatchString(in.At):
+		return actions.Invalid("Choose the time a daily backup runs, as HH:MM in UTC (for example 03:00).")
+	case len(in.StorageIDs) == 0:
+		return actions.Invalid("Choose at least one storage to keep backups in.")
+	}
+	if in.Every == "hour" {
+		in.At = ""
+	}
+	any := false
+	for _, n := range []int{in.KeepHourly, in.KeepDaily, in.KeepWeekly, in.KeepMonthly} {
+		if n < 0 || n > maxKeep {
+			return actions.Invalid(fmt.Sprintf("Keep between 0 and %d restore points of each kind.", maxKeep))
+		}
+		any = any || n > 0
+	}
+	if !any {
+		return actions.Invalid("Keep at least one restore point, or the backups would be removed as soon as they are made.")
+	}
+	return nil
+}
+
+// isUnique reports a unique-constraint violation.
+func isUnique(err error) bool {
+	var pe *pgconn.PgError
+	return errors.As(err, &pe) && pe.Code == "23505"
+}
+
+func registerPolicyActions(reg *actions.Registry) {
+	reg.Register(actions.Definition{
+		Name: "backup.policy.save", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in policyInput
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			if err := in.check(); err != nil {
+				return actions.Result{}, err
+			}
+			for _, id := range in.StorageIDs {
+				s, err := GetStorage(ctx, tx, c.WorkspaceID, id)
+				if err != nil {
+					return actions.Result{}, err
+				}
+				if s.CheckedAt == nil || s.CheckError != "" {
+					return actions.Result{}, actions.Invalid("The storage " + s.Name + " has not passed a test yet. Test it first.")
+				}
+			}
+			p := Policy{WorkspaceID: c.WorkspaceID}
+			if in.ID != nil {
+				old, err := GetPolicy(ctx, tx, c.WorkspaceID, *in.ID)
+				if err != nil {
+					return actions.Result{}, err
+				}
+				p = old
+			}
+			p.Name, p.Every, p.At = in.Name, in.Every, in.At
+			p.KeepHourly, p.KeepDaily, p.KeepWeekly, p.KeepMonthly = in.KeepHourly, in.KeepDaily, in.KeepWeekly, in.KeepMonthly
+			p.StorageIDs = slices.Compact(slices.Clone(in.StorageIDs))
+			if err := SavePolicy(ctx, tx, &p); err != nil {
+				if isUnique(err) {
+					return actions.Result{}, actions.Invalid("A policy called " + p.Name + " exists already.")
+				}
+				return actions.Result{}, err
+			}
+			return actions.Result{Output: map[string]any{"id": p.ID},
+				Activity: activity.Entry{Summary: "Saved the backup policy " + p.Name, TargetKind: "backup-policy", TargetID: p.ID.String()}}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "backup.policy.delete", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				ID uuid.UUID `json:"id"`
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			p, err := GetPolicy(ctx, tx, c.WorkspaceID, in.ID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if p.IsDefault {
+				return actions.Result{}, actions.Invalid("The default policy is what new services follow, so it stays. Change it instead.")
+			}
+			def, err := DefaultPolicy(ctx, tx, c.WorkspaceID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			moved := int64(0)
+			if def != nil {
+				tag, err := tx.Exec(ctx, `update service_backup set policy_id = $2 where policy_id = $1`, p.ID, def.ID)
+				if err != nil {
+					return actions.Result{}, err
+				}
+				moved = tag.RowsAffected()
+			}
+			if _, err := tx.Exec(ctx, `delete from backup_policies where id = $1`, p.ID); err != nil {
+				return actions.Result{}, err
+			}
+			summary := "Removed the backup policy " + p.Name
+			if moved > 0 {
+				summary += fmt.Sprintf("; its %d services follow %s now", moved, def.Name)
+			}
+			return actions.Result{Output: map[string]any{"ok": true, "moved": moved},
+				Activity: activity.Entry{Summary: summary, TargetKind: "backup-policy", TargetID: p.ID.String()}}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "backup.attach", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				ServiceID uuid.UUID  `json:"serviceId"`
+				PolicyID  *uuid.UUID `json:"policyId"`
+				Parts     []string   `json:"parts"`
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			name, kind, err := serviceOf(ctx, tx, c, in.ServiceID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if in.PolicyID == nil {
+				if err := Detach(ctx, tx, in.ServiceID); err != nil {
+					return actions.Result{}, err
+				}
+				return actions.Result{Output: map[string]any{"ok": true},
+					Activity: activity.Entry{Summary: "Stopped backing up " + name, TargetKind: "service", TargetID: in.ServiceID.String()}}, nil
+			}
+			p, err := GetPolicy(ctx, tx, c.WorkspaceID, *in.PolicyID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			can := partsOfKind(kind)
+			var parts []string
+			for _, part := range can { // in a steady order
+				if slices.Contains(in.Parts, part) {
+					parts = append(parts, part)
+				}
+			}
+			for _, part := range in.Parts {
+				if !slices.Contains(can, part) {
+					return actions.Result{}, actions.Invalid(fmt.Sprintf("%s can't back up its %s: it is a %s.", name, part, kindWord(kind)))
+				}
+			}
+			if len(parts) == 0 {
+				return actions.Result{}, actions.Invalid("Choose at least one part to back up, or choose no policy to stop backing up " + name + ".")
+			}
+			if err := Attach(ctx, tx, Attachment{ServiceID: in.ServiceID, PolicyID: p.ID, Parts: parts}); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{Output: map[string]any{"ok": true},
+				Activity: activity.Entry{Summary: name + " backs up its " + strings.Join(parts, " and ") + " with the policy " + p.Name,
+					TargetKind: "service", TargetID: in.ServiceID.String()}}, nil
+		},
+	})
+}
+
+func kindWord(kind string) string {
+	if kind == "database" {
+		return "database"
+	}
+	return "app"
+}
+
+// serviceOf is a service the caller may see, with its name and kind. Test
+// copies are not found.
+func serviceOf(ctx context.Context, q db.Querier, c actions.Call, id uuid.UUID) (name, kind string, err error) {
+	var project uuid.UUID
+	err = q.QueryRow(ctx, `select s.name, s.kind, e.project_id from services s join environments e on e.id = s.environment_id
+		where s.workspace_id = $1 and s.id = $2 and s.restore_of is null`, c.WorkspaceID, id).Scan(&name, &kind, &project)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", ErrNotFound
+	}
+	if err != nil {
+		return "", "", err
+	}
+	if err := canSee(ctx, q, c, project); err != nil {
+		return "", "", err
+	}
+	return name, kind, nil
+}
