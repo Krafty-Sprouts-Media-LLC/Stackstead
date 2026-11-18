@@ -43,7 +43,7 @@ function Histogram({ s, onPick }: { s: Service; onPick: (from: string, to: strin
 					const wn = c.warns[i]
 					const h = ((e + wn) / top) * 100
 					const bar = (
-						<span className="flex h-full w-full flex-col justify-end">
+						<span key="bar" className="flex h-full w-full flex-col justify-end">
 							<span className="bg-warn" style={{ height: `${(wn / top) * 100}%` }} />
 							<span className="bg-err" style={{ height: `${(e / top) * 100}%` }} />
 						</span>
@@ -52,7 +52,6 @@ function Histogram({ s, onPick }: { s: Service; onPick: (from: string, to: strin
 						<button
 							key={t}
 							type="button"
-							role="img"
 							aria-label={`${clock(t)}: ${e} error${e === 1 ? '' : 's'}`}
 							title={`${clock(t)}: ${e} errors, ${wn} warnings`}
 							className="flex h-full min-w-[2px] flex-1 cursor-pointer"

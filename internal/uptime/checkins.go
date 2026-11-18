@@ -158,7 +158,8 @@ func failedAlert(c Checkin, at time.Time) alerts.Alert {
 
 // CheckinTick raises a missed alert for each check-in past its time, and
 // clears one whose job called since, unless its last call was a failure.
-func CheckinTick(ctx context.Context, q db.Querier, e *alerts.Engine, now time.Time) error {
+// Nothing is judged missed while gate is shut.
+func CheckinTick(ctx context.Context, q db.Querier, e *alerts.Engine, gate *alerts.Gate, now time.Time) error {
 	rows, err := q.Query(ctx, `select `+checkinCols+` from checkins`)
 	if err != nil {
 		return err
@@ -172,6 +173,9 @@ func CheckinTick(ctx context.Context, q db.Querier, e *alerts.Engine, now time.T
 		due, missed := c.Due(now)
 		failing := c.LastFailAt != nil && (c.LastOKAt == nil || c.LastFailAt.After(*c.LastOKAt))
 		switch {
+		case missed && gate != nil && !gate.Open(c.WorkspaceID):
+			// Calls come over the internet to the control server: while it
+			// is cut off, a missing call says nothing about the job.
 		case missed:
 			errs = append(errs, e.Raise(ctx, missedAlert(c, due)))
 		case !failing:

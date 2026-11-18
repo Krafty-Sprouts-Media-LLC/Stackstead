@@ -3,7 +3,7 @@
 // server that is not reporting or nearly full, a service whose latest
 // deployment failed, changes waiting to deploy, and backups in one place
 // only. Approvals (Phase 7) join it later.
-import { type Alert, SEVERITY } from '@/api/alerts'
+import { type Alert, type AlertCount, pausedSentence, SEVERITY } from '@/api/alerts'
 import type { WorkspaceDeployment } from '@/api/apps'
 import type { ServiceCoverage } from '@/api/backups'
 import type { Server } from '@/api/types'
@@ -55,8 +55,22 @@ export function attention(
 	waiting: Waiting[],
 	coverage: ServiceCoverage[] = [],
 	alerts: Alert[] = [],
+	count?: AlertCount,
 ): AttentionItem[] {
 	const out: AttentionItem[] = []
+	// While checks are paused nothing is known to be down: say so once,
+	// instead of calling every server not reporting.
+	const paused = !!count?.paused
+	if (paused && count)
+		out.push({
+			key: 'paused',
+			tone: 'idle',
+			icon: 'pause',
+			title: 'Checks are paused',
+			body: pausedSentence(count),
+			href: '/alerts',
+			action: 'Open alerts',
+		})
 	const rank = { outage: 0, action: 1, advisory: 2 }
 	const told = new Set<string>()
 	for (const a of [...alerts].sort((x, y) => rank[x.severity] - rank[y.severity])) {
@@ -73,7 +87,7 @@ export function attention(
 	}
 	const alerted = (kind: string, id: string) => told.has(`${kind}:${id}`)
 	for (const s of servers)
-		if (s.status === 'offline' && !alerted('server-silent', s.id))
+		if (s.status === 'offline' && !paused && !alerted('server-silent', s.id))
 			out.push({
 				key: `silent-${s.id}`,
 				tone: 'err',

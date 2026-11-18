@@ -342,3 +342,19 @@ func TestPrivateAddressNotVisited(t *testing.T) {
 		t.Fatalf("up = %v, site down %d; want not checked and no alert", up, w.siteDown(t))
 	}
 }
+
+func TestSiteDownNotRaisedWhenCutBeginsBetweenGateTicks(t *testing.T) {
+	w := newUWorld(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { rw.WriteHeader(503) }))
+	defer srv.Close()
+	w.check(t, host(srv), "/", "")
+	w.mu.Lock()
+	w.reach = false // the cut begins after the gate's last look
+	w.mu.Unlock()
+	w.tick(t, 0)
+	w.tick(t, 30*time.Second)
+	w.tick(t, 30*time.Second)
+	if w.siteDown(t) != 0 {
+		t.Fatal("Site down raised while the control server was cut off")
+	}
+}

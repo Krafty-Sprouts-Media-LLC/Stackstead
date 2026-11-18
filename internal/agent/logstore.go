@@ -362,3 +362,28 @@ func (r *Reconciler) KeepLogs(ctx context.Context, s *LogStore, scan time.Durati
 		}
 	}
 }
+
+// keepLastOutput keeps what a copy that stopped wrote since the newest line
+// already kept, before it is removed. A copy that dies within seconds is
+// often gone before the follower in KeepLogs sees it running.
+func (r *Reconciler) keepLastOutput(ctx context.Context, c proto.ContainerState) {
+	if r.Logs == nil || c.ServiceID == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	since := r.Logs.Last(c.ServiceID, c.Name)
+	if !since.IsZero() {
+		since = since.Add(time.Nanosecond)
+	}
+	ch, err := r.Driver.Logs(ctx, c.Name, since, false)
+	if err != nil {
+		return
+	}
+	for l := range ch {
+		if l.Container == "" {
+			l.Container = c.Name
+		}
+		_ = r.Logs.Write(c.ServiceID, l)
+	}
+}

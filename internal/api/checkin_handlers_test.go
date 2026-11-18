@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -16,7 +17,9 @@ import (
 )
 
 func TestCheckinRateLimited(t *testing.T) {
+	at := time.Now() // a fixed clock: both calls fall in the same second, however slow the machine
 	e := newEnvWith(t, func(d *api.Deps) {
+		d.Now = func() time.Time { return at }
 		d.Notify = &notify.Deps{Pool: d.Pool}
 		d.Alerts = &alerts.Engine{Pool: d.Pool, Notify: d.Notify}
 	})

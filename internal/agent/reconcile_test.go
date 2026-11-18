@@ -150,9 +150,13 @@ func (f *fakeDocker) Listening(context.Context, string) ([]int, error) { return 
 
 func (f *fakeDocker) Address(context.Context, string) (string, error) { return "127.0.0.1", nil }
 
-func (f *fakeDocker) Logs(ctx context.Context, id string, _ time.Time, _ bool) (<-chan proto.LogLine, error) {
+func (f *fakeDocker) Logs(ctx context.Context, id string, _ time.Time, follow bool) (<-chan proto.LogLine, error) {
 	ch := make(chan proto.LogLine, 4)
 	ch <- proto.LogLine{At: time.Now(), Stream: "stdout", Text: "hello from " + id, Container: id}
+	if !follow {
+		close(ch)
+		return ch, nil
+	}
 	go func() { <-ctx.Done(); close(ch) }()
 	return ch, nil
 }
@@ -470,4 +474,26 @@ func TestReconcile_LeavesProxyAlone(t *testing.T) {
 			t.Fatal("the proxy is reported as an unwanted service")
 		}
 	}
+}
+
+// Schedules are read in UTC whatever the server's own time zone, as the
+// dashboard shows them and the control server judges missed runs.
+func TestSchedule_ReadInUTC(t *testing.T) {
+	f := newFakeDocker()
+	f.execOut = "done"
+	r := newReconciler(t, f, t.TempDir())
+	berlin := time.FixedZone("CET", 3600)
+	now := time.Date(2026, 11, 6, 0, 59, 30, 0, time.UTC).In(berlin)
+	var mu sync.Mutex
+	r.Now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	ctx := context.Background()
+	job := svc("cccccccc-0000", "app:v1", 1)
+	job.Schedule = "0 1 * * *" // 01:00 UTC, 02:00 on the server's clock
+	job.Command = []string{"true"}
+	_ = r.Apply(ctx, desired(1, job))
+	mu.Lock()
+	now = now.Add(time.Minute) // 01:00:30 UTC
+	mu.Unlock()
+	r.RunDue(ctx)
+	waitUntil(t, func() bool { return f.countCalls("exec "+job.ID) == 1 })
 }

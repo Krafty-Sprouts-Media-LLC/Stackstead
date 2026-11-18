@@ -85,3 +85,26 @@ func TestSampleCarriesContainers(t *testing.T) {
 		t.Fatalf("second sample = %+v, want 300 bytes a second received (3000 over 10 s)", got)
 	}
 }
+
+func TestDyingCopyOutputKept(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	r.Logs = &agent.LogStore{Root: t.TempDir()}
+	web := svc("aaaaaaaa-0000", "web:v1", 1)
+	if err := r.Apply(context.Background(), desired(1, web)); err != nil {
+		t.Fatal(err)
+	}
+	name := proto.ContainerName(web, 1)
+	f.mu.Lock()
+	f.containers[name].State = "exited"
+	f.mu.Unlock()
+	if err := r.Heal(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	_ = r.Logs.Flush()
+	q := proto.LogQuery{ServiceID: web.ID, From: time.Now().Add(-time.Hour), To: time.Now().Add(time.Hour), Text: "hello from " + name}
+	p, err := r.Logs.Search(context.Background(), q)
+	if err != nil || len(p.Lines) != 1 {
+		t.Fatalf("kept = %+v, %v; want the dead copy's last output", p.Lines, err)
+	}
+}

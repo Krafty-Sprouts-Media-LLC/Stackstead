@@ -277,3 +277,21 @@ func TestInstallationAlertsGoToInstallationChannels(t *testing.T) {
 		t.Fatalf("installation outbox rows = %d, want 1", n)
 	}
 }
+
+// A problem carried over from Phase 4 (an open alert with no message in the
+// outbox, as the migration makes them) still says when it is fixed.
+func TestCarriedOverAlertStillSaysRecovery(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	svc := uuid.New()
+	if _, err := w.pool.Exec(ctx, `insert into alerts (id, workspace_id, kind, subject_kind, subject_id, name, severity, opened_at, last_sent_at, title, what, matters, todo)
+		values ($1, $2, 'backup-failing', 'service', $3, 'shop-web', 'action', $4, $4, 'Backup failing: shop-web', 'w', 'm', 't')`,
+		uuid.New(), w.ws, svc, w.now.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	(&alerts.Backups{E: w.e}).Recovered(ctx, w.ws, svc, "shop-web")
+	w.deliver(t)
+	if got := w.rec.subjects(); len(got) != 1 || got[0] != "Backups working again: shop-web" {
+		t.Fatalf("sent %v, want the recovery", got)
+	}
+}

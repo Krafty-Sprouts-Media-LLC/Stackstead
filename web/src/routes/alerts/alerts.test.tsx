@@ -164,3 +164,33 @@ describe('Home', () => {
 		expect(items[0]).toHaveTextContent('Stopped: shop-web')
 	})
 })
+
+describe('Paused checks', () => {
+	it('home says checks are paused instead of calling servers not reporting', async () => {
+		api('owner', {
+			[`GET ${W}/alerts/count`]: { body: { open: 0, outage: 0, paused: true, cutOff: true } },
+			[`GET ${W}/alerts?state=open`]: { body: { alerts: [] } },
+			[`GET ${W}/servers`]: {
+				body: {
+					servers: [
+						{
+							id: 'sv1',
+							name: 'edge-01',
+							status: 'offline',
+							statusSentence: 'Not reporting.',
+							diskTotalBytes: 1,
+							latest: null,
+						},
+					],
+				},
+			},
+			[`GET ${W}/projects`]: {
+				body: { projects: [{ id: 'p1', name: 'Shop', createdAt: '', environments: [] }] },
+			},
+			[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
+		})
+		renderAt('/w/w1')
+		expect(await screen.findByRole('heading', { name: 'Checks are paused' })).toBeInTheDocument()
+		expect(screen.queryByText('edge-01 is not reporting')).not.toBeInTheDocument()
+	})
+})

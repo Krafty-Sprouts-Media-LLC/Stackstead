@@ -117,7 +117,11 @@ func (s *server) alertCount(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"open": open, "outage": outage})
+	// paused: Site down, Not reporting, Stopped and Crashing wait, so sites,
+	// apps and servers are unknown rather than up or down; cutOff: because
+	// the control server cannot reach the internet.
+	writeJSON(w, 200, map[string]any{"open": open, "outage": outage,
+		"paused": !s.Gate.Open(workspaceFrom(r)), "cutOff": !s.Gate.Connected()})
 }
 
 // checkScope limits checks to the projects a person sees.

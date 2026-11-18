@@ -29,6 +29,13 @@ const (
 	// massSilenceServers is the fewest servers a workspace needs before
 	// "most went silent at once" is read as the control server's problem.
 	massSilenceServers = 3
+	// massSilenceHold is the longest a mass silence holds the rules while
+	// the control server itself reaches the internet: past it, the servers
+	// really are down and are told.
+	massSilenceHold = 10 * time.Minute
+	// recheckFresh is how long one look at the control server's reach is
+	// reused by checks that ask again.
+	recheckFresh = 10 * time.Second
 )
 
 // probeAddresses are two well-known addresses the control server should
@@ -58,6 +65,9 @@ type Gate struct {
 	cutSince  time.Time // zero while connected
 	backSince time.Time // when the last cut ended
 	held      map[uuid.UUID]bool
+	heldSince map[uuid.UUID]time.Time // when each workspace's mass silence began
+	probedAt  time.Time               // the last look at the control server's reach
+	probedOK  bool
 }
 
 func (g *Gate) now() time.Time {
@@ -70,13 +80,26 @@ func (g *Gate) now() time.Time {
 // Tick checks the control server's reach and each workspace's servers. Run
 // it every minute, before the rules.
 func (g *Gate) Tick(ctx context.Context) {
-	probe := g.Probe
-	if probe == nil {
-		probe = ReachesInternet
-	}
-	ok := probe(ctx)
 	now := g.now()
+	g.observe(ctx, g.probe(ctx), now)
+	held := g.massSilence(ctx, now)
 	g.mu.Lock()
+	g.held = held
+	g.mu.Unlock()
+}
+
+func (g *Gate) probe(ctx context.Context) bool {
+	if g.Probe == nil {
+		return ReachesInternet(ctx)
+	}
+	return g.Probe(ctx)
+}
+
+// observe records one look at the control server's reach, and tells a cut
+// over toldAfter once it ends.
+func (g *Gate) observe(ctx context.Context, ok bool, now time.Time) {
+	g.mu.Lock()
+	g.probedAt, g.probedOK = now, ok
 	var told *time.Time
 	switch {
 	case !ok && g.cutSince.IsZero():
@@ -92,10 +115,26 @@ func (g *Gate) Tick(ctx context.Context) {
 	if told != nil && g.E != nil {
 		g.tell(ctx, *told, now)
 	}
-	held := g.massSilence(ctx, now)
+}
+
+// Recheck looks at the control server's reach now (or reuses a look from
+// the last 10 seconds) and reports whether it is connected. A check about
+// to call something down asks first, so a cut that began since the last
+// Tick does not read as every site down.
+func (g *Gate) Recheck(ctx context.Context) bool {
+	if g == nil {
+		return true
+	}
+	now := g.now()
 	g.mu.Lock()
-	g.held = held
+	fresh := !g.probedAt.IsZero() && !now.Before(g.probedAt) && now.Sub(g.probedAt) < recheckFresh
+	ok := g.probedOK
 	g.mu.Unlock()
+	if !fresh {
+		ok = g.probe(ctx)
+		g.observe(ctx, ok, now)
+	}
+	return ok
 }
 
 // tell says once that the control server was cut off from began to back.
@@ -157,6 +196,28 @@ func (g *Gate) massSilence(ctx context.Context, now time.Time) map[uuid.UUID]boo
 		}
 		if best*2 > len(times) {
 			held[ws] = true
+		}
+	}
+	// A mass silence holds for at most massSilenceHold while the control
+	// server itself is connected; then the servers are told as down.
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.heldSince == nil {
+		g.heldSince = map[uuid.UUID]time.Time{}
+	}
+	for ws := range g.heldSince {
+		if !held[ws] {
+			delete(g.heldSince, ws)
+		}
+	}
+	for ws := range held {
+		since, ok := g.heldSince[ws]
+		if !ok {
+			g.heldSince[ws] = now
+			continue
+		}
+		if g.cutSince.IsZero() && now.Sub(since) > massSilenceHold {
+			delete(held, ws)
 		}
 	}
 	return held

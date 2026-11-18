@@ -99,17 +99,33 @@ func rawMinutes(kind, from, to, subject string) string {
 	panic("metrics: unknown kind " + kind)
 }
 
-// Rollup folds the finished minutes of the raw samples into minute rows and
-// the finished hours of minute rows into hour rows. Rows are recomputed and
-// replaced, so running it again, or after late samples arrive, is safe.
+// Rollup windows: each minute's pass looks back minuteLookback; the hourly
+// full pass looks back as far as raw samples are kept, for samples a helper
+// sends late after a reconnect.
+const minuteLookback = 10 * time.Minute
+
+// Rollup folds the last few finished minutes of raw samples into minute rows
+// and the last finished hours of minute rows into hour rows. Run it every
+// minute. Rows are recomputed and replaced only when they changed, so
+// running it again is safe.
 func Rollup(ctx context.Context, q db.Querier, now time.Time) error {
+	return rollup(ctx, q, now, minuteLookback)
+}
+
+// RollupAll is Rollup over every raw sample still kept. Run it hourly.
+func RollupAll(ctx context.Context, q db.Querier, now time.Time) error {
+	return rollup(ctx, q, now, RawRetention)
+}
+
+func rollup(ctx context.Context, q db.Querier, now time.Time, lookback time.Duration) error {
 	cut := now.UTC().Truncate(time.Minute)
 	for _, kind := range []string{KindServer, KindContainer, KindSite} {
 		if _, err := q.Exec(ctx, `insert into metric_rollups (step, kind, subject, name, at, avg, peak, sum)
 			select 60, $3, subject, name, at, avg, peak, sum from (`+rawMinutes(kind, "$1", "$2", "")+`) r
 			on conflict (step, kind, subject, name, at) do update
-			set avg = excluded.avg, peak = excluded.peak, sum = excluded.sum`,
-			cut.Add(-RawRetention), cut, kind); err != nil {
+			set avg = excluded.avg, peak = excluded.peak, sum = excluded.sum
+			where (metric_rollups.avg, metric_rollups.peak, metric_rollups.sum) is distinct from (excluded.avg, excluded.peak, excluded.sum)`,
+			cut.Add(-lookback), cut, kind); err != nil {
 			return fmt.Errorf("roll up %s minutes: %w", kind, err)
 		}
 	}
@@ -119,11 +135,21 @@ func Rollup(ctx context.Context, q db.Querier, now time.Time) error {
 		from metric_rollups where step = 60 and at >= $1 and at < $2
 		group by 1, 2, 3, 4, 5
 		on conflict (step, kind, subject, name, at) do update
-		set avg = excluded.avg, peak = excluded.peak, sum = excluded.sum`,
-		hcut.Add(-3*time.Hour), hcut); err != nil {
+		set avg = excluded.avg, peak = excluded.peak, sum = excluded.sum
+		where (metric_rollups.avg, metric_rollups.peak, metric_rollups.sum) is distinct from (excluded.avg, excluded.peak, excluded.sum)`,
+		hcut.Add(-hourLookback(lookback)), hcut); err != nil {
 		return fmt.Errorf("roll up hours: %w", err)
 	}
 	return nil
+}
+
+// hourLookback is how many finished hours a pass folds: the last one each
+// minute, and every hour the raw samples reach back to on the full pass.
+func hourLookback(lookback time.Duration) time.Duration {
+	if lookback > time.Hour {
+		return lookback + time.Hour
+	}
+	return time.Hour
 }
 
 // Chart is one subject's series for a range, oldest first. Nil means no data:

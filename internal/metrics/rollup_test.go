@@ -79,7 +79,7 @@ func TestRollupIsIdempotent(t *testing.T) {
 	_ = metrics.Insert(ctx, pool, id, proto.Metrics{At: minute, CPUPct: 40})
 	now := minute.Add(90 * time.Minute)
 	for range 2 {
-		if err := metrics.Rollup(ctx, pool, now); err != nil {
+		if err := metrics.RollupAll(ctx, pool, now); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -142,7 +142,7 @@ func TestGapStaysGap(t *testing.T) {
 	start := now.Truncate(time.Minute).Add(-20 * time.Minute)
 	_ = metrics.Insert(ctx, pool, id, proto.Metrics{At: start, CPUPct: 5})
 	_ = metrics.Insert(ctx, pool, id, proto.Metrics{At: start.Add(2 * time.Minute), CPUPct: 5})
-	_ = metrics.Rollup(ctx, pool, now)
+	_ = metrics.RollupAll(ctx, pool, now)
 	r, _ := metrics.ParseRange("1h")
 	c, _ := metrics.Points(ctx, pool, "server", id.String(), []string{"cpu"}, r, now)
 	byTime := map[time.Time]*float64{}
@@ -183,5 +183,27 @@ func TestBackfillFromServerMetrics(t *testing.T) {
 	}
 	if avg, _, _, ok := rollup(t, pool, 3600, "server", id.String(), "cpu", minute); !ok || avg != 40 {
 		t.Fatalf("hour row = %v (found %v)", avg, ok)
+	}
+}
+
+// Each minute's roll-up looks back only a little; the hourly full pass picks
+// up samples a helper sent late, after a reconnect.
+func TestRollupEachMinuteIsShortHourlyIsFull(t *testing.T) {
+	ctx := context.Background()
+	pool, id := newServer(t)
+	now := time.Date(2026, 11, 18, 10, 30, 0, 0, time.UTC)
+	late := now.Add(-40 * time.Minute).Truncate(time.Minute)
+	_ = metrics.Insert(ctx, pool, id, proto.Metrics{At: late, CPUPct: 33})
+	if err := metrics.Rollup(ctx, pool, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, ok := rollup(t, pool, 60, "server", id.String(), "cpu", late); ok {
+		t.Fatal("the minute pass rolled up a sample 40 minutes old")
+	}
+	if err := metrics.RollupAll(ctx, pool, now); err != nil {
+		t.Fatal(err)
+	}
+	if avg, _, _, ok := rollup(t, pool, 60, "server", id.String(), "cpu", late); !ok || avg != 33 {
+		t.Fatalf("after the full pass = %v (found %v), want 33", avg, ok)
 	}
 }

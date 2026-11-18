@@ -176,6 +176,14 @@ func (p *Prober) one(ctx context.Context, c check, now time.Time) error {
 		return err
 	}
 	r := p.probe(ctx, c)
+	if !r.up && !r.private && !p.Gate.Recheck(ctx) {
+		// The control server lost the internet since the gate last looked:
+		// this failure says nothing about the site.
+		p.setNext(c.id, now.Add(CheckEvery))
+		_, err := p.Pool.Exec(ctx, `insert into uptime_results (check_id, at, up, error) values ($1, $2, null, 'could not check')
+			on conflict do nothing`, c.id, now)
+		return err
+	}
 	if r.private {
 		// Not visited: not a failure of the site, so no alert either.
 		p.setNext(c.id, now.Add(CheckEvery))

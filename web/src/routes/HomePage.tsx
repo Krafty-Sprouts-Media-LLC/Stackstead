@@ -6,7 +6,7 @@
 // first-run guide instead of everything after the numbers.
 import { useQueries, useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
-import { alertsQuery } from '@/api/alerts'
+import { alertCountQuery, alertsQuery } from '@/api/alerts'
 import { projectsQuery, stagedQuery, type WorkspaceDeployment, workspaceDeploymentsQuery } from '@/api/apps'
 import { coverageQuery } from '@/api/backups'
 import { Dot, Issue, Issues, Numbers, PageTitle, Panel, Status, type Tone } from '@/components/kit'
@@ -97,6 +97,7 @@ export function HomePage() {
 	const recent = useQuery(workspaceDeploymentsQuery(w.id, 'limit=50'))
 	const coverage = useQuery(coverageQuery(w.id))
 	const open = useQuery(alertsQuery(w.id))
+	const count = useQuery(alertCountQuery(w.id))
 	const envs = (projects.data ?? []).flatMap((p) =>
 		p.environments.map((e) => ({ env: e, where: `${p.name} · ${e.name}`, projectId: p.id })),
 	)
@@ -108,7 +109,7 @@ export function HomePage() {
 		count: staged[i]?.data?.length ?? 0,
 	}))
 	const deps = recent.data ?? []
-	const items = attention(servers.data ?? [], deps, waiting, coverage.data ?? [], open.data ?? [])
+	const items = attention(servers.data ?? [], deps, waiting, coverage.data ?? [], open.data ?? [], count.data)
 	const services = (projects.data ?? []).flatMap((p) => p.environments.flatMap((e) => e.services))
 	const healthy = services.filter((s) => serviceTone(s.status)[0] === 'ok').length
 	const online = (servers.data ?? []).filter((s) => s.status === 'online').length

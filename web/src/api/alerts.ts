@@ -30,6 +30,17 @@ export interface Alert {
 export interface AlertCount {
 	open: number
 	outage: number
+	/** Site down, Not reporting, Stopped and Crashing wait: sites, apps and servers are unknown. */
+	paused?: boolean
+	/** Because the control server cannot reach the internet. */
+	cutOff?: boolean
+}
+
+/** What a paused state means, in one sentence. */
+export function pausedSentence(c: AlertCount): string {
+	return c.cutOff
+		? 'Checks are paused: Stackstead’s control server cannot reach the internet, so sites, apps and servers are unknown until it can. Nothing is called down meanwhile.'
+		: 'Checks are paused: most of this workspace’s servers stopped reporting at the same moment, which usually means a network problem between them and the control server. They are unknown for up to 10 minutes.'
 }
 
 /** How often the bell asks again. */

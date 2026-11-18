@@ -166,3 +166,17 @@ func TestCheckinURLForAdminsOnly(t *testing.T) {
 		t.Fatalf("developer's list = %s", raw)
 	}
 }
+
+func TestAlertCountSaysWhenChecksArePaused(t *testing.T) {
+	e := newServerEnvChange(t, nil, func(d *api.Deps) {
+		d.Notify = &notify.Deps{Pool: d.Pool, PublicURL: "https://control.example.com"}
+		d.Alerts = &alerts.Engine{Pool: d.Pool, Notify: d.Notify}
+		d.Gate = &alerts.Gate{Pool: d.Pool, Probe: func(context.Context) bool { return false }}
+		d.Gate.Tick(context.Background())
+	})
+	c, ws := e.admin()
+	code, out := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/alerts/count", nil)
+	if code != 200 || out["paused"] != true || out["cutOff"] != true {
+		t.Fatalf("count = %d %v, want paused and cut off", code, out)
+	}
+}

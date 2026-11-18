@@ -271,7 +271,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	alertEngine := &alerts.Engine{Pool: pool, Notify: notifyDeps, Now: time.Now, Logf: logf}
 	go notifyDeps.Run(runCtx)
 	gate := &alerts.Gate{Pool: pool, E: alertEngine}
-	rules := &alerts.Rules{E: alertEngine, Actual: engine.Actual, Gate: gate}
+	rules := &alerts.Rules{E: alertEngine, Actual: engine.Actual, Gate: gate, Started: time.Now()}
 	engine.Watch(rules)
 	go alerts.Run(runCtx, gate, rules, logf)
 	go uptime.Run(runCtx, pool, &uptime.Prober{Pool: pool, Alerts: alertEngine, Gate: gate}, logf)
@@ -310,7 +310,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Pool: pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,
 		Limiter: auth.NewLimiter(5, 15*time.Minute, time.Now), Setup: setup, Actions: reg, Servers: srvStore,
 		PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL, Control: address, TLSMode: string(cfg.TLS), DevSignIn: cfg.DevSignIn,
-		Secure: cfg.TLS.SecureCookies(), Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Alerts: alertEngine, Platform: platform, Tunnels: tunnels, Certs: certs, Logs: logs, LogJobs: engine, HelperUpdates: rollout,
+		Secure: cfg.TLS.SecureCookies(), Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Alerts: alertEngine, Gate: gate, Platform: platform, Tunnels: tunnels, Certs: certs, Logs: logs, LogJobs: engine, HelperUpdates: rollout,
 		GitHubURL: cfg.GitHubURL, GitHubClient: ghClient, GitHubHandler: engine,
 	})
 	inst := install.LiveHandler(address.PublicURL, cfg.DataDir, ca)
@@ -422,6 +422,11 @@ func prune(ctx context.Context, pool *pgxpool.Pool, logf func(string, ...any)) {
 			logf("Could not roll up metric samples: %v", err)
 		}
 		if now.Sub(pruned) >= pruneEvery {
+			// Hourly, every raw sample still kept is rolled up again, for
+			// samples a helper sent late after a reconnect.
+			if err := metrics.RollupAll(ctx, pool, now); err != nil && ctx.Err() == nil {
+				logf("Could not roll up late metric samples: %v", err)
+			}
 			if _, err := metrics.Prune(ctx, pool, now); err != nil && ctx.Err() == nil {
 				logf("Could not delete old metric samples: %v", err)
 			} else {

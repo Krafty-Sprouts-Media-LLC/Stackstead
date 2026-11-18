@@ -357,6 +357,7 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 			case ok && h == hash:
 				// A current copy that stopped: replace it.
 				r.died(c, r.Now())
+				r.keepLastOutput(ctx, c)
 				if err := r.Driver.Remove(ctx, c.Name); err != nil {
 					errs = append(errs, err)
 				}
@@ -493,7 +494,9 @@ func (r *Reconciler) CollectImages(ctx context.Context) error {
 func (r *Reconciler) RunDue(ctx context.Context) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	now := r.Now()
+	// Schedules are UTC, whatever the server's own time zone: the
+	// dashboard shows them so and the control server judges missed runs so.
+	now := r.Now().UTC()
 	for _, s := range r.desired.Services {
 		if s.Schedule == "" {
 			continue
@@ -504,7 +507,7 @@ func (r *Reconciler) RunDue(ctx context.Context) {
 		}
 		last, ok := r.checked[s.ID]
 		r.checked[s.ID] = now
-		if !ok || sched.Next(last).After(now) {
+		if !ok || sched.Next(last.UTC()).After(now) {
 			continue
 		}
 		if r.running[s.ID] {

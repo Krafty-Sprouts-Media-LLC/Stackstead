@@ -194,7 +194,7 @@ To move a tested version to another environment, choose **Promote to another env
 A service with a schedule is not kept running: it starts for each run and stops when the command exits.
 
 1. In **Settings, Schedule**, turn on **Run on a schedule**.
-2. Under **When**, write a five-field cron, like `0 3 * * *` for every day at 03:00, in the server's time zone.
+2. Under **When**, write a five-field cron, like `0 3 * * *` for every day at 03:00 UTC. Schedules are always read in UTC, whatever the server's own time zone.
 3. Choose **Stage changes**, then deploy.
 
 The **Scheduled runs** section lists each run with **Started**, **Duration**, **Exit code** and **Outcome**, and its output. If a run is still going when the next one is due, the next one is skipped, with the output `skipped: the previous run is still going`. The last 100 runs are kept.

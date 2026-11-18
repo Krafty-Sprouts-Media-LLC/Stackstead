@@ -580,7 +580,7 @@ function ScheduleSection({ s, badge }: { s: Service; badge: ReactNode }) {
 					<Field
 						label="When"
 						htmlFor="set-cron"
-						help="Five-field cron, like 0 3 * * * for every day at 03:00, in the server's time zone."
+						help="Five-field cron, like 0 3 * * * for every day at 03:00 UTC. Schedules are read in UTC."
 					>
 						<Input
 							id="set-cron"

@@ -145,17 +145,21 @@ func (d *Deps) Deliver(ctx context.Context) error {
 }
 
 // stale reports whether an alert's message no longer needs saying: the
-// opening or a reminder of an alert that has resolved, or a recovery that
-// channel never heard the opening of.
+// opening or a reminder of an alert that has resolved, or a recovery whose
+// opening that channel was to hear and never did.
 func (d *Deps) stale(ctx context.Context, alertID *uuid.UUID, role, state string, channel uuid.UUID) bool {
 	switch role {
 	case "opened", "reminder":
 		return state == "resolved"
 	case "resolved":
-		var told bool
-		_ = d.Pool.QueryRow(ctx, `select exists (select 1 from notification_outbox where alert_id = $1 and channel_id = $2
-			and role in ('opened', 'reminder') and sent_at is not null)`, *alertID, channel).Scan(&told)
-		return !told
+		// Dropped only when the channel was to hear the opening and never
+		// did. An alert with no opening here at all (one carried over from
+		// before alerts, or opened before the channel was added) still says
+		// it is fixed.
+		var sent, queued int
+		_ = d.Pool.QueryRow(ctx, `select count(*) filter (where sent_at is not null), count(*) from notification_outbox
+			where alert_id = $1 and channel_id = $2 and role in ('opened', 'reminder')`, *alertID, channel).Scan(&sent, &queued)
+		return queued > 0 && sent == 0
 	}
 	return false
 }

@@ -89,8 +89,7 @@ export function LogsTab({ s }: { s: Service }) {
 	const choice = (m: 'live' | 'search', label: string) => (
 		<button
 			type="button"
-			role="radio"
-			aria-checked={mode === m}
+			aria-pressed={mode === m}
 			onClick={() => setMode(m)}
 			className={cn(
 				'rounded-md px-3 py-1 text-[13px] font-medium',
@@ -102,14 +101,11 @@ export function LogsTab({ s }: { s: Service }) {
 	)
 	return (
 		<>
-			<div
-				role="radiogroup"
-				aria-label="Which output"
-				className="mb-3 inline-flex gap-1 rounded-lg bg-sunken p-1"
-			>
+			<fieldset className="mb-3 inline-flex gap-1 rounded-lg border-0 bg-sunken p-1">
+				<legend className="sr-only">Which output</legend>
 				{choice('live', 'Live')}
 				{choice('search', 'Search kept output')}
-			</div>
+			</fieldset>
 			{mode === 'live' ? <LiveLogs s={s} /> : <LogSearch s={s} at={at} />}
 		</>
 	)

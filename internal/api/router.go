@@ -66,6 +66,9 @@ type Deps struct {
 	Notify *notify.Deps
 	// Alerts keeps open problems (Phase 5); nil turns the alerts API off.
 	Alerts *alerts.Engine
+	// Gate says when the rules that judge from the control server wait
+	// (it is cut off); nil means they never do.
+	Gate *alerts.Gate
 	// Platform backs up the control server itself; nil turns its API off.
 	Platform *backups.Platform
 	// Tunnels relays database tunnels; it enables the tunnel endpoint.

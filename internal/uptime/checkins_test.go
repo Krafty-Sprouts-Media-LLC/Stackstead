@@ -65,7 +65,7 @@ func (w *cworld) call(t *testing.T, token string, ok bool) bool {
 func (w *cworld) tickCheckins(t *testing.T, d time.Duration) {
 	t.Helper()
 	w.now = w.now.Add(d)
-	if err := uptime.CheckinTick(context.Background(), w.pool, w.e, w.now); err != nil {
+	if err := uptime.CheckinTick(context.Background(), w.pool, w.e, nil, w.now); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -200,5 +200,22 @@ func TestCheckinRenewAndInput(t *testing.T) {
 	raw, _ = json.Marshal(map[string]any{"name": "x", "everyMinutes": 5})
 	if _, err := w.reg.Execute(context.Background(), "checkin.save", actions.Call{Actor: dev, WorkspaceID: w.ws, Input: raw}); err == nil {
 		t.Fatal("a developer made a check-in")
+	}
+}
+
+func TestCheckinMissedHeldWhileCutOff(t *testing.T) {
+	w := newCWorld(t)
+	_, token := w.save(t, map[string]any{"name": "every 5", "everyMinutes": 5})
+	w.call(t, token, true)
+	w.mu.Lock()
+	w.reach = false
+	w.mu.Unlock()
+	w.gate.Tick(context.Background())
+	w.now = w.now.Add(12 * time.Minute)
+	if err := uptime.CheckinTick(context.Background(), w.pool, w.e, w.gate, w.now); err != nil {
+		t.Fatal(err)
+	}
+	if open, _ := w.missed(t); open != 0 {
+		t.Fatal("a check-in was judged missed while calls could not reach the control server")
 	}
 }

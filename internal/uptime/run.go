@@ -25,7 +25,7 @@ func Run(ctx context.Context, pool *pgxpool.Pool, p *Prober, logf func(string, .
 			if err := Sync(ctx, pool); err != nil && ctx.Err() == nil {
 				logf("uptime: could not follow the apps' addresses: %v", err)
 			}
-			if err := CheckinTick(ctx, pool, p.Alerts, now); err != nil && ctx.Err() == nil {
+			if err := CheckinTick(ctx, pool, p.Alerts, p.Gate, now); err != nil && ctx.Err() == nil {
 				logf("uptime: could not look over the check-ins: %v", err)
 			}
 			synced = now

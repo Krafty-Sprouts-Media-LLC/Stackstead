@@ -55,7 +55,8 @@ describe('github settings', () => {
 	it('connect GitHub is for instance admins only', async () => {
 		api(true, false)
 		const first = renderAt('/w/w1/settings?tab=github')
-		expect(await screen.findByRole('button', { name: 'Connect GitHub' })).toBeInTheDocument()
+		// The first test in this file pays for loading the settings pages: allow it time under a full parallel run.
+		expect(await screen.findByRole('button', { name: 'Connect GitHub' }, { timeout: 5000 })).toBeInTheDocument()
 		first.history.destroy()
 	})
 

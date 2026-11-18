@@ -54,6 +54,9 @@ type Rules struct {
 	Deploying func(ctx context.Context, service uuid.UUID) bool
 	Gate      *Gate
 	Now       func() time.Time
+	// Started is when the control server started; servers get until five
+	// minutes after it to report before they count as silent. Zero: no wait.
+	Started time.Time
 
 	mu           sync.Mutex
 	stoppedSince map[uuid.UUID]time.Time
@@ -104,9 +107,39 @@ func logsAt(ws, svc uuid.UUID, at time.Time) string {
 	return servicePage(ws, svc, "logs") + "?at=" + at.UTC().Format(time.RFC3339)
 }
 
+// sweep ends, without a message, the open alerts whose subject is gone: a
+// deleted service, a removed server, a check whose address went, a check-in
+// or storage removed. They would otherwise stay open for good.
+func (r *Rules) sweep(ctx context.Context, now time.Time) error {
+	_, err := r.pool().Exec(ctx, `update alerts set state = 'resolved', resolved_at = $1 where state = 'open' and (
+		(subject_kind = 'service' and not exists (select 1 from services where id = alerts.subject_id)) or
+		(subject_kind = 'server' and not exists (select 1 from servers where id = alerts.subject_id and removed_at is null)) or
+		(subject_kind = 'check' and not exists (select 1 from uptime_checks where id = alerts.subject_id)) or
+		(subject_kind = 'checkin' and not exists (select 1 from checkins where id = alerts.subject_id)) or
+		(subject_kind = 'backup-storage' and not exists (select 1 from backup_storages where id = alerts.subject_id)))`, now)
+	return err
+}
+
+// since is where a service's window starts: window ago, or when its last
+// deploy ended if that is later, so a deploy's own errors and stopped
+// copies never count once it is over.
+func (r *Rules) since(ctx context.Context, svc uuid.UUID, now time.Time, window time.Duration) time.Time {
+	from := now.Add(-window)
+	var ended *time.Time
+	_ = r.pool().QueryRow(ctx, `select max(finished_at) from deployments
+		where (service_id = $1 or $1 = any(service_ids)) and finished_at is not null`, svc).Scan(&ended)
+	if ended != nil && ended.After(from) {
+		return *ended
+	}
+	return from
+}
+
 // Tick evaluates every rule once.
 func (r *Rules) Tick(ctx context.Context) error {
 	now := r.now()
+	if err := r.sweep(ctx, now); err != nil {
+		return err
+	}
 	rows, err := r.pool().Query(ctx, `select s.id, s.workspace_id, e.server_id, s.name,
 			coalesce((s.live_settings ->> 'replicas')::int, 0), coalesce((s.live_settings ->> 'port')::int, 0),
 			coalesce(s.live_settings ->> 'schedule', '')
@@ -157,7 +190,7 @@ func (r *Rules) Tick(ctx context.Context) error {
 func (r *Rules) errorsRule(ctx context.Context, s watched, now time.Time) error {
 	var req, bad int64
 	if err := r.pool().QueryRow(ctx, `select coalesce(sum(requests), 0), coalesce(sum(r5xx), 0) from site_samples
-		where service_id = $1 and at >= $2 and at <= $3`, s.id, now.Add(-errorsWindow), now).Scan(&req, &bad); err != nil {
+		where service_id = $1 and at >= $2 and at <= $3`, s.id, r.since(ctx, s.id, now, errorsWindow), now).Scan(&req, &bad); err != nil {
 		return err
 	}
 	switch {
@@ -204,7 +237,7 @@ func (r *Rules) crashingRule(ctx context.Context, s watched, now time.Time) erro
 	var first *time.Time
 	var code *int
 	if err := r.pool().QueryRow(ctx, `select count(*), min(at), (array_agg(exit_code order by at desc))[1] from service_deaths
-		where service_id = $1 and at >= $2`, s.id, now.Add(-crashWindow)).Scan(&n, &first, &code); err != nil {
+		where service_id = $1 and at >= $2`, s.id, r.since(ctx, s.id, now, crashWindow)).Scan(&n, &first, &code); err != nil {
 		return err
 	}
 	switch {
@@ -331,7 +364,13 @@ func (r *Rules) serverRules(ctx context.Context, now time.Time) error {
 		if !r.Gate.Open(s.ws) {
 			continue
 		}
-		if now.Sub(s.lastSeen) > silentFor {
+		// After a restart of the control server, helpers get silentFor to
+		// reconnect before their old last report counts against them.
+		seen := s.lastSeen
+		if r.Started.After(seen) {
+			seen = r.Started
+		}
+		if now.Sub(seen) > silentFor {
 			errs = append(errs, r.E.Raise(ctx, Alert{WorkspaceID: &s.ws, Kind: KindServerSilent, SubjectKind: "server", SubjectID: s.id, Name: s.name, Severity: Outage,
 				Title:   "Not reporting: " + s.name,
 				What:    s.name + " has not reported for " + Lasted(now.Sub(s.lastSeen)) + ".",

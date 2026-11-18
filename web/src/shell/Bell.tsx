@@ -4,7 +4,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { BellIcon } from 'lucide-react'
 import { useState } from 'react'
-import { alertCountQuery, alertsQuery, SEVERITY } from '@/api/alerts'
+import { alertCountQuery, alertsQuery, pausedSentence, SEVERITY } from '@/api/alerts'
 import { Dot } from '@/components/kit'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
@@ -49,6 +49,11 @@ export function Bell({ ws }: { ws: string }) {
 				<div className="flex items-baseline gap-2 border-b px-4 py-2.5">
 					<b className="text-[13.5px]">{n === 0 ? 'Nothing is open' : `${n} open`}</b>
 				</div>
+				{count.data?.paused && (
+					<p className="border-b bg-sunken/60 px-4 py-2.5 text-[12.5px] text-ink-2">
+						{pausedSentence(count.data)}
+					</p>
+				)}
 				{n === 0 ? (
 					<p className="px-4 py-4 text-[13px] text-ink-2">
 						Sites, apps, servers, scheduled jobs and backups are fine.

@@ -433,3 +433,103 @@ func TestControlOfflineMessageAfter10Minutes(t *testing.T) {
 		t.Fatalf("sent %v", got)
 	}
 }
+
+func TestServerSilentWaitsAfterRestart(t *testing.T) {
+	w := newRWorld(t)
+	ctx := context.Background()
+	_, _ = w.pool.Exec(ctx, `update servers set last_seen_at = $2 where id = $1`, w.server, w.now.Add(-30*time.Minute))
+	w.r.Started = w.now // the control server was down for half an hour and just started
+	w.step(t)
+	w.now = w.now.Add(2 * time.Minute)
+	w.step(t)
+	if w.ever(t, alerts.KindServerSilent) != 0 {
+		t.Fatal("Not reporting before helpers had time to reconnect after a restart")
+	}
+	w.now = w.now.Add(4 * time.Minute)
+	w.step(t)
+	if w.open(t, alerts.KindServerSilent) != 1 {
+		t.Fatal("still silent 6 minutes after the restart, and no alert")
+	}
+}
+
+// deployed records a deploy of the service that finished now.
+func (w *rworld) deployed(t *testing.T) {
+	t.Helper()
+	var env uuid.UUID
+	ctx := context.Background()
+	_ = w.pool.QueryRow(ctx, `select environment_id from services where id = $1`, w.svc).Scan(&env)
+	if _, err := w.pool.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, service_id, service_ids, trigger, status, finished_at)
+		values ($1, $2, $3, $4, array[$4::uuid], 'dashboard', 'succeeded', $5)`, uuid.New(), w.ws, env, w.svc, w.now); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDeploysOwnErrorsAndDeathsDoNotCount(t *testing.T) {
+	w := newRWorld(t)
+	w.deploying = true
+	for i := range 4 {
+		w.requests(t, 100, 50, 50) // the deploy's own 502s
+		if i < 3 {
+			w.death(t, 143) // old copies stopped by the deploy
+		}
+		w.tick(t, time.Minute)
+	}
+	w.deploying = false
+	w.deployed(t)
+	w.tick(t, 30*time.Second)
+	if w.ever(t, alerts.KindErrors) != 0 || w.ever(t, alerts.KindCrashing) != 0 {
+		t.Fatal("the deploy's own errors or stopped copies raised an alert after it ended")
+	}
+	for range 5 {
+		w.requests(t, 100, 50, 50) // errors after the deploy count
+		w.tick(t, time.Minute)
+	}
+	if w.open(t, alerts.KindErrors) != 1 {
+		t.Fatal("errors after the deploy raised nothing")
+	}
+}
+
+func TestMassSilenceHoldEndsAfter10Minutes(t *testing.T) {
+	w := newRWorld(t)
+	ctx := context.Background()
+	other := uuid.New()
+	_, _ = w.pool.Exec(ctx, `insert into servers (id, workspace_id, name, last_seen_at) values ($1, $2, 'edge-02', $3)`, other, w.ws, w.now)
+	third := uuid.New()
+	_, _ = w.pool.Exec(ctx, `insert into servers (id, workspace_id, name, last_seen_at) values ($1, $2, 'edge-03', $3)`, third, w.ws, w.now)
+	for range 7 { // edge-01 and edge-02 stop together; edge-03 reports; the control server reaches the internet
+		w.now = w.now.Add(time.Minute)
+		_, _ = w.pool.Exec(ctx, `update servers set last_seen_at = $2 where id = $1`, third, w.now)
+		w.step(t)
+	}
+	if w.ever(t, alerts.KindServerSilent) != 0 {
+		t.Fatal("alerts during the first minutes of a mass silence")
+	}
+	for range 6 {
+		w.now = w.now.Add(time.Minute)
+		_, _ = w.pool.Exec(ctx, `update servers set last_seen_at = $2 where id = $1`, third, w.now)
+		w.step(t)
+	}
+	if w.open(t, alerts.KindServerSilent) != 2 {
+		t.Fatalf("open = %d after 13 minutes of two servers down; want both told", w.open(t, alerts.KindServerSilent))
+	}
+}
+
+func TestRemovedSubjectsResolveSilently(t *testing.T) {
+	w := newRWorld(t)
+	ctx := context.Background()
+	w.running(false)
+	w.tick(t, 0)
+	w.tick(t, 4*time.Minute)
+	w.deliver(t)
+	if w.open(t, alerts.KindStopped) != 1 || len(w.rec.sent) != 1 {
+		t.Fatal("setup: no Stopped alert")
+	}
+	if _, err := w.pool.Exec(ctx, `delete from services where id = $1`, w.svc); err != nil {
+		t.Fatal(err)
+	}
+	w.tick(t, 30*time.Second)
+	w.deliver(t)
+	if w.open(t, alerts.KindStopped) != 0 || len(w.rec.sent) != 1 {
+		t.Fatalf("open %d, sent %d: a deleted service's alert should end without a message", w.open(t, alerts.KindStopped), len(w.rec.sent))
+	}
+}
