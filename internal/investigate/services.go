@@ -1,0 +1,382 @@
+package investigate
+
+// The tools about services: what there is, how one is now, what changed
+// around it, its settings (variable names, never values), its deploys and
+// its alerts.
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+)
+
+// ServiceLine is a service in a list.
+type ServiceLine struct {
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	Environment string    `json:"environment"`
+	Kind        string    `json:"kind"`
+	State       string    `json:"state"`
+}
+
+// Crash is a copy of a service that ended on its own.
+type Crash struct {
+	At          time.Time `json:"at"`
+	ExitCode    int       `json:"exitCode"`
+	OutOfMemory bool      `json:"outOfMemory"`
+}
+
+// DeployLine is one deploy.
+type DeployLine struct {
+	ID         uuid.UUID  `json:"id"`
+	Status     string     `json:"status"`
+	Trigger    string     `json:"trigger"`
+	StartedBy  string     `json:"startedBy"`
+	Tag        string     `json:"tag,omitempty"`
+	Commit     string     `json:"commit,omitempty"`
+	FailedStep string     `json:"failedStep,omitempty"`
+	Reason     string     `json:"reason,omitempty"`
+	At         time.Time  `json:"at"`
+	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+}
+
+// AlertLine is an alert in what, why it matters, what to do form.
+type AlertLine struct {
+	Title      string     `json:"title"`
+	Severity   string     `json:"severity"`
+	State      string     `json:"state"`
+	OpenedAt   time.Time  `json:"openedAt"`
+	ResolvedAt *time.Time `json:"resolvedAt,omitempty"`
+	What       string     `json:"what"`
+	Matters    string     `json:"matters"`
+	Todo       string     `json:"todo"`
+}
+
+// ChangeLine is one thing that changed around a service.
+type ChangeLine struct {
+	At   time.Time `json:"at"`
+	Who  string    `json:"who"`
+	What string    `json:"what"`
+}
+
+// Variable is a variable's name and whether it is secret; never its value.
+type Variable struct {
+	Name   string `json:"name"`
+	Secret bool   `json:"secret"`
+}
+
+func deployLine(d deploys.Deployment) DeployLine {
+	return DeployLine{ID: d.ID, Status: string(d.Status), Trigger: string(d.Trigger), StartedBy: d.StartedBy, Tag: d.Tag, Commit: d.CommitSHA,
+		FailedStep: d.FailedStep, Reason: d.Reason, At: d.CreatedAt, FinishedAt: d.FinishedAt}
+}
+
+func registerServices(reg *actions.Registry, d Deps) {
+	reg.RegisterQuery(actions.Query{
+		Name:        "list_services",
+		Description: "List the projects' environments and services you can see, each with its state and kind (app or database). Start here to find a service's name.",
+		MinRole:     tenancy.RoleViewer, Input: struct{}{},
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (any, error) {
+			list, err := visibleServices(ctx, tx, c)
+			if err != nil {
+				return nil, err
+			}
+			out := []ServiceLine{}
+			for _, t := range list {
+				var state string
+				_ = tx.QueryRow(ctx, `select status from services where id = $1`, t.ID).Scan(&state)
+				out = append(out, ServiceLine{ID: t.ID, Name: t.Name, Environment: t.Environment, Kind: t.Kind, State: state})
+			}
+			return map[string]any{"services": out}, nil
+		},
+	})
+
+	reg.RegisterQuery(actions.Query{
+		Name:        "service_status",
+		Description: "How a service is now: copies running and wanted, their health, crashes in the last day (with exit codes and out-of-memory), the last deploy and its outcome, and open alerts.",
+		MinRole:     tenancy.RoleViewer, Input: ServiceInput{},
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (any, error) {
+			in, err := decode[ServiceInput](c)
+			if err != nil {
+				return nil, err
+			}
+			t, err := service(ctx, tx, c, in.Service)
+			if err != nil {
+				return nil, err
+			}
+			s, err := services.Get(ctx, tx, actions.Actor{Kind: actions.ActorSystem}, c.WorkspaceID, t.ID)
+			if err != nil {
+				return nil, projects.ErrNotFound
+			}
+			out := map[string]any{"name": t.Name, "environment": t.Environment, "state": s.Status}
+			wanted := s.Settings.Replicas
+			if s.LiveSettings != nil {
+				wanted = s.LiveSettings.Replicas
+			}
+			if s.Kind == services.KindDatabase {
+				wanted = 1
+			}
+			running, health := 0, map[string]int{}
+			if d.Actual != nil {
+				if a, ok := d.Actual(t.ServerID); ok {
+					for _, as := range a.Services {
+						if as.ID != t.ID.String() {
+							continue
+						}
+						for _, ct := range as.Containers {
+							if ct.State == "running" {
+								running++
+							}
+							if ct.Health != "" {
+								health[ct.Health]++
+							}
+						}
+					}
+				}
+			}
+			out["copiesWanted"], out["copiesRunning"], out["health"] = wanted, running, health
+			rows, err := tx.Query(ctx, `select at, exit_code from service_deaths where service_id = $1 and at > $2 order by at desc limit 50`,
+				t.ID, d.now().Add(-24*time.Hour))
+			if err != nil {
+				return nil, err
+			}
+			crashes, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Crash, error) {
+				var x Crash
+				err := r.Scan(&x.At, &x.ExitCode)
+				x.OutOfMemory = x.ExitCode == 137
+				return x, err
+			})
+			if err != nil {
+				return nil, err
+			}
+			out["crashesLastDay"] = crashes
+			if ds, err := deploys.ForService(ctx, tx, c.WorkspaceID, t.ID, 1); err == nil && len(ds) > 0 {
+				out["lastDeploy"] = deployLine(ds[0])
+			}
+			alerts, err := alertsFor(ctx, tx, c, &t.ID, true)
+			if err != nil {
+				return nil, err
+			}
+			out["openAlerts"] = alerts
+			return out, nil
+		},
+	})
+
+	type changesInput struct {
+		ServiceInput
+		RangeInput
+	}
+	reg.RegisterQuery(actions.Query{
+		Name:        "recent_changes",
+		Description: "What changed around a service in a time range, newest first: deploys, settings and variable changes (names only), restarts, and who made them. Default range: the last day.",
+		MinRole:     tenancy.RoleViewer, Input: changesInput{},
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (any, error) {
+			in, err := decode[changesInput](c)
+			if err != nil {
+				return nil, err
+			}
+			t, err := service(ctx, tx, c, in.Service)
+			if err != nil {
+				return nil, err
+			}
+			if in.From.IsZero() {
+				in.From = d.now().Add(-24 * time.Hour)
+			}
+			from, to := in.bounds(d.now())
+			rows, err := tx.Query(ctx, `select at, actor_label, summary, action from activity
+				where workspace_id = $1 and target_id = $2 and at between $3 and $4 order by at desc limit 50`, c.WorkspaceID, t.ID.String(), from, to)
+			if err != nil {
+				return nil, err
+			}
+			changes := []ChangeLine{}
+			for rows.Next() {
+				var x ChangeLine
+				var action string
+				if err := rows.Scan(&x.At, &x.Who, &x.What, &action); err != nil {
+					rows.Close()
+					return nil, err
+				}
+				if !seesNames(c) && len(action) >= 8 && action[:8] == "variable" {
+					x.What = "Changed a variable"
+				}
+				changes = append(changes, x)
+			}
+			rows.Close()
+			return map[string]any{"from": from, "to": to, "changes": changes}, rows.Err()
+		},
+	})
+
+	reg.RegisterQuery(actions.Query{
+		Name:        "service_settings",
+		Description: "A service's settings as they run: image or source, port, health check, copies, limits, volumes, domains, linked databases, and its variables' names marked secret or not. Never a value.",
+		MinRole:     tenancy.RoleViewer, Input: ServiceInput{},
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (any, error) {
+			in, err := decode[ServiceInput](c)
+			if err != nil {
+				return nil, err
+			}
+			t, err := service(ctx, tx, c, in.Service)
+			if err != nil {
+				return nil, err
+			}
+			s, err := services.Get(ctx, tx, actions.Actor{Kind: actions.ActorSystem}, c.WorkspaceID, t.ID)
+			if err != nil {
+				return nil, projects.ErrNotFound
+			}
+			st := s.Settings
+			image, tag := s.Image, s.Tag
+			if s.LiveSettings != nil {
+				st, image, tag = *s.LiveSettings, s.LiveImage, s.LiveTag
+			}
+			out := map[string]any{"name": t.Name, "environment": t.Environment, "kind": s.Kind, "image": image + ":" + tag,
+				"source": s.Source.Active, "port": st.Port, "health": st.Health, "copies": st.Replicas, "cpu": st.CPU,
+				"memoryBytes": st.MemoryBytes, "volumes": st.Volumes, "command": st.Command, "schedule": st.Schedule}
+			if s.Source.Active == services.SourceGit {
+				out["repository"] = s.Source.Git.FullName
+			}
+			domains := []map[string]any{}
+			drows, err := tx.Query(ctx, `select host, coalesce(cert->>'state', '') from domains where service_id = $1 order by host`, t.ID)
+			if err != nil {
+				return nil, err
+			}
+			for drows.Next() {
+				var host, cert string
+				if err := drows.Scan(&host, &cert); err != nil {
+					drows.Close()
+					return nil, err
+				}
+				domains = append(domains, map[string]any{"host": host, "certificate": cert})
+			}
+			drows.Close()
+			out["domains"] = domains
+			var linked []string
+			lrows, err := tx.Query(ctx, `select d.name from database_links l join services d on d.id = l.database_id where l.service_id = $1 order by d.name`, t.ID)
+			if err != nil {
+				return nil, err
+			}
+			for lrows.Next() {
+				var n string
+				_ = lrows.Scan(&n)
+				linked = append(linked, n)
+			}
+			lrows.Close()
+			out["linkedDatabases"] = linked
+			if seesNames(c) {
+				vars := []Variable{}
+				vrows, err := tx.Query(ctx, `select distinct on (name) name, coalesce(live, next) from variables
+					where workspace_id = $1 and environment_id = $2 and (service_id = $3 or service_id is null)
+					order by name, service_id nulls last`, c.WorkspaceID, t.EnvironmentID, t.ID)
+				if err != nil {
+					return nil, err
+				}
+				for vrows.Next() {
+					var v Variable
+					var meta []byte
+					if err := vrows.Scan(&v.Name, &meta); err != nil {
+						vrows.Close()
+						return nil, err
+					}
+					var m struct{ Secret bool }
+					_ = json.Unmarshal(meta, &m)
+					v.Secret = m.Secret
+					vars = append(vars, v)
+				}
+				vrows.Close()
+				out["variables"] = vars
+			}
+			return out, nil
+		},
+	})
+
+	reg.RegisterQuery(actions.Query{
+		Name:        "list_deployments",
+		Description: "A service's recent deploys, newest first: when, who or what started them, the commit or image, the outcome, and the failed step if one failed.",
+		MinRole:     tenancy.RoleViewer, Input: ServiceInput{},
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (any, error) {
+			in, err := decode[ServiceInput](c)
+			if err != nil {
+				return nil, err
+			}
+			t, err := service(ctx, tx, c, in.Service)
+			if err != nil {
+				return nil, err
+			}
+			ds, err := deploys.ForService(ctx, tx, c.WorkspaceID, t.ID, 20)
+			if err != nil {
+				return nil, err
+			}
+			out := []DeployLine{}
+			for _, x := range ds {
+				out = append(out, deployLine(x))
+			}
+			return map[string]any{"deployments": out}, nil
+		},
+	})
+
+	type alertsInput struct {
+		Service string `json:"service,omitempty" jsonschema:"a service, or empty for every alert you can see"`
+		Ended   bool   `json:"ended,omitempty" jsonschema:"also alerts that ended in the last 7 days"`
+	}
+	reg.RegisterQuery(actions.Query{
+		Name:        "list_alerts",
+		Description: "Open alerts (and, if asked, ones that ended in the last 7 days) for a service or for everything you can see, each with what happened, why it matters and what to do.",
+		MinRole:     tenancy.RoleViewer, Input: alertsInput{},
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (any, error) {
+			in, err := decode[alertsInput](c)
+			if err != nil {
+				return nil, err
+			}
+			var svc *uuid.UUID
+			if in.Service != "" {
+				t, err := service(ctx, tx, c, in.Service)
+				if err != nil {
+					return nil, err
+				}
+				svc = &t.ID
+			}
+			list, err := alertsFor(ctx, tx, c, svc, !in.Ended)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"alerts": list}, nil
+		},
+	})
+}
+
+// alertsFor lists alerts about the services (and their servers) the call may
+// see, or about one service.
+func alertsFor(ctx context.Context, tx pgx.Tx, c actions.Call, svc *uuid.UUID, openOnly bool) ([]AlertLine, error) {
+	list, err := visibleServices(ctx, tx, c)
+	if err != nil {
+		return nil, err
+	}
+	var svcIDs, srvIDs []uuid.UUID
+	for _, t := range list {
+		if svc == nil || t.ID == *svc {
+			svcIDs = append(svcIDs, t.ID)
+			if svc == nil {
+				srvIDs = append(srvIDs, t.ServerID)
+			}
+		}
+	}
+	rows, err := tx.Query(ctx, `select title, severity, state, opened_at, resolved_at, what, matters, todo from alerts
+		where workspace_id = $1 and ((subject_kind = 'service' and subject_id = any($2)) or (subject_kind = 'server' and subject_id = any($3)))
+		and (state = 'open' or (not $4 and resolved_at > now() - interval '7 days'))
+		order by case severity when 'outage' then 0 when 'action' then 1 else 2 end, opened_at desc limit 50`,
+		c.WorkspaceID, svcIDs, srvIDs, openOnly)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (AlertLine, error) {
+		var a AlertLine
+		return a, r.Scan(&a.Title, &a.Severity, &a.State, &a.OpenedAt, &a.ResolvedAt, &a.What, &a.Matters, &a.Todo)
+	})
+}
