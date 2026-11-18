@@ -11,7 +11,8 @@ import (
 // minute, and 30 seconds after a first failure.
 const tickEvery = 10 * time.Second
 
-// Run keeps the checks in step with the apps' addresses every minute,
+// Run keeps the checks in step with the apps' addresses and looks over the
+// check-ins every minute,
 // checks what is due every 10 seconds, writes the daily rows hourly and reads
 // certificates daily, until ctx ends.
 func Run(ctx context.Context, pool *pgxpool.Pool, p *Prober, logf func(string, ...any)) {
@@ -23,6 +24,9 @@ func Run(ctx context.Context, pool *pgxpool.Pool, p *Prober, logf func(string, .
 		if now.Sub(synced) >= time.Minute {
 			if err := Sync(ctx, pool); err != nil && ctx.Err() == nil {
 				logf("uptime: could not follow the apps' addresses: %v", err)
+			}
+			if err := CheckinTick(ctx, pool, p.Alerts, now); err != nil && ctx.Err() == nil {
+				logf("uptime: could not look over the check-ins: %v", err)
 			}
 			synced = now
 		}

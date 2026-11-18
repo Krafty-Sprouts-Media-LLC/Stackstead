@@ -310,7 +310,7 @@ func TestCheckSetNeedsAdmin(t *testing.T) {
 	ctx := context.Background()
 	id := w.check(t, "shop.example", "/", "")
 	reg := actions.NewRegistry(w.pool)
-	uptime.RegisterActions(reg, func() time.Time { return w.now })
+	uptime.RegisterActions(reg, func() time.Time { return w.now }, func() string { return "https://control.example.com" })
 	raw, _ := json.Marshal(map[string]any{"id": id, "path": "/health", "word": "ok"})
 	dev := actions.Actor{Kind: actions.ActorPerson, Label: "d@example.com", Role: tenancy.RoleDeveloper}
 	if _, err := reg.Execute(ctx, "uptime.check.set", actions.Call{Actor: dev, WorkspaceID: w.ws, Input: raw}); err == nil {

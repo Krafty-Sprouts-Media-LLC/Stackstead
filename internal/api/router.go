@@ -158,7 +158,7 @@ func NewRouter(d Deps) *http.ServeMux {
 		notify.RegisterActions(d.Actions, d.Notify)
 		if d.Alerts != nil {
 			alerts.RegisterActions(d.Actions, d.Alerts)
-			uptime.RegisterActions(d.Actions, d.Now)
+			uptime.RegisterActions(d.Actions, d.Now, publicURL)
 		}
 	}
 	if d.Platform != nil {
@@ -219,6 +219,10 @@ func NewRouter(d Deps) *http.ServeMux {
 			hook.Skipped = sk.OnSkipped
 		}
 		mux.Handle("POST /hooks/github", hook)
+	}
+	if d.Alerts != nil {
+		// Jobs call check-ins with curl: no session, and not behind jsonOnly.
+		s.mountCheckins(mux)
 	}
 	if d.Engine != nil {
 		domains.RegisterActions(d.Actions, &domains.Deps{Box: d.Box, Certs: d.Certs, Push: func(ctx context.Context, server uuid.UUID) {

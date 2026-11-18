@@ -18,8 +18,9 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 )
 
-// RegisterActions adds uptime.check.set.
-func RegisterActions(reg *actions.Registry, now func() time.Time) {
+// RegisterActions adds uptime.check.set and the check-in actions; public
+// gives the dashboard's address, for check-in URLs.
+func RegisterActions(reg *actions.Registry, now func() time.Time, public func() string) {
 	reg.Register(actions.Definition{
 		Name: "uptime.check.set", Risk: actions.RiskLow, MinRole: tenancy.RoleAdmin,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
@@ -58,4 +59,5 @@ func RegisterActions(reg *actions.Registry, now func() time.Time) {
 				Activity: activity.Entry{Action: "uptime.check.set", TargetKind: "uptime-check", TargetID: in.ID.String(), Summary: summary + "."}}, nil
 		},
 	})
+	registerCheckinActions(reg, now, public)
 }
