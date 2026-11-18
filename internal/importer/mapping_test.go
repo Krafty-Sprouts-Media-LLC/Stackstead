@@ -83,7 +83,7 @@ func keys(r Report) []string {
 func TestMapGitDockerfileAppComes(t *testing.T) {
 	r := mapOne(t, Details{Apps: map[string]dokploy.Application{"a1": app("a1", "web", nil)}})
 	it := item(t, r, "application:a1")
-	if it.Grade != Comes || it.Becomes.Kind != "app" || it.Becomes.Repo != "org/web" || it.Becomes.FromLastBuild || it.Becomes.Alias != "web-x1" {
+	if it.Grade != Comes || it.Becomes.Kind != "app" || it.Becomes.Repo != "org/web" || it.Becomes.FromLastBuild || it.Becomes.Alias != "web-x1" || it.Becomes.Image != "web-x1" || it.Becomes.Tag != "latest" {
 		t.Fatalf("item = %+v", it)
 	}
 }

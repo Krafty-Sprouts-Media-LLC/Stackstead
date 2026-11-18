@@ -219,7 +219,7 @@ func (r *Runner) Copy(ctx context.Context, wsID, moveID uuid.UUID, only []uuid.U
 		if len(w.parts) > 0 {
 			files = append(files, w)
 		}
-		if b.FromLastBuild && b.Image != "" {
+		if (b.FromLastBuild || b.Repo != "") && b.Image != "" { // built by Dokploy: its image is copied
 			images = append(images, work{item: it, env: p.env, server: p.server,
 				parts: []proto.ImportItem{{ID: it.ID.String(), Kind: "image", Name: b.Image + ":" + cmpOr(b.Tag, "latest")}}})
 		}

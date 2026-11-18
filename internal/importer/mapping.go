@@ -241,7 +241,10 @@ func mapApp(p dokploy.Project, env dokploy.Environment, a dokploy.Application, b
 	case buildsHere(a) && a.Branch == branch:
 		b.Repo, b.Branch, b.Dockerfile = a.Owner+"/"+a.Repository, a.Branch, a.Dockerfile
 		b.Builder = cmp.Or(map[string]string{"railpack": "railpack"}[a.BuildType], "dockerfile")
-		notes = append(notes, "Built again from "+a.Branch+", the environment's branch.")
+		// It starts on the image Dokploy last built, copied across, until
+		// its repository is connected here.
+		b.Image, b.Tag = a.AppName, "latest"
+		notes = append(notes, "Runs the image Dokploy last built, then builds again from "+a.Branch+", the environment's branch, once its repository is connected.")
 	case buildsHere(a):
 		b.Image, b.Tag, b.FromLastBuild = a.AppName, "latest", true
 		it.Grade = Note

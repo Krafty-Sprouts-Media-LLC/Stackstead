@@ -158,7 +158,7 @@ func TestCopyOrderDatabasesFilesImages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := jobs.copies(); !slices.Equal(got, []string{"postgres", "volume", "image"}) {
+	if got := jobs.copies(); !slices.Equal(got, []string{"postgres", "volume", "image", "image"}) {
 		t.Fatalf("copy order = %v", got)
 	}
 	for _, j := range jobs.jobs {
