@@ -1,6 +1,6 @@
 // The platform menu, from the redesign (redesign/v3/shell.js AREAS). Only
 // areas that are built are listed: an entry that leads nowhere is a broken
-// state, so Alerts and the rest join as their phases land.
+// state, so the rest join as their phases land.
 
 /** A workspace page path that the platform menu links to. */
 export type WsPath =
@@ -10,6 +10,7 @@ export type WsPath =
 	| '/w/$ws/deployments'
 	| '/w/$ws/servers'
 	| '/w/$ws/backups'
+	| '/w/$ws/alerts'
 
 /** An area of the platform menu. */
 export type Area = { id: string; to: WsPath; label: string; icon: string }
@@ -28,6 +29,10 @@ export const AREAS: { group?: string; items: Area[] }[] = [
 			{ id: 'projects', to: '/w/$ws/projects', label: 'Projects', icon: 'folders' },
 			{ id: 'deployments', to: '/w/$ws/deployments', label: 'Deployments', icon: 'rocket' },
 		],
+	},
+	{
+		group: 'Monitoring',
+		items: [{ id: 'alerts', to: '/w/$ws/alerts', label: 'Alerts', icon: 'bell' }],
 	},
 	{
 		group: 'Infrastructure',
@@ -51,6 +56,7 @@ export function pageLabel(path: string): string {
 			servers: 'Servers',
 			backups: 'Backups',
 			activity: 'Activity',
+			alerts: 'Alerts',
 			settings: 'Settings',
 		}[part] ?? 'Page not found'
 	)

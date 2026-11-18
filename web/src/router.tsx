@@ -24,6 +24,7 @@ import { isSignedOut, meQuery, safeRedirect, setupStatusQuery } from './auth/ses
 import { RANGES } from './components/kit'
 import { Button } from './components/ui/button'
 import { ActivityPage, WHO } from './routes/ActivityPage'
+import { AlertsPage } from './routes/alerts/AlertsPage'
 import { CodePage } from './routes/auth/CodePage'
 import { InvitePage } from './routes/auth/InvitePage'
 import { Loading } from './routes/auth/Loading'
@@ -485,6 +486,18 @@ const backupsSectionRoute = createRoute({
 	},
 })
 
+const alertsRoute = createRoute({
+	getParentRoute: () => wsRoute,
+	path: '/alerts',
+	component: () => <AlertsPage />,
+})
+
+const alertsHistoryRoute = createRoute({
+	getParentRoute: () => wsRoute,
+	path: '/alerts/history',
+	component: () => <AlertsPage ended />,
+})
+
 const restoreRoute = createRoute({
 	getParentRoute: () => wsRoute,
 	path: '/backups/restores/$id',
@@ -525,6 +538,8 @@ export const routeTree = rootRoute.addChildren([
 			backupsRoute,
 			backupsSectionRoute,
 			restoreRoute,
+			alertsRoute,
+			alertsHistoryRoute,
 		]),
 	]),
 ])

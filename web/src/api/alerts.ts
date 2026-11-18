@@ -1,0 +1,92 @@
+// The alerts API (Phase 5): open and ended alerts, the bell's count, snooze
+// and turning a rule off for one service or server.
+import { queryOptions } from '@tanstack/react-query'
+import { api } from './client'
+
+export type Severity = 'outage' | 'action' | 'advisory'
+
+export interface Alert {
+	id: string
+	kind: string
+	subjectKind: 'service' | 'server' | 'check' | 'checkin' | 'backup-storage' | 'installation'
+	subjectId: string
+	serviceId: string | null
+	name: string
+	severity: Severity
+	state: 'open' | 'resolved'
+	openedAt: string
+	resolvedAt: string | null
+	snoozedUntil: string | null
+	snoozedTillResolved: boolean
+	title: string
+	what: string
+	matters: string
+	todo: string
+	detail: string
+	/** A dashboard path ("/w/..."). */
+	link: string
+}
+
+export interface AlertCount {
+	open: number
+	outage: number
+}
+
+/** How often the bell asks again. */
+export const BELL_EVERY = 30_000
+
+const base = (ws: string) => `/api/v1/workspaces/${ws}/alerts`
+
+export const alertsQuery = (ws: string, state: 'open' | 'resolved' = 'open') =>
+	queryOptions({
+		queryKey: ['alerts', ws, state],
+		queryFn: () => api<{ alerts: Alert[] }>(`${base(ws)}?state=${state}`).then((r) => r.alerts),
+		refetchInterval: state === 'open' ? BELL_EVERY : false,
+	})
+
+export const alertCountQuery = (ws: string) =>
+	queryOptions({
+		queryKey: ['alerts', ws, 'count'],
+		queryFn: () => api<AlertCount>(`${base(ws)}/count`),
+		refetchInterval: BELL_EVERY,
+	})
+
+export type SnoozeFor = '1h' | '1d' | 'resolved'
+
+export const snoozeAlert = (ws: string, id: string, until: SnoozeFor) =>
+	api(`${base(ws)}/${id}/snooze`, { method: 'POST', body: { until } })
+
+export const muteRule = (ws: string, kind: string, subjectId: string) =>
+	api(`${base(ws)}/mute`, { method: 'POST', body: { kind, subjectId } })
+
+/** The words for each severity, as the alerts page groups them. */
+export const SEVERITY: Record<Severity, { label: string; note: string; tone: 'err' | 'warn' | 'idle' }> = {
+	outage: { label: 'Outage', note: 'visitors are affected now', tone: 'err' },
+	action: { label: 'Action needed', note: 'it will become a problem', tone: 'warn' },
+	advisory: { label: 'Advisory', note: 'worth knowing', tone: 'idle' },
+}
+
+/** The rule that raised each kind of alert, in plain words. */
+export const RULES: Record<string, string> = {
+	'site-down':
+		'Site down. An address fails two checks in a row, 30 seconds apart. It ends at the first good check.',
+	errors:
+		'Errors. Over 5% of an app’s requests fail with a server error for 5 minutes, with at least 20 requests. It ends under 2%.',
+	slow: 'Slow responses. Half of an app’s requests take over 3 seconds for 10 minutes. It ends under 1.5 seconds.',
+	crashing: 'Crashing. Copies of an app stop 3 times in 15 minutes. It ends after 15 minutes without one.',
+	stopped:
+		'Stopped. An app that should run has no running copy for 3 minutes, outside a deploy. It ends when it runs.',
+	'server-silent': 'Not reporting. A server sends nothing for 5 minutes. It ends when it reports again.',
+	'disk-filling': 'Disk filling. A disk is over 85% full. It ends under 80%.',
+	'disk-full': 'Disk nearly full. A disk is over 95% full. It ends under 90%.',
+	'deploy-failed': 'Deploy failed. A deploy does not finish. It ends when the next one succeeds.',
+	'run-failed':
+		'Scheduled run failed. A scheduled run ends with an error. It ends when the next run succeeds.',
+	'run-missed': 'Scheduled run missed. A scheduled run has not happened 10 minutes after it was due.',
+	'checkin-missed':
+		'Check-in missed or failed. A job did not check in within its rhythm and grace, or reported a failure.',
+	'cert-expiring': 'Certificate ending. An address’s certificate ends in under 14 days.',
+	'backup-failing': 'Backup failing. A backup of an app fails. It ends when one succeeds.',
+	'backup-late': 'Backups late. Nothing was backed up in time. It ends when a backup succeeds.',
+	'storage-full': 'Storage nearly full. A backup storage holds 95% of its limit. It ends under 90%.',
+}

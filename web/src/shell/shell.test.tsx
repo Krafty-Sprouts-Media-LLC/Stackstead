@@ -82,10 +82,10 @@ describe('the platform menu', () => {
 		api('owner')
 		renderAt('/w/w1')
 		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
-		for (const label of ['Home', 'Activity', 'Projects', 'Deployments', 'Servers', 'Backups']) {
+		for (const label of ['Home', 'Activity', 'Projects', 'Deployments', 'Alerts', 'Servers', 'Backups']) {
 			expect(within(nav).getByRole('link', { name: new RegExp(`^${label}`) })).toBeInTheDocument()
 		}
-		for (const label of ['Databases', 'Alerts', 'Templates']) {
+		for (const label of ['Databases', 'Templates']) {
 			expect(within(nav).queryByRole('link', { name: new RegExp(`^${label}`) })).not.toBeInTheDocument()
 		}
 		expect(screen.getByRole('button', { name: /Find anything/ })).toBeInTheDocument()

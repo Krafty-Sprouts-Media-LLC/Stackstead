@@ -1,8 +1,9 @@
-// What Home's "Needs attention" lists, worked out from data Phases 1 to 3
-// have: a server that is not reporting or nearly full, a service whose latest
-// deployment failed, changes waiting to deploy, and (Phase 4) backups that
-// fail, are late or are in one place only. Alerts (Phase 5) and approvals
-// (Phase 7) join it later.
+// What Home's "Needs attention" lists: open alerts first (Phase 5), then
+// what Phases 1 to 4 work out from their data that no alert covers yet: a
+// server that is not reporting or nearly full, a service whose latest
+// deployment failed, changes waiting to deploy, and backups in one place
+// only. Approvals (Phase 7) join it later.
+import { type Alert, SEVERITY } from '@/api/alerts'
 import type { WorkspaceDeployment } from '@/api/apps'
 import type { ServiceCoverage } from '@/api/backups'
 import type { Server } from '@/api/types'
@@ -32,20 +33,47 @@ export interface Waiting {
 /** A disk at or above this share is nearly full. */
 export const DISK_FULL_PCT = 85
 
+const ALERT_ICON: Record<Alert['subjectKind'], string> = {
+	service: 'box',
+	server: 'server',
+	check: 'globe',
+	checkin: 'clock',
+	'backup-storage': 'shield-check',
+	installation: 'shield-check',
+}
+
 /**
- * What needs attention, most urgent first: servers not reporting, disks nearly
- * full, failed latest deployments (newest first), backups in trouble, then
- * changes waiting. deployments must be newest first, as the API lists them.
+ * What needs attention, most urgent first: open alerts (outages first), then
+ * servers not reporting, disks nearly full, failed latest deployments (newest
+ * first), backups in one place only, then changes waiting, each left out when
+ * an open alert already says it. deployments must be newest first, as the API
+ * lists them.
  */
 export function attention(
 	servers: Server[],
 	deployments: WorkspaceDeployment[],
 	waiting: Waiting[],
 	coverage: ServiceCoverage[] = [],
+	alerts: Alert[] = [],
 ): AttentionItem[] {
 	const out: AttentionItem[] = []
+	const rank = { outage: 0, action: 1, advisory: 2 }
+	const told = new Set<string>()
+	for (const a of [...alerts].sort((x, y) => rank[x.severity] - rank[y.severity])) {
+		told.add(`${a.kind}:${a.subjectId}`)
+		out.push({
+			key: `alert-${a.id}`,
+			tone: SEVERITY[a.severity].tone,
+			icon: ALERT_ICON[a.subjectKind] ?? 'triangle-alert',
+			title: a.title,
+			body: a.what,
+			href: a.link.replace(/^\/w\/[^/]+/, '') || '/',
+			action: 'Open it',
+		})
+	}
+	const alerted = (kind: string, id: string) => told.has(`${kind}:${id}`)
 	for (const s of servers)
-		if (s.status === 'offline')
+		if (s.status === 'offline' && !alerted('server-silent', s.id))
 			out.push({
 				key: `silent-${s.id}`,
 				tone: 'err',
@@ -58,6 +86,7 @@ export function attention(
 	for (const s of servers) {
 		const used = s.latest?.diskUsedBytes
 		if (s.status === 'offline' || !used || !s.diskTotalBytes) continue
+		if (alerted('disk-filling', s.id) || alerted('disk-full', s.id)) continue
 		const pct = Math.round((used / s.diskTotalBytes) * 100)
 		if (pct >= DISK_FULL_PCT)
 			out.push({
@@ -74,7 +103,7 @@ export function attention(
 	for (const d of deployments) {
 		const fresh = d.serviceIds.filter((id) => !seen.has(id))
 		for (const id of d.serviceIds) seen.add(id)
-		if (fresh.length === 0 || d.status !== 'failed') continue
+		if (fresh.length === 0 || d.status !== 'failed' || alerted('deploy-failed', fresh[0])) continue
 		const name = d.serviceNames[d.serviceIds.indexOf(fresh[0])] ?? d.serviceNames[0]
 		out.push({
 			key: `failed-${d.id}`,
@@ -105,6 +134,7 @@ export function attention(
 	for (const c of coverage) {
 		const b = BACKUP[c.state]
 		if (!b || c.kind === 'platform') continue
+		if (alerted('backup-failing', c.serviceId) || alerted('backup-late', c.serviceId)) continue
 		out.push({
 			key: `backup-${c.serviceId}`,
 			tone: b[0],

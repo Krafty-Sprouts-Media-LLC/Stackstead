@@ -24,6 +24,7 @@ import { Icon } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 import { defaultWorkspace, type MyWorkspace, useWorkspace } from '@/workspace'
 import { AccountMenu } from './account-menu'
+import { Bell } from './Bell'
 import { AREAS, type Area, pageLabel } from './nav'
 import { NewMenu } from './new-menu'
 import { SearchDialog, shortcutLabel } from './search/SearchDialog'
@@ -261,7 +262,10 @@ function TopBar({
 					{`${running.length} deploying`}
 				</HrefLink>
 			)}
-			<AccountMenu />
+			<div className="ml-auto flex items-center gap-2">
+				{current && <Bell ws={current.id} />}
+				<AccountMenu />
+			</div>
 		</header>
 	)
 }
