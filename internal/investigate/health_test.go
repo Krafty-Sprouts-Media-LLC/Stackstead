@@ -1,0 +1,89 @@
+// Tests for the investigation tools about health: a service's metrics with
+// peaks against its limits, a server showing only the services the caller
+// may see (and not found when it runs none of them), a public address's
+// incidents, and a service's backup coverage.
+package investigate_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+)
+
+func TestMetricsPeaksAndLimits(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	for i, mem := range []int64{100 << 20, 450 << 20, 200 << 20} {
+		_, _ = w.pool.Exec(ctx, `insert into container_samples (service_id, server_id, at, cpu_pct, mem_bytes, mem_limit_bytes) values ($1, $2, $3, $4, $5, $6)`,
+			w.web, w.server, w.now.Add(-time.Duration(30-i*10)*time.Minute), float32(10*(i+1)), mem, int64(512<<20))
+	}
+	out, err := w.ask(w.dev, all, "service_metrics", map[string]any{"service": w.web.String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mem := out["memory"].(map[string]any)
+	if mem["peak"].(float64) != float64(450<<20) || mem["limit"].(float64) != float64(512<<20) || mem["end"].(float64) != float64(200<<20) {
+		t.Fatalf("memory = %v", mem)
+	}
+}
+
+func TestServerShowsOnlyVisibleServices(t *testing.T) {
+	w := newWorld(t)
+	out, err := w.ask(w.dev, all, "server_status", map[string]any{"server": "main-01"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(out["services"]); len(got) != 1 || got[0] != "a-web" {
+		t.Fatalf("a developer on A sees %v on the shared server", got)
+	}
+}
+
+func TestServerWithNoVisibleProjectNotFound(t *testing.T) {
+	w := newWorld(t)
+	other := uuid.Must(uuid.NewV7())
+	_, _ = w.pool.Exec(context.Background(), `insert into servers (id, workspace_id, name) values ($1, $2, 'lonely-01')`, other, w.ws)
+	if _, err := w.ask(w.dev, all, "server_status", map[string]any{"server": "lonely-01"}); !errors.Is(err, projects.ErrNotFound) {
+		t.Fatalf("a server running none of the key's projects = %v", err)
+	}
+	if _, err := w.ask(owner, &actions.Scope{Projects: []uuid.UUID{w.projA}}, "server_status", map[string]any{"server": "lonely-01"}); !errors.Is(err, projects.ErrNotFound) {
+		t.Fatalf("an owner's key for A on a server without A = %v", err)
+	}
+}
+
+func TestUptimeIncidents(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	check := uuid.New()
+	_, _ = w.pool.Exec(ctx, `insert into uptime_checks (id, workspace_id, service_id, address) values ($1, $2, $3, 'shop.example')`, check, w.ws, w.web)
+	_, _ = w.pool.Exec(ctx, `insert into uptime_results (check_id, at, up, status, ms) values ($1, $2, false, 502, 120)`, check, w.now.Add(-10*time.Minute))
+	_, _ = w.pool.Exec(ctx, `insert into uptime_incidents (id, check_id, started_at, ended_at, cause) values ($1, $2, $3, $4, 'it answered 502')`,
+		uuid.New(), check, w.now.Add(-12*time.Minute), w.now.Add(-5*time.Minute))
+	out, err := w.ask(w.dev, all, "uptime", map[string]any{"address": "shop.example"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inc := out["incidents"].([]any)
+	if len(inc) != 1 || inc[0].(map[string]any)["cause"] != "it answered 502" {
+		t.Fatalf("uptime = %v", out)
+	}
+}
+
+func TestBackupStatusCoverage(t *testing.T) {
+	w := newWorld(t)
+	out, err := w.ask(w.dev, all, "backup_status", map[string]any{"service": w.web.String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out["state"] == nil || out["name"] != "a-web" {
+		t.Fatalf("backup status = %v", out)
+	}
+	if _, err := w.ask(w.dev, all, "backup_status", map[string]any{"service": w.other.String()}); !errors.Is(err, projects.ErrNotFound) {
+		t.Fatalf("another project's backups = %v", err)
+	}
+}
