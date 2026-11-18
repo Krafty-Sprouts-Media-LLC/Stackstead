@@ -241,23 +241,32 @@ func registerLogs(reg *actions.Registry, d Deps) {
 			if err != nil {
 				return nil, err
 			}
-			ids := dep.ServiceIDs
-			if dep.ServiceID != nil {
+			ids := slices.Clone(dep.ServiceIDs)
+			if dep.ServiceID != nil && !slices.Contains(ids, *dep.ServiceID) {
 				ids = append(ids, *dep.ServiceID)
 			}
-			var cleanFor *target
-			for _, t := range list {
-				if slices.Contains(ids, t.ID) {
-					cleanFor = &t
-					break
-				}
-			}
-			if cleanFor == nil {
+			// A deploy's output can hold any of its services' output: it is
+			// shown only to someone who may see every one of them, and cleaned
+			// of every one's secrets.
+			if len(ids) == 0 {
 				return nil, projects.ErrNotFound
 			}
-			clean, err := variables.CleanerFor(ctx, tx, d.Box, c.WorkspaceID, cleanFor.ID)
-			if err != nil {
-				return nil, err
+			var cleaners []func(string) string
+			for _, id := range ids {
+				if !slices.ContainsFunc(list, func(t target) bool { return t.ID == id }) {
+					return nil, projects.ErrNotFound
+				}
+				cl, err := variables.CleanerFor(ctx, tx, d.Box, c.WorkspaceID, id)
+				if err != nil {
+					return nil, err
+				}
+				cleaners = append(cleaners, cl)
+			}
+			clean := func(text string) string {
+				for _, cl := range cleaners {
+					text = cl(text)
+				}
+				return text
 			}
 			steps, err := deploys.StepsOf(ctx, tx, dep.ID)
 			if err != nil {

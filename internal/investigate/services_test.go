@@ -31,6 +31,7 @@ type world struct {
 	pool         *pgxpool.Pool
 	box          *secrets.Box
 	reg          *actions.Registry
+	acts         *actions.Registry // for setting things up, when reg is swapped
 	ws, server   uuid.UUID
 	projA, projB uuid.UUID
 	web, other   uuid.UUID // web in project A, other in project B
@@ -43,7 +44,11 @@ var owner = actions.Actor{Kind: actions.ActorPerson, Label: "o@example.com", Rol
 func (w *world) must(t *testing.T, name string, in any) map[string]any {
 	t.Helper()
 	raw, _ := json.Marshal(in)
-	out, err := w.reg.Execute(context.Background(), name, actions.Call{Actor: owner, WorkspaceID: w.ws, Input: raw})
+	reg := w.reg
+	if w.acts != nil {
+		reg = w.acts
+	}
+	out, err := reg.Execute(context.Background(), name, actions.Call{Actor: owner, WorkspaceID: w.ws, Input: raw})
 	if err != nil {
 		t.Fatalf("%s: %v", name, err)
 	}

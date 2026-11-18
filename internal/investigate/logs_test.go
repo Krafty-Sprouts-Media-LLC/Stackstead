@@ -20,6 +20,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/investigate"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -52,7 +53,7 @@ func logsWorld(t *testing.T, lines []proto.LogLine) (*world, *fakeLogs) {
 	box, _ := secrets.LoadOrCreateKey(filepath.Join(t.TempDir(), "k2"))
 	_ = box
 	investigate.Register(reg, investigate.Deps{Pool: w.pool, Box: w.box, Jobs: f, Now: func() time.Time { return w.now }})
-	w.reg = reg
+	w.acts, w.reg = w.reg, reg
 	return w, f
 }
 
@@ -164,5 +165,33 @@ func TestLogToolsNeedLogs(t *testing.T) {
 		if _, err := w.ask(w.viewer, all, tool, map[string]any{"service": "a-web"}); !errors.Is(err, actions.ErrForbidden) {
 			t.Errorf("%s by a viewer = %v", tool, err)
 		}
+	}
+}
+
+// A deploy of several services is shown only to someone who may see every
+// one of them, and is cleaned of every one's secrets.
+func TestGroupDeploymentNeedsEveryService(t *testing.T) {
+	w, _ := logsWorld(t, nil)
+	ctx := context.Background()
+	var envB uuid.UUID
+	_ = w.pool.QueryRow(ctx, `select environment_id from services where id = $1`, w.other).Scan(&envB)
+	w.must(t, "variable.set", map[string]any{"environmentId": envB, "serviceId": w.other, "name": "B_TOKEN", "value": "b-secret-token-77", "secret": true})
+	dep, err := deploys.Create(ctx, w.pool, deploys.Deployment{WorkspaceID: w.ws, EnvironmentID: envB, ServiceIDs: []uuid.UUID{w.web, w.other},
+		Trigger: deploys.TriggerDashboard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = deploys.SetStatus(ctx, w.pool, w.ws, dep, deploys.StatusFailed, "build", "failed")
+	_, _ = w.pool.Exec(ctx, `insert into deployment_steps (deployment_id, key, state, log) values ($1, 'build', 'failed', $2)`, dep,
+		"a: "+secret+" b: b-secret-token-77\n")
+	if _, err := w.ask(w.dev, all, "deployment_detail", map[string]any{"deployment": dep.String()}); !errors.Is(err, projects.ErrNotFound) {
+		t.Fatalf("a developer who sees only one of its services = %v", err)
+	}
+	out, err := w.ask(owner, all, "deployment_detail", map[string]any{"deployment": dep.String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := json.Marshal(out); strings.Contains(string(raw), secret) || strings.Contains(string(raw), "b-secret-token-77") {
+		t.Fatalf("not cleaned of every service's secrets: %.300s", raw)
 	}
 }
