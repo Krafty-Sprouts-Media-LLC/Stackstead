@@ -46,6 +46,10 @@ type LogStore struct {
 	Root     string
 	Now      func() time.Time
 	DailyCap int64 // 0 means DefaultDailyCap
+	// SearchTimeout bounds one search (DefaultSearchTimeout when zero).
+	SearchTimeout time.Duration
+
+	onLine func() // tests: called for each line a search reads
 
 	mu     sync.Mutex
 	days   map[string]*logDay               // service -> the day being written

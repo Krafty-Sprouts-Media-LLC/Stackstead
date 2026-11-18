@@ -1,0 +1,180 @@
+// Tests for searching kept output: literal text only, a time range always,
+// pages of at most 500 lines newest first, a time limit, and the lines
+// around one line.
+package agent
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+var searchDay = time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)
+
+// filled returns a store holding texts for service "svc", one a second from searchDay.
+func filled(t *testing.T, texts ...string) *LogStore {
+	t.Helper()
+	s := &LogStore{Root: t.TempDir()}
+	for i, x := range texts {
+		if err := s.Write("svc", line(searchDay.Add(time.Duration(i)*time.Second), x)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func query(text string) proto.LogQuery {
+	return proto.LogQuery{ServiceID: "svc", From: searchDay.Add(-time.Hour), To: searchDay.Add(time.Hour), Text: text}
+}
+
+func texts(p proto.LogPage) []string {
+	var out []string
+	for _, l := range p.Lines {
+		out = append(out, l.Text)
+	}
+	return out
+}
+
+func TestSearchTextIsLiteral(t *testing.T) {
+	s := filled(t, "plain line", "a .* b", "ran $(x) here", "'; rm -rf /", "another plain")
+	for _, q := range []string{".*", "$(x)", "'; rm -rf /"} {
+		p, err := s.Search(context.Background(), query(q))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := texts(p); len(got) != 1 || !strings.Contains(got[0], q) {
+			t.Fatalf("search %q = %v, want only the line holding that exact text", q, got)
+		}
+	}
+}
+
+func TestSearchNeedsRange(t *testing.T) {
+	s := filled(t, "x")
+	if _, err := s.Search(context.Background(), proto.LogQuery{ServiceID: "svc", Text: "x"}); err == nil {
+		t.Fatal("search without a time range was accepted")
+	}
+	q := query("x")
+	q.From, q.To = q.To, q.From
+	if _, err := s.Search(context.Background(), q); err == nil {
+		t.Fatal("search with the range backwards was accepted")
+	}
+}
+
+func TestSearchPagesAt500(t *testing.T) {
+	var lines []string
+	for i := range 1200 {
+		lines = append(lines, fmt.Sprintf("line %04d", i))
+	}
+	s := filled(t, lines...)
+	q := query("line")
+	q.Limit = 10000
+	p, err := s.Search(context.Background(), q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Lines) != 500 || p.Lines[0].Text != "line 1199" || p.Next == "" {
+		t.Fatalf("first page = %d lines starting %q, next %q; want 500 newest first", len(p.Lines), p.Lines[0].Text, p.Next)
+	}
+	q.Cursor = p.Next
+	p2, _ := s.Search(context.Background(), q)
+	if len(p2.Lines) != 500 || p2.Lines[0].Text != "line 0699" {
+		t.Fatalf("second page = %d lines starting %q", len(p2.Lines), p2.Lines[0].Text)
+	}
+	q.Cursor = p2.Next
+	p3, _ := s.Search(context.Background(), q)
+	if len(p3.Lines) != 200 || p3.Lines[199].Text != "line 0000" || p3.Next != "" {
+		t.Fatalf("last page = %d lines, next %q", len(p3.Lines), p3.Next)
+	}
+}
+
+func TestSearchFiltersLevelAndRange(t *testing.T) {
+	s := filled(t, "ERROR one", "fine", "ERROR two", "WARN three")
+	q := query("")
+	q.Level = "error"
+	p, _ := s.Search(context.Background(), q)
+	if got := texts(p); strings.Join(got, ",") != "ERROR two,ERROR one" || p.Lines[0].Level != "error" {
+		t.Fatalf("errors = %v", got)
+	}
+	q = query("")
+	q.From, q.To = searchDay.Add(time.Second), searchDay.Add(3*time.Second)
+	if got := texts(mustPage(s.Search(context.Background(), q))); strings.Join(got, ",") != "ERROR two,fine" {
+		t.Fatalf("range = %v", got)
+	}
+}
+
+func mustPage(p proto.LogPage, err error) proto.LogPage {
+	if err != nil {
+		panic(err)
+	}
+	return p
+}
+
+func TestSearchStopsAfter10Seconds(t *testing.T) {
+	s := &LogStore{Root: t.TempDir()}
+	for d := range 3 {
+		_ = s.Write("svc", line(searchDay.AddDate(0, 0, -d), fmt.Sprintf("day %d", d)))
+	}
+	_ = s.Flush()
+	s.SearchTimeout = 50 * time.Millisecond
+	read := 0
+	s.onLine = func() {
+		read++
+		if read > 1 {
+			time.Sleep(100 * time.Millisecond) // the second day reads slowly
+		}
+	}
+	q := query("day")
+	q.From = searchDay.AddDate(0, 0, -5)
+	p, err := s.Search(context.Background(), q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.Partial || !p.ReadUntil.Equal(searchDay.Truncate(24*time.Hour)) || strings.Join(texts(p), ",") != "day 0" {
+		t.Fatalf("page = %+v, want partial with the newest day searched", p)
+	}
+}
+
+func TestAround50EachSide(t *testing.T) {
+	var lines []string
+	for i := range 200 {
+		lines = append(lines, fmt.Sprintf("line %03d", i))
+	}
+	s := filled(t, lines...)
+	q := query("line 100")
+	p, _ := s.Search(context.Background(), q)
+	if len(p.Lines) != 1 || p.Lines[0].Cursor == "" {
+		t.Fatalf("search = %+v", p)
+	}
+	a, err := s.Around(context.Background(), "svc", p.Lines[0].Cursor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(a.Lines) != 101 || a.Lines[0].Text != "line 050" || a.Lines[50].Text != "line 100" || a.Lines[100].Text != "line 150" {
+		t.Fatalf("around = %d lines from %q", len(a.Lines), a.Lines[0].Text)
+	}
+}
+
+func TestLogSearchJob(t *testing.T) {
+	s := filled(t, "one", "two")
+	r := &Reconciler{Logs: s, Now: time.Now, Logf: func(string, ...any) {}}
+	q := query("two")
+	res := r.RunJob(context.Background(), proto.Job{ID: "j", Kind: proto.JobLogSearch, Logs: &q})
+	if !res.OK || res.Logs == nil || len(res.Logs.Lines) != 1 || res.Logs.Lines[0].Text != "two" {
+		t.Fatalf("search job = %+v", res)
+	}
+	around := proto.LogQuery{ServiceID: "svc", Around: res.Logs.Lines[0].Cursor}
+	res = r.RunJob(context.Background(), proto.Job{ID: "k", Kind: proto.JobLogAround, Logs: &around})
+	if !res.OK || len(res.Logs.Lines) != 2 {
+		t.Fatalf("around job = %+v", res)
+	}
+	if res := (&Reconciler{}).RunJob(context.Background(), proto.Job{ID: "l", Kind: proto.JobLogSearch, Logs: &q}); res.OK {
+		t.Fatal("a helper keeping no output answered a search")
+	}
+}

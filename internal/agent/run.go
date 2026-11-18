@@ -186,6 +186,7 @@ func Run(ctx context.Context, o RunOptions) error {
 	if rec != nil {
 		sites = rec.SiteReader()
 		logs = &LogStore{Root: cmp.Or(rec.LogRoot, LogRoot)}
+		rec.Logs = logs
 		go rec.KeepLogs(ctx, logs, HealEvery)
 		go keepFlushing(ctx, logs, o.Logf)
 	}

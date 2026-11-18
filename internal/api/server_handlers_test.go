@@ -63,6 +63,13 @@ func newHealthyEnv(t *testing.T) *env {
 
 func newServerEnvWith(t *testing.T, healthy *healthyServer) *env {
 	t.Helper()
+	return newServerEnvChange(t, healthy, nil)
+}
+
+// newServerEnvChange is newServerEnvWith with change applied to the
+// dependencies before the router is made.
+func newServerEnvChange(t *testing.T, healthy *healthyServer, change func(*api.Deps)) *env {
+	t.Helper()
 	e := newEnv(t)
 	e.srv.Close()
 	box, _ := secrets.LoadOrCreateKey(filepath.Join(t.TempDir(), "m"))
@@ -98,6 +105,9 @@ func newServerEnvWith(t *testing.T, healthy *healthyServer) *env {
 	}
 	eng.RegisterActions(e.deps.Actions)
 	e.deps.Engine = eng
+	if change != nil {
+		change(&e.deps)
+	}
 	e.srv = httptest.NewServer(api.NewRouter(e.deps))
 	t.Cleanup(e.srv.Close)
 	return e

@@ -31,6 +31,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tokens"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -67,6 +68,9 @@ type Deps struct {
 	Tunnels *fleet.Tunnels
 	// Logs relays live service output; it enables the output streams.
 	Logs *fleet.Logs
+	// LogJobs runs log search jobs on helpers (the deploy engine); it
+	// enables searching kept output.
+	LogJobs LogJobs
 	// HelperUpdates is the helper rollout; it enables the helper-update endpoints.
 	HelperUpdates *fleet.Rollout
 	// Certs obtains certificates through DNS with the Cloudflare connector (optional).
@@ -91,6 +95,11 @@ type Deps struct {
 	Secure bool
 	Now    func() time.Time
 	Logf   func(string, ...any)
+}
+
+// LogJobs sends a job to a server's helper and waits for its result.
+type LogJobs interface {
+	RunJob(ctx context.Context, server uuid.UUID, j proto.Job, logs func(proto.JobLog)) (proto.JobResult, error)
 }
 
 // AccountLoginLimit is how many sign-in attempts one account gets per 15 minutes

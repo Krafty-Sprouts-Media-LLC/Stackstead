@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+
+	"github.com/google/uuid"
 )
 
 // How long each kind of row is kept.
@@ -17,6 +19,8 @@ const (
 	RawRetention    = 2 * time.Hour
 	MinuteRetention = 7 * 24 * time.Hour
 	HourRetention   = 30 * 24 * time.Hour
+	// LogCountRetention matches how long helpers keep the output itself.
+	LogCountRetention = 14 * 24 * time.Hour
 )
 
 // Kinds of subject a roll-up row describes.
@@ -196,6 +200,7 @@ func Prune(ctx context.Context, q db.Querier, now time.Time) (int64, error) {
 		{`delete from metric_rollups where step = 60 and at < $1`, MinuteRetention},
 		{`delete from metric_rollups where step = 3600 and at < $1`, HourRetention},
 		{`delete from service_deaths where at < $1`, HourRetention},
+		{`delete from log_counts where minute < $1`, LogCountRetention},
 	} {
 		tag, err := q.Exec(ctx, s.sql, now.Add(-s.age))
 		if err != nil {
@@ -204,4 +209,38 @@ func Prune(ctx context.Context, q db.Querier, now time.Time) (int64, error) {
 		total += tag.RowsAffected()
 	}
 	return total, nil
+}
+
+// LogCounts is a service's error and warning lines per bucket of r, oldest
+// first: r.Points buckets ending with the one that contains now.
+type LogCounts struct {
+	Times  []time.Time
+	Errors []int
+	Warns  []int
+}
+
+// CountLogs sums a service's per-minute log counts into r's buckets.
+func CountLogs(ctx context.Context, q db.Querier, service uuid.UUID, r Range, now time.Time) (LogCounts, error) {
+	last := now.UTC().Truncate(r.Step)
+	first := last.Add(-time.Duration(r.Points-1) * r.Step)
+	rows, err := q.Query(ctx, `
+		with b as (select generate_series($2::timestamptz, $3::timestamptz, $4::bigint * interval '1 second') as t)
+		select b.t, coalesce(sum(c.errors), 0)::int, coalesce(sum(c.warns), 0)::int
+		from b left join log_counts c
+		  on c.service_id = $1 and c.minute >= b.t and c.minute < b.t + $4::bigint * interval '1 second'
+		group by b.t order by b.t`, service, first, last, int64(r.Step/time.Second))
+	if err != nil {
+		return LogCounts{}, err
+	}
+	defer rows.Close()
+	var out LogCounts
+	for rows.Next() {
+		var t time.Time
+		var e, w int
+		if err := rows.Scan(&t, &e, &w); err != nil {
+			return LogCounts{}, err
+		}
+		out.Times, out.Errors, out.Warns = append(out.Times, t), append(out.Errors, e), append(out.Warns, w)
+	}
+	return out, rows.Err()
 }

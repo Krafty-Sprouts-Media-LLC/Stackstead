@@ -275,6 +275,12 @@ const (
 	JobStop    JobKind = "stop"
 )
 
+// Searching a service's kept output on the server that ran it.
+const (
+	JobLogSearch JobKind = "logSearch"
+	JobLogAround JobKind = "logAround"
+)
+
 // Job is one deploy step for one service. Brain -> helper.
 type Job struct {
 	ID      string         `json:"id"`
@@ -301,6 +307,8 @@ type Job struct {
 	Target string `json:"target,omitempty"`
 	// Backup is what a backup job (proto/backup.go) needs.
 	Backup *BackupJob `json:"backup,omitempty"`
+	// Logs is what a log search or around job looks for.
+	Logs *LogQuery `json:"logs,omitempty"`
 }
 
 // JobResult is a step's outcome. Helper -> brain.
@@ -325,6 +333,8 @@ type JobResult struct {
 	SizeBytes int64     `json:"sizeBytes,omitempty"`
 	// Backup is what a backup job reports.
 	Backup *BackupResult `json:"backup,omitempty"`
+	// Logs is what a log search or around job found.
+	Logs *LogPage `json:"logs,omitempty"`
 }
 
 // JobRun is one finished run of a scheduled job. Helper -> brain.
@@ -371,6 +381,33 @@ type LogLine struct {
 	Stream    string    `json:"stream"` // stdout or stderr
 	Text      string    `json:"text"`
 	Container string    `json:"container"`
+	// Level is a guess from the words in the line: error, warn or empty.
+	Level string `json:"level,omitempty"`
+	// Cursor finds a kept line again (search results only).
+	Cursor string `json:"cursor,omitempty"`
+}
+
+// LogQuery asks a helper for a service's kept output. Brain -> helper.
+type LogQuery struct {
+	ServiceID string    `json:"serviceId"`
+	From      time.Time `json:"from"`
+	To        time.Time `json:"to"`
+	Text      string    `json:"text,omitempty"`   // matched as plain text, whatever its case
+	Level     string    `json:"level,omitempty"`  // error or warn
+	Cursor    string    `json:"cursor,omitempty"` // continue below this line
+	Limit     int       `json:"limit,omitempty"`  // at most 500
+	Around    string    `json:"around,omitempty"` // a line's cursor, for JobLogAround
+}
+
+// LogPage is one page of kept output, newest first (oldest first around a
+// line). Helper -> brain.
+type LogPage struct {
+	Lines []LogLine `json:"lines"`
+	Next  string    `json:"next,omitempty"` // the cursor for the next, older page
+	// Partial says the search stopped at its time limit; everything after
+	// ReadUntil was searched.
+	Partial   bool      `json:"partial,omitempty"`
+	ReadUntil time.Time `json:"readUntil,omitempty"`
 }
 
 // TunnelOpen asks the helper to connect a stream to a database's port. Brain -> helper.

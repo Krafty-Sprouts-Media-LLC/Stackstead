@@ -76,6 +76,8 @@ type Reconciler struct {
 	SnapshotRoot string
 	// LogRoot is where services' output is kept (LogRoot when empty).
 	LogRoot string
+	// Logs is the kept output, which log search jobs read; Run sets it.
+	Logs *LogStore
 	// Restic runs backup jobs (backup.go); nil when Docker is not available.
 	Restic *Restic
 	// DiskFree is the free space where Docker keeps volumes; nil measures

@@ -73,3 +73,19 @@ func InsertSites(ctx context.Context, q db.Querier, serverID uuid.UUID, at time.
 	}
 	return nil
 }
+
+// InsertLogCounts adds each service's error and warning lines per minute.
+func InsertLogCounts(ctx context.Context, q db.Querier, cs []proto.LogCount) error {
+	for _, c := range cs {
+		svc, err := uuid.Parse(c.ServiceID)
+		if err != nil {
+			continue
+		}
+		if _, err := q.Exec(ctx, `insert into log_counts (service_id, minute, errors, warns) values ($1, $2, $3, $4)
+			on conflict (service_id, minute) do update set errors = log_counts.errors + excluded.errors, warns = log_counts.warns + excluded.warns`,
+			svc, c.Minute.UTC().Truncate(time.Minute), c.Errors, c.Warns); err != nil {
+			return err
+		}
+	}
+	return nil
+}

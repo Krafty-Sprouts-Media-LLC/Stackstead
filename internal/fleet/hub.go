@@ -339,6 +339,7 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn) {
 			_ = metrics.InsertContainers(ctx, h.d.Pool, id, m.At, m.Containers)
 			_ = metrics.InsertDeaths(ctx, h.d.Pool, id, m.Deaths)
 			_ = metrics.InsertSites(ctx, h.d.Pool, id, m.At, m.Sites)
+			_ = metrics.InsertLogCounts(ctx, h.d.Pool, m.LogCounts)
 		default:
 			if h.d.OnMessage != nil {
 				h.d.OnMessage(ctx, id, env)

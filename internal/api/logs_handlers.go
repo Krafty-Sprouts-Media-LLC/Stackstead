@@ -21,6 +21,11 @@ func (s *server) mountLogs(h func(string, http.HandlerFunc)) {
 	ws := func(fn http.HandlerFunc) http.HandlerFunc { return s.requireAuth(s.requireWorkspace(fn)) }
 	h("GET /api/v1/workspaces/{ws}/services/{id}/logs/stream", ws(s.serviceLogs))
 	h("GET /api/v1/workspaces/{ws}/deployments/{id}/events", ws(s.deploymentEvents))
+	h("GET /api/v1/workspaces/{ws}/services/{id}/logs/counts", ws(s.logCounts))
+	if s.LogJobs != nil {
+		h("GET /api/v1/workspaces/{ws}/services/{id}/logs", ws(s.searchLogs))
+		h("GET /api/v1/workspaces/{ws}/services/{id}/logs/around", ws(s.logsAround))
+	}
 }
 
 var errViewerLogs = &Error{Status: 403, Code: "forbidden", Message: "Viewers cannot read an app's output. Ask an admin to make you a developer."}

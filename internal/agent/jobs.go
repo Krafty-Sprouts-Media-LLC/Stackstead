@@ -71,6 +71,21 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 		if left := r.stopCopies(ctx, s, j.Old); len(left) > 0 {
 			return fail("These copies did not stop: %s. The server keeps trying.", strings.Join(left, ", "))
 		}
+	case proto.JobLogSearch, proto.JobLogAround:
+		if r.Logs == nil || j.Logs == nil {
+			return fail("This server keeps no app output yet.")
+		}
+		var page proto.LogPage
+		var err error
+		if j.Kind == proto.JobLogSearch {
+			page, err = r.Logs.Search(ctx, *j.Logs)
+		} else {
+			page, err = r.Logs.Around(ctx, j.Logs.ServiceID, j.Logs.Around)
+		}
+		if err != nil {
+			return fail("%v", err)
+		}
+		res.Logs = &page
 	case proto.JobBuild:
 		return r.build(ctx, j, nil)
 	case proto.JobClearCache:
