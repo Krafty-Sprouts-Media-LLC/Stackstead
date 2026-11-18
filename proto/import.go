@@ -25,11 +25,23 @@ type ImportJob struct {
 }
 
 // ImportItem is one thing a job reads or copies: a Docker volume, a folder
-// (bind), or a Dokploy service by its appName.
+// (bind), a Dokploy service by its appName, a database, or an image.
 type ImportItem struct {
 	ID   string `json:"id"`
-	Kind string `json:"kind"` // volume, bind, service
-	Name string `json:"name"` // volume name, folder path, or appName
+	Kind string `json:"kind"` // volume, bind, service, postgres, redis, image
+	// Name is the volume name, folder path, appName or image; for redis, the
+	// Dokploy volume that holds its dump.rdb.
+	Name string `json:"name"`
+	// Container is the running Dokploy container of a database.
+	Container string `json:"container,omitempty"`
+	// User and DBName are a Postgres database's user and main database.
+	User   string `json:"user,omitempty"`
+	DBName string `json:"dbName,omitempty"`
+	// Password is a Redis password; it travels only inside the job.
+	Password string `json:"password,omitempty"`
+	// Into is where the copy goes on this server: a volume (files, redis)
+	// or the database service's id (postgres).
+	Into string `json:"into,omitempty"`
 }
 
 // ImportResult is what an import job reports.
@@ -51,8 +63,11 @@ type SurveyItem struct {
 	Error     string `json:"error,omitempty"`
 }
 
-// CopyStat is how much of one item a copy moved.
+// CopyStat is how much of one item a copy moved and how long it took,
+// which feeds the estimate of a switch's last copy.
 type CopyStat struct {
-	ID    string `json:"id"`
-	Bytes int64  `json:"bytes"`
+	ID      string  `json:"id"`
+	Bytes   int64   `json:"bytes"`
+	Files   int64   `json:"files,omitempty"`
+	Seconds float64 `json:"seconds"`
 }

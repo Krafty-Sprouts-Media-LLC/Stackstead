@@ -439,6 +439,15 @@ func (r *Reconciler) RunJobWith(ctx context.Context, j proto.Job, logs func(prot
 	if isBackupKind(j.Kind) {
 		return r.backupJob(ctx, j, logs)
 	}
+	if j.Kind == proto.JobImportCopy {
+		timeout := j.Timeout
+		if timeout <= 0 {
+			timeout = importCopyTimeout
+		}
+		cctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		return r.importJob(cctx, j, logs)
+	}
 	return r.RunJob(ctx, j)
 }
 

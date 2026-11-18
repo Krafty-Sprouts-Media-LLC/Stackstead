@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"strconv"
 	"strings"
@@ -75,8 +76,13 @@ func hostKey(ctx context.Context, address string) (string, error) {
 	return "", err
 }
 
-// dokployLogin is a logged-in session with a Dokploy server.
-type dokployLogin struct{ c *ssh.Client }
+// dokployLogin is a logged-in session with a Dokploy server, with the host
+// key it checked (for the rsync container's known_hosts).
+type dokployLogin struct {
+	c       *ssh.Client
+	address string
+	hostKey ssh.PublicKey
+}
 
 // login logs in with the move's key once the host key is the pinned one.
 func login(ctx context.Context, j *proto.ImportJob) (*dokployLogin, error) {
@@ -88,12 +94,14 @@ func login(ctx context.Context, j *proto.ImportJob) (*dokployLogin, error) {
 		return nil, errors.New("the move's key could not be read")
 	}
 	changed := false
+	var seen ssh.PublicKey
 	cfg := &ssh.ClientConfig{User: "root", Timeout: sshTimeout, Auth: []ssh.AuthMethod{ssh.PublicKeys(signer)},
 		HostKeyCallback: func(_ string, _ net.Addr, k ssh.PublicKey) error {
 			if ssh.FingerprintSHA256(k) != j.Fingerprint {
 				changed = true
 				return errIdentityChanged
 			}
+			seen = k
 			return nil
 		}}
 	c, err := dialSSH(ctx, j.Address, cfg)
@@ -105,38 +113,61 @@ func login(ctx context.Context, j *proto.ImportJob) (*dokployLogin, error) {
 	case err != nil:
 		return nil, fmt.Errorf("could not reach the Dokploy server at %s: %w", j.Address, err)
 	}
-	return &dokployLogin{c: c}, nil
+	return &dokployLogin{c: c, address: sshAddress(j.Address), hostKey: seen}, nil
 }
 
 func (l *dokployLogin) close() { _ = l.c.Close() }
 
 // run runs one command and gives what it printed; a command that fails is
-// an error carrying its output's last line.
+// an error carrying its last error line.
 func (l *dokployLogin) run(ctx context.Context, cmd string) (string, error) {
+	var out bytes.Buffer
+	err := l.stream(ctx, cmd, nil, &out)
+	return out.String(), err
+}
+
+// stream runs one command with stdin (or none), writing what it prints to
+// stdout; a command that fails is an error carrying its last error line.
+func (l *dokployLogin) stream(ctx context.Context, cmd string, stdin io.Reader, stdout io.Writer) error {
 	s, err := l.c.NewSession()
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer func() { _ = s.Close() }()
-	var out, errOut bytes.Buffer
-	s.Stdout, s.Stderr = &out, &errOut
+	var errOut bytes.Buffer
+	s.Stdout, s.Stderr = stdout, &errOut
+	var in io.WriteCloser
+	if stdin != nil {
+		// A command may end without reading all its input; that is not a
+		// failure, so the input's own copy is not waited on.
+		if in, err = s.StdinPipe(); err != nil {
+			return err
+		}
+	}
+	if err := s.Start(cmd); err != nil {
+		return err
+	}
+	if in != nil {
+		go func() { _, _ = io.Copy(in, stdin); _ = in.Close() }()
+	}
 	done := make(chan error, 1)
-	go func() { done <- s.Run(cmd) }()
+	go func() { done <- s.Wait() }()
 	select {
 	case err = <-done:
 	case <-ctx.Done():
 		_ = s.Signal(ssh.SIGKILL)
-		return "", ctx.Err()
+		return ctx.Err()
 	}
 	if err != nil {
-		lines := strings.Split(strings.TrimSpace(errOut.String()+"\n"+out.String()), "\n")
-		return out.String(), fmt.Errorf("%s (%w)", strings.TrimSpace(lines[len(lines)-1]), err)
+		lines := strings.Split(strings.TrimSpace(errOut.String()), "\n")
+		return fmt.Errorf("%s (%w)", strings.TrimSpace(lines[len(lines)-1]), err)
 	}
-	return out.String(), nil
+	return nil
 }
 
-// importJob runs a job of a move from Dokploy.
-func (r *Reconciler) importJob(ctx context.Context, j proto.Job) proto.JobResult {
+// importJob runs a job of a move from Dokploy; a copy writes its progress
+// to logs.
+func (r *Reconciler) importJob(ctx context.Context, j proto.Job, logs func(proto.JobLog) error) proto.JobResult {
 	res := proto.JobResult{ID: j.ID, Step: string(j.Kind), OK: true, Import: &proto.ImportResult{}}
 	fail := func(err error) proto.JobResult {
 		res.OK = false
@@ -172,6 +203,18 @@ func (r *Reconciler) importJob(ctx context.Context, j proto.Job) proto.JobResult
 		res.Import.HasRsync = err == nil
 		for _, it := range ij.Items {
 			res.Import.Survey = append(res.Import.Survey, survey(ctx, l, it))
+		}
+	case proto.JobImportCopy:
+		c, err := r.copier(l, ij, j.ID, logs)
+		if err != nil {
+			return fail(err)
+		}
+		for _, it := range ij.Items {
+			st, err := c.copy(ctx, it)
+			if err != nil {
+				return fail(err)
+			}
+			res.Import.Copied = append(res.Import.Copied, st)
 		}
 	case proto.JobImportForget:
 		if _, err := l.run(ctx, "sed -i '/stackstead-move-"+ij.MoveID+"/d' /root/.ssh/authorized_keys"); err != nil {
