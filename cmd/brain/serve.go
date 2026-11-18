@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/api"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
@@ -266,9 +267,10 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// Backups (Phase 4): helpers run them; the control server orchestrates
 	// and never holds the backup key.
 	notifyDeps := &notify.Deps{Pool: pool, Box: box, Senders: notify.DefaultSenders(), Now: time.Now, Logf: logf, URL: address.PublicURL}
+	alertEngine := &alerts.Engine{Pool: pool, Notify: notifyDeps, Now: time.Now, Logf: logf}
 	go notifyDeps.Run(runCtx)
 	backupDeps := &backups.Deps{Pool: pool, Box: box, Jobs: engine, Online: hub.Connected, Now: time.Now, Logf: logf,
-		Notify: &notify.Backups{D: notifyDeps}, Actual: engine.Actual,
+		Notify: &alerts.Backups{E: alertEngine}, Actual: engine.Actual,
 		Push: func(ctx context.Context, server uuid.UUID) error { return engine.PushDesired(ctx, server, nil) },
 		Deploy: func(ctx context.Context, ws uuid.UUID, actor actions.Actor, ids []uuid.UUID) error {
 			// A restore's volume switch, deployed like any change; it waits
@@ -296,13 +298,13 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// The control server's own hourly backup, with restic run on this machine.
 	platform := &backups.Platform{Pool: pool, Box: box, DataDir: cfg.DataDir, MasterKeyPath: filepath.Join(cfg.DataDir, "master.key"),
 		Restic: (&backups.LocalRestic{Dir: filepath.Join(cfg.DataDir, "tools")}).Run, Dump: backups.PgDump(cfg.DatabaseURL),
-		Now: time.Now, Logf: logf, Notify: &notify.Backups{D: notifyDeps}}
+		Now: time.Now, Logf: logf, Notify: &alerts.Backups{E: alertEngine}}
 	go platform.Run(runCtx)
 	mux := api.NewRouter(api.Deps{
 		Pool: pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,
 		Limiter: auth.NewLimiter(5, 15*time.Minute, time.Now), Setup: setup, Actions: reg, Servers: srvStore,
 		PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL, Control: address, TLSMode: string(cfg.TLS), DevSignIn: cfg.DevSignIn,
-		Secure: cfg.TLS.SecureCookies(), Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Platform: platform, Tunnels: tunnels, Certs: certs, Logs: logs, LogJobs: engine, HelperUpdates: rollout,
+		Secure: cfg.TLS.SecureCookies(), Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Alerts: alertEngine, Platform: platform, Tunnels: tunnels, Certs: certs, Logs: logs, LogJobs: engine, HelperUpdates: rollout,
 		GitHubURL: cfg.GitHubURL, GitHubClient: ghClient, GitHubHandler: engine,
 	})
 	inst := install.LiveHandler(address.PublicURL, cfg.DataDir, ca)

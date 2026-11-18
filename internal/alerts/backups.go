@@ -1,0 +1,136 @@
+package alerts
+
+// What backups tell people (Phase 4 design, section 10), now as alerts: a
+// service whose backup fails, one that is late, a storage nearly full, and
+// the control server's own backup. Each opens once, is reminded daily, and
+// resolves when backups work again, so the bell and the Alerts page show
+// them too. The words are Phase 4's.
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// Backups implements backups.Notifier and the platform backup's notifier.
+type Backups struct {
+	E *Engine
+}
+
+// installation is the subject of the control server's own backup.
+var installation = uuid.Nil
+
+func servicePath(ws, svc uuid.UUID) string {
+	return "/w/" + ws.String() + "/services/" + svc.String() + "/backups"
+}
+
+func failingAlert(ws, svc uuid.UUID, name, reason string) Alert {
+	return Alert{WorkspaceID: &ws, Kind: KindBackupFailing, SubjectKind: "service", SubjectID: svc, Name: name, Severity: Action,
+		Title:   "Backup failing: " + name,
+		What:    "The backup of " + name + " failed.",
+		Matters: "Until a backup succeeds, the newest restore point of " + name + " grows older, and more would be lost if you had to restore.",
+		Todo:    "Open its backups to read the reason, put it right, then choose Back up now.",
+		Detail:  reason,
+		Link:    servicePath(ws, svc),
+	}
+}
+
+func lateAlert(ws, svc uuid.UUID, name string, lastOK *time.Time) Alert {
+	what := name + " has not been backed up yet."
+	if lastOK != nil {
+		what = "Nothing has been backed up for " + name + " since " + lastOK.UTC().Format("2 Jan 2006 15:04 UTC") + "."
+	}
+	return Alert{WorkspaceID: &ws, Kind: KindBackupLate, SubjectKind: "service", SubjectID: svc, Name: name, Severity: Action,
+		Title:   "Backups late: " + name,
+		What:    what,
+		Matters: "If you had to restore now, everything since then would be lost.",
+		Todo:    "Check that its server is online and its storage works, then choose Back up now.",
+		Link:    servicePath(ws, svc),
+	}
+}
+
+func gb(n int64) string { return fmt.Sprintf("%.1f GB", float64(n)/(1<<30)) }
+
+func fullAlert(ws, storage uuid.UUID, name string, used, limit int64) Alert {
+	return Alert{WorkspaceID: &ws, Kind: KindStorageFull, SubjectKind: "backup-storage", SubjectID: storage, Name: name, Severity: Action,
+		Title:   "Storage nearly full: " + name,
+		What:    fmt.Sprintf("The storage %s holds %s of its %s limit.", name, gb(used), gb(limit)),
+		Matters: "When it is full, new backups to it fail.",
+		Todo:    "Raise the limit with your provider and in Stackstead, or keep fewer restore points in the policies that use it.",
+		Link:    "/w/" + ws.String() + "/backups/storage",
+	}
+}
+
+func platformAlert(reason string) Alert {
+	return Alert{Kind: KindPlatformBackup, SubjectKind: "installation", SubjectID: installation, Name: "Stackstead itself", Severity: Action,
+		Title:   "Backup failing: Stackstead itself",
+		What:    "The control server's own backup failed.",
+		Matters: "If this server were lost now, rebuilding it would lose everything since the last good backup: projects, settings and history.",
+		Todo:    "Open Settings, This installation, to read the reason, put it right, and check the next hourly backup.",
+		Detail:  reason,
+		Link:    "/",
+	}
+}
+
+// BackupAlerts are every backups alert for one service, for checking their
+// wording.
+func BackupAlerts(ws, svc uuid.UUID, name, reason string, lastOK *time.Time) []Alert {
+	return []Alert{
+		failingAlert(ws, svc, name, reason),
+		lateAlert(ws, svc, name, lastOK),
+		lateAlert(ws, svc, name, nil),
+		fullAlert(ws, uuid.New(), "B2 main", 19<<30, 20<<30),
+		platformAlert(reason),
+	}
+}
+
+func (b *Backups) raise(ctx context.Context, a Alert) {
+	if err := b.E.Raise(ctx, a); err != nil {
+		b.E.logf("alerts: could not raise %q: %v", a.Title, err)
+	}
+}
+
+func (b *Backups) clear(ctx context.Context, ws *uuid.UUID, kind string, subject uuid.UUID) {
+	if err := b.E.Clear(ctx, ws, kind, subject); err != nil {
+		b.E.logf("alerts: could not resolve %s: %v", kind, err)
+	}
+}
+
+// Failing reports a failed backup.
+func (b *Backups) Failing(ctx context.Context, ws, svc uuid.UUID, name, reason string) {
+	b.raise(ctx, failingAlert(ws, svc, name, reason))
+}
+
+// Late reports a service with nothing backed up recently.
+func (b *Backups) Late(ctx context.Context, ws, svc uuid.UUID, name string, lastOK *time.Time) {
+	b.raise(ctx, lateAlert(ws, svc, name, lastOK))
+}
+
+// Recovered resolves a service's failing and late alerts.
+func (b *Backups) Recovered(ctx context.Context, ws, svc uuid.UUID, _ string) {
+	b.clear(ctx, &ws, KindBackupFailing, svc)
+	b.clear(ctx, &ws, KindBackupLate, svc)
+}
+
+// StorageNearlyFull reports a storage at 95% of its limit.
+func (b *Backups) StorageNearlyFull(ctx context.Context, ws, storage uuid.UUID, name string, used, limit int64) {
+	b.raise(ctx, fullAlert(ws, storage, name, used, limit))
+}
+
+// StorageHasRoom resolves a storage's nearly-full alert.
+func (b *Backups) StorageHasRoom(ctx context.Context, ws, storage uuid.UUID) {
+	b.clear(ctx, &ws, KindStorageFull, storage)
+}
+
+// PlatformFailing reports the control server's own backup failing, to the
+// installation's channels.
+func (b *Backups) PlatformFailing(ctx context.Context, reason string) {
+	b.raise(ctx, platformAlert(reason))
+}
+
+// PlatformRecovered resolves the control server's own backup alert.
+func (b *Backups) PlatformRecovered(ctx context.Context) {
+	b.clear(ctx, nil, KindPlatformBackup, installation)
+}

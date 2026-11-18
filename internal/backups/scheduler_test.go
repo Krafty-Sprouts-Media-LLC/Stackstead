@@ -43,6 +43,8 @@ func (e *events) Late(_ context.Context, _, _ uuid.UUID, name string, _ *time.Ti
 func (e *events) Recovered(_ context.Context, _, _ uuid.UUID, name string) {
 	e.add("recovered " + name)
 }
+func (e *events) StorageHasRoom(context.Context, uuid.UUID, uuid.UUID) {}
+
 func (e *events) StorageNearlyFull(_ context.Context, _, _ uuid.UUID, name string, used, limit int64) {
 	e.add("full " + name)
 }

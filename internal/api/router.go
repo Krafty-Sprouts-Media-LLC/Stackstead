@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
@@ -62,6 +63,8 @@ type Deps struct {
 	Backups *backups.Deps
 	// Notify sends email and Telegram messages; nil turns the channels API off.
 	Notify *notify.Deps
+	// Alerts keeps open problems (Phase 5); nil turns the alerts API off.
+	Alerts *alerts.Engine
 	// Platform backs up the control server itself; nil turns its API off.
 	Platform *backups.Platform
 	// Tunnels relays database tunnels; it enables the tunnel endpoint.
@@ -152,6 +155,9 @@ func NewRouter(d Deps) *http.ServeMux {
 	}
 	if d.Notify != nil {
 		notify.RegisterActions(d.Actions, d.Notify)
+		if d.Alerts != nil {
+			alerts.RegisterActions(d.Actions, d.Alerts)
+		}
 	}
 	if d.Platform != nil {
 		backups.RegisterPlatformActions(d.Actions, d.Platform)

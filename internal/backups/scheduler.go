@@ -48,6 +48,7 @@ type Notifier interface {
 	Late(ctx context.Context, ws, service uuid.UUID, name string, lastOK *time.Time)
 	Recovered(ctx context.Context, ws, service uuid.UUID, name string)
 	StorageNearlyFull(ctx context.Context, ws, storage uuid.UUID, name string, used, limit int64)
+	StorageHasRoom(ctx context.Context, ws, storage uuid.UUID)
 }
 
 // Scheduler queues and starts backups.
@@ -519,6 +520,8 @@ func (s *Scheduler) countBytes(ctx context.Context, r Run, added int64) {
 	}
 	if limit != nil && *limit > 0 && used*100 >= *limit*95 {
 		s.d.nearlyFull(ctx, r.WorkspaceID, r.StorageID, name, used, *limit)
+	} else if s.d.Notify != nil && (limit == nil || *limit <= 0 || used*100 < *limit*90) {
+		s.d.Notify.StorageHasRoom(ctx, r.WorkspaceID, r.StorageID)
 	}
 }
 

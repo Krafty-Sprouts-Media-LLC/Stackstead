@@ -81,6 +81,9 @@ type Deps struct {
 }
 
 // public is the dashboard address messages link to.
+// Public is the dashboard's address, without a trailing slash.
+func (d *Deps) Public() string { return d.public() }
+
 func (d *Deps) public() string {
 	if d.URL != nil {
 		return strings.TrimRight(d.URL(), "/")

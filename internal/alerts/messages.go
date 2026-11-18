@@ -1,0 +1,48 @@
+package alerts
+
+// The words of a resolved alert: what came back and how long it took. Each
+// alert's opening words come from the rule that raised it.
+
+import "time"
+
+// Recovery returns the subject line and the three fields of the message that
+// says an alert of kind about name resolved after lasted.
+func Recovery(kind, name string, lasted time.Duration) (title, what, matters, todo string) {
+	after := Lasted(lasted)
+	switch kind {
+	case KindBackupFailing, KindBackupLate:
+		return "Backups working again: " + name,
+			"The backups of " + name + " work again, back after " + after + ".",
+			"Its newest restore point is fresh, in every storage.",
+			"Nothing to do."
+	case KindPlatformBackup:
+		return "Backups working again: Stackstead itself",
+			"The control server's own backup works again, back after " + after + ".",
+			"Its newest restore point is fresh.",
+			"Nothing to do."
+	case KindStorageFull:
+		return "Storage has room again: " + name,
+			"The storage " + name + " has room again, back after " + after + ".",
+			"New backups to it can be kept.",
+			"Nothing to do."
+	case KindDiskFilling, KindDiskFull:
+		return "Disk has room again: " + name,
+			"The disk of " + name + " has room again, back after " + after + ".",
+			"Apps on it can write again.",
+			"Nothing to do."
+	case KindDeployFailed:
+		return "Deploying works again: " + name,
+			"A deploy of " + name + " succeeded, back after " + after + ".",
+			"The version you meant to run is running.",
+			"Nothing to do."
+	case KindCertExpiring:
+		return "Certificate renewed: " + name,
+			"The certificate of " + name + " was renewed, back after " + after + ".",
+			"Visitors keep a secure connection.",
+			"Nothing to do."
+	}
+	return "Back: " + name,
+		name + " is back after " + after + ".",
+		"It works as it should again.",
+		"Nothing to do. Its charts and logs show what happened."
+}

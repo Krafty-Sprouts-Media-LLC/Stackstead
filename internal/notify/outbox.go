@@ -30,37 +30,80 @@ func backoff(n int) time.Duration {
 // Enqueue queues m for every channel of the workspace (or the installation,
 // when ws is nil) that is on.
 func (d *Deps) Enqueue(ctx context.Context, q db.Querier, ws *uuid.UUID, m Message) error {
+	return d.enqueue(ctx, q, ws, m, nil, "")
+}
+
+// EnqueueFor queues m as an alert's message: role is opened, reminder or
+// resolved. At send time an opened or reminder message for an alert that has
+// resolved is dropped, and so is a resolved message whose channel never got
+// the alert's opening.
+func (d *Deps) EnqueueFor(ctx context.Context, q db.Querier, ws *uuid.UUID, m Message, alertID uuid.UUID, role string) error {
+	return d.enqueue(ctx, q, ws, m, &alertID, role)
+}
+
+func (d *Deps) enqueue(ctx context.Context, q db.Querier, ws *uuid.UUID, m Message, alertID *uuid.UUID, role string) error {
 	raw, err := json.Marshal(m)
 	if err != nil {
 		return err
 	}
-	_, err = q.Exec(ctx, `insert into notification_outbox (id, channel_id, message, next_at)
-		select gen_random_uuid(), id, $2, $3 from notification_channels where workspace_id is not distinct from $1 and is_on`,
-		ws, raw, d.now())
+	_, err = q.Exec(ctx, `insert into notification_outbox (id, channel_id, message, next_at, alert_id, role)
+		select gen_random_uuid(), id, $2, $3, $4, $5 from notification_channels where workspace_id is not distinct from $1 and is_on`,
+		ws, raw, d.now(), alertID, role)
 	return err
 }
 
-// Deliver tries every message that is due once.
+// leaseFor is how long a sender holds a message it took; another sender
+// leaves it alone until then.
+const leaseFor = time.Minute
+
+// Deliver tries every message that is due once. Each is taken with a lease
+// first, so two senders never send the same message.
 func (d *Deps) Deliver(ctx context.Context) error {
-	rows, err := d.Pool.Query(ctx, `select o.id, o.message, o.attempts, `+prefixedChannelCols+`
-		from notification_outbox o join notification_channels c on c.id = o.channel_id
-		where o.sent_at is null and o.attempts < $2 and o.next_at <= $1 and c.is_on
-		order by o.created_at, o.id limit 100`, d.now(), maxTries)
+	now := d.now()
+	rows, err := d.Pool.Query(ctx, `update notification_outbox o set lease_until = $3
+		where o.id in (select o2.id from notification_outbox o2 join notification_channels c on c.id = o2.channel_id
+			where o2.sent_at is null and o2.dropped_at is null and o2.attempts < $2 and o2.next_at <= $1 and c.is_on
+			  and (o2.lease_until is null or o2.lease_until <= $1)
+			order by o2.created_at, o2.id limit 100 for update of o2 skip locked)
+		returning o.id`, now, maxTries, now.Add(leaseFor))
+	if err != nil {
+		return err
+	}
+	var ids []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil || len(ids) == 0 {
+		return err
+	}
+	rows, err = d.Pool.Query(ctx, `select o.id, o.message, o.attempts, o.alert_id, o.role, coalesce(a.state, ''), `+prefixedChannelCols+`
+		from notification_outbox o join notification_channels c on c.id = o.channel_id left join alerts a on a.id = o.alert_id
+		where o.id = any($1) order by o.created_at, o.id`, ids)
 	if err != nil {
 		return err
 	}
 	type item struct {
-		id       uuid.UUID
-		m        Message
-		attempts int
-		ch       Channel
+		id         uuid.UUID
+		m          Message
+		attempts   int
+		alertID    *uuid.UUID
+		role       string
+		alertState string
+		ch         Channel
 	}
 	var items []item
 	for rows.Next() {
 		var it item
 		var raw []byte
 		c := &it.ch
-		if err := rows.Scan(&it.id, &raw, &it.attempts, &c.ID, &c.WorkspaceID, &c.Kind, &c.Name, &c.Config, &c.SecretSealed, &c.On, &c.FailsInARow, &c.LastError); err != nil {
+		if err := rows.Scan(&it.id, &raw, &it.attempts, &it.alertID, &it.role, &it.alertState,
+			&c.ID, &c.WorkspaceID, &c.Kind, &c.Name, &c.Config, &c.SecretSealed, &c.On, &c.FailsInARow, &c.LastError); err != nil {
 			rows.Close()
 			return err
 		}
@@ -73,9 +116,15 @@ func (d *Deps) Deliver(ctx context.Context) error {
 	}
 	for _, it := range items {
 		now := d.now()
+		if it.alertID != nil && d.stale(ctx, it.alertID, it.role, it.alertState, it.ch.ID) {
+			if _, err := d.Pool.Exec(ctx, `update notification_outbox set dropped_at = $2, lease_until = null where id = $1`, it.id, now); err != nil {
+				return err
+			}
+			continue
+		}
 		if err := d.send(ctx, it.ch, it.m); err != nil {
 			n := it.attempts + 1
-			if _, e := d.Pool.Exec(ctx, `update notification_outbox set attempts = $2, next_at = $3 where id = $1`, it.id, n, now.Add(backoff(n))); e != nil {
+			if _, e := d.Pool.Exec(ctx, `update notification_outbox set attempts = $2, next_at = $3, lease_until = null where id = $1`, it.id, n, now.Add(backoff(n))); e != nil {
 				return e
 			}
 			if _, e := d.Pool.Exec(ctx, `update notification_channels set fails_in_a_row = fails_in_a_row + 1, last_error = $2 where id = $1`,
@@ -85,7 +134,7 @@ func (d *Deps) Deliver(ctx context.Context) error {
 			d.logf("notify: %s did not take a message (try %d): %v", it.ch.Name, n, err)
 			continue
 		}
-		if _, err := d.Pool.Exec(ctx, `update notification_outbox set sent_at = $2, attempts = attempts + 1 where id = $1`, it.id, now); err != nil {
+		if _, err := d.Pool.Exec(ctx, `update notification_outbox set sent_at = $2, attempts = attempts + 1, lease_until = null where id = $1`, it.id, now); err != nil {
 			return err
 		}
 		if _, err := d.Pool.Exec(ctx, `update notification_channels set fails_in_a_row = 0, last_error = '' where id = $1`, it.ch.ID); err != nil {
@@ -93,6 +142,22 @@ func (d *Deps) Deliver(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// stale reports whether an alert's message no longer needs saying: the
+// opening or a reminder of an alert that has resolved, or a recovery that
+// channel never heard the opening of.
+func (d *Deps) stale(ctx context.Context, alertID *uuid.UUID, role, state string, channel uuid.UUID) bool {
+	switch role {
+	case "opened", "reminder":
+		return state == "resolved"
+	case "resolved":
+		var told bool
+		_ = d.Pool.QueryRow(ctx, `select exists (select 1 from notification_outbox where alert_id = $1 and channel_id = $2
+			and role in ('opened', 'reminder') and sent_at is not null)`, *alertID, channel).Scan(&told)
+		return !told
+	}
+	return false
 }
 
 const prefixedChannelCols = `c.id, c.workspace_id, c.kind, c.name, c.config, coalesce(c.secret_sealed, ''), c.is_on, c.fails_in_a_row, c.last_error`
@@ -106,7 +171,7 @@ func (d *Deps) Run(ctx context.Context) {
 		if err := d.Deliver(ctx); err != nil && ctx.Err() == nil {
 			d.logf("notify: %v", err)
 		}
-		_, _ = d.Pool.Exec(ctx, `delete from notification_outbox where (sent_at is not null or attempts >= $2) and created_at < $1`,
+		_, _ = d.Pool.Exec(ctx, `delete from notification_outbox where (sent_at is not null or dropped_at is not null or attempts >= $2) and created_at < $1`,
 			d.now().Add(-30*24*time.Hour), maxTries)
 		select {
 		case <-ctx.Done():
