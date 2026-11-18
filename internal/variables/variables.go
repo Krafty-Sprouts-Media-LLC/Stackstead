@@ -305,6 +305,16 @@ func expandRefs(value string, vars map[string]string) (string, []string) {
 // logs. It does not fill references in, so it works even when a value is too
 // big to deploy. On error, callers must not show the text (fail closed).
 func MaskerFor(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceID uuid.UUID, _ Which) (func(string) string, error) {
+	values, err := secretValues(ctx, q, box, wsID, serviceID)
+	if err != nil {
+		return nil, err
+	}
+	return func(text string) string { return MaskValues(values, text) }, nil
+}
+
+// secretValues is every secret value a service's environment holds, next
+// and live, including those filled in from other values.
+func secretValues(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceID uuid.UUID) ([]string, error) {
 	var envID uuid.UUID
 	err := q.QueryRow(ctx, `select environment_id from services where workspace_id = $1 and id = $2`, wsID, serviceID).Scan(&envID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -367,7 +377,7 @@ func MaskerFor(ctx context.Context, q db.Querier, box *secrets.Box, wsID, servic
 			}
 		}
 	}
-	return func(text string) string { return MaskValues(values, text) }, nil
+	return values, nil
 }
 
 // secretName matches variable names that usually hold secrets.

@@ -47,7 +47,7 @@ func (s *server) logService(w http.ResponseWriter, r *http.Request) (services.Se
 
 // runLogJob sends a log job and answers with its page, masked.
 func (s *server) runLogJob(w http.ResponseWriter, r *http.Request, x services.Service, server uuid.UUID, kind proto.JobKind, q proto.LogQuery) {
-	mask, err := variables.MaskerFor(r.Context(), s.Pool, s.Box, x.WorkspaceID, x.ID, variables.Live)
+	mask, err := variables.CleanerFor(r.Context(), s.Pool, s.Box, x.WorkspaceID, x.ID)
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
