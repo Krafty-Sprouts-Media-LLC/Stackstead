@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/importer/dokploy"
 )
@@ -359,7 +361,8 @@ func mapCompose(p dokploy.Project, env dokploy.Environment, c dokploy.Compose, f
 	it.Becomes = Becomes{Kind: "compose", Name: c.Name, Alias: c.AppName, ComposeFile: file, ComposeType: c.ComposeType}
 	it.Becomes.Vars, _ = ResolveVariables(p.Env, env.Env, c.Env)
 	it.Grade = Comes
-	plan, err := compose.Plan(context.Background(), []byte(file), nil)
+	plan, err := compose.PlanWith(context.Background(), []byte(file), nil, compose.Options{
+		BuiltImages: builtImages(c.AppName, file), BindToVolume: true, StripDokploy: true})
 	if err != nil {
 		it.Grade, it.Note = Stays, "Its compose file could not be read: "+err.Error()
 		return it
@@ -379,6 +382,23 @@ func mapCompose(p dokploy.Project, env dokploy.Environment, c dokploy.Compose, f
 	}
 	it.Note = strings.TrimSpace(fmt.Sprintf("%d services from its file: %s. %s", len(names), strings.Join(names, ", "), strings.Join(notes, " ")))
 	return it
+}
+
+// builtImages names the image Docker Compose built for each service of a
+// Dokploy stack: Dokploy runs it with the stack's appName as the project, so
+// a service that builds is tagged <appName>-<service>.
+func builtImages(appName, file string) map[string]string {
+	var doc struct {
+		Services map[string]any `yaml:"services"`
+	}
+	out := map[string]string{}
+	if yaml.Unmarshal([]byte(file), &doc) != nil {
+		return out
+	}
+	for n := range doc.Services {
+		out[n] = appName + "-" + n + ":latest"
+	}
+	return out
 }
 
 var postgresImage = regexp.MustCompile(`^(?:docker\.io/)?(?:library/)?postgres:(\d+)(?:[.\-].*)?$`)

@@ -254,3 +254,12 @@ func TestServerSchedulesStay(t *testing.T) {
 		t.Fatalf("server schedule = %+v", it)
 	}
 }
+
+func TestMapComposeRunsDokploysBuiltImages(t *testing.T) {
+	file := "services:\n  web:\n    build: .\n    volumes: [\"../files/up:/up\"]\n    networks: [dokploy-network]\nnetworks:\n  dokploy-network:\n    external: true\n"
+	d := Details{Composes: map[string]dokploy.Compose{"c1": {ComposeID: "c1", Name: "shop", AppName: "shop-ab12"}}, ComposeFiles: map[string]string{"c1": file}}
+	it := item(t, mapOne(t, d), "compose:c1")
+	if it.Grade == Stays || !strings.Contains(it.Note, "shop-ab12-web") || strings.Contains(it.Note, "dokploy-network") {
+		t.Fatalf("item = %+v", it)
+	}
+}

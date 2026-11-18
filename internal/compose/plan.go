@@ -73,6 +73,24 @@ type ImportPlan struct {
 	Services  []PlannedService  `json:"services"`
 	Databases []PlannedDatabase `json:"databases"` // offered; also listed as services until chosen
 	Report    []ReportLine      `json:"report"`
+	// BindSources maps a volume made from a folder on the old server to
+	// that folder, as the file wrote it (Options.BindToVolume), so its files
+	// can be copied in.
+	BindSources map[string]string `json:"bindSources,omitempty"`
+}
+
+// Options change how a file is planned when it comes from another platform
+// (the Dokploy importer) rather than from a person pasting it.
+type Options struct {
+	// BuiltImages are images the importer copies, by Compose service: a
+	// service with build: runs on its image instead of being refused.
+	BuiltImages map[string]string
+	// BindToVolume makes each folder mounted from the server's disk a named
+	// volume <service>-<n> at the same path, recorded in BindSources.
+	BindToVolume bool
+	// StripDokploy removes Dokploy's own network (dokploy-network) and its
+	// proxy labels (traefik.*) before planning.
+	StripDokploy bool
 }
 
 func (p *ImportPlan) note(level, format string, args ...any) {
@@ -94,8 +112,23 @@ func splitImage(ref string) (string, string) {
 // Plan reads a Compose file (and the small files it mounts, by name) and
 // works out what importing it would make.
 func Plan(ctx context.Context, file []byte, files map[string][]byte) (ImportPlan, error) {
+	return PlanWith(ctx, file, files, Options{})
+}
+
+// PlanWith is Plan with options for a file from another platform.
+func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Options) (ImportPlan, error) {
 	if err := refuseOutsideFiles(file); err != nil {
 		return ImportPlan{}, err
+	}
+	if opt.StripDokploy {
+		var err error
+		if file, err = stripDokploy(file); err != nil {
+			return ImportPlan{}, err
+		}
+	}
+	var binds map[string]map[string]string
+	if opt.BindToVolume {
+		binds = bindSources(file)
 	}
 	dir, err := os.MkdirTemp("", "stackstead-compose-")
 	if err != nil {
@@ -148,7 +181,10 @@ func Plan(ctx context.Context, file []byte, files map[string][]byte) (ImportPlan
 		for _, pr := range sc.Profiles {
 			profiles[pr] = append(profiles[pr], n)
 		}
-		if sc.Build != nil {
+		if img := opt.BuiltImages[n]; sc.Build != nil && img != "" {
+			sc.Image = img
+			p.note(Warn, "%s: builds from source on the old server; it runs the image last built there (%s), copied across. Connect its repository to build it here.", n, img)
+		} else if sc.Build != nil {
 			p.note(Unsupported, "%s: builds its image from source. Build it in CI and use the image, or wait for Git builds (Phase 3).", n)
 			continue
 		}
@@ -156,7 +192,7 @@ func Plan(ctx context.Context, file []byte, files map[string][]byte) (ImportPlan
 			p.note(Unsupported, "%s: has no image.", n)
 			continue
 		}
-		ps, db := planService(&p, dir, files, n, sc)
+		ps, db := planService(&p, dir, files, n, sc, binds)
 		if db != nil {
 			p.Databases = append(p.Databases, *db)
 		}
@@ -169,7 +205,7 @@ func Plan(ctx context.Context, file []byte, files map[string][]byte) (ImportPlan
 }
 
 // planService maps one Compose service.
-func planService(p *ImportPlan, dir string, files map[string][]byte, n string, sc types.ServiceConfig) (PlannedService, *PlannedDatabase) {
+func planService(p *ImportPlan, dir string, files map[string][]byte, n string, sc types.ServiceConfig, binds map[string]map[string]string) (PlannedService, *PlannedDatabase) {
 	image, tag := splitImage(sc.Image)
 	ps := PlannedService{Name: n, Image: image, Tag: tag, Settings: services.Defaults()}
 	st := &ps.Settings
@@ -212,6 +248,7 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 	st.RequiredVars = slices.Compact(st.RequiredVars)
 	// Volumes: named volumes are kept (shared by name in the environment);
 	// a pasted file becomes a file variable.
+	folders := 0
 	for _, v := range sc.Volumes {
 		switch v.Type {
 		case types.VolumeTypeVolume:
@@ -224,6 +261,21 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 			rel, err := filepath.Rel(dir, v.Source)
 			if b, ok := files[filepath.ToSlash(rel)]; err == nil && ok {
 				ps.Vars = append(ps.Vars, PlannedVar{Name: fileVarName(v.Target), Value: string(b), AsFile: v.Target})
+				continue
+			}
+			if binds != nil {
+				folders++
+				name := fmt.Sprintf("%s-%d", strings.ToLower(n), folders)
+				src := binds[n][v.Target]
+				if src == "" {
+					src = filepath.ToSlash(rel)
+				}
+				st.Volumes = append(st.Volumes, services.Volume{Name: name, Path: v.Target})
+				if p.BindSources == nil {
+					p.BindSources = map[string]string{}
+				}
+				p.BindSources[name] = src
+				p.note(Info, "%s: the folder %s becomes the volume %s, its files copied; the path inside stays %s.", n, src, name, v.Target)
 				continue
 			}
 			p.note(Unsupported, "%s: mounts %s from the server's disk at %s. Paste the file with the import, or use a named volume.", n, filepath.ToSlash(rel), v.Target)
@@ -431,5 +483,96 @@ func sortedKeys(m map[string]any) []string {
 		out = append(out, k)
 	}
 	sort.Strings(out)
+	return out
+}
+
+// dokployNetwork is the network Dokploy puts every service on.
+const dokployNetwork = "dokploy-network"
+
+// stripDokploy removes Dokploy's network and proxy labels from a file.
+func stripDokploy(file []byte) ([]byte, error) {
+	var doc map[string]any
+	if err := yaml.Unmarshal(file, &doc); err != nil {
+		return nil, fmt.Errorf("this is not a Compose file: %w", err)
+	}
+	if nets, ok := doc["networks"].(map[string]any); ok {
+		delete(nets, dokployNetwork)
+		if len(nets) == 0 {
+			delete(doc, "networks")
+		}
+	}
+	svcs, _ := doc["services"].(map[string]any)
+	for _, raw := range svcs {
+		svc, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		switch nets := svc["networks"].(type) {
+		case []any:
+			nets = slices.DeleteFunc(nets, func(x any) bool { return x == dokployNetwork })
+			svc["networks"] = nets
+			if len(nets) == 0 {
+				delete(svc, "networks")
+			}
+		case map[string]any:
+			delete(nets, dokployNetwork)
+			if len(nets) == 0 {
+				delete(svc, "networks")
+			}
+		}
+		switch labels := svc["labels"].(type) {
+		case []any:
+			labels = slices.DeleteFunc(labels, func(x any) bool { l, _ := x.(string); return strings.HasPrefix(l, "traefik.") })
+			svc["labels"] = labels
+			if len(labels) == 0 {
+				delete(svc, "labels")
+			}
+		case map[string]any:
+			for k := range labels {
+				if strings.HasPrefix(k, "traefik.") {
+					delete(labels, k)
+				}
+			}
+			if len(labels) == 0 {
+				delete(svc, "labels")
+			}
+		}
+	}
+	return yaml.Marshal(doc)
+}
+
+// bindSources reads each service's folder mounts as the file writes them:
+// service -> path inside the container -> folder on the server. The Compose
+// loader would turn a relative folder into one under its own temporary
+// directory.
+func bindSources(file []byte) map[string]map[string]string {
+	var doc struct {
+		Services map[string]struct {
+			Volumes []any `yaml:"volumes"`
+		} `yaml:"services"`
+	}
+	out := map[string]map[string]string{}
+	if yaml.Unmarshal(file, &doc) != nil {
+		return out
+	}
+	for n, svc := range doc.Services {
+		m := map[string]string{}
+		for _, v := range svc.Volumes {
+			switch v := v.(type) {
+			case string:
+				parts := strings.Split(v, ":")
+				if len(parts) >= 2 && (strings.HasPrefix(parts[0], ".") || strings.HasPrefix(parts[0], "/") || strings.HasPrefix(parts[0], "~")) {
+					m[parts[1]] = parts[0]
+				}
+			case map[string]any:
+				if t, _ := v["type"].(string); t == "bind" {
+					src, _ := v["source"].(string)
+					target, _ := v["target"].(string)
+					m[target] = src
+				}
+			}
+		}
+		out[n] = m
+	}
 	return out
 }
