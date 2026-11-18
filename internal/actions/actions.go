@@ -58,6 +58,10 @@ type Call struct {
 	Actor       Actor
 	WorkspaceID uuid.UUID
 	Input       json.RawMessage
+	// Scope narrows a call made with a key (Phase 7); nil for a person in
+	// the dashboard. Client is the AI client's own name, as it reports it.
+	Scope  *Scope
+	Client string
 }
 
 // InvalidError is a validation failure with a message written for people
@@ -110,8 +114,9 @@ var (
 
 // Registry holds every action.
 type Registry struct {
-	pool *pgxpool.Pool
-	defs map[string]Definition
+	pool    *pgxpool.Pool
+	defs    map[string]Definition
+	queries map[string]Query
 }
 
 // NewRegistry returns an empty registry that runs actions on pool.

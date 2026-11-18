@@ -180,3 +180,35 @@ func TestEnvironment_OneServerRule(t *testing.T) {
 		t.Fatal("a second environment with the same name was allowed")
 	}
 }
+
+// A key reaches only projects both it and its person may see: a person taken
+// off a project loses it through every key at once.
+func TestVisibleToIntersectsKeyAndPerson(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	store := tenancy.NewStore(f.pool)
+	u, _ := store.CreateUser(ctx, f.pool, "dev2@example.com", "x", false)
+	_ = store.AddMember(ctx, f.pool, f.ws, u.ID, tenancy.RoleDeveloper)
+	a, b := f.project(t, "A"), f.project(t, "B")
+	dev := person(tenancy.RoleDeveloper, u.ID)
+	call := func(s *actions.Scope) actions.Call { return actions.Call{Actor: dev, WorkspaceID: f.ws, Scope: s} }
+	all, ids, err := projects.VisibleTo(ctx, f.pool, call(&actions.Scope{Projects: []uuid.UUID{a}}))
+	if err != nil || all || len(ids) != 1 || ids[0] != a {
+		t.Fatalf("key for A = %v %v %v", all, ids, err)
+	}
+	if all, ids, _ := projects.VisibleTo(ctx, f.pool, call(&actions.Scope{AllProjects: true})); !all || len(ids) != 0 {
+		t.Fatalf("all of mine, unassigned = %v %v", all, ids)
+	}
+	if _, err := f.exec(t, person(tenancy.RoleAdmin, uuid.Nil), "member.set_projects", map[string]any{"userId": u.ID, "projectIds": []uuid.UUID{b}}); err != nil {
+		t.Fatal(err)
+	}
+	if all, ids, _ := projects.VisibleTo(ctx, f.pool, call(&actions.Scope{Projects: []uuid.UUID{a}})); all || len(ids) != 0 {
+		t.Fatalf("after losing A the key still sees %v %v", all, ids)
+	}
+	if all, ids, _ := projects.VisibleTo(ctx, f.pool, call(&actions.Scope{AllProjects: true})); all || len(ids) != 1 || ids[0] != b {
+		t.Fatalf("all of mine follows the person: %v %v", all, ids)
+	}
+	if all, _, _ := projects.VisibleTo(ctx, f.pool, call(nil)); all {
+		t.Fatal("the dashboard (no key) for a limited member saw everything")
+	}
+}

@@ -60,6 +60,21 @@ func Visible(ctx context.Context, q db.Querier, a actions.Actor, wsID uuid.UUID)
 	return len(ids) == 0, ids, nil
 }
 
+// VisibleTo is Visible for a call made with a key: the projects both the
+// person and the key may see. A nil Scope is the person alone.
+func VisibleTo(ctx context.Context, q db.Querier, c actions.Call) (all bool, ids []uuid.UUID, err error) {
+	all, mine, err := Visible(ctx, q, c.Actor, c.WorkspaceID)
+	if err != nil || c.Scope == nil || c.Scope.AllProjects {
+		return all, mine, err
+	}
+	for _, p := range c.Scope.Projects {
+		if all || slices.Contains(mine, p) {
+			ids = append(ids, p)
+		}
+	}
+	return false, ids, nil
+}
+
 // Can returns ErrNotFound unless the project exists in the workspace and the
 // person may see it.
 func Can(ctx context.Context, q db.Querier, a actions.Actor, wsID, projectID uuid.UUID) error {
