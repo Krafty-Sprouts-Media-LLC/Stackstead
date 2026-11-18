@@ -1,0 +1,2 @@
+{"postgresId":"pg1","name":"florist-db","appName":"florist-db-m3n4","databaseName":"shop","databaseUser":"shop","databasePassword":"s3cret-pw","dockerImage":"postgres:14","serverId":null,"environmentId":"e1",
+ "mounts":[{"mountId":"m3","type":"volume","hostPath":null,"volumeName":"florist-db-m3n4-data","filePath":null,"content":null,"serviceType":"postgres","mountPath":"/var/lib/postgresql/data"}]}

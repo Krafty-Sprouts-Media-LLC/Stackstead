@@ -1,0 +1,1 @@
+{"redisId":"r1","name":"florist-cache","appName":"florist-cache-z9y8","databasePassword":"redis-pw","dockerImage":"redis:7","serverId":"s2","environmentId":"e1","mounts":[]}

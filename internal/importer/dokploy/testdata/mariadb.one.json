@@ -1,0 +1,1 @@
+{"mariadbId":"mb1","name":"wp-db","appName":"wp-db-k1l2","databaseName":"wp","databaseUser":"wp","databasePassword":"wp-pw","databaseRootPassword":"root-pw","dockerImage":"mariadb:11","serverId":null,"environmentId":"e1","mounts":[]}

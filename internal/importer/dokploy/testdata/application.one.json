@@ -1,0 +1,6 @@
+{"applicationId":"a1","name":"shop-web","appName":"shop-web-x8k2","env":"DATABASE_URL=postgres://shop:pw@florist-db-m3n4:5432/shop\nSTRIPE_KEY=${{project.STRIPE}}",
+ "buildType":"dockerfile","sourceType":"github","repository":"shop","owner":"lakeside","branch":"main","dockerImage":null,"username":null,"password":null,"registryUrl":null,
+ "serverId":null,"replicas":2,"memoryLimit":"536870912","cpuLimit":"1000000000","command":null,"watchPaths":["src/**"],"healthCheckSwarm":null,"environmentId":"e1",
+ "domains":[{"domainId":"d1","host":"lakesideflorist.example","https":true,"port":3000,"path":"/","serviceName":null,"domainType":"application","certificateType":"letsencrypt","internalPath":"/","stripPath":false,"middlewares":null,"customCertResolver":null}],
+ "mounts":[{"mountId":"m1","type":"volume","hostPath":null,"volumeName":"shop-uploads","filePath":null,"content":null,"serviceType":"application","mountPath":"/app/uploads"},
+           {"mountId":"m2","type":"file","hostPath":null,"volumeName":null,"filePath":"config.json","content":"{\"a\":1}","serviceType":"application","mountPath":"/app/config.json"}]}

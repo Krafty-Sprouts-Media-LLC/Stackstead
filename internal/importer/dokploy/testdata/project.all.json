@@ -1,0 +1,11 @@
+[{"projectId":"p1","name":"Lakeside Florist","description":null,"createdAt":"2026-01-02T10:00:00.000Z","organizationId":"o1","env":"SHARED=1",
+  "environments":[
+    {"environmentId":"e1","name":"production","description":"","createdAt":"2026-01-02T10:00:00.000Z","env":"STAGE=prod","projectId":"p1","isDefault":true,
+     "applications":[{"applicationId":"a1","name":"shop-web","appName":"shop-web-x8k2","applicationStatus":"done","serverId":null}],
+     "compose":[{"composeId":"c1","name":"blog","appName":"blog-q2w3","composeStatus":"done","serverId":null}],
+     "postgres":[{"postgresId":"pg1","name":"florist-db","appName":"florist-db-m3n4","applicationStatus":"done","serverId":null}],
+     "mysql":[],"mariadb":[],"mongo":[],"libsql":[],
+     "redis":[{"redisId":"r1","name":"florist-cache","appName":"florist-cache-z9y8","applicationStatus":"done","serverId":"s2"}]},
+    {"environmentId":"e2","name":"staging","description":"","createdAt":"2026-01-03T10:00:00.000Z","env":"","projectId":"p1","isDefault":false,
+     "applications":[],"compose":[],"postgres":[],"mysql":[],"mariadb":[],"mongo":[],"libsql":[],"redis":[]}
+  ]}]
