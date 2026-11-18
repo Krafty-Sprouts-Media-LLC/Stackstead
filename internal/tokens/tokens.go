@@ -24,6 +24,9 @@ import (
 const (
 	ScopePersonal = "personal"
 	ScopeDeploy   = "deploy"
+	// ScopeMCP is an MCP key (Phase 7): it reaches only /mcp, acts as its
+	// person, narrowed to some projects and to logs or not.
+	ScopeMCP = "mcp"
 )
 
 // ErrInvalid means the token is unknown, revoked or expired.
@@ -40,11 +43,16 @@ type Token struct {
 	ExpiresAt   *time.Time `json:"expiresAt"`
 	LastUsedAt  *time.Time `json:"lastUsedAt"`
 	CreatedAt   time.Time  `json:"createdAt"`
+	// An MCP key's narrowing.
+	AllProjects bool        `json:"allProjects"`
+	ProjectIDs  []uuid.UUID `json:"projectIds"`
+	Logs        bool        `json:"logs"`
 }
 
 var b32 = base32.StdEncoding.WithPadding(base32.NoPadding)
 
-// New returns a fresh token for scope: ss_p_... or ss_d_..., 32 random bytes.
+// New returns a fresh token for scope: ss_p_..., ss_d_... or ss_m_..., 32
+// random bytes.
 func New(scope string) string {
 	b := make([]byte, 32)
 	_, _ = rand.Read(b)
@@ -52,13 +60,16 @@ func New(scope string) string {
 }
 
 // Looks reports whether s has the shape of a Stackstead token.
-func Looks(s string) bool { return strings.HasPrefix(s, "ss_p_") || strings.HasPrefix(s, "ss_d_") }
+func Looks(s string) bool {
+	return strings.HasPrefix(s, "ss_p_") || strings.HasPrefix(s, "ss_d_") || strings.HasPrefix(s, "ss_m_")
+}
 
-const cols = `id, workspace_id, user_id, name, scope, target_id, expires_at, last_used_at, created_at`
+const cols = `id, workspace_id, user_id, name, scope, target_id, expires_at, last_used_at, created_at, all_projects, project_ids, logs`
 
 func scan(r pgx.Row) (Token, error) {
 	var t Token
-	err := r.Scan(&t.ID, &t.WorkspaceID, &t.UserID, &t.Name, &t.Scope, &t.TargetID, &t.ExpiresAt, &t.LastUsedAt, &t.CreatedAt)
+	err := r.Scan(&t.ID, &t.WorkspaceID, &t.UserID, &t.Name, &t.Scope, &t.TargetID, &t.ExpiresAt, &t.LastUsedAt, &t.CreatedAt,
+		&t.AllProjects, &t.ProjectIDs, &t.Logs)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Token{}, ErrInvalid
 	}

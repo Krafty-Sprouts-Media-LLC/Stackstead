@@ -54,6 +54,10 @@ func RegisterActions(reg *actions.Registry) {
 				Scope         string
 				TargetID      *uuid.UUID
 				ExpiresInDays int
+				// An MCP key's narrowing.
+				AllProjects bool
+				ProjectIDs  []uuid.UUID
+				Logs        bool
 			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
@@ -83,8 +87,34 @@ func RegisterActions(reg *actions.Registry) {
 					return actions.Result{}, err
 				}
 				about = "deploy token for " + n
+			case ScopeMCP:
+				on := false
+				if err := tx.QueryRow(ctx, `select mcp_enabled from workspaces where id = $1`, c.WorkspaceID).Scan(&on); err != nil {
+					return actions.Result{}, err
+				}
+				if !on {
+					return actions.Result{}, actions.Invalid("MCP is off here; ask an owner.")
+				}
+				if in.TargetID != nil {
+					return actions.Result{}, actions.Invalid("An MCP key acts as you; it has projects, not a target.")
+				}
+				if !in.AllProjects && len(in.ProjectIDs) == 0 {
+					return actions.Result{}, actions.Invalid("Choose the projects this key may see, or all of yours.")
+				}
+				for _, p := range in.ProjectIDs {
+					if err := projects.Can(ctx, tx, c.Actor, c.WorkspaceID, p); err != nil {
+						return actions.Result{}, err
+					}
+				}
+				if in.ExpiresInDays != 0 && in.ExpiresInDays != 30 && in.ExpiresInDays != 90 && in.ExpiresInDays != 365 {
+					return actions.Result{}, actions.Invalid("An MCP key lasts 30 days, 90 days, a year, or until revoked.")
+				}
+				about = "MCP key"
 			default:
-				return actions.Result{}, actions.Invalid("A token is personal or deploy.")
+				return actions.Result{}, actions.Invalid("A token is personal, deploy or MCP.")
+			}
+			if in.Scope != ScopeMCP {
+				in.AllProjects, in.ProjectIDs, in.Logs = false, nil, false
 			}
 			if in.ExpiresInDays < 0 || in.ExpiresInDays > MaxDays {
 				return actions.Result{}, actions.Invalid("A token can last at most 10 years, or never expire (0).")
@@ -96,8 +126,12 @@ func RegisterActions(reg *actions.Registry) {
 			}
 			raw := New(in.Scope)
 			id := uuid.Must(uuid.NewV7())
-			if _, err := tx.Exec(ctx, `insert into api_tokens (id, workspace_id, user_id, name, hash, scope, target_id, expires_at) values ($1, $2, $3, $4, $5, $6, $7, $8)`,
-				id, c.WorkspaceID, c.Actor.UserID, name, tenancy.HashToken(raw), in.Scope, in.TargetID, expires); err != nil {
+			if in.AllProjects {
+				in.ProjectIDs = nil
+			}
+			if _, err := tx.Exec(ctx, `insert into api_tokens (id, workspace_id, user_id, name, hash, scope, target_id, expires_at, all_projects, project_ids, logs)
+				values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+				id, c.WorkspaceID, c.Actor.UserID, name, tenancy.HashToken(raw), in.Scope, in.TargetID, expires, in.AllProjects, in.ProjectIDs, in.Logs); err != nil {
 				return actions.Result{}, err
 			}
 			return actions.Result{
