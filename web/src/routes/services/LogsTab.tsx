@@ -1,7 +1,9 @@
-// Live output of a service (demo v4 service-tabs.tsx LogsTab): the last 500
-// lines first, then new ones as they happen, over Server-Sent Events. Every
-// line is masked on the control server. Viewers cannot read output; the page
-// does not offer this tab to them.
+// A service's output (demo v4 service-tabs.tsx LogsTab): live, the last 500
+// lines first, then new ones as they happen, over Server-Sent Events; or a
+// search of the output its server keeps (LogSearch). Every line is masked on
+// the control server. Viewers cannot read output; the page does not offer
+// this section to them.
+import { useRouterState } from '@tanstack/react-router'
 import { SearchIcon } from 'lucide-react'
 import { useState } from 'react'
 import type { Service } from '@/api/apps'
@@ -10,6 +12,7 @@ import { Input } from '@/components/ui/input'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { cn } from '@/lib/utils'
 import { useCurrentWorkspace } from '@/workspace'
+import { LogSearch } from './LogSearch'
 import { canStream, type LogLine, useEventStream, wsPath } from './queries'
 
 const KEEP = 2000
@@ -78,8 +81,42 @@ export function StreamStatus({ state }: { state: ReturnType<typeof useEventStrea
 	return <Status tone="idle">Not connected</Status>
 }
 
-/** The Logs tab. */
+/** Live output or a search of kept output; ?at= (an alert's link) opens the search at that moment. */
 export function LogsTab({ s }: { s: Service }) {
+	const search = useRouterState({ select: (r) => r.location.search as Record<string, unknown> })
+	const at = typeof search.at === 'string' && !Number.isNaN(Date.parse(search.at)) ? search.at : undefined
+	const [mode, setMode] = useState<'live' | 'search'>(at ? 'search' : 'live')
+	const choice = (m: 'live' | 'search', label: string) => (
+		<button
+			type="button"
+			role="radio"
+			aria-checked={mode === m}
+			onClick={() => setMode(m)}
+			className={cn(
+				'rounded-md px-3 py-1 text-[13px] font-medium',
+				mode === m ? 'bg-surface text-ink shadow-sm' : 'text-ink-3 hover:text-ink',
+			)}
+		>
+			{label}
+		</button>
+	)
+	return (
+		<>
+			<div
+				role="radiogroup"
+				aria-label="Which output"
+				className="mb-3 inline-flex gap-1 rounded-lg bg-sunken p-1"
+			>
+				{choice('live', 'Live')}
+				{choice('search', 'Search kept output')}
+			</div>
+			{mode === 'live' ? <LiveLogs s={s} /> : <LogSearch s={s} at={at} />}
+		</>
+	)
+}
+
+/** Live output, as it happens. */
+function LiveLogs({ s }: { s: Service }) {
 	const w = useCurrentWorkspace()
 	// A service that has never been deployed has no output to follow.
 	const { lines, state } = useServiceLogs(w.id, s.id, s.status !== 'new')

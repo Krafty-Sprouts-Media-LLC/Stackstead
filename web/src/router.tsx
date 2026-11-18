@@ -329,6 +329,7 @@ const serviceRoute = createRoute({
 /** The service page's tab for a section; Setup's sections are its settings until Task 10 splits them. */
 const SERVICE_TAB: Record<string, ServiceTab> = {
 	overview: 'overview',
+	metrics: 'metrics',
 	deployments: 'deployments',
 	runs: 'runs',
 	logs: 'logs',

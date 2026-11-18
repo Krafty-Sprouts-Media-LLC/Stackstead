@@ -83,6 +83,10 @@ export type ServerMetrics = {
 	netTxBps: (number | null)[]
 	memTotalBytes: number
 	diskTotalBytes: number
+	/** The highest reading in each bucket (Phase 5), by the same names. */
+	peak?: Partial<
+		Record<'cpuPct' | 'memUsedBytes' | 'diskUsedBytes' | 'load1' | 'netRxBps' | 'netTxBps', (number | null)[]>
+	>
 }
 
 /** Who did something. */

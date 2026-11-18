@@ -287,8 +287,14 @@ function Charts({
 					height={180}
 					unit="%"
 					max={100}
-					label={`${s.name} CPU`}
-					series={[{ key: 'cpu', name: 'CPU', values: m?.cpuPct ?? [] }]}
+					label={m?.peak?.cpuPct ? `${s.name} CPU: average and peak` : `${s.name} CPU`}
+					area={!m?.peak?.cpuPct}
+					series={[
+						{ key: 'cpu', name: 'Average', values: m?.cpuPct ?? [] },
+						...(m?.peak?.cpuPct
+							? [{ key: 'cpuPeak', name: 'Peak', values: m.peak.cpuPct, color: 'var(--chart-3)' }]
+							: []),
+					]}
 				/>
 			</ChartCard>
 			<div className="mt-4 grid gap-4 lg:grid-cols-2">
@@ -298,8 +304,21 @@ function Charts({
 						height={140}
 						unit="%"
 						max={100}
-						label={`${s.name} memory`}
-						series={[{ key: 'mem', name: 'Used', values: asPct(m?.memUsedBytes, s.memTotalBytes) }]}
+						label={m?.peak?.memUsedBytes ? `${s.name} memory: average and peak` : `${s.name} memory`}
+						area={!m?.peak?.memUsedBytes}
+						series={[
+							{ key: 'mem', name: 'Used', values: asPct(m?.memUsedBytes, s.memTotalBytes) },
+							...(m?.peak?.memUsedBytes
+								? [
+										{
+											key: 'memPeak',
+											name: 'Peak',
+											values: asPct(m.peak.memUsedBytes, s.memTotalBytes),
+											color: 'var(--chart-3)',
+										},
+									]
+								: []),
+						]}
 					/>
 				</ChartCard>
 				<ChartCard title="Disk" value={now(`${u?.disk ?? 0}%`)}>

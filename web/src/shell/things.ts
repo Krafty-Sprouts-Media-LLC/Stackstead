@@ -30,6 +30,7 @@ export const THINGS: Record<ThingKind, SectionGroup[]> = {
 		{
 			items: [
 				{ id: 'overview', label: 'Overview' },
+				{ id: 'metrics', label: 'Metrics' },
 				{ id: 'deployments', label: 'Deployments' },
 				{ id: 'runs', label: 'Scheduled runs', when: (t) => !!t.scheduled },
 				{ id: 'logs', label: 'Logs', minRole: 'developer' },
