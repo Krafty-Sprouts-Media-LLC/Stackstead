@@ -184,9 +184,9 @@ func PublicIP(ip net.IP) bool { return publicIP(ip) }
 
 // publicIP reports whether ip is on the public internet.
 func publicIP(ip net.IP) bool {
-	return !(ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsUnspecified() || ip.IsMulticast() || ip.IsInterfaceLocalMulticast() ||
-		ip.Equal(net.IPv4bcast) || isSharedOrBenchmark(ip))
+	return !ip.IsLoopback() && !ip.IsPrivate() && !ip.IsLinkLocalUnicast() && !ip.IsLinkLocalMulticast() &&
+		!ip.IsUnspecified() && !ip.IsMulticast() && !ip.IsInterfaceLocalMulticast() &&
+		!ip.Equal(net.IPv4bcast) && !isSharedOrBenchmark(ip)
 }
 
 // isSharedOrBenchmark is carrier-grade NAT (100.64.0.0/10) and the

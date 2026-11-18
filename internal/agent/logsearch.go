@@ -30,7 +30,7 @@ const (
 )
 
 // errNoRange refuses a search with no time range.
-var errNoRange = errors.New("Choose a time range to search, with its start before its end.")
+var errNoRange = errors.New("Choose a time range to search, with its start before its end.") //nolint:staticcheck // a sentence for people
 
 // cursor names a kept line: its day file and its place in it.
 type cursor struct {

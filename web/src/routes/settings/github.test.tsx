@@ -56,7 +56,9 @@ describe('github settings', () => {
 		api(true, false)
 		const first = renderAt('/w/w1/settings?tab=github')
 		// The first test in this file pays for loading the settings pages: allow it time under a full parallel run.
-		expect(await screen.findByRole('button', { name: 'Connect GitHub' }, { timeout: 5000 })).toBeInTheDocument()
+		expect(
+			await screen.findByRole('button', { name: 'Connect GitHub' }, { timeout: 5000 }),
+		).toBeInTheDocument()
 		first.history.destroy()
 	})
 

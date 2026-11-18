@@ -80,8 +80,7 @@ type Deps struct {
 	URL func() string
 }
 
-// public is the dashboard address messages link to.
-// Public is the dashboard's address, without a trailing slash.
+// Public is the dashboard's address messages link to, without a trailing slash.
 func (d *Deps) Public() string { return d.public() }
 
 func (d *Deps) public() string {

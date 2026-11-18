@@ -27,13 +27,13 @@ import (
 const keyJobTimeout = time.Minute
 
 // ErrNoWrap is a server that has not been given the backup key yet.
-var ErrNoWrap = errors.New("Waiting for another server to share the backup key.")
+var ErrNoWrap = errors.New("Waiting for another server to share the backup key.") //nolint:staticcheck // a sentence for people
 
 // errNoKeyServer is a workspace with no online server to make the key.
-var errNoKeyServer = errors.New("No server of this workspace is online to make the backup key. Check that a server's helper is running, then try again.")
+var errNoKeyServer = errors.New("No server of this workspace is online to make the backup key. Check that a server's helper is running, then try again.") //nolint:staticcheck // a sentence for people
 
 // errNoHolder is a workspace whose servers that hold the key are all offline.
-var errNoHolder = errors.New("No server that holds the backup key is online. Check that a server's helper is running, then try again.")
+var errNoHolder = errors.New("No server that holds the backup key is online. Check that a server's helper is running, then try again.") //nolint:staticcheck // a sentence for people
 
 // Jobs sends a job to a server's helper and waits for its result
 // (deploys.Engine).

@@ -397,7 +397,7 @@ func (s *Scheduler) job(ctx context.Context, r Run) (proto.Job, string, error) {
 		return proto.Job{}, "", err
 	}
 	if len(list) == 0 {
-		return proto.Job{}, "", errors.New("This service no longer follows a backup policy.")
+		return proto.Job{}, "", errors.New("This service no longer follows a backup policy.") //nolint:staticcheck // a sentence for people
 	}
 	a := list[0]
 	st, err := GetStorage(ctx, s.d.Pool, r.WorkspaceID, r.StorageID)

@@ -205,7 +205,3 @@ func TestThreeFailuresNotDelivering(t *testing.T) {
 		t.Fatalf("after it works again: sent %d, %s", w.rec.count(), w.channel(t, id).Status())
 	}
 }
-
-func instanceAdmin() actions.Actor {
-	return actions.Actor{Kind: actions.ActorPerson, Label: "root@example.com", Role: tenancy.RoleOwner, InstanceAdmin: true}
-}

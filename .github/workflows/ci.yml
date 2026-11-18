@@ -1,11 +1,17 @@
 # Continuous integration: the dashboard, the Go code, the installers, and the
-# docs site (its build fails on broken internal links).
+# docs site (its build fails on broken internal links). The Go tests are
+# spread over parallel jobs, each with its own runner and Docker; lint runs on
+# its own so a finding never hides the test results. A newer push cancels the
+# run it replaces.
 name: ci
 on:
   push:
   pull_request:
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  web:
+  web-check:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -20,8 +26,21 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run typecheck
-      - run: npm test
       - run: npm run build
+  web-test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm test
   docs:
     runs-on: ubuntu-latest
     defaults:
@@ -36,7 +55,7 @@ jobs:
           cache-dependency-path: docs/site/package-lock.json
       - run: npm ci
       - run: npm run build
-  go:
+  go-lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -46,9 +65,40 @@ jobs:
       - uses: golangci/golangci-lint-action@v9
         with:
           version: latest
-      # -p 1: the helper tests heal Docker, which removes every Stackstead container
-      # it does not expect, including other packages' test containers.
-      - run: go test -race -p 1 ./...
+  go-test:
+    name: go-test (${{ matrix.shard.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          # -p 1: the helper tests heal Docker, which removes every Stackstead
+          # container it does not expect, including other packages' test
+          # containers. They are the only tests that drive the real Docker.
+          - name: helper
+            pkgs: ./internal/agent/...
+            p: 1
+          - name: api
+            pkgs: ./internal/api/...
+            p: 1
+          - name: backups-deploys
+            pkgs: ./internal/backups/... ./internal/deploys/...
+            p: 2
+          - name: rest
+            pkgs: rest
+            p: 4
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+      - name: go test
+        run: |
+          pkgs="${{ matrix.shard.pkgs }}"
+          if [ "$pkgs" = rest ]; then
+            pkgs=$(go list ./... | grep -v -E '/internal/(agent|api|backups|deploys)(/|$)')
+          fi
+          go test -race -p ${{ matrix.shard.p }} -timeout 30m $pkgs
   install-script:
     runs-on: ubuntu-latest
     steps:
