@@ -46,11 +46,11 @@ type ImportItem struct {
 
 // ImportResult is what an import job reports.
 type ImportResult struct {
-	Fingerprint string       `json:"fingerprint,omitempty"`
-	HasRsync    bool         `json:"hasRsync,omitempty"`
-	Survey      []SurveyItem `json:"survey,omitempty"`
-	Copied      []CopyStat   `json:"copied,omitempty"`
-	Counts      []Count      `json:"counts,omitempty"`
+	Fingerprint string        `json:"fingerprint,omitempty"`
+	HasRsync    bool          `json:"hasRsync,omitempty"`
+	Survey      []SurveyItem  `json:"survey,omitempty"`
+	Copied      []CopyStat    `json:"copied,omitempty"`
+	Counts      []ImportCount `json:"counts,omitempty"`
 }
 
 // SurveyItem is what the survey found for one item: its size, or for a
@@ -61,6 +61,18 @@ type SurveyItem struct {
 	SizeBytes int64  `json:"sizeBytes,omitempty"`
 	Container string `json:"container,omitempty"`
 	Error     string `json:"error,omitempty"`
+}
+
+// ImportCount is one count taken on both sides of a copy: a table's rows
+// ("<db>.<schema>.<table>", with its newest timestamp when it has one), or
+// a folder's "files" and "bytes".
+type ImportCount struct {
+	Item        string `json:"item"`
+	What        string `json:"what"`
+	There       int64  `json:"there"`
+	Here        int64  `json:"here"`
+	NewestThere string `json:"newestThere,omitempty"`
+	NewestHere  string `json:"newestHere,omitempty"`
 }
 
 // CopyStat is how much of one item a copy moved and how long it took,

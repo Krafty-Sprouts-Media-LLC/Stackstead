@@ -216,6 +216,18 @@ func (r *Reconciler) importJob(ctx context.Context, j proto.Job, logs func(proto
 			}
 			res.Import.Copied = append(res.Import.Copied, st)
 		}
+	case proto.JobImportCheck:
+		c, err := r.copier(l, ij, j.ID, logs)
+		if err != nil {
+			return fail(err)
+		}
+		for _, it := range ij.Items {
+			counts, err := c.check(ctx, it)
+			if err != nil {
+				return fail(err)
+			}
+			res.Import.Counts = append(res.Import.Counts, counts...)
+		}
 	case proto.JobImportForget:
 		if _, err := l.run(ctx, "sed -i '/stackstead-move-"+ij.MoveID+"/d' /root/.ssh/authorized_keys"); err != nil {
 			return fail(fmt.Errorf("could not remove the move's line: %w", err))

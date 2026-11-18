@@ -130,7 +130,7 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 			return r.exportImage(cctx, j)
 		}
 		return r.importImage(cctx, j)
-	case proto.JobImportHostKey, proto.JobImportSurvey, proto.JobImportForget, proto.JobImportCopy:
+	case proto.JobImportHostKey, proto.JobImportSurvey, proto.JobImportForget, proto.JobImportCopy, proto.JobImportCheck:
 		cctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
 		return r.importJob(cctx, j, nil)
