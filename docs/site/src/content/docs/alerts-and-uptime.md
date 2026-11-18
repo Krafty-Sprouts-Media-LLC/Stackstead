@@ -1,0 +1,70 @@
+---
+title: Alerts and uptime
+description: Hear about a broken app before a visitor does, once when it starts and once when it is back; check every address every minute; and have jobs inside apps check in.
+---
+
+**What you will do:** see what Stackstead watches, read an alert, quiet one or turn a rule off, and make a check-in for a job that runs inside an app.
+
+## Before you start
+
+- A channel that is on, so alerts reach you by email or Telegram. See [Notifications](/notifications/). Without one, alerts still show in the bell and on **Alerts**.
+- Nothing else. Every rule below is on from the start, with its own points.
+
+## What Stackstead watches
+
+| Rule | It starts when | It ends when |
+|---|---|---|
+| **Site down** | an address fails two checks in a row, 30 seconds apart | one good check |
+| **Errors** | over 5% of an app's requests fail with a server error (5xx) over 5 minutes, with at least 20 requests | under 2% |
+| **Slow** | half of an app's requests take over 3 seconds over 10 minutes, with at least 20 requests | under 1.5 seconds |
+| **Crashing** | copies of an app stop 3 times in 15 minutes | 15 minutes without one |
+| **Stopped** | an app that should run has no running copy for 3 minutes | it runs |
+| **Not reporting** | a server sends nothing for 5 minutes | it reports |
+| **Disk filling** | a server's disk is over 85% full | under 80% |
+| **Disk nearly full** | over 95% | under 90% |
+| **Deploy failed** | a deploy does not finish | the next one succeeds |
+| **Scheduled run failed or missed** | a scheduled service's run fails, or has not run 10 minutes after it was due | the next run succeeds |
+| **Check-in missed or failed** | a job does not check in on time, or reports a failure | its next good call |
+| **Certificate ending** | an address's certificate ends in under 14 days | it is renewed |
+| **Backups** | a backup fails or is late, or a storage is nearly full | backups work again |
+
+A rule ends at a lower point than it starts, so a value that hovers near the line does not open and close an alert again and again.
+
+**During a deploy**, an app's Errors, Stopped and Crashing wait until it ends: a deploy stops copies on purpose.
+
+**When the control server itself is cut off** from the internet, every site would look down from it. So Site down, Not reporting, Stopped and Crashing wait until it is back, and for two minutes more while servers reconnect. A cut of over 10 minutes is told once afterwards, to the installation's channels.
+
+## What an alert tells you
+
+Each alert opens once and says **what happened**, **whether it matters** and **what to do**, with the technical line and a link (for errors and crashes, to the app's logs at the moment it started). While it lasts you are reminded at most once a day. When it ends you get one message saying how long it lasted, such as "shop-web is back after 12 minutes." A problem that ends before its message goes out sends nothing at all.
+
+Open alerts are in the **bell** at the top of every page and on **Alerts**, worst first. **Ended** lists the last 90 days. Home lists open alerts first under **Needs attention**.
+
+## Quiet an alert, or turn a rule off
+
+- **Quiet for an hour, a day, or until it ends** (developers and above): the alert stays on the page, but no more messages are sent about it.
+- **Turn this rule off for** an app or server (owners and admins): that rule raises nothing more for it until an admin turns it back on. The open alert ends without a message. Every other rule keeps working.
+
+## Uptime
+
+**Uptime** lists every public address of every app, made for you: each domain, or the app's temporary address when it has none. Each is checked every minute from the control server, with a 10-second limit and without following redirects. Any answer below 500 counts as up.
+
+Each address shows its state now, a bar a day for the last 90 days (grey days were not checked), its share of time up and its last answer. Its page shows incidents and the last day of checks. **Owners and admins** can set the **path** it asks for (such as `/health`) and **a word the page must hold**.
+
+Addresses on a private or local network are not visited.
+
+## Check-ins for jobs inside apps
+
+Stackstead knows when its own scheduled services run. A job that runs **inside** an app (a worker's nightly import, WordPress cron, a queue) can tell it too:
+
+1. On **Uptime**, under **Jobs that check in**, choose **Add a check-in** (owners and admins).
+2. Name it, and say how often it runs: every so many minutes, or once a day at a time in your time zone. Leave the grace empty for the usual: a tenth of the rhythm, at least 5 minutes.
+3. Choose **Make it**, and give the job the URL. At the end of the job: `curl -fsS <url>`. If it fails, call `<url>/fail` instead.
+
+**What you should see:** the check-in shows **Waiting for its first call**, then **On time**. If no call comes within its rhythm and grace you get a **Check-in missed** alert; the next good call ends it. Runs missed while the control server was down make one alert, not one per run. The URL is a secret: admins can see it again on the page, and **New URL** replaces it.
+
+## If it doesn't work
+
+- **No messages arrive:** check that a channel is **On** in **Settings, Notifications**. Alerts still show in the bell.
+- **An address shows Not checked:** it is on a private network, or the control server was cut off at the time.
+- **A check-in shows Missed though the job ran:** check the job calls the URL with `curl -fsS`, and that the server running it can reach the control server's address.

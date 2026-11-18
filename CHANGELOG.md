@@ -7,6 +7,21 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Added (Phase 5: basic observe)
+- **Alerts.** Fixed rules watch every app, server, scheduled job and backup: Site down, Errors, Slow, Crashing, Stopped, Not reporting, Disk filling and nearly full, Deploy failed, Scheduled run failed or missed, Check-in missed, Certificate ending, and the backup problems from Phase 4. Each alert is sent once when it starts, reminded at most once a day, and once when it ends, saying how long it lasted ("shop-web is back after 12 minutes"). A problem that ends before its message goes out sends nothing. Rules end at a lower point than they start, so a value near the line does not flap.
+- **The bell** at the top of every page counts open alerts and opens the newest. **Alerts** (in the new Monitoring group) shows what is open, worst first, with what happened, whether it matters and what to do, and what ended in the last 90 days. Developers can quiet an alert for an hour, a day or until it ends; admins can turn a rule off for one app or server. Home lists open alerts first.
+- **When the control server is the one cut off**, Site down, Not reporting, Stopped and Crashing wait instead of raising false alarms, and a cut of over 10 minutes is told once afterwards.
+- **Uptime.** Every public address is checked every minute, made for you; down only after two failures in a row. 90 days of daily bars, incidents, certificates read daily, and a path and expected word for admins to set.
+- **Check-ins** for jobs that run inside an app: the job calls a URL when it finishes (or `/fail`), and you hear when it does not.
+- **A service's Metrics:** CPU and memory with their peaks, and for an app with a site its requests, errors and response times. Server charts draw the peak too. Charts keep a point a minute for 7 days and a point an hour for 30 days ([decision 0010](docs/decisions/0010-metrics-storage.md)); the history already kept is rolled up, not lost.
+- **Logs are kept and searchable:** each server keeps its apps' output for 14 days (up to 500 MB a day per app). Search by time, text and level, read the lines around any line, and see errors per time over the last day.
+- Guide: [Alerts and uptime](docs/site/src/content/docs/alerts-and-uptime.md); the Logs and Metrics parts of [Run an app](docs/site/src/content/docs/run-an-app.md).
+
+### What to do (Phase 5)
+- Update the helpers (Servers, Helper updates) so they send app figures, site figures and errors per minute, and keep output. Until a server's helper is updated, its apps show CPU, memory and request charts as empty and their logs cannot be searched.
+- Servers that have not reported for a long time raise **Not reporting** when this version starts. Remove servers you no longer use.
+- Logs are kept under `/var/lib/stackstead/logs` on each server: allow for up to 500 MB a day per busy app, for 14 days.
+
 ### Added (Phase 4: backups)
 - **Backups.** Every service's database (a dump), files (its volumes) and settings are backed up on a schedule to S3-compatible storage: Backblaze B2, Cloudflare R2, Wasabi, AWS or MinIO. Your servers do the work with restic, pinned to one release; each backup is encrypted and sends only what changed. Each storage gets its own copy, so one that fails leaves a backup "in one place only", never lost.
 - **The backup key never leaves your servers in plain form.** Each server holds it in a form only it can open; the control server keeps only those locked copies and cannot read your backups. Owners download a **recovery kit** (the key and the restic commands to restore by hand), opened in the browser; showing it is kept in Activity.

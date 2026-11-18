@@ -157,11 +157,18 @@ In **Settings, Resources & copies**:
 
 Web traffic reaches the app through its address. For traffic that is not web, such as SMTP or MQTT, **Settings, Network & ports, Published ports** opens a port on the server straight to the app, around the web proxy. Each one is marked **This port is open to the internet.** Ports 80 and 443 belong to the web proxy; add a domain instead.
 
-## Live output
+## Logs
 
-The **Logs** section shows the app's output: the last 500 lines first, then new ones as they happen. Search it, or choose **Errors (stderr)**. Secret values are replaced with `••••` before they leave the control server.
+The **Logs** section has two views:
 
-Viewers do not get this section: output can contain personal data or secrets the app prints.
+- **Live:** the app's output, the last 500 lines first, then new ones as they happen. Search what is on screen, or choose **Errors (stderr)**.
+- **Search kept output:** the output each server keeps for 14 days (up to 500 MB a day per app). Choose a time, the text to find (matched as it is written, never as a pattern) and a level (errors or warnings, guessed from the words in each line). The newest lines come first; **Older lines** goes further back. **Around** next to a line shows the 50 lines before and after it. The bar above shows errors and warnings over the last day; choose a red bar to read that time. A link from an alert opens the search at the moment the problem started.
+
+Secret values are replaced with `••••` before they leave the control server. Viewers do not get this section: output can contain personal data or secrets the app prints.
+
+## Metrics
+
+The **Metrics** section shows the app's CPU (as a share of the server) and memory, each with the highest reading beside the average, so a short spike still shows on a long range. For an app with a site it also shows its requests, its client (4xx) and server (5xx) errors, and its response times (the median and the slowest 5%). The copies that stopped are listed under the charts with their exit code. Charts keep a point a minute for 7 days and a point an hour for 30 days. See [Alerts and uptime](/alerts-and-uptime/) for what Stackstead tells you about them.
 
 ## Roll back
 
