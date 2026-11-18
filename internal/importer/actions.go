@@ -440,6 +440,89 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 			}, nil
 		},
 	})
+
+	reg.Register(actions.Definition{
+		Name: "import.switch", Risk: actions.RiskHigh, MinRole: tenancy.RoleOwner,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				ID      uuid.UUID
+				ItemIDs []uuid.UUID
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			m, err := GetMove(ctx, tx, c.WorkspaceID, in.ID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if m.State != StateCopying || d.Runner == nil || len(in.ItemIDs) == 0 {
+				return actions.Result{}, actions.Invalid("Copy the move first, then choose what to switch.")
+			}
+			ws := c.WorkspaceID
+			return actions.Result{
+				Output:   map[string]any{"switching": len(in.ItemIDs)},
+				Activity: entry(m.ID, fmt.Sprintf("Started switching %d services from Dokploy", len(in.ItemIDs))),
+				AfterCommit: func() {
+					go func() {
+						if err := d.Runner.Switch(context.Background(), ws, m.ID, in.ItemIDs); err != nil {
+							d.Runner.logf("import: switching move %s: %v", m.ID, err)
+						}
+					}()
+				},
+			}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "import.start_on_dokploy", Risk: actions.RiskHigh, MinRole: tenancy.RoleOwner,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct{ ID, ItemID uuid.UUID }
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			m, err := GetMove(ctx, tx, c.WorkspaceID, in.ID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			items, err := loadItems(ctx, tx, m.ID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			i := slices.IndexFunc(items, func(it storedItem) bool { return it.ID == in.ItemID })
+			if i < 0 {
+				return actions.Result{}, projects.ErrNotFound
+			}
+			if items[i].State == "switched" {
+				return actions.Result{}, actions.Invalid(items[i].Name + " runs here now; it is not started on Dokploy again.")
+			}
+			cl, err := d.Dokploy(m)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if err := StartOnDokploy(ctx, cl, items[i]); err != nil {
+				return actions.Result{}, reachError(m.DokployURL, err)
+			}
+			if _, err := tx.Exec(ctx, `update import_items set detail = 'Started on Dokploy again.' where id = $1`, items[i].ID); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{Output: map[string]any{"started": true}, Activity: entry(m.ID, "Started "+items[i].Name+" on Dokploy again")}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "import.finish", Risk: actions.RiskHigh, MinRole: tenancy.RoleOwner,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct{ ID uuid.UUID }
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			m, err := GetMove(ctx, tx, c.WorkspaceID, in.ID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			return finish(ctx, tx, d, m)
+		},
+	})
 }
 
 // mapMove reads the chosen Dokploy project and maps it.

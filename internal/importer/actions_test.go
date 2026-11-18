@@ -58,6 +58,15 @@ func fakeDokploy(t *testing.T) *httptest.Server {
 			return
 		}
 		route := strings.TrimPrefix(r.URL.Path, "/api/")
+		if r.Method == http.MethodPost {
+			var body map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			for _, v := range body {
+				dokployCalled(route + " " + v)
+			}
+			_, _ = w.Write([]byte("true"))
+			return
+		}
 		a, ok := answers[route]
 		for _, k := range []string{"applicationId", "postgresId", "composeId"} {
 			if id := r.URL.Query().Get(k); id != "" {
@@ -74,6 +83,9 @@ func fakeDokploy(t *testing.T) *httptest.Server {
 	return srv
 }
 
+// dokployCalled records a change asked of the fake Dokploy ("application.stop a1").
+var dokployCalled = func(string) {}
+
 type world struct {
 	pool   *pgxpool.Pool
 	box    *secrets.Box
@@ -81,6 +93,7 @@ type world struct {
 	ws     uuid.UUID
 	server uuid.UUID
 	url    string
+	runner *importer.Runner
 }
 
 var owner = actions.Actor{Kind: actions.ActorPerson, Label: "o@example.com", Role: tenancy.RoleOwner}
@@ -98,7 +111,8 @@ func newWorld(t *testing.T) *world {
 	projects.RegisterActions(w.reg)
 	srv := fakeDokploy(t)
 	w.url = srv.URL
-	importer.RegisterActions(w.reg, importer.Deps{Box: box, HTTP: srv.Client()})
+	w.runner = &importer.Runner{Pool: pool, Box: box, HTTP: srv.Client(), Wait: func(context.Context, uuid.UUID) error { return nil }}
+	importer.RegisterActions(w.reg, importer.Deps{Box: box, HTTP: srv.Client(), Runner: w.runner})
 	return w
 }
 

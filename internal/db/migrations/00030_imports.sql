@@ -55,6 +55,7 @@ create table import_items (
     detail            text not null default '',
     counts            jsonb,       -- the last check of both sides
     checked_at        timestamptz,
+    dns               jsonb,       -- the records a switched service needs, as last seen
     unique (move_id, key)
 );
 

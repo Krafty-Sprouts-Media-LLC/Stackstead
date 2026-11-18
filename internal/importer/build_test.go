@@ -15,7 +15,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/importer"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -147,7 +146,8 @@ func (w *world) copied(t *testing.T) (string, uuid.UUID, *fakeJobs, *fakeDeploye
 		t.Fatal(err)
 	}
 	jobs, dep := &fakeJobs{}, &fakeDeployer{}
-	r := &importer.Runner{Pool: w.pool, Jobs: jobs, Engine: dep, Box: w.box, Wait: func(context.Context, uuid.UUID) error { return nil }}
+	r := w.runner
+	r.Jobs, r.Engine = jobs, dep
 	err := r.Copy(context.Background(), w.ws, uuid.MustParse(id), nil)
 	return id, project, jobs, dep, err
 }
