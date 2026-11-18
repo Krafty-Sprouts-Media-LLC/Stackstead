@@ -180,6 +180,7 @@ type ProxyConfig struct {
 
 // Route sends requests for some hosts to some upstreams.
 type Route struct {
+	ServiceID   string     `json:"serviceId,omitempty"` // whose site this is, for its figures
 	Hosts       []string   `json:"hosts"`
 	Upstreams   []string   `json:"upstreams"` // container:port on the environment network
 	ForceHTTPS  bool       `json:"forceHttps,omitempty"`

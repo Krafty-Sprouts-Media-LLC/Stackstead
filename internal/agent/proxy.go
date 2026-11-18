@@ -420,7 +420,8 @@ func buildCaddyConfig(c proto.ProxyConfig, ports Ports) ([]byte, error) {
 		auto["skip_certificates"] = skip
 	}
 	// Caddy turns HTTPS off only for servers on its http_port, so both ports are stated.
-	apps := obj{"http": obj{"http_port": ports.HTTP, "https_port": ports.HTTPS, "servers": obj{
+	// Per-host metrics let the helper report each site's requests (sitemetrics.go).
+	apps := obj{"http": obj{"http_port": ports.HTTP, "https_port": ports.HTTPS, "metrics": obj{"per_host": true}, "servers": obj{
 		"https": obj{"listen": []string{":" + strconv.Itoa(ports.HTTPS)}, "automatic_https": auto, "routes": httpsRoutes},
 		"http":  obj{"listen": []string{":" + strconv.Itoa(ports.HTTP)}, "routes": httpRoutes},
 	}}}

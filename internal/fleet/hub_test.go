@@ -446,12 +446,15 @@ func TestHubStoresContainerSamplesAndDeaths(t *testing.T) {
 	send(t, c, proto.TypeMetrics, proto.Metrics{At: at, CPUPct: 1,
 		Containers: []proto.ContainerSample{{ServiceID: svc.String(), CPUPct: 12.5, MemBytes: 300}, {ServiceID: "not-an-id", CPUPct: 1}},
 		Deaths:     []proto.Death{{ServiceID: svc.String(), Container: "ss-a-b-1", At: at, ExitCode: 137}},
+		Sites:      []proto.SiteSample{{Host: "shop.example", ServiceID: svc.String(), Requests: 9, R5xx: 2, P50Ms: 40}},
 	})
 	eventually(t, "container sample and death", func() bool {
 		var cpu float64
 		var code int
 		_ = e.pool.QueryRow(context.Background(), `select cpu_pct from container_samples where service_id = $1 and server_id = $2`, svc, id).Scan(&cpu)
 		_ = e.pool.QueryRow(context.Background(), `select exit_code from service_deaths where service_id = $1 and server_id = $2`, svc, id).Scan(&code)
-		return cpu == 12.5 && code == 137
+		var req int
+		_ = e.pool.QueryRow(context.Background(), `select requests from site_samples where service_id = $1 and host = 'shop.example'`, svc).Scan(&req)
+		return cpu == 12.5 && code == 137 && req == 9
 	})
 }

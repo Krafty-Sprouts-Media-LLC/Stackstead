@@ -58,7 +58,7 @@ func TestProxyConfig_RouteToUpstreams(t *testing.T) {
 	}
 	want := map[string]any{
 		"admin": map[string]any{"listen": "127.0.0.1:2019"},
-		"apps": map[string]any{"http": map[string]any{"http_port": float64(80), "https_port": float64(443), "servers": map[string]any{
+		"apps": map[string]any{"http": map[string]any{"http_port": float64(80), "https_port": float64(443), "metrics": map[string]any{"per_host": true}, "servers": map[string]any{
 			"https": map[string]any{"listen": []any{":443"}, "automatic_https": map[string]any{"disable_redirects": true}, "routes": []any{route}},
 			"http":  map[string]any{"listen": []any{":80"}, "routes": []any{route}},
 		}}},

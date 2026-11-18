@@ -157,6 +157,10 @@ func Run(ctx context.Context, o RunOptions) error {
 	}
 
 	buf := &ring{}
+	var sites *SiteReader
+	if rec != nil {
+		sites = rec.SiteReader()
+	}
 	var interval atomic.Int64
 	interval.Store(int64(15 * time.Second))
 	fresh := make(chan struct{}, 1)
@@ -167,6 +171,9 @@ func Run(ctx context.Context, o RunOptions) error {
 				if rec != nil {
 					m.Containers = rec.Containers(ctx)
 					m.Deaths = rec.TakeDeaths()
+					if sites != nil {
+						m.Sites, _ = sites.Read(ctx, rec.SiteHosts())
+					}
 				}
 				buf.push(m)
 				select {

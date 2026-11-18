@@ -153,7 +153,7 @@ func Routes(ctx context.Context, q db.Querier, serverID uuid.UUID, svcs []proto.
 		if t := Temporary(ctx, q, s); t != "" {
 			// A password on any of the service's domains protects its
 			// temporary address too, or the site would be open there (#103).
-			temp := proto.Route{Hosts: []string{t}, Upstreams: up, ForceHTTPS: true}
+			temp := proto.Route{ServiceID: s.ID.String(), Hosts: []string{t}, Upstreams: up, ForceHTTPS: true}
 			// A restore's test copy is behind the password the restore showed once.
 			var user, hash string
 			if q.QueryRow(ctx, `select r.username, r.password_hash from restores r join services c on c.id = $1
@@ -169,7 +169,7 @@ func Routes(ctx context.Context, q db.Querier, serverID uuid.UUID, svcs []proto.
 			out = append(out, temp)
 		}
 		for _, d := range own {
-			r := proto.Route{Hosts: []string{d.Host}, Upstreams: up, ForceHTTPS: d.ForceHTTPS, WWWRedirect: d.WWWRedirect, PathPrefix: d.PathPrefix}
+			r := proto.Route{ServiceID: s.ID.String(), Hosts: []string{d.Host}, Upstreams: up, ForceHTTPS: d.ForceHTTPS, WWWRedirect: d.WWWRedirect, PathPrefix: d.PathPrefix}
 			if d.BasicAuth != "" {
 				r.BasicAuth = &proto.BasicAuth{Username: d.BasicAuth, PasswordHash: d.authHash}
 			}
