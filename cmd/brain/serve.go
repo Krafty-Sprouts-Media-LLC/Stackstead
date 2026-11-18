@@ -44,6 +44,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tlsx"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/uptime"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/web"
@@ -273,6 +274,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	rules := &alerts.Rules{E: alertEngine, Actual: engine.Actual, Gate: gate}
 	engine.Watch(rules)
 	go alerts.Run(runCtx, gate, rules, logf)
+	go uptime.Run(runCtx, pool, &uptime.Prober{Pool: pool, Alerts: alertEngine, Gate: gate}, logf)
 	backupDeps := &backups.Deps{Pool: pool, Box: box, Jobs: engine, Online: hub.Connected, Now: time.Now, Logf: logf,
 		Notify: &alerts.Backups{E: alertEngine}, Actual: engine.Actual,
 		Push: func(ctx context.Context, server uuid.UUID) error { return engine.PushDesired(ctx, server, nil) },

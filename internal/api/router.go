@@ -31,6 +31,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tokens"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/uptime"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 
@@ -157,6 +158,7 @@ func NewRouter(d Deps) *http.ServeMux {
 		notify.RegisterActions(d.Actions, d.Notify)
 		if d.Alerts != nil {
 			alerts.RegisterActions(d.Actions, d.Alerts)
+			uptime.RegisterActions(d.Actions, d.Now)
 		}
 	}
 	if d.Platform != nil {

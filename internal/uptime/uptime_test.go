@@ -1,0 +1,327 @@
+// Tests for uptime checks: one per public address, up below 500 (and with
+// the word, when set), down only after two failures in a row, nothing while
+// the control server is cut off, a row a day, and certificates near expiry.
+package uptime_test
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/json"
+	"math/big"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db/dbtest"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/uptime"
+)
+
+type uworld struct {
+	pool    *pgxpool.Pool
+	ws, svc uuid.UUID
+	now     time.Time
+	mu      sync.Mutex
+	reach   bool
+	gate    *alerts.Gate
+	p       *uptime.Prober
+}
+
+func newUWorld(t *testing.T) *uworld {
+	t.Helper()
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	ws, _ := tenancy.NewStore(pool).CreateWorkspace(ctx, pool, "W")
+	w := &uworld{pool: pool, ws: ws.ID, svc: uuid.New(), now: time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC), reach: true}
+	server, proj, env := uuid.New(), uuid.New(), uuid.New()
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`insert into servers (id, workspace_id, name, last_seen_at) values ($1, $2, 'edge-01', now())`, []any{server, w.ws}},
+		{`insert into projects (id, workspace_id, name) values ($1, $2, 'Shop')`, []any{proj, w.ws}},
+		{`insert into environments (id, workspace_id, project_id, name, server_id) values ($1, $2, $3, 'production', $4)`, []any{env, w.ws, proj, server}},
+		{`insert into services (id, workspace_id, environment_id, kind, name, image, settings, live_settings, live_image, status)
+			values ($1, $2, $3, 'app', 'shop-web', 'nginx', '{"replicas":1,"port":80}', '{"replicas":1,"port":80}', 'nginx', 'running')`, []any{w.svc, w.ws, env}},
+	} {
+		if _, err := pool.Exec(ctx, q.sql, q.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clock := func() time.Time { return w.now }
+	e := &alerts.Engine{Pool: pool, Notify: &notify.Deps{Pool: pool, Now: clock, PublicURL: "https://control.example.com"}, Now: clock, Logf: t.Logf}
+	w.gate = &alerts.Gate{Pool: pool, E: e, Now: clock, Probe: func(context.Context) bool {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return w.reach
+	}}
+	w.gate.Tick(ctx)
+	w.p = &uptime.Prober{Pool: pool, Alerts: e, Gate: w.gate, Now: clock, Scheme: "http", Timeout: time.Second}
+	return w
+}
+
+// check adds a check of address for the service and returns its id.
+func (w *uworld) check(t *testing.T, address, path, word string) uuid.UUID {
+	t.Helper()
+	id := uuid.New()
+	if _, err := w.pool.Exec(context.Background(), `insert into uptime_checks (id, workspace_id, service_id, address, path, word) values ($1, $2, $3, $4, $5, $6)`,
+		id, w.ws, w.svc, address, path, word); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func (w *uworld) tick(t *testing.T, d time.Duration) {
+	t.Helper()
+	w.now = w.now.Add(d)
+	if err := w.p.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// last is the newest result of a check: up (nil when not checked) and status.
+func (w *uworld) last(t *testing.T, id uuid.UUID) (*bool, int) {
+	t.Helper()
+	var up *bool
+	var status *int
+	_ = w.pool.QueryRow(context.Background(), `select up, status from uptime_results where check_id = $1 order by at desc limit 1`, id).Scan(&up, &status)
+	if status == nil {
+		return up, 0
+	}
+	return up, *status
+}
+
+func (w *uworld) siteDown(t *testing.T) int {
+	t.Helper()
+	var n int
+	_ = w.pool.QueryRow(context.Background(), `select count(*) from alerts where kind = 'site-down' and state = 'open'`).Scan(&n)
+	return n
+}
+
+func host(srv *httptest.Server) string { return strings.TrimPrefix(srv.URL, "http://") }
+
+func TestSyncFollowsAddresses(t *testing.T) {
+	w := newUWorld(t)
+	ctx := context.Background()
+	_, _ = w.pool.Exec(ctx, `insert into domains (id, workspace_id, service_id, host) values ($1, $2, $3, 'shop.example.com')`, uuid.New(), w.ws, w.svc)
+	if err := uptime.Sync(ctx, w.pool); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = w.pool.Exec(ctx, `update uptime_checks set path = '/health', word = 'ok'`)
+	_, _ = w.pool.Exec(ctx, `insert into domains (id, workspace_id, service_id, host) values ($1, $2, $3, 'www.shop.example.com')`, uuid.New(), w.ws, w.svc)
+	_ = uptime.Sync(ctx, w.pool)
+	_ = uptime.Sync(ctx, w.pool)
+	rows, _ := w.pool.Query(ctx, `select address, path, word from uptime_checks order by address`)
+	var got []string
+	for rows.Next() {
+		var a, p, word string
+		_ = rows.Scan(&a, &p, &word)
+		got = append(got, a+" "+p+" "+word)
+	}
+	rows.Close()
+	if strings.Join(got, ",") != "shop.example.com /health ok,www.shop.example.com / " {
+		t.Fatalf("checks = %v", got)
+	}
+	_, _ = w.pool.Exec(ctx, `delete from domains where host = 'shop.example.com'`)
+	_ = uptime.Sync(ctx, w.pool)
+	var n int
+	_ = w.pool.QueryRow(ctx, `select count(*) from uptime_checks`).Scan(&n)
+	if n != 1 {
+		t.Fatalf("checks after a domain went = %d, want 1", n)
+	}
+}
+
+func TestUpBelow500(t *testing.T) {
+	w := newUWorld(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { rw.WriteHeader(404) }))
+	defer srv.Close()
+	id := w.check(t, host(srv), "/", "")
+	w.tick(t, 0)
+	if up, status := w.last(t, id); up == nil || !*up || status != 404 {
+		t.Fatalf("404 = up %v status %d, want up", up, status)
+	}
+}
+
+func TestDownNeedsTwoFailures(t *testing.T) {
+	w := newUWorld(t)
+	var mu sync.Mutex
+	code := 503
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		rw.WriteHeader(code)
+	}))
+	defer srv.Close()
+	w.check(t, host(srv), "/", "")
+	w.tick(t, 0)
+	if w.siteDown(t) != 0 {
+		t.Fatal("down after one failure")
+	}
+	w.tick(t, 10*time.Second) // not yet time for the re-check
+	w.tick(t, 20*time.Second) // the re-check, 30 s after the first failure
+	if w.siteDown(t) != 1 {
+		t.Fatal("not down after two failures in a row")
+	}
+	mu.Lock()
+	code = 200
+	mu.Unlock()
+	w.tick(t, 60*time.Second)
+	if w.siteDown(t) != 0 {
+		t.Fatal("still down after a good check")
+	}
+	var open, ended int
+	_ = w.pool.QueryRow(context.Background(), `select count(*) filter (where ended_at is null), count(*) filter (where ended_at is not null) from uptime_incidents`).Scan(&open, &ended)
+	if open != 0 || ended != 1 {
+		t.Fatalf("incidents open %d ended %d, want one ended", open, ended)
+	}
+}
+
+func TestRedirectNotFollowed(t *testing.T) {
+	w := newUWorld(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			http.Redirect(rw, r, "/broken", http.StatusMovedPermanently)
+			return
+		}
+		rw.WriteHeader(500)
+	}))
+	defer srv.Close()
+	id := w.check(t, host(srv), "/", "")
+	w.tick(t, 0)
+	if up, status := w.last(t, id); up == nil || !*up || status != 301 {
+		t.Fatalf("redirect = up %v status %d, want up 301", up, status)
+	}
+}
+
+func TestWordMissingIsDown(t *testing.T) {
+	w := newUWorld(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { _, _ = rw.Write([]byte("Maintenance")) }))
+	defer srv.Close()
+	id := w.check(t, host(srv), "/", "Welcome")
+	w.tick(t, 0)
+	if up, _ := w.last(t, id); up == nil || *up {
+		t.Fatalf("missing word = up %v, want down", up)
+	}
+}
+
+func TestTimeoutIsDown(t *testing.T) {
+	w := newUWorld(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(3 * time.Second):
+		case <-r.Context().Done():
+		}
+	}))
+	defer srv.Close()
+	id := w.check(t, host(srv), "/", "")
+	w.tick(t, 0)
+	if up, _ := w.last(t, id); up == nil || *up {
+		t.Fatalf("a check past its time limit = up %v, want down", up)
+	}
+}
+
+func TestGateClosedChecksNothing(t *testing.T) {
+	w := newUWorld(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { rw.WriteHeader(503) }))
+	defer srv.Close()
+	id := w.check(t, host(srv), "/", "")
+	w.reach = false
+	w.gate.Tick(context.Background())
+	for range 4 {
+		w.tick(t, 30*time.Second)
+	}
+	if up, _ := w.last(t, id); up != nil {
+		t.Fatalf("checked while cut off: up %v", *up)
+	}
+	if w.siteDown(t) != 0 {
+		t.Fatal("Site down while the control server was cut off")
+	}
+}
+
+func TestDailyRollup(t *testing.T) {
+	w := newUWorld(t)
+	ctx := context.Background()
+	id := w.check(t, "x.example", "/", "")
+	day := time.Date(2026, 11, 17, 0, 0, 0, 0, time.UTC)
+	for i, up := range []bool{true, true, true, false} {
+		_, _ = w.pool.Exec(ctx, `insert into uptime_results (check_id, at, up, status, ms) values ($1, $2, $3, 200, $4)`, id, day.Add(time.Duration(i)*time.Hour), up, 100*(i+1))
+	}
+	_, _ = w.pool.Exec(ctx, `insert into uptime_results (check_id, at, up) values ($1, $2, null)`, id, day.Add(5*time.Hour))
+	if err := uptime.Rollup(ctx, w.pool, w.now); err != nil {
+		t.Fatal(err)
+	}
+	var share float64
+	var slowest int
+	if err := w.pool.QueryRow(ctx, `select up_share, slowest_ms from uptime_days where check_id = $1 and day = '2026-11-17'`, id).Scan(&share, &slowest); err != nil || share != 0.75 || slowest != 400 {
+		t.Fatalf("day = %v %v (%v), want 0.75 and 400", share, slowest, err)
+	}
+}
+
+// tenDayCert serves TLS with a certificate that ends in 10 days.
+func tenDayCert(t *testing.T, now time.Time) *httptest.Server {
+	t.Helper()
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "shop.example"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(10 * 24 * time.Hour), IPAddresses: []net.IP{net.ParseIP("127.0.0.1")},
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {}))
+	srv.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}}
+	srv.StartTLS()
+	return srv
+}
+
+func TestCertUnder14DaysIsAdvisory(t *testing.T) {
+	w := newUWorld(t)
+	srv := tenDayCert(t, w.now)
+	defer srv.Close()
+	w.p.RootCAs = x509.NewCertPool()
+	w.p.RootCAs.AddCert(srv.Certificate())
+	w.check(t, strings.TrimPrefix(srv.URL, "https://"), "/", "")
+	if err := w.p.CertCheck(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var sev string
+	if err := w.pool.QueryRow(context.Background(), `select severity from alerts where kind = 'cert-expiring' and state = 'open'`).Scan(&sev); err != nil || sev != alerts.Advisory {
+		t.Fatalf("certificate alert = %q (%v), want advisory", sev, err)
+	}
+}
+
+func TestCheckSetNeedsAdmin(t *testing.T) {
+	w := newUWorld(t)
+	ctx := context.Background()
+	id := w.check(t, "shop.example", "/", "")
+	reg := actions.NewRegistry(w.pool)
+	uptime.RegisterActions(reg, func() time.Time { return w.now })
+	raw, _ := json.Marshal(map[string]any{"id": id, "path": "/health", "word": "ok"})
+	dev := actions.Actor{Kind: actions.ActorPerson, Label: "d@example.com", Role: tenancy.RoleDeveloper}
+	if _, err := reg.Execute(ctx, "uptime.check.set", actions.Call{Actor: dev, WorkspaceID: w.ws, Input: raw}); err == nil {
+		t.Fatal("a developer changed a check")
+	}
+	admin := actions.Actor{Kind: actions.ActorPerson, Label: "a@example.com", Role: tenancy.RoleAdmin}
+	if _, err := reg.Execute(ctx, "uptime.check.set", actions.Call{Actor: admin, WorkspaceID: w.ws, Input: raw}); err != nil {
+		t.Fatal(err)
+	}
+	bad, _ := json.Marshal(map[string]any{"id": id, "path": "health check"})
+	if _, err := reg.Execute(ctx, "uptime.check.set", actions.Call{Actor: admin, WorkspaceID: w.ws, Input: bad}); err == nil {
+		t.Fatal("a path with a space was accepted")
+	}
+}
