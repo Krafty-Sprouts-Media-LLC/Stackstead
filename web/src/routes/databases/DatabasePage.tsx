@@ -54,6 +54,7 @@ import { copy } from '../servers/AddServerDialog'
 import { Choices } from './NewDatabaseDialog'
 import {
 	baseVariable,
+	connectionAddress,
 	type DatabaseSettings,
 	engineLabel,
 	engineOf,
@@ -222,13 +223,6 @@ export function DatabasePage({ id, tab }: { id: string; tab: DatabaseTab }) {
 
 const PORT: Record<string, number> = { postgres: 5432, redis: 6379 }
 
-/** The connection address with the given password, as an app or a tunnel sees it. */
-function address(d: DatabaseSettings, host: string, port: number, pw: string) {
-	return d.engine === 'redis'
-		? `redis://:${pw}@${host}:${port}/0`
-		: `postgresql://app:${pw}@${host}:${port}/app`
-}
-
 /** Reveal or hide the password, for people allowed to; a note for others. */
 function PasswordControl({ c }: { c: Ctx }) {
 	if (!atLeast(c.w.role, 'admin'))
@@ -315,7 +309,7 @@ function Connection({ c }: { c: Ctx }) {
 				</Row>
 				<Row label="Address for apps" help="Linked apps get this whole address in one variable.">
 					<span className="font-mono break-all">
-						{address(c.d, c.s.name, port, c.password ?? '<password>')}
+						{connectionAddress(c.d, c.s.name, port, c.password ?? '<password>')}
 					</span>
 				</Row>
 			</div>
@@ -657,7 +651,9 @@ function ConnectFromComputer({ c }: { c: Ctx }) {
 									<>
 										<div>
 											Connected to {c.s.name} ({engineLabel({ ...c.d, extensions: [] })}). Use:{' '}
-											<span className="break-all text-zinc-100">{address(c.d, 'localhost', port, pw)}</span>
+											<span className="break-all text-zinc-100">
+												{connectionAddress(c.d, 'localhost', port, pw)}
+											</span>
 										</div>
 										<div className="text-zinc-500">Press Ctrl+C to close.</div>
 									</>

@@ -22,6 +22,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -428,11 +429,11 @@ func (s *Scheduler) job(ctx context.Context, r Run) (proto.Job, string, error) {
 			b.Volumes = append(b.Volumes, deploys.VolumeName(a.env, v.Name))
 		}
 	case PartDatabase:
-		var engine string
-		if err := s.d.Pool.QueryRow(ctx, `select coalesce(settings->>'engine', '') from services where id = $1`, r.ServiceID).Scan(&engine); err != nil {
+		ds, err := databaseSettings(ctx, s.d.Pool, r.ServiceID)
+		if err != nil {
 			return proto.Job{}, a.name, err
 		}
-		b.Database = &proto.DBRef{ServiceID: r.ServiceID.String(), Engine: engine}
+		b.Database = databases.Ref(r.ServiceID.String(), ds)
 	case PartSettings:
 		if b.Settings, err = s.settingsPart(ctx, r.ServiceID); err != nil {
 			return proto.Job{}, a.name, err

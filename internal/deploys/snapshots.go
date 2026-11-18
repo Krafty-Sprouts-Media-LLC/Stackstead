@@ -121,7 +121,7 @@ func (r *deployRun) snapshot(ctx context.Context, server uuid.UUID, db services.
 	bg := context.WithoutCancel(ctx)
 	r.log("Taking a snapshot of %s before the release step", db.Name)
 	res, err := r.e.job(ctx, server, proto.Job{ID: uuid.NewString(), Kind: proto.JobSnapshot, Service: proto.DesiredService{ID: db.ID.String(), Name: db.Name},
-		Snapshot: &proto.SnapshotJob{DeploymentID: r.d.ID.String(), Commit: r.d.CommitSHA, Keep: databases.KeepSnapshots, MaxBytes: databases.SnapshotMaxBytes}, Timeout: snapshotTimeout})
+		Snapshot: &proto.SnapshotJob{DeploymentID: r.d.ID.String(), Commit: r.d.CommitSHA, Keep: databases.KeepSnapshots, MaxBytes: databases.SnapshotMaxBytes, Database: dbRef(db)}, Timeout: snapshotTimeout})
 	switch {
 	case err != nil && ctx.Err() != nil:
 		return context.Cause(ctx)
@@ -278,7 +278,7 @@ func (e *Engine) restore(ws uuid.UUID, actor actions.Actor, snap databases.Snaps
 		}
 	}
 	res, err := e.job(ctx, snap.ServerID, proto.Job{ID: uuid.NewString(), Kind: proto.JobRestore, Service: proto.DesiredService{ID: db.ID.String(), Name: db.Name},
-		Restore: &proto.RestoreJob{Path: snap.Path, SHA256: snap.SHA256, Apps: apps}, Timeout: restoreTimeout})
+		Restore: &proto.RestoreJob{Path: snap.Path, SHA256: snap.SHA256, Apps: apps, Database: dbRef(db)}, Timeout: restoreTimeout})
 	switch {
 	case err != nil:
 		note("The restore of " + db.Name + " failed, so nothing changed: its server is not connected.")
@@ -298,4 +298,10 @@ func (e *Engine) restore(ws uuid.UUID, actor actions.Actor, snap databases.Snaps
 	if _, err := e.reg.Execute(ctx, "deploy.rollback", actions.Call{Actor: actor, WorkspaceID: ws, Input: raw}); err != nil {
 		note("After restoring " + db.Name + ", the app could not be rolled back: " + err.Error())
 	}
+}
+
+// dbRef names a database for a helper job, with its user and database.
+func dbRef(db services.Service) *proto.DBRef {
+	ds, _ := databases.Of(db)
+	return databases.Ref(db.ID.String(), ds)
 }

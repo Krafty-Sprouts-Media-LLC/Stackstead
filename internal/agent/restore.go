@@ -167,7 +167,7 @@ func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b
 		_ = pwr.CloseWithError(err)
 		done <- err
 	}()
-	stderr, err := ex.ExecIn(ctx, name, []string{"pg_restore", "-U", "app", "-d", "app", "--clean", "--if-exists", "--no-owner", "--no-acl", "--exit-on-error"}, pr, io.Discard)
+	stderr, err := ex.ExecIn(ctx, name, []string{"pg_restore", "-U", b.Into.Database.PGUser(), "-d", b.Into.Database.PGName(), "--clean", "--if-exists", "--no-owner", "--no-acl", "--exit-on-error"}, pr, io.Discard)
 	_ = pr.CloseWithError(io.ErrClosedPipe)
 	if dumpErr := <-done; dumpErr != nil {
 		return fail("Could not read the dump: %s", resticMessage(dumpErr))
@@ -176,7 +176,7 @@ func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b
 		return fail("The dump did not load: %s", strings.TrimSpace(stderr+" "+err.Error()))
 	}
 	var out bytes.Buffer
-	if _, err := ex.ExecIn(ctx, name, []string{"psql", "-U", "app", "-d", "app", "-tA", "-F", "|", "-c", countRows}, nil, &out); err != nil {
+	if _, err := ex.ExecIn(ctx, name, []string{"psql", "-U", b.Into.Database.PGUser(), "-d", b.Into.Database.PGName(), "-tA", "-F", "|", "-c", countRows}, nil, &out); err != nil {
 		return fail("The database loaded, but its tables could not be counted: %v", err)
 	}
 	sc := bufio.NewScanner(&out)

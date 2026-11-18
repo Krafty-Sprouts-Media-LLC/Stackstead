@@ -48,7 +48,7 @@ func newRestoreWorld(t *testing.T) *restoreWorld {
 	}
 	r.db = uuid.Must(uuid.NewV7())
 	if _, err := x.pool.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings)
-		values ($1, $2, $3, 'database', 'notes-db', 'postgres', '18', '{"engine":"postgres","version":"18"}')`, r.db, x.ws, x.env); err != nil {
+		values ($1, $2, $3, 'database', 'notes-db', 'postgres', '18', '{"database":{"engine":"postgres","version":"18","user":"notes","dbName":"notes"}}')`, r.db, x.ws, x.env); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := x.pool.Exec(ctx, `insert into database_links (database_id, service_id) values ($1, $2)`, r.db, r.notes); err != nil {
@@ -144,7 +144,7 @@ func TestRestoreStartsCopiesAndChecks(t *testing.T) {
 	if to := restores[0].Backup.Into.Volumes[vol]; !strings.HasPrefix(to, vol+"-r") {
 		t.Fatalf("files go into %q", to)
 	}
-	if db := restores[1].Backup.Into.Database; db == nil || db.ServiceID != got.Copies[r.db.String()] || db.Engine != "postgres" {
+	if db := restores[1].Backup.Into.Database; db == nil || db.ServiceID != got.Copies[r.db.String()] || db.Engine != "postgres" || db.User != "notes" || db.Name != "notes" {
 		t.Fatalf("database restore = %+v", restores[1].Backup.Into)
 	}
 	if len(r.pushed) == 0 {

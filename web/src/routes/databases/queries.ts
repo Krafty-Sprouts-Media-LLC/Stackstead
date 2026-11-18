@@ -28,6 +28,21 @@ export type DatabaseSettings = {
 	extensions?: string[]
 	redis?: RedisSettings
 	allowDeveloperTunnel?: boolean
+	/** A Postgres database's own user and database; absent means app. */
+	user?: string
+	dbName?: string
+}
+
+/**
+ * The connection address with the given password, as an app or a tunnel
+ * sees it: the database's own user and name, the password escaped. A
+ * placeholder such as <password> is shown as it is.
+ */
+export function connectionAddress(d: DatabaseSettings, host: string, port: number, pw: string) {
+	const p = /^<.*>$/.test(pw) ? pw : encodeURIComponent(pw)
+	return d.engine === 'redis'
+		? `redis://:${p}@${host}:${port}/0`
+		: `postgresql://${encodeURIComponent(d.user || 'app')}:${p}@${host}:${port}/${encodeURIComponent(d.dbName || 'app')}`
 }
 
 /** One variable of an environment, as GET /environments/{id}/variables lists it. */

@@ -89,6 +89,9 @@ type Settings struct {
 	Ports          []Port   `json:"ports,omitempty"`
 	Schedule       string   `json:"schedule,omitempty"` // 5-field cron
 	RequiredVars   []string `json:"requiredVars,omitempty"`
+	// Aliases are extra names the service answers to on its environment's
+	// network, besides its own: an imported service keeps its Dokploy name.
+	Aliases []string `json:"aliases,omitempty"`
 	// Database holds a database's own settings (Phase 2 Task 16).
 	Database json.RawMessage `json:"database,omitempty"`
 }
@@ -112,7 +115,11 @@ func ParseSettings(raw json.RawMessage) (Settings, error) {
 var (
 	varName    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	volumeName = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,62}$`)
+	aliasName  = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 )
+
+// maxAliases is how many extra network names a service may have.
+const maxAliases = 5
 
 func validPort(p int) bool { return p >= 1 && p <= 65535 }
 
@@ -120,6 +127,14 @@ func validPort(p int) bool { return p >= 1 && p <= 65535 }
 // server, with a message saying what to change. It also fills in values that
 // follow from others (the health check port from the app's port).
 func (s *Settings) Check() error {
+	if len(s.Aliases) > maxAliases {
+		return actions.Invalid("A service can have at most 5 extra network names.")
+	}
+	for _, a := range s.Aliases {
+		if !aliasName.MatchString(a) || strings.HasPrefix(a, "ss-") {
+			return actions.Invalid("An extra network name uses lowercase letters, digits and dashes, at most 63 characters, and cannot start with ss-.")
+		}
+	}
 	if s.Port != 0 && !validPort(s.Port) {
 		return actions.Invalid("The port must be between 1 and 65535.")
 	}

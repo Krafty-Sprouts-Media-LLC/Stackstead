@@ -46,7 +46,7 @@ func labels(s services.Service) map[string]string {
 func toDesired(s services.Service, image string, st services.Settings, res variables.Resolved, auth *proto.RegistryAuth) proto.DesiredService {
 	d := proto.DesiredService{
 		ID: s.ID.String(), Name: s.Name, Image: image, Command: st.Command, Env: res.Env, Files: res.Files,
-		Network: NetworkName(s.EnvironmentID), Aliases: []string{s.Name}, Replicas: st.Replicas,
+		Network: NetworkName(s.EnvironmentID), Aliases: append([]string{s.Name}, st.Aliases...), Replicas: st.Replicas,
 		CPU: st.CPU, MemoryBytes: st.MemoryBytes, StopGrace: st.StopGrace.Duration, Labels: labels(s),
 		OneCopyAtATime: st.OneCopyAtATime, Schedule: st.Schedule, Auth: auth,
 		Health: proto.HealthCheck{Kind: st.Health.Kind, Path: st.Health.Path, Port: st.Health.Port, Command: st.Health.Command, Timeout: st.Health.Timeout.Duration},

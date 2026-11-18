@@ -48,10 +48,30 @@ type Repo struct {
 	SecretKey   string `json:"secretKey"`
 }
 
-// DBRef names a database service and its engine (postgres or redis).
+// DBRef names a database service and its engine (postgres or redis), and
+// for Postgres the user and database the helper's commands run as (empty
+// means app, as Stackstead creates them; an imported database keeps its own).
 type DBRef struct {
 	ServiceID string `json:"serviceId"`
 	Engine    string `json:"engine"`
+	User      string `json:"user,omitempty"`
+	Name      string `json:"name,omitempty"`
+}
+
+// PGUser is the Postgres user to run as.
+func (d *DBRef) PGUser() string {
+	if d == nil || d.User == "" {
+		return "app"
+	}
+	return d.User
+}
+
+// PGName is the Postgres database to run in.
+func (d *DBRef) PGName() string {
+	if d == nil || d.Name == "" {
+		return "app"
+	}
+	return d.Name
 }
 
 // Retention is restic's --keep-* counts.

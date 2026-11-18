@@ -49,16 +49,18 @@ const (
 type SnapshotJob struct {
 	DeploymentID string `json:"deploymentId"`
 	Commit       string `json:"commit,omitempty"`
-	Keep         int    `json:"keep"`     // snapshots kept per database, 3
-	MaxBytes     int64  `json:"maxBytes"` // a database over this is not dumped
+	Keep         int    `json:"keep"`               // snapshots kept per database, 3
+	MaxBytes     int64  `json:"maxBytes"`           // a database over this is not dumped
+	Database     *DBRef `json:"database,omitempty"` // its user and database name
 }
 
 // RestoreJob is one snapshot to restore. Apps are the services linked to
 // the database: stopped while it restores, then started again.
 type RestoreJob struct {
-	Path   string           `json:"path"`
-	SHA256 string           `json:"sha256"`
-	Apps   []DesiredService `json:"apps,omitempty"`
+	Path     string           `json:"path"`
+	SHA256   string           `json:"sha256"`
+	Apps     []DesiredService `json:"apps,omitempty"`
+	Database *DBRef           `json:"database,omitempty"` // its user and database name
 }
 
 // Snapshot is a snapshot a helper took.

@@ -7,12 +7,15 @@
 package databases
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math/big"
+	neturl "net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -28,6 +31,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 // Engines and the versions offered.
@@ -62,7 +66,30 @@ type Settings struct {
 	Extensions           []string      `json:"extensions,omitempty"`
 	Redis                RedisSettings `json:"redis,omitzero"`
 	AllowDeveloperTunnel bool          `json:"allowDeveloperTunnel,omitempty"`
+	// User and DBName are a Postgres database's user and database; empty
+	// means app. Only an imported database has others: it keeps its own.
+	User   string `json:"user,omitempty"`
+	DBName string `json:"dbName,omitempty"`
 }
+
+// PostgresUser is the user a Postgres database's commands and address use.
+func PostgresUser(d Settings) string { return cmp.Or(d.User, "app") }
+
+// PostgresDB is the database a Postgres database's commands and address use.
+func PostgresDB(d Settings) string { return cmp.Or(d.DBName, "app") }
+
+// Ref names the database for a helper job, with its user and database.
+func Ref(serviceID string, d Settings) *proto.DBRef {
+	r := &proto.DBRef{ServiceID: serviceID, Engine: d.Engine}
+	if d.Engine == Postgres {
+		r.User, r.Name = PostgresUser(d), PostgresDB(d)
+	}
+	return r
+}
+
+// pgName is a Postgres user or database name Stackstead accepts: it goes
+// into commands and addresses as it is.
+var pgName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}$`)
 
 // Of reads a database service's settings.
 func Of(s services.Service) (Settings, error) {
@@ -85,6 +112,21 @@ func Password() string {
 		b[i] = alphabet[n.Int64()]
 	}
 	return string(b)
+}
+
+// checkPassword refuses a chosen password that cannot be stored as it is:
+// none, a control character, or (Redis, whose config file holds it) a
+// space or a quote.
+func checkPassword(engine, pw string) error {
+	if pw == "" || len(pw) > 512 {
+		return actions.Invalid("The database password must be 1 to 512 characters.")
+	}
+	for _, r := range pw {
+		if r < 0x20 || r == 0x7f || engine == Redis && (r == ' ' || r == '"' || r == '\'') {
+			return actions.Invalid("The database password has a character that cannot be stored as it is (a line break, a control character, or for Redis a space or a quote).")
+		}
+	}
+	return nil
 }
 
 // redisConfig is the whole Redis configuration, password included.
@@ -150,7 +192,10 @@ func plan(d *Settings, name string) (image, tag string, st services.Settings, er
 		}
 		st.Port = 5432
 		st.Volumes = []services.Volume{{Name: "db-" + name, Path: path}}
-		st.Health = services.Health{Kind: "exec", Command: []string{"pg_isready", "-U", "app", "-d", "app"}}
+		if d.User != "" && !pgName.MatchString(d.User) || d.DBName != "" && !pgName.MatchString(d.DBName) {
+			return "", "", st, actions.Invalid("A database user or name may use letters, digits, _ . and -, at most 63 characters.")
+		}
+		st.Health = services.Health{Kind: "exec", Command: []string{"pg_isready", "-U", PostgresUser(*d), "-d", PostgresDB(*d)}}
 	case Redis:
 		if !slices.Contains(redisVersions, d.Version) {
 			return "", "", st, actions.Invalid("Redis " + d.Version + " is not offered. Choose 8.")
@@ -162,6 +207,7 @@ func plan(d *Settings, name string) (image, tag string, st services.Settings, er
 		st.Port = 6379
 		st.Command = []string{"redis-server", RedisConfigFile}
 		st.Volumes = []services.Volume{{Name: "db-" + name, Path: "/data"}}
+		d.User, d.DBName = "", ""
 		st.Health = services.Health{Kind: "exec", Command: []string{"sh", "-c", `REDISCLI_AUTH="$(sed -n 's/^requirepass //p' ` + RedisConfigFile + `)" redis-cli ping | grep -q PONG`}}
 	default:
 		return "", "", st, actions.Invalid("Choose postgres or redis.")
@@ -174,6 +220,15 @@ func plan(d *Settings, name string) (image, tag string, st services.Settings, er
 // Create adds a database service with a new password to an environment.
 // Copying an environment uses it too, so copies get new, empty databases.
 func Create(ctx context.Context, tx pgx.Tx, box *secrets.Box, wsID uuid.UUID, env projects.Environment, name string, d Settings) (uuid.UUID, error) {
+	return CreateWith(ctx, tx, box, wsID, env, name, d, Password())
+}
+
+// CreateWith is Create with a chosen password, as an imported database
+// keeps the one it had (Redis: written into requirepass).
+func CreateWith(ctx context.Context, tx pgx.Tx, box *secrets.Box, wsID uuid.UUID, env projects.Environment, name string, d Settings, password string) (uuid.UUID, error) {
+	if err := checkPassword(d.Engine, password); err != nil {
+		return uuid.Nil, err
+	}
 	name, err := services.CheckName(name)
 	if err != nil {
 		return uuid.Nil, err
@@ -195,7 +250,7 @@ func Create(ctx context.Context, tx pgx.Tx, box *secrets.Box, wsID uuid.UUID, en
 		id, wsID, env.ID, name, image, tag, b); err != nil {
 		return uuid.Nil, err
 	}
-	pw := Password()
+	pw := password
 	set := func(n, v string, m variables.Meta) error {
 		return variables.Insert(ctx, tx, box, wsID, env.ID, &id, n, v, m)
 	}
@@ -204,8 +259,8 @@ func Create(ctx context.Context, tx pgx.Tx, box *secrets.Box, wsID uuid.UUID, en
 		err = errors.Join(
 			set("POSTGRES_PASSWORD", pw, variables.Meta{Secret: true, AsFile: PostgresPasswordFile, Version: 1}),
 			set("POSTGRES_PASSWORD_FILE", PostgresPasswordFile, variables.Meta{Version: 1}),
-			set("POSTGRES_USER", "app", variables.Meta{Version: 1}),
-			set("POSTGRES_DB", "app", variables.Meta{Version: 1}),
+			set("POSTGRES_USER", PostgresUser(d), variables.Meta{Version: 1}),
+			set("POSTGRES_DB", PostgresDB(d), variables.Meta{Version: 1}),
 		)
 	case Redis:
 		// The password lives only in the config file; REDIS_URL reads it from there.
@@ -246,14 +301,16 @@ func Automatic(box *secrets.Box) func(ctx context.Context, q db.Querier, s servi
 				if err != nil {
 					return nil, err
 				}
-				base, url = "DATABASE_URL", "postgresql://app:"+pw+"@"+d.Name+":5432/app"
+				u := neturl.URL{Scheme: "postgresql", User: neturl.UserPassword(PostgresUser(ds), pw), Host: d.Name + ":5432", Path: "/" + PostgresDB(ds)}
+				base, url = "DATABASE_URL", u.String()
 			case Redis:
 				conf, err := variables.ValueOf(ctx, q, box, s.WorkspaceID, d.ID, "REDIS_CONFIG")
 				if err != nil {
 					return nil, err
 				}
 				pw := redisPassword(conf)
-				base, url = "REDIS_URL", "redis://:"+pw+"@"+d.Name+":6379/0"
+				u := neturl.URL{Scheme: "redis", User: neturl.UserPassword("", pw), Host: d.Name + ":6379", Path: "/0"}
+				base, url = "REDIS_URL", u.String()
 			default:
 				continue
 			}

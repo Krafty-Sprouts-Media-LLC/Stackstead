@@ -157,7 +157,7 @@ describe('databases list', () => {
 			extensions: ['pgvector'],
 		})
 		expect(router.state.location.pathname).toBe('/w/w1/databases/d1')
-	})
+	}, 20_000) // types, clicks and navigates: slow on a cold start
 })
 
 describe('database page', () => {

@@ -4,12 +4,14 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"net"
 	"net/http"
+	neturl "net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +22,7 @@ import (
 type dbInfo struct {
 	ID, Name, EnvID, EnvName string
 	Engine, Version          string
+	User, DB                 string // a Postgres database's own; empty means app
 	Port                     int
 }
 
@@ -67,13 +70,14 @@ func (a *app) findDatabase(ctx context.Context, c config, which string) (dbInfo,
 	var svc struct {
 		Settings struct {
 			Port     int
-			Database struct{ Engine, Version string }
+			Database struct{ Engine, Version, User, DBName string }
 		}
 	}
 	if err := a.call(ctx, c, http.MethodGet, "/api/v1/workspaces/"+c.WorkspaceID+"/services/"+d.ID, nil, &svc); err != nil {
 		return dbInfo{}, err
 	}
-	d.Engine, d.Version, d.Port = svc.Settings.Database.Engine, svc.Settings.Database.Version, svc.Settings.Port
+	sd := svc.Settings.Database
+	d.Engine, d.Version, d.User, d.DB, d.Port = sd.Engine, sd.Version, sd.User, sd.DBName, svc.Settings.Port
 	return d, nil
 }
 
@@ -150,9 +154,9 @@ func (a *app) dbConnect(ctx context.Context, args []string) int {
 	if pw == "" {
 		pw = "<ask an admin for the password>"
 	}
-	what, url := "PostgreSQL "+d.Version, fmt.Sprintf("postgresql://app:%s@localhost:%d/app", pw, local)
+	what, url := "PostgreSQL "+d.Version, connectURL(d, pw, local)
 	if d.Engine == "redis" {
-		what, url = "Redis "+d.Version, fmt.Sprintf("redis://:%s@localhost:%d/0", pw, local)
+		what = "Redis " + d.Version
 	}
 	_, _ = fmt.Fprintf(a.stdout, "Connected to %s (%s). Use: %s\nPress Ctrl+C to close.\n", d.Name, what, url)
 
@@ -239,4 +243,19 @@ func (a *app) relay(ctx context.Context, conn net.Conn, tunnel, token string) {
 	if errors.As(err, &ce) && ce.Reason != "" && ce.Code != websocket.StatusNormalClosure {
 		_, _ = fmt.Fprintln(a.stderr, "The tunnel closed:", ce.Reason)
 	}
+}
+
+// connectURL is the address a local client uses through the tunnel: the
+// database's own user and name, the password escaped. The placeholder for
+// asking an admin is shown as it is.
+func connectURL(d dbInfo, pw string, port int) string {
+	user, db := cmp.Or(d.User, "app"), cmp.Or(d.DB, "app")
+	if !strings.HasPrefix(pw, "<") {
+		pw = neturl.UserPassword("", pw).String()[1:] // escaped as a URL password
+		user, db = neturl.User(user).String(), neturl.PathEscape(db)
+	}
+	if d.Engine == "redis" {
+		return fmt.Sprintf("redis://:%s@localhost:%d/0", pw, port)
+	}
+	return fmt.Sprintf("postgresql://%s:%s@localhost:%d/%s", user, pw, port, db)
 }

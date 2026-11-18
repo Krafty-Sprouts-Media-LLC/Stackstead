@@ -383,7 +383,7 @@ func (r *Reconciler) backupDatabase(ctx context.Context, b *proto.BackupJob, pw 
 	file := "database.dump"
 	switch b.Database.Engine {
 	case "postgres":
-		cmd = []string{"pg_dump", "-U", "app", "-d", "app", "--format=custom"}
+		cmd = []string{"pg_dump", "-U", b.Database.PGUser(), "-d", b.Database.PGName(), "--format=custom"}
 	case "redis":
 		// The password stays inside the container: read from its own config.
 		cmd = []string{"sh", "-c", `REDISCLI_AUTH="$(sed -n 's/^requirepass //p' /usr/local/etc/redis/stackstead.conf)" redis-cli --rdb -`}

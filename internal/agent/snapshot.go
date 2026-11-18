@@ -7,6 +7,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -42,6 +43,12 @@ type Snapshots struct {
 	// another.
 	Create func(name string) (io.WriteCloser, error)
 	Now    func() time.Time
+	// User and DB are the Postgres user and database; empty means app.
+	User, DB string
+}
+
+func (s *Snapshots) who() []string {
+	return []string{"-U", cmp.Or(s.User, "app"), "-d", cmp.Or(s.DB, "app")}
 }
 
 // SnapshotRecord is the record kept beside a snapshot.
@@ -87,7 +94,7 @@ func (s *Snapshots) create(name string) (io.WriteCloser, error) {
 // query runs one SQL statement as the app's user and gives its one value.
 func (s *Snapshots) query(ctx context.Context, q string) (string, error) {
 	var out strings.Builder
-	stderr, err := s.Exec(ctx, []string{"psql", "-U", "app", "-d", "app", "-v", "ON_ERROR_STOP=1", "-Atc", q}, nil, &out)
+	stderr, err := s.Exec(ctx, append(append([]string{"psql"}, s.who()...), "-v", "ON_ERROR_STOP=1", "-Atc", q), nil, &out)
 	if err != nil {
 		return "", fmt.Errorf("%v: %s", err, strings.TrimSpace(stderr))
 	}
@@ -124,7 +131,7 @@ func (s *Snapshots) Take(ctx context.Context, databaseID, deploymentID, commit s
 	}
 	h := sha256.New()
 	cw := &countWriter{w: io.MultiWriter(w, h)}
-	stderr, dumpErr := s.Exec(ctx, []string{"pg_dump", "-U", "app", "-d", "app", "--format=custom"}, nil, cw)
+	stderr, dumpErr := s.Exec(ctx, append(append([]string{"pg_dump"}, s.who()...), "--format=custom"), nil, cw)
 	closeErr := w.Close()
 	fail := func(err error) (proto.Snapshot, error) {
 		_ = os.Remove(partial)
@@ -227,7 +234,7 @@ func (s *Snapshots) Restore(ctx context.Context, databaseID, path, sum string) e
 	if _, err := s.query(ctx, "select count(pg_terminate_backend(pid)) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid()"); err != nil {
 		return snapshotError("The other connections to the database could not be closed, so nothing changed: " + err.Error())
 	}
-	stderr, err := s.Exec(ctx, []string{"pg_restore", "-U", "app", "-d", "app", "--single-transaction", "--clean", "--if-exists", "--no-owner", "--no-acl", "--exit-on-error"}, f, io.Discard)
+	stderr, err := s.Exec(ctx, append(append([]string{"pg_restore"}, s.who()...), "--single-transaction", "--clean", "--if-exists", "--no-owner", "--no-acl", "--exit-on-error"), f, io.Discard)
 	if err != nil {
 		return snapshotError("The restore failed, so nothing changed: " + strings.TrimSpace(lastLines(stderr, 5)))
 	}
@@ -283,6 +290,13 @@ func (r *Reconciler) snapshotJob(ctx context.Context, j proto.Job) proto.JobResu
 	s := &Snapshots{Root: root, Exec: func(ctx context.Context, cmd []string, in io.Reader, out io.Writer) (string, error) {
 		return ex.ExecIn(ctx, name, cmd, in, out)
 	}}
+	var ref *proto.DBRef
+	if j.Snapshot != nil {
+		ref = j.Snapshot.Database
+	} else if j.Restore != nil {
+		ref = j.Restore.Database
+	}
+	s.User, s.DB = ref.PGUser(), ref.PGName()
 	switch {
 	case j.Kind == proto.JobSnapshot && j.Snapshot != nil:
 		snap, err := s.Take(ctx, j.Service.ID, j.Snapshot.DeploymentID, j.Snapshot.Commit, j.Snapshot.Keep, j.Snapshot.MaxBytes)

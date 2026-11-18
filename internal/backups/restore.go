@@ -27,6 +27,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
@@ -68,6 +69,8 @@ type member struct {
 	Name    string            `json:"name"`
 	Kind    string            `json:"kind"`
 	Engine  string            `json:"engine,omitempty"`
+	User    string            `json:"user,omitempty"`   // a Postgres database's user and
+	DBName  string            `json:"dbName,omitempty"` // database; empty means app
 	Parts   []string          `json:"parts"`
 	Points  map[string]string `json:"points"`  // part -> snapshot
 	Volumes map[string]string `json:"volumes"` // live volume -> the copy's new one
@@ -224,7 +227,8 @@ func (d *Deps) newMember(ctx context.Context, q db.Querier, c actions.Call, live
 	}
 	m := member{Live: live, Copy: uuid.Must(uuid.NewV7()), Name: name, Kind: kind, Parts: parts, Points: map[string]string{}, Volumes: map[string]string{}}
 	if kind == "database" {
-		_ = q.QueryRow(ctx, `select coalesce(settings->>'engine', '') from services where id = $1`, live).Scan(&m.Engine)
+		ds, _ := databaseSettings(ctx, q, live)
+		m.Engine, m.User, m.DBName = ds.Engine, ds.User, ds.DBName
 	}
 	ds, err := deploys.RunningOf(ctx, q, d.Box, live)
 	if err != nil {
@@ -442,7 +446,7 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 			c.Detail = up
 		case m.Engine == "postgres" && m.Points[PartDatabase] != "":
 			res, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase],
-				Into: &proto.RestoreTarget{Database: &proto.DBRef{ServiceID: m.Copy.String(), Engine: "postgres"}}})
+				Into: &proto.RestoreTarget{Database: m.ref()}})
 			if err != nil {
 				c.Detail = sentence(err)
 			} else {
@@ -676,4 +680,21 @@ func (d *Deps) startRestore(ctx context.Context, tx pgx.Tx, c actions.Call, in r
 		return uuid.Nil, "", err
 	}
 	return id, password, nil
+}
+
+// ref names the member's copy for a helper job, with the live database's
+// user and database (the copy runs with the same settings).
+func (m member) ref() *proto.DBRef {
+	return databases.Ref(m.Copy.String(), databases.Settings{Engine: m.Engine, User: m.User, DBName: m.DBName})
+}
+
+// databaseSettings reads a database service's own settings, which sit
+// under "database" in its service settings.
+func databaseSettings(ctx context.Context, q db.Querier, id uuid.UUID) (databases.Settings, error) {
+	var ds databases.Settings
+	var raw []byte
+	if err := q.QueryRow(ctx, `select coalesce(settings->'database', '{}') from services where id = $1`, id).Scan(&raw); err != nil {
+		return ds, err
+	}
+	return ds, json.Unmarshal(raw, &ds)
 }
