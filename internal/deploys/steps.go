@@ -213,6 +213,12 @@ func (s *Steps) Log(ctx context.Context, dep uuid.UUID, key string) (string, err
 	return text, err
 }
 
+// StepLog returns a step's whole log as it is kept, read with q.
+func StepLog(ctx context.Context, q db.Querier, dep uuid.UUID, key string) (string, error) {
+	text, _, err := logAt(ctx, q, dep, key)
+	return text, err
+}
+
 // LogAt is Log, and how many bytes the log has held: a follower skips
 // events with a smaller Offset, which the log already shows.
 func (s *Steps) LogAt(ctx context.Context, dep uuid.UUID, key string) (string, int64, error) {
@@ -246,7 +252,12 @@ func sizeText(n int64) string {
 
 // List returns a deployment's steps in the order they began.
 func (s *Steps) List(ctx context.Context, dep uuid.UUID) ([]Step, error) {
-	rows, err := s.pool.Query(ctx, `select key, state, started_at, run_at, finished_at, coalesce(message, '')
+	return StepsOf(ctx, s.pool, dep)
+}
+
+// StepsOf lists a deployment's steps with q (a transaction, say).
+func StepsOf(ctx context.Context, q db.Querier, dep uuid.UUID) ([]Step, error) {
+	rows, err := q.Query(ctx, `select key, state, started_at, run_at, finished_at, coalesce(message, '')
 		from deployment_steps where deployment_id = $1 order by started_at, key`, dep)
 	if err != nil {
 		return nil, err

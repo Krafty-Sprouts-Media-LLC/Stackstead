@@ -4,12 +4,13 @@
 package api
 
 import (
-	"context"
+	"errors"
 	"net/http"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/logs"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
@@ -17,9 +18,6 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
-// logJobTimeout is how long the control server waits for a search: the
-// helper's own limit (10 s) and time to send the page.
-const logJobTimeout = 20 * time.Second
 
 var (
 	errNoLogRange  = invalid("Choose a time range to search, with its start before its end.")
@@ -47,28 +45,20 @@ func (s *server) logService(w http.ResponseWriter, r *http.Request) (services.Se
 
 // runLogJob sends a log job and answers with its page, masked.
 func (s *server) runLogJob(w http.ResponseWriter, r *http.Request, x services.Service, server uuid.UUID, kind proto.JobKind, q proto.LogQuery) {
-	mask, err := variables.CleanerFor(r.Context(), s.Pool, s.Box, x.WorkspaceID, x.ID)
+	clean, err := variables.CleanerFor(r.Context(), s.Pool, s.Box, x.WorkspaceID, x.ID)
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), logJobTimeout)
-	defer cancel()
-	res, err := s.LogJobs.RunJob(ctx, server, proto.Job{ID: uuid.NewString(), Kind: kind, Timeout: logJobTimeout, Logs: &q}, nil)
-	if err != nil {
+	page, err := logs.Search(r.Context(), s.LogJobs, server, kind, q, clean)
+	var je *logs.JobError
+	switch {
+	case errors.As(err, &je):
+		WriteError(w, invalid(je.Message), s.Logf)
+		return
+	case err != nil:
 		WriteError(w, errLogsOffline, s.Logf)
 		return
-	}
-	if !res.OK || res.Logs == nil {
-		WriteError(w, invalid(res.Message), s.Logf)
-		return
-	}
-	page := *res.Logs
-	if page.Lines == nil {
-		page.Lines = []proto.LogLine{}
-	}
-	for i := range page.Lines {
-		page.Lines[i].Text = mask(page.Lines[i].Text)
 	}
 	writeJSON(w, 200, page)
 }
