@@ -369,3 +369,11 @@ func MaskerFor(ctx context.Context, q db.Querier, box *secrets.Box, wsID, servic
 	}
 	return func(text string) string { return MaskValues(values, text) }, nil
 }
+
+// secretName matches variable names that usually hold secrets.
+var secretName = regexp.MustCompile(`(?i)(PASS|SECRET|TOKEN|KEY|PRIVATE|CREDENTIAL)`)
+
+// LooksSecret reports whether a variable's name suggests it holds a secret
+// (a password, token, key or credential). Imports use it to keep such
+// variables secret when the source does not say.
+func LooksSecret(name string) bool { return secretName.MatchString(name) }

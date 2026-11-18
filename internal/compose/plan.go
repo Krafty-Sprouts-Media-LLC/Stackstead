@@ -24,6 +24,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 )
 
 // Report levels.
@@ -79,8 +80,7 @@ func (p *ImportPlan) note(level, format string, args ...any) {
 }
 
 var (
-	refRE    = regexp.MustCompile(`\$\{?([A-Za-z_][A-Za-z0-9_]*)`)
-	secretRE = regexp.MustCompile(`(?i)(PASS|SECRET|TOKEN|KEY|PRIVATE|CREDENTIAL)`)
+	refRE = regexp.MustCompile(`\$\{?([A-Za-z_][A-Za-z0-9_]*)`)
 )
 
 // splitImage splits "ghcr.io/org/app:v2" into image and tag (latest when none).
@@ -199,11 +199,11 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 			}
 			// Kept as a reference: the value is filled in at deploy, so the
 			// app gets the variable under the name it reads.
-			ps.Vars = append(ps.Vars, PlannedVar{Name: k, Value: *v, Expand: true, Secret: secretRE.MatchString(k)})
+			ps.Vars = append(ps.Vars, PlannedVar{Name: k, Value: *v, Expand: true, Secret: variables.LooksSecret(k)})
 			p.note(Info, "%s: %s gets its value from %s, which you set in Stackstead.", n, k, strings.Join(slices.Compact(from), ", "))
 			continue
 		}
-		ps.Vars = append(ps.Vars, PlannedVar{Name: k, Value: *v, Secret: secretRE.MatchString(k)})
+		ps.Vars = append(ps.Vars, PlannedVar{Name: k, Value: *v, Secret: variables.LooksSecret(k)})
 	}
 	if len(sc.EnvFiles) > 0 {
 		p.note(Warn, "%s: reads an env file; set those variables in Stackstead instead.", n)
