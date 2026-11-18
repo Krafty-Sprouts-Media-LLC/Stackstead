@@ -269,6 +269,10 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	notifyDeps := &notify.Deps{Pool: pool, Box: box, Senders: notify.DefaultSenders(), Now: time.Now, Logf: logf, URL: address.PublicURL}
 	alertEngine := &alerts.Engine{Pool: pool, Notify: notifyDeps, Now: time.Now, Logf: logf}
 	go notifyDeps.Run(runCtx)
+	gate := &alerts.Gate{Pool: pool, E: alertEngine}
+	rules := &alerts.Rules{E: alertEngine, Actual: engine.Actual, Gate: gate}
+	engine.Watch(rules)
+	go alerts.Run(runCtx, gate, rules, logf)
 	backupDeps := &backups.Deps{Pool: pool, Box: box, Jobs: engine, Online: hub.Connected, Now: time.Now, Logf: logf,
 		Notify: &alerts.Backups{E: alertEngine}, Actual: engine.Actual,
 		Push: func(ctx context.Context, server uuid.UUID) error { return engine.PushDesired(ctx, server, nil) },

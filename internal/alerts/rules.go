@@ -1,0 +1,480 @@
+package alerts
+
+// The fixed rules (design section 7). Each fires at one point and clears at
+// a lower one, so a value hovering between them neither opens nor closes an
+// alert. Errors, Stopped and Crashing wait while a service deploys; Server
+// not reporting, Stopped and Crashing wait while the gate is shut.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/robfig/cron/v3"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// Rule points.
+const (
+	errorsWindow   = 5 * time.Minute
+	errorsFirePct  = 5
+	errorsClearPct = 2
+	minRequests    = 20
+	slowWindow     = 10 * time.Minute
+	slowFireMs     = 3000
+	slowClearMs    = 1500
+	crashWindow    = 15 * time.Minute
+	crashDeaths    = 3
+	stoppedAfter   = 3 * time.Minute
+	silentFor      = 5 * time.Minute
+	diskFillingPct = 85
+	diskFillingOK  = 80
+	diskFullPct    = 95
+	diskFullOK     = 90
+	runGrace       = 10 * time.Minute
+	recentSample   = 5 * time.Minute
+	RulesEvery     = 30 * time.Second
+)
+
+// Rules evaluates the fixed rules on every Tick, and hears deploys and
+// scheduled runs end.
+type Rules struct {
+	E    *Engine
+	Pool *pgxpool.Pool // nil: E.Pool
+	// Actual is what a server last reported it runs.
+	Actual func(server uuid.UUID) (proto.Actual, bool)
+	// Deploying reports whether a service is being deployed now; nil asks
+	// the database.
+	Deploying func(ctx context.Context, service uuid.UUID) bool
+	Gate      *Gate
+	Now       func() time.Time
+
+	mu           sync.Mutex
+	stoppedSince map[uuid.UUID]time.Time
+}
+
+func (r *Rules) now() time.Time {
+	if r.Now != nil {
+		return r.Now()
+	}
+	return time.Now()
+}
+
+func (r *Rules) pool() *pgxpool.Pool {
+	if r.Pool != nil {
+		return r.Pool
+	}
+	return r.E.Pool
+}
+
+func (r *Rules) deploying(ctx context.Context, svc uuid.UUID) bool {
+	if r.Deploying != nil {
+		return r.Deploying(ctx, svc)
+	}
+	var on bool
+	_ = r.pool().QueryRow(ctx, `select exists (select 1 from deployments where status in ('queued', 'running', 'waiting')
+		and (service_id = $1 or $1 = any(service_ids)))`, svc).Scan(&on)
+	return on
+}
+
+// watched is a service that should be running.
+type watched struct {
+	id, ws, server uuid.UUID
+	name           string
+	replicas, port int
+	schedule       string
+}
+
+func servicePage(ws, svc uuid.UUID, section string) string {
+	p := "/w/" + ws.String() + "/services/" + svc.String()
+	if section != "" {
+		p += "/" + section
+	}
+	return p
+}
+
+// logsAt links to a service's logs at the moment a problem started.
+func logsAt(ws, svc uuid.UUID, at time.Time) string {
+	return servicePage(ws, svc, "logs") + "?at=" + at.UTC().Format(time.RFC3339)
+}
+
+// Tick evaluates every rule once.
+func (r *Rules) Tick(ctx context.Context) error {
+	now := r.now()
+	rows, err := r.pool().Query(ctx, `select s.id, s.workspace_id, e.server_id, s.name,
+			coalesce((s.live_settings ->> 'replicas')::int, 0), coalesce((s.live_settings ->> 'port')::int, 0),
+			coalesce(s.live_settings ->> 'schedule', '')
+		from services s join environments e on e.id = s.environment_id join servers v on v.id = e.server_id
+		where s.status = 'running' and s.live_settings is not null and v.removed_at is null`)
+	if err != nil {
+		return err
+	}
+	var svcs []watched
+	for rows.Next() {
+		var w watched
+		if err := rows.Scan(&w.id, &w.ws, &w.server, &w.name, &w.replicas, &w.port, &w.schedule); err != nil {
+			rows.Close()
+			return err
+		}
+		svcs = append(svcs, w)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	var errs []error
+	for _, s := range svcs {
+		deploying := r.deploying(ctx, s.id)
+		open := r.Gate.Open(s.ws)
+		if s.port > 0 {
+			if !deploying {
+				errs = append(errs, r.errorsRule(ctx, s, now))
+			}
+			errs = append(errs, r.slowRule(ctx, s, now))
+		}
+		if open && !deploying {
+			errs = append(errs, r.crashingRule(ctx, s, now))
+		}
+		switch {
+		case s.schedule != "":
+			errs = append(errs, r.missedRule(ctx, s, now))
+		case s.replicas > 0 && deploying:
+			r.forgetStopped(s.id) // a deploy stops copies on purpose
+		case s.replicas > 0 && open:
+			errs = append(errs, r.stoppedRule(ctx, s, now))
+		}
+	}
+	errs = append(errs, r.serverRules(ctx, now))
+	return errors.Join(errs...)
+}
+
+func (r *Rules) errorsRule(ctx context.Context, s watched, now time.Time) error {
+	var req, bad int64
+	if err := r.pool().QueryRow(ctx, `select coalesce(sum(requests), 0), coalesce(sum(r5xx), 0) from site_samples
+		where service_id = $1 and at >= $2 and at <= $3`, s.id, now.Add(-errorsWindow), now).Scan(&req, &bad); err != nil {
+		return err
+	}
+	switch {
+	case req >= minRequests && bad*100 > req*errorsFirePct:
+		pct := float64(bad) * 100 / float64(req)
+		return r.E.Raise(ctx, Alert{WorkspaceID: &s.ws, Kind: KindErrors, SubjectKind: "service", SubjectID: s.id, Name: s.name, Severity: Outage,
+			Title:   "Errors: " + s.name,
+			What:    fmt.Sprintf("%.0f%% of requests to %s failed in the last 5 minutes (%d of %d).", pct, s.name, bad, req),
+			Matters: "Visitors are seeing error pages.",
+			Todo:    "Open its logs at the moment it started to see what failed.",
+			Link:    logsAt(s.ws, s.id, now.Add(-errorsWindow)),
+		})
+	case req == 0 || bad*100 < req*errorsClearPct:
+		return r.E.Clear(ctx, &s.ws, KindErrors, s.id)
+	}
+	return nil
+}
+
+func (r *Rules) slowRule(ctx context.Context, s watched, now time.Time) error {
+	var req int64
+	var p50 *float64
+	if err := r.pool().QueryRow(ctx, `select coalesce(sum(requests), 0),
+			sum(p50_ms::float8 * requests) filter (where p50_ms is not null) / nullif(sum(requests) filter (where p50_ms is not null), 0)
+		from site_samples where service_id = $1 and at >= $2 and at <= $3`, s.id, now.Add(-slowWindow), now).Scan(&req, &p50); err != nil {
+		return err
+	}
+	switch {
+	case req >= minRequests && p50 != nil && *p50 > slowFireMs:
+		return r.E.Raise(ctx, Alert{WorkspaceID: &s.ws, Kind: KindSlow, SubjectKind: "service", SubjectID: s.id, Name: s.name, Severity: Action,
+			Title:   "Slow: " + s.name,
+			What:    fmt.Sprintf("Half the requests to %s took over %.1f s in the last 10 minutes.", s.name, *p50/1000),
+			Matters: "Visitors wait, and some leave.",
+			Todo:    "Open its charts to see when it slowed down, then its logs from that moment.",
+			Link:    servicePage(s.ws, s.id, "metrics"),
+		})
+	case req == 0 || p50 != nil && *p50 < slowClearMs:
+		return r.E.Clear(ctx, &s.ws, KindSlow, s.id)
+	}
+	return nil
+}
+
+func (r *Rules) crashingRule(ctx context.Context, s watched, now time.Time) error {
+	var n int
+	var first *time.Time
+	var code *int
+	if err := r.pool().QueryRow(ctx, `select count(*), min(at), (array_agg(exit_code order by at desc))[1] from service_deaths
+		where service_id = $1 and at >= $2`, s.id, now.Add(-crashWindow)).Scan(&n, &first, &code); err != nil {
+		return err
+	}
+	switch {
+	case n >= crashDeaths:
+		detail := ""
+		if code != nil {
+			detail = fmt.Sprintf("The last copy ended with exit code %d.", *code)
+		}
+		return r.E.Raise(ctx, Alert{WorkspaceID: &s.ws, Kind: KindCrashing, SubjectKind: "service", SubjectID: s.id, Name: s.name, Severity: Outage,
+			Title:   "Crashing: " + s.name,
+			What:    fmt.Sprintf("Copies of %s stopped %d times in the last 15 minutes.", s.name, n),
+			Matters: "Each time, requests fail while a new copy starts, and the problem comes back.",
+			Todo:    "Open its logs at the moment it started to see why it stops.",
+			Detail:  detail,
+			Link:    logsAt(s.ws, s.id, *first),
+		})
+	case n == 0:
+		return r.E.Clear(ctx, &s.ws, KindCrashing, s.id)
+	}
+	return nil
+}
+
+func (r *Rules) forgetStopped(svc uuid.UUID) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.stoppedSince, svc)
+}
+
+func (r *Rules) stoppedRule(ctx context.Context, s watched, now time.Time) error {
+	if r.Actual == nil {
+		return nil
+	}
+	a, ok := r.Actual(s.server)
+	if !ok {
+		r.forgetStopped(s.id) // nothing known about the server: Server not reporting covers it
+		return nil
+	}
+	running := false
+	for _, as := range a.Services {
+		if as.ID != s.id.String() {
+			continue
+		}
+		for _, c := range as.Containers {
+			running = running || c.State == "running"
+		}
+	}
+	if running {
+		r.forgetStopped(s.id)
+		return r.E.Clear(ctx, &s.ws, KindStopped, s.id)
+	}
+	r.mu.Lock()
+	if r.stoppedSince == nil {
+		r.stoppedSince = map[uuid.UUID]time.Time{}
+	}
+	since, seen := r.stoppedSince[s.id]
+	if !seen {
+		since = now
+		r.stoppedSince[s.id] = now
+	}
+	r.mu.Unlock()
+	if now.Sub(since) < stoppedAfter {
+		return nil
+	}
+	return r.E.Raise(ctx, Alert{WorkspaceID: &s.ws, Kind: KindStopped, SubjectKind: "service", SubjectID: s.id, Name: s.name, Severity: Outage,
+		Title:   "Stopped: " + s.name,
+		What:    s.name + " has had no running copy for " + Lasted(now.Sub(since)) + ".",
+		Matters: "Its site, and anything that depends on it, is down.",
+		Todo:    "Open its logs to see why it cannot start.",
+		Link:    logsAt(s.ws, s.id, since),
+	})
+}
+
+func (r *Rules) missedRule(ctx context.Context, s watched, now time.Time) error {
+	sched, err := cron.ParseStandard(s.schedule)
+	if err != nil {
+		return nil
+	}
+	var base *time.Time
+	if err := r.pool().QueryRow(ctx, `select coalesce(
+			(select max(started_at) from job_runs where service_id = $1),
+			(select max(finished_at) from deployments where status = 'succeeded' and (service_id = $1 or $1 = any(service_ids))))`,
+		s.id).Scan(&base); err != nil {
+		return err
+	}
+	if base == nil {
+		return nil
+	}
+	due := sched.Next(base.UTC())
+	if now.Before(due.Add(runGrace)) {
+		return r.E.Clear(ctx, &s.ws, KindRunMissed, s.id)
+	}
+	return r.E.Raise(ctx, Alert{WorkspaceID: &s.ws, Kind: KindRunMissed, SubjectKind: "service", SubjectID: s.id, Name: s.name, Severity: Action,
+		Title:   "Scheduled run missed: " + s.name,
+		What:    s.name + " was due to run at " + due.UTC().Format("2 Jan 15:04 UTC") + " and has not run.",
+		Matters: "Whatever it does on schedule (emails, clean-ups, reports) did not happen.",
+		Todo:    "Check that its server is online, then open its runs.",
+		Link:    servicePage(s.ws, s.id, "runs"),
+	})
+}
+
+// serverRules are Server not reporting and the two disk rules.
+func (r *Rules) serverRules(ctx context.Context, now time.Time) error {
+	type server struct {
+		id, ws   uuid.UUID
+		name     string
+		lastSeen time.Time
+	}
+	rows, err := r.pool().Query(ctx, `select id, workspace_id, name, last_seen_at from servers where removed_at is null and last_seen_at is not null`)
+	if err != nil {
+		return err
+	}
+	var list []server
+	for rows.Next() {
+		var s server
+		if err := rows.Scan(&s.id, &s.ws, &s.name, &s.lastSeen); err != nil {
+			rows.Close()
+			return err
+		}
+		list = append(list, s)
+	}
+	rows.Close()
+	var errs []error
+	for _, s := range list {
+		if !r.Gate.Open(s.ws) {
+			continue
+		}
+		if now.Sub(s.lastSeen) > silentFor {
+			errs = append(errs, r.E.Raise(ctx, Alert{WorkspaceID: &s.ws, Kind: KindServerSilent, SubjectKind: "server", SubjectID: s.id, Name: s.name, Severity: Outage,
+				Title:   "Not reporting: " + s.name,
+				What:    s.name + " has not reported for " + Lasted(now.Sub(s.lastSeen)) + ".",
+				Matters: "Apps on it may be down, and Stackstead cannot see them.",
+				Todo:    "Check that the server is on and online, and that its helper runs (systemctl status stackstead-agent).",
+				Link:    "/w/" + s.ws.String() + "/servers/" + s.id.String(),
+			}))
+		} else {
+			errs = append(errs, r.E.Clear(ctx, &s.ws, KindServerSilent, s.id))
+		}
+	}
+	rows, err = r.pool().Query(ctx, `select distinct on (m.server_id) m.server_id, v.workspace_id, v.name, m.disk_used_bytes, v.disk_total_bytes
+		from server_metrics m join servers v on v.id = m.server_id
+		where m.at >= $1 and v.removed_at is null and v.disk_total_bytes > 0 and m.disk_used_bytes is not null
+		order by m.server_id, m.at desc`, now.Add(-recentSample))
+	if err != nil {
+		return errors.Join(append(errs, err)...)
+	}
+	type disk struct {
+		id, ws      uuid.UUID
+		name        string
+		used, total int64
+	}
+	var disks []disk
+	for rows.Next() {
+		var d disk
+		if err := rows.Scan(&d.id, &d.ws, &d.name, &d.used, &d.total); err != nil {
+			rows.Close()
+			return err
+		}
+		disks = append(disks, d)
+	}
+	rows.Close()
+	for _, d := range disks {
+		pct := float64(d.used) * 100 / float64(d.total)
+		page := "/w/" + d.ws.String() + "/servers/" + d.id.String()
+		errs = append(errs,
+			r.band(ctx, d.ws, d.id, KindDiskFilling, pct, diskFillingPct, diskFillingOK, Alert{Name: d.name, Severity: Action, SubjectKind: "server",
+				Title:   "Disk filling: " + d.name,
+				What:    fmt.Sprintf("The disk of %s is %.0f%% full.", d.name, pct),
+				Matters: "When it is full, apps on it cannot write and may stop.",
+				Todo:    "Remove old images and build cache from the server's page, or give it a bigger disk.",
+				Link:    page}),
+			r.band(ctx, d.ws, d.id, KindDiskFull, pct, diskFullPct, diskFullOK, Alert{Name: d.name, Severity: Outage, SubjectKind: "server",
+				Title:   "Disk nearly full: " + d.name,
+				What:    fmt.Sprintf("The disk of %s is %.0f%% full.", d.name, pct),
+				Matters: "Apps on it are about to fail to write, and databases may stop.",
+				Todo:    "Free space now: remove old images and build cache from the server's page, then give it a bigger disk.",
+				Link:    page}))
+	}
+	return errors.Join(errs...)
+}
+
+// band raises a above fire and clears it under ok.
+func (r *Rules) band(ctx context.Context, ws, subject uuid.UUID, kind string, v, fire, ok float64, a Alert) error {
+	a.WorkspaceID, a.Kind, a.SubjectID = &ws, kind, subject
+	switch {
+	case v > fire:
+		return r.E.Raise(ctx, a)
+	case v < ok:
+		return r.E.Clear(ctx, &ws, kind, subject)
+	}
+	return nil
+}
+
+func (r *Rules) serviceName(ctx context.Context, svc uuid.UUID) string {
+	var name string
+	if err := r.pool().QueryRow(ctx, `select name from services where id = $1`, svc).Scan(&name); errors.Is(err, pgx.ErrNoRows) || err != nil {
+		return "a service"
+	}
+	return name
+}
+
+// DeployFailed raises Deploy failed for a service.
+func (r *Rules) DeployFailed(ctx context.Context, ws, svc, deployment uuid.UUID, step, reason string) {
+	name := r.serviceName(ctx, svc)
+	err := r.E.Raise(ctx, Alert{WorkspaceID: &ws, Kind: KindDeployFailed, SubjectKind: "service", SubjectID: svc, Name: name, Severity: Action,
+		Title:   "Deploy failed: " + name,
+		What:    "The deploy of " + name + " failed at the " + step + " step.",
+		Matters: "The version that was running keeps running; your change is not live.",
+		Todo:    "Open the deployment to read its log, put it right, and deploy again.",
+		Detail:  reason,
+		Link:    "/w/" + ws.String() + "/deployments/" + deployment.String(),
+	})
+	if err != nil {
+		r.E.logf("alerts: could not raise a failed deploy: %v", err)
+	}
+}
+
+// DeploySucceeded clears Deploy failed for a service.
+func (r *Rules) DeploySucceeded(ctx context.Context, ws, svc uuid.UUID) {
+	if err := r.E.Clear(ctx, &ws, KindDeployFailed, svc); err != nil {
+		r.E.logf("alerts: could not resolve a failed deploy: %v", err)
+	}
+}
+
+// RunFinished hears a scheduled run end: a success clears Scheduled run
+// failed and missed; a failure or time-out raises Scheduled run failed.
+func (r *Rules) RunFinished(ctx context.Context, ws, svc uuid.UUID, outcome string, exitCode int, at time.Time) {
+	var err error
+	switch outcome {
+	case "succeeded":
+		err = errors.Join(r.E.Clear(ctx, &ws, KindRunFailed, svc), r.E.Clear(ctx, &ws, KindRunMissed, svc))
+	case "failed", "timed out":
+		name := r.serviceName(ctx, svc)
+		what := fmt.Sprintf("The scheduled run of %s at %s ended with exit code %d.", name, at.UTC().Format("2 Jan 15:04 UTC"), exitCode)
+		if outcome == "timed out" {
+			what = "The scheduled run of " + name + " at " + at.UTC().Format("2 Jan 15:04 UTC") + " did not finish in time and was stopped."
+		}
+		err = r.E.Raise(ctx, Alert{WorkspaceID: &ws, Kind: KindRunFailed, SubjectKind: "service", SubjectID: svc, Name: name, Severity: Action,
+			Title:   "Scheduled run failed: " + name,
+			What:    what,
+			Matters: "Whatever it does on schedule did not finish this time.",
+			Todo:    "Open its runs to read the output.",
+			Link:    servicePage(ws, svc, "runs"),
+		})
+	}
+	if err != nil {
+		r.E.logf("alerts: could not record a scheduled run: %v", err)
+	}
+}
+
+// GateEvery is how often the gate checks the control server's reach.
+const GateEvery = time.Minute
+
+// Run checks the gate every minute and the rules every 30 seconds, until
+// ctx ends.
+func Run(ctx context.Context, g *Gate, r *Rules, logf func(string, ...any)) {
+	t := time.NewTicker(RulesEvery)
+	defer t.Stop()
+	var gated time.Time
+	for {
+		if time.Since(gated) >= GateEvery {
+			g.Tick(ctx)
+			gated = time.Now()
+		}
+		if err := r.Tick(ctx); err != nil && ctx.Err() == nil {
+			logf("alerts: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}

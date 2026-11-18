@@ -137,6 +137,27 @@ type Engine struct {
 
 	pushMu sync.Mutex        // one push queued at a time
 	reg    *actions.Registry // for what the engine does on a person's behalf later (a rollback after a restore)
+	watch  Watcher           // hears deploys and scheduled runs end (the alert rules); nil until Watch
+}
+
+// Watcher hears how deploys and scheduled runs end (the alert rules).
+type Watcher interface {
+	DeployFailed(ctx context.Context, ws, service, deployment uuid.UUID, step, reason string)
+	DeploySucceeded(ctx context.Context, ws, service uuid.UUID)
+	RunFinished(ctx context.Context, ws, service uuid.UUID, outcome string, exitCode int, at time.Time)
+}
+
+// Watch sets who hears deploys and scheduled runs end.
+func (e *Engine) Watch(w Watcher) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.watch = w
+}
+
+func (e *Engine) watcher() Watcher {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.watch
 }
 
 // NewEngine returns an engine. Deploys still queued or running from before
@@ -268,6 +289,9 @@ func (e *Engine) recordRun(ctx context.Context, serverID uuid.UUID, r proto.JobR
 	}
 	if err := RecordRun(ctx, e.d.Pool, ws, r); err != nil {
 		e.d.Logf("could not store a scheduled run: %v", err)
+	}
+	if w := e.watcher(); w != nil {
+		w.RunFinished(ctx, ws, id, r.Outcome, r.ExitCode, r.StartedAt)
 	}
 }
 
@@ -597,10 +621,24 @@ func (e *Engine) run(id uuid.UUID) {
 	err = r.steps(ctx)
 	var se stepError
 	reason, isStopped := stopReason(ctx, err)
+	w := e.watcher()
+	tell := func(failed bool, step, reason string) {
+		if w == nil {
+			return
+		}
+		for _, sid := range d.ServiceIDs {
+			if failed {
+				w.DeployFailed(bg, d.WorkspaceID, sid, id, step, reason)
+			} else {
+				w.DeploySucceeded(bg, d.WorkspaceID, sid)
+			}
+		}
+	}
 	switch {
 	case err == nil:
 		_ = SetStatus(bg, e.d.Pool, d.WorkspaceID, id, StatusSucceeded, "", "")
 		r.reportFinish(bg, true, "")
+		tell(false, "", "")
 	case isStopped:
 		r.log("Stopped: %s", reason)
 		_ = SetStatus(bg, e.d.Pool, d.WorkspaceID, id, StatusCancelled, "", reason)
@@ -611,12 +649,14 @@ func (e *Engine) run(id uuid.UUID) {
 		_ = SetStatus(bg, e.d.Pool, d.WorkspaceID, id, StatusFailed, se.step, variables.MaskValues(r.secret, se.msg))
 		r.trigger(OutcomeFailed, "failed at "+stepName(se.step)+": "+se.msg)
 		r.reportFinish(bg, false, "Failed at the "+stepName(se.step)+" step: "+se.msg+" The version that was running keeps running.")
+		tell(true, stepName(se.step), variables.MaskValues(r.secret, se.msg))
 	default:
 		r.log("Failed: %v", err)
 		_ = SetStatus(bg, e.d.Pool, d.WorkspaceID, id, StatusFailed, "deploy", "Something went wrong on the control server. It has been logged.")
 		r.trigger(OutcomeFailed, "failed: an error on the control server")
 		r.reportFinish(bg, false, "Something went wrong on the control server. The version that was running keeps running.")
 		e.d.Logf("deployment %s: %v", id, err)
+		tell(true, "deploy", "Something went wrong on the control server. It has been logged.")
 	}
 }
 

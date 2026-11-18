@@ -1,0 +1,435 @@
+// Tests for the fixed rules: each fires at its point and clears at a lower
+// one, waits during a deploy where it should, and waits while the control
+// server is cut off.
+package alerts_test
+
+import (
+	"context"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// rworld is a workspace with one server and one running service.
+type rworld struct {
+	*world
+	server, svc uuid.UUID
+	mu          sync.Mutex
+	actual      map[uuid.UUID]proto.Actual
+	deploying   bool
+	reach       bool
+	r           *alerts.Rules
+	g           *alerts.Gate
+}
+
+func newRWorld(t *testing.T) *rworld {
+	t.Helper()
+	w := &rworld{world: newWorld(t), server: uuid.New(), svc: uuid.New(), actual: map[uuid.UUID]proto.Actual{}, reach: true}
+	ctx := context.Background()
+	proj, env := uuid.New(), uuid.New()
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`insert into servers (id, workspace_id, name, disk_total_bytes, last_seen_at) values ($1, $2, 'edge-01', 1000, $3)`, []any{w.server, w.ws, w.now}},
+		{`insert into projects (id, workspace_id, name) values ($1, $2, 'Shop')`, []any{proj, w.ws}},
+		{`insert into environments (id, workspace_id, project_id, name, server_id) values ($1, $2, $3, 'production', $4)`, []any{env, w.ws, proj, w.server}},
+		{`insert into services (id, workspace_id, environment_id, kind, name, image, settings, live_settings, live_image, status)
+			values ($1, $2, $3, 'app', 'shop-web', 'nginx', '{"replicas":1,"port":80}', '{"replicas":1,"port":80}', 'nginx', 'running')`, []any{w.svc, w.ws, env}},
+	} {
+		if _, err := w.pool.Exec(ctx, q.sql, q.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.running(true)
+	w.g = &alerts.Gate{Pool: w.pool, E: w.e, Now: func() time.Time { return w.now }, Probe: func(context.Context) bool {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return w.reach
+	}}
+	w.r = &alerts.Rules{E: w.e, Pool: w.pool, Gate: w.g, Now: func() time.Time { return w.now },
+		Actual: func(id uuid.UUID) (proto.Actual, bool) {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			a, ok := w.actual[id]
+			return a, ok
+		},
+		Deploying: func(context.Context, uuid.UUID) bool {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			return w.deploying
+		}}
+	return w
+}
+
+// running sets whether the service has a running copy.
+func (w *rworld) running(on bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	state := "running"
+	if !on {
+		state = "exited"
+	}
+	w.actual[w.server] = proto.Actual{Services: []proto.ActualService{{ID: w.svc.String(), Containers: []proto.ContainerState{{Name: "c1", ServiceID: w.svc.String(), State: state}}}}}
+}
+
+// seen marks the server as reporting now.
+func (w *rworld) seen(t *testing.T) {
+	t.Helper()
+	if _, err := w.pool.Exec(context.Background(), `update servers set last_seen_at = $2 where id = $1`, w.server, w.now); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// tick moves the clock on, keeps the server reporting, and runs the gate and the rules.
+func (w *rworld) tick(t *testing.T, d time.Duration) {
+	t.Helper()
+	w.now = w.now.Add(d)
+	w.seen(t)
+	w.step(t)
+}
+
+func (w *rworld) step(t *testing.T) {
+	t.Helper()
+	ctx := context.Background()
+	w.g.Tick(ctx)
+	if err := w.r.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// requests stores a site sample now: n requests, bad of them 5xx, median ms.
+func (w *rworld) requests(t *testing.T, n, bad int, ms float64) {
+	t.Helper()
+	if _, err := w.pool.Exec(context.Background(), `insert into site_samples (host, service_id, server_id, at, requests, r5xx, p50_ms, p95_ms)
+		values ('shop.example', $1, $2, $3, $4, $5, $6, $6)`, w.svc, w.server, w.now, n, bad, ms); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (w *rworld) open(t *testing.T, kind string) int {
+	t.Helper()
+	var n int
+	_ = w.pool.QueryRow(context.Background(), `select count(*) from alerts where kind = $1 and state = 'open'`, kind).Scan(&n)
+	return n
+}
+
+func (w *rworld) ever(t *testing.T, kind string) int {
+	t.Helper()
+	var n int
+	_ = w.pool.QueryRow(context.Background(), `select count(*) from alerts where kind = $1`, kind).Scan(&n)
+	return n
+}
+
+func TestErrorsFiresAfter5Minutes(t *testing.T) {
+	w := newRWorld(t)
+	w.requests(t, 30, 10, 50) // 10 minutes ago: falls out of the window
+	w.tick(t, 10*time.Minute)
+	if w.open(t, alerts.KindErrors) != 0 {
+		t.Fatal("errors older than 5 minutes counted")
+	}
+	for range 5 {
+		w.requests(t, 10, 2, 50) // 20% server errors
+		w.tick(t, time.Minute)
+	}
+	if w.open(t, alerts.KindErrors) != 1 {
+		t.Fatal("no Errors alert after 5 minutes at 20%")
+	}
+}
+
+func TestErrorsNeeds20Requests(t *testing.T) {
+	w := newRWorld(t)
+	for range 5 {
+		w.requests(t, 3, 3, 50)
+		w.tick(t, time.Minute)
+	}
+	if w.ever(t, alerts.KindErrors) != 0 {
+		t.Fatal("an Errors alert from 15 requests")
+	}
+}
+
+// errorRate fills the last 5 minutes at pct percent 5xx, 100 requests a minute.
+func (w *rworld) errorRate(t *testing.T, pct int) {
+	t.Helper()
+	for range 5 {
+		w.requests(t, 100, pct, 50)
+		w.tick(t, time.Minute)
+	}
+}
+
+func TestErrorsClearsUnder2Percent(t *testing.T) {
+	w := newRWorld(t)
+	w.errorRate(t, 10)
+	w.errorRate(t, 1)
+	if w.open(t, alerts.KindErrors) != 0 || w.ever(t, alerts.KindErrors) != 1 {
+		t.Fatalf("open %d, ever %d; want one alert, resolved", w.open(t, alerts.KindErrors), w.ever(t, alerts.KindErrors))
+	}
+}
+
+func TestHoveringDoesNotReopen(t *testing.T) {
+	w := newRWorld(t)
+	w.errorRate(t, 4)
+	if w.ever(t, alerts.KindErrors) != 0 {
+		t.Fatal("4% opened an alert")
+	}
+	w.errorRate(t, 6)
+	w.errorRate(t, 4)
+	w.errorRate(t, 6)
+	if w.ever(t, alerts.KindErrors) != 1 || w.open(t, alerts.KindErrors) != 1 {
+		t.Fatalf("ever %d, open %d; want one alert that stays open between 2%% and 5%%", w.ever(t, alerts.KindErrors), w.open(t, alerts.KindErrors))
+	}
+}
+
+func TestSlowFiresAndClears(t *testing.T) {
+	w := newRWorld(t)
+	for range 10 {
+		w.requests(t, 10, 0, 4000)
+		w.tick(t, time.Minute)
+	}
+	if w.open(t, alerts.KindSlow) != 1 {
+		t.Fatal("no Slow alert at 4 s for 10 minutes")
+	}
+	for range 10 {
+		w.requests(t, 10, 0, 2000)
+		w.tick(t, time.Minute)
+	}
+	if w.open(t, alerts.KindSlow) != 1 {
+		t.Fatal("2 s cleared it; it clears under 1.5 s")
+	}
+	for range 10 {
+		w.requests(t, 10, 0, 300)
+		w.tick(t, time.Minute)
+	}
+	if w.open(t, alerts.KindSlow) != 0 {
+		t.Fatal("still Slow at 300 ms")
+	}
+}
+
+func (w *rworld) death(t *testing.T, code int) {
+	t.Helper()
+	if _, err := w.pool.Exec(context.Background(), `insert into service_deaths (service_id, server_id, at, exit_code, container) values ($1, $2, $3, $4, $5)`,
+		w.svc, w.server, w.now, code, uuid.NewString()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCrashingCountsDeathsNotRestarts(t *testing.T) {
+	w := newRWorld(t)
+	// Each death is a fresh copy whose own restart count stays at 0.
+	w.death(t, 1)
+	w.tick(t, 2*time.Minute)
+	w.death(t, 1)
+	w.tick(t, 2*time.Minute)
+	if w.open(t, alerts.KindCrashing) != 0 {
+		t.Fatal("two deaths opened Crashing")
+	}
+	w.death(t, 1)
+	w.tick(t, 2*time.Minute)
+	if w.open(t, alerts.KindCrashing) != 1 {
+		t.Fatal("three deaths in 15 minutes did not open Crashing")
+	}
+	w.tick(t, 16*time.Minute)
+	if w.open(t, alerts.KindCrashing) != 0 {
+		t.Fatal("still Crashing after 15 minutes without a death")
+	}
+}
+
+func TestStoppedAfter3Minutes(t *testing.T) {
+	w := newRWorld(t)
+	w.running(false)
+	w.tick(t, 0)
+	w.tick(t, 2*time.Minute)
+	if w.open(t, alerts.KindStopped) != 0 {
+		t.Fatal("Stopped after 2 minutes")
+	}
+	w.tick(t, time.Minute)
+	if w.open(t, alerts.KindStopped) != 1 {
+		t.Fatal("no Stopped after 3 minutes")
+	}
+	w.running(true)
+	w.tick(t, 30*time.Second)
+	if w.open(t, alerts.KindStopped) != 0 {
+		t.Fatal("still Stopped once it runs")
+	}
+}
+
+func TestNoStoppedCrashingErrorsDuringDeploy(t *testing.T) {
+	w := newRWorld(t)
+	w.deploying = true
+	w.running(false)
+	for i := range 10 {
+		w.requests(t, 100, 50, 50)
+		if i < 4 {
+			w.death(t, 1)
+		}
+		w.tick(t, time.Minute)
+	}
+	for _, k := range []string{alerts.KindStopped, alerts.KindCrashing, alerts.KindErrors} {
+		if w.ever(t, k) != 0 {
+			t.Fatalf("%s opened during a deploy", k)
+		}
+	}
+}
+
+func TestDeployFailedOnceThenClears(t *testing.T) {
+	w := newRWorld(t)
+	ctx := context.Background()
+	dep := uuid.New()
+	w.r.DeployFailed(ctx, w.ws, w.svc, dep, "health", "The health check failed.")
+	w.r.DeployFailed(ctx, w.ws, w.svc, dep, "health", "The health check failed.")
+	w.deliver(t)
+	if got := w.rec.subjects(); len(got) != 1 || got[0] != "Deploy failed: shop-web" {
+		t.Fatalf("sent %v", got)
+	}
+	w.now = w.now.Add(10 * time.Minute)
+	w.r.DeploySucceeded(ctx, w.ws, w.svc)
+	if w.open(t, alerts.KindDeployFailed) != 0 {
+		t.Fatal("a successful deploy did not clear it")
+	}
+}
+
+func TestServerSilentAfter5Minutes(t *testing.T) {
+	w := newRWorld(t)
+	w.now = w.now.Add(4 * time.Minute)
+	w.step(t)
+	if w.open(t, alerts.KindServerSilent) != 0 {
+		t.Fatal("not reporting after 4 minutes")
+	}
+	w.now = w.now.Add(2 * time.Minute)
+	w.step(t)
+	if w.open(t, alerts.KindServerSilent) != 1 {
+		t.Fatal("no alert after 6 minutes without a report")
+	}
+	w.tick(t, 0)
+	if w.open(t, alerts.KindServerSilent) != 0 {
+		t.Fatal("still open once it reports")
+	}
+}
+
+func (w *rworld) disk(t *testing.T, pct int64) {
+	t.Helper()
+	if _, err := w.pool.Exec(context.Background(), `insert into server_metrics (server_id, at, disk_used_bytes) values ($1, $2, $3)`, w.server, w.now, pct*10); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDiskHysteresis(t *testing.T) {
+	w := newRWorld(t)
+	for _, step := range []struct {
+		pct  int64
+		open int
+	}{{86, 1}, {82, 1}, {86, 1}, {79, 0}} {
+		w.disk(t, step.pct)
+		w.tick(t, 30*time.Second)
+		if got := w.open(t, alerts.KindDiskFilling); got != step.open {
+			t.Fatalf("at %d%% open = %d, want %d", step.pct, got, step.open)
+		}
+	}
+	if w.ever(t, alerts.KindDiskFilling) != 1 {
+		t.Fatal("82% then 86% opened a second alert")
+	}
+	w.disk(t, 96)
+	w.tick(t, 30*time.Second)
+	if w.open(t, alerts.KindDiskFull) != 1 {
+		t.Fatal("no Disk nearly full at 96%")
+	}
+}
+
+func TestRunMissed(t *testing.T) {
+	w := newRWorld(t)
+	ctx := context.Background()
+	_, _ = w.pool.Exec(ctx, `update services set live_settings = '{"replicas":0,"schedule":"0 * * * *"}' where id = $1`, w.svc)
+	last := w.now.Truncate(time.Hour)
+	_, _ = w.pool.Exec(ctx, `insert into job_runs (id, workspace_id, service_id, started_at, finished_at, exit_code, outcome) values ($1, $2, $3, $4, $4, 0, 'succeeded')`,
+		uuid.New(), w.ws, w.svc, last)
+	w.now = last.Add(65 * time.Minute) // due at +60, grace 10 minutes
+	w.tick(t, 0)
+	if w.open(t, alerts.KindRunMissed) != 0 {
+		t.Fatal("missed before the grace ended")
+	}
+	w.tick(t, 6*time.Minute)
+	if w.open(t, alerts.KindRunMissed) != 1 {
+		t.Fatal("no Scheduled run missed 11 minutes after it was due")
+	}
+	w.r.RunFinished(ctx, w.ws, w.svc, "succeeded", 0, w.now)
+	_, _ = w.pool.Exec(ctx, `insert into job_runs (id, workspace_id, service_id, started_at, finished_at, exit_code, outcome) values ($1, $2, $3, $4, $4, 0, 'succeeded')`,
+		uuid.New(), w.ws, w.svc, w.now)
+	w.tick(t, time.Minute)
+	if w.open(t, alerts.KindRunMissed) != 0 {
+		t.Fatal("still missed after a run")
+	}
+	w.r.RunFinished(ctx, w.ws, w.svc, "failed", 2, w.now)
+	if w.open(t, alerts.KindRunFailed) != 1 {
+		t.Fatal("a failed run opened nothing")
+	}
+}
+
+func TestGateHoldsDuringCut(t *testing.T) {
+	w := newRWorld(t)
+	w.running(false)
+	w.reach = false
+	for range 8 { // the server stops reporting: the control server is the one cut off
+		w.now = w.now.Add(time.Minute)
+		w.step(t)
+	}
+	for _, k := range []string{alerts.KindServerSilent, alerts.KindStopped} {
+		if w.ever(t, k) != 0 {
+			t.Fatalf("%s opened while the control server was cut off", k)
+		}
+	}
+	w.reach = true
+	w.now = w.now.Add(30 * time.Second)
+	w.step(t) // back, but the helper has not reconnected yet
+	if w.ever(t, alerts.KindServerSilent) != 0 {
+		t.Fatal("Server not reporting opened before helpers had time to reconnect")
+	}
+}
+
+func TestGateHoldsWhenHalfGoSilent(t *testing.T) {
+	w := newRWorld(t)
+	ctx := context.Background()
+	others := []uuid.UUID{uuid.New(), uuid.New()}
+	for _, id := range others {
+		_, _ = w.pool.Exec(ctx, `insert into servers (id, workspace_id, name, last_seen_at) values ($1, $2, $3, $4)`, id, w.ws, id.String()[:8], w.now)
+	}
+	_, _ = w.pool.Exec(ctx, `update servers set last_seen_at = $2 where id = $1`, others[0], w.now.Add(-6*time.Minute))
+	w.now = w.now.Add(6 * time.Minute) // edge-01 and others[1] went silent in the same minute; others[0] reports
+	_, _ = w.pool.Exec(ctx, `update servers set last_seen_at = $2 where id = $1`, others[0], w.now)
+	w.step(t)
+	if w.ever(t, alerts.KindServerSilent) != 0 {
+		t.Fatal("two of three servers went silent in the same minute, and alerts opened")
+	}
+}
+
+func TestControlOfflineMessageAfter10Minutes(t *testing.T) {
+	w := newRWorld(t)
+	w.channel(t, nil)
+	cut := func(d time.Duration) {
+		w.reach = false
+		w.step(t)
+		w.now = w.now.Add(d)
+		w.step(t)
+		w.reach = true
+		w.now = w.now.Add(time.Minute)
+		w.seen(t)
+		w.step(t)
+	}
+	cut(5 * time.Minute)
+	if w.ever(t, alerts.KindControlOffline) != 0 {
+		t.Fatal("a 5-minute cut was told")
+	}
+	cut(12 * time.Minute)
+	if w.ever(t, alerts.KindControlOffline) != 1 || w.open(t, alerts.KindControlOffline) != 0 {
+		t.Fatal("a 12-minute cut was not told once")
+	}
+	w.deliver(t)
+	got := w.rec.subjects()
+	if len(got) != 1 || got[0] != "Stackstead's control server lost its connection" {
+		t.Fatalf("sent %v", got)
+	}
+}

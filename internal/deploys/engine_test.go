@@ -627,3 +627,41 @@ func (f *fixture) serverID(t *testing.T) uuid.UUID {
 	}
 	return server
 }
+
+// watcher records how deploys end, as the alert rules hear it.
+type watcher struct {
+	mu        sync.Mutex
+	failed    []string // step: reason
+	succeeded int
+}
+
+func (w *watcher) DeployFailed(_ context.Context, _, _, _ uuid.UUID, step, reason string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.failed = append(w.failed, step+": "+reason)
+}
+
+func (w *watcher) DeploySucceeded(context.Context, uuid.UUID, uuid.UUID) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.succeeded++
+}
+
+func (w *watcher) RunFinished(context.Context, uuid.UUID, uuid.UUID, string, int, time.Time) {}
+
+func TestDeploy_WatcherHearsHowItEnded(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	w := &watcher{}
+	e.Watch(w)
+	if d := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true}); d.Status != deploys.StatusSucceeded {
+		t.Fatalf("first deploy = %s", d.Status)
+	}
+	h.fail[proto.JobHealth] = "web did not answer on port 3000 within 5m0s"
+	f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v2", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.succeeded != 1 || len(w.failed) != 1 || !strings.Contains(w.failed[0], "port 3000") {
+		t.Fatalf("succeeded %d, failed %v", w.succeeded, w.failed)
+	}
+}
