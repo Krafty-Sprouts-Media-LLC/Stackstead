@@ -36,6 +36,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/importer"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/install"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/integrations"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/mcp"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/pki"
@@ -257,6 +258,21 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Push: func(ctx context.Context, server uuid.UUID) error { return engine.PushDesired(ctx, server, nil) }}
 	moves.Recover(ctx) // moves a restart interrupted
 	go moves.WatchDNS(runCtx, net.DefaultResolver)
+	// The MCP call log keeps 90 days.
+	go func() {
+		t := time.NewTicker(time.Hour)
+		defer t.Stop()
+		for {
+			if err := mcp.Prune(runCtx, pool, time.Now()); err != nil {
+				logf("mcp: pruning the call log: %v", err)
+			}
+			select {
+			case <-runCtx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
 	servers.RegisterActions(reg, servers.ActionDeps{
 		Store: srvStore, CA: ca, PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL,
 		HelperPublicURL: cfg.HelperPublicURL, OnRemove: hub.Disconnect,

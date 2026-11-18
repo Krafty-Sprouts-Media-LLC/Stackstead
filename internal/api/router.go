@@ -25,6 +25,8 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/importer"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/integrations"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/investigate"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/mcp"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
@@ -230,6 +232,20 @@ func NewRouter(d Deps) *http.ServeMux {
 	if d.Alerts != nil {
 		// Jobs call check-ins with curl: no session, and not behind jsonOnly.
 		s.mountCheckins(mux)
+	}
+	// MCP (Phase 7): AI clients sign in with an MCP key, not a session, and
+	// only look. The switches are actions; the tools are queries.
+	mcp.RegisterActions(d.Actions)
+	{
+		inv := investigate.Deps{Pool: d.Pool, Box: d.Box, Now: d.Now}
+		if d.LogJobs != nil {
+			inv.Jobs = d.LogJobs
+		}
+		if d.Engine != nil {
+			inv.Actual = d.Engine.Actual
+		}
+		investigate.Register(d.Actions, inv)
+		mux.Handle("/mcp", mcp.Handler(&mcp.Deps{Pool: d.Pool, Registry: d.Actions, Store: d.Store, Now: d.Now, Logf: d.Logf}))
 	}
 	if d.Engine != nil {
 		domains.RegisterActions(d.Actions, &domains.Deps{Box: d.Box, Certs: d.Certs, Push: func(ctx context.Context, server uuid.UUID) {

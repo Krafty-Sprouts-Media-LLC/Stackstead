@@ -18,7 +18,6 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
-
 var (
 	errNoLogRange  = invalid("Choose a time range to search, with its start before its end.")
 	errBadLogLevel = invalid("Choose a level: error or warn, or none for every line.")
