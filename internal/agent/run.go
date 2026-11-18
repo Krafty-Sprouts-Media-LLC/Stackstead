@@ -6,6 +6,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -94,6 +95,29 @@ func (r *ring) pop() {
 	}
 }
 
+// keepFlushing writes kept output to disk every second and deletes days past
+// LogKeep once at start and then daily, until ctx ends.
+func keepFlushing(ctx context.Context, s *LogStore, logf func(string, ...any)) {
+	flush := time.NewTicker(time.Second)
+	defer flush.Stop()
+	var pruned time.Time
+	for {
+		if time.Since(pruned) >= 24*time.Hour {
+			s.Prune(LogKeep)
+			pruned = time.Now()
+		}
+		select {
+		case <-ctx.Done():
+			_ = s.Flush()
+			return
+		case <-flush.C:
+			if err := s.Flush(); err != nil {
+				logf("Could not write kept app output to disk: %v", err)
+			}
+		}
+	}
+}
+
 // Run keeps the helper connected until ctx ends or the server is removed.
 func Run(ctx context.Context, o RunOptions) error {
 	if o.Backoff == nil {
@@ -158,8 +182,12 @@ func Run(ctx context.Context, o RunOptions) error {
 
 	buf := &ring{}
 	var sites *SiteReader
+	var logs *LogStore
 	if rec != nil {
 		sites = rec.SiteReader()
+		logs = &LogStore{Root: cmp.Or(rec.LogRoot, LogRoot)}
+		go rec.KeepLogs(ctx, logs, HealEvery)
+		go keepFlushing(ctx, logs, o.Logf)
 	}
 	var interval atomic.Int64
 	interval.Store(int64(15 * time.Second))
@@ -174,6 +202,7 @@ func Run(ctx context.Context, o RunOptions) error {
 					if sites != nil {
 						m.Sites, _ = sites.Read(ctx, rec.SiteHosts())
 					}
+					m.LogCounts = logs.Counts()
 				}
 				buf.push(m)
 				select {

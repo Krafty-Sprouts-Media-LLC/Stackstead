@@ -74,6 +74,8 @@ type Reconciler struct {
 	Streams   *Streams
 	// SnapshotRoot is where database snapshots are kept (SnapshotRoot when empty).
 	SnapshotRoot string
+	// LogRoot is where services' output is kept (LogRoot when empty).
+	LogRoot string
 	// Restic runs backup jobs (backup.go); nil when Docker is not available.
 	Restic *Restic
 	// DiskFree is the free space where Docker keeps volumes; nil measures

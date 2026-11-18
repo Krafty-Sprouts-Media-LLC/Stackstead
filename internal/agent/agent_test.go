@@ -435,6 +435,7 @@ func TestRun_AppliesDesiredAndReportsActual(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	rec.LogRoot = t.TempDir()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
