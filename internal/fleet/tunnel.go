@@ -211,9 +211,10 @@ func (s *Stream) end(reason string, tell bool) {
 		s.t.mu.Lock()
 		delete(s.t.streams, s.id)
 		s.t.mu.Unlock()
-		close(s.done)
+		// The helper is told first, so whoever waits on Done can count on it.
 		if tell {
 			_ = s.t.hub.Send(context.Background(), s.server, proto.TypeTunnelClose, proto.TunnelClose{StreamID: s.id, Reason: reason})
 		}
+		close(s.done)
 	})
 }

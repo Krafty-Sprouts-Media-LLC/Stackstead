@@ -34,7 +34,9 @@ func TestRailpack_NodeAppBuildsWithinLimits(t *testing.T) {
 	})
 
 	const mib = int64(1) << 20
-	b := &agent.Builder{Driver: d, Name: name, Volume: vol, Logf: t.Logf, WorkDir: t.TempDir()}
+	// Railpack in a folder of the test's own: the helper's /var/lib/stackstead
+	// is root's, and CI does not run as root.
+	b := &agent.Builder{Driver: d, Name: name, Volume: vol, Logf: t.Logf, WorkDir: t.TempDir(), Railpack: &agent.Railpack{Dir: t.TempDir()}}
 	b.Set(&proto.BuildLimits{CPU: 1, MemoryBytes: 1536 * mib, CacheBytes: 2048 * mib, Slots: 1}, "test-01")
 	sctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
