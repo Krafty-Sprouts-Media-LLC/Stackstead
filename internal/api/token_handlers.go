@@ -17,7 +17,7 @@ func (s *server) mountTokens(h func(string, http.HandlerFunc)) {
 	}
 	h("GET /api/v1/workspaces/{ws}/tokens", ws(s.listTokens))
 	h("GET /api/v1/whoami", s.whoami)
-	h("POST /api/v1/workspaces/{ws}/tokens", act("token.create", 200, nil))
+	h("POST /api/v1/workspaces/{ws}/tokens", ws(s.createToken))
 	h("DELETE /api/v1/workspaces/{ws}/tokens/{id}", act("token.revoke", 200, map[string]string{"id": "id"}))
 	h("POST /api/v1/workspaces/{ws}/tokens/{id}/rotate", act("token.rotate", 200, map[string]string{"id": "id"}))
 }

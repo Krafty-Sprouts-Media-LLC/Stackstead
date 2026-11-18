@@ -247,6 +247,7 @@ func NewRouter(d Deps) *http.ServeMux {
 		investigate.Register(d.Actions, inv)
 		mux.Handle("/mcp", mcp.Handler(&mcp.Deps{Pool: d.Pool, Registry: d.Actions, Store: d.Store, Now: d.Now, Logf: d.Logf}))
 	}
+	s.mountMCP(h)
 	if d.Engine != nil {
 		domains.RegisterActions(d.Actions, &domains.Deps{Box: d.Box, Certs: d.Certs, Push: func(ctx context.Context, server uuid.UUID) {
 			if err := d.Engine.PushDesired(ctx, server, nil); err != nil {
