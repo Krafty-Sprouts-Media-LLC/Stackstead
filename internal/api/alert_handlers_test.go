@@ -1,0 +1,168 @@
+// Tests for the alerts, uptime and check-ins API: each person sees the
+// alerts of the projects they see (and every server alert), developers
+// snooze, admins mute, and admins alone see a check-in's URL.
+package api_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/api"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
+)
+
+func newAlertEnv(t *testing.T) *env {
+	t.Helper()
+	return newServerEnvChange(t, nil, func(d *api.Deps) {
+		d.Notify = &notify.Deps{Pool: d.Pool, PublicURL: "https://control.example.com"}
+		d.Alerts = &alerts.Engine{Pool: d.Pool, Notify: d.Notify}
+	})
+}
+
+// raise opens an alert of kind about a subject in the workspace.
+func (e *env) raise(t *testing.T, ws, kind, subjectKind, subject, name string) {
+	t.Helper()
+	w, s := uuid.MustParse(ws), uuid.MustParse(subject)
+	if err := e.deps.Alerts.Raise(context.Background(), alerts.Alert{WorkspaceID: &w, Kind: kind, SubjectKind: subjectKind, SubjectID: s, Name: name,
+		Severity: alerts.Outage, Title: "Stopped: " + name, What: name + " stopped.", Matters: "It is down.", Todo: "Open its logs.", Link: "/w/" + ws}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func alertNames(out map[string]any) []string {
+	var names []string
+	list, _ := out["alerts"].([]any)
+	for _, a := range list {
+		names = append(names, a.(map[string]any)["name"].(string))
+	}
+	return names
+}
+
+func TestAlertsHideOtherProjects(t *testing.T) {
+	e := newAlertEnv(t)
+	c, ws := e.admin()
+	_, _, svc, _ := e.project(t, c, ws)
+	base := "/api/v1/workspaces/" + ws
+	_, other := e.do(c, "POST", base+"/projects", map[string]any{"name": "Other"})
+	dev, devID := e.join(c, ws, "dev@example.com", "developer")
+	if code, out := e.do(c, "PUT", base+"/members/"+devID+"/projects", map[string]any{"projectIds": []string{other["id"].(string)}}); code != 200 {
+		t.Fatalf("set projects = %d %v", code, out)
+	}
+	var server string
+	_ = e.deps.Pool.QueryRow(context.Background(), `select id::text from servers where workspace_id = $1`, ws).Scan(&server)
+	e.raise(t, ws, alerts.KindStopped, "service", svc, "web")
+	e.raise(t, ws, alerts.KindServerSilent, "server", server, "main-01")
+	_, out := e.do(c, "GET", base+"/alerts?state=open", nil)
+	if got := alertNames(out); len(got) != 2 {
+		t.Fatalf("admin sees %v, want both", got)
+	}
+	_, out = e.do(dev, "GET", base+"/alerts?state=open", nil)
+	if got := alertNames(out); len(got) != 1 || got[0] != "main-01" {
+		t.Fatalf("developer on another project sees %v, want only the server alert", got)
+	}
+	_, n := e.do(dev, "GET", base+"/alerts/count", nil)
+	if n["open"] != 1.0 {
+		t.Fatalf("developer's count = %v", n)
+	}
+	a := out["alerts"].([]any)[0].(map[string]any)
+	if a["what"] == "" || a["matters"] == "" || a["todo"] == "" || !strings.HasPrefix(a["link"].(string), "/w/") {
+		t.Fatalf("alert = %v", a)
+	}
+}
+
+func TestSnoozeNeedsDeveloper(t *testing.T) {
+	e := newAlertEnv(t)
+	c, ws := e.admin()
+	_, _, svc, _ := e.project(t, c, ws)
+	e.raise(t, ws, alerts.KindStopped, "service", svc, "web")
+	base := "/api/v1/workspaces/" + ws
+	_, out := e.do(c, "GET", base+"/alerts", nil)
+	id := out["alerts"].([]any)[0].(map[string]any)["id"].(string)
+	viewer, _ := e.join(c, ws, "viewer@example.com", "viewer")
+	if code, _ := e.do(viewer, "POST", base+"/alerts/"+id+"/snooze", map[string]any{"until": "1h"}); code != 403 {
+		t.Fatalf("viewer snooze = %d, want 403", code)
+	}
+	dev, _ := e.join(c, ws, "dev@example.com", "developer")
+	if code, out := e.do(dev, "POST", base+"/alerts/"+id+"/snooze", map[string]any{"until": "1d"}); code != 200 {
+		t.Fatalf("developer snooze = %d %v", code, out)
+	}
+	_, out = e.do(c, "GET", base+"/alerts", nil)
+	if a := out["alerts"].([]any)[0].(map[string]any); a["snoozedUntil"] == nil {
+		t.Fatalf("snoozed alert = %v", a)
+	}
+}
+
+func TestMuteNeedsAdmin(t *testing.T) {
+	e := newAlertEnv(t)
+	c, ws := e.admin()
+	_, _, svc, _ := e.project(t, c, ws)
+	base := "/api/v1/workspaces/" + ws
+	dev, _ := e.join(c, ws, "dev@example.com", "developer")
+	body := map[string]any{"kind": alerts.KindStopped, "subjectId": svc}
+	if code, _ := e.do(dev, "POST", base+"/alerts/mute", body); code != 403 {
+		t.Fatalf("developer mute = %d, want 403", code)
+	}
+	if code, out := e.do(c, "POST", base+"/alerts/mute", body); code != 200 {
+		t.Fatalf("admin mute = %d %v", code, out)
+	}
+	e.raise(t, ws, alerts.KindStopped, "service", svc, "web")
+	if _, out := e.do(c, "GET", base+"/alerts", nil); len(alertNames(out)) != 0 {
+		t.Fatalf("a muted rule raised %v", alertNames(out))
+	}
+	if code, out := e.do(c, "DELETE", base+"/alerts/mute", body); code != 200 {
+		t.Fatalf("unmute = %d %v", code, out)
+	}
+}
+
+func TestUptimeList(t *testing.T) {
+	e := newAlertEnv(t)
+	c, ws := e.admin()
+	_, _, svc, _ := e.project(t, c, ws)
+	ctx := context.Background()
+	id := uuid.New()
+	_, _ = e.deps.Pool.Exec(ctx, `insert into uptime_checks (id, workspace_id, service_id, address) values ($1, $2, $3, 'shop.example.com')`, id, ws, svc)
+	_, _ = e.deps.Pool.Exec(ctx, `insert into uptime_results (check_id, at, up, status, ms) values ($1, $2, true, 200, 120)`, id, time.Now())
+	_, _ = e.deps.Pool.Exec(ctx, `insert into uptime_days (check_id, day, up_share, slowest_ms) values ($1, current_date - 1, 0.99, 800)`, id)
+	base := "/api/v1/workspaces/" + ws
+	code, out := e.do(c, "GET", base+"/uptime", nil)
+	list, _ := out["checks"].([]any)
+	if code != 200 || len(list) != 1 {
+		t.Fatalf("uptime = %d %v", code, out)
+	}
+	chk := list[0].(map[string]any)
+	if chk["address"] != "shop.example.com" || chk["state"] != "up" || chk["serviceName"] != "web" || len(chk["days"].([]any)) != 1 {
+		t.Fatalf("check = %v", chk)
+	}
+	code, one := e.do(c, "GET", base+"/uptime/"+id.String(), nil)
+	if code != 200 || len(one["results"].([]any)) != 1 || one["incidents"] == nil {
+		t.Fatalf("check page = %d %v", code, one)
+	}
+	if code, out := e.do(c, "PUT", base+"/uptime/"+id.String(), map[string]any{"path": "/health", "word": "ok"}); code != 200 {
+		t.Fatalf("set path = %d %v", code, out)
+	}
+}
+
+func TestCheckinURLForAdminsOnly(t *testing.T) {
+	e := newAlertEnv(t)
+	c, ws := e.admin()
+	base := "/api/v1/workspaces/" + ws
+	code, out := e.do(c, "POST", base+"/checkins", map[string]any{"name": "nightly import", "everyMinutes": 60})
+	if code != 200 || !strings.Contains(out["url"].(string), "/c/") {
+		t.Fatalf("make check-in = %d %v", code, out)
+	}
+	url := out["url"].(string)
+	_, list := e.do(c, "GET", base+"/checkins", nil)
+	if ci := list["checkins"].([]any)[0].(map[string]any); ci["url"] != url || ci["state"] != "waiting" {
+		t.Fatalf("admin's list = %v", ci)
+	}
+	dev, _ := e.join(c, ws, "dev@example.com", "developer")
+	raw := e.raw(dev, base+"/checkins")
+	if strings.Contains(raw, "/c/") || !strings.Contains(raw, "nightly import") {
+		t.Fatalf("developer's list = %s", raw)
+	}
+}

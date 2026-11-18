@@ -243,6 +243,9 @@ func NewRouter(d Deps) *http.ServeMux {
 		s.mountLogs(h)
 	}
 	s.mountServiceMetrics(h)
+	if d.Alerts != nil {
+		s.mountAlerts(h)
+	}
 	if d.Servers != nil {
 		s.mountServers(h)
 	}

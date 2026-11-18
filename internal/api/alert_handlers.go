@@ -1,0 +1,320 @@
+// Alerts, uptime checks and check-ins. Everyone sees the alerts and checks of
+// the projects they see, and every server alert; developers snooze; admins
+// mute rules, set a check's path and word, and make check-ins (and alone see
+// a check-in's URL).
+package api
+
+import (
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/uptime"
+)
+
+func (s *server) mountAlerts(h func(string, http.HandlerFunc)) {
+	ws := func(fn http.HandlerFunc) http.HandlerFunc { return s.requireAuth(s.requireWorkspace(fn)) }
+	act := func(name string, path map[string]string) http.HandlerFunc {
+		return ws(func(w http.ResponseWriter, r *http.Request) { s.runWithPath(w, r, name, 200, path) })
+	}
+	id := map[string]string{"id": "id"}
+	base := "/api/v1/workspaces/{ws}"
+	h("GET "+base+"/alerts", ws(s.listAlerts))
+	h("GET "+base+"/alerts/count", ws(s.alertCount))
+	h("POST "+base+"/alerts/{id}/snooze", act("alert.snooze", id))
+	h("POST "+base+"/alerts/mute", act("alert.mute", nil))
+	h("DELETE "+base+"/alerts/mute", act("alert.unmute", nil))
+	h("GET "+base+"/uptime", ws(s.listUptime))
+	h("GET "+base+"/uptime/{id}", ws(s.getUptimeCheck))
+	h("PUT "+base+"/uptime/{id}", act("uptime.check.set", id))
+	h("GET "+base+"/checkins", ws(s.listCheckins))
+	h("POST "+base+"/checkins", act("checkin.save", nil))
+	h("PUT "+base+"/checkins/{id}", act("checkin.save", id))
+	h("POST "+base+"/checkins/{id}/renew", act("checkin.renew", id))
+	h("DELETE "+base+"/checkins/{id}", act("checkin.delete", id))
+}
+
+// visible gives the project filter for a request: all, or these ids.
+func (s *server) visible(r *http.Request) (bool, []uuid.UUID, error) {
+	return projects.Visible(r.Context(), s.Pool, actorFrom(r), workspaceFrom(r))
+}
+
+// alertScope joins an alert to the project it is about, if any: a service,
+// a check of a service, or a check-in on a service. Alerts about no project
+// (servers, storages) are for everyone in the workspace.
+const alertScope = `from alerts a
+	left join uptime_checks uc on a.subject_kind = 'check' and uc.id = a.subject_id
+	left join checkins ck on a.subject_kind = 'checkin' and ck.id = a.subject_id
+	left join services sv on sv.id = case when a.subject_kind = 'service' then a.subject_id else coalesce(uc.service_id, ck.service_id) end
+	left join environments en on en.id = sv.environment_id
+	where a.workspace_id = $1 and ($2::bool or en.project_id is null or en.project_id = any($3))`
+
+func (s *server) listAlerts(w http.ResponseWriter, r *http.Request) {
+	all, ids, err := s.visible(r)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	state := r.URL.Query().Get("state")
+	if state != "resolved" {
+		state = "open"
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if limit <= 0 || limit > 500 {
+		limit = 200
+	}
+	order := `case a.severity when 'outage' then 0 when 'action' then 1 else 2 end, a.opened_at desc`
+	if state == "resolved" {
+		order = `a.resolved_at desc`
+	}
+	rows, err := s.Pool.Query(r.Context(), `select a.id, a.kind, a.subject_kind, a.subject_id, a.name, a.severity, a.state, a.opened_at, a.resolved_at,
+			a.snoozed_until, a.snoozed_till_resolved, a.title, a.what, a.matters, a.todo, a.detail, a.link, sv.id
+		`+alertScope+` and a.state = $4 and (a.state = 'open' or a.resolved_at > $5)
+		order by `+order+` limit $6`, workspaceFrom(r), all, ids, state, s.Now().Add(-90*24*time.Hour), limit)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	defer rows.Close()
+	list := []map[string]any{}
+	for rows.Next() {
+		var id, subject uuid.UUID
+		var svc *uuid.UUID
+		var kind, subjectKind, name, severity, st, title, what, matters, todo, detail, link string
+		var opened time.Time
+		var resolved, snoozedUntil *time.Time
+		var tillResolved bool
+		if err := rows.Scan(&id, &kind, &subjectKind, &subject, &name, &severity, &st, &opened, &resolved, &snoozedUntil, &tillResolved,
+			&title, &what, &matters, &todo, &detail, &link, &svc); err != nil {
+			WriteError(w, err, s.Logf)
+			return
+		}
+		list = append(list, map[string]any{"id": id, "kind": kind, "subjectKind": subjectKind, "subjectId": subject, "serviceId": svc,
+			"name": name, "severity": severity, "state": st, "openedAt": opened, "resolvedAt": resolved,
+			"snoozedUntil": snoozedUntil, "snoozedTillResolved": tillResolved,
+			"title": title, "what": what, "matters": matters, "todo": todo, "detail": detail, "link": link})
+	}
+	if err := rows.Err(); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"alerts": list})
+}
+
+func (s *server) alertCount(w http.ResponseWriter, r *http.Request) {
+	all, ids, err := s.visible(r)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	var open, outage int
+	if err := s.Pool.QueryRow(r.Context(), `select count(*), count(*) filter (where a.severity = 'outage') `+alertScope+` and a.state = 'open'`,
+		workspaceFrom(r), all, ids).Scan(&open, &outage); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"open": open, "outage": outage})
+}
+
+// checkScope limits checks to the projects a person sees.
+const checkScope = `from uptime_checks c join services sv on sv.id = c.service_id join environments en on en.id = sv.environment_id
+	where c.workspace_id = $1 and ($2::bool or en.project_id = any($3))`
+
+func (s *server) listUptime(w http.ResponseWriter, r *http.Request) {
+	all, ids, err := s.visible(r)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	ctx := r.Context()
+	rows, err := s.Pool.Query(ctx, `select c.id, c.address, c.path, c.word, c.service_id, sv.name, c.cert_expires_at,
+			lr.at, lr.up, lr.status, lr.ms, lr.error,
+			exists (select 1 from alerts a where a.kind = 'site-down' and a.subject_id = c.id and a.state = 'open')
+		from uptime_checks c join services sv on sv.id = c.service_id join environments en on en.id = sv.environment_id
+		left join lateral (select at, up, status, ms, error from uptime_results where check_id = c.id order by at desc limit 1) lr on true
+		where c.workspace_id = $1 and ($2::bool or en.project_id = any($3))
+		order by sv.name, c.address`, workspaceFrom(r), all, ids)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	type row struct {
+		m  map[string]any
+		id uuid.UUID
+	}
+	var list []row
+	for rows.Next() {
+		var id, svc uuid.UUID
+		var address, path, word, svcName string
+		var certEnds, at *time.Time
+		var up *bool
+		var status, ms *int
+		var lastErr *string
+		var down bool
+		if err := rows.Scan(&id, &address, &path, &word, &svc, &svcName, &certEnds, &at, &up, &status, &ms, &lastErr, &down); err != nil {
+			rows.Close()
+			WriteError(w, err, s.Logf)
+			return
+		}
+		state := "unknown"
+		switch {
+		case down:
+			state = "down"
+		case up != nil && *up:
+			state = "up"
+		case up != nil:
+			state = "failing" // one failure, being checked again
+		}
+		list = append(list, row{id: id, m: map[string]any{"id": id, "address": address, "path": path, "word": word, "serviceId": svc,
+			"serviceName": svcName, "certExpiresAt": certEnds, "state": state, "lastAt": at, "lastStatus": status, "lastMs": ms,
+			"lastError": lastErr, "days": []map[string]any{}}})
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	checkIDs := make([]uuid.UUID, len(list))
+	at := map[uuid.UUID]int{}
+	for i, c := range list {
+		checkIDs[i], at[c.id] = c.id, i
+	}
+	days, err := s.Pool.Query(ctx, `select check_id, day, up_share, slowest_ms from uptime_days
+		where check_id = any($1) and day >= current_date - 89 order by day`, checkIDs)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	defer days.Close()
+	for days.Next() {
+		var id uuid.UUID
+		var day time.Time
+		var share *float32
+		var slowest *int
+		if err := days.Scan(&id, &day, &share, &slowest); err != nil {
+			WriteError(w, err, s.Logf)
+			return
+		}
+		m := list[at[id]].m
+		m["days"] = append(m["days"].([]map[string]any), map[string]any{"day": day.Format(time.DateOnly), "upShare": share, "slowestMs": slowest})
+	}
+	out := make([]map[string]any, len(list))
+	for i, c := range list {
+		out[i] = c.m
+	}
+	writeJSON(w, 200, map[string]any{"checks": out})
+}
+
+func (s *server) getUptimeCheck(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	all, ids, err := s.visible(r)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	ctx := r.Context()
+	var address, path, word, svcName string
+	var svc uuid.UUID
+	var certEnds *time.Time
+	if err := s.Pool.QueryRow(ctx, `select c.address, c.path, c.word, c.service_id, sv.name, c.cert_expires_at `+checkScope+` and c.id = $4`,
+		workspaceFrom(r), all, ids, id).Scan(&address, &path, &word, &svc, &svcName, &certEnds); err != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	rows, err := s.Pool.Query(ctx, `select at, up, status, ms, error from uptime_results where check_id = $1 and at > $2 order by at desc`,
+		id, s.Now().Add(-24*time.Hour))
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	results := []map[string]any{}
+	for rows.Next() {
+		var at time.Time
+		var up *bool
+		var status, ms *int
+		var e string
+		if err := rows.Scan(&at, &up, &status, &ms, &e); err != nil {
+			rows.Close()
+			WriteError(w, err, s.Logf)
+			return
+		}
+		results = append(results, map[string]any{"at": at, "up": up, "status": status, "ms": ms, "error": e})
+	}
+	rows.Close()
+	rows, err = s.Pool.Query(ctx, `select started_at, ended_at, cause from uptime_incidents where check_id = $1 order by started_at desc limit 100`, id)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	defer rows.Close()
+	incidents := []map[string]any{}
+	for rows.Next() {
+		var started time.Time
+		var ended *time.Time
+		var cause string
+		if err := rows.Scan(&started, &ended, &cause); err != nil {
+			WriteError(w, err, s.Logf)
+			return
+		}
+		incidents = append(incidents, map[string]any{"startedAt": started, "endedAt": ended, "cause": cause})
+	}
+	writeJSON(w, 200, map[string]any{"id": id, "address": address, "path": path, "word": word, "serviceId": svc, "serviceName": svcName,
+		"certExpiresAt": certEnds, "results": results, "incidents": incidents})
+}
+
+func (s *server) listCheckins(w http.ResponseWriter, r *http.Request) {
+	all, ids, err := s.visible(r)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	ctx, ws, now := r.Context(), workspaceFrom(r), s.Now()
+	list, err := uptime.Checkins(ctx, s.Pool, ws)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	allowed := map[uuid.UUID]bool{}
+	for _, id := range ids {
+		allowed[id] = true
+	}
+	admin := actorFrom(r).Role.AtLeast(tenancy.RoleAdmin)
+	out := []map[string]any{}
+	for _, c := range list {
+		if c.ServiceID != nil && !all {
+			var project uuid.UUID
+			if err := s.Pool.QueryRow(ctx, `select en.project_id from services sv join environments en on en.id = sv.environment_id where sv.id = $1`,
+				*c.ServiceID).Scan(&project); err != nil || !allowed[project] {
+				continue
+			}
+		}
+		_, missed := c.Due(now)
+		state := "ok"
+		switch {
+		case c.LastFailAt != nil && (c.LastOKAt == nil || c.LastFailAt.After(*c.LastOKAt)):
+			state = "failed"
+		case missed:
+			state = "missed"
+		case c.LastOKAt == nil:
+			state = "waiting"
+		}
+		m := map[string]any{"id": c.ID, "serviceId": c.ServiceID, "name": c.Name, "everyMinutes": c.EveryMinutes, "dailyAt": c.DailyAt,
+			"timeZone": c.TimeZone, "graceMinutes": c.GraceMinutes, "graceUsedMinutes": int(c.Grace() / time.Minute),
+			"lastOkAt": c.LastOKAt, "lastFailAt": c.LastFailAt, "state": state}
+		if admin {
+			if token, err := uptime.Token(ctx, s.Pool, ws, c.ID); err == nil {
+				m["url"] = s.publicURL() + "/c/" + token
+			}
+		}
+		out = append(out, m)
+	}
+	writeJSON(w, 200, map[string]any{"checkins": out})
+}
