@@ -1,6 +1,6 @@
 # Phase 6 design: the Dokploy importer
 
-Status: draft for the owner's approval (2026-11-18). It builds on the platform design (`2026-11-05-stackstead-platform-design.md`, "the spec", section 5.12 and Milestone A item 6). Where this document is different, it says so, and this document wins. What the reference platforms do is in `docs/notes/phase-6-references.md`. The screens are drawn in `redesign/v3/import-dokploy.html`; this design changes its steps 1, 4 and 5 (section 8).
+Status: approved by the owner (2026-11-18). It builds on the platform design (`2026-11-05-stackstead-platform-design.md`, "the spec", section 5.12 and Milestone A item 6). Where this document is different, it says so, and this document wins. What the reference platforms do is in `docs/notes/phase-6-references.md`. The screens are drawn in `redesign/v3/import-dokploy.html`; this design changes its steps 1, 4 and 5 (section 8).
 
 Decisions are marked **owner** (the owner chose it) or **my call** (the owner can overturn it while reading).
 
