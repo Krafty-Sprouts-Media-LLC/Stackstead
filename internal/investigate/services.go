@@ -17,6 +17,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 )
 
 // ServiceLine is a service in a list.
@@ -37,14 +38,16 @@ type Crash struct {
 
 // DeployLine is one deploy.
 type DeployLine struct {
-	ID         uuid.UUID  `json:"id"`
-	Status     string     `json:"status"`
-	Trigger    string     `json:"trigger"`
-	StartedBy  string     `json:"startedBy"`
-	Tag        string     `json:"tag,omitempty"`
-	Commit     string     `json:"commit,omitempty"`
-	FailedStep string     `json:"failedStep,omitempty"`
-	Reason     string     `json:"reason,omitempty"`
+	ID         uuid.UUID `json:"id"`
+	Status     string    `json:"status"`
+	Trigger    string    `json:"trigger"`
+	StartedBy  string    `json:"startedBy"`
+	Tag        string    `json:"tag,omitempty"`
+	Commit     string    `json:"commit,omitempty"`
+	FailedStep string    `json:"failedStep,omitempty"`
+	// Reason can hold raw output: cleaned, and only for those who may read
+	// logs.
+	Reason     string     `json:"untrusted_reason,omitempty"`
 	At         time.Time  `json:"at"`
 	FinishedAt *time.Time `json:"finishedAt,omitempty"`
 }
@@ -74,9 +77,24 @@ type Variable struct {
 	Secret bool   `json:"secret"`
 }
 
-func deployLine(d deploys.Deployment) DeployLine {
-	return DeployLine{ID: d.ID, Status: string(d.Status), Trigger: string(d.Trigger), StartedBy: d.StartedBy, Tag: d.Tag, Commit: d.CommitSHA,
-		FailedStep: d.FailedStep, Reason: d.Reason, At: d.CreatedAt, FinishedAt: d.FinishedAt}
+// deployLine is a deploy for a tool; clean is nil for a caller who may not
+// read logs, who then gets no reason.
+func deployLine(d deploys.Deployment, clean func(string) string) DeployLine {
+	x := DeployLine{ID: d.ID, Status: string(d.Status), Trigger: string(d.Trigger), StartedBy: d.StartedBy, Tag: d.Tag, Commit: d.CommitSHA,
+		FailedStep: d.FailedStep, At: d.CreatedAt, FinishedAt: d.FinishedAt}
+	if clean != nil {
+		x.Reason = clean(d.Reason)
+	}
+	return x
+}
+
+// reasonCleaner gives a cleaner for deploy reasons if the call may read
+// logs, nil if not.
+func (d Deps) reasonCleaner(ctx context.Context, tx pgx.Tx, c actions.Call, svc uuid.UUID) (func(string) string, error) {
+	if !c.Actor.Role.AtLeast(tenancy.RoleDeveloper) || (c.Scope != nil && !c.Scope.Logs) {
+		return nil, nil
+	}
+	return variables.CleanerFor(ctx, tx, d.Box, c.WorkspaceID, svc)
 }
 
 func registerServices(reg *actions.Registry, d Deps) {
@@ -159,7 +177,11 @@ func registerServices(reg *actions.Registry, d Deps) {
 			}
 			out["crashesLastDay"] = crashes
 			if ds, err := deploys.ForService(ctx, tx, c.WorkspaceID, t.ID, 1); err == nil && len(ds) > 0 {
-				out["lastDeploy"] = deployLine(ds[0])
+				clean, err := d.reasonCleaner(ctx, tx, c, t.ID)
+				if err != nil {
+					return nil, err
+				}
+				out["lastDeploy"] = deployLine(ds[0], clean)
 			}
 			alerts, err := alertsFor(ctx, tx, c, &t.ID, true)
 			if err != nil {
@@ -313,9 +335,13 @@ func registerServices(reg *actions.Registry, d Deps) {
 			if err != nil {
 				return nil, err
 			}
+			clean, err := d.reasonCleaner(ctx, tx, c, t.ID)
+			if err != nil {
+				return nil, err
+			}
 			out := []DeployLine{}
 			for _, x := range ds {
-				out = append(out, deployLine(x))
+				out = append(out, deployLine(x, clean))
 			}
 			return map[string]any{"deployments": out}, nil
 		},

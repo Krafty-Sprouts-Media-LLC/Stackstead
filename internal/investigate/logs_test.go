@@ -195,3 +195,31 @@ func TestGroupDeploymentNeedsEveryService(t *testing.T) {
 		t.Fatalf("not cleaned of every service's secrets: %.300s", raw)
 	}
 }
+
+// A deploy's failure reason can hold raw output: it is cleaned, marked as
+// untrusted, and given only to those who may read logs.
+func TestDeployReasonCleanedAndForLogReaders(t *testing.T) {
+	w, _ := logsWorld(t, nil)
+	ctx := context.Background()
+	var env uuid.UUID
+	_ = w.pool.QueryRow(ctx, `select environment_id from services where id = $1`, w.web).Scan(&env)
+	dep, _ := deploys.Create(ctx, w.pool, deploys.Deployment{WorkspaceID: w.ws, EnvironmentID: env, ServiceID: &w.web, ServiceIDs: []uuid.UUID{w.web}, Trigger: deploys.TriggerDashboard})
+	_ = deploys.SetStatus(ctx, w.pool, w.ws, dep, deploys.StatusFailed, "release", "migrate failed: auth "+secret)
+	for _, tool := range []string{"list_deployments", "service_status"} {
+		out, err := w.ask(w.dev, all, tool, map[string]any{"service": w.web.String()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(out)
+		if strings.Contains(string(raw), secret) || !strings.Contains(string(raw), "migrate failed") {
+			t.Fatalf("%s for a log reader: %.300s", tool, raw)
+		}
+		out, err = w.ask(w.viewer, &actions.Scope{AllProjects: true}, tool, map[string]any{"service": w.web.String()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if raw, _ := json.Marshal(out); strings.Contains(string(raw), "migrate failed") {
+			t.Fatalf("%s gave a viewer the reason: %.300s", tool, raw)
+		}
+	}
+}

@@ -286,7 +286,7 @@ func registerLogs(reg *actions.Registry, d Deps) {
 				}
 				out = append(out, x)
 			}
-			res := map[string]any{"deployment": deployLine(dep), "steps": out}
+			res := map[string]any{"deployment": deployLine(dep, clean), "steps": out}
 			if dep.FailedStep != "" {
 				text, err := deploys.StepLog(ctx, tx, dep.ID, dep.FailedStep)
 				if err == nil {
