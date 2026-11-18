@@ -24,6 +24,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -402,4 +403,36 @@ func cmpOr(a, b string) string {
 		return a
 	}
 	return b
+}
+
+// ReadHostKey has the target server's helper read a Dokploy server's host
+// key fingerprint, without logging in, and keeps it for the owner to
+// confirm. A key different from the one kept undoes its confirmation.
+func (r *Runner) ReadHostKey(ctx context.Context, wsID, moveID uuid.UUID, dokployServerID string) (string, error) {
+	m, err := GetMove(ctx, r.Pool, wsID, moveID)
+	if err != nil {
+		return "", err
+	}
+	if m.TargetServerID == nil {
+		return "", actions.Invalid("Choose the server this move goes to first.")
+	}
+	var addr string
+	var port int
+	if err := r.Pool.QueryRow(ctx, `select address, port from import_hosts where move_id = $1 and dokploy_server_id = $2`, moveID, dokployServerID).Scan(&addr, &port); err != nil {
+		return "", projects.ErrNotFound
+	}
+	res, err := r.Jobs.RunJob(ctx, *m.TargetServerID, proto.Job{ID: uuid.NewString(), Kind: proto.JobImportHostKey, Timeout: time.Minute,
+		Import: &proto.ImportJob{Address: net.JoinHostPort(addr, strconv.Itoa(port)), MoveID: moveID.String()}}, nil)
+	if err == nil && !res.OK {
+		err = errors.New(res.Message)
+	}
+	if err != nil {
+		return "", actions.Invalid("Could not read the host key: " + err.Error())
+	}
+	fp := res.Import.Fingerprint
+	if _, err := r.Pool.Exec(ctx, `update import_hosts set confirmed_at = case when fingerprint = $3 then confirmed_at end, fingerprint = $3
+		where move_id = $1 and dokploy_server_id = $2`, moveID, dokployServerID, fp); err != nil {
+		return "", err
+	}
+	return fp, nil
 }

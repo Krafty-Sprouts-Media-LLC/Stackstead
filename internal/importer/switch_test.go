@@ -302,3 +302,33 @@ func TestDNSPassStoresRecordStates(t *testing.T) {
 		t.Fatalf("dns = %s", raw)
 	}
 }
+
+// keyJobs answers a host key read.
+type keyJobs struct{ fp string }
+
+func (k keyJobs) RunJob(_ context.Context, _ uuid.UUID, j proto.Job, _ func(proto.JobLog)) (proto.JobResult, error) {
+	if j.Kind != proto.JobImportHostKey || j.Import.PrivateKey != nil {
+		return proto.JobResult{}, errors.New("not a bare host key read")
+	}
+	return proto.JobResult{OK: true, Import: &proto.ImportResult{Fingerprint: k.fp}}, nil
+}
+
+func TestReadHostKeyStoresFingerprint(t *testing.T) {
+	w := newWorld(t)
+	id := w.connect(t)
+	w.choose(t, id)
+	w.runner.Jobs = keyJobs{fp: "SHA256:read"}
+	fp, err := w.runner.ReadHostKey(context.Background(), w.ws, uuid.MustParse(id), "")
+	if err != nil || fp != "SHA256:read" {
+		t.Fatalf("read = %q %v", fp, err)
+	}
+	w.must(t, "import.confirm_host", map[string]any{"id": id, "dokployServerId": "", "fingerprint": "SHA256:read"})
+	// A different key read later undoes the confirmation.
+	w.runner.Jobs = keyJobs{fp: "SHA256:other"}
+	_, _ = w.runner.ReadHostKey(context.Background(), w.ws, uuid.MustParse(id), "")
+	var confirmed bool
+	_ = w.pool.QueryRow(context.Background(), `select confirmed_at is not null from import_hosts where move_id = $1 and dokploy_server_id = ''`, id).Scan(&confirmed)
+	if confirmed {
+		t.Fatal("a changed host key stayed confirmed")
+	}
+}

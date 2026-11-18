@@ -23,6 +23,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/importer"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/integrations"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
@@ -66,6 +67,9 @@ type Deps struct {
 	Notify *notify.Deps
 	// Alerts keeps open problems (Phase 5); nil turns the alerts API off.
 	Alerts *alerts.Engine
+	// Imports copies and switches moves from Dokploy; nil turns the
+	// importer off.
+	Imports *importer.Runner
 	// Gate says when the rules that judge from the control server wait
 	// (it is cut off); nil means they never do.
 	Gate *alerts.Gate
@@ -248,6 +252,10 @@ func NewRouter(d Deps) *http.ServeMux {
 	s.mountServiceMetrics(h)
 	if d.Alerts != nil {
 		s.mountAlerts(h)
+	}
+	if d.Imports != nil {
+		importer.RegisterActions(d.Actions, importer.Deps{Box: d.Box, HTTP: d.Imports.HTTP, Runner: d.Imports})
+		s.mountImports(h)
 	}
 	if d.Servers != nil {
 		s.mountServers(h)

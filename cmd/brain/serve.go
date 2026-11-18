@@ -254,7 +254,6 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// Moves from Dokploy: the target server's helper copies, one move at a
 	// time per workspace.
 	moves := &importer.Runner{Pool: pool, Jobs: engine, Engine: engine, Box: box, Logf: logf}
-	importer.RegisterActions(reg, importer.Deps{Box: box, Runner: moves})
 	go moves.WatchDNS(runCtx, net.DefaultResolver)
 	servers.RegisterActions(reg, servers.ActionDeps{
 		Store: srvStore, CA: ca, PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL,
@@ -313,7 +312,8 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Now: time.Now, Logf: logf, Notify: &alerts.Backups{E: alertEngine}}
 	go platform.Run(runCtx)
 	mux := api.NewRouter(api.Deps{
-		Pool: pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,
+		Imports: moves,
+		Pool:    pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,
 		Limiter: auth.NewLimiter(5, 15*time.Minute, time.Now), Setup: setup, Actions: reg, Servers: srvStore,
 		PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL, Control: address, TLSMode: string(cfg.TLS), DevSignIn: cfg.DevSignIn,
 		Secure: cfg.TLS.SecureCookies(), Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Alerts: alertEngine, Gate: gate, Platform: platform, Tunnels: tunnels, Certs: certs, Logs: logs, LogJobs: engine, HelperUpdates: rollout,
