@@ -7,6 +7,18 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Added (Phase 6: moving in from Dokploy)
+- **Move a project from Dokploy** (New, Import from Dokploy; owners only). Stackstead reads the project through Dokploy's API and copies its data straight from the Dokploy server to your Stackstead server over a temporary SSH login, usable only from your server and for this move only. Nothing is installed on the Dokploy server, and Dokploy keeps serving until you switch each service.
+- **A report before anything moves:** every app, Compose stack, database, volume, domain, variable and schedule, graded Comes over, With a note, Data needs a step or Stays behind, with the reason. Postgres and Redis become managed databases that keep their names, user and password and still answer to their Dokploy names, so apps connect unchanged. MySQL, MariaDB, MongoDB and LibSQL come over as apps with their files.
+- **Copied and counted on both sides** (rows per table, newest row, files and their size). Only sites run on temporary addresses before their switch.
+- **Switch one service at a time:** it stops on Dokploy, what changed is copied, the counts must match, then it starts here with its domains. If the counts differ it is not started, and **Start it on Dokploy again** brings the old one back. The records to set are shown and checked every minute; Stackstead changes only Cloudflare records it made. There is no switch back.
+- **Finish** removes the SSH line from each Dokploy server and deletes the move's keys and the API key; the report stays in Activity.
+- Services can be **paused**: a paused service is left out of what its server runs. The importer uses it to stop a service during its switch.
+- Guide: [Move from Dokploy](docs/site/src/content/docs/move-from-dokploy.md).
+
+### What to do (Phase 6)
+- Nothing for existing projects. To move from Dokploy, follow the guide; Compose stacks' data is not copied yet, so switch those by hand or leave them on Dokploy.
+
 ### Added (Phase 5: basic observe)
 - **Alerts.** Fixed rules watch every app, server, scheduled job and backup: Site down, Errors, Slow, Crashing, Stopped, Not reporting, Disk filling and nearly full, Deploy failed, Scheduled run failed or missed, Check-in missed, Certificate ending, and the backup problems from Phase 4. Each alert is sent once when it starts, reminded at most once a day, and once when it ends, saying how long it lasted ("shop-web is back after 12 minutes"). A problem that ends before its message goes out sends nothing. Rules end at a lower point than they start, so a value near the line does not flap.
 - **The bell** at the top of every page counts open alerts and opens the newest. **Alerts** (in the new Monitoring group) shows what is open, worst first, with what happened, whether it matters and what to do, and what ended in the last 90 days. Developers can quiet an alert for an hour, a day or until it ends; admins can turn a rule off for one app or server. Home lists open alerts first.
