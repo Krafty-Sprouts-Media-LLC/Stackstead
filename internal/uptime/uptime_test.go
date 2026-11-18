@@ -71,7 +71,7 @@ func newUWorld(t *testing.T) *uworld {
 		return w.reach
 	}}
 	w.gate.Tick(ctx)
-	w.p = &uptime.Prober{Pool: pool, Alerts: e, Gate: w.gate, Now: clock, Scheme: "http", Timeout: time.Second}
+	w.p = &uptime.Prober{Pool: pool, Alerts: e, Gate: w.gate, Now: clock, Scheme: "http", Timeout: time.Second, AllowPrivate: true}
 	return w
 }
 
@@ -323,5 +323,22 @@ func TestCheckSetNeedsAdmin(t *testing.T) {
 	bad, _ := json.Marshal(map[string]any{"id": id, "path": "health check"})
 	if _, err := reg.Execute(ctx, "uptime.check.set", actions.Call{Actor: admin, WorkspaceID: w.ws, Input: bad}); err == nil {
 		t.Fatal("a path with a space was accepted")
+	}
+}
+
+func TestPrivateAddressNotVisited(t *testing.T) {
+	w := newUWorld(t)
+	w.p.AllowPrivate = false
+	visited := false
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { visited = true }))
+	defer srv.Close()
+	id := w.check(t, host(srv), "/", "")
+	w.tick(t, 0)
+	w.tick(t, time.Minute)
+	if visited {
+		t.Fatal("a check visited an address on a local network")
+	}
+	if up, _ := w.last(t, id); up != nil || w.siteDown(t) != 0 {
+		t.Fatalf("up = %v, site down %d; want not checked and no alert", up, w.siteDown(t))
 	}
 }

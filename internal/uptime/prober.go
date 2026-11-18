@@ -17,12 +17,14 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 )
 
 // Prober limits and timings.
@@ -47,6 +49,11 @@ type Prober struct {
 	Timeout time.Duration // DefaultTimeout when zero
 	// RootCAs are the roots certificates are checked against (nil: the system's).
 	RootCAs *x509.CertPool
+	// AllowPrivate lets checks reach private and local addresses (tests).
+	// Otherwise a domain pointing at the control server's own network is
+	// not visited: workspace admins choose domains, and a check must not
+	// become a way to probe inside.
+	AllowPrivate bool
 
 	mu    sync.Mutex
 	next  map[uuid.UUID]time.Time // when each check is due
@@ -62,10 +69,11 @@ type check struct {
 
 // result is one probe's outcome.
 type result struct {
-	up     bool
-	status int
-	ms     int
-	err    string
+	up      bool
+	private bool // the address is on a private network and was not visited
+	status  int
+	ms      int
+	err     string
 }
 
 func (p *Prober) now() time.Time {
@@ -73,6 +81,28 @@ func (p *Prober) now() time.Time {
 		return p.Now()
 	}
 	return time.Now()
+}
+
+// errPrivate is an address on a private or local network.
+var errPrivate = errors.New("private address")
+
+// dialer connects only to public addresses, checked on the address actually
+// dialled (after the name is resolved), unless AllowPrivate.
+func (p *Prober) dialer() *net.Dialer {
+	d := &net.Dialer{Timeout: DefaultTimeout}
+	if !p.AllowPrivate {
+		d.Control = func(_, address string, _ syscall.RawConn) error {
+			host, _, err := net.SplitHostPort(address)
+			if err != nil {
+				return err
+			}
+			if ip := net.ParseIP(host); ip == nil || !notify.PublicIP(ip) {
+				return errPrivate
+			}
+			return nil
+		}
+	}
+	return d
 }
 
 func (p *Prober) client() *http.Client {
@@ -83,7 +113,9 @@ func (p *Prober) client() *http.Client {
 	if timeout <= 0 {
 		timeout = DefaultTimeout
 	}
-	return &http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	tr := &http.Transport{DialContext: p.dialer().DialContext, TLSHandshakeTimeout: timeout, DisableKeepAlives: true,
+		TLSClientConfig: &tls.Config{RootCAs: p.RootCAs}}
+	return &http.Client{Timeout: timeout, Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
 // Tick checks every check that is due, at most MaxChecks, 20 at a time.
@@ -144,6 +176,13 @@ func (p *Prober) one(ctx context.Context, c check, now time.Time) error {
 		return err
 	}
 	r := p.probe(ctx, c)
+	if r.private {
+		// Not visited: not a failure of the site, so no alert either.
+		p.setNext(c.id, now.Add(CheckEvery))
+		_, err := p.Pool.Exec(ctx, `insert into uptime_results (check_id, at, up, error) values ($1, $2, null, $3)
+			on conflict do nothing`, c.id, now, r.err)
+		return err
+	}
 	if _, err := p.Pool.Exec(ctx, `insert into uptime_results (check_id, at, up, status, ms, error) values ($1, $2, $3, nullif($4, 0), $5, $6)
 		on conflict do nothing`, c.id, now, r.up, r.status, r.ms, r.err); err != nil {
 		return err
@@ -206,6 +245,9 @@ func (p *Prober) probe(ctx context.Context, c check) result {
 	req.Header.Set("User-Agent", "Stackstead uptime check")
 	res, err := p.client().Do(req)
 	ms := int(time.Since(start) / time.Millisecond)
+	if errors.Is(err, errPrivate) {
+		return result{private: true, err: "its address is on a private or local network, which checks do not visit"}
+	}
 	if err != nil {
 		return result{ms: ms, err: plainError(err)}
 	}
@@ -271,8 +313,7 @@ func (p *Prober) CertCheck(ctx context.Context) error {
 		} else {
 			addr = net.JoinHostPort(c.address, "443")
 		}
-		d := &tls.Dialer{NetDialer: &net.Dialer{Timeout: 10 * time.Second},
-			Config: &tls.Config{ServerName: name, RootCAs: p.RootCAs}}
+		d := &tls.Dialer{NetDialer: p.dialer(), Config: &tls.Config{ServerName: name, RootCAs: p.RootCAs}}
 		conn, err := d.DialContext(ctx, "tcp", addr)
 		if err != nil {
 			continue

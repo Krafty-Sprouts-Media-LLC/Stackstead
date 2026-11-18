@@ -178,6 +178,10 @@ func (s SMTP) Send(ctx context.Context, c Channel, secret string, m Message) err
 // errInternalAddress is a workspace channel aimed at a private address.
 var errInternalAddress = errors.New("that mail server's address is not allowed: it is on a private or local network. Use your provider's public address")
 
+// PublicIP reports whether ip is on the public internet (uptime checks use
+// it too).
+func PublicIP(ip net.IP) bool { return publicIP(ip) }
+
 // publicIP reports whether ip is on the public internet.
 func publicIP(ip net.IP) bool {
 	return !(ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
