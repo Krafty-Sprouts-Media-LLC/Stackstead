@@ -182,8 +182,8 @@ func Points(ctx context.Context, q db.Querier, kind, subject string, names []str
 }
 
 // Prune deletes raw samples older than RawRetention, minute rows older than
-// MinuteRetention and hour rows older than HourRetention, and returns how
-// many rows were removed.
+// MinuteRetention, and hour rows and deaths older than HourRetention, and
+// returns how many rows were removed.
 func Prune(ctx context.Context, q db.Querier, now time.Time) (int64, error) {
 	var total int64
 	for _, s := range []struct {
@@ -195,6 +195,7 @@ func Prune(ctx context.Context, q db.Querier, now time.Time) (int64, error) {
 		{`delete from site_samples where at < $1`, RawRetention},
 		{`delete from metric_rollups where step = 60 and at < $1`, MinuteRetention},
 		{`delete from metric_rollups where step = 3600 and at < $1`, HourRetention},
+		{`delete from service_deaths where at < $1`, HourRetention},
 	} {
 		tag, err := q.Exec(ctx, s.sql, now.Add(-s.age))
 		if err != nil {

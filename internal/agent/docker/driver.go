@@ -421,6 +421,7 @@ func (d *Driver) List(ctx context.Context, serviceID string) ([]proto.ContainerS
 		if in, err := d.c.ContainerInspect(ctx, s.ID, client.ContainerInspectOptions{}); err == nil {
 			cs.Restarts = in.Container.RestartCount
 			if st := in.Container.State; st != nil {
+				cs.ExitCode = st.ExitCode
 				cs.StartedAt, _ = time.Parse(time.RFC3339Nano, st.StartedAt)
 				if st.Health != nil {
 					cs.Health = string(st.Health.Status)
@@ -456,6 +457,44 @@ func (d *Driver) Usage(ctx context.Context, id string) (float64, int64, error) {
 		mem = int64(st.MemoryStats.Usage)
 	}
 	return cpu, mem, nil
+}
+
+// Stats reads a copy's use once: CPU as a share of the whole server, memory
+// and its limit, and network and disk byte totals since the copy started.
+func (d *Driver) Stats(ctx context.Context, id string) (proto.ContainerStats, error) {
+	res, err := d.c.ContainerStats(ctx, id, client.ContainerStatsOptions{Stream: false, IncludePreviousSample: true})
+	if err != nil {
+		return proto.ContainerStats{}, err
+	}
+	defer func() { _ = res.Body.Close() }()
+	var st container.StatsResponse
+	if err := json.NewDecoder(res.Body).Decode(&st); err != nil {
+		return proto.ContainerStats{}, err
+	}
+	var out proto.ContainerStats
+	cpuDelta := float64(st.CPUStats.CPUUsage.TotalUsage) - float64(st.PreCPUStats.CPUUsage.TotalUsage)
+	sysDelta := float64(st.CPUStats.SystemUsage) - float64(st.PreCPUStats.SystemUsage)
+	if cpuDelta > 0 && sysDelta > 0 {
+		out.CPUPct = cpuDelta / sysDelta * 100
+	}
+	out.MemBytes = int64(st.MemoryStats.Usage) - int64(st.MemoryStats.Stats["inactive_file"])
+	if out.MemBytes < 0 {
+		out.MemBytes = int64(st.MemoryStats.Usage)
+	}
+	out.MemLimitBytes = int64(st.MemoryStats.Limit)
+	for _, n := range st.Networks {
+		out.NetRxBytes += n.RxBytes
+		out.NetTxBytes += n.TxBytes
+	}
+	for _, e := range st.BlkioStats.IoServiceBytesRecursive {
+		switch strings.ToLower(e.Op) {
+		case "read":
+			out.DiskReadBytes += e.Value
+		case "write":
+			out.DiskWriteBytes += e.Value
+		}
+	}
+	return out, nil
 }
 
 // address returns the copy's address on its first network.

@@ -336,6 +336,8 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn) {
 				m.At = h.d.Now()
 			}
 			_ = metrics.Insert(ctx, h.d.Pool, id, m)
+			_ = metrics.InsertContainers(ctx, h.d.Pool, id, m.At, m.Containers)
+			_ = metrics.InsertDeaths(ctx, h.d.Pool, id, m.Deaths)
 		default:
 			if h.d.OnMessage != nil {
 				h.d.OnMessage(ctx, id, env)

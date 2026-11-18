@@ -1,9 +1,10 @@
-// Package metrics stores server samples sent by helpers and answers range
-// queries for the dashboard charts.
+// Package metrics stores the samples helpers send (servers, services, sites
+// and the copies that died) and answers range queries for the charts.
 package metrics
 
 import (
 	"context"
+	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -20,4 +21,39 @@ func Insert(ctx context.Context, q db.Querier, serverID uuid.UUID, m proto.Metri
 		serverID, m.At, m.CPUPct, int64(m.MemUsedBytes), int64(m.DiskUsedBytes), m.Load1, m.Load5, m.Load15,
 		int64(m.NetRxBps), int64(m.NetTxBps))
 	return err
+}
+
+// InsertContainers stores each service's use on one server at one time.
+// Samples naming no valid service are skipped; a repeated one is ignored.
+func InsertContainers(ctx context.Context, q db.Querier, serverID uuid.UUID, at time.Time, cs []proto.ContainerSample) error {
+	for _, c := range cs {
+		svc, err := uuid.Parse(c.ServiceID)
+		if err != nil {
+			continue
+		}
+		if _, err := q.Exec(ctx, `insert into container_samples (service_id, server_id, at, cpu_pct, mem_bytes, mem_limit_bytes,
+			net_rx_bps, net_tx_bps, disk_read_bps, disk_write_bps)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) on conflict do nothing`,
+			svc, serverID, at, c.CPUPct, c.MemBytes, c.MemLimitBytes,
+			int64(c.NetRxBps), int64(c.NetTxBps), int64(c.DiskReadBps), int64(c.DiskWriteBps)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// InsertDeaths stores the copies that died. A death sent twice (resent after
+// a reconnect) is ignored.
+func InsertDeaths(ctx context.Context, q db.Querier, serverID uuid.UUID, ds []proto.Death) error {
+	for _, d := range ds {
+		svc, err := uuid.Parse(d.ServiceID)
+		if err != nil {
+			continue
+		}
+		if _, err := q.Exec(ctx, `insert into service_deaths (service_id, server_id, at, exit_code, container)
+			values ($1, $2, $3, $4, $5) on conflict do nothing`, svc, serverID, d.At, d.ExitCode, d.Container); err != nil {
+			return err
+		}
+	}
+	return nil
 }

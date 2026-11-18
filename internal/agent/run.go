@@ -164,6 +164,10 @@ func Run(ctx context.Context, o RunOptions) error {
 	go func() {                       // sample whether or not the control server is reachable
 		for {
 			if m, err := o.Collector.Sample(ctx); err == nil {
+				if rec != nil {
+					m.Containers = rec.Containers(ctx)
+					m.Deaths = rec.TakeDeaths()
+				}
 				buf.push(m)
 				select {
 				case fresh <- struct{}{}:

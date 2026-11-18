@@ -234,9 +234,22 @@ type ContainerState struct {
 	Health      string    `json:"health,omitempty"` // healthy, unhealthy, starting
 	StartedAt   time.Time `json:"startedAt"`
 	Restarts    int       `json:"restarts"`
+	ExitCode    int       `json:"exitCode,omitempty"` // the last exit's code
 	CPUPercent  float64   `json:"cpuPercent"`
 	MemoryBytes int64     `json:"memoryBytes"`
 	ListensOn   []int     `json:"listensOn,omitempty"` // TCP ports the process opened
+}
+
+// ContainerStats is one reading of a copy's use: CPU as a share of the whole
+// server, memory and its limit, and byte totals since the copy started.
+type ContainerStats struct {
+	CPUPct         float64
+	MemBytes       int64
+	MemLimitBytes  int64
+	NetRxBytes     uint64
+	NetTxBytes     uint64
+	DiskReadBytes  uint64
+	DiskWriteBytes uint64
 }
 
 // CertState is a certificate's state in the proxy.

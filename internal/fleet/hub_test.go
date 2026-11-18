@@ -434,3 +434,24 @@ func TestRelay_FramesGoFromOneHelperToTheOther(t *testing.T) {
 		}
 	}
 }
+
+func TestHubStoresContainerSamplesAndDeaths(t *testing.T) {
+	e := newHubEnv(t)
+	id, cert := e.newServer(t, "edge-01")
+	c := e.dial(t, cert)
+	send(t, c, proto.TypeHello, proto.Hello{Hostname: "h"})
+	recv(t, c)
+	svc := uuid.New()
+	at := time.Now().Truncate(time.Second)
+	send(t, c, proto.TypeMetrics, proto.Metrics{At: at, CPUPct: 1,
+		Containers: []proto.ContainerSample{{ServiceID: svc.String(), CPUPct: 12.5, MemBytes: 300}, {ServiceID: "not-an-id", CPUPct: 1}},
+		Deaths:     []proto.Death{{ServiceID: svc.String(), Container: "ss-a-b-1", At: at, ExitCode: 137}},
+	})
+	eventually(t, "container sample and death", func() bool {
+		var cpu float64
+		var code int
+		_ = e.pool.QueryRow(context.Background(), `select cpu_pct from container_samples where service_id = $1 and server_id = $2`, svc, id).Scan(&cpu)
+		_ = e.pool.QueryRow(context.Background(), `select exit_code from service_deaths where service_id = $1 and server_id = $2`, svc, id).Scan(&code)
+		return cpu == 12.5 && code == 137
+	})
+}

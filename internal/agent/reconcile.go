@@ -45,6 +45,7 @@ type Driver interface {
 	Exec(ctx context.Context, image string, s proto.DesiredService, cmd []string, timeout time.Duration) (string, int, error)
 	RemoveImage(ctx context.Context, image string) error
 	Usage(ctx context.Context, id string) (float64, int64, error)
+	Stats(ctx context.Context, id string) (proto.ContainerStats, error)
 	Health(ctx context.Context, id string, hc proto.HealthCheck, timeout time.Duration) error
 	Listening(ctx context.Context, id string) ([]int, error)
 	Address(ctx context.Context, id string) (string, error)
@@ -95,6 +96,9 @@ type Reconciler struct {
 	running   map[string]bool                    // scheduled jobs running now
 	checked   map[string]time.Time               // scheduled jobs: last time due runs were looked for
 	runsOut   chan struct{}                      // a new run is waiting to be reported
+	deaths    []proto.Death                      // copies that died, not yet reported
+	restarts  map[string]int                     // running copies: Docker's restart count at the last look
+	io        map[string]ioMark                  // running copies: byte totals at the last sample
 
 	backupSlot chan struct{} // one backup, forget, restore or removal at a time
 }
@@ -105,6 +109,7 @@ func NewReconciler(d Driver, stateDir string) (*Reconciler, error) {
 		Driver: d, StateDir: stateDir, Now: time.Now, Logf: func(string, ...any) {},
 		holds: map[string]hold{}, images: map[string]bool{}, made: map[string]time.Time{}, running: map[string]bool{},
 		checked: map[string]time.Time{}, runsOut: make(chan struct{}, 1), appliedCh: make(chan struct{}),
+		restarts: map[string]int{}, io: map[string]ioMark{},
 		backupSlot: make(chan struct{}, 1),
 	}
 	var imgs []string
@@ -315,6 +320,15 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 		}
 		byService[c.ServiceID] = append(byService[c.ServiceID], c)
 	}
+	var live []proto.ContainerState
+	for _, cs := range byService {
+		for _, c := range cs {
+			if c.State == "running" || c.State == "restarting" {
+				live = append(live, c)
+			}
+		}
+	}
+	r.noteRestarts(live, r.Now())
 
 	type retire struct {
 		s    proto.DesiredService
@@ -338,6 +352,7 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 				used[n] = true
 			case ok && h == hash:
 				// A current copy that stopped: replace it.
+				r.died(c, r.Now())
 				if err := r.Driver.Remove(ctx, c.Name); err != nil {
 					errs = append(errs, err)
 				}

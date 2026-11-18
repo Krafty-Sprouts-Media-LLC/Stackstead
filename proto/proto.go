@@ -92,6 +92,58 @@ type Metrics struct {
 	Load15        float64   `json:"load15"`
 	NetRxBps      uint64    `json:"netRxBps"`
 	NetTxBps      uint64    `json:"netTxBps"`
+	// Containers is each service's use, its copies on this server summed.
+	Containers []ContainerSample `json:"containers,omitempty"`
+	// Sites is each address's requests since the last sample, from the proxy.
+	Sites []SiteSample `json:"sites,omitempty"`
+	// Deaths lists the copies that stopped or were restarted since the last sample.
+	Deaths []Death `json:"deaths,omitempty"`
+	// LogCounts is each service's errors and warnings per minute.
+	LogCounts []LogCount `json:"logCounts,omitempty"`
+}
+
+// ContainerSample is one service's resource use on one server: its copies
+// summed. CPU is a share of the whole server (100 is every core busy).
+type ContainerSample struct {
+	ServiceID     string  `json:"serviceId"`
+	CPUPct        float64 `json:"cpuPct"`
+	MemBytes      int64   `json:"memBytes"`
+	MemLimitBytes int64   `json:"memLimitBytes"`
+	NetRxBps      uint64  `json:"netRxBps"`
+	NetTxBps      uint64  `json:"netTxBps"`
+	DiskReadBps   uint64  `json:"diskReadBps"`
+	DiskWriteBps  uint64  `json:"diskWriteBps"`
+}
+
+// SiteSample is one address's requests since the previous sample, read from
+// the proxy's own counters.
+type SiteSample struct {
+	Host      string  `json:"host"`
+	ServiceID string  `json:"serviceId"`
+	Requests  int64   `json:"requests"`
+	R2xx      int64   `json:"r2xx"`
+	R3xx      int64   `json:"r3xx"`
+	R4xx      int64   `json:"r4xx"`
+	R5xx      int64   `json:"r5xx"`
+	P50Ms     float64 `json:"p50Ms"`
+	P95Ms     float64 `json:"p95Ms"`
+}
+
+// Death is a copy of a service that stopped on its own: the helper replaced
+// it, or Docker restarted it.
+type Death struct {
+	ServiceID string    `json:"serviceId"`
+	Container string    `json:"container"`
+	At        time.Time `json:"at"`
+	ExitCode  int       `json:"exitCode"`
+}
+
+// LogCount is how many error and warning lines a service wrote in one minute.
+type LogCount struct {
+	ServiceID string    `json:"serviceId"`
+	Minute    time.Time `json:"minute"`
+	Errors    int       `json:"errors"`
+	Warns     int       `json:"warns"`
 }
 
 // Bye tells the helper to stop and not reconnect.

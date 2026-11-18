@@ -1,0 +1,87 @@
+// Tests for what the helper reports about each service between heals: the
+// copies that died, and each service's resource use summed over its copies.
+package agent_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+func TestHealRecordsDeathWithExitCode(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	web := svc("aaaaaaaa-0000", "web:v1", 1)
+	if err := r.Apply(context.Background(), desired(1, web)); err != nil {
+		t.Fatal(err)
+	}
+	name := proto.ContainerName(web, 1)
+	f.mu.Lock()
+	f.containers[name].State = "exited"
+	f.containers[name].ExitCode = 137
+	f.mu.Unlock()
+	if err := r.Heal(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	d := r.TakeDeaths()
+	if len(d) != 1 || d[0].ServiceID != web.ID || d[0].ExitCode != 137 || d[0].Container != name || d[0].At.IsZero() {
+		t.Fatalf("deaths = %+v, want one with exit code 137", d)
+	}
+	if again := r.TakeDeaths(); len(again) != 0 {
+		t.Fatalf("deaths taken twice: %+v", again)
+	}
+}
+
+func TestRestartCountRiseIsADeath(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	web := svc("aaaaaaaa-0000", "web:v1", 1)
+	if err := r.Apply(context.Background(), desired(1, web)); err != nil {
+		t.Fatal(err)
+	}
+	name := proto.ContainerName(web, 1)
+	for _, n := range []int{2, 4} {
+		f.mu.Lock()
+		f.containers[name].Restarts = n
+		f.mu.Unlock()
+		if err := r.Heal(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if d := r.TakeDeaths(); len(d) != 2 || d[0].ServiceID != web.ID {
+		t.Fatalf("deaths = %+v, want 2 (restarts went from 2 to 4)", d)
+	}
+}
+
+func TestSampleCarriesContainers(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	now := time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)
+	r.Now = func() time.Time { return now }
+	web := svc("aaaaaaaa-0000", "web:v1", 2)
+	if err := r.Apply(context.Background(), desired(1, web)); err != nil {
+		t.Fatal(err)
+	}
+	a, b := proto.ContainerName(web, 1), proto.ContainerName(web, 2)
+	f.mu.Lock()
+	f.stats = map[string]agent.ContainerStats{
+		a: {CPUPct: 10, MemBytes: 100, MemLimitBytes: 1000, NetRxBytes: 1000, NetTxBytes: 0},
+		b: {CPUPct: 20, MemBytes: 200, MemLimitBytes: 1000, NetRxBytes: 3000},
+	}
+	f.mu.Unlock()
+	if got := r.Containers(context.Background()); len(got) != 1 || got[0].CPUPct != 30 || got[0].MemBytes != 300 || got[0].MemLimitBytes != 2000 {
+		t.Fatalf("first sample = %+v, want one service with its two copies summed", got)
+	}
+	now = now.Add(10 * time.Second)
+	f.mu.Lock()
+	f.stats[a] = agent.ContainerStats{CPUPct: 10, MemBytes: 100, MemLimitBytes: 1000, NetRxBytes: 2000}
+	f.stats[b] = agent.ContainerStats{CPUPct: 20, MemBytes: 200, MemLimitBytes: 1000, NetRxBytes: 5000}
+	f.mu.Unlock()
+	got := r.Containers(context.Background())
+	if len(got) != 1 || got[0].ServiceID != web.ID || got[0].NetRxBps != 300 {
+		t.Fatalf("second sample = %+v, want 300 bytes a second received (3000 over 10 s)", got)
+	}
+}
