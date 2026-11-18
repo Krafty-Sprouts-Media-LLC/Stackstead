@@ -52,6 +52,8 @@ import {
 	type SettingsSection as SettingsPart,
 	type SettingsTab,
 } from './routes/settings/SettingsPage'
+import { CheckPage } from './routes/uptime/CheckPage'
+import { UptimePage } from './routes/uptime/UptimePage'
 import { WorkspaceGate } from './routes/WorkspaceGate'
 import { Shell } from './shell/shell'
 import { THINGS, type ThingKind, visibleSections } from './shell/things'
@@ -498,6 +500,23 @@ const alertsHistoryRoute = createRoute({
 	component: () => <AlertsPage ended />,
 })
 
+const uptimeRoute = createRoute({ getParentRoute: () => wsRoute, path: '/uptime', component: UptimePage })
+
+const checkinsRoute = createRoute({
+	getParentRoute: () => wsRoute,
+	path: '/uptime/checkins',
+	component: UptimePage,
+})
+
+const checkRoute = createRoute({
+	getParentRoute: () => wsRoute,
+	path: '/uptime/$id',
+	component: function Check() {
+		const { id } = checkRoute.useParams()
+		return <CheckPage key={id} id={id} />
+	},
+})
+
 const restoreRoute = createRoute({
 	getParentRoute: () => wsRoute,
 	path: '/backups/restores/$id',
@@ -540,6 +559,9 @@ export const routeTree = rootRoute.addChildren([
 			restoreRoute,
 			alertsRoute,
 			alertsHistoryRoute,
+			uptimeRoute,
+			checkinsRoute,
+			checkRoute,
 		]),
 	]),
 ])

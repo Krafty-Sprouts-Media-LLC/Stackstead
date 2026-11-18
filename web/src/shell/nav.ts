@@ -11,6 +11,7 @@ export type WsPath =
 	| '/w/$ws/servers'
 	| '/w/$ws/backups'
 	| '/w/$ws/alerts'
+	| '/w/$ws/uptime'
 
 /** An area of the platform menu. */
 export type Area = { id: string; to: WsPath; label: string; icon: string }
@@ -32,7 +33,10 @@ export const AREAS: { group?: string; items: Area[] }[] = [
 	},
 	{
 		group: 'Monitoring',
-		items: [{ id: 'alerts', to: '/w/$ws/alerts', label: 'Alerts', icon: 'bell' }],
+		items: [
+			{ id: 'alerts', to: '/w/$ws/alerts', label: 'Alerts', icon: 'bell' },
+			{ id: 'uptime', to: '/w/$ws/uptime', label: 'Uptime', icon: 'activity' },
+		],
 	},
 	{
 		group: 'Infrastructure',
@@ -57,6 +61,7 @@ export function pageLabel(path: string): string {
 			backups: 'Backups',
 			activity: 'Activity',
 			alerts: 'Alerts',
+			uptime: 'Uptime',
 			settings: 'Settings',
 		}[part] ?? 'Page not found'
 	)
