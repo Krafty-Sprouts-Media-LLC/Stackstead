@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI clients · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page: the one-time key and the client line wrap. */
+.once { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: grid; gap: 8px; }
+.once code { display: block; font-family: var(--mono, ui-monospace, monospace); font-size: 12px; background: var(--sunken, #f4f4f5); border-radius: 6px; padding: 8px 10px; word-break: break-all; white-space: normal; }
+.once .row { display: flex; gap: 8px; align-items: flex-start; }
+.once .row code { flex: 1; }
+.form { display: grid; gap: 12px; max-width: 560px; }
+.form > label { display: grid; gap: 4px; font-size: 13px; }
+.mk-hint { color: var(--ink-3); font-size: 12px; }
+.mk-choice { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; }
+#calls td:nth-child(3) { white-space: normal; }
+</style>
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" title="AI clients"><svg class="icon"><use href="#i-plug-zap"/></svg></span>
+		<div>
+			<div class="title-line">
+				<h1>AI clients</h1>
+				<span class="state ok pill">On in this workspace</span>
+			</div>
+			<p class="verdict">Claude Code and Cursor can look at Harbour &amp; Pine Studio for the people who connected them, and only look: nothing they ask changes anything. Secret values are never sent. Log text is cleaned of your known secrets, which cannot catch everything an app prints.</p>
+		</div>
+		<div class="title-actions">
+			<button class="btn">Turn off for the workspace</button>
+			<button class="btn primary"><svg class="icon"><use href="#i-plus"/></svg>Make a key</button>
+		</div>
+	</div>
+
+	<div class="stack">
+		<section class="panel" aria-labelledby="keys">
+			<div class="panel-head">
+				<h2 class="panel-title" id="keys">Your keys</h2>
+				<span class="panel-note">Each acts as you, never more</span>
+			</div>
+			<table class="table">
+				<thead>
+					<tr><th>Key</th><th>Sees</th><th>Logs</th><th>Last used</th><th>Ends</th><th></th></tr>
+				</thead>
+				<tbody>
+					<tr>
+						<td class="two"><b>Claude Code on my laptop</b><span>Made 12 Nov</span></td>
+						<td>All my projects</td>
+						<td>Yes</td>
+						<td class="num">18:12</td>
+						<td class="num">10 Feb</td>
+						<td class="acts"><button class="btn">Revoke</button></td>
+					</tr>
+					<tr>
+						<td class="two"><b>Cursor, client work</b><span>Made 2 Nov</span></td>
+						<td>Customer Portal, Corner Bakery</td>
+						<td class="muted">No</td>
+						<td class="num">Yesterday</td>
+						<td class="muted">When revoked</td>
+						<td class="acts"><button class="btn">Revoke</button></td>
+					</tr>
+				</tbody>
+			</table>
+		</section>
+
+		<div class="cols" style="grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:start">
+			<section class="panel" aria-labelledby="calls-t">
+				<div class="panel-head">
+					<h2 class="panel-title" id="calls-t">Recent calls</h2>
+					<span class="panel-note">Everyone's, as you are an owner. What was looked at, never what came back</span>
+				</div>
+				<table class="table" id="calls">
+					<thead>
+						<tr><th>When</th><th>Key</th><th>Looked at</th><th>Result</th></tr>
+					</thead>
+					<tbody>
+						<tr><td class="num">18:12</td><td>Claude Code, Kingsley</td><td>booking-api's logs, 17:40 to 18:10</td><td><span class="state ok">Answered</span></td></tr>
+						<tr><td class="num">18:11</td><td>Claude Code, Kingsley</td><td>booking-api's recent changes</td><td><span class="state ok">Answered</span></td></tr>
+						<tr><td class="num">11:40</td><td>Cursor, Tomasz</td><td>portal-web's logs</td><td><span class="state idle">Refused: this key cannot read logs</span></td></tr>
+						<tr><td class="muted num">Yesterday</td><td>Cursor, Tomasz</td><td>shop-db's settings</td><td><span class="state idle">Refused: not in this key's projects</span></td></tr>
+					</tbody>
+				</table>
+			</section>
+
+			<section class="panel" aria-labelledby="make">
+				<div class="panel-head">
+					<h2 class="panel-title" id="make">Make a key</h2>
+				</div>
+				<div class="form" style="padding:14px">
+					<label>Name<input class="input" value="Claude Code on my laptop"></label>
+					<div class="mk-choice" role="group" aria-label="Sees"><label><input type="radio" name="p" checked> All my projects</label><label><input type="radio" name="p"> Chosen projects</label></div>
+					<div><div class="mk-choice"><label><input type="checkbox"> Logs and deploy output</label></div>
+					<div class="mk-hint">Off unless you tick it. Logs can hold what your apps print, cleaned of your known secrets.</div></div>
+					<label>Ends<select class="input"><option>In 90 days</option><option>In 30 days</option><option>In a year</option><option>When revoked</option></select></label>
+					<div><button class="btn primary">Make the key</button></div>
+				</div>
+			</section>
+		</div>
+
+		<section class="panel" aria-labelledby="states">
+			<div class="panel-head">
+				<h2 class="panel-title" id="states">What it says</h2>
+			</div>
+			<div class="cols" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:14px">
+				<div class="once">
+					<b>Key made</b>
+					<span class="muted">Shown once. Add it to Claude Code with:</span>
+					<div class="row"><code>claude mcp add --transport http stackstead https://panel.harbourpine.example/mcp --header "Authorization: Bearer ss_m_7h2k…"</code><button class="btn"><svg class="icon"><use href="#i-copy"/></svg>Copy</button></div>
+					<span class="muted">Other clients: the address https://panel.harbourpine.example/mcp, with the key as a bearer token.</span>
+				</div>
+				<div class="once">
+					<b>Off here</b>
+					<span>MCP is off in this workspace; ask an owner.</span>
+					<span class="muted">What a developer sees until an owner or admin turns it on. Every workspace starts off.</span>
+				</div>
+			</div>
+		</section>
+	</div>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = {
+	area: 'assistant',
+	thing: 'assistant',
+	section: 'clients',
+	plainPath: true,
+	crumbs: ['Approvals & AI', 'AI clients'],
+}
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>
