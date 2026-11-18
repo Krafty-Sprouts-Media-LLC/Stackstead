@@ -133,3 +133,15 @@ func TestErrorsNeverCarryTheKey(t *testing.T) {
 		t.Fatalf("unreachable: err = %v", err)
 	}
 }
+
+func TestServersAndPublicIP(t *testing.T) {
+	c := fake(t, 200, nil)
+	ss, err := c.Servers(context.Background())
+	if err != nil || len(ss) != 1 || ss[0].ServerID != "s2" || ss[0].IPAddress != "203.0.113.7" || ss[0].Port != 2222 {
+		t.Fatalf("servers = %+v %v", ss, err)
+	}
+	ip, err := c.PublicIP(context.Background())
+	if err != nil || ip != "203.0.113.5" {
+		t.Fatalf("public ip = %q %v", ip, err)
+	}
+}

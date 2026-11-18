@@ -1,0 +1,357 @@
+package importer
+
+// The actions that start a move (design section 5), owners only: connect to
+// Dokploy with an API key, choose the project and the Stackstead server it
+// moves to (which gives the SSH line for each Dokploy server it uses),
+// confirm each server's host key, and cancel before anything is copied.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	neturl "net/url"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/importer/dokploy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+)
+
+// MainServerName is how Dokploy's main server is named on screen.
+const MainServerName = "Dokploy's main server"
+
+// ServerView is a Dokploy server as the connect step shows it.
+type ServerView struct {
+	ID      string `json:"id"` // "" for the main server
+	Name    string `json:"name"`
+	Address string `json:"address"`
+}
+
+// ProjectView is a Dokploy project with the servers its services use.
+type ProjectView struct {
+	ID      string       `json:"id"`
+	Name    string       `json:"name"`
+	Servers []ServerView `json:"servers"`
+}
+
+// HostLines is a Dokploy server with the lines to add and remove the move's key.
+type HostLines struct {
+	DokployServerID string `json:"dokployServerId"`
+	Name            string `json:"name"`
+	Address         string `json:"address"`
+	AddLine         string `json:"addLine"`
+	RemoveLine      string `json:"removeLine"`
+}
+
+// checkURL keeps the scheme and host of a Dokploy address.
+func checkURL(raw string) (string, error) {
+	u, err := neturl.Parse(strings.TrimSpace(raw))
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return "", actions.Invalid("Give Dokploy's address as you open it in a browser, for example https://dokploy.example.com.")
+	}
+	if u.User != nil {
+		return "", actions.Invalid("Leave the login out of the address; the API key is enough.")
+	}
+	return u.Scheme + "://" + u.Host, nil
+}
+
+// reachError says in plain words why Dokploy could not be read; it never
+// carries the key.
+func reachError(host string, err error) error {
+	if errors.Is(err, dokploy.ErrKey) {
+		return actions.Invalid("Dokploy refused this API key. Make one in Dokploy under Settings, Profile, API, and paste it whole.")
+	}
+	return actions.Invalid(fmt.Sprintf("Could not read Dokploy at %s: %v", host, err))
+}
+
+// usedServers lists the Dokploy server ids a project's services run on,
+// "" (the main server) first.
+func usedServers(p dokploy.Project) []string {
+	seen := map[string]bool{}
+	for _, e := range p.Environments {
+		for _, refs := range [][]dokploy.ServiceRef{e.Applications, e.Compose, e.Postgres, e.Mysql, e.Mariadb, e.Mongo, e.Redis, e.Libsql} {
+			for _, r := range refs {
+				seen[serverOf(r.ServerID)] = true
+			}
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for id := range seen {
+		out = append(out, id)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// views names and addresses the servers each project uses.
+func views(ctx context.Context, c *dokploy.Client, base string, ps []dokploy.Project) ([]ProjectView, error) {
+	remote, err := c.Servers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byID := map[string]dokploy.Server{}
+	for _, s := range remote {
+		byID[s.ServerID] = s
+	}
+	mainIP, _ := c.PublicIP(ctx)
+	if mainIP == "" {
+		u, _ := neturl.Parse(base)
+		mainIP = u.Hostname()
+	}
+	out := make([]ProjectView, 0, len(ps))
+	for _, p := range ps {
+		v := ProjectView{ID: p.ProjectID, Name: p.Name, Servers: []ServerView{}}
+		for _, id := range usedServers(p) {
+			if id == "" {
+				v.Servers = append(v.Servers, ServerView{ID: "", Name: MainServerName, Address: mainIP})
+				continue
+			}
+			s := byID[id]
+			v.Servers = append(v.Servers, ServerView{ID: id, Name: s.Name, Address: s.IPAddress})
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+// hostAddress is an address an SSH line may name: an IP or a host name.
+var hostAddress = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
+
+func entry(id uuid.UUID, summary string) activity.Entry {
+	return activity.Entry{TargetKind: "import_move", TargetID: id.String(), Summary: summary}
+}
+
+// RegisterActions adds the import actions to reg.
+func RegisterActions(reg *actions.Registry, d Deps) {
+	reg.Register(actions.Definition{
+		Name: "import.connect", Risk: actions.RiskHigh, MinRole: tenancy.RoleOwner,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct{ URL, APIKey string }
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			base, err := checkURL(in.URL)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			key := strings.TrimSpace(in.APIKey)
+			if key == "" {
+				return actions.Result{}, actions.Invalid("Paste a Dokploy API key.")
+			}
+			cl := &dokploy.Client{BaseURL: base, APIKey: key, HTTP: d.client()}
+			host := strings.TrimPrefix(strings.TrimPrefix(base, "https://"), "http://")
+			version, err := cl.Version(ctx)
+			if err != nil {
+				return actions.Result{}, reachError(host, err)
+			}
+			ps, err := cl.Projects(ctx)
+			if err != nil {
+				return actions.Result{}, reachError(host, err)
+			}
+			pv, err := views(ctx, cl, base, ps)
+			if err != nil {
+				return actions.Result{}, reachError(host, err)
+			}
+			id := uuid.Must(uuid.NewV7())
+			private, public, err := NewKeyPair(id)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			apiSealed, err := d.Box.Seal([]byte(key), apiAAD(id))
+			if err != nil {
+				return actions.Result{}, err
+			}
+			privSealed, err := d.Box.Seal(private, keyAAD(id))
+			if err != nil {
+				return actions.Result{}, err
+			}
+			var by *uuid.UUID
+			if c.Actor.UserID != uuid.Nil {
+				by = &c.Actor.UserID
+			}
+			if _, err := tx.Exec(ctx, `insert into import_moves (id, workspace_id, created_by, dokploy_url, api_key_sealed, ssh_private_sealed, ssh_public, dokploy_version)
+				values ($1, $2, $3, $4, $5, $6, $7, $8)`, id, c.WorkspaceID, by, base, apiSealed, privSealed, public, version); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{
+				Output:   map[string]any{"id": id, "version": version, "projects": pv},
+				Activity: entry(id, "Connected to Dokploy "+version+" at "+host),
+			}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "import.choose", Risk: actions.RiskMedium, MinRole: tenancy.RoleOwner,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				ID               uuid.UUID
+				DokployProjectID string
+				TargetServerID   uuid.UUID
+				ProjectName      string
+				// Addresses corrects a Dokploy server's address, by its id
+				// ("" for the main server).
+				Addresses map[string]string
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			m, err := GetMove(ctx, tx, c.WorkspaceID, in.ID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if m.State != StateConnected && m.State != StatePlanned {
+				return actions.Result{}, actions.Invalid("This move has started copying; its project and server cannot change now.")
+			}
+			var target *string
+			err = tx.QueryRow(ctx, `select public_ip from servers where id = $1 and workspace_id = $2`, in.TargetServerID, c.WorkspaceID).Scan(&target)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return actions.Result{}, projects.ErrNotFound
+			} else if err != nil {
+				return actions.Result{}, err
+			}
+			if target == nil || net.ParseIP(*target) == nil {
+				return actions.Result{}, actions.Invalid("That server's public address is not known yet. Wait until its helper has connected, then try again.")
+			}
+			cl, err := d.Dokploy(m)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			ps, err := cl.Projects(ctx)
+			if err != nil {
+				return actions.Result{}, reachError(m.DokployURL, err)
+			}
+			i := slices.IndexFunc(ps, func(p dokploy.Project) bool { return p.ProjectID == in.DokployProjectID })
+			if i < 0 {
+				return actions.Result{}, actions.Invalid("That Dokploy project is not there any more. Connect again to see the current list.")
+			}
+			pv, err := views(ctx, cl, m.DokployURL, ps[i:i+1])
+			if err != nil {
+				return actions.Result{}, reachError(m.DokployURL, err)
+			}
+			name := strings.TrimSpace(in.ProjectName)
+			if name == "" {
+				name = ps[i].Name
+			}
+			if _, err := tx.Exec(ctx, `delete from import_hosts where move_id = $1`, m.ID); err != nil {
+				return actions.Result{}, err
+			}
+			var lines []HostLines
+			for _, s := range pv[0].Servers {
+				addr := s.Address
+				if a, ok := in.Addresses[s.ID]; ok {
+					addr = strings.TrimSpace(a)
+				}
+				if !hostAddress.MatchString(addr) {
+					return actions.Result{}, actions.Invalid("Give the address of " + s.Name + " as an IP address or a host name.")
+				}
+				if addr == *target {
+					return actions.Result{}, actions.Invalid("The server you move to cannot be a Dokploy server. Choose a fresh Stackstead server.")
+				}
+				port := 22
+				if s.ID != "" {
+					if rs, err := cl.Servers(ctx); err == nil {
+						for _, r := range rs {
+							if r.ServerID == s.ID && r.Port > 0 {
+								port = r.Port
+							}
+						}
+					}
+				}
+				if _, err := tx.Exec(ctx, `insert into import_hosts (move_id, dokploy_server_id, name, address, port) values ($1, $2, $3, $4, $5)`,
+					m.ID, s.ID, s.Name, addr, port); err != nil {
+					return actions.Result{}, err
+				}
+				lines = append(lines, HostLines{DokployServerID: s.ID, Name: s.Name, Address: addr,
+					AddLine: AddLine(m.ID, *target, m.SSHPublic), RemoveLine: RemoveLine(m.ID)})
+			}
+			if _, err := tx.Exec(ctx, `update import_moves set dokploy_project_id = $2, project_name = $3, target_server_id = $4, state = 'planned' where id = $1`,
+				m.ID, ps[i].ProjectID, name, in.TargetServerID); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{
+				Output:   map[string]any{"hosts": lines},
+				Activity: entry(m.ID, "Chose the Dokploy project "+ps[i].Name+" to move"),
+			}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "import.confirm_host", Risk: actions.RiskHigh, MinRole: tenancy.RoleOwner,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				ID              uuid.UUID
+				DokployServerID string
+				Fingerprint     string
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			m, err := GetMove(ctx, tx, c.WorkspaceID, in.ID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			var name string
+			var read *string
+			err = tx.QueryRow(ctx, `select name, fingerprint from import_hosts where move_id = $1 and dokploy_server_id = $2`, m.ID, in.DokployServerID).Scan(&name, &read)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return actions.Result{}, projects.ErrNotFound
+			} else if err != nil {
+				return actions.Result{}, err
+			}
+			if read == nil {
+				return actions.Result{}, actions.Invalid("Stackstead has not read " + name + "'s host key yet. Add the line on that server, then check again.")
+			}
+			if strings.TrimSpace(in.Fingerprint) != *read {
+				return actions.Result{}, actions.Invalid("That is not the host key Stackstead read from " + name + ". Do not confirm it: check you added the line on the right server.")
+			}
+			if _, err := tx.Exec(ctx, `update import_hosts set confirmed_at = now() where move_id = $1 and dokploy_server_id = $2`, m.ID, in.DokployServerID); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{Output: map[string]any{"confirmed": true}, Activity: entry(m.ID, "Confirmed the host key of "+name+" ("+*read+")")}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "import.cancel", Risk: actions.RiskMedium, MinRole: tenancy.RoleOwner,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct{ ID uuid.UUID }
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			m, err := GetMove(ctx, tx, c.WorkspaceID, in.ID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			var copied bool
+			if err := tx.QueryRow(ctx, `select exists (select 1 from import_items where move_id = $1 and state not in ('planned', 'stays'))`, m.ID).Scan(&copied); err != nil {
+				return actions.Result{}, err
+			}
+			if copied || (m.State != StateConnected && m.State != StatePlanned) {
+				return actions.Result{}, actions.Invalid("Copying has started, so this move cannot be cancelled. Finish it instead.")
+			}
+			if _, err := tx.Exec(ctx, `update import_moves set api_key_sealed = null, ssh_private_sealed = null, state = 'cancelled', finished_at = now() where id = $1`, m.ID); err != nil {
+				return actions.Result{}, err
+			}
+			hosts, err := Hosts(ctx, tx, m.ID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			var lines []HostLines
+			for _, h := range hosts {
+				lines = append(lines, HostLines{DokployServerID: h.DokployServerID, Name: h.Name, Address: h.Address, RemoveLine: RemoveLine(m.ID)})
+			}
+			return actions.Result{
+				Output:   map[string]any{"cancelled": true, "hosts": lines},
+				Activity: entry(m.ID, "Cancelled the move from Dokploy; its keys are forgotten"),
+			}, nil
+		},
+	})
+}

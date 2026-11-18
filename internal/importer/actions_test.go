@@ -1,0 +1,270 @@
+// Tests for starting a move from Dokploy: connecting checks the API key and
+// seals it, choosing a project gives the SSH line for each Dokploy server it
+// uses, a server's host key is confirmed only as the helper read it, only
+// owners import, and no secret reaches Activity.
+package importer_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db/dbtest"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/importer"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+)
+
+const apiKey = "dk_live_SECRET_api_KEY_42"
+
+// fakeDokploy answers the routes connecting reads, for apiKey only. Its
+// project Shop uses the main server and the remote server s2.
+func fakeDokploy(t *testing.T) *httptest.Server {
+	t.Helper()
+	answers := map[string]string{
+		"settings.getDokployVersion": `"v0.25.6"`,
+		"project.all": `[{"projectId":"p1","name":"Shop","environments":[{"environmentId":"e1","name":"production",
+			"applications":[{"applicationId":"a1","name":"web","appName":"web-x1","serverId":null},
+			                {"applicationId":"a2","name":"api","appName":"api-x1","serverId":"s2"}],
+			"postgres":[{"postgresId":"pg1","name":"db","appName":"db-z9","serverId":null}]}]},
+			{"projectId":"p2","name":"Blog","environments":[]}]`,
+		"server.all":      `[{"serverId":"s2","name":"edge","ipAddress":"203.0.113.7","port":2222,"username":"root"}]`,
+		"server.publicIp": `"203.0.113.5"`,
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("x-api-key") != apiKey {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		a, ok := answers[strings.TrimPrefix(r.URL.Path, "/api/")]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(a))
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+type world struct {
+	pool   *pgxpool.Pool
+	box    *secrets.Box
+	reg    *actions.Registry
+	ws     uuid.UUID
+	server uuid.UUID
+	url    string
+}
+
+var owner = actions.Actor{Kind: actions.ActorPerson, Label: "o@example.com", Role: tenancy.RoleOwner}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	box, _ := secrets.LoadOrCreateKey(filepath.Join(t.TempDir(), "k"))
+	ws, _ := tenancy.NewStore(pool).CreateWorkspace(ctx, pool, "W")
+	w := &world{pool: pool, box: box, reg: actions.NewRegistry(pool), ws: ws.ID, server: uuid.Must(uuid.NewV7())}
+	if _, err := pool.Exec(ctx, `insert into servers (id, workspace_id, name, public_ip) values ($1, $2, 'new-01', '198.51.100.20')`, w.server, w.ws); err != nil {
+		t.Fatal(err)
+	}
+	projects.RegisterActions(w.reg)
+	srv := fakeDokploy(t)
+	w.url = srv.URL
+	importer.RegisterActions(w.reg, importer.Deps{Box: box, HTTP: srv.Client()})
+	return w
+}
+
+func (w *world) exec(a actions.Actor, name string, in any) (map[string]any, error) {
+	raw, _ := json.Marshal(in)
+	out, err := w.reg.Execute(context.Background(), name, actions.Call{Actor: a, WorkspaceID: w.ws, Input: raw})
+	if err != nil {
+		return nil, err
+	}
+	b, _ := json.Marshal(out)
+	var m map[string]any
+	_ = json.Unmarshal(b, &m)
+	return m, nil
+}
+
+func (w *world) must(t *testing.T, name string, in any) map[string]any {
+	t.Helper()
+	out, err := w.exec(owner, name, in)
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	return out
+}
+
+func (w *world) connect(t *testing.T) string {
+	t.Helper()
+	return w.must(t, "import.connect", map[string]any{"url": w.url, "apiKey": apiKey})["id"].(string)
+}
+
+func (w *world) choose(t *testing.T, id string) map[string]any {
+	t.Helper()
+	return w.must(t, "import.choose", map[string]any{"id": id, "dokployProjectId": "p1", "targetServerId": w.server, "projectName": "shop"})
+}
+
+func TestConnectChecksKeyAndSealsIt(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	if _, err := w.exec(owner, "import.connect", map[string]any{"url": w.url, "apiKey": "wrong"}); err == nil || !strings.Contains(err.Error(), "key") {
+		t.Fatalf("a wrong key = %v", err)
+	}
+	out := w.must(t, "import.connect", map[string]any{"url": w.url, "apiKey": apiKey})
+	if out["version"] != "v0.25.6" {
+		t.Fatalf("connect = %v", out)
+	}
+	ps := out["projects"].([]any)
+	shop := ps[0].(map[string]any)
+	servers := shop["servers"].([]any)
+	if shop["name"] != "Shop" || len(servers) != 2 {
+		t.Fatalf("projects = %v", ps)
+	}
+	main := servers[0].(map[string]any)
+	if main["id"] != "" || main["address"] != "203.0.113.5" || servers[1].(map[string]any)["address"] != "203.0.113.7" {
+		t.Fatalf("servers = %v", servers)
+	}
+	id := out["id"].(string)
+	var apiSealed, privSealed []byte
+	var public string
+	if err := w.pool.QueryRow(ctx, `select api_key_sealed, ssh_private_sealed, ssh_public from import_moves where id = $1`, id).Scan(&apiSealed, &privSealed, &public); err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(apiSealed, []byte(apiKey)) || bytes.Contains(privSealed, []byte("PRIVATE KEY")) {
+		t.Fatal("a secret is stored readable")
+	}
+	if got, err := w.box.Open(apiSealed, "import-api:"+id); err != nil || string(got) != apiKey {
+		t.Fatalf("the sealed key opens to %q %v", got, err)
+	}
+	if !strings.HasPrefix(public, "ssh-ed25519 ") {
+		t.Fatalf("public key = %q", public)
+	}
+}
+
+func TestKeyLineRestrictedToTarget(t *testing.T) {
+	id := uuid.MustParse("0194f3a2-1111-7000-8000-000000000001")
+	got := importer.KeyLine(id, "198.51.100.20", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample")
+	want := `from="198.51.100.20",no-agent-forwarding,no-port-forwarding,no-X11-forwarding,no-pty ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample stackstead-move-` + id.String()
+	if got != want {
+		t.Fatalf("line = %s\nwant   %s", got, want)
+	}
+	if rm := importer.RemoveLine(id); rm != `sed -i '/stackstead-move-`+id.String()+`/d' /root/.ssh/authorized_keys` {
+		t.Fatalf("removal = %s", rm)
+	}
+}
+
+func TestChooseGivesALinePerServer(t *testing.T) {
+	w := newWorld(t)
+	id := w.connect(t)
+	hosts := w.choose(t, id)["hosts"].([]any)
+	if len(hosts) != 2 {
+		t.Fatalf("hosts = %v", hosts)
+	}
+	for _, h := range hosts {
+		add := h.(map[string]any)["addLine"].(string)
+		if !strings.Contains(add, `from="198.51.100.20"`) || !strings.Contains(add, "stackstead-move-"+id) || !strings.Contains(add, "/root/.ssh/authorized_keys") {
+			t.Fatalf("add line = %s", add)
+		}
+	}
+	var n int
+	_ = w.pool.QueryRow(context.Background(), `select count(*) from import_hosts where move_id = $1`, id).Scan(&n)
+	if n != 2 {
+		t.Fatalf("hosts recorded = %d", n)
+	}
+}
+
+func TestOnlyOwnersImport(t *testing.T) {
+	w := newWorld(t)
+	admin := owner
+	admin.Role = tenancy.RoleAdmin
+	id := w.connect(t)
+	for name, in := range map[string]any{
+		"import.connect":      map[string]any{"url": w.url, "apiKey": apiKey},
+		"import.choose":       map[string]any{"id": id, "dokployProjectId": "p1", "targetServerId": w.server},
+		"import.confirm_host": map[string]any{"id": id, "dokployServerId": "", "fingerprint": "SHA256:x"},
+		"import.cancel":       map[string]any{"id": id},
+	} {
+		if _, err := w.exec(admin, name, in); !errors.Is(err, actions.ErrForbidden) {
+			t.Errorf("%s by an admin = %v", name, err)
+		}
+	}
+}
+
+func TestConfirmHostNeedsTheReadFingerprint(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	id := w.connect(t)
+	w.choose(t, id)
+	confirm := func(fp string) error {
+		_, err := w.exec(owner, "import.confirm_host", map[string]any{"id": id, "dokployServerId": "", "fingerprint": fp})
+		return err
+	}
+	if err := confirm("SHA256:abc"); err == nil {
+		t.Fatal("confirmed before the helper read the key")
+	}
+	if _, err := w.pool.Exec(ctx, `update import_hosts set fingerprint = 'SHA256:abc' where move_id = $1 and dokploy_server_id = ''`, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := confirm("SHA256:zzz"); err == nil {
+		t.Fatal("a different fingerprint was confirmed")
+	}
+	if err := confirm("SHA256:abc"); err != nil {
+		t.Fatal(err)
+	}
+	var confirmed bool
+	_ = w.pool.QueryRow(ctx, `select confirmed_at is not null from import_hosts where move_id = $1 and dokploy_server_id = ''`, id).Scan(&confirmed)
+	if !confirmed {
+		t.Fatal("not recorded as confirmed")
+	}
+}
+
+func TestCancelForgetsTheKeys(t *testing.T) {
+	w := newWorld(t)
+	id := w.connect(t)
+	w.choose(t, id)
+	w.must(t, "import.cancel", map[string]any{"id": id})
+	var api, priv []byte
+	var state string
+	_ = w.pool.QueryRow(context.Background(), `select api_key_sealed, ssh_private_sealed, state from import_moves where id = $1`, id).Scan(&api, &priv, &state)
+	if api != nil || priv != nil || state != "cancelled" {
+		t.Fatalf("after cancel: state %s, keys kept %v %v", state, api != nil, priv != nil)
+	}
+}
+
+func TestNoSecretInActivity(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	id := w.connect(t)
+	w.choose(t, id)
+	w.must(t, "import.cancel", map[string]any{"id": id})
+	rows, err := w.pool.Query(ctx, `select summary || ' ' || coalesce(detail::text, '') from activity where workspace_id = $1`, w.ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		var s string
+		_ = rows.Scan(&s)
+		n++
+		if strings.Contains(s, apiKey) || strings.Contains(s, "PRIVATE KEY") {
+			t.Fatalf("activity carries a secret: %s", s)
+		}
+	}
+	if n < 3 {
+		t.Fatalf("activity rows = %d, want one per action", n)
+	}
+}

@@ -179,3 +179,12 @@ type Schedule struct {
 	ServiceName    string `json:"serviceName"`
 	Enabled        bool   `json:"enabled"`
 }
+
+// Server is one of Dokploy's remote servers.
+type Server struct {
+	ServerID  string `json:"serverId"`
+	Name      string `json:"name"`
+	IPAddress string `json:"ipAddress"`
+	Port      int    `json:"port"`
+	Username  string `json:"username"`
+}

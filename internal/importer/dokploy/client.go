@@ -19,7 +19,7 @@ import (
 )
 
 // ErrKey means Dokploy refused the API key.
-var ErrKey = errors.New("Dokploy refused the API key. Make a new one in Dokploy, Settings, Profile, API.")
+var ErrKey = errors.New("Dokploy refused the API key. Make a new one in Dokploy, Settings, Profile, API.") //nolint:staticcheck // a sentence for people
 
 // Engines are the database kinds Dokploy has, by their router names.
 var Engines = []string{"postgres", "mysql", "mariadb", "mongo", "redis", "libsql"}
@@ -55,7 +55,7 @@ func (c *Client) call(ctx context.Context, method, route string, in map[string]s
 	}
 	req, err := http.NewRequestWithContext(ctx, method, u, body)
 	if err != nil {
-		return fmt.Errorf("Dokploy's address is not valid: %w", err)
+		return fmt.Errorf("Dokploy's address is not valid: %w", err) //nolint:staticcheck // Dokploy is a name
 	}
 	req.Header.Set("x-api-key", c.APIKey)
 	req.Header.Set("Accept", "application/json")
@@ -68,7 +68,7 @@ func (c *Client) call(ctx context.Context, method, route string, in map[string]s
 		if errors.As(err, &ue) {
 			err = ue.Err // the URL is ours; keep only the reason
 		}
-		return fmt.Errorf("Dokploy did not answer %s: %w", route, err)
+		return fmt.Errorf("Dokploy did not answer %s: %w", route, err) //nolint:staticcheck // Dokploy is a name
 	}
 	defer func() { _ = res.Body.Close() }()
 	raw, _ := io.ReadAll(io.LimitReader(res.Body, 32<<20))
@@ -76,12 +76,12 @@ func (c *Client) call(ctx context.Context, method, route string, in map[string]s
 	case res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden:
 		return ErrKey
 	case res.StatusCode != http.StatusOK:
-		return fmt.Errorf("Dokploy answered %s with %d", route, res.StatusCode)
+		return fmt.Errorf("Dokploy answered %s with %d", route, res.StatusCode) //nolint:staticcheck // Dokploy is a name
 	case out == nil:
 		return nil
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
-		return fmt.Errorf("Dokploy's answer to %s was not what Stackstead expected: %w", route, err)
+		return fmt.Errorf("Dokploy's answer to %s was not what Stackstead expected: %w", route, err) //nolint:staticcheck // Dokploy is a name
 	}
 	return nil
 }
@@ -188,4 +188,20 @@ func (c *Client) Start(ctx context.Context, kind, id string, stack bool) error {
 		proc = ".deploy"
 	}
 	return c.call(ctx, http.MethodPost, kind+proc, map[string]string{p: id}, nil)
+}
+
+// Servers lists Dokploy's remote servers (server.all); its main server is
+// not among them.
+func (c *Client) Servers(ctx context.Context) ([]Server, error) {
+	var ss []Server
+	err := c.call(ctx, http.MethodGet, "server.all", nil, &ss)
+	return ss, err
+}
+
+// PublicIP is the public address of Dokploy's main server (server.publicIp);
+// empty on Dokploy Cloud.
+func (c *Client) PublicIP(ctx context.Context) (string, error) {
+	var ip string
+	err := c.call(ctx, http.MethodGet, "server.publicIp", nil, &ip)
+	return ip, err
 }
