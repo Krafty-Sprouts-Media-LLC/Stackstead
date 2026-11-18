@@ -46,12 +46,14 @@ create table import_items (
     dokploy_server_id text not null default '',
     grade             text not null check (grade in ('comes', 'note', 'step', 'stays')),
     note              text not null default '',
-    becomes           jsonb not null default '{}',
+    becomes           jsonb not null default '{}', -- no password, variable value or file content
+    secrets_sealed    bytea,       -- a database's password, sealed; deleted at finish or cancel
     service_id        uuid references services (id) on delete set null,
     state             text not null default 'planned'
         check (state in ('planned', 'copying', 'copied', 'switching', 'switched', 'stays', 'failed')),
     copied_at         timestamptz,
     size_bytes        bigint not null default 0,
+    copy_seconds      double precision not null default 0, -- the first copy's time, for the switch estimate
     detail            text not null default '',
     counts            jsonb,       -- the last check of both sides
     checked_at        timestamptz,

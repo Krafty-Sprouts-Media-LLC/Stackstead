@@ -20,3 +20,19 @@ func TestExtraAliasesInDesired(t *testing.T) {
 		t.Fatalf("aliases = %v", d.Aliases)
 	}
 }
+
+func TestPausedServiceNotWanted(t *testing.T) {
+	st := services.Defaults()
+	s := services.Service{Name: "web", Kind: services.KindApp, LiveSettings: &st}
+	if !wanted(s) {
+		t.Fatal("a running service is not wanted")
+	}
+	st.Paused = true
+	if wanted(s) {
+		t.Fatal("a paused service is still wanted, so its containers keep running")
+	}
+	db := services.Service{Name: "db", Kind: services.KindDatabase, LiveSettings: &st}
+	if wanted(db) {
+		t.Fatal("a paused database is still wanted")
+	}
+}

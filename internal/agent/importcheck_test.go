@@ -4,6 +4,7 @@ package agent_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,19 +24,23 @@ func checkJob(r *agent.Reconciler, w *sshWorld, items ...proto.ImportItem) proto
 
 func pgCheckWorld(t *testing.T, here string) (*agent.Reconciler, *importDocker, *sshWorld) {
 	t.Helper()
-	r, d, w := newImportWorld(t, func(cmd string) (string, int) {
+	r, d, w := newImportWorld(t, nil)
+	w.answerIn = func(cmd, in string) (string, int) {
+		w.mu.Lock()
+		w.stdin = append(w.stdin, in)
+		w.mu.Unlock()
 		switch {
 		case strings.Contains(cmd, "datistemplate"):
 			return "shop\n", 0
 		case strings.Contains(cmd, "pg_attribute"):
 			return tablesJSON + "\n", 0
-		case strings.Contains(cmd, "count(*)"):
+		case strings.Contains(in, "count(*)"):
 			return `[["public.orders",42,"2026-11-18 10:00:00+00"],["public.tags",7,null],["public.x\"; drop table orders; --",0,null]]` + "\n", 0
 		}
 		return "", 1
-	})
+	}
 	d.execOut = func(cmd []string) (string, bool) {
-		if strings.Contains(strings.Join(cmd, " "), "count(*)") {
+		if slices.Contains(cmd, "-f") {
 			return here + "\n", true
 		}
 		return "", false
@@ -80,22 +85,21 @@ func TestCheckSameQueryBothSides(t *testing.T) {
 	r, d, w := pgCheckWorld(t, `[]`)
 	checkJob(r, w, pgItem)
 	var local string
-	for _, c := range d.execs {
-		if strings.Contains(strings.Join(c, " "), "count(*)") {
-			local = c[len(c)-1]
+	for i, c := range d.execs {
+		if slices.Contains(c, "-f") {
+			local = string(d.stdins[i])
 		}
 	}
-	if local == "" {
-		t.Fatal("the count did not run here")
+	if !strings.Contains(local, "count(*)") {
+		t.Fatal("the count did not run here, on standard input")
 	}
-	found := false
+	if !slices.Contains(w.stdin, local) {
+		t.Fatalf("the Dokploy side did not read the same query on standard input: %q", local)
+	}
 	for _, c := range w.commands() {
 		if strings.Contains(c, "count(*)") {
-			found = strings.Contains(c, agent.ShellQuote(local))
+			t.Fatalf("the query went in the command line, where a long one does not fit: %.80q", c)
 		}
-	}
-	if !found {
-		t.Fatalf("the Dokploy side did not run the same query: %q", local)
 	}
 	if !strings.Contains(local, `"x""; drop table orders; --"`) || !strings.Contains(local, `'public.x"; drop table orders; --'`) {
 		t.Fatalf("the hostile name is not quoted: %s", local)

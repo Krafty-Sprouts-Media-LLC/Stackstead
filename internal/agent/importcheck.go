@@ -126,12 +126,17 @@ func (c *copier) checkPostgres(ctx context.Context, it proto.ImportItem) ([]prot
 			continue
 		}
 		q := countsQuery(tables)
-		rawThere, err := there(db, q)
+		// The query goes on standard input: with hundreds of tables it is
+		// longer than one command-line argument may be.
+		var outThere bytes.Buffer
+		err = c.l.stream(ctx, "docker exec -i "+ShellQuote(it.Container)+" psql -U "+ShellQuote(it.User)+" -d "+ShellQuote(db)+" -At -f -",
+			strings.NewReader(q), &outThere)
+		rawThere := outThere.String()
 		if err != nil {
 			return nil, fmt.Errorf("counting %s on the Dokploy server: %w", db, err)
 		}
 		var here bytes.Buffer
-		if stderr, err := c.d.ExecIn(ctx, local, []string{"psql", "-U", it.User, "-d", db, "-Atc", q}, nil, &here); err != nil {
+		if stderr, err := c.d.ExecIn(ctx, local, []string{"psql", "-U", it.User, "-d", db, "-At", "-f", "-"}, strings.NewReader(q), &here); err != nil {
 			return nil, fmt.Errorf("counting %s here: %s %w", db, strings.TrimSpace(stderr), err)
 		}
 		a, err := parseCounts(rawThere)

@@ -67,22 +67,17 @@ func (r *Runner) Switch(ctx context.Context, wsID, moveID uuid.UUID, itemIDs []u
 	if err != nil {
 		return err
 	}
-	chosen := func(it storedItem) bool {
-		return containsID(itemIDs, it.ID) && (it.State == "copied" || it.State == "failed")
+	switchable := func(it storedItem) bool {
+		return containsID(itemIDs, it.ID) && it.ServiceID != nil && (it.State == "copied" || it.State == "failed")
 	}
-	containers, err := s.containers(chosen)
-	if err != nil {
-		return err
-	}
-	p, err := s.plan(chosen, containers)
-	if err != nil {
-		return err
-	}
-	var picked []storedItem
+	envOf := map[uuid.UUID]uuid.UUID{} // item -> its Stackstead environment
 	for _, it := range s.items {
-		if chosen(it) && it.ServiceID != nil {
-			picked = append(picked, it)
-			s.setState(it.ID, "switching", "", 0)
+		if it.ServiceID == nil {
+			continue
+		}
+		var env uuid.UUID
+		if err := r.Pool.QueryRow(ctx, `select environment_id from services where id = $1`, *it.ServiceID).Scan(&env); err == nil {
+			envOf[it.ID] = env
 		}
 	}
 	failed := map[uuid.UUID]string{}
@@ -91,85 +86,155 @@ func (r *Runner) Switch(ctx context.Context, wsID, moveID uuid.UUID, itemIDs []u
 			failed[it.ID] = why
 		}
 	}
-	// 1. Stop the temporary copies here (databases keep running: the last
-	// copy loads into them).
+	var picked []storedItem
+	for _, it := range s.items {
+		if switchable(it) {
+			picked = append(picked, it)
+		}
+	}
+	// Guards, before anything stops. A Compose stack's data is not copied
+	// yet, so it is not switched here. An app switches with its
+	// environment's databases, or after them, never ahead of them.
 	for _, it := range picked {
-		if it.Becomes.Kind != "database" {
-			if err := r.here().Stop(ctx, wsID, *it.ServiceID); err != nil {
-				fail(it, "Could not stop its copy here: "+err.Error())
+		if it.Kind == "compose" {
+			fail(it, "Compose stacks are not switched by Stackstead yet: their volumes are not copied. Switch it by hand, or start it on Dokploy again.")
+			continue
+		}
+		if isDatabase(it) {
+			continue
+		}
+		var behind []string
+		for _, db := range s.items {
+			if isDatabase(db) && db.ServiceID != nil && envOf[db.ID] == envOf[it.ID] && db.State != "switched" && db.State != "stays" && !switchable(db) {
+				behind = append(behind, db.Name)
+			}
+		}
+		if len(behind) > 0 {
+			fail(it, "Switch it together with its database ("+strings.Join(behind, ", ")+"), so its writes are not lost.")
+		}
+	}
+	var going []storedItem
+	for _, it := range picked {
+		if _, bad := failed[it.ID]; !bad {
+			going = append(going, it)
+			s.setState(it.ID, "switching", "", 0)
+		}
+	}
+	ok := func(it storedItem) bool { _, bad := failed[it.ID]; return !bad }
+	p, err := s.plan(func(it storedItem) bool { return containsID(ids(going), it.ID) }, map[string]string{})
+	if err != nil {
+		return err
+	}
+	if len(p.dbs) > 0 {
+		containers, err := s.containers(func(it storedItem) bool { return containsID(ids(going), it.ID) })
+		if err != nil {
+			return err
+		}
+		for i := range p.dbs {
+			if b := p.dbs[i].item.Becomes; b.Alias != "" {
+				p.dbs[i].parts[0].Container = containers[b.Alias]
 			}
 		}
 	}
-	stop := func(it storedItem) {
-		if err := cl.Stop(ctx, dokployKind(it), it.DokployID); err != nil {
+	stopDokploy := func(it storedItem) {
+		if !ok(it) {
+			return // its copy here may still run: Dokploy keeps serving
+		}
+		if err := cl.Stop(ctx, it.Kind, it.DokployID); err != nil {
 			fail(it, "Could not stop it on Dokploy: "+err.Error())
 		}
 	}
-	// 2. Stop the apps on Dokploy, so nothing writes any more.
-	for _, it := range picked {
+	// 1. Stop the temporary copies here (Postgres keeps running: its last
+	// copy loads into it).
+	for _, it := range going {
 		if !isDatabase(it) {
-			stop(it)
+			if err := r.here().Stop(ctx, wsID, *it.ServiceID); err != nil {
+				fail(it, "Could not stop its copy here, so Dokploy was left running: "+err.Error())
+			}
 		}
 	}
-	// 3. The last copy of the databases, then stop them on Dokploy.
+	// 2. Stop the apps on Dokploy, so nothing writes any more.
+	for _, it := range going {
+		if !isDatabase(it) {
+			stopDokploy(it)
+		}
+	}
+	// 3. The databases' last copy while they still answer, and their check,
+	// which gates; then stop them on Dokploy. Redis is stopped here first, so
+	// it loads its file when it starts.
 	for _, w := range p.dbs {
-		if _, err := s.copyOne(w); err != nil {
-			fail(w.item, "The last copy failed: "+err.Error())
-		}
-	}
-	for _, it := range picked {
-		if isDatabase(it) {
-			stop(it)
-		}
-	}
-	// The files again, now that nothing writes them.
-	for _, w := range p.files {
-		if _, err := s.copyOne(w); err != nil {
-			fail(w.item, "The last copy failed: "+err.Error())
-		}
-	}
-	// 4. The check, which gates.
-	for _, group := range [][]work{p.dbs, p.files} {
-		for _, w := range group {
-			if _, bad := failed[w.item.ID]; bad {
+		if w.item.Becomes.Engine == "redis" {
+			if err := r.here().Stop(ctx, wsID, *w.item.ServiceID); err != nil {
+				fail(w.item, "Could not stop it here before its last copy: "+err.Error())
 				continue
 			}
-			counts, err := s.check(w)
-			if err != nil {
-				fail(w.item, "The check could not run: "+err.Error())
-				continue
-			}
-			if ok, diffs := Equal(counts); !ok {
-				fail(w.item, "The two sides differ, so it was not started: "+strings.Join(diffs, "; "))
-			}
 		}
-	}
-	// 5. Start here, with domains, workers and schedules.
-	var start []uuid.UUID
-	domains := map[uuid.UUID][]string{}
-	for _, it := range picked {
-		if _, bad := failed[it.ID]; bad {
+		if _, err := s.copyOne(w); err != nil {
+			fail(w.item, "The last copy failed: "+err.Error())
 			continue
 		}
-		start = append(start, *it.ServiceID)
-		for _, d := range it.Becomes.Domains {
-			domains[*it.ServiceID] = append(domains[*it.ServiceID], d.Host)
+		s.gate(w, fail)
+	}
+	for _, it := range going {
+		if isDatabase(it) {
+			stopDokploy(it)
 		}
-		for _, sch := range s.items {
-			if sch.Becomes.Kind == "scheduled" && sch.Becomes.Of == it.DokployID && sch.ServiceID != nil {
-				start = append(start, *sch.ServiceID)
-				s.setState(sch.ID, "switched", "", 0)
+	}
+	// A database that failed holds back the apps of its environment.
+	for _, db := range going {
+		if isDatabase(db) && !ok(db) {
+			for _, it := range going {
+				if !isDatabase(it) && envOf[it.ID] == envOf[db.ID] {
+					fail(it, "Its database "+db.Name+" did not pass its check, so it was not started.")
+				}
 			}
+		}
+	}
+	// 4. The files again, now that nothing writes them, and their check.
+	for _, w := range p.files {
+		if !ok(w.item) {
+			continue
+		}
+		if _, err := s.copyOne(w); err != nil {
+			fail(w.item, "The last copy failed: "+err.Error())
+			continue
+		}
+		s.gate(w, fail)
+	}
+	// 5. Start here, one environment at a time, with domains and schedules.
+	byEnv := map[uuid.UUID][]storedItem{}
+	for _, it := range going {
+		if ok(it) {
+			byEnv[envOf[it.ID]] = append(byEnv[envOf[it.ID]], it)
+		}
+	}
+	for _, group := range byEnv {
+		var start []uuid.UUID
+		domains := map[uuid.UUID][]string{}
+		var schedules []storedItem
+		for _, it := range group {
+			start = append(start, *it.ServiceID)
+			for _, d := range it.Becomes.Domains {
+				domains[*it.ServiceID] = append(domains[*it.ServiceID], d.Host)
+			}
+			for _, sch := range s.items {
+				if sch.Becomes.Kind == "scheduled" && sch.Becomes.Of == it.DokployID && sch.ServiceID != nil {
+					start = append(start, *sch.ServiceID)
+					schedules = append(schedules, sch)
+				}
+			}
+		}
+		if err := r.here().Start(ctx, wsID, start, domains); err != nil {
+			for _, it := range group {
+				fail(it, "Could not start it here: "+err.Error())
+			}
+			continue
+		}
+		for _, sch := range schedules {
+			s.setState(sch.ID, "switched", "", 0)
 		}
 	}
 	var errs error
-	if len(start) > 0 {
-		if err := r.here().Start(ctx, wsID, start, domains); err != nil {
-			for _, it := range picked {
-				fail(it, "Could not start it here: "+err.Error())
-			}
-		}
-	}
 	for _, it := range picked {
 		if why, bad := failed[it.ID]; bad {
 			s.setState(it.ID, "failed", why, 0)
@@ -181,6 +246,26 @@ func (r *Runner) Switch(ctx context.Context, wsID, moveID uuid.UUID, itemIDs []u
 	return errs
 }
 
+// gate checks both sides of an item; a difference fails it.
+func (s *session) gate(w work, fail func(storedItem, string)) {
+	counts, err := s.check(w)
+	if err != nil {
+		fail(w.item, "The check could not run: "+err.Error())
+		return
+	}
+	if same, diffs := Equal(counts); !same {
+		fail(w.item, "The two sides differ, so it was not started: "+strings.Join(diffs, "; "))
+	}
+}
+
+func ids(items []storedItem) []uuid.UUID {
+	out := make([]uuid.UUID, 0, len(items))
+	for _, it := range items {
+		out = append(out, it.ID)
+	}
+	return out
+}
+
 // StartOnDokploy starts an item on Dokploy again: compose.deploy for a
 // stack (a stopped stack has no services to start), its start otherwise.
 func StartOnDokploy(ctx context.Context, cl *dokploy.Client, it storedItem) error {
@@ -188,28 +273,34 @@ func StartOnDokploy(ctx context.Context, cl *dokploy.Client, it storedItem) erro
 	return cl.Start(ctx, dokployKind(it), it.DokployID, stack)
 }
 
-// runnerHere stops and starts services with replicas and a deploy.
+// runnerHere stops and starts services here: stopping pauses a service
+// (it leaves what its server runs, so its containers are removed); starting
+// unpauses it and deploys it with its domains.
 type runnerHere struct{ r *Runner }
 
 func (h runnerHere) Stop(ctx context.Context, wsID, serviceID uuid.UUID) error {
-	var env uuid.UUID
-	if err := h.r.Pool.QueryRow(ctx, `update services set settings = jsonb_set(settings, '{replicas}', '0') where id = $1 and workspace_id = $2
-		returning environment_id`, serviceID, wsID).Scan(&env); err != nil {
+	var server uuid.UUID
+	var running bool
+	if err := h.r.Pool.QueryRow(ctx, `update services s set settings = s.settings || '{"paused": true}',
+		live_settings = case when s.live_settings is null then null else s.live_settings || '{"paused": true}' end
+		from environments e where s.id = $1 and s.workspace_id = $2 and e.id = s.environment_id
+		returning e.server_id, s.live_settings is not null`, serviceID, wsID).Scan(&server, &running); err != nil {
 		return err
 	}
-	return h.r.deploy(ctx, wsID, map[uuid.UUID][]uuid.UUID{env: {serviceID}}, "service")
+	if !running || h.r.Push == nil {
+		return nil // never deployed: nothing runs
+	}
+	return h.r.Push(ctx, server)
 }
 
 func (h runnerHere) Start(ctx context.Context, wsID uuid.UUID, serviceIDs []uuid.UUID, domains map[uuid.UUID][]string) error {
 	group := map[uuid.UUID][]uuid.UUID{}
 	for _, id := range serviceIDs {
 		var env uuid.UUID
-		if err := h.r.Pool.QueryRow(ctx, `update services set settings = jsonb_set(settings, '{replicas}',
-			to_jsonb(greatest(coalesce((select (becomes->>'Replicas')::int from import_items where service_id = $1 limit 1), 1), 1)))
-			where id = $1 and workspace_id = $2 and kind = 'app' returning environment_id`, id, wsID).Scan(&env); err != nil {
-			if err := h.r.Pool.QueryRow(ctx, `select environment_id from services where id = $1`, id).Scan(&env); err != nil {
-				return err
-			}
+		if err := h.r.Pool.QueryRow(ctx, `update services set settings = (settings - 'paused') || jsonb_build_object('replicas',
+			greatest(coalesce((select (becomes->>'Replicas')::int from import_items where service_id = $1 limit 1), 1), 1))
+			where id = $1 and workspace_id = $2 returning environment_id`, id, wsID).Scan(&env); err != nil {
+			return err
 		}
 		for _, host := range domains[id] {
 			if _, err := h.r.Pool.Exec(ctx, `insert into domains (id, workspace_id, service_id, host) values ($1, $2, $3, lower($4))

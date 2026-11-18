@@ -37,7 +37,8 @@ func fakeDokploy(t *testing.T) *httptest.Server {
 		"project.all": `[{"projectId":"p1","name":"Shop","env":"STRIPE=sk_live_1\nSHARED=s","environments":[{"environmentId":"e1","name":"production",
 			"applications":[{"applicationId":"a1","name":"web","appName":"web-x1","serverId":null},
 			                {"applicationId":"a2","name":"api","appName":"api-x1","serverId":"s2"}],
-			"postgres":[{"postgresId":"pg1","name":"db","appName":"db-z9","serverId":null}]}]},
+			"postgres":[{"postgresId":"pg1","name":"db","appName":"db-z9","serverId":null}],
+			"redis":[{"redisId":"rd1","name":"cache","appName":"cache-q1","serverId":null}]}]},
 			{"projectId":"p2","name":"Blog","environments":[]}]`,
 		"server.all":      `[{"serverId":"s2","name":"edge","ipAddress":"203.0.113.7","port":2222,"username":"root"}]`,
 		"server.publicIp": `"203.0.113.5"`,
@@ -49,7 +50,8 @@ func fakeDokploy(t *testing.T) *httptest.Server {
 		"application.one/a2": `{"applicationId":"a2","name":"api","appName":"api-x1","environmentId":"e1","sourceType":"github","buildType":"nixpacks",
 			"owner":"org","repository":"api","branch":"main","replicas":1,"serverId":"s2","env":"","domains":[],"mounts":[]}`,
 		"postgres.one/pg1": `{"postgresId":"pg1","name":"db","appName":"db-z9","databaseName":"shop","databaseUser":"shop",
-			"databasePassword":"pw","dockerImage":"postgres:16","environmentId":"e1","serverId":null,"mounts":[]}`,
+			"databasePassword":"s3cretPW","dockerImage":"postgres:16","environmentId":"e1","serverId":null,"mounts":[]}`,
+		"redis.one/rd1": `{"redisId":"rd1","name":"cache","appName":"cache-q1","databasePassword":"r3disPW","dockerImage":"redis:7","environmentId":"e1","serverId":null,"mounts":[]}`,
 		"schedule.list": `[]`,
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -68,7 +70,7 @@ func fakeDokploy(t *testing.T) *httptest.Server {
 			return
 		}
 		a, ok := answers[route]
-		for _, k := range []string{"applicationId", "postgresId", "composeId"} {
+		for _, k := range []string{"applicationId", "postgresId", "composeId", "redisId"} {
 			if id := r.URL.Query().Get(k); id != "" {
 				a, ok = answers[route+"/"+id]
 			}

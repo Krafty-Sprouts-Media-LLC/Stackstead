@@ -11,6 +11,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"encoding/pem"
+	"io"
 	"net"
 	"strings"
 	"sync"
@@ -31,7 +32,10 @@ type sshWorld struct {
 	private     []byte // the client's key, as the brain sends it
 	mu          sync.Mutex
 	ran         []string
+	stdin       []string
 	answer      func(cmd string) (out string, code int)
+	// answerIn, when set, answers with what the command read on stdin.
+	answerIn func(cmd, stdin string) (out string, code int)
 }
 
 func newSSHWorld(t *testing.T, answer func(string) (string, int)) *sshWorld {
@@ -91,7 +95,14 @@ func (w *sshWorld) serve(c net.Conn, cfg *ssh.ServerConfig) {
 				w.mu.Lock()
 				w.ran = append(w.ran, cmd)
 				w.mu.Unlock()
-				out, code := w.answer(cmd)
+				var out string
+				var code int
+				if w.answerIn != nil {
+					in, _ := io.ReadAll(ch)
+					out, code = w.answerIn(cmd, string(in))
+				} else {
+					out, code = w.answer(cmd)
+				}
 				_, _ = ch.Write([]byte(out))
 				_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ C uint32 }{uint32(code)}))
 				return

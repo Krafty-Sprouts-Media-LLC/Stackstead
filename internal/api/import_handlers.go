@@ -109,6 +109,7 @@ type importItem struct {
 	Domains   []string        `json:"domains"`
 	ServiceID *uuid.UUID      `json:"serviceId"`
 	SizeBytes int64           `json:"sizeBytes"`
+	Seconds   float64         `json:"copySeconds"`
 	CopiedAt  *time.Time      `json:"copiedAt"`
 	Detail    string          `json:"detail"`
 	Counts    json.RawMessage `json:"counts"`
@@ -120,7 +121,7 @@ type importItem struct {
 func (s *server) importItems(r *http.Request, moveID uuid.UUID) ([]importItem, error) {
 	rows, err := s.Pool.Query(r.Context(), `select id, key, kind, name, grade, note, state, coalesce(becomes->>'Kind', ''),
 		coalesce((select json_agg(d->>'Host') from jsonb_array_elements(case when jsonb_typeof(becomes->'Domains') = 'array' then becomes->'Domains' else '[]' end) d), '[]'),
-		service_id, size_bytes, copied_at, detail, counts, checked_at, dns,
+		service_id, size_bytes, copy_seconds, copied_at, detail, counts, checked_at, dns,
 		coalesce((select json_agg(line order by at) from (select line, at from import_logs where item_id = i.id order by at desc limit 50) l), '[]')
 		from import_items i where move_id = $1 order by key`, moveID)
 	if err != nil {
@@ -130,7 +131,7 @@ func (s *server) importItems(r *http.Request, moveID uuid.UUID) ([]importItem, e
 		var it importItem
 		var domains, logs []byte
 		err := row.Scan(&it.ID, &it.Key, &it.Kind, &it.Name, &it.Grade, &it.Note, &it.State, &it.Becomes, &domains, &it.ServiceID,
-			&it.SizeBytes, &it.CopiedAt, &it.Detail, &it.Counts, &it.CheckedAt, &it.DNS, &logs)
+			&it.SizeBytes, &it.Seconds, &it.CopiedAt, &it.Detail, &it.Counts, &it.CheckedAt, &it.DNS, &logs)
 		_ = json.Unmarshal(domains, &it.Domains)
 		_ = json.Unmarshal(logs, &it.Logs)
 		return it, err

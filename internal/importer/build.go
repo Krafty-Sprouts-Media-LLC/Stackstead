@@ -21,6 +21,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/importer/dokploy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 )
 
@@ -70,12 +71,26 @@ func FetchDetails(ctx context.Context, cl *dokploy.Client, p dokploy.Project) (D
 }
 
 // storeReport replaces a move's items with the report's.
-func storeReport(ctx context.Context, tx pgx.Tx, moveID uuid.UUID, r Report) error {
+func storeReport(ctx context.Context, tx pgx.Tx, box *secrets.Box, moveID uuid.UUID, r Report) error {
 	if _, err := tx.Exec(ctx, `delete from import_items where move_id = $1`, moveID); err != nil {
 		return err
 	}
 	for _, it := range r.Items {
-		b, err := json.Marshal(it.Becomes)
+		// Stored without its secrets: the password sealed apart, variable
+		// values, file contents and the Compose file not at all (the build
+		// reads them from Dokploy again).
+		safe := it.Becomes
+		var sealed []byte
+		if safe.Password != "" {
+			var err error
+			if sealed, err = box.Seal([]byte(safe.Password), itemAAD(moveID, it.Key)); err != nil {
+				return err
+			}
+		}
+		safe.Password, safe.ComposeFile = "", ""
+		safe.Vars = nil
+		safe.Files = nil
+		b, err := json.Marshal(safe)
 		if err != nil {
 			return err
 		}
@@ -83,9 +98,9 @@ func storeReport(ctx context.Context, tx pgx.Tx, moveID uuid.UUID, r Report) err
 		if it.Grade == Stays {
 			state = "stays"
 		}
-		if _, err := tx.Exec(ctx, `insert into import_items (id, move_id, key, kind, name, dokploy_id, dokploy_server_id, grade, note, becomes, state, size_bytes)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`, uuid.Must(uuid.NewV7()), moveID, it.Key, it.Kind, it.Name,
-			it.DokployID, it.DokployServerID, string(it.Grade), it.Note, b, state, it.SizeBytes); err != nil {
+		if _, err := tx.Exec(ctx, `insert into import_items (id, move_id, key, kind, name, dokploy_id, dokploy_server_id, grade, note, becomes, state, size_bytes, secrets_sealed)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`, uuid.Must(uuid.NewV7()), moveID, it.Key, it.Kind, it.Name,
+			it.DokployID, it.DokployServerID, string(it.Grade), it.Note, b, state, it.SizeBytes, sealed); err != nil {
 			return err
 		}
 	}
@@ -119,21 +134,38 @@ type storedItem struct {
 	State           string
 }
 
+// itemAAD is the sealing context of an item's password.
+func itemAAD(moveID uuid.UUID, key string) string {
+	return "import-item:" + moveID.String() + ":" + key
+}
+
+// loadItems reads a move's items; with box, a database's password is
+// opened into its Becomes.
 func loadItems(ctx context.Context, q interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
-}, moveID uuid.UUID) ([]storedItem, error) {
-	rows, err := q.Query(ctx, `select id, key, kind, name, dokploy_id, dokploy_server_id, grade, becomes, service_id, state
+}, box *secrets.Box, moveID uuid.UUID) ([]storedItem, error) {
+	rows, err := q.Query(ctx, `select id, key, kind, name, dokploy_id, dokploy_server_id, grade, becomes, service_id, state, secrets_sealed
 		from import_items where move_id = $1 order by key`, moveID)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (storedItem, error) {
 		var it storedItem
-		var raw []byte
-		if err := r.Scan(&it.ID, &it.Key, &it.Kind, &it.Name, &it.DokployID, &it.DokployServerID, &it.Grade, &raw, &it.ServiceID, &it.State); err != nil {
+		var raw, sealed []byte
+		if err := r.Scan(&it.ID, &it.Key, &it.Kind, &it.Name, &it.DokployID, &it.DokployServerID, &it.Grade, &raw, &it.ServiceID, &it.State, &sealed); err != nil {
 			return it, err
 		}
-		return it, json.Unmarshal(raw, &it.Becomes)
+		if err := json.Unmarshal(raw, &it.Becomes); err != nil {
+			return it, err
+		}
+		if box != nil && sealed != nil {
+			pw, err := box.Open(sealed, itemAAD(moveID, it.Key))
+			if err != nil {
+				return it, err
+			}
+			it.Becomes.Password = string(pw)
+		}
+		return it, nil
 	})
 }
 
@@ -192,8 +224,9 @@ func build(ctx context.Context, tx pgx.Tx, d Deps, c actions.Call, m Move, rep R
 	envs := map[string]projects.Environment{}
 	for _, e := range rep.Environments {
 		server := *m.TargetServerID
-		if s, ok := targets[e.DokployEnvID]; ok {
-			server = s
+		if s, ok := targets[e.DokployEnvID]; ok && s != server {
+			// The move's key line lets only the target server in.
+			return uuid.Nil, actions.Invalid("Every environment moves to the move's server for now: its SSH line lets only that server copy.")
 		}
 		raw, _ := json.Marshal(map[string]any{"projectId": projectID, "name": stacksteadName(e.Name, 30), "serverId": server})
 		ec := c

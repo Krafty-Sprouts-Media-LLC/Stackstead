@@ -340,6 +340,9 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 			if _, err := tx.Exec(ctx, `update import_moves set api_key_sealed = null, ssh_private_sealed = null, state = 'cancelled', finished_at = now() where id = $1`, m.ID); err != nil {
 				return actions.Result{}, err
 			}
+			if _, err := tx.Exec(ctx, `update import_items set secrets_sealed = null where move_id = $1`, m.ID); err != nil {
+				return actions.Result{}, err
+			}
 			hosts, err := Hosts(ctx, tx, m.ID)
 			if err != nil {
 				return actions.Result{}, err
@@ -366,10 +369,15 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 			if err != nil {
 				return actions.Result{}, err
 			}
-			if err := storeReport(ctx, tx, m.ID, rep); err != nil {
+			if err := storeReport(ctx, tx, d.Box, m.ID, rep); err != nil {
 				return actions.Result{}, err
 			}
-			return actions.Result{Output: map[string]any{"items": rep.Items, "environments": rep.Environments},
+			view := make([]map[string]any, 0, len(rep.Items))
+			for _, it := range rep.Items {
+				view = append(view, map[string]any{"key": it.Key, "kind": it.Kind, "name": it.Name, "grade": it.Grade, "note": it.Note,
+					"sizeBytes": it.SizeBytes, "becomes": it.Becomes.Kind})
+			}
+			return actions.Result{Output: map[string]any{"items": view, "environments": rep.Environments},
 				Activity: entry(m.ID, fmt.Sprintf("Read the Dokploy project: %d items", len(rep.Items)))}, nil
 		},
 	})
@@ -391,7 +399,7 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 			if m.ProjectID != nil {
 				return actions.Result{}, actions.Invalid("This move's project is already made.")
 			}
-			if err := storeReport(ctx, tx, m.ID, rep); err != nil {
+			if err := storeReport(ctx, tx, d.Box, m.ID, rep); err != nil {
 				return actions.Result{}, err
 			}
 			project, err := build(ctx, tx, d, c, m, rep, in.Targets)
@@ -422,6 +430,9 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 			}
 			if d.Runner == nil {
 				return actions.Result{}, actions.Invalid("This control server cannot copy moves.")
+			}
+			if d.Runner.Busy(c.WorkspaceID) {
+				return actions.Result{}, errBusy
 			}
 			if _, err := tx.Exec(ctx, `update import_moves set state = 'copying' where id = $1`, m.ID); err != nil {
 				return actions.Result{}, err
@@ -458,6 +469,9 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 			if m.State != StateCopying || d.Runner == nil || len(in.ItemIDs) == 0 {
 				return actions.Result{}, actions.Invalid("Copy the move first, then choose what to switch.")
 			}
+			if d.Runner.Busy(c.WorkspaceID) {
+				return actions.Result{}, errBusy
+			}
 			ws := c.WorkspaceID
 			return actions.Result{
 				Output:   map[string]any{"switching": len(in.ItemIDs)},
@@ -484,7 +498,7 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 			if err != nil {
 				return actions.Result{}, err
 			}
-			items, err := loadItems(ctx, tx, m.ID)
+			items, err := loadItems(ctx, tx, nil, m.ID)
 			if err != nil {
 				return actions.Result{}, err
 			}
@@ -492,8 +506,8 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 			if i < 0 {
 				return actions.Result{}, projects.ErrNotFound
 			}
-			if items[i].State == "switched" {
-				return actions.Result{}, actions.Invalid(items[i].Name + " runs here now; it is not started on Dokploy again.")
+			if items[i].State != "failed" {
+				return actions.Result{}, actions.Invalid("Only a service whose switch failed is started on Dokploy again; " + items[i].Name + " is " + items[i].State + ".")
 			}
 			cl, err := d.Dokploy(m)
 			if err != nil {
@@ -502,7 +516,7 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 			if err := StartOnDokploy(ctx, cl, items[i]); err != nil {
 				return actions.Result{}, reachError(m.DokployURL, err)
 			}
-			if _, err := tx.Exec(ctx, `update import_items set detail = 'Started on Dokploy again.' where id = $1`, items[i].ID); err != nil {
+			if _, err := tx.Exec(ctx, `update import_items set state = 'stays', detail = 'Started on Dokploy again; it stays there.' where id = $1`, items[i].ID); err != nil {
 				return actions.Result{}, err
 			}
 			return actions.Result{Output: map[string]any{"started": true}, Activity: entry(m.ID, "Started "+items[i].Name+" on Dokploy again")}, nil

@@ -92,6 +92,9 @@ type Settings struct {
 	// Aliases are extra names the service answers to on its environment's
 	// network, besides its own: an imported service keeps its Dokploy name.
 	Aliases []string `json:"aliases,omitempty"`
+	// Paused holds a service stopped: it is left out of what its server
+	// runs, so its containers are removed, until it is deployed unpaused.
+	Paused bool `json:"paused,omitempty"`
 	// Database holds a database's own settings (Phase 2 Task 16).
 	Database json.RawMessage `json:"database,omitempty"`
 }

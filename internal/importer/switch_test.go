@@ -31,6 +31,10 @@ type switchWorld struct {
 	copied     int64
 	forgetFail bool
 	lastCopy   []proto.ImportItem
+	stopped    []uuid.UUID
+	started    []uuid.UUID
+	stopErr    error
+	failCheck  func(proto.ImportItem) bool
 }
 
 func (s *switchWorld) add(line string) {
@@ -45,11 +49,15 @@ func (s *switchWorld) RunJob(_ context.Context, _ uuid.UUID, j proto.Job, _ func
 	defer s.mu.Unlock()
 	switch j.Kind {
 	case proto.JobImportCopy:
-		s.log = append(s.log, "copy")
+		s.log = append(s.log, "copy "+j.Import.Items[0].Kind)
 		s.copied, s.lastCopy = s.rows, j.Import.Items
 	case proto.JobImportCheck:
-		s.log = append(s.log, "check")
-		res.Import.Counts = []proto.ImportCount{{Item: j.Import.Items[0].ID, What: "shop.public.orders", There: s.rows, Here: s.copied}}
+		s.log = append(s.log, "check "+j.Import.Items[0].Kind)
+		here := s.copied
+		if s.failCheck != nil && s.failCheck(j.Import.Items[0]) {
+			here--
+		}
+		res.Import.Counts = []proto.ImportCount{{Item: j.Import.Items[0].ID, What: "shop.public.orders", There: s.rows, Here: here}}
 	case proto.JobImportForget:
 		if s.forgetFail {
 			return proto.JobResult{}, errors.New("the Dokploy server did not answer")
@@ -63,12 +71,21 @@ func (s *switchWorld) RunJob(_ context.Context, _ uuid.UUID, j proto.Job, _ func
 }
 
 func (s *switchWorld) Stop(_ context.Context, _ uuid.UUID, svc uuid.UUID) error {
+	if s.stopErr != nil {
+		return s.stopErr
+	}
 	s.add("stop-new")
+	s.mu.Lock()
+	s.stopped = append(s.stopped, svc)
+	s.mu.Unlock()
 	return nil
 }
 
 func (s *switchWorld) Start(_ context.Context, _ uuid.UUID, svcs []uuid.UUID, _ map[uuid.UUID][]string) error {
 	s.add("start")
+	s.mu.Lock()
+	s.started = append(s.started, svcs...)
+	s.mu.Unlock()
 	return nil
 }
 
@@ -113,11 +130,11 @@ func (w *world) itemState(t *testing.T, id string) (string, string) {
 func TestSwitchOrder(t *testing.T) {
 	w := newWorld(t)
 	id, _, s := w.switchReady(t)
-	web := w.itemID(t, id, "application:a1")
-	if err := w.runner.Switch(context.Background(), w.ws, uuid.MustParse(id), []uuid.UUID{uuid.MustParse(web)}); err != nil {
+	if err := w.runner.Switch(context.Background(), w.ws, uuid.MustParse(id), w.webAndDB(t, id)); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"stop-new", "dokploy application.stop a1", "copy", "check", "start"}
+	want := []string{"stop-new", "dokploy application.stop a1", "copy postgres", "check postgres", "stop-new", "copy redis", "check redis",
+		"dokploy postgres.stop pg1", "dokploy redis.stop rd1", "copy volume", "check volume", "start"}
 	if !slices.Equal(s.log, want) {
 		t.Fatalf("switch = %v\nwant     %v", s.log, want)
 	}
@@ -126,15 +143,15 @@ func TestSwitchOrder(t *testing.T) {
 func TestWritesUpToStopArrive(t *testing.T) {
 	w := newWorld(t)
 	id, _, s := w.switchReady(t)
-	web, db := w.itemID(t, id, "application:a1"), w.itemID(t, id, "postgres:pg1")
-	if err := w.runner.Switch(context.Background(), w.ws, uuid.MustParse(id), []uuid.UUID{uuid.MustParse(web), uuid.MustParse(db)}); err != nil {
+	db := w.itemID(t, id, "postgres:pg1")
+	if err := w.runner.Switch(context.Background(), w.ws, uuid.MustParse(id), w.webAndDB(t, id)); err != nil {
 		t.Fatal(err)
 	}
 	if state, detail := w.itemState(t, db); state != "switched" {
 		t.Fatalf("database %s: %s (log %v)", state, detail, s.log)
 	}
 	stopApp := slices.Index(s.log, "dokploy application.stop a1")
-	firstCopy := slices.Index(s.log, "copy")
+	firstCopy := slices.Index(s.log, "copy postgres")
 	stopDB := slices.Index(s.log, "dokploy postgres.stop pg1")
 	if stopApp < 0 || firstCopy < stopApp || stopDB < firstCopy {
 		t.Fatalf("the database was not dumped after its app stopped and before it stopped: %v", s.log)
@@ -144,8 +161,7 @@ func TestWritesUpToStopArrive(t *testing.T) {
 func TestTemporaryWritesDoNotSurvive(t *testing.T) {
 	w := newWorld(t)
 	id, _, s := w.switchReady(t)
-	web := w.itemID(t, id, "application:a1")
-	if err := w.runner.Switch(context.Background(), w.ws, uuid.MustParse(id), []uuid.UUID{uuid.MustParse(web)}); err != nil {
+	if err := w.runner.Switch(context.Background(), w.ws, uuid.MustParse(id), w.webAndDB(t, id)); err != nil {
 		t.Fatal(err)
 	}
 	// The last copy sends the volume again (rsync --delete on the helper),
@@ -162,10 +178,11 @@ func TestMismatchBlocksStart(t *testing.T) {
 	s.copied = 0
 	w.runner.Jobs = &mismatchJobs{s}
 	web := w.itemID(t, id, "application:a1")
-	_ = w.runner.Switch(context.Background(), w.ws, uuid.MustParse(id), []uuid.UUID{uuid.MustParse(web)})
-	state, detail := w.itemState(t, web)
-	if state != "failed" || !strings.Contains(detail, "orders") || slices.Contains(s.log, "start") {
-		t.Fatalf("state %s, detail %q, log %v", state, detail, s.log)
+	_ = w.runner.Switch(context.Background(), w.ws, uuid.MustParse(id), w.webAndDB(t, id))
+	state, _ := w.itemState(t, web)
+	dbState, dbDetail := w.itemState(t, w.itemID(t, id, "postgres:pg1"))
+	if state != "failed" || dbState != "failed" || !strings.Contains(dbDetail, "orders") || slices.Contains(s.log, "start") {
+		t.Fatalf("web %s, db %s (%q), log %v", state, dbState, dbDetail, s.log)
 	}
 	for _, l := range s.log {
 		if strings.Contains(l, ".start") || strings.Contains(l, ".deploy") {
@@ -203,6 +220,7 @@ func TestStartOnDokployStackUsesDeploy(t *testing.T) {
 func TestStartOnDokployApplicationUsesStart(t *testing.T) {
 	w := newWorld(t)
 	id, _, s := w.switchReady(t)
+	w.setState(t, id, "application:a1", "failed") // only a failed switch is started on Dokploy again
 	w.must(t, "import.start_on_dokploy", map[string]any{"id": id, "itemId": w.itemID(t, id, "application:a1")})
 	if !slices.Contains(s.log, "dokploy application.start a1") {
 		t.Fatalf("log = %v", s.log)
@@ -331,4 +349,11 @@ func TestReadHostKeyStoresFingerprint(t *testing.T) {
 	if confirmed {
 		t.Fatal("a changed host key stayed confirmed")
 	}
+}
+
+// webAndDB is web with its environment's databases, which switch with it.
+func (w *world) webAndDB(t *testing.T, id string) []uuid.UUID {
+	t.Helper()
+	return []uuid.UUID{uuid.MustParse(w.itemID(t, id, "application:a1")), uuid.MustParse(w.itemID(t, id, "postgres:pg1")),
+		uuid.MustParse(w.itemID(t, id, "redis:rd1"))}
 }

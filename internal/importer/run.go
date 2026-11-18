@@ -59,6 +59,8 @@ type Runner struct {
 	HTTP *http.Client
 	// Here stops and starts services here; nil is the Runner itself.
 	Here Here
+	// Push sends a server its desired state again (deploys.Engine.PushDesired).
+	Push func(ctx context.Context, server uuid.UUID) error
 	// Wait waits for a deploy to finish; nil polls the deployments table.
 	Wait func(ctx context.Context, id uuid.UUID) error
 
@@ -172,7 +174,7 @@ func (r *Runner) open(ctx context.Context, wsID, moveID uuid.UUID) (*session, er
 	if s.key, err = r.Box.Open(m.SSHPrivateSealed, keyAAD(m.ID)); err != nil {
 		return nil, err
 	}
-	if s.items, err = loadItems(ctx, r.Pool, moveID); err != nil {
+	if s.items, err = loadItems(ctx, r.Pool, r.Box, moveID); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -240,8 +242,8 @@ type work struct {
 // plan is the copies and deploys of the chosen items.
 type plan struct {
 	dbs, files, images []work
-	dbServices         map[uuid.UUID][]uuid.UUID // env -> managed databases
-	webServices        map[uuid.UUID][]uuid.UUID // env -> services with a domain
+	dbServices         map[uuid.UUID][]uuid.UUID // env -> Postgres databases, started before their copy
+	webServices        map[uuid.UUID][]uuid.UUID // env -> services with a domain, and Redis after its copy
 }
 
 // isDatabase reports an item that holds a database, managed or as an app.
@@ -274,7 +276,8 @@ func (s *session) plan(chosen func(storedItem) bool, containers map[string]strin
 			p.dbs = append(p.dbs, w)
 			continue
 		case b.Kind == "database" && b.Engine == "redis":
-			p.dbServices[env] = append(p.dbServices[env], *it.ServiceID)
+			// Redis loads its file when it starts, so it starts after its copy.
+			p.webServices[env] = append(p.webServices[env], *it.ServiceID)
 			w.parts = []proto.ImportItem{{ID: it.ID.String(), Kind: "redis", Container: containers[b.Alias], Name: b.Alias + "-data",
 				Password: b.Password, Into: deploys.VolumeName(env, "db-"+name)}}
 			p.dbs = append(p.dbs, w)
@@ -307,7 +310,8 @@ func (s *session) setState(id uuid.UUID, state, detail string, size int64) {
 		size_bytes = case when $4 > 0 then $4 else size_bytes end, copied_at = case when $2 = 'copied' then now() else copied_at end where id = $1`, id, state, detail, size)
 }
 
-// copyOne copies one item's parts; it reports the bytes copied.
+// copyOne copies one item's parts; it reports the bytes copied and keeps
+// the copy's time on the item.
 func (s *session) copyOne(w work) (int64, error) {
 	h, ok := s.byServer[w.item.DokployServerID]
 	if !ok {
@@ -318,9 +322,11 @@ func (s *session) copyOne(w work) (int64, error) {
 		return 0, err
 	}
 	var size int64
+	var secs float64
 	for _, c := range res.Import.Copied {
-		size += c.Bytes
+		size, secs = size+c.Bytes, secs+c.Seconds
 	}
+	_, _ = s.r.Pool.Exec(context.WithoutCancel(s.ctx), `update import_items set copy_seconds = $2 where id = $1 and copy_seconds = 0`, w.item.ID, secs)
 	return size, nil
 }
 
@@ -350,7 +356,9 @@ func (r *Runner) Copy(ctx context.Context, wsID, moveID uuid.UUID, only []uuid.U
 	if err != nil {
 		return err
 	}
-	chosen := func(it storedItem) bool { return len(only) == 0 || containsID(only, it.ID) }
+	chosen := func(it storedItem) bool {
+		return it.State != "switching" && it.State != "switched" && (len(only) == 0 || containsID(only, it.ID))
+	}
 	containers, err := s.containers(chosen)
 	if err != nil {
 		return err
@@ -435,4 +443,22 @@ func (r *Runner) ReadHostKey(ctx context.Context, wsID, moveID uuid.UUID, dokplo
 		return "", err
 	}
 	return fp, nil
+}
+
+// Busy reports whether a move of the workspace is copying or switching.
+func (r *Runner) Busy(wsID uuid.UUID) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.busy[wsID]
+}
+
+// Recover marks the items a restart of the control server interrupted as
+// failed, so the owner sees them and can switch them again or start them
+// on Dokploy again. Call it once at start, before any move runs.
+func (r *Runner) Recover(ctx context.Context) {
+	if _, err := r.Pool.Exec(ctx, `update import_items set state = 'failed',
+		detail = 'The control server restarted during its copy or switch. Check it, then switch it again or start it on Dokploy again.'
+		where state in ('copying', 'switching')`); err != nil {
+		r.logf("import: recovering interrupted moves: %v", err)
+	}
 }

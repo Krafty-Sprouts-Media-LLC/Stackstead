@@ -181,6 +181,13 @@ func Map(p dokploy.Project, d Details) (Report, error) {
 		}
 	}
 	r.Items = append(r.Items, unusedVolumes(d.HostVolumes, mounted, appNames)...)
+	// A volume two services share is one item.
+	seen := map[string]bool{}
+	r.Items = slices.DeleteFunc(r.Items, func(it Item) bool {
+		dup := seen[it.Key]
+		seen[it.Key] = true
+		return dup
+	})
 	if len(d.DBs) > 0 || len(d.Apps) > 0 || len(d.Composes) > 0 {
 		r.Items = append(r.Items, Item{Key: "dokploy-backups", Kind: "backups", Name: "Dokploy's backups and volume backups", Grade: Stays,
 			Note: "Dokploy's own backup schedules are not copied. Choose the Stackstead backup policy each service should follow."})

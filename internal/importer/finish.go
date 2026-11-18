@@ -25,7 +25,7 @@ func finish(ctx context.Context, tx pgx.Tx, d Deps, m Move) (actions.Result, err
 	}
 	var open, switched, stays int
 	if err := tx.QueryRow(ctx, `select count(*) filter (where state not in ('switched', 'stays')), count(*) filter (where state = 'switched'),
-		count(*) filter (where state = 'stays') from import_items where move_id = $1`, m.ID).Scan(&open, &switched, &stays); err != nil {
+		count(*) filter (where state = 'stays') from import_items where move_id = $1 and service_id is not null`, m.ID).Scan(&open, &switched, &stays); err != nil {
 		return actions.Result{}, err
 	}
 	if open > 0 {
@@ -56,6 +56,9 @@ func finish(ctx context.Context, tx pgx.Tx, d Deps, m Move) (actions.Result, err
 		}
 	}
 	if _, err := tx.Exec(ctx, `update import_moves set api_key_sealed = null, ssh_private_sealed = null, state = 'finished', finished_at = now() where id = $1`, m.ID); err != nil {
+		return actions.Result{}, err
+	}
+	if _, err := tx.Exec(ctx, `update import_items set secrets_sealed = null where move_id = $1`, m.ID); err != nil {
 		return actions.Result{}, err
 	}
 	e := entry(m.ID, fmt.Sprintf("Finished the move from Dokploy: %d switched, %d left behind; its keys are deleted", switched, stays))

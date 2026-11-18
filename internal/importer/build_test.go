@@ -68,7 +68,7 @@ func TestBuildKeepsDatabaseCredentialsAndAlias(t *testing.T) {
 	_, project := w.built(t)
 	db := w.service(t, project, "db")
 	res := w.vars(t, db)
-	if res.Env["POSTGRES_USER"] != "shop" || res.Env["POSTGRES_DB"] != "shop" || len(res.Files) != 1 || string(res.Files[0].Content) != "pw" {
+	if res.Env["POSTGRES_USER"] != "shop" || res.Env["POSTGRES_DB"] != "shop" || len(res.Files) != 1 || string(res.Files[0].Content) != "s3cretPW" {
 		t.Fatalf("database variables = %v", res.Env)
 	}
 	var raw []byte
@@ -158,7 +158,7 @@ func TestCopyOrderDatabasesFilesImages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := jobs.copies(); !slices.Equal(got, []string{"postgres", "volume", "image", "image"}) {
+	if got := jobs.copies(); !slices.Equal(got, []string{"postgres", "redis", "volume", "image", "image"}) {
 		t.Fatalf("copy order = %v", got)
 	}
 	for _, j := range jobs.jobs {
@@ -174,9 +174,9 @@ func TestOnlyWebServicesDeployBeforeSwitch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, web := w.service(t, project, "db"), w.service(t, project, "web")
-	if len(dep.calls) != 2 || !slices.Equal(dep.calls[0], []uuid.UUID{db}) || !slices.Equal(dep.calls[1], []uuid.UUID{web}) {
-		t.Fatalf("deploys = %v, want the database then web only", dep.calls)
+	db, web, cache := w.service(t, project, "db"), w.service(t, project, "web"), w.service(t, project, "cache")
+	if len(dep.calls) != 2 || !slices.Equal(dep.calls[0], []uuid.UUID{db}) || !slices.Equal(dep.calls[1], []uuid.UUID{web, cache}) {
+		t.Fatalf("deploys = %v, want Postgres (to load into), then web and Redis once its data is there; api waits", dep.calls)
 	}
 }
 

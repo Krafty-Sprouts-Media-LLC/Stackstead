@@ -41,6 +41,12 @@ func labels(s services.Service) map[string]string {
 	}
 }
 
+// wanted reports whether a deployed service should run: one held stopped
+// (Paused) is left out, so its server removes its containers.
+func wanted(s services.Service) bool {
+	return s.LiveSettings == nil || !s.LiveSettings.Paused
+}
+
 // toDesired turns a service's settings, image and resolved variables into
 // what its helper runs.
 func toDesired(s services.Service, image string, st services.Settings, res variables.Resolved, auth *proto.RegistryAuth) proto.DesiredService {
@@ -123,8 +129,8 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 		for _, s := range svcs {
 			ds, ok := overrides[s.ID]
 			if !ok {
-				if s.LiveSettings == nil || s.LiveTag == "" {
-					continue // never deployed
+				if s.LiveSettings == nil || s.LiveTag == "" || !wanted(s) {
+					continue // never deployed, or held stopped
 				}
 				// What its last deploy sent, never values that changed since (#133).
 				if ds, err = e.runningService(ctx, q, s, rec); err != nil {
