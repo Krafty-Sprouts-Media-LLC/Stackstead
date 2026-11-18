@@ -1,0 +1,277 @@
+// Tests for moving a project in from Dokploy: only owners see it in New,
+// each Dokploy server's SSH line comes with a copy button, the report groups
+// items by grade with their notes, a mismatch says what differs and offers
+// to start the service on Dokploy again, the switch confirmation names what
+// stops and the estimate, records show until they point here, and finish
+// says what was removed and what was left.
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, describe, expect, it } from 'vitest'
+import type { Move, MoveItem } from '@/api/imports'
+import { newItems } from '@/shell/new-menu'
+import { ME, mockApi, type Reply, renderAt } from '@/test/app'
+
+afterEach(() => localStorage.clear())
+
+const W = '/api/v1/workspaces/w1'
+const M = `${W}/imports/m1`
+
+const item = (over: Partial<MoveItem> = {}): MoveItem => ({
+	id: 'i1',
+	key: 'application:a1',
+	kind: 'application',
+	name: 'shop-web',
+	grade: 'comes',
+	note: 'Built again from main.',
+	state: 'planned',
+	becomes: 'app',
+	domains: ['shop.example'],
+	serviceId: 's1',
+	sizeBytes: 0,
+	copySeconds: 90,
+	copiedAt: null,
+	detail: '',
+	counts: null,
+	checkedAt: null,
+	dns: null,
+	logs: null,
+	...over,
+})
+
+const move = (over: Partial<Move> = {}): Move => ({
+	id: 'm1',
+	dokployUrl: 'https://panel.example.com',
+	version: 'v0.25.6',
+	state: 'planned',
+	projectName: 'Lakeside Florist',
+	projectId: null,
+	targetServerId: 'srv1',
+	targetAddress: '178.62.40.117',
+	createdAt: '2026-11-18T10:00:00Z',
+	hosts: [
+		{
+			serverId: 'main',
+			name: "Dokploy's main server",
+			address: '65.108.12.40',
+			port: 22,
+			fingerprint: null,
+			confirmedAt: null,
+			addLine: `mkdir -p /root/.ssh && echo 'from="178.62.40.117",no-pty ssh-ed25519 AAAA stackstead-move-m1' >> /root/.ssh/authorized_keys`,
+			removeLine: "sed -i '/stackstead-move-m1/d' /root/.ssh/authorized_keys",
+		},
+		{
+			serverId: 's2',
+			name: 'edge',
+			address: '203.0.113.7',
+			port: 22,
+			fingerprint: null,
+			confirmedAt: null,
+			addLine: 'mkdir -p /root/.ssh && echo second-line',
+			removeLine: "sed -i '/stackstead-move-m1/d' /root/.ssh/authorized_keys",
+		},
+	],
+	items: [],
+	...over,
+})
+
+const confirmed = (m: Move): Move => ({
+	...m,
+	hosts: m.hosts.map((h) => ({ ...h, fingerprint: 'SHA256:x', confirmedAt: '2026-11-18T10:05:00Z' })),
+})
+
+function api(m: Move, extra: Record<string, Reply | ((b: unknown) => Reply)> = {}) {
+	return mockApi({
+		'GET /api/v1/setup/status': { body: { needed: false } },
+		'GET /api/v1/me': { body: ME },
+		[`GET ${W}/deployments?status=running`]: { body: { deployments: [] } },
+		[`GET ${W}/alerts/count`]: { body: { open: 0, outage: 0 } },
+		[`GET ${W}/servers`]: { body: { servers: [] } },
+		[`GET ${W}/projects`]: { body: { projects: [] } },
+		[`GET ${M}`]: { body: m },
+		...extra,
+	})
+}
+
+describe('Moving in from Dokploy', () => {
+	it('only owners see Import from Dokploy', () => {
+		const ids = (role: 'owner' | 'admin') => newItems({ role, serverCount: 1 }).map((i) => i.id)
+		expect(ids('owner')).toContain('dokploy')
+		expect(ids('admin')).not.toContain('dokploy')
+	})
+
+	it("connect shows each server's SSH line with a copy button", async () => {
+		api(move())
+		renderAt('/w/w1/imports/m1')
+		const lines = await screen.findAllByText(/authorized_keys|second-line/, { selector: 'code' })
+		expect(lines.length).toBeGreaterThanOrEqual(2)
+		expect(screen.getAllByRole('button', { name: /^Copy the line for/ })).toHaveLength(2)
+		expect(screen.getAllByText(/stackstead-move-m1\/d/).length).toBeGreaterThan(0)
+		expect(
+			within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByText('Moving in from Dokploy'),
+		).toBeInTheDocument()
+	})
+
+	it('the report groups by grade with notes', async () => {
+		api(
+			confirmed(
+				move({
+					items: [
+						item(),
+						item({
+							id: 'i2',
+							key: 'mysql:m1',
+							kind: 'mysql',
+							name: 'blog-db',
+							grade: 'step',
+							note: 'Comes over as an app.',
+						}),
+						item({
+							id: 'i3',
+							key: 'volume:old',
+							kind: 'volume',
+							name: 'old-cache',
+							grade: 'stays',
+							note: 'No service uses it.',
+							serviceId: null,
+						}),
+					],
+				}),
+			),
+		)
+		renderAt('/w/w1/imports/m1')
+		expect(await screen.findByText('Comes over 1')).toBeInTheDocument()
+		expect(screen.getByText('Data needs a step 1')).toBeInTheDocument()
+		expect(screen.getByText('Stays behind 1')).toBeInTheDocument()
+		expect(screen.getByText('Comes over as an app.')).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: 'Download the report' })).toHaveAttribute('href', `${M}/report`)
+	})
+
+	it('a mismatch says what differs and offers Start it on Dokploy again', async () => {
+		const calls = api(
+			confirmed(
+				move({
+					state: 'copying',
+					projectId: 'p1',
+					items: [
+						item({
+							state: 'failed',
+							detail:
+								'The two sides differ, so it was not started: shop.public.orders: 412880 on Dokploy, 412871 here',
+						}),
+					],
+				}),
+			),
+			{ [`POST ${M}/items/i1/start-on-dokploy`]: { body: {} } },
+		)
+		renderAt('/w/w1/imports/m1')
+		expect(await screen.findByText(/412880 on Dokploy, 412871 here/)).toBeInTheDocument()
+		fireEvent.click(screen.getByRole('button', { name: 'Start it on Dokploy again' }))
+		await waitFor(() => expect(calls.some((c) => c.path === `${M}/items/i1/start-on-dokploy`)).toBe(true))
+	})
+
+	it('the switch confirmation names what stops and the estimate', async () => {
+		const calls = api(
+			confirmed(
+				move({
+					state: 'copying',
+					projectId: 'p1',
+					items: [
+						item({ state: 'copied' }),
+						item({
+							id: 'i2',
+							key: 'postgres:pg1',
+							kind: 'postgres',
+							name: 'florist-db',
+							becomes: 'database',
+							state: 'copied',
+							domains: null,
+						}),
+					],
+				}),
+			),
+			{ [`POST ${M}/switch`]: { body: { switching: 2 } } },
+		)
+		renderAt('/w/w1/imports/m1')
+		fireEvent.click(await screen.findByRole('button', { name: 'Choose what to switch' }))
+		fireEvent.click(screen.getByRole('checkbox', { name: 'shop-web' }))
+		fireEvent.click(screen.getByRole('checkbox', { name: 'florist-db' }))
+		fireEvent.click(screen.getByRole('button', { name: 'Switch 2' }))
+		const dialog = await screen.findByRole('alertdialog')
+		expect(within(dialog).getByText(/shop-web and florist-db stop on Dokploy/)).toBeInTheDocument()
+		expect(within(dialog).getByText(/About 4 minutes/)).toBeInTheDocument()
+		fireEvent.click(within(dialog).getByRole('button', { name: 'Switch them' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.path === `${M}/switch`)?.body).toEqual({ itemIds: ['i1', 'i2'] }),
+		)
+	})
+
+	it('records are shown until they point here', async () => {
+		api(
+			confirmed(
+				move({
+					state: 'copying',
+					projectId: 'p1',
+					items: [
+						item({
+							state: 'switched',
+							dns: [
+								{
+									host: 'shop.example',
+									type: 'A',
+									value: '178.62.40.117',
+									done: false,
+									seen: ['65.108.12.40'],
+								},
+								{
+									host: 'www.shop.example',
+									type: 'A',
+									value: '178.62.40.117',
+									done: true,
+									seen: ['178.62.40.117'],
+								},
+							],
+						}),
+					],
+				}),
+			),
+		)
+		renderAt('/w/w1/imports/m1')
+		const row = (await screen.findByText('shop.example', { selector: 'td' })).closest('tr') as HTMLElement
+		expect(within(row).getByText(/still points to 65.108.12.40/)).toBeInTheDocument()
+		const done = screen.getByText('www.shop.example', { selector: 'td' }).closest('tr') as HTMLElement
+		expect(within(done).getByText('Points here')).toBeInTheDocument()
+	})
+
+	it('finish lists what was removed and what was left', async () => {
+		const calls = api(
+			confirmed(
+				move({
+					state: 'copying',
+					projectId: 'p1',
+					items: [item({ state: 'switched' }), item({ id: 'i2', name: 'api', state: 'stays' })],
+				}),
+			),
+			{
+				[`POST ${M}/finish`]: {
+					body: {
+						finished: true,
+						hosts: [
+							{
+								serverId: 's2',
+								name: 'edge',
+								address: '203.0.113.7',
+								removeLine: "sed -i '/stackstead-move-m1/d' /root/.ssh/authorized_keys",
+							},
+						],
+					},
+				},
+			},
+		)
+		renderAt('/w/w1/imports/m1')
+		fireEvent.click(await screen.findByRole('button', { name: 'Finish the move' }))
+		await waitFor(() => expect(calls.some((c) => c.path === `${M}/finish`)).toBe(true))
+		expect(
+			await screen.findByText(/Removed: the SSH line where it could be, the move's keys/),
+		).toBeInTheDocument()
+		expect(screen.getByText(/Still on edge/)).toBeInTheDocument()
+	})
+})

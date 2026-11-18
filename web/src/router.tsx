@@ -38,6 +38,8 @@ import { DatabasesPage } from './routes/databases/DatabasesPage'
 import { DeploymentPage } from './routes/deployments/DeploymentPage'
 import { DeploymentsPage } from './routes/deployments/DeploymentsPage'
 import { HomePage } from './routes/HomePage'
+import { ImportPage } from './routes/imports/ImportPage'
+import { ImportsPage } from './routes/imports/ImportsPage'
 import { NotFoundPage } from './routes/NotFoundPage'
 import { NoWorkspacePage } from './routes/NoWorkspacePage'
 import { ProjectPage, type ProjectSection as ProjectPart } from './routes/projects/ProjectPage'
@@ -501,6 +503,17 @@ const alertsHistoryRoute = createRoute({
 	component: () => <AlertsPage ended />,
 })
 
+const importsRoute = createRoute({ getParentRoute: () => wsRoute, path: '/imports', component: ImportsPage })
+
+const importRoute = createRoute({
+	getParentRoute: () => wsRoute,
+	path: '/imports/$id',
+	component: function Import() {
+		const { id } = importRoute.useParams()
+		return <ImportPage key={id} id={id} />
+	},
+})
+
 const uptimeRoute = createRoute({ getParentRoute: () => wsRoute, path: '/uptime', component: UptimePage })
 
 const checkinsRoute = createRoute({
@@ -561,6 +574,8 @@ export const routeTree = rootRoute.addChildren([
 			alertsRoute,
 			alertsHistoryRoute,
 			uptimeRoute,
+			importsRoute,
+			importRoute,
 			checkinsRoute,
 			checkRoute,
 		]),

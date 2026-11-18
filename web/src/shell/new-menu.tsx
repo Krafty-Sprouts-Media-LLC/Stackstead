@@ -2,8 +2,8 @@
 // can make, from anywhere. What fits the page comes first (inside a project:
 // Service, Database and a Compose file, in that project). An item the person
 // may not use stays, greyed, with who can; one that needs a server first says
-// so. Each item opens the dialog that exists, or the page that holds it. The
-// Dokploy import and taking over what runs come with Phase 6.
+// so. Each item opens the dialog that exists, or the page that holds it.
+// Owners also see Import from Dokploy (Phase 6).
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { PlusIcon } from 'lucide-react'
@@ -29,7 +29,7 @@ import { useWorkspace } from '@/workspace'
 import { thingAt } from './things'
 
 /** Something the New menu can make. */
-export type NewKind = 'service' | 'database' | 'compose' | 'project' | 'server' | 'person'
+export type NewKind = 'service' | 'database' | 'compose' | 'project' | 'server' | 'person' | 'dokploy'
 
 /** One item of the menu: what it makes, a line on it, and why it is greyed (if it is). */
 export interface NewItem {
@@ -77,8 +77,20 @@ export function newItems(ctx: {
 			line: `Each service in it becomes one of ${ctx.inProject.name}'s.`,
 			disabled: dev,
 		})
+	const owner: NewItem[] =
+		rank >= RANK.owner
+			? [
+					{
+						id: 'dokploy',
+						label: 'Import from Dokploy',
+						icon: 'import',
+						line: 'Move a Dokploy project here, one service at a time.',
+					},
+				]
+			: []
 	return [
 		...run,
+		...owner,
 		{
 			id: 'project',
 			label: 'Project',
@@ -124,6 +136,7 @@ export function NewMenu({ folded }: { folded: boolean }) {
 	const choose = (kind: NewKind) => {
 		if (kind === 'server') return navigate({ href: `/w/${id}/servers?add=1` })
 		if (kind === 'person') return navigate({ href: `/w/${id}/settings/members` })
+		if (kind === 'dokploy') return navigate({ href: `/w/${id}/imports` })
 		if ((kind === 'service' || kind === 'database') && !env) return navigate({ href: `/w/${id}/projects` })
 		setOpen(kind)
 	}
