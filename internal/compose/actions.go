@@ -42,8 +42,8 @@ func (in input) plan(ctx context.Context) (ImportPlan, error) {
 	return p, nil
 }
 
-// createApp adds an imported app (staged) with its variables.
-func createApp(ctx context.Context, tx pgx.Tx, box *secrets.Box, wsID, envID uuid.UUID, ps PlannedService) (uuid.UUID, error) {
+// CreateApp adds an imported app (staged) with its variables.
+func CreateApp(ctx context.Context, tx pgx.Tx, box *secrets.Box, wsID, envID uuid.UUID, ps PlannedService) (uuid.UUID, error) {
 	name, err := services.CheckName(ps.Name)
 	if err != nil {
 		return uuid.Nil, err
@@ -99,7 +99,7 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 					id, err = databases.Create(ctx, tx, box, c.WorkspaceID, env, ps.Name, ds)
 					created = append(created, ps.Name+" (managed "+ds.Engine+")")
 				} else {
-					id, err = createApp(ctx, tx, box, c.WorkspaceID, env.ID, ps)
+					id, err = CreateApp(ctx, tx, box, c.WorkspaceID, env.ID, ps)
 					created = append(created, ps.Name)
 				}
 				if err != nil {
@@ -154,7 +154,7 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 			for _, ps := range p.Services {
 				s, ok := byName[ps.Name]
 				if !ok {
-					if _, err := createApp(ctx, tx, box, c.WorkspaceID, env.ID, ps); err != nil {
+					if _, err := CreateApp(ctx, tx, box, c.WorkspaceID, env.ID, ps); err != nil {
 						return actions.Result{}, err
 					}
 					added++

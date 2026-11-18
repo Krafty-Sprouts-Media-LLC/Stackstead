@@ -34,20 +34,36 @@ func fakeDokploy(t *testing.T) *httptest.Server {
 	t.Helper()
 	answers := map[string]string{
 		"settings.getDokployVersion": `"v0.25.6"`,
-		"project.all": `[{"projectId":"p1","name":"Shop","environments":[{"environmentId":"e1","name":"production",
+		"project.all": `[{"projectId":"p1","name":"Shop","env":"STRIPE=sk_live_1\nSHARED=s","environments":[{"environmentId":"e1","name":"production",
 			"applications":[{"applicationId":"a1","name":"web","appName":"web-x1","serverId":null},
 			                {"applicationId":"a2","name":"api","appName":"api-x1","serverId":"s2"}],
 			"postgres":[{"postgresId":"pg1","name":"db","appName":"db-z9","serverId":null}]}]},
 			{"projectId":"p2","name":"Blog","environments":[]}]`,
 		"server.all":      `[{"serverId":"s2","name":"edge","ipAddress":"203.0.113.7","port":2222,"username":"root"}]`,
 		"server.publicIp": `"203.0.113.5"`,
+		"application.one/a1": `{"applicationId":"a1","name":"web","appName":"web-x1","environmentId":"e1","sourceType":"github","buildType":"dockerfile",
+			"owner":"org","repository":"web","branch":"main","replicas":1,"serverId":null,
+			"env":"KEY=${{project.STRIPE}}\nDATABASE_URL=postgresql://shop:pw@db-z9:5432/shop",
+			"domains":[{"host":"shop.example","path":"/","port":3000,"https":true,"certificateType":"letsencrypt"}],
+			"mounts":[{"type":"volume","volumeName":"web-uploads","mountPath":"/u"}]}`,
+		"application.one/a2": `{"applicationId":"a2","name":"api","appName":"api-x1","environmentId":"e1","sourceType":"github","buildType":"nixpacks",
+			"owner":"org","repository":"api","branch":"main","replicas":1,"serverId":"s2","env":"","domains":[],"mounts":[]}`,
+		"postgres.one/pg1": `{"postgresId":"pg1","name":"db","appName":"db-z9","databaseName":"shop","databaseUser":"shop",
+			"databasePassword":"pw","dockerImage":"postgres:16","environmentId":"e1","serverId":null,"mounts":[]}`,
+		"schedule.list": `[]`,
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("x-api-key") != apiKey {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		a, ok := answers[strings.TrimPrefix(r.URL.Path, "/api/")]
+		route := strings.TrimPrefix(r.URL.Path, "/api/")
+		a, ok := answers[route]
+		for _, k := range []string{"applicationId", "postgresId", "composeId"} {
+			if id := r.URL.Query().Get(k); id != "" {
+				a, ok = answers[route+"/"+id]
+			}
+		}
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)
 			return

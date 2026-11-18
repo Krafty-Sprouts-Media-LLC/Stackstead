@@ -1,0 +1,195 @@
+// Tests for planning, building and copying a move: the Stackstead project
+// and environments with their branch, databases keeping Dokploy's
+// credentials and name, variables resolved into each service, the copy
+// order, which services start before the switch, and a check that informs
+// without blocking.
+package importer_test
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"sync"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/importer"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// built connects, chooses, plans and builds the fake Dokploy's Shop.
+func (w *world) built(t *testing.T) (string, uuid.UUID) {
+	t.Helper()
+	id := w.connect(t)
+	w.choose(t, id)
+	w.must(t, "import.plan", map[string]any{"id": id})
+	out := w.must(t, "import.build", map[string]any{"id": id})
+	return id, uuid.MustParse(out["projectId"].(string))
+}
+
+// service finds a service of the project by name.
+func (w *world) service(t *testing.T, project uuid.UUID, name string) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	if err := w.pool.QueryRow(context.Background(), `select s.id from services s join environments e on e.id = s.environment_id
+		where e.project_id = $1 and s.name = $2`, project, name).Scan(&id); err != nil {
+		t.Fatalf("no service %s: %v", name, err)
+	}
+	return id
+}
+
+func (w *world) vars(t *testing.T, svc uuid.UUID) variables.Resolved {
+	t.Helper()
+	res, err := variables.Resolve(context.Background(), w.pool, w.box, w.ws, svc, nil, variables.Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+func TestBuildMakesProjectEnvironmentsAndBranches(t *testing.T) {
+	w := newWorld(t)
+	_, project := w.built(t)
+	var name, env, branch string
+	var server uuid.UUID
+	if err := w.pool.QueryRow(context.Background(), `select p.name, e.name, e.git_branch, e.server_id from projects p join environments e on e.project_id = p.id
+		where p.id = $1`, project).Scan(&name, &env, &branch, &server); err != nil {
+		t.Fatal(err)
+	}
+	if name != "shop" || env != "production" || branch != "main" || server != w.server {
+		t.Fatalf("project %s, environment %s on %s, branch %s", name, env, server, branch)
+	}
+}
+
+func TestBuildKeepsDatabaseCredentialsAndAlias(t *testing.T) {
+	w := newWorld(t)
+	_, project := w.built(t)
+	db := w.service(t, project, "db")
+	res := w.vars(t, db)
+	if res.Env["POSTGRES_USER"] != "shop" || res.Env["POSTGRES_DB"] != "shop" || len(res.Files) != 1 || string(res.Files[0].Content) != "pw" {
+		t.Fatalf("database variables = %v", res.Env)
+	}
+	var raw []byte
+	_ = w.pool.QueryRow(context.Background(), `select settings->'aliases' from services where id = $1`, db).Scan(&raw)
+	var aliases []string
+	_ = json.Unmarshal(raw, &aliases)
+	if !slices.Equal(aliases, []string{"db-z9"}) {
+		t.Fatalf("aliases = %s", raw)
+	}
+	if got := w.vars(t, w.service(t, project, "web")).Env["DATABASE_URL"]; got != "postgresql://shop:pw@db-z9:5432/shop" {
+		t.Fatalf("web's DATABASE_URL = %q", got)
+	}
+}
+
+func TestBuildResolvesVariablesWithoutSharedOnes(t *testing.T) {
+	w := newWorld(t)
+	_, project := w.built(t)
+	if got := w.vars(t, w.service(t, project, "web")).Env["KEY"]; got != "sk_live_1" {
+		t.Fatalf("KEY = %q", got)
+	}
+	var n int
+	_ = w.pool.QueryRow(context.Background(), `select count(*) from variables where workspace_id = $1 and name = 'SHARED'`, w.ws).Scan(&n)
+	if n != 0 {
+		t.Fatal("a project variable no service refers to was copied")
+	}
+}
+
+// fakeJobs answers the helper's import jobs and records them.
+type fakeJobs struct {
+	mu   sync.Mutex
+	jobs []proto.Job
+}
+
+func (f *fakeJobs) RunJob(_ context.Context, _ uuid.UUID, j proto.Job, _ func(proto.JobLog)) (proto.JobResult, error) {
+	f.mu.Lock()
+	f.jobs = append(f.jobs, j)
+	f.mu.Unlock()
+	res := proto.JobResult{ID: j.ID, OK: true, Import: &proto.ImportResult{}}
+	for _, it := range j.Import.Items {
+		switch j.Kind {
+		case proto.JobImportSurvey:
+			res.Import.Survey = append(res.Import.Survey, proto.SurveyItem{ID: it.ID, Container: it.Name + ".1.abc"})
+		case proto.JobImportCopy:
+			res.Import.Copied = append(res.Import.Copied, proto.CopyStat{ID: it.ID, Bytes: 100})
+		case proto.JobImportCheck:
+			res.Import.Counts = append(res.Import.Counts, proto.ImportCount{Item: it.ID, What: "files", There: 10, Here: 9})
+		}
+	}
+	return res, nil
+}
+
+func (f *fakeJobs) copies() []string {
+	var out []string
+	for _, j := range f.jobs {
+		if j.Kind == proto.JobImportCopy {
+			for _, it := range j.Import.Items {
+				out = append(out, it.Kind)
+			}
+		}
+	}
+	return out
+}
+
+type fakeDeployer struct{ calls [][]uuid.UUID }
+
+func (f *fakeDeployer) Deploy(_ context.Context, req deploys.Request) (uuid.UUID, error) {
+	f.calls = append(f.calls, req.ServiceIDs)
+	return uuid.New(), nil
+}
+
+func (w *world) copied(t *testing.T) (string, uuid.UUID, *fakeJobs, *fakeDeployer, error) {
+	t.Helper()
+	id, project := w.built(t)
+	if _, err := w.pool.Exec(context.Background(), `update import_hosts set fingerprint = 'SHA256:x', confirmed_at = now() where move_id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	jobs, dep := &fakeJobs{}, &fakeDeployer{}
+	r := &importer.Runner{Pool: w.pool, Jobs: jobs, Engine: dep, Box: w.box, Wait: func(context.Context, uuid.UUID) error { return nil }}
+	err := r.Copy(context.Background(), w.ws, uuid.MustParse(id), nil)
+	return id, project, jobs, dep, err
+}
+
+func TestCopyOrderDatabasesFilesImages(t *testing.T) {
+	w := newWorld(t)
+	_, _, jobs, _, err := w.copied(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := jobs.copies(); !slices.Equal(got, []string{"postgres", "volume", "image"}) {
+		t.Fatalf("copy order = %v", got)
+	}
+	for _, j := range jobs.jobs {
+		if j.Kind == proto.JobImportCopy && j.Import.Items[0].Kind == "postgres" && j.Import.Items[0].Container != "db-z9.1.abc" {
+			t.Fatalf("postgres copy = %+v", j.Import.Items[0])
+		}
+	}
+}
+
+func TestOnlyWebServicesDeployBeforeSwitch(t *testing.T) {
+	w := newWorld(t)
+	_, project, _, dep, err := w.copied(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, web := w.service(t, project, "db"), w.service(t, project, "web")
+	if len(dep.calls) != 2 || !slices.Equal(dep.calls[0], []uuid.UUID{db}) || !slices.Equal(dep.calls[1], []uuid.UUID{web}) {
+		t.Fatalf("deploys = %v, want the database then web only", dep.calls)
+	}
+}
+
+func TestInformationCheckDoesNotBlock(t *testing.T) {
+	w := newWorld(t)
+	id, _, _, _, err := w.copied(t)
+	if err != nil {
+		t.Fatalf("a check that found differences stopped the copy: %v", err)
+	}
+	var checked, copied int
+	_ = w.pool.QueryRow(context.Background(), `select count(*) filter (where counts is not null and checked_at is not null), count(*) filter (where state = 'copied')
+		from import_items where move_id = $1`, id).Scan(&checked, &copied)
+	if checked < 2 || copied < 3 {
+		t.Fatalf("checked %d, copied %d", checked, copied)
+	}
+}

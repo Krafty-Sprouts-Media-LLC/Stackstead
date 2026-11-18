@@ -33,6 +33,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/importer"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/install"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/integrations"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
@@ -250,6 +251,9 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		obtain = func(ctx context.Context, host string) error { return behind.obtain(ctx, engine, host) }
 	}
 	engine.RegisterActions(reg)
+	// Moves from Dokploy: the target server's helper copies, one move at a
+	// time per workspace.
+	importer.RegisterActions(reg, importer.Deps{Box: box, Runner: &importer.Runner{Pool: pool, Jobs: engine, Engine: engine, Box: box, Logf: logf}})
 	servers.RegisterActions(reg, servers.ActionDeps{
 		Store: srvStore, CA: ca, PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL,
 		HelperPublicURL: cfg.HelperPublicURL, OnRemove: hub.Disconnect,

@@ -405,6 +405,10 @@ var postgresImage = regexp.MustCompile(`^(?:docker\.io/)?(?:library/)?postgres:(
 var pgvectorImage = regexp.MustCompile(`^pgvector/pgvector:pg(\d+)$`)
 var redisImage = regexp.MustCompile(`^(?:docker\.io/)?(?:library/)?redis:(\d+)(?:[.\-].*)?$`)
 
+// dataPath is where each engine keeps its data, in Dokploy's images.
+var dataPath = map[string]string{"postgres": "/var/lib/postgresql/data", "mysql": "/var/lib/mysql", "mariadb": "/var/lib/mysql",
+	"mongo": "/data/db", "libsql": "/var/lib/sqld", "redis": "/data"}
+
 // mapDB maps a database: Postgres and Redis become managed databases when
 // Stackstead offers their kind; everything else comes over as an app.
 func mapDB(env dokploy.Environment, db DB) Item {
@@ -414,6 +418,11 @@ func mapDB(env dokploy.Environment, db DB) Item {
 	asApp := func(note string) Item {
 		b.Kind = "app"
 		b.Image, b.Tag = splitImage(db.DockerImage)
+		if path := dataPath[db.Engine]; path != "" {
+			// Dokploy keeps a database's data in <appName>-data, which is
+			// not among its mounts.
+			b.Volumes = append(b.Volumes, VolumePlan{Name: db.AppName + "-data", MountPath: path, FromName: db.AppName + "-data"})
+		}
 		for _, m := range db.Mounts {
 			if m.Type == "volume" {
 				b.Volumes = append(b.Volumes, VolumePlan{Name: m.VolumeName, MountPath: m.MountPath, FromName: m.VolumeName})

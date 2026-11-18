@@ -93,6 +93,8 @@ type Deps struct {
 	// HTTP reaches Dokploy; nil is a client that reaches public addresses
 	// only, so an owner cannot point the control server at its own network.
 	HTTP *http.Client
+	// Runner copies moves (import.copy); nil refuses copying.
+	Runner *Runner
 }
 
 func (d Deps) client() *http.Client {

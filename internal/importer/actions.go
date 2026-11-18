@@ -354,4 +354,119 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 			}, nil
 		},
 	})
+
+	reg.Register(actions.Definition{
+		Name: "import.plan", Risk: actions.RiskLow, MinRole: tenancy.RoleOwner,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct{ ID uuid.UUID }
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			m, rep, err := d.mapMove(ctx, tx, c, in.ID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if err := storeReport(ctx, tx, m.ID, rep); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{Output: map[string]any{"items": rep.Items, "environments": rep.Environments},
+				Activity: entry(m.ID, fmt.Sprintf("Read the Dokploy project: %d items", len(rep.Items)))}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "import.build", Risk: actions.RiskMedium, MinRole: tenancy.RoleOwner,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				ID      uuid.UUID
+				Targets map[string]uuid.UUID
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			m, rep, err := d.mapMove(ctx, tx, c, in.ID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if m.ProjectID != nil {
+				return actions.Result{}, actions.Invalid("This move's project is already made.")
+			}
+			if err := storeReport(ctx, tx, m.ID, rep); err != nil {
+				return actions.Result{}, err
+			}
+			project, err := build(ctx, tx, d, c, m, rep, in.Targets)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{Output: map[string]any{"projectId": project},
+				Activity: entry(m.ID, "Made the project "+*m.ProjectName+" from Dokploy, staged and not deployed")}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "import.copy", Risk: actions.RiskMedium, MinRole: tenancy.RoleOwner,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				ID      uuid.UUID
+				ItemIDs []uuid.UUID
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			m, err := GetMove(ctx, tx, c.WorkspaceID, in.ID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if m.ProjectID == nil || (m.State != StatePlanned && m.State != StateCopying) {
+				return actions.Result{}, actions.Invalid("Make the project first, then copy.")
+			}
+			if d.Runner == nil {
+				return actions.Result{}, actions.Invalid("This control server cannot copy moves.")
+			}
+			if _, err := tx.Exec(ctx, `update import_moves set state = 'copying' where id = $1`, m.ID); err != nil {
+				return actions.Result{}, err
+			}
+			ws := c.WorkspaceID
+			return actions.Result{
+				Output:   map[string]any{"copying": true},
+				Activity: entry(m.ID, "Started copying from Dokploy"),
+				AfterCommit: func() {
+					go func() {
+						if err := d.Runner.Copy(context.Background(), ws, m.ID, in.ItemIDs); err != nil {
+							d.Runner.logf("import: copying move %s: %v", m.ID, err)
+						}
+					}()
+				},
+			}, nil
+		},
+	})
+}
+
+// mapMove reads the chosen Dokploy project and maps it.
+func (d Deps) mapMove(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID) (Move, Report, error) {
+	m, err := GetMove(ctx, tx, c.WorkspaceID, id)
+	if err != nil {
+		return m, Report{}, err
+	}
+	if m.State != StatePlanned || m.DokployProjectID == nil {
+		return m, Report{}, actions.Invalid("Choose the Dokploy project and the server first.")
+	}
+	cl, err := d.Dokploy(m)
+	if err != nil {
+		return m, Report{}, err
+	}
+	ps, err := cl.Projects(ctx)
+	if err != nil {
+		return m, Report{}, reachError(m.DokployURL, err)
+	}
+	i := slices.IndexFunc(ps, func(p dokploy.Project) bool { return p.ProjectID == *m.DokployProjectID })
+	if i < 0 {
+		return m, Report{}, actions.Invalid("That Dokploy project is not there any more.")
+	}
+	det, err := FetchDetails(ctx, cl, ps[i])
+	if err != nil {
+		return m, Report{}, reachError(m.DokployURL, err)
+	}
+	rep, err := Map(ps[i], det)
+	return m, rep, err
 }

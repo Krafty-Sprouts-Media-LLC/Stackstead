@@ -263,3 +263,11 @@ func TestMapComposeRunsDokploysBuiltImages(t *testing.T) {
 		t.Fatalf("item = %+v", it)
 	}
 }
+
+func TestMapDatabaseAsAppKeepsItsDataVolume(t *testing.T) {
+	r := mapOne(t, Details{DBs: map[string]DB{"m1": db("mysql", "m1", "wp-db", "mysql:8")}})
+	vols := item(t, r, "mysql:m1").Becomes.Volumes
+	if len(vols) != 1 || vols[0].FromName != "wp-db-z9-data" || vols[0].MountPath != "/var/lib/mysql" {
+		t.Fatalf("volumes = %+v", vols)
+	}
+}

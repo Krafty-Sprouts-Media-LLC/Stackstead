@@ -53,6 +53,8 @@ create table import_items (
     copied_at         timestamptz,
     size_bytes        bigint not null default 0,
     detail            text not null default '',
+    counts            jsonb,       -- the last check of both sides
+    checked_at        timestamptz,
     unique (move_id, key)
 );
 
