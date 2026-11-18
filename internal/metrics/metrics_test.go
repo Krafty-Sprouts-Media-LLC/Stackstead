@@ -51,6 +51,7 @@ func TestQuery_ExactPointCountAndGapsAreNil(t *testing.T) {
 	for i := 0; i < 30; i++ {
 		_ = metrics.Insert(ctx, pool, id, proto.Metrics{At: now.Add(-time.Duration(i) * time.Minute), CPUPct: 50})
 	}
+	_ = metrics.Rollup(ctx, pool, now)
 	s, err := metrics.Query(ctx, pool, id, r, now)
 	if err != nil {
 		t.Fatal(err)
@@ -104,9 +105,9 @@ func TestPrune_DeletesOnlyOlder(t *testing.T) {
 	ctx := context.Background()
 	pool, id := newServer(t)
 	now := time.Now()
-	_ = metrics.Insert(ctx, pool, id, proto.Metrics{At: now.Add(-31 * 24 * time.Hour)})
-	_ = metrics.Insert(ctx, pool, id, proto.Metrics{At: now.Add(-29 * 24 * time.Hour)})
-	n, err := metrics.Prune(ctx, pool, now.Add(-metrics.Retention))
+	_ = metrics.Insert(ctx, pool, id, proto.Metrics{At: now.Add(-3 * time.Hour)})
+	_ = metrics.Insert(ctx, pool, id, proto.Metrics{At: now.Add(-time.Hour)})
+	n, err := metrics.Prune(ctx, pool, now)
 	if err != nil || n != 1 {
 		t.Fatalf("Prune = %d, %v", n, err)
 	}

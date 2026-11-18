@@ -1,6 +1,6 @@
 // Range queries for charts: a fixed number of points per range, each point the
-// average of its time bucket. Buckets with no samples come back as nil so the
-// chart shows a gap instead of a misleading zero.
+// average of its time bucket, read from the roll-ups. Buckets with no samples
+// come back as nil so the chart shows a gap instead of a misleading zero.
 package metrics
 
 import (
@@ -13,9 +13,6 @@ import (
 
 	"github.com/google/uuid"
 )
-
-// Retention is how long samples are kept.
-const Retention = 30 * 24 * time.Hour
 
 // Range is a chart time range.
 type Range struct {
@@ -55,38 +52,15 @@ type Series struct {
 	NetTxBps      []*float64
 }
 
-// Query returns r.Points buckets ending with the bucket that contains now.
+// Query returns a server's average series for r: r.Points buckets ending with
+// the bucket that contains now, read from the roll-ups (see Points).
 func Query(ctx context.Context, q db.Querier, serverID uuid.UUID, r Range, now time.Time) (Series, error) {
-	last := now.UTC().Truncate(r.Step)
-	first := last.Add(-time.Duration(r.Points-1) * r.Step)
-	rows, err := q.Query(ctx, `
-		with b as (select generate_series($2::timestamptz, $3::timestamptz, $4::bigint * interval '1 second') as t)
-		select b.t, avg(m.cpu_pct)::float8, avg(m.mem_used_bytes)::float8, avg(m.disk_used_bytes)::float8,
-		       avg(m.load1)::float8, avg(m.net_rx_bps)::float8, avg(m.net_tx_bps)::float8
-		from b left join server_metrics m
-		  on m.server_id = $1 and m.at >= b.t and m.at < b.t + $4::bigint * interval '1 second'
-		group by b.t order by b.t`,
-		serverID, first, last, int64(r.Step/time.Second))
+	c, err := Points(ctx, q, KindServer, serverID.String(), Names[KindServer], r, now)
 	if err != nil {
 		return Series{}, err
 	}
-	defer rows.Close()
-	var s Series
-	for rows.Next() {
-		var t time.Time
-		var cpu, mem, disk, load, rx, tx *float64
-		if err := rows.Scan(&t, &cpu, &mem, &disk, &load, &rx, &tx); err != nil {
-			return Series{}, err
-		}
-		s.Times = append(s.Times, t)
-		s.CPUPct = append(s.CPUPct, cpu)
-		s.MemUsedBytes = append(s.MemUsedBytes, mem)
-		s.DiskUsedBytes = append(s.DiskUsedBytes, disk)
-		s.Load1 = append(s.Load1, load)
-		s.NetRxBps = append(s.NetRxBps, rx)
-		s.NetTxBps = append(s.NetTxBps, tx)
-	}
-	return s, rows.Err()
+	return Series{Times: c.Times, CPUPct: c.Avg["cpu"], MemUsedBytes: c.Avg["mem"], DiskUsedBytes: c.Avg["disk"],
+		Load1: c.Avg["load1"], NetRxBps: c.Avg["net_rx"], NetTxBps: c.Avg["net_tx"]}, nil
 }
 
 // Latest returns the newest sample for each server that has one.
@@ -114,10 +88,4 @@ func Latest(ctx context.Context, q db.Querier, ids []uuid.UUID) (map[uuid.UUID]p
 		out[id] = m
 	}
 	return out, rows.Err()
-}
-
-// Prune deletes samples older than olderThan and returns how many were removed.
-func Prune(ctx context.Context, q db.Querier, olderThan time.Time) (int64, error) {
-	tag, err := q.Exec(ctx, `delete from server_metrics where at < $1`, olderThan)
-	return tag.RowsAffected(), err
 }

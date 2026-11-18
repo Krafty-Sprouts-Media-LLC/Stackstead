@@ -53,6 +53,21 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	return migrateSQL(ctx, sqlDB)
 }
 
+// MigrateTo applies pending migrations up to and including version. Tests use
+// it to seed data the way an older installation held it, then migrate on.
+func MigrateTo(ctx context.Context, pool *pgxpool.Pool, version int64) error {
+	sqlDB := stdlib.OpenDBFromPool(pool)
+	defer func() { _ = sqlDB.Close() }()
+	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, mustSub(migrations, "migrations"))
+	if err != nil {
+		return fmt.Errorf("load migrations: %w", err)
+	}
+	if _, err := provider.UpTo(ctx, version); err != nil {
+		return fmt.Errorf("apply migrations: %w", err)
+	}
+	return nil
+}
+
 func migrateSQL(ctx context.Context, sqlDB *sql.DB) error {
 	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, mustSub(migrations, "migrations"))
 	if err != nil {

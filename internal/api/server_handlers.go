@@ -140,17 +140,23 @@ func (s *server) serverMetrics(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, invalid("Choose a time range: 1h, 6h, 24h, 7d or 30d."), s.Logf)
 		return
 	}
-	series, err := metrics.Query(r.Context(), s.Pool, x.ID, rng, s.Now())
+	c, err := metrics.Points(r.Context(), s.Pool, metrics.KindServer, x.ID.String(), metrics.Names[metrics.KindServer], rng, s.Now())
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
 	}
-	writeJSON(w, 200, map[string]any{
-		"range": rng.Name, "stepSeconds": int(rng.Step.Seconds()), "times": series.Times,
-		"cpuPct": series.CPUPct, "memUsedBytes": series.MemUsedBytes, "diskUsedBytes": series.DiskUsedBytes,
-		"load1": series.Load1, "netRxBps": series.NetRxBps, "netTxBps": series.NetTxBps,
+	keys := map[string]string{"cpu": "cpuPct", "mem": "memUsedBytes", "disk": "diskUsedBytes", "load1": "load1", "net_rx": "netRxBps", "net_tx": "netTxBps"}
+	out := map[string]any{
+		"range": rng.Name, "stepSeconds": int(rng.Step.Seconds()), "times": c.Times,
 		"memTotalBytes": x.MemTotalBytes, "diskTotalBytes": x.DiskTotalBytes,
-	})
+	}
+	peak := map[string]any{}
+	for name, key := range keys {
+		out[key] = c.Avg[name]
+		peak[key] = c.Peak[name]
+	}
+	out["peak"] = peak
+	writeJSON(w, 200, out)
 }
 
 // execWithServer runs a server action whose input carries the {id} from the path.

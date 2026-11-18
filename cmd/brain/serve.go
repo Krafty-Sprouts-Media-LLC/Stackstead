@@ -54,8 +54,11 @@ import (
 // shutdownTimeout bounds how long open requests get to finish on shutdown.
 const shutdownTimeout = 10 * time.Second
 
-// pruneEvery is how often old metric samples are deleted.
+// pruneEvery is how often old metric samples and roll-ups are deleted.
 const pruneEvery = time.Hour
+
+// rollupEvery is how often finished minutes are rolled up for the charts.
+const rollupEvery = time.Minute
 
 type serveOptions struct {
 	Logf func(string, ...any)
@@ -399,13 +402,23 @@ func helperHosts(helperPublicURL string) []string {
 	return []string{u.Hostname()}
 }
 
-// prune deletes metric samples older than the retention period, at start and hourly.
+// prune rolls finished minutes and hours up for the charts every minute, and
+// deletes samples and roll-ups past their retention at start and hourly.
 func prune(ctx context.Context, pool *pgxpool.Pool, logf func(string, ...any)) {
-	t := time.NewTicker(pruneEvery)
+	t := time.NewTicker(rollupEvery)
 	defer t.Stop()
+	var pruned time.Time
 	for {
-		if _, err := metrics.Prune(ctx, pool, time.Now().Add(-metrics.Retention)); err != nil && ctx.Err() == nil {
-			logf("Could not delete old metric samples: %v", err)
+		now := time.Now()
+		if err := metrics.Rollup(ctx, pool, now); err != nil && ctx.Err() == nil {
+			logf("Could not roll up metric samples: %v", err)
+		}
+		if now.Sub(pruned) >= pruneEvery {
+			if _, err := metrics.Prune(ctx, pool, now); err != nil && ctx.Err() == nil {
+				logf("Could not delete old metric samples: %v", err)
+			} else {
+				pruned = now
+			}
 		}
 		select {
 		case <-ctx.Done():

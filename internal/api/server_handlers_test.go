@@ -168,6 +168,10 @@ func TestServerAPI_MetricsRange(t *testing.T) {
 	if code != 200 || len(out["times"].([]any)) != 60 || len(out["cpuPct"].([]any)) != 60 {
 		t.Fatalf("metrics = %d %v", code, out)
 	}
+	peak, _ := out["peak"].(map[string]any)
+	if cpu, _ := peak["cpuPct"].([]any); len(cpu) != 60 || cpu[59] == nil || cpu[59].(float64) != 12 {
+		t.Fatalf("peak = %v, want 60 points ending at 12", peak["cpuPct"])
+	}
 	if code, out := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/servers/"+id.String()+"/metrics?range=2y", nil); code != 422 {
 		t.Fatalf("bad range = %d %v", code, out)
 	}
