@@ -130,6 +130,10 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 			return r.exportImage(cctx, j)
 		}
 		return r.importImage(cctx, j)
+	case proto.JobImportHostKey, proto.JobImportSurvey, proto.JobImportForget:
+		cctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		return r.importJob(cctx, j)
 	default:
 		return fail("This helper does not know the step %q. Update the helper.", j.Kind)
 	}

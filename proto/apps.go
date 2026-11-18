@@ -309,6 +309,8 @@ type Job struct {
 	Backup *BackupJob `json:"backup,omitempty"`
 	// Logs is what a log search or around job looks for.
 	Logs *LogQuery `json:"logs,omitempty"`
+	// Import is what a job of a move from Dokploy needs (proto/import.go).
+	Import *ImportJob `json:"import,omitempty"`
 }
 
 // JobResult is a step's outcome. Helper -> brain.
@@ -335,6 +337,8 @@ type JobResult struct {
 	Backup *BackupResult `json:"backup,omitempty"`
 	// Logs is what a log search or around job found.
 	Logs *LogPage `json:"logs,omitempty"`
+	// Import is what a job of a move from Dokploy reports.
+	Import *ImportResult `json:"import,omitempty"`
 }
 
 // JobRun is one finished run of a scheduled job. Helper -> brain.
