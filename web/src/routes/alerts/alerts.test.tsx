@@ -149,6 +149,24 @@ describe('The bell', () => {
 	})
 })
 
+describe('The bell, updates', () => {
+	it('an instance admin is told once in the bell that an update is waiting', async () => {
+		api('owner', {
+			'GET /api/v1/admin/updates': {
+				body: {
+					running: 'v0.3.0-rc.1',
+					offer: { version: 'v0.3.0-rc.2', date: '2026-11-22', changelog: '' },
+					progress: { step: '' },
+				},
+			},
+		})
+		renderAt('/w/w1/alerts')
+		fireEvent.click(await screen.findByRole('button', { name: '2 open alerts' }))
+		const link = await screen.findByRole('link', { name: /Stackstead v0\.3\.0-rc\.2 is available/ })
+		expect(link).toHaveAttribute('href', '/w/w1/settings/control')
+	})
+})
+
 describe('Home', () => {
 	it('home lists open alerts first', async () => {
 		api('owner', {

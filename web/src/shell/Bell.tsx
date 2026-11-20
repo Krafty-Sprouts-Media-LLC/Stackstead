@@ -1,10 +1,14 @@
 // The bell (redesign/v3/bell.html): at the top of every workspace page, the
 // number of open alerts (red while one is an outage); it opens the newest
 // five, worst first, and a link to all alerts. It asks again every 30 seconds.
+// For instance admins it also says when a newer Stackstead is waiting (an
+// update is news, not a problem, so it is not counted).
 import { useQuery } from '@tanstack/react-query'
 import { BellIcon } from 'lucide-react'
 import { useState } from 'react'
 import { alertCountQuery, alertsQuery, pausedSentence, SEVERITY } from '@/api/alerts'
+import { updatesQuery } from '@/api/updates'
+import { useMe } from '@/auth/session'
 import { Dot } from '@/components/kit'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
@@ -15,6 +19,9 @@ export function Bell({ ws }: { ws: string }) {
 	const [open, setOpen] = useState(false)
 	const count = useQuery(alertCountQuery(ws))
 	const list = useQuery({ ...alertsQuery(ws), enabled: open })
+	const admin = !!useMe().data?.user.instanceAdmin
+	const updates = useQuery({ ...updatesQuery, enabled: open && admin })
+	const waiting = updates.data?.offer?.version
 	const n = count.data?.open ?? 0
 	const outage = (count.data?.outage ?? 0) > 0
 	const rank = { outage: 0, action: 1, advisory: 2 }
@@ -74,6 +81,13 @@ export function Bell({ ws }: { ws: string }) {
 							</li>
 						))}
 					</ul>
+				)}
+				{waiting && (
+					<div className="border-t px-4 py-2.5 text-[13px]">
+						<HrefLink href={`/w/${ws}/settings/control`} className="text-ink hover:underline">
+							Stackstead {waiting} is available
+						</HrefLink>
+					</div>
 				)}
 				<div className="border-t px-4 py-2.5 text-[13px] font-medium">
 					<HrefLink href={`/w/${ws}/alerts${n === 0 ? '/history' : ''}`} className="text-ink hover:underline">

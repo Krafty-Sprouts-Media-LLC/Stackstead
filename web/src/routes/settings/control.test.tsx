@@ -11,6 +11,8 @@ function api(control: object | (() => Reply), extra: Record<string, Reply | ((b:
 		'GET /api/v1/setup/status': { body: { needed: false } },
 		'GET /api/v1/me': { body: { ...ME, user: { ...ME.user, instanceAdmin: true } } },
 		'GET /api/v1/admin/control': typeof control === 'function' ? (control as () => Reply) : { body: control },
+		// The Updates panel on the same page (updates.test.tsx covers it).
+		'GET /api/v1/admin/updates': { body: { running: 'v0.3.0', channel: 'final', sourceSet: false, days: [], progress: { step: '' } } },
 		...extra,
 	})
 }

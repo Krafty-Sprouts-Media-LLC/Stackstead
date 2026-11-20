@@ -1,0 +1,190 @@
+// Settings, Control server, Updates (redesign/v3/control-updates.html): up to
+// date, a version waiting with its changelog, asking before updating without
+// a backup, a version that needs another first, an undone update, a check
+// that could not be trusted, the automatic window and the bucket key.
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it } from 'vitest'
+import { ME, mockApi, type Reply, renderAt } from '@/test/app'
+
+afterEach(() => localStorage.clear())
+
+const CONTROL = {
+	primary: 'stackstead.example.com',
+	hosts: ['stackstead.example.com'],
+	publicUrl: 'https://stackstead.example.com',
+	tls: 'auto',
+}
+
+const BASE = {
+	running: 'v0.3.0-rc.1',
+	channel: 'rc',
+	checkedAt: '2026-11-22T10:00:00Z',
+	checkError: '',
+	offer: null as null | object,
+	newest: '',
+	needsFirst: '',
+	undone: '',
+	auto: false,
+	hour: 3,
+	days: [1, 2, 3, 4],
+	sourceSet: true,
+	endpoint: 'https://r2.example',
+	bucket: 'stackstead-releases',
+	keyId: 'id1',
+	backupSet: true,
+	autoWaiting: '',
+	progress: { version: '', step: '', error: '' },
+}
+
+const OFFER = {
+	version: 'v0.3.0-rc.2',
+	channel: 'rc',
+	date: '2026-11-22',
+	changelog: '### Fixed\n- A backup that was late is told once.',
+	files: [],
+}
+
+function api(state: object | (() => Reply), extra: Record<string, Reply | ((b: unknown) => Reply)> = {}) {
+	return mockApi({
+		'GET /api/v1/setup/status': { body: { needed: false } },
+		'GET /api/v1/me': { body: { ...ME, user: { ...ME.user, instanceAdmin: true } } },
+		'GET /api/v1/admin/control': { body: CONTROL },
+		'GET /api/v1/admin/updates': typeof state === 'function' ? (state as () => Reply) : { body: state },
+		...extra,
+	})
+}
+
+// The panel once its state has loaded (it says what is running).
+const panel = async () => {
+	await screen.findByText(/^Running v/)
+	return screen.getByRole('region', { name: 'Updates' }) as HTMLElement
+}
+
+describe('control server updates', () => {
+	it('up to date with check now', async () => {
+		const calls = api(BASE, { 'POST /api/v1/admin/updates/check': { body: BASE } })
+		renderAt('/w/w1/settings/control')
+		const p = await panel()
+		expect(within(p).getByText(/Up to date/)).toBeInTheDocument()
+		expect(within(p).getByText(/v0\.3\.0-rc\.1 is the newest on your channel/)).toBeInTheDocument()
+		await userEvent.click(within(p).getByRole('button', { name: 'Check now' }))
+		await waitFor(() =>
+			expect(calls.some((c) => c.method === 'POST' && c.path === '/api/v1/admin/updates/check')).toBe(true),
+		)
+	})
+
+	it('a waiting version shows its changelog and Update', async () => {
+		const calls = api(
+			{ ...BASE, offer: OFFER, newest: 'v0.3.0-rc.2' },
+			{ 'POST /api/v1/admin/updates/apply': { status: 202, body: { started: true } } },
+		)
+		renderAt('/w/w1/settings/control')
+		const p = await panel()
+		expect(within(p).getByText('A backup that was late is told once.')).toBeInTheDocument()
+		await userEvent.click(within(p).getByRole('button', { name: 'Update to v0.3.0-rc.2' }))
+		await waitFor(() =>
+			expect(
+				calls.find((c) => c.method === 'POST' && c.path === '/api/v1/admin/updates/apply')?.body,
+			).toEqual({
+				version: 'v0.3.0-rc.2',
+				confirmNoBackup: false,
+			}),
+		)
+	})
+
+	it('no backup asks before updating', async () => {
+		const calls = api(
+			{ ...BASE, offer: OFFER, backupSet: false },
+			{ 'POST /api/v1/admin/updates/apply': { status: 202, body: {} } },
+		)
+		renderAt('/w/w1/settings/control')
+		await userEvent.click(within(await panel()).getByRole('button', { name: 'Update to v0.3.0-rc.2' }))
+		const ask = await screen.findByRole('alertdialog')
+		expect(within(ask).getByText(/There is no backup of Stackstead to go back to/)).toBeInTheDocument()
+		await userEvent.click(within(ask).getByRole('button', { name: 'Update anyway' }))
+		await waitFor(() =>
+			expect(
+				calls.find((c) => c.method === 'POST' && c.path === '/api/v1/admin/updates/apply')?.body,
+			).toEqual({
+				version: 'v0.3.0-rc.2',
+				confirmNoBackup: true,
+			}),
+		)
+	})
+
+	it('needs another version first says which', async () => {
+		api({ ...BASE, offer: { ...OFFER, version: 'v0.4.0' }, newest: 'v0.5.0', needsFirst: 'v0.4.0' })
+		renderAt('/w/w1/settings/control')
+		const p = await panel()
+		expect(
+			within(p).getByText(
+				'v0.5.0 needs v0.4.0 first. This update goes to v0.4.0; v0.5.0 is offered after it.',
+			),
+		).toBeInTheDocument()
+		expect(within(p).getByRole('button', { name: 'Update to v0.4.0' })).toBeInTheDocument()
+	})
+
+	it('the last update undone says so and Update again', async () => {
+		api({ ...BASE, offer: OFFER, undone: 'v0.3.0-rc.2' })
+		renderAt('/w/w1/settings/control')
+		const p = await panel()
+		expect(
+			within(p).getByText(/v0\.3\.0-rc\.2 did not start, so v0\.3\.0-rc\.1 came back by itself/),
+		).toBeInTheDocument()
+		expect(within(p).getByRole('button', { name: 'Update again' })).toBeInTheDocument()
+	})
+
+	it('untrusted check says so', async () => {
+		api({ ...BASE, checkError: 'The last check could not be trusted.' })
+		renderAt('/w/w1/settings/control')
+		expect(within(await panel()).getByText(/The last check could not be trusted\./)).toBeInTheDocument()
+	})
+
+	it('automatic window saves', async () => {
+		const calls = api(BASE, { 'PUT /api/v1/admin/updates/settings': { body: { ok: true } } })
+		renderAt('/w/w1/settings/control')
+		const p = await panel()
+		await userEvent.click(within(p).getByRole('checkbox', { name: 'Update automatically' }))
+		await userEvent.click(within(p).getByRole('checkbox', { name: 'Fri' }))
+		await userEvent.click(within(p).getByRole('button', { name: 'Save' }))
+		await waitFor(() =>
+			expect(
+				calls.find((c) => c.method === 'PUT' && c.path === '/api/v1/admin/updates/settings')?.body,
+			).toEqual({
+				channel: 'rc',
+				auto: true,
+				hour: 3,
+				days: [1, 2, 3, 4, 5],
+			}),
+		)
+	})
+
+	it('release key is written once and never shown', async () => {
+		const calls = api(
+			{ ...BASE, sourceSet: false, endpoint: '', bucket: '', keyId: '' },
+			{
+				'PUT /api/v1/admin/updates/source': { body: { ok: true } },
+			},
+		)
+		renderAt('/w/w1/settings/control')
+		const p = await panel()
+		expect(within(p).getByText(/Where updates come from: not set yet/)).toBeInTheDocument()
+		await userEvent.type(within(p).getByLabelText('Address'), 'https://r2.example')
+		await userEvent.type(within(p).getByLabelText('Bucket'), 'stackstead-releases')
+		await userEvent.type(within(p).getByLabelText('Key ID'), 'id1')
+		await userEvent.type(within(p).getByLabelText('Read-only key'), 'the-secret')
+		await userEvent.click(within(p).getByRole('button', { name: 'Save where updates come from' }))
+		await waitFor(() =>
+			expect(
+				calls.find((c) => c.method === 'PUT' && c.path === '/api/v1/admin/updates/source')?.body,
+			).toEqual({
+				endpoint: 'https://r2.example',
+				bucket: 'stackstead-releases',
+				keyId: 'id1',
+				secret: 'the-secret',
+			}),
+		)
+		expect(within(p).queryByDisplayValue('the-secret')).not.toBeInTheDocument()
+	})
+})

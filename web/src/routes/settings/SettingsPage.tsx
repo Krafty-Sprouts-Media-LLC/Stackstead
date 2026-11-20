@@ -7,6 +7,7 @@ import { useMe } from '@/auth/session'
 import { PageTitle } from '@/components/kit'
 import { useCurrentWorkspace } from '@/workspace'
 import { ControlSettings } from './ControlSettings'
+import { ControlUpdates } from './ControlUpdates'
 import { GitHubSettings } from './GitHub'
 import { IntegrationsSettings } from './IntegrationsSettings'
 import { McpConnections } from './McpConnections'
@@ -117,7 +118,12 @@ export function SettingsPage({ section = 'members' }: { section?: SettingsSectio
 				{section === 'notifications' && <NotificationsSettings ws={w.id} />}
 				{section === 'git' && <GitHubSettings />}
 				{section === 'connections' && <IntegrationsSettings />}
-				{section === 'control' && <ControlSettings />}
+				{section === 'control' && (
+					<>
+						<ControlSettings />
+						<ControlUpdates />
+					</>
+				)}
 				{section === 'installation' && (
 					<>
 						<PeopleSettings />

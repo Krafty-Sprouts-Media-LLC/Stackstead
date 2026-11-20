@@ -1,0 +1,43 @@
+// The control server updating itself (design 2026-11-20): what is running,
+// what is on offer, and the settings. Shapes follow internal/update (State,
+// Manifest, Progress) and internal/api/update_handlers.go. The bucket's
+// read-only key is never sent back.
+import { queryOptions } from '@tanstack/react-query'
+import { api } from '@/api/client'
+
+/** A release on offer, from its signed manifest. */
+export type Offer = { version: string; channel: string; date: string; changelog: string }
+
+/** Where a started update is. */
+export type UpdateProgress = {
+	version: string
+	step: '' | 'downloading' | 'backing up' | 'updating' | string
+	error: string
+}
+
+/** GET /api/v1/admin/updates. */
+export type UpdatesState = {
+	running: string
+	channel: 'rc' | 'final' | string
+	checkedAt: string | null
+	checkError: string
+	offer: Offer | null
+	newest: string
+	needsFirst: string
+	undone: string
+	auto: boolean
+	hour: number
+	days: number[]
+	sourceSet: boolean
+	endpoint: string
+	bucket: string
+	keyId: string
+	backupSet: boolean
+	autoWaiting: string
+	progress?: UpdateProgress
+}
+
+export const updatesQuery = queryOptions({
+	queryKey: ['admin', 'updates'],
+	queryFn: () => api<UpdatesState>('/api/v1/admin/updates'),
+})
