@@ -7,6 +7,20 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Added (Phase 7, second part: the assistant)
+- **The assistant in the dashboard:** ask why something happened from any page (the **Assistant** button in the top bar, or Ctrl J). It looks with your access and answers in plain words, with a line for everything it looked at; it changes nothing. **Stop** ends an answer and keeps what came; conversations are kept for 90 days and only their person sees them.
+- **Shortcuts:** **Explain** on service and server charts and on a log line, **Investigate with AI** on an alert, **Debug with AI** on a failed deploy. They send what the page is about (IDs and a time range), never what is on screen.
+- **Your own key, your own cap:** Settings, AI assistant takes an Anthropic or OpenRouter key (sealed on the control server, never shown again), the model (Claude Sonnet 5.5 by default, Haiku 5.5 or Opus 5.5) and a monthly cap ($20 to start). At the cap it pauses and owners and admins are told once, by an alert.
+- Every look is in the AI clients call log as **Stackstead assistant**. Instance admins can turn the assistant off for the whole installation under Settings, This installation.
+- Guide: [The assistant](docs/site/src/content/docs/the-assistant.md).
+
+### Fixed
+- Connecting GitHub no longer fails with "Invalid GitHub App configuration" ([#359](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/359)).
+- Long dialogs such as Add storage scroll instead of running off short screens ([#360](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/360)).
+
+### What to do (the assistant)
+- Nothing, unless you want it: every workspace starts with the assistant off. To use it, an owner or admin sets it up under Settings, AI assistant with a key and a cap.
+
 ## [0.3.0-rc.2] - 2026-11-20
 
 The first release to install: Phases 3 to 7 (0.3.0-rc.1's build stopped at a test and was never published) and the control server updating itself. Try it on a test server before production.
