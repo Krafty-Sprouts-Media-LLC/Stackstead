@@ -87,10 +87,12 @@ func envOr(key, def string) string {
 
 // custom targets do more than run steps in order.
 var custom = map[string]func() error{
-	"dev":       dev,
-	"dev-agent": devAgent,
-	"release":   release,
-	"deploy":    deploy,
+	"dev":         dev,
+	"dev-agent":   devAgent,
+	"release":     release,
+	"deploy":      deploy,
+	"publish":     publish,
+	"signing-key": signingKey,
 }
 
 func command(s step) *exec.Cmd {
