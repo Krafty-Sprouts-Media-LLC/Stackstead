@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assistant dock · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page: the dock beside the page, and the state cards. */
+.with-dock { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 18px; align-items: start; }
+.dock { position: sticky; top: 16px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); display: flex; flex-direction: column; max-height: calc(100vh - 32px); }
+.dock-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.dock-head b { font-size: 14px; }
+.dock-head .sp { flex: 1; }
+.subject { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); }
+.dock-body { padding: 12px 14px; display: grid; gap: 12px; overflow: auto; font-size: 13.5px; }
+.me { justify-self: end; max-width: 85%; padding: 8px 12px; border-radius: var(--r-lg); background: var(--accent-soft); }
+.ans p + p { margin-top: 6px; }
+.rcpt { border: 1px solid var(--line); border-radius: var(--r); padding: 8px 10px; font-size: 12.5px; }
+.rcpt summary { cursor: pointer; font-weight: 600; }
+.rcpt ul { margin: 6px 0 0; padding-left: 18px; color: var(--ink-2); }
+.rcpt li { font-family: var(--mono); font-size: 11.5px; }
+.dock-foot { border-top: 1px solid var(--line); padding: 10px 14px; display: grid; gap: 6px; }
+.dock-foot .row { display: flex; gap: 8px; }
+.dock-foot .input { flex: 1; }
+.fine { font-size: 11.5px; color: var(--ink-3); }
+.short { display: inline-flex; gap: 6px; align-items: center; }
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 14px; }
+.card { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: grid; gap: 6px; font-size: 13px; align-content: start; }
+.card b { font-size: 13px; }
+</style>
+</head>
+<body>
+
+<main class="page">
+	<div class="with-dock">
+		<div class="stack">
+			<div class="title-row">
+				<span class="kind-tile"><svg class="icon"><use href="#i-box"/></svg></span>
+				<div>
+					<div class="title-line"><h1>booking-api</h1><span class="state warn pill">Restarted 3 times today</span></div>
+					<p class="verdict">Customer Portal, production, on edge-01.</p>
+				</div>
+				<div class="title-actions"><button class="btn"><svg class="icon"><use href="#i-sparkles"/></svg>Ask the assistant</button></div>
+			</div>
+
+			<section class="panel" aria-labelledby="mem">
+				<div class="panel-head">
+					<h2 class="panel-title" id="mem">Memory</h2>
+					<span class="panel-note">Last 6 hours, peak 1.02 GB of 1 GB</span>
+					<button class="btn short"><svg class="icon"><use href="#i-sparkles"/></svg>Explain</button>
+				</div>
+				<div style="height:120px;padding:14px" class="muted">Chart: memory climbs from 17:40 and drops at each restart.</div>
+			</section>
+
+			<section class="panel" aria-labelledby="alert">
+				<div class="panel-head">
+					<h2 class="panel-title" id="alert">Open alert: Crashing, booking-api</h2>
+					<button class="btn short"><svg class="icon"><use href="#i-sparkles"/></svg>Investigate with AI</button>
+				</div>
+				<p style="padding:12px 14px" class="muted">It stopped and started 3 times in the last hour.</p>
+			</section>
+
+			<section class="panel" aria-labelledby="dep">
+				<div class="panel-head">
+					<h2 class="panel-title" id="dep">Last deploy: failed at Health check</h2>
+					<button class="btn short"><svg class="icon"><use href="#i-sparkles"/></svg>Debug with AI</button>
+				</div>
+				<p style="padding:12px 14px" class="muted">The new version did not answer on /health within 60 seconds; the old one kept running.</p>
+			</section>
+
+			<section class="panel" aria-labelledby="states">
+				<div class="panel-head"><h2 class="panel-title" id="states">What the dock says</h2><span class="panel-note">The same place, in each state</span></div>
+				<div class="cards">
+					<div class="card"><b>Not set up (a member)</b><span>The assistant is not set up in this workspace. Ask an owner or admin to set it up.</span></div>
+					<div class="card"><b>Not set up (an admin)</b><span>Choose your AI provider and paste a key to start. Nothing is sent anywhere until you do.</span><div><button class="btn primary">Set up the assistant</button></div></div>
+					<div class="card"><b>Paused at the cap</b><span><span class="state warn">Paused</span> This month's $20 is used. It starts again on 1 December, or when an admin raises the cap.</span></div>
+					<div class="card"><b>The provider refused the key</b><span><span class="state err">Anthropic refused the key.</span> An admin can paste a new one in Settings, AI assistant.</span></div>
+					<div class="card"><b>The provider cannot be reached</b><span><span class="state err">Could not reach OpenRouter.</span> Nothing was charged for this question. Try again in a moment.</span></div>
+					<div class="card"><b>Too many steps</b><span>I looked at 12 things and stopped there. Here is what I found so far; ask me to look further if you need more.</span></div>
+					<div class="card"><b>Stopped</b><span>You stopped this answer. What came before is kept.</span></div>
+					<div class="card"><b>One at a time</b><span>A question of yours is still running. Wait for it, or stop it, before asking another.</span></div>
+					<div class="card"><b>Cannot see it for you</b><span>I cannot read booking-api's logs for you: viewers do not read logs. I looked at its status and recent changes instead.</span></div>
+				</div>
+			</section>
+		</div>
+
+		<aside class="dock" aria-label="Assistant">
+			<div class="dock-head">
+				<svg class="icon"><use href="#i-sparkles"/></svg><b>Assistant</b>
+				<span class="subject"><svg class="icon"><use href="#i-box"/></svg>About booking-api</span>
+				<span class="sp"></span>
+				<button class="btn" title="Recent conversations"><svg class="icon"><use href="#i-history"/></svg></button>
+				<button class="btn" title="New conversation"><svg class="icon"><use href="#i-plus"/></svg></button>
+			</div>
+			<div class="dock-body">
+				<div class="me">Why did it restart three times today?</div>
+				<details class="rcpt" open>
+					<summary>Looked at 4 things, read only</summary>
+					<ul>
+						<li>service_status booking-api: answered</li>
+						<li>service_metrics booking-api, memory, 6h: answered</li>
+						<li>recent_changes booking-api, 24h: answered</li>
+						<li>search_logs booking-api, "killed", 6h: answered</li>
+					</ul>
+				</details>
+				<div class="ans">
+					<p>It is running out of memory. Each restart was the system stopping it at its 1 GB limit (exit 137 at 17:52, 18:31 and 19:04).</p>
+					<p>Memory has climbed since the deploy of <code>8c41f0e</code> at 17:38, which added image resizing. Before that it stayed near 400 MB.</p>
+					<p>Two ways out: raise its memory to 1.5 GB in its settings, or roll back to the previous deploy while the resizing is fixed. I cannot change anything myself.</p>
+				</div>
+				<div class="me">Is anything else on edge-01 affected?</div>
+				<div class="ans muted">Looking at edge-01's status…</div>
+			</div>
+			<div class="dock-foot">
+				<div class="row"><input class="input" placeholder="Ask about booking-api, or anything you can see"><button class="btn">Stop</button></div>
+				<span class="fine">Looks only. Secret values are never sent; log text is cleaned of known secrets, which cannot catch everything. Answers can be wrong.</span>
+				<span class="fine">Claude Sonnet 5.5 · this month $3.40 of $20</span>
+			</div>
+		</aside>
+	</div>
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = { area: 'projects', thing: 'service', section: 'overview', crumbs: ['Customer Portal', 'production', 'booking-api'] }
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>
