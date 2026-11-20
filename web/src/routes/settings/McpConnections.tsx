@@ -55,17 +55,17 @@ export function McpConnections() {
 			</div>
 		)
 	else if (state.isError) body = <FormError>{state.error.message}</FormError>
-	else if (!state.data.installationEnabled)
-		body = (
+	else {
+		// Off, the keys and the calls stay: a key can still be revoked and
+		// refused calls read. Only making a key waits for MCP to be on.
+		const off = !state.data.installationEnabled ? (
 			<Panel>
 				<p className="text-[13px]">MCP is off for this Stackstead installation.</p>
 				<p className="mt-1 text-[12px] text-muted-foreground">
 					An instance admin turns it on under Settings, This installation.
 				</p>
 			</Panel>
-		)
-	else if (!state.data.enabled)
-		body = (
+		) : !state.data.enabled ? (
 			<Panel>
 				<p className="text-[13px]">
 					{state.data.canSwitch
@@ -74,8 +74,9 @@ export function McpConnections() {
 				</p>
 				<p className="mt-1 text-[12px] text-muted-foreground">Every workspace starts off.</p>
 			</Panel>
-		)
-	else body = <McpOn address={state.data.address} admin={state.data.canSwitch} />
+		) : null
+		body = <McpOn address={state.data.address} admin={state.data.canSwitch} off={off} />
+	}
 
 	return (
 		<>
@@ -118,8 +119,8 @@ export function McpConnections() {
 	)
 }
 
-/** The keys, the calls and the form, once MCP is on. */
-function McpOn({ address, admin }: { address: string; admin: boolean }) {
+/** The keys, the calls, and the form (or why it is off). */
+function McpOn({ address, admin, off }: { address: string; admin: boolean; off: ReactNode }) {
 	const w = useCurrentWorkspace()
 	const me = useMe()
 	const qc = useQueryClient()
@@ -248,7 +249,7 @@ function McpOn({ address, admin }: { address: string; admin: boolean }) {
 										id: 'key',
 										h: 'Key',
 										cell: (c) =>
-											admin ? `${c.key || 'A revoked key'}, ${c.person}` : c.key || 'A revoked key',
+											admin ? `${c.key || 'A deleted key'}, ${c.person}` : c.key || 'A deleted key',
 									},
 									{ id: 'what', h: 'Looked at', cell: (c) => lookedAt(c) },
 									{ id: 'result', h: 'Result', cell: (c) => <Result c={c} /> },
@@ -257,12 +258,14 @@ function McpOn({ address, admin }: { address: string; admin: boolean }) {
 						</div>
 					)}
 				</Panel>
-				<MakeKey
-					onMade={async (k) => {
-						setShown(k)
-						await qc.invalidateQueries({ queryKey: ['tokens', w.id] })
-					}}
-				/>
+				{off ?? (
+					<MakeKey
+						onMade={async (k) => {
+							setShown(k)
+							await qc.invalidateQueries({ queryKey: ['tokens', w.id] })
+						}}
+					/>
+				)}
 			</div>
 
 			<ShownOnce shown={shown} address={address} onClose={() => setShown(null)} />

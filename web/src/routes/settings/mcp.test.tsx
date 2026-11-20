@@ -80,6 +80,28 @@ describe('AI clients', () => {
 		expect(screen.queryByRole('button', { name: /Turn on/ })).not.toBeInTheDocument()
 	})
 
+	it('keys and calls stay when MCP is off, so a key can still be revoked', async () => {
+		api('owner', {
+			[`GET ${W}/mcp`]: state(false, true),
+			[`GET ${W}/mcp/calls`]: {
+				body: {
+					calls: [
+						{
+							...CALL('ada@example.com', 'uptime', 'refused', 'MCP is off in this workspace; ask an owner.'),
+							key: '',
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w/w1/settings/ai')
+		const row = (await screen.findByText('Claude Code on my laptop')).closest('tr') as HTMLElement
+		expect(within(row).getByRole('button', { name: 'Revoke Claude Code on my laptop' })).toBeInTheDocument()
+		expect(await screen.findByText(/A deleted key/)).toBeInTheDocument()
+		expect(screen.queryByRole('form', { name: 'Make a key' })).not.toBeInTheDocument()
+		expect(screen.getByText(/MCP is off in this workspace. Turn it on/)).toBeInTheDocument()
+	})
+
 	it('making a key shows it once with the Claude Code line and a copy button', async () => {
 		const line = `claude mcp add --transport http stackstead ${ADDRESS} --header "Authorization: Bearer ss_m_oncevalue"`
 		const calls = api('developer', {
