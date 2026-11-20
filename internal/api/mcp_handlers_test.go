@@ -138,3 +138,30 @@ func TestOtherWorkspaceCallsNotShown(t *testing.T) {
 		t.Fatalf("another workspace's calls shown: %d", n)
 	}
 }
+
+// An MCP key only looks: it cannot deploy through the CI routes, and it
+// is not answered by whoami (mid-review Critical 1).
+func TestMCPKeyCannotDeployOrWhoami(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	_, _, svc, _ := e.project(t, c, ws)
+	e.do(c, "PUT", "/api/v1/workspaces/"+ws+"/mcp", map[string]any{"enabled": true})
+	_, out := e.do(c, "POST", "/api/v1/workspaces/"+ws+"/tokens", map[string]any{"name": "claude", "scope": "mcp", "allProjects": true})
+	key := out["token"].(string)
+	if code, out := e.ci(t, key, "/api/v1/deploy?wait=false", `{"target":"`+svc+`","tag":"x"}`); code == 200 || code == 202 {
+		t.Fatalf("an MCP key started a deploy: %d %v", code, out)
+	}
+	if code, out := e.ci(t, "", "/hooks/deploy/"+svc+"?t="+key, `{"tag":"x"}`); code == 200 || code == 202 {
+		t.Fatalf("an MCP key started a deploy through the hook: %d %v", code, out)
+	}
+	req, _ := http.NewRequest(http.MethodGet, e.srv.URL+"/api/v1/whoami", nil)
+	req.Header.Set("Authorization", "Bearer "+key)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode == 200 {
+		t.Fatal("whoami answered an MCP key")
+	}
+}

@@ -40,7 +40,7 @@ func (s *server) listTokens(w http.ResponseWriter, r *http.Request) {
 func (s *server) whoami(w http.ResponseWriter, r *http.Request) {
 	raw, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	t, err := tokens.Lookup(r.Context(), s.Pool, strings.TrimSpace(raw))
-	if err != nil {
+	if err != nil || t.Scope == tokens.ScopeMCP {
 		WriteError(w, errBadToken, s.Logf)
 		return
 	}

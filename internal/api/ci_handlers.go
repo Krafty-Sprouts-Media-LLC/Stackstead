@@ -102,7 +102,7 @@ func (s *server) ciDeploy(w http.ResponseWriter, r *http.Request, raw string, pa
 			WriteError(w, invalid(sv.Name+" deploys together with the rest of "+name+", so this token, made for "+sv.Name+" alone, cannot deploy it. Make a deploy token for the group in Settings, API tokens."), s.Logf)
 			return
 		}
-	default:
+	case tokens.ScopePersonal:
 		u, err := s.Store.UserByID(ctx, t.UserID)
 		if err != nil {
 			WriteError(w, errBadToken, s.Logf)
@@ -118,6 +118,10 @@ func (s *server) ciDeploy(w http.ResponseWriter, r *http.Request, raw string, pa
 			WriteError(w, invalid("Say what to deploy: {\"target\": \"<deploy group or service id>\", \"tag\": \"v2.3.1\"}."), s.Logf)
 			return
 		}
+	default:
+		// Only deploy and personal tokens deploy; an MCP key only looks.
+		WriteError(w, errBadToken, s.Logf)
+		return
 	}
 	in := map[string]any{"tag": body.Tag, "source": r.Header.Get("X-Stackstead-CI-Run")}
 	var targets []services.Service
