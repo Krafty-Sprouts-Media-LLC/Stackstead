@@ -19,8 +19,10 @@ alter table instance add column update_offer jsonb;
 alter table instance add column update_needs_first text not null default '';
 alter table instance add column update_newest text not null default '';
 alter table instance add column update_undone text not null default '';
+alter table instance add column update_reported_at timestamptz;
 
 -- +goose Down
+alter table instance drop column update_reported_at;
 alter table instance drop column update_undone;
 alter table instance drop column update_newest;
 alter table instance drop column update_needs_first;

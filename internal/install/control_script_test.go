@@ -178,6 +178,8 @@ func TestControlScriptSetsUpUpdates(t *testing.T) {
 		"ExecStart=/usr/local/bin/stackstead-brain update-apply",
 		"install -d -o root -g root -m 0700 " + update.DefaultRootDir,
 		`flock -n 9 || fail "An update is already running."`,
+		`exec 9>>/run/stackstead-update.lock`,
+		"install -d -o root -g root -m 0755 " + filepath.ToSlash(filepath.Dir(update.DefaultResultPath)),
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("the installer lacks %q", want)

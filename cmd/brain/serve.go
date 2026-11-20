@@ -334,7 +334,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// hourly check of the release bucket (design 2026-11-20).
 	update.RegisterActions(reg, box)
 	// An update that just finished (or was undone) is reported once.
-	if err := update.ReportResult(ctx, pool, filepath.Join(cfg.DataDir, "update-result.json")); err != nil {
+	if err := update.ReportResult(ctx, pool, update.DefaultResultPath, filepath.Join(cfg.DataDir, "updates")); err != nil {
 		logf("update: could not report the last update: %v", err)
 	}
 	updates := &update.Checker{Pool: pool, Box: box, Running: Version, Keys: update.TrustedKeys, Now: time.Now, Logf: logf}

@@ -165,6 +165,7 @@ load_sums() {
 update_units() {
 	install -d -o stackstead -g stackstead -m 0750 "$DATA_DIR/updates" "$DATA_DIR/update-requests"
 	install -d -o root -g root -m 0700 /var/lib/stackstead-update
+	install -d -o root -g root -m 0755 /var/lib/stackstead-update-result
 	cat >/etc/systemd/system/stackstead-update.path <<'EOF'
 [Unit]
 Description=Stackstead: start a requested update
@@ -312,7 +313,8 @@ if [ -n "$UPGRADE" ]; then
 	[ -f "$ENV_FILE" ] || fail "Stackstead is not installed on this server yet ($ENV_FILE is missing). Run the installer without --upgrade."
 	# One update at a time, whoever starts it: the dashboard, the automatic
 	# window or the deploy command.
-	exec 9>"$DATA_DIR/update.lock"
+	# The lock is in /run, which only root writes.
+	exec 9>>/run/stackstead-update.lock
 	flock -n 9 || fail "An update is already running."
 	load_sums
 	OLD=$("$BIN" version 2>/dev/null || echo unknown)

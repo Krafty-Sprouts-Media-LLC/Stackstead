@@ -29,8 +29,10 @@ import (
 
 // Default places on a control server for the root side.
 const (
-	DefaultRootDir    = "/var/lib/stackstead-update"
-	DefaultResultPath = "/var/lib/stackstead/update-result.json"
+	DefaultRootDir = "/var/lib/stackstead-update"
+	// DefaultResultPath is in a folder only root writes (and all may read),
+	// so root never writes where the service account could plant a link.
+	DefaultResultPath = "/var/lib/stackstead-update-result/result.json"
 )
 
 // Result is how an update ended.
@@ -47,11 +49,24 @@ type Result struct {
 type ApplyOptions struct {
 	DownloadsDir, RequestDir, RootDir, ResultPath string
 	Keys                                          []ed25519.PublicKey
+	// Running is the installed version (RunningVersion when nil): root
+	// refuses anything not newer, even if we signed it.
+	Running func() string
 	// Run runs `sh <dir>/install-control.sh --upgrade --from <dir>`
 	// (RunInstaller when nil).
 	Run func(ctx context.Context, dir string) (string, error)
 	// AfterCopy is for tests: called on the root copy before it is checked.
 	AfterCopy func(dir string)
+}
+
+// RunningVersion asks the installed control server program, which only root
+// can change, for its version.
+func RunningVersion() string {
+	out, err := exec.Command("/usr/local/bin/stackstead-brain", "version").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }
 
 // RunInstaller runs a release's installer from dir as an upgrade.
@@ -76,16 +91,15 @@ func Apply(ctx context.Context, o ApplyOptions) Result {
 		r.Outcome, r.Output = "refused", why
 		return r
 	}
+	// finish removes only root's own copy (the download is the service
+	// account's to remove) and writes the result by rename in root's folder.
 	finish := func(res Result) Result {
-		if req.Dir != "" && filepath.Dir(filepath.Clean(req.Dir)) == filepath.Clean(o.DownloadsDir) {
-			_ = os.RemoveAll(req.Dir)
-		}
-		if req.Version != "" {
-			_ = os.RemoveAll(filepath.Join(o.RootDir, filepath.Base(req.Version)))
+		if _, err := ParseVersion(req.Version); err == nil {
+			_ = os.RemoveAll(filepath.Join(o.RootDir, req.Version))
 		}
 		res.At = time.Now().UTC()
 		if wb, err := json.Marshal(res); err == nil {
-			_ = os.WriteFile(o.ResultPath, wb, 0o644)
+			_ = writeByRename(o.ResultPath, wb)
 		}
 		return res
 	}
@@ -93,11 +107,22 @@ func Apply(ctx context.Context, o ApplyOptions) Result {
 		return finish(refuse("The update request could not be read."))
 	}
 	r.Version, r.From = req.Version, req.From
-	if _, err := ParseVersion(req.Version); err != nil {
+	want, err := ParseVersion(req.Version)
+	if err != nil {
 		return finish(refuse("The update request names no version."))
+	}
+	runningFn := o.Running
+	if runningFn == nil {
+		runningFn = RunningVersion
+	}
+	if running, err := ParseVersion(runningFn()); err != nil || !running.Less(want) {
+		return finish(refuse(req.Version + " is not newer than the version running."))
 	}
 	if filepath.Clean(req.Dir) != filepath.Join(filepath.Clean(o.DownloadsDir), req.Version) {
 		return finish(refuse("The update request points outside the downloads folder."))
+	}
+	if fi, err := os.Lstat(req.Dir); err != nil || !fi.IsDir() {
+		return finish(refuse("The download is not a plain folder."))
 	}
 	// Copy into a folder only root can read, then check the copy.
 	if err := os.MkdirAll(o.RootDir, 0o700); err != nil {
@@ -175,6 +200,12 @@ func copyFlat(src, dst string) error {
 	if err := os.MkdirAll(dst, 0o700); err != nil {
 		return err
 	}
+	// src is opened as an os.Root, so no link in it can lead outside it.
+	root, err := os.OpenRoot(src)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
 	entries, err := os.ReadDir(src)
 	if err != nil {
 		return err
@@ -183,7 +214,10 @@ func copyFlat(src, dst string) error {
 		if !e.Type().IsRegular() {
 			continue
 		}
-		in, err := os.Open(filepath.Join(src, e.Name()))
+		if fi, err := root.Lstat(e.Name()); err != nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		in, err := root.Open(e.Name())
 		if err != nil {
 			return err
 		}
@@ -202,6 +236,33 @@ func copyFlat(src, dst string) error {
 		}
 	}
 	return nil
+}
+
+// writeByRename writes b to a new file beside path and renames it over path,
+// so a link planted at path is replaced, never followed.
+func writeByRename(path string, b []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".result-*")
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(f.Name(), 0o644)
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), path)
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+	}
+	return err
 }
 
 func lastLines(s string, n int) string {
@@ -228,13 +289,21 @@ func ReadResult(path string) (*Result, error) {
 	return &r, nil
 }
 
-// ReportResult records a finished update once: in Activity, and as the
-// undone version (or none) for the screen and the automatic window. The
-// file is removed after.
-func ReportResult(ctx context.Context, q db.Querier, path string) error {
+// ReportResult records a finished update once (the file is root's, so it
+// is remembered by its time, not removed): in Activity, and as the undone
+// version (or none) for the screen and the automatic window. Then it
+// removes the download, as the service account that made it.
+func ReportResult(ctx context.Context, q db.Querier, path, downloadsDir string) error {
 	r, err := ReadResult(path)
 	if err != nil || r == nil || r.Outcome == "" {
 		return err
+	}
+	var reported *time.Time
+	if err := q.QueryRow(ctx, `select update_reported_at from instance where id = 1`).Scan(&reported); err != nil {
+		return err
+	}
+	if reported != nil && !r.At.After(*reported) {
+		return nil
 	}
 	summary := map[string]string{
 		"updated": "Updated the control server from " + r.From + " to " + r.Version,
@@ -246,13 +315,16 @@ func ReportResult(ctx context.Context, q db.Querier, path string) error {
 	if r.Outcome == "undone" {
 		undone = r.Version
 	}
-	if _, err := q.Exec(ctx, `update instance set update_undone = $1, update_offer = case when $2 then null else update_offer end where id = 1`,
-		undone, r.Outcome == "updated"); err != nil {
+	if _, err := q.Exec(ctx, `update instance set update_undone = $1, update_offer = case when $2 then null else update_offer end,
+		update_reported_at = $3 where id = 1`, undone, r.Outcome == "updated", r.At); err != nil {
 		return err
 	}
 	if err := activity.Insert(ctx, q, activity.Entry{ActorKind: "system", ActorLabel: "Stackstead", Action: "platform.update.result",
 		TargetKind: "installation", Summary: summary, Detail: map[string]any{"version": r.Version, "from": r.From, "outcome": r.Outcome, "output": r.Output}}); err != nil {
 		return err
 	}
-	return os.Remove(path)
+	if _, err := ParseVersion(r.Version); err == nil && downloadsDir != "" {
+		_ = os.RemoveAll(filepath.Join(downloadsDir, r.Version))
+	}
+	return nil
 }

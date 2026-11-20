@@ -39,7 +39,8 @@ func newApplyWorld(t *testing.T, files map[string]string) *applyWorld {
 	w.o = update.ApplyOptions{
 		DownloadsDir: filepath.Join(root, "updates"), RequestDir: filepath.Join(root, "requests"),
 		RootDir: filepath.Join(root, "root"), ResultPath: filepath.Join(root, "update-result.json"),
-		Keys: []ed25519.PublicKey{pub},
+		Keys:    []ed25519.PublicKey{pub},
+		Running: func() string { return "v0.3.0-rc.1" },
 		Run: func(_ context.Context, dir string) (string, error) {
 			w.ran = append(w.ran, dir)
 			if w.runFn != nil {
@@ -147,10 +148,14 @@ func TestApplyRemovesRequest(t *testing.T) {
 			_ = os.Remove(filepath.Join(w.vdir, "manifest.sig"))
 		}
 		update.Apply(context.Background(), w.o)
-		for _, p := range []string{filepath.Join(w.o.RequestDir, "request.json"), w.vdir, filepath.Join(w.o.RootDir, "v0.3.0-rc.2")} {
+		for _, p := range []string{filepath.Join(w.o.RequestDir, "request.json"), filepath.Join(w.o.RootDir, "v0.3.0-rc.2")} {
 			if _, err := os.Stat(p); err == nil {
 				t.Errorf("%s is still there (signed %v)", p, sig)
 			}
+		}
+		// Root never deletes in a folder the service account controls.
+		if _, err := os.Stat(w.vdir); err != nil {
+			t.Errorf("root removed the download (signed %v)", sig)
 		}
 	}
 }
@@ -167,16 +172,21 @@ func TestReportResultOnce(t *testing.T) {
 	pool := dbtest.New(t)
 	ctx := context.Background()
 	dir := t.TempDir()
-	path := filepath.Join(dir, "update-result.json")
+	path := filepath.Join(dir, "result.json")
+	downloads := filepath.Join(dir, "updates")
+	_ = os.MkdirAll(filepath.Join(downloads, "v0.3.0-rc.2"), 0o750)
 	write := func(r update.Result) {
 		b, _ := json.Marshal(r)
 		_ = os.WriteFile(path, b, 0o644)
 	}
 	write(update.Result{Version: "v0.3.0-rc.2", From: "v0.3.0-rc.1", Outcome: "undone", At: time.Now()})
 	for range 2 {
-		if err := update.ReportResult(ctx, pool, path); err != nil {
+		if err := update.ReportResult(ctx, pool, path, downloads); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if _, err := os.Stat(filepath.Join(downloads, "v0.3.0-rc.2")); err == nil {
+		t.Error("the download was not removed after reporting")
 	}
 	var n int
 	var undone string
@@ -185,10 +195,54 @@ func TestReportResultOnce(t *testing.T) {
 	if n != 1 || undone != "v0.3.0-rc.2" {
 		t.Fatalf("activity %d, undone %q", n, undone)
 	}
-	write(update.Result{Version: "v0.3.0-rc.3", From: "v0.3.0-rc.1", Outcome: "updated", At: time.Now()})
-	_ = update.ReportResult(ctx, pool, path)
+	write(update.Result{Version: "v0.3.0-rc.3", From: "v0.3.0-rc.1", Outcome: "updated", At: time.Now().Add(time.Second)})
+	_ = update.ReportResult(ctx, pool, path, downloads)
 	_ = pool.QueryRow(ctx, `select update_undone from instance where id = 1`).Scan(&undone)
 	if undone != "" {
 		t.Fatalf("an update that worked left undone = %q", undone)
+	}
+}
+
+// Root refuses a version that is not newer than the one running, even if
+// we signed it: the service account cannot ask for an older one (security
+// review of apply).
+func TestApplyRefusesOlderOrSameVersion(t *testing.T) {
+	for _, running := range []string{"v0.3.0-rc.2", "v0.3.0"} {
+		w := newApplyWorld(t, release)
+		w.o.Running = func() string { return running }
+		if r := update.Apply(context.Background(), w.o); r.Outcome != "refused" || len(w.ran) != 0 {
+			t.Fatalf("running %s: %+v", running, r)
+		}
+	}
+}
+
+// A download folder that is a symlink is refused, and a symlink placed at
+// the result's path is replaced, never followed (security review of apply).
+func TestApplyDoesNotFollowSymlinks(t *testing.T) {
+	w := newApplyWorld(t, release)
+	elsewhere := t.TempDir()
+	real := w.vdir + "-real"
+	if err := os.Rename(w.vdir, real); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, w.vdir); err != nil {
+		t.Skip("symlinks are not available here:", err)
+	}
+	if r := update.Apply(context.Background(), w.o); r.Outcome != "refused" || len(w.ran) != 0 {
+		t.Fatalf("a symlinked download = %+v", r)
+	}
+	w2 := newApplyWorld(t, release)
+	target := filepath.Join(elsewhere, "precious")
+	_ = os.WriteFile(target, []byte("keep me"), 0o644)
+	_ = os.MkdirAll(filepath.Dir(w2.o.ResultPath), 0o755)
+	if err := os.Symlink(target, w2.o.ResultPath); err != nil {
+		t.Skip("symlinks are not available here:", err)
+	}
+	update.Apply(context.Background(), w2.o)
+	if b, _ := os.ReadFile(target); string(b) != "keep me" {
+		t.Fatal("writing the result followed a symlink")
+	}
+	if fi, err := os.Lstat(w2.o.ResultPath); err != nil || fi.Mode()&os.ModeSymlink != 0 {
+		t.Fatal("the result is still a symlink")
 	}
 }
