@@ -29,5 +29,9 @@ export default defineConfig({
 		environment: 'jsdom',
 		setupFiles: ['./src/test/setup.ts'],
 		css: false,
+		// A file's first test loads the whole app; under a full parallel run
+		// that alone can pass 5 seconds, and lookups already wait up to 5
+		// seconds each (src/test/setup.ts), so a test gets 15.
+		testTimeout: 15_000,
 	},
 })
