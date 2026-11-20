@@ -83,7 +83,20 @@ The system prompt (written once, in the code) says what Stackstead is, that the 
 5. Set the cap below this month's spend: the dock says it is paused, and owners are told once.
 6. A secret printed by a test app shows as `[hidden]` in the receipts and the answer.
 
-## 12. Left to the builder
+## 12. Settled after the builder check (my calls; the owner may overrule)
+
+1. **Shortcuts send IDs, never screen text.** Explain, Investigate and Debug send what the page is about (service, server, alert, deployment IDs, a chart's metric and time range, a log line's cursor) and the model fetches the text through the tools, so everything it reads is cleaned and marked untrusted. Nothing typed or shown on screen goes to the provider except the person's own question.
+2. **A question lives with its request.** The dock POSTs the question and reads the answer as a stream from that same request (fetch with a stream, not EventSource, which cannot POST and reconnects by itself). Closing the tab or losing the connection stops the run, and spending stops with it. What was answered so far is saved; reopening the conversation shows it, with "Stopped" where it ended. Nothing is asked again on its own.
+3. **"Cap reached" is an alert:** a new kind, "Assistant paused: this month's spending cap is reached", raised once when the cap is reached and ended when the month turns (UTC) or the cap is raised. Alerts already reach the bell and the workspace's channels, once.
+4. **Switches:** the assistant has its own on and off per workspace (off until set up) and an installation switch for instance admins (on by default), both separate from MCP's. Either off stops new questions at once.
+5. **The call log says where a call came from:** a `source` column (`mcp` or `assistant`) set by the server, so no MCP client can pass itself off as the assistant. Receipts show the same tool, target and result as the log.
+6. **Models:** Claude Sonnet 5.5 by default (cost), Opus 5.5 selectable; adaptive thinking on, with low effort for Explain and the dock and high for Investigate and Debug. Thinking blocks are passed back between tool calls as the API requires; the dock does not show them. A refusal from the model is shown as the model declining, plainly.
+7. **The cap:** required to turn the assistant on, $20 a month by default; the month is UTC; a cap below this month's spend is allowed and pauses at once; when a price is unknown, the known part counts against the cap and the screen says "at least".
+8. **Per person:** one question at a time, and at most 30 questions an hour.
+9. **Follow-ups:** the earlier messages go back with their tool results; when they pass about 60 KB, the oldest tool results are replaced by their receipts ("looked at X, answered") to keep cost down. The 90 days count from a conversation's last message.
+10. **Endpoints:** Anthropic and OpenRouter only in this part. Another OpenAI-compatible URL waits with Ollama.
+
+## 13. Left to the builder
 
 - The exact SDK calls and streaming shapes, within section 6; how tool definitions are built from the queries' input types (as `internal/mcp` does).
 - Table layout for conversations, messages and usage; the 90-day prune.
