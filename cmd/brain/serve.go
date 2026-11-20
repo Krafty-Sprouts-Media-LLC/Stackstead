@@ -330,21 +330,31 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Restic: (&backups.LocalRestic{Dir: filepath.Join(cfg.DataDir, "tools")}).Run, Dump: backups.PgDump(cfg.DatabaseURL),
 		Now: time.Now, Logf: logf, Notify: &alerts.Backups{E: alertEngine}}
 	go platform.Run(runCtx)
-	// The control server updating itself: the settings' actions and the
-	// hourly check of the release bucket (design 2026-11-20).
-	update.RegisterActions(reg, box)
+	// The control server updating itself (design 2026-11-20): the hourly
+	// check of the release bucket, starting an update (backing Stackstead up
+	// first) and the automatic window. The router registers the actions.
 	// An update that just finished (or was undone) is reported once.
 	if err := update.ReportResult(ctx, pool, update.DefaultResultPath, filepath.Join(cfg.DataDir, "updates")); err != nil {
 		logf("update: could not report the last update: %v", err)
 	}
 	updates := &update.Checker{Pool: pool, Box: box, Running: Version, Keys: update.TrustedKeys, Now: time.Now, Logf: logf}
-	go updates.Run(runCtx, nil)
+	updater := &update.Starter{Checker: updates, Registry: reg,
+		Dir: filepath.Join(cfg.DataDir, "updates"), RequestDir: filepath.Join(cfg.DataDir, "update-requests"),
+		Backup:   func(ctx context.Context) error { return platform.BackUp(ctx, "update") },
+		Recent:   func(ctx context.Context) (bool, error) { return platform.BackedUpWithin(ctx, update.RecentBackup) },
+		NoBackup: func(err error) bool { return errors.Is(err, backups.ErrNoPlatformBackup) }}
+	go updates.Run(runCtx, func(ctx context.Context, _ update.State) {
+		if _, why := updater.MaybeAuto(ctx, time.Now(), platform.Configured); why != "" {
+			logf("automatic update: %s", why)
+		}
+	})
 	mux := api.NewRouter(api.Deps{
 		Imports: moves,
 		Pool:    pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,
 		Limiter: auth.NewLimiter(5, 15*time.Minute, time.Now), Setup: setup, Actions: reg, Servers: srvStore,
 		PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL, Control: address, TLSMode: string(cfg.TLS), DevSignIn: cfg.DevSignIn,
 		Secure: cfg.TLS.SecureCookies(), Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Alerts: alertEngine, Gate: gate, Platform: platform, Tunnels: tunnels, Certs: certs, Logs: logs, LogJobs: engine, HelperUpdates: rollout,
+		Updates: updates, Updater: updater, UpdateBackupSet: platform.Configured,
 		GitHubURL: cfg.GitHubURL, GitHubClient: ghClient, GitHubHandler: engine,
 	})
 	inst := install.LiveHandler(address.PublicURL, cfg.DataDir, ca)

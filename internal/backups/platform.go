@@ -226,6 +226,12 @@ func (p *Platform) BackUp(ctx context.Context, trigger string) error {
 	return nil
 }
 
+// Configured reports whether a storage is set for Stackstead's own backup.
+func (p *Platform) Configured(ctx context.Context) (bool, error) {
+	_, _, ok, err := p.config(ctx, p.Pool)
+	return ok, err
+}
+
 // BackedUpWithin reports whether both parts of Stackstead's own backup
 // succeeded within d.
 func (p *Platform) BackedUpWithin(ctx context.Context, d time.Duration) (bool, error) {

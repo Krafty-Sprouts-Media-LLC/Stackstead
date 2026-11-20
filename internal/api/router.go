@@ -34,6 +34,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tokens"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/update"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/uptime"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -86,6 +87,12 @@ type Deps struct {
 	LogJobs LogJobs
 	// HelperUpdates is the helper rollout; it enables the helper-update endpoints.
 	HelperUpdates *fleet.Rollout
+	// Updates checks the release bucket and Updater starts an update; with
+	// them the control server updates itself from Settings (design 2026-11-20).
+	Updates *update.Checker
+	Updater *update.Starter
+	// UpdateBackupSet reports whether Stackstead's own backup is set.
+	UpdateBackupSet func(context.Context) (bool, error)
 	// Certs obtains certificates through DNS with the Cloudflare connector (optional).
 	Certs *domains.Certs
 	// GitHubURL is GitHub's web address (GitHub Enterprise); empty means https://github.com.
@@ -204,6 +211,10 @@ func NewRouter(d Deps) *http.ServeMux {
 	}
 	if d.Platform != nil {
 		s.mountPlatformBackup(h)
+	}
+	if d.Updates != nil && d.Updater != nil {
+		update.RegisterActions(d.Actions, d.Box)
+		s.mountUpdates(h)
 	}
 	if d.Box != nil {
 		s.mountVariables(h)
