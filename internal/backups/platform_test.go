@@ -30,13 +30,14 @@ var instanceAdmin = actions.Actor{Kind: actions.ActorPerson, Label: "root@exampl
 // platformWorld is a world with the platform backup set up.
 type platformWorld struct {
 	*world
-	p      *backups.Platform
-	mu     sync.Mutex
-	calls  [][]string
-	fail   error
-	now    time.Time
-	failed []string
-	ok     int
+	p         *backups.Platform
+	mu        sync.Mutex
+	calls     [][]string
+	fail      error
+	failFiles error // fails only the files part
+	now       time.Time
+	failed    []string
+	ok        int
 }
 
 func (pw *platformWorld) PlatformFailing(_ context.Context, reason string) {
@@ -66,6 +67,9 @@ func newPlatformWorld(t *testing.T) *platformWorld {
 			pw.mu.Lock()
 			pw.calls = append(pw.calls, args)
 			fail := pw.fail
+			if pw.failFiles != nil && strings.Contains(strings.Join(args, " "), "part:files") {
+				fail = pw.failFiles
+			}
 			pw.mu.Unlock()
 			if fail != nil {
 				return "", fail
@@ -281,5 +285,72 @@ func TestPlatformTruncatedDumpIsForgotten(t *testing.T) {
 	}
 	if !forgot || len(pw.failed) != 1 {
 		t.Fatalf("calls %v, failed %v", pw.calls, pw.failed)
+	}
+}
+
+// Back up now, for an update (design 2026-11-20, section 7 step 3).
+func TestBackUpNowIgnoresSchedule(t *testing.T) {
+	pw := newPlatformWorld(t)
+	ctx := context.Background()
+	pw.setUp(t)
+	if err := pw.p.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := pw.p.BackUp(ctx, "update"); err != nil {
+		t.Fatal(err)
+	}
+	if n := pw.count("backup"); n != 4 {
+		t.Fatalf("backups = %d, want 4 (the hourly one and the update one)", n)
+	}
+	var n int
+	_ = pw.pool.QueryRow(ctx, `select count(*) from backup_runs where workspace_id is null and trigger = 'update' and status = 'succeeded'`).Scan(&n)
+	if n != 2 {
+		t.Fatalf("update runs = %d, want 2", n)
+	}
+}
+
+func TestBackUpNowFailsOnEitherPart(t *testing.T) {
+	pw := newPlatformWorld(t)
+	pw.setUp(t)
+	pw.failFiles = errors.New("Access Denied")
+	err := pw.p.BackUp(context.Background(), "update")
+	if err == nil || !strings.Contains(err.Error(), "files") {
+		t.Fatalf("err = %v", err)
+	}
+	if len(pw.failed) != 1 {
+		t.Fatalf("alerts = %v", pw.failed)
+	}
+}
+
+func TestBackedUpWithin(t *testing.T) {
+	pw := newPlatformWorld(t)
+	ctx := context.Background()
+	pw.setUp(t)
+	start := pw.now
+	if err := pw.p.BackUp(ctx, "update"); err != nil {
+		t.Fatal(err)
+	}
+	pw.now = start.Add(10 * time.Minute)
+	if ok, err := pw.p.BackedUpWithin(ctx, 15*time.Minute); err != nil || !ok {
+		t.Fatalf("at 10 minutes = %v, %v", ok, err)
+	}
+	pw.now = start.Add(20 * time.Minute)
+	if ok, _ := pw.p.BackedUpWithin(ctx, 15*time.Minute); ok {
+		t.Fatal("a backup 20 minutes old counted")
+	}
+	pw.failFiles = errors.New("Access Denied")
+	_ = pw.p.BackUp(ctx, "update")
+	if ok, _ := pw.p.BackedUpWithin(ctx, 15*time.Minute); ok {
+		t.Fatal("a backup with a failed part counted")
+	}
+}
+
+func TestNoPlatformBackupSaysSo(t *testing.T) {
+	pw := newPlatformWorld(t)
+	if err := pw.p.BackUp(context.Background(), "update"); !errors.Is(err, backups.ErrNoPlatformBackup) {
+		t.Fatalf("err = %v", err)
+	}
+	if ok, err := pw.p.BackedUpWithin(context.Background(), time.Hour); ok || err != nil {
+		t.Fatalf("within = %v, %v", ok, err)
 	}
 }

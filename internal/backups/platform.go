@@ -126,31 +126,56 @@ func (p *Platform) Run(ctx context.Context) {
 	}
 }
 
+// ErrNoPlatformBackup is an installation with no storage set for
+// Stackstead's own backup.
+var ErrNoPlatformBackup = errors.New("there is no backup of Stackstead to go back to")
+
 // Tick backs up when the last backup is an hour old.
 func (p *Platform) Tick(ctx context.Context) error {
-	st, key, ok, err := p.config(ctx, p.Pool)
+	st, _, ok, err := p.config(ctx, p.Pool)
 	if err != nil || !ok {
 		return err
 	}
-	now := p.now()
 	var last *time.Time
 	if err := p.Pool.QueryRow(ctx, `select max(queued_at) from backup_runs where workspace_id is null and service_id is null and storage_id = $1`, st.ID).Scan(&last); err != nil {
 		return err
 	}
-	if last != nil && now.Sub(*last) < platformEvery {
+	if last != nil && p.now().Sub(*last) < platformEvery {
 		return nil
 	}
+	if err := p.BackUp(ctx, "schedule"); err != nil && !errors.Is(err, errBackupFailed) {
+		return err
+	}
+	return nil
+}
+
+// errBackupFailed marks a backup that ran and failed: the alert is raised.
+var errBackupFailed = errors.New("backup failed")
+
+// BackUp backs Stackstead up now, both parts (its database and its data
+// folder), whatever the schedule; trigger is recorded on the runs
+// ("schedule", "update"). A failed part raises the usual alert and is
+// returned as an error naming it.
+func (p *Platform) BackUp(ctx context.Context, trigger string) error {
+	st, key, ok, err := p.config(ctx, p.Pool)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrNoPlatformBackup
+	}
+	now := p.now()
 	repo, err := p.repo(st)
 	if err != nil {
 		p.failing(ctx, sentence(err))
-		return nil
+		return fmt.Errorf("%w: %s", errBackupFailed, sentence(err))
 	}
 	pw := []byte(hex.EncodeToString(key))
 	defer clear(pw)
 	base := []string{"backup", "--json", "--host", "stackstead", "--tag", "platform"}
 	failed := ""
 	for _, part := range []string{PartDatabase, "files"} {
-		r := Run{StorageID: st.ID, Part: part, Trigger: "schedule", Status: RunRunning, QueuedAt: now}
+		r := Run{StorageID: st.ID, Part: part, Trigger: trigger, Status: RunRunning, QueuedAt: now}
 		if _, err := QueueRun(ctx, p.Pool, &r); err != nil {
 			return err
 		}
@@ -189,7 +214,7 @@ func (p *Platform) Tick(ctx context.Context) error {
 	}
 	if failed != "" {
 		p.failing(ctx, failed)
-		return nil
+		return fmt.Errorf("%w: %s", errBackupFailed, failed)
 	}
 	if _, err := p.Restic(ctx, repo, pw, []string{"forget", "--tag", "platform", "--host", "stackstead", "--keep-hourly", "48",
 		"--keep-daily", "30", "--keep-tag", "keep", "--prune"}, nil, io.Discard); err != nil {
@@ -199,6 +224,21 @@ func (p *Platform) Tick(ctx context.Context) error {
 		p.Notify.PlatformRecovered(ctx)
 	}
 	return nil
+}
+
+// BackedUpWithin reports whether both parts of Stackstead's own backup
+// succeeded within d.
+func (p *Platform) BackedUpWithin(ctx context.Context, d time.Duration) (bool, error) {
+	st, _, ok, err := p.config(ctx, p.Pool)
+	if err != nil || !ok {
+		return false, err
+	}
+	var parts int
+	err = p.Pool.QueryRow(ctx, `select count(distinct part) from backup_runs where workspace_id is null and service_id is null
+		and storage_id = $1 and status = 'succeeded' and finished_at > $2
+		and not exists (select 1 from backup_runs f where f.workspace_id is null and f.service_id is null and f.storage_id = $1
+			and f.status = 'failed' and f.finished_at > $2)`, st.ID, p.now().Add(-d)).Scan(&parts)
+	return parts >= 2, err
 }
 
 func (p *Platform) failing(ctx context.Context, reason string) {
