@@ -42,12 +42,12 @@ func Search(ctx context.Context, jobs Jobs, server uuid.UUID, kind proto.JobKind
 	if !res.OK || res.Logs == nil {
 		return proto.LogPage{}, &JobError{Message: res.Message}
 	}
+	// Clean into new lines: the result's own may be shared with its sender.
 	page := *res.Logs
-	if page.Lines == nil {
-		page.Lines = []proto.LogLine{}
-	}
-	for i := range page.Lines {
-		page.Lines[i].Text = clean(page.Lines[i].Text)
+	page.Lines = make([]proto.LogLine, len(res.Logs.Lines))
+	for i, l := range res.Logs.Lines {
+		l.Text = clean(l.Text)
+		page.Lines[i] = l
 	}
 	return page, nil
 }
