@@ -60,16 +60,16 @@ type AlertLine struct {
 	State      string     `json:"state"`
 	OpenedAt   time.Time  `json:"openedAt"`
 	ResolvedAt *time.Time `json:"resolvedAt,omitempty"`
-	What       string     `json:"what"`
-	Matters    string     `json:"matters"`
-	Todo       string     `json:"todo"`
+	What       string     `json:"untrusted_what"`
+	Matters    string     `json:"untrusted_matters"`
+	Todo       string     `json:"untrusted_todo"`
 }
 
 // ChangeLine is one thing that changed around a service.
 type ChangeLine struct {
 	At   time.Time `json:"at"`
 	Who  string    `json:"who"`
-	What string    `json:"what"`
+	What string    `json:"untrusted_what"`
 }
 
 // Variable is a variable's name and whether it is secret; never its value.

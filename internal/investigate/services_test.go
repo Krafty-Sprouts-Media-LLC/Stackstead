@@ -172,7 +172,7 @@ func TestRecentChangesNewestFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	ch := out["changes"].([]any)
-	if len(ch) < 2 || !strings.Contains(ch[0].(map[string]any)["what"].(string), "Deployed") {
+	if len(ch) < 2 || !strings.Contains(ch[0].(map[string]any)["untrusted_what"].(string), "Deployed") {
 		t.Fatalf("changes = %v", ch)
 	}
 }
@@ -229,7 +229,7 @@ func TestListAlertsWhatMattersTodo(t *testing.T) {
 		t.Fatal(err)
 	}
 	list := out["alerts"].([]any)
-	if len(list) != 1 || list[0].(map[string]any)["todo"] != "Open its logs." {
+	if len(list) != 1 || list[0].(map[string]any)["untrusted_todo"] != "Open its logs." {
 		t.Fatalf("alerts = %v", list)
 	}
 }

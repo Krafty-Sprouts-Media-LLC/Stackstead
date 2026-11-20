@@ -192,7 +192,7 @@ func registerHealth(reg *actions.Registry, d Deps) {
 			type failure struct {
 				At     time.Time `json:"at"`
 				Status *int      `json:"status"`
-				Error  string    `json:"error"`
+				Error  string    `json:"untrusted_error"`
 			}
 			frows, err := tx.Query(ctx, `select at, status, error from uptime_results where check_id = $1 and at between $2 and $3 and not up order by at desc limit 10`, check, from, to)
 			if err != nil {
@@ -208,7 +208,7 @@ func registerHealth(reg *actions.Registry, d Deps) {
 			type incident struct {
 				Started time.Time  `json:"started"`
 				Ended   *time.Time `json:"ended"`
-				Cause   string     `json:"cause"`
+				Cause   string     `json:"untrusted_cause"`
 			}
 			irows, err := tx.Query(ctx, `select started_at, ended_at, cause from uptime_incidents where check_id = $1 and (ended_at is null or ended_at > $2) order by started_at desc limit 20`, check, from)
 			if err != nil {

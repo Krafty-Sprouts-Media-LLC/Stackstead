@@ -72,7 +72,7 @@ func TestUptimeIncidents(t *testing.T) {
 		t.Fatal(err)
 	}
 	inc := out["incidents"].([]any)
-	if len(inc) != 1 || inc[0].(map[string]any)["cause"] != "it answered 502" {
+	if len(inc) != 1 || inc[0].(map[string]any)["untrusted_cause"] != "it answered 502" {
 		t.Fatalf("uptime = %v", out)
 	}
 }
