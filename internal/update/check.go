@@ -147,7 +147,7 @@ func (c *Checker) Check(ctx context.Context) (State, error) {
 	var offer *Manifest
 	switch {
 	case perr != nil:
-		err = errors.New(devText)
+		err = sentence(devText)
 	default:
 		choice, offer, err = c.find(ctx, running, st.Channel)
 	}

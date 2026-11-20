@@ -11,7 +11,10 @@ import (
 // then drop the old one. Empty until the owner makes the signing key
 // (`go run ./tools/task signing-key` prints the line to add here); with no
 // key, nothing is trusted.
-var TrustedKeys = []ed25519.PublicKey{}
+var TrustedKeys = []ed25519.PublicKey{
+	// The first Stackstead release signing key, made 2026-11-20.
+	ed25519.PublicKey(mustHex("0e7848a3a1c1f6c291317bdb1cdaf94c2278a493edd92d328705429d0dc13b26")),
+}
 
 // mustHex reads a public key written in hex; a wrong line fails at start.
 func mustHex(s string) []byte {
@@ -21,5 +24,3 @@ func mustHex(s string) []byte {
 	}
 	return b
 }
-
-var _ = mustHex // used by the lines added to TrustedKeys

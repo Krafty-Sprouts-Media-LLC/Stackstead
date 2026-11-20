@@ -102,3 +102,16 @@ func TestPickSkipsEntriesThatDoNotParse(t *testing.T) {
 		t.Fatalf("pick = %+v", c)
 	}
 }
+
+// The release signing key is built in, and is a real Ed25519 public key
+// (a bad line would stop the control server at start).
+func TestTrustedKeyBuiltIn(t *testing.T) {
+	if len(update.TrustedKeys) == 0 {
+		t.Fatal("no trusted key: no update could ever be verified")
+	}
+	for _, k := range update.TrustedKeys {
+		if len(k) != ed25519.PublicKeySize {
+			t.Fatalf("a key of %d bytes", len(k))
+		}
+	}
+}

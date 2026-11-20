@@ -7,6 +7,16 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [0.3.0-rc.2] - 2026-11-20
+
+The first release to install: Phases 3 to 7 (0.3.0-rc.1's build stopped at a test and was never published) and the control server updating itself. Try it on a test server before production.
+
+### Known issues
+- The acceptance runs on a real server are not done yet: Phase 5 ([#287](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/287)), Phase 6 ([#322](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/322)), Phase 7 ([#346](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/346)) and updates ([#348](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/348)).
+- Connecting GitHub fails with "Invalid GitHub App configuration" ([#359](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/359)).
+- Long dialogs such as Add storage are cut off on short screens ([#360](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/360)).
+- Updating from the dashboard needs the release signing key and bucket set up first; until a release carries the key, update with the command.
+
 ### Added (the control server updates itself)
 - **Update from the dashboard:** Settings, Control server, Updates shows what is running, a newer version with what changed, and **Update**. Stackstead checks every hour, on the channel you choose (pre-releases too, or final versions only). Instance admins also see a waiting version in the bell.
 - **Safe by design:** releases are signed and kept in a private bucket your control server reads with a read-only key; a file that does not match the signature is refused. Stackstead is backed up first, and a version that does not start is put back by itself. The update runs on the server, outside the control server, and checks everything again before running. It is in Activity.

@@ -25,14 +25,20 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 )
 
+// sentence is an error that is a whole sentence for the screen (capital
+// letter and full stop), which Go's usual error style does not allow.
+type sentence string
+
+func (s sentence) Error() string { return string(s) }
+
 // Errors, each a plain sentence for the screen.
 var (
-	ErrUpdateRunning = errors.New("An update is already running.")
-	ErrNoRoom        = errors.New("There is not enough free disk for the update and its backup.")
-	ErrNoBackup      = errors.New("There is no backup of Stackstead to go back to.")
-	ErrBackupFailed  = errors.New("Stackstead could not be backed up, so the update did not start.")
-	ErrBadFile       = errors.New("A downloaded file did not match the signed release, so the update did not start.")
-	ErrNotOffered    = errors.New("That version is not the one on offer; check for updates first.")
+	ErrUpdateRunning error = sentence("An update is already running.")
+	ErrNoRoom        error = sentence("There is not enough free disk for the update and its backup.")
+	ErrNoBackup      error = sentence("There is no backup of Stackstead to go back to.")
+	ErrBackupFailed  error = sentence("Stackstead could not be backed up, so the update did not start.")
+	ErrBadFile       error = sentence("A downloaded file did not match the signed release, so the update did not start.")
+	ErrNotOffered    error = sentence("That version is not the one on offer; check for updates first.")
 )
 
 // Default places, on a control server.
