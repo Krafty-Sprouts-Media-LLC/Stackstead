@@ -125,3 +125,22 @@ func TestCleanerHidesJSONShapes(t *testing.T) {
 		t.Fatalf("plain JSON changed: %q", got)
 	}
 }
+
+// A lowercase basic credential in a JSON log, and a password in the form
+// url.UserPassword writes it (spaces as %20), are hidden (final review 4, 5).
+func TestCleanerHidesLowercaseBasicAndUserinfoForm(t *testing.T) {
+	f := setup(t)
+	f.set(t, map[string]any{"name": "DB_PASS", "value": "p@ss word-7781", "secret": true, "serviceId": f.web})
+	clean := f.cleaner(t, f.web)
+	for text, leak := range map[string]string{
+		`{"authorization":"basic dXNlcjpzM2NyZXQ="}`: "dXNlcjpzM2NyZXQ",
+		`using p%40ss%20word-7781 as the password`:   "p%40ss%20word-7781",
+	} {
+		if got := clean(text); strings.Contains(got, leak) {
+			t.Errorf("%q cleaned to %q", text, got)
+		}
+	}
+	if got := clean("a basic setup guide"); got != "a basic setup guide" {
+		t.Fatalf("plain text changed: %q", got)
+	}
+}

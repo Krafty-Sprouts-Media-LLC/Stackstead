@@ -32,7 +32,7 @@ var shapes = []struct {
 	with string
 }{
 	{regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----`), Hidden},
-	{regexp.MustCompile(`(?i)(authorization:\s*(?:bearer|basic)\s+)[A-Za-z0-9._~+/=-]+`), "${1}" + Hidden},
+	{regexp.MustCompile(`(?i)(authorization"?\s*[:=]\s*"?\s*(?:bearer|basic)\s+)[A-Za-z0-9._~+/=-]+`), "${1}" + Hidden},
 	{regexp.MustCompile(`(?i)\b((?:password|passwd|pwd|secret|token|api[_-]?key)"?\s*[=:]\s*"?)[^\s"&,;]+`), "${1}" + Hidden},
 	// A bearer or basic credential anywhere (JSON logs, curl lines), not only
 	// in an Authorization header. Case is kept so "basic setup" stays.
@@ -92,7 +92,9 @@ func CleanerFor(ctx context.Context, q db.Querier, box *secrets.Box, wsID, servi
 		for _, m := range requirePass.FindAllStringSubmatch(v, -1) {
 			add(m[1])
 		}
-		for _, form := range []string{v, url.QueryEscape(v), url.PathEscape(v),
+		// url.UserPassword is how a database URL carries it (spaces as %20).
+		userinfo := strings.TrimPrefix(url.UserPassword("x", v).String(), "x:")
+		for _, form := range []string{v, url.QueryEscape(v), url.PathEscape(v), userinfo,
 			base64.StdEncoding.EncodeToString([]byte(v)), base64.URLEncoding.EncodeToString([]byte(v)),
 			base64.RawStdEncoding.EncodeToString([]byte(v)), base64.RawURLEncoding.EncodeToString([]byte(v))} {
 			add(form)
