@@ -3,6 +3,7 @@
 // technical line and what can be done about it; and what ended in the last
 // 90 days. Only what exists is shown: who is on an alert, the assistant's
 // fixes, an alert's story and the rules editor join with their own work.
+
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { toast } from 'sonner'
@@ -16,6 +17,7 @@ import {
 	type SnoozeFor,
 	snoozeAlert,
 } from '@/api/alerts'
+import { AskButton } from '@/assistant/Dock'
 import { Confirm } from '@/components/confirm'
 import { Dot, EmptyState, PageTitle, Panel, StatusPill } from '@/components/kit'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -219,6 +221,11 @@ function Detail({ a }: { a: Alert }) {
 							Open it
 						</HrefLink>
 					)}
+					<AskButton
+						label="Investigate with AI"
+						question="Investigate this alert: why did it happen, and what should I do?"
+						subject={{ label: a.name, context: { kind: 'investigate', alertId: a.id } }}
+					/>
 					{atLeast(w.role, 'developer') && !quiet && (
 						<>
 							<Button

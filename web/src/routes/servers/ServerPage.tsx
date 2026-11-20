@@ -8,6 +8,7 @@ import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import { ApiError, api } from '@/api/client'
 import type { MetricsRange, Server, ServerMetrics } from '@/api/types'
+import type { Subject } from '@/assistant/useAssistant'
 import { FormError } from '@/auth/layout'
 import {
 	EmptyState,
@@ -271,6 +272,19 @@ function Charts({
 	const toMbps = (vals: (number | null)[] | undefined) =>
 		(vals ?? []).map((v) => (v == null ? null : +((v * 8) / 1e6).toFixed(2)))
 	const u = usage(s)
+	const explain = (metric: string): Subject | undefined =>
+		m?.times.length
+			? {
+					label: s.name,
+					context: {
+						kind: 'explain',
+						serverId: s.id,
+						metric,
+						from: m.times[0],
+						to: m.times[m.times.length - 1],
+					},
+				}
+			: undefined
 	const lastNet = (vals: (number | null)[] | undefined) => {
 		const v = [...(vals ?? [])].reverse().find((x) => x != null)
 		return v == null ? '—' : rate(v)
@@ -279,6 +293,7 @@ function Charts({
 		<>
 			<ChartCard
 				title="CPU"
+				explain={explain('cpu')}
 				value={now(`${u?.cpu ?? 0}%`)}
 				sub={s.cpuCount ? `${s.cpuCount} cores` : undefined}
 			>
@@ -298,7 +313,7 @@ function Charts({
 				/>
 			</ChartCard>
 			<div className="mt-4 grid gap-4 lg:grid-cols-2">
-				<ChartCard title="Memory" value={now(`${u?.mem ?? 0}%`)}>
+				<ChartCard title="Memory" explain={explain('memory')} value={now(`${u?.mem ?? 0}%`)}>
 					<MetricChart
 						labels={labels}
 						height={140}
@@ -321,7 +336,7 @@ function Charts({
 						]}
 					/>
 				</ChartCard>
-				<ChartCard title="Disk" value={now(`${u?.disk ?? 0}%`)}>
+				<ChartCard title="Disk" explain={explain('disk')} value={now(`${u?.disk ?? 0}%`)}>
 					<MetricChart
 						labels={labels}
 						height={140}

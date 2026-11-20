@@ -3,6 +3,8 @@
 import { CircleHelpIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { ServerStatus as Conn, Server } from '@/api/types'
+import { AskButton } from '@/assistant/Dock'
+import type { Subject } from '@/assistant/useAssistant'
 import { Meter, MeterCell, Panel, Status, type Tone } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -239,18 +241,29 @@ export function ChartCard({
 	title,
 	value,
 	sub,
+	explain,
 	children,
 	className,
 }: {
 	title: string
 	value: ReactNode
 	sub?: ReactNode
+	/** The Explain shortcut: what the chart shows, as IDs and a range. */
+	explain?: Subject
 	children: ReactNode
 	className?: string
 }) {
 	return (
 		<section className={cn('rounded-xl bg-card p-4 ring-1 ring-foreground/10', className)}>
-			<div className="mb-3">
+			<div className="relative mb-3">
+				{explain && (
+					<AskButton
+						className="absolute top-0 right-0"
+						label="Explain"
+						question={`Explain the ${title.toLowerCase()} chart: what happened in this time, and why?`}
+						subject={explain}
+					/>
+				)}
 				<div className="text-[12px] text-muted-foreground">{title}</div>
 				<div className="mt-0.5 text-lg font-semibold tabular-nums">{value}</div>
 				{sub && <div className="text-[12px] text-muted-foreground">{sub}</div>}

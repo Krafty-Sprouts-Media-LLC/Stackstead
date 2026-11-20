@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
+import { AskButton } from '@/assistant/Dock'
 import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -65,6 +66,14 @@ export function Banner({ d, steps, list }: { d: Pipeline; steps: Step[]; list: R
 							snaps.map((s) => (
 								<RestoreSnapshot key={s.key} d={d} databaseId={s.key.slice('snapshot:'.length)} />
 							))}
+						<AskButton
+							label="Debug with AI"
+							question={`Why did this deploy fail at the ${word} step, and how do I fix it?`}
+							subject={{
+								label: d.services.length === 1 ? d.services[0].name : d.label || 'this deploy',
+								context: { kind: 'debug', deploymentId: d.id },
+							}}
+						/>
 					</div>
 					<FormError>{act.error?.message}</FormError>
 				</AlertDescription>

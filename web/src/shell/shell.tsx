@@ -5,9 +5,19 @@
 // top bar says where you are and what is deploying. Only built areas show.
 import { useQuery } from '@tanstack/react-query'
 import { Link, useMatchRoute, useNavigate, useRouterState } from '@tanstack/react-router'
-import { CheckIcon, ChevronsUpDownIcon, LayersIcon, PanelLeftIcon, PlusIcon, SearchIcon } from 'lucide-react'
+import {
+	CheckIcon,
+	ChevronsUpDownIcon,
+	LayersIcon,
+	PanelLeftIcon,
+	PlusIcon,
+	SearchIcon,
+	SparklesIcon,
+} from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
 import { workspaceDeploymentsQuery } from '@/api/apps'
+import { Dock } from '@/assistant/Dock'
+import { AssistantProvider, useOptionalAssistant } from '@/assistant/useAssistant'
 import { useMe } from '@/auth/session'
 import { PRODUCT_NAME } from '@/brand'
 import { Tag } from '@/components/kit'
@@ -263,6 +273,7 @@ function TopBar({
 				</HrefLink>
 			)}
 			<div className="ml-auto flex items-center gap-2">
+				{current && <AssistantButton />}
 				{current && <Bell ws={current.id} />}
 				<AccountMenu />
 			</div>
@@ -270,8 +281,55 @@ function TopBar({
 	)
 }
 
+/** Opens and closes the assistant dock (also Ctrl J, Cmd J on a Mac). */
+function AssistantButton() {
+	const a = useOptionalAssistant()
+	if (!a) return null
+	return (
+		<button
+			type="button"
+			onClick={a.toggle}
+			aria-pressed={a.open}
+			title={`Ask the assistant (${shortcutLabel().slice(0, -1)}J)`}
+			className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-ink-2 hover:bg-sunken aria-pressed:bg-brand-soft aria-pressed:text-brand"
+		>
+			<SparklesIcon className="size-4" />
+			<span className="hidden sm:inline">Assistant</span>
+		</button>
+	)
+}
+
+/** Ctrl J (Cmd J on a Mac) opens and closes the dock on every page. */
+function AssistantKey() {
+	const a = useOptionalAssistant()
+	const toggle = a?.toggle
+	useEffect(() => {
+		if (!toggle) return
+		const onKey = (e: globalThis.KeyboardEvent) => {
+			if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j') {
+				e.preventDefault()
+				toggle()
+			}
+		}
+		window.addEventListener('keydown', onKey)
+		return () => window.removeEventListener('keydown', onKey)
+	}, [toggle])
+	return null
+}
+
 /** The signed-in frame around every dashboard page. */
 export function Shell({ children }: { children: ReactNode }) {
+	const ws = useWorkspace()
+	if (!ws) return <Frame>{children}</Frame>
+	return (
+		<AssistantProvider ws={ws.id}>
+			<AssistantKey />
+			<Frame>{children}</Frame>
+		</AssistantProvider>
+	)
+}
+
+function Frame({ children }: { children: ReactNode }) {
 	const path = useRouterState({ select: (s) => s.location.pathname })
 	const ws = useWorkspace()
 	const thing = ws ? thingAt(path) : undefined
@@ -311,7 +369,12 @@ export function Shell({ children }: { children: ReactNode }) {
 			</aside>
 			<div className="flex min-w-0 flex-1 flex-col">
 				<TopBar onMenu={() => setOpen((o) => !o)} folded={!!thing} running={running.data} />
-				<main className="mx-auto w-full max-w-[1400px] flex-1 px-4 pt-[22px] pb-10 md:px-7">{children}</main>
+				<div className="flex min-w-0 flex-1">
+					<main className="mx-auto w-full min-w-0 max-w-[1400px] flex-1 px-4 pt-[22px] pb-10 md:px-7">
+						{children}
+					</main>
+					{ws && <Dock ws={ws.id} />}
+				</div>
 				{ws && <SearchDialog open={finding} onOpenChange={setFinding} />}
 			</div>
 		</div>

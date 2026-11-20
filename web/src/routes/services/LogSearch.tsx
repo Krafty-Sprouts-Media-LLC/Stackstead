@@ -5,7 +5,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
 import type { Service } from '@/api/apps'
+import { assistantSettingsQuery } from '@/api/assistant'
 import { type KeptLine, type LogPage, logCountsQuery, logsAround, searchLogs } from '@/api/observe'
+import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { FormError } from '@/auth/layout'
 import { Hint } from '@/components/kit'
 import { Button } from '@/components/ui/button'
@@ -75,7 +77,17 @@ function Histogram({ s, onPick }: { s: Service; onPick: (from: string, to: strin
 	)
 }
 
-function Line({ l, mark, onAround }: { l: KeptLine; mark?: boolean; onAround?: () => void }) {
+function Line({
+	l,
+	mark,
+	onAround,
+	onExplain,
+}: {
+	l: KeptLine
+	mark?: boolean
+	onAround?: () => void
+	onExplain?: () => void
+}) {
 	return (
 		<div
 			className={cn(
@@ -107,8 +119,33 @@ function Line({ l, mark, onAround }: { l: KeptLine; mark?: boolean; onAround?: (
 					Around
 				</button>
 			)}
+			{onExplain && l.cursor && (
+				<button
+					type="button"
+					onClick={onExplain}
+					aria-label="Explain this line with the assistant"
+					className="shrink-0 font-sans text-[11px] text-zinc-400 opacity-0 group-hover:opacity-100 focus:opacity-100"
+				>
+					Explain
+				</button>
+			)}
 		</div>
 	)
+}
+
+/** The Explain shortcut on a log line, once the assistant can answer. */
+function useExplainLine(s: Service): ((l: KeptLine) => void) | undefined {
+	const a = useOptionalAssistant()
+	const w = useCurrentWorkspace()
+	const settings = useQuery({ ...assistantSettingsQuery(w.id), enabled: !!a })
+	const st = settings.data
+	if (!a || !st?.keySet || !st.on || !st.installationOn) return undefined
+	return (l) =>
+		l.cursor &&
+		a.shortcut(
+			{ label: s.name, context: { kind: 'explain', serviceId: s.id, logCursor: l.cursor } },
+			'Explain this log line: what does it mean, and does it matter?',
+		)
 }
 
 /** The search half of the Logs section. at opens it at a moment (an alert's link). */
@@ -125,6 +162,7 @@ export function LogSearch({ s, at }: { s: Service; at?: string }) {
 				}
 			: null,
 	)
+	const explain = useExplainLine(s)
 	const [pages, setPages] = useState<LogPage[]>([])
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState('')
@@ -242,6 +280,7 @@ export function LogSearch({ s, at }: { s: Service; at?: string }) {
 								l={l}
 								mark={around?.cursor === l.cursor}
 								onAround={() => void openAround(l)}
+								onExplain={explain ? () => explain(l) : undefined}
 							/>
 						))}
 						{last?.next && (

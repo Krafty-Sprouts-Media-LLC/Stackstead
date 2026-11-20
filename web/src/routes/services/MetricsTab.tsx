@@ -7,6 +7,8 @@ import { useState } from 'react'
 import type { Service } from '@/api/apps'
 import { serviceMetricsQuery } from '@/api/observe'
 import type { MetricsRange } from '@/api/types'
+import { AskButton } from '@/assistant/Dock'
+import type { Subject } from '@/assistant/useAssistant'
 import { Panel, RangePicker } from '@/components/kit'
 import { MetricChart } from '@/components/metric-chart'
 import { useCurrentWorkspace } from '@/workspace'
@@ -20,12 +22,31 @@ function label(iso: string, range: MetricsRange): string {
 		: d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
 }
 
-function Chart({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
+function Chart({
+	title,
+	note,
+	explain,
+	children,
+}: {
+	title: string
+	note?: string
+	/** The Explain shortcut: what the chart shows, as IDs and a range. */
+	explain?: Subject
+	children: React.ReactNode
+}) {
 	return (
 		<section className="rounded-[10px] border bg-surface p-4" aria-label={title}>
 			<div className="mb-2 flex items-baseline gap-2">
 				<h3 className="text-sm font-semibold">{title}</h3>
 				{note && <span className="text-[12.5px] text-ink-3">{note}</span>}
+				{explain && (
+					<AskButton
+						className="ml-auto"
+						label="Explain"
+						question={`Explain the ${title.toLowerCase()} chart: what happened in this time, and why?`}
+						subject={explain}
+					/>
+				)}
 			</div>
 			{children}
 		</section>
@@ -39,6 +60,19 @@ export function MetricsTab({ s }: { s: Service }) {
 	const q = useQuery(serviceMetricsQuery(w.id, s.id, range))
 	const m = q.data
 	const labels = (m?.times ?? []).map((t) => label(t, range))
+	const explain = (metric: string): Subject | undefined =>
+		m?.times.length
+			? {
+					label: s.name,
+					context: {
+						kind: 'explain',
+						serviceId: s.id,
+						metric,
+						from: m.times[0],
+						to: m.times[m.times.length - 1],
+					},
+				}
+			: undefined
 	return (
 		<div className="grid gap-4">
 			<div className="flex flex-wrap items-center gap-3">
@@ -55,7 +89,7 @@ export function MetricsTab({ s }: { s: Service }) {
 				<>
 					{m.requests && (
 						<div className="grid gap-4 lg:grid-cols-3">
-							<Chart title="Requests" note="per time on the chart">
+							<Chart title="Requests" note="per time on the chart" explain={explain('requests')}>
 								<MetricChart
 									labels={labels}
 									height={150}
@@ -63,7 +97,7 @@ export function MetricsTab({ s }: { s: Service }) {
 									series={[{ key: 'req', name: 'Requests', values: m.requests.sum }]}
 								/>
 							</Chart>
-							<Chart title="Errors" note="answers in the 400s and 500s">
+							<Chart title="Errors" note="answers in the 400s and 500s" explain={explain('errors')}>
 								<MetricChart
 									labels={labels}
 									height={150}
@@ -80,7 +114,11 @@ export function MetricsTab({ s }: { s: Service }) {
 									]}
 								/>
 							</Chart>
-							<Chart title="Response time" note="half answer within the median">
+							<Chart
+								title="Response time"
+								note="half answer within the median"
+								explain={explain('response_time')}
+							>
 								<MetricChart
 									labels={labels}
 									height={150}
@@ -96,7 +134,7 @@ export function MetricsTab({ s }: { s: Service }) {
 						</div>
 					)}
 					<div className="grid gap-4 lg:grid-cols-2">
-						<Chart title="CPU" note="share of the server">
+						<Chart title="CPU" note="share of the server" explain={explain('cpu')}>
 							<MetricChart
 								labels={labels}
 								height={150}
@@ -111,6 +149,7 @@ export function MetricsTab({ s }: { s: Service }) {
 						</Chart>
 						<Chart
 							title="Memory"
+							explain={explain('memory')}
 							note={m.memLimitBytes ? `of ${(m.memLimitBytes / 1e6).toFixed(0)} MB` : undefined}
 						>
 							<MetricChart
