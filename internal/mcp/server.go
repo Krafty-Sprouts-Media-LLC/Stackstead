@@ -46,9 +46,15 @@ func Handler(d *Deps) http.Handler {
 		SessionTimeout:             d.sessionIdle(),
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, err := d.resolve(r.Context(), r.Header); err != nil {
+		c, err := d.resolve(r.Context(), r.Header)
+		if err != nil {
 			d.logRefused(r.Context(), r.Header, "", toolCalled(r), err)
 			writeRefusal(w, err)
+			return
+		}
+		// Starting a session counts against the key's calls a minute.
+		if method, _ := requested(r); method == "initialize" && !d.allow(c.token.ID) {
+			writeRefusal(w, errTooMany)
 			return
 		}
 		h.ServeHTTP(w, r)
@@ -177,23 +183,32 @@ func (d *Deps) tool(name string) sdk.ToolHandler {
 // can be logged against it; "" when the request is not a tool call. The
 // body is put back.
 func toolCalled(r *http.Request) string {
+	if method, name := requested(r); method == "tools/call" {
+		return name
+	}
+	return ""
+}
+
+// requested reads a POST's JSON-RPC method and, for a tool call, the tool's
+// name; the body is put back.
+func requested(r *http.Request) (method, name string) {
 	if r.Method != http.MethodPost || r.Body == nil {
-		return ""
+		return "", ""
 	}
 	b, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	_ = r.Body.Close()
 	r.Body = io.NopCloser(bytes.NewReader(b))
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	var m struct {
 		Method string
 		Params struct{ Name string }
 	}
-	if json.Unmarshal(b, &m) != nil || m.Method != "tools/call" {
-		return ""
+	if json.Unmarshal(b, &m) != nil {
+		return "", ""
 	}
-	return m.Params.Name
+	return m.Method, m.Params.Name
 }
 
 func itoa(n int) string {

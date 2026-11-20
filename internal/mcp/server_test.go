@@ -332,3 +332,32 @@ func TestRefusalsLogged(t *testing.T) {
 		t.Fatalf("calls with a revoked key logged = %d, want 1", n)
 	}
 }
+
+// A session nobody uses is closed (final review Important 2).
+func TestIdleSessionClosed(t *testing.T) {
+	w := newWorld(t, func(d *mcp.Deps) { d.SessionIdle = 300 * time.Millisecond })
+	k, _ := w.key(t, w.dev, map[string]any{})
+	cs, err := w.connect(t, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1500 * time.Millisecond)
+	if _, _, err := call(cs, "list_services", nil); err == nil {
+		t.Fatal("an idle session still answered")
+	}
+}
+
+// Starting a session counts against the key's calls a minute, so a loop of
+// initialize cannot fill the control server with sessions (Important 2).
+func TestInitializeCounted(t *testing.T) {
+	w := newWorld(t, func(d *mcp.Deps) { d.PerMinute = 2 })
+	k, _ := w.key(t, w.dev, map[string]any{})
+	for i := range 2 {
+		if _, err := w.connect(t, k); err != nil {
+			t.Fatalf("session %d: %v", i+1, err)
+		}
+	}
+	if _, err := w.connect(t, k); err == nil {
+		t.Fatal("a third session in a minute was started with a limit of two")
+	}
+}
