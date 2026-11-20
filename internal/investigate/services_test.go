@@ -18,6 +18,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db/dbtest"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/investigate"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
@@ -257,5 +258,57 @@ func TestSettingsCommandsCleaned(t *testing.T) {
 	}
 	if !strings.Contains(string(raw), "app.js") {
 		t.Fatalf("the command is gone: %s", raw)
+	}
+}
+
+// recent_changes also shows what is recorded against the service's
+// deploys, variables and domains, not only against the service itself
+// (mid-review I4). A viewer sees no variable names, including in a
+// required-variables change (mid-review #15).
+func TestRecentChangesAroundTheService(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	w.secretVar(t) // variable.set rows, recorded against each variable
+	var env uuid.UUID
+	_ = w.pool.QueryRow(ctx, `select environment_id from services where id = $1`, w.web).Scan(&env)
+	dep, err := deploys.Create(ctx, w.pool, deploys.Deployment{WorkspaceID: w.ws, EnvironmentID: env, ServiceID: &w.web, ServiceIDs: []uuid.UUID{w.web},
+		Trigger: deploys.TriggerDashboard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dom := uuid.Must(uuid.NewV7())
+	_, _ = w.pool.Exec(ctx, `insert into domains (id, workspace_id, service_id, host) values ($1, $2, $3, 'shop.example.com')`, dom, w.ws, w.web)
+	for _, r := range [][3]string{
+		{"deployment", dep.String(), "Started a deploy of a-web"},
+		{"domain", dom.String(), "Added shop.example.com to a-web."},
+		{"service", w.web.String(), "Required STRIPE_KEY before a deploy"},
+	} {
+		action := "x." + r[0]
+		if r[0] == "service" {
+			action = "service.set_required_vars"
+		}
+		if _, err := w.pool.Exec(ctx, `insert into activity (workspace_id, actor_kind, actor_label, action, target_kind, target_id, summary)
+			values ($1, 'person', 'o@example.com', $2, $3, $4, $5)`, w.ws, action, r[0], r[1], r[2]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The rows carry the database's clock; put them inside the world's day.
+	_, _ = w.pool.Exec(ctx, `update activity set at = $1 where workspace_id = $2`, w.now.Add(-time.Minute), w.ws)
+	out, err := w.ask(w.dev, all, "recent_changes", map[string]any{"service": w.web.String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(out)
+	for _, want := range []string{"Started a deploy of a-web", "shop.example.com", "STRIPE_KEY"} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("recent changes miss %q: %s", want, raw)
+		}
+	}
+	out, err = w.ask(w.viewer, &actions.Scope{AllProjects: true}, "recent_changes", map[string]any{"service": w.web.String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := json.Marshal(out); strings.Contains(string(raw), "STRIPE_KEY") || !strings.Contains(string(raw), "shop.example.com") {
+		t.Fatalf("a viewer's recent changes: %s", raw)
 	}
 }

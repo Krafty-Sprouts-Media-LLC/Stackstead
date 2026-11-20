@@ -7,6 +7,7 @@ package investigate
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -213,8 +214,18 @@ func registerServices(reg *actions.Registry, d Deps) {
 				in.From = d.now().Add(-24 * time.Hour)
 			}
 			from, to := in.bounds(d.now())
-			rows, err := tx.Query(ctx, `select at, actor_label, summary, action from activity
-				where workspace_id = $1 and target_id = $2 and at between $3 and $4 order by at desc limit 50`, c.WorkspaceID, t.ID.String(), from, to)
+			// What is recorded against the service, its deploys, its variables
+			// (and the environment's shared ones), its domains, and its
+			// environment as a whole (a promote, discarded changes).
+			rows, err := tx.Query(ctx, `select a.at, a.actor_label, a.summary, a.action from activity a
+				where a.workspace_id = $1 and a.at between $3 and $4 and (
+					(a.target_kind = 'service' and a.target_id = $2::uuid::text)
+					or (a.target_kind = 'deployment' and a.target_id in (select id::text from deployments where $2::uuid = any(service_ids) or service_id = $2::uuid))
+					or (a.target_kind = 'variable' and a.target_id in (select v.id::text from variables v join services s on s.environment_id = v.environment_id
+						where s.id = $2 and (v.service_id = $2 or v.service_id is null)))
+					or (a.target_kind = 'domain' and a.target_id in (select id::text from domains where service_id = $2))
+					or (a.target_kind = 'environment' and a.target_id = (select environment_id::text from services where id = $2)))
+				order by a.at desc limit 50`, c.WorkspaceID, t.ID, from, to)
 			if err != nil {
 				return nil, err
 			}
@@ -226,8 +237,12 @@ func registerServices(reg *actions.Registry, d Deps) {
 					rows.Close()
 					return nil, err
 				}
-				if !seesNames(c) && len(action) >= 8 && action[:8] == "variable" {
+				switch {
+				case seesNames(c):
+				case strings.HasPrefix(action, "variable"):
 					x.What = "Changed a variable"
+				case action == "service.set_required_vars":
+					x.What = "Changed which variables a deploy needs"
 				}
 				changes = append(changes, x)
 			}
