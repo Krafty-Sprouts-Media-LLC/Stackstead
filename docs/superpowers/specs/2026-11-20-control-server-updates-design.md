@@ -1,6 +1,6 @@
 # The control server updates itself: design
 
-Status: draft for the owner's approval. Issue: #348.
+Status: approved by the owner on 2026-11-20. Issue: #348; plan: docs/superpowers/plans/2026-11-20-control-server-updates.md (tasks #349 to #358).
 
 ## 1. Why
 
