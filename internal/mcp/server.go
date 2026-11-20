@@ -37,7 +37,14 @@ func Handler(d *Deps) http.Handler {
 			return nil
 		}
 		return d.server(c)
-	}, nil)
+	}, &sdk.StreamableHTTPOptions{
+		// Behind Stackstead's proxy the control server listens on 127.0.0.1
+		// and requests keep their public Host, which the SDK's DNS-rebinding
+		// guard would refuse. Every request needs a bearer key, which a
+		// rebinding page cannot send.
+		DisableLocalhostProtection: true,
+		SessionTimeout:             d.sessionIdle(),
+	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, err := d.resolve(r.Context(), r.Header); err != nil {
 			d.logRefused(r.Context(), r.Header, "", toolCalled(r), err)

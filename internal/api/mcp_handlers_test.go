@@ -165,3 +165,27 @@ func TestMCPKeyCannotDeployOrWhoami(t *testing.T) {
 		t.Fatal("whoami answered an MCP key")
 	}
 }
+
+// Behind Stackstead's proxy the control server listens on 127.0.0.1 and
+// the request keeps its public Host: /mcp must still answer (final review
+// Critical 1: the SDK's DNS-rebinding guard refused it).
+func TestMCPBehindTheProxy(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	e.do(c, "PUT", "/api/v1/workspaces/"+ws+"/mcp", map[string]any{"enabled": true})
+	_, out := e.do(c, "POST", "/api/v1/workspaces/"+ws+"/tokens", map[string]any{"name": "claude", "scope": "mcp", "allProjects": true})
+	body := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`
+	req, _ := http.NewRequest("POST", e.srv.URL+"/mcp", strings.NewReader(body))
+	req.Host = "panel.example.com"
+	req.Header.Set("Authorization", "Bearer "+out["token"].(string))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("initialize behind the proxy = %d, want 200", res.StatusCode)
+	}
+}

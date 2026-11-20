@@ -38,9 +38,22 @@ type Deps struct {
 	PerMinute int
 	// MaxAnswer is the longest answer in bytes (DefaultMaxAnswer when 0).
 	MaxAnswer int
+	// SessionIdle closes a session after this long without a request
+	// (DefaultSessionIdle when 0).
+	SessionIdle time.Duration
 
 	mu    sync.Mutex
 	calls map[uuid.UUID][]time.Time
+}
+
+// DefaultSessionIdle is how long an unused session is kept.
+const DefaultSessionIdle = 30 * time.Minute
+
+func (d *Deps) sessionIdle() time.Duration {
+	if d.SessionIdle > 0 {
+		return d.SessionIdle
+	}
+	return DefaultSessionIdle
 }
 
 func (d *Deps) now() time.Time {
