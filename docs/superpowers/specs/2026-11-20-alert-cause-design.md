@@ -1,6 +1,6 @@
 # Phase 8, first part: the cause on every alert: design
 
-Status: written 2026-11-20, waiting for the owner's approval. Issue #392, milestone "Phase 8: Observe complete". Drawing: `redesign/v3/alert-cause.html` (approved 2026-11-20).
+Status: approved by the owner, 2026-11-20. Issue #392, milestone "Phase 8: Observe complete". Drawing: `redesign/v3/alert-cause.html` (approved 2026-11-20).
 
 ## 1. Why
 
