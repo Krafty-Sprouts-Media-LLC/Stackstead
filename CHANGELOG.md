@@ -7,9 +7,9 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
-## [0.3.0-rc.3] - 2026-11-20
+## [0.4.0-rc.1] - 2026-11-20
 
-The assistant in the dashboard, fixes for GitHub and long dialogs, and the first release to install with the **Update** button. Try it on a test server before production.
+The start of 0.4.0: the assistant in the dashboard, with fixes for GitHub and long dialogs. 0.3.0 ends at rc.2. The first release to install with the **Update** button. Try it on a test server before production.
 
 ### Known issues
 - The acceptance runs on a real server are not done yet: Phase 5 ([#287](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/287)), Phase 6 ([#322](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/322)), Phase 7 ([#346](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/346)), updates ([#348](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/348)) and the assistant ([#332](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/332)).
