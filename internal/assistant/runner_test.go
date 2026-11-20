@@ -19,6 +19,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/assistant"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 )
 
 // clock is a settable time.
@@ -364,12 +365,66 @@ func TestContextIsIDsOnly(t *testing.T) {
 	if !strings.Contains(req.System, "a-web (production, A)") || !strings.Contains(req.System, "memory") || req.Effort != "low" {
 		t.Fatalf("system %q effort %q", req.System, req.Effort)
 	}
-	if _, _, err := w.ask(context.Background(), nil, "Investigate", assistant.PageContext{Kind: "investigate", ServiceID: &w.other}); err != nil {
+	if _, _, err := w.ask(context.Background(), nil, "Investigate", assistant.PageContext{Kind: "investigate", ServiceID: &w.web}); err != nil {
 		t.Fatal(err)
 	}
-	req = w.prov.turns()[1]
-	if strings.Contains(req.System, "b-web") || req.Effort != "high" {
-		t.Fatalf("another project's service named: %q, effort %q", req.System, req.Effort)
+	if req = w.prov.turns()[1]; req.Effort != "high" {
+		t.Fatalf("investigate effort %q", req.Effort)
+	}
+}
+
+func TestContextForAnotherProjectRefused(t *testing.T) {
+	w := newRunWorld(t, func(int, assistant.TurnRequest) (assistant.Message, assistant.Usage, error) {
+		return textTurn("ok"), spent(), nil
+	})
+	alert := uuid.Must(uuid.NewV7())
+	if _, err := w.pool.Exec(context.Background(), `insert into alerts (id, workspace_id, kind, subject_kind, subject_id, name, severity, opened_at, title, what, matters, todo)
+		values ($1, $2, 'service-down', 'service', $3, 'b-web', 'action', now(), 't', 'w', 'm', 'd')`, alert, w.ws, w.other); err != nil {
+		t.Fatal(err)
+	}
+	stranger := uuid.Must(uuid.NewV7())
+	for name, pc := range map[string]assistant.PageContext{
+		"service in B":   {Kind: "explain", ServiceID: &w.other},
+		"alert about B":  {Kind: "investigate", AlertID: &alert},
+		"unknown server": {Kind: "explain", ServerID: &stranger},
+		"unknown deploy": {Kind: "debug", DeploymentID: &stranger},
+	} {
+		if _, _, err := w.ask(context.Background(), nil, "Why?", pc); !errors.Is(err, projects.ErrNotFound) {
+			t.Errorf("%s = %v", name, err)
+		}
+	}
+	if len(w.prov.turns()) != 0 {
+		t.Fatal("the model was asked about something the person may not see")
+	}
+}
+
+func TestLogCursorOnlyForLogReaders(t *testing.T) {
+	w := newRunWorld(t, func(int, assistant.TurnRequest) (assistant.Message, assistant.Usage, error) {
+		return textTurn("ok"), spent(), nil
+	})
+	pc := assistant.PageContext{Kind: "explain", ServiceID: &w.web, LogCursor: "c1"}
+	if _, err := w.runner.Ask(context.Background(), w.viewer, w.ws, nil, "What is this line?", pc, func(assistant.StreamEvent) {}); !errors.Is(err, actions.ErrForbidden) {
+		t.Fatalf("a viewer with a log line = %v", err)
+	}
+	if _, _, err := w.ask(context.Background(), nil, "What is this line?", pc); err != nil {
+		t.Fatal(err)
+	}
+	if s := w.prov.turns()[0].System; !strings.Contains(s, "cursor c1") {
+		t.Fatalf("system %q", s)
+	}
+}
+
+func TestExplainChartNamesMetricAndRange(t *testing.T) {
+	w := newRunWorld(t, func(int, assistant.TurnRequest) (assistant.Message, assistant.Usage, error) {
+		return textTurn("ok"), spent(), nil
+	})
+	from, to := time.Date(2026, 11, 20, 17, 40, 0, 0, time.UTC), time.Date(2026, 11, 20, 18, 10, 0, 0, time.UTC)
+	if _, _, err := w.ask(context.Background(), nil, "Explain", assistant.PageContext{Kind: "explain", ServiceID: &w.web, Metric: "memory", From: &from, To: &to}); err != nil {
+		t.Fatal(err)
+	}
+	s := w.prov.turns()[0].System
+	if !strings.Contains(s, "the service a-web (production, A)") || !strings.Contains(s, "the memory chart from 2026-11-20 17:40 to 2026-11-20 18:10 UTC") {
+		t.Fatalf("system %q", s)
 	}
 }
 

@@ -152,6 +152,10 @@ func (r *Runner) Ask(ctx context.Context, actor actions.Actor, ws uuid.UUID, con
 	if err := CheckCap(ctx, r.Pool, ws, r.now(), r.Notifier); err != nil {
 		return uuid.Nil, err
 	}
+	line, err := resolveContext(ctx, r.Pool, actor, ws, pc)
+	if err != nil {
+		return uuid.Nil, err
+	}
 	if err := r.take(actor.UserID); err != nil {
 		return uuid.Nil, err
 	}
@@ -173,7 +177,7 @@ func (r *Runner) Ask(ctx context.Context, actor actions.Actor, ws uuid.UUID, con
 		return uuid.Nil, err
 	}
 	t := &turnState{r: r, ctx: ctx, actor: actor, ws: ws, conv: conv, emit: emit, prov: r.Providers(s, key),
-		req: TurnRequest{System: systemPrompt + contextLine(ctx, r.Pool, actor, ws, pc), Model: model, Effort: pc.effort(),
+		req: TurnRequest{System: systemPrompt + line, Model: model, Effort: pc.effort(),
 			Tools: ToolsFor(r.Registry, actor), Messages: TrimHistory(append(history, q), HistoryLimit)}}
 	return conv, t.run()
 }

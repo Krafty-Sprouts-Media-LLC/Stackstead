@@ -17,10 +17,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 )
 
 // Kinds of question: the dock, or a shortcut.
@@ -82,9 +84,37 @@ func (pc PageContext) effort() string {
 	return "low"
 }
 
-// contextLine is the page context as one line for the system prompt, with
-// the names of what the person may see; "" when there is nothing.
-func contextLine(ctx context.Context, q db.Querier, actor actions.Actor, ws uuid.UUID, pc PageContext) string {
+// resolveContext checks the page context against what the person may see
+// and returns it as one line for the system prompt ("" when there is
+// nothing). Something they may not see is not found, as everywhere else;
+// a log line needs a role that may read logs.
+func resolveContext(ctx context.Context, q db.Querier, actor actions.Actor, ws uuid.UUID, pc PageContext) (string, error) {
+	all, visible, err := projects.Visible(ctx, q, actor, ws)
+	if err != nil {
+		return "", err
+	}
+	// sees reports whether every service in ids is in a project the person
+	// may see, in this workspace.
+	sees := func(ids []uuid.UUID) (bool, error) {
+		var projs []uuid.UUID
+		rows, err := q.Query(ctx, `select e.project_id from services s join environments e on e.id = s.environment_id
+			where s.id = any($1) and s.workspace_id = $2`, ids, ws)
+		if err != nil {
+			return false, err
+		}
+		if projs, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID]); err != nil {
+			return false, err
+		}
+		if len(projs) != len(ids) {
+			return false, nil
+		}
+		for _, p := range projs {
+			if !all && !slices.Contains(visible, p) {
+				return false, nil
+			}
+		}
+		return true, nil
+	}
 	var parts []string
 	if pc.ServiceID != nil {
 		var svc, env, proj string
@@ -92,18 +122,24 @@ func contextLine(ctx context.Context, q db.Querier, actor actions.Actor, ws uuid
 		err := q.QueryRow(ctx, `select s.name, e.name, p.name, p.id from services s
 			join environments e on e.id = s.environment_id join projects p on p.id = e.project_id
 			where s.id = $1 and p.workspace_id = $2`, *pc.ServiceID, ws).Scan(&svc, &env, &proj, &projID)
-		if err == nil {
-			all, ids, verr := projects.Visible(ctx, q, actor, ws)
-			if verr == nil && (all || slices.Contains(ids, projID)) {
-				parts = append(parts, "the service "+svc+" ("+env+", "+proj+"), id "+pc.ServiceID.String())
-			}
+		if errors.Is(err, pgx.ErrNoRows) || err == nil && !all && !slices.Contains(visible, projID) {
+			return "", projects.ErrNotFound
 		}
+		if err != nil {
+			return "", err
+		}
+		parts = append(parts, "the service "+svc+" ("+env+", "+proj+"), id "+pc.ServiceID.String())
 	}
 	if pc.ServerID != nil {
 		var name string
-		if q.QueryRow(ctx, `select name from servers where id = $1 and workspace_id = $2`, *pc.ServerID, ws).Scan(&name) == nil {
-			parts = append(parts, "the server "+name+", id "+pc.ServerID.String())
+		err := q.QueryRow(ctx, `select name from servers where id = $1 and workspace_id = $2`, *pc.ServerID, ws).Scan(&name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", projects.ErrNotFound
 		}
+		if err != nil {
+			return "", err
+		}
+		parts = append(parts, "the server "+name+", id "+pc.ServerID.String())
 	}
 	if pc.Metric != "" {
 		chart := "the " + pc.Metric + " chart"
@@ -115,16 +151,47 @@ func contextLine(ctx context.Context, q db.Querier, actor actions.Actor, ws uuid
 		parts = append(parts, "the time from "+pc.From.UTC().Format(time.RFC3339)+" to "+pc.To.UTC().Format(time.RFC3339))
 	}
 	if pc.AlertID != nil {
+		var kind string
+		var subject uuid.UUID
+		err := q.QueryRow(ctx, `select subject_kind, subject_id from alerts where id = $1 and workspace_id = $2`, *pc.AlertID, ws).Scan(&kind, &subject)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", projects.ErrNotFound
+		}
+		if err != nil {
+			return "", err
+		}
+		if kind == "service" {
+			if ok, err := sees([]uuid.UUID{subject}); err != nil || !ok {
+				return "", errors.Join(projects.ErrNotFound, err)
+			}
+		}
 		parts = append(parts, "the alert with id "+pc.AlertID.String()+" (see list_alerts)")
 	}
 	if pc.DeploymentID != nil {
+		var ids []uuid.UUID
+		err := q.QueryRow(ctx, `select array_remove(array_append(service_ids, service_id), null) from deployments where id = $1 and workspace_id = $2`,
+			*pc.DeploymentID, ws).Scan(&ids)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", projects.ErrNotFound
+		}
+		if err != nil {
+			return "", err
+		}
+		slices.SortFunc(ids, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+		ids = slices.Compact(ids)
+		if ok, err := sees(ids); err != nil || !ok {
+			return "", errors.Join(projects.ErrNotFound, err)
+		}
 		parts = append(parts, "the deployment with id "+pc.DeploymentID.String()+" (see deployment_detail)")
 	}
 	if pc.LogCursor != "" {
+		if !actor.Role.AtLeast(tenancy.RoleDeveloper) {
+			return "", actions.ErrForbidden
+		}
 		parts = append(parts, "the log line with cursor "+pc.LogCursor+" (see log_context)")
 	}
 	if len(parts) == 0 {
-		return ""
+		return "", nil
 	}
-	return "\n\nThe person is looking at " + strings.Join(parts, "; ") + "."
+	return "\n\nThe person is looking at " + strings.Join(parts, "; ") + ".", nil
 }
