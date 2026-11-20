@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alert cause · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only this page: the cause under "What happened", its evidence, the cases
+   switcher, and the message as it arrives in Telegram. */
+.cause { margin: 0 14px 12px; padding: 10px 12px; border-radius: var(--r); background: var(--sunken); display: grid; gap: 6px; font-size: 13.5px; }
+.cause .head { display: flex; gap: 8px; align-items: baseline; }
+.cause .tag { font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
+.cause .tag.sure { background: var(--err-soft, #fde8e8); color: var(--err-ink, #9b1c1c); }
+.cause .tag.likely { background: var(--warn-soft, #fdf3d8); color: var(--warn-ink, #8a5a00); }
+.cause .tag.none { background: var(--line); color: var(--ink-2); }
+.cause ul { margin: 0; padding-left: 18px; color: var(--ink-2); font-size: 12.5px; }
+.cause ul li + li { margin-top: 2px; }
+.cause .why { font-size: 12px; color: var(--ink-3); }
+.cases { display: flex; gap: 6px; flex-wrap: wrap; }
+.msg { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 13px; max-width: 420px; background: var(--surface); }
+.msg b { display: block; margin-bottom: 4px; }
+.msg p { margin: 2px 0; }
+</style>
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<div>
+			<div class="title-line">
+				<h1>Alerts</h1>
+				<span class="state warn pill">5 open</span>
+			</div>
+			<p class="verdict">Each alert now says why it happened, as far as Stackstead can tell, and how sure it is.</p>
+		</div>
+		<div class="title-actions">
+			<div class="cases seg" aria-label="Case">
+				<a href="?case=sure" style="display:contents"><button aria-pressed="false" data-case="sure">Cause known</button></a>
+				<a href="?case=likely" style="display:contents"><button aria-pressed="false" data-case="likely">Likely cause</button></a>
+				<a href="?case=server" style="display:contents"><button aria-pressed="false" data-case="server">Its server</button></a>
+				<a href="?case=deploy" style="display:contents"><button aria-pressed="false" data-case="deploy">Failed deploy</button></a>
+				<a href="?case=none" style="display:contents"><button aria-pressed="false" data-case="none">No clear cause</button></a>
+			</div>
+		</div>
+	</div>
+
+	<div class="cols" style="grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);align-items:start">
+		<section class="panel" aria-labelledby="open">
+			<div class="panel-head">
+				<h2 class="panel-title" id="open">Open now</h2>
+				<span class="panel-note">Worst first</span>
+			</div>
+			<div class="al-list" role="listbox" aria-label="Open alerts">
+				<a class="al-row" href="?case=server" role="option" data-row="server">
+					<span class="al-dot err"></span>
+					<b>Site down: booking.harbourpine.example</b>
+					<span class="al-meta">booking-api · Customer Portal · since 19:12</span>
+					<span class="al-who">Cause: edge-01 stopped reporting</span>
+				</a>
+				<a class="al-row" href="?case=sure" role="option" data-row="sure">
+					<span class="al-dot"></span>
+					<b>Crashing: booking-api</b>
+					<span class="al-meta">booking-api · Customer Portal · since 17:52</span>
+					<span class="al-who">Cause: out of memory</span>
+				</a>
+				<a class="al-row" href="?case=likely" role="option" data-row="likely">
+					<span class="al-dot"></span>
+					<b>Errors: shop-web, 12% of requests failed</b>
+					<span class="al-meta">shop-web · Corner Bakery · since 18:40</span>
+					<span class="al-who wait">Likely: a settings change</span>
+				</a>
+				<a class="al-row" href="?case=deploy" role="option" data-row="deploy">
+					<span class="al-dot"></span>
+					<b>The deploy of analytics failed at the Build step</b>
+					<span class="al-meta">analytics · Internal tools · 18:05</span>
+					<span class="al-who">Cause: the disk is full</span>
+				</a>
+				<a class="al-row" href="?case=none" role="option" data-row="none">
+					<span class="al-dot"></span>
+					<b>Stopped: newsletter</b>
+					<span class="al-meta">newsletter · Marketing · since 18:30</span>
+					<span class="al-who none">No clear cause</span>
+				</a>
+			</div>
+			<div class="key-line">
+				<span>"Cause" is what Stackstead knows; "Likely" is a match in time, not proof.</span>
+			</div>
+		</section>
+
+		<!-- Cause known: Docker said it ran out of memory. -->
+		<section class="panel" aria-labelledby="t-sure" data-case="sure">
+			<div class="panel-head">
+				<h2 class="panel-title" id="t-sure">Crashing: booking-api</h2>
+				<div class="panel-tools"><span class="state warn">Action needed</span></div>
+			</div>
+			<dl class="al-answers">
+				<div><dt>What happened</dt><dd>Copies of booking-api stopped 3 times in the last 15 minutes.</dd></div>
+			</dl>
+			<div class="cause">
+				<div class="head"><span class="tag sure">Cause</span><span>It ran out of memory. Docker stopped it each time at its 1 GB limit.</span></div>
+				<ul>
+					<li>17:52, 18:31 and 19:04: stopped by Docker for memory (exit 137)</li>
+					<li>Began 14 minutes after the deploy of <code>8c41f0e</code> at 17:38, "Add image resizing"</li>
+					<li>Before that deploy it stayed near 400 MB</li>
+				</ul>
+			</div>
+			<dl class="al-answers">
+				<div><dt>Does it matter</dt><dd>While a copy restarts, about 1 in 3 bookings fail.</dd></div>
+				<div><dt>What to do</dt><dd>Give it more memory in its settings, or roll back the deploy of 8c41f0e.</dd></div>
+			</dl>
+			<div class="al-acts">
+				<a class="btn btn-primary" href="service-resources.html">Change its memory</a>
+				<a class="btn" href="deployment.html">See that deploy</a>
+				<button class="btn btn-ghost">Quiet for a while</button>
+			</div>
+		</section>
+
+		<!-- Likely: a match in time with a settings change. -->
+		<section class="panel" aria-labelledby="t-likely" data-case="likely">
+			<div class="panel-head">
+				<h2 class="panel-title" id="t-likely">Errors: shop-web, 12% of requests failed</h2>
+				<div class="panel-tools"><span class="state warn">Action needed</span></div>
+			</div>
+			<dl class="al-answers">
+				<div><dt>What happened</dt><dd>12% of requests to shop-web failed in the last 5 minutes (86 of 712), all with 502.</dd></div>
+			</dl>
+			<div class="cause">
+				<div class="head"><span class="tag likely">Likely cause</span><span>A change to its variables 2 minutes before the errors began.</span></div>
+				<ul>
+					<li>18:38: Adaeze changed DATABASE_URL (value not shown)</li>
+					<li>18:40: errors began; before, under 0.2%</li>
+					<li>Its logs since then: 140 lines with "connection refused"</li>
+				</ul>
+				<span class="why">A match in time, not proof. Nothing else changed in the hour before.</span>
+			</div>
+			<dl class="al-answers">
+				<div><dt>Does it matter</dt><dd>Visitors see an error on 1 page in 8.</dd></div>
+				<div><dt>What to do</dt><dd>Check the new DATABASE_URL, or put the old value back from its history.</dd></div>
+			</dl>
+			<div class="al-acts">
+				<a class="btn btn-primary" href="service-variables.html">See its variables</a>
+				<a class="btn" href="service-logs.html">See those log lines</a>
+				<button class="btn btn-ghost"><svg class="icon"><use href="#i-sparkles"/></svg>Investigate with AI</button>
+			</div>
+		</section>
+
+		<!-- Its server: one cause for every service on it. -->
+		<section class="panel" aria-labelledby="t-server" data-case="server">
+			<div class="panel-head">
+				<h2 class="panel-title" id="t-server">Site down: booking.harbourpine.example</h2>
+				<div class="panel-tools"><span class="state err">Outage</span></div>
+			</div>
+			<dl class="al-answers">
+				<div><dt>What happened</dt><dd>booking.harbourpine.example has not answered for 6 minutes.</dd></div>
+			</dl>
+			<div class="cause">
+				<div class="head"><span class="tag sure">Cause</span><span>Its server, edge-01, stopped reporting at 19:12.</span></div>
+				<ul>
+					<li>The 4 services on edge-01 are down with it; each of their alerts points here</li>
+					<li>edge-01's last report: CPU 22%, memory 61%, disk 48%, nothing unusual</li>
+				</ul>
+				<span class="why">Why edge-01 stopped is not known yet: see its own alert.</span>
+			</div>
+			<dl class="al-answers">
+				<div><dt>Does it matter</dt><dd>Nobody can book until edge-01 is back.</dd></div>
+				<div><dt>What to do</dt><dd>Open edge-01's alert. Its provider's console shows whether it is running.</dd></div>
+			</dl>
+			<div class="al-acts">
+				<a class="btn btn-primary" href="server.html">Open edge-01's alert</a>
+				<button class="btn btn-ghost">Quiet for a while</button>
+			</div>
+		</section>
+
+		<!-- A failed deploy: a plain rule on its build output. -->
+		<section class="panel" aria-labelledby="t-deploy" data-case="deploy">
+			<div class="panel-head">
+				<h2 class="panel-title" id="t-deploy">The deploy of analytics failed at the Build step</h2>
+				<div class="panel-tools"><span class="state warn">Action needed</span></div>
+			</div>
+			<dl class="al-answers">
+				<div><dt>What happened</dt><dd>"Update the charts library" did not build. The version before keeps running.</dd></div>
+			</dl>
+			<div class="cause">
+				<div class="head"><span class="tag sure">Cause</span><span>main-01's disk is full, so the build had no room.</span></div>
+				<ul>
+					<li>Its build output: "no space left on device" at 18:05:41</li>
+					<li>main-01's disk: 100% of 80 GB; 31 GB of it is old build images</li>
+				</ul>
+			</div>
+			<dl class="al-answers">
+				<div><dt>Does it matter</dt><dd>Nothing changed for visitors. No deploy on main-01 can build until there is room.</dd></div>
+				<div><dt>What to do</dt><dd>Clear main-01's build cache, then deploy again.</dd></div>
+			</dl>
+			<div class="al-acts">
+				<a class="btn btn-primary" href="server-builds.html">Clear the build cache</a>
+				<a class="btn" href="deployment.html">See its output</a>
+			</div>
+		</section>
+
+		<!-- No clear cause: what was seen, and the assistant. -->
+		<section class="panel" aria-labelledby="t-none" data-case="none">
+			<div class="panel-head">
+				<h2 class="panel-title" id="t-none">Stopped: newsletter</h2>
+				<div class="panel-tools"><span class="state warn">Action needed</span></div>
+			</div>
+			<dl class="al-answers">
+				<div><dt>What happened</dt><dd>newsletter has had no running copy for 12 minutes.</dd></div>
+			</dl>
+			<div class="cause">
+				<div class="head"><span class="tag none">No clear cause</span><span>Nothing Stackstead checks explains it.</span></div>
+				<ul>
+					<li>Its last copy ended at 18:30 with exit code 1 (the app stopped with an error)</li>
+					<li>Nothing changed in the hour before: no deploy, setting or variable</li>
+					<li>Memory was at 31% of its limit; main-01 is fine</li>
+				</ul>
+			</div>
+			<dl class="al-answers">
+				<div><dt>Does it matter</dt><dd>No newsletters go out while it is stopped.</dd></div>
+				<div><dt>What to do</dt><dd>Its last log lines usually say why. The assistant can read them for you.</dd></div>
+			</dl>
+			<div class="al-acts">
+				<button class="btn btn-primary"><svg class="icon"><use href="#i-sparkles"/></svg>Investigate with AI</button>
+				<a class="btn" href="service-logs.html">See its last log lines</a>
+				<button class="btn btn-ghost">Quiet for a while</button>
+			</div>
+		</section>
+	</div>
+
+	<section class="panel" aria-labelledby="sent" style="margin-top:18px">
+		<div class="panel-head">
+			<h2 class="panel-title" id="sent">As it arrives in Telegram or email</h2>
+			<span class="panel-note">The cause is one line; the evidence stays on the alert</span>
+		</div>
+		<div style="padding:14px;display:flex;gap:14px;flex-wrap:wrap">
+			<div class="msg">
+				<b>Crashing: booking-api</b>
+				<p>Copies stopped 3 times in the last 15 minutes.</p>
+				<p><b style="display:inline">Cause:</b> it ran out of memory (1 GB limit).</p>
+				<p class="muted">Give it more memory, or roll back the deploy of 8c41f0e.</p>
+			</div>
+			<div class="msg">
+				<b>Errors: shop-web, 12% of requests failed</b>
+				<p><b style="display:inline">Likely cause:</b> a change to its variables 2 minutes before.</p>
+				<p class="muted">Check the new DATABASE_URL.</p>
+			</div>
+		</div>
+	</section>
+
+	<p class="foot">Demo. Sample data, nothing is sent anywhere.</p>
+</main>
+
+<script>
+window.PAGE = { area: 'alerts', thing: 'alerts', section: 'open', plainPath: true, crumbs: ['Alerts', 'Open'] }
+// One alert at a time, by ?case=; Cause known is the default.
+const kase = new URLSearchParams(location.search).get('case') || 'sure'
+document.querySelectorAll('section[data-case]').forEach((el) => { if (el.dataset.case !== kase) el.remove() })
+document.querySelectorAll('button[data-case]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.case === kase)))
+document.querySelectorAll('[data-row]').forEach((r) => r.setAttribute('aria-selected', String(r.dataset.row === kase)))
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+</body>
+</html>
