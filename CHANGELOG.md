@@ -7,6 +7,18 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [0.3.0-rc.3] - 2026-11-20
+
+The assistant in the dashboard, fixes for GitHub and long dialogs, and the first release to install with the **Update** button. Try it on a test server before production.
+
+### Known issues
+- The acceptance runs on a real server are not done yet: Phase 5 ([#287](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/287)), Phase 6 ([#322](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/322)), Phase 7 ([#346](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/346)), updates ([#348](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/348)) and the assistant ([#332](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/332)).
+- The assistant's spending can be undercounted when Anthropic answers with its fallback model or an OpenRouter answer is stopped ([#385](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/385), [#386](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/386)); the dock can lose its conversation on Stop ([#387](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/387)); the cap's alert stays open after the cap is raised until someone asks ([#389](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/389)).
+
+### Changed
+- Helpers read how each app copy ended from Docker's own events, so the exit code shown for a crash is the one Docker saw, and an out-of-memory kill is recorded as such. Helpers update to this version by themselves.
+- The control server checks for updates at a fixed minute of each hour, and tries again when the release list and its signature do not match yet (a release still being published).
+
 ### Added (Phase 7, second part: the assistant)
 - **The assistant in the dashboard:** ask why something happened from any page (the **Assistant** button in the top bar, or Ctrl J). It looks with your access and answers in plain words, with a line for everything it looked at; it changes nothing. **Stop** ends an answer and keeps what came; conversations are kept for 90 days and only their person sees them.
 - **Shortcuts:** **Explain** on service and server charts and on a log line, **Investigate with AI** on an alert, **Debug with AI** on a failed deploy. They send what the page is about (IDs and a time range), never what is on screen.
