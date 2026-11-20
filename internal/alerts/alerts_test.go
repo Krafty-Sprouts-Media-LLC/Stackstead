@@ -295,3 +295,24 @@ func TestCarriedOverAlertStillSaysRecovery(t *testing.T) {
 		t.Fatalf("sent %v, want the recovery", got)
 	}
 }
+
+// The assistant's cap alert is raised once while open and ended when the
+// cap is cleared (Phase 7 assistant, task 4).
+func TestAssistantCapAlertOnceAndCleared(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	a := &alerts.Assistant{E: w.e}
+	ws, _ := uuid.Parse(w.ws.String())
+	a.CapReached(ctx, ws, 2000)
+	a.CapReached(ctx, ws, 2000)
+	var open int
+	_ = w.pool.QueryRow(ctx, `select count(*) from alerts where kind = $1 and resolved_at is null`, alerts.KindAssistantCap).Scan(&open)
+	if open != 1 {
+		t.Fatalf("open cap alerts = %d, want 1", open)
+	}
+	a.CapCleared(ctx, ws)
+	_ = w.pool.QueryRow(ctx, `select count(*) from alerts where kind = $1 and resolved_at is null`, alerts.KindAssistantCap).Scan(&open)
+	if open != 0 {
+		t.Fatalf("still open after clearing: %d", open)
+	}
+}

@@ -47,12 +47,13 @@ const (
 	KindStorageFull    = "storage-full"
 	KindPlatformBackup = "platform-backup"
 	KindControlOffline = "control-offline"
+	KindAssistantCap   = "assistant-cap"
 )
 
 // Kinds lists every kind, for checking input.
 var Kinds = []string{KindSiteDown, KindErrors, KindSlow, KindCrashing, KindStopped, KindServerSilent, KindDiskFilling, KindDiskFull,
 	KindDeployFailed, KindRunFailed, KindRunMissed, KindCheckinMissed, KindCertExpiring, KindBackupFailing, KindBackupLate,
-	KindStorageFull, KindPlatformBackup, KindControlOffline}
+	KindStorageFull, KindPlatformBackup, KindControlOffline, KindAssistantCap}
 
 // RemindAfter is how often an open alert is said again.
 const RemindAfter = 24 * time.Hour
