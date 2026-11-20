@@ -16,6 +16,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 )
 
 // Series sums up one measure over a range.
@@ -244,10 +245,21 @@ func registerHealth(reg *actions.Registry, d Deps) {
 			}
 			for _, x := range list {
 				if x.ServiceID == t.ID {
-					return x, nil
+					clean, err := variables.CleanerFor(ctx, tx, d.Box, c.WorkspaceID, t.ID)
+					if err != nil {
+						return nil, err
+					}
+					return coverageAnswer(x, clean), nil
 				}
 			}
-			return map[string]any{"name": t.Name, "state": "not backed up", "reason": "It follows no backup policy."}, nil
+			return map[string]any{"name": t.Name, "state": "not backed up", "untrusted_reason": "It follows no backup policy."}, nil
 		},
 	})
+}
+
+// coverageAnswer is a service's backup coverage as a tool answers it. The
+// reason can hold a run's error text, so it is cleaned and marked untrusted.
+func coverageAnswer(x backups.ServiceCoverage, clean func(string) string) map[string]any {
+	return map[string]any{"name": x.Name, "kind": x.Kind, "project": x.Project, "environment": x.Env, "policy": x.Policy,
+		"state": x.State, "untrusted_reason": clean(x.Reason), "parts": x.Parts, "lastOk": x.LastOK, "sqliteHint": x.SQLite}
 }

@@ -232,3 +232,30 @@ func TestListAlertsWhatMattersTodo(t *testing.T) {
 		t.Fatalf("alerts = %v", list)
 	}
 }
+
+// The start command and the health check command are cleaned: an app's
+// command line can carry a secret (mid-review I6).
+func TestSettingsCommandsCleaned(t *testing.T) {
+	w := newWorld(t)
+	w.secretVar(t)
+	_, err := w.pool.Exec(context.Background(), `update services set settings = settings
+		|| jsonb_build_object('command', jsonb_build_array('node', 'app.js', '--stripe=sk_live_SECRET', '--db-password=hunter2xyz'))
+		|| jsonb_build_object('health', jsonb_build_object('kind', 'exec', 'command', jsonb_build_array('sh', '-c', 'curl -H "Authorization: Bearer abcdefghij123" localhost')))
+		where id = $1`, w.web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := w.ask(w.dev, all, "service_settings", map[string]any{"service": w.web.String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(out)
+	for _, leak := range []string{"sk_live_SECRET", "hunter2xyz", "abcdefghij123"} {
+		if strings.Contains(string(raw), leak) {
+			t.Errorf("settings show %q: %s", leak, raw)
+		}
+	}
+	if !strings.Contains(string(raw), "app.js") {
+		t.Fatalf("the command is gone: %s", raw)
+	}
+}

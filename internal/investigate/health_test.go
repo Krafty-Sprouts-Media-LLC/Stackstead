@@ -7,12 +7,15 @@ package investigate_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/investigate"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 )
 
@@ -85,5 +88,21 @@ func TestBackupStatusCoverage(t *testing.T) {
 	}
 	if _, err := w.ask(w.dev, all, "backup_status", map[string]any{"service": w.other.String()}); !errors.Is(err, projects.ErrNotFound) {
 		t.Fatalf("another project's backups = %v", err)
+	}
+}
+
+// A backup's failure reason is error text from the run: it is cleaned and
+// sent as untrusted_reason (mid-review I6).
+func TestCoverageAnswerCleansReason(t *testing.T) {
+	x := backups.ServiceCoverage{Name: "a-web", State: "late", Reason: "Nothing has been backed up recently. The last try: auth sk_live_SECRET refused"}
+	out := investigate.CoverageAnswer(x, func(s string) string { return strings.ReplaceAll(s, "sk_live_SECRET", "[hidden]") })
+	if _, ok := out["reason"]; ok {
+		t.Fatalf("a plain reason is still sent: %v", out)
+	}
+	if r := out["untrusted_reason"].(string); strings.Contains(r, "sk_live_SECRET") || !strings.Contains(r, "[hidden]") {
+		t.Fatalf("reason = %q", r)
+	}
+	if out["name"] != "a-web" || out["state"] != "late" {
+		t.Fatalf("answer = %v", out)
 	}
 }

@@ -258,6 +258,19 @@ func registerServices(reg *actions.Registry, d Deps) {
 			if s.LiveSettings != nil {
 				st, image, tag = *s.LiveSettings, s.LiveImage, s.LiveTag
 			}
+			// A command line can carry a secret: clean both commands.
+			clean, err := variables.CleanerFor(ctx, tx, d.Box, c.WorkspaceID, t.ID)
+			if err != nil {
+				return nil, err
+			}
+			cleanAll := func(in []string) []string {
+				out := make([]string, len(in))
+				for i, a := range in {
+					out[i] = clean(a)
+				}
+				return out
+			}
+			st.Command, st.Health.Command = cleanAll(st.Command), cleanAll(st.Health.Command)
 			out := map[string]any{"name": t.Name, "environment": t.Environment, "kind": s.Kind, "image": image + ":" + tag,
 				"source": s.Source.Active, "port": st.Port, "health": st.Health, "copies": st.Replicas, "cpu": st.CPU,
 				"memoryBytes": st.MemoryBytes, "volumes": st.Volumes, "command": st.Command, "schedule": st.Schedule}
