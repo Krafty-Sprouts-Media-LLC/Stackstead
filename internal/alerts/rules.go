@@ -253,6 +253,7 @@ func (r *Rules) crashingRule(ctx context.Context, s watched, now time.Time) erro
 			Todo:    "Open its logs at the moment it started to see why it stops.",
 			Detail:  detail,
 			Link:    logsAt(s.ws, s.id, *first),
+			Cause:   r.ServiceCause(ctx, s.ws, s.id, s.server, KindCrashing, *first, nil),
 		})
 	case n == 0:
 		return r.E.Clear(ctx, &s.ws, KindCrashing, s.id)
@@ -307,6 +308,7 @@ func (r *Rules) stoppedRule(ctx context.Context, s watched, now time.Time) error
 		Matters: "Its site, and anything that depends on it, is down.",
 		Todo:    "Open its logs to see why it cannot start.",
 		Link:    logsAt(s.ws, s.id, since),
+		Cause:   r.ServiceCause(ctx, s.ws, s.id, s.server, KindStopped, since, nil),
 	})
 }
 
@@ -486,6 +488,7 @@ func (r *Rules) RunFinished(ctx context.Context, ws, svc uuid.UUID, outcome stri
 			Matters: "Whatever it does on schedule did not finish this time.",
 			Todo:    "Open its runs to read the output.",
 			Link:    servicePage(ws, svc, "runs"),
+			Cause:   r.ServiceCause(ctx, ws, svc, uuid.Nil, KindRunFailed, at, &exitCode),
 		})
 	}
 	if err != nil {
