@@ -25,7 +25,7 @@ export function Field({
 }) {
 	const id = useId()
 	return (
-		<div className="grid gap-1.5">
+		<div className="grid content-start gap-1.5">
 			<label htmlFor={id} className="text-[13px] font-medium">
 				{label}
 			</label>
@@ -57,7 +57,7 @@ export function Choice({
 }) {
 	const id = useId()
 	return (
-		<div className="grid gap-1.5">
+		<div className="grid content-start gap-1.5">
 			<label htmlFor={id} className="text-[13px] font-medium">
 				{label}
 			</label>
