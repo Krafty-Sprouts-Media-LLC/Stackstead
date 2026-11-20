@@ -87,12 +87,12 @@ var (
 
 // providerError maps an HTTP status from a provider to a plain error.
 func providerError(status int, err error) error {
-	switch {
-	case status == 401 || status == 403:
+	switch status {
+	case 401, 403:
 		return ErrBadKey
-	case status == 429:
+	case 429:
 		return ErrRateLimited
-	case status == 0:
+	case 0:
 		return ErrUnreachable
 	}
 	return errors.Join(sentence("The AI provider answered with an error."), err)
