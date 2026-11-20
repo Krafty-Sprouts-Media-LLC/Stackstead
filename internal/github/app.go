@@ -27,9 +27,12 @@ import (
 )
 
 // Permissions and Events are exactly what the app asks for (design 5.1).
+// GitHub sends installation and installation_repositories to every app
+// without asking, and refuses them in a manifest (#359); the webhook still
+// handles them.
 var (
 	Permissions = map[string]string{"contents": "read", "metadata": "read", "statuses": "read", "checks": "write", "deployments": "write"}
-	Events      = []string{"push", "check_suite", "check_run", "installation", "installation_repositories"}
+	Events      = []string{"push", "check_suite", "check_run"}
 )
 
 // Manifest is GitHub's app manifest (docs: "Registering a GitHub App from a manifest").
