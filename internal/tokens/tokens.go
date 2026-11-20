@@ -94,6 +94,23 @@ func Lookup(ctx context.Context, q db.Querier, raw string) (Token, error) {
 	return t, nil
 }
 
+// Identify finds the token a raw value names even if it is revoked or has
+// ended, for logging a refused call. It never lets anything through and
+// does not mark the token used.
+func Identify(ctx context.Context, q db.Querier, raw string) (Token, error) {
+	if !Looks(raw) {
+		return Token{}, ErrInvalid
+	}
+	t, err := scan(q.QueryRow(ctx, `select `+cols+` from api_tokens where hash = $1`, tenancy.HashToken(raw)))
+	if err != nil {
+		return Token{}, err
+	}
+	if !strings.HasPrefix(raw, "ss_"+t.Scope[:1]+"_") {
+		return Token{}, ErrInvalid
+	}
+	return t, nil
+}
+
 // Get returns one token in a workspace.
 func Get(ctx context.Context, q db.Querier, wsID, id uuid.UUID) (Token, error) {
 	return scan(q.QueryRow(ctx, `select `+cols+` from api_tokens where workspace_id = $1 and id = $2 and revoked_at is null`, wsID, id))

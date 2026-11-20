@@ -110,6 +110,28 @@ func (d *Deps) resolve(ctx context.Context, h http.Header) (caller, error) {
 	}}, nil
 }
 
+// logRefused writes a refused tool call to the call log when the key names
+// a workspace, even a revoked or ended key. A request with no key, or a key
+// that is not an MCP key, is not logged: there is no workspace to log it in.
+func (d *Deps) logRefused(ctx context.Context, h http.Header, client, tool string, why error) {
+	raw, ok := strings.CutPrefix(h.Get("Authorization"), "Bearer ")
+	if !ok || tool == "" {
+		return
+	}
+	t, err := tokens.Identify(ctx, d.Pool, strings.TrimSpace(raw))
+	if err != nil || t.Scope != tokens.ScopeMCP {
+		return
+	}
+	tok, user := t.ID, t.UserID
+	id, err := Record(ctx, d.Pool, Entry{WorkspaceID: t.WorkspaceID, TokenID: &tok, UserID: &user, Client: client, Tool: tool})
+	if err == nil {
+		err = Finish(ctx, d.Pool, id, Refused, why.Error(), 0)
+	}
+	if err != nil && d.Logf != nil {
+		d.Logf("mcp: could not log a refused call: %v", err)
+	}
+}
+
 // allow takes one call from a key's minute.
 func (d *Deps) allow(key uuid.UUID) bool {
 	limit := d.PerMinute

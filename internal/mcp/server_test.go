@@ -302,3 +302,33 @@ func TestPersonalTokenRefusedOnMCP(t *testing.T) {
 		t.Fatal("a personal token connected to /mcp")
 	}
 }
+
+func (w *world) refusedRows(t *testing.T, tool string) int {
+	t.Helper()
+	var n int
+	if err := w.pool.QueryRow(context.Background(), `select count(*) from mcp_calls where result = 'refused' and tool = $1 and token_id is not null`, tool).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// A refused call is in the call log too: a revoked key, MCP switched off,
+// or the rate limit (mid-review I7).
+func TestRefusalsLogged(t *testing.T) {
+	w := newWorld(t, func(d *mcp.Deps) { d.PerMinute = 1 })
+	k, id := w.key(t, w.dev, map[string]any{})
+	cs, err := w.connect(t, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, _ = call(cs, "list_services", nil)
+	_, _, _ = call(cs, "service_status", map[string]any{"service": "a-web"}) // over the limit
+	if n := w.refusedRows(t, "service_status"); n != 1 {
+		t.Fatalf("rate-limited calls logged = %d, want 1", n)
+	}
+	w.exec(t, w.dev, "token.revoke", map[string]any{"id": id})
+	_, _, _ = call(cs, "uptime", nil)
+	if n := w.refusedRows(t, "uptime"); n != 1 {
+		t.Fatalf("calls with a revoked key logged = %d, want 1", n)
+	}
+}

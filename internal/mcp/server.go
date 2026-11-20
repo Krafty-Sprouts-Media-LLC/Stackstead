@@ -6,9 +6,11 @@ package mcp
 // call log before it runs, run read-only, and its answer cut to MaxAnswer.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"reflect"
 	"time"
@@ -38,6 +40,7 @@ func Handler(d *Deps) http.Handler {
 	}, nil)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, err := d.resolve(r.Context(), r.Header); err != nil {
+			d.logRefused(r.Context(), r.Header, "", toolCalled(r), err)
 			writeRefusal(w, err)
 			return
 		}
@@ -110,16 +113,18 @@ func (d *Deps) tool(name string) sdk.ToolHandler {
 		}
 		c, err := d.resolve(ctx, h)
 		if err != nil {
+			d.logRefused(ctx, h, "", name, err)
 			return answer(err.Error(), true), nil
-		}
-		if !d.allow(c.token.ID) {
-			return answer(errTooMany.msg, true), nil
 		}
 		call := c.call
 		if req.Session != nil {
 			if p := req.Session.InitializeParams(); p != nil && p.ClientInfo != nil {
 				call.Client = p.ClientInfo.Name
 			}
+		}
+		if !d.allow(c.token.ID) {
+			d.logRefused(ctx, h, call.Client, name, errTooMany)
+			return answer(errTooMany.msg, true), nil
 		}
 		raw := json.RawMessage(req.Params.Arguments)
 		if len(raw) == 0 {
@@ -159,6 +164,29 @@ func (d *Deps) tool(name string) sdk.ToolHandler {
 		_ = Finish(context.WithoutCancel(ctx), d.Pool, logID, Answered, "", d.now().Sub(start))
 		return answer(text, false), nil
 	}
+}
+
+// toolCalled reads which tool a refused request asked for, so the refusal
+// can be logged against it; "" when the request is not a tool call. The
+// body is put back.
+func toolCalled(r *http.Request) string {
+	if r.Method != http.MethodPost || r.Body == nil {
+		return ""
+	}
+	b, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	_ = r.Body.Close()
+	r.Body = io.NopCloser(bytes.NewReader(b))
+	if err != nil {
+		return ""
+	}
+	var m struct {
+		Method string
+		Params struct{ Name string }
+	}
+	if json.Unmarshal(b, &m) != nil || m.Method != "tools/call" {
+		return ""
+	}
+	return m.Params.Name
 }
 
 func itoa(n int) string {
