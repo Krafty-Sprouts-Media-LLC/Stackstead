@@ -1,0 +1,242 @@
+package update
+
+// Starting an update (design section 7, steps 1 to 4), as the control
+// server's service account: download every file of the offered version and
+// check it against the signed manifest, check there is room, back
+// Stackstead up, then write a request for the root one-shot. Nothing is
+// stopped or changed until the request is written; any failure stops here
+// and says why.
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+)
+
+// Errors, each a plain sentence for the screen.
+var (
+	ErrUpdateRunning = errors.New("An update is already running.")
+	ErrNoRoom        = errors.New("There is not enough free disk for the update and its backup.")
+	ErrNoBackup      = errors.New("There is no backup of Stackstead to go back to.")
+	ErrBackupFailed  = errors.New("Stackstead could not be backed up, so the update did not start.")
+	ErrBadFile       = errors.New("A downloaded file did not match the signed release, so the update did not start.")
+	ErrNotOffered    = errors.New("That version is not the one on offer; check for updates first.")
+)
+
+// Default places, on a control server.
+const (
+	DefaultDir        = "/var/lib/stackstead/updates"
+	DefaultRequestDir = "/var/lib/stackstead/update-requests"
+)
+
+// Request is what the root one-shot is asked to do.
+type Request struct {
+	Version   string    `json:"version"`
+	From      string    `json:"from"`
+	Dir       string    `json:"dir"`
+	StartedBy string    `json:"startedBy"`
+	At        time.Time `json:"at"`
+}
+
+// Progress is where a started update is, for the screen.
+type Progress struct {
+	Version string `json:"version"`
+	Step    string `json:"step"` // downloading, backing up, updating, or "" when idle
+	Error   string `json:"error"`
+}
+
+// Starter starts updates.
+type Starter struct {
+	Checker  *Checker
+	Registry *actions.Registry
+	// Dir holds downloads (a folder per version); RequestDir the request
+	// the root one-shot watches for. DefaultDir and DefaultRequestDir when empty.
+	Dir, RequestDir string
+	// Backup backs Stackstead up now; it returns ErrNoBackup (or wraps
+	// backups.ErrNoPlatformBackup through NoBackup) when none is set.
+	Backup func(ctx context.Context) error
+	// Recent reports a good backup in the last 15 minutes.
+	Recent func(ctx context.Context) (bool, error)
+	// NoBackup tells Backup's "nothing set up" error apart.
+	NoBackup func(err error) bool
+	// Free is the free disk at a path (FreeBytes when nil).
+	Free func(path string) (int64, error)
+
+	mu       sync.Mutex
+	running  bool
+	progress Progress
+}
+
+// Progress reports where the current or last start is.
+func (s *Starter) Progress() Progress {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.progress
+}
+
+func (s *Starter) step(v, step, msg string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.progress = Progress{Version: v, Step: step, Error: msg}
+}
+
+func (s *Starter) dirs() (string, string) {
+	d, r := s.Dir, s.RequestDir
+	if d == "" {
+		d = DefaultDir
+	}
+	if r == "" {
+		r = DefaultRequestDir
+	}
+	return d, r
+}
+
+// RecentBackup is how fresh a backup must be to count for an update.
+const RecentBackup = 15 * time.Minute
+
+// Start updates to version, which must be the one on offer. Only an
+// instance admin (or the system, for the automatic window) may start it.
+func (s *Starter) Start(ctx context.Context, actor actions.Actor, version string, confirmNoBackup bool) (err error) {
+	if !actor.InstanceAdmin {
+		return actions.ErrForbidden
+	}
+	dir, reqDir := s.dirs()
+	reqPath := filepath.Join(reqDir, "request.json")
+	s.mu.Lock()
+	if _, statErr := os.Stat(reqPath); s.running || statErr == nil {
+		s.mu.Unlock()
+		return ErrUpdateRunning
+	}
+	s.running = true
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.running = false
+		s.mu.Unlock()
+		if err != nil {
+			s.step(version, "", err.Error())
+		}
+	}()
+
+	st, err := s.Checker.State(ctx)
+	if err != nil {
+		return err
+	}
+	if st.Offer == nil || st.Offer.Version != version {
+		return ErrNotOffered
+	}
+	// 1. Download, and check every file against a manifest read again now.
+	s.step(version, "downloading", "")
+	src, err := s.Checker.source(ctx)
+	if err != nil {
+		return err
+	}
+	m, err := ReadManifest(ctx, src, version, s.Checker.Keys)
+	if err != nil {
+		return err
+	}
+	free := s.Free
+	if free == nil {
+		free = FreeBytes
+	}
+	var size int64
+	for _, f := range m.Files {
+		size += f.Size
+	}
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return err
+	}
+	if n, err := free(dir); err == nil && n < 2*size+(512<<20) {
+		return ErrNoRoom
+	}
+	vdir := filepath.Join(dir, version)
+	_ = os.RemoveAll(vdir)
+	if err := os.MkdirAll(vdir, 0o750); err != nil {
+		return err
+	}
+	for _, f := range m.Files {
+		b, err := src.Get(ctx, "releases/"+version+"/"+f.Name)
+		if err != nil {
+			return errUnreachable{err}
+		}
+		sum := sha256.Sum256(b)
+		if hex.EncodeToString(sum[:]) != f.SHA256 || int64(len(b)) != f.Size || filepath.Base(f.Name) != f.Name {
+			_ = os.RemoveAll(vdir)
+			return ErrBadFile
+		}
+		if err := os.WriteFile(filepath.Join(vdir, f.Name), b, 0o640); err != nil {
+			return err
+		}
+	}
+	// The signed manifest goes along, for the root side to check again.
+	for _, n := range []string{"manifest.json", "manifest.sig"} {
+		b, err := src.Get(ctx, "releases/"+version+"/"+n)
+		if err != nil {
+			return errUnreachable{err}
+		}
+		if err := os.WriteFile(filepath.Join(vdir, n), b, 0o640); err != nil {
+			return err
+		}
+	}
+	// 3. Back up, unless a good backup is minutes old.
+	s.step(version, "backing up", "")
+	recent := false
+	if s.Recent != nil {
+		recent, _ = s.Recent(ctx)
+	}
+	if !recent && s.Backup != nil {
+		if err := s.Backup(ctx); err != nil {
+			noBackup := errors.Is(err, ErrNoBackup) || (s.NoBackup != nil && s.NoBackup(err))
+			switch {
+			case noBackup && !confirmNoBackup:
+				return ErrNoBackup
+			case !noBackup:
+				return fmt.Errorf("%w %s", ErrBackupFailed, err.Error())
+			}
+		}
+	}
+	// 4. Hand over to the root one-shot.
+	if err := os.MkdirAll(reqDir, 0o770); err != nil {
+		return err
+	}
+	req, _ := json.Marshal(Request{Version: version, From: s.Checker.Running, Dir: vdir, StartedBy: actor.Label, At: time.Now().UTC()})
+	tmp := reqPath + ".tmp"
+	if err := os.WriteFile(tmp, req, 0o640); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, reqPath); err != nil {
+		return err
+	}
+	s.step(version, "updating", "")
+	raw, _ := json.Marshal(map[string]string{"from": s.Checker.Running, "to": version})
+	_, err = s.Registry.Execute(context.WithoutCancel(ctx), "platform.update", actions.Call{Actor: actor, Input: raw})
+	return err
+}
+
+// registerStart adds platform.update, which records an update in Activity
+// once its request is written (the work itself is Starter.Start).
+func registerStart(reg *actions.Registry) {
+	reg.Register(actions.Definition{
+		Name: "platform.update", Risk: actions.RiskNeverAI, InstanceLevel: true,
+		Run: func(_ context.Context, _ pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct{ From, To string }
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{Output: map[string]any{"ok": true}, Activity: activity.Entry{
+				Summary: "Started updating the control server from " + in.From + " to " + in.To, TargetKind: "installation"}}, nil
+		},
+	})
+}

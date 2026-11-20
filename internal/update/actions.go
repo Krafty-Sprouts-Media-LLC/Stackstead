@@ -17,6 +17,7 @@ import (
 
 // RegisterActions adds the update settings' actions.
 func RegisterActions(reg *actions.Registry, box *secrets.Box) {
+	registerStart(reg)
 	reg.Register(actions.Definition{
 		Name: "platform.set_release_source", Risk: actions.RiskNeverAI, InstanceLevel: true,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
