@@ -7,6 +7,18 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Added (Phase 7, first cut: AI clients look, through MCP)
+- **Connect Claude Code, Cursor or another MCP client** (Settings, AI clients). Ask it why a service restarted or a deploy failed: it reads Stackstead's tools and answers from what it finds. The tools only look: none of them changes anything.
+- **MCP is off in every workspace until an owner or admin turns it on.** An instance admin can turn it off for the whole installation (Settings, This installation).
+- **MCP keys** act as the person who made them, never more: all their projects or chosen ones, logs and deploy output only if ticked (off by default), ending in 30, 90 or 365 days or when revoked. A key is shown once, with the line that adds it to Claude Code. It cannot deploy or reach the rest of the API, and personal tokens cannot reach MCP.
+- **What the tools see:** services and their status, recent changes, settings (variable names, never values), deploys, alerts, metrics, servers, uptime and backups; with logs allowed, log search, the lines around a line, errors grouped, and a deploy's failed step. Viewers never read logs.
+- **Text from your apps is cleaned before it is sent:** the secret values of the service and its linked databases, as they are and URL-encoded or base64, and common secret shapes (private keys, `password=`, bearer and basic credentials, credentials in URLs, AWS keys) show as `[hidden]`. This is best effort: an app can print a secret in a form nobody can guess. The dashboard's log search uses the same cleaning.
+- **The call log:** every call, answered or refused, with the key, the tool and what it looked at, never what came back. Everyone sees their own calls; owners and admins see the workspace's. Calls are kept 90 days. A key makes at most 60 calls a minute and two log searches at once.
+- Guide: [Connect an AI](docs/site/src/content/docs/connect-an-ai.md).
+
+### What to do (Phase 7)
+- Nothing unless you want AI clients. To use one, turn MCP on under Settings, AI clients, make a key and follow the guide. MCP keys are no longer listed under API tokens.
+
 ### Added (Phase 6: moving in from Dokploy)
 - **Move a project from Dokploy** (New, Import from Dokploy; owners only). Stackstead reads the project through Dokploy's API and copies its data straight from the Dokploy server to your Stackstead server over a temporary SSH login, usable only from your server and for this move only. Nothing is installed on the Dokploy server, and Dokploy keeps serving until you switch each service.
 - **A report before anything moves:** every app, Compose stack, database, volume, domain, variable and schedule, graded Comes over, With a note, Data needs a step or Stays behind, with the reason. Postgres and Redis become managed databases that keep their names, user and password and still answer to their Dokploy names, so apps connect unchanged. MySQL, MariaDB, MongoDB and LibSQL come over as apps with their files.

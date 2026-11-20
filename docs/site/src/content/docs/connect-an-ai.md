@@ -28,7 +28,7 @@ An instance admin who turns MCP off for the whole installation under **Settings,
 
 Any member makes a key for themself. It acts as that person, never with more rights, and only reaches `/mcp`.
 
-1. On **Settings, AI clients**, open **Make a key**.
+1. On **Settings, AI clients**, find the **Make a key** form beside the calls.
 2. Enter a **Name**, for example `Claude Code on my laptop`.
 3. Under **Sees**, choose **All my projects** or **Chosen projects**. All my projects follows you: projects you gain later are included; projects you lose are not.
 4. Optionally tick **Logs and deploy output**. It is off unless you tick it. Logs can hold what your apps print, cleaned of your known secrets.
@@ -70,13 +70,15 @@ Every call is recorded: when, which key, what was looked at, and the result (**A
 - Everyone sees **Your calls**.
 - Owners and admins see **Recent calls** for everyone in the workspace.
 
+Calls are kept for 90 days. A key may make 60 calls a minute and run two log searches at once; past that, calls are refused with *Too many calls: wait a minute.*
+
 ## Revoke a key or turn MCP off
 
 - **Revoke** on a key's row: the AI client using it is refused from its next call. This cannot be undone; make a new key instead.
 - **Turn off for the workspace** (owners and admins): every key in the workspace stops answering at its next call until MCP is turned on again.
 - **AI clients on this installation** (instance admins): off means no AI client can connect to any workspace.
 
-Both turning MCP off and revoking a key appear in the call log and in Activity.
+Revoking a key and turning MCP off are kept in Activity. The calls refused afterwards are in the call log.
 
 ## If it doesn't work
 
@@ -84,8 +86,8 @@ Both turning MCP off and revoking a key appear in the call log and in Activity.
 |---|---|---|
 | *MCP is off in this workspace; ask an owner.* | Every workspace starts off. | Ask an owner or admin to open **Settings, AI clients** and choose **Turn on for the workspace**. |
 | *MCP is off for this Stackstead installation.* | No workspace can connect clients. | Ask an instance admin to turn it on under **Settings, This installation**. |
-| *Refused: this key cannot read logs* | The key was made without **Logs and deploy output**. | Make a new key with that box ticked, if your role may read logs. |
-| *Refused: not in this key's projects* | The service is outside what the key sees. | Make a key that includes that project, or use **All my projects**. |
+| *Refused: your role does not allow this: this key cannot read logs* | The key was made without **Logs and deploy output**. | Make a new key with that box ticked, if your role may read logs. |
+| *Refused: Not found among what this key may see.* | The service is outside what the key sees. | Make a key that includes that project, or use **All my projects**. |
 | The client is refused after **Revoke** or turning MCP off | Expected: the next call stops. | Make a new key, or turn MCP back on. |
 
 More in [Troubleshooting](/troubleshooting/).
