@@ -93,5 +93,16 @@ func (r *Registry) Ask(ctx context.Context, name string, c Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if later, ok := out.(Later); ok {
+		// Give the connection back before the slow part.
+		_ = tx.Rollback(ctx)
+		return later(ctx)
+	}
 	return out, nil
 }
+
+// Later is what a query returns when part of its answer is slow and needs
+// no database (a log job on a server): Ask runs it after the transaction is
+// closed, so the connection is not held while it waits. Everything that
+// needs checking is checked in Run, before it returns a Later.
+type Later func(ctx context.Context) (any, error)

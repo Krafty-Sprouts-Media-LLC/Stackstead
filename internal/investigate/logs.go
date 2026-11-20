@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -53,21 +54,68 @@ func lineOf(l proto.LogLine) Line {
 	return Line{At: l.At, Stream: l.Stream, Level: l.Level, Cursor: l.Cursor, UntrustedText: l.Text}
 }
 
-// search runs a log job for a service the call may see, cleaned.
-func (d Deps) search(ctx context.Context, tx pgx.Tx, c actions.Call, t target, kind proto.JobKind, q proto.LogQuery) (proto.LogPage, error) {
+// fetcher runs a log job on a service's server, cleaned.
+type fetcher func(ctx context.Context, kind proto.JobKind, q proto.LogQuery) (proto.LogPage, error)
+
+// prepare checks, inside the query's transaction, that a service the call
+// may see can be searched, and loads its cleaner. The fetcher it returns is
+// run in a Later, after the transaction is closed, and takes one of the
+// caller's log slots while it waits on the server.
+func (d Deps) prepare(ctx context.Context, tx pgx.Tx, c actions.Call, t target) (fetcher, error) {
 	if t.ServerID == uuid.Nil {
-		return proto.LogPage{}, errNoServer
+		return nil, errNoServer
 	}
 	clean, err := variables.CleanerFor(ctx, tx, d.Box, c.WorkspaceID, t.ID)
 	if err != nil {
-		return proto.LogPage{}, err
+		return nil, err
 	}
-	q.ServiceID = t.ID.String()
-	page, err := logs.Search(ctx, d.Jobs, t.ServerID, kind, q, clean)
-	if je, ok := err.(*logs.JobError); ok {
-		return page, actions.Invalid(je.Message)
+	return func(ctx context.Context, kind proto.JobKind, q proto.LogQuery) (proto.LogPage, error) {
+		release, err := d.slots.take(c.Actor.UserID)
+		if err != nil {
+			return proto.LogPage{}, err
+		}
+		defer release()
+		q.ServiceID = t.ID.String()
+		page, err := logs.Search(ctx, d.Jobs, t.ServerID, kind, q, clean)
+		if je, ok := err.(*logs.JobError); ok {
+			return page, actions.Invalid(je.Message)
+		}
+		return page, err
+	}, nil
+}
+
+// Log searches at once: per person, and for the whole installation.
+const (
+	slotsPerPerson = 2
+	slotsInAll     = 8
+)
+
+// logSlots caps the log searches waiting on servers at once.
+type logSlots struct {
+	mu     sync.Mutex
+	all    int
+	person map[uuid.UUID]int
+}
+
+func (s *logSlots) take(who uuid.UUID) (func(), error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.person[who] >= slotsPerPerson {
+		return nil, actions.Invalid("Two log searches are already running for you; wait for one to end.")
 	}
-	return page, err
+	if s.all >= slotsInAll {
+		return nil, actions.Invalid("Too many log searches are running; try again in a moment.")
+	}
+	s.all++
+	s.person[who]++
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.all--
+		if s.person[who]--; s.person[who] <= 0 {
+			delete(s.person, who)
+		}
+	}, nil
 }
 
 var digits = regexp.MustCompile(`\d+`)
@@ -99,15 +147,21 @@ func registerLogs(reg *actions.Registry, d Deps) {
 			}
 			limit = min(limit, maxLines)
 			from, to := in.bounds(d.now())
-			page, err := d.search(ctx, tx, c, t, proto.JobLogSearch, proto.LogQuery{From: from, To: to, Text: in.Text, Level: in.Level, Limit: limit})
+			fetch, err := d.prepare(ctx, tx, c, t)
 			if err != nil {
 				return nil, err
 			}
-			out := make([]Line, 0, len(page.Lines))
-			for _, l := range page.Lines[:min(len(page.Lines), limit)] {
-				out = append(out, lineOf(l))
-			}
-			return map[string]any{"service": t.Name, "from": from, "to": to, "lines": out, "partial": page.Partial, "more": page.Next != ""}, nil
+			return actions.Later(func(ctx context.Context) (any, error) {
+				page, err := fetch(ctx, proto.JobLogSearch, proto.LogQuery{From: from, To: to, Text: in.Text, Level: in.Level, Limit: limit})
+				if err != nil {
+					return nil, err
+				}
+				out := make([]Line, 0, len(page.Lines))
+				for _, l := range page.Lines[:min(len(page.Lines), limit)] {
+					out = append(out, lineOf(l))
+				}
+				return map[string]any{"service": t.Name, "from": from, "to": to, "lines": out, "partial": page.Partial, "more": page.Next != ""}, nil
+			}), nil
 		},
 	})
 
@@ -131,19 +185,25 @@ func registerLogs(reg *actions.Registry, d Deps) {
 			if strings.TrimSpace(in.Cursor) == "" {
 				return nil, actions.Invalid("Give a line's cursor from search_logs.")
 			}
-			page, err := d.search(ctx, tx, c, t, proto.JobLogAround, proto.LogQuery{Around: in.Cursor})
+			fetch, err := d.prepare(ctx, tx, c, t)
 			if err != nil {
 				return nil, err
 			}
-			lines := page.Lines
-			if i := slices.IndexFunc(lines, func(l proto.LogLine) bool { return l.Cursor == in.Cursor }); i >= 0 {
-				lines = lines[max(0, i-contextLines):min(len(lines), i+contextLines+1)]
-			}
-			out := make([]Line, 0, len(lines))
-			for _, l := range lines {
-				out = append(out, lineOf(l))
-			}
-			return map[string]any{"service": t.Name, "lines": out}, nil
+			return actions.Later(func(ctx context.Context) (any, error) {
+				page, err := fetch(ctx, proto.JobLogAround, proto.LogQuery{Around: in.Cursor})
+				if err != nil {
+					return nil, err
+				}
+				lines := page.Lines
+				if i := slices.IndexFunc(lines, func(l proto.LogLine) bool { return l.Cursor == in.Cursor }); i >= 0 {
+					lines = lines[max(0, i-contextLines):min(len(lines), i+contextLines+1)]
+				}
+				out := make([]Line, 0, len(lines))
+				for _, l := range lines {
+					out = append(out, lineOf(l))
+				}
+				return map[string]any{"service": t.Name, "lines": out}, nil
+			}), nil
 		},
 	})
 
@@ -182,38 +242,44 @@ func registerLogs(reg *actions.Registry, d Deps) {
 			if err != nil {
 				return nil, err
 			}
-			page, err := d.search(ctx, tx, c, t, proto.JobLogSearch, proto.LogQuery{From: now.Add(-rng.Step * time.Duration(rng.Points)), To: now, Level: "error", Limit: errorSample})
+			fetch, err := d.prepare(ctx, tx, c, t)
 			if err != nil {
 				return nil, err
 			}
-			byKey := map[string]*group{}
-			var order []string
-			for _, l := range page.Lines {
-				key := strings.TrimSpace(digits.ReplaceAllString(l.Text, "#"))
-				g, ok := byKey[key]
-				if !ok {
-					g = &group{First: l.At, Last: l.At, UntrustedText: l.Text}
-					byKey[key] = g
-					order = append(order, key)
+			return actions.Later(func(ctx context.Context) (any, error) {
+				page, err := fetch(ctx, proto.JobLogSearch, proto.LogQuery{From: now.Add(-rng.Step * time.Duration(rng.Points)), To: now, Level: "error", Limit: errorSample})
+				if err != nil {
+					return nil, err
 				}
-				g.Count++
-				if l.At.Before(g.First) {
-					g.First = l.At
+				byKey := map[string]*group{}
+				var order []string
+				for _, l := range page.Lines {
+					key := strings.TrimSpace(digits.ReplaceAllString(l.Text, "#"))
+					g, ok := byKey[key]
+					if !ok {
+						g = &group{First: l.At, Last: l.At, UntrustedText: l.Text}
+						byKey[key] = g
+						order = append(order, key)
+					}
+					g.Count++
+					if l.At.Before(g.First) {
+						g.First = l.At
+					}
+					if l.At.After(g.Last) {
+						g.Last = l.At
+					}
 				}
-				if l.At.After(g.Last) {
-					g.Last = l.At
+				groups := make([]group, 0, len(order))
+				for _, k := range order {
+					groups = append(groups, *byKey[k])
 				}
-			}
-			groups := make([]group, 0, len(order))
-			for _, k := range order {
-				groups = append(groups, *byKey[k])
-			}
-			slices.SortStableFunc(groups, func(a, b group) int { return b.Count - a.Count })
-			if len(groups) > maxErrorGroup {
-				groups = groups[:maxErrorGroup]
-			}
-			return map[string]any{"service": t.Name, "range": rng.Name, "stepSeconds": int(rng.Step.Seconds()), "times": counts.Times,
-				"errors": counts.Errors, "warnings": counts.Warns, "groups": groups, "sampled": len(page.Lines)}, nil
+				slices.SortStableFunc(groups, func(a, b group) int { return b.Count - a.Count })
+				if len(groups) > maxErrorGroup {
+					groups = groups[:maxErrorGroup]
+				}
+				return map[string]any{"service": t.Name, "range": rng.Name, "stepSeconds": int(rng.Step.Seconds()), "times": counts.Times,
+					"errors": counts.Errors, "warnings": counts.Warns, "groups": groups, "sampled": len(page.Lines)}, nil
+			}), nil
 		},
 	})
 

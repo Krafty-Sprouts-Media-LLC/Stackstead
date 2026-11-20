@@ -35,6 +35,8 @@ type Deps struct {
 	// Actual is a server's containers as its helper last reported them.
 	Actual func(serverID uuid.UUID) (proto.Actual, bool)
 	Now    func() time.Time
+
+	slots *logSlots // set by Register
 }
 
 func (d Deps) now() time.Time {
@@ -46,6 +48,7 @@ func (d Deps) now() time.Time {
 
 // Register adds every investigation tool to reg.
 func Register(reg *actions.Registry, d Deps) {
+	d.slots = &logSlots{person: map[uuid.UUID]int{}}
 	registerServices(reg, d)
 	registerHealth(reg, d)
 	registerLogs(reg, d)

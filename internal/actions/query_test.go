@@ -84,3 +84,25 @@ func TestQueriesSorted(t *testing.T) {
 		t.Fatalf("queries = %v", names)
 	}
 }
+
+// A query's slow part (a log job on a server) runs after its transaction
+// is closed: it returns a Later, which Ask runs once the connection is back
+// in the pool (mid-review I3).
+func TestAskLaterRunsAfterTheTransaction(t *testing.T) {
+	pool, reg, ws := setup(t)
+	held := int32(-1)
+	reg.RegisterQuery(actions.Query{Name: "slow", MinRole: tenancy.RoleViewer,
+		Run: func(context.Context, pgx.Tx, actions.Call) (any, error) {
+			return actions.Later(func(context.Context) (any, error) {
+				held = pool.Stat().AcquiredConns()
+				return "done", nil
+			}), nil
+		}})
+	out, err := reg.Ask(context.Background(), "slow", actions.Call{Actor: actions.Actor{Kind: actions.ActorMCP, Label: "k", Role: tenancy.RoleViewer}, WorkspaceID: ws})
+	if err != nil || out != "done" {
+		t.Fatalf("out = %v, %v", out, err)
+	}
+	if held != 0 {
+		t.Fatalf("%d connections held while the slow part ran", held)
+	}
+}

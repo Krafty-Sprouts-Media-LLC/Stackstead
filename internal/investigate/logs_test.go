@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -29,12 +30,23 @@ const secret = "sk_live_SECRET_9921"
 
 // fakeLogs answers the helper's log jobs.
 type fakeLogs struct {
-	lines []proto.LogLine
-	asked []proto.Job
+	mu      sync.Mutex
+	lines   []proto.LogLine
+	asked   []proto.Job
+	started chan struct{} // when set, told as each job starts
+	block   chan struct{} // when set, each job waits for it to close
 }
 
 func (f *fakeLogs) RunJob(_ context.Context, _ uuid.UUID, j proto.Job, _ func(proto.JobLog)) (proto.JobResult, error) {
+	f.mu.Lock()
 	f.asked = append(f.asked, j)
+	f.mu.Unlock()
+	if f.started != nil {
+		f.started <- struct{}{}
+	}
+	if f.block != nil {
+		<-f.block
+	}
 	page := proto.LogPage{Lines: f.lines}
 	if j.Logs.Limit > 0 && len(page.Lines) > j.Logs.Limit {
 		page.Lines = page.Lines[:j.Logs.Limit]
@@ -250,5 +262,44 @@ func TestFailedTailCleanedBeforeCut(t *testing.T) {
 	raw, _ := json.Marshal(out)
 	if strings.Contains(string(raw), secret[3:]) {
 		t.Fatalf("half a secret shown: %.200s", raw)
+	}
+}
+
+// A log search waits on the server without holding a database connection,
+// and a person runs at most two at once (mid-review I3).
+func TestLogSearchesHoldNoConnectionAndAreCapped(t *testing.T) {
+	w, f := logsWorld(t, []proto.LogLine{line(1, "hello")})
+	f.started, f.block = make(chan struct{}, 4), make(chan struct{})
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _ = w.ask(w.dev, all, "search_logs", map[string]any{"service": "a-web"})
+		}()
+	}
+	<-f.started
+	<-f.started
+	if n := w.pool.Stat().AcquiredConns(); n != 0 {
+		t.Errorf("%d connections held while two searches wait on the server", n)
+	}
+	third := make(chan error, 1)
+	go func() {
+		_, err := w.ask(w.dev, all, "search_logs", map[string]any{"service": "a-web"})
+		third <- err
+	}()
+	select {
+	case err := <-third:
+		var inv *actions.InvalidError
+		if !errors.As(err, &inv) {
+			t.Errorf("a third search at once = %v, want refused", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Errorf("a third search at once was let through to the server")
+	}
+	close(f.block)
+	wg.Wait()
+	if _, err := w.ask(w.dev, all, "search_logs", map[string]any{"service": "a-web"}); err != nil {
+		t.Fatalf("a search after the others ended = %v", err)
 	}
 }
