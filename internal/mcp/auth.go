@@ -42,8 +42,9 @@ type Deps struct {
 	// (DefaultSessionIdle when 0).
 	SessionIdle time.Duration
 
-	mu    sync.Mutex
-	calls map[uuid.UUID][]time.Time
+	mu      sync.Mutex
+	calls   map[uuid.UUID][]time.Time
+	limited map[uuid.UUID]time.Time // when each key's limit refusal was last logged
 }
 
 // DefaultSessionIdle is how long an unused session is kept.
@@ -143,6 +144,28 @@ func (d *Deps) logRefused(ctx context.Context, h http.Header, client, tool strin
 	if err != nil && d.Logf != nil {
 		d.Logf("mcp: could not log a refused call: %v", err)
 	}
+}
+
+// firstLimitThisMinute reports whether this is a key's first call refused
+// for the rate limit in a minute: only that one is logged, so a client
+// looping past the limit does not write a row per call.
+func (d *Deps) firstLimitThisMinute(key uuid.UUID) bool {
+	now := d.now()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.limited == nil {
+		d.limited = map[uuid.UUID]time.Time{}
+	}
+	if at, ok := d.limited[key]; ok && now.Sub(at) < time.Minute {
+		return false
+	}
+	for k, at := range d.limited {
+		if now.Sub(at) >= time.Minute {
+			delete(d.limited, k)
+		}
+	}
+	d.limited[key] = now
+	return true
 }
 
 // allow takes one call from a key's minute.

@@ -48,9 +48,12 @@ func Record(ctx context.Context, q db.Querier, e Entry) (uuid.UUID, error) {
 	return id, err
 }
 
-// Finish records how a call ended.
+// Finish records how a call ended. A call that was not answered drops the
+// id of what it asked about: it may name something the caller may not see,
+// and the call log would show its name.
 func Finish(ctx context.Context, q db.Querier, id uuid.UUID, result, reason string, d time.Duration) error {
-	_, err := q.Exec(ctx, `update mcp_calls set result = $2, reason = $3, duration_ms = $4 where id = $1`, id, result, reason, d.Milliseconds())
+	_, err := q.Exec(ctx, `update mcp_calls set result = $2, reason = $3, duration_ms = $4,
+		target_id = case when $2 = 'answered' then target_id end where id = $1`, id, result, reason, d.Milliseconds())
 	return err
 }
 

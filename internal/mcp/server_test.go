@@ -315,7 +315,7 @@ func (w *world) refusedRows(t *testing.T, tool string) int {
 // A refused call is in the call log too: a revoked key, MCP switched off,
 // or the rate limit (mid-review I7).
 func TestRefusalsLogged(t *testing.T) {
-	w := newWorld(t, func(d *mcp.Deps) { d.PerMinute = 1 })
+	w := newWorld(t, func(d *mcp.Deps) { d.PerMinute = 2 }) // initialize and list_services
 	k, id := w.key(t, w.dev, map[string]any{})
 	cs, err := w.connect(t, k)
 	if err != nil {
@@ -359,5 +359,45 @@ func TestInitializeCounted(t *testing.T) {
 	}
 	if _, err := w.connect(t, k); err == nil {
 		t.Fatal("a third session in a minute was started with a limit of two")
+	}
+}
+
+// A client looping past the limit writes one refused row a minute, not one
+// per call: the limit protects the database too (final review 7).
+func TestRateLimitLoggedOncePerMinute(t *testing.T) {
+	w := newWorld(t, func(d *mcp.Deps) { d.PerMinute = 2 })
+	k, _ := w.key(t, w.dev, map[string]any{})
+	cs, err := w.connect(t, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 6 {
+		_, _, _ = call(cs, "list_services", nil)
+	}
+	if n := w.refusedRows(t, "list_services"); n != 1 {
+		t.Fatalf("refused rows for five calls over the limit = %d, want 1", n)
+	}
+}
+
+// A refused call does not keep the id of what it asked about, so the call
+// log cannot name a service the person may not see (final review 6).
+func TestRefusedCallKeepsNoTarget(t *testing.T) {
+	w := newWorld(t, nil)
+	k, _ := w.key(t, w.dev, map[string]any{"allProjects": false, "projectIds": []uuid.UUID{w.projA}})
+	cs, err := w.connect(t, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bWeb uuid.UUID
+	if err := w.pool.QueryRow(context.Background(), `select s.id from services s join environments e on e.id = s.environment_id where e.project_id = $1`, w.projB).Scan(&bWeb); err != nil {
+		t.Fatal(err)
+	}
+	if _, isErr, _ := call(cs, "service_status", map[string]any{"service": bWeb.String()}); !isErr {
+		t.Fatal("a service in another project was answered")
+	}
+	var n int
+	_ = w.pool.QueryRow(context.Background(), `select count(*) from mcp_calls where target_id = $1`, bWeb).Scan(&n)
+	if n != 0 {
+		t.Fatalf("the refused call kept the other project's service id (%d rows)", n)
 	}
 }

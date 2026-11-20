@@ -136,7 +136,9 @@ func (d *Deps) tool(name string) sdk.ToolHandler {
 			}
 		}
 		if !d.allow(c.token.ID) {
-			d.logRefused(ctx, h, call.Client, name, errTooMany)
+			if d.firstLimitThisMinute(c.token.ID) {
+				d.logRefused(ctx, h, call.Client, name, errTooMany)
+			}
 			return answer(errTooMany.msg, true), nil
 		}
 		raw := json.RawMessage(req.Params.Arguments)
