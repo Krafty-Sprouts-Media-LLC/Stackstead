@@ -41,6 +41,7 @@ func (f *fakeHelper) RunJob(_ context.Context, _ uuid.UUID, j proto.Job, _ func(
 
 type toolWorld struct {
 	pool        *pgxpool.Pool
+	box         *secrets.Box
 	reg         *actions.Registry
 	ws          uuid.UUID
 	web, other  uuid.UUID // web in project A, other in project B
@@ -56,7 +57,8 @@ func newToolWorld(t *testing.T) *toolWorld {
 	box, _ := secrets.LoadOrCreateKey(filepath.Join(t.TempDir(), "k"))
 	store := tenancy.NewStore(pool)
 	ws, _ := store.CreateWorkspace(ctx, pool, "W")
-	w := &toolWorld{pool: pool, reg: actions.NewRegistry(pool), ws: ws.ID}
+	w := &toolWorld{pool: pool, box: box, reg: actions.NewRegistry(pool), ws: ws.ID}
+	assistant.RegisterActions(w.reg, box)
 	projects.RegisterActions(w.reg)
 	services.RegisterActions(w.reg)
 	variables.RegisterActions(w.reg, box)

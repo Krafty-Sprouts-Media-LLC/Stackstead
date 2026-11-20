@@ -185,3 +185,25 @@ func TestHaikuCostWithCents(t *testing.T) {
 		t.Fatalf("usage = %+v", u)
 	}
 }
+
+// A stored answer without the provider's own shape (one that was stopped)
+// goes back as the assistant's words, not the person's.
+func TestAssistantTextWithoutRawStaysAssistant(t *testing.T) {
+	msgs := []assistant.Message{{Role: "user", Text: "q1"}, {Role: "assistant", Text: "partial"}, {Role: "assistant"}, {Role: "user", Text: "q2"}}
+	for name, c := range map[string]struct {
+		make  func(string) assistant.Provider
+		body  string
+		first int // index of the first conversation message (OpenAI sends the system message first)
+	}{"anthropic": {func(u string) assistant.Provider { return assistant.NewAnthropic("k", u) }, anthropicStream, 0},
+		"openrouter": {func(u string) assistant.Provider { return assistant.NewOpenRouter("k", u) }, openRouterStream, 1}} {
+		seen := map[string]any{}
+		p := c.make(fakeServer(t, 200, c.body, &seen))
+		if _, _, err := p.Turn(context.Background(), assistant.TurnRequest{System: "s", Model: "claude-opus-5-5", Messages: msgs}, func(assistant.Event) {}); err != nil {
+			t.Fatal(err)
+		}
+		sent := seen["messages"].([]any)
+		if len(sent) != c.first+3 || sent[c.first+1].(map[string]any)["role"] != "assistant" {
+			t.Errorf("%s sent %v", name, sent)
+		}
+	}
+}

@@ -20,6 +20,9 @@ type Message struct {
 	// Raw is an assistant message in the provider's own shape (thinking
 	// blocks included), passed back unchanged on the next turn.
 	Raw json.RawMessage `json:"raw,omitempty"`
+	// Stopped and Error say how a stored answer ended, for the dock.
+	Stopped bool   `json:"stopped,omitempty"`
+	Error   string `json:"error,omitempty"`
 }
 
 // ToolSpec is a tool offered to the model.
@@ -40,6 +43,9 @@ type ToolResult struct {
 	CallID  string `json:"callId"`
 	Content string `json:"content"`
 	IsError bool   `json:"isError,omitempty"`
+	// Receipt is what the person was shown about the call; providers do
+	// not send it. Old results are trimmed to it (TrimHistory).
+	Receipt *Receipt `json:"receipt,omitempty"`
 }
 
 // Event is part of a turn as it streams: text the model is writing.

@@ -36,6 +36,11 @@ func (p *anthropicProvider) Turn(ctx context.Context, req TurnRequest, emit func
 				return Message{}, Usage{}, err
 			}
 			msgs = append(msgs, mp)
+		case m.Role == "assistant":
+			// A stored answer that was stopped or cut: its text only.
+			if m.Text != "" {
+				msgs = append(msgs, anthropic.BetaMessageParam{OfAssistant: &anthropic.BetaAssistantMessageParam{Content: []anthropic.BetaContentBlockParamUnion{anthropic.NewBetaTextBlock(m.Text)}}})
+			}
 		case len(m.ToolResults) > 0:
 			blocks := make([]anthropic.BetaContentBlockParamUnion, 0, len(m.ToolResults))
 			for _, r := range m.ToolResults {

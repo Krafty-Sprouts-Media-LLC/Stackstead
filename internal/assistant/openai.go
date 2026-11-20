@@ -38,6 +38,11 @@ func (p *openAIProvider) Turn(ctx context.Context, req TurnRequest, emit func(Ev
 				return Message{}, Usage{}, err
 			}
 			msgs = append(msgs, openai.ChatCompletionMessageParamUnion{OfAssistant: &a})
+		case m.Role == "assistant":
+			// A stored answer that was stopped or cut: its text only.
+			if m.Text != "" {
+				msgs = append(msgs, openai.AssistantMessage(m.Text))
+			}
 		case len(m.ToolResults) > 0:
 			for _, r := range m.ToolResults {
 				msgs = append(msgs, openai.ToolMessage(r.Content, r.CallID))
