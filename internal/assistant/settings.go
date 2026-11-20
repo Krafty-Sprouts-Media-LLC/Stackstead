@@ -23,10 +23,11 @@ const (
 	OpenRouter = "openrouter"
 )
 
-// Models offered per provider; the first is the default.
+// Models offered per provider; the first is the default (the owner's
+// choice, 2026-11-20: Sonnet by default, Haiku the cheapest, Opus the deepest).
 var Models = map[string][]string{
-	Anthropic:  {"claude-sonnet-5-5", "claude-opus-5-5"},
-	OpenRouter: {"anthropic/claude-sonnet-5.5", "anthropic/claude-opus-5.5"},
+	Anthropic:  {"claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"},
+	OpenRouter: {"anthropic/claude-sonnet-5.5", "anthropic/claude-haiku-5.5", "anthropic/claude-opus-5.5"},
 }
 
 // DefaultCapCents is the monthly cap a workspace starts with: $20.

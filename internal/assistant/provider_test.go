@@ -1,0 +1,187 @@
+// Tests for the providers, against fake servers that replay a recorded
+// stream: text and a tool call come through, thinking is kept to pass back,
+// the cost is counted, and failures say so plainly. No real key is used.
+package assistant_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/assistant"
+)
+
+const anthropicStream = `event: message_start
+data: {"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude-opus-5-5","content":[],"stop_reason":null,"usage":{"input_tokens":100,"output_tokens":1}}}
+
+event: content_block_start
+data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig-abc"}}
+
+event: content_block_stop
+data: {"type":"content_block_stop","index":0}
+
+event: content_block_start
+data: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Looking."}}
+
+event: content_block_stop
+data: {"type":"content_block_stop","index":1}
+
+event: content_block_start
+data: {"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"toolu_1","name":"service_status","input":{}}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{\"service\":\"web\"}"}}
+
+event: content_block_stop
+data: {"type":"content_block_stop","index":2}
+
+event: message_delta
+data: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":50}}
+
+event: message_stop
+data: {"type":"message_stop"}
+
+`
+
+func fakeServer(t *testing.T, status int, body string, seen *map[string]any) string {
+	t.Helper()
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if seen != nil {
+			b, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(b, seen)
+			(*seen)["_beta"] = r.Header.Get("anthropic-beta")
+		}
+		if status != 200 {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, `{"type":"error","error":{"type":"x","message":"nope"}}`)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(s.Close)
+	return s.URL
+}
+
+var tools = []assistant.ToolSpec{{Name: "service_status", Description: "How a service is now.", Schema: json.RawMessage(`{"type":"object","properties":{"service":{"type":"string"}}}`)}}
+
+func turn(p assistant.Provider, model, effort string) (assistant.Message, assistant.Usage, []assistant.Event, error) {
+	var evs []assistant.Event
+	msg, u, err := p.Turn(context.Background(), assistant.TurnRequest{System: "You are Stackstead's assistant.", Model: model, Effort: effort, Tools: tools,
+		Messages: []assistant.Message{{Role: "user", Text: "Why did web restart?"}}}, func(e assistant.Event) { evs = append(evs, e) })
+	return msg, u, evs, err
+}
+
+func TestAnthropicStreamsTextAndToolCall(t *testing.T) {
+	seen := map[string]any{}
+	url := fakeServer(t, 200, anthropicStream, &seen)
+	msg, u, evs, err := turn(assistant.NewAnthropic("test-key", url), "claude-opus-5-5", "low")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(evs) == 0 || evs[0].Text != "Looking." || msg.Text != "Looking." {
+		t.Fatalf("text events = %+v, message %q", evs, msg.Text)
+	}
+	if len(msg.ToolCalls) != 1 || msg.ToolCalls[0].Name != "service_status" || string(msg.ToolCalls[0].Input) != `{"service":"web"}` {
+		t.Fatalf("tool calls = %+v", msg.ToolCalls)
+	}
+	if !strings.Contains(string(msg.Raw), "sig-abc") || !strings.Contains(string(msg.Raw), "tool_use") {
+		t.Fatalf("thinking not kept to pass back: %s", msg.Raw)
+	}
+	if u.InputTokens != 100 || u.OutputTokens != 50 || !u.CostKnown || u.CostMicros != 100*4+50*20 {
+		t.Fatalf("usage = %+v", u)
+	}
+	if seen["thinking"].(map[string]any)["type"] != "adaptive" || seen["output_config"].(map[string]any)["effort"] != "low" ||
+		seen["fallbacks"] != "default" || !strings.Contains(seen["_beta"].(string), "server-side-fallback-2026-07-01") {
+		t.Fatalf("request = %v", seen)
+	}
+}
+
+func TestAnthropicCostFromPriceTable(t *testing.T) {
+	url := fakeServer(t, 200, strings.ReplaceAll(anthropicStream, "claude-opus-5-5", "claude-future-9"), nil)
+	_, u, _, err := turn(assistant.NewAnthropic("test-key", url), "claude-future-9", "low")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.CostKnown || u.CostMicros != 0 {
+		t.Fatalf("an unknown model's cost = %+v", u)
+	}
+}
+
+const openRouterStream = `data: {"id":"g1","object":"chat.completion.chunk","created":1,"model":"anthropic/claude-opus-5.5","choices":[{"index":0,"delta":{"role":"assistant","content":"Looking."}}]}
+
+data: {"id":"g1","object":"chat.completion.chunk","created":1,"model":"anthropic/claude-opus-5.5","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"service_status","arguments":""}}]}}]}
+
+data: {"id":"g1","object":"chat.completion.chunk","created":1,"model":"anthropic/claude-opus-5.5","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"service\":\"web\"}"}}]},"finish_reason":"tool_calls"}]}
+
+data: {"id":"g1","object":"chat.completion.chunk","created":1,"model":"anthropic/claude-opus-5.5","choices":[],"usage":{"prompt_tokens":100,"completion_tokens":20,"total_tokens":120,"cost":0.0012}}
+
+data: [DONE]
+
+`
+
+func TestOpenRouterStreamsTextAndToolCall(t *testing.T) {
+	seen := map[string]any{}
+	url := fakeServer(t, 200, openRouterStream, &seen)
+	msg, u, evs, err := turn(assistant.NewOpenRouter("test-key", url), "anthropic/claude-opus-5.5", "high")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(evs) == 0 || evs[0].Text != "Looking." {
+		t.Fatalf("events = %+v", evs)
+	}
+	if len(msg.ToolCalls) != 1 || msg.ToolCalls[0].ID != "call_1" || string(msg.ToolCalls[0].Input) != `{"service":"web"}` {
+		t.Fatalf("tool calls = %+v", msg.ToolCalls)
+	}
+	if !u.CostKnown || u.CostMicros != 1200 || u.InputTokens != 100 || u.OutputTokens != 20 {
+		t.Fatalf("usage = %+v", u)
+	}
+	if usage, _ := seen["usage"].(map[string]any); usage["include"] != true {
+		t.Fatalf("OpenRouter was not asked for the cost: %v", seen)
+	}
+}
+
+func TestProviderErrorsArePlain(t *testing.T) {
+	for _, c := range []struct {
+		status int
+		want   error
+	}{{401, assistant.ErrBadKey}, {429, assistant.ErrRateLimited}} {
+		url := fakeServer(t, c.status, "", nil)
+		for name, p := range map[string]assistant.Provider{"anthropic": assistant.NewAnthropic("k", url), "openrouter": assistant.NewOpenRouter("k", url)} {
+			if _, _, _, err := turn(p, "claude-opus-5-5", "low"); !errors.Is(err, c.want) {
+				t.Errorf("%s %d = %v, want %v", name, c.status, err, c.want)
+			}
+		}
+	}
+	refused := strings.Replace(anthropicStream, `"stop_reason":"tool_use"`, `"stop_reason":"refusal"`, 1)
+	if _, _, _, err := turn(assistant.NewAnthropic("k", fakeServer(t, 200, refused, nil)), "claude-opus-5-5", "low"); !errors.Is(err, assistant.ErrRefused) {
+		t.Errorf("refusal = %v", err)
+	}
+	if _, _, _, err := turn(assistant.NewAnthropic("k", "http://127.0.0.1:1"), "claude-opus-5-5", "low"); !errors.Is(err, assistant.ErrUnreachable) {
+		t.Errorf("unreachable = %v", err)
+	}
+}
+
+// Haiku's price has cents in it; the cost still comes out exact.
+func TestHaikuCostWithCents(t *testing.T) {
+	url := fakeServer(t, 200, strings.ReplaceAll(anthropicStream, "claude-opus-5-5", "claude-haiku-5-5"), nil)
+	_, u, _, err := turn(assistant.NewAnthropic("test-key", url), "claude-haiku-5-5", "low")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !u.CostKnown || u.CostMicros != 35 { // 100 x 0.10 + 50 x 0.50
+		t.Fatalf("usage = %+v", u)
+	}
+}
