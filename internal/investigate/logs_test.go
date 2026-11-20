@@ -223,3 +223,32 @@ func TestDeployReasonCleanedAndForLogReaders(t *testing.T) {
 		}
 	}
 }
+
+// The failed step's tail is cut after cleaning, so a secret that straddles
+// the cut is not left half-shown (mid-review I2).
+func TestFailedTailCleanedBeforeCut(t *testing.T) {
+	w, _ := logsWorld(t, nil)
+	ctx := context.Background()
+	var env uuid.UUID
+	_ = w.pool.QueryRow(ctx, `select environment_id from services where id = $1`, w.web).Scan(&env)
+	dep, err := deploys.Create(ctx, w.pool, deploys.Deployment{WorkspaceID: w.ws, EnvironmentID: env, ServiceID: &w.web, ServiceIDs: []uuid.UUID{w.web},
+		Trigger: deploys.TriggerDashboard, Status: deploys.StatusFailed, FailedStep: "build"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := deploys.SetStatus(ctx, w.pool, w.ws, dep, deploys.StatusFailed, "build", "the build failed"); err != nil {
+		t.Fatal(err)
+	}
+	// The cut keeps the last failedTail characters; the secret starts 3
+	// characters before that point.
+	log := "token " + secret + strings.Repeat("y", 4000-len(secret)+3)
+	_, _ = w.pool.Exec(ctx, `insert into deployment_steps (deployment_id, key, state, log) values ($1, 'build', 'failed', $2)`, dep, log)
+	out, err := w.ask(w.dev, all, "deployment_detail", map[string]any{"deployment": dep.String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(out)
+	if strings.Contains(string(raw), secret[3:]) {
+		t.Fatalf("half a secret shown: %.200s", raw)
+	}
+}

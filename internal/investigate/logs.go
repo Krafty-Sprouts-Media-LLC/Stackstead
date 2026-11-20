@@ -290,10 +290,13 @@ func registerLogs(reg *actions.Registry, d Deps) {
 			if dep.FailedStep != "" {
 				text, err := deploys.StepLog(ctx, tx, dep.ID, dep.FailedStep)
 				if err == nil {
+					// Clean first: a cut through a secret would leave a part
+					// the cleaner no longer recognises.
+					text = clean(text)
 					if len(text) > failedTail {
 						text = text[len(text)-failedTail:]
 					}
-					res["failedOutput"] = map[string]any{"step": dep.FailedStep, "untrusted_text": clean(text)}
+					res["failedOutput"] = map[string]any{"step": dep.FailedStep, "untrusted_text": text}
 				}
 			}
 			return res, nil
