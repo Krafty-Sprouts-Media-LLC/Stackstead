@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -106,5 +107,55 @@ func TestDyingCopyOutputKept(t *testing.T) {
 	p, err := r.Logs.Search(context.Background(), q)
 	if err != nil || len(p.Lines) != 1 {
 		t.Fatalf("kept = %+v, %v; want the dead copy's last output", p.Lines, err)
+	}
+}
+
+// A death read from Docker's events keeps its exit code and the
+// out-of-memory flag, and the restart Docker made after it is not counted
+// a second time.
+func TestDeathFromEventsKeepsExitCodeAndOOM(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	web := svc("aaaaaaaa-0000", "web:v1", 1)
+	if err := r.Apply(context.Background(), desired(1, web)); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Heal(context.Background()); err != nil { // the baseline
+		t.Fatal(err)
+	}
+	name := proto.ContainerName(web, 1)
+	r.Exited(docker.Exit{Container: name, ServiceID: web.ID, At: time.Now(), ExitCode: 137, OOMKilled: true})
+	f.mu.Lock()
+	f.containers[name].Restarts = 1
+	f.containers[name].ExitCode = 0 // Docker started it again
+	f.mu.Unlock()
+	if err := r.Heal(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	d := r.TakeDeaths()
+	if len(d) != 1 || d[0].ExitCode != 137 || !d[0].OOMKilled || d[0].Container != name {
+		t.Fatalf("deaths = %+v, want one with 137 and the flag", d)
+	}
+}
+
+func TestRestartWithoutEventStillCounts(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	web := svc("aaaaaaaa-0000", "web:v1", 1)
+	if err := r.Apply(context.Background(), desired(1, web)); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Heal(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	name := proto.ContainerName(web, 1)
+	f.mu.Lock()
+	f.containers[name].Restarts = 1
+	f.mu.Unlock()
+	if err := r.Heal(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if d := r.TakeDeaths(); len(d) != 1 || d[0].OOMKilled {
+		t.Fatalf("deaths = %+v, want one, not flagged", d)
 	}
 }

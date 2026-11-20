@@ -136,6 +136,9 @@ type Death struct {
 	Container string    `json:"container"`
 	At        time.Time `json:"at"`
 	ExitCode  int       `json:"exitCode"`
+	// OOMKilled is Docker's out-of-memory flag, from its events. An older
+	// helper does not send it.
+	OOMKilled bool `json:"oomKilled,omitempty"`
 }
 
 // LogCount is how many error and warning lines a service wrote in one minute.

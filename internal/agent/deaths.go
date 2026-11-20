@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -45,6 +46,10 @@ func (r *Reconciler) noteRestarts(cs []proto.ContainerState, at time.Time) {
 		prev, ok := r.restarts[c.Name]
 		r.restarts[c.Name] = c.Restarts
 		for i := prev; ok && i < c.Restarts; i++ {
+			if r.evented[c.Name] > 0 { // already recorded from Docker's events
+				r.evented[c.Name]--
+				continue
+			}
 			deaths = append(deaths, c)
 		}
 	}
@@ -53,10 +58,46 @@ func (r *Reconciler) noteRestarts(cs []proto.ContainerState, at time.Time) {
 			delete(r.restarts, name)
 		}
 	}
+	for name := range r.evented {
+		if !seen[name] {
+			delete(r.evented, name)
+		}
+	}
 	r.mu.Unlock()
 	for _, c := range deaths {
 		r.died(c, at)
 	}
+}
+
+// Exited records a copy that stopped, as Docker's events told it: with the
+// exit code Docker saw and its out-of-memory flag. The restart Docker makes
+// after it (or the helper's replacing it) is then not counted again.
+func (r *Reconciler) Exited(e docker.Exit) {
+	if e.ServiceID == "" {
+		return
+	}
+	r.mu.Lock()
+	if r.evented == nil {
+		r.evented = map[string]int{}
+	}
+	r.evented[e.Container]++
+	r.deaths = append(r.deaths, proto.Death{ServiceID: e.ServiceID, Container: e.Container, At: e.At, ExitCode: e.ExitCode, OOMKilled: e.OOMKilled})
+	if len(r.deaths) > maxDeaths {
+		r.deaths = r.deaths[len(r.deaths)-maxDeaths:]
+	}
+	r.mu.Unlock()
+}
+
+// takeEvented reports whether a death of the container was already read
+// from Docker's events, and uses it up.
+func (r *Reconciler) takeEvented(name string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.evented[name] > 0 {
+		r.evented[name]--
+		return true
+	}
+	return false
 }
 
 // TakeDeaths returns the deaths recorded since the last call.

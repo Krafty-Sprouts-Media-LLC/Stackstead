@@ -124,3 +124,21 @@ func TestLatest_PerServer(t *testing.T) {
 		t.Fatalf("Latest = %+v, %v", got, err)
 	}
 }
+
+func TestInsertDeathsStoresOOM(t *testing.T) {
+	ctx := context.Background()
+	pool, id := newServer(t)
+	svc := uuid.Must(uuid.NewV7())
+	at := time.Now()
+	if err := metrics.InsertDeaths(ctx, pool, id, []proto.Death{
+		{ServiceID: svc.String(), Container: "c1", At: at, ExitCode: 137, OOMKilled: true},
+		{ServiceID: svc.String(), Container: "c2", At: at, ExitCode: 1},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var flagged int
+	_ = pool.QueryRow(ctx, `select count(*) from service_deaths where service_id = $1 and oom_killed`, svc).Scan(&flagged)
+	if flagged != 1 {
+		t.Fatalf("%d deaths flagged, want 1", flagged)
+	}
+}

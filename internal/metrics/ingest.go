@@ -50,8 +50,8 @@ func InsertDeaths(ctx context.Context, q db.Querier, serverID uuid.UUID, ds []pr
 		if err != nil {
 			continue
 		}
-		if _, err := q.Exec(ctx, `insert into service_deaths (service_id, server_id, at, exit_code, container)
-			values ($1, $2, $3, $4, $5) on conflict do nothing`, svc, serverID, d.At, d.ExitCode, d.Container); err != nil {
+		if _, err := q.Exec(ctx, `insert into service_deaths (service_id, server_id, at, exit_code, container, oom_killed)
+			values ($1, $2, $3, $4, $5, $6) on conflict do nothing`, svc, serverID, d.At, d.ExitCode, d.Container, d.OOMKilled); err != nil {
 			return err
 		}
 	}

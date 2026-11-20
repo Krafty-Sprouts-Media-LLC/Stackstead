@@ -141,6 +141,9 @@ func apps(ctx context.Context, state string, logger *log.Logger) (*agent.Reconci
 		// builder refuses, and it starts its container when they do.
 		rec.Builder = &agent.Builder{Driver: d, Logf: logger.Printf, OldDocker: agent.OldDocker(version)}
 		rec.Restic = &agent.Restic{Driver: d}
+		// How each copy ended comes from Docker's own events (exit code and
+		// the out-of-memory flag); restart counts are the fallback.
+		go d.FollowExits(ctx, rec.Exited, logger.Printf)
 	}
 	if err != nil {
 		logger.Printf("Could not load what this server should run: %v", err)
