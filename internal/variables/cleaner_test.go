@@ -103,3 +103,25 @@ func TestCleanerRefusesWhenValuesCannotLoad(t *testing.T) {
 		t.Fatal("a cleaner was made though a secret could not be opened")
 	}
 }
+
+// Secrets an app logs as JSON, and a bearer or basic credential outside an
+// Authorization header, are hidden too (mid-review I5).
+func TestCleanerHidesJSONShapes(t *testing.T) {
+	f := setup(t)
+	clean := f.cleaner(t, f.web)
+	cases := map[string]string{
+		`{"password":"hunter2xyz","user":"a"}`:                "hunter2xyz",
+		`{"api_key": "kq81LmZ0pp"}`:                           "kq81LmZ0pp",
+		`{"headers":{"authorization":"Bearer eyJhbGciOi.x"}}`: "eyJhbGciOi",
+		`curl -H "Basic dXNlcjpwYXNzd29yZA==" http://x`:       "dXNlcjpwYXNzd29yZA",
+		`sent token Bearer abcDEF123456789 upstream`:          "abcDEF123456789",
+	}
+	for text, leak := range cases {
+		if got := clean(text); strings.Contains(got, leak) {
+			t.Errorf("%q cleaned to %q", text, got)
+		}
+	}
+	if got := clean(`{"user":"a","basic":true}`); got != `{"user":"a","basic":true}` {
+		t.Fatalf("plain JSON changed: %q", got)
+	}
+}

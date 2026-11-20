@@ -33,7 +33,10 @@ var shapes = []struct {
 }{
 	{regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----`), Hidden},
 	{regexp.MustCompile(`(?i)(authorization:\s*(?:bearer|basic)\s+)[A-Za-z0-9._~+/=-]+`), "${1}" + Hidden},
-	{regexp.MustCompile(`(?i)\b((?:password|passwd|pwd|secret|token|api[_-]?key)\s*[=:]\s*"?)[^\s"&,;]+`), "${1}" + Hidden},
+	{regexp.MustCompile(`(?i)\b((?:password|passwd|pwd|secret|token|api[_-]?key)"?\s*[=:]\s*"?)[^\s"&,;]+`), "${1}" + Hidden},
+	// A bearer or basic credential anywhere (JSON logs, curl lines), not only
+	// in an Authorization header. Case is kept so "basic setup" stays.
+	{regexp.MustCompile(`\b((?:Bearer|bearer|Basic)\s+)[A-Za-z0-9+/=._~-]{8,}`), "${1}" + Hidden},
 	{regexp.MustCompile(`(://[^:/@\s]*:)[^@/\s]+@`), "${1}" + Hidden + "@"},
 	{regexp.MustCompile(`\bAKIA[0-9A-Z]{16}\b`), Hidden},
 }
