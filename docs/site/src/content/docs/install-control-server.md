@@ -72,27 +72,51 @@ The dashboard works in the meantime; your browser shows a warning once. As soon 
 
 ## Update a control server
 
-Run the same command with the new version:
+A control server updates itself from the dashboard: **Settings**, **Control server**, **Updates**. The command below stays for the first install, and as a fallback when the dashboard cannot be reached.
+
+### Set up where updates come from (once)
+
+Releases are published, signed, to a private storage bucket that only your control servers read. Set it up once:
+
+1. **Make the signing key**, on your own computer, in the repository folder:
+
+   ```sh
+   go run ./tools/task signing-key
+   ```
+
+   It prints a private half and a public half. Paste the private half into GitHub as the repository secret `STACKSTEAD_SIGNING_KEY`, and keep it nowhere else. The public half is a line for `internal/update/keys.go`; it goes into the next release, so control servers can check what the key signed.
+2. **Make the bucket**, in Cloudflare R2 (any S3-compatible storage works): a bucket for releases, a key that can write to it, and a key that can only read it.
+3. **Give GitHub the write key**, as repository secrets: `RELEASE_BUCKET` (the bucket's name), `RELEASE_ENDPOINT` (its S3 address), `RELEASE_KEY_ID` and `RELEASE_KEY_SECRET`. Every version tag then signs the release and uploads it, after the tests pass.
+4. **Give Stackstead the read-only key**: **Settings**, **Control server**, **Where updates come from**: the address, the bucket, the key ID and the key. The key is written once and never shown again.
+
+**What you should see:** within an hour, or after **Check now**, the panel says what is running and whether a newer version is waiting.
+
+### Update
+
+When a newer version is waiting, the panel shows it with what changed. Choose **Update to** that version. In order:
+
+1. Every file is downloaded and checked against the release's signature. Anything that does not match stops here.
+2. Stackstead is backed up (its own backup, under **This installation**). If the backup fails, the update stops. Without a backup set up, Stackstead asks first.
+3. The update runs on the server itself, outside the control server: the database is brought up to date while the old version keeps serving, then it switches and waits up to a minute for the dashboard to answer. If it does not, the old version comes back by itself.
+4. The dashboard is gone for about a minute; the page comes back by itself. **Activity** says who updated from which version to which.
+
+Your apps keep running throughout. Afterwards the control server updates the helpers on your servers, a few at a time (**Servers**, **Helper updates**).
+
+A version that did not start is not tried again by itself; the panel says what happened and offers **Update again**.
+
+### Update by itself
+
+Under **Update by itself**, tick **Update automatically** and choose the hour, the days and the channel: **Pre-releases too (rc)** or **Final versions only**. A waiting version is installed in that window, as if you had pressed Update. It needs Stackstead's own backup.
+
+### With the command
+
+The same command as the install upgrades it:
 
 ```sh
 make deploy HOST=203.0.113.7 VERSION=v0.3.0 SSH_KEY=~/.ssh/your-key
 ```
 
-`deploy` sees that Stackstead is already installed and upgrades it (`install-control.sh --upgrade`):
-
-1. It checks every file against the release's `SHA256SUMS`.
-2. It updates the database with the new version while the old one keeps serving.
-3. It switches to the new control server and restarts it, keeping the old one beside it.
-4. It waits up to a minute for the dashboard to answer. If it does not, it puts the old version back and restarts it.
-
-You should see:
-
-```text
-Upgraded the control server from v0.2.0 to v0.3.0. Your data and settings are unchanged.
-Servers added from now on get helper v0.3.0; existing helpers keep their version until they update.
-```
-
-Helpers already running on your servers keep their version for now; updating them from the control server is planned (#52).
+Without `SSH_KEY`, SSH asks for the server's password. It does the same steps as above, except the backup. Only one update runs at a time, whichever way it was started.
 
 ## Releases
 

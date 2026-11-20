@@ -7,6 +7,17 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Added (the control server updates itself)
+- **Update from the dashboard:** Settings, Control server, Updates shows what is running, a newer version with what changed, and **Update**. Stackstead checks every hour, on the channel you choose (pre-releases too, or final versions only). Instance admins also see a waiting version in the bell.
+- **Safe by design:** releases are signed and kept in a private bucket your control server reads with a read-only key; a file that does not match the signature is refused. Stackstead is backed up first, and a version that does not start is put back by itself. The update runs on the server, outside the control server, and checks everything again before running. It is in Activity.
+- **Update by itself** in a window (an hour and days you choose), off unless you turn it on; it needs Stackstead's own backup. A version that was undone is not tried again by itself.
+- The deploy command can sign in with the server's password when no SSH key is given.
+- Guide: [Update a control server](docs/site/src/content/docs/install-control-server.md#update-a-control-server).
+
+### What to do (control server updates)
+- Once: make the signing key, the release bucket and its keys, and give Stackstead the read-only key (the guide's "Set up where updates come from"). Until then, update with the command as before.
+- A control server installed before this version gets the Update button with one last update by the command.
+
 ## [0.3.0-rc.1] - 2026-11-20
 
 A pre-release with Phases 3 to 7: building from Git, backups, basic observe, moving in from Dokploy, and the first cut of AI clients over MCP. Try it on a test server before production.
