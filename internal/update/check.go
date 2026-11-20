@@ -259,17 +259,26 @@ func OpenSource(ctx context.Context, q db.Querier, box *secrets.Box, open func(e
 	return open(endpoint, bucket, keyID, string(secret)), nil
 }
 
-// Run checks every hour, at a random minute so many servers do not ask at
-// once, until ctx ends. After each check, after runs (automatic updates).
+// NextCheck is the first time after now at minute past an hour.
+func NextCheck(now time.Time, minute int) time.Time {
+	next := now.Truncate(time.Hour).Add(time.Duration(minute) * time.Minute)
+	if !next.After(now) {
+		next = next.Add(time.Hour)
+	}
+	return next
+}
+
+// Run checks once an hour at a fixed random minute (so many servers do not
+// ask at once, and the check never drifts past the automatic window's
+// hour), until ctx ends. After each check, after runs (automatic updates).
 func (c *Checker) Run(ctx context.Context, after func(ctx context.Context, st State)) {
-	wait := time.Duration(rand.IntN(60)) * time.Minute
+	minute := rand.IntN(60)
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(wait):
+		case <-time.After(time.Until(NextCheck(time.Now(), minute))):
 		}
-		wait = time.Hour
 		st, err := c.Check(ctx)
 		if err != nil {
 			if c.Logf != nil {

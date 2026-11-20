@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/update"
 )
@@ -112,6 +113,21 @@ func TestTrustedKeyBuiltIn(t *testing.T) {
 	for _, k := range update.TrustedKeys {
 		if len(k) != ed25519.PublicKeySize {
 			t.Fatalf("a key of %d bytes", len(k))
+		}
+	}
+}
+
+// The hourly check runs at a fixed minute of every hour, so it never drifts
+// past the automatic window's hour (final review minor 12).
+func TestNextCheckAtFixedMinute(t *testing.T) {
+	at := func(h, m, s int) time.Time { return time.Date(2026, 11, 23, h, m, s, 0, time.UTC) }
+	for _, c := range []struct{ now, want time.Time }{
+		{at(2, 10, 0), at(2, 17, 0)},
+		{at(2, 17, 0), at(3, 17, 0)},
+		{at(2, 59, 59), at(3, 17, 0)},
+	} {
+		if got := update.NextCheck(c.now, 17); !got.Equal(c.want) {
+			t.Errorf("after %v = %v, want %v", c.now, got, c.want)
 		}
 	}
 }
