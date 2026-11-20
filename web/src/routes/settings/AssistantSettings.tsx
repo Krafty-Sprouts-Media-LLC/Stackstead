@@ -79,7 +79,7 @@ function SetupForm({ s }: { s: Settings }) {
 		if (!s.keySet && !key.trim()) return setProblem('Paste a key to turn the assistant on.')
 		if (changedProvider && !key.trim())
 			return setProblem(`Paste a ${PROVIDER_NAMES[provider]} key: a key is for one provider.`)
-		if (!Number.isFinite(capCents) || capCents < 100) return setProblem('Set a monthly cap of at least $1.')
+		if (!Number.isFinite(capCents) || capCents < 1) return setProblem('Set a monthly cap of at least $0.01.')
 		setProblem('')
 		const body: Change = { on: turningOn, provider, model, capCents }
 		if (key.trim()) body.key = key.trim()

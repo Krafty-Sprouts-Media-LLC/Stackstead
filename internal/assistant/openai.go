@@ -32,23 +32,37 @@ func (p *openAIProvider) Turn(ctx context.Context, req TurnRequest, emit func(Ev
 	msgs := []openai.ChatCompletionMessageParamUnion{openai.SystemMessage(req.System)}
 	for _, m := range req.Messages {
 		switch {
-		case m.Role == "assistant" && len(m.Raw) > 0:
+		case m.Role == "assistant" && len(m.Raw) > 0 && m.Provider == OpenRouter:
 			var a openai.ChatCompletionAssistantMessageParam
 			if err := json.Unmarshal(m.Raw, &a); err != nil {
 				return Message{}, Usage{}, err
 			}
 			msgs = append(msgs, openai.ChatCompletionMessageParamUnion{OfAssistant: &a})
 		case m.Role == "assistant":
-			// A stored answer that was stopped or cut: its text only.
-			if m.Text != "" {
-				msgs = append(msgs, openai.AssistantMessage(m.Text))
+			// Without its own shape (trimmed, stopped, or from the other
+			// provider): its text and tool calls.
+			if m.Text == "" && len(m.ToolCalls) == 0 {
+				continue
 			}
+			var a openai.ChatCompletionAssistantMessageParam
+			if m.Text != "" {
+				a.Content.OfString = openai.String(m.Text)
+			}
+			for _, c := range m.ToolCalls {
+				a.ToolCalls = append(a.ToolCalls, openai.ChatCompletionMessageToolCallUnionParam{OfFunction: &openai.ChatCompletionMessageFunctionToolCallParam{
+					ID: c.ID, Function: openai.ChatCompletionMessageFunctionToolCallFunctionParam{Name: c.Name, Arguments: string(c.Input)},
+				}})
+			}
+			msgs = append(msgs, openai.ChatCompletionMessageParamUnion{OfAssistant: &a})
 		case len(m.ToolResults) > 0:
 			for _, r := range m.ToolResults {
 				msgs = append(msgs, openai.ToolMessage(r.Content, r.CallID))
 			}
+			if m.Text != "" {
+				msgs = append(msgs, openai.UserMessage(m.Text))
+			}
 		default:
-			msgs = append(msgs, openai.UserMessage(m.Text))
+			msgs = append(msgs, openai.UserMessage(userText(m)))
 		}
 	}
 	tools := make([]openai.ChatCompletionToolUnionParam, 0, len(req.Tools))
@@ -109,7 +123,7 @@ func (p *openAIProvider) Turn(ctx context.Context, req TurnRequest, emit func(Ev
 		return Message{}, u, sentence("The AI provider sent an empty answer.")
 	}
 	m := acc.Choices[0].Message
-	out := Message{Role: "assistant", Text: m.Content}
+	out := Message{Role: "assistant", Text: m.Content, Provider: OpenRouter}
 	for _, tc := range m.ToolCalls {
 		out.ToolCalls = append(out.ToolCalls, ToolCall{ID: tc.ID, Name: tc.Function.Name, Input: json.RawMessage(tc.Function.Arguments)})
 	}

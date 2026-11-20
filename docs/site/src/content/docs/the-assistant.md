@@ -24,7 +24,7 @@ Every workspace starts with the assistant off. Nothing is sent anywhere until yo
    - **Claude Sonnet 5.5**, the default, for everyday questions.
    - **Claude Haiku 5.5**, the quickest and cheapest.
    - **Claude Opus 5.5**, the deepest, which costs more.
-5. Set the **Monthly cap, US dollars**. It starts at $20; the least is $1.
+5. Set the **Monthly cap, US dollars**. It starts at $20; the least is one cent.
 6. Choose **Save and turn on**.
 
 **What you should see:** the page says **On**, with the provider, the model and this month's spending.

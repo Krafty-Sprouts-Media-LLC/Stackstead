@@ -123,6 +123,7 @@ func TrimHistory(msgs []Message, limit int) []Message {
 	for _, m := range out {
 		total += size(m)
 	}
+	trimmed := false
 	for i := 0; i < len(out) && total > limit; i++ {
 		if len(out[i].ToolResults) == 0 {
 			continue
@@ -135,6 +136,14 @@ func TrimHistory(msgs []Message, limit int) []Message {
 			rs[j].Content = line
 		}
 		out[i].ToolResults = rs
+		trimmed = true
+	}
+	if trimmed {
+		// The conversation changed, so the provider's own shapes (which
+		// carry thinking bound to the untrimmed history) are not replayed.
+		for i := range out {
+			out[i].Raw = nil
+		}
 	}
 	return out
 }

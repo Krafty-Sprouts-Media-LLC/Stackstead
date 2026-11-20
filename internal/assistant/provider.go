@@ -20,6 +20,11 @@ type Message struct {
 	// Raw is an assistant message in the provider's own shape (thinking
 	// blocks included), passed back unchanged on the next turn.
 	Raw json.RawMessage `json:"raw,omitempty"`
+	// Provider names whose shape Raw is in; Raw is only replayed to it.
+	Provider string `json:"provider,omitempty"`
+	// Context is what the page was about when the person asked (a user
+	// message only), written by Stackstead; it goes before the question.
+	Context string `json:"context,omitempty"`
 	// Stopped and Error say how a stored answer ended, for the dock.
 	Stopped bool   `json:"stopped,omitempty"`
 	Error   string `json:"error,omitempty"`
@@ -123,4 +128,12 @@ func NewProvider(s Settings, key string) Provider {
 		return NewOpenRouter(key, "")
 	}
 	return NewAnthropic(key, "")
+}
+
+// userText is a question with what the page was about before it.
+func userText(m Message) string {
+	if m.Context == "" {
+		return m.Text
+	}
+	return m.Context + "\n\n" + m.Text
 }

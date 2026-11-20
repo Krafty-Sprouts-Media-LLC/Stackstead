@@ -30,25 +30,38 @@ func (p *anthropicProvider) Turn(ctx context.Context, req TurnRequest, emit func
 	msgs := make([]anthropic.BetaMessageParam, 0, len(req.Messages))
 	for _, m := range req.Messages {
 		switch {
-		case m.Role == "assistant" && len(m.Raw) > 0:
+		case m.Role == "assistant" && len(m.Raw) > 0 && m.Provider == Anthropic:
 			var mp anthropic.BetaMessageParam
 			if err := json.Unmarshal(m.Raw, &mp); err != nil {
 				return Message{}, Usage{}, err
 			}
 			msgs = append(msgs, mp)
 		case m.Role == "assistant":
-			// A stored answer that was stopped or cut: its text only.
+			// Without its own shape (trimmed, stopped, or from the other
+			// provider): its text and tool calls, without the thinking.
+			var blocks []anthropic.BetaContentBlockParamUnion
 			if m.Text != "" {
-				msgs = append(msgs, anthropic.BetaMessageParam{OfAssistant: &anthropic.BetaAssistantMessageParam{Content: []anthropic.BetaContentBlockParamUnion{anthropic.NewBetaTextBlock(m.Text)}}})
+				blocks = append(blocks, anthropic.NewBetaTextBlock(m.Text))
+			}
+			for _, c := range m.ToolCalls {
+				var in any = map[string]any{}
+				_ = json.Unmarshal(c.Input, &in)
+				blocks = append(blocks, anthropic.NewBetaToolUseBlock(c.ID, in, c.Name))
+			}
+			if len(blocks) > 0 {
+				msgs = append(msgs, anthropic.BetaMessageParam{OfAssistant: &anthropic.BetaAssistantMessageParam{Content: blocks}})
 			}
 		case len(m.ToolResults) > 0:
-			blocks := make([]anthropic.BetaContentBlockParamUnion, 0, len(m.ToolResults))
+			blocks := make([]anthropic.BetaContentBlockParamUnion, 0, len(m.ToolResults)+1)
 			for _, r := range m.ToolResults {
 				blocks = append(blocks, anthropic.NewBetaToolResultBlock(r.CallID, r.Content, r.IsError))
 			}
+			if m.Text != "" {
+				blocks = append(blocks, anthropic.NewBetaTextBlock(m.Text))
+			}
 			msgs = append(msgs, anthropic.NewBetaUserMessage(blocks...))
 		default:
-			msgs = append(msgs, anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock(m.Text)))
+			msgs = append(msgs, anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock(userText(m))))
 		}
 	}
 	tools := make([]anthropic.BetaToolUnionParam, 0, len(req.Tools))
@@ -65,15 +78,21 @@ func (p *anthropicProvider) Turn(ctx context.Context, req TurnRequest, emit func
 		effort = anthropic.BetaOutputConfigEffortHigh
 	}
 	params := anthropic.BetaMessageNewParams{
-		Model:        anthropic.Model(req.Model),
-		MaxTokens:    16000,
-		System:       []anthropic.BetaTextBlockParam{{Text: req.System}},
-		Messages:     msgs,
-		Tools:        tools,
-		Thinking:     anthropic.BetaThinkingConfigParamUnion{OfAdaptive: &anthropic.BetaThinkingConfigAdaptiveParam{}},
+		Model:     anthropic.Model(req.Model),
+		MaxTokens: 16000,
+		System:    []anthropic.BetaTextBlockParam{{Text: req.System}},
+		Messages:  msgs,
+		Tools:     tools,
+		// A replayed thinking block whose conversation changed is dropped,
+		// not refused: a safety net, as the runner never edits a history
+		// it replays thinking in.
+		Thinking: anthropic.BetaThinkingConfigParamUnion{OfAdaptive: &anthropic.BetaThinkingConfigAdaptiveParam{
+			BlockBinding: anthropic.BetaThinkingBlockBindingParam{PrefixMismatchBehavior: anthropic.BetaThinkingPrefixMismatchBehaviorDropBlock},
+		}},
 		OutputConfig: anthropic.BetaOutputConfigParam{Effort: effort},
 		Fallbacks:    anthropic.BetaFallbacksParamOfDefault(),
-		Betas:        []anthropic.AnthropicBeta{anthropic.AnthropicBetaServerSideFallback2026_07_01},
+		Betas: []anthropic.AnthropicBeta{anthropic.AnthropicBetaServerSideFallback2026_07_01,
+			anthropic.AnthropicBetaThinkingBindingControls2026_08_01},
 	}
 	stream := p.client.Beta.Messages.NewStreaming(ctx, params)
 	var acc anthropic.BetaMessage
@@ -107,7 +126,7 @@ func (p *anthropicProvider) Turn(ctx context.Context, req TurnRequest, emit func
 	if acc.StopReason == anthropic.BetaStopReasonRefusal {
 		return Message{}, u, ErrRefused
 	}
-	out := Message{Role: "assistant"}
+	out := Message{Role: "assistant", Provider: Anthropic}
 	var text strings.Builder
 	for _, b := range acc.Content {
 		switch v := b.AsAny().(type) {

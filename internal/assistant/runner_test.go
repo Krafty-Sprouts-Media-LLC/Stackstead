@@ -198,7 +198,7 @@ func TestAnswersWithReceipts(t *testing.T) {
 
 // limitReached answers with a tool call until told to answer now.
 func limitReached(n int, req assistant.TurnRequest) (assistant.Message, assistant.Usage, error) {
-	if strings.Contains(req.System, "Answer now") {
+	if last := req.Messages[len(req.Messages)-1]; strings.Contains(last.Text, "Answer now") {
 		return textTurn("Found so far: a-web restarted twice."), spent(), nil
 	}
 	return toolTurn(n, "list_services", `{}`), spent(), nil
@@ -215,6 +215,34 @@ func TestStopsAfter12ToolCalls(t *testing.T) {
 	}
 	if len(w.prov.turns()) != 13 || !strings.Contains(ev.text(), "Found so far") {
 		t.Fatalf("%d turns, text %q", len(w.prov.turns()), ev.text())
+	}
+	// The wrap-up is a new message: the conversation's start is never edited.
+	for i, r := range w.prov.turns() {
+		if r.System != w.prov.turns()[0].System {
+			t.Fatalf("turn %d changed the system prompt", i)
+		}
+	}
+}
+
+// The system prompt is the same for every question of a conversation; what
+// the page is about goes with each question.
+func TestSystemSameForWholeConversation(t *testing.T) {
+	w := newRunWorld(t, func(int, assistant.TurnRequest) (assistant.Message, assistant.Usage, error) {
+		return textTurn("ok"), spent(), nil
+	})
+	id, _, err := w.ask(context.Background(), nil, "Why?", assistant.PageContext{Kind: "explain", ServiceID: &w.web})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := w.ask(context.Background(), &id, "And now?", assistant.PageContext{}); err != nil {
+		t.Fatal(err)
+	}
+	a, b := w.prov.turns()[0], w.prov.turns()[1]
+	if a.System != b.System {
+		t.Fatalf("system changed between questions:\n%q\n%q", a.System, b.System)
+	}
+	if !strings.Contains(b.Messages[0].Context, "a-web") || b.Messages[2].Context != "" {
+		t.Fatalf("contexts %q / %q", b.Messages[0].Context, b.Messages[2].Context)
 	}
 }
 
@@ -314,7 +342,17 @@ func TestFollowUpTrimsOldToolResults(t *testing.T) {
 		{Role: "assistant", Text: "a1"}, {Role: "user", Text: "q2"},
 		{Role: "assistant", ToolCalls: []assistant.ToolCall{{ID: "2", Name: "service_status"}}}, results("2", "service_status"),
 	}
+	msgs[1].Raw, msgs[5].Raw = []byte(`{"signed":1}`), []byte(`{"signed":2}`)
+	if kept := assistant.TrimHistory(msgs, 1<<20); string(kept[5].Raw) != `{"signed":2}` {
+		t.Fatal("an untrimmed history lost its thinking")
+	}
 	out := assistant.TrimHistory(msgs, 60<<10)
+	// Trimming changes the conversation, so no signed thinking is replayed.
+	for i, m := range out {
+		if len(m.Raw) != 0 {
+			t.Fatalf("message %d kept its provider shape after a trim", i)
+		}
+	}
 	if first := out[2].ToolResults[0].Content; len(first) > 300 || !strings.Contains(first, "search_logs") {
 		t.Fatalf("old result kept: %.80q", first)
 	}
@@ -362,8 +400,8 @@ func TestContextIsIDsOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := w.prov.turns()[0]
-	if !strings.Contains(req.System, "a-web (production, A)") || !strings.Contains(req.System, "memory") || req.Effort != "low" {
-		t.Fatalf("system %q effort %q", req.System, req.Effort)
+	if c := req.Messages[0].Context; !strings.Contains(c, "a-web (production, A)") || !strings.Contains(c, "memory") || req.Effort != "low" {
+		t.Fatalf("context %q effort %q", c, req.Effort)
 	}
 	if _, _, err := w.ask(context.Background(), nil, "Investigate", assistant.PageContext{Kind: "investigate", ServiceID: &w.web}); err != nil {
 		t.Fatal(err)
@@ -409,7 +447,7 @@ func TestLogCursorOnlyForLogReaders(t *testing.T) {
 	if _, _, err := w.ask(context.Background(), nil, "What is this line?", pc); err != nil {
 		t.Fatal(err)
 	}
-	if s := w.prov.turns()[0].System; !strings.Contains(s, "cursor c1") {
+	if s := w.prov.turns()[0].Messages[0].Context; !strings.Contains(s, "cursor c1") {
 		t.Fatalf("system %q", s)
 	}
 }
@@ -422,7 +460,7 @@ func TestExplainChartNamesMetricAndRange(t *testing.T) {
 	if _, _, err := w.ask(context.Background(), nil, "Explain", assistant.PageContext{Kind: "explain", ServiceID: &w.web, Metric: "memory", From: &from, To: &to}); err != nil {
 		t.Fatal(err)
 	}
-	s := w.prov.turns()[0].System
+	s := w.prov.turns()[0].Messages[0].Context
 	if !strings.Contains(s, "the service a-web (production, A)") || !strings.Contains(s, "the memory chart from 2026-11-20 17:40 to 2026-11-20 18:10 UTC") {
 		t.Fatalf("system %q", s)
 	}

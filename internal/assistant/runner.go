@@ -41,7 +41,7 @@ const systemPrompt = `You are the assistant inside Stackstead, a control panel t
 	`Answer in plain words, briefly, for someone who may not be technical.`
 
 // wrapUp is added when a question reaches its limit.
-const wrapUp = "\n\nThis question has reached its limit (%s). Answer now with what you found so far, without tools, and say the answer may be incomplete."
+const wrapUp = "This question has reached its limit (%s). Answer now with what you found so far, without tools, and say the answer may be incomplete."
 
 // Refusals before a question starts.
 var (
@@ -172,12 +172,12 @@ func (r *Runner) Ask(ctx context.Context, actor actions.Actor, ws uuid.UUID, con
 	if err != nil {
 		return uuid.Nil, err
 	}
-	q := Message{Role: "user", Text: question}
+	q := Message{Role: "user", Text: question, Context: strings.TrimSpace(line)}
 	if err := saveMessage(ctx, r.Pool, conv, q, r.now()); err != nil {
 		return uuid.Nil, err
 	}
 	t := &turnState{r: r, ctx: ctx, actor: actor, ws: ws, conv: conv, emit: emit, prov: r.Providers(s, key),
-		req: TurnRequest{System: systemPrompt + line, Model: model, Effort: pc.effort(),
+		req: TurnRequest{System: systemPrompt, Model: model, Effort: pc.effort(),
 			Tools: ToolsFor(r.Registry, actor), Messages: TrimHistory(append(history, q), HistoryLimit)}}
 	return conv, t.run()
 }
@@ -228,19 +228,12 @@ func plain(err error) string {
 
 func (t *turnState) run() error {
 	start := t.r.now()
-	system := t.req.System
+	// limit is set once the question reached 12 tool calls or 4 minutes:
+	// the model was told to answer now (a note after the tool results,
+	// never an edit to the system prompt or earlier messages, which would
+	// break the replayed thinking) and gets no more tools.
+	limit := ""
 	for {
-		limit := ""
-		switch {
-		case t.used >= MaxToolCalls:
-			limit = fmt.Sprintf("%d tool calls", MaxToolCalls)
-		case t.r.now().Sub(start) >= MaxDuration:
-			limit = "4 minutes"
-		}
-		t.req.System = system
-		if limit != "" {
-			t.req.System += fmt.Sprintf(wrapUp, limit)
-		}
 		var text strings.Builder
 		msg, u, err := t.prov.Turn(t.ctx, t.req, func(e Event) {
 			text.WriteString(e.Text)
@@ -271,6 +264,15 @@ func (t *turnState) run() error {
 		}
 		paused := errors.Is(CheckCap(context.WithoutCancel(t.ctx), t.r.Pool, t.ws, t.r.now(), t.r.Notifier), ErrCapReached)
 		results := t.runTools(msg.ToolCalls, paused)
+		switch {
+		case t.used >= MaxToolCalls:
+			limit = fmt.Sprintf("%d tool calls", MaxToolCalls)
+		case t.r.now().Sub(start) >= MaxDuration:
+			limit = "4 minutes"
+		}
+		if limit != "" && !paused {
+			results.Text = fmt.Sprintf(wrapUp, limit)
+		}
 		t.save(results)
 		t.req.Messages = append(t.req.Messages, results)
 		if paused {

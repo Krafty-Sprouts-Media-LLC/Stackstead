@@ -97,11 +97,15 @@ func TestAnthropicStreamsTextAndToolCall(t *testing.T) {
 	if len(msg.ToolCalls) != 1 || msg.ToolCalls[0].Name != "service_status" || string(msg.ToolCalls[0].Input) != `{"service":"web"}` {
 		t.Fatalf("tool calls = %+v", msg.ToolCalls)
 	}
-	if !strings.Contains(string(msg.Raw), "sig-abc") || !strings.Contains(string(msg.Raw), "tool_use") {
+	if msg.Provider != "anthropic" || !strings.Contains(string(msg.Raw), "sig-abc") || !strings.Contains(string(msg.Raw), "tool_use") {
 		t.Fatalf("thinking not kept to pass back: %s", msg.Raw)
 	}
 	if u.InputTokens != 100 || u.OutputTokens != 50 || !u.CostKnown || u.CostMicros != 100*4+50*20 {
 		t.Fatalf("usage = %+v", u)
+	}
+	if bb, _ := seen["thinking"].(map[string]any)["block_binding"].(map[string]any); bb["prefix_mismatch_behavior"] != "drop_block" ||
+		!strings.Contains(seen["_beta"].(string), "thinking-binding-controls-2026-08-01") {
+		t.Fatalf("a mismatched thinking block is not dropped: %v", seen)
 	}
 	if seen["thinking"].(map[string]any)["type"] != "adaptive" || seen["output_config"].(map[string]any)["effort"] != "low" ||
 		seen["fallbacks"] != "default" || !strings.Contains(seen["_beta"].(string), "server-side-fallback-2026-07-01") {
@@ -141,6 +145,9 @@ func TestOpenRouterStreamsTextAndToolCall(t *testing.T) {
 	}
 	if len(evs) == 0 || evs[0].Text != "Looking." {
 		t.Fatalf("events = %+v", evs)
+	}
+	if msg.Provider != "openrouter" {
+		t.Fatalf("provider = %q", msg.Provider)
 	}
 	if len(msg.ToolCalls) != 1 || msg.ToolCalls[0].ID != "call_1" || string(msg.ToolCalls[0].Input) != `{"service":"web"}` {
 		t.Fatalf("tool calls = %+v", msg.ToolCalls)
@@ -204,6 +211,48 @@ func TestAssistantTextWithoutRawStaysAssistant(t *testing.T) {
 		sent := seen["messages"].([]any)
 		if len(sent) != c.first+3 || sent[c.first+1].(map[string]any)["role"] != "assistant" {
 			t.Errorf("%s sent %v", name, sent)
+		}
+	}
+}
+
+// A stored history goes back whole without the provider's own shape: after
+// a trim, or from the other provider. The page context rides with its
+// question, and a note after tool results goes with them.
+func TestStoredHistoryRebuiltWithoutRaw(t *testing.T) {
+	msgs := []assistant.Message{
+		{Role: "user", Text: "q1", Context: "The person is looking at a-web."},
+		{Role: "assistant", Text: "Looking.", Provider: "other", Raw: json.RawMessage(`{"role":"assistant","content":"x"}`),
+			ToolCalls: []assistant.ToolCall{{ID: "toolu_9", Name: "service_status", Input: json.RawMessage(`{"service":"web"}`)}}},
+		{Role: "user", ToolResults: []assistant.ToolResult{{CallID: "toolu_9", Content: "it runs"}}, Text: "Answer now."},
+	}
+	for name, c := range map[string]struct {
+		make  func(string) assistant.Provider
+		body  string
+		check func(sent []any) bool
+	}{
+		"anthropic": {func(u string) assistant.Provider { return assistant.NewAnthropic("k", u) }, anthropicStream, func(sent []any) bool {
+			b, _ := json.Marshal(sent)
+			s := string(b)
+			return len(sent) == 3 && sent[1].(map[string]any)["role"] == "assistant" &&
+				strings.Contains(s, `"tool_use"`) && strings.Contains(s, "toolu_9") && strings.Contains(s, "a-web") &&
+				strings.Contains(s, `"tool_result"`) && strings.Contains(s, "Answer now.") && !strings.Contains(s, `"content":"x"`)
+		}},
+		"openrouter": {func(u string) assistant.Provider { return assistant.NewOpenRouter("k", u) }, openRouterStream, func(sent []any) bool {
+			b, _ := json.Marshal(sent)
+			s := string(b)
+			return len(sent) == 5 && sent[2].(map[string]any)["role"] == "assistant" && strings.Contains(s, "toolu_9") &&
+				sent[3].(map[string]any)["role"] == "tool" && sent[4].(map[string]any)["role"] == "user" &&
+				strings.Contains(s, "a-web") && strings.Contains(s, "Answer now.")
+		}},
+	} {
+		seen := map[string]any{}
+		p := c.make(fakeServer(t, 200, c.body, &seen))
+		if _, _, err := p.Turn(context.Background(), assistant.TurnRequest{System: "s", Model: "claude-opus-5-5", Messages: msgs, Tools: tools}, func(assistant.Event) {}); err != nil {
+			t.Fatal(err)
+		}
+		if sent, _ := seen["messages"].([]any); !c.check(sent) {
+			b, _ := json.Marshal(sent)
+			t.Errorf("%s sent %s", name, b)
 		}
 	}
 }

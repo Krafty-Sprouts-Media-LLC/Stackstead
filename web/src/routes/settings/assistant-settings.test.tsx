@@ -77,7 +77,7 @@ describe('AI assistant settings', () => {
 		expect(await within(form).findByText('Paste a key to turn the assistant on.')).toBeInTheDocument()
 		await userEvent.type(within(form).getByLabelText('Key'), 'sk-ant-new-key')
 		await userEvent.click(within(form).getByRole('button', { name: 'Save and turn on' }))
-		expect(await within(form).findByText('Set a monthly cap of at least $1.')).toBeInTheDocument()
+		expect(await within(form).findByText('Set a monthly cap of at least $0.01.')).toBeInTheDocument()
 		expect(put(calls)).toBeUndefined()
 		await userEvent.type(cap, '15')
 		await userEvent.click(within(form).getByRole('button', { name: 'Save and turn on' }))
@@ -108,6 +108,18 @@ describe('AI assistant settings', () => {
 				capCents: 2000,
 			}),
 		)
+	})
+
+	// Acceptance step 5 sets the cap below a small month's spend.
+	it('a cap under $1 can be set', async () => {
+		const calls = api(settings(on))
+		renderAt('/w/w1/settings/ai-assistant')
+		const form = await screen.findByRole('form', { name: 'Provider and key' })
+		const cap = within(form).getByLabelText('Monthly cap, US dollars')
+		await userEvent.clear(cap)
+		await userEvent.type(cap, '0.05')
+		await userEvent.click(within(form).getByRole('button', { name: 'Save' }))
+		await waitFor(() => expect((put(calls)?.body as { capCents: number })?.capCents).toBe(5))
 	})
 
 	it('spend shows at least when a price is unknown', async () => {
