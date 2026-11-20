@@ -161,7 +161,9 @@ func copyFile(from, to string) error {
 //
 //	HOST     server address (required)
 //	VERSION  a release tag such as v0.2.0, or "local" to build the working tree (required)
-//	SSH_USER defaults to root; SSH_KEY is an optional private key file
+//	SSH_USER defaults to root; SSH_KEY is an optional private key file.
+//	         Without a key, SSH asks for the server's password in the terminal
+//	         (three times: check, copy, install); the tool never sees it.
 //	ARGS     extra installer options, e.g. "--domain panel.example.com" or "--enable-apps"
 func deploy() error {
 	host, version := os.Getenv("HOST"), os.Getenv("VERSION")
@@ -170,24 +172,25 @@ func deploy() error {
 	}
 	user := envOr("SSH_USER", "root")
 	target := user + "@" + host
-	sshArgs := []string{"-o", "BatchMode=yes", "-o", "ConnectTimeout=15"}
-	if key := os.Getenv("SSH_KEY"); key != "" {
-		sshArgs = append(sshArgs, "-i", key, "-o", "IdentitiesOnly=yes")
+	sshArgs := sshOptions(os.Getenv("SSH_KEY"))
+	remoteDir := "/root/stackstead-" + strings.NewReplacer("/", "-", " ", "-").Replace(version)
+	if user != "root" {
+		remoteDir = "/tmp/stackstead-" + strings.NewReplacer("/", "-", " ", "-").Replace(version)
 	}
-	ssh := func(remote string) (string, error) {
-		out, err := exec.Command("ssh", append(append([]string{}, sshArgs...), target, remote)...).CombinedOutput()
-		return strings.TrimSpace(string(out)), err
+	if os.Getenv("SSH_KEY") == "" {
+		fmt.Printf("SSH will ask for the password of %s three times: to check the server, to copy the files and to install.\n", target)
 	}
-
-	machine, err := ssh("uname -m")
+	probe := exec.Command("ssh", append(append([]string{}, sshArgs...), target, probeCommand(remoteDir))...)
+	probe.Stdin, probe.Stderr = os.Stdin, os.Stderr
+	out, err := probe.Output()
 	if err != nil {
-		return fmt.Errorf("could not reach %s over SSH (%v): %s", target, err, machine)
+		return fmt.Errorf("could not reach %s over SSH (%v)", target, err)
 	}
-	arch := map[string]string{"x86_64": "amd64", "aarch64": "arm64", "arm64": "arm64"}[machine]
-	if arch == "" {
-		return fmt.Errorf("%s runs on %s, which is not supported (x86_64 or aarch64)", host, machine)
+	arch, installedNow, err := parseProbe(string(out))
+	if err != nil {
+		return fmt.Errorf("%s: %w", host, err)
 	}
-	installed, _ := ssh("test -f /etc/stackstead/brain.env && echo yes || echo no")
+	installed := map[bool]string{true: "yes", false: "no"}[installedNow]
 
 	dir, err := os.MkdirTemp("", "stackstead-release-")
 	if err != nil {
@@ -219,13 +222,6 @@ func deploy() error {
 		}
 	}
 	sort.Strings(send)
-	remoteDir := "/root/stackstead-" + strings.NewReplacer("/", "-", " ", "-").Replace(version)
-	if user != "root" {
-		remoteDir = "/tmp/stackstead-" + strings.NewReplacer("/", "-", " ", "-").Replace(version)
-	}
-	if out, err := ssh("rm -rf " + remoteDir + " && mkdir -m 700 " + remoteDir); err != nil {
-		return fmt.Errorf("could not prepare %s on %s: %s", remoteDir, host, out)
-	}
 	// Run scp from inside dir with bare file names: on Windows a full path
 	// such as C:\... would be read as a host called "C".
 	scp := append(append([]string{}, sshArgs...), "-q")
@@ -262,4 +258,35 @@ func installCommand(remoteDir string, installed bool, args string) string {
 		cmd += " " + a
 	}
 	return cmd
+}
+
+// sshOptions are the options for every ssh and scp call. With a key, SSH
+// never asks for anything (BatchMode); without one, it may ask for the
+// server's password in the terminal.
+func sshOptions(key string) []string {
+	o := []string{"-o", "ConnectTimeout=15"}
+	if key != "" {
+		o = append(o, "-o", "BatchMode=yes", "-i", key, "-o", "IdentitiesOnly=yes")
+	}
+	return o
+}
+
+// probeCommand learns the processor and whether Stackstead is installed,
+// and prepares the folder for the files, in one connection.
+func probeCommand(remoteDir string) string {
+	return "uname -m && (test -f /etc/stackstead/brain.env && echo yes || echo no) && rm -rf " + remoteDir + " && mkdir -m 700 " + remoteDir
+}
+
+// parseProbe reads probeCommand's answer: the processor as Go names it, and
+// whether Stackstead is installed.
+func parseProbe(out string) (arch string, installed bool, err error) {
+	lines := strings.Fields(out)
+	if len(lines) < 2 {
+		return "", false, fmt.Errorf("the server did not answer as expected: %q", strings.TrimSpace(out))
+	}
+	arch = map[string]string{"x86_64": "amd64", "aarch64": "arm64", "arm64": "arm64"}[lines[0]]
+	if arch == "" {
+		return "", false, fmt.Errorf("it runs on %s, which is not supported (x86_64 or aarch64)", lines[0])
+	}
+	return arch, lines[1] == "yes", nil
 }

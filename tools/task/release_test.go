@@ -85,3 +85,31 @@ func TestRelease_IncludesCommandLineTool(t *testing.T) {
 		}
 	}
 }
+
+// Without SSH_KEY the deploy may ask for the server's password (the owner
+// signs in with one); with a key it never asks.
+func TestSSHOptionsPasswordWithoutKey(t *testing.T) {
+	if got := strings.Join(sshOptions(""), " "); strings.Contains(got, "BatchMode=yes") {
+		t.Fatalf("without a key the password prompt is blocked: %s", got)
+	}
+	got := strings.Join(sshOptions("k"), " ")
+	if !strings.Contains(got, "BatchMode=yes") || !strings.Contains(got, "-i k") {
+		t.Fatalf("with a key = %s", got)
+	}
+}
+
+// One connection learns the processor, whether Stackstead is installed, and
+// prepares the folder, so a password is typed once for all three.
+func TestProbeOneConnection(t *testing.T) {
+	cmd := probeCommand("/root/stackstead-local")
+	if !strings.Contains(cmd, "uname -m") || !strings.Contains(cmd, "brain.env") || !strings.Contains(cmd, "mkdir -m 700 /root/stackstead-local") {
+		t.Fatalf("probe = %s", cmd)
+	}
+	arch, installed, err := parseProbe("aarch64\nno\n")
+	if err != nil || arch != "arm64" || installed {
+		t.Fatalf("parse = %q %v %v", arch, installed, err)
+	}
+	if _, _, err := parseProbe("riscv64\nno\n"); err == nil {
+		t.Fatal("an unsupported processor was accepted")
+	}
+}
