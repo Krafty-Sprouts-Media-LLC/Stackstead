@@ -170,3 +170,16 @@ func TestStartInstanceAdminsOnly(t *testing.T) {
 		t.Fatal("work was done before the permission check")
 	}
 }
+
+// While the one-shot runs (it has taken the request), a second start is
+// still refused (final review 5).
+func TestStartWhileUpdatingRefused(t *testing.T) {
+	w := newStartWorld(t)
+	if err := w.s.Start(context.Background(), admin, "v0.3.0-rc.2", false); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(filepath.Join(w.s.RequestDir, "request.json")) // the one-shot took it
+	if err := w.s.Start(context.Background(), admin, "v0.3.0-rc.2", false); !errors.Is(err, update.ErrUpdateRunning) {
+		t.Fatalf("second start during the switch = %v", err)
+	}
+}

@@ -74,9 +74,10 @@ type Starter struct {
 	// Free is the free disk at a path (FreeBytes when nil).
 	Free func(path string) (int64, error)
 
-	mu       sync.Mutex
-	running  bool
-	progress Progress
+	mu         sync.Mutex
+	running    bool
+	progress   Progress
+	switchedAt time.Time
 }
 
 // Progress reports where the current or last start is.
@@ -103,6 +104,9 @@ func (s *Starter) dirs() (string, string) {
 	return d, r
 }
 
+// switchWait is how long a handed-over update counts as running.
+const switchWait = 15 * time.Minute
+
 // RecentBackup is how fresh a backup must be to count for an update.
 const RecentBackup = 15 * time.Minute
 
@@ -115,7 +119,12 @@ func (s *Starter) Start(ctx context.Context, actor actions.Actor, version string
 	dir, reqDir := s.dirs()
 	reqPath := filepath.Join(reqDir, "request.json")
 	s.mu.Lock()
-	if _, statErr := os.Stat(reqPath); s.running || statErr == nil {
+	// Refused while a start is under way, a request waits, or the one-shot
+	// is switching (it took the request; this server restarts when done).
+	// A switch the one-shot refused never restarts this server, so the guard
+	// lapses after switchWait.
+	switching := s.progress.Step == "updating" && s.progress.Error == "" && time.Since(s.switchedAt) < switchWait
+	if _, statErr := os.Stat(reqPath); s.running || switching || statErr == nil {
 		s.mu.Unlock()
 		return ErrUpdateRunning
 	}
@@ -220,6 +229,9 @@ func (s *Starter) Start(ctx context.Context, actor actions.Actor, version string
 		return err
 	}
 	s.step(version, "updating", "")
+	s.mu.Lock()
+	s.switchedAt = time.Now()
+	s.mu.Unlock()
 	raw, _ := json.Marshal(map[string]string{"from": s.Checker.Running, "to": version})
 	_, err = s.Registry.Execute(context.WithoutCancel(ctx), "platform.update", actions.Call{Actor: actor, Input: raw})
 	return err
