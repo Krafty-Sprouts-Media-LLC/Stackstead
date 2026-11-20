@@ -96,6 +96,41 @@ func mergeIndex(idx update.Index, e update.Entry) update.Index {
 	return out
 }
 
+// existingIndex reads a channel's index from the bucket. It is used only if
+// our key signed it, so an index changed in the bucket is never signed
+// again; a channel not published yet is empty.
+func existingIndex(body, sig []byte, found bool, pub ed25519.PublicKey) (update.Index, error) {
+	if !found {
+		return update.Index{}, nil
+	}
+	if err := update.Verify(body, sig, []ed25519.PublicKey{pub}); err != nil {
+		return update.Index{}, fmt.Errorf("the index in the bucket was not signed by this key; check the bucket before publishing")
+	}
+	var idx update.Index
+	if err := json.Unmarshal(body, &idx); err != nil {
+		return update.Index{}, err
+	}
+	return idx, nil
+}
+
+// s3Exists reports whether an object exists, telling "not found" apart from
+// every other error (an unreachable bucket must not look like an empty one).
+func s3Exists(endpoint, uri string) (bool, error) {
+	c := exec.Command("aws", "s3", "ls", uri, "--endpoint-url", endpoint)
+	c.Env = append(os.Environ(), "AWS_ACCESS_KEY_ID="+os.Getenv("RELEASE_KEY_ID"), "AWS_SECRET_ACCESS_KEY="+os.Getenv("RELEASE_KEY_SECRET"), "AWS_DEFAULT_REGION=auto")
+	var errOut bytes.Buffer
+	c.Stderr = &errOut
+	out, err := c.Output()
+	if err == nil {
+		return len(bytes.TrimSpace(out)) > 0, nil
+	}
+	// `aws s3 ls` exits 1 with nothing on stderr when nothing matches.
+	if ee, ok := err.(*exec.ExitError); ok && ee.ExitCode() == 1 && strings.TrimSpace(errOut.String()) == "" {
+		return false, nil
+	}
+	return false, fmt.Errorf("could not reach the release bucket (%v): %s", err, strings.TrimSpace(errOut.String()))
+}
+
 // signingKey prints a new signing key pair: the private half for the GitHub
 // secret STACKSTEAD_SIGNING_KEY, the public half for internal/update/keys.go.
 func signingKey() error {
@@ -170,12 +205,26 @@ func publish() error {
 	if m.Channel == "final" {
 		channels = append(channels, "final")
 	}
+	pub := priv.Public().(ed25519.PublicKey)
 	for _, ch := range channels {
-		var idx update.Index
-		if old, err := s3(nil, "cp", base+"/channels/"+ch+".json", "-"); err == nil {
-			if err := json.Unmarshal(old, &idx); err != nil {
-				return fmt.Errorf("channels/%s.json in the bucket cannot be read: %w", ch, err)
+		// The index already there is used only if our key signed it; only
+		// "not there yet" counts as empty, never any other error.
+		found, err := s3Exists(endpoint, base+"/channels/"+ch+".json")
+		if err != nil {
+			return err
+		}
+		var old, oldSig []byte
+		if found {
+			if old, err = s3(nil, "cp", base+"/channels/"+ch+".json", "-"); err != nil {
+				return fmt.Errorf("reading channel %s failed: %w", ch, err)
 			}
+			if oldSig, err = s3(nil, "cp", base+"/channels/"+ch+".sig", "-"); err != nil {
+				return fmt.Errorf("reading channel %s's signature failed: %w", ch, err)
+			}
+		}
+		idx, err := existingIndex(old, oldSig, found, pub)
+		if err != nil {
+			return fmt.Errorf("channel %s: %w", ch, err)
 		}
 		idx = mergeIndex(idx, update.Entry{Version: m.Version, Date: m.Date, MinFrom: m.MinFrom})
 		ib, err := json.MarshalIndent(idx, "", "  ")

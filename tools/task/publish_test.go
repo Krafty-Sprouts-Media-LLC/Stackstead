@@ -4,6 +4,8 @@
 package main
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
@@ -71,5 +73,22 @@ func TestMergeIndex(t *testing.T) {
 	idx = mergeIndex(idx, update.Entry{Version: "v0.3.0-rc.2", Date: "again"})
 	if len(idx.Versions) != 2 || idx.Versions[0].Version != "v0.3.0-rc.1" || idx.Versions[1].Version != "v0.3.0-rc.2" || idx.Versions[1].Date != "again" {
 		t.Fatalf("index = %+v", idx.Versions)
+	}
+}
+
+// The index already in the bucket is used only if our key signed it, so a
+// changed index is never signed again (security review of publish).
+func TestExistingIndexMustBeSigned(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	body := []byte(`{"versions":[{"version":"v0.3.0-rc.1"}]}`)
+	idx, err := existingIndex(body, ed25519.Sign(priv, body), true, pub)
+	if err != nil || len(idx.Versions) != 1 {
+		t.Fatalf("a signed index = %+v, %v", idx, err)
+	}
+	if _, err := existingIndex([]byte(`{"versions":[{"version":"v9.9.9"}]}`), ed25519.Sign(priv, body), true, pub); err == nil {
+		t.Fatal("a changed index was accepted")
+	}
+	if idx, err := existingIndex(nil, nil, false, pub); err != nil || len(idx.Versions) != 0 {
+		t.Fatalf("no index yet = %+v, %v", idx, err)
 	}
 }
