@@ -46,6 +46,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tlsx"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/update"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/uptime"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -329,6 +330,11 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Restic: (&backups.LocalRestic{Dir: filepath.Join(cfg.DataDir, "tools")}).Run, Dump: backups.PgDump(cfg.DatabaseURL),
 		Now: time.Now, Logf: logf, Notify: &alerts.Backups{E: alertEngine}}
 	go platform.Run(runCtx)
+	// The control server updating itself: the settings' actions and the
+	// hourly check of the release bucket (design 2026-11-20).
+	update.RegisterActions(reg, box)
+	updates := &update.Checker{Pool: pool, Box: box, Running: Version, Keys: update.TrustedKeys, Now: time.Now, Logf: logf}
+	go updates.Run(runCtx, nil)
 	mux := api.NewRouter(api.Deps{
 		Imports: moves,
 		Pool:    pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,
