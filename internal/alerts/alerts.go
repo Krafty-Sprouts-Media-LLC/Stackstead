@@ -297,7 +297,8 @@ func (e *Engine) Clear(ctx context.Context, ws *uuid.UUID, kind string, subject 
 	a.WorkspaceID, a.Kind, a.SubjectID = ws, kind, subject
 	a.Title, a.What, a.Matters, a.Todo = Recovery(kind, a.Name, now.Sub(opened))
 	// Snoozed, or held and never sent: no "back" message.
-	if !(held || tillResolved || snoozedUntil != nil && now.Before(*snoozedUntil)) {
+	quiet := held || tillResolved || snoozedUntil != nil && now.Before(*snoozedUntil)
+	if !quiet {
 		if err := e.say(ctx, tx, ws, id, "resolved", "alert.resolved", a); err != nil {
 			return err
 		}
