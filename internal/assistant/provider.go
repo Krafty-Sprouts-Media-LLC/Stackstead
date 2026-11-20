@@ -116,3 +116,11 @@ func schemaParts(schema json.RawMessage) (map[string]any, []string) {
 	}
 	return s.Properties, s.Required
 }
+
+// NewProvider is the provider a workspace's settings name, with its key.
+func NewProvider(s Settings, key string) Provider {
+	if s.Provider == OpenRouter {
+		return NewOpenRouter(key, "")
+	}
+	return NewAnthropic(key, "")
+}

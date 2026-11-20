@@ -23,6 +23,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/api"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/assistant"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/config"
@@ -259,13 +260,17 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Push: func(ctx context.Context, server uuid.UUID) error { return engine.PushDesired(ctx, server, nil) }}
 	moves.Recover(ctx) // moves a restart interrupted
 	go moves.WatchDNS(runCtx, net.DefaultResolver)
-	// The MCP call log keeps 90 days.
+	// The MCP call log keeps 90 days, and so do the assistant's
+	// conversations after their last message.
 	go func() {
 		t := time.NewTicker(time.Hour)
 		defer t.Stop()
 		for {
 			if err := mcp.Prune(runCtx, pool, time.Now()); err != nil {
 				logf("mcp: pruning the call log: %v", err)
+			}
+			if err := assistant.Prune(runCtx, pool, time.Now()); err != nil {
+				logf("assistant: pruning conversations: %v", err)
 			}
 			select {
 			case <-runCtx.Done():
@@ -354,6 +359,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL, Control: address, TLSMode: string(cfg.TLS), DevSignIn: cfg.DevSignIn,
 		Secure: cfg.TLS.SecureCookies(), Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Alerts: alertEngine, Gate: gate, Platform: platform, Tunnels: tunnels, Certs: certs, Logs: logs, LogJobs: engine, HelperUpdates: rollout,
 		Updates: updates, Updater: updater, UpdateBackupSet: platform.Configured,
+		Assistant: &assistant.Runner{Providers: assistant.NewProvider, Now: time.Now},
 		GitHubURL: cfg.GitHubURL, GitHubClient: ghClient, GitHubHandler: engine,
 	})
 	inst := install.LiveHandler(address.PublicURL, cfg.DataDir, ca)

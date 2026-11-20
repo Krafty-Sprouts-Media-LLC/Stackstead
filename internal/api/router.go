@@ -13,6 +13,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/assistant"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
@@ -85,6 +86,10 @@ type Deps struct {
 	// LogJobs runs log search jobs on helpers (the deploy engine); it
 	// enables searching kept output.
 	LogJobs LogJobs
+	// Assistant answers questions in the dashboard (Phase 7, second part);
+	// nil leaves only its settings. NewRouter fills in its pool, box,
+	// registry and the cap alert when they are not set.
+	Assistant *assistant.Runner
 	// HelperUpdates is the helper rollout; it enables the helper-update endpoints.
 	HelperUpdates *fleet.Rollout
 	// Updates checks the release bucket and Updater starts an update; with
@@ -259,6 +264,27 @@ func NewRouter(d Deps) *http.ServeMux {
 		mux.Handle("/mcp", mcp.Handler(&mcp.Deps{Pool: d.Pool, Registry: d.Actions, Store: d.Store, Now: d.Now, Logf: d.Logf}))
 	}
 	s.mountMCP(h)
+	if d.Box != nil {
+		assistant.RegisterActions(d.Actions, d.Box)
+		if a := d.Assistant; a != nil {
+			if a.Pool == nil {
+				a.Pool = d.Pool
+			}
+			if a.Box == nil {
+				a.Box = d.Box
+			}
+			if a.Registry == nil {
+				a.Registry = d.Actions
+			}
+			if a.Notifier == nil && d.Alerts != nil {
+				a.Notifier = &alerts.Assistant{E: d.Alerts}
+			}
+			if a.Logf == nil {
+				a.Logf = d.Logf
+			}
+		}
+		s.mountAssistant(h)
+	}
 	if d.Engine != nil {
 		domains.RegisterActions(d.Actions, &domains.Deps{Box: d.Box, Certs: d.Certs, Push: func(ctx context.Context, server uuid.UUID) {
 			if err := d.Engine.PushDesired(ctx, server, nil); err != nil {
