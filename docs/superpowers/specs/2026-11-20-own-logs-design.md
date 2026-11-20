@@ -1,6 +1,6 @@
 # Stackstead's own logs in the dashboard: design
 
-Status: waiting for the owner's approval (2026-11-20). Drawing: `redesign/v3/own-log.html` (cases: `?case=control`, `offline`, `cap`); pictures in `redesign/shots/v3-own-log*.png`. Issue: #373, milestone "Stackstead's own logs".
+Status: approved by the owner on 2026-11-20, with helper logs kept on control-01 (section 9) and the calls in section 14. Drawing: `redesign/v3/own-log.html` (cases: `?case=control`, `offline`, `cap`); pictures in `redesign/shots/v3-own-log*.png`. Issue: #373, milestone "Stackstead's own logs".
 
 ## 1. Why
 
