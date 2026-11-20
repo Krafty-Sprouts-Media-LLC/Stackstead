@@ -6,6 +6,7 @@
 import { useMe } from '@/auth/session'
 import { PageTitle } from '@/components/kit'
 import { useCurrentWorkspace } from '@/workspace'
+import { AssistantSettings, PlatformAssistant } from './AssistantSettings'
 import { ControlSettings } from './ControlSettings'
 import { ControlUpdates } from './ControlUpdates'
 import { GitHubSettings } from './GitHub'
@@ -36,6 +37,7 @@ export type SettingsSection =
 	| 'members'
 	| 'tokens'
 	| 'ai'
+	| 'ai-assistant'
 	| 'notifications'
 	| 'git'
 	| 'connections'
@@ -87,6 +89,11 @@ const HEAD: Record<SettingsSection, { kind: string; title: string; sentence: (ws
 		sentence: () =>
 			"Everyone who can sign in here, every workspace on this installation, and Stackstead's own backup.",
 	},
+	'ai-assistant': {
+		kind: 'sparkles',
+		title: 'AI assistant',
+		sentence: () => 'Ask about what you can see, from any page.',
+	},
 	account: {
 		kind: 'user',
 		title: 'Your account',
@@ -101,6 +108,7 @@ export function SettingsPage({ section = 'members' }: { section?: SettingsSectio
 	const head = HEAD[section]
 	// AI clients has its own title: its state and the workspace switch.
 	if (section === 'ai') return <McpConnections />
+	if (section === 'ai-assistant') return <AssistantSettings />
 	return (
 		<>
 			<PageTitle
@@ -130,6 +138,7 @@ export function SettingsPage({ section = 'members' }: { section?: SettingsSectio
 						<WorkspacesSettings />
 						<PlatformBackup />
 						<PlatformMcp />
+						<PlatformAssistant />
 					</>
 				)}
 				{section === 'account' && <TwoStepSettings />}

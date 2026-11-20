@@ -1,5 +1,6 @@
 // The assistant dock (redesign/v3/assistant-2.html, approved 2026-11-20):
-// beside the page on wide screens, over it on a phone. It says what it is
+// beside the page on wide screens, over it from the right on narrower
+// ones, and the whole screen on a phone. It says what it is
 // about, shows the conversation with a receipt for every tool call, and
 // streams the answer; Stop ends it and keeps what came. The states (not set
 // up, off, paused at the cap, the provider refused, stopped, one at a time)
@@ -233,7 +234,7 @@ export function Dock({ ws }: { ws: string }) {
 	return (
 		<aside
 			aria-label="Assistant"
-			className="fixed inset-0 z-40 flex flex-col bg-surface md:sticky md:inset-auto md:top-[52px] md:z-auto md:h-[calc(100svh-52px)] md:w-[400px] md:shrink-0 md:border-l"
+			className="fixed inset-0 z-40 flex flex-col bg-surface sm:top-[52px] sm:left-auto sm:w-[400px] sm:border-l sm:shadow-pop xl:sticky xl:inset-auto xl:top-[52px] xl:z-auto xl:h-[calc(100svh-52px)] xl:shrink-0 xl:shadow-none"
 		>
 			<div className="flex items-center gap-2 border-b px-3.5 py-2.5">
 				<SparklesIcon className="size-4" />

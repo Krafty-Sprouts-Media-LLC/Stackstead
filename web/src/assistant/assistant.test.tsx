@@ -40,7 +40,11 @@ const ready = {
 	canChange: true,
 }
 
-function api(extra: Record<string, Reply | ((b: unknown) => Reply)> = {}, role = 'owner', settings: object = ready) {
+function api(
+	extra: Record<string, Reply | ((b: unknown) => Reply)> = {},
+	role = 'owner',
+	settings: object = ready,
+) {
 	return mockApi({
 		'GET /api/v1/setup/status': { body: { needed: false } },
 		'GET /api/v1/me': { body: { user: ME.user, workspaces: [{ id: 'w1', name: 'Harbour & Pine', role }] } },
@@ -96,11 +100,16 @@ describe('The assistant dock', () => {
 		const calls = api({ [`POST ${W}/assistant/ask`]: a.reply })
 		renderAt('/w/w1/alerts')
 		const dock = await openDock()
-		expect(await within(dock).findByText(/Claude Sonnet 5.5 · this month \$3.40 of \$20.00/)).toBeInTheDocument()
+		expect(
+			await within(dock).findByText(/Claude Sonnet 5.5 · this month \$3.40 of \$20.00/),
+		).toBeInTheDocument()
 		await ask(dock, 'Why did it stop?')
 		expect(within(dock).getByText('Why did it stop?')).toBeInTheDocument()
 		a.send({ type: 'receipt.start', receipt: { tool: 'service_status', targetKind: 'service', result: '' } })
-		a.send({ type: 'receipt.end', receipt: { tool: 'service_status', targetKind: 'service', result: 'answered' } })
+		a.send({
+			type: 'receipt.end',
+			receipt: { tool: 'service_status', targetKind: 'service', result: 'answered' },
+		})
 		a.send({ type: 'text', text: 'It ran out ' })
 		a.send({ type: 'text', text: 'of memory.' })
 		a.send({ type: 'done', conversationId: 'c1' })
@@ -121,7 +130,9 @@ describe('The assistant dock', () => {
 		a.send({ type: 'text', text: 'Looking at shop-web first.' })
 		expect(await within(dock).findByText('Looking at shop-web first.')).toBeInTheDocument()
 		fireEvent.click(within(dock).getByRole('button', { name: 'Stop' }))
-		expect(await within(dock).findByText('You stopped this answer. What came before is kept.')).toBeInTheDocument()
+		expect(
+			await within(dock).findByText('You stopped this answer. What came before is kept.'),
+		).toBeInTheDocument()
 		expect(within(dock).getByText('Looking at shop-web first.')).toBeInTheDocument()
 		expect(within(dock).getByRole('button', { name: 'Ask' })).toBeInTheDocument()
 	})
@@ -168,7 +179,9 @@ describe('The assistant dock', () => {
 	it('recent conversations reopen', async () => {
 		api({
 			[`GET ${W}/assistant/conversations`]: {
-				body: { conversations: [{ id: 'c9', title: 'Why did it restart?', lastAt: new Date().toISOString() }] },
+				body: {
+					conversations: [{ id: 'c9', title: 'Why did it restart?', lastAt: new Date().toISOString() }],
+				},
 			},
 			[`GET ${W}/assistant/conversations/c9`]: {
 				body: {
@@ -179,7 +192,12 @@ describe('The assistant dock', () => {
 						{ role: 'assistant', toolCalls: [{ id: 't1', name: 'service_status' }] },
 						{
 							role: 'user',
-							toolResults: [{ callId: 't1', receipt: { tool: 'service_status', targetKind: 'service', result: 'answered' } }],
+							toolResults: [
+								{
+									callId: 't1',
+									receipt: { tool: 'service_status', targetKind: 'service', result: 'answered' },
+								},
+							],
 						},
 						{ role: 'assistant', text: 'It ran out of memory.' },
 					],

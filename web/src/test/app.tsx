@@ -50,7 +50,9 @@ export function mockApi(routes: Record<string, Reply | ((body: unknown) => Reply
 				? new ReadableStream<Uint8Array>({
 						start(c) {
 							const r = src.getReader()
-							sig.addEventListener('abort', () => c.error(new DOMException('The request was stopped.', 'AbortError')))
+							sig.addEventListener('abort', () =>
+								c.error(new DOMException('The request was stopped.', 'AbortError')),
+							)
 							void (async () => {
 								for (;;) {
 									const next = await r.read().catch(() => ({ done: true, value: undefined }))
@@ -61,7 +63,7 @@ export function mockApi(routes: Record<string, Reply | ((body: unknown) => Reply
 										return
 									}
 									try {
-										c.enqueue(next.value)
+										if (next.value) c.enqueue(next.value)
 									} catch {
 										return
 									}

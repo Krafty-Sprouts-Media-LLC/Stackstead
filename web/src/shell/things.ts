@@ -96,6 +96,7 @@ export const THINGS: Record<ThingKind, SectionGroup[]> = {
 				{ id: 'members', label: 'Members & roles' },
 				{ id: 'tokens', label: 'API tokens' },
 				{ id: 'ai', label: 'AI clients' },
+				{ id: 'ai-assistant', label: 'AI assistant' },
 				{ id: 'notifications', label: 'Notifications', minRole: 'admin' },
 			],
 		},
