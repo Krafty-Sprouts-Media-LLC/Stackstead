@@ -7,6 +7,7 @@ package alerts
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -73,6 +74,9 @@ type Alert struct {
 	Todo        string
 	Detail      string
 	Link        string
+	// Cause is why it happened, as far as Stackstead can tell; nil for
+	// kinds that take none.
+	Cause *Cause
 }
 
 // Engine opens, reminds and resolves alerts.
@@ -105,6 +109,57 @@ func (e *Engine) message(title, what, matters, todo, detail, link string) notify
 	return m
 }
 
+// alertMessage is an alert's message, with its cause's line and its
+// cause's What to do when it has one.
+func (e *Engine) alertMessage(a Alert) notify.Message {
+	m := e.message(a.Title, a.What, a.Matters, a.todo(), a.Detail, a.Link)
+	m.CauseLine = a.Cause.Line()
+	return m
+}
+
+// todo is What to do: the cause's when it has one.
+func (a Alert) todo() string {
+	if a.Cause != nil && a.Cause.Todo != "" {
+		return a.Cause.Todo
+	}
+	return a.Todo
+}
+
+// causeColumns are the stored form of a cause.
+func (a Alert) causeColumns() (strength, text, short string, facts []byte, action []byte, causedBy *uuid.UUID) {
+	facts = []byte("[]")
+	c := a.Cause
+	if c == nil {
+		return
+	}
+	if len(c.Facts) > 0 {
+		f := c.Facts
+		if len(f) > 3 {
+			f = f[:3]
+		}
+		facts, _ = json.Marshal(f)
+	}
+	if c.Action != nil {
+		action, _ = json.Marshal(c.Action)
+	}
+	return c.Strength, c.Text, c.Short, facts, action, c.CausedBy
+}
+
+// explainedBy checks the alert a cause points to: it must be open, not
+// this alert, and not held by this alert (a loop). It returns that alert's
+// name, and whether this alert should be held back: only for a known cause.
+func (e *Engine) explainedBy(ctx context.Context, tx pgx.Tx, self uuid.UUID, c *Cause) (name string, ok, hold bool) {
+	if c == nil || c.CausedBy == nil || *c.CausedBy == self {
+		return "", false, false
+	}
+	var by *uuid.UUID
+	err := tx.QueryRow(ctx, `select name, caused_by from alerts where id = $1 and state = 'open'`, *c.CausedBy).Scan(&name, &by)
+	if err != nil || (by != nil && *by == self) {
+		return "", false, false
+	}
+	return name, true, c.Strength == Known
+}
+
 // Muted reports whether a rule is turned off for a service or server.
 func Muted(ctx context.Context, q db.Querier, ws *uuid.UUID, kind string, subject uuid.UUID) bool {
 	if ws == nil {
@@ -129,33 +184,62 @@ func (e *Engine) Raise(ctx context.Context, a Alert) error {
 	defer func() { _ = tx.Rollback(ctx) }()
 	var id uuid.UUID
 	var lastSent, snoozedUntil *time.Time
-	var tillResolved bool
-	err = tx.QueryRow(ctx, `select id, last_sent_at, snoozed_until, snoozed_till_resolved from alerts
+	var tillResolved, wasHeld bool
+	err = tx.QueryRow(ctx, `select id, last_sent_at, snoozed_until, snoozed_till_resolved, held from alerts
 		where workspace_id is not distinct from $1 and kind = $2 and subject_id = $3 and state = 'open' for update`,
-		a.WorkspaceID, a.Kind, a.SubjectID).Scan(&id, &lastSent, &snoozedUntil, &tillResolved)
+		a.WorkspaceID, a.Kind, a.SubjectID).Scan(&id, &lastSent, &snoozedUntil, &tillResolved, &wasHeld)
+	if errors.Is(err, pgx.ErrNoRows) {
+		id = uuid.Must(uuid.NewV7())
+	} else if err != nil {
+		return err
+	}
+	byName, byOK, hold := e.explainedBy(ctx, tx, id, a.Cause)
+	if a.Cause != nil && !byOK {
+		a.Cause.CausedBy = nil // gone, itself, or a loop: kept without it
+	}
+	strength, text, short, facts, action, causedBy := a.causeColumns()
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		id = uuid.Must(uuid.NewV7())
 		tag, err := tx.Exec(ctx, `insert into alerts (id, workspace_id, kind, subject_kind, subject_id, name, severity, opened_at, last_sent_at,
-			title, what, matters, todo, detail, link)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11, $12, $13, $14)
+			title, what, matters, todo, detail, link, cause_strength, cause_text, cause_short, cause_facts, cause_todo, cause_action, caused_by, held)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
 			on conflict ((coalesce(workspace_id, '00000000-0000-0000-0000-000000000000'::uuid)), kind, subject_id) where state = 'open' do nothing`,
-			id, a.WorkspaceID, a.Kind, a.SubjectKind, a.SubjectID, a.Name, a.Severity, now, a.Title, a.What, a.Matters, a.Todo, a.Detail, a.Link)
+			id, a.WorkspaceID, a.Kind, a.SubjectKind, a.SubjectID, a.Name, a.Severity, now, a.Title, a.What, a.Matters, a.todo(), a.Detail, a.Link,
+			strength, text, short, facts, todoOf(a.Cause), action, causedBy, hold)
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() == 0 {
 			return nil // another raise opened it at the same moment
 		}
+		if hold {
+			if err := e.held(ctx, tx, id, byName, a); err != nil {
+				return err
+			}
+			break
+		}
 		if err := e.say(ctx, tx, a.WorkspaceID, id, "opened", "alert.opened", a); err != nil {
 			return err
 		}
-	case err != nil:
-		return err
 	default:
-		if _, err := tx.Exec(ctx, `update alerts set name = $2, severity = $3, title = $4, what = $5, matters = $6, todo = $7, detail = $8, link = $9
-			where id = $1`, id, a.Name, a.Severity, a.Title, a.What, a.Matters, a.Todo, a.Detail, a.Link); err != nil {
+		if _, err := tx.Exec(ctx, `update alerts set name = $2, severity = $3, title = $4, what = $5, matters = $6, todo = $7, detail = $8, link = $9,
+			cause_strength = $10, cause_text = $11, cause_short = $12, cause_facts = $13, cause_todo = $14, cause_action = $15, caused_by = $16, held = $17
+			where id = $1`, id, a.Name, a.Severity, a.Title, a.What, a.Matters, a.todo(), a.Detail, a.Link,
+			strength, text, short, facts, todoOf(a.Cause), action, causedBy, hold && wasHeld); err != nil {
 			return err
+		}
+		switch {
+		case wasHeld && hold:
+			return tx.Commit(ctx) // still covered by its cause
+		case wasHeld:
+			// Its cause no longer holds it: said now, as newly opened.
+			if _, err := tx.Exec(ctx, `update alerts set last_sent_at = $2 where id = $1`, id, now); err != nil {
+				return err
+			}
+			if err := e.say(ctx, tx, a.WorkspaceID, id, "opened", "alert.opened", a); err != nil {
+				return err
+			}
+			return tx.Commit(ctx)
 		}
 		snoozed := tillResolved || snoozedUntil != nil && now.Before(*snoozedUntil)
 		if !snoozed && (lastSent == nil || now.Sub(*lastSent) >= RemindAfter) {
@@ -172,7 +256,7 @@ func (e *Engine) Raise(ctx context.Context, a Alert) error {
 
 // say queues an alert's message for its channels and keeps it in Activity.
 func (e *Engine) say(ctx context.Context, tx pgx.Tx, ws *uuid.UUID, id uuid.UUID, role, action string, a Alert) error {
-	m := e.message(a.Title, a.What, a.Matters, a.Todo, a.Detail, a.Link)
+	m := e.alertMessage(a)
 	if err := e.Notify.EnqueueFor(ctx, tx, ws, m, id, role); err != nil {
 		return err
 	}
@@ -197,10 +281,10 @@ func (e *Engine) Clear(ctx context.Context, ws *uuid.UUID, kind string, subject 
 	var id uuid.UUID
 	var opened time.Time
 	var snoozedUntil *time.Time
-	var tillResolved bool
-	err = tx.QueryRow(ctx, `select id, subject_kind, name, link, opened_at, snoozed_until, snoozed_till_resolved from alerts
+	var tillResolved, held bool
+	err = tx.QueryRow(ctx, `select id, subject_kind, name, link, opened_at, snoozed_until, snoozed_till_resolved, held from alerts
 		where workspace_id is not distinct from $1 and kind = $2 and subject_id = $3 and state = 'open' for update`,
-		ws, kind, subject).Scan(&id, &a.SubjectKind, &a.Name, &a.Link, &opened, &snoozedUntil, &tillResolved)
+		ws, kind, subject).Scan(&id, &a.SubjectKind, &a.Name, &a.Link, &opened, &snoozedUntil, &tillResolved, &held)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -212,10 +296,14 @@ func (e *Engine) Clear(ctx context.Context, ws *uuid.UUID, kind string, subject 
 	}
 	a.WorkspaceID, a.Kind, a.SubjectID = ws, kind, subject
 	a.Title, a.What, a.Matters, a.Todo = Recovery(kind, a.Name, now.Sub(opened))
-	if tillResolved || snoozedUntil != nil && now.Before(*snoozedUntil) {
-		return tx.Commit(ctx)
+	// Snoozed, or held and never sent: no "back" message.
+	if !(held || tillResolved || snoozedUntil != nil && now.Before(*snoozedUntil)) {
+		if err := e.say(ctx, tx, ws, id, "resolved", "alert.resolved", a); err != nil {
+			return err
+		}
 	}
-	if err := e.say(ctx, tx, ws, id, "resolved", "alert.resolved", a); err != nil {
+	// The alerts it was holding back are said now, after its own "back".
+	if err := e.release(ctx, tx, id, now); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -266,4 +354,59 @@ func Lasted(d time.Duration) string {
 		return plural(int(d/time.Hour), "hour")
 	}
 	return plural(int(d/(24*time.Hour)), "day")
+}
+
+// todoOf is a cause's own What to do, stored apart so the screen can show it.
+func todoOf(c *Cause) string {
+	if c == nil {
+		return ""
+	}
+	return c.Todo
+}
+
+// held records that an alert's messages wait for the alert that explains it.
+func (e *Engine) held(ctx context.Context, tx pgx.Tx, id uuid.UUID, byName string, a Alert) error {
+	return activity.Insert(ctx, tx, activity.Entry{WorkspaceID: a.WorkspaceID, ActorKind: "system", ActorLabel: "Alerts", Action: "alert.held",
+		TargetKind: a.SubjectKind, TargetID: a.SubjectID.String(),
+		Summary: "Not sent: covered by " + byName + "'s alert. " + a.What, Detail: map[string]any{"alert": id, "kind": a.Kind}})
+}
+
+// release sends each still-open alert that was held by the alert that just
+// ended, as if newly opened, with its stored cause but no longer pointing
+// at the ended one.
+func (e *Engine) release(ctx context.Context, tx pgx.Tx, ended uuid.UUID, now time.Time) error {
+	rows, err := tx.Query(ctx, `update alerts set held = false, caused_by = null, last_sent_at = $2
+		where caused_by = $1 and state = 'open'
+		returning id, held, workspace_id, kind, subject_kind, subject_id, name, severity, title, what, matters, todo, detail, link, cause_strength, cause_text`,
+		ended, now)
+	if err != nil {
+		return err
+	}
+	type was struct {
+		id uuid.UUID
+		a  Alert
+	}
+	var list []was
+	for rows.Next() {
+		var x was
+		var strength, text string
+		var heldNow bool
+		if err := rows.Scan(&x.id, &heldNow, &x.a.WorkspaceID, &x.a.Kind, &x.a.SubjectKind, &x.a.SubjectID, &x.a.Name, &x.a.Severity,
+			&x.a.Title, &x.a.What, &x.a.Matters, &x.a.Todo, &x.a.Detail, &x.a.Link, &strength, &text); err != nil {
+			rows.Close()
+			return err
+		}
+		x.a.Cause = &Cause{Strength: strength, Text: text}
+		list = append(list, x)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, x := range list {
+		if err := e.say(ctx, tx, x.a.WorkspaceID, x.id, "opened", "alert.opened", x.a); err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -46,8 +46,10 @@ func (d *Deps) enqueue(ctx context.Context, q db.Querier, ws *uuid.UUID, m Messa
 	if err != nil {
 		return err
 	}
-	_, err = q.Exec(ctx, `insert into notification_outbox (id, channel_id, message, next_at, alert_id, role)
-		select gen_random_uuid(), id, $2, $3, $4, $5 from notification_channels where workspace_id is not distinct from $1 and is_on`,
+	// created_at is the wall clock, not the transaction's start, so messages
+	// queued in one transaction go out in the order they were queued.
+	_, err = q.Exec(ctx, `insert into notification_outbox (id, channel_id, message, next_at, alert_id, role, created_at)
+		select gen_random_uuid(), id, $2, $3, $4, $5, clock_timestamp() from notification_channels where workspace_id is not distinct from $1 and is_on`,
 		ws, raw, d.now(), alertID, role)
 	return err
 }

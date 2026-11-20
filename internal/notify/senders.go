@@ -31,16 +31,22 @@ import (
 type Message struct {
 	Subject string `json:"subject"`
 	What    string `json:"what"`
-	Matters string `json:"matters"`
-	Todo    string `json:"todo"`
-	Detail  string `json:"detail,omitempty"`
-	Link    string `json:"link,omitempty"`
+	// CauseLine is why it happened, as one line ("Cause: ..." or
+	// "Likely cause: ..."); empty when there is no clear cause.
+	CauseLine string `json:"causeLine,omitempty"`
+	Matters   string `json:"matters"`
+	Todo      string `json:"todo"`
+	Detail    string `json:"detail,omitempty"`
+	Link      string `json:"link,omitempty"`
 }
 
 // Text is the message as plain text.
 func (m Message) Text() string {
 	var b strings.Builder
 	b.WriteString(m.What)
+	if m.CauseLine != "" {
+		b.WriteString("\n\n" + m.CauseLine)
+	}
 	if m.Matters != "" {
 		b.WriteString("\n\nDoes it matter? " + m.Matters)
 	}
