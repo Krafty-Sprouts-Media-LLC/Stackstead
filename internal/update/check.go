@@ -108,6 +108,14 @@ func (c *Checker) State(ctx context.Context) (State, error) {
 	if st.Channel == "" {
 		st.Channel = defaultChannel(c.Running)
 	}
+	// An offer that is not newer than what runs (just installed) is over.
+	if st.Offer != nil {
+		run, err1 := ParseVersion(c.Running)
+		off, err2 := ParseVersion(st.Offer.Version)
+		if err1 != nil || err2 != nil || !run.Less(off) {
+			st.Offer, st.NeedsFirst, st.Newest = nil, "", ""
+		}
+	}
 	return st, nil
 }
 

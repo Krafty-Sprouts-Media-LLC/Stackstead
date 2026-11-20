@@ -246,3 +246,35 @@ func TestApplyDoesNotFollowSymlinks(t *testing.T) {
 		t.Fatal("the result is still a symlink")
 	}
 }
+
+// The result is written after the installer has restarted the control
+// server, so it is watched for while running, not read only at start
+// (final review Critical 1).
+func TestWatchResultsReportsALateResult(t *testing.T) {
+	pool := dbtest.New(t)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "result.json")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go update.WatchResults(ctx, pool, path, filepath.Join(dir, "updates"), 20*time.Millisecond, nil)
+	time.Sleep(60 * time.Millisecond)
+	b, _ := json.Marshal(update.Result{Version: "v0.3.0-rc.2", From: "v0.3.0-rc.1", Outcome: "undone", At: time.Now()})
+	_ = os.WriteFile(path, b, 0o644)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var undone string
+		_ = pool.QueryRow(context.Background(), `select update_undone from instance where id = 1`).Scan(&undone)
+		if undone == "v0.3.0-rc.2" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("a result written after start was never reported")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	var n int
+	_ = pool.QueryRow(context.Background(), `select count(*) from activity where action = 'platform.update.result'`).Scan(&n)
+	if n != 1 {
+		t.Fatalf("activity = %d", n)
+	}
+}

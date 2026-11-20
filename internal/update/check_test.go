@@ -214,3 +214,18 @@ func TestUpdateActionsInstanceAdminOnly(t *testing.T) {
 		t.Fatalf("settings = %+v", st)
 	}
 }
+
+// An offer that is not newer than what runs (it was just installed) is not
+// shown (final review Critical 1).
+func TestStateDropsOfferNotNewer(t *testing.T) {
+	w := newCheckWorld(t, "v0.3.0-rc.1")
+	w.setSource(t)
+	w.publish(t, "rc", "v0.3.0-rc.2")
+	if _, err := w.c.Check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	w.c.Running = "v0.3.0-rc.2" // the update went through and the server restarted
+	if st, _ := w.c.State(context.Background()); st.Offer != nil {
+		t.Fatalf("still offering %s while running it", st.Offer.Version)
+	}
+}

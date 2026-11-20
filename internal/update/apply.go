@@ -302,7 +302,10 @@ func ReportResult(ctx context.Context, q db.Querier, path, downloadsDir string) 
 	if err := q.QueryRow(ctx, `select update_reported_at from instance where id = 1`).Scan(&reported); err != nil {
 		return err
 	}
-	if reported != nil && !r.At.After(*reported) {
+	// PostgreSQL keeps microseconds: compare (and store) at that precision,
+	// or a result would always look newer than when it was reported.
+	at := r.At.Truncate(time.Microsecond)
+	if reported != nil && !at.After(*reported) {
 		return nil
 	}
 	summary := map[string]string{
@@ -316,7 +319,7 @@ func ReportResult(ctx context.Context, q db.Querier, path, downloadsDir string) 
 		undone = r.Version
 	}
 	if _, err := q.Exec(ctx, `update instance set update_undone = $1, update_offer = case when $2 then null else update_offer end,
-		update_reported_at = $3 where id = 1`, undone, r.Outcome == "updated", r.At); err != nil {
+		update_reported_at = $3 where id = 1`, undone, r.Outcome == "updated", at); err != nil {
 		return err
 	}
 	if err := activity.Insert(ctx, q, activity.Entry{ActorKind: "system", ActorLabel: "Stackstead", Action: "platform.update.result",
@@ -327,4 +330,23 @@ func ReportResult(ctx context.Context, q db.Querier, path, downloadsDir string) 
 		_ = os.RemoveAll(filepath.Join(downloadsDir, r.Version))
 	}
 	return nil
+}
+
+// WatchResults reports a finished update as soon as its result appears.
+// The installer restarts the control server before the one-shot writes the
+// result, so reading it only at start would always be one update late; the
+// time guard in ReportResult keeps each result to one report.
+func WatchResults(ctx context.Context, q db.Querier, path, downloadsDir string, every time.Duration, logf func(string, ...any)) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		if err := ReportResult(ctx, q, path, downloadsDir); err != nil && logf != nil {
+			logf("update: could not report the last update: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }

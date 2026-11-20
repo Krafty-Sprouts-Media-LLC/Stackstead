@@ -333,10 +333,9 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// The control server updating itself (design 2026-11-20): the hourly
 	// check of the release bucket, starting an update (backing Stackstead up
 	// first) and the automatic window. The router registers the actions.
-	// An update that just finished (or was undone) is reported once.
-	if err := update.ReportResult(ctx, pool, update.DefaultResultPath, filepath.Join(cfg.DataDir, "updates")); err != nil {
-		logf("update: could not report the last update: %v", err)
-	}
+	// A finished (or undone) update is reported once, as soon as its result
+	// appears: it is written after this server has restarted.
+	go update.WatchResults(runCtx, pool, update.DefaultResultPath, filepath.Join(cfg.DataDir, "updates"), 15*time.Second, logf)
 	updates := &update.Checker{Pool: pool, Box: box, Running: Version, Keys: update.TrustedKeys, Now: time.Now, Logf: logf}
 	updater := &update.Starter{Checker: updates, Registry: reg,
 		Dir: filepath.Join(cfg.DataDir, "updates"), RequestDir: filepath.Join(cfg.DataDir, "update-requests"),
