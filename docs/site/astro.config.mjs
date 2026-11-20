@@ -13,7 +13,7 @@ export default defineConfig({
 			customCss: ['./src/styles/brand.css'],
 			plugins: [starlightLinksValidator()],
 			sidebar: [
-				{ label: 'Start here', items: ['', 'install-control-server', 'add-a-server', 'people-and-roles'] },
+				{ label: 'Start here', items: ['', 'install-control-server', 'add-a-server', 'people-and-roles', 'connect-an-ai'] },
 				{ label: 'Run apps', items: ['run-an-app', 'build-from-git', 'deploy-from-ci', 'databases', 'domains', 'compose', 'move-from-dokploy'] },
 				{ label: 'Keep it running', items: ['alerts-and-uptime', 'notifications'] },
 				{ label: 'Keep data safe', items: ['backups'] },
