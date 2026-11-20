@@ -38,13 +38,20 @@ type Entry struct {
 	TargetKind  string // service, server, deployment, address, or ""
 	TargetID    *uuid.UUID
 	From, To    *time.Time
+	// Source is where the call came from: "mcp" (when empty) or "assistant",
+	// set by the server, never by a client.
+	Source string
 }
 
 // Record logs a call before it runs. If this fails the call must not run.
 func Record(ctx context.Context, q db.Querier, e Entry) (uuid.UUID, error) {
 	id := uuid.Must(uuid.NewV7())
-	_, err := q.Exec(ctx, `insert into mcp_calls (id, workspace_id, token_id, user_id, client, tool, target_kind, target_id, range_from, range_to)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, id, e.WorkspaceID, e.TokenID, e.UserID, e.Client, e.Tool, e.TargetKind, e.TargetID, e.From, e.To)
+	src := e.Source
+	if src == "" {
+		src = "mcp"
+	}
+	_, err := q.Exec(ctx, `insert into mcp_calls (id, workspace_id, token_id, user_id, client, tool, target_kind, target_id, range_from, range_to, source)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`, id, e.WorkspaceID, e.TokenID, e.UserID, e.Client, e.Tool, e.TargetKind, e.TargetID, e.From, e.To, src)
 	return id, err
 }
 

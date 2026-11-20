@@ -46,3 +46,25 @@ func TestRecordKeepsNoArguments(t *testing.T) {
 		t.Fatalf("finished = %s %s", result, reason)
 	}
 }
+
+// Calls are marked with where they came from; MCP unless the server says
+// otherwise (Phase 7 assistant, task 2).
+func TestCallLogSourceDefaultsToMCP(t *testing.T) {
+	pool := dbtest.New(t)
+	ctx := context.Background()
+	ws, _ := tenancy.NewStore(pool).CreateWorkspace(ctx, pool, "W")
+	a, err := mcp.Record(ctx, pool, mcp.Entry{WorkspaceID: ws.ID, Tool: "list_services"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := mcp.Record(ctx, pool, mcp.Entry{WorkspaceID: ws.ID, Tool: "list_services", Source: "assistant"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sa, sb string
+	_ = pool.QueryRow(ctx, `select source from mcp_calls where id = $1`, a).Scan(&sa)
+	_ = pool.QueryRow(ctx, `select source from mcp_calls where id = $1`, b).Scan(&sb)
+	if sa != "mcp" || sb != "assistant" {
+		t.Fatalf("sources = %q, %q", sa, sb)
+	}
+}
