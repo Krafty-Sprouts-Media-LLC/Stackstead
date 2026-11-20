@@ -11,6 +11,10 @@ on:
     tags: ["v*"]
 permissions:
   contents: write
+# One release at a time: two would race on the bucket's channel indexes.
+concurrency:
+  group: release
+  cancel-in-progress: false
 jobs:
   release:
     runs-on: ubuntu-latest

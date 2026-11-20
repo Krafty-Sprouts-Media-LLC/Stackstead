@@ -97,6 +97,10 @@ type Checker struct {
 	// NewSource opens the bucket (NewS3Source when nil).
 	NewSource func(endpoint, bucket, keyID, secret string) Source
 	Logf      func(string, ...any)
+	// Retry waits before asking once more when the channel file and its
+	// signature do not match (a release may be uploading them); a few
+	// seconds when nil.
+	Retry func()
 }
 
 func (c *Checker) now() time.Time {
@@ -188,8 +192,19 @@ func (c *Checker) find(ctx context.Context, running Version, channel string) (Ch
 	if err != nil {
 		return Choice{}, nil, err
 	}
-	if err := Verify(body, sig, c.Keys); err != nil {
-		return Choice{}, nil, err
+	if Verify(body, sig, c.Keys) != nil {
+		// Possibly caught between a release's two uploads: ask once more.
+		if c.Retry != nil {
+			c.Retry()
+		} else {
+			time.Sleep(5 * time.Second)
+		}
+		if body, sig, err = signedPair(ctx, src, "channels/"+channel); err != nil {
+			return Choice{}, nil, err
+		}
+		if err := Verify(body, sig, c.Keys); err != nil {
+			return Choice{}, nil, err
+		}
 	}
 	var idx Index
 	if err := json.Unmarshal(body, &idx); err != nil {

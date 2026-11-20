@@ -266,3 +266,19 @@ func TestLastResultShownUntilDismissed(t *testing.T) {
 		t.Fatalf("still shown after dismissing: %+v", st.Last)
 	}
 }
+
+// A check that lands while a release is uploading its channel file and
+// signature can see one without the other; it asks once more before saying
+// it could not be trusted (final review minor 11).
+func TestCheckRetriesAMismatchOnce(t *testing.T) {
+	w := newCheckWorld(t, "v0.3.0-rc.1")
+	w.setSource(t)
+	w.publish(t, "rc", "v0.3.0-rc.2")
+	good := w.b.files["channels/rc.sig"]
+	w.b.files["channels/rc.sig"] = []byte("half-uploaded")
+	w.c.Retry = func() { w.b.files["channels/rc.sig"] = good } // the upload finishes while it waits
+	st, _ := w.c.Check(context.Background())
+	if st.Offer == nil || st.CheckError != "" {
+		t.Fatalf("state = %+v", st)
+	}
+}
