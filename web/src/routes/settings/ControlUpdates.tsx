@@ -30,6 +30,12 @@ const DAYS: [number, string][] = [
 
 const HOURS = Array.from({ length: 24 }, (_, h) => h)
 
+/** The time zones the browser knows, with UTC and the current one. */
+function timeZones(current: string): string[] {
+	const all = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : []
+	return [...new Set(['UTC', current, ...all])]
+}
+
 const STEPS: [string, string][] = [
 	['downloading', 'Download and check the signature'],
 	['backing up', 'Back up Stackstead'],
@@ -43,13 +49,16 @@ export function ControlUpdates() {
 	const state = useQuery({ ...updatesQuery, refetchInterval: polling ? 3000 : false })
 	const [asking, setAsking] = useState(false)
 	const first = useRef<string | null>(null)
+	// After Update, keep asking for a while even before the first step shows,
+	// and through the minute the dashboard is gone.
+	const appliedAt = useRef(0)
 	const s = state.data
 	const busy = !!s?.progress?.step && !s.progress.error
 	useEffect(() => {
 		if (!s) return
 		if (first.current === null) first.current = s.running
 		else if (s.running !== first.current) window.location.reload()
-		setPolling(busy)
+		setPolling(busy || Date.now() - appliedAt.current < 120_000)
 	}, [s, busy])
 	const check = useMutation({
 		mutationFn: () => api<UpdatesState>('/api/v1/admin/updates/check', { method: 'POST' }),
@@ -62,6 +71,7 @@ export function ControlUpdates() {
 				body: { version: s?.offer?.version, confirmNoBackup },
 			}),
 		onSuccess: () => {
+			appliedAt.current = Date.now()
 			setPolling(true)
 			void qc.invalidateQueries({ queryKey: updatesQuery.queryKey })
 		},
@@ -89,10 +99,11 @@ export function ControlUpdates() {
 			>
 				{state.isPending ? (
 					<Skeleton className="h-16 w-full" />
-				) : state.isError ? (
-					<FormError>{state.error.message}</FormError>
+				) : !state.data ? (
+					<FormError>{state.error?.message}</FormError>
 				) : (
 					<div className="grid gap-4 text-[13px]">
+						<LastResult s={state.data} />
 						<Status s={state.data} busy={busy} onUpdate={update} applying={apply.isPending} />
 						<FormError>{check.error?.message ?? apply.error?.message}</FormError>
 						<AutoForm s={state.data} />
@@ -210,6 +221,43 @@ function Status({
 	)
 }
 
+const ENDED: Record<string, (l: NonNullable<UpdatesState['last']>) => string> = {
+	updated: (l) => `Updated to ${l.version} from ${l.from}`,
+	undone: (l) => `${l.version} did not start, so ${l.from} came back by itself`,
+	failed: (l) => `The update to ${l.version} did not finish; ${l.from} is still running`,
+	refused: (l) => `The update to ${l.version} was refused`,
+}
+
+/** How the last update ended, until an admin dismisses it. */
+function LastResult({ s }: { s: UpdatesState }) {
+	const qc = useQueryClient()
+	const dismiss = useMutation({
+		mutationFn: () => api('/api/v1/admin/updates/dismiss', { method: 'POST' }),
+		onSuccess: () => qc.invalidateQueries({ queryKey: updatesQuery.queryKey }),
+	})
+	const l = s.last
+	if (!l) return null
+	const tone = l.outcome === 'updated' ? 'ok' : l.outcome === 'undone' ? 'warn' : 'err'
+	return (
+		<div className="grid gap-1.5 rounded-md border p-3">
+			<p>
+				<StatusPill tone={tone}>{(ENDED[l.outcome] ?? ENDED.failed)(l)}</StatusPill>
+				<span className="ml-2 text-muted-foreground">{ago(l.at)}. It is in Activity.</span>
+			</p>
+			{l.output && l.outcome !== 'updated' && (
+				<pre className="max-h-40 overflow-auto rounded bg-muted/40 p-2 font-mono text-[12px] whitespace-pre-wrap">
+					{l.output}
+				</pre>
+			)}
+			<div>
+				<Button size="sm" variant="outline" disabled={dismiss.isPending} onClick={() => dismiss.mutate()}>
+					Dismiss
+				</Button>
+			</div>
+		</div>
+	)
+}
+
 /** A release's changelog: "### " lines as small headings, "- " lines as a list. */
 function Changelog({ text }: { text: string }) {
 	const blocks: { head?: string; items: string[] }[] = []
@@ -249,11 +297,13 @@ function AutoForm({ s }: { s: UpdatesState }) {
 	const [hour, setHour] = useState(s.hour)
 	const [days, setDays] = useState<number[]>(s.days)
 	const [channel, setChannel] = useState(s.channel)
+	const [timeZone, setTimeZone] = useState(s.timeZone || 'UTC')
+	const zones = timeZones(timeZone)
 	const save = useMutation({
 		mutationFn: () =>
 			api('/api/v1/admin/updates/settings', {
 				method: 'PUT',
-				body: { channel, auto, hour, days: [...days].sort((a, b) => a - b) },
+				body: { channel, auto, hour, days: [...days].sort((a, b) => a - b), timeZone },
 			}),
 		onSuccess: () => qc.invalidateQueries({ queryKey: updatesQuery.queryKey }),
 	})
@@ -284,6 +334,21 @@ function AutoForm({ s }: { s: UpdatesState }) {
 						{HOURS.map((h) => (
 							<option key={`h${h}`} value={h}>
 								{String(h).padStart(2, '0')}:00 and {String((h + 1) % 24).padStart(2, '0')}:00
+							</option>
+						))}
+					</select>
+				</label>
+				<label htmlFor="upd-tz" className="flex items-center gap-2">
+					Time zone
+					<select
+						id="upd-tz"
+						value={timeZone}
+						onChange={(e) => setTimeZone(e.target.value)}
+						className="h-8 rounded-md border bg-transparent px-2"
+					>
+						{zones.map((z) => (
+							<option key={z} value={z}>
+								{z}
 							</option>
 						))}
 					</select>

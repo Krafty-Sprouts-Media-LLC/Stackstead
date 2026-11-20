@@ -28,6 +28,16 @@ export type UpdatesState = {
 	auto: boolean
 	hour: number
 	days: number[]
+	/** The automatic window's time zone, such as Europe/Helsinki. */
+	timeZone: string
+	/** How the last update ended, until dismissed. */
+	last: {
+		version: string
+		from: string
+		outcome: 'updated' | 'undone' | 'failed' | 'refused' | string
+		output: string
+		at: string
+	} | null
 	sourceSet: boolean
 	endpoint: string
 	bucket: string

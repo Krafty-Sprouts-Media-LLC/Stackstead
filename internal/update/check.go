@@ -40,6 +40,8 @@ type State struct {
 	Auto       bool       `json:"auto"`
 	Hour       int        `json:"hour"`
 	Days       []int      `json:"days"`
+	TimeZone   string     `json:"timeZone"`
+	Last       *Result    `json:"last"` // how the last update ended, until dismissed
 	SourceSet  bool       `json:"sourceSet"`
 	Endpoint   string     `json:"endpoint"`
 	Bucket     string     `json:"bucket"`
@@ -59,15 +61,21 @@ func defaultChannel(running string) string {
 // and the default channel are filled in by the Checker.
 func LoadState(ctx context.Context, q db.Querier) (State, error) {
 	var st State
-	var offer []byte
+	var offer, last []byte
 	err := q.QueryRow(ctx, `select release_endpoint, release_bucket, release_key_id, release_key_sealed is not null,
-			update_channel, update_auto, update_hour, update_days, update_checked_at, update_check_error,
-			update_offer, update_newest, update_needs_first, update_undone
+			update_channel, update_auto, update_hour, update_days, update_time_zone, update_checked_at, update_check_error,
+			update_offer, update_newest, update_needs_first, update_undone, update_last
 		from instance where id = 1`).Scan(&st.Endpoint, &st.Bucket, &st.KeyID, &st.SourceSet,
-		&st.Channel, &st.Auto, &st.Hour, &st.Days, &st.CheckedAt, &st.CheckError,
-		&offer, &st.Newest, &st.NeedsFirst, &st.Undone)
+		&st.Channel, &st.Auto, &st.Hour, &st.Days, &st.TimeZone, &st.CheckedAt, &st.CheckError,
+		&offer, &st.Newest, &st.NeedsFirst, &st.Undone, &last)
 	if err != nil {
 		return st, err
+	}
+	if len(last) > 0 {
+		var r Result
+		if err := json.Unmarshal(last, &r); err == nil {
+			st.Last = &r
+		}
 	}
 	st.SourceSet = st.SourceSet && st.Endpoint != "" && st.Bucket != ""
 	if len(offer) > 0 {

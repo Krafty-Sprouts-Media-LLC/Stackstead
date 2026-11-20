@@ -20,8 +20,10 @@ alter table instance add column update_needs_first text not null default '';
 alter table instance add column update_newest text not null default '';
 alter table instance add column update_undone text not null default '';
 alter table instance add column update_reported_at timestamptz;
+alter table instance add column update_last jsonb; -- how the last update ended, until dismissed
 
 -- +goose Down
+alter table instance drop column update_last;
 alter table instance drop column update_reported_at;
 alter table instance drop column update_undone;
 alter table instance drop column update_newest;

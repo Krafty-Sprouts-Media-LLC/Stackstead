@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -227,5 +228,41 @@ func TestStateDropsOfferNotNewer(t *testing.T) {
 	w.c.Running = "v0.3.0-rc.2" // the update went through and the server restarted
 	if st, _ := w.c.State(context.Background()); st.Offer != nil {
 		t.Fatalf("still offering %s while running it", st.Offer.Version)
+	}
+}
+
+// The automatic window's time zone is a setting (final review 4).
+func TestSetUpdatesTimeZone(t *testing.T) {
+	w := newCheckWorld(t, "v0.3.0-rc.1")
+	if err := w.exec(t, admin, "platform.set_updates", map[string]any{"channel": "", "auto": false, "hour": 3, "days": []int{1}, "timeZone": "Europe/Helsinki"}); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := update.LoadState(context.Background(), w.pool); st.TimeZone != "Europe/Helsinki" {
+		t.Fatalf("time zone = %q", st.TimeZone)
+	}
+	if err := w.exec(t, admin, "platform.set_updates", map[string]any{"channel": "", "auto": false, "hour": 3, "days": []int{1}, "timeZone": "Mars/Base"}); err == nil {
+		t.Fatal("an unknown time zone was accepted")
+	}
+}
+
+// How the last update ended is shown until an admin dismisses it (final
+// review 7, design sections 7.6 and 9).
+func TestLastResultShownUntilDismissed(t *testing.T) {
+	w := newCheckWorld(t, "v0.3.0-rc.1")
+	path := filepath.Join(t.TempDir(), "result.json")
+	b, _ := json.Marshal(update.Result{Version: "v0.3.0-rc.2", From: "v0.3.0-rc.1", Outcome: "refused", Output: "The release was not signed by Stackstead.", At: time.Now()})
+	_ = os.WriteFile(path, b, 0o644)
+	if err := update.ReportResult(context.Background(), w.pool, path, ""); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := update.LoadState(context.Background(), w.pool)
+	if st.Last == nil || st.Last.Outcome != "refused" || st.Last.Version != "v0.3.0-rc.2" || !strings.Contains(st.Last.Output, "not signed") {
+		t.Fatalf("last = %+v", st.Last)
+	}
+	if err := w.exec(t, admin, "platform.dismiss_update_result", map[string]any{}); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := update.LoadState(context.Background(), w.pool); st.Last != nil {
+		t.Fatalf("still shown after dismissing: %+v", st.Last)
 	}
 }

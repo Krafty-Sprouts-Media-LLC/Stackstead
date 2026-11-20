@@ -7,6 +7,7 @@ package update
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -18,6 +19,16 @@ import (
 // RegisterActions adds the update settings' actions.
 func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 	registerStart(reg)
+	reg.Register(actions.Definition{
+		Name: "platform.dismiss_update_result", Risk: actions.RiskNeverAI, InstanceLevel: true,
+		Run: func(ctx context.Context, tx pgx.Tx, _ actions.Call) (actions.Result, error) {
+			if _, err := tx.Exec(ctx, `update instance set update_last = null where id = 1`); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{Output: map[string]any{"ok": true},
+				Activity: activity.Entry{Summary: "Dismissed how the last update ended", TargetKind: "installation"}}, nil
+		},
+	})
 	reg.Register(actions.Definition{
 		Name: "platform.set_release_source", Risk: actions.RiskNeverAI, InstanceLevel: true,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
@@ -58,16 +69,23 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 		Name: "platform.set_updates", Risk: actions.RiskNeverAI, InstanceLevel: true,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
 			var in struct {
-				Channel string
-				Auto    bool
-				Hour    int
-				Days    []int
+				Channel  string
+				Auto     bool
+				Hour     int
+				Days     []int
+				TimeZone string
 			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
 			}
 			if in.Channel != "" && in.Channel != "rc" && in.Channel != "final" {
 				return actions.Result{}, actions.Invalid("Choose pre-releases too, or final versions only.")
+			}
+			if in.TimeZone == "" {
+				in.TimeZone = "UTC"
+			}
+			if _, err := time.LoadLocation(in.TimeZone); err != nil {
+				return actions.Result{}, actions.Invalid("Choose a time zone such as Europe/Helsinki or UTC.")
 			}
 			if in.Hour < 0 || in.Hour > 23 {
 				return actions.Result{}, actions.Invalid("Choose an hour from 0 to 23.")
@@ -87,8 +105,8 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 				return actions.Result{}, actions.Invalid("Choose at least one day to update on.")
 			}
 			if _, err := tx.Exec(ctx, `update instance set update_channel = $1, update_auto = $2, update_hour = $3, update_days = $4,
-				update_offer = case when $1 <> update_channel then null else update_offer end where id = 1`,
-				in.Channel, in.Auto, in.Hour, days); err != nil {
+				update_time_zone = $5, update_offer = case when $1 <> update_channel then null else update_offer end where id = 1`,
+				in.Channel, in.Auto, in.Hour, days, in.TimeZone); err != nil {
 				return actions.Result{}, err
 			}
 			summary := "Turned automatic updates off"

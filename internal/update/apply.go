@@ -318,8 +318,9 @@ func ReportResult(ctx context.Context, q db.Querier, path, downloadsDir string) 
 	if r.Outcome == "undone" {
 		undone = r.Version
 	}
+	last, _ := json.Marshal(r)
 	if _, err := q.Exec(ctx, `update instance set update_undone = $1, update_offer = case when $2 then null else update_offer end,
-		update_reported_at = $3 where id = 1`, undone, r.Outcome == "updated", at); err != nil {
+		update_reported_at = $3, update_last = $4 where id = 1`, undone, r.Outcome == "updated", at, last); err != nil {
 		return err
 	}
 	if err := activity.Insert(ctx, q, activity.Entry{ActorKind: "system", ActorLabel: "Stackstead", Action: "platform.update.result",

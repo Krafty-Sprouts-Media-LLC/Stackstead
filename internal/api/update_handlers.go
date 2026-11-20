@@ -17,6 +17,7 @@ func (s *server) mountUpdates(h func(string, http.HandlerFunc)) {
 	h("POST /api/v1/admin/updates/apply", admin(s.applyUpdate))
 	h("PUT /api/v1/admin/updates/settings", admin(func(w http.ResponseWriter, r *http.Request) { s.runAction(w, r, "platform.set_updates", 200) }))
 	h("PUT /api/v1/admin/updates/source", admin(func(w http.ResponseWriter, r *http.Request) { s.runAction(w, r, "platform.set_release_source", 200) }))
+	h("POST /api/v1/admin/updates/dismiss", admin(func(w http.ResponseWriter, r *http.Request) { s.runAction(w, r, "platform.dismiss_update_result", 200) }))
 }
 
 // updatesState is the state with where a started update is and whether

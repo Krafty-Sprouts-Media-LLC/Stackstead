@@ -28,6 +28,8 @@ const BASE = {
 	auto: false,
 	hour: 3,
 	days: [1, 2, 3, 4],
+	timeZone: 'UTC',
+	last: null as null | object,
 	sourceSet: true,
 	endpoint: 'https://r2.example',
 	bucket: 'stackstead-releases',
@@ -156,6 +158,7 @@ describe('control server updates', () => {
 				auto: true,
 				hour: 3,
 				days: [1, 2, 3, 4, 5],
+				timeZone: 'UTC',
 			}),
 		)
 	})
@@ -187,4 +190,69 @@ describe('control server updates', () => {
 		)
 		expect(within(p).queryByDisplayValue('the-secret')).not.toBeInTheDocument()
 	})
+
+	it('the time zone is chosen and saved, and the hours say which', async () => {
+		const calls = api(
+			{ ...BASE, timeZone: 'Europe/Helsinki' },
+			{ 'PUT /api/v1/admin/updates/settings': { body: { ok: true } } },
+		)
+		renderAt('/w/w1/settings/control')
+		const p = await panel()
+		expect(within(p).getByLabelText('Time zone')).toHaveValue('Europe/Helsinki')
+		await userEvent.selectOptions(within(p).getByLabelText('Time zone'), 'UTC')
+		await userEvent.click(within(p).getByRole('button', { name: 'Save' }))
+		await waitFor(() =>
+			expect(
+				calls.find((c) => c.method === 'PUT' && c.path === '/api/v1/admin/updates/settings')?.body,
+			).toMatchObject({
+				timeZone: 'UTC',
+			}),
+		)
+	})
+
+	it('how the last update ended shows until dismissed', async () => {
+		const calls = api(
+			{
+				...BASE,
+				last: {
+					version: 'v0.3.0-rc.2',
+					from: 'v0.3.0-rc.1',
+					outcome: 'refused',
+					output: 'The release was not signed by Stackstead.',
+					at: '2026-11-22T03:04:00Z',
+				},
+			},
+			{ 'POST /api/v1/admin/updates/dismiss': { body: { ok: true } } },
+		)
+		renderAt('/w/w1/settings/control')
+		const p = await panel()
+		expect(within(p).getByText(/The update to v0\.3\.0-rc\.2 was refused/)).toBeInTheDocument()
+		expect(within(p).getByText('The release was not signed by Stackstead.')).toBeInTheDocument()
+		await userEvent.click(within(p).getByRole('button', { name: 'Dismiss' }))
+		await waitFor(() =>
+			expect(calls.some((c) => c.method === 'POST' && c.path === '/api/v1/admin/updates/dismiss')).toBe(true),
+		)
+	})
+
+	it('keeps showing the update while the dashboard restarts', async () => {
+		let n = 0
+		api(() => {
+			n++
+			return n === 1
+				? {
+						body: {
+							...BASE,
+							offer: OFFER,
+							progress: { version: 'v0.3.0-rc.2', step: 'updating', error: '' },
+						},
+					}
+				: { status: 502, body: { error: { code: 'unavailable', message: 'Bad gateway' } } }
+		})
+		renderAt('/w/w1/settings/control')
+		const p = await panel()
+		expect(within(p).getByText('Updating to v0.3.0-rc.2')).toBeInTheDocument()
+		await waitFor(() => expect(n).toBeGreaterThan(1), { timeout: 6000 })
+		expect(within(p).getByText('Updating to v0.3.0-rc.2')).toBeInTheDocument()
+		expect(within(p).queryByText('Bad gateway')).not.toBeInTheDocument()
+	}, 10000)
 })
