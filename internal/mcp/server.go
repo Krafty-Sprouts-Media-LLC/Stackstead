@@ -84,8 +84,9 @@ func answer(text string, isErr bool) *sdk.CallToolResult {
 	return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: text}}, IsError: isErr}
 }
 
-// target reads what a call looks at, for the call log.
-func target(raw json.RawMessage) (kind string, id *uuid.UUID, from, to *time.Time) {
+// Target reads what a call looks at, for the call log (the assistant logs
+// its calls the same way).
+func Target(raw json.RawMessage) (kind string, id *uuid.UUID, from, to *time.Time) {
 	var in struct {
 		Service, Server, Address, Deployment string
 		From, To                             *time.Time
@@ -146,7 +147,7 @@ func (d *Deps) tool(name string) sdk.ToolHandler {
 			raw = json.RawMessage(`{}`)
 		}
 		call.Input = raw
-		kind, id, from, to := target(raw)
+		kind, id, from, to := Target(raw)
 		tok, user := c.token.ID, c.token.UserID
 		start := d.now()
 		logID, err := Record(ctx, d.Pool, Entry{WorkspaceID: call.WorkspaceID, TokenID: &tok, UserID: &user, Client: call.Client, Tool: name,
@@ -172,13 +173,18 @@ func (d *Deps) tool(name string) sdk.ToolHandler {
 		if max <= 0 {
 			max = DefaultMaxAnswer
 		}
-		text := string(b)
-		if len(text) > max {
-			text = text[:max] + "\n(cut: the answer was longer than " + itoa(max) + " bytes; ask for a narrower range or fewer lines)"
-		}
+		text := Cut(string(b), max)
 		_ = Finish(context.WithoutCancel(ctx), d.Pool, logID, Answered, "", d.now().Sub(start))
 		return answer(text, false), nil
 	}
+}
+
+// Cut shortens an answer longer than max bytes and says so.
+func Cut(text string, max int) string {
+	if len(text) <= max {
+		return text
+	}
+	return text[:max] + "\n(cut: the answer was longer than " + itoa(max) + " bytes; ask for a narrower range or fewer lines)"
 }
 
 // toolCalled reads which tool a refused request asked for, so the refusal
