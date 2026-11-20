@@ -92,3 +92,17 @@ func TestExistingIndexMustBeSigned(t *testing.T) {
 		t.Fatalf("no index yet = %+v, %v", idx, err)
 	}
 }
+
+// A release that needs an earlier version first says so in its changelog
+// section, and the manifest and index carry it (final review 3).
+func TestMinFromInChangelog(t *testing.T) {
+	if v, err := minFromIn("### Changed\n- Big.\n\nUpdate from v0.4.0 or newer.\n"); err != nil || v != "v0.4.0" {
+		t.Fatalf("minFrom = %q, %v", v, err)
+	}
+	if v, err := minFromIn("### Fixed\n- Small.\n"); err != nil || v != "" {
+		t.Fatalf("no line = %q, %v", v, err)
+	}
+	if _, err := minFromIn("Update from v0.4 or newer.\n"); err == nil {
+		t.Fatal("a bad version was accepted")
+	}
+}

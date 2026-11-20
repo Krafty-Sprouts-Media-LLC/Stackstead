@@ -104,6 +104,8 @@ Your apps keep running throughout. Afterwards the control server updates the hel
 
 A version that did not start is not tried again by itself; the panel says what happened and offers **Update again**.
 
+A release that cannot be reached straight from older versions says so in its changelog section, with a line such as `Update from v0.4.0 or newer.` A server further behind is offered that version first, and the panel says so.
+
 ### Update by itself
 
 Under **Update by itself**, tick **Update automatically** and choose the hour, the days and the channel: **Pre-releases too (rc)** or **Final versions only**. A waiting version is installed in that window, as if you had pressed Update. It needs Stackstead's own backup.

@@ -45,6 +45,23 @@ func changelogFor(changelog []byte, version string) (string, error) {
 	return strings.TrimSpace(string(rest)), nil
 }
 
+// minFromRe finds "Update from vX.Y.Z or newer." in a changelog section:
+// the oldest version that may update straight to this release.
+var minFromRe = regexp.MustCompile(`(?m)^Update from (\S+) or newer\.?\s*$`)
+
+// minFromIn returns the version a release needs first, or "" when it says
+// nothing; a line naming a version that does not parse is an error.
+func minFromIn(section string) (string, error) {
+	m := minFromRe.FindStringSubmatch(section)
+	if m == nil {
+		return "", nil
+	}
+	if _, err := update.ParseVersion(m[1]); err != nil {
+		return "", fmt.Errorf("the changelog's \"Update from ... or newer.\" line: %w", err)
+	}
+	return m[1], nil
+}
+
 // buildManifest lists every file in dir (the manifest and its signature
 // excepted) with its size and SHA-256.
 func buildManifest(dir, version, date, changelog string) (update.Manifest, error) {
@@ -178,6 +195,9 @@ func publish() error {
 	}
 	m, err := buildManifest(dir, version, time.Now().UTC().Format("2006-01-02"), notes)
 	if err != nil {
+		return err
+	}
+	if m.MinFrom, err = minFromIn(notes); err != nil {
 		return err
 	}
 	body, err := json.MarshalIndent(m, "", "  ")
