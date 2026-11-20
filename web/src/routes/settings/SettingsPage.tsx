@@ -9,10 +9,12 @@ import { useCurrentWorkspace } from '@/workspace'
 import { ControlSettings } from './ControlSettings'
 import { GitHubSettings } from './GitHub'
 import { IntegrationsSettings } from './IntegrationsSettings'
+import { McpConnections } from './McpConnections'
 import { MembersSettings } from './MembersSettings'
 import { NotificationsSettings } from './NotificationsSettings'
 import { PeopleSettings } from './PeopleSettings'
 import { PlatformBackup } from './PlatformBackup'
+import { PlatformMcp } from './PlatformMcp'
 import { TokensSettings } from './TokensSettings'
 import { TwoStepSettings } from './TwoStepSettings'
 import { WorkspacesSettings } from './WorkspacesSettings'
@@ -32,6 +34,7 @@ export type SettingsTab =
 export type SettingsSection =
 	| 'members'
 	| 'tokens'
+	| 'ai'
 	| 'notifications'
 	| 'git'
 	| 'connections'
@@ -50,6 +53,11 @@ const HEAD: Record<SettingsSection, { kind: string; title: string; sentence: (ws
 		title: 'API tokens',
 		sentence: () =>
 			'Keys for scripts and CI. Each acts with the rights it was given and shows when it was last used.',
+	},
+	ai: {
+		kind: 'plug-zap',
+		title: 'AI clients',
+		sentence: () => '',
 	},
 	notifications: {
 		kind: 'bell',
@@ -90,6 +98,8 @@ export function SettingsPage({ section = 'members' }: { section?: SettingsSectio
 	const w = useCurrentWorkspace()
 	const me = useMe()
 	const head = HEAD[section]
+	// AI clients has its own title: its state and the workspace switch.
+	if (section === 'ai') return <McpConnections />
 	return (
 		<>
 			<PageTitle
@@ -113,6 +123,7 @@ export function SettingsPage({ section = 'members' }: { section?: SettingsSectio
 						<PeopleSettings />
 						<WorkspacesSettings />
 						<PlatformBackup />
+						<PlatformMcp />
 					</>
 				)}
 				{section === 'account' && <TwoStepSettings />}

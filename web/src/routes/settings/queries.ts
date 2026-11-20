@@ -9,9 +9,14 @@ export type ApiToken = {
 	id: string
 	userId: string
 	name: string
-	scope: 'personal' | 'deploy' | string
+	scope: 'personal' | 'deploy' | 'mcp' | string
 	/** The deploy group or service a deploy token may deploy. */
 	targetId: string | null
+	/** An MCP key: all the person's projects, or these. */
+	allProjects?: boolean
+	projectIds?: string[] | null
+	/** An MCP key may read logs and deploy output. */
+	logs?: boolean
 	expiresAt: string | null
 	lastUsedAt: string | null
 	createdAt: string

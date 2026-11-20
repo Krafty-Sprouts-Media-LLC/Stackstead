@@ -66,7 +66,8 @@ export function TokensSettings() {
 	const w = useCurrentWorkspace()
 	const me = useMe()
 	const qc = useQueryClient()
-	const tokens = useQuery(tokensQuery(w.id))
+	// MCP keys are listed under AI clients.
+	const tokens = useQuery({ ...tokensQuery(w.id), select: (l) => l.filter((t) => t.scope !== 'mcp') })
 	const projects = useQuery(projectsQuery(w.id))
 	const [creating, setCreating] = useState(false)
 	const [shown, setShown] = useState<{ name: string; token: string; rotated: boolean } | null>(null)
