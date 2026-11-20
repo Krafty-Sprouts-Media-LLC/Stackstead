@@ -156,6 +156,38 @@ load_sums() {
 }
 
 # run_brain BINARY ARGS: run a control server binary with the installed settings.
+# update_units: the control server updates itself from the dashboard
+# (design 2026-11-20-control-server-updates). The service account downloads
+# a release into $DATA_DIR/updates and writes a request into
+# $DATA_DIR/update-requests; stackstead-update.path then starts
+# stackstead-update.service, a root one-shot that checks the release again in
+# a root-only folder and runs this installer with --upgrade from it.
+update_units() {
+	install -d -o stackstead -g stackstead -m 0750 "$DATA_DIR/updates" "$DATA_DIR/update-requests"
+	install -d -o root -g root -m 0700 /var/lib/stackstead-update
+	cat >/etc/systemd/system/stackstead-update.path <<'EOF'
+[Unit]
+Description=Stackstead: start a requested update
+
+[Path]
+PathExists=/var/lib/stackstead/update-requests/request.json
+
+[Install]
+WantedBy=multi-user.target
+EOF
+	cat >/etc/systemd/system/stackstead-update.service <<'EOF'
+[Unit]
+Description=Stackstead: carry out a requested update
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/local/bin/stackstead-brain update-apply
+EOF
+	systemctl daemon-reload
+	systemctl enable --now stackstead-update.path >/dev/null 2>&1 || true
+}
+
 run_brain() {
 	(
 		set -a
@@ -278,6 +310,10 @@ fi
 
 if [ -n "$UPGRADE" ]; then
 	[ -f "$ENV_FILE" ] || fail "Stackstead is not installed on this server yet ($ENV_FILE is missing). Run the installer without --upgrade."
+	# One update at a time, whoever starts it: the dashboard, the automatic
+	# window or the deploy command.
+	exec 9>"$DATA_DIR/update.lock"
+	flock -n 9 || fail "An update is already running."
 	load_sums
 	OLD=$("$BIN" version 2>/dev/null || echo unknown)
 	echo "Upgrading the control server (now $OLD)..."
@@ -318,6 +354,7 @@ if [ -n "$UPGRADE" ]; then
 	fi
 	rm -rf "$BIN.previous" "$STAGE"
 	put_cli
+	update_units
 	echo
 	echo "Upgraded the control server from $OLD to $NEW. Your data and settings are unchanged."
 	echo "Servers added from now on get helper $NEW; existing helpers keep their version until they update."
@@ -421,6 +458,7 @@ WantedBy=multi-user.target
 EOF
 systemctl daemon-reload
 systemctl enable --now stackstead-brain >/dev/null
+update_units
 
 echo "Starting and getting an HTTPS certificate (up to a minute)..."
 CERT=$(wait_ready "$HOST")

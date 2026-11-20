@@ -6,11 +6,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/install"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/update"
 )
 
 func TestControlScript_PrintsSetupLinkAndSupportedOSCheck(t *testing.T) {
@@ -162,5 +164,30 @@ func TestControlScript_InstallsCLIBuilds(t *testing.T) {
 	}
 	if strings.Count(s, "\n\tput_cli\n")+strings.Count(s, "\nput_cli\n") < 2 {
 		t.Error("put_cli must run on install and on upgrade")
+	}
+}
+
+// The control server updates itself (design 2026-11-20): the installer sets
+// up the request folders and the root one-shot on a new install and on
+// every upgrade, the path unit watches the file Start writes, and an
+// upgrade takes the lock first, so only one update runs at a time.
+func TestControlScriptSetsUpUpdates(t *testing.T) {
+	s := install.ControlScript
+	for _, want := range []string{
+		"PathExists=" + filepath.ToSlash(filepath.Join(update.DefaultRequestDir, "request.json")),
+		"ExecStart=/usr/local/bin/stackstead-brain update-apply",
+		"install -d -o root -g root -m 0700 " + update.DefaultRootDir,
+		`flock -n 9 || fail "An update is already running."`,
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("the installer lacks %q", want)
+		}
+	}
+	if n := strings.Count(s, "\n\tupdate_units\n") + strings.Count(s, "\nupdate_units\n"); n != 2 {
+		t.Errorf("update_units is called %d times, want 2 (install and upgrade)", n)
+	}
+	upgrade := s[strings.Index(s, `if [ -n "$UPGRADE" ]; then`):]
+	if strings.Index(upgrade, "flock -n 9") > strings.Index(upgrade, "load_sums") {
+		t.Error("the upgrade does work before taking the lock")
 	}
 }

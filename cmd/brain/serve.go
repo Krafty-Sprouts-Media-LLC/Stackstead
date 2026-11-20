@@ -333,6 +333,10 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// The control server updating itself: the settings' actions and the
 	// hourly check of the release bucket (design 2026-11-20).
 	update.RegisterActions(reg, box)
+	// An update that just finished (or was undone) is reported once.
+	if err := update.ReportResult(ctx, pool, filepath.Join(cfg.DataDir, "update-result.json")); err != nil {
+		logf("update: could not report the last update: %v", err)
+	}
 	updates := &update.Checker{Pool: pool, Box: box, Running: Version, Keys: update.TrustedKeys, Now: time.Now, Logf: logf}
 	go updates.Run(runCtx, nil)
 	mux := api.NewRouter(api.Deps{

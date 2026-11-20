@@ -17,6 +17,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/control"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/update"
 )
 
 // Version is the build version, set at link time with -ldflags "-X main.Version=...".
@@ -28,6 +29,7 @@ commands:
   serve       run the control server (settings come from STACKSTEAD_* variables)
   migrate     bring the database up to date, then exit
   setup-link  print the one-time link to create the first account
+  update-apply carry out a requested update (run as root by systemd)
   version     print the version
 `
 
@@ -44,6 +46,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "version":
 		_, _ = fmt.Fprintln(stdout, Version)
+		return 0
+	case "update-apply":
+		// Run by stackstead-update.service as root when an update is requested.
+		r := update.Apply(context.Background(), update.ApplyOptions{DownloadsDir: update.DefaultDir, RequestDir: update.DefaultRequestDir,
+			RootDir: update.DefaultRootDir, ResultPath: update.DefaultResultPath, Keys: update.TrustedKeys})
+		if r.Outcome != "" {
+			_, _ = fmt.Fprintf(stdout, "Update to %s: %s\n%s\n", r.Version, r.Outcome, r.Output)
+		}
 		return 0
 	case "serve", "migrate", "setup-link":
 		cfg, err := config.Load()
