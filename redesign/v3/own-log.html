@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Helper log · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* One program, so no column for which part wrote the line. */
+.log.lv.own div { grid-template-columns: 68px 46px minmax(0, 1fr); }
+.log.lv.own div.line-acts { padding-left: 128px; }
+</style>
+<!--
+	Stackstead's own logs, attempt 1 (2026-11-20). The helper's log on a server's page,
+	and the control server's log on control-01's page, for instance admins only.
+	Cases: ?case=helper (default), control, offline, cap.
+-->
+</head>
+<body>
+
+<main class="page">
+	<div class="title-row">
+		<span class="kind-tile" id="tile"><svg class="icon"><use href="#i-server"/></svg></span>
+		<div>
+			<div class="title-line">
+				<h1 id="name"></h1>
+				<span class="chip" id="chip"></span>
+				<span class="pill" id="pill"></span>
+			</div>
+			<p class="verdict" id="verdict"></p>
+		</div>
+	</div>
+
+	<div class="stack">
+		<div class="callout" id="notice" hidden></div>
+
+		<section class="panel" aria-labelledby="logs" style="display:flex;flex-direction:column">
+			<div class="panel-head">
+				<h2 class="panel-title" id="logs"></h2>
+				<button class="hint" id="hint"><svg class="icon"><use href="#i-info"/></svg></button>
+				<span class="panel-note">Only instance admins see this</span>
+			</div>
+
+			<div class="lv-bar">
+				<label class="search-box"><svg class="icon"><use href="#i-search"/></svg><input id="q" type="search" placeholder="Search. Start a word with - to leave lines out" aria-label="Search the log"></label>
+				<button class="select" style="height:32px" title="Live, the last hour, 24 hours, 7 days, 14 days, or a range you pick"><span id="when"></span><svg class="icon"><use href="#i-chevron-down"/></svg></button>
+				<button class="btn btn-sm btn-ghost" title="Times and wrapping">View<svg class="icon"><use href="#i-chevron-down"/></svg></button>
+				<button class="btn btn-sm btn-ghost" title="Copy or download what is shown, with secret values masked"><svg class="icon"><use href="#i-download"/></svg>Export</button>
+			</div>
+
+			<div class="lv-chips">
+				<span id="chips" style="display:contents"></span>
+				<div class="lv-time-wrap">
+					<div class="lv-time" id="time" title="Lines each minute. Minutes with warnings or errors are tinted."></div>
+					<div class="lv-time-ends" id="ends"></div>
+				</div>
+			</div>
+
+			<div class="log lv own" id="lines" role="log" aria-label="Log lines"></div>
+
+			<div class="lv-foot" id="foot"></div>
+		</section>
+	</div>
+
+	<p class="foot"><span>Demo. Sample data, nothing is sent anywhere. Other cases:
+		<a class="link" href="own-log.html">a helper that restarted</a>,
+		<a class="link" href="own-log.html?case=control">the control server</a>,
+		<a class="link" href="own-log.html?case=offline">a helper that is away</a>,
+		<a class="link" href="own-log.html?case=cap">a day's limit reached</a>.</span>
+	</p>
+</main>
+
+<script>
+const asked = new URLSearchParams(location.search).get('case') || 'helper'
+const onControl = asked === 'control'
+
+window.PAGE = onControl
+	? { area: 'servers', crumbs: ['Servers', 'control-01', 'Log'] }
+	: { area: 'servers', thing: 'server', section: 'helperlog', crumbs: ['Servers', asked === 'offline' ? 'old-web-02' : 'edge-01', 'Helper log'] }
+
+// A line: time, level, text, and optionally more: { times } for a repeated line.
+// A 'sys' line is what systemd itself wrote about the program: stopping, starting.
+const SCENES = {
+	helper: {
+		name: 'edge-01',
+		tone: ['warn', 'Degraded'],
+		title: 'Helper log',
+		hint: 'What the Stackstead helper on edge-01 wrote about itself: connecting, deploying, cleaning up, and anything that went wrong. Your apps\' own output is on each service\'s Logs.',
+		verdict: 'The helper on edge-01 stopped once today, at 03:11, and was started again 5 s later. The lines just before it say why: Docker stopped answering.',
+		when: 'Last 24 hours',
+		chips: [['All', '412', true], ['Errors', '3'], ['Warnings', '9'], ['Info', '400']],
+		ends: ['yesterday 11:40', 'Lines each minute, last 24 hours', 'now'],
+		hot: [14, 15],
+		lines: [
+			['02:58:10', 'info', 'Connected to the control server at control.example.com:7443'],
+			['03:02:44', 'info', 'Deployed booking-api revision 41 (2 copies), the old copies stopped after their open requests'],
+			['03:10:40', 'warn', 'Could not list containers: Cannot connect to the Docker daemon at unix:///var/run/docker.sock'],
+			['03:10:41', 'warn', 'Could not bring every service to its desired state: Docker is not answering. Trying again in 10 s', { times: '2 times in 20 s' }],
+			['03:11:02', 'err', 'panic: runtime error: invalid memory address or nil pointer dereference [12 more lines]', { open: true }],
+			[null, 'sys', '<b>The helper stopped.</b> It exited with status 2 at 03:11:02. Your apps kept running: Docker keeps them, not the helper.'],
+			[null, 'sys', '<b>Started again 5 s later</b>, as its service file says (Restart=on-failure).'],
+			['03:11:07', 'info', 'Stackstead helper 0.2.0 starting'],
+			['03:11:08', 'info', 'Connected to the control server at control.example.com:7443'],
+			['03:11:09', 'info', 'Docker is answering again. 6 services are as they should be.'],
+			['03:12:30', 'info', 'Removed 3 unused images (1.4 GB)'],
+			['04:00:12', 'info', 'Signed in to ghcr.io as deploy-bot with password ••••••••'],
+			['04:00:19', 'info', 'Pulled ghcr.io/acme/portal-web:5d2c0aa (212 MB)'],
+		],
+		live: false,
+		kept: 'Kept 14 days on control-01',
+	},
+	control: {
+		name: 'control-01',
+		tone: ['ok', 'Healthy'],
+		chip: 'Control server',
+		title: 'Log',
+		hint: 'What Stackstead\'s control server wrote about itself: starting, updates, its checks, sending alerts, and anything that went wrong.',
+		verdict: 'Following the control server live. One error in the last 24 hours: an alert email could not be sent at 11:02. It went to Telegram, so nothing was missed.',
+		when: 'Live, with the last 24 hours',
+		chips: [['All', '1,208', true], ['Errors', '1'], ['Warnings', '4'], ['Info', '1,203']],
+		ends: ['yesterday 11:40', 'Lines each minute, last 24 hours', 'now'],
+		hot: [52],
+		lines: [
+			['06:00:00', 'info', 'Backed up the control server (212 MB) to backblaze-eu in 41 s'],
+			['08:14:21', 'warn', 'edge-01\'s helper has not reported for 60 s'],
+			['08:14:36', 'info', 'edge-01\'s helper is back after 75 s'],
+			['10:29:58', 'info', 'Update to 0.2.1 checked (SHA256 matches). Stopping to apply it.'],
+			[null, 'sys', '<b>Updated to 0.2.1.</b> systemd stopped 0.2.0 at 10:30:01 and started 0.2.1 at 10:30:03. Apps on your servers kept running.'],
+			['10:30:03', 'info', 'Stackstead control server 0.2.1 starting'],
+			['10:30:04', 'info', 'Database is up to date (2 changes applied)'],
+			['10:30:05', 'info', 'Dashboard listening on :443 for stack.example.com'],
+			['10:30:09', 'info', '5 of 5 helpers connected'],
+			['11:02:17', 'err', 'Could not send the alert "booking-api is slow" by email: smtp.postmark.example said 535 Authentication failed (user alerts@example.com, password ••••••••)', { open: true }],
+			['11:02:18', 'info', 'Sent the alert "booking-api is slow" to Telegram'],
+			['11:40:02', 'warn', 'Sign-in failed for an unknown email from 203.0.113.9', { times: '5 times in 1 min' }],
+		],
+		live: true,
+		kept: 'Kept 14 days on control-01',
+	},
+	offline: {
+		name: 'old-web-02',
+		tone: ['err', 'Offline'],
+		title: 'Helper log',
+		hint: 'What the Stackstead helper on old-web-02 wrote about itself.',
+		verdict: 'The helper on old-web-02 has not been in touch since 14:05 yesterday. These are its last lines. It could not reach the control server.',
+		notice: '<b>Showing what arrived before it went away.</b><p>Anything the helper wrote after 14:05 is kept on old-web-02 and arrives when it is back. Nothing is lost unless the machine itself is gone. To look now, sign in to it and run <span class="mono">journalctl -u stackstead-agent -n 100</span>.</p>',
+		when: 'Last 24 hours',
+		chips: [['All', '96', true], ['Errors', '1'], ['Warnings', '5'], ['Info', '90']],
+		ends: ['yesterday 11:40', 'Lines each minute, last 24 hours', 'now'],
+		hot: [8, 9],
+		lines: [
+			['13:58:40', 'info', 'Sent 2 scheduled runs\' results'],
+			['14:02:11', 'warn', 'Lost the connection to the control server: read tcp 10.0.0.12:51824: connection reset by peer'],
+			['14:02:41', 'warn', 'Could not reach the control server at control.example.com:7443: dial tcp: i/o timeout. Trying again in 30 s', { times: '4 times in 2 min' }],
+			['14:05:03', 'err', 'This server\'s certificate was refused by the control server: certificate has expired (ended 14:00 today)', { open: true }],
+		],
+		live: false,
+		kept: 'Kept 14 days on control-01',
+	},
+	cap: {
+		name: 'edge-01',
+		tone: ['warn', 'Degraded'],
+		title: 'Helper log',
+		hint: 'What the Stackstead helper on edge-01 wrote about itself.',
+		verdict: 'The helper on edge-01 wrote 50 MB today, its daily limit, almost all of it one line. Lines from 16:40 until midnight are not kept.',
+		notice: '<b>Today\'s limit was reached at 16:40.</b><p>One line, repeated about 380,000 times, filled it. The helper itself keeps working; only its log is paused until midnight. Earlier days are complete.</p>',
+		when: 'Today',
+		chips: [['All', '381,240', true], ['Errors', '0'], ['Warnings', '380,912'], ['Info', '328']],
+		ends: ['00:00', 'Lines each minute, today', 'now'],
+		hot: [40, 41, 42, 43, 44, 45, 46, 47, 48, 49],
+		lines: [
+			['15:12:08', 'info', 'Deployed portal-web revision 18 (1 copy)'],
+			['15:12:09', 'warn', 'Could not read portal-web\'s health: Get "http://10.0.3.4:3000/health": connection refused', { times: '380,904 times in 3 h 28 min', open: true }],
+			[null, 'sys', '<b>The day\'s limit of 50 MB was reached at 16:40:02.</b> Lines after this are not kept until midnight.'],
+		],
+		live: false,
+		kept: 'Kept 14 days on control-01',
+	},
+}
+
+const sc = SCENES[asked] || SCENES.helper
+const $ = (id) => document.getElementById(id)
+const use = (name) => `<svg class="icon"><use href="#i-${name}"/></svg>`
+const WORD = { info: 'INFO', warn: 'WARN', err: 'ERROR' }
+
+document.title = `${sc.name} ${sc.title.toLowerCase()} · Stackstead`
+$('name').textContent = sc.name
+$('chip').textContent = sc.chip || 'Server'
+$('pill').className = `state ${sc.tone[0]} pill`
+$('pill').textContent = sc.tone[1]
+if (onControl) $('tile').innerHTML = use('workflow')
+$('verdict').textContent = sc.verdict
+$('logs').textContent = sc.title
+$('hint').title = sc.hint
+$('when').textContent = sc.when
+if (sc.notice) {
+	$('notice').hidden = false
+	$('notice').innerHTML = sc.notice
+	if (asked === 'cap') $('notice').style.background = 'var(--warn-soft)'
+}
+$('chips').innerHTML = sc.chips.map(([name, n, on]) => `<button class="lv-chip" aria-pressed="${!!on}">${name}<span class="n">${n}</span></button>`).join('')
+
+// Lines each minute, quiet with the odd busy minute; the scene's hot minutes tinted.
+$('time').innerHTML = Array.from({ length: 60 }, (_, i) => {
+	const hot = sc.hot.includes(i)
+	const h = asked === 'cap' && i >= 40 && i < 50 ? 100 : 10 + ((i * 29) % 17) * 1.6 + (hot ? 40 : 0)
+	const cls = hot ? (asked === 'cap' ? 'warn' : i === sc.hot[sc.hot.length - 1] ? 'err' : 'warn') : ''
+	return `<i class="${cls}" style="height:${Math.min(100, h)}%"></i>`
+}).join('')
+$('ends').innerHTML = sc.ends.map((t) => `<span>${t}</span>`).join('')
+
+$('lines').innerHTML = sc.lines
+	.map(([at, level, text, more]) => {
+		if (level === 'sys') return `<div class="cut">${text}</div>`
+		const tint = level === 'info' ? '' : level
+		const times = more?.times ? `<span class="times">${more.times}</span>` : ''
+		const row = `<div class="${more?.open ? 'open' : ''}"><span class="t">${at}</span><span class="${tint || 'info'}">${WORD[level]}</span><span class="${tint}">${text}${times}</span></div>`
+		const acts = more?.open
+			? `<div class="line-acts"><button>Lines around this one</button>${more.times ? '<button>Only these</button>' : ''}<button>${use('link-2')}Copy a link</button></div>`
+			: ''
+		return row + acts
+	})
+	.join('')
+
+const state = sc.live
+	? `<span class="state ok">Live</span>`
+	: `<span class="state idle">A fixed time, not live</span><a class="link" href="#">Follow live<svg class="icon"><use href="#i-arrow-right"/></svg></a>`
+$('foot').innerHTML = `${state}<span class="spacer"></span><span>Secret values are masked</span><span>Times are local, UTC+0</span><span>${sc.kept}</span>`
+
+// Searching hides lines that do not match, as it would.
+$('q').addEventListener('input', (e) => {
+	const needle = e.target.value.trim().toLowerCase()
+	for (const row of $('lines').children) {
+		if (row.classList.contains('cut') || row.classList.contains('line-acts')) continue
+		row.hidden = !!needle && !row.textContent.toLowerCase().includes(needle)
+	}
+})
+</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="charts.js"></script>
+<script>
+// The server menu in shell.js has no "Helper log" yet. This drawing adds it here so
+// shell.js (being edited elsewhere) stays untouched; it moves there once approved.
+if (!onControl) {
+	const terminal = document.querySelector('.pnav a.sec[href="server-terminal.html"]')
+	if (terminal) {
+		const a = document.createElement('a')
+		a.className = 'sec'
+		a.href = 'own-log.html'
+		a.setAttribute('aria-current', 'page')
+		a.textContent = 'Helper log'
+		terminal.after(a)
+	}
+	if (asked === 'offline') {
+		const name = document.querySelector('.pnav .thing-name .state')
+		if (name) { name.className = 'state err'; name.textContent = 'old-web-02' }
+	}
+}
+</script>
+</body>
+</html>
