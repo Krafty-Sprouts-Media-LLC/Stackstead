@@ -7,6 +7,15 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [0.3.0-rc.1] - 2026-11-20
+
+A pre-release with Phases 3 to 7: building from Git, backups, basic observe, moving in from Dokploy, and the first cut of AI clients over MCP. Try it on a test server before production.
+
+### Known issues
+- The acceptance runs on a real server are not done yet: Phase 5 ([#287](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/287)), Phase 6 ([#322](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/322)) and Phase 7 ([#346](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/346)).
+- Moving from Dokploy does not copy Compose stacks' data yet: switch those by hand or leave them on Dokploy.
+- The AI clients call log has no filters on screen yet.
+
 ### Added (Phase 7, first cut: AI clients look, through MCP)
 - **Connect Claude Code, Cursor or another MCP client** (Settings, AI clients). Ask it why a service restarted or a deploy failed: it reads Stackstead's tools and answers from what it finds. The tools only look: none of them changes anything.
 - **MCP is off in every workspace until an owner or admin turns it on.** An instance admin can turn it off for the whole installation (Settings, This installation).
