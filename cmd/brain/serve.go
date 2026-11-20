@@ -159,6 +159,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Send: func(id uuid.UUID, u proto.Update) error {
 			return hub.Send(context.Background(), id, proto.TypeUpdate, u)
 		},
+		Record: fleet.RecordUpdates(pool, logf),
 	}
 	fleet.RegisterRolloutActions(reg, rollout)
 	go rollout.Run(runCtx.Done())

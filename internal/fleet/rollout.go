@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
@@ -44,6 +45,9 @@ type Rollout struct {
 	Helpers func() []HelperInfo
 	Send    func(id uuid.UUID, u proto.Update) error
 	Now     func() time.Time
+	// Record, when set, writes each update sent to the server's Activity, so
+	// an alert about the server can say it began after the update.
+	Record func(id uuid.UUID, version string)
 
 	mu      sync.Mutex
 	pending map[uuid.UUID]time.Time // sent, not back yet
@@ -106,6 +110,9 @@ func (r *Rollout) Step() {
 			continue
 		}
 		r.pending[h.ID] = r.now()
+		if r.Record != nil {
+			r.Record(h.ID, version)
+		}
 	}
 }
 
@@ -180,5 +187,22 @@ func RegisterRolloutActions(reg *actions.Registry, r *Rollout) {
 					AfterCommit: a.run}, nil
 			},
 		})
+	}
+}
+
+// RecordUpdates is a Rollout.Record that writes "Updated the helper to
+// v0.4.0" to the server's Activity (design 2026-11-20-alert-cause, 7.6).
+func RecordUpdates(pool *pgxpool.Pool, logf func(string, ...any)) func(uuid.UUID, string) {
+	return func(id uuid.UUID, version string) {
+		ctx := context.Background()
+		var ws *uuid.UUID
+		var name string
+		if err := pool.QueryRow(ctx, `select workspace_id, name from servers where id = $1`, id).Scan(&ws, &name); err != nil {
+			return
+		}
+		if err := activity.Insert(ctx, pool, activity.Entry{WorkspaceID: ws, ActorKind: "system", ActorLabel: "Stackstead", Action: "helper.update",
+			TargetKind: "server", TargetID: id.String(), Summary: "Updated the helper on " + name + " to " + version + "."}); err != nil && logf != nil {
+			logf("fleet: could not record a helper update: %v", err)
+		}
 	}
 }

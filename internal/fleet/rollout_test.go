@@ -115,3 +115,20 @@ func TestRollout_StopsOnFailure(t *testing.T) {
 		t.Fatal("a Phase 1 helper was sent an update it cannot understand")
 	}
 }
+
+// Each update sent is recorded, so an alert about the server can say it
+// began after its helper was updated.
+func TestHelperUpdateWritesActivity(t *testing.T) {
+	w := newWorld(3)
+	r := w.rollout()
+	type rec struct {
+		id      uuid.UUID
+		version string
+	}
+	var got []rec
+	r.Record = func(id uuid.UUID, version string) { got = append(got, rec{id, version}) }
+	r.Step()
+	if len(got) != 1 || got[0].id != w.sent[0] || got[0].version != "v0.2.0" {
+		t.Fatalf("recorded %+v for sent %v", got, w.sent)
+	}
+}
