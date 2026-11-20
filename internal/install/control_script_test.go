@@ -193,3 +193,16 @@ func TestControlScriptSetsUpUpdates(t *testing.T) {
 		t.Error("the upgrade does work before taking the lock")
 	}
 }
+
+// Root never changes the owner of a path the service account controls: the
+// update folders are made as the account itself, so a link it planted
+// cannot be followed by root (final review Critical 2).
+func TestControlScriptMakesUpdateFoldersAsTheAccount(t *testing.T) {
+	s := install.ControlScript
+	if strings.Contains(s, `install -d -o stackstead -g stackstead -m 0750 "$DATA_DIR/updates"`) {
+		t.Error("root still makes (and chowns) the update folders")
+	}
+	if !strings.Contains(s, `runuser -u stackstead -- mkdir -p -m 0750 "$DATA_DIR/updates" "$DATA_DIR/update-requests"`) {
+		t.Error("the update folders are not made as the service account")
+	}
+}

@@ -163,7 +163,8 @@ load_sums() {
 # stackstead-update.service, a root one-shot that checks the release again in
 # a root-only folder and runs this installer with --upgrade from it.
 update_units() {
-	install -d -o stackstead -g stackstead -m 0750 "$DATA_DIR/updates" "$DATA_DIR/update-requests"
+	# Made as the service account: root never chowns where it could plant a link.
+	runuser -u stackstead -- mkdir -p -m 0750 "$DATA_DIR/updates" "$DATA_DIR/update-requests"
 	install -d -o root -g root -m 0700 /var/lib/stackstead-update
 	install -d -o root -g root -m 0755 /var/lib/stackstead-update-result
 	cat >/etc/systemd/system/stackstead-update.path <<'EOF'
