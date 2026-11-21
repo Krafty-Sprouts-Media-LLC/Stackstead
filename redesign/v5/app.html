@@ -69,17 +69,17 @@
 			<section aria-labelledby="parts-h">
 				<h2 id="parts-h">Its parts <span class="n">5</span></h2>
 				<div class="p-parts">
-					<div class="p-parts-head"><span>Part</span><span>State</span><span>CPU, last 2 min</span><span>Memory, of its limit</span><span></span></div>
+					<div class="p-parts-head"><span>Part, and the version it runs</span><span>Copies</span><span>CPU, last 2 min</span><span>Memory, of its limit</span><span></span></div>
 					<div id="parts"></div>
 				</div>
 				<div class="p-map" aria-label="How the parts connect">
 					<div class="p-node is-out"><b>Visitors</b><span>over HTTPS</span></div>
-					<div class="p-wire"></div>
+					<div class="p-wire" data-w="visitors"></div>
 					<div class="p-col"><div class="p-node"><b>Web</b><span>telema.kraftysprouts.app</span></div><div class="p-node" id="map-worker"><b>Worker</b><span>no address</span></div></div>
-					<div class="p-fan"><svg viewBox="0 0 40 100" preserveAspectRatio="none"><path d="M0,27 C20,27 20,15 40,15"/><path d="M0,27 C20,27 20,50 40,50"/><path d="M0,73 C20,73 20,50 40,50"/><path d="M0,73 C20,73 20,85 40,85"/><path d="M0,27 C20,27 20,85 40,85"/><path d="M0,73 C20,73 20,15 40,15"/></svg></div>
+					<div class="p-fan"><svg viewBox="0 0 40 100" preserveAspectRatio="none"><path data-w="web" d="M0,27 C20,27 20,15 40,15"/><path data-w="web" d="M0,27 C20,27 20,50 40,50"/><path data-w="web" d="M0,27 C20,27 20,85 40,85"/><path data-w="worker" d="M0,73 C20,73 20,15 40,15"/><path data-w="worker" d="M0,73 C20,73 20,50 40,50"/><path data-w="worker" d="M0,73 C20,73 20,85 40,85"/></svg></div>
 					<div class="p-col"><div class="p-node"><b>PostgreSQL 18</b><span>private, port 5432</span></div><div class="p-node"><b>Redis 8</b><span>private, port 6379</span></div><div class="p-node"><b>Files</b><span>private, port 9000</span></div></div>
 				</div>
-				<p class="p-map-note">Only Web can be reached from outside. The parts find each other by name, inside Telema only.</p>
+				<p class="p-map-note" id="map-note"></p>
 			</section>
 
 			<!-- What visitors are doing, as on Home but for this app. -->
@@ -112,8 +112,21 @@
 			<div class="p-row"><span>Server</span><b>apps-01</b><span class="p-small">Telema uses 1.9 of its 16 GB of memory</span></div>
 			<div class="p-row"><span>Environments</span><span class="p-line"><b>production</b><span class="state ok">Live</span></span><span class="p-line"><b>keyword-clusters</b><span class="p-small">a preview, made from that branch</span></span></div>
 			<div class="p-row"><span>Backups</span><b id="bk">Last night at 02:11, 384 MB</b><span class="p-small">PostgreSQL and Files, kept 14 nights. Next at 02:00.</span><button class="p-act" id="bk-btn">Back up now</button></div>
-			<div class="p-row"><span>Variables</span><b>17, all set</b><span class="p-small">8 were made by Stackstead, 2 by you</span></div>
+			<div class="p-row"><span>Variables</span><b id="vars-n">17, all set</b><span class="p-small">8 were made by Stackstead, 2 by you. Email is off: its 4 ZeptoMail values are empty.</span><button class="p-act" id="mail-btn">Turn email on</button>
+				<div class="p-mail" id="mail" hidden>
+					<label class="a-field">ZEPTOMAIL_SMTP_HOST<input data-var="ZEPTOMAIL_SMTP_HOST" value="smtp.zeptomail.com"><small>Suggested: ZeptoMail's own server</small></label>
+					<label class="a-field">ZEPTOMAIL_SMTP_USER<input data-var="ZEPTOMAIL_SMTP_USER" placeholder="emailapikey"></label>
+					<label class="a-field">ZEPTOMAIL_SMTP_PASS<input data-var="ZEPTOMAIL_SMTP_PASS" type="password" placeholder="Paste it here"></label>
+					<label class="a-field">ZEPTOMAIL_FROM_EMAIL<input data-var="ZEPTOMAIL_FROM_EMAIL" placeholder="noreply@telema.app"></label>
+				</div>
+			</div>
 		</aside>
+	</div>
+	<div class="p-pending" id="pending" hidden role="status">
+		<span class="p-pend-n" id="pend-n"></span>
+		<span class="p-pend-what" id="pend-what"></span>
+		<button class="h-undo" id="pend-discard">Discard</button>
+		<button class="btn btn-sm btn-primary" id="pend-go">Deploy now</button>
 	</div>
 	<p class="foot" style="--i:2">A drawing. Telema's parts, port and variables are read from its repository; apps-01, the numbers, the commits and the times are made up.</p>
 </main>
@@ -130,6 +143,7 @@ const still = matchMedia('(prefers-reduced-motion: reduce)').matches
 const icon = (name, cls = '') => `<svg class="icon ${cls}"><use href="#i-${name}"/></svg>`
 const wait = (ms) => new Promise((r) => setTimeout(r, still ? 0 : ms))
 const fmt = (n) => Math.round(n).toLocaleString('en-GB')
+let deploying = false
 
 // ---------- Shared parts of version 5 ----------
 function place(pick) {
@@ -155,24 +169,32 @@ document.fonts?.ready.then(replace)
 let toastTimer
 function toast(text) {
 	$('toast-t').textContent = text
+	$('toast').style.bottom = $('pending')?.hidden === false ? '84px' : ''
 	$('toast').hidden = false
 	clearTimeout(toastTimer)
 	toastTimer = setTimeout(() => ($('toast').hidden = true), 3200)
 }
 
 // ---------- The parts ----------
+// The state column: one square per copy (green running, amber restarting,
+// blue starting), then how many are running, then the version.
+function stText(p) {
+	const sq = Array.from({ length: p.copies }, (_, i) => `<i class="${p.starting && i >= p.copies - p.starting ? 'is-run' : p.warn ? 'is-warn' : ''}" title="Copy ${i + 1}"></i>`).join('')
+	const up = p.warn ? 0 : p.copies - (p.starting || 0)
+	return `<span class="p-sq">${sq}</span>${p.warn ? 'Restarting' : p.copies === 1 ? 'Running' : `${up} of ${p.copies} running`}`
+}
 const PARTS = [
-	{ id: 'web', icon: 'globe', name: 'Web', what: 'Next.js 16, 2 copies', st: 'Running', ver: 'a41c9e2', cpu: 14, mem: 410, lim: 512, uses: 'PostgreSQL, Redis, Files',
+	{ id: 'web', icon: 'globe', name: 'Web', what: 'Next.js 16', copies: 2, st: 'Running', ver: 'a41c9e2', cpu: 14, mem: 410, lim: 512, uses: 'PostgreSQL, Redis, Files',
 		tail: '09:58:12 GET /keywords 200 in 41 ms\n09:58:13 GET /api/clusters 502 in 3 ms: worker not answering\n09:58:15 GET / 200 in 18 ms',
 		facts: ['Answers on port 3000, at telema.kraftysprouts.app', 'Started 2 h ago from <code>a41c9e2</code>'], acts: ['Logs', 'Terminal', 'Restart'] },
-	{ id: 'worker', icon: 'cog', name: 'Worker', what: 'The same build, started as a worker', st: 'Restarting', warn: true, ver: 'a41c9e2', cpu: 38, mem: 506, lim: 512, uses: 'PostgreSQL, Redis, Files',
+	{ id: 'worker', icon: 'cog', name: 'Worker', what: 'The same build, started as a worker', copies: 1, st: 'Restarting', warn: true, ver: 'a41c9e2', cpu: 38, mem: 506, lim: 512, uses: 'PostgreSQL, Redis, Files',
 		tail: '09:40:02 picked up job cluster-keywords #8812\n09:40:31 <span class="p-err">FATAL: JavaScript heap out of memory</span>\n09:40:31 <span class="p-err">Docker stopped it at its 512 MB limit (exit 137)</span>\n09:40:36 started again',
 		facts: ['Stopped 3 times since 09:40, each at its 512 MB limit', 'Runs <code>TELEMA_PROCESS=worker</code>'], acts: ['Logs', 'Terminal', 'Restart'] },
-	{ id: 'pg', icon: 'database', name: 'PostgreSQL 18', what: 'Run by Stackstead', st: 'Running', ver: '18.1', cpu: 4, mem: 220, lim: 512,
+	{ id: 'pg', icon: 'database', name: 'PostgreSQL 18', what: 'Run by Stackstead', copies: 1, st: 'Running', ver: '18.1', cpu: 4, mem: 220, lim: 512,
 		tail: null, facts: ['Inside Telema at <code>postgres:5432</code>, database <code>telema</code>', 'Backed up last night at 02:11, 212 MB', 'Up for 23 days'], acts: ['Copy connection', 'Open its data', 'Back up now'] },
-	{ id: 'redis', icon: 'zap', name: 'Redis 8', what: 'Run by Stackstead', st: 'Running', ver: '8.2', cpu: 2, mem: 48, lim: 128,
+	{ id: 'redis', icon: 'zap', name: 'Redis 8', what: 'Run by Stackstead', copies: 1, st: 'Running', ver: '8.2', cpu: 2, mem: 48, lim: 128,
 		tail: null, facts: ['Inside Telema at <code>redis:6379</code>', 'Queues for the worker: 14 jobs waiting'], acts: ['Copy connection', 'Restart'] },
-	{ id: 'files', icon: 'hard-drive', name: 'Files', what: 'MinIO, kept as it is', st: 'Running', ver: 'latest', cpu: 1, mem: 96, lim: 256,
+	{ id: 'files', icon: 'hard-drive', name: 'Files', what: 'MinIO, kept as it is', copies: 1, st: 'Running', ver: 'latest', cpu: 1, mem: 96, lim: 256,
 		tail: null, facts: ['Inside Telema at <code>minio:9000</code>, bucket <code>telema</code>', '2.3 GB stored, in the nightly backup'], acts: ['Logs', 'Restart'] },
 ]
 function renderParts() {
@@ -180,8 +202,8 @@ function renderParts() {
 		const hot = p.mem / p.lim >= 0.9
 		return `<div class="p-part" data-part="${p.id}">
 			<button aria-expanded="false">
-				<span class="p-name"><span class="p-ic">${icon(p.icon)}</span><b>${p.name}</b><span>${p.what}</span></span>
-				<span class="p-st ${p.warn ? 'is-warn' : ''}" data-st>${p.st}, <code style="font-size:12px">${p.ver}</code></span>
+				<span class="p-name"><span class="p-ic">${icon(p.icon)}</span><b>${p.name}</b><span>${p.what}, <code style="font-size:11.5px">${p.ver}</code></span></span>
+				<span class="p-st ${p.warn ? 'is-warn' : ''}" data-st>${stText(p)}</span>
 				<span class="p-spark"><svg viewBox="0 0 100 24" preserveAspectRatio="none"><path data-cpu="${p.cpu}"/></svg></span>
 				<span class="p-mem ${hot ? 'is-hot' : ''}" data-mem><span>${p.mem} of ${p.lim} MB</span><span class="h-bar-v5"><i style="transform:scaleX(${Math.min(1, p.mem / p.lim)})"></i></span></span>
 				${icon('chevron-right', 'chev')}
@@ -191,12 +213,36 @@ function renderParts() {
 				<div class="p-facts">
 					${p.tail ? p.facts.map((f) => `<span>${f}</span>`).join('') : ''}
 					${p.uses ? `<span class="p-uses">${icon('network')}Uses ${p.uses}</span>` : ''}
+					${p.id === 'web' ? `<div class="p-copies-edit"><span>Copies</span><button class="btn btn-sm btn-icon" data-copies="-1" aria-label="One copy fewer">${icon('minus')}</button><b data-copies-n>${p.copies}</b><button class="btn btn-sm btn-icon" data-copies="1" aria-label="One copy more">${icon('plus')}</button><span class="p-small" data-copies-note>Visitors are shared between them.</span></div>` : ''}
 					<div class="h-acts">${p.acts.map((a) => `<button class="btn btn-sm" data-act="${a}">${a}</button>`).join('')}</div>
 				</div>
 			</div></div></div>
 		</div>`
 	}).join('')
 	document.querySelectorAll('.p-part > button').forEach((b) => b.addEventListener('click', () => b.setAttribute('aria-expanded', String(b.getAttribute('aria-expanded') !== 'true'))))
+	document.querySelectorAll('[data-copies]').forEach((b) =>
+		b.addEventListener('click', async (e) => {
+			e.stopPropagation()
+			const web = PARTS.find((p) => p.id === 'web')
+			const n = Math.min(4, Math.max(1, web.copies + Number(b.dataset.copies)))
+			if (n === web.copies) return
+			const more = n > web.copies
+			web.copies = n
+			web.starting = more ? 1 : 0
+			const row = document.querySelector('[data-part="web"]')
+			row.querySelector('[data-copies-n]').textContent = n
+			row.querySelector('[data-st]').innerHTML = stText(web)
+			row.querySelector('[data-copies-note]').textContent = more ? `Starting copy ${n}. No deploy needed.` : `Copy ${n + 1} stopped once its visitors had moved over.`
+			wires()
+			if (!more) return toast(`Web runs on ${n} ${n === 1 ? 'copy' : 'copies'} now.`)
+			await wait(1500)
+			web.starting = 0
+			row.querySelector('[data-st]').innerHTML = stText(web)
+			row.querySelector('[data-copies-note]').textContent = 'Visitors are shared between them.'
+			wires()
+			toast(`Web runs on ${n} copies now. Each has its own 512 MB.`)
+		}),
+	)
 	document.querySelectorAll('[data-act]').forEach((b) =>
 		b.addEventListener('click', async () => {
 			const part = PARTS.find((p) => p.id === b.closest('.p-part').dataset.part)
@@ -232,6 +278,22 @@ function renderParts() {
 	})
 }
 renderParts()
+wires()
+
+// The lines between the parts say what is happening on them: red from a
+// part that keeps failing, moving while a part starts or a deploy switches.
+function wires() {
+	const w = PARTS.find((p) => p.id === 'worker')
+	const web = PARTS.find((p) => p.id === 'web')
+	document.querySelectorAll('[data-w="worker"]').forEach((l) => l.setAttribute('class', w.warn ? 'is-bad' : ''))
+	document.querySelectorAll('[data-w="web"]').forEach((l) => l.setAttribute('class', web.starting || deploying ? 'is-moving' : ''))
+	document.querySelector('[data-w="visitors"]').className = `p-wire ${deploying ? 'is-moving' : ''}`
+	$('map-note').innerHTML = w.warn
+		? '<span class="p-bad">The worker keeps failing, so its lines are red:</span> jobs wait in Redis until it is back. Only Web can be reached from outside.'
+		: deploying
+			? 'A new version is starting beside the old one; visitors move over once it answers.'
+			: 'Only Web can be reached from outside. The parts find each other by name, inside Telema only.'
+}
 
 // ---------- What is wrong, and what fixes it ----------
 function problemOpen() {
@@ -274,8 +336,10 @@ function setWorker(ok, want) {
 	const w = PARTS.find((p) => p.id === 'worker')
 	const row = document.querySelector('[data-part="worker"]')
 	const lim = ok ? { '768 MB': 768, '1 GB': 1024, '2 GB': 2048 }[want] : 512
+	w.warn = !ok
 	row.querySelector('[data-st]').className = `p-st ${ok ? '' : 'is-warn'}`
-	row.querySelector('[data-st]').innerHTML = `${ok ? 'Running' : 'Restarting'}, <code style="font-size:12px">${w.ver}</code>`
+	row.querySelector('[data-st]').innerHTML = stText(w)
+	wires()
 	row.querySelector('[data-mem]').className = `p-mem ${ok ? '' : 'is-hot'}`
 	row.querySelector('[data-mem] span').textContent = `${ok ? 380 : 506} of ${lim >= 1024 ? `${lim / 1024} GB` : `${lim} MB`}`
 	row.querySelector('[data-mem] i').style.transform = `scaleX(${(ok ? 380 : 506) / lim})`
@@ -368,12 +432,14 @@ function renderDeps() {
 	document.querySelectorAll('[data-why]').forEach((b) => b.addEventListener('click', () => { const d = DEPS.find((x) => x.st === 'fail'); d.showWhy = !d.showWhy; renderDeps() }))
 	document.querySelectorAll('[data-yes]').forEach((b) => b.addEventListener('click', () => run(DEPS[b.dataset.yes])))
 }
-async function run(target) {
-	target.confirm = false
+async function run(target, why) {
+	if (target) target.confirm = false
 	const back = !!target
-	const entry = back ? { sha: target.sha, msg: `Roll back to "${target.msg}"`, who: 'you', when: 'now', st: 'run', step: 0 } : { sha: 'a41c9e2', msg: 'Add keyword clusters, again', who: 'you', when: 'now', st: 'run', step: 0 }
+	const entry = back ? { sha: target.sha, msg: `Roll back to "${target.msg}"`, who: 'you', when: 'now', st: 'run', step: 0 } : { sha: 'a41c9e2', msg: why || 'Add keyword clusters, again', who: 'you', when: 'now', st: 'run', step: 0 }
 	DEPS = [entry, ...DEPS.map((d) => ({ ...d, st: d.st === 'live' ? 'ok' : d.st }))]
 	$('deploy-btn').disabled = true
+	deploying = true
+	wires()
 	renderDeps()
 	for (let s = 0; s < 4; s++) {
 		entry.step = s
@@ -384,12 +450,14 @@ async function run(target) {
 	entry.took = back ? '41 s' : '2 min 39 s'
 	entry.when = 'just now'
 	$('deploy-btn').disabled = false
+	deploying = false
+	wires()
 	renderDeps()
 	$('last').innerHTML = `Deployed just now by you, <code>${entry.sha}</code>`
-	toast(back ? `Telema is back on ${entry.sha}. The version you left is kept.` : 'Telema is deployed again from main.')
+	toast(back ? `Telema is back on ${entry.sha}. The version you left is kept.` : why ? `Deployed: ${why.toLowerCase()}. Email is ${why.includes('4') ? 'on' : 'still off until all 4 are set'}.` : 'Telema is deployed again from main.')
 }
 renderDeps()
-$('deploy-btn').addEventListener('click', () => run(null))
+$('deploy-btn').addEventListener('click', () => (pending.size ? $('pend-go').click() : run(null)))
 
 // ---------- The quiet column ----------
 $('push').addEventListener('click', (e) => {
@@ -407,6 +475,53 @@ $('bk-btn').addEventListener('click', async (e) => {
 	toast('PostgreSQL and Files are backed up: 386 MB, kept 14 nights.')
 })
 $('dom-btn').addEventListener('click', () => toast('Adding your own domain opens here, with the record to copy, in the next drawing.'))
+
+// ---------- Changes that need a deploy: kept together, deployed as one ----------
+const pending = new Map()
+function showPending() {
+	const n = pending.size
+	$('pending').hidden = n === 0
+	if (!n) return
+	$('pend-n').textContent = `${n} change${n === 1 ? '' : 's'} need${n === 1 ? 's' : ''} a deploy`
+	$('pend-what').textContent = [...pending.keys()].join(', ')
+}
+$('mail-btn').addEventListener('click', (e) => {
+	$('mail').hidden = !$('mail').hidden
+	e.currentTarget.textContent = $('mail').hidden ? 'Turn email on' : 'Close'
+	if (!$('mail').hidden) {
+		pending.set('ZEPTOMAIL_SMTP_HOST', 'smtp.zeptomail.com')
+		showPending()
+	}
+})
+document.querySelectorAll('#mail input').forEach((i) =>
+	i.addEventListener('input', () => {
+		if (i.value) pending.set(i.dataset.var, i.value)
+		else pending.delete(i.dataset.var)
+		showPending()
+	}),
+)
+$('pend-discard').addEventListener('click', () => {
+	pending.clear()
+	document.querySelectorAll('#mail input').forEach((i) => (i.value = i.dataset.var === 'ZEPTOMAIL_SMTP_HOST' ? 'smtp.zeptomail.com' : ''))
+	$('mail').hidden = true
+	$('mail-btn').textContent = 'Turn email on'
+	showPending()
+	toast('Discarded. Nothing changed.')
+})
+$('pend-go').addEventListener('click', async () => {
+	const n = pending.size
+	const all = ['ZEPTOMAIL_SMTP_HOST', 'ZEPTOMAIL_SMTP_USER', 'ZEPTOMAIL_SMTP_PASS', 'ZEPTOMAIL_FROM_EMAIL'].every((k) => pending.has(k))
+	pending.clear()
+	showPending()
+	$('mail').hidden = true
+	$('mail-btn').hidden = all
+	$('mail-btn').textContent = 'Turn email on'
+	await run(null, `Set ${n} variable${n === 1 ? '' : 's'}`)
+	if (all) {
+		$('vars-n').textContent = '17, all set'
+		$('vars-n').nextElementSibling.textContent = '8 were made by Stackstead, 6 by you. Email is on.'
+	}
+})
 
 // ---------- More ----------
 const menu = $('more')

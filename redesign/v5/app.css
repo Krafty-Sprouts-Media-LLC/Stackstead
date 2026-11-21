@@ -144,3 +144,46 @@
 }
 .p-problem .h-undo, .p-dep .h-undo { font-size: 13px; color: var(--ink-3); text-decoration: underline; text-underline-offset: 3px; }
 .p-problem .h-undo:hover, .p-dep .h-undo:hover { color: var(--ink); }
+
+/* One square per copy, as on Zeabur's replicas: green running, amber
+   restarting, blue starting. */
+.p-sq { display: inline-flex; gap: 3px; margin-right: 2px; }
+.p-sq i { width: 8px; height: 8px; border-radius: 2px; background: var(--ok); }
+.p-sq i.is-warn { background: var(--warn); }
+.p-sq i.is-run { background: var(--run); animation: v5-beat 1s ease-in-out infinite; }
+.p-part .p-st::before { display: none; }
+.p-copies-edit { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--ink-2); margin-top: 4px; }
+.p-copies-edit b { min-width: 18px; text-align: center; font-variant-numeric: tabular-nums; font-size: 14px; }
+.p-copies-edit .btn-icon { width: 28px; height: 28px; padding: 0; justify-content: center; }
+.p-small { font-size: 12.5px; color: var(--ink-3); }
+
+/* The lines between the parts say what is happening on them. */
+.p-map .p-fan path { transition: stroke 300ms ease; }
+.p-map .p-fan path.is-bad { stroke: var(--err); stroke-dasharray: 3 3; }
+.p-map .p-fan path.is-moving, .p-map .p-wire.is-moving { stroke: var(--run); stroke-dasharray: 4 4; }
+.p-map .p-wire.is-moving { background: repeating-linear-gradient(90deg, var(--run) 0 4px, transparent 4px 8px); }
+@media (prefers-reduced-motion: no-preference) {
+	.p-map .p-fan path.is-bad, .p-map .p-fan path.is-moving { animation: p-flow 0.9s linear infinite; }
+	@keyframes p-flow { to { stroke-dashoffset: -8; } }
+}
+.p-bad { color: var(--err-ink); font-weight: 550; }
+
+/* Changes that need a deploy, kept together and deployed as one. */
+.p-mail { display: grid; gap: 10px; margin-top: 8px; }
+.p-mail[hidden] { display: none; }
+.p-mail .a-field { display: grid; gap: 4px; font: 500 11.5px var(--mono); color: var(--ink-3); }
+.p-mail .a-field input { height: 32px; padding: 0 9px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); font: 500 12.5px var(--mono); color: var(--ink); min-width: 0; }
+.p-mail .a-field input:focus { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent) 18%, transparent); }
+.p-mail .a-field small { font: 400 12px var(--font); color: var(--ink-3); }
+.p-pending { position: fixed; left: 50%; bottom: 22px; z-index: 35; display: flex; align-items: center; gap: 14px; max-width: min(720px, calc(100vw - 32px)); padding: 10px 10px 10px 16px; border-radius: 13px; background: var(--surface); border: 1px solid var(--line-strong); box-shadow: var(--shadow-pop); transform: translateX(-50%); transition: transform 260ms var(--ease-out), opacity 200ms ease; font-size: 13.5px; }
+.p-pending[hidden] { display: flex !important; opacity: 0; transform: translate(-50%, 18px); pointer-events: none; }
+.p-pend-n { font-weight: 620; white-space: nowrap; display: flex; align-items: center; gap: 8px; }
+.p-pend-n::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--run); }
+.p-pend-what { color: var(--ink-3); font: 500 12px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.p-pending .h-undo { font-size: 13px; color: var(--ink-3); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.p-pending .h-undo:hover { color: var(--ink); }
+@media (max-width: 760px) {
+	.p-pending { left: 16px; right: 16px; transform: none; flex-wrap: wrap; }
+	.p-pending[hidden] { transform: translateY(18px); }
+	.p-pend-what { flex-basis: 100%; order: 3; }
+}

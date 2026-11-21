@@ -2422,4 +2422,8 @@ The calls made, and why:
   - **Visitors**, as on Home, for this app; **Deploys** as a timeline: roll back to a good one in place, after a sentence saying what it does and does not touch; a failed one says why.
   - **A quiet column** of what it is made of, each changeable where it stands: address (or your own domain), code and "Deploy on every push", server, environments, backups ("Back up now"), variables.
   - Real: Telema's parts, port and variables, from its repository. Made up: apps-01, numbers, commits, times.
-  - Pictures: `shots/v5-app.png`, `shots/v5-app-fixed.png` (the fix applied, the worker opened), `shots/v5-app-rollback.png`. Verdict: waiting.
+  - **Added after the second study, at the owner's yes (2026-11-21):**
+    - **Copies on each row** (HivePaaS, Zeabur): one square per copy, green running, amber restarting, blue starting, and "2 of 2 running". Web opens to a copies control (fewer, more) that changes it in place, no deploy.
+    - **Lines that tell the truth** (ServerOS): the worker's lines are red and moving while it keeps failing, with a sentence saying what that means ("jobs wait in Redis until it is back"); Web's lines move while a copy starts or a deploy switches visitors over.
+    - **Changes that need a deploy, kept together** (ZaneOps, Zeabur): turning email on fills in ZeptoMail's server and asks only for the rest; each value becomes a pending change, shown in one bar at the bottom ("2 changes need a deploy", the names, Discard, Deploy now) instead of a Save on every form. Deploy now deploys them as one, and the variables line says email is on.
+  - Pictures: `shots/v5-app.png`, `shots/v5-app-fixed.png` (the fix applied, the worker opened), `shots/v5-app-rollback.png`, `shots/v5-app-lines.png` (the red lines), `shots/v5-app-pending.png` (changes waiting for a deploy). Verdict: waiting.
