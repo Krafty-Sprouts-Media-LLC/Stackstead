@@ -459,6 +459,7 @@ func (r *Rules) DeployFailed(ctx context.Context, ws, svc, deployment uuid.UUID,
 		Todo:    "Open the deployment to read its log, put it right, and deploy again.",
 		Detail:  reason,
 		Link:    "/w/" + ws.String() + "/deployments/" + deployment.String(),
+		Cause:   r.deployCause(ctx, ws, svc, deployment, step, reason),
 	})
 	if err != nil {
 		r.E.logf("alerts: could not raise a failed deploy: %v", err)
