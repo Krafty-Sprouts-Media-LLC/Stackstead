@@ -2445,4 +2445,4 @@ The calls made, and why:
   - **A quiet side column:** address and provider, system, security with a link, builds with their limits and clearing the cache, backups (and that the server itself needs none).
   - The menu offers only what applies: restart the server, update its helper, ask the assistant, remove it (which moves or stops its apps first). No "add CPUs": Stackstead cannot resize a machine at the provider.
   - Its sections other than Overview open their version 3 pages until each is redrawn. Home's "Open apps-01" now opens it.
-  - Pictures: `shots/v5-server.png`, `shots/v5-server-done.png` (updates switched on, a row opened, the disk cleaned), `shots/v5-server-dark.png`, `shots/v5-server-phone.png`. Verdict: waiting.
+  - Pictures: `shots/v5-server.png`, `shots/v5-server-done.png` (updates switched on, a row opened, the disk cleaned), `shots/v5-server-dark.png`, `shots/v5-server-phone.png`. Verdict: accepted ("its fine", 2026-11-21). The owner then paused version 5 here to finish building.
