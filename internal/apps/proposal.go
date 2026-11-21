@@ -1,0 +1,109 @@
+// Package apps adds an app from its repository in one go (design
+// 2026-11-21-add-an-app): it reads the repository through the GitHub App,
+// proposes the app's parts, server, address and variables, and makes it.
+// Nothing from the repository is run while reading it.
+package apps
+
+import (
+	"context"
+	"errors"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+)
+
+// Kinds of part.
+const (
+	KindBuild    = "build"    // built from the repository
+	KindImage    = "image"    // an image as it comes
+	KindDatabase = "database" // a database Stackstead runs
+	KindLeftOut  = "left-out" // in the repository, not made (a proxy Stackstead replaces)
+)
+
+// States of a variable: who fills it.
+const (
+	VarNeed    = "need"    // the person gives a value
+	VarSet     = "set"     // Stackstead fills it
+	VarDefault = "default" // the repository's example value is kept
+	VarEmpty   = "empty"   // left empty: the app runs without it
+	VarOut     = "out"     // not carried over
+)
+
+// Reading limits (plan, Global Constraints).
+const (
+	maxPaths = 2000
+	maxDepth = 4
+	maxFile  = 64 << 10
+)
+
+// ErrNoFile is a path that is not a file in the repository.
+var ErrNoFile = errors.New("no such file")
+
+// Reader reads a repository as the GitHub App's installation.
+// *github.Access satisfies it.
+type Reader interface {
+	Tree(ctx context.Context, installationID int64, repo, ref string) ([]string, bool, error)
+	File(ctx context.Context, installationID int64, repo, ref, path string) ([]byte, error)
+}
+
+// Repo is a repository GitHub shares with Stackstead.
+type Repo struct {
+	InstallationID int64  `json:"installationId"`
+	ID             int64  `json:"repoId"`
+	FullName       string `json:"fullName"`
+	DefaultBranch  string `json:"defaultBranch"`
+}
+
+// Part is one thing the app is made of.
+type Part struct {
+	Name       string           `json:"name"`
+	Kind       string           `json:"kind"`
+	What       string           `json:"what"`
+	Builder    string           `json:"builder,omitempty"` // "" with the Dockerfile, or "railpack"
+	Dockerfile string           `json:"dockerfile,omitempty"`
+	Context    string           `json:"context,omitempty"`
+	Image      string           `json:"image,omitempty"`
+	Tag        string           `json:"tag,omitempty"`
+	Engine     string           `json:"engine,omitempty"`
+	Version    string           `json:"version,omitempty"`
+	Command    []string         `json:"command,omitempty"`
+	Port       int              `json:"port,omitempty"`
+	Health     *services.Health `json:"health,omitempty"`
+	MemoryMB   int              `json:"memoryMb"`
+	Public     bool             `json:"public"`
+	DependsOn  []string         `json:"dependsOn,omitempty"`
+	// Planned is the Compose planner's service, kept for making the app.
+	Planned *compose.PlannedService `json:"-"`
+}
+
+// Var is one variable the app reads, and who fills it.
+type Var struct {
+	Name  string `json:"name"`
+	Part  string `json:"part,omitempty"`
+	State string `json:"state"`
+	Note  string `json:"note"`
+	// Value is the repository's example value, kept for VarDefault; never
+	// a secret's.
+	Value string `json:"-"`
+}
+
+// Proposal is what Stackstead would make from a repository.
+type Proposal struct {
+	Repo  Repo                 `json:"repo"`
+	Name  string               `json:"name"`
+	Found []string             `json:"found"`
+	Parts []Part               `json:"parts"`
+	Vars  []Var                `json:"variables"`
+	Notes []compose.ReportLine `json:"notes,omitempty"`
+}
+
+// NeedMB is the memory the kept parts need together.
+func (p Proposal) NeedMB() int {
+	n := 0
+	for _, x := range p.Parts {
+		if x.Kind != KindLeftOut {
+			n += x.MemoryMB
+		}
+	}
+	return n
+}

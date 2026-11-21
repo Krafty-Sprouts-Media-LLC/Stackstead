@@ -6,6 +6,7 @@
 package github
 
 import (
+	"encoding/base64"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -329,6 +330,57 @@ func (c *Client) Contents(ctx context.Context, tok, repo, ref, path string) (boo
 	}
 	// A folder answers with a list, which does not decode into an entry.
 	return json.Unmarshal(raw, &entry) == nil && entry.Type == "file", nil
+}
+
+// Tree lists the files on a branch (installation token), as paths, and
+// whether GitHub cut the list short.
+func (c *Client) Tree(ctx context.Context, tok, repo, ref string) ([]string, bool, error) {
+	var out struct {
+		Truncated bool `json:"truncated"`
+		Tree      []struct {
+			Path string `json:"path"`
+			Type string `json:"type"`
+		} `json:"tree"`
+	}
+	if err := c.do(ctx, http.MethodGet, repoPath(repo)+"/git/trees/"+url.PathEscape(ref)+"?recursive=1", token(tok), nil, &out); err != nil {
+		return nil, false, err
+	}
+	var paths []string
+	for _, e := range out.Tree {
+		if e.Type == "blob" {
+			paths = append(paths, e.Path)
+		}
+	}
+	return paths, out.Truncated, nil
+}
+
+// File reads one file at ref (installation token), refusing one bigger than
+// max bytes or a path that would leave the repository.
+func (c *Client) File(ctx context.Context, tok, repo, ref, path string, max int) ([]byte, error) {
+	path = strings.Trim(path, "/")
+	for _, seg := range strings.Split(path, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return nil, fmt.Errorf("%s is not a path inside the repository", path)
+		}
+	}
+	var out struct {
+		Type     string `json:"type"`
+		Encoding string `json:"encoding"`
+		Size     int    `json:"size"`
+		Content  string `json:"content"`
+	}
+	if err := c.do(ctx, http.MethodGet, repoPath(repo)+"/contents/"+escapeSegments(path)+"?ref="+url.QueryEscape(ref), token(tok), nil, &out); err != nil {
+		return nil, err
+	}
+	switch {
+	case out.Type != "file":
+		return nil, fmt.Errorf("%s is not a file", path)
+	case out.Size > max:
+		return nil, fmt.Errorf("%s is too big to read (%d bytes)", path, out.Size)
+	case out.Encoding != "base64":
+		return nil, fmt.Errorf("%s came in an unknown encoding", path)
+	}
+	return base64.StdEncoding.DecodeString(strings.ReplaceAll(out.Content, "\n", ""))
 }
 
 // Branch reports whether repo has the branch (installation token).

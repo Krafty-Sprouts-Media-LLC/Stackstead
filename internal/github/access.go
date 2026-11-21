@@ -97,3 +97,42 @@ func (a *Access) Exists(ctx context.Context, installationID int64, repo, ref, pa
 	}
 	return ok, err
 }
+
+// Tree lists the files on ref in repo, as the installation (Add an app).
+func (a *Access) Tree(ctx context.Context, installationID int64, repo, ref string) ([]string, bool, error) {
+	app, tok, err := a.as(ctx, installationID)
+	if err != nil {
+		return nil, false, err
+	}
+	paths, truncated, err := app.Client.Tree(ctx, tok, repo, ref)
+	return paths, truncated, a.refused(app, installationID, err)
+}
+
+// File reads one file of at most 64 KB at ref in repo, as the installation.
+func (a *Access) File(ctx context.Context, installationID int64, repo, ref, path string) ([]byte, error) {
+	app, tok, err := a.as(ctx, installationID)
+	if err != nil {
+		return nil, err
+	}
+	b, err := app.Client.File(ctx, tok, repo, ref, path, 64<<10)
+	return b, a.refused(app, installationID, err)
+}
+
+func (a *Access) as(ctx context.Context, installationID int64) (*App, string, error) {
+	app, err := a.App(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	tok, err := a.Token(ctx, installationID)
+	return app, tok, err
+}
+
+// refused turns GitHub refusing the app into ErrAccessRemoved.
+func (a *Access) refused(app *App, installationID int64, err error) error {
+	var e *Error
+	if errors.As(err, &e) && e.Status == http.StatusUnauthorized {
+		app.forget(installationID)
+		return fmt.Errorf("%w: %v", ErrAccessRemoved, err)
+	}
+	return err
+}
