@@ -7,6 +7,15 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [0.5.0-rc.1] - 2026-11-21
+
+The start of 0.5.0: every alert says why it happened, as far as Stackstead can tell. Update with the **Update** button; helpers update by themselves. Try it on a test server before production.
+
+### Known issues
+- The acceptance run for the cause is not done yet ([#392](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/392)); nor are those of Phases 5 to 7 and updates ([#287](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/287), [#322](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/322), [#346](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/346), [#348](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/348)).
+- The rest of Phase 8 (the metrics and log explorers, baseline rules, routing alerts to channels, restore drills) is not built yet.
+- The update source's settings use other names than Cloudflare's for its keys ([#401](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/401)), and the assistant's known issues from 0.4.0-rc.1 remain.
+
 ### Added (Phase 8, first part: the cause on every alert)
 - **Why it happened:** alerts say why, as far as Stackstead can tell: **Cause** (Docker's out-of-memory kill, its server stopped reporting, a full disk, an expired certificate, what the deploy output names), **Likely cause** (memory at its limit, a database it uses down, a change shortly before, said as timing, not proof), or **No clear cause** with what was seen and Investigate with AI first. Up to three facts with times, and a first button to where you act on it.
 - The cause is one line in email and Telegram messages and a few words in the alerts list.
