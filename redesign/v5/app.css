@@ -1,0 +1,146 @@
+/* Stackstead redesign, version 5: one app's own page (Telema).
+   Shares version 5's parts with home.css. Everything new starts with "p-".
+   Inside an app, version 3's frame folds the menu to its icons and lists
+   the app's sections and its parts beside the page.
+
+   The page answers, in order: is it up and where is it, what is wrong and
+   what fixes it, how are its parts, what are visitors doing, what changed.
+   What it is made of (repository, server, backups) is a quiet column of
+   lines, each changeable where it stands. */
+
+.p-page { max-width: 1180px; }
+
+/* ---------- The answer first ---------- */
+.p-lead { display: flex; align-items: flex-start; gap: 20px; flex-wrap: wrap; }
+.p-lead h1 { margin: 0; font-size: 30px; line-height: 1.15; font-weight: 650; letter-spacing: -0.028em; display: flex; align-items: center; gap: 12px; }
+.p-lead .p-state { font-size: 14px; font-weight: 500; letter-spacing: 0; color: var(--ink-2); display: inline-flex; align-items: center; gap: 7px; }
+.p-lead .p-state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
+.p-lead .p-state.is-ok::before { background: var(--ok); }
+.p-lead .p-sub { margin: 9px 0 0; display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; font-size: 14px; color: var(--ink-2); }
+.p-lead .p-sub a.p-url { font: 500 14px var(--mono); color: var(--accent); display: inline-flex; align-items: center; gap: 5px; }
+.p-lead .p-sub a.p-url:hover { text-decoration: underline; text-underline-offset: 3px; }
+.p-lead .p-sub a.p-url .icon { width: 13px; height: 13px; }
+.p-lead .p-sub code { font-size: 12.5px; padding: 1px 6px; border-radius: 5px; background: var(--sunken); color: var(--ink); }
+.p-acts { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+
+/* ---------- Two columns: the app, and what it is made of ---------- */
+.p-cols { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 56px; margin-top: 28px; align-items: start; }
+.p-main { display: grid; gap: 40px; min-width: 0; }
+
+/* The problem, in the same form as Home's "For you". */
+.p-problem { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 4px 12px; padding: 16px 18px; border-radius: 12px; background: color-mix(in oklch, var(--warn-soft) 70%, transparent); transition: background-color 400ms ease; }
+.p-problem > .icon { width: 19px; height: 19px; margin-top: 2px; color: var(--warn-ink); }
+.p-problem .h-body { display: grid; gap: 4px; min-width: 0; }
+.p-problem .h-body b { font-weight: 620; font-size: 15px; }
+.p-problem .h-act { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.p-problem .h-why { color: var(--ink-2); font-size: 13.5px; }
+.p-problem.is-done { background: color-mix(in oklch, var(--ok-soft) 70%, transparent); }
+.p-problem.is-done > .icon { color: var(--ok-ink); }
+
+/* The parts. */
+.p-parts { margin-top: 6px; }
+.p-parts-head, .p-part > button { display: grid; grid-template-columns: minmax(170px, 1.3fr) minmax(120px, 1fr) 110px minmax(110px, 0.9fr) 22px; gap: 20px; align-items: center; }
+.p-parts-head { padding: 0 0 8px; font-size: 12px; color: var(--ink-3); border-bottom: 1px solid var(--line); }
+.p-part { border-bottom: 1px solid var(--line); }
+.p-part > button { width: 100%; padding: 13px 0; text-align: left; transition: background-color 150ms ease; }
+.p-part > button:hover { background: color-mix(in oklch, var(--sunken) 55%, transparent); }
+.p-name { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 0 12px; align-items: center; }
+.p-name .p-ic { grid-row: span 2; width: 32px; height: 32px; border-radius: 9px; background: var(--sunken); display: grid; place-items: center; color: var(--ink-2); }
+.p-name .p-ic .icon { width: 16px; height: 16px; }
+.p-name b { font-weight: 620; font-size: 14.5px; display: flex; align-items: center; gap: 8px; }
+.p-name span { font-size: 12.5px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.p-part .p-st { font-size: 13px; color: var(--ink-2); display: flex; align-items: center; gap: 7px; }
+.p-part .p-st::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: none; }
+.p-part .p-st.is-warn { color: var(--warn-ink); font-weight: 550; }
+.p-part .p-st.is-warn::before { background: var(--warn); }
+.p-part .p-st.is-run::before { background: var(--run); animation: v5-beat 1s ease-in-out infinite; }
+.p-spark svg { width: 100px; height: 24px; display: block; }
+.p-spark path { fill: none; stroke: var(--data); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.p-mem { display: grid; gap: 5px; font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.p-mem .h-bar-v5 i { transition: transform 600ms var(--ease-out), background-color 300ms ease; }
+.p-mem.is-hot .h-bar-v5 i { background: var(--warn); }
+.p-part .chev { width: 16px; height: 16px; color: var(--ink-3); transition: transform 220ms var(--ease-out); }
+.p-part > button[aria-expanded="true"] .chev { transform: rotate(90deg); }
+.p-part .h-open > div > div { padding: 4px 0 18px 44px; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 32px; }
+.p-part > button[aria-expanded="true"] + .h-open { grid-template-rows: 1fr; }
+.p-tail { margin: 0; padding: 10px 12px; border-radius: 9px; background: var(--log-bg); color: var(--log-ink); font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow: hidden; }
+.p-tail .p-err { color: oklch(0.78 0.13 25); }
+.p-facts { display: grid; gap: 8px; font-size: 13px; color: var(--ink-2); align-content: start; }
+.p-facts code { font-size: 12px; color: var(--ink); overflow-wrap: anywhere; }
+.p-facts .h-acts { margin-top: 4px; }
+.p-uses { font-size: 12.5px; color: var(--ink-3); margin-top: 10px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.p-uses .icon { width: 13px; height: 13px; }
+
+/* What changed: the deploys, newest first. */
+.p-deploys { margin-top: 6px; }
+.p-dep { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 2px 12px; padding: 12px 0; border-top: 1px solid var(--line); align-items: start; }
+.p-dep:first-child { border-top: 0; }
+.p-dep .p-dot { width: 10px; height: 10px; margin: 5px 0 0 5px; border-radius: 50%; background: var(--line-strong); }
+.p-dep.is-live .p-dot { background: var(--ok); box-shadow: 0 0 0 4px var(--ok-soft); }
+.p-dep.is-fail .p-dot { background: var(--err); }
+.p-dep.is-run .p-dot { background: var(--run); animation: v5-beat 1s ease-in-out infinite; }
+.p-dep b { font-weight: 580; font-size: 14px; }
+.p-dep .p-meta { grid-column: 2; font-size: 12.5px; color: var(--ink-3); display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.p-dep .p-meta code { font-size: 12px; color: var(--ink-2); }
+.p-dep .p-tag { font-size: 12px; font-weight: 600; color: var(--ok-ink); }
+.p-dep .p-tag.is-fail { color: var(--err-ink); }
+.p-dep .p-tag.is-run { color: var(--run-ink); }
+.p-dep .p-do { grid-row: 1 / span 2; grid-column: 3; display: flex; gap: 8px; align-items: center; opacity: 0; transition: opacity 150ms ease; }
+.p-dep:hover .p-do, .p-dep:focus-within .p-do, .p-dep .p-do.is-on { opacity: 1; }
+.p-confirm { grid-column: 2 / -1; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; font-size: 13px; color: var(--ink-2); }
+.p-steps { grid-column: 2 / -1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 8px; }
+.p-steps div { height: 4px; border-radius: 2px; background: var(--sunken); overflow: hidden; }
+.p-steps div i { display: block; height: 100%; background: var(--run); transform: scaleX(0); transform-origin: left; }
+.p-steps div.is-done i { transform: none; background: var(--ok); }
+.p-steps div.is-now i { animation: v5-fill var(--t, 2s) linear forwards; }
+
+/* ---------- The quiet column: what it is made of ---------- */
+.p-side { display: grid; gap: 0; position: sticky; top: 72px; }
+.p-row { padding: 14px 0; border-top: 1px solid var(--line); display: grid; gap: 6px; font-size: 13.5px; }
+.p-row:first-child { border-top: 0; padding-top: 0; }
+.p-row > span:first-child { font-size: 12px; color: var(--ink-3); }
+.p-row b { font-weight: 580; overflow-wrap: anywhere; }
+.p-row .p-small { font-size: 12.5px; color: var(--ink-3); }
+.p-row .h-flip { font-size: 13px; }
+.p-row .p-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.p-row .p-line .icon { width: 14px; height: 14px; color: var(--ink-3); }
+.p-row button.p-act { justify-self: start; font-size: 13px; color: var(--accent); }
+.p-row button.p-act:hover { text-decoration: underline; text-underline-offset: 3px; }
+.p-row button.p-act:disabled { color: var(--ink-3); text-decoration: none; cursor: default; }
+
+/* A menu of the rarer things, opened from "More". */
+.p-more { position: relative; }
+.p-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 10; min-width: 220px; padding: 6px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-pop); border: 1px solid var(--line); transform-origin: top right; transition: opacity 150ms ease, transform 180ms var(--ease-out); }
+.p-menu[hidden] { display: block !important; opacity: 0; transform: scale(0.96); pointer-events: none; }
+.p-menu button, .p-menu a { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border-radius: 8px; font-size: 13.5px; text-align: left; color: var(--ink); }
+.p-menu button:hover, .p-menu a:hover { background: var(--sunken); }
+.p-menu .icon { width: 15px; height: 15px; color: var(--ink-3); }
+.p-menu hr { border: 0; border-top: 1px solid var(--line); margin: 5px 4px; }
+.p-menu .is-danger { color: var(--err-ink); }
+.p-menu .is-danger .icon { color: var(--err-ink); }
+
+/* A message that slides up from the bottom and leaves by itself. */
+.p-toast { position: fixed; left: 50%; bottom: 24px; z-index: 40; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 11px; background: var(--ink); color: var(--bg); font-size: 13.5px; box-shadow: var(--shadow-pop); transform: translate(-50%, 0); transition: transform 280ms var(--ease-out), opacity 200ms ease; }
+.p-toast[hidden] { display: flex !important; opacity: 0; transform: translate(-50%, 16px); pointer-events: none; }
+.p-toast .icon { width: 16px; height: 16px; color: var(--ok); }
+
+@media (max-width: 1100px) {
+	.p-cols { grid-template-columns: minmax(0, 1fr); gap: 36px; }
+	.p-side { position: static; }
+	.p-part .h-open > div > div { grid-template-columns: minmax(0, 1fr); padding-left: 0; }
+}
+@media (max-width: 760px) {
+	.p-lead h1 { font-size: 24px; flex-wrap: wrap; }
+	.p-acts { margin-left: 0; }
+	.p-parts-head { display: none; }
+	.p-part > button { grid-template-columns: minmax(0, 1fr) 22px; gap: 8px 12px; }
+	.p-part > button > .p-spark, .p-part > button > .p-mem { grid-column: 1; }
+	.p-part > button > .p-st { grid-column: 1; }
+	.p-part .chev { grid-row: 1; grid-column: 2; }
+	.p-dep .p-do { grid-row: auto; grid-column: 2; opacity: 1; margin-top: 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.p-menu, .p-toast { transition-duration: 0.01ms; }
+}
+.p-problem .h-undo, .p-dep .h-undo { font-size: 13px; color: var(--ink-3); text-decoration: underline; text-underline-offset: 3px; }
+.p-problem .h-undo:hover, .p-dep .h-undo:hover { color: var(--ink); }
