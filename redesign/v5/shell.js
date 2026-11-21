@@ -114,6 +114,8 @@
 				],
 			},
 		},
+		// Only Overview is drawn in version 5 so far; each other section opens
+		// its version 3 page until it is redrawn.
 		project: {
 			back: 'Projects',
 			backHref: '#',
@@ -125,18 +127,18 @@
 				{
 					items: [
 						['overview', 'Overview', '', '', 'app.html'],
-						['deployments', 'Deployments', '24'],
-						['logs', 'Logs'],
-						['metrics', 'Metrics'],
+						['deployments', 'Deployments', '24', '', '../v3/service-deployments.html'],
+						['logs', 'Logs', '', '', '../v3/service-logs.html'],
+						['metrics', 'Metrics', '', '', '../v3/service-metrics.html'],
 					],
 				},
 				{
 					label: 'Setup',
 					items: [
-						['variables', 'Variables', '17'],
-						['domains', 'Domains', '1'],
-						['backups', 'Backups'],
-						['settings', 'Settings'],
+						['variables', 'Variables', '17', '', '../v3/project-variables.html'],
+						['domains', 'Domains', '1', '', '../v3/service-domains.html'],
+						['backups', 'Backups', '', '', '../v3/project-backups.html'],
+						['settings', 'Settings', '', '', '../v3/project-settings.html'],
 					],
 				},
 			],
