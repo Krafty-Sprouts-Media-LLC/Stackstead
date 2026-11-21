@@ -45,12 +45,12 @@ func (w *rworld) memory(t *testing.T, at time.Time, used, limit int64) {
 func TestCauseNamesOneCopysLimit(t *testing.T) {
 	w := newRWorld(t)
 	w.memory(t, w.now.Add(-2*time.Minute), 2*gb-20<<20, 2*gb)
-	w.pool.Exec(context.Background(), `update services set live_settings = live_settings || '{"memoryBytes": 1073741824}' where id = $1`, w.svc)
+	_, _ = w.pool.Exec(context.Background(), `update services set live_settings = live_settings || '{"memoryBytes": 1073741824}' where id = $1`, w.svc)
 	w.died(t, 137, false)
 	if c := w.cause(t, alerts.KindCrashing, w.now); c.Strength != alerts.Likely || !strings.Contains(c.Text, "of its 1 GB limit") {
 		t.Fatalf("cause %+v", c)
 	}
-	w.pool.Exec(context.Background(), `update services set live_settings = live_settings - 'memoryBytes' where id = $1`, w.svc)
+	_, _ = w.pool.Exec(context.Background(), `update services set live_settings = live_settings - 'memoryBytes' where id = $1`, w.svc)
 	if c := w.cause(t, alerts.KindCrashing, w.now); c.Short == "memory at its limit" {
 		t.Fatalf("no limit set, yet %+v", c)
 	}
