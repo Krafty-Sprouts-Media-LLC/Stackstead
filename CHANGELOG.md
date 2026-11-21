@@ -7,6 +7,14 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [0.6.0-rc.1] - 2026-11-21
+
+The start of 0.6.0: add an app from its GitHub repository in one go. Update with the **Update** button; helpers update by themselves. Try it on a test server before production.
+
+### Known issues
+- Add an app has not yet been tried by the owner on a real server ([#435](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/435)); its smaller review findings are listed in [#436](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/436).
+- Bringing an app's data over from Dokploy is not part of Add an app yet; the Dokploy importer still does that.
+
 ### Added
 - **Add an app:** choose **New**, **App**, and pick a GitHub repository. Stackstead reads its Compose file, Dockerfiles and `.env.example`, and proposes the app's parts (built from the repository, PostgreSQL and Redis run by Stackstead, a proxy in front left out), the server it fits on, its address and its variables, sorted into what needs you and what Stackstead fills. One **Deploy** makes it and deploys it. Guide: [Add an app](docs/site/src/content/docs/add-an-app.md).
 - Home's getting-started guide stays after the first server joins, and leads to adding the first app.
