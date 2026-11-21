@@ -9,7 +9,7 @@ description: Turn a Docker Compose file into Stackstead services, see what carri
 
 - You are a **developer, admin or owner**. Turning a database image into a managed database is an **owner's or admin's** choice.
 - The environment you import into exists (see [Run an app](/run-an-app/)). A first import goes into an environment with no services of the same names.
-- Every service uses a ready image. Stackstead does not build images from source yet.
+- Every service uses a ready image. For a Compose file in a GitHub repository whose services build from source, use [Add an app](/add-an-app/): it builds them from the repository.
 - Small files the Compose file mounts, such as `nginx.conf`, are at hand, up to 256 KB each.
 
 ## Steps
@@ -40,7 +40,7 @@ If everything maps as it is, the report says *Everything in the file maps to Sta
 
 | Level | Line |
 |---|---|
-| Not supported | `web: builds its image from source. Build it in CI and use the image, or wait for Git builds (Phase 3).` |
+| Not supported | `web: builds its image from source. Add it with Add an app, or set its repository in Source & build.` |
 | Not supported | `web: mounts config/nginx.conf from the server's disk at /etc/nginx/nginx.conf. Paste the file with the import, or use a named volume.` |
 | Not supported | `web: Compose secrets and configs are not carried over; set them as variables (mounted as files if needed).` |
 | Warning | `mailer: port 2525 is published on the server and open to the internet.` |

@@ -9,7 +9,7 @@ description: Put an app from an image on one of your servers, set its variables 
 
 - You need at least one [server](/add-a-server/) that shows **Online**. Its install command also installs Docker, which runs your apps.
 - The server's ports **80 and 443** are open to the internet, for the app's address and its HTTPS certificate.
-- Your app is a ready image in a registry, for example `ghcr.io/your-org/booking-api:v2.3.1`. Building from Git is not part of Stackstead yet; build the image in CI and push it.
+- Your app is a ready image in a registry, for example `ghcr.io/your-org/booking-api:v2.3.1`. For an app in a GitHub repository, [Add an app](/add-an-app/) does everything on this page for you, and [Build from Git](/build-from-git/) builds it on your server.
 - Who can do what (see [People and roles](/people-and-roles/)):
   - **Owners and admins** make projects and environments, and copy environments.
   - **Developers** and above add services, change settings and variables, deploy, roll back and promote.

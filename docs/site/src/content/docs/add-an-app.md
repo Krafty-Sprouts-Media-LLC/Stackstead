@@ -1,0 +1,48 @@
+---
+title: Add an app
+description: Pick a GitHub repository; Stackstead reads it, proposes the app's parts, server, address and variables, and deploys it in one go.
+---
+
+**What you will do:** pick your app's repository. Stackstead reads it (its Compose file, Dockerfiles and `.env.example`), proposes everything the app needs with every field already filled, and deploys it when you choose **Deploy**. You change only what you want different.
+
+## Before you start
+
+- A [server](/add-a-server/) shows **Online**.
+- GitHub is connected and shares the repository (see [Build from Git](/build-from-git/), *Connect GitHub*).
+- You are an **owner or admin**: adding an app makes a project and the databases Stackstead runs.
+
+## Steps
+
+1. Choose **New**, **App** (or **Add an app** on Projects, or on Home's guide).
+2. Under **Where its code is**, type part of the repository's name and choose it.
+3. Read **What Stackstead found**: the Compose file and its services, the Dockerfile and its folder, the port it answers on, and the variables in `.env.example`.
+4. Under **What it is**, check the parts:
+   - Parts **built from the repository** use the Dockerfile the Compose file names, or the one Stackstead found. Change the port or memory if you need to.
+   - **PostgreSQL** and **Redis** images become databases **run by Stackstead**: backed up every night, with upgrades offered when they are safe.
+   - A proxy in front of your app (nginx, Traefik, Caddy) is **left out**: Stackstead's own proxy does that job, with HTTPS. Switch **Keep it** if yours does more.
+5. Under **Where it runs**, the server it fits on best is chosen. A server it does not fit on says why.
+6. Under **Its address**, keep its Stackstead address, or give your own domain and add the A record it shows.
+7. Under **What it needs**, paste the values only you have (an API key, say). Stackstead fills the rest: database addresses, secrets it makes, the app's own address.
+8. Choose **Deploy**.
+
+## What you should see
+
+The deploy's steps and the build's last lines as they happen, then **<app> is running** and **Open <app>**. Pushes to the repository's default branch deploy from then on (see [Build from Git](/build-from-git/)).
+
+Who fills each variable:
+
+| Shown as | Meaning |
+|---|---|
+| **Needs you** | A value only you have. Deploy waits until it is filled. |
+| **Set by Stackstead** | `DATABASE_URL` and `REDIS_URL` from the databases above, `PORT` from the Dockerfile, a secret it makes (48 random characters, sealed), the app's own address (`BETTER_AUTH_URL` and the like). |
+| **Keeps its default** | The value `.env.example` gives, when it is not a secret. |
+| **Left empty** | Part of a group the app runs without, such as mail settings left blank beside a filled port. |
+| **Left out** | Used only by the Compose file itself (limits, network names) or by a part that is left out. |
+
+## If it doesn't work
+
+- **"Connect GitHub first"**: no repository is shared yet. Connect GitHub in the new tab, share the repository, and come back.
+- **"Stackstead can no longer read <repository>"**: GitHub stopped sharing it. Share it with the Stack-Stead app on GitHub again.
+- **"Does not fit"** on every server: make parts smaller under **What it is**, or add a bigger server.
+- **"There is already an app called <name>"**: change **Its name** at the bottom, or open the app you have.
+- **The build fails**: open **The whole deploy, step by step**. The build step's log says why; see [Build from Git](/build-from-git/) for builds without a Dockerfile.

@@ -7,6 +7,15 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Added
+- **Add an app:** choose **New**, **App**, and pick a GitHub repository. Stackstead reads its Compose file, Dockerfiles and `.env.example`, and proposes the app's parts (built from the repository, PostgreSQL and Redis run by Stackstead, a proxy in front left out), the server it fits on, its address and its variables, sorted into what needs you and what Stackstead fills. One **Deploy** makes it and deploys it. Guide: [Add an app](docs/site/src/content/docs/add-an-app.md).
+- Home's getting-started guide stays after the first server joins, and leads to adding the first app.
+
+### Fixed
+- Saving a service's Git source while **Build from Git** is chosen now switches to it, instead of saving it unused ([#422](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/422)).
+- The repository list in Source & build can be searched by name ([#421](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/421)).
+- The guides and the Compose import no longer say Stackstead cannot build from Git ([#416](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/416)).
+
 ## [0.5.0-rc.1] - 2026-11-21
 
 The start of 0.5.0: every alert says why it happened, as far as Stackstead can tell. Update with the **Update** button; helpers update by themselves. Try it on a test server before production.

@@ -81,7 +81,7 @@ func TestPlan_BuildIsUnsupportedWithMessage(t *testing.T) {
 	conf, _ := os.ReadFile(filepath.Join(dir, "nginx.conf"))
 	p := plan(t, file, map[string][]byte{"nginx.conf": conf})
 	r := report(p)
-	if !strings.Contains(r, "unsupported: api: builds its image from source. Build it in CI and use the image, or wait for Git builds (Phase 3).") {
+	if !strings.Contains(r, "unsupported: api: builds its image from source. Add it with Add an app, or set its repository in Source & build.") {
 		t.Fatalf("report = %s", r)
 	}
 	if svc(p, "api") != nil {

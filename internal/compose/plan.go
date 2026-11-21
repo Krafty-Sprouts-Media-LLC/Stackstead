@@ -250,7 +250,7 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 			sc.Image = img
 			p.note(Warn, "%s: builds from source on the old server; it runs the image last built there (%s), copied across. Connect its repository to build it here.", n, img)
 		} else if sc.Build != nil {
-			p.note(Unsupported, "%s: builds its image from source. Build it in CI and use the image, or wait for Git builds (Phase 3).", n)
+			p.note(Unsupported, "%s: builds its image from source. Add it with Add an app, or set its repository in Source & build.", n)
 			continue
 		}
 		if sc.Image == "" {
