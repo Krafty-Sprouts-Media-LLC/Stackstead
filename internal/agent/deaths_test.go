@@ -159,3 +159,49 @@ func TestRestartWithoutEventStillCounts(t *testing.T) {
 		t.Fatalf("deaths = %+v, want one, not flagged", d)
 	}
 }
+
+// A copy the helper or a run stopped on purpose is not a death: Docker's
+// events only add how a copy ended to a death found the usual way
+// (final review C1).
+func TestEventAloneIsNotADeath(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	web := svc("aaaaaaaa-0000", "web:v1", 1)
+	if err := r.Apply(context.Background(), desired(1, web)); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Heal(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r.Exited(docker.Exit{Container: "ss-run-nightly-1", ServiceID: web.ID, At: time.Now(), ExitCode: 0})
+	r.Exited(docker.Exit{Container: "ss-old-copy", ServiceID: web.ID, At: time.Now(), ExitCode: 143})
+	if err := r.Heal(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if d := r.TakeDeaths(); len(d) != 0 {
+		t.Fatalf("deaths = %+v, want none from deliberate stops", d)
+	}
+}
+
+// A current copy found stopped, with its die event, is one death that keeps
+// the event's exit code and flag (final review I6).
+func TestReplacedCopyCountedOnceWithEvent(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	web := svc("aaaaaaaa-0000", "web:v1", 1)
+	if err := r.Apply(context.Background(), desired(1, web)); err != nil {
+		t.Fatal(err)
+	}
+	name := proto.ContainerName(web, 1)
+	r.Exited(docker.Exit{Container: name, ServiceID: web.ID, At: time.Now(), ExitCode: 137, OOMKilled: true})
+	f.mu.Lock()
+	f.containers[name].State = "exited"
+	f.containers[name].ExitCode = 0
+	f.mu.Unlock()
+	if err := r.Heal(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if d := r.TakeDeaths(); len(d) != 1 || d[0].ExitCode != 137 || !d[0].OOMKilled {
+		t.Fatalf("deaths = %+v, want one with 137 and the flag", d)
+	}
+}

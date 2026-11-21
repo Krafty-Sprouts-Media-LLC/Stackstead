@@ -33,3 +33,16 @@ func TestExitTrackerPairsOOMWithDie(t *testing.T) {
 		t.Fatalf("second exit = %+v", e)
 	}
 }
+
+// An oom event long before a die is not that die's cause (final review I5):
+// a child killed on Monday does not explain an exit on Thursday.
+func TestExitTrackerOOMOnlyJustBefore(t *testing.T) {
+	var tr docker.ExitTracker
+	oom := ev(events.ActionOOM, "c1", map[string]string{})
+	die := ev(events.ActionDie, "c1", map[string]string{"exitCode": "1"})
+	die.TimeNano = oom.TimeNano + int64(time.Hour)
+	tr.Event(oom)
+	if e, _ := tr.Event(die); e.OOMKilled {
+		t.Fatalf("exit = %+v, flagged by an oom an hour before", e)
+	}
+}

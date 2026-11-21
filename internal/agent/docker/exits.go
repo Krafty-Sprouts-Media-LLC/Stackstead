@@ -24,7 +24,10 @@ type Exit struct {
 }
 
 // ExitTracker turns Docker's events into exits. Its zero value is ready.
-type ExitTracker struct{ oom map[string]bool }
+type ExitTracker struct{ oom map[string]time.Time }
+
+// oomPairs is how close an oom event must come before a die to mark it.
+const oomPairs = 10 * time.Second
 
 // Event reads one event; it returns an exit for a die event.
 func (t *ExitTracker) Event(m events.Message) (Exit, bool) {
@@ -34,18 +37,20 @@ func (t *ExitTracker) Event(m events.Message) (Exit, bool) {
 	switch m.Action {
 	case events.ActionOOM:
 		if t.oom == nil {
-			t.oom = map[string]bool{}
+			t.oom = map[string]time.Time{}
 		}
-		t.oom[m.Actor.ID] = true
+		t.oom[m.Actor.ID] = eventTime(m)
 		return Exit{}, false
 	case events.ActionDie:
 		code, _ := strconv.Atoi(m.Actor.Attributes["exitCode"])
 		e := Exit{Container: m.Actor.Attributes["name"], ServiceID: m.Actor.Attributes[LabelService],
-			At: time.Unix(0, m.TimeNano), ExitCode: code, OOMKilled: t.oom[m.Actor.ID]}
-		delete(t.oom, m.Actor.ID)
-		if m.TimeNano == 0 {
-			e.At = time.Unix(m.Time, 0)
+			At: eventTime(m), ExitCode: code}
+		// The kernel kills one process for memory; only an oom just before
+		// this die explains it (a child killed days ago does not).
+		if at, ok := t.oom[m.Actor.ID]; ok && e.At.Sub(at) <= oomPairs && e.At.Sub(at) >= -oomPairs {
+			e.OOMKilled = true
 		}
+		delete(t.oom, m.Actor.ID)
 		return e, true
 	}
 	return Exit{}, false
@@ -81,4 +86,12 @@ func (d *Driver) FollowExits(ctx context.Context, onExit func(Exit), logf func(s
 		case <-time.After(5 * time.Second):
 		}
 	}
+}
+
+// eventTime is when Docker says an event happened.
+func eventTime(m events.Message) time.Time {
+	if m.TimeNano != 0 {
+		return time.Unix(0, m.TimeNano)
+	}
+	return time.Unix(m.Time, 0)
 }

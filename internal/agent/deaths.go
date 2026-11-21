@@ -25,11 +25,29 @@ type ioMark struct {
 	rx, tx, read, write uint64
 }
 
-// died records that a copy of service stopped on its own.
+// exitInfo is how a copy last ended, as Docker's events told it.
+type exitInfo struct {
+	code int
+	oom  bool
+	at   time.Time
+}
+
+// exitFresh is how long an event's exit stays the explanation of a death
+// found afterwards (a restart count rising, a copy found stopped).
+const exitFresh = 2 * time.Minute
+
+// died records that a copy of service stopped on its own, with the exit
+// code and out-of-memory flag from Docker's events when they came just
+// before; otherwise the code Docker still shows.
 func (r *Reconciler) died(c proto.ContainerState, at time.Time) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.deaths = append(r.deaths, proto.Death{ServiceID: c.ServiceID, Container: c.Name, At: at, ExitCode: c.ExitCode})
+	d := proto.Death{ServiceID: c.ServiceID, Container: c.Name, At: at, ExitCode: c.ExitCode}
+	if e, ok := r.exits[c.Name]; ok && at.Sub(e.at) < exitFresh && e.at.Sub(at) < exitFresh {
+		d.ExitCode, d.OOMKilled, d.At = e.code, e.oom, e.at
+		delete(r.exits, c.Name)
+	}
+	r.deaths = append(r.deaths, d)
 	if len(r.deaths) > maxDeaths {
 		r.deaths = r.deaths[len(r.deaths)-maxDeaths:]
 	}
@@ -46,10 +64,6 @@ func (r *Reconciler) noteRestarts(cs []proto.ContainerState, at time.Time) {
 		prev, ok := r.restarts[c.Name]
 		r.restarts[c.Name] = c.Restarts
 		for i := prev; ok && i < c.Restarts; i++ {
-			if r.evented[c.Name] > 0 { // already recorded from Docker's events
-				r.evented[c.Name]--
-				continue
-			}
 			deaths = append(deaths, c)
 		}
 	}
@@ -58,46 +72,31 @@ func (r *Reconciler) noteRestarts(cs []proto.ContainerState, at time.Time) {
 			delete(r.restarts, name)
 		}
 	}
-	for name := range r.evented {
-		if !seen[name] {
-			delete(r.evented, name)
-		}
-	}
 	r.mu.Unlock()
 	for _, c := range deaths {
 		r.died(c, at)
 	}
 }
 
-// Exited records a copy that stopped, as Docker's events told it: with the
-// exit code Docker saw and its out-of-memory flag. The restart Docker makes
-// after it (or the helper's replacing it) is then not counted again.
+// Exited keeps how a copy ended, as Docker's events told it: the exit code
+// Docker saw and its out-of-memory flag. It records no death by itself: a
+// copy the helper or a run stopped on purpose also ends. A death found the
+// usual way just after (a restart, a copy found stopped) takes it.
 func (r *Reconciler) Exited(e docker.Exit) {
 	if e.ServiceID == "" {
 		return
 	}
 	r.mu.Lock()
-	if r.evented == nil {
-		r.evented = map[string]int{}
-	}
-	r.evented[e.Container]++
-	r.deaths = append(r.deaths, proto.Death{ServiceID: e.ServiceID, Container: e.Container, At: e.At, ExitCode: e.ExitCode, OOMKilled: e.OOMKilled})
-	if len(r.deaths) > maxDeaths {
-		r.deaths = r.deaths[len(r.deaths)-maxDeaths:]
-	}
-	r.mu.Unlock()
-}
-
-// takeEvented reports whether a death of the container was already read
-// from Docker's events, and uses it up.
-func (r *Reconciler) takeEvented(name string) bool {
-	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.evented[name] > 0 {
-		r.evented[name]--
-		return true
+	if r.exits == nil {
+		r.exits = map[string]exitInfo{}
 	}
-	return false
+	for name, x := range r.exits { // forget what no death took
+		if e.At.Sub(x.at) > exitFresh {
+			delete(r.exits, name)
+		}
+	}
+	r.exits[e.Container] = exitInfo{code: e.ExitCode, oom: e.OOMKilled, at: e.At}
 }
 
 // TakeDeaths returns the deaths recorded since the last call.
