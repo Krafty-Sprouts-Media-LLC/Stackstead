@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/apps"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/apps"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/assistant"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"

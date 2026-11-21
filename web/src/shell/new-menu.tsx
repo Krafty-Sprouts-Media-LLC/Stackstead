@@ -29,7 +29,7 @@ import { useWorkspace } from '@/workspace'
 import { thingAt } from './things'
 
 /** Something the New menu can make. */
-export type NewKind = 'service' | 'database' | 'compose' | 'project' | 'server' | 'person' | 'dokploy'
+export type NewKind = 'app' | 'service' | 'database' | 'compose' | 'project' | 'server' | 'person' | 'dokploy'
 
 /** One item of the menu: what it makes, a line on it, and why it is greyed (if it is). */
 export interface NewItem {
@@ -53,6 +53,13 @@ export function newItems(ctx: {
 	const dev = rank >= RANK.developer ? undefined : 'Developers and above make services.'
 	const admin = (what: string) => (rank >= RANK.admin ? undefined : `Owners and admins ${what}.`)
 	const where = ctx.inProject ? `In ${ctx.inProject.name}.` : 'Asks which project.'
+	const app: NewItem = {
+		id: 'app',
+		label: 'App',
+		icon: 'git-branch',
+		line: 'From its GitHub repository. Stackstead reads it and fills in the rest.',
+		disabled: admin('add apps') ?? noServer,
+	}
 	const run: NewItem[] = [
 		{
 			id: 'service',
@@ -88,8 +95,9 @@ export function newItems(ctx: {
 					},
 				]
 			: []
+	// Inside a project what fits it comes first; elsewhere, a whole app.
 	return [
-		...run,
+		...(ctx.inProject ? [...run, app] : [app, ...run]),
 		...owner,
 		{
 			id: 'project',
@@ -134,6 +142,7 @@ export function NewMenu({ folded }: { folded: boolean }) {
 		inProject: project && env ? { name: project.name, envId: env.id } : undefined,
 	})
 	const choose = (kind: NewKind) => {
+		if (kind === 'app') return navigate({ href: `/w/${id}/new/app` })
 		if (kind === 'server') return navigate({ href: `/w/${id}/servers?add=1` })
 		if (kind === 'person') return navigate({ href: `/w/${id}/settings/members` })
 		if (kind === 'dokploy') return navigate({ href: `/w/${id}/imports` })

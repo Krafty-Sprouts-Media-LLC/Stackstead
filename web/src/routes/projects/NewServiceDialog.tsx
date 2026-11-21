@@ -66,7 +66,7 @@ export function NewServiceDialog({
 	)
 }
 
-type Choice = [key: 'image' | 'compose' | 'database', title: string, desc: string, icon: string]
+type Choice = [key: 'github' | 'image' | 'compose' | 'database', title: string, desc: string, icon: string]
 
 function NewService({
 	envId,
@@ -80,10 +80,21 @@ function NewService({
 	openDatabase: () => void
 }) {
 	const w = useCurrentWorkspace()
+	const navigate = useNavigate()
 	const projects = useQuery(projectsQuery(w.id))
 	const env = projects.data?.flatMap((p) => p.environments).find((e) => e.id === envId)
 	const [step, setStep] = useState<'choose' | 'image'>('choose')
 	const choices: Choice[] = [
+		...(atLeast(w.role, 'admin')
+			? [
+					[
+						'github',
+						'From GitHub',
+						'Stackstead reads the repository and proposes its parts, server and variables. It becomes an app of its own.',
+						'git-branch',
+					] as Choice,
+				]
+			: []),
 		[
 			'image',
 			'From an image',
@@ -124,7 +135,13 @@ function NewService({
 						key={k}
 						type="button"
 						onClick={() =>
-							k === 'image' ? setStep('image') : k === 'compose' ? openCompose() : openDatabase()
+							k === 'github'
+								? navigate({ href: `/w/${w.id}/new/app` })
+								: k === 'image'
+									? setStep('image')
+									: k === 'compose'
+										? openCompose()
+										: openDatabase()
 						}
 						className="flex items-start gap-3 rounded-lg border p-3 text-left hover:border-foreground/40 hover:bg-muted/40"
 					>

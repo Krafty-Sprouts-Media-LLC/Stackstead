@@ -1,0 +1,168 @@
+// Tests for Add an app (docs/superpowers/plans/2026-11-21-add-an-app.md,
+// Task 5): the searchable repository list, what Stackstead found, the parts,
+// where it fits, what it needs, and the deploy.
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it } from 'vitest'
+import type { Repository } from '@/api/apps'
+import { matchRepos } from '@/components/RepoPicker'
+import { ME, mockApi, type Reply, renderAt } from '@/test/app'
+import type { Proposal, ServerFit } from './queries'
+
+afterEach(() => localStorage.clear())
+
+const repos: Repository[] = [
+	{ installationId: 1, repoId: 2, fullName: 'iamkingsleyf/Happy', defaultBranch: 'main', private: false },
+	{ installationId: 1, repoId: 3, fullName: 'iamkingsleyf/biobele', defaultBranch: 'main', private: true },
+	{
+		installationId: 1,
+		repoId: 4,
+		fullName: 'Krafty-Sprouts-Media-LLC/Telema',
+		defaultBranch: 'main',
+		private: true,
+	},
+]
+
+const happy: Proposal = {
+	repo: { installationId: 1, repoId: 2, fullName: 'iamkingsleyf/Happy', defaultBranch: 'main' },
+	name: 'Happy',
+	found: [
+		'Read the repository',
+		'Found the Dockerfile in `app/`, not at the top',
+		'Its Dockerfile has it answering on port 3000',
+	],
+	parts: [
+		{
+			name: 'app',
+			kind: 'build',
+			what: 'Built from `app/Dockerfile`, answers on port 3000',
+			dockerfile: 'app/Dockerfile',
+			context: 'app',
+			port: 3000,
+			memoryMb: 512,
+			public: true,
+		},
+		{
+			name: 'nginx',
+			kind: 'left-out',
+			what: "Left out: Stackstead's own proxy does this job, with HTTPS.",
+			memoryMb: 64,
+			public: false,
+		},
+	],
+	variables: [
+		{ name: 'FAL_KEY', state: 'need', note: '' },
+		{ name: 'PORT', state: 'set', note: '3000, from the Dockerfile' },
+		{ name: 'STACK_SLUG', state: 'out', note: 'Only the Compose file used it' },
+	],
+}
+
+const test01: ServerFit = {
+	id: 's1',
+	name: 'test-01',
+	spec: '1 vCPU, 1 GB',
+	freeMb: 824,
+	needMb: 512,
+	fits: true,
+	why: 'Fits.',
+}
+
+function api(
+	extra: Record<string, Reply | ((b: unknown) => Reply)> = {},
+	opts: { servers?: unknown[]; repos?: Repository[] } = {},
+) {
+	return mockApi({
+		'GET /api/v1/setup/status': { body: { needed: false } },
+		'GET /api/v1/me': { body: ME },
+		'GET /api/v1/workspaces/w1/projects': { body: { projects: [] } },
+		'GET /api/v1/workspaces/w1/servers': {
+			body: { servers: opts.servers ?? [{ id: 's1', name: 'test-01', status: 'online' }] },
+		},
+		'GET /api/v1/workspaces/w1/github/repositories': { body: { repositories: opts.repos ?? repos } },
+		'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+			body: { proposal: happy, servers: [test01] },
+		},
+		...extra,
+	})
+}
+
+describe('matchRepos', () => {
+	it('matches the name without the owner, starting matches first', () => {
+		expect(matchRepos(repos, 'hap').map((r) => r.fullName)).toEqual(['iamkingsleyf/Happy'])
+		expect(matchRepos(repos, 'ele').map((r) => r.fullName)).toEqual([
+			'iamkingsleyf/biobele',
+			'Krafty-Sprouts-Media-LLC/Telema',
+		])
+		expect(matchRepos(repos, 'krafty').map((r) => r.fullName)).toEqual(['Krafty-Sprouts-Media-LLC/Telema'])
+	})
+})
+
+describe('Add an app', () => {
+	it('reads Happy and deploys it once FAL_KEY has a value', async () => {
+		const calls = api({
+			'POST /api/v1/workspaces/w1/apps': {
+				body: { projectId: 'p1', environmentId: 'e1', groupId: 'g1', serviceIds: ['v1'] },
+			},
+			'POST /api/v1/workspaces/w1/groups/g1/deploy': { body: { deploymentId: 'd1' } },
+			'GET /api/v1/workspaces/w1/deployments/d1': {
+				body: {
+					id: 'd1',
+					status: 'succeeded',
+					log: 'Started app-1\nGET :3000/ answered 200',
+					groupId: 'g1',
+					serviceId: null,
+					serviceIds: ['v1'],
+				},
+			},
+		})
+		renderAt('/w/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		expect(await screen.findByText(/not at the top/)).toBeInTheDocument()
+		expect(screen.getByText('Left out')).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: /test-01/ })).toHaveAttribute('aria-pressed', 'true')
+		const deploy = screen.getByRole('button', { name: 'FAL_KEY still needs a value' })
+		expect(deploy).toBeDisabled()
+		await userEvent.type(screen.getByLabelText(/FAL_KEY/), 'fal-123')
+		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		expect(await screen.findByText('Happy is running')).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: 'Open Happy' })).toHaveAttribute('href', '/w/w1/projects/p1')
+		const made = calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')
+		expect(made?.body).toMatchObject({ serverId: 's1', values: { FAL_KEY: 'fal-123' }, name: 'Happy' })
+	})
+
+	it('says when no server has room', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: { ...happy, parts: [{ ...happy.parts[0], memoryMb: 2048 }] },
+					servers: [{ ...test01, fits: false }],
+				},
+			},
+		})
+		renderAt('/w/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		expect(await screen.findByText(/No server has that much free/)).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: /test-01/ })).toBeDisabled()
+	})
+
+	it('asks for a server, then for GitHub, first', async () => {
+		api({}, { servers: [] })
+		renderAt('/w/w1/new/app')
+		expect(await screen.findByText('Add a server first')).toBeInTheDocument()
+	})
+
+	it('without GitHub, says to connect it in a new tab', async () => {
+		api({}, { repos: [] })
+		renderAt('/w/w1/new/app')
+		const link = await screen.findByRole('link', { name: 'Connect GitHub' })
+		expect(link).toHaveAttribute('target', '_blank')
+	})
+
+	it('the New menu leads here', async () => {
+		api()
+		const router = renderAt('/w/w1/projects')
+		await userEvent.click(await screen.findByRole('link', { name: 'Add an app' }))
+		await waitFor(() => expect(router.state.location.pathname).toBe('/w/w1/new/app'))
+	})
+})

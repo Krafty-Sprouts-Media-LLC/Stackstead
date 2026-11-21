@@ -4,6 +4,7 @@
 // repository, the Dockerfile and folder, the paths whose changes deploy,
 // build arguments (and secret ones, by variable name) and whether going
 // live waits for GitHub checks.
+
 import { useQuery } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
@@ -11,6 +12,7 @@ import { type GitSource, repositoriesQuery, type Service } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Hint, Panel } from '@/components/kit'
+import { RepoPicker } from '@/components/RepoPicker'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -152,7 +154,17 @@ export function SourceSection({ s, badge, registry }: { s: Service; badge: React
 					</div>
 				)}
 			</Panel>
-			{view === 'registry' ? registry : <GitPanel key={git.builder ?? ''} s={s} git={git} />}
+			{view === 'registry' ? (
+				registry
+			) : (
+				<GitPanel
+					key={git.builder ?? ''}
+					s={s}
+					git={git}
+					inUse={active === 'git'}
+					onUsed={() => setSwitched('git')}
+				/>
+			)}
 		</>
 	)
 }
@@ -163,7 +175,17 @@ const lines = (t: string) =>
 		.map((l) => l.trim())
 		.filter(Boolean)
 
-function GitPanel({ s, git }: { s: Service; git: GitSource }) {
+function GitPanel({
+	s,
+	git,
+	inUse,
+	onUsed,
+}: {
+	s: Service
+	git: GitSource
+	inUse: boolean
+	onUsed: () => void
+}) {
 	const w = useCurrentWorkspace()
 	const refresh = useRefreshService()
 	const repos = useQuery(repositoriesQuery(w.id))
@@ -212,8 +234,17 @@ function GitPanel({ s, git }: { s: Service; git: GitSource }) {
 					},
 				},
 			})
+			// Saving the Git source while Build from Git is chosen means using it (#422).
+			if (!inUse) {
+				await api(`${wsPath(w.id)}/services/${s.id}/source/active`, { method: 'PUT', body: { to: 'git' } })
+				onUsed()
+			}
 			await refresh(w.id, s.id, s.environmentId)
-			toast.success('Saved the Git source. It is used from the next deploy.')
+			toast.success(
+				inUse
+					? 'Saved the Git source. It is used from the next deploy.'
+					: `Saved. ${s.name} now builds from Git; nothing changes until the next deploy.`,
+			)
 		} catch (e) {
 			setError((e as Error).message)
 		} finally {
@@ -232,24 +263,13 @@ function GitPanel({ s, git }: { s: Service; git: GitSource }) {
 			}
 		>
 			<Rows>
-				<Field
-					label="Repository"
-					htmlFor="git-repo"
-					help="From the GitHub accounts added in Settings, GitHub."
-				>
-					<select
-						id="git-repo"
-						className="h-8 rounded-md border bg-transparent px-2 text-[13px]"
-						value={repoId}
-						onChange={(e) => setRepoId(e.target.value)}
-					>
-						<option value="">Choose a repository</option>
-						{(repos.data ?? []).map((r) => (
-							<option key={r.repoId} value={r.repoId}>
-								{r.fullName}
-							</option>
-						))}
-					</select>
+				<Field label="Repository" help="From the GitHub accounts added in Settings, GitHub.">
+					<RepoPicker
+						label="Search"
+						repos={repos.data ?? []}
+						value={`${repos.data?.find((r) => String(r.repoId) === repoId)?.installationId ?? git.installationId}:${repoId}`}
+						onChange={(r) => setRepoId(String(r.repoId))}
+					/>
 				</Field>
 				<Field
 					label="How to build"

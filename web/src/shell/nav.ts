@@ -63,6 +63,7 @@ export function pageLabel(path: string): string {
 			alerts: 'Alerts',
 			uptime: 'Uptime',
 			imports: 'Moving in from Dokploy',
+			new: 'Add an app',
 			settings: 'Settings',
 		}[part] ?? 'Page not found'
 	)

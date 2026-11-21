@@ -24,7 +24,6 @@ export function FirstRun({
 	hasDeploy: boolean
 }) {
 	const admin = atLeast(role, 'admin')
-	const dev = atLeast(role, 'developer')
 	const steps = [
 		{
 			done: hasServer,
@@ -36,22 +35,13 @@ export function FirstRun({
 			who: 'An owner or admin of this workspace adds servers.',
 		},
 		{
-			done: hasProject,
-			title: 'Make a project',
-			text: 'A place for the services that belong together, with an environment on your server.',
-			href: `/w/${ws}/projects`,
-			action: 'New project',
-			may: admin,
-			who: 'An owner or admin of this workspace makes projects.',
-		},
-		{
-			done: hasDeploy,
-			title: 'Deploy a service',
-			text: 'From an image, a Compose file or a GitHub repository. Each step shows as it runs.',
-			href: `/w/${ws}/projects`,
-			action: 'Open projects',
-			may: dev,
-			who: 'A developer, admin or owner of this workspace deploys services.',
+			done: hasProject && hasDeploy,
+			title: 'Add your first app',
+			text: 'Pick its GitHub repository. Stackstead reads it, proposes its parts, server and variables, and deploys it.',
+			href: `/w/${ws}/new/app`,
+			action: 'Add an app',
+			may: admin && hasServer,
+			who: hasServer ? 'An owner or admin of this workspace adds apps.' : 'Once a server has joined.',
 		},
 	]
 	return (

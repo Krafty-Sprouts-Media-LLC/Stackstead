@@ -1,0 +1,76 @@
+// Add an app (docs/superpowers/specs/2026-11-21-add-an-app-design.md): what
+// Stackstead proposes from a repository, and the servers it fits on.
+import { queryOptions } from '@tanstack/react-query'
+import { api } from '@/api/client'
+
+/** A part of the app (internal/apps Part). */
+export type Part = {
+	name: string
+	kind: 'build' | 'image' | 'database' | 'left-out'
+	what: string
+	builder?: string
+	dockerfile?: string
+	context?: string
+	image?: string
+	tag?: string
+	engine?: string
+	version?: string
+	command?: string[]
+	port?: number
+	memoryMb: number
+	public: boolean
+	dependsOn?: string[]
+}
+
+/** A variable and who fills it (internal/apps Var). */
+export type Var = {
+	name: string
+	part?: string
+	state: 'need' | 'set' | 'default' | 'empty' | 'out'
+	note: string
+}
+
+/** What Stackstead would make from a repository (internal/apps Proposal). */
+export type Proposal = {
+	repo: { installationId: number; repoId: number; fullName: string; defaultBranch: string }
+	name: string
+	found: string[]
+	parts: Part[]
+	variables: Var[]
+	notes?: { level: string; text: string }[]
+}
+
+/** Whether the app fits on a server (internal/apps ServerFit). */
+export type ServerFit = {
+	id: string
+	name: string
+	spec: string
+	freeMb: number
+	needMb: number
+	fits: boolean
+	why: string
+}
+
+/** GET /workspaces/{ws}/apps/proposal */
+export const proposalQuery = (ws: string, installationId: number, repoId: number) =>
+	queryOptions({
+		queryKey: ['apps', ws, 'proposal', installationId, repoId],
+		queryFn: () =>
+			api<{ proposal: Proposal; servers: ServerFit[] }>(
+				`/api/v1/workspaces/${ws}/apps/proposal?installationId=${installationId}&repoId=${repoId}`,
+			),
+		staleTime: 60_000,
+		retry: false,
+	})
+
+/** Memory as people say it: "256 MB", "1.9 GB". */
+export function size(mb: number): string {
+	if (mb < 1024) return `${mb} MB`
+	const g = mb / 1024
+	return Number.isInteger(g) ? `${g} GB` : `${g.toFixed(1)} GB`
+}
+
+/** The memory the kept parts need together. */
+export function needMb(parts: Part[]): number {
+	return parts.filter((p) => p.kind !== 'left-out').reduce((a, p) => a + p.memoryMb, 0)
+}

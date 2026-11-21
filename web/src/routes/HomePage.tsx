@@ -213,6 +213,10 @@ export function HomePage() {
 					/>
 				) : (
 					<>
+						{/* The guide stays until the first app is added (#414). */}
+						{projects.data?.length === 0 && (
+							<FirstRun ws={w.id} role={w.role} hasServer hasProject={false} hasDeploy={deps.length > 0} />
+						)}
 						<div
 							className={
 								running.length

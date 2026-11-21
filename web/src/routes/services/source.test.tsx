@@ -105,6 +105,26 @@ describe('service source', () => {
 		expect(calls.some((c) => c.method === 'POST' && c.path === `${W}/services/s1/deploy`)).toBe(true)
 	})
 
+	it('saving the Git source while Build from Git is chosen also uses it (#422)', async () => {
+		// An image service with no repository saved yet, as on the test server.
+		const fresh = () => ({ ...service('registry'), source: { active: 'registry', git: {} } })
+		const calls = api(fresh, {
+			[`PUT ${W}/services/s1/source`]: { body: { ok: true } },
+			[`PUT ${W}/services/s1/source/active`]: { body: { ok: true } },
+		})
+		renderAt('/w/w1/services/s1?tab=settings')
+		await userEvent.click(await screen.findByRole('radio', { name: 'Build from Git' }))
+		expect(calls.some((c) => c.path.endsWith('/source/active'))).toBe(false)
+		await userEvent.type(await screen.findByLabelText('Search'), 'book')
+		await userEvent.click(screen.getByRole('button', { name: /booking/ }))
+		await userEvent.click(screen.getByRole('button', { name: 'Save the Git source' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'PUT' && c.path.endsWith('/source/active'))?.body).toEqual({
+				to: 'git',
+			}),
+		)
+	})
+
 	it("a missing Dockerfile shows the server's message", async () => {
 		const msg =
 			'There is no file docker/Dockerfile.api in harbourpine/booking on main. Check the path, or choose the folder to build from.'

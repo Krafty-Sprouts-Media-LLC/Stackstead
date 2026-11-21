@@ -7,6 +7,7 @@
 // - Dashboard pages sit inside the shell, behind a guard: while first-time
 //   setup is needed everything goes to /setup, and without a session to
 //   /signin, which returns to the page asked for afterwards.
+
 import type { QueryClient } from '@tanstack/react-query'
 import {
 	createRootRouteWithContext,
@@ -25,6 +26,7 @@ import { RANGES } from './components/kit'
 import { Button } from './components/ui/button'
 import { ActivityPage, WHO } from './routes/ActivityPage'
 import { AlertsPage } from './routes/alerts/AlertsPage'
+import { AddAppPage } from './routes/apps/AddAppPage'
 import { CodePage } from './routes/auth/CodePage'
 import { InvitePage } from './routes/auth/InvitePage'
 import { Loading } from './routes/auth/Loading'
@@ -229,6 +231,17 @@ const wsRoute = createRoute({
 })
 
 const homeRoute = createRoute({ getParentRoute: () => wsRoute, path: '/', component: HomePage })
+
+const addAppRoute = createRoute({
+	getParentRoute: () => wsRoute,
+	path: '/new/app',
+	validateSearch: (s: Record<string, unknown>): { server?: string } =>
+		typeof s.server === 'string' ? { server: s.server } : {},
+	component: function AddApp() {
+		const { server } = addAppRoute.useSearch()
+		return <AddAppPage server={server} />
+	},
+})
 
 const serversRoute = createRoute({
 	getParentRoute: () => wsRoute,
@@ -552,6 +565,7 @@ export const routeTree = rootRoute.addChildren([
 		githubLandingRoute,
 		wsRoute.addChildren([
 			homeRoute,
+			addAppRoute,
 			projectsRoute,
 			projectRoute,
 			projectSectionRoute,

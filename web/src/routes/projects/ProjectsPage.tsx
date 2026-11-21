@@ -38,14 +38,22 @@ export function ProjectsPage() {
 	const [creating, setCreating] = useState(false)
 	const canCreate = atLeast(w.role, 'admin')
 	const newButton = canCreate && (
-		<Button
-			size="sm"
-			variant={projects.data?.length ? 'outline' : 'default'}
-			onClick={() => setCreating(true)}
-		>
-			<FolderPlusIcon data-icon="inline-start" />
-			New project
-		</Button>
+		<>
+			<HrefLink
+				href={`/w/${w.id}/new/app`}
+				className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-ink px-3 text-[13px] font-medium text-surface"
+			>
+				Add an app
+			</HrefLink>
+			<Button
+				size="sm"
+				variant={projects.data?.length ? 'outline' : 'default'}
+				onClick={() => setCreating(true)}
+			>
+				<FolderPlusIcon data-icon="inline-start" />
+				New project
+			</Button>
+		</>
 	)
 
 	let body: ReactNode

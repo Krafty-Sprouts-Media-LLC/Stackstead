@@ -164,6 +164,16 @@ describe('Home', () => {
 		expect(screen.queryByRole('heading', { name: 'Your projects' })).not.toBeInTheDocument()
 	})
 
+	it('the guide stays after the server joins, until there is an app (#414)', async () => {
+		api({
+			[`GET ${W}/projects`]: { body: { projects: [] } },
+			[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
+		})
+		renderAt('/w/w1')
+		const add = await screen.findByRole('link', { name: 'Add an app' })
+		expect(add).toHaveAttribute('href', '/w/w1/new/app')
+	})
+
 	it('a block that cannot be read says so, and the rest still shows', async () => {
 		api({
 			[`GET ${W}/servers`]: {
