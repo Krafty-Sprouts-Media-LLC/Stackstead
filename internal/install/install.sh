@@ -20,10 +20,12 @@ fail() {
 
 # Take this script's own options out; the rest are for the join command.
 NO_SWAP=
+NO_AUTO_UPDATES=
 for a in "$@"; do
 	shift
 	case "$a" in
 	--no-swap) NO_SWAP=1 ;;
+	--no-auto-updates) NO_AUTO_UPDATES=1 ;;
 	*) set -- "$@" "$a" ;;
 	esac
 done
@@ -59,6 +61,29 @@ add_swap() {
 	echo "Added a $SWAP_GB GB swap file: small servers without swap stop apps when memory runs out. (Skip this with --no-swap.)"
 }
 
+# update_system: bring the system up to date before installing, keeping
+# existing configuration files, and turn on nightly security updates
+# (issue #418). --no-auto-updates leaves the automatic updates as they were.
+update_system() {
+	echo "Bringing the system up to date (security fixes included)..."
+	export DEBIAN_FRONTEND=noninteractive
+	export NEEDRESTART_SUSPEND=1
+	apt-get update -qq
+	if ! apt-get -y -qq -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade >/dev/null; then
+		echo "Some updates could not be installed now. The server works without them, and they are tried again later."
+	fi
+	if [ -f /var/run/reboot-required ]; then
+		echo "The system asks for a restart to finish its updates (a new kernel, say). Everything keeps running until you restart it."
+	fi
+	[ -z "$NO_AUTO_UPDATES" ] || return 0
+	apt-get install -y -qq unattended-upgrades >/dev/null
+	cat >/etc/apt/apt.conf.d/20auto-upgrades <<'UPGRADES'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+UPGRADES
+	echo "Security updates now install by themselves every night; the server is never restarted for them. (Skip this with --no-auto-updates.)"
+}
+
 if [ "$(id -u)" -ne 0 ]; then
 	fail "This needs to run as root. Copy the full command from Servers, Add server: it includes sudo."
 fi
@@ -85,6 +110,7 @@ if ! command -v systemctl >/dev/null 2>&1; then
 fi
 
 add_swap
+update_system
 
 if ! command -v docker >/dev/null 2>&1; then
 	echo "Installing Docker (it runs your apps)..."

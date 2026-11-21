@@ -50,7 +50,7 @@ Add any of these to the installer command:
 
 ## What you should see
 
-The installer prints its progress, then:
+The installer first brings the system up to date and turns on nightly security updates (security fixes only, never a restart; skip with `--no-auto-updates`). It prints its progress, then:
 
 ```text
 Your control server is ready.

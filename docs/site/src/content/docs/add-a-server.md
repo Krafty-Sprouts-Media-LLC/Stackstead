@@ -30,10 +30,14 @@ description: Connect a server to Stackstead with one command, then watch its CPU
 On the server:
 
 ```text
+Bringing the system up to date (security fixes included)...
+Security updates now install by themselves every night; the server is never restarted for them. (Skip this with --no-auto-updates.)
 Downloading the Stackstead helper for amd64...
 Joining the control server...
 Connected. This server now appears in your dashboard.
 ```
+
+The installer first brings the system up to date, keeping your existing configuration files, and turns on nightly security updates (Ubuntu's and Debian's own `unattended-upgrades`, security fixes only). It never restarts the server; when an update needs a restart, it says so. To leave automatic updates as they were, add `--no-auto-updates` after `sh -s --`.
 
 In the dashboard, the dialog changes from **Waiting for app-02 to call in** to **Connected**, and offers **Open app-02**. Within a minute the server page shows CPU, memory and disk use, with charts for the last hour up to the last 30 days.
 

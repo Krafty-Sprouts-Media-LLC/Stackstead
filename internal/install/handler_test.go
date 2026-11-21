@@ -112,6 +112,46 @@ func TestInstallScript_OffersSwapOnSmallServers(t *testing.T) {
 	}
 }
 
+// Both installers bring the system up to date and turn on nightly security
+// updates (issue #418); --no-auto-updates leaves the updates as they were.
+func TestInstallScripts_UpdateTheSystem(t *testing.T) {
+	h := install.Handler("https://control.example.com", t.TempDir(), fakeCA("pem"))
+	_, helper, _ := get(t, h, "/install.sh")
+	for name, body := range map[string]string{"install.sh": helper, "install-control.sh": install.ControlScript} {
+		for _, want := range []string{
+			"Bringing the system up to date (security fixes included)...",
+			"--force-confold",
+			"upgrade",
+			"unattended-upgrades",
+			`APT::Periodic::Unattended-Upgrade "1";`,
+			"Security updates now install by themselves every night; the server is never restarted for them.",
+			"/var/run/reboot-required",
+			"--no-auto-updates",
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s is missing %q", name, want)
+			}
+		}
+		if strings.Count(body, "update_system") < 2 {
+			t.Errorf("%s never runs update_system", name)
+		}
+	}
+	fn := func(s string) string {
+		i := strings.Index(s, "update_system() {")
+		if i < 0 {
+			return ""
+		}
+		j := strings.Index(s[i:], "\n}\n")
+		return s[i : i+j]
+	}
+	if fn(helper) == "" || fn(helper) != fn(install.ControlScript) {
+		t.Error("update_system differs between install.sh and install-control.sh")
+	}
+	if !strings.Contains(helper, `--no-auto-updates) NO_AUTO_UPDATES=1 ;;`) {
+		t.Error("install.sh does not take --no-auto-updates out of the join arguments")
+	}
+}
+
 // The public address goes into a single-quoted shell string; a quote in it
 // must not end the string and run as a command.
 func TestInstallScript_QuotesPublicURL(t *testing.T) {

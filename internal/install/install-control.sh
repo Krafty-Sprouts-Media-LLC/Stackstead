@@ -12,6 +12,7 @@
 #   --upgrade       replace the control server and helper files of an existing
 #                   install with this release, keeping all data and settings
 #   --no-swap       do not add a swap file on a small server without one
+#   --no-auto-updates  do not turn on nightly security updates
 #   --enable-apps   let apps run on this machine beside the control server:
 #                   Stackstead's web proxy takes ports 80 and 443 and passes
 #                   the dashboard through (add this server in Servers first)
@@ -43,6 +44,7 @@ FROM=
 STAGING=
 UPGRADE=
 NO_SWAP=
+NO_AUTO_UPDATES=
 ENABLE_APPS=
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -54,8 +56,9 @@ while [ $# -gt 0 ]; do
 	--staging) STAGING=1 && shift ;;
 	--upgrade) UPGRADE=1 && shift ;;
 	--no-swap) NO_SWAP=1 && shift ;;
+	--no-auto-updates) NO_AUTO_UPDATES=1 && shift ;;
 	--enable-apps) ENABLE_APPS=1 && shift ;;
-	*) fail "Unknown option $1. Options: --domain, --ip, --email, --version, --from, --staging, --upgrade, --no-swap, --enable-apps." ;;
+	*) fail "Unknown option $1. Options: --domain, --ip, --email, --version, --from, --staging, --upgrade, --no-swap, --no-auto-updates, --enable-apps." ;;
 	esac
 done
 
@@ -89,6 +92,29 @@ add_swap() {
 	SWAP_GB=$(((SWAP_MB + 512) / 1024))
 	[ "$SWAP_GB" -ge 1 ] || SWAP_GB=1
 	echo "Added a $SWAP_GB GB swap file: small servers without swap stop apps when memory runs out. (Skip this with --no-swap.)"
+}
+
+# update_system: bring the system up to date before installing, keeping
+# existing configuration files, and turn on nightly security updates
+# (issue #418). --no-auto-updates leaves the automatic updates as they were.
+update_system() {
+	echo "Bringing the system up to date (security fixes included)..."
+	export DEBIAN_FRONTEND=noninteractive
+	export NEEDRESTART_SUSPEND=1
+	apt-get update -qq
+	if ! apt-get -y -qq -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade >/dev/null; then
+		echo "Some updates could not be installed now. The server works without them, and they are tried again later."
+	fi
+	if [ -f /var/run/reboot-required ]; then
+		echo "The system asks for a restart to finish its updates (a new kernel, say). Everything keeps running until you restart it."
+	fi
+	[ -z "$NO_AUTO_UPDATES" ] || return 0
+	apt-get install -y -qq unattended-upgrades >/dev/null
+	cat >/etc/apt/apt.conf.d/20auto-upgrades <<'UPGRADES'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+UPGRADES
+	echo "Security updates now install by themselves every night; the server is never restarted for them. (Skip this with --no-auto-updates.)"
 }
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -373,6 +399,7 @@ fi
 load_sums
 
 add_swap
+update_system
 echo "Installing PostgreSQL 18..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq

@@ -7,6 +7,9 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Added
+- **Servers are brought up to date when they are set up:** both installers upgrade the system's packages first (keeping existing configuration files) and turn on nightly security updates, security fixes only, never restarting the server ([#418](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/418)). `--no-auto-updates` leaves the automatic updates as they were. Servers already added are not changed: on those, run `sudo apt-get install unattended-upgrades` yourself.
+
 ## [0.6.0-rc.1] - 2026-11-21
 
 The start of 0.6.0: add an app from its GitHub repository in one go. Update with the **Update** button; helpers update by themselves. Try it on a test server before production.
