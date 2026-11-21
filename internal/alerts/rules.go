@@ -202,6 +202,7 @@ func (r *Rules) errorsRule(ctx context.Context, s watched, now time.Time) error 
 			Matters: "Visitors are seeing error pages.",
 			Todo:    "Open its logs at the moment it started to see what failed.",
 			Link:    logsAt(s.ws, s.id, now.Add(-errorsWindow)),
+			Cause:   r.SiteCause(ctx, s.ws, s.id, s.server, KindErrors, now.Add(-errorsWindow), ""),
 		})
 	case req == 0 || bad*100 < req*errorsClearPct:
 		return r.E.Clear(ctx, &s.ws, KindErrors, s.id)
@@ -225,6 +226,7 @@ func (r *Rules) slowRule(ctx context.Context, s watched, now time.Time) error {
 			Matters: "Visitors wait, and some leave.",
 			Todo:    "Open its charts to see when it slowed down, then its logs from that moment.",
 			Link:    servicePage(s.ws, s.id, "metrics"),
+			Cause:   r.SiteCause(ctx, s.ws, s.id, s.server, KindSlow, now.Add(-slowWindow), ""),
 		})
 	case req == 0 || p50 != nil && *p50 < slowClearMs:
 		return r.E.Clear(ctx, &s.ws, KindSlow, s.id)
@@ -375,10 +377,11 @@ func (r *Rules) serverRules(ctx context.Context, now time.Time) error {
 		if now.Sub(seen) > silentFor {
 			errs = append(errs, r.E.Raise(ctx, Alert{WorkspaceID: &s.ws, Kind: KindServerSilent, SubjectKind: "server", SubjectID: s.id, Name: s.name, Severity: Outage,
 				Title:   "Not reporting: " + s.name,
-				What:    s.name + " has not reported for " + Lasted(now.Sub(s.lastSeen)) + ".",
+				What:    s.name + " has not reported for " + Lasted(now.Sub(s.lastSeen)) + "." + r.downWith(ctx, s.id),
 				Matters: "Apps on it may be down, and Stackstead cannot see them.",
 				Todo:    "Check that the server is on and online, and that its helper runs (systemctl status stackstead-agent).",
 				Link:    "/w/" + s.ws.String() + "/servers/" + s.id.String(),
+				Cause:   r.ServerCause(ctx, s.ws, s.id, s.lastSeen),
 			}))
 		} else {
 			errs = append(errs, r.E.Clear(ctx, &s.ws, KindServerSilent, s.id))

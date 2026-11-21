@@ -47,6 +47,8 @@ type Prober struct {
 	Now     func() time.Time
 	Scheme  string        // "https" when empty
 	Timeout time.Duration // DefaultTimeout when zero
+	// Cause, when set, says why a check's site is down (alerts.Rules.SiteCause).
+	Cause func(ctx context.Context, ws, svc, server uuid.UUID, kind string, began time.Time, address string) *alerts.Cause
 	// RootCAs are the roots certificates are checked against (nil: the system's).
 	RootCAs *x509.CertPool
 	// AllowPrivate lets checks reach private and local addresses (tests).
@@ -62,7 +64,7 @@ type Prober struct {
 
 // check is one row of uptime_checks.
 type check struct {
-	id, ws        uuid.UUID
+	id, ws, svc   uuid.UUID
 	address, path string
 	word          string
 }
@@ -121,7 +123,7 @@ func (p *Prober) client() *http.Client {
 // Tick checks every check that is due, at most MaxChecks, 20 at a time.
 func (p *Prober) Tick(ctx context.Context) error {
 	now := p.now()
-	rows, err := p.Pool.Query(ctx, `select id, workspace_id, address, path, word from uptime_checks order by created_at limit $1`, MaxChecks)
+	rows, err := p.Pool.Query(ctx, `select id, workspace_id, service_id, address, path, word from uptime_checks order by created_at limit $1`, MaxChecks)
 	if err != nil {
 		return err
 	}
@@ -132,7 +134,7 @@ func (p *Prober) Tick(ctx context.Context) error {
 	}
 	for rows.Next() {
 		var c check
-		if err := rows.Scan(&c.id, &c.ws, &c.address, &c.path, &c.word); err != nil {
+		if err := rows.Scan(&c.id, &c.ws, &c.svc, &c.address, &c.path, &c.word); err != nil {
 			rows.Close()
 			p.mu.Unlock()
 			return err
@@ -226,6 +228,7 @@ func (p *Prober) one(ctx context.Context, c check, now time.Time) error {
 		Matters:  "Visitors cannot use it.",
 		Todo:     "Open the check to see since when, then the app's logs.",
 		Link:     "/w/" + c.ws.String() + "/uptime/" + c.id.String(),
+		Cause:    p.cause(ctx, c, now.Add(-RecheckAfter)),
 	})
 }
 
@@ -351,4 +354,12 @@ func (p *Prober) CertCheck(ctx context.Context) error {
 		}))
 	}
 	return errors.Join(errs...)
+}
+
+// cause is why a check's site is down, when the brain gave a way to find it.
+func (p *Prober) cause(ctx context.Context, c check, began time.Time) *alerts.Cause {
+	if p.Cause == nil || c.svc == uuid.Nil {
+		return nil
+	}
+	return p.Cause(ctx, c.ws, c.svc, uuid.Nil, alerts.KindSiteDown, began, c.address)
 }
