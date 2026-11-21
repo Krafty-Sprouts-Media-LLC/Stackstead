@@ -26,11 +26,33 @@ func (w *rworld) died(t *testing.T, code int, oom bool) {
 }
 
 // memory stores a sample of the service's memory at a time.
+// memory stores a sample of one copy using used of its limit, and sets
+// that limit on the running service.
 func (w *rworld) memory(t *testing.T, at time.Time, used, limit int64) {
 	t.Helper()
-	if _, err := w.pool.Exec(context.Background(), `insert into container_samples (service_id, server_id, at, mem_bytes, mem_limit_bytes)
+	ctx := context.Background()
+	if _, err := w.pool.Exec(ctx, `insert into container_samples (service_id, server_id, at, mem_bytes, mem_limit_bytes)
 		values ($1, $2, $3, $4, $5)`, w.svc, w.server, at, used, limit); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := w.pool.Exec(ctx, `update services set live_settings = live_settings || jsonb_build_object('memoryBytes', $2::bigint) where id = $1`, w.svc, limit); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Two copies of 1 GB are sampled as 2 GB of limit; the cause names one
+// copy's limit. With no limit set there is none to be at.
+func TestCauseNamesOneCopysLimit(t *testing.T) {
+	w := newRWorld(t)
+	w.memory(t, w.now.Add(-2*time.Minute), 2*gb-20<<20, 2*gb)
+	w.pool.Exec(context.Background(), `update services set live_settings = live_settings || '{"memoryBytes": 1073741824}' where id = $1`, w.svc)
+	w.died(t, 137, false)
+	if c := w.cause(t, alerts.KindCrashing, w.now); c.Strength != alerts.Likely || !strings.Contains(c.Text, "of its 1 GB limit") {
+		t.Fatalf("cause %+v", c)
+	}
+	w.pool.Exec(context.Background(), `update services set live_settings = live_settings - 'memoryBytes' where id = $1`, w.svc)
+	if c := w.cause(t, alerts.KindCrashing, w.now); c.Short == "memory at its limit" {
+		t.Fatalf("no limit set, yet %+v", c)
 	}
 }
 
@@ -65,7 +87,7 @@ func TestCauseServerSilentFirst(t *testing.T) {
 func TestCauseOOMFlagKnown(t *testing.T) {
 	w := newRWorld(t)
 	began := w.now
-	w.deploy(t, began.Add(-14*time.Minute), `Deployed shop-web: "Add image resizing" (8c41f0e)`)
+	w.deploy(t, began.Add(-14*time.Minute), "dashboard", "Adaeze", "8c41f0e", "Add image resizing")
 	w.memory(t, began.Add(-30*time.Minute), 400<<20, gb)
 	w.memory(t, began.Add(-time.Minute), gb, gb)
 	w.died(t, 137, true)
@@ -134,7 +156,7 @@ func TestCauseDatabaseDownLikely(t *testing.T) {
 
 func TestCauseRecentDeployLikely(t *testing.T) {
 	w := newRWorld(t)
-	w.deploy(t, w.now.Add(-4*time.Minute), "Deployed shop-web")
+	w.deploy(t, w.now.Add(-4*time.Minute), "dashboard", "Adaeze", "", "")
 	w.died(t, 1, false)
 	c := w.cause(t, alerts.KindCrashing, w.now)
 	if c.Strength != alerts.Likely || !strings.HasPrefix(c.Text, "Began 4 minutes after Adaeze") || c.Short != "a recent deploy" ||
@@ -168,5 +190,19 @@ func TestCrashingAlertCarriesCause(t *testing.T) {
 	_ = w.pool.QueryRow(context.Background(), `select cause_strength, cause_short from alerts where kind = 'crashing' and state = 'open'`).Scan(&strength, &short)
 	if strength != "known" || short != "out of memory" {
 		t.Fatalf("crashing alert cause %q %q", strength, short)
+	}
+}
+
+// A run's exit code came from its server, so a silence still open after the
+// reconnect is not its cause.
+func TestRunFailedNotBlamedOnOldSilence(t *testing.T) {
+	w := newRWorld(t)
+	ctx := context.Background()
+	_ = w.r.E.Raise(ctx, alerts.Alert{WorkspaceID: &w.ws, Kind: alerts.KindServerSilent, SubjectKind: "server", SubjectID: w.server, Name: "edge-01",
+		Severity: alerts.Outage, Title: "Not reporting: edge-01", What: "x"})
+	code := 1
+	c := w.r.ServiceCause(ctx, w.ws, w.svc, w.server, alerts.KindRunFailed, w.now, &code)
+	if c == nil || strings.Contains(c.Text, "stopped reporting") {
+		t.Fatalf("cause %+v", c)
 	}
 }

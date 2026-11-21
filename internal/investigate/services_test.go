@@ -146,8 +146,9 @@ func TestServiceStatusCrashes(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
 	for i, code := range []int{137, 1} {
-		_, _ = w.pool.Exec(ctx, `insert into service_deaths (service_id, server_id, at, exit_code, container) values ($1, $2, $3, $4, 'c1')`,
-			w.web, w.server, w.now.Add(-time.Duration(i+1)*time.Hour), code)
+		// Out of memory is Docker's flag, not the exit code alone.
+		_, _ = w.pool.Exec(ctx, `insert into service_deaths (service_id, server_id, at, exit_code, container, oom_killed) values ($1, $2, $3, $4, 'c1', $5)`,
+			w.web, w.server, w.now.Add(-time.Duration(i+1)*time.Hour), code, code == 137)
 	}
 	_, _ = w.pool.Exec(ctx, `insert into service_deaths (service_id, server_id, at, exit_code, container) values ($1, $2, $3, 1, 'c1')`, w.web, w.server, w.now.Add(-48*time.Hour))
 	out, err := w.ask(w.dev, all, "service_status", map[string]any{"service": "production/a-web"})

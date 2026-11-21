@@ -6,7 +6,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { BellIcon } from 'lucide-react'
 import { useState } from 'react'
-import { alertCountQuery, alertsQuery, pausedSentence, SEVERITY } from '@/api/alerts'
+import { alertCountQuery, alertsQuery, causeShort, pausedSentence, SEVERITY } from '@/api/alerts'
 import { updatesQuery } from '@/api/updates'
 import { useMe } from '@/auth/session'
 import { Dot } from '@/components/kit'
@@ -77,6 +77,12 @@ export function Bell({ ws }: { ws: string }) {
 									<span className="truncate text-[13px] font-semibold">{a.title}</span>
 									<span />
 									<span className="truncate text-[12px] text-ink-3">{a.what}</span>
+									{a.cause && (
+										<>
+											<span />
+											<span className="truncate text-[12px] text-ink-2">{causeShort(a.cause)}</span>
+										</>
+									)}
 								</HrefLink>
 							</li>
 						))}

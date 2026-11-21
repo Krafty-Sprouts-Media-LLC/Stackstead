@@ -139,6 +139,10 @@ type Death struct {
 	// OOMKilled is Docker's out-of-memory flag, from its events. An older
 	// helper does not send it.
 	OOMKilled bool `json:"oomKilled,omitempty"`
+	// ExitUnknown is set when Docker restarted the copy before its exit
+	// was seen: ExitCode is then not how it ended. An older helper does not
+	// send it.
+	ExitUnknown bool `json:"exitUnknown,omitempty"`
 }
 
 // LogCount is how many error and warning lines a service wrote in one minute.

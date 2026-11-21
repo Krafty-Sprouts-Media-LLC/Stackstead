@@ -50,8 +50,12 @@ func InsertDeaths(ctx context.Context, q db.Querier, serverID uuid.UUID, ds []pr
 		if err != nil {
 			continue
 		}
+		var code *int // not known: Docker restarted the copy before its exit was seen
+		if !d.ExitUnknown {
+			code = &d.ExitCode
+		}
 		if _, err := q.Exec(ctx, `insert into service_deaths (service_id, server_id, at, exit_code, container, oom_killed)
-			values ($1, $2, $3, $4, $5, $6) on conflict do nothing`, svc, serverID, d.At, d.ExitCode, d.Container, d.OOMKilled); err != nil {
+			values ($1, $2, $3, $4, $5, $6) on conflict do nothing`, svc, serverID, d.At, code, d.Container, d.OOMKilled); err != nil {
 			return err
 		}
 	}

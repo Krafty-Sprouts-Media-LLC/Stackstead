@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 )
 
 // exitMeaning says what an exit code usually means, in plain words.
@@ -44,6 +46,14 @@ func sizeWords(b int64) string {
 		return fmt.Sprintf("%.1f GB", g)
 	}
 	return fmt.Sprintf("%d MB", (b+(1<<19))>>20)
+}
+
+// copyLimit is the memory limit of one copy of a service as it runs now;
+// 0 when none is set.
+func copyLimit(ctx context.Context, q db.Querier, svc uuid.UUID) int64 {
+	var b int64
+	_ = q.QueryRow(ctx, `select coalesce((live_settings ->> 'memoryBytes')::bigint, 0) from services where id = $1`, svc).Scan(&b)
+	return b
 }
 
 // alertLink opens one alert on the Alerts page.
@@ -94,29 +104,39 @@ func (r *Rules) ServiceCause(ctx context.Context, ws, svc, server uuid.UUID, kin
 	if server == uuid.Nil {
 		_ = q.QueryRow(ctx, `select e.server_id from services s join environments e on e.id = s.environment_id where s.id = $1`, svc).Scan(&server)
 	}
-	// 1. Its server stopped reporting.
-	if c := r.serverCauseFirst(ctx, ws, server); c != nil {
-		return c
+	// 1. Its server stopped reporting. Not for a run whose exit code the
+	// helper sent: its server was there to see it end (a run reported after
+	// a reconnect, while the old silence is still open).
+	if runExit == nil {
+		if c := r.serverCauseFirst(ctx, ws, server); c != nil {
+			return c
+		}
 	}
 	// How it ended: the run's exit code, or its newest death.
-	var code, deaths int
+	var code, deaths int // deaths: those Docker flagged as out of memory
+	var dbCode *int      // nil: Docker restarted the copy before its exit was seen
 	var oom bool
 	var died time.Time
 	hasExit := false
 	if runExit != nil {
 		code, died, hasExit = *runExit, began, true
-	} else if err := q.QueryRow(ctx, `select exit_code, oom_killed, at, count(*) over () from service_deaths
-		where service_id = $1 and at >= $2 order by at desc limit 1`, svc, began.Add(-crashWindow)).Scan(&code, &oom, &died, &deaths); err == nil {
-		hasExit = true
+	} else if err := q.QueryRow(ctx, `select exit_code, oom_killed, at, count(*) filter (where oom_killed) over () from service_deaths
+		where service_id = $1 and at >= $2 order by at desc limit 1`, svc, began.Add(-crashWindow)).Scan(&dbCode, &oom, &died, &deaths); err == nil && dbCode != nil {
+		code, hasExit = *dbCode, true
+	} else if err == nil && oom {
+		hasExit = true // the out-of-memory flag without its code
+		code = 137
 	}
-	// Memory before it ended: the highest share of its limit, and the limit.
-	var share float64
-	var limit, used int64
-	if hasExit {
-		_ = q.QueryRow(ctx, `select coalesce(max(mem_bytes::float8 / mem_limit_bytes), 0), coalesce(max(mem_limit_bytes), 0),
-			coalesce((array_agg(mem_bytes order by at desc))[1], 0)
+	// Memory before it ended: the highest share of its limit, the last, and
+	// the limit of one copy. Samples add up every copy, limits too, so the
+	// shares hold; with no limit set there is none to be at.
+	var share, last float64
+	limit := copyLimit(ctx, q, svc)
+	if hasExit && limit > 0 {
+		_ = q.QueryRow(ctx, `select coalesce(max(mem_bytes::float8 / mem_limit_bytes), 0),
+			coalesce((array_agg(mem_bytes::float8 / mem_limit_bytes order by at desc))[1], 0)
 			from container_samples where service_id = $1 and mem_limit_bytes > 0 and at between $2 and $3`,
-			svc, died.Add(-5*time.Minute), died).Scan(&share, &limit, &used)
+			svc, died.Add(-5*time.Minute), died).Scan(&share, &last)
 	}
 	change, _ := RecentChange(ctx, q, ws, svc, began)
 	memoryTodo := "Give it more memory in its settings."
@@ -182,7 +202,7 @@ func (r *Rules) ServiceCause(ctx context.Context, ws, svc, server uuid.UUID, kin
 		facts = append(facts, Fact{Text: "Nothing changed in the hour before: no deploy, setting or variable"})
 	}
 	if limit > 0 {
-		facts = append(facts, Fact{Text: fmt.Sprintf("Memory was at %.0f%% of its limit", float64(used)/float64(limit)*100)})
+		facts = append(facts, Fact{Text: fmt.Sprintf("Memory was at %.0f%% of its limit", last*100)})
 	}
 	return &Cause{Strength: NoClear, Text: "Nothing Stackstead checks explains it.", Short: "no clear cause", Facts: facts,
 		Action: &CauseAction{Label: "See its last log lines", Link: logsAt(ws, svc, began)}}

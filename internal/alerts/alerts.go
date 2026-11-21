@@ -300,12 +300,16 @@ func (e *Engine) Clear(ctx context.Context, ws *uuid.UUID, kind string, subject 
 	}
 	a.WorkspaceID, a.Kind, a.SubjectID = ws, kind, subject
 	a.Title, a.What, a.Matters, a.Todo = Recovery(kind, a.Name, now.Sub(opened))
-	// Snoozed, or held and never sent: no "back" message.
+	// Snoozed, or held and never sent: no "back" message, but Activity
+	// still records that it ended.
 	quiet := held || tillResolved || snoozedUntil != nil && now.Before(*snoozedUntil)
 	if !quiet {
 		if err := e.say(ctx, tx, ws, id, "resolved", "alert.resolved", a); err != nil {
 			return err
 		}
+	} else if err := activity.Insert(ctx, tx, activity.Entry{WorkspaceID: ws, ActorKind: "system", ActorLabel: "Alerts", Action: "alert.resolved",
+		TargetKind: a.SubjectKind, TargetID: subject.String(), Summary: a.What, Detail: map[string]any{"alert": id, "kind": kind}}); err != nil {
+		return err
 	}
 	// The alerts it was holding back are said now, after its own "back".
 	if err := e.release(ctx, tx, id, now); err != nil {

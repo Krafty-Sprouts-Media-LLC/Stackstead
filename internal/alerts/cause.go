@@ -69,3 +69,22 @@ func OpenID(ctx context.Context, q db.Querier, ws *uuid.UUID, kind string, subje
 	}
 	return id, true
 }
+
+// Opened is when the open alert of a kind on a subject opened.
+func Opened(ctx context.Context, q db.Querier, ws *uuid.UUID, kind string, subject uuid.UUID) (time.Time, bool) {
+	var opened time.Time
+	err := q.QueryRow(ctx, `select opened_at from alerts where workspace_id is not distinct from $1 and kind = $2 and subject_id = $3 and state = 'open'`,
+		ws, kind, subject).Scan(&opened)
+	return opened, err == nil
+}
+
+// Began is when a problem that a check sees over a window began. While its
+// alert is open, that is when the alert opened less the window, so the cause
+// found on the first check is found again on every later one rather than
+// fading as the window moves on; before, it is fallback.
+func Began(ctx context.Context, q db.Querier, ws *uuid.UUID, kind string, subject uuid.UUID, window time.Duration, fallback time.Time) time.Time {
+	if opened, ok := Opened(ctx, q, ws, kind, subject); ok {
+		return opened.Add(-window)
+	}
+	return fallback
+}

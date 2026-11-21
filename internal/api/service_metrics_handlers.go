@@ -84,7 +84,7 @@ func (s *server) serviceMetrics(w http.ResponseWriter, r *http.Request) {
 	deaths := []map[string]any{}
 	for rows.Next() {
 		var at time.Time
-		var code int
+		var code *int // nil: Docker restarted the copy before its exit was seen
 		if err := rows.Scan(&at, &code); err != nil {
 			WriteError(w, err, s.Logf)
 			return

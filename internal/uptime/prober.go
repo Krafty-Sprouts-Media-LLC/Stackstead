@@ -228,7 +228,7 @@ func (p *Prober) one(ctx context.Context, c check, now time.Time) error {
 		Matters:  "Visitors cannot use it.",
 		Todo:     "Open the check to see since when, then the app's logs.",
 		Link:     "/w/" + c.ws.String() + "/uptime/" + c.id.String(),
-		Cause:    p.cause(ctx, c, now.Add(-RecheckAfter)),
+		Cause:    p.cause(ctx, c, alerts.Began(ctx, p.Pool, &c.ws, alerts.KindSiteDown, c.id, RecheckAfter, now.Add(-RecheckAfter))),
 	})
 }
 

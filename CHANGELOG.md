@@ -16,6 +16,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ### Fixed
 - Messages queued at the same moment are sent in the order they were queued (a server's "back" before the alerts it was holding).
+- The cause's own final review ([#424](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/424)): every deploy counts as a change, read from the deploy itself with its commit; a variable or setting counts only through the deploy that made it live, so its name is never offered on its own. A cause no longer fades to "No clear cause" while the problem lasts. Failed deploys are explained from the helper's own words: a health check answering 503, 404 or nothing, a copy that stopped before it was ready, an image missing or private. Memory causes name one copy's limit, and none when no limit is set. "Down with it" lists only apps that are down. A crash Docker restarted before its exit was seen says so instead of "exit code 0".
 
 ## [0.4.0-rc.1] - 2026-11-20
 

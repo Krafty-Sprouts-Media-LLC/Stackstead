@@ -2,7 +2,10 @@ package alerts
 
 // The cause of a failed deploy (design 2026-11-20-alert-cause, 7.3): plain-
 // word rules on the failed step's output, first match wins. The output is
-// deploy output as stored, already cleaned of the service's secrets.
+// deploy output as stored, already cleaned of the service's secrets. The
+// rules match the helper's own phrases (internal/agent/docker), and each
+// looks only at the step where its problem can happen: downloads at pull,
+// the health check at start, a build at build.
 
 import (
 	"context"
@@ -22,10 +25,14 @@ type DeployServer struct {
 }
 
 var (
-	portRe   = regexp.MustCompile(`(?:port |:)(\d{2,5})\b`)
-	imageRe  = regexp.MustCompile(`manifest for (\S+) not found`)
-	statusRe = regexp.MustCompile(`\b(5\d\d)\b`)
-	pathRe   = regexp.MustCompile(`(?:GET|HEAD) (?:https?://[^/\s]+)?(/\S*)`)
+	// A port after "port ", or after an address: "0.0.0.0:8080", ":::3000",
+	// "tcp :80"; never a clock time such as 14:05.
+	portRe    = regexp.MustCompile(`(?:port |(?:\d+\.\d+\.\d+\.\d+|\[[0-9a-fA-F:]*\]|::|tcp\d? ?):)(\d{2,5})\b`)
+	imageRe   = regexp.MustCompile(`could not download (\S+?):? `)
+	manifest  = regexp.MustCompile(`manifest for (\S+) not found`)
+	answerRe  = regexp.MustCompile(`did not answer on port (\d+) at (\S+) \(last answer was (\d{3})\)`)
+	silentRe  = regexp.MustCompile(`did not (?:answer|accept connections) on port (\d+)`)
+	stoppedRe = regexp.MustCompile(`the copy stopped \(exit code (\d+)\) before it was ready`)
 )
 
 // lastLines are the newest n lines of output.
@@ -91,56 +98,68 @@ func DeployCause(step, output string, srv DeployServer) *Cause {
 		return &Cause{Strength: Known, Text: text, Short: "its port is taken", Facts: []Fact{quote(line)},
 			Todo: "Change its port, or stop the program that uses it."}
 	}
-	// Docker Hub's download limit.
-	if line, ok := find(has("toomanyrequests", "pull rate limit")); ok {
-		return &Cause{Strength: Known, Text: "Docker Hub refused: too many image downloads. Sign in to a registry or wait an hour.",
-			Short: "Docker Hub's download limit", Facts: []Fact{quote(line)},
-			Todo: "Add a Docker Hub sign-in under Settings, All connections, or wait an hour and deploy again."}
-	}
-	// The image does not exist.
-	if line, ok := find(func(l string) bool {
-		return strings.Contains(l, "manifest unknown") || strings.Contains(l, "not found") && (strings.Contains(l, "manifest") || strings.Contains(l, "pull"))
-	}); ok {
-		text := "The image was not found."
-		if m := imageRe.FindStringSubmatch(line); m != nil {
-			text = "The image " + m[1] + " was not found."
+	if step == "pull" {
+		image := ""
+		if line, ok := find(has("could not download")); ok {
+			if m := imageRe.FindStringSubmatch(line); m != nil {
+				image = m[1]
+			}
 		}
-		return &Cause{Strength: Known, Text: text, Short: "image not found", Facts: []Fact{quote(line)},
-			Todo: "Check the image name and tag in its Source & build settings."}
-	}
-	// A sign-in refused.
-	if line, ok := find(func(l string) bool {
-		return (strings.Contains(l, "unauthorized") || strings.Contains(l, "denied")) &&
-			(strings.Contains(l, "pull") || strings.Contains(l, "fetch") || strings.Contains(l, "git") || strings.Contains(l, "registry"))
-	}); ok {
-		return &Cause{Strength: Known, Text: "The registry or Git refused the sign-in.", Short: "sign-in refused", Facts: []Fact{quote(line)},
-			Todo: "Check the registry or Git connection under Settings, All connections."}
+		// Docker Hub's download limit.
+		if line, ok := find(has("toomanyrequests", "pull rate limit")); ok {
+			return &Cause{Strength: Known, Text: "Docker Hub refused: too many image downloads. Sign in to a registry or wait an hour.",
+				Short: "Docker Hub's download limit", Facts: []Fact{quote(line)},
+				Todo: "Add a Docker Hub sign-in under Settings, All connections, or wait an hour and deploy again."}
+		}
+		// Docker says the same for a private image and a missing one.
+		if line, ok := find(has("repository does not exist or may require")); ok {
+			return &Cause{Strength: Likely, Text: "The image was not found, or its registry needs a sign-in.", Short: "image not found or private",
+				Facts: []Fact{quote(line)}, Todo: "Check the image name, then the registry's sign-in under Settings, All connections."}
+		}
+		// The image does not exist.
+		if line, ok := find(has("manifest unknown", "not found")); ok {
+			text := "The image was not found."
+			if m := manifest.FindStringSubmatch(line); m != nil {
+				text = "The image " + m[1] + " was not found."
+			} else if image != "" {
+				text = "The image " + image + " was not found."
+			}
+			return &Cause{Strength: Known, Text: text, Short: "image not found", Facts: []Fact{quote(line)},
+				Todo: "Check the image name and tag in its Source & build settings."}
+		}
+		// A sign-in refused.
+		if line, ok := find(has("unauthorized", "authentication required", "access denied", ": denied")); ok {
+			return &Cause{Strength: Known, Text: "The registry refused the sign-in.", Short: "sign-in refused", Facts: []Fact{quote(line)},
+				Todo: "Check the registry's sign-in under Settings, All connections."}
+		}
 	}
 	// A build killed, usually for memory.
 	if step == "build" {
-		if line, ok := find(has("exit code: 137", "exit code 137", "killed")); ok {
+		if line, ok := find(has("exit code: 137", "exit code 137", "signal: killed", "out of memory")); ok {
 			return &Cause{Strength: Likely, Text: "The build ran out of memory.", Short: "the build ran out of memory", Facts: []Fact{quote(line)},
 				Todo: "Give builds more memory in " + srv.Name + "'s builds settings.", Action: &CauseAction{Label: "Open its builds", Link: srv.Link + "/builds"}}
 		}
 	}
-	// The health check: never listening, or answering with an error.
-	if step == "health" {
-		if line, ok := find(has("connection refused")); ok {
-			text := "The new version never listened on its port. The old one keeps running."
-			if p := port(line); p != "" {
-				text = "The new version never listened on port " + p + ". The old one keeps running."
+	// The health check, which runs in the start step.
+	if step == "start" {
+		if line, ok := find(func(l string) bool { return answerRe.MatchString(l) }); ok {
+			m := answerRe.FindStringSubmatch(line)
+			if m[3][0] == '5' {
+				return &Cause{Strength: Likely, Text: "The new version answered " + m[3] + " on " + m[2] + ". The old one keeps running.",
+					Short: "it answered " + m[3], Facts: []Fact{quote(line)}, Todo: "Open its logs from the deploy to see the error."}
 			}
-			return &Cause{Strength: Likely, Text: text, Short: "it never listened", Facts: []Fact{quote(line)},
-				Todo: "Check that the app listens on the port in its settings."}
+			return &Cause{Strength: Likely, Text: "The new version answered " + m[3] + " on " + m[2] + ", not 200. The old one keeps running.",
+				Short: "it answered " + m[3], Facts: []Fact{quote(line)}, Todo: "Check the health check's path in its settings."}
 		}
-		if line, ok := find(func(l string) bool { return statusRe.MatchString(l) }); ok {
-			status := statusRe.FindStringSubmatch(line)[1]
-			path := "its health check"
-			if m := pathRe.FindStringSubmatch(line); m != nil {
-				path = m[1]
-			}
-			return &Cause{Strength: Likely, Text: "The new version answered " + status + " on " + path + ". The old one keeps running.",
-				Short: "it answered " + status, Facts: []Fact{quote(line)}, Todo: "Open its logs from the deploy to see the error."}
+		if line, ok := find(func(l string) bool { return silentRe.MatchString(l) }); ok {
+			return &Cause{Strength: Likely, Text: "The new version never answered on port " + silentRe.FindStringSubmatch(line)[1] + ". The old one keeps running.",
+				Short: "it never answered", Facts: []Fact{quote(line)}, Todo: "Check that the app listens on the port in its settings."}
+		}
+		if line, ok := find(func(l string) bool { return stoppedRe.MatchString(l) }); ok {
+			code := 0
+			_, _ = fmt.Sscan(stoppedRe.FindStringSubmatch(line)[1], &code)
+			return &Cause{Strength: Likely, Text: fmt.Sprintf("The new version stopped before it was ready: %s (exit %d). The old one keeps running.", exitMeaning(code), code),
+				Short: "it stopped before it was ready", Facts: []Fact{quote(line)}, Todo: "Open its logs from the deploy to see why it stopped."}
 		}
 	}
 	// No clear cause: the step and its last line.

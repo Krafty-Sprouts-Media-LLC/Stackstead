@@ -59,11 +59,11 @@ func (r *Rules) SiteCause(ctx context.Context, ws, svc, server uuid.UUID, kind s
 	// 5. Slow and at its memory limit through the window.
 	if kind == KindSlow {
 		var share float64
-		var limit int64
 		var n int
-		_ = q.QueryRow(ctx, `select coalesce(min(mem_bytes::float8 / mem_limit_bytes), 0), coalesce(max(mem_limit_bytes), 0), count(*)
-			from container_samples where service_id = $1 and mem_limit_bytes > 0 and at >= $2`, svc, began).Scan(&share, &limit, &n)
-		if n > 0 && share >= 0.95 {
+		limit := copyLimit(ctx, q, svc)
+		_ = q.QueryRow(ctx, `select coalesce(min(mem_bytes::float8 / mem_limit_bytes), 0), count(*)
+			from container_samples where service_id = $1 and mem_limit_bytes > 0 and at >= $2`, svc, began).Scan(&share, &n)
+		if limit > 0 && n > 0 && share >= 0.95 {
 			return &Cause{Strength: Likely, Short: "memory at its limit", Todo: "Give it more memory in its settings.",
 				Text:   fmt.Sprintf("It is at its limits: memory at %.0f%% of its %s limit.", share*100, sizeWords(limit)),
 				Action: &CauseAction{Label: "Change its memory", Link: servicePage(ws, svc, "resources")}}
@@ -80,7 +80,7 @@ func (r *Rules) SiteCause(ctx context.Context, ws, svc, server uuid.UUID, kind s
 		svc, began.Truncate(time.Minute)).Scan(&errorLines)
 	if errorLines > 0 {
 		at := began
-		facts = append(facts, Fact{At: &at, Text: fmt.Sprintf("Its logs have %d error lines since %s", errorLines, began.UTC().Format("15:04"))})
+		facts = append(facts, Fact{At: &at, Text: fmt.Sprintf("Its logs have %d error lines since it began", errorLines)})
 	}
 	if cs, _ := changes(ctx, q, ws, svc, began.Add(-time.Hour), began, 1); len(cs) == 0 {
 		facts = append(facts, Fact{Text: "Nothing changed in the hour before: no deploy, setting or variable"})
@@ -98,9 +98,8 @@ func (r *Rules) ServerCause(ctx context.Context, ws, server uuid.UUID, began tim
 		and target_kind = 'server' and target_id = $2::uuid::text and at > $3 and at <= $4 order by at desc limit 1`,
 		ws, server, began.Add(-10*time.Minute), began).Scan(&at, &summary)
 	if err == nil {
-		m := int(began.Sub(at).Round(time.Minute) / time.Minute)
 		return &Cause{Strength: Likely, Short: "its helper was just updated",
-			Text:  fmt.Sprintf("Began %d minutes after its helper was updated.", m),
+			Text:  "Began " + minutesWords(began.Sub(at)) + " after its helper was updated.",
 			Facts: []Fact{{At: &at, Text: summary}},
 			Todo:  "Check that its helper runs: systemctl status stackstead-agent, and journalctl -u stackstead-agent -n 50."}
 	}
@@ -114,7 +113,7 @@ func (r *Rules) downWith(ctx context.Context, server uuid.UUID) string {
 	rows, err := r.pool().Query(ctx, `select distinct s.name from alerts a
 		join services s on a.subject_id = s.id or a.subject_id in (select id from uptime_checks where service_id = s.id)
 		join environments e on e.id = s.environment_id
-		where e.server_id = $1 and a.state = 'open' and a.kind <> 'server-silent' order by s.name`, server)
+		where e.server_id = $1 and a.state = 'open' and a.kind = any($2) order by s.name`, server, []string{KindStopped, KindCrashing, KindSiteDown, KindErrors})
 	if err != nil {
 		return ""
 	}

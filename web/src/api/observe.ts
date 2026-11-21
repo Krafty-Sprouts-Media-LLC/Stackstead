@@ -19,7 +19,7 @@ export interface ServiceMetrics {
 	r5xx?: { sum: Values }
 	p50Ms?: { avg: Values }
 	p95Ms?: { avg: Values; peak: Values }
-	deaths: { at: string; exitCode: number }[]
+	deaths: { at: string; exitCode: number | null }[]
 }
 
 export interface KeptLine {

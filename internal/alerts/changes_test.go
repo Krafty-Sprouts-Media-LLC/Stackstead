@@ -1,6 +1,7 @@
 // Tests for what changed before a problem (design 2026-11-20-alert-cause,
 // 7.6): the newest change in the 30 minutes before, named with who made it;
-// Stackstead's own entries are not changes; a variable's value never shows.
+// deploys come from the deployments, however they started; staged edits and
+// Stackstead's own entries are not changes.
 package alerts_test
 
 import (
@@ -34,33 +35,27 @@ func (w *rworld) entry(t *testing.T, kind, action, label, summary string, at tim
 	}
 }
 
-// deploy records a deploy of the service at a time.
-func (w *rworld) deploy(t *testing.T, at time.Time, summary string) {
+// deploy records a deploy of the service that went live at a time.
+func (w *rworld) deploy(t *testing.T, at time.Time, trigger, by, sha, msg string) {
 	t.Helper()
 	ctx := context.Background()
-	id := uuid.New()
 	var env uuid.UUID
 	_ = w.pool.QueryRow(ctx, `select environment_id from services where id = $1`, w.svc).Scan(&env)
-	if _, err := w.pool.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, service_id, service_ids, trigger) values ($1, $2, $3, $4, array[$4]::uuid[], 'dashboard')`,
-		id, w.ws, env, w.svc); err != nil {
+	if _, err := w.pool.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, service_id, service_ids, trigger, status, started_by, commit_sha, commit_message, tag, finished_at)
+		values ($1, $2, $3, $4, array[$4]::uuid[], $5, 'succeeded', $6, $7, $8, 'v2', $9)`, uuid.New(), w.ws, env, w.svc, trigger, by, sha, msg, at); err != nil {
 		t.Fatal(err)
 	}
-	if err := activity.Insert(ctx, w.pool, activity.Entry{WorkspaceID: &w.ws, ActorKind: "person", ActorLabel: "Adaeze", Action: "deploy.start",
-		TargetKind: "deployment", TargetID: id.String(), Summary: summary}); err != nil {
-		t.Fatal(err)
-	}
-	_, _ = w.pool.Exec(ctx, `update activity set at = $1 where id = (select max(id) from activity)`, at)
 }
 
 func TestRecentChangeNamesDeploy(t *testing.T) {
 	w := newRWorld(t)
 	began := w.now
-	w.deploy(t, began.Add(-4*time.Minute), `Deployed shop-web: "Add image resizing" (8c41f0e)`)
+	w.deploy(t, began.Add(-4*time.Minute), "dashboard", "Adaeze", "8c41f0e2b", "Add image resizing")
 	c, err := alerts.RecentChange(context.Background(), w.pool, w.ws, w.svc, began)
 	if err != nil || c == nil {
 		t.Fatalf("change = %v, %v", c, err)
 	}
-	if got := c.Sentence(began); got != `Began 4 minutes after Adaeze: Deployed shop-web: "Add image resizing" (8c41f0e)` {
+	if got := c.Sentence(began); got != `Began 4 minutes after Adaeze: Deployed "Add image resizing" (8c41f0e)` {
 		t.Fatalf("sentence %q", got)
 	}
 	if !strings.Contains(c.Link, "/deployments/") {
@@ -85,7 +80,23 @@ func TestOwnEntriesAreNotChanges(t *testing.T) {
 	}
 }
 
-func TestChangeNamesNoValue(t *testing.T) {
+// A push deploy writes no Activity entry; it is still the change.
+func TestPushDeployIsAChange(t *testing.T) {
+	w := newRWorld(t)
+	began := w.now
+	w.deploy(t, began.Add(-2*time.Minute), "git", "", "a1b2c3d4", "Fix the cart")
+	c, err := alerts.RecentChange(context.Background(), w.pool, w.ws, w.svc, began)
+	if err != nil || c == nil {
+		t.Fatalf("change = %v, %v", c, err)
+	}
+	if got := c.Sentence(began); got != `Began 2 minutes after GitHub: Deployed "Fix the cart" (a1b2c3d)` {
+		t.Fatalf("sentence %q", got)
+	}
+}
+
+// A variable set but not deployed has not reached the service: no change,
+// so its name is never offered as a cause either.
+func TestStagedVariableIsNotAChange(t *testing.T) {
 	w := newRWorld(t)
 	ctx := context.Background()
 	box, _ := secrets.LoadOrCreateKey(filepath.Join(t.TempDir(), "k"))
@@ -99,20 +110,21 @@ func TestChangeNamesNoValue(t *testing.T) {
 	}
 	var at time.Time
 	_ = w.pool.QueryRow(ctx, `select max(at) from activity where action = 'variable.set'`).Scan(&at)
-	c, err := alerts.RecentChange(ctx, w.pool, w.ws, w.svc, at.Add(2*time.Minute))
-	if err != nil || c == nil {
-		t.Fatalf("change = %v, %v", c, err)
+	if c, err := alerts.RecentChange(ctx, w.pool, w.ws, w.svc, at.Add(2*time.Minute)); err != nil || c != nil {
+		t.Fatalf("change = %+v, %v; want none for a staged variable", c, err)
 	}
-	s := c.Sentence(at.Add(2 * time.Minute))
-	if !strings.Contains(s, "STRIPE_KEY") || strings.Contains(s, "sk_live_X") {
-		t.Fatalf("sentence %q", s)
+	// Deployed, it is the deploy that counts.
+	w.deploy(t, at.Add(time.Minute), "dashboard", "Adaeze", "", "")
+	c, _ := alerts.RecentChange(ctx, w.pool, w.ws, w.svc, at.Add(2*time.Minute))
+	if c == nil || c.Action != "deploy.start" || strings.Contains(c.Sentence(at.Add(2*time.Minute)), "STRIPE_KEY") {
+		t.Fatalf("change = %+v", c)
 	}
 }
 
 func TestChangeOlderThan30MinutesIgnored(t *testing.T) {
 	w := newRWorld(t)
 	began := w.now
-	w.deploy(t, began.Add(-31*time.Minute), "Deployed shop-web")
+	w.deploy(t, began.Add(-31*time.Minute), "dashboard", "Adaeze", "", "")
 	ctx := context.Background()
 	if c, _ := alerts.RecentChange(ctx, w.pool, w.ws, w.svc, began); c != nil {
 		t.Fatalf("change = %+v, want none past 30 minutes", c)

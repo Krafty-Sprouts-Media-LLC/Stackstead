@@ -38,13 +38,14 @@ const exitFresh = 2 * time.Minute
 
 // died records that a copy of service stopped on its own, with the exit
 // code and out-of-memory flag from Docker's events when they came just
-// before; otherwise the code Docker still shows.
-func (r *Reconciler) died(c proto.ContainerState, at time.Time) {
+// before; otherwise the code Docker still shows, which a copy Docker
+// already restarted no longer has (stopped is false: it is running again).
+func (r *Reconciler) died(c proto.ContainerState, at time.Time, stopped bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	d := proto.Death{ServiceID: c.ServiceID, Container: c.Name, At: at, ExitCode: c.ExitCode}
+	d := proto.Death{ServiceID: c.ServiceID, Container: c.Name, At: at, ExitCode: c.ExitCode, ExitUnknown: !stopped}
 	if e, ok := r.exits[c.Name]; ok && at.Sub(e.at) < exitFresh && e.at.Sub(at) < exitFresh {
-		d.ExitCode, d.OOMKilled, d.At = e.code, e.oom, e.at
+		d.ExitCode, d.OOMKilled, d.At, d.ExitUnknown = e.code, e.oom, e.at, false
 		delete(r.exits, c.Name)
 	}
 	r.deaths = append(r.deaths, d)
@@ -74,7 +75,7 @@ func (r *Reconciler) noteRestarts(cs []proto.ContainerState, at time.Time) {
 	}
 	r.mu.Unlock()
 	for _, c := range deaths {
-		r.died(c, at)
+		r.died(c, at, false)
 	}
 }
 

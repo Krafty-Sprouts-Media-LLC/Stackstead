@@ -194,7 +194,9 @@ func RegisterRolloutActions(reg *actions.Registry, r *Rollout) {
 // v0.4.0" to the server's Activity (design 2026-11-20-alert-cause, 7.6).
 func RecordUpdates(pool *pgxpool.Pool, logf func(string, ...any)) func(uuid.UUID, string) {
 	return func(id uuid.UUID, version string) {
-		ctx := context.Background()
+		// Called under the rollout's lock: a slow database must not hold it.
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
 		var ws *uuid.UUID
 		var name string
 		if err := pool.QueryRow(ctx, `select workspace_id, name from servers where id = $1`, id).Scan(&ws, &name); err != nil {

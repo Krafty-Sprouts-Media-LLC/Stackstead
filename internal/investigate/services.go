@@ -33,7 +33,7 @@ type ServiceLine struct {
 // Crash is a copy of a service that ended on its own.
 type Crash struct {
 	At          time.Time `json:"at"`
-	ExitCode    int       `json:"exitCode"`
+	ExitCode    *int      `json:"exitCode"` // null when Docker restarted the copy before its exit was seen
 	OutOfMemory bool      `json:"outOfMemory"`
 }
 
@@ -165,15 +165,14 @@ func registerServices(reg *actions.Registry, d Deps) {
 				}
 			}
 			out["copiesWanted"], out["copiesRunning"], out["health"] = wanted, running, health
-			rows, err := tx.Query(ctx, `select at, exit_code from service_deaths where service_id = $1 and at > $2 order by at desc limit 50`,
+			rows, err := tx.Query(ctx, `select at, exit_code, oom_killed from service_deaths where service_id = $1 and at > $2 order by at desc limit 50`,
 				t.ID, d.now().Add(-24*time.Hour))
 			if err != nil {
 				return nil, err
 			}
 			crashes, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Crash, error) {
 				var x Crash
-				err := r.Scan(&x.At, &x.ExitCode)
-				x.OutOfMemory = x.ExitCode == 137
+				err := r.Scan(&x.At, &x.ExitCode, &x.OutOfMemory)
 				return x, err
 			})
 			if err != nil {

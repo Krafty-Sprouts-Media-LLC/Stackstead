@@ -357,7 +357,7 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 				used[n] = true
 			case ok && h == hash:
 				// A current copy that stopped: replace it.
-				r.died(c, r.Now())
+				r.died(c, r.Now(), true)
 				r.keepLastOutput(ctx, c)
 				if err := r.Driver.Remove(ctx, c.Name); err != nil {
 					errs = append(errs, err)

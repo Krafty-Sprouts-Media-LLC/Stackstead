@@ -533,3 +533,30 @@ func TestRemovedSubjectsResolveSilently(t *testing.T) {
 		t.Fatalf("open %d, sent %d: a deleted service's alert should end without a message", w.open(t, alerts.KindStopped), len(w.rec.sent))
 	}
 }
+
+// The cause found when an alert opens is found again on later checks: when
+// it began does not move on with the window (review I3).
+func TestCauseKeptWhileTheProblemLasts(t *testing.T) {
+	w := newRWorld(t)
+	w.deployed(t)
+	w.tick(t, 2*time.Minute)
+	strength := func() string {
+		var s *string
+		_ = w.pool.QueryRow(context.Background(), `select cause_strength from alerts where kind = $1 and state = 'open'`, alerts.KindErrors).Scan(&s)
+		if s == nil {
+			return ""
+		}
+		return *s
+	}
+	w.errorRate(t, 50)
+	if got := strength(); got != alerts.Likely {
+		t.Fatalf("cause when it opened = %q, want likely (the deploy)", got)
+	}
+	for range 40 {
+		w.requests(t, 100, 50, 50)
+		w.tick(t, time.Minute)
+	}
+	if got := strength(); got != alerts.Likely {
+		t.Fatalf("cause 40 minutes on = %q, want still likely", got)
+	}
+}

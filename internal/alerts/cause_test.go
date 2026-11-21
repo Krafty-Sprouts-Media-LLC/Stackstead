@@ -164,6 +164,24 @@ func TestHeldAlertEndingFirstSendsNothing(t *testing.T) {
 	}
 }
 
+// A held alert that ends sends nothing, but Activity records it ended.
+func TestHeldAlertEndingIsInActivity(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	_, sid := w.server(t)
+	svc := uuid.New()
+	a := w.alert(svc, "booking-api")
+	a.Cause = byServer(sid, alerts.Known)
+	_ = w.e.Raise(ctx, a)
+	w.now = w.now.Add(time.Minute)
+	_ = w.e.Clear(ctx, &w.ws, alerts.KindStopped, svc)
+	var n int
+	_ = w.pool.QueryRow(ctx, `select count(*) from activity where action = 'alert.resolved' and target_id = $1`, svc.String()).Scan(&n)
+	if n != 1 {
+		t.Fatalf("alert.resolved entries for the held alert = %d, want 1", n)
+	}
+}
+
 func TestCausedByNeverLoops(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()

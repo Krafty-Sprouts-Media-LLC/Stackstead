@@ -155,8 +155,10 @@ func TestRestartWithoutEventStillCounts(t *testing.T) {
 	if err := r.Heal(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if d := r.TakeDeaths(); len(d) != 1 || d[0].OOMKilled {
-		t.Fatalf("deaths = %+v, want one, not flagged", d)
+	// Docker restarted it before its exit was seen: the code is not known,
+	// rather than the 0 of a copy running again.
+	if d := r.TakeDeaths(); len(d) != 1 || d[0].OOMKilled || !d[0].ExitUnknown {
+		t.Fatalf("deaths = %+v, want one, not flagged, exit unknown", d)
 	}
 }
 

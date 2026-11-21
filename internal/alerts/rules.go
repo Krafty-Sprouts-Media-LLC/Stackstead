@@ -127,7 +127,7 @@ func (r *Rules) since(ctx context.Context, svc uuid.UUID, now time.Time, window 
 	from := now.Add(-window)
 	var ended *time.Time
 	_ = r.pool().QueryRow(ctx, `select max(finished_at) from deployments
-		where (service_id = $1 or $1 = any(service_ids)) and finished_at is not null`, svc).Scan(&ended)
+		where (service_id = $1 or $1 = any(service_ids)) and finished_at is not null and finished_at <= $2`, svc, now).Scan(&ended)
 	if ended != nil && ended.After(from) {
 		return *ended
 	}
@@ -202,12 +202,47 @@ func (r *Rules) errorsRule(ctx context.Context, s watched, now time.Time) error 
 			Matters: "Visitors are seeing error pages.",
 			Todo:    "Open its logs at the moment it started to see what failed.",
 			Link:    logsAt(s.ws, s.id, now.Add(-errorsWindow)),
-			Cause:   r.SiteCause(ctx, s.ws, s.id, s.server, KindErrors, now.Add(-errorsWindow), ""),
+			Cause:   r.SiteCause(ctx, s.ws, s.id, s.server, KindErrors, r.began(ctx, s, KindErrors, now, errorsWindow), ""),
 		})
 	case req == 0 || bad*100 < req*errorsClearPct:
 		return r.E.Clear(ctx, &s.ws, KindErrors, s.id)
 	}
 	return nil
+}
+
+// began is when a problem a rule sees over a window began: the window's
+// start, or the end of a deploy inside it, counted from when its alert
+// opened while it is open, so the cause stays as the window moves on.
+func (r *Rules) began(ctx context.Context, s watched, kind string, now time.Time, window time.Duration) time.Time {
+	if opened, ok := Opened(ctx, r.pool(), &s.ws, kind, s.id); ok {
+		now = opened
+	}
+	return r.since(ctx, s.id, now, window)
+}
+
+// stoppedBegan is when a service was first seen with no running copy. The
+// time is kept in memory, so after the control server restarts the open
+// alert's start is the earlier and truer one.
+func (r *Rules) stoppedBegan(ctx context.Context, s watched, since time.Time) time.Time {
+	if opened, ok := Opened(ctx, r.pool(), &s.ws, KindStopped, s.id); ok && opened.Add(-stoppedAfter).Before(since) {
+		return opened.Add(-stoppedAfter)
+	}
+	return since
+}
+
+// crashBegan is the first death of the crashing that is open now: deaths
+// leave the 15-minute window, but the crashing began with the first.
+func (r *Rules) crashBegan(ctx context.Context, s watched, first time.Time) time.Time {
+	from := Began(ctx, r.pool(), &s.ws, KindCrashing, s.id, crashWindow, first)
+	if !from.Before(first) {
+		return first
+	}
+	var earliest *time.Time
+	_ = r.pool().QueryRow(ctx, `select min(at) from service_deaths where service_id = $1 and at >= $2`, s.id, from).Scan(&earliest)
+	if earliest != nil && earliest.Before(first) {
+		return *earliest
+	}
+	return first
 }
 
 func (r *Rules) slowRule(ctx context.Context, s watched, now time.Time) error {
@@ -226,7 +261,7 @@ func (r *Rules) slowRule(ctx context.Context, s watched, now time.Time) error {
 			Matters: "Visitors wait, and some leave.",
 			Todo:    "Open its charts to see when it slowed down, then its logs from that moment.",
 			Link:    servicePage(s.ws, s.id, "metrics"),
-			Cause:   r.SiteCause(ctx, s.ws, s.id, s.server, KindSlow, now.Add(-slowWindow), ""),
+			Cause:   r.SiteCause(ctx, s.ws, s.id, s.server, KindSlow, r.began(ctx, s, KindSlow, now, slowWindow), ""),
 		})
 	case req == 0 || p50 != nil && *p50 < slowClearMs:
 		return r.E.Clear(ctx, &s.ws, KindSlow, s.id)
@@ -255,7 +290,7 @@ func (r *Rules) crashingRule(ctx context.Context, s watched, now time.Time) erro
 			Todo:    "Open its logs at the moment it started to see why it stops.",
 			Detail:  detail,
 			Link:    logsAt(s.ws, s.id, *first),
-			Cause:   r.ServiceCause(ctx, s.ws, s.id, s.server, KindCrashing, *first, nil),
+			Cause:   r.ServiceCause(ctx, s.ws, s.id, s.server, KindCrashing, r.crashBegan(ctx, s, *first), nil),
 		})
 	case n == 0:
 		return r.E.Clear(ctx, &s.ws, KindCrashing, s.id)
@@ -310,7 +345,7 @@ func (r *Rules) stoppedRule(ctx context.Context, s watched, now time.Time) error
 		Matters: "Its site, and anything that depends on it, is down.",
 		Todo:    "Open its logs to see why it cannot start.",
 		Link:    logsAt(s.ws, s.id, since),
-		Cause:   r.ServiceCause(ctx, s.ws, s.id, s.server, KindStopped, since, nil),
+		Cause:   r.ServiceCause(ctx, s.ws, s.id, s.server, KindStopped, r.stoppedBegan(ctx, s, since), nil),
 	})
 }
 

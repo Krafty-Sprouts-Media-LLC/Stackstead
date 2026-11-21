@@ -177,7 +177,9 @@ export function MetricsTab({ s }: { s: Service }) {
 									.map((d) => (
 										<li key={d.at} className="px-5 py-2 text-[13px]">
 											<b className="font-medium">{new Date(d.at).toLocaleString()}</b>
-											<span className="text-ink-2">, exit code {d.exitCode}</span>
+											<span className="text-ink-2">
+												{d.exitCode === null ? ', restarted by Docker' : `, exit code ${d.exitCode}`}
+											</span>
 											{d.exitCode === 137 && (
 												<span className="text-ink-3"> (stopped from outside, often for memory)</span>
 											)}
