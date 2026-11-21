@@ -1,0 +1,64 @@
+// Tests for which servers an app fits on (Add an app, plan Task 3).
+package apps
+
+import (
+	"context"
+	"strconv"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db/dbtest"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+)
+
+const mb = int64(1 << 20)
+
+func TestFits(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	ws, _ := tenancy.NewStore(pool).CreateWorkspace(ctx, pool, "W")
+	server := func(name string, cpus int, memMB int64, limitsMB ...int64) uuid.UUID {
+		id := uuid.New()
+		if _, err := pool.Exec(ctx, `insert into servers (id, workspace_id, name, cpu_count, mem_total_bytes, last_seen_at) values ($1, $2, $3, $4, $5, now())`,
+			id, ws.ID, name, cpus, memMB*mb); err != nil {
+			t.Fatal(err)
+		}
+		proj, env := uuid.New(), uuid.New()
+		_, _ = pool.Exec(ctx, `insert into projects (id, workspace_id, name) values ($1, $2, $3)`, proj, ws.ID, "p-"+name)
+		_, _ = pool.Exec(ctx, `insert into environments (id, workspace_id, project_id, name, server_id) values ($1, $2, $3, 'production', $4)`, env, ws.ID, proj, id)
+		for i, l := range limitsMB {
+			settings := `{}`
+			if l > 0 {
+				settings = `{"memoryBytes": ` + itoa(l*mb) + `}`
+			}
+			if _, err := pool.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, settings, live_settings, status)
+				values ($1, $2, $3, 'app', $4, 'x', '{}', $5, 'running')`, uuid.New(), ws.ID, env, "s"+itoa(int64(i)), settings); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return id
+	}
+	telema := Proposal{Name: "Telema", Parts: []Part{{MemoryMB: 512}, {MemoryMB: 512}, {MemoryMB: 512}, {MemoryMB: 128}, {MemoryMB: 256}, {Kind: KindLeftOut, MemoryMB: 64}}}
+
+	// No server at all.
+	if fs, err := Fits(ctx, pool, ws.ID, telema); err != nil || len(fs) != 0 {
+		t.Fatalf("fits with no server = %+v, %v", fs, err)
+	}
+	test := server("test-01", 1, 1024, 200)
+	fs, _ := Fits(ctx, pool, ws.ID, telema)
+	if len(fs) != 1 || fs[0].Fits || fs[0].Why != "Does not fit: Telema needs about 1.9 GB, test-01 has 0.8 GB free." || fs[0].ID != test {
+		t.Fatalf("only test-01 = %+v", fs)
+	}
+	// 16 GB with 11.5 GB of limits, one service with none (counted 256 MB).
+	apps := server("apps-01", 8, 16*1024, 11*1024+512-256, 0)
+	fs, _ = Fits(ctx, pool, ws.ID, telema)
+	if len(fs) != 2 || fs[0].ID != apps || !fs[0].Fits || fs[0].FreeMB != 4608 || fs[0].Spec != "8 vCPU, 16 GB" || fs[0].NeedMB != 1920 || fs[1].Fits {
+		t.Fatalf("fits = %+v", fs)
+	}
+	if fs[0].Why != "Fits." {
+		t.Fatalf("why = %q", fs[0].Why)
+	}
+}
+
+func itoa(n int64) string { return strconv.FormatInt(n, 10) }
