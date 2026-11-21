@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home · Stackstead</title>
+<link rel="stylesheet" href="system.css">
+<style>
+/* Only Home. */
+.hello { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin: 4px 0 20px; }
+.hello h1 { margin: 0; font-size: 28px; font-weight: 680; letter-spacing: -0.025em; line-height: 1.15; }
+.hello p { margin: 6px 0 0; color: var(--ink-2); font-size: 15px; }
+.hello .tools { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.stat { padding: 16px 18px; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: center; transition: transform 0.15s, box-shadow 0.15s; }
+.stat:hover { transform: translateY(-2px); box-shadow: var(--lift); }
+.stat .k { font-size: 13px; color: var(--ink-3); }
+.stat .v { grid-column: 1 / -1; font-size: 26px; font-weight: 680; letter-spacing: -0.02em; margin-top: 6px; display: flex; align-items: baseline; gap: 8px; }
+.stat .v small { font-size: 13px; font-weight: 500; color: var(--ink-3); letter-spacing: 0; }
+.stat .n { grid-column: 1 / -1; font-size: 12.5px; color: var(--ink-3); display: flex; align-items: center; gap: 6px; min-height: 20px; }
+.days { display: inline-flex; gap: 3px; }
+.days i { width: 7px; height: 16px; border-radius: 3px; background: var(--ok); opacity: 0.85; }
+
+.cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; margin-top: 18px; align-items: start; }
+.stack { display: grid; gap: 18px; min-width: 0; }
+
+/* What needs you: the dashboard leads. */
+.need { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 14px; align-items: center; padding: 14px 0; }
+.need + .need { border-top: 1px solid var(--line); }
+.need b { font-weight: 620; font-size: 15px; }
+.need .why { grid-column: 2; font-size: 13.5px; color: var(--ink-2); }
+.need .why strong { font-weight: 600; color: var(--ink); }
+.need .acts { grid-row: 1 / span 2; grid-column: 3; display: flex; gap: 8px; }
+.picks { grid-column: 2 / -1; display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
+.pick { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px 5px 5px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-size: 13.5px; font-weight: 550; transition: border-color 0.12s, background 0.12s; }
+.pick:hover { border-color: var(--ink-3); }
+.pick[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
+.pick small { font-weight: 450; color: var(--ink-3); font-size: 12px; }
+.pick.no { opacity: 0.55; cursor: not-allowed; }
+
+/* An app is one thing with its parts inside. */
+.apps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.app-card { padding: 16px 18px; display: grid; gap: 12px; transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s; }
+.app-card:hover { transform: translateY(-2px); box-shadow: var(--lift); border-color: color-mix(in oklch, var(--line), var(--ink) 12%); }
+.app-top { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.app-top .name { display: grid; min-width: 0; line-height: 1.3; }
+.app-top b { font-size: 15.5px; font-weight: 640; }
+.app-top .repo { font-size: 12.5px; color: var(--ink-3); display: flex; align-items: center; gap: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app-top .repo .icon { width: 13px; height: 13px; }
+.app-top .pill { margin-left: auto; }
+.parts { display: flex; flex-wrap: wrap; gap: 6px; }
+.part { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: 9px; background: var(--sunken); font-size: 12.5px; color: var(--ink-2); }
+.part .icon { width: 13px; height: 13px; color: var(--ink-3); }
+.part.warn { background: var(--warn-soft); color: var(--warn-ink); font-weight: 550; }
+.part.warn .icon { color: var(--warn-ink); }
+.part.run { background: var(--run-soft); color: var(--run-ink); }
+.app-foot { display: grid; grid-template-columns: auto minmax(60px, 1fr) auto; gap: 10px; align-items: center; font-size: 12.5px; color: var(--ink-3); }
+.app-foot .where { display: inline-flex; align-items: center; gap: 5px; }
+.app-foot .icon { width: 13px; height: 13px; }
+.more { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.mini { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px 5px 5px; border-radius: 12px; border: 1px solid var(--line); font-size: 13.5px; font-weight: 550; background: var(--surface); }
+.mini:hover { background: var(--sunken); }
+.mini::after { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+[hidden] { display: none !important; }
+
+/* The narrow column. */
+.srv { padding: 12px 0; display: grid; gap: 8px; }
+.srv + .srv { border-top: 1px solid var(--line); }
+.srv-top { display: flex; align-items: center; gap: 10px; }
+.srv-top b { font-weight: 620; }
+.srv-top span { font-size: 12.5px; color: var(--ink-3); }
+.srv-top .pill { margin-left: auto; }
+.gauges { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.gauge { display: grid; gap: 4px; font-size: 12px; color: var(--ink-3); }
+.gauge span { display: flex; justify-content: space-between; }
+.gauge b { color: var(--ink); font-weight: 600; }
+.note { font-size: 12.5px; color: var(--ink-2); background: var(--sunken); border-radius: 10px; padding: 8px 10px; display: flex; gap: 8px; align-items: center; }
+.note .icon { width: 15px; height: 15px; color: var(--accent); }
+.feed { display: grid; }
+.feed a { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 9px 0; font-size: 13.5px; }
+.feed a + a { border-top: 1px solid var(--line); }
+.feed a:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.feed .dot { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; background: var(--sunken); color: var(--ink-2); }
+.feed .dot .icon { width: 14px; height: 14px; }
+.feed .dot.ok { background: var(--ok-soft); color: var(--ok-ink); }
+.feed .dot.run { background: var(--run-soft); color: var(--run-ink); }
+.feed .dot.warn { background: var(--warn-soft); color: var(--warn-ink); }
+.feed b { font-weight: 580; }
+.feed time { font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+.feed span { color: var(--ink-3); }
+
+.demo { position: fixed; right: 16px; bottom: 16px; z-index: 20; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--lift); font-size: 12.5px; color: var(--ink-3); }
+
+@media (max-width: 1180px) {
+	.cols { grid-template-columns: minmax(0, 1fr); }
+	.stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) {
+	.apps { grid-template-columns: minmax(0, 1fr); }
+	.hello h1 { font-size: 23px; }
+	.need { grid-template-columns: auto minmax(0, 1fr); }
+	.need .acts { grid-row: auto; grid-column: 2; margin-top: 8px; }
+	.stat .v { font-size: 22px; }
+}
+</style>
+</head>
+<body>
+
+<main class="page">
+	<div class="hello">
+		<div>
+			<h1>Good morning, Kingsley</h1>
+			<p>16 apps are running on 2 servers. One thing needs you, and test-01 is ready for its first app.</p>
+		</div>
+		<div class="tools">
+			<a class="btn" href="#"><svg class="icon"><use href="#i-server"/></svg>Add a server</a>
+			<a class="btn primary" href="#"><svg class="icon"><use href="#i-plus"/></svg>New app</a>
+		</div>
+	</div>
+
+	<section class="stats" aria-label="At a glance">
+		<a class="card stat" href="#">
+			<span class="itile"><svg class="icon"><use href="#i-layers"/></svg></span>
+			<span class="k">Apps</span>
+			<span class="v num">16 <small>running</small></span>
+			<span class="n"><span class="pill run" style="height:20px;font-size:11.5px">1 deploying</span></span>
+		</a>
+		<a class="card stat" href="#">
+			<span class="itile ok"><svg class="icon"><use href="#i-server"/></svg></span>
+			<span class="k">Servers</span>
+			<span class="v num">2 <small>online</small></span>
+			<span class="n">apps-01 and test-01</span>
+		</a>
+		<a class="card stat" href="#">
+			<span class="itile ok"><svg class="icon"><use href="#i-shield-check"/></svg></span>
+			<span class="k">Backups</span>
+			<span class="v num">16 <small>of 16 last night</small></span>
+			<span class="n"><span class="days" title="The last 7 nights all worked"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>7 good nights</span>
+		</a>
+		<a class="card stat" href="#">
+			<span class="itile warn"><svg class="icon"><use href="#i-bell-ring"/></svg></span>
+			<span class="k">Alerts</span>
+			<span class="v num">1 <small>open</small></span>
+			<span class="n">Its cause is known</span>
+		</a>
+	</section>
+
+	<div class="cols">
+		<div class="stack">
+			<section class="card" aria-labelledby="needs">
+				<div class="card-head">
+					<span class="itile"><svg class="icon"><use href="#i-wand-sparkles"/></svg></span>
+					<div><h2 id="needs">Next for you</h2><p>What Stackstead would do, ready for your OK</p></div>
+				</div>
+				<div class="card-body" style="padding-top:0">
+					<div class="need">
+						<span class="itile warn"><svg class="icon"><use href="#i-triangle-alert"/></svg></span>
+						<b>Telema's worker keeps restarting</b>
+						<span class="acts"><a class="btn primary" href="#">Give it 1 GB</a><a class="btn ghost" href="#">See why</a></span>
+						<span class="why"><strong>Cause:</strong> it ran out of memory at its 512 MB limit, 3 times since 09:40. apps-01 has 9 GB free.</span>
+					</div>
+					<div class="need">
+						<span class="itile run"><svg class="icon"><use href="#i-server"/></svg></span>
+						<b>test-01 joined 20 minutes ago and is empty</b>
+						<span class="acts"><a class="btn primary" href="#" id="setup">Set up Happy</a></span>
+						<span class="why">It has 1 vCPU and 1 GB. These fit it; pick one to start with.</span>
+						<div class="picks" role="group" aria-label="Apps that fit test-01">
+							<button class="pick" aria-pressed="true" data-app="Happy"><span class="logo sm express">ex</span>Happy <small>about 180 MB</small></button>
+							<button class="pick" aria-pressed="false" data-app="Searchtura"><span class="logo sm express">ex</span>Searchtura <small>about 160 MB</small></button>
+							<button class="pick" aria-pressed="false" data-app="ImagePressor"><span class="logo sm express">ex</span>ImagePressor <small>about 300 MB</small></button>
+							<span class="pick no" title="Its video and audio workers need about 6 GB"><span class="logo sm next">N</span>biobele <small>needs 6 GB</small></span>
+						</div>
+					</div>
+				</div>
+			</section>
+
+			<section class="card" aria-labelledby="apps">
+				<div class="card-head">
+					<span class="itile plain"><svg class="icon"><use href="#i-layers"/></svg></span>
+					<div><h2 id="apps">Your apps</h2><p>Each with its parts inside</p></div>
+					<div class="tools">
+						<div class="seg" aria-label="Which apps">
+							<button aria-pressed="true" data-show="all">All <small>16</small></button>
+							<button aria-pressed="false" data-show="warn">Needs you <small>1</small></button>
+							<button aria-pressed="false" data-show="run">Deploying <small>1</small></button>
+						</div>
+					</div>
+				</div>
+				<div class="card-body">
+					<div class="apps">
+						<a class="card app-card" href="#" data-state="warn">
+							<div class="app-top">
+								<span class="logo next">N</span>
+								<span class="name"><b>Telema</b><span class="repo"><svg class="icon"><use href="#i-git-branch"/></svg>GitHub, main</span></span>
+								<span class="pill warn">Needs you</span>
+							</div>
+							<div class="parts">
+								<span class="part"><svg class="icon"><use href="#i-globe"/></svg>Web</span>
+								<span class="part warn"><svg class="icon"><use href="#i-cog"/></svg>Worker, restarting</span>
+								<span class="part"><svg class="icon"><use href="#i-database"/></svg>PostgreSQL 18</span>
+								<span class="part"><svg class="icon"><use href="#i-zap"/></svg>Redis</span>
+								<span class="part"><svg class="icon"><use href="#i-hard-drive"/></svg>Files</span>
+							</div>
+							<div class="app-foot">
+								<span class="where"><svg class="icon"><use href="#i-server"/></svg>apps-01</span>
+								<span class="meter warn" title="1.4 of 1.5 GB of memory"><i style="width:93%"></i></span>
+								<span>Deployed 2 h ago</span>
+							</div>
+						</a>
+						<a class="card app-card" href="#" data-state="run">
+							<div class="app-top">
+								<span class="logo next">N</span>
+								<span class="name"><b>biobele</b><span class="repo"><svg class="icon"><use href="#i-git-branch"/></svg>GitHub, main</span></span>
+								<span class="pill run">Deploying</span>
+							</div>
+							<div class="parts">
+								<span class="part run"><svg class="icon"><use href="#i-globe"/></svg>Web, building</span>
+								<span class="part"><svg class="icon"><use href="#i-cog"/></svg>4 media workers</span>
+								<span class="part"><svg class="icon"><use href="#i-database"/></svg>PostgreSQL 18</span>
+							</div>
+							<div class="app-foot">
+								<span class="where"><svg class="icon"><use href="#i-server"/></svg>apps-01</span>
+								<span class="meter" title="4.1 of 6 GB of memory"><i style="width:68%"></i></span>
+								<span>Step 2 of 4, 1 min</span>
+							</div>
+						</a>
+						<a class="card app-card" href="#" data-state="ok">
+							<div class="app-top">
+								<span class="logo hono">B</span>
+								<span class="name"><b>Bingegy</b><span class="repo"><svg class="icon"><use href="#i-git-branch"/></svg>GitHub, main</span></span>
+								<span class="pill ok">Running</span>
+							</div>
+							<div class="parts">
+								<span class="part"><svg class="icon"><use href="#i-globe"/></svg>Web</span>
+								<span class="part"><svg class="icon"><use href="#i-database"/></svg>PostgreSQL 18</span>
+								<span class="part"><svg class="icon"><use href="#i-zap"/></svg>Redis</span>
+								<span class="part"><svg class="icon"><use href="#i-search"/></svg>Meilisearch</span>
+								<span class="part"><svg class="icon"><use href="#i-hard-drive"/></svg>Files</span>
+							</div>
+							<div class="app-foot">
+								<span class="where"><svg class="icon"><use href="#i-server"/></svg>apps-01</span>
+								<span class="meter" title="1.1 of 2 GB of memory"><i style="width:55%"></i></span>
+								<span>Deployed yesterday</span>
+							</div>
+						</a>
+						<a class="card app-card" href="#" data-state="ok">
+							<div class="app-top">
+								<span class="logo click">C</span>
+								<span class="name"><b>Countlytics</b><span class="repo"><svg class="icon"><use href="#i-git-branch"/></svg>GitHub, main</span></span>
+								<span class="pill ok">Running</span>
+							</div>
+							<div class="parts">
+								<span class="part"><svg class="icon"><use href="#i-globe"/></svg>Web</span>
+								<span class="part"><svg class="icon"><use href="#i-chart-column"/></svg>ClickHouse</span>
+								<span class="part"><svg class="icon"><use href="#i-database"/></svg>PostgreSQL 18</span>
+							</div>
+							<div class="app-foot">
+								<span class="where"><svg class="icon"><use href="#i-server"/></svg>apps-01</span>
+								<span class="meter" title="2.2 of 4 GB of memory"><i style="width:55%"></i></span>
+								<span>Deployed 3 days ago</span>
+							</div>
+						</a>
+						<a class="card app-card" href="#" data-state="ok">
+							<div class="app-top">
+								<span class="logo laravel">L</span>
+								<span class="name"><b>Teme</b><span class="repo"><svg class="icon"><use href="#i-git-branch"/></svg>GitHub, main</span></span>
+								<span class="pill ok">Running</span>
+							</div>
+							<div class="parts">
+								<span class="part"><svg class="icon"><use href="#i-globe"/></svg>Web</span>
+								<span class="part"><svg class="icon"><use href="#i-cog"/></svg>Worker</span>
+								<span class="part"><svg class="icon"><use href="#i-database"/></svg>PostgreSQL 18</span>
+								<span class="part"><svg class="icon"><use href="#i-zap"/></svg>Valkey</span>
+							</div>
+							<div class="app-foot">
+								<span class="where"><svg class="icon"><use href="#i-server"/></svg>apps-01</span>
+								<span class="meter" title="0.7 of 1.5 GB of memory"><i style="width:47%"></i></span>
+								<span>Deployed 5 h ago</span>
+							</div>
+						</a>
+						<a class="card app-card" href="#" data-state="ok">
+							<div class="app-top">
+								<span class="logo next">N</span>
+								<span class="name"><b>almanica</b><span class="repo"><svg class="icon"><use href="#i-globe"/></svg>almanica.com</span></span>
+								<span class="pill ok">Running</span>
+							</div>
+							<div class="parts">
+								<span class="part"><svg class="icon"><use href="#i-globe"/></svg>Web</span>
+							</div>
+							<div class="app-foot">
+								<span class="where"><svg class="icon"><use href="#i-server"/></svg>apps-01</span>
+								<span class="meter" title="0.3 of 1 GB of memory"><i style="width:30%"></i></span>
+								<span>Deployed 2 days ago</span>
+							</div>
+						</a>
+					</div>
+					<div class="more" id="more" hidden>
+						<a class="mini" href="#"><span class="logo sm next">N</span>Beleteye</a>
+						<a class="mini" href="#"><span class="logo sm next">N</span>plantnimals</a>
+						<a class="mini" href="#"><span class="logo sm next">N</span>yenimibo</a>
+						<a class="mini" href="#"><span class="logo sm next">N</span>Pinney</a>
+						<a class="mini" href="#"><span class="logo sm next">N</span>Biribo</a>
+						<a class="mini" href="#"><span class="logo sm express">ex</span>Happy</a>
+						<a class="mini" href="#"><span class="logo sm express">ex</span>Searchtura</a>
+						<a class="mini" href="#"><span class="logo sm express">ex</span>SISE</a>
+						<a class="mini" href="#"><span class="logo sm express">ex</span>ImagePressor</a>
+						<a class="mini" href="#"><span class="logo sm wp">W</span>WordPress sites</a>
+					</div>
+					<div style="margin-top:14px"><button class="btn ghost" id="all" aria-expanded="false">Show the other 10<svg class="icon"><use href="#i-chevron-down"/></svg></button></div>
+				</div>
+			</section>
+		</div>
+
+		<div class="stack">
+			<section class="card" aria-labelledby="servers">
+				<div class="card-head">
+					<span class="itile plain"><svg class="icon"><use href="#i-server"/></svg></span>
+					<div><h2 id="servers">Servers</h2></div>
+				</div>
+				<div class="card-body" style="padding-top:0">
+					<a class="srv" href="#">
+						<div class="srv-top"><b>apps-01</b><span>8 vCPU, 16 GB</span><span class="pill ok">Online</span></div>
+						<div class="gauges">
+							<div class="gauge"><span>CPU <b class="num">24%</b></span><div class="meter"><i style="width:24%"></i></div></div>
+							<div class="gauge"><span>Memory <b class="num">44%</b></span><div class="meter"><i style="width:44%"></i></div></div>
+							<div class="gauge"><span>Disk <b class="num">61%</b></span><div class="meter"><i style="width:61%"></i></div></div>
+						</div>
+					</a>
+					<a class="srv" href="#">
+						<div class="srv-top"><b>test-01</b><span>1 vCPU, 1 GB</span><span class="pill ok">Online</span></div>
+						<div class="gauges">
+							<div class="gauge"><span>CPU <b class="num">2%</b></span><div class="meter"><i style="width:2%"></i></div></div>
+							<div class="gauge"><span>Memory <b class="num">21%</b></span><div class="meter"><i style="width:21%"></i></div></div>
+							<div class="gauge"><span>Disk <b class="num">12%</b></span><div class="meter"><i style="width:12%"></i></div></div>
+						</div>
+						<div class="note"><svg class="icon"><use href="#i-sparkles"/></svg>Empty. Room for about three small apps.</div>
+					</a>
+				</div>
+			</section>
+
+			<section class="card" aria-labelledby="recent">
+				<div class="card-head">
+					<span class="itile plain"><svg class="icon"><use href="#i-activity"/></svg></span>
+					<div><h2 id="recent">Today</h2></div>
+					<div class="tools"><a class="btn ghost" href="#" style="height:30px;padding:0 10px">All<svg class="icon"><use href="#i-arrow-right"/></svg></a></div>
+				</div>
+				<div class="card-body feed" style="padding-top:0">
+					<a href="#"><span class="dot run"><svg class="icon"><use href="#i-rocket"/></svg></span><span><b>biobele</b> <span>is deploying from main</span></span><time>1 min</time></a>
+					<a href="#"><span class="dot ok"><svg class="icon"><use href="#i-server"/></svg></span><span><b>test-01</b> <span>joined</span></span><time>20 min</time></a>
+					<a href="#"><span class="dot warn"><svg class="icon"><use href="#i-triangle-alert"/></svg></span><span><b>Telema</b> <span>worker ran out of memory</span></span><time>09:40</time></a>
+					<a href="#"><span class="dot ok"><svg class="icon"><use href="#i-rocket"/></svg></span><span><b>Telema</b> <span>deployed by you</span></span><time>09:12</time></a>
+					<a href="#"><span class="dot ok"><svg class="icon"><use href="#i-shield-check"/></svg></span><span><b>Backups</b> <span>16 of 16 finished</span></span><time>02:14</time></a>
+				</div>
+			</section>
+		</div>
+	</div>
+</main>
+
+<div class="demo" aria-label="Drawing controls">Colours
+	<div class="seg">
+		<button data-tone-pick="paper" aria-pressed="true">Paper</button>
+		<button data-tone-pick="mist" aria-pressed="false">Mist</button>
+	</div>
+</div>
+
+<script>window.PAGE = { area: 'home', crumbs: ['Home'] }</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script>
+// The picks: one app chosen for test-01, and the button follows it.
+const setup = document.getElementById('setup')
+document.querySelectorAll('button.pick').forEach((b) =>
+	b.addEventListener('click', () => {
+		document.querySelectorAll('button.pick').forEach((x) => x.setAttribute('aria-pressed', String(x === b)))
+		setup.textContent = `Set up ${b.dataset.app}`
+	}),
+)
+// The filter over the apps.
+document.querySelectorAll('[data-show]').forEach((b) =>
+	b.addEventListener('click', () => {
+		document.querySelectorAll('[data-show]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)))
+		document.querySelectorAll('.app-card').forEach((c) => {
+			c.hidden = b.dataset.show !== 'all' && c.dataset.state !== b.dataset.show
+		})
+	}),
+)
+// The rest of the apps, on request.
+const all = document.getElementById('all')
+all.addEventListener('click', () => {
+	const more = document.getElementById('more')
+	more.hidden = !more.hidden
+	all.setAttribute('aria-expanded', String(!more.hidden))
+	all.firstChild.textContent = more.hidden ? 'Show the other 10' : 'Show fewer'
+})
+</script>
+</body>
+</html>
