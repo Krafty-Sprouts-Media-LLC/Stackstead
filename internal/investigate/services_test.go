@@ -312,3 +312,18 @@ func TestRecentChangesAroundTheService(t *testing.T) {
 		t.Fatalf("a viewer's recent changes: %s", raw)
 	}
 }
+
+func TestListAlertsCauseIsUntrusted(t *testing.T) {
+	w := newWorld(t)
+	_, _ = w.pool.Exec(context.Background(), `insert into alerts (id, workspace_id, kind, subject_kind, subject_id, name, severity, opened_at, title, what, matters, todo,
+		cause_strength, cause_text) values ($1, $2, 'stopped', 'service', $3, 'a-web', 'outage', $4, 'Stopped: a-web', 'x', 'y', 'z', 'likely', 'Began 4 minutes after Adaeze: Deployed a-web')`,
+		uuid.New(), w.ws, w.web, w.now.Add(-time.Hour))
+	out, err := w.ask(w.dev, all, "list_alerts", map[string]any{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := out["alerts"].([]any)[0].(map[string]any)
+	if a["cause_strength"] != "likely" || a["untrusted_cause"] != "Began 4 minutes after Adaeze: Deployed a-web" || a["cause"] != nil {
+		t.Fatalf("alert = %v", a)
+	}
+}

@@ -180,3 +180,23 @@ func TestAlertCountSaysWhenChecksArePaused(t *testing.T) {
 		t.Fatalf("count = %d %v, want paused and cut off", code, out)
 	}
 }
+
+func TestAlertAPIReturnsCause(t *testing.T) {
+	e := newAlertEnv(t)
+	c, ws := e.admin()
+	_, _, svc, _ := e.project(t, c, ws)
+	e.raise(t, ws, alerts.KindCrashing, "service", svc, "web")
+	if _, err := e.deps.Pool.Exec(context.Background(), `update alerts set cause_strength = 'known', cause_text = 'It ran out of memory.',
+		cause_short = 'out of memory', cause_facts = '[{"at":"2026-11-20T17:52:00Z","text":"Stopped by Docker for memory (exit 137)"}]',
+		cause_action = '{"label":"Change its memory","link":"/w/x/services/s/resources"}' where subject_id = $1`, svc); err != nil {
+		t.Fatal(err)
+	}
+	_, out := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/alerts?state=open", nil)
+	a := out["alerts"].([]any)[0].(map[string]any)
+	cause, _ := a["cause"].(map[string]any)
+	facts, _ := cause["facts"].([]any)
+	action, _ := cause["action"].(map[string]any)
+	if cause["strength"] != "known" || cause["short"] != "out of memory" || len(facts) != 1 || action["label"] != "Change its memory" {
+		t.Fatalf("cause = %v", a["cause"])
+	}
+}

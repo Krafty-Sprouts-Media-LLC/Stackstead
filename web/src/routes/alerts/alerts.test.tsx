@@ -212,3 +212,133 @@ describe('Paused checks', () => {
 		expect(screen.queryByText('edge-01 is not reporting')).not.toBeInTheDocument()
 	})
 })
+
+// The cause on every alert (redesign/v3/alert-cause.html).
+describe('Alert causes', () => {
+	const oom = alert({
+		cause: {
+			strength: 'known',
+			text: 'It ran out of memory. Docker stopped it at its 1 GB limit.',
+			short: 'out of memory',
+			facts: [
+				{ at: '2026-11-20T17:52:00Z', text: 'Stopped by Docker for memory (exit 137)' },
+				{ text: 'Before that change it used about 400 MB' },
+			],
+			action: { label: 'Change its memory', link: '/w/w1/services/s1/resources' },
+			held: false,
+		},
+	})
+	const one = (a: Alert) => api('owner', { [`GET ${W}/alerts?state=open`]: { body: { alerts: [a] } } })
+
+	it('an alert shows its cause and facts', async () => {
+		one(oom)
+		renderAt('/w/w1/alerts')
+		const detail = await screen.findByRole('region', { name: 'Stopped: shop-web' })
+		const cause = within(detail).getByRole('group', { name: 'Cause' })
+		expect(
+			within(cause).getByText('It ran out of memory. Docker stopped it at its 1 GB limit.'),
+		).toBeInTheDocument()
+		expect(within(cause).getByText(/Stopped by Docker for memory \(exit 137\)/)).toBeInTheDocument()
+		expect(within(cause).getByText('Before that change it used about 400 MB')).toBeInTheDocument()
+		const first = within(detail).getAllByRole('link')[0]
+		expect(first).toHaveTextContent('Change its memory')
+		expect(first).toHaveAttribute('href', '/w/w1/services/s1/resources')
+	})
+
+	it('a likely cause says it is a match in time', async () => {
+		one(
+			alert({
+				cause: {
+					strength: 'likely',
+					text: 'Began 2 minutes after Adaeze: Set variable DATABASE_URL for shop-web.',
+					short: 'a variables change',
+					facts: [],
+					action: { label: 'See that change', link: '/w/w1/services/s1/variables' },
+					held: false,
+				},
+			}),
+		)
+		renderAt('/w/w1/alerts')
+		const cause = await screen.findByRole('group', { name: 'Likely cause' })
+		expect(within(cause).getByText('A match in time, not proof.')).toBeInTheDocument()
+	})
+
+	it('no clear cause puts Investigate with AI first', async () => {
+		const ready = {
+			on: true,
+			provider: 'anthropic',
+			model: 'claude-sonnet-5-5',
+			capCents: 2000,
+			keySet: true,
+			installationOn: true,
+			spentMicros: 0,
+			allKnown: true,
+			models: {},
+			canChange: true,
+		}
+		api('owner', {
+			[`GET ${W}/assistant/settings`]: { body: ready },
+			[`GET ${W}/alerts?state=open`]: {
+				body: {
+					alerts: [
+						alert({
+							cause: {
+								strength: 'none',
+								text: 'Nothing Stackstead checks explains it.',
+								short: 'no clear cause',
+								facts: [{ text: 'Nothing changed in the hour before: no deploy, setting or variable' }],
+								action: { label: 'See its last log lines', link: '/w/w1/services/s1/logs' },
+								held: false,
+							},
+						}),
+					],
+				},
+			},
+		})
+		renderAt('/w/w1/alerts')
+		const detail = await screen.findByRole('region', { name: 'Stopped: shop-web' })
+		expect(within(detail).getByRole('group', { name: 'No clear cause' })).toBeInTheDocument()
+		const buttons = await within(detail).findAllByRole('button')
+		await waitFor(() =>
+			expect(within(detail).getAllByRole('button')[0]).toHaveTextContent('Investigate with AI'),
+		)
+		expect(buttons.length).toBeGreaterThan(0)
+	})
+
+	it('the list shows each cause in a few words', async () => {
+		one(oom)
+		renderAt('/w/w1/alerts')
+		const row = await screen.findByRole('option', { name: /Stopped: shop-web/ })
+		expect(within(row).getByText('Cause: out of memory')).toBeInTheDocument()
+	})
+
+	it('a held alert links to the alert that explains it', async () => {
+		const server = alert({
+			id: 'a9',
+			kind: 'server-silent',
+			subjectKind: 'server',
+			subjectId: 'sv1',
+			serviceId: null,
+			name: 'edge-01',
+			title: 'Not reporting: edge-01',
+			what: 'edge-01 has not reported for 6 minutes.',
+		})
+		const held = alert({
+			cause: {
+				strength: 'known',
+				text: 'Its server, edge-01, stopped reporting.',
+				short: 'edge-01 stopped reporting',
+				facts: [],
+				action: { label: "Open edge-01's alert", link: '/w/w1/alerts?alert=a9' },
+				causedBy: 'a9',
+				held: true,
+			},
+		})
+		api('owner', { [`GET ${W}/alerts?state=open`]: { body: { alerts: [held, server] } } })
+		renderAt('/w/w1/alerts')
+		const detail = await screen.findByRole('region', { name: 'Stopped: shop-web' })
+		expect(within(detail).getByText(/Not sent on its own: edge-01's alert covers it/)).toBeInTheDocument()
+		fireEvent.click(within(detail).getByRole('link', { name: "Open edge-01's alert" }))
+		expect(await screen.findByRole('region', { name: 'Not reporting: edge-01' })).toBeInTheDocument()
+	})
+})

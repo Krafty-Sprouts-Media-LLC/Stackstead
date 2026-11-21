@@ -25,6 +25,35 @@ export interface Alert {
 	detail: string
 	/** A dashboard path ("/w/..."). */
 	link: string
+	/** Why it happened, as far as Stackstead can tell; absent for kinds that take none. */
+	cause?: AlertCause | null
+}
+
+/** An alert's cause (redesign/v3/alert-cause.html). */
+export interface AlertCause {
+	strength: 'known' | 'likely' | 'none'
+	text: string
+	/** A few words, for the list. */
+	short: string
+	facts: { at?: string; text: string }[]
+	action?: { label: string; link: string }
+	/** The open alert that explains this one. */
+	causedBy?: string
+	/** Not sent on its own while the alert that explains it is open. */
+	held: boolean
+}
+
+/** What each strength is called on screen. */
+export const CAUSE_LABEL: Record<AlertCause['strength'], string> = {
+	known: 'Cause',
+	likely: 'Likely cause',
+	none: 'No clear cause',
+}
+
+/** The cause in a few words, for a list: "Cause: out of memory". */
+export function causeShort(c: AlertCause): string {
+	if (c.strength === 'none') return 'No clear cause'
+	return `${c.strength === 'known' ? 'Cause' : 'Likely'}: ${c.short}`
 }
 
 export interface AlertCount {

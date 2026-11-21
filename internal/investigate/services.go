@@ -63,6 +63,9 @@ type AlertLine struct {
 	What       string     `json:"untrusted_what"`
 	Matters    string     `json:"untrusted_matters"`
 	Todo       string     `json:"untrusted_todo"`
+	// The cause, as far as Stackstead can tell: known, likely or none.
+	CauseStrength string `json:"cause_strength,omitempty"`
+	Cause         string `json:"untrusted_cause,omitempty"`
 }
 
 // ChangeLine is one thing that changed around a service.
@@ -421,7 +424,7 @@ func alertsFor(ctx context.Context, tx pgx.Tx, c actions.Call, svc *uuid.UUID, o
 			}
 		}
 	}
-	rows, err := tx.Query(ctx, `select title, severity, state, opened_at, resolved_at, what, matters, todo from alerts
+	rows, err := tx.Query(ctx, `select title, severity, state, opened_at, resolved_at, what, matters, todo, cause_strength, cause_text from alerts
 		where workspace_id = $1 and ((subject_kind = 'service' and subject_id = any($2)) or (subject_kind = 'server' and subject_id = any($3)))
 		and (state = 'open' or (not $4 and resolved_at > now() - interval '7 days'))
 		order by case severity when 'outage' then 0 when 'action' then 1 else 2 end, opened_at desc limit 50`,
@@ -431,6 +434,6 @@ func alertsFor(ctx context.Context, tx pgx.Tx, c actions.Call, svc *uuid.UUID, o
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (AlertLine, error) {
 		var a AlertLine
-		return a, r.Scan(&a.Title, &a.Severity, &a.State, &a.OpenedAt, &a.ResolvedAt, &a.What, &a.Matters, &a.Todo)
+		return a, r.Scan(&a.Title, &a.Severity, &a.State, &a.OpenedAt, &a.ResolvedAt, &a.What, &a.Matters, &a.Todo, &a.CauseStrength, &a.Cause)
 	})
 }

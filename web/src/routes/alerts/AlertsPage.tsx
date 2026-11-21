@@ -5,11 +5,15 @@
 // fixes, an alert's story and the rules editor join with their own work.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRouterState } from '@tanstack/react-router'
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import {
 	type Alert,
+	type AlertCause,
 	alertsQuery,
+	CAUSE_LABEL,
+	causeShort,
 	muteRule,
 	RULES,
 	SEVERITY,
@@ -109,7 +113,12 @@ export function AlertsPage({ ended = false }: { ended?: boolean }) {
 }
 
 function Open({ list, pending }: { list: Alert[]; pending: boolean }) {
-	const [chosen, setChosen] = useState<string | null>(null)
+	const asked = useRouterState({ select: (s) => (s.location.search as { alert?: string }).alert })
+	const [chosen, setChosen] = useState<string | null>(asked ?? null)
+	// A link to one alert (a cause pointing at the alert that explains it).
+	useEffect(() => {
+		if (asked) setChosen(asked)
+	}, [asked])
 	if (!pending && list.length === 0)
 		return (
 			<Panel>
@@ -160,6 +169,19 @@ function Open({ list, pending }: { list: Alert[]; pending: boolean }) {
 												(a.snoozedUntil && Date.parse(a.snoozedUntil) > Date.now())) &&
 												' · quiet'}
 										</span>
+										{a.cause && (
+											<>
+												<span />
+												<span
+													className={cn(
+														'text-[12.5px]',
+														a.cause.strength === 'none' ? 'text-ink-3' : 'font-medium text-ink-2',
+													)}
+												>
+													{causeShort(a.cause)}
+												</span>
+											</>
+										)}
 									</button>
 								))}
 							</div>
@@ -167,12 +189,58 @@ function Open({ list, pending }: { list: Alert[]; pending: boolean }) {
 					)
 				})}
 			</Panel>
-			{current && <Detail key={current.id} a={current} />}
+			{current && (
+				<Detail
+					key={current.id}
+					a={current}
+					explainedBy={list.find((x) => x.id === current.cause?.causedBy)?.name}
+				/>
+			)}
 		</div>
 	)
 }
 
-function Detail({ a }: { a: Alert }) {
+/** Why it happened: the tag, the sentence and the facts (alert-cause.html). */
+function Cause({ c, explainedBy }: { c: AlertCause; explainedBy?: string }) {
+	const label = CAUSE_LABEL[c.strength]
+	const tone =
+		c.strength === 'known'
+			? 'bg-err-soft text-err-ink'
+			: c.strength === 'likely'
+				? 'bg-warn-soft text-warn-ink'
+				: 'bg-line text-ink-2'
+	return (
+		<fieldset
+			aria-label={label}
+			className="m-0 grid min-w-0 gap-1.5 rounded-lg border-0 bg-sunken px-3 py-2.5 text-[13.5px]"
+		>
+			<div className="flex items-baseline gap-2">
+				<span className={cn('rounded-full px-2 py-px text-[11.5px] font-semibold whitespace-nowrap', tone)}>
+					{label}
+				</span>
+				<span>{c.text}</span>
+			</div>
+			{c.facts.length > 0 && (
+				<ul className="list-disc space-y-0.5 pl-[18px] text-[12.5px] text-ink-2">
+					{c.facts.map((f) => (
+						<li key={f.text}>
+							{f.at && <time dateTime={f.at}>{when(f.at)}: </time>}
+							{f.text}
+						</li>
+					))}
+				</ul>
+			)}
+			{c.strength === 'likely' && c.action?.label === 'See that change' && (
+				<span className="text-[12px] text-ink-3">A match in time, not proof.</span>
+			)}
+			{c.held && explainedBy && (
+				<span className="text-[12px] text-ink-3">Not sent on its own: {explainedBy}'s alert covers it.</span>
+			)}
+		</fieldset>
+	)
+}
+
+function Detail({ a, explainedBy }: { a: Alert; explainedBy?: string }) {
 	const w = useCurrentWorkspace()
 	const qc = useQueryClient()
 	const [muting, setMuting] = useState(false)
@@ -192,6 +260,15 @@ function Detail({ a }: { a: Alert }) {
 	})
 	const quiet = a.snoozedTillResolved || (a.snoozedUntil != null && Date.parse(a.snoozedUntil) > Date.now())
 	const titleId = `alert-${a.id}`
+	// With no clear cause, the assistant is the next step and comes first.
+	const noClear = a.cause?.strength === 'none'
+	const ask = (
+		<AskButton
+			label="Investigate with AI"
+			question="Investigate this alert: why did it happen, and what should I do?"
+			subject={{ label: a.name, context: { kind: 'investigate', alertId: a.id } }}
+		/>
+	)
 	return (
 		<section aria-labelledby={titleId}>
 			<Panel
@@ -199,14 +276,21 @@ function Detail({ a }: { a: Alert }) {
 				actions={<StatusPill tone={SEVERITY[a.severity].tone}>{SEVERITY[a.severity].label}</StatusPill>}
 			>
 				<dl className="grid gap-3">
-					{[
-						['What happened', a.what],
-						['Does it matter', a.matters],
-						['What to do', a.todo],
-					].map(([k, v]) => (
+					{(
+						[
+							['What happened', a.what],
+							['Does it matter', a.matters],
+							['What to do', a.todo],
+						] as const
+					).map(([k, v]) => (
 						<div key={k}>
 							<dt className="text-[12.5px] font-semibold text-ink-3">{k}</dt>
 							<dd className="mt-0.5 text-ink">{v}</dd>
+							{k === 'What happened' && a.cause && (
+								<dd className="mt-2">
+									<Cause c={a.cause} explainedBy={explainedBy} />
+								</dd>
+							)}
 						</div>
 					))}
 				</dl>
@@ -216,16 +300,24 @@ function Detail({ a }: { a: Alert }) {
 					</code>
 				)}
 				<div className="mt-4 flex flex-wrap gap-2">
+					{noClear && ask}
+					{a.cause?.action && (
+						<HrefLink
+							href={a.cause.action.link}
+							className={buttonVariants({ size: 'sm', variant: noClear ? 'outline' : 'default' })}
+						>
+							{a.cause.action.label}
+						</HrefLink>
+					)}
 					{a.link && (
-						<HrefLink href={a.link} className={buttonVariants({ size: 'sm' })}>
+						<HrefLink
+							href={a.link}
+							className={buttonVariants({ size: 'sm', variant: a.cause?.action ? 'outline' : 'default' })}
+						>
 							Open it
 						</HrefLink>
 					)}
-					<AskButton
-						label="Investigate with AI"
-						question="Investigate this alert: why did it happen, and what should I do?"
-						subject={{ label: a.name, context: { kind: 'investigate', alertId: a.id } }}
-					/>
+					{!noClear && ask}
 					{atLeast(w.role, 'developer') && !quiet && (
 						<>
 							<Button

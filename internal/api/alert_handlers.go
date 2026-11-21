@@ -5,6 +5,7 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"time"
@@ -72,7 +73,8 @@ func (s *server) listAlerts(w http.ResponseWriter, r *http.Request) {
 		order = `a.resolved_at desc`
 	}
 	rows, err := s.Pool.Query(r.Context(), `select a.id, a.kind, a.subject_kind, a.subject_id, a.name, a.severity, a.state, a.opened_at, a.resolved_at,
-			a.snoozed_until, a.snoozed_till_resolved, a.title, a.what, a.matters, a.todo, a.detail, a.link, sv.id
+			a.snoozed_until, a.snoozed_till_resolved, a.title, a.what, a.matters, a.todo, a.detail, a.link, sv.id,
+			a.cause_strength, a.cause_text, a.cause_short, a.cause_facts, a.cause_action, a.caused_by, a.held
 		`+alertScope+` and a.state = $4 and (a.state = 'open' or a.resolved_at > $5)
 		order by `+order+` limit $6`, workspaceFrom(r), all, ids, state, s.Now().Add(-90*24*time.Hour), limit)
 	if err != nil {
@@ -87,16 +89,20 @@ func (s *server) listAlerts(w http.ResponseWriter, r *http.Request) {
 		var kind, subjectKind, name, severity, st, title, what, matters, todo, detail, link string
 		var opened time.Time
 		var resolved, snoozedUntil *time.Time
-		var tillResolved bool
+		var tillResolved, held bool
+		var strength, causeText, short string
+		var facts, action []byte
+		var causedBy *uuid.UUID
 		if err := rows.Scan(&id, &kind, &subjectKind, &subject, &name, &severity, &st, &opened, &resolved, &snoozedUntil, &tillResolved,
-			&title, &what, &matters, &todo, &detail, &link, &svc); err != nil {
+			&title, &what, &matters, &todo, &detail, &link, &svc, &strength, &causeText, &short, &facts, &action, &causedBy, &held); err != nil {
 			WriteError(w, err, s.Logf)
 			return
 		}
 		list = append(list, map[string]any{"id": id, "kind": kind, "subjectKind": subjectKind, "subjectId": subject, "serviceId": svc,
 			"name": name, "severity": severity, "state": st, "openedAt": opened, "resolvedAt": resolved,
 			"snoozedUntil": snoozedUntil, "snoozedTillResolved": tillResolved,
-			"title": title, "what": what, "matters": matters, "todo": todo, "detail": detail, "link": link})
+			"title": title, "what": what, "matters": matters, "todo": todo, "detail": detail, "link": link,
+			"cause": causeJSON(strength, causeText, short, facts, action, causedBy, held)})
 	}
 	if err := rows.Err(); err != nil {
 		WriteError(w, err, s.Logf)
@@ -321,4 +327,23 @@ func (s *server) listCheckins(w http.ResponseWriter, r *http.Request) {
 		out = append(out, m)
 	}
 	writeJSON(w, 200, map[string]any{"checkins": out})
+}
+
+// causeJSON is an alert's cause as the dashboard reads it, or nil when the
+// kind takes none (design 2026-11-20-alert-cause).
+func causeJSON(strength, text, short string, facts, action []byte, causedBy *uuid.UUID, held bool) any {
+	if strength == "" {
+		return nil
+	}
+	out := map[string]any{"strength": strength, "text": text, "short": short, "facts": json.RawMessage(facts), "held": held}
+	if len(facts) == 0 {
+		out["facts"] = []any{}
+	}
+	if len(action) > 0 {
+		out["action"] = json.RawMessage(action)
+	}
+	if causedBy != nil {
+		out["causedBy"] = causedBy
+	}
+	return out
 }
