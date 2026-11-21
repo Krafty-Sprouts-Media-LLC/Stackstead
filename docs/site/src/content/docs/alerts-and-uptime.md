@@ -40,6 +40,22 @@ Each alert opens once and says **what happened**, **whether it matters** and **w
 
 Open alerts are in the **bell** at the top of every page and on **Alerts**, worst first. **Ended** lists the last 90 days. Home lists open alerts first under **Needs attention**.
 
+## Why it happened
+
+Under **What happened**, an alert says why, as far as Stackstead can tell, with up to three facts and their times:
+
+- **Cause**: Stackstead knows. Docker stopped the app for using too much memory; its server stopped reporting; the disk is full; its certificate expired; the deploy's output names the problem.
+- **Likely cause**: a strong sign, or a match in time. For example *Began 4 minutes after Adaeze: Deployed shop-web*. A match in time is **not proof**, and the alert says so. A changed variable is named, never its value.
+- **No clear cause**: nothing Stackstead checks explains it. The alert says what it saw instead (how the app's last copy ended, whether anything changed in the hour before, its memory), and **Investigate with AI** comes first, when the assistant is set up (see [The assistant](/the-assistant/)).
+
+The cause is also one line in the email or Telegram message, and a few words beside each alert in the list. Its first button goes where you act on it: the app's memory, the deploy, its variables, the server's build cache.
+
+**One cause, one message.** When a known cause is another open alert (an app's server stopped reporting, or the app itself is crashing), the alerts it explains are not sent on their own; they say which alert covers them. If that alert ends first and the problem stays, they are sent then. A site that goes down before its server's alert opens (about 5 minutes of silence) is still sent at once, so you hear of an outage quickly.
+
+Some alerts take no cause, because what happened is the cause: a disk filling up, a certificate about to expire, a late backup, a missed scheduled run.
+
+"Ran out of memory" needs a helper from version 0.4.0 on; an older helper's crashes say *it was killed* instead. Helpers update by themselves.
+
 ## Quiet an alert, or turn a rule off
 
 - **Quiet for an hour, a day, or until it ends** (developers and above): the alert stays on the page, but no more messages are sent about it.

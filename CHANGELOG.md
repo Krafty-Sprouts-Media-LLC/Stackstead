@@ -7,6 +7,16 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Added (Phase 8, first part: the cause on every alert)
+- **Why it happened:** alerts say why, as far as Stackstead can tell: **Cause** (Docker's out-of-memory kill, its server stopped reporting, a full disk, an expired certificate, what the deploy output names), **Likely cause** (memory at its limit, a database it uses down, a change shortly before, said as timing, not proof), or **No clear cause** with what was seen and Investigate with AI first. Up to three facts with times, and a first button to where you act on it.
+- The cause is one line in email and Telegram messages and a few words in the alerts list.
+- **One cause, one message:** alerts explained by another open alert (a server not reporting, an app crashing) are not sent on their own while it is open.
+- Helpers read how each app copy ended from Docker's events, so crashes keep the real exit code and Docker's out-of-memory flag. Helper updates are listed in Activity.
+- Guide: [Alerts and uptime, Why it happened](docs/site/src/content/docs/alerts-and-uptime.md#why-it-happened).
+
+### Fixed
+- Messages queued at the same moment are sent in the order they were queued (a server's "back" before the alerts it was holding).
+
 ## [0.4.0-rc.1] - 2026-11-20
 
 The start of 0.4.0: the assistant in the dashboard, with fixes for GitHub and long dialogs. 0.3.0 ends at rc.2. The first release to install with the **Update** button. Try it on a test server before production.
