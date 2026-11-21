@@ -1,0 +1,218 @@
+// Tests for the final review's findings (Add an app, 2026-11-21): each
+// reproduces one finding before its fix.
+package apps
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+)
+
+// repoOf writes files into a folder and serves it as a repository.
+func repoOf(t *testing.T, files map[string]string) dirReader {
+	t.Helper()
+	dir := t.TempDir()
+	for p, body := range files {
+		full := filepath.Join(dir, filepath.FromSlash(p))
+		_ = os.MkdirAll(filepath.Dir(full), 0o700)
+		if err := os.WriteFile(full, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dirReader{root: dir}
+}
+
+func readRepo(t *testing.T, r Reader) Proposal {
+	t.Helper()
+	p, err := Read(context.Background(), r, Repo{FullName: "acme/shop", DefaultBranch: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+const webAndDB = "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n    depends_on: [db]\n  db:\n    image: postgres:18\n"
+
+// Finding 2: a version Stackstead does not run becomes the one it does, and says so.
+func TestUnofferedDatabaseVersions(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n  cache:\n    image: redis:7-alpine\n  db:\n    image: postgres:15\n",
+		"Dockerfile":   "FROM node:20\nEXPOSE 3000\n",
+	}))
+	if c := part(t, p, "cache"); c.Version != "8" {
+		t.Fatalf("redis version %q, want 8", c.Version)
+	}
+	if d := part(t, p, "db"); d.Version != "18" {
+		t.Fatalf("postgres version %q, want 18", d.Version)
+	}
+	if !strings.Contains(found(p), "Redis 7 is not one Stackstead runs: it runs Redis 8") {
+		t.Fatalf("found %q", found(p))
+	}
+}
+
+// Finding 12: a Compose file with only databases still gets the app itself.
+func TestComposeWithoutTheAppAddsIt(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{
+		"docker-compose.yml": "services:\n  db:\n    image: postgres:18\n",
+		"Dockerfile":         "FROM node:20\nEXPOSE 3000\n",
+	}))
+	if x := part(t, p, "shop"); x.Kind != KindBuild || x.Port != 3000 || !x.Public {
+		t.Fatalf("app part %+v", x)
+	}
+}
+
+// Finding 13: env_file does not throw the Compose file away.
+func TestEnvFileIsIgnored(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    build: .\n    env_file: .env\n    ports: ['3000:3000']\n  db:\n    image: postgres:18\n",
+		"Dockerfile":   "FROM node:20\nEXPOSE 3000\n",
+	}))
+	if d := part(t, p, "db"); d.Kind != KindDatabase {
+		t.Fatalf("db %+v", d)
+	}
+}
+
+// errReader fails every file read but the tree.
+type errReader struct{ dirReader }
+
+func (e errReader) File(context.Context, int64, string, string, string) ([]byte, error) {
+	return nil, errors.New("GitHub answered 502")
+}
+
+// Finding 5: a failed read is an error, not a missing file.
+func TestFailedReadIsAnError(t *testing.T) {
+	r := errReader{repoOf(t, map[string]string{"compose.yaml": "services: {}\n", "Dockerfile": "FROM x\n"})}
+	if _, err := Read(context.Background(), r, Repo{FullName: "acme/shop"}); err == nil || !strings.Contains(err.Error(), "502") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// Finding 7: a changed port moves the health check with it.
+func TestChangedPortMovesHealth(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{"Dockerfile": "FROM node:20\nEXPOSE 3000\n"}))
+	if err := apply(&p, []Part{{Name: "shop", Kind: KindBuild, Port: 8080, Public: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if h := p.Parts[0].Health; h == nil || h.Port != 8080 {
+		t.Fatalf("health %+v", h)
+	}
+	q := readRepo(t, repoOf(t, map[string]string{"index.js": "x"}))
+	if err := apply(&q, []Part{{Name: "shop", Kind: KindBuild, Port: 5000, Public: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if h := q.Parts[0].Health; h == nil || h.Kind != "http" || h.Port != 5000 || !q.Parts[0].Public {
+		t.Fatalf("railpack part %+v health %+v", q.Parts[0], h)
+	}
+}
+
+// Finding 14: a part on the web needs a port before the app is made.
+func TestPublicPartNeedsAPort(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{"index.js": "x"}))
+	if err := apply(&p, []Part{{Name: "shop", Kind: KindBuild, Public: true}}); err == nil || err.Error() != "Say which port shop answers on." {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// Finding 8: a variable the Compose file needs but .env.example does not
+// list is asked for.
+func TestComposeVariablesAreAskedFor(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n    environment:\n      STRIPE_KEY: ${STRIPE_KEY}\n      DATABASE_URL: ${DATABASE_URL}\n  db:\n    image: postgres:18\n",
+		"Dockerfile":   "FROM node:20\nEXPOSE 3000\n",
+	}))
+	v := vars(p)
+	if v["STRIPE_KEY"].State != VarNeed || v["DATABASE_URL"].State != VarSet {
+		t.Fatalf("vars %+v", p.Vars)
+	}
+}
+
+// Findings 8 and 9: a part keeps its own literal values; only copies that
+// point at their own name are dropped, and names left empty are not required.
+func TestPartVariablesKept(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n    environment:\n      NODE_ENV: production\n      DATABASE_URL: ${DATABASE_URL}\n      MAIL_HOST: ${MAIL_HOST}\n  db:\n    image: postgres:18\n",
+		"Dockerfile":   "FROM node:20\nEXPOSE 3000\n",
+		".env.example": "NODE_ENV=development\nMAIL_PORT=587\nMAIL_HOST=\n",
+	}))
+	ps := partService(part(t, p, "web"), p)
+	got := map[string]string{}
+	for _, v := range ps.Vars {
+		got[v.Name] = v.Value
+	}
+	if got["NODE_ENV"] != "production" {
+		t.Fatalf("NODE_ENV dropped: %+v", ps.Vars)
+	}
+	if _, ok := got["DATABASE_URL"]; ok {
+		t.Fatalf("self-reference kept: %+v", ps.Vars)
+	}
+	for _, n := range ps.Settings.RequiredVars {
+		if n == "MAIL_HOST" || n == "DATABASE_URL" {
+			t.Fatalf("required %v", ps.Settings.RequiredVars)
+		}
+	}
+}
+
+// Findings 1, 3, 4, 10, 11: databases outside the group with their memory;
+// aliases point at the link's address; PUBLIC_URL is left to Stackstead;
+// pasted values are sealed.
+func TestCreateReviewFixes(t *testing.T) {
+	r := repoOf(t, map[string]string{
+		"compose.yaml": webAndDB,
+		"Dockerfile":   "FROM node:20\nEXPOSE 3000\n",
+		".env.example": "POSTGRES_URL=\nPUBLIC_URL=\nAPI_URL=\n",
+	})
+	w := newCWorld(t, r)
+	ctx := context.Background()
+	out, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server, Values: map[string]string{"API_URL": "https://u:p@api.example.com"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var group *uuid.UUID
+	var settings []byte
+	_ = w.pool.QueryRow(ctx, `select group_id, settings from services where name = 'db'`).Scan(&group, &settings)
+	var s struct{ MemoryBytes int64 }
+	_ = json.Unmarshal(settings, &s)
+	if group != nil || s.MemoryBytes != 512<<20 {
+		t.Fatalf("db group %v memory %d", group, s.MemoryBytes)
+	}
+	raw, _ := json.Marshal(out)
+	var o struct {
+		DatabaseIDs []string          `json:"databaseIds"`
+		Services    map[string]string `json:"services"`
+	}
+	_ = json.Unmarshal(raw, &o)
+	if len(o.DatabaseIDs) != 1 || o.Services["web"] == "" {
+		t.Fatalf("output %s", raw)
+	}
+	var expand bool
+	_ = w.pool.QueryRow(ctx, `select coalesce(next ->> 'expand', 'false') = 'true' from variables where name = 'POSTGRES_URL'`).Scan(&expand)
+	if !expand {
+		t.Fatal("POSTGRES_URL does not point at DATABASE_URL")
+	}
+	var n int
+	_ = w.pool.QueryRow(ctx, `select count(*) from variables where name = 'PUBLIC_URL'`).Scan(&n)
+	if n != 0 {
+		t.Fatal("PUBLIC_URL was set over Stackstead's own")
+	}
+	var secret bool
+	_ = w.pool.QueryRow(ctx, `select (next ->> 'secret')::boolean from variables where name = 'API_URL'`).Scan(&secret)
+	if !secret {
+		t.Fatal("a pasted value was stored unsealed")
+	}
+}
+
+// Finding 5: a repository changed between reading and making is refused.
+func TestChangedRepositoryRefused(t *testing.T) {
+	w := newCWorld(t, reader("happy"))
+	in := happyInput(w)
+	in.Parts = append(in.Parts, Part{Name: "gone", Kind: KindBuild})
+	if _, err := w.create(in); err == nil || !strings.Contains(err.Error(), "changed since it was read") {
+		t.Fatalf("err = %v", err)
+	}
+}

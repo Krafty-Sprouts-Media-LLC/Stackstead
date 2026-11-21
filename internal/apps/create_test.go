@@ -128,7 +128,9 @@ func TestCreateHappy(t *testing.T) {
 		_ = rows.Scan(&n)
 		vars = append(vars, n)
 	}
-	if strings.Join(vars, ",") != "FAL_KEY,PORT" {
+	// PORT twice: the Compose file's own value on the part, which wins, and
+	// the environment's from the Dockerfile.
+	if strings.Join(vars, ",") != "FAL_KEY,PORT,PORT" {
 		t.Fatalf("variables %v", vars)
 	}
 }

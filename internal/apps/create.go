@@ -86,8 +86,15 @@ func apply(p *Proposal, edits []Part) error {
 		case x.Kind == KindDatabase && e.Kind == KindImage && x.Planned != nil:
 			x.Kind, x.Image, x.Tag = KindImage, x.Planned.Image, x.Planned.Tag
 		}
-		if e.Port > 0 && e.Port < 65536 {
+		if e.Port > 0 && e.Port < 65536 && e.Port != x.Port {
+			// The health check moves with the port it was made for.
+			if x.Health != nil && x.Health.Kind == "http" && (x.Health.Port == x.Port || x.Health.Port == 0) {
+				x.Health.Port = e.Port
+			}
 			x.Port = e.Port
+		}
+		if x.Health == nil && x.Kind == KindBuild {
+			x.Health = fillHealth(nil, x.Port)
 		}
 		if e.MemoryMB >= 32 && e.MemoryMB <= 64*1024 {
 			x.MemoryMB = e.MemoryMB
@@ -99,6 +106,9 @@ func apply(p *Proposal, edits []Part) error {
 				}
 			}
 			x.Dockerfile, x.Context = path.Clean(e.Dockerfile), path.Clean(e.Context)
+		}
+		if e.Public && x.Port == 0 && x.Kind == KindBuild {
+			return actions.Invalid("Say which port " + x.Name + " answers on.")
 		}
 		x.Public = e.Public && x.Port > 0 && x.Kind != KindDatabase && x.Kind != KindLeftOut
 	}
@@ -134,6 +144,14 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 			return actions.Result{}, unreadable(in.Repo.FullName)
 		}
 		return actions.Result{}, fmt.Errorf("reading %s: %w", in.Repo.FullName, err)
+	}
+	// The page sends the parts it was shown; one the repository no longer
+	// has means it changed in between, and what would be made is not what
+	// the person saw.
+	for _, e := range in.Parts {
+		if !taken(p.Parts, e.Name) {
+			return actions.Result{}, actions.Invalid("The repository changed since it was read. Read it again, then deploy.")
+		}
 	}
 	if err := apply(&p, in.Parts); err != nil {
 		return actions.Result{}, err
@@ -182,6 +200,7 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 	}
 	ids := map[string]uuid.UUID{}
 	var made []string
+	dbIDs := []uuid.UUID{}
 	for _, x := range p.Parts {
 		if x.Kind == KindLeftOut {
 			continue
@@ -190,8 +209,11 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 		switch x.Kind {
 		case KindDatabase:
 			id, err = databases.Create(ctx, tx, box, c.WorkspaceID, env, x.Name, databases.Settings{Engine: x.Engine, Version: x.Version})
+			if err == nil {
+				_, err = tx.Exec(ctx, `update services set settings = jsonb_set(settings, '{memoryBytes}', to_jsonb($2::bigint)) where id = $1`, id, int64(x.MemoryMB)<<20)
+			}
 		default:
-			ps := partService(x, covered(p))
+			ps := partService(x, p)
 			id, err = compose.CreateApp(ctx, tx, box, c.WorkspaceID, envID, ps)
 			if err == nil && x.Kind == KindBuild {
 				err = useGit(ctx, tx, id, in.Repo, x)
@@ -202,6 +224,13 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 		}
 		ids[x.Name] = id
 		made = append(made, x.Name)
+		// Databases deploy on their own, once: a push redeploys the group,
+		// and a database restarted on every push would drop the app's data
+		// connections (and the platform keeps databases out of groups).
+		if x.Kind == KindDatabase {
+			dbIDs = append(dbIDs, id)
+			continue
+		}
 		if _, err := tx.Exec(ctx, `update services set group_id = $2 where id = $1`, id, groupID); err != nil {
 			return actions.Result{}, err
 		}
@@ -231,7 +260,7 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 		svcIDs = append(svcIDs, ids[n])
 	}
 	return actions.Result{
-		Output: map[string]any{"projectId": projectID, "environmentId": envID, "groupId": groupID, "serviceIds": svcIDs},
+		Output: map[string]any{"projectId": projectID, "environmentId": envID, "groupId": groupID, "serviceIds": svcIDs, "databaseIds": dbIDs, "services": ids},
 		Activity: activity.Entry{Summary: "Added the app " + name + " from " + in.Repo.FullName + " on " + serverName + ": " + strings.Join(made, ", "),
 			TargetKind: "project", TargetID: projectID.String()},
 	}, nil
@@ -239,19 +268,12 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 
 // partService is the service a part becomes: the planner's, with the
 // person's port and memory.
-// covered names the variables set once for the whole environment, which a
-// part's own copy from the Compose file must not shadow.
-func covered(p Proposal) map[string]bool {
-	out := map[string]bool{}
-	for _, v := range p.Vars {
-		if v.State == VarNeed || v.State == VarSet || v.State == VarDefault {
-			out[v.Name] = true
-		}
-	}
-	return out
-}
-
-func partService(x Part, covered map[string]bool) compose.PlannedService {
+// partService is the service a part becomes: the planner's, with the
+// person's port and memory. Its own Compose values stay (they win over the
+// environment's); a copy that only points at its own name is dropped, so
+// the environment's value or a link's address is what it reads, and the
+// names Stackstead fills or leaves empty are not required of it.
+func partService(x Part, p Proposal) compose.PlannedService {
 	ps := compose.PlannedService{Name: x.Name, Image: x.Image, Tag: x.Tag, Settings: services.Defaults()}
 	if x.Planned != nil {
 		ps = *x.Planned
@@ -259,11 +281,22 @@ func partService(x Part, covered map[string]bool) compose.PlannedService {
 	}
 	var keep []compose.PlannedVar
 	for _, v := range ps.Vars {
-		if !covered[v.Name] {
+		if v.Value != "${"+v.Name+"}" && v.Value != "$"+v.Name {
 			keep = append(keep, v)
 		}
 	}
 	ps.Vars = keep
+	state := map[string]string{}
+	for _, v := range p.Vars {
+		state[v.Name] = v.State
+	}
+	var required []string
+	for _, n := range ps.Settings.RequiredVars {
+		if st := state[n]; st == VarNeed || st == VarDefault || st == "" {
+			required = append(required, n)
+		}
+	}
+	ps.Settings.RequiredVars = required
 	if x.Kind == KindImage && ps.Image == "" {
 		ps.Image, ps.Tag = x.Image, x.Tag
 	}
@@ -314,9 +347,18 @@ func setVars(ctx context.Context, tx pgx.Tx, box *secrets.Box, ws, env uuid.UUID
 	for _, v := range p.Vars {
 		var value string
 		meta := variables.Meta{Version: 1, Secret: secretName(v.Name)}
+		alias, isAlias := dbAlias(v.Name, "postgres")
+		if !isAlias {
+			alias, isAlias = dbAlias(v.Name, "redis")
+		}
 		switch {
 		case v.State == VarNeed:
-			value = strings.TrimSpace(values[v.Name])
+			// What a person pastes is sealed: an address may carry a password.
+			value, meta.Secret = strings.TrimSpace(values[v.Name]), true
+		case v.State == VarSet && v.Name == "PUBLIC_URL":
+			continue // Stackstead fills it from the app's address
+		case v.State == VarSet && isAlias && alias != v.Name:
+			value, meta.Expand, meta.Secret = "${"+alias+"}", true, true
 		case v.State == VarDefault:
 			value = v.Value
 		case v.State == VarSet && v.Name == "PORT" && port > 0:

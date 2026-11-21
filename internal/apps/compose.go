@@ -86,7 +86,11 @@ func fromCompose(ctx context.Context, p *Proposal, f files, file []byte, readFil
 			}
 		case databases[ps.Name].Engine != "":
 			d := databases[ps.Name]
-			x.Kind, x.Engine, x.Version = KindDatabase, d.Engine, d.Version
+			x.Kind, x.Engine, x.Version = KindDatabase, d.Engine, offered(d.Engine, d.Version)
+			if x.Version != d.Version {
+				p.Found = append(p.Found, fmt.Sprintf("%s %s is not one Stackstead runs: it runs %s %s. Make it a plain part to keep %s.",
+					engineName(d.Engine), d.Version, engineName(d.Engine), x.Version, d.Version))
+			}
 			x.What = "A " + engineName(d.Engine) + " Stackstead runs: backed up every night, with upgrades offered when they are safe"
 			if x.MemoryMB == 0 {
 				x.MemoryMB = 512
@@ -145,6 +149,21 @@ func fromCompose(ctx context.Context, p *Proposal, f files, file []byte, readFil
 		}
 	}
 	return true
+}
+
+// offered is the version Stackstead runs nearest a file's: the same when
+// it is offered (PostgreSQL 16 to 18, Redis 8), else the newest.
+func offered(engine, version string) string {
+	switch engine {
+	case "postgres":
+		if version == "16" || version == "17" || version == "18" {
+			return version
+		}
+		return "18"
+	case "redis":
+		return "8"
+	}
+	return version
 }
 
 func engineName(e string) string {

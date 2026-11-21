@@ -3,6 +3,7 @@ package apps
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path"
 	"regexp"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 )
 
@@ -120,28 +122,91 @@ func Read(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 		p.Found = append(p.Found, "Read the first 2,000 files only")
 	}
 	f := scan(paths)
+	// A file that is not there is nil; any other failure (GitHub busy, the
+	// time running out) fails the read, so a passing error never changes
+	// what would be made.
+	var readErr error
 	readFile := func(path string) []byte {
-		if path == "" {
+		if path == "" || readErr != nil {
 			return nil
 		}
 		b, err := r.File(ctx, repo.InstallationID, repo.FullName, repo.DefaultBranch, path)
+		if err != nil && !errors.Is(err, ErrNoFile) && !github.IsNotFound(err) {
+			readErr = err
+		}
 		if err != nil {
 			return nil
 		}
 		return b
 	}
 	env := parseEnvExample(readFile(f.env))
-	if f.compose != "" {
-		if ok := fromCompose(ctx, &p, f, readFile(f.compose), readFile); ok {
-			p.Vars = classify(env, p.Parts, composeOnly(readFile(f.compose), p.Parts))
-			foundEnv(&p, f, env)
-			return p, nil
+	composeFile := readFile(f.compose)
+	if readErr != nil {
+		return p, readErr
+	}
+	if f.compose != "" && fromCompose(ctx, &p, f, composeFile, readFile) {
+		// A Compose file with no part built here (databases for local
+		// work, say) still has the app itself in the repository.
+		if !hasBuild(p.Parts) {
+			x := fromDockerfile(&p, f, readFile)
+			for taken(p.Parts, x.Name) {
+				x.Name += "-app"
+			}
+			p.Parts = append(p.Parts, x)
+		}
+		env = withComposeVars(env, p.Parts)
+		p.Vars = classify(env, p.Parts, composeOnly(composeFile, p.Parts))
+	} else {
+		p.Parts = []Part{fromDockerfile(&p, f, readFile)}
+		p.Vars = classify(env, p.Parts, nil)
+	}
+	foundEnv(&p, f, env)
+	return p, readErr
+}
+
+func hasBuild(parts []Part) bool {
+	for _, x := range parts {
+		if x.Kind == KindBuild {
+			return true
 		}
 	}
-	p.Parts = []Part{fromDockerfile(&p, f, readFile)}
-	p.Vars = classify(env, p.Parts, nil)
-	foundEnv(&p, f, env)
-	return p, nil
+	return false
+}
+
+func taken(parts []Part, name string) bool {
+	for _, x := range parts {
+		if x.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// withComposeVars adds the variables kept parts read from ${NAME} in the
+// Compose file that the example file does not list, so each is sorted too.
+func withComposeVars(env []envLine, parts []Part) []envLine {
+	have := map[string]bool{}
+	for _, e := range env {
+		have[e.Name] = true
+	}
+	for _, x := range parts {
+		if x.Planned == nil || x.Kind == KindLeftOut || x.Kind == KindDatabase {
+			continue
+		}
+		names := append([]string{}, x.Planned.Settings.RequiredVars...)
+		for _, v := range x.Planned.Vars {
+			for _, m := range refName.FindAllStringSubmatch(v.Value, -1) {
+				names = append(names, m[1])
+			}
+		}
+		for _, n := range names {
+			if !have[n] {
+				have[n] = true
+				env = append(env, envLine{Name: n})
+			}
+		}
+	}
+	return env
 }
 
 func foundEnv(p *Proposal, f files, env []envLine) {
@@ -273,13 +338,27 @@ func prefix(name string) string {
 }
 
 func isDatabaseURL(name, engine string) bool {
+	_, ok := dbAlias(name, engine)
+	return ok
+}
+
+// dbAlias is the address a link fills that a variable means: DATABASE_URL
+// for PostgreSQL and REDIS_URL for Redis are filled as they are; other
+// names an app may read them by point at those.
+func dbAlias(name, engine string) (string, bool) {
 	switch engine {
 	case "postgres":
-		return name == "DATABASE_URL" || name == "POSTGRES_URL" || name == "POSTGRESQL_URL" || name == "PG_URL"
+		switch name {
+		case "DATABASE_URL", "POSTGRES_URL", "POSTGRESQL_URL", "PG_URL":
+			return "DATABASE_URL", true
+		}
 	case "redis":
-		return name == "REDIS_URL" || name == "REDIS_URI" || name == "KV_URL"
+		switch name {
+		case "REDIS_URL", "REDIS_URI", "KV_URL":
+			return "REDIS_URL", true
+		}
 	}
-	return false
+	return "", false
 }
 
 // secretName reports whether a name looks like it holds a secret, so its

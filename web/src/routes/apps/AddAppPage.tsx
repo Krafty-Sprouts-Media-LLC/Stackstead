@@ -21,6 +21,14 @@ import { HrefLink } from '@/shell/thing-nav'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 import { needMb, type Part, type Proposal, proposalQuery, type ServerFit, size } from './queries'
 
+/** What making the app returns (app.create). */
+type Made = {
+	projectId: string
+	groupId: string
+	databaseIds: string[]
+	services: Record<string, string>
+}
+
 const KIND: Record<Part['kind'], string> = {
 	build: 'Built from the repository',
 	image: 'An image',
@@ -170,34 +178,42 @@ function Choose({
 	const web = parts.find((p) => p.public)
 	const change = (n: string, c: Partial<Part>) =>
 		setParts((ps) => ps.map((p) => (p.name === n ? { ...p, ...c } : p)))
+	// A part on the web must say its port before anything is made.
+	const noPort = parts.find((p) => p.public && p.kind === 'build' && !p.port)
 	const [deploymentId, setDeploymentId] = useState<string | null>(null)
-	const [projectId, setProjectId] = useState<string | null>(null)
+	// What is already done, so a step that fails (the domain, say) is tried
+	// again on its own, without making the app twice.
+	const [made, setMade] = useState<Made | null>(null)
+	const [domainDone, setDomainDone] = useState(false)
 	const go = useMutation({
 		mutationFn: async () => {
-			const made = await api<{ projectId: string; groupId: string; serviceIds: string[] }>(
-				`/api/v1/workspaces/${w.id}/apps`,
-				{
+			let m = made
+			if (!m) {
+				m = await api<Made>(`/api/v1/workspaces/${w.id}/apps`, {
 					method: 'POST',
 					body: { repo: proposal.repo, name, serverId: server, parts, values },
-				},
-			)
-			setProjectId(made.projectId)
-			if (ownDomain && domain.trim() && web) {
-				const i = parts.filter((p) => p.kind !== 'left-out').findIndex((p) => p.name === web.name)
-				await api(`/api/v1/workspaces/${w.id}/services/${made.serviceIds[i]}/domains`, {
+				})
+				setMade(m)
+			}
+			const webId = web && m.services[web.name]
+			if (ownDomain && domain.trim() && webId && !domainDone) {
+				await api(`/api/v1/workspaces/${w.id}/services/${webId}/domains`, {
 					method: 'POST',
 					body: { host: domain.trim() },
 				})
+				setDomainDone(true)
 			}
-			const d = await api<{ deploymentId: string }>(
-				`/api/v1/workspaces/${w.id}/groups/${made.groupId}/deploy`,
-				{
-					method: 'POST',
-				},
-			)
+			// Databases first, each once; then the app's parts as one group.
+			for (const id of m.databaseIds) {
+				await api(`/api/v1/workspaces/${w.id}/services/${id}/deploy`, { method: 'POST' })
+			}
+			const d = await api<{ deploymentId: string }>(`/api/v1/workspaces/${w.id}/groups/${m.groupId}/deploy`, {
+				method: 'POST',
+			})
 			setDeploymentId(d.deploymentId)
 		},
 	})
+	const projectId = made?.projectId ?? null
 	if (deploymentId) return <Deploying id={deploymentId} name={name} projectId={projectId} />
 	return (
 		<>
@@ -258,6 +274,16 @@ function Choose({
 											))}
 										</select>
 									</label>
+								)}
+								{(p.kind === 'database' || (p.kind === 'image' && p.engine)) && (
+									<span className="flex items-center gap-2">
+										<Switch
+											aria-label={`Run ${p.name} as a plain part`}
+											checked={p.kind === 'image'}
+											onCheckedChange={(on) => change(p.name, { kind: on ? 'image' : 'database' })}
+										/>
+										Run it as a plain part: no backups, its password is yours to keep
+									</span>
 								)}
 								{(p.kind === 'left-out' || (p.kind === 'image' && p.what.startsWith('Left out'))) && (
 									<span className="flex items-center gap-2">
@@ -388,11 +414,13 @@ function Choose({
 					</label>
 					<Button
 						className="ml-auto"
-						disabled={!!missing || !server || go.isPending}
+						disabled={!!missing || !!noPort || !server || go.isPending}
 						onClick={() => go.mutate()}
 					>
 						{go.isPending ? (
 							<Spinner />
+						) : noPort ? (
+							`Say which port ${noPort.name} answers on`
 						) : missing ? (
 							`${missing.name} still needs a value`
 						) : (
@@ -403,7 +431,12 @@ function Choose({
 						)}
 					</Button>
 				</div>
-				{go.isError && <FormError>{(go.error as Error).message}</FormError>}
+				{go.isError && (
+					<FormError>
+						{(go.error as Error).message}
+						{made && ` ${name} is made; choose Deploy again to carry on, or change the domain first.`}
+					</FormError>
+				)}
 			</Panel>
 		</>
 	)

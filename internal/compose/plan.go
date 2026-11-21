@@ -174,6 +174,15 @@ func Plan(ctx context.Context, file []byte, files map[string][]byte) (ImportPlan
 
 // PlanWith is Plan with options for a file from another platform.
 func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Options) (ImportPlan, error) {
+	var envFiles []string
+	if opt.FromRepo {
+		// A file read from its repository names an env_file for local
+		// work; its variables come from .env.example instead.
+		var err error
+		if file, envFiles, err = stripEnvFiles(file); err != nil {
+			return ImportPlan{}, err
+		}
+	}
 	if err := refuseOutsideFiles(file); err != nil {
 		return ImportPlan{}, err
 	}
@@ -221,6 +230,9 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 		return ImportPlan{}, fmt.Errorf("this Compose file could not be read: %w", err)
 	}
 	var p ImportPlan
+	for _, n := range envFiles {
+		p.note(Info, "%s: its env_file is not read; its variables are set in Stackstead.", n)
+	}
 	names := make([]string, 0, len(proj.Services))
 	for n := range proj.Services {
 		names = append(names, n)
@@ -558,6 +570,29 @@ func sortedKeys(m map[string]any) []string {
 const dokployNetwork = "dokploy-network"
 
 // stripDokploy removes Dokploy's network and proxy labels from a file.
+// stripEnvFiles removes env_file from every service, naming those that had one.
+func stripEnvFiles(file []byte) ([]byte, []string, error) {
+	var doc map[string]any
+	if err := yaml.Unmarshal(file, &doc); err != nil {
+		return nil, nil, fmt.Errorf("this is not a Compose file: %w", err)
+	}
+	var had []string
+	svcs, _ := doc["services"].(map[string]any)
+	for _, n := range sortedKeys(svcs) {
+		if svc, ok := svcs[n].(map[string]any); ok {
+			if _, ok := svc["env_file"]; ok {
+				delete(svc, "env_file")
+				had = append(had, n)
+			}
+		}
+	}
+	if len(had) == 0 {
+		return file, nil, nil
+	}
+	out, err := yaml.Marshal(doc)
+	return out, had, err
+}
+
 func stripDokploy(file []byte) ([]byte, error) {
 	var doc map[string]any
 	if err := yaml.Unmarshal(file, &doc); err != nil {

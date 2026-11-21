@@ -101,7 +101,14 @@ describe('Add an app', () => {
 	it('reads Happy and deploys it once FAL_KEY has a value', async () => {
 		const calls = api({
 			'POST /api/v1/workspaces/w1/apps': {
-				body: { projectId: 'p1', environmentId: 'e1', groupId: 'g1', serviceIds: ['v1'] },
+				body: {
+					projectId: 'p1',
+					environmentId: 'e1',
+					groupId: 'g1',
+					serviceIds: ['v1'],
+					databaseIds: [],
+					services: { app: 'v1' },
+				},
 			},
 			'POST /api/v1/workspaces/w1/groups/g1/deploy': { body: { deploymentId: 'd1' } },
 			'GET /api/v1/workspaces/w1/deployments/d1': {
@@ -129,6 +136,61 @@ describe('Add an app', () => {
 		expect(screen.getByRole('link', { name: 'Open Happy' })).toHaveAttribute('href', '/w/w1/projects/p1')
 		const made = calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')
 		expect(made?.body).toMatchObject({ serverId: 's1', values: { FAL_KEY: 'fal-123' }, name: 'Happy' })
+	})
+
+	it('waits for the port of a part on the web (review 14)', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: { ...happy, variables: [], parts: [{ ...happy.parts[0], port: 0, builder: 'railpack' }] },
+					servers: [test01],
+				},
+			},
+		})
+		renderAt('/w/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		expect(await screen.findByRole('button', { name: 'Say which port app answers on' })).toBeDisabled()
+		await userEvent.type(screen.getByLabelText('Port'), '3000')
+		expect(screen.getByRole('button', { name: 'Deploy Happy' })).toBeEnabled()
+	})
+
+	it('a failed domain is tried again without making the app twice (review 6)', async () => {
+		let domainTries = 0
+		const calls = api({
+			'POST /api/v1/workspaces/w1/apps': {
+				body: {
+					projectId: 'p1',
+					environmentId: 'e1',
+					groupId: 'g1',
+					serviceIds: ['v1', 'v2'],
+					databaseIds: ['v2'],
+					services: { app: 'v1', db: 'v2' },
+				},
+			},
+			'POST /api/v1/workspaces/w1/services/v1/domains': () =>
+				++domainTries === 1
+					? {
+							status: 422,
+							body: { error: { code: 'invalid', message: 'happy.example is not a domain name.' } },
+						}
+					: { status: 201, body: {} },
+			'POST /api/v1/workspaces/w1/services/v2/deploy': { body: { deploymentId: 'd0' } },
+			'POST /api/v1/workspaces/w1/groups/g1/deploy': { body: { deploymentId: 'd1' } },
+			'GET /api/v1/workspaces/w1/deployments/d1': { body: { id: 'd1', status: 'running', log: '' } },
+		})
+		renderAt('/w/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		await userEvent.type(await screen.findByLabelText(/FAL_KEY/), 'k')
+		await userEvent.click(screen.getByRole('radio', { name: 'Your own domain' }))
+		await userEvent.type(screen.getByPlaceholderText('happy.example.com'), 'happy.example.com')
+		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		expect(await screen.findByText(/choose Deploy again to carry on/)).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		expect(await screen.findByText('Deploying Happy')).toBeInTheDocument()
+		expect(calls.filter((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')).toHaveLength(
+			1,
+		)
+		expect(calls.some((c) => c.path.endsWith('/services/v2/deploy'))).toBe(true)
 	})
 
 	it('says when no server has room', async () => {
