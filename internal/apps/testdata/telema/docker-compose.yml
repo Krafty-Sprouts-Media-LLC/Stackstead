@@ -1,0 +1,28 @@
+services:
+  web:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      REDIS_URL: ${REDIS_URL}
+    depends_on: [postgres, redis, minio]
+  worker:
+    build: .
+    command: ["node", "worker.js"]
+    environment:
+      TELEMA_PROCESS: worker
+      DATABASE_URL: ${DATABASE_URL}
+    depends_on: [postgres, redis]
+  postgres:
+    image: postgres:18
+    volumes: [pgdata:/var/lib/postgresql/data]
+  redis:
+    image: redis:8
+  minio:
+    image: minio/minio:latest
+    command: ["server", "/data"]
+    volumes: [miniodata:/data]
+volumes:
+  pgdata:
+  miniodata:

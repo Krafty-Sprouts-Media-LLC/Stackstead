@@ -139,3 +139,73 @@ func TestTreeBounded(t *testing.T) {
 		t.Fatalf("found %q", found(p))
 	}
 }
+
+func vars(p Proposal) map[string]Var {
+	m := map[string]Var{}
+	for _, v := range p.Vars {
+		m[v.Name] = v
+	}
+	return m
+}
+
+func TestReadHappy(t *testing.T) {
+	p := read(t, "happy")
+	if !strings.Contains(found(p), "Found the Dockerfile in `app/`, not at the top") || !strings.Contains(found(p), "answering on port 3000") {
+		t.Fatalf("found %q", found(p))
+	}
+	app := part(t, p, "app")
+	if app.Kind != KindBuild || app.Dockerfile != "app/Dockerfile" || app.Context != "app" || app.Port != 3000 || app.MemoryMB != 512 || !app.Public {
+		t.Fatalf("app = %+v", app) // 512 MB: the Compose file's own limit wins
+	}
+	if ng := part(t, p, "nginx"); ng.Kind != KindLeftOut || !strings.Contains(ng.What, "Stackstead's own proxy") {
+		t.Fatalf("nginx = %+v", ng)
+	}
+	v := vars(p)
+	if v["FAL_KEY"].State != VarNeed || v["PORT"].State != VarSet || v["NGINX_CPU_LIMIT"].State != VarOut || v["STACK_SLUG"].State != VarOut {
+		t.Fatalf("vars = %+v", p.Vars)
+	}
+}
+
+func TestReadTelema(t *testing.T) {
+	p := read(t, "telema")
+	web, worker := part(t, p, "web"), part(t, p, "worker")
+	if web.Kind != KindBuild || web.Dockerfile != "Dockerfile" || web.Port != 3000 || !web.Public || web.MemoryMB != 512 {
+		t.Fatalf("web = %+v", web)
+	}
+	if worker.Kind != KindBuild || worker.Public || strings.Join(worker.Command, " ") != "node worker.js" {
+		t.Fatalf("worker = %+v", worker)
+	}
+	if pg := part(t, p, "postgres"); pg.Kind != KindDatabase || pg.Engine != "postgres" || pg.Version != "18" || pg.MemoryMB != 512 {
+		t.Fatalf("postgres = %+v", pg)
+	}
+	if r := part(t, p, "redis"); r.Kind != KindDatabase || r.MemoryMB != 128 {
+		t.Fatalf("redis = %+v", r)
+	}
+	if m := part(t, p, "minio"); m.Kind != KindImage || m.Public {
+		t.Fatalf("minio = %+v", m)
+	}
+	v := vars(p)
+	for name, want := range map[string]string{"DATABASE_URL": VarSet, "REDIS_URL": VarSet, "BETTER_AUTH_SECRET": VarSet, "BETTER_AUTH_URL": VarSet,
+		"GOOGLE_CLIENT_ID": VarNeed, "ZEPTOMAIL_SMTP_HOST": VarEmpty, "ZEPTOMAIL_SMTP_PORT": VarDefault, "S3_REGION": VarDefault} {
+		if v[name].State != want {
+			t.Errorf("%s = %s, want %s", name, v[name].State, want)
+		}
+	}
+	if v["DATABASE_URL"].Note != "Points at the PostgreSQL above" {
+		t.Fatalf("DATABASE_URL note %q", v["DATABASE_URL"].Note)
+	}
+}
+
+func TestBrokenComposeFallsBack(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte("services: [this is: not valid"), 0o600)
+	_ = os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM nginx\nEXPOSE 80\n"), 0o600)
+	p, err := Read(context.Background(), dirReader{root: dir}, Repo{FullName: "acme/site", DefaultBranch: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Parts) != 1 || p.Parts[0].Port != 80 || !strings.Contains(found(p), "The Compose file could not be read") ||
+		!strings.Contains(found(p), "used the Dockerfile instead") {
+		t.Fatalf("proposal = %+v", p)
+	}
+}

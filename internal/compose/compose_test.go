@@ -171,3 +171,35 @@ func TestPlan_RefusesFilesOutsideTheImport(t *testing.T) {
 		t.Fatalf("extends in the same file = %v", err)
 	}
 }
+
+// Add an app: a build: service is built from its repository (plan Task 2).
+func TestPlanBuildFromRepo(t *testing.T) {
+	file := []byte(`services:
+  app:
+    build:
+      context: ./app
+      dockerfile: Dockerfile
+    command: ["node", "src/server.js"]
+  worker:
+    build: .
+  remote:
+    build: https://github.com/acme/x.git
+`)
+	p, err := compose.PlanWith(context.Background(), file, nil, compose.Options{FromRepo: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, worker := svc(p, "app"), svc(p, "worker")
+	if app == nil || app.Build == nil || app.Build.Dockerfile != "app/Dockerfile" || app.Build.Context != "app" || app.Image != "" {
+		t.Fatalf("app = %+v", app)
+	}
+	if worker == nil || worker.Build == nil || worker.Build.Dockerfile != "Dockerfile" || worker.Build.Context != "." {
+		t.Fatalf("worker = %+v", worker)
+	}
+	if svc(p, "remote") != nil || !strings.Contains(report(p), "remote: builds from another repository") {
+		t.Fatalf("remote kept, report %s", report(p))
+	}
+	if strings.Contains(report(p), "app: builds its image") {
+		t.Fatalf("app refused: %s", report(p))
+	}
+}

@@ -1,12 +1,211 @@
 package apps
 
-import "context"
+import (
+	"context"
+	"fmt"
+	"path"
+	"regexp"
+	"strings"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
+)
+
+// proxies are images whose job Stackstead's own proxy does.
+var proxies = map[string]bool{"nginx": true, "traefik": true, "caddy": true, "haproxy": true}
+
+var refName = regexp.MustCompile(`\$\{?([A-Za-z_][A-Za-z0-9_]*)`)
+
+// imageName is an image's last path part without its registry: "nginx".
+func imageName(image string) string {
+	return path.Base(image)
+}
 
 // fromCompose proposes the parts a Compose file holds; false when the file
-// cannot be used and the Dockerfiles decide instead. (Task 2.)
-func fromCompose(_ context.Context, _ *Proposal, _ files, _ []byte, _ func(string) []byte) bool {
+// cannot be used and the Dockerfiles decide instead.
+func fromCompose(ctx context.Context, p *Proposal, f files, file []byte, readFile func(string) []byte) bool {
+	if file == nil {
+		return false
+	}
+	plan, err := compose.PlanWith(ctx, defaultsOnly(file), nil, compose.Options{FromRepo: true, StripDokploy: true})
+	if err != nil || len(plan.Services) == 0 {
+		why := "it holds no service"
+		if err != nil {
+			why = strings.TrimPrefix(err.Error(), "this Compose file could not be read: ")
+		}
+		p.Found = append(p.Found, "The Compose file could not be read ("+firstLine(why)+"); used the Dockerfile instead.")
+		return false
+	}
+	p.Notes = plan.Report
+	p.Found = append(p.Found, fmt.Sprintf("Found a Compose file with %d service%s", len(plan.Services), plural(len(plan.Services))))
+	databases := map[string]compose.PlannedDatabase{}
+	for _, d := range plan.Databases {
+		databases[d.Name] = d
+	}
+	built := map[string]bool{}
+	for _, ps := range plan.Services {
+		if ps.Build != nil {
+			built[ps.Name] = true
+		}
+	}
+	// A proxy in front of a part built here is left out; what it fronted
+	// gets the address instead.
+	fronted := map[string]bool{}
+	saidDockerfile := map[string]bool{}
+	for i := range plan.Services {
+		ps := &plan.Services[i]
+		x := Part{Name: ps.Name, Command: ps.Settings.Command, DependsOn: ps.DependsOn, Planned: ps, Port: ps.Settings.Port, MemoryMB: memoryMB(ps.Settings.MemoryBytes)}
+		switch {
+		case ps.Build != nil:
+			x.Kind, x.Dockerfile, x.Context = KindBuild, ps.Build.Dockerfile, ps.Build.Context
+			port, health, base := parseDockerfile(readFile(ps.Build.Dockerfile))
+			if x.Port == 0 {
+				x.Port = port
+			}
+			if ps.Settings.Health.Kind != "" && ps.Settings.Health.Kind != "stays-up" {
+				h := ps.Settings.Health
+				health = &h
+			}
+			x.Health = fillHealth(health, x.Port)
+			if x.MemoryMB == 0 {
+				x.MemoryMB = 256
+				if nextJS(base, readFile(path.Join(x.Context, "package.json"))) {
+					x.MemoryMB = 512
+				}
+			}
+			x.What = "Built from `" + ps.Build.Dockerfile + "`"
+			if !saidDockerfile[ps.Build.Dockerfile] {
+				saidDockerfile[ps.Build.Dockerfile] = true
+				if dir := path.Dir(ps.Build.Dockerfile); dir != "." {
+					p.Found = append(p.Found, "Found the Dockerfile in `"+dir+"/`, not at the top")
+				} else {
+					p.Found = append(p.Found, "Found the Dockerfile at the top")
+				}
+				if x.Port > 0 {
+					p.Found = append(p.Found, fmt.Sprintf("Its Dockerfile has it answering on port %d", x.Port))
+				}
+			}
+		case databases[ps.Name].Engine != "":
+			d := databases[ps.Name]
+			x.Kind, x.Engine, x.Version = KindDatabase, d.Engine, d.Version
+			x.What = "A " + engineName(d.Engine) + " Stackstead runs: backed up every night, with upgrades offered when they are safe"
+			if x.MemoryMB == 0 {
+				x.MemoryMB = 512
+				if d.Engine == "redis" {
+					x.MemoryMB = 128
+				}
+			}
+		case proxies[imageName(ps.Image)] && frontsBuilt(ps.DependsOn, built):
+			x.Kind = KindLeftOut
+			x.What = "Left out: Stackstead's own proxy does this job, with HTTPS."
+			x.MemoryMB = max(x.MemoryMB, 64)
+			for _, d := range ps.DependsOn {
+				fronted[d] = true
+			}
+		default:
+			x.Kind, x.Image, x.Tag = KindImage, ps.Image, ps.Tag
+			x.What = "`" + ps.Image + ":" + ps.Tag + "` as it comes"
+			if x.MemoryMB == 0 {
+				x.MemoryMB = 256
+			}
+		}
+		// The planner makes a published port the web port: those answer on the web.
+		x.Public = ps.Settings.Port > 0 && x.Kind != KindDatabase && x.Kind != KindLeftOut
+		p.Parts = append(p.Parts, x)
+	}
+	// What a proxy fronted is public; with none public yet, the first part
+	// built here that answers on a port is.
+	any := false
+	for i := range p.Parts {
+		if fronted[p.Parts[i].Name] && p.Parts[i].Port > 0 {
+			p.Parts[i].Public = true
+		}
+		any = any || p.Parts[i].Public
+	}
+	if !any {
+		for i := range p.Parts {
+			if p.Parts[i].Kind == KindBuild && p.Parts[i].Port > 0 {
+				p.Parts[i].Public = true
+				break
+			}
+		}
+	}
+	for i := range p.Parts {
+		x := &p.Parts[i]
+		switch {
+		case x.Kind == KindBuild && x.Public:
+			x.What += fmt.Sprintf(", answers on port %d", x.Port)
+		case x.Kind == KindBuild && x.Planned.Settings.Port == 0:
+			// Not on the web, and no port of its own in the file (a worker
+			// started from the same build): it only has to keep running.
+			x.Port, x.Health = 0, nil
+			if len(x.Command) > 0 {
+				x.What += ", started as `" + strings.Join(x.Command, " ") + "`"
+			}
+			x.What += ", with no address"
+		}
+	}
+	return true
+}
+
+func engineName(e string) string {
+	switch e {
+	case "postgres":
+		return "PostgreSQL"
+	case "redis":
+		return "Redis"
+	}
+	return e
+}
+
+func firstLine(s string) string {
+	l, _, _ := strings.Cut(s, "\n")
+	return l
+}
+
+func memoryMB(b int64) int {
+	return int(b >> 20)
+}
+
+func frontsBuilt(deps []string, built map[string]bool) bool {
+	for _, d := range deps {
+		if built[d] {
+			return true
+		}
+	}
 	return false
 }
 
-// composeOnly names the variables a Compose file uses only for itself.
-func composeOnly(_ []byte) map[string]bool { return nil }
+// defaultsOnly fills ${NAME:-default} with its default where the planner
+// needs a value it can read (limits), leaving every other reference as
+// written so the variables it names are still found.
+func defaultsOnly(file []byte) []byte {
+	return limitRef.ReplaceAllFunc(file, func(m []byte) []byte {
+		return limitRef.ReplaceAll(m, []byte("$2"))
+	})
+}
+
+var limitRef = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*_(?:CPU|CPUS|MEM|MEMORY)_LIMIT):-([^}]*)\}`)
+
+// composeOnly names the variables a Compose file uses only for itself:
+// referenced in it, but never by a part that is made.
+func composeOnly(file []byte, parts []Part) map[string]bool {
+	used := map[string]bool{}
+	for _, x := range parts {
+		if x.Kind == KindLeftOut || x.Planned == nil {
+			continue
+		}
+		for _, v := range x.Planned.Vars {
+			used[v.Name] = true
+			for _, m := range refName.FindAllStringSubmatch(v.Value, -1) {
+				used[m[1]] = true
+			}
+		}
+	}
+	out := map[string]bool{}
+	for _, m := range refName.FindAllSubmatch(file, -1) {
+		if n := string(m[1]); !used[n] {
+			out[n] = true
+		}
+	}
+	return out
+}

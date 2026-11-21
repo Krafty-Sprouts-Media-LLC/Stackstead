@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -59,6 +60,16 @@ type PlannedService struct {
 	Settings  services.Settings `json:"settings"`
 	Vars      []PlannedVar      `json:"variables"`
 	DependsOn []string          `json:"dependsOn,omitempty"`
+	// Build is set when the service is built from the repository the file
+	// came from (Options.FromRepo); Image and Tag are then empty.
+	Build *PlannedBuild `json:"build,omitempty"`
+}
+
+// PlannedBuild is how a service is built from its repository: paths inside it.
+type PlannedBuild struct {
+	Dockerfile string            `json:"dockerfile"`
+	Context    string            `json:"context"`
+	Args       map[string]string `json:"args,omitempty"`
 }
 
 // PlannedDatabase is a database image that can become a managed database.
@@ -88,6 +99,9 @@ type Options struct {
 	// BindToVolume makes each folder mounted from the server's disk a named
 	// volume <service>-<n> at the same path, recorded in BindSources.
 	BindToVolume bool
+	// FromRepo plans a file read from its repository (Add an app): a
+	// service with build: is built from that repository.
+	FromRepo bool
 	// StripDokploy removes Dokploy's own network (dokploy-network) and its
 	// proxy labels (traefik.*) before planning.
 	StripDokploy bool
@@ -107,6 +121,49 @@ func splitImage(ref string) (string, string) {
 		return ref[:i], ref[i+1:]
 	}
 	return ref, "latest"
+}
+
+// repoBuild is a build: as paths inside the repository the file came from;
+// false when its context is elsewhere (an address, or outside the folder).
+func repoBuild(dir string, b *types.BuildConfig) (*PlannedBuild, bool) {
+	c := b.Context
+	if c == "" {
+		c = "."
+	}
+	if strings.Contains(c, "://") || strings.HasPrefix(c, "git@") {
+		return nil, false
+	}
+	if filepath.IsAbs(c) {
+		rel, err := filepath.Rel(dir, c)
+		if err != nil {
+			return nil, false
+		}
+		c = rel
+	}
+	c = filepath.ToSlash(filepath.Clean(c))
+	if c == ".." || strings.HasPrefix(c, "../") {
+		return nil, false
+	}
+	df := b.Dockerfile
+	if df == "" {
+		df = "Dockerfile"
+	}
+	df = filepath.ToSlash(df)
+	if !strings.HasPrefix(df, "/") {
+		df = path.Join(c, df)
+	} else if rel, err := filepath.Rel(dir, filepath.FromSlash(df)); err == nil {
+		df = filepath.ToSlash(rel)
+	}
+	args := map[string]string{}
+	for k, v := range b.Args {
+		if v != nil {
+			args[k] = *v
+		}
+	}
+	if len(args) == 0 {
+		args = nil
+	}
+	return &PlannedBuild{Dockerfile: df, Context: c, Args: args}, true
 }
 
 // Plan reads a Compose file (and the small files it mounts, by name) and
@@ -181,7 +238,15 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 		for _, pr := range sc.Profiles {
 			profiles[pr] = append(profiles[pr], n)
 		}
-		if img := opt.BuiltImages[n]; sc.Build != nil && img != "" {
+		var build *PlannedBuild
+		if opt.FromRepo && sc.Build != nil {
+			b, ok := repoBuild(dir, sc.Build)
+			if !ok {
+				p.note(Unsupported, "%s: builds from another repository (%s). Add that repository as its own app.", n, sc.Build.Context)
+				continue
+			}
+			build, sc.Image = b, n
+		} else if img := opt.BuiltImages[n]; sc.Build != nil && img != "" {
 			sc.Image = img
 			p.note(Warn, "%s: builds from source on the old server; it runs the image last built there (%s), copied across. Connect its repository to build it here.", n, img)
 		} else if sc.Build != nil {
@@ -193,6 +258,9 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 			continue
 		}
 		ps, db := planService(&p, dir, files, n, sc, binds)
+		if build != nil {
+			ps.Image, ps.Tag, ps.Build, db = "", "", build, nil
+		}
 		if db != nil {
 			p.Databases = append(p.Databases, *db)
 		}

@@ -133,7 +133,7 @@ func Read(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 	env := parseEnvExample(readFile(f.env))
 	if f.compose != "" {
 		if ok := fromCompose(ctx, &p, f, readFile(f.compose), readFile); ok {
-			p.Vars = classify(env, p.Parts, composeOnly(readFile(f.compose)))
+			p.Vars = classify(env, p.Parts, composeOnly(readFile(f.compose), p.Parts))
 			foundEnv(&p, f, env)
 			return p, nil
 		}
