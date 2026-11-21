@@ -1,0 +1,337 @@
+package apps
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
+)
+
+// CreateInput is what the page sends: the repository, the app's name and
+// server, the parts as kept and changed, and the values only a person has.
+type CreateInput struct {
+	Repo     Repo              `json:"repo"`
+	Name     string            `json:"name"`
+	ServerID uuid.UUID         `json:"serverId"`
+	Parts    []Part            `json:"parts"`
+	Values   map[string]string `json:"values"`
+}
+
+// SharedRepo is a repository GitHub shares with the workspace, by its ids.
+func SharedRepo(ctx context.Context, q db.Querier, ws uuid.UUID, installationID, repoID int64) (Repo, error) {
+	r := Repo{InstallationID: installationID, ID: repoID}
+	err := q.QueryRow(ctx, `select r.full_name, r.default_branch from github_repositories r join github_installations i on i.installation_id = r.installation_id
+		where i.workspace_id = $1 and r.installation_id = $2 and r.repo_id = $3 and r.removed_at is null and i.removed_at is null and i.suspended_at is null`,
+		ws, installationID, repoID).Scan(&r.FullName, &r.DefaultBranch)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return r, actions.Invalid("GitHub does not share that repository with Stackstead. Share it with the Stack-Stead app on GitHub, then try again.")
+	}
+	return r, err
+}
+
+// madeSecretLen is how long a secret Stackstead makes is.
+const madeSecretLen = 48
+
+func randomSecret() string {
+	const letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	b := make([]byte, madeSecretLen)
+	_, _ = rand.Read(b)
+	for i := range b {
+		b[i] = letters[int(b[i])%len(letters)]
+	}
+	return string(b)
+}
+
+// unreadable is the refusal when the repository can no longer be read.
+func unreadable(repo string) error {
+	return actions.Invalid("Stackstead can no longer read " + repo + ". Share it with the Stack-Stead app on GitHub, then try again.")
+}
+
+// apply takes a person's changes to the proposal, by part name: kept or
+// left out, a database made plain, the port, memory, Dockerfile and folder.
+func apply(p *Proposal, edits []Part) error {
+	by := map[string]Part{}
+	for _, e := range edits {
+		by[e.Name] = e
+	}
+	for i := range p.Parts {
+		x := &p.Parts[i]
+		e, ok := by[x.Name]
+		if !ok {
+			continue
+		}
+		switch {
+		case x.Kind == KindLeftOut && e.Kind != KindLeftOut && x.Planned != nil:
+			x.Kind, x.Image, x.Tag = KindImage, x.Planned.Image, x.Planned.Tag
+		case x.Kind != KindLeftOut && e.Kind == KindLeftOut:
+			x.Kind = KindLeftOut
+		case x.Kind == KindDatabase && e.Kind == KindImage && x.Planned != nil:
+			x.Kind, x.Image, x.Tag = KindImage, x.Planned.Image, x.Planned.Tag
+		}
+		if e.Port > 0 && e.Port < 65536 {
+			x.Port = e.Port
+		}
+		if e.MemoryMB >= 32 && e.MemoryMB <= 64*1024 {
+			x.MemoryMB = e.MemoryMB
+		}
+		if x.Kind == KindBuild && e.Dockerfile != "" {
+			for _, s := range []string{e.Dockerfile, e.Context} {
+				if c := path.Clean("/" + s); strings.Contains(s, "..") || c == "/" && s != "." && s != "" {
+					return actions.Invalid("Give the Dockerfile and its folder as paths inside the repository, for example app/Dockerfile and app.")
+				}
+			}
+			x.Dockerfile, x.Context = path.Clean(e.Dockerfile), path.Clean(e.Context)
+		}
+		x.Public = e.Public && x.Port > 0 && x.Kind != KindDatabase && x.Kind != KindLeftOut
+	}
+	return nil
+}
+
+// RegisterActions adds app.create. r reads repositories as the GitHub App.
+func RegisterActions(reg *actions.Registry, box *secrets.Box, r Reader) {
+	reg.Register(actions.Definition{
+		// Making a project and the databases Stackstead runs is an admin's.
+		Name: "app.create", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in CreateInput
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			return create(ctx, tx, box, r, c, in)
+		},
+	})
+}
+
+func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c actions.Call, in CreateInput) (actions.Result, error) {
+	// The repository must be one GitHub shares with this workspace; its
+	// name and branch are as GitHub last told us, never as the page says.
+	repo, err := SharedRepo(ctx, tx, c.WorkspaceID, in.Repo.InstallationID, in.Repo.ID)
+	if err != nil {
+		return actions.Result{}, err
+	}
+	in.Repo = repo
+	p, err := Read(ctx, r, in.Repo)
+	if err != nil {
+		if errors.Is(err, github.ErrAccessRemoved) || github.IsNotFound(err) {
+			return actions.Result{}, unreadable(in.Repo.FullName)
+		}
+		return actions.Result{}, fmt.Errorf("reading %s: %w", in.Repo.FullName, err)
+	}
+	if err := apply(&p, in.Parts); err != nil {
+		return actions.Result{}, err
+	}
+	name := strings.TrimSpace(in.Name)
+	if name == "" {
+		name = p.Name
+	}
+	for _, v := range p.Vars {
+		if v.State == VarNeed && strings.TrimSpace(in.Values[v.Name]) == "" {
+			return actions.Result{}, actions.Invalid(v.Name + " needs a value before " + name + " can be deployed.")
+		}
+	}
+	var taken bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from projects where workspace_id = $1 and lower(name) = lower($2))`, c.WorkspaceID, name).Scan(&taken); err != nil {
+		return actions.Result{}, err
+	}
+	if taken {
+		return actions.Result{}, actions.Invalid("There is already an app called " + name + ". Call this one " + name + " 2, or open the one you have.")
+	}
+	var serverName string
+	if err := tx.QueryRow(ctx, `select name from servers where workspace_id = $1 and id = $2 and removed_at is null`, c.WorkspaceID, in.ServerID).Scan(&serverName); err != nil {
+		return actions.Result{}, actions.Invalid("Choose a server for " + name + " to run on.")
+	}
+	projectID, envID, groupID := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	branch := in.Repo.DefaultBranch
+	if branch == "" {
+		branch = "main"
+	}
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`insert into projects (id, workspace_id, name) values ($1, $2, $3)`, []any{projectID, c.WorkspaceID, name}},
+		{`insert into environments (id, workspace_id, project_id, name, server_id, git_branch) values ($1, $2, $3, 'production', $4, $5)`,
+			[]any{envID, c.WorkspaceID, projectID, in.ServerID, branch}},
+		{`insert into deploy_groups (id, workspace_id, environment_id, name) values ($1, $2, $3, $4)`, []any{groupID, c.WorkspaceID, envID, strings.ToLower(name)}},
+	} {
+		if _, err := tx.Exec(ctx, q.sql, q.args...); err != nil {
+			return actions.Result{}, err
+		}
+	}
+	env, err := projects.GetEnvironment(ctx, tx, c.Actor, c.WorkspaceID, envID)
+	if err != nil {
+		return actions.Result{}, err
+	}
+	ids := map[string]uuid.UUID{}
+	var made []string
+	for _, x := range p.Parts {
+		if x.Kind == KindLeftOut {
+			continue
+		}
+		var id uuid.UUID
+		switch x.Kind {
+		case KindDatabase:
+			id, err = databases.Create(ctx, tx, box, c.WorkspaceID, env, x.Name, databases.Settings{Engine: x.Engine, Version: x.Version})
+		default:
+			ps := partService(x, covered(p))
+			id, err = compose.CreateApp(ctx, tx, box, c.WorkspaceID, envID, ps)
+			if err == nil && x.Kind == KindBuild {
+				err = useGit(ctx, tx, id, in.Repo, x)
+			}
+		}
+		if err != nil {
+			return actions.Result{}, err
+		}
+		ids[x.Name] = id
+		made = append(made, x.Name)
+		if _, err := tx.Exec(ctx, `update services set group_id = $2 where id = $1`, id, groupID); err != nil {
+			return actions.Result{}, err
+		}
+	}
+	// Apps reach the databases Stackstead runs through links, which fill in
+	// DATABASE_URL and REDIS_URL.
+	for _, x := range p.Parts {
+		if x.Kind != KindBuild && x.Kind != KindImage {
+			continue
+		}
+		for _, y := range p.Parts {
+			// As the file says (depends_on); a part built here with no
+			// depends_on at all reaches every database.
+			reaches := contains(x.DependsOn, y.Name) || len(x.DependsOn) == 0 && x.Kind == KindBuild
+			if y.Kind == KindDatabase && ids[y.Name] != uuid.Nil && reaches {
+				if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id) values ($1, $2) on conflict do nothing`, ids[y.Name], ids[x.Name]); err != nil {
+					return actions.Result{}, err
+				}
+			}
+		}
+	}
+	if err := setVars(ctx, tx, box, c.WorkspaceID, envID, p, in.Values, ids); err != nil {
+		return actions.Result{}, err
+	}
+	svcIDs := make([]uuid.UUID, 0, len(made))
+	for _, n := range made {
+		svcIDs = append(svcIDs, ids[n])
+	}
+	return actions.Result{
+		Output: map[string]any{"projectId": projectID, "environmentId": envID, "groupId": groupID, "serviceIds": svcIDs},
+		Activity: activity.Entry{Summary: "Added the app " + name + " from " + in.Repo.FullName + " on " + serverName + ": " + strings.Join(made, ", "),
+			TargetKind: "project", TargetID: projectID.String()},
+	}, nil
+}
+
+// partService is the service a part becomes: the planner's, with the
+// person's port and memory.
+// covered names the variables set once for the whole environment, which a
+// part's own copy from the Compose file must not shadow.
+func covered(p Proposal) map[string]bool {
+	out := map[string]bool{}
+	for _, v := range p.Vars {
+		if v.State == VarNeed || v.State == VarSet || v.State == VarDefault {
+			out[v.Name] = true
+		}
+	}
+	return out
+}
+
+func partService(x Part, covered map[string]bool) compose.PlannedService {
+	ps := compose.PlannedService{Name: x.Name, Image: x.Image, Tag: x.Tag, Settings: services.Defaults()}
+	if x.Planned != nil {
+		ps = *x.Planned
+		ps.Name = x.Name
+	}
+	var keep []compose.PlannedVar
+	for _, v := range ps.Vars {
+		if !covered[v.Name] {
+			keep = append(keep, v)
+		}
+	}
+	ps.Vars = keep
+	if x.Kind == KindImage && ps.Image == "" {
+		ps.Image, ps.Tag = x.Image, x.Tag
+	}
+	if x.Kind == KindBuild {
+		// The image comes from the build; the registry side stays empty.
+		ps.Image, ps.Tag = "", ""
+	}
+	ps.Settings.Port = 0
+	if x.Public || x.Port > 0 && x.Kind != KindBuild {
+		ps.Settings.Port = x.Port
+	}
+	if x.Kind == KindBuild && x.Port > 0 {
+		ps.Settings.Port = x.Port
+	}
+	if x.Command != nil {
+		ps.Settings.Command = x.Command
+	}
+	ps.Settings.MemoryBytes = int64(x.MemoryMB) << 20
+	if x.Health != nil {
+		h := *x.Health
+		h.Timeout = ps.Settings.Health.Timeout
+		ps.Settings.Health = h
+	}
+	return ps
+}
+
+// useGit makes the repository the source in use for a part built from it.
+func useGit(ctx context.Context, tx pgx.Tx, id uuid.UUID, repo Repo, x Part) error {
+	src := services.Source{Active: services.SourceGit, Git: services.GitSource{InstallationID: repo.InstallationID, RepoID: repo.ID, FullName: repo.FullName,
+		Builder: x.Builder, Dockerfile: x.Dockerfile, Context: x.Context}}
+	b, err := json.Marshal(src)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `update services set source = $2 where id = $1`, id, b)
+	return err
+}
+
+// setVars sets the variables the proposal says Stackstead or the person
+// fills, on every app part that reads them.
+func setVars(ctx context.Context, tx pgx.Tx, box *secrets.Box, ws, env uuid.UUID, p Proposal, values map[string]string, ids map[string]uuid.UUID) error {
+	port := 0
+	for _, x := range p.Parts {
+		if x.Kind == KindBuild && x.Public && port == 0 && ids[x.Name] != uuid.Nil {
+			port = x.Port
+		}
+	}
+	for _, v := range p.Vars {
+		var value string
+		meta := variables.Meta{Version: 1, Secret: secretName(v.Name)}
+		switch {
+		case v.State == VarNeed:
+			value = strings.TrimSpace(values[v.Name])
+		case v.State == VarDefault:
+			value = v.Value
+		case v.State == VarSet && v.Name == "PORT" && port > 0:
+			value = fmt.Sprint(port)
+		case v.State == VarSet && madeSecrets[v.Name]:
+			value, meta.Secret = randomSecret(), true
+		case v.State == VarSet && ownURLs[v.Name]:
+			value, meta.Expand = "${PUBLIC_URL}", true
+		default:
+			continue // database addresses come from the links; empty and left out stay unset
+		}
+		// One value for the environment, which every part reads.
+		if err := variables.Insert(ctx, tx, box, ws, env, nil, v.Name, value, meta); err != nil {
+			return err
+		}
+	}
+	return nil
+}

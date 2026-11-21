@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/apps"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/assistant"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
@@ -230,7 +231,10 @@ func NewRouter(d Deps) *http.ServeMux {
 		github.RegisterActions(d.Actions, d.Box, github.Options{BaseURL: d.GitHubURL, Client: d.GitHubClient, PublicURL: s.publicURL, AccessLost: services.SourceAccessLost})
 		// A service's Git source asks GitHub as the installation, through
 		// one Access so installation tokens are reused between questions.
-		services.RegisterSourceActions(d.Actions, &github.Access{Pool: d.Pool, Box: d.Box, Client: d.GitHubClient})
+		ghAccess := &github.Access{Pool: d.Pool, Box: d.Box, Client: d.GitHubClient}
+		services.RegisterSourceActions(d.Actions, ghAccess)
+		apps.RegisterActions(d.Actions, d.Box, ghAccess)
+		s.mountApps(h, ghAccess)
 		s.mountGitHub(h)
 		s.mountSources(h)
 		// GitHub's deliveries carry no session and are let in by their
