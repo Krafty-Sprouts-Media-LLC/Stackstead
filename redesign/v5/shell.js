@@ -153,34 +153,34 @@
 				],
 			},
 		},
+		// Only Overview is drawn in version 5 so far; each other section opens
+		// its version 3 page until it is redrawn.
 		server: {
 			back: 'Servers',
-			backHref: 'servers.html',
+			backHref: '#',
 			backTitle: 'Back to all servers',
 			switchTitle: 'Switch to another server',
-			name: 'edge-01',
+			name: 'apps-01',
 			tone: 'warn',
 			groups: [
 				{
 					items: [
 						['overview', 'Overview', '', '', 'server.html'],
-						['services', 'Services', '6', '', 'server-services.html'],
-						['disk', 'Disk & clean-up', '', '', 'server-disk.html'],
-						['proxy', 'Proxy & certificates', '5', '', 'server-proxy.html'],
-						['security', 'Security', '', '', 'server-security.html'],
-						['builds', 'Builds', '', '', 'server-builds.html'],
-						['terminal', 'Terminal', '', '', 'server-terminal.html'],
-						['settings', 'Settings', '', '', 'server-settings.html'],
+						['services', 'Apps', '16', '', '../v3/server-services.html'],
+						['disk', 'Disk & clean-up', '', '', '../v3/server-disk.html'],
+						['proxy', 'Proxy & certificates', '18', '', '../v3/server-proxy.html'],
+						['security', 'Security', '', '', '../v3/server-security.html'],
+						['builds', 'Builds', '', '', '../v3/server-builds.html'],
+						['terminal', 'Terminal', '', '', '../v3/server-terminal.html'],
+						['settings', 'Settings', '', '', '../v3/server-settings.html'],
 					],
 				},
 			],
 			siblings: {
 				label: 'Other servers',
 				items: [
-					['main-01', 'ok', 'Apps'],
-					['build-01', 'ok', 'Builds'],
-					['old-web-02', 'err', 'Offline'],
-					['control-01', 'ok', 'Control', 'server-control.html'],
+					['test-01', 'ok', '1 GB', 'server.html'],
+					['control-01', 'ok', 'Control'],
 				],
 			},
 		},

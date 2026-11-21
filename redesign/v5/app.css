@@ -57,8 +57,8 @@
 .p-spark svg { width: 100px; height: 24px; display: block; }
 .p-spark path { fill: none; stroke: var(--data); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
 .p-mem { display: grid; gap: 5px; font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.p-mem .h-bar-v5 i { transition: transform 600ms var(--ease-out), background-color 300ms ease; }
-.p-mem.is-hot .h-bar-v5 i { background: var(--warn); }
+.p-mem .bar-v5 i { transition: transform 600ms var(--ease-out), background-color 300ms ease; }
+.p-mem.is-hot .bar-v5 i { background: var(--warn); }
 .p-part .chev { width: 16px; height: 16px; color: var(--ink-3); transition: transform 220ms var(--ease-out); }
 .p-part > button[aria-expanded="true"] .chev { transform: rotate(90deg); }
 .p-part .h-open > div > div { padding: 4px 0 18px 44px; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 32px; }
