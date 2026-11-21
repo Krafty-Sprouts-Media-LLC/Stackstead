@@ -106,14 +106,24 @@ func TestKnownCauseHoldsAlert(t *testing.T) {
 	if held != 1 {
 		t.Fatalf("%d held entries", held)
 	}
-	// edge-01 is back but booking-api still has no copy: it is sent now.
+	// edge-01 is back. booking-api's alert waits for its rule to look again
+	// (with a cause worked out afresh); it still has no copy, so it is sent.
 	w.now = w.now.Add(10 * time.Minute)
 	if err := w.e.Clear(ctx, &w.ws, alerts.KindServerSilent, srv); err != nil {
 		t.Fatal(err)
 	}
 	w.deliver(t)
+	if got := w.rec.subjects(); len(got) != 2 {
+		t.Fatalf("sent %v at the server's recovery, want only its back message", got)
+	}
+	again := w.alert(svc, "booking-api")
+	again.Cause = &alerts.Cause{Strength: alerts.NoClear, Text: "Nothing Stackstead checks explains it.", Short: "no clear cause"}
+	if err := w.e.Raise(ctx, again); err != nil {
+		t.Fatal(err)
+	}
+	w.deliver(t)
 	if got := w.rec.subjects(); len(got) != 3 || !strings.HasPrefix(got[2], "Stopped: booking-api") {
-		t.Fatalf("sent %v, want the held alert after the server's recovery", got)
+		t.Fatalf("sent %v, want the held alert when its rule looked again", got)
 	}
 	var stillHeld bool
 	_ = w.pool.QueryRow(ctx, `select held from alerts where subject_id = $1`, svc).Scan(&stillHeld)
@@ -181,5 +191,68 @@ func TestCausedByNeverLoops(t *testing.T) {
 	_ = w.pool.QueryRow(ctx, `select count(*) from alerts where caused_by = id or (id = $1 and caused_by is not null) or (id = $2 and held)`, sid, selfID).Scan(&loops)
 	if loops != 0 {
 		t.Fatalf("%d alerts point back at themselves or what they hold", loops)
+	}
+}
+
+// An alert that was sent and only pointed at its cause is not sent again
+// when that cause ends (final review C2).
+func TestNeverHeldNotResentWhenCauseEnds(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	svc := uuid.New()
+	_ = w.e.Raise(ctx, w.alert(svc, "booking-api")) // sent before the server's alert
+	srv, sid := w.server(t)
+	a := w.alert(svc, "booking-api")
+	a.Cause = byServer(sid, alerts.Known)
+	_ = w.e.Raise(ctx, a)
+	w.now = w.now.Add(10 * time.Minute)
+	_ = w.e.Clear(ctx, &w.ws, alerts.KindServerSilent, srv)
+	w.deliver(t)
+	n := 0
+	for _, s := range w.rec.subjects() {
+		if strings.HasPrefix(s, "Stopped: booking-api") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("sent %v: booking-api's alert went out %d times", w.rec.subjects(), n)
+	}
+}
+
+// A held alert quieted by someone stays quiet when its cause ends (I4).
+func TestReleasedWhileQuietSendsNothing(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	srv, sid := w.server(t)
+	svc := uuid.New()
+	a := w.alert(svc, "booking-api")
+	a.Cause = byServer(sid, alerts.Known)
+	_ = w.e.Raise(ctx, a)
+	_, _ = w.pool.Exec(ctx, `update alerts set snoozed_till_resolved = true where subject_id = $1`, svc)
+	_ = w.e.Clear(ctx, &w.ws, alerts.KindServerSilent, srv)
+	_ = w.e.Raise(ctx, w.alert(svc, "booking-api"))
+	w.deliver(t)
+	for _, s := range w.rec.subjects() {
+		if strings.HasPrefix(s, "Stopped: booking-api") {
+			t.Fatalf("sent %v: a quiet alert was sent", w.rec.subjects())
+		}
+	}
+}
+
+// A one-off alert (a failed run is raised once) is sent when its cause
+// ends, as nothing raises it again.
+func TestHeldRunFailedSentWhenCauseEnds(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	srv, sid := w.server(t)
+	svc := uuid.New()
+	a := alerts.Alert{WorkspaceID: &w.ws, Kind: alerts.KindRunFailed, SubjectKind: "service", SubjectID: svc, Name: "nightly",
+		Severity: alerts.Action, Title: "Scheduled run failed: nightly", What: "The run failed.", Cause: byServer(sid, alerts.Known)}
+	_ = w.e.Raise(ctx, a)
+	w.deliver(t) // the server's alert goes out; the run's is held
+	_ = w.e.Clear(ctx, &w.ws, alerts.KindServerSilent, srv)
+	w.deliver(t)
+	if got := w.rec.subjects(); len(got) != 3 || got[2] != "Scheduled run failed: nightly" {
+		t.Fatalf("sent %v", got)
 	}
 }

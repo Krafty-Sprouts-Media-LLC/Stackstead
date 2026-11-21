@@ -232,7 +232,11 @@ func (e *Engine) Raise(ctx context.Context, a Alert) error {
 		case wasHeld && hold:
 			return tx.Commit(ctx) // still covered by its cause
 		case wasHeld:
-			// Its cause no longer holds it: said now, as newly opened.
+			// Its cause no longer holds it: said now, as newly opened, unless
+			// someone quieted it meanwhile.
+			if tillResolved || snoozedUntil != nil && now.Before(*snoozedUntil) {
+				return tx.Commit(ctx)
+			}
 			if _, err := tx.Exec(ctx, `update alerts set last_sent_at = $2 where id = $1`, id, now); err != nil {
 				return err
 			}
@@ -372,14 +376,20 @@ func (e *Engine) held(ctx context.Context, tx pgx.Tx, id uuid.UUID, byName strin
 		Summary: "Not sent: covered by " + byName + "'s alert. " + a.What, Detail: map[string]any{"alert": id, "kind": a.Kind}})
 }
 
-// release sends each still-open alert that was held by the alert that just
-// ended, as if newly opened, with its stored cause but no longer pointing
-// at the ended one.
+// oneShot are the kinds a rule raises once, not on every look: a held one
+// is sent when its cause ends, as nothing will raise it again.
+var oneShot = map[string]bool{KindRunFailed: true, KindDeployFailed: true}
+
+// release is what happens to the alerts an ended alert explained. They no
+// longer point at it. One that was sent stays as it is: nothing is said
+// again. One that was held waits for its rule's next look, which sends it
+// with a cause worked out afresh (or holds it under a nearer cause, or
+// ends it quietly); a held one-off alert, which no rule looks at again, is
+// sent now unless it was quieted.
 func (e *Engine) release(ctx context.Context, tx pgx.Tx, ended uuid.UUID, now time.Time) error {
-	rows, err := tx.Query(ctx, `update alerts set held = false, caused_by = null, last_sent_at = $2
-		where caused_by = $1 and state = 'open'
-		returning id, held, workspace_id, kind, subject_kind, subject_id, name, severity, title, what, matters, todo, detail, link, cause_strength, cause_text`,
-		ended, now)
+	rows, err := tx.Query(ctx, `update alerts set caused_by = null where caused_by = $1 and state = 'open'
+		returning id, held, snoozed_till_resolved or coalesce(snoozed_until > $2, false), workspace_id, kind, subject_kind, subject_id,
+			name, severity, title, what, matters, todo, detail, link, cause_strength, cause_text`, ended, now)
 	if err != nil {
 		return err
 	}
@@ -387,24 +397,29 @@ func (e *Engine) release(ctx context.Context, tx pgx.Tx, ended uuid.UUID, now ti
 		id uuid.UUID
 		a  Alert
 	}
-	var list []was
+	var send []was
 	for rows.Next() {
 		var x was
+		var held, quiet bool
 		var strength, text string
-		var heldNow bool
-		if err := rows.Scan(&x.id, &heldNow, &x.a.WorkspaceID, &x.a.Kind, &x.a.SubjectKind, &x.a.SubjectID, &x.a.Name, &x.a.Severity,
+		if err := rows.Scan(&x.id, &held, &quiet, &x.a.WorkspaceID, &x.a.Kind, &x.a.SubjectKind, &x.a.SubjectID, &x.a.Name, &x.a.Severity,
 			&x.a.Title, &x.a.What, &x.a.Matters, &x.a.Todo, &x.a.Detail, &x.a.Link, &strength, &text); err != nil {
 			rows.Close()
 			return err
 		}
-		x.a.Cause = &Cause{Strength: strength, Text: text}
-		list = append(list, x)
+		if held && oneShot[x.a.Kind] && !quiet {
+			x.a.Cause = &Cause{Strength: strength, Text: text}
+			send = append(send, x)
+		}
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	for _, x := range list {
+	for _, x := range send {
+		if _, err := tx.Exec(ctx, `update alerts set held = false, last_sent_at = $2 where id = $1`, x.id, now); err != nil {
+			return err
+		}
 		if err := e.say(ctx, tx, x.a.WorkspaceID, x.id, "opened", "alert.opened", x.a); err != nil {
 			return err
 		}
