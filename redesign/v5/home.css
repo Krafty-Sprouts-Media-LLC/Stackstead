@@ -1,0 +1,197 @@
+/* Stackstead redesign, version 5 (2026-11-21): Home.
+   The frame (sidebar, bar, tokens, buttons, states) is version 3's, in
+   frame.css, unchanged. This file is only the page beside it.
+
+   The language: no boxes. Things sit on the page, grouped by space and thin
+   lines; a box appears only around something you choose from. Colour is
+   state, plus version 3's one blue. What moves is live data or an answer to
+   something you did. */
+
+.v5 {
+	--ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+	--ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+	max-width: 1240px;
+	padding-top: 30px;
+}
+.v5 h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink-2); display: flex; align-items: baseline; gap: 8px; }
+.v5 h2 .n { font-weight: 500; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.v5 h2 a { margin-left: auto; font-weight: 500; color: var(--ink-3); display: inline-flex; align-items: center; gap: 4px; }
+.v5 h2 a:hover { color: var(--ink); }
+.v5 h2 a .icon { width: 13px; height: 13px; }
+.v5 .btn { transition: background-color 150ms ease-out, transform 140ms var(--ease-out); }
+.v5 .btn:active { transform: scale(0.97); }
+
+/* Each part of the page arrives a moment after the one before it. */
+@media (prefers-reduced-motion: no-preference) {
+	.v5 > * { animation: v5-in 420ms var(--ease-out) both; animation-delay: calc(var(--i, 0) * 55ms); }
+	@keyframes v5-in { from { opacity: 0; transform: translateY(8px); } }
+}
+
+/* ---------- The answer first ---------- */
+.h-lead { display: flex; align-items: flex-start; gap: 20px; flex-wrap: wrap; }
+.h-lead h1 { margin: 0; font-size: 30px; line-height: 1.15; font-weight: 640; letter-spacing: -0.028em; display: flex; align-items: center; gap: 12px; }
+.h-lead h1 .h-mark { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--warn-soft); color: var(--warn-ink); transition: background-color 300ms ease, color 300ms ease; }
+.h-lead h1 .h-mark .icon { width: 15px; height: 15px; stroke-width: 2.4; }
+.h-lead h1.is-ok .h-mark { background: var(--ok-soft); color: var(--ok-ink); }
+.h-lead p { margin: 8px 0 0 38px; color: var(--ink-2); font-size: 14.5px; }
+.h-lead p b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.h-lead .h-range { margin-left: auto; }
+
+/* A choice that slides: the marker moves to what you pick. */
+.h-pick { position: relative; display: inline-flex; padding: 3px; border-radius: 10px; background: var(--sunken); isolation: isolate; }
+.h-pick i { position: absolute; z-index: -1; top: 3px; left: 0; height: calc(100% - 6px); border-radius: 7px; background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 1px 2px oklch(0.2 0.02 262 / 0.08); transition: transform 220ms var(--ease-out), width 220ms var(--ease-out); }
+.h-pick button { height: 28px; padding: 0 12px; border-radius: 7px; font-size: 13px; font-weight: 500; color: var(--ink-3); font-variant-numeric: tabular-nums; transition: color 150ms ease; white-space: nowrap; }
+.h-pick button:hover { color: var(--ink); }
+.h-pick button[aria-pressed="true"] { color: var(--ink); font-weight: 600; }
+.h-pick button small { font-size: 11px; font-weight: 500; color: var(--accent); margin-left: 5px; }
+.h-pick button:disabled { color: var(--ink-3); opacity: 0.45; cursor: not-allowed; }
+
+/* ---------- Live: what your visitors are doing ---------- */
+.h-live { margin-top: 26px; }
+.h-figs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.h-fig { padding: 0 20px; border-left: 1px solid var(--line); min-width: 0; }
+.h-fig:first-child { padding-left: 0; border-left: 0; }
+.h-fig .k { font-size: 12.5px; color: var(--ink-3); display: flex; align-items: center; gap: 6px; }
+.h-fig .k .h-beat { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+.h-fig .v { margin-top: 2px; font-size: 26px; font-weight: 620; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.h-fig .v small { font-size: 13px; font-weight: 500; color: var(--ink-3); letter-spacing: 0; margin-left: 3px; }
+.h-fig .d { font-size: 12px; color: var(--ink-3); }
+.h-fig .d.is-up { color: var(--ok-ink); }
+@media (prefers-reduced-motion: no-preference) {
+	.h-fig .k .h-beat { animation: v5-beat 2s ease-in-out infinite; }
+	@keyframes v5-beat { 50% { opacity: 0.25; } }
+}
+.h-chart { position: relative; margin-top: 14px; height: 132px; cursor: crosshair; }
+.h-chart svg { display: block; width: 100%; height: 100%; overflow: hidden; }
+.h-chart .h-area { fill: color-mix(in oklch, var(--accent) 9%, transparent); }
+.h-chart .h-line { fill: none; stroke: var(--accent); stroke-width: 1.75; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.h-chart .h-grid { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; stroke-dasharray: 2 4; }
+.h-chart .h-cross { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--ink-3); opacity: 0; pointer-events: none; }
+.h-chart .h-dot { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--bg); opacity: 0; pointer-events: none; }
+.h-chart .h-tip { position: absolute; top: 0; transform: translateX(-50%); padding: 3px 8px; border-radius: 7px; background: var(--ink); color: var(--bg); font-size: 12px; font-weight: 500; white-space: nowrap; opacity: 0; pointer-events: none; font-variant-numeric: tabular-nums; }
+.h-chart.is-on .h-cross, .h-chart.is-on .h-dot, .h-chart.is-on .h-tip { opacity: 1; }
+.h-chart .h-axis { display: flex; justify-content: space-between; margin-top: 4px; font-size: 11.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+
+/* ---------- Two columns: what waits for you, what is happening ---------- */
+.h-two { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 56px; margin-top: 44px; align-items: start; }
+.h-todo { margin-top: 6px; }
+.h-item { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 4px 12px; padding: 18px 0; border-top: 1px solid var(--line); }
+.h-item:first-child { border-top: 0; }
+.h-item > .icon { width: 19px; height: 19px; margin-top: 2px; color: var(--warn-ink); }
+.h-item.is-info > .icon { color: var(--accent); }
+.h-item.is-done > .icon { color: var(--ok-ink); }
+.h-item b { font-weight: 620; font-size: 15px; letter-spacing: -0.005em; }
+.h-item .h-why { color: var(--ink-2); font-size: 13.5px; }
+.h-item .h-act { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.h-item .h-act .h-label { font-size: 13px; color: var(--ink-3); }
+.h-item .h-act .h-undo { font-size: 13px; color: var(--ink-3); text-decoration: underline; text-underline-offset: 3px; }
+.h-item .h-act .h-undo:hover { color: var(--ink); }
+.h-item .h-body { grid-column: 2; display: grid; gap: 4px; transition: filter 200ms ease, opacity 200ms ease; }
+.h-item.is-swapping .h-body { filter: blur(2px); opacity: 0.4; }
+.h-spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid color-mix(in oklch, currentColor 30%, transparent); border-top-color: currentColor; animation: spin 0.6s linear infinite; }
+
+/* A switch you flip where you stand. */
+.h-flip { display: inline-flex; align-items: center; gap: 10px; font-size: 13.5px; color: var(--ink); cursor: pointer; }
+.h-flip button { position: relative; width: 36px; height: 21px; border-radius: 11px; background: var(--line-strong); transition: background-color 180ms ease; flex: none; }
+.h-flip button::after { content: ""; position: absolute; top: 2px; left: 2px; width: 17px; height: 17px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px oklch(0.2 0.02 262 / 0.3); transition: transform 200ms var(--ease-out); }
+.h-flip button[aria-checked="true"] { background: var(--ok); }
+.h-flip button[aria-checked="true"]::after { transform: translateX(15px); }
+.h-flip button:active::after { transform: scaleX(1.15); }
+.h-flip button[aria-checked="true"]:active::after { transform: translateX(13px) scaleX(1.15); }
+
+/* Now: the deploy in progress, then the day. */
+.h-deploy { margin-top: 14px; }
+.h-deploy .h-top { display: flex; align-items: baseline; gap: 8px; }
+.h-deploy .h-top b { font-weight: 620; font-size: 15px; }
+.h-deploy .h-top span { color: var(--ink-2); font-size: 13.5px; }
+.h-deploy .h-top time { margin-left: auto; font: 500 12.5px var(--mono); color: var(--ink-3); }
+.h-steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 10px; }
+.h-steps div { height: 4px; border-radius: 2px; background: var(--sunken); overflow: hidden; }
+.h-steps div i { display: block; height: 100%; background: var(--run); transform: scaleX(0); transform-origin: left; }
+.h-steps div.is-done i { transform: none; background: var(--ok); transition: background-color 300ms ease; }
+.h-steps div.is-now i { animation: v5-fill var(--t, 6s) linear forwards; }
+@keyframes v5-fill { to { transform: none; } }
+.h-deploy .h-under { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12.5px; color: var(--ink-3); }
+.h-deploy .h-under button { margin-left: auto; font-size: 12.5px; color: var(--ink-3); text-decoration: underline; text-underline-offset: 3px; }
+.h-deploy .h-under button:hover { color: var(--err-ink); }
+.h-day { margin-top: 22px; display: grid; }
+.h-day a { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 10px; padding: 8px 0; font-size: 13.5px; color: var(--ink-2); border-top: 1px solid var(--line); }
+.h-day a:hover { color: var(--ink); }
+.h-day a b { color: var(--ink); font-weight: 580; }
+.h-day time { font: 500 12px/1.7 var(--mono); color: var(--ink-3); }
+@media (prefers-reduced-motion: no-preference) {
+	.h-day a.is-new { animation: v5-new 380ms var(--ease-out); }
+	@keyframes v5-new { from { opacity: 0; transform: translateY(-8px); } }
+}
+
+/* ---------- Servers: rows that open ---------- */
+.h-servers { margin-top: 44px; }
+.h-srv-head, .h-srv > button { display: grid; grid-template-columns: minmax(150px, 1.1fr) minmax(150px, 1.2fr) minmax(130px, 1fr) minmax(130px, 1fr) 70px 22px; gap: 24px; align-items: center; }
+.h-srv-head { margin-top: 10px; padding: 0 0 8px; font-size: 12px; color: var(--ink-3); border-bottom: 1px solid var(--line); }
+.h-srv { border-bottom: 1px solid var(--line); }
+.h-srv > button { width: 100%; padding: 14px 0; text-align: left; transition: background-color 150ms ease; }
+.h-srv > button:hover { background: color-mix(in oklch, var(--sunken) 55%, transparent); }
+.h-srv .h-name { display: grid; line-height: 1.3; }
+.h-srv .h-name b { font-weight: 620; font-size: 14.5px; display: flex; align-items: center; gap: 8px; }
+.h-srv .h-name span { font-size: 12.5px; color: var(--ink-3); }
+.h-srv .h-cpu { display: flex; align-items: center; gap: 10px; }
+.h-srv .h-cpu svg { width: 96px; height: 24px; flex: none; }
+.h-srv .h-cpu path { fill: none; stroke: var(--data); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.h-srv .h-pct { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; min-width: 34px; }
+.h-use { display: grid; gap: 5px; font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.bar-v5 { height: 5px; border-radius: 3px; background: var(--sunken); overflow: hidden; }
+.bar-v5 i { display: block; height: 100%; border-radius: 3px; background: var(--ink-3); transform-origin: left; transition: transform 600ms var(--ease-out); }
+.h-srv .h-apps-n { font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.h-srv .h-chev { color: var(--ink-3); width: 16px; height: 16px; transition: transform 220ms var(--ease-out); }
+.h-srv > button[aria-expanded="true"] .h-chev { transform: rotate(90deg); }
+.h-open { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 260ms var(--ease-out); }
+.h-srv > button[aria-expanded="true"] + .h-open { grid-template-rows: 1fr; }
+.h-open > div { overflow: hidden; }
+.h-inside { padding: 4px 0 20px; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 56px; }
+.h-inside h3 { margin: 0 0 8px; font-size: 12px; font-weight: 500; color: var(--ink-3); }
+.h-eats { display: grid; gap: 7px; }
+.h-eats div { display: grid; grid-template-columns: 110px minmax(0, 1fr) 64px; gap: 12px; align-items: center; font-size: 13px; }
+.h-eats span:last-child { text-align: right; color: var(--ink-3); font-variant-numeric: tabular-nums; font-size: 12.5px; }
+.h-inside .h-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.h-inside p { margin: 0 0 10px; font-size: 13.5px; color: var(--ink-2); }
+
+/* ---------- The last line: apps and backups, each in one glance ---------- */
+.h-glance { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin-top: 40px; padding-top: 22px; border-top: 1px solid var(--line); }
+.h-glance > div { min-width: 0; padding-right: 28px; }
+.h-glance > div + div { padding: 0 0 0 28px; border-left: 1px solid var(--line); }
+.h-cells { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 12px; }
+.h-cells span { position: relative; width: 22px; height: 22px; border-radius: 6px; background: var(--ok); opacity: 0.8; transition: transform 140ms var(--ease-out), opacity 140ms ease; }
+.h-cells span:hover { transform: scale(1.18); opacity: 1; z-index: 2; }
+.h-cells span.is-warn { background: var(--warn); opacity: 1; }
+.h-cells span.is-run { background: var(--run); opacity: 1; }
+.h-cells.h-nights span { width: 14px; height: 30px; border-radius: 4px; }
+.h-cells span::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 7px); left: 0; padding: 3px 8px; border-radius: 7px; background: var(--ink); color: var(--bg); font-size: 12px; font-weight: 500; white-space: nowrap; opacity: 0; pointer-events: none; transform: translateY(3px); transition: opacity 120ms ease, transform 120ms var(--ease-out); }
+.h-cells span:hover::after { opacity: 1; transform: none; }
+.h-glance p { margin: 10px 0 0; font-size: 13px; color: var(--ink-2); }
+@media (prefers-reduced-motion: no-preference) {
+	.h-cells span.is-run { animation: v5-beat 1.4s ease-in-out infinite; }
+}
+
+@media (max-width: 1100px) {
+	.h-two { grid-template-columns: minmax(0, 1fr); gap: 36px; }
+	.h-inside { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+}
+@media (max-width: 760px) {
+	.h-lead h1 { font-size: 24px; }
+	.h-lead p { margin-left: 0; }
+	.h-lead .h-range { margin-left: 0; }
+	.h-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 16px; }
+	.h-fig:nth-child(3) { padding-left: 0; border-left: 0; }
+	.h-fig .v { font-size: 22px; }
+	.h-srv-head { display: none; }
+	.h-srv > button { grid-template-columns: minmax(0, 1fr) 22px; gap: 10px 12px; }
+	.h-srv > button > :not(.h-name):not(.h-chev) { grid-column: 1; }
+	.h-srv .h-chev { grid-row: 1; grid-column: 2; }
+	.h-srv .h-apps-n::after { content: " apps"; }
+	.h-use { grid-template-columns: 110px minmax(0, 1fr); align-items: center; }
+	.h-glance { grid-template-columns: minmax(0, 1fr); }
+	.h-glance > div + div { padding: 22px 0 0; margin-top: 22px; border-left: 0; border-top: 1px solid var(--line); }
+}
+@media (prefers-reduced-motion: reduce) {
+	.v5 *, .v5 *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

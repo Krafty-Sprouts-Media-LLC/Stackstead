@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home · Stackstead</title>
+<link rel="stylesheet" href="frame.css">
+<link rel="stylesheet" href="home.css">
+<link rel="stylesheet" href="phone.css">
+</head>
+<body>
+
+<main class="page v5">
+	<header class="h-lead" style="--i:0">
+		<div>
+			<h1 id="headline"><span class="h-mark"><svg class="icon"><use href="#i-triangle-alert"/></svg></span><span id="headline-text">Running. 3 things for you.</span></h1>
+			<p>16 apps on 2 servers answered <b id="lead-req">1,284</b> requests in the last minute.</p>
+		</div>
+		<div class="h-pick h-range" data-pick="range" aria-label="How far back">
+			<i></i>
+			<button aria-pressed="true" data-v="live">Live</button>
+			<button aria-pressed="false" data-v="day">24 hours</button>
+			<button aria-pressed="false" data-v="week">7 days</button>
+		</div>
+	</header>
+
+	<section class="h-live" aria-label="What your visitors are doing" style="--i:1">
+		<div class="h-figs">
+			<div class="h-fig"><div class="k"><span class="h-beat" id="beat"></span><span id="k-req">Requests, last minute</span></div><div class="v" id="f-req">1,284</div><div class="d is-up" id="d-req">8% above this time yesterday</div></div>
+			<div class="h-fig"><div class="k">Failed</div><div class="v" id="f-err">0.2<small>%</small></div><div class="d" id="d-err">3 of them, all on Telema</div></div>
+			<div class="h-fig"><div class="k">Half answer within</div><div class="v" id="f-ms">84<small>ms</small></div><div class="d">Slowest app: Countlytics, 210 ms</div></div>
+			<div class="h-fig"><div class="k">Up, last 30 days</div><div class="v">99.98<small>%</small></div><div class="d">9 minutes down, on 4 November</div></div>
+		</div>
+		<div class="h-chart" id="chart">
+			<svg viewBox="0 0 600 100" preserveAspectRatio="none" aria-hidden="true">
+				<line class="h-grid" x1="0" x2="600" y1="33" y2="33"/><line class="h-grid" x1="0" x2="600" y1="66" y2="66"/>
+				<g id="plot"><path class="h-area" id="area"/><path class="h-line" id="line"/></g>
+			</svg>
+			<span class="h-cross" id="cross"></span><span class="h-dot" id="dot"></span><span class="h-tip" id="tip"></span>
+			<div class="h-axis" id="axis"><span>60 seconds ago</span><span>30</span><span>now</span></div>
+		</div>
+	</section>
+
+	<div class="h-two" style="--i:2">
+		<section aria-labelledby="todo-h">
+			<h2 id="todo-h">For you <span class="n" id="todo-n">3</span></h2>
+			<div class="h-todo">
+				<div class="h-item" id="mem" data-open="1">
+					<svg class="icon"><use href="#i-triangle-alert"/></svg>
+					<div class="h-body"></div>
+				</div>
+				<div class="h-item" id="upd" data-open="1">
+					<svg class="icon"><use href="#i-shield-alert"/></svg>
+					<div class="h-body">
+						<b>apps-01 has 12 security updates waiting</b>
+						<span class="h-why" id="upd-why">None of them needs a restart.</span>
+						<div class="h-act">
+							<button class="btn btn-sm" id="upd-now">Install them now</button>
+							<label class="h-flip"><button role="switch" aria-checked="false" id="upd-auto" aria-label="Install security updates by themselves"></button>Install security updates by themselves</label>
+						</div>
+					</div>
+				</div>
+				<div class="h-item is-info" id="empty" data-open="1">
+					<svg class="icon"><use href="#i-server"/></svg>
+					<div class="h-body">
+						<b>test-01 joined 20 minutes ago and has nothing on it</b>
+						<span class="h-why">It has 1 vCPU and 1 GB of memory: room for about three small apps.</span>
+						<div class="h-act"><a class="btn btn-sm btn-primary" href="#" title="The next drawing: adding an app, step by step"><svg class="icon"><use href="#i-plus"/></svg>Add its first app</a></div>
+					</div>
+				</div>
+			</div>
+		</section>
+
+		<section aria-labelledby="now-h">
+			<h2 id="now-h">Now</h2>
+			<div class="h-deploy" id="deploy">
+				<div class="h-top"><b>biobele</b><span id="dep-what">is deploying from main</span><time id="dep-time">0:52</time></div>
+				<div class="h-steps" id="steps"><div><i></i></div><div><i></i></div><div><i></i></div><div><i></i></div></div>
+				<div class="h-under"><span id="dep-step">Building</span><button id="dep-cancel">Cancel</button></div>
+			</div>
+			<div class="h-day" id="day">
+				<a href="#"><time>10:22</time><span><b>test-01</b> joined</span></a>
+				<a href="#"><time>09:40</time><span><b>Telema</b>'s worker ran out of memory</span></a>
+				<a href="#"><time>09:12</time><span><b>Telema</b> deployed by you</span></a>
+				<a href="#"><time>02:14</time><span><b>Backups</b> finished, 16 of 16</span></a>
+			</div>
+		</section>
+	</div>
+
+	<section class="h-servers" aria-labelledby="srv-h" style="--i:3">
+		<h2 id="srv-h">Servers <span class="n">2</span><a href="#">All servers<svg class="icon"><use href="#i-arrow-right"/></svg></a></h2>
+		<div class="h-srv-head"><span>Server</span><span>CPU, last 2 minutes</span><span>Memory</span><span>Disk</span><span>Apps</span><span></span></div>
+
+		<div class="h-srv">
+			<button aria-expanded="false">
+				<span class="h-name"><b>apps-01 <span class="state ok">Online</span></b><span>8 vCPU, 16 GB, Ubuntu 26.04</span></span>
+				<span class="h-cpu"><svg viewBox="0 0 96 24" preserveAspectRatio="none"><path data-cpu="24"/></svg><span class="h-pct">24%</span></span>
+				<span class="h-use"><span>7.0 of 16 GB</span><span class="bar-v5"><i style="transform:scaleX(0.44)"></i></span></span>
+				<span class="h-use"><span>98 of 160 GB</span><span class="bar-v5"><i style="transform:scaleX(0.61)"></i></span></span>
+				<span class="h-apps-n">16</span>
+				<svg class="icon h-chev"><use href="#i-chevron-right"/></svg>
+			</button>
+			<div class="h-open"><div><div class="h-inside">
+				<div>
+					<h3>Using the most memory</h3>
+					<div class="h-eats">
+						<div><span>biobele</span><span class="bar-v5"><i style="transform:scaleX(0.82)"></i></span><span>4.1 GB</span></div>
+						<div><span>Countlytics</span><span class="bar-v5"><i style="transform:scaleX(0.44)"></i></span><span>2.2 GB</span></div>
+						<div><span>Telema</span><span class="bar-v5"><i style="transform:scaleX(0.28)"></i></span><span>1.4 GB</span></div>
+						<div><span>Bingegy</span><span class="bar-v5"><i style="transform:scaleX(0.22)"></i></span><span>1.1 GB</span></div>
+					</div>
+				</div>
+				<div>
+					<h3>On this server</h3>
+					<p>9 GB of memory and 62 GB of disk are free. Reported 4 seconds ago.</p>
+					<div class="h-acts"><a class="btn btn-sm" href="#">Open apps-01</a><a class="btn btn-sm" href="#"><svg class="icon"><use href="#i-square-terminal"/></svg>Terminal</a><a class="btn btn-sm" href="#"><svg class="icon"><use href="#i-scroll-text"/></svg>Logs</a></div>
+				</div>
+			</div></div></div>
+		</div>
+
+		<div class="h-srv">
+			<button aria-expanded="false">
+				<span class="h-name"><b>test-01 <span class="state ok">Online</span></b><span>1 vCPU, 1 GB, Ubuntu 26.04</span></span>
+				<span class="h-cpu"><svg viewBox="0 0 96 24" preserveAspectRatio="none"><path data-cpu="3"/></svg><span class="h-pct">3%</span></span>
+				<span class="h-use"><span>0.2 of 1 GB</span><span class="bar-v5"><i style="transform:scaleX(0.21)"></i></span></span>
+				<span class="h-use"><span>3 of 25 GB</span><span class="bar-v5"><i style="transform:scaleX(0.12)"></i></span></span>
+				<span class="h-apps-n">0</span>
+				<svg class="icon h-chev"><use href="#i-chevron-right"/></svg>
+			</button>
+			<div class="h-open"><div><div class="h-inside">
+				<div>
+					<h3>On this server</h3>
+					<p>Nothing runs here yet. With 1 vCPU and 1 GB it has room for about three small apps; larger ones are offered apps-01 instead.</p>
+					<div class="h-acts"><a class="btn btn-sm btn-primary" href="#"><svg class="icon"><use href="#i-plus"/></svg>Add an app</a><a class="btn btn-sm" href="#">Open test-01</a></div>
+				</div>
+			</div></div></div>
+		</div>
+	</section>
+
+	<section class="h-glance" style="--i:4">
+		<div>
+			<h2>Apps <span class="n">16</span><a href="#">Projects<svg class="icon"><use href="#i-arrow-right"/></svg></a></h2>
+			<div class="h-cells" id="apps"></div>
+			<p id="apps-line">14 running, 1 deploying, 1 with a part restarting.</p>
+		</div>
+		<div>
+			<h2>Backups <span class="n">last 14 nights</span><a href="#">Backups<svg class="icon"><use href="#i-arrow-right"/></svg></a></h2>
+			<div class="h-cells h-nights" id="nights"></div>
+			<p>Last night all 16 were backed up by 02:14. The next run is at 02:00.</p>
+		</div>
+	</section>
+
+	<p class="foot" style="--i:5">A drawing. The apps are real; apps-01, the numbers and the times are made up, and nothing is sent anywhere.</p>
+</main>
+
+<script>window.PAGE = { area: 'home', crumbs: ['Home'] }</script>
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="phone.js"></script>
+<script>
+const $ = (id) => document.getElementById(id)
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+const fmt = (n) => Math.round(n).toLocaleString('en-GB')
+
+// ---------- Choices that slide ----------
+function place(pick) {
+	const on = pick.querySelector('[aria-pressed="true"]')
+	const mark = pick.querySelector('i')
+	if (!on || !mark) return
+	mark.style.width = `${on.offsetWidth}px`
+	mark.style.transform = `translateX(${on.offsetLeft}px)`
+}
+function wirePick(pick, onChange) {
+	pick.querySelectorAll('button').forEach((b) =>
+		b.addEventListener('click', () => {
+			pick.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)))
+			place(pick)
+			onChange?.(b.dataset.v)
+		}),
+	)
+	place(pick)
+}
+addEventListener('resize', () => document.querySelectorAll('.h-pick').forEach(place))
+document.fonts?.ready.then(() => document.querySelectorAll('.h-pick').forEach(place))
+
+// ---------- The live chart ----------
+const N = 61
+const STEP = 600 / (N - 2)
+let mode = 'live'
+let live = Array.from({ length: N }, (_, i) => 20 + Math.sin(i / 5) * 5 + Math.random() * 5)
+const series = {
+	day: Array.from({ length: N }, (_, i) => 900 + Math.sin((i - 18) / 9.5) * 520 + Math.random() * 120),
+	week: Array.from({ length: N }, (_, i) => 1.1e6 + Math.sin(i / 1.37) * 3.4e5 + Math.random() * 9e4),
+}
+const data = () => (mode === 'live' ? live : series[mode])
+const peak = () => Math.max(...data()) * 1.18
+const yOf = (v) => 100 - (v / peak()) * 92
+function draw() {
+	// One point sits left of the edge, so the slide never shows a gap.
+	const pts = data().map((v, i) => `${((i - 1) * STEP).toFixed(1)},${yOf(v).toFixed(1)}`)
+	$('line').setAttribute('d', `M${pts.join('L')}`)
+	$('area').setAttribute('d', `M${-STEP},100L${pts.join('L')}L600,100Z`)
+}
+function tick() {
+	if (mode !== 'live') return
+	const last = live[live.length - 1]
+	live = [...live.slice(1), Math.max(6, Math.min(44, last + (Math.random() - 0.5) * 9))]
+	draw()
+	// The line slides one step to the left over the second, so it never jumps.
+	if (!still) $('plot').animate([{ transform: `translateX(${STEP}px)` }, { transform: 'translateX(0)' }], { duration: 1000, easing: 'linear' })
+	const perMin = live.reduce((a, b) => a + b, 0)
+	$('f-req').textContent = fmt(perMin)
+	$('lead-req').textContent = fmt(perMin)
+	$('f-ms').firstChild.textContent = String(80 + Math.round(Math.random() * 9))
+	if (hoverX !== null) showAt(hoverX)
+}
+draw()
+setInterval(tick, 1000)
+
+let hoverX = null
+function showAt(x) {
+	const box = $('chart').getBoundingClientRect()
+	const frac = Math.min(1, Math.max(0, x / box.width))
+	const i = Math.min(N - 1, 1 + Math.round(frac * (N - 2)))
+	const v = data()[i]
+	const h = box.height - 20 // the axis sits under the plot
+	$('cross').style.left = `${x}px`
+	$('dot').style.left = `${x}px`
+	$('dot').style.top = `${(yOf(v) / 100) * h}px`
+	$('tip').style.left = `${Math.min(box.width - 80, Math.max(80, x))}px`
+	const ago = N - 1 - i
+	$('tip').textContent =
+		mode === 'live'
+			? `${Math.round(v)} a second, ${ago === 0 ? 'now' : `${ago} s ago`}`
+			: mode === 'day'
+				? `${fmt(v)} a minute, ${String(Math.floor(((i - 1) / (N - 2)) * 24)).padStart(2, '0')}:00`
+				: `${(v / 1e6).toFixed(2)} million that day`
+}
+$('chart').addEventListener('pointermove', (e) => {
+	hoverX = e.clientX - $('chart').getBoundingClientRect().left
+	$('chart').classList.add('is-on')
+	showAt(hoverX)
+})
+$('chart').addEventListener('pointerleave', () => {
+	hoverX = null
+	$('chart').classList.remove('is-on')
+})
+wirePick(document.querySelector('[data-pick="range"]'), (v) => {
+	mode = v
+	draw()
+	$('beat').hidden = v !== 'live'
+	$('k-req').textContent = { live: 'Requests, last minute', day: 'Requests, last 24 hours', week: 'Requests, last 7 days' }[v]
+	if (v !== 'live') $('f-req').textContent = { day: '1.62 million', week: '10.9 million' }[v]
+	$('d-req').textContent = { live: '8% above this time yesterday', day: '8% above the day before', week: '3% above the week before' }[v]
+	$('axis').innerHTML = { live: '<span>60 seconds ago</span><span>30</span><span>now</span>', day: '<span>24 hours ago</span><span>12</span><span>now</span>', week: '<span>7 days ago</span><span>Wednesday</span><span>today</span>' }[v]
+})
+
+// ---------- For you: act where you stand ----------
+function count() {
+	const n = document.querySelectorAll('.h-item[data-open="1"]').length
+	$('todo-n').textContent = n
+	$('headline').classList.toggle('is-ok', n === 0)
+	$('headline').querySelector('use').setAttribute('href', n === 0 ? '#i-check' : '#i-triangle-alert')
+	$('headline-text').textContent = n === 0 ? 'Everything is running.' : `Running. ${n} thing${n === 1 ? '' : 's'} for you.`
+}
+// Change what an item says with a short blur, so it reads as one thing changing.
+function swap(item, html, after) {
+	item.classList.add('is-swapping')
+	setTimeout(
+		() => {
+			item.querySelector('.h-body').innerHTML = html
+			item.classList.remove('is-swapping')
+			after?.()
+			document.querySelectorAll('.h-pick').forEach(place)
+		},
+		still ? 0 : 200,
+	)
+}
+
+// Telema's worker: the memory is chosen for you; change it or apply it.
+const mem = $('mem')
+function memOpen() {
+	mem.dataset.open = '1'
+	mem.classList.remove('is-done')
+	mem.querySelector(':scope > .icon use').setAttribute('href', '#i-triangle-alert')
+	mem.querySelector('.h-body').innerHTML = `
+		<b>Telema's worker ran out of memory</b>
+		<span class="h-why">Docker stopped it 3 times since 09:40, each time at its 512 MB limit. apps-01 has 9 GB free.</span>
+		<div class="h-act">
+			<span class="h-label">Give it</span>
+			<div class="h-pick" aria-label="Memory for Telema's worker">
+				<i></i>
+				<button aria-pressed="false" data-v="512 MB" disabled title="What it has now">512 MB</button>
+				<button aria-pressed="false" data-v="768 MB">768 MB</button>
+				<button aria-pressed="true" data-v="1 GB">1 GB<small>suggested</small></button>
+				<button aria-pressed="false" data-v="2 GB">2 GB</button>
+			</div>
+			<button class="btn btn-sm btn-primary" id="mem-go">Apply and restart</button>
+		</div>`
+	let want = '1 GB'
+	wirePick(mem.querySelector('.h-pick'), (v) => (want = v))
+	$('mem-go').addEventListener('click', (e) => {
+		const b = e.currentTarget
+		b.disabled = true
+		b.innerHTML = '<span class="h-spin"></span>Restarting the worker'
+		setTimeout(() => memDone(want), still ? 0 : 1500)
+	})
+	appCell('Telema', 'is-warn', 'Telema: its worker keeps restarting')
+	count()
+}
+function memDone(want) {
+	mem.dataset.open = '0'
+	swap(
+		mem,
+		`<b>Telema's worker now has ${want}</b>
+		<span class="h-why">Restarted just now and running. It was at 512 MB.</span>
+		<div class="h-act"><button class="h-undo" id="mem-undo">Put it back to 512 MB</button></div>`,
+		() => {
+			mem.classList.add('is-done')
+			mem.querySelector(':scope > .icon use').setAttribute('href', '#i-circle-check')
+			$('mem-undo').addEventListener('click', () => swap(mem, '', memOpen))
+			appCell('Telema', '', 'Telema: running')
+			log(`<b>Telema</b>'s worker given ${want} by you`)
+			count()
+		},
+	)
+}
+
+// Security updates: install now, or let Stackstead do it nightly.
+const upd = $('upd')
+function updState() {
+	const auto = $('upd-auto').getAttribute('aria-checked') === 'true'
+	const installed = upd.dataset.installed === '1'
+	upd.dataset.open = auto || installed ? '0' : '1'
+	upd.classList.toggle('is-done', auto || installed)
+	upd.querySelector(':scope > .icon use').setAttribute('href', auto || installed ? '#i-shield-check' : '#i-shield-alert')
+	$('upd-why').textContent = installed
+		? `Installed 12 updates just now. No restart was needed.${auto ? ' From tonight they install by themselves at 03:00.' : ''}`
+		: auto
+			? 'They install tonight at 03:00, and every night after. You are told only when one needs a restart.'
+			: 'None of them needs a restart.'
+	count()
+}
+$('upd-auto').addEventListener('click', (e) => {
+	const b = e.currentTarget
+	b.setAttribute('aria-checked', String(b.getAttribute('aria-checked') !== 'true'))
+	updState()
+})
+$('upd-now').addEventListener('click', (e) => {
+	const b = e.currentTarget
+	b.disabled = true
+	b.innerHTML = '<span class="h-spin"></span>Installing'
+	setTimeout(
+		() => {
+			upd.dataset.installed = '1'
+			b.remove()
+			upd.querySelector('b').textContent = 'apps-01 is up to date'
+			log('<b>apps-01</b> installed 12 security updates')
+			updState()
+		},
+		still ? 0 : 1800,
+	)
+})
+
+// ---------- Now: the deploy moves, then joins the day ----------
+function log(html) {
+	const now = new Date()
+	const a = document.createElement('a')
+	a.href = '#'
+	a.className = 'is-new'
+	a.innerHTML = `<time>${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}</time><span>${html}</span>`
+	$('day').prepend(a)
+}
+const STEPS = [['Building', 9], ['Starting the new version', 4], ['Checking it answers', 5], ['Switching visitors over', 3]]
+let at = 0
+let secs = 52
+let deploying = true
+const bars = [...$('steps').children]
+function step() {
+	if (!deploying) return
+	bars.forEach((b, i) => {
+		b.className = i < at ? 'is-done' : i === at ? 'is-now' : ''
+		if (i === at) b.style.setProperty('--t', `${STEPS[i][1]}s`)
+	})
+	if (at >= STEPS.length) return finish()
+	$('dep-step').textContent = `${STEPS[at][0]}, step ${at + 1} of 4`
+	setTimeout(() => {
+		at++
+		step()
+	}, STEPS[at][1] * 1000)
+}
+const clock = setInterval(() => {
+	if (!deploying) return
+	secs++
+	$('dep-time').textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`
+}, 1000)
+function endDeploy(what, stepText) {
+	deploying = false
+	clearInterval(clock)
+	$('dep-what').textContent = what
+	$('dep-step').textContent = stepText
+	$('dep-cancel').remove()
+	document.querySelector('.bar .state.run')?.remove()
+	document.querySelector('.plat .nav .bubble.run')?.remove()
+}
+function finish() {
+	endDeploy(`deployed in ${Math.floor(secs / 60)} min ${secs % 60} s`, 'Live. The version before is kept for a rollback.')
+	appCell('biobele', '', 'biobele: running')
+	log('<b>biobele</b> deployed from main')
+}
+$('dep-cancel').addEventListener('click', () => {
+	bars.forEach((b) => (b.className = ''))
+	endDeploy('deploy cancelled', 'Nothing changed. The version before keeps running.')
+	appCell('biobele', '', 'biobele: running')
+	log('<b>biobele</b> deploy cancelled by you')
+})
+step()
+
+// ---------- Servers: live CPU, rows that open ----------
+document.querySelectorAll('.h-srv > button').forEach((b) => b.addEventListener('click', () => b.setAttribute('aria-expanded', String(b.getAttribute('aria-expanded') !== 'true'))))
+document.querySelectorAll('[data-cpu]').forEach((path) => {
+	const base = Number(path.dataset.cpu)
+	let vals = Array.from({ length: 24 }, () => base + (Math.random() - 0.5) * base * 0.7)
+	const pct = path.closest('.h-cpu').querySelector('.h-pct')
+	const paint = () => {
+		const max = Math.max(40, ...vals) * 1.1
+		path.setAttribute('d', `M${vals.map((v, i) => `${((i / 23) * 96).toFixed(1)},${(23 - (v / max) * 21).toFixed(1)}`).join('L')}`)
+		pct.textContent = `${Math.max(1, Math.round(vals[23]))}%`
+	}
+	paint()
+	setInterval(() => {
+		vals = [...vals.slice(1), Math.max(1, base + (Math.random() - 0.5) * base * 0.9)]
+		paint()
+	}, 2000)
+})
+
+// ---------- Apps and backups, a cell each ----------
+const APPS = ['Telema', 'biobele', 'Bingegy', 'Beleteye', 'plantnimals', 'yenimibo', 'Pinney', 'Biribo', 'almanica', 'Countlytics', 'Happy', 'Searchtura', 'SISE', 'ImagePressor', 'Teme', 'WordPress']
+$('apps').innerHTML = APPS.map((a) => `<span data-app="${a}" data-tip="${a}: running"></span>`).join('')
+function appCell(name, state, tip) {
+	const c = document.querySelector(`[data-app="${name}"]`)
+	if (!c) return
+	c.className = state
+	c.dataset.tip = tip
+	const warn = document.querySelectorAll('#apps .is-warn').length
+	const run = document.querySelectorAll('#apps .is-run').length
+	const parts = [`${16 - warn - run} running`]
+	if (run) parts.push(`${run} deploying`)
+	if (warn) parts.push(`${warn} with a part restarting`)
+	$('apps-line').textContent = `${parts.join(', ')}.`
+}
+appCell('biobele', 'is-run', 'biobele: deploying')
+$('nights').innerHTML = Array.from({ length: 14 }, (_, i) => {
+	const d = new Date(2026, 10, 8 + i)
+	return `<span data-tip="${d.getDate()} November: 16 of 16"></span>`
+}).join('')
+
+memOpen()
+</script>
+</body>
+</html>
