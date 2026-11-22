@@ -66,8 +66,9 @@ So Stackstead can track and trace every app the same way:
 |---|---|---|
 | `PUBLIC_URL` | The app's own address | Built |
 | `DATABASE_URL`, `REDIS_URL` | The databases it is linked to | Built |
-| `PORT` | The port to listen on | **To build** for every part |
-| `STACKSTEAD_APP`, `STACKSTEAD_PART`, `STACKSTEAD_ENVIRONMENT`, `STACKSTEAD_VERSION` | Who and what it is, and the commit running | **To build** |
+| `PORT` | The port to listen on | Built (2026-11-22) |
+| `STACKSTEAD_APP`, `STACKSTEAD_PART`, `STACKSTEAD_ENVIRONMENT` | Who and what it is | Built (2026-11-22) |
+| `STACKSTEAD_VERSION` | The commit or tag running | **To build** (needs the deploy's own version, not the service's) |
 | `X-Request-ID` | The proxy gives each request an id (or keeps the visitor's), passes it to the app and logs it; an app that logs it lets one request be followed through its logs | **To build** |
 | Check-ins | A URL an in-app job calls when it ran, so a missed run raises an alert | Built |
 | Release command | Database changes, once per deploy | Built |

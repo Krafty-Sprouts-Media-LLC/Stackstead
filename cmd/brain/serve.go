@@ -202,6 +202,12 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 				out = map[string]variables.Automatic{}
 			}
 			maps.Copy(out, public)
+			// PORT and STACKSTEAD_APP, _PART and _ENVIRONMENT (the app standard).
+			standard, err := services.StandardVariables(ctx, q, s)
+			if err != nil {
+				return nil, err
+			}
+			maps.Copy(out, standard)
 			return out, nil
 		},
 		Routes: domains.Routes,
