@@ -26,6 +26,10 @@ Every app with a port gets a temporary address from its server's IP, through ssl
 
 Domain changes apply at once; they are not staged and need no deploy.
 
+## What every address gets
+
+Stackstead's proxy answers every address with HTTPS, compresses what it sends (zstd or gzip), and adds the standard security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`, `Strict-Transport-Security`). An app that sends one of these headers itself keeps its own. Uploads are limited to 100 MB. So an app needs no nginx of its own in front of it.
+
 ## What you should see
 
 *Added shop.example.com. HTTPS is set up as soon as its DNS points here.* The **Domains** list shows each address with its **DNS** and **HTTPS** state.

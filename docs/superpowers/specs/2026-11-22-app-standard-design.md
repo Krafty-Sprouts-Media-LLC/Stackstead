@@ -23,8 +23,8 @@ What went wrong first: Happy brought its own nginx, and Add an app kept it. If e
 | Job | Stackstead's way | Today | An app does not bring |
 |---|---|---|---|
 | Address, HTTPS, routing | Its proxy on every server, certificates by itself | Built | Its own reverse proxy (nginx, Traefik, Caddy, HAProxy) in front of itself, certbot |
-| Compression, security headers | The proxy: gzip and zstd, and the standard headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, HSTS) | **To build** | Its own proxy for these |
-| Upload size | A limit per address, set on its Domains | **To build** (no limit today) | A proxy for `client_max_body_size` |
+| Compression, security headers | The proxy: zstd and gzip (built), and the standard headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, HSTS), each only when the app sends none | Built (headers 2026-11-22) | Its own proxy for these |
+| Upload size | 100 MB by default; a limit per address, set on its Domains | Default built (2026-11-22); per address **to build** | A proxy for `client_max_body_size` |
 | Health | Health checks before going live, and every minute after | Built | Its own watchdogs |
 | Copies, rolling deploys, rollback, restarts | Copies of each part, one switch at a time, rollback to any version | Built | Process managers running several processes in one part (pm2 cluster, supervisord) |
 | Scheduled jobs | Scheduled parts, with alerts when one fails or is missed | Built | Cron containers (ofelia, cron sidecars); in-app schedulers report through **check-ins** |

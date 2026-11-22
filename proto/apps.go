@@ -187,6 +187,9 @@ type Route struct {
 	WWWRedirect bool       `json:"wwwRedirect,omitempty"`
 	BasicAuth   *BasicAuth `json:"basicAuth,omitempty"`
 	PathPrefix  string     `json:"pathPrefix,omitempty"`
+	// MaxBodyBytes limits a request's body (uploads); 0 is the standard
+	// 100 MB. An older brain sends none.
+	MaxBodyBytes int64 `json:"maxBodyBytes,omitempty"`
 }
 
 // BasicAuth asks for a username and password before the route.

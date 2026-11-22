@@ -347,6 +347,37 @@ func redirect(location string) obj {
 // addresses) into Caddy's JSON configuration: an HTTPS server with every
 // route, and an HTTP server that redirects to HTTPS or serves the same
 // routes when HTTPS is not forced.
+// DefaultMaxBody is the upload limit of a route that sets none.
+const DefaultMaxBody = 100 << 20
+
+// securityHeaders are set on every app's answers, each only when the app
+// sent none of its own, so nothing it relies on changes (the app standard,
+// docs/superpowers/specs/2026-11-22-app-standard-design.md).
+var securityHeaders = [][2]string{
+	{"Referrer-Policy", "strict-origin-when-cross-origin"},
+	{"Strict-Transport-Security", "max-age=31536000"},
+	{"X-Content-Type-Options", "nosniff"},
+	{"X-Frame-Options", "SAMEORIGIN"},
+}
+
+// standard is what the proxy does for every app, so no app brings its own
+// proxy for it: the upload limit and the security headers. Compression
+// follows it in the route.
+func standard(r proto.Route) []any {
+	limit := r.MaxBodyBytes
+	if limit <= 0 {
+		limit = DefaultMaxBody
+	}
+	out := []any{obj{"handler": "request_body", "max_size": limit}}
+	for _, h := range securityHeaders {
+		out = append(out, obj{"handler": "headers", "response": obj{
+			"set": obj{h[0]: []string{h[1]}}, "deferred": true,
+			"require": obj{"headers": obj{h[0]: nil}},
+		}})
+	}
+	return out
+}
+
 func buildCaddyConfig(c proto.ProxyConfig, ports Ports) ([]byte, error) {
 	routes := slices.Clone(c.Routes)
 	// Longer path prefixes first, so /api wins over / on the same host.
@@ -377,6 +408,7 @@ func buildCaddyConfig(c proto.ProxyConfig, ports Ports) ([]byte, error) {
 		if len(r.Upstreams) == 0 {
 			handle = append(handle, obj{"handler": "static_response", "status_code": 503, "body": "This app has no running copies right now."})
 		} else {
+			handle = append(handle, standard(r)...)
 			handle = append(handle,
 				obj{"handler": "encode", "encodings": obj{"zstd": obj{}, "gzip": obj{}}, "prefer": []string{"zstd", "gzip"}},
 				reverseProxy(r.Upstreams, ports))

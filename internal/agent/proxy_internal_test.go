@@ -50,10 +50,10 @@ func TestProxyConfig_RouteToUpstreams(t *testing.T) {
 	}})
 	route := map[string]any{
 		"match": []any{map[string]any{"host": []any{"shop.example.com"}}},
-		"handle": []any{
+		"handle": append(standardHandlers(100<<20),
 			map[string]any{"handler": "encode", "encodings": map[string]any{"zstd": map[string]any{}, "gzip": map[string]any{}}, "prefer": []any{"zstd", "gzip"}},
 			map[string]any{"handler": "reverse_proxy", "upstreams": []any{map[string]any{"dial": "10.0.0.5:3000"}, map[string]any{"dial": "10.0.0.6:3000"}}},
-		},
+		),
 		"terminal": true,
 	}
 	want := map[string]any{
@@ -66,6 +66,37 @@ func TestProxyConfig_RouteToUpstreams(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		gb, _ := json.MarshalIndent(got, "", "  ")
 		t.Fatalf("config:\n%s", gb)
+	}
+}
+
+// standardHandlers is what every app's route starts with under the app
+// standard (docs/superpowers/specs/2026-11-22-app-standard-design.md):
+// the upload limit, then the security headers, each only when the app
+// sent none of its own.
+func standardHandlers(maxBody float64) []any {
+	out := []any{map[string]any{"handler": "request_body", "max_size": maxBody}}
+	for _, h := range [][2]string{
+		{"Referrer-Policy", "strict-origin-when-cross-origin"},
+		{"Strict-Transport-Security", "max-age=31536000"},
+		{"X-Content-Type-Options", "nosniff"},
+		{"X-Frame-Options", "SAMEORIGIN"},
+	} {
+		out = append(out, map[string]any{"handler": "headers", "response": map[string]any{
+			"set": map[string]any{h[0]: []any{h[1]}}, "deferred": true,
+			"require": map[string]any{"headers": map[string]any{h[0]: nil}},
+		}})
+	}
+	return out
+}
+
+// A route's own upload limit replaces the 100 MB default.
+func TestProxyConfig_UploadLimitPerRoute(t *testing.T) {
+	got := caddyJSON(t, proto.ProxyConfig{Routes: []proto.Route{
+		{Hosts: []string{"happy.example.com"}, Upstreams: []string{"10.0.0.5:3000"}, MaxBodyBytes: 40 << 20},
+	}})
+	h := dig(got, "apps", "http", "servers", "https").(map[string]any)["routes"].([]any)[0].(map[string]any)["handle"].([]any)[0]
+	if !reflect.DeepEqual(h, map[string]any{"handler": "request_body", "max_size": float64(40 << 20)}) {
+		t.Fatalf("first handler %v", h)
 	}
 }
 

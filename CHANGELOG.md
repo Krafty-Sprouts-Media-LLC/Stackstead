@@ -7,6 +7,9 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Added
+- **The proxy does more of what an app's own nginx used to:** every app's answers get the standard security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Strict-Transport-Security`), each only when the app sends none of its own, and uploads are limited to 100 MB. Compression (zstd and gzip) was already on. Helpers update by themselves. See [the app standard](docs/superpowers/specs/2026-11-22-app-standard-design.md).
+
 ## [0.6.0-rc.3] - 2026-11-22
 
 Fixes from the owner's first try of Add an app on a test server. (0.6.0-rc.2 was never published: a test with a fixed date failed while releasing; that test is fixed.)
