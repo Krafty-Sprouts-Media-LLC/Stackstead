@@ -7,6 +7,15 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [0.6.0-rc.2] - 2026-11-22
+
+Fixes from the owner's first try of Add an app on a test server.
+
+### Fixed
+- A Compose file's health check got only its per-try `timeout` (often 10 seconds) as the whole time a new version has to become healthy, so first deploys failed. It now gets the start period plus every retry, at least 5 minutes. **An app added before this keeps the short limit:** open its part's Settings and set **Wait at most** to 5 min.
+- A deploy whose health command does not pass now says so as its likely cause, instead of "No clear cause".
+- After **Deploy**, Add an app brings the deploy's progress into view; long log lines wrap.
+
 ### Added
 - **Servers are brought up to date when they are set up:** both installers upgrade the system's packages first (keeping existing configuration files) and turn on nightly security updates, security fixes only, never restarting the server ([#418](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/418)). `--no-auto-updates` leaves the automatic updates as they were. Servers already added are not changed: on those, run `sudo apt-get install unattended-upgrades` yourself.
 
