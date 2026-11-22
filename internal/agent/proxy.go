@@ -343,10 +343,6 @@ func redirect(location string) obj {
 	return obj{"handler": "static_response", "status_code": 308, "headers": obj{"Location": []string{location}}}
 }
 
-// buildCaddyConfig turns proxy routes (with upstreams already resolved to
-// addresses) into Caddy's JSON configuration: an HTTPS server with every
-// route, and an HTTP server that redirects to HTTPS or serves the same
-// routes when HTTPS is not forced.
 // DefaultMaxBody is the upload limit of a route that sets none.
 const DefaultMaxBody = 100 << 20
 
@@ -378,6 +374,10 @@ func standard(r proto.Route) []any {
 	return out
 }
 
+// buildCaddyConfig turns proxy routes (with upstreams already resolved to
+// addresses) into Caddy's JSON configuration: an HTTPS server with every
+// route, and an HTTP server that redirects to HTTPS or serves the same
+// routes when HTTPS is not forced.
 func buildCaddyConfig(c proto.ProxyConfig, ports Ports) ([]byte, error) {
 	routes := slices.Clone(c.Routes)
 	// Longer path prefixes first, so /api wins over / on the same host.
