@@ -1,0 +1,49 @@
+<!doctype html>
+<!-- Stackstead demo v6. Double-click to open: no server, no build, no library.
+     The font comes from Google Fonts when online; the system font otherwise.
+     index.html is the frame; app.js the engine; data.js the sample installation;
+     settings.js every setting as data; ai.js the assistant; views/ one file per screen. -->
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Stackstead</title>
+	<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%2312151c'/%3E%3Cpath d='M6 8h12M6 12h12M6 16h7' stroke='%23fff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+	<link rel="preconnect" href="https://fonts.googleapis.com">
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+	<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+	<link rel="stylesheet" href="app.css">
+	<script>
+		// Colours are set before anything is drawn, so a dark page never flashes white.
+		try { const t = new URLSearchParams(location.search).get('theme') || localStorage.getItem('ss6-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); document.documentElement.dataset.theme = t } catch (e) {}
+	</script>
+</head>
+<body>
+	<div class="frame">
+		<aside class="side" id="side" aria-label="Sidebar"></aside>
+		<div class="main">
+			<header class="top" id="top"></header>
+			<div class="scroll" id="scroll"><main class="page" id="page"></main></div>
+		</div>
+	</div>
+	<div class="veil" id="navveil" hidden data-act="nav"></div>
+	<div id="layer"></div>
+	<div id="ai-root"></div>
+	<div id="pending-root"></div>
+	<div class="toasts" id="toasts" aria-live="polite"></div>
+	<div id="tip" role="tooltip"></div>
+	<div class="float" id="float" aria-hidden="true"></div>
+
+	<script src="icons.js"></script>
+	<script src="data.js"></script>
+	<script src="app.js"></script>
+	<script src="settings.js"></script>
+	<script src="ai.js"></script>
+	<script src="views/home.js"></script>
+	<script src="views/apps.js"></script>
+	<script src="views/add-app.js"></script>
+	<script src="views/servers.js"></script>
+	<script src="views/more.js"></script>
+	<script>boot()</script>
+</body>
+</html>
