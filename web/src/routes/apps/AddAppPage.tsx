@@ -3,6 +3,7 @@
 // parts, where it runs, its address, what it needs, then one Deploy. Every
 // field starts filled; the person changes only what they want different.
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
 import { type Repository, repositoriesQuery } from '@/api/apps'
 import { api } from '@/api/client'
@@ -184,6 +185,8 @@ function Choose({
 	// What is already done, so a step that fails (the domain, say) is tried
 	// again on its own, without making the app twice.
 	const [made, setMade] = useState<Made | null>(null)
+	const [fromDokploy, setFromDokploy] = useState(false)
+	const navigate = useNavigate()
 	const [domainDone, setDomainDone] = useState(false)
 	const go = useMutation({
 		mutationFn: async () => {
@@ -207,6 +210,13 @@ function Choose({
 			for (const id of m.databaseIds) {
 				await api(`/api/v1/workspaces/${w.id}/services/${id}/deploy`, { method: 'POST' })
 			}
+			// With its data coming from Dokploy, only the databases start now
+			// (empty, waiting for the copy); the web and worker parts start at
+			// the switch, so nothing writes here and no job runs twice.
+			if (fromDokploy) {
+				navigate({ href: `/w/${w.id}/imports?into=${m.projectId}` })
+				return
+			}
 			const d = await api<{ deploymentId: string }>(`/api/v1/workspaces/${w.id}/groups/${m.groupId}/deploy`, {
 				method: 'POST',
 			})
@@ -214,6 +224,7 @@ function Choose({
 		},
 	})
 	const projectId = made?.projectId ?? null
+	const hasData = parts.some((p) => p.kind === 'database')
 	if (deploymentId) return <Deploying id={deploymentId} name={name} projectId={projectId} />
 	return (
 		<>
@@ -290,6 +301,18 @@ function Choose({
 											onCheckedChange={(on) => change(p.name, { kind: on ? 'image' : 'database' })}
 										/>
 										Run it as a plain part: no backups, its password is yours to keep
+									</span>
+								)}
+								{p.kind === 'image' && !p.what.startsWith('Left out') && (
+									<span className="flex items-center gap-2">
+										<Switch
+											aria-label={`Leave ${p.name} out`}
+											checked={false}
+											onCheckedChange={(on) =>
+												on && change(p.name, { kind: 'left-out', what: `Left out. ${p.what}` })
+											}
+										/>
+										Leave it out (for parts used only in development)
 									</span>
 								)}
 								{(p.kind === 'left-out' || p.what.startsWith('Left out')) && (
@@ -384,6 +407,28 @@ function Choose({
 									issued once it points here; until then {proposal.name} answers on its Stackstead address.
 								</p>
 							</div>
+						)}
+					</div>
+				</Panel>
+			)}
+
+			{hasData && (
+				<Panel title="Its data">
+					<div className="grid gap-2 text-[13.5px]">
+						<label className="flex items-center gap-2">
+							<input type="radio" checked={!fromDokploy} onChange={() => setFromDokploy(false)} />
+							Start empty
+						</label>
+						<label className="flex items-center gap-2">
+							<input type="radio" checked={fromDokploy} onChange={() => setFromDokploy(true)} />
+							Bring it from Dokploy
+						</label>
+						{fromDokploy && (
+							<p className="pl-6 text-[12.5px] text-ink-3">
+								Its databases start empty and wait. Next, you connect Dokploy and pair its databases with
+								these parts; the data is copied while the app keeps running on Dokploy, checked, and the app
+								starts here at the switch.
+							</p>
 						)}
 					</div>
 				</Panel>

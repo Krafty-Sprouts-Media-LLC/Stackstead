@@ -222,6 +222,62 @@ describe('Add an app', () => {
 		expect(screen.getByRole('switch', { name: 'Keep nginx' })).not.toBeChecked()
 	})
 
+	it('with its data from Dokploy, starts only the databases and opens the move', async () => {
+		const telemaLike = {
+			...happy,
+			parts: [
+				happy.parts[0],
+				{
+					name: 'postgres',
+					kind: 'database',
+					engine: 'postgres',
+					version: '18',
+					what: 'A PostgreSQL Stackstead runs',
+					memoryMb: 512,
+					public: false,
+				},
+				{
+					name: 'minio',
+					kind: 'image',
+					image: 'minio/minio',
+					tag: 'latest',
+					what: '`minio/minio:latest` as it comes',
+					memoryMb: 256,
+					public: false,
+				},
+			],
+		}
+		const calls = api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: { proposal: telemaLike, servers: [{ ...test01, freeMb: 4000 }] },
+			},
+			'POST /api/v1/workspaces/w1/apps': {
+				body: {
+					projectId: 'p1',
+					environmentId: 'e1',
+					groupId: 'g1',
+					serviceIds: ['v1', 'v2'],
+					databaseIds: ['v2'],
+					services: { app: 'v1', postgres: 'v2' },
+				},
+			},
+			'POST /api/v1/workspaces/w1/services/v2/deploy': { body: { deploymentId: 'd0' } },
+			'GET /api/v1/workspaces/w1/imports': { body: { moves: [] } },
+		})
+		const router = renderAt('/w/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		await userEvent.click(await screen.findByRole('switch', { name: 'Leave minio out' }))
+		await userEvent.click(screen.getByRole('radio', { name: 'Bring it from Dokploy' }))
+		await userEvent.type(screen.getByLabelText(/FAL_KEY/), 'k')
+		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await waitFor(() => expect(router.state.location.href).toBe('/w/w1/imports?into=p1'))
+		const made = calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')
+		expect(
+			(made?.body as { parts: { name: string; kind: string }[] }).parts.find((p) => p.name === 'minio')?.kind,
+		).toBe('left-out')
+		expect(calls.some((c) => c.path.includes('/groups/'))).toBe(false)
+	})
+
 	it('says when no server has room', async () => {
 		api({
 			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
