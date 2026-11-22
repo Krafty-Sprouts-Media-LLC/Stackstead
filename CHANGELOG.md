@@ -7,9 +7,9 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
-## [0.6.0-rc.2] - 2026-11-22
+## [0.6.0-rc.3] - 2026-11-22
 
-Fixes from the owner's first try of Add an app on a test server.
+Fixes from the owner's first try of Add an app on a test server. (0.6.0-rc.2 was never published: a test with a fixed date failed while releasing; that test is fixed.)
 
 ### Fixed
 - A Compose file's health check got only its per-try `timeout` (often 10 seconds) as the whole time a new version has to become healthy, so first deploys failed. It now gets the start period plus every retry, at least 5 minutes. **An app added before this keeps the short limit:** open its part's Settings and set **Wait at most** to 5 min.
