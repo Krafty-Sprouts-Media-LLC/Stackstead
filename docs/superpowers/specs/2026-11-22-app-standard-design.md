@@ -30,7 +30,7 @@ What went wrong first: Happy brought its own nginx, and Add an app kept it. If e
 | Scheduled jobs | Scheduled parts, with alerts when one fails or is missed | Built | Cron containers (ofelia, cron sidecars); in-app schedulers report through **check-ins** |
 | Background work | A part with no address (a worker) | Built | Workers inside the web part's container |
 | Databases | PostgreSQL and Redis Stackstead runs: backups, upgrades, alerts | Built (MySQL and others come as plain parts) | A database inside the app's container, a database port open to the internet |
-| Backups | Nightly backups of databases and volumes, restore into a test copy | Built | Backup sidecars, dump cron jobs |
+| Backups | Nightly backups of databases and volumes, restore into a test copy; **to build:** download any backup as a plain file (a `pg_dump`, a folder archive) to keep or load anywhere | Built (download to build) | Separate containers or cron jobs whose only job is copying the database or volumes on a schedule. **An app's own export and import** (a file its users or owner download and upload elsewhere) is the app's feature and welcome: see section 4a |
 | Logs | Everything a part writes to its output is kept 14 days, searchable, with its level read | Built | Log files inside the container, log shippers |
 | Usage | CPU, memory, network and disk of every part, with alerts | Built | Monitoring agents |
 | Config and secrets | Variables, secrets sealed, files mounted, values shared across parts | Built | `.env` files baked into images, secrets in the repository |
@@ -48,6 +48,15 @@ What went wrong first: Happy brought its own nginx, and Add an app kept it. If e
 7. **One process per part.** A worker is its own part.
 8. **Runs its database changes as the release command**, safely twice.
 9. **Sets its own cache headers** for what it serves (the proxy passes them on).
+
+## 4a. An app's own backup or export
+
+An app may have its own way to save and restore its data: an export its users download, an import that loads it on any server, a backup it writes to its own storage. That is the app's feature, inside the app, and it is welcome: it keeps the app portable beyond Stackstead. The standard asks only that:
+
+- It runs **inside the app** (a page, a command, or the app's own scheduler), not as a separate container beside it.
+- When it runs on a schedule, it **calls its check-in**, so a missed or failed run raises an alert like any other.
+- It writes to **storage outside the server** (R2, S3) or hands the file to the person, never only to the server's disk: a backup on the same disk is lost with the server.
+- It is not counted as Stackstead's backup: Stackstead keeps backing up the databases and volumes either way, so there are two independent copies.
 
 ## 5. Mechanisms apps plug into
 
