@@ -278,8 +278,15 @@ func (s *session) plan(chosen func(storedItem) bool, containers map[string]strin
 		case b.Kind == "database" && b.Engine == "redis":
 			// Redis loads its file when it starts, so it starts after its copy.
 			p.webServices[env] = append(p.webServices[env], *it.ServiceID)
+			// Its volume as its settings name it (fixed when it was made, so a
+			// renamed database still gets its copy).
+			vol := "db-" + name
+			var set string
+			if err := s.r.Pool.QueryRow(s.ctx, `select coalesce(settings -> 'volumes' -> 0 ->> 'name', '') from services where id = $1`, *it.ServiceID).Scan(&set); err == nil && set != "" {
+				vol = set
+			}
 			w.parts = []proto.ImportItem{{ID: it.ID.String(), Kind: "redis", Container: containers[b.Alias], Name: b.Alias + "-data",
-				Password: b.Password, Into: deploys.VolumeName(env, "db-"+name)}}
+				Password: b.Password, Into: deploys.VolumeName(env, vol)}}
 			p.dbs = append(p.dbs, w)
 			continue
 		}
@@ -298,7 +305,10 @@ func (s *session) plan(chosen func(storedItem) bool, containers map[string]strin
 			p.images = append(p.images, work{item: it, env: env, server: server,
 				parts: []proto.ImportItem{{ID: it.ID.String(), Kind: "image", Name: b.Image + ":" + cmpOr(b.Tag, "latest")}}})
 		}
-		if b.Kind == "app" && len(b.Domains) > 0 {
+		// A web app starts on its temporary address after the copy, except
+		// in an app filled by the move: its parts wait for the switch, so
+		// nothing writes here and no job runs twice.
+		if b.Kind == "app" && len(b.Domains) > 0 && s.m.IntoProjectID == nil {
 			p.webServices[env] = append(p.webServices[env], *it.ServiceID)
 		}
 	}

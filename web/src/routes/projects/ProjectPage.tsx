@@ -29,6 +29,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Icon } from '@/lib/icons'
 import { cn } from '@/lib/utils'
+import { HrefLink } from '@/shell/thing-nav'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 import { ProjectBackups } from '../backups/ProjectBackups'
 import { serversQuery } from '../servers/queries'
@@ -246,6 +247,25 @@ function ProjectView({ p, env, section }: { p: Project; env?: string; section: P
 			{section === 'services' && (
 				<ProjectStandard ws={w.id} projectId={p.id} canTick={atLeast(w.role, 'developer')} />
 			)}
+			{/* An app whose databases have never started can still take its data from Dokploy. */}
+			{section === 'services' &&
+				w.role === 'owner' &&
+				p.environments.some((e) => e.services.some((x) => x.kind === 'database' && x.status === 'new')) && (
+					<Panel>
+						<div className="flex flex-wrap items-center gap-3 text-[13.5px]">
+							<p className="flex-1 text-ink-2">
+								Its databases have not started yet. Its data can still come from Dokploy, before anything
+								runs.
+							</p>
+							<HrefLink
+								href={`/w/${w.id}/imports?into=${p.id}`}
+								className="rounded-lg border bg-surface px-3 py-1.5 text-[13px] font-medium"
+							>
+								Bring its data from Dokploy
+							</HrefLink>
+						</div>
+					</Panel>
+				)}
 			{section === 'services' && current ? (
 				<>
 					<StagedBar envId={current.id} />

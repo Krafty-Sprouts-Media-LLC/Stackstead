@@ -206,16 +206,17 @@ function Choose({
 				})
 				setDomainDone(true)
 			}
-			// Databases first, each once; then the app's parts as one group.
-			for (const id of m.databaseIds) {
-				await api(`/api/v1/workspaces/${w.id}/services/${id}/deploy`, { method: 'POST' })
-			}
-			// With its data coming from Dokploy, only the databases start now
-			// (empty, waiting for the copy); the web and worker parts start at
-			// the switch, so nothing writes here and no job runs twice.
+			// With its data coming from Dokploy nothing starts yet: pairing
+			// shapes its databases after Dokploy's (user, database, version)
+			// before their first start, the copy starts them, and the web and
+			// worker parts start at the switch, so no job runs twice.
 			if (fromDokploy) {
 				navigate({ href: `/w/${w.id}/imports?into=${m.projectId}` })
 				return
+			}
+			// Databases first, each once; then the app's parts as one group.
+			for (const id of m.databaseIds) {
+				await api(`/api/v1/workspaces/${w.id}/services/${id}/deploy`, { method: 'POST' })
 			}
 			const d = await api<{ deploymentId: string }>(`/api/v1/workspaces/${w.id}/groups/${m.groupId}/deploy`, {
 				method: 'POST',
@@ -425,9 +426,9 @@ function Choose({
 						</label>
 						{fromDokploy && (
 							<p className="pl-6 text-[12.5px] text-ink-3">
-								Its databases start empty and wait. Next, you connect Dokploy and pair its databases with
-								these parts; the data is copied while the app keeps running on Dokploy, checked, and the app
-								starts here at the switch.
+								Nothing starts yet. Next, you connect Dokploy and pair its databases with these parts; the
+								data is copied while the app keeps running on Dokploy, checked, and the app starts here at the
+								switch.
 							</p>
 						)}
 					</div>

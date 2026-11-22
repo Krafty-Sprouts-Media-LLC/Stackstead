@@ -222,7 +222,7 @@ describe('Add an app', () => {
 		expect(screen.getByRole('switch', { name: 'Keep nginx' })).not.toBeChecked()
 	})
 
-	it('with its data from Dokploy, starts only the databases and opens the move', async () => {
+	it('with its data from Dokploy, starts nothing and opens the move', async () => {
 		const telemaLike = {
 			...happy,
 			parts: [
@@ -276,6 +276,8 @@ describe('Add an app', () => {
 			(made?.body as { parts: { name: string; kind: string }[] }).parts.find((p) => p.name === 'minio')?.kind,
 		).toBe('left-out')
 		expect(calls.some((c) => c.path.includes('/groups/'))).toBe(false)
+		// Review C1: nothing starts before pairing shapes the databases after Dokploy's.
+		expect(calls.some((c) => c.path.endsWith('/deploy'))).toBe(false)
 	})
 
 	it('says when no server has room', async () => {

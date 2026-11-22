@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/importer/dokploy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -66,6 +67,17 @@ func (r *Runner) Switch(ctx context.Context, wsID, moveID uuid.UUID, itemIDs []u
 	cl, err := Deps{Box: r.Box, HTTP: r.HTTP}.Dokploy(s.m)
 	if err != nil {
 		return err
+	}
+	// An app filled by the move switches as a whole: every paired item at
+	// once, so neither its database nor its web part is left on the other
+	// side of the switch.
+	if s.m.IntoProjectID != nil {
+		itemIDs = nil
+		for _, it := range s.items {
+			if it.ServiceID != nil && it.State != "stays" {
+				itemIDs = append(itemIDs, it.ID)
+			}
+		}
 	}
 	switchable := func(it storedItem) bool {
 		return containsID(itemIDs, it.ID) && it.ServiceID != nil && (it.State == "copied" || it.State == "failed")
@@ -224,6 +236,21 @@ func (r *Runner) Switch(ctx context.Context, wsID, moveID uuid.UUID, itemIDs []u
 				}
 			}
 		}
+		// An app filled by the move starts whole: every part of its, paired
+		// or not (a worker with nothing on Dokploy, a part kept from its
+		// Compose file), not only those switched.
+		if s.m.IntoProjectID != nil {
+			rows, err := r.Pool.Query(ctx, `select s.id from services s join environments e on e.id = s.environment_id
+				where e.project_id = $1 and s.kind <> 'database'`, *s.m.IntoProjectID)
+			if err == nil {
+				ids, _ := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+				for _, id := range ids {
+					if !containsID(start, id) {
+						start = append(start, id)
+					}
+				}
+			}
+		}
 		if err := r.here().Start(ctx, wsID, start, domains); err != nil {
 			for _, it := range group {
 				fail(it, "Could not start it here: "+err.Error())
@@ -298,7 +325,8 @@ func (h runnerHere) Start(ctx context.Context, wsID uuid.UUID, serviceIDs []uuid
 	for _, id := range serviceIDs {
 		var env uuid.UUID
 		if err := h.r.Pool.QueryRow(ctx, `update services set settings = (settings - 'paused') || jsonb_build_object('replicas',
-			greatest(coalesce((select (becomes->>'Replicas')::int from import_items where service_id = $1 limit 1), 1), 1))
+			greatest(coalesce((select (i.becomes->>'Replicas')::int from import_items i join import_moves m on m.id = i.move_id
+				where i.service_id = $1 and m.into_project_id is null limit 1), (settings ->> 'replicas')::int, 1), 1))
 			where id = $1 and workspace_id = $2 returning environment_id`, id, wsID).Scan(&env); err != nil {
 			return err
 		}

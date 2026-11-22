@@ -28,8 +28,9 @@ var (
 	telemaReport = Report{Items: []Item{
 		{Key: "application:a1", Kind: "application", Name: "telema-web", Becomes: Becomes{Kind: "app"}, Grade: Comes},
 		{Key: "application:a2", Kind: "application", Name: "telema-worker", Becomes: Becomes{Kind: "app"}, Grade: Comes},
-		{Key: "postgres:d1", Kind: "postgres", Name: "telema-db", Becomes: Becomes{Kind: "database"}, Grade: Comes},
-		{Key: "redis:r1", Kind: "redis", Name: "telema-redis", Becomes: Becomes{Kind: "database"}, Grade: Comes},
+		{Key: "postgres:d1", Kind: "postgres", Name: "telema-db", Becomes: Becomes{Kind: "database", Engine: "postgres", Version: "18", User: "telema", DBName: "telema"}, Grade: Comes},
+		{Key: "postgres:pg", Kind: "postgres", Name: "maps-db", Becomes: Becomes{Kind: "app", Engine: "postgres"}, Grade: Comes},
+		{Key: "redis:r1", Kind: "redis", Name: "telema-redis", Becomes: Becomes{Kind: "database", Engine: "redis", Version: "8"}, Grade: Comes},
 		{Key: "mysql:m1", Kind: "mysql", Name: "old-db", Becomes: Becomes{Kind: "app"}, Grade: Comes},
 		{Key: "compose:c1", Kind: "compose", Name: "tools", Becomes: Becomes{Kind: "compose"}, Grade: Comes},
 	}}
@@ -50,7 +51,7 @@ func TestMatchTelema(t *testing.T) {
 			t.Errorf("%s paired with %v, want %s", key, m[key], want)
 		}
 	}
-	if m["compose:c1"] != nil || m["mysql:m1"] != nil {
+	if m["compose:c1"] != nil || m["mysql:m1"] != nil || m["postgres:pg"] != nil {
 		t.Fatalf("a stack or a MySQL was paired: %v %v", m["compose:c1"], m["mysql:m1"])
 	}
 }
@@ -157,6 +158,56 @@ func TestAttachSetsServiceIDs(t *testing.T) {
 	m, _ := GetMove(ctx, w.pool, w.ws, w.move.ID)
 	if m.ProjectID == nil || *m.ProjectID != w.project {
 		t.Fatalf("move project %v", m.ProjectID)
+	}
+	// Review C1: the app's PostgreSQL takes Dokploy's user and database,
+	// so the copy is restored where the app reads.
+	var user, dbname string
+	_ = w.pool.QueryRow(ctx, `select settings -> 'database' ->> 'user', settings -> 'database' ->> 'dbName' from services where id = $1`, pgID).Scan(&user, &dbname)
+	if user != "telema" || dbname != "telema" {
+		t.Fatalf("postgres part user %q database %q, want telema", user, dbname)
+	}
+}
+
+// Review C2: a Dokploy database Stackstead does not run (postgis, say: it
+// comes over as an app) cannot fill a database part.
+func TestAttachRefusesAnUnmanagedDatabase(t *testing.T) {
+	w := newAWorld(t)
+	if err := w.attach(t, w.move, map[string]string{"postgres:pg": pgID.String()}); err == nil || !strings.Contains(err.Error(), "cannot take") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// Review I5: a second move cannot pair with an app another move has paired,
+// even before it copies.
+func TestAttachRefusedWhileAnotherIsPaired(t *testing.T) {
+	w := newAWorld(t)
+	if _, err := w.pool.Exec(context.Background(), `update import_moves set project_id = $2 where id = $1`, w.move.ID, w.project); err != nil {
+		t.Fatal(err)
+	}
+	second := w.newMove(t)
+	if err := w.attach(t, second, map[string]string{"redis:r1": redisID.String()}); err == nil || !strings.Contains(err.Error(), "already") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// Review I2: an application's volume fills the part's volume at the same
+// mount path; one with no such volume is said and not copied.
+func TestAttachVolumesByMountPath(t *testing.T) {
+	w := newAWorld(t)
+	ctx := context.Background()
+	_, _ = w.pool.Exec(ctx, `update services set settings = '{"volumes": [{"name": "web-uploads", "path": "/app/uploads"}]}' where id = $1`, webID)
+	rep := Report{Items: []Item{{Key: "application:a1", Kind: "application", Name: "telema-web", Grade: Comes, Becomes: Becomes{Kind: "app",
+		Volumes: []VolumePlan{{Name: "telema-web-1", MountPath: "/app/uploads", FromName: "telema-uploads"}, {Name: "telema-web-2", MountPath: "/tmp/cache", FromName: "cache"}}}}}}
+	tx, _ := w.pool.Begin(ctx)
+	if err := attachTo(ctx, tx, w.box, w.move, rep, map[string]string{"application:a1": webID.String()}); err != nil {
+		t.Fatal(err)
+	}
+	_ = tx.Commit(ctx)
+	var becomes []byte
+	var note string
+	_ = w.pool.QueryRow(ctx, `select becomes, note from import_items where key = 'application:a1'`).Scan(&becomes, &note)
+	if !strings.Contains(string(becomes), `"web-uploads"`) || strings.Contains(string(becomes), "cache") || !strings.Contains(note, "/tmp/cache") {
+		t.Fatalf("becomes %s note %q", becomes, note)
 	}
 }
 

@@ -506,3 +506,48 @@ func redisPassword(conf string) string {
 	}
 	return ""
 }
+
+// Reshape changes a database that has never started to d: another version,
+// extensions, user or database name, as when it is to take a copy from
+// Dokploy (Add an app, its data from Dokploy). Its memory and password are
+// kept. A database that has started is refused: its files are made, and
+// POSTGRES_USER and POSTGRES_DB only take effect on the first start.
+func Reshape(ctx context.Context, tx pgx.Tx, box *secrets.Box, wsID, id uuid.UUID, d Settings) error {
+	s, err := services.Get(ctx, tx, actions.Actor{Kind: actions.ActorSystem}, wsID, id)
+	if err != nil {
+		return err
+	}
+	if s.Kind != "database" {
+		return actions.Invalid(s.Name + " is not a database.")
+	}
+	if s.LiveSettings != nil {
+		return actions.Invalid(s.Name + " has already started, so it keeps its user, database and version. Pair it with a database that matches, or start a new app.")
+	}
+	cur, err := Of(s)
+	if err != nil {
+		return err
+	}
+	if d.Redis == (RedisSettings{}) {
+		d.Redis = cur.Redis
+	}
+	d.AllowDeveloperTunnel = cur.AllowDeveloperTunnel
+	image, tag, st, err := plan(&d, s.Name)
+	if err != nil {
+		return err
+	}
+	st.MemoryBytes, st.CPU = s.Settings.MemoryBytes, s.Settings.CPU
+	b, _ := json.Marshal(st)
+	if _, err := tx.Exec(ctx, `update services set image = $3, tag = $4, settings = $5 where workspace_id = $1 and id = $2`, wsID, id, image, tag, b); err != nil {
+		return err
+	}
+	if d.Engine != Postgres {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `delete from variables where workspace_id = $1 and service_id = $2 and name in ('POSTGRES_USER', 'POSTGRES_DB')`, wsID, id); err != nil {
+		return err
+	}
+	return errors.Join(
+		variables.Insert(ctx, tx, box, wsID, s.EnvironmentID, &id, "POSTGRES_USER", PostgresUser(d), variables.Meta{Version: 1}),
+		variables.Insert(ctx, tx, box, wsID, s.EnvironmentID, &id, "POSTGRES_DB", PostgresDB(d), variables.Meta{Version: 1}),
+	)
+}

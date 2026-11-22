@@ -24,8 +24,31 @@ const BECOMES: Record<string, string> = {
 }
 
 export function Report({ ws, m }: { ws: string; m: Move }) {
+	if (m.intoProjectId && m.projectId) return <PairedCopy ws={ws} m={m} />
 	if (m.intoProjectId) return <IntoReport ws={ws} m={m} />
 	return <MakeReport ws={ws} m={m} />
+}
+
+/** A move already paired with its app whose copy did not start: copy, without reading the report again (that would wipe the pairings). */
+function PairedCopy({ ws, m }: { ws: string; m: Move }) {
+	const qc = useQueryClient()
+	const go = useMutation({
+		mutationFn: () => step(ws, m.id, 'copy'),
+		onSuccess: () => qc.invalidateQueries({ queryKey: ['imports', ws, m.id] }),
+	})
+	return (
+		<Panel title={`${m.projectName} is paired with Dokploy`} note="Step 2 of 5">
+			<div className="flex flex-wrap items-center gap-3 text-[13.5px]">
+				<p className="flex-1 text-ink-2">
+					The copy has not started. It copies while the app keeps running on Dokploy.
+				</p>
+				<Button disabled={go.isPending} onClick={() => go.mutate()}>
+					Copy
+				</Button>
+			</div>
+			{go.error && <p className="pt-2 text-[13px] text-destructive">{go.error.message}</p>}
+		</Panel>
+	)
 }
 
 /** A part can hold an item of its kind: a database of the same engine, or an app part for an application. */
@@ -95,6 +118,12 @@ function IntoReport({ ws, m }: { ws: string; m: Move }) {
 					</li>
 				))}
 			</ul>
+			{pairable.some((p) => p.itemKind === 'application' && !chosen[p.itemKey]) && (
+				<p className="mt-3 text-[12.5px] text-warn-ink">
+					A Dokploy app left behind keeps running on Dokploy against Dokploy's own databases, which stop at
+					the switch.
+				</p>
+			)}
 			{behind.length > 0 && (
 				<p className="mt-3 text-[12.5px] text-ink-3">
 					Stays behind on Dokploy: {behind.map((p) => p.itemName).join(', ')}.

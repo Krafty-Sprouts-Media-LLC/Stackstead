@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	dbq "github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 )
@@ -27,6 +28,9 @@ type AppPart struct {
 	Name      string    `json:"name"`
 	Kind      string    `json:"kind"`   // app or database
 	Engine    string    `json:"engine"` // postgres or redis, for a database
+	// Volumes are the part's volumes by mount path, so a Dokploy volume
+	// mounted at the same path fills it.
+	Volumes map[string]string `json:"volumes,omitempty"`
 }
 
 // Pairing is a Dokploy item and the part it fills; ServiceID nil means it
@@ -42,7 +46,7 @@ type Pairing struct {
 // AppParts lists the parts of a project's production environment (its
 // first, for an app Add an app made).
 func AppParts(ctx context.Context, q dbq.Querier, ws, project uuid.UUID) ([]AppPart, error) {
-	rows, err := q.Query(ctx, `select s.id, s.name, s.kind, coalesce(s.settings -> 'database' ->> 'engine', '')
+	rows, err := q.Query(ctx, `select s.id, s.name, s.kind, coalesce(s.settings -> 'database' ->> 'engine', ''), coalesce(s.settings -> 'volumes', '[]')
 		from services s join environments e on e.id = s.environment_id
 		where s.workspace_id = $1 and e.project_id = $2
 		  and e.id = (select id from environments where project_id = $2 order by created_at limit 1)
@@ -52,7 +56,19 @@ func AppParts(ctx context.Context, q dbq.Querier, ws, project uuid.UUID) ([]AppP
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (AppPart, error) {
 		var p AppPart
-		return p, r.Scan(&p.ServiceID, &p.Name, &p.Kind, &p.Engine)
+		var raw []byte
+		if err := r.Scan(&p.ServiceID, &p.Name, &p.Kind, &p.Engine, &raw); err != nil {
+			return p, err
+		}
+		var vols []struct{ Name, Path string }
+		_ = json.Unmarshal(raw, &vols)
+		for _, v := range vols {
+			if p.Volumes == nil {
+				p.Volumes = map[string]string{}
+			}
+			p.Volumes[v.Path] = v.Name
+		}
+		return p, nil
 	})
 }
 
@@ -62,7 +78,10 @@ func AppParts(ctx context.Context, q dbq.Querier, ws, project uuid.UUID) ([]AppP
 func takes(p AppPart, it Item) bool {
 	switch it.Kind {
 	case "postgres", "redis":
-		return p.Kind == "database" && p.Engine == it.Kind
+		// Only a Dokploy database that comes over as one Stackstead runs
+		// (not postgis, timescale, a newer version than offered...), of the
+		// part's engine: its copy goes into the part's own database.
+		return p.Kind == "database" && p.Engine == it.Kind && it.Becomes.Kind == "database" && it.Becomes.Engine == it.Kind
 	case "application":
 		return p.Kind == "app"
 	}
@@ -98,14 +117,20 @@ func Match(rep Report, parts []AppPart) []Pairing {
 	for _, it := range rep.Items {
 		p := Pairing{ItemKey: it.Key, ItemName: it.Name, ItemKind: it.Kind}
 		if pairable(it) {
-			best, bestScore := -1, -1
+			best, bestScore, candidates := -1, -1, 0
 			for i, part := range parts {
 				if used[part.ServiceID] || !takes(part, it) {
 					continue
 				}
+				candidates++
 				if s := closeness(it.Name, part.Name); s > bestScore {
 					best, bestScore = i, s
 				}
+			}
+			// With several parts it could fill, a pair needs a name in
+			// common; the only part of its kind needs none.
+			if candidates > 1 && bestScore <= 0 {
+				best = -1
 			}
 			if best >= 0 {
 				id := parts[best].ServiceID
@@ -144,9 +169,14 @@ func attachTo(ctx context.Context, tx pgx.Tx, box *secrets.Box, m Move, rep Repo
 	if m.IntoProjectID == nil {
 		return actions.Invalid("This move makes a project of its own; it does not fill an app.")
 	}
+	// One move fills an app: the app is locked while this one pairs, and any
+	// other move already paired with it (copying or not) refuses this one.
+	if _, err := tx.Exec(ctx, `select 1 from projects where id = $1 for update`, *m.IntoProjectID); err != nil {
+		return err
+	}
 	var open bool
 	if err := tx.QueryRow(ctx, `select exists (select 1 from import_moves where workspace_id = $1 and project_id = $2 and id <> $3
-		and state in ('copying', 'done', 'finished'))`, m.WorkspaceID, *m.IntoProjectID, m.ID).Scan(&open); err != nil {
+		and state in ('planned', 'copying', 'done', 'finished'))`, m.WorkspaceID, *m.IntoProjectID, m.ID).Scan(&open); err != nil {
 		return err
 	}
 	if open {
@@ -191,17 +221,56 @@ func attachTo(ctx context.Context, tx pgx.Tx, box *secrets.Box, m Move, rep Repo
 	for _, it := range rep.Items {
 		id, ok := pairs[it.Key]
 		if !ok {
+			note := "Left behind: the app has its own."
+			if it.Note != "" {
+				note = it.Note + " " + note
+			}
 			if _, err := tx.Exec(ctx, `update import_items set state = 'stays', note = $3 where move_id = $1 and key = $2`,
-				m.ID, it.Key, "Left behind: the app has its own."); err != nil {
+				m.ID, it.Key, note); err != nil {
 				return err
 			}
 			continue
 		}
-		// An application paired with a part built from its repository
-		// copies nothing: the part builds its own image.
 		b := it.Becomes
+		// A database is reshaped before its first start to take the copy:
+		// Dokploy's user and database name (the dump is restored into
+		// them, and the app's address follows), its version when newer, and
+		// its extensions. Its memory and password stay the app's.
+		if it.Kind == "postgres" || it.Kind == "redis" {
+			d := databases.Settings{Engine: b.Engine, Extensions: b.Extensions, User: b.User, DBName: b.DBName}
+			var cur string
+			_ = tx.QueryRow(ctx, `select coalesce(settings -> 'database' ->> 'version', '') from services where id = $1`, id).Scan(&cur)
+			d.Version = cur
+			if b.Version > cur {
+				d.Version = b.Version
+			}
+			if err := databases.Reshape(ctx, tx, box, m.WorkspaceID, id, d); err != nil {
+				return err
+			}
+		}
+		// An application paired with a part built from its repository
+		// copies nothing: the part builds its own image. Its volumes fill
+		// the part's volumes mounted at the same path; one with no such
+		// volume is left behind and said.
 		b.FromLastBuild, b.Image, b.Tag = false, "", ""
 		b.Password, b.ComposeFile, b.Vars, b.Files = "", "", nil, nil
+		var vols []VolumePlan
+		var lost []string
+		for _, v := range b.Volumes {
+			if name, ok := byID[id].Volumes[v.MountPath]; ok {
+				v.Name = name
+				vols = append(vols, v)
+			} else {
+				lost = append(lost, v.MountPath)
+			}
+		}
+		b.Volumes = vols
+		if len(lost) > 0 {
+			if _, err := tx.Exec(ctx, `update import_items set note = note || $3 where move_id = $1 and key = $2`, m.ID, it.Key,
+				" Not copied: "+strings.Join(lost, ", ")+" (the part mounts no volume there)."); err != nil {
+				return err
+			}
+		}
 		raw, err := json.Marshal(b)
 		if err != nil {
 			return err

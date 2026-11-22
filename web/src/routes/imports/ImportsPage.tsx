@@ -4,6 +4,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
+import { projectsQuery } from '@/api/apps'
 import { choose, connect, type DokployProject, movesQuery } from '@/api/imports'
 import { A, PageHeader, Panel, SimpleTable } from '@/components/kit'
 import { Button } from '@/components/ui/button'
@@ -64,6 +65,9 @@ export function ImportsPage({ into }: { into?: string }) {
 /** Step 1: connect, then choose the project and the server. */
 function Connect({ ws, into }: { ws: string; into?: string }) {
 	const navigate = useNavigate()
+	// Into an app, the move carries the app's own name.
+	const projects = useQuery({ ...projectsQuery(ws), enabled: !!ws && !!into })
+	const app = projects.data?.find((p) => p.id === into)
 	const servers = useQuery({ ...serversQuery(ws), enabled: !!ws })
 	const [url, setUrl] = useState('')
 	const [key, setKey] = useState('')
@@ -82,7 +86,7 @@ function Connect({ ws, into }: { ws: string; into?: string }) {
 		onError: (e: Error) => setError(e.message),
 	})
 	const choosing = useMutation({
-		mutationFn: () => choose(ws, found?.id ?? '', project, server, name, into),
+		mutationFn: () => choose(ws, found?.id ?? '', project, server, (into && app?.name) || name, into),
 		onSuccess: () => navigate({ href: `/w/${ws}/imports/${found?.id}` }),
 		onError: (e: Error) => setError(e.message),
 	})
@@ -182,10 +186,12 @@ function Connect({ ws, into }: { ws: string; into?: string }) {
 						<span className="text-ink-3">A Stackstead server, never the Dokploy server itself.</span>
 					</label>
 				)}
-				<label htmlFor="move-name" className="grid gap-1">
-					Name here
-					<Input id="move-name" value={name} onChange={(e) => setName(e.target.value)} />
-				</label>
+				{!into && (
+					<label htmlFor="move-name" className="grid gap-1">
+						Name here
+						<Input id="move-name" value={name} onChange={(e) => setName(e.target.value)} />
+					</label>
+				)}
 				{error && <p className="text-destructive">{error}</p>}
 				<div>
 					<Button

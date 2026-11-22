@@ -210,8 +210,8 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 			if err != nil {
 				return actions.Result{}, err
 			}
-			if m.State != StateConnected && m.State != StatePlanned {
-				return actions.Result{}, actions.Invalid("This move has started copying; its project and server cannot change now.")
+			if m.State != StateConnected && m.State != StatePlanned || m.ProjectID != nil {
+				return actions.Result{}, actions.Invalid("This move has its project already; its project and server cannot change now.")
 			}
 			if in.IntoProjectID != nil {
 				if in.TargetServerID, err = intoTarget(ctx, tx, c.WorkspaceID, *in.IntoProjectID, in.TargetServerID); err != nil {
@@ -377,6 +377,11 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 			if err != nil {
 				return actions.Result{}, err
 			}
+			// A move already paired with its app keeps its pairings: reading
+			// the report again would wipe them.
+			if m.IntoProjectID != nil && m.ProjectID != nil {
+				return actions.Result{}, actions.Invalid("This move is paired with its app already. Copy it, or pair again from the start.")
+			}
 			if err := storeReport(ctx, tx, d.Box, m.ID, rep); err != nil {
 				return actions.Result{}, err
 			}
@@ -412,8 +417,13 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 			if err != nil {
 				return actions.Result{}, err
 			}
-			if m.ProjectID != nil {
-				return actions.Result{}, actions.Invalid("This move already fills its app.")
+			// Pairing again is allowed until something is copied.
+			var copied bool
+			if err := tx.QueryRow(ctx, `select exists (select 1 from import_items where move_id = $1 and state not in ('planned', 'stays'))`, m.ID).Scan(&copied); err != nil {
+				return actions.Result{}, err
+			}
+			if copied {
+				return actions.Result{}, actions.Invalid("This move has started copying into its app; its pairings cannot change now.")
 			}
 			if err := attachTo(ctx, tx, d.Box, m, rep, in.Pairings); err != nil {
 				return actions.Result{}, err
