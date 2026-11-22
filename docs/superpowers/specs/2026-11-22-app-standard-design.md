@@ -1,6 +1,6 @@
 # The Stackstead app standard: design
 
-Draft for the owner's approval (2026-11-22). Once approved, Add an app, the Dokploy importer, the assistant and the owner's own reshaping of his apps all work from this one list.
+Approved by the owner (2026-11-22). Once approved, Add an app, the Dokploy importer, the assistant and the owner's own reshaping of his apps all work from this one list.
 
 ## 1. Why
 

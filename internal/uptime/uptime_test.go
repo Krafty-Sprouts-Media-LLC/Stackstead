@@ -277,7 +277,7 @@ func tenDayCert(t *testing.T, now time.Time) *httptest.Server {
 	t.Helper()
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "shop.example"},
-		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(10 * 24 * time.Hour), IPAddresses: []net.IP{net.ParseIP("127.0.0.1")},
+		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(10 * 24 * time.Hour), IPAddresses: []net.IP{net.ParseIP("127.0.0.1")},
 		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	if err != nil {
@@ -291,6 +291,10 @@ func tenDayCert(t *testing.T, now time.Time) *httptest.Server {
 
 func TestCertUnder14DaysIsAdvisory(t *testing.T) {
 	w := newUWorld(t)
+	// The connection checks the certificate against the real clock, so the
+	// prober's clock is the real one here too; a fixed date made this test
+	// fail once the calendar passed it.
+	w.now = time.Now()
 	srv := tenDayCert(t, w.now)
 	defer srv.Close()
 	w.p.RootCAs = x509.NewCertPool()
