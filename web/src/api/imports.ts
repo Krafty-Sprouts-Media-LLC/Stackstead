@@ -74,6 +74,8 @@ export interface Move {
 	state: MoveState
 	projectName: string | null
 	projectId: string | null
+	/** The app (made by Add an app) this move fills, if it fills one. */
+	intoProjectId?: string | null
 	targetServerId: string | null
 	targetAddress: string
 	createdAt: string
@@ -117,11 +119,27 @@ export const choose = (
 	dokployProjectId: string,
 	targetServerId: string,
 	projectName: string,
+	intoProjectId?: string,
 ) =>
 	api<{ hosts: MoveHost[] }>(`${base(ws)}/${id}/choose`, {
 		method: 'POST',
-		body: { dokployProjectId, targetServerId, projectName },
+		// Into an app, the server is the app's own: none is sent.
+		body: intoProjectId
+			? { dokployProjectId, projectName, intoProjectId }
+			: { dokployProjectId, targetServerId, projectName },
 	})
+
+/** A part of the app a move fills (internal/importer AppPart). */
+export type AppPart = { serviceId: string; name: string; kind: 'app' | 'database'; engine: string }
+
+/** A Dokploy item and the part it fills; serviceId null: it stays behind. */
+export type Pairing = {
+	itemKey: string
+	itemName: string
+	itemKind: string
+	serviceId: string | null
+	part: string
+}
 
 /** One step of a move: plan, build, copy, switch, finish or cancel. */
 export const step = (ws: string, id: string, name: string, body?: unknown) =>

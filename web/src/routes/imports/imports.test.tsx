@@ -5,6 +5,7 @@
 // stops and the estimate, records show until they point here, and finish
 // says what was removed and what was left.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Move, MoveItem } from '@/api/imports'
 import { newItems } from '@/shell/new-menu'
@@ -273,5 +274,79 @@ describe('Moving in from Dokploy', () => {
 			await screen.findByText(/Removed: the SSH line where it could be, the move's keys/),
 		).toBeInTheDocument()
 		expect(screen.getByText(/Still on edge/)).toBeInTheDocument()
+	})
+})
+
+describe('a move into an app (Add an app, data from Dokploy)', () => {
+	it('pairs Dokploy items with the app parts, then attaches and copies', async () => {
+		const calls = api(confirmed(move({ intoProjectId: 'p1', projectName: 'Telema' })), {
+			[`POST ${M}/plan`]: {
+				body: {
+					items: [],
+					parts: [
+						{ serviceId: 'sw', name: 'web', kind: 'app', engine: '' },
+						{ serviceId: 'sp', name: 'postgres', kind: 'database', engine: 'postgres' },
+					],
+					pairings: [
+						{
+							itemKey: 'application:a1',
+							itemName: 'telema-web',
+							itemKind: 'application',
+							serviceId: 'sw',
+							part: 'web',
+						},
+						{
+							itemKey: 'postgres:d1',
+							itemName: 'telema-db',
+							itemKind: 'postgres',
+							serviceId: 'sp',
+							part: 'postgres',
+						},
+						{ itemKey: 'compose:c1', itemName: 'tools', itemKind: 'compose', serviceId: null, part: '' },
+					],
+				},
+			},
+			[`POST ${M}/attach`]: { body: {} },
+			[`POST ${M}/copy`]: { body: {} },
+		})
+		renderAt('/w/w1/imports/m1')
+		expect(await screen.findByText("Pair Telema's parts with Dokploy")).toBeInTheDocument()
+		expect(await screen.findByLabelText('What telema-db fills')).toHaveValue('sp')
+		expect(screen.getByText(/Stays behind on Dokploy: tools/)).toBeInTheDocument()
+		await userEvent.selectOptions(screen.getByLabelText('What telema-web fills'), '')
+		await userEvent.click(screen.getByRole('button', { name: 'Use these and copy' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.path === `${M}/attach`)?.body).toEqual({
+				pairings: { 'application:a1': '', 'postgres:d1': 'sp', 'compose:c1': '' },
+			}),
+		)
+	})
+
+	it('choosing the Dokploy project for an app sends the app, and asks no server', async () => {
+		const calls = api(move(), {
+			[`GET ${W}/imports`]: { body: { moves: [] } },
+			[`POST ${W}/imports`]: {
+				body: {
+					id: 'm1',
+					version: 'v0.25.6',
+					projects: [{ id: 'dp1', name: 'Telema', servers: [{ id: '', name: 'main' }] }],
+				},
+			},
+			[`POST ${M}/choose`]: { body: { hosts: [] } },
+		})
+		renderAt('/w/w1/imports?into=p1')
+		expect(await screen.findByText('Bring its data from Dokploy')).toBeInTheDocument()
+		await userEvent.type(screen.getByLabelText(/Dokploy address|address/i), 'https://dokploy.example.com')
+		await userEvent.type(screen.getByLabelText(/API key/i), 'k')
+		await userEvent.click(screen.getByRole('button', { name: /Connect/ }))
+		await userEvent.click(await screen.findByRole('radio', { name: /Telema/ }))
+		expect(screen.queryByText('Moves to')).not.toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Show the SSH line' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.path === `${M}/choose`)?.body).toMatchObject({
+				dokployProjectId: 'dp1',
+				intoProjectId: 'p1',
+			}),
+		)
 	})
 })

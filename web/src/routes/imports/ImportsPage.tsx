@@ -19,7 +19,7 @@ const STATE: Record<string, string> = {
 	cancelled: 'Cancelled',
 }
 
-export function ImportsPage() {
+export function ImportsPage({ into }: { into?: string }) {
 	const w = useWorkspace()
 	const ws = w?.id ?? ''
 	const moves = useQuery({ ...movesQuery(ws), enabled: !!ws })
@@ -28,10 +28,14 @@ export function ImportsPage() {
 	return (
 		<div className="mx-auto max-w-5xl">
 			<PageHeader
-				title="Moving in from Dokploy"
-				desc="Settings are read through Dokploy's API; the data is copied straight to your server over a temporary SSH login. Nothing is installed on the Dokploy server, and each service is switched on its own."
+				title={into ? 'Bring its data from Dokploy' : 'Moving in from Dokploy'}
+				desc={
+					into
+						? "The app is made and its databases are waiting. Connect Dokploy, choose the project the app runs in there, and pair its databases with the app's parts. The data is copied while the app keeps running on Dokploy."
+						: "Settings are read through Dokploy's API; the data is copied straight to your server over a temporary SSH login. Nothing is installed on the Dokploy server, and each service is switched on its own."
+				}
 			/>
-			<Connect ws={ws} />
+			<Connect ws={ws} into={into} />
 			{!!moves.data?.length && (
 				<Panel title="Your moves" pad={false} className="mt-4">
 					<SimpleTable
@@ -58,7 +62,7 @@ export function ImportsPage() {
 }
 
 /** Step 1: connect, then choose the project and the server. */
-function Connect({ ws }: { ws: string }) {
+function Connect({ ws, into }: { ws: string; into?: string }) {
 	const navigate = useNavigate()
 	const servers = useQuery({ ...serversQuery(ws), enabled: !!ws })
 	const [url, setUrl] = useState('')
@@ -78,7 +82,7 @@ function Connect({ ws }: { ws: string }) {
 		onError: (e: Error) => setError(e.message),
 	})
 	const choosing = useMutation({
-		mutationFn: () => choose(ws, found?.id ?? '', project, server, name),
+		mutationFn: () => choose(ws, found?.id ?? '', project, server, name, into),
 		onSuccess: () => navigate({ href: `/w/${ws}/imports/${found?.id}` }),
 		onError: (e: Error) => setError(e.message),
 	})
@@ -160,29 +164,34 @@ function Connect({ ws }: { ws: string }) {
 						</label>
 					))}
 				</fieldset>
-				<label className="grid gap-1">
-					Moves to
-					<select
-						className="h-9 rounded-md border bg-transparent px-2"
-						value={server}
-						onChange={(e) => setServer(e.target.value)}
-					>
-						<option value="">Choose a server</option>
-						{(servers.data ?? []).map((s) => (
-							<option key={s.id} value={s.id}>
-								{s.name}
-							</option>
-						))}
-					</select>
-					<span className="text-ink-3">A Stackstead server, never the Dokploy server itself.</span>
-				</label>
+				{!into && (
+					<label className="grid gap-1">
+						Moves to
+						<select
+							className="h-9 rounded-md border bg-transparent px-2"
+							value={server}
+							onChange={(e) => setServer(e.target.value)}
+						>
+							<option value="">Choose a server</option>
+							{(servers.data ?? []).map((s) => (
+								<option key={s.id} value={s.id}>
+									{s.name}
+								</option>
+							))}
+						</select>
+						<span className="text-ink-3">A Stackstead server, never the Dokploy server itself.</span>
+					</label>
+				)}
 				<label htmlFor="move-name" className="grid gap-1">
 					Name here
 					<Input id="move-name" value={name} onChange={(e) => setName(e.target.value)} />
 				</label>
 				{error && <p className="text-destructive">{error}</p>}
 				<div>
-					<Button disabled={!picked || !server || choosing.isPending} onClick={() => choosing.mutate()}>
+					<Button
+						disabled={!picked || (!server && !into) || choosing.isPending}
+						onClick={() => choosing.mutate()}
+					>
 						Show the SSH line
 					</Button>
 				</div>

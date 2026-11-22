@@ -516,7 +516,17 @@ const alertsHistoryRoute = createRoute({
 	component: () => <AlertsPage ended />,
 })
 
-const importsRoute = createRoute({ getParentRoute: () => wsRoute, path: '/imports', component: ImportsPage })
+const importsRoute = createRoute({
+	getParentRoute: () => wsRoute,
+	path: '/imports',
+	// into: the app (made by Add an app) the move fills.
+	validateSearch: (s: Record<string, unknown>): { into?: string } =>
+		typeof s.into === 'string' ? { into: s.into } : {},
+	component: function Imports() {
+		const { into } = importsRoute.useSearch()
+		return <ImportsPage into={into} />
+	},
+})
 
 const importRoute = createRoute({
 	getParentRoute: () => wsRoute,
