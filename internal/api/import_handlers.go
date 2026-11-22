@@ -40,7 +40,7 @@ func (s *server) mountImports(h func(string, http.HandlerFunc)) {
 	h("POST "+base, owner(func(w http.ResponseWriter, r *http.Request) { s.runWithPath(w, r, "import.connect", 200, nil) }))
 	h("GET "+base+"/{id}", owner(s.getImport))
 	h("GET "+base+"/{id}/report", owner(s.importReport))
-	for _, step := range []string{"choose", "plan", "build", "copy", "switch", "finish", "cancel"} {
+	for _, step := range []string{"choose", "plan", "build", "attach", "copy", "switch", "finish", "cancel"} {
 		h("POST "+base+"/{id}/"+step, act("import."+step))
 	}
 	h("POST "+base+"/{id}/hosts/{serverId}/read", owner(s.readHostKey))
@@ -172,7 +172,7 @@ func (s *server) getImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"id": m.ID, "dokployUrl": m.DokployURL, "version": m.DokployVersion, "state": m.State,
-		"projectName": m.ProjectName, "projectId": m.ProjectID, "targetServerId": m.TargetServerID, "targetAddress": target,
+		"projectName": m.ProjectName, "projectId": m.ProjectID, "intoProjectId": m.IntoProjectID, "targetServerId": m.TargetServerID, "targetAddress": target,
 		"createdAt": m.CreatedAt, "hosts": hs, "items": items})
 }
 

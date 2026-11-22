@@ -199,6 +199,9 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 				// Addresses corrects a Dokploy server's address, by its id
 				// ("" for the main server).
 				Addresses map[string]string
+				// IntoProjectID fills an app Add an app made instead of
+				// making a project: the target is that app's server.
+				IntoProjectID *uuid.UUID
 			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
@@ -209,6 +212,11 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 			}
 			if m.State != StateConnected && m.State != StatePlanned {
 				return actions.Result{}, actions.Invalid("This move has started copying; its project and server cannot change now.")
+			}
+			if in.IntoProjectID != nil {
+				if in.TargetServerID, err = intoTarget(ctx, tx, c.WorkspaceID, *in.IntoProjectID, in.TargetServerID); err != nil {
+					return actions.Result{}, err
+				}
 			}
 			var target *string
 			err = tx.QueryRow(ctx, `select public_ip from servers where id = $1 and workspace_id = $2`, in.TargetServerID, c.WorkspaceID).Scan(&target)
@@ -272,8 +280,8 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 				lines = append(lines, HostLines{DokployServerID: s.ID, Name: s.Name, Address: addr,
 					AddLine: AddLine(m.ID, *target, m.SSHPublic), RemoveLine: RemoveLine(m.ID)})
 			}
-			if _, err := tx.Exec(ctx, `update import_moves set dokploy_project_id = $2, project_name = $3, target_server_id = $4, state = 'planned' where id = $1`,
-				m.ID, ps[i].ProjectID, name, in.TargetServerID); err != nil {
+			if _, err := tx.Exec(ctx, `update import_moves set dokploy_project_id = $2, project_name = $3, target_server_id = $4, into_project_id = $5, state = 'planned' where id = $1`,
+				m.ID, ps[i].ProjectID, name, in.TargetServerID, in.IntoProjectID); err != nil {
 				return actions.Result{}, err
 			}
 			return actions.Result{
@@ -377,8 +385,41 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 				view = append(view, map[string]any{"key": it.Key, "kind": it.Kind, "name": it.Name, "grade": it.Grade, "note": it.Note,
 					"sizeBytes": it.SizeBytes, "becomes": it.Becomes.Kind})
 			}
-			return actions.Result{Output: map[string]any{"items": view, "environments": rep.Environments},
+			out := map[string]any{"items": view, "environments": rep.Environments}
+			if m.IntoProjectID != nil {
+				parts, err := AppParts(ctx, tx, c.WorkspaceID, *m.IntoProjectID)
+				if err != nil {
+					return actions.Result{}, err
+				}
+				out["parts"], out["pairings"] = parts, Match(rep, parts)
+			}
+			return actions.Result{Output: out,
 				Activity: entry(m.ID, fmt.Sprintf("Read the Dokploy project: %d items", len(rep.Items)))}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "import.attach", Risk: actions.RiskMedium, MinRole: tenancy.RoleOwner,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				ID       uuid.UUID
+				Pairings map[string]string
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			m, rep, err := d.mapMove(ctx, tx, c, in.ID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if m.ProjectID != nil {
+				return actions.Result{}, actions.Invalid("This move already fills its app.")
+			}
+			if err := attachTo(ctx, tx, d.Box, m, rep, in.Pairings); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{Output: map[string]any{"projectId": m.IntoProjectID},
+				Activity: entry(m.ID, fmt.Sprintf("Paired %d Dokploy items with the app's parts", len(in.Pairings)))}, nil
 		},
 	})
 
@@ -398,6 +439,9 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 			}
 			if m.ProjectID != nil {
 				return actions.Result{}, actions.Invalid("This move's project is already made.")
+			}
+			if m.IntoProjectID != nil {
+				return actions.Result{}, actions.Invalid("This move fills an app; pair its items with the app's parts instead.")
 			}
 			if err := storeReport(ctx, tx, d.Box, m.ID, rep); err != nil {
 				return actions.Result{}, err
