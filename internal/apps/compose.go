@@ -73,6 +73,24 @@ func fromCompose(ctx context.Context, p *Proposal, f files, file []byte, readFil
 				}
 			}
 			x.What = "Built from `" + ps.Build.Dockerfile + "`"
+			// A proxy built here (FROM nginx and the like) in front of a part
+			// built here is left out like a ready-made one (the app standard).
+			if isProxyBase(base) && frontsBuilt(ps.DependsOn, built) {
+				x.Kind, x.Health = KindLeftOut, nil
+				x.What = "Left out: Stackstead's own proxy does this job, with HTTPS. It was your own " + imageName(base) + ", built from `" + ps.Build.Dockerfile + "`."
+				var conf strings.Builder
+				for _, cf := range proxyFiles(f, ps.Build.Context) {
+					conf.Write(readFile(cf))
+					conf.WriteString("\n")
+				}
+				did, todo := proxyDid(conf.String())
+				x.Did = did
+				p.Todo = append(p.Todo, todo...)
+				for _, d := range ps.DependsOn {
+					fronted[d] = true
+				}
+				break
+			}
 			if !saidDockerfile[ps.Build.Dockerfile] {
 				saidDockerfile[ps.Build.Dockerfile] = true
 				if dir := path.Dir(ps.Build.Dockerfile); dir != "." {

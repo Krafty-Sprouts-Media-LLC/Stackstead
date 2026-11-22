@@ -1,27 +1,35 @@
 services:
+  nginx:
+    build:
+      context: ./nginx
+      dockerfile: Dockerfile
+    ports:
+      - "80"
+    depends_on:
+      app:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: "${NGINX_MEMORY_LIMIT:-128M}"
   app:
     build:
       context: ./app
       dockerfile: Dockerfile
+    env_file: .env
     environment:
-      - FAL_KEY=${FAL_KEY}
       - PORT=3000
     deploy:
       resources:
         limits:
           cpus: ${APP_CPU_LIMIT:-0.5}
           memory: ${APP_MEMORY_LIMIT:-512M}
-  nginx:
-    image: nginx:1.27-alpine
-    ports:
-      - "80:80"
-    depends_on:
-      - app
-    deploy:
-      resources:
-        limits:
-          cpus: ${NGINX_CPU_LIMIT:-0.25}
-          memory: ${NGINX_MEMORY_LIMIT:-64M}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/healthz"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
 networks:
   default:
     name: ${STACK_SLUG:-happy}

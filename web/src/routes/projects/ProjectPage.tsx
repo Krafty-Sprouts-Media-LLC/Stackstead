@@ -36,6 +36,7 @@ import { ComposeImportDialog } from '../services/ComposeImport'
 import { StagedBar } from '../services/StagedBar'
 import { EnvironmentBranch } from './EnvironmentBranch'
 import { NewServiceDialog } from './NewServiceDialog'
+import { ProjectStandard } from './ProjectStandard'
 import { defaultServer, serverOptions } from './ProjectsPage'
 import { type CopyResult, count, servicesSentence, servicesTone, serviceTone } from './queries'
 import { SharedVariables } from './SharedVariables'
@@ -242,6 +243,9 @@ function ProjectView({ p, env, section }: { p: Project; env?: string; section: P
 				</>
 			)}
 
+			{section === 'services' && (
+				<ProjectStandard ws={w.id} projectId={p.id} canTick={atLeast(w.role, 'developer')} />
+			)}
 			{section === 'services' && current ? (
 				<>
 					<StagedBar envId={current.id} />

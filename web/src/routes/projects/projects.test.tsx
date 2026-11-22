@@ -309,3 +309,33 @@ describe('project page', () => {
 		expect(screen.getByText('All projects')).toHaveAttribute('href', '/w/w1/projects')
 	})
 })
+
+describe('the Stackstead way on an app', () => {
+	it('shows its To do and exceptions, and ticks one off', async () => {
+		const calls = api('developer', [booking], {
+			'GET /api/v1/workspaces/w1/projects/p1/notes': {
+				body: {
+					notes: [
+						{
+							id: 'n1',
+							kind: 'exception',
+							text: 'Runs its own nginx in front of the app, not the Stackstead way.',
+							doneAt: null,
+						},
+						{ id: 'n2', kind: 'todo', text: 'Set cache headers in the app itself.', doneAt: null },
+					],
+				},
+			},
+			'PUT /api/v1/workspaces/w1/notes/n2': { body: {} },
+		})
+		renderAt('/w/w1/projects/p1')
+		expect(await screen.findByText('The Stackstead way')).toBeInTheDocument()
+		expect(screen.getByText(/Runs its own nginx/)).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('checkbox', { name: 'Set cache headers in the app itself.' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'PUT' && c.path.endsWith('/notes/n2'))?.body).toEqual({
+				done: true,
+			}),
+		)
+	})
+})

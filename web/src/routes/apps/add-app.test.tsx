@@ -193,6 +193,35 @@ describe('Add an app', () => {
 		expect(calls.some((c) => c.path.endsWith('/services/v2/deploy'))).toBe(true)
 	})
 
+	it('says what a left-out proxy did, and the To do it leaves (the app standard)', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: {
+						...happy,
+						parts: [
+							happy.parts[0],
+							{
+								...happy.parts[1],
+								dockerfile: 'nginx/Dockerfile',
+								did: ["It compressed what it sent: Stackstead's proxy does this."],
+							},
+						],
+						todo: [
+							'Set cache headers (Cache-Control) for static files in the app itself; its proxy did this.',
+						],
+					},
+					servers: [test01],
+				},
+			},
+		})
+		renderAt('/w/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		expect(await screen.findByText(/It compressed what it sent/)).toBeInTheDocument()
+		expect(screen.getByText(/Set cache headers \(Cache-Control\)/)).toBeInTheDocument()
+		expect(screen.getByRole('switch', { name: 'Keep nginx' })).not.toBeChecked()
+	})
+
 	it('says when no server has room', async () => {
 		api({
 			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {

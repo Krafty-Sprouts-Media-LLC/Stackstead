@@ -20,6 +20,8 @@ export type Part = {
 	memoryMb: number
 	public: boolean
 	dependsOn?: string[]
+	/** What a left-out proxy did, and where each thing goes now. */
+	did?: string[]
 }
 
 /** A variable and who fills it (internal/apps Var). */
@@ -38,6 +40,8 @@ export type Proposal = {
 	parts: Part[]
 	variables: Var[]
 	notes?: { level: string; text: string }[]
+	/** What only the app can change to run the Stackstead way. */
+	todo?: string[]
 }
 
 /** Whether the app fits on a server (internal/apps ServerFit). */

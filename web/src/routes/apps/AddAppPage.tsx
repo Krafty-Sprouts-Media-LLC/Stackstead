@@ -245,6 +245,13 @@ function Choose({
 								</span>
 							</div>
 							<p className="text-[13px] text-ink-2">{plain(p.what)}</p>
+							{p.did && p.did.length > 0 && (
+								<ul className="grid gap-0.5 text-[12.5px] text-ink-3" aria-label={`What ${p.name} did`}>
+									{p.did.map((d) => (
+										<li key={d}>{d}</li>
+									))}
+								</ul>
+							)}
 							<div className="flex flex-wrap items-center gap-4 text-[13px]">
 								{p.kind === 'build' && (
 									<label htmlFor={`port-${p.name}`} className="flex items-center gap-2">
@@ -285,14 +292,16 @@ function Choose({
 										Run it as a plain part: no backups, its password is yours to keep
 									</span>
 								)}
-								{(p.kind === 'left-out' || (p.kind === 'image' && p.what.startsWith('Left out'))) && (
+								{(p.kind === 'left-out' || p.what.startsWith('Left out')) && (
 									<span className="flex items-center gap-2">
 										<Switch
 											aria-label={`Keep ${p.name}`}
 											checked={p.kind !== 'left-out'}
-											onCheckedChange={(on) => change(p.name, { kind: on ? 'image' : 'left-out' })}
+											onCheckedChange={(on) =>
+												change(p.name, { kind: on ? (p.dockerfile ? 'build' : 'image') : 'left-out' })
+											}
 										/>
-										Keep it
+										Keep it (not the Stackstead way: it shows on the app as an exception)
 									</span>
 								)}
 							</div>
@@ -300,6 +309,20 @@ function Choose({
 					))}
 				</ul>
 			</Panel>
+
+			{proposal.todo && proposal.todo.length > 0 && (
+				<Panel
+					title="Its To do"
+					note="To run the Stackstead way"
+					hint={`Only ${name} can change these; Stackstead never changes its code. They are kept on ${name}'s page, to tick off as you reshape it.`}
+				>
+					<ul className="grid list-disc gap-1 pl-5 text-[13.5px]">
+						{proposal.todo.map((t) => (
+							<li key={t}>{t}</li>
+						))}
+					</ul>
+				</Panel>
+			)}
 
 			<Panel title="Where it runs" note={`It needs about ${size(need)}`} pad={false}>
 				<ul className="divide-y">

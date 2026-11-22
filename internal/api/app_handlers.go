@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/google/uuid"
+
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/apps"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
@@ -16,6 +18,28 @@ func (s *server) mountApps(h func(string, http.HandlerFunc), reader apps.Reader)
 	ws := func(fn http.HandlerFunc) http.HandlerFunc { return s.requireAuth(s.requireWorkspace(fn)) }
 	h("GET /api/v1/workspaces/{ws}/apps/proposal", ws(func(w http.ResponseWriter, r *http.Request) { s.appProposal(w, r, reader) }))
 	h("POST /api/v1/workspaces/{ws}/apps", ws(func(w http.ResponseWriter, r *http.Request) { s.runWithPath(w, r, "app.create", 200, nil) }))
+	h("GET /api/v1/workspaces/{ws}/projects/{id}/notes", ws(s.appNotes))
+	h("PUT /api/v1/workspaces/{ws}/notes/{id}", ws(func(w http.ResponseWriter, r *http.Request) {
+		s.runWithPath(w, r, "app.note_done", 200, map[string]string{"id": "id"})
+	}))
+}
+
+// appNotes lists an app's To do and its exceptions (the app standard).
+func (s *server) appNotes(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	notes, err := apps.Notes(r.Context(), s.Pool, workspaceFrom(r), id)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	if notes == nil {
+		notes = []apps.Note{}
+	}
+	writeJSON(w, 200, map[string]any{"notes": notes})
 }
 
 // appProposal reads a shared repository and says what Stackstead would

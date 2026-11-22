@@ -19,7 +19,7 @@ description: Pick a GitHub repository; Stackstead reads it, proposes the app's p
 4. Under **What it is**, check the parts:
    - Parts **built from the repository** use the Dockerfile the Compose file names, or the one Stackstead found. Change the port or memory if you need to.
    - **PostgreSQL** and **Redis** images become databases **run by Stackstead**: backed up every night, with upgrades offered when they are safe.
-   - A proxy in front of your app (nginx, Traefik, Caddy) is **left out**: Stackstead's own proxy does that job, with HTTPS. Switch **Keep it** if yours does more.
+   - A proxy in front of your app (nginx, Traefik, Caddy), a ready image or one built from your repository, is **left out**: Stackstead's own proxy does that job, with HTTPS, compression, the standard security headers and a 100 MB upload limit. Stackstead reads its configuration and says what it did and where each thing goes now. What only your app can do instead (cache headers, say) goes on the app's **To do**, under **The Stackstead way** on its page, to tick off as you reshape it. **Keep it** keeps it anyway, shown on the app as an exception.
 5. Under **Where it runs**, the server it fits on best is chosen. A server it does not fit on says why.
 6. Under **Its address**, keep its Stackstead address, or give your own domain and add the A record it shows.
 7. Under **What it needs**, paste the values only you have (an API key, say). Stackstead fills the rest: database addresses, secrets it makes, the app's own address.

@@ -209,3 +209,27 @@ func TestBrokenComposeFallsBack(t *testing.T) {
 		t.Fatalf("proposal = %+v", p)
 	}
 }
+
+// The app standard: a proxy built from the repository (FROM nginx) in front
+// of the app is left out like a ready-made one, and what its config did is
+// said, with what only the app can do on its To do list.
+func TestReadHappyAppliesTheStandard(t *testing.T) {
+	p := read(t, "happy")
+	ng := part(t, p, "nginx")
+	if ng.Kind != KindLeftOut {
+		t.Fatalf("nginx = %+v, want left out", ng)
+	}
+	did := strings.Join(ng.Did, "\n")
+	for _, want := range []string{"compressed", "security headers", "uploads up to 40 MB", "cache headers", "hidden files"} {
+		if !strings.Contains(did, want) {
+			t.Errorf("did %q is missing %q", did, want)
+		}
+	}
+	if app := part(t, p, "app"); !app.Public || app.Port != 3000 {
+		t.Fatalf("app = %+v, want the address", app)
+	}
+	todo := strings.Join(p.Todo, "\n")
+	if !strings.Contains(todo, "cache headers") || !strings.Contains(todo, "hidden files") {
+		t.Fatalf("to do %q", todo)
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -79,6 +80,9 @@ func apply(p *Proposal, edits []Part) error {
 			continue
 		}
 		switch {
+		case x.Kind == KindLeftOut && e.Kind != KindLeftOut && x.Planned != nil && x.Planned.Build != nil:
+			// A proxy built from the repository, kept: built again.
+			x.Kind, x.Dockerfile, x.Context = KindBuild, x.Planned.Build.Dockerfile, x.Planned.Build.Context
 		case x.Kind == KindLeftOut && e.Kind != KindLeftOut && x.Planned != nil:
 			x.Kind, x.Image, x.Tag = KindImage, x.Planned.Image, x.Planned.Tag
 		case x.Kind != KindLeftOut && e.Kind == KindLeftOut:
@@ -115,8 +119,36 @@ func apply(p *Proposal, edits []Part) error {
 	return nil
 }
 
-// RegisterActions adds app.create. r reads repositories as the GitHub App.
+// RegisterActions adds app.create and app.note_done. r reads repositories
+// as the GitHub App.
 func RegisterActions(reg *actions.Registry, box *secrets.Box, r Reader) {
+	reg.Register(actions.Definition{
+		Name: "app.note_done", Risk: actions.RiskLow, MinRole: tenancy.RoleDeveloper,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				ID   uuid.UUID
+				Done bool
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			var text string
+			err := tx.QueryRow(ctx, `update project_notes n set done_at = case when $3 then now() else null end
+				from projects p where p.id = n.project_id and p.workspace_id = $1 and n.id = $2 and n.kind = 'todo' returning n.text`,
+				c.WorkspaceID, in.ID, in.Done).Scan(&text)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return actions.Result{}, projects.ErrNotFound
+			}
+			if err != nil {
+				return actions.Result{}, err
+			}
+			summary := "Ticked off: " + text
+			if !in.Done {
+				summary = "Put back on the To do: " + text
+			}
+			return actions.Result{Activity: activity.Entry{Summary: summary, TargetKind: "project-note", TargetID: in.ID.String()}}, nil
+		},
+	})
 	reg.Register(actions.Definition{
 		// Making a project and the databases Stackstead runs is an admin's.
 		Name: "app.create", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
@@ -127,6 +159,27 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, r Reader) {
 			}
 			return create(ctx, tx, box, r, c, in)
 		},
+	})
+}
+
+// Note is one item of an app's To do, or one of its exceptions.
+type Note struct {
+	ID     uuid.UUID  `json:"id"`
+	Kind   string     `json:"kind"`
+	Text   string     `json:"text"`
+	DoneAt *time.Time `json:"doneAt"`
+}
+
+// Notes lists a project's To do and exceptions, oldest first.
+func Notes(ctx context.Context, q db.Querier, ws, project uuid.UUID) ([]Note, error) {
+	rows, err := q.Query(ctx, `select n.id, n.kind, n.text, n.done_at from project_notes n join projects p on p.id = n.project_id
+		where p.workspace_id = $1 and p.id = $2 order by n.created_at, n.id`, ws, project)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Note, error) {
+		var n Note
+		return n, r.Scan(&n.ID, &n.Kind, &n.Text, &n.DoneAt)
 	})
 }
 
@@ -151,6 +204,12 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 	for _, e := range in.Parts {
 		if !taken(p.Parts, e.Name) {
 			return actions.Result{}, actions.Invalid("The repository changed since it was read. Read it again, then deploy.")
+		}
+	}
+	leftOut := map[string]bool{}
+	for _, x := range p.Parts {
+		if x.Kind == KindLeftOut {
+			leftOut[x.Name] = true
 		}
 	}
 	if err := apply(&p, in.Parts); err != nil {
@@ -254,6 +313,23 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 	}
 	if err := setVars(ctx, tx, box, c.WorkspaceID, envID, p, in.Values, ids); err != nil {
 		return actions.Result{}, err
+	}
+	// The app standard: the app's To do, and what it keeps that is not the
+	// Stackstead way.
+	notes := [][2]string{}
+	for _, t := range p.Todo {
+		notes = append(notes, [2]string{"todo", t})
+	}
+	for _, x := range p.Parts {
+		if leftOut[x.Name] && x.Kind != KindLeftOut {
+			notes = append(notes, [2]string{"exception", "Runs its own " + x.Name + " in front of the app, not the Stackstead way: Stackstead's proxy does that job."})
+		}
+	}
+	for _, n := range notes {
+		if _, err := tx.Exec(ctx, `insert into project_notes (id, project_id, kind, text) values ($1, $2, $3, $4)`,
+			uuid.Must(uuid.NewV7()), projectID, n[0], n[1]); err != nil {
+			return actions.Result{}, err
+		}
 	}
 	svcIDs := make([]uuid.UUID, 0, len(made))
 	for _, n := range made {

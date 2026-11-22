@@ -197,3 +197,32 @@ func TestRepositoryNoLongerShared(t *testing.T) {
 		t.Fatalf("unshared err = %v", err)
 	}
 }
+
+// The app standard: what only the app can change is kept as its To do; a
+// left-out proxy kept anyway is an exception on the app.
+func TestCreateKeepsTodoAndExceptions(t *testing.T) {
+	w := newCWorld(t, reader("happy"))
+	ctx := context.Background()
+	if _, err := w.create(happyInput(w)); err != nil {
+		t.Fatal(err)
+	}
+	var todos int
+	_ = w.pool.QueryRow(ctx, `select count(*) from project_notes where kind = 'todo'`).Scan(&todos)
+	if todos < 2 {
+		t.Fatalf("to do items = %d, want the cache headers and hidden files", todos)
+	}
+	w2 := newCWorld(t, reader("happy"))
+	in := happyInput(w2)
+	in.Parts = append(in.Parts, Part{Name: "nginx", Kind: KindBuild, Port: 80, MemoryMB: 128})
+	in.Parts[0].Public = false
+	if _, err := w2.create(in); err != nil {
+		t.Fatal(err)
+	}
+	var made int
+	_ = w2.pool.QueryRow(ctx, `select count(*) from services where name = 'nginx' and source ->> 'active' = 'git'`).Scan(&made)
+	var exc string
+	_ = w2.pool.QueryRow(ctx, `select text from project_notes where kind = 'exception'`).Scan(&exc)
+	if made != 1 || !strings.Contains(exc, "nginx") {
+		t.Fatalf("kept nginx made %d, exception %q", made, exc)
+	}
+}

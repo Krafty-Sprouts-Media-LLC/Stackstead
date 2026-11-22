@@ -72,6 +72,8 @@ type Part struct {
 	MemoryMB   int              `json:"memoryMb"`
 	Public     bool             `json:"public"`
 	DependsOn  []string         `json:"dependsOn,omitempty"`
+	// Did is what a left-out proxy did, and where each thing goes now.
+	Did []string `json:"did,omitempty"`
 	// Planned is the Compose planner's service, kept for making the app.
 	Planned *compose.PlannedService `json:"-"`
 }
@@ -95,6 +97,9 @@ type Proposal struct {
 	Parts []Part               `json:"parts"`
 	Vars  []Var                `json:"variables"`
 	Notes []compose.ReportLine `json:"notes,omitempty"`
+	// Todo is what only the app can change to run the Stackstead way
+	// (the app standard), kept on the app once it is made.
+	Todo []string `json:"todo,omitempty"`
 }
 
 // NeedMB is the memory the kept parts need together.
