@@ -25,6 +25,18 @@ description: Pick a GitHub repository; Stackstead reads it, proposes the app's p
 7. Under **What it needs**, paste the values only you have (an API key, say). Stackstead fills the rest: database addresses, secrets it makes, the app's own address.
 8. Choose **Deploy**.
 
+## Its data from Dokploy
+
+When the app already runs on Dokploy with real data, choose **Bring it from Dokploy** under **Its data** before **Deploy**. Stackstead makes the app and starts only its databases, empty and waiting, then opens the move:
+
+1. Paste the Dokploy address and an API key (Dokploy: Settings, Profile, API), and choose the Dokploy project the app runs in. The server is the app's own; nothing to choose.
+2. Run the one SSH line it shows on the Dokploy server, and confirm the fingerprint (as in [Move from Dokploy](/move-from-dokploy/)).
+3. **Pair** each Dokploy item with the app's part it fills: its PostgreSQL with the app's PostgreSQL, its Redis with Redis, its web and worker apps with the app's web and worker. Stackstead proposes the pairs by kind and name; change any, or leave one behind.
+4. **Use these and copy:** the data is copied while the app keeps running on Dokploy.
+5. **Switch:** the app stops on Dokploy, what changed is copied again and checked, and the app starts here, with its domains. Then point the domain's DNS here.
+
+The app's code, parts and variables stay those Add an app made from the repository; only the data, and the domains, come from Dokploy.
+
 ## What you should see
 
 The deploy's steps and the build's last lines as they happen, then **<app> is running** and **Open <app>**. Pushes to the repository's default branch deploy from then on (see [Build from Git](/build-from-git/)).

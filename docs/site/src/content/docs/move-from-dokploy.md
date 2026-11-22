@@ -3,6 +3,9 @@ title: Move from Dokploy
 description: Move a Dokploy project onto a Stackstead server, service by service, with its data, checked on both sides before anything switches.
 ---
 
+> **An app you can build from its repository?** Add it with [Add an app](/add-an-app/) and choose **Bring it from Dokploy**: the app is made the Stackstead way from its repository, and only its data moves from Dokploy.
+
+
 **What you will do:** connect Stackstead to your Dokploy, choose a project and the Stackstead server it moves to, read the report of what comes over, copy everything while Dokploy keeps serving, then switch each service on its own and point your domains at the new server. Nothing is installed on the Dokploy server, and Dokploy keeps running untouched until you shut it down yourself.
 
 ## Before you start
