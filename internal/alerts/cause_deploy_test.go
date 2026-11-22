@@ -46,6 +46,8 @@ func TestDeployCause(t *testing.T) {
 			"The new version answered 404 on /healthz, not 200. The old one keeps running."},
 		{"512 MB is no status", "start", "memory limit 512 MB; the copy stopped (exit code 1) before it was ready", alerts.Likely,
 			"The new version stopped before it was ready: the app stopped with an error (exit 1). The old one keeps running."},
+		{"health command", "start", `app health command "wget -q --spider http://localhost:3000/healthz" did not succeed within 10s`, alerts.Likely,
+			"Its health check did not pass within 10s. The old one keeps running."},
 		{"clock is no port", "start", "14:05 listen: address already in use", alerts.Known,
 			"Another program already uses its port."},
 		{"nothing fits", "build", "step 3\nnpm ERR! Missing script: \"build\"", alerts.NoClear,

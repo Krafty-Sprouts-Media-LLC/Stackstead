@@ -480,6 +480,11 @@ function Deploying({ id, name, projectId }: { id: string; name: string; projectI
 	const lines = useMemo(() => (d?.log ?? '').trimEnd().split('\n').slice(-10), [d?.log])
 	const done = d?.status === 'succeeded'
 	const failed = d?.status === 'failed' || d?.status === 'cancelled'
+	// The deploy replaces the form, which was scrolled to its end: bring its
+	// progress into view.
+	useEffect(() => {
+		window.scrollTo({ top: 0, behavior: 'smooth' })
+	}, [])
 	return (
 		<Panel title={done ? `${name} is running` : failed ? `${name} did not deploy` : `Deploying ${name}`}>
 			<div className="grid gap-3">
@@ -489,7 +494,7 @@ function Deploying({ id, name, projectId }: { id: string; name: string; projectI
 					</p>
 				)}
 				{failed && <p className="text-err-ink">{d?.reason}</p>}
-				<pre className="max-h-64 overflow-auto rounded-lg bg-sunken p-3 text-[12px] leading-5">
+				<pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-sunken p-3 text-[12px] leading-5">
 					{lines.join('\n')}
 				</pre>
 				<div className="flex flex-wrap gap-2">

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
 )
@@ -201,5 +202,25 @@ func TestPlanBuildFromRepo(t *testing.T) {
 	}
 	if strings.Contains(report(p), "app: builds its image") {
 		t.Fatalf("app refused: %s", report(p))
+	}
+}
+
+// A Compose healthcheck's timeout is how long one try may take, not how long
+// a new copy has to become healthy: Happy's 10s timeout gave its first
+// deploy 10 seconds in all (issue found on the owner's test server).
+func TestPlanHealthTimeoutIsPerTry(t *testing.T) {
+	file := []byte("services:\n  app:\n    image: node:20\n    healthcheck:\n      test: [\"CMD\", \"wget\", \"-q\", \"--spider\", \"http://localhost:3000/healthz\"]\n      interval: 30s\n      timeout: 10s\n      retries: 3\n      start_period: 10s\n")
+	p, err := compose.PlanWith(context.Background(), file, nil, compose.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := svc(p, "app").Settings.Health
+	if h.Kind != "exec" || h.Timeout.Duration < 5*time.Minute {
+		t.Fatalf("health %+v: a new copy gets at least the usual 5 minutes", h)
+	}
+	long := []byte("services:\n  app:\n    image: node:20\n    healthcheck:\n      test: [\"CMD\", \"true\"]\n      interval: 2m\n      timeout: 30s\n      retries: 5\n      start_period: 1m\n")
+	p, _ = compose.PlanWith(context.Background(), long, nil, compose.Options{})
+	if got := svc(p, "app").Settings.Health.Timeout.Duration; got != 13*time.Minute+30*time.Second {
+		t.Fatalf("a longer window from the file = %s, want 13m30s (start 1m + 5 tries of 2m30s)", got)
 	}
 }

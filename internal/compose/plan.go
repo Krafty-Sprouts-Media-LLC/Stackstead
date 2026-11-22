@@ -123,6 +123,25 @@ func splitImage(ref string) (string, string) {
 	return ref, "latest"
 }
 
+// healthWindow is how long a new copy has to become healthy. Compose's
+// timeout is one try's limit; the file allows its start period plus each
+// try (its interval and timeout) for every retry. Never less than the
+// usual window, never more than the most allowed.
+func healthWindow(hc *types.HealthCheckConfig) time.Duration {
+	d := func(p *types.Duration, def time.Duration) time.Duration {
+		if p == nil {
+			return def
+		}
+		return time.Duration(*p)
+	}
+	retries := uint64(3)
+	if hc.Retries != nil {
+		retries = *hc.Retries
+	}
+	w := d(hc.StartPeriod, 0) + time.Duration(retries)*(d(hc.Interval, 30*time.Second)+d(hc.Timeout, 30*time.Second))
+	return min(max(w, services.DefaultHealthTimeout), services.MaxHealthTimeout)
+}
+
 // repoBuild is a build: as paths inside the repository the file came from;
 // false when its context is elsewhere (an address, or outside the folder).
 func repoBuild(dir string, b *types.BuildConfig) (*PlannedBuild, bool) {
@@ -389,10 +408,7 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 			if hc.Test[0] == "CMD-SHELL" {
 				cmd = []string{"sh", "-c", strings.Join(hc.Test[1:], " ")}
 			}
-			st.Health = services.Health{Kind: "exec", Command: cmd}
-			if hc.Timeout != nil {
-				st.Health.Timeout = services.Duration{Duration: time.Duration(*hc.Timeout)}
-			}
+			st.Health = services.Health{Kind: "exec", Command: cmd, Timeout: services.Duration{Duration: healthWindow(hc)}}
 		}
 	}
 	if sc.StopGracePeriod != nil {

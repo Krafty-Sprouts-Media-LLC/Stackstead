@@ -32,6 +32,7 @@ var (
 	manifest  = regexp.MustCompile(`manifest for (\S+) not found`)
 	answerRe  = regexp.MustCompile(`did not answer on port (\d+) at (\S+) \(last answer was (\d{3})\)`)
 	silentRe  = regexp.MustCompile(`did not (?:answer|accept connections) on port (\d+)`)
+	commandRe = regexp.MustCompile(`health command .* did not succeed within (\S+)`)
 	stoppedRe = regexp.MustCompile(`the copy stopped \(exit code (\d+)\) before it was ready`)
 )
 
@@ -154,6 +155,12 @@ func DeployCause(step, output string, srv DeployServer) *Cause {
 		if line, ok := find(func(l string) bool { return silentRe.MatchString(l) }); ok {
 			return &Cause{Strength: Likely, Text: "The new version never answered on port " + silentRe.FindStringSubmatch(line)[1] + ". The old one keeps running.",
 				Short: "it never answered", Facts: []Fact{quote(line)}, Todo: "Check that the app listens on the port in its settings."}
+		}
+		if line, ok := find(func(l string) bool { return commandRe.MatchString(l) }); ok {
+			within := commandRe.FindStringSubmatch(line)[1]
+			return &Cause{Strength: Likely, Text: "Its health check did not pass within " + within + ". The old one keeps running.",
+				Short: "its health check did not pass", Facts: []Fact{quote(line)},
+				Todo: "If it needs longer to start, give it more time in its health check settings; else open its logs from the deploy."}
 		}
 		if line, ok := find(func(l string) bool { return stoppedRe.MatchString(l) }); ok {
 			code := 0
