@@ -6,12 +6,11 @@ import { useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { ApiError, api } from '@/api/client'
-import { AuthLayout, FormError, MIN_PASSWORD, PasswordHint } from '@/auth/layout'
-import { EmptyState } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
+import { AuthLayout, FormError, MIN_PASSWORD, Notice, PasswordHint } from './layout'
 
 /** The password-link screen for one token. */
 export function ResetPage({ token }: { token: string }) {
@@ -35,8 +34,7 @@ export function ResetPage({ token }: { token: string }) {
 	if (reset.error instanceof ApiError && reset.error.status === 422)
 		return (
 			<AuthLayout title="This link cannot be used">
-				<EmptyState
-					icon="ph-warning-circle"
+				<Notice
 					title="This password link was already used or has expired"
 					text="Password links work once, within one hour. Ask an instance admin for a new one."
 				/>
@@ -85,7 +83,7 @@ export function ResetPage({ token }: { token: string }) {
 						{reset.isPending && <Spinner data-icon="inline-start" />}
 						Set password
 					</Button>
-					<p className="text-[12px] text-muted-foreground">
+					<p className="text-note text-ink-3">
 						Every place you are signed in now is signed out, so only the new password works.
 					</p>
 				</FieldGroup>

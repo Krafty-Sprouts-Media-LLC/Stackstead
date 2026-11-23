@@ -4,11 +4,11 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { api } from '@/api/client'
-import { AuthLayout, FormError } from '@/auth/layout'
 import { meQuery } from '@/auth/session'
 import { Button } from '@/components/ui/button'
 import { InputOTP, InputOTPGroup, InputOTPSeparator, InputOTPSlot } from '@/components/ui/input-otp'
 import { Spinner } from '@/components/ui/spinner'
+import { AuthLayout, FormError } from './layout'
 
 /** The code screen. redirect is where to go afterwards. */
 export function CodePage({ redirect }: { redirect: string }) {
@@ -72,7 +72,7 @@ export function CodePage({ redirect }: { redirect: string }) {
 					{verify.isPending && <Spinner data-icon="inline-start" />}
 					Continue
 				</Button>
-				<p className="text-center text-[12px] text-muted-foreground">
+				<p className="text-center text-note text-ink-3">
 					<Link to="/signin" search={{ redirect }} className="underline underline-offset-2">
 						Use a different account
 					</Link>

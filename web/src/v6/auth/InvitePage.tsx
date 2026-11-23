@@ -10,15 +10,15 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { ApiError, api } from '@/api/client'
 import type { InviteAccepted, InviteInfo } from '@/api/types'
-import { AuthLayout, FormError, MIN_PASSWORD, PasswordHint } from '@/auth/layout'
 import { meQuery } from '@/auth/session'
-import { EmptyState, Tag } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { ROLE_TEXT } from '@/roles'
+import { Tag } from '../tag'
 import { Loading } from './Loading'
+import { AuthLayout, FormError, MIN_PASSWORD, Notice, PasswordHint } from './layout'
 
 /** The invite screen for one invite token. */
 export function InvitePage({ token }: { token: string }) {
@@ -55,8 +55,7 @@ export function InvitePage({ token }: { token: string }) {
 		return (
 			<AuthLayout title="This invite cannot be used">
 				{used ? (
-					<EmptyState
-						icon="ph-warning-circle"
+					<Notice
 						title="This invite link was already used or has expired"
 						text="Invite links work once and expire after 7 days. Ask whoever invited you for a new one."
 					/>
@@ -79,14 +78,14 @@ export function InvitePage({ token }: { token: string }) {
 
 	return (
 		<AuthLayout title="You're invited" desc="You have been invited to a workspace on this control server.">
-			<div className="mb-5 rounded-lg border bg-muted/40 p-3 text-[13px]">
+			<div className="mb-5 rounded-lg bg-sunken p-3 ring-1 ring-line text-ui">
 				<p>
 					<span className="font-medium">{info.email}</span> is invited to{' '}
 					<span className="font-medium">{info.workspace}</span> as
 				</p>
 				<p className="mt-2 flex items-start gap-2">
 					<Tag>{roleLabel}</Tag>
-					<span className="text-muted-foreground">{roleText}</span>
+					<span className="text-ink-3">{roleText}</span>
 				</p>
 			</div>
 
@@ -133,7 +132,7 @@ export function InvitePage({ token }: { token: string }) {
 
 			{info.hasAccount && !signedInAs && (
 				<div className="space-y-3">
-					<p className="text-[13px]">
+					<p className="text-ui">
 						You already have an account with this email. Sign in, and you come straight back here to join.
 					</p>
 					<Button
@@ -147,7 +146,7 @@ export function InvitePage({ token }: { token: string }) {
 
 			{info.hasAccount && signedInAs && !isInvitee && (
 				<div className="space-y-3">
-					<p className="text-[13px]">
+					<p className="text-ui">
 						You're signed in as <span className="font-medium">{signedInAs}</span>. This invite is for{' '}
 						<span className="font-medium">{info.email}</span>, so it cannot be accepted from this account.
 					</p>

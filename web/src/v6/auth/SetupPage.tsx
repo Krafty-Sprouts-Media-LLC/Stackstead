@@ -6,15 +6,14 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { ApiError, api } from '@/api/client'
-import { AuthLayout, FormError, MIN_PASSWORD, PasswordHint } from '@/auth/layout'
 import { meQuery, setupStatusQuery } from '@/auth/session'
 import { PRODUCT_NAME } from '@/brand'
-import { EmptyState } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { Loading } from './Loading'
+import { AuthLayout, FormError, MIN_PASSWORD, Notice, PasswordHint } from './layout'
 
 /** Prints the setup link again (the installer's settings must be loaded first). */
 export const SETUP_LINK_COMMAND =
@@ -48,8 +47,7 @@ export function SetupPage({ token }: { token?: string }) {
 	if (status.data && !status.data.needed)
 		return (
 			<AuthLayout title="Setup is already done">
-				<EmptyState
-					icon="ph-check-circle"
+				<Notice
 					title="This setup link was already used"
 					text="First-time setup only happens once. Sign in with the account that was created."
 					action={
@@ -63,8 +61,7 @@ export function SetupPage({ token }: { token?: string }) {
 	if (!token)
 		return (
 			<AuthLayout title={`Set up ${PRODUCT_NAME}`}>
-				<EmptyState
-					icon="ph-link"
+				<Notice
 					title="Open the full setup link"
 					text="The installer printed a link that ends in ?token=…. Open that link: this page cannot finish setup without it."
 				/>
@@ -79,7 +76,7 @@ export function SetupPage({ token }: { token?: string }) {
 			footer={
 				<>
 					This link works once. If you lose it, print it again on the control server:
-					<code className="mt-1 block font-mono text-[11px] break-all text-foreground select-all">
+					<code className="mt-1 block font-mono text-tag break-all text-ink select-all">
 						{SETUP_LINK_COMMAND}
 					</code>
 				</>
@@ -134,7 +131,7 @@ export function SetupPage({ token }: { token?: string }) {
 						{setup.isPending && <Spinner data-icon="inline-start" />}
 						Create account and open the dashboard
 					</Button>
-					<p className="text-[12px] text-muted-foreground">
+					<p className="text-note text-ink-3">
 						You become the instance admin and the workspace owner. Two-step sign-in is optional; you can turn
 						it on afterwards.
 					</p>

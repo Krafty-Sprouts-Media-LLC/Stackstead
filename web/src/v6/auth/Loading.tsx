@@ -4,8 +4,8 @@ import { Spinner } from '@/components/ui/spinner'
 /** A centred spinner with a label for screen readers. */
 export function Loading() {
 	return (
-		<div className="grid min-h-dvh place-items-center bg-muted/40" role="status">
-			<Spinner className="size-5 text-muted-foreground" />
+		<div className="grid min-h-dvh place-items-center bg-sunken" role="status">
+			<Spinner className="size-5 text-ink-3" />
 			<span className="sr-only">Loading</span>
 		</div>
 	)

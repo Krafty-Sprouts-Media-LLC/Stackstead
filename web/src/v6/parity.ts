@@ -11,12 +11,12 @@ export type Screen = { path: string; name: string; state: 'old' | 'v6'; files: s
 const old = (path: string, name: string): Screen => ({ path, name, state: 'old', files: [] })
 
 export const PARITY: Screen[] = [
-	old('/', 'Sign-in landing'),
-	old('/setup', 'Setup'),
-	old('/signin', 'Sign in'),
-	old('/signin/code', 'Two-step code'),
-	old('/invite/$token', 'Invitation'),
-	old('/reset/$token', 'Password reset'),
+	{ path: '/', name: 'Sign-in landing', state: 'v6', files: ['v6/auth/NoWorkspacePage.tsx'] },
+	{ path: '/setup', name: 'Setup', state: 'v6', files: ['v6/auth/SetupPage.tsx'] },
+	{ path: '/signin', name: 'Sign in', state: 'v6', files: ['v6/auth/SignInPage.tsx'] },
+	{ path: '/signin/code', name: 'Two-step code', state: 'v6', files: ['v6/auth/CodePage.tsx'] },
+	{ path: '/invite/$token', name: 'Invitation', state: 'v6', files: ['v6/auth/InvitePage.tsx'] },
+	{ path: '/reset/$token', name: 'Password reset', state: 'v6', files: ['v6/auth/ResetPage.tsx'] },
 	{ path: '/github', name: 'GitHub connected', state: 'v6', files: ['v6/settings/GitHubLanding.tsx'] },
 	{
 		path: '/w/$ws',

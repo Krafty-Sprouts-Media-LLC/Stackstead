@@ -31,7 +31,6 @@ export const COLOUR_OK: { file: string; why: string }[] = [
  * This list only shrinks: a file leaves it when its v6 version lands, and no file joins it.
  */
 export const PALETTE_OLD: string[] = [
-	'auth/layout.tsx',
 	'components/kit.tsx',
 	'routes/databases/DatabasePage.tsx',
 	'routes/deployments/Banners.tsx',

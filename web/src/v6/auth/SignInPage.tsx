@@ -5,12 +5,12 @@ import { useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { ApiError, api } from '@/api/client'
 import type { LoginResult } from '@/api/types'
-import { AuthLayout, FormError } from '@/auth/layout'
 import { meQuery, setupStatusQuery } from '@/auth/session'
 import { Button } from '@/components/ui/button'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
+import { AuthLayout, FormError } from './layout'
 
 /** The sign-in screen. redirect is where to go afterwards; email prefills the field. */
 export function SignInPage({ redirect, email: initialEmail = '' }: { redirect: string; email?: string }) {
@@ -50,7 +50,7 @@ export function SignInPage({ redirect, email: initialEmail = '' }: { redirect: s
 			footer={
 				<>
 					Forgot your password? An instance admin can give you a password link from{' '}
-					<span className="font-medium text-foreground">Settings, This installation</span>.
+					<span className="font-medium text-ink">Settings, This installation</span>.
 				</>
 			}
 		>
@@ -96,7 +96,7 @@ export function SignInPage({ redirect, email: initialEmail = '' }: { redirect: s
 				</FieldGroup>
 			</form>
 			{status.data?.devSignIn && (
-				<div className="mt-4 border-t pt-4">
+				<div className="mt-5 border-t border-line pt-5">
 					<Button
 						variant="outline"
 						className="h-auto min-h-8 w-full py-1.5 whitespace-normal"
