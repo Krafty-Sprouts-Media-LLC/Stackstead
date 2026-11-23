@@ -7,6 +7,19 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [0.8.0-rc.2] - 2026-11-23
+
+Most of the dashboard is now v6's: Apps, Deployments, Servers, Alerts, Uptime, Backups, Settings, Activity, moving in from Dokploy, and signing in. Each old screen is gone as its new one arrives; nothing is shown in both looks. Backups and Settings list their sections on the page, so the sidebar no longer opens a second menu for them. Update with the **Update** button; nothing to do on your servers. Try it on a test server before production.
+
+### Known issues
+- Still in the old layout, in v6's colours, until their turn: Add an app, an app's tabs other than Overview, databases, a part's own page, the bell and search.
+- Minor findings on the new screens are listed in [#447](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/447), [#448](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/448), [#449](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/449), [#450](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/450), [#451](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/451) and [#452](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/452).
+- Three Go vulnerabilities reached by Stackstead's code are being fixed in a patch release ([#444](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/444)).
+
+### Fixed
+- The recovery key can no longer come back into the page after its dialog is closed while it is still loading.
+- v6's segmented choices (the Activity filter, the AI provider, what an AI client sees) are one tab stop, and the arrow keys move the choice.
+
 ### Changed
 - **Apps and one app's page are v6's.** Apps lists every app with its parts, its server and its last deploy, with a search and a Needs you filter. An app's page has its header and tabs, and its Overview draws its parts as a map of what reaches what (visitors to the parts with an address, each part to the databases it uses); a part opens in place with what it uses now and its address inside the app to copy. Adding a part, importing a Compose file, the changes waiting to deploy, bringing data from Dokploy and the app's To do are all on it. The tabs not rebuilt yet open today's pages.
 - **Deployments is v6's:** what runs now first, then every deployment newest first with its app, parts, commit, how it started and who; a deployment opens in place with its steps and the end of the log of the step that failed or runs. A filter by state and Older page back.
