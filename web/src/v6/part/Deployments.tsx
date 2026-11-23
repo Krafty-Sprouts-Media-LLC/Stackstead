@@ -11,7 +11,6 @@ import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { ago, when } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { RollbackDialog } from '@/routes/services/DeployDialog'
 import {
 	DEP_STATUS,
 	type Deployment,
@@ -30,6 +29,7 @@ import { Go } from '../link'
 import { Section } from '../section'
 import { StateWord } from '../state'
 import { Table } from '../table'
+import { RollbackDialog } from './DeployDialog'
 import { TriggerLog } from './TriggerLog'
 import { dot } from './tone'
 

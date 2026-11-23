@@ -10,7 +10,6 @@ import { toast } from 'sonner'
 import { projectsQuery, type StagedChange, stagedQuery } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
-import { A, Hint, Tag } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import {
 	Sheet,
@@ -21,9 +20,11 @@ import {
 	SheetTitle,
 } from '@/components/ui/sheet'
 import { Spinner } from '@/components/ui/spinner'
+import { type DeployUnit, useRefreshService, wsPath } from '@/routes/services/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
+import { A } from '../link'
+import { Tag } from '../tag'
 import { DeployDialog } from './DeployDialog'
-import { type DeployUnit, useRefreshService, wsPath } from './queries'
 
 const HINT =
 	'Deploys from CI or registry watching change only the image; staged changes wait for a deploy from here.'
@@ -117,15 +118,13 @@ export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: str
 
 	return (
 		<>
-			<div className="mb-5 rounded-lg border bg-muted/40 px-4 py-2.5">
-				<div className="flex flex-wrap items-center gap-3 text-[13px]">
-					<LayersIcon className="size-4 shrink-0 text-amber-600" aria-hidden />
+			<div className="mb-5 rounded-lg border bg-sunken px-4 py-2.5">
+				<div className="flex flex-wrap items-center gap-3 text-ui">
+					<LayersIcon className="size-4 shrink-0 text-warn" aria-hidden />
 					<span className="min-w-0 flex-1">
 						<b>{count}</b>
 						{!serviceId && env && <> in {env.name}</>}.{' '}
-						<span className="text-muted-foreground">
-							Nothing changes on the server until you deploy them.
-						</span>
+						<span className="text-ink-3">Nothing changes on the server until you deploy them.</span>
 					</span>
 					<div className="flex flex-wrap gap-1.5">
 						{discardable.length > 0 && (
@@ -145,7 +144,7 @@ export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: str
 						</Button>
 					</div>
 				</div>
-				<Hint className="mt-1 pl-7">{HINT}</Hint>
+				<p className="mt-1 pl-7 text-note text-ink-3">{HINT}</p>
 				{!review && <FormError>{error}</FormError>}
 			</div>
 
@@ -161,7 +160,7 @@ export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: str
 					<div className="min-h-0 flex-1 overflow-y-auto px-4">
 						{[...groups.entries()].map(([sid, list]) => (
 							<section key={sid || 'shared'} className="mb-4">
-								<h3 className="mb-1.5 text-[13px] font-semibold">
+								<h3 className="mb-1.5 text-ui font-semibold">
 									{sid ? (
 										<A to="/w/$ws/services/$id" params={{ ws: w.id, id: sid }}>
 											{list[0].serviceName ?? 'Service'}
@@ -171,17 +170,17 @@ export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: str
 									)}{' '}
 									{env && <Tag>{env.name}</Tag>}
 								</h3>
-								<ul className="divide-y rounded-lg border">
+								<ul className="divide-y divide-line rounded-lg border">
 									{list.map((r) => {
 										const d = describeChange(r)
 										return (
 											<li key={r.id} className="flex items-start gap-3 px-3 py-2.5">
 												<div className="min-w-0 flex-1">
-													<p className="text-[13px]">
-														<span className="text-muted-foreground">{d.kind}</span>{' '}
-														<span className="font-mono text-[12px]">{r.target}</span>
+													<p className="text-ui">
+														<span className="text-ink-3">{d.kind}</span>{' '}
+														<span className="font-mono text-note">{r.target}</span>
 													</p>
-													<p className="mt-0.5 text-[12px] break-words">
+													<p className="mt-0.5 text-note break-words">
 														{r.kind === 'service' ? (
 															<span>
 																Added. Nothing runs until its first deploy. To drop it, delete the service.
@@ -194,7 +193,7 @@ export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: str
 															</span>
 														) : (
 															<>
-																<span className="font-mono text-muted-foreground">{d.before}</span>{' '}
+																<span className="font-mono text-ink-3">{d.before}</span>{' '}
 																<span aria-hidden>→</span>
 																<span className="sr-only">becomes</span>{' '}
 																<span className="font-mono">{d.after}</span>
@@ -229,7 +228,7 @@ export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: str
 								</ul>
 							</section>
 						))}
-						<Hint>{HINT}</Hint>
+						<p className="text-note text-ink-3">{HINT}</p>
 						<FormError>{error}</FormError>
 					</div>
 					<SheetFooter className="flex-row justify-end">

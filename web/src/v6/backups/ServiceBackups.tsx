@@ -17,7 +17,6 @@ import {
 } from '@/api/backups'
 import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
-import { Hint, Panel, SimpleTable, Status } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -28,10 +27,13 @@ import {
 	DialogTitle,
 } from '@/components/ui/dialog'
 import { ago, when } from '@/lib/format'
-import { RunsTable } from '@/v6/backups/Runs'
-import { Choice } from '@/v6/form'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
-import { STATE_TONE } from './state-tone'
+import { Choice } from '../form'
+import { ToneWord } from '../part/tone'
+import { Section } from '../section'
+import { Table } from '../table'
+import { RunsTable } from './Runs'
+import { STATE_DOT as STATE_TONE } from './shared'
 
 /** The parts a kind of service can back up. */
 const partsOf = (kind: string) => (kind === 'database' ? ['database', 'settings'] : ['volumes', 'settings'])
@@ -80,9 +82,9 @@ function RestoreDialog({
 						</DialogDescription>
 					</DialogHeader>
 					<fieldset className="grid gap-1.5">
-						<legend className="mb-1 text-[13px] font-medium">What to restore</legend>
+						<legend className="mb-1 text-ui font-medium">What to restore</legend>
 						{partsOf(kind).map((p) => (
-							<label key={p} className="flex items-center gap-2 text-[13px]">
+							<label key={p} className="flex items-center gap-2 text-ui">
 								<input
 									type="checkbox"
 									checked={parts.includes(p)}
@@ -165,19 +167,20 @@ export function ServiceBackups({ id, name, kind }: { id: string; name: string; k
 
 	return (
 		<div className="mt-5 grid gap-5">
-			<Panel
+			<Section
 				title={`What a backup of ${name} holds`}
-				note={c ? <Status tone={STATE_TONE[c.state]}>{c.reason || c.state}</Status> : undefined}
-				actions={
+				note={c ? <ToneWord tone={STATE_TONE[c.state]}>{c.reason || c.state}</ToneWord> : undefined}
+				action={
 					dev && c?.policyId ? (
 						<Button size="sm" variant="outline" disabled={now.isPending} onClick={() => now.mutate()}>
 							Back up now
 						</Button>
 					) : undefined
 				}
-				pad={false}
 			>
-				<SimpleTable
+				<Table
+					label={`What a backup of ${name} holds`}
+					empty=""
 					rows={partsOf(kind).map((p) => ({ p, cov: c?.parts.find((x) => x.part === p) }))}
 					rowKey={(r) => r.p}
 					cols={[
@@ -187,9 +190,9 @@ export function ServiceBackups({ id, name, kind }: { id: string; name: string; k
 							h: 'Fresh copies',
 							cell: (r) =>
 								r.cov ? (
-									<Status tone={r.cov.held === r.cov.wanted ? 'ok' : r.cov.held ? 'warn' : 'err'}>
+									<ToneWord tone={r.cov.held === r.cov.wanted ? 'ok' : r.cov.held ? 'warn' : 'err'}>
 										{`${r.cov.held} of ${r.cov.wanted} storages`}
-									</Status>
+									</ToneWord>
 								) : (
 									<span className="text-ink-3">
 										{r.p === 'volumes' ? 'No volumes to copy' : 'Not backed up'}
@@ -205,13 +208,13 @@ export function ServiceBackups({ id, name, kind }: { id: string; name: string; k
 				/>
 				{c?.sqliteHint && (
 					<div className="border-t px-5 py-3">
-						<Hint>
+						<p className="text-note text-ink-3">
 							A volume holds a SQLite database file. Files are copied while the app runs, so a copy can catch
 							it mid-write. A database service backs up safely; pausing the app during the copy comes later.
-						</Hint>
+						</p>
 					</div>
 				)}
-				<div className="flex flex-wrap items-center gap-3 border-t px-5 py-3 text-[13px]">
+				<div className="flex flex-wrap items-center gap-3 border-t px-5 py-3 text-ui">
 					{admin ? (
 						<div className="w-64">
 							<Choice
@@ -228,15 +231,11 @@ export function ServiceBackups({ id, name, kind }: { id: string; name: string; k
 						<span className="text-ink-2">Policy: {c?.policy || 'none'}</span>
 					)}
 				</div>
-			</Panel>
+			</Section>
 
-			<Panel
-				title="Moments you can go back to"
-				note="Every backup of this service, newest first."
-				pad={false}
-			>
+			<Section title="Moments you can go back to" note="Every backup of this service, newest first.">
 				<RunsTable service={id} limit={50} onRestore={dev ? setRestoring : undefined} />
-			</Panel>
+			</Section>
 			<RestoreDialog
 				run={restoring}
 				service={{ id, name }}

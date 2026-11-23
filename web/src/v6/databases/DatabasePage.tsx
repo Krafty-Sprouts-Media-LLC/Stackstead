@@ -36,7 +36,6 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { when } from '@/lib/format'
-import { ServiceBackups } from '@/routes/backups/ServiceBackups'
 import {
 	baseVariable,
 	connectionAddress,
@@ -50,6 +49,7 @@ import {
 	serviceState,
 	serviceVariablesQuery,
 } from '@/routes/databases/queries'
+import { ServiceBackups } from '@/v6/backups/ServiceBackups'
 import { copy } from '@/v6/copy'
 import { atLeast, type MyWorkspace, useCurrentWorkspace } from '@/workspace'
 import { Empty } from '../empty'

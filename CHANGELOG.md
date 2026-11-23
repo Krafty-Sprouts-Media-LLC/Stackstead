@@ -13,6 +13,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 - **A part's Overview, Metrics, Deployments, Scheduled runs and Logs are v6's:** sections instead of cards, logs on the terminal surface, and the metrics range as one choice that moves by arrow key. Each deployment has a **Details** button beside **Roll back**, so its steps and log open from the keyboard too.
 - **A part's Settings are v6's:** source and build, variables, domains and routing, how it is reached, resources and copies, deploy behaviour and the danger zone, each as v6 sections with the Staged mark beside its heading. The same settings and texts.
 - **Databases are v6's:** the list, and a database's page with its app above it, its engine, server and age in a line, and Overview, Backups and Settings as tabs instead of a second menu. Adding a database is v6's too.
+- **Deploying and backups on a part, a database and an app are v6's:** the bar of changes not deployed yet, the Deploy, Roll back and Promote dialogs, and each Backups tab. A part's and a database's pages are now v6 throughout.
 
 ### Fixed
 - On Add an app, **Connect GitHub** opened a page that does not exist; it opens Settings, Git.

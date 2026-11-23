@@ -11,7 +11,6 @@ import type { Environment, StagedChange } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Confirm, Pick } from '@/components/confirm'
-import { Status } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -26,7 +25,6 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { when } from '@/lib/format'
-import { useCurrentWorkspace } from '@/workspace'
 import {
 	type Deployment,
 	type DeployUnit,
@@ -34,29 +32,33 @@ import {
 	type Problem,
 	useRefreshService,
 	wsPath,
-} from './queries'
+} from '@/routes/services/queries'
+import { useCurrentWorkspace } from '@/workspace'
+import { ToneWord } from '../part/tone'
 
 /** The pre-deploy problems, blocking ones first: what, does it matter, what to do. */
 export function ProblemRows({ problems }: { problems: Problem[] }) {
 	if (problems.length === 0)
 		return (
-			<p className="text-[13px]">
-				<Status tone="ok">All checks passed</Status>{' '}
-				<span className="text-muted-foreground">
-					Required variables are set and nothing stops the deploy.
-				</span>
+			<p className="text-ui">
+				<ToneWord tone="ok">All checks passed</ToneWord>{' '}
+				<span className="text-ink-3">Required variables are set and nothing stops the deploy.</span>
 			</p>
 		)
 	const sorted = [...problems].sort((a, b) => Number(!!a.warning) - Number(!!b.warning))
 	return (
 		<ul className="space-y-2">
 			{sorted.map((p) => (
-				<li key={p.what} className="rounded-lg border px-3 py-2.5 text-[13px]">
+				<li key={p.what} className="rounded-lg border px-3 py-2.5 text-ui">
 					<div className="flex flex-wrap items-center justify-between gap-2">
 						<span className="font-medium">{p.what}</span>
-						{p.warning ? <Status tone="warn">Warning</Status> : <Status tone="err">Blocks the deploy</Status>}
+						{p.warning ? (
+							<ToneWord tone="warn">Warning</ToneWord>
+						) : (
+							<ToneWord tone="err">Blocks the deploy</ToneWord>
+						)}
 					</div>
-					<p className="mt-1 text-muted-foreground">{p.matters}</p>
+					<p className="mt-1 text-ink-3">{p.matters}</p>
 					<p className="mt-1">
 						<span className="font-medium">What to do:</span> {p.todo}
 					</p>
@@ -176,10 +178,10 @@ export function DeployDialog({
 							: 'If anything fails, the version that is running now keeps serving.'}
 					</DialogDescription>
 				</DialogHeader>
-				<div className="max-h-[60dvh] space-y-4 overflow-y-auto">
+				<div className="max-h-150 space-y-4 overflow-y-auto">
 					{one && (
 						<div className="space-y-2">
-							<p className="text-[13px] font-medium">What to deploy</p>
+							<p className="text-ui font-medium">What to deploy</p>
 							<ToggleGroup
 								variant="outline"
 								size="sm"
@@ -188,23 +190,23 @@ export function DeployDialog({
 								onValueChange={(v: string[]) => v[0] && setWhat(v[0] as 'current' | 'tag')}
 								aria-label="What to deploy"
 							>
-								<ToggleGroupItem value="current" className="h-7 px-2.5 text-[12px]">
+								<ToggleGroupItem value="current" className="h-7 px-2.5 text-note">
 									The current tag again
 								</ToggleGroupItem>
-								<ToggleGroupItem value="tag" className="h-7 px-2.5 text-[12px]">
+								<ToggleGroupItem value="tag" className="h-7 px-2.5 text-note">
 									Deploy a tag
 								</ToggleGroupItem>
 							</ToggleGroup>
 							{useTag ? (
 								<Input
 									aria-label="Tag"
-									className="h-8 max-w-xs font-mono text-[13px]"
+									className="h-8 max-w-xs font-mono text-ui"
 									placeholder="v2.4.1"
 									value={tag}
 									onChange={(e) => setTag(e.target.value.trim())}
 								/>
 							) : (
-								<p className="text-[12px] text-muted-foreground">
+								<p className="text-note text-ink-3">
 									Pulls{currentTag ? <span className="font-mono"> {currentTag} </span> : ' the current tag '}
 									again and runs what it points at now.
 								</p>
@@ -213,12 +215,12 @@ export function DeployDialog({
 					)}
 					{staged.length > 0 && (
 						<div>
-							<p className="mb-1 text-[13px] font-medium">Staged changes it takes live</p>
-							<p className="text-[12px] text-muted-foreground">{changeNames(staged)}</p>
+							<p className="mb-1 text-ui font-medium">Staged changes it takes live</p>
+							<p className="text-note text-ink-3">{changeNames(staged)}</p>
 						</div>
 					)}
 					<div>
-						<p className="mb-1.5 text-[13px] font-medium">Before deploying</p>
+						<p className="mb-1.5 text-ui font-medium">Before deploying</p>
 						{loading ? (
 							<Skeleton className="h-14 w-full" role="status" aria-label="Checking the deploy" />
 						) : failed ? (
@@ -231,8 +233,8 @@ export function DeployDialog({
 						)}
 					</div>
 					<div>
-						<p className="mb-1.5 text-[13px] font-medium">What happens</p>
-						<ul className="list-disc space-y-0.5 pl-5 text-[13px] text-muted-foreground">
+						<p className="mb-1.5 text-ui font-medium">What happens</p>
+						<ul className="list-disc space-y-0.5 pl-5 text-ui text-ink-3">
 							{first ? (
 								<>
 									<li>The image is downloaded and the service starts for the first time</li>
@@ -256,7 +258,7 @@ export function DeployDialog({
 				</div>
 				<DialogFooter>
 					{blocked && (
-						<span className="mr-auto self-center text-[12px] text-muted-foreground">
+						<span className="mr-auto self-center text-note text-ink-3">
 							Fix what blocks the deploy first.
 						</span>
 					)}
@@ -353,7 +355,7 @@ export function PromoteDialog({
 						first while its old version keeps serving.
 					</span>
 					<span className="flex flex-wrap items-center gap-2">
-						<span className="text-foreground">To</span>
+						<span className="text-ink">To</span>
 						<Pick
 							label="Environment to promote to"
 							value={to}
@@ -363,9 +365,9 @@ export function PromoteDialog({
 						/>
 					</span>
 					{env && !match && (
-						<span className="block text-foreground">
-							<Status tone="err">Cannot promote</Status> {env.name} has no service called {serviceName}. Add
-							it there first, then promote.
+						<span className="block text-ink">
+							<ToneWord tone="err">Cannot promote</ToneWord> {env.name} has no service called {serviceName}.
+							Add it there first, then promote.
 						</span>
 					)}
 				</span>

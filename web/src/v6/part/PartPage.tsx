@@ -27,8 +27,6 @@ import {
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { ago } from '@/lib/format'
-import { ServiceBackups } from '@/routes/backups/ServiceBackups'
-import { DeployDialog, PromoteDialog, RollbackDialog } from '@/routes/services/DeployDialog'
 import {
 	addressesQuery,
 	DEP_STATUS,
@@ -38,20 +36,22 @@ import {
 	isScheduled,
 	serviceStatus,
 } from '@/routes/services/queries'
-import { StagedBar } from '@/routes/services/StagedBar'
 import { visibleSections } from '@/shell/things'
+import { ServiceBackups } from '@/v6/backups/ServiceBackups'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 import { Empty } from '../empty'
 import { Go } from '../link'
 import { StateWord } from '../state'
 import { Tabs } from '../tabs'
 import { Tag } from '../tag'
+import { DeployDialog, PromoteDialog, RollbackDialog } from './DeployDialog'
 import { DeploymentsTab } from './Deployments'
 import { LogsTab } from './Logs'
 import { MetricsTab } from './Metrics'
 import { OverviewTab } from './Overview'
 import { RunsTab } from './Runs'
 import { SettingsTab, type SetupSection } from './Settings'
+import { StagedBar } from './StagedBar'
 import { dot } from './tone'
 
 /** A part page tab. */
