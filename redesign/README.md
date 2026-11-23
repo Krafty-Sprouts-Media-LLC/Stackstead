@@ -2494,3 +2494,12 @@ The dashboard is reshaped to v6 (`docs/superpowers/specs/2026-11-23-dashboard-v6
 - **What it leaves out** from version 3: the states sheet, the separate flow page and the long explanations. They become one-line hints (ⓘ).
 
 Previews are drawn because the design has them; building them needs the control server, so the parity map would mark them later unless the owner says otherwise.
+
+**Drawn (2026-11-23, the owner: "ok, begin").** New file `v6/views/environments.js` and a few lines in `v6/app.css`; `v6/views/apps.js` gained the tab, the switcher beside the name, the banner and the header/overview facts that follow the copy shown. Open `v6/index.html#/app/telema/environments`.
+- The switcher ("production ▾") lists environments, then previews; picking staging turns the whole page to it: its address, server, live commit, state, and a banner "You are looking at staging … nothing you do here touches production" with Back to production. Production's problems are not shown on a copy.
+- The tab: one line per copy (branch, server, which parts run which commit, last deploy, memory held); production marked Guarded. Bingegy, with one copy, shows no switcher and one line.
+- Add a copy, in place: name and its address, branch, copy from, half or the same size, servers with whether it fits ("Needs 2.1 GB, has 640 MB"), and the three things not copied. A made copy waits for its secrets before it can deploy.
+- Promote: a plan part by part (a41c9e2 → b7d20f4 with the commits; the migration after a snapshot; what is unchanged), the variable only staging has with "Give production staging's value" or "It starts fine without it" (Promote waits until one is chosen), what visitors notice, then one more question, and the deploy streams on Deployments using staging's image ("Nothing is built again").
+- Previews: a fork's pull request waiting with Allow this once, Decline, See the changes; each preview as a line (asleep, 0 MB now, 640 MB awake); the rules as setting lines from the same settings data, so they also appear under Settings, Previews.
+
+Pictures: `shots/v6-env.png`, `v6-env-switch.png`, `v6-env-staging.png`, `v6-env-promote.png`, `v6-env-promote-ask.png`, `v6-env-promoting.png`, `v6-env-add.png`, `v6-env-made.png`, `v6-env-dark.png`, `v6-env-phone.png`, `v6-env-phone-promote.png`, `v6-env-one.png`. Verdict: waiting.

@@ -44,24 +44,24 @@ VIEWS.apps = () => {
 }
 
 // ================================================================ one app
-const APP_TABS = [['overview', 'Overview'], ['deployments', 'Deployments'], ['metrics', 'Metrics'], ['logs', 'Logs'], ['terminal', 'Terminal'], ['variables', 'Variables'], ['domains', 'Domains'], ['settings', 'Settings'], ['way', 'Stackstead way']]
+const APP_TABS = [['overview', 'Overview'], ['deployments', 'Deployments'], ['environments', 'Environments'], ['metrics', 'Metrics'], ['logs', 'Logs'], ['terminal', 'Terminal'], ['variables', 'Variables'], ['domains', 'Domains'], ['settings', 'Settings'], ['way', 'Stackstead way']]
 
 VIEWS.app = (r) => {
 	const a = appOf(r.id)
 	if (!a) return VIEWS.notfound()
 	const tab = APP_TABS.some((t) => t[0] === r.tab) ? r.tab : 'overview'
-	const st = appState(a), ld = liveDep(a.id), web = a.parts.find((p) => p.public)
+	const st = envSt(a, appState(a)), ld = envLd(a, liveDep(a.id)), web = a.parts.find((p) => p.public)
 	const todo = a.todo.filter((t) => !t.done).length
-	const probs = S.problems.filter((p) => p.app === a.id && (!S.fixed[p.id] || tab === 'overview'))
-	const body = { overview: tabOverview, deployments: tabDeploys, metrics: tabMetrics, logs: tabLogs, terminal: tabTerminal, variables: tabVars, domains: tabDomains, settings: tabSettings, way: tabWay }[tab](a, r)
+	const probs = S.problems.filter((p) => p.app === a.id && curEnv(a) === 'production' && (!S.fixed[p.id] || tab === 'overview'))
+	const body = { overview: tabOverview, deployments: tabDeploys, environments: tabEnvs, metrics: tabMetrics, logs: tabLogs, terminal: tabTerminal, variables: tabVars, domains: tabDomains, settings: tabSettings, way: tabWay }[tab](a, r)
 	return `
 	<header class="app-head">
 		<div class="app-id">${monoTile(a, 'lg')}<div style="min-width:0">
-			<h1 class="h1">${esc(a.name)} ${stateHTML(st)}</h1>
+			<h1 class="h1">${esc(a.name)} ${envSwitch(a)} ${stateHTML(st)}</h1>
 			<p class="app-meta">
-				${web ? `<button class="link" data-act="openSite" data-a="${esc(a.address)}">${esc(a.address)} ${ic('external', 'sm')}</button>` : ''}
+				${web ? `<button class="link" data-act="openSite" data-a="${esc(envAddress(a))}">${esc(envAddress(a))} ${ic('external', 'sm')}</button>` : ''}
 				<span>${esc(a.what)}</span>
-				<a href="#/server/${a.server}">${ic('server', 'sm')} ${esc(a.server)}</a>
+				<a href="#/server/${envServer(a)}">${ic('server', 'sm')} ${esc(envServer(a))}</a>
 				${ld ? `<span>Live ${esc(ld.commit)}, ${agoText(ld.at)}</span>` : ''}
 			</p>
 		</div></div>
@@ -81,6 +81,7 @@ VIEWS.app = (r) => {
 			</div>
 		</div>
 	</header>
+	${envBanner(a)}
 	${tab === 'overview' && probs.length ? `<div style="margin-top:18px">${probs.map(problemHTML).join('')}</div>` : ''}
 	<nav class="tabs" aria-label="${esc(a.name)}">${APP_TABS.map(([k, l]) => `<a href="#/app/${a.id}${k === 'overview' ? '' : '/' + k}" class="${tab === k ? 'on' : ''}">${l}${k === 'deployments' && running().some((d) => d.app === a.id) ? dotFor('live') : ''}${k === 'way' && todo ? `<span class="cnt num">${todo}</span>` : ''}${k === 'way' && a.exceptions.length ? ic('flag', 'sm warn-t') : ''}</a>`).join('')}</nav>
 	<div class="tab-body">${body}</div>`
@@ -230,9 +231,9 @@ function tabOverview(a) {
 		</div>
 
 		<aside class="side-col">
-			<div class="blk"><p class="lbl">Address</p>${a.parts.some((p) => p.public) ? `<p class="val">${esc(a.address)}</p><p class="note">HTTPS, renewed by itself</p><a class="link small" href="#/app/${a.id}/domains">Add your own domain</a>` : '<p class="val">None, kept private</p>'}</div>
+			<div class="blk"><p class="lbl">Address</p>${a.parts.some((p) => p.public) ? `<p class="val">${esc(envAddress(a))}</p><p class="note">HTTPS, renewed by itself</p><a class="link small" href="#/app/${a.id}/domains">Add your own domain</a>` : '<p class="val">None, kept private</p>'}</div>
 			<div class="blk"><p class="lbl">Code</p><p class="val row-flex" style="gap:6px">${ic('github', 'sm')}<span style="min-width:0;overflow-wrap:anywhere">${esc(a.repo)}</span></p><div class="row-flex small" style="margin-top:6px;gap:8px">${sw(sVal('app', a, SETTINGS.app[0].lines[2]), 'sToggle', 'app|' + a.id + '|auto', 'Deploy on every push')}<span>Deploy on every push to <code>${esc(a.branch)}</code></span></div></div>
-			<div class="blk"><p class="lbl">Server</p><a class="val" href="#/server/${a.server}">${esc(a.server)}</a><p class="note">${esc(a.name)} sets aside ${fmtMb(appLimit(a))} of its ${fmtMb(srvOf(a.server).ramMb)}</p></div>
+			<div class="blk"><p class="lbl">Server</p><a class="val" href="#/server/${envServer(a)}">${esc(envServer(a))}</a><p class="note">${esc(curEnv(a) === 'production' ? a.name : envPick(a).name || 'This preview')} sets aside ${fmtMb(envHeldNow(a))} of its ${fmtMb(srvOf(envServer(a)).ramMb)}</p></div>
 			<div class="blk"><p class="lbl">Backups</p>${a.parts.some((p) => p.managed || p.diskGb) ? `<p class="val">Last night at ${clock(S.backups.lastAt)}</p><p class="note">${a.parts.filter((p) => p.managed || p.diskGb).map((p) => p.name).join(', ')}, kept 14 nights in R2</p><button class="link small" data-act="backupNow" data-a="${a.id}">Back up now</button>` : `<p class="val">Nothing to back up</p><p class="note">${esc(a.name)} keeps no data on the server</p>`}</div>
 			<div class="blk"><p class="lbl">Variables</p><p class="val">${vars.length}, ${empty.length ? empty.length + ' empty' : 'all set'}</p><p class="note">${vars.filter((v) => v.from === 'stackstead').length} set by Stackstead${empty.length ? '. ' + esc(empty[0].note || '') : ''}</p><a class="link small" href="#/app/${a.id}/variables">Open</a></div>
 			<div class="blk"><p class="lbl">The Stackstead way</p><div class="row-flex" style="gap:10px;flex-wrap:nowrap">${ring(a.todo.length - todo.length, a.todo.length).replace('class="ring"', 'class="ring" style="width:34px;height:34px"')}<p class="val">${todo.length ? plural(todo.length, 'To do', 'To do') + ' left' : 'Follows it'}${a.exceptions.length ? ', ' + plural(a.exceptions.length, 'exception') : ''}</p></div><a class="link small" href="#/app/${a.id}/way">Open</a></div>
