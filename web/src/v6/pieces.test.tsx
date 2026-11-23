@@ -1,0 +1,105 @@
+// v6's pieces used by Home and the screens after it.
+import { render, screen, within } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import { Figures } from './figures'
+import { appHue, Lane } from './lane'
+import { Meter } from './meter'
+import { Problem } from './problem'
+import { Section } from './section'
+
+const wrap = (ui: React.ReactNode) => render(<TooltipProvider>{ui}</TooltipProvider>)
+
+describe('Figures', () => {
+	it('shows each label, value, unit and note, with a live dot when live', () => {
+		wrap(
+			<Figures
+				items={[
+					{ label: 'Requests, last minute', value: '362', live: true, note: 'All apps' },
+					{ label: 'Failed', value: '0.18', unit: '%', hint: 'Answers of 500 and above.' },
+				]}
+			/>,
+		)
+		const first = screen.getByText('Requests, last minute').closest('div') as HTMLElement
+		expect(within(first).getByText('362')).toBeInTheDocument()
+		expect(within(first).getByText('All apps')).toBeInTheDocument()
+		expect(first.querySelector('[data-live]')).not.toBeNull()
+		expect(screen.getByText('%')).toBeInTheDocument()
+		expect(screen.getByRole('note', { name: 'Answers of 500 and above.' })).toBeInTheDocument()
+	})
+})
+
+describe('Problem', () => {
+	it('shows the title, the cause and its actions', () => {
+		wrap(
+			<Problem tone="err" title="edge-01 is not reporting" cause="Not since 21:53.">
+				<button type="button">Open the server</button>
+			</Problem>,
+		)
+		expect(screen.getByText('edge-01 is not reporting')).toBeInTheDocument()
+		expect(screen.getByText('Not since 21:53.')).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: 'Open the server' })).toBeInTheDocument()
+	})
+})
+
+describe('Lane', () => {
+	it('sizes each app by its parts and marks data parts and failing ones', () => {
+		wrap(
+			<Lane
+				totalBytes={1000}
+				systemBytes={100}
+				apps={[
+					{
+						id: 'p1',
+						name: 'Telema',
+						href: '/w/w1/projects/p1',
+						hue: 222,
+						parts: [
+							{ name: 'pg', bytes: 300, data: true, bad: false, live: false },
+							{ name: 'web', bytes: 200, data: false, bad: true, live: false },
+						],
+					},
+				]}
+			/>,
+		)
+		const app = screen.getByRole('link', { name: 'Telema' })
+		expect(app.style.flexBasis).toBe('50%')
+		const stripes = app.querySelectorAll('[data-part]')
+		expect(stripes).toHaveLength(2)
+		expect(stripes[0]).toHaveAttribute('data-kind', 'data')
+		expect(stripes[1]).toHaveAttribute('data-bad', 'true')
+	})
+
+	it('a stable hue per app name', () => {
+		expect(appHue('Telema')).toBe(appHue('Telema'))
+		expect(appHue('Telema')).toBeGreaterThanOrEqual(0)
+		expect(appHue('Telema')).toBeLessThan(360)
+		expect(appHue('Telema')).not.toBe(appHue('Bingegy'))
+	})
+})
+
+describe('Meter and Section', () => {
+	it('a meter turns warn at 80% and err at 90%', () => {
+		const { container } = wrap(
+			<>
+				<Meter pct={50} label="CPU" />
+				<Meter pct={85} label="Memory" />
+				<Meter pct={95} label="Disk" />
+			</>,
+		)
+		const bars = container.querySelectorAll('[role="meter"] > span')
+		expect(bars[0].className).toContain('bg-ink-2')
+		expect(bars[1].className).toContain('bg-warn')
+		expect(bars[2].className).toContain('bg-err')
+	})
+
+	it('a section has a heading with its count and an action', () => {
+		wrap(
+			<Section title="For you" count={2} action={<a href="/x">All</a>}>
+				body
+			</Section>,
+		)
+		expect(screen.getByRole('heading', { name: /For you/ })).toHaveTextContent('2')
+		expect(screen.getByRole('link', { name: 'All' })).toBeInTheDocument()
+	})
+})

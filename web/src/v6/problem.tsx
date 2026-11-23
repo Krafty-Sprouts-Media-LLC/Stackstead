@@ -1,0 +1,34 @@
+// v6's problem row (redesign/v6 .prob): what is wrong, its cause in one or two
+// sentences, and the fix as buttons right under it, done where it stands.
+import { CircleAlertIcon, LightbulbIcon, TriangleAlertIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
+
+const ICON = {
+	err: <CircleAlertIcon className="mt-0.5 size-4.5 text-err" aria-hidden="true" />,
+	warn: <TriangleAlertIcon className="mt-0.5 size-4.5 text-warn" aria-hidden="true" />,
+	idea: <LightbulbIcon className="mt-0.5 size-4.5 text-brand" aria-hidden="true" />,
+}
+
+/** One problem, or (tone idea) a suggestion. */
+export function Problem({
+	tone,
+	title,
+	cause,
+	children,
+}: {
+	tone: 'err' | 'warn' | 'idea'
+	title: ReactNode
+	cause: ReactNode
+	children?: ReactNode
+}) {
+	return (
+		<div className="flex gap-3.5 border-line py-4.5 not-first:border-t">
+			{ICON[tone]}
+			<div className="min-w-0 flex-1">
+				<p className="font-semibold tracking-tight">{title}</p>
+				<p className="mt-0.75 max-w-155 text-ink-2">{cause}</p>
+				{children && <div className="mt-2.5 flex flex-wrap items-center gap-2">{children}</div>}
+			</div>
+		</div>
+	)
+}

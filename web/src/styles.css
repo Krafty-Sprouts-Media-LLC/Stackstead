@@ -264,3 +264,42 @@
 		}
 	}
 }
+
+/* v6 pieces that colour by an app's hue (--h, set from its name by appHue in
+   src/v6/lane.tsx). Hues are computed, so they live here as colour functions. */
+@layer components {
+	.v6-hue-tile {
+		color: hsl(var(--h) 60% 32%);
+		background: hsl(var(--h) 70% 94%);
+	}
+	.dark .v6-hue-tile {
+		color: hsl(var(--h) 80% 78%);
+		background: hsl(var(--h) 35% 17%);
+	}
+	.v6-lane-sys {
+		background: repeating-linear-gradient(135deg, var(--fill-2) 0 4px, transparent 4px 8px);
+	}
+	.v6-lane-part {
+		background: hsl(var(--h) 55% 80%);
+	}
+	.v6-lane-part[data-kind="data"] {
+		background: hsl(var(--h) 45% 70%);
+	}
+	.dark .v6-lane-part {
+		background: hsl(var(--h) 30% 32%);
+	}
+	.dark .v6-lane-part[data-kind="data"] {
+		background: hsl(var(--h) 26% 42%);
+	}
+	.v6-lane-part[data-bad="true"] {
+		background: var(--err);
+	}
+	.v6-lane-name {
+		color: hsl(var(--h) 55% 20%);
+		text-shadow: 0 0 6px rgb(255 255 255 / 0.5);
+	}
+	.dark .v6-lane-name {
+		color: hsl(var(--h) 80% 90%);
+		text-shadow: none;
+	}
+}

@@ -1,0 +1,35 @@
+// The workspace overview for Home (v6): traffic summed across every site the
+// person sees, its last complete minute, and each part's memory by server and
+// app. Shapes follow internal/api/overview_handlers.go.
+import { queryOptions } from '@tanstack/react-query'
+import { api } from './client'
+
+type Values = (number | null)[]
+
+/** One part on one server, with its newest memory sample (0 when none). */
+export interface OverviewPart {
+	serviceId: string
+	name: string
+	kind: 'app' | 'database'
+	status: string
+	memBytes: number
+	limitBytes: number
+}
+
+/** GET /api/v1/workspaces/{ws}/overview. */
+export interface Overview {
+	range: '1h' | '24h' | '7d'
+	stepSeconds: number
+	times: string[]
+	traffic: { requests: Values; r5xx: Values; p50Ms: Values }
+	lastMinute: { requests: number; failedPct: number; p50Ms: number | null }
+	servers: { id: string; apps: { projectId: string; name: string; parts: OverviewPart[] }[] }[]
+}
+
+/** The overview over a range; asked again every 30 seconds. */
+export const overviewQuery = (ws: string, range: Overview['range']) =>
+	queryOptions({
+		queryKey: ['overview', ws, range],
+		queryFn: () => api<Overview>(`/api/v1/workspaces/${ws}/overview?range=${range}`),
+		refetchInterval: 30_000,
+	})
