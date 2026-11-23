@@ -7,6 +7,12 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Changed
+- **Add an app is v6's:** where its code is, what Stackstead found, its parts, where it runs, its address, its data and what it needs, then one Deploy, in v6's look; the first deploy's log sits on the terminal surface.
+
+### Fixed
+- On Add an app, **Connect GitHub** opened a page that does not exist; it opens Settings, Git.
+
 ## [0.8.0-rc.2] - 2026-11-23
 
 Most of the dashboard is now v6's: Apps, Deployments, Servers, Alerts, Uptime, Backups, Settings, Activity, moving in from Dokploy, and signing in. Each old screen is gone as its new one arrives; nothing is shown in both looks. Backups and Settings list their sections on the page, so the sidebar no longer opens a second menu for them. Update with the **Update** button; nothing to do on your servers. Try it on a test server before production.

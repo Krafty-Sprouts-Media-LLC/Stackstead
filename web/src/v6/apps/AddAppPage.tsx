@@ -1,26 +1,28 @@
-// Add an app (redesign/v5/add-app.html, docs/superpowers/specs/2026-11-21-
+// Add an app, v6 (redesign/v6/views/add-app.js; first drawn in redesign/v5/add-app.html, docs/superpowers/specs/2026-11-21-
 // add-an-app-design.md): where its code is, what Stackstead found, its
 // parts, where it runs, its address, what it needs, then one Deploy. Every
 // field starts filled; the person changes only what they want different.
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+import { CheckIcon, GitBranchIcon, RocketIcon, ServerIcon } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { type Repository, repositoriesQuery } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
-import { EmptyState, PageHeader, Panel, Tag } from '@/components/kit'
 import { RepoPicker } from '@/components/RepoPicker'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
-import { Icon } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 import { serversQuery } from '@/routes/servers/queries'
 import { deploymentQuery } from '@/routes/services/queries'
-import { HrefLink } from '@/shell/thing-nav'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
-import { needMb, type Part, type Proposal, proposalQuery, type ServerFit, size } from './queries'
+import { Empty } from '../empty'
+import { Go } from '../link'
+import { Section } from '../section'
+import { Tag } from '../tag'
+import { needMb, type Part, type Proposal, proposalQuery, type ServerFit, size } from './add-app-queries'
 
 /** What making the app returns (app.create). */
 type Made = {
@@ -29,6 +31,10 @@ type Made = {
 	databaseIds: string[]
 	services: Record<string, string>
 }
+
+/** A link styled as a small outline button. */
+const LINK_BUTTON =
+	'inline-flex h-8 items-center rounded-lg border border-line-strong bg-surface px-3 text-ui font-medium hover:bg-sunken'
 
 const KIND: Record<Part['kind'], string> = {
 	build: 'Built from the repository',
@@ -46,8 +52,7 @@ export function AddAppPage({ server }: { server?: string }) {
 	if (!atLeast(w.role, 'admin'))
 		return (
 			<Page>
-				<EmptyState
-					icon="lock"
+				<Empty
 					title="Only owners and admins add apps"
 					text={`Adding an app makes a project and the databases Stackstead runs. Ask an owner or admin of ${w.name}.`}
 				/>
@@ -62,17 +67,13 @@ export function AddAppPage({ server }: { server?: string }) {
 	if ((servers.data?.length ?? 0) === 0)
 		return (
 			<Page>
-				<EmptyState
-					icon="server"
+				<Empty
 					title="Add a server first"
 					text="An app needs somewhere to run. One command, and a server joins in about a minute."
 					action={
-						<HrefLink
-							href={`/w/${w.id}/servers?add=1`}
-							className="rounded-lg border bg-surface px-3 py-1.5 text-[13px] font-medium"
-						>
+						<Go href={`/w/${w.id}/servers?add=1`} className={LINK_BUTTON}>
 							Add a server
-						</HrefLink>
+						</Go>
 					}
 				/>
 			</Page>
@@ -80,17 +81,11 @@ export function AddAppPage({ server }: { server?: string }) {
 	if ((repos.data?.length ?? 0) === 0)
 		return (
 			<Page>
-				<EmptyState
-					icon="git-branch"
+				<Empty
 					title="Connect GitHub first"
 					text="Stackstead reads your app from its repository. Connect GitHub in a new tab, share the repositories you want, then come back: this list fills in by itself."
 					action={
-						<a
-							href={`/w/${w.id}/settings/github`}
-							target="_blank"
-							rel="noreferrer"
-							className="rounded-lg border bg-surface px-3 py-1.5 text-[13px] font-medium"
-						>
+						<a href={`/w/${w.id}/settings/git`} target="_blank" rel="noreferrer" className={LINK_BUTTON}>
 							Connect GitHub
 						</a>
 					}
@@ -99,9 +94,9 @@ export function AddAppPage({ server }: { server?: string }) {
 		)
 	return (
 		<Page>
-			<Panel
+			<Section
 				title="Where its code is"
-				actions={
+				action={
 					repo && (
 						<Button size="sm" variant="outline" onClick={() => setRepo(null)}>
 							Change
@@ -110,15 +105,15 @@ export function AddAppPage({ server }: { server?: string }) {
 				}
 			>
 				{repo ? (
-					<p className="flex items-center gap-2 text-[14px]">
-						<Icon name="git-branch" className="size-4 text-ink-3" />
+					<p className="flex items-center gap-2 text-sm">
+						<GitBranchIcon className="size-4 text-ink-3" aria-hidden="true" />
 						<b className="font-medium">{repo.fullName}</b>
 						<span className="text-ink-3">on {repo.defaultBranch}</span>
 					</p>
 				) : (
 					<RepoPicker repos={repos.data ?? []} onChange={setRepo} />
 				)}
-			</Panel>
+			</Section>
 			{repo && <Proposed key={`${repo.installationId}:${repo.repoId}`} repo={repo} prefer={server} />}
 		</Page>
 	)
@@ -126,12 +121,15 @@ export function AddAppPage({ server }: { server?: string }) {
 
 function Page({ children }: { children: React.ReactNode }) {
 	return (
-		<div className="mx-auto grid max-w-3xl gap-5">
-			<PageHeader
-				title="Add an app"
-				desc="Say where its code is. Stackstead reads it and fills in the rest; you change only what you want different."
-			/>
-			{children}
+		<div className="mx-auto max-w-200 py-3">
+			<header>
+				<h1 className="text-title font-semibold tracking-tight">Add an app</h1>
+				<p className="mt-1.5 text-ink-2">
+					Say where its code is. Stackstead reads it and fills in the rest; you change only what you want
+					different.
+				</p>
+			</header>
+			<div className="mt-8 grid grid-cols-1 gap-10">{children}</div>
 		</div>
 	)
 }
@@ -142,11 +140,9 @@ function Proposed({ repo, prefer }: { repo: Repository; prefer?: string }) {
 	const q = useQuery(proposalQuery(w.id, repo.installationId, repo.repoId))
 	if (q.isPending)
 		return (
-			<Panel>
-				<p className="flex items-center gap-2 text-ink-2">
-					<Spinner /> Reading {repo.fullName}…
-				</p>
-			</Panel>
+			<p className="flex items-center gap-2 text-ink-2">
+				<Spinner /> Reading {repo.fullName}…
+			</p>
 		)
 	if (q.isError) return <FormError>{(q.error as Error).message}</FormError>
 	return <Choose proposal={q.data.proposal} servers={q.data.servers} prefer={prefer} />
@@ -229,42 +225,38 @@ function Choose({
 	if (deploymentId) return <Deploying id={deploymentId} name={name} projectId={projectId} />
 	return (
 		<>
-			<Panel title="What Stackstead found">
-				<ul className="grid gap-1.5 text-[13.5px]">
+			<Section title="What Stackstead found">
+				<ul className="grid gap-1.5 text-ui">
 					{proposal.found.map((f) => (
 						<li key={f} className="flex items-start gap-2">
-							<Icon name="check" className="mt-0.5 size-4 shrink-0 text-ok" />
+							<CheckIcon className="mt-0.5 size-4 shrink-0 text-ok" aria-hidden="true" />
 							<span>{plain(f)}</span>
 						</li>
 					))}
 				</ul>
-			</Panel>
+			</Section>
 
-			<Panel
-				title="What it is"
-				note={`${parts.filter((p) => p.kind !== 'left-out').length} parts`}
-				pad={false}
-			>
-				<ul className="divide-y">
+			<Section title="What it is" count={parts.filter((p) => p.kind !== 'left-out').length}>
+				<ul className="divide-y divide-line">
 					{parts.map((p) => (
-						<li key={p.name} className={cn('grid gap-2 px-5 py-3.5', p.kind === 'left-out' && 'opacity-70')}>
+						<li key={p.name} className={cn('grid gap-2 py-3.5', p.kind === 'left-out' && 'opacity-70')}>
 							<div className="flex flex-wrap items-baseline gap-x-2.5">
 								<b className="font-semibold">{p.name}</b>
 								<Tag>{KIND[p.kind]}</Tag>
 								{p.public && <Tag>Has an address</Tag>}
-								<span className="ml-auto text-[12.5px] text-ink-3">
+								<span className="ml-auto text-note text-ink-3">
 									{p.kind !== 'left-out' && size(p.memoryMb)}
 								</span>
 							</div>
-							<p className="text-[13px] text-ink-2">{plain(p.what)}</p>
+							<p className="text-ui text-ink-2">{plain(p.what)}</p>
 							{p.did && p.did.length > 0 && (
-								<ul className="grid gap-0.5 text-[12.5px] text-ink-3" aria-label={`What ${p.name} did`}>
+								<ul className="grid gap-0.5 text-note text-ink-3" aria-label={`What ${p.name} did`}>
 									{p.did.map((d) => (
 										<li key={d}>{d}</li>
 									))}
 								</ul>
 							)}
-							<div className="flex flex-wrap items-center gap-4 text-[13px]">
+							<div className="flex flex-wrap items-center gap-4 text-ui">
 								{p.kind === 'build' && (
 									<label htmlFor={`port-${p.name}`} className="flex items-center gap-2">
 										Port
@@ -282,7 +274,7 @@ function Choose({
 									<label className="flex items-center gap-2">
 										Memory
 										<select
-											className="h-8 rounded-md border bg-surface px-2"
+											className="h-8 rounded-md border border-line bg-surface px-2"
 											value={p.memoryMb}
 											onChange={(e) => change(p.name, { memoryMb: Number(e.target.value) })}
 										>
@@ -332,24 +324,24 @@ function Choose({
 						</li>
 					))}
 				</ul>
-			</Panel>
+			</Section>
 
 			{proposal.todo && proposal.todo.length > 0 && (
-				<Panel
+				<Section
 					title="Its To do"
 					note="To run the Stackstead way"
 					hint={`Only ${name} can change these; Stackstead never changes its code. They are kept on ${name}'s page, to tick off as you reshape it.`}
 				>
-					<ul className="grid list-disc gap-1 pl-5 text-[13.5px]">
+					<ul className="grid list-disc gap-1 pl-5 text-ui">
 						{proposal.todo.map((t) => (
 							<li key={t}>{t}</li>
 						))}
 					</ul>
-				</Panel>
+				</Section>
 			)}
 
-			<Panel title="Where it runs" note={`It needs about ${size(need)}`} pad={false}>
-				<ul className="divide-y">
+			<Section title="Where it runs" note={`It needs about ${size(need)}`}>
+				<ul className="divide-y divide-line">
 					{fits.map((s) => (
 						<li key={s.id}>
 							<button
@@ -358,19 +350,19 @@ function Choose({
 								aria-pressed={server === s.id}
 								onClick={() => setServer(s.id)}
 								className={cn(
-									'flex w-full items-center gap-3 px-5 py-3 text-left disabled:cursor-not-allowed',
+									'flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left hover:bg-sunken/60 disabled:cursor-not-allowed disabled:hover:bg-transparent',
 									server === s.id && 'bg-sunken',
 								)}
 							>
-								<Icon name="server" className="size-4 text-ink-3" />
+								<ServerIcon className="size-4 text-ink-3" aria-hidden="true" />
 								<span className="min-w-0 flex-1">
 									<b className="font-medium">{s.name}</b>
-									<span className="text-[13px] text-ink-3">
+									<span className="text-ui text-ink-3">
 										{' '}
 										· {s.spec}, {size(s.freeMb)} free
 									</span>
 								</span>
-								<span className={cn('text-[12.5px]', s.fits ? 'text-ok-ink' : 'text-ink-3')}>
+								<span className={cn('text-note', s.fits ? 'text-ok-ink' : 'text-ink-3')}>
 									{s.fits ? 'Fits.' : `Does not fit: ${proposal.name} needs about ${size(need)}.`}
 								</span>
 							</button>
@@ -378,16 +370,16 @@ function Choose({
 					))}
 				</ul>
 				{!firstFit && (
-					<p className="border-t px-5 py-3 text-[13px] text-err-ink">
+					<p className="mt-2 text-ui text-err-ink">
 						{proposal.name} needs about {size(need)}. No server has that much free. Make parts smaller above,
 						or add a bigger server.
 					</p>
 				)}
-			</Panel>
+			</Section>
 
 			{web && (
-				<Panel title="Its address">
-					<div className="grid gap-2 text-[13.5px]">
+				<Section title="Its address">
+					<div className="grid gap-2 text-ui">
 						<label className="flex items-center gap-2">
 							<input type="radio" checked={!ownDomain} onChange={() => setOwnDomain(false)} />
 							Its Stackstead address, with HTTPS, as soon as it runs
@@ -403,19 +395,19 @@ function Choose({
 									onChange={(e) => setDomain(e.target.value)}
 									placeholder={`${proposal.name.toLowerCase()}.example.com`}
 								/>
-								<p className="text-[12.5px] text-ink-3">
+								<p className="text-note text-ink-3">
 									Point an A record for it at the server's address where the domain is managed. HTTPS is
 									issued once it points here; until then {proposal.name} answers on its Stackstead address.
 								</p>
 							</div>
 						)}
 					</div>
-				</Panel>
+				</Section>
 			)}
 
 			{hasData && (
-				<Panel title="Its data">
-					<div className="grid gap-2 text-[13.5px]">
+				<Section title="Its data">
+					<div className="grid gap-2 text-ui">
 						<label className="flex items-center gap-2">
 							<input type="radio" checked={!fromDokploy} onChange={() => setFromDokploy(false)} />
 							Start empty
@@ -425,20 +417,20 @@ function Choose({
 							Bring it from Dokploy
 						</label>
 						{fromDokploy && (
-							<p className="pl-6 text-[12.5px] text-ink-3">
+							<p className="pl-6 text-note text-ink-3">
 								Nothing starts yet. Next, you connect Dokploy and pair its databases with these parts; the
 								data is copied while the app keeps running on Dokploy, checked, and the app starts here at the
 								switch.
 							</p>
 						)}
 					</div>
-				</Panel>
+				</Section>
 			)}
 
-			<Panel title="What it needs" note={tally(proposal)}>
+			<Section title="What it needs" note={tally(proposal)}>
 				<div className="grid gap-3">
 					{needs.map((v) => (
-						<label key={v.name} htmlFor={`var-${v.name}`} className="grid gap-1 text-[13px]">
+						<label key={v.name} htmlFor={`var-${v.name}`} className="grid gap-1 text-ui">
 							<span className="font-mono font-medium">{v.name}</span>
 							{v.note && <span className="text-ink-3">{v.note}</span>}
 							<Input
@@ -452,9 +444,9 @@ function Choose({
 						</label>
 					))}
 					{needs.length === 0 && (
-						<p className="text-[13px] text-ink-2">Nothing: Stackstead fills in everything.</p>
+						<p className="text-ui text-ink-2">Nothing: Stackstead fills in everything.</p>
 					)}
-					<details className="text-[13px]">
+					<details className="text-ui">
 						<summary className="cursor-pointer text-ink-2">The rest, and who fills them</summary>
 						<ul className="mt-2 grid gap-1">
 							{proposal.variables
@@ -468,11 +460,11 @@ function Choose({
 						</ul>
 					</details>
 				</div>
-			</Panel>
+			</Section>
 
-			<Panel>
+			<div className="grid gap-3 border-t border-line pt-6">
 				<div className="flex flex-wrap items-center gap-3">
-					<label htmlFor="app-name" className="flex items-center gap-2 text-[13px]">
+					<label htmlFor="app-name" className="flex items-center gap-2 text-ui">
 						Its name
 						<Input
 							id="app-name"
@@ -494,7 +486,7 @@ function Choose({
 							`${missing.name} still needs a value`
 						) : (
 							<>
-								<Icon name="rocket" className="size-4" />
+								<RocketIcon className="size-4" aria-hidden="true" />
 								Deploy {name}
 							</>
 						)}
@@ -506,7 +498,7 @@ function Choose({
 						{made && ` ${name} is made; choose Deploy again to carry on, or change the domain first.`}
 					</FormError>
 				)}
-			</Panel>
+			</div>
 		</>
 	)
 }
@@ -515,7 +507,7 @@ function Choose({
 function plain(s: string) {
 	return s.split('`').map((x, i) =>
 		i % 2 ? (
-			<code key={x} className="rounded bg-sunken px-1 text-[12.5px]">
+			<code key={x} className="rounded-sm bg-sunken px-1 text-note">
 				{x}
 			</code>
 		) : (
@@ -555,7 +547,7 @@ function Deploying({ id, name, projectId }: { id: string; name: string; projectI
 		window.scrollTo({ top: 0, behavior: 'smooth' })
 	}, [])
 	return (
-		<Panel title={done ? `${name} is running` : failed ? `${name} did not deploy` : `Deploying ${name}`}>
+		<Section title={done ? `${name} is running` : failed ? `${name} did not deploy` : `Deploying ${name}`}>
 			<div className="grid gap-3">
 				{!done && !failed && (
 					<p className="flex items-center gap-2 text-ink-2">
@@ -563,26 +555,20 @@ function Deploying({ id, name, projectId }: { id: string; name: string; projectI
 					</p>
 				)}
 				{failed && <p className="text-err-ink">{d?.reason}</p>}
-				<pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-sunken p-3 text-[12px] leading-5">
+				<pre className="max-h-64 overflow-auto rounded-lg bg-term p-3 font-mono text-note leading-5 break-words whitespace-pre-wrap text-term-ink">
 					{lines.join('\n')}
 				</pre>
 				<div className="flex flex-wrap gap-2">
 					{projectId && (
-						<HrefLink
-							href={`/w/${w.id}/projects/${projectId}`}
-							className="rounded-lg border bg-surface px-3 py-1.5 text-[13px] font-medium"
-						>
+						<Go href={`/w/${w.id}/projects/${projectId}`} className={LINK_BUTTON}>
 							Open {name}
-						</HrefLink>
+						</Go>
 					)}
-					<HrefLink
-						href={`/w/${w.id}/deployments/${id}`}
-						className="rounded-lg px-3 py-1.5 text-[13px] text-ink-2 underline"
-					>
+					<Go href={`/w/${w.id}/deployments/${id}`} className="px-3 py-1.5 text-ui text-ink-2 underline">
 						The whole deploy, step by step
-					</HrefLink>
+					</Go>
 				</div>
 			</div>
-		</Panel>
+		</Section>
 	)
 }

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { Repository } from '@/api/apps'
 import { matchRepos } from '@/components/RepoPicker'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
-import type { Proposal, ServerFit } from './queries'
+import type { Proposal, ServerFit } from './add-app-queries'
 
 afterEach(() => localStorage.clear())
 
@@ -307,6 +307,8 @@ describe('Add an app', () => {
 		renderAt('/w/w1/new/app')
 		const link = await screen.findByRole('link', { name: 'Connect GitHub' })
 		expect(link).toHaveAttribute('target', '_blank')
+		// Settings' Git section; /settings/github is not a page.
+		expect(link).toHaveAttribute('href', '/w/w1/settings/git')
 	})
 
 	it('the New menu leads here', async () => {

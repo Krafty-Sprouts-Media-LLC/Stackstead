@@ -33,7 +33,7 @@ export function RepoPicker({
 	const shown = useMemo(() => matchRepos(repos, q).slice(0, 50), [repos, q])
 	return (
 		<div className="grid gap-2">
-			<label htmlFor="repo-search" className="grid gap-1.5 text-[13px] font-medium">
+			<label htmlFor="repo-search" className="grid gap-1.5 text-ui font-medium">
 				{label}
 				<Input
 					id="repo-search"
@@ -43,7 +43,10 @@ export function RepoPicker({
 					autoComplete="off"
 				/>
 			</label>
-			<ul className="max-h-72 divide-y overflow-auto rounded-lg border" aria-label="Repositories">
+			<ul
+				className="max-h-72 divide-y divide-line overflow-auto rounded-lg ring-1 ring-line"
+				aria-label="Repositories"
+			>
 				{shown.map((r) => {
 					const id = `${r.installationId}:${r.repoId}`
 					const [owner, name] = r.fullName.split('/')
@@ -54,7 +57,7 @@ export function RepoPicker({
 								aria-pressed={value === id}
 								onClick={() => onChange(r)}
 								className={cn(
-									'flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13.5px] hover:bg-sunken/60',
+									'flex w-full items-center gap-2.5 px-3 py-2 text-left text-ui hover:bg-sunken/60',
 									value === id && 'bg-sunken',
 								)}
 							>
@@ -63,14 +66,12 @@ export function RepoPicker({
 									<b className="font-medium">{name}</b>
 									<span className="text-ink-3"> · {owner}</span>
 								</span>
-								<span className="text-[12px] text-ink-3">{r.defaultBranch}</span>
+								<span className="text-note text-ink-3">{r.defaultBranch}</span>
 							</button>
 						</li>
 					)
 				})}
-				{shown.length === 0 && (
-					<li className="px-3 py-3 text-[13px] text-ink-3">No repository matches “{q}”.</li>
-				)}
+				{shown.length === 0 && <li className="px-3 py-3 text-ui text-ink-3">No repository matches “{q}”.</li>}
 			</ul>
 		</div>
 	)

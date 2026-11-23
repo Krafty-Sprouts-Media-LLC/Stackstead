@@ -24,7 +24,7 @@ export const PARITY: Screen[] = [
 		state: 'v6',
 		files: ['v6/home/HomePage.tsx', 'v6/home/FirstRun.tsx', 'v6/home/attention.ts'],
 	},
-	old('/w/$ws/new/app', 'Add an app'),
+	{ path: '/w/$ws/new/app', name: 'Add an app', state: 'v6', files: ['v6/apps/AddAppPage.tsx'] },
 	{ path: '/w/$ws/projects', name: 'Apps', state: 'v6', files: ['v6/apps/AppsPage.tsx'] },
 	{
 		path: '/w/$ws/projects/$id',
