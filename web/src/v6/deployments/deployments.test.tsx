@@ -5,6 +5,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
+import { when } from '@/lib/format'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 afterEach(() => localStorage.clear())
@@ -85,7 +86,9 @@ describe('Deployments', () => {
 		const all = screen.getByRole('region', { name: 'Every deployment' })
 		expect(within(all).getByText('Newest finished')).toBeInTheDocument()
 		expect(within(all).getAllByText(/Customer Portal · production/).length).toBeGreaterThan(0)
-		expect(within(all).getAllByText('Failed').length).toBeGreaterThan(0)
+		const row = await within(all).findByRole('button', { name: /Newest finished/ })
+		expect(within(row).getByText('Failed')).toBeInTheDocument()
+		expect(within(row).getByText(when(at(9)))).toBeInTheDocument()
 	})
 
 	it('a deployment opens in place with its steps and the end of the failed step’s log', async () => {
@@ -125,5 +128,49 @@ describe('Deployments', () => {
 		})
 		renderAt('/w/w1/deployments')
 		expect(await screen.findByText(/Nothing has been deployed yet/)).toBeInTheDocument()
+	})
+
+	it('shows the failed child step’s log, not its parent’s, with each part named', async () => {
+		api({
+			[`GET ${W}/deployments/d8/steps`]: {
+				body: {
+					steps: [
+						{
+							key: 'build:s1',
+							state: 'succeeded',
+							startedAt: at(1),
+							runAt: at(1),
+							finishedAt: at(40),
+							message: '',
+						},
+						{
+							key: 'start',
+							state: 'failed',
+							startedAt: at(41),
+							runAt: at(41),
+							finishedAt: at(60),
+							message: '',
+						},
+						{
+							key: 'start:s1',
+							state: 'failed',
+							startedAt: at(42),
+							runAt: at(42),
+							finishedAt: at(60),
+							message: 'the health check never passed',
+						},
+					],
+				},
+			},
+			[`GET ${W}/deployments/d8/steps/start/log`]: { text: 'Starting the new version' },
+			[`GET ${W}/deployments/d8/steps/start:s1/log`]: { text: 'Error: listen EADDRINUSE :3000' },
+		})
+		renderAt('/w/w1/deployments')
+		const all = await screen.findByRole('region', { name: 'Every deployment' })
+		await userEvent.click(await within(all).findByRole('button', { name: /Newest finished/ }))
+		const open = await screen.findByRole('region', { name: 'Newest finished' })
+		expect(await within(open).findByText(/EADDRINUSE/)).toBeInTheDocument()
+		expect(within(open).getByText('Build · booking-api')).toBeInTheDocument()
+		expect(within(open).getByText('Start and check · booking-api')).toBeInTheDocument()
 	})
 })

@@ -17,7 +17,7 @@ import {
 import { useState } from 'react'
 import { type WorkspaceDeployment, workspaceDeploymentsQuery } from '@/api/apps'
 import { buttonVariants } from '@/components/ui/button'
-import { ago } from '@/lib/format'
+import { ago, when } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { STEP_LABEL, stepLog, stepsQuery } from '@/routes/deployments/model'
 import { useCurrentWorkspace } from '@/workspace'
@@ -59,7 +59,14 @@ function Icon({ status }: { status: string }) {
 	return <CircleDashedIcon className="size-4.5 shrink-0 text-ink-3" aria-hidden="true" />
 }
 
-const stepName = (key: string) => STEP_LABEL[key.split(':')[0]] ?? key
+/** A step's name; a step of one part names the part ("Build · booking-api"). */
+const stepName = (key: string, d: WorkspaceDeployment) => {
+	const [stage, part] = key.split(':')
+	const name = STEP_LABEL[stage] ?? stage
+	if (!part) return name
+	const i = d.serviceIds.indexOf(part)
+	return `${name} · ${i >= 0 ? d.serviceNames[i] : part}`
+}
 const took = (a: string | null, b: string | null) => {
 	if (!a || !b) return ''
 	const s = Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 1000))
@@ -70,10 +77,10 @@ const took = (a: string | null, b: string | null) => {
 function Opened({ ws, d, title }: { ws: string; d: WorkspaceDeployment; title: string }) {
 	const live = d.status === 'running' || d.status === 'queued'
 	const steps = useQuery(stepsQuery(ws, d.id, live)).data ?? []
-	const focus =
-		steps.find((s) => s.state === 'failed') ??
-		steps.find((s) => s.state === 'running') ??
-		steps[steps.length - 1]
+	// The step whose log matters: the last one that failed (a part's own step, after its
+	// stage's), else the last running or waiting one, else the last; as the deployment page picks.
+	const last = (st: string) => steps.filter((s) => s.state === st).at(-1)
+	const focus = last('failed') ?? last('running') ?? last('waiting') ?? steps.at(-1)
 	const log = useQuery({
 		queryKey: ['deployments', ws, d.id, 'log', focus?.key ?? ''],
 		queryFn: () => stepLog(ws, d.id, focus?.key ?? ''),
@@ -98,7 +105,7 @@ function Opened({ ws, d, title }: { ws: string; d: WorkspaceDeployment; title: s
 					>
 						<Icon status={s.state} />
 						<span className="flex-1">
-							{stepName(s.key)}
+							{stepName(s.key, d)}
 							{s.message && <span className="block text-note font-normal text-ink-3">{s.message}</span>}
 						</span>
 						<span className="font-mono text-note text-ink-3">
@@ -154,6 +161,9 @@ function Line({
 						</span>
 						<span>{d.serviceNames.join(', ')}</span>
 						{d.commit && <span className="font-mono">{d.commit.slice(0, 7)}</span>}
+						<time dateTime={d.createdAt} title={ago(d.createdAt)}>
+							{when(d.createdAt)}
+						</time>
 						<span>
 							by {HOW[d.trigger] ?? d.trigger}
 							{d.startedBy ? `, ${d.startedBy}` : ''}
@@ -195,7 +205,8 @@ export function DeploymentsPage() {
 			<header>
 				<h1 className="text-title font-semibold tracking-tight">Deployments</h1>
 				<p className="mt-1.5 text-ink-2">
-					Every app, newest first. Open one to see its steps and the end of its log. Times in your time zone.
+					Every deployment, newest first. Open one to see its steps and the end of its log. Times in your time
+					zone, {Intl.DateTimeFormat().resolvedOptions().timeZone}.
 				</p>
 			</header>
 
