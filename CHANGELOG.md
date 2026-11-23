@@ -7,6 +7,14 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [0.7.0-rc.1] - 2026-11-23
+
+The start of 0.7.0: the Stackstead app standard, and bringing an app's data from Dokploy into an app made from its repository. Update with the **Update** button; helpers update by themselves. Try it on a test server before production.
+
+### Known issues
+- Not yet tried by the owner on a real server: Add an app ([#435](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/435)) and bringing data from Dokploy.
+- Dokploy's variables and schedules the app lacks are not named yet ([#440](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/440)); values marked "needs you" must be filled before Deploy ([#437](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/437)); deploy log times are UTC ([#438](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/438)).
+
 ### Added
 - **Bring an app's data from Dokploy:** Add an app offers **Its data: start empty / bring it from Dokploy**. With Dokploy, the app is made from its repository, only its databases start, and the move from Dokploy pairs Dokploy's databases and apps with the app's parts; the copy, the check and the switch are the importer's. Any ready-made part (MinIO used only in development, say) can now be left out too. Guide: [Add an app, Its data from Dokploy](docs/site/src/content/docs/add-an-app.md#its-data-from-dokploy).
 - **Add an app applies the app standard:** a proxy in front of the app is left out even when it is built from the repository (`FROM nginx`, as Happy's is). Stackstead reads its configuration and says what it did; what only the app can do instead goes on the app's **To do**, shown under **The Stackstead way** on its page and ticked off as the app is reshaped. Keeping the proxy anyway shows there as an exception.
