@@ -18,7 +18,12 @@ export const PARITY: Screen[] = [
 	old('/invite/$token', 'Invitation'),
 	old('/reset/$token', 'Password reset'),
 	old('/github', 'GitHub connected'),
-	old('/w/$ws', 'Home'),
+	{
+		path: '/w/$ws',
+		name: 'Home',
+		state: 'v6',
+		files: ['v6/home/HomePage.tsx', 'v6/home/FirstRun.tsx', 'v6/home/attention.ts'],
+	},
 	old('/w/$ws/new/app', 'Add an app'),
 	old('/w/$ws/projects', 'Apps'),
 	old('/w/$ws/projects/$id', 'One app'),

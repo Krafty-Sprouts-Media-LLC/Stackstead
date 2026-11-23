@@ -1,4 +1,4 @@
-// What Home's "Needs attention" lists: open alerts first (Phase 5), then
+// What Home's "For you" lists: open alerts first (Phase 5), then
 // what Phases 1 to 4 work out from their data that no alert covers yet: a
 // server that is not reporting or nearly full, a service whose latest
 // deployment failed, changes waiting to deploy, and backups in one place
@@ -7,7 +7,8 @@ import { type Alert, type AlertCount, pausedSentence, SEVERITY } from '@/api/ale
 import type { WorkspaceDeployment } from '@/api/apps'
 import type { ServiceCoverage } from '@/api/backups'
 import type { Server } from '@/api/types'
-import type { Tone } from '@/components/kit'
+/** A state's tone (the same five the dashboard uses everywhere). */
+export type Tone = 'ok' | 'warn' | 'err' | 'idle' | 'run'
 
 /** One thing that needs attention, with where to go about it (a path inside the workspace). */
 export interface AttentionItem {

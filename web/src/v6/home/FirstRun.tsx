@@ -1,13 +1,13 @@
-// The first-run guide on Home (redesign/v3/home-first.html): three steps that
-// tick themselves from real data, in place of everything after the numbers
-// while the workspace has no server and no project.
-
+// The first-run guide on Home (first drawn in redesign/v3/home-first.html, now in
+// v6's look): the steps that tick themselves from real data, shown while the
+// workspace has no app yet.
+import { CheckIcon } from 'lucide-react'
 import type { Role } from '@/api/types'
-import { Panel } from '@/components/kit'
-import { Icon } from '@/lib/icons'
+import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { HrefLink } from '@/shell/thing-nav'
 import { atLeast } from '@/workspace'
+import { Go } from '../link'
+import { Section } from '../section'
 
 /** The guide, for workspace ws. */
 export function FirstRun({
@@ -45,36 +45,34 @@ export function FirstRun({
 		},
 	]
 	return (
-		<Panel title="Getting started" note="Each step ticks itself when it is done" pad={false}>
-			<ol className="divide-y">
+		<Section title="Getting started" hint="Each step ticks itself when it is done.">
+			<ol>
 				{steps.map((s, i) => (
-					<li key={s.title} className="flex items-start gap-4 px-5 py-4">
+					<li key={s.title} className="flex items-start gap-4 border-line py-4 not-first:border-t">
 						<span
 							className={cn(
-								'grid size-7 shrink-0 place-items-center rounded-full border text-[12px] font-semibold',
-								s.done ? 'border-ok bg-ok-soft text-ok-ink' : 'text-ink-3',
+								'grid size-7 shrink-0 place-items-center rounded-full text-xs font-semibold ring-1 ring-inset',
+								s.done ? 'bg-ok-soft text-ok-ink ring-ok' : 'text-ink-3 ring-line-strong',
 							)}
 						>
-							{s.done ? <Icon name="check" className="size-4" /> : i + 1}
+							{s.done ? <CheckIcon className="size-4" aria-hidden="true" /> : i + 1}
 						</span>
 						<div className="min-w-0 flex-1">
 							<h3 className={cn('font-semibold', s.done && 'text-ink-3 line-through')}>{s.title}</h3>
 							<p className="text-ink-2">{s.text}</p>
 						</div>
-						{!s.done && !s.may && (
-							<span className="max-w-[16rem] text-right text-[12.5px] text-ink-3">{s.who}</span>
-						)}
+						{!s.done && !s.may && <span className="max-w-64 text-right text-note text-ink-3">{s.who}</span>}
 						{!s.done && s.may && (
-							<HrefLink
+							<Go
 								href={s.href}
-								className="rounded-lg border bg-surface px-3 py-1.5 text-[13px] font-medium"
+								className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'border-line-strong')}
 							>
 								{s.action}
-							</HrefLink>
+							</Go>
 						)}
 					</li>
 				))}
 			</ol>
-		</Panel>
+		</Section>
 	)
 }

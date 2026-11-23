@@ -222,7 +222,6 @@ describe('Home', () => {
 	it('home counts a failing backup as needing attention', async () => {
 		api('owner')
 		renderAt('/w/w1')
-		expect(await screen.findByText(/shop-web's backups: failing/)).toBeInTheDocument()
-		expect(screen.getByText('0 of 1 covered')).toBeInTheDocument()
+		expect(await screen.findByRole('article', { name: /shop-web's backups: failing/ })).toBeInTheDocument()
 	})
 })

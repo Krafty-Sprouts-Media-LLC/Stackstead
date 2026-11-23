@@ -12,6 +12,7 @@ The start of 0.8.0: the dashboard begins its move to the chosen design (v6). It 
 ### Changed
 - **The dashboard's look is v6's:** new colours in light and dark, type sizes and corners, on every screen.
 - **The frame is v6's:** the sidebar groups Home, Apps and Deployments; Infrastructure (Servers, Backups); Watching (Alerts, Uptime, Activity); and Help (the assistant), with counts beside them. At its foot: the control server's state (healthy, or an update ready), Settings, and you. The top bar has what is deploying, the bell, a light or dark button and the assistant. On a phone the menu button slides the sidebar in. "Projects" is now called **Apps** in the menu.
+- **Home is v6's:** the state in a sentence; live figures (requests in the last minute, the share that failed, the typical answer time, uptime over 30 days) and the traffic line, Live, 24 hours or 7 days; what needs you beside what is happening now; where everything runs, each server drawn as a bar of its apps sized by their memory; the Stackstead way, the last 14 nights of backups, and Stackstead's version. With no traffic yet it says so instead of showing numbers.
 
 ## [0.7.0-rc.1] - 2026-11-23
 

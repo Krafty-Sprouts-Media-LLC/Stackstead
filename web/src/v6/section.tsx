@@ -30,7 +30,7 @@ export function Section({
 				</h2>
 				{action}
 			</div>
-			{children}
+			<div>{children}</div>
 		</section>
 	)
 }

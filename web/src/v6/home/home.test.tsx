@@ -1,13 +1,13 @@
-// Tests for Home in the redesign's order: what needs attention is worked out
-// from real data, the blocks come in the agreed order with nothing a later
-// phase brings, an empty workspace gets the first-run guide, and a block that
-// cannot be read says so while the rest still shows.
-import { screen } from '@testing-library/react'
+// Tests for Home, v6 (redesign/v6/views/home.js): what needs you is worked out
+// from real data; the headline, the figures from the overview, the servers as
+// lanes of app blocks, the Stackstead way; an empty workspace gets the guide;
+// a source that cannot be read says so, and no traffic is never a made-up number.
+import { screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { WorkspaceDeployment } from '@/api/apps'
 import type { Server } from '@/api/types'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
-import { attention } from './home/attention'
+import { attention } from './attention'
 
 afterEach(() => localStorage.clear())
 
@@ -126,6 +126,16 @@ const projects = [
 	},
 ]
 
+const overview = (over: Record<string, unknown> = {}) => ({
+	range: '1h',
+	stepSeconds: 60,
+	times: Array.from({ length: 60 }, (_, i) => new Date(Date.now() - (59 - i) * 60_000).toISOString()),
+	traffic: { requests: Array(60).fill(null), r5xx: Array(60).fill(null), p50Ms: Array(60).fill(null) },
+	lastMinute: { requests: 0, failedPct: 0, p50Ms: null },
+	servers: [],
+	...over,
+})
+
 function api(extra: Record<string, Reply> = {}) {
 	return mockApi({
 		'GET /api/v1/setup/status': { body: { needed: false } },
@@ -135,25 +145,110 @@ function api(extra: Record<string, Reply> = {}) {
 		[`GET ${W}/deployments?status=running`]: { body: { deployments: [] } },
 		[`GET ${W}/deployments?limit=50`]: { body: { deployments: [dep({})] } },
 		[`GET ${W}/environments/e1/staged`]: { body: { changes: [] } },
+		[`GET ${W}/overview?range=1h`]: { body: overview() },
+		[`GET ${W}/alerts?state=open`]: { body: { alerts: [] } },
+		[`GET ${W}/alerts/count`]: { body: { open: 0, outage: 0 } },
+		[`GET ${W}/activity?limit=6`]: { body: { items: [] } },
+		[`GET ${W}/uptime`]: { body: { checks: [] } },
+		[`GET ${W}/backups/runs?limit=300`]: { body: { runs: [] } },
+		[`GET ${W}/backups/coverage`]: { body: { services: [] } },
+		[`GET ${W}/projects/p1/notes`]: { body: { notes: [] } },
 		...extra,
 	})
 }
 
 describe('Home', () => {
-	it('shows the agreed blocks in order, and nothing a later phase brings', async () => {
-		api()
+	it('the headline says what needs you', async () => {
+		api({ [`GET ${W}/deployments?limit=50`]: { body: { deployments: [dep({ status: 'failed' })] } } })
 		renderAt('/w/w1')
-		await screen.findByRole('heading', { name: 'Your projects' })
-		const heads = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
-		const want = ['Needs attention', 'Your projects', 'Servers', 'Recent deployments']
-		expect(heads.filter((h) => want.includes(h ?? ''))).toEqual(want)
-		for (const later of ['Traffic', 'Backups', 'Waiting for your approval']) {
-			expect(screen.queryByRole('heading', { name: later })).not.toBeInTheDocument()
-		}
-		expect(screen.getByRole('region', { name: 'Key numbers' })).toBeInTheDocument()
+		expect(
+			await screen.findByRole('heading', { level: 1, name: 'Running. One thing needs you.' }),
+		).toBeInTheDocument()
 	})
 
-	it('an empty workspace shows the first-run guide', async () => {
+	it('says everything is running when nothing needs you', async () => {
+		api()
+		renderAt('/w/w1')
+		expect(
+			await screen.findByRole('heading', { level: 1, name: 'Everything is running.' }),
+		).toBeInTheDocument()
+	})
+
+	it('the figures come from the overview', async () => {
+		const requests = Array(60).fill(10)
+		api({
+			[`GET ${W}/overview?range=1h`]: {
+				body: overview({
+					traffic: { requests, r5xx: Array(60).fill(0), p50Ms: Array(60).fill(84) },
+					lastMinute: { requests: 120, failedPct: 0.5, p50Ms: 84 },
+				}),
+			},
+		})
+		renderAt('/w/w1')
+		const figs = await screen.findByRole('region', { name: 'Figures' })
+		expect(await within(figs).findByText('120')).toBeInTheDocument()
+		expect(within(figs).getByText('0.5')).toBeInTheDocument()
+		expect(within(figs).getByText('84')).toBeInTheDocument()
+		expect(screen.getByRole('img', { name: /Requests a minute/ })).toBeInTheDocument()
+	})
+
+	it('no traffic says so, and draws no chart', async () => {
+		api()
+		renderAt('/w/w1')
+		const figs = await screen.findByRole('region', { name: 'Figures' })
+		expect((await within(figs).findAllByText('No traffic yet')).length).toBeGreaterThan(0)
+		expect(screen.queryByRole('img', { name: /Requests a minute/ })).not.toBeInTheDocument()
+	})
+
+	it('a server shows its apps as blocks', async () => {
+		api({
+			[`GET ${W}/overview?range=1h`]: {
+				body: overview({
+					servers: [
+						{
+							id: 'sv1',
+							apps: [
+								{
+									projectId: 'p1',
+									name: 'Customer Portal',
+									parts: [
+										{
+											serviceId: 's1',
+											name: 'booking-api',
+											kind: 'app',
+											status: 'running',
+											memBytes: 300 * 1024 ** 2,
+											limitBytes: 512 * 1024 ** 2,
+										},
+									],
+								},
+							],
+						},
+					],
+				}),
+			},
+		})
+		renderAt('/w/w1')
+		const where = await screen.findByRole('region', { name: 'Where everything runs' })
+		expect(await within(where).findByRole('link', { name: 'Customer Portal' })).toHaveAttribute(
+			'href',
+			'/w/w1/projects/p1',
+		)
+		expect(within(where).getByText('edge-01')).toBeInTheDocument()
+	})
+
+	it('the Stackstead way counts apps that follow it', async () => {
+		api({
+			[`GET ${W}/projects/p1/notes`]: {
+				body: { notes: [{ id: 'n1', kind: 'todo', text: 'Stop cleanly on SIGTERM', doneAt: null }] },
+			},
+		})
+		renderAt('/w/w1')
+		expect(await screen.findByText('0 of 1')).toBeInTheDocument()
+		expect(screen.getByText(/1 To do left across apps/)).toBeInTheDocument()
+	})
+
+	it('a new workspace gets the guide, and no figures', async () => {
 		api({
 			[`GET ${W}/servers`]: { body: { servers: [] } },
 			[`GET ${W}/projects`]: { body: { projects: [] } },
@@ -161,7 +256,7 @@ describe('Home', () => {
 		})
 		renderAt('/w/w1')
 		expect(await screen.findByText('Join your first server')).toBeInTheDocument()
-		expect(screen.queryByRole('heading', { name: 'Your projects' })).not.toBeInTheDocument()
+		expect(screen.queryByRole('region', { name: 'Figures' })).not.toBeInTheDocument()
 	})
 
 	it('the guide stays after the server joins, until there is an app (#414)', async () => {
@@ -174,7 +269,7 @@ describe('Home', () => {
 		expect(add).toHaveAttribute('href', '/w/w1/new/app')
 	})
 
-	it('a block that cannot be read says so, and the rest still shows', async () => {
+	it('an unread source is named, and the rest still shows', async () => {
 		api({
 			[`GET ${W}/servers`]: {
 				status: 500,
@@ -182,12 +277,13 @@ describe('Home', () => {
 			},
 		})
 		renderAt('/w/w1')
-		expect(await screen.findByText(/The servers could not be read/)).toBeInTheDocument()
-		expect(await screen.findByRole('heading', { name: 'Your projects' })).toBeInTheDocument()
+		expect(await screen.findByText(/the servers did not answer/)).toBeInTheDocument()
+		expect(
+			screen.queryByRole('heading', { level: 1, name: 'Everything is running.' }),
+		).not.toBeInTheDocument()
+		expect(await screen.findByRole('region', { name: 'Figures' })).toBeInTheDocument()
 	})
-})
 
-describe('Home, final review', () => {
 	it('never says nothing needs you when the deployments could not be read', async () => {
 		api({
 			[`GET ${W}/deployments?limit=50`]: {
@@ -196,7 +292,7 @@ describe('Home, final review', () => {
 			},
 		})
 		renderAt('/w/w1')
-		expect(await screen.findByText(/What needs attention could not all be read/)).toBeInTheDocument()
+		expect(await screen.findByText(/the deployments did not answer/)).toBeInTheDocument()
 		expect(screen.queryByText(/Nothing needs you/)).not.toBeInTheDocument()
 	})
 
@@ -215,13 +311,5 @@ describe('Home, final review', () => {
 		expect(await screen.findByText('Join your first server')).toBeInTheDocument()
 		expect(screen.queryByRole('link', { name: 'Add a server' })).not.toBeInTheDocument()
 		expect(screen.getByText('An owner or admin of this workspace adds servers.')).toBeInTheDocument()
-	})
-})
-
-describe('Home, the browser walk', () => {
-	it('says there are no projects yet, instead of an empty panel', async () => {
-		api({ [`GET ${W}/projects`]: { body: { projects: [] } } })
-		renderAt('/w/w1')
-		expect(await screen.findByText(/No projects yet/)).toBeInTheDocument()
 	})
 })
