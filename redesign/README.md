@@ -2503,3 +2503,16 @@ Previews are drawn because the design has them; building them needs the control 
 - Previews: a fork's pull request waiting with Allow this once, Decline, See the changes; each preview as a line (asleep, 0 MB now, 640 MB awake); the rules as setting lines from the same settings data, so they also appear under Settings, Previews.
 
 Pictures: `shots/v6-env.png`, `v6-env-switch.png`, `v6-env-staging.png`, `v6-env-promote.png`, `v6-env-promote-ask.png`, `v6-env-promoting.png`, `v6-env-add.png`, `v6-env-made.png`, `v6-env-dark.png`, `v6-env-phone.png`, `v6-env-phone-promote.png`, `v6-env-one.png`. Verdict: waiting.
+
+### Gap 2: every address, its uptime, and jobs that check in
+
+**The comparisons** are "What the references do for domains and routing" and "What the references do for uptime checks, a status page, and what visitors see" above (every reference, 2026-11-10); the owner approved the uptime design with a status page, planned work and a lifeline (2026-11-10). Version 3 drew `domains.html` and seven uptime pages.
+
+**What the live dashboard has:** Uptime: every address checked every minute from the control server, its state, 90 daily bars (grey when not checked), the share up and the last answer; one check's page (what it asks: a path and a word; incidents; the last day); jobs that check in (every N minutes or at a time, with a grace, a URL to copy or renew). No page of every domain; domains live on each service. Not built: the status page, planned work, the lifeline.
+
+**The proposal for v6, one page in place of two:** an address is one thing, so its DNS, its certificate and its uptime sit on one line.
+- **Addresses** in the sidebar under Watching. One sentence on top ("14 addresses, all answering; checked every minute from control-01"), with where checks run from as a hint, said plainly: nothing outside checks yet.
+- **One line per address**, grouped by app: state (up, slow, down, not pointing here yet), 90 daily bars, the share up, the usual answer time, and the certificate's days left when under 30. Filters: All, Needs you.
+- **An address opens in place** (like a part on the app page): the last 24 hours of answer times with deploys marked, each time it was down with how long and what was happening, what the check asks as setting lines (path, a word on the page, slow after), "Check now", which alerts nobody, and its DNS record with the fix when it does not point here.
+- **Jobs that check in** below, one line each: on time, late, missed, failed; its schedule as a sentence; the last call; the URL to copy. "Add a check-in" opens in place.
+- **Left for a later gap:** the status page, planned work and the lifeline (approved, not built); they get their own drawing so this one stays light.
