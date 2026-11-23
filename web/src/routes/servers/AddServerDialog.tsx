@@ -120,7 +120,7 @@ function AddServer({ ws, initialName = '', close }: { ws: string; initialName?: 
 							<Status tone="ok">Connected. {name} called in.</Status>
 						) : (
 							<span className="flex items-center gap-2 text-muted-foreground">
-								<LoaderCircleIcon className="size-4 animate-spin text-cobalt-500" aria-hidden />
+								<LoaderCircleIcon className="size-4 animate-spin text-brand" aria-hidden />
 								Waiting for {name} to call in.
 							</span>
 						)}

@@ -275,7 +275,7 @@ function LiveDeployment({ d, onOpen }: { d: Deployment; onOpen: () => void }) {
 				</Button>
 			}
 		>
-			<div className="mb-3 h-1 overflow-hidden rounded bg-muted text-cobalt-500">
+			<div className="mb-3 h-1 overflow-hidden rounded bg-muted text-brand">
 				<div className="progress-indeterminate h-full rounded" />
 			</div>
 			<LogBox text={text} empty="Waiting for the first log lines..." />
@@ -359,7 +359,7 @@ function Detail({
 					})}
 				</ol>
 				{live && (
-					<div className="h-1 overflow-hidden rounded bg-muted text-cobalt-500">
+					<div className="h-1 overflow-hidden rounded bg-muted text-brand">
 						<div className="progress-indeterminate h-full rounded" />
 					</div>
 				)}

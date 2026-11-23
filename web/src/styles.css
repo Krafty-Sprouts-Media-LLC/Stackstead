@@ -1,8 +1,8 @@
-/* Dashboard theme: the redesign (redesign/v3/system.css) on shadcn/ui (base-nova),
-   decision 0007. Before the new frame (2026-11-16) it was demo v2's look.
+/* Dashboard theme: v6 (redesign/v6, chosen 2026-11-22) on shadcn/ui (base-nova),
+   decision 0007. Before it: the redesign's v3 system (2026-11-16), and demo v2.
    - neutrals, one accent (brand) and five state colours, light and dark;
    - shadcn's names (background, card, border, ...) mapped onto them;
-   - Geist and Geist Mono; 8 px corners.
+   - Geist and Geist Mono; 9 px corners.
    Colour only ever means state (ok, warn, err, idle, run). */
 @import "tailwindcss";
 @import "tw-animate-css";
@@ -12,35 +12,44 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* The redesign's tokens (redesign/v3/system.css), then shadcn's names mapped onto them. */
+/* v6's tokens (redesign/v6/app.css, chosen 2026-11-22), then shadcn's names mapped onto them.
+   The names stay the ones the screens already use, so every screen takes v6's colours. */
 :root {
-	--bg: oklch(0.971 0.004 262);
-	--surface: oklch(1 0 0);
-	--sunken: oklch(0.952 0.006 262);
-	--line: oklch(0.912 0.007 262);
-	--line-strong: oklch(0.855 0.01 262);
-	--ink: oklch(0.21 0.022 262);
-	--ink-2: oklch(0.4 0.02 262);
-	--ink-3: oklch(0.52 0.016 262);
-	--brand: oklch(0.5 0.2 262);
-	--brand-soft: oklch(0.955 0.025 262);
-	--data: oklch(0.56 0.17 262);
-	--ok: oklch(0.64 0.16 152);
-	--ok-ink: oklch(0.42 0.11 152);
-	--ok-soft: oklch(0.962 0.035 152);
-	--warn: oklch(0.77 0.155 70);
-	--warn-ink: oklch(0.46 0.105 60);
-	--warn-soft: oklch(0.965 0.04 82);
-	--err: oklch(0.61 0.21 25);
-	--err-ink: oklch(0.47 0.17 25);
-	--err-soft: oklch(0.962 0.025 25);
-	--run: oklch(0.58 0.19 262);
-	--run-ink: var(--brand);
-	--run-soft: var(--brand-soft);
-	--idle: oklch(0.72 0.012 262);
-	--idle-ink: var(--ink-2);
-	--idle-soft: var(--sunken);
-	--shadow-pop: 0 1px 2px oklch(0.2 0.02 262 / 0.06), 0 12px 32px -8px oklch(0.2 0.02 262 / 0.22);
+	--bg: #ffffff;
+	--surface: #ffffff;
+	--side: #f6f7f9;
+	--sunken: #f3f4f7;
+	--fill-2: #e9ebf0;
+	--line: #e7e9ee;
+	--line-strong: #d6d9e0;
+	--ink: #12151c;
+	--ink-2: #4a5160;
+	--ink-3: #6f7686;
+	--brand: #2b59e6;
+	--brand-2: #1d44c4;
+	--brand-ink: #ffffff;
+	--brand-soft: #edf1ff;
+	--data: #2b59e6;
+	--ok: #108a56;
+	--ok-ink: #108a56;
+	--ok-soft: #e4f5ec;
+	--warn: #ad5f00;
+	--warn-ink: #ad5f00;
+	--warn-soft: #fff3dc;
+	--err: #d03b3b;
+	--err-ink: #d03b3b;
+	--err-soft: #fdecec;
+	--run: #2b59e6;
+	--run-ink: #2b59e6;
+	--run-soft: #edf1ff;
+	--idle: #6f7686;
+	--idle-ink: #4a5160;
+	--idle-soft: #f3f4f7;
+	--part: #f8f9fb;
+	--term: #0f1218;
+	--term-ink: #d2d7e2;
+	--chart-4: #b4479a;
+	--shadow-pop: 0 1px 2px rgb(18 21 28 / 0.05), 0 10px 30px -8px rgb(18 21 28 / 0.18);
 
 	--background: var(--bg);
 	--foreground: var(--ink);
@@ -63,44 +72,54 @@
 	--chart-1: var(--data);
 	--chart-2: var(--ok);
 	--chart-3: var(--warn);
-	--chart-4: oklch(0.6 0.18 330);
 	--chart-5: var(--idle);
-	--radius: 0.5rem;
-	--sidebar: var(--surface);
+	--radius: 0.5625rem;
+	--sidebar: var(--side);
 	--sidebar-foreground: var(--ink-2);
 	--sidebar-primary: var(--brand);
-	--sidebar-primary-foreground: var(--surface);
-	--sidebar-accent: var(--brand-soft);
-	--sidebar-accent-foreground: var(--brand);
+	--sidebar-primary-foreground: var(--brand-ink);
+	--sidebar-accent: var(--bg);
+	--sidebar-accent-foreground: var(--ink);
 	--sidebar-border: var(--line);
 	--sidebar-ring: var(--brand);
 }
 
 .dark {
-	--bg: oklch(0.165 0.012 262);
-	--surface: oklch(0.205 0.014 262);
-	--sunken: oklch(0.245 0.016 262);
-	--line: oklch(0.275 0.016 262);
-	--line-strong: oklch(0.36 0.018 262);
-	--ink: oklch(0.955 0.005 262);
-	--ink-2: oklch(0.79 0.012 262);
-	--ink-3: oklch(0.66 0.014 262);
-	--brand: oklch(0.74 0.13 262);
-	--brand-soft: oklch(0.28 0.06 262);
-	--data: oklch(0.7 0.15 262);
-	--ok: oklch(0.72 0.17 152);
-	--ok-ink: oklch(0.82 0.14 152);
-	--ok-soft: oklch(0.27 0.05 152);
-	--warn: oklch(0.8 0.15 75);
-	--warn-ink: oklch(0.85 0.12 80);
-	--warn-soft: oklch(0.29 0.05 75);
-	--err: oklch(0.68 0.2 25);
-	--err-ink: oklch(0.8 0.13 25);
-	--err-soft: oklch(0.28 0.06 25);
-	--run: oklch(0.7 0.15 262);
-	--idle: oklch(0.55 0.012 262);
-	--shadow-pop: 0 1px 2px oklch(0 0 0 / 0.4), 0 12px 32px -8px oklch(0 0 0 / 0.6);
-	--chart-4: oklch(0.72 0.15 330);
+	--bg: #0d0f14;
+	--surface: #0d0f14;
+	--side: #0a0c10;
+	--sunken: #161922;
+	--fill-2: #1f2330;
+	--line: #222632;
+	--line-strong: #2e3342;
+	--ink: #eceef4;
+	--ink-2: #b3b9c7;
+	--ink-3: #8a91a3;
+	--brand: #7392ff;
+	--brand-2: #91a9ff;
+	--brand-ink: #0a0c10;
+	--brand-soft: #18203f;
+	--data: #7392ff;
+	--ok: #44cf8f;
+	--ok-ink: #44cf8f;
+	--ok-soft: #0f2a1f;
+	--warn: #f0b34a;
+	--warn-ink: #f0b34a;
+	--warn-soft: #2d2410;
+	--err: #ff7d7d;
+	--err-ink: #ff7d7d;
+	--err-soft: #351819;
+	--run: #7392ff;
+	--run-ink: #7392ff;
+	--run-soft: #18203f;
+	--idle: #8a91a3;
+	--idle-ink: #b3b9c7;
+	--idle-soft: #161922;
+	--part: #12151d;
+	--term: #07080c;
+	--term-ink: #c6cddb;
+	--chart-4: #e07bc8;
+	--shadow-pop: 0 1px 2px rgb(0 0 0 / 0.4), 0 14px 34px -8px rgb(0 0 0 / 0.65);
 }
 
 @theme inline {
@@ -146,6 +165,11 @@
 	/* The redesign's state and neutral colours, as Tailwind colours (bg-ok, text-ink-3, ...). */
 	--color-bg: var(--bg);
 	--color-surface: var(--surface);
+	--color-side: var(--side);
+	--color-fill-2: var(--fill-2);
+	--color-part: var(--part);
+	--color-term: var(--term);
+	--color-term-ink: var(--term-ink);
 	--color-sunken: var(--sunken);
 	--color-line: var(--line);
 	--color-line-strong: var(--line-strong);
@@ -154,6 +178,8 @@
 	--color-ink-3: var(--ink-3);
 	--color-brand: var(--brand);
 	--color-brand-soft: var(--brand-soft);
+	--color-brand-2: var(--brand-2);
+	--color-brand-ink: var(--brand-ink);
 	--color-ok: var(--ok);
 	--color-ok-ink: var(--ok-ink);
 	--color-ok-soft: var(--ok-soft);
@@ -170,17 +196,12 @@
 	--color-idle-ink: var(--idle-ink);
 	--color-idle-soft: var(--idle-soft);
 	--shadow-pop: var(--shadow-pop);
-	/* v2's cobalt accent, kept for screens not yet redrawn. */
-	--color-cobalt-50: #eef3ff;
-	--color-cobalt-100: #dbe5ff;
-	--color-cobalt-200: #bccdff;
-	--color-cobalt-300: #93aefc;
-	--color-cobalt-400: #6a8af5;
-	--color-cobalt-500: #4a6aeb;
-	--color-cobalt-600: #3753d4;
-	--color-cobalt-700: #2d43ab;
-	--color-cobalt-900: #1c2966;
-	--color-cobalt-950: #121a45;
+	/* v6's type sizes (redesign/v6/app.css): page titles, the UI's small text, notes, tags. */
+	--text-title: 27px;
+	--text-title--line-height: 1.15;
+	--text-ui: 13.5px;
+	--text-note: 12.5px;
+	--text-tag: 11.5px;
 }
 
 @layer base {
