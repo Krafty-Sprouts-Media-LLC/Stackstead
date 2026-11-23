@@ -236,15 +236,23 @@ v6 look as built; no conflict with the drawing.
 1. **Ruled 2026-11-23, yes: a part's page goes** (section 9): its tabs fold into the app's tabs and
    its settings into the app's Settings. Links to `/services/<id>` redirect to
    the app with the part open.
-2. **Where the live-only pieces go:** API tokens and AI clients (Your account?
-   an app's "Deploy from CI"?), All connections (General and Code & build?),
-   This installation (the control server's Settings?), Backups' runs,
-   policies, several storages and the recovery key, Alerts' snooze and mute,
-   Activity's filter.
-3. **New server work the drawing needs** (marked New above): schedule it,
-   or show those lines only once the server can do them. Nothing is drawn
-   that the server cannot do as a working control: a line that is New is left
-   out until it works, never shown as a dead control.
+2. **Ruled 2026-11-23, where the live-only pieces go:**
+   - Personal tokens and AI clients under **Your account**; each app's deploy
+     token in its Settings, **Code & build: Deploy from CI**, with the GitHub
+     Actions step to paste; Cloudflare under **General**, beside Address for new
+     apps; registry logins in an app's **Code & build**.
+   - The control server and This installation move to the **control server's
+     own Settings tab** (Updates, Address & signing in, What is kept, Its own
+     backup), with People and Workspaces there for instance admins.
+   - The Backups page is as drawn; **Settings, Backups** holds the schedule,
+     the storages and the recovery key; each app's line on Backups opens its
+     runs in place.
+   - My defaults (the owner may overrule): Alerts' snooze and mute become
+     buttons on each open problem; Activity drops its filter and keeps Show
+     older.
+3. **Ruled 2026-11-23: lines the server cannot do yet are shown, greyed and
+   marked "Coming soon"**, never as a control that seems to work. Each such
+   line names the work that will turn it on (the audit's New rows).
 
 ## Proposed order
 
