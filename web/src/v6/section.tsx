@@ -9,6 +9,7 @@ export function Section({
 	title,
 	count,
 	hint,
+	note,
 	action,
 	className,
 	children,
@@ -16,6 +17,8 @@ export function Section({
 	title: string
 	count?: number
 	hint?: string
+	/** Visible text under the heading, for what must not hide behind ⓘ: what is shown once or lost for good. */
+	note?: ReactNode
 	action?: ReactNode
 	className?: string
 	children: ReactNode
@@ -32,6 +35,7 @@ export function Section({
 				</div>
 				{action}
 			</div>
+			{note && <p className="-mt-1 mb-3 max-w-170 text-note text-ink-3">{note}</p>}
 			<div>{children}</div>
 		</section>
 	)

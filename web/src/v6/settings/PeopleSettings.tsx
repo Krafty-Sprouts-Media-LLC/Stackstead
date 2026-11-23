@@ -89,7 +89,7 @@ export function PeopleSettings() {
 		},
 		{
 			id: 'actions',
-			h: <span className="sr-only">Actions</span>,
+			h: <span className="sr-only">Change</span>,
 			className: 'w-10 text-right',
 			cell: (a) => (
 				<DropdownMenu>

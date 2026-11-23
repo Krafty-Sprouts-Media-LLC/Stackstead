@@ -419,7 +419,8 @@ function RegistriesPanel({ w, list }: { w: MyWorkspace; list: Integration[] }) {
 	return (
 		<Section
 			title="Registry logins"
-			hint="For private images. Each login is tested when you give a test image. Tokens are never shown again after saving."
+			hint="For private images. Each login is tested when you give a test image."
+			note="Tokens are never shown again after saving."
 			action={
 				<Button size="sm" variant="outline" onClick={() => setAdding(true)}>
 					<PlusIcon data-icon="inline-start" />

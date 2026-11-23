@@ -1,5 +1,6 @@
 // v6's pieces used by Home and the screens after it.
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { Figures } from './figures'
@@ -7,6 +8,7 @@ import { appHue, Lane } from './lane'
 import { Meter } from './meter'
 import { Problem } from './problem'
 import { Section } from './section'
+import { Seg } from './seg'
 
 const wrap = (ui: React.ReactNode) => render(<TooltipProvider>{ui}</TooltipProvider>)
 
@@ -110,5 +112,44 @@ describe('Meter and Section', () => {
 			</Section>,
 		)
 		expect(screen.getByRole('heading', { name: 'Your addresses' })).toBeInTheDocument()
+	})
+
+	it('a segmented switch is one tab stop, and the arrow keys move the choice', () => {
+		function Pick() {
+			const [v, setV] = useState<'a' | 'b' | 'c'>('a')
+			return (
+				<Seg
+					label="Size"
+					value={v}
+					onChange={setV}
+					options={[
+						['a', 'Small'],
+						['b', 'Medium'],
+						['c', 'Large'],
+					]}
+				/>
+			)
+		}
+		render(<Pick />)
+		const [a, b, c] = screen.getAllByRole('radio')
+		expect(a).toHaveAttribute('tabindex', '0')
+		expect(b).toHaveAttribute('tabindex', '-1')
+		fireEvent.keyDown(a, { key: 'ArrowRight' })
+		expect(b).toHaveAttribute('aria-checked', 'true')
+		expect(b).toHaveFocus()
+		fireEvent.keyDown(b, { key: 'ArrowLeft' })
+		expect(a).toHaveAttribute('aria-checked', 'true')
+		fireEvent.keyDown(a, { key: 'ArrowLeft' })
+		expect(c).toHaveAttribute('aria-checked', 'true')
+	})
+
+	it("a section's note stays on screen, apart from its heading", () => {
+		wrap(
+			<Section title="Tokens" note="Tokens are never shown again after saving.">
+				body
+			</Section>,
+		)
+		expect(screen.getByText('Tokens are never shown again after saving.')).toBeVisible()
+		expect(screen.getByRole('heading', { name: 'Tokens' })).toBeInTheDocument()
 	})
 })

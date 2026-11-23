@@ -161,7 +161,7 @@ function ManageMembers({ w }: { w: MyWorkspace }) {
 		},
 		{
 			id: 'actions',
-			h: <span className="sr-only">Actions</span>,
+			h: <span className="sr-only">Change</span>,
 			className: 'w-10 text-right',
 			cell: (m) =>
 				m.userId === myId || (m.role === 'owner' && !isOwner) ? null : (
@@ -201,7 +201,7 @@ function ManageMembers({ w }: { w: MyWorkspace }) {
 		},
 		{
 			id: 'revoke',
-			h: <span className="sr-only">Actions</span>,
+			h: <span className="sr-only">Change</span>,
 			className: 'text-right',
 			cell: (i) =>
 				i.role === 'owner' && !isOwner ? null : (
@@ -257,7 +257,7 @@ function ManageMembers({ w }: { w: MyWorkspace }) {
 			<Section
 				title="Pending invites"
 				count={invites.data?.length || undefined}
-				hint="Invite links are stored scrambled, so they cannot be shown again. If someone lost theirs, revoke it and invite them again."
+				note="Invite links are stored scrambled, so they cannot be shown again. If someone lost theirs, revoke it and invite them again."
 			>
 				<Loaded q={invites}>
 					{(list) => (

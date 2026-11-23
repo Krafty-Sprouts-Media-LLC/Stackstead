@@ -367,7 +367,9 @@ function MakeKey({ onMade }: { onMade: (k: NewMcpKey) => Promise<void> }) {
 					/>
 				</div>
 				<div className="grid gap-1.5">
-					<span className="font-medium">Sees</span>
+					<span aria-hidden="true" className="font-medium">
+						Sees
+					</span>
 					<div>
 						<Seg
 							label="Sees"

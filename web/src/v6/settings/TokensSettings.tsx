@@ -169,7 +169,7 @@ export function TokensSettings() {
 		},
 		{
 			id: 'actions',
-			h: <span className="sr-only">Actions</span>,
+			h: <span className="sr-only">Change</span>,
 			className: 'text-right',
 			cell: (t) => (
 				<span className="inline-flex gap-1.5">

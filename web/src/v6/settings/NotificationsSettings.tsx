@@ -224,7 +224,7 @@ export function Channels({ base, title, note }: { base: string; title: string; n
 			cell: (c) => (
 				<div className="min-w-0">
 					<div className="font-medium">{c.name}</div>
-					<div className="max-w-80 truncate text-note text-ink-3">
+					<div className="max-w-80 text-note break-all text-ink-3">
 						{c.kind === 'email' ? `Email to ${c.config.to}` : `Telegram chat ${c.config.chatId}`}
 					</div>
 				</div>
@@ -265,7 +265,7 @@ export function Channels({ base, title, note }: { base: string; title: string; n
 		<>
 			<Section
 				title={title}
-				hint={note}
+				note={note}
 				action={
 					<div className="flex flex-wrap gap-2">
 						<Button size="sm" variant="outline" onClick={() => setDialog({ kind: 'email', editing: null })}>

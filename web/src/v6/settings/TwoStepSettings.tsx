@@ -83,7 +83,8 @@ export function TwoStepSettings() {
 		<>
 			<Section
 				title="Two-step sign-in"
-				hint="After your password, you confirm it is you with a 6-digit code from an app on your phone. This is for your account, in every workspace."
+				hint="After your password, you confirm it is you with a 6-digit code from an app on your phone."
+				note="This is for your account, in every workspace."
 			>
 				<div className="grid gap-1.5 border-y border-line py-2.5 sm:flex sm:items-center sm:gap-4">
 					<span className="font-medium sm:w-50 sm:shrink-0">Authenticator app</span>
