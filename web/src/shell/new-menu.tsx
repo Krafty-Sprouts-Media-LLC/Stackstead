@@ -149,6 +149,8 @@ export function NewMenu({ folded }: { folded: boolean }) {
 		if ((kind === 'service' || kind === 'database') && !env) return navigate({ href: `/w/${id}/projects` })
 		setOpen(kind)
 	}
+	// A menu where nothing can be made (a viewer's) is not offered at all.
+	if (items.every((it) => it.disabled)) return null
 	return (
 		<>
 			<DropdownMenu>

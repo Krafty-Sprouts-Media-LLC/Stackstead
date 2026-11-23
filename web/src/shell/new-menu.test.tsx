@@ -41,11 +41,11 @@ describe('newItems', () => {
 
 const W = '/api/v1/workspaces/w1'
 
-function api(role: Role) {
+function api(role: Role, servers: unknown[] = []) {
 	return mockApi({
 		'GET /api/v1/setup/status': { body: { needed: false } },
 		'GET /api/v1/me': { body: { user: ME.user, workspaces: [{ id: 'w1', name: 'Harbour & Pine', role }] } },
-		[`GET ${W}/servers`]: { body: { servers: [] } },
+		[`GET ${W}/servers`]: { body: { servers } },
 		[`GET ${W}/projects`]: { body: { projects: [] } },
 		[`GET ${W}/deployments?status=running`]: { body: { deployments: [] } },
 		[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
@@ -64,7 +64,7 @@ describe('the New menu', () => {
 	})
 
 	it('a greyed item says who can', async () => {
-		api('viewer')
+		api('developer', [{ id: 'sv1', name: 'edge-01', status: 'online' }])
 		renderAt('/w/w1')
 		await userEvent.click(await screen.findByRole('button', { name: /^New/ }))
 		const menu = await screen.findByRole('menu', { name: 'New' })

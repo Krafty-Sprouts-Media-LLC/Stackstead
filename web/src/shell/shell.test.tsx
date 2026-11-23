@@ -148,6 +148,47 @@ describe('the platform menu', () => {
 		expect(dark()).toBe(!before)
 	})
 
+	it('a viewer, who can make nothing, sees no New button', async () => {
+		api('viewer')
+		renderAt('/w/w1')
+		await screen.findByRole('navigation', { name: 'Stackstead' })
+		expect(screen.queryByRole('button', { name: /^New/ })).not.toBeInTheDocument()
+	})
+
+	it('Escape closes the menu, and the button says whether it is open', async () => {
+		api('owner')
+		renderAt('/w/w1')
+		await screen.findByRole('navigation', { name: 'Stackstead' })
+		const side = screen.getByRole('complementary', { name: 'Sidebar' })
+		const button = screen.getByRole('button', { name: 'Open the menu' })
+		expect(button).toHaveAttribute('aria-expanded', 'false')
+		expect(side).toHaveClass('max-lg:invisible')
+		await userEvent.click(button)
+		expect(button).toHaveAttribute('aria-expanded', 'true')
+		await userEvent.keyboard('{Escape}')
+		expect(side).toHaveAttribute('data-open', 'false')
+	})
+
+	it('on a phone inside a thing, the open menu keeps the platform menu folded so both fit', async () => {
+		const mm = window.matchMedia
+		window.matchMedia = ((q: string) => ({
+			matches: false,
+			media: q,
+			addEventListener() {},
+			removeEventListener() {},
+		})) as unknown as typeof window.matchMedia
+		try {
+			api('owner')
+			renderAt('/w/w1/services/s1')
+			await screen.findByRole('navigation', { name: 'booking-api' })
+			await userEvent.click(screen.getByRole('button', { name: 'Open the menu' }))
+			const nav = screen.getByRole('navigation', { name: 'Stackstead' })
+			expect(within(nav).getByText('Home')).toHaveClass('sr-only')
+		} finally {
+			window.matchMedia = mm
+		}
+	})
+
 	it('the signed-in person is at the foot of the sidebar', async () => {
 		api('owner')
 		renderAt('/w/w1')

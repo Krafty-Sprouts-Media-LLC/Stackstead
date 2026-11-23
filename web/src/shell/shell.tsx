@@ -58,6 +58,21 @@ const initials = (name: string) =>
 		.map((w) => w[0].toUpperCase())
 		.join('') || '?'
 
+/** Whether the screen is wide enough for the sidebar to sit beside the page (1024 px, Tailwind's lg). */
+function useWide(): boolean {
+	const query = '(min-width: 1024px)'
+	const get = () => (typeof window.matchMedia === 'function' ? window.matchMedia(query).matches : true)
+	const [wide, setWide] = useState(get)
+	useEffect(() => {
+		if (typeof window.matchMedia !== 'function') return
+		const m = window.matchMedia(query)
+		const on = () => setWide(m.matches)
+		m.addEventListener('change', on)
+		return () => m.removeEventListener('change', on)
+	}, [])
+	return wide
+}
+
 const ROLE_LABEL = { owner: 'Owner', admin: 'Admin', developer: 'Developer', viewer: 'Viewer' } as const
 
 /** The workspace on screen: the one in the address, else the default (not-found pages). */
@@ -317,10 +332,12 @@ function TopBar({
 	onMenu,
 	running,
 	inThing,
+	menuOpen,
 }: {
 	onMenu: () => void
 	running?: { id: string }[]
 	inThing: boolean
+	menuOpen: boolean
 }) {
 	const path = useRouterState({ select: (s) => s.location.pathname })
 	const current = useWorkspace()
@@ -332,6 +349,8 @@ function TopBar({
 				type="button"
 				onClick={onMenu}
 				aria-label="Open the menu"
+				aria-expanded={menuOpen}
+				aria-controls="sidebar"
 				className={cn(
 					'-ml-1 grid size-8 place-items-center rounded-lg text-ink-3 hover:bg-sunken hover:text-ink',
 					!inThing && 'lg:hidden',
@@ -427,8 +446,26 @@ function Frame({ children }: { children: ReactNode }) {
 	const thing = ws ? thingAt(path) : undefined
 	const [open, setOpen] = useState(false)
 	const running = useQuery({ ...workspaceDeploymentsQuery(ws?.id ?? '', 'status=running'), enabled: !!ws })
-	const folded = !!thing && !open
+	// Inside a thing the platform menu folds to icons; on a narrow screen it stays
+	// folded even when the menu slides in, so it and the thing's sections fit.
+	const wide = useWide()
+	const folded = !!thing && (!open || !wide)
 	const [finding, setFinding] = useState(false)
+	// Escape closes the menu that slid in; opening it puts the keyboard in it.
+	useEffect(() => {
+		if (!open) return
+		// The menu becomes visible on the next frame; focus can only land once it is.
+		const t = window.setTimeout(
+			() => document.querySelector<HTMLElement>('#sidebar a, #sidebar button')?.focus(),
+			30,
+		)
+		const onKey = (e: globalThis.KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+		window.addEventListener('keydown', onKey)
+		return () => {
+			window.clearTimeout(t)
+			window.removeEventListener('keydown', onKey)
+		}
+	}, [open])
 	// A new page closes the menu that slid in over the last one.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: closing on every change of page is the point.
 	useEffect(() => setOpen(false), [path])
@@ -450,13 +487,14 @@ function Frame({ children }: { children: ReactNode }) {
 					type="button"
 					aria-label="Close the menu"
 					onClick={() => setOpen(false)}
-					className="fixed inset-0 z-40 bg-ink/20 lg:hidden"
+					className="fixed inset-0 z-40 bg-scrim lg:hidden"
 				/>
 			)}
 			<aside
+				id="sidebar"
 				aria-label="Sidebar"
 				data-open={open}
-				className="fixed inset-y-0 left-0 z-50 flex h-svh shrink-0 -translate-x-full border-r bg-side shadow-pop transition-transform duration-200 data-open:translate-x-0 lg:sticky lg:top-0 lg:translate-x-0 lg:shadow-none"
+				className="fixed inset-y-0 left-0 z-50 flex h-svh shrink-0 -translate-x-full border-r bg-side shadow-pop transition-all duration-200 data-open:translate-x-0 max-lg:invisible max-lg:data-open:visible lg:sticky lg:top-0 lg:translate-x-0 lg:shadow-none"
 				onMouseLeave={() => thing && setOpen(false)}
 			>
 				{/* biome-ignore lint/a11y/noStaticElementInteractions: hovering only previews the menu; the bar's "Open the menu" button is the keyboard way. */}
@@ -473,7 +511,7 @@ function Frame({ children }: { children: ReactNode }) {
 				)}
 			</aside>
 			<div className="flex min-w-0 flex-1 flex-col">
-				<TopBar onMenu={() => setOpen((o) => !o)} running={running.data} inThing={!!thing} />
+				<TopBar onMenu={() => setOpen((o) => !o)} running={running.data} inThing={!!thing} menuOpen={open} />
 				<div className="flex min-w-0 flex-1">
 					<main className="mx-auto w-full max-w-350 min-w-0 flex-1 px-4 pt-5.5 pb-10 md:px-7">
 						{children}

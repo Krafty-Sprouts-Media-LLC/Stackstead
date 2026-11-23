@@ -16,6 +16,8 @@
 @custom-variant group-current (:where(.group[aria-current="page"]) &);
 
 /* v6's tokens (redesign/v6/app.css, chosen 2026-11-22), then shadcn's names mapped onto them.
+   The *-ink colours are text on the *-soft backgrounds: in light they are a shade darker
+   than v6's, so status text reads at 4.5:1 or more (WCAG AA); dots and fills keep v6's.
    The names stay the ones the screens already use, so every screen takes v6's colours. */
 :root {
 	--bg: #ffffff;
@@ -34,13 +36,13 @@
 	--brand-soft: #edf1ff;
 	--data: #2b59e6;
 	--ok: #108a56;
-	--ok-ink: #108a56;
+	--ok-ink: #0b7a4b;
 	--ok-soft: #e4f5ec;
 	--warn: #ad5f00;
-	--warn-ink: #ad5f00;
+	--warn-ink: #9a5400;
 	--warn-soft: #fff3dc;
 	--err: #d03b3b;
-	--err-ink: #d03b3b;
+	--err-ink: #c03030;
 	--err-soft: #fdecec;
 	--run: #2b59e6;
 	--run-ink: #2b59e6;
@@ -51,6 +53,7 @@
 	--part: #f8f9fb;
 	--term: #0f1218;
 	--term-ink: #d2d7e2;
+	--scrim: rgb(10 12 16 / 0.28);
 	--chart-4: #b4479a;
 	--shadow-pop: 0 1px 2px rgb(18 21 28 / 0.05), 0 10px 30px -8px rgb(18 21 28 / 0.18);
 
@@ -121,6 +124,7 @@
 	--part: #12151d;
 	--term: #07080c;
 	--term-ink: #c6cddb;
+	--scrim: rgb(0 0 0 / 0.5);
 	--chart-4: #e07bc8;
 	--shadow-pop: 0 1px 2px rgb(0 0 0 / 0.4), 0 14px 34px -8px rgb(0 0 0 / 0.65);
 }
@@ -173,6 +177,7 @@
 	--color-part: var(--part);
 	--color-term: var(--term);
 	--color-term-ink: var(--term-ink);
+	--color-scrim: var(--scrim);
 	--color-sunken: var(--sunken);
 	--color-line: var(--line);
 	--color-line-strong: var(--line-strong);
