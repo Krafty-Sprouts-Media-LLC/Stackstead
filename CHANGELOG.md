@@ -9,6 +9,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ### Changed
 - **Add an app is v6's:** where its code is, what Stackstead found, its parts, where it runs, its address, its data and what it needs, then one Deploy, in v6's look; the first deploy's log sits on the terminal surface.
+- **A part's page has v6's header and tabs:** its name, state, facts in a line, Open and Deploy at the top; Overview, Metrics, Deployments, Scheduled runs, Logs, Backups and Settings as tabs under it, and Settings lists its sections beside them, instead of a second menu in the sidebar. A server's tabs no longer open that second menu either. The tabs' contents follow.
 
 ### Fixed
 - On Add an app, **Connect GitHub** opened a page that does not exist; it opens Settings, Git.

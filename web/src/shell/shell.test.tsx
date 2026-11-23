@@ -179,8 +179,9 @@ describe('the platform menu', () => {
 		})) as unknown as typeof window.matchMedia
 		try {
 			api('owner')
-			renderAt('/w/w1/services/s1')
-			await screen.findByRole('navigation', { name: 'booking-api' })
+			// An app's section still opens the second menu; v6 pages list theirs on the page.
+			renderAt('/w/w1/projects/p1/backups')
+			await screen.findByRole('navigation', { name: /Customer Portal/ })
 			await userEvent.click(screen.getByRole('button', { name: 'Open the menu' }))
 			const nav = screen.getByRole('navigation', { name: 'Stackstead' })
 			expect(within(nav).getByText('Home')).toHaveClass('sr-only')
@@ -217,14 +218,29 @@ describe('the platform menu', () => {
 })
 
 describe("a thing's sections", () => {
-	it('a service shows its sections in the sidebar', async () => {
+	it("a part's sections are tabs on its page, and its Settings lists its own", async () => {
 		api('owner')
 		renderAt('/w/w1/services/s1')
-		const nav = await screen.findByRole('navigation', { name: 'booking-api' })
+		const tabs = await screen.findByRole('navigation', { name: 'booking-api' })
+		for (const label of ['Overview', 'Metrics', 'Deployments', 'Logs', 'Backups', 'Settings'])
+			expect(within(tabs).getByRole('link', { name: label })).toBeInTheDocument()
+		expect(within(tabs).getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page')
+		expect(within(tabs).getByRole('link', { name: 'Settings' })).toHaveAttribute(
+			'href',
+			'/w/w1/services/s1/source',
+		)
+		expect(within(tabs).queryByRole('link', { name: 'Source & build' })).not.toBeInTheDocument()
+		expect(screen.getByRole('link', { name: 'Customer Portal' })).toHaveAttribute('href', '/w/w1/projects/p1')
+		expect(
+			screen.queryByRole('complementary', { name: 'Sidebar' })?.querySelector('[aria-label="booking-api"]'),
+		).toBeFalsy()
+	})
+
+	it("a part's Settings lists its sections beside the one shown", async () => {
+		api('owner')
+		renderAt('/w/w1/services/s1/variables')
+		const list = await screen.findByRole('navigation', { name: 'Settings' })
 		for (const label of [
-			'Overview',
-			'Deployments',
-			'Logs',
 			'Source & build',
 			'Environment variables',
 			'Domains & routing',
@@ -232,18 +248,14 @@ describe("a thing's sections", () => {
 			'Resources & copies',
 			'Deploy behaviour',
 			'Danger zone',
-		]) {
-			expect(within(nav).getByRole('link', { name: label })).toBeInTheDocument()
-		}
-		expect(within(nav).getByRole('link', { name: 'Environment variables' })).toHaveAttribute(
-			'href',
-			'/w/w1/services/s1/variables',
+		])
+			expect(within(list).getByRole('link', { name: label })).toBeInTheDocument()
+		expect(within(list).getByRole('link', { name: 'Environment variables' })).toHaveAttribute(
+			'aria-current',
+			'page',
 		)
-		expect(within(nav).getByRole('link', { name: /Customer Portal/ })).toHaveAttribute(
-			'href',
-			'/w/w1/projects/p1',
-		)
-		expect(within(nav).getByRole('link', { name: /portal-web/ })).toHaveAttribute('href', '/w/w1/services/s2')
+		const tabs = screen.getByRole('navigation', { name: 'booking-api' })
+		expect(within(tabs).getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page')
 	})
 
 	it('a viewer sees no Setup and no Logs', async () => {
@@ -255,12 +267,12 @@ describe("a thing's sections", () => {
 		expect(within(nav).queryByRole('link', { name: 'Logs' })).not.toBeInTheDocument()
 	})
 
-	it('a long service name is cut short, with the full name as its title', async () => {
+	it('a long part name is its whole heading, and wraps instead of widening the page', async () => {
 		const long = 'a-very-long-service-name-that-goes-on-and-on-past-sixty-chars'
 		api('owner', {}, long)
 		renderAt('/w/w1/services/s1')
-		const nav = await screen.findByRole('navigation', { name: long })
-		expect(within(nav).getByTitle(long)).toHaveClass('truncate')
+		const h1 = await screen.findByRole('heading', { level: 1, name: long })
+		expect(h1).toHaveClass('break-all')
 	})
 })
 
