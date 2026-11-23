@@ -1,18 +1,15 @@
-// Projects: every project the person may see, with its environments and
-// services. Owners and admins make new ones here, then add a first
-// environment. Limited members get only their projects from the API, so the
-// page shows whatever it is given.
+// The New project dialog (used by the New menu): a name, then a first
+// environment on a server. Moved out of the old projects list when Apps became
+// v6's (2026-11-23).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate } from '@tanstack/react-router'
-import { FolderPlusIcon } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { useNavigate } from '@tanstack/react-router'
+import { useState } from 'react'
 import { toast } from 'sonner'
-import { type Project, projectsQuery } from '@/api/apps'
 import { api } from '@/api/client'
 import type { Server } from '@/api/types'
 import { FormError } from '@/auth/layout'
 import { Pick } from '@/components/confirm'
-import { A, Dot, EmptyState, Hint, PageTitle, Panel, Status } from '@/components/kit'
+import { A, Hint } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -26,149 +23,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
-import { HrefLink } from '@/shell/thing-nav'
-import { atLeast, useCurrentWorkspace } from '@/workspace'
 import { serversQuery } from '../servers/queries'
-import { count, servicesTone, serviceTone } from './queries'
-
-/** The projects list. */
-export function ProjectsPage() {
-	const w = useCurrentWorkspace()
-	const projects = useQuery(projectsQuery(w.id))
-	const [creating, setCreating] = useState(false)
-	const canCreate = atLeast(w.role, 'admin')
-	const newButton = canCreate && (
-		<>
-			<HrefLink
-				href={`/w/${w.id}/new/app`}
-				className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-ink px-3 text-[13px] font-medium text-surface"
-			>
-				Add an app
-			</HrefLink>
-			<Button
-				size="sm"
-				variant={projects.data?.length ? 'outline' : 'default'}
-				onClick={() => setCreating(true)}
-			>
-				<FolderPlusIcon data-icon="inline-start" />
-				New project
-			</Button>
-		</>
-	)
-
-	let body: ReactNode
-	if (projects.isPending)
-		body = (
-			<div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" role="status" aria-label="Loading projects">
-				{[0, 1, 2].map((i) => (
-					<Skeleton key={i} className="h-36 w-full rounded-xl" />
-				))}
-			</div>
-		)
-	else if (projects.isError)
-		body = (
-			<Panel>
-				<div className="space-y-3">
-					<FormError>{projects.error.message}</FormError>
-					<Button size="sm" variant="outline" onClick={() => projects.refetch()}>
-						Try again
-					</Button>
-				</div>
-			</Panel>
-		)
-	else if (projects.data.length === 0)
-		body = (
-			<Panel>
-				<EmptyState
-					icon="ph-folders"
-					title="No projects yet"
-					text={
-						canCreate
-							? 'A project holds an app with its database and cache. Make one, give it an environment such as production, then add services to it.'
-							: 'There are no projects you can see here. An owner or admin of this workspace can make one, or give you access to one.'
-					}
-					action={newButton}
-				/>
-			</Panel>
-		)
-	else
-		body = (
-			<div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-				{projects.data.map((p) => (
-					<ProjectCard key={p.id} ws={w.id} p={p} />
-				))}
-			</div>
-		)
-
-	const all = projects.data?.flatMap((p) => p.environments.flatMap((e) => e.services)) ?? []
-	const [tone, word] = servicesTone(all)
-	return (
-		<>
-			<PageTitle
-				kind="folders"
-				title="Projects"
-				state={projects.data?.length ? { tone, label: word } : undefined}
-				sentence={
-					projects.data?.length
-						? `${count(projects.data.length, 'project')} with ${count(all.length, 'service')}. A project groups the services that work together, each with environments such as production and staging.`
-						: 'A project groups the services that work together, for example a website, its database and its cache.'
-				}
-				actions={projects.data?.length ? newButton : undefined}
-			/>
-			{body}
-			{canCreate && <NewProjectDialog ws={w.id} open={creating} onOpenChange={setCreating} />}
-		</>
-	)
-}
-
-function ProjectCard({ ws, p }: { ws: string; p: Project }) {
-	const svcs = p.environments.flatMap((e) => e.services)
-	const first = p.environments[0]
-	const [tone, word] = servicesTone(svcs)
-	return (
-		<div className="rounded-[10px] border bg-surface p-4 transition hover:border-line-strong">
-			<div className="flex items-start justify-between gap-2">
-				<Link
-					to="/w/$ws/projects/$id"
-					params={{ ws, id: p.id }}
-					className="min-w-0 truncate font-semibold"
-					title={p.name}
-				>
-					{p.name}
-				</Link>
-				<Status tone={tone}>{word}</Status>
-			</div>
-			<div className="mt-4 flex flex-wrap gap-1.5">
-				{first?.services.map((s) => {
-					const [t, label] = serviceTone(s.status)
-					return (
-						<HrefLink
-							key={s.id}
-							href={`/w/${ws}/${s.kind === 'database' ? 'databases' : 'services'}/${s.id}`}
-							className="inline-flex max-w-[14rem] items-center gap-1.5 rounded-md border px-1.5 py-0.5 text-[12px] hover:border-line-strong"
-							title={s.name}
-						>
-							<Dot tone={t} />
-							<span className="truncate">{s.name}</span>
-							<span className="sr-only">: {label}</span>
-						</HrefLink>
-					)
-				})}
-				{first && first.services.length === 0 && (
-					<span className="text-[12px] text-muted-foreground">No services in {first.name} yet.</span>
-				)}
-				{!first && <span className="text-[12px] text-muted-foreground">No environments yet.</span>}
-			</div>
-			<div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-[12px] text-muted-foreground">
-				<span>
-					{count(p.environments.length, 'environment')}
-					{p.environments.length > 0 && `: ${p.environments.map((e) => e.name).join(', ')}`}
-				</span>
-				<span>{count(svcs.length, 'service')}</span>
-			</div>
-		</div>
-	)
-}
 
 /** Picks the server a new environment goes on: the first online one, else the first. */
 export function defaultServer(servers: Server[] | undefined): string {

@@ -44,7 +44,6 @@ import { ImportsPage } from './routes/imports/ImportsPage'
 import { NotFoundPage } from './routes/NotFoundPage'
 import { NoWorkspacePage } from './routes/NoWorkspacePage'
 import { ProjectPage, type ProjectSection as ProjectPart } from './routes/projects/ProjectPage'
-import { ProjectsPage } from './routes/projects/ProjectsPage'
 import { ServerPage, type ServerTab } from './routes/servers/ServerPage'
 import { ServersPage } from './routes/servers/ServersPage'
 import { ServicePage, type ServiceTab } from './routes/services/ServicePage'
@@ -60,6 +59,8 @@ import { UptimePage } from './routes/uptime/UptimePage'
 import { WorkspaceGate } from './routes/WorkspaceGate'
 import { Shell } from './shell/shell'
 import { THINGS, type ThingKind, visibleSections } from './shell/things'
+import { AppPage } from './v6/apps/AppPage'
+import { AppsPage } from './v6/apps/AppsPage'
 import { HomePage } from './v6/home/HomePage'
 import { defaultWorkspace, rememberWorkspace } from './workspace'
 
@@ -294,7 +295,7 @@ const serverSectionRoute = createRoute({
 const projectsRoute = createRoute({
 	getParentRoute: () => wsRoute,
 	path: '/projects',
-	component: ProjectsPage,
+	component: AppsPage,
 })
 
 const projectRoute = createRoute({
@@ -304,7 +305,7 @@ const projectRoute = createRoute({
 	component: function ProjectRoute() {
 		const { id } = projectRoute.useParams()
 		const { env } = projectRoute.useSearch()
-		return <ProjectPage key={id} id={id} env={env} />
+		return <AppPage key={id} id={id} env={env} />
 	},
 })
 

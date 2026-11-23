@@ -1,5 +1,6 @@
-// Tests for the projects screens (plan Task 24): the list, the project page
-// with its environment switcher, adding an environment, and a new service.
+// Tests for a project's sections that are not v6 yet: shared variables,
+// copying an environment, and its settings. The list and the app's Overview
+// are tested in src/v6/apps/apps.test.tsx.
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -60,13 +61,6 @@ const booking: Project = {
 	],
 }
 
-const website: Project = {
-	id: 'p2',
-	name: 'Company website',
-	createdAt: '2026-11-02T10:00:00Z',
-	environments: [],
-}
-
 /** The API for a signed-in person (u1) with role in w1 who may see projects. */
 function api(role: Role, projects: Project[], extra: Record<string, Reply | ((b: unknown) => Reply)> = {}) {
 	return mockApi({
@@ -96,81 +90,7 @@ function api(role: Role, projects: Project[], extra: Record<string, Reply | ((b:
 	})
 }
 
-describe('projects', () => {
-	it('empty workspace shows the empty state', async () => {
-		api('owner', [])
-		renderAt('/w/w1/projects')
-		expect(await screen.findByText('No projects yet')).toBeInTheDocument()
-		expect(screen.getByRole('button', { name: 'New project' })).toBeInTheDocument()
-	})
-
-	it('the list shows every service as a chip with its state', async () => {
-		api('owner', [booking])
-		renderAt('/w/w1/projects')
-		const chip = await screen.findByRole('link', { name: /^web/ })
-		expect(chip).toHaveAttribute('href', '/w/w1/services/v1')
-		expect(within(chip).getByText('web').previousElementSibling).toHaveAttribute('data-tone', 'ok')
-	})
-
-	it('owner sees every project', async () => {
-		api('owner', [booking, website])
-		renderAt('/w/w1/projects')
-		expect(await screen.findByRole('link', { name: /Company website/ })).toBeInTheDocument()
-		expect(screen.getByRole('link', { name: /Booking/ })).toBeInTheDocument()
-		expect(screen.getByText('No environments yet.')).toBeInTheDocument()
-	})
-
-	it('limited member sees only assigned projects', async () => {
-		// The API answers a limited developer with their projects only.
-		api('developer', [booking])
-		renderAt('/w/w1/projects')
-		expect(await screen.findByRole('link', { name: /Booking/ })).toBeInTheDocument()
-		expect(screen.queryByText('Company website')).not.toBeInTheDocument()
-		expect(screen.getByText(/production, staging/)).toBeInTheDocument()
-		expect(screen.queryByRole('button', { name: 'New project' })).not.toBeInTheDocument()
-	})
-
-	it('new project then its first environment', async () => {
-		const calls = api('admin', [], {
-			'POST /api/v1/workspaces/w1/projects': { status: 201, body: { id: 'p9', name: 'Shop' } },
-			'POST /api/v1/workspaces/w1/projects/p9/environments': {
-				status: 201,
-				body: { id: 'e9', name: 'production' },
-			},
-		})
-		const router = renderAt('/w/w1/projects')
-		await userEvent.click(await screen.findByRole('button', { name: 'New project' }))
-		const dialog = await screen.findByRole('dialog')
-		await userEvent.type(within(dialog).getByLabelText('Name'), 'Shop')
-		await userEvent.click(within(dialog).getByRole('button', { name: 'Create project' }))
-		await userEvent.click(await within(dialog).findByRole('button', { name: 'Add environment' }))
-		await waitFor(() => expect(router.state.location.pathname).toBe('/w/w1/projects/p9'))
-		expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/projects'))?.body).toEqual({
-			name: 'Shop',
-		})
-		expect(calls.find((c) => c.path.endsWith('/p9/environments'))?.body).toEqual({
-			name: 'production',
-			serverId: 's1',
-		})
-	})
-})
-
-describe('project page', () => {
-	it('environment switcher keeps the address', async () => {
-		api('viewer', [booking])
-		const router = renderAt('/w/w1/projects/p1')
-		expect(await screen.findByRole('link', { name: 'web' })).toBeInTheDocument()
-		expect(screen.getByRole('link', { name: 'db' })).toHaveAttribute('href', '/w/w1/databases/v2')
-		await userEvent.click(screen.getByRole('link', { name: 'staging' }))
-		expect(await screen.findByRole('link', { name: 'api' })).toBeInTheDocument()
-		expect(router.state.location.search).toEqual({ env: 'staging' })
-		expect(screen.getByRole('link', { name: 'staging' })).toHaveAttribute('aria-current', 'page')
-		expect(within(screen.getByRole('table')).getByText('Not deployed yet')).toBeInTheDocument()
-		// Viewers change nothing.
-		expect(screen.queryByRole('button', { name: 'New service' })).not.toBeInTheDocument()
-		expect(screen.queryByRole('button', { name: 'Add environment' })).not.toBeInTheDocument()
-	})
-
+describe('project sections (backups, shared variables, settings)', () => {
 	it('shared variables: listed with secrets as set, and a new one is staged for the whole environment', async () => {
 		const calls = api('developer', [booking], {
 			'GET /api/v1/workspaces/w1/environments/e1/variables': {
@@ -212,49 +132,6 @@ describe('project page', () => {
 		)
 	})
 
-	it('opens the environment named in the address', async () => {
-		api('viewer', [booking])
-		renderAt('/w/w1/projects/p1?env=staging')
-		expect(await screen.findByRole('link', { name: 'api' })).toBeInTheDocument()
-		expect(screen.queryByRole('link', { name: 'web' })).not.toBeInTheDocument()
-	})
-
-	it('new service from image creates and stages it', async () => {
-		let projectFetches = 0
-		const calls = api('developer', [booking], {
-			'GET /api/v1/workspaces/w1/projects': () => {
-				projectFetches++
-				return { body: { projects: [booking] } }
-			},
-			'POST /api/v1/workspaces/w1/environments/e1/services': {
-				status: 201,
-				body: { id: 'v9', name: 'shop' },
-			},
-		})
-		renderAt('/w/w1/projects/p1?env=production')
-		await userEvent.click(await screen.findByRole('button', { name: 'New service' }))
-		const dialog = await screen.findByRole('dialog')
-		// Developers cannot create databases, so that choice is not offered.
-		expect(within(dialog).queryByRole('button', { name: /Database/ })).not.toBeInTheDocument()
-		await userEvent.click(within(dialog).getByRole('button', { name: /From an image/ }))
-		await userEvent.type(within(dialog).getByLabelText('Image'), 'ghcr.io/acme/shop')
-		expect(await within(dialog).findByText(/Signs in to ghcr.io as ada/)).toBeInTheDocument()
-		await userEvent.clear(within(dialog).getByLabelText('Tag'))
-		await userEvent.type(within(dialog).getByLabelText('Tag'), '2.0')
-		await userEvent.type(within(dialog).getByLabelText('Name'), 'shop')
-		await userEvent.type(within(dialog).getByLabelText(/Port/), '8080')
-		const before = projectFetches
-		await userEvent.click(within(dialog).getByRole('button', { name: 'Add service' }))
-		expect(await within(dialog).findByText(/Nothing runs until you deploy it\./)).toBeInTheDocument()
-		expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/e1/services'))?.body).toEqual({
-			name: 'shop',
-			image: 'ghcr.io/acme/shop',
-			tag: '2.0',
-			settings: { port: 8080 },
-		})
-		await waitFor(() => expect(projectFetches).toBeGreaterThan(before))
-	})
-
 	it('copy of an environment says which secrets to set', async () => {
 		const calls = api('admin', [booking], {
 			'POST /api/v1/workspaces/w1/environments/e1/copy': {
@@ -262,8 +139,8 @@ describe('project page', () => {
 				body: { id: 'e3', secretsToSet: ['STRIPE_KEY'] },
 			},
 		})
-		renderAt('/w/w1/projects/p1')
-		await userEvent.click(await screen.findByRole('button', { name: 'Add environment' }))
+		renderAt('/w/w1/projects/p1/settings')
+		await userEvent.click((await screen.findAllByRole('button', { name: 'Add environment' }))[0])
 		const dialog = await screen.findByRole('dialog')
 		await userEvent.type(within(dialog).getByLabelText('Name'), 'qa')
 		await userEvent.click(within(dialog).getByRole('button', { name: 'Make the copy' }))
@@ -284,15 +161,6 @@ describe('project page', () => {
 		expect(screen.queryByRole('button', { name: 'Delete project' })).not.toBeInTheDocument()
 	})
 
-	it('shared variables are a section of their own', async () => {
-		api('owner', [booking], {
-			'GET /api/v1/workspaces/w1/environments/e1/variables': { body: { variables: [] } },
-		})
-		renderAt('/w/w1/projects/p1')
-		expect(await screen.findByRole('link', { name: 'web' })).toBeInTheDocument()
-		expect(screen.queryByRole('region', { name: 'Shared variables' })).not.toBeInTheDocument()
-	})
-
 	it('environments are a panel in Settings, each with its server', async () => {
 		api('owner', [booking])
 		renderAt('/w/w1/projects/p1/settings')
@@ -300,42 +168,5 @@ describe('project page', () => {
 		expect(within(panel).getByText('production')).toBeInTheDocument()
 		expect(within(panel).getByText('staging')).toBeInTheDocument()
 		expect(within(panel).getAllByText('main-01').length).toBeGreaterThan(0)
-	})
-
-	it('unknown project says so', async () => {
-		api('owner', [booking])
-		renderAt('/w/w1/projects/nope')
-		expect(await screen.findByRole('heading', { level: 1, name: 'Project not found' })).toBeInTheDocument()
-		expect(screen.getByText('All projects')).toHaveAttribute('href', '/w/w1/projects')
-	})
-})
-
-describe('the Stackstead way on an app', () => {
-	it('shows its To do and exceptions, and ticks one off', async () => {
-		const calls = api('developer', [booking], {
-			'GET /api/v1/workspaces/w1/projects/p1/notes': {
-				body: {
-					notes: [
-						{
-							id: 'n1',
-							kind: 'exception',
-							text: 'Runs its own nginx in front of the app, not the Stackstead way.',
-							doneAt: null,
-						},
-						{ id: 'n2', kind: 'todo', text: 'Set cache headers in the app itself.', doneAt: null },
-					],
-				},
-			},
-			'PUT /api/v1/workspaces/w1/notes/n2': { body: {} },
-		})
-		renderAt('/w/w1/projects/p1')
-		expect(await screen.findByText('The Stackstead way')).toBeInTheDocument()
-		expect(screen.getByText(/Runs its own nginx/)).toBeInTheDocument()
-		await userEvent.click(screen.getByRole('checkbox', { name: 'Set cache headers in the app itself.' }))
-		await waitFor(() =>
-			expect(calls.find((c) => c.method === 'PUT' && c.path.endsWith('/notes/n2'))?.body).toEqual({
-				done: true,
-			}),
-		)
 	})
 })

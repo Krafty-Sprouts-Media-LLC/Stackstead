@@ -7,6 +7,9 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Changed
+- **Apps and one app's page are v6's.** Apps lists every app with its parts, its server and its last deploy, with a search and a Needs you filter. An app's page has its header and tabs, and its Overview draws its parts as a map of what reaches what (visitors to the parts with an address, each part to the databases it uses); a part opens in place with what it uses now and its address inside the app to copy. Adding a part, importing a Compose file, the changes waiting to deploy, bringing data from Dokploy and the app's To do are all on it. The tabs not rebuilt yet open today's pages.
+
 ## [0.8.0-rc.1] - 2026-11-23
 
 The start of 0.8.0: the dashboard begins its move to the chosen design (v6). It takes v6's colours, type and frame at once, and Home is the first screen rebuilt; the other screens change to v6's one release at a time, each old screen removed as its new one arrives. Update with the **Update** button; nothing to do on your servers. Try it on a test server before production.

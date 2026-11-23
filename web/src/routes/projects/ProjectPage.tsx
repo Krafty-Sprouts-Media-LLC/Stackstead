@@ -7,13 +7,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { PlusIcon } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { useState } from 'react'
 import { toast } from 'sonner'
-import { type Environment, type Project, projectsQuery, type ServiceSummary } from '@/api/apps'
+import { type Environment, type Project, projectsQuery } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Confirm, Pick } from '@/components/confirm'
-import { A, EmptyState, Hint, PageHeader, PageTitle, Panel, SimpleTable, Status } from '@/components/kit'
+import { A, EmptyState, Hint, PageHeader, PageTitle, Panel } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -29,17 +29,13 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Icon } from '@/lib/icons'
 import { cn } from '@/lib/utils'
-import { HrefLink } from '@/shell/thing-nav'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 import { ProjectBackups } from '../backups/ProjectBackups'
 import { serversQuery } from '../servers/queries'
-import { ComposeImportDialog } from '../services/ComposeImport'
 import { StagedBar } from '../services/StagedBar'
 import { EnvironmentBranch } from './EnvironmentBranch'
-import { NewServiceDialog } from './NewServiceDialog'
-import { ProjectStandard } from './ProjectStandard'
-import { defaultServer, serverOptions } from './ProjectsPage'
-import { type CopyResult, count, servicesSentence, servicesTone, serviceTone } from './queries'
+import { defaultServer, serverOptions } from './NewProjectDialog'
+import { type CopyResult, count, servicesSentence, servicesTone } from './queries'
 import { SharedVariables } from './SharedVariables'
 
 const envIcon = (e: string) =>
@@ -119,11 +115,8 @@ function ProjectView({ p, env, section }: { p: Project; env?: string; section: P
 	const navigate = useNavigate()
 	const isAdmin = atLeast(w.role, 'admin')
 	const isOwner = w.role === 'owner'
-	const canBuild = atLeast(w.role, 'developer')
 	const current = p.environments.find((e) => e.name === env) ?? p.environments[0]
 	const [addingEnv, setAddingEnv] = useState(false)
-	const [newSvc, setNewSvc] = useState(false)
-	const [importing, setImporting] = useState(false)
 	const [renaming, setRenaming] = useState(false)
 	const [deleting, setDeleting] = useState(false)
 
@@ -244,101 +237,6 @@ function ProjectView({ p, env, section }: { p: Project; env?: string; section: P
 				</>
 			)}
 
-			{section === 'services' && (
-				<ProjectStandard ws={w.id} projectId={p.id} canTick={atLeast(w.role, 'developer')} />
-			)}
-			{/* An app whose databases have never started can still take its data from Dokploy. */}
-			{section === 'services' &&
-				w.role === 'owner' &&
-				p.environments.some((e) => e.services.some((x) => x.kind === 'database' && x.status === 'new')) && (
-					<Panel>
-						<div className="flex flex-wrap items-center gap-3 text-[13.5px]">
-							<p className="flex-1 text-ink-2">
-								Its databases have not started yet. Its data can still come from Dokploy, before anything
-								runs.
-							</p>
-							<HrefLink
-								href={`/w/${w.id}/imports?into=${p.id}`}
-								className="rounded-lg border bg-surface px-3 py-1.5 text-[13px] font-medium"
-							>
-								Bring its data from Dokploy
-							</HrefLink>
-						</div>
-					</Panel>
-				)}
-			{section === 'services' && current ? (
-				<>
-					<StagedBar envId={current.id} />
-					<div className="mb-3 flex flex-wrap items-center gap-2">
-						<p className="text-[13px] text-muted-foreground">
-							{current.name} runs on{' '}
-							{current.serverName ? (
-								<A to="/w/$ws/servers/$id" params={{ ws: w.id, id: current.serverId }}>
-									{current.serverName}
-								</A>
-							) : (
-								'a server that was removed'
-							)}
-							. Services here reach each other by name.
-						</p>
-						{canBuild && (
-							<div className="ml-auto flex flex-wrap gap-2">
-								<Button variant="outline" size="sm" onClick={() => setImporting(true)}>
-									<Icon name="ph-arrow-square-in" data-icon="inline-start" />
-									{current.services.length ? 'Import again' : 'Import Compose file'}
-								</Button>
-								<Button size="sm" onClick={() => setNewSvc(true)}>
-									<PlusIcon data-icon="inline-start" />
-									New service
-								</Button>
-							</div>
-						)}
-					</div>
-					<Panel pad={false}>
-						<ServicesTable
-							ws={w.id}
-							env={current}
-							empty={
-								<EmptyState
-									icon="ph-stack"
-									title={`No services in ${current.name} yet`}
-									text={
-										canBuild
-											? 'Add an app from an image, import a Compose file, or add a database. Services here reach each other by name.'
-											: 'A developer, admin or owner of this workspace can add services here.'
-									}
-									action={canBuild && <Button onClick={() => setNewSvc(true)}>New service</Button>}
-								/>
-							}
-						/>
-					</Panel>
-					{canBuild && (
-						<>
-							<NewServiceDialog envId={current.id} open={newSvc} onOpenChange={setNewSvc} />
-							<ComposeImportDialog
-								envId={current.id}
-								open={importing}
-								onOpenChange={setImporting}
-								again={current.services.length > 0}
-							/>
-						</>
-					)}
-				</>
-			) : section !== 'services' ? null : (
-				<Panel>
-					<EmptyState
-						icon="ph-stack"
-						title="No environments yet"
-						text={
-							isAdmin
-								? 'An environment is one copy of the project on one server, for example production. Add one, then add services to it.'
-								: 'An owner or admin of this workspace can add one.'
-						}
-						action={isAdmin && <Button onClick={() => setAddingEnv(true)}>Add environment</Button>}
-					/>
-				</Panel>
-			)}
-
 			{isAdmin && (
 				<>
 					<AddEnvironmentDialog ws={w.id} p={p} from={current} open={addingEnv} onOpenChange={setAddingEnv} />
@@ -362,63 +260,6 @@ function ProjectView({ p, env, section }: { p: Project; env?: string; section: P
 				/>
 			)}
 		</>
-	)
-}
-
-function ServicesTable({ ws, env, empty }: { ws: string; env: Environment; empty: ReactNode }) {
-	if (env.services.length === 0) return empty
-	return (
-		<div className="overflow-x-auto">
-			<SimpleTable<ServiceSummary>
-				rows={env.services}
-				rowKey={(s) => s.id}
-				cols={[
-					{
-						id: 'name',
-						h: 'Service',
-						cell: (s) => (
-							<div className="flex items-center gap-2.5">
-								<Icon
-									name={s.kind === 'database' ? 'ph-database' : 'ph-cube'}
-									className="size-4 text-muted-foreground"
-								/>
-								<div>
-									{s.kind === 'database' ? (
-										<A to="/w/$ws/databases/$id" params={{ ws, id: s.id }}>
-											{s.name}
-										</A>
-									) : (
-										<A to="/w/$ws/services/$id" params={{ ws, id: s.id }}>
-											{s.name}
-										</A>
-									)}
-									<div className="text-[12px] text-muted-foreground">
-										{s.kind === 'database' ? 'Database' : 'App'}
-									</div>
-								</div>
-							</div>
-						),
-					},
-					{
-						id: 'status',
-						h: 'Status',
-						cell: (s) => {
-							const [t, word] = serviceTone(s.status)
-							return <Status tone={t}>{word}</Status>
-						},
-					},
-					{
-						id: 'image',
-						h: 'Image',
-						cell: (s) => (
-							<span className="font-mono text-[12px] break-all">
-								{s.image}:{s.tag}
-							</span>
-						),
-					},
-				]}
-			/>
-		</div>
 	)
 }
 

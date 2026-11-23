@@ -1,0 +1,311 @@
+// Tests for Apps and one app's Overview, v6 (redesign/v6/views/apps.js): the
+// list with its sentence, filters and lines; one app with its header, tabs,
+// parts map and a part in place; environments; what the page keeps from the
+// old project page (adding a part, changes waiting, the Stackstead way).
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it } from 'vitest'
+import type { AppMap } from '@/api/app-map'
+import type { Project } from '@/api/apps'
+import type { Role } from '@/api/types'
+import { ME, mockApi, type Reply, renderAt } from '@/test/app'
+
+afterEach(() => localStorage.clear())
+
+const W = '/api/v1/workspaces/w1'
+
+const booking: Project = {
+	id: 'p1',
+	name: 'Booking',
+	createdAt: '2026-11-01T10:00:00Z',
+	environments: [
+		{
+			id: 'e1',
+			name: 'production',
+			serverId: 's1',
+			serverName: 'main-01',
+			services: [
+				{
+					id: 'v1',
+					name: 'web',
+					kind: 'app',
+					status: 'running',
+					image: 'ghcr.io/acme/web',
+					tag: '1.4',
+					groupId: null,
+				},
+				{
+					id: 'v2',
+					name: 'db',
+					kind: 'database',
+					status: 'running',
+					image: 'postgres',
+					tag: '18',
+					groupId: null,
+				},
+			],
+		},
+		{
+			id: 'e2',
+			name: 'staging',
+			serverId: 's1',
+			serverName: 'main-01',
+			services: [
+				{
+					id: 'v3',
+					name: 'api',
+					kind: 'app',
+					status: 'new',
+					image: 'ghcr.io/acme/api',
+					tag: 'latest',
+					groupId: null,
+				},
+			],
+		},
+	],
+}
+const website: Project = {
+	id: 'p2',
+	name: 'Company website',
+	createdAt: '2026-11-02T10:00:00Z',
+	environments: [],
+}
+const broken: Project = {
+	...booking,
+	id: 'p3',
+	name: 'Shop',
+	environments: [
+		{
+			...booking.environments[0],
+			id: 'e3',
+			services: [
+				{ id: 'v9', name: 'web', kind: 'app', status: 'failed', image: 'x', tag: '1', groupId: null },
+			],
+		},
+	],
+}
+
+const prodMap: AppMap = {
+	environment: { id: 'e1', name: 'production', serverId: 's1', serverName: 'main-01' },
+	environments: [
+		{ id: 'e1', name: 'production' },
+		{ id: 'e2', name: 'staging' },
+	],
+	parts: [
+		{
+			id: 'v1',
+			name: 'web',
+			kind: 'app',
+			status: 'running',
+			port: 3000,
+			public: true,
+			domains: ['book.example.com'],
+			memBytes: 300 * 1024 ** 2,
+			limitBytes: 512 * 1024 ** 2,
+			cpuPct: 4,
+			reaches: ['v2'],
+		},
+		{
+			id: 'v2',
+			name: 'db',
+			kind: 'database',
+			status: 'running',
+			port: 5432,
+			public: false,
+			domains: [],
+			memBytes: 200 * 1024 ** 2,
+			limitBytes: 0,
+			cpuPct: 1,
+			reaches: [],
+		},
+	],
+}
+const stagingMap: AppMap = {
+	...prodMap,
+	environment: { id: 'e2', name: 'staging', serverId: 's1', serverName: 'main-01' },
+	parts: [
+		{
+			id: 'v3',
+			name: 'api',
+			kind: 'app',
+			status: 'new',
+			port: 0,
+			public: false,
+			domains: [],
+			memBytes: 0,
+			limitBytes: 0,
+			cpuPct: null,
+			reaches: [],
+		},
+	],
+}
+
+function api(role: Role, projects: Project[], extra: Record<string, Reply | ((b: unknown) => Reply)> = {}) {
+	return mockApi({
+		'GET /api/v1/setup/status': { body: { needed: false } },
+		'GET /api/v1/me': { body: { user: ME.user, workspaces: [{ id: 'w1', name: 'Harbour & Pine', role }] } },
+		[`GET ${W}/projects`]: { body: { projects } },
+		[`GET ${W}/servers`]: { body: { servers: [{ id: 's1', name: 'main-01', status: 'online' }] } },
+		[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
+		[`GET ${W}/deployments?status=running`]: { body: { deployments: [] } },
+		[`GET ${W}/integrations`]: { body: { integrations: [] } },
+		[`GET ${W}/environments/e1/staged`]: { body: { changes: [] } },
+		[`GET ${W}/environments/e2/staged`]: { body: { changes: [] } },
+		[`GET ${W}/projects/p1/map`]: { body: prodMap },
+		[`GET ${W}/projects/p1/map?env=e1`]: { body: prodMap },
+		[`GET ${W}/projects/p1/map?env=e2`]: { body: stagingMap },
+		[`GET ${W}/projects/p1/notes`]: { body: { notes: [] } },
+		...extra,
+	})
+}
+
+describe('Apps', () => {
+	it('says how many apps and parts, with a line per app', async () => {
+		api('owner', [booking, website])
+		renderAt('/w/w1/projects')
+		expect(await screen.findByRole('heading', { level: 1, name: 'Apps' })).toBeInTheDocument()
+		expect(await screen.findByText(/2 apps, 3 parts\./)).toBeInTheDocument()
+		const line = screen.getByRole('link', { name: /^Booking/ })
+		expect(line).toHaveAttribute('href', '/w/w1/projects/p1')
+		expect(within(line).getByText('web')).toBeInTheDocument()
+		expect(within(line).getByText('main-01')).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: /^Company website/ })).toHaveTextContent('Nothing in it yet')
+	})
+
+	it('Needs you shows only apps with a part in trouble', async () => {
+		api('owner', [booking, broken])
+		renderAt('/w/w1/projects')
+		await screen.findByRole('link', { name: /^Booking/ })
+		await userEvent.click(screen.getByRole('radio', { name: /Needs you/ }))
+		expect(screen.queryByRole('link', { name: /^Booking/ })).not.toBeInTheDocument()
+		expect(screen.getByRole('link', { name: /^Shop/ })).toBeInTheDocument()
+	})
+
+	it('finds an app by its name or a part', async () => {
+		api('owner', [booking, website])
+		renderAt('/w/w1/projects')
+		await userEvent.type(await screen.findByRole('searchbox', { name: 'Find an app or a part' }), 'web')
+		expect(screen.getByRole('link', { name: /^Booking/ })).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: /^Company website/ })).toBeInTheDocument()
+		await userEvent.clear(screen.getByRole('searchbox', { name: 'Find an app or a part' }))
+		await userEvent.type(screen.getByRole('searchbox', { name: 'Find an app or a part' }), 'db')
+		expect(screen.queryByRole('link', { name: /^Company website/ })).not.toBeInTheDocument()
+	})
+
+	it('an empty workspace offers Add an app', async () => {
+		api('owner', [])
+		renderAt('/w/w1/projects')
+		expect(await screen.findByText('No apps yet')).toBeInTheDocument()
+		expect(screen.getAllByRole('link', { name: 'Add an app' })[0]).toHaveAttribute('href', '/w/w1/new/app')
+	})
+
+	it('a viewer is not offered Add an app', async () => {
+		api('viewer', [booking])
+		renderAt('/w/w1/projects')
+		await screen.findByRole('link', { name: /^Booking/ })
+		expect(screen.queryByRole('link', { name: 'Add an app' })).not.toBeInTheDocument()
+	})
+})
+
+describe('one app', () => {
+	it('shows its header, its tabs, and its parts map with a wire for a real link', async () => {
+		api('owner', [booking])
+		renderAt('/w/w1/projects/p1')
+		expect(await screen.findByRole('heading', { level: 1, name: /Booking/ })).toBeInTheDocument()
+		expect(await screen.findByRole('link', { name: 'book.example.com' })).toHaveAttribute(
+			'href',
+			'https://book.example.com',
+		)
+		const tabs = screen.getByRole('navigation', { name: 'App sections' })
+		expect(within(tabs).getByRole('link', { name: 'Deployments' })).toHaveAttribute(
+			'href',
+			'/w/w1/services/v1/deployments',
+		)
+		const map = await screen.findByRole('group', { name: /parts and what reaches what/ })
+		expect(map.querySelector('[data-wire="v1>v2"]')).not.toBeNull()
+	})
+
+	it('opens a part in place', async () => {
+		api('owner', [booking])
+		renderAt('/w/w1/projects/p1')
+		const map = await screen.findByRole('group', { name: /parts and what reaches what/ })
+		await userEvent.click(within(map).getByRole('button', { name: /^db/ }))
+		const panel = screen.getByRole('region', { name: 'db' })
+		expect(within(panel).getByRole('button', { name: /db:5432/ })).toBeInTheDocument()
+		expect(within(panel).getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/w/w1/databases/v2')
+	})
+
+	it('shows production and switches to staging, keeping it in the address', async () => {
+		api('viewer', [booking])
+		const router = renderAt('/w/w1/projects/p1')
+		const envs = await screen.findByRole('radiogroup', { name: 'Environment' })
+		expect(within(envs).getByRole('radio', { name: 'production' })).toHaveAttribute('aria-checked', 'true')
+		await userEvent.click(within(envs).getByRole('radio', { name: 'staging' }))
+		await waitFor(() => expect(router.state.location.search).toEqual({ env: 'staging' }))
+		expect((await screen.findAllByText('Not deployed yet')).length).toBeGreaterThan(0)
+	})
+
+	it('opens the environment named in the address', async () => {
+		api('viewer', [booking])
+		renderAt('/w/w1/projects/p1?env=staging')
+		const map = await screen.findByRole('group', { name: /parts and what reaches what/ })
+		expect(await within(map).findByRole('button', { name: /^api/ })).toBeInTheDocument()
+	})
+
+	it('a developer adds a part from the app page; a viewer cannot', async () => {
+		api('developer', [booking])
+		renderAt('/w/w1/projects/p1')
+		await userEvent.click(await screen.findByRole('button', { name: 'Add a part' }))
+		expect(await screen.findByRole('dialog')).toBeInTheDocument()
+	})
+
+	it('a viewer changes nothing', async () => {
+		api('viewer', [booking])
+		renderAt('/w/w1/projects/p1')
+		await screen.findByRole('group', { name: /parts and what reaches what/ })
+		expect(screen.queryByRole('button', { name: 'Add a part' })).not.toBeInTheDocument()
+	})
+
+	it('shows its To do and exceptions, and ticks one off', async () => {
+		const calls = api('developer', [booking], {
+			[`GET ${W}/projects/p1/notes`]: {
+				body: {
+					notes: [
+						{
+							id: 'n1',
+							kind: 'exception',
+							text: 'Runs its own nginx in front of the app, not the Stackstead way.',
+							doneAt: null,
+						},
+						{ id: 'n2', kind: 'todo', text: 'Set cache headers in the app itself.', doneAt: null },
+					],
+				},
+			},
+			[`PUT ${W}/notes/n2`]: { body: {} },
+		})
+		renderAt('/w/w1/projects/p1')
+		expect(await screen.findByText(/Runs its own nginx/)).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('checkbox', { name: 'Set cache headers in the app itself.' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'PUT' && c.path.endsWith('/notes/n2'))?.body).toEqual({
+				done: true,
+			}),
+		)
+	})
+
+	it('an app not found says so', async () => {
+		api('owner', [booking])
+		renderAt('/w/w1/projects/nope')
+		expect(await screen.findByRole('heading', { level: 1, name: 'App not found' })).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: 'All apps' })).toHaveAttribute('href', '/w/w1/projects')
+	})
+
+	it('an app with no environment yet says how to start', async () => {
+		api('owner', [website], {
+			[`GET ${W}/projects/p2/map`]: { body: { environment: null, environments: [], parts: [] } },
+			[`GET ${W}/projects/p2/notes`]: { body: { notes: [] } },
+		})
+		renderAt('/w/w1/projects/p2')
+		expect(await screen.findByText(/no environment yet/i)).toBeInTheDocument()
+	})
+})
