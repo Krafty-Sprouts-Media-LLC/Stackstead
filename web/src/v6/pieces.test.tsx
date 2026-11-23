@@ -3,12 +3,15 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { Empty } from './empty'
 import { Figures } from './figures'
 import { appHue, Lane } from './lane'
 import { Meter } from './meter'
 import { Problem } from './problem'
 import { Section } from './section'
 import { Seg } from './seg'
+import { StateWord } from './state'
+import { Table } from './table'
 
 /** A Seg with its own state, for the keyboard test. */
 function SizePick() {
@@ -153,5 +156,31 @@ describe('Meter and Section', () => {
 		)
 		expect(screen.getByText('Tokens are never shown again after saving.')).toBeVisible()
 		expect(screen.getByRole('heading', { name: 'Tokens' })).toBeInTheDocument()
+	})
+
+	it('a state word says the state in words and hides its dot from screen readers', () => {
+		const { container } = render(<StateWord tone="err">Failing</StateWord>)
+		expect(screen.getByText('Failing')).toHaveClass('text-err-ink')
+		expect(container.querySelector('[aria-hidden="true"]')).toHaveClass('bg-err')
+	})
+
+	it('a table shows its empty text with no rows, and named headers and cells with rows', () => {
+		const cols = [{ id: 'n', h: 'Name', cell: (r: { n: string }) => r.n }]
+		const { rerender } = render(
+			<Table label="Things" rows={[]} rowKey={(r) => r.n} cols={cols} empty="Nothing yet." />,
+		)
+		expect(screen.getByText('Nothing yet.')).toBeInTheDocument()
+		rerender(
+			<Table label="Things" rows={[{ n: 'web' }]} rowKey={(r) => r.n} cols={cols} empty="Nothing yet." />,
+		)
+		const table = screen.getByRole('table', { name: 'Things' })
+		expect(within(table).getByRole('columnheader', { name: 'Name' })).toBeInTheDocument()
+		expect(within(table).getByRole('cell', { name: 'web' })).toBeInTheDocument()
+	})
+
+	it('an empty state says what is missing and offers its step', () => {
+		render(<Empty title="No apps yet" text="Add one." action={<button type="button">Add an app</button>} />)
+		expect(screen.getByText('No apps yet')).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: 'Add an app' })).toBeInTheDocument()
 	})
 })

@@ -4,8 +4,8 @@
 // instead of a broken page.
 import { Outlet, useNavigate, useParams } from '@tanstack/react-router'
 import { useMe } from '@/auth/session'
-import { EmptyState, PageHeader } from '@/components/kit'
 import { Button } from '@/components/ui/button'
+import { Empty } from '../empty'
 
 /** Renders the page while the person is a member, else says they no longer are. */
 export function WorkspaceGate() {
@@ -15,19 +15,20 @@ export function WorkspaceGate() {
 	const member = me.data?.workspaces.some((w) => w.id === ws)
 	if (me.data && !member)
 		return (
-			<>
-				<PageHeader title="Not in this workspace" />
-				<EmptyState
-					icon="ph-users"
-					title="You are no longer in this workspace"
-					text="You left it, or an owner or admin removed you. Ask them to invite you again if you need it."
-					action={
-						<Button size="sm" variant="outline" onClick={() => navigate({ to: '/' })}>
-							Go to your workspaces
-						</Button>
-					}
-				/>
-			</>
+			<div className="mx-auto max-w-270 py-3">
+				<h1 className="text-title font-semibold tracking-tight">Not in this workspace</h1>
+				<div className="mt-7">
+					<Empty
+						title="You are no longer in this workspace"
+						text="You left it, or an owner or admin removed you. Ask them to invite you again if you need it."
+						action={
+							<Button size="sm" variant="outline" onClick={() => navigate({ to: '/' })}>
+								Go to your workspaces
+							</Button>
+						}
+					/>
+				</div>
+			</div>
 		)
 	return <Outlet />
 }

@@ -4,7 +4,10 @@
 /** A string no source file may contain, and why. */
 export type Retired = { find: string; why: string }
 
-export const RETIRED: Retired[] = [{ find: 'cobalt-', why: "demo v2's accent, replaced by brand (v6)" }]
+export const RETIRED: Retired[] = [
+	{ find: 'cobalt-', why: "demo v2's accent, replaced by brand (v6)" },
+	{ find: 'components/kit', why: "the old screens' kit, replaced by the pieces in v6/ (removed 2026-11-23)" },
+]
 
 /** Files allowed a raw colour or a Tailwind palette colour, each with the reason. */
 export const COLOUR_OK: { file: string; why: string }[] = [
@@ -30,4 +33,4 @@ export const COLOUR_OK: { file: string; why: string }[] = [
  * Old screens that still use Tailwind's own palette (text-emerald-500 and the like).
  * This list only shrinks: a file leaves it when its v6 version lands, and no file joins it.
  */
-export const PALETTE_OLD: string[] = ['components/kit.tsx', 'shell/Bell.tsx']
+export const PALETTE_OLD: string[] = []

@@ -22,10 +22,7 @@ import {
 import type { ActorKind, Me, MetricsRange } from './api/types'
 import { AuthLayout, FormError } from './auth/layout'
 import { isSignedOut, meQuery, safeRedirect, setupStatusQuery } from './auth/session'
-import { RANGES } from './components/kit'
 import { Button } from './components/ui/button'
-import { NotFoundPage } from './routes/NotFoundPage'
-import { WorkspaceGate } from './routes/WorkspaceGate'
 import { Shell } from './shell/shell'
 import { THINGS, type ThingKind, visibleSections } from './shell/things'
 import { ActivityPage, WHO } from './v6/activity/ActivityPage'
@@ -50,8 +47,11 @@ import { DeploymentsPage } from './v6/deployments/DeploymentsPage'
 import { HomePage } from './v6/home/HomePage'
 import { ImportPage } from './v6/imports/ImportPage'
 import { ImportsPage } from './v6/imports/ImportsPage'
+import { NotFoundPage } from './v6/misc/NotFoundPage'
+import { WorkspaceGate } from './v6/misc/WorkspaceGate'
 import { ServicePage, type ServiceTab } from './v6/part/PartPage'
 import type { SetupSection } from './v6/part/Settings'
+import { RANGES } from './v6/ranges'
 import { ServerPage as ServerOverview } from './v6/servers/ServerPage'
 import { ServerPage, type ServerTab } from './v6/servers/ServerSection'
 import { ServersPage } from './v6/servers/ServersPage'
@@ -256,7 +256,7 @@ const serversRoute = createRoute({
 	},
 })
 
-const RANGE_KEYS = new Set<string>(RANGES)
+const RANGE_KEYS = new Set<string>(RANGES.map(([r]) => r))
 
 const serverRange = (s: Record<string, unknown>): { range?: MetricsRange } => ({
 	range: typeof s.range === 'string' && RANGE_KEYS.has(s.range) ? (s.range as MetricsRange) : undefined,

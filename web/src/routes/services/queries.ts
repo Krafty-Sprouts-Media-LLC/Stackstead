@@ -7,7 +7,7 @@ import { queryOptions, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import type { Service } from '@/api/apps'
 import { api } from '@/api/client'
-import type { Tone } from '@/components/kit'
+import type { Tone } from '@/lib/tone'
 
 const base = (ws: string) => `/api/v1/workspaces/${ws}`
 

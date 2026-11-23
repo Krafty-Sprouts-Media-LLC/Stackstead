@@ -4,7 +4,7 @@
 import { queryOptions } from '@tanstack/react-query'
 import type { Project, ServiceSummary } from '@/api/apps'
 import { api } from '@/api/client'
-import type { Tone } from '@/components/kit'
+import type { Tone } from '@/lib/tone'
 
 /** The engines on offer (internal/databases). */
 export type Engine = 'postgres' | 'redis'

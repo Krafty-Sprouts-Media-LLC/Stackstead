@@ -4,7 +4,7 @@
 import { queryOptions } from '@tanstack/react-query'
 import type { Environment, ServiceSummary } from '@/api/apps'
 import { api } from '@/api/client'
-import type { Tone } from '@/components/kit'
+import type { Tone } from '@/lib/tone'
 
 /** A registry login or another connection (internal/integrations Integration). Secrets are never sent. */
 export type Integration = {

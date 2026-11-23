@@ -13,13 +13,14 @@ import { type KeyboardEvent, useEffect, useMemo, useState } from 'react'
 import { workspaceDeploymentsQuery } from '@/api/apps'
 import { api } from '@/api/client'
 import { useMe } from '@/auth/session'
-import { Dot } from '@/components/kit'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Icon } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 import { serviceTone } from '@/routes/projects/queries'
 import { serversQuery } from '@/routes/servers/queries'
+import { Dot } from '@/v6/dot'
 import { attention } from '@/v6/home/attention'
+import { dot } from '@/v6/part/tone'
 import { useWorkspace } from '@/workspace'
 import { sectionPath, visibleSections } from '../things'
 import { type Place, recentPlaces, rememberPlace } from './recent'
@@ -82,7 +83,7 @@ export function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChan
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent
 				showCloseButton={false}
-				className="top-[18%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-xl"
+				className="top-1/6 translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-xl"
 			>
 				<DialogTitle className="sr-only">Find anything</DialogTitle>
 				{open && <Box close={() => onOpenChange(false)} />}
@@ -231,8 +232,8 @@ function Box({ close }: { close: () => void }) {
 	const looked = found.data?.looked
 	return (
 		<div>
-			<div className="flex h-[50px] items-center gap-2.5 border-b px-4">
-				<SearchIcon className="size-[18px] shrink-0 text-ink-3" />
+			<div className="flex h-12.5 items-center gap-2.5 border-b px-4">
+				<SearchIcon className="size-4.5 shrink-0 text-ink-3" />
 				<input
 					role="combobox"
 					aria-expanded="true"
@@ -252,11 +253,11 @@ function Box({ close }: { close: () => void }) {
 							? `What to do with ${chosen.name}…`
 							: 'Find a service, address, deployment, person or setting…'
 					}
-					className="h-full min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-ink-3"
+					className="h-full min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-ink-3"
 				/>
-				<kbd className="rounded border bg-sunken px-1.5 text-[11px] text-ink-3">Esc</kbd>
+				<kbd className="rounded border bg-sunken px-1.5 text-tag text-ink-3">Esc</kbd>
 			</div>
-			<div id="find-list" role="listbox" aria-label="Results" className="max-h-[60vh] overflow-y-auto p-1.5">
+			<div id="find-list" role="listbox" aria-label="Results" className="max-h-150 overflow-y-auto p-1.5">
 				{searching && found.isError && (
 					<p className="px-3 py-6 text-center text-ink-2">Could not search. {found.error.message}</p>
 				)}
@@ -264,7 +265,7 @@ function Box({ close }: { close: () => void }) {
 					<div className="px-3 py-5">
 						<b className="block font-semibold">{`Nothing is called "${typed}"`}</b>
 						{looked && (
-							<p className="mt-1 text-[13px] text-ink-2">
+							<p className="mt-1 text-ui text-ink-2">
 								{`Looked through ${looked.services ?? 0} services, ${looked.servers ?? 0} servers, ${looked.deployments ?? 0} deployments, ${looked.people ?? 0} people and every variable's name, in the projects you are in. Values of variables and secrets are never searched.`}
 							</p>
 						)}
@@ -273,7 +274,7 @@ function Box({ close }: { close: () => void }) {
 				{groups.map((g) => (
 					// biome-ignore lint/a11y/useSemanticElements: a group of options inside a listbox is ARIA's pattern; a fieldset is for forms.
 					<div key={g.label} role="group" aria-label={g.label}>
-						<div className="flex items-baseline gap-2 px-2.5 pt-2.5 pb-1 text-[12px] font-semibold text-ink-3">
+						<div className="flex items-baseline gap-2 px-2.5 pt-2.5 pb-1 text-note font-semibold text-ink-3">
 							{g.label}
 						</div>
 						{g.options.map((o) => {
@@ -288,33 +289,31 @@ function Box({ close }: { close: () => void }) {
 									onClick={() => go(o)}
 									onKeyDown={() => undefined}
 									className={cn(
-										'flex min-h-9 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1 text-[13.5px]',
+										'flex min-h-9 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1 text-ui',
 										here && 'bg-sunken',
 									)}
 								>
 									<Icon name={o.icon} className="size-4 shrink-0 text-ink-3" />
-									<b className="max-w-[60%] shrink-0 truncate font-medium" title={o.label}>
+									<b className="max-w-3/5 shrink-0 truncate font-medium" title={o.label}>
 										{o.label}
 									</b>
 									{o.hint && (
-										<span className="min-w-0 flex-1 truncate text-left text-[12.5px] text-ink-3">
-											{o.hint}
-										</span>
+										<span className="min-w-0 flex-1 truncate text-left text-note text-ink-3">{o.hint}</span>
 									)}
-									{o.state && <Dot tone={serviceTone(o.state)[0]} className="ml-auto" />}
+									{o.state && <Dot tone={dot(serviceTone(o.state)[0])} className="ml-auto" />}
 									{here && o.service && !chosen && (
-										<kbd className="ml-1 rounded border bg-surface px-1.5 text-[11px] text-ink-3">Tab</kbd>
+										<kbd className="ml-1 rounded border bg-surface px-1.5 text-tag text-ink-3">Tab</kbd>
 									)}
 								</div>
 							)
 						})}
 						{g.more != null && g.more > 0 && (
-							<p className="px-2.5 pb-1 text-[12px] text-ink-3">{`${g.more} more`}</p>
+							<p className="px-2.5 pb-1 text-note text-ink-3">{`${g.more} more`}</p>
 						)}
 					</div>
 				))}
 			</div>
-			<div className="flex items-center gap-3.5 border-t bg-bg px-4 py-2 text-[12px] text-ink-3">
+			<div className="flex items-center gap-3.5 border-t bg-bg px-4 py-2 text-note text-ink-3">
 				<span>↑ ↓ move</span>
 				<span>Enter open</span>
 				<span>{chosen ? 'Esc back to the results' : 'Tab what you can do with a service'}</span>

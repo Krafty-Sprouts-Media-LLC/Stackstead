@@ -9,9 +9,10 @@ import { useState } from 'react'
 import { alertCountQuery, alertsQuery, causeShort, pausedSentence, SEVERITY } from '@/api/alerts'
 import { updatesQuery } from '@/api/updates'
 import { useMe } from '@/auth/session'
-import { Dot } from '@/components/kit'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
+import { Dot } from '@/v6/dot'
+import { dot } from '@/v6/part/tone'
 import { HrefLink } from './thing-nav'
 
 /** The bell for a workspace. */
@@ -44,58 +45,54 @@ export function Bell({ ws }: { ws: string }) {
 					<span
 						aria-hidden
 						className={cn(
-							'absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] font-semibold',
-							outage ? 'bg-err text-white' : 'bg-warn-soft text-warn-ink',
+							'absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full px-1 text-tag font-semibold',
+							outage ? 'bg-err text-bg' : 'bg-warn-soft text-warn-ink',
 						)}
 					>
 						{n}
 					</span>
 				)}
 			</PopoverTrigger>
-			<PopoverContent align="end" className="w-[360px] p-0">
-				<div className="flex items-baseline gap-2 border-b px-4 py-2.5">
-					<b className="text-[13.5px]">{n === 0 ? 'Nothing is open' : `${n} open`}</b>
+			<PopoverContent align="end" className="w-90 p-0">
+				<div className="flex items-baseline gap-2 border-b border-line px-4 py-2.5">
+					<b className="text-ui">{n === 0 ? 'Nothing is open' : `${n} open`}</b>
 				</div>
 				{count.data?.paused && (
-					<p className="border-b bg-sunken/60 px-4 py-2.5 text-[12.5px] text-ink-2">
+					<p className="border-b border-line bg-sunken px-4 py-2.5 text-note text-ink-2">
 						{pausedSentence(count.data)}
 					</p>
 				)}
 				{n === 0 ? (
-					<p className="px-4 py-4 text-[13px] text-ink-2">
+					<p className="px-4 py-4 text-ui text-ink-2">
 						Sites, apps, servers, scheduled jobs and backups are fine.
 					</p>
 				) : (
-					<ul className="divide-y">
+					<ul className="divide-y divide-line">
 						{newest.map((a) => (
 							<li key={a.id}>
 								<HrefLink
 									href={a.link || `/w/${ws}/alerts`}
-									className="grid grid-cols-[10px_minmax(0,1fr)] items-baseline gap-x-2.5 px-4 py-2.5 hover:bg-sunken/60"
+									className="flex items-baseline gap-2.5 px-4 py-2.5 hover:bg-sunken"
 								>
-									<Dot tone={SEVERITY[a.severity].tone} />
-									<span className="truncate text-[13px] font-semibold">{a.title}</span>
-									<span />
-									<span className="truncate text-[12px] text-ink-3">{a.what}</span>
-									{a.cause && (
-										<>
-											<span />
-											<span className="truncate text-[12px] text-ink-2">{causeShort(a.cause)}</span>
-										</>
-									)}
+									<Dot tone={dot(SEVERITY[a.severity].tone)} className="shrink-0" />
+									<span className="grid min-w-0">
+										<span className="truncate text-ui font-semibold">{a.title}</span>
+										<span className="truncate text-note text-ink-3">{a.what}</span>
+										{a.cause && <span className="truncate text-note text-ink-2">{causeShort(a.cause)}</span>}
+									</span>
 								</HrefLink>
 							</li>
 						))}
 					</ul>
 				)}
 				{waiting && (
-					<div className="border-t px-4 py-2.5 text-[13px]">
+					<div className="border-t border-line px-4 py-2.5 text-ui">
 						<HrefLink href={`/w/${ws}/settings/control`} className="text-ink hover:underline">
 							Stackstead {waiting} is available
 						</HrefLink>
 					</div>
 				)}
-				<div className="border-t px-4 py-2.5 text-[13px] font-medium">
+				<div className="border-t border-line px-4 py-2.5 text-ui font-medium">
 					<HrefLink href={`/w/${ws}/alerts${n === 0 ? '/history' : ''}`} className="text-ink hover:underline">
 						{n === 0 ? 'History' : 'All alerts'}
 					</HrefLink>
