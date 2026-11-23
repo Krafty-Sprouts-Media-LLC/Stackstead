@@ -161,6 +161,7 @@ func NewRouter(d Deps) *http.ServeMux {
 		publicURL = func() string { return fixed }
 	}
 	registerTenancyActions(d.Actions, d.Store, publicURL)
+	registerWorkspaceSettingsActions(d.Actions)
 	registerMemberActions(d.Actions, d.Store)
 	registerPeopleActions(d.Actions, d.Store, publicURL)
 	projects.RegisterActions(d.Actions)
@@ -227,6 +228,7 @@ func NewRouter(d Deps) *http.ServeMux {
 		s.mountStaged(h)
 		s.mountSearch(h)
 		s.mountIntegrations(h)
+		s.mountWorkspaceSettings(h)
 		s.mountCompose(h)
 		github.RegisterActions(d.Actions, d.Box, github.Options{BaseURL: d.GitHubURL, Client: d.GitHubClient, PublicURL: s.publicURL, AccessLost: services.SourceAccessLost})
 		// A service's Git source asks GitHub as the installation, through
