@@ -39,7 +39,6 @@ export const PALETTE_OLD: string[] = [
 	'routes/deployments/StepLog.tsx',
 	'routes/deployments/Timeline.tsx',
 	'routes/servers/AddServerDialog.tsx',
-	'routes/servers/ServersPage.tsx',
 	'routes/services/DeploymentsTab.tsx',
 	'routes/services/LogSearch.tsx',
 	'routes/services/LogsTab.tsx',
