@@ -7,6 +7,14 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [0.8.0-rc.3] - 2026-11-23
+
+The whole dashboard is now v6's: a part's page, databases, an app's own sections, adding an app, the bell and Find anything join the screens rc.2 brought. Nothing is shown in the old look any more, and no page opens a second menu in the sidebar: every page lists its own sections as tabs. Update with the **Update** button; nothing to do on your servers. Try it on a test server before production.
+
+### Known issues
+- Minor findings on the new screens are listed in [#447](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/447), [#448](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/448), [#449](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/449), [#450](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/450), [#451](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/451) and [#452](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/452).
+- Three Go vulnerabilities reached by Stackstead's code are being fixed in a patch release ([#444](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/444)).
+
 ### Changed
 - **Add an app is v6's:** where its code is, what Stackstead found, its parts, where it runs, its address, its data and what it needs, then one Deploy, in v6's look; the first deploy's log sits on the terminal surface.
 - **A part's page has v6's header and tabs:** its name, state, facts in a line, Open and Deploy at the top; Overview, Metrics, Deployments, Scheduled runs, Logs, Backups and Settings as tabs under it, and Settings lists its sections beside them, instead of a second menu in the sidebar. A server's tabs no longer open that second menu either. The tabs' contents follow.
