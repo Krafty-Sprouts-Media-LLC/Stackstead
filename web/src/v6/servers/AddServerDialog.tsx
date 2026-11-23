@@ -1,15 +1,13 @@
-// Add server: a name first, then one command to run as root on the machine
+// Add server (v6): a name first, then one command to run as root on the machine
 // (single use, expires in 1 hour). The dialog watches the servers list and
 // says "Connected" when a server with that name calls in.
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { CheckIcon, CopyIcon, LoaderCircleIcon } from 'lucide-react'
 import { useState } from 'react'
-import { toast } from 'sonner'
 import { api } from '@/api/client'
 import type { JoinCode, Server } from '@/api/types'
 import { FormError } from '@/auth/layout'
-import { Hint, Status } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -21,20 +19,14 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
-import { serversQuery } from './queries'
+import { serversQuery } from '@/routes/servers/queries'
+import { copy } from '../copy'
+import { StateWord } from '../state'
 
 /** The systems the install script accepts (internal/install). */
 export const SUPPORTED = 'Ubuntu 26.04 or 24.04, Debian 13 or 12'
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,30}$/
-
-/** Copies text and says so. */
-export function copy(text: string) {
-	navigator.clipboard.writeText(text).then(
-		() => toast.success('Copied.'),
-		() => toast.error('Could not copy. Select the text and copy it yourself.'),
-	)
-}
 
 /** The dialog. name pre-fills it, for showing a new command for a known server. */
 export function AddServerDialog({
@@ -91,13 +83,13 @@ function AddServer({ ws, initialName = '', close }: { ws: string; initialName?: 
 					</DialogDescription>
 				</DialogHeader>
 				<div>
-					<p className="text-[13px] font-medium">Run this on {name} as root</p>
-					<Hint>
+					<p className="text-ui font-medium break-all">Run this on {name} as root</p>
+					<p className="text-note text-ink-3">
 						It checks the system and installs the Stackstead helper, then the server calls in by itself. No
 						ports or SSH passwords are shared.
-					</Hint>
-					<div className="relative mt-2">
-						<pre className="overflow-x-auto rounded-md bg-zinc-950 p-3 pr-20 font-mono text-[12px] leading-relaxed break-all whitespace-pre-wrap text-zinc-200">
+					</p>
+					<div className="relative mt-2 min-w-0">
+						<pre className="overflow-x-auto rounded-lg bg-term p-3 pr-20 font-mono text-note leading-relaxed break-all whitespace-pre-wrap text-term-ink">
 							{command}
 						</pre>
 						<Button
@@ -110,16 +102,18 @@ function AddServer({ ws, initialName = '', close }: { ws: string; initialName?: 
 							Copy
 						</Button>
 					</div>
-					<ul className="mt-2 space-y-0.5 text-[12px] text-muted-foreground">
+					<ul className="mt-2 space-y-0.5 text-note text-ink-3">
 						<li>Single use: the join code {code} works once, then it is spent.</li>
 						<li>Works until {until}. Close this and come back for a new one any time.</li>
 						<li>Supported systems: {SUPPORTED}.</li>
 					</ul>
-					<div className="mt-3 text-[13px]" aria-live="polite">
+					<div className="mt-3 text-ui" aria-live="polite">
 						{joined ? (
-							<Status tone="ok">Connected. {name} called in.</Status>
+							<StateWord tone="ok" className="whitespace-normal">
+								Connected. {name} called in.
+							</StateWord>
 						) : (
-							<span className="flex items-center gap-2 text-muted-foreground">
+							<span className="flex items-center gap-2 text-ink-3">
 								<LoaderCircleIcon className="size-4 animate-spin text-brand" aria-hidden />
 								Waiting for {name} to call in.
 							</span>
@@ -155,7 +149,7 @@ function AddServer({ ws, initialName = '', close }: { ws: string; initialName?: 
 				</DialogDescription>
 			</DialogHeader>
 			<form
-				className="space-y-3 text-[13px]"
+				className="space-y-3 text-ui"
 				onSubmit={(e) => {
 					e.preventDefault()
 					if (valid) create.mutate(name)
@@ -174,12 +168,12 @@ function AddServer({ ws, initialName = '', close }: { ws: string; initialName?: 
 						className="font-mono"
 						autoComplete="off"
 					/>
-					<Hint className="mt-1">
+					<p className="mt-1 text-note text-ink-3">
 						Lowercase letters, numbers and hyphens. Shown in the dashboard; the machine's own hostname is not
 						changed.
-					</Hint>
+					</p>
 				</div>
-				<p className="text-muted-foreground">
+				<p className="text-ink-2">
 					Next, you get one command to run as root. Supported systems: {SUPPORTED}.
 				</p>
 				<FormError>{create.error?.message}</FormError>

@@ -1,15 +1,13 @@
-// One server: status, facts, usage with a time range (gaps where the helper
-// could not report), and its settings (rename; remove for owners).
-
+// One server's Builds and Settings tabs (v6): the same head and tabs as its
+// Overview (head.tsx), then the tab: its build limits (Builds.tsx), or its
+// settings (rename; remove for owners).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { TerminalSquareIcon } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { useState } from 'react'
 import { toast } from 'sonner'
 import { ApiError, api } from '@/api/client'
 import type { MetricsRange, Server } from '@/api/types'
 import { FormError } from '@/auth/layout'
-import { EmptyState, Facts, Hint, PageHeader, PageTitle, Panel, type Tone } from '@/components/kit'
 import {
 	AlertDialog,
 	AlertDialogCancel,
@@ -23,17 +21,17 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
-import { ago, when } from '@/lib/format'
+import { serverQuery } from '@/routes/servers/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
+import { Empty } from '../empty'
+import { Section } from '../section'
 import { AddServerDialog } from './AddServerDialog'
 import { BuildsSection } from './Builds'
-import { CONN, load, size, usage, version } from './parts'
-import { serverQuery } from './queries'
+import { ServerHead, type ServerTab } from './head'
 
-/** The server page's tabs. */
-export type ServerTab = 'overview' | 'builds' | 'settings'
+export type { ServerTab }
 
-/** The page for server id. */
+/** The page for server id, on its Builds or Settings tab. */
 export function ServerPage({ id, tab }: { id: string; tab: ServerTab; range?: MetricsRange }) {
 	const w = useCurrentWorkspace()
 	const navigate = useNavigate()
@@ -42,7 +40,7 @@ export function ServerPage({ id, tab }: { id: string; tab: ServerTab; range?: Me
 
 	if (server.isPending)
 		return (
-			<div className="space-y-3" role="status" aria-label="Loading server">
+			<div className="mx-auto max-w-270 space-y-3 py-3" role="status" aria-label="Loading server">
 				<Skeleton className="h-8 w-60" />
 				<Skeleton className="h-16 w-full" />
 				<Skeleton className="h-40 w-full" />
@@ -51,11 +49,10 @@ export function ServerPage({ id, tab }: { id: string; tab: ServerTab; range?: Me
 	if (server.isError) {
 		const gone = server.error instanceof ApiError && server.error.status === 404
 		return (
-			<>
-				<PageHeader title="Server" />
+			<div className="mx-auto max-w-270 py-3">
+				<h1 className="mb-5 text-title font-semibold tracking-tight">Server</h1>
 				{gone ? (
-					<EmptyState
-						icon="ph-hard-drives"
+					<Empty
 						title="Server not found"
 						text="It may belong to another workspace, or it was removed."
 						action={
@@ -76,62 +73,17 @@ export function ServerPage({ id, tab }: { id: string; tab: ServerTab; range?: Me
 						</Button>
 					</div>
 				)}
-			</>
+			</div>
 		)
 	}
 
 	const s = server.data
-	const u = usage(s)
-	const [tone, word] = CONN[s.status]
-	const status: { tone: Tone; word: string; sentence: ReactNode } =
-		u && u.disk >= 80
-			? {
-					tone: 'warn',
-					word: 'Needs attention',
-					sentence: `${s.statusSentence} The disk is ${u.disk}% full; you get an alert at 90%.`,
-				}
-			: { tone, word, sentence: s.statusSentence }
-	const unknown = <span className="text-muted-foreground">Not known yet</span>
 	return (
-		<>
-			<PageTitle
-				kind="server"
-				title={s.name}
-				state={{ tone: status.tone, label: status.word }}
-				sentence={status.sentence}
-				actions={
-					s.status === 'waiting' &&
-					atLeast(w.role, 'admin') && (
-						<Button size="sm" onClick={() => setInstall(true)}>
-							<TerminalSquareIcon data-icon="inline-start" />
-							Show install command
-						</Button>
-					)
-				}
-			/>
-			<Facts
-				items={[
-					['Hostname', s.hostname || unknown],
-					['System', s.os ? `${s.os} ${s.osVersion}, ${s.arch}` : unknown],
-					['Size', size(s) ?? unknown],
-					[
-						'Load (1 min)',
-						s.status === 'online' && s.latest
-							? load(s.latest.load1)
-							: s.status === 'offline'
-								? 'No live data'
-								: unknown,
-					],
-					[
-						'Helper',
-						s.status === 'waiting' ? 'Not connected yet' : `${version(s.agentVersion)}, ${ago(s.lastSeenAt)}`,
-					],
-					['Added', when(s.createdAt)],
-				]}
-			/>
-			<div className="mt-5">{tab === 'builds' ? <BuildsSection s={s} /> : <ServerSettings s={s} />}</div>
+		<div className="mx-auto max-w-270 py-3">
+			<ServerHead s={s} tab={tab} onInstall={() => setInstall(true)} />
+			<div className="mt-7">{tab === 'builds' ? <BuildsSection s={s} /> : <ServerSettings s={s} />}</div>
 			<AddServerDialog ws={w.id} open={install} onOpenChange={setInstall} name={s.name} />
-		</>
+		</div>
 	)
 }
 
@@ -169,10 +121,10 @@ function ServerSettings({ s }: { s: Server }) {
 	})
 
 	return (
-		<div className="space-y-5">
-			<Panel
+		<div className="space-y-10">
+			<Section
 				title="General"
-				actions={
+				action={
 					canRename && (
 						<Button
 							size="sm"
@@ -185,11 +137,11 @@ function ServerSettings({ s }: { s: Server }) {
 					)
 				}
 			>
-				<div className="grid gap-1.5 sm:grid-cols-[200px_1fr] sm:items-center">
-					<label htmlFor="srv-set-name" className="text-[13px] font-medium">
+				<div className="grid gap-1.5 border-t border-line pt-3 sm:grid-cols-3 sm:items-start sm:gap-4">
+					<label htmlFor="srv-set-name" className="text-ui font-medium sm:pt-1.5">
 						Name
 					</label>
-					<div>
+					<div className="min-w-0 sm:col-span-2">
 						<Input
 							id="srv-set-name"
 							value={name}
@@ -197,23 +149,23 @@ function ServerSettings({ s }: { s: Server }) {
 							className="max-w-sm font-mono"
 							disabled={!canRename}
 						/>
-						<Hint className="mt-1">
+						<p className="mt-1 text-note text-ink-3">
 							{canRename
 								? "Shown in the dashboard. The machine's own hostname is not changed."
 								: 'Only owners and admins can rename servers.'}
-						</Hint>
+						</p>
 					</div>
 				</div>
 				<div className="mt-3">
 					<FormError>{rename.error?.message}</FormError>
 				</div>
-			</Panel>
+			</Section>
 
-			<Panel title="Danger zone" className="ring-destructive/30">
-				<div className="flex flex-wrap items-center justify-between gap-3">
-					<div className="min-w-0 text-[13px]">
-						<p className="font-medium">Remove {s.name}</p>
-						<p className="text-muted-foreground">
+			<Section title="Danger zone">
+				<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3 ring-1 ring-line">
+					<div className="min-w-0 text-ui">
+						<p className="font-medium break-all">Remove {s.name}</p>
+						<p className="text-ink-2">
 							{canRemove
 								? 'Its helper can no longer connect. The machine itself is not deleted at the provider.'
 								: 'Only owners can remove servers.'}
@@ -231,7 +183,7 @@ function ServerSettings({ s }: { s: Server }) {
 						Remove server
 					</Button>
 				</div>
-			</Panel>
+			</Section>
 
 			<AlertDialog open={removing} onOpenChange={setRemoving}>
 				<AlertDialogContent>
@@ -243,7 +195,7 @@ function ServerSettings({ s }: { s: Server }) {
 						</AlertDialogDescription>
 					</AlertDialogHeader>
 					<div className="space-y-1.5">
-						<label htmlFor="srv-remove-confirm" className="text-[13px]">
+						<label htmlFor="srv-remove-confirm" className="text-ui">
 							Type <span className="font-mono font-medium">{s.name}</span> to confirm
 						</label>
 						<Input

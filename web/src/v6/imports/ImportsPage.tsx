@@ -1,4 +1,4 @@
-// Moving in from Dokploy (redesign/v3/import-dokploy-2.html), step 1: the
+// Moving in from Dokploy, v6 (redesign/v3/import-dokploy-2.html), step 1: the
 // owner's moves, and connecting to a Dokploy with an API key that is only
 // read, then choosing its project and the Stackstead server it moves to.
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -6,18 +6,37 @@ import { useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { projectsQuery } from '@/api/apps'
 import { choose, connect, type DokployProject, movesQuery } from '@/api/imports'
-import { A, PageHeader, Panel, SimpleTable } from '@/components/kit'
+import { FormError } from '@/auth/layout'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { serversQuery } from '@/routes/servers/queries'
 import { useWorkspace } from '@/workspace'
+import type { DotTone } from '../dot'
+import { Field } from '../form'
+import { Go } from '../link'
+import { Section } from '../section'
+import { StateWord } from '../state'
+import { Table } from '../table'
 
-const STATE: Record<string, string> = {
-	connected: 'Connected',
-	planned: 'Read',
-	copying: 'Copied, switching',
-	finished: 'Moved',
-	cancelled: 'Cancelled',
+const STATE: Record<string, [DotTone, string]> = {
+	connected: ['run', 'Connected'],
+	planned: ['run', 'Read'],
+	copying: ['run', 'Copied, switching'],
+	finished: ['ok', 'Moved'],
+	cancelled: ['off', 'Cancelled'],
+}
+
+/** "Step n of 5", quiet at a section's right. */
+function StepOf({ n }: { n: number }) {
+	return <span className="text-note text-ink-3">Step {n} of 5</span>
+}
+
+function Header({ title, desc }: { title: string; desc: string }) {
+	return (
+		<header className="min-w-0">
+			<h1 className="text-title font-semibold tracking-tight break-words">{title}</h1>
+			<p className="mt-1.5 max-w-170 text-ink-2">{desc}</p>
+		</header>
+	)
 }
 
 export function ImportsPage({ into }: { into?: string }) {
@@ -25,10 +44,14 @@ export function ImportsPage({ into }: { into?: string }) {
 	const ws = w?.id ?? ''
 	const moves = useQuery({ ...movesQuery(ws), enabled: !!ws })
 	if (w && w.role !== 'owner')
-		return <PageHeader title="Moving in from Dokploy" desc="Only owners move projects in." />
+		return (
+			<div className="mx-auto max-w-270 py-3">
+				<Header title="Moving in from Dokploy" desc="Only owners move projects in." />
+			</div>
+		)
 	return (
-		<div className="mx-auto max-w-5xl">
-			<PageHeader
+		<div className="mx-auto grid max-w-270 gap-10 py-3">
+			<Header
 				title={into ? 'Bring its data from Dokploy' : 'Moving in from Dokploy'}
 				desc={
 					into
@@ -38,25 +61,40 @@ export function ImportsPage({ into }: { into?: string }) {
 			/>
 			<Connect ws={ws} into={into} />
 			{!!moves.data?.length && (
-				<Panel title="Your moves" pad={false} className="mt-4">
-					<SimpleTable
+				<Section title="Your moves">
+					<Table
 						rows={moves.data}
 						rowKey={(m) => m.id}
+						empty="Nothing here yet."
 						cols={[
 							{
 								id: 'project',
 								h: 'Project',
 								cell: (m) => (
-									<A to="/w/$ws/imports/$id" params={{ ws, id: m.id }}>
+									<Go
+										href={`/w/${ws}/imports/${m.id}`}
+										className="font-medium break-all underline-offset-2 hover:underline"
+									>
 										{m.projectName || m.dokployUrl}
-									</A>
+									</Go>
 								),
 							},
-							{ id: 'from', h: 'From', cell: (m) => `${m.dokployUrl} (${m.version})` },
-							{ id: 'state', h: 'State', cell: (m) => STATE[m.state] ?? m.state },
+							{
+								id: 'from',
+								h: 'From',
+								cell: (m) => <span className="break-all text-ink-2">{`${m.dokployUrl} (${m.version})`}</span>,
+							},
+							{
+								id: 'state',
+								h: 'State',
+								cell: (m) => {
+									const s = STATE[m.state]
+									return s ? <StateWord tone={s[0]}>{s[1]}</StateWord> : m.state
+								},
+							},
 						]}
 					/>
-				</Panel>
+				</Section>
 			)}
 		</div>
 	)
@@ -92,70 +130,60 @@ function Connect({ ws, into }: { ws: string; into?: string }) {
 	})
 	if (!found)
 		return (
-			<Panel
+			<Section
 				title="Connect to your Dokploy"
-				note="Step 1 of 5"
-				hint="Nothing in Dokploy is changed. Your sites keep running there until you switch each one."
+				note="Nothing in Dokploy is changed. Your sites keep running there until you switch each one."
+				action={<StepOf n={1} />}
 			>
 				<form
-					className="grid max-w-xl gap-3"
+					className="grid max-w-xl gap-4"
 					onSubmit={(e) => {
 						e.preventDefault()
 						connecting.mutate()
 					}}
 				>
-					<label htmlFor="dokploy-url" className="grid gap-1 text-[13px]">
-						Dokploy's address
-						<Input
-							id="dokploy-url"
-							value={url}
-							onChange={(e) => setUrl(e.target.value)}
-							placeholder="https://dokploy.example.com"
-							required
-						/>
-					</label>
-					<label htmlFor="dokploy-key" className="grid gap-1 text-[13px]">
-						API key
-						<Input
-							id="dokploy-key"
-							type="password"
-							value={key}
-							onChange={(e) => setKey(e.target.value)}
-							autoComplete="off"
-							required
-						/>
-						<span className="text-ink-3">
-							From Dokploy, Settings, Profile, API. Stackstead only reads with it; it is kept encrypted and
-							deleted when the move ends. The key can also change Dokploy, so you may make one just for this
-							move.
-						</span>
-					</label>
-					{error && <p className="text-[13px] text-destructive">{error}</p>}
+					<Field
+						label="Dokploy's address"
+						value={url}
+						onChange={setUrl}
+						placeholder="https://dokploy.example.com"
+						required
+					/>
+					<Field
+						label="API key"
+						type="password"
+						value={key}
+						onChange={setKey}
+						required
+						hint="From Dokploy, Settings, Profile, API. Stackstead only reads with it; it is kept encrypted and deleted when the move ends. The key can also change Dokploy, so you may make one just for this move."
+					/>
+					<FormError>{error}</FormError>
 					<div>
 						<Button type="submit" disabled={connecting.isPending}>
 							Connect
 						</Button>
 					</div>
 				</form>
-			</Panel>
+			</Section>
 		)
 	const picked = found.projects.find((p) => p.id === project)
 	return (
-		<Panel
+		<Section
 			title={`Connected to Dokploy ${found.version}`}
-			note="Step 1 of 5"
 			hint="Choose the project to move, and the Stackstead server it moves to."
+			action={<StepOf n={1} />}
 		>
-			<div className="grid max-w-xl gap-3 text-[13px]">
-				<fieldset className="grid gap-1">
-					<legend className="mb-1">Project</legend>
+			<div className="grid max-w-xl gap-4">
+				<fieldset className="grid min-w-0 gap-1.5">
+					<legend className="mb-1.5 text-ui font-medium">Project</legend>
 					{found.projects.map((p) => (
-						<label key={p.id} className="flex items-center gap-2">
+						<label key={p.id} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
 							<input
 								type="radio"
 								name="project"
 								value={p.id}
 								checked={project === p.id}
+								className="accent-brand"
 								onChange={() => {
 									setProject(p.id)
 									setName(p.name.toLowerCase())
@@ -169,10 +197,10 @@ function Connect({ ws, into }: { ws: string; into?: string }) {
 					))}
 				</fieldset>
 				{!into && (
-					<label className="grid gap-1">
-						Moves to
+					<label className="grid gap-1.5">
+						<span className="text-ui font-medium">Moves to</span>
 						<select
-							className="h-9 rounded-md border bg-transparent px-2"
+							className="h-8 rounded-lg border border-line bg-surface px-2 text-ui"
 							value={server}
 							onChange={(e) => setServer(e.target.value)}
 						>
@@ -183,16 +211,13 @@ function Connect({ ws, into }: { ws: string; into?: string }) {
 								</option>
 							))}
 						</select>
-						<span className="text-ink-3">A Stackstead server, never the Dokploy server itself.</span>
+						<span className="text-note text-ink-3">
+							A Stackstead server, never the Dokploy server itself.
+						</span>
 					</label>
 				)}
-				{!into && (
-					<label htmlFor="move-name" className="grid gap-1">
-						Name here
-						<Input id="move-name" value={name} onChange={(e) => setName(e.target.value)} />
-					</label>
-				)}
-				{error && <p className="text-destructive">{error}</p>}
+				{!into && <Field label="Name here" value={name} onChange={setName} />}
+				<FormError>{error}</FormError>
 				<div>
 					<Button
 						disabled={!picked || (!server && !into) || choosing.isPending}
@@ -202,6 +227,6 @@ function Connect({ ws, into }: { ws: string; into?: string }) {
 					</Button>
 				</div>
 			</div>
-		</Panel>
+		</Section>
 	)
 }

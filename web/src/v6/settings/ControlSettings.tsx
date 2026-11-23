@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
-import { copy } from '@/routes/servers/AddServerDialog'
+import { copy } from '../copy'
 import { Section } from '../section'
 import { StateWord } from '../state'
 

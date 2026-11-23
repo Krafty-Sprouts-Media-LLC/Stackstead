@@ -19,7 +19,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
-import { copy } from '@/routes/servers/AddServerDialog'
+import { copy } from '../copy'
 import { Section } from '../section'
 import { type Col, Table } from '../table'
 

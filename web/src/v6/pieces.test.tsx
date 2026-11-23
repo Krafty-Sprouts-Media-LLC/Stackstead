@@ -10,6 +10,23 @@ import { Problem } from './problem'
 import { Section } from './section'
 import { Seg } from './seg'
 
+/** A Seg with its own state, for the keyboard test. */
+function SizePick() {
+	const [v, setV] = useState<'a' | 'b' | 'c'>('a')
+	return (
+		<Seg
+			label="Size"
+			value={v}
+			onChange={setV}
+			options={[
+				['a', 'Small'],
+				['b', 'Medium'],
+				['c', 'Large'],
+			]}
+		/>
+	)
+}
+
 const wrap = (ui: React.ReactNode) => render(<TooltipProvider>{ui}</TooltipProvider>)
 
 describe('Figures', () => {
@@ -115,22 +132,7 @@ describe('Meter and Section', () => {
 	})
 
 	it('a segmented switch is one tab stop, and the arrow keys move the choice', () => {
-		function Pick() {
-			const [v, setV] = useState<'a' | 'b' | 'c'>('a')
-			return (
-				<Seg
-					label="Size"
-					value={v}
-					onChange={setV}
-					options={[
-						['a', 'Small'],
-						['b', 'Medium'],
-						['c', 'Large'],
-					]}
-				/>
-			)
-		}
-		render(<Pick />)
+		render(<SizePick />)
 		const [a, b, c] = screen.getAllByRole('radio')
 		expect(a).toHaveAttribute('tabindex', '0')
 		expect(b).toHaveAttribute('tabindex', '-1')

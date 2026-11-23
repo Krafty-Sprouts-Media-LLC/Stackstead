@@ -6,12 +6,9 @@ import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { ApiError } from '@/api/client'
 import { FormError } from '@/auth/layout'
-import { A, EmptyState, PageHeader, PageTitle, Panel, type Tone } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { when } from '@/lib/format'
-import { atLeast, useCurrentWorkspace } from '@/workspace'
-import { Banner, useDeployAction } from './Banners'
 import {
 	chosen,
 	isLive,
@@ -22,17 +19,23 @@ import {
 	secs,
 	stepsQuery,
 	stepWord,
-} from './model'
+} from '@/routes/deployments/model'
+import { atLeast, useCurrentWorkspace } from '@/workspace'
+import type { DotTone } from '../dot'
+import { Empty } from '../empty'
+import { Go } from '../link'
+import { StateWord } from '../state'
+import { Banner, useDeployAction } from './Banners'
 import { StepLog } from './StepLog'
 import { Timeline } from './Timeline'
 
-const STATE: Record<string, [Tone, string, string]> = {
-	queued: ['idle', 'Queued', '◷ Queued'],
+const STATE: Record<string, [DotTone, string, string]> = {
+	queued: ['off', 'Queued', '◷ Queued'],
 	running: ['run', 'Deploying', '◐ Deploying'],
 	waiting: ['warn', 'Waiting for a choice', '◷ Waiting for a choice'],
 	succeeded: ['ok', 'Live', '✓ Live'],
 	failed: ['err', 'Failed', '✕ Failed'],
-	cancelled: ['idle', 'Cancelled', '– Cancelled'],
+	cancelled: ['off', 'Cancelled', '– Cancelled'],
 }
 
 const TRIGGER: Record<string, string> = {
@@ -59,7 +62,7 @@ export function DeploymentPage({ id }: { id: string }) {
 
 	if (dep.isPending)
 		return (
-			<div className="space-y-3" role="status" aria-label="Loading the deployment">
+			<div className="mx-auto max-w-270 space-y-3 py-3" role="status" aria-label="Loading the deployment">
 				<Skeleton className="h-8 w-72" />
 				<Skeleton className="h-64 w-full" />
 			</div>
@@ -67,20 +70,18 @@ export function DeploymentPage({ id }: { id: string }) {
 	if (dep.isError || !dep.data) {
 		const gone = dep.error instanceof ApiError && dep.error.status === 404
 		return (
-			<>
-				<PageHeader title="Deployment" />
-				<Panel>
+			<div className="mx-auto max-w-270 py-3">
+				<header>
+					<h1 className="text-title font-semibold tracking-tight">Deployment</h1>
+				</header>
+				<div className="mt-7">
 					{gone ? (
-						<EmptyState
-							icon="ph-rocket-launch"
-							title="Deployment not found"
-							text="It may belong to a project you cannot see."
-						/>
+						<Empty title="Deployment not found" text="It may belong to a project you cannot see." />
 					) : (
 						<FormError>{dep.error?.message}</FormError>
 					)}
-				</Panel>
-			</>
+				</div>
+			</div>
 		)
 	}
 	return <View d={dep.data} steps={steps.data ?? []} now={now} />
@@ -124,18 +125,23 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 	const parent = list.find((r) => r.key === selected?.parent)
 	const logTitle = selected ? (parent ? `${parent.label} · ${selected.label}` : selected.label) : 'Log'
 
+	const heading = d.commitMessage || (d.commit ? d.commit.slice(0, 7) : d.tag)
+
 	return (
-		<>
-			<PageTitle
-				kind="rocket"
-				title={d.commitMessage || (d.commit ? d.commit.slice(0, 7) : d.tag)}
-				state={{ tone, label: word }}
-				sentence={
-					<span className="space-y-0.5">
+		<div className="mx-auto max-w-270 py-3">
+			<header className="flex flex-wrap items-start justify-between gap-4">
+				<div className="min-w-0 flex-1">
+					<div className="flex flex-wrap items-center gap-3">
+						<h1 className="min-w-0 text-title font-semibold tracking-tight break-words" title={heading}>
+							{heading}
+						</h1>
+						<StateWord tone={tone}>{word}</StateWord>
+					</div>
+					<p className="mt-1.5 text-ink-2">
 						<span className="block">
 							{d.commit && repo ? (
 								<a
-									className="font-mono underline"
+									className="font-mono break-all text-ink underline underline-offset-2"
 									href={`https://github.com/${repo}/commit/${d.commit}`}
 									target="_blank"
 									rel="noreferrer"
@@ -143,35 +149,40 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 									{d.commit.slice(0, 7)}
 								</a>
 							) : (
-								<span className="font-mono">{d.tag}</span>
+								<span className="font-mono break-all">{d.tag}</span>
 							)}{' '}
-							to <b>{d.environmentName}</b> · started by {TRIGGER[d.trigger] ?? d.trigger}
+							to <b className="font-medium text-ink">{d.environmentName}</b> · started by{' '}
+							{TRIGGER[d.trigger] ?? d.trigger}
 							{d.startedBy ? ` (${d.startedBy})` : ''} at {when(d.createdAt)} ·{' '}
 							{live ? `${elapsed} so far` : `took ${elapsed}`}
 							{d.label && ` · ${d.label}`}
 						</span>
-						<span className="block">
+						<span className="mt-0.5 block">
 							{d.groupName ? (
 								<>
-									Deploy group <b>{d.groupName}</b>: {d.services.length} service
+									Deploy group <b className="font-medium text-ink">{d.groupName}</b>: {d.services.length}{' '}
+									service
 									{d.services.length === 1 ? '' : 's'} that go live together
 								</>
 							) : (
 								d.services.map((s) => s.name).join(', ')
 							)}{' '}
 							· on{' '}
-							<A to="/w/$ws/projects/$id" params={{ ws: w.id, id: d.projectId }}>
+							<Go
+								href={`/w/${w.id}/projects/${d.projectId}`}
+								className="font-medium text-ink underline underline-offset-2"
+							>
 								{d.serverName || 'its server'}
-							</A>
+							</Go>
 						</span>
-					</span>
-				}
-				actions={
-					can &&
+					</p>
+				</div>
+				{can &&
 					(live ? (
 						<Button
 							size="sm"
 							variant="outline"
+							className="border-line-strong"
 							disabled={act.isPending}
 							onClick={() => act.mutate({ path: 'cancel' })}
 						>
@@ -181,36 +192,39 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 						<Button size="sm" disabled={act.isPending} onClick={() => act.mutate({ path: 'retry' })}>
 							Retry from the {d.status === 'failed' ? stepWord(d.failedStep) : 'first'} step
 						</Button>
-					) : null)
-				}
-			/>
-			<FormError>{act.error?.message}</FormError>
-			<Banner d={d} steps={steps} list={list} />
-			{list.length === 0 ? (
-				<Panel>
-					<p className="text-[13px] text-muted-foreground">
+					) : null)}
+			</header>
+			<div className="mt-7">
+				<FormError>{act.error?.message}</FormError>
+				<Banner d={d} steps={steps} list={list} />
+				{list.length === 0 ? (
+					<p className="rounded-2xl px-5 py-4 text-ui text-ink-2 ring-1 ring-line">
 						{d.status === 'queued'
 							? 'Waiting for its turn: another deploy of these services is running.'
 							: 'No steps recorded for this deploy.'}
 					</p>
-				</Panel>
-			) : (
-				<div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-					<Timeline
-						list={list}
-						start={d.createdAt}
-						end={end}
-						live={live}
-						selected={selected?.key}
-						onSelect={setPicked}
-					/>
-					<StepLog ws={w.id} d={d} row={selected} title={logTitle} now={end} />
-				</div>
-			)}
-			<p className="mt-2.5 text-[12.5px] text-muted-foreground">
-				Logs are kept with the deployment, so they are still here after a reload or a restart. Secret values
-				are masked.
-			</p>
-		</>
+				) : (
+					<div className="mt-6 grid items-start gap-6 lg:grid-cols-9">
+						<div className="lg:col-span-5">
+							<Timeline
+								list={list}
+								start={d.createdAt}
+								end={end}
+								live={live}
+								selected={selected?.key}
+								onSelect={setPicked}
+							/>
+						</div>
+						<div className="lg:sticky lg:top-20 lg:col-span-4">
+							<StepLog ws={w.id} d={d} row={selected} title={logTitle} now={end} />
+						</div>
+					</div>
+				)}
+				<p className="mt-3 text-note text-ink-3">
+					Logs are kept with the deployment, so they are still here after a reload or a restart. Secret values
+					are masked.
+				</p>
+			</div>
+		</div>
 	)
 }

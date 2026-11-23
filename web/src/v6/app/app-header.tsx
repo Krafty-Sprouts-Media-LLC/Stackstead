@@ -98,9 +98,10 @@ export function AppHeader({
 			<div className="flex min-w-0 items-start gap-3.5">
 				<AppTile name={name} large />
 				<div className="min-w-0">
-					<h1 className="flex flex-wrap items-center gap-2.5 text-title font-semibold tracking-tight">
-						{name} {state}
-					</h1>
+					<div className="flex flex-wrap items-center gap-2.5">
+						<h1 className="min-w-0 text-title font-semibold tracking-tight break-words">{name}</h1>
+						{state}
+					</div>
 					<div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-ui text-ink-2">{meta}</div>
 				</div>
 			</div>

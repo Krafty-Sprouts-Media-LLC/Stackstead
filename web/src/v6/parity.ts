@@ -44,10 +44,20 @@ export const PARITY: Screen[] = [
 		state: 'v6',
 		files: ['v6/deployments/DeploymentsPage.tsx'],
 	},
-	old('/w/$ws/deployments/$id', 'One deployment'),
+	{
+		path: '/w/$ws/deployments/$id',
+		name: 'One deployment',
+		state: 'v6',
+		files: ['v6/deployments/DeploymentPage.tsx', 'v6/deployments/Timeline.tsx', 'v6/deployments/StepLog.tsx'],
+	},
 	{ path: '/w/$ws/servers', name: 'Servers', state: 'v6', files: ['v6/servers/ServersPage.tsx'] },
 	{ path: '/w/$ws/servers/$id', name: 'One server', state: 'v6', files: ['v6/servers/ServerPage.tsx'] },
-	old('/w/$ws/servers/$id/$section', "A server's section"),
+	{
+		path: '/w/$ws/servers/$id/$section',
+		name: "A server's section",
+		state: 'v6',
+		files: ['v6/servers/ServerSection.tsx', 'v6/servers/Builds.tsx', 'v6/servers/head.tsx'],
+	},
 	{ path: '/w/$ws/activity', name: 'Activity', state: 'v6', files: ['v6/activity/ActivityPage.tsx'] },
 	{ path: '/w/$ws/settings', name: 'Settings', state: 'v6', files: ['v6/settings/SettingsPage.tsx'] },
 	{
@@ -103,6 +113,22 @@ export const PARITY: Screen[] = [
 		state: 'v6',
 		files: ['v6/uptime/UptimePage.tsx', 'v6/uptime/Checkins.tsx'],
 	},
-	old('/w/$ws/imports', 'Moving in from Dokploy'),
-	old('/w/$ws/imports/$id', 'One move'),
+	{
+		path: '/w/$ws/imports',
+		name: 'Moving in from Dokploy',
+		state: 'v6',
+		files: ['v6/imports/ImportsPage.tsx'],
+	},
+	{
+		path: '/w/$ws/imports/$id',
+		name: 'One move',
+		state: 'v6',
+		files: [
+			'v6/imports/ImportPage.tsx',
+			'v6/imports/steps/Hosts.tsx',
+			'v6/imports/steps/Report.tsx',
+			'v6/imports/steps/Moving.tsx',
+			'v6/imports/steps/Finish.tsx',
+		],
+	},
 ]

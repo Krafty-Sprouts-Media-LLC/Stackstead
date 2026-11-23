@@ -11,14 +11,14 @@ import type { Server } from '@/api/types'
 import { buttonVariants } from '@/components/ui/button'
 import { ago } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { AddServerDialog } from '@/routes/servers/AddServerDialog'
-import { HelperUpdates } from '@/routes/servers/HelperUpdates'
-import { CONN, type Software, size, usage, version } from '@/routes/servers/parts'
 import { serversQuery } from '@/routes/servers/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 import { Dot, type DotTone } from '../dot'
 import { Go } from '../link'
 import { Meter } from '../meter'
+import { AddServerDialog } from './AddServerDialog'
+import { HelperUpdates } from './HelperUpdates'
+import { CONN, type Software, size, usage, version } from './parts'
 
 const TONE: Record<string, DotTone> = { ok: 'ok', err: 'err', run: 'run', warn: 'warn', idle: 'off' }
 
@@ -156,20 +156,17 @@ export function ServersPage({ adding }: { adding: boolean }) {
 		<div className="mx-auto max-w-270 py-3">
 			<header className="flex flex-wrap items-end justify-between gap-4">
 				<div>
-					<h1 className="flex items-center gap-3 text-title font-semibold tracking-tight">
-						Servers
+					<div className="flex items-center gap-3">
+						<h1 className="text-title font-semibold tracking-tight">Servers</h1>
 						{fleet && (
 							<span
-								className={cn(
-									'inline-flex items-center gap-1.5 text-ui font-medium tracking-normal',
-									STATE_TEXT[fleet.tone],
-								)}
+								className={cn('inline-flex items-center gap-1.5 text-ui font-medium', STATE_TEXT[fleet.tone])}
 							>
 								<Dot tone={fleet.tone} />
 								{fleet.word}
 							</span>
 						)}
-					</h1>
+					</div>
 					<p className="mt-1.5 max-w-180 text-ink-2">
 						{fleet?.sentence ??
 							'The machines your apps run on. Each has a small helper that connects out to the control server, so no ports or SSH passwords need to be shared.'}

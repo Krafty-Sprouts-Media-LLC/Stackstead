@@ -1,11 +1,10 @@
 // One server, v6 (redesign/v6/views/servers.js VIEWS.server, srvOverview): its
 // state in a sentence, its figures now, its charts over a range, and what runs
 // here: the apps by the memory their parts use, and the software Stackstead
-// keeps on it. Tabs lead to Builds and Settings (today's sections until they
-// are rebuilt). The range is in the address (?range=).
+// keeps on it. Its head and tabs (head.tsx) are shared with Builds and
+// Settings (ServerSection.tsx). The range is in the address (?range=).
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { ServerIcon, TerminalSquareIcon } from 'lucide-react'
 import { useState } from 'react'
 import { ApiError } from '@/api/client'
 import { overviewQuery } from '@/api/overview'
@@ -14,18 +13,18 @@ import { AskButton } from '@/assistant/Dock'
 import type { Subject } from '@/assistant/useAssistant'
 import { MetricChart } from '@/components/metric-chart'
 import { buttonVariants } from '@/components/ui/button'
-import { ago, chartTime, gb, pct, rate, when } from '@/lib/format'
+import { ago, chartTime, gb, pct, rate } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { AddServerDialog } from '@/routes/servers/AddServerDialog'
-import { CONN, load, type Software, size, usage, version } from '@/routes/servers/parts'
 import { metricsQuery, serverQuery } from '@/routes/servers/queries'
-import { atLeast, useCurrentWorkspace } from '@/workspace'
-import { Dot, type DotTone } from '../dot'
+import { useCurrentWorkspace } from '@/workspace'
 import { Figures } from '../figures'
 import { appHue, Lane } from '../lane'
 import { Go } from '../link'
 import { Section } from '../section'
 import { Seg } from '../seg'
+import { AddServerDialog } from './AddServerDialog'
+import { ServerHead } from './head'
+import { load, type Software, usage, version } from './parts'
 
 const RANGES: [MetricsRange, string][] = [
 	['1h', '1 hour'],
@@ -34,41 +33,7 @@ const RANGES: [MetricsRange, string][] = [
 	['7d', '7 days'],
 	['30d', '30 days'],
 ]
-const TONE: Record<string, DotTone> = { ok: 'ok', err: 'err', run: 'run', warn: 'warn', idle: 'off' }
-const STATE_TEXT: Record<DotTone, string> = {
-	ok: 'text-ok-ink',
-	warn: 'text-warn-ink',
-	err: 'text-err-ink',
-	run: 'text-brand',
-	off: 'text-ink-3',
-}
 const OUTLINE = cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'border-line-strong')
-
-/** The server's tabs: Overview here, Builds and Settings today's sections. */
-function Tabs({ ws, id }: { ws: string; id: string }) {
-	const tabs: [string, string][] = [
-		['Overview', `/w/${ws}/servers/${id}`],
-		['Builds', `/w/${ws}/servers/${id}/builds`],
-		['Settings', `/w/${ws}/servers/${id}/settings`],
-	]
-	return (
-		<nav
-			aria-label="Server sections"
-			className="mt-5 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line"
-		>
-			{tabs.map(([name, href]) => (
-				<Go
-					key={name}
-					href={href}
-					aria-current={name === 'Overview' ? 'page' : undefined}
-					className="-mb-px shrink-0 border-b-2 border-transparent px-2.5 py-2.5 text-ui font-medium whitespace-nowrap text-ink-3 hover:text-ink current:border-ink current:text-ink"
-				>
-					{name}
-				</Go>
-			))}
-		</nav>
-	)
-}
 
 /** One server's Overview. */
 export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
@@ -99,12 +64,6 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 	}
 
 	const u = usage(s)
-	const [tone, word] = CONN[s.status]
-	const full = u && u.disk >= 80
-	const st = full ? { tone: 'warn' as DotTone, word: 'Needs attention' } : { tone: TONE[tone] ?? 'off', word }
-	const sentence = full
-		? `${s.statusSentence} The disk is ${u.disk}% full; you get an alert at 90%.`
-		: s.statusSentence
 	const none = s.status === 'waiting' ? 'Not connected yet' : 'No live data'
 	const apps = ov.data?.servers.find((x) => x.id === s.id)?.apps ?? []
 	const appsBytes = apps.reduce((t, a) => t + a.parts.reduce((v, p) => v + p.memBytes, 0), 0)
@@ -153,49 +112,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 
 	return (
 		<div className="mx-auto max-w-270 py-3">
-			<header className="flex flex-wrap items-start justify-between gap-4">
-				<div className="flex min-w-0 items-start gap-3.5">
-					<span
-						className="grid size-11.5 shrink-0 place-items-center rounded-xl bg-sunken text-ink-2"
-						aria-hidden="true"
-					>
-						<ServerIcon className="size-5" />
-					</span>
-					<div className="min-w-0">
-						<h1 className="flex flex-wrap items-center gap-2.5 text-title font-semibold tracking-tight">
-							{s.name}
-							<span
-								className={cn(
-									'inline-flex items-center gap-1.5 text-ui font-medium tracking-normal',
-									STATE_TEXT[st.tone],
-								)}
-							>
-								<Dot tone={st.tone} />
-								{st.word}
-							</span>
-						</h1>
-						<p className="mt-1 text-ink-2">{sentence}</p>
-						<p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-note text-ink-3">
-							{s.hostname && <span className="font-mono">{s.hostname}</span>}
-							{s.os && <span>{`${s.os} ${s.osVersion}, ${s.arch}`}</span>}
-							{size(s) && <span>{size(s)}</span>}
-							{s.agentVersion && (
-								<span>
-									Helper {version(s.agentVersion)}, {ago(s.lastSeenAt)}
-								</span>
-							)}
-							<span>Added {when(s.createdAt)}</span>
-						</p>
-					</div>
-				</div>
-				{s.status === 'waiting' && atLeast(w.role, 'admin') && (
-					<button type="button" className={buttonVariants({ size: 'sm' })} onClick={() => setInstall(true)}>
-						<TerminalSquareIcon aria-hidden="true" />
-						Show install command
-					</button>
-				)}
-			</header>
-			<Tabs ws={w.id} id={s.id} />
+			<ServerHead s={s} tab="overview" onInstall={() => setInstall(true)} />
 
 			<section aria-label="Figures" className="mt-7">
 				<Figures

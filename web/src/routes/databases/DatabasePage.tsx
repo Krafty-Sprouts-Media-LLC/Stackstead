@@ -48,9 +48,9 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { when } from '@/lib/format'
+import { copy } from '@/v6/copy'
 import { atLeast, type MyWorkspace, useCurrentWorkspace } from '@/workspace'
 import { ServiceBackups } from '../backups/ServiceBackups'
-import { copy } from '../servers/AddServerDialog'
 import { Choices } from './NewDatabaseDialog'
 import {
 	baseVariable,

@@ -18,6 +18,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 - **Settings is v6's:** every section — members and roles, API tokens, AI clients, the AI assistant, notifications, Git, all connections, the control server and its updates, this installation, and your account — in v6's look, with the sections listed beside the page (a row on a phone) instead of in a second menu. The same settings, roles and texts.
 - **Getting in is v6's:** first-time setup, sign in, the two-step code, an invitation, a password link and the no-workspace page, in v6's look. Form errors everywhere now use v6's colours.
 - **Activity is v6's:** every change, who or what made it and when, filtered by who (the filter moves by arrow key), with Show older.
+- **Moving in from Dokploy is v6's:** the moves, and one move's five steps, in v6's look with the same steps and texts.
+- **One deployment's page is v6's:** its timeline of steps, the log of a step on v6's terminal surface, and what went wrong with the fix beside it.
+- **The rest of Servers is v6's:** a server's Builds and Settings tabs share the Overview's header and tabs, and adding a server and the helper's updates are v6's too.
+- Page headings name the page alone (an app, a server, Servers); its state sits beside the heading instead of inside it.
 
 ## [0.8.0-rc.1] - 2026-11-23
 

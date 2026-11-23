@@ -96,9 +96,9 @@ describe('one server', () => {
 	it('says how it is, with its numbers now and a warning when the disk fills', async () => {
 		api(server())
 		renderAt('/w/w1/servers/s1')
-		expect(await screen.findByRole('heading', { level: 1, name: /main-01/ })).toHaveTextContent(
-			'Needs attention',
-		)
+		// The heading is the name alone; its state sits beside it.
+		expect(await screen.findByRole('heading', { level: 1, name: 'main-01' })).toBeInTheDocument()
+		expect(screen.getByText('Needs attention')).toBeInTheDocument()
 		expect(screen.getByText(/The disk is 85% full/)).toBeInTheDocument()
 		const figs = screen.getByRole('region', { name: 'Figures' })
 		expect(within(figs).getByText('12')).toBeInTheDocument()

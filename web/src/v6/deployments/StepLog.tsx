@@ -3,10 +3,9 @@
 // deployment log one click away. Started, waited and took sit under it.
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { Panel } from '@/components/kit'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { logDownload, type Pipeline, type Row, secs, stepLog } from './model'
+import { logDownload, type Pipeline, type Row, secs, stepLog } from '@/routes/deployments/model'
 import { LiveDot, StepIcon } from './StepIcon'
 
 const ms = (t?: string | null) => (t ? new Date(t).getTime() : Number.NaN)
@@ -18,7 +17,7 @@ function marked(line: string, needle: string) {
 	return parts.map((p, i) =>
 		i % 2 === 1 ? (
 			// biome-ignore lint/suspicious/noArrayIndexKey: the pieces of one line keep their order
-			<mark key={i} className="bg-amber-700 text-white">
+			<mark key={i} className="rounded-xs bg-warn-soft text-warn-ink">
 				{p}
 			</mark>
 		) : (
@@ -29,12 +28,15 @@ function marked(line: string, needle: string) {
 
 const tone = (line: string) =>
 	/error|failed|exit code [1-9]/i.test(line)
-		? 'text-rose-400'
+		? 'text-err'
 		: /warn/i.test(line)
-			? 'text-amber-400'
+			? 'text-warn'
 			: /\bdone\b|passed|succeeded|deployed/i.test(line)
-				? 'text-emerald-400'
+				? 'text-ok'
 				: ''
+
+/** A quiet line in the log's box, in place of the log. */
+const QUIET = 'px-4 py-8 text-center text-ui text-ink-3'
 
 /** The log panel. */
 export function StepLog({
@@ -78,29 +80,25 @@ export function StepLog({
 	const stop = Number.isNaN(ms(row?.finishedAt)) ? now : ms(row?.finishedAt)
 
 	return (
-		<section aria-label="Step log" className="lg:sticky lg:top-20">
-			<Panel
-				title={
-					<span className="flex items-center gap-2">
-						{row && <StepIcon state={row.state} />}
-						{title}
+		<section aria-label="Step log" className="min-w-0">
+			<div className="mb-2.5 flex flex-wrap items-center justify-between gap-3">
+				<h2 className="flex min-w-0 items-center gap-2 text-sm font-semibold tracking-tight">
+					{row && <StepIcon state={row.state} />}
+					{title}
+				</h2>
+				{going && (
+					<span className="inline-flex items-center gap-1.5 text-note font-medium text-brand">
+						<LiveDot />
+						Following
 					</span>
-				}
-				pad={false}
-				actions={
-					going && (
-						<span className="inline-flex items-center gap-1.5 text-[12px] text-sky-600">
-							<LiveDot />
-							Following
-						</span>
-					)
-				}
-			>
-				<div className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-2.5 py-2">
+				)}
+			</div>
+			<div className="overflow-hidden rounded-2xl ring-1 ring-line">
+				<div className="flex flex-wrap items-center gap-2 border-b border-line bg-sunken px-2.5 py-2">
 					<Input
 						aria-label="Search this log"
 						placeholder="Search this log"
-						className="h-7 min-w-32 flex-1 text-[13px]"
+						className="h-7 min-w-32 flex-1 text-ui"
 						value={search}
 						onChange={(e) => setSearch(e.target.value)}
 					/>
@@ -117,21 +115,15 @@ export function StepLog({
 					</Button>
 				</div>
 				{!row || row.state === 'idle' ? (
-					<p className="px-3.5 py-8 text-center text-[13px] text-muted-foreground">
-						This step has not started yet.
-					</p>
+					<p className={QUIET}>This step has not started yet.</p>
 				) : row.synthetic ? (
-					<p className="px-3.5 py-8 text-center text-[13px] text-muted-foreground">
-						Choose one of its parts below it to see that part's log.
-					</p>
+					<p className={QUIET}>Choose one of its parts below it to see that part's log.</p>
 				) : row.state === 'skipped' && !lines.join('') ? (
-					<p className="px-3.5 py-8 text-center text-[13px] text-muted-foreground">
-						{row.message || 'Skipped.'}
-					</p>
+					<p className={QUIET}>{row.message || 'Skipped.'}</p>
 				) : (
 					<pre
 						ref={pre}
-						className="m-0 h-[420px] overflow-auto bg-zinc-950 px-3 py-2.5 font-mono text-[12px] leading-relaxed text-zinc-300"
+						className="m-0 h-105 overflow-auto bg-term px-4 py-3 font-mono text-note leading-relaxed text-term-ink"
 					>
 						{lines
 							.filter((l) => !search || l.toLowerCase().includes(search.toLowerCase()))
@@ -141,30 +133,29 @@ export function StepLog({
 									{marked(l, search)}
 								</span>
 							))}
-						{row.message && row.state === 'failed' && (
-							<span className="block text-rose-400">{row.message}</span>
-						)}
+						{row.message && row.state === 'failed' && <span className="block text-err">{row.message}</span>}
 					</pre>
 				)}
 				{row && row.state !== 'idle' && !Number.isNaN(begin) && (
-					<div className="flex flex-wrap gap-x-4 gap-y-1 border-t px-3.5 py-2.5 text-[12.5px]">
+					<div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-line px-4 py-2.5 text-note text-ink-2">
 						<span>
-							Started <b className="font-medium">{secs((begin - ms(d.createdAt)) / 1000)}</b> after the deploy
-							began
+							Started <b className="font-medium text-ink">{secs((begin - ms(d.createdAt)) / 1000)}</b> after
+							the deploy began
 						</span>
 						{!Number.isNaN(ran) && ran > begin && (
 							<span>
-								Waited <b className="font-medium">{secs((ran - begin) / 1000)}</b>
+								Waited <b className="font-medium text-ink">{secs((ran - begin) / 1000)}</b>
 							</span>
 						)}
 						{!Number.isNaN(ran) && (
 							<span>
-								{going ? 'Running for' : 'Took'} <b className="font-medium">{secs((stop - ran) / 1000)}</b>
+								{going ? 'Running for' : 'Took'}{' '}
+								<b className="font-medium text-ink">{secs((stop - ran) / 1000)}</b>
 							</span>
 						)}
 					</div>
 				)}
-			</Panel>
+			</div>
 		</section>
 	)
 }

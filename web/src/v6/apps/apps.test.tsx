@@ -363,7 +363,9 @@ describe('review fixes', () => {
 			},
 		})
 		renderAt('/w/w1/projects/p1')
-		expect(await screen.findByRole('heading', { level: 1, name: /One part needs you/ })).toBeInTheDocument()
+		// The heading is the app's name; its state sits beside it.
+		expect(await screen.findByRole('heading', { level: 1, name: 'Booking' })).toBeInTheDocument()
+		expect(await screen.findByText(/One part needs you/)).toBeInTheDocument()
 		const map = await screen.findByRole('group', { name: /parts and what reaches what/ })
 		expect(within(map).getByRole('button', { name: /^web, Failing/ })).toBeInTheDocument()
 	})
@@ -371,7 +373,8 @@ describe('review fixes', () => {
 	it("trouble in staging does not colour production's page", async () => {
 		api('owner', [booking], { [`GET ${W}/alerts?state=open`]: { body: { alerts: [alert('v3')] } } })
 		renderAt('/w/w1/projects/p1')
-		expect(await screen.findByRole('heading', { level: 1, name: /Running/ })).toBeInTheDocument()
+		expect(await screen.findByRole('heading', { level: 1, name: 'Booking' })).toBeInTheDocument()
+		expect(await screen.findByText('Running')).toBeInTheDocument()
 	})
 
 	it('the list shows production’s parts first, whatever the order of environments', async () => {

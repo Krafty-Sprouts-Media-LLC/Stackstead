@@ -1,20 +1,19 @@
-// A server's builds (design 6.2): the limits builds run within, each beside
-// the default for the server's size, changed or reset by owners and
-// admins; the build cache in use of its cap, with a way to clear it; and the
-// builds running now.
+// A server's builds (design 6.2, v6): the limits builds run within, each beside
+// the default for the server's size, changed or reset by owners and admins;
+// the build cache in use of its cap, with a way to clear it; and the builds
+// running now.
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
 import type { Server } from '@/api/types'
 import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
-import { Hint, Panel } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { gb } from '@/lib/format'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
-import { Field, Rows } from '../services/settings/words'
+import { Section } from '../section'
 
 /** One server's build limits (internal/servers BuildLimits). */
 export type BuildLimits = { cpu: number; memoryBytes: number; cacheBytes: number; slots: number }
@@ -28,11 +27,26 @@ export type ServerBuilds = {
 }
 
 const GiB = 1024 ** 3
+const HINT =
+	'Images built from Git are built on this server, inside these limits, so the apps it runs keep their share.'
 
 /** Sizes as people read them: "9 GB", "1.6 GB". */
 const size = (n: number) => gb(n).replace('.0 ', ' ')
 const cpus = (n: number) => `${n} CPU${n === 1 ? '' : 's'}`
 const slots = (n: number) => `${n} at a time`
+
+/** A row: its label and a quiet line under it on the left, its value on the right. */
+function Row({ label, help, children }: { label: string; help?: ReactNode; children: ReactNode }) {
+	return (
+		<div className="grid gap-1.5 py-3 sm:grid-cols-3 sm:gap-4">
+			<div className="min-w-0">
+				<p className="text-ui font-medium">{label}</p>
+				{help && <p className="mt-0.5 text-note text-ink-3">{help}</p>}
+			</div>
+			<div className="min-w-0 text-ui sm:col-span-2">{children}</div>
+		</div>
+	)
+}
 
 /** The Builds section of a server's settings. */
 export function BuildsSection({ s }: { s: Server & { builds?: ServerBuilds } }) {
@@ -74,21 +88,17 @@ export function BuildsSection({ s }: { s: Server & { builds?: ServerBuilds } }) 
 
 	if (!b)
 		return (
-			<section aria-label="Builds">
-				<Panel title="Builds">
-					<Hint>
-						This server has not said its size yet, so it does not build. It does once its helper reports.
-					</Hint>
-				</Panel>
-			</section>
+			<Section title="Builds">
+				<p className="text-ink-2">
+					This server has not said its size yet, so it does not build. It does once its helper reports.
+				</p>
+			</Section>
 		)
 
-	const row = (label: string, value: string, def: string, input?: React.ReactNode) => (
-		<Field label={label} help={`Default ${def}`}>
-			<div className="flex items-center gap-3 text-[13px]">
-				{admin && input ? input : <span>{value}</span>}
-			</div>
-		</Field>
+	const row = (label: string, value: string, def: string, input?: ReactNode) => (
+		<Row label={label} help={`Default ${def}`}>
+			<div className="flex items-center gap-3">{admin && input ? input : <span>{value}</span>}</div>
+		</Row>
 	)
 	const num = (id: string, label: string, v: string, set: (v: string) => void, unit: string) => (
 		<span className="inline-flex items-center gap-2">
@@ -100,29 +110,29 @@ export function BuildsSection({ s }: { s: Server & { builds?: ServerBuilds } }) 
 				value={v}
 				onChange={(e) => set(e.target.value)}
 			/>
-			<span className="text-muted-foreground">{unit}</span>
+			<span className="text-ink-3">{unit}</span>
 		</span>
 	)
 
 	return (
-		<section aria-label="Builds">
-			<Panel
+		<>
+			<Section
 				title="Builds"
-				hint="Images built from Git are built on this server, inside these limits, so the apps it runs keep their share."
-				actions={
+				hint={HINT}
+				action={
 					admin && (
-						<>
+						<div className="flex flex-wrap items-center gap-2">
 							<Button size="sm" variant="ghost" disabled={reset.isPending} onClick={() => reset.mutate()}>
 								Reset to defaults
 							</Button>
 							<Button size="sm" disabled={save.isPending} onClick={() => save.mutate()}>
 								Save build limits
 							</Button>
-						</>
+						</div>
 					)
 				}
 			>
-				<Rows>
+				<div className="divide-y divide-line border-t border-line">
 					{row(
 						'CPU',
 						cpus(b.limits.cpu),
@@ -147,11 +157,11 @@ export function BuildsSection({ s }: { s: Server & { builds?: ServerBuilds } }) 
 						size(b.defaults.cacheBytes),
 						num('build-cache', 'Build cache size', cache, setCache, 'GB'),
 					)}
-					<Field
+					<Row
 						label="Cache in use"
 						help="Old layers go first once the cache is full, and are never removed while a build runs."
 					>
-						<div className="flex items-center gap-3 text-[13px]">
+						<div className="flex flex-wrap items-center gap-3">
 							<span>
 								{size(b.cacheUsedBytes)} of {size(b.limits.cacheBytes)}
 							</span>
@@ -161,21 +171,23 @@ export function BuildsSection({ s }: { s: Server & { builds?: ServerBuilds } }) 
 								</Button>
 							)}
 						</div>
-					</Field>
-					<Field label="Building now">
+					</Row>
+					<Row label="Building now">
 						{b.running.length === 0 ? (
-							<span className="text-[13px] text-muted-foreground">Nothing is building.</span>
+							<span className="text-ink-3">Nothing is building.</span>
 						) : (
-							<ul className="text-[13px]">
+							<ul>
 								{b.running.map((r) => (
-									<li key={r.deploymentId + r.service}>{r.service}</li>
+									<li key={r.deploymentId + r.service} className="break-all">
+										{r.service}
+									</li>
 								))}
 							</ul>
 						)}
-					</Field>
-				</Rows>
+					</Row>
+				</div>
 				<FormError>{save.error?.message ?? reset.error?.message}</FormError>
-			</Panel>
+			</Section>
 			<Confirm
 				open={clearing}
 				onOpenChange={setClearing}
@@ -188,6 +200,6 @@ export function BuildsSection({ s }: { s: Server & { builds?: ServerBuilds } }) 
 					toast.success('The build cache is being cleared.')
 				}}
 			/>
-		</section>
+		</>
 	)
 }
