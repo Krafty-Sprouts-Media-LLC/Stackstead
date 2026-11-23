@@ -5,7 +5,7 @@
 import type { Role } from '@/api/types'
 
 /** A kind of thing that has sections. */
-export type ThingKind = 'service' | 'database' | 'project' | 'server' | 'settings' | 'backups'
+export type ThingKind = 'service' | 'database' | 'project' | 'server' | 'settings'
 
 /** One section of a thing. */
 export interface Section {
@@ -77,17 +77,6 @@ export const THINGS: Record<ThingKind, SectionGroup[]> = {
 			],
 		},
 	],
-	backups: [
-		{
-			items: [
-				{ id: 'coverage', label: 'Coverage' },
-				{ id: 'runs', label: 'Runs' },
-				{ id: 'policies', label: 'Policies' },
-				{ id: 'storage', label: 'Storage' },
-				{ id: 'key', label: 'Recovery key' },
-			],
-		},
-	],
 	settings: [
 		{
 			label: 'Workspace',
@@ -144,11 +133,10 @@ const ROOT: Record<ThingKind, string> = {
 	project: 'projects',
 	server: 'servers',
 	settings: 'settings',
-	backups: 'backups',
 }
 
 /** Kinds with sections but no item: one per workspace. */
-const SINGLE = new Set<ThingKind>(['settings', 'backups'])
+const SINGLE = new Set<ThingKind>(['settings'])
 
 /** The address of a thing's section: /w/<ws>/services/<id>/<section>, or /w/<ws>/settings/<section>. */
 export function sectionPath(ws: string, kind: ThingKind, id: string | undefined, section: string): string {

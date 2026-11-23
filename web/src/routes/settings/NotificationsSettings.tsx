@@ -20,7 +20,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from '@/components/ui/dialog'
-import { Choice, Field } from '../backups/form'
+import { Choice, Field } from '@/v6/form'
 
 export interface Channel {
 	id: string

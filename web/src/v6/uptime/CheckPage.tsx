@@ -8,7 +8,7 @@ import { checkQuery, setCheck } from '@/api/uptime'
 import { FormError } from '@/auth/layout'
 import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { Field } from '@/routes/backups/form'
+import { Field } from '@/v6/form'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 import { Dot, type DotTone } from '../dot'
 import { Section } from '../section'
@@ -94,18 +94,13 @@ export function CheckPage({ id }: { id: string }) {
 	return (
 		<div className="mx-auto max-w-270 py-3">
 			<header>
-				<h1 className="flex flex-wrap items-center gap-3 font-mono text-title font-semibold tracking-tight">
-					{c.address}
-					<span
-						className={cn(
-							'inline-flex items-center gap-1.5 font-sans text-ui font-medium tracking-normal',
-							TEXT[state.tone],
-						)}
-					>
+				<div className="flex flex-wrap items-center gap-3">
+					<h1 className="min-w-0 font-mono text-title font-semibold tracking-tight break-all">{c.address}</h1>
+					<span className={cn('inline-flex items-center gap-1.5 text-ui font-medium', TEXT[state.tone])}>
 						<Dot tone={state.tone} />
 						{state.label}
 					</span>
-				</h1>
+				</div>
 				<p className="mt-1.5 text-ink-2">
 					{`${c.serviceName}'s address, asked for ${c.path}${c.word ? ` and expected to hold “${c.word}”` : ''}.${c.certExpiresAt ? ` Its certificate ends ${new Date(c.certExpiresAt).toLocaleDateString()}.` : ''}`}
 				</p>
@@ -113,7 +108,7 @@ export function CheckPage({ id }: { id: string }) {
 			<div className="mt-7 grid items-start gap-10 lg:grid-cols-2">
 				<Section title="Incidents" hint="When it was down, and why.">
 					{c.incidents.length === 0 ? (
-						<p className="text-ink-2">No incidents in the last 90 days</p>
+						<p className="text-ink-2">No incidents in the last 90 days.</p>
 					) : (
 						<ul className="divide-y divide-line">
 							{c.incidents.map((i) => (

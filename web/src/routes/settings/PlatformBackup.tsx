@@ -20,8 +20,8 @@ import {
 	DialogTitle,
 } from '@/components/ui/dialog'
 import { ago } from '@/lib/format'
-import { STATE_TONE } from '../backups/BackupsPage'
-import { Field } from '../backups/form'
+import { Field } from '@/v6/form'
+import { STATE_TONE } from '../backups/state-tone'
 import { Channels } from './NotificationsSettings'
 
 const BASE = '/api/v1/instance/backup'

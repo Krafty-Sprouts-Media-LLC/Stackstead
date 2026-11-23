@@ -32,8 +32,6 @@ import { Loading } from './routes/auth/Loading'
 import { ResetPage } from './routes/auth/ResetPage'
 import { SetupPage } from './routes/auth/SetupPage'
 import { SignInPage } from './routes/auth/SignInPage'
-import { BackupsPage, type BackupsPart } from './routes/backups/BackupsPage'
-import { RestorePage } from './routes/backups/RestorePage'
 import { DatabasePage, type DatabaseTab } from './routes/databases/DatabasePage'
 import { DatabasesPage } from './routes/databases/DatabasesPage'
 import { DeploymentPage } from './routes/deployments/DeploymentPage'
@@ -57,6 +55,8 @@ import { THINGS, type ThingKind, visibleSections } from './shell/things'
 import { AlertsPage } from './v6/alerts/AlertsPage'
 import { AppPage } from './v6/apps/AppPage'
 import { AppsPage } from './v6/apps/AppsPage'
+import { BACKUPS_PARTS, BackupsPage, type BackupsPart } from './v6/backups/BackupsPage'
+import { RestorePage } from './v6/backups/RestorePage'
 import { DeploymentsPage } from './v6/deployments/DeploymentsPage'
 import { HomePage } from './v6/home/HomePage'
 import { ServerPage as ServerOverview } from './v6/servers/ServerPage'
@@ -504,7 +504,9 @@ const backupsRoute = createRoute({
 const backupsSectionRoute = createRoute({
 	getParentRoute: () => wsRoute,
 	path: '/backups/$section',
-	beforeLoad: ({ context, params }) => checkSection('backups', params.section, context.me, params.ws),
+	beforeLoad: ({ params }) => {
+		if (!BACKUPS_PARTS.some(([id]) => id === params.section)) throw notFound()
+	},
 	component: function BackupsSection() {
 		const { section } = backupsSectionRoute.useParams()
 		return <BackupsPage section={section as BackupsPart} />

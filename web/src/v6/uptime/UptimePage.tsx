@@ -19,7 +19,10 @@ export const STATE: Record<CheckState, { tone: DotTone; label: string; text: str
 	unknown: { tone: 'off', label: 'Not checked', text: 'text-ink-3' },
 }
 
-/** The last 90 days, oldest first, one bar a day; a day not checked is grey. */
+/**
+ * The last 90 days, oldest first, one bar a day; a day not checked is grey.
+ * One image for screen readers; each bar names its own day on hover.
+ */
 export function Bars({ days }: { days: UptimeDay[] }) {
 	const byDay = new Map(days.map((d) => [d.day, d]))
 	const today = new Date()
@@ -28,20 +31,12 @@ export function Bars({ days }: { days: UptimeDay[] }) {
 		return byDay.get(d) ?? { day: d, upShare: null, slowestMs: null }
 	})
 	return (
-		<div className="flex h-5.5 items-stretch gap-px">
+		<div role="img" aria-label={`90 days, ${upShare(days)} up`} className="flex h-5.5 items-stretch gap-px">
 			{cells.map((c) => {
 				const pct = c.upShare == null ? null : Math.round(c.upShare * 1000) / 10
 				const tone = pct == null ? 'bg-fill-2' : pct >= 99.9 ? 'bg-ok' : pct >= 99 ? 'bg-warn' : 'bg-err'
 				const text = pct == null ? `${c.day}: not checked` : `${c.day}: up ${pct}%`
-				return (
-					<span
-						key={c.day}
-						role="img"
-						aria-label={text}
-						title={text}
-						className={cn('min-w-0.5 flex-1 rounded-xs', tone)}
-					/>
-				)
+				return <span key={c.day} title={text} className={cn('min-w-0.5 flex-1 rounded-xs', tone)} />
 			})}
 		</div>
 	)
@@ -76,15 +71,15 @@ export function UptimePage() {
 	return (
 		<div className="mx-auto max-w-270 py-3">
 			<header>
-				<h1 className="flex items-center gap-3 text-title font-semibold tracking-tight">
-					Uptime
+				<div className="flex items-center gap-3">
+					<h1 className="text-title font-semibold tracking-tight">Uptime</h1>
 					{top.down > 0 && (
-						<span className="inline-flex items-center gap-1.5 text-ui font-medium tracking-normal text-err-ink">
+						<span className="inline-flex items-center gap-1.5 text-ui font-medium text-err-ink">
 							<Dot tone="err" />
 							{top.down} down
 						</span>
 					)}
-				</h1>
+				</div>
 				<p className="mt-1.5 text-ink-2">{top.sentence}</p>
 			</header>
 			<Section
@@ -92,7 +87,9 @@ export function UptimePage() {
 				className="mt-7"
 				hint="Each one is checked for you, every minute, from the control server. An address is called down only after two failed checks in a row, 30 seconds apart. Grey days were not checked and count neither way."
 				action={
-					<span className="text-note text-ink-3">90 days, newest on the right. Times in your time zone.</span>
+					list.length > 0 && (
+						<span className="text-note text-ink-3">90 days in UTC, newest on the right.</span>
+					)
 				}
 			>
 				{q.data && list.length === 0 && (
@@ -103,17 +100,24 @@ export function UptimePage() {
 						</p>
 					</div>
 				)}
-				<ul className="divide-y divide-line">
-					{list.map((c) => {
-						const st = STATE[c.state]
-						return (
-							<li key={c.id}>
-								<Go
-									href={`/w/${w.id}/uptime/${c.id}`}
-									className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 hover:bg-sunken/50 md:flex-nowrap"
+				{list.length > 0 && (
+					<ul className="divide-y divide-line">
+						{list.map((c) => {
+							const st = STATE[c.state]
+							return (
+								<li
+									key={c.id}
+									className="relative flex flex-wrap items-center gap-x-4 gap-y-2 py-3 hover:bg-sunken/50 md:flex-nowrap"
 								>
 									<span className="min-w-0 md:w-64 md:shrink-0">
-										<b className="block truncate font-mono text-ui font-medium">{c.address}</b>
+										{/* The address is the link; its overlay makes the whole row clickable. */}
+										<Go
+											href={`/w/${w.id}/uptime/${c.id}`}
+											title={c.address}
+											className="block truncate font-mono text-ui font-medium after:absolute after:inset-0"
+										>
+											{c.address}
+										</Go>
 										<span className="flex flex-wrap items-center gap-x-2.5 text-note text-ink-3">
 											<span className={cn('inline-flex items-center gap-1.5 font-medium', st.text)}>
 												<Dot tone={st.tone} />
@@ -125,16 +129,20 @@ export function UptimePage() {
 									<span className="w-full min-w-0 md:w-auto md:flex-1">
 										<Bars days={c.days} />
 									</span>
-									<span className="w-16 text-right text-ui tabular-nums">{upShare(c.days)}</span>
+									<span className="w-16 text-right text-ui tabular-nums">
+										<span className="sr-only">Up over 90 days: </span>
+										{upShare(c.days)}
+									</span>
 									<span className="w-20 text-right text-note text-ink-3 tabular-nums">
+										<span className="sr-only">Last answer: </span>
 										{c.lastMs != null ? `${c.lastMs} ms` : 'none yet'}
 									</span>
 									<ChevronRightIcon className="hidden size-4 text-ink-3 md:block" aria-hidden="true" />
-								</Go>
-							</li>
-						)
-					})}
-				</ul>
+								</li>
+							)
+						})}
+					</ul>
+				)}
 			</Section>
 			<div className="mt-11">
 				<Checkins />

@@ -173,4 +173,19 @@ describe('Backups', () => {
 		expect(screen.queryByText('Restore tests')).not.toBeInTheDocument()
 		expect(screen.getByRole('link', { name: 'Recovery key' })).toBeInTheDocument()
 	})
+
+	it('the sections are tabs on the page, the shown one current, with no second menu', async () => {
+		api('owner')
+		renderAt('/w/w1/backups/runs')
+		const tabs = await screen.findByRole('navigation', { name: 'Backups sections' })
+		expect(within(tabs).getByRole('link', { name: 'Runs' })).toHaveAttribute('aria-current', 'page')
+		expect(within(tabs).getByRole('link', { name: 'Coverage' })).not.toHaveAttribute('aria-current')
+		expect(screen.getAllByRole('link', { name: 'Policies' })).toHaveLength(1)
+	})
+
+	it('an unknown section is not found', async () => {
+		api('owner')
+		renderAt('/w/w1/backups/nope')
+		expect(await screen.findByText(/not found|could not be found|no page/i)).toBeInTheDocument()
+	})
 })

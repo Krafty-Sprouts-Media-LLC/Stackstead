@@ -28,10 +28,10 @@ import {
 	DialogTitle,
 } from '@/components/ui/dialog'
 import { ago, when } from '@/lib/format'
+import { RunsTable } from '@/v6/backups/Runs'
+import { Choice } from '@/v6/form'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
-import { STATE_TONE } from './BackupsPage'
-import { Choice } from './form'
-import { RunsTable } from './RunsSection'
+import { STATE_TONE } from './state-tone'
 
 /** The parts a kind of service can back up. */
 const partsOf = (kind: string) => (kind === 'database' ? ['database', 'settings'] : ['volumes', 'settings'])

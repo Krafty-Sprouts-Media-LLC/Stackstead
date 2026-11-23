@@ -1,14 +1,12 @@
-// Backups, Storage (redesign/v3/backup-storage.html): where backups go.
-// A storage is an S3-compatible bucket; it is used only after a test passes
-// on a server. Its secret key is never shown again after saving. Removing a
-// storage never deletes what is in the bucket.
+// Backups, Storage: where backups go. A storage is an S3-compatible bucket; it
+// is used only after a test passes on a server. Its secret key is never shown
+// again after saving. Removing a storage never deletes what is in the bucket.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { backupsPath, fullness, post, type Storage, storagesQuery, usedOf } from '@/api/backups'
+import { type Storage as Bucket, backupsPath, fullness, post, storagesQuery, usedOf } from '@/api/backups'
 import { FormError } from '@/auth/layout'
 import { Confirm, useLast } from '@/components/confirm'
-import { Panel, SimpleTable, Status } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -20,15 +18,29 @@ import {
 } from '@/components/ui/dialog'
 import { ago } from '@/lib/format'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
-import { Field } from './form'
+import { Field } from '../form'
+import { Section } from '../section'
+import { StateWord } from '../state'
+import { type Col, Table } from '../table'
 
 const GiB = 1024 ** 3
 
+const BLANK = {
+	name: '',
+	endpoint: '',
+	bucket: '',
+	region: '',
+	prefix: '',
+	accessKeyId: '',
+	secretKey: '',
+	limitGb: '',
+}
+
 /** How full, as a state. */
-function Fullness({ s }: { s: Storage }) {
+function Fullness({ s }: { s: Bucket }) {
 	const f = fullness(s)
-	if (f >= 95) return <Status tone="err">Full</Status>
-	if (f >= 80) return <Status tone="warn">Nearly full</Status>
+	if (f >= 95) return <StateWord tone="err">Full</StateWord>
+	if (f >= 80) return <StateWord tone="warn">Nearly full</StateWord>
 	return null
 }
 
@@ -40,20 +52,11 @@ function StorageDialog({
 }: {
 	open: boolean
 	onOpenChange: (o: boolean) => void
-	editing: Storage | null
+	editing: Bucket | null
 }) {
 	const w = useCurrentWorkspace()
 	const qc = useQueryClient()
-	const [f, setF] = useState({
-		name: '',
-		endpoint: '',
-		bucket: '',
-		region: '',
-		prefix: '',
-		accessKeyId: '',
-		secretKey: '',
-		limitGb: '',
-	})
+	const [f, setF] = useState(BLANK)
 	const [error, setError] = useState('')
 	const [seeded, setSeeded] = useState<string | null>(null)
 	const key = editing?.id ?? 'new'
@@ -72,16 +75,7 @@ function StorageDialog({
 						secretKey: '',
 						limitGb: editing.limitBytes ? String(Math.round(editing.limitBytes / GiB)) : '',
 					}
-				: {
-						name: '',
-						endpoint: '',
-						bucket: '',
-						region: '',
-						prefix: '',
-						accessKeyId: '',
-						secretKey: '',
-						limitGb: '',
-					},
+				: BLANK,
 		)
 	}
 	const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }))
@@ -184,16 +178,16 @@ function StorageDialog({
 	)
 }
 
-export function StorageSection() {
+export function Storage() {
 	const w = useCurrentWorkspace()
 	const qc = useQueryClient()
 	const storages = useQuery(storagesQuery(w.id))
 	const admin = atLeast(w.role, 'admin')
-	const [dialog, setDialog] = useState<{ editing: Storage | null } | null>(null)
-	const [removing, setRemoving] = useState<Storage | null>(null)
+	const [dialog, setDialog] = useState<{ editing: Bucket | null } | null>(null)
+	const [removing, setRemoving] = useState<Bucket | null>(null)
 	const lastRemoving = useLast(removing)
 	const test = useMutation({
-		mutationFn: (s: Storage) =>
+		mutationFn: (s: Bucket) =>
 			post<{ ok: boolean; message?: string }>(`${backupsPath(w.id)}/storages/${s.id}/test`),
 		onSuccess: (r, s) => {
 			qc.invalidateQueries({ queryKey: ['backups', w.id] })
@@ -202,110 +196,103 @@ export function StorageSection() {
 		},
 		onError: (e) => toast.error(e.message),
 	})
+	const list = storages.data ?? []
+	const cols: Col<Bucket>[] = [
+		{
+			id: 'name',
+			h: 'Storage',
+			cell: (s) => (
+				<div className="min-w-0">
+					<div className="font-medium">{s.name}</div>
+					<div className="max-w-80 truncate text-note text-ink-3" title={`${s.endpoint}/${s.bucket}`}>
+						{s.endpoint} / {s.bucket}
+					</div>
+				</div>
+			),
+		},
+		{
+			id: 'used',
+			h: 'Holds',
+			cell: (s) => (
+				<div className="flex flex-wrap items-center gap-2">
+					<span>{usedOf(s)}</span>
+					<Fullness s={s} />
+				</div>
+			),
+		},
+		{
+			id: 'state',
+			h: 'State',
+			cell: (s) =>
+				s.ready ? (
+					<StateWord tone="ok">Working</StateWord>
+				) : s.checkError ? (
+					<StateWord tone="err">Did not pass</StateWord>
+				) : (
+					<StateWord tone="off">Not tested</StateWord>
+				),
+		},
+		{ id: 'checked', h: 'Last checked', cell: (s) => ago(s.checkedAt) },
+	]
+	if (admin)
+		cols.push({
+			id: 'act',
+			h: <span className="sr-only">Change</span>,
+			className: 'text-right',
+			cell: (s) => (
+				<div className="flex justify-end gap-1.5">
+					<Button size="sm" variant="outline" disabled={test.isPending} onClick={() => test.mutate(s)}>
+						Test
+					</Button>
+					<Button size="sm" variant="ghost" onClick={() => setDialog({ editing: s })}>
+						Edit
+					</Button>
+					<Button size="sm" variant="ghost" onClick={() => setRemoving(s)}>
+						Remove
+					</Button>
+				</div>
+			),
+		})
 
 	return (
 		<>
-			<Panel
+			<Section
 				title="Where backups are kept"
-				note="Each storage is written by itself, so one that fails never stops the others."
-				actions={
+				count={storages.data?.length}
+				hint="Each storage is written by itself, so one that fails never stops the others."
+				action={
 					admin ? (
 						<Button size="sm" onClick={() => setDialog({ editing: null })}>
 							Add storage
 						</Button>
 					) : undefined
 				}
-				pad={false}
 			>
 				{storages.isError ? (
-					<p className="px-5 py-4 text-ink-2">Storages could not be read. {storages.error.message}</p>
+					<p className="text-ink-2">Storages could not be read. {storages.error.message}</p>
+				) : !storages.data ? (
+					<p className="text-ink-2">Looking at the storages…</p>
 				) : (
-					<div className="overflow-x-auto">
-						<SimpleTable
-							rows={storages.data ?? []}
-							rowKey={(s) => s.id}
-							empty="No storage yet. Add an S3 bucket, and every service starts backing up daily."
-							cols={[
-								{
-									id: 'name',
-									h: 'Storage',
-									cell: (s) => (
-										<div className="min-w-0">
-											<div className="font-medium">{s.name}</div>
-											<div className="truncate text-[12px] text-ink-3" title={`${s.endpoint}/${s.bucket}`}>
-												{s.endpoint} / {s.bucket}
-											</div>
-										</div>
-									),
-								},
-								{
-									id: 'used',
-									h: 'Holds',
-									cell: (s) => (
-										<div className="flex flex-wrap items-center gap-2">
-											<span>{usedOf(s)}</span>
-											<Fullness s={s} />
-										</div>
-									),
-								},
-								{
-									id: 'state',
-									h: 'State',
-									cell: (s) =>
-										s.ready ? (
-											<Status tone="ok">Working</Status>
-										) : s.checkError ? (
-											<span title={s.checkError}>
-												<Status tone="err">Did not pass</Status>
-											</span>
-										) : (
-											<Status tone="idle">Not tested</Status>
-										),
-								},
-								{ id: 'checked', h: 'Last checked', cell: (s) => ago(s.checkedAt) },
-								...(admin
-									? [
-											{
-												id: 'act',
-												h: '',
-												className: 'text-right',
-												cell: (s: Storage) => (
-													<div className="flex justify-end gap-1.5">
-														<Button
-															size="sm"
-															variant="outline"
-															disabled={test.isPending}
-															onClick={() => test.mutate(s)}
-														>
-															Test
-														</Button>
-														<Button size="sm" variant="ghost" onClick={() => setDialog({ editing: s })}>
-															Edit
-														</Button>
-														<Button size="sm" variant="ghost" onClick={() => setRemoving(s)}>
-															Remove
-														</Button>
-													</div>
-												),
-											},
-										]
-									: []),
-							]}
-						/>
+					<Table
+						label="Storages"
+						rows={list}
+						rowKey={(s) => s.id}
+						empty="No storage yet. Add an S3 bucket, and every service starts backing up daily."
+						cols={cols}
+					/>
+				)}
+				{list.some((s) => s.checkError) && (
+					<div className="mt-3 grid gap-1 text-ui text-ink-2">
+						{list
+							.filter((s) => s.checkError)
+							.map((s) => (
+								<p key={s.id}>
+									<b className="font-medium">{s.name}:</b> {s.checkError}
+								</p>
+							))}
 					</div>
 				)}
-			</Panel>
-			{(storages.data ?? []).some((s) => s.checkError) && (
-				<div className="mt-3 grid gap-1 text-[13px] text-ink-2">
-					{(storages.data ?? [])
-						.filter((s) => s.checkError)
-						.map((s) => (
-							<p key={s.id}>
-								<b className="font-medium">{s.name}:</b> {s.checkError}
-							</p>
-						))}
-				</div>
-			)}
+			</Section>
 			<StorageDialog
 				open={!!dialog}
 				onOpenChange={(o) => !o && setDialog(null)}

@@ -77,10 +77,21 @@ describe('Uptime', () => {
 		api()
 		renderAt('/w/w1/uptime')
 		const row = (await screen.findByText('shop.example.com')).closest('li') as HTMLElement
-		expect(within(row).getAllByRole('img', { name: /^\d{4}-\d{2}-\d{2}/ })).toHaveLength(90)
+		const strip = within(row).getByRole('img', { name: /^90 days,/ })
+		expect(strip.querySelectorAll('[title]')).toHaveLength(90)
 		expect(within(row).getByText('Up')).toBeInTheDocument()
 		const down = screen.getByText('api.example.com').closest('li') as HTMLElement
 		expect(within(down).getByText('Down')).toBeInTheDocument()
+	})
+
+	it("a row's link is named by its address alone, and its numbers say what they are", async () => {
+		api()
+		renderAt('/w/w1/uptime')
+		const link = await screen.findByRole('link', { name: 'shop.example.com' })
+		const row = link.closest('li') as HTMLElement
+		expect(within(row).getByText(/Up over 90 days/)).toBeInTheDocument()
+		expect(within(row).getByText(/Last answer/)).toBeInTheDocument()
+		expect(screen.getByRole('heading', { level: 1, name: 'Uptime' })).toBeInTheDocument()
 	})
 
 	it("a check's path and word are for admins", async () => {

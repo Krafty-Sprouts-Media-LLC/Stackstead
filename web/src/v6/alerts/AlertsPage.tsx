@@ -111,12 +111,12 @@ export function AlertsPage({ ended = false }: { ended?: boolean }) {
 		<div className="mx-auto max-w-270 py-3">
 			<header className="flex flex-wrap items-end justify-between gap-4">
 				<div>
-					<h1 className="flex items-center gap-3 text-title font-semibold tracking-tight">
-						Alerts
+					<div className="flex items-center gap-3">
+						<h1 className="text-title font-semibold tracking-tight">Alerts</h1>
 						{!ended && list.length > 0 && (
 							<span
 								className={cn(
-									'inline-flex items-center gap-1.5 text-ui font-medium tracking-normal',
+									'inline-flex items-center gap-1.5 text-ui font-medium',
 									outage ? 'text-err-ink' : 'text-warn-ink',
 								)}
 							>
@@ -124,7 +124,7 @@ export function AlertsPage({ ended = false }: { ended?: boolean }) {
 								{list.length} open
 							</span>
 						)}
-					</h1>
+					</div>
 					<p className="mt-1.5 text-ink-2">{text}</p>
 				</div>
 				<Segments ws={w.id} ended={ended} />

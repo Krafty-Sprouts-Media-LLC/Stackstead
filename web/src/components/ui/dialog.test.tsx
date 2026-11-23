@@ -2,7 +2,7 @@
 // off the screen, so its title and its buttons stay reachable (#360).
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { Field } from '@/routes/backups/form'
+import { Field } from '@/v6/form'
 import { Dialog, DialogContent, DialogTitle } from './dialog'
 
 describe('dialog', () => {

@@ -26,7 +26,7 @@ import {
 	DialogTitle,
 } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
-import { Choice, Field } from '@/routes/backups/form'
+import { Choice, Field } from '@/v6/form'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 import { Dot, type DotTone } from '../dot'
 import { Section } from '../section'
@@ -223,7 +223,7 @@ export function Checkins() {
 					const st = STATE[c.state]
 					return (
 						<li key={c.id} className="flex flex-wrap items-start gap-x-4 gap-y-2 py-3">
-							<span className="min-w-0 flex-1">
+							<div className="min-w-0 flex-1">
 								<b className="font-semibold">{c.name}</b>
 								<span className="mt-0.5 flex flex-wrap gap-x-3 text-note text-ink-3">
 									<span>{rhythm(c)}</span>
@@ -243,7 +243,7 @@ export function Checkins() {
 										</div>
 									</div>
 								)}
-							</span>
+							</div>
 							<span className={cn('inline-flex items-center gap-1.5 text-ui font-medium', st.text)}>
 								<Dot tone={st.tone} />
 								{st.label}

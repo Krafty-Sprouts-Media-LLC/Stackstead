@@ -5,10 +5,9 @@ import { coverageQuery, policiesQuery, STATE_LABEL } from '@/api/backups'
 import { Panel, SimpleTable, Status } from '@/components/kit'
 import { ago } from '@/lib/format'
 import { HrefLink } from '@/shell/thing-nav'
+import { keepWords, scheduleWords, serviceBackups } from '@/v6/backups/shared'
 import { useCurrentWorkspace } from '@/workspace'
-import { STATE_TONE } from './BackupsPage'
-import { serviceBackups } from './CoverageSection'
-import { keepWords, scheduleWords } from './PoliciesSection'
+import { STATE_TONE } from './state-tone'
 
 export function ProjectBackups({ projectId }: { projectId: string }) {
 	const w = useCurrentWorkspace()

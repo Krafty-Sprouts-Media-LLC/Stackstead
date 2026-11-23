@@ -14,6 +14,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 - **One server's page is v6's:** its state in a sentence (and the disk when it fills), its figures now, its charts over 1 hour to 30 days, and what runs here: the apps by the memory their parts use, and the helper, Docker Engine and web proxy versions, with how to upgrade a Docker Engine that is behind. Builds and Settings are its other tabs.
 - **Alerts is v6's:** the same open and ended alerts, worst first, each with what happened, whether it matters, what to do, its cause, quieting it and turning its rule off, in v6's look.
 - **Uptime is v6's:** every public address with its state and its last 90 days, a check's own page with its incidents and the last day, and the jobs that check in, with their URL, renewing and removing.
+- **Backups is v6's:** what is protected and what needs attention, the runs, the policies, where backups are kept and the recovery key, as tabs on one page instead of a second menu; a restore's page shows its steps, the test copy and its checks. On Uptime, each address's link is named by the address alone, its numbers say what they are, and a long address wraps on a phone.
 
 ## [0.8.0-rc.1] - 2026-11-23
 

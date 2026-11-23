@@ -1,13 +1,12 @@
-// Backups, Policies (redesign/v3/backup-policies.html): when backups run,
-// how many restore points are kept, and where. The default policy is what
-// new services follow; it can be changed but not removed.
+// Backups, Policies: when backups run, how many restore points are kept, and
+// where. The default policy is what new services follow; it can be changed but
+// not removed.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { backupsPath, type Policy, policiesQuery, post, storagesQuery } from '@/api/backups'
 import { FormError } from '@/auth/layout'
 import { Confirm, useLast } from '@/components/confirm'
-import { Panel, SimpleTable, Tag } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -18,24 +17,10 @@ import {
 	DialogTitle,
 } from '@/components/ui/dialog'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
-import { Choice, Field } from './form'
-
-/** "Every day at 03:00 UTC" or "Every hour". */
-export const scheduleWords = (p: Pick<Policy, 'every' | 'at'>) =>
-	p.every === 'hour' ? 'Every hour' : `Every day at ${p.at} UTC`
-
-/** "7 daily, 4 weekly, 6 monthly". */
-export function keepWords(p: Pick<Policy, 'keepHourly' | 'keepDaily' | 'keepWeekly' | 'keepMonthly'>) {
-	const parts = [
-		[p.keepHourly, 'hourly'],
-		[p.keepDaily, 'daily'],
-		[p.keepWeekly, 'weekly'],
-		[p.keepMonthly, 'monthly'],
-	]
-		.filter(([n]) => Number(n) > 0)
-		.map(([n, w]) => `${n} ${w}`)
-	return parts.join(', ')
-}
+import { Choice, Field } from '../form'
+import { Section } from '../section'
+import { type Col, Table } from '../table'
+import { keepWords, scheduleWords } from './shared'
 
 const EMPTY = {
 	name: '',
@@ -157,13 +142,13 @@ function PolicyDialog({
 						<Field label="Weekly" type="number" value={f.keepWeekly} onChange={set('keepWeekly')} />
 						<Field label="Monthly" type="number" value={f.keepMonthly} onChange={set('keepMonthly')} />
 					</div>
-					<p className="text-[12px] text-ink-3">
+					<p className="text-note text-ink-3">
 						How many restore points of each kind are kept. Points you keep for good are never removed.
 					</p>
 					<fieldset className="grid gap-1.5">
-						<legend className="mb-1 text-[13px] font-medium">Storages</legend>
+						<legend className="mb-1 text-ui font-medium">Storages</legend>
 						{(storages.data ?? []).map((s) => (
-							<label key={s.id} className="flex items-center gap-2 text-[13px]">
+							<label key={s.id} className="flex items-center gap-2 text-ui">
 								<input
 									type="checkbox"
 									disabled={!s.ready}
@@ -181,7 +166,7 @@ function PolicyDialog({
 								{!s.ready && <span className="text-ink-3">(not tested yet)</span>}
 							</label>
 						))}
-						<p className="text-[12px] text-ink-3">
+						<p className="text-note text-ink-3">
 							Each storage gets its own copy. With two, one failing leaves the backup in one place only, not
 							lost.
 						</p>
@@ -198,7 +183,7 @@ function PolicyDialog({
 	)
 }
 
-export function PoliciesSection() {
+export function Policies() {
 	const w = useCurrentWorkspace()
 	const qc = useQueryClient()
 	const policies = useQuery(policiesQuery(w.id))
@@ -208,73 +193,74 @@ export function PoliciesSection() {
 	const [removing, setRemoving] = useState<Policy | null>(null)
 	const lastRemoving = useLast(removing)
 	const names = new Map((storages.data ?? []).map((s) => [s.id, s.name]))
+	const cols: Col<Policy>[] = [
+		{
+			id: 'name',
+			h: 'Policy',
+			cell: (p) => (
+				<div className="flex items-center gap-2">
+					<span className="font-medium">{p.name}</span>
+					{p.isDefault && (
+						<span className="rounded-sm bg-fill-2 px-1.5 text-tag font-medium text-ink-2">Default</span>
+					)}
+				</div>
+			),
+		},
+		{ id: 'when', h: 'Runs', cell: (p) => scheduleWords(p) },
+		{ id: 'keep', h: 'Keeps', cell: (p) => keepWords(p) },
+		{
+			id: 'where',
+			h: 'Storages',
+			cell: (p) => p.storageIds.map((id) => names.get(id) ?? 'a removed storage').join(', '),
+		},
+		{ id: 'services', h: 'Services', cell: (p) => p.services },
+	]
+	if (admin)
+		cols.push({
+			id: 'act',
+			h: <span className="sr-only">Change</span>,
+			className: 'text-right',
+			cell: (p) => (
+				<div className="flex justify-end gap-1.5">
+					<Button size="sm" variant="ghost" onClick={() => setDialog({ editing: p })}>
+						Edit
+					</Button>
+					{!p.isDefault && (
+						<Button size="sm" variant="ghost" onClick={() => setRemoving(p)}>
+							Remove
+						</Button>
+					)}
+				</div>
+			),
+		})
 	return (
 		<>
-			<Panel
+			<Section
 				title="Policies"
-				note="New services follow the default policy. Change a service's policy on its Backups section."
-				actions={
+				count={policies.data?.length}
+				hint="New services follow the default policy. Change a service's policy on its Backups section."
+				action={
 					admin && (storages.data ?? []).some((s) => s.ready) ? (
 						<Button size="sm" onClick={() => setDialog({ editing: null })}>
 							New policy
 						</Button>
 					) : undefined
 				}
-				pad={false}
 			>
 				{policies.isError ? (
-					<p className="px-5 py-4 text-ink-2">The policies could not be read. {policies.error.message}</p>
+					<p className="text-ink-2">The policies could not be read. {policies.error.message}</p>
+				) : !policies.data ? (
+					<p className="text-ink-2">Looking at the policies…</p>
 				) : (
-					<div className="overflow-x-auto">
-						<SimpleTable
-							rows={policies.data ?? []}
-							rowKey={(p) => p.id}
-							empty="No policy yet. The Daily policy is made when the first storage passes its test."
-							cols={[
-								{
-									id: 'name',
-									h: 'Policy',
-									cell: (p) => (
-										<div className="flex items-center gap-2">
-											<span className="font-medium">{p.name}</span>
-											{p.isDefault && <Tag>Default</Tag>}
-										</div>
-									),
-								},
-								{ id: 'when', h: 'Runs', cell: (p) => scheduleWords(p) },
-								{ id: 'keep', h: 'Keeps', cell: (p) => keepWords(p) },
-								{
-									id: 'where',
-									h: 'Storages',
-									cell: (p) => p.storageIds.map((id) => names.get(id) ?? 'a removed storage').join(', '),
-								},
-								{ id: 'services', h: 'Services', cell: (p) => p.services },
-								...(admin
-									? [
-											{
-												id: 'act',
-												h: '',
-												className: 'text-right',
-												cell: (p: Policy) => (
-													<div className="flex justify-end gap-1.5">
-														<Button size="sm" variant="ghost" onClick={() => setDialog({ editing: p })}>
-															Edit
-														</Button>
-														{!p.isDefault && (
-															<Button size="sm" variant="ghost" onClick={() => setRemoving(p)}>
-																Remove
-															</Button>
-														)}
-													</div>
-												),
-											},
-										]
-									: []),
-							]}
-						/>
-					</div>
+					<Table
+						label="Policies"
+						rows={policies.data}
+						rowKey={(p) => p.id}
+						empty="No policy yet. The Daily policy is made when the first storage passes its test."
+						cols={cols}
+					/>
 				)}
-			</Panel>
+			</Section>
 			<PolicyDialog
 				open={!!dialog}
 				onOpenChange={(o) => !o && setDialog(null)}

@@ -23,11 +23,13 @@ export function Section({
 	return (
 		<section aria-label={title} className={cn('min-w-0', className)}>
 			<div className="mb-2.5 flex flex-wrap items-center justify-between gap-3">
-				<h2 className="flex items-center gap-1.75 text-sm font-semibold tracking-tight">
-					{title}
-					{count != null && <span className="font-medium text-ink-3 tabular-nums">{count}</span>}
+				<div className="flex items-center gap-1.75">
+					<h2 className="flex items-center gap-1.75 text-sm font-semibold tracking-tight">
+						{title}
+						{count != null && <span className="font-medium text-ink-3 tabular-nums">{count}</span>}
+					</h2>
 					{hint && <InfoHint text={hint} />}
-				</h2>
+				</div>
 				{action}
 			</div>
 			<div>{children}</div>

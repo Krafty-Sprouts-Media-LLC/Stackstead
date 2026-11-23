@@ -102,4 +102,13 @@ describe('Meter and Section', () => {
 		expect(screen.getByRole('heading', { name: /For you/ })).toHaveTextContent('2')
 		expect(screen.getByRole('link', { name: 'All' })).toBeInTheDocument()
 	})
+
+	it("a section's hint is beside its heading, not part of its name", () => {
+		wrap(
+			<Section title="Your addresses" hint="Each one is checked every minute.">
+				body
+			</Section>,
+		)
+		expect(screen.getByRole('heading', { name: 'Your addresses' })).toBeInTheDocument()
+	})
 })
