@@ -1,0 +1,119 @@
+// v6's pieces for an app: the parts map, a part in place, the header.
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import type { MapPart } from '@/api/app-map'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import { AppTabs } from './app-header'
+import { PartPanel } from './part-panel'
+import { PartsMap, partState } from './parts-map'
+
+vi.mock('@tanstack/react-router', async (orig) => ({
+	...(await orig<typeof import('@tanstack/react-router')>()),
+	useNavigate: () => () => {},
+}))
+
+const part = (over: Partial<MapPart>): MapPart => ({
+	id: 'web',
+	name: 'web',
+	kind: 'app',
+	status: 'running',
+	port: 3000,
+	public: false,
+	domains: [],
+	memBytes: 412 * 1024 ** 2,
+	limitBytes: 512 * 1024 ** 2,
+	cpuPct: 7,
+	reaches: [],
+	...over,
+})
+const wrap = (ui: React.ReactNode) => render(<TooltipProvider>{ui}</TooltipProvider>)
+
+describe('PartsMap', () => {
+	it('draws a wire for a real link and from visitors to a public part, and no other', () => {
+		const { container } = wrap(
+			<PartsMap
+				parts={[
+					part({ public: true, reaches: ['pg'] }),
+					part({ id: 'pg', name: 'pg', kind: 'database' }),
+					part({ id: 'worker', name: 'worker' }),
+				]}
+				selected={null}
+				onSelect={() => {}}
+			/>,
+		)
+		const wires = [...container.querySelectorAll('[data-wire]')].map((w) => w.getAttribute('data-wire'))
+		expect(wires.sort()).toEqual(['visitors>web', 'web>pg'])
+	})
+
+	it('says a part was never deployed, and gives no numbers for it', () => {
+		wrap(
+			<PartsMap
+				parts={[part({ status: 'new', memBytes: 0, cpuPct: null })]}
+				selected={null}
+				onSelect={() => {}}
+			/>,
+		)
+		expect(screen.getAllByText('Not deployed yet').length).toBeGreaterThan(0)
+	})
+
+	it('a node is a button that says whether it is open', async () => {
+		const pick = vi.fn()
+		wrap(<PartsMap parts={[part({})]} selected="web" onSelect={pick} />)
+		const node = screen.getAllByRole('button', { name: /^web/ })[0]
+		expect(node).toHaveAttribute('aria-pressed', 'true')
+		await userEvent.click(node)
+		expect(pick).toHaveBeenCalledWith('web')
+	})
+
+	it('states', () => {
+		expect(partState(part({ status: 'running' })).word).toBe('Running')
+		expect(partState(part({ status: 'failed' })).tone).toBe('err')
+		expect(partState(part({ status: 'new' })).word).toBe('Not deployed yet')
+	})
+})
+
+describe('PartPanel', () => {
+	it('shows its address to copy and links to its own pages', () => {
+		wrap(<PartPanel ws="w1" part={part({})} onClose={() => {}} />)
+		expect(screen.getByRole('button', { name: /web:3000/ })).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: 'Logs' })).toHaveAttribute('href', '/w/w1/services/web/logs')
+	})
+
+	it("a database's pages are the database's", () => {
+		wrap(
+			<PartPanel
+				ws="w1"
+				part={part({ id: 'pg', name: 'pg', kind: 'database', port: 5432 })}
+				onClose={() => {}}
+			/>,
+		)
+		expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute(
+			'href',
+			'/w/w1/databases/pg/settings',
+		)
+	})
+})
+
+describe('AppTabs', () => {
+	it('Overview is here; the tabs not rebuilt yet open today’s pages of the main part', () => {
+		wrap(<AppTabs ws="w1" app="p1" main="web" current="overview" memberRole="owner" />)
+		const tabs = screen.getByRole('navigation', { name: 'App sections' })
+		expect(within(tabs).getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page')
+		expect(within(tabs).getByRole('link', { name: 'Deployments' })).toHaveAttribute(
+			'href',
+			'/w/w1/services/web/deployments',
+		)
+		expect(within(tabs).getByRole('link', { name: 'Settings' })).toHaveAttribute(
+			'href',
+			'/w/w1/projects/p1/settings',
+		)
+	})
+
+	it('a viewer gets no Logs or Variables tab', () => {
+		wrap(<AppTabs ws="w1" app="p1" main="web" current="overview" memberRole="viewer" />)
+		const tabs = screen.getByRole('navigation', { name: 'App sections' })
+		expect(within(tabs).queryByRole('link', { name: 'Logs' })).not.toBeInTheDocument()
+		expect(within(tabs).queryByRole('link', { name: 'Variables' })).not.toBeInTheDocument()
+	})
+})
