@@ -7,12 +7,21 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
-The start of 0.8.0: the dashboard begins its move to the chosen design (v6). It takes v6's colours, type and frame at once; its screens change to v6's one release at a time, each old screen removed as its new one arrives.
+## [0.8.0-rc.1] - 2026-11-23
+
+The start of 0.8.0: the dashboard begins its move to the chosen design (v6). It takes v6's colours, type and frame at once, and Home is the first screen rebuilt; the other screens change to v6's one release at a time, each old screen removed as its new one arrives. Update with the **Update** button; nothing to do on your servers. Try it on a test server before production.
+
+### Known issues
+- Screens other than Home keep their old layout in v6's colours until their turn.
+- Minor findings on the new Home are listed in [#443](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/443).
 
 ### Changed
 - **The dashboard's look is v6's:** new colours in light and dark, type sizes and corners, on every screen.
 - **The frame is v6's:** the sidebar groups Home, Apps and Deployments; Infrastructure (Servers, Backups); Watching (Alerts, Uptime, Activity); and Help (the assistant), with counts beside them. At its foot: the control server's state (healthy, or an update ready), Settings, and you. The top bar has what is deploying, the bell, a light or dark button and the assistant. On a phone the menu button slides the sidebar in. "Projects" is now called **Apps** in the menu.
 - **Home is v6's:** the state in a sentence; live figures (requests in the last minute, the share that failed, the typical answer time, uptime over 30 days) and the traffic line, Live, 24 hours or 7 days; what needs you beside what is happening now; where everything runs, each server drawn as a bar of its apps sized by their memory; the Stackstead way, the last 14 nights of backups, and Stackstead's version. With no traffic yet it says so instead of showing numbers.
+
+### Fixed
+- Status text in green, amber and red reads more easily on light backgrounds.
 
 ## [0.7.0-rc.1] - 2026-11-23
 
