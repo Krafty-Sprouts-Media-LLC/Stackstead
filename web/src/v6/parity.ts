@@ -38,7 +38,12 @@ export const PARITY: Screen[] = [
 	old('/w/$ws/databases', 'Databases'),
 	old('/w/$ws/databases/$id', 'A database part'),
 	old('/w/$ws/databases/$id/$section', "A database part's section"),
-	old('/w/$ws/deployments', 'Deployments'),
+	{
+		path: '/w/$ws/deployments',
+		name: 'Deployments',
+		state: 'v6',
+		files: ['v6/deployments/DeploymentsPage.tsx'],
+	},
 	old('/w/$ws/deployments/$id', 'One deployment'),
 	old('/w/$ws/servers', 'Servers'),
 	old('/w/$ws/servers/$id', 'One server'),

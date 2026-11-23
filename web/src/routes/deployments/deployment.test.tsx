@@ -220,46 +220,4 @@ describe('deployments in the redesign', () => {
 			await screen.findByRole('heading', { level: 1, name: 'Add SMS booking reminders' }),
 		).toBeInTheDocument()
 	})
-
-	it('every deployment lists running first, with its message and project', async () => {
-		const row = (id: string, status: string, msg: string, createdAt: string) => ({
-			id,
-			serviceIds: ['s1'],
-			serviceNames: ['booking-api'],
-			projectId: 'p1',
-			projectName: 'Customer Portal',
-			environmentId: 'e1',
-			environmentName: 'production',
-			trigger: 'git',
-			tag: 'v1',
-			status,
-			startedBy: 'ada',
-			createdAt,
-			source: 'git',
-			commit: `${id}0000000`,
-			commitMessage: msg,
-			label: '',
-		})
-		mockApi({
-			'GET /api/v1/setup/status': { body: { needed: false } },
-			'GET /api/v1/me': { body: ME },
-			[`GET ${W}/deployments?status=running`]: {
-				body: { deployments: [row('d9', 'running', 'Building now', at(5))] },
-			},
-			[`GET ${W}/deployments?limit=50`]: {
-				body: {
-					deployments: [
-						row('d8', 'succeeded', 'Newest finished', at(9)),
-						row('d9', 'running', 'Building now', at(5)),
-					],
-				},
-			},
-		})
-		renderAt('/w/w1/deployments')
-		const running = await screen.findByRole('region', { name: 'Running now' })
-		expect(within(running).getByText('Building now')).toBeInTheDocument()
-		const all = screen.getByRole('region', { name: 'Every deployment' })
-		expect(within(all).getByText('Newest finished')).toBeInTheDocument()
-		expect(within(all).getAllByText('Customer Portal · production').length).toBeGreaterThan(0)
-	})
 })
