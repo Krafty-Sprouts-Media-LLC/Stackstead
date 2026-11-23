@@ -2475,3 +2475,22 @@ What to try:
 Real: the app names, their parts and their variable names. Made up: the servers, addresses, numbers and times.
 
 Pictures: `shots/v6-home.png`, `shots/v6-app.png`, `shots/v6-app-parts.png`, `shots/v6-settings.png`, `shots/v6-way-pending.png`, `shots/v6-deploy-streaming.png`, `shots/v6-add-app.png`, `shots/v6-assistant.png`, `shots/v6-dark.png`, `shots/v6-phone.png`. Verdict: chosen (2026-11-22, the owner: "guess we are going with V6 then"). It is the design the live dashboard is reshaped to, in place of `PAAS/v3` and `v5`.
+
+## Version 6: its gaps, drawn one at a time (from 2026-11-23)
+
+The dashboard is reshaped to v6 (`docs/superpowers/specs/2026-11-23-dashboard-v6-design.md`, issue #441). Before it is built, each screen the live dashboard has and v6 does not is drawn into `v6/` itself, one at a time, each after its comparison and the owner's OK. Nothing earlier in `v6/` is taken away.
+
+### Gap 1: an app's environments and previews
+
+**The comparison** is "What the references do for a project as a whole, its environments and its previews" above (every reference, 2026-11-10), with ServerOS and ServerAvatar under "Two references added later". The five rulings approved on 2026-11-11 stand: a fork's pull request waits for an owner or admin and production's secrets never reach a preview; a preview's database starts new and empty; what differs is shown before promoting, and promoting into production asks again; the pull request is told why a preview cannot be made; deleting a project keeps it 7 days. Version 3 drew it on three pages and a sheet of 29 states (`project-environments.html`, `environment-flows.html`, `project-previews.html`, `project-states.html`).
+
+**What the live dashboard has:** environments (add, empty or as a copy, with the secrets the copy left out), the branch each one follows, switching between them (`?env=`), shared variables per environment, and promoting a build from the Deploy dialog. Previews are not built.
+
+**The proposal for v6, with less on screen than version 3:**
+- **Which copy you are looking at sits beside the app's name** ("production ▾"): a small switcher, environments first and previews grouped under them (temps). The whole page (the map, the parts, the variables, the logs) follows it, and the address keeps it. An app with one environment shows no switcher at all.
+- **One new tab, Environments,** a line per copy in v6's line style: what branch it follows, where it runs, which commit each part runs, when it last deployed, and the memory it takes. "Add a copy" opens in place: from which copy, onto which server (with whether it fits), and three plain lines on what is not copied: secret values, data, addresses (Coolify, Openship, ServerOS).
+- **Promoting is a plan, done in place,** like v6's streaming deploy: part by part, from which commit to which, and the variables only one side has, named, with the fix beside them (ServerOS). Into production it asks once more and says what visitors notice.
+- **Previews are a few setting lines** in the same tab (settings as data): on or off, which parts, sleep when idle, deleted when the pull request closes, password, how many at once. A fork's pull request that waits is a fix row with Allow and Decline (ZaneOps). Each preview is a line: the pull request's title and author, its address, state and memory.
+- **What it leaves out** from version 3: the states sheet, the separate flow page and the long explanations. They become one-line hints (ⓘ).
+
+Previews are drawn because the design has them; building them needs the control server, so the parity map would mark them later unless the owner says otherwise.
