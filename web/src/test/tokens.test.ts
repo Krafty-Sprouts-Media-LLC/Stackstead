@@ -88,4 +88,8 @@ describe('v6 tokens', () => {
 		expect(light).toMatch(/--scrim: rgb\(10 12 16/)
 		expect(dark).toMatch(/--scrim: rgb\(0 0 0/)
 	})
+
+	it('a failing part is red in the lane in dark mode too, database or not', () => {
+		expect(css).toMatch(/\.dark \.v6-lane-part\[data-bad="true"\][^{]*\{\s*background: var\(--err\)/)
+	})
 })

@@ -8,6 +8,7 @@ import type { WorkspaceDeployment } from '@/api/apps'
 import type { Server } from '@/api/types'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 import { attention } from './attention'
+import { headline } from './HomePage'
 
 afterEach(() => localStorage.clear())
 
@@ -311,5 +312,64 @@ describe('Home', () => {
 		expect(await screen.findByText('Join your first server')).toBeInTheDocument()
 		expect(screen.queryByRole('link', { name: 'Add a server' })).not.toBeInTheDocument()
 		expect(screen.getByText('An owner or admin of this workspace adds servers.')).toBeInTheDocument()
+	})
+})
+
+describe('Home, review fixes', () => {
+	it('says nothing is all clear while it is still looking', () => {
+		expect(headline(0, false, true)).toBe('Looking at everything…')
+		expect(headline(0, false, false)).toBe('Everything is running.')
+	})
+
+	it('a failed overview says so, not no traffic and empty servers', async () => {
+		api({
+			[`GET ${W}/overview?range=1h`]: {
+				status: 500,
+				body: { error: { code: 'internal', message: 'Something went wrong.' } },
+			},
+		})
+		renderAt('/w/w1')
+		const figs = await screen.findByRole('region', { name: 'Figures' })
+		expect((await within(figs).findAllByText('Could not be read')).length).toBeGreaterThan(0)
+		expect(within(figs).queryByText('No traffic yet')).not.toBeInTheDocument()
+		const where = screen.getByRole('region', { name: 'Where everything runs' })
+		expect(await within(where).findByText(/could not be read/)).toBeInTheDocument()
+		expect(within(where).queryByText('Nothing runs here yet.')).not.toBeInTheDocument()
+		expect(screen.getByText(/the traffic and memory/)).toBeInTheDocument()
+	})
+
+	it('apps whose notes could not be read do not count as following the Stackstead way', async () => {
+		api({
+			[`GET ${W}/projects/p1/notes`]: {
+				status: 500,
+				body: { error: { code: 'internal', message: 'Something went wrong.' } },
+			},
+		})
+		renderAt('/w/w1')
+		const way = await screen.findByRole('region', { name: 'The Stackstead way' })
+		expect(await within(way).findByText(/could not be read/)).toBeInTheDocument()
+		expect(within(way).queryByText('1 of 1')).not.toBeInTheDocument()
+	})
+
+	it('with no backups set up, says so instead of a missed night', async () => {
+		api()
+		renderAt('/w/w1')
+		const backups = await screen.findByRole('region', { name: 'Backups' })
+		expect(await within(backups).findByText(/No backups are set up yet/)).toBeInTheDocument()
+	})
+
+	it('"last night" is the last 24 hours, not the calendar date', async () => {
+		const at = new Date(Date.now() - 20 * 3_600_000).toISOString()
+		api({
+			[`GET ${W}/backups/coverage`]: {
+				body: { services: [{ serviceId: 's1', service: 'booking-api', kind: 'app', state: 'covered' }] },
+			},
+			[`GET ${W}/backups/runs?limit=300`]: {
+				body: { runs: [{ id: 'r1', serviceId: 's1', status: 'succeeded', queuedAt: at, finishedAt: at }] },
+			},
+		})
+		renderAt('/w/w1')
+		const backups = await screen.findByRole('region', { name: 'Backups' })
+		expect(await within(backups).findByText(/In the last 24 hours every backup finished/)).toBeInTheDocument()
 	})
 })

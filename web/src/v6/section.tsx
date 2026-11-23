@@ -21,7 +21,7 @@ export function Section({
 	children: ReactNode
 }) {
 	return (
-		<section className={cn('min-w-0', className)}>
+		<section aria-label={title} className={cn('min-w-0', className)}>
 			<div className="mb-2.5 flex flex-wrap items-center justify-between gap-3">
 				<h2 className="flex items-center gap-1.75 text-sm font-semibold tracking-tight">
 					{title}

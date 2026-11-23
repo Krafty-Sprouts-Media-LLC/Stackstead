@@ -1,7 +1,7 @@
 // The workspace overview for Home (v6): traffic summed across every site the
 // person sees, its last complete minute, and each part's memory by server and
 // app. Shapes follow internal/api/overview_handlers.go.
-import { queryOptions } from '@tanstack/react-query'
+import { keepPreviousData, queryOptions } from '@tanstack/react-query'
 import { api } from './client'
 
 type Values = (number | null)[]
@@ -32,4 +32,6 @@ export const overviewQuery = (ws: string, range: Overview['range']) =>
 		queryKey: ['overview', ws, range],
 		queryFn: () => api<Overview>(`/api/v1/workspaces/${ws}/overview?range=${range}`),
 		refetchInterval: 30_000,
+		// Switching range keeps the last answer on screen until the new one comes.
+		placeholderData: keepPreviousData,
 	})

@@ -154,3 +154,22 @@ func TestOverviewBadRange(t *testing.T) {
 		t.Fatalf("bad range = %d %v", code, out)
 	}
 }
+
+func TestOverviewMedianIgnoresSitesWithoutTimes(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	base, svc, server := overviewSetup(t, e, c, ws)
+	ctx := context.Background()
+	var envID string
+	_ = e.deps.Pool.QueryRow(ctx, `select environment_id::text from services where id = $1`, svc).Scan(&envID)
+	_, two := e.do(c, "POST", base+"/environments/"+envID+"/services", map[string]any{"name": "api", "image": "nginx"})
+	svc2 := two["id"].(string)
+	_, _ = e.deps.Pool.Exec(ctx, `update services set settings = jsonb_set(settings, '{port}', '80') where id = any($1::uuid[])`, []string{svc, svc2})
+	now := time.Now()
+	_, _ = e.deps.Pool.Exec(ctx, `insert into site_samples (host, service_id, server_id, at, requests, p50_ms) values
+		('a.example', $1, $3, $4, 20, 40), ('b.example', $2, $3, $4, 30, null)`, svc, svc2, server, now)
+	_, out := e.do(c, "GET", base+"/overview?range=1h", nil)
+	if lastOf(t, out, "requests") != 50.0 || lastOf(t, out, "p50Ms") != 40.0 {
+		t.Fatalf("a site with no times must not pull the median down: %v", out["traffic"])
+	}
+}

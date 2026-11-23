@@ -291,7 +291,8 @@
 	.dark .v6-lane-part[data-kind="data"] {
 		background: hsl(var(--h) 26% 42%);
 	}
-	.v6-lane-part[data-bad="true"] {
+	.v6-lane-part[data-bad="true"],
+	.dark .v6-lane-part[data-bad="true"] {
 		background: var(--err);
 	}
 	.v6-lane-name {

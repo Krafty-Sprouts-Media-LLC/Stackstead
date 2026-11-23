@@ -56,8 +56,9 @@ const clock = (iso: string) =>
 	new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
 const OUTLINE = cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'border-line-strong')
 
-/** The headline: the state in a few words. */
-function headline(needs: number, unread: boolean) {
+/** The headline: the state in a few words; never an all-clear before everything was read. */
+export function headline(needs: number, unread: boolean, looking = false) {
+	if (needs === 0 && looking) return 'Looking at everything…'
 	if (needs === 0 && unread) return 'Running. Some of it could not be read.'
 	if (needs === 0) return 'Everything is running.'
 	return `Running. ${needs === 1 ? 'One thing needs' : `${needs} things need`} you.`
@@ -116,11 +117,14 @@ function Host({
 	s,
 	apps,
 	deploying,
+	unread,
 }: {
 	ws: string
 	s: Server
 	apps: Overview['servers'][number]['apps']
 	deploying: Set<string>
+	/** Said in place of the lane when the overview could not be read, or is not read yet. */
+	unread?: string
 }) {
 	const laneApps: LaneApp[] = apps.map((a) => ({
 		id: a.projectId,
@@ -153,7 +157,11 @@ function Host({
 				</span>
 			</Go>
 			<div className="min-w-0 flex-1">
-				<Lane totalBytes={s.memTotalBytes} systemBytes={system} apps={laneApps} />
+				{unread ? (
+					<p className="flex h-9.5 items-center rounded-xl bg-sunken px-3 text-note text-ink-3">{unread}</p>
+				) : (
+					<Lane totalBytes={s.memTotalBytes} systemBytes={system} apps={laneApps} />
+				)}
 				<p className="mt-2 flex flex-wrap gap-x-3.5 gap-y-0.75 text-note">
 					{laneApps.map((a) => (
 						<Go
@@ -166,8 +174,8 @@ function Host({
 							{a.name} <span className="text-tag text-ink-3">{a.parts.length}</span>
 						</Go>
 					))}
-					{laneApps.length === 0 && <span className="text-ink-3">Nothing runs here yet.</span>}
-					<span className="text-ink-3">{fmtBytes(free)} free</span>
+					{!unread && laneApps.length === 0 && <span className="text-ink-3">Nothing runs here yet.</span>}
+					{!unread && <span className="text-ink-3">{fmtBytes(free)} free</span>}
 				</p>
 			</div>
 			<div className="grid gap-1 text-note text-ink-3 md:w-37.5 md:shrink-0">
@@ -259,13 +267,21 @@ export function HomePage() {
 		staged.some((s) => s.isError) && 'the changes waiting',
 		coverage.isError && 'the backups',
 		open.isError && 'the alerts',
+		overview.isError && 'the traffic and memory',
 	].filter((x): x is string => !!x)
+	const looking =
+		servers.isPending ||
+		recent.isPending ||
+		projects.isPending ||
+		open.isPending ||
+		staged.some((s) => s.isPending)
 	const running = deps.filter((d) => d.status === 'running')
 	const deploying = new Set(running.flatMap((d) => d.serviceIds))
 	const parts = list.reduce((t, p) => t + p.environments.reduce((u, e) => u + e.services.length, 0), 0)
 	const ov = overview.data
 	const lm = ov?.lastMinute
 	const hasTraffic = !!ov && ov.traffic.requests.some((v) => v != null)
+	const noTraffic = overview.isError ? 'Could not be read' : ov ? 'No traffic yet' : 'Looking…'
 
 	// The first-run guide: no app yet (#414), and alone while there is no server either.
 	if (projects.data?.length === 0) {
@@ -293,8 +309,11 @@ export function HomePage() {
 		.sort((a, b) => b.d.day.localeCompare(a.d.day))[0]
 
 	// The Stackstead way: apps with no open To do and no exception.
+	// Only notes that were read count; an app not read yet follows nothing.
+	const notesUnread = notes.some((q) => q.isError)
+	const notesRead = notes.length > 0 && notes.every((q) => q.isSuccess)
 	const open_ = notes.map((q) => (q.data ?? []).filter((n) => !n.doneAt))
-	const following = open_.filter((ns) => ns.length === 0).length
+	const following = notes.filter((q, i) => q.isSuccess && open_[i].length === 0).length
 	const todoLeft = open_.reduce((t, ns) => t + ns.filter((n) => n.kind === 'todo').length, 0)
 	const exceptions = list.flatMap(
 		(p, i) => open_[i]?.filter((n) => n.kind === 'exception').map((n) => ({ p, n })) ?? [],
@@ -302,7 +321,9 @@ export function HomePage() {
 
 	// Backups: the last 14 nights, each all finished, something failed, or none.
 	const nights = Array.from({ length: 14 }, (_, i) => {
-		const day = new Date(Date.now() - (13 - i) * 86_400_000).toDateString()
+		const d = new Date()
+		d.setDate(d.getDate() - (13 - i))
+		const day = d.toDateString()
 		const those = (runs.data ?? []).filter((r) => new Date(r.queuedAt).toDateString() === day)
 		const tone =
 			those.length === 0
@@ -314,18 +335,21 @@ export function HomePage() {
 						: 'ok'
 		return { day, tone }
 	})
+	// "Last night" is the last 24 hours, whatever time it is now and wherever the viewer is.
+	const lastDay = (runs.data ?? []).filter((r) => Date.now() - Date.parse(r.queuedAt) < 86_400_000)
+	const backedUp = (coverage.data ?? []).filter((c) => c.kind !== 'platform')
 
 	return (
 		<div className="mx-auto max-w-270 py-3">
 			<header className="flex flex-wrap items-end justify-between gap-4">
 				<div>
 					<h1 className="flex items-center gap-3 text-title font-semibold tracking-tight">
-						{items.length || unread.length ? (
+						{looking && !items.length ? null : items.length || unread.length ? (
 							<TriangleAlertIcon className="size-6 text-warn" aria-hidden="true" />
 						) : (
 							<CircleCheckIcon className="size-6 text-ok" aria-hidden="true" />
 						)}
-						{headline(items.length, unread.length > 0)}
+						{headline(items.length, unread.length > 0, looking)}
 					</h1>
 					<p className="mt-1.5 text-ink-2">
 						{list.length} {list.length === 1 ? 'app' : 'apps'} with {parts} {parts === 1 ? 'part' : 'parts'}{' '}
@@ -351,21 +375,21 @@ export function HomePage() {
 							label: 'Requests, last minute',
 							live: hasTraffic,
 							value: hasTraffic && lm ? lm.requests.toLocaleString('en-US') : '—',
-							note: hasTraffic ? 'Across every app' : 'No traffic yet',
+							note: hasTraffic ? 'Across every app' : noTraffic,
 						},
 						{
 							label: 'Failed',
 							hint: 'Answers of 500 and above, across every app.',
 							value: hasTraffic && lm ? String(lm.failedPct) : '—',
 							unit: hasTraffic ? '%' : undefined,
-							note: hasTraffic ? 'Of the last minute’s requests' : 'No traffic yet',
+							note: hasTraffic ? 'Of the last minute’s requests' : noTraffic,
 						},
 						{
 							label: 'Half answer within',
 							hint: 'The median time to answer, across every app.',
 							value: lm?.p50Ms != null ? String(lm.p50Ms) : '—',
 							unit: lm?.p50Ms != null ? 'ms' : undefined,
-							note: hasTraffic ? 'Across every app' : 'No traffic yet',
+							note: hasTraffic ? 'Across every app' : noTraffic,
 						},
 						{
 							label: 'Up, last 30 days',
@@ -398,7 +422,7 @@ export function HomePage() {
 							missing.
 						</p>
 					)}
-					{items.length === 0 && unread.length === 0 && (
+					{items.length === 0 && unread.length === 0 && !looking && (
 						<p className="text-ink-2">
 							Nothing needs you. Servers report, the latest deploys went live, and nothing waits to deploy.
 						</p>
@@ -436,51 +460,54 @@ export function HomePage() {
 				</Section>
 			</div>
 
-			<section aria-label="Where everything runs" className="mt-11">
-				<Section
-					title="Where everything runs"
-					hint="Each server, with one block per app sized by the memory set aside for its parts (or what they use, when no limit is set). The stripes inside a block are its parts; databases are darker. Click a block to open the app."
-					action={
-						w.role === 'owner' || w.role === 'admin' ? (
-							<Go href={`/w/${w.id}/servers?add=1`} className={OUTLINE}>
-								<PlusIcon className="size-3.5" aria-hidden="true" />
-								Server
-							</Go>
-						) : undefined
-					}
-				>
-					{servers.isError && (
-						<p className="text-ink-2">The servers could not be read. {servers.error.message}</p>
-					)}
-					{(servers.data ?? []).map((s) => (
-						<Host
-							key={s.id}
-							ws={w.id}
-							s={s}
-							apps={ov?.servers.find((x) => x.id === s.id)?.apps ?? []}
-							deploying={deploying}
-						/>
-					))}
-				</Section>
-			</section>
+			<Section
+				className="mt-11"
+				title="Where everything runs"
+				hint="Each server, with one block per app sized by the memory set aside for its parts (or what they use, when no limit is set). The stripes inside a block are its parts; databases are darker. Click a block to open the app."
+				action={
+					w.role === 'owner' || w.role === 'admin' ? (
+						<Go href={`/w/${w.id}/servers?add=1`} className={OUTLINE}>
+							<PlusIcon className="size-3.5" aria-hidden="true" />
+							Server
+						</Go>
+					) : undefined
+				}
+			>
+				{servers.isError && (
+					<p className="text-ink-2">The servers could not be read. {servers.error.message}</p>
+				)}
+				{(servers.data ?? []).map((s) => (
+					<Host
+						key={s.id}
+						ws={w.id}
+						s={s}
+						apps={ov?.servers.find((x) => x.id === s.id)?.apps ?? []}
+						deploying={deploying}
+						unread={overview.isError ? 'What runs here could not be read.' : !ov ? 'Looking…' : undefined}
+					/>
+				))}
+			</Section>
 
 			<div className="mt-11 grid gap-9 md:grid-cols-3">
 				<Section
 					title="The Stackstead way"
 					hint="Stackstead does the platform’s jobs once for every app (HTTPS, compression, headers, health, backups, logs). Each app does its own part; what is left is its To do. Keeping something non-standard makes it an exception."
 				>
-					<div className="flex items-center gap-4">
-						<Ring n={following} of={list.length} />
-						<div>
-							<p>
-								<b className="tabular-nums">
-									{following} of {list.length}
-								</b>{' '}
-								apps follow it fully
-							</p>
-							<p className="text-note text-ink-3">{todoLeft} To do left across apps</p>
+					{notesUnread && <p className="text-note text-ink-3">The apps’ notes could not be read.</p>}
+					{notesRead && (
+						<div className="flex items-center gap-4">
+							<Ring n={following} of={list.length} />
+							<div>
+								<p>
+									<b className="tabular-nums">
+										{following} of {list.length}
+									</b>{' '}
+									apps follow it fully
+								</p>
+								<p className="text-note text-ink-3">{todoLeft} To do left across apps</p>
+							</div>
 						</div>
-					</div>
+					)}
 					<div className="mt-2.5">
 						{exceptions.map(({ p, n }) => (
 							<Go
@@ -521,13 +548,17 @@ export function HomePage() {
 						))}
 					</div>
 					<p className="mt-2 text-note text-ink-3">
-						{runs.isError
-							? 'The backup runs could not be read.'
-							: nights[13].tone === 'ok'
-								? 'Last night everything that is backed up was copied.'
-								: nights[13].tone === 'bad'
-									? 'Something failed last night. Open Backups for what.'
-									: 'Nothing was backed up last night.'}
+						{runs.isError || coverage.isError
+							? 'The backups could not be read.'
+							: coverage.isSuccess && backedUp.length === 0
+								? 'No backups are set up yet. Backups sets them up for every database.'
+								: lastDay.some((r) => r.status === 'failed')
+									? 'Something failed in the last 24 hours. Open Backups for what.'
+									: lastDay.some((r) => r.status === 'succeeded')
+										? 'In the last 24 hours every backup finished.'
+										: lastDay.length
+											? 'Backing up now.'
+											: 'Nothing was backed up in the last 24 hours.'}
 					</p>
 				</Section>
 				{admin && updates.data && (

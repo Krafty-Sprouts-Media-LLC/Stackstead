@@ -147,13 +147,14 @@ func (s *server) overviewServices(ctx context.Context, ws uuid.UUID, all bool, i
 
 // sumTraffic adds up the site series of every service with a port. The median
 // answer time of a bucket is the mean of the services' medians weighted by
-// their requests.
+// their requests, counting only the sites that reported a median.
 func (s *server) sumTraffic(ctx context.Context, svcs []overviewService, rng metrics.Range, now time.Time) (overviewTraffic, []time.Time, error) {
 	t := overviewTraffic{
 		Requests: make([]*float64, rng.Points), R5xx: make([]*float64, rng.Points), P50Ms: make([]*float64, rng.Points),
 	}
 	var times []time.Time
-	weighted := make([]float64, rng.Points)
+	// The median is weighted by the requests of the sites that reported one.
+	weighted, timed := make([]float64, rng.Points), make([]float64, rng.Points)
 	add := func(dst []*float64, i int, v float64) {
 		if dst[i] == nil {
 			dst[i] = new(float64)
@@ -175,6 +176,7 @@ func (s *server) sumTraffic(ctx context.Context, svcs []overviewService, rng met
 				add(t.Requests, i, *req[i])
 				if p50[i] != nil {
 					weighted[i] += *p50[i] * *req[i]
+					timed[i] += *req[i]
 				}
 			}
 			if r5[i] != nil {
@@ -182,9 +184,9 @@ func (s *server) sumTraffic(ctx context.Context, svcs []overviewService, rng met
 			}
 		}
 	}
-	for i, n := range t.Requests {
-		if n != nil && *n > 0 && weighted[i] > 0 {
-			v := math.Round(weighted[i] / *n)
+	for i := range t.Requests {
+		if timed[i] > 0 {
+			v := math.Round(weighted[i] / timed[i])
 			t.P50Ms[i] = &v
 		}
 	}
