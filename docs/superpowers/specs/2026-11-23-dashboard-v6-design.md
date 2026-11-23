@@ -1,6 +1,6 @@
 # The dashboard, reshaped to v6: design
 
-Approved by the owner (2026-11-23), approach A. The look is `redesign/v6/` (chosen 2026-11-22). The app standard is `2026-11-22-app-standard-design.md`.
+Approved by the owner (2026-11-23), approach A, built on main (the owner, the same day: "main branch pauses, this is the only branch to be worked on"). The look is `redesign/v6/` (chosen 2026-11-22). The app standard is `2026-11-22-app-standard-design.md`.
 
 ## 1. Why
 
@@ -30,7 +30,10 @@ v6 says **app** where the product says **project**, and **part** for a service o
 
 Old addresses (`/projects/…`, `/services/…`, `/databases/…`) redirect to their v6 place, so links and bookmarks keep working.
 
-## 5. Approaches (the owner chose A, 2026-11-23)
+## 5. Approaches (the owner chose A, 2026-11-23, on main)
+
+The owner then ruled that it is built on **main**, not on a branch of its own: everything else on main pauses, and v6 is the only work. Nothing is released while the dashboard is part old and part new; the next release carries the whole of v6, with the old screens deleted. Fixes that cannot wait are the owner's call, one at a time.
+
 
 - **A. Built whole, switched once (my pick).** The v6 dashboard is built on its own branch, screen by screen, with the drift guard from the first commit. Main keeps today's UI and keeps shipping fixes. When every screen of the parity map is done, the branch replaces the old UI in one merge and one release, and the old screens are deleted in that same change. Nothing the owner runs is ever mixed. Cost: a long branch; fixes on main are merged into it as they land.
 - **B. Tokens and frame first, then screen by screen on main.** The whole app takes v6's colours, type, sidebar and top bar at once, then each screen's layout is replaced in later releases. Faster to see, but between releases old layouts sit in the new skin: the mixing the owner does not want.
@@ -55,7 +58,7 @@ v6 does not yet draw these, and the live dashboard has them. Each gets a v6 scre
 - **Components:** v6's pieces become components in `web/src/components/` on shadcn/ui: the parts map, a fix row (problem, cause, chosen fix, Undo), the changes bar, the ⓘ hint, the setting line, the live figure, the streaming deploy, the To do. Pages are assembled from these and shadcn's own.
 - **Settings as data:** v6's (and PAAS's) one-line-per-setting engine, its list in one data file, drawn by one settings screen for every kind of thing.
 - **Assistant:** the existing dock, reshaped to v6.
-- **One screen at a time on the branch,** each with its tests (as today), checked in the browser against its v6 drawing, light, dark and phone.
+- **One screen at a time on main,** each with its tests (as today), checked in the browser against its v6 drawing, light, dark and phone.
 
 ## 8. The drift guard
 
@@ -63,7 +66,7 @@ Runs in CI with the dashboard's tests; any failure fails the build.
 
 1. **Tokens only.** A test scans `web/src` and fails on raw colours (hex, `rgb(`, `oklch(` outside `styles.css`), arbitrary Tailwind values (`text-[#…]`, `w-[437px]`, `bg-[…]`), and inline style colours. Allowed exceptions are listed, each with a reason.
 2. **Retired pieces.** Every old component and class v6 replaces goes on a retired list (`web/src/retired.ts`); a test fails if any file still uses one.
-3. **The parity map.** `web/src/parity.ts` lists every v6 screen with its route and its state (`done` or `not yet`). A test fails when a route exists that the map does not name, when a `done` screen's route is missing, or (on the branch's merge) when anything is still `not yet`.
+3. **The parity map.** `web/src/parity.ts` lists every v6 screen with its route and its state (`done` or `not yet`). A test fails when a route exists that the map does not name, when a `done` screen's route is missing, or (before the release that carries v6) when anything is still `not yet`.
 4. **Shared pieces.** A test fails when a page builds by hand what a shared component exists for (a second fix row, a second setting line).
 5. **Pictures.** Each `done` screen is opened in a headless browser with sample data and compared with its saved picture (light and dark); a change beyond a small threshold fails until the picture is renewed on purpose.
 
