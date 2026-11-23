@@ -1,4 +1,4 @@
-// Searching a service's kept output (redesign/v3/service-logs.html): a time
+// Searching a part's kept output, v6 (first drawn in redesign/v3/service-logs.html): a time
 // range, plain text (matched as it is, whatever its case), a level, errors
 // per time over the last day, results newest first with older pages, and the
 // lines around any line. The search runs on the server that keeps the output.
@@ -9,7 +9,6 @@ import { assistantSettingsQuery } from '@/api/assistant'
 import { type KeptLine, type LogPage, logCountsQuery, logsAround, searchLogs } from '@/api/observe'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { FormError } from '@/auth/layout'
-import { Hint } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
@@ -35,11 +34,11 @@ function Histogram({ s, onPick }: { s: Service; onPick: (from: string, to: strin
 	const top = Math.max(1, ...c.errors.map((e, i) => e + c.warns[i]))
 	return (
 		<div className="mb-3">
-			<div className="mb-1 flex items-baseline gap-2 text-[12.5px] text-ink-3">
+			<div className="mb-1 flex flex-wrap items-baseline gap-x-2 text-note text-ink-3">
 				<span className="font-medium text-ink-2">Errors and warnings, the last day</span>
 				<span>Choose a red bar to read that time.</span>
 			</div>
-			<div className="flex h-12 items-end gap-px rounded-md border bg-surface p-1">
+			<div className="flex h-12 items-end gap-px rounded-md bg-surface p-1 ring-1 ring-line">
 				{c.times.map((t, i) => {
 					const e = c.errors[i]
 					const wn = c.warns[i]
@@ -56,7 +55,7 @@ function Histogram({ s, onPick }: { s: Service; onPick: (from: string, to: strin
 							type="button"
 							aria-label={`${clock(t)}: ${e} error${e === 1 ? '' : 's'}`}
 							title={`${clock(t)}: ${e} errors, ${wn} warnings`}
-							className="flex h-full min-w-[2px] flex-1 cursor-pointer"
+							className="flex h-full min-w-0.5 flex-1 cursor-pointer"
 							onClick={() => onPick(t, new Date(Date.parse(t) + c.stepSeconds * 1000).toISOString())}
 						>
 							{bar}
@@ -65,7 +64,7 @@ function Histogram({ s, onPick }: { s: Service; onPick: (from: string, to: strin
 						<span
 							key={t}
 							aria-hidden
-							className="flex h-full min-w-[2px] flex-1"
+							className="flex h-full min-w-0.5 flex-1"
 							style={{ opacity: h ? 1 : 0.3 }}
 						>
 							{bar}
@@ -92,29 +91,22 @@ function Line({
 		<div
 			className={cn(
 				'group flex gap-3 px-3 py-0.5 whitespace-pre-wrap',
-				mark && 'bg-zinc-800',
-				l.level === 'error' && 'border-l-2 border-red-500',
-				l.level === 'warn' && 'border-l-2 border-amber-400',
+				mark && 'bg-term-ink/15',
+				l.level === 'error' && 'border-l-2 border-err',
+				l.level === 'warn' && 'border-l-2 border-warn',
 			)}
 		>
-			<span className="shrink-0 text-zinc-500">
+			<span className="shrink-0 opacity-55">
 				{day(l.at)} {clock(l.at)}
 			</span>
-			<span className="hidden shrink-0 text-zinc-500 md:inline">{l.container}</span>
-			<span
-				className={cn(
-					'min-w-0 flex-1 break-words',
-					l.stream === 'stderr' ? 'text-amber-300' : 'text-zinc-200',
-				)}
-			>
-				{l.text}
-			</span>
+			<span className="hidden shrink-0 opacity-55 md:inline">{l.container}</span>
+			<span className={cn('min-w-0 flex-1 break-words', l.stream === 'stderr' && 'text-warn')}>{l.text}</span>
 			{onAround && l.cursor && (
 				<button
 					type="button"
 					onClick={onAround}
 					aria-label="Lines around this one"
-					className="shrink-0 font-sans text-[11px] text-zinc-400 opacity-0 group-hover:opacity-100 focus:opacity-100"
+					className="shrink-0 font-sans text-tag opacity-0 group-hover:opacity-100 focus:opacity-100"
 				>
 					Around
 				</button>
@@ -124,7 +116,7 @@ function Line({
 					type="button"
 					onClick={onExplain}
 					aria-label="Explain this line with the assistant"
-					className="shrink-0 font-sans text-[11px] text-zinc-400 opacity-0 group-hover:opacity-100 focus:opacity-100"
+					className="shrink-0 font-sans text-tag opacity-0 group-hover:opacity-100 focus:opacity-100"
 				>
 					Explain
 				</button>
@@ -217,7 +209,7 @@ export function LogSearch({ s, at }: { s: Service; at?: string }) {
 				<Input
 					value={text}
 					onChange={(e) => setText(e.target.value)}
-					className="h-8 w-full text-[13px] sm:w-72"
+					className="h-8 w-full text-ui sm:w-72"
 					placeholder="Text to find, as it is written"
 					aria-label="Search for"
 				/>
@@ -225,7 +217,7 @@ export function LogSearch({ s, at }: { s: Service; at?: string }) {
 					aria-label="In"
 					value={span}
 					onChange={(e) => setSpan(Number(e.target.value))}
-					className="h-8 rounded-md border bg-surface px-2 text-[13px]"
+					className="h-8 max-w-full rounded-md border border-line bg-surface px-2 text-ui"
 				>
 					{span < 0 && range && (
 						<option value={-1}>{`${day(range.from)} ${clock(range.from)} to ${clock(range.to)}`}</option>
@@ -240,7 +232,7 @@ export function LogSearch({ s, at }: { s: Service; at?: string }) {
 					aria-label="Level"
 					value={level}
 					onChange={(e) => setLevel(e.target.value as '' | 'error' | 'warn')}
-					className="h-8 rounded-md border bg-surface px-2 text-[13px]"
+					className="h-8 max-w-full rounded-md border border-line bg-surface px-2 text-ui"
 				>
 					<option value="">Every line</option>
 					<option value="error">Errors</option>
@@ -252,21 +244,21 @@ export function LogSearch({ s, at }: { s: Service; at?: string }) {
 			</form>
 			{error && <FormError>{error}</FormError>}
 			{last?.partial && (
-				<p className="mb-2 text-[13px] text-warn-ink">
+				<p className="mb-2 text-ui text-warn-ink">
 					The search stopped after 10 seconds. It read everything after{' '}
 					{last.readUntil ? `${day(last.readUntil)} ${clock(last.readUntil)}` : 'the start'}; choose a shorter
 					time to look further back.
 				</p>
 			)}
 			<div className={cn('grid gap-3', around && 'lg:grid-cols-2')}>
-				<div className="overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950">
+				<div className="overflow-hidden rounded-xl bg-term text-term-ink ring-1 ring-line">
 					<div
-						className="scroll-thin h-[520px] overflow-y-auto py-2 font-mono text-[12px] leading-5"
+						className="scroll-thin h-130 overflow-y-auto py-2 font-mono text-note leading-5"
 						role="log"
 						aria-label="Found"
 					>
 						{lines.length === 0 && (
-							<p className="py-10 text-center font-sans text-[13px] text-zinc-500">
+							<p className="py-10 text-center font-sans text-ui opacity-60">
 								{busy
 									? 'Searching…'
 									: pages.length
@@ -300,15 +292,15 @@ export function LogSearch({ s, at }: { s: Service; at?: string }) {
 				{around && (
 					<section
 						aria-label={`Around ${clock(around.at)}`}
-						className="overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950"
+						className="overflow-hidden rounded-xl bg-term text-term-ink ring-1 ring-line"
 					>
-						<div className="flex items-center justify-between border-b border-zinc-800 px-3 py-1.5 font-sans text-[12.5px] text-zinc-400">
+						<div className="flex items-center justify-between border-b border-term-ink/15 px-3 py-1.5 font-sans text-note opacity-80">
 							<span>Around {clock(around.at)}</span>
-							<button type="button" onClick={() => setAround(null)} className="hover:text-zinc-200">
+							<button type="button" onClick={() => setAround(null)} className="hover:underline">
 								Close
 							</button>
 						</div>
-						<div className="scroll-thin h-[480px] overflow-y-auto py-2 font-mono text-[12px] leading-5">
+						<div className="scroll-thin h-120 overflow-y-auto py-2 font-mono text-note leading-5">
 							{(around.page?.lines ?? []).map((l) => (
 								<Line key={l.cursor ?? l.at + l.text} l={l} mark={l.cursor === around.cursor} />
 							))}
@@ -316,11 +308,11 @@ export function LogSearch({ s, at }: { s: Service; at?: string }) {
 					</section>
 				)}
 			</div>
-			<Hint className="mt-2">
+			<p className="mt-2 text-note text-ink-3">
 				Output is kept 14 days on the server that ran it, up to 500 MB a day. The text you search for is
 				matched as it is, never as a pattern. Secret values are replaced with •••• before they leave the
 				control server.
-			</Hint>
+			</p>
 		</>
 	)
 }

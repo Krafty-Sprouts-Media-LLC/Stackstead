@@ -20,19 +20,13 @@ import { useCurrentWorkspace } from '@/workspace'
 import { Figures } from '../figures'
 import { appHue, Lane } from '../lane'
 import { Go } from '../link'
+import { RANGES } from '../ranges'
 import { Section } from '../section'
 import { Seg } from '../seg'
 import { AddServerDialog } from './AddServerDialog'
 import { ServerHead } from './head'
 import { load, type Software, usage, version } from './parts'
 
-const RANGES: [MetricsRange, string][] = [
-	['1h', '1 hour'],
-	['6h', '6 hours'],
-	['24h', '24 hours'],
-	['7d', '7 days'],
-	['30d', '30 days'],
-]
 const OUTLINE = cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'border-line-strong')
 
 /** One server's Overview. */

@@ -29,10 +29,6 @@ import {
 import { ago } from '@/lib/format'
 import { ServiceBackups } from '@/routes/backups/ServiceBackups'
 import { DeployDialog, PromoteDialog, RollbackDialog } from '@/routes/services/DeployDialog'
-import { DeploymentsTab } from '@/routes/services/DeploymentsTab'
-import { LogsTab } from '@/routes/services/LogsTab'
-import { MetricsTab } from '@/routes/services/MetricsTab'
-import { OverviewTab } from '@/routes/services/OverviewTab'
 import {
 	addressesQuery,
 	DEP_STATUS,
@@ -42,24 +38,24 @@ import {
 	isScheduled,
 	serviceStatus,
 } from '@/routes/services/queries'
-import { RunsTab } from '@/routes/services/RunsTab'
 import { SettingsTab, type SetupSection } from '@/routes/services/SettingsTab'
 import { StagedBar } from '@/routes/services/StagedBar'
 import { visibleSections } from '@/shell/things'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
-import type { DotTone } from '../dot'
 import { Empty } from '../empty'
 import { Go } from '../link'
 import { StateWord } from '../state'
 import { Tabs } from '../tabs'
 import { Tag } from '../tag'
+import { DeploymentsTab } from './Deployments'
+import { LogsTab } from './Logs'
+import { MetricsTab } from './Metrics'
+import { OverviewTab } from './Overview'
+import { RunsTab } from './Runs'
+import { dot } from './tone'
 
 /** A part page tab. */
 export type ServiceTab = 'overview' | 'metrics' | 'deployments' | 'logs' | 'settings' | 'runs' | 'backups'
-
-/** The old tones the services queries still speak, as v6's. */
-const DOT: Record<string, DotTone> = { ok: 'ok', warn: 'warn', err: 'err', run: 'run', idle: 'off' }
-const dot = (t: string): DotTone => DOT[t] ?? 'off'
 
 /** Settings' sections, beside the section shown. */
 function SetupList({ ws, id, section }: { ws: string; id: string; section: SetupSection }) {

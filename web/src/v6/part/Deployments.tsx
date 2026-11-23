@@ -1,4 +1,4 @@
-// Service deployments tab (demo v4 service-deployments.tsx): the list with
+// A part's Deployments, v6 (first drawn as demo v4 service-deployments.tsx): the list with
 // Roll back, one deployment's steps, failure reason and log (live while it
 // runs, over Server-Sent Events), and the trigger log below.
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -6,15 +6,12 @@ import { RotateCcwIcon } from 'lucide-react'
 import { useState } from 'react'
 import type { Service } from '@/api/apps'
 import { FormError } from '@/auth/layout'
-import { A, EmptyState, Panel, SimpleTable, Status, type Tone } from '@/components/kit'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
-import { Skeleton } from '@/components/ui/skeleton'
 import { ago, when } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { atLeast, useCurrentWorkspace } from '@/workspace'
-import { RollbackDialog } from './DeployDialog'
+import { RollbackDialog } from '@/routes/services/DeployDialog'
 import {
 	DEP_STATUS,
 	type Deployment,
@@ -25,8 +22,16 @@ import {
 	took,
 	useEventStream,
 	wsPath,
-} from './queries'
+} from '@/routes/services/queries'
+import { atLeast, useCurrentWorkspace } from '@/workspace'
+import type { DotTone } from '../dot'
+import { Empty } from '../empty'
+import { Go } from '../link'
+import { Section } from '../section'
+import { StateWord } from '../state'
+import { Table } from '../table'
 import { TriggerLog } from './TriggerLog'
+import { dot } from './tone'
 
 /** The deploy steps, in the order a deploy runs them (design 9). */
 const STEPS: [key: string, name: string][] = [
@@ -41,18 +46,21 @@ const STEPS: [key: string, name: string][] = [
 
 const STEP_NAME: Record<string, string> = Object.fromEntries(STEPS)
 
-function stepState(d: Deployment, i: number): [Tone, string] {
+function stepState(d: Deployment, i: number): [DotTone, string] {
 	if (d.status === 'succeeded') return ['ok', 'Done']
-	if (d.status === 'cancelled') return ['idle', 'Cancelled']
+	if (d.status === 'cancelled') return ['off', 'Cancelled']
 	if (d.status === 'failed') {
 		const at = STEPS.findIndex(([k]) => k === d.failedStep)
-		if (at < 0) return i === 0 ? ['err', 'Failed'] : ['idle', 'Skipped']
-		return i < at ? ['ok', 'Done'] : i === at ? ['err', 'Failed'] : ['idle', 'Skipped']
+		if (at < 0) return i === 0 ? ['err', 'Failed'] : ['off', 'Skipped']
+		return i < at ? ['ok', 'Done'] : i === at ? ['err', 'Failed'] : ['off', 'Skipped']
 	}
-	return ['idle', 'Waiting']
+	return ['off', 'Waiting']
 }
 
-const depStatus = (s: string): [Tone, string] => DEP_STATUS[s] ?? ['idle', s]
+const depStatus = (s: string): [DotTone, string] => {
+	const d = DEP_STATUS[s]
+	return d ? [dot(d[0]), d[1]] : ['off', s]
+}
 
 /** The Deployments tab. */
 export function DeploymentsTab({ s, onDeploy }: { s: Service; onDeploy: () => void }) {
@@ -66,126 +74,119 @@ export function DeploymentsTab({ s, onDeploy }: { s: Service; onDeploy: () => vo
 	const running = list.filter((d) => d.status === 'running' || d.status === 'queued')
 
 	return (
-		<>
+		<div className="grid grid-cols-1 gap-10">
 			{running.map((d) => (
 				<LiveDeployment key={d.id} d={d} onOpen={() => setOpen(d.id)} />
 			))}
-			<Panel
+			<Section
 				title="Deployments"
-				hint={
+				note={
 					<>
-						Runs <span className="font-mono">{s.image}</span>. Each deployment keeps a snapshot of its image
-						and settings; the last 5 are kept for rollback.
+						Runs <span className="font-mono break-all">{s.image}</span>. Each deployment keeps a snapshot of
+						its image and settings; the last 5 are kept for rollback.
 					</>
 				}
-				pad={false}
 			>
 				{deps.isPending ? (
-					<Skeleton className="m-4 h-24" role="status" aria-label="Loading deployments" />
+					<p role="status" className="text-ink-2">
+						Looking at its deployments…
+					</p>
 				) : deps.isError ? (
-					<div className="space-y-2 p-4">
+					<div className="grid justify-items-start gap-2">
 						<FormError>{deps.error.message}</FormError>
 						<Button size="sm" variant="outline" onClick={() => deps.refetch()}>
 							Try again
 						</Button>
 					</div>
 				) : list.length === 0 ? (
-					<EmptyState
-						icon="ph-rocket-launch"
+					<Empty
 						title="No deployments yet"
 						text={`Nothing of ${s.name} runs until its first deploy. Each deployment keeps a snapshot of its image and settings for rollback.`}
 						action={can && <Button onClick={onDeploy}>Deploy now</Button>}
 					/>
 				) : (
-					<div className="overflow-x-auto">
-						<SimpleTable
-							rows={list}
-							rowKey={(d) => d.id}
-							onRow={(d) => setOpen(d.id)}
-							cols={[
-								{
-									id: 'status',
-									h: 'Status',
-									cell: (d) => {
-										const [t, word] = depStatus(d.status)
-										return <Status tone={t}>{d === current ? 'Live' : word}</Status>
-									},
+					<Table
+						label="Deployments"
+						rows={list}
+						rowKey={(d) => d.id}
+						empty=""
+						cols={[
+							{
+								id: 'status',
+								h: 'Status',
+								cell: (d) => {
+									const [t, word] = depStatus(d.status)
+									return <StateWord tone={t}>{d === current ? 'Live' : word}</StateWord>
 								},
-								{
-									id: 'tag',
-									h: 'Version',
-									cell: (d) => (
-										<>
-											<span className="mr-2 text-[12px] text-muted-foreground">
-												{d.source === 'git' ? 'Built from Git' : 'From registry'}
+							},
+							{
+								id: 'tag',
+								h: 'Version',
+								cell: (d) => (
+									<>
+										<span className="mr-2 text-note text-ink-3">
+											{d.source === 'git' ? 'Built from Git' : 'From registry'}
+										</span>
+										<Go
+											href={`/w/${w.id}/deployments/${d.id}`}
+											className="font-mono text-note underline decoration-line-strong underline-offset-2 hover:decoration-ink"
+										>
+											{d.source === 'git' && d.commit ? d.commit.slice(0, 7) : d.tag}
+										</Go>
+										{d.commitMessage && (
+											<span className="block max-w-85 truncate text-ui text-ink" title={d.commitMessage}>
+												{d.commitMessage}
 											</span>
-											<A
-												to="/w/$ws/deployments/$id"
-												params={{ ws: w.id, id: d.id }}
-												className="font-mono text-[12px]"
-												onClick={(e) => e.stopPropagation()}
-											>
-												{d.source === 'git' && d.commit ? d.commit.slice(0, 7) : d.tag}
-											</A>
-											{d.commitMessage && (
-												<span
-													className="block max-w-[340px] truncate text-[13px] text-foreground"
-													title={d.commitMessage}
-												>
-													{d.commitMessage}
-												</span>
-											)}
-											{d.label && <span className="block text-[12px] text-muted-foreground">{d.label}</span>}
-											{d.status === 'failed' && (
-												<span className="block max-w-[340px] truncate text-[12px] text-muted-foreground">
-													Failed at {STEP_NAME[d.failedStep ?? ''] ?? d.failedStep}: {d.reason}
-												</span>
-											)}
-										</>
+										)}
+										{d.label && <span className="block text-note text-ink-3">{d.label}</span>}
+										{d.status === 'failed' && (
+											<span className="block max-w-85 truncate text-note text-ink-3">
+												Failed at {STEP_NAME[d.failedStep ?? ''] ?? d.failedStep}: {d.reason}
+											</span>
+										)}
+									</>
+								),
+							},
+							{ id: 'via', h: 'From', cell: (d) => TRIGGER_WORD[d.trigger] ?? d.trigger },
+							{ id: 'by', h: 'By', className: 'max-md:hidden', cell: (d) => d.startedBy },
+							{
+								id: 'when',
+								h: 'Started',
+								cell: (d) => <span className="whitespace-nowrap">{ago(d.createdAt)}</span>,
+							},
+							{
+								id: 'took',
+								h: 'Took',
+								className: 'max-sm:hidden',
+								cell: (d) =>
+									d.finishedAt ? (
+										took(d.startedAt ?? d.createdAt, d.finishedAt)
+									) : (
+										<span className="text-ink-3">running</span>
 									),
-								},
-								{ id: 'via', h: 'From', cell: (d) => TRIGGER_WORD[d.trigger] ?? d.trigger },
-								{ id: 'by', h: 'By', className: 'hidden md:table-cell', cell: (d) => d.startedBy },
-								{
-									id: 'when',
-									h: 'Started',
-									cell: (d) => <span className="whitespace-nowrap">{ago(d.createdAt)}</span>,
-								},
-								{
-									id: 'took',
-									h: 'Took',
-									className: 'hidden sm:table-cell',
-									cell: (d) =>
-										d.finishedAt ? (
-											took(d.startedAt ?? d.createdAt, d.finishedAt)
-										) : (
-											<span className="text-muted-foreground">running</span>
-										),
-								},
-								{
-									id: 'act',
-									h: <span className="sr-only">Actions</span>,
-									className: 'text-right',
-									cell: (d) =>
-										can && d.status === 'succeeded' && d !== current ? (
-											<Button
-												variant="outline"
-												size="sm"
-												onClick={(e) => {
-													e.stopPropagation()
-													setRollback(d)
-												}}
-											>
+							},
+							{
+								id: 'act',
+								h: <span className="sr-only">Change</span>,
+								className: 'text-right',
+								cell: (d) => (
+									<div className="flex justify-end gap-1.5">
+										{can && d.status === 'succeeded' && d !== current && (
+											<Button variant="outline" size="sm" onClick={() => setRollback(d)}>
 												<RotateCcwIcon data-icon="inline-start" />
 												Roll back
 											</Button>
-										) : null,
-								},
-							]}
-						/>
-					</div>
+										)}
+										<Button variant="ghost" size="sm" onClick={() => setOpen(d.id)}>
+											Details
+										</Button>
+									</div>
+								),
+							},
+						]}
+					/>
 				)}
-			</Panel>
+			</Section>
 			<TriggerLog s={s} onOpen={setOpen} />
 
 			<Sheet open={!!open} onOpenChange={(o) => !o && setOpen(null)}>
@@ -211,7 +212,7 @@ export function DeploymentsTab({ s, onDeploy }: { s: Service; onDeploy: () => vo
 					onDone={(id) => setOpen(id)}
 				/>
 			)}
-		</>
+		</div>
 	)
 }
 
@@ -244,13 +245,13 @@ function useDeploymentEvents(ws: string, d: Pick<Deployment, 'id' | 'status'>) {
 
 function LogBox({ text, empty }: { text: string; empty: string }) {
 	return (
-		<div className="overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950">
+		<div className="overflow-hidden rounded-xl bg-term ring-1 ring-line">
 			<pre
-				className="scroll-thin max-h-[420px] overflow-auto p-3 font-mono text-[12px] leading-5 whitespace-pre-wrap text-zinc-200"
+				className="scroll-thin max-h-105 overflow-auto p-3 font-mono text-note leading-5 break-words whitespace-pre-wrap text-term-ink"
 				role="log"
 				aria-label="Deployment log"
 			>
-				{text || <span className="font-sans text-zinc-500">{empty}</span>}
+				{text || <span className="font-sans opacity-60">{empty}</span>}
 			</pre>
 		</div>
 	)
@@ -261,25 +262,23 @@ function LiveDeployment({ d, onOpen }: { d: Deployment; onOpen: () => void }) {
 	const w = useCurrentWorkspace()
 	const { text } = useDeploymentEvents(w.id, d)
 	return (
-		<Panel
-			className="mb-5"
-			title={
-				<span className="inline-flex items-center gap-2">
-					Deploying {d.tag} <Status tone="run">{d.status === 'queued' ? 'Queued' : 'Running'}</Status>
-				</span>
-			}
+		<Section
+			title={`Deploying ${d.tag}`}
 			hint="If anything fails, the version running now keeps serving."
-			actions={
+			action={
 				<Button size="sm" variant="ghost" onClick={onOpen}>
 					Details
 				</Button>
 			}
 		>
-			<div className="mb-3 h-1 overflow-hidden rounded bg-muted text-brand">
-				<div className="progress-indeterminate h-full rounded" />
+			<p className="mb-2">
+				<StateWord tone="run">{d.status === 'queued' ? 'Queued' : 'Running'}</StateWord>
+			</p>
+			<div className="mb-3 h-1 overflow-hidden rounded-sm bg-fill-2 text-brand">
+				<div className="progress-indeterminate h-full rounded-sm" />
 			</div>
 			<LogBox text={text} empty="Waiting for the first log lines..." />
-		</Panel>
+		</Section>
 	)
 }
 
@@ -298,10 +297,9 @@ function Detail({
 	const ev = useDeploymentEvents(w.id, base ?? { id, status: 'succeeded' })
 	if (q.isPending)
 		return (
-			<div className="space-y-3 p-4" role="status" aria-label="Loading deployment">
-				<Skeleton className="h-6 w-48" />
-				<Skeleton className="h-40 w-full" />
-			</div>
+			<p className="p-4 text-ink-2" role="status">
+				Looking at the deployment…
+			</p>
 		)
 	if (q.isError)
 		return (
@@ -317,7 +315,7 @@ function Detail({
 		<>
 			<SheetHeader>
 				<SheetTitle className="flex flex-wrap items-center gap-2">
-					Deployment of {d.tag} <Status tone={tone}>{word}</Status>
+					Deployment of {d.tag} <StateWord tone={tone}>{word}</StateWord>
 				</SheetTitle>
 				<SheetDescription>
 					{TRIGGER_WORD[d.trigger] ?? d.trigger} by {d.startedBy}, {when(d.createdAt)}
@@ -344,14 +342,14 @@ function Detail({
 				)}
 				<ol className="grid gap-2 sm:grid-cols-4">
 					{STEPS.map(([k, n], i) => {
-						const [t, wd] = live ? (['idle', 'Waiting'] as [Tone, string]) : stepState(d, i)
+						const [t, wd] = live ? (['off', 'Waiting'] as [DotTone, string]) : stepState(d, i)
 						return (
 							<li
 								key={k}
-								className={cn('rounded-md border p-2', t === 'err' && 'border-rose-300 dark:border-rose-900')}
+								className={cn('rounded-lg p-2 ring-1 ring-line', t === 'err' && 'bg-err-soft ring-err')}
 							>
-								<Status tone={t}>{wd}</Status>
-								<p className="mt-1 text-[12px] font-medium">
+								<StateWord tone={t}>{wd}</StateWord>
+								<p className="mt-1 text-note font-medium">
 									{i + 1}. {n}
 								</p>
 							</li>
@@ -359,14 +357,14 @@ function Detail({
 					})}
 				</ol>
 				{live && (
-					<div className="h-1 overflow-hidden rounded bg-muted text-brand">
-						<div className="progress-indeterminate h-full rounded" />
+					<div className="h-1 overflow-hidden rounded-sm bg-fill-2 text-brand">
+						<div className="progress-indeterminate h-full rounded-sm" />
 					</div>
 				)}
 				<div>
-					<p className="mb-1.5 text-[13px] font-medium">Log</p>
+					<p className="mb-1.5 text-ui font-medium">Log</p>
 					<LogBox text={live ? ev.text || d.log : d.log} empty="No log lines." />
-					<p className="mt-1 text-[12px] text-muted-foreground">
+					<p className="mt-1 text-note text-ink-3">
 						Secret values are replaced with ••••. Long logs keep their start and end.
 					</p>
 				</div>

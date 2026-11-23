@@ -33,10 +33,6 @@ export const COLOUR_OK: { file: string; why: string }[] = [
 export const PALETTE_OLD: string[] = [
 	'components/kit.tsx',
 	'routes/databases/DatabasePage.tsx',
-	'routes/services/DeploymentsTab.tsx',
-	'routes/services/LogSearch.tsx',
-	'routes/services/LogsTab.tsx',
-	'routes/services/RunsTab.tsx',
 	'routes/services/StagedBar.tsx',
 	'shell/Bell.tsx',
 ]

@@ -1,4 +1,4 @@
-// A service's Metrics (redesign/v3/service-metrics.html): CPU and memory with
+// A part's Metrics, v6 (first drawn in redesign/v3/service-metrics.html): CPU and memory with
 // their peaks (its copies on every server added up), and for a service with
 // a site its requests, errors and response times; the copies that stopped
 // are listed under the charts.
@@ -9,9 +9,11 @@ import { serviceMetricsQuery } from '@/api/observe'
 import type { MetricsRange } from '@/api/types'
 import { AskButton } from '@/assistant/Dock'
 import type { Subject } from '@/assistant/useAssistant'
-import { Panel, RangePicker } from '@/components/kit'
 import { MetricChart } from '@/components/metric-chart'
 import { useCurrentWorkspace } from '@/workspace'
+import { RANGES } from '../ranges'
+import { Section } from '../section'
+import { Seg } from '../seg'
 
 const mb = (v: number | null) => (v == null ? null : +(v / 1e6).toFixed(1))
 
@@ -35,10 +37,10 @@ function Chart({
 	children: React.ReactNode
 }) {
 	return (
-		<section className="rounded-[10px] border bg-surface p-4" aria-label={title}>
+		<section className="min-w-0" aria-label={title}>
 			<div className="mb-2 flex items-baseline gap-2">
-				<h3 className="text-sm font-semibold">{title}</h3>
-				{note && <span className="text-[12.5px] text-ink-3">{note}</span>}
+				<h3 className="text-ui font-semibold">{title}</h3>
+				{note && <span className="text-note text-ink-3">{note}</span>}
 				{explain && (
 					<AskButton
 						className="ml-auto"
@@ -74,15 +76,15 @@ export function MetricsTab({ s }: { s: Service }) {
 				}
 			: undefined
 	return (
-		<div className="grid gap-4">
+		<div className="grid gap-8">
 			<div className="flex flex-wrap items-center gap-3">
-				<p className="text-[13px] text-ink-2">
+				<p className="text-ui text-ink-2">
 					{q.isError
 						? 'The charts could not be read.'
 						: 'Each point is the average of its time; the lighter line is the highest reading in it.'}
 				</p>
 				<span className="ml-auto">
-					<RangePicker value={range} onChange={setRange} />
+					<Seg label="Time range" small value={range} options={RANGES} onChange={setRange} />
 				</span>
 			</div>
 			{m && (
@@ -166,16 +168,16 @@ export function MetricsTab({ s }: { s: Service }) {
 							/>
 						</Chart>
 					</div>
-					<Panel title="Copies that stopped" note={`in this time range: ${m.deaths.length}`} pad={false}>
+					<Section title="Copies that stopped" count={m.deaths.length} hint="In this time range.">
 						{m.deaths.length === 0 ? (
-							<p className="px-5 py-3 text-[13px] text-ink-2">None. Every copy kept running.</p>
+							<p className="text-ui text-ink-2">None. Every copy kept running.</p>
 						) : (
-							<ul className="divide-y">
+							<ul className="divide-y divide-line">
 								{m.deaths
 									.slice(-20)
 									.reverse()
 									.map((d) => (
-										<li key={d.at} className="px-5 py-2 text-[13px]">
+										<li key={d.at} className="py-2 text-ui">
 											<b className="font-medium">{new Date(d.at).toLocaleString()}</b>
 											<span className="text-ink-2">
 												{d.exitCode === null ? ', restarted by Docker' : `, exit code ${d.exitCode}`}
@@ -187,7 +189,7 @@ export function MetricsTab({ s }: { s: Service }) {
 									))}
 							</ul>
 						)}
-					</Panel>
+					</Section>
 				</>
 			)}
 		</div>

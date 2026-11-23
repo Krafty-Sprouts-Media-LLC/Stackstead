@@ -1,23 +1,22 @@
-// A service's output (demo v4 service-tabs.tsx LogsTab): live, the last 500
-// lines first, then new ones as they happen, over Server-Sent Events; or a
-// search of the output its server keeps (LogSearch). Every line is masked on
-// the control server. Viewers cannot read output; the page does not offer
-// this section to them.
+// A part's output, v6: live, the last 500 lines first, then new ones as they
+// happen, over Server-Sent Events; or a search of the output its server keeps
+// (Search). Every line is masked on the control server. Viewers cannot read
+// output; the page does not offer this tab to them.
 import { useRouterState } from '@tanstack/react-router'
 import { SearchIcon } from 'lucide-react'
 import { useState } from 'react'
 import type { Service } from '@/api/apps'
-import { Hint, Status } from '@/components/kit'
 import { Input } from '@/components/ui/input'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { cn } from '@/lib/utils'
+import { canStream, type LogLine, useEventStream, wsPath } from '@/routes/services/queries'
 import { useCurrentWorkspace } from '@/workspace'
-import { LogSearch } from './LogSearch'
-import { canStream, type LogLine, useEventStream, wsPath } from './queries'
+import { Seg } from '../seg'
+import { StateWord } from '../state'
+import { LogSearch } from './Search'
 
 const KEEP = 2000
 
-/** Follows a service's output; returns the lines so far and the stream's state. */
+/** Follows a part's output; returns the lines so far and the stream's state. */
 export function useServiceLogs(ws: string, serviceId: string, on = true) {
 	const [lines, setLines] = useState<LogLine[]>([])
 	const state = useEventStream(
@@ -34,10 +33,10 @@ export function useServiceLogs(ws: string, serviceId: string, on = true) {
 
 const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour12: false })
 
-/** A dark, scrolling log box: time, copy, line. stderr lines are tinted. */
+/** A scrolling log box on the terminal surface: time, copy, line. stderr lines are tinted. */
 export function LogView({
 	lines,
-	height = 'h-[420px]',
+	height = 'h-105',
 	empty,
 }: {
 	lines: LogLine[]
@@ -45,28 +44,19 @@ export function LogView({
 	empty: string
 }) {
 	return (
-		<div className="overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950">
+		<div className="overflow-hidden rounded-xl bg-term ring-1 ring-line">
 			<div
-				className={cn('scroll-thin overflow-y-auto p-3 font-mono text-[12px] leading-5', height)}
+				className={cn('scroll-thin overflow-y-auto p-3 font-mono text-note leading-5 text-term-ink', height)}
 				role="log"
 				aria-label="Output"
 			>
-				{lines.length === 0 && (
-					<p className="py-10 text-center font-sans text-[13px] text-zinc-500">{empty}</p>
-				)}
+				{lines.length === 0 && <p className="py-10 text-center font-sans text-ui opacity-60">{empty}</p>}
 				{lines.map((l, i) => (
 					// biome-ignore lint/suspicious/noArrayIndexKey: lines only ever append, and two can be identical.
 					<div key={i} className="flex gap-3 whitespace-pre-wrap">
-						<span className="shrink-0 text-zinc-500">{clock(l.at)}</span>
-						<span className="hidden shrink-0 text-zinc-500 md:inline">{l.container}</span>
-						<span
-							className={cn(
-								'min-w-0 break-words',
-								l.stream === 'stderr' ? 'text-amber-300' : 'text-zinc-200',
-							)}
-						>
-							{l.text}
-						</span>
+						<span className="shrink-0 opacity-55">{clock(l.at)}</span>
+						<span className="hidden shrink-0 opacity-55 md:inline">{l.container}</span>
+						<span className={cn('min-w-0 break-words', l.stream === 'stderr' && 'text-warn')}>{l.text}</span>
 					</div>
 				))}
 			</div>
@@ -76,9 +66,9 @@ export function LogView({
 
 /** Live or not, as a dot and a word. */
 export function StreamStatus({ state }: { state: ReturnType<typeof useEventStream> }) {
-	if (state === 'open') return <Status tone="run">Live</Status>
-	if (state === 'connecting') return <Status tone="idle">Connecting</Status>
-	return <Status tone="idle">Not connected</Status>
+	if (state === 'open') return <StateWord tone="run">Live</StateWord>
+	if (state === 'connecting') return <StateWord tone="off">Connecting</StateWord>
+	return <StateWord tone="off">Not connected</StateWord>
 }
 
 /** Live output or a search of kept output; ?at= (an alert's link) opens the search at that moment. */
@@ -92,8 +82,8 @@ export function LogsTab({ s }: { s: Service }) {
 			aria-pressed={mode === m}
 			onClick={() => setMode(m)}
 			className={cn(
-				'rounded-md px-3 py-1 text-[13px] font-medium',
-				mode === m ? 'bg-surface text-ink shadow-sm' : 'text-ink-3 hover:text-ink',
+				'h-7 rounded-md px-2.75 text-ui font-medium',
+				mode === m ? 'bg-bg text-ink shadow-xs ring-1 ring-line' : 'text-ink-2 hover:text-ink',
 			)}
 		>
 			{label}
@@ -101,7 +91,7 @@ export function LogsTab({ s }: { s: Service }) {
 	)
 	return (
 		<>
-			<fieldset className="mb-3 inline-flex gap-1 rounded-lg border-0 bg-sunken p-1">
+			<fieldset className="mb-4 inline-flex gap-0.5 rounded-lg border-0 bg-sunken p-0.75">
 				<legend className="sr-only">Which output</legend>
 				{choice('live', 'Live')}
 				{choice('search', 'Search kept output')}
@@ -114,10 +104,10 @@ export function LogsTab({ s }: { s: Service }) {
 /** Live output, as it happens. */
 function LiveLogs({ s }: { s: Service }) {
 	const w = useCurrentWorkspace()
-	// A service that has never been deployed has no output to follow.
+	// A part that has never been deployed has no output to follow.
 	const { lines, state } = useServiceLogs(w.id, s.id, s.status !== 'new')
 	const [q, setQ] = useState('')
-	const [stream, setStream] = useState('all')
+	const [stream, setStream] = useState<'all' | 'stderr'>('all')
 	const shown = lines.filter(
 		(l) =>
 			(stream === 'all' || l.stream === stream) && (!q || l.text.toLowerCase().includes(q.toLowerCase())),
@@ -135,37 +125,35 @@ function LiveLogs({ s }: { s: Service }) {
 		<>
 			<div className="mb-3 flex flex-wrap items-center gap-2">
 				<div className="relative w-full sm:w-72">
-					<SearchIcon className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+					<SearchIcon
+						className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-ink-3"
+						aria-hidden="true"
+					/>
 					<Input
 						value={q}
 						onChange={(e) => setQ(e.target.value)}
-						className="h-8 pl-8 text-[13px]"
+						className="h-8 pl-8 text-ui"
 						placeholder="Search output"
 						aria-label="Search output"
 					/>
 				</div>
-				<ToggleGroup
-					variant="outline"
-					size="sm"
-					spacing={0}
-					value={[stream]}
-					onValueChange={(v: string[]) => v[0] && setStream(v[0])}
-					aria-label="Which output"
-				>
-					<ToggleGroupItem value="all" className="h-7 px-2 text-[12px]">
-						All output
-					</ToggleGroupItem>
-					<ToggleGroupItem value="stderr" className="h-7 px-2 text-[12px]">
-						Errors (stderr)
-					</ToggleGroupItem>
-				</ToggleGroup>
+				<Seg
+					label="Which output"
+					small
+					value={stream}
+					onChange={setStream}
+					options={[
+						['all', 'All output'],
+						['stderr', 'Errors (stderr)'],
+					]}
+				/>
 				<span className="ml-auto">{s.status !== 'new' && <StreamStatus state={state} />}</span>
 			</div>
-			<LogView lines={shown} height="h-[560px]" empty={empty} />
-			<Hint className="mt-2">
+			<LogView lines={shown} height="h-140" empty={empty} />
+			<p className="mt-2 text-note text-ink-3">
 				The last 500 lines come first, then new ones as they happen. Secret values are replaced with ••••
 				before they leave the control server.
-			</Hint>
+			</p>
 		</>
 	)
 }
