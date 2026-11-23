@@ -150,4 +150,54 @@ describe('one server', () => {
 		renderAt('/w/w1/servers/s1')
 		expect(await screen.findByRole('heading', { level: 1, name: 'Server not found' })).toBeInTheDocument()
 	})
+
+	it('the sidebar’s Overview address opens the Overview, not Settings', async () => {
+		api(server())
+		const router = renderAt('/w/w1/servers/s1/overview')
+		await waitFor(() => expect(router.state.location.pathname).toBe('/w/w1/servers/s1'))
+		expect(await screen.findByRole('region', { name: 'Figures' })).toBeInTheDocument()
+	})
+
+	it('a failed read of what runs here says so, not that nothing runs', async () => {
+		api(server(), {
+			[`GET ${W}/overview?range=1h`]: {
+				status: 500,
+				body: { error: { code: 'internal', message: 'Something went wrong.' } },
+			},
+		})
+		renderAt('/w/w1/servers/s1')
+		const here = await screen.findByRole('region', { name: 'What runs here' })
+		expect(await within(here).findByText(/could not be read/)).toBeInTheDocument()
+		expect(within(here).queryByText('No app runs here yet.')).not.toBeInTheDocument()
+	})
+
+	it('an offline server draws no memory bar from stale numbers', async () => {
+		api(server({ status: 'offline', statusSentence: 'Not reporting.' }))
+		renderAt('/w/w1/servers/s1')
+		const here = await screen.findByRole('region', { name: 'What runs here' })
+		await within(here).findAllByRole('link', { name: 'Booking' })
+		expect(here.querySelector('[data-part]')).toBeNull()
+	})
+
+	it('keeps the load chart and a way to ask the assistant about a chart', async () => {
+		api(server(), {
+			[`GET ${W}/assistant/settings`]: {
+				body: {
+					on: true,
+					provider: 'anthropic',
+					model: 'claude-sonnet-5-5',
+					capCents: 2000,
+					keySet: true,
+					installationOn: true,
+					spentMicros: 0,
+					allKnown: true,
+					models: {},
+					canChange: true,
+				},
+			},
+		})
+		renderAt('/w/w1/servers/s1')
+		expect(await screen.findByLabelText('main-01 load')).toBeInTheDocument()
+		expect((await screen.findAllByRole('button', { name: /Explain/ })).length).toBeGreaterThan(0)
+	})
 })

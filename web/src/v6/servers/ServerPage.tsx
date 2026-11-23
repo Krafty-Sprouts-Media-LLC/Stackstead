@@ -10,6 +10,8 @@ import { useState } from 'react'
 import { ApiError } from '@/api/client'
 import { overviewQuery } from '@/api/overview'
 import type { MetricsRange, Server } from '@/api/types'
+import { AskButton } from '@/assistant/Dock'
+import type { Subject } from '@/assistant/useAssistant'
 import { MetricChart } from '@/components/metric-chart'
 import { buttonVariants } from '@/components/ui/button'
 import { ago, chartTime, gb, pct, rate, when } from '@/lib/format'
@@ -113,6 +115,37 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 		(vals ?? []).map((v) => (v == null ? null : pct(v, total)))
 	const toMbps = (vals: (number | null)[] | undefined) =>
 		(vals ?? []).map((v) => (v == null ? null : +((v * 8) / 1e6).toFixed(2)))
+	// Ask the assistant about a chart: the server, the metric and the time shown.
+	const explain = (metric: string): Subject | undefined =>
+		d?.times.length
+			? {
+					label: s.name,
+					context: {
+						kind: 'explain',
+						serverId: s.id,
+						metric,
+						from: d.times[0],
+						to: d.times[d.times.length - 1],
+					},
+				}
+			: undefined
+	const chartHead = (title: string, metric?: string) => {
+		const subject = metric ? explain(metric) : undefined
+		return (
+			<div className="mb-1 flex items-center justify-between gap-2">
+				<p className="text-note text-ink-3">{title}</p>
+				{subject && (
+					<AskButton
+						label="Explain"
+						question={`Explain the ${title.toLowerCase()} chart: what happened in this time, and why?`}
+						subject={subject}
+					/>
+				)}
+			</div>
+		)
+	}
+	const online = s.status === 'online'
+	const free = Math.max(0, s.memTotalBytes - used)
 	const lastNet = (vals: (number | null)[] | undefined) => {
 		const v = [...(vals ?? [])].reverse().find((x) => x != null)
 		return v == null ? '—' : rate(v)
@@ -172,6 +205,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 							value: u ? String(u.cpu) : '—',
 							unit: u ? '%' : undefined,
 							note: u ? `${((u.cpu * s.cpuCount) / 100).toFixed(1)} cores busy` : none,
+							hint: 'How busy the processors are, averaged across all cores. Short spikes are normal; it matters when it stays above 80% for an hour.',
 							live: !!u,
 						},
 						{
@@ -179,11 +213,11 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 							hint: 'What runs here uses right now, the system included. Cache the system can free is not counted.',
 							value: u ? String(u.mem) : '—',
 							unit: u ? '%' : undefined,
-							note: u ? `${gb(used)} of ${gb(s.memTotalBytes)}` : none,
+							note: u ? `${gb(used)} of ${gb(s.memTotalBytes)}, ${gb(free)} free` : none,
 						},
 						{
 							label: 'Disk',
-							hint: 'Volumes and databases, images, build cache and logs. You get an alert at 90%.',
+							hint: 'Volumes and databases, images, build cache and logs. You get an alert at 90%. A full disk stops deploys and can crash databases; old images and build cache are the usual cause.',
 							value: u ? String(u.disk) : '—',
 							unit: u ? '%' : undefined,
 							note: u ? `${gb(s.latest?.diskUsedBytes ?? 0)} of ${gb(s.diskTotalBytes)}` : none,
@@ -201,6 +235,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 			{s.status !== 'waiting' && (
 				<Section
 					title="Over time"
+					hint="Point at a chart, or focus it and use the arrow keys, for exact values. Kept for 30 days on the control server."
 					className="mt-10"
 					action={
 						<Seg
@@ -228,7 +263,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 					{d && (
 						<div className="grid gap-x-8 gap-y-6 md:grid-cols-2">
 							<div>
-								<p className="mb-1 text-note text-ink-3">CPU</p>
+								{chartHead('CPU', 'cpu')}
 								<MetricChart
 									labels={labels}
 									height={140}
@@ -245,7 +280,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 								/>
 							</div>
 							<div>
-								<p className="mb-1 text-note text-ink-3">Memory</p>
+								{chartHead('Memory', 'memory')}
 								<MetricChart
 									labels={labels}
 									height={140}
@@ -269,7 +304,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 								/>
 							</div>
 							<div>
-								<p className="mb-1 text-note text-ink-3">Disk</p>
+								{chartHead('Disk', 'disk')}
 								<MetricChart
 									labels={labels}
 									height={140}
@@ -281,7 +316,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 								/>
 							</div>
 							<div>
-								<p className="mb-1 text-note text-ink-3">Network</p>
+								{chartHead('Network')}
 								<MetricChart
 									labels={labels}
 									height={140}
@@ -293,6 +328,15 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 									]}
 								/>
 							</div>
+							<div>
+								{chartHead(`Load average, ${s.cpuCount || '?'} cores`)}
+								<MetricChart
+									labels={labels}
+									height={140}
+									label={`${s.name} load`}
+									series={[{ key: 'load', name: 'Load', values: d.load1 }]}
+								/>
+							</div>
 						</div>
 					)}
 				</Section>
@@ -300,11 +344,17 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 
 			<Section
 				title="What runs here"
-				count={apps.length}
-				hint="Each app with the memory its parts use now. Stackstead keeps its helper and web proxy up to date; Docker Engine updates with the server's packages."
+				count={ov.isSuccess ? apps.length : undefined}
+				hint="Each app you may see, with the memory its parts use now; the bar sizes a part by its memory limit when it has one. Stackstead keeps its helper and web proxy up to date; Docker Engine updates with the server's packages."
 				className="mt-10"
 			>
-				{s.memTotalBytes > 0 && apps.length > 0 && (
+				{ov.isPending && <p className="text-ink-2">Looking at what runs here…</p>}
+				{ov.isError && (
+					<p className="text-ink-2">
+						The apps on {s.name} could not be read. {ov.error.message}
+					</p>
+				)}
+				{online && s.memTotalBytes > 0 && apps.length > 0 && (
 					<Lane
 						totalBytes={s.memTotalBytes}
 						systemBytes={Math.max(0, used - appsBytes)}

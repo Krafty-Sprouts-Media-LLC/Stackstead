@@ -285,7 +285,12 @@ const serverSectionRoute = createRoute({
 	getParentRoute: () => wsRoute,
 	path: '/servers/$id/$section',
 	validateSearch: serverRange,
-	beforeLoad: ({ context, params }) => checkSection('server', params.section, context.me, params.ws),
+	beforeLoad: ({ context, params, search }) => {
+		// The Overview is the server's own address (v6); the sidebar's link to it lands there.
+		if (params.section === 'overview')
+			throw redirect({ to: '/w/$ws/servers/$id', params: { ws: params.ws, id: params.id }, search })
+		return checkSection('server', params.section, context.me, params.ws)
+	},
 	component: function ServerSection() {
 		const { id, section } = serverSectionRoute.useParams()
 		const { range } = serverSectionRoute.useSearch()
