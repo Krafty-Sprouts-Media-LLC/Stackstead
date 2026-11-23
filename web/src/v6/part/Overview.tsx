@@ -13,7 +13,6 @@ import {
 	dur,
 	TRIGGER_WORD,
 } from '@/routes/services/queries'
-import { DnsStatus, healthWords } from '@/routes/services/settings/words'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 import { Go } from '../link'
 import { Pairs } from '../pairs'
@@ -21,6 +20,7 @@ import { MORE, Section } from '../section'
 import { StateWord } from '../state'
 import { type Col, Table } from '../table'
 import { LogView, StreamStatus, useServiceLogs } from './Logs'
+import { DnsStatus, healthWords } from './settings/words'
 import { dot } from './tone'
 
 const DEPLOY_COLS: Col<Deployment>[] = [

@@ -38,7 +38,6 @@ import {
 	isScheduled,
 	serviceStatus,
 } from '@/routes/services/queries'
-import { SettingsTab, type SetupSection } from '@/routes/services/SettingsTab'
 import { StagedBar } from '@/routes/services/StagedBar'
 import { visibleSections } from '@/shell/things'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
@@ -52,6 +51,7 @@ import { LogsTab } from './Logs'
 import { MetricsTab } from './Metrics'
 import { OverviewTab } from './Overview'
 import { RunsTab } from './Runs'
+import { SettingsTab, type SetupSection } from './Settings'
 import { dot } from './tone'
 
 /** A part page tab. */

@@ -15,9 +15,9 @@ import { Hint, Panel, SimpleTable, Status } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
+import { AddVariable } from '@/v6/part/settings/Variables'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 import { envVarsQuery, type VarEntry, wsPath } from '../services/queries'
-import { AddVariable } from '../services/settings/Variables'
 
 /** The shared variables panel for one environment. */
 export function SharedVariables({ env }: { env: Environment }) {

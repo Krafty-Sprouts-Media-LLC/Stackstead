@@ -2,9 +2,9 @@
 // certificate state in plain words, and a label-and-control settings row.
 import type { ReactNode } from 'react'
 import type { ServiceSettings } from '@/api/apps'
-import { Hint, Status } from '@/components/kit'
-import type { CertState, DnsState } from '../queries'
-import { dur } from '../queries'
+import type { CertState, DnsState } from '@/routes/services/queries'
+import { dur } from '@/routes/services/queries'
+import { ToneWord } from '../../part/tone'
 
 /** A health check in words: "GET /health on port 8080". */
 export function healthWords(h: ServiceSettings['health']): string {
@@ -26,33 +26,33 @@ export function healthWords(h: ServiceSettings['health']): string {
 export function DnsStatus({ dns }: { dns: DnsState }) {
 	switch (dns.state) {
 		case 'points-here':
-			return <Status tone="ok">Points here</Status>
+			return <ToneWord tone="ok">Points here</ToneWord>
 		case 'proxied-cloudflare':
-			return <Status tone="ok">Proxied through Cloudflare</Status>
+			return <ToneWord tone="ok">Proxied through Cloudflare</ToneWord>
 		case 'elsewhere':
-			return <Status tone="err">Points elsewhere</Status>
+			return <ToneWord tone="err">Points elsewhere</ToneWord>
 		default:
-			return <Status tone="warn">No record yet</Status>
+			return <ToneWord tone="warn">No record yet</ToneWord>
 	}
 }
 
 /** A certificate's state: valid until, failing, or waiting. */
 export function CertStatus({ cert, dns }: { cert?: CertState; dns: DnsState }) {
-	if (cert?.lastError) return <Status tone="err">Not issued</Status>
+	if (cert?.lastError) return <ToneWord tone="err">Not issued</ToneWord>
 	if (cert?.notAfter) {
 		const days = Math.round((Date.parse(cert.notAfter) - Date.now()) / 86_400_000)
 		return days < 0 ? (
-			<Status tone="err">Expired</Status>
+			<ToneWord tone="err">Expired</ToneWord>
 		) : (
-			<Status tone={days < 14 ? 'warn' : 'ok'}>
+			<ToneWord tone={days < 14 ? 'warn' : 'ok'}>
 				Valid, {days} day{days === 1 ? '' : 's'} left
-			</Status>
+			</ToneWord>
 		)
 	}
 	return (
-		<Status tone="idle">
+		<ToneWord tone="idle">
 			{dns.state === 'points-here' || dns.state === 'proxied-cloudflare' ? 'Being issued' : 'Waiting for DNS'}
-		</Status>
+		</ToneWord>
 	)
 }
 
@@ -69,19 +69,19 @@ export function Field({
 	children: ReactNode
 }) {
 	return (
-		<div className="grid gap-1.5 py-3 first:pt-0 last:pb-0 sm:grid-cols-[220px_1fr] sm:gap-4">
-			<div>
-				<label htmlFor={htmlFor} className="text-[13px] font-medium">
+		<div className="flex flex-col gap-1.5 py-3 first:pt-0 last:pb-0 sm:flex-row sm:gap-4">
+			<div className="sm:w-55 sm:shrink-0">
+				<label htmlFor={htmlFor} className="text-ui font-medium">
 					{label}
 				</label>
-				{help && <Hint className="mt-0.5">{help}</Hint>}
+				{help && <p className="mt-0.5 text-note text-ink-3">{help}</p>}
 			</div>
-			<div className="min-w-0">{children}</div>
+			<div className="min-w-0 flex-1">{children}</div>
 		</div>
 	)
 }
 
 /** Rows of Fields with lines between them. */
 export function Rows({ children }: { children: ReactNode }) {
-	return <div className="divide-y">{children}</div>
+	return <div className="divide-y divide-line divide-line">{children}</div>
 }

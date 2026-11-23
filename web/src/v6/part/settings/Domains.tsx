@@ -10,15 +10,17 @@ import type { Service } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
-import { Hint, Panel, SimpleTable, Tag } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
+import { type Address, addressesQuery, wsPath } from '@/routes/services/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
-import { type Address, addressesQuery, wsPath } from '../queries'
+import { Section } from '../../section'
+import { Table } from '../../table'
+import { Tag } from '../../tag'
 import { CertStatus, DnsStatus } from './words'
 
 type Own = Extract<Address, { kind: 'own' }>
@@ -69,7 +71,7 @@ export function DomainsSection({ s }: { s: Service }) {
 	}
 
 	return (
-		<Panel
+		<Section
 			id="set-domains"
 			title="Domains"
 			hint="Addresses that reach this service. Certificates are issued and renewed by themselves. Domain changes apply at once; they are not staged."
@@ -85,7 +87,7 @@ export function DomainsSection({ s }: { s: Service }) {
 						</Button>
 					</div>
 				) : (
-					<SimpleTable
+					<Table
 						rows={q.data}
 						rowKey={(a) => a.host}
 						empty={
@@ -99,16 +101,12 @@ export function DomainsSection({ s }: { s: Service }) {
 								h: 'Address',
 								cell: (a) => (
 									<>
-										<span className="font-mono text-[12px]">{a.host}</span>
+										<span className="font-mono text-note">{a.host}</span>
 										{a.kind === 'own' && a.dns.fix && (
-											<span className="block max-w-[420px] text-[12px] text-muted-foreground">
-												{a.dns.fix}
-											</span>
+											<span className="block max-w-105 text-note text-ink-3">{a.dns.fix}</span>
 										)}
 										{a.kind === 'own' && a.cert?.lastError && (
-											<span className="block max-w-[420px] text-[12px] text-muted-foreground">
-												HTTPS: {a.cert.lastError}
-											</span>
+											<span className="block max-w-105 text-note text-ink-3">HTTPS: {a.cert.lastError}</span>
 										)}
 									</>
 								),
@@ -125,7 +123,7 @@ export function DomainsSection({ s }: { s: Service }) {
 									a.kind === 'own' ? (
 										<DnsStatus dns={a.dns} />
 									) : (
-										<span className="text-muted-foreground">Automatic</span>
+										<span className="text-ink-3">Automatic</span>
 									),
 							},
 							{
@@ -135,7 +133,7 @@ export function DomainsSection({ s }: { s: Service }) {
 									a.kind === 'own' ? (
 										<CertStatus cert={a.cert} dns={a.dns} />
 									) : (
-										<span className="text-muted-foreground">Automatic</span>
+										<span className="text-ink-3">Automatic</span>
 									),
 							},
 							{
@@ -169,7 +167,7 @@ export function DomainsSection({ s }: { s: Service }) {
 					<div className="flex flex-wrap gap-2">
 						<Input
 							aria-label="New domain"
-							className="h-8 w-72 text-[13px]"
+							className="h-8 w-72 text-ui"
 							placeholder="shop.example.com"
 							value={host}
 							onChange={(e) => setHost(e.target.value)}
@@ -179,16 +177,16 @@ export function DomainsSection({ s }: { s: Service }) {
 							Add domain
 						</Button>
 					</div>
-					<div className="flex flex-wrap gap-4 text-[13px]">
+					<div className="flex flex-wrap gap-4 text-ui">
 						<div className="flex items-center gap-2">
 							<Checkbox id="dom-www" checked={www} onCheckedChange={(c) => setWww(!!c)} />
-							<Label htmlFor="dom-www" className="text-[13px] font-normal">
+							<Label htmlFor="dom-www" className="text-ui font-normal">
 								Also answer on www and redirect it
 							</Label>
 						</div>
 						<div className="flex items-center gap-2">
 							<Checkbox id="dom-proxied" checked={proxied} onCheckedChange={(c) => setProxied(!!c)} />
-							<Label htmlFor="dom-proxied" className="text-[13px] font-normal">
+							<Label htmlFor="dom-proxied" className="text-ui font-normal">
 								Proxied through Cloudflare (when Stackstead makes the DNS record)
 							</Label>
 						</div>
@@ -203,27 +201,27 @@ export function DomainsSection({ s }: { s: Service }) {
 						</Button>
 					</div>
 					{more && (
-						<div className="space-y-3 rounded-md border p-3 text-[13px]">
+						<div className="space-y-3 rounded-md border p-3 text-ui">
 							<div className="flex items-center gap-2">
 								<Checkbox id="dom-https" checked={https} onCheckedChange={(c) => setHttps(!!c)} />
-								<Label htmlFor="dom-https" className="text-[13px] font-normal">
+								<Label htmlFor="dom-https" className="text-ui font-normal">
 									Send visitors from http to https (on by default)
 								</Label>
 							</div>
 							<div className="space-y-1">
-								<Label htmlFor="dom-prefix" className="text-[13px]">
+								<Label htmlFor="dom-prefix" className="text-ui">
 									Only this path
 								</Label>
 								<Input
 									id="dom-prefix"
-									className="h-8 w-56 text-[13px]"
+									className="h-8 w-56 text-ui"
 									placeholder="/api"
 									value={prefix}
 									onChange={(e) => setPrefix(e.target.value)}
 								/>
-								<Hint>
+								<p className="text-note text-ink-3">
 									Leave empty to serve the whole domain. With /api, only addresses under /api reach this app.
-								</Hint>
+								</p>
 							</div>
 							<div className="space-y-1">
 								<p className="font-medium">Password</p>
@@ -233,7 +231,7 @@ export function DomainsSection({ s }: { s: Service }) {
 									</Label>
 									<Input
 										id="dom-user"
-										className="h-8 w-40 text-[13px]"
+										className="h-8 w-40 text-ui"
 										placeholder="User name"
 										autoComplete="off"
 										value={user}
@@ -245,24 +243,24 @@ export function DomainsSection({ s }: { s: Service }) {
 									<Input
 										id="dom-pass"
 										type="password"
-										className="h-8 w-56 text-[13px]"
+										className="h-8 w-56 text-ui"
 										placeholder="At least 12 characters"
 										autoComplete="new-password"
 										value={pass}
 										onChange={(e) => setPass(e.target.value)}
 									/>
 								</div>
-								<Hint>
+								<p className="text-note text-ink-3">
 									Visitors are asked for this user name and password before they see the site. It also
 									protects the app's temporary address. Leave empty for a public site.
-								</Hint>
+								</p>
 							</div>
 						</div>
 					)}
 					<FormError>{error}</FormError>
 				</form>
 			) : (
-				<Hint className="mt-3">Only owners and admins add or remove domains.</Hint>
+				<p className="mt-3 text-note text-ink-3">Only owners and admins add or remove domains.</p>
 			)}
 			<Confirm
 				open={!!removing}
@@ -277,6 +275,6 @@ export function DomainsSection({ s }: { s: Service }) {
 					await q.refetch()
 				}}
 			/>
-		</Panel>
+		</Section>
 	)
 }

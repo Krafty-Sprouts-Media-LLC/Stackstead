@@ -9,22 +9,28 @@ export function Section({
 	title,
 	count,
 	hint,
+	badge,
 	note,
 	action,
 	className,
+	id,
 	children,
 }: {
 	title: string
 	count?: number
 	hint?: string
+	/** A mark beside the heading, such as Staged; not part of its name. */
+	badge?: ReactNode
 	/** Visible text under the heading, for what must not hide behind ⓘ: what is shown once or lost for good. */
 	note?: ReactNode
 	action?: ReactNode
 	className?: string
+	/** For a link to it on the page (scrolled to below the top bar). */
+	id?: string
 	children: ReactNode
 }) {
 	return (
-		<section aria-label={title} className={cn('min-w-0', className)}>
+		<section id={id} aria-label={title} className={cn('min-w-0 scroll-mt-28', className)}>
 			<div className="mb-2.5 flex flex-wrap items-center justify-between gap-3">
 				<div className="flex items-center gap-1.75">
 					<h2 className="flex items-center gap-1.75 text-sm font-semibold tracking-tight">
@@ -32,6 +38,7 @@ export function Section({
 						{count != null && <span className="font-medium text-ink-3 tabular-nums">{count}</span>}
 					</h2>
 					{hint && <InfoHint text={hint} />}
+					{badge}
 				</div>
 				{action}
 			</div>

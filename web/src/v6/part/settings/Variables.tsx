@@ -12,7 +12,6 @@ import type { Service } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
-import { Hint, Panel, SimpleTable, Status, Tag } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -29,7 +28,6 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
-import { atLeast, useCurrentWorkspace } from '@/workspace'
 import {
 	envVarsQuery,
 	type ResolvedVar,
@@ -38,7 +36,12 @@ import {
 	type VarEntry,
 	type VarSource,
 	wsPath,
-} from '../queries'
+} from '@/routes/services/queries'
+import { atLeast, useCurrentWorkspace } from '@/workspace'
+import { ToneWord } from '../../part/tone'
+import { Section } from '../../section'
+import { Table } from '../../table'
+import { Tag } from '../../tag'
 
 const LAYER: Record<VarSource, string> = {
 	automatic: 'Automatic',
@@ -118,14 +121,13 @@ export function VariablesSection({ s }: { s: Service }) {
 	}
 
 	const value = (r: Row) => {
-		if (r.entry?.pending === 'deleted')
-			return <span className="font-mono text-[12px] text-muted-foreground">removed</span>
+		if (r.entry?.pending === 'deleted') return <span className="font-mono text-note text-ink-3">removed</span>
 		if (r.secret) {
 			const v = r.entry && shown[r.entry.id]
-			if (v != null) return <span className="font-mono text-[12px] break-all">{v}</span>
+			if (v != null) return <span className="font-mono text-note break-all">{v}</span>
 			return (
 				<span className="inline-flex items-center gap-2">
-					<span className="font-mono text-[12px] text-muted-foreground">set</span>
+					<span className="font-mono text-note text-ink-3">set</span>
 					{admin && r.entry && (
 						<Button
 							size="xs"
@@ -141,12 +143,12 @@ export function VariablesSection({ s }: { s: Service }) {
 				</span>
 			)
 		}
-		if (r.asFile) return <span className="text-[12px] text-muted-foreground">Mounted as a file</span>
-		return <span className="font-mono text-[12px] break-all">{r.value ?? r.entry?.value ?? ''}</span>
+		if (r.asFile) return <span className="text-note text-ink-3">Mounted as a file</span>
+		return <span className="font-mono text-note break-all">{r.value ?? r.entry?.value ?? ''}</span>
 	}
 
 	return (
-		<Panel
+		<Section
 			id="set-variables"
 			title="Variables"
 			hint="Three layers, each value shows where it comes from: automatic (made by Stackstead), shared by the environment, and the service's own. A service value wins over a shared one, and a shared one over an automatic one."
@@ -175,8 +177,7 @@ export function VariablesSection({ s }: { s: Service }) {
 						</Button>
 					</div>
 				) : (
-					<SimpleTable
-						dense
+					<Table
 						rows={rows}
 						rowKey={(r) => `${r.source}:${r.name}:${r.over ? 'over' : ''}`}
 						empty="No variables yet. Add one, or upload .env.example in Required variables below to list what the app needs."
@@ -186,15 +187,11 @@ export function VariablesSection({ s }: { s: Service }) {
 								h: 'Name',
 								cell: (r) => (
 									<>
-										<span
-											className={cn('font-mono text-[12px]', r.over && 'text-muted-foreground line-through')}
-										>
+										<span className={cn('font-mono text-note', r.over && 'text-ink-3 line-through')}>
 											{r.name}
 										</span>
 										{r.entry?.asFile && (
-											<span className="block text-[11px] text-muted-foreground">
-												Mounted as a file at {r.entry.asFile}
-											</span>
+											<span className="block text-tag text-ink-3">Mounted as a file at {r.entry.asFile}</span>
 										)}
 									</>
 								),
@@ -206,9 +203,9 @@ export function VariablesSection({ s }: { s: Service }) {
 								h: <span className="sr-only">Notes</span>,
 								cell: (r) =>
 									r.entry?.pending ? (
-										<Status tone="warn">Staged</Status>
+										<ToneWord tone="warn">Staged</ToneWord>
 									) : r.over ? (
-										<span className="text-[12px] text-muted-foreground">Not used: the service sets it</span>
+										<span className="text-note text-ink-3">Not used: the service sets it</span>
 									) : null,
 							},
 							{
@@ -232,13 +229,13 @@ export function VariablesSection({ s }: { s: Service }) {
 				)}
 			</div>
 			<FormError>{error}</FormError>
-			<Hint className="mt-2">
+			<p className="mt-2 text-note text-ink-3">
 				Secrets are encrypted, shown only as set, never written to logs, and hidden from the assistant.{' '}
 				{admin
 					? 'As an owner or admin you can reveal one; revealing is recorded in Activity.'
 					: 'Only owners and admins can reveal a secret.'}{' '}
 				Shared variables are changed on the project page, for the whole environment.
-			</Hint>
+			</p>
 
 			<RequiredVars
 				s={s}
@@ -267,7 +264,7 @@ export function VariablesSection({ s }: { s: Service }) {
 					await done()
 				}}
 			/>
-		</Panel>
+		</Section>
 	)
 }
 
@@ -364,7 +361,7 @@ export function AddVariable({
 							placeholder="SMTP_HOST"
 						/>
 						{was && (
-							<p className="text-[12px] text-muted-foreground">
+							<p className="text-note text-ink-3">
 								{owner} already has {name}; saving replaces its value.
 							</p>
 						)}
@@ -375,7 +372,7 @@ export function AddVariable({
 							<Textarea
 								id="var-value"
 								rows={4}
-								className="font-mono text-[12px]"
+								className="font-mono text-note"
 								value={value}
 								onChange={(e) => setValue(e.target.value)}
 							/>
@@ -392,13 +389,13 @@ export function AddVariable({
 					</div>
 					<div className="flex items-center gap-2">
 						<Checkbox id="var-secret" checked={secret} onCheckedChange={(c) => setSecret(!!c)} />
-						<Label htmlFor="var-secret" className="text-[13px] font-normal">
+						<Label htmlFor="var-secret" className="text-ui font-normal">
 							Secret (encrypted, shown only as set, hidden from logs and the assistant)
 						</Label>
 					</div>
 					<div className="flex items-center gap-2">
 						<Checkbox id="var-file" checked={asFile} onCheckedChange={(c) => setAsFile(!!c)} />
-						<Label htmlFor="var-file" className="text-[13px] font-normal">
+						<Label htmlFor="var-file" className="text-ui font-normal">
 							Mount as a file instead of an environment variable
 						</Label>
 					</div>
@@ -412,7 +409,7 @@ export function AddVariable({
 								onChange={(e) => setPath(e.target.value)}
 								placeholder={`/run/secrets/${name.toLowerCase() || 'name'}`}
 							/>
-							<p className="text-[12px] text-muted-foreground">
+							<p className="text-note text-ink-3">
 								For apps that read a key or certificate from a file. The file is read only.
 							</p>
 						</div>
@@ -468,8 +465,10 @@ function RequiredVars({ s, have }: { s: Service; have: Set<string> }) {
 		<div className="mt-5">
 			<div className="mb-2 flex flex-wrap items-center justify-between gap-2">
 				<div>
-					<p className="text-[13px] font-medium">Required variables</p>
-					<Hint>A deploy from the dashboard is blocked while one of these is missing from every layer.</Hint>
+					<p className="text-ui font-medium">Required variables</p>
+					<p className="text-note text-ink-3">
+						A deploy from the dashboard is blocked while one of these is missing from every layer.
+					</p>
 				</div>
 				<Button size="sm" variant="outline" disabled={busy} onClick={() => file.current?.click()}>
 					<FileUpIcon data-icon="inline-start" />
@@ -498,7 +497,7 @@ function RequiredVars({ s, have }: { s: Service; have: Set<string> }) {
 				/>
 			</div>
 			{names.length === 0 ? (
-				<p className="rounded-lg border border-dashed px-3 py-4 text-center text-[13px] text-muted-foreground">
+				<p className="rounded-lg border border-dashed px-3 py-4 text-center text-ui text-ink-3">
 					No required variables yet. Upload the app's .env.example: only the names are taken, the values are
 					ignored.
 				</p>
@@ -506,16 +505,13 @@ function RequiredVars({ s, have }: { s: Service; have: Set<string> }) {
 				<>
 					<ul className="flex flex-wrap gap-1.5">
 						{names.map((n) => (
-							<li
-								key={n}
-								className="inline-flex items-center gap-1.5 rounded border px-1.5 py-0.5 text-[12px]"
-							>
+							<li key={n} className="inline-flex items-center gap-1.5 rounded border px-1.5 py-0.5 text-note">
 								<span className="font-mono">{n}</span>
-								{have.has(n) ? <Status tone="ok">set</Status> : <Status tone="err">missing</Status>}
+								{have.has(n) ? <ToneWord tone="ok">set</ToneWord> : <ToneWord tone="err">missing</ToneWord>}
 								<button
 									type="button"
 									aria-label={`Stop requiring ${n}`}
-									className="text-muted-foreground hover:text-foreground"
+									className="text-ink-3 hover:text-ink"
 									disabled={busy}
 									onClick={() =>
 										save({ names: names.filter((x) => x !== n) }, () => `${n} is no longer required.`)
@@ -527,9 +523,9 @@ function RequiredVars({ s, have }: { s: Service; have: Set<string> }) {
 						))}
 					</ul>
 					{missing.length > 0 && (
-						<p className="mt-2 text-[13px]">
-							<Status tone="err">Blocks the deploy</Status>{' '}
-							<span className="text-muted-foreground">
+						<p className="mt-2 text-ui">
+							<ToneWord tone="err">Blocks the deploy</ToneWord>{' '}
+							<span className="text-ink-3">
 								Missing {missing.join(', ')}. Add them above, or as shared variables of the environment.
 							</span>
 						</p>
@@ -547,7 +543,7 @@ function RequiredVars({ s, have }: { s: Service; have: Set<string> }) {
 			>
 				<Input
 					aria-label="Required variable name"
-					className="h-8 w-56 font-mono text-[12px]"
+					className="h-8 w-56 font-mono text-note"
 					placeholder="SMTP_HOST"
 					value={name}
 					onChange={(e) => setName(e.target.value.replace(/[^A-Za-z0-9_]/g, '_'))}

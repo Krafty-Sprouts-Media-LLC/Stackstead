@@ -11,7 +11,6 @@ import { toast } from 'sonner'
 import { type GitSource, repositoriesQuery, type Service } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
-import { Hint, Panel } from '@/components/kit'
 import { RepoPicker } from '@/components/RepoPicker'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -19,8 +18,9 @@ import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
+import { useRefreshService, wsPath } from '@/routes/services/queries'
 import { useCurrentWorkspace } from '@/workspace'
-import { useRefreshService, wsPath } from '../queries'
+import { Section } from '../../section'
 import { Field, Rows } from './words'
 
 type Kind = 'registry' | 'git'
@@ -86,9 +86,10 @@ export function SourceSection({ s, badge, registry }: { s: Service; badge: React
 
 	return (
 		<>
-			<Panel
+			<Section
 				id="set-source"
-				title={<span className="inline-flex items-center gap-2">Source {badge}</span>}
+				title="Source"
+				badge={badge}
 				hint="Where the next deploy's image comes from. Each source keeps its own settings, so switching back loses nothing."
 			>
 				<fieldset className="flex flex-wrap gap-2" disabled={busy}>
@@ -97,8 +98,8 @@ export function SourceSection({ s, badge, registry }: { s: Service; badge: React
 						<label
 							key={k}
 							className={cn(
-								'flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-[13px]',
-								view === k && 'border-foreground/40 bg-muted font-medium',
+								'flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-ui',
+								view === k && 'border-foreground/40 bg-fill-2 font-medium',
 							)}
 						>
 							<input
@@ -109,7 +110,7 @@ export function SourceSection({ s, badge, registry }: { s: Service; badge: React
 								onChange={() => pick(k)}
 							/>
 							{LABEL[k]}
-							{active === k && <span className="text-[11px] text-muted-foreground">(in use)</span>}
+							{active === k && <span className="text-tag text-ink-3">(in use)</span>}
 						</label>
 					))}
 				</fieldset>
@@ -126,7 +127,7 @@ export function SourceSection({ s, badge, registry }: { s: Service; badge: React
 					<div
 						role="status"
 						aria-label="Source switched"
-						className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted/40 px-3 py-2 text-[13px]"
+						className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md border bg-sunken px-3 py-2 text-ui"
 					>
 						<span>
 							{s.name} now uses {LABEL[switched].toLowerCase()}. Nothing changes until the next deploy; the
@@ -138,22 +139,20 @@ export function SourceSection({ s, badge, registry }: { s: Service; badge: React
 					</div>
 				)}
 				{view === 'git' && !git.repoId && (
-					<Hint className="mt-3">
+					<p className="mt-3 text-note text-ink-3">
 						Choose the repository and save it below, then switch to building from Git.
-					</Hint>
+					</p>
 				)}
 				<FormError>{error}</FormError>
 				{noDockerfile && (
-					<div className="mt-2 flex flex-wrap items-center gap-2 text-[13px]">
-						<span className="text-muted-foreground">
-							Railpack can work out how to build it from its files instead.
-						</span>
+					<div className="mt-2 flex flex-wrap items-center gap-2 text-ui">
+						<span className="text-ink-3">Railpack can work out how to build it from its files instead.</span>
 						<Button size="sm" variant="outline" disabled={busy} onClick={switchToRailpack}>
 							Build without a Dockerfile (Railpack)
 						</Button>
 					</div>
 				)}
-			</Panel>
+			</Section>
 			{view === 'registry' ? (
 				registry
 			) : (
@@ -253,10 +252,10 @@ function GitPanel({
 	}
 
 	return (
-		<Panel
+		<Section
 			title="Build from Git"
 			hint="Pushes to the branch this environment follows build the image on the server, then deploy it."
-			actions={
+			action={
 				<Button size="sm" disabled={busy || !repoId} onClick={save}>
 					Save the Git source
 				</Button>
@@ -275,7 +274,7 @@ function GitPanel({
 					label="How to build"
 					help="Railpack works out how to build an app from its files: Node, Python, Go, PHP, Ruby, Java and more."
 				>
-					<fieldset className="flex flex-wrap gap-3 text-[13px]">
+					<fieldset className="flex flex-wrap gap-3 text-ui">
 						<legend className="sr-only">How to build</legend>
 						<label className="inline-flex items-center gap-1.5">
 							<input
@@ -296,7 +295,7 @@ function GitPanel({
 					<Field label="Dockerfile" htmlFor="git-dockerfile" help="Its path in the repository.">
 						<Input
 							id="git-dockerfile"
-							className="h-8 font-mono text-[12px]"
+							className="h-8 font-mono text-note"
 							value={dockerfile}
 							onChange={(e) => setDockerfile(e.target.value)}
 						/>
@@ -309,7 +308,7 @@ function GitPanel({
 				>
 					<Input
 						id="git-context"
-						className="h-8 w-60 font-mono text-[12px]"
+						className="h-8 w-60 font-mono text-note"
 						value={context}
 						onChange={(e) => setContext(e.target.value)}
 					/>
@@ -321,7 +320,7 @@ function GitPanel({
 				>
 					<Textarea
 						id="git-watch"
-						className="min-h-16 font-mono text-[12px]"
+						className="min-h-16 font-mono text-note"
 						placeholder={'api/**\n!api/docs/**'}
 						value={watch}
 						onChange={(e) => setWatch(e.target.value)}
@@ -334,7 +333,7 @@ function GitPanel({
 				>
 					<Textarea
 						id="git-args"
-						className="min-h-16 font-mono text-[12px]"
+						className="min-h-16 font-mono text-note"
 						placeholder="NODE_ENV=production"
 						value={args}
 						onChange={(e) => setArgs(e.target.value)}
@@ -347,7 +346,7 @@ function GitPanel({
 				>
 					<Input
 						id="git-secrets"
-						className="h-8 font-mono text-[12px]"
+						className="h-8 font-mono text-note"
 						placeholder="NPM_TOKEN"
 						value={secretArgs}
 						onChange={(e) => setSecretArgs(e.target.value)}
@@ -357,7 +356,7 @@ function GitPanel({
 					label="GitHub checks"
 					help="When the repository has checks, the image builds at once and goes live once they pass."
 				>
-					<span className="inline-flex items-center gap-2 text-[13px]">
+					<span className="inline-flex items-center gap-2 text-ui">
 						<Switch
 							checked={wait}
 							onCheckedChange={setWait}
@@ -369,6 +368,6 @@ function GitPanel({
 				</Field>
 			</Rows>
 			<FormError>{error}</FormError>
-		</Panel>
+		</Section>
 	)
 }

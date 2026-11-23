@@ -9,7 +9,7 @@ import { FormError } from '@/auth/layout'
 import { Panel } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Field, Rows } from '../services/settings/words'
+import { Field, Rows } from '@/v6/part/settings/words'
 
 /** The Git branch panel of an environment. */
 export function EnvironmentBranch({ ws, env, admin }: { ws: string; env: Environment; admin: boolean }) {

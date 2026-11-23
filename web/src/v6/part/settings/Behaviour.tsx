@@ -10,12 +10,13 @@ import { projectsQuery, type Service } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Confirm, Pick } from '@/components/confirm'
-import { Hint, Panel, Tag } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
+import { useRefreshService, wsPath } from '@/routes/services/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
-import { useRefreshService, wsPath } from '../queries'
+import { Section } from '../../section'
+import { Tag } from '../../tag'
 import { Field, Rows } from './words'
 
 /** Splits a command line into words, keeping quoted parts together. */
@@ -90,7 +91,7 @@ export function DeployBehaviour({ s }: { s: Service }) {
 		}, ok)
 
 	return (
-		<Panel
+		<Section
 			id="set-deploy"
 			title="Deploy behaviour"
 			hint="The release step and registry watching belong to the deploy group: the services in it deploy together, so they never run different versions."
@@ -118,19 +119,19 @@ export function DeployBehaviour({ s }: { s: Service }) {
 						</div>
 					) : (
 						<div className="space-y-2">
-							<p className="text-[13px] text-muted-foreground">
+							<p className="text-ui text-ink-3">
 								Deploys on its own. A release step and registry watching need a deploy group.
 							</p>
 							<div className="flex flex-wrap items-center gap-2">
 								<Input
 									aria-label="Group name"
-									className="h-8 w-40 font-mono text-[12px]"
+									className="h-8 w-40 font-mono text-note"
 									value={groupName}
 									onChange={(e) => setGroupName(e.target.value)}
 								/>
 								<Input
 									aria-label="Image repository of the group"
-									className="h-8 w-72 font-mono text-[12px]"
+									className="h-8 w-72 font-mono text-note"
 									value={repo}
 									onChange={(e) => setRepo(e.target.value)}
 								/>
@@ -161,7 +162,7 @@ export function DeployBehaviour({ s }: { s: Service }) {
 							</div>
 							{otherGroups.length > 0 && (
 								<div className="flex flex-wrap items-center gap-2">
-									<span className="text-[13px] text-muted-foreground">or join the group of</span>
+									<span className="text-ui text-ink-3">or join the group of</span>
 									<Pick
 										label="Group to join"
 										value={join}
@@ -200,7 +201,7 @@ export function DeployBehaviour({ s }: { s: Service }) {
 							<div className="flex flex-wrap gap-2">
 								<Input
 									id="set-release"
-									className="h-8 w-80 font-mono text-[12px]"
+									className="h-8 w-80 font-mono text-note"
 									placeholder="php artisan migrate --force"
 									value={cmd}
 									onChange={(e) => setCmd(e.target.value)}
@@ -224,9 +225,9 @@ export function DeployBehaviour({ s }: { s: Service }) {
 									{cmd.trim() ? 'Set release step' : 'Remove release step'}
 								</Button>
 							</div>
-							<Hint className="mt-1">
+							<p className="mt-1 text-note text-ink-3">
 								Leave it empty for none. If it fails, nothing changes for visitors.
-							</Hint>
+							</p>
 							<FormError>{release.error}</FormError>
 						</Field>
 						<Field
@@ -237,12 +238,12 @@ export function DeployBehaviour({ s }: { s: Service }) {
 							<div className="flex flex-wrap items-center gap-2">
 								<Input
 									id="set-watch"
-									className="h-8 w-40 font-mono text-[12px]"
+									className="h-8 w-40 font-mono text-note"
 									placeholder="v2.*"
 									value={pattern}
 									onChange={(e) => setPattern(e.target.value)}
 								/>
-								<span className="text-[13px] text-muted-foreground">check every</span>
+								<span className="text-ui text-ink-3">check every</span>
 								<Pick
 									label="Check every"
 									value={every}
@@ -285,16 +286,16 @@ export function DeployBehaviour({ s }: { s: Service }) {
 									Stop watching
 								</Button>
 							</div>
-							<Hint className="mt-1">
+							<p className="mt-1 text-note text-ink-3">
 								Follow a tag (latest) or a version pattern (v* or v2.*). Tags that do not match are ignored
 								and listed in the trigger log on the Deployments tab.
-							</Hint>
+							</p>
 							<FormError>{watch.error}</FormError>
 						</Field>
 					</>
 				)}
 			</Rows>
-		</Panel>
+		</Section>
 	)
 }
 
@@ -308,7 +309,7 @@ export function DangerZone({ s }: { s: Service }) {
 	const [deleting, setDeleting] = useState(false)
 	const rename = useCall()
 	return (
-		<Panel id="set-danger" title="Danger zone" className="ring-destructive/30">
+		<Section id="set-danger" title="Danger zone" className="ring-destructive/30">
 			{admin ? (
 				<Rows>
 					<Field
@@ -319,7 +320,7 @@ export function DangerZone({ s }: { s: Service }) {
 						<div className="flex flex-wrap gap-2">
 							<Input
 								id="set-name"
-								className="h-8 w-60 font-mono text-[12px]"
+								className="h-8 w-60 font-mono text-note"
 								value={name}
 								onChange={(e) => setName(e.target.value.toLowerCase().replace(/\s+/g, '-'))}
 							/>
@@ -349,7 +350,7 @@ export function DangerZone({ s }: { s: Service }) {
 					</Field>
 				</Rows>
 			) : (
-				<p className="text-[13px] text-muted-foreground">Only owners and admins rename or delete services.</p>
+				<p className="text-ui text-ink-3">Only owners and admins rename or delete services.</p>
 			)}
 			<Confirm
 				open={deleting}
@@ -365,6 +366,6 @@ export function DangerZone({ s }: { s: Service }) {
 					navigate({ to: '/w/$ws/projects/$id', params: { ws: w.id, id: s.projectId } })
 				}}
 			/>
-		</Panel>
+		</Section>
 	)
 }

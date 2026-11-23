@@ -11,13 +11,15 @@ import { type HealthKind, type Service, type ServiceSettings, stagedQuery } from
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Pick } from '@/components/confirm'
-import { A, Hint, Panel, Status } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
+import { dur, toGo, useRefreshService, wsPath } from '@/routes/services/queries'
 import { useCurrentWorkspace } from '@/workspace'
-import { dur, toGo, useRefreshService, wsPath } from './queries'
+import { Go } from '../link'
+import { ToneWord } from '../part/tone'
+import { Section } from '../section'
 import { DangerZone, DeployBehaviour, splitCommand } from './settings/Behaviour'
 import { DomainsSection } from './settings/Domains'
 import { SourceSection } from './settings/Source'
@@ -88,7 +90,7 @@ export function SettingsTab({ s, section }: { s: Service; section: SetupSection 
 			(c) =>
 				(c.kind === 'settings' && keys.includes(c.target)) || (c.kind === 'image' && keys.includes('image')),
 		) ? (
-			<Status tone="warn">Staged</Status>
+			<ToneWord tone="warn">Staged</ToneWord>
 		) : null
 
 	return (
@@ -112,9 +114,9 @@ export function SettingsTab({ s, section }: { s: Service; section: SetupSection 
 			)}
 			{section === 'deploy' && <DeployBehaviour s={s} />}
 			{section === 'danger' && <DangerZone s={s} />}
-			<Hint>
+			<p className="text-note text-ink-3">
 				Setting changes are staged. Nothing goes live until you deploy them from the bar at the top.
-			</Hint>
+			</p>
 		</div>
 	)
 }
@@ -128,11 +130,11 @@ function RegistrySource({ s }: { s: Service }) {
 	const host =
 		s.image.includes('/') && s.image.split('/')[0].includes('.') ? s.image.split('/')[0] : 'docker.io'
 	return (
-		<Panel
+		<Section
 			id="set-registry"
 			title="Image from a registry"
 			hint="The image this service runs. A new image or tag is staged; CI and registry watching change only the tag."
-			actions={
+			action={
 				<StageButton
 					busy={st.busy}
 					disabled={(image === s.image && tag === s.tag) || !image.trim() || !tag.trim()}
@@ -144,7 +146,7 @@ function RegistrySource({ s }: { s: Service }) {
 				<Field label="Image" htmlFor="set-image" help="Without the tag, for example ghcr.io/your-org/app.">
 					<Input
 						id="set-image"
-						className="h-8 font-mono text-[12px]"
+						className="h-8 font-mono text-note"
 						value={image}
 						onChange={(e) => setImage(e.target.value)}
 					/>
@@ -152,22 +154,22 @@ function RegistrySource({ s }: { s: Service }) {
 				<Field label="Tag" htmlFor="set-tag" help="The version to run, for example v2.3.1 or latest.">
 					<Input
 						id="set-tag"
-						className="h-8 w-48 font-mono text-[12px]"
+						className="h-8 w-48 font-mono text-note"
 						value={tag}
 						onChange={(e) => setTag(e.target.value)}
 					/>
 				</Field>
 				<Field label="Registry" help="Private registries need a credential in Settings, Integrations.">
-					<p className="text-[13px]">
-						<span className="font-mono text-[12px]">{host}</span>{' '}
-						<span className="text-muted-foreground">
+					<p className="text-ui">
+						<span className="font-mono text-note">{host}</span>{' '}
+						<span className="text-ink-3">
 							A saved registry credential for this host is used by itself when the image is pulled.
 						</span>
 					</p>
 				</Field>
 			</Rows>
 			<FormError>{st.error}</FormError>
-		</Panel>
+		</Section>
 	)
 }
 
@@ -203,11 +205,12 @@ function HealthSection({ s, badge }: { s: Service; badge: ReactNode }) {
 			},
 		})
 	return (
-		<Panel
+		<Section
 			id="set-health"
-			title={<span className="inline-flex items-center gap-2">Health check {badge}</span>}
+			title="Health check"
+			badge={badge}
 			hint="Decides when a new version is ready. Visitors switch only after it passes."
-			actions={<StageButton busy={st.busy} disabled={!goTimeout} onClick={stage} />}
+			action={<StageButton busy={st.busy} disabled={!goTimeout} onClick={stage} />}
 		>
 			<Rows>
 				<Field label="Check">
@@ -223,7 +226,7 @@ function HealthSection({ s, badge }: { s: Service; badge: ReactNode }) {
 							{kind === 'http' && (
 								<Input
 									aria-label="Health check path"
-									className="h-8 w-48 font-mono text-[12px]"
+									className="h-8 w-48 font-mono text-note"
 									value={path}
 									onChange={(e) => setPath(e.target.value)}
 								/>
@@ -231,7 +234,7 @@ function HealthSection({ s, badge }: { s: Service; badge: ReactNode }) {
 							{(kind === 'http' || kind === 'tcp') && (
 								<Input
 									aria-label="Health check port"
-									className="h-8 w-24 text-[13px]"
+									className="h-8 w-24 text-ui"
 									value={port}
 									onChange={(e) => setPort(e.target.value.replace(/\D/g, ''))}
 								/>
@@ -239,7 +242,7 @@ function HealthSection({ s, badge }: { s: Service; badge: ReactNode }) {
 							{kind === 'exec' && (
 								<Input
 									aria-label="Health check command"
-									className="h-8 w-64 font-mono text-[12px]"
+									className="h-8 w-64 font-mono text-note"
 									placeholder="pg_isready"
 									value={cmd}
 									onChange={(e) => setCmd(e.target.value)}
@@ -247,15 +250,15 @@ function HealthSection({ s, badge }: { s: Service; badge: ReactNode }) {
 							)}
 						</div>
 						{kind === 'image' && (
-							<p className="text-[12px] text-muted-foreground">
+							<p className="text-note text-ink-3">
 								Uses the HEALTHCHECK written into the image. If the image has none, the deploy says so and
 								uses "stays up for 10 seconds".
 							</p>
 						)}
 						{kind === 'stays-up' && (
-							<p className="text-[12px]">
-								<Status tone="warn">Weak</Status>{' '}
-								<span className="text-muted-foreground">
+							<p className="text-note">
+								<ToneWord tone="warn">Weak</ToneWord>{' '}
+								<span className="text-ink-3">
 									Only checks that it does not stop in its first 10 seconds. A version that starts but cannot
 									answer requests still goes live.
 								</span>
@@ -270,15 +273,15 @@ function HealthSection({ s, badge }: { s: Service; badge: ReactNode }) {
 				>
 					<Input
 						id="set-health-timeout"
-						className="h-8 w-28 text-[13px]"
+						className="h-8 w-28 text-ui"
 						value={timeout}
 						onChange={(e) => setTimeout_(e.target.value)}
 					/>
-					{!goTimeout && <p className="mt-1 text-[12px] text-destructive">Write it like 30 s or 5 min.</p>}
+					{!goTimeout && <p className="mt-1 text-note text-destructive">Write it like 30 s or 5 min.</p>}
 				</Field>
 			</Rows>
 			<FormError>{st.error}</FormError>
-		</Panel>
+		</Section>
 	)
 }
 
@@ -296,11 +299,12 @@ function ResourcesSection({ s, badge }: { s: Service; badge: ReactNode }) {
 	const n = Number(replicas)
 	const ok = Number.isInteger(n) && n >= 0 && n <= 20 && !!goGrace && (cpu === '' || Number(cpu) > 0)
 	return (
-		<Panel
+		<Section
 			id="set-resources"
-			title={<span className="inline-flex items-center gap-2">Resources & copies {badge}</span>}
+			title="Resources & copies"
+			badge={badge}
 			hint="Limits stop one service from slowing down everything else on the server."
-			actions={
+			action={
 				<StageButton
 					busy={st.busy}
 					disabled={!ok}
@@ -326,7 +330,7 @@ function ResourcesSection({ s, badge }: { s: Service; badge: ReactNode }) {
 				>
 					<Input
 						id="set-replicas"
-						className="h-8 w-20 text-[13px]"
+						className="h-8 w-20 text-ui"
 						value={replicas}
 						onChange={(e) => setReplicas(e.target.value.replace(/\D/g, ''))}
 					/>
@@ -335,11 +339,11 @@ function ResourcesSection({ s, badge }: { s: Service; badge: ReactNode }) {
 					<div className="flex items-center gap-2">
 						<Input
 							id="set-cpu"
-							className="h-8 w-20 text-[13px]"
+							className="h-8 w-20 text-ui"
 							value={cpu}
 							onChange={(e) => setCpu(e.target.value.replace(/[^\d.]/g, ''))}
 						/>
-						<span className="text-[13px] text-muted-foreground">cores</span>
+						<span className="text-ui text-ink-3">cores</span>
 					</div>
 				</Field>
 				<Field
@@ -350,11 +354,11 @@ function ResourcesSection({ s, badge }: { s: Service; badge: ReactNode }) {
 					<div className="flex items-center gap-2">
 						<Input
 							id="set-mem"
-							className="h-8 w-24 text-[13px]"
+							className="h-8 w-24 text-ui"
 							value={mem}
 							onChange={(e) => setMem(e.target.value.replace(/\D/g, ''))}
 						/>
-						<span className="text-[13px] text-muted-foreground">MB</span>
+						<span className="text-ui text-ink-3">MB</span>
 					</div>
 				</Field>
 				<Field
@@ -364,17 +368,17 @@ function ResourcesSection({ s, badge }: { s: Service; badge: ReactNode }) {
 					<div className="space-y-2">
 						<Switch aria-label="One copy at a time" checked={one} onCheckedChange={setOne} />
 						{one ? (
-							<p className="text-[13px]">
-								<Status tone="warn">Downtime on each deploy</Status>{' '}
-								<span className="text-muted-foreground">
+							<p className="text-ui">
+								<ToneWord tone="warn">Downtime on each deploy</ToneWord>{' '}
+								<span className="text-ink-3">
 									Stops the old copy before starting the new one: a few seconds of downtime on each deploy.
 									For apps that must never run twice, such as one using a SQLite file or a lock.
 								</span>
 							</p>
 						) : (
-							<Hint>
+							<p className="text-note text-ink-3">
 								For apps that must never run twice, such as one using a SQLite file or a lock, turn this on.
-							</Hint>
+							</p>
 						)}
 					</div>
 				</Field>
@@ -385,15 +389,15 @@ function ResourcesSection({ s, badge }: { s: Service; badge: ReactNode }) {
 				>
 					<Input
 						id="set-grace"
-						className="h-8 w-28 text-[13px]"
+						className="h-8 w-28 text-ui"
 						value={grace}
 						onChange={(e) => setGrace(e.target.value)}
 					/>
-					{!goGrace && <p className="mt-1 text-[12px] text-destructive">Write it like 30 s or 5 min.</p>}
+					{!goGrace && <p className="mt-1 text-note text-destructive">Write it like 30 s or 5 min.</p>}
 				</Field>
 			</Rows>
 			<FormError>{st.error}</FormError>
-		</Panel>
+		</Section>
 	)
 }
 
@@ -425,10 +429,11 @@ function NetworkSection({ s, badge }: { s: Service; badge: ReactNode }) {
 		setHost('')
 	}
 	return (
-		<Panel
+		<Section
 			id="set-network"
-			title={<span className="inline-flex items-center gap-2">Network & ports {badge}</span>}
-			actions={
+			title="Network & ports"
+			badge={badge}
+			action={
 				<StageButton
 					busy={st.busy}
 					onClick={() =>
@@ -447,13 +452,13 @@ function NetworkSection({ s, badge }: { s: Service; badge: ReactNode }) {
 				>
 					<Input
 						id="set-port"
-						className="h-8 w-24 text-[13px]"
+						className="h-8 w-24 text-ui"
 						value={port}
 						onChange={(e) => setPort(e.target.value.replace(/\D/g, ''))}
 					/>
 				</Field>
 				<Field label="Internal address" help="Other services in this environment reach it here.">
-					<span className="font-mono text-[13px]">
+					<span className="font-mono text-ui">
 						{s.name}
 						{port ? `:${port}` : ''}
 					</span>
@@ -461,7 +466,7 @@ function NetworkSection({ s, badge }: { s: Service; badge: ReactNode }) {
 				<Field label="Command" htmlFor="set-cmd" help="Leave empty to run the image's own command.">
 					<Input
 						id="set-cmd"
-						className="h-8 font-mono text-[12px]"
+						className="h-8 font-mono text-note"
 						value={cmd}
 						onChange={(e) => setCmd(e.target.value)}
 					/>
@@ -471,7 +476,7 @@ function NetworkSection({ s, badge }: { s: Service; badge: ReactNode }) {
 					help="Opens a port on the server straight to the app, around the web proxy. Only for traffic that is not web, such as SMTP or MQTT."
 				>
 					{ports.length === 0 ? (
-						<p className="text-[13px] text-muted-foreground">
+						<p className="text-ui text-ink-3">
 							No published ports. The app is reached through its web address only.
 						</p>
 					) : (
@@ -479,12 +484,12 @@ function NetworkSection({ s, badge }: { s: Service; badge: ReactNode }) {
 							{ports.map((p) => (
 								<li
 									key={`${p.host}/${p.proto ?? 'tcp'}`}
-									className="flex flex-wrap items-center gap-2 text-[13px]"
+									className="flex flex-wrap items-center gap-2 text-ui"
 								>
-									<span className="font-mono text-[12px]">
+									<span className="font-mono text-note">
 										{p.host} → {p.container}/{p.proto ?? 'tcp'}
 									</span>
-									<Status tone="warn">This port is open to the internet.</Status>
+									<ToneWord tone="warn">This port is open to the internet.</ToneWord>
 									<Button
 										size="xs"
 										variant="ghost"
@@ -500,15 +505,15 @@ function NetworkSection({ s, badge }: { s: Service; badge: ReactNode }) {
 					<div className="mt-2 flex flex-wrap items-center gap-2">
 						<Input
 							aria-label="Port on the server"
-							className="h-8 w-24 text-[13px]"
+							className="h-8 w-24 text-ui"
 							placeholder="2525"
 							value={host}
 							onChange={(e) => setHost(e.target.value.replace(/\D/g, ''))}
 						/>
-						<span className="text-[13px] text-muted-foreground">to</span>
+						<span className="text-ui text-ink-3">to</span>
 						<Input
 							aria-label="Port in the app"
-							className="h-8 w-24 text-[13px]"
+							className="h-8 w-24 text-ui"
 							value={inner}
 							onChange={(e) => setInner(e.target.value.replace(/\D/g, ''))}
 						/>
@@ -526,11 +531,11 @@ function NetworkSection({ s, badge }: { s: Service; badge: ReactNode }) {
 							Add port
 						</Button>
 					</div>
-					{portError && <p className="mt-1 text-[12px] text-destructive">{portError}</p>}
+					{portError && <p className="mt-1 text-note text-destructive">{portError}</p>}
 				</Field>
 			</Rows>
 			<FormError>{st.error}</FormError>
-		</Panel>
+		</Section>
 	)
 }
 
@@ -546,11 +551,12 @@ function ScheduleSection({ s, badge }: { s: Service; badge: ReactNode }) {
 	const [cron, setCron] = useState(live || '0 3 * * *')
 	const next = on ? cron.trim() : ''
 	return (
-		<Panel
+		<Section
 			id="set-schedule"
-			title={<span className="inline-flex items-center gap-2">Schedule {badge}</span>}
+			title="Schedule"
+			badge={badge}
 			hint="A service with a schedule is not kept running. It starts for each run and stops when the command exits."
-			actions={
+			action={
 				<StageButton
 					busy={st.busy}
 					disabled={next === live || (on && !CRON.test(next))}
@@ -566,13 +572,9 @@ function ScheduleSection({ s, badge }: { s: Service; badge: ReactNode }) {
 					<div className="flex flex-wrap items-center gap-3">
 						<Switch aria-label="Run on a schedule" checked={on} onCheckedChange={setOn} />
 						{live && (
-							<A
-								to="/w/$ws/services/$id/$section"
-								params={{ ws: w.id, id: s.id, section: 'runs' }}
-								className="text-[13px]"
-							>
+							<Go href={`/w/${w.id}/services/${s.id}/runs`} className="text-ui underline underline-offset-2">
 								See its runs
-							</A>
+							</Go>
 						)}
 					</div>
 				</Field>
@@ -584,12 +586,12 @@ function ScheduleSection({ s, badge }: { s: Service; badge: ReactNode }) {
 					>
 						<Input
 							id="set-cron"
-							className="h-8 w-48 font-mono text-[13px]"
+							className="h-8 w-48 font-mono text-ui"
 							value={cron}
 							onChange={(e) => setCron(e.target.value)}
 						/>
 						{!CRON.test(cron.trim()) && (
-							<p className="mt-1 text-[12px] text-destructive">
+							<p className="mt-1 text-note text-destructive">
 								Write five fields, like 0 3 * * * or */15 * * * *.
 							</p>
 						)}
@@ -597,6 +599,6 @@ function ScheduleSection({ s, badge }: { s: Service; badge: ReactNode }) {
 				)}
 			</Rows>
 			<FormError>{st.error}</FormError>
-		</Panel>
+		</Section>
 	)
 }
