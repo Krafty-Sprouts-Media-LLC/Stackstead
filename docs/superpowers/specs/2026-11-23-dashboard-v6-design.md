@@ -32,8 +32,13 @@ Old addresses (`/projects/…`, `/services/…`, `/databases/…`) redirect to t
 
 ## 5. Approaches (the owner chose A, 2026-11-23, on main)
 
-The owner then ruled that it is built on **main**, not on a branch of its own: everything else on main pauses, and v6 is the only work. Nothing is released while the dashboard is part old and part new; the next release carries the whole of v6, with the old screens deleted. Fixes that cannot wait are the owner's call, one at a time.
+The owner then ruled (2026-11-23), in two steps: it is built on **main**, not on a branch of its own; and it is not switched all at once: "the priority now is the drawings, then a way to replace the old with the new then every new version carry the new piece by piece by then the old is gone". So the order is:
 
+1. **The drawings:** every gap of section 6, drawn in `redesign/v6` with the owner's OK.
+2. **The way to replace:** v6's tokens, frame and shared components in `web/`, the drift guard and the parity map, so a v6 screen can take an old one's place cleanly.
+3. **Piece by piece, one release at a time:** each new version carries more v6 screens; an old screen is deleted in the same change its v6 version lands, never kept beside it. The parity map shows what is still old, and it ends empty.
+
+Fixes waiting on main (#437, #438 and the like) go out after this.
 
 - **A. Built whole, switched once (my pick).** The v6 dashboard is built on its own branch, screen by screen, with the drift guard from the first commit. Main keeps today's UI and keeps shipping fixes. When every screen of the parity map is done, the branch replaces the old UI in one merge and one release, and the old screens are deleted in that same change. Nothing the owner runs is ever mixed. Cost: a long branch; fixes on main are merged into it as they land.
 - **B. Tokens and frame first, then screen by screen on main.** The whole app takes v6's colours, type, sidebar and top bar at once, then each screen's layout is replaced in later releases. Faster to see, but between releases old layouts sit in the new skin: the mixing the owner does not want.
