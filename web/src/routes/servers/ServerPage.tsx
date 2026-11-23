@@ -7,20 +7,9 @@ import { TerminalSquareIcon } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import { ApiError, api } from '@/api/client'
-import type { MetricsRange, Server, ServerMetrics } from '@/api/types'
-import type { Subject } from '@/assistant/useAssistant'
+import type { MetricsRange, Server } from '@/api/types'
 import { FormError } from '@/auth/layout'
-import {
-	EmptyState,
-	Facts,
-	Hint,
-	PageHeader,
-	PageTitle,
-	Panel,
-	RangePicker,
-	type Tone,
-} from '@/components/kit'
-import { MetricChart } from '@/components/metric-chart'
+import { EmptyState, Facts, Hint, PageHeader, PageTitle, Panel, type Tone } from '@/components/kit'
 import {
 	AlertDialog,
 	AlertDialogCancel,
@@ -34,18 +23,18 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
-import { ago, chartTime, gb, pct, rate, when } from '@/lib/format'
+import { ago, when } from '@/lib/format'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 import { AddServerDialog } from './AddServerDialog'
 import { BuildsSection } from './Builds'
-import { ChartCard, CONN, load, size, UsageCard, usage, version, WhatRunsHere } from './parts'
-import { metricsQuery, serverQuery } from './queries'
+import { CONN, load, size, usage, version } from './parts'
+import { serverQuery } from './queries'
 
 /** The server page's tabs. */
 export type ServerTab = 'overview' | 'builds' | 'settings'
 
 /** The page for server id. */
-export function ServerPage({ id, tab, range }: { id: string; tab: ServerTab; range: MetricsRange }) {
+export function ServerPage({ id, tab }: { id: string; tab: ServerTab; range?: MetricsRange }) {
 	const w = useCurrentWorkspace()
 	const navigate = useNavigate()
 	const server = useQuery(serverQuery(w.id, id))
@@ -140,238 +129,8 @@ export function ServerPage({ id, tab, range }: { id: string; tab: ServerTab; ran
 					['Added', when(s.createdAt)],
 				]}
 			/>
-			<div className="mt-5">
-				{tab === 'builds' ? (
-					<BuildsSection s={s} />
-				) : tab === 'settings' ? (
-					<ServerSettings s={s} />
-				) : (
-					<Overview s={s} range={range} />
-				)}
-			</div>
+			<div className="mt-5">{tab === 'builds' ? <BuildsSection s={s} /> : <ServerSettings s={s} />}</div>
 			<AddServerDialog ws={w.id} open={install} onOpenChange={setInstall} name={s.name} />
-		</>
-	)
-}
-
-/* ---------- Overview ---------- */
-
-function Overview({ s, range }: { s: Server; range: MetricsRange }) {
-	const w = useCurrentWorkspace()
-	const navigate = useNavigate()
-	const m = useQuery({ ...metricsQuery(w.id, s.id, range), enabled: s.status !== 'waiting' })
-	const u = usage(s)
-	const noData =
-		s.status === 'waiting'
-			? 'No data yet. Numbers appear as soon as the helper connects.'
-			: s.status === 'offline'
-				? 'No live data while offline.'
-				: undefined
-	const now = (v: string) => (u ? v : s.status === 'offline' ? 'Offline' : 'No data yet')
-	const memUsed = s.latest?.memUsedBytes ?? 0
-	const diskUsed = s.latest?.diskUsedBytes ?? 0
-
-	return (
-		<>
-			<div className="grid gap-4 md:grid-cols-3">
-				<UsageCard
-					title="CPU"
-					pct={u?.cpu ?? 0}
-					amount={`${(((u?.cpu ?? 0) * s.cpuCount) / 100).toFixed(1)} of ${s.cpuCount} cores busy`}
-					noData={noData}
-					help={`How busy the processors are, averaged across all ${s.cpuCount || ''} cores. 100% means every core is fully busy. Short spikes are normal; it matters when it stays above 80% for an hour.`}
-					foot={
-						(u?.cpu ?? 0) < 70
-							? 'Plenty of room for more services.'
-							: 'Busy. Consider moving a service to another server or resizing.'
-					}
-				/>
-				<UsageCard
-					title="Memory"
-					pct={u?.mem ?? 0}
-					warnAt={85}
-					amount={`${gb(memUsed)} of ${gb(s.memTotalBytes)}`}
-					noData={noData}
-					help="Memory taken by your services and the system. Cache that the system can free at any moment is not counted, so this is what is really in use."
-					foot={
-						(u?.mem ?? 0) < 85
-							? `${gb(Math.max(0, s.memTotalBytes - memUsed))} free for new services.`
-							: 'Nearly full. Services may be restarted to free memory.'
-					}
-				/>
-				<UsageCard
-					title="Disk"
-					pct={u?.disk ?? 0}
-					errAt={90}
-					amount={`${gb(diskUsed)} of ${gb(s.diskTotalBytes)}`}
-					noData={noData}
-					help="Space used on the main disk: your volumes and databases, images, build cache and logs. You get an alert at 90%. A full disk stops deploys and can crash databases."
-					foot={
-						(u?.disk ?? 0) >= 80
-							? 'Getting full. Old images and build cache are the usual cause.'
-							: `${gb(Math.max(0, s.diskTotalBytes - diskUsed))} free.`
-					}
-				/>
-			</div>
-
-			<div className="mt-5 mb-3 flex flex-wrap items-center justify-between gap-2">
-				<Hint>
-					Hover any chart, or focus it and use the arrow keys, to see exact values. Data is kept for 30 days
-					on the control server.
-				</Hint>
-				<RangePicker
-					value={range}
-					onChange={(r) =>
-						navigate({
-							to: '/w/$ws/servers/$id',
-							params: { ws: w.id, id: s.id },
-							search: { range: r === '24h' ? undefined : r },
-						})
-					}
-				/>
-			</div>
-			{s.status === 'offline' && (
-				<p className="mb-3 text-[13px] text-muted-foreground">
-					The lines stop when the helper last reported ({ago(s.lastSeenAt)}). Nothing is drawn while it is
-					offline.
-				</p>
-			)}
-			<Charts
-				s={s}
-				range={range}
-				m={m.data}
-				loading={m.isPending && s.status !== 'waiting'}
-				error={m.error}
-				now={now}
-			/>
-			<WhatRunsHere s={s} />
-		</>
-	)
-}
-
-function Charts({
-	s,
-	range,
-	m,
-	loading,
-	error,
-	now,
-}: {
-	s: Server
-	range: MetricsRange
-	m?: ServerMetrics
-	loading: boolean
-	error: Error | null
-	now: (v: string) => string
-}) {
-	if (error) return <FormError>{error.message}</FormError>
-	if (loading) return <Skeleton className="h-48 w-full" role="status" aria-label="Loading charts" />
-	const labels = m ? m.times.map((t) => chartTime(t, range === '7d' || range === '30d')) : []
-	const asPct = (vals: (number | null)[] | undefined, total: number) =>
-		(vals ?? []).map((v) => (v == null ? null : pct(v, total)))
-	const toMbps = (vals: (number | null)[] | undefined) =>
-		(vals ?? []).map((v) => (v == null ? null : +((v * 8) / 1e6).toFixed(2)))
-	const u = usage(s)
-	const explain = (metric: string): Subject | undefined =>
-		m?.times.length
-			? {
-					label: s.name,
-					context: {
-						kind: 'explain',
-						serverId: s.id,
-						metric,
-						from: m.times[0],
-						to: m.times[m.times.length - 1],
-					},
-				}
-			: undefined
-	const lastNet = (vals: (number | null)[] | undefined) => {
-		const v = [...(vals ?? [])].reverse().find((x) => x != null)
-		return v == null ? '—' : rate(v)
-	}
-	return (
-		<>
-			<ChartCard
-				title="CPU"
-				explain={explain('cpu')}
-				value={now(`${u?.cpu ?? 0}%`)}
-				sub={s.cpuCount ? `${s.cpuCount} cores` : undefined}
-			>
-				<MetricChart
-					labels={labels}
-					height={180}
-					unit="%"
-					max={100}
-					label={m?.peak?.cpuPct ? `${s.name} CPU: average and peak` : `${s.name} CPU`}
-					area={!m?.peak?.cpuPct}
-					series={[
-						{ key: 'cpu', name: 'Average', values: m?.cpuPct ?? [] },
-						...(m?.peak?.cpuPct
-							? [{ key: 'cpuPeak', name: 'Peak', values: m.peak.cpuPct, color: 'var(--chart-3)' }]
-							: []),
-					]}
-				/>
-			</ChartCard>
-			<div className="mt-4 grid gap-4 lg:grid-cols-2">
-				<ChartCard title="Memory" explain={explain('memory')} value={now(`${u?.mem ?? 0}%`)}>
-					<MetricChart
-						labels={labels}
-						height={140}
-						unit="%"
-						max={100}
-						label={m?.peak?.memUsedBytes ? `${s.name} memory: average and peak` : `${s.name} memory`}
-						area={!m?.peak?.memUsedBytes}
-						series={[
-							{ key: 'mem', name: 'Used', values: asPct(m?.memUsedBytes, s.memTotalBytes) },
-							...(m?.peak?.memUsedBytes
-								? [
-										{
-											key: 'memPeak',
-											name: 'Peak',
-											values: asPct(m.peak.memUsedBytes, s.memTotalBytes),
-											color: 'var(--chart-3)',
-										},
-									]
-								: []),
-						]}
-					/>
-				</ChartCard>
-				<ChartCard title="Disk" explain={explain('disk')} value={now(`${u?.disk ?? 0}%`)}>
-					<MetricChart
-						labels={labels}
-						height={140}
-						unit="%"
-						max={100}
-						label={`${s.name} disk`}
-						threshold={{ value: 90, label: 'Alert at 90%' }}
-						series={[{ key: 'disk', name: 'Used', values: asPct(m?.diskUsedBytes, s.diskTotalBytes) }]}
-					/>
-				</ChartCard>
-				<ChartCard title="Network" value={now(`in ${lastNet(m?.netRxBps)}, out ${lastNet(m?.netTxBps)}`)}>
-					<MetricChart
-						labels={labels}
-						height={140}
-						unit=" Mb/s"
-						label={`${s.name} network`}
-						series={[
-							{ key: 'in', name: 'In', values: toMbps(m?.netRxBps) },
-							{ key: 'out', name: 'Out', values: toMbps(m?.netTxBps) },
-						]}
-					/>
-				</ChartCard>
-				<ChartCard
-					title="Load average"
-					value={now(load(s.latest?.load1 ?? 0))}
-					sub={s.cpuCount ? `${s.cpuCount} cores. Below ${s.cpuCount} is comfortable.` : undefined}
-				>
-					<MetricChart
-						labels={labels}
-						height={140}
-						label={`${s.name} load`}
-						series={[{ key: 'load', name: 'Load', values: m?.load1 ?? [] }]}
-					/>
-				</ChartCard>
-			</div>
 		</>
 	)
 }

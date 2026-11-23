@@ -60,7 +60,9 @@ describe('Servers', () => {
 		renderAt('/w/w1/servers')
 		expect(await screen.findByRole('heading', { level: 1, name: 'Servers' })).toBeInTheDocument()
 		expect(
-			await screen.findByText((_, el) => el?.tagName === 'P' && /1 of 2 servers online/.test(el.textContent ?? '')),
+			await screen.findByText(
+				(_, el) => el?.tagName === 'P' && /1 of 2 servers online/.test(el.textContent ?? ''),
+			),
 		).toBeInTheDocument()
 		const line = screen.getAllByRole('link', { name: /^main-01/ }).at(-1) as HTMLElement
 		expect(line).toHaveAttribute('href', '/w/w1/servers/s1')

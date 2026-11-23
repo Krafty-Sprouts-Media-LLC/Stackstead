@@ -61,6 +61,7 @@ import { AppPage } from './v6/apps/AppPage'
 import { AppsPage } from './v6/apps/AppsPage'
 import { DeploymentsPage } from './v6/deployments/DeploymentsPage'
 import { HomePage } from './v6/home/HomePage'
+import { ServerPage as ServerOverview } from './v6/servers/ServerPage'
 import { ServersPage } from './v6/servers/ServersPage'
 import { defaultWorkspace, rememberWorkspace } from './workspace'
 
@@ -276,7 +277,7 @@ const serverRoute = createRoute({
 	component: function ServerRoute() {
 		const { id } = serverRoute.useParams()
 		const { range } = serverRoute.useSearch()
-		return <ServerPage key={id} id={id} tab="overview" range={range ?? '24h'} />
+		return <ServerOverview key={id} id={id} range={range ?? '24h'} />
 	},
 })
 

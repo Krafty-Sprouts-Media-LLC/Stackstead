@@ -102,7 +102,7 @@ describe('servers', () => {
 			'GET /api/v1/workspaces/w1/servers/s1/metrics?range=7d': { body: metrics('7d') },
 		})
 		const router = renderAt('/w/w1/servers/s1')
-		await userEvent.click(await screen.findByRole('button', { name: '7d' }))
+		await userEvent.click(await screen.findByRole('radio', { name: '7 days' }))
 		await waitFor(() => expect(calls.some((c) => c.path.endsWith('metrics?range=7d'))).toBe(true))
 		expect(router.state.location.search).toEqual({ range: '7d' })
 	})

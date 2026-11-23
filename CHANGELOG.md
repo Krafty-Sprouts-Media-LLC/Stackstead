@@ -11,6 +11,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 - **Apps and one app's page are v6's.** Apps lists every app with its parts, its server and its last deploy, with a search and a Needs you filter. An app's page has its header and tabs, and its Overview draws its parts as a map of what reaches what (visitors to the parts with an address, each part to the databases it uses); a part opens in place with what it uses now and its address inside the app to copy. Adding a part, importing a Compose file, the changes waiting to deploy, bringing data from Dokploy and the app's To do are all on it. The tabs not rebuilt yet open today's pages.
 - **Deployments is v6's:** what runs now first, then every deployment newest first with its app, parts, commit, how it started and who; a deployment opens in place with its steps and the end of the log of the step that failed or runs. A filter by state and Older page back.
 - **Servers is v6's:** one sentence on the fleet, the helper rollout, and a line per server with its state, size, CPU, memory and disk now, its helper's version and when it last reported; a server not reporting shows no numbers.
+- **One server's page is v6's:** its state in a sentence (and the disk when it fills), its figures now, its charts over 1 hour to 30 days, and what runs here: the apps by the memory their parts use, and the helper, Docker Engine and web proxy versions, with how to upgrade a Docker Engine that is behind. Builds and Settings are its other tabs.
 
 ## [0.8.0-rc.1] - 2026-11-23
 
