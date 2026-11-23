@@ -7,6 +7,12 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+The start of 0.8.0: the dashboard begins its move to the chosen design (v6). It takes v6's colours, type and frame at once; its screens change to v6's one release at a time, each old screen removed as its new one arrives.
+
+### Changed
+- **The dashboard's look is v6's:** new colours in light and dark, type sizes and corners, on every screen.
+- **The frame is v6's:** the sidebar groups Home, Apps and Deployments; Infrastructure (Servers, Backups); Watching (Alerts, Uptime, Activity); and Help (the assistant), with counts beside them. At its foot: the control server's state (healthy, or an update ready), Settings, and you. The top bar has what is deploying, the bell, a light or dark button and the assistant. On a phone the menu button slides the sidebar in. "Projects" is now called **Apps** in the menu.
+
 ## [0.7.0-rc.1] - 2026-11-23
 
 The start of 0.7.0: the Stackstead app standard, and bringing an app's data from Dokploy into an app made from its repository. Update with the **Update** button; helpers update by themselves. Try it on a test server before production.
