@@ -51,8 +51,6 @@ import {
 	type SettingsSection as SettingsPart,
 	type SettingsTab,
 } from './routes/settings/SettingsPage'
-import { CheckPage } from './routes/uptime/CheckPage'
-import { UptimePage } from './routes/uptime/UptimePage'
 import { WorkspaceGate } from './routes/WorkspaceGate'
 import { Shell } from './shell/shell'
 import { THINGS, type ThingKind, visibleSections } from './shell/things'
@@ -63,6 +61,8 @@ import { DeploymentsPage } from './v6/deployments/DeploymentsPage'
 import { HomePage } from './v6/home/HomePage'
 import { ServerPage as ServerOverview } from './v6/servers/ServerPage'
 import { ServersPage } from './v6/servers/ServersPage'
+import { CheckPage } from './v6/uptime/CheckPage'
+import { UptimePage } from './v6/uptime/UptimePage'
 import { defaultWorkspace, rememberWorkspace } from './workspace'
 
 /** What every route can reach: the query cache, for guards that fetch. */

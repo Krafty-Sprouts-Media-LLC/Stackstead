@@ -56,9 +56,19 @@ export const PARITY: Screen[] = [
 	old('/w/$ws/backups/restores/$id', 'One restore'),
 	{ path: '/w/$ws/alerts', name: 'Alerts', state: 'v6', files: ['v6/alerts/AlertsPage.tsx'] },
 	{ path: '/w/$ws/alerts/history', name: 'Alerts history', state: 'v6', files: ['v6/alerts/AlertsPage.tsx'] },
-	old('/w/$ws/uptime', 'Uptime'),
-	old('/w/$ws/uptime/$id', 'One uptime check'),
-	old('/w/$ws/uptime/checkins', 'Check-ins'),
+	{
+		path: '/w/$ws/uptime',
+		name: 'Uptime',
+		state: 'v6',
+		files: ['v6/uptime/UptimePage.tsx', 'v6/uptime/Checkins.tsx'],
+	},
+	{ path: '/w/$ws/uptime/$id', name: 'One uptime check', state: 'v6', files: ['v6/uptime/CheckPage.tsx'] },
+	{
+		path: '/w/$ws/uptime/checkins',
+		name: 'Check-ins',
+		state: 'v6',
+		files: ['v6/uptime/UptimePage.tsx', 'v6/uptime/Checkins.tsx'],
+	},
 	old('/w/$ws/imports', 'Moving in from Dokploy'),
 	old('/w/$ws/imports/$id', 'One move'),
 ]

@@ -1,6 +1,7 @@
-// Check-ins (design section 6): a job that runs inside an app calls its URL
-// when it finishes, or the URL with /fail when it fails. Admins make them,
-// see their URL (a URL secret, not a password), renew and remove them.
+// Check-ins, v6 (redesign/v6 addresses drawing, "Jobs that check in"): a job
+// that runs inside an app calls its URL when it finishes, or the URL with
+// /fail when it fails. Admins make them, see their URL (a URL secret, not a
+// password), renew and remove them.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { toast } from 'sonner'
@@ -15,8 +16,7 @@ import {
 } from '@/api/uptime'
 import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
-import { EmptyState, Panel, StatusPill, type Tone } from '@/components/kit'
-import { Button } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button'
 import {
 	Dialog,
 	DialogContent,
@@ -25,20 +25,29 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from '@/components/ui/dialog'
+import { cn } from '@/lib/utils'
 import { Choice, Field } from '@/routes/backups/form'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
+import { Dot, type DotTone } from '../dot'
+import { Section } from '../section'
 
-const STATE: Record<CheckinState, { tone: Tone; label: string }> = {
-	ok: { tone: 'ok', label: 'On time' },
-	missed: { tone: 'err', label: 'Missed' },
-	failed: { tone: 'err', label: 'Failed' },
-	waiting: { tone: 'idle', label: 'Waiting for its first call' },
+const STATE: Record<CheckinState, { tone: DotTone; label: string; text: string }> = {
+	ok: { tone: 'ok', label: 'On time', text: 'text-ok-ink' },
+	missed: { tone: 'err', label: 'Missed', text: 'text-err-ink' },
+	failed: { tone: 'err', label: 'Failed', text: 'text-err-ink' },
+	waiting: { tone: 'off', label: 'Waiting for its first call', text: 'text-ink-3' },
 }
+const OUTLINE = cn(buttonVariants({ size: 'sm', variant: 'outline' }), 'border-line-strong')
+const GHOST = buttonVariants({ size: 'sm', variant: 'ghost' })
 
 function when(iso: string | null): string {
 	if (!iso) return 'Never'
-	const d = new Date(iso)
-	return d.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+	return new Date(iso).toLocaleString(undefined, {
+		day: 'numeric',
+		month: 'short',
+		hour: '2-digit',
+		minute: '2-digit',
+	})
 }
 
 /** The URL a job calls, with a copy button and how to call it. */
@@ -46,12 +55,12 @@ function CallIt({ url }: { url: string }) {
 	return (
 		<div className="grid gap-2">
 			<div className="flex items-center gap-2">
-				<code className="min-w-0 flex-1 truncate rounded-md bg-sunken px-2.5 py-1.5 font-mono text-[12.5px]">
+				<code className="min-w-0 flex-1 truncate rounded-md bg-sunken px-2.5 py-1.5 font-mono text-note">
 					{url}
 				</code>
-				<Button
-					size="sm"
-					variant="outline"
+				<button
+					type="button"
+					className={OUTLINE}
 					aria-label="Copy the URL"
 					onClick={() => {
 						void navigator.clipboard?.writeText(url)
@@ -59,9 +68,9 @@ function CallIt({ url }: { url: string }) {
 					}}
 				>
 					Copy
-				</Button>
+				</button>
 			</div>
-			<p className="text-[12.5px] text-ink-3">
+			<p className="text-note text-ink-3">
 				At the end of the job: <code className="font-mono text-ink-2">curl -fsS {url}</code>. If it fails,
 				call <code className="font-mono text-ink-2">{url}/fail</code> instead.
 			</p>
@@ -119,7 +128,9 @@ function AddCheckin({ open, onOpenChange }: { open: boolean; onOpenChange: (o: b
 					<>
 						<CallIt url={made} />
 						<DialogFooter>
-							<Button onClick={() => close(false)}>Done</Button>
+							<button type="button" className={buttonVariants()} onClick={() => close(false)}>
+								Done
+							</button>
 						</DialogFooter>
 					</>
 				) : (
@@ -164,9 +175,9 @@ function AddCheckin({ open, onOpenChange }: { open: boolean; onOpenChange: (o: b
 						/>
 						{error && <FormError>{error}</FormError>}
 						<DialogFooter>
-							<Button type="submit" disabled={save.isPending}>
+							<button type="submit" className={buttonVariants()} disabled={save.isPending}>
 								Make it
-							</Button>
+							</button>
 						</DialogFooter>
 					</form>
 				)}
@@ -175,7 +186,7 @@ function AddCheckin({ open, onOpenChange }: { open: boolean; onOpenChange: (o: b
 	)
 }
 
-/** The check-ins panel on Uptime. */
+/** Jobs that check in, on Uptime. */
 export function Checkins() {
 	const w = useCurrentWorkspace()
 	const qc = useQueryClient()
@@ -187,66 +198,60 @@ export function Checkins() {
 	const refresh = () => qc.invalidateQueries({ queryKey: ['checkins', w.id] })
 	const list = q.data ?? []
 	return (
-		<Panel
+		<Section
 			title="Jobs that check in"
-			note="For jobs inside an app: Stackstead runs scheduled services itself and knows"
-			actions={
+			hint="For jobs inside an app: Stackstead runs scheduled services itself and knows when they run."
+			action={
 				admin && (
-					<Button size="sm" variant="outline" onClick={() => setAdding(true)}>
+					<button type="button" className={OUTLINE} onClick={() => setAdding(true)}>
 						Add a check-in
-					</Button>
+					</button>
 				)
 			}
-			pad={false}
 		>
-			{q.data && list.length === 0 ? (
-				<EmptyState
-					icon="clock"
-					title="No check-ins yet"
-					text="A job that runs inside an app can call a URL when it finishes, and you hear when it does not."
-				/>
-			) : (
-				<table className="w-full text-[13.5px]">
-					<thead className="text-left text-[12.5px] text-ink-3">
-						<tr className="border-b">
-							<th className="px-5 py-2 font-medium">Job</th>
-							<th className="px-3 py-2 font-medium">Expected</th>
-							<th className="px-3 py-2 font-medium">Last good call</th>
-							<th className="px-5 py-2 text-right font-medium">Now</th>
-						</tr>
-					</thead>
-					<tbody className="divide-y">
-						{list.map((c) => (
-							<tr key={c.id} className="align-top">
-								<td className="px-5 py-3">
-									<b className="font-semibold">{c.name}</b>
-									{admin && c.url && (
-										<div className="mt-2 max-w-[520px]">
-											<CallIt url={c.url} />
-											<div className="mt-1 flex gap-1">
-												<Button size="sm" variant="ghost" className="-ml-2" onClick={() => setRenewing(c)}>
-													New URL
-												</Button>
-												<Button size="sm" variant="ghost" onClick={() => setRemoving(c)}>
-													Remove
-												</Button>
-											</div>
-										</div>
-									)}
-								</td>
-								<td className="px-3 py-3">
-									<div>{rhythm(c)}</div>
-									<div className="text-[12.5px] text-ink-3">Late after {c.graceUsedMinutes} minutes</div>
-								</td>
-								<td className="px-3 py-3 text-ink-2">{when(c.lastOkAt)}</td>
-								<td className="px-5 py-3 text-right">
-									<StatusPill tone={STATE[c.state].tone}>{STATE[c.state].label}</StatusPill>
-								</td>
-							</tr>
-						))}
-					</tbody>
-				</table>
+			{q.isError && <p className="text-ink-2">The check-ins could not be read. {q.error.message}</p>}
+			{q.data && list.length === 0 && (
+				<div className="rounded-2xl px-6 py-8 text-center ring-1 ring-line">
+					<p className="font-semibold">No check-ins yet</p>
+					<p className="mx-auto mt-1 max-w-110 text-ink-2">
+						A job that runs inside an app can call a URL when it finishes, and you hear when it does not.
+					</p>
+				</div>
 			)}
+			<ul className="divide-y divide-line">
+				{list.map((c) => {
+					const st = STATE[c.state]
+					return (
+						<li key={c.id} className="flex flex-wrap items-start gap-x-4 gap-y-2 py-3">
+							<span className="min-w-0 flex-1">
+								<b className="font-semibold">{c.name}</b>
+								<span className="mt-0.5 flex flex-wrap gap-x-3 text-note text-ink-3">
+									<span>{rhythm(c)}</span>
+									<span>Late after {c.graceUsedMinutes} minutes</span>
+									<span>Last good call {when(c.lastOkAt)}</span>
+								</span>
+								{admin && c.url && (
+									<div className="mt-2 max-w-130">
+										<CallIt url={c.url} />
+										<div className="mt-1 flex gap-1">
+											<button type="button" className={cn(GHOST, '-ml-2')} onClick={() => setRenewing(c)}>
+												New URL
+											</button>
+											<button type="button" className={GHOST} onClick={() => setRemoving(c)}>
+												Remove
+											</button>
+										</div>
+									</div>
+								)}
+							</span>
+							<span className={cn('inline-flex items-center gap-1.5 text-ui font-medium', st.text)}>
+								<Dot tone={st.tone} />
+								{st.label}
+							</span>
+						</li>
+					)
+				})}
+			</ul>
 			<AddCheckin open={adding} onOpenChange={setAdding} />
 			<Confirm
 				open={!!renewing}
@@ -270,6 +275,6 @@ export function Checkins() {
 					await refresh()
 				}}
 			/>
-		</Panel>
+		</Section>
 	)
 }

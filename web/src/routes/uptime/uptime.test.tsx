@@ -76,10 +76,10 @@ describe('Uptime', () => {
 	it('uptime lists checks with 90 bars', async () => {
 		api()
 		renderAt('/w/w1/uptime')
-		const row = (await screen.findByText('shop.example.com')).closest('tr') as HTMLElement
+		const row = (await screen.findByText('shop.example.com')).closest('li') as HTMLElement
 		expect(within(row).getAllByRole('img', { name: /^\d{4}-\d{2}-\d{2}/ })).toHaveLength(90)
 		expect(within(row).getByText('Up')).toBeInTheDocument()
-		const down = screen.getByText('api.example.com').closest('tr') as HTMLElement
+		const down = screen.getByText('api.example.com').closest('li') as HTMLElement
 		expect(within(down).getByText('Down')).toBeInTheDocument()
 	})
 
@@ -120,7 +120,7 @@ describe('Uptime', () => {
 	it('a missed check-in shows as missed', async () => {
 		api('developer')
 		renderAt('/w/w1/uptime')
-		const row = (await screen.findByText('nightly import')).closest('tr') as HTMLElement
+		const row = (await screen.findByText('nightly import')).closest('li') as HTMLElement
 		expect(within(row).getByText('Missed')).toBeInTheDocument()
 		expect(within(row).getByText('Every day at 02:00 (Europe/London)')).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Add a check-in' })).not.toBeInTheDocument()
