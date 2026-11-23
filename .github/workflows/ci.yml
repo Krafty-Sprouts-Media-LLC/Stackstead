@@ -3,15 +3,62 @@
 # spread over parallel jobs, each with its own runner and Docker; lint runs on
 # its own so a finding never hides the test results. A newer push cancels the
 # run it replaces.
+#
+# Work is not redone without need:
+# - A `changes` job looks at which files a push touched, and each job runs
+#   only when its part did (a dashboard-only change skips the Go tests, a
+#   design or note change skips everything). The workflow files themselves
+#   count for every part, so a change to CI is always tested in full.
+# - Go's build and test cache is kept between runs (one per shard, newest
+#   first), so packages whose code did not change reuse their earlier result.
+# - Tags do not run CI again: the release workflow waits for this run on the
+#   same commit and reuses its result.
 name: ci
 on:
   push:
+    branches: ["**"]
   pull_request:
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.f.outputs.go }}
+      web: ${{ steps.f.outputs.web }}
+      docs: ${{ steps.f.outputs.docs }}
+      install: ${{ steps.f.outputs.install }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dorny/paths-filter@v4
+        id: f
+        with:
+          filters: |
+            ci: &ci
+              - .github/workflows/**
+            go:
+              - *ci
+              - "**/*.go"
+              - go.mod
+              - go.sum
+              - "internal/**"
+              - "cmd/**"
+              - "tools/**"
+              - "web/embed.go"
+              - ".golangci*"
+            web:
+              - *ci
+              - "web/**"
+            docs:
+              - *ci
+              - "docs/site/**"
+            install:
+              - *ci
+              - "internal/install/**"
   web-check:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -28,6 +75,8 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
   web-test:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -42,6 +91,8 @@ jobs:
       - run: npm ci
       - run: npm test
   docs:
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -56,6 +107,8 @@ jobs:
       - run: npm ci
       - run: npm run build
   go-lint:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -66,6 +119,8 @@ jobs:
         with:
           version: latest
   go-test:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     name: go-test (${{ matrix.shard.name }})
     runs-on: ubuntu-latest
     strategy:
@@ -92,6 +147,19 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: "1.27"
+          # The rolling cache below keeps the build and test cache instead.
+          cache: false
+      # The build and test cache, saved after every run and restored from the
+      # newest one of this shard: unchanged packages reuse their test result.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-test-${{ matrix.shard.name }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-test-${{ matrix.shard.name }}-${{ hashFiles('go.sum') }}-
+            go-test-${{ matrix.shard.name }}-
       - name: go test
         run: |
           pkgs="${{ matrix.shard.pkgs }}"
@@ -100,6 +168,8 @@ jobs:
           fi
           go test -race -p ${{ matrix.shard.p }} -timeout 30m $pkgs
   install-script:
+    needs: changes
+    if: needs.changes.outputs.install == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

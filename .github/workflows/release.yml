@@ -11,6 +11,7 @@ on:
     tags: ["v*"]
 permissions:
   contents: write
+  actions: read  # to read CI's result on the tagged commit
 # One release at a time: two would race on the bucket's channel indexes.
 concurrency:
   group: release
@@ -28,7 +29,30 @@ jobs:
           node-version: "24"
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - name: Test before releasing
+      # CI already tests every commit pushed to a branch. The release reuses
+      # that result: it waits for CI on this commit and runs the tests itself
+      # only when there is no successful run to reuse (CI was cancelled by a
+      # newer push, or the commit was tagged without being pushed).
+      - name: Reuse CI's result for this commit
+        id: ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          for i in $(seq 1 120); do
+            run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci --commit "$SHA" --event push --limit 1 --json status,conclusion --jq '.[0] // empty')
+            if [ -z "$run" ]; then echo "No CI run for $SHA yet"; [ "$i" -ge 10 ] && break; sleep 30; continue; fi
+            status=$(echo "$run" | jq -r .status); conclusion=$(echo "$run" | jq -r .conclusion)
+            if [ "$status" = completed ]; then
+              echo "CI on $SHA: $conclusion"
+              [ "$conclusion" = success ] && echo "passed=true" >> "$GITHUB_OUTPUT"
+              [ "$conclusion" = failure ] && { echo "CI failed on this commit: not releasing."; exit 1; }
+              break
+            fi
+            sleep 30
+          done
+      - name: Test before releasing (no CI result to reuse)
+        if: steps.ci.outputs.passed != 'true'
         run: go test -p 1 ./...  # like CI: the helper tests share one Docker
       - name: Build
         env:

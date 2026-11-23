@@ -1,0 +1,16 @@
+# Secret-scan findings checked by hand and found not to be secrets (2026-11-23):
+# test fixtures, design mock-ups, and internal/backups/restore.go's passwordChars
+# (the alphabet passwords are drawn from). Each line is one finding's fingerprint;
+# anything new still fails the scan (.github/workflows/security.yml).
+100a18eefa5b654a663ebe41fa14e956a30f59f0:internal/assistant/tools_test.go:generic-api-key:33
+2741bdd6c6fd3cf748f4d838c946d1e14b80cfe8:internal/investigate/services_test.go:curl-auth-header:243
+0a6f13134e50425fbc9e9c364f12388bb89b24c1:internal/investigate/logs_test.go:generic-api-key:27
+3e6e14073bbd5ad88e2a74d7fbd99147e9488442:internal/importer/actions_test.go:generic-api-key:29
+e9501cb3e08b97fdcc6c35fda6a6ae1847c75bfb:internal/importer/dokploy/client_test.go:generic-api-key:18
+f7878f59d742f194f56e8e388125c9f652f9f8f2:internal/backups/restore.go:generic-api-key:53
+a01bff1f6722b98ee0fa4702a01d17b6423b06a5:redesign/v3/service-variables.html:generic-api-key:130
+7aa73deb22072c8ee5254e90cf546a8a5061587e:redesign/v2/service-variables.html:generic-api-key:124
+614f9ca4df5e9ab591ca94b8f178e3658d8f7d09:internal/agent/build_test.go:generic-api-key:22
+614f9ca4df5e9ab591ca94b8f178e3658d8f7d09:internal/agent/docker/build_test.go:generic-api-key:23
+7c8ad48afaf1bb18188c448139ed4b7f0f3d1d80:docs/prototype/demo-v4/src/pages/infra/db-phase2.tsx:generic-api-key:39
+f0e2766ea5ae0652caef504246c10eafe550d6b1:internal/variables/variables_test.go:stripe-access-token:172
