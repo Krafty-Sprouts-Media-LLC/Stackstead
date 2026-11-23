@@ -62,7 +62,6 @@ export const THINGS: Record<ThingKind, SectionGroup[]> = {
 	project: [
 		{
 			items: [
-				{ id: 'services', label: 'Services' },
 				{ id: 'backups', label: 'Backups' },
 				{ id: 'variables', label: 'Shared variables', minRole: 'developer' },
 				{ id: 'settings', label: 'Settings', minRole: 'developer' },

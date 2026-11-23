@@ -1,0 +1,37 @@
+// Which parts are in trouble, from real data: a part's status in the database
+// only ever says "new" or "running", so trouble comes from what Stackstead
+// watches. An open alert on the part (an outage or one that needs action is
+// an error, an advisory a warning), or a latest deploy of the part that failed.
+
+import type { Alert } from '@/api/alerts'
+import type { Project, WorkspaceDeployment } from '@/api/apps'
+
+/** A part in trouble: how bad, and why in a few words. */
+export type Trouble = { tone: 'err' | 'warn'; why: string }
+
+/** Trouble per part id. `deps` are newest first, as the API returns them. */
+export function partTrouble(alerts: Alert[], deps: WorkspaceDeployment[]): Map<string, Trouble> {
+	const out = new Map<string, Trouble>()
+	const put = (id: string, t: Trouble) => {
+		const had = out.get(id)
+		if (!had || (had.tone === 'warn' && t.tone === 'err')) out.set(id, t)
+	}
+	for (const a of alerts) {
+		if (a.state !== 'open' || !a.serviceId) continue
+		put(a.serviceId, { tone: a.severity === 'advisory' ? 'warn' : 'err', why: a.title })
+	}
+	const seen = new Set<string>()
+	for (const d of deps) {
+		for (const id of d.serviceIds) {
+			if (seen.has(id)) continue
+			seen.add(id)
+			if (d.status === 'failed') put(id, { tone: 'err', why: 'Its last deploy failed' })
+		}
+	}
+	return out
+}
+
+/** The environment an app is shown in by default: production, else the first. */
+export function mainEnv(p: Project) {
+	return p.environments.find((e) => e.name.toLowerCase() === 'production') ?? p.environments[0]
+}

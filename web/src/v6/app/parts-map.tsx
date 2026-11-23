@@ -29,6 +29,8 @@ export function partState(p: MapPart): { word: string; tone: DotTone } {
 		case 'crashed':
 		case 'unhealthy':
 			return { word: 'Failing', tone: 'err' }
+		case 'warning':
+			return { word: 'Needs a look', tone: 'warn' }
 		default:
 			return { word: p.status.charAt(0).toUpperCase() + p.status.slice(1), tone: 'warn' }
 	}

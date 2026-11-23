@@ -5,7 +5,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { AppMap } from '@/api/app-map'
+import { type AppMap, appMapQuery } from '@/api/app-map'
 import type { Project } from '@/api/apps'
 import type { Role } from '@/api/types'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
@@ -155,6 +155,7 @@ function api(role: Role, projects: Project[], extra: Record<string, Reply | ((b:
 		[`GET ${W}/projects/p1/map?env=e1`]: { body: prodMap },
 		[`GET ${W}/projects/p1/map?env=e2`]: { body: stagingMap },
 		[`GET ${W}/projects/p1/notes`]: { body: { notes: [] } },
+		[`GET ${W}/alerts?state=open`]: { body: { alerts: [] } },
 		...extra,
 	})
 }
@@ -307,5 +308,96 @@ describe('one app', () => {
 		})
 		renderAt('/w/w1/projects/p2')
 		expect(await screen.findByText(/no environment yet/i)).toBeInTheDocument()
+	})
+})
+
+describe('review fixes', () => {
+	const alert = (serviceId: string, severity = 'action') => ({
+		id: `a-${serviceId}`,
+		kind: 'stopped',
+		subjectKind: 'service',
+		subjectId: serviceId,
+		serviceId,
+		name: serviceId,
+		severity,
+		state: 'open',
+		openedAt: new Date().toISOString(),
+		resolvedAt: null,
+		snoozedUntil: null,
+		snoozedTillResolved: false,
+		title: 'Stopped',
+		what: '',
+		matters: '',
+		todo: '',
+		detail: '',
+		link: '',
+	})
+
+	it('an open alert on a part puts its app in Needs you, from real data', async () => {
+		api('owner', [booking, website], { [`GET ${W}/alerts?state=open`]: { body: { alerts: [alert('v1')] } } })
+		renderAt('/w/w1/projects')
+		await userEvent.click(await screen.findByRole('radio', { name: /Needs you 1/ }))
+		expect(screen.getByRole('link', { name: /^Booking/ })).toHaveTextContent('One part needs you')
+		expect(screen.queryByRole('link', { name: /^Company website/ })).not.toBeInTheDocument()
+	})
+
+	it("a part whose latest deploy failed is in trouble on the app's page and its map", async () => {
+		api('owner', [booking], {
+			[`GET ${W}/deployments?limit=50`]: {
+				body: {
+					deployments: [
+						{
+							id: 'd1',
+							serviceIds: ['v1'],
+							serviceNames: ['web'],
+							projectId: 'p1',
+							environmentId: 'e1',
+							status: 'failed',
+							createdAt: new Date().toISOString(),
+							commit: 'abc1234',
+							tag: '1',
+							trigger: 'git',
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w/w1/projects/p1')
+		expect(await screen.findByRole('heading', { level: 1, name: /One part needs you/ })).toBeInTheDocument()
+		const map = await screen.findByRole('group', { name: /parts and what reaches what/ })
+		expect(within(map).getByRole('button', { name: /^web, Failing/ })).toBeInTheDocument()
+	})
+
+	it("trouble in staging does not colour production's page", async () => {
+		api('owner', [booking], { [`GET ${W}/alerts?state=open`]: { body: { alerts: [alert('v3')] } } })
+		renderAt('/w/w1/projects/p1')
+		expect(await screen.findByRole('heading', { level: 1, name: /Running/ })).toBeInTheDocument()
+	})
+
+	it('the list shows production’s parts first, whatever the order of environments', async () => {
+		const devFirst: Project = {
+			...booking,
+			environments: [{ ...booking.environments[1], name: 'dev' }, booking.environments[0]],
+		}
+		api('owner', [devFirst])
+		renderAt('/w/w1/projects')
+		const line = await screen.findByRole('link', { name: /^Booking/ })
+		expect(within(line).getByText('web')).toBeInTheDocument()
+		expect(within(line).queryByText('api')).not.toBeInTheDocument()
+	})
+
+	it('a viewer’s part panel offers only the pages a viewer may open', async () => {
+		api('viewer', [booking])
+		renderAt('/w/w1/projects/p1')
+		const map = await screen.findByRole('group', { name: /parts and what reaches what/ })
+		await userEvent.click(within(map).getByRole('button', { name: /^web/ }))
+		const panel = screen.getByRole('region', { name: 'web' })
+		expect(within(panel).getByRole('link', { name: 'Open' })).toBeInTheDocument()
+		expect(within(panel).queryByRole('link', { name: 'Logs' })).not.toBeInTheDocument()
+		expect(within(panel).queryByRole('link', { name: 'Settings' })).not.toBeInTheDocument()
+	})
+
+	it('switching environment keeps the last map on screen while the next one loads', () => {
+		expect(appMapQuery('w1', 'p1', 'e2').placeholderData).toBeDefined()
 	})
 })

@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { ExternalLinkIcon, PlusIcon, ServerIcon } from 'lucide-react'
 import { useState } from 'react'
+import { alertsQuery } from '@/api/alerts'
 import { appMapQuery } from '@/api/app-map'
 import { projectsQuery, workspaceDeploymentsQuery } from '@/api/apps'
 import { buttonVariants } from '@/components/ui/button'
@@ -26,6 +27,7 @@ import { Problem } from '../problem'
 import { Section } from '../section'
 import { Seg } from '../seg'
 import { appState } from './AppsPage'
+import { partTrouble } from './trouble'
 
 const OUTLINE = cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'border-line-strong')
 const MB = 1024 ** 2
@@ -42,6 +44,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	const chosen = envs.find((e) => e.name === env)
 	const map = useQuery({ ...appMapQuery(w.id, id, chosen?.id), enabled: !!p })
 	const deps = useQuery(workspaceDeploymentsQuery(w.id, 'limit=50'))
+	const alerts = useQuery(alertsQuery(w.id))
 	const [selected, setSelected] = useState<string | null>(null)
 	const [adding, setAdding] = useState(false)
 	const [importing, setImporting] = useState(false)
@@ -62,13 +65,19 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 
 	const m = map.data
 	const shown = m?.environment ? envs.find((e) => e.id === m.environment?.id) : undefined
-	const parts = m?.parts ?? []
+	// Trouble comes from alerts and failed deploys: a part's own status only says new or running.
+	const trouble = partTrouble(alerts.data ?? [], deps.data ?? [])
+	const parts = (m?.parts ?? []).map((x) => {
+		const t = trouble.get(x.id)
+		return t ? { ...x, status: t.tone === 'err' ? 'failed' : 'warning' } : x
+	})
 	const main =
 		parts.find((x) => x.public && x.kind !== 'database') ?? parts.find((x) => x.kind !== 'database')
 	const address = parts.find((x) => x.public)?.domains[0]
 	const dev = atLeast(w.role, 'developer')
 	const owner = w.role === 'owner'
-	const st = appState(p)
+	// The header speaks of the environment shown, never of another one.
+	const st = appState(m?.parts ?? [], trouble)
 	const last = (deps.data ?? []).find((d) => d.projectId === p.id && (!shown || d.environmentId === shown.id))
 	const selPart = parts.find((x) => x.id === selected)
 	const set = parts.reduce((t, x) => t + (x.limitBytes || x.memBytes), 0)
@@ -192,8 +201,8 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 			)}
 
 			{m?.environment && (
-				<div className="mt-7 grid gap-10 lg:flex">
-					<div className="min-w-0 lg:flex-1">
+				<div className="mt-7 grid gap-10 xl:flex">
+					<div className="min-w-0 xl:flex-1">
 						<Section
 							title="Its parts"
 							count={parts.length}
@@ -220,13 +229,15 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 									onSelect={(x) => setSelected((s) => (s === x ? null : x))}
 								/>
 							)}
-							{selPart && <PartPanel ws={w.id} part={selPart} onClose={() => setSelected(null)} />}
+							{selPart && (
+								<PartPanel ws={w.id} part={selPart} onClose={() => setSelected(null)} developer={dev} />
+							)}
 						</Section>
 						<div className="mt-9">
 							<ProjectStandard ws={w.id} projectId={p.id} canTick={dev} />
 						</div>
 					</div>
-					<aside className="grid content-start gap-5 text-ui lg:w-65 lg:shrink-0">
+					<aside className="grid content-start gap-5 text-ui sm:grid-cols-3 xl:w-65 xl:shrink-0 xl:grid-cols-1">
 						<div>
 							<p className="text-note text-ink-3">Address</p>
 							{address ? (

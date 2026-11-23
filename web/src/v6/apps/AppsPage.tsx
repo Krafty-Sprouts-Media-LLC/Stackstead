@@ -6,6 +6,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { ChevronRightIcon, PlusIcon, SearchIcon } from 'lucide-react'
 import { useState } from 'react'
+import { alertsQuery } from '@/api/alerts'
 import { type Project, projectsQuery, workspaceDeploymentsQuery } from '@/api/apps'
 import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -14,6 +15,7 @@ import { AppTile } from '../app/app-header'
 import { Dot, type DotTone } from '../dot'
 import { Go } from '../link'
 import { Seg } from '../seg'
+import { mainEnv, partTrouble, type Trouble } from './trouble'
 
 const ago = (iso: string) => {
 	const s = (Date.now() - Date.parse(iso)) / 1000
@@ -33,14 +35,25 @@ export function statusTone(status: string): DotTone {
 	return 'warn'
 }
 
-/** An app's state in a word: the worst of its parts. */
-export function appState(p: Project): { tone: DotTone; word: string } {
-	const parts = p.environments.flatMap((e) => e.services)
+/** A part's tone: its trouble when it has any, else its status. */
+export function partTone(id: string, status: string, trouble: Map<string, Trouble>): DotTone {
+	return trouble.get(id)?.tone ?? statusTone(status)
+}
+
+/** An app's state in a word: the worst of its parts (id and status) in one environment. */
+export function appState(
+	parts: { id: string; status: string }[],
+	trouble: Map<string, Trouble>,
+): { tone: DotTone; word: string } {
 	if (parts.length === 0) return { tone: 'off', word: 'Nothing in it yet' }
-	const bad = parts.filter((s) => statusTone(s.status) === 'err').length
-	if (bad) return { tone: 'err', word: bad === 1 ? 'One part is failing' : `${bad} parts are failing` }
-	if (parts.some((s) => statusTone(s.status) === 'warn')) return { tone: 'warn', word: 'Needs a look' }
-	if (parts.some((s) => statusTone(s.status) === 'run')) return { tone: 'run', word: 'Deploying' }
+	const tone = (s: { id: string; status: string }) => partTone(s.id, s.status, trouble)
+	const bad = parts.filter((s) => tone(s) === 'err' || tone(s) === 'warn').length
+	if (bad)
+		return {
+			tone: parts.some((s) => tone(s) === 'err') ? 'err' : 'warn',
+			word: bad === 1 ? 'One part needs you' : `${bad} parts need you`,
+		}
+	if (parts.some((s) => tone(s) === 'run')) return { tone: 'run', word: 'Deploying' }
 	if (parts.every((s) => s.status === 'new')) return { tone: 'off', word: 'Not deployed yet' }
 	return { tone: 'ok', word: 'Running' }
 }
@@ -58,11 +71,14 @@ export function AppsPage() {
 	const w = useCurrentWorkspace()
 	const projects = useQuery(projectsQuery(w.id))
 	const deps = useQuery(workspaceDeploymentsQuery(w.id, 'limit=50'))
+	const alerts = useQuery(alertsQuery(w.id))
+	const trouble = partTrouble(alerts.data ?? [], deps.data ?? [])
+	const stateOf = (p: Project) => appState(mainEnv(p)?.services ?? [], trouble)
 	const [filter, setFilter] = useState<'all' | 'needs'>('all')
 	const [q, setQ] = useState('')
 	const list = projects.data ?? []
 	const parts = list.reduce((t, p) => t + p.environments.reduce((u, e) => u + e.services.length, 0), 0)
-	const needs = list.filter((p) => ['err', 'warn'].includes(appState(p).tone))
+	const needs = list.filter((p) => ['err', 'warn'].includes(stateOf(p).tone))
 	const query = q.trim().toLowerCase()
 	const shown = (filter === 'needs' ? needs : list).filter(
 		(p) =>
@@ -134,10 +150,10 @@ export function AppsPage() {
 			)}
 			<div className="mt-3.5 divide-y divide-line">
 				{shown.map((p) => {
-					const st = appState(p)
+					const st = stateOf(p)
 					const servers = [...new Set(p.environments.map((e) => e.serverName).filter(Boolean))]
 					const d = lastDeploy(p.id)
-					const svcs = p.environments[0]?.services ?? []
+					const svcs = mainEnv(p)?.services ?? []
 					return (
 						<Go
 							key={p.id}
@@ -166,7 +182,7 @@ export function AppsPage() {
 								<span className="mt-0.75 flex flex-wrap gap-x-3 gap-y-1 text-note text-ink-3">
 									{svcs.map((s) => (
 										<span key={s.id} className="inline-flex items-center gap-1.25">
-											<Dot tone={statusTone(s.status)} />
+											<Dot tone={partTone(s.id, s.status, trouble)} />
 											{s.name}
 										</span>
 									))}

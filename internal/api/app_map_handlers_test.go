@@ -18,6 +18,14 @@ func mapSetup(t *testing.T, e *env, c *http.Client, ws string) (base, project, e
 	return "/api/v1/workspaces/" + ws, project, envID, web
 }
 
+// mustExec runs a setup statement and fails the test when it does not apply.
+func mustExec(t *testing.T, e *env, sql string, args ...any) {
+	t.Helper()
+	if _, err := e.deps.Pool.Exec(context.Background(), sql, args...); err != nil {
+		t.Fatalf("setup %q: %v", sql, err)
+	}
+}
+
 func mapParts(t *testing.T, out map[string]any) map[string]map[string]any {
 	t.Helper()
 	ps, _ := out["parts"].([]any)
@@ -35,13 +43,15 @@ func TestAppMapParts(t *testing.T) {
 	base, project, envID, web := mapSetup(t, e, c, ws)
 	ctx := context.Background()
 	db := uuid.NewString()
-	_, _ = e.deps.Pool.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, status) values ($1, $2, $3, 'database', 'pg', 'postgres', 'running')`, db, ws, envID)
-	_, _ = e.deps.Pool.Exec(ctx, `insert into database_links (database_id, service_id) values ($1, $2)`, db, web)
-	_, _ = e.deps.Pool.Exec(ctx, `update services set settings = jsonb_set(settings, '{port}', '3000') where id = $1`, web)
-	_, _ = e.deps.Pool.Exec(ctx, `insert into domains (id, workspace_id, service_id, host) values ($1, $2, $3, 'shop.example.com')`, uuid.NewString(), ws, web)
+	mustExec(t, e, `insert into services (id, workspace_id, environment_id, kind, name, image, status) values ($1, $2, $3, 'database', 'pg', 'postgres', 'running')`, db, ws, envID)
+	mustExec(t, e, `insert into database_links (database_id, service_id) values ($1, $2)`, db, web)
+	mustExec(t, e, `update services set settings = jsonb_set(settings, '{port}', '3000') where id = $1`, web)
+	mustExec(t, e, `insert into domains (id, workspace_id, service_id, host) values ($1, $2, $3, 'shop.example.com')`, uuid.NewString(), ws, web)
 	var server string
-	_ = e.deps.Pool.QueryRow(ctx, `select server_id::text from environments where id = $1`, envID).Scan(&server)
-	_, _ = e.deps.Pool.Exec(ctx, `insert into container_samples (service_id, server_id, at, cpu_pct, mem_bytes, mem_limit_bytes) values ($1, $2, $3, 7, 300, 512)`, web, server, time.Now())
+	if err := e.deps.Pool.QueryRow(ctx, `select server_id::text from environments where id = $1`, envID).Scan(&server); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, e, `insert into container_samples (service_id, server_id, at, cpu_pct, mem_bytes, mem_limit_bytes) values ($1, $2, $3, 7, 300, 512)`, web, server, time.Now())
 	code, out := e.do(c, "GET", base+"/projects/"+project+"/map", nil)
 	if code != 200 {
 		t.Fatalf("map = %d %v", code, out)
@@ -75,8 +85,10 @@ func TestAppMapDefaultEnvironment(t *testing.T) {
 	base, project, envID, _ := mapSetup(t, e, c, ws)
 	ctx := context.Background()
 	var server string
-	_ = e.deps.Pool.QueryRow(ctx, `select server_id::text from environments where id = $1`, envID).Scan(&server)
-	_, _ = e.deps.Pool.Exec(ctx, `insert into environments (id, workspace_id, project_id, name, server_id, created_at) values ($1, $2, $3, 'staging', $4, now() - interval '1 day')`, uuid.NewString(), ws, project, server)
+	if err := e.deps.Pool.QueryRow(ctx, `select server_id::text from environments where id = $1`, envID).Scan(&server); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, e, `insert into environments (id, workspace_id, project_id, name, server_id, created_at) values ($1, $2, $3, 'staging', $4, now() - interval '1 day')`, uuid.NewString(), ws, project, server)
 	_, out := e.do(c, "GET", base+"/projects/"+project+"/map", nil)
 	if env, _ := out["environment"].(map[string]any); env["name"] != "production" {
 		t.Fatalf("environment = %v, want production", out["environment"])
@@ -115,14 +127,44 @@ func TestAppMapLinkAcrossEnvironments(t *testing.T) {
 	base, project, envID, web := mapSetup(t, e, c, ws)
 	ctx := context.Background()
 	var server string
-	_ = e.deps.Pool.QueryRow(ctx, `select server_id::text from environments where id = $1`, envID).Scan(&server)
+	if err := e.deps.Pool.QueryRow(ctx, `select server_id::text from environments where id = $1`, envID).Scan(&server); err != nil {
+		t.Fatal(err)
+	}
 	staging := uuid.NewString()
-	_, _ = e.deps.Pool.Exec(ctx, `insert into environments (id, workspace_id, project_id, name, server_id) values ($1, $2, $3, 'staging', $4)`, staging, ws, project, server)
+	mustExec(t, e, `insert into environments (id, workspace_id, project_id, name, server_id) values ($1, $2, $3, 'staging', $4)`, staging, ws, project, server)
 	db := uuid.NewString()
-	_, _ = e.deps.Pool.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image) values ($1, $2, $3, 'database', 'pg', 'postgres')`, db, ws, staging)
-	_, _ = e.deps.Pool.Exec(ctx, `insert into database_links (database_id, service_id) values ($1, $2)`, db, web)
+	mustExec(t, e, `insert into services (id, workspace_id, environment_id, kind, name, image) values ($1, $2, $3, 'database', 'pg', 'postgres')`, db, ws, staging)
+	mustExec(t, e, `insert into database_links (database_id, service_id) values ($1, $2)`, db, web)
 	_, out := e.do(c, "GET", base+"/projects/"+project+"/map", nil)
 	if r, _ := mapParts(t, out)["web"]["reaches"].([]any); len(r) != 0 {
 		t.Fatalf("a link into another environment is drawn: %v", r)
+	}
+}
+
+func TestAppMapEnvironmentOfAnotherProject(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	base, project, _, _ := mapSetup(t, e, c, ws)
+	_, other := e.do(c, "POST", base+"/projects", map[string]any{"name": "Other"})
+	var server string
+	if err := e.deps.Pool.QueryRow(context.Background(), `select id::text from servers where workspace_id = $1`, ws).Scan(&server); err != nil {
+		t.Fatal(err)
+	}
+	_, env := e.do(c, "POST", base+"/projects/"+other["id"].(string)+"/environments", map[string]any{"name": "production", "serverId": server})
+	if code, out := e.do(c, "GET", base+"/projects/"+project+"/map?env="+env["id"].(string), nil); code != 404 {
+		t.Fatalf("another project's environment = %d %v, want 404", code, out)
+	}
+}
+
+func TestAppMapAnotherWorkspace(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	_, project, _, _ := mapSetup(t, e, c, ws)
+	_, inv := e.do(c, "POST", "/api/v1/admin/workspaces", map[string]any{"name": "Okafor Bakeries", "ownerEmail": "chidi@okafor.example"})
+	other := e.client()
+	_, acc := e.do(other, "POST", "/api/v1/invites/accept", map[string]any{"token": inviteToken(inv), "password": "chidi long password"})
+	otherWS := acc["workspace"].(map[string]any)["id"].(string)
+	if code, out := e.do(other, "GET", "/api/v1/workspaces/"+otherWS+"/projects/"+project+"/map", nil); code != 404 {
+		t.Fatalf("another workspace's app = %d %v, want 404", code, out)
 	}
 }

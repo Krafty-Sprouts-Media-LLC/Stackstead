@@ -61,7 +61,10 @@ export function AppTabs({
 		['Settings', `${project}/settings`, dev],
 	]
 	return (
-		<nav aria-label="App sections" className="mt-5 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line">
+		<nav
+			aria-label="App sections"
+			className="mt-5 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line"
+		>
 			{tabs
 				.filter(([, href, may]) => href && may)
 				.map(([name, href]) => (

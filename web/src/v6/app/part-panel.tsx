@@ -15,22 +15,34 @@ import { partState, partUse } from './parts-map'
 const LINK = cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'text-ink-2')
 
 /** The open part. */
-export function PartPanel({ ws, part, onClose }: { ws: string; part: MapPart; onClose: () => void }) {
+export function PartPanel({
+	ws,
+	part,
+	onClose,
+	developer = true,
+}: {
+	ws: string
+	part: MapPart
+	onClose: () => void
+	/** Logs and settings need a developer; viewers get the pages they may open. */
+	developer?: boolean
+}) {
 	const st = partState(part)
 	const base = part.kind === 'database' ? `/w/${ws}/databases/${part.id}` : `/w/${ws}/services/${part.id}`
-	const links: [string, string][] =
+	const all: [string, string, boolean][] =
 		part.kind === 'database'
 			? [
-					['Open', base],
-					['Backups', `${base}/backups`],
-					['Settings', `${base}/settings`],
+					['Open', base, true],
+					['Backups', `${base}/backups`, true],
+					['Settings', `${base}/settings`, developer],
 				]
 			: [
-					['Open', base],
-					['Logs', `${base}/logs`],
-					['Metrics', `${base}/metrics`],
-					['Settings', `${base}/source`],
+					['Open', base, true],
+					['Logs', `${base}/logs`, developer],
+					['Metrics', `${base}/metrics`, true],
+					['Settings', `${base}/source`, developer],
 				]
+	const links = all.filter((l) => l[2])
 	const address = part.port ? `${part.name}:${part.port}` : ''
 	const memPct = part.limitBytes ? (part.memBytes / part.limitBytes) * 100 : null
 	return (

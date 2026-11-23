@@ -273,3 +273,13 @@ describe('the browser walk', () => {
 		expect(within(nav).getByRole('link', { name: /^Home/ })).not.toHaveAttribute('aria-current')
 	})
 })
+
+describe('an app in the sidebar', () => {
+	it('offers no Services section: the parts are on the app page itself', async () => {
+		api('owner')
+		renderAt('/w/w1/projects/p1/backups')
+		const nav = await screen.findByRole('navigation', { name: 'Customer Portal' })
+		expect(within(nav).queryByRole('link', { name: 'Services' })).not.toBeInTheDocument()
+		expect(within(nav).getByRole('link', { name: 'Backups' })).toBeInTheDocument()
+	})
+})
