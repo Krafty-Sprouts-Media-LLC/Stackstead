@@ -4,7 +4,7 @@
 // this page opens it (lib/keywrap). The key is held in the dialog's state alone
 // and dropped when it closes.
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { backupsPath, keyQuery, post } from '@/api/backups'
 import { FormError } from '@/auth/layout'
 import { Button } from '@/components/ui/button'
@@ -26,32 +26,43 @@ const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '
 function KitDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
 	const w = useCurrentWorkspace()
 	const [state, setState] = useState<{ key?: string; kit?: string; error?: string; busy?: boolean }>({})
-	const [started, setStarted] = useState(false)
+	// Each opening is one attempt. An answer that arrives after its dialog
+	// closed (or after a newer opening) is dropped, so the key never lands in
+	// state once the dialog is shut.
+	const attempt = useRef(0)
 	const close = (o: boolean) => {
 		if (!o) {
+			attempt.current++
 			setState({})
-			setStarted(false)
 		}
 		onOpenChange(o)
 	}
-	if (open && !started) {
-		setStarted(true)
+	useEffect(() => {
+		if (!open) return
+		const mine = ++attempt.current
+		const live = () => attempt.current === mine
 		setState({ busy: true })
 		;(async () => {
 			try {
 				const pair = await newPair()
 				let s = ''
 				for (const x of pair.publicRaw) s += String.fromCharCode(x)
+				if (!live()) return
 				const out = await post<{ wrapped: string; kit: string }>(`${backupsPath(w.id)}/key/show`, {
 					publicKey: btoa(s),
 				})
+				if (!live()) return
 				const key = hex(await unwrap(pair.privateKey, pair.publicRaw, fromB64(out.wrapped)))
-				setState({ key, kit: out.kit.replaceAll('<YOUR KEY>', key) })
+				if (live()) setState({ key, kit: out.kit.replaceAll('<YOUR KEY>', key) })
 			} catch (e) {
-				setState({ error: e instanceof Error ? e.message : 'The key could not be shown.' })
+				if (live()) setState({ error: e instanceof Error ? e.message : 'The key could not be shown.' })
 			}
 		})()
-	}
+		return () => {
+			attempt.current++
+			setState({})
+		}
+	}, [open, w.id])
 	const download = () => {
 		if (!state.kit) return
 		const a = document.createElement('a')

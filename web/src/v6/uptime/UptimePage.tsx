@@ -20,18 +20,24 @@ export const STATE: Record<CheckState, { tone: DotTone; label: string; text: str
 }
 
 /**
- * The last 90 days, oldest first, one bar a day; a day not checked is grey.
+ * The last 90 days up to today, oldest first, one bar a day; a day not checked is grey.
  * One image for screen readers; each bar names its own day on hover.
  */
 export function Bars({ days }: { days: UptimeDay[] }) {
 	const byDay = new Map(days.map((d) => [d.day, d]))
 	const today = new Date()
 	const cells = Array.from({ length: 90 }, (_, i) => {
-		const d = new Date(today.getTime() - (90 - i) * 86_400_000).toISOString().slice(0, 10)
+		const d = new Date(today.getTime() - (89 - i) * 86_400_000).toISOString().slice(0, 10)
 		return byDay.get(d) ?? { day: d, upShare: null, slowestMs: null }
 	})
 	return (
-		<div role="img" aria-label={`90 days, ${upShare(days)} up`} className="flex h-5.5 items-stretch gap-px">
+		<div
+			role="img"
+			aria-label={
+				days.some((d) => d.upShare != null) ? `90 days, ${upShare(days)} up` : '90 days, not checked yet'
+			}
+			className="flex h-5.5 items-stretch gap-px"
+		>
 			{cells.map((c) => {
 				const pct = c.upShare == null ? null : Math.round(c.upShare * 1000) / 10
 				const tone = pct == null ? 'bg-fill-2' : pct >= 99.9 ? 'bg-ok' : pct >= 99 ? 'bg-warn' : 'bg-err'
@@ -126,7 +132,8 @@ export function UptimePage() {
 											{c.serviceName}
 										</span>
 									</span>
-									<span className="w-full min-w-0 md:w-auto md:flex-1">
+									{/* Above the row's click layer, so each bar keeps its own day on hover. */}
+									<span className="relative z-10 w-full min-w-0 md:w-auto md:flex-1">
 										<Bars days={c.days} />
 									</span>
 									<span className="w-16 text-right text-ui tabular-nums">

@@ -82,7 +82,10 @@ export function Coverage() {
 					{
 						label: 'Fully covered',
 						value: `${covered} / ${services.length}`,
-						note: services.length - covered ? `${services.length - covered} not in every storage` : undefined,
+						note:
+							services.length - covered ? (
+								<StateWord tone="warn">{`${services.length - covered} not in every storage`}</StateWord>
+							) : undefined,
 					},
 					{ label: 'Last good backup', value: lastOk ? ago(lastOk) : 'none yet' },
 					{
@@ -95,7 +98,7 @@ export function Coverage() {
 								{
 									label: 'Stackstead itself',
 									value: platform.lastOk ? ago(platform.lastOk) : 'none yet',
-									note: STATE_LABEL[platform.state],
+									note: <StateWord tone={STATE_DOT[platform.state]}>{STATE_LABEL[platform.state]}</StateWord>,
 									hint: "The control server's own database, backed up like a service.",
 								},
 							]
