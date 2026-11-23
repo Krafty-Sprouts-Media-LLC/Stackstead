@@ -16,7 +16,7 @@ export function StepIcon({ state, className }: { state: Row['state']; className?
 					<circle cx="8" cy="8" r="7" fill="currentColor" />
 					<path
 						d="M4.8 8.2l2.1 2.1 4.3-4.6"
-						stroke="#fff"
+						stroke="var(--brand-ink)"
 						strokeWidth="1.8"
 						fill="none"
 						strokeLinecap="round"
@@ -27,7 +27,7 @@ export function StepIcon({ state, className }: { state: Row['state']; className?
 			return (
 				<svg viewBox="0 0 16 16" className={cn(cls, 'text-rose-500')} aria-hidden="true">
 					<circle cx="8" cy="8" r="7" fill="currentColor" />
-					<path d="M5.5 5.5l5 5m0-5l-5 5" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" />
+					<path d="M5.5 5.5l5 5m0-5l-5 5" stroke="var(--brand-ink)" strokeWidth="1.8" strokeLinecap="round" />
 				</svg>
 			)
 		case 'running':
@@ -59,7 +59,13 @@ export function StepIcon({ state, className }: { state: Row['state']; className?
 			return (
 				<svg viewBox="0 0 16 16" className={cn(cls, 'text-amber-400')} aria-hidden="true">
 					<circle cx="8" cy="8" r="7" fill="currentColor" />
-					<path d="M8 4.5V8l2.3 1.6" stroke="#fff" strokeWidth="1.6" fill="none" strokeLinecap="round" />
+					<path
+						d="M8 4.5V8l2.3 1.6"
+						stroke="var(--brand-ink)"
+						strokeWidth="1.6"
+						fill="none"
+						strokeLinecap="round"
+					/>
 				</svg>
 			)
 		default:

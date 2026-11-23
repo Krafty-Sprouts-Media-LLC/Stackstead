@@ -1,0 +1,49 @@
+// The parity map: every route of the dashboard, and whether its screen is v6
+// yet. The drift test (src/test/drift.test.ts) fails when a route is missing
+// here, when an entry names a route that no longer exists, or when a v6
+// screen's files use anything but v6's tokens and pieces.
+// A screen turns 'v6' in the same change that deletes its old version.
+// Design: docs/superpowers/specs/2026-11-23-dashboard-v6-design.md, section 8.
+
+/** One screen: its route as the router writes it, its name on screen, its state, the files that draw it. */
+export type Screen = { path: string; name: string; state: 'old' | 'v6'; files: string[] }
+
+const old = (path: string, name: string): Screen => ({ path, name, state: 'old', files: [] })
+
+export const PARITY: Screen[] = [
+	old('/', 'Sign-in landing'),
+	old('/setup', 'Setup'),
+	old('/signin', 'Sign in'),
+	old('/signin/code', 'Two-step code'),
+	old('/invite/$token', 'Invitation'),
+	old('/reset/$token', 'Password reset'),
+	old('/github', 'GitHub connected'),
+	old('/w/$ws', 'Home'),
+	old('/w/$ws/new/app', 'Add an app'),
+	old('/w/$ws/projects', 'Apps'),
+	old('/w/$ws/projects/$id', 'One app'),
+	old('/w/$ws/projects/$id/$section', "An app's section"),
+	old('/w/$ws/services/$id', 'A part'),
+	old('/w/$ws/services/$id/$section', "A part's section"),
+	old('/w/$ws/databases', 'Databases'),
+	old('/w/$ws/databases/$id', 'A database part'),
+	old('/w/$ws/databases/$id/$section', "A database part's section"),
+	old('/w/$ws/deployments', 'Deployments'),
+	old('/w/$ws/deployments/$id', 'One deployment'),
+	old('/w/$ws/servers', 'Servers'),
+	old('/w/$ws/servers/$id', 'One server'),
+	old('/w/$ws/servers/$id/$section', "A server's section"),
+	old('/w/$ws/activity', 'Activity'),
+	old('/w/$ws/settings', 'Settings'),
+	old('/w/$ws/settings/$section', 'A settings section'),
+	old('/w/$ws/backups', 'Backups'),
+	old('/w/$ws/backups/$section', 'A backups section'),
+	old('/w/$ws/backups/restores/$id', 'One restore'),
+	old('/w/$ws/alerts', 'Alerts'),
+	old('/w/$ws/alerts/history', 'Alerts history'),
+	old('/w/$ws/uptime', 'Uptime'),
+	old('/w/$ws/uptime/$id', 'One uptime check'),
+	old('/w/$ws/uptime/checkins', 'Check-ins'),
+	old('/w/$ws/imports', 'Moving in from Dokploy'),
+	old('/w/$ws/imports/$id', 'One move'),
+]
