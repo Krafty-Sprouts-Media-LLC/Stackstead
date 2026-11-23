@@ -10,7 +10,6 @@ import { type ChangeEvent, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
-import { Hint, SimpleTable, Status, Tag, type Tone } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -25,6 +24,9 @@ import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 import { Choices } from '@/v6/databases/NewDatabaseDialog'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
+import { ToneWord } from '../part/tone'
+import { Table } from '../table'
+import { Tag } from '../tag'
 
 /** A report line's level (internal/compose: Info, Warn, Unsupported). */
 type Level = 'info' | 'warn' | 'unsupported'
@@ -50,7 +52,7 @@ type Imported = { created: string[] | null }
 /** POST .../compose/reimport. */
 type Reimported = { added: number; changed: number; notes: string[] | null }
 
-const LEVELS: [Level, Tone, string][] = [
+const LEVELS: [Level, string, string][] = [
 	['unsupported', 'err', 'Not supported'],
 	['warn', 'warn', 'Warning'],
 	['info', 'idle', 'Info'],
@@ -178,13 +180,13 @@ export function ComposeImportDialog({
 				</DialogHeader>
 
 				{step === 'file' && (
-					<div className="grid gap-4 text-[13px]">
+					<div className="grid gap-4 text-ui">
 						<div className="grid gap-1.5">
 							<div className="flex flex-wrap items-center justify-between gap-2">
 								<label htmlFor="compose-text" className="font-medium">
 									Compose file
 								</label>
-								<label className="inline-flex cursor-pointer items-center gap-1.5 text-[12px] font-medium underline underline-offset-2">
+								<label className="inline-flex cursor-pointer items-center gap-1.5 text-note font-medium underline underline-offset-2">
 									<UploadIcon className="size-3.5" />
 									Upload a file
 									<input
@@ -201,14 +203,14 @@ export function ComposeImportDialog({
 								value={text}
 								onChange={(e) => setText(e.target.value)}
 								placeholder={'services:\n  web:\n    image: ghcr.io/your-org/web:1.0'}
-								className="min-h-56 font-mono text-[12px]"
+								className="min-h-56 font-mono text-note"
 								spellCheck={false}
 							/>
 						</div>
 						<div className="grid gap-1.5">
 							<span className="font-medium">Files it mounts</span>
 							{extras.length === 0 ? (
-								<p className="text-muted-foreground">No files added.</p>
+								<p className="text-ink-3">No files added.</p>
 							) : (
 								<ul className="grid gap-1.5">
 									{extras.map((x) => (
@@ -221,11 +223,9 @@ export function ComposeImportDialog({
 													)
 												}
 												aria-label="File name, as the Compose file names it"
-												className="h-8 max-w-72 font-mono text-[12px]"
+												className="h-8 max-w-72 font-mono text-note"
 											/>
-											<span className="text-[12px] text-muted-foreground">
-												{Math.ceil(x.content.length / 1024)} KB
-											</span>
+											<span className="text-note text-ink-3">{Math.ceil(x.content.length / 1024)} KB</span>
 											<Button
 												size="icon-sm"
 												variant="ghost"
@@ -250,22 +250,21 @@ export function ComposeImportDialog({
 								/>
 							</label>
 							<FormError>{fileError}</FormError>
-							<Hint>
+							<p className="text-note text-ink-3">
 								Small text files only (up to 256 KB each), such as nginx.conf, named as the Compose file names
 								them (for example config/nginx.conf). Stackstead never reads files from the control server.
-							</Hint>
+							</p>
 						</div>
 						<FormError>{plan.error?.message}</FormError>
 					</div>
 				)}
 
 				{step === 'plan' && p && (
-					<div className="grid max-h-[60vh] gap-4 overflow-y-auto text-[13px]">
+					<div className="grid max-h-150 gap-4 overflow-y-auto text-ui">
 						<div>
 							<p className="mb-2 font-medium">{again ? 'Services in the file' : 'Services it will make'}</p>
 							<div className="overflow-x-auto rounded-md border">
-								<SimpleTable
-									dense
+								<Table
 									rows={p.services ?? []}
 									rowKey={(s) => s.name}
 									empty="The file has no services that can be made."
@@ -273,13 +272,13 @@ export function ComposeImportDialog({
 										{
 											id: 'name',
 											h: 'Service',
-											cell: (s) => <span className="font-mono text-[12px]">{s.name}</span>,
+											cell: (s) => <span className="font-mono text-note">{s.name}</span>,
 										},
 										{
 											id: 'image',
 											h: 'Image',
 											cell: (s) => (
-												<span className="font-mono text-[12px] break-all">
+												<span className="font-mono text-note break-all">
 													{s.image}:{s.tag}
 												</span>
 											),
@@ -292,13 +291,13 @@ export function ComposeImportDialog({
 													<span className="flex flex-wrap gap-1">
 														{s.variables.map((v) => (
 															<span key={v.name} className="inline-flex items-center gap-1">
-																<span className="font-mono text-[12px]">{v.name}</span>
+																<span className="font-mono text-note">{v.name}</span>
 																{v.secret && <Tag>Secret</Tag>}
 															</span>
 														))}
 													</span>
 												) : (
-													<span className="text-muted-foreground">None</span>
+													<span className="text-ink-3">None</span>
 												),
 										},
 										{
@@ -312,7 +311,7 @@ export function ComposeImportDialog({
 													return (
 														<span>
 															An app
-															<span className="block text-[12px] text-muted-foreground">
+															<span className="block text-note text-ink-3">
 																An owner or admin can make it a managed {what}.
 															</span>
 														</span>
@@ -334,16 +333,16 @@ export function ComposeImportDialog({
 								/>
 							</div>
 							{dbNames.size > 0 && admin && !again && (
-								<Hint className="mt-1.5">
+								<p className="mt-1.5 text-note text-ink-3">
 									A managed database starts new and empty, with its own password; apps that depend on it get
 									its address. Copy your data in after the import.
-								</Hint>
+								</p>
 							)}
 						</div>
 						<div className="grid gap-3">
 							<p className="font-medium">Report</p>
 							{(p.report ?? []).length === 0 && (
-								<p className="text-muted-foreground">Everything in the file maps to Stackstead as it is.</p>
+								<p className="text-ink-3">Everything in the file maps to Stackstead as it is.</p>
 							)}
 							{LEVELS.map(([level, tone, label]) => {
 								const lines = (p.report ?? []).filter((l) => l.level === level)
@@ -351,9 +350,9 @@ export function ComposeImportDialog({
 								return (
 									<fieldset key={level} aria-label={label} className="grid gap-1">
 										<legend className="mb-1">
-											<Status tone={tone}>
+											<ToneWord tone={tone}>
 												{label} ({lines.length})
-											</Status>
+											</ToneWord>
 										</legend>
 										<ul className="grid gap-1 pl-4">
 											{lines.map((l, i) => (
@@ -366,19 +365,19 @@ export function ComposeImportDialog({
 									</fieldset>
 								)
 							})}
-							<Hint>
+							<p className="text-note text-ink-3">
 								Values never appear in this report. Secrets in the file are stored encrypted and shown only as
 								set.
-							</Hint>
+							</p>
 						</div>
 						<FormError>{run.error?.message}</FormError>
 					</div>
 				)}
 
 				{step === 'done' && result && (
-					<div className="grid gap-2 text-[13px]">
+					<div className="grid gap-2 text-ui">
 						<p>
-							<Status tone="ok">Imported</Status> <span>{result.line}</span>
+							<ToneWord tone="ok">Imported</ToneWord> <span>{result.line}</span>
 						</p>
 						{result.notes.length > 0 && (
 							<ul className="grid gap-1 pl-4">
@@ -389,7 +388,7 @@ export function ComposeImportDialog({
 								))}
 							</ul>
 						)}
-						<p className="text-muted-foreground">
+						<p className="text-ink-3">
 							Review the staged changes from the bar on the environment page, then deploy. Fix the warnings
 							first if they matter for you.
 						</p>

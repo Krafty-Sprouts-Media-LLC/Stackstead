@@ -1,9 +1,8 @@
-// One project, in three sections (redesign/v3/project.html,
-// project-variables.html, project-settings.html): its services, its shared
-// variables, and its settings (environments, each environment's branch,
-// renaming and deleting). The environment shown is kept in the address as
-// ?env=<name>. Owners and admins add environments and rename the project;
-// only owners delete it (project.delete needs the owner role).
+// An app's own sections, v6: Variables (shared by its parts), Backups and
+// Settings (environments, each environment's branch, renaming and deleting),
+// under the same header and tabs as its Overview. The environment shown is
+// kept in the address as ?env=<name>. Owners and admins add environments and
+// rename the app; only owners delete it (project.delete needs the owner role).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { PlusIcon } from 'lucide-react'
@@ -13,7 +12,6 @@ import { type Environment, type Project, projectsQuery } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Confirm, Pick } from '@/components/confirm'
-import { A, EmptyState, Hint, PageHeader, PageTitle, Panel } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -27,24 +25,25 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
-import { Icon } from '@/lib/icons'
-import { cn } from '@/lib/utils'
+import { type CopyResult, count, servicesSentence, servicesTone } from '@/routes/projects/queries'
+import { serversQuery } from '@/routes/servers/queries'
 import { ProjectBackups } from '@/v6/backups/ProjectBackups'
 import { StagedBar } from '@/v6/part/StagedBar'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
-import { serversQuery } from '../servers/queries'
+import { AppHeader, AppTabs } from '../app/app-header'
+import { Empty } from '../empty'
+import { A, Go } from '../link'
+import { ToneWord } from '../part/tone'
+import { Section } from '../section'
+import { Seg } from '../seg'
 import { EnvironmentBranch } from './EnvironmentBranch'
 import { defaultServer, serverOptions } from './NewProjectDialog'
-import { type CopyResult, count, servicesSentence, servicesTone } from './queries'
 import { SharedVariables } from './SharedVariables'
 
-const envIcon = (e: string) =>
-	e.startsWith('pr-') ? 'ph-git-pull-request' : e === 'production' ? 'ph-broadcast' : 'ph-flask'
-
-/** A section of a project. */
+/** A section of an app. */
 export type ProjectSection = 'services' | 'variables' | 'settings' | 'backups'
 
-/** One project; env is the environment name from the address. */
+/** One app at one of its sections; env is the environment name from the address. */
 export function ProjectPage({
 	id,
 	env,
@@ -56,41 +55,32 @@ export function ProjectPage({
 }) {
 	const w = useCurrentWorkspace()
 	const projects = useQuery(projectsQuery(w.id))
-	const crumb = (
-		<A to="/w/$ws/projects" params={{ ws: w.id }}>
-			Projects
-		</A>
-	)
 
 	if (projects.isPending)
 		return (
-			<div role="status" aria-label="Loading project" className="space-y-3">
-				<Skeleton className="h-8 w-60" />
-				<Skeleton className="h-40 w-full" />
+			<div className="mx-auto max-w-270 py-3">
+				<p role="status" className="text-ink-2">
+					Looking at this app…
+				</p>
 			</div>
 		)
 	if (projects.isError)
 		return (
-			<>
-				<PageHeader title="Project" crumb={crumb} />
-				<Panel>
-					<div className="space-y-3">
-						<FormError>{projects.error.message}</FormError>
-						<Button size="sm" variant="outline" onClick={() => projects.refetch()}>
-							Try again
-						</Button>
-					</div>
-				</Panel>
-			</>
+			<div className="mx-auto grid max-w-270 justify-items-start gap-3 py-3">
+				<h1 className="text-title font-semibold tracking-tight">App</h1>
+				<FormError>{projects.error.message}</FormError>
+				<Button size="sm" variant="outline" onClick={() => projects.refetch()}>
+					Try again
+				</Button>
+			</div>
 		)
 	const p = projects.data.find((x) => x.id === id)
 	if (!p)
 		return (
-			<>
-				<PageHeader title="Project not found" crumb={crumb} />
-				<Panel>
-					<EmptyState
-						icon="ph-folder-dashed"
+			<div className="mx-auto max-w-270 py-3">
+				<h1 className="text-title font-semibold tracking-tight">App not found</h1>
+				<div className="mt-7">
+					<Empty
 						title="Project not found"
 						text="It may have been deleted, belong to another workspace, or not be one you have access to."
 						action={
@@ -103,13 +93,21 @@ export function ProjectPage({
 							</Button>
 						}
 					/>
-				</Panel>
-			</>
+				</div>
+			</div>
 		)
-	return <ProjectView p={p} env={env} section={section} />
+	return <AppSectionView p={p} env={env} section={section === 'services' ? 'settings' : section} />
 }
 
-function ProjectView({ p, env, section }: { p: Project; env?: string; section: ProjectSection }) {
+function AppSectionView({
+	p,
+	env,
+	section,
+}: {
+	p: Project
+	env?: string
+	section: 'variables' | 'settings' | 'backups'
+}) {
 	const w = useCurrentWorkspace()
 	const qc = useQueryClient()
 	const navigate = useNavigate()
@@ -121,83 +119,70 @@ function ProjectView({ p, env, section }: { p: Project; env?: string; section: P
 	const [deleting, setDeleting] = useState(false)
 
 	const [tone, word] = current ? servicesTone(current.services) : (['idle', 'Empty'] as const)
-	const envLink = (e: Environment) => (
-		<Link
-			key={e.id}
-			to={section === 'services' ? '/w/$ws/projects/$id' : '/w/$ws/projects/$id/$section'}
-			params={{ ws: w.id, id: p.id, section }}
-			search={{ env: e.name }}
-			aria-current={e.id === current?.id ? 'page' : undefined}
-			className={cn(
-				'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[13px] font-medium',
-				e.id === current?.id
-					? 'bg-foreground text-background'
-					: 'text-muted-foreground hover:bg-muted hover:text-foreground',
-			)}
-		>
-			<Icon name={envIcon(e.name)} className="size-3.5" />
-			{e.name}
-		</Link>
-	)
+	const main = current?.services.find((x) => x.kind !== 'database')
+	const base = `/w/${w.id}/projects/${p.id}/${section}`
 
 	return (
-		<>
-			<PageTitle
-				kind="folders"
-				title={p.name}
-				state={current ? { tone, label: word } : { tone: 'idle', label: 'Empty' }}
-				sentence={current ? servicesSentence(current) : `${p.name} has no environments yet.`}
+		<div className="mx-auto max-w-270 py-3">
+			<AppHeader
+				name={p.name}
+				state={<ToneWord tone={tone}>{word}</ToneWord>}
+				meta={
+					<>
+						<span>{current ? servicesSentence(current) : `${p.name} has no environments yet.`}</span>
+						{current?.serverName && (
+							<Go href={`/w/${w.id}/servers/${current.serverId}`} className="hover:text-ink">
+								On {current.serverName}
+							</Go>
+						)}
+					</>
+				}
 				actions={
-					(p.environments.length > 0 || isAdmin) && (
-						<nav className="flex flex-wrap gap-1 rounded-lg border p-1" aria-label="Environments">
-							{p.environments.map(envLink)}
-							{isAdmin && (
-								<Button
-									variant="ghost"
-									size="icon-sm"
-									aria-label="Add environment"
-									onClick={() => setAddingEnv(true)}
-								>
-									<PlusIcon />
-								</Button>
-							)}
-						</nav>
+					isAdmin && (
+						<Button size="sm" variant="outline" onClick={() => setAddingEnv(true)}>
+							<PlusIcon data-icon="inline-start" />
+							Add environment
+						</Button>
 					)
 				}
 			/>
+			<AppTabs ws={w.id} app={p.id} main={main?.id} current={section} memberRole={w.role} />
 
-			{section === 'backups' && <ProjectBackups projectId={p.id} />}
-			{section === 'settings' && (
-				<div className="grid gap-5">
-					<Panel
-						id="environments"
-						title="Environments"
-						note="Each is one copy of the project on one server"
-						actions={
-							isAdmin && (
-								<Button size="sm" variant="outline" onClick={() => setAddingEnv(true)}>
-									<PlusIcon data-icon="inline-start" />
-									Add environment
-								</Button>
-							)
-						}
-						pad={false}
-					>
-						<section aria-label="Environments">
+			{p.environments.length > 1 && current && (
+				<div className="mt-4">
+					<Seg
+						label="Environments"
+						small
+						value={current.name}
+						options={p.environments.map((e) => [e.name, e.name] as [string, string])}
+						onChange={(name) => navigate({ href: `${base}?env=${encodeURIComponent(name)}` })}
+					/>
+				</div>
+			)}
+
+			<div className="mt-7">
+				{section === 'backups' && <ProjectBackups projectId={p.id} />}
+				{section === 'settings' && (
+					<div className="grid grid-cols-1 gap-10">
+						<Section
+							id="environments"
+							title="Environments"
+							count={p.environments.length}
+							hint="Each is one copy of the app on one server."
+						>
 							{p.environments.length === 0 ? (
-								<p className="px-5 py-4 text-ink-2">No environments yet.</p>
+								<p className="text-ink-2">No environments yet.</p>
 							) : (
-								<ul className="divide-y">
+								<ul className="divide-y divide-line">
 									{p.environments.map((e) => (
-										<li key={e.id} className="flex items-center gap-3 px-5 py-3">
-											<Icon name={envIcon(e.name)} className="size-4 text-ink-3" />
+										<li key={e.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3">
 											<b className="font-medium">{e.name}</b>
 											<span className="text-ink-3">{count(e.services.length, 'service')}</span>
-											<span className="ml-auto text-[13px] text-ink-2">
+											<span className="ml-auto text-ui text-ink-2">
 												{e.serverName ? (
-													<A to="/w/$ws/servers/$id" params={{ ws: w.id, id: e.serverId }}>
+													<Go href={`/w/${w.id}/servers/${e.serverId}`} className="hover:underline">
 														{e.serverName}
-													</A>
+													</Go>
 												) : (
 													'a server that was removed'
 												)}
@@ -206,36 +191,35 @@ function ProjectView({ p, env, section }: { p: Project; env?: string; section: P
 									))}
 								</ul>
 							)}
-						</section>
-					</Panel>
-					{current && <EnvironmentBranch ws={w.id} env={current} admin={isAdmin} />}
-					{isAdmin && (
-						<Panel title="This project">
-							<div className="flex flex-wrap items-center gap-3">
-								<p className="flex-1 text-ink-2">
-									Renaming changes nothing that runs. Deleting needs the project to be empty, and only an
-									owner may.
-								</p>
-								<Button variant="outline" size="sm" onClick={() => setRenaming(true)}>
-									Rename
-								</Button>
-								{isOwner && (
-									<Button variant="destructive" size="sm" onClick={() => setDeleting(true)}>
-										Delete project
+						</Section>
+						{current && <EnvironmentBranch ws={w.id} env={current} admin={isAdmin} />}
+						{isAdmin && (
+							<Section title="This project">
+								<div className="flex flex-wrap items-center gap-3">
+									<p className="min-w-60 flex-1 text-ink-2">
+										Renaming changes nothing that runs. Deleting needs the project to be empty, and only an
+										owner may.
+									</p>
+									<Button variant="outline" size="sm" onClick={() => setRenaming(true)}>
+										Rename
 									</Button>
-								)}
-							</div>
-						</Panel>
-					)}
-				</div>
-			)}
-
-			{section === 'variables' && current && (
-				<>
-					<StagedBar envId={current.id} />
-					<SharedVariables env={current} />
-				</>
-			)}
+									{isOwner && (
+										<Button variant="destructive" size="sm" onClick={() => setDeleting(true)}>
+											Delete project
+										</Button>
+									)}
+								</div>
+							</Section>
+						)}
+					</div>
+				)}
+				{section === 'variables' && current && (
+					<div className="grid grid-cols-1 gap-6">
+						<StagedBar envId={current.id} />
+						<SharedVariables env={current} />
+					</div>
+				)}
+			</div>
 
 			{isAdmin && (
 				<>
@@ -259,7 +243,7 @@ function ProjectView({ p, env, section }: { p: Project; env?: string; section: P
 					}}
 				/>
 			)}
-		</>
+		</div>
 	)
 }
 
@@ -349,7 +333,7 @@ function AddEnvironment({
 					<DialogTitle>{made.name} is staged</DialogTitle>
 					<DialogDescription className="sr-only">What the copy made.</DialogDescription>
 				</DialogHeader>
-				<div className="space-y-3 text-[13px]">
+				<div className="space-y-3 text-ui">
 					<p>
 						Made {made.name} as a copy of {made.from.name}. Nothing runs until its first deploy.
 						{made.secrets.length > 0 && <> Secrets to set before it: {made.secrets.join(', ')}.</>}
@@ -358,16 +342,16 @@ function AddEnvironment({
 						<ul className="space-y-0.5">
 							{dbs.map((d) => (
 								<li key={d.id}>
-									<span className="font-mono text-[12px]">{d.name}</span>{' '}
-									<span className="text-muted-foreground">(new and empty)</span>
+									<span className="font-mono text-note">{d.name}</span>{' '}
+									<span className="text-ink-3">(new and empty)</span>
 								</li>
 							))}
 						</ul>
 					)}
-					<Hint>
+					<p className="text-note text-ink-3">
 						Secret values are never copied, and databases start new and empty. Deploy from the bar on the
 						environment page once its secrets are set.
-					</Hint>
+					</p>
 				</div>
 				<DialogFooter>
 					<Button onClick={() => openEnv(made.name)}>Open {made.name}</Button>
@@ -391,7 +375,7 @@ function AddEnvironment({
 			</DialogHeader>
 			<form
 				id="add-env"
-				className="grid gap-3 text-[13px]"
+				className="grid gap-3 text-ui"
 				onSubmit={(e) => {
 					e.preventDefault()
 					if (slug && !taken && chosen) add.mutate()
@@ -409,7 +393,7 @@ function AddEnvironment({
 						aria-invalid={taken || undefined}
 					/>
 					{taken && (
-						<p className="text-[12px] text-destructive">
+						<p className="text-note text-destructive">
 							{p.name} already has an environment called {slug}.
 						</p>
 					)}
@@ -417,7 +401,7 @@ function AddEnvironment({
 				<div className="grid gap-1.5">
 					<Label>Start as</Label>
 					<Pick label="Start as" className="w-full" value={source} onChange={setSource} options={sources} />
-					<p className="text-[12px] text-muted-foreground">
+					<p className="text-note text-ink-3">
 						{src
 							? `${count(src.services.length, 'service')} with their settings and variables, staged. Secrets are not copied, and databases start new and empty.`
 							: 'Add services to it yourself, or import a Compose file.'}
@@ -438,7 +422,7 @@ function AddEnvironment({
 							options={serverOptions(servers.data)}
 						/>
 					) : (
-						<p className="text-muted-foreground">
+						<p className="text-ink-3">
 							This workspace has no servers yet.{' '}
 							<A to="/w/$ws/servers" params={{ ws }} search={{ add: true }} onClick={close}>
 								Add a server
@@ -507,7 +491,7 @@ function Rename({ ws, p, close }: { ws: string; p: Project; close: () => void })
 			</DialogHeader>
 			<form
 				id="rename-project"
-				className="grid gap-1.5 text-[13px]"
+				className="grid gap-1.5 text-ui"
 				onSubmit={(e) => {
 					e.preventDefault()
 					if (changed) rename.mutate()

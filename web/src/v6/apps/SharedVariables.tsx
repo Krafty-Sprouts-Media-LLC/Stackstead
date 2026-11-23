@@ -11,13 +11,15 @@ import type { Environment } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
-import { Hint, Panel, SimpleTable, Status } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
+import { envVarsQuery, type VarEntry, wsPath } from '@/routes/services/queries'
 import { AddVariable } from '@/v6/part/settings/Variables'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
-import { envVarsQuery, type VarEntry, wsPath } from '../services/queries'
+import { ToneWord } from '../part/tone'
+import { Section } from '../section'
+import { Table } from '../table'
 
 /** The shared variables panel for one environment. */
 export function SharedVariables({ env }: { env: Environment }) {
@@ -57,13 +59,12 @@ export function SharedVariables({ env }: { env: Environment }) {
 	}
 
 	const value = (v: VarEntry) => {
-		if (v.pending === 'deleted')
-			return <span className="font-mono text-[12px] text-muted-foreground">removed</span>
+		if (v.pending === 'deleted') return <span className="font-mono text-note text-ink-3">removed</span>
 		if (v.secret) {
-			if (shown[v.id] != null) return <span className="font-mono text-[12px] break-all">{shown[v.id]}</span>
+			if (shown[v.id] != null) return <span className="font-mono text-note break-all">{shown[v.id]}</span>
 			return (
 				<span className="inline-flex items-center gap-2">
-					<span className="font-mono text-[12px] text-muted-foreground">set</span>
+					<span className="font-mono text-note text-ink-3">set</span>
 					{admin && (
 						<Button
 							size="xs"
@@ -79,18 +80,16 @@ export function SharedVariables({ env }: { env: Environment }) {
 				</span>
 			)
 		}
-		if (v.asFile)
-			return <span className="text-[12px] text-muted-foreground">Mounted as a file at {v.asFile}</span>
-		return <span className="font-mono text-[12px] break-all">{v.value ?? ''}</span>
+		if (v.asFile) return <span className="text-note text-ink-3">Mounted as a file at {v.asFile}</span>
+		return <span className="font-mono text-note break-all">{v.value ?? ''}</span>
 	}
 
 	return (
-		<section aria-label="Shared variables" className="mt-5">
-			<Panel
+		<>
+			<Section
 				title="Shared variables"
 				hint={`Every service in ${env.name} sees these, unless it sets the same name itself. Changes are staged until the next deploy from the dashboard.`}
-				pad={false}
-				actions={
+				action={
 					canChange && (
 						<Button variant="outline" size="sm" onClick={() => setAdding(true)}>
 							<PlusIcon data-icon="inline-start" />
@@ -109,18 +108,17 @@ export function SharedVariables({ env }: { env: Environment }) {
 						</Button>
 					</div>
 				) : (
-					<SimpleTable<VarEntry>
-						dense
+					<Table<VarEntry>
 						rows={shared}
 						rowKey={(v) => v.id}
 						empty={`No shared variables in ${env.name}. Add one that every service here needs, such as APP_ENV or a mail server.`}
 						cols={[
-							{ id: 'k', h: 'Name', cell: (v) => <span className="font-mono text-[12px]">{v.name}</span> },
+							{ id: 'k', h: 'Name', cell: (v) => <span className="font-mono text-note">{v.name}</span> },
 							{ id: 'v', h: 'Value', cell: value },
 							{
 								id: 'note',
 								h: <span className="sr-only">Notes</span>,
-								cell: (v) => (v.pending ? <Status tone="warn">Staged</Status> : null),
+								cell: (v) => (v.pending ? <ToneWord tone="warn">Staged</ToneWord> : null),
 							},
 							{
 								id: 'act',
@@ -143,14 +141,14 @@ export function SharedVariables({ env }: { env: Environment }) {
 				)}
 				<div className="px-4 py-2">
 					<FormError>{error}</FormError>
-					<Hint>
+					<p className="text-note text-ink-3">
 						Secrets are encrypted and shown only as set.{' '}
 						{admin
 							? 'As an owner or admin you can reveal one; revealing is recorded in Activity.'
 							: 'Only owners and admins can reveal a secret.'}
-					</Hint>
+					</p>
 				</div>
-			</Panel>
+			</Section>
 			{canChange && (
 				<>
 					<AddVariable
@@ -176,6 +174,6 @@ export function SharedVariables({ env }: { env: Environment }) {
 					/>
 				</>
 			)}
-		</section>
+		</>
 	)
 }

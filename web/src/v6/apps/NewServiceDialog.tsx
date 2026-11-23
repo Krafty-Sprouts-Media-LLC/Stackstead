@@ -9,7 +9,6 @@ import { useState } from 'react'
 import { projectsQuery } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
-import { A, Hint, Status } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -23,10 +22,12 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Spinner } from '@/components/ui/spinner'
 import { Icon } from '@/lib/icons'
+import { integrationsQuery, registryOf } from '@/routes/projects/queries'
 import { NewDatabaseDialog } from '@/v6/databases/NewDatabaseDialog'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
-import { ComposeImportDialog } from '../services/ComposeImport'
-import { integrationsQuery, registryOf } from './queries'
+import { A } from '../link'
+import { ToneWord } from '../part/tone'
+import { ComposeImportDialog } from './ComposeImport'
 
 /** The new-service dialog for one environment. */
 export function NewServiceDialog({
@@ -143,12 +144,12 @@ function NewService({
 										? openCompose()
 										: openDatabase()
 						}
-						className="flex items-start gap-3 rounded-lg border p-3 text-left hover:border-foreground/40 hover:bg-muted/40"
+						className="flex items-start gap-3 rounded-lg border p-3 text-left hover:border-foreground/40 hover:bg-sunken"
 					>
-						<Icon name={icon} className="mt-0.5 size-5 text-muted-foreground" />
+						<Icon name={icon} className="mt-0.5 size-5 text-ink-3" />
 						<span>
-							<span className="block text-[13px] font-semibold">{title}</span>
-							<span className="text-[12px] text-muted-foreground">{desc}</span>
+							<span className="block text-ui font-semibold">{title}</span>
+							<span className="text-note text-ink-3">{desc}</span>
 						</span>
 					</button>
 				))}
@@ -210,14 +211,14 @@ function FromImage({
 					<DialogTitle>Added {made.name}</DialogTitle>
 					<DialogDescription className="sr-only">The new service is staged.</DialogDescription>
 				</DialogHeader>
-				<p className="text-[13px]">
-					<Status tone="idle">Not deployed yet</Status> {made.name} is in {envName ?? 'the environment'},
+				<p className="text-ui">
+					<ToneWord tone="idle">Not deployed yet</ToneWord> {made.name} is in {envName ?? 'the environment'},
 					waiting with its other staged changes. Nothing runs until you deploy it.
 				</p>
-				<Hint>
+				<p className="text-note text-ink-3">
 					Set its variables and address on its page first if it needs them, then deploy from the staged
 					changes bar.
-				</Hint>
+				</p>
 				<DialogFooter>
 					<Button variant="ghost" onClick={close}>
 						Done
@@ -245,13 +246,13 @@ function FromImage({
 			</DialogHeader>
 			<form
 				id="from-image"
-				className="grid gap-3 text-[13px] sm:grid-cols-[1fr_8rem]"
+				className="grid gap-3 text-ui sm:grid-cols-4"
 				onSubmit={(e) => {
 					e.preventDefault()
 					if (image.trim() && name.trim() && portOk) create.mutate()
 				}}
 			>
-				<div className="grid gap-1.5">
+				<div className="grid gap-1.5 sm:col-span-3">
 					<Label htmlFor="ns-image">Image</Label>
 					<Input
 						id="ns-image"
@@ -272,9 +273,9 @@ function FromImage({
 						autoComplete="off"
 					/>
 				</div>
-				<div className="sm:col-span-2" aria-live="polite">
-					<p className="text-[12px] font-medium">Registry login</p>
-					<p className="text-[12px] text-muted-foreground">
+				<div className="sm:col-span-4" aria-live="polite">
+					<p className="text-note font-medium">Registry login</p>
+					<p className="text-note text-ink-3">
 						{!host ? (
 							'Give the image first. A login is picked by the registry the image comes from.'
 						) : integrations.isPending ? (
@@ -299,7 +300,7 @@ function FromImage({
 						)}
 					</p>
 				</div>
-				<div className="grid gap-1.5">
+				<div className="grid gap-1.5 sm:col-span-3">
 					<Label htmlFor="ns-name">Name</Label>
 					<Input
 						id="ns-name"
@@ -309,7 +310,9 @@ function FromImage({
 						placeholder="web or booking-api"
 						autoComplete="off"
 					/>
-					<Hint>Other services reach it by this name. Lowercase letters, digits and dashes.</Hint>
+					<p className="text-note text-ink-3">
+						Other services reach it by this name. Lowercase letters, digits and dashes.
+					</p>
 				</div>
 				<div className="grid content-start gap-1.5">
 					<Label htmlFor="ns-port">Port (optional)</Label>
@@ -321,13 +324,13 @@ function FromImage({
 						placeholder="8080"
 						aria-invalid={!portOk || undefined}
 					/>
-					{!portOk && <p className="text-[12px] text-destructive">Give a port from 1 to 65535.</p>}
+					{!portOk && <p className="text-note text-destructive">Give a port from 1 to 65535.</p>}
 				</div>
-				<p className="text-[12px] text-muted-foreground sm:col-span-2">
+				<p className="text-note text-ink-3 sm:col-span-4">
 					The port the app listens on, for its address and health check. Leave it empty for a worker with no
 					address.
 				</p>
-				<div className="sm:col-span-2">
+				<div className="sm:col-span-4">
 					<FormError>{create.error?.message}</FormError>
 				</div>
 			</form>

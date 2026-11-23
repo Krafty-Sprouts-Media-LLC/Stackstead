@@ -2,9 +2,8 @@
 // .top): a sidebar with the workspace, "Find anything", "New", the platform
 // menu in groups, and at its foot the control server, Settings and you; a top
 // bar with where you are, what is deploying, the bell, light or dark, and the
-// assistant. Inside a thing the menu folds to an icon strip (it opens on hover
-// or with the bar's button) and the thing's sections take the sidebar, until
-// that thing's v6 screen lands. Below 1024 px the sidebar slides in over a veil.
+// assistant. Every page lists its own sections, so there is no second menu.
+// Below 1024 px the sidebar slides in over a veil.
 // Only built areas show. Tokens only: src/test/drift.test.ts holds this file to it.
 import { useQuery } from '@tanstack/react-query'
 import { Link, useMatchRoute, useNavigate, useRouterState } from '@tanstack/react-router'
@@ -47,8 +46,7 @@ import { Bell } from './Bell'
 import { AREAS, type Area, pageLabel } from './nav'
 import { NewMenu } from './new-menu'
 import { SearchDialog, shortcutLabel } from './search/SearchDialog'
-import { HrefLink, ThingNav } from './thing-nav'
-import { thingAt } from './things'
+import { HrefLink } from './thing-nav'
 
 const initials = (name: string) =>
 	name
@@ -57,21 +55,6 @@ const initials = (name: string) =>
 		.slice(0, 2)
 		.map((w) => w[0].toUpperCase())
 		.join('') || '?'
-
-/** Whether the screen is wide enough for the sidebar to sit beside the page (1024 px, Tailwind's lg). */
-function useWide(): boolean {
-	const query = '(min-width: 1024px)'
-	const get = () => (typeof window.matchMedia === 'function' ? window.matchMedia(query).matches : true)
-	const [wide, setWide] = useState(get)
-	useEffect(() => {
-		if (typeof window.matchMedia !== 'function') return
-		const m = window.matchMedia(query)
-		const on = () => setWide(m.matches)
-		m.addEventListener('change', on)
-		return () => m.removeEventListener('change', on)
-	}, [])
-	return wide
-}
 
 const ROLE_LABEL = { owner: 'Owner', admin: 'Admin', developer: 'Developer', viewer: 'Viewer' } as const
 
@@ -443,19 +426,8 @@ export function Shell({ children }: { children: ReactNode }) {
 function Frame({ children }: { children: ReactNode }) {
 	const path = useRouterState({ select: (s) => s.location.pathname })
 	const ws = useWorkspace()
-	// v6 pages list their sections on the page (Settings, and the tabs of a
-	// server, a part and a database), so they open no second menu.
-	const at = ws ? thingAt(path) : undefined
-	const thing =
-		at && (at.kind === 'settings' || at.kind === 'server' || at.kind === 'service' || at.kind === 'database')
-			? undefined
-			: at
 	const [open, setOpen] = useState(false)
 	const running = useQuery({ ...workspaceDeploymentsQuery(ws?.id ?? '', 'status=running'), enabled: !!ws })
-	// Inside a thing the platform menu folds to icons; on a narrow screen it stays
-	// folded even when the menu slides in, so it and the thing's sections fit.
-	const wide = useWide()
-	const folded = !!thing && (!open || !wide)
 	const [finding, setFinding] = useState(false)
 	// Escape closes the menu that slid in; opening it puts the keyboard in it.
 	useEffect(() => {
@@ -501,23 +473,11 @@ function Frame({ children }: { children: ReactNode }) {
 				aria-label="Sidebar"
 				data-open={open}
 				className="fixed inset-y-0 left-0 z-50 flex h-svh shrink-0 -translate-x-full border-r bg-side shadow-pop transition-all duration-200 data-open:translate-x-0 max-lg:invisible max-lg:data-open:visible lg:sticky lg:top-0 lg:translate-x-0 lg:shadow-none"
-				onMouseLeave={() => thing && setOpen(false)}
 			>
-				{/* biome-ignore lint/a11y/noStaticElementInteractions: hovering only previews the menu; the bar's "Open the menu" button is the keyboard way. */}
-				<div
-					onMouseEnter={() => thing && setOpen(true)}
-					className={cn(open && thing && 'lg:absolute lg:z-30 lg:h-full lg:border-r lg:shadow-pop')}
-				>
-					<PlatformNav folded={folded} running={running.data?.length ?? 0} onFind={() => setFinding(true)} />
-				</div>
-				{thing && (
-					<div className={cn('w-58 bg-bg', open && 'lg:ml-14')}>
-						<ThingNav kind={thing.kind} id={thing.id} />
-					</div>
-				)}
+				<PlatformNav folded={false} running={running.data?.length ?? 0} onFind={() => setFinding(true)} />
 			</aside>
 			<div className="flex min-w-0 flex-1 flex-col">
-				<TopBar onMenu={() => setOpen((o) => !o)} running={running.data} inThing={!!thing} menuOpen={open} />
+				<TopBar onMenu={() => setOpen((o) => !o)} running={running.data} inThing={false} menuOpen={open} />
 				<div className="flex min-w-0 flex-1">
 					<main className="mx-auto w-full max-w-350 min-w-0 flex-1 px-4 pt-5.5 pb-10 md:px-7">
 						{children}

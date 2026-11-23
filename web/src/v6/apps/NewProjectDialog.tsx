@@ -9,7 +9,6 @@ import { api } from '@/api/client'
 import type { Server } from '@/api/types'
 import { FormError } from '@/auth/layout'
 import { Pick } from '@/components/confirm'
-import { A, Hint } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -23,7 +22,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
-import { serversQuery } from '../servers/queries'
+import { serversQuery } from '@/routes/servers/queries'
+import { A } from '../link'
 
 /** Picks the server a new environment goes on: the first online one, else the first. */
 export function defaultServer(servers: Server[] | undefined): string {
@@ -104,7 +104,7 @@ function NewProject({ ws, close }: { ws: string; close: () => void }) {
 				</DialogHeader>
 				<form
 					id="first-env"
-					className="grid gap-3 text-[13px]"
+					className="grid gap-3 text-ui"
 					onSubmit={(e) => {
 						e.preventDefault()
 						if (env.trim() && chosen) addEnv.mutate(made)
@@ -113,7 +113,9 @@ function NewProject({ ws, close }: { ws: string; close: () => void }) {
 					<div className="grid gap-1.5">
 						<Label htmlFor="fe-name">Environment name</Label>
 						<Input id="fe-name" className="font-mono" value={env} onChange={(e) => setEnv(e.target.value)} />
-						<Hint>Lowercase letters, digits and dashes. It becomes part of each service's address.</Hint>
+						<p className="text-note text-ink-3">
+							Lowercase letters, digits and dashes. It becomes part of each service's address.
+						</p>
 					</div>
 					<div className="grid gap-1.5">
 						<Label>Server</Label>
@@ -128,7 +130,7 @@ function NewProject({ ws, close }: { ws: string; close: () => void }) {
 								options={serverOptions(servers.data)}
 							/>
 						) : (
-							<p className="text-muted-foreground">
+							<p className="text-ink-3">
 								This workspace has no servers yet, so there is nowhere to run it.{' '}
 								<A to="/w/$ws/servers" params={{ ws }} search={{ add: true }} onClick={close}>
 									Add a server
@@ -161,7 +163,7 @@ function NewProject({ ws, close }: { ws: string; close: () => void }) {
 			</DialogHeader>
 			<form
 				id="new-project"
-				className="grid gap-3 text-[13px]"
+				className="grid gap-3 text-ui"
 				onSubmit={(e) => {
 					e.preventDefault()
 					if (name.trim()) create.mutate()

@@ -44,7 +44,8 @@ export function AppTabs({
 	ws: string
 	app: string
 	main?: string
-	current: 'overview'
+	/** The tab shown: the Overview, or one of the app's own sections. */
+	current: 'overview' | 'variables' | 'backups' | 'settings'
 	memberRole: Role
 }) {
 	const dev = atLeast(memberRole, 'developer')
@@ -71,7 +72,7 @@ export function AppTabs({
 					<Go
 						key={name}
 						href={href as string}
-						aria-current={name === 'Overview' && current === 'overview' ? 'page' : undefined}
+						aria-current={name.toLowerCase() === current ? 'page' : undefined}
 						className="-mb-px shrink-0 border-b-2 border-transparent px-2.5 py-2.5 text-ui font-medium whitespace-nowrap text-ink-3 hover:text-ink current:border-ink current:text-ink"
 					>
 						{name}

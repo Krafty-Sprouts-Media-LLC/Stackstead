@@ -169,25 +169,14 @@ describe('the platform menu', () => {
 		expect(side).toHaveAttribute('data-open', 'false')
 	})
 
-	it('on a phone inside a thing, the open menu keeps the platform menu folded so both fit', async () => {
-		const mm = window.matchMedia
-		window.matchMedia = ((q: string) => ({
-			matches: false,
-			media: q,
-			addEventListener() {},
-			removeEventListener() {},
-		})) as unknown as typeof window.matchMedia
-		try {
-			api('owner')
-			// An app's section still opens the second menu; v6 pages list theirs on the page.
-			renderAt('/w/w1/projects/p1/backups')
-			await screen.findByRole('navigation', { name: /Customer Portal/ })
-			await userEvent.click(screen.getByRole('button', { name: 'Open the menu' }))
-			const nav = screen.getByRole('navigation', { name: 'Stackstead' })
-			expect(within(nav).getByText('Home')).toHaveClass('sr-only')
-		} finally {
-			window.matchMedia = mm
-		}
+	it('no page opens a second menu: the platform menu stays whole, and the page has its own tabs', async () => {
+		api('owner')
+		renderAt('/w/w1/projects/p1/backups')
+		const tabs = await screen.findByRole('navigation', { name: 'App sections' })
+		expect(within(tabs).getByRole('link', { name: 'Backups' })).toHaveAttribute('aria-current', 'page')
+		const nav = screen.getByRole('navigation', { name: 'Stackstead' })
+		expect(within(nav).getByText('Home')).not.toHaveClass('sr-only')
+		expect(screen.queryByRole('navigation', { name: 'Customer Portal' })).not.toBeInTheDocument()
 	})
 
 	it('the signed-in person is at the foot of the sidebar', async () => {
@@ -287,11 +276,11 @@ describe('the browser walk', () => {
 })
 
 describe('an app in the sidebar', () => {
-	it('offers no Services section: the parts are on the app page itself', async () => {
+	it("an app's tabs offer no Services section: the parts are on its Overview", async () => {
 		api('owner')
 		renderAt('/w/w1/projects/p1/backups')
-		const nav = await screen.findByRole('navigation', { name: 'Customer Portal' })
-		expect(within(nav).queryByRole('link', { name: 'Services' })).not.toBeInTheDocument()
-		expect(within(nav).getByRole('link', { name: 'Backups' })).toBeInTheDocument()
+		const tabs = await screen.findByRole('navigation', { name: 'App sections' })
+		expect(within(tabs).queryByRole('link', { name: 'Services' })).not.toBeInTheDocument()
+		expect(within(tabs).getByRole('link', { name: 'Backups' })).toBeInTheDocument()
 	})
 })

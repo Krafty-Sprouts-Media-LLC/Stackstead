@@ -6,10 +6,10 @@ import { toast } from 'sonner'
 import type { Environment } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
-import { Panel } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Field, Rows } from '@/v6/part/settings/words'
+import { Section } from '../section'
 
 /** The Git branch panel of an environment. */
 export function EnvironmentBranch({ ws, env, admin }: { ws: string; env: Environment; admin: boolean }) {
@@ -35,10 +35,10 @@ export function EnvironmentBranch({ ws, env, admin }: { ws: string; env: Environ
 		}
 	}
 	return (
-		<Panel
+		<Section
 			title="Git branch"
 			hint={`Pushes to this branch deploy the services in ${env.name} that build from Git.`}
-			actions={
+			action={
 				admin && (
 					<Button size="sm" disabled={busy || !branch.trim() || branch.trim() === current} onClick={save}>
 						Save
@@ -51,16 +51,16 @@ export function EnvironmentBranch({ ws, env, admin }: { ws: string; env: Environ
 					{admin ? (
 						<Input
 							id={`branch-${env.id}`}
-							className="h-8 w-64 font-mono text-[12px]"
+							className="h-8 w-64 font-mono text-note"
 							value={branch}
 							onChange={(e) => setBranch(e.target.value)}
 						/>
 					) : (
-						<span className="font-mono text-[12px]">{current}</span>
+						<span className="font-mono text-note">{current}</span>
 					)}
 				</Field>
 			</Rows>
 			<FormError>{error}</FormError>
-		</Panel>
+		</Section>
 	)
 }

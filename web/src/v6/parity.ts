@@ -8,8 +8,6 @@
 /** One screen: its route as the router writes it, its name on screen, its state, the files that draw it. */
 export type Screen = { path: string; name: string; state: 'old' | 'v6'; files: string[] }
 
-const old = (path: string, name: string): Screen => ({ path, name, state: 'old', files: [] })
-
 export const PARITY: Screen[] = [
 	{ path: '/', name: 'Sign-in landing', state: 'v6', files: ['v6/auth/NoWorkspacePage.tsx'] },
 	{ path: '/setup', name: 'Setup', state: 'v6', files: ['v6/auth/SetupPage.tsx'] },
@@ -32,7 +30,12 @@ export const PARITY: Screen[] = [
 		state: 'v6',
 		files: ['v6/apps/AppPage.tsx', 'v6/app/parts-map.tsx', 'v6/app/part-panel.tsx', 'v6/app/app-header.tsx'],
 	},
-	old('/w/$ws/projects/$id/$section', "An app's section"),
+	{
+		path: '/w/$ws/projects/$id/$section',
+		name: "An app's section",
+		state: 'v6',
+		files: ['v6/apps/AppSection.tsx', 'v6/apps/SharedVariables.tsx', 'v6/apps/EnvironmentBranch.tsx'],
+	},
 	{
 		path: '/w/$ws/services/$id',
 		name: 'A part',

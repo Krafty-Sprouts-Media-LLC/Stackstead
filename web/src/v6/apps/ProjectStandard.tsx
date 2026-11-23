@@ -5,10 +5,10 @@
 // is neither.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/api/client'
-import { Panel } from '@/components/kit'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Icon } from '@/lib/icons'
 import { cn } from '@/lib/utils'
+import { Section } from '../section'
 
 type Note = { id: string; kind: 'todo' | 'exception'; text: string; doneAt: string | null }
 
@@ -39,12 +39,12 @@ export function ProjectStandard({
 	if (notes.length === 0) return null
 	const left = todo.filter((n) => !n.doneAt).length
 	return (
-		<Panel
+		<Section
 			title="The Stackstead way"
 			note={todo.length ? `${left} of ${todo.length} to do` : undefined}
 			hint="What only the app can change to run the Stackstead way. Stackstead never changes the app's code."
 		>
-			<div className="grid gap-3 text-[13.5px]">
+			<div className="grid gap-3 text-ui">
 				{exceptions.map((n) => (
 					<p key={n.id} className="flex items-start gap-2 text-warn-ink">
 						<Icon name="triangle-alert" className="mt-0.5 size-4 shrink-0" />
@@ -70,6 +70,6 @@ export function ProjectStandard({
 					</ul>
 				)}
 			</div>
-		</Panel>
+		</Section>
 	)
 }
