@@ -12,6 +12,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 - **Deployments is v6's:** what runs now first, then every deployment newest first with its app, parts, commit, how it started and who; a deployment opens in place with its steps and the end of the log of the step that failed or runs. A filter by state and Older page back.
 - **Servers is v6's:** one sentence on the fleet, the helper rollout, and a line per server with its state, size, CPU, memory and disk now, its helper's version and when it last reported; a server not reporting shows no numbers.
 - **One server's page is v6's:** its state in a sentence (and the disk when it fills), its figures now, its charts over 1 hour to 30 days, and what runs here: the apps by the memory their parts use, and the helper, Docker Engine and web proxy versions, with how to upgrade a Docker Engine that is behind. Builds and Settings are its other tabs.
+- **Alerts is v6's:** the same open and ended alerts, worst first, each with what happened, whether it matters, what to do, its cause, quieting it and turning its rule off, in v6's look.
 
 ## [0.8.0-rc.1] - 2026-11-23
 
