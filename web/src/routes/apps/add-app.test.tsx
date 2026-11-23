@@ -272,8 +272,9 @@ describe('Add an app', () => {
 		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
 		await waitFor(() => expect(router.state.location.href).toBe('/w/w1/imports?into=p1'))
 		const made = calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')
+		if (!made) throw new Error('the app was not created')
 		expect(
-			(made?.body as { parts: { name: string; kind: string }[] }).parts.find((p) => p.name === 'minio')?.kind,
+			(made.body as { parts: { name: string; kind: string }[] }).parts.find((p) => p.name === 'minio')?.kind,
 		).toBe('left-out')
 		expect(calls.some((c) => c.path.includes('/groups/'))).toBe(false)
 		// Review C1: nothing starts before pairing shapes the databases after Dokploy's.
