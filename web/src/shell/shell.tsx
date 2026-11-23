@@ -443,11 +443,13 @@ export function Shell({ children }: { children: ReactNode }) {
 function Frame({ children }: { children: ReactNode }) {
 	const path = useRouterState({ select: (s) => s.location.pathname })
 	const ws = useWorkspace()
-	// v6 pages list their sections on the page (Settings, a server's and a
-	// part's tabs), so they open no second menu.
+	// v6 pages list their sections on the page (Settings, and the tabs of a
+	// server, a part and a database), so they open no second menu.
 	const at = ws ? thingAt(path) : undefined
 	const thing =
-		at && (at.kind === 'settings' || at.kind === 'server' || at.kind === 'service') ? undefined : at
+		at && (at.kind === 'settings' || at.kind === 'server' || at.kind === 'service' || at.kind === 'database')
+			? undefined
+			: at
 	const [open, setOpen] = useState(false)
 	const running = useQuery({ ...workspaceDeploymentsQuery(ws?.id ?? '', 'status=running'), enabled: !!ws })
 	// Inside a thing the platform menu folds to icons; on a narrow screen it stays

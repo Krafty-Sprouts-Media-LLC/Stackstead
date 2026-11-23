@@ -20,11 +20,11 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Icon } from '@/lib/icons'
 import { cn } from '@/lib/utils'
-import { NewDatabaseDialog } from '@/routes/databases/NewDatabaseDialog'
 import { NewProjectDialog } from '@/routes/projects/NewProjectDialog'
 import { NewServiceDialog } from '@/routes/projects/NewServiceDialog'
 import { serversQuery } from '@/routes/servers/queries'
 import { ComposeImportDialog } from '@/routes/services/ComposeImport'
+import { NewDatabaseDialog } from '@/v6/databases/NewDatabaseDialog'
 import { useWorkspace } from '@/workspace'
 import { thingAt } from './things'
 

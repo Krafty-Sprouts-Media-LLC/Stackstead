@@ -9,7 +9,7 @@
 // applies. GET .../tunnel is the tunnel itself (a WebSocket that records
 // "Opened a database tunnel" in Activity), so the page never calls it.
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CopyIcon, EyeIcon, EyeOffIcon, LinkIcon } from 'lucide-react'
+import { CopyIcon, DatabaseIcon, EyeIcon, EyeOffIcon, LinkIcon } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import {
@@ -23,17 +23,6 @@ import {
 import { ApiError, api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Confirm, useLast } from '@/components/confirm'
-import {
-	A,
-	EmptyState,
-	Facts,
-	Hint,
-	PageHeader,
-	PageTitle,
-	Panel,
-	SimpleTable,
-	Status,
-} from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -44,14 +33,10 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from '@/components/ui/dialog'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { when } from '@/lib/format'
-import { copy } from '@/v6/copy'
-import { atLeast, type MyWorkspace, useCurrentWorkspace } from '@/workspace'
-import { ServiceBackups } from '../backups/ServiceBackups'
-import { Choices } from './NewDatabaseDialog'
+import { ServiceBackups } from '@/routes/backups/ServiceBackups'
 import {
 	baseVariable,
 	connectionAddress,
@@ -64,7 +49,17 @@ import {
 	redisPassword,
 	serviceState,
 	serviceVariablesQuery,
-} from './queries'
+} from '@/routes/databases/queries'
+import { copy } from '@/v6/copy'
+import { atLeast, type MyWorkspace, useCurrentWorkspace } from '@/workspace'
+import { Empty } from '../empty'
+import { A, Go } from '../link'
+import { ToneWord } from '../part/tone'
+import { Section } from '../section'
+import { Table } from '../table'
+import { Tabs } from '../tabs'
+import { Tag } from '../tag'
+import { Choices } from './NewDatabaseDialog'
 
 /** A database page tab. */
 export type DatabaseTab = 'overview' | 'settings' | 'backups'
@@ -112,60 +107,54 @@ export function DatabasePage({ id, tab }: { id: string; tab: DatabaseTab }) {
 
 	if (svc.isPending)
 		return (
-			<div className="space-y-3" role="status" aria-label="Loading database">
-				<Skeleton className="h-8 w-60" />
-				<Skeleton className="h-16 w-full" />
-				<Skeleton className="h-40 w-full" />
+			<div className="mx-auto max-w-270 py-3">
+				<p role="status" className="text-ink-2">
+					Looking at this database…
+				</p>
 			</div>
 		)
 	if (svc.isError || !s || !d) {
 		const gone = !s || !d || (svc.error instanceof ApiError && svc.error.status === 404)
 		return (
-			<>
-				<PageHeader
-					title="Database"
-					crumb={
-						<A to="/w/$ws/databases" params={{ ws: w.id }}>
-							Databases
-						</A>
-					}
-				/>
-				{gone ? (
-					<EmptyState
-						icon="ph-database"
-						title="Database not found"
-						text="It may have been deleted, or it belongs to a project you cannot see. Nothing else is affected."
-						action={
-							<Button
-								size="sm"
-								variant="outline"
-								nativeButton={false}
-								render={<A to="/w/$ws/databases" params={{ ws: w.id }} />}
-							>
-								All databases
+			<div className="mx-auto max-w-270 py-3">
+				<A
+					to="/w/$ws/databases"
+					params={{ ws: w.id }}
+					className="mb-3 inline-flex text-ui font-normal text-ink-3 no-underline hover:text-ink"
+				>
+					Databases
+				</A>
+				<h1 className="text-title font-semibold tracking-tight">Database</h1>
+				<div className="mt-7">
+					{gone ? (
+						<Empty
+							title="Database not found"
+							text="It may have been deleted, or it belongs to a project you cannot see. Nothing else is affected."
+							action={
+								<Button
+									size="sm"
+									variant="outline"
+									nativeButton={false}
+									render={<A to="/w/$ws/databases" params={{ ws: w.id }} className="no-underline" />}
+								>
+									All databases
+								</Button>
+							}
+						/>
+					) : (
+						<div className="grid justify-items-start gap-3">
+							<FormError>{svc.error?.message}</FormError>
+							<Button size="sm" variant="outline" onClick={() => svc.refetch()}>
+								Try again
 							</Button>
-						}
-					/>
-				) : (
-					<div className="space-y-3">
-						<FormError>{svc.error?.message}</FormError>
-						<Button size="sm" variant="outline" onClick={() => svc.refetch()}>
-							Try again
-						</Button>
-					</div>
-				)}
-			</>
+						</div>
+					)}
+				</div>
+			</div>
 		)
 	}
 
 	const where = locate(projects.data, id)
-	const projectCell = where ? (
-		<A to="/w/$ws/projects/$id" params={{ ws: w.id, id: where.project.id }}>
-			{where.project.name}
-		</A>
-	) : (
-		'Not known'
-	)
 	const [tone, word] = serviceState(s.status)
 	const ctx: Ctx = {
 		w,
@@ -178,44 +167,67 @@ export function DatabasePage({ id, tab }: { id: string; tab: DatabaseTab }) {
 		revealing: reveal.isPending,
 		revealError: reveal.error?.message,
 	}
+	const base = `/w/${w.id}/databases/${id}`
+	const tabs: [string, string, boolean][] = [
+		['Overview', base, tab === 'overview'],
+		['Backups', `${base}/backups`, tab === 'backups'],
+	]
+	if (atLeast(w.role, 'developer')) tabs.push(['Settings', `${base}/settings`, tab === 'settings'])
 	return (
-		<>
-			<PageTitle
-				kind="database"
-				title={s.name}
-				state={{ tone, label: word }}
-				sentence={
-					s.status === 'new'
-						? 'It starts with the next deploy of its environment. Until then it has no data.'
-						: `${engineLabel(d)}, in ${where ? `${where.project.name} · ${where.environment.name}` : 'its project'}.`
-				}
-			/>
-			<Facts
-				items={[
-					['Engine', engineLabel(d)],
-					['Project', projectCell],
-					['Environment', where?.environment.name ?? 'Not known'],
-					['Server', where?.environment.serverName || 'Not known'],
-					['Copies', 'One copy, always'],
-					['Added', when(s.createdAt)],
-				]}
-			/>
-			{tab === 'backups' ? (
-				<ServiceBackups id={s.id} name={s.name} kind="database" />
-			) : tab === 'settings' ? (
-				<div className="mt-5 space-y-5">
-					<VersionPanel c={ctx} />
-					<TunnelAccess c={ctx} />
-					{d.engine === 'redis' && <RedisPanel d={d} />}
-				</div>
-			) : (
-				<div className="mt-5 space-y-5">
-					<Connection c={ctx} />
-					<LinkedApps c={ctx} />
-					<ConnectFromComputer c={ctx} />
-				</div>
+		<div className="mx-auto max-w-270 py-3">
+			{where && (
+				<Go
+					href={`/w/${w.id}/projects/${where.project.id}`}
+					className="mb-3 inline-flex text-ui text-ink-3 hover:text-ink"
+				>
+					{where.project.name}
+				</Go>
 			)}
-		</>
+			<header className="flex min-w-0 items-start gap-3.5">
+				<span
+					className="grid size-11.5 shrink-0 place-items-center rounded-xl bg-sunken text-ink-2"
+					aria-hidden="true"
+				>
+					<DatabaseIcon className="size-5" />
+				</span>
+				<div className="min-w-0">
+					<div className="flex flex-wrap items-center gap-2.5">
+						<h1 className="min-w-0 text-title font-semibold tracking-tight break-all">{s.name}</h1>
+						<ToneWord tone={tone}>{word}</ToneWord>
+						{where && <Tag>{where.environment.name}</Tag>}
+					</div>
+					<p className="mt-1 max-w-170 text-ink-2">
+						{s.status === 'new'
+							? 'It starts with the next deploy of its environment. Until then it has no data.'
+							: `${engineLabel(d)}, in ${where ? `${where.project.name} · ${where.environment.name}` : 'its project'}.`}
+					</p>
+					<p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-note text-ink-3">
+						<span>{engineLabel(d)}</span>
+						{where?.environment.serverName && <span>On {where.environment.serverName}</span>}
+						<span>One copy, always</span>
+						<span>Added {when(s.createdAt)}</span>
+					</p>
+				</div>
+			</header>
+			<Tabs label={s.name} tabs={tabs} />
+			<div className="mt-7">
+				{tab === 'backups' ? (
+					<ServiceBackups id={s.id} name={s.name} kind="database" />
+				) : tab === 'settings' ? (
+					<div className="grid grid-cols-1 gap-10">
+						<VersionPanel c={ctx} />
+						<TunnelAccess c={ctx} />
+						{d.engine === 'redis' && <RedisPanel d={d} />}
+					</div>
+				) : (
+					<div className="grid grid-cols-1 gap-10">
+						<Connection c={ctx} />
+						<LinkedApps c={ctx} />
+						<ConnectFromComputer c={ctx} />
+					</div>
+				)}
+			</div>
+		</div>
 	)
 }
 
@@ -227,9 +239,7 @@ const PORT: Record<string, number> = { postgres: 5432, redis: 6379 }
 function PasswordControl({ c }: { c: Ctx }) {
 	if (!atLeast(c.w.role, 'admin'))
 		return (
-			<span className="text-[12px] text-muted-foreground">
-				The password is shown only to people allowed to reveal it.
-			</span>
+			<span className="text-note text-ink-3">The password is shown only to people allowed to reveal it.</span>
 		)
 	return (
 		<span className="inline-flex flex-wrap items-center gap-2">
@@ -243,9 +253,7 @@ function PasswordControl({ c }: { c: Ctx }) {
 				)}
 				{c.password ? 'Hide password' : 'Reveal password'}
 			</Button>
-			{!c.password && (
-				<span className="text-[12px] text-muted-foreground">Revealing it is recorded in Activity.</span>
-			)}
+			{!c.password && <span className="text-note text-ink-3">Revealing it is recorded in Activity.</span>}
 			<FormError>{c.revealError}</FormError>
 		</span>
 	)
@@ -253,11 +261,11 @@ function PasswordControl({ c }: { c: Ctx }) {
 
 function Row({ label, children, help }: { label: string; children: ReactNode; help?: ReactNode }) {
 	return (
-		<div className="grid gap-1 py-2.5 sm:grid-cols-[200px_1fr] sm:gap-4">
-			<div className="text-[13px] font-medium">{label}</div>
-			<div className="min-w-0 text-[13px]">
+		<div className="flex flex-col gap-1 py-2.5 sm:flex-row sm:gap-4">
+			<div className="text-ui font-medium sm:w-50 sm:shrink-0">{label}</div>
+			<div className="min-w-0 flex-1 text-ui">
 				{children}
-				{help && <Hint className="mt-1">{help}</Hint>}
+				{help && <p className="mt-1 text-note text-ink-3">{help}</p>}
 			</div>
 		</div>
 	)
@@ -268,11 +276,11 @@ function Connection({ c }: { c: Ctx }) {
 	const pw = c.password ?? MASK
 	const redis = c.d.engine === 'redis'
 	return (
-		<Panel
+		<Section
 			title="Connection"
 			hint={`Apps in ${c.env?.name ?? 'this environment'} reach it by name on the environment's private network. Nothing is open to the internet.`}
 		>
-			<div className="divide-y">
+			<div className="divide-y divide-line divide-line">
 				<Row label="Host">
 					<span className="font-mono">{c.s.name}</span>
 				</Row>
@@ -313,7 +321,7 @@ function Connection({ c }: { c: Ctx }) {
 					</span>
 				</Row>
 			</div>
-		</Panel>
+		</Section>
 	)
 }
 
@@ -368,9 +376,9 @@ function LinkedApps({ c }: { c: Ctx }) {
 	let body: ReactNode
 	if (!c.env || links.loading)
 		body = (
-			<div className="space-y-2 p-4" role="status" aria-label="Loading linked apps">
-				<Skeleton className="h-8 w-full" />
-			</div>
+			<p role="status" className="text-ink-2">
+				Looking at the apps that use it…
+			</p>
 		)
 	else if (links.error)
 		body = (
@@ -383,8 +391,7 @@ function LinkedApps({ c }: { c: Ctx }) {
 		)
 	else if (links.linked.length === 0)
 		body = (
-			<EmptyState
-				icon="ph-link"
+			<Empty
 				title="No apps linked"
 				text={`Link an app in ${c.env.name} and it gets this database's address as an environment variable at its next deploy.`}
 			/>
@@ -392,9 +399,11 @@ function LinkedApps({ c }: { c: Ctx }) {
 	else
 		body = (
 			<div className="overflow-x-auto">
-				<SimpleTable
+				<Table
+					label="Apps that use it"
 					rows={links.linked}
 					rowKey={(r) => r.app.id}
+					empty=""
 					cols={[
 						{
 							id: 'app',
@@ -405,7 +414,7 @@ function LinkedApps({ c }: { c: Ctx }) {
 								</A>
 							),
 						},
-						{ id: 'gets', h: 'Gets', cell: (r) => <span className="font-mono text-[12px]">{r.gets}</span> },
+						{ id: 'gets', h: 'Gets', cell: (r) => <span className="font-mono text-note">{r.gets}</span> },
 						{
 							id: 'actions',
 							h: <span className="sr-only">Actions</span>,
@@ -423,16 +432,15 @@ function LinkedApps({ c }: { c: Ctx }) {
 		)
 
 	return (
-		<section aria-label="Linked apps">
-			<Panel
+		<>
+			<Section
 				title="Linked apps"
 				hint={
 					redis
 						? 'Each linked app gets REDIS_URL. A second linked Redis gets its own name.'
 						: 'Each linked app gets DATABASE_URL. A second linked PostgreSQL gets its own name, for example DATABASE_URL_ANALYTICS_DB for analytics-db.'
 				}
-				pad={false}
-				actions={
+				action={
 					canLink && (
 						<Button size="sm" variant="outline" onClick={() => setLinking(true)}>
 							<LinkIcon data-icon="inline-start" />
@@ -442,7 +450,7 @@ function LinkedApps({ c }: { c: Ctx }) {
 				}
 			>
 				{body}
-			</Panel>
+			</Section>
 			{canLink && (
 				<LinkDialog
 					c={c}
@@ -469,7 +477,7 @@ function LinkedApps({ c }: { c: Ctx }) {
 					toast(`Unlinked ${last.name}. It changes with its next deploy.`)
 				}}
 			/>
-		</section>
+		</>
 	)
 }
 
@@ -508,11 +516,11 @@ function LinkDialog({
 					</DialogDescription>
 				</DialogHeader>
 				{candidates.length === 0 ? (
-					<p className="text-[13px] text-muted-foreground">
+					<p className="text-ui text-ink-3">
 						Every app in {c.env?.name ?? 'this environment'} is already linked, or there is none yet.
 					</p>
 				) : (
-					<div className="grid gap-1.5 text-[13px]">
+					<div className="grid gap-1.5 text-ui">
 						{candidates.map((r) => (
 							<label
 								key={r.app.id}
@@ -528,7 +536,7 @@ function LinkDialog({
 									aria-label={`${r.app.name}, gets ${r.next}`}
 								/>
 								<span className="font-medium">{r.app.name}</span>
-								<span className="ml-auto font-mono text-[12px] text-muted-foreground">{r.next}</span>
+								<span className="ml-auto font-mono text-note text-ink-3">{r.next}</span>
 							</label>
 						))}
 					</div>
@@ -565,20 +573,20 @@ function LinkDialog({
 /** A command in a dark block, with Copy and optional output. */
 function Cmd({ text, out }: { text: string; out?: ReactNode }) {
 	return (
-		<div className="rounded-md bg-zinc-950 px-3 py-2 font-mono text-[12px] text-zinc-100">
+		<div className="rounded-lg bg-term px-3 py-2 font-mono text-note break-all text-term-ink">
 			<div className="flex items-start justify-between gap-2">
 				<span className="break-all">{text}</span>
 				<Button
 					variant="ghost"
 					size="icon-xs"
-					className="text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+					className="text-term-ink opacity-70 hover:bg-term-ink/15 hover:opacity-100"
 					aria-label="Copy command"
 					onClick={() => copy(text)}
 				>
 					<CopyIcon />
 				</Button>
 			</div>
-			{out && <div className="mt-1.5 text-zinc-400">{out}</div>}
+			{out && <div className="mt-1.5 opacity-70">{out}</div>}
 		</div>
 	)
 }
@@ -599,15 +607,15 @@ function ConnectFromComputer({ c }: { c: Ctx }) {
 	const port = PORT[c.d.engine] ?? 5432
 	const pw = admin ? (c.password ?? MASK) : '<ask an admin for the password>'
 	return (
-		<Panel title="Connect from your computer">
+		<Section title="Connect from your computer">
 			{c.w.role === 'viewer' ? (
-				<p className="text-[13px]">
+				<p className="text-ui">
 					Viewers cannot connect to databases from their computer. A tunnel gives full access to the data.
 				</p>
 			) : !allowed ? (
-				<p className="text-[13px]">{FORBIDDEN}</p>
+				<p className="text-ui">{FORBIDDEN}</p>
 			) : (
-				<div className="space-y-4 text-[13px]">
+				<div className="space-y-4 text-ui">
 					<p>
 						Use your own database tool (psql, TablePlus, DBeaver) on your computer, as if the database ran
 						there.
@@ -627,21 +635,21 @@ function ConnectFromComputer({ c }: { c: Ctx }) {
 								))}
 								.
 							</p>
-							<Hint className="mt-1">
+							<p className="mt-1 text-note text-ink-3">
 								On macOS and Linux, make it runnable and put it on your path, for example: chmod +x stackstead
 								&amp;&amp; sudo mv stackstead /usr/local/bin/
-							</Hint>
+							</p>
 						</li>
 						<li>
 							<p className="mb-1.5 font-medium">2. Sign in with an API token</p>
 							<Cmd text={`stackstead login --url ${window.location.origin} --token ss_p_...`} />
-							<Hint className="mt-1">
+							<p className="mt-1 text-note text-ink-3">
 								Make a personal token in{' '}
 								<A to="/w/$ws/settings/$section" params={{ ws: c.w.id, section: 'tokens' }}>
 									Settings, API tokens
 								</A>
 								. It is shown once.
-							</Hint>
+							</p>
 						</li>
 						<li>
 							<p className="mb-1.5 font-medium">3. Open the tunnel</p>
@@ -651,11 +659,9 @@ function ConnectFromComputer({ c }: { c: Ctx }) {
 									<>
 										<div>
 											Connected to {c.s.name} ({engineLabel({ ...c.d, extensions: [] })}). Use:{' '}
-											<span className="break-all text-zinc-100">
-												{connectionAddress(c.d, 'localhost', port, pw)}
-											</span>
+											<span className="break-all">{connectionAddress(c.d, 'localhost', port, pw)}</span>
 										</div>
-										<div className="text-zinc-500">Press Ctrl+C to close.</div>
+										<div className="opacity-60">Press Ctrl+C to close.</div>
 									</>
 								}
 							/>
@@ -664,14 +670,14 @@ function ConnectFromComputer({ c }: { c: Ctx }) {
 							</div>
 						</li>
 					</ol>
-					<p className="text-muted-foreground">
+					<p className="text-ink-3">
 						Nothing opens on the server: the tunnel goes through the server's helper. It closes when the
 						command stops, after 30 minutes without use, or after 8 hours. Each person can have 4 open.
 						Opening one is recorded in Activity.
 					</p>
 				</div>
 			)}
-		</Panel>
+		</Section>
 	)
 }
 
@@ -690,8 +696,8 @@ function VersionPanel({ c }: { c: Ctx }) {
 	})
 	const redis = c.d.engine === 'redis'
 	return (
-		<Panel title="Version">
-			<div className="divide-y">
+		<Section title="Version">
+			<div className="divide-y divide-line divide-line">
 				<Row
 					label="Engine"
 					help={
@@ -726,15 +732,15 @@ function VersionPanel({ c }: { c: Ctx }) {
 										Change version
 									</Button>
 								</div>
-								{upgrade.error && <Status tone="warn">{upgrade.error.message}</Status>}
+								{upgrade.error && <ToneWord tone="warn">{upgrade.error.message}</ToneWord>}
 							</div>
 						) : (
-							<span className="text-muted-foreground">Only owners can change the version.</span>
+							<span className="text-ink-3">Only owners can change the version.</span>
 						)}
 					</Row>
 				)}
 			</div>
-		</Panel>
+		</Section>
 	)
 }
 
@@ -760,7 +766,7 @@ function TunnelAccess({ c }: { c: Ctx }) {
 		onError: (err) => toast.error(err.message),
 	})
 	return (
-		<Panel title="Connect from your computer">
+		<Section title="Connect from your computer">
 			<Row
 				label="Allow developers to connect"
 				help="A tunnel gives full access to the data. Owners and admins can always connect; viewers never."
@@ -777,9 +783,7 @@ function TunnelAccess({ c }: { c: Ctx }) {
 						<span className="block">
 							{on ? 'Developers can connect.' : 'Only owners and admins can connect.'}
 						</span>
-						<span className="block text-[12px] text-muted-foreground">
-							Only owners and admins can change this.
-						</span>
+						<span className="block text-note text-ink-3">Only owners and admins can change this.</span>
 					</span>
 				)}
 			</Row>
@@ -794,7 +798,7 @@ function TunnelAccess({ c }: { c: Ctx }) {
 					onConfirm={() => set.mutateAsync(true)}
 				/>
 			)}
-		</Panel>
+		</Section>
 	)
 }
 
@@ -808,11 +812,11 @@ function RedisPanel({ d }: { d: DatabaseSettings }) {
 	const r = d.redis ?? {}
 	const mb = r.maxmemoryBytes ? Math.round(r.maxmemoryBytes / 1024 / 1024) : 0
 	return (
-		<Panel
+		<Section
 			title="Redis"
 			hint="Set when the database was created. To change them, create a new Redis database with the settings you want."
 		>
-			<div className="divide-y">
+			<div className="divide-y divide-line divide-line">
 				<Row
 					label="Redis memory limit"
 					help="How much Redis may keep before the eviction policy applies (maxmemory)."
@@ -827,6 +831,6 @@ function RedisPanel({ d }: { d: DatabaseSettings }) {
 				</Row>
 				<Row label="Persistence">{PERSISTENCE[r.persistence ?? 'rdb'] ?? r.persistence}</Row>
 			</div>
-		</Panel>
+		</Section>
 	)
 }

@@ -23,8 +23,8 @@ import {
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
+import { Choices } from '@/v6/databases/NewDatabaseDialog'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
-import { Choices } from '../databases/NewDatabaseDialog'
 
 /** A report line's level (internal/compose: Info, Warn, Unsupported). */
 type Level = 'info' | 'warn' | 'unsupported'

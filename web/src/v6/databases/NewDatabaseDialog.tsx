@@ -10,7 +10,6 @@ import { projectsQuery } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Pick } from '@/components/confirm'
-import { Hint } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -25,8 +24,8 @@ import { Input } from '@/components/ui/input'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Spinner } from '@/components/ui/spinner'
 import { cn } from '@/lib/utils'
+import { type Engine, POSTGRES_VERSIONS } from '@/routes/databases/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
-import { type Engine, POSTGRES_VERSIONS } from './queries'
 
 const POLICIES = [
 	'noeviction',
@@ -69,14 +68,14 @@ export function Choices({
 					key={v}
 					htmlFor={`${uid}-${v}`}
 					className={cn(
-						'flex cursor-pointer items-start gap-2 rounded-md border px-2.5 py-1.5 text-[13px]',
+						'flex cursor-pointer items-start gap-2 rounded-md border px-2.5 py-1.5 text-ui',
 						value === v && 'border-foreground',
 					)}
 				>
 					<RadioGroupItem id={`${uid}-${v}`} value={v} aria-label={l} className="mt-0.5" />
 					<span>
 						<span className="font-medium">{l}</span>
-						{help && <span className="block text-[12px] text-muted-foreground">{help}</span>}
+						{help && <span className="block text-note text-ink-3">{help}</span>}
 					</span>
 				</label>
 			))}
@@ -171,12 +170,12 @@ export function NewDatabaseDialog({
 					</DialogDescription>
 				</DialogHeader>
 				{!admin ? (
-					<p className="text-[13px] text-muted-foreground">
+					<p className="text-ui text-ink-3">
 						Only owners and admins can add databases. Ask one to add it, then link it to your app.
 					</p>
 				) : (
 					<form
-						className="grid gap-4 text-[13px]"
+						className="grid gap-4 text-ui"
 						onSubmit={(e) => {
 							e.preventDefault()
 							if (ok) create.mutate()
@@ -194,7 +193,7 @@ export function NewDatabaseDialog({
 										className="w-full"
 									/>
 								) : (
-									<p className="text-muted-foreground">
+									<p className="text-ink-3">
 										{projects.isPending
 											? 'Loading projects.'
 											: 'There is no project yet. Create a project first: a database belongs to one of its environments.'}
@@ -214,9 +213,9 @@ export function NewDatabaseDialog({
 								autoComplete="off"
 								className="font-mono"
 							/>
-							<Hint>
+							<p className="text-note text-ink-3">
 								Apps in the environment reach it by this name. Lowercase letters, digits and hyphens.
-							</Hint>
+							</p>
 						</div>
 						<div className="grid gap-1.5">
 							<span className="font-medium">Engine</span>
@@ -293,7 +292,9 @@ export function NewDatabaseDialog({
 										/>
 									</div>
 								</div>
-								<Hint>noeviction is safest for data you need; allkeys-lru suits a cache.</Hint>
+								<p className="text-note text-ink-3">
+									noeviction is safest for data you need; allkeys-lru suits a cache.
+								</p>
 							</>
 						)}
 						<FormError>{create.error?.message}</FormError>

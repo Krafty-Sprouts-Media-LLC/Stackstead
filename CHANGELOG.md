@@ -12,6 +12,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 - **A part's page has v6's header and tabs:** its name, state, facts in a line, Open and Deploy at the top; Overview, Metrics, Deployments, Scheduled runs, Logs, Backups and Settings as tabs under it, and Settings lists its sections beside them, instead of a second menu in the sidebar. A server's tabs no longer open that second menu either. The tabs' contents follow.
 - **A part's Overview, Metrics, Deployments, Scheduled runs and Logs are v6's:** sections instead of cards, logs on the terminal surface, and the metrics range as one choice that moves by arrow key. Each deployment has a **Details** button beside **Roll back**, so its steps and log open from the keyboard too.
 - **A part's Settings are v6's:** source and build, variables, domains and routing, how it is reached, resources and copies, deploy behaviour and the danger zone, each as v6 sections with the Staged mark beside its heading. The same settings and texts.
+- **Databases are v6's:** the list, and a database's page with its app above it, its engine, server and age in a line, and Overview, Backups and Settings as tabs instead of a second menu. Adding a database is v6's too.
 
 ### Fixed
 - On Add an app, **Connect GitHub** opened a page that does not exist; it opens Settings, Git.
