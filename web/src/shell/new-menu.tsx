@@ -157,11 +157,11 @@ export function NewMenu({ folded }: { folded: boolean }) {
 						<button
 							type="button"
 							title={folded ? 'New' : undefined}
-							className="mt-1.5 mb-2 flex h-[34px] w-full items-center gap-[11px] rounded-lg bg-ink px-2 text-[14px] font-medium text-surface hover:opacity-90"
+							className="mt-2 flex h-8.5 w-full items-center gap-2 rounded-lg bg-ink px-2.5 text-ui font-medium text-bg transition-colors hover:bg-ink-2"
 						/>
 					}
 				>
-					<PlusIcon className="size-[18px] shrink-0" />
+					<PlusIcon className="size-4.5 shrink-0" />
 					<span className={cn(folded && 'sr-only')}>New</span>
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="start" className="w-80" aria-label="New">
@@ -180,7 +180,7 @@ export function NewMenu({ folded }: { folded: boolean }) {
 							<Icon name={it.icon} className="mt-0.5 size-4" />
 							<span className="grid gap-0.5">
 								<b className="font-medium">{it.label}</b>
-								<span className="text-[12.5px] text-ink-3">{it.disabled ?? it.line}</span>
+								<span className="text-note text-ink-3">{it.disabled ?? it.line}</span>
 							</span>
 						</DropdownMenuItem>
 					))}

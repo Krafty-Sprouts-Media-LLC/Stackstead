@@ -11,6 +11,9 @@
 @import "@fontsource-variable/geist-mono";
 
 @custom-variant dark (&:is(.dark *));
+/* The link to the page you are on (aria-current="page"), and the icon inside it. */
+@custom-variant current (&[aria-current="page"]);
+@custom-variant group-current (:where(.group[aria-current="page"]) &);
 
 /* v6's tokens (redesign/v6/app.css, chosen 2026-11-22), then shadcn's names mapped onto them.
    The names stay the ones the screens already use, so every screen takes v6's colours. */

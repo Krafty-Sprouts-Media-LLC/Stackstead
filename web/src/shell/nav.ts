@@ -1,4 +1,4 @@
-// The platform menu, from the redesign (redesign/v3/shell.js AREAS). Only
+// The platform menu, v6's (redesign/v6/app.js chrome()); first drawn in redesign/v3/shell.js. Only
 // areas that are built are listed: an entry that leads nowhere is a broken
 // state, so the rest join as their phases land.
 
@@ -16,26 +16,14 @@ export type WsPath =
 /** An area of the platform menu. */
 export type Area = { id: string; to: WsPath; label: string; icon: string }
 
-/** The platform menu: groups and their areas, in sidebar order. */
+/** The platform menu: groups and their areas, in sidebar order (v6, redesign/v6 app.js chrome()).
+ * "Apps" leads to the projects list until the v6 apps screens land with their own address. */
 export const AREAS: { group?: string; items: Area[] }[] = [
 	{
 		items: [
 			{ id: 'home', to: '/w/$ws', label: 'Home', icon: 'house' },
-			{ id: 'activity', to: '/w/$ws/activity', label: 'Activity', icon: 'list-checks' },
-		],
-	},
-	{
-		group: 'Apps',
-		items: [
-			{ id: 'projects', to: '/w/$ws/projects', label: 'Projects', icon: 'folders' },
+			{ id: 'projects', to: '/w/$ws/projects', label: 'Apps', icon: 'box' },
 			{ id: 'deployments', to: '/w/$ws/deployments', label: 'Deployments', icon: 'rocket' },
-		],
-	},
-	{
-		group: 'Monitoring',
-		items: [
-			{ id: 'alerts', to: '/w/$ws/alerts', label: 'Alerts', icon: 'bell' },
-			{ id: 'uptime', to: '/w/$ws/uptime', label: 'Uptime', icon: 'activity' },
 		],
 	},
 	{
@@ -43,6 +31,14 @@ export const AREAS: { group?: string; items: Area[] }[] = [
 		items: [
 			{ id: 'servers', to: '/w/$ws/servers', label: 'Servers', icon: 'server' },
 			{ id: 'backups', to: '/w/$ws/backups', label: 'Backups', icon: 'shield-check' },
+		],
+	},
+	{
+		group: 'Watching',
+		items: [
+			{ id: 'alerts', to: '/w/$ws/alerts', label: 'Alerts', icon: 'bell' },
+			{ id: 'uptime', to: '/w/$ws/uptime', label: 'Uptime', icon: 'activity' },
+			{ id: 'activity', to: '/w/$ws/activity', label: 'Activity', icon: 'list-checks' },
 		],
 	},
 ]
@@ -53,8 +49,8 @@ export function pageLabel(path: string): string {
 	return (
 		{
 			'': 'Home',
-			projects: 'Projects',
-			services: 'Projects',
+			projects: 'Apps',
+			services: 'Apps',
 			databases: 'Databases',
 			deployments: 'Deployments',
 			servers: 'Servers',

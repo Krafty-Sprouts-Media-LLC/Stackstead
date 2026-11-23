@@ -1,10 +1,12 @@
 // Test helpers: render the real router at an address, with fetch answered by
 // a table of fake API responses.
+
 import { QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router'
 import { render } from '@testing-library/react'
 import { vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { ThemeProvider } from '@/lib/theme'
 import { makeQueryClient, onSignedOutPage } from '@/query-client'
 import { routeTree } from '@/router'
 
@@ -98,11 +100,13 @@ export function renderAt(path: string) {
 		history: createMemoryHistory({ initialEntries: [path] }),
 	})
 	render(
-		<QueryClientProvider client={queryClient}>
-			<TooltipProvider>
-				<RouterProvider router={router} />
-			</TooltipProvider>
-		</QueryClientProvider>,
+		<ThemeProvider>
+			<QueryClientProvider client={queryClient}>
+				<TooltipProvider>
+					<RouterProvider router={router} />
+				</TooltipProvider>
+			</QueryClientProvider>
+		</ThemeProvider>,
 	)
 	return router
 }

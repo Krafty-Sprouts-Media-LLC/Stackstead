@@ -23,7 +23,11 @@ const lineOf = (src: string, hit: string) => src.slice(0, src.indexOf(hit)).spli
 const V6_FILES = new Set([
 	...PARITY.filter((s) => s.state === 'v6').flatMap((s) => s.files),
 	...files.filter((f) => f.startsWith('v6/') && !GUARD.has(f)),
-	// The frame joins in Task 3 of the foundation plan.
+	// The frame. Bell, thing-nav and search stay old until their v6 screens land.
+	'shell/shell.tsx',
+	'shell/nav.ts',
+	'shell/new-menu.tsx',
+	'shell/account-menu.tsx',
 ])
 
 describe('the finders', () => {
@@ -80,8 +84,6 @@ describe('the dashboard', () => {
 		})
 		expect(hits).toEqual([])
 	})
-
-	it.todo('the frame (src/shell/) uses tokens only, from v6 frame (foundation Task 3)')
 
 	it('uses no retired piece', () => {
 		const hits = files

@@ -1,7 +1,8 @@
-// Tests for the new frame: the platform menu lists only what is built, the
+// Tests for v6's frame (redesign/v6, chrome()): the platform menu lists only what is built, the
 // running count shows when something deploys, and a thing's sections take
 // the sidebar, kept to what the person's role may open.
 import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Role } from '@/api/types'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
@@ -78,27 +79,80 @@ function api(role: Role, extra: Record<string, Reply> = {}, name = 'booking-api'
 }
 
 describe('the platform menu', () => {
-	it('lists only built areas', async () => {
+	it("lists v6's areas, in v6's order and words", async () => {
 		api('owner')
 		renderAt('/w/w1')
 		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
-		for (const label of [
-			'Home',
-			'Activity',
-			'Projects',
-			'Deployments',
-			'Alerts',
-			'Uptime',
-			'Servers',
-			'Backups',
-		]) {
-			expect(within(nav).getByRole('link', { name: new RegExp(`^${label}`) })).toBeInTheDocument()
-		}
-		for (const label of ['Databases', 'Templates']) {
+		const names = within(nav)
+			.getAllByRole('link')
+			.map((a) => a.textContent?.replace(/\d+$/, '').trim())
+		const order = ['Home', 'Apps', 'Deployments', 'Servers', 'Backups', 'Alerts', 'Uptime', 'Activity']
+		expect(names.filter((n) => order.includes(n ?? ''))).toEqual(order)
+		for (const group of ['Infrastructure', 'Watching', 'Help'])
+			expect(within(nav).getByText(group)).toBeInTheDocument()
+		expect(within(nav).getByRole('button', { name: /^Assistant/ })).toBeInTheDocument()
+		for (const label of ['Projects', 'Databases', 'Templates']) {
 			expect(within(nav).queryByRole('link', { name: new RegExp(`^${label}`) })).not.toBeInTheDocument()
 		}
 		expect(screen.getByRole('button', { name: /Find anything/ })).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: /^New/ })).toBeInTheDocument()
+	})
+
+	it('Apps is the word, projects the address', async () => {
+		api('owner')
+		renderAt('/w/w1')
+		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
+		expect(within(nav).getByRole('link', { name: /^Apps/ })).toHaveAttribute('href', '/w/w1/projects')
+	})
+
+	it('the menu button opens the sidebar on a narrow screen, and the veil closes it', async () => {
+		api('owner')
+		renderAt('/w/w1')
+		await screen.findByRole('navigation', { name: 'Stackstead' })
+		const side = screen.getByRole('complementary', { name: 'Sidebar' })
+		expect(side).toHaveAttribute('data-open', 'false')
+		await userEvent.click(screen.getByRole('button', { name: 'Open the menu' }))
+		expect(side).toHaveAttribute('data-open', 'true')
+		await userEvent.click(screen.getByRole('button', { name: 'Close the menu' }))
+		expect(side).toHaveAttribute('data-open', 'false')
+	})
+
+	it('owners see the control server, healthy or with an update ready', async () => {
+		const state = (offer: unknown) => ({ body: { running: '0.8.0', offer, channel: 'rc' } })
+		api('owner', { 'GET /api/v1/admin/updates': state(null) })
+		renderAt('/w/w1')
+		expect(await screen.findByText('Healthy, 0.8.0')).toBeInTheDocument()
+	})
+
+	it('says when an update is ready', async () => {
+		api('owner', {
+			'GET /api/v1/admin/updates': {
+				body: {
+					running: '0.8.0',
+					channel: 'rc',
+					offer: { version: '0.8.1', channel: 'rc', date: '', changelog: '' },
+				},
+			},
+		})
+		renderAt('/w/w1')
+		expect(await screen.findByText('Update ready, 0.8.1')).toBeInTheDocument()
+	})
+
+	it('the theme button switches light and dark', async () => {
+		api('owner')
+		renderAt('/w/w1')
+		await screen.findByRole('navigation', { name: 'Stackstead' })
+		const dark = () => document.documentElement.classList.contains('dark')
+		const before = dark()
+		await userEvent.click(screen.getByRole('button', { name: /colours$/ }))
+		expect(dark()).toBe(!before)
+	})
+
+	it('the signed-in person is at the foot of the sidebar', async () => {
+		api('owner')
+		renderAt('/w/w1')
+		const side = await screen.findByRole('complementary', { name: 'Sidebar' })
+		expect(within(side).getByRole('button', { name: /Your account: ada@example.com/ })).toBeInTheDocument()
 	})
 
 	it('shows the deploying count when something runs', async () => {
