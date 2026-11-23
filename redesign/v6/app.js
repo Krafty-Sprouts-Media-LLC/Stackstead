@@ -179,7 +179,7 @@ function area() {
 	return n
 }
 function crumbs() {
-	const names = { home: 'Home', apps: 'Apps', deployments: 'Deployments', servers: 'Servers', backups: 'Backups', alerts: 'Alerts', activity: 'Activity', settings: 'Settings' }
+	const names = { home: 'Home', apps: 'Apps', deployments: 'Deployments', servers: 'Servers', backups: 'Backups', alerts: 'Alerts', addresses: 'Addresses', activity: 'Activity', settings: 'Settings' }
 	if (R.name === 'app') { const a = appOf(R.id); return [['Apps', 'apps'], [a ? a.name : 'Not found']] }
 	if (R.name === 'server') return [['Servers', 'servers'], [R.id]]
 	if (R.name === 'new') return R.id === 'server' ? [['Servers', 'servers'], ['Add a server']] : [['Apps', 'apps'], ['Add an app']]
@@ -240,6 +240,7 @@ function chrome() {
 			${navA('backups', 'shield', 'Backups')}
 			<div class="nav-h">Watching</div>
 			${navA('alerts', 'bell', 'Alerts', probs ? `<span class="count bad num">${probs}</span>` : '')}
+			${navA('addresses', 'globe', 'Addresses')}
 			${navA('activity', 'list', 'Activity')}
 			<div class="nav-h">Help</div>
 			<button class="${S.ai.open ? 'on' : ''}" data-act="ai">${ic('sparkle')}<span>Assistant</span>${S.suggestions.length ? `<span class="count brand num" data-tip="Waiting for your OK">${S.suggestions.length}</span>` : '<span class="count kbd" style="background:none;box-shadow:none">Ctrl J</span>'}</button>
@@ -364,7 +365,7 @@ function paletteItems() {
 	for (const a of S.apps) add('Apps', 'apps', a.name, a.parts.map((p) => p.name).join(', '), () => go('app/' + a.id))
 	if (q) for (const a of S.apps) for (const p of a.parts) add('Parts', partIcon(p), a.name + ', ' + p.name, p.tech, () => { S.ui.selPart[a.id] = p.id; go('app/' + a.id) })
 	for (const s of S.servers) add('Servers', 'server', s.name, s.role === 'control' ? 'Control server' : s.region + ', ' + s.vcpu + ' vCPU, ' + fmtMb(s.ramMb), () => go('server/' + s.id))
-	const pages = [['Home', '', 'home'], ['Apps', 'apps', 'apps'], ['Deployments', 'deployments', 'rocket'], ['Servers', 'servers', 'server'], ['Backups', 'backups', 'shield'], ['Alerts', 'alerts', 'bell'], ['Activity', 'activity', 'list'], ['Settings', 'settings', 'gear']]
+	const pages = [['Home', '', 'home'], ['Apps', 'apps', 'apps'], ['Deployments', 'deployments', 'rocket'], ['Servers', 'servers', 'server'], ['Backups', 'backups', 'shield'], ['Alerts', 'alerts', 'bell'], ['Addresses', 'addresses', 'globe'], ['Activity', 'activity', 'list'], ['Settings', 'settings', 'gear']]
 	for (const [t, to, icon] of pages) add('Go to', icon, t, '', () => go(to))
 	add('Do', 'plus', 'Add an app', 'From a GitHub repository', () => go('new/app'))
 	add('Do', 'server', 'Add a server', 'One command', () => go('new/server'))

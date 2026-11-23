@@ -2516,3 +2516,5 @@ Pictures: `shots/v6-env.png`, `v6-env-switch.png`, `v6-env-staging.png`, `v6-env
 - **An address opens in place** (like a part on the app page): the last 24 hours of answer times with deploys marked, each time it was down with how long and what was happening, what the check asks as setting lines (path, a word on the page, slow after), "Check now", which alerts nobody, and its DNS record with the fix when it does not point here.
 - **Jobs that check in** below, one line each: on time, late, missed, failed; its schedule as a sentence; the last call; the URL to copy. "Add a check-in" opens in place.
 - **Left for a later gap:** the status page, planned work and the lifeline (approved, not built); they get their own drawing so this one stays light.
+
+Drawn in `v6/views/addresses.js`, wired into `v6/index.html` (Addresses under Watching) on 2026-11-23. Picture: `shots/v6-addresses.png`. Verdict: waiting.

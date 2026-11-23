@@ -233,7 +233,7 @@ v6 look as built; no conflict with the drawing.
 
 ## Rulings needed before rebuilding
 
-1. **A part's page goes** (section 9): its tabs fold into the app's tabs and
+1. **Ruled 2026-11-23, yes: a part's page goes** (section 9): its tabs fold into the app's tabs and
    its settings into the app's Settings. Links to `/services/<id>` redirect to
    the app with the part open.
 2. **Where the live-only pieces go:** API tokens and AI clients (Your account?
