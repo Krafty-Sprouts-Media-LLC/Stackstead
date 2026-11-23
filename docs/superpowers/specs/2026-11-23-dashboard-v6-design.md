@@ -1,6 +1,6 @@
 # The dashboard, reshaped to v6: design
 
-Draft for the owner's approval (2026-11-23). The look is `redesign/v6/` (chosen 2026-11-22). The app standard is `2026-11-22-app-standard-design.md`.
+Approved by the owner (2026-11-23), approach A. The look is `redesign/v6/` (chosen 2026-11-22). The app standard is `2026-11-22-app-standard-design.md`.
 
 ## 1. Why
 
@@ -30,7 +30,7 @@ v6 says **app** where the product says **project**, and **part** for a service o
 
 Old addresses (`/projects/…`, `/services/…`, `/databases/…`) redirect to their v6 place, so links and bookmarks keep working.
 
-## 5. Approaches (owner to choose)
+## 5. Approaches (the owner chose A, 2026-11-23)
 
 - **A. Built whole, switched once (my pick).** The v6 dashboard is built on its own branch, screen by screen, with the drift guard from the first commit. Main keeps today's UI and keeps shipping fixes. When every screen of the parity map is done, the branch replaces the old UI in one merge and one release, and the old screens are deleted in that same change. Nothing the owner runs is ever mixed. Cost: a long branch; fixes on main are merged into it as they land.
 - **B. Tokens and frame first, then screen by screen on main.** The whole app takes v6's colours, type, sidebar and top bar at once, then each screen's layout is replaced in later releases. Faster to see, but between releases old layouts sit in the new skin: the mixing the owner does not want.
@@ -75,7 +75,6 @@ Runs in CI with the dashboard's tests; any failure fails the build.
 
 ## 10. Settled by me (the owner may overrule)
 
-- Approach A, a branch merged once.
 - "App" and "part" are the words on screen; the API keeps "project", "service", "database".
 - Old addresses redirect.
 - The gaps are drawn in v6 before they are built.
