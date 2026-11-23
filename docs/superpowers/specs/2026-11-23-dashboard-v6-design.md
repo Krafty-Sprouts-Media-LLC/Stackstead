@@ -34,7 +34,7 @@ Old addresses (`/projects/…`, `/services/…`, `/databases/…`) redirect to t
 
 The owner then ruled (2026-11-23), in two steps: it is built on **main**, not on a branch of its own; and it is not switched all at once: "the priority now is the drawings, then a way to replace the old with the new then every new version carry the new piece by piece by then the old is gone". So the order is:
 
-1. **The drawings:** every gap of section 6, drawn in `redesign/v6` with the owner's OK.
+1. ~~**The drawings:** every gap of section 6, drawn in `redesign/v6` with the owner's OK.~~ Stopped after gap 1 (the owner, 2026-11-23: "we already have the structure and look of things (prototype) why can't we just begin implementations"). v6 already holds the look, the frame and the pieces; a gap gets a few lines of proposal and the owner's OK, then is built straight in `web/`.
 2. **The way to replace:** v6's tokens, frame and shared components in `web/`, the drift guard and the parity map, so a v6 screen can take an old one's place cleanly.
 3. **Piece by piece, one release at a time:** each new version carries more v6 screens; an old screen is deleted in the same change its v6 version lands, never kept beside it. The parity map shows what is still old, and it ends empty.
 
