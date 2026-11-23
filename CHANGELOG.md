@@ -17,6 +17,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 - **Backups is v6's:** what is protected and what needs attention, the runs, the policies, where backups are kept and the recovery key, as tabs on one page instead of a second menu; a restore's page shows its steps, the test copy and its checks. On Uptime, each address's link is named by the address alone, its numbers say what they are, and a long address wraps on a phone.
 - **Settings is v6's:** every section — members and roles, API tokens, AI clients, the AI assistant, notifications, Git, all connections, the control server and its updates, this installation, and your account — in v6's look, with the sections listed beside the page (a row on a phone) instead of in a second menu. The same settings, roles and texts.
 - **Getting in is v6's:** first-time setup, sign in, the two-step code, an invitation, a password link and the no-workspace page, in v6's look. Form errors everywhere now use v6's colours.
+- **Activity is v6's:** every change, who or what made it and when, filtered by who (the filter moves by arrow key), with Show older.
 
 ## [0.8.0-rc.1] - 2026-11-23
 
