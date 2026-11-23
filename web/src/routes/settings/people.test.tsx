@@ -185,6 +185,14 @@ describe('Settings in the redesign', () => {
 		expect(screen.queryByRole('navigation', { name: 'Settings sections' })).not.toBeInTheDocument()
 	})
 
+	it('the sections are listed on the page, the shown one current, with no second menu', async () => {
+		api('owner', team)
+		renderAt('/w/w1/settings/tokens')
+		const nav = await screen.findByRole('navigation', { name: 'Settings' })
+		expect(within(nav).getByRole('link', { name: 'API tokens' })).toHaveAttribute('aria-current', 'page')
+		expect(screen.getAllByRole('link', { name: 'Members & roles' })).toHaveLength(1)
+	})
+
 	it('a non-admin sees no Platform group in the sidebar', async () => {
 		api('owner', team)
 		renderAt('/w/w1/settings/members')

@@ -21,7 +21,7 @@ export const COLOUR_OK: { file: string; why: string }[] = [
 		why: "shadcn's selectors that restyle recharts' own default colours ([stroke='#ccc'])",
 	},
 	{
-		file: 'routes/settings/TwoStepSettings.tsx',
+		file: 'v6/settings/TwoStepSettings.tsx',
 		why: 'a QR code must be dark on white to scan, in either theme',
 	},
 ]

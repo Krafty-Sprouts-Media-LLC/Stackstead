@@ -17,7 +17,7 @@ export const PARITY: Screen[] = [
 	old('/signin/code', 'Two-step code'),
 	old('/invite/$token', 'Invitation'),
 	old('/reset/$token', 'Password reset'),
-	old('/github', 'GitHub connected'),
+	{ path: '/github', name: 'GitHub connected', state: 'v6', files: ['v6/settings/GitHubLanding.tsx'] },
 	{
 		path: '/w/$ws',
 		name: 'Home',
@@ -49,8 +49,13 @@ export const PARITY: Screen[] = [
 	{ path: '/w/$ws/servers/$id', name: 'One server', state: 'v6', files: ['v6/servers/ServerPage.tsx'] },
 	old('/w/$ws/servers/$id/$section', "A server's section"),
 	old('/w/$ws/activity', 'Activity'),
-	old('/w/$ws/settings', 'Settings'),
-	old('/w/$ws/settings/$section', 'A settings section'),
+	{ path: '/w/$ws/settings', name: 'Settings', state: 'v6', files: ['v6/settings/SettingsPage.tsx'] },
+	{
+		path: '/w/$ws/settings/$section',
+		name: 'A settings section',
+		state: 'v6',
+		files: ['v6/settings/SettingsPage.tsx'],
+	},
 	{
 		path: '/w/$ws/backups',
 		name: 'Backups',

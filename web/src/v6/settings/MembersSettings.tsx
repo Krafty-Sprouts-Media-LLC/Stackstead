@@ -1,4 +1,4 @@
-// Settings, Members: the people in this workspace, their roles, pending
+// Settings, Members (v6): the people in this workspace, their roles, pending
 // invites, inviting someone, and leaving. Controls a person's role does not
 // allow are hidden, not disabled (plan Task 18). Owners and admins manage
 // members; everyone can leave.
@@ -12,7 +12,6 @@ import type { Member, PendingInvite, Role } from '@/api/types'
 import { FormError } from '@/auth/layout'
 import { meQuery, useMe } from '@/auth/session'
 import { Confirm, Pick, useLast } from '@/components/confirm'
-import { EmptyState, Panel, SimpleTable, Status, Tag } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -35,8 +34,13 @@ import { Spinner } from '@/components/ui/spinner'
 import { ago, when } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { NEED_OWNER, OWNER_ONLY, ROLE_TEXT, ROLES } from '@/roles'
+import { copy } from '@/routes/servers/AddServerDialog'
 import { atLeast, type MyWorkspace, useCurrentWorkspace } from '@/workspace'
-import { copy } from '../servers/AddServerDialog'
+import { Empty } from '../empty'
+import { Section } from '../section'
+import { StateWord } from '../state'
+import { type Col, Table } from '../table'
+import { Tag } from '../tag'
 
 const membersQuery = (ws: string) => ({
 	queryKey: ['members', ws],
@@ -47,18 +51,18 @@ const invitesQuery = (ws: string) => ({
 	queryFn: () => api<{ invites: PendingInvite[] }>(`/api/v1/workspaces/${ws}/invites`).then((r) => r.invites),
 })
 
-/** Loading, failed or the content, for a panel's body. */
+/** Loading, failed or the content, for a section's body. */
 function Loaded<T>({ q, children }: { q: ReturnType<typeof useQuery<T>>; children: (data: T) => ReactNode }) {
 	if (q.isPending)
 		return (
-			<div className="space-y-2 p-4" role="status" aria-label="Loading">
+			<div className="space-y-2" role="status" aria-label="Loading">
 				<Skeleton className="h-8 w-full" />
 				<Skeleton className="h-8 w-full" />
 			</div>
 		)
 	if (q.isError)
 		return (
-			<div className="space-y-3 p-4">
+			<div className="space-y-3">
 				<FormError>{q.error.message}</FormError>
 				<Button size="sm" variant="outline" onClick={() => q.refetch()}>
 					Try again
@@ -73,17 +77,14 @@ export function MembersSettings() {
 	const w = useCurrentWorkspace()
 	const manage = atLeast(w.role, 'admin')
 	return (
-		<div className="space-y-5">
+		<div className="grid min-w-0 gap-10">
 			{manage ? (
 				<ManageMembers w={w} />
 			) : (
-				<Panel>
-					<EmptyState
-						icon="ph-lock-simple"
-						title="Only owners and admins manage members"
-						text={`You are a ${ROLE_TEXT[w.role][0]} in ${w.name}. Ask an owner to change roles or invite people.`}
-					/>
-				</Panel>
+				<Empty
+					title="Only owners and admins manage members"
+					text={`You are a ${ROLE_TEXT[w.role][0]} in ${w.name}. Ask an owner to change roles or invite people.`}
+				/>
 			)}
 			<LeavePanel w={w} />
 		</div>
@@ -119,13 +120,121 @@ function ManageMembers({ w }: { w: MyWorkspace }) {
 		(r) => [r, ROLE_TEXT[r][0]] as [string, string],
 	)
 
+	const memberCols: Col<Member>[] = [
+		{
+			id: 'person',
+			h: 'Person',
+			cell: (m) => (
+				<span className="inline-flex min-w-0 items-center gap-1.5">
+					<span className="font-medium break-all">{m.email}</span>
+					{m.userId === myId && <Tag>You</Tag>}
+				</span>
+			),
+		},
+		{
+			id: 'role',
+			h: 'Role',
+			cell: (m) =>
+				m.role === 'owner' && !isOwner ? (
+					<span>{ROLE_TEXT[m.role][0]}</span>
+				) : (
+					<Pick
+						label={`Role for ${m.email}`}
+						value={m.role}
+						onChange={(r) => r !== m.role && setRole.mutate({ m, role: r as Role })}
+						options={roleOptions}
+						className="w-30"
+						disabled={setRole.isPending}
+					/>
+				),
+		},
+		{
+			id: '2fa',
+			h: 'Two-step',
+			cell: (m) =>
+				m.totpEnabled ? <StateWord tone="ok">On</StateWord> : <StateWord tone="warn">Off</StateWord>,
+		},
+		{
+			id: 'last',
+			h: 'Last sign-in',
+			cell: (m) => <span className="whitespace-nowrap">{m.lastLoginAt ? ago(m.lastLoginAt) : 'Never'}</span>,
+		},
+		{
+			id: 'actions',
+			h: <span className="sr-only">Actions</span>,
+			className: 'w-10 text-right',
+			cell: (m) =>
+				m.userId === myId || (m.role === 'owner' && !isOwner) ? null : (
+					<DropdownMenu>
+						<DropdownMenuTrigger
+							render={<Button variant="ghost" size="icon-sm" aria-label={`Actions for ${m.email}`} />}
+						>
+							<EllipsisIcon />
+						</DropdownMenuTrigger>
+						<DropdownMenuContent align="end" className="min-w-52">
+							<DropdownMenuItem variant="destructive" onClick={() => setRemoving(m)}>
+								Remove from workspace
+							</DropdownMenuItem>
+						</DropdownMenuContent>
+					</DropdownMenu>
+				),
+		},
+	]
+
+	const inviteCols: Col<PendingInvite>[] = [
+		{ id: 'email', h: 'Email', cell: (i) => <span className="font-medium break-all">{i.email}</span> },
+		{ id: 'role', h: 'Role', cell: (i) => ROLE_TEXT[i.role][0] },
+		{
+			id: 'invited',
+			h: 'Invited',
+			cell: (i) => (
+				<span className="whitespace-nowrap">
+					{when(i.createdAt)}
+					{i.invitedBy ? ` by ${i.invitedBy}` : ''}
+				</span>
+			),
+		},
+		{
+			id: 'expires',
+			h: 'Expires',
+			cell: (i) => <span className="whitespace-nowrap">{when(i.expiresAt)}</span>,
+		},
+		{
+			id: 'revoke',
+			h: <span className="sr-only">Actions</span>,
+			className: 'text-right',
+			cell: (i) =>
+				i.role === 'owner' && !isOwner ? null : (
+					<Button size="sm" variant="outline" onClick={() => setRevoking(i)}>
+						Revoke
+					</Button>
+				),
+		},
+	]
+
+	const roleCols: Col<Role>[] = [
+		{
+			id: 'role',
+			h: 'Role',
+			className: 'w-28',
+			cell: (r) => <span className="font-medium">{ROLE_TEXT[r][0]}</span>,
+		},
+		{ id: 'can', h: 'Can', cell: (r) => ROLE_TEXT[r][1] },
+		{
+			id: 'n',
+			h: 'Members',
+			className: 'w-24 tabular-nums',
+			cell: (r) => members.data?.filter((m) => m.role === r).length ?? '—',
+		},
+	]
+
 	return (
 		<>
-			<Panel
-				title={`Members${members.data ? ` (${members.data.length})` : ''}`}
+			<Section
+				title="Members"
+				count={members.data?.length}
 				hint="Members belong to this workspace only. Their role decides what they can see and do here."
-				pad={false}
-				actions={
+				action={
 					<Button size="sm" onClick={() => setInviting(true)}>
 						<UserPlusIcon data-icon="inline-start" />
 						Invite
@@ -134,155 +243,42 @@ function ManageMembers({ w }: { w: MyWorkspace }) {
 			>
 				<Loaded q={members}>
 					{(list) => (
-						<div className="overflow-x-auto">
-							<SimpleTable
-								rows={list}
-								rowKey={(m) => m.userId}
-								cols={[
-									{
-										id: 'person',
-										h: 'Person',
-										cell: (m) => (
-											<span className="inline-flex items-center gap-1.5">
-												<span className="font-medium">{m.email}</span>
-												{m.userId === myId && <Tag>You</Tag>}
-											</span>
-										),
-									},
-									{
-										id: 'role',
-										h: 'Role',
-										cell: (m) =>
-											m.role === 'owner' && !isOwner ? (
-												<span>{ROLE_TEXT[m.role][0]}</span>
-											) : (
-												<Pick
-													label={`Role for ${m.email}`}
-													value={m.role}
-													onChange={(r) => r !== m.role && setRole.mutate({ m, role: r as Role })}
-													options={roleOptions}
-													className="w-[118px]"
-													disabled={setRole.isPending}
-												/>
-											),
-									},
-									{
-										id: '2fa',
-										h: 'Two-step',
-										cell: (m) =>
-											m.totpEnabled ? <Status tone="ok">On</Status> : <Status tone="warn">Off</Status>,
-									},
-									{
-										id: 'last',
-										h: 'Last sign-in',
-										cell: (m) => (
-											<span className="whitespace-nowrap">
-												{m.lastLoginAt ? ago(m.lastLoginAt) : 'Never'}
-											</span>
-										),
-									},
-									{
-										id: 'actions',
-										h: <span className="sr-only">Actions</span>,
-										className: 'w-10 text-right',
-										cell: (m) =>
-											m.userId === myId || (m.role === 'owner' && !isOwner) ? null : (
-												<DropdownMenu>
-													<DropdownMenuTrigger
-														render={
-															<Button variant="ghost" size="icon-sm" aria-label={`Actions for ${m.email}`} />
-														}
-													>
-														<EllipsisIcon />
-													</DropdownMenuTrigger>
-													<DropdownMenuContent align="end" className="min-w-52">
-														<DropdownMenuItem variant="destructive" onClick={() => setRemoving(m)}>
-															Remove from workspace
-														</DropdownMenuItem>
-													</DropdownMenuContent>
-												</DropdownMenu>
-											),
-									},
-								]}
-							/>
-						</div>
+						<Table
+							label="Members"
+							rows={list}
+							rowKey={(m) => m.userId}
+							empty="Nothing here yet."
+							cols={memberCols}
+						/>
 					)}
 				</Loaded>
-			</Panel>
+			</Section>
 
-			<Panel
-				title={`Pending invites${invites.data?.length ? ` (${invites.data.length})` : ''}`}
+			<Section
+				title="Pending invites"
+				count={invites.data?.length || undefined}
 				hint="Invite links are stored scrambled, so they cannot be shown again. If someone lost theirs, revoke it and invite them again."
-				pad={false}
 			>
 				<Loaded q={invites}>
 					{(list) => (
-						<div className="overflow-x-auto">
-							<SimpleTable
-								rows={list}
-								rowKey={(i) => i.id}
-								empty="No pending invites."
-								cols={[
-									{ id: 'email', h: 'Email', cell: (i) => <span className="font-medium">{i.email}</span> },
-									{ id: 'role', h: 'Role', cell: (i) => ROLE_TEXT[i.role][0] },
-									{
-										id: 'invited',
-										h: 'Invited',
-										cell: (i) => (
-											<span className="whitespace-nowrap">
-												{when(i.createdAt)}
-												{i.invitedBy ? ` by ${i.invitedBy}` : ''}
-											</span>
-										),
-									},
-									{
-										id: 'expires',
-										h: 'Expires',
-										cell: (i) => <span className="whitespace-nowrap">{when(i.expiresAt)}</span>,
-									},
-									{
-										id: 'revoke',
-										h: <span className="sr-only">Actions</span>,
-										className: 'text-right',
-										cell: (i) =>
-											i.role === 'owner' && !isOwner ? null : (
-												<Button size="sm" variant="outline" onClick={() => setRevoking(i)}>
-													Revoke
-												</Button>
-											),
-									},
-								]}
-							/>
-						</div>
+						<Table
+							label="Pending invites"
+							rows={list}
+							rowKey={(i) => i.id}
+							empty="No pending invites."
+							cols={inviteCols}
+						/>
 					)}
 				</Loaded>
-			</Panel>
+			</Section>
 
-			<Panel title="Roles" pad={false}>
-				<SimpleTable
-					rows={ROLES}
-					rowKey={(r) => r}
-					cols={[
-						{
-							id: 'role',
-							h: 'Role',
-							className: 'w-28',
-							cell: (r) => <span className="font-medium">{ROLE_TEXT[r][0]}</span>,
-						},
-						{ id: 'can', h: 'Can', className: 'whitespace-normal', cell: (r) => ROLE_TEXT[r][1] },
-						{
-							id: 'n',
-							h: 'Members',
-							className: 'w-24 tabular-nums',
-							cell: (r) => members.data?.filter((m) => m.role === r).length ?? '—',
-						},
-					]}
-				/>
-				<ul className="space-y-0.5 border-t px-4 py-2.5 text-[12px] text-muted-foreground">
+			<Section title="Roles">
+				<Table label="Roles" rows={[...ROLES]} rowKey={(r) => r} empty="Nothing here yet." cols={roleCols} />
+				<ul className="mt-2.5 space-y-0.5 text-note text-ink-3">
 					<li>{OWNER_ONLY}</li>
 					<li>A workspace always keeps at least one owner.</li>
 				</ul>
-			</Panel>
+			</Section>
 
 			<InviteDialog w={w} open={inviting} onOpenChange={setInviting} />
 			<Confirm
@@ -360,13 +356,13 @@ function Invite({ w, close }: { w: MyWorkspace; close: () => void }) {
 						7 days, and is not shown again.
 					</DialogDescription>
 				</DialogHeader>
-				<ul className="space-y-3">
+				<ul className="min-w-0 space-y-3">
 					{sent.map((x) => (
-						<li key={x.email} className="text-[13px]">
-							<p className="font-medium">{x.email}</p>
+						<li key={x.email} className="min-w-0 text-ui">
+							<p className="font-medium break-all">{x.email}</p>
 							{x.link ? (
 								<div className="relative mt-1">
-									<pre className="overflow-x-auto rounded-md bg-muted p-2.5 pr-20 font-mono text-[12px] break-all whitespace-pre-wrap">
+									<pre className="overflow-x-auto rounded-lg bg-sunken p-2.5 pr-20 font-mono text-note break-all whitespace-pre-wrap ring-1 ring-line">
 										{x.link}
 									</pre>
 									<Button
@@ -400,7 +396,7 @@ function Invite({ w, close }: { w: MyWorkspace; close: () => void }) {
 				</DialogDescription>
 			</DialogHeader>
 			<form
-				className="grid gap-4 text-[13px]"
+				className="grid gap-4 text-ui"
 				onSubmit={async (e) => {
 					e.preventDefault()
 					if (!valid) return
@@ -433,7 +429,7 @@ function Invite({ w, close }: { w: MyWorkspace; close: () => void }) {
 						onChange={(e) => setEmails(e.target.value)}
 						placeholder="name@example.com, another@example.com"
 					/>
-					<p className="text-[12px] text-muted-foreground">Separate several with commas.</p>
+					<p className="text-note text-ink-3">Separate several with commas.</p>
 				</div>
 				<div className="grid gap-2">
 					<span className="font-medium" id="inv-role">
@@ -450,19 +446,19 @@ function Invite({ w, close }: { w: MyWorkspace; close: () => void }) {
 								key={r}
 								htmlFor={`inv-role-${r}`}
 								className={cn(
-									'flex cursor-pointer items-start gap-2.5 rounded-md border p-2.5',
-									role === r && 'border-foreground',
+									'flex cursor-pointer items-start gap-2.5 rounded-lg border border-line p-2.5',
+									role === r && 'border-brand bg-brand-soft',
 								)}
 							>
 								<RadioGroupItem id={`inv-role-${r}`} value={r} className="mt-0.5" />
-								<span>
+								<span className="min-w-0">
 									<span className="font-medium">{ROLE_TEXT[r][0]}</span>
-									<span className="block text-[12px] text-muted-foreground">{ROLE_TEXT[r][1]}</span>
+									<span className="block text-note text-ink-3">{ROLE_TEXT[r][1]}</span>
 								</span>
 							</label>
 						))}
 					</RadioGroup>
-					{w.role !== 'owner' && <p className="text-[12px] text-muted-foreground">{OWNER_ONLY}</p>}
+					{w.role !== 'owner' && <p className="text-note text-ink-3">{OWNER_ONLY}</p>}
 				</div>
 				<DialogFooter>
 					<Button type="button" variant="outline" onClick={close}>
@@ -488,9 +484,9 @@ function LeavePanel({ w }: { w: MyWorkspace }) {
 	const members = useQuery({ ...membersQuery(w.id), enabled: w.role === 'owner' })
 	const onlyOwner = w.role === 'owner' && (members.data?.filter((m) => m.role === 'owner').length ?? 2) < 2
 	return (
-		<Panel title="Leave workspace">
+		<Section title="Leave workspace">
 			<div className="flex flex-wrap items-center justify-between gap-3">
-				<p className="max-w-[60ch] text-[13px] text-muted-foreground">
+				<p className="max-w-155 min-w-0 text-ink-2">
 					{onlyOwner
 						? NEED_OWNER
 						: `You lose access to ${w.name} straight away. An owner can invite you again.`}
@@ -515,6 +511,6 @@ function LeavePanel({ w }: { w: MyWorkspace }) {
 					navigate({ to: '/' })
 				}}
 			/>
-		</Panel>
+		</Section>
 	)
 }

@@ -10,7 +10,6 @@ import { toast } from 'sonner'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Confirm, useLast } from '@/components/confirm'
-import { Panel, SimpleTable, Status } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -20,7 +19,10 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from '@/components/ui/dialog'
-import { Choice, Field } from '@/v6/form'
+import { Choice, Field } from '../form'
+import { Section } from '../section'
+import { StateWord } from '../state'
+import { type Col, Table } from '../table'
 
 export interface Channel {
 	id: string
@@ -34,9 +36,9 @@ export interface Channel {
 	hasSecret: boolean
 }
 
-const STATUS: Record<Channel['status'], ['ok' | 'idle' | 'err', string]> = {
+const STATUS: Record<Channel['status'], ['ok' | 'off' | 'err', string]> = {
 	on: ['ok', 'On'],
-	off: ['idle', 'Off until a test arrives'],
+	off: ['off', 'Off until a test arrives'],
 	'not-delivering': ['err', 'Not delivering'],
 }
 
@@ -135,14 +137,16 @@ function ChannelDialog({
 						</>
 					) : (
 						<>
-							<div className="grid gap-3 sm:grid-cols-[1fr_6rem]">
-								<Field
-									label="Mail server"
-									value={f.host ?? ''}
-									onChange={set('host')}
-									placeholder="smtp.zeptomail.com"
-									required
-								/>
+							<div className="grid gap-3 sm:grid-cols-4">
+								<div className="sm:col-span-3">
+									<Field
+										label="Mail server"
+										value={f.host ?? ''}
+										onChange={set('host')}
+										placeholder="smtp.zeptomail.com"
+										required
+									/>
+								</div>
 								<Field label="Port" value={f.port ?? ''} onChange={set('port')} required />
 							</div>
 							<Choice
@@ -213,13 +217,57 @@ export function Channels({ base, title, note }: { base: string; title: string; n
 		},
 		onError: (e) => toast.error(e.message),
 	})
+	const cols: Col<Channel>[] = [
+		{
+			id: 'name',
+			h: 'Channel',
+			cell: (c) => (
+				<div className="min-w-0">
+					<div className="font-medium">{c.name}</div>
+					<div className="max-w-80 truncate text-note text-ink-3">
+						{c.kind === 'email' ? `Email to ${c.config.to}` : `Telegram chat ${c.config.chatId}`}
+					</div>
+				</div>
+			),
+		},
+		{
+			id: 'state',
+			h: 'State',
+			cell: (c) => (
+				<div className="grid gap-1">
+					<StateWord tone={STATUS[c.status][0]}>{STATUS[c.status][1]}</StateWord>
+					{(why[c.id] || (c.status === 'not-delivering' && c.lastError)) && (
+						<span className="max-w-80 text-note break-words text-err-ink">{why[c.id] || c.lastError}</span>
+					)}
+				</div>
+			),
+		},
+		{
+			id: 'act',
+			h: <span className="sr-only">Change</span>,
+			className: 'text-right',
+			cell: (c) => (
+				<div className="flex justify-end gap-1.5">
+					<Button size="sm" variant="outline" disabled={test.isPending} onClick={() => test.mutate(c)}>
+						Send test
+					</Button>
+					<Button size="sm" variant="ghost" onClick={() => setDialog({ kind: c.kind, editing: c })}>
+						Edit
+					</Button>
+					<Button size="sm" variant="ghost" onClick={() => setRemoving(c)}>
+						Remove
+					</Button>
+				</div>
+			),
+		},
+	]
 	return (
 		<>
-			<Panel
+			<Section
 				title={title}
-				note={note}
-				actions={
-					<div className="flex gap-2">
+				hint={note}
+				action={
+					<div className="flex flex-wrap gap-2">
 						<Button size="sm" variant="outline" onClick={() => setDialog({ kind: 'email', editing: null })}>
 							Add email
 						</Button>
@@ -232,67 +280,19 @@ export function Channels({ base, title, note }: { base: string; title: string; n
 						</Button>
 					</div>
 				}
-				pad={false}
 			>
 				{channels.isError ? (
-					<p className="px-5 py-4 text-ink-2">The channels could not be read. {channels.error.message}</p>
+					<p className="text-ink-2">The channels could not be read. {channels.error.message}</p>
 				) : (
-					<SimpleTable
+					<Table
+						label={title}
 						rows={channels.data ?? []}
 						rowKey={(c) => c.id}
 						empty="No channel yet. Without one, problems show on Home and in Activity only."
-						cols={[
-							{
-								id: 'name',
-								h: 'Channel',
-								cell: (c) => (
-									<div>
-										<div className="font-medium">{c.name}</div>
-										<div className="text-[12px] text-ink-3">
-											{c.kind === 'email' ? `Email to ${c.config.to}` : `Telegram chat ${c.config.chatId}`}
-										</div>
-									</div>
-								),
-							},
-							{
-								id: 'state',
-								h: 'State',
-								cell: (c) => (
-									<div className="grid gap-1">
-										<Status tone={STATUS[c.status][0]}>{STATUS[c.status][1]}</Status>
-										{(why[c.id] || (c.status === 'not-delivering' && c.lastError)) && (
-											<span className="text-[12px] text-err-ink">{why[c.id] || c.lastError}</span>
-										)}
-									</div>
-								),
-							},
-							{
-								id: 'act',
-								h: '',
-								className: 'text-right',
-								cell: (c) => (
-									<div className="flex justify-end gap-1.5">
-										<Button
-											size="sm"
-											variant="outline"
-											disabled={test.isPending}
-											onClick={() => test.mutate(c)}
-										>
-											Send test
-										</Button>
-										<Button size="sm" variant="ghost" onClick={() => setDialog({ kind: c.kind, editing: c })}>
-											Edit
-										</Button>
-										<Button size="sm" variant="ghost" onClick={() => setRemoving(c)}>
-											Remove
-										</Button>
-									</div>
-								),
-							},
-						]}
+						cols={cols}
 					/>
 				)}
-			</Panel>
+			</Section>
 			<ChannelDialog
 				base={base}
 				kind={dialog?.kind ?? null}

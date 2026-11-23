@@ -17,14 +17,17 @@ import {
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
-import { Facts, PageTitle, Panel } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { useCurrentWorkspace } from '@/workspace'
-import { Choices } from '../databases/NewDatabaseDialog'
+import { Pairs } from '../pairs'
+import { Section } from '../section'
+import { Seg } from '../seg'
+import { StateWord } from '../state'
+import { SettingsHead } from './head'
 
 type Change = { on: boolean; provider: string; model: string; key?: string; capCents: number }
 
@@ -91,16 +94,28 @@ function SetupForm({ s }: { s: Settings }) {
 		})
 	}
 	return (
-		<form aria-label="Provider and key" onSubmit={submit} className="grid gap-3.5 text-[13px]" noValidate>
-			<Choices
-				label="Provider"
-				value={provider}
-				onChange={setProvider}
-				options={[
-					['anthropic', 'Anthropic (Claude)'],
-					['openrouter', 'OpenRouter'],
-				]}
-			/>
+		<form
+			aria-label="Provider and key"
+			onSubmit={submit}
+			className="grid max-w-112 gap-3.5 text-ui"
+			noValidate
+		>
+			<div className="grid gap-1.5">
+				<span aria-hidden="true" className="font-medium">
+					Provider
+				</span>
+				<div>
+					<Seg
+						label="Provider"
+						value={provider}
+						onChange={setProvider}
+						options={[
+							['anthropic', 'Anthropic (Claude)'],
+							['openrouter', 'OpenRouter'],
+						]}
+					/>
+				</div>
+			</div>
 			<div className="grid gap-1.5">
 				<label htmlFor={`${id}-key`} className="font-medium">
 					Key
@@ -115,7 +130,7 @@ function SetupForm({ s }: { s: Settings }) {
 						s.keySet && !changedProvider ? 'Saved. Paste a new key to replace it.' : 'Paste the key'
 					}
 				/>
-				<span className="text-[12px] text-ink-3">
+				<span className="text-note text-ink-3">
 					Written once and kept sealed on this server; it never reaches a browser again. {KEY_HELP[provider]}
 				</span>
 			</div>
@@ -125,7 +140,7 @@ function SetupForm({ s }: { s: Settings }) {
 				</label>
 				<select
 					id={`${id}-model`}
-					className="h-8 rounded-lg border bg-surface px-2.5 text-[13px]"
+					className="h-8 min-w-0 rounded-lg border border-line bg-surface px-2.5 text-ui"
 					value={model}
 					onChange={(e) => setModel(e.target.value)}
 				>
@@ -147,7 +162,7 @@ function SetupForm({ s }: { s: Settings }) {
 					value={cap}
 					onChange={(e) => setCap(e.target.value)}
 				/>
-				<span className="text-[12px] text-ink-3">
+				<span className="text-note text-ink-3">
 					At the cap the assistant pauses until the next month (UTC), and owners and admins are told once.
 				</span>
 			</div>
@@ -190,12 +205,12 @@ function WhatIsSent({ provider }: { provider: string }) {
 		],
 	]
 	return (
-		<Panel title={`What goes to ${PROVIDER_NAMES[provider] ?? 'the AI provider'}`}>
-			<div className="grid gap-4 text-[13px] md:grid-cols-3">
+		<Section title={`What goes to ${PROVIDER_NAMES[provider] ?? 'the AI provider'}`}>
+			<div className="grid gap-4 text-ui md:grid-cols-3">
 				{lists.map(([title, items]) => (
-					<div key={title}>
-						<b className="text-[13px]">{title}</b>
-						<ul className="mt-1 list-disc space-y-1 pl-[18px] text-ink-2">
+					<div key={title} className="min-w-0">
+						<b className="font-semibold">{title}</b>
+						<ul className="mt-1 list-disc space-y-1 pl-4.5 text-ink-2">
 							{items.map((i) => (
 								<li key={i}>{i}</li>
 							))}
@@ -203,7 +218,7 @@ function WhatIsSent({ provider }: { provider: string }) {
 					</div>
 				))}
 			</div>
-		</Panel>
+		</Section>
 	)
 }
 
@@ -218,12 +233,12 @@ export function AssistantSettings() {
 	const state = !s
 		? undefined
 		: !s.installationOn
-			? { tone: 'idle' as const, label: 'Off for the installation' }
+			? { tone: 'off' as const, label: 'Off for the installation' }
 			: paused
 				? { tone: 'warn' as const, label: 'Paused at the cap' }
 				: s.on
 					? { tone: 'ok' as const, label: 'On' }
-					: { tone: 'idle' as const, label: 'Off' }
+					: { tone: 'off' as const, label: 'Off' }
 	const toggle = (on: boolean) =>
 		s &&
 		save.mutate(
@@ -232,83 +247,76 @@ export function AssistantSettings() {
 		)
 	return (
 		<>
-			<PageTitle
-				kind="sparkles"
+			<SettingsHead
 				title="AI assistant"
-				state={state}
 				sentence="Members can ask about what they can see, from any page. It only looks: nothing it is asked changes anything. It runs on this server with your key; the key never reaches a browser."
 				actions={
-					s?.canChange && s.keySet ? (
-						s.on ? (
-							<Button size="sm" variant="outline" onClick={() => setTurningOff(true)}>
-								Turn off
-							</Button>
-						) : (
-							<Button size="sm" disabled={save.isPending} onClick={() => toggle(true)}>
-								Turn on
-							</Button>
-						)
+					state || (s?.canChange && s.keySet) ? (
+						<>
+							{state && <StateWord tone={state.tone}>{state.label}</StateWord>}
+							{s?.canChange &&
+								s.keySet &&
+								(s.on ? (
+									<Button size="sm" variant="outline" onClick={() => setTurningOff(true)}>
+										Turn off
+									</Button>
+								) : (
+									<Button size="sm" disabled={save.isPending} onClick={() => toggle(true)}>
+										Turn on
+									</Button>
+								))}
+						</>
 					) : undefined
 				}
 			/>
-			<div className="min-w-0 space-y-5">
+			<div className="grid min-w-0 grid-cols-1 gap-10">
 				{q.isPending && <Skeleton className="h-40 w-full" role="status" aria-label="Loading" />}
 				{q.isError && <FormError>{q.error.message}</FormError>}
 				{s && (
 					<>
-						{!s.installationOn && (
-							<Panel>
-								<p className="text-[13px]">
+						<div className="grid min-w-0 gap-4 empty:hidden">
+							{!s.installationOn && (
+								<p className="text-ink-2">
 									An instance admin has turned the assistant off for this whole installation.
 								</p>
-							</Panel>
-						)}
-						{s.installationOn && !s.keySet && (
-							<Panel>
-								<p className="text-[13px]">
+							)}
+							{s.installationOn && !s.keySet && (
+								<p className="text-ink-2">
 									The assistant is off. Turning it on lets members ask about what they can see; questions and
 									what the tools read go to the provider you choose, with your key, within your cap.
 								</p>
-							</Panel>
-						)}
-						{paused && (
-							<Panel>
-								<p className="text-[13px]">
+							)}
+							{paused && (
+								<p className="text-ink-2">
 									<span className="font-medium text-warn-ink">Paused at the cap.</span> {spentLine(s)} this
 									month.
 									{s.canChange ? ' Raise the cap to start it again now.' : ' It starts again next month.'}
 								</p>
-							</Panel>
-						)}
-						{s.keySet && (
-							<Facts
-								items={[
-									['Provider', PROVIDER_NAMES[s.provider] ?? s.provider],
-									['Model', MODEL_NAMES[s.model] ?? s.model],
-									['This month (UTC)', spentLine(s)],
-								]}
-							/>
-						)}
+							)}
+							{s.keySet && (
+								<Pairs
+									items={[
+										['Provider', PROVIDER_NAMES[s.provider] ?? s.provider],
+										['Model', MODEL_NAMES[s.model] ?? s.model],
+										['This month (UTC)', spentLine(s)],
+									]}
+								/>
+							)}
+						</div>
 						{s.canChange ? (
-							<Panel title="Provider and key">
+							<Section title="Provider and key">
 								<SetupForm s={s} />
-							</Panel>
+							</Section>
 						) : (
 							s.keySet && (
-								<Panel>
-									<p className="text-[13px]">
-										{PROVIDER_NAMES[s.provider]}, {MODEL_NAMES[s.model] ?? s.model}, {spentLine(s)} this
-										month. Only owners and admins change this.
-									</p>
-								</Panel>
+								<p className="text-ink-2">
+									{PROVIDER_NAMES[s.provider]}, {MODEL_NAMES[s.model] ?? s.model}, {spentLine(s)} this month.
+									Only owners and admins change this.
+								</p>
 							)
 						)}
 						{!s.canChange && !s.keySet && (
-							<Panel>
-								<p className="text-[13px]">
-									The assistant is not set up. Ask an owner or admin to set it up.
-								</p>
-							</Panel>
+							<p className="text-ink-2">The assistant is not set up. Ask an owner or admin to set it up.</p>
 						)}
 						<WhatIsSent provider={s.provider} />
 					</>
@@ -340,17 +348,15 @@ export function PlatformAssistant() {
 	})
 	const on = !!q.data?.installationOn
 	return (
-		<Panel title="The AI assistant on this installation">
-			<div className="flex items-start justify-between gap-4 text-[13px]">
-				<div className="space-y-1">
+		<Section title="The AI assistant on this installation">
+			<div className="flex items-start justify-between gap-4 text-ui">
+				<div className="min-w-0 space-y-1">
 					<p>
 						{on
 							? 'Workspaces may use the assistant. Each stays off until its owner or admin sets it up.'
 							: 'No workspace here can use the assistant.'}
 					</p>
-					<p className="text-[12px] text-muted-foreground">
-						On by default. AI clients (MCP) have their own switch.
-					</p>
+					<p className="text-note text-ink-3">On by default. AI clients (MCP) have their own switch.</p>
 				</div>
 				<Switch
 					aria-label="The assistant on this installation"
@@ -360,6 +366,6 @@ export function PlatformAssistant() {
 				/>
 			</div>
 			<FormError>{set.error?.message}</FormError>
-		</Panel>
+		</Section>
 	)
 }

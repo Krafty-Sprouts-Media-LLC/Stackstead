@@ -204,7 +204,7 @@ describe('AI clients', () => {
 		})
 		renderAt('/w/w1/settings/installation')
 		const panel = (await screen.findByText('AI clients on this installation')).closest(
-			'[data-slot="card"]',
+			'section',
 		) as HTMLElement
 		await userEvent.click(within(panel).getByRole('switch', { name: 'MCP on this installation' }))
 		await waitFor(() =>

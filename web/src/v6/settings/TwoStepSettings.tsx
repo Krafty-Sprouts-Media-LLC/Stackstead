@@ -1,5 +1,5 @@
-// Settings, You, Two-step sign-in: set up an authenticator app by scanning a
-// QR code (or typing the key), then confirming one code.
+// Settings, You, Two-step sign-in (v6): set up an authenticator app by
+// scanning a QR code (or typing the key), then confirming one code.
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { toast } from 'sonner'
@@ -8,7 +8,6 @@ import { api } from '@/api/client'
 import type { TwoFactorBegin } from '@/api/types'
 import { FormError } from '@/auth/layout'
 import { meQuery, useMe } from '@/auth/session'
-import { Panel, Status } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -20,8 +19,14 @@ import {
 } from '@/components/ui/dialog'
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp'
 import { Spinner } from '@/components/ui/spinner'
+import { Section } from '../section'
+import { StateWord } from '../state'
 
-/** A QR code drawn as SVG squares (dark on white, with a quiet border). */
+/**
+ * A QR code drawn as SVG squares (dark on white, with a quiet border). Its two
+ * colours are raw on purpose: a QR code must be dark on white to scan, in
+ * either theme (allowed in v6/retired.ts COLOUR_OK).
+ */
 export function QRCode({ text, label }: { text: string; label: string }) {
 	const { data, size } = encode(text, { border: 2 })
 	let d = ''
@@ -33,7 +38,8 @@ export function QRCode({ text, label }: { text: string; label: string }) {
 	return (
 		<svg
 			viewBox={`0 0 ${size} ${size}`}
-			className="size-44 rounded-md bg-white p-1"
+			className="size-44 rounded-md p-1"
+			style={{ background: '#ffffff' }}
 			role="img"
 			aria-label={label}
 		>
@@ -75,22 +81,22 @@ export function TwoStepSettings() {
 
 	return (
 		<>
-			<Panel
+			<Section
 				title="Two-step sign-in"
 				hint="After your password, you confirm it is you with a 6-digit code from an app on your phone. This is for your account, in every workspace."
 			>
-				<div className="grid gap-1.5 text-[13px] sm:grid-cols-[200px_1fr] sm:items-center">
-					<span className="font-medium">Authenticator app</span>
+				<div className="grid gap-1.5 border-y border-line py-2.5 sm:flex sm:items-center sm:gap-4">
+					<span className="font-medium sm:w-50 sm:shrink-0">Authenticator app</span>
 					{on ? (
-						<div>
-							<Status tone="ok">On</Status>
-							<p className="mt-1 text-[12px] text-muted-foreground">
+						<div className="min-w-0">
+							<StateWord tone="ok">On</StateWord>
+							<p className="mt-1 text-note text-ink-3">
 								Lost your phone? An instance admin can reset it for you from Settings, People.
 							</p>
 						</div>
 					) : (
 						<span className="flex flex-wrap items-center gap-2">
-							<Status tone="warn">Off</Status>
+							<StateWord tone="warn">Off</StateWord>
 							<Button size="sm" disabled={begin.isPending} onClick={() => begin.mutate()}>
 								{begin.isPending && <Spinner data-icon="inline-start" />}
 								Set up
@@ -101,7 +107,7 @@ export function TwoStepSettings() {
 				<div className="mt-2">
 					<FormError>{begin.error?.message}</FormError>
 				</div>
-			</Panel>
+			</Section>
 
 			<Dialog open={Boolean(begin.data)} onOpenChange={(o) => !o && close()}>
 				<DialogContent className="sm:max-w-md">
@@ -118,10 +124,10 @@ export function TwoStepSettings() {
 								text={begin.data.otpauthUrl}
 								label="QR code to add Stackstead to your authenticator app"
 							/>
-							<p className="text-center text-[12px] text-muted-foreground">
+							<p className="text-center text-note text-ink-3">
 								Can't scan? Type this key instead:
 								<br />
-								<span className="font-mono text-[13px] text-foreground select-all">
+								<span className="font-mono text-ui break-all text-ink select-all">
 									{keyFrom(begin.data.otpauthUrl)}
 								</span>
 							</p>

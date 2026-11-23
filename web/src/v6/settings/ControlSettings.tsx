@@ -8,13 +8,14 @@ import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
-import { Panel, Status } from '@/components/kit'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
-import { copy } from '../servers/AddServerDialog'
+import { copy } from '@/routes/servers/AddServerDialog'
+import { Section } from '../section'
+import { StateWord } from '../state'
 
 /** GET /api/v1/admin/control. */
 export type ControlInfo = {
@@ -34,19 +35,19 @@ export function isIPAddress(host: string): boolean {
 	return /^\d{1,3}(-\d{1,3}){3}\./.test(host)
 }
 
-const HTTPS: Record<ControlInfo['tls'], [tone: 'ok' | 'idle', word: string, text: string]> = {
+const HTTPS: Record<ControlInfo['tls'], [tone: 'ok' | 'off', word: string, text: string]> = {
 	auto: [
 		'ok',
 		'Automatic',
 		"A free public certificate from Let's Encrypt, renewed by itself. Until it is issued (port 80 must be open to the internet), a private certificate is used and browsers warn once.",
 	],
 	internal: [
-		'idle',
+		'off',
 		'Private certificate',
 		"Browsers warn until they trust this server's own certificate authority. Use this when the dashboard is not reachable from the internet.",
 	],
 	off: [
-		'idle',
+		'off',
 		'Off',
 		'The dashboard is served over plain HTTP, usually because a proxy in front of it handles HTTPS.',
 	],
@@ -54,56 +55,55 @@ const HTTPS: Record<ControlInfo['tls'], [tone: 'ok' | 'idle', word: string, text
 
 function Row({ label, help, children }: { label: string; help?: ReactNode; children: ReactNode }) {
 	return (
-		<div className="grid gap-1.5 py-3 text-[13px] first:pt-0 last:pb-0 sm:grid-cols-[200px_1fr]">
-			<div>
-				<p className="font-medium">{label}</p>
-			</div>
-			<div className="min-w-0">
+		<div className="grid gap-1.5 py-3 text-ui first:pt-0 last:pb-0 sm:flex sm:gap-4">
+			<p className="font-medium sm:w-50 sm:shrink-0">{label}</p>
+			<div className="min-w-0 flex-1">
 				{children}
-				{help && <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">{help}</p>}
+				{help && <p className="mt-1 text-note leading-relaxed text-ink-3">{help}</p>}
 			</div>
 		</div>
 	)
 }
+
+const TITLE = 'Dashboard address and HTTPS'
+const HINT =
+	'Where you and your team open Stackstead. It works straight after install, before you own a domain.'
 
 /** The section. */
 export function ControlSettings() {
 	const control = useQuery(controlQuery)
 	if (control.isPending)
 		return (
-			<Panel>
+			<Section title={TITLE} hint={HINT}>
 				<div className="space-y-2" role="status" aria-label="Loading">
 					<Skeleton className="h-6 w-1/2" />
 					<Skeleton className="h-6 w-2/3" />
 				</div>
-			</Panel>
+			</Section>
 		)
 	if (control.isError)
 		return (
-			<Panel>
+			<Section title={TITLE} hint={HINT}>
 				<div className="space-y-3">
 					<FormError>{control.error.message}</FormError>
 					<Button size="sm" variant="outline" onClick={() => control.refetch()}>
 						Try again
 					</Button>
 				</div>
-			</Panel>
+			</Section>
 		)
 	const c = control.data
 	const others = c.hosts.filter((h) => h !== c.primary)
 	const ipHost = c.hosts.find(isIPAddress)
 	const [tone, word, text] = HTTPS[c.tls]
 	return (
-		<Panel
-			title="Dashboard address and HTTPS"
-			hint="Where you and your team open Stackstead. It works straight after install, before you own a domain."
-		>
-			<div className="divide-y">
+		<Section title={TITLE} hint={HINT}>
+			<div className="divide-y divide-line">
 				<Row label="Dashboard address">
 					<div className="flex flex-wrap items-center gap-2">
 						<a
 							href={c.publicUrl}
-							className="font-mono break-all underline decoration-border underline-offset-2 hover:decoration-foreground"
+							className="font-mono break-all underline decoration-line-strong underline-offset-2 hover:decoration-ink"
 						>
 							{c.publicUrl}
 						</a>
@@ -117,12 +117,12 @@ export function ControlSettings() {
 						</Button>
 					</div>
 					{others.length > 0 && (
-						<p className="mt-1 text-[12px] text-muted-foreground">
+						<p className="mt-1 text-note text-ink-3">
 							{others.length === 1 ? 'The old address' : 'Older addresses'}{' '}
 							{others.map((h, i) => (
 								<span key={h}>
 									{i > 0 && ', '}
-									<span className="font-mono">{h}</span>
+									<span className="font-mono break-all">{h}</span>
 								</span>
 							))}{' '}
 							{others.length === 1 ? 'keeps' : 'keep'} working and redirect{others.length === 1 ? 's' : ''}{' '}
@@ -131,7 +131,7 @@ export function ControlSettings() {
 					)}
 				</Row>
 				<Row label="HTTPS" help={text}>
-					<Status tone={tone}>{word}</Status>
+					<StateWord tone={tone}>{word}</StateWord>
 				</Row>
 				<Row
 					label="Use your own domain"
@@ -141,7 +141,7 @@ export function ControlSettings() {
 					{ipHost && ipHost !== c.primary && <GoBack host={ipHost} />}
 				</Row>
 			</div>
-		</Panel>
+		</Section>
 	)
 }
 
@@ -189,7 +189,7 @@ function OwnDomain({ c }: { c: ControlInfo }) {
 					}}
 					placeholder="panel.example.com"
 					aria-label="Your own domain"
-					className="h-8 max-w-xs font-mono text-[13px]"
+					className="h-8 max-w-xs min-w-0 flex-1 font-mono text-ui"
 					disabled={set.isPending}
 				/>
 				<Button
@@ -203,7 +203,7 @@ function OwnDomain({ c }: { c: ControlInfo }) {
 				</Button>
 			</form>
 			{set.isPending && (
-				<p className="text-[13px] text-muted-foreground" aria-live="polite">
+				<p className="text-ui break-words text-ink-3" aria-live="polite">
 					Checking that {host} points here, then getting its certificate. This can take up to a minute.
 				</p>
 			)}
@@ -220,11 +220,11 @@ function OwnDomain({ c }: { c: ControlInfo }) {
 				</Alert>
 			)}
 			{set.isSuccess && (
-				<p className="text-[13px]" aria-live="polite">
-					<Status tone="ok">Switched</Status>{' '}
+				<p className="text-ui" aria-live="polite">
+					<StateWord tone="ok">Switched</StateWord>{' '}
 					<a
 						href={set.data.publicUrl}
-						className="font-medium underline decoration-border underline-offset-2 hover:decoration-foreground"
+						className="font-medium break-all underline decoration-line-strong underline-offset-2 hover:decoration-ink"
 					>
 						Open {set.data.publicUrl}
 					</a>

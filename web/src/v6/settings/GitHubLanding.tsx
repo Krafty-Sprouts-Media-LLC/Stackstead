@@ -8,7 +8,6 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { api } from '@/api/client'
 import { useMe } from '@/auth/session'
-import { PageHeader, Panel } from '@/components/kit'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { buttonVariants } from '@/components/ui/button'
 
@@ -45,9 +44,9 @@ export function GitHubLanding({ step, ws, ref }: GitHubReturn) {
 		reason.data?.message ?? 'Try again from Settings, GitHub.',
 	]
 	return (
-		<div className="mx-auto max-w-xl p-6">
-			<PageHeader title="GitHub" />
-			<Panel>
+		<div className="mx-auto max-w-270 px-4 py-3">
+			<div className="mx-auto max-w-xl py-6">
+				<h1 className="mb-7 text-title font-semibold tracking-tight">GitHub</h1>
 				<Alert variant={SAID[step ?? ''] ? 'default' : 'destructive'}>
 					<AlertTitle>{title}</AlertTitle>
 					<AlertDescription>{text}</AlertDescription>
@@ -61,7 +60,7 @@ export function GitHubLanding({ step, ws, ref }: GitHubReturn) {
 						Back to Settings, Git
 					</Link>
 				)}
-			</Panel>
+			</div>
 		</div>
 	)
 }

@@ -1,4 +1,4 @@
-// Settings, Platform, People (instance admins): every account on this
+// Settings, Platform, People (v6, instance admins): every account on this
 // installation, with how many workspaces each is in (never which), and the
 // account-level fixes: reset two-step sign-in, a password link, and instance
 // admin on or off.
@@ -12,7 +12,6 @@ import type { Account } from '@/api/types'
 import { FormError } from '@/auth/layout'
 import { meQuery, useMe } from '@/auth/session'
 import { Confirm, useLast } from '@/components/confirm'
-import { Hint, Panel, SimpleTable, Status, Tag } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -31,8 +30,12 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ago } from '@/lib/format'
+import { copy } from '@/routes/servers/AddServerDialog'
 import { useCurrentWorkspace } from '@/workspace'
-import { copy } from '../servers/AddServerDialog'
+import { Section } from '../section'
+import { StateWord } from '../state'
+import { type Col, Table } from '../table'
+import { Tag } from '../tag'
 
 const usersQuery = {
 	queryKey: ['admin', 'users'],
@@ -56,120 +59,111 @@ export function PeopleSettings() {
 	const lastLink = useLast(link)
 	const refresh = () => qc.invalidateQueries({ queryKey: usersQuery.queryKey })
 
+	const cols: Col<Account>[] = [
+		{
+			id: 'person',
+			h: 'Person',
+			cell: (a) => (
+				<span className="inline-flex min-w-0 items-center gap-1.5">
+					<span className="font-medium break-all">{a.email}</span>
+					{a.id === myId && <Tag>You</Tag>}
+				</span>
+			),
+		},
+		{ id: 'ws', h: 'Workspaces', className: 'tabular-nums', cell: (a) => a.workspaces },
+		{
+			id: '2fa',
+			h: 'Two-step',
+			cell: (a) =>
+				a.totpEnabled ? <StateWord tone="ok">On</StateWord> : <StateWord tone="warn">Off</StateWord>,
+		},
+		{
+			id: 'admin',
+			h: 'Instance admin',
+			cell: (a) => (a.instanceAdmin ? <Tag>Instance admin</Tag> : <span className="text-ink-3">No</span>),
+		},
+		{
+			id: 'last',
+			h: 'Last sign-in',
+			cell: (a) => <span className="whitespace-nowrap">{a.lastLoginAt ? ago(a.lastLoginAt) : 'Never'}</span>,
+		},
+		{
+			id: 'actions',
+			h: <span className="sr-only">Actions</span>,
+			className: 'w-10 text-right',
+			cell: (a) => (
+				<DropdownMenu>
+					<DropdownMenuTrigger
+						render={<Button variant="ghost" size="icon-sm" aria-label={`Actions for ${a.email}`} />}
+					>
+						<EllipsisIcon />
+					</DropdownMenuTrigger>
+					<DropdownMenuContent align="end" className="min-w-56">
+						{a.totpEnabled && (
+							<DropdownMenuItem onClick={() => setReset(a)}>Reset two-step sign-in</DropdownMenuItem>
+						)}
+						<DropdownMenuItem
+							onClick={async () => {
+								setLinkError('')
+								try {
+									const r = await api<{ link: string; expiresAt: string }>(
+										`/api/v1/admin/users/${a.id}/password-link`,
+										{ method: 'POST' },
+									)
+									setLink({ email: a.email, ...r })
+								} catch (err) {
+									setLinkError(err instanceof Error ? err.message : 'Could not create a password link.')
+								}
+							}}
+						>
+							Password link
+						</DropdownMenuItem>
+						<DropdownMenuSeparator />
+						<DropdownMenuItem onClick={() => setAdmin(a)}>
+							{a.instanceAdmin ? 'Remove instance admin' : 'Make instance admin'}
+						</DropdownMenuItem>
+					</DropdownMenuContent>
+				</DropdownMenu>
+			),
+		},
+	]
+
 	return (
-		<div className="space-y-5">
-			<Panel
-				title={`People on this installation${users.data ? ` (${users.data.length})` : ''}`}
+		<>
+			<Section
+				title="People on this installation"
+				count={users.data?.length}
 				hint="Every account on this installation. You see how many workspaces each person is in, never which ones. Only instance admins see this."
-				pad={false}
 			>
 				{users.isPending ? (
-					<div className="space-y-2 p-4" role="status" aria-label="Loading people">
+					<div className="space-y-2" role="status" aria-label="Loading people">
 						<Skeleton className="h-8 w-full" />
 						<Skeleton className="h-8 w-full" />
 					</div>
 				) : users.isError ? (
-					<div className="space-y-3 p-4">
+					<div className="space-y-3">
 						<FormError>{users.error.message}</FormError>
 						<Button size="sm" variant="outline" onClick={() => users.refetch()}>
 							Try again
 						</Button>
 					</div>
 				) : (
-					<div className="overflow-x-auto">
-						<SimpleTable
-							rows={users.data}
-							rowKey={(a) => a.id}
-							cols={[
-								{
-									id: 'person',
-									h: 'Person',
-									cell: (a) => (
-										<span className="inline-flex items-center gap-1.5">
-											<span className="font-medium">{a.email}</span>
-											{a.id === myId && <Tag>You</Tag>}
-										</span>
-									),
-								},
-								{ id: 'ws', h: 'Workspaces', className: 'tabular-nums', cell: (a) => a.workspaces },
-								{
-									id: '2fa',
-									h: 'Two-step',
-									cell: (a) =>
-										a.totpEnabled ? <Status tone="ok">On</Status> : <Status tone="warn">Off</Status>,
-								},
-								{
-									id: 'admin',
-									h: 'Instance admin',
-									cell: (a) =>
-										a.instanceAdmin ? (
-											<Tag>Instance admin</Tag>
-										) : (
-											<span className="text-muted-foreground">No</span>
-										),
-								},
-								{
-									id: 'last',
-									h: 'Last sign-in',
-									cell: (a) => (
-										<span className="whitespace-nowrap">{a.lastLoginAt ? ago(a.lastLoginAt) : 'Never'}</span>
-									),
-								},
-								{
-									id: 'actions',
-									h: <span className="sr-only">Actions</span>,
-									className: 'w-10 text-right',
-									cell: (a) => (
-										<DropdownMenu>
-											<DropdownMenuTrigger
-												render={
-													<Button variant="ghost" size="icon-sm" aria-label={`Actions for ${a.email}`} />
-												}
-											>
-												<EllipsisIcon />
-											</DropdownMenuTrigger>
-											<DropdownMenuContent align="end" className="min-w-56">
-												{a.totpEnabled && (
-													<DropdownMenuItem onClick={() => setReset(a)}>
-														Reset two-step sign-in
-													</DropdownMenuItem>
-												)}
-												<DropdownMenuItem
-													onClick={async () => {
-														setLinkError('')
-														try {
-															const r = await api<{ link: string; expiresAt: string }>(
-																`/api/v1/admin/users/${a.id}/password-link`,
-																{ method: 'POST' },
-															)
-															setLink({ email: a.email, ...r })
-														} catch (err) {
-															setLinkError(
-																err instanceof Error ? err.message : 'Could not create a password link.',
-															)
-														}
-													}}
-												>
-													Password link
-												</DropdownMenuItem>
-												<DropdownMenuSeparator />
-												<DropdownMenuItem onClick={() => setAdmin(a)}>
-													{a.instanceAdmin ? 'Remove instance admin' : 'Make instance admin'}
-												</DropdownMenuItem>
-											</DropdownMenuContent>
-										</DropdownMenu>
-									),
-								},
-							]}
-						/>
-					</div>
+					<Table
+						label="People"
+						rows={users.data}
+						rowKey={(a) => a.id}
+						empty="Nothing here yet."
+						cols={cols}
+					/>
 				)}
-			</Panel>
-			<FormError>{linkError}</FormError>
-			<Hint>
-				Instance admins manage the installation: people, workspaces and the control server. Being an instance
-				admin gives no access to a workspace's apps; that still needs a role in the workspace.
-			</Hint>
+				<div className="mt-3 grid gap-2">
+					<FormError>{linkError}</FormError>
+					<p className="max-w-170 text-note text-ink-3">
+						Instance admins manage the installation: people, workspaces and the control server. Being an
+						instance admin gives no access to a workspace's apps; that still needs a role in the workspace.
+					</p>
+				</div>
+			</Section>
 
 			<Confirm
 				open={reset != null}
@@ -233,8 +227,8 @@ export function PeopleSettings() {
 						</DialogDescription>
 					</DialogHeader>
 					{link && (
-						<div className="relative">
-							<pre className="overflow-x-auto rounded-md bg-muted p-3 pr-20 font-mono text-[12px] break-all whitespace-pre-wrap">
+						<div className="relative min-w-0">
+							<pre className="overflow-x-auto rounded-lg bg-sunken p-3 pr-20 font-mono text-note break-all whitespace-pre-wrap ring-1 ring-line">
 								{link.link}
 							</pre>
 							<Button
@@ -253,6 +247,6 @@ export function PeopleSettings() {
 					</DialogFooter>
 				</DialogContent>
 			</Dialog>
-		</div>
+		</>
 	)
 }

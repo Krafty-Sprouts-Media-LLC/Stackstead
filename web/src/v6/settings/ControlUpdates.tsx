@@ -10,13 +10,14 @@ import { api } from '@/api/client'
 import { type UpdatesState, updatesQuery } from '@/api/updates'
 import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
-import { Panel, StatusPill } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { ago } from '@/lib/format'
+import { Section } from '../section'
+import { StateWord } from '../state'
 
 const DAYS: [number, string][] = [
 	[1, 'Mon'],
@@ -79,21 +80,25 @@ export function ControlUpdates() {
 	const update = () => (s?.backupSet ? apply.mutate(false) : setAsking(true))
 
 	return (
-		<section aria-label="Updates">
-			<Panel
+		<>
+			<Section
 				title="Updates"
-				note={s ? `Running ${s.running}` : undefined}
-				actions={
-					s?.sourceSet ? (
-						<Button
-							size="sm"
-							variant="outline"
-							disabled={check.isPending || busy}
-							onClick={() => check.mutate()}
-						>
-							{check.isPending && <Spinner data-icon="inline-start" />}
-							Check now
-						</Button>
+				action={
+					s ? (
+						<div className="flex min-w-0 flex-wrap items-center gap-3">
+							<span className="text-note break-all text-ink-3">{`Running ${s.running}`}</span>
+							{s.sourceSet && (
+								<Button
+									size="sm"
+									variant="outline"
+									disabled={check.isPending || busy}
+									onClick={() => check.mutate()}
+								>
+									{check.isPending && <Spinner data-icon="inline-start" />}
+									Check now
+								</Button>
+							)}
+						</div>
 					) : undefined
 				}
 			>
@@ -102,7 +107,7 @@ export function ControlUpdates() {
 				) : !state.data ? (
 					<FormError>{state.error?.message}</FormError>
 				) : (
-					<div className="grid gap-4 text-[13px]">
+					<div className="grid gap-4 text-ui">
 						<LastResult s={state.data} />
 						<Status s={state.data} busy={busy} onUpdate={update} applying={apply.isPending} />
 						<FormError>{check.error?.message ?? apply.error?.message}</FormError>
@@ -110,7 +115,7 @@ export function ControlUpdates() {
 						<SourceForm s={state.data} />
 					</div>
 				)}
-			</Panel>
+			</Section>
 			<Confirm
 				open={asking}
 				onOpenChange={setAsking}
@@ -119,7 +124,7 @@ export function ControlUpdates() {
 				action="Update anyway"
 				onConfirm={() => apply.mutateAsync(true)}
 			/>
-		</section>
+		</>
 	)
 }
 
@@ -143,15 +148,15 @@ function Status({
 				<b>Updating to {p.version}</b>
 				<ol className="grid gap-1.5">
 					{STEPS.map(([k, label], i) => (
-						<li key={k} className="flex items-center gap-2">
-							<StatusPill tone={i < at ? 'ok' : i === at ? 'run' : 'idle'}>
+						<li key={k} className="flex max-w-full min-w-0 items-center gap-2">
+							<StateWord tone={i < at ? 'ok' : i === at ? 'run' : 'off'}>
 								{i < at ? 'Done' : i === at ? 'Now' : 'Next'}
-							</StatusPill>
+							</StateWord>
 							{label}
 						</li>
 					))}
 				</ol>
-				<p className="text-muted-foreground">
+				<p className="text-ink-3">
 					The dashboard is gone for about a minute. This page comes back by itself.
 				</p>
 			</div>
@@ -162,18 +167,20 @@ function Status({
 		<div className="grid gap-3">
 			{s.checkError && (
 				<p>
-					<StatusPill tone="err">{s.checkError}</StatusPill>
+					<StateWord tone="err" className="whitespace-normal">
+						{s.checkError}
+					</StateWord>
 					{s.checkedAt && (
-						<span className="ml-2 text-muted-foreground">
-							{ago(s.checkedAt)}. Nothing was offered or changed.
-						</span>
+						<span className="ml-2 text-ink-3">{ago(s.checkedAt)}. Nothing was offered or changed.</span>
 					)}
 				</p>
 			)}
 			{p?.error && (
 				<p>
-					<StatusPill tone="warn">The update did not start</StatusPill>{' '}
-					<span className="ml-1">{p.error}</span>
+					<StateWord tone="warn" className="whitespace-normal">
+						The update did not start
+					</StateWord>{' '}
+					<span className="ml-1 break-words">{p.error}</span>
 				</p>
 			)}
 			{s.offer ? (
@@ -189,14 +196,14 @@ function Status({
 					)}
 					{s.undone === s.offer.version && (
 						<p>
-							<StatusPill tone="warn">
+							<StateWord tone="warn" className="whitespace-normal">
 								{s.undone} did not start, so {s.running} came back by itself
-							</StatusPill>{' '}
+							</StateWord>{' '}
 							Nothing was lost. It will not be tried again by itself.
 						</p>
 					)}
 					<Changelog text={s.offer.changelog} />
-					<p className="text-muted-foreground">
+					<p className="text-ink-3">
 						Before it starts, Stackstead is backed up. The dashboard is gone for about a minute while it
 						switches, and {s.running} comes back by itself if the new version does not start.
 					</p>
@@ -210,7 +217,7 @@ function Status({
 			) : (
 				!s.checkError && (
 					<p>
-						<StatusPill tone="ok">Up to date</StatusPill>{' '}
+						<StateWord tone="ok">Up to date</StateWord>{' '}
 						<span className="ml-1">
 							{s.running} is the newest on your channel{s.checkedAt ? `. Checked ${ago(s.checkedAt)}.` : '.'}
 						</span>
@@ -239,13 +246,15 @@ function LastResult({ s }: { s: UpdatesState }) {
 	if (!l) return null
 	const tone = l.outcome === 'updated' ? 'ok' : l.outcome === 'undone' ? 'warn' : 'err'
 	return (
-		<div className="grid gap-1.5 rounded-md border p-3">
+		<div className="grid gap-1.5 rounded-xl p-3 ring-1 ring-line">
 			<p>
-				<StatusPill tone={tone}>{(ENDED[l.outcome] ?? ENDED.failed)(l)}</StatusPill>
-				<span className="ml-2 text-muted-foreground">{ago(l.at)}. It is in Activity.</span>
+				<StateWord tone={tone} className="whitespace-normal">
+					{(ENDED[l.outcome] ?? ENDED.failed)(l)}
+				</StateWord>
+				<span className="ml-2 text-ink-3">{ago(l.at)}. It is in Activity.</span>
 			</p>
 			{l.output && l.outcome !== 'updated' && (
-				<pre className="max-h-40 overflow-auto rounded bg-muted/40 p-2 font-mono text-[12px] whitespace-pre-wrap">
+				<pre className="max-h-40 overflow-auto rounded-lg bg-sunken p-2 font-mono text-note break-words whitespace-pre-wrap">
 					{l.output}
 				</pre>
 			)}
@@ -271,13 +280,11 @@ function Changelog({ text }: { text: string }) {
 	}
 	if (!blocks.length) return null
 	return (
-		<div className="grid max-h-56 gap-1.5 overflow-auto rounded-md border p-3">
+		<div className="grid max-h-56 gap-1.5 overflow-auto rounded-xl p-3 ring-1 ring-line">
 			{blocks.map((b) => (
 				<div key={`${b.head ?? ''}|${b.items[0] ?? ''}`} className="grid gap-1">
 					{b.head && (
-						<span className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-							{b.head}
-						</span>
+						<span className="text-tag font-medium tracking-wide text-ink-3 uppercase">{b.head}</span>
 					)}
 					<ul className="list-disc space-y-0.5 pl-5">
 						{b.items.map((x) => (
@@ -308,7 +315,7 @@ function AutoForm({ s }: { s: UpdatesState }) {
 		onSuccess: () => qc.invalidateQueries({ queryKey: updatesQuery.queryKey }),
 	})
 	return (
-		<div className="grid gap-2.5 border-t pt-4">
+		<div className="grid gap-2.5 border-t border-line pt-4">
 			<b>Update by itself</b>
 			<label htmlFor="upd-auto" className="flex cursor-pointer items-center gap-2">
 				<Checkbox
@@ -319,17 +326,17 @@ function AutoForm({ s }: { s: UpdatesState }) {
 				/>
 				Update automatically
 			</label>
-			<p className="text-[12px] text-muted-foreground">
+			<p className="text-note text-ink-3">
 				{s.autoWaiting || "Off unless you tick it. Needs Stackstead's own backup."}
 			</p>
 			<div className="flex flex-wrap items-center gap-3">
-				<label htmlFor="upd-hour" className="flex items-center gap-2">
+				<label htmlFor="upd-hour" className="flex max-w-full min-w-0 items-center gap-2">
 					Between
 					<select
 						id="upd-hour"
 						value={hour}
 						onChange={(e) => setHour(Number(e.target.value))}
-						className="h-8 rounded-md border bg-transparent px-2"
+						className="h-8 max-w-full min-w-0 rounded-lg border border-line bg-surface px-2"
 					>
 						{HOURS.map((h) => (
 							<option key={`h${h}`} value={h}>
@@ -338,13 +345,13 @@ function AutoForm({ s }: { s: UpdatesState }) {
 						))}
 					</select>
 				</label>
-				<label htmlFor="upd-tz" className="flex items-center gap-2">
+				<label htmlFor="upd-tz" className="flex max-w-full min-w-0 items-center gap-2">
 					Time zone
 					<select
 						id="upd-tz"
 						value={timeZone}
 						onChange={(e) => setTimeZone(e.target.value)}
-						className="h-8 rounded-md border bg-transparent px-2"
+						className="h-8 max-w-full min-w-0 rounded-lg border border-line bg-surface px-2"
 					>
 						{zones.map((z) => (
 							<option key={z} value={z}>
@@ -353,13 +360,13 @@ function AutoForm({ s }: { s: UpdatesState }) {
 						))}
 					</select>
 				</label>
-				<label htmlFor="upd-channel" className="flex items-center gap-2">
+				<label htmlFor="upd-channel" className="flex max-w-full min-w-0 items-center gap-2">
 					Channel
 					<select
 						id="upd-channel"
 						value={channel}
 						onChange={(e) => setChannel(e.target.value)}
-						className="h-8 rounded-md border bg-transparent px-2"
+						className="h-8 max-w-full min-w-0 rounded-lg border border-line bg-surface px-2"
 					>
 						<option value="rc">Pre-releases too (rc)</option>
 						<option value="final">Final versions only</option>
@@ -409,11 +416,11 @@ function SourceForm({ s }: { s: UpdatesState }) {
 		},
 	})
 	return (
-		<div className="grid gap-2.5 border-t pt-4">
+		<div className="grid gap-2.5 border-t border-line pt-4">
 			<b>{s.sourceSet ? 'Where updates come from' : 'Where updates come from: not set yet'}</b>
 			{s.sourceSet && !open ? (
 				<p className="flex flex-wrap items-center gap-2">
-					<span className="font-mono text-[12px]">
+					<span className="min-w-0 font-mono text-note break-all">
 						{s.endpoint}/{s.bucket}
 					</span>
 					<Button size="sm" variant="outline" onClick={() => setOpen(true)}>
@@ -428,7 +435,7 @@ function SourceForm({ s }: { s: UpdatesState }) {
 						save.mutate()
 					}}
 				>
-					<p className="text-muted-foreground">
+					<p className="text-ink-3">
 						The release bucket's address and a key that can only read it. The key is shown once, never again.
 					</p>
 					{(

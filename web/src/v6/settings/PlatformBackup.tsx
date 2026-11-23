@@ -9,7 +9,6 @@ import { toast } from 'sonner'
 import { type ServiceCoverage, STATE_LABEL, type Storage, usedOf } from '@/api/backups'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
-import { KV, Panel, Status } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -20,8 +19,11 @@ import {
 	DialogTitle,
 } from '@/components/ui/dialog'
 import { ago } from '@/lib/format'
-import { Field } from '@/v6/form'
-import { STATE_TONE } from '../backups/state-tone'
+import { STATE_DOT } from '../backups/shared'
+import { Field } from '../form'
+import { Pairs } from '../pairs'
+import { Section } from '../section'
+import { StateWord } from '../state'
 import { Channels } from './NotificationsSettings'
 
 const BASE = '/api/v1/instance/backup'
@@ -128,7 +130,7 @@ function KitDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: bo
 				{kit.isPending && <p className="text-ink-2">Opening the keys…</p>}
 				{kit.isError && <FormError>{kit.error.message}</FormError>}
 				{kit.data && (
-					<pre className="max-h-72 overflow-auto rounded-lg border bg-sunken p-3 text-[12px] whitespace-pre-wrap">
+					<pre className="max-h-72 overflow-auto rounded-lg border border-line bg-sunken p-3 text-note break-words whitespace-pre-wrap">
 						{kit.data.kit}
 					</pre>
 				)}
@@ -155,11 +157,10 @@ export function PlatformBackup() {
 	const st = state.data?.storage
 	return (
 		<>
-			<Panel
+			<Section
 				title="Stackstead's own backup"
-				note="Every hour: its database and its data folder, kept 48 hours hourly and 30 days daily."
-				actions={
-					<div className="flex gap-2">
+				action={
+					<div className="flex flex-wrap gap-2">
 						<Button size="sm" variant="outline" onClick={() => setEditing(true)}>
 							{st ? 'Change storage' : 'Choose a storage'}
 						</Button>
@@ -169,26 +170,30 @@ export function PlatformBackup() {
 					</div>
 				}
 			>
+				<p className="mb-3 text-note text-ink-3">
+					Every hour: its database and its data folder, kept 48 hours hourly and 30 days daily.
+				</p>
 				{state.isError ? (
 					<p className="text-ink-2">It could not be read. {state.error.message}</p>
 				) : !c ? (
 					<p className="text-ink-2">Looking…</p>
 				) : (
-					<KV
+					<Pairs
 						items={[
 							[
 								'State',
-								<Status
+								<StateWord
 									key="state"
-									tone={STATE_TONE[c.state]}
-								>{`${STATE_LABEL[c.state]}. ${c.reason}`}</Status>,
+									tone={STATE_DOT[c.state]}
+									className="whitespace-normal"
+								>{`${STATE_LABEL[c.state]}. ${c.reason}`}</StateWord>,
 							],
 							['Last good backup', c.lastOk ? ago(c.lastOk) : 'none yet'],
 							['Storage', st ? `${st.name}, ${usedOf(st)}` : 'none'],
 						]}
 					/>
 				)}
-			</Panel>
+			</Section>
 			<Channels
 				base="/api/v1/instance/notifications/channels"
 				title="Channels for this installation"

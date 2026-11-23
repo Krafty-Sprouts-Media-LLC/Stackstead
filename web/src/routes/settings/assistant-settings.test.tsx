@@ -149,7 +149,7 @@ describe('AI assistant settings', () => {
 		})
 		renderAt('/w/w1/settings/installation')
 		const panel = (await screen.findByText('The AI assistant on this installation')).closest(
-			'[data-slot="card"]',
+			'section',
 		) as HTMLElement
 		await userEvent.click(within(panel).getByRole('switch', { name: 'The assistant on this installation' }))
 		await waitFor(() =>

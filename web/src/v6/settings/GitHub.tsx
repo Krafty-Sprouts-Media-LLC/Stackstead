@@ -9,10 +9,12 @@ import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { useMe } from '@/auth/session'
 import { Confirm } from '@/components/confirm'
-import { EmptyState, Hint, Panel, Status } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
+import { Empty } from '../empty'
+import { Section } from '../section'
+import { StateWord } from '../state'
 
 /** GET /workspaces/{ws}/github */
 type GitHubStatus = {
@@ -77,11 +79,11 @@ export function GitHubSettings() {
 	if (!s) return <FormError>{status.error?.message}</FormError>
 
 	return (
-		<div className="space-y-5">
-			<Panel
+		<div className="grid gap-10">
+			<Section
 				title="GitHub app"
 				hint="Services build from GitHub through one app on this control server. It reads code and reports each deploy back on the commit."
-				actions={
+				action={
 					instanceAdmin &&
 					(s.connected ? (
 						<Button size="sm" variant="ghost" disabled={connect.isPending} onClick={() => setReplacing(true)}>
@@ -95,29 +97,29 @@ export function GitHubSettings() {
 				}
 			>
 				{s.connected && s.app ? (
-					<p className="text-[13px]">
-						<span className="font-mono text-[12px]">{s.app.slug}</span>{' '}
-						<span className="text-muted-foreground">owned by {s.app.owner}</span>
+					<p className="min-w-0 text-ui break-words">
+						<span className="font-mono text-note">{s.app.slug}</span>{' '}
+						<span className="text-ink-3">owned by {s.app.owner}</span>
 					</p>
 				) : instanceAdmin ? (
-					<Hint>
+					<p className="text-note text-ink-3">
 						GitHub creates the app from Stackstead's settings: it can read code and commit checks, and write
 						checks and deployments. Nothing else.
-					</Hint>
+					</p>
 				) : (
-					<Hint>
+					<p className="text-note text-ink-3">
 						An instance admin connects GitHub to this control server, once. Ask one to do it here, in
 						Settings, GitHub.
-					</Hint>
+					</p>
 				)}
 				<FormError>{connect.error?.message}</FormError>
-			</Panel>
+			</Section>
 
 			{s.connected && (
-				<Panel
+				<Section
 					title="Accounts and organisations"
 					hint={`Repositories of these can be built by services in ${w.name}.`}
-					actions={
+					action={
 						manage && (
 							<Button size="sm" disabled={install.isPending} onClick={() => install.mutate()}>
 								Add an account or organisation
@@ -126,29 +128,28 @@ export function GitHubSettings() {
 					}
 				>
 					{s.installations.length === 0 ? (
-						<EmptyState
-							icon="ph-github-logo"
+						<Empty
 							title="No accounts yet"
 							text="Add the GitHub account or organisation that holds your code. You choose which repositories GitHub shares."
 						/>
 					) : (
-						<ul className="divide-y">
+						<ul className="divide-y divide-line border-y border-line">
 							{s.installations.map((i) => (
 								<li
 									key={i.id}
-									className="flex items-center justify-between gap-3 py-2 text-[13px] first:pt-0 last:pb-0"
+									className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2.5 text-ui"
 								>
-									<span>
+									<span className="min-w-0 break-words">
 										<span className="font-medium">{i.accountLogin}</span>{' '}
-										<span className="text-muted-foreground">
+										<span className="text-ink-3">
 											{i.accountType === 'Organization' ? 'organisation' : 'account'}
 										</span>
 									</span>
 									<span className="flex items-center gap-3">
 										{i.suspended ? (
-											<Status tone="err">GitHub access was removed</Status>
+											<StateWord tone="err">GitHub access was removed</StateWord>
 										) : (
-											<span className="text-muted-foreground">
+											<span className="text-ink-3">
 												{i.repositories} repositor{i.repositories === 1 ? 'y' : 'ies'}
 											</span>
 										)}
@@ -163,7 +164,7 @@ export function GitHubSettings() {
 						</ul>
 					)}
 					<FormError>{install.error?.message}</FormError>
-				</Panel>
+				</Section>
 			)}
 			<Confirm
 				open={replacing}

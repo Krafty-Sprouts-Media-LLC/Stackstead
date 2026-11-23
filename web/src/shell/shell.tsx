@@ -443,7 +443,9 @@ export function Shell({ children }: { children: ReactNode }) {
 function Frame({ children }: { children: ReactNode }) {
 	const path = useRouterState({ select: (s) => s.location.pathname })
 	const ws = useWorkspace()
-	const thing = ws ? thingAt(path) : undefined
+	// Settings (v6) lists its sections on its own page, so it opens no second menu.
+	const at = ws ? thingAt(path) : undefined
+	const thing = at?.kind === 'settings' ? undefined : at
 	const [open, setOpen] = useState(false)
 	const running = useQuery({ ...workspaceDeploymentsQuery(ws?.id ?? '', 'status=running'), enabled: !!ws })
 	// Inside a thing the platform menu folds to icons; on a narrow screen it stays

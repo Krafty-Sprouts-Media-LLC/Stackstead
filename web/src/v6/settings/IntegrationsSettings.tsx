@@ -10,7 +10,6 @@ import { toast } from 'sonner'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Confirm, useLast } from '@/components/confirm'
-import { EmptyState, Hint, Panel, SimpleTable, Status } from '@/components/kit'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
@@ -26,8 +25,13 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { ago, when } from '@/lib/format'
 import { ROLE_TEXT } from '@/roles'
+import { type Integration, integrationsQuery } from '@/routes/settings/queries'
 import { atLeast, type MyWorkspace, useCurrentWorkspace } from '@/workspace'
-import { type Integration, integrationsQuery } from './queries'
+import { Empty } from '../empty'
+import { InfoHint } from '../hint'
+import { Section } from '../section'
+import { StateWord } from '../state'
+import { type Col, Table } from '../table'
 
 /** The domains a Cloudflare connection covers, from its details. */
 function domainsOf(i: Integration): string[] {
@@ -48,13 +52,10 @@ export function IntegrationsSettings() {
 	const w = useCurrentWorkspace()
 	if (!atLeast(w.role, 'admin'))
 		return (
-			<Panel>
-				<EmptyState
-					icon="ph-lock-simple"
-					title="Only owners and admins manage integrations"
-					text={`You are a ${ROLE_TEXT[w.role][0]} in ${w.name}. Ask an owner or admin to connect Cloudflare or add a registry login.`}
-				/>
-			</Panel>
+			<Empty
+				title="Only owners and admins manage integrations"
+				text={`You are a ${ROLE_TEXT[w.role][0]} in ${w.name}. Ask an owner or admin to connect Cloudflare or add a registry login.`}
+			/>
 		)
 	return <Manage w={w} />
 }
@@ -70,19 +71,17 @@ function Manage({ w }: { w: MyWorkspace }) {
 		)
 	if (list.isError)
 		return (
-			<Panel>
-				<div className="space-y-3">
-					<FormError>{list.error.message}</FormError>
-					<Button size="sm" variant="outline" onClick={() => list.refetch()}>
-						Try again
-					</Button>
-				</div>
-			</Panel>
+			<div className="space-y-3">
+				<FormError>{list.error.message}</FormError>
+				<Button size="sm" variant="outline" onClick={() => list.refetch()}>
+					Try again
+				</Button>
+			</div>
 		)
 	const cloudflare = list.data.filter((i) => i.kind === 'cloudflare')
 	const registries = list.data.filter((i) => i.kind === 'registry')
 	return (
-		<div className="space-y-5">
+		<div className="grid gap-10">
 			<CloudflarePanel w={w} list={cloudflare} />
 			<AppDomainPanel w={w} connected={cloudflare.length > 0} />
 			<RegistriesPanel w={w} list={registries} />
@@ -108,31 +107,34 @@ function CloudflarePanel({ w, list }: { w: MyWorkspace; list: Integration[] }) {
 	const remove = useRemove(w.id)
 	const zones = list.flatMap((i) => domainsOf(i).map((d) => ({ d, i })))
 	return (
-		<Panel
+		<Section
 			title="Cloudflare"
 			hint="Lets Stackstead create DNS records for your addresses and fix wrong ones. It never touches records it did not make."
-			pad={false}
-			actions={
+			action={
 				<Button size="sm" variant={list.length ? 'outline' : 'default'} onClick={() => setConnecting(true)}>
 					{list.length ? 'Replace token' : 'Connect Cloudflare'}
 				</Button>
 			}
 		>
 			{list.length === 0 ? (
-				<div className="space-y-1.5 p-4 text-[13px]">
-					<Status tone="idle">Not connected</Status>
-					<Hint>
+				<div className="space-y-1.5 text-ui">
+					<StateWord tone="off">Not connected</StateWord>
+					<p className="text-note text-ink-3">
 						Without it, add DNS records for your domains yourself. With it, Stackstead adds them and can give
 						apps addresses under one domain of yours.
-					</Hint>
+					</p>
 				</div>
 			) : (
 				<>
-					<div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 pt-3 text-[13px]">
+					<div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-ui">
 						{list.map((i) => (
-							<span key={i.id} className="inline-flex flex-wrap items-center gap-2">
-								{i.lastError ? <Status tone="err">Not working</Status> : <Status tone="ok">Connected</Status>}
-								<span className="text-muted-foreground">
+							<span key={i.id} className="inline-flex min-w-0 flex-wrap items-center gap-2">
+								{i.lastError ? (
+									<StateWord tone="err">Not working</StateWord>
+								) : (
+									<StateWord tone="ok">Connected</StateWord>
+								)}
+								<span className="min-w-0 break-words text-ink-3">
 									Checked {i.lastCheckAt ? ago(i.lastCheckAt) : 'never'}
 									{i.lastError ? `: ${i.lastError}` : ''}
 								</span>
@@ -142,16 +144,13 @@ function CloudflarePanel({ w, list }: { w: MyWorkspace; list: Integration[] }) {
 							</span>
 						))}
 					</div>
-					<div className="mt-2 overflow-x-auto">
-						<SimpleTable
-							dense
+					<div className="mt-3">
+						<Table
+							label="Cloudflare domains"
 							rows={zones}
 							rowKey={(z) => `${z.i.id}:${z.d}`}
 							empty="This token covers no domains."
-							cols={[
-								{ id: 'domain', h: 'Domain', cell: (z) => <b className="font-mono text-[12px]">{z.d}</b> },
-								{ id: 'dns', h: 'DNS', cell: () => <Status tone="ok">Can edit</Status> },
-							]}
+							cols={ZONE_COLS}
 						/>
 					</div>
 				</>
@@ -169,9 +168,14 @@ function CloudflarePanel({ w, list }: { w: MyWorkspace; list: Integration[] }) {
 					toast('Cloudflare is disconnected. The saved token was deleted.')
 				}}
 			/>
-		</Panel>
+		</Section>
 	)
 }
+
+const ZONE_COLS: Col<{ d: string; i: Integration }>[] = [
+	{ id: 'domain', h: 'Domain', cell: (z) => <b className="font-mono text-note break-all">{z.d}</b> },
+	{ id: 'dns', h: 'DNS', cell: () => <StateWord tone="ok">Can edit</StateWord> },
+]
 
 function ConnectCloudflare({
 	w,
@@ -215,7 +219,7 @@ function ConnectCloudflare({
 					</DialogDescription>
 				</DialogHeader>
 				<form
-					className="grid gap-4 text-[13px]"
+					className="grid gap-4 text-ui"
 					onSubmit={(e) => {
 						e.preventDefault()
 						if (token.trim()) connect.mutate()
@@ -233,7 +237,9 @@ function ConnectCloudflare({
 							placeholder="Paste the token"
 							autoComplete="off"
 						/>
-						<Hint>Stored encrypted on the control server and never shown again after saving.</Hint>
+						<p className="text-note text-ink-3">
+							Stored encrypted on the control server and never shown again after saving.
+						</p>
 					</div>
 					{connect.error && (
 						<Alert variant="destructive">
@@ -273,16 +279,13 @@ function AppDomainPanel({ w, connected }: { w: MyWorkspace; connected: boolean }
 		},
 	})
 	return (
-		<Panel
-			title="App domain"
-			hint="Apps get addresses under one domain of yours (for example web.apps.example.com), with one wildcard certificate. Without it they get temporary sslip.io addresses."
-		>
+		<AppDomainSection>
 			{!connected ? (
-				<p className="text-[13px] text-muted-foreground">
+				<p className="text-ui text-ink-3">
 					Connect Cloudflare first: the wildcard certificate is checked through its DNS.
 				</p>
 			) : (
-				<div className="space-y-3 text-[13px]">
+				<div className="space-y-3 text-ui">
 					<form
 						className="flex flex-wrap items-end gap-2"
 						onSubmit={(e) => {
@@ -312,9 +315,9 @@ function AppDomainPanel({ w, connected }: { w: MyWorkspace; connected: boolean }
 						</Button>
 					</form>
 					<FormError>{save.error?.message}</FormError>
-					<Hint>
+					<p className="text-note text-ink-3">
 						It must be in a domain Cloudflare covers. Existing apps move to it with their next deploy.
-					</Hint>
+					</p>
 				</div>
 			)}
 			<Confirm
@@ -328,7 +331,23 @@ function AppDomainPanel({ w, connected }: { w: MyWorkspace; connected: boolean }
 					toast('Apps use temporary sslip.io addresses again.')
 				}}
 			/>
-		</Panel>
+		</AppDomainSection>
+	)
+}
+
+/**
+ * Section's look without its accessible name: the section is titled App
+ * domain, and so is its field, which must stay the only thing by that name.
+ */
+function AppDomainSection({ children }: { children: ReactNode }) {
+	return (
+		<section className="min-w-0">
+			<div className="mb-2.5 flex items-center gap-1.75">
+				<h2 className="text-sm font-semibold tracking-tight">App domain</h2>
+				<InfoHint text="Apps get addresses under one domain of yours (for example web.apps.example.com), with one wildcard certificate. Without it they get temporary sslip.io addresses." />
+			</div>
+			{children}
+		</section>
 	)
 }
 
@@ -343,65 +362,65 @@ function RegistriesPanel({ w, list }: { w: MyWorkspace; list: Integration[] }) {
 	let body: ReactNode
 	if (list.length === 0)
 		body = (
-			<EmptyState
-				icon="ph-cube"
+			<Empty
 				title="No registry logins"
 				text="Public images need none. Add a login to deploy private images, for example from ghcr.io or a private Docker Hub repository."
 			/>
 		)
 	else
 		body = (
-			<div className="overflow-x-auto">
-				<SimpleTable
-					rows={list}
-					rowKey={(i) => i.id}
-					cols={[
-						{
-							id: 'registry',
-							h: 'Registry',
-							cell: (i) => <b className="font-mono text-[12px]">{server(i)}</b>,
-						},
-						{ id: 'user', h: 'Username', cell: (i) => i.meta.username ?? '' },
-						{
-							id: 'added',
-							h: 'Added',
-							cell: (i) => <span className="whitespace-nowrap">{when(i.createdAt)}</span>,
-						},
-						{
-							id: 'checked',
-							h: 'Last checked',
-							cell: (i) =>
-								i.lastError ? (
-									<Status tone="err">{i.lastError}</Status>
-								) : (
-									<span className="whitespace-nowrap">{i.lastCheckAt ? ago(i.lastCheckAt) : 'Not yet'}</span>
-								),
-						},
-						{
-							id: 'actions',
-							h: <span className="sr-only">Actions</span>,
-							className: 'text-right',
-							cell: (i) => (
-								<Button
-									size="sm"
-									variant="outline"
-									aria-label={`Remove the login for ${server(i)}`}
-									onClick={() => setRemoving(i)}
-								>
-									Remove
-								</Button>
+			<Table
+				label="Registry logins"
+				empty="No registry logins"
+				rows={list}
+				rowKey={(i) => i.id}
+				cols={[
+					{
+						id: 'registry',
+						h: 'Registry',
+						cell: (i) => <b className="font-mono text-note break-all">{server(i)}</b>,
+					},
+					{ id: 'user', h: 'Username', cell: (i) => i.meta.username ?? '' },
+					{
+						id: 'added',
+						h: 'Added',
+						cell: (i) => <span className="whitespace-nowrap">{when(i.createdAt)}</span>,
+					},
+					{
+						id: 'checked',
+						h: 'Last checked',
+						cell: (i) =>
+							i.lastError ? (
+								<StateWord tone="err" className="whitespace-normal">
+									{i.lastError}
+								</StateWord>
+							) : (
+								<span className="whitespace-nowrap">{i.lastCheckAt ? ago(i.lastCheckAt) : 'Not yet'}</span>
 							),
-						},
-					]}
-				/>
-			</div>
+					},
+					{
+						id: 'actions',
+						h: <span className="sr-only">Change</span>,
+						className: 'text-right',
+						cell: (i) => (
+							<Button
+								size="sm"
+								variant="outline"
+								aria-label={`Remove the login for ${server(i)}`}
+								onClick={() => setRemoving(i)}
+							>
+								Remove
+							</Button>
+						),
+					},
+				]}
+			/>
 		)
 	return (
-		<Panel
+		<Section
 			title="Registry logins"
 			hint="For private images. Each login is tested when you give a test image. Tokens are never shown again after saving."
-			pad={false}
-			actions={
+			action={
 				<Button size="sm" variant="outline" onClick={() => setAdding(true)}>
 					<PlusIcon data-icon="inline-start" />
 					Add registry login
@@ -422,7 +441,7 @@ function RegistriesPanel({ w, list }: { w: MyWorkspace; list: Integration[] }) {
 					toast(`Removed the login for ${server(last)}.`)
 				}}
 			/>
-		</Panel>
+		</Section>
 	)
 }
 
@@ -488,7 +507,7 @@ function AddRegistry({
 				{label}
 			</label>
 			<Input id={id} value={value} onChange={(e) => set(e.target.value)} autoComplete="off" {...extra} />
-			{help && <Hint>{help}</Hint>}
+			{help && <p className="text-note text-ink-3">{help}</p>}
 		</div>
 	)
 	return (
@@ -501,7 +520,7 @@ function AddRegistry({
 					</DialogDescription>
 				</DialogHeader>
 				<form
-					className="grid gap-4 text-[13px]"
+					className="grid gap-4 text-ui"
 					onSubmit={(e) => {
 						e.preventDefault()
 						if (ok) save.mutate()

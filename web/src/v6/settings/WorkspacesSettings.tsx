@@ -1,5 +1,5 @@
-// Settings, Platform, Workspaces (instance admins): every workspace on this
-// control server, and New workspace, which invites its first owner. The
+// Settings, Platform, Workspaces (v6, instance admins): every workspace on
+// this control server, and New workspace, which invites its first owner. The
 // invite link is shown once, to copy and send.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CopyIcon, PlusIcon } from 'lucide-react'
@@ -7,7 +7,6 @@ import { type ReactNode, useState } from 'react'
 import { api } from '@/api/client'
 import type { WorkspaceSummary } from '@/api/types'
 import { FormError } from '@/auth/layout'
-import { Hint, Panel, SimpleTable } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -20,13 +19,30 @@ import {
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
-import { copy } from '../servers/AddServerDialog'
+import { copy } from '@/routes/servers/AddServerDialog'
+import { Section } from '../section'
+import { type Col, Table } from '../table'
 
 const workspacesQuery = {
 	queryKey: ['admin', 'workspaces'],
 	queryFn: () =>
 		api<{ workspaces: WorkspaceSummary[] }>('/api/v1/admin/workspaces').then((r) => r.workspaces),
 }
+
+const COLS: Col<WorkspaceSummary>[] = [
+	{ id: 'name', h: 'Name', cell: (x) => <span className="font-medium break-all">{x.name}</span> },
+	{
+		id: 'owners',
+		h: 'Owners',
+		cell: (x) =>
+			x.owners.length ? (
+				<span className="break-all">{x.owners.join(', ')}</span>
+			) : (
+				<span className="text-ink-3">Invite pending</span>
+			),
+	},
+	{ id: 'servers', h: 'Servers', className: 'w-24 text-right tabular-nums', cell: (x) => x.servers },
+]
 
 /** The section. */
 export function WorkspacesSettings() {
@@ -36,14 +52,14 @@ export function WorkspacesSettings() {
 	let body: ReactNode
 	if (list.isPending)
 		body = (
-			<div className="space-y-2 p-4" role="status" aria-label="Loading workspaces">
+			<div className="space-y-2" role="status" aria-label="Loading workspaces">
 				<Skeleton className="h-8 w-full" />
 				<Skeleton className="h-8 w-full" />
 			</div>
 		)
 	else if (list.isError)
 		body = (
-			<div className="space-y-3 p-4">
+			<div className="space-y-3">
 				<FormError>{list.error.message}</FormError>
 				<Button size="sm" variant="outline" onClick={() => list.refetch()}>
 					Try again
@@ -52,35 +68,21 @@ export function WorkspacesSettings() {
 		)
 	else
 		body = (
-			<SimpleTable
+			<Table
+				label="Workspaces"
 				rows={list.data}
 				rowKey={(x) => x.id}
 				empty="No workspaces yet."
-				cols={[
-					{ id: 'name', h: 'Name', cell: (x) => <span className="font-medium">{x.name}</span> },
-					{
-						id: 'owners',
-						h: 'Owners',
-						className: 'whitespace-normal',
-						cell: (x) =>
-							x.owners.length ? (
-								x.owners.join(', ')
-							) : (
-								<span className="text-muted-foreground">Invite pending</span>
-							),
-					},
-					{ id: 'servers', h: 'Servers', className: 'w-24 text-right', cell: (x) => x.servers },
-				]}
+				cols={COLS}
 			/>
 		)
 
 	return (
 		<>
-			<Panel
+			<Section
 				title="Workspaces"
 				hint="Each workspace has its own servers, apps, members and settings. Nobody sees across workspaces, including you, unless you are a member."
-				pad={false}
-				actions={
+				action={
 					<Button size="sm" onClick={() => setCreating(true)}>
 						<PlusIcon data-icon="inline-start" />
 						New workspace
@@ -88,7 +90,7 @@ export function WorkspacesSettings() {
 				}
 			>
 				{body}
-			</Panel>
+			</Section>
 			<Dialog open={creating} onOpenChange={setCreating}>
 				<DialogContent className="sm:max-w-lg">
 					{creating && <NewWorkspace close={() => setCreating(false)} />}
@@ -121,8 +123,8 @@ function NewWorkspace({ close }: { close: () => void }) {
 						again.
 					</DialogDescription>
 				</DialogHeader>
-				<div className="relative">
-					<pre className="overflow-x-auto rounded-md bg-muted p-3 pr-20 font-mono text-[12px] break-all whitespace-pre-wrap">
+				<div className="relative min-w-0">
+					<pre className="overflow-x-auto rounded-lg bg-sunken p-3 pr-20 font-mono text-note break-all whitespace-pre-wrap ring-1 ring-line">
 						{create.data.inviteUrl}
 					</pre>
 					<Button
@@ -151,7 +153,7 @@ function NewWorkspace({ close }: { close: () => void }) {
 				</DialogDescription>
 			</DialogHeader>
 			<form
-				className="space-y-3 text-[13px]"
+				className="space-y-3 text-ui"
 				onSubmit={(e) => {
 					e.preventDefault()
 					if (ok) create.mutate({ name: name.trim(), ownerEmail: email.trim() })
@@ -180,7 +182,9 @@ function NewWorkspace({ close }: { close: () => void }) {
 						onChange={(e) => setEmail(e.target.value)}
 						placeholder="owner@example.com"
 					/>
-					<Hint className="mt-1">You get an invite link to send them. It can be your own email.</Hint>
+					<p className="mt-1 text-note text-ink-3">
+						You get an invite link to send them. It can be your own email.
+					</p>
 				</div>
 				<FormError>{create.error?.message}</FormError>
 				<DialogFooter>

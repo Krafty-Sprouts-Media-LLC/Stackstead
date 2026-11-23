@@ -1,18 +1,17 @@
-// Settings, API tokens: personal tokens (the command-line tool and coding
+// Settings, API tokens (v6): personal tokens (the command-line tool and coding
 // agents) and deploy tokens (CI, one deploy group or service). A token's
 // value is shown once, after creating or rotating it; Stackstead keeps only
 // a hash. Owners and admins see everyone's tokens and may revoke them; only
 // a token's owner can rotate it (token.rotate).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CopyIcon, KeyRoundIcon } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useId, useState } from 'react'
 import { toast } from 'sonner'
 import { type Project, projectsQuery } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { useMe } from '@/auth/session'
 import { Confirm, useLast } from '@/components/confirm'
-import { EmptyState, Hint, Panel, SimpleTable, Tag } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -23,15 +22,60 @@ import {
 	DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { ago, when } from '@/lib/format'
+import { cn } from '@/lib/utils'
+import { copy } from '@/routes/servers/AddServerDialog'
+import { type ApiToken, type NewToken, tokensQuery } from '@/routes/settings/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
-import { Choices } from '../databases/NewDatabaseDialog'
-import { copy } from '../servers/AddServerDialog'
-import { type ApiToken, type NewToken, tokensQuery } from './queries'
+import { Empty } from '../empty'
+import { Section } from '../section'
+import { type Col, Table } from '../table'
+import { Tag } from '../tag'
 
 const MAX_DAYS = 3650
+
+/** Options as radio cards, each with an optional line of help. */
+function Choices({
+	label,
+	value,
+	onChange,
+	options,
+}: {
+	label: string
+	value: string
+	onChange: (v: string) => void
+	options: [value: string, label: string, help?: string][]
+}) {
+	const uid = useId()
+	return (
+		<RadioGroup
+			value={value}
+			onValueChange={(v) => onChange(String(v))}
+			aria-label={label}
+			className="flex flex-wrap gap-1.5"
+		>
+			{options.map(([v, l, help]) => (
+				<label
+					key={v}
+					htmlFor={`${uid}-${v}`}
+					className={cn(
+						'flex min-w-0 cursor-pointer items-start gap-2 rounded-lg border border-line px-2.5 py-1.5 text-ui',
+						value === v && 'border-brand bg-brand-soft',
+					)}
+				>
+					<RadioGroupItem id={`${uid}-${v}`} value={v} aria-label={l} className="mt-0.5" />
+					<span className="min-w-0">
+						<span className="font-medium">{l}</span>
+						{help && <span className="block text-note text-ink-3">{help}</span>}
+					</span>
+				</label>
+			))}
+		</RadioGroup>
+	)
+}
 
 /** What a deploy token may deploy: services by name, groups by their services. */
 function deployTargets(projects: Project[] | undefined): [id: string, label: string][] {
@@ -86,17 +130,78 @@ export function TokensSettings() {
 		</Button>
 	)
 
+	const cols: Col<ApiToken>[] = [
+		{ id: 'name', h: 'Name', cell: (t) => <span className="font-medium break-all">{t.name}</span> },
+		{ id: 'kind', h: 'Kind', cell: (t) => <Tag>{t.scope === 'deploy' ? 'Deploy' : 'Personal'}</Tag> },
+		...(admin
+			? [
+					{
+						id: 'owner',
+						h: 'Owner',
+						cell: (t: ApiToken) => (t.userId === myId ? 'You' : 'Another member'),
+					},
+				]
+			: []),
+		{
+			id: 'can',
+			h: 'What it can do',
+			cell: (t) =>
+				t.scope === 'deploy'
+					? `Can only deploy ${targetName(projects.data, t.targetId)}`
+					: t.userId === myId
+						? 'Acts as you, with your role, in this workspace'
+						: 'Acts as its owner, with their role, in this workspace',
+		},
+		{
+			id: 'created',
+			h: 'Created',
+			cell: (t) => <span className="whitespace-nowrap">{when(t.createdAt)}</span>,
+		},
+		{
+			id: 'used',
+			h: 'Last used',
+			cell: (t) => <span className="whitespace-nowrap">{t.lastUsedAt ? ago(t.lastUsedAt) : 'Never'}</span>,
+		},
+		{
+			id: 'expires',
+			h: 'Expires',
+			cell: (t) => <span className="whitespace-nowrap">{t.expiresAt ? when(t.expiresAt) : 'Never'}</span>,
+		},
+		{
+			id: 'actions',
+			h: <span className="sr-only">Actions</span>,
+			className: 'text-right',
+			cell: (t) => (
+				<span className="inline-flex gap-1.5">
+					{t.userId === myId && (
+						<Button
+							size="sm"
+							variant="outline"
+							aria-label={`Rotate ${t.name}`}
+							onClick={() => setRotating(t)}
+						>
+							Rotate
+						</Button>
+					)}
+					<Button size="sm" variant="outline" aria-label={`Revoke ${t.name}`} onClick={() => setRevoking(t)}>
+						Revoke
+					</Button>
+				</span>
+			),
+		},
+	]
+
 	let body: ReactNode
 	if (tokens.isPending)
 		body = (
-			<div className="space-y-2 p-4" role="status" aria-label="Loading tokens">
+			<div className="space-y-2" role="status" aria-label="Loading tokens">
 				<Skeleton className="h-8 w-full" />
 				<Skeleton className="h-8 w-full" />
 			</div>
 		)
 	else if (tokens.isError)
 		body = (
-			<div className="space-y-3 p-4">
+			<div className="space-y-3">
 				<FormError>{tokens.error.message}</FormError>
 				<Button size="sm" variant="outline" onClick={() => tokens.refetch()}>
 					Try again
@@ -105,8 +210,7 @@ export function TokensSettings() {
 		)
 	else if (tokens.data.length === 0)
 		body = (
-			<EmptyState
-				icon="ph-lock-simple"
+			<Empty
 				title="No tokens yet"
 				text="Create a personal token for the command-line tool or a coding agent such as Claude Code or Cursor, or a deploy token for CI."
 				action={newButton}
@@ -114,97 +218,22 @@ export function TokensSettings() {
 		)
 	else
 		body = (
-			<div className="overflow-x-auto">
-				<SimpleTable
-					rows={tokens.data}
-					rowKey={(t) => t.id}
-					cols={[
-						{ id: 'name', h: 'Name', cell: (t) => <span className="font-medium">{t.name}</span> },
-						{ id: 'kind', h: 'Kind', cell: (t) => <Tag>{t.scope === 'deploy' ? 'Deploy' : 'Personal'}</Tag> },
-						...(admin
-							? [
-									{
-										id: 'owner',
-										h: 'Owner',
-										cell: (t: ApiToken) => (t.userId === myId ? 'You' : 'Another member'),
-									},
-								]
-							: []),
-						{
-							id: 'can',
-							h: 'What it can do',
-							cell: (t) =>
-								t.scope === 'deploy'
-									? `Can only deploy ${targetName(projects.data, t.targetId)}`
-									: t.userId === myId
-										? 'Acts as you, with your role, in this workspace'
-										: 'Acts as its owner, with their role, in this workspace',
-						},
-						{
-							id: 'created',
-							h: 'Created',
-							cell: (t) => <span className="whitespace-nowrap">{when(t.createdAt)}</span>,
-						},
-						{
-							id: 'used',
-							h: 'Last used',
-							cell: (t) => (
-								<span className="whitespace-nowrap">{t.lastUsedAt ? ago(t.lastUsedAt) : 'Never'}</span>
-							),
-						},
-						{
-							id: 'expires',
-							h: 'Expires',
-							cell: (t) => (
-								<span className="whitespace-nowrap">{t.expiresAt ? when(t.expiresAt) : 'Never'}</span>
-							),
-						},
-						{
-							id: 'actions',
-							h: <span className="sr-only">Actions</span>,
-							className: 'text-right',
-							cell: (t) => (
-								<span className="inline-flex gap-1.5">
-									{t.userId === myId && (
-										<Button
-											size="sm"
-											variant="outline"
-											aria-label={`Rotate ${t.name}`}
-											onClick={() => setRotating(t)}
-										>
-											Rotate
-										</Button>
-									)}
-									<Button
-										size="sm"
-										variant="outline"
-										aria-label={`Revoke ${t.name}`}
-										onClick={() => setRevoking(t)}
-									>
-										Revoke
-									</Button>
-								</span>
-							),
-						},
-					]}
-				/>
-			</div>
+			<Table label="Tokens" rows={tokens.data} rowKey={(t) => t.id} empty="Nothing here yet." cols={cols} />
 		)
 
 	return (
-		<div className="space-y-5">
-			<Panel
+		<>
+			<Section
 				title={admin ? 'Tokens in this workspace' : 'Your tokens'}
 				hint={
 					admin
 						? "You see everyone's tokens in this workspace because you are an owner or admin. Developers and viewers see only their own."
 						: "You see only your own tokens. Owners and admins see everyone's."
 				}
-				pad={false}
-				actions={tokens.data?.length ? newButton : undefined}
+				action={tokens.data?.length ? newButton : undefined}
 			>
 				{body}
-			</Panel>
+			</Section>
 			<NewTokenDialog
 				open={creating}
 				onOpenChange={setCreating}
@@ -249,7 +278,7 @@ export function TokensSettings() {
 					await refresh()
 				}}
 			/>
-		</div>
+		</>
 	)
 }
 
@@ -273,15 +302,15 @@ function ShownOnce({
 				</DialogHeader>
 				{/* The value lives only in this dialog's state and is dropped on close. */}
 				{shown && (
-					<div className="flex items-center gap-2 rounded-md border bg-muted/40 p-2.5">
-						<code className="min-w-0 flex-1 font-mono text-[12px] break-all">{shown.token}</code>
+					<div className="flex min-w-0 items-center gap-2 rounded-lg bg-sunken p-2.5 ring-1 ring-line">
+						<code className="min-w-0 flex-1 font-mono text-note break-all">{shown.token}</code>
 						<Button size="sm" variant="outline" onClick={() => copy(shown.token)}>
 							<CopyIcon data-icon="inline-start" />
 							Copy
 						</Button>
 					</div>
 				)}
-				<p className="text-[13px] text-muted-foreground">
+				<p className="text-ui text-ink-2">
 					{last?.rotated
 						? 'The old one has stopped working. Put this one wherever the old one was used.'
 						: 'Stackstead keeps only a fingerprint of it.'}
@@ -360,7 +389,7 @@ function NewTokenDialog({
 					</DialogDescription>
 				</DialogHeader>
 				<form
-					className="grid gap-4 text-[13px]"
+					className="grid min-w-0 gap-4 text-ui"
 					onSubmit={(e) => {
 						e.preventDefault()
 						if (ok) create.mutate()
@@ -396,11 +425,11 @@ function NewTokenDialog({
 							autoComplete="off"
 						/>
 						{dup ? (
-							<p className="text-[12px] text-destructive">
+							<p className="text-note text-err-ink">
 								A token with this name already exists. Pick another name.
 							</p>
 						) : (
-							<Hint>Name it after where it is used.</Hint>
+							<p className="text-note text-ink-3">Name it after where it is used.</p>
 						)}
 					</div>
 					{kind === 'deploy' && (
@@ -411,9 +440,9 @@ function NewTokenDialog({
 									<Choices label="What it may deploy" value={target} onChange={setTarget} options={targets} />
 								</div>
 							) : (
-								<p className="text-muted-foreground">This workspace has no apps to deploy yet.</p>
+								<p className="text-ink-3">This workspace has no apps to deploy yet.</p>
 							)}
-							<p className="text-[12px] text-muted-foreground">
+							<p className="text-note text-ink-3">
 								It can start deploys of this and nothing else: no logs, settings or other services.
 							</p>
 						</div>
@@ -435,7 +464,7 @@ function NewTokenDialog({
 									<Input
 										value={days}
 										onChange={(e) => setDays(e.target.value.replace(/\D/g, '').slice(0, 4))}
-										className="h-8 w-20 text-[13px]"
+										className="h-8 w-20 text-ui"
 										aria-label="Days until it expires"
 										inputMode="numeric"
 									/>
@@ -443,9 +472,7 @@ function NewTokenDialog({
 								</span>
 							)}
 						</div>
-						{!daysOk && (
-							<p className="text-[12px] text-destructive">Enter a number of days from 1 to 3650.</p>
-						)}
+						{!daysOk && <p className="text-note text-err-ink">Enter a number of days from 1 to 3650.</p>}
 					</div>
 					<FormError>{create.error?.message}</FormError>
 					<DialogFooter>

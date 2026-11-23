@@ -13,7 +13,6 @@ import { lookedAt, type McpCall, mcpCallsQuery, mcpStateQuery, type NewMcpKey } 
 import { FormError } from '@/auth/layout'
 import { useMe } from '@/auth/session'
 import { Confirm, useLast } from '@/components/confirm'
-import { PageTitle, Panel, SimpleTable, StatusPill, type Tone } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -28,10 +27,15 @@ import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { ago, when } from '@/lib/format'
+import { copy } from '@/routes/servers/AddServerDialog'
+import { type ApiToken, tokensQuery } from '@/routes/settings/queries'
 import { useCurrentWorkspace } from '@/workspace'
-import { Choices } from '../databases/NewDatabaseDialog'
-import { copy } from '../servers/AddServerDialog'
-import { type ApiToken, tokensQuery } from './queries'
+import type { DotTone } from '../dot'
+import { Section } from '../section'
+import { Seg } from '../seg'
+import { StateWord } from '../state'
+import { type Col, Table } from '../table'
+import { SettingsHead } from './head'
 
 /** The AI clients page. */
 export function McpConnections() {
@@ -59,54 +63,55 @@ export function McpConnections() {
 		// Off, the keys and the calls stay: a key can still be revoked and
 		// refused calls read. Only making a key waits for MCP to be on.
 		const off = !state.data.installationEnabled ? (
-			<Panel>
-				<p className="text-[13px]">MCP is off for this Stackstead installation.</p>
-				<p className="mt-1 text-[12px] text-muted-foreground">
+			<div className="min-w-0 rounded-2xl p-4 ring-1 ring-line">
+				<p className="text-ui">MCP is off for this Stackstead installation.</p>
+				<p className="mt-1 text-note text-ink-3">
 					An instance admin turns it on under Settings, This installation.
 				</p>
-			</Panel>
+			</div>
 		) : !state.data.enabled ? (
-			<Panel>
-				<p className="text-[13px]">
+			<div className="min-w-0 rounded-2xl p-4 ring-1 ring-line">
+				<p className="text-ui">
 					{state.data.canSwitch
 						? 'MCP is off in this workspace. Turn it on to let members connect Claude Code, Cursor and other AI clients.'
 						: 'MCP is off in this workspace; ask an owner.'}
 				</p>
-				<p className="mt-1 text-[12px] text-muted-foreground">Every workspace starts off.</p>
-			</Panel>
+				<p className="mt-1 text-note text-ink-3">Every workspace starts off.</p>
+			</div>
 		) : null
 		body = <McpOn address={state.data.address} admin={state.data.canSwitch} off={off} />
 	}
 
 	return (
 		<>
-			<PageTitle
-				kind="plug-zap"
+			<SettingsHead
 				title="AI clients"
-				state={
-					s
-						? on
-							? { tone: 'ok', label: 'On in this workspace' }
-							: { tone: 'idle', label: 'Off' }
-						: undefined
-				}
 				sentence={`Claude Code and Cursor can look at ${w.name} for the people who connected them, and only look: nothing they ask changes anything. Secret values are never sent. Log text is cleaned of your known secrets, which cannot catch everything an app prints.`}
 				actions={
-					s?.canSwitch && s.installationEnabled ? (
-						s.enabled ? (
-							<Button size="sm" variant="outline" onClick={() => setTurningOff(true)}>
-								Turn off for the workspace
-							</Button>
-						) : (
-							<Button size="sm" disabled={sw.isPending} onClick={() => sw.mutate(true)}>
-								{sw.isPending && <Spinner data-icon="inline-start" />}
-								Turn on for the workspace
-							</Button>
-						)
+					s ? (
+						<>
+							{on ? (
+								<StateWord tone="ok">On in this workspace</StateWord>
+							) : (
+								<StateWord tone="off">Off</StateWord>
+							)}
+							{s.canSwitch &&
+								s.installationEnabled &&
+								(s.enabled ? (
+									<Button size="sm" variant="outline" onClick={() => setTurningOff(true)}>
+										Turn off for the workspace
+									</Button>
+								) : (
+									<Button size="sm" disabled={sw.isPending} onClick={() => sw.mutate(true)}>
+										{sw.isPending && <Spinner data-icon="inline-start" />}
+										Turn on for the workspace
+									</Button>
+								))}
+						</>
 					) : undefined
 				}
 			/>
-			<div className="min-w-0 space-y-5">{body}</div>
+			<div className="grid min-w-0 gap-10">{body}</div>
 			<Confirm
 				open={turningOff}
 				onOpenChange={setTurningOff}
@@ -142,130 +147,110 @@ function McpOn({ address, admin, off }: { address: string; admin: boolean; off: 
 
 	return (
 		<>
-			<Panel
+			<Section
 				title={admin ? 'Keys in this workspace' : 'Your keys'}
-				note="Each acts as its person, never more"
-				pad={false}
+				hint="Each acts as its person, never more"
 			>
 				{tokens.isPending ? (
-					<div className="p-4" role="status" aria-label="Loading keys">
+					<div role="status" aria-label="Loading keys">
 						<Skeleton className="h-8 w-full" />
 					</div>
 				) : (
-					<div className="overflow-x-auto">
-						<SimpleTable
-							rows={keys}
-							rowKey={(t) => t.id}
-							empty="No keys yet. Make one below."
-							cols={[
-								{
-									id: 'key',
-									h: 'Key',
-									cell: (t) => (
-										<span className="grid">
-											<span className="font-medium">{t.name}</span>
-											<span className="text-[12px] text-muted-foreground">
-												Made {when(t.createdAt)}
-												{admin && t.userId !== myId ? ', another member' : ''}
-											</span>
+					<Table
+						label="MCP keys"
+						rows={keys}
+						rowKey={(t) => t.id}
+						empty="No keys yet. Make one below."
+						cols={[
+							{
+								id: 'key',
+								h: 'Key',
+								cell: (t) => (
+									<span className="grid">
+										<span className="font-medium">{t.name}</span>
+										<span className="text-note text-ink-3">
+											Made {when(t.createdAt)}
+											{admin && t.userId !== myId ? ', another member' : ''}
 										</span>
+									</span>
+								),
+							},
+							{ id: 'sees', h: 'Sees', cell: sees },
+							{
+								id: 'logs',
+								h: 'Logs',
+								cell: (t) => (t.logs ? 'Yes' : <span className="text-ink-3">No</span>),
+							},
+							{
+								id: 'used',
+								h: 'Last used',
+								cell: (t) => (
+									<span className="whitespace-nowrap">{t.lastUsedAt ? ago(t.lastUsedAt) : 'Never'}</span>
+								),
+							},
+							{
+								id: 'ends',
+								h: 'Ends',
+								cell: (t) =>
+									t.expiresAt ? (
+										<span className="whitespace-nowrap">{when(t.expiresAt)}</span>
+									) : (
+										<span className="text-ink-3">When revoked</span>
 									),
-								},
-								{ id: 'sees', h: 'Sees', cell: sees },
-								{
-									id: 'logs',
-									h: 'Logs',
-									cell: (t) => (t.logs ? 'Yes' : <span className="text-muted-foreground">No</span>),
-								},
-								{
-									id: 'used',
-									h: 'Last used',
-									cell: (t) => (
-										<span className="whitespace-nowrap">{t.lastUsedAt ? ago(t.lastUsedAt) : 'Never'}</span>
-									),
-								},
-								{
-									id: 'ends',
-									h: 'Ends',
-									cell: (t) =>
-										t.expiresAt ? (
-											<span className="whitespace-nowrap">{when(t.expiresAt)}</span>
-										) : (
-											<span className="text-muted-foreground">When revoked</span>
-										),
-								},
-								{
-									id: 'actions',
-									h: <span className="sr-only">Actions</span>,
-									className: 'text-right',
-									cell: (t) => (
-										<Button
-											size="sm"
-											variant="outline"
-											aria-label={`Revoke ${t.name}`}
-											onClick={() => setRevoking(t)}
-										>
-											Revoke
-										</Button>
-									),
-								},
-							]}
-						/>
-					</div>
+							},
+							{
+								id: 'actions',
+								h: <span className="sr-only">Change</span>,
+								className: 'text-right',
+								cell: (t) => (
+									<Button
+										size="sm"
+										variant="outline"
+										aria-label={`Revoke ${t.name}`}
+										onClick={() => setRevoking(t)}
+									>
+										Revoke
+									</Button>
+								),
+							},
+						]}
+					/>
 				)}
-			</Panel>
+			</Section>
 
-			<div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-				<Panel
-					title={admin ? 'Recent calls' : 'Your calls'}
-					note={
-						admin
+			<div className="grid items-start gap-10 lg:grid-cols-5">
+				<Section title={admin ? 'Recent calls' : 'Your calls'} className="lg:col-span-3">
+					<p className="mb-2.5 text-note text-ink-3">
+						{admin
 							? "Everyone's, as you are an owner or admin. What was looked at, never what came back"
-							: 'What was looked at, never what came back'
-					}
-					pad={false}
-				>
+							: 'What was looked at, never what came back'}
+					</p>
 					{calls.isPending ? (
-						<div className="p-4" role="status" aria-label="Loading calls">
+						<div role="status" aria-label="Loading calls">
 							<Skeleton className="h-8 w-full" />
 						</div>
 					) : calls.isError ? (
-						<div className="p-4">
-							<FormError>{calls.error.message}</FormError>
-						</div>
+						<FormError>{calls.error.message}</FormError>
 					) : (
-						<div className="overflow-x-auto">
-							<SimpleTable
-								rows={calls.data}
-								rowKey={(c) => c.id}
-								empty="No calls yet."
-								cols={[
-									{
-										id: 'at',
-										h: 'When',
-										cell: (c) => <span className="whitespace-nowrap">{ago(c.at)}</span>,
-									},
-									{
-										id: 'key',
-										h: 'Key',
-										cell: (c) =>
-											admin ? `${c.key || 'A deleted key'}, ${c.person}` : c.key || 'A deleted key',
-									},
-									{ id: 'what', h: 'Looked at', cell: (c) => lookedAt(c) },
-									{ id: 'result', h: 'Result', cell: (c) => <Result c={c} /> },
-								]}
-							/>
-						</div>
+						<Table
+							label="MCP calls"
+							rows={calls.data}
+							rowKey={(c) => c.id}
+							empty="No calls yet."
+							cols={CALL_COLS(admin)}
+						/>
 					)}
-				</Panel>
-				{off ?? (
-					<MakeKey
-						onMade={async (k) => {
-							setShown(k)
-							await qc.invalidateQueries({ queryKey: ['tokens', w.id] })
-						}}
-					/>
-				)}
+				</Section>
+				<div className="min-w-0 lg:col-span-2">
+					{off ?? (
+						<MakeKey
+							onMade={async (k) => {
+								setShown(k)
+								await qc.invalidateQueries({ queryKey: ['tokens', w.id] })
+							}}
+						/>
+					)}
+				</div>
 			</div>
 
 			<ShownOnce shown={shown} address={address} onClose={() => setShown(null)} />
@@ -287,7 +272,23 @@ function McpOn({ address, admin, off }: { address: string; admin: boolean; off: 
 	)
 }
 
-const TONE: Record<string, Tone> = { answered: 'ok', running: 'run', refused: 'idle', failed: 'err' }
+/** The calls' columns; an owner or admin also sees whose key made each. */
+const CALL_COLS = (admin: boolean): Col<McpCall>[] => [
+	{
+		id: 'at',
+		h: 'When',
+		cell: (c) => <span className="whitespace-nowrap">{ago(c.at)}</span>,
+	},
+	{
+		id: 'key',
+		h: 'Key',
+		cell: (c) => (admin ? `${c.key || 'A deleted key'}, ${c.person}` : c.key || 'A deleted key'),
+	},
+	{ id: 'what', h: 'Looked at', cell: (c) => lookedAt(c) },
+	{ id: 'result', h: 'Result', cell: (c) => <Result c={c} /> },
+]
+
+const TONE: Record<string, DotTone> = { answered: 'ok', running: 'run', refused: 'off', failed: 'err' }
 
 /** A call's result, with the reason it was refused or failed. */
 function Result({ c }: { c: McpCall }) {
@@ -297,7 +298,11 @@ function Result({ c }: { c: McpCall }) {
 			: c.result === 'running'
 				? 'Running'
 				: `${c.result === 'refused' ? 'Refused' : 'Failed'}${c.reason ? `: ${c.reason}` : ''}`
-	return <StatusPill tone={TONE[c.result] ?? 'idle'}>{label}</StatusPill>
+	return (
+		<StateWord tone={TONE[c.result] ?? 'off'} className="whitespace-normal">
+			{label}
+		</StateWord>
+	)
 }
 
 const ENDS: [value: string, label: string][] = [
@@ -340,10 +345,10 @@ function MakeKey({ onMade }: { onMade: (k: NewMcpKey) => Promise<void> }) {
 	})
 	const ok = !!name.trim() && name.trim().length <= 60 && (sees === 'all' || picked.length > 0)
 	return (
-		<Panel title="Make a key">
+		<Section title="Make a key">
 			<form
 				aria-label="Make a key"
-				className="grid gap-3.5 text-[13px]"
+				className="grid gap-3.5 text-ui"
 				onSubmit={(e) => {
 					e.preventDefault()
 					if (ok) make.mutate()
@@ -363,15 +368,17 @@ function MakeKey({ onMade }: { onMade: (k: NewMcpKey) => Promise<void> }) {
 				</div>
 				<div className="grid gap-1.5">
 					<span className="font-medium">Sees</span>
-					<Choices
-						label="Sees"
-						value={sees}
-						onChange={setSees}
-						options={[
-							['all', 'All my projects'],
-							['chosen', 'Chosen projects'],
-						]}
-					/>
+					<div>
+						<Seg
+							label="Sees"
+							value={sees}
+							onChange={setSees}
+							options={[
+								['all', 'All my projects'],
+								['chosen', 'Chosen projects'],
+							]}
+						/>
+					</div>
 					{sees === 'chosen' && (
 						<div className="grid max-h-40 gap-1.5 overflow-y-auto">
 							{(projects.data ?? []).map((p) => (
@@ -404,7 +411,7 @@ function MakeKey({ onMade }: { onMade: (k: NewMcpKey) => Promise<void> }) {
 						/>
 						Logs and deploy output
 					</label>
-					<p className="text-[12px] text-muted-foreground">
+					<p className="text-note text-ink-3">
 						Off unless you tick it. Logs can hold what your apps print, cleaned of your known secrets.
 					</p>
 				</div>
@@ -416,7 +423,7 @@ function MakeKey({ onMade }: { onMade: (k: NewMcpKey) => Promise<void> }) {
 						id="mcp-ends"
 						value={ends}
 						onChange={(e) => setEnds(e.target.value)}
-						className="h-8 rounded-md border bg-transparent px-2 text-[13px]"
+						className="h-8 rounded-lg border border-line bg-surface px-2 text-ui"
 					>
 						{ENDS.map(([v, l]) => (
 							<option key={v} value={v}>
@@ -433,7 +440,7 @@ function MakeKey({ onMade }: { onMade: (k: NewMcpKey) => Promise<void> }) {
 					</Button>
 				</div>
 			</form>
-		</Panel>
+		</Section>
 	)
 }
 
@@ -457,20 +464,20 @@ function ShownOnce({
 				</DialogHeader>
 				{/* The key lives only in this dialog's state and is dropped on close. */}
 				{shown && (
-					<div className="grid gap-3 text-[13px]">
-						<div className="flex items-start gap-2 rounded-md border bg-muted/40 p-2.5">
-							<code className="min-w-0 flex-1 font-mono text-[12px] break-all">{shown.claudeCode}</code>
+					<div className="grid min-w-0 gap-3 text-ui">
+						<div className="flex min-w-0 items-start gap-2 rounded-lg border border-line bg-sunken p-2.5">
+							<code className="min-w-0 flex-1 font-mono text-note break-all">{shown.claudeCode}</code>
 							<Button size="sm" variant="outline" onClick={() => copy(shown.claudeCode)}>
 								<CopyIcon data-icon="inline-start" />
 								Copy
 							</Button>
 						</div>
-						<p className="text-muted-foreground">
+						<p className="break-words text-ink-3">
 							Other clients: the address {shown.address || last?.address || address}, with this key as a
 							bearer token.
 						</p>
-						<div className="flex items-center gap-2 rounded-md border bg-muted/40 p-2.5">
-							<code className="min-w-0 flex-1 font-mono text-[12px] break-all">{shown.token}</code>
+						<div className="flex min-w-0 items-center gap-2 rounded-lg border border-line bg-sunken p-2.5">
+							<code className="min-w-0 flex-1 font-mono text-note break-all">{shown.token}</code>
 							<Button size="sm" variant="outline" onClick={() => copy(shown.token)}>
 								<CopyIcon data-icon="inline-start" />
 								Copy key

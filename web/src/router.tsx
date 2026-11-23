@@ -43,12 +43,6 @@ import { ProjectPage, type ProjectSection as ProjectPart } from './routes/projec
 import { ServerPage, type ServerTab } from './routes/servers/ServerPage'
 import { ServicePage, type ServiceTab } from './routes/services/ServicePage'
 import type { SetupSection } from './routes/services/SettingsTab'
-import { GitHubLanding, type GitHubReturn } from './routes/settings/GitHubLanding'
-import {
-	SettingsPage,
-	type SettingsSection as SettingsPart,
-	type SettingsTab,
-} from './routes/settings/SettingsPage'
 import { WorkspaceGate } from './routes/WorkspaceGate'
 import { Shell } from './shell/shell'
 import { THINGS, type ThingKind, visibleSections } from './shell/things'
@@ -61,6 +55,12 @@ import { DeploymentsPage } from './v6/deployments/DeploymentsPage'
 import { HomePage } from './v6/home/HomePage'
 import { ServerPage as ServerOverview } from './v6/servers/ServerPage'
 import { ServersPage } from './v6/servers/ServersPage'
+import { GitHubLanding, type GitHubReturn } from './v6/settings/GitHubLanding'
+import {
+	SettingsPage,
+	type SettingsSection as SettingsPart,
+	type SettingsTab,
+} from './v6/settings/SettingsPage'
 import { CheckPage } from './v6/uptime/CheckPage'
 import { UptimePage } from './v6/uptime/UptimePage'
 import { defaultWorkspace, rememberWorkspace } from './workspace'
