@@ -19,13 +19,13 @@ import {
 	redirect,
 	useRouter,
 } from '@tanstack/react-router'
-import type { ActorKind, Me, MetricsRange } from './api/types'
+import type { Me, MetricsRange } from './api/types'
 import { AuthLayout, FormError } from './auth/layout'
 import { isSignedOut, meQuery, safeRedirect, setupStatusQuery } from './auth/session'
 import { Button } from './components/ui/button'
 import { Shell } from './shell/shell'
 import { type SectionKind, THINGS, visibleSections } from './shell/things'
-import { ActivityPage, WHO } from './v6/activity/ActivityPage'
+import { ActivityPage } from './v6/activity/ActivityPage'
 import { AlertsPage } from './v6/alerts/AlertsPage'
 import { AddAppPage } from './v6/apps/AddAppPage'
 import { AppPage } from './v6/apps/AppPage'
@@ -378,19 +378,10 @@ const databaseSectionRoute = createRoute({
 	},
 })
 
-const ACTORS = new Set(WHO.map(([k]) => k))
-
 const activityRoute = createRoute({
 	getParentRoute: () => wsRoute,
 	path: '/activity',
-	validateSearch: (s: Record<string, unknown>): { who?: ActorKind } =>
-		typeof s.who === 'string' && s.who !== 'all' && ACTORS.has(s.who as ActorKind)
-			? { who: s.who as ActorKind }
-			: {},
-	component: function Activity() {
-		const { who } = activityRoute.useSearch()
-		return <ActivityPage who={who ?? 'all'} />
-	},
+	component: ActivityPage,
 })
 
 const settingsRoute = createRoute({
