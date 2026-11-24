@@ -97,20 +97,47 @@ func (d *Deps) enqueue(ctx context.Context, q db.Querier, ws *uuid.UUID, m Messa
 	// queued in one transaction go out in the order they were queued.
 	// A chat channel gets a message when it is on, not paused, takes its
 	// level, and is not the one to skip.
-	if _, err := q.Exec(ctx, `insert into notification_outbox (id, channel_id, message, next_at, queued_at, alert_id, role, level, created_at)
-		select gen_random_uuid(), id, $2, $3, $3, $4, $5, $6, clock_timestamp() from notification_channels
-		where workspace_id is not distinct from $1 and kind <> 'email' and is_on and paused_at is null and $6 = any(levels)
-		  and id is distinct from $7`,
-		ws, raw, d.now(), alertID, role, string(r.Level), r.Skip); err != nil {
+	h, err := d.hold(ctx, q, ws, r.Level)
+	if err != nil {
 		return err
 	}
-	return d.enqueueEmail(ctx, q, ws, raw, alertID, role, r)
+	if _, err := q.Exec(ctx, `insert into notification_outbox (id, channel_id, message, next_at, queued_at, alert_id, role, level, morning, created_at)
+		select gen_random_uuid(), id, $2, $8, $3, $4, $5, $6, $9, clock_timestamp() from notification_channels
+		where workspace_id is not distinct from $1 and kind <> 'email' and is_on and paused_at is null and $6 = any(levels)
+		  and id is distinct from $7`,
+		ws, raw, d.now(), alertID, role, string(r.Level), r.Skip, h.next, h.morning); err != nil {
+		return err
+	}
+	return d.enqueueEmail(ctx, q, ws, raw, alertID, role, r, h)
+}
+
+// held is when a new message is first tried: now, or, for Tell me today
+// in quiet hours, the window's end, folded into the morning message.
+type held struct {
+	next    time.Time
+	morning bool
+}
+
+// hold works out when a message of level l is first tried.
+func (d *Deps) hold(ctx context.Context, q db.Querier, ws *uuid.UUID, l Level) (held, error) {
+	now := d.now()
+	if l != Today || ws == nil {
+		return held{next: now}, nil
+	}
+	z, err := QuietOf(ctx, q, ws)
+	if err != nil {
+		return held{}, err
+	}
+	if end, ok := z.HeldUntil(now); ok {
+		return held{next: end, morning: true}, nil
+	}
+	return held{next: now}, nil
 }
 
 // enqueueEmail queues an email for each person who hears it by their own
 // choice, and one for the other addresses when the email channel's levels
 // take it. Email never carries Just keep it.
-func (d *Deps) enqueueEmail(ctx context.Context, q db.Querier, ws *uuid.UUID, raw []byte, alertID *uuid.UUID, role string, r Route) error {
+func (d *Deps) enqueueEmail(ctx context.Context, q db.Querier, ws *uuid.UUID, raw []byte, alertID *uuid.UUID, role string, r Route, h held) error {
 	if r.Level == Keep {
 		return nil
 	}
@@ -123,9 +150,9 @@ func (d *Deps) enqueueEmail(ctx context.Context, q db.Querier, ws *uuid.UUID, ra
 		return err
 	}
 	insert := func(user *uuid.UUID, to string, mine bool) error {
-		_, err := q.Exec(ctx, `insert into notification_outbox (id, channel_id, message, next_at, queued_at, alert_id, role, level, user_id, recipient, mine, created_at)
-			values (gen_random_uuid(), $1, $2, $3, $3, $4, $5, $6, $7, $8, $9, clock_timestamp())`,
-			ch.ID, raw, d.now(), alertID, role, string(r.Level), user, to, mine)
+		_, err := q.Exec(ctx, `insert into notification_outbox (id, channel_id, message, next_at, queued_at, alert_id, role, level, user_id, recipient, mine, morning, created_at)
+			values (gen_random_uuid(), $1, $2, $10, $3, $4, $5, $6, $7, $8, $9, $11, clock_timestamp())`,
+			ch.ID, raw, d.now(), alertID, role, string(r.Level), user, to, mine, h.next, h.morning)
 		return err
 	}
 	ps, err := Recipients(ctx, q, ws, r)
@@ -213,7 +240,8 @@ func (d *Deps) Deliver(ctx context.Context) error {
 	if len(ids) == 0 {
 		return d.checkLate(ctx)
 	}
-	rows, err = d.Pool.Query(ctx, `select o.id, o.message, o.attempts, o.alert_id, o.role, coalesce(a.state, ''), o.user_id, o.recipient, o.mine, o.level, `+prefixedChannelCols+`
+	rows, err = d.Pool.Query(ctx, `select o.id, o.message, o.attempts, o.alert_id, o.role, coalesce(a.state, ''), o.user_id, o.recipient, o.mine, o.level, o.morning,
+		coalesce(a.title, ''), a.opened_at, a.resolved_at, `+prefixedChannelCols+`
 		from notification_outbox o join notification_channels c on c.id = o.channel_id left join alerts a on a.id = o.alert_id
 		where o.id = any($1) order by o.created_at, o.id`, ids)
 	if err != nil {
@@ -231,6 +259,10 @@ func (d *Deps) Deliver(ctx context.Context) error {
 		mine       bool
 		level      Level
 		ch         Channel
+		morning    bool
+		// The alert's own title and times, for the morning message.
+		title            string
+		opened, resolved *time.Time
 	}
 	var items []item
 	for rows.Next() {
@@ -238,8 +270,8 @@ func (d *Deps) Deliver(ctx context.Context) error {
 		var raw []byte
 		var levels []string
 		c := &it.ch
-		if err := rows.Scan(&it.id, &raw, &it.attempts, &it.alertID, &it.role, &it.alertState, &it.userID, &it.recipient, &it.mine, &it.level,
-			&c.ID, &c.WorkspaceID, &c.Kind, &c.Name, &c.Config, &c.SecretSealed, &c.On, &c.FailsInARow, &c.LastError, &levels, &c.PausedAt); err != nil {
+		if err := rows.Scan(&it.id, &raw, &it.attempts, &it.alertID, &it.role, &it.alertState, &it.userID, &it.recipient, &it.mine, &it.level, &it.morning,
+			&it.title, &it.opened, &it.resolved, &c.ID, &c.WorkspaceID, &c.Kind, &c.Name, &c.Config, &c.SecretSealed, &c.On, &c.FailsInARow, &c.LastError, &levels, &c.PausedAt); err != nil {
 			rows.Close()
 			return err
 		}
@@ -251,21 +283,67 @@ func (d *Deps) Deliver(ctx context.Context) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	paused := map[uuid.UUID]bool{}
+	// What is still worth saying: a person who left, or whose choice no
+	// longer takes it, gets nothing, and neither does what is stale.
+	var keep []item
 	for _, it := range items {
-		now := d.now()
-		// A person who left, or whose choice no longer takes it, gets nothing.
 		gone := it.userID != nil && !stillHears(ctx, d.Pool, it.ch.WorkspaceID, *it.userID, it.level, it.mine)
 		if gone || it.alertID != nil && d.stale(ctx, it.alertID, it.role, it.alertState, it.ch.ID, it.recipient, it.userID != nil) {
-			if _, err := d.Pool.Exec(ctx, `update notification_outbox set dropped_at = $2, lease_until = null where id = $1`, it.id, now); err != nil {
+			if _, err := d.Pool.Exec(ctx, `update notification_outbox set dropped_at = $2, lease_until = null where id = $1`, it.id, d.now()); err != nil {
 				return err
 			}
 			continue
 		}
+		keep = append(keep, it)
+	}
+	// One send each, except that the rows held through quiet hours go out
+	// together, as one morning message per channel and recipient.
+	type unit struct {
+		ids       []uuid.UUID
+		attempts  int
+		ch        Channel
+		recipient string
+		m         Message
+	}
+	var units []unit
+	mornings := map[[2]string]int{}
+	lines := map[int][]morningLine{}
+	for _, it := range keep {
+		if !it.morning {
+			units = append(units, unit{ids: []uuid.UUID{it.id}, attempts: it.attempts, ch: it.ch, recipient: it.recipient, m: it.m})
+			continue
+		}
+		key := [2]string{it.ch.ID.String(), it.recipient}
+		i, ok := mornings[key]
+		if !ok {
+			i = len(units)
+			mornings[key] = i
+			units = append(units, unit{ch: it.ch, recipient: it.recipient})
+		}
+		units[i].ids = append(units[i].ids, it.id)
+		units[i].attempts = max(units[i].attempts, it.attempts)
+		lines[i] = append(lines[i], morningLine{role: it.role, m: it.m, title: it.title, opened: it.opened, resolved: it.resolved})
+	}
+	zones := map[uuid.UUID]*time.Location{}
+	for i, ls := range lines {
+		ch := units[i].ch
+		loc := time.UTC
+		if ch.WorkspaceID != nil {
+			if zones[*ch.WorkspaceID] == nil {
+				z, _ := QuietOf(ctx, d.Pool, ch.WorkspaceID)
+				zones[*ch.WorkspaceID] = z.Location()
+			}
+			loc = zones[*ch.WorkspaceID]
+		}
+		units[i].m = morningMessage(ls, loc)
+	}
+	paused := map[uuid.UUID]bool{}
+	for _, it := range units {
+		now := d.now()
 		if paused[it.ch.ID] {
-			// Paused by an earlier message in this batch: the row waits for
+			// Paused by an earlier message in this batch: the rows wait for
 			// the channel to be put right.
-			if _, err := d.Pool.Exec(ctx, `update notification_outbox set lease_until = null where id = $1`, it.id); err != nil {
+			if _, err := d.Pool.Exec(ctx, `update notification_outbox set lease_until = null where id = any($1)`, it.ids); err != nil {
 				return err
 			}
 			continue
@@ -278,7 +356,7 @@ func (d *Deps) Deliver(ctx context.Context) error {
 		}
 		if err != nil {
 			n := it.attempts + 1
-			if _, e := d.Pool.Exec(ctx, `update notification_outbox set attempts = $2, next_at = $3, lease_until = null where id = $1`, it.id, n, now.Add(backoff(n))); e != nil {
+			if _, e := d.Pool.Exec(ctx, `update notification_outbox set attempts = $2, next_at = $3, lease_until = null where id = any($1)`, it.ids, n, now.Add(backoff(n))); e != nil {
 				return e
 			}
 			var setup *SetupError
@@ -300,7 +378,7 @@ func (d *Deps) Deliver(ctx context.Context) error {
 			}
 			continue
 		}
-		if _, err := d.Pool.Exec(ctx, `update notification_outbox set sent_at = $2, attempts = attempts + 1, lease_until = null where id = $1`, it.id, now); err != nil {
+		if _, err := d.Pool.Exec(ctx, `update notification_outbox set sent_at = $2, attempts = attempts + 1, lease_until = null where id = any($1)`, it.ids, now); err != nil {
 			return err
 		}
 		// A channel that had trouble and delivers again clears its alert.

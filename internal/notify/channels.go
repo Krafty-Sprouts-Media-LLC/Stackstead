@@ -259,6 +259,7 @@ func (in *channelInput) config(isNew bool) (map[string]string, error) {
 // installation.
 func RegisterActions(reg *actions.Registry, d *Deps) {
 	registerApp(reg)
+	registerQuiet(reg)
 	for _, scope := range []struct {
 		prefix   string
 		instance bool
