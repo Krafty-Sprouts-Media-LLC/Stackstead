@@ -1,0 +1,59 @@
+# v6 rulings
+
+The owner's rulings on the v6 dashboard, one line each, newest last. A new
+ruling is one new line here, in the same pull request that acts on it. The
+reasons and the page-by-page comparison are in `docs/notes/v6-drawing-audit.md`
+and `redesign/README.md`.
+
+## Rulings
+
+- 2026-11-22: `redesign/v6` is the dashboard design. The live dashboard is reshaped to it.
+- 2026-11-23: Total replacement: each screen is rebuilt to its drawing (its pages, sections, rows and words), never re-skinned. No mixing of old and new; the drift test (`web/src/test/drift.test.ts`) and `web/src/v6/parity.ts` guard it.
+- 2026-11-23: Lines the server cannot do yet are shown greyed and marked "Coming soon" (the settings engine's `soon`). Never invent data.
+- 2026-11-23: A part has no page of its own; it is chosen on its app's tabs (`?part=`).
+- 2026-11-23: Personal tokens and AI clients live under Settings, Your account; an app's deploy token in its Settings, Code & build, "Deploy from CI"; Cloudflare in Settings, General; registry logins in an app's Code & build.
+- 2026-11-23: The control server has its own page with its own Settings (updates, address, what it keeps, its own backup, people, workspaces).
+- 2026-11-23: Backups is one page; storages, policies and the recovery key are in Settings, Backups.
+- 2026-11-23: Alerts' snooze and mute are buttons on each problem. Activity has no filter, only Show older.
+- 2026-11-24: Gap 3 approved: an app from a ready-made image, and Deploy from CI.
+- 2026-11-24: Gap 2 approved ("match the demo"): Addresses replaces Uptime.
+- 2026-11-24: No redirects for old addresses, ever. When an address changes, every link is replaced.
+- 2026-11-24: Names in addresses: `/<workspace short name>/apps/<app>`, `/<workspace>/servers/<name>`, `?part=<name>` (issue 453). Every page still needs a signed-in member; anyone else gets "not found".
+- 2026-11-24: Clearer means less on screen: subtract, do not add explanation layers.
+- 2026-11-24: Each piece of work is a branch and a pull request, tested by GitHub Actions. Heavy work (dev servers, containers, full test suites) runs in the cloud session or CI, never on the owner's computer. The owner merges, or says who may.
+
+## Page order for matching the drawing
+
+One branch and one pull request per page, in this order. Each pull request
+carries before and after screenshots (desktop and phone) of the drawing and
+the live page, the list of differences, and a CHANGELOG line.
+
+1. Home
+2. Apps list
+3. One app: its header and every tab (the drawing puts the environment switch in the title)
+4. Servers list and one server: Overview, Terminal, Settings
+5. Add an app, both steps
+6. Deployments and one deployment
+7. The control server page and Add a server
+8. Backups, Alerts, Activity, Addresses
+9. Settings: workspace, app, server
+10. Databases: not in the drawing. List what a page would need; change nothing.
+11. Old pieces still shown outside `web/src/v6/`: `components/confirm.tsx` (the confirmation box, on about 30 screens), `components/metric-chart.tsx` (the charts) and `assistant/Dock.tsx` (the Assistant panel) still use hand-set sizes such as `text-[13px]`. Rebuild each to the drawing, and widen the drift test so "tokens only" covers all of `web/src`, not only `web/src/v6/` and the parity map.
+12. Housekeeping last: move `web/src/v6/` into ordinary folders (for example `web/src/screens/`); the name only marked new screens apart from old ones during the replacement, and the old ones are gone. Nothing on screen changes.
+
+## A report with every pull request
+
+Each pull request adds one file, `docs/notes/v6-match/NN-<page>.md` (NN is
+its place in the order above), so whoever merges and releases can see what
+happened, where and how without reading every diff:
+
+- **What changed:** each difference from the drawing, and what was done about it.
+- **Where:** the files changed, and any address, setting or API that changed.
+- **How it was checked:** the tests added or run, and the screenshots taken.
+- **Left as Coming soon:** what the drawing shows that the server cannot do yet.
+- **Rulings and questions:** rulings made (also added above), questions asked, and the default built.
+- **For the release notes:** one or two plain sentences for CHANGELOG.md.
+
+Before the first page, a dev seed (through the action registry, so the one
+write path holds) loads data shaped like `redesign/v6/data.js`, so the live
+dashboard has apps, servers and alerts to compare.
