@@ -141,8 +141,8 @@ describe('The assistant dock', () => {
 		const a = answer()
 		const calls = api({ [`POST ${W}/assistant/ask`]: a.reply })
 		renderAt('/w/w1/alerts')
-		const detail = await screen.findByRole('region', { name: 'Stopped: shop-web' })
-		fireEvent.click(await within(detail).findByRole('button', { name: 'Investigate with AI' }))
+		const detail = await screen.findByRole('article', { name: 'Stopped: shop-web' })
+		fireEvent.click(await within(detail).findByRole('button', { name: 'Ask why' }))
 		const dock = await screen.findByRole('complementary', { name: 'Assistant' })
 		expect(within(dock).getByText('About shop-web')).toBeInTheDocument()
 		await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
@@ -158,8 +158,8 @@ describe('The assistant dock', () => {
 		expect(await within(dock).findByText(/Ask an owner or admin to set it up/)).toBeInTheDocument()
 		expect(within(dock).getByRole('textbox', { name: 'Your question' })).toBeDisabled()
 		// No shortcut before it can answer.
-		const detail = await screen.findByRole('region', { name: 'Stopped: shop-web' })
-		expect(within(detail).queryByRole('button', { name: 'Investigate with AI' })).not.toBeInTheDocument()
+		const detail = await screen.findByRole('article', { name: 'Stopped: shop-web' })
+		expect(within(detail).queryByRole('button', { name: 'Ask why' })).not.toBeInTheDocument()
 	})
 
 	it('paused at the cap says so', async () => {
@@ -219,8 +219,8 @@ describe('The assistant dock', () => {
 		const dock = await openDock()
 		await ask(dock, 'First?')
 		await within(dock).findByRole('button', { name: 'Stop' })
-		const detail = screen.getByRole('region', { name: 'Stopped: shop-web' })
-		fireEvent.click(within(detail).getByRole('button', { name: 'Investigate with AI' }))
+		const detail = screen.getByRole('article', { name: 'Stopped: shop-web' })
+		fireEvent.click(within(detail).getByRole('button', { name: 'Ask why' }))
 		expect(await within(dock).findByText(/A question of yours is still running/)).toBeInTheDocument()
 		expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1)
 		a.end()

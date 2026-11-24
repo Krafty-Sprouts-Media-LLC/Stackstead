@@ -1,7 +1,9 @@
-// Tests for Alerts and the bell: an alert shows what happened, whether it
-// matters and what to do, with a link; developers snooze, admins turn a rule
-// off; the bell counts what is open; Home lists open alerts first.
+// Tests for Alerts and the bell: each open problem shows its cause and what to
+// do, its fix as buttons; developers quiet it, admins turn its rule off, from
+// the row; Ended is on the same page; the bell counts what is open; Home lists
+// open alerts first.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Alert } from '@/api/alerts'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
@@ -38,6 +40,7 @@ function api(role = 'owner', extra: Record<string, Reply | ((b: unknown) => Repl
 		'GET /api/v1/me': { body: { user: ME.user, workspaces: [{ id: 'w1', name: 'Harbour & Pine', role }] } },
 		[`GET ${W}/deployments?status=running`]: { body: { deployments: [] } },
 		[`GET ${W}/alerts/count`]: { body: { open: 2, outage: 1 } },
+		[`GET ${W}/alerts?state=resolved`]: { body: { alerts: [] } },
 		[`GET ${W}/alerts?state=open`]: {
 			body: {
 				alerts: [
@@ -61,49 +64,51 @@ function api(role = 'owner', extra: Record<string, Reply | ((b: unknown) => Repl
 	})
 }
 
+/** An open problem on the Alerts page, by its title. */
+const problem = (title: string) => screen.findByRole('article', { name: title })
+
 describe('Alerts', () => {
-	it('open alerts show what, matters and todo with a link', async () => {
+	it('each open problem shows its cause and what to do, worst first, its title a link', async () => {
 		api()
 		renderAt('/w/w1/alerts')
-		const detail = await screen.findByRole('region', { name: 'Stopped: shop-web' })
-		expect(within(detail).getByText('shop-web has had no running copy for 12 minutes.')).toBeInTheDocument()
-		expect(
-			within(detail).getByText('Its site, and anything that depends on it, is down.'),
-		).toBeInTheDocument()
-		expect(within(detail).getByText('Open its logs to see why it cannot start.')).toBeInTheDocument()
-		expect(within(detail).getByText('The last copy ended with exit code 137.')).toBeInTheDocument()
-		expect(within(detail).getByRole('link', { name: 'Open it' })).toHaveAttribute(
+		const p = await problem('Stopped: shop-web')
+		expect(within(p).getByText(/shop-web has had no running copy for 12 minutes\./)).toBeInTheDocument()
+		expect(within(p).getByText(/Open its logs to see why it cannot start\./)).toBeInTheDocument()
+		expect(within(p).getByRole('link', { name: 'Stopped: shop-web' })).toHaveAttribute(
 			'href',
 			'/w/w1/projects/p1/logs?part=s1',
 		)
-		expect(screen.getByRole('listbox', { name: 'Outage' })).toBeInTheDocument()
-		expect(screen.getByRole('listbox', { name: 'Action needed' })).toBeInTheDocument()
-		fireEvent.click(screen.getByRole('option', { name: /Disk filling: edge-01/ }))
-		expect(await screen.findByRole('region', { name: 'Disk filling: edge-01' })).toBeInTheDocument()
+		const all = screen.getAllByRole('article').map((x) => x.textContent ?? '')
+		expect(all[0]).toContain('Stopped: shop-web')
+		expect(all[1]).toContain('Disk filling: edge-01')
 	})
 
-	it('snooze is offered to developers, not viewers', async () => {
+	it('a developer quiets a problem for an hour from its row, and has no rule to turn off', async () => {
 		const calls = api('developer', { [`POST ${W}/alerts/a1/snooze`]: { body: { id: 'a1' } } })
 		renderAt('/w/w1/alerts')
-		await screen.findByRole('region', { name: 'Stopped: shop-web' })
-		fireEvent.click(screen.getByRole('button', { name: 'Quiet for an hour' }))
+		const p = await problem('Stopped: shop-web')
+		fireEvent.click(within(p).getByRole('button', { name: 'Quiet for an hour' }))
 		await waitFor(() => expect(calls.some((c) => c.path === `${W}/alerts/a1/snooze`)).toBe(true))
 		expect(calls.find((c) => c.path === `${W}/alerts/a1/snooze`)?.body).toEqual({ until: '1h' })
-		expect(screen.queryByRole('button', { name: /Turn this rule off/ })).not.toBeInTheDocument()
+		await userEvent.click(within(p).getByRole('button', { name: 'More: Stopped: shop-web' }))
+		await screen.findByRole('menu')
+		expect(screen.queryByRole('menuitem', { name: /Turn this rule off/ })).not.toBeInTheDocument()
 	})
 
-	it('a viewer sees the alert but cannot quiet it', async () => {
+	it('a viewer sees the problem but cannot quiet it', async () => {
 		api('viewer')
 		renderAt('/w/w1/alerts')
-		await screen.findByRole('region', { name: 'Stopped: shop-web' })
-		expect(screen.queryByRole('button', { name: 'Quiet for an hour' })).not.toBeInTheDocument()
+		const p = await problem('Stopped: shop-web')
+		expect(within(p).queryByRole('button', { name: 'Quiet for an hour' })).not.toBeInTheDocument()
+		expect(within(p).queryByRole('button', { name: /^More/ })).not.toBeInTheDocument()
 	})
 
-	it('mute is offered to admins only', async () => {
+	it("an admin turns a problem's rule off from its row", async () => {
 		const calls = api('admin', { [`POST ${W}/alerts/mute`]: { body: {} } })
 		renderAt('/w/w1/alerts')
-		await screen.findByRole('region', { name: 'Stopped: shop-web' })
-		fireEvent.click(screen.getByRole('button', { name: 'Turn this rule off for shop-web' }))
+		const p = await problem('Stopped: shop-web')
+		await userEvent.click(within(p).getByRole('button', { name: 'More: Stopped: shop-web' }))
+		await userEvent.click(await screen.findByRole('menuitem', { name: 'Turn this rule off for shop-web' }))
 		fireEvent.click(await screen.findByRole('button', { name: 'Turn it off' }))
 		await waitFor(() => expect(calls.some((c) => c.path === `${W}/alerts/mute`)).toBe(true))
 		expect(calls.find((c) => c.path === `${W}/alerts/mute`)?.body).toEqual({
@@ -115,11 +120,13 @@ describe('Alerts', () => {
 	it('nothing open says so', async () => {
 		api('owner', { [`GET ${W}/alerts?state=open`]: { body: { alerts: [] } } })
 		renderAt('/w/w1/alerts')
-		expect(await screen.findByText('Nothing is open')).toBeInTheDocument()
+		expect(await screen.findByText(/^All clear\./)).toBeInTheDocument()
+		expect(screen.getByText('Nothing needs you.')).toBeInTheDocument()
 	})
 
-	it('history lists what ended and how long it lasted', async () => {
+	it('Ended lists what ended and how long it lasted, on the same page', async () => {
 		api('owner', {
+			[`GET ${W}/alerts?state=open`]: { body: { alerts: [] } },
 			[`GET ${W}/alerts?state=resolved`]: {
 				body: {
 					alerts: [
@@ -132,9 +139,16 @@ describe('Alerts', () => {
 				},
 			},
 		})
+		renderAt('/w/w1/alerts')
+		const ended = await screen.findByRole('region', { name: 'Ended' })
+		expect(await within(ended).findByText('Stopped: shop-web')).toBeInTheDocument()
+		expect(within(ended).getByText(/Lasted 12 minutes\./)).toBeInTheDocument()
+	})
+
+	it('the old history address is not a page', async () => {
+		api('owner')
 		renderAt('/w/w1/alerts/history')
-		expect(await screen.findByText('Stopped: shop-web')).toBeInTheDocument()
-		expect(screen.getByText(/, for 12 minutes/)).toBeInTheDocument()
+		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
 	})
 })
 
@@ -230,19 +244,17 @@ describe('Alert causes', () => {
 	})
 	const one = (a: Alert) => api('owner', { [`GET ${W}/alerts?state=open`]: { body: { alerts: [a] } } })
 
-	it('an alert shows its cause and facts', async () => {
+	it('a problem shows its cause and its fix as a button', async () => {
 		one(oom)
 		renderAt('/w/w1/alerts')
-		const detail = await screen.findByRole('region', { name: 'Stopped: shop-web' })
-		const cause = within(detail).getByRole('group', { name: 'Cause' })
+		const p = await problem('Stopped: shop-web')
 		expect(
-			within(cause).getByText('It ran out of memory. Docker stopped it at its 1 GB limit.'),
+			within(p).getByText(/It ran out of memory\. Docker stopped it at its 1 GB limit\./),
 		).toBeInTheDocument()
-		expect(within(cause).getByText(/Stopped by Docker for memory \(exit 137\)/)).toBeInTheDocument()
-		expect(within(cause).getByText('Before that change it used about 400 MB')).toBeInTheDocument()
-		const first = within(detail).getAllByRole('link')[0]
-		expect(first).toHaveTextContent('Change its memory')
-		expect(first).toHaveAttribute('href', '/w/w1/projects/p1/settings?part=s1&sec=parts')
+		expect(within(p).getByRole('link', { name: 'Change its memory' })).toHaveAttribute(
+			'href',
+			'/w/w1/projects/p1/settings?part=s1&sec=parts',
+		)
 	})
 
 	it('a likely cause says it is a match in time', async () => {
@@ -259,11 +271,11 @@ describe('Alert causes', () => {
 			}),
 		)
 		renderAt('/w/w1/alerts')
-		const cause = await screen.findByRole('group', { name: 'Likely cause' })
-		expect(within(cause).getByText('A match in time, not proof.')).toBeInTheDocument()
+		const p = await problem('Stopped: shop-web')
+		expect(within(p).getByText(/A match in time, not proof\./)).toBeInTheDocument()
 	})
 
-	it('no clear cause puts Investigate with AI first', async () => {
+	it('with no clear cause, it says what happened and offers Ask why', async () => {
 		const ready = {
 			on: true,
 			provider: 'anthropic',
@@ -286,7 +298,7 @@ describe('Alert causes', () => {
 								strength: 'none',
 								text: 'Nothing Stackstead checks explains it.',
 								short: 'no clear cause',
-								facts: [{ text: 'Nothing changed in the hour before: no deploy, setting or variable' }],
+								facts: [],
 								action: { label: 'See its last log lines', link: '/w/w1/projects/p1/logs?part=s1' },
 								held: false,
 							},
@@ -296,23 +308,12 @@ describe('Alert causes', () => {
 			},
 		})
 		renderAt('/w/w1/alerts')
-		const detail = await screen.findByRole('region', { name: 'Stopped: shop-web' })
-		expect(within(detail).getByRole('group', { name: 'No clear cause' })).toBeInTheDocument()
-		const buttons = await within(detail).findAllByRole('button')
-		await waitFor(() =>
-			expect(within(detail).getAllByRole('button')[0]).toHaveTextContent('Investigate with AI'),
-		)
-		expect(buttons.length).toBeGreaterThan(0)
+		const p = await problem('Stopped: shop-web')
+		expect(within(p).getByText(/shop-web has had no running copy/)).toBeInTheDocument()
+		expect(await within(p).findByRole('button', { name: /Ask why/ })).toBeInTheDocument()
 	})
 
-	it('the list shows each cause in a few words', async () => {
-		one(oom)
-		renderAt('/w/w1/alerts')
-		const row = await screen.findByRole('option', { name: /Stopped: shop-web/ })
-		expect(within(row).getByText('Cause: out of memory')).toBeInTheDocument()
-	})
-
-	it('a held alert links to the alert that explains it', async () => {
+	it('a held alert says which alert covers it, and links to it', async () => {
 		const server = alert({
 			id: 'a9',
 			kind: 'server-silent',
@@ -335,10 +336,11 @@ describe('Alert causes', () => {
 			},
 		})
 		api('owner', { [`GET ${W}/alerts?state=open`]: { body: { alerts: [held, server] } } })
-		renderAt('/w/w1/alerts')
-		const detail = await screen.findByRole('region', { name: 'Stopped: shop-web' })
-		expect(within(detail).getByText(/Not sent on its own: edge-01's alert covers it/)).toBeInTheDocument()
-		fireEvent.click(within(detail).getByRole('link', { name: "Open edge-01's alert" }))
-		expect(await screen.findByRole('region', { name: 'Not reporting: edge-01' })).toBeInTheDocument()
+		const router = renderAt('/w/w1/alerts')
+		const p = await problem('Stopped: shop-web')
+		expect(within(p).getByText(/Not sent on its own: edge-01's alert covers it/)).toBeInTheDocument()
+		fireEvent.click(within(p).getByRole('link', { name: "Open edge-01's alert" }))
+		await waitFor(() => expect(router.state.location.search).toEqual({ alert: 'a9' }))
+		expect(await problem('Not reporting: edge-01')).toBeInTheDocument()
 	})
 })

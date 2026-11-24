@@ -116,7 +116,6 @@ export const PARITY: Screen[] = [
 		files: ['v6/backups/RestorePage.tsx'],
 	},
 	{ path: '/w/$ws/alerts', name: 'Alerts', state: 'v6', files: ['v6/alerts/AlertsPage.tsx'] },
-	{ path: '/w/$ws/alerts/history', name: 'Alerts history', state: 'v6', files: ['v6/alerts/AlertsPage.tsx'] },
 	{
 		path: '/w/$ws/uptime',
 		name: 'Uptime',

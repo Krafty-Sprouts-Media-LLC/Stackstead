@@ -449,12 +449,6 @@ const alertsRoute = createRoute({
 	component: () => <AlertsPage />,
 })
 
-const alertsHistoryRoute = createRoute({
-	getParentRoute: () => wsRoute,
-	path: '/alerts/history',
-	component: () => <AlertsPage ended />,
-})
-
 const importsRoute = createRoute({
 	getParentRoute: () => wsRoute,
 	path: '/imports',
@@ -533,7 +527,6 @@ export const routeTree = rootRoute.addChildren([
 			backupsRoute,
 			restoreRoute,
 			alertsRoute,
-			alertsHistoryRoute,
 			uptimeRoute,
 			importsRoute,
 			importRoute,
