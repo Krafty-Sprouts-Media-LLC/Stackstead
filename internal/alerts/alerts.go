@@ -50,12 +50,14 @@ const (
 	KindPlatformBackup = "platform-backup"
 	KindControlOffline = "control-offline"
 	KindAssistantCap   = "assistant-cap"
+	// KindChannelFailing is a notification channel that cannot deliver.
+	KindChannelFailing = "channel-failing"
 )
 
 // Kinds lists every kind, for checking input.
 var Kinds = []string{KindSiteDown, KindErrors, KindSlow, KindCrashing, KindStopped, KindServerSilent, KindDiskFilling, KindDiskFull,
 	KindDeployFailed, KindRunFailed, KindRunMissed, KindCheckinMissed, KindCertExpiring, KindBackupFailing, KindBackupLate,
-	KindStorageFull, KindPlatformBackup, KindControlOffline, KindAssistantCap}
+	KindStorageFull, KindPlatformBackup, KindControlOffline, KindAssistantCap, KindChannelFailing}
 
 // RemindAfter is how often an open alert is said again.
 const RemindAfter = 24 * time.Hour
@@ -266,10 +268,11 @@ func (e *Engine) Raise(ctx context.Context, a Alert) error {
 	return tx.Commit(ctx)
 }
 
-// say queues an alert's message for its channels and keeps it in Activity.
+// say queues an alert's message where its route sends it, and keeps it in
+// Activity.
 func (e *Engine) say(ctx context.Context, tx pgx.Tx, ws *uuid.UUID, id uuid.UUID, role, action string, a Alert) error {
 	m := e.alertMessage(a)
-	if err := e.Notify.EnqueueFor(ctx, tx, ws, m, id, role); err != nil {
+	if err := e.Notify.EnqueueFor(ctx, tx, ws, m, id, role, e.route(ctx, tx, a)); err != nil {
 		return err
 	}
 	summary := a.What
@@ -294,9 +297,10 @@ func (e *Engine) Clear(ctx context.Context, ws *uuid.UUID, kind string, subject 
 	var opened time.Time
 	var snoozedUntil *time.Time
 	var tillResolved, held bool
-	err = tx.QueryRow(ctx, `select id, subject_kind, name, link, opened_at, snoozed_until, snoozed_till_resolved, held from alerts
+	// The severity is kept so "it is back" goes at the problem's level.
+	err = tx.QueryRow(ctx, `select id, subject_kind, name, severity, link, opened_at, snoozed_until, snoozed_till_resolved, held from alerts
 		where workspace_id is not distinct from $1 and kind = $2 and subject_id = $3 and state = 'open' for update`,
-		ws, kind, subject).Scan(&id, &a.SubjectKind, &a.Name, &a.Link, &opened, &snoozedUntil, &tillResolved, &held)
+		ws, kind, subject).Scan(&id, &a.SubjectKind, &a.Name, &a.Severity, &a.Link, &opened, &snoozedUntil, &tillResolved, &held)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -344,7 +348,7 @@ func (e *Engine) Notice(ctx context.Context, a Alert, began time.Time) error {
 		return err
 	}
 	m := e.message(a.Title, a.What, a.Matters, a.Todo, a.Detail, a.Link)
-	if err := e.Notify.Enqueue(ctx, tx, a.WorkspaceID, m); err != nil {
+	if err := e.Notify.Enqueue(ctx, tx, a.WorkspaceID, m, e.route(ctx, tx, a).Level); err != nil {
 		return err
 	}
 	if err := activity.Insert(ctx, tx, activity.Entry{WorkspaceID: a.WorkspaceID, ActorKind: "system", ActorLabel: "Alerts", Action: "alert.notice",

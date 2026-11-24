@@ -27,30 +27,64 @@ func backoff(n int) time.Duration {
 	return 2 * time.Hour
 }
 
-// Enqueue queues m for every channel of the workspace (or the installation,
-// when ws is nil) that is on.
-func (d *Deps) Enqueue(ctx context.Context, q db.Querier, ws *uuid.UUID, m Message) error {
-	return d.enqueue(ctx, q, ws, m, nil, "")
+// Level is how loud a message is: it decides which channels and people get
+// it, and whether quiet hours may hold it.
+type Level string
+
+// The three levels. On screen: Wake me, Tell me today, Just keep it.
+const (
+	// Wake is what hurts now: outages and data at risk, at any hour.
+	Wake Level = "wake"
+	// Today is what needs doing but can wait for the morning.
+	Today Level = "today"
+	// Keep stays in the dashboard: the bell and the Alerts page.
+	Keep Level = "keep"
+)
+
+// Route is where an alert's message goes: its level, the app it is about,
+// the people it is theirs for, and a channel not to use.
+type Route struct {
+	Level Level
+	// ProjectID is the app the alert is about; nil for a server, backup
+	// storage or the installation.
+	ProjectID *uuid.UUID
+	// Mine are the users it is theirs for: whoever started a failed deploy,
+	// and the people added to the app.
+	Mine []uuid.UUID
+	// Skip is a channel not to use: the one a "Channel not delivering"
+	// alert is about.
+	Skip *uuid.UUID
+}
+
+// Enqueue queues m at level lvl for every channel of the workspace (or the
+// installation, when ws is nil) that is on.
+func (d *Deps) Enqueue(ctx context.Context, q db.Querier, ws *uuid.UUID, m Message, lvl Level) error {
+	return d.enqueue(ctx, q, ws, m, nil, "", Route{Level: lvl})
 }
 
 // EnqueueFor queues m as an alert's message: role is opened, reminder or
-// resolved. At send time an opened or reminder message for an alert that has
-// resolved is dropped, and so is a resolved message whose channel never got
-// the alert's opening.
-func (d *Deps) EnqueueFor(ctx context.Context, q db.Querier, ws *uuid.UUID, m Message, alertID uuid.UUID, role string) error {
-	return d.enqueue(ctx, q, ws, m, &alertID, role)
+// resolved, and r is where it goes. At send time an opened or reminder
+// message for an alert that has resolved is dropped, and so is a resolved
+// message whose channel never got the alert's opening.
+func (d *Deps) EnqueueFor(ctx context.Context, q db.Querier, ws *uuid.UUID, m Message, alertID uuid.UUID, role string, r Route) error {
+	return d.enqueue(ctx, q, ws, m, &alertID, role, r)
 }
 
-func (d *Deps) enqueue(ctx context.Context, q db.Querier, ws *uuid.UUID, m Message, alertID *uuid.UUID, role string) error {
+func (d *Deps) enqueue(ctx context.Context, q db.Querier, ws *uuid.UUID, m Message, alertID *uuid.UUID, role string, r Route) error {
+	if r.Level == "" {
+		r.Level = Today
+	}
 	raw, err := json.Marshal(m)
 	if err != nil {
 		return err
 	}
 	// created_at is the wall clock, not the transaction's start, so messages
 	// queued in one transaction go out in the order they were queued.
-	_, err = q.Exec(ctx, `insert into notification_outbox (id, channel_id, message, next_at, alert_id, role, created_at)
-		select gen_random_uuid(), id, $2, $3, $4, $5, clock_timestamp() from notification_channels where workspace_id is not distinct from $1 and is_on`,
-		ws, raw, d.now(), alertID, role)
+	// Every channel that is on still gets every level; channels choose
+	// their levels in the next part (issue 428).
+	_, err = q.Exec(ctx, `insert into notification_outbox (id, channel_id, message, next_at, alert_id, role, level, created_at)
+		select gen_random_uuid(), id, $2, $3, $4, $5, $6, clock_timestamp() from notification_channels where workspace_id is not distinct from $1 and is_on`,
+		ws, raw, d.now(), alertID, role, string(r.Level))
 	return err
 }
 
