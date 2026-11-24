@@ -4,7 +4,7 @@ Issue #432 (part of #426). Spec sections 9, 12 and 13. Plan Task 6.
 
 ## Routes
 
-- `GET /api/v1/workspaces/{ws}/notifications`: `outage` (where an outage goes now: channels, people, other addresses, `nobody`, `sentence`), `quiet` (the window, `now`, `next`, and `says`: "Quiet now until 07:00." or "Not quiet now. It starts at 23:00."), `mail` (configured, host, port, tls, username, from, hasSecret, and the email channel's status), `channels`, `roleDefaults`, `admin`. Below admin only `outage.nobody`, `outage.sentence`, `quiet` and `roleDefaults`: who else gets what stays with admins, as the channel list already did.
+- `GET /api/v1/workspaces/{ws}/notifications`: `outage` (where an outage goes now: channels, people, other addresses, `nobody`, `sentence`), `quiet` (the window, `now`, `next`, and `says`: "Quiet now until 07:00." or "Starts at 23:00."), `mail` (configured, host, port, tls, username, from, hasSecret, and the email channel's status), `channels`, `roleDefaults`, `admin`. Below admin only `outage.nobody`, `outage.sentence`, `quiet` and `roleDefaults`: who else gets what stays with admins, as the channel list already did.
 - `PUT .../notifications/channels/{id}/levels`, `PUT .../notifications/quiet`, `PUT .../notifications/mail`, `POST .../notifications/mail/test`.
 - `PUT .../notifications/me` `{choice}`: the caller's own choice (there is no way to name someone else).
 - `GET /api/v1/me/notifications`: `{workspaces: [{workspaceId, name, role, choice, default}]}`, plus "This installation" for instance admins.

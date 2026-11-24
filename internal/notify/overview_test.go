@@ -56,7 +56,7 @@ func TestOverviewReachesNobody(t *testing.T) {
 
 func TestQuietState(t *testing.T) {
 	z := notify.Quiet{On: true, From: "23:00", Until: "07:00", Zone: "UTC"}
-	if s := notify.QuietState(z, time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)).Says; s != "Not quiet now. It starts at 23:00." {
+	if s := notify.QuietState(z, time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)).Says; s != "Starts at 23:00." {
 		t.Fatalf("noon: %q", s)
 	}
 	if s := notify.QuietState(z, time.Date(2026, 11, 18, 2, 0, 0, 0, time.UTC)).Says; s != "Quiet now until 07:00." {

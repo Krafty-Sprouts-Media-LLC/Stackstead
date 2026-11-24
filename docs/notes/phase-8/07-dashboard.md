@@ -13,7 +13,7 @@ Everything follows redesign/v6 and uses the settings engine (`Line`,
 - **Home** (`routes/home/attention.ts`): "An outage would reach nobody" under what needs you.
 - The shapes and words the screens share are in `routes/settings/notify.ts`.
 
-## Lines added, for the owner to OK
+## Lines added (the owner OK'd them on 2026-11-24, with quiet hours made one line)
 
 The drawing has Channels, Slack and Quiet hours in Where alerts go, and a
 per-kind grid with "Send to" in an app's Notifications. Every other line is
@@ -28,25 +28,23 @@ Where alerts go:
 5. **Other addresses**: the email channel's extra addresses (a shared inbox). A change sends the test again.
 6. **Other addresses hear**: the email channel's levels (Wake me, Tell me today; email never takes Just keep it).
 7. **Who gets email**: by role, in words ("Owners and admins: Everything. Developers and viewers: Only what is mine.").
-8. **Quiet hours** (in the drawing, now working): None, 23:00 to 07:00, 22:00 to 08:00, and the saved window when it is another one.
-9. **Quiet now**: "Quiet now until 07:00." or "Not quiet now. It starts at 23:00."
-10. **Quiet hours are in**: the time zone. The first time quiet hours are turned on, the browser's time zone is used.
+8. **Quiet hours** (in the drawing, now working): None, 23:00 to 07:00, 22:00 to 08:00, and the saved window when it is another one. Its ⓘ says the rest in one sentence: "Quiet now until 07:00. In Europe/London." or "Starts at 23:00. In Europe/London." While quiet hours are on, its Time zone button opens the side panel to change the zone. The first time quiet hours are turned on, the browser's time zone is used.
 
 Your account:
 
-11. **Alerts by email**: Everything, Only what wakes me, Only what is mine, None. Its default (the dot and Reset) is your role's.
+9. **Alerts by email**: Everything, Only what wakes me, Only what is mine, None. Its default (the dot and Reset) is your role's.
 
 An app's Notifications:
 
-12. **Where its outages go now**: the app's sentence.
-13. **This app matters less**: a switch, off by default.
-14. **Also tell**: the people added, each with a remove button, and "Add a person…" listing the workspace's members.
-15. **Production is**: which copy is production.
-16. **<environment> copy** (each other copy): Quiet (waits for the morning) or As loud as production.
+10. **Where its outages go now**: the app's sentence.
+11. **This app matters less**: a switch, off by default.
+12. **Also tell**: the people added, each with a remove button, and "Add a person…" listing the workspace's members.
+13. **Production is**: which copy is production.
+14. **<environment> copy** (each other copy): Quiet (waits for the morning) or As loud as production.
 
 Home:
 
-17. **An outage would reach nobody**, with the sentence and "Choose where alerts go".
+15. **An outage would reach nobody**, with the sentence and "Choose where alerts go".
 
 ## Where main differs from the plan
 

@@ -6,7 +6,6 @@ package notify
 
 import (
 	"context"
-	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -168,8 +167,8 @@ type QuietNow struct {
 	Says string     `json:"says"`
 }
 
-// QuietState is z at t, in words: "Quiet now until 07:00." or "Not quiet
-// now. It starts at 23:00."
+// QuietState is z at t, in words: "Quiet now until 07:00." or "Starts at
+// 23:00."
 func QuietState(z Quiet, t time.Time) QuietNow {
 	out := QuietNow{Quiet: z}
 	quiet, change := z.Next(t)
@@ -182,7 +181,7 @@ func QuietState(z Quiet, t time.Time) QuietNow {
 	if quiet {
 		out.Says = "Quiet now until " + at + "."
 	} else {
-		out.Says = fmt.Sprintf("Not quiet now. It starts at %s.", at)
+		out.Says = "Starts at " + at + "."
 	}
 	return out
 }
