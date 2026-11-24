@@ -171,6 +171,28 @@ function api(extra: Record<string, Reply> = {}) {
 }
 
 describe('Home', () => {
+	it('says when an outage would reach nobody, and links to Where alerts go', async () => {
+		api({
+			[`GET ${W}/notifications`]: {
+				body: {
+					outage: {
+						nobody: true,
+						sentence: 'An outage would reach nobody: no channel is on and nobody gets email.',
+					},
+					quiet: { on: false, from: '23:00', until: '07:00', zone: 'UTC', now: false, next: null, says: '' },
+					roleDefaults: {},
+					admin: false,
+				},
+			},
+		})
+		renderAt('/w1')
+		expect(await screen.findByText('An outage would reach nobody')).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: /Choose where alerts go/ })).toHaveAttribute(
+			'href',
+			'/w1/settings/alerts',
+		)
+	})
+
 	it('the headline says what needs you', async () => {
 		api({ [`GET ${W}/deployments?limit=50`]: { body: { deployments: [dep({ status: 'failed' })] } } })
 		renderAt('/w1')

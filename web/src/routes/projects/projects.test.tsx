@@ -201,4 +201,54 @@ describe('project sections (backups, shared variables, settings)', () => {
 		expect(screen.getAllByText('staging').length).toBeGreaterThan(0)
 		expect(screen.getAllByText('main-01').length).toBeGreaterThan(0)
 	})
+
+	it("an app's Notifications: where its outages go, matters less, also tell, production and loud copies", async () => {
+		let put: unknown
+		const calls = api('developer', [booking], {
+			'GET /api/v1/workspaces/w1/projects/p1/notifications': {
+				body: {
+					mattersLess: false,
+					people: [{ userId: 'u2', email: 'bea@example.com' }],
+					productionEnvId: 'e1',
+					environments: [
+						{ id: 'e1', name: 'production', loud: false, quiet: false },
+						{ id: 'e2', name: 'staging', loud: false, quiet: true },
+					],
+					outageSentence:
+						'An outage of Booking reaches the Telegram chat Ops and email to ada@example.com, at any hour.',
+				},
+			},
+			'GET /api/v1/workspaces/w1/members': {
+				body: {
+					members: [
+						{ userId: 'u1', email: 'ada@example.com', role: 'owner' },
+						{ userId: 'u2', email: 'bea@example.com', role: 'developer' },
+					],
+				},
+			},
+			'PUT /api/v1/workspaces/w1/projects/p1/notifications': (b) => {
+				put = b
+				return { body: { ok: true } }
+			},
+		})
+		renderAt('/w1/apps/p1/settings?sec=notify')
+		const sec = await screen.findByRole('region', { name: 'Notifications' })
+		expect(
+			await within(sec).findByText(/An outage of Booking reaches the Telegram chat Ops/),
+		).toBeInTheDocument()
+		// The per-kind switches are gone: the spec's lines replace them.
+		expect(within(sec).queryByText('It is down')).not.toBeInTheDocument()
+		expect(within(sec).getByText('bea@example.com')).toBeInTheDocument()
+		expect(within(sec).getByRole('combobox', { name: 'staging copy' })).toHaveValue('quiet')
+
+		await userEvent.click(within(sec).getByRole('switch', { name: 'This app matters less' }))
+		await waitFor(() => expect(put).toEqual({ mattersLess: true }))
+		await userEvent.selectOptions(within(sec).getByRole('combobox', { name: 'staging copy' }), 'loud')
+		await waitFor(() => expect(put).toEqual({ loudEnvIds: ['e2'] }))
+		await userEvent.selectOptions(within(sec).getByRole('combobox', { name: 'Add a person to tell' }), 'u1')
+		await waitFor(() => expect(put).toEqual({ people: ['u2', 'u1'] }))
+		await userEvent.click(within(sec).getByRole('button', { name: 'Stop telling bea@example.com' }))
+		await waitFor(() => expect(put).toEqual({ people: [] }))
+		expect(calls.filter((c) => c.method === 'PUT').length).toBe(4)
+	})
 })

@@ -1,9 +1,11 @@
 // The workspace's Settings, Your account (redesign/v6 settings.js,
 // workspace.account): colours and two-step sign-in, and (the owner's ruling,
 // 2026-11-23) your personal tokens and the AI clients that act as you. Lists
-// that are whole screens of their own open in a side panel.
-import { useQuery } from '@tanstack/react-query'
+// that are whole screens of their own open in a side panel. Alerts by email
+// is the person's own choice in this workspace (alert routing, issue 426).
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
+import { api } from '@/api/client'
 import { useMe } from '@/auth/session'
 import { StateWord } from '@/components/state'
 import { Button } from '@/components/ui/button'
@@ -11,6 +13,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sh
 import { type Theme, useTheme } from '@/lib/theme'
 import type { Line } from '@/routes/settings/engine'
 import { McpConnections } from '@/routes/settings/McpConnections'
+import { CHOICES, myNotifyQuery } from '@/routes/settings/notify'
 import { tokensQuery } from '@/routes/settings/queries'
 import { TokensSettings } from '@/routes/settings/TokensSettings'
 import { TwoStepSettings } from '@/routes/settings/TwoStepSettings'
@@ -31,6 +34,9 @@ export function useAccount(): { lines: Line[]; dialogs: ReactNode } {
 	const { theme, setTheme } = useTheme()
 	const tokens = useQuery(tokensQuery(w.id))
 	const [panel, setPanel] = useState<Panel>(null)
+	const qc = useQueryClient()
+	const myAlerts = useQuery(myNotifyQuery)
+	const here = myAlerts.data?.find((x) => x.workspaceId === w.id)
 	const twoStep = !!me.data?.user.totpEnabled
 	const mine = (tokens.data ?? []).filter((t) => t.userId === me.data?.user.id && t.scope === 'personal')
 	const manage = (p: Exclude<Panel, null>, word = 'Manage') => (
@@ -53,6 +59,21 @@ export function useAccount(): { lines: Line[]; dialogs: ReactNode } {
 			tip: 'Also on the moon button at the top. Kept in this browser.',
 			apply: 'now',
 			save: async (v) => setTheme(v as Theme),
+		},
+		{
+			k: 'alerts-email',
+			label: 'Alerts by email',
+			type: 'pick',
+			value: here?.choice ?? 'all',
+			def: here?.default,
+			opts: CHOICES,
+			apply: 'now',
+			tip: 'What reaches you by email in this workspace. Only what is mine: outages of apps you were added to, and deploys you started. Your role sets where you start.',
+			soon: here ? undefined : 'reading your choice.',
+			save: async (v) => {
+				await api(`/api/v1/workspaces/${w.id}/notifications/me`, { method: 'PUT', body: { choice: v } })
+				qc.invalidateQueries({ queryKey: ['notifications'] })
+			},
 		},
 		{
 			k: 'twostep',
