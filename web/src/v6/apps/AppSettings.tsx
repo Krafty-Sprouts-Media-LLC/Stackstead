@@ -418,6 +418,14 @@ export function AppSettings({ p, s, sec }: { p: Project; s: Service; sec?: strin
 			opts: [[5, '5']],
 			soon: SOON,
 		},
+		{
+			k: 'replace',
+			label: 'A newer push replaces an older one',
+			type: 'switch',
+			value: true,
+			tip: 'If you push twice quickly, only the newest is deployed.',
+			soon: SOON,
+		},
 		{ k: 'hold', label: 'Hold deploys', type: 'pick', value: 'no', opts: [['no', 'Not held']], soon: SOON },
 	]
 
@@ -457,6 +465,15 @@ export function AppSettings({ p, s, sec }: { p: Project; s: Service; sec?: strin
 			soon: 'today a scheduled job is its own part, made from the Overview.',
 		},
 		{
+			k: 'overlap',
+			label: 'If a job is still running when the next is due',
+			type: 'pick',
+			value: 'skip',
+			opts: [['skip', 'Skip the new run']],
+			tip: 'What happens when a run takes longer than the gap between runs.',
+			soon: SOON,
+		},
+		{
 			k: 'zone',
 			label: 'Job times are in',
 			type: 'pick',
@@ -470,14 +487,25 @@ export function AppSettings({ p, s, sec }: { p: Project; s: Service; sec?: strin
 		['nDown', 'It is down'],
 		['nFail', 'A deploy failed'],
 		['nMem', 'A part runs out of memory or keeps restarting'],
+		['nSlow', 'Slow or failing requests'],
 		['nJob', 'A backup or a scheduled job failed or was missed'],
+		['nLive', 'A deploy went live'],
 	].map(([k, label]) => ({
 		k,
 		label,
 		type: 'switch',
-		value: true,
+		value: k !== 'nLive',
 		soon: 'each app follows Where alerts go in the workspace’s Settings for now.',
 	}))
+	notify.push({
+		k: 'nTo',
+		label: 'Send to',
+		type: 'pick',
+		value: 'ws',
+		opts: [['ws', 'Where the workspace sends']],
+		tip: 'Where this app’s alerts go. The workspace sends to the channels under Where alerts go.',
+		soon: 'each app follows Where alerts go in the workspace’s Settings for now.',
+	})
 
 	const danger: Line[] = [
 		{
@@ -511,6 +539,14 @@ export function AppSettings({ p, s, sec }: { p: Project; s: Service; sec?: strin
 			},
 		},
 		{ k: 'protect', label: 'Protect from deletion', type: 'switch', value: false, soon: SOON },
+		{
+			k: 'stopAll',
+			label: 'Stop every part',
+			type: 'action',
+			cta: 'Stop',
+			tip: 'Keeps its data and settings.',
+			soon: 'each part is stopped from its own page for now.',
+		},
 		{
 			k: 'deletePart',
 			label: `Delete ${s.name}`,
