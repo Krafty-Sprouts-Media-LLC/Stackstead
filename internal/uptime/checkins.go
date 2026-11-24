@@ -141,7 +141,7 @@ func missedAlert(c Checkin, due time.Time) alerts.Alert {
 		What:     c.Name + " should have checked in by " + due.Add(c.Grace()).UTC().Format("2 Jan 15:04 UTC") + " and has not.",
 		Matters:  "The job it watches did not finish, or did not run at all.",
 		Todo:     "Check the app's logs around the time it was due, and that its schedule still runs.",
-		Link:     "/w/" + c.WorkspaceID.String() + "/uptime/checkins",
+		Link:     "/w/" + c.WorkspaceID.String() + "/addresses",
 	}
 }
 
@@ -152,7 +152,7 @@ func failedAlert(c Checkin, at time.Time) alerts.Alert {
 		What:     c.Name + " reported a failure at " + at.UTC().Format("2 Jan 15:04 UTC") + ".",
 		Matters:  "The job it watches did not do its work this time.",
 		Todo:     "Check the app's logs at that time to see what went wrong.",
-		Link:     "/w/" + c.WorkspaceID.String() + "/uptime/checkins",
+		Link:     "/w/" + c.WorkspaceID.String() + "/addresses",
 	}
 }
 

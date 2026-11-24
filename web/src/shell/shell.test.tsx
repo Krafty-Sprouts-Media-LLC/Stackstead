@@ -86,7 +86,7 @@ describe('the platform menu', () => {
 		const names = within(nav)
 			.getAllByRole('link')
 			.map((a) => a.textContent?.replace(/\d+$/, '').trim())
-		const order = ['Home', 'Apps', 'Deployments', 'Servers', 'Backups', 'Alerts', 'Uptime', 'Activity']
+		const order = ['Home', 'Apps', 'Deployments', 'Servers', 'Backups', 'Alerts', 'Addresses', 'Activity']
 		expect(names.filter((n) => order.includes(n ?? ''))).toEqual(order)
 		for (const group of ['Infrastructure', 'Watching', 'Help'])
 			expect(within(nav).getByText(group)).toBeInTheDocument()

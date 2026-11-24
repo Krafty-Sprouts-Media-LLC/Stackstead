@@ -11,7 +11,7 @@ export type WsPath =
 	| '/w/$ws/servers'
 	| '/w/$ws/backups'
 	| '/w/$ws/alerts'
-	| '/w/$ws/uptime'
+	| '/w/$ws/addresses'
 
 /** An area of the platform menu. */
 export type Area = { id: string; to: WsPath; label: string; icon: string }
@@ -37,7 +37,7 @@ export const AREAS: { group?: string; items: Area[] }[] = [
 		group: 'Watching',
 		items: [
 			{ id: 'alerts', to: '/w/$ws/alerts', label: 'Alerts', icon: 'bell' },
-			{ id: 'uptime', to: '/w/$ws/uptime', label: 'Uptime', icon: 'activity' },
+			{ id: 'addresses', to: '/w/$ws/addresses', label: 'Addresses', icon: 'globe' },
 			{ id: 'activity', to: '/w/$ws/activity', label: 'Activity', icon: 'list-checks' },
 		],
 	},
@@ -57,7 +57,7 @@ export function pageLabel(path: string): string {
 			backups: 'Backups',
 			activity: 'Activity',
 			alerts: 'Alerts',
-			uptime: 'Uptime',
+			addresses: 'Addresses',
 			imports: 'Moving in from Dokploy',
 			new: 'Add an app',
 			settings: 'Settings',

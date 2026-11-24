@@ -117,17 +117,10 @@ export const PARITY: Screen[] = [
 	},
 	{ path: '/w/$ws/alerts', name: 'Alerts', state: 'v6', files: ['v6/alerts/AlertsPage.tsx'] },
 	{
-		path: '/w/$ws/uptime',
-		name: 'Uptime',
+		path: '/w/$ws/addresses',
+		name: 'Addresses',
 		state: 'v6',
-		files: ['v6/uptime/UptimePage.tsx', 'v6/uptime/Checkins.tsx'],
-	},
-	{ path: '/w/$ws/uptime/$id', name: 'One uptime check', state: 'v6', files: ['v6/uptime/CheckPage.tsx'] },
-	{
-		path: '/w/$ws/uptime/checkins',
-		name: 'Check-ins',
-		state: 'v6',
-		files: ['v6/uptime/UptimePage.tsx', 'v6/uptime/Checkins.tsx'],
+		files: ['v6/addresses/AddressesPage.tsx', 'v6/addresses/Checkins.tsx'],
 	},
 	{
 		path: '/w/$ws/imports',

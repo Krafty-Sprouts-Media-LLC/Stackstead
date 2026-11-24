@@ -26,6 +26,7 @@ import { Button } from './components/ui/button'
 import { Shell } from './shell/shell'
 import { type SectionKind, THINGS, visibleSections } from './shell/things'
 import { ActivityPage } from './v6/activity/ActivityPage'
+import { AddressesPage } from './v6/addresses/AddressesPage'
 import { AlertsPage } from './v6/alerts/AlertsPage'
 import { AddAppPage } from './v6/apps/AddAppPage'
 import { AppPage } from './v6/apps/AppPage'
@@ -64,8 +65,6 @@ import {
 	type WorkspaceSection,
 	WorkspaceSettings,
 } from './v6/settings/ws/WorkspaceSettings'
-import { CheckPage } from './v6/uptime/CheckPage'
-import { UptimePage } from './v6/uptime/UptimePage'
 import { defaultWorkspace, rememberWorkspace } from './workspace'
 
 /** What every route can reach: the query cache, for guards that fetch. */
@@ -461,20 +460,16 @@ const importRoute = createRoute({
 	},
 })
 
-const uptimeRoute = createRoute({ getParentRoute: () => wsRoute, path: '/uptime', component: UptimePage })
-
-const checkinsRoute = createRoute({
+const addressesRoute = createRoute({
 	getParentRoute: () => wsRoute,
-	path: '/uptime/checkins',
-	component: UptimePage,
-})
-
-const checkRoute = createRoute({
-	getParentRoute: () => wsRoute,
-	path: '/uptime/$id',
-	component: function Check() {
-		const { id } = checkRoute.useParams()
-		return <CheckPage key={id} id={id} />
+	path: '/addresses',
+	validateSearch: (s: Record<string, unknown>): { open?: string; needs?: string } => ({
+		open: str(s.open),
+		needs: s.needs === '1' || s.needs === 1 ? '1' : undefined,
+	}),
+	component: function Addresses() {
+		const { open, needs } = addressesRoute.useSearch()
+		return <AddressesPage open={open} needs={needs === '1'} />
 	},
 })
 
@@ -518,11 +513,9 @@ export const routeTree = rootRoute.addChildren([
 			backupsRoute,
 			restoreRoute,
 			alertsRoute,
-			uptimeRoute,
+			addressesRoute,
 			importsRoute,
 			importRoute,
-			checkinsRoute,
-			checkRoute,
 		]),
 	]),
 ])

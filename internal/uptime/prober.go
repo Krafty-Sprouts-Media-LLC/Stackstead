@@ -227,7 +227,7 @@ func (p *Prober) one(ctx context.Context, c check, now time.Time) error {
 		What:     c.address + " did not answer properly twice in a row: " + r.err,
 		Matters:  "Visitors cannot use it.",
 		Todo:     "Open the check to see since when, then the app's logs.",
-		Link:     "/w/" + c.ws.String() + "/uptime/" + c.id.String(),
+		Link:     "/w/" + c.ws.String() + "/addresses?open=" + c.id.String(),
 		Cause:    p.cause(ctx, c, alerts.Began(ctx, p.Pool, &c.ws, alerts.KindSiteDown, c.id, RecheckAfter, now.Add(-RecheckAfter))),
 	})
 }
@@ -350,7 +350,7 @@ func (p *Prober) CertCheck(ctx context.Context) error {
 			What:    fmt.Sprintf("The certificate of %s ends in %d days, on %s.", c.address, days, ends.UTC().Format("2 Jan 2006")),
 			Matters: "When it ends, browsers warn visitors away.",
 			Todo:    "Stackstead renews certificates by itself; if this stays, open the domain's settings to see why renewing fails.",
-			Link:    "/w/" + c.ws.String() + "/uptime/" + c.id.String(),
+			Link:    "/w/" + c.ws.String() + "/addresses?open=" + c.id.String(),
 		}))
 	}
 	return errors.Join(errs...)
