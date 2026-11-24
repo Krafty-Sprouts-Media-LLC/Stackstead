@@ -40,6 +40,46 @@ export type Software = {
 	dockerCurrent?: string
 	dockerBehind?: boolean
 	dockerUpgrade?: string
+	/** The server's own firewall, as its helper found it when it started (#456). */
+	firewall?: Firewall
+	/** Whether visitors reach it on ports 80 and 443, from outside (#455). */
+	reach?: Reach
+}
+
+/** The server's own firewall: which one is on, the web rules its helper added, whether 80 and 443 look closed. */
+export type Firewall = {
+	kind?: 'ufw' | 'firewalld' | 'nftables'
+	opened?: string[]
+	closed?: boolean
+	detail?: string
+	checkedAt: string
+}
+
+/** One port as seen from outside: it answered, the server said nothing listens, or nothing came back. */
+export type PortState = 'open' | 'refused' | 'blocked'
+
+/** The control server's last look at a server's ports 80 and 443 (internal/reach). */
+export type Reach = {
+	checkedAt: string
+	http: PortState
+	https: PortState
+	/** Visitors get through. */
+	reached: boolean
+	/** It runs an app with an address, so visitors are affected. */
+	serves: boolean
+	cause?: 'proxy' | 'server-firewall' | 'provider-firewall'
+}
+
+/** True when the server serves apps that visitors cannot reach now. */
+export function unreachable(s: Software): boolean {
+	return !!s.reach && !s.reach.reached && s.reach.serves
+}
+
+/** The ports visitors cannot reach: "ports 80 and 443", "port 443". */
+export function closedPorts(r: Reach): string {
+	if (r.http !== 'open' && r.https === 'open') return 'port 80'
+	if (r.http === 'open' && r.https !== 'open') return 'port 443'
+	return 'ports 80 and 443'
 }
 
 /** A load average with two decimals. */

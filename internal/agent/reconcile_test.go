@@ -497,3 +497,49 @@ func TestSchedule_ReadInUTC(t *testing.T) {
 	r.RunDue(ctx)
 	waitUntil(t, func() bool { return f.countCalls("exec "+job.ID) == 1 })
 }
+
+// restartProxy is a web proxy that counts restarts and loads.
+type restartProxy struct {
+	restarts, applies int
+	last              proto.ProxyConfig
+}
+
+func (p *restartProxy) Apply(_ context.Context, c proto.ProxyConfig) error {
+	p.applies++
+	p.last = c
+	return nil
+}
+
+func (p *restartProxy) Restart(context.Context) error {
+	p.restarts++
+	return nil
+}
+
+// Restart it (issue 455): the proxy is restarted and loads the routes the
+// server has now.
+func TestJobProxyRestartRestartsAndReloads(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	p := &restartProxy{}
+	r.Proxy = p
+	d := desired(1)
+	d.Proxy = proto.ProxyConfig{Routes: []proto.Route{{Hosts: []string{"a.example.com"}, Upstreams: []string{"127.0.0.1:3000"}}}}
+	if err := r.Apply(context.Background(), d); err != nil {
+		t.Fatal(err)
+	}
+	before := p.applies
+	res := r.RunJob(context.Background(), proto.Job{ID: "j", Kind: proto.JobProxyRestart, Timeout: time.Minute})
+	if !res.OK || p.restarts != 1 || p.applies != before+1 || len(p.last.Routes) != 1 {
+		t.Fatalf("result %+v, restarts %d, applies %d", res, p.restarts, p.applies-before)
+	}
+}
+
+func TestJobProxyRestartWithoutRoutesSaysSo(t *testing.T) {
+	r := newReconciler(t, newFakeDocker(), t.TempDir())
+	p := &restartProxy{}
+	r.Proxy = p
+	res := r.RunJob(context.Background(), proto.Job{ID: "j", Kind: proto.JobProxyRestart, Timeout: time.Minute})
+	if res.OK || p.restarts != 0 || !strings.Contains(res.Message, "not needed") {
+		t.Fatalf("result %+v", res)
+	}
+}

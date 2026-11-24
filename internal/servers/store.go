@@ -49,6 +49,10 @@ type Server struct {
 	// Firewall is the server's own firewall as its helper found it at its
 	// last start; nil until a helper that looks has connected (issue 456).
 	Firewall *proto.Firewall
+	// Reach is whether visitors reached it on ports 80 and 443 when the
+	// control server last checked from outside (internal/reach), as stored;
+	// nil until then.
+	Reach json.RawMessage
 }
 
 // Store reads and writes servers.
@@ -61,13 +65,13 @@ func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 
 const cols = `id, workspace_id, name, coalesce(hostname, ''), coalesce(os, ''), coalesce(os_version, ''), coalesce(arch, ''),
 	coalesce(agent_version, ''), coalesce(cpu_count, 0), coalesce(mem_total_bytes, 0), coalesce(disk_total_bytes, 0),
-	last_seen_at, created_at, removed_at, coalesce(cert_serial, ''), coalesce(docker_version, ''), coalesce(caddy_version, ''), build_limits, build_cache_bytes, firewall`
+	last_seen_at, created_at, removed_at, coalesce(cert_serial, ''), coalesce(docker_version, ''), coalesce(caddy_version, ''), build_limits, build_cache_bytes, firewall, reach`
 
 func scan(r pgx.Row) (Server, error) {
 	var s Server
-	var limits, firewall []byte
+	var limits, firewall, reach []byte
 	err := r.Scan(&s.ID, &s.WorkspaceID, &s.Name, &s.Hostname, &s.OS, &s.OSVersion, &s.Arch, &s.AgentVersion,
-		&s.CPUCount, &s.MemTotalBytes, &s.DiskTotalBytes, &s.LastSeenAt, &s.CreatedAt, &s.RemovedAt, &s.CertSerial, &s.DockerVersion, &s.CaddyVersion, &limits, &s.BuildCacheBytes, &firewall)
+		&s.CPUCount, &s.MemTotalBytes, &s.DiskTotalBytes, &s.LastSeenAt, &s.CreatedAt, &s.RemovedAt, &s.CertSerial, &s.DockerVersion, &s.CaddyVersion, &limits, &s.BuildCacheBytes, &firewall, &reach)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Server{}, ErrNotFound
 	}
@@ -79,6 +83,9 @@ func scan(r pgx.Row) (Server, error) {
 		if err := json.Unmarshal(limits, s.SavedBuildLimits); err != nil {
 			return Server{}, err
 		}
+	}
+	if reach != nil {
+		s.Reach = reach
 	}
 	if firewall != nil {
 		s.Firewall = &proto.Firewall{}

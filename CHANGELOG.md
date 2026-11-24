@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Added
+- **Stackstead tells you when visitors cannot reach a server.** Every 5 minutes, and right after a helper connects, the control server checks each server from outside on ports 80 and 443. When visitors cannot get through, an alert says so ("Visitors cannot reach ss1 on ports 80 and 443", Wake me while apps are affected) with the likely cause: your provider's firewall, the server's own firewall, or Stackstead's web proxy not running. The server's page shows it with what to do, and its apps say **Running, but visitors cannot reach it** ([#455](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/455)).
+- **Restart it** on a server whose web proxy is not running, recorded in Activity ([#455](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/455)).
+
 ### Fixed
 - **A server's own firewall no longer hides its apps.** When ufw is on (some providers ship it with only SSH allowed), the helper now opens ports 80 and 443 for the web proxy when it starts: it adds 80/tcp, 443/tcp and 443/udp if they are missing, and Activity on the server says so. Nothing else in ufw changes, SSH included. Servers that joined earlier get this when their helper next updates itself. Another firewall (firewalld, nftables) is left as it is and reported to the control server ([#456](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/456)).
 

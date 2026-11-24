@@ -43,6 +43,12 @@ type ActionDeps struct {
 	// ClearBuildCache has a server's helper clear its build cache and says
 	// how many bytes that freed. It waits for running builds to finish.
 	ClearBuildCache func(ctx context.Context, serverID uuid.UUID) (freed int64, err error)
+	// RestartProxy has a server's helper restart its web proxy and load its
+	// routes again (issue 455).
+	RestartProxy func(ctx context.Context, serverID uuid.UUID) error
+	// OnProxyRestarted is told once a restart went well, to check the
+	// server's reach again.
+	OnProxyRestarted func(serverID uuid.UUID)
 	// OnBuildLimits is called after a server's build limits change, to send
 	// its helper the new ones.
 	OnBuildLimits func(serverID uuid.UUID)
@@ -135,6 +141,7 @@ func RegisterActions(reg *actions.Registry, d ActionDeps) {
 
 	registerBuildActions(reg, d)
 	registerClearCache(reg, d)
+	registerRestartProxy(reg, d)
 
 	reg.Register(actions.Definition{
 		Name: "server.remove", Risk: actions.RiskHigh, MinRole: tenancy.RoleOwner,

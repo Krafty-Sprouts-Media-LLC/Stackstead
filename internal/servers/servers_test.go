@@ -37,6 +37,7 @@ type fixture struct {
 	pushed    []uuid.UUID // servers whose helpers were sent new build limits
 	connected map[uuid.UUID]bool
 	clear     func(ctx context.Context, id uuid.UUID) (int64, error)
+	restart   func(ctx context.Context, id uuid.UUID) error
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -70,6 +71,12 @@ func newFixture(t *testing.T) *fixture {
 			f.mu.Lock()
 			defer f.mu.Unlock()
 			f.pushed = append(f.pushed, id)
+		},
+		RestartProxy: func(ctx context.Context, id uuid.UUID) error {
+			f.mu.Lock()
+			restart := f.restart
+			f.mu.Unlock()
+			return restart(ctx, id)
 		},
 	})
 	return f

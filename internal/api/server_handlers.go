@@ -33,6 +33,10 @@ func (s *server) mountServers(h func(string, http.HandlerFunc)) {
 	h("DELETE /api/v1/workspaces/{ws}/servers/{id}/build-cache", ws(func(w http.ResponseWriter, r *http.Request) {
 		s.execWithServerStatus(w, r, "server.clear_build_cache", nil, http.StatusAccepted)
 	}))
+	// 202: the helper restarts the web proxy, and Activity says how it went.
+	h("POST /api/v1/workspaces/{ws}/servers/{id}/proxy/restart", ws(func(w http.ResponseWriter, r *http.Request) {
+		s.execWithServerStatus(w, r, "server.proxy.restart", nil, http.StatusAccepted)
+	}))
 }
 
 func latestJSON(m proto.Metrics) map[string]any {
@@ -52,6 +56,9 @@ func (s *server) serverJSON(x servers.Server, latest *proto.Metrics) map[string]
 	}
 	if x.Firewall != nil {
 		out["firewall"] = x.Firewall
+	}
+	if x.Reach != nil {
+		out["reach"] = x.Reach
 	}
 	if x.DockerVersion != "" {
 		out["dockerCurrent"] = servers.DockerCurrent

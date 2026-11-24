@@ -42,6 +42,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/pki"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/reach"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/registry"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
@@ -144,6 +145,13 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	fd.OnFrame = func(id uuid.UUID, stream uint32, p []byte) {
 		if tunnels != nil {
 			tunnels.Frame(id, stream, p)
+		}
+	}
+	// Visitors' reach is checked right after a helper connects (issue 455).
+	var reacher *reach.Checker
+	fd.OnHello = func(id uuid.UUID) {
+		if reacher != nil {
+			reacher.Kick(id)
 		}
 	}
 	hub := fleet.NewHub(fd)
@@ -291,6 +299,12 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Store: srvStore, CA: ca, PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL,
 		HelperPublicURL: cfg.HelperPublicURL, OnRemove: hub.Disconnect,
 		Connected: hub.Connected, ClearBuildCache: engine.ClearBuildCache,
+		RestartProxy: engine.RestartProxy,
+		OnProxyRestarted: func(id uuid.UUID) {
+			if reacher != nil {
+				reacher.Kick(id)
+			}
+		},
 		// New limits reach the helper with its next desired state, which
 		// recreates its builder once no build runs.
 		OnBuildLimits: func(id uuid.UUID) {
@@ -313,6 +327,8 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	rules := &alerts.Rules{E: alertEngine, Actual: engine.Actual, Gate: gate, Started: time.Now()}
 	engine.Watch(rules)
 	go alerts.Run(runCtx, gate, rules, logf)
+	reacher = &reach.Checker{Pool: pool, Alerts: alertEngine, Gate: gate, Actual: engine.Actual, Logf: logf}
+	go reacher.Run(runCtx)
 	go uptime.Run(runCtx, pool, &uptime.Prober{Pool: pool, Alerts: alertEngine, Gate: gate, Cause: rules.SiteCause}, logf)
 	backupDeps := &backups.Deps{Pool: pool, Box: box, Jobs: engine, Online: hub.Connected, Now: time.Now, Logf: logf,
 		Notify: &alerts.Backups{E: alertEngine}, Actual: engine.Actual,

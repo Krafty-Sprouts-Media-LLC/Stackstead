@@ -26,6 +26,7 @@ import { useAppKey } from '@/routes/apps/PartChoice'
 import { ServerHead } from '@/routes/servers/head'
 import { type Software, usage } from '@/routes/servers/parts'
 import { metricsQuery, serverQuery } from '@/routes/servers/queries'
+import { ReachProblem } from '@/routes/servers/reach'
 import type { ServerBuilds } from '@/routes/servers/ServerSettings'
 import { useCurrentWorkspace } from '@/workspace'
 
@@ -120,6 +121,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 				tab="overview"
 				onInstall={() => navigate({ href: `/${w.id}/new/server?name=${encodeURIComponent(s.name)}` })}
 			/>
+			<ReachProblem s={s} />
 
 			<div className="grid gap-x-10 lg:grid-cols-4">
 				<div className="min-w-0 lg:col-span-3">

@@ -101,6 +101,24 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 			return fail("%v", err)
 		}
 		res.FreedBytes = freed
+	case proto.JobProxyRestart:
+		rs, ok := r.Proxy.(ProxyRestarter)
+		if !ok {
+			return fail("This server has no web proxy to restart.")
+		}
+		r.mu.Lock()
+		cfg := r.desired.Proxy
+		r.mu.Unlock()
+		if !needsProxy(cfg) {
+			return fail("No app on this server has an address yet, so the web proxy is not needed and stays off.")
+		}
+		if err := rs.Restart(ctx); err != nil {
+			return fail("The web proxy could not be stopped to restart it: %v", err)
+		}
+		// Apply starts it again and loads every route.
+		if err := r.Proxy.Apply(ctx, cfg); err != nil {
+			return fail("The web proxy did not start again: %v", err)
+		}
 	case proto.JobImage:
 		if r.Builder == nil {
 			return fail("This server is not set up for builds, so it holds no built images.")
