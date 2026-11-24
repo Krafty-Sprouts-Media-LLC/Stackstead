@@ -110,15 +110,14 @@ describe('Add server', () => {
 				body: { code: 'K7QM-4WZP', expiresAt: '2026-11-06T12:00:00Z', command: 'curl … --join K7QM-4WZP' },
 			},
 		})
-		renderAt('/w/w1/servers?add=1')
-		await userEvent.type(await screen.findByLabelText('Name'), 'app-02')
-		await userEvent.click(screen.getByRole('button', { name: 'Get install command' }))
-		expect(await screen.findByText('Waiting for app-02 to call in.')).toBeInTheDocument()
-		expect(screen.queryByText(/Connected/)).not.toBeInTheDocument()
+		renderAt('/w/w1/new/server')
+		await userEvent.type(await screen.findByLabelText('Server name'), 'app-02')
+		await userEvent.click(screen.getByRole('button', { name: 'Get the command' }))
+		expect(await screen.findByText(/Waiting for app-02 to call in\./)).toBeInTheDocument()
+		expect(screen.queryByText(/called in\./)).not.toBeInTheDocument()
 		joined = true
-		expect(
-			await screen.findByText(/Connected\. app-02 called in\./, {}, { timeout: 5000 }),
-		).toBeInTheDocument()
+		expect(await screen.findByText('app-02 called in.', {}, { timeout: 5000 })).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: 'Open app-02' })).toHaveAttribute('href', '/w/w1/servers/new')
 		expect(calls.some((c) => c.method === 'POST')).toBe(true)
 	})
 })

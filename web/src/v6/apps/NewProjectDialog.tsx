@@ -132,7 +132,7 @@ function NewProject({ ws, close }: { ws: string; close: () => void }) {
 						) : (
 							<p className="text-ink-3">
 								This workspace has no servers yet, so there is nowhere to run it.{' '}
-								<A to="/w/$ws/servers" params={{ ws }} search={{ add: true }} onClick={close}>
+								<A to="/w/$ws/new/server" params={{ ws }} onClick={close}>
 									Add a server
 								</A>{' '}
 								first, then come back. {made.name} is saved.

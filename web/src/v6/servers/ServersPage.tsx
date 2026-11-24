@@ -2,9 +2,8 @@
 // the fleet, the helper rollout when one runs, and a line per server with its
 // state, its size, its CPU, memory and disk now, its helper's version and when
 // it last reported. A server not reporting shows no numbers. Owners and admins
-// add a server here (?add=1 opens the dialog).
+// add a server from here (the Add a server page).
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
 import { ChevronRightIcon, PlusIcon, ServerIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { Server } from '@/api/types'
@@ -16,7 +15,6 @@ import { atLeast, useCurrentWorkspace } from '@/workspace'
 import { Dot, type DotTone } from '../dot'
 import { Go } from '../link'
 import { Meter } from '../meter'
-import { AddServerDialog } from './AddServerDialog'
 import { HelperUpdates } from './HelperUpdates'
 import { CONN, type Software, size, usage, version } from './parts'
 
@@ -128,14 +126,11 @@ function Line({ ws, s }: { ws: string; s: Server }) {
 	)
 }
 
-/** The servers page. adding opens Add server (?add=1). */
-export function ServersPage({ adding }: { adding: boolean }) {
+/** The servers page. */
+export function ServersPage() {
 	const w = useCurrentWorkspace()
-	const navigate = useNavigate()
 	const servers = useQuery(serversQuery(w.id))
 	const canAdd = atLeast(w.role, 'admin')
-	const setAdding = (o: boolean) =>
-		navigate({ to: '/w/$ws/servers', params: { ws: w.id }, search: o ? { add: true } : {} })
 	const link = (s: Server) => (
 		<Go
 			href={`/w/${w.id}/servers/${s.id}`}
@@ -147,10 +142,10 @@ export function ServersPage({ adding }: { adding: boolean }) {
 	const list = servers.data ?? []
 	const fleet = list.length ? fleetStatus(list, link) : undefined
 	const add = canAdd && (
-		<button type="button" className={buttonVariants({ size: 'sm' })} onClick={() => setAdding(true)}>
+		<Go href={`/w/${w.id}/new/server`} className={buttonVariants({ size: 'sm' })}>
 			<PlusIcon aria-hidden="true" />
 			Add server
-		</button>
+		</Go>
 	)
 	return (
 		<div className="mx-auto max-w-270 py-3">
@@ -205,7 +200,6 @@ export function ServersPage({ adding }: { adding: boolean }) {
 					<Line key={s.id} ws={w.id} s={s} />
 				))}
 			</div>
-			{canAdd && <AddServerDialog ws={w.id} open={adding} onOpenChange={setAdding} />}
 		</div>
 	)
 }

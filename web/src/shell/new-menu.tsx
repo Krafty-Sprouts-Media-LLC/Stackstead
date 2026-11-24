@@ -143,7 +143,7 @@ export function NewMenu({ folded }: { folded: boolean }) {
 	})
 	const choose = (kind: NewKind) => {
 		if (kind === 'app') return navigate({ href: `/w/${id}/new/app` })
-		if (kind === 'server') return navigate({ href: `/w/${id}/servers?add=1` })
+		if (kind === 'server') return navigate({ href: `/w/${id}/new/server` })
 		if (kind === 'person') return navigate({ href: `/w/${id}/settings/people` })
 		if (kind === 'dokploy') return navigate({ href: `/w/${id}/imports` })
 		if ((kind === 'service' || kind === 'database') && !env) return navigate({ href: `/w/${id}/projects` })

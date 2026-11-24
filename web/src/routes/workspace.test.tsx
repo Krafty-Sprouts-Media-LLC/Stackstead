@@ -84,8 +84,7 @@ describe('servers', () => {
 	it('empty servers list shows add action', async () => {
 		api('admin', [])
 		renderAt('/w/w1/servers')
-		await userEvent.click(await screen.findByRole('button', { name: 'Add server' }))
-		expect(await screen.findByRole('dialog', { name: 'Add a server' })).toBeInTheDocument()
+		expect(await screen.findByRole('link', { name: 'Add server' })).toHaveAttribute('href', '/w/w1/new/server')
 	})
 
 	it('shows no numbers for a server that is not reporting', async () => {

@@ -71,7 +71,7 @@ export function AddAppPage({ server }: { server?: string }) {
 					title="Add a server first"
 					text="An app needs somewhere to run. One command, and a server joins in about a minute."
 					action={
-						<Go href={`/w/${w.id}/servers?add=1`} className={LINK_BUTTON}>
+						<Go href={`/w/${w.id}/new/server`} className={LINK_BUTTON}>
 							Add a server
 						</Go>
 					}

@@ -3,7 +3,6 @@
 // Settings on the settings engine (ServerSettings.tsx).
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { useState } from 'react'
 import { ApiError } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Button } from '@/components/ui/button'
@@ -11,7 +10,6 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { serverQuery } from '@/routes/servers/queries'
 import { useCurrentWorkspace } from '@/workspace'
 import { Empty } from '../empty'
-import { AddServerDialog } from './AddServerDialog'
 import { ServerHead, type ServerTab } from './head'
 import { ServerSettings } from './ServerSettings'
 
@@ -22,7 +20,6 @@ export function ServerPage({ id, tab, sec }: { id: string; tab: ServerTab; sec?:
 	const w = useCurrentWorkspace()
 	const navigate = useNavigate()
 	const server = useQuery(serverQuery(w.id, id))
-	const [install, setInstall] = useState(false)
 
 	if (server.isPending)
 		return (
@@ -66,7 +63,11 @@ export function ServerPage({ id, tab, sec }: { id: string; tab: ServerTab; sec?:
 	const s = server.data
 	return (
 		<div className="mx-auto max-w-270 py-3">
-			<ServerHead s={s} tab={tab} onInstall={() => setInstall(true)} />
+			<ServerHead
+				s={s}
+				tab={tab}
+				onInstall={() => navigate({ href: `/w/${w.id}/new/server?name=${encodeURIComponent(s.name)}` })}
+			/>
 			<div className="mt-7">
 				{tab === 'terminal' ? (
 					<Empty
@@ -77,7 +78,6 @@ export function ServerPage({ id, tab, sec }: { id: string; tab: ServerTab; sec?:
 					<ServerSettings s={s} sec={sec} />
 				)}
 			</div>
-			<AddServerDialog ws={w.id} open={install} onOpenChange={setInstall} name={s.name} />
 		</div>
 	)
 }

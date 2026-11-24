@@ -5,7 +5,6 @@
 // Settings (ServerSection.tsx). The range is in the address (?range=).
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { useState } from 'react'
 import { ApiError } from '@/api/client'
 import { overviewQuery } from '@/api/overview'
 import type { MetricsRange, Server } from '@/api/types'
@@ -24,7 +23,6 @@ import { RANGES } from '../ranges'
 import { Section } from '../section'
 import { Seg } from '../seg'
 import { Tag } from '../tag'
-import { AddServerDialog } from './AddServerDialog'
 import { ServerHead } from './head'
 import { load, type Software, usage, version } from './parts'
 
@@ -35,7 +33,6 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 	const w = useCurrentWorkspace()
 	const navigate = useNavigate()
 	const server = useQuery(serverQuery(w.id, id))
-	const [install, setInstall] = useState(false)
 	const s = server.data as (Server & Software) | undefined
 	const m = useQuery({ ...metricsQuery(w.id, id, range), enabled: !!s && s.status !== 'waiting' })
 	const ov = useQuery(overviewQuery(w.id, '1h'))
@@ -107,7 +104,11 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 
 	return (
 		<div className="mx-auto max-w-270 py-3">
-			<ServerHead s={s} tab="overview" onInstall={() => setInstall(true)} />
+			<ServerHead
+				s={s}
+				tab="overview"
+				onInstall={() => navigate({ href: `/w/${w.id}/new/server?name=${encodeURIComponent(s.name)}` })}
+			/>
 
 			<section aria-label="Figures" className="mt-7">
 				<Figures
@@ -338,7 +339,6 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 					its size, and a Clean up that never touches data. <Tag>Coming soon</Tag>
 				</p>
 			</Section>
-			<AddServerDialog ws={w.id} open={install} onOpenChange={setInstall} name={s.name} />
 		</div>
 	)
 }

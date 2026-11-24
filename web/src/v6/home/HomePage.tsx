@@ -466,7 +466,7 @@ export function HomePage() {
 				hint="Each server, with one block per app sized by the memory set aside for its parts (or what they use, when no limit is set). The stripes inside a block are its parts; databases are darker. Click a block to open the app."
 				action={
 					w.role === 'owner' || w.role === 'admin' ? (
-						<Go href={`/w/${w.id}/servers?add=1`} className={OUTLINE}>
+						<Go href={`/w/${w.id}/new/server`} className={OUTLINE}>
 							<PlusIcon className="size-3.5" aria-hidden="true" />
 							Server
 						</Go>

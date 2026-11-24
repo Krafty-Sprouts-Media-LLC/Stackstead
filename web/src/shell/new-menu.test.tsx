@@ -59,8 +59,8 @@ describe('the New menu', () => {
 		await userEvent.click(await screen.findByRole('button', { name: /^New/ }))
 		const menu = await screen.findByRole('menu', { name: 'New' })
 		await userEvent.click(within(menu).getByRole('menuitem', { name: /Server/ }))
-		await waitFor(() => expect(router.state.location.pathname).toBe('/w/w1/servers'))
-		expect(await screen.findByRole('dialog', { name: 'Add a server' })).toBeInTheDocument()
+		await waitFor(() => expect(router.state.location.pathname).toBe('/w/w1/new/server'))
+		expect(await screen.findByRole('heading', { level: 1, name: 'Add a server' })).toBeInTheDocument()
 	})
 
 	it('a greyed item says who can', async () => {

@@ -51,6 +51,7 @@ import { ImportsPage } from './v6/imports/ImportsPage'
 import { NotFoundPage } from './v6/misc/NotFoundPage'
 import { WorkspaceGate } from './v6/misc/WorkspaceGate'
 import { RANGES } from './v6/ranges'
+import { AddServerPage } from './v6/servers/AddServerPage'
 import { ServerPage as ServerOverview } from './v6/servers/ServerPage'
 import { ServerPage, type ServerTab } from './v6/servers/ServerSection'
 import { ServersPage } from './v6/servers/ServersPage'
@@ -236,6 +237,16 @@ const wsRoute = createRoute({
 
 const homeRoute = createRoute({ getParentRoute: () => wsRoute, path: '/', component: HomePage })
 
+const addServerRoute = createRoute({
+	getParentRoute: () => wsRoute,
+	path: '/new/server',
+	validateSearch: (s: Record<string, unknown>): { name?: string } => ({ name: str(s.name) }),
+	component: function AddServer() {
+		const { name } = addServerRoute.useSearch()
+		return <AddServerPage name={name} />
+	},
+})
+
 const addAppRoute = createRoute({
 	getParentRoute: () => wsRoute,
 	path: '/new/app',
@@ -250,12 +261,7 @@ const addAppRoute = createRoute({
 const serversRoute = createRoute({
 	getParentRoute: () => wsRoute,
 	path: '/servers',
-	validateSearch: (s: Record<string, unknown>): { add?: boolean } =>
-		s.add === true || s.add === '1' || s.add === 'true' ? { add: true } : {},
-	component: function Servers() {
-		const { add } = serversRoute.useSearch()
-		return <ServersPage adding={Boolean(add)} />
-	},
+	component: ServersPage,
 })
 
 const RANGE_KEYS = new Set<string>(RANGES.map(([r]) => r))
@@ -495,6 +501,7 @@ export const routeTree = rootRoute.addChildren([
 		wsRoute.addChildren([
 			homeRoute,
 			addAppRoute,
+			addServerRoute,
 			projectsRoute,
 			projectRoute,
 			projectSectionRoute,

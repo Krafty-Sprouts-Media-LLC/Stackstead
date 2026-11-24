@@ -202,7 +202,7 @@ function AddEnvironment({
 					) : (
 						<p className="text-ink-3">
 							This workspace has no servers yet.{' '}
-							<A to="/w/$ws/servers" params={{ ws }} search={{ add: true }} onClick={close}>
+							<A to="/w/$ws/new/server" params={{ ws }} onClick={close}>
 								Add a server
 							</A>{' '}
 							first.

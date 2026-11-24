@@ -29,7 +29,7 @@ export function FirstRun({
 			done: hasServer,
 			title: 'Join your first server',
 			text: 'One command on any Ubuntu or Debian machine. It joins in about a minute.',
-			href: `/w/${ws}/servers?add=1`,
+			href: `/w/${ws}/new/server`,
 			action: 'Add a server',
 			may: admin,
 			who: 'An owner or admin of this workspace adds servers.',
