@@ -180,7 +180,7 @@ func TestThreeFailuresNotDelivering(t *testing.T) {
 	id := w.telegram(t)
 	w.turnOn(t, id)
 	w.rec.err = errors.New("connection refused")
-	if err := w.d.Enqueue(ctx, w.pool, &w.ws, notify.Message{Subject: "s", What: "w"}); err != nil {
+	if err := w.d.Enqueue(ctx, w.pool, &w.ws, notify.Message{Subject: "s", What: "w"}, notify.Today); err != nil {
 		t.Fatal(err)
 	}
 	for i := range 3 {

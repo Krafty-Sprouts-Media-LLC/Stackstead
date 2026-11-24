@@ -1,0 +1,14 @@
+// Gives the external tests a look at what is unexported.
+package alerts
+
+import (
+	"context"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
+)
+
+// RouteOf is route, for tests.
+func (e *Engine) RouteOf(ctx context.Context, q db.Querier, a Alert) notify.Route {
+	return e.route(ctx, q, a)
+}
