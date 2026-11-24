@@ -242,6 +242,48 @@ func TestHelloKeepsFirstBackupKey(t *testing.T) {
 	}
 }
 
+// The firewall a helper found is stored, and rules it opened are recorded in
+// Activity once: a reconnect sends the same report again (issue 456).
+func TestHelloSavesFirewallAndRecordsOpenedRulesOnce(t *testing.T) {
+	e := newHubEnv(t)
+	id, cert := e.newServer(t, "ss1")
+	fw := &proto.Firewall{Kind: proto.FirewallUFW, Opened: []string{"80/tcp", "443/tcp", "443/udp"}, CheckedAt: time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)}
+	for range 2 {
+		c := e.dial(t, cert)
+		send(t, c, proto.TypeHello, proto.Hello{Hostname: "h", Firewall: fw})
+		_ = recv(t, c)
+	}
+	s, _ := e.store.Get(context.Background(), e.ws, id)
+	if s.Firewall == nil || s.Firewall.Kind != proto.FirewallUFW || len(s.Firewall.Opened) != 3 {
+		t.Fatalf("firewall = %+v", s.Firewall)
+	}
+	var n int
+	var summary string
+	_ = e.pool.QueryRow(context.Background(), `select count(*), coalesce(max(summary), '') from activity where action = 'server.firewall.open' and target_id = $1 and workspace_id = $2`, id.String(), e.ws).Scan(&n, &summary)
+	if n != 1 || !strings.Contains(summary, "ss1") || !strings.Contains(summary, "80/tcp, 443/tcp, 443/udp") {
+		t.Fatalf("activity = %d %q", n, summary)
+	}
+}
+
+// Another firewall is stored for the dashboard and is not an Activity entry:
+// Stackstead changed nothing.
+func TestHelloSavesOtherFirewallWithoutActivity(t *testing.T) {
+	e := newHubEnv(t)
+	id, cert := e.newServer(t, "ss1")
+	c := e.dial(t, cert)
+	send(t, c, proto.TypeHello, proto.Hello{Hostname: "h", Firewall: &proto.Firewall{Kind: proto.FirewallFirewalld, Closed: true, Detail: "firewalld is on", CheckedAt: time.Now()}})
+	_ = recv(t, c)
+	s, _ := e.store.Get(context.Background(), e.ws, id)
+	if s.Firewall == nil || !s.Firewall.Closed {
+		t.Fatalf("firewall = %+v", s.Firewall)
+	}
+	var n int
+	_ = e.pool.QueryRow(context.Background(), `select count(*) from activity where action like 'server.firewall%'`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("activity entries = %d, want 0", n)
+	}
+}
+
 func TestConnect_MetricsStored(t *testing.T) {
 	e := newHubEnv(t)
 	id, cert := e.newServer(t, "edge-01")

@@ -243,6 +243,11 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn) {
 			h.d.Logf("helper %s sent a different backup key; the first one is kept until the server is removed", id)
 		}
 	}
+	if hello.Firewall != nil {
+		if err := h.d.Servers.SaveFirewall(ctx, id, *hello.Firewall); err != nil {
+			h.d.Logf("helper %s: could not save what it found in the server's firewall: %v", id, err)
+		}
+	}
 	if err := c.send(ctx, proto.TypeWelcome, h.welcome(id)); err != nil {
 		return
 	}

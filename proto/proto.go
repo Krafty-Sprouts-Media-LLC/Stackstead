@@ -60,6 +60,35 @@ type Hello struct {
 	// BackupKey is the public half of the helper's backup key pair (65 bytes,
 	// uncompressed P-256). Backup keys are wrapped to it (internal/keywrap).
 	BackupKey []byte `json:"backupKey,omitempty"`
+	// Firewall is what the helper found in the server's own firewall when it
+	// started, and the rules it added for the web proxy (issue 456). Nil from
+	// helpers older than that, or that could not look.
+	Firewall *Firewall `json:"firewall,omitempty"`
+}
+
+// Firewall kinds a helper can find.
+const (
+	FirewallUFW       = "ufw"
+	FirewallFirewalld = "firewalld"
+	FirewallNftables  = "nftables"
+)
+
+// Firewall is the server's own firewall as the helper found it when it
+// started. The helper changes only ufw, and only to allow 80/tcp, 443/tcp
+// and 443/udp; any other firewall is reported, never touched.
+type Firewall struct {
+	// Kind is the firewall found active (FirewallUFW, ...); empty when none is.
+	Kind string `json:"kind,omitempty"`
+	// Opened lists the rules the helper added at this start ("80/tcp", ...).
+	Opened []string `json:"opened,omitempty"`
+	// Closed means visitors' ports 80 or 443 still look closed by this
+	// firewall: one Stackstead does not change, a deny rule it leaves alone,
+	// or a rule it could not add.
+	Closed bool `json:"closed,omitempty"`
+	// Detail says why, in words, when Closed (or when the check failed).
+	Detail string `json:"detail,omitempty"`
+	// CheckedAt is when the helper looked; a new value means a new check.
+	CheckedAt time.Time `json:"checkedAt"`
 }
 
 // Welcome confirms the connection and sets the metrics interval.

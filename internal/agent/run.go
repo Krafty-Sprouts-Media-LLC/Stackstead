@@ -42,6 +42,9 @@ type RunOptions struct {
 	DockerVersion string
 	// BinPath is the helper's own executable, which updates replace ("" turns updates off).
 	BinPath string
+	// Firewall is what CheckFirewall found when the helper started, sent in
+	// every Hello; nil when it did not look.
+	Firewall *proto.Firewall
 }
 
 // ActualEvery is how often the helper reports what runs.
@@ -142,6 +145,7 @@ func Run(ctx context.Context, o RunOptions) error {
 	if err != nil {
 		return err
 	}
+	hello.Firewall = o.Firewall
 	// Helpers that joined before backups existed make their key pair here.
 	if bk, err := LoadOrCreateBackupKey(o.StateDir); err == nil {
 		hello.BackupKey = bk.PublicKey().Bytes()
