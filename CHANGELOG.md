@@ -15,6 +15,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 ### Added
 - **Sample data for development.** `go run ./tools/task dev` now fills an empty development database with a sample workspace (11 apps, 3 servers, deployments and alerts, shaped like the v6 drawing), so every screen has something to show. It works on a development machine only and never touches a database that already has projects. Nothing changes for installed control servers.
 - **Home matches the drawing more closely.** Each thing that needs you has an **Ask why** button, a running deploy is named by its app and shows how long it has run, and a server with nothing on it suggests adding its first app.
+- **The control server page and Add a server match the drawing.** The control server's page has the drawing's head and two columns, with "What changes?" on a ready update; what Stackstead cannot show yet about that machine is marked Coming soon. Add a server offers the next free name and shows what the server will do, marked Coming soon.
 
 ### Changed
 - **The Apps list follows the drawing more closely.** Each part shows an icon for what it is, each app shows its server with an icon and the memory its parts use now, and apps that need you come first. A new **Exceptions** filter and an **Exception** mark show apps that keep something outside the Stackstead way. An app with a part in trouble now reads "Running, 1 part needs you".
