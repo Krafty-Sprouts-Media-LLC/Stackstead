@@ -182,6 +182,76 @@ describe('Apps', () => {
 		expect(screen.getByRole('link', { name: /^Shop/ })).toBeInTheDocument()
 	})
 
+	it('lists the apps that need you first', async () => {
+		api('owner', [booking, broken])
+		renderAt('/w1/apps')
+		await screen.findByRole('link', { name: /^Booking/ })
+		const names = screen.getAllByRole('link', { name: /^(Booking|Shop)/ }).map((l) => l.textContent)
+		expect(names[0]).toContain('Shop')
+	})
+
+	it('marks an app with an exception, and Exceptions shows only those', async () => {
+		api('owner', [booking, website], {
+			[`GET ${W}/projects/p1/notes`]: {
+				body: { notes: [{ id: 'n1', kind: 'exception', text: 'Runs its own cron', doneAt: null }] },
+			},
+			[`GET ${W}/projects/p2/notes`]: { body: { notes: [] } },
+		})
+		renderAt('/w1/apps')
+		const line = await screen.findByRole('link', { name: /^Booking/ })
+		expect(await within(line).findByText('Exception')).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('radio', { name: /Exceptions 1/ }))
+		expect(screen.queryByRole('link', { name: /^Company website/ })).not.toBeInTheDocument()
+		expect(screen.getByRole('link', { name: /^Booking/ })).toBeInTheDocument()
+	})
+
+	it('shows what an app uses now, summed over its parts', async () => {
+		api('owner', [booking], {
+			[`GET ${W}/overview?range=1h`]: {
+				body: {
+					range: '1h',
+					stepSeconds: 60,
+					times: [],
+					traffic: { requests: [], r5xx: [], p50Ms: [] },
+					lastMinute: { requests: 0, failedPct: 0, p50Ms: null },
+					servers: [
+						{
+							id: 's1',
+							apps: [
+								{
+									projectId: 'p1',
+									name: 'Booking',
+									parts: [
+										{
+											serviceId: 'v1',
+											name: 'web',
+											kind: 'app',
+											status: 'running',
+											memBytes: 300 * 1024 ** 2,
+											limitBytes: 512 * 1024 ** 2,
+										},
+										{
+											serviceId: 'v2',
+											name: 'db',
+											kind: 'database',
+											status: 'running',
+											memBytes: 200 * 1024 ** 2,
+											limitBytes: 512 * 1024 ** 2,
+										},
+									],
+								},
+							],
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1/apps')
+		const line = await screen.findByRole('link', { name: /^Booking/ })
+		expect(await within(line).findByText('500 MB')).toBeInTheDocument()
+		expect(line).toHaveTextContent('of 1 GB')
+	})
+
 	it('finds an app by its name or a part', async () => {
 		api('owner', [booking, website])
 		renderAt('/w1/apps')
@@ -422,7 +492,7 @@ describe('review fixes', () => {
 		api('owner', [booking, website], { [`GET ${W}/alerts?state=open`]: { body: { alerts: [alert('v1')] } } })
 		renderAt('/w1/apps')
 		await userEvent.click(await screen.findByRole('radio', { name: /Needs you 1/ }))
-		expect(screen.getByRole('link', { name: /^Booking/ })).toHaveTextContent('One part needs you')
+		expect(screen.getByRole('link', { name: /^Booking/ })).toHaveTextContent('Running, 1 part needs you')
 		expect(screen.queryByRole('link', { name: /^Company website/ })).not.toBeInTheDocument()
 	})
 
@@ -450,7 +520,7 @@ describe('review fixes', () => {
 		renderAt('/w1/apps/p1')
 		// The heading is the app's name; its state sits beside it.
 		expect(await screen.findByRole('heading', { level: 1, name: 'Booking' })).toBeInTheDocument()
-		expect(await screen.findByText(/One part needs you/)).toBeInTheDocument()
+		expect(await screen.findByText(/Running, 1 part needs you/)).toBeInTheDocument()
 		const map = await screen.findByRole('group', { name: /parts and what reaches what/ })
 		expect(within(map).getByRole('button', { name: /^web, Failing/ })).toBeInTheDocument()
 	})
