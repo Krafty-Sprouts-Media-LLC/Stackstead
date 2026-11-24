@@ -4,9 +4,7 @@ Step 2 of the page order in `docs/notes/v6-rulings.md`. Drawing:
 `redesign/v6/views/apps.js` (`VIEWS.apps`). Page: `web/src/v6/apps/AppsPage.tsx`.
 Depends on #461 (the dev seed), which this branch is cut from.
 
-Screenshots, 1440x900 light theme and a phone, are in `02-screens/`:
-`drawing-apps*.png` (the drawing), `before-apps*.png` (live before),
-`after-apps*.png` (live after).
+Screenshots, 1440x900 light theme and a phone, are in the pull request description (not committed, so the repository does not grow):
 
 ## What changed
 
