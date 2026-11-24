@@ -1,11 +1,13 @@
-// A service's (or database's) Backups section (redesign/v3/service-backups.html):
-// what its backup holds and where, its policy, the moments you can go back
-// to, and Restore: into a test copy (developers), or replacing the live
-// data directly (admins, after typing its name).
+// A part's Backups section (redesign/v3/service-backups.html): what its
+// backup holds and where, its policy, the moments you can go back to, and
+// Restore: into a test copy (developers), or replacing the live data directly
+// (admins, after typing its name). A PostgreSQL part also lists the snapshots
+// taken before its deploys, next to its backups (ruling 2026-11-24).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { serviceQuery } from '@/api/apps'
 import {
 	type BackupRun,
 	backupsPath,
@@ -30,6 +32,8 @@ import {
 	DialogTitle,
 } from '@/components/ui/dialog'
 import { ago, when } from '@/lib/format'
+import { databaseOf } from '@/routes/apps/part/database/Connect'
+import { SnapshotsSection } from '@/routes/apps/part/database/Snapshots'
 import { ToneWord } from '@/routes/apps/part/tone'
 import { RunsTable } from '@/routes/backups/Runs'
 import { STATE_DOT as STATE_TONE } from '@/routes/backups/shared'
@@ -131,9 +135,12 @@ function RestoreDialog({
 	)
 }
 
+/** A part's backups and, for PostgreSQL, its snapshots from before deploys. */
 export function ServiceBackups({ id, name, kind }: { id: string; name: string; kind: string }) {
 	const w = useCurrentWorkspace()
 	const qc = useQueryClient()
+	const svc = useQuery({ ...serviceQuery(w.id, id), enabled: kind === 'database' })
+	const postgres = databaseOf(svc.data)?.engine === 'postgres'
 	const coverage = useQuery(coverageQuery(w.id))
 	const policies = useQuery(policiesQuery(w.id))
 	const dev = atLeast(w.role, 'developer')
@@ -236,6 +243,7 @@ export function ServiceBackups({ id, name, kind }: { id: string; name: string; k
 			<Section title="Moments you can go back to" note="Every backup of this service, newest first.">
 				<RunsTable service={id} limit={50} onRestore={dev ? setRestoring : undefined} />
 			</Section>
+			{postgres && <SnapshotsSection id={id} name={name} />}
 			<RestoreDialog
 				run={restoring}
 				service={{ id, name }}

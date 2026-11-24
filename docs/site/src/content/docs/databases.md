@@ -13,7 +13,7 @@ description: Add a managed PostgreSQL or Redis database, link it to your apps, r
 
 ## Steps
 
-1. Open **Databases** and choose **New database**, or on the project page choose **New service**, then **Database**.
+1. Open the app, then **Settings**, **Parts & resources**, and choose **Add PostgreSQL or Redis**. You can also choose **Add a part**, then **Database**, from the app's **⋯** menu, or **New**, then **Database**, while you are in the app.
 2. Pick the **Project and environment**, for example `Booking / production`.
 3. Enter a **Name**, for example `booking-db`. Apps in the environment reach it by this name.
 4. Choose the **Engine**:
@@ -24,7 +24,7 @@ description: Add a managed PostgreSQL or Redis database, link it to your apps, r
 
 ## What you should see
 
-*Created booking-db. It starts with the next deploy of its environment.* The database page shows its **Engine**, **Environment**, **Server** and **Copies**: *One copy, always*. Until the first deploy it says *It starts with the next deploy of its environment. Until then it has no data.*
+*Created booking-db. It starts with the next deploy of its environment.* A database is a part of its app: it appears on the app's map, and its settings are on the app's **Settings** tab with the database chosen. It starts new and empty with the next deploy of its environment.
 
 Under **Connection**:
 
@@ -36,7 +36,7 @@ The data is kept on a volume (`db-booking-db`), so it survives deploys and resta
 
 ## Link it to an app
 
-1. On the database page, under **Linked apps**, choose **Link an app**.
+1. On the app's **Settings** tab, choose the database, then **Linked parts**, and choose **Link a part**.
 2. Tick the apps, for example `booking-api`, and choose **Link**.
 3. Deploy the app. It gets the address with its next deploy.
 
@@ -73,15 +73,15 @@ On each deploy, the log shows `Running the release step: php artisan migrate --f
 
 ## Change the version
 
-Owners can change PostgreSQL's major version under **Settings, Version**. Minor updates come with the image: deploying again gets the newest patch of the same version. A major upgrade is refused for now: *Major version upgrades need a dump and restore; they come with backups in Phase 4.*
+Owners can change PostgreSQL's major version on the app's **Settings** tab, with the database chosen, under **Parts & resources**. Minor updates come with the image: deploying again gets the newest patch of the same version. A major upgrade is refused for now: *Major version upgrades need a dump and restore; they come with backups in Phase 4.*
 
 ## Connect from your computer
 
 A tunnel lets your own database tool (psql, TablePlus, DBeaver) or a coding agent reach the database as if it ran on your computer. Nothing opens on the server: the tunnel goes through the control server and the server's helper.
 
-**Who can connect:** owners and admins always. Developers only when an admin turns on **Allow developers to connect** in the database's **Settings**. Viewers never. A tunnel gives full access to the data.
+**Who can connect:** owners and admins always. Developers only when an admin turns on **Allow developers to connect** on the app's **Settings** tab, with the database chosen, under **Connect from your computer**. Viewers never. A tunnel gives full access to the data.
 
-1. **Install the stackstead command.** The database's **Connect from your computer** panel links the builds this control server hands out: macOS (Apple silicon), macOS (Intel), Windows, Linux (x86_64) and Linux (ARM). They are at `/downloads/cli/<os>/<arch>` on the control server. On macOS and Linux, make it runnable and put it on your path:
+1. **Install the stackstead command.** Click the database on the app's **Overview**, then **How to connect**: it links the builds this control server hands out: macOS (Apple silicon), macOS (Intel), Windows, Linux (x86_64) and Linux (ARM). They are at `/downloads/cli/<os>/<arch>` on the control server. On macOS and Linux, make it runnable and put it on your path:
 
    ```sh
    chmod +x stackstead && sudo mv stackstead /usr/local/bin/

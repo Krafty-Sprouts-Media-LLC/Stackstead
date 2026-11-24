@@ -23,6 +23,7 @@ and `redesign/README.md`.
 - 2026-11-24: Each piece of work is a branch and a pull request, tested by GitHub Actions. Heavy work (dev servers, containers, full test suites) runs in the cloud session or CI, never on the owner's computer. The owner merges, or says who may.
 - 2026-11-24: The name "v6" in folders was a mistake; the old views were to be replaced in place. Only the drawing (`redesign/v6`) keeps the name. The drift guard and parity map live in `web/src/test/`.
 - 2026-11-24: Pages live in `web/src/routes/<area>/` beside their data; shared pieces in `components/`; no version-named or new top-level folders.
+- 2026-11-24: A database is a part of its app (redesign/v6): no Databases list or pages; its own settings, tunnel, upgrade and snapshots live in the app's tabs for that part.
 - 2026-11-24: A server's Overview chart switch is CPU, Memory, Disk (with its 90% alert line) and Network; Disk history stays. The range buttons stay; Rename lives in a server's Danger zone; a server's head row shows only what its helper reports.
 
 ## Page order for matching the drawing
@@ -43,6 +44,7 @@ the live page, the list of differences, and a CHANGELOG line.
 10. Databases: not in the drawing. List what a page would need; change nothing.
 11. Old pieces still shown outside `web/src/v6/`: `components/confirm.tsx` (the confirmation box, on about 30 screens), `components/metric-chart.tsx` (the charts) and `assistant/Dock.tsx` (the Assistant panel) still use hand-set sizes such as `text-[13px]`. Rebuild each to the drawing, and widen the drift test so "tokens only" covers all of `web/src`, not only `web/src/v6/` and the parity map.
 12. DONE (docs/notes/v6-match/12-folder-move.md). Housekeeping last: move `web/src/v6/` into ordinary folders (done: pages in `web/src/routes/<area>/`); the name only marked new screens apart from old ones during the replacement, and the old ones are gone. Nothing on screen changes.
+13. Databases fold into their apps (ruling 2026-11-24, docs/notes/v6-match/13-databases.md): no Databases list or pages; every link opens the app's tab with `?part=<name>`.
 
 ## A report with every pull request
 

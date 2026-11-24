@@ -5,7 +5,7 @@
 import type { Role } from '@/api/types'
 
 /** A kind of thing that has sections. */
-export type ThingKind = 'database' | 'project' | 'server' | 'settings'
+export type ThingKind = 'project' | 'server' | 'settings'
 
 /** One section of a thing. */
 export interface Section {
@@ -29,15 +29,6 @@ export interface SectionGroup {
 export type SectionKind = Exclude<ThingKind, 'settings'>
 
 export const THINGS: Record<SectionKind, SectionGroup[]> = {
-	database: [
-		{
-			items: [
-				{ id: 'overview', label: 'Overview' },
-				{ id: 'backups', label: 'Backups' },
-				{ id: 'settings', label: 'Settings', minRole: 'developer' },
-			],
-		},
-	],
 	project: [
 		{
 			items: [
@@ -79,7 +70,6 @@ export function visibleSections(
 }
 
 const ROOT: Record<ThingKind, string> = {
-	database: 'databases',
 	project: 'apps',
 	server: 'servers',
 	settings: 'settings',

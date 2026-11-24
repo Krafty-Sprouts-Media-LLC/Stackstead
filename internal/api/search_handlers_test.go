@@ -178,3 +178,33 @@ func TestSearch_ViewerNeverLedToARefusal(t *testing.T) {
 		t.Fatalf("a viewer was sent to Domains: %v", out)
 	}
 }
+
+// A database is a part of its app (ruling 2026-11-24): search opens it on its
+// app's Settings tab with the part chosen, or Metrics for a viewer, never a
+// Databases page.
+func TestSearch_DatabaseOpensOnItsApp(t *testing.T) {
+	f := newSearchFixture(t)
+	if code, out := f.e.do(f.owner, "POST", f.base+"/environments/"+f.shopEnv+"/databases", map[string]any{"name": "shop-db", "engine": "postgres", "version": "18"}); code != 201 && code != 200 {
+		t.Fatalf("create database = %d %v", code, out)
+	}
+	toOf := func(c *http.Client) string {
+		_, out := f.search(c, "shop-db")
+		for _, g := range out["groups"].([]any) {
+			m := g.(map[string]any)
+			if m["kind"] != "databases" {
+				continue
+			}
+			for _, it := range m["items"].([]any) {
+				return it.(map[string]any)["to"].(string)
+			}
+		}
+		return ""
+	}
+	if to := toOf(f.owner); !strings.Contains(to, "/apps/shop/settings?") || !strings.Contains(to, "part=shop-db") || strings.Contains(to, "/databases") {
+		t.Fatalf("owner's database link = %q", to)
+	}
+	viewer, _ := f.e.join(f.owner, f.ws, "viewer@example.com", "viewer")
+	if to := toOf(viewer); !strings.Contains(to, "/apps/shop/metrics?") || !strings.Contains(to, "part=shop-db") {
+		t.Fatalf("viewer's database link = %q", to)
+	}
+}

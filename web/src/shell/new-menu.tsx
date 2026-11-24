@@ -23,7 +23,7 @@ import { cn } from '@/lib/utils'
 import { ComposeImportDialog } from '@/routes/apps/ComposeImport'
 import { NewProjectDialog } from '@/routes/apps/NewProjectDialog'
 import { NewServiceDialog } from '@/routes/apps/NewServiceDialog'
-import { NewDatabaseDialog } from '@/routes/databases/NewDatabaseDialog'
+import { NewDatabaseDialog } from '@/routes/apps/part/database/NewDatabaseDialog'
 import { serversQuery } from '@/routes/servers/queries'
 import { useWorkspace } from '@/workspace'
 import { thingAt } from './things'
@@ -72,7 +72,7 @@ export function newItems(ctx: {
 			id: 'database',
 			label: 'Database',
 			icon: 'database',
-			line: `Postgres, MySQL, Redis and others. ${where}`,
+			line: `PostgreSQL or Redis, as a part of an app. ${where}`,
 			disabled: dev ?? noServer,
 		},
 	]
@@ -133,7 +133,8 @@ export function NewMenu({ folded }: { folded: boolean }) {
 	const projects = useQuery({ ...projectsQuery(id), enabled: !!id })
 	const [open, setOpen] = useState<NewKind | null>(null)
 	const at = thingAt(loc.pathname)
-	const project = at?.kind === 'project' ? projects.data?.find((p) => p.id === at.id) : undefined
+	const project =
+		at?.kind === 'project' ? projects.data?.find((p) => p.slug === at.id || p.id === at.id) : undefined
 	const envName = (loc.search as { env?: string }).env
 	const env = project?.environments.find((e) => e.name === envName) ?? project?.environments[0]
 	const items = newItems({

@@ -1,5 +1,6 @@
 // An app's own sections, v6: Variables (shared by its parts) and
-// Settings (environments, each environment's branch, renaming and deleting),
+// Settings (environments, each environment's branch, renaming and deleting;
+// a database part's own settings when one is chosen, ruling 2026-11-24),
 // under the same header and tabs as its Overview. The environment shown is
 // kept in the address as ?env=<name>. Owners and admins add environments and
 // rename the app; only owners delete it (project.delete needs the owner role).
@@ -21,6 +22,7 @@ import { PartChoice } from '@/routes/apps/PartChoice'
 import { ProjectStandard } from '@/routes/apps/ProjectStandard'
 import { DeployDialog } from '@/routes/apps/part/DeployDialog'
 import { DeploymentsTab } from '@/routes/apps/part/Deployments'
+import { DatabaseSettingsPane } from '@/routes/apps/part/database/Settings'
 import { LogsTab } from '@/routes/apps/part/Logs'
 import { MetricsTab } from '@/routes/apps/part/Metrics'
 import { RunsTab } from '@/routes/apps/part/Runs'
@@ -225,8 +227,14 @@ function AppSectionView({
 				{section === 'settings' && current && (
 					<div className="grid grid-cols-1 gap-8">
 						<StagedBar envId={current.id} />
-						<PartChoice env={current} part={part} href={here} databases={false}>
-							{(s) => <AppSettings p={p} s={s} sec={sec} />}
+						<PartChoice env={current} part={part} href={here}>
+							{(s) =>
+								s.kind === 'database' ? (
+									<DatabaseSettingsPane p={p} s={s} sec={sec} />
+								) : (
+									<AppSettings p={p} s={s} sec={sec} />
+								)
+							}
 						</PartChoice>
 					</div>
 				)}

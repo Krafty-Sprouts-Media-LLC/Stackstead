@@ -24,7 +24,8 @@ import { Input } from '@/components/ui/input'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Spinner } from '@/components/ui/spinner'
 import { cn } from '@/lib/utils'
-import { type Engine, POSTGRES_VERSIONS } from '@/routes/databases/queries'
+import { partHref } from '@/routes/apps/PartChoice'
+import { type Engine, POSTGRES_VERSIONS } from '@/routes/apps/part/database/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 const POLICIES = [
@@ -146,7 +147,10 @@ export function NewDatabaseDialog({
 			await qc.invalidateQueries({ queryKey: ['projects', w.id] })
 			toast.success(`Created ${name.trim()}. It starts with the next deploy of its environment.`)
 			onOpenChange(false)
-			navigate({ to: '/$ws/databases/$id', params: { ws: w.id, id: r.id } })
+			// A database is a part of its app: open its settings there.
+			const fresh = await qc.fetchQuery(projectsQuery(w.id))
+			const href = partHref(fresh, w.id, r.id)
+			if (href) navigate({ href })
 		},
 	})
 	const admin = atLeast(w.role, 'admin')

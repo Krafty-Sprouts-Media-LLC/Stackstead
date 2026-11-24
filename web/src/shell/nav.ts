@@ -51,7 +51,6 @@ export function pageLabel(path: string): string {
 			'': 'Home',
 			apps: 'Apps',
 			services: 'Apps',
-			databases: 'Databases',
 			deployments: 'Deployments',
 			servers: 'Servers',
 			backups: 'Backups',

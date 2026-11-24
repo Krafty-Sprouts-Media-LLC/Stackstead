@@ -105,7 +105,6 @@ var partTabs = map[string][2]string{
 	"logs":      {"logs", ""},
 	"metrics":   {"metrics", ""},
 	"runs":      {"deployments", ""},
-	"backups":   {"backups", ""},
 	"domains":   {"domains", ""},
 	"variables": {"variables", ""},
 	"source":    {"settings", "code"},

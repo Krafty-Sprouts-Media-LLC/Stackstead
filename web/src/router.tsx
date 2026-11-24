@@ -36,8 +36,6 @@ import { SetupPage } from '@/routes/auth/SetupPage'
 import { SignInPage } from '@/routes/auth/SignInPage'
 import { BackupsPage } from '@/routes/backups/BackupsPage'
 import { RestorePage } from '@/routes/backups/RestorePage'
-import { DatabasePage } from '@/routes/databases/DatabasePage'
-import { DatabasesPage } from '@/routes/databases/DatabasesPage'
 import { DeploymentPage } from '@/routes/deployments/DeploymentPage'
 import { DeploymentsPage } from '@/routes/deployments/DeploymentsPage'
 import { HomePage } from '@/routes/home/HomePage'
@@ -358,37 +356,6 @@ const deploymentRoute = createRoute({
 	},
 })
 
-const databasesRoute = createRoute({
-	getParentRoute: () => wsRoute,
-	path: '/databases',
-	component: DatabasesPage,
-})
-
-const databaseRoute = createRoute({
-	getParentRoute: () => wsRoute,
-	path: '/databases/$id',
-	component: function DatabaseRoute() {
-		const { id } = databaseRoute.useParams()
-		return <DatabasePage key={id} id={id} tab="overview" />
-	},
-})
-
-const databaseSectionRoute = createRoute({
-	getParentRoute: () => wsRoute,
-	path: '/databases/$id/$section',
-	beforeLoad: ({ context, params }) => checkSection('database', params.section, context.me, params.ws),
-	component: function DatabaseSection() {
-		const { id, section } = databaseSectionRoute.useParams()
-		return (
-			<DatabasePage
-				key={id}
-				id={id}
-				tab={section === 'settings' ? 'settings' : section === 'backups' ? 'backups' : 'overview'}
-			/>
-		)
-	},
-})
-
 const activityRoute = createRoute({
 	getParentRoute: () => wsRoute,
 	path: '/activity',
@@ -448,10 +415,14 @@ const controlTabRoute = createRoute({
 const backupsRoute = createRoute({
 	getParentRoute: () => wsRoute,
 	path: '/backups',
-	validateSearch: (s: Record<string, unknown>): { app?: string } => ({ app: str(s.app) }),
+	// app opens that app's line; part chooses one of its parts (a database's backups and snapshots).
+	validateSearch: (s: Record<string, unknown>): { app?: string; part?: string } => ({
+		app: str(s.app),
+		part: str(s.part),
+	}),
 	component: function Backups() {
-		const { app } = backupsRoute.useSearch()
-		return <BackupsPage app={app} />
+		const { app, part } = backupsRoute.useSearch()
+		return <BackupsPage app={app} part={part} />
 	},
 })
 
@@ -523,9 +494,6 @@ export const routeTree = rootRoute.addChildren([
 			projectSectionRoute,
 			deploymentsRoute,
 			deploymentRoute,
-			databasesRoute,
-			databaseRoute,
-			databaseSectionRoute,
 			serversRoute,
 			serverRoute,
 			serverSectionRoute,

@@ -132,7 +132,13 @@ func (s *server) search(w http.ResponseWriter, r *http.Request) {
 			if rows.Scan(&id, &env, &name, &status, &g.Total) == nil {
 				at, to := where[env], partTo(env, id, "deployments")
 				if kind == "database" {
-					to = base + "/databases/" + id.String()
+					// A database is a part of its app (ruling 2026-11-24): its
+					// settings tab, or its metrics for a viewer, who has no settings.
+					tab := "metrics"
+					if setup {
+						tab = "settings"
+					}
+					to = partTo(env, id, tab)
 				}
 				g.Items = append(g.Items, searchItem{id.String(), name, at.project + " · " + at.envNm, status, to})
 			}

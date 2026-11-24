@@ -1,8 +1,11 @@
 // v6's part in place (redesign/v6 partDetail): the part opened under the map,
 // with its state, what it uses now, its address inside the app to copy, and
-// links to its own pages (today's service or database sections until those
-// become tabs of the app).
+// links to the app's tabs with the part chosen (?part=<name>). A database is a
+// part like any other (ruling 2026-11-24): its links are the same tabs, its
+// backups open on the Backups page, and How to connect shows its connection
+// details and the tunnel steps in place.
 import { CopyIcon, XIcon } from 'lucide-react'
+import { useState } from 'react'
 import { toast } from 'sonner'
 import type { MapPart } from '@/api/app-map'
 import { Dot } from '@/components/dot'
@@ -10,6 +13,7 @@ import { Go } from '@/components/link'
 import { Meter } from '@/components/meter'
 import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { DatabaseConnect } from '@/routes/apps/part/database/Connect'
 import { partState, partUse } from '@/routes/apps/parts-map'
 
 const LINK = cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'text-ink-2')
@@ -21,6 +25,7 @@ export function PartPanel({
 	part,
 	onClose,
 	developer = true,
+	env,
 }: {
 	ws: string
 	/** The app the part is in: an app part's links are the app's tabs, with the part chosen. */
@@ -29,23 +34,27 @@ export function PartPanel({
 	onClose: () => void
 	/** Logs and settings need a developer; viewers get the pages they may open. */
 	developer?: boolean
+	/** The environment shown, by name, when it is not the first: every link keeps it. */
+	env?: string
 }) {
 	const st = partState(part)
-	const base = `/${ws}/databases/${part.id}`
-	const tab = (t: string) => `/${ws}/apps/${app}/${t}?part=${encodeURIComponent(part.name)}`
-	const all: [string, string, boolean][] =
-		part.kind === 'database'
-			? [
-					['Open', base, true],
-					['Backups', `${base}/backups`, true],
-					['Settings', `${base}/settings`, developer],
-				]
-			: [
-					['Deployments', tab('deployments'), true],
-					['Logs', tab('logs'), developer],
-					['Metrics', tab('metrics'), true],
-					['Settings', tab('settings'), developer],
-				]
+	const [connecting, setConnecting] = useState(false)
+	const db = part.kind === 'database'
+	const name = encodeURIComponent(part.name) + (env ? `&env=${encodeURIComponent(env)}` : '')
+	const tab = (t: string) => `/${ws}/apps/${app}/${t}?part=${name}`
+	const all: [string, string, boolean][] = db
+		? [
+				['Metrics', tab('metrics'), true],
+				['Logs', tab('logs'), developer],
+				['Backups', `/${ws}/backups?app=${encodeURIComponent(app)}&part=${name}`, true],
+				['Settings', tab('settings'), developer],
+			]
+		: [
+				['Deployments', tab('deployments'), true],
+				['Logs', tab('logs'), developer],
+				['Metrics', tab('metrics'), true],
+				['Settings', tab('settings'), developer],
+			]
 	const links = all.filter((l) => l[2])
 	const address = part.port ? `${part.name}:${part.port}` : ''
 	const memPct = part.limitBytes ? (part.memBytes / part.limitBytes) * 100 : null
@@ -89,20 +98,37 @@ export function PartPanel({
 					<p className="text-ui">{part.public ? part.domains.join(', ') : 'No, only by the app’s parts'}</p>
 				</div>
 			</div>
-			{address && (
+			{(address || db) && (
 				<div className="mt-3.5 flex flex-wrap items-center gap-2 text-note">
-					<span className="text-ink-3">From the app’s parts</span>
-					<button
-						type="button"
-						className="inline-flex items-center gap-1.5 rounded-md bg-sunken px-2 py-0.5 font-mono text-ink hover:bg-fill-2"
-						onClick={() => {
-							void navigator.clipboard?.writeText(address)
-							toast.success('Address copied', { description: address })
-						}}
-					>
-						{address}
-						<CopyIcon className="size-3.5 text-ink-3" aria-hidden="true" />
-					</button>
+					{address && <span className="text-ink-3">From the app’s parts</span>}
+					{address && (
+						<button
+							type="button"
+							className="inline-flex items-center gap-1.5 rounded-md bg-sunken px-2 py-0.5 font-mono text-ink hover:bg-fill-2"
+							onClick={() => {
+								void navigator.clipboard?.writeText(address)
+								toast.success('Address copied', { description: address })
+							}}
+						>
+							{address}
+							<CopyIcon className="size-3.5 text-ink-3" aria-hidden="true" />
+						</button>
+					)}
+					{db && (
+						<button
+							type="button"
+							aria-expanded={connecting}
+							className="text-brand hover:underline"
+							onClick={() => setConnecting((x) => !x)}
+						>
+							{connecting ? 'Hide how to connect' : 'How to connect'}
+						</button>
+					)}
+				</div>
+			)}
+			{db && connecting && (
+				<div className="mt-5 border-t border-line pt-5">
+					<DatabaseConnect id={part.id} />
 				</div>
 			)}
 		</section>

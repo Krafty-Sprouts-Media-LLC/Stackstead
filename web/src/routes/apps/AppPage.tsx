@@ -177,6 +177,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 									part={selPart}
 									onClose={() => setSelected(null)}
 									developer={dev}
+									env={q ? shown?.name : undefined}
 								/>
 							)}
 						</Section>

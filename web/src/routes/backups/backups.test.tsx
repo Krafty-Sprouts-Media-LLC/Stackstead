@@ -124,6 +124,73 @@ describe('Backups', () => {
 		expect(await screen.findByText(/Nothing has been backed up recently/)).toBeInTheDocument()
 	})
 
+	it('a database part opens with its snapshots from before deploys; only admins restore them', async () => {
+		const pg = (role: string) =>
+			api(role, {
+				[`GET ${W}/backups/runs?service=d1&limit=50`]: { body: { runs: [] } },
+				[`GET ${W}/services/d1`]: {
+					body: {
+						id: 'd1',
+						name: 'shop-db',
+						kind: 'database',
+						environmentId: 'e1',
+						settings: { database: { engine: 'postgres', version: '18' } },
+					},
+				},
+				[`GET ${W}/databases/d1/snapshots`]: {
+					body: {
+						snapshots: [
+							{
+								id: 'sn1',
+								databaseId: 'd1',
+								deploymentId: 'dep1',
+								takenAt: '2026-11-20T10:00:00Z',
+								size: 5 * 1024 ** 2,
+								pgVersion: '18',
+								commit: 'a1b2c3d',
+							},
+						],
+					},
+				},
+			})
+		const calls = pg('admin')
+		renderAt('/w1/backups?app=p1&part=shop-db')
+		expect(await screen.findByText('What a backup of shop-db holds')).toBeInTheDocument()
+		const snaps = await screen.findByRole('region', { name: 'Snapshots before deploys' })
+		expect(await within(snaps).findByText('a1b2c3d')).toBeInTheDocument()
+		await userEvent.click(within(snaps).getByRole('button', { name: 'Restore' }))
+		const dialog = await screen.findByRole('alertdialog')
+		await userEvent.type(within(dialog).getByRole('textbox'), 'shop-db')
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Restore' }))
+		await waitFor(() =>
+			expect(
+				calls.find((c) => c.method === 'POST' && c.path.endsWith('/snapshots/sn1/restore'))?.body,
+			).toEqual({
+				confirm: 'shop-db',
+				rollbackApp: false,
+			}),
+		)
+	})
+
+	it('a developer sees the snapshots without Restore', async () => {
+		api('developer', {
+			[`GET ${W}/backups/runs?service=d1&limit=50`]: { body: { runs: [] } },
+			[`GET ${W}/services/d1`]: {
+				body: {
+					id: 'd1',
+					name: 'shop-db',
+					kind: 'database',
+					settings: { database: { engine: 'postgres', version: '18' } },
+				},
+			},
+			[`GET ${W}/databases/d1/snapshots`]: { body: { snapshots: [] } },
+		})
+		renderAt('/w1/backups?app=p1&part=shop-db')
+		const snaps = await screen.findByRole('region', { name: 'Snapshots before deploys' })
+		expect(await within(snaps).findByText(/No snapshots yet/)).toBeInTheDocument()
+		expect(within(snaps).queryByRole('button', { name: 'Restore' })).not.toBeInTheDocument()
+	})
+
 	it('a viewer sees what is backed up but no Back up now', async () => {
 		api('viewer')
 		renderAt('/w1/backups')

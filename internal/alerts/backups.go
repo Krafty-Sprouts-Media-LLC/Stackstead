@@ -9,6 +9,7 @@ package alerts
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"time"
 
 	"github.com/google/uuid"
@@ -24,8 +25,17 @@ type Backups struct {
 // installation is the subject of the control server's own backup.
 var installation = uuid.Nil
 
+// servicePath is where a part's backups are: the Backups page with its app's
+// line opened and the part chosen (an app has no Backups tab, and a database
+// no page of its own, ruling 2026-11-24). A part that is gone links to Backups.
 func servicePath(ctx context.Context, q db.Querier, ws, svc uuid.UUID) string {
-	return servicePage(ctx, q, ws, svc, "backups")
+	base := "/w/" + ws.String() + "/backups"
+	var app uuid.UUID
+	if err := q.QueryRow(ctx, `select e.project_id from services s join environments e on e.id = s.environment_id
+		where s.id = $1 and s.workspace_id = $2`, svc, ws).Scan(&app); err != nil {
+		return base
+	}
+	return base + "?" + url.Values{"app": {app.String()}, "part": {svc.String()}}.Encode()
 }
 
 func failingAlert(ws, svc uuid.UUID, name, reason, link string) Alert {
