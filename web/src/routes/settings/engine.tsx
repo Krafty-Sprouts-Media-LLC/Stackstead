@@ -49,6 +49,8 @@ export interface Line {
 	text?: ReactNode
 	/** For custom: the right-hand side. */
 	render?: () => ReactNode
+	/** Drawn after the control, such as a button that opens a side panel. */
+	after?: () => ReactNode
 	/** Not working yet: the work that turns it on. The line is greyed and marked Coming soon. */
 	soon?: string
 	/** The person may see it but not change it; the reason shows in the ⓘ. */
@@ -305,6 +307,7 @@ export function SettingLine({ l }: { l: Line }) {
 					</button>
 				)}
 				<Control l={l} />
+				{l.after?.()}
 			</span>
 		</div>
 	)

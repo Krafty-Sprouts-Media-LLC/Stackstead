@@ -168,6 +168,59 @@ function MailForm({ ws, s, onDone }: { ws: string; s: NotifySettings | undefined
 	)
 }
 
+/** Every time zone the browser knows, the saved one and the browser's first. */
+function zones(saved: string): string[] {
+	let all: string[] = []
+	try {
+		all =
+			(Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone') ??
+			[]
+	} catch {
+		all = []
+	}
+	return [...new Set([saved, browserZone(), 'UTC', ...all])]
+}
+
+/** The time zone quiet hours are read in, in a side panel. */
+function ZoneForm({ zone, onSave }: { zone: string; onSave: (z: string) => Promise<void> }) {
+	const [z, setZ] = useState(zone)
+	const [error, setError] = useState('')
+	const [busy, setBusy] = useState(false)
+	return (
+		<form
+			className="grid gap-3"
+			onSubmit={async (e) => {
+				e.preventDefault()
+				setError('')
+				setBusy(true)
+				try {
+					await onSave(z)
+				} catch (x) {
+					setError(x instanceof Error ? x.message : String(x))
+				} finally {
+					setBusy(false)
+				}
+			}}
+		>
+			<p className="text-ink-2">The time zone the window is read in, and the morning message’s times.</p>
+			<Choice
+				label="Time zone"
+				value={z}
+				onChange={setZ}
+				options={zones(zone).map(
+					(x) => [x, x === browserZone() ? `Your time zone (${x})` : x] as [string, string],
+				)}
+			/>
+			{error && <FormError>{error}</FormError>}
+			<div>
+				<Button type="submit" disabled={busy || z === zone}>
+					Save
+				</Button>
+			</div>
+		</form>
+	)
+}
+
 /** The lines of Where alerts go, and the side panels they open. */
 export function useAlertsGo(): { lines: Line[]; dialogs: ReactNode } {
 	const w = useCurrentWorkspace()
@@ -181,7 +234,7 @@ export function useAlertsGo(): { lines: Line[]; dialogs: ReactNode } {
 		queryFn: () => api<{ channels: Channel[] }>(base).then((r) => r.channels),
 		enabled: admin,
 	})
-	const [panel, setPanel] = useState<'channels' | 'mail' | null>(null)
+	const [panel, setPanel] = useState<'channels' | 'mail' | 'zone' | null>(null)
 	const refresh = () => {
 		qc.invalidateQueries({ queryKey: ['notifications', w.id] })
 		qc.invalidateQueries({ queryKey: ['channels', base] })
@@ -372,7 +425,22 @@ export function useAlertsGo(): { lines: Line[]; dialogs: ReactNode } {
 			...(windowNow === 'custom' && q ? [['custom', `${q.from} to ${q.until}`] as [string, string]] : []),
 		],
 		apply: 'now',
-		tip: 'Tell me today waits for the morning, then goes out as one message. Outages and data at risk always come through.',
+		tip: q?.on
+			? `${q.says} In ${q.zone}.`
+			: 'Tell me today waits for the morning, then goes out as one message. Outages and data at risk always come through.',
+		after:
+			q?.on && admin
+				? () => (
+						<Button
+							size="sm"
+							variant="outline"
+							aria-label="Change: time zone"
+							onClick={() => setPanel('zone')}
+						>
+							Time zone
+						</Button>
+					)
+				: undefined,
 		readonly: admin ? undefined : 'Owners and admins set quiet hours.',
 		soon: q ? undefined : 'reading the quiet hours.',
 		save: async (v) => {
@@ -385,28 +453,6 @@ export function useAlertsGo(): { lines: Line[]; dialogs: ReactNode } {
 			)
 		},
 	})
-	if (q?.on) {
-		lines.push({
-			k: 'quietNow',
-			label: 'Quiet now',
-			type: 'info',
-			text: q.says,
-		})
-		lines.push({
-			k: 'zone',
-			label: 'Quiet hours are in',
-			type: 'pick',
-			value: q.zone,
-			opts: [...new Set([q.zone, browserZone(), 'UTC'])].map(
-				(z) => [z, z === browserZone() ? `Your time zone (${z})` : z] as [string, string],
-			),
-			apply: 'now',
-			tip: 'The time zone the window is read in, and the morning message’s times.',
-			readonly: admin ? undefined : 'Owners and admins set quiet hours.',
-			save: async (v) => saveQuiet({ on: q.on, from: q.from, until: q.until, zone: String(v) }),
-		})
-	}
-
 	return {
 		lines,
 		dialogs: admin && (
@@ -421,7 +467,13 @@ export function useAlertsGo(): { lines: Line[]; dialogs: ReactNode } {
 			>
 				<SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
 					<SheetHeader>
-						<SheetTitle>{panel === 'mail' ? 'Mail service' : 'Where alerts go'}</SheetTitle>
+						<SheetTitle>
+							{panel === 'mail'
+								? 'Mail service'
+								: panel === 'zone'
+									? 'Quiet hours are in'
+									: 'Where alerts go'}
+						</SheetTitle>
 					</SheetHeader>
 					<div className="px-4 pb-6">
 						{panel === 'channels' && (
@@ -429,6 +481,16 @@ export function useAlertsGo(): { lines: Line[]; dialogs: ReactNode } {
 								base={base}
 								title="Channels"
 								note="Each channel hears the levels it takes. Outages and data at risk wake; what can wait goes out in the day."
+							/>
+						)}
+						{panel === 'zone' && q && (
+							<ZoneForm
+								zone={q.zone}
+								onSave={async (z) => {
+									await saveQuiet({ on: q.on, from: q.from, until: q.until, zone: z })
+									toast.success(`Quiet hours are in ${z}`)
+									setPanel(null)
+								}}
 							/>
 						)}
 						{panel === 'mail' && (

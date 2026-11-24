@@ -134,7 +134,7 @@ const SETTINGS = {
 		zone: 'Europe/London',
 		now: false,
 		next: null,
-		says: 'Not quiet now. It starts at 23:00.',
+		says: 'Starts at 23:00.',
 	},
 	roleDefaults: { owner: 'all', admin: 'all', developer: 'mine', viewer: 'mine' },
 	admin: true,
@@ -163,11 +163,32 @@ describe('Where alerts go: who hears about which alert', () => {
 		expect(screen.getByRole('switch', { name: 'Ops chat: Just keep it' })).not.toBeChecked()
 		await userEvent.click(screen.getByRole('switch', { name: 'Ops chat: Just keep it' }))
 		await waitFor(() => expect(levels).toEqual({ levels: ['wake', 'today', 'keep'] }))
-		expect(screen.getByText('Not quiet now. It starts at 23:00.')).toBeInTheDocument()
+		expect(screen.getByRole('note', { name: /^Starts at 23:00\. In Europe\/London\./ })).toBeInTheDocument()
 		expect(screen.getByRole('combobox', { name: 'Quiet hours' })).toHaveValue('23')
+		expect(screen.queryByText('Quiet now')).not.toBeInTheDocument()
+		expect(screen.queryByText('Quiet hours are in')).not.toBeInTheDocument()
 		expect(
 			screen.getByText(/Owners and admins: Everything\. Developers and viewers: Only what is mine\./),
 		).toBeInTheDocument()
+	})
+
+	it('quiet hours are one line; the time zone changes in a side panel', async () => {
+		let quiet: unknown
+		api('admin', {
+			[`GET ${W}/notifications`]: { body: SETTINGS },
+			[`GET ${W}/notifications/channels`]: { body: { channels: [] } },
+			[`PUT ${W}/notifications/quiet`]: (b) => {
+				quiet = b
+				return { body: { ok: true } }
+			},
+		})
+		renderAt('/w1/settings/alerts')
+		await userEvent.click(await screen.findByRole('button', { name: 'Change: time zone' }))
+		const zone = await screen.findByRole('combobox', { name: 'Time zone' })
+		expect(zone).toHaveValue('Europe/London')
+		await userEvent.selectOptions(zone, 'UTC')
+		await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+		await waitFor(() => expect(quiet).toEqual({ on: true, from: '23:00', until: '07:00', zone: 'UTC' }))
 	})
 
 	it('says in the warning colour when an outage would reach nobody, and a refused level shows why', async () => {
