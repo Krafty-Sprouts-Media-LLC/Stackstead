@@ -22,8 +22,12 @@ func TestTroubleSkipsTheFailingChannel(t *testing.T) {
 	w.d.Senders["email"] = mail
 	w.d.Trouble, w.d.Fine = w.e.ChannelTrouble, w.e.ChannelFine
 	email := uuid.New()
-	if _, err := w.pool.Exec(ctx, `insert into notification_channels (id, workspace_id, kind, name, config, is_on) values ($1, $2, 'email', 'Mail', '{}', true)`,
+	if _, err := w.pool.Exec(ctx, `insert into notification_channels (id, workspace_id, kind, name, config, is_on) values ($1, $2, 'email', 'Mail', '{"others": "ops@example.com"}', true)`,
 		email, w.ws); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.pool.Exec(ctx, `insert into notification_mail (id, workspace_id, host, port, tls, from_addr) values ($1, $2, 'smtp.example.com', 587, 'starttls', 'a@example.com')`,
+		uuid.New(), w.ws); err != nil {
 		t.Fatal(err)
 	}
 	for range 3 {

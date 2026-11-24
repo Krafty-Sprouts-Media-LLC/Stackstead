@@ -98,5 +98,27 @@ func (e *Engine) route(ctx context.Context, q db.Querier, a Alert) notify.Route 
 	}
 	r.ProjectID = &project
 	r.Level = LevelOf(a.Kind, a.Severity, isDatabase, mattersLess || quietCopy)
+	r.Mine = mine(ctx, q, a.Kind, *svc, project)
 	return r
+}
+
+// mine are the people an alert is theirs for: the people added to its app,
+// and, for a failed deploy, whoever started it.
+func mine(ctx context.Context, q db.Querier, kind string, svc, project uuid.UUID) []uuid.UUID {
+	var out []uuid.UUID
+	rows, err := q.Query(ctx, `select user_id from project_people where project_id = $1
+		union select started_by_user from (select started_by_user from deployments
+			where $3 and (service_id = $2 or $2 = any(service_ids)) and status = 'failed' order by created_at desc limit 1) d
+		where started_by_user is not null`, project, svc, kind == KindDeployFailed)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id uuid.UUID
+		if rows.Scan(&id) == nil {
+			out = append(out, id)
+		}
+	}
+	return out
 }

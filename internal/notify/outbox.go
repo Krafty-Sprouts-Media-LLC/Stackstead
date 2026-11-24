@@ -13,6 +13,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
+	"sort"
 	"time"
 
 	"github.com/google/uuid"
@@ -91,14 +93,53 @@ func (d *Deps) enqueue(ctx context.Context, q db.Querier, ws *uuid.UUID, m Messa
 	}
 	// created_at is the wall clock, not the transaction's start, so messages
 	// queued in one transaction go out in the order they were queued.
-	// A channel gets a message when it is on, not paused, takes its level,
-	// and is not the one to skip. Email never carries Just keep it.
-	_, err = q.Exec(ctx, `insert into notification_outbox (id, channel_id, message, next_at, queued_at, alert_id, role, level, created_at)
+	// A chat channel gets a message when it is on, not paused, takes its
+	// level, and is not the one to skip.
+	if _, err := q.Exec(ctx, `insert into notification_outbox (id, channel_id, message, next_at, queued_at, alert_id, role, level, created_at)
 		select gen_random_uuid(), id, $2, $3, $3, $4, $5, $6, clock_timestamp() from notification_channels
-		where workspace_id is not distinct from $1 and is_on and paused_at is null and $6 = any(levels)
-		  and id is distinct from $7 and not (kind = 'email' and $6 = 'keep')`,
-		ws, raw, d.now(), alertID, role, string(r.Level), r.Skip)
-	return err
+		where workspace_id is not distinct from $1 and kind <> 'email' and is_on and paused_at is null and $6 = any(levels)
+		  and id is distinct from $7`,
+		ws, raw, d.now(), alertID, role, string(r.Level), r.Skip); err != nil {
+		return err
+	}
+	return d.enqueueEmail(ctx, q, ws, raw, alertID, role, r)
+}
+
+// enqueueEmail queues an email for each person who hears it by their own
+// choice, and one for the other addresses when the email channel's levels
+// take it. Email never carries Just keep it.
+func (d *Deps) enqueueEmail(ctx context.Context, q db.Querier, ws *uuid.UUID, raw []byte, alertID *uuid.UUID, role string, r Route) error {
+	if r.Level == Keep {
+		return nil
+	}
+	ch, err := scanChannel(q.QueryRow(ctx, `select `+channelCols+` from notification_channels
+		where workspace_id is not distinct from $1 and kind = 'email' and is_on and paused_at is null and id is distinct from $2`, ws, r.Skip))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	insert := func(user *uuid.UUID, to string, mine bool) error {
+		_, err := q.Exec(ctx, `insert into notification_outbox (id, channel_id, message, next_at, queued_at, alert_id, role, level, user_id, recipient, mine, created_at)
+			values (gen_random_uuid(), $1, $2, $3, $3, $4, $5, $6, $7, $8, $9, clock_timestamp())`,
+			ch.ID, raw, d.now(), alertID, role, string(r.Level), user, to, mine)
+		return err
+	}
+	ps, err := Recipients(ctx, q, ws, r)
+	if err != nil {
+		return err
+	}
+	sort.Slice(ps, func(i, j int) bool { return ps[i].Email < ps[j].Email })
+	for _, p := range ps {
+		if err := insert(&p.UserID, p.Email, p.Mine); err != nil {
+			return err
+		}
+	}
+	if others := ch.Config["others"]; others != "" && slices.Contains(ch.Levels, r.Level) {
+		return insert(nil, others, false)
+	}
+	return nil
 }
 
 // leaseFor is how long a sender holds a message it took; another sender
@@ -134,7 +175,7 @@ func (d *Deps) Deliver(ctx context.Context) error {
 	if len(ids) == 0 {
 		return d.checkLate(ctx)
 	}
-	rows, err = d.Pool.Query(ctx, `select o.id, o.message, o.attempts, o.alert_id, o.role, coalesce(a.state, ''), `+prefixedChannelCols+`
+	rows, err = d.Pool.Query(ctx, `select o.id, o.message, o.attempts, o.alert_id, o.role, coalesce(a.state, ''), o.user_id, o.recipient, o.mine, o.level, `+prefixedChannelCols+`
 		from notification_outbox o join notification_channels c on c.id = o.channel_id left join alerts a on a.id = o.alert_id
 		where o.id = any($1) order by o.created_at, o.id`, ids)
 	if err != nil {
@@ -147,6 +188,10 @@ func (d *Deps) Deliver(ctx context.Context) error {
 		alertID    *uuid.UUID
 		role       string
 		alertState string
+		userID     *uuid.UUID
+		recipient  string
+		mine       bool
+		level      Level
 		ch         Channel
 	}
 	var items []item
@@ -155,7 +200,7 @@ func (d *Deps) Deliver(ctx context.Context) error {
 		var raw []byte
 		var levels []string
 		c := &it.ch
-		if err := rows.Scan(&it.id, &raw, &it.attempts, &it.alertID, &it.role, &it.alertState,
+		if err := rows.Scan(&it.id, &raw, &it.attempts, &it.alertID, &it.role, &it.alertState, &it.userID, &it.recipient, &it.mine, &it.level,
 			&c.ID, &c.WorkspaceID, &c.Kind, &c.Name, &c.Config, &c.SecretSealed, &c.On, &c.FailsInARow, &c.LastError, &levels, &c.PausedAt); err != nil {
 			rows.Close()
 			return err
@@ -171,7 +216,9 @@ func (d *Deps) Deliver(ctx context.Context) error {
 	paused := map[uuid.UUID]bool{}
 	for _, it := range items {
 		now := d.now()
-		if it.alertID != nil && d.stale(ctx, it.alertID, it.role, it.alertState, it.ch.ID) {
+		// A person who left, or whose choice no longer takes it, gets nothing.
+		gone := it.userID != nil && !stillHears(ctx, d.Pool, it.ch.WorkspaceID, *it.userID, it.level, it.mine)
+		if gone || it.alertID != nil && d.stale(ctx, it.alertID, it.role, it.alertState, it.ch.ID, it.recipient, it.userID != nil) {
 			if _, err := d.Pool.Exec(ctx, `update notification_outbox set dropped_at = $2, lease_until = null where id = $1`, it.id, now); err != nil {
 				return err
 			}
@@ -185,7 +232,13 @@ func (d *Deps) Deliver(ctx context.Context) error {
 			}
 			continue
 		}
-		if err := d.send(ctx, it.ch, it.m); err != nil {
+		var err error
+		if it.ch.Kind == KindEmail {
+			err = d.sendMail(ctx, d.Pool, it.ch, it.recipient, it.m)
+		} else {
+			err = d.send(ctx, it.ch, it.m)
+		}
+		if err != nil {
 			n := it.attempts + 1
 			if _, e := d.Pool.Exec(ctx, `update notification_outbox set attempts = $2, next_at = $3, lease_until = null where id = $1`, it.id, n, now.Add(backoff(n))); e != nil {
 				return e
@@ -256,8 +309,10 @@ func (d *Deps) checkLate(ctx context.Context) error {
 
 // stale reports whether an alert's message no longer needs saying: the
 // opening or a reminder of an alert that has resolved, or a recovery whose
-// opening that channel was to hear and never did.
-func (d *Deps) stale(ctx context.Context, alertID *uuid.UUID, role, state string, channel uuid.UUID) bool {
+// opening that place (a channel, and for email the recipient) was to hear
+// and never did. A person hears "it is back" only when they heard the
+// problem.
+func (d *Deps) stale(ctx context.Context, alertID *uuid.UUID, role, state string, channel uuid.UUID, recipient string, person bool) bool {
 	switch role {
 	case "opened", "reminder":
 		return state == "resolved"
@@ -265,11 +320,11 @@ func (d *Deps) stale(ctx context.Context, alertID *uuid.UUID, role, state string
 		// Dropped only when the channel was to hear the opening and never
 		// did. An alert with no opening here at all (one carried over from
 		// before alerts, or opened before the channel was added) still says
-		// it is fixed.
+		// it is fixed, except to a person, who is told only what they heard.
 		var sent, queued int
 		_ = d.Pool.QueryRow(ctx, `select count(*) filter (where sent_at is not null), count(*) from notification_outbox
-			where alert_id = $1 and channel_id = $2 and role in ('opened', 'reminder')`, *alertID, channel).Scan(&sent, &queued)
-		return queued > 0 && sent == 0
+			where alert_id = $1 and channel_id = $2 and recipient = $3 and role in ('opened', 'reminder')`, *alertID, channel, recipient).Scan(&sent, &queued)
+		return sent == 0 && (queued > 0 || person)
 	}
 	return false
 }
