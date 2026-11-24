@@ -1,6 +1,7 @@
 // Package alerts keeps one row per problem (a rule and what it is about) and
 // says it through the notification outbox: once when it opens, at most once
-// a day while it lasts, and once when it resolves, with how long it lasted.
+// a day while it lasts (an alert that wakes people first after an hour), and
+// once when it resolves, with how long it lasted.
 // A snoozed alert stays open but says nothing; a muted rule raises nothing
 // for that service or server.
 package alerts
@@ -61,6 +62,21 @@ var Kinds = []string{KindSiteDown, KindErrors, KindSlow, KindCrashing, KindStopp
 
 // RemindAfter is how often an open alert is said again.
 const RemindAfter = 24 * time.Hour
+
+// WakeRemindFirst is when an alert that wakes people is first said again,
+// if nobody has quieted it: an hour after it opened, then every RemindAfter.
+const WakeRemindFirst = time.Hour
+
+// reminderDue reports whether an open alert is to be said again now.
+func reminderDue(level notify.Level, opened time.Time, lastSent *time.Time, now time.Time) bool {
+	if lastSent == nil {
+		return true
+	}
+	if level == notify.Wake && !lastSent.After(opened) {
+		return now.Sub(opened) >= WakeRemindFirst
+	}
+	return now.Sub(*lastSent) >= RemindAfter
+}
 
 // Alert is a problem as a rule sees it. WorkspaceID nil means the
 // installation (its own channels). Link is a dashboard path.
@@ -194,10 +210,11 @@ func (e *Engine) Raise(ctx context.Context, a Alert) error {
 	defer func() { _ = tx.Rollback(ctx) }()
 	var id uuid.UUID
 	var lastSent, snoozedUntil *time.Time
+	var opened time.Time
 	var tillResolved, wasHeld bool
-	err = tx.QueryRow(ctx, `select id, last_sent_at, snoozed_until, snoozed_till_resolved, held from alerts
+	err = tx.QueryRow(ctx, `select id, opened_at, last_sent_at, snoozed_until, snoozed_till_resolved, held from alerts
 		where workspace_id is not distinct from $1 and kind = $2 and subject_id = $3 and state = 'open' for update`,
-		a.WorkspaceID, a.Kind, a.SubjectID).Scan(&id, &lastSent, &snoozedUntil, &tillResolved, &wasHeld)
+		a.WorkspaceID, a.Kind, a.SubjectID).Scan(&id, &opened, &lastSent, &snoozedUntil, &tillResolved, &wasHeld)
 	if errors.Is(err, pgx.ErrNoRows) {
 		id = uuid.Must(uuid.NewV7())
 	} else if err != nil {
@@ -256,7 +273,7 @@ func (e *Engine) Raise(ctx context.Context, a Alert) error {
 			return tx.Commit(ctx)
 		}
 		snoozed := tillResolved || snoozedUntil != nil && now.Before(*snoozedUntil)
-		if !snoozed && (lastSent == nil || now.Sub(*lastSent) >= RemindAfter) {
+		if !snoozed && reminderDue(e.route(ctx, tx, a).Level, opened, lastSent, now) {
 			if _, err := tx.Exec(ctx, `update alerts set last_sent_at = $2 where id = $1`, id, now); err != nil {
 				return err
 			}
