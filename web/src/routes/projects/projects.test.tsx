@@ -135,7 +135,7 @@ describe('project sections (backups, shared variables, settings)', () => {
 			},
 			'POST /api/v1/workspaces/w1/environments/e1/variables': { body: { id: 'x4' } },
 		})
-		renderAt('/w/w1/projects/p1/variables')
+		renderAt('/w1/apps/p1/variables')
 		const panel = await screen.findByRole('region', { name: 'Shared variables' })
 		const row = (await within(panel).findByText('MAIL_PASSWORD')).closest('tr') as HTMLElement
 		expect(within(row).getByText('set')).toBeInTheDocument()
@@ -162,7 +162,7 @@ describe('project sections (backups, shared variables, settings)', () => {
 				body: { id: 'e3', secretsToSet: ['STRIPE_KEY'] },
 			},
 		})
-		renderAt('/w/w1/projects/p1/environments')
+		renderAt('/w1/apps/p1/environments')
 		await userEvent.click(await screen.findByRole('button', { name: 'Add environment' }))
 		const dialog = await screen.findByRole('dialog')
 		await userEvent.type(within(dialog).getByLabelText('Name'), 'qa')
@@ -179,7 +179,7 @@ describe('project sections (backups, shared variables, settings)', () => {
 
 	it('admin renames the app but cannot delete it, owner can', async () => {
 		api('admin', [booking])
-		renderAt('/w/w1/projects/p1/settings?sec=danger')
+		renderAt('/w1/apps/p1/settings?sec=danger')
 		await screen.findByRole('region', { name: 'Danger zone' })
 		expect(screen.getByRole('button', { name: 'Change Name of the app' })).toBeInTheDocument()
 		const line = document.getElementById('set-deleteApp') as HTMLElement
@@ -188,7 +188,7 @@ describe('project sections (backups, shared variables, settings)', () => {
 
 	it('an owner deletes the app from Danger zone', async () => {
 		api('owner', [booking])
-		renderAt('/w/w1/projects/p1/settings?sec=danger')
+		renderAt('/w1/apps/p1/settings?sec=danger')
 		await screen.findByRole('region', { name: 'Danger zone' })
 		const owned = document.getElementById('set-deleteApp') as HTMLElement
 		expect(within(owned).getByRole('button', { name: 'Delete' })).toBeEnabled()
@@ -196,7 +196,7 @@ describe('project sections (backups, shared variables, settings)', () => {
 
 	it('environments are their own tab, each with its server', async () => {
 		api('owner', [booking])
-		renderAt('/w/w1/projects/p1/environments')
+		renderAt('/w1/apps/p1/environments')
 		const panel = await screen.findByRole('region', { name: 'Environments' })
 		expect(within(panel).getByText('production')).toBeInTheDocument()
 		expect(within(panel).getByText('staging')).toBeInTheDocument()

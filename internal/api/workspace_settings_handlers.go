@@ -31,7 +31,7 @@ func (s *server) mountWorkspaceSettings(h func(string, http.HandlerFunc)) {
 func (s *server) workspaceSettings(w http.ResponseWriter, r *http.Request) {
 	var name, domain string
 	err := s.Pool.QueryRow(r.Context(),
-		`select name, coalesce(app_domain, '') from workspaces where id = $1`, r.PathValue("ws")).Scan(&name, &domain)
+		`select name, coalesce(app_domain, '') from workspaces where id = $1`, workspaceFrom(r)).Scan(&name, &domain)
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return

@@ -29,7 +29,14 @@ export type Environment = {
 }
 
 /** A project the person may see, with its environments. */
-export type Project = { id: string; name: string; createdAt: string; environments: Environment[] }
+export type Project = {
+	id: string
+	name: string
+	/** Its short name in the dashboard's addresses: /<workspace>/apps/<slug> (issue 453). */
+	slug?: string
+	createdAt: string
+	environments: Environment[]
+}
 
 /** Health check kinds; "stays-up" is the weak fallback. */
 export type HealthKind = 'http' | 'tcp' | 'exec' | 'image' | 'stays-up'

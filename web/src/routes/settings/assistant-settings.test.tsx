@@ -54,7 +54,7 @@ const put = (calls: ReturnType<typeof api>) =>
 	calls.find((c) => c.method === 'PUT' && c.path === `${W}/assistant/settings`)
 
 /** The assistant's lines: Settings, Assistant. */
-const section = () => renderAt('/w/w1/settings/assistant')
+const section = () => renderAt('/w1/settings/assistant')
 
 /** The provider form, opened from its line. */
 async function providerForm(word: 'Choose' | 'Change') {
@@ -148,7 +148,7 @@ describe('AI assistant settings', () => {
 			[`GET ${W}/assistant/settings`]: { body: settings(on) },
 			'PUT /api/v1/platform/assistant': { body: { enabled: false } },
 		})
-		renderAt('/w/w1/control/settings?sec=ai')
+		renderAt('/w1/control/settings?sec=ai')
 		const panel = (await screen.findByText('The AI assistant on this installation')).closest(
 			'section',
 		) as HTMLElement

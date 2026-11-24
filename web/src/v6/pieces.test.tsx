@@ -74,7 +74,7 @@ describe('Lane', () => {
 					{
 						id: 'p1',
 						name: 'Telema',
-						href: '/w/w1/projects/p1',
+						href: '/w1/apps/p1',
 						hue: 222,
 						parts: [
 							{ name: 'pg', bytes: 300, data: true, bad: false, live: false },

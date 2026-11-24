@@ -71,7 +71,7 @@ export function DatabasesPage() {
 						id: 'name',
 						h: 'Database',
 						cell: (r) => (
-							<A to="/w/$ws/databases/$id" params={{ ws: w.id, id: r.service.id }} className="font-mono">
+							<A to="/$ws/databases/$id" params={{ ws: w.id, id: r.service.id }} className="font-mono">
 								{r.service.name}
 							</A>
 						),
@@ -81,7 +81,7 @@ export function DatabasesPage() {
 						id: 'project',
 						h: 'Project',
 						cell: (r) => (
-							<A to="/w/$ws/projects/$id" params={{ ws: w.id, id: r.project.id }}>
+							<A to="/$ws/apps/$id" params={{ ws: w.id, id: r.project.slug ?? r.project.id }}>
 								{r.project.name}
 							</A>
 						),

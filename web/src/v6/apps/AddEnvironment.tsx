@@ -75,7 +75,7 @@ function AddEnvironment({
 	const taken = p.environments.some((e) => e.name.toLowerCase() === slug.toLowerCase())
 	const openEnv = (envName: string) => {
 		close()
-		navigate({ to: '/w/$ws/projects/$id', params: { ws, id: p.id }, search: { env: envName } })
+		navigate({ to: '/$ws/apps/$id', params: { ws, id: p.slug ?? p.id }, search: { env: envName } })
 	}
 
 	const add = useMutation({
@@ -202,7 +202,7 @@ function AddEnvironment({
 					) : (
 						<p className="text-ink-3">
 							This workspace has no servers yet.{' '}
-							<A to="/w/$ws/new/server" params={{ ws }} onClick={close}>
+							<A to="/$ws/new/server" params={{ ws }} onClick={close}>
 								Add a server
 							</A>{' '}
 							first.

@@ -91,7 +91,7 @@ export function WorkspaceSettings({ section }: { section: WorkspaceSection }) {
 				</p>
 			</header>
 			<div className="mt-6">
-				<SettingsPane sections={sections} current={section} hrefFor={(id) => `/w/${w.id}/settings/${id}`} />
+				<SettingsPane sections={sections} current={section} hrefFor={(id) => `/${w.id}/settings/${id}`} />
 			</div>
 			{general.dialogs}
 			{alerts.dialogs}

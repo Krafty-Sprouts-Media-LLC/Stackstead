@@ -95,7 +95,7 @@ function api(s: Server, extra: Record<string, Reply> = {}) {
 describe('one server', () => {
 	it('says how it is, with its numbers now and a warning when the disk fills', async () => {
 		api(server())
-		renderAt('/w/w1/servers/s1')
+		renderAt('/w1/servers/s1')
 		// The heading is the name alone; its state sits beside it.
 		expect(await screen.findByRole('heading', { level: 1, name: 'main-01' })).toBeInTheDocument()
 		expect(screen.getByText('Needs attention')).toBeInTheDocument()
@@ -107,7 +107,7 @@ describe('one server', () => {
 
 	it('changing the range asks for that range and keeps it in the address', async () => {
 		const calls = api(server())
-		const router = renderAt('/w/w1/servers/s1')
+		const router = renderAt('/w1/servers/s1')
 		await userEvent.click(await screen.findByRole('radio', { name: '7 days' }))
 		await waitFor(() => expect(calls.some((c) => c.path.endsWith('metrics?range=7d'))).toBe(true))
 		expect(router.state.location.search).toEqual({ range: '7d' })
@@ -115,11 +115,11 @@ describe('one server', () => {
 
 	it('shows what runs here: the apps by memory, and the software Stackstead keeps', async () => {
 		api(server({ dockerVersion: '29.1', caddyVersion: '2.11.7' }))
-		renderAt('/w/w1/servers/s1')
+		renderAt('/w1/servers/s1')
 		const here = await screen.findByRole('region', { name: 'What runs here' })
 		expect((await within(here).findAllByRole('link', { name: 'Booking' }))[0]).toHaveAttribute(
 			'href',
-			'/w/w1/projects/p1',
+			'/w1/apps/p1',
 		)
 		expect(within(here).getByText('29.1')).toBeInTheDocument()
 		expect(within(here).getByText('2.11.7')).toBeInTheDocument()
@@ -127,18 +127,18 @@ describe('one server', () => {
 
 	it('a server not reporting shows no numbers', async () => {
 		api(server({ status: 'offline', latest: null, statusSentence: 'Not reporting since 09:00 (2 h).' }))
-		renderAt('/w/w1/servers/s1')
+		renderAt('/w1/servers/s1')
 		expect(await screen.findByText('Not reporting since 09:00 (2 h).')).toBeInTheDocument()
 		expect(screen.getAllByText('No live data').length).toBeGreaterThan(0)
 	})
 
 	it('its tabs lead to Terminal and Settings', async () => {
 		api(server())
-		renderAt('/w/w1/servers/s1')
+		renderAt('/w1/servers/s1')
 		const tabs = await screen.findByRole('navigation', { name: 'Server sections' })
 		expect(within(tabs).getByRole('link', { name: 'Settings' })).toHaveAttribute(
 			'href',
-			'/w/w1/servers/s1/settings',
+			'/w1/servers/main-01/settings',
 		)
 		expect(within(tabs).getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page')
 	})
@@ -147,7 +147,7 @@ describe('one server', () => {
 		api(server(), {
 			[`GET ${W}/servers/s1`]: { status: 404, body: { error: { code: 'not_found', message: 'Not found.' } } },
 		})
-		renderAt('/w/w1/servers/s1')
+		renderAt('/w1/servers/s1')
 		expect(await screen.findByRole('heading', { level: 1, name: 'Server not found' })).toBeInTheDocument()
 	})
 
@@ -158,7 +158,7 @@ describe('one server', () => {
 				body: { error: { code: 'internal', message: 'Something went wrong.' } },
 			},
 		})
-		renderAt('/w/w1/servers/s1')
+		renderAt('/w1/servers/s1')
 		const here = await screen.findByRole('region', { name: 'What runs here' })
 		expect(await within(here).findByText(/could not be read/)).toBeInTheDocument()
 		expect(within(here).queryByText('No app runs here yet.')).not.toBeInTheDocument()
@@ -166,7 +166,7 @@ describe('one server', () => {
 
 	it('an offline server draws no memory bar from stale numbers', async () => {
 		api(server({ status: 'offline', statusSentence: 'Not reporting.' }))
-		renderAt('/w/w1/servers/s1')
+		renderAt('/w1/servers/s1')
 		const here = await screen.findByRole('region', { name: 'What runs here' })
 		await within(here).findAllByRole('link', { name: 'Booking' })
 		expect(here.querySelector('[data-part]')).toBeNull()
@@ -189,7 +189,7 @@ describe('one server', () => {
 				},
 			},
 		})
-		renderAt('/w/w1/servers/s1')
+		renderAt('/w1/servers/s1')
 		expect(await screen.findByLabelText('main-01 load')).toBeInTheDocument()
 		expect((await screen.findAllByRole('button', { name: /Explain/ })).length).toBeGreaterThan(0)
 	})

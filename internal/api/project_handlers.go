@@ -104,7 +104,7 @@ func (s *server) listProjects(w http.ResponseWriter, r *http.Request) {
 			}
 			envItems = append(envItems, map[string]any{"id": e.ID, "name": e.Name, "serverId": e.ServerID, "serverName": serverNames[e.ServerID], "gitBranch": e.GitBranch, "services": svcItems})
 		}
-		items = append(items, map[string]any{"id": p.ID, "name": p.Name, "createdAt": p.CreatedAt, "environments": envItems})
+		items = append(items, map[string]any{"id": p.ID, "name": p.Name, "slug": p.Slug, "createdAt": p.CreatedAt, "environments": envItems})
 	}
 	writeJSON(w, 200, map[string]any{"projects": items})
 }

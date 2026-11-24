@@ -37,7 +37,7 @@ function api(routes: Record<string, Reply> = {}) {
 describe('Activity', () => {
 	it('lists every change with who made it', async () => {
 		api({ [`GET ${W}/activity?limit=50`]: { body: { items: [item(2, { tag: 'by hand' }), item(1)] } } })
-		renderAt('/w/w1/activity')
+		renderAt('/w1/activity')
 		expect(await screen.findByText(/deployed shop-web \(2\)/)).toBeInTheDocument()
 		expect(screen.getAllByText('kingsley@example.com')).toHaveLength(2)
 		expect(screen.getByText('by hand')).toBeInTheDocument()
@@ -50,7 +50,7 @@ describe('Activity', () => {
 				body: { items: [item(1, { actorKind: 'assistant', actorLabel: 'Assistant' })] },
 			},
 		})
-		renderAt('/w/w1/activity')
+		renderAt('/w1/activity')
 		expect(await screen.findByText(/deployed shop-web \(1\)/)).toBeInTheDocument()
 		expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument()
 	})
@@ -62,7 +62,7 @@ describe('Activity', () => {
 			},
 			[`GET ${W}/activity?limit=50&before=51`]: { body: { items: [item(7)] } },
 		})
-		renderAt('/w/w1/activity')
+		renderAt('/w1/activity')
 		await userEvent.click(await screen.findByRole('button', { name: 'Show older' }))
 		expect(await screen.findByText(/deployed shop-web \(7\)/)).toBeInTheDocument()
 	})
@@ -71,7 +71,7 @@ describe('Activity', () => {
 		api({
 			[`GET ${W}/activity?limit=50`]: { status: 500, body: { error: { code: 'x', message: 'Broken.' } } },
 		})
-		renderAt('/w/w1/activity')
+		renderAt('/w1/activity')
 		expect(await screen.findByText('Broken.')).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
 	})

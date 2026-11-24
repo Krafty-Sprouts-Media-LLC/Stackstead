@@ -59,12 +59,12 @@ function open(role: string, again: boolean, extra: Record<string, Reply | ((b: u
 	const root = createRootRoute()
 	const page = createRoute({
 		getParentRoute: () => root,
-		path: '/w/$ws',
+		path: '/$ws',
 		component: () => <ComposeImportDialog envId="e1" open onOpenChange={() => {}} again={again} />,
 	})
 	const router = createRouter({
 		routeTree: root.addChildren([page]),
-		history: createMemoryHistory({ initialEntries: ['/w/w1'] }),
+		history: createMemoryHistory({ initialEntries: ['/w1'] }),
 	})
 	// The dialog opens inside a workspace page, where the person is known.
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })

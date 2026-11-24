@@ -7,7 +7,7 @@ import { ME, mockApi, renderAt } from '@/test/app'
 
 /** Connecting GitHub opens from Settings, GitHub, in a side panel. */
 async function openPanel() {
-	renderAt('/w/w1/settings/github')
+	renderAt('/w1/settings/github')
 	await userEvent.click(await screen.findByRole('button', { name: 'Manage: GitHub' }))
 }
 
@@ -60,7 +60,7 @@ function mockReplace(calls: { method: string; path: string }[]) {
 describe('github settings', () => {
 	it('connect GitHub is for instance admins only', async () => {
 		api(true, false)
-		renderAt('/w/w1/settings/github')
+		renderAt('/w1/settings/github')
 		// The first test in this file pays for loading the settings pages: allow it time under a full parallel run.
 		await userEvent.click(await screen.findByRole('button', { name: 'Manage: GitHub' }, { timeout: 5000 }))
 		expect(await screen.findByRole('button', { name: 'Connect GitHub' })).toBeInTheDocument()
@@ -126,7 +126,7 @@ describe('coming back from GitHub', () => {
 		expect(await screen.findByText(/GitHub can now share its repositories/)).toBeInTheDocument()
 		expect(screen.getByRole('link', { name: 'Back to Settings, GitHub' })).toHaveAttribute(
 			'href',
-			'/w/w1/settings/github',
+			'/w1/settings/github',
 		)
 	})
 })

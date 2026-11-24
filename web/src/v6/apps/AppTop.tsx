@@ -68,7 +68,7 @@ export function AppTop({ p, env, tab }: { p: Project; env?: string; tab: string 
 			(!current || d.environmentId === current.id) &&
 			['queued', 'running', 'waiting'].includes(d.status),
 	)
-	const base = `/w/${w.id}/projects/${p.id}`
+	const base = `/${w.id}/apps/${p.slug ?? p.id}`
 	const q = current && envs.length > 1 ? `?env=${encodeURIComponent(current.name)}` : ''
 
 	// One deploy of every app part of the environment shown; parts in a deploy group go as their group.
@@ -106,7 +106,7 @@ export function AppTop({ p, env, tab }: { p: Project; env?: string; tab: string 
 						)}
 						{current?.serverName && (
 							<Go
-								href={`/w/${w.id}/servers/${current.serverId}`}
+								href={`/${w.id}/servers/${current.serverName}`}
 								className="inline-flex items-center gap-1.5 hover:text-ink"
 							>
 								<ServerIcon className="size-3.5 text-ink-3" aria-hidden="true" />
@@ -114,7 +114,7 @@ export function AppTop({ p, env, tab }: { p: Project; env?: string; tab: string 
 							</Go>
 						)}
 						{last && (
-							<Go href={`/w/${w.id}/deployments/${last.id}`} className="hover:text-ink">
+							<Go href={`/${w.id}/deployments/${last.id}`} className="hover:text-ink">
 								Live {last.commit ? last.commit.slice(0, 7) : last.tag}, {ago(last.createdAt)}
 							</Go>
 						)}
@@ -177,7 +177,7 @@ export function AppTop({ p, env, tab }: { p: Project; env?: string; tab: string 
 					</>
 				}
 			/>
-			<AppTabs ws={w.id} app={p.id} current={tab} memberRole={w.role} />
+			<AppTabs ws={w.id} app={p.slug ?? p.id} current={tab} memberRole={w.role} />
 
 			{envs.length > 1 && current && (
 				<div className="mt-4 flex flex-wrap items-center gap-3">

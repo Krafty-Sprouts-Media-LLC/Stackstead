@@ -139,7 +139,7 @@ function Box({ close }: { close: () => void }) {
 					icon: 'arrow-right',
 					label,
 					hint: chosen.name,
-					href: partHref(projects.data, id, chosen.id, tab) ?? `/w/${id}/projects`,
+					href: partHref(projects.data, id, chosen.id, tab) ?? `/${id}/apps`,
 				}))
 			if (dev)
 				options.push({
@@ -148,7 +148,7 @@ function Box({ close }: { close: () => void }) {
 					icon: 'rocket',
 					label: 'Deploy…',
 					hint: 'Opens its deployments, with the Deploy button',
-					href: partHref(projects.data, id, chosen.id, 'deployments') ?? `/w/${id}/projects`,
+					href: partHref(projects.data, id, chosen.id, 'deployments') ?? `/${id}/apps`,
 				})
 			return [{ label: `What to do with ${chosen.name}`, options }]
 		}
@@ -164,7 +164,7 @@ function Box({ close }: { close: () => void }) {
 						icon: a.icon,
 						label: a.title,
 						hint: a.action,
-						href: `/w/${id}${a.href}`,
+						href: `/${id}${a.href}`,
 					})),
 				},
 				{

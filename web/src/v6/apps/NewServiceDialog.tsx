@@ -125,7 +125,7 @@ function NewService({
 		return (
 			<FromImage
 				ws={w.id}
-				app={app?.id ?? ''}
+				app={app?.slug ?? app?.id ?? ''}
 				envId={envId}
 				envName={env?.name}
 				close={close}
@@ -145,7 +145,7 @@ function NewService({
 						type="button"
 						onClick={() =>
 							k === 'github'
-								? navigate({ href: `/w/${w.id}/new/app` })
+								? navigate({ href: `/${w.id}/new/app` })
 								: k === 'image'
 									? setStep('image')
 									: k === 'compose'
@@ -237,7 +237,7 @@ function FromImage({
 					<Button
 						onClick={() => {
 							close()
-							navigate({ href: `/w/${ws}/projects/${app}/settings?part=${made.id}` })
+							navigate({ href: `/${ws}/apps/${app}/settings?part=${encodeURIComponent(made.name)}` })
 						}}
 					>
 						Open {made.name}
@@ -300,7 +300,7 @@ function FromImage({
 							<>
 								No login saved for {host}, so the image is pulled as public. For a private image,{' '}
 								{atLeast(w.role, 'admin') ? (
-									<A to="/w/$ws/settings/$section" params={{ ws, section: 'general' }} onClick={close}>
+									<A to="/$ws/settings/$section" params={{ ws, section: 'general' }} onClick={close}>
 										add a registry login
 									</A>
 								) : (

@@ -14,7 +14,12 @@ export const setupStatusQuery = queryOptions({
 /** GET /api/v1/me (TanStack Query key ["me"]). */
 export const meQuery = queryOptions({
 	queryKey: ['me'],
-	queryFn: () => api<Me>('/api/v1/me'),
+	// A workspace is known by its short name in the dashboard (issue 453).
+	queryFn: () =>
+		api<Me>('/api/v1/me').then((me) => ({
+			...me,
+			workspaces: me.workspaces.map((w) => ({ ...w, uuid: w.id, id: w.slug || w.id })),
+		})),
 	staleTime: 30_000,
 })
 

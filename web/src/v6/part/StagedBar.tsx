@@ -163,7 +163,7 @@ export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: str
 							<section key={sid || 'shared'} className="mb-4">
 								<h3 className="mb-1.5 text-ui font-semibold">
 									{sid ? (
-										<Go href={partHref(projects.data, w.id, sid) ?? `/w/${w.id}/projects`}>
+										<Go href={partHref(projects.data, w.id, sid) ?? `/${w.id}/apps`}>
 											{list[0].serviceName ?? 'Service'}
 										</Go>
 									) : (

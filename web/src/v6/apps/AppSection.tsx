@@ -83,7 +83,7 @@ export function ProjectPage({
 				</Button>
 			</div>
 		)
-	const p = projects.data.find((x) => x.id === id)
+	const p = projects.data.find((x) => x.slug === id || x.id === id)
 	if (!p)
 		return (
 			<div className="mx-auto max-w-270 py-3">
@@ -96,9 +96,9 @@ export function ProjectPage({
 							<Button
 								variant="outline"
 								nativeButton={false}
-								render={<Link to="/w/$ws/projects" params={{ ws: w.id }} />}
+								render={<Link to="/$ws/apps" params={{ ws: w.id }} />}
 							>
-								All projects
+								All apps
 							</Button>
 						}
 					/>
@@ -135,7 +135,7 @@ function AppSectionView({
 	const [addingEnv, setAddingEnv] = useState(false)
 	const [deployingPart, setDeployingPart] = useState<Service | null>(null)
 
-	const base = `/w/${w.id}/projects/${p.id}/${section}`
+	const base = `/${w.id}/apps/${p.slug ?? p.id}/${section}`
 	const here = current && p.environments.length > 1 ? `${base}?env=${encodeURIComponent(current.name)}` : base
 
 	return (
@@ -179,7 +179,7 @@ function AppSectionView({
 											<span className="text-ink-3">{count(e.services.length, 'part')}</span>
 											<span className="ml-auto text-ui text-ink-2">
 												{e.serverName ? (
-													<Go href={`/w/${w.id}/servers/${e.serverId}`} className="hover:underline">
+													<Go href={`/${w.id}/servers/${e.serverName}`} className="hover:underline">
 														{e.serverName}
 													</Go>
 												) : (

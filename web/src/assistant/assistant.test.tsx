@@ -98,7 +98,7 @@ describe('The assistant dock', () => {
 	it('the dock streams an answer with receipts', async () => {
 		const a = answer()
 		const calls = api({ [`POST ${W}/assistant/ask`]: a.reply })
-		renderAt('/w/w1/alerts')
+		renderAt('/w1/alerts')
 		const dock = await openDock()
 		expect(
 			await within(dock).findByText(/Claude Sonnet 5.5 · this month \$3.40 of \$20.00/),
@@ -124,7 +124,7 @@ describe('The assistant dock', () => {
 	it('stop ends the answer and keeps what came', async () => {
 		const a = answer()
 		api({ [`POST ${W}/assistant/ask`]: a.reply })
-		renderAt('/w/w1/alerts')
+		renderAt('/w1/alerts')
 		const dock = await openDock()
 		await ask(dock, 'Why?')
 		a.send({ type: 'text', text: 'Looking at shop-web first.' })
@@ -140,7 +140,7 @@ describe('The assistant dock', () => {
 	it('a shortcut opens the dock with the subject and asks', async () => {
 		const a = answer()
 		const calls = api({ [`POST ${W}/assistant/ask`]: a.reply })
-		renderAt('/w/w1/alerts')
+		renderAt('/w1/alerts')
 		const detail = await screen.findByRole('article', { name: 'Stopped: shop-web' })
 		fireEvent.click(await within(detail).findByRole('button', { name: 'Ask why' }))
 		const dock = await screen.findByRole('complementary', { name: 'Assistant' })
@@ -153,7 +153,7 @@ describe('The assistant dock', () => {
 
 	it('not set up says ask an admin', async () => {
 		api({}, 'developer', { ...ready, keySet: false, on: false, provider: '', canChange: false })
-		renderAt('/w/w1/alerts')
+		renderAt('/w1/alerts')
 		const dock = await openDock()
 		expect(await within(dock).findByText(/Ask an owner or admin to set it up/)).toBeInTheDocument()
 		expect(within(dock).getByRole('textbox', { name: 'Your question' })).toBeDisabled()
@@ -169,7 +169,7 @@ describe('The assistant dock', () => {
 				body: { error: { code: 'assistant_paused', message: 'The assistant is paused.' } },
 			},
 		})
-		renderAt('/w/w1/alerts')
+		renderAt('/w1/alerts')
 		const dock = await openDock()
 		await ask(dock, 'Why?')
 		expect(await within(dock).findByText(/This month's \$20.00 is used/)).toBeInTheDocument()
@@ -204,7 +204,7 @@ describe('The assistant dock', () => {
 				},
 			},
 		})
-		renderAt('/w/w1/alerts')
+		renderAt('/w1/alerts')
 		const dock = await openDock()
 		fireEvent.click(within(dock).getByRole('button', { name: 'Recent conversations' }))
 		fireEvent.click(await screen.findByRole('button', { name: 'Why did it restart?' }))
@@ -215,7 +215,7 @@ describe('The assistant dock', () => {
 	it('one question at a time', async () => {
 		const a = answer()
 		const calls = api({ [`POST ${W}/assistant/ask`]: a.reply })
-		renderAt('/w/w1/alerts')
+		renderAt('/w1/alerts')
 		const dock = await openDock()
 		await ask(dock, 'First?')
 		await within(dock).findByRole('button', { name: 'Stop' })

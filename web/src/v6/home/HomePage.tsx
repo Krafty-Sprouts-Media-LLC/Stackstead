@@ -27,6 +27,7 @@ import { cn } from '@/lib/utils'
 import { STEP_LABEL, stepsQuery } from '@/routes/deployments/model'
 import { serversQuery } from '@/routes/servers/queries'
 import { useCurrentWorkspace } from '@/workspace'
+import { useAppKey } from '../apps/PartChoice'
 import { Dot } from '../dot'
 import { Figures } from '../figures'
 import { appHue, Lane, type LaneApp } from '../lane'
@@ -79,7 +80,7 @@ function Running({ ws, d }: { ws: string; d: WorkspaceDeployment }) {
 	const step = at >= 0 ? steps[at] : undefined
 	return (
 		<div className="border-line border-b pb-3.5">
-			<Go href={`/w/${ws}/deployments/${d.id}`} className="block hover:text-brand">
+			<Go href={`/${ws}/deployments/${d.id}`} className="block hover:text-brand">
 				<b className="font-semibold">{d.serviceNames.join(', ')}</b>{' '}
 				<span className="text-ink-3">is deploying {d.commit.slice(0, 7) || d.tag}</span>
 			</Go>
@@ -126,10 +127,11 @@ function Host({
 	/** Said in place of the lane when the overview could not be read, or is not read yet. */
 	unread?: string
 }) {
+	const appKey = useAppKey()
 	const laneApps: LaneApp[] = apps.map((a) => ({
 		id: a.projectId,
 		name: a.name,
-		href: `/w/${ws}/projects/${a.projectId}`,
+		href: `/${ws}/apps/${appKey(a.projectId)}`,
 		hue: appHue(a.name),
 		parts: a.parts.map((p) => ({
 			name: p.name,
@@ -147,7 +149,7 @@ function Host({
 	const online = s.status === 'online'
 	return (
 		<div className="grid gap-x-5.5 gap-y-2 border-line py-4 not-first:border-t md:flex md:items-start">
-			<Go href={`/w/${ws}/servers/${s.id}`} className="flex min-w-0 items-center gap-2.5 md:w-42 md:shrink-0">
+			<Go href={`/${ws}/servers/${s.name}`} className="flex min-w-0 items-center gap-2.5 md:w-42 md:shrink-0">
 				<Dot tone={online ? 'ok' : 'err'} />
 				<span className="min-w-0">
 					<b className="block truncate leading-tight font-semibold">{s.name}</b>
@@ -429,7 +431,7 @@ export function HomePage() {
 					)}
 					{items.slice(0, 6).map((i) => (
 						<Problem key={i.key} tone={i.tone === 'err' ? 'err' : 'warn'} title={i.title} cause={i.body}>
-							<Go href={`/w/${w.id}${i.href}`} className={OUTLINE}>
+							<Go href={`/${w.id}${i.href}`} className={OUTLINE}>
 								{i.action}
 							</Go>
 						</Problem>
@@ -453,7 +455,7 @@ export function HomePage() {
 						{activity.data?.length === 0 && running.length === 0 && (
 							<p className="text-ink-2">Nothing has happened yet.</p>
 						)}
-						<Go href={`/w/${w.id}/activity`} className={cn(MORE, 'mt-1.5')}>
+						<Go href={`/${w.id}/activity`} className={cn(MORE, 'mt-1.5')}>
 							All activity
 						</Go>
 					</div>
@@ -466,7 +468,7 @@ export function HomePage() {
 				hint="Each server, with one block per app sized by the memory set aside for its parts (or what they use, when no limit is set). The stripes inside a block are its parts; databases are darker. Click a block to open the app."
 				action={
 					w.role === 'owner' || w.role === 'admin' ? (
-						<Go href={`/w/${w.id}/new/server`} className={OUTLINE}>
+						<Go href={`/${w.id}/new/server`} className={OUTLINE}>
 							<PlusIcon className="size-3.5" aria-hidden="true" />
 							Server
 						</Go>
@@ -512,7 +514,7 @@ export function HomePage() {
 						{exceptions.map(({ p, n }) => (
 							<Go
 								key={`${p.id}${n.text}`}
-								href={`/w/${w.id}/projects/${p.id}`}
+								href={`/${w.id}/apps/${p.slug ?? p.id}`}
 								className="block py-1 text-note"
 							>
 								<b className="font-medium">{p.name}</b>{' '}
@@ -524,7 +526,7 @@ export function HomePage() {
 				<Section
 					title="Backups"
 					action={
-						<Go href={`/w/${w.id}/backups`} className={MORE}>
+						<Go href={`/${w.id}/backups`} className={MORE}>
 							All
 						</Go>
 					}
@@ -569,7 +571,7 @@ export function HomePage() {
 									<b>{updates.data.offer.version}</b>{' '}
 									<span className="text-ink-3">is ready; you run {updates.data.running}</span>
 								</p>
-								<Go href={`/w/${w.id}/control/settings?sec=updates`} className={cn(OUTLINE, 'mt-2')}>
+								<Go href={`/${w.id}/control/settings?sec=updates`} className={cn(OUTLINE, 'mt-2')}>
 									See the update
 								</Go>
 							</>

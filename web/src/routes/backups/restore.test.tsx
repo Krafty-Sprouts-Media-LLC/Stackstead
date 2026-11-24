@@ -162,7 +162,7 @@ describe('Backups on a service', () => {
 				return { body: { ok: true } }
 			},
 		})
-		renderAt('/w/w1/backups?app=p1')
+		renderAt('/w1/backups?app=p1')
 		expect(await screen.findByText(/What a backup of shop-web holds/)).toBeInTheDocument()
 		expect(await screen.findByText(/SQLite/)).toBeInTheDocument()
 		await userEvent.click(await screen.findByRole('button', { name: 'Keep for good' }))
@@ -175,7 +175,7 @@ describe('Backups on a service', () => {
 				body: { id: 'r1', username: 'restore', password: 'pw-shown-once-123456' },
 			},
 		})
-		const router = renderAt('/w/w1/backups?app=p1')
+		const router = renderAt('/w1/backups?app=p1')
 		await userEvent.click(await screen.findByRole('button', { name: 'Restore' }))
 		const dialog = await screen.findByRole('dialog')
 		await userEvent.click(within(dialog).getByRole('button', { name: /Restore into a test copy/ }))
@@ -185,8 +185,8 @@ describe('Backups on a service', () => {
 			storageId: 'st1',
 			parts: ['volumes'],
 		})
-		await router.navigate({ href: '/w/w1/backups?app=p1' })
-		await router.navigate({ href: '/w/w1/backups/restores/r1' })
+		await router.navigate({ href: '/w1/backups?app=p1' })
+		await router.navigate({ href: '/w1/backups/restores/r1' })
 		expect(await screen.findByText(/shop-web-restore-qwerty/)).toBeInTheDocument()
 		expect(screen.queryByText('pw-shown-once-123456')).not.toBeInTheDocument()
 	})
@@ -199,7 +199,7 @@ describe('Backups on a service', () => {
 				return { body: { id: 'r1' } }
 			},
 		})
-		renderAt('/w/w1/backups?app=p1')
+		renderAt('/w1/backups?app=p1')
 		await userEvent.click(await screen.findByRole('button', { name: 'Restore' }))
 		const dialog = await screen.findByRole('dialog')
 		await userEvent.click(within(dialog).getByRole('button', { name: /Replace the live data directly/ }))
@@ -213,7 +213,7 @@ describe('Backups on a service', () => {
 
 	it('apply lists the other services a shared volume affects', async () => {
 		api('admin', { [`POST ${W}/backups/restores/r1/apply`]: { body: { ok: true } } })
-		renderAt('/w/w1/backups/restores/r1')
+		renderAt('/w1/backups/restores/r1')
 		await userEvent.click(await screen.findByRole('button', { name: 'Apply' }))
 		const confirm = await screen.findByRole('alertdialog')
 		expect(within(confirm).getByText(/worker/)).toBeInTheDocument()
@@ -223,7 +223,7 @@ describe('Backups on a service', () => {
 describe('Home', () => {
 	it('home counts a failing backup as needing attention', async () => {
 		api('owner')
-		renderAt('/w/w1')
+		renderAt('/w1')
 		expect(await screen.findByRole('article', { name: /shop-web's backups: failing/ })).toBeInTheDocument()
 	})
 })

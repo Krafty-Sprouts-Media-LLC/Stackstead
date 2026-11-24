@@ -7,7 +7,7 @@ import { apiError, ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 /** Cloudflare, the app address and registry logins: Settings, General, Registry logins, Manage. */
 async function connections() {
-	renderAt('/w/w1/settings/general')
+	renderAt('/w1/settings/general')
 	const open = await screen.findByRole('button', { name: 'Manage: Connections' }).catch(() => null)
 	if (open) await userEvent.click(open)
 }
@@ -49,7 +49,7 @@ function api(
 describe('integrations', () => {
 	it('developers see no connection controls', async () => {
 		api('developer', () => [])
-		renderAt('/w/w1/settings/general')
+		renderAt('/w1/settings/general')
 		expect(await screen.findByText('Address for new apps')).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Manage: Connections' })).not.toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: /^Connect/ })).not.toBeInTheDocument()

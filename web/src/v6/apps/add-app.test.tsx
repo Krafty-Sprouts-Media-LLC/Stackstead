@@ -122,7 +122,7 @@ describe('Add an app', () => {
 				},
 			},
 		})
-		renderAt('/w/w1/new/app')
+		renderAt('/w1/new/app')
 		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
 		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
 		expect(await screen.findByText(/not at the top/)).toBeInTheDocument()
@@ -133,7 +133,7 @@ describe('Add an app', () => {
 		await userEvent.type(screen.getByLabelText(/FAL_KEY/), 'fal-123')
 		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
 		expect(await screen.findByText('Happy is running')).toBeInTheDocument()
-		expect(screen.getByRole('link', { name: 'Open Happy' })).toHaveAttribute('href', '/w/w1/projects/p1')
+		expect(screen.getByRole('link', { name: 'Open Happy' })).toHaveAttribute('href', '/w1/apps/p1')
 		const made = calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')
 		expect(made?.body).toMatchObject({ serverId: 's1', values: { FAL_KEY: 'fal-123' }, name: 'Happy' })
 	})
@@ -147,7 +147,7 @@ describe('Add an app', () => {
 				},
 			},
 		})
-		renderAt('/w/w1/new/app')
+		renderAt('/w1/new/app')
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
 		expect(await screen.findByRole('button', { name: 'Say which port app answers on' })).toBeDisabled()
 		await userEvent.type(screen.getByLabelText('Port'), '3000')
@@ -178,7 +178,7 @@ describe('Add an app', () => {
 			'POST /api/v1/workspaces/w1/groups/g1/deploy': { body: { deploymentId: 'd1' } },
 			'GET /api/v1/workspaces/w1/deployments/d1': { body: { id: 'd1', status: 'running', log: '' } },
 		})
-		renderAt('/w/w1/new/app')
+		renderAt('/w1/new/app')
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
 		await userEvent.type(await screen.findByLabelText(/FAL_KEY/), 'k')
 		await userEvent.click(screen.getByRole('radio', { name: 'Your own domain' }))
@@ -215,7 +215,7 @@ describe('Add an app', () => {
 				},
 			},
 		})
-		renderAt('/w/w1/new/app')
+		renderAt('/w1/new/app')
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
 		expect(await screen.findByText(/It compressed what it sent/)).toBeInTheDocument()
 		expect(screen.getByText(/Set cache headers \(Cache-Control\)/)).toBeInTheDocument()
@@ -264,13 +264,13 @@ describe('Add an app', () => {
 			'POST /api/v1/workspaces/w1/services/v2/deploy': { body: { deploymentId: 'd0' } },
 			'GET /api/v1/workspaces/w1/imports': { body: { moves: [] } },
 		})
-		const router = renderAt('/w/w1/new/app')
+		const router = renderAt('/w1/new/app')
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
 		await userEvent.click(await screen.findByRole('switch', { name: 'Leave minio out' }))
 		await userEvent.click(screen.getByRole('radio', { name: 'Bring it from Dokploy' }))
 		await userEvent.type(screen.getByLabelText(/FAL_KEY/), 'k')
 		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
-		await waitFor(() => expect(router.state.location.href).toBe('/w/w1/imports?into=p1'))
+		await waitFor(() => expect(router.state.location.href).toBe('/w1/imports?into=p1'))
 		const made = calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')
 		if (!made) throw new Error('the app was not created')
 		expect(
@@ -290,7 +290,7 @@ describe('Add an app', () => {
 				},
 			},
 		})
-		renderAt('/w/w1/new/app')
+		renderAt('/w1/new/app')
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
 		expect(await screen.findByText(/No server has that much free/)).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: /test-01/ })).toBeDisabled()
@@ -298,23 +298,23 @@ describe('Add an app', () => {
 
 	it('asks for a server, then for GitHub, first', async () => {
 		api({}, { servers: [] })
-		renderAt('/w/w1/new/app')
+		renderAt('/w1/new/app')
 		expect(await screen.findByText('Add a server first')).toBeInTheDocument()
 	})
 
 	it('without GitHub, says to connect it in a new tab', async () => {
 		api({}, { repos: [] })
-		renderAt('/w/w1/new/app')
+		renderAt('/w1/new/app')
 		const link = await screen.findByRole('link', { name: 'Connect GitHub' })
 		expect(link).toHaveAttribute('target', '_blank')
 		// Settings' GitHub section.
-		expect(link).toHaveAttribute('href', '/w/w1/settings/github')
+		expect(link).toHaveAttribute('href', '/w1/settings/github')
 	})
 
 	it('the New menu leads here', async () => {
 		api()
-		const router = renderAt('/w/w1/projects')
+		const router = renderAt('/w1/apps')
 		await userEvent.click(await screen.findByRole('link', { name: 'Add an app' }))
-		await waitFor(() => expect(router.state.location.pathname).toBe('/w/w1/new/app'))
+		await waitFor(() => expect(router.state.location.pathname).toBe('/w1/new/app'))
 	})
 })

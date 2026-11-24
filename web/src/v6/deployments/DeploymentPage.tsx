@@ -20,6 +20,7 @@ import {
 	stepsQuery,
 	stepWord,
 } from '@/routes/deployments/model'
+import { useAppKey } from '@/v6/apps/PartChoice'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 import type { DotTone } from '../dot'
 import { Empty } from '../empty'
@@ -88,6 +89,7 @@ export function DeploymentPage({ id }: { id: string }) {
 }
 
 function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
+	const appKey = useAppKey()
 	const w = useCurrentWorkspace()
 	const act = useDeployAction(d)
 	const live = isLive(d.status)
@@ -169,7 +171,7 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 							)}{' '}
 							· on{' '}
 							<Go
-								href={`/w/${w.id}/projects/${d.projectId}`}
+								href={`/${w.id}/apps/${appKey(d.projectId)}`}
 								className="font-medium text-ink underline underline-offset-2"
 							>
 								{d.serverName || 'its server'}

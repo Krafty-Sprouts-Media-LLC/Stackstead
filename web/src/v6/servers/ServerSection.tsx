@@ -42,7 +42,7 @@ export function ServerPage({ id, tab, sec }: { id: string; tab: ServerTab; sec?:
 							<Button
 								size="sm"
 								variant="outline"
-								onClick={() => navigate({ to: '/w/$ws/servers', params: { ws: w.id } })}
+								onClick={() => navigate({ to: '/$ws/servers', params: { ws: w.id } })}
 							>
 								All servers
 							</Button>
@@ -66,7 +66,7 @@ export function ServerPage({ id, tab, sec }: { id: string; tab: ServerTab; sec?:
 			<ServerHead
 				s={s}
 				tab={tab}
-				onInstall={() => navigate({ href: `/w/${w.id}/new/server?name=${encodeURIComponent(s.name)}` })}
+				onInstall={() => navigate({ href: `/${w.id}/new/server?name=${encodeURIComponent(s.name)}` })}
 			/>
 			<div className="mt-7">
 				{tab === 'terminal' ? (

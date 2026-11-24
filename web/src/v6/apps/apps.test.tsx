@@ -163,11 +163,11 @@ function api(role: Role, projects: Project[], extra: Record<string, Reply | ((b:
 describe('Apps', () => {
 	it('says how many apps and parts, with a line per app', async () => {
 		api('owner', [booking, website])
-		renderAt('/w/w1/projects')
+		renderAt('/w1/apps')
 		expect(await screen.findByRole('heading', { level: 1, name: 'Apps' })).toBeInTheDocument()
 		expect(await screen.findByText(/2 apps, 3 parts\./)).toBeInTheDocument()
 		const line = screen.getByRole('link', { name: /^Booking/ })
-		expect(line).toHaveAttribute('href', '/w/w1/projects/p1')
+		expect(line).toHaveAttribute('href', '/w1/apps/p1')
 		expect(within(line).getByText('web')).toBeInTheDocument()
 		expect(within(line).getByText('main-01')).toBeInTheDocument()
 		expect(screen.getByRole('link', { name: /^Company website/ })).toHaveTextContent('Nothing in it yet')
@@ -175,7 +175,7 @@ describe('Apps', () => {
 
 	it('Needs you shows only apps with a part in trouble', async () => {
 		api('owner', [booking, broken])
-		renderAt('/w/w1/projects')
+		renderAt('/w1/apps')
 		await screen.findByRole('link', { name: /^Booking/ })
 		await userEvent.click(screen.getByRole('radio', { name: /Needs you/ }))
 		expect(screen.queryByRole('link', { name: /^Booking/ })).not.toBeInTheDocument()
@@ -184,7 +184,7 @@ describe('Apps', () => {
 
 	it('finds an app by its name or a part', async () => {
 		api('owner', [booking, website])
-		renderAt('/w/w1/projects')
+		renderAt('/w1/apps')
 		await userEvent.type(await screen.findByRole('searchbox', { name: 'Find an app or a part' }), 'web')
 		expect(screen.getByRole('link', { name: /^Booking/ })).toBeInTheDocument()
 		expect(screen.getByRole('link', { name: /^Company website/ })).toBeInTheDocument()
@@ -195,14 +195,14 @@ describe('Apps', () => {
 
 	it('an empty workspace offers Add an app', async () => {
 		api('owner', [])
-		renderAt('/w/w1/projects')
+		renderAt('/w1/apps')
 		expect(await screen.findByText('No apps yet')).toBeInTheDocument()
-		expect(screen.getAllByRole('link', { name: 'Add an app' })[0]).toHaveAttribute('href', '/w/w1/new/app')
+		expect(screen.getAllByRole('link', { name: 'Add an app' })[0]).toHaveAttribute('href', '/w1/new/app')
 	})
 
 	it('a viewer is not offered Add an app', async () => {
 		api('viewer', [booking])
-		renderAt('/w/w1/projects')
+		renderAt('/w1/apps')
 		await screen.findByRole('link', { name: /^Booking/ })
 		expect(screen.queryByRole('link', { name: 'Add an app' })).not.toBeInTheDocument()
 	})
@@ -211,7 +211,7 @@ describe('Apps', () => {
 describe('one app', () => {
 	it('shows its header, its tabs, and its parts map with a wire for a real link', async () => {
 		api('owner', [booking])
-		renderAt('/w/w1/projects/p1')
+		renderAt('/w1/apps/p1')
 		expect(await screen.findByRole('heading', { level: 1, name: /Booking/ })).toBeInTheDocument()
 		expect(await screen.findByRole('link', { name: 'book.example.com' })).toHaveAttribute(
 			'href',
@@ -220,7 +220,7 @@ describe('one app', () => {
 		const tabs = screen.getByRole('navigation', { name: 'App sections' })
 		expect(within(tabs).getByRole('link', { name: 'Deployments' })).toHaveAttribute(
 			'href',
-			'/w/w1/projects/p1/deployments',
+			'/w1/apps/p1/deployments',
 		)
 		const map = await screen.findByRole('group', { name: /parts and what reaches what/ })
 		expect(map.querySelector('[data-wire="v1>v2"]')).not.toBeNull()
@@ -228,17 +228,17 @@ describe('one app', () => {
 
 	it('opens a part in place', async () => {
 		api('owner', [booking])
-		renderAt('/w/w1/projects/p1')
+		renderAt('/w1/apps/p1')
 		const map = await screen.findByRole('group', { name: /parts and what reaches what/ })
 		await userEvent.click(within(map).getByRole('button', { name: /^db/ }))
 		const panel = screen.getByRole('region', { name: 'db' })
 		expect(within(panel).getByRole('button', { name: /db:5432/ })).toBeInTheDocument()
-		expect(within(panel).getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/w/w1/databases/v2')
+		expect(within(panel).getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/w1/databases/v2')
 	})
 
 	it('shows production and switches to staging, keeping it in the address', async () => {
 		api('viewer', [booking])
-		const router = renderAt('/w/w1/projects/p1')
+		const router = renderAt('/w1/apps/p1')
 		const envs = await screen.findByRole('radiogroup', { name: 'Environment' })
 		expect(within(envs).getByRole('radio', { name: 'production' })).toHaveAttribute('aria-checked', 'true')
 		await userEvent.click(within(envs).getByRole('radio', { name: 'staging' }))
@@ -248,14 +248,14 @@ describe('one app', () => {
 
 	it('opens the environment named in the address', async () => {
 		api('viewer', [booking])
-		renderAt('/w/w1/projects/p1?env=staging')
+		renderAt('/w1/apps/p1?env=staging')
 		const map = await screen.findByRole('group', { name: /parts and what reaches what/ })
 		expect(await within(map).findByRole('button', { name: /^api/ })).toBeInTheDocument()
 	})
 
 	it('a developer adds a part from the app page; a viewer cannot', async () => {
 		api('developer', [booking])
-		renderAt('/w/w1/projects/p1')
+		renderAt('/w1/apps/p1')
 		await userEvent.click(await screen.findByRole('button', { name: 'More' }))
 		await userEvent.click(await screen.findByRole('menuitem', { name: 'Add a part' }))
 		expect(await screen.findByRole('dialog')).toBeInTheDocument()
@@ -263,7 +263,7 @@ describe('one app', () => {
 
 	it('a viewer changes nothing', async () => {
 		api('viewer', [booking])
-		renderAt('/w/w1/projects/p1')
+		renderAt('/w1/apps/p1')
 		await screen.findByRole('group', { name: /parts and what reaches what/ })
 		expect(screen.queryByRole('button', { name: 'Deploy' })).not.toBeInTheDocument()
 		await userEvent.click(screen.getByRole('button', { name: 'More' }))
@@ -288,7 +288,7 @@ describe('one app', () => {
 			},
 			[`PUT ${W}/notes/n2`]: { body: {} },
 		})
-		renderAt('/w/w1/projects/p1')
+		renderAt('/w1/apps/p1')
 		expect(await screen.findByText(/Runs its own nginx/)).toBeInTheDocument()
 		await userEvent.click(screen.getByRole('checkbox', { name: 'Set cache headers in the app itself.' }))
 		await waitFor(() =>
@@ -300,9 +300,9 @@ describe('one app', () => {
 
 	it('an app not found says so', async () => {
 		api('owner', [booking])
-		renderAt('/w/w1/projects/nope')
+		renderAt('/w1/apps/nope')
 		expect(await screen.findByRole('heading', { level: 1, name: 'App not found' })).toBeInTheDocument()
-		expect(screen.getByRole('link', { name: 'All apps' })).toHaveAttribute('href', '/w/w1/projects')
+		expect(screen.getByRole('link', { name: 'All apps' })).toHaveAttribute('href', '/w1/apps')
 	})
 
 	it('an app with no environment yet says how to start', async () => {
@@ -310,7 +310,7 @@ describe('one app', () => {
 			[`GET ${W}/projects/p2/map`]: { body: { environment: null, environments: [], parts: [] } },
 			[`GET ${W}/projects/p2/notes`]: { body: { notes: [] } },
 		})
-		renderAt('/w/w1/projects/p2')
+		renderAt('/w1/apps/p2')
 		expect(await screen.findByText(/no environment yet/i)).toBeInTheDocument()
 	})
 })
@@ -339,7 +339,7 @@ describe('review fixes', () => {
 
 	it('an open alert on a part puts its app in Needs you, from real data', async () => {
 		api('owner', [booking, website], { [`GET ${W}/alerts?state=open`]: { body: { alerts: [alert('v1')] } } })
-		renderAt('/w/w1/projects')
+		renderAt('/w1/apps')
 		await userEvent.click(await screen.findByRole('radio', { name: /Needs you 1/ }))
 		expect(screen.getByRole('link', { name: /^Booking/ })).toHaveTextContent('One part needs you')
 		expect(screen.queryByRole('link', { name: /^Company website/ })).not.toBeInTheDocument()
@@ -366,7 +366,7 @@ describe('review fixes', () => {
 				},
 			},
 		})
-		renderAt('/w/w1/projects/p1')
+		renderAt('/w1/apps/p1')
 		// The heading is the app's name; its state sits beside it.
 		expect(await screen.findByRole('heading', { level: 1, name: 'Booking' })).toBeInTheDocument()
 		expect(await screen.findByText(/One part needs you/)).toBeInTheDocument()
@@ -376,7 +376,7 @@ describe('review fixes', () => {
 
 	it("trouble in staging does not colour production's page", async () => {
 		api('owner', [booking], { [`GET ${W}/alerts?state=open`]: { body: { alerts: [alert('v3')] } } })
-		renderAt('/w/w1/projects/p1')
+		renderAt('/w1/apps/p1')
 		expect(await screen.findByRole('heading', { level: 1, name: 'Booking' })).toBeInTheDocument()
 		expect(await screen.findByText('Running')).toBeInTheDocument()
 	})
@@ -387,7 +387,7 @@ describe('review fixes', () => {
 			environments: [{ ...booking.environments[1], name: 'dev' }, booking.environments[0]],
 		}
 		api('owner', [devFirst])
-		renderAt('/w/w1/projects')
+		renderAt('/w1/apps')
 		const line = await screen.findByRole('link', { name: /^Booking/ })
 		expect(within(line).getByText('web')).toBeInTheDocument()
 		expect(within(line).queryByText('api')).not.toBeInTheDocument()
@@ -395,7 +395,7 @@ describe('review fixes', () => {
 
 	it('a viewer’s part panel offers only the pages a viewer may open', async () => {
 		api('viewer', [booking])
-		renderAt('/w/w1/projects/p1')
+		renderAt('/w1/apps/p1')
 		const map = await screen.findByRole('group', { name: /parts and what reaches what/ })
 		await userEvent.click(within(map).getByRole('button', { name: /^web/ }))
 		const panel = screen.getByRole('region', { name: 'web' })

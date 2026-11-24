@@ -119,7 +119,7 @@ export function DatabasePage({ id, tab }: { id: string; tab: DatabaseTab }) {
 		return (
 			<div className="mx-auto max-w-270 py-3">
 				<A
-					to="/w/$ws/databases"
+					to="/$ws/databases"
 					params={{ ws: w.id }}
 					className="mb-3 inline-flex text-ui font-normal text-ink-3 no-underline hover:text-ink"
 				>
@@ -136,7 +136,7 @@ export function DatabasePage({ id, tab }: { id: string; tab: DatabaseTab }) {
 									size="sm"
 									variant="outline"
 									nativeButton={false}
-									render={<A to="/w/$ws/databases" params={{ ws: w.id }} className="no-underline" />}
+									render={<A to="/$ws/databases" params={{ ws: w.id }} className="no-underline" />}
 								>
 									All databases
 								</Button>
@@ -168,7 +168,7 @@ export function DatabasePage({ id, tab }: { id: string; tab: DatabaseTab }) {
 		revealing: reveal.isPending,
 		revealError: reveal.error?.message,
 	}
-	const base = `/w/${w.id}/databases/${id}`
+	const base = `/${w.id}/databases/${id}`
 	const tabs: [string, string, boolean][] = [
 		['Overview', base, tab === 'overview'],
 		['Backups', `${base}/backups`, tab === 'backups'],
@@ -178,7 +178,7 @@ export function DatabasePage({ id, tab }: { id: string; tab: DatabaseTab }) {
 		<div className="mx-auto max-w-270 py-3">
 			{where && (
 				<Go
-					href={`/w/${w.id}/projects/${where.project.id}`}
+					href={`/${w.id}/apps/${where.project.slug ?? where.project.id}`}
 					className="mb-3 inline-flex text-ui text-ink-3 hover:text-ink"
 				>
 					{where.project.name}
@@ -411,9 +411,7 @@ function LinkedApps({ c }: { c: Ctx }) {
 							id: 'app',
 							h: 'App',
 							cell: (r) => (
-								<Go href={partHref(projects.data, c.w.id, r.app.id) ?? `/w/${c.w.id}/projects`}>
-									{r.app.name}
-								</Go>
+								<Go href={partHref(projects.data, c.w.id, r.app.id) ?? `/${c.w.id}/apps`}>{r.app.name}</Go>
 							),
 						},
 						{ id: 'gets', h: 'Gets', cell: (r) => <span className="font-mono text-note">{r.gets}</span> },
@@ -647,7 +645,7 @@ function ConnectFromComputer({ c }: { c: Ctx }) {
 							<Cmd text={`stackstead login --url ${window.location.origin} --token ss_p_...`} />
 							<p className="mt-1 text-note text-ink-3">
 								Make a personal token in{' '}
-								<A to="/w/$ws/settings/$section" params={{ ws: c.w.id, section: 'account' }}>
+								<A to="/$ws/settings/$section" params={{ ws: c.w.id, section: 'account' }}>
 									Settings, API tokens
 								</A>
 								. It is shown once.

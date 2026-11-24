@@ -71,7 +71,7 @@ export function Bell({ ws }: { ws: string }) {
 						{newest.map((a) => (
 							<li key={a.id}>
 								<HrefLink
-									href={a.link || `/w/${ws}/alerts`}
+									href={a.link || `/${ws}/alerts`}
 									className="flex items-baseline gap-2.5 px-4 py-2.5 hover:bg-sunken"
 								>
 									<Dot tone={dot(SEVERITY[a.severity].tone)} className="shrink-0" />
@@ -87,13 +87,13 @@ export function Bell({ ws }: { ws: string }) {
 				)}
 				{waiting && (
 					<div className="border-t border-line px-4 py-2.5 text-ui">
-						<HrefLink href={`/w/${ws}/control/settings?sec=updates`} className="text-ink hover:underline">
+						<HrefLink href={`/${ws}/control/settings?sec=updates`} className="text-ink hover:underline">
 							Stackstead {waiting} is available
 						</HrefLink>
 					</div>
 				)}
 				<div className="border-t border-line px-4 py-2.5 text-ui font-medium">
-					<HrefLink href={`/w/${ws}/alerts${n === 0 ? '/history' : ''}`} className="text-ink hover:underline">
+					<HrefLink href={`/${ws}/alerts${n === 0 ? '/history' : ''}`} className="text-ink hover:underline">
 						{n === 0 ? 'History' : 'All alerts'}
 					</HrefLink>
 				</div>

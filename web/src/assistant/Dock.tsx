@@ -10,7 +10,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useRouterState } from '@tanstack/react-router'
 import { HistoryIcon, PlusIcon, SparklesIcon, XIcon } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
-import { serviceQuery } from '@/api/apps'
+import { projectsQuery, serviceQuery } from '@/api/apps'
 import {
 	type AssistantSettings,
 	assistantSettingsQuery,
@@ -25,6 +25,7 @@ import { cn } from '@/lib/utils'
 import { serverQuery } from '@/routes/servers/queries'
 import { HrefLink } from '@/shell/thing-nav'
 import { thingAt } from '@/shell/things'
+import { partIdIn } from '@/v6/apps/PartChoice'
 import { useWorkspace } from '@/workspace'
 import { type Item, type Refusal, type Subject, useAssistant, useOptionalAssistant } from './useAssistant'
 
@@ -32,12 +33,14 @@ import { type Item, type Refusal, type Subject, useAssistant, useOptionalAssista
 function usePageSubject(ws: string): Subject | null {
 	const path = useRouterState({ select: (s) => s.location.pathname })
 	// An app's tab with a part chosen (?part=) is about that part, as its own page was.
-	const part = useRouterState({
-		select: (s) =>
-			/\/projects\/[^/]+\/[^/]+$/.test(s.location.pathname)
-				? (s.location.search as { part?: string }).part
-				: undefined,
-	})
+	const loc = useRouterState({ select: (s) => s.location })
+	const projects = useQuery({ ...projectsQuery(ws), enabled: !!ws })
+	const onTab = loc.pathname.match(/\/apps\/([^/]+)\/[^/]+$/)
+	const search = loc.search as { part?: string; env?: string }
+	const part =
+		onTab && search.part
+			? partIdIn(projects.data, decodeURIComponent(onTab[1]), search.env, search.part)
+			: undefined
 	const thing = part ? { kind: 'service', id: part } : thingAt(path)
 	const isService = (thing?.kind === 'service' || thing?.kind === 'database') && !!thing.id
 	const svc = useQuery({ ...serviceQuery(ws, thing?.id ?? ''), enabled: isService })
@@ -138,7 +141,7 @@ function NotReady({ ws, settings }: { ws: string; settings: AssistantSettings })
 				<span>Choose your AI provider and paste a key to start. Nothing is sent anywhere until you do.</span>
 				<div>
 					<HrefLink
-						href={`/w/${ws}/settings/assistant`}
+						href={`/${ws}/settings/assistant`}
 						className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-[13px] font-medium text-primary-foreground"
 					>
 						Set up the assistant

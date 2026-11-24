@@ -55,17 +55,17 @@ function api(role: Role, servers: unknown[] = []) {
 describe('the New menu', () => {
 	it('opens from the sidebar, and Server opens adding a server', async () => {
 		api('owner')
-		const router = renderAt('/w/w1')
+		const router = renderAt('/w1')
 		await userEvent.click(await screen.findByRole('button', { name: /^New/ }))
 		const menu = await screen.findByRole('menu', { name: 'New' })
 		await userEvent.click(within(menu).getByRole('menuitem', { name: /Server/ }))
-		await waitFor(() => expect(router.state.location.pathname).toBe('/w/w1/new/server'))
+		await waitFor(() => expect(router.state.location.pathname).toBe('/w1/new/server'))
 		expect(await screen.findByRole('heading', { level: 1, name: 'Add a server' })).toBeInTheDocument()
 	})
 
 	it('a greyed item says who can', async () => {
 		api('developer', [{ id: 'sv1', name: 'edge-01', status: 'online' }])
-		renderAt('/w/w1')
+		renderAt('/w1')
 		await userEvent.click(await screen.findByRole('button', { name: /^New/ }))
 		const menu = await screen.findByRole('menu', { name: 'New' })
 		const server = within(menu).getByRole('menuitem', { name: /Server/ })

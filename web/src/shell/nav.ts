@@ -4,14 +4,14 @@
 
 /** A workspace page path that the platform menu links to. */
 export type WsPath =
-	| '/w/$ws'
-	| '/w/$ws/activity'
-	| '/w/$ws/projects'
-	| '/w/$ws/deployments'
-	| '/w/$ws/servers'
-	| '/w/$ws/backups'
-	| '/w/$ws/alerts'
-	| '/w/$ws/addresses'
+	| '/$ws'
+	| '/$ws/activity'
+	| '/$ws/apps'
+	| '/$ws/deployments'
+	| '/$ws/servers'
+	| '/$ws/backups'
+	| '/$ws/alerts'
+	| '/$ws/addresses'
 
 /** An area of the platform menu. */
 export type Area = { id: string; to: WsPath; label: string; icon: string }
@@ -21,35 +21,35 @@ export type Area = { id: string; to: WsPath; label: string; icon: string }
 export const AREAS: { group?: string; items: Area[] }[] = [
 	{
 		items: [
-			{ id: 'home', to: '/w/$ws', label: 'Home', icon: 'house' },
-			{ id: 'projects', to: '/w/$ws/projects', label: 'Apps', icon: 'box' },
-			{ id: 'deployments', to: '/w/$ws/deployments', label: 'Deployments', icon: 'rocket' },
+			{ id: 'home', to: '/$ws', label: 'Home', icon: 'house' },
+			{ id: 'projects', to: '/$ws/apps', label: 'Apps', icon: 'box' },
+			{ id: 'deployments', to: '/$ws/deployments', label: 'Deployments', icon: 'rocket' },
 		],
 	},
 	{
 		group: 'Infrastructure',
 		items: [
-			{ id: 'servers', to: '/w/$ws/servers', label: 'Servers', icon: 'server' },
-			{ id: 'backups', to: '/w/$ws/backups', label: 'Backups', icon: 'shield-check' },
+			{ id: 'servers', to: '/$ws/servers', label: 'Servers', icon: 'server' },
+			{ id: 'backups', to: '/$ws/backups', label: 'Backups', icon: 'shield-check' },
 		],
 	},
 	{
 		group: 'Watching',
 		items: [
-			{ id: 'alerts', to: '/w/$ws/alerts', label: 'Alerts', icon: 'bell' },
-			{ id: 'addresses', to: '/w/$ws/addresses', label: 'Addresses', icon: 'globe' },
-			{ id: 'activity', to: '/w/$ws/activity', label: 'Activity', icon: 'list-checks' },
+			{ id: 'alerts', to: '/$ws/alerts', label: 'Alerts', icon: 'bell' },
+			{ id: 'addresses', to: '/$ws/addresses', label: 'Addresses', icon: 'globe' },
+			{ id: 'activity', to: '/$ws/activity', label: 'Activity', icon: 'list-checks' },
 		],
 	},
 ]
 
-/** The breadcrumb label for a path inside a workspace ("/w/<id>/servers/<x>" -> "Servers"). */
+/** The breadcrumb label for a path inside a workspace ("/<workspace>/servers/<x>" -> "Servers"). */
 export function pageLabel(path: string): string {
-	const part = path.split('/')[3] ?? ''
+	const part = path.split('/')[2] ?? ''
 	return (
 		{
 			'': 'Home',
-			projects: 'Apps',
+			apps: 'Apps',
 			services: 'Apps',
 			databases: 'Databases',
 			deployments: 'Deployments',
@@ -59,7 +59,7 @@ export function pageLabel(path: string): string {
 			alerts: 'Alerts',
 			addresses: 'Addresses',
 			imports: 'Moving in from Dokploy',
-			new: path.split('/')[4] === 'server' ? 'Add a server' : 'Add an app',
+			new: path.split('/')[3] === 'server' ? 'Add a server' : 'Add an app',
 			settings: 'Settings',
 		}[part] ?? 'Page not found'
 	)

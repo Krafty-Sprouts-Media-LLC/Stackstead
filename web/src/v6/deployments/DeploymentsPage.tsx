@@ -120,7 +120,7 @@ function Opened({ ws, d, title }: { ws: string; d: WorkspaceDeployment; title: s
 				</pre>
 			)}
 			<Go
-				href={`/w/${ws}/deployments/${d.id}`}
+				href={`/${ws}/deployments/${d.id}`}
 				className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'mt-3 border-line-strong')}
 			>
 				Open the deployment

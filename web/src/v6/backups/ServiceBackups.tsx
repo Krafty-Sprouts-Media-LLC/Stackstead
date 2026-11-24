@@ -64,7 +64,7 @@ function RestoreDialog({
 		onSuccess: (r) => {
 			restorePasswords.set(r.id, r.password)
 			onOpenChange(false)
-			navigate({ href: `/w/${w.id}/backups/restores/${r.id}` })
+			navigate({ href: `/${w.id}/backups/restores/${r.id}` })
 		},
 		onError: (e) => setError(e.message),
 	})
@@ -124,7 +124,7 @@ function RestoreDialog({
 					})
 					setReplacing(false)
 					onOpenChange(false)
-					navigate({ href: `/w/${w.id}/backups/restores/${r.id}` })
+					navigate({ href: `/${w.id}/backups/restores/${r.id}` })
 				}}
 			/>
 		</>

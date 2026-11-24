@@ -17,7 +17,12 @@ export type LoginResult = { mfa_required: boolean }
 /** GET /api/v1/me */
 export type Me = {
 	user: { id: string; email: string; instanceAdmin: boolean; totpEnabled: boolean }
-	workspaces: { id: string; name: string; role: Role }[]
+	/**
+	 * The workspaces the person is in. id is the workspace's short name, which
+	 * the dashboard's addresses carry and the API accepts in place of its id
+	 * (issue 453); uuid is its id.
+	 */
+	workspaces: { id: string; uuid?: string; slug?: string; name: string; role: Role }[]
 }
 
 /** GET /api/v1/invites/{token} */

@@ -79,7 +79,7 @@ function api(extra: Record<string, Reply | ((b: unknown) => Reply)> = {}) {
 describe('Deployments', () => {
 	it('lists what runs now first, then every deployment with its message, app and state', async () => {
 		api()
-		renderAt('/w/w1/deployments')
+		renderAt('/w1/deployments')
 		expect(await screen.findByRole('heading', { level: 1, name: 'Deployments' })).toBeInTheDocument()
 		const running = await screen.findByRole('region', { name: 'Running now' })
 		expect(within(running).getByText('Building now')).toBeInTheDocument()
@@ -93,7 +93,7 @@ describe('Deployments', () => {
 
 	it('a deployment opens in place with its steps and the end of the failed step’s log', async () => {
 		api()
-		renderAt('/w/w1/deployments')
+		renderAt('/w1/deployments')
 		const all = await screen.findByRole('region', { name: 'Every deployment' })
 		await userEvent.click(await within(all).findByRole('button', { name: /Newest finished/ }))
 		const open = await screen.findByRole('region', { name: 'Newest finished' })
@@ -101,7 +101,7 @@ describe('Deployments', () => {
 		expect(within(open).getByText('the command exited with code 1')).toBeInTheDocument()
 		expect(within(open).getByRole('link', { name: 'Open the deployment' })).toHaveAttribute(
 			'href',
-			'/w/w1/deployments/d8',
+			'/w1/deployments/d8',
 		)
 	})
 
@@ -113,7 +113,7 @@ describe('Deployments', () => {
 				body: { deployments: [row('old', 'failed', 'An older one', at(0))] },
 			},
 		})
-		renderAt('/w/w1/deployments')
+		renderAt('/w1/deployments')
 		await userEvent.click(await screen.findByRole('radio', { name: 'Failed' }))
 		expect(await screen.findByText('Failed 0')).toBeInTheDocument()
 		await userEvent.click(screen.getByRole('button', { name: 'Older' }))
@@ -126,7 +126,7 @@ describe('Deployments', () => {
 			[`GET ${W}/deployments?status=running`]: { body: { deployments: [] } },
 			[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
 		})
-		renderAt('/w/w1/deployments')
+		renderAt('/w1/deployments')
 		expect(await screen.findByText(/Nothing has been deployed yet/)).toBeInTheDocument()
 	})
 
@@ -165,7 +165,7 @@ describe('Deployments', () => {
 			[`GET ${W}/deployments/d8/steps/start/log`]: { text: 'Starting the new version' },
 			[`GET ${W}/deployments/d8/steps/start:s1/log`]: { text: 'Error: listen EADDRINUSE :3000' },
 		})
-		renderAt('/w/w1/deployments')
+		renderAt('/w1/deployments')
 		const all = await screen.findByRole('region', { name: 'Every deployment' })
 		await userEvent.click(await within(all).findByRole('button', { name: /Newest finished/ }))
 		const open = await screen.findByRole('region', { name: 'Newest finished' })

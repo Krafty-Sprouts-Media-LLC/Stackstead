@@ -41,7 +41,7 @@ describe('setup', () => {
 		await userEvent.type(screen.getByLabelText('Your email'), 'ada@example.com')
 		await userEvent.type(screen.getByLabelText('Password'), 'a long enough password')
 		await userEvent.click(screen.getByRole('button', { name: 'Create account and open the dashboard' }))
-		await waitFor(() => expect(router.state.location.pathname).toBe('/w/w1'))
+		await waitFor(() => expect(router.state.location.pathname).toBe('/w1'))
 		expect(calls.find((c) => c.path === '/api/v1/setup')?.body).toEqual({
 			token: 'tok-123',
 			email: 'ada@example.com',

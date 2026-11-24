@@ -257,7 +257,7 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 			<SettingsPane
 				sections={sections}
 				current={sec ?? 'general'}
-				hrefFor={(id) => `/w/${w.id}/servers/${s.id}/settings?sec=${id}`}
+				hrefFor={(id) => `/${w.id}/servers/${s.name}/settings?sec=${id}`}
 			/>
 			<Confirm
 				open={clearing}
@@ -283,7 +283,7 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 					qc.removeQueries({ queryKey: ['servers', w.id, s.id] })
 					await refresh()
 					toast.success(`Removed ${s.name}.`)
-					navigate({ to: '/w/$ws/servers', params: { ws: w.id } })
+					navigate({ to: '/$ws/servers', params: { ws: w.id } })
 				}}
 			/>
 		</>

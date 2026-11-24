@@ -52,6 +52,7 @@ import { NotFoundPage } from './v6/misc/NotFoundPage'
 import { WorkspaceGate } from './v6/misc/WorkspaceGate'
 import { RANGES } from './v6/ranges'
 import { AddServerPage } from './v6/servers/AddServerPage'
+import { ServerByName } from './v6/servers/ServerByName'
 import { ServerPage as ServerOverview } from './v6/servers/ServerPage'
 import { ServerPage, type ServerTab } from './v6/servers/ServerSection'
 import { ServersPage } from './v6/servers/ServersPage'
@@ -216,15 +217,15 @@ const indexRoute = createRoute({
 	path: '/',
 	beforeLoad: ({ context }) => {
 		const w = defaultWorkspace(context.me)
-		if (w) throw redirect({ to: '/w/$ws', params: { ws: w.id } })
+		if (w) throw redirect({ to: '/$ws', params: { ws: w.id } })
 	},
 	component: NoWorkspacePage,
 })
 
-/** Everything inside one workspace: /w/<id>/... */
+/** Everything inside one workspace: /<its short name>/... (issue 453). */
 const wsRoute = createRoute({
 	getParentRoute: () => shellRoute,
-	path: '/w/$ws',
+	path: '/$ws',
 	beforeLoad: ({ context, params }) => {
 		if (!context.me.workspaces.some((w) => w.id === params.ws)) throw notFound()
 		rememberWorkspace(params.ws)
@@ -272,9 +273,13 @@ const serverRoute = createRoute({
 	path: '/servers/$id',
 	validateSearch: serverRange,
 	component: function ServerRoute() {
-		const { id } = serverRoute.useParams()
+		const { id: key } = serverRoute.useParams()
 		const { range } = serverRoute.useSearch()
-		return <ServerOverview key={id} id={id} range={range ?? '24h'} />
+		return (
+			<ServerByName name={key}>
+				{(id) => <ServerOverview key={id} id={id} range={range ?? '24h'} />}
+			</ServerByName>
+		)
 	},
 })
 
@@ -284,21 +289,25 @@ const serverSectionRoute = createRoute({
 	validateSearch: (s: Record<string, unknown>): { sec?: string } => ({ sec: str(s.sec) }),
 	beforeLoad: ({ context, params }) => checkSection('server', params.section, context.me, params.ws),
 	component: function ServerSection() {
-		const { id, section } = serverSectionRoute.useParams()
+		const { id: key, section } = serverSectionRoute.useParams()
 		const { sec } = serverSectionRoute.useSearch()
-		return <ServerPage key={id} id={id} tab={section as ServerTab} sec={sec} />
+		return (
+			<ServerByName name={key}>
+				{(id) => <ServerPage key={id} id={id} tab={section as ServerTab} sec={sec} />}
+			</ServerByName>
+		)
 	},
 })
 
 const projectsRoute = createRoute({
 	getParentRoute: () => wsRoute,
-	path: '/projects',
+	path: '/apps',
 	component: AppsPage,
 })
 
 const projectRoute = createRoute({
 	getParentRoute: () => wsRoute,
-	path: '/projects/$id',
+	path: '/apps/$id',
 	validateSearch: (s: Record<string, unknown>): { env?: string } => ({ env: str(s.env) }),
 	component: function ProjectRoute() {
 		const { id } = projectRoute.useParams()
@@ -312,7 +321,7 @@ const DEV_TABS = new Set(['logs', 'terminal', 'variables', 'domains', 'settings'
 
 const projectSectionRoute = createRoute({
 	getParentRoute: () => wsRoute,
-	path: '/projects/$id/$section',
+	path: '/apps/$id/$section',
 	validateSearch: (
 		s: Record<string, unknown>,
 	): { env?: string; part?: string; sec?: string; at?: string } => ({

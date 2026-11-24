@@ -120,7 +120,7 @@ func (s *Store) AddMember(ctx context.Context, q db.Querier, wsID, userID uuid.U
 // Memberships lists the workspaces a person belongs to, by workspace name.
 func (s *Store) Memberships(ctx context.Context, userID uuid.UUID) ([]Membership, error) {
 	rows, err := s.pool.Query(ctx,
-		`select w.id, w.name, m.role from memberships m join workspaces w on w.id = m.workspace_id
+		`select w.id, w.name, w.slug, m.role from memberships m join workspaces w on w.id = m.workspace_id
 		 where m.user_id = $1 order by w.name`, userID)
 	if err != nil {
 		return nil, err
@@ -128,7 +128,7 @@ func (s *Store) Memberships(ctx context.Context, userID uuid.UUID) ([]Membership
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Membership, error) {
 		var m Membership
 		var role string
-		err := r.Scan(&m.Workspace.ID, &m.Workspace.Name, &role)
+		err := r.Scan(&m.Workspace.ID, &m.Workspace.Name, &m.Workspace.Slug, &role)
 		m.Role = Role(role)
 		return m, err
 	})
@@ -139,8 +139,8 @@ func (s *Store) Membership(ctx context.Context, wsID, userID uuid.UUID) (Members
 	var m Membership
 	var role string
 	err := s.pool.QueryRow(ctx,
-		`select w.id, w.name, m.role from memberships m join workspaces w on w.id = m.workspace_id
-		 where m.workspace_id = $1 and m.user_id = $2`, wsID, userID).Scan(&m.Workspace.ID, &m.Workspace.Name, &role)
+		`select w.id, w.name, w.slug, m.role from memberships m join workspaces w on w.id = m.workspace_id
+		 where m.workspace_id = $1 and m.user_id = $2`, wsID, userID).Scan(&m.Workspace.ID, &m.Workspace.Name, &m.Workspace.Slug, &role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Membership{}, ErrNotMember
 	}

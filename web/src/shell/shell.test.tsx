@@ -81,7 +81,7 @@ function api(role: Role, extra: Record<string, Reply> = {}, name = 'booking-api'
 describe('the platform menu', () => {
 	it("lists v6's areas, in v6's order and words", async () => {
 		api('owner')
-		renderAt('/w/w1')
+		renderAt('/w1')
 		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
 		const names = within(nav)
 			.getAllByRole('link')
@@ -100,14 +100,14 @@ describe('the platform menu', () => {
 
 	it('Apps is the word, projects the address', async () => {
 		api('owner')
-		renderAt('/w/w1')
+		renderAt('/w1')
 		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
-		expect(within(nav).getByRole('link', { name: /^Apps/ })).toHaveAttribute('href', '/w/w1/projects')
+		expect(within(nav).getByRole('link', { name: /^Apps/ })).toHaveAttribute('href', '/w1/apps')
 	})
 
 	it('the menu button opens the sidebar on a narrow screen, and the veil closes it', async () => {
 		api('owner')
-		renderAt('/w/w1')
+		renderAt('/w1')
 		await screen.findByRole('navigation', { name: 'Stackstead' })
 		const side = screen.getByRole('complementary', { name: 'Sidebar' })
 		expect(side).toHaveAttribute('data-open', 'false')
@@ -120,7 +120,7 @@ describe('the platform menu', () => {
 	it('owners see the control server, healthy or with an update ready', async () => {
 		const state = (offer: unknown) => ({ body: { running: '0.8.0', offer, channel: 'rc' } })
 		api('owner', { 'GET /api/v1/admin/updates': state(null) })
-		renderAt('/w/w1')
+		renderAt('/w1')
 		expect(await screen.findByText('Healthy, 0.8.0')).toBeInTheDocument()
 	})
 
@@ -134,13 +134,13 @@ describe('the platform menu', () => {
 				},
 			},
 		})
-		renderAt('/w/w1')
+		renderAt('/w1')
 		expect(await screen.findByText('Update ready, 0.8.1')).toBeInTheDocument()
 	})
 
 	it('the theme button switches light and dark', async () => {
 		api('owner')
-		renderAt('/w/w1')
+		renderAt('/w1')
 		await screen.findByRole('navigation', { name: 'Stackstead' })
 		const dark = () => document.documentElement.classList.contains('dark')
 		const before = dark()
@@ -150,14 +150,14 @@ describe('the platform menu', () => {
 
 	it('a viewer, who can make nothing, sees no New button', async () => {
 		api('viewer')
-		renderAt('/w/w1')
+		renderAt('/w1')
 		await screen.findByRole('navigation', { name: 'Stackstead' })
 		expect(screen.queryByRole('button', { name: /^New/ })).not.toBeInTheDocument()
 	})
 
 	it('Escape closes the menu, and the button says whether it is open', async () => {
 		api('owner')
-		renderAt('/w/w1')
+		renderAt('/w1')
 		await screen.findByRole('navigation', { name: 'Stackstead' })
 		const side = screen.getByRole('complementary', { name: 'Sidebar' })
 		const button = screen.getByRole('button', { name: 'Open the menu' })
@@ -171,7 +171,7 @@ describe('the platform menu', () => {
 
 	it('no page opens a second menu: the platform menu stays whole, and the page has its own tabs', async () => {
 		api('owner')
-		renderAt('/w/w1/projects/p1/environments')
+		renderAt('/w1/apps/p1/environments')
 		const tabs = await screen.findByRole('navigation', { name: 'App sections' })
 		expect(within(tabs).getByRole('link', { name: 'Environments' })).toHaveAttribute('aria-current', 'page')
 		const nav = screen.getByRole('navigation', { name: 'Stackstead' })
@@ -181,7 +181,7 @@ describe('the platform menu', () => {
 
 	it('the signed-in person is at the foot of the sidebar', async () => {
 		api('owner')
-		renderAt('/w/w1')
+		renderAt('/w1')
 		const side = await screen.findByRole('complementary', { name: 'Sidebar' })
 		expect(within(side).getByRole('button', { name: /Your account: ada@example.com/ })).toBeInTheDocument()
 	})
@@ -196,12 +196,12 @@ describe('the platform menu', () => {
 				},
 			},
 		})
-		renderAt('/w/w1')
+		renderAt('/w1')
 		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
 		expect(await within(nav).findByRole('link', { name: /Deployments\s*1/ })).toBeInTheDocument()
 		expect(await screen.findByRole('link', { name: '1 deploying' })).toHaveAttribute(
 			'href',
-			'/w/w1/deployments/d9',
+			'/w1/deployments/d9',
 		)
 	})
 })
@@ -209,7 +209,7 @@ describe('the platform menu', () => {
 describe("a thing's sections", () => {
 	it("an app's tabs are the drawing's, each at the app's own address", async () => {
 		api('owner')
-		renderAt('/w/w1/projects/p1')
+		renderAt('/w1/apps/p1')
 		const tabs = await screen.findByRole('navigation', { name: 'App sections' })
 		for (const label of [
 			'Overview',
@@ -227,13 +227,13 @@ describe("a thing's sections", () => {
 		expect(within(tabs).getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page')
 		expect(within(tabs).getByRole('link', { name: 'Settings' })).toHaveAttribute(
 			'href',
-			'/w/w1/projects/p1/settings',
+			'/w1/apps/p1/settings',
 		)
 	})
 
 	it("an app's Settings lists its sections beside the one shown", async () => {
 		api('owner')
-		renderAt('/w/w1/projects/p1/settings?part=s1')
+		renderAt('/w1/apps/p1/settings?part=s1')
 		const list = await screen.findByRole('navigation', { name: 'Sections' })
 		for (const label of [
 			'Code & build',
@@ -254,7 +254,7 @@ describe("a thing's sections", () => {
 
 	it('a viewer sees no Logs, Terminal, Variables, Domains or Settings', async () => {
 		api('viewer')
-		renderAt('/w/w1/projects/p1')
+		renderAt('/w1/apps/p1')
 		const nav = await screen.findByRole('navigation', { name: 'App sections' })
 		expect(within(nav).getByRole('link', { name: 'Overview' })).toBeInTheDocument()
 		for (const label of ['Logs', 'Terminal', 'Variables', 'Domains', 'Settings'])
@@ -264,7 +264,7 @@ describe("a thing's sections", () => {
 	it('a long part name wraps in its settings instead of widening the page', async () => {
 		const long = 'a-very-long-service-name-that-goes-on-and-on-past-sixty-chars'
 		api('owner', {}, long)
-		renderAt('/w/w1/projects/p1/settings?part=s1&sec=parts')
+		renderAt('/w1/apps/p1/settings?part=s1&sec=parts')
 		const label = await screen.findByText(`${long}: copies`)
 		expect(label).toHaveClass('min-w-0')
 	})
@@ -273,7 +273,7 @@ describe("a thing's sections", () => {
 describe('the browser walk', () => {
 	it('Home is lit only on Home', async () => {
 		api('owner')
-		renderAt('/w/w1/servers')
+		renderAt('/w1/servers')
 		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
 		expect(within(nav).getByRole('link', { name: /^Servers/ })).toHaveAttribute('aria-current', 'page')
 		expect(within(nav).getByRole('link', { name: /^Home/ })).not.toHaveAttribute('aria-current')
@@ -283,7 +283,7 @@ describe('the browser walk', () => {
 describe('an app in the sidebar', () => {
 	it("an app's tabs offer no Services section: the parts are on its Overview", async () => {
 		api('owner')
-		renderAt('/w/w1/projects/p1/environments')
+		renderAt('/w1/apps/p1/environments')
 		const tabs = await screen.findByRole('navigation', { name: 'App sections' })
 		expect(within(tabs).queryByRole('link', { name: 'Services' })).not.toBeInTheDocument()
 		expect(within(tabs).queryByRole('link', { name: 'Backups' })).not.toBeInTheDocument()

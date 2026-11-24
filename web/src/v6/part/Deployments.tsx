@@ -128,7 +128,7 @@ export function DeploymentsTab({ s, onDeploy }: { s: Service; onDeploy: () => vo
 											{d.source === 'git' ? 'Built from Git' : 'From registry'}
 										</span>
 										<Go
-											href={`/w/${w.id}/deployments/${d.id}`}
+											href={`/${w.id}/deployments/${d.id}`}
 											className="font-mono text-note underline decoration-line-strong underline-offset-2 hover:decoration-ink"
 										>
 											{d.source === 'git' && d.commit ? d.commit.slice(0, 7) : d.tag}

@@ -65,7 +65,7 @@ function NewProject({ ws, close }: { ws: string; close: () => void }) {
 	const refresh = () => qc.invalidateQueries({ queryKey: ['projects', ws] })
 	const open = (id: string, envName?: string) => {
 		close()
-		navigate({ to: '/w/$ws/projects/$id', params: { ws, id }, search: envName ? { env: envName } : {} })
+		navigate({ to: '/$ws/apps/$id', params: { ws, id }, search: envName ? { env: envName } : {} })
 	}
 
 	const create = useMutation({
@@ -132,7 +132,7 @@ function NewProject({ ws, close }: { ws: string; close: () => void }) {
 						) : (
 							<p className="text-ink-3">
 								This workspace has no servers yet, so there is nowhere to run it.{' '}
-								<A to="/w/$ws/new/server" params={{ ws }} onClick={close}>
+								<A to="/$ws/new/server" params={{ ws }} onClick={close}>
 									Add a server
 								</A>{' '}
 								first, then come back. {made.name} is saved.

@@ -21,6 +21,7 @@ import {
 import { FormError } from '@/auth/layout'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { useAppKey } from '@/v6/apps/PartChoice'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 import { AppTile } from '../app/app-header'
 import { Go } from '../link'
@@ -98,6 +99,7 @@ function AppBackups({ parts }: { parts: ServiceCoverage[] }) {
 /** The Backups page; app opens that app's line in place. */
 export function BackupsPage({ app }: { app?: string }) {
 	const w = useCurrentWorkspace()
+	const appKey = useAppKey()
 	const qc = useQueryClient()
 	const navigate = useNavigate()
 	const dev = atLeast(w.role, 'developer')
@@ -206,7 +208,7 @@ export function BackupsPage({ app }: { app?: string }) {
 					count={withData.length}
 					action={
 						<Go
-							href={`/w/${w.id}/settings/backups`}
+							href={`/${w.id}/settings/backups`}
 							className="inline-flex items-center gap-1 text-ui text-ink-2 hover:text-ink"
 						>
 							Schedule and storage
@@ -246,7 +248,7 @@ export function BackupsPage({ app }: { app?: string }) {
 										<div className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
 											<AppTile name={a.name} />
 											<div className="min-w-50 flex-1">
-												<Go href={`/w/${w.id}/projects/${a.id}`} className="font-semibold hover:underline">
+												<Go href={`/${w.id}/apps/${appKey(a.id)}`} className="font-semibold hover:underline">
 													{a.name}
 												</Go>
 												<p className="text-note text-ink-3">{a.parts.map((p) => p.name).join(', ')}</p>
@@ -277,7 +279,7 @@ export function BackupsPage({ app }: { app?: string }) {
 													variant="ghost"
 													aria-expanded={open}
 													onClick={() =>
-														navigate({ href: open ? `/w/${w.id}/backups` : `/w/${w.id}/backups?app=${a.id}` })
+														navigate({ href: open ? `/${w.id}/backups` : `/${w.id}/backups?app=${a.id}` })
 													}
 												>
 													{open ? 'Close' : 'Restore'}

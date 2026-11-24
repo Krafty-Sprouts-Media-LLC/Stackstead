@@ -69,7 +69,7 @@ const open = async () => {
 describe('Find anything', () => {
 	it('Ctrl K opens it and Escape closes it', async () => {
 		api()
-		renderAt('/w/w1')
+		renderAt('/w1')
 		const dialog = await open()
 		expect(within(dialog).getByRole('combobox')).toHaveFocus()
 		await userEvent.keyboard('{Escape}')
@@ -79,9 +79,9 @@ describe('Find anything', () => {
 	})
 
 	it('with nothing typed it shows what waits for you, then the last places', async () => {
-		rememberPlace('w1', { label: 'booking-api', hint: 'Customer Portal', href: '/w/w1/projects/p1' })
+		rememberPlace('w1', { label: 'booking-api', hint: 'Customer Portal', href: '/w1/apps/p1' })
 		api()
-		renderAt('/w/w1')
+		renderAt('/w1')
 		const dialog = await open()
 		const waiting = await within(dialog).findByRole('group', { name: 'Waiting for you' })
 		expect(within(waiting).getByText("portal-web's last deploy failed")).toBeInTheDocument()
@@ -102,7 +102,7 @@ describe('Find anything', () => {
 								id: `s${n}`,
 								label: `api-${n}`,
 								state: 'running',
-								to: `/w/w1/services/s${n}`,
+								to: `/w1/services/s${n}`,
 							})),
 						),
 						group('people', 0, []),
@@ -111,7 +111,7 @@ describe('Find anything', () => {
 				},
 			},
 		})
-		renderAt('/w/w1')
+		renderAt('/w1')
 		const dialog = await open()
 		await userEvent.type(within(dialog).getByRole('combobox'), 'api')
 		const services = await within(dialog).findByRole('group', { name: 'Services' })
@@ -125,7 +125,7 @@ describe('Find anything', () => {
 			[`GET ${W}/search?q=e5d9a40`]: {
 				body: {
 					query: 'e5d9a40',
-					exact: { kind: 'deployment', id: 'd9', to: '/w/w1/deployments/d9' },
+					exact: { kind: 'deployment', id: 'd9', to: '/w1/deployments/d9' },
 					groups: [],
 					looked,
 				},
@@ -135,10 +135,10 @@ describe('Find anything', () => {
 				body: { error: { code: 'not_found', message: 'Not found.' } },
 			},
 		})
-		const router = renderAt('/w/w1')
+		const router = renderAt('/w1')
 		const dialog = await open()
 		await userEvent.type(within(dialog).getByRole('combobox'), 'e5d9a40{Enter}')
-		await waitFor(() => expect(router.state.location.pathname).toBe('/w/w1/deployments/d9'))
+		await waitFor(() => expect(router.state.location.pathname).toBe('/w1/deployments/d9'))
 	})
 
 	it('Tab on a service shows its sections and Deploy, never Delete', async () => {
@@ -147,15 +147,13 @@ describe('Find anything', () => {
 				body: {
 					query: 'book',
 					groups: [
-						group('services', 1, [
-							{ id: 's1', label: 'booking-api', state: 'running', to: '/w/w1/projects/p1' },
-						]),
+						group('services', 1, [{ id: 's1', label: 'booking-api', state: 'running', to: '/w1/apps/p1' }]),
 					],
 					looked,
 				},
 			},
 		})
-		renderAt('/w/w1')
+		renderAt('/w1')
 		const dialog = await open()
 		await userEvent.type(within(dialog).getByRole('combobox'), 'book')
 		await within(dialog).findByRole('option', { name: /booking-api/ })
@@ -168,7 +166,7 @@ describe('Find anything', () => {
 
 	it('nothing found says what it looked through', async () => {
 		api({ [`GET ${W}/search?q=zzz`]: { body: { query: 'zzz', groups: [], looked } } })
-		renderAt('/w/w1')
+		renderAt('/w1')
 		const dialog = await open()
 		await userEvent.type(within(dialog).getByRole('combobox'), 'zzz')
 		expect(await within(dialog).findByText('Nothing is called "zzz"')).toBeInTheDocument()
@@ -182,7 +180,7 @@ describe('Find anything', () => {
 				body: { error: { code: 'internal', message: 'Something went wrong.' } },
 			},
 		})
-		renderAt('/w/w1')
+		renderAt('/w1')
 		const dialog = await open()
 		await userEvent.type(within(dialog).getByRole('combobox'), 'boom')
 		expect(await within(dialog).findByText(/Could not search/)).toBeInTheDocument()
@@ -197,18 +195,16 @@ describe('Find anything, final review', () => {
 				body: {
 					query: 'api',
 					groups: [
-						group('services', 1, [
-							{ id: 's1', label: 'booking-api', state: 'running', to: '/w/w1/projects/p1' },
-						]),
+						group('services', 1, [{ id: 's1', label: 'booking-api', state: 'running', to: '/w1/apps/p1' }]),
 					],
 					looked,
 				},
 			},
 		})
-		const router = renderAt('/w/w1')
+		const router = renderAt('/w1')
 		const dialog = await open()
 		await within(dialog).findByRole('group', { name: 'Waiting for you' })
 		await userEvent.type(within(dialog).getByRole('combobox'), 'api{Enter}')
-		await waitFor(() => expect(router.state.location.pathname).toBe('/w/w1/projects/p1'))
+		await waitFor(() => expect(router.state.location.pathname).toBe('/w1/apps/p1'))
 	})
 })

@@ -70,7 +70,7 @@ func TestAlertsHideOtherProjects(t *testing.T) {
 		t.Fatalf("developer's count = %v", n)
 	}
 	a := out["alerts"].([]any)[0].(map[string]any)
-	if a["what"] == "" || a["matters"] == "" || a["todo"] == "" || !strings.HasPrefix(a["link"].(string), "/w/") {
+	if a["what"] == "" || a["matters"] == "" || a["todo"] == "" || !strings.HasPrefix(a["link"].(string), "/") || strings.HasPrefix(a["link"].(string), "/w/") {
 		t.Fatalf("alert = %v", a)
 	}
 }

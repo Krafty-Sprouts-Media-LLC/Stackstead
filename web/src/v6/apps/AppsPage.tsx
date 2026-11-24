@@ -104,7 +104,7 @@ export function AppsPage() {
 					</p>
 				</div>
 				{admin && (
-					<Go href={`/w/${w.id}/new/app`} className={buttonVariants({ size: 'sm' })}>
+					<Go href={`/${w.id}/new/app`} className={buttonVariants({ size: 'sm' })}>
 						<PlusIcon aria-hidden="true" />
 						Add an app
 					</Go>
@@ -142,7 +142,7 @@ export function AppsPage() {
 						reads its repository and proposes the rest.
 					</p>
 					{admin && (
-						<Go href={`/w/${w.id}/new/app`} className={cn(buttonVariants({ size: 'sm' }), 'mt-4')}>
+						<Go href={`/${w.id}/new/app`} className={cn(buttonVariants({ size: 'sm' }), 'mt-4')}>
 							Add an app
 						</Go>
 					)}
@@ -157,7 +157,7 @@ export function AppsPage() {
 					return (
 						<Go
 							key={p.id}
-							href={`/w/${w.id}/projects/${p.id}`}
+							href={`/${w.id}/apps/${p.slug ?? p.id}`}
 							className="flex items-center gap-3.5 py-3 hover:bg-sunken/50"
 						>
 							<AppTile name={p.name} />

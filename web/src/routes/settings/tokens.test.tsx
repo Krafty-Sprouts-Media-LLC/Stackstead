@@ -7,7 +7,7 @@ import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 /** Your tokens live under Settings, Your account, in a side panel. */
 async function openPanel() {
-	renderAt('/w/w1/settings/account')
+	renderAt('/w1/settings/account')
 	await userEvent.click(await screen.findByRole('button', { name: 'Manage: Your tokens' }))
 }
 

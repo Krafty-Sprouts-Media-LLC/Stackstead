@@ -77,10 +77,7 @@ describe('PartPanel', () => {
 	it("shows its address to copy and links to the app's tabs, with the part chosen", () => {
 		wrap(<PartPanel ws="w1" app="p1" part={part({})} onClose={() => {}} />)
 		expect(screen.getByRole('button', { name: /web:3000/ })).toBeInTheDocument()
-		expect(screen.getByRole('link', { name: 'Logs' })).toHaveAttribute(
-			'href',
-			'/w/w1/projects/p1/logs?part=web',
-		)
+		expect(screen.getByRole('link', { name: 'Logs' })).toHaveAttribute('href', '/w1/apps/p1/logs?part=web')
 	})
 
 	it("a database's pages are the database's", () => {
@@ -94,7 +91,7 @@ describe('PartPanel', () => {
 		)
 		expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute(
 			'href',
-			'/w/w1/databases/pg/settings',
+			'/w1/databases/pg/settings',
 		)
 	})
 })
@@ -106,11 +103,11 @@ describe('AppTabs', () => {
 		expect(within(tabs).getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page')
 		expect(within(tabs).getByRole('link', { name: 'Deployments' })).toHaveAttribute(
 			'href',
-			'/w/w1/projects/p1/deployments',
+			'/w1/apps/p1/deployments',
 		)
 		expect(within(tabs).getByRole('link', { name: 'Settings' })).toHaveAttribute(
 			'href',
-			'/w/w1/projects/p1/settings',
+			'/w1/apps/p1/settings',
 		)
 	})
 

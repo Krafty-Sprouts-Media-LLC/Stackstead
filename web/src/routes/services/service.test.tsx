@@ -118,7 +118,7 @@ describe('service page', () => {
 	it('viewer sees no deploy or settings controls and no logs', async () => {
 		api('viewer')
 		// The part's old address opens its app, where a viewer has no Deploy, Logs or Settings.
-		renderAt('/w/w1/projects/p1')
+		renderAt('/w1/apps/p1')
 		expect(await screen.findByRole('heading', { level: 1, name: /portal/ })).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Deploy' })).not.toBeInTheDocument()
 		const nav = screen.getByRole('navigation', { name: 'App sections' })
@@ -129,7 +129,7 @@ describe('service page', () => {
 
 	it('viewer opening the logs address finds no such page', async () => {
 		api('viewer')
-		renderAt('/w/w1/projects/p1/logs?part=s1')
+		renderAt('/w1/apps/p1/logs?part=s1')
 		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
 		expect(screen.queryByRole('log')).not.toBeInTheDocument()
 	})
@@ -163,7 +163,7 @@ describe('service page', () => {
 			},
 			[`POST ${W}/variables/v1/reveal`]: { body: { value: 'sk_live_51abc' } },
 		})
-		renderAt('/w/w1/projects/p1/variables?part=s1')
+		renderAt('/w1/apps/p1/variables?part=s1')
 		const row = (await screen.findByText('STRIPE_SECRET_KEY', { selector: 'td *' })).closest(
 			'tr',
 		) as HTMLElement
@@ -195,7 +195,7 @@ describe('service page', () => {
 				},
 			},
 		})
-		renderAt('/w/w1/projects/p1/variables?part=s1')
+		renderAt('/w1/apps/p1/variables?part=s1')
 		const row = (await screen.findByText('STRIPE_SECRET_KEY', { selector: 'td *' })).closest(
 			'tr',
 		) as HTMLElement
@@ -213,7 +213,7 @@ describe('service page', () => {
 				return { body: { discarded: 1, pending: staged.length } }
 			},
 		})
-		renderAt('/w/w1/projects/p1/variables?part=s1')
+		renderAt('/w1/apps/p1/variables?part=s1')
 		expect(await screen.findByText('2 changes not deployed yet')).toBeInTheDocument()
 
 		await userEvent.click(screen.getByRole('button', { name: 'Review' }))
@@ -254,7 +254,7 @@ describe('service page', () => {
 				},
 			},
 		})
-		renderAt('/w/w1/projects/p1/variables?part=s1')
+		renderAt('/w1/apps/p1/variables?part=s1')
 		expect(await screen.findByText('1 change not deployed yet')).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Discard all' })).not.toBeInTheDocument()
 		await userEvent.click(screen.getByRole('button', { name: 'Review' }))
@@ -284,7 +284,7 @@ describe('service page', () => {
 				},
 			},
 		})
-		renderAt('/w/w1/projects/p1')
+		renderAt('/w1/apps/p1')
 		await userEvent.click(await screen.findByRole('button', { name: 'Deploy' }))
 		const dialog = await screen.findByRole('dialog')
 		expect(await within(dialog).findByText('booking-api is missing STRIPE_SECRET_KEY')).toBeInTheDocument()
@@ -305,7 +305,7 @@ describe('service page', () => {
 			},
 			[`POST ${W}/services/s1/deploy`]: { body: { deploymentId: 'd2' } },
 		})
-		renderAt('/w/w1/projects/p1')
+		renderAt('/w1/apps/p1')
 		await userEvent.click(await screen.findByRole('button', { name: 'Deploy' }))
 		const dialog = await screen.findByRole('dialog')
 		await within(dialog).findByText('Weak health check')
@@ -336,7 +336,7 @@ describe('service page', () => {
 			},
 			[`GET ${W}/services/s1/deploy-check`]: { body: { problems: [] } },
 		})
-		renderAt('/w/w1/projects/p1')
+		renderAt('/w1/apps/p1')
 		await userEvent.click(await screen.findByRole('button', { name: 'Deploy' }))
 		const dialog = await screen.findByRole('dialog')
 		expect(within(dialog).getByText(/Nothing runs yet, so nothing is interrupted/)).toBeInTheDocument()
@@ -350,7 +350,7 @@ describe('service page', () => {
 		const calls = api('admin', {
 			[`POST ${W}/services/s1/domains`]: { body: { host: 'shop.example.com' } },
 		})
-		renderAt('/w/w1/projects/p1/domains?part=s1')
+		renderAt('/w1/apps/p1/domains?part=s1')
 		await userEvent.type(await screen.findByRole('textbox', { name: 'New domain' }), 'shop.example.com')
 		await userEvent.click(screen.getByRole('button', { name: 'More options' }))
 		await userEvent.click(screen.getByRole('checkbox', { name: /Send visitors from http to https/ }))
@@ -389,7 +389,7 @@ describe('service page', () => {
 				},
 			},
 		})
-		renderAt('/w/w1/projects/p1/deployments?part=s1')
+		renderAt('/w1/apps/p1/deployments?part=s1')
 		expect(await screen.findByText('Trigger log')).toBeInTheDocument()
 		const row = (await screen.findByText('v3.0.0 does not match the pattern v2.*')).closest(
 			'tr',
@@ -413,14 +413,14 @@ describe('service page', () => {
 				},
 			},
 		})
-		renderAt('/w/w1/projects/p1/settings?part=s1&sec=deploys')
+		renderAt('/w1/apps/p1/settings?part=s1&sec=deploys')
 		await userEvent.click(await screen.findByRole('button', { name: 'In booking' }))
 		expect(await screen.findByDisplayValue('php artisan migrate --force')).toBeInTheDocument()
 		expect(screen.getByDisplayValue('v2.*')).toBeInTheDocument()
 	})
 	it('Reaching it holds the health check and the ports, and nothing else', async () => {
 		api('developer')
-		renderAt('/w/w1/projects/p1/settings?part=s1&sec=health')
+		renderAt('/w1/apps/p1/settings?part=s1&sec=health')
 		const health = await screen.findByRole('region', { name: 'Health & restarts' })
 		expect(within(health).getByText('Health check path')).toBeInTheDocument()
 		expect(screen.queryByRole('region', { name: 'Parts & resources' })).not.toBeInTheDocument()
@@ -428,7 +428,7 @@ describe('service page', () => {
 
 	it('each Setup address shows its own section', async () => {
 		api('developer')
-		renderAt('/w/w1/projects/p1/settings?part=s1&sec=parts')
+		renderAt('/w1/apps/p1/settings?part=s1&sec=parts')
 		const parts = await screen.findByRole('region', { name: 'Parts & resources' })
 		expect(within(parts).getByText('booking-api: copies')).toBeInTheDocument()
 		expect(screen.queryByRole('region', { name: 'Health & restarts' })).not.toBeInTheDocument()
@@ -454,7 +454,7 @@ describe('service page', () => {
 		api('developer', {
 			[`GET ${W}/services/s1`]: { body: { ...service, status: 'new', liveSettings: null } },
 		})
-		renderAt('/w/w1/projects/p1/logs?part=s1')
+		renderAt('/w1/apps/p1/logs?part=s1')
 		expect(await screen.findByText(/not been deployed/)).toBeInTheDocument()
 		expect(screen.queryByText('Connecting')).not.toBeInTheDocument()
 		expect(opened.filter((u) => u.includes('/logs/stream'))).toEqual([])
@@ -465,7 +465,7 @@ describe('service page', () => {
 describe('a service, final review', () => {
 	it('the schedule is a line in Scheduled jobs', async () => {
 		api('developer')
-		renderAt('/w/w1/projects/p1/settings?part=s1&sec=jobs')
+		renderAt('/w1/apps/p1/settings?part=s1&sec=jobs')
 		const jobs = await screen.findByRole('region', { name: 'Scheduled jobs' })
 		expect(within(jobs).getByText('Run booking-api on a schedule')).toBeInTheDocument()
 		expect(within(jobs).getByText('Not scheduled: kept running')).toBeInTheDocument()

@@ -94,7 +94,7 @@ describe('the pipeline screen', () => {
 			() => deployment(),
 			() => FAILED_STEPS,
 		)
-		renderAt('/w/w1/deployments/d1')
+		renderAt('/w1/deployments/d1')
 		const log = await screen.findByRole('region', { name: 'Step log' })
 		expect(await within(log).findByText(/column "reminder_sent_at" already exists/)).toBeInTheDocument()
 		expect(within(log).getByRole('heading', { name: 'Release step' })).toBeInTheDocument()
@@ -108,7 +108,7 @@ describe('the pipeline screen', () => {
 			() => deployment({ status: 'running', failedStep: '', reason: '', finishedAt: null }),
 			() => [step('build:s1', 'running', 2, 20, null), step('build:s2', 'waiting', 2, null, null)],
 		)
-		renderAt('/w/w1/deployments/d1')
+		renderAt('/w1/deployments/d1')
 		const first = await screen.findByRole('button', { name: /^booking-api/ })
 		const second = screen.getByRole('button', { name: /^booking-web/ })
 		expect(first.querySelector('[data-bar="wait"]')).not.toBeNull()
@@ -126,7 +126,7 @@ describe('the pipeline screen', () => {
 				[`POST ${W}/deployments/d1/retry`]: { body: { deploymentId: 'd1' } },
 			},
 		)
-		renderAt('/w/w1/deployments/d1')
+		renderAt('/w1/deployments/d1')
 		await userEvent.click((await screen.findAllByRole('button', { name: 'Retry from the release step' }))[0])
 		await waitFor(() =>
 			expect(calls.some((c) => c.method === 'POST' && c.path === `${W}/deployments/d1/retry`)).toBe(true),
@@ -141,7 +141,7 @@ describe('the pipeline screen', () => {
 			step('checks:tests', 'running', 60, 60, null),
 		]
 		api('developer', running, steps)
-		const first = renderAt('/w/w1/deployments/d1')
+		const first = renderAt('/w1/deployments/d1')
 		expect(await screen.findByText(/waiting for GitHub checks/i)).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Go live without waiting' })).not.toBeInTheDocument()
 		first.history.destroy()
@@ -150,7 +150,7 @@ describe('the pipeline screen', () => {
 		const calls = api('admin', running, steps, {
 			[`POST ${W}/deployments/d1/skip-checks`]: { body: { deploymentId: 'd1' } },
 		})
-		renderAt('/w/w1/deployments/d1')
+		renderAt('/w1/deployments/d1')
 		await userEvent.click(await screen.findByRole('button', { name: 'Go live without waiting' }))
 		await waitFor(() =>
 			expect(calls.some((c) => c.method === 'POST' && c.path === `${W}/deployments/d1/skip-checks`)).toBe(
@@ -165,7 +165,7 @@ describe('the pipeline screen', () => {
 			() => deployment({ status: 'cancelled', failedStep: '', reason: 'replaced by a newer push (ccccccc)' }),
 			() => [step('build:s1', 'succeeded', 2, 2, 60), step('checks', 'cancelled', 60, 60, 70)],
 		)
-		renderAt('/w/w1/deployments/d1')
+		renderAt('/w1/deployments/d1')
 		expect(await screen.findByText(/A newer push \(ccccccc\) replaced this deploy/)).toBeInTheDocument()
 	})
 
@@ -175,7 +175,7 @@ describe('the pipeline screen', () => {
 			() => deployment(),
 			() => FAILED_STEPS,
 		)
-		renderAt('/w/w1/deployments/d1')
+		renderAt('/w1/deployments/d1')
 		await waitFor(() => expect(document.title).toMatch(/^✕ Failed · booking · Stackstead$/))
 	})
 
@@ -193,7 +193,7 @@ describe('the pipeline screen', () => {
 			[`GET ${W}/deployments/d1/steps/snapshot:db1/log`]: { text: 'Snapshot done' },
 			[`POST ${W}/snapshots/sn1/restore`]: { status: 202, body: { snapshotId: 'sn1' } },
 		})
-		renderAt('/w/w1/deployments/d1')
+		renderAt('/w1/deployments/d1')
 		await userEvent.click(await screen.findByRole('button', { name: /^Restore the snapshot of orders-db/ }))
 		const dialog = await screen.findByRole('alertdialog')
 		expect(within(dialog).getByRole('checkbox', { name: /Also roll the app back/ })).not.toBeChecked()
@@ -215,7 +215,7 @@ describe('deployments in the redesign', () => {
 			() => deployment({ commitMessage: 'Add SMS booking reminders' }),
 			() => FAILED_STEPS,
 		)
-		renderAt('/w/w1/deployments/d1')
+		renderAt('/w1/deployments/d1')
 		expect(
 			await screen.findByRole('heading', { level: 1, name: 'Add SMS booking reminders' }),
 		).toBeInTheDocument()

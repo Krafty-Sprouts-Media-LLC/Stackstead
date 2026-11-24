@@ -9,7 +9,7 @@ import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 /** AI clients live under Settings, Your account, in a side panel. */
 async function aiClients() {
-	renderAt('/w/w1/settings/account')
+	renderAt('/w1/settings/account')
 	await userEvent.click(await screen.findByRole('button', { name: 'Manage: AI clients' }))
 }
 
@@ -208,7 +208,7 @@ describe('AI clients', () => {
 			[`GET ${W}/mcp`]: state(true, true),
 			'PUT /api/v1/platform/mcp': { body: { enabled: false } },
 		})
-		renderAt('/w/w1/control/settings?sec=ai')
+		renderAt('/w1/control/settings?sec=ai')
 		const panel = (await screen.findByText('AI clients on this installation')).closest(
 			'section',
 		) as HTMLElement

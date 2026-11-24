@@ -50,7 +50,7 @@ func TestDeployEndpoint_WaitsAndReturnsResult(t *testing.T) {
 	_, tok := e.deployToken(t, owner, ws, svc)
 	code, out := e.ci(t, tok, "/api/v1/deploy", `{"tag":"1.27.3"}`)
 	// The link opens the deployment's own page in the dashboard.
-	if code != 200 || out["status"] != "succeeded" || !strings.HasSuffix(out["url"].(string), "/w/"+ws+"/deployments/"+out["deploymentId"].(string)) {
+	if code != 200 || out["status"] != "succeeded" || !strings.HasSuffix(out["url"].(string), "/deployments/"+out["deploymentId"].(string)) || strings.Contains(out["url"].(string), "/w/") {
 		t.Fatalf("deploy = %d %v", code, out)
 	}
 	_, s := e.do(owner, "GET", "/api/v1/workspaces/"+ws+"/services/"+svc, nil)

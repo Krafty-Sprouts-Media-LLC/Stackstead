@@ -116,10 +116,15 @@ func (s *server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 // get "not found", so the response never reveals that the workspace exists.
 func (s *server) requireWorkspace(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		// The workspace by its id, or by its short name as the dashboard's
+		// addresses carry it (issue 453). Either way, a person who is not a
+		// member gets the same "not found" as for one that does not exist.
 		wsID, err := uuid.Parse(r.PathValue("ws"))
 		if err != nil {
-			WriteError(w, errNotFound, s.Logf)
-			return
+			if err := s.Pool.QueryRow(r.Context(), `select id from workspaces where slug = $1`, r.PathValue("ws")).Scan(&wsID); err != nil {
+				WriteError(w, errNotFound, s.Logf)
+				return
+			}
 		}
 		u := userFrom(r)
 		t, viaToken := r.Context().Value(keyAPIToken).(tokens.Token)

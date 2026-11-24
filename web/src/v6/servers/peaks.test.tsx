@@ -52,7 +52,7 @@ describe('server charts', () => {
 				},
 			},
 		})
-		renderAt('/w/w1/servers/s1')
+		renderAt('/w1/servers/s1')
 		expect(await screen.findByLabelText('web-01 CPU: average and peak')).toBeInTheDocument()
 		expect(screen.getByLabelText('web-01 memory: average and peak')).toBeInTheDocument()
 	})

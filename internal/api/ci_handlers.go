@@ -16,6 +16,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/links"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
@@ -151,7 +152,7 @@ func (s *server) ciDeploy(w http.ResponseWriter, r *http.Request, raw string, pa
 	}
 	id := out.(map[string]any)["deploymentId"].(uuid.UUID)
 	// The deployment's own page: its steps and log as they happen.
-	url := strings.TrimRight(s.publicURL(), "/") + "/w/" + t.WorkspaceID.String() + "/deployments/" + id.String()
+	url := strings.TrimRight(s.publicURL(), "/") + links.Named(ctx, s.Pool, "/w/"+t.WorkspaceID.String()+"/deployments/"+id.String())
 	if r.URL.Query().Get("wait") == "false" {
 		writeJSON(w, http.StatusAccepted, map[string]any{"deploymentId": id, "status": "queued", "url": url})
 		return

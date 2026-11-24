@@ -57,7 +57,7 @@ describe('Servers', () => {
 				statusSentence: 'Not reporting.',
 			}),
 		])
-		renderAt('/w/w1/servers')
+		renderAt('/w1/servers')
 		expect(await screen.findByRole('heading', { level: 1, name: 'Servers' })).toBeInTheDocument()
 		expect(
 			await screen.findByText(
@@ -65,7 +65,7 @@ describe('Servers', () => {
 			),
 		).toBeInTheDocument()
 		const line = screen.getAllByRole('link', { name: /^main-01/ }).at(-1) as HTMLElement
-		expect(line).toHaveAttribute('href', '/w/w1/servers/s1')
+		expect(line).toHaveAttribute('href', '/w1/servers/main-01')
 		expect(within(line).getByText(/^4 vCPU, /)).toBeInTheDocument()
 		expect(within(line).getByRole('meter', { name: 'main-01 disk' })).toHaveAttribute('aria-valuenow', '85')
 		expect(within(line).getByText('v0.8.0')).toBeInTheDocument()
@@ -73,7 +73,7 @@ describe('Servers', () => {
 
 	it('a server not reporting shows no numbers', async () => {
 		api([server({ status: 'offline', latest: null })])
-		renderAt('/w/w1/servers')
+		renderAt('/w1/servers')
 		const line = (await screen.findAllByRole('link', { name: /^main-01/ })).at(-1) as HTMLElement
 		expect(within(line).queryByRole('meter')).not.toBeInTheDocument()
 		expect(within(line).getByText('Offline')).toBeInTheDocument()

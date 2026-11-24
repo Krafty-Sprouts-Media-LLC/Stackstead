@@ -38,7 +38,7 @@ describe('control server', () => {
 			},
 			'GET /api/v1/instance/backup': { body: { coverage: { lastOk: null }, storage: null } },
 		})
-		renderAt('/w/w1/control')
+		renderAt('/w1/control')
 		expect(await screen.findByRole('heading', { level: 1, name: 'The control server' })).toBeInTheDocument()
 		const tabs = screen.getByRole('navigation', { name: 'Control server sections' })
 		expect(
@@ -50,7 +50,7 @@ describe('control server', () => {
 		const talks = screen.getByRole('region', { name: 'Servers it talks to' })
 		expect(await within(talks).findByRole('link', { name: /edge-01/ })).toHaveAttribute(
 			'href',
-			'/w/w1/servers/sv1',
+			'/w1/servers/edge-01',
 		)
 	})
 
@@ -59,13 +59,13 @@ describe('control server', () => {
 			'GET /api/v1/setup/status': { body: { needed: false } },
 			'GET /api/v1/me': { body: { ...ME, user: { ...ME.user, instanceAdmin: false } } },
 		})
-		renderAt('/w/w1/control')
+		renderAt('/w1/control')
 		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
 	})
 
 	it('shows the address and how HTTPS works', async () => {
 		api(SSLIP)
-		renderAt('/w/w1/control/settings?sec=address')
+		renderAt('/w1/control/settings?sec=address')
 		expect((await screen.findAllByText('https://49-12-188-31.sslip.io')).length).toBeGreaterThan(1)
 		expect(screen.getByText('Automatic')).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: /Go back/ })).not.toBeInTheDocument()
@@ -80,7 +80,7 @@ describe('control server', () => {
 				body: { error: { code: 'invalid', message: msg } },
 			},
 		})
-		renderAt('/w/w1/control/settings?sec=address')
+		renderAt('/w1/control/settings?sec=address')
 		await userEvent.type(await screen.findByLabelText('Your own domain'), 'https://Panel.Example.com/')
 		await userEvent.click(screen.getByRole('button', { name: 'Check DNS and switch' }))
 		const alert = await screen.findByRole('alert')
@@ -110,7 +110,7 @@ describe('control server', () => {
 				},
 			},
 		)
-		renderAt('/w/w1/control/settings?sec=address')
+		renderAt('/w1/control/settings?sec=address')
 		await userEvent.type(await screen.findByLabelText('Your own domain'), 'panel.example.com')
 		await userEvent.click(screen.getByRole('button', { name: 'Check DNS and switch' }))
 		expect(await screen.findByRole('link', { name: 'Open https://panel.example.com' })).toBeInTheDocument()

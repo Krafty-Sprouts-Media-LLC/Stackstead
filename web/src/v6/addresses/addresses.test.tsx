@@ -107,7 +107,7 @@ function api(role = 'owner', extra: Record<string, Reply | ((b: unknown) => Repl
 describe('Addresses', () => {
 	it('lists each address under its app, with its state and 90 bars', async () => {
 		api()
-		renderAt('/w/w1/addresses')
+		renderAt('/w1/addresses')
 		expect(await screen.findByRole('heading', { level: 1, name: 'Addresses' })).toBeInTheDocument()
 		const shop = await screen.findByRole('region', { name: 'Shop' })
 		const row = within(shop).getByRole('button', { name: /shop\.example\.com/ })
@@ -124,7 +124,7 @@ describe('Addresses', () => {
 
 	it('Needs you shows only what needs you', async () => {
 		api()
-		const router = renderAt('/w/w1/addresses')
+		const router = renderAt('/w1/addresses')
 		await userEvent.click(await screen.findByRole('radio', { name: /Needs you/ }))
 		await waitFor(() => expect(router.state.location.search).toEqual({ needs: '1' }))
 		expect(screen.queryByRole('button', { name: /shop\.example\.com/ })).not.toBeInTheDocument()
@@ -133,7 +133,7 @@ describe('Addresses', () => {
 
 	it('an address opens in place, with when it was not simply up', async () => {
 		api()
-		const router = renderAt('/w/w1/addresses')
+		const router = renderAt('/w1/addresses')
 		await userEvent.click(await screen.findByRole('button', { name: /shop\.example\.com/ }))
 		await waitFor(() => expect(router.state.location.search).toEqual({ open: 'c1' }))
 		const opened = await screen.findByRole('region', { name: 'shop.example.com' })
@@ -143,7 +143,7 @@ describe('Addresses', () => {
 
 	it('an admin changes what a check asks for, in place', async () => {
 		const calls = api('admin', { [`PUT ${W}/uptime/c1`]: { body: {} } })
-		renderAt('/w/w1/addresses?open=c1')
+		renderAt('/w1/addresses?open=c1')
 		const opened = await screen.findByRole('region', { name: 'shop.example.com' })
 		await userEvent.click(within(opened).getByRole('button', { name: 'Change Asks for' }))
 		const box = within(opened).getByRole('textbox', { name: 'Asks for' })
@@ -157,7 +157,7 @@ describe('Addresses', () => {
 
 	it('a developer sees what a check asks for but cannot change it', async () => {
 		api('developer')
-		renderAt('/w/w1/addresses?open=c1')
+		renderAt('/w1/addresses?open=c1')
 		const opened = await screen.findByRole('region', { name: 'shop.example.com' })
 		expect(within(opened).getByText('Asks for')).toBeInTheDocument()
 		expect(within(opened).queryByRole('button', { name: 'Change Asks for' })).not.toBeInTheDocument()
@@ -165,7 +165,7 @@ describe('Addresses', () => {
 
 	it('the old Uptime address is not a page', async () => {
 		api()
-		renderAt('/w/w1/uptime')
+		renderAt('/w1/uptime')
 		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
 	})
 
@@ -173,7 +173,7 @@ describe('Addresses', () => {
 		const calls = api('owner', {
 			[`POST ${W}/checkins`]: { body: { id: 'k2', url: 'https://control.example.com/c/SECRET-TOKEN' } },
 		})
-		renderAt('/w/w1/addresses')
+		renderAt('/w1/addresses')
 		fireEvent.click(await screen.findByRole('button', { name: 'Add a check-in' }))
 		fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'hourly sync' } })
 		fireEvent.change(screen.getByLabelText('Every how many minutes'), { target: { value: '60' } })
@@ -186,7 +186,7 @@ describe('Addresses', () => {
 
 	it('a missed check-in shows as missed', async () => {
 		api('developer')
-		renderAt('/w/w1/addresses')
+		renderAt('/w1/addresses')
 		const row = (await screen.findByText('nightly import')).closest('li') as HTMLElement
 		expect(within(row).getByText('Missed')).toBeInTheDocument()
 		expect(within(row).getByText('Every day at 02:00 (Europe/London)')).toBeInTheDocument()

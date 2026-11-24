@@ -114,7 +114,7 @@ export function AlertsPage() {
 					title="What raises an alert"
 					action={
 						<Go
-							href={`/w/${w.id}/settings/alerts`}
+							href={`/${w.id}/settings/alerts`}
 							className="inline-flex items-center gap-1 text-ui text-ink-2 hover:text-ink"
 						>
 							Where they go

@@ -90,7 +90,7 @@ function api(
 
 /** Opens a Settings, Backups line's panel (storages, policies, the key). */
 async function panel(line: string) {
-	renderAt('/w/w1/settings/backups')
+	renderAt('/w1/settings/backups')
 	const row = await waitFor(() => {
 		const el = document.getElementById(`set-${line}`)
 		if (!el) throw new Error(`no line ${line}`)
@@ -103,8 +103,8 @@ async function panel(line: string) {
 describe('Backups', () => {
 	it('one line per app, with the reason a part needs you', async () => {
 		api('owner')
-		renderAt('/w/w1/backups')
-		expect(await screen.findByRole('link', { name: 'Shop' })).toHaveAttribute('href', '/w/w1/projects/p1')
+		renderAt('/w1/backups')
+		expect(await screen.findByRole('link', { name: 'Shop' })).toHaveAttribute('href', '/w1/apps/p1')
 		const list = screen.getByRole('region', { name: 'What is backed up' })
 		expect(within(list).getByText('shop-web, shop-db')).toBeInTheDocument()
 		expect(within(list).getByText(/not in every storage/)).toBeInTheDocument()
@@ -115,7 +115,7 @@ describe('Backups', () => {
 			[`GET ${W}/backups/runs?service=a1&limit=50`]: { body: { runs: [] } },
 			[`GET ${W}/backups/runs?service=d1&limit=50`]: { body: { runs: [] } },
 		})
-		const router = renderAt('/w/w1/backups')
+		const router = renderAt('/w1/backups')
 		await userEvent.click(await screen.findByRole('button', { name: 'Restore' }))
 		await waitFor(() => expect(router.state.location.search).toEqual({ app: 'p1' }))
 		expect(await screen.findByText('What a backup of shop-web holds')).toBeInTheDocument()
@@ -126,30 +126,30 @@ describe('Backups', () => {
 
 	it('a viewer sees what is backed up but no Back up now', async () => {
 		api('viewer')
-		renderAt('/w/w1/backups')
+		renderAt('/w1/backups')
 		expect(await screen.findByRole('link', { name: 'Shop' })).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: /Back up now/ })).not.toBeInTheDocument()
 	})
 
 	it('restore tests show as coming soon', async () => {
 		api('owner')
-		renderAt('/w/w1/backups')
+		renderAt('/w1/backups')
 		expect(await screen.findByText('Restore tests')).toBeInTheDocument()
 		expect(screen.getByText('Coming soon')).toBeInTheDocument()
 	})
 
 	it('the schedule and storage are in Settings, Backups', async () => {
 		api('owner')
-		renderAt('/w/w1/backups')
+		renderAt('/w1/backups')
 		expect(await screen.findByRole('link', { name: /Schedule and storage/ })).toHaveAttribute(
 			'href',
-			'/w/w1/settings/backups',
+			'/w1/settings/backups',
 		)
 	})
 
 	it('Backups has no sections of its own', async () => {
 		api('owner')
-		renderAt('/w/w1/backups/storage')
+		renderAt('/w1/backups/storage')
 		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
 	})
 

@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { when } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { runsQuery, took } from '@/routes/services/queries'
+import { useAppKey } from '@/v6/apps/PartChoice'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 import type { DotTone } from '../dot'
 import { Empty } from '../empty'
@@ -29,6 +30,7 @@ const COLS = ['w-7 shrink-0', 'w-44 shrink-0', 'w-28 shrink-0', 'w-20 shrink-0',
 /** The Scheduled runs tab. */
 export function RunsTab({ s }: { s: Service }) {
 	const w = useCurrentWorkspace()
+	const appKey = useAppKey()
 	const runs = useQuery({ ...runsQuery(w.id, s.id), enabled: !!s.settings.schedule })
 	const [open, setOpen] = useState<string[]>([])
 	const cron = s.settings.schedule
@@ -42,7 +44,7 @@ export function RunsTab({ s }: { s: Service }) {
 					action={
 						atLeast(w.role, 'developer') && (
 							<Go
-								href={`/w/${w.id}/projects/${s.projectId}/settings?part=${s.id}&sec=jobs`}
+								href={`/${w.id}/apps/${appKey(s.projectId)}/settings?part=${s.name}&sec=jobs`}
 								className="inline-flex h-8 items-center rounded-lg border border-line-strong bg-surface px-3 text-ui font-medium hover:bg-sunken"
 							>
 								Set a schedule

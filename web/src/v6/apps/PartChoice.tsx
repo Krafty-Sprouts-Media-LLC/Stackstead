@@ -33,7 +33,7 @@ export function PartChoice({
 	const w = useCurrentWorkspace()
 	const navigate = useNavigate()
 	const parts = partsOf(env, databases)
-	const chosen = parts.find((p) => p.id === part) ?? parts[0]
+	const chosen = parts.find((p) => p.name === part || p.id === part) ?? parts[0]
 	const q = useQuery({ ...serviceQuery(w.id, chosen?.id ?? ''), enabled: !!chosen })
 	if (!chosen) return <Empty title="No parts yet" text="Add a part on the app's Overview first." />
 	return (
@@ -43,9 +43,11 @@ export function PartChoice({
 					<Seg
 						label="Part"
 						small
-						value={chosen.id}
-						options={parts.map((p) => [p.id, p.name] as [string, string])}
-						onChange={(id) => navigate({ href: `${href}${href.includes('?') ? '&' : '?'}part=${id}` })}
+						value={chosen.name}
+						options={parts.map((p) => [p.name, p.name] as [string, string])}
+						onChange={(name) =>
+							navigate({ href: `${href}${href.includes('?') ? '&' : '?'}part=${encodeURIComponent(name)}` })
+						}
 					/>
 				</div>
 			)}
@@ -64,15 +66,18 @@ export function PartChoice({
 
 /** The address of one of a part's app's tabs, with the part chosen; undefined until the apps are read. */
 export function partHref(projects: Project[] | undefined, ws: string, partId: string, tab = 'settings') {
-	for (const p of projects ?? [])
-		for (const e of p.environments)
-			if (e.services.some((x) => x.id === partId)) {
+	for (const p of projects ?? []) {
+		for (const e of p.environments) {
+			const part = e.services.find((x) => x.id === partId)
+			if (part) {
 				const env =
 					p.environments.length > 1 && p.environments[0].id !== e.id
 						? `&env=${encodeURIComponent(e.name)}`
 						: ''
-				return `/w/${ws}/projects/${p.id}/${tab}?part=${partId}${env}`
+				return `/${ws}/apps/${p.slug ?? p.id}/${tab}?part=${encodeURIComponent(part.name)}${env}`
 			}
+		}
+	}
 	return undefined
 }
 
@@ -81,4 +86,23 @@ export function usePartHref(partId: string | null | undefined, tab = 'settings')
 	const w = useCurrentWorkspace()
 	const projects = useQuery(projectsQuery(w.id))
 	return partId ? partHref(projects.data, w.id, partId, tab) : undefined
+}
+
+/** An app's key in addresses: its short name, or its id until the apps are read (issue 453). */
+export function useAppKey() {
+	const w = useCurrentWorkspace()
+	const projects = useQuery(projectsQuery(w.id))
+	return (id: string) => projects.data?.find((p) => p.id === id)?.slug ?? id
+}
+
+/** A part's id from an app's address: the app by short name or id, its environment by name (else the first), the part by name or id. */
+export function partIdIn(
+	projects: Project[] | undefined,
+	app: string,
+	env: string | undefined,
+	part: string,
+) {
+	const p = projects?.find((x) => x.slug === app || x.id === app)
+	const e = p?.environments.find((x) => x.name === env) ?? p?.environments[0]
+	return e?.services.find((x) => x.name === part || x.id === part)?.id
 }

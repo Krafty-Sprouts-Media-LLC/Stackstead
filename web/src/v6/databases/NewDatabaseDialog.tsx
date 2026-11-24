@@ -146,7 +146,7 @@ export function NewDatabaseDialog({
 			await qc.invalidateQueries({ queryKey: ['projects', w.id] })
 			toast.success(`Created ${name.trim()}. It starts with the next deploy of its environment.`)
 			onOpenChange(false)
-			navigate({ to: '/w/$ws/databases/$id', params: { ws: w.id, id: r.id } })
+			navigate({ to: '/$ws/databases/$id', params: { ws: w.id, id: r.id } })
 		},
 	})
 	const admin = atLeast(w.role, 'admin')

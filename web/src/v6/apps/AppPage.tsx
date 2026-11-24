@@ -33,10 +33,10 @@ const fmt = (b: number) =>
 export function AppPage({ id, env }: { id: string; env?: string }) {
 	const w = useCurrentWorkspace()
 	const projects = useQuery(projectsQuery(w.id))
-	const p = projects.data?.find((x) => x.id === id)
+	const p = projects.data?.find((x) => x.slug === id || x.id === id)
 	const envs = p?.environments ?? []
 	const chosen = envs.find((e) => e.name === env)
-	const map = useQuery({ ...appMapQuery(w.id, id, chosen?.id), enabled: !!p })
+	const map = useQuery({ ...appMapQuery(w.id, p?.id ?? id, chosen?.id), enabled: !!p })
 	const deps = useQuery(workspaceDeploymentsQuery(w.id, 'limit=50'))
 	const alerts = useQuery(alertsQuery(w.id))
 	const [selected, setSelected] = useState<string | null>(null)
@@ -51,7 +51,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 			<div className="mx-auto max-w-270 py-3">
 				<h1 className="text-title font-semibold tracking-tight">App not found</h1>
 				<p className="mt-1.5 text-ink-2">It was deleted, or you may not see it.</p>
-				<Go href={`/w/${w.id}/projects`} className={cn(OUTLINE, 'mt-4')}>
+				<Go href={`/${w.id}/apps`} className={cn(OUTLINE, 'mt-4')}>
 					All apps
 				</Go>
 			</div>
@@ -92,7 +92,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 						title="Its data can still come from Dokploy"
 						cause="Its databases have not started yet, so they can take Dokploy's data before anything runs."
 					>
-						<Go href={`/w/${w.id}/imports?into=${p.id}`} className={OUTLINE}>
+						<Go href={`/${w.id}/imports?into=${p.id}`} className={OUTLINE}>
 							Bring its data from Dokploy
 						</Go>
 					</Problem>
@@ -110,7 +110,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 						An environment is one copy of the app on one server, for example production. Its parts live in it.
 					</p>
 					{atLeast(w.role, 'admin') && (
-						<Go href={`/w/${w.id}/projects/${p.id}/settings`} className={cn(OUTLINE, 'mt-4')}>
+						<Go href={`/${w.id}/apps/${p.slug ?? p.id}/settings`} className={cn(OUTLINE, 'mt-4')}>
 							Add an environment
 						</Go>
 					)}
@@ -149,7 +149,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 							{selPart && (
 								<PartPanel
 									ws={w.id}
-									app={p.id}
+									app={p.slug ?? p.id}
 									part={selPart}
 									onClose={() => setSelected(null)}
 									developer={dev}
@@ -170,7 +170,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 							)}
 							{main && dev && (
 								<Go
-									href={`/w/${w.id}/projects/${p.id}/domains?part=${main.id}`}
+									href={`/${w.id}/apps/${p.slug ?? p.id}/domains?part=${encodeURIComponent(main.name)}`}
 									className="text-note text-brand hover:underline"
 								>
 									{address ? 'Its addresses' : 'Add an address'}

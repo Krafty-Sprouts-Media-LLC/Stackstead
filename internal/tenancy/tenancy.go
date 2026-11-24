@@ -42,6 +42,9 @@ type User struct {
 type Workspace struct {
 	ID   uuid.UUID
 	Name string
+	// Slug is its short name in the dashboard's addresses: unique on the
+	// installation, kept so by the database (migration 00038).
+	Slug string
 }
 
 // Membership is a person's place in a workspace.

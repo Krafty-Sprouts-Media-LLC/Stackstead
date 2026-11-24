@@ -66,7 +66,7 @@ const panel = async () => {
 describe('control server updates', () => {
 	it('up to date with check now', async () => {
 		const calls = api(BASE, { 'POST /api/v1/admin/updates/check': { body: BASE } })
-		renderAt('/w/w1/control/settings?sec=updates')
+		renderAt('/w1/control/settings?sec=updates')
 		const p = await panel()
 		expect(within(p).getByText(/Up to date/)).toBeInTheDocument()
 		expect(within(p).getByText(/v0\.3\.0-rc\.1 is the newest on your channel/)).toBeInTheDocument()
@@ -81,7 +81,7 @@ describe('control server updates', () => {
 			{ ...BASE, offer: OFFER, newest: 'v0.3.0-rc.2' },
 			{ 'POST /api/v1/admin/updates/apply': { status: 202, body: { started: true } } },
 		)
-		renderAt('/w/w1/control/settings?sec=updates')
+		renderAt('/w1/control/settings?sec=updates')
 		const p = await panel()
 		expect(within(p).getByText('A backup that was late is told once.')).toBeInTheDocument()
 		await userEvent.click(within(p).getByRole('button', { name: 'Update to v0.3.0-rc.2' }))
@@ -100,7 +100,7 @@ describe('control server updates', () => {
 			{ ...BASE, offer: OFFER, backupSet: false },
 			{ 'POST /api/v1/admin/updates/apply': { status: 202, body: {} } },
 		)
-		renderAt('/w/w1/control/settings?sec=updates')
+		renderAt('/w1/control/settings?sec=updates')
 		await userEvent.click(within(await panel()).getByRole('button', { name: 'Update to v0.3.0-rc.2' }))
 		const ask = await screen.findByRole('alertdialog')
 		expect(within(ask).getByText(/There is no backup of Stackstead to go back to/)).toBeInTheDocument()
@@ -117,7 +117,7 @@ describe('control server updates', () => {
 
 	it('needs another version first says which', async () => {
 		api({ ...BASE, offer: { ...OFFER, version: 'v0.4.0' }, newest: 'v0.5.0', needsFirst: 'v0.4.0' })
-		renderAt('/w/w1/control/settings?sec=updates')
+		renderAt('/w1/control/settings?sec=updates')
 		const p = await panel()
 		expect(
 			within(p).getByText(
@@ -129,7 +129,7 @@ describe('control server updates', () => {
 
 	it('the last update undone says so and Update again', async () => {
 		api({ ...BASE, offer: OFFER, undone: 'v0.3.0-rc.2' })
-		renderAt('/w/w1/control/settings?sec=updates')
+		renderAt('/w1/control/settings?sec=updates')
 		const p = await panel()
 		expect(
 			within(p).getByText(/v0\.3\.0-rc\.2 did not start, so v0\.3\.0-rc\.1 came back by itself/),
@@ -139,13 +139,13 @@ describe('control server updates', () => {
 
 	it('untrusted check says so', async () => {
 		api({ ...BASE, checkError: 'The last check could not be trusted.' })
-		renderAt('/w/w1/control/settings?sec=updates')
+		renderAt('/w1/control/settings?sec=updates')
 		expect(within(await panel()).getByText(/The last check could not be trusted\./)).toBeInTheDocument()
 	})
 
 	it('automatic window saves', async () => {
 		const calls = api(BASE, { 'PUT /api/v1/admin/updates/settings': { body: { ok: true } } })
-		renderAt('/w/w1/control/settings?sec=updates')
+		renderAt('/w1/control/settings?sec=updates')
 		const p = await panel()
 		await userEvent.click(within(p).getByRole('checkbox', { name: 'Update automatically' }))
 		await userEvent.click(within(p).getByRole('checkbox', { name: 'Fri' }))
@@ -170,7 +170,7 @@ describe('control server updates', () => {
 				'PUT /api/v1/admin/updates/source': { body: { ok: true } },
 			},
 		)
-		renderAt('/w/w1/control/settings?sec=updates')
+		renderAt('/w1/control/settings?sec=updates')
 		const p = await panel()
 		expect(within(p).getByText(/Where updates come from: not set yet/)).toBeInTheDocument()
 		await userEvent.type(within(p).getByLabelText('Address'), 'https://r2.example')
@@ -196,7 +196,7 @@ describe('control server updates', () => {
 			{ ...BASE, timeZone: 'Europe/Helsinki' },
 			{ 'PUT /api/v1/admin/updates/settings': { body: { ok: true } } },
 		)
-		renderAt('/w/w1/control/settings?sec=updates')
+		renderAt('/w1/control/settings?sec=updates')
 		const p = await panel()
 		expect(within(p).getByLabelText('Time zone')).toHaveValue('Europe/Helsinki')
 		await userEvent.selectOptions(within(p).getByLabelText('Time zone'), 'UTC')
@@ -224,7 +224,7 @@ describe('control server updates', () => {
 			},
 			{ 'POST /api/v1/admin/updates/dismiss': { body: { ok: true } } },
 		)
-		renderAt('/w/w1/control/settings?sec=updates')
+		renderAt('/w1/control/settings?sec=updates')
 		const p = await panel()
 		expect(within(p).getByText(/The update to v0\.3\.0-rc\.2 was refused/)).toBeInTheDocument()
 		expect(within(p).getByText('The release was not signed by Stackstead.')).toBeInTheDocument()
@@ -248,7 +248,7 @@ describe('control server updates', () => {
 					}
 				: { status: 502, body: { error: { code: 'unavailable', message: 'Bad gateway' } } }
 		})
-		renderAt('/w/w1/control/settings?sec=updates')
+		renderAt('/w1/control/settings?sec=updates')
 		const p = await panel()
 		expect(within(p).getByText('Updating to v0.3.0-rc.2')).toBeInTheDocument()
 		await waitFor(() => expect(n).toBeGreaterThan(1), { timeout: 6000 })

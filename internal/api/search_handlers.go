@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/links"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 )
@@ -296,8 +297,15 @@ func (s *server) search(w http.ResponseWriter, r *http.Request) {
 	_ = s.Pool.QueryRow(ctx, `select count(*) from memberships where workspace_id = $1`, ws).Scan(&people)
 	looked["servers"], looked["people"] = servers, people
 
+	// Links are written with ids; the dashboard's addresses use names (issue 453).
+	for gi := range groups {
+		for ii := range groups[gi].Items {
+			groups[gi].Items[ii].To = links.Named(ctx, s.Pool, groups[gi].Items[ii].To)
+		}
+	}
 	out := map[string]any{"query": q, "groups": groups, "looked": looked}
 	if exact != nil {
+		exact["to"] = links.Named(ctx, s.Pool, exact["to"])
 		out["exact"] = exact
 	}
 	writeJSON(w, 200, out)

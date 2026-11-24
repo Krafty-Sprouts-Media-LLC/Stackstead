@@ -31,8 +31,8 @@ export function PartPanel({
 	developer?: boolean
 }) {
 	const st = partState(part)
-	const base = `/w/${ws}/databases/${part.id}`
-	const tab = (t: string) => `/w/${ws}/projects/${app}/${t}?part=${part.id}`
+	const base = `/${ws}/databases/${part.id}`
+	const tab = (t: string) => `/${ws}/apps/${app}/${t}?part=${encodeURIComponent(part.name)}`
 	const all: [string, string, boolean][] =
 		part.kind === 'database'
 			? [

@@ -107,7 +107,7 @@ const FORBIDDEN =
 describe('databases list', () => {
 	it('lists every database with its engine, project and environment', async () => {
 		api('owner', PG)
-		renderAt('/w/w1/databases')
+		renderAt('/w1/databases')
 		const row = (await screen.findByRole('link', { name: 'app-db' }, { timeout: 5000 })).closest(
 			'tr',
 		) as HTMLElement
@@ -123,7 +123,7 @@ describe('databases list', () => {
 			'GET /api/v1/me': { body: as('developer') },
 			[`GET ${W}/projects`]: projects([WEB]),
 		})
-		renderAt('/w/w1/databases')
+		renderAt('/w1/databases')
 		expect(await screen.findByText('No databases yet')).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'New database' })).not.toBeInTheDocument()
 	})
@@ -134,7 +134,7 @@ describe('databases list', () => {
 			'GET /api/v1/me': { body: as('owner') },
 			[`GET ${W}/projects`]: apiError(500, 'internal', 'The control server could not load projects.'),
 		})
-		renderAt('/w/w1/databases')
+		renderAt('/w1/databases')
 		expect(await screen.findByText('The control server could not load projects.')).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
 	})
@@ -143,7 +143,7 @@ describe('databases list', () => {
 		const calls = api('owner', PG, {
 			[`POST ${W}/environments/e1/databases`]: { status: 201, body: { id: 'd1' } },
 		})
-		const router = renderAt('/w/w1/databases')
+		const router = renderAt('/w1/databases')
 		await userEvent.click(await screen.findByRole('button', { name: 'New database' }))
 		const dialog = await screen.findByRole('dialog')
 		await userEvent.type(within(dialog).getByLabelText('Name'), 'orders-db')
@@ -156,21 +156,21 @@ describe('databases list', () => {
 			version: '18',
 			extensions: ['pgvector'],
 		})
-		expect(router.state.location.pathname).toBe('/w/w1/databases/d1')
+		expect(router.state.location.pathname).toBe('/w1/databases/d1')
 	}, 20_000) // types, clicks and navigates: slow on a cold start
 })
 
 describe('database page', () => {
 	it('developer cannot open tunnel unless allowed', async () => {
 		api('developer', PG)
-		renderAt('/w/w1/databases/d1')
+		renderAt('/w1/databases/d1')
 		expect(await screen.findByText(FORBIDDEN)).toBeInTheDocument()
 		expect(screen.queryByText('stackstead db connect app-db')).not.toBeInTheDocument()
 	})
 
 	it('developer sees the connect steps once allowed, without the password', async () => {
 		api('developer', { ...PG, allowDeveloperTunnel: true })
-		renderAt('/w/w1/databases/d1')
+		renderAt('/w1/databases/d1')
 		expect(await screen.findByText('stackstead db connect app-db')).toBeInTheDocument()
 		expect(screen.queryByText(FORBIDDEN)).not.toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Reveal password' })).not.toBeInTheDocument()
@@ -181,7 +181,7 @@ describe('database page', () => {
 
 	it('connect steps start with downloading the command from this control server', async () => {
 		api('developer', { ...PG, allowDeveloperTunnel: true })
-		renderAt('/w/w1/databases/d1')
+		renderAt('/w1/databases/d1')
 		const mac = await screen.findByRole('link', { name: 'macOS (Apple silicon)' })
 		expect(mac).toHaveAttribute('href', '/downloads/cli/darwin/arm64')
 		expect(screen.getByRole('link', { name: 'Windows' })).toHaveAttribute(
@@ -196,7 +196,7 @@ describe('database page', () => {
 
 	it('viewers cannot connect from their computer', async () => {
 		api('viewer', { ...PG, allowDeveloperTunnel: true })
-		renderAt('/w/w1/databases/d1')
+		renderAt('/w1/databases/d1')
 		expect(
 			await screen.findByText(
 				'Viewers cannot connect to databases from their computer. A tunnel gives full access to the data.',
@@ -206,7 +206,7 @@ describe('database page', () => {
 
 	it('lists linked apps with the variable each gets, and links another', async () => {
 		const calls = api('owner', PG, { [`POST ${W}/databases/d1/link`]: { body: { ok: true } } })
-		renderAt('/w/w1/databases/d1')
+		renderAt('/w1/databases/d1')
 		const linked = await screen.findByRole('region', { name: 'Linked apps' })
 		const row = (await within(linked).findByText('web')).closest('tr') as HTMLElement
 		expect(within(row).getByText('DATABASE_URL')).toBeInTheDocument()
@@ -220,7 +220,7 @@ describe('database page', () => {
 
 	it('reveals the password for owners, and records it', async () => {
 		const calls = api('owner', PG, { [`POST ${W}/variables/v1/reveal`]: { body: { value: 'Zq8secretpw' } } })
-		renderAt('/w/w1/databases/d1')
+		renderAt('/w1/databases/d1')
 		await userEvent.click((await screen.findAllByRole('button', { name: 'Reveal password' }))[0])
 		expect((await screen.findAllByText(/Zq8secretpw/)).length).toBeGreaterThan(0)
 		expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/v1/reveal'))).toBe(true)
@@ -228,7 +228,7 @@ describe('database page', () => {
 
 	it('admins allow developers to connect', async () => {
 		const calls = api('admin', PG, { [`PUT ${W}/databases/d1/tunnel-access`]: { body: { ok: true } } })
-		renderAt('/w/w1/databases/d1/settings')
+		renderAt('/w1/databases/d1/settings')
 		await userEvent.click(await screen.findByRole('switch', { name: 'Allow developers to connect' }))
 		await userEvent.click(await screen.findByRole('button', { name: 'Allow developers' }))
 		expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ allow: true })
@@ -236,7 +236,7 @@ describe('database page', () => {
 
 	it('developers do not see the tunnel switch or the version change', async () => {
 		api('developer', PG)
-		renderAt('/w/w1/databases/d1/settings')
+		renderAt('/w1/databases/d1/settings')
 		expect(await screen.findByText('Only owners can change the version.')).toBeInTheDocument()
 		expect(screen.queryByRole('switch', { name: 'Allow developers to connect' })).not.toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Change version' })).not.toBeInTheDocument()
@@ -245,7 +245,7 @@ describe('database page', () => {
 	it("shows the API's refusal of a major version change", async () => {
 		const msg = 'Major version upgrades need a dump and restore; they come with backups in Phase 4.'
 		api('owner', PG, { [`POST ${W}/databases/d1/upgrade`]: apiError(422, 'invalid', msg) })
-		renderAt('/w/w1/databases/d1/settings')
+		renderAt('/w1/databases/d1/settings')
 		await userEvent.click(await screen.findByRole('radio', { name: '18' }))
 		await userEvent.click(screen.getByRole('button', { name: 'Change version' }))
 		expect(await screen.findByText(msg)).toBeInTheDocument()
@@ -255,7 +255,7 @@ describe('database page', () => {
 describe('a database in the redesign', () => {
 	it('has no tabs, and its version is a panel in Settings', async () => {
 		api('owner', PG)
-		renderAt('/w/w1/databases/d1/settings')
+		renderAt('/w1/databases/d1/settings')
 		expect(await screen.findByRole('heading', { name: 'Version' })).toBeInTheDocument()
 		expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
 		expect(screen.getByRole('heading', { level: 1, name: /db/ })).toBeInTheDocument()

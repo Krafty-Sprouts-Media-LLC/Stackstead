@@ -184,7 +184,7 @@ export function RestorePage({ id }: { id: string }) {
 					)}
 				</Section>
 			</div>
-			<Go href={back ?? `/w/${w.id}/backups`} className={`${MORE} mt-7`}>
+			<Go href={back ?? `/${w.id}/backups`} className={`${MORE} mt-7`}>
 				Back to its backups
 			</Go>
 			<Confirm

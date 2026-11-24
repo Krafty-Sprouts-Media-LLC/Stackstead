@@ -48,9 +48,9 @@ describe('a session that ends while the dashboard is open', () => {
 				return apiError(401, 'unauthenticated', 'Please sign in.')
 			},
 		})
-		const router = renderAt('/w/w1/servers')
+		const router = renderAt('/w1/servers')
 		await waitFor(() => expect(router.state.location.pathname).toBe('/signin'))
-		expect(router.state.location.search).toEqual({ redirect: '/w/w1/servers' })
+		expect(router.state.location.search).toEqual({ redirect: '/w1/servers' })
 	})
 
 	it('leaves a wrong password on the sign-in page alone', async () => {
@@ -59,12 +59,12 @@ describe('a session that ends while the dashboard is open', () => {
 			'GET /api/v1/me': apiError(401, 'unauthenticated', 'Please sign in.'),
 			'POST /api/v1/auth/login': apiError(401, 'unauthenticated', 'That email and password don’t match.'),
 		})
-		const router = renderAt('/signin?redirect=%2Fw%2Fw1')
+		const router = renderAt('/signin?redirect=%2Fw1')
 		await userEvent.type(await screen.findByLabelText('Email'), 'ada@example.com')
 		await userEvent.type(screen.getByLabelText('Password'), 'wrong')
 		await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
 		expect(await screen.findByText('That email and password don’t match.')).toBeInTheDocument()
-		expect(router.state.location.search).toEqual({ redirect: '/w/w1' })
+		expect(router.state.location.search).toEqual({ redirect: '/w1' })
 	})
 })
 
@@ -85,12 +85,12 @@ describe('leaving the workspace you are looking at', () => {
 				return { body: { ok: true } }
 			},
 		})
-		const router = renderAt('/w/w1/settings/people')
+		const router = renderAt('/w1/settings/people')
 		await userEvent.click(await screen.findByRole('button', { name: 'Leave Harbour & Pine' }))
 		const dialog = await screen.findByRole('alertdialog')
 		await userEvent.type(within(dialog).getByLabelText(/to confirm/), 'Harbour & Pine')
 		await userEvent.click(within(dialog).getByRole('button', { name: 'Leave workspace' }))
-		await waitFor(() => expect(router.state.location.pathname).toBe('/w/w2'))
+		await waitFor(() => expect(router.state.location.pathname).toBe('/w2'))
 		expect(screen.queryByText(/not answering/)).not.toBeInTheDocument()
 	})
 })
@@ -110,14 +110,14 @@ describe('Add server', () => {
 				body: { code: 'K7QM-4WZP', expiresAt: '2026-11-06T12:00:00Z', command: 'curl … --join K7QM-4WZP' },
 			},
 		})
-		renderAt('/w/w1/new/server')
+		renderAt('/w1/new/server')
 		await userEvent.type(await screen.findByLabelText('Server name'), 'app-02')
 		await userEvent.click(screen.getByRole('button', { name: 'Get the command' }))
 		expect(await screen.findByText(/Waiting for app-02 to call in\./)).toBeInTheDocument()
 		expect(screen.queryByText(/called in\./)).not.toBeInTheDocument()
 		joined = true
 		expect(await screen.findByText('app-02 called in.', {}, { timeout: 5000 })).toBeInTheDocument()
-		expect(screen.getByRole('link', { name: 'Open app-02' })).toHaveAttribute('href', '/w/w1/servers/new')
+		expect(screen.getByRole('link', { name: 'Open app-02' })).toHaveAttribute('href', '/w1/servers/app-02')
 		expect(calls.some((c) => c.method === 'POST')).toBe(true)
 	})
 })

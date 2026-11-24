@@ -27,7 +27,7 @@ export function ServerHead({ s, tab, onInstall }: { s: Server; tab: ServerTab; o
 	const sentence = full
 		? `${s.statusSentence} The disk is ${u.disk}% full; you get an alert at 90%.`
 		: s.statusSentence
-	const base = `/w/${w.id}/servers/${s.id}`
+	const base = `/${w.id}/servers/${s.name}`
 	return (
 		<>
 			<header className="flex flex-wrap items-start justify-between gap-4">

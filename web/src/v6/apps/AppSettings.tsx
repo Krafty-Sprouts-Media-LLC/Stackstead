@@ -94,7 +94,7 @@ export function AppSettings({ p, s, sec }: { p: Project; s: Service; sec?: strin
 	const v = s.settings
 	const live = s.liveSettings
 	const image = s.source?.active !== 'git'
-	const base = `/w/${w.id}/projects/${p.id}`
+	const base = `/${w.id}/apps/${p.slug ?? p.id}`
 	const notDev = dev ? undefined : 'Developers and above change it.'
 	const notAdmin = admin ? undefined : 'Owners and admins change it.'
 	const stage = async (body: { settings?: Partial<ServiceSettings>; image?: string; tag?: string }) => {
@@ -356,7 +356,7 @@ export function AppSettings({ p, s, sec }: { p: Project; s: Service; sec?: strin
 			label: 'Its addresses',
 			type: 'action',
 			cta: 'Open Domains',
-			run: () => navigate({ href: `${base}/domains?part=${s.id}` }),
+			run: () => navigate({ href: `${base}/domains?part=${encodeURIComponent(s.name)}` }),
 			tip: 'Add, remove and check addresses on the Domains tab.',
 		},
 		{
@@ -550,7 +550,7 @@ export function AppSettings({ p, s, sec }: { p: Project; s: Service; sec?: strin
 			<SettingsPane
 				sections={sections}
 				current={sec ?? 'code'}
-				hrefFor={(id) => `${base}/settings?part=${s.id}&sec=${id}`}
+				hrefFor={(id) => `${base}/settings?part=${encodeURIComponent(s.name)}&sec=${id}`}
 			/>
 			<Sheet open={!!sheet} onOpenChange={(o) => !o && setSheet('')}>
 				<SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
@@ -589,7 +589,7 @@ export function AppSettings({ p, s, sec }: { p: Project; s: Service; sec?: strin
 				typed={p.name}
 				onConfirm={async () => {
 					await api(`/api/v1/workspaces/${w.id}/projects/${p.id}`, { method: 'DELETE' })
-					await navigate({ to: '/w/$ws/projects', params: { ws: w.id } })
+					await navigate({ to: '/$ws/apps', params: { ws: w.id } })
 					await qc.invalidateQueries({ queryKey: ['projects', w.id] })
 					toast.success(`Deleted ${p.name}.`)
 				}}

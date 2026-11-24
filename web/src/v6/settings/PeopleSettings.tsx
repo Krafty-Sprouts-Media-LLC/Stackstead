@@ -213,7 +213,7 @@ export function PeopleSettings() {
 					// Removing yourself: this section is no longer yours to see.
 					if (!on && admin.id === myId) {
 						await qc.invalidateQueries({ queryKey: meQuery.queryKey })
-						navigate({ to: '/w/$ws/settings', params: { ws: w.id } })
+						navigate({ to: '/$ws/settings', params: { ws: w.id } })
 					}
 				}}
 			/>

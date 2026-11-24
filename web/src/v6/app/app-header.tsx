@@ -45,7 +45,7 @@ export function AppTabs({
 	memberRole: Role
 }) {
 	const dev = atLeast(memberRole, 'developer')
-	const project = `/w/${ws}/projects/${app}`
+	const project = `/${ws}/apps/${app}`
 	const all: [id: string, name: string, may: boolean][] = [
 		['overview', 'Overview', true],
 		['deployments', 'Deployments', true],

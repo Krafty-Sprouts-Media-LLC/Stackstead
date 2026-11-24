@@ -50,7 +50,7 @@ function api(role: Role) {
 describe("a server's Settings", () => {
 	it('builds are lines in Settings, beside their defaults, read-only for a developer', async () => {
 		api('developer')
-		renderAt('/w/w1/servers/sv1/settings?sec=builds')
+		renderAt('/w1/servers/sv1/settings?sec=builds')
 		const panel = await screen.findByRole('region', { name: 'Builds' })
 		const cpu = panel.querySelector('#set-bcpu') as HTMLElement
 		expect(within(cpu).getByText('4 CPUs')).toBeInTheDocument()
@@ -61,7 +61,7 @@ describe("a server's Settings", () => {
 
 	it('an admin changes a limit, resets it, and clears the cache', async () => {
 		const calls = api('admin')
-		renderAt('/w/w1/servers/sv1/settings?sec=builds')
+		renderAt('/w1/servers/sv1/settings?sec=builds')
 		const panel = await screen.findByRole('region', { name: 'Builds' })
 		await userEvent.selectOptions(within(panel).getByRole('combobox', { name: 'CPUs for a build' }), '6')
 		expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
@@ -82,7 +82,7 @@ describe("a server's Settings", () => {
 
 	it('the tabs are Overview, Terminal and Settings; Builds is a section of Settings', async () => {
 		api('admin')
-		renderAt('/w/w1/servers/sv1/settings')
+		renderAt('/w1/servers/sv1/settings')
 		const tabs = await screen.findByRole('navigation', { name: 'Server sections' })
 		expect(
 			within(tabs)
@@ -96,7 +96,7 @@ describe("a server's Settings", () => {
 
 	it('the old Builds address is not a page', async () => {
 		api('admin')
-		renderAt('/w/w1/servers/sv1/builds')
+		renderAt('/w1/servers/sv1/builds')
 		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
 	})
 })

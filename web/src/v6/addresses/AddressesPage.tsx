@@ -120,14 +120,15 @@ export function AddressesPage({ open, needs }: { open?: string; needs?: boolean 
 		if (o.needs) p.set('needs', '1')
 		if (o.open) p.set('open', o.open)
 		const s = p.toString()
-		navigate({ href: `/w/${w.id}/addresses${s ? `?${s}` : ''}` })
+		navigate({ href: `/${w.id}/addresses${s ? `?${s}` : ''}` })
 	}
 
 	// Group by app: a check is for a part, and the part is in an app.
-	const appOf = new Map<string, { id: string; name: string }>()
+	const appOf = new Map<string, { id: string; name: string; slug?: string }>()
 	for (const p of projects.data ?? [])
-		for (const e of p.environments) for (const s of e.services) appOf.set(s.id, { id: p.id, name: p.name })
-	const groups = new Map<string, { id: string; name: string; checks: UptimeCheck[] }>()
+		for (const e of p.environments)
+			for (const s of e.services) appOf.set(s.id, { id: p.id, name: p.name, slug: p.slug })
+	const groups = new Map<string, { id: string; name: string; slug?: string; checks: UptimeCheck[] }>()
 	for (const c of list) {
 		const a = appOf.get(c.serviceId) ?? { id: '', name: c.serviceName }
 		const g = groups.get(a.id || a.name) ?? { ...a, checks: [] }
@@ -184,7 +185,7 @@ export function AddressesPage({ open, needs }: { open?: string; needs?: boolean 
 						<AppTile name={g.name} />
 						{g.id ? (
 							<Go
-								href={`/w/${w.id}/projects/${g.id}/domains`}
+								href={`/${w.id}/apps/${g.slug ?? g.id}/domains`}
 								className="font-semibold text-ink hover:underline"
 							>
 								{g.name}

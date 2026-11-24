@@ -54,3 +54,32 @@ func TestWorkspaceRenameNeedsAnAdmin(t *testing.T) {
 		t.Fatalf("an outsider = %d", code)
 	}
 }
+
+// A workspace is reached by its short name too (issue 453), and a person who is
+// not a member gets the same not found as for a name that does not exist.
+func TestWorkspaceByShortName(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	var slug string
+	if err := e.deps.Pool.QueryRow(context.Background(), `select slug from workspaces where id = $1`, ws).Scan(&slug); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := e.do(c, "GET", "/api/v1/workspaces/"+slug+"/settings", nil); code != 200 || out["name"] == "" {
+		t.Fatalf("by short name = %d %v", code, out)
+	}
+	if code, _ := e.do(c, "GET", "/api/v1/workspaces/no-such-team/settings", nil); code != 404 {
+		t.Fatalf("an unknown short name = %d, want 404", code)
+	}
+	// Another workspace this person is not a member of.
+	if _, err := e.deps.Pool.Exec(context.Background(), `insert into workspaces (id, name) values (gen_random_uuid(), 'Someone Else')`); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := e.do(c, "GET", "/api/v1/workspaces/someone-else/settings", nil); code != 404 {
+		t.Fatalf("a workspace this person is not in, by its short name = %d, want 404", code)
+	}
+	_, me := e.do(c, "GET", "/api/v1/me", nil)
+	wss, _ := me["workspaces"].([]any)
+	if len(wss) == 0 || wss[0].(map[string]any)["slug"] != slug {
+		t.Fatalf("me does not carry the short name: %v", me["workspaces"])
+	}
+}

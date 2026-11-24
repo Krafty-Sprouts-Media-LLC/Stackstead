@@ -18,6 +18,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/links"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 )
 
@@ -175,6 +176,13 @@ func Muted(ctx context.Context, q db.Querier, ws *uuid.UUID, kind string, subjec
 func (e *Engine) Raise(ctx context.Context, a Alert) error {
 	if Muted(ctx, e.Pool, a.WorkspaceID, a.Kind, a.SubjectID) {
 		return nil
+	}
+	// Links are written with ids; people get them with names (issue 453).
+	a.Link = links.Named(ctx, e.Pool, a.Link)
+	if a.Cause != nil && a.Cause.Action != nil {
+		action := *a.Cause.Action
+		action.Link = links.Named(ctx, e.Pool, action.Link)
+		a.Cause.Action = &action
 	}
 	now := e.now()
 	tx, err := e.Pool.Begin(ctx)

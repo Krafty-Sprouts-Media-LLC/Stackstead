@@ -109,7 +109,7 @@ function WorkspaceSwitcher({ current, folded }: { current?: MyWorkspace; folded:
 				<DropdownMenuGroup>
 					<DropdownMenuLabel>Workspaces</DropdownMenuLabel>
 					{list.map((w) => (
-						<DropdownMenuItem key={w.id} onClick={() => navigate({ to: '/w/$ws', params: { ws: w.id } })}>
+						<DropdownMenuItem key={w.id} onClick={() => navigate({ to: '/$ws', params: { ws: w.id } })}>
 							<span className="grid size-5 place-items-center rounded bg-muted text-tag font-semibold">
 								{initials(w.name)}
 							</span>
@@ -122,7 +122,7 @@ function WorkspaceSwitcher({ current, folded }: { current?: MyWorkspace; folded:
 					<>
 						<DropdownMenuSeparator />
 						<DropdownMenuItem
-							onClick={() => navigate({ href: `/w/${current.id}/control/settings?sec=workspaces` })}
+							onClick={() => navigate({ href: `/${current.id}/control/settings?sec=workspaces` })}
 						>
 							<PlusIcon />
 							New workspace
@@ -177,8 +177,8 @@ function AreaLink({
 	const path = useRouterState({ select: (s) => s.location.pathname })
 	// Home is lit only on Home; the rest also for the pages inside them.
 	const here =
-		area.to === '/w/$ws'
-			? path.replace(/\/$/, '') === `/w/${ws}`
+		area.to === '/$ws'
+			? path.replace(/\/$/, '') === `/${ws}`
 			: Boolean(matchRoute({ to: area.to, params: { ws }, fuzzy: true }))
 	return (
 		<Link
@@ -186,7 +186,7 @@ function AreaLink({
 			params={{ ws }}
 			// The router marks a link current for every page under its route;
 			// Home's route holds every workspace page, so Home matches exactly.
-			activeOptions={{ exact: area.to === '/w/$ws' }}
+			activeOptions={{ exact: area.to === '/$ws' }}
 			className={NAV}
 			aria-current={here ? 'page' : undefined}
 			title={folded ? area.label : undefined}
@@ -206,7 +206,7 @@ function ControlLine({ ws, folded }: { ws: string; folded: boolean }) {
 	const offer = q.data.offer?.version
 	return (
 		<HrefLink
-			href={`/w/${ws}/control`}
+			href={`/${ws}/control`}
 			className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.75 hover:bg-fill-2"
 			title={folded ? 'The control server' : undefined}
 		>
@@ -297,7 +297,7 @@ function PlatformNav({ folded, running, onFind }: { folded: boolean; running: nu
 					<div className="mt-2 flex flex-col gap-0.5 border-t pt-2">
 						<ControlLine ws={current.id} folded={folded} />
 						<Link
-							to="/w/$ws/settings"
+							to="/$ws/settings"
 							params={{ ws: current.id }}
 							className={NAV}
 							title={folded ? 'Settings' : undefined}
@@ -353,8 +353,8 @@ function TopBar({
 				<HrefLink
 					href={
 						running.length === 1
-							? `/w/${current.id}/deployments/${running[0].id}`
-							: `/w/${current.id}/deployments`
+							? `/${current.id}/deployments/${running[0].id}`
+							: `/${current.id}/deployments`
 					}
 					className="inline-flex h-7 items-center gap-1.75 rounded-full bg-brand-soft px-2.75 text-note font-medium whitespace-nowrap text-brand"
 				>

@@ -8,7 +8,7 @@ import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 /** Channels open from Settings, Where alerts go, in a side panel. */
 async function openPanel() {
-	renderAt('/w/w1/settings/alerts')
+	renderAt('/w1/settings/alerts')
 	await userEvent.click(await screen.findByRole('button', { name: 'Manage: Where alerts go' }))
 }
 
@@ -87,7 +87,7 @@ describe('Settings, Notifications', () => {
 
 	it('developers do not see Notifications', async () => {
 		api('developer', { [`GET ${W}/members`]: { body: { members: [], invites: [] } } })
-		renderAt('/w/w1/settings/people')
+		renderAt('/w1/settings/people')
 		await waitFor(() => expect(screen.getAllByRole('link').length).toBeGreaterThan(0))
 		expect(screen.queryByRole('link', { name: 'Notifications' })).not.toBeInTheDocument()
 	})
@@ -115,7 +115,7 @@ describe('Settings, Notifications', () => {
 			},
 			true,
 		)
-		renderAt('/w/w1/control/settings?sec=backup')
+		renderAt('/w1/control/settings?sec=backup')
 		expect(await screen.findByText("Stackstead's own backup")).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: /Get the platform recovery kit/ })).toBeInTheDocument()
 	})

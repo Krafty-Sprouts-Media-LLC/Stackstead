@@ -30,7 +30,7 @@ export function ControlPage({ tab, sec }: { tab: ControlTab; sec?: ControlSectio
 	const w = useCurrentWorkspace()
 	const updates = useQuery(updatesQuery)
 	const control = useQuery(controlQuery)
-	const base = `/w/${w.id}/control`
+	const base = `/${w.id}/control`
 	const running = updates.data?.running
 	return (
 		<div className="mx-auto max-w-270 py-3">
@@ -88,7 +88,7 @@ function Overview() {
 	const servers = useQuery(serversQuery(w.id))
 	const u = updates.data
 	const offer = u?.offer
-	const settings = (sec: string) => `/w/${w.id}/control/settings?sec=${sec}`
+	const settings = (sec: string) => `/${w.id}/control/settings?sec=${sec}`
 	const last = backup.data?.coverage.lastOk
 	return (
 		<div className="grid grid-cols-1 gap-10">
@@ -141,7 +141,7 @@ function Overview() {
 							return (
 								<li key={s.id}>
 									<Go
-										href={`/w/${w.id}/servers/${s.id}`}
+										href={`/${w.id}/servers/${s.name}`}
 										className="flex items-center gap-3 py-3 hover:bg-sunken"
 									>
 										<b className="min-w-0 flex-1 font-medium">{s.name}</b>

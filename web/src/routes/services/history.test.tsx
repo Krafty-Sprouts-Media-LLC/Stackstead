@@ -95,11 +95,11 @@ describe('deploy history', () => {
 			},
 			[`GET ${W}/services/s1/triggers`]: { body: { triggers: [] } },
 		})
-		renderAt('/w/w1/projects/p1/deployments?part=s1')
+		renderAt('/w1/apps/p1/deployments?part=s1')
 		expect(await screen.findByText('Built from Git')).toBeInTheDocument()
 		expect(screen.getByText('From registry')).toBeInTheDocument()
 		const link = screen.getByRole('link', { name: '4f1c2a9' })
-		expect(link).toHaveAttribute('href', '/w/w1/deployments/d2')
+		expect(link).toHaveAttribute('href', '/w1/deployments/d2')
 	})
 })
 
@@ -137,7 +137,7 @@ describe('a service without tabs', () => {
 
 	it("opens its app's page: the part page folded into the app's tabs", async () => {
 		svcApi()
-		renderAt('/w/w1/projects/p1')
+		renderAt('/w1/apps/p1')
 		expect(await screen.findByRole('heading', { level: 1, name: /portal/ })).toBeInTheDocument()
 		expect(screen.getByRole('navigation', { name: 'App sections' })).toBeInTheDocument()
 	})
@@ -166,7 +166,7 @@ describe('a service without tabs', () => {
 			},
 			[`GET ${W}/services/s1/triggers`]: { body: { triggers: [] } },
 		})
-		renderAt('/w/w1/projects/p1/deployments?part=s1')
+		renderAt('/w1/apps/p1/deployments?part=s1')
 		expect(await screen.findByText('Add SMS booking reminders')).toBeInTheDocument()
 	})
 
@@ -179,7 +179,7 @@ describe('a service without tabs', () => {
 			},
 			{ schedule: '0 3 * * *' },
 		)
-		renderAt('/w/w1/projects/p1/deployments?part=s1')
+		renderAt('/w1/apps/p1/deployments?part=s1')
 		expect(await screen.findByRole('heading', { name: 'Runs' })).toBeInTheDocument()
 	})
 })

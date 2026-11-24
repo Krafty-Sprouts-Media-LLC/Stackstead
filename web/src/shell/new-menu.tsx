@@ -142,11 +142,11 @@ export function NewMenu({ folded }: { folded: boolean }) {
 		inProject: project && env ? { name: project.name, envId: env.id } : undefined,
 	})
 	const choose = (kind: NewKind) => {
-		if (kind === 'app') return navigate({ href: `/w/${id}/new/app` })
-		if (kind === 'server') return navigate({ href: `/w/${id}/new/server` })
-		if (kind === 'person') return navigate({ href: `/w/${id}/settings/people` })
-		if (kind === 'dokploy') return navigate({ href: `/w/${id}/imports` })
-		if ((kind === 'service' || kind === 'database') && !env) return navigate({ href: `/w/${id}/projects` })
+		if (kind === 'app') return navigate({ href: `/${id}/new/app` })
+		if (kind === 'server') return navigate({ href: `/${id}/new/server` })
+		if (kind === 'person') return navigate({ href: `/${id}/settings/people` })
+		if (kind === 'dokploy') return navigate({ href: `/${id}/imports` })
+		if ((kind === 'service' || kind === 'database') && !env) return navigate({ href: `/${id}/apps` })
 		setOpen(kind)
 	}
 	// A menu where nothing can be made (a viewer's) is not offered at all.

@@ -47,7 +47,7 @@ describe('helper updates', () => {
 		const calls = api(true, () => ({ body: STATUS }), {
 			'POST /api/v1/admin/helper-updates/pause': { body: { ok: true } },
 		})
-		renderAt('/w/w1/servers')
+		renderAt('/w1/servers')
 		const card = await screen.findByRole('region', { name: 'Helper updates' })
 		expect(
 			await within(card).findByText(
@@ -66,7 +66,7 @@ describe('helper updates', () => {
 				return { body: { ok: true } }
 			},
 		})
-		renderAt('/w/w1/servers')
+		renderAt('/w1/servers')
 		const card = await screen.findByRole('region', { name: 'Helper updates' })
 		expect(await within(card).findByText('Paused')).toBeInTheDocument()
 		expect(
@@ -85,7 +85,7 @@ describe('helper updates', () => {
 				reason: 'a server could not update: the download does not match its checksum',
 			},
 		}))
-		renderAt('/w/w1/servers')
+		renderAt('/w1/servers')
 		const card = await screen.findByRole('region', { name: 'Helper updates' })
 		expect(
 			await within(card).findByText(
@@ -97,7 +97,7 @@ describe('helper updates', () => {
 
 	it('is not shown to people who are not instance admins', async () => {
 		const calls = api(false, () => ({ body: STATUS }))
-		renderAt('/w/w1/servers')
+		renderAt('/w1/servers')
 		await screen.findByRole('link', { name: /^web-01/ })
 		expect(screen.queryByRole('region', { name: 'Helper updates' })).not.toBeInTheDocument()
 		expect(calls.some((c) => c.path === '/api/v1/admin/helper-updates')).toBe(false)
@@ -105,7 +105,7 @@ describe('helper updates', () => {
 
 	it('is not shown when updates are not set up', async () => {
 		api(true, () => apiError(404, 'not_found', 'Not found.'))
-		renderAt('/w/w1/servers')
+		renderAt('/w1/servers')
 		await screen.findByRole('link', { name: /^web-01/ })
 		await waitFor(() =>
 			expect(screen.queryByRole('region', { name: 'Helper updates' })).not.toBeInTheDocument(),
@@ -114,7 +114,7 @@ describe('helper updates', () => {
 
 	it('is not shown on a development build, which never rolls out', async () => {
 		api(true, () => ({ body: { ...STATUS, target: 'dev', updated: 1, total: 1 } }))
-		renderAt('/w/w1/servers')
+		renderAt('/w1/servers')
 		await screen.findByRole('link', { name: /^web-01/ })
 		// Give the status time to load before checking it stays hidden.
 		await new Promise((r) => setTimeout(r, 300))
@@ -130,7 +130,7 @@ describe('server software', () => {
 				body: { range: '24h', stepSeconds: 60, times: [], cpuPct: [], memPct: [], diskPct: [] },
 			},
 		})
-		renderAt('/w/w1/servers/s1')
+		renderAt('/w1/servers/s1')
 		const panel = await screen.findByRole('region', { name: 'What runs here' })
 		expect(within(panel).getByText('28.1.1')).toBeInTheDocument()
 		expect(within(panel).getByText('v2.10.0')).toBeInTheDocument()
@@ -153,7 +153,7 @@ describe('server software', () => {
 				body: { range: '24h', stepSeconds: 60, times: [], cpuPct: [], memPct: [], diskPct: [] },
 			},
 		})
-		renderAt('/w/w1/servers/s1')
+		renderAt('/w1/servers/s1')
 		const panel = await screen.findByRole('region', { name: 'What runs here' })
 		expect(within(panel).getByText(/29\.9\.3 is current/)).toBeInTheDocument()
 		expect(within(panel).getByText(/apt-get install --only-upgrade docker-ce/)).toBeInTheDocument()
@@ -167,7 +167,7 @@ describe('server software', () => {
 				body: { servers: [{ ...SERVER, dockerBehind: true, dockerCurrent: '29.9.3' }] },
 			},
 		})
-		renderAt('/w/w1/servers')
+		renderAt('/w1/servers')
 		expect(await screen.findByText('Docker Engine is behind')).toBeInTheDocument()
 	})
 })

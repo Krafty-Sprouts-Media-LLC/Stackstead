@@ -9,7 +9,7 @@ import { Empty } from '../empty'
 
 /** Renders the page while the person is a member, else says they no longer are. */
 export function WorkspaceGate() {
-	const { ws } = useParams({ from: '/shell/w/$ws' })
+	const { ws } = useParams({ from: '/shell/$ws' })
 	const me = useMe()
 	const navigate = useNavigate()
 	const member = me.data?.workspaces.some((w) => w.id === ws)

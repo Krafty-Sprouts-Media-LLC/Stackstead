@@ -23,7 +23,7 @@ export interface Alert {
 	matters: string
 	todo: string
 	detail: string
-	/** A dashboard path ("/w/..."). */
+	/** A dashboard path ("/<workspace>/..."). */
 	link: string
 	/** Why it happened, as far as Stackstead can tell; absent for kinds that take none. */
 	cause?: AlertCause | null

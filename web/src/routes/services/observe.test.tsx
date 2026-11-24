@@ -101,7 +101,7 @@ function api(extra: Record<string, Reply | ((b: unknown) => Reply)> = {}, port =
 describe('Metrics', () => {
 	it('metrics shows requests and errors for a site', async () => {
 		api()
-		renderAt('/w/w1/projects/p1/metrics?part=s1')
+		renderAt('/w1/apps/p1/metrics?part=s1')
 		expect(await screen.findByRole('heading', { name: 'Requests' })).toBeInTheDocument()
 		expect(screen.getByRole('heading', { name: 'Errors' })).toBeInTheDocument()
 		expect(screen.getByRole('heading', { name: 'Response time' })).toBeInTheDocument()
@@ -111,7 +111,7 @@ describe('Metrics', () => {
 
 	it('a service without a site has no request charts', async () => {
 		api({}, 0)
-		renderAt('/w/w1/projects/p1/metrics?part=s1')
+		renderAt('/w1/apps/p1/metrics?part=s1')
 		expect(await screen.findByRole('heading', { name: 'CPU' })).toBeInTheDocument()
 		expect(screen.queryByRole('heading', { name: 'Requests' })).not.toBeInTheDocument()
 	})
@@ -123,7 +123,7 @@ describe('Logs search', () => {
 			[`GET ${W}/services/s1/logs`]: { body: {} },
 		})
 		mockSearch(calls)
-		renderAt('/w/w1/projects/p1/logs?part=s1')
+		renderAt('/w1/apps/p1/logs?part=s1')
 		fireEvent.click(await screen.findByRole('button', { name: 'Search kept output' }))
 		fireEvent.change(screen.getByLabelText('Search for'), { target: { value: "'; rm -rf /" } })
 		fireEvent.click(screen.getByRole('button', { name: 'Search' }))
@@ -171,7 +171,7 @@ describe('Logs search', () => {
 			},
 		})
 		mockSearch(calls)
-		renderAt('/w/w1/projects/p1/logs?part=s1')
+		renderAt('/w1/apps/p1/logs?part=s1')
 		fireEvent.click(await screen.findByRole('button', { name: 'Search kept output' }))
 		fireEvent.click(screen.getByRole('button', { name: 'Search' }))
 		fireEvent.click(await screen.findByRole('button', { name: 'Lines around this one' }))
@@ -182,7 +182,7 @@ describe('Logs search', () => {
 
 	it('the histogram marks error minutes', async () => {
 		api()
-		renderAt('/w/w1/projects/p1/logs?part=s1')
+		renderAt('/w1/apps/p1/logs?part=s1')
 		fireEvent.click(await screen.findByRole('button', { name: 'Search kept output' }))
 		expect(await screen.findByRole('button', { name: /7 errors/ })).toBeInTheDocument()
 		expect(screen.getAllByRole('button', { name: /: \d+ errors?$/ })).toHaveLength(1)

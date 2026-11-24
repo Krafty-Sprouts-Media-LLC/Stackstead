@@ -107,7 +107,7 @@ export function ControlSettingsPane({ section }: { section: ControlSection }) {
 		<SettingsPane
 			sections={sections}
 			current={section}
-			hrefFor={(id) => `/w/${w.id}/control/settings?sec=${id}`}
+			hrefFor={(id) => `/${w.id}/control/settings?sec=${id}`}
 		/>
 	)
 }

@@ -94,7 +94,7 @@ function Line({ ws, s }: { ws: string; s: Server }) {
 		</span>
 	)
 	return (
-		<Go href={`/w/${ws}/servers/${s.id}`} className="flex items-center gap-3.5 py-3.5 hover:bg-sunken/50">
+		<Go href={`/${ws}/servers/${s.name}`} className="flex items-center gap-3.5 py-3.5 hover:bg-sunken/50">
 			<span
 				className="grid size-8.5 shrink-0 place-items-center rounded-lg bg-sunken text-ink-2"
 				aria-hidden="true"
@@ -133,7 +133,7 @@ export function ServersPage() {
 	const canAdd = atLeast(w.role, 'admin')
 	const link = (s: Server) => (
 		<Go
-			href={`/w/${w.id}/servers/${s.id}`}
+			href={`/${w.id}/servers/${s.name}`}
 			className="font-medium text-ink underline decoration-line-strong underline-offset-2"
 		>
 			{s.name}
@@ -142,7 +142,7 @@ export function ServersPage() {
 	const list = servers.data ?? []
 	const fleet = list.length ? fleetStatus(list, link) : undefined
 	const add = canAdd && (
-		<Go href={`/w/${w.id}/new/server`} className={buttonVariants({ size: 'sm' })}>
+		<Go href={`/${w.id}/new/server`} className={buttonVariants({ size: 'sm' })}>
 			<PlusIcon aria-hidden="true" />
 			Add server
 		</Go>

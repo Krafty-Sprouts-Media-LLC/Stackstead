@@ -15,6 +15,7 @@ import { buttonVariants } from '@/components/ui/button'
 import { ago, chartTime, gb, pct, rate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { metricsQuery, serverQuery } from '@/routes/servers/queries'
+import { useAppKey } from '@/v6/apps/PartChoice'
 import { useCurrentWorkspace } from '@/workspace'
 import { Figures } from '../figures'
 import { appHue, Lane } from '../lane'
@@ -31,6 +32,7 @@ const OUTLINE = cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'border-l
 /** One server's Overview. */
 export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 	const w = useCurrentWorkspace()
+	const appKey = useAppKey()
 	const navigate = useNavigate()
 	const server = useQuery(serverQuery(w.id, id))
 	const s = server.data as (Server & Software) | undefined
@@ -48,7 +50,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 						? 'It may belong to another workspace, or it was removed.'
 						: `It could not be read. ${server.error?.message}`}
 				</p>
-				<Go href={`/w/${w.id}/servers`} className={cn(OUTLINE, 'mt-4')}>
+				<Go href={`/${w.id}/servers`} className={cn(OUTLINE, 'mt-4')}>
 					All servers
 				</Go>
 			</div>
@@ -107,7 +109,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 			<ServerHead
 				s={s}
 				tab="overview"
-				onInstall={() => navigate({ href: `/w/${w.id}/new/server?name=${encodeURIComponent(s.name)}` })}
+				onInstall={() => navigate({ href: `/${w.id}/new/server?name=${encodeURIComponent(s.name)}` })}
 			/>
 
 			<section aria-label="Figures" className="mt-7">
@@ -158,8 +160,8 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 							options={RANGES}
 							onChange={(r) =>
 								navigate({
-									to: '/w/$ws/servers/$id',
-									params: { ws: w.id, id: s.id },
+									to: '/$ws/servers/$id',
+									params: { ws: w.id, id: s.name },
 									search: { range: r === '24h' ? undefined : r },
 								})
 							}
@@ -274,7 +276,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 						apps={apps.map((a) => ({
 							id: a.projectId,
 							name: a.name,
-							href: `/w/${w.id}/projects/${a.projectId}`,
+							href: `/${w.id}/apps/${appKey(a.projectId)}`,
 							hue: appHue(a.name),
 							parts: a.parts.map((p) => ({
 								name: p.name,
@@ -291,7 +293,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 						const bytes = a.parts.reduce((t, p) => t + p.memBytes, 0)
 						return (
 							<li key={a.projectId} className="flex items-center gap-3 py-2.5">
-								<Go href={`/w/${w.id}/projects/${a.projectId}`} className="font-medium hover:text-brand">
+								<Go href={`/${w.id}/apps/${appKey(a.projectId)}`} className="font-medium hover:text-brand">
 									{a.name}
 								</Go>
 								<span className="text-note text-ink-3">

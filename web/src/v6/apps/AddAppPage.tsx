@@ -73,7 +73,7 @@ export function AddAppPage({ server }: { server?: string }) {
 					title="Add a server first"
 					text="An app needs somewhere to run. One command, and a server joins in about a minute."
 					action={
-						<Go href={`/w/${w.id}/new/server`} className={LINK_BUTTON}>
+						<Go href={`/${w.id}/new/server`} className={LINK_BUTTON}>
 							Add a server
 						</Go>
 					}
@@ -87,7 +87,7 @@ export function AddAppPage({ server }: { server?: string }) {
 					title="Connect GitHub first"
 					text="Stackstead reads your app from its repository. Connect GitHub in a new tab, share the repositories you want, then come back: this list fills in by itself."
 					action={
-						<a href={`/w/${w.id}/settings/github`} target="_blank" rel="noreferrer" className={LINK_BUTTON}>
+						<a href={`/${w.id}/settings/github`} target="_blank" rel="noreferrer" className={LINK_BUTTON}>
 							Connect GitHub
 						</a>
 					}
@@ -121,7 +121,7 @@ export function AddAppPage({ server }: { server?: string }) {
 						<span className="inline-flex items-center gap-1.5 opacity-70">
 							A Compose file <Tag>Coming soon</Tag>
 						</span>
-						<Go href={`/w/${w.id}/imports`} className="text-brand hover:underline">
+						<Go href={`/${w.id}/imports`} className="text-brand hover:underline">
 							From Dokploy
 						</Go>
 					</p>
@@ -245,7 +245,7 @@ function Choose({
 			// before their first start, the copy starts them, and the web and
 			// worker parts start at the switch, so no job runs twice.
 			if (fromDokploy) {
-				navigate({ href: `/w/${w.id}/imports?into=${m.projectId}` })
+				navigate({ href: `/${w.id}/imports?into=${m.projectId}` })
 				return
 			}
 			// Databases first, each once; then the app's parts as one group.
@@ -677,11 +677,11 @@ function Deploying({ id, name, projectId }: { id: string; name: string; projectI
 				</pre>
 				<div className="flex flex-wrap gap-2">
 					{projectId && (
-						<Go href={`/w/${w.id}/projects/${projectId}`} className={LINK_BUTTON}>
+						<Go href={`/${w.id}/apps/${projectId}`} className={LINK_BUTTON}>
 							Open {name}
 						</Go>
 					)}
-					<Go href={`/w/${w.id}/deployments/${id}`} className="px-3 py-1.5 text-ui text-ink-2 underline">
+					<Go href={`/${w.id}/deployments/${id}`} className="px-3 py-1.5 text-ui text-ink-2 underline">
 						The whole deploy, step by step
 					</Go>
 				</div>

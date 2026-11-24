@@ -72,7 +72,7 @@ export function ImportsPage({ into }: { into?: string }) {
 								h: 'Project',
 								cell: (m) => (
 									<Go
-										href={`/w/${ws}/imports/${m.id}`}
+										href={`/${ws}/imports/${m.id}`}
 										className="font-medium break-all underline-offset-2 hover:underline"
 									>
 										{m.projectName || m.dokployUrl}
@@ -125,7 +125,7 @@ function Connect({ ws, into }: { ws: string; into?: string }) {
 	})
 	const choosing = useMutation({
 		mutationFn: () => choose(ws, found?.id ?? '', project, server, (into && app?.name) || name, into),
-		onSuccess: () => navigate({ href: `/w/${ws}/imports/${found?.id}` }),
+		onSuccess: () => navigate({ href: `/${ws}/imports/${found?.id}` }),
 		onError: (e: Error) => setError(e.message),
 	})
 	if (!found)

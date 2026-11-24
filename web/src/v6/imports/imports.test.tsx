@@ -101,7 +101,7 @@ describe('Moving in from Dokploy', () => {
 
 	it("connect shows each server's SSH line with a copy button", async () => {
 		api(move())
-		renderAt('/w/w1/imports/m1')
+		renderAt('/w1/imports/m1')
 		const lines = await screen.findAllByText(/authorized_keys|second-line/, { selector: 'code' })
 		expect(lines.length).toBeGreaterThanOrEqual(2)
 		expect(screen.getAllByRole('button', { name: /^Copy the line for/ })).toHaveLength(2)
@@ -138,7 +138,7 @@ describe('Moving in from Dokploy', () => {
 				}),
 			),
 		)
-		renderAt('/w/w1/imports/m1')
+		renderAt('/w1/imports/m1')
 		expect(await screen.findByText('Comes over 1')).toBeInTheDocument()
 		expect(screen.getByText('Data needs a step 1')).toBeInTheDocument()
 		expect(screen.getByText('Stays behind 1')).toBeInTheDocument()
@@ -163,7 +163,7 @@ describe('Moving in from Dokploy', () => {
 			),
 			{ [`POST ${M}/items/i1/start-on-dokploy`]: { body: {} } },
 		)
-		renderAt('/w/w1/imports/m1')
+		renderAt('/w1/imports/m1')
 		expect(await screen.findByText(/412880 on Dokploy, 412871 here/)).toBeInTheDocument()
 		fireEvent.click(screen.getByRole('button', { name: 'Start it on Dokploy again' }))
 		await waitFor(() => expect(calls.some((c) => c.path === `${M}/items/i1/start-on-dokploy`)).toBe(true))
@@ -191,7 +191,7 @@ describe('Moving in from Dokploy', () => {
 			),
 			{ [`POST ${M}/switch`]: { body: { switching: 2 } } },
 		)
-		renderAt('/w/w1/imports/m1')
+		renderAt('/w1/imports/m1')
 		fireEvent.click(await screen.findByRole('button', { name: 'Choose what to switch' }))
 		fireEvent.click(screen.getByRole('checkbox', { name: 'shop-web' }))
 		fireEvent.click(screen.getByRole('checkbox', { name: 'florist-db' }))
@@ -235,7 +235,7 @@ describe('Moving in from Dokploy', () => {
 				}),
 			),
 		)
-		renderAt('/w/w1/imports/m1')
+		renderAt('/w1/imports/m1')
 		const row = (await screen.findByText('shop.example', { selector: 'td' })).closest('tr') as HTMLElement
 		expect(within(row).getByText(/still points to 65.108.12.40/)).toBeInTheDocument()
 		const done = screen.getByText('www.shop.example', { selector: 'td' }).closest('tr') as HTMLElement
@@ -267,7 +267,7 @@ describe('Moving in from Dokploy', () => {
 				},
 			},
 		)
-		renderAt('/w/w1/imports/m1')
+		renderAt('/w1/imports/m1')
 		fireEvent.click(await screen.findByRole('button', { name: 'Finish the move' }))
 		await waitFor(() => expect(calls.some((c) => c.path === `${M}/finish`)).toBe(true))
 		expect(
@@ -309,7 +309,7 @@ describe('a move into an app (Add an app, data from Dokploy)', () => {
 			[`POST ${M}/attach`]: { body: {} },
 			[`POST ${M}/copy`]: { body: {} },
 		})
-		renderAt('/w/w1/imports/m1')
+		renderAt('/w1/imports/m1')
 		expect(await screen.findByText("Pair Telema's parts with Dokploy")).toBeInTheDocument()
 		expect(await screen.findByLabelText('What telema-db fills')).toHaveValue('sp')
 		expect(screen.getByText(/Stays behind on Dokploy: tools/)).toBeInTheDocument()
@@ -334,7 +334,7 @@ describe('a move into an app (Add an app, data from Dokploy)', () => {
 			},
 			[`POST ${M}/choose`]: { body: { hosts: [] } },
 		})
-		renderAt('/w/w1/imports?into=p1')
+		renderAt('/w1/imports?into=p1')
 		expect(await screen.findByText('Bring its data from Dokploy')).toBeInTheDocument()
 		await userEvent.type(screen.getByLabelText(/Dokploy address|address/i), 'https://dokploy.example.com')
 		await userEvent.type(screen.getByLabelText(/API key/i), 'k')

@@ -149,10 +149,10 @@ export function AddServerPage({ name: initial = '' }: { name?: string }) {
 								Which of your apps would fit, with room to spare. <Tag>Coming soon</Tag>
 							</p>
 							<div className="mt-4 flex flex-wrap gap-2">
-								<Go href={`/w/${w.id}/new/app`} className={buttonVariants()}>
+								<Go href={`/${w.id}/new/app`} className={buttonVariants()}>
 									Add its first app
 								</Go>
-								<Go href={`/w/${w.id}/servers/${joined.id}`} className={buttonVariants({ variant: 'ghost' })}>
+								<Go href={`/${w.id}/servers/${joined.name}`} className={buttonVariants({ variant: 'ghost' })}>
 									Open {name}
 								</Go>
 							</div>

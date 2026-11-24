@@ -30,7 +30,7 @@ const alert = (over: Partial<Alert> = {}): Alert => ({
 	matters: 'Its site, and anything that depends on it, is down.',
 	todo: 'Open its logs to see why it cannot start.',
 	detail: 'The last copy ended with exit code 137.',
-	link: '/w/w1/projects/p1/logs?part=s1',
+	link: '/w1/apps/p1/logs?part=s1',
 	...over,
 })
 
@@ -70,13 +70,13 @@ const problem = (title: string) => screen.findByRole('article', { name: title })
 describe('Alerts', () => {
 	it('each open problem shows its cause and what to do, worst first, its title a link', async () => {
 		api()
-		renderAt('/w/w1/alerts')
+		renderAt('/w1/alerts')
 		const p = await problem('Stopped: shop-web')
 		expect(within(p).getByText(/shop-web has had no running copy for 12 minutes\./)).toBeInTheDocument()
 		expect(within(p).getByText(/Open its logs to see why it cannot start\./)).toBeInTheDocument()
 		expect(within(p).getByRole('link', { name: 'Stopped: shop-web' })).toHaveAttribute(
 			'href',
-			'/w/w1/projects/p1/logs?part=s1',
+			'/w1/apps/p1/logs?part=s1',
 		)
 		const all = screen.getAllByRole('article').map((x) => x.textContent ?? '')
 		expect(all[0]).toContain('Stopped: shop-web')
@@ -85,7 +85,7 @@ describe('Alerts', () => {
 
 	it('a developer quiets a problem for an hour from its row, and has no rule to turn off', async () => {
 		const calls = api('developer', { [`POST ${W}/alerts/a1/snooze`]: { body: { id: 'a1' } } })
-		renderAt('/w/w1/alerts')
+		renderAt('/w1/alerts')
 		const p = await problem('Stopped: shop-web')
 		fireEvent.click(within(p).getByRole('button', { name: 'Quiet for an hour' }))
 		await waitFor(() => expect(calls.some((c) => c.path === `${W}/alerts/a1/snooze`)).toBe(true))
@@ -97,7 +97,7 @@ describe('Alerts', () => {
 
 	it('a viewer sees the problem but cannot quiet it', async () => {
 		api('viewer')
-		renderAt('/w/w1/alerts')
+		renderAt('/w1/alerts')
 		const p = await problem('Stopped: shop-web')
 		expect(within(p).queryByRole('button', { name: 'Quiet for an hour' })).not.toBeInTheDocument()
 		expect(within(p).queryByRole('button', { name: /^More/ })).not.toBeInTheDocument()
@@ -105,7 +105,7 @@ describe('Alerts', () => {
 
 	it("an admin turns a problem's rule off from its row", async () => {
 		const calls = api('admin', { [`POST ${W}/alerts/mute`]: { body: {} } })
-		renderAt('/w/w1/alerts')
+		renderAt('/w1/alerts')
 		const p = await problem('Stopped: shop-web')
 		await userEvent.click(within(p).getByRole('button', { name: 'More: Stopped: shop-web' }))
 		await userEvent.click(await screen.findByRole('menuitem', { name: 'Turn this rule off for shop-web' }))
@@ -119,7 +119,7 @@ describe('Alerts', () => {
 
 	it('nothing open says so', async () => {
 		api('owner', { [`GET ${W}/alerts?state=open`]: { body: { alerts: [] } } })
-		renderAt('/w/w1/alerts')
+		renderAt('/w1/alerts')
 		expect(await screen.findByText(/^All clear\./)).toBeInTheDocument()
 		expect(screen.getByText('Nothing needs you.')).toBeInTheDocument()
 	})
@@ -139,7 +139,7 @@ describe('Alerts', () => {
 				},
 			},
 		})
-		renderAt('/w/w1/alerts')
+		renderAt('/w1/alerts')
 		const ended = await screen.findByRole('region', { name: 'Ended' })
 		expect(await within(ended).findByText('Stopped: shop-web')).toBeInTheDocument()
 		expect(within(ended).getByText(/Lasted 12 minutes\./)).toBeInTheDocument()
@@ -147,7 +147,7 @@ describe('Alerts', () => {
 
 	it('the old history address is not a page', async () => {
 		api('owner')
-		renderAt('/w/w1/alerts/history')
+		renderAt('/w1/alerts/history')
 		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
 	})
 })
@@ -155,7 +155,7 @@ describe('Alerts', () => {
 describe('The bell', () => {
 	it('the bell counts open alerts', async () => {
 		api()
-		renderAt('/w/w1/alerts')
+		renderAt('/w1/alerts')
 		const bell = await screen.findByRole('button', { name: '2 open alerts' })
 		fireEvent.click(bell)
 		expect(await screen.findByRole('link', { name: 'All alerts' })).toBeInTheDocument()
@@ -174,10 +174,10 @@ describe('The bell, updates', () => {
 				},
 			},
 		})
-		renderAt('/w/w1/alerts')
+		renderAt('/w1/alerts')
 		fireEvent.click(await screen.findByRole('button', { name: '2 open alerts' }))
 		const link = await screen.findByRole('link', { name: /Stackstead v0\.3\.0-rc\.2 is available/ })
-		expect(link).toHaveAttribute('href', '/w/w1/control/settings?sec=updates')
+		expect(link).toHaveAttribute('href', '/w1/control/settings?sec=updates')
 	})
 })
 
@@ -190,7 +190,7 @@ describe('Home', () => {
 			},
 			[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
 		})
-		renderAt('/w/w1')
+		renderAt('/w1')
 		await screen.findByRole('heading', { name: /^For you/ })
 		const items = await screen.findAllByRole('article')
 		expect(items[0]).toHaveTextContent('Stopped: shop-web')
@@ -221,7 +221,7 @@ describe('Paused checks', () => {
 			},
 			[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
 		})
-		renderAt('/w/w1')
+		renderAt('/w1')
 		expect(await screen.findByRole('heading', { name: 'Checks are paused' })).toBeInTheDocument()
 		expect(screen.queryByText('edge-01 is not reporting')).not.toBeInTheDocument()
 	})
@@ -238,7 +238,7 @@ describe('Alert causes', () => {
 				{ at: '2026-11-20T17:52:00Z', text: 'Stopped by Docker for memory (exit 137)' },
 				{ text: 'Before that change it used about 400 MB' },
 			],
-			action: { label: 'Change its memory', link: '/w/w1/projects/p1/settings?part=s1&sec=parts' },
+			action: { label: 'Change its memory', link: '/w1/apps/p1/settings?part=s1&sec=parts' },
 			held: false,
 		},
 	})
@@ -246,14 +246,14 @@ describe('Alert causes', () => {
 
 	it('a problem shows its cause and its fix as a button', async () => {
 		one(oom)
-		renderAt('/w/w1/alerts')
+		renderAt('/w1/alerts')
 		const p = await problem('Stopped: shop-web')
 		expect(
 			within(p).getByText(/It ran out of memory\. Docker stopped it at its 1 GB limit\./),
 		).toBeInTheDocument()
 		expect(within(p).getByRole('link', { name: 'Change its memory' })).toHaveAttribute(
 			'href',
-			'/w/w1/projects/p1/settings?part=s1&sec=parts',
+			'/w1/apps/p1/settings?part=s1&sec=parts',
 		)
 	})
 
@@ -265,12 +265,12 @@ describe('Alert causes', () => {
 					text: 'Began 2 minutes after Adaeze: Set variable DATABASE_URL for shop-web.',
 					short: 'a variables change',
 					facts: [],
-					action: { label: 'See that change', link: '/w/w1/projects/p1/variables?part=s1' },
+					action: { label: 'See that change', link: '/w1/apps/p1/variables?part=s1' },
 					held: false,
 				},
 			}),
 		)
-		renderAt('/w/w1/alerts')
+		renderAt('/w1/alerts')
 		const p = await problem('Stopped: shop-web')
 		expect(within(p).getByText(/A match in time, not proof\./)).toBeInTheDocument()
 	})
@@ -299,7 +299,7 @@ describe('Alert causes', () => {
 								text: 'Nothing Stackstead checks explains it.',
 								short: 'no clear cause',
 								facts: [],
-								action: { label: 'See its last log lines', link: '/w/w1/projects/p1/logs?part=s1' },
+								action: { label: 'See its last log lines', link: '/w1/apps/p1/logs?part=s1' },
 								held: false,
 							},
 						}),
@@ -307,7 +307,7 @@ describe('Alert causes', () => {
 				},
 			},
 		})
-		renderAt('/w/w1/alerts')
+		renderAt('/w1/alerts')
 		const p = await problem('Stopped: shop-web')
 		expect(within(p).getByText(/shop-web has had no running copy/)).toBeInTheDocument()
 		expect(await within(p).findByRole('button', { name: /Ask why/ })).toBeInTheDocument()
@@ -330,13 +330,13 @@ describe('Alert causes', () => {
 				text: 'Its server, edge-01, stopped reporting.',
 				short: 'edge-01 stopped reporting',
 				facts: [],
-				action: { label: "Open edge-01's alert", link: '/w/w1/alerts?alert=a9' },
+				action: { label: "Open edge-01's alert", link: '/w1/alerts?alert=a9' },
 				causedBy: 'a9',
 				held: true,
 			},
 		})
 		api('owner', { [`GET ${W}/alerts?state=open`]: { body: { alerts: [held, server] } } })
-		const router = renderAt('/w/w1/alerts')
+		const router = renderAt('/w1/alerts')
 		const p = await problem('Stopped: shop-web')
 		expect(within(p).getByText(/Not sent on its own: edge-01's alert covers it/)).toBeInTheDocument()
 		fireEvent.click(within(p).getByRole('link', { name: "Open edge-01's alert" }))

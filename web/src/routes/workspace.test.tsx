@@ -75,7 +75,7 @@ function api(
 describe('servers', () => {
 	it('viewer does not see Add server', async () => {
 		api('viewer', [])
-		renderAt('/w/w1/servers')
+		renderAt('/w1/servers')
 		expect(await screen.findByText('No servers yet')).toBeInTheDocument()
 		expect(screen.getByText('An owner or admin of this workspace can add one.')).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Add server' })).not.toBeInTheDocument()
@@ -83,16 +83,13 @@ describe('servers', () => {
 
 	it('empty servers list shows add action', async () => {
 		api('admin', [])
-		renderAt('/w/w1/servers')
-		expect(await screen.findByRole('link', { name: 'Add server' })).toHaveAttribute(
-			'href',
-			'/w/w1/new/server',
-		)
+		renderAt('/w1/servers')
+		expect(await screen.findByRole('link', { name: 'Add server' })).toHaveAttribute('href', '/w1/new/server')
 	})
 
 	it('shows no numbers for a server that is not reporting', async () => {
 		api('owner', [server({ status: 'offline', statusSentence: 'Not reporting since 09:00 (2 h).' })])
-		renderAt('/w/w1/servers')
+		renderAt('/w1/servers')
 		expect((await screen.findAllByText('No live data')).length).toBe(3)
 		expect(screen.queryByRole('meter')).not.toBeInTheDocument()
 	})
@@ -103,7 +100,7 @@ describe('servers', () => {
 			'GET /api/v1/workspaces/w1/servers/s1/metrics?range=24h': { body: metrics('24h') },
 			'GET /api/v1/workspaces/w1/servers/s1/metrics?range=7d': { body: metrics('7d') },
 		})
-		const router = renderAt('/w/w1/servers/s1')
+		const router = renderAt('/w1/servers/s1')
 		await userEvent.click(await screen.findByRole('radio', { name: '7 days' }))
 		await waitFor(() => expect(calls.some((c) => c.path.endsWith('metrics?range=7d'))).toBe(true))
 		expect(router.state.location.search).toEqual({ range: '7d' })
@@ -114,7 +111,7 @@ describe('servers', () => {
 			'GET /api/v1/workspaces/w1/servers/s1': { body: server() },
 			'DELETE /api/v1/workspaces/w1/servers/s1': { body: { ok: true } },
 		})
-		const router = renderAt('/w/w1/servers/s1/settings?sec=danger')
+		const router = renderAt('/w1/servers/s1/settings?sec=danger')
 		const danger = await screen.findByRole('region', { name: 'Danger zone' })
 		await userEvent.click(within(danger).getByRole('button', { name: 'Remove' }))
 		const dialog = await screen.findByRole('alertdialog')
@@ -124,13 +121,13 @@ describe('servers', () => {
 		expect(confirm).toBeDisabled()
 		await userEvent.type(within(dialog).getByLabelText(/to confirm/), '1')
 		await userEvent.click(confirm)
-		await waitFor(() => expect(router.state.location.pathname).toBe('/w/w1/servers'))
+		await waitFor(() => expect(router.state.location.pathname).toBe('/w1/servers'))
 		expect(calls.some((c) => c.method === 'DELETE')).toBe(true)
 	})
 
 	it('only owners can remove', async () => {
 		api('admin', [server()], { 'GET /api/v1/workspaces/w1/servers/s1': { body: server() } })
-		renderAt('/w/w1/servers/s1/settings?sec=danger')
+		renderAt('/w1/servers/s1/settings?sec=danger')
 		const danger = await screen.findByRole('region', { name: 'Danger zone' })
 		expect(within(danger).getByRole('button', { name: 'Remove' })).toBeDisabled()
 	})
@@ -140,18 +137,18 @@ describe('shell', () => {
 	it('opens the first workspace from /', async () => {
 		api('owner', [])
 		const router = renderAt('/')
-		await waitFor(() => expect(router.state.location.pathname).toBe('/w/w1'))
+		await waitFor(() => expect(router.state.location.pathname).toBe('/w1'))
 	})
 
 	it('treats a workspace the person is not in as not found', async () => {
 		api('owner', [])
-		renderAt('/w/someone-else')
+		renderAt('/someone-else')
 		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
 	})
 
 	it('workspace switcher lists memberships only', async () => {
 		api('owner', [])
-		renderAt('/w/w1')
+		renderAt('/w1')
 		await userEvent.click(await screen.findByRole('button', { name: /Switch workspace/ }))
 		const items = await screen.findAllByRole('menuitem')
 		expect(items.map((i) => i.textContent)).toEqual(['HPHarbour & Pine', 'OBOkafor Bakeries'])
@@ -159,19 +156,19 @@ describe('shell', () => {
 
 	it("an instance admin reaches the control server's page; it is not one of the workspace's sections", async () => {
 		api('owner', [], {}, true)
-		renderAt('/w/w1/control/settings?sec=updates')
+		renderAt('/w1/control/settings?sec=updates')
 		expect(await screen.findByRole('heading', { level: 1, name: 'The control server' })).toBeInTheDocument()
 	})
 
 	it("someone who is not an instance admin does not reach the control server's page", async () => {
 		api('owner', [])
-		renderAt('/w/w1/control/settings?sec=updates')
+		renderAt('/w1/control/settings?sec=updates')
 		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
 	})
 
 	it("the workspace's Settings list only its own sections", async () => {
 		api('owner', [])
-		renderAt('/w/w1/settings/people')
+		renderAt('/w1/settings/people')
 		const nav = await screen.findByRole('navigation', { name: 'Sections' })
 		expect(within(nav).getByRole('link', { name: 'People' })).toHaveAttribute('aria-current', 'page')
 		expect(within(nav).queryByRole('link', { name: /installation|control server/i })).not.toBeInTheDocument()
@@ -182,19 +179,19 @@ describe('sections as addresses', () => {
 	// No address is kept for old pages (the owner, 2026-11-24): a part has no page of its own.
 	it("a part's old address is not a page", async () => {
 		api('owner', [])
-		renderAt('/w/w1/services/s1')
+		renderAt('/w1/services/s1')
 		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
 	})
 
 	it('an unknown section is not found', async () => {
 		api('owner', [])
-		renderAt('/w/w1/projects/p1/nope')
+		renderAt('/w1/apps/p1/nope')
 		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
 	})
 
 	it("a viewer opening a service's variables is not found", async () => {
 		api('viewer', [])
-		renderAt('/w/w1/projects/p1/variables?part=s1')
+		renderAt('/w1/apps/p1/variables?part=s1')
 		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
 	})
 })

@@ -1,4 +1,4 @@
-// The workspace in the address (/w/<id>/...) and the signed-in person's role
+// The workspace in the address (/<its short name>/...) and the signed-in person's role
 // in it. Workspaces are separate: nothing on a page mixes two of them.
 import { useParams } from '@tanstack/react-router'
 import type { Me, Role } from './api/types'
@@ -26,7 +26,7 @@ export function defaultWorkspace(me: Me): MyWorkspace | undefined {
 	return me.workspaces.find((w) => w.id === last) ?? me.workspaces[0]
 }
 
-/** The workspace in the address, or undefined outside /w/<id>. */
+/** The workspace in the address, or undefined outside a workspace. */
 export function useWorkspace(): MyWorkspace | undefined {
 	const { ws } = useParams({ strict: false }) as { ws?: string }
 	const me = useMe()

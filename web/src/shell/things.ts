@@ -80,7 +80,7 @@ export function visibleSections(
 
 const ROOT: Record<ThingKind, string> = {
 	database: 'databases',
-	project: 'projects',
+	project: 'apps',
 	server: 'servers',
 	settings: 'settings',
 }
@@ -88,18 +88,18 @@ const ROOT: Record<ThingKind, string> = {
 /** Kinds with sections but no item: one per workspace. */
 const SINGLE = new Set<ThingKind>(['settings'])
 
-/** The address of a thing's section: /w/<ws>/servers/<id>/<section>, or /w/<ws>/settings/<section>. */
+/** The address of a thing's section: /<ws>/servers/<id>/<section>, or /<ws>/settings/<section>. */
 export function sectionPath(ws: string, kind: ThingKind, id: string | undefined, section: string): string {
-	return SINGLE.has(kind) ? `/w/${ws}/${ROOT[kind]}/${section}` : `/w/${ws}/${ROOT[kind]}/${id}/${section}`
+	return SINGLE.has(kind) ? `/${ws}/${ROOT[kind]}/${section}` : `/${ws}/${ROOT[kind]}/${id}/${section}`
 }
 
 /** Which thing an address is in, if any: ["server", "s1", "settings"]. */
 export function thingAt(path: string): { kind: ThingKind; id?: string; section?: string } | undefined {
 	const parts = path.split('/').filter(Boolean)
-	if (parts[0] !== 'w' || parts.length < 3) return undefined
-	const single = [...SINGLE].find((k) => ROOT[k] === parts[2])
-	if (single) return { kind: single, section: parts[3] }
-	const kind = (Object.keys(ROOT) as ThingKind[]).find((k) => ROOT[k] === parts[2] && !SINGLE.has(k))
-	if (!kind || !parts[3]) return undefined
-	return { kind, id: parts[3], section: parts[4] }
+	if (parts.length < 2) return undefined
+	const single = [...SINGLE].find((k) => ROOT[k] === parts[1])
+	if (single) return { kind: single, section: parts[2] }
+	const kind = (Object.keys(ROOT) as ThingKind[]).find((k) => ROOT[k] === parts[1] && !SINGLE.has(k))
+	if (!kind || !parts[2]) return undefined
+	return { kind, id: parts[2], section: parts[3] }
 }

@@ -95,7 +95,7 @@ export function attention(
 				icon: 'server',
 				title: `${s.name} is not reporting`,
 				body: s.statusSentence || 'Its helper has not checked in. What runs on it may still be fine.',
-				href: `/servers/${s.id}`,
+				href: `/servers/${s.name}`,
 				action: 'Open the server',
 			})
 	for (const s of servers) {
@@ -110,7 +110,7 @@ export function attention(
 				icon: 'hard-drive',
 				title: `${s.name}'s disk is ${pct}% full`,
 				body: 'A full disk stops deploys and can stop databases. Clearing the build cache and unused images is safe.',
-				href: `/servers/${s.id}/builds`,
+				href: `/servers/${s.name}`,
 				action: 'See the disk',
 			})
 	}
@@ -138,7 +138,7 @@ export function attention(
 				icon: 'layers',
 				title: `${w.count} ${w.count === 1 ? 'change waits' : 'changes wait'} to deploy in ${w.where}`,
 				body: 'Saved, not live. Review them and deploy when ready.',
-				href: w.projectId ? `/projects/${w.projectId}` : '/projects',
+				href: w.projectId ? `/apps/${w.projectId}` : '/apps',
 				action: 'Review',
 			})
 	const BACKUP: Partial<Record<ServiceCoverage['state'], [Tone, string]>> = {

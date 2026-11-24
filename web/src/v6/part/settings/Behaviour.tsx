@@ -363,7 +363,7 @@ export function DangerZone({ s }: { s: Service }) {
 					await api(`${wsPath(w.id)}/services/${s.id}`, { method: 'DELETE' })
 					toast.success(`Deleted ${s.name}. Its volumes are kept.`)
 					await refresh(w.id)
-					navigate({ to: '/w/$ws/projects/$id', params: { ws: w.id, id: s.projectId } })
+					navigate({ to: '/$ws/apps/$id', params: { ws: w.id, id: s.projectId } })
 				}}
 			/>
 		</Section>
