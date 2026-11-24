@@ -7,23 +7,34 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [0.8.0-rc.5] - 2026-11-24
+
+Every page now matches the v6 drawing, page by page: Home, Apps, an app's page and its tabs, Servers, the control server, Add an app, Add a server, Deployments, Backups, Alerts, Activity, Addresses and Settings. A database is now a part of its app, with no Databases pages. Update with the **Update** button; nothing to do on your servers. Try it on a test server before production.
+
+### Before you update
+- **The Databases pages are gone.** Bookmarks to `/<workspace>/databases/...` open nothing; open the database from its app instead.
+
+### Known issues
+- Lines the server cannot do yet are greyed and marked Coming soon. Two need server work: the control server's own figures ([#477](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/477)) and choosing what a new server does ([#478](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/478)).
+- Minor findings on the new screens: [#447](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/447) to [#452](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/452).
+- Three Go vulnerabilities reached by Stackstead's code are being fixed in a patch release ([#444](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/444)).
+- A server's own firewall (ufw) closing ports 80 and 443 is not opened or flagged yet ([#455](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/455), [#456](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/456)).
+
 ### Changed
 - **A database is now a part of its app.** The Databases list and each database's own page are gone. Open a database from its app: click it on the Overview for its address and How to connect, choose it on the Settings tab for its version, linked parts and who may connect from their computer, and find its backups and the snapshots taken before deploys on the Backups page. Search, Home and backup alerts open it there too. Nothing to do on your side; old Databases addresses no longer open.
 - **Confirmation boxes, charts and the Assistant panel match the new design.** They use the same sizes and colours as every other screen, and charts show their reading in a small dark label as in the drawing. Nothing to do on your side.
 - **Servers match the new design.** The Servers list now shows the control server, how many apps run on each server and "Healthy" or "Disk 81% full" beside each name. A server's page shows what its helper reports under its name, one chart you switch between CPU, Memory and Network, and a column with its system, security, builds and backups. Renaming a server moved to Settings, Danger zone. Nothing to do on your side.
 - **Add an app follows the drawing.** A four-way "where its code is" switch, repository rows, parts with a memory switch, "left out" cards showing where each job went, server cards, and a first deploy that shows its steps. Nothing to do.
 - **Deployments follows the v6 drawing.** One list of every deployment, newest first, with the app in grey, its state (Live, Replaced, Failed at a step), commit, who started it, when and how long. A running one opens by itself; any other opens in place with its steps and log. Cancel, Explain and Roll back to this sit on each line. The filter is gone and Show older pages back, like Activity.
-
-### Added
-- **Backups, Alerts, Activity and Addresses match the drawing more closely.** Backups lists only what each app keeps, with the size of its last backup, and no longer calls a web part "not backed up". Alerts separate problems with a line, Activity shows Stackstead's own mark and says "today" and "yesterday", and Addresses names your time zone. The development sample data now includes backups.
-- **Sample data for development.** `go run ./tools/task dev` now fills an empty development database with a sample workspace (11 apps, 3 servers, deployments and alerts, shaped like the v6 drawing), so every screen has something to show. It works on a development machine only and never touches a database that already has projects. Nothing changes for installed control servers.
-- **Home matches the drawing more closely.** Each thing that needs you has an **Ask why** button, a running deploy is named by its app and shows how long it has run, and a server with nothing on it suggests adding its first app.
-- **The control server page and Add a server match the drawing.** The control server's page has the drawing's head and two columns, with "What changes?" on a ready update; what Stackstead cannot show yet about that machine is marked Coming soon. Add a server offers the next free name and shows what the server will do, marked Coming soon.
-
-### Changed
 - **An app's Settings match the drawing.** Deploy behaviour shows "A newer push replaces an older one", Scheduled jobs shows what happens when a job overlaps, Notifications lists every kind of alert and where they go, and the Danger zone has "Stop every part". Each is greyed and marked Coming soon until the server can keep it.
 - **The Apps list follows the drawing more closely.** Each part shows an icon for what it is, each app shows its server with an icon and the memory its parts use now, and apps that need you come first. A new **Exceptions** filter and an **Exception** mark show apps that keep something outside the Stackstead way. An app with a part in trouble now reads "Running, 1 part needs you".
 - **An app's page follows the drawing more closely.** Which environment you look at is now a switch beside the app's name, and every tab keeps it. A copy other than production says so, with a way back. The Deployments tab lists the whole app's deploys with Explain on a failed one, Environments lists each copy with its branch, server and last deploy, and the Stackstead way is its own tab with progress, To do and exceptions. What needs you shows at the top of the Overview.
+- **Backups, Alerts, Activity and Addresses match the drawing more closely.** Backups lists only what each app keeps, with the size of its last backup, and no longer calls a web part "not backed up". Alerts separate problems with a line, Activity shows Stackstead's own mark and says "today" and "yesterday", and Addresses names your time zone. The development sample data now includes backups.
+- **Home matches the drawing more closely.** Each thing that needs you has an **Ask why** button, a running deploy is named by its app and shows how long it has run, and a server with nothing on it suggests adding its first app.
+- **The control server page and Add a server match the drawing.** The control server's page has the drawing's head and two columns, with "What changes?" on a ready update; what Stackstead cannot show yet about that machine is marked Coming soon. Add a server offers the next free name and shows what the server will do, marked Coming soon.
+
+### Added
+- **Sample data for development.** `go run ./tools/task dev` now fills an empty development database with a sample workspace (11 apps, 3 servers, deployments and alerts, shaped like the v6 drawing), so every screen has something to show. It works on a development machine only and never touches a database that already has projects. Nothing changes for installed control servers.
 
 ## [0.8.0-rc.4] - 2026-11-24
 
