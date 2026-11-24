@@ -32,13 +32,18 @@ export interface Channel {
 	on: boolean
 	failsInARow: number
 	lastError: string
-	status: 'on' | 'off' | 'not-delivering'
+	status: 'on' | 'off' | 'paused' | 'not-delivering'
 	hasSecret: boolean
+	/** The levels it gets: wake, today, keep. */
+	levels?: ('wake' | 'today' | 'keep')[]
+	/** When setup failures paused it; null when it is not paused. */
+	pausedAt?: string | null
 }
 
 const STATUS: Record<Channel['status'], ['ok' | 'off' | 'err', string]> = {
 	on: ['ok', 'On'],
 	off: ['off', 'Off until a test arrives'],
+	paused: ['err', 'Paused'],
 	'not-delivering': ['err', 'Not delivering'],
 }
 
@@ -236,7 +241,7 @@ export function Channels({ base, title, note }: { base: string; title: string; n
 			cell: (c) => (
 				<div className="grid gap-1">
 					<StateWord tone={STATUS[c.status][0]}>{STATUS[c.status][1]}</StateWord>
-					{(why[c.id] || (c.status === 'not-delivering' && c.lastError)) && (
+					{(why[c.id] || ((c.status === 'not-delivering' || c.status === 'paused') && c.lastError)) && (
 						<span className="max-w-80 text-note break-words text-err-ink">{why[c.id] || c.lastError}</span>
 					)}
 				</div>

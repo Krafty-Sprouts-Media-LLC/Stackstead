@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"net/mail"
 	"net/smtp"
+	"net/textproto"
 	"net/url"
 	"strings"
 	"syscall"
@@ -62,6 +63,37 @@ func (m Message) Text() string {
 	return b.String()
 }
 
+// SetupError is a failure that says the channel itself is wrong (a token or
+// login refused, a chat that does not exist): trying again will not help,
+// so three in a row pause the channel. Any other error is passing (no
+// answer, a timeout, a busy server) and is retried.
+type SetupError struct {
+	// Reason says what is wrong, in plain words.
+	Reason string
+	// Said is what the other end answered, if anything.
+	Said string
+}
+
+// Error is the reason, with what the other end said.
+func (e *SetupError) Error() string {
+	if e.Said == "" {
+		return e.Reason
+	}
+	return e.Reason + " (" + e.Said + ")"
+}
+
+// setupErr is a SetupError.
+func setupErr(reason, said string) error { return &SetupError{Reason: reason, Said: said} }
+
+// smtpCode is the reply code of an SMTP error, or 0.
+func smtpCode(err error) int {
+	var te *textproto.Error
+	if errors.As(err, &te) {
+		return te.Code
+	}
+	return 0
+}
+
 // Sender delivers a message through one kind of channel.
 type Sender interface {
 	Send(ctx context.Context, c Channel, secret string, m Message) error
@@ -85,11 +117,11 @@ type SMTP struct {
 func (s SMTP) Send(ctx context.Context, c Channel, secret string, m Message) error {
 	host, mode, user := c.Config["host"], c.Config["tls"], c.Config["username"]
 	if mode == "none" && user != "" {
-		return errors.New("the mail server's connection is not encrypted, so the password is not sent to it: choose STARTTLS or TLS")
+		return setupErr("the mail server's connection is not encrypted, so the password is not sent to it: choose STARTTLS or TLS", "")
 	}
 	from, err := mail.ParseAddress(c.Config["from"])
 	if err != nil {
-		return fmt.Errorf("the sender address is not valid: %w", err)
+		return setupErr("the sender address is not valid", err.Error())
 	}
 	to, err := mail.ParseAddressList(c.Config["to"])
 	if err != nil || len(to) == 0 {
@@ -118,7 +150,7 @@ func (s SMTP) Send(ctx context.Context, c Channel, secret string, m Message) err
 	}
 	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(host, c.Config["port"]))
 	if errors.Is(err, errInternalAddress) {
-		return errInternalAddress
+		return setupErr(errInternalAddress.Error(), "")
 	}
 	if err != nil {
 		return fmt.Errorf("could not reach the mail server: %w", err)
@@ -150,10 +182,16 @@ func (s SMTP) Send(ctx context.Context, c Channel, secret string, m Message) err
 	}
 	if user != "" {
 		if err := cl.Auth(smtp.PlainAuth("", user, secret, host)); err != nil {
+			if c := smtpCode(err); c == 535 || c == 534 || c == 530 {
+				return setupErr("the mail server refused the login: check the username and password", err.Error())
+			}
 			return fmt.Errorf("the mail server refused the login: %w", err)
 		}
 	}
 	if err := cl.Mail(from.Address); err != nil {
+		if c := smtpCode(err); c == 550 || c == 553 || c == 555 {
+			return setupErr("the mail server refused the from address "+from.Address+": use one it lets you send from", err.Error())
+		}
 		return fmt.Errorf("the mail server refused the sender: %w", err)
 	}
 	var names []string
@@ -239,7 +277,16 @@ func (t Telegram) Send(ctx context.Context, c Channel, token string, m Message) 
 		if e.Description == "" {
 			e.Description = res.Status
 		}
-		return fmt.Errorf("Telegram said: %s", e.Description)
+		said := "Telegram said: " + e.Description
+		switch {
+		case res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusNotFound:
+			return setupErr("Telegram refused the bot token: paste the token BotFather gave you again", said)
+		case res.StatusCode == http.StatusForbidden:
+			return setupErr("the bot may not send to this chat: it was removed from the chat or blocked. Add it to the chat again", said)
+		case res.StatusCode == http.StatusBadRequest && strings.Contains(strings.ToLower(e.Description), "chat not found"):
+			return setupErr("Telegram does not know this chat: check the chat ID, and that the bot is in the chat", said)
+		}
+		return errors.New(said)
 	}
 	return nil
 }

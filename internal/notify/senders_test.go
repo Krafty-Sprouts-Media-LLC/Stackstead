@@ -12,6 +12,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"math/big"
 	"net"
 	"net/http"
@@ -79,6 +80,8 @@ type fakeSMTP struct {
 	from, to string
 	data     string
 	tls      bool
+	// authReply and mailReply, when set, answer AUTH and MAIL instead of OK.
+	authReply, mailReply string
 }
 
 func newFakeSMTP(t *testing.T) *fakeSMTP {
@@ -144,11 +147,19 @@ func (f *fakeSMTP) serve() {
 			f.mu.Lock()
 			f.auth = string(raw)
 			f.mu.Unlock()
+			if f.authReply != "" {
+				say(f.authReply)
+				continue
+			}
 			say("235 ok")
 		case "MAIL":
 			f.mu.Lock()
 			f.from = line
 			f.mu.Unlock()
+			if f.mailReply != "" {
+				say(f.mailReply)
+				continue
+			}
 			say("250 ok")
 		case "RCPT":
 			f.mu.Lock()
@@ -232,5 +243,69 @@ func TestSMTPWorkspaceChannelRefusesInternalAddresses(t *testing.T) {
 	c := notify.Channel{Kind: "email", Config: map[string]string{"host": host, "port": port, "tls": "starttls", "from": "a@example.com", "to": "b@example.com"}}
 	if err := s.Send(context.Background(), c, "", msg); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Telegram's answers that say the channel is wrong are setup errors; the
+// rest are passing.
+func TestTelegramSetupErrors(t *testing.T) {
+	cases := []struct {
+		status int
+		desc   string
+		setup  bool
+	}{
+		{401, "Unauthorized", true},
+		{404, "Not Found", true},
+		{403, "Forbidden: bot was kicked from the group chat", true},
+		{400, "Bad Request: chat not found", true},
+		{400, "Bad Request: message is too long", false},
+		{502, "Bad Gateway", false},
+		{429, "Too Many Requests: retry after 5", false},
+	}
+	for _, c := range cases {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(c.status)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "description": c.desc})
+		}))
+		tg := notify.Telegram{BaseURL: srv.URL, Client: srv.Client()}
+		err := tg.Send(context.Background(), notify.Channel{Config: map[string]string{"chatId": "1"}}, "123:ABC", msg)
+		srv.Close()
+		var se *notify.SetupError
+		if err == nil || errors.As(err, &se) != c.setup || !strings.Contains(err.Error(), c.desc) {
+			t.Errorf("%d %q: err = %v, setup error want %v", c.status, c.desc, err, c.setup)
+		}
+	}
+	// No answer in time is passing.
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { time.Sleep(200 * time.Millisecond) }))
+	defer slow.Close()
+	client := slow.Client()
+	client.Timeout = 50 * time.Millisecond
+	err := notify.Telegram{BaseURL: slow.URL, Client: client}.Send(context.Background(), notify.Channel{Config: map[string]string{"chatId": "1"}}, "t", msg)
+	var se *notify.SetupError
+	if err == nil || errors.As(err, &se) {
+		t.Fatalf("timeout: err = %v, want a passing error", err)
+	}
+}
+
+// The mail server refusing the login or the from address is a setup error.
+func TestSMTPSetupErrors(t *testing.T) {
+	for _, c := range []struct {
+		auth, mail, want string
+	}{
+		{"535 5.7.8 Authentication credentials invalid", "", "refused the login"},
+		{"", "553 5.7.1 Sender address rejected", "refused the from address"},
+		{"", "550 5.7.1 Not allowed to send as this address", "refused the from address"},
+	} {
+		f := newFakeSMTP(t)
+		f.authReply, f.mailReply = c.auth, c.mail
+		host, port, _ := net.SplitHostPort(f.ln.Addr().String())
+		s := notify.SMTP{TLS: &tls.Config{RootCAs: f.roots}}
+		ch := notify.Channel{Kind: "email", Config: map[string]string{"host": host, "port": port, "tls": "starttls",
+			"username": "alerts@example.com", "from": "alerts@example.com", "to": "owner@example.com"}}
+		err := s.Send(context.Background(), ch, "pw", msg)
+		var se *notify.SetupError
+		if err == nil || !errors.As(err, &se) || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%q%q: err = %v, want a setup error saying %q", c.auth, c.mail, err, c.want)
+		}
 	}
 }

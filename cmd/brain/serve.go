@@ -306,6 +306,8 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// and never holds the backup key.
 	notifyDeps := &notify.Deps{Pool: pool, Box: box, Senders: notify.DefaultSenders(), Now: time.Now, Logf: logf, URL: address.PublicURL}
 	alertEngine := &alerts.Engine{Pool: pool, Notify: notifyDeps, Now: time.Now, Logf: logf}
+	// A channel that cannot deliver opens its own alert (notify never imports alerts).
+	notifyDeps.Trouble, notifyDeps.Fine = alertEngine.ChannelTrouble, alertEngine.ChannelFine
 	go notifyDeps.Run(runCtx)
 	gate := &alerts.Gate{Pool: pool, E: alertEngine}
 	rules := &alerts.Rules{E: alertEngine, Actual: engine.Actual, Gate: gate, Started: time.Now()}
