@@ -13,8 +13,6 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ### Changed
 - **The Apps list follows the drawing more closely.** Each part shows an icon for what it is, each app shows its server with an icon and the memory its parts use now, and apps that need you come first. A new **Exceptions** filter and an **Exception** mark show apps that keep something outside the Stackstead way. An app with a part in trouble now reads "Running, 1 part needs you".
-
-### Changed
 - **An app's page follows the drawing more closely.** Which environment you look at is now a switch beside the app's name, and every tab keeps it. A copy other than production says so, with a way back. The Deployments tab lists the whole app's deploys with Explain on a failed one, Environments lists each copy with its branch, server and last deploy, and the Stackstead way is its own tab with progress, To do and exceptions. What needs you shows at the top of the Overview.
 
 ## [0.8.0-rc.4] - 2026-11-24
