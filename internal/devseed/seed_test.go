@@ -4,7 +4,6 @@ package devseed_test
 
 import (
 	"context"
-	"net/http"
 	"testing"
 	"time"
 
@@ -52,7 +51,7 @@ func deps(t *testing.T, pool *pgxpool.Pool) devseed.Deps {
 	logf := func(string, ...any) {}
 	nd := &notify.Deps{Pool: pool, Box: box, Now: time.Now, Logf: logf, URL: func() string { return "http://localhost:8080" }}
 	fd := fleet.Deps{Pool: pool, Servers: srv, CA: ca, HelperPublicURL: "https://localhost:7443", Now: time.Now, Logf: logf}
-	var join http.Handler = fleet.JoinHandler(fd)
+	join := fleet.JoinHandler(fd)
 	return devseed.Deps{
 		Pool: pool, Reg: reg, Store: store, Servers: srv, Join: join,
 		Setup:  auth.NewSetup(pool, store, dir, "http://localhost:8080", logf),

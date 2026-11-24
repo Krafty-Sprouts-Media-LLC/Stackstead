@@ -20,8 +20,6 @@ type sampleServer struct {
 	diskUsedGB           float64
 	cpuPct               float64
 	netMBps              float64
-	// age is how long ago it joined; it is only used to order the sample.
-	age time.Duration
 }
 
 var sampleServers = []sampleServer{
