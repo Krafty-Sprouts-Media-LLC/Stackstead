@@ -8,7 +8,7 @@ import { EllipsisIcon, ExternalLinkIcon, RocketIcon, ServerIcon, SparklesIcon } 
 import { useState } from 'react'
 import { alertsQuery } from '@/api/alerts'
 import { appMapQuery } from '@/api/app-map'
-import { type Project, stagedQuery, workspaceDeploymentsQuery } from '@/api/apps'
+import { type Project, projectNotesQuery, stagedQuery, workspaceDeploymentsQuery } from '@/api/apps'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { Button } from '@/components/ui/button'
 import {
@@ -21,10 +21,11 @@ import {
 import type { DeployUnit } from '@/routes/services/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 import { AppHeader, AppTabs } from '../app/app-header'
+import { EnvSwitch, isProduction } from '../app/env-switch'
 import { Dot } from '../dot'
 import { Go } from '../link'
 import { DeployDialog } from '../part/DeployDialog'
-import { Seg } from '../seg'
+import { Problem } from '../problem'
 import { AddEnvironmentDialog } from './AddEnvironment'
 import { appState } from './AppsPage'
 import { NewServiceDialog } from './NewServiceDialog'
@@ -39,7 +40,20 @@ const ago = (iso: string) => {
 }
 
 /** The app's header, tabs and environment, for the tab `tab`; env is the environment's name from the address. */
-export function AppTop({ p, env, tab }: { p: Project; env?: string; tab: string }) {
+export function AppTop({
+	p,
+	env,
+	tab,
+	deployOpen,
+	onDeployOpen,
+}: {
+	p: Project
+	env?: string
+	tab: string
+	/** The Deploy dialog's state, when the page below also opens it (the Deployments tab's Deploy button). */
+	deployOpen?: boolean
+	onDeployOpen?: (open: boolean) => void
+}) {
 	const w = useCurrentWorkspace()
 	const navigate = useNavigate()
 	const assistant = useOptionalAssistant()
@@ -49,7 +63,10 @@ export function AppTop({ p, env, tab }: { p: Project; env?: string; tab: string 
 	const deps = useQuery(workspaceDeploymentsQuery(w.id, 'limit=50'))
 	const alerts = useQuery(alertsQuery(w.id))
 	const staged = useQuery({ ...stagedQuery(w.id, current?.id ?? ''), enabled: !!current })
-	const [deploying, setDeploying] = useState(false)
+	const notes = useQuery(projectNotesQuery(w.id, p.id))
+	const [ownDeploy, setOwnDeploy] = useState(false)
+	const deploying = deployOpen ?? ownDeploy
+	const setDeploying = onDeployOpen ?? setOwnDeploy
 	const [adding, setAdding] = useState(false)
 	const [addingEnv, setAddingEnv] = useState(false)
 
@@ -69,6 +86,7 @@ export function AppTop({ p, env, tab }: { p: Project; env?: string; tab: string 
 			['queued', 'running', 'waiting'].includes(d.status),
 	)
 	const base = `/${w.id}/apps/${p.slug ?? p.id}`
+	const production = envs.find(isProduction)
 	const q = current && envs.length > 1 ? `?env=${encodeURIComponent(current.name)}` : ''
 
 	// One deploy of every app part of the environment shown; parts in a deploy group go as their group.
@@ -85,6 +103,22 @@ export function AppTop({ p, env, tab }: { p: Project; env?: string; tab: string 
 		<>
 			<AppHeader
 				name={p.name}
+				switcher={
+					envs.length > 1 &&
+					current && (
+						<EnvSwitch
+							envs={envs}
+							current={current}
+							appName={p.name}
+							onPick={(e) =>
+								navigate({
+									href: `${tab === 'overview' ? base : `${base}/${tab}`}?env=${encodeURIComponent(e.name)}`,
+								})
+							}
+							onAll={() => navigate({ href: `${base}/environments${q}` })}
+						/>
+					)
+				}
 				state={
 					<span className="inline-flex items-center gap-1.5 text-ui font-medium tracking-normal">
 						<Dot tone={st.tone} />
@@ -177,24 +211,39 @@ export function AppTop({ p, env, tab }: { p: Project; env?: string; tab: string 
 					</>
 				}
 			/>
-			<AppTabs ws={w.id} app={p.slug ?? p.id} current={tab} memberRole={w.role} />
+			<AppTabs
+				ws={w.id}
+				app={p.slug ?? p.id}
+				current={tab}
+				memberRole={w.role}
+				query={q}
+				todo={(notes.data ?? []).filter((n) => n.kind === 'todo' && !n.doneAt).length}
+				exceptions={(notes.data ?? []).filter((n) => n.kind === 'exception').length}
+				deploying={running}
+			/>
 
-			{envs.length > 1 && current && (
-				<div className="mt-4 flex flex-wrap items-center gap-3">
-					<Seg
-						label="Environment"
-						small
-						value={current.name}
-						options={envs.map((e) => [e.name, e.name] as [string, string])}
-						onChange={(name) =>
-							navigate({
-								href: `${tab === 'overview' ? base : `${base}/${tab}`}?env=${encodeURIComponent(name)}`,
-							})
+			{envs.length > 1 && current && !isProduction(current) && (
+				<div className="mt-4">
+					<Problem
+						tone="idea"
+						title={`You are looking at ${current.name}`}
+						cause={
+							<>
+								{current.gitBranch ? `Follows ${current.gitBranch}` : 'Follows no branch'}
+								{current.serverName ? ` on ${current.serverName}` : ''}. Its parts, data and variables are its
+								own: nothing you do here touches production.
+							</>
 						}
-					/>
-					<span className="text-note text-ink-3">
-						Each environment is a whole copy of {p.name}, with its own parts and data.
-					</span>
+					>
+						{production && (
+							<Go
+								href={`${base}${tab === 'overview' ? '' : `/${tab}`}?env=${encodeURIComponent(production.name)}`}
+								className="inline-flex h-7 items-center rounded-lg border border-line-strong px-2.5 text-ui font-medium hover:bg-sunken"
+							>
+								Back to production
+							</Go>
+						)}
+					</Problem>
 				</div>
 			)}
 

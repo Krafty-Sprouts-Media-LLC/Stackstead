@@ -91,7 +91,7 @@ describe("a server's Settings", () => {
 		).toEqual(['Overview', 'Terminal', 'Settings'])
 		const nav = screen.getByRole('navigation', { name: 'Sections' })
 		expect(within(nav).getByRole('link', { name: /^Builds/ })).toBeInTheDocument()
-		expect(within(nav).getByRole('link', { name: 'General' })).toHaveAttribute('aria-current', 'page')
+		expect(within(nav).getByRole('link', { name: 'Disk & clean-up' })).toHaveAttribute('aria-current', 'page')
 	})
 
 	it('the old Builds address is not a page', async () => {
