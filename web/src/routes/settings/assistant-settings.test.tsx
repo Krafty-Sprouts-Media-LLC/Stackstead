@@ -148,7 +148,7 @@ describe('AI assistant settings', () => {
 			[`GET ${W}/assistant/settings`]: { body: settings(on) },
 			'PUT /api/v1/platform/assistant': { body: { enabled: false } },
 		})
-		renderAt('/w/w1/settings/control/ai')
+		renderAt('/w/w1/control/settings?sec=ai')
 		const panel = (await screen.findByText('The AI assistant on this installation')).closest(
 			'section',
 		) as HTMLElement

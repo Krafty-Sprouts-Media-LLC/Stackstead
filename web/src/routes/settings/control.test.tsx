@@ -27,10 +27,46 @@ const SSLIP = {
 }
 
 describe('control server', () => {
+	it("is a page like a server's: Overview with Stackstead and the servers it talks to", async () => {
+		api(SSLIP, {
+			'GET /api/v1/workspaces/w1/servers': {
+				body: {
+					servers: [
+						{ id: 'sv1', name: 'edge-01', status: 'online', agentVersion: 'v0.3.0', lastSeenAt: null },
+					],
+				},
+			},
+			'GET /api/v1/instance/backup': { body: { coverage: { lastOk: null }, storage: null } },
+		})
+		renderAt('/w/w1/control')
+		expect(await screen.findByRole('heading', { level: 1, name: 'The control server' })).toBeInTheDocument()
+		const tabs = screen.getByRole('navigation', { name: 'Control server sections' })
+		expect(
+			within(tabs)
+				.getAllByRole('link')
+				.map((a) => a.textContent),
+		).toEqual(['Overview', 'Terminal', 'Settings'])
+		expect(await screen.findByText(/Up to date, v0\.3\.0/)).toBeInTheDocument()
+		const talks = screen.getByRole('region', { name: 'Servers it talks to' })
+		expect(await within(talks).findByRole('link', { name: /edge-01/ })).toHaveAttribute(
+			'href',
+			'/w/w1/servers/sv1',
+		)
+	})
+
+	it('is for instance admins only', async () => {
+		mockApi({
+			'GET /api/v1/setup/status': { body: { needed: false } },
+			'GET /api/v1/me': { body: { ...ME, user: { ...ME.user, instanceAdmin: false } } },
+		})
+		renderAt('/w/w1/control')
+		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
+	})
+
 	it('shows the address and how HTTPS works', async () => {
 		api(SSLIP)
-		renderAt('/w/w1/settings/control/address')
-		expect(await screen.findByText('https://49-12-188-31.sslip.io')).toBeInTheDocument()
+		renderAt('/w/w1/control/settings?sec=address')
+		expect((await screen.findAllByText('https://49-12-188-31.sslip.io')).length).toBeGreaterThan(1)
 		expect(screen.getByText('Automatic')).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: /Go back/ })).not.toBeInTheDocument()
 	})
@@ -44,7 +80,7 @@ describe('control server', () => {
 				body: { error: { code: 'invalid', message: msg } },
 			},
 		})
-		renderAt('/w/w1/settings/control/address')
+		renderAt('/w/w1/control/settings?sec=address')
 		await userEvent.type(await screen.findByLabelText('Your own domain'), 'https://Panel.Example.com/')
 		await userEvent.click(screen.getByRole('button', { name: 'Check DNS and switch' }))
 		const alert = await screen.findByRole('alert')
@@ -74,7 +110,7 @@ describe('control server', () => {
 				},
 			},
 		)
-		renderAt('/w/w1/settings/control/address')
+		renderAt('/w/w1/control/settings?sec=address')
 		await userEvent.type(await screen.findByLabelText('Your own domain'), 'panel.example.com')
 		await userEvent.click(screen.getByRole('button', { name: 'Check DNS and switch' }))
 		expect(await screen.findByRole('link', { name: 'Open https://panel.example.com' })).toBeInTheDocument()

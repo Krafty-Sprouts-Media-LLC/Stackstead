@@ -1,8 +1,7 @@
-// The control server's own Settings (redesign/v6 settings.js, control; the
+// The control server's Settings tab (redesign/v6 settings.js, control; the
 // owner's ruling, 2026-11-23): its updates, its address, what it keeps, its
-// own backup, and, for instance admins, everyone on the installation and
-// every workspace. Reached from the control server's line at the foot of the
-// sidebar; instance admins only.
+// own backup, everyone on the installation and every workspace. On the
+// control server's page (ControlPage.tsx); instance admins only.
 import {
 	BoxIcon,
 	KeyRoundIcon,
@@ -63,8 +62,8 @@ const KEPT: Line[] = [
 	},
 ]
 
-/** The control server's Settings at one section. */
-export function ControlServerSettings({ section }: { section: ControlSection }) {
+/** The control server's Settings tab, at one section. */
+export function ControlSettingsPane({ section }: { section: ControlSection }) {
 	const w = useCurrentWorkspace()
 	const sections: SettingsSection[] = [
 		{ id: 'updates', name: 'Updates', icon: RefreshCwIcon, custom: <ControlUpdates />, bare: true },
@@ -105,21 +104,10 @@ export function ControlServerSettings({ section }: { section: ControlSection }) 
 		},
 	]
 	return (
-		<div className="mx-auto max-w-270 py-3">
-			<header>
-				<h1 className="text-title font-semibold tracking-tight">The control server</h1>
-				<p className="mt-1.5 max-w-170 text-ink-2">
-					The server Stackstead itself runs on: its version, its address, what it keeps, its own backup, and
-					everyone on this installation.
-				</p>
-			</header>
-			<div className="mt-6">
-				<SettingsPane
-					sections={sections}
-					current={section}
-					hrefFor={(id) => `/w/${w.id}/settings/control${id === 'updates' ? '' : `/${id}`}`}
-				/>
-			</div>
-		</div>
+		<SettingsPane
+			sections={sections}
+			current={section}
+			hrefFor={(id) => `/w/${w.id}/control/settings?sec=${id}`}
+		/>
 	)
 }

@@ -208,7 +208,7 @@ describe('AI clients', () => {
 			[`GET ${W}/mcp`]: state(true, true),
 			'PUT /api/v1/platform/mcp': { body: { enabled: false } },
 		})
-		renderAt('/w/w1/settings/control/ai')
+		renderAt('/w/w1/control/settings?sec=ai')
 		const panel = (await screen.findByText('AI clients on this installation')).closest(
 			'section',
 		) as HTMLElement

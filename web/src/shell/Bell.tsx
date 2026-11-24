@@ -87,7 +87,7 @@ export function Bell({ ws }: { ws: string }) {
 				)}
 				{waiting && (
 					<div className="border-t border-line px-4 py-2.5 text-ui">
-						<HrefLink href={`/w/${ws}/settings/control`} className="text-ink hover:underline">
+						<HrefLink href={`/w/${ws}/control/settings?sec=updates`} className="text-ink hover:underline">
 							Stackstead {waiting} is available
 						</HrefLink>
 					</div>

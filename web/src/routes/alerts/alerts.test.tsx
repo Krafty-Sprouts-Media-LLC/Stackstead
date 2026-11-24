@@ -177,7 +177,7 @@ describe('The bell, updates', () => {
 		renderAt('/w/w1/alerts')
 		fireEvent.click(await screen.findByRole('button', { name: '2 open alerts' }))
 		const link = await screen.findByRole('link', { name: /Stackstead v0\.3\.0-rc\.2 is available/ })
-		expect(link).toHaveAttribute('href', '/w/w1/settings/control')
+		expect(link).toHaveAttribute('href', '/w/w1/control/settings?sec=updates')
 	})
 })
 

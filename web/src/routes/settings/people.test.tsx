@@ -160,7 +160,7 @@ describe('people (instance admins)', () => {
 			},
 			true,
 		)
-		renderAt('/w/w1/settings/control/people')
+		renderAt('/w/w1/control/settings?sec=people')
 		const row = (await screen.findByText('zed@example.com')).closest('tr') as HTMLElement
 		expect(within(row).getByText('0')).toBeInTheDocument()
 		await userEvent.click(within(row).getByRole('button', { name: 'Actions for zed@example.com' }))
@@ -170,7 +170,7 @@ describe('people (instance admins)', () => {
 
 	it('is not offered to people who are not instance admins', async () => {
 		api('owner', team)
-		renderAt('/w/w1/settings/control/people')
+		renderAt('/w/w1/control/settings?sec=people')
 		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
 		expect(screen.queryByText('People on this installation')).not.toBeInTheDocument()
 	})
@@ -179,7 +179,7 @@ describe('people (instance admins)', () => {
 describe('Settings in the redesign', () => {
 	it("the control server's page holds everyone on the installation and every workspace", async () => {
 		api('owner', team, {}, true)
-		renderAt('/w/w1/settings/control/people')
+		renderAt('/w/w1/control/settings?sec=people')
 		expect(await screen.findByRole('heading', { level: 1, name: 'The control server' })).toBeInTheDocument()
 		expect(await screen.findByRole('heading', { name: /People on this installation/ })).toBeInTheDocument()
 		const sections = screen.getByRole('navigation', { name: 'Sections' })

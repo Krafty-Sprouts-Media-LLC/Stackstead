@@ -122,7 +122,7 @@ function WorkspaceSwitcher({ current, folded }: { current?: MyWorkspace; folded:
 					<>
 						<DropdownMenuSeparator />
 						<DropdownMenuItem
-							onClick={() => navigate({ href: `/w/${current.id}/settings/control/workspaces` })}
+							onClick={() => navigate({ href: `/w/${current.id}/control/settings?sec=workspaces` })}
 						>
 							<PlusIcon />
 							New workspace
@@ -206,7 +206,7 @@ function ControlLine({ ws, folded }: { ws: string; folded: boolean }) {
 	const offer = q.data.offer?.version
 	return (
 		<HrefLink
-			href={`/w/${ws}/settings/control`}
+			href={`/w/${ws}/control`}
 			className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.75 hover:bg-fill-2"
 			title={folded ? 'The control server' : undefined}
 		>

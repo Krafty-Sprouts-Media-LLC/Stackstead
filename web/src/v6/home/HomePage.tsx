@@ -569,7 +569,7 @@ export function HomePage() {
 									<b>{updates.data.offer.version}</b>{' '}
 									<span className="text-ink-3">is ready; you run {updates.data.running}</span>
 								</p>
-								<Go href={`/w/${w.id}/settings/control`} className={cn(OUTLINE, 'mt-2')}>
+								<Go href={`/w/${w.id}/control/settings?sec=updates`} className={cn(OUTLINE, 'mt-2')}>
 									See the update
 								</Go>
 							</>

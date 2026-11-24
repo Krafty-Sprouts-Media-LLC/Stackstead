@@ -56,11 +56,8 @@ import { ServerPage as ServerOverview } from './v6/servers/ServerPage'
 import { ServerPage, type ServerTab } from './v6/servers/ServerSection'
 import { ServersPage } from './v6/servers/ServersPage'
 import { GitHubLanding, type GitHubReturn } from './v6/settings/GitHubLanding'
-import {
-	CONTROL_SECTIONS,
-	type ControlSection,
-	ControlServerSettings,
-} from './v6/settings/ws/ControlServerSettings'
+import { ControlPage, type ControlTab } from './v6/settings/ws/ControlPage'
+import { CONTROL_SECTIONS, type ControlSection } from './v6/settings/ws/ControlServerSettings'
 import {
 	WORKSPACE_SECTIONS,
 	type WorkspaceSection,
@@ -402,30 +399,40 @@ const isInstanceAdmin = (me: Me) => !!me.user.instanceAdmin
 const settingsSectionRoute = createRoute({
 	getParentRoute: () => wsRoute,
 	path: '/settings/$section',
-	beforeLoad: ({ context, params }) => {
-		if (params.section === 'control') {
-			if (!isInstanceAdmin(context.me)) throw notFound()
-			return
-		}
+	beforeLoad: ({ params }) => {
 		if (!(WORKSPACE_SECTIONS as readonly string[]).includes(params.section)) throw notFound()
 	},
 	component: function SettingsSection() {
 		const { section } = settingsSectionRoute.useParams()
-		if (section === 'control') return <ControlServerSettings section="updates" />
 		return <WorkspaceSettings section={section as WorkspaceSection} />
 	},
 })
 
-const controlSettingsRoute = createRoute({
+const controlRoute = createRoute({
 	getParentRoute: () => wsRoute,
-	path: '/settings/control/$sub',
-	beforeLoad: ({ context, params }) => {
-		if (!isInstanceAdmin(context.me) || !(CONTROL_SECTIONS as readonly string[]).includes(params.sub))
-			throw notFound()
+	path: '/control',
+	beforeLoad: ({ context }) => {
+		if (!isInstanceAdmin(context.me)) throw notFound()
 	},
-	component: function ControlSettingsSection() {
-		const { sub } = controlSettingsRoute.useParams()
-		return <ControlServerSettings section={sub as ControlSection} />
+	component: () => <ControlPage tab="overview" />,
+})
+
+const CONTROL_TABS = new Set(['terminal', 'settings'])
+
+const controlTabRoute = createRoute({
+	getParentRoute: () => wsRoute,
+	path: '/control/$tab',
+	validateSearch: (s: Record<string, unknown>): { sec?: ControlSection } =>
+		typeof s.sec === 'string' && (CONTROL_SECTIONS as readonly string[]).includes(s.sec)
+			? { sec: s.sec as ControlSection }
+			: {},
+	beforeLoad: ({ context, params }) => {
+		if (!isInstanceAdmin(context.me) || !CONTROL_TABS.has(params.tab)) throw notFound()
+	},
+	component: function ControlTabRoute() {
+		const { tab } = controlTabRoute.useParams()
+		const { sec } = controlTabRoute.useSearch()
+		return <ControlPage tab={tab as ControlTab} sec={sec} />
 	},
 })
 
@@ -516,7 +523,8 @@ export const routeTree = rootRoute.addChildren([
 			activityRoute,
 			settingsRoute,
 			settingsSectionRoute,
-			controlSettingsRoute,
+			controlRoute,
+			controlTabRoute,
 			backupsRoute,
 			restoreRoute,
 			alertsRoute,

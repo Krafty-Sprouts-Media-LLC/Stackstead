@@ -84,7 +84,10 @@ describe('servers', () => {
 	it('empty servers list shows add action', async () => {
 		api('admin', [])
 		renderAt('/w/w1/servers')
-		expect(await screen.findByRole('link', { name: 'Add server' })).toHaveAttribute('href', '/w/w1/new/server')
+		expect(await screen.findByRole('link', { name: 'Add server' })).toHaveAttribute(
+			'href',
+			'/w/w1/new/server',
+		)
 	})
 
 	it('shows no numbers for a server that is not reporting', async () => {
@@ -156,13 +159,13 @@ describe('shell', () => {
 
 	it("an instance admin reaches the control server's page; it is not one of the workspace's sections", async () => {
 		api('owner', [], {}, true)
-		renderAt('/w/w1/settings/control')
+		renderAt('/w/w1/control/settings?sec=updates')
 		expect(await screen.findByRole('heading', { level: 1, name: 'The control server' })).toBeInTheDocument()
 	})
 
 	it("someone who is not an instance admin does not reach the control server's page", async () => {
 		api('owner', [])
-		renderAt('/w/w1/settings/control')
+		renderAt('/w/w1/control/settings?sec=updates')
 		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
 	})
 

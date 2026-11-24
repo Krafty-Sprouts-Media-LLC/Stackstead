@@ -99,10 +99,16 @@ export const PARITY: Screen[] = [
 		files: ['v6/settings/ws/WorkspaceSettings.tsx', 'v6/settings/engine.tsx'],
 	},
 	{
-		path: '/w/$ws/settings/control/$sub',
-		name: "The control server's settings",
+		path: '/w/$ws/control',
+		name: 'The control server',
 		state: 'v6',
-		files: ['v6/settings/ws/ControlServerSettings.tsx', 'v6/settings/engine.tsx'],
+		files: ['v6/settings/ws/ControlPage.tsx'],
+	},
+	{
+		path: '/w/$ws/control/$tab',
+		name: "The control server's Terminal and Settings",
+		state: 'v6',
+		files: ['v6/settings/ws/ControlPage.tsx', 'v6/settings/ws/ControlServerSettings.tsx'],
 	},
 	{
 		path: '/w/$ws/backups',

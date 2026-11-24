@@ -115,7 +115,7 @@ describe('Settings, Notifications', () => {
 			},
 			true,
 		)
-		renderAt('/w/w1/settings/control/backup')
+		renderAt('/w/w1/control/settings?sec=backup')
 		expect(await screen.findByText("Stackstead's own backup")).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: /Get the platform recovery kit/ })).toBeInTheDocument()
 	})

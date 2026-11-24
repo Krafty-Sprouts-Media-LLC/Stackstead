@@ -25,7 +25,7 @@ export type ControlInfo = {
 	tls: 'auto' | 'internal' | 'off'
 }
 
-const controlQuery = {
+export const controlQuery = {
 	queryKey: ['admin', 'control'],
 	queryFn: () => api<ControlInfo>('/api/v1/admin/control'),
 }
