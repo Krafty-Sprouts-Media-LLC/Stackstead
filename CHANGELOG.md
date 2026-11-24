@@ -7,6 +7,20 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [0.8.0-rc.4] - 2026-11-24
+
+Every screen is now rebuilt to the v6 drawing, not only restyled: an app is one page with one header and its tabs, and Backups, Alerts, Activity, Addresses (in place of Uptime), servers, the control server, Add a server and Add an app follow the drawing. Addresses use names instead of long ids. Update with the **Update** button; nothing to do on your servers. Try it on a test server before production.
+
+### Before you update
+- **Old addresses stop working.** Bookmarks and links in alerts you already received that start `/w/<long id>/` open nothing after the update. Open the dashboard and go from there.
+- **Server names become unique in a workspace.** If two servers share a name, the newer one is renamed with `-2` during the update.
+
+### Known issues
+- Minor findings on the v6 screens: [#447](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/447), [#448](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/448), [#449](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/449), [#450](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/450), [#451](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/451), [#452](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/452).
+- Three Go vulnerabilities reached by Stackstead's code are being fixed in a patch release ([#444](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/444)).
+- A server whose own firewall (ufw) closes ports 80 and 443 is not opened or flagged by Stackstead yet ([#455](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/455), [#456](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/456)); open them on the server with `ufw allow 80/tcp`, `ufw allow 443/tcp` and `ufw allow 443/udp`.
+- Add an app proposes port 3000 for an image that listens on 80, such as nginx; change it in the app's Settings, Code & build, **Listens on** ([#454](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/454)).
+
 ### Changed
 - **Names in addresses, not long ids** ([#453](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/453)): a workspace is `/<its short name>`, an app `/<workspace>/apps/<app>`, a server `/<workspace>/servers/<its name>`, and the part on an app's tab `?part=<its name>`. A workspace's short name is made from its name, unique on the installation and never one of the dashboard's own words; an app's is unique in its workspace; both follow a rename. Server names are now unique in a workspace: if two had the same name, the newer one is renamed with `-2` when you update, and a server that joins with a name in use gets `-2`. Every page still needs a signed-in member of that workspace; anyone else gets "not found", whatever the name. Alerts, search and CI answers link with names. Old `/w/<id>/…` addresses no longer open anything.
 - **Add an app is two steps, the drawing's:** first **Add an app**, where its code is (GitHub; an image and a Compose file marked Coming soon; From Dokploy), then reading the repository; then **Add <its name>**: what it is, **Left out, the Stackstead way** (each left-out part with Keep it), where it runs, its address, its data, what it needs and **Decided for you**, with a **Summary** beside them holding its name and **Deploy**.
