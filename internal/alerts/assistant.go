@@ -23,7 +23,7 @@ func (a *Assistant) CapReached(ctx context.Context, ws uuid.UUID, capCents int) 
 		What:    "This month's AI spending reached the " + dollars + " cap.",
 		Matters: "Nobody can ask the assistant until the month turns or the cap is raised.",
 		Todo:    "Raise the cap in Settings, AI assistant, or wait for the next month.",
-		Link:    "/w/" + ws.String() + "/settings/ai-assistant",
+		Link:    "/w/" + ws.String() + "/settings/assistant",
 	})
 	if err != nil {
 		a.E.logf("alerts: could not raise the assistant cap alert: %v", err)

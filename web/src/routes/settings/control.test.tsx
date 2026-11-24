@@ -29,7 +29,7 @@ const SSLIP = {
 describe('control server', () => {
 	it('shows the address and how HTTPS works', async () => {
 		api(SSLIP)
-		renderAt('/w/w1/settings?tab=control')
+		renderAt('/w/w1/settings/control/address')
 		expect(await screen.findByText('https://49-12-188-31.sslip.io')).toBeInTheDocument()
 		expect(screen.getByText('Automatic')).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: /Go back/ })).not.toBeInTheDocument()
@@ -44,7 +44,7 @@ describe('control server', () => {
 				body: { error: { code: 'invalid', message: msg } },
 			},
 		})
-		renderAt('/w/w1/settings?tab=control')
+		renderAt('/w/w1/settings/control/address')
 		await userEvent.type(await screen.findByLabelText('Your own domain'), 'https://Panel.Example.com/')
 		await userEvent.click(screen.getByRole('button', { name: 'Check DNS and switch' }))
 		const alert = await screen.findByRole('alert')
@@ -74,7 +74,7 @@ describe('control server', () => {
 				},
 			},
 		)
-		renderAt('/w/w1/settings?tab=control')
+		renderAt('/w/w1/settings/control/address')
 		await userEvent.type(await screen.findByLabelText('Your own domain'), 'panel.example.com')
 		await userEvent.click(screen.getByRole('button', { name: 'Check DNS and switch' }))
 		expect(await screen.findByRole('link', { name: 'Open https://panel.example.com' })).toBeInTheDocument()

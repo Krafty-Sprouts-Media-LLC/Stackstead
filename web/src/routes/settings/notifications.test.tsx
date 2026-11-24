@@ -6,6 +6,12 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
+/** Channels open from Settings, Where alerts go, in a side panel. */
+async function openPanel() {
+	renderAt('/w/w1/settings/alerts')
+	await userEvent.click(await screen.findByRole('button', { name: 'Manage: Where alerts go' }))
+}
+
 afterEach(() => localStorage.clear())
 
 const W = '/api/v1/workspaces/w1'
@@ -53,14 +59,16 @@ describe('Settings, Notifications', () => {
 				return { body: { ok: true } }
 			},
 		})
-		renderAt('/w/w1/settings/notifications')
+		await openPanel()
 		await userEvent.click(await screen.findByRole('button', { name: /Add Telegram/ }))
 		const dialog = await screen.findByRole('dialog')
 		await userEvent.type(within(dialog).getByLabelText('Name'), 'Ops chat')
 		await userEvent.type(within(dialog).getByLabelText('Chat ID'), '-100123')
 		await userEvent.type(within(dialog).getByLabelText('Bot token'), '123:ABC')
 		await userEvent.click(within(dialog).getByRole('button', { name: /Save and send a test/ }))
-		expect(await screen.findByText('On')).toBeInTheDocument()
+		// The channel's state shows in the side panel (the first dialog), beside its line.
+		const panel = screen.getAllByRole('dialog')[0]
+		expect(await within(panel).findByText('On')).toBeInTheDocument()
 	})
 
 	it('a failing test shows the reason', async () => {
@@ -70,9 +78,10 @@ describe('Settings, Notifications', () => {
 				body: { ok: false, message: 'Telegram said: chat not found' },
 			},
 		})
-		renderAt('/w/w1/settings/notifications')
-		expect(await screen.findByText('Off until a test arrives')).toBeInTheDocument()
-		await userEvent.click(screen.getByRole('button', { name: 'Send test' }))
+		await openPanel()
+		const panel = await screen.findByRole('dialog')
+		expect(await within(panel).findByText('Off until a test arrives')).toBeInTheDocument()
+		await userEvent.click(within(panel).getByRole('button', { name: 'Send test' }))
 		expect(await screen.findByText(/chat not found/)).toBeInTheDocument()
 	})
 
@@ -106,7 +115,7 @@ describe('Settings, Notifications', () => {
 			},
 			true,
 		)
-		renderAt('/w/w1/settings/installation')
+		renderAt('/w/w1/settings/control/backup')
 		expect(await screen.findByText("Stackstead's own backup")).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: /Get the platform recovery kit/ })).toBeInTheDocument()
 	})

@@ -307,8 +307,8 @@ describe('Add an app', () => {
 		renderAt('/w/w1/new/app')
 		const link = await screen.findByRole('link', { name: 'Connect GitHub' })
 		expect(link).toHaveAttribute('target', '_blank')
-		// Settings' Git section; /settings/github is not a page.
-		expect(link).toHaveAttribute('href', '/w/w1/settings/git')
+		// Settings' GitHub section.
+		expect(link).toHaveAttribute('href', '/w/w1/settings/github')
 	})
 
 	it('the New menu leads here', async () => {

@@ -154,20 +154,24 @@ describe('shell', () => {
 		expect(items.map((i) => i.textContent)).toEqual(['HPHarbour & Pine', 'OBOkafor Bakeries'])
 	})
 
-	it('admin sees Instance section; non-admin does not', async () => {
+	it("an instance admin reaches the control server's page; it is not one of the workspace's sections", async () => {
 		api('owner', [], {}, true)
-		renderAt('/w/w1/settings')
-		const nav = await screen.findByRole('navigation', { name: 'Settings' })
-		expect(within(nav).getByRole('link', { name: 'This installation' })).toBeInTheDocument()
+		renderAt('/w/w1/settings/control')
+		expect(await screen.findByRole('heading', { level: 1, name: 'The control server' })).toBeInTheDocument()
 	})
 
-	it('non-admins see only their own settings', async () => {
+	it("someone who is not an instance admin does not reach the control server's page", async () => {
+		api('owner', [])
+		renderAt('/w/w1/settings/control')
+		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
+	})
+
+	it("the workspace's Settings list only its own sections", async () => {
 		api('owner', [])
 		renderAt('/w/w1/settings/members')
-		const nav = await screen.findByRole('navigation', { name: 'Settings' })
-		expect(within(nav).getByRole('link', { name: 'Members & roles' })).toBeInTheDocument()
-		expect(within(nav).queryByRole('link', { name: 'This installation' })).not.toBeInTheDocument()
-		expect(within(nav).queryByRole('link', { name: 'Control server' })).not.toBeInTheDocument()
+		const nav = await screen.findByRole('navigation', { name: 'Sections' })
+		expect(within(nav).getByRole('link', { name: 'People' })).toHaveAttribute('aria-current', 'page')
+		expect(within(nav).queryByRole('link', { name: /installation|control server/i })).not.toBeInTheDocument()
 	})
 })
 
@@ -185,7 +189,8 @@ describe('sections as addresses', () => {
 		await old('/w/w1/services/s1?tab=deployments', '/w/w1/services/s1/deployments')
 	})
 	it('a settings tab redirects to its new name', async () => {
-		await old('/w/w1/settings?tab=github', '/w/w1/settings/git')
+		await old('/w/w1/settings?tab=github', '/w/w1/settings/github')
+		await old('/w/w1/settings?tab=people', '/w/w1/settings/control/people')
 	})
 	it('a database tab redirects', async () => {
 		await old('/w/w1/databases/d1?tab=settings', '/w/w1/databases/d1/settings')

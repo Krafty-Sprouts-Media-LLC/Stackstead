@@ -5,6 +5,13 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import { apiError, ME, mockApi, type Reply, renderAt } from '@/test/app'
 
+/** Cloudflare, the app address and registry logins: Settings, General, Registry logins, Manage. */
+async function connections() {
+	renderAt('/w/w1/settings/general')
+	const open = await screen.findByRole('button', { name: 'Manage: Connections' }).catch(() => null)
+	if (open) await userEvent.click(open)
+}
+
 afterEach(() => localStorage.clear())
 
 const W = '/api/v1/workspaces/w1'
@@ -40,20 +47,22 @@ function api(
 }
 
 describe('integrations', () => {
-	it('developers see a short note and no controls', async () => {
+	it('developers see no connection controls', async () => {
 		api('developer', () => [])
-		renderAt('/w/w1/settings?tab=integrations')
-		expect(await screen.findByText('Only owners and admins manage integrations')).toBeInTheDocument()
-		expect(screen.queryByRole('button', { name: 'Connect Cloudflare' })).not.toBeInTheDocument()
+		renderAt('/w/w1/settings/general')
+		expect(await screen.findByText('Address for new apps')).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Manage: Connections' })).not.toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: /^Connect/ })).not.toBeInTheDocument()
 	})
 
 	it('shows empty states and Cloudflare refusing a token', async () => {
 		const msg = 'Cloudflare does not accept this token. Check that it was copied whole and has not expired.'
 		api('admin', () => [], { [`POST ${W}/integrations/cloudflare`]: apiError(422, 'invalid', msg) })
-		renderAt('/w/w1/settings?tab=integrations')
+		await connections()
 		expect(await screen.findByText('No registry logins')).toBeInTheDocument()
-		expect(screen.getByText('Not connected')).toBeInTheDocument()
-		await userEvent.click(screen.getByRole('button', { name: 'Connect Cloudflare' }))
+		const panel = screen.getByRole('dialog')
+		expect(within(panel).getByText('Not connected')).toBeInTheDocument()
+		await userEvent.click(within(panel).getByRole('button', { name: 'Connect Cloudflare' }))
 		const dialog = await screen.findByRole('dialog')
 		await userEvent.type(within(dialog).getByLabelText('API token'), 'bad-token')
 		await userEvent.click(within(dialog).getByRole('button', { name: 'Test and connect' }))
@@ -68,7 +77,7 @@ describe('integrations', () => {
 				return { body: { id: 'i1', domains: ['example.com', 'shop.example'] } }
 			},
 		})
-		renderAt('/w/w1/settings?tab=integrations')
+		await connections()
 		await userEvent.click(await screen.findByRole('button', { name: 'Connect Cloudflare' }))
 		const dialog = await screen.findByRole('dialog')
 		await userEvent.type(within(dialog).getByLabelText('API token'), 'cf-token-value')
@@ -80,7 +89,7 @@ describe('integrations', () => {
 
 	it('a registry login can take every build, into one repository', async () => {
 		const calls = api('owner', () => [], { [`POST ${W}/integrations/registries`]: { body: { id: 'i3' } } })
-		renderAt('/w/w1/settings?tab=integrations')
+		await connections()
 		await userEvent.click(await screen.findByRole('button', { name: 'Add registry login' }))
 		const dialog = await screen.findByRole('dialog')
 		await userEvent.type(within(dialog).getByLabelText('Registry'), 'ghcr.io')
@@ -108,7 +117,7 @@ describe('integrations', () => {
 				return { body: { ok: true } }
 			},
 		})
-		renderAt('/w/w1/settings?tab=integrations')
+		await connections()
 		const row = (await screen.findByText('acme-bot')).closest('tr') as HTMLElement
 		await userEvent.click(screen.getByRole('button', { name: 'Add registry login' }))
 		const dialog = await screen.findByRole('dialog')
@@ -137,14 +146,14 @@ describe('integrations', () => {
 
 	it('the app domain needs Cloudflare', async () => {
 		api('admin', () => [])
-		renderAt('/w/w1/settings?tab=integrations')
+		await connections()
 		expect(await screen.findByText(/Connect Cloudflare first/)).toBeInTheDocument()
 		expect(screen.queryByLabelText('App domain')).not.toBeInTheDocument()
 	})
 
 	it('sets the app domain', async () => {
 		const calls = api('admin', () => [CF], { [`PUT ${W}/app-domain`]: { body: { ok: true } } })
-		renderAt('/w/w1/settings?tab=integrations')
+		await connections()
 		await userEvent.type(await screen.findByLabelText('App domain'), 'apps.example.com')
 		await userEvent.click(screen.getByRole('button', { name: 'Use this domain' }))
 		await waitFor(() =>

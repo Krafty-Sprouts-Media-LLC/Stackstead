@@ -34,7 +34,7 @@ import { StateWord } from '../state'
 import { type Col, Table } from '../table'
 
 /** The domains a Cloudflare connection covers, from its details. */
-function domainsOf(i: Integration): string[] {
+export function domainsOf(i: Integration): string[] {
 	if (i.meta.domains)
 		return i.meta.domains
 			.split(',')
@@ -177,7 +177,7 @@ const ZONE_COLS: Col<{ d: string; i: Integration }>[] = [
 	{ id: 'dns', h: 'DNS', cell: () => <StateWord tone="ok">Can edit</StateWord> },
 ]
 
-function ConnectCloudflare({
+export function ConnectCloudflare({
 	w,
 	open,
 	onOpenChange,

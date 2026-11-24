@@ -131,7 +131,7 @@ function NotReady({ ws, settings }: { ws: string; settings: AssistantSettings })
 				<span>Choose your AI provider and paste a key to start. Nothing is sent anywhere until you do.</span>
 				<div>
 					<HrefLink
-						href={`/w/${ws}/settings/ai-assistant`}
+						href={`/w/${ws}/settings/assistant`}
 						className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-[13px] font-medium text-primary-foreground"
 					>
 						Set up the assistant

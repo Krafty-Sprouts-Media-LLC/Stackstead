@@ -85,7 +85,7 @@ export function AddAppPage({ server }: { server?: string }) {
 					title="Connect GitHub first"
 					text="Stackstead reads your app from its repository. Connect GitHub in a new tab, share the repositories you want, then come back: this list fills in by itself."
 					action={
-						<a href={`/w/${w.id}/settings/git`} target="_blank" rel="noreferrer" className={LINK_BUTTON}>
+						<a href={`/w/${w.id}/settings/github`} target="_blank" rel="noreferrer" className={LINK_BUTTON}>
 							Connect GitHub
 						</a>
 					}

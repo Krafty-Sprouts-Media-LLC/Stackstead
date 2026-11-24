@@ -5,6 +5,12 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ME, mockApi, renderAt } from '@/test/app'
 
+/** Connecting GitHub opens from Settings, GitHub, in a side panel. */
+async function openPanel() {
+	renderAt('/w/w1/settings/github')
+	await userEvent.click(await screen.findByRole('button', { name: 'Manage: GitHub' }))
+}
+
 afterEach(() => localStorage.clear())
 
 const W = '/api/v1/workspaces/w1'
@@ -54,24 +60,22 @@ function mockReplace(calls: { method: string; path: string }[]) {
 describe('github settings', () => {
 	it('connect GitHub is for instance admins only', async () => {
 		api(true, false)
-		const first = renderAt('/w/w1/settings?tab=github')
+		renderAt('/w/w1/settings/github')
 		// The first test in this file pays for loading the settings pages: allow it time under a full parallel run.
-		expect(
-			await screen.findByRole('button', { name: 'Connect GitHub' }, { timeout: 5000 }),
-		).toBeInTheDocument()
-		first.history.destroy()
+		await userEvent.click(await screen.findByRole('button', { name: 'Manage: GitHub' }, { timeout: 5000 }))
+		expect(await screen.findByRole('button', { name: 'Connect GitHub' })).toBeInTheDocument()
 	})
 
 	it('a workspace owner who is not an instance admin is told who connects it', async () => {
 		api(false, false)
-		renderAt('/w/w1/settings?tab=github')
+		await openPanel()
 		expect(await screen.findByText(/An instance admin connects GitHub/)).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Connect GitHub' })).not.toBeInTheDocument()
 	})
 
 	it('once connected, owners add accounts and see what each can read', async () => {
 		api(false, true)
-		renderAt('/w/w1/settings?tab=github')
+		await openPanel()
 		expect(await screen.findByText('harbourpine')).toBeInTheDocument()
 		expect(screen.getByText('3 repositories')).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: 'Add an account or organisation' })).toBeInTheDocument()
@@ -82,7 +86,7 @@ describe('github settings', () => {
 		const calls = api(true, true)
 		mockReplace(calls)
 		const submit = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {})
-		renderAt('/w/w1/settings?tab=github')
+		await openPanel()
 		await userEvent.click(await screen.findByRole('button', { name: 'Replace' }))
 		await userEvent.click(
 			within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Replace the app' }),

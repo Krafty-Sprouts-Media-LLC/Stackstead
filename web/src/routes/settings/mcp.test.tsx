@@ -7,6 +7,12 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
+/** AI clients live under Settings, Your account, in a side panel. */
+async function aiClients() {
+	renderAt('/w/w1/settings/account')
+	await userEvent.click(await screen.findByRole('button', { name: 'Manage: AI clients' }))
+}
+
 afterEach(() => localStorage.clear())
 
 const W = '/api/v1/workspaces/w1'
@@ -74,7 +80,7 @@ function api(role: string, extra: Record<string, Reply | ((b: unknown) => Reply)
 describe('AI clients', () => {
 	it('MCP off says ask an owner', async () => {
 		api('developer', { [`GET ${W}/mcp`]: state(false, false) })
-		renderAt('/w/w1/settings/ai')
+		await aiClients()
 		expect(await screen.findByText('MCP is off in this workspace; ask an owner.')).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Make the key' })).not.toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: /Turn on/ })).not.toBeInTheDocument()
@@ -94,7 +100,7 @@ describe('AI clients', () => {
 				},
 			},
 		})
-		renderAt('/w/w1/settings/ai')
+		await aiClients()
 		const row = (await screen.findByText('Claude Code on my laptop')).closest('tr') as HTMLElement
 		expect(within(row).getByRole('button', { name: 'Revoke Claude Code on my laptop' })).toBeInTheDocument()
 		expect(await screen.findByText(/A deleted key/)).toBeInTheDocument()
@@ -109,7 +115,7 @@ describe('AI clients', () => {
 				body: { id: 'k2', token: 'ss_m_oncevalue', scope: 'mcp', claudeCode: line, address: ADDRESS },
 			},
 		})
-		renderAt('/w/w1/settings/ai')
+		await aiClients()
 		const form = await screen.findByRole('form', { name: 'Make a key' })
 		await userEvent.type(within(form).getByLabelText('Name'), 'Cursor at work')
 		await userEvent.click(within(form).getByRole('radio', { name: 'Chosen projects' }))
@@ -133,7 +139,7 @@ describe('AI clients', () => {
 
 	it('logs are off by default', async () => {
 		api('developer')
-		renderAt('/w/w1/settings/ai')
+		await aiClients()
 		const form = await screen.findByRole('form', { name: 'Make a key' })
 		expect(within(form).getByRole('checkbox', { name: 'Logs and deploy output' })).not.toBeChecked()
 		expect(within(form).getByRole('radio', { name: 'All my projects' })).toBeChecked()
@@ -141,7 +147,7 @@ describe('AI clients', () => {
 
 	it('keys show projects, logs, last used and Revoke', async () => {
 		const calls = api('developer', { [`DELETE ${W}/tokens/k1`]: { body: { ok: true } } })
-		renderAt('/w/w1/settings/ai')
+		await aiClients()
 		const row = (await screen.findByText('Claude Code on my laptop')).closest('tr') as HTMLElement
 		expect(within(row).getByText('Shop')).toBeInTheDocument()
 		expect(within(row).getByText('Yes')).toBeInTheDocument()
@@ -172,7 +178,7 @@ describe('AI clients', () => {
 				},
 			},
 		})
-		renderAt('/w/w1/settings/ai')
+		await aiClients()
 		expect(await screen.findByText(/Everyone's/)).toBeInTheDocument()
 		expect(await screen.findByText(/tomasz@example.com/)).toBeInTheDocument()
 		expect(screen.getByText('Refused: This key cannot read logs.')).toBeInTheDocument()
@@ -188,7 +194,7 @@ describe('AI clients', () => {
 		api('developer', {
 			[`GET ${W}/mcp/calls`]: { body: { calls: [CALL('ada@example.com', 'search_logs', 'answered')] } },
 		})
-		renderAt('/w/w1/settings/ai')
+		await aiClients()
 		expect(await screen.findByText('Your calls')).toBeInTheDocument()
 		expect(screen.queryByText(/Everyone's/)).not.toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: /Turn off/ })).not.toBeInTheDocument()
@@ -202,7 +208,7 @@ describe('AI clients', () => {
 			[`GET ${W}/mcp`]: state(true, true),
 			'PUT /api/v1/platform/mcp': { body: { enabled: false } },
 		})
-		renderAt('/w/w1/settings/installation')
+		renderAt('/w/w1/settings/control/ai')
 		const panel = (await screen.findByText('AI clients on this installation')).closest(
 			'section',
 		) as HTMLElement

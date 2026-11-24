@@ -121,7 +121,9 @@ function WorkspaceSwitcher({ current, folded }: { current?: MyWorkspace; folded:
 				{me.data?.user.instanceAdmin && (
 					<>
 						<DropdownMenuSeparator />
-						<DropdownMenuItem onClick={() => navigate({ href: `/w/${current.id}/settings/installation` })}>
+						<DropdownMenuItem
+							onClick={() => navigate({ href: `/w/${current.id}/settings/control/workspaces` })}
+						>
 							<PlusIcon />
 							New workspace
 							<span className="ml-auto rounded-md bg-sunken px-1.5 text-tag text-ink-2">Instance</span>

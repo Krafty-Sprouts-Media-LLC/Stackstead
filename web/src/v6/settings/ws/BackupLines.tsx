@@ -1,0 +1,169 @@
+// The workspace's Settings, Backups (redesign/v6 settings.js, workspace.backups):
+// where backups are kept, the night they run and how long they are kept (the
+// default policy), and (the owner's ruling, 2026-11-23) the other policies and
+// the recovery key. Storages, policies and the key open in a side panel. A
+// restore test is not built yet (issue 248), so it shows as Coming soon.
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { type ReactNode, useState } from 'react'
+import { backupsPath, keyQuery, type Policy, policiesQuery, post, storagesQuery } from '@/api/backups'
+import { Button } from '@/components/ui/button'
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { atLeast, useCurrentWorkspace } from '@/workspace'
+import { Key } from '../../backups/Key'
+import { Policies } from '../../backups/Policies'
+import { Storage } from '../../backups/Storage'
+import { StateWord } from '../../state'
+import type { Line } from '../engine'
+
+type Panel = 'storage' | 'policies' | 'key' | null
+const TITLE: Record<Exclude<Panel, null>, string> = {
+	storage: 'Where backups are kept',
+	policies: 'Policies',
+	key: 'The recovery key',
+}
+const HOURS = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:00`)
+
+/** The lines of Backups, and the side panel they open. */
+export function useBackupLines(): { lines: Line[]; dialogs: ReactNode } {
+	const w = useCurrentWorkspace()
+	const qc = useQueryClient()
+	const admin = atLeast(w.role, 'admin')
+	const storages = useQuery(storagesQuery(w.id))
+	const policies = useQuery(policiesQuery(w.id))
+	const key = useQuery(keyQuery(w.id))
+	const [panel, setPanel] = useState<Panel>(null)
+	const def = (policies.data ?? []).find((p) => p.isDefault)
+	const others = (policies.data ?? []).filter((p) => !p.isDefault)
+	const ready = (storages.data ?? []).filter((s) => s.ready)
+	const readonly = admin ? undefined : 'Owners and admins change it.'
+	const saveDefault = async (change: Partial<Policy>) => {
+		if (!def)
+			throw new Error('There is no default policy yet: it is made when the first storage passes its test.')
+		const p = { ...def, ...change }
+		await post(
+			`${backupsPath(w.id)}/policies/${def.id}`,
+			{
+				name: p.name,
+				every: p.every,
+				at: p.at,
+				keepHourly: p.keepHourly,
+				keepDaily: p.keepDaily,
+				keepWeekly: p.keepWeekly,
+				keepMonthly: p.keepMonthly,
+				storageIds: p.storageIds,
+			},
+			'PUT',
+		)
+		await qc.invalidateQueries({ queryKey: ['backups', w.id] })
+	}
+	const manage = (p: Exclude<Panel, null>, word = 'Manage') => (
+		<Button size="sm" variant="outline" onClick={() => setPanel(p)}>
+			{word}
+		</Button>
+	)
+
+	const lines: Line[] = [
+		{
+			k: 'bk-store',
+			label: 'Kept in',
+			type: 'custom',
+			tip: 'Off the servers, so a lost server does not take its backups with it. Each storage gets its own copy.',
+			render: () => (
+				<span className="flex min-w-0 items-center gap-3">
+					<span className={ready.length ? 'min-w-0 truncate' : 'text-ink-3'}>
+						{ready.length ? `${ready.map((s) => s.name).join(', ')}, encrypted` : 'No storage yet'}
+					</span>
+					{admin && manage('storage', ready.length ? 'Manage' : 'Add storage')}
+				</span>
+			),
+		},
+	]
+	if (def?.every === 'day')
+		lines.push({
+			k: 'bk-at',
+			label: 'Every night at',
+			type: 'pick',
+			value: def.at,
+			def: '03:00',
+			opts: HOURS.map((h) => [h, `${h} UTC`]),
+			tip: 'When the default policy runs. Services on another policy follow theirs.',
+			apply: 'now',
+			readonly,
+			save: (v) => saveDefault({ at: String(v) }),
+		})
+	if (def)
+		lines.push({
+			k: 'bk-keep',
+			label: 'Kept for',
+			type: 'pick',
+			value: def.keepDaily,
+			def: 7,
+			opts: [
+				[7, '7 nights'],
+				[14, '14 nights'],
+				[30, '30 nights'],
+			],
+			tip: 'Older nightly backups are removed after this. Points you keep for good are never removed.',
+			apply: 'now',
+			readonly,
+			save: (v) => saveDefault({ keepDaily: Number(v) }),
+		})
+	lines.push(
+		{
+			k: 'bk-policies',
+			label: 'Other policies',
+			type: 'custom',
+			tip: 'Services that need another rhythm, such as every hour, follow a policy of their own.',
+			render: () => (
+				<span className="flex items-center gap-3">
+					<span className="text-ink-2">{others.length ? others.map((p) => p.name).join(', ') : 'None'}</span>
+					{admin && manage('policies')}
+				</span>
+			),
+		},
+		{
+			k: 'bk-key',
+			label: 'The recovery key',
+			type: 'custom',
+			tip: 'The one key that opens every backup. Your servers hold it; owners keep the recovery kit somewhere else.',
+			render: () => (
+				<span className="flex items-center gap-3">
+					{key.data && (
+						<StateWord tone={key.data.made ? 'ok' : 'off'}>{key.data.made ? 'Made' : 'Not yet'}</StateWord>
+					)}
+					{manage('key', 'Open')}
+				</span>
+			),
+		},
+		{
+			k: 'bk-test',
+			label: 'Test a restore',
+			type: 'pick',
+			value: 'week',
+			opts: [
+				['week', 'Every week'],
+				['month', 'Every month'],
+				['never', 'Never'],
+			],
+			tip: 'Restores the newest backup into a throwaway copy and checks it opens. A backup never tested is a hope.',
+			soon: 'restore tests (issue 248).',
+		},
+	)
+	return {
+		lines,
+		dialogs: (
+			<Sheet open={panel !== null} onOpenChange={(o) => !o && setPanel(null)}>
+				<SheetContent side="right" className="w-full overflow-y-auto sm:max-w-3xl">
+					<SheetHeader>
+						<SheetTitle>{panel ? TITLE[panel] : ''}</SheetTitle>
+					</SheetHeader>
+					<div className="px-4 pb-6">
+						{panel === 'storage' && <Storage />}
+						{panel === 'policies' && <Policies />}
+						{panel === 'key' && <Key />}
+					</div>
+				</SheetContent>
+			</Sheet>
+		),
+	}
+}

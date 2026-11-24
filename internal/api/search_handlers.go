@@ -235,7 +235,7 @@ func (s *server) search(w http.ResponseWriter, r *http.Request) {
 		var id uuid.UUID
 		var email, role string
 		if rows.Scan(&id, &email, &role, &mg.Total) == nil {
-			mg.Items = append(mg.Items, searchItem{ID: id.String(), Label: email, Hint: role, To: base + "/settings/members"})
+			mg.Items = append(mg.Items, searchItem{ID: id.String(), Label: email, Hint: role, To: base + "/settings/people"})
 		}
 	}
 	rows.Close()

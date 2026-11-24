@@ -36,7 +36,7 @@ const MODEL_HELP: Record<string, string> = {
 	haiku: 'quickest and cheapest',
 	opus: 'deepest, costs more',
 }
-const modelLabel = (m: string) => {
+export const modelLabel = (m: string) => {
 	const name = MODEL_NAMES[m] ?? m
 	const help = Object.entries(MODEL_HELP).find(([k]) => m.includes(k))?.[1]
 	return help ? `${name} (${help})` : name
@@ -60,7 +60,7 @@ function useSave(ws: string) {
 }
 
 /** The provider, key, model and cap, for owners and admins. */
-function SetupForm({ s }: { s: Settings }) {
+export function SetupForm({ s }: { s: Settings }) {
 	const w = useCurrentWorkspace()
 	const save = useSave(w.id)
 	const [provider, setProvider] = useState<string>(s.provider || 'anthropic')
@@ -177,7 +177,7 @@ function SetupForm({ s }: { s: Settings }) {
 	)
 }
 
-function WhatIsSent({ provider }: { provider: string }) {
+export function WhatIsSent({ provider }: { provider: string }) {
 	const lists: [string, string[]][] = [
 		[
 			'Sent',

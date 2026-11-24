@@ -247,6 +247,9 @@ v6 look as built; no conflict with the drawing.
    - The Backups page is as drawn; **Settings, Backups** holds the schedule,
      the storages and the recovery key; each app's line on Backups opens its
      runs in place.
+   - Until an app's Settings are rebuilt (section 1b), registry logins keep a
+     line in the workspace's **General** (Manage opens them), so nothing is lost
+     in between.
    - My defaults (the owner may overrule): Alerts' snooze and mute become
      buttons on each open problem; Activity drops its filter and keeps Show
      older.

@@ -7,6 +7,9 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Changed
+- **Settings are rebuilt to the v6 drawing:** one page with **Find a setting** and **Only what I changed**, and eight sections (General, People, GitHub, Where alerts go, Assistant, Backups, The Stackstead way, Your account). Each setting is one line: what it is, an ⓘ with its default and when it applies, a dot and **Reset** when it differs from its default. Lines that are not built yet are greyed and marked **Coming soon**. The workspace can be renamed, and the address for new apps is shown. Your tokens, AI clients and two-step sign-in are under Your account; Cloudflare and registry logins under General; backup storages, policies and the recovery key under Backups. The control server's own settings, everyone on the installation and every workspace are on **the control server's page** (from its line at the foot of the sidebar), for instance admins. Every old Settings address leads to its new place.
+
 ## [0.8.0-rc.3] - 2026-11-23
 
 The whole dashboard is now v6's: a part's page, databases, an app's own sections, adding an app, the bell and Find anything join the screens rc.2 brought. Nothing is shown in the old look any more, and no page opens a second menu in the sidebar: every page lists its own sections as tabs. Update with the **Update** button; nothing to do on your servers. Try it on a test server before production.

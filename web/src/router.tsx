@@ -57,10 +57,15 @@ import { ServerPage, type ServerTab } from './v6/servers/ServerSection'
 import { ServersPage } from './v6/servers/ServersPage'
 import { GitHubLanding, type GitHubReturn } from './v6/settings/GitHubLanding'
 import {
-	SettingsPage,
-	type SettingsSection as SettingsPart,
-	type SettingsTab,
-} from './v6/settings/SettingsPage'
+	CONTROL_SECTIONS,
+	type ControlSection,
+	ControlServerSettings,
+} from './v6/settings/ws/ControlServerSettings'
+import {
+	WORKSPACE_SECTIONS,
+	type WorkspaceSection,
+	WorkspaceSettings,
+} from './v6/settings/ws/WorkspaceSettings'
 import { CheckPage } from './v6/uptime/CheckPage'
 import { UptimePage } from './v6/uptime/UptimePage'
 import { defaultWorkspace, rememberWorkspace } from './workspace'
@@ -442,54 +447,81 @@ const activityRoute = createRoute({
 	},
 })
 
-const SETTINGS_TABS = new Set<string>([
-	'members',
-	'integrations',
-	'github',
-	'tokens',
-	'control',
-	'people',
-	'two-step',
-	'workspaces',
-])
+/** Settings' old section names, and where their contents are now. */
+const OLD_SECTIONS: Record<string, string> = {
+	members: 'people',
+	connections: 'general',
+	git: 'github',
+	tokens: 'account',
+	ai: 'account',
+	'ai-assistant': 'assistant',
+	notifications: 'alerts',
+	installation: 'control/people',
+}
+
+/** Settings' older ?tab= names (before the sections had addresses), and where they lead now. */
+const OLD_TABS: Record<string, string> = {
+	members: 'people',
+	integrations: 'general',
+	github: 'github',
+	tokens: 'account',
+	control: 'control',
+	'two-step': 'account',
+	people: 'control/people',
+	workspaces: 'control/workspaces',
+}
+
+/** Goes to where an old Settings name's contents are now. */
+function toSettings(ws: string, to: string | undefined): void {
+	if (!to) return
+	const [section, sub] = to.split('/')
+	if (sub) throw redirect({ to: '/w/$ws/settings/control/$sub', params: { ws, sub } })
+	throw redirect({ to: '/w/$ws/settings/$section', params: { ws, section } })
+}
 
 const settingsRoute = createRoute({
 	getParentRoute: () => wsRoute,
 	path: '/settings',
-	validateSearch: (s: Record<string, unknown>): { tab?: SettingsTab } =>
-		typeof s.tab === 'string' && SETTINGS_TABS.has(s.tab) ? { tab: s.tab as SettingsTab } : {},
-	// An old ?tab= address lands on its section, by its new name.
+	validateSearch: (s: Record<string, unknown>): { tab?: string } =>
+		typeof s.tab === 'string' ? { tab: s.tab } : {},
 	beforeLoad: ({ params, search }) => {
-		if (search.tab)
-			throw redirect({
-				to: '/w/$ws/settings/$section',
-				params: { ...params, section: SECTION_OF_TAB[search.tab] },
-			})
+		if (search.tab) toSettings(params.ws, OLD_TABS[search.tab])
 	},
 	component: function Settings() {
-		return <SettingsPage />
+		return <WorkspaceSettings section="general" />
 	},
 })
 
-/** Settings' old tab names and the sections they became. */
-const SECTION_OF_TAB: Record<SettingsTab, string> = {
-	members: 'members',
-	tokens: 'tokens',
-	integrations: 'connections',
-	github: 'git',
-	control: 'control',
-	people: 'installation',
-	workspaces: 'installation',
-	'two-step': 'account',
-}
+const isInstanceAdmin = (me: Me) => !!me.user.instanceAdmin
 
 const settingsSectionRoute = createRoute({
 	getParentRoute: () => wsRoute,
 	path: '/settings/$section',
-	beforeLoad: ({ context, params }) => checkSection('settings', params.section, context.me, params.ws),
+	beforeLoad: ({ context, params }) => {
+		toSettings(params.ws, OLD_SECTIONS[params.section])
+		if (params.section === 'control') {
+			if (!isInstanceAdmin(context.me)) throw notFound()
+			return
+		}
+		if (!(WORKSPACE_SECTIONS as readonly string[]).includes(params.section)) throw notFound()
+	},
 	component: function SettingsSection() {
 		const { section } = settingsSectionRoute.useParams()
-		return <SettingsPage section={section as SettingsPart} />
+		if (section === 'control') return <ControlServerSettings section="updates" />
+		return <WorkspaceSettings section={section as WorkspaceSection} />
+	},
+})
+
+const controlSettingsRoute = createRoute({
+	getParentRoute: () => wsRoute,
+	path: '/settings/control/$sub',
+	beforeLoad: ({ context, params }) => {
+		if (!isInstanceAdmin(context.me) || !(CONTROL_SECTIONS as readonly string[]).includes(params.sub))
+			throw notFound()
+	},
+	component: function ControlSettingsSection() {
+		const { sub } = controlSettingsRoute.useParams()
+		return <ControlServerSettings section={sub as ControlSection} />
 	},
 })
 
@@ -601,6 +633,7 @@ export const routeTree = rootRoute.addChildren([
 			activityRoute,
 			settingsRoute,
 			settingsSectionRoute,
+			controlSettingsRoute,
 			backupsRoute,
 			backupsSectionRoute,
 			restoreRoute,

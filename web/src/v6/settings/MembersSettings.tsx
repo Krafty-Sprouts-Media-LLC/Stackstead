@@ -42,11 +42,11 @@ import { StateWord } from '../state'
 import { type Col, Table } from '../table'
 import { Tag } from '../tag'
 
-const membersQuery = (ws: string) => ({
+export const membersQuery = (ws: string) => ({
 	queryKey: ['members', ws],
 	queryFn: () => api<{ members: Member[] }>(`/api/v1/workspaces/${ws}/members`).then((r) => r.members),
 })
-const invitesQuery = (ws: string) => ({
+export const invitesQuery = (ws: string) => ({
 	queryKey: ['invites', ws],
 	queryFn: () => api<{ invites: PendingInvite[] }>(`/api/v1/workspaces/${ws}/invites`).then((r) => r.invites),
 })
@@ -315,7 +315,7 @@ function ManageMembers({ w }: { w: MyWorkspace }) {
 
 type Sent = { email: string; link?: string; error?: string }
 
-function InviteDialog({
+export function InviteDialog({
 	w,
 	open,
 	onOpenChange,
@@ -476,7 +476,7 @@ function Invite({ w, close }: { w: MyWorkspace; close: () => void }) {
 
 /* ---------- Leave ---------- */
 
-function LeavePanel({ w }: { w: MyWorkspace }) {
+export function LeavePanel({ w }: { w: MyWorkspace }) {
 	const qc = useQueryClient()
 	const navigate = useNavigate()
 	const [leaving, setLeaving] = useState(false)

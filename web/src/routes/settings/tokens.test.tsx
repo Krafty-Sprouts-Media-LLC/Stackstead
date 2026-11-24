@@ -5,6 +5,12 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
+/** Your tokens live under Settings, Your account, in a side panel. */
+async function openPanel() {
+	renderAt('/w/w1/settings/account')
+	await userEvent.click(await screen.findByRole('button', { name: 'Manage: Your tokens' }))
+}
+
 afterEach(() => localStorage.clear())
 
 const W = '/api/v1/workspaces/w1'
@@ -68,7 +74,7 @@ describe('API tokens', () => {
 				}
 			},
 		})
-		renderAt('/w/w1/settings?tab=tokens')
+		await openPanel()
 		expect(await screen.findByText('No tokens yet')).toBeInTheDocument()
 		await userEvent.click(screen.getAllByRole('button', { name: 'New token' })[0])
 		const dialog = await screen.findByRole('dialog')
@@ -93,7 +99,7 @@ describe('API tokens', () => {
 				body: { id: 't3', name: 'ci', scope: 'deploy', token: 'ss_d_x', expiresAt: null },
 			},
 		})
-		renderAt('/w/w1/settings?tab=tokens')
+		await openPanel()
 		await userEvent.click((await screen.findAllByRole('button', { name: 'New token' }))[0])
 		const dialog = await screen.findByRole('dialog')
 		await userEvent.click(within(dialog).getByRole('radio', { name: /Deploy/ }))
@@ -117,7 +123,7 @@ describe('API tokens', () => {
 				return { body: { ok: true } }
 			},
 		})
-		renderAt('/w/w1/settings?tab=tokens')
+		await openPanel()
 		const mine = (await screen.findByText('laptop')).closest('tr') as HTMLElement
 		const theirs = screen.getByText('github-actions').closest('tr') as HTMLElement
 		expect(within(mine).getByRole('button', { name: 'Rotate laptop' })).toBeInTheDocument()
@@ -134,7 +140,7 @@ describe('API tokens', () => {
 		api('developer', () => [MINE], {
 			[`POST ${W}/tokens/t1/rotate`]: { body: { id: 't1', token: 'ss_p_rotatedvalue' } },
 		})
-		renderAt('/w/w1/settings?tab=tokens')
+		await openPanel()
 		await userEvent.click(await screen.findByRole('button', { name: 'Rotate laptop' }))
 		await userEvent.click(
 			within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Rotate token' }),

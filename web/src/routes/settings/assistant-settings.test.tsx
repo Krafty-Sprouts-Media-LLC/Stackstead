@@ -53,24 +53,30 @@ function api(s: object, role = 'owner', extra: Record<string, Reply | ((b: unkno
 const put = (calls: ReturnType<typeof api>) =>
 	calls.find((c) => c.method === 'PUT' && c.path === `${W}/assistant/settings`)
 
+/** The assistant's lines: Settings, Assistant. */
+const section = () => renderAt('/w/w1/settings/assistant')
+
+/** The provider form, opened from its line. */
+async function providerForm(word: 'Choose' | 'Change') {
+	section()
+	await userEvent.click(await screen.findByRole('button', { name: `${word}: Provider` }))
+	return screen.findByRole('form', { name: 'Provider and key' })
+}
+
 describe('AI assistant settings', () => {
-	it('off by default explains what turning on means', async () => {
+	it('off by default, its provider form says what goes to the AI provider', async () => {
 		api(settings())
-		renderAt('/w/w1/settings/ai-assistant')
-		expect(await screen.findByRole('heading', { name: 'AI assistant' })).toBeInTheDocument()
-		expect(
-			await screen.findByText(
-				/The assistant is off\. Turning it on lets members ask about what they can see/,
-			),
-		).toBeInTheDocument()
-		expect(screen.getByText('What goes to the AI provider')).toBeInTheDocument()
+		section()
+		// With no key yet it cannot be turned on: no switch, and the provider to choose first.
+		await userEvent.click(await screen.findByRole('button', { name: 'Choose: Provider' }))
+		expect(screen.queryByRole('switch', { name: 'The assistant' })).not.toBeInTheDocument()
+		expect(await screen.findByText('What goes to the AI provider')).toBeInTheDocument()
 		expect(screen.getByText('Secret values of variables and databases')).toBeInTheDocument()
 	})
 
 	it('turning on needs a key and a cap', async () => {
 		const calls = api(settings())
-		renderAt('/w/w1/settings/ai-assistant')
-		const form = await screen.findByRole('form', { name: 'Provider and key' })
+		const form = await providerForm('Choose')
 		const cap = within(form).getByLabelText('Monthly cap, US dollars')
 		await userEvent.clear(cap)
 		await userEvent.click(within(form).getByRole('button', { name: 'Save and turn on' }))
@@ -94,8 +100,7 @@ describe('AI assistant settings', () => {
 
 	it('the key is written once and never shown', async () => {
 		const calls = api(settings(on))
-		renderAt('/w/w1/settings/ai-assistant')
-		const form = await screen.findByRole('form', { name: 'Provider and key' })
+		const form = await providerForm('Change')
 		const key = within(form).getByLabelText('Key') as HTMLInputElement
 		expect(key.value).toBe('')
 		expect(key.placeholder).toMatch(/Saved\. Paste a new key to replace it/)
@@ -113,8 +118,7 @@ describe('AI assistant settings', () => {
 	// Acceptance step 5 sets the cap below a small month's spend.
 	it('a cap under $1 can be set', async () => {
 		const calls = api(settings(on))
-		renderAt('/w/w1/settings/ai-assistant')
-		const form = await screen.findByRole('form', { name: 'Provider and key' })
+		const form = await providerForm('Change')
 		const cap = within(form).getByLabelText('Monthly cap, US dollars')
 		await userEvent.clear(cap)
 		await userEvent.type(cap, '0.05')
@@ -124,20 +128,17 @@ describe('AI assistant settings', () => {
 
 	it('spend shows at least when a price is unknown', async () => {
 		api(settings({ ...on, allKnown: false }))
-		renderAt('/w/w1/settings/ai-assistant')
+		section()
 		expect(await screen.findByText('at least $3.40 of $20.00')).toBeInTheDocument()
 	})
 
 	it('members see it but cannot change it', async () => {
 		api(settings({ ...on, canChange: false }), 'developer')
-		renderAt('/w/w1/settings/ai-assistant')
-		expect(
-			await screen.findByText(
-				/Anthropic, Claude Sonnet 5\.5, \$3\.40 of \$20\.00 this month\. Only owners and admins change this\./,
-			),
-		).toBeInTheDocument()
-		expect(screen.queryByRole('form', { name: 'Provider and key' })).not.toBeInTheDocument()
-		expect(screen.queryByRole('button', { name: 'Turn off' })).not.toBeInTheDocument()
+		section()
+		expect(await screen.findByText('$3.40 of $20.00')).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Change: Provider' })).not.toBeInTheDocument()
+		// What they may not change is shown as words, not as a control.
+		expect(screen.queryByRole('switch', { name: 'The assistant' })).not.toBeInTheDocument()
 	})
 
 	it('the installation switch', async () => {
@@ -147,7 +148,7 @@ describe('AI assistant settings', () => {
 			[`GET ${W}/assistant/settings`]: { body: settings(on) },
 			'PUT /api/v1/platform/assistant': { body: { enabled: false } },
 		})
-		renderAt('/w/w1/settings/installation')
+		renderAt('/w/w1/settings/control/ai')
 		const panel = (await screen.findByText('The AI assistant on this installation')).closest(
 			'section',
 		) as HTMLElement

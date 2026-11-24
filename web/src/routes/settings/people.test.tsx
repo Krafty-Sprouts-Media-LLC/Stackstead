@@ -47,7 +47,8 @@ describe('members', () => {
 	it('viewer sees no role selectors', async () => {
 		api('viewer', team)
 		renderAt('/w/w1/settings?tab=members')
-		expect(await screen.findByText('Only owners and admins manage members')).toBeInTheDocument()
+		const people = await screen.findByRole('list', { name: 'People' })
+		expect(within(people).getAllByText(/@example.com/).length).toBeGreaterThan(0)
 		expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Invite' })).not.toBeInTheDocument()
 	})
@@ -117,8 +118,8 @@ describe('members', () => {
 			},
 		})
 		renderAt('/w/w1/settings?tab=members')
-		await userEvent.click(await screen.findByRole('button', { name: 'Actions for bo@example.com' }))
-		await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove from workspace' }))
+		await userEvent.click(await screen.findByRole('button', { name: 'More for bo@example.com' }))
+		await userEvent.click(await screen.findByRole('menuitem', { name: /^Remove from/ }))
 		const dialog = await screen.findByRole('alertdialog')
 		await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }))
 		expect(await within(dialog).findByText(msg)).toBeInTheDocument()
@@ -176,31 +177,42 @@ describe('people (instance admins)', () => {
 })
 
 describe('Settings in the redesign', () => {
-	it('This installation holds people and workspaces', async () => {
+	it("the control server's page holds everyone on the installation and every workspace", async () => {
 		api('owner', team, {}, true)
 		renderAt('/w/w1/settings/installation')
-		expect(await screen.findByRole('heading', { level: 1, name: 'This installation' })).toBeInTheDocument()
-		expect(await screen.findByText(/People on this installation/)).toBeInTheDocument()
-		expect(screen.getByRole('heading', { name: 'Workspaces' })).toBeInTheDocument()
-		expect(screen.queryByRole('navigation', { name: 'Settings sections' })).not.toBeInTheDocument()
+		expect(await screen.findByRole('heading', { level: 1, name: 'The control server' })).toBeInTheDocument()
+		expect(await screen.findByRole('heading', { name: /People on this installation/ })).toBeInTheDocument()
+		const sections = screen.getByRole('navigation', { name: 'Sections' })
+		expect(within(sections).getByRole('link', { name: 'People on this installation' })).toHaveAttribute(
+			'aria-current',
+			'page',
+		)
+		expect(within(sections).getByRole('link', { name: 'Workspaces' })).toBeInTheDocument()
 	})
 
-	it('the sections are listed on the page, the shown one current, with no second menu', async () => {
+	it("the workspace's Settings are the drawing's eight sections, the shown one current", async () => {
 		api('owner', team)
 		renderAt('/w/w1/settings/tokens')
-		const nav = await screen.findByRole('navigation', { name: 'Settings' })
-		expect(within(nav).getByRole('link', { name: 'API tokens' })).toHaveAttribute('aria-current', 'page')
-		expect(screen.getAllByRole('link', { name: 'Members & roles' })).toHaveLength(1)
+		const nav = await screen.findByRole('navigation', { name: 'Sections' })
+		expect(within(nav).getByRole('link', { name: 'Your account' })).toHaveAttribute('aria-current', 'page')
+		for (const name of [
+			'General',
+			'People',
+			'GitHub',
+			'Where alerts go',
+			'Assistant',
+			'Backups',
+			'The Stackstead way',
+		])
+			expect(within(nav).getByRole('link', { name })).toBeInTheDocument()
+		expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument()
 	})
 
-	it('a non-admin sees no Platform group in the sidebar', async () => {
+	it('a non-admin is not offered the control server page', async () => {
 		api('owner', team)
 		renderAt('/w/w1/settings/members')
-		const nav = await screen.findByRole('navigation', { name: 'Settings' })
-		expect(within(nav).queryByText('Platform')).not.toBeInTheDocument()
-		expect(within(nav).getByRole('link', { name: 'Your account' })).toHaveAttribute(
-			'href',
-			'/w/w1/settings/account',
-		)
+		const nav = await screen.findByRole('navigation', { name: 'Sections' })
+		expect(within(nav).getByRole('link', { name: 'People' })).toHaveAttribute('href', '/w/w1/settings/people')
+		expect(within(nav).queryByText(/control server/i)).not.toBeInTheDocument()
 	})
 })
