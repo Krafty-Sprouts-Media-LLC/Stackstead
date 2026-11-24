@@ -39,6 +39,19 @@ the live page, the list of differences, and a CHANGELOG line.
 9. Settings: workspace, app, server
 10. Databases: not in the drawing. List what a page would need; change nothing.
 
+## A report with every pull request
+
+Each pull request adds one file, `docs/notes/v6-match/NN-<page>.md` (NN is
+its place in the order above), so whoever merges and releases can see what
+happened, where and how without reading every diff:
+
+- **What changed:** each difference from the drawing, and what was done about it.
+- **Where:** the files changed, and any address, setting or API that changed.
+- **How it was checked:** the tests added or run, and the screenshots taken.
+- **Left as Coming soon:** what the drawing shows that the server cannot do yet.
+- **Rulings and questions:** rulings made (also added above), questions asked, and the default built.
+- **For the release notes:** one or two plain sentences for CHANGELOG.md.
+
 Before the first page, a dev seed (through the action registry, so the one
 write path holds) loads data shaped like `redesign/v6/data.js`, so the live
 dashboard has apps, servers and alerts to compare.
