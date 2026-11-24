@@ -23,15 +23,38 @@ const tellOn = (k, label, def = true, tip) => ({ k, label, type: 'switch', def, 
 
 window.SETTINGS = {
 	app: [
-		{ id: 'code', name: 'Code & build', icon: 'branch', lines: [
-			{ k: 'repo', label: 'Repository', type: 'text', mono: true, apply: 'deploy', get: (a) => a.repo, put: (a, v) => (a.repo = v), tip: 'The GitHub repository Stackstead builds this app from.' },
-			{ k: 'branch', label: 'Branch', type: 'text', mono: true, apply: 'deploy', get: (a) => a.branch, put: (a, v) => (a.branch = v), def: 'main', tip: 'Pushes to this branch are what get deployed.' },
-			{ k: 'auto', label: 'Deploy on every push', type: 'switch', def: true, apply: 'now', tip: 'Every push to its branch deploys by itself. Off means it changes only when you press Deploy.' },
-			{ k: 'checks', label: "Wait for GitHub's checks", type: 'switch', def: true, apply: 'now', tip: 'If the repository runs tests on GitHub, deploy only once they pass.' },
-			{ k: 'release', label: 'Release command', type: 'text', mono: true, def: '', empty: 'None', apply: 'deploy', tip: 'Runs once per deploy, after a snapshot of the database and before visitors move over. The place for database changes (migrations).' },
-			{ k: 'buildOn', label: 'Builds run on', type: 'pick', apply: 'now', def: 'here', opts: (a) => [['here', 'Its own server'], ...hosts().filter((h) => h.id !== a.server && h.vcpu > 1).map((h) => [h.id, h.name])], tip: 'Builds use a lot of CPU and memory for a minute or two. Building elsewhere keeps this server calm. Servers with one CPU are not offered.' },
-			{ k: 'cache', label: 'Build cache', type: 'action', cta: 'Clear', run: (a) => toast('Build cache cleared', 'The next build of ' + a.name + ' starts clean.'), tip: 'Builds reuse what did not change. Clear it when a build behaves strangely.' },
-		] },
+		// Code & build (gap 3, 2026-11-24): an app comes from its GitHub repository or
+		// from a ready-made image (nginx, Uptime Kuma, a vendor's app). The first line
+		// says which; the lines under it follow. Deploy from CI is the deploy token's
+		// home (the owner's ruling, 2026-11-23).
+		{ id: 'code', name: 'Code & build', icon: 'branch', lines: (a) => {
+			const image = (a.source || 'repo') === 'image'
+			const out = [
+				{ k: 'source', label: 'Comes from', type: 'pick', apply: 'deploy', get: (x) => x.source || 'repo', put: (x, v) => (x.source = v), def: () => (a._src ??= a.source || 'repo'), opts: () => [['repo', 'Its GitHub repository'], ['image', 'A ready-made image']], tip: 'Its own code, built by Stackstead from GitHub; or an image someone else publishes, such as nginx or Uptime Kuma, run as it is.' },
+			]
+			if (!image) out.push(
+				{ k: 'repo', label: 'Repository', type: 'text', mono: true, apply: 'deploy', get: (a) => a.repo, put: (a, v) => (a.repo = v), tip: 'The GitHub repository Stackstead builds this app from.' },
+				{ k: 'branch', label: 'Branch', type: 'text', mono: true, apply: 'deploy', get: (a) => a.branch, put: (a, v) => (a.branch = v), def: 'main', tip: 'Pushes to this branch are what get deployed.' },
+				{ k: 'auto', label: 'Deploy on every push', type: 'switch', def: true, apply: 'now', tip: 'Every push to its branch deploys by itself. Off means it changes only when you press Deploy.' },
+				{ k: 'checks', label: "Wait for GitHub's checks", type: 'switch', def: true, apply: 'now', tip: 'If the repository runs tests on GitHub, deploy only once they pass.' },
+				{ k: 'release', label: 'Release command', type: 'text', mono: true, def: '', empty: 'None', apply: 'deploy', tip: 'Runs once per deploy, after a snapshot of the database and before visitors move over. The place for database changes (migrations).' },
+				{ k: 'buildOn', label: 'Builds run on', type: 'pick', apply: 'now', def: 'here', opts: (a) => [['here', 'Its own server'], ...hosts().filter((h) => h.id !== a.server && h.vcpu > 1).map((h) => [h.id, h.name])], tip: 'Builds use a lot of CPU and memory for a minute or two. Building elsewhere keeps this server calm. Servers with one CPU are not offered.' },
+				{ k: 'cache', label: 'Build cache', type: 'action', cta: 'Clear', run: (a) => toast('Build cache cleared', 'The next build of ' + a.name + ' starts clean.'), tip: 'Builds reuse what did not change. Clear it when a build behaves strangely.' },
+			)
+			else out.push(
+				{ k: 'image', label: 'Image', type: 'text', mono: true, apply: 'deploy', get: (a) => a.image, put: (a, v) => (a.image = v), tip: 'Its name as the registry gives it, without the tag: louislam/uptime-kuma on Docker Hub, ghcr.io/owner/app on GitHub.' },
+				{ k: 'tag', label: 'Version (tag)', type: 'text', mono: true, apply: 'deploy', get: (a) => a.tag, put: (a, v) => (a.tag = v), tip: 'A version you name, such as 1 or 2.3.1, changes only when you change it. "latest" moves whenever the publisher pushes.' },
+				{ k: 'login', label: 'Registry login', type: 'pick', apply: 'deploy', def: 'none', opts: () => [['none', 'None: a public image'], ['ghcr', 'ghcr.io, as krafty-bot'], ['add', 'Add a login…']], tip: 'Only a private image needs one. Each login is tested with a test image, and its token is never shown again.' },
+				{ k: 'listen', label: 'Listens on', type: 'info', value: (a) => (a.parts.find((p) => p.public)?.port ?? 'No port') + ', read from the image', tip: 'Read from the image itself (what it declares it listens on), so visitors reach the right port. If the app listens elsewhere, change it on the part.' },
+				{ k: 'newer', label: 'When a new version is out', type: 'pick', def: 'tell', apply: 'now', opts: (a) => [['tell', 'Tell me, I deploy'], ['same', 'Deploy new ' + (a.tag || '1') + '.x by itself'], ['never', 'Do not look']], tip: 'Stackstead checks the registry every hour. A new major version always waits for you: it can change how the app stores its data.' },
+			)
+			out.push({ k: 'ci', label: 'Deploy from CI', type: 'action', cta: 'Show the step', run: (a) => confirmBox({
+				title: 'Deploy ' + a.name + ' from GitHub Actions',
+				body: 'Put this deploy token in the repository’s secrets as <b>STACKSTEAD_TOKEN</b>; it may deploy ' + esc(a.name) + ' and nothing else. Then add this step after your image is pushed:<pre class="mono small" style="margin-top:10px;white-space:pre-wrap;background:var(--sunken);padding:10px 12px;border-radius:10px">- name: Deploy to Stackstead\n  run: >\n    curl -fsS -X POST https://control.kraftysprouts.app/api/v1/deploy\n    -H "Authorization: Bearer ${{ secrets.STACKSTEAD_TOKEN }}"\n    -d \'{"tag":"${{ github.sha }}"}\'</pre>The step waits for the deploy and fails the run if it fails.',
+				cta: 'Make the token and copy it', run: () => toast('Token made and copied', 'Shown once. Paste it into the repository’s secrets as STACKSTEAD_TOKEN.'),
+			}), tip: 'For a repository that builds its own image in GitHub Actions: one secret and one step. No id to copy from the address bar.' })
+			return out
+		} },
 		{ id: 'parts', name: 'Parts & resources', icon: 'layers', lines: (a) => {
 			const out = []
 			const srv = appSrv(a)

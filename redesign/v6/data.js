@@ -188,6 +188,16 @@ window.makeData = function () {
 				todo: [{ t: 'Listens on PORT, on all addresses', done: true }, { t: 'Media worker stops cleanly on SIGTERM', done: false }],
 				exceptions: [],
 			},
+			// An app from a ready-made image, not a repository (gap 3, 2026-11-24).
+			{
+				id: 'kuma', name: 'Uptime Kuma', what: 'Status checks for the team, from a ready-made image', fw: 'Image', mono: 'UK', hue: 168,
+				source: 'image', image: 'louislam/uptime-kuma', tag: '1', branch: '', server: 'apps-02', address: 'status.kraftysprouts.app', rps: 0.2,
+				parts: [
+					part('web', 'Web', 'web', { tech: 'louislam/uptime-kuma:1, from Docker Hub', port: 3001, public: true, memLimit: 256, mem: 110, cpu: 1, diskGb: 0.3 }),
+				],
+				todo: [],
+				exceptions: [],
+			},
 		],
 
 		// ------------------------------------------------------------ variables (Telema's in full; the rest made from a pattern)

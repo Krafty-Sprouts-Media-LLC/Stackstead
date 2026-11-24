@@ -2518,3 +2518,11 @@ Pictures: `shots/v6-env.png`, `v6-env-switch.png`, `v6-env-staging.png`, `v6-env
 - **Left for a later gap:** the status page, planned work and the lifeline (approved, not built); they get their own drawing so this one stays light.
 
 Drawn in `v6/views/addresses.js`, wired into `v6/index.html` (Addresses under Watching) on 2026-11-23. Picture: `shots/v6-addresses.png`. Verdict: waiting.
+
+### Gap 3: an app from a ready-made image, and deploying from CI (2026-11-24)
+
+**Why:** the drawing only drew apps built from a GitHub repository. The owner's `happy` app runs `nginx:latest` from Docker Hub, and its live Settings (image, tag, registry, registry watching) had no lines in the drawing. Deploy tokens needed a home too (ruled 2026-11-23: an app's Code & build).
+
+**The drawing:** an app's **Code & build** starts with **Comes from**: its GitHub repository, or a ready-made image. For a repository the lines are as before. For an image: **Image**, **Version (tag)**, **Registry login** (only a private image needs one), **Listens on**, read from the image itself (so visitors reach the port the image declares; the owner's nginx was given 3000, issue 454), and **When a new version is out** (tell me / deploy new 1.x by itself / do not look; a new major always waits). Both kinds end with **Deploy from CI**: one deploy token as the secret STACKSTEAD_TOKEN and one workflow step, never an id from the address bar. The sample data gains Uptime Kuma (`louislam/uptime-kuma:1`), and its Overview and Deployments tab say what it runs instead of a repository.
+
+Pictures: `shots/v6-code-image.png`, `v6-code-repo.png`, `v6-code-ci.png`. Verdict: waiting.

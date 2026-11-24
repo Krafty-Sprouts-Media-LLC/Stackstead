@@ -462,7 +462,7 @@ function deployLines(a, d) {
 	const node = a.fw === 'Laravel' ? 'php:8.4-fpm' : 'node:22-alpine'
 	const web = a.parts.find((p) => p.kind === 'web')
 	return [
-		['Cloning ' + a.repo + ' at ' + a.branch, 'Checked out ' + d.commit + ': ' + d.msg],
+		a.source === 'image' ? ['Pulling ' + a.image + ':' + a.tag, 'Pulled ' + a.image + ':' + a.tag + ' from Docker Hub'] : ['Cloning ' + a.repo + ' at ' + a.branch, 'Checked out ' + d.commit + ': ' + d.msg],
 		['#1 load build definition from Dockerfile', '#4 FROM ' + node, a.fw === 'Laravel' ? '#7 RUN composer install --no-dev' : '#7 RUN npm ci', a.fw === 'Laravel' ? 'Installed 96 packages' : 'added 812 packages in 11s', a.fw === 'Laravel' ? '#9 RUN npm run build (admin)' : '#9 RUN npm run build', '✓ Compiled successfully in 41s', 'Image ' + a.id + ':' + d.commit + ' stored, ' + (180 + a.name.length * 7) + ' MB'],
 		a.parts.some((p) => p.managed && p.kind === 'db') ? ['Snapshot of ' + a.parts.find((p) => p.kind === 'db').name + ' taken', a.fw === 'Laravel' ? 'php artisan migrate --force' : 'npm run migrate', 'Nothing to migrate'] : ['No release command; nothing to run'],
 		built.map((p) => 'Starting ' + p.name.toLowerCase() + (p.copies > 1 ? ' (' + p.copies + ' copies)' : '') + ' beside the old version').concat(web ? ['Listening on port ' + (web.port || 3000)] : []),
