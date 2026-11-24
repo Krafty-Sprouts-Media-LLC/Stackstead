@@ -1,6 +1,8 @@
 // Server charts draw the highest reading of each time beside its average, so
 // a short spike still shows on a long range.
+
 import { screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ME, mockApi, renderAt } from '@/test/app'
 
@@ -54,6 +56,7 @@ describe('server charts', () => {
 		})
 		renderAt('/w1/servers/s1')
 		expect(await screen.findByLabelText('web-01 CPU: average and peak')).toBeInTheDocument()
-		expect(screen.getByLabelText('web-01 memory: average and peak')).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('radio', { name: 'Memory' }))
+		expect(await screen.findByLabelText('web-01 memory: average and peak')).toBeInTheDocument()
 	})
 })

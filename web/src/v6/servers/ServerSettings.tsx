@@ -1,18 +1,11 @@
 // A server's Settings on the v6 settings engine (redesign/v6 settings.js,
-// SETTINGS.server): General, Disk & clean-up, Proxy & certificates, Security,
+// SETTINGS.server): Disk & clean-up, Proxy & certificates, Security,
 // Builds (moved here from their own tab) and Danger zone. Each line saves by
 // itself. Lines Stackstead does not manage on a server yet are marked Coming
 // soon; what the proxy always does is said as it is.
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import {
-	BrushCleaningIcon,
-	HammerIcon,
-	LockIcon,
-	ServerIcon,
-	ShieldIcon,
-	TriangleAlertIcon,
-} from 'lucide-react'
+import { BrushCleaningIcon, HammerIcon, LockIcon, ShieldIcon, TriangleAlertIcon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
@@ -66,28 +59,32 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 	const cacheOpts = [5, 10, 20, 40].map((g) => g * GiB)
 	if (b && !cacheOpts.includes(b.limits.cacheBytes)) cacheOpts.push(b.limits.cacheBytes)
 
-	const general: Line[] = [
-		{
-			k: 'name',
-			label: 'Name',
-			type: 'text',
-			mono: true,
-			value: s.name,
-			readonly: notAdmin,
-			apply: 'now',
-			tip: "Shown in the dashboard. The machine's own hostname is not changed.",
-			save: async (v) => {
-				const n = String(v).toLowerCase()
-				if (!NAME.test(n)) throw new Error('Lowercase letters, numbers and dashes, up to 31.')
-				await api(path, { method: 'PATCH', body: { name: n } })
-				await refresh()
-			},
-		},
-	]
-
 	const disk: Line[] = [
 		{ k: 'auto', label: 'Clean up by itself', type: 'switch', value: false, soon: SOON },
-		{ k: 'logs', label: 'Keep logs for', type: 'pick', value: 14, opts: [[14, '14 days']], soon: SOON },
+		{
+			k: 'when',
+			label: 'When the disk passes',
+			type: 'pick',
+			value: 80,
+			opts: [
+				[70, '70%'],
+				[80, '80%'],
+				[90, '90%'],
+			],
+			soon: SOON,
+		},
+		{
+			k: 'logs',
+			label: 'Keep logs for',
+			type: 'pick',
+			value: 14,
+			opts: [
+				[7, '7 days'],
+				[14, '14 days'],
+				[30, '30 days'],
+			],
+			soon: SOON,
+		},
 		{ k: 'now', label: 'Clean up now', type: 'action', cta: 'Clean up', soon: SOON },
 	]
 
@@ -230,6 +227,22 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 			]
 
 	const danger: Line[] = [
+		{
+			k: 'name',
+			label: 'Rename the server',
+			type: 'text',
+			mono: true,
+			value: s.name,
+			readonly: notAdmin,
+			apply: 'now',
+			tip: "Shown in the dashboard. The machine's own hostname is not changed.",
+			save: async (v) => {
+				const n = String(v).toLowerCase()
+				if (!NAME.test(n)) throw new Error('Lowercase letters, numbers and dashes, up to 31.')
+				await api(path, { method: 'PATCH', body: { name: n } })
+				await refresh()
+			},
+		},
 		{ k: 'reboot', label: 'Restart the server', type: 'action', cta: 'Restart', soon: SOON },
 		{
 			k: 'remove',
@@ -244,7 +257,6 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 	]
 
 	const sections: SettingsSection[] = [
-		{ id: 'general', name: 'General', icon: ServerIcon, lines: general },
 		{ id: 'disk', name: 'Disk & clean-up', icon: BrushCleaningIcon, lines: disk },
 		{ id: 'proxy', name: 'Proxy & certificates', icon: LockIcon, lines: proxy },
 		{ id: 'security', name: 'Security', icon: ShieldIcon, lines: security },
@@ -256,7 +268,7 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 		<>
 			<SettingsPane
 				sections={sections}
-				current={sec ?? 'general'}
+				current={sec ?? 'disk'}
 				hrefFor={(id) => `/${w.id}/servers/${s.name}/settings?sec=${id}`}
 			/>
 			<Confirm

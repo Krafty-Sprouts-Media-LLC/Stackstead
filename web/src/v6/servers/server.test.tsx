@@ -98,8 +98,7 @@ describe('one server', () => {
 		renderAt('/w1/servers/s1')
 		// The heading is the name alone; its state sits beside it.
 		expect(await screen.findByRole('heading', { level: 1, name: 'main-01' })).toBeInTheDocument()
-		expect(screen.getByText('Needs attention')).toBeInTheDocument()
-		expect(screen.getByText(/The disk is 85% full/)).toBeInTheDocument()
+		expect(screen.getByText('Running, disk 85% full')).toBeInTheDocument()
 		const figs = screen.getByRole('region', { name: 'Figures' })
 		expect(within(figs).getByText('12')).toBeInTheDocument()
 		expect(within(figs).getByText('85')).toBeInTheDocument()
@@ -113,7 +112,7 @@ describe('one server', () => {
 		expect(router.state.location.search).toEqual({ range: '7d' })
 	})
 
-	it('shows what runs here: the apps by memory, and the software Stackstead keeps', async () => {
+	it('shows what runs here, and the software Stackstead keeps in the head', async () => {
 		api(server({ dockerVersion: '29.1', caddyVersion: '2.11.7' }))
 		renderAt('/w1/servers/s1')
 		const here = await screen.findByRole('region', { name: 'What runs here' })
@@ -121,8 +120,15 @@ describe('one server', () => {
 			'href',
 			'/w1/apps/p1',
 		)
-		expect(within(here).getByText('29.1')).toBeInTheDocument()
-		expect(within(here).getByText('2.11.7')).toBeInTheDocument()
+		expect(screen.getByText('29.1')).toBeInTheDocument()
+		expect(screen.getByText('2.11.7')).toBeInTheDocument()
+	})
+
+	it('the chart switch includes Disk, with its alert line', async () => {
+		api(server())
+		renderAt('/w1/servers/s1')
+		await userEvent.click(await screen.findByRole('radio', { name: 'Disk' }))
+		expect(await screen.findByLabelText('main-01 disk')).toBeInTheDocument()
 	})
 
 	it('a server not reporting shows no numbers', async () => {
@@ -172,7 +178,7 @@ describe('one server', () => {
 		expect(here.querySelector('[data-part]')).toBeNull()
 	})
 
-	it('keeps the load chart and a way to ask the assistant about a chart', async () => {
+	it('draws one chart you switch, and keeps a way to ask the assistant about a chart', async () => {
 		api(server(), {
 			[`GET ${W}/assistant/settings`]: {
 				body: {
@@ -190,7 +196,9 @@ describe('one server', () => {
 			},
 		})
 		renderAt('/w1/servers/s1')
-		expect(await screen.findByLabelText('main-01 load')).toBeInTheDocument()
+		expect(await screen.findByLabelText(/^main-01 CPU/)).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('radio', { name: 'Network' }))
+		expect(await screen.findByLabelText('main-01 network')).toBeInTheDocument()
 		expect((await screen.findAllByRole('button', { name: /Explain/ })).length).toBeGreaterThan(0)
 	})
 })
