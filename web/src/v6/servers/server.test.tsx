@@ -132,13 +132,13 @@ describe('one server', () => {
 		expect(screen.getAllByText('No live data').length).toBeGreaterThan(0)
 	})
 
-	it('its tabs lead to Builds and Settings', async () => {
+	it('its tabs lead to Terminal and Settings', async () => {
 		api(server())
 		renderAt('/w/w1/servers/s1')
 		const tabs = await screen.findByRole('navigation', { name: 'Server sections' })
-		expect(within(tabs).getByRole('link', { name: 'Builds' })).toHaveAttribute(
+		expect(within(tabs).getByRole('link', { name: 'Settings' })).toHaveAttribute(
 			'href',
-			'/w/w1/servers/s1/builds',
+			'/w/w1/servers/s1/settings',
 		)
 		expect(within(tabs).getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page')
 	})

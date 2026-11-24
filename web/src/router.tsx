@@ -278,12 +278,12 @@ const serverRoute = createRoute({
 const serverSectionRoute = createRoute({
 	getParentRoute: () => wsRoute,
 	path: '/servers/$id/$section',
-	validateSearch: serverRange,
+	validateSearch: (s: Record<string, unknown>): { sec?: string } => ({ sec: str(s.sec) }),
 	beforeLoad: ({ context, params }) => checkSection('server', params.section, context.me, params.ws),
 	component: function ServerSection() {
 		const { id, section } = serverSectionRoute.useParams()
-		const { range } = serverSectionRoute.useSearch()
-		return <ServerPage key={id} id={id} tab={section as ServerTab} range={range ?? '24h'} />
+		const { sec } = serverSectionRoute.useSearch()
+		return <ServerPage key={id} id={id} tab={section as ServerTab} sec={sec} />
 	},
 })
 

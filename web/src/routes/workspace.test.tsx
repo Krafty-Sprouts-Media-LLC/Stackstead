@@ -112,8 +112,9 @@ describe('servers', () => {
 			'GET /api/v1/workspaces/w1/servers/s1': { body: server() },
 			'DELETE /api/v1/workspaces/w1/servers/s1': { body: { ok: true } },
 		})
-		const router = renderAt('/w/w1/servers/s1/settings')
-		await userEvent.click(await screen.findByRole('button', { name: 'Remove server' }))
+		const router = renderAt('/w/w1/servers/s1/settings?sec=danger')
+		const danger = await screen.findByRole('region', { name: 'Danger zone' })
+		await userEvent.click(within(danger).getByRole('button', { name: 'Remove' }))
 		const dialog = await screen.findByRole('alertdialog')
 		const confirm = within(dialog).getByRole('button', { name: 'Remove main-01' })
 		expect(confirm).toBeDisabled()
@@ -127,9 +128,9 @@ describe('servers', () => {
 
 	it('only owners can remove', async () => {
 		api('admin', [server()], { 'GET /api/v1/workspaces/w1/servers/s1': { body: server() } })
-		renderAt('/w/w1/servers/s1/settings')
-		expect(await screen.findByRole('button', { name: 'Remove server' })).toBeDisabled()
-		expect(screen.getByText('Only owners can remove servers.')).toBeInTheDocument()
+		renderAt('/w/w1/servers/s1/settings?sec=danger')
+		const danger = await screen.findByRole('region', { name: 'Danger zone' })
+		expect(within(danger).getByRole('button', { name: 'Remove' })).toBeDisabled()
 	})
 })
 

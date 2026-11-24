@@ -50,7 +50,7 @@ export const THINGS: Record<SectionKind, SectionGroup[]> = {
 	server: [
 		{
 			items: [
-				{ id: 'builds', label: 'Builds' },
+				{ id: 'terminal', label: 'Terminal', minRole: 'developer' },
 				{ id: 'settings', label: 'Settings' },
 			],
 		},

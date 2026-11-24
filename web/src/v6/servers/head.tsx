@@ -1,21 +1,25 @@
 // The head of one server's page, the same on each of its tabs: its name and
 // state, its state in a sentence, its facts in a line, Show install command
-// while it waits for its helper, and the tabs Overview, Builds and Settings.
-import { ServerIcon, TerminalSquareIcon } from 'lucide-react'
+// while it waits for its helper, and the tabs Overview, Terminal and Settings
+// (redesign/v6 views/servers.js).
+import { ServerIcon, SparklesIcon, TerminalSquareIcon } from 'lucide-react'
 import type { Server } from '@/api/types'
-import { buttonVariants } from '@/components/ui/button'
+import { useOptionalAssistant } from '@/assistant/useAssistant'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { ago, when } from '@/lib/format'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
+import { Go } from '../link'
 import { StateWord } from '../state'
 import { Tabs } from '../tabs'
 import { CONN, size, usage, version } from './parts'
 
 /** A server's tabs. */
-export type ServerTab = 'overview' | 'builds' | 'settings'
+export type ServerTab = 'overview' | 'terminal' | 'settings'
 
 /** The header and tabs. onInstall opens the install command. */
 export function ServerHead({ s, tab, onInstall }: { s: Server; tab: ServerTab; onInstall: () => void }) {
 	const w = useCurrentWorkspace()
+	const assistant = useOptionalAssistant()
 	const u = usage(s)
 	const [tone, word] = CONN[s.status]
 	const full = u && u.disk >= 80
@@ -55,18 +59,35 @@ export function ServerHead({ s, tab, onInstall }: { s: Server; tab: ServerTab; o
 						</p>
 					</div>
 				</div>
-				{s.status === 'waiting' && atLeast(w.role, 'admin') && (
-					<button type="button" className={buttonVariants({ size: 'sm' })} onClick={onInstall}>
-						<TerminalSquareIcon aria-hidden="true" />
-						Show install command
-					</button>
-				)}
+				<div className="flex flex-wrap gap-2">
+					{assistant && (
+						<Button size="sm" variant="ghost" className="text-brand" onClick={() => assistant.setOpen(true)}>
+							<SparklesIcon data-icon="inline-start" />
+							Ask
+						</Button>
+					)}
+					{s.status === 'waiting' && atLeast(w.role, 'admin') ? (
+						<button type="button" className={buttonVariants({ size: 'sm' })} onClick={onInstall}>
+							<TerminalSquareIcon aria-hidden="true" />
+							Show install command
+						</button>
+					) : (
+						atLeast(w.role, 'developer') && (
+							<Go href={`${base}/terminal`} className={buttonVariants({ size: 'sm', variant: 'outline' })}>
+								<TerminalSquareIcon aria-hidden="true" />
+								Terminal
+							</Go>
+						)
+					)}
+				</div>
 			</header>
 			<Tabs
 				label="Server sections"
 				tabs={[
 					['Overview', base, tab === 'overview'],
-					['Builds', `${base}/builds`, tab === 'builds'],
+					...(atLeast(w.role, 'developer')
+						? [['Terminal', `${base}/terminal`, tab === 'terminal'] as [string, string, boolean]]
+						: []),
 					['Settings', `${base}/settings`, tab === 'settings'],
 				]}
 			/>

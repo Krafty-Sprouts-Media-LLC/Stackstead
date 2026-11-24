@@ -23,6 +23,7 @@ import { Go } from '../link'
 import { RANGES } from '../ranges'
 import { Section } from '../section'
 import { Seg } from '../seg'
+import { Tag } from '../tag'
 import { AddServerDialog } from './AddServerDialog'
 import { ServerHead } from './head'
 import { load, type Software, usage, version } from './parts'
@@ -329,6 +330,13 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 						</code>
 					</div>
 				)}
+			</Section>
+
+			<Section title="What fills the disk" className="mt-10">
+				<p className="flex flex-wrap items-center gap-2 text-ink-3 opacity-70">
+					Apps’ data, images kept for rolling back, logs, old images nothing uses and the system, each with
+					its size, and a Clean up that never touches data. <Tag>Coming soon</Tag>
+				</p>
 			</Section>
 			<AddServerDialog ws={w.id} open={install} onOpenChange={setInstall} name={s.name} />
 		</div>

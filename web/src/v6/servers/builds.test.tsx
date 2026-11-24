@@ -1,5 +1,6 @@
-// A server's builds: its limits beside the defaults for its size, which
-// only owners and admins change or reset, and its build cache.
+// A server's Settings on the engine: its build limits beside the defaults for
+// its size, which only owners and admins change or reset, and its build cache;
+// its tabs Overview, Terminal and Settings.
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -46,51 +47,56 @@ function api(role: Role) {
 	})
 }
 
-describe('server builds', () => {
-	it('build limits show defaults and only admins can change them', async () => {
+describe("a server's Settings", () => {
+	it('builds are lines in Settings, beside their defaults, read-only for a developer', async () => {
 		api('developer')
-		const first = renderAt('/w/w1/servers/sv1/builds')
+		renderAt('/w/w1/servers/sv1/settings?sec=builds')
 		const panel = await screen.findByRole('region', { name: 'Builds' })
-		expect(within(panel).getByText('4 CPUs')).toBeInTheDocument()
-		expect(within(panel).getByText('Default 8 CPUs')).toBeInTheDocument()
-		expect(within(panel).getByText('9 GB of 32 GB')).toBeInTheDocument()
-		expect(within(panel).queryByRole('button', { name: 'Reset to defaults' })).not.toBeInTheDocument()
-		expect(within(panel).queryByLabelText('CPUs for builds')).not.toBeInTheDocument()
-		first.history.destroy()
+		const cpu = panel.querySelector('#set-bcpu') as HTMLElement
+		expect(within(cpu).getByText('4 CPUs')).toBeInTheDocument()
+		expect(within(cpu).getByRole('img', { name: 'Changed from the default' })).toBeInTheDocument()
+		expect(within(panel).queryByRole('combobox')).not.toBeInTheDocument()
+		expect(within(panel).queryByRole('button', { name: 'Clear' })).toBeDisabled()
 	})
 
-	it('an admin changes a limit, resets them, and clears the cache', async () => {
+	it('an admin changes a limit, resets it, and clears the cache', async () => {
 		const calls = api('admin')
-		renderAt('/w/w1/servers/sv1/builds')
+		renderAt('/w/w1/servers/sv1/settings?sec=builds')
 		const panel = await screen.findByRole('region', { name: 'Builds' })
-		const cpu = within(panel).getByLabelText('CPUs for builds')
-		await userEvent.clear(cpu)
-		await userEvent.type(cpu, '6')
-		await userEvent.click(within(panel).getByRole('button', { name: 'Save build limits' }))
-		expect(calls.find((c) => c.method === 'PUT')?.body).toMatchObject({ cpu: 6 })
-		await userEvent.click(within(panel).getByRole('button', { name: 'Reset to defaults' }))
-		expect(calls.some((c) => c.method === 'DELETE' && c.path.endsWith('/build-limits'))).toBe(true)
-		await userEvent.click(within(panel).getByRole('button', { name: 'Clear the build cache' }))
+		await userEvent.selectOptions(within(panel).getByRole('combobox', { name: 'CPUs for a build' }), '6')
+		expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
+			cpu: 6,
+			memoryBytes: 12 * GiB,
+			cacheBytes: 32 * GiB,
+			slots: 3,
+		})
+		const cpu = panel.querySelector('#set-bcpu') as HTMLElement
+		await userEvent.click(within(cpu).getByRole('button', { name: 'Reset' }))
+		expect(calls.filter((c) => c.method === 'PUT').at(-1)?.body).toMatchObject({ cpu: 8 })
+		await userEvent.click(within(panel).getByRole('button', { name: 'Clear' }))
 		await userEvent.click(
 			within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Clear the cache' }),
 		)
 		expect(calls.some((c) => c.method === 'DELETE' && c.path.endsWith('/build-cache'))).toBe(true)
 	})
-})
 
-describe('a server in the redesign', () => {
-	it('Builds is a section of its own, apart from Settings', async () => {
-		api('admin')
-		renderAt('/w/w1/servers/sv1/builds')
-		expect(await screen.findByRole('region', { name: 'Builds' })).toBeInTheDocument()
-		expect(screen.queryByRole('heading', { name: 'General' })).not.toBeInTheDocument()
-		expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
-	})
-
-	it('Settings holds General and the danger zone, not Builds', async () => {
+	it('the tabs are Overview, Terminal and Settings; Builds is a section of Settings', async () => {
 		api('admin')
 		renderAt('/w/w1/servers/sv1/settings')
-		expect(await screen.findByRole('heading', { name: 'General' })).toBeInTheDocument()
-		expect(screen.queryByRole('region', { name: 'Builds' })).not.toBeInTheDocument()
+		const tabs = await screen.findByRole('navigation', { name: 'Server sections' })
+		expect(
+			within(tabs)
+				.getAllByRole('link')
+				.map((a) => a.textContent),
+		).toEqual(['Overview', 'Terminal', 'Settings'])
+		const nav = screen.getByRole('navigation', { name: 'Sections' })
+		expect(within(nav).getByRole('link', { name: /^Builds/ })).toBeInTheDocument()
+		expect(within(nav).getByRole('link', { name: 'General' })).toHaveAttribute('aria-current', 'page')
+	})
+
+	it('the old Builds address is not a page', async () => {
+		api('admin')
+		renderAt('/w/w1/servers/sv1/builds')
+		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
 	})
 })
