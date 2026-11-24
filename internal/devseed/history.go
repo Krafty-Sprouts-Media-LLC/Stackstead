@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 )
@@ -153,4 +154,55 @@ func (s *seeder) addAlerts(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// addBackups gives the workspace what its nightly backups leave behind: one
+// ready storage, the default policy, every managed database attached to it,
+// and 14 nights of finished runs, as the scheduler and the helpers would record
+// them (the drawing's Backups page shows 14 nights, none missed).
+func (s *seeder) addBackups(ctx context.Context) error {
+	store := backups.Storage{WorkspaceID: s.ws, Name: "Cloudflare R2", Endpoint: "https://account.r2.cloudflarestorage.com",
+		Bucket: "stackstead-backups", Region: "auto", AccessKeyID: "sample", SecretSealed: []byte("sample")}
+	now := s.now()
+	store.CheckedAt = &now
+	if err := backups.SaveStorage(ctx, s.Pool, &store); err != nil {
+		return err
+	}
+	pol := backups.Policy{WorkspaceID: s.ws, Name: "Every night", Every: "day", At: "02:00", KeepDaily: 14,
+		StorageIDs: []uuid.UUID{store.ID}, IsDefault: true}
+	if err := backups.SavePolicy(ctx, s.Pool, &pol); err != nil {
+		return err
+	}
+	// The latest 02:00 UTC that has already passed, then 13 nights before it.
+	last := now.UTC().Truncate(24 * time.Hour).Add(2 * time.Hour)
+	if last.After(now) {
+		last = last.Add(-day)
+	}
+	var used int64
+	for _, a := range sampleApps {
+		for _, p := range a.parts {
+			if p.kind != kindManaged {
+				continue
+			}
+			svc := s.svc[a.name+"/"+p.name]
+			if err := backups.Attach(ctx, s.Pool, backups.Attachment{ServiceID: svc, PolicyID: pol.ID, Parts: []string{backups.PartDatabase}}); err != nil {
+				return err
+			}
+			size := int64(40+len(a.name)*13+len(p.name)*7) << 20
+			for n := 0; n < 14; n++ {
+				at := last.Add(-time.Duration(n) * day).Add(time.Duration(len(a.name)%9) * minute)
+				run := backups.Run{WorkspaceID: s.ws, ServiceID: svc, StorageID: store.ID, Part: backups.PartDatabase,
+					Trigger: "schedule", QueuedAt: at}
+				if _, err := backups.QueueRun(ctx, s.Pool, &run); err != nil {
+					return err
+				}
+				if err := backups.FinishRunAt(ctx, s.Pool, run.ID, backups.RunSucceeded, "", fmt.Sprintf("%08x", run.ID[:4]), size, at.Add(time.Minute)); err != nil {
+					return err
+				}
+			}
+			used += size * 14
+		}
+	}
+	store.UsedBytes = used
+	return backups.SaveStorage(ctx, s.Pool, &store)
 }

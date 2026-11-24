@@ -196,7 +196,10 @@ function OpenProblem({ a, explainedBy }: { a: Alert; explainedBy?: string }) {
 	return (
 		<div
 			id={`alert-${a.id}`}
-			className={cn('scroll-mt-20', asked === a.id && '-mx-3 rounded-xl px-3 ring-2 ring-brand/30')}
+			className={cn(
+				'scroll-mt-20 border-line not-first:border-t',
+				asked === a.id && '-mx-3 rounded-xl px-3 ring-2 ring-brand/30',
+			)}
 		>
 			<Problem
 				tone={a.severity === 'outage' ? 'err' : 'warn'}

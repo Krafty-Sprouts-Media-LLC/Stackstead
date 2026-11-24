@@ -6,7 +6,7 @@
 // Settings, Backups (the owner's ruling, 2026-11-23).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { ArrowRightIcon } from 'lucide-react'
+import { ArrowRightIcon, DownloadIcon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import {
@@ -137,18 +137,29 @@ export function BackupsPage({ app }: { app?: string }) {
 	const ns = nights(runs.data ?? [])
 	const missed = ns.filter((n) => n.tone === 'err').length
 
+	// What each service's latest successful backup weighs, newest run first in the list.
+	const lastSize = new Map<string, number>()
+	for (const r of runs.data ?? [])
+		if (r.status === 'succeeded' && r.bytes && !lastSize.has(r.serviceId)) lastSize.set(r.serviceId, r.bytes)
+
 	const apps = new Map<string, AppLine>()
 	for (const c of coverage.data ?? []) {
-		if (c.kind === 'platform') continue
+		// Only a part that keeps something (a database, volumes) is a line here; a web part with no data is not "not backed up".
+		if (c.kind === 'platform' || !(c.kind === 'database' || c.policyId || c.parts.length > 0)) continue
 		const a = apps.get(c.projectId) ?? { id: c.projectId, name: c.project, parts: [] }
 		a.parts.push(c)
 		apps.set(c.projectId, a)
 	}
 	// An app keeps data when one of its parts has something to back up (a database, volumes).
-	const withData = [...apps.values()].filter((a) =>
-		a.parts.some((p) => p.kind === 'database' || p.policyId || p.parts.length > 0),
+	const withData = [...apps.values()]
+	const without = (coverage.data ?? [])
+		.filter((c) => c.kind !== 'platform' && !apps.has(c.projectId))
+		.map((c) => ({ id: c.projectId, name: c.project }))
+		.filter((a, i, l) => l.findIndex((x) => x.id === a.id) === i)
+	const kept = withData.reduce(
+		(n, a) => n + a.parts.reduce((m, p) => m + (lastSize.get(p.serviceId) ?? 0), 0),
+		0,
 	)
-	const without = [...apps.values()].filter((a) => !withData.includes(a))
 
 	let sentence = 'Looking at the backups…'
 	if (coverage.data && storages.data && policies.data) {
@@ -205,7 +216,12 @@ export function BackupsPage({ app }: { app?: string }) {
 			<div className="mt-9">
 				<Section
 					title="What is backed up"
-					count={withData.length}
+					badge={
+						<span className="text-ui font-normal text-ink-3 tabular-nums">
+							{withData.length} app{withData.length === 1 ? '' : 's'}
+							{kept ? `, ${size(kept)}` : ''}
+						</span>
+					}
 					action={
 						<Go
 							href={`/${w.id}/settings/backups`}
@@ -251,7 +267,14 @@ export function BackupsPage({ app }: { app?: string }) {
 												<Go href={`/${w.id}/apps/${appKey(a.id)}`} className="font-semibold hover:underline">
 													{a.name}
 												</Go>
-												<p className="text-note text-ink-3">{a.parts.map((p) => p.name).join(', ')}</p>
+												<p className="text-note text-ink-3">
+													{a.parts
+														.map((p) => {
+															const b = lastSize.get(p.serviceId)
+															return b ? `${p.name} ${size(b)}` : p.name
+														})
+														.join(', ')}
+												</p>
 											</div>
 											{bad && (
 												<StateWord tone={STATE_DOT[bad.state]} className="text-note">
@@ -284,6 +307,17 @@ export function BackupsPage({ app }: { app?: string }) {
 												>
 													{open ? 'Close' : 'Restore'}
 												</Button>
+												{a.parts.some((p) => p.kind === 'database') && (
+													<Button
+														size="icon-sm"
+														variant="ghost"
+														disabled
+														aria-label={`Download a dump of ${a.name}, coming soon`}
+														title="Coming soon: last night's backup as a plain pg_dump file."
+													>
+														<DownloadIcon />
+													</Button>
+												)}
 											</span>
 										</div>
 										{open && <AppBackups parts={a.parts} />}

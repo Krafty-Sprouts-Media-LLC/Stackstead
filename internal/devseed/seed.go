@@ -99,7 +99,7 @@ func Run(ctx context.Context, d Deps) error {
 		d.logf("Dev seed: this installation already has projects, so nothing was added.")
 		return nil
 	}
-	for _, step := range []func(context.Context) error{s.addServers, s.addApps, s.addDeployments, s.addAlerts} {
+	for _, step := range []func(context.Context) error{s.addServers, s.addApps, s.addDeployments, s.addAlerts, s.addBackups} {
 		if err := step(ctx); err != nil {
 			return err
 		}
