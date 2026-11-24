@@ -7,6 +7,9 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Changed
+- **Add an app follows the drawing.** A four-way "where its code is" switch, repository rows, parts with a memory switch, "left out" cards showing where each job went, server cards, and a first deploy that shows its steps. Nothing to do.
+
 ### Added
 - **Sample data for development.** `go run ./tools/task dev` now fills an empty development database with a sample workspace (11 apps, 3 servers, deployments and alerts, shaped like the v6 drawing), so every screen has something to show. It works on a development machine only and never touches a database that already has projects. Nothing changes for installed control servers.
 

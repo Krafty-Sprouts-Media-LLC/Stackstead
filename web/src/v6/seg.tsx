@@ -1,7 +1,7 @@
 // v6's segmented switch (redesign/v6 .seg): a few choices side by side, one on.
 // It is a radio group: one tab stop (the choice that is on), and the arrow keys
 // move the choice, wrapping at either end.
-import type { KeyboardEvent } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
 const STEP: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }
@@ -13,18 +13,26 @@ export function Seg<T extends string>({
 	options,
 	onChange,
 	small,
+	disabled,
 }: {
 	label: string
 	value: T
-	options: [T, string][]
+	/** A choice's name may carry an icon or a mark, so it is more than text. */
+	options: [T, ReactNode][]
 	onChange: (v: T) => void
 	small?: boolean
+	/** Choices that cannot be picked yet (Coming soon): greyed, and skipped by the arrow keys. */
+	disabled?: T[]
 }) {
+	const off = (v: T) => disabled?.includes(v) ?? false
 	const move = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
 		const step = STEP[e.key]
 		if (!step) return
 		e.preventDefault()
-		const n = (i + step + options.length) % options.length
+		let n = (i + step + options.length) % options.length
+		for (let k = 0; k < options.length && off(options[n][0]); k++)
+			n = (n + step + options.length) % options.length
+		if (off(options[n][0])) return
 		onChange(options[n][0])
 		const next = e.currentTarget.parentElement?.children[n]
 		if (next instanceof HTMLElement) next.focus()
@@ -46,11 +54,12 @@ export function Seg<T extends string>({
 					type="button"
 					role="radio"
 					aria-checked={v === value}
+					aria-disabled={off(v) || undefined}
 					tabIndex={i === on ? 0 : -1}
-					onClick={() => onChange(v)}
+					onClick={() => !off(v) && onChange(v)}
 					onKeyDown={(e) => move(e, i)}
 					className={cn(
-						'rounded-md font-medium whitespace-nowrap text-ink-2 transition-colors hover:text-ink aria-checked:bg-bg aria-checked:text-ink aria-checked:shadow-xs aria-checked:ring-1 aria-checked:ring-line',
+						'inline-flex items-center gap-1.5 rounded-md font-medium whitespace-nowrap text-ink-2 transition-colors hover:text-ink aria-disabled:cursor-not-allowed aria-disabled:text-ink-3 aria-disabled:opacity-70 aria-disabled:hover:text-ink-3 aria-checked:bg-bg aria-checked:text-ink aria-checked:shadow-xs aria-checked:ring-1 aria-checked:ring-line',
 						small ? 'h-6 px-2.25 text-note' : 'h-7 px-2.75 text-ui',
 					)}
 				>
