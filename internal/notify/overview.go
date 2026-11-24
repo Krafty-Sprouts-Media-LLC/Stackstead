@@ -82,9 +82,14 @@ func reachOf(ctx context.Context, q db.Querier, ws *uuid.UUID, r Route) (OutageR
 			o.People = append(o.People, Hearer{UserID: p.UserID, Email: p.Email})
 		}
 		sort.Slice(o.People, func(i, j int) bool { return o.People[i].Email < o.People[j].Email })
+		emails := make([]string, len(o.People))
+		for i, p := range o.People {
+			emails[i] = p.Email
+		}
 		for _, l := range email.Levels {
 			if l == r.Level {
-				o.Others = email.Config["others"]
+				// As sent: not an address that is already a person's (issue 490).
+				o.Others = without(email.Config["others"], emails)
 			}
 		}
 	}
