@@ -1,0 +1,256 @@
+// An app's own sections, v6: Variables (shared by its parts) and
+// Settings (environments, each environment's branch, renaming and deleting),
+// under the same header and tabs as its Overview. The environment shown is
+// kept in the address as ?env=<name>. Owners and admins add environments and
+// rename the app; only owners delete it (project.delete needs the owner role).
+import { useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
+import { useState } from 'react'
+import { type Project, projectsQuery, type Service } from '@/api/apps'
+import { FormError } from '@/auth/layout'
+import { Empty } from '@/components/empty'
+import { Section } from '@/components/section'
+import { Button } from '@/components/ui/button'
+import { AddEnvironmentDialog } from '@/screens/apps/AddEnvironment'
+import { AppDeployments } from '@/screens/apps/AppDeployments'
+import { AppEnvironments } from '@/screens/apps/AppEnvironments'
+import { AppSettings } from '@/screens/apps/AppSettings'
+import { AppTop } from '@/screens/apps/AppTop'
+import { EnvironmentBranch } from '@/screens/apps/EnvironmentBranch'
+import { PartChoice } from '@/screens/apps/PartChoice'
+import { ProjectStandard } from '@/screens/apps/ProjectStandard'
+import { SharedVariables } from '@/screens/apps/SharedVariables'
+import { DeployDialog } from '@/screens/part/DeployDialog'
+import { DeploymentsTab } from '@/screens/part/Deployments'
+import { LogsTab } from '@/screens/part/Logs'
+import { MetricsTab } from '@/screens/part/Metrics'
+import { RunsTab } from '@/screens/part/Runs'
+import { StagedBar } from '@/screens/part/StagedBar'
+import { DomainsSection } from '@/screens/part/settings/Domains'
+import { VariablesSection } from '@/screens/part/settings/Variables'
+import { atLeast, useCurrentWorkspace } from '@/workspace'
+
+/** A section of an app. */
+/** An app's tabs other than its Overview (redesign/v6 apps.js APP_TABS). Backups are on the Backups page, each app's line opening in place. */
+export const APP_SECTIONS = [
+	'deployments',
+	'environments',
+	'metrics',
+	'logs',
+	'terminal',
+	'variables',
+	'domains',
+	'settings',
+	'way',
+] as const
+export type ProjectSection = (typeof APP_SECTIONS)[number] | 'services'
+type Tab = Exclude<ProjectSection, 'services'>
+
+/** One app at one of its sections; env is the environment name from the address. */
+export function ProjectPage({
+	id,
+	env,
+	part,
+	sec,
+	section = 'services',
+}: {
+	id: string
+	env?: string
+	part?: string
+	/** The Settings section open. */
+	sec?: string
+	section?: ProjectSection
+}) {
+	const w = useCurrentWorkspace()
+	const projects = useQuery(projectsQuery(w.id))
+
+	if (projects.isPending)
+		return (
+			<div className="mx-auto max-w-270 py-3">
+				<p role="status" className="text-ink-2">
+					Looking at this app…
+				</p>
+			</div>
+		)
+	if (projects.isError)
+		return (
+			<div className="mx-auto grid max-w-270 justify-items-start gap-3 py-3">
+				<h1 className="text-title font-semibold tracking-tight">App</h1>
+				<FormError>{projects.error.message}</FormError>
+				<Button size="sm" variant="outline" onClick={() => projects.refetch()}>
+					Try again
+				</Button>
+			</div>
+		)
+	const p = projects.data.find((x) => x.slug === id || x.id === id)
+	if (!p)
+		return (
+			<div className="mx-auto max-w-270 py-3">
+				<h1 className="text-title font-semibold tracking-tight">App not found</h1>
+				<div className="mt-7">
+					<Empty
+						title="Project not found"
+						text="It may have been deleted, belong to another workspace, or not be one you have access to."
+						action={
+							<Button
+								variant="outline"
+								nativeButton={false}
+								render={<Link to="/$ws/apps" params={{ ws: w.id }} />}
+							>
+								All apps
+							</Button>
+						}
+					/>
+				</div>
+			</div>
+		)
+	return (
+		<AppSectionView
+			p={p}
+			env={env}
+			part={part}
+			sec={sec}
+			section={section === 'services' ? 'settings' : section}
+		/>
+	)
+}
+
+function AppSectionView({
+	p,
+	env,
+	part,
+	sec,
+	section,
+}: {
+	p: Project
+	env?: string
+	part?: string
+	sec?: string
+	section: Tab
+}) {
+	const w = useCurrentWorkspace()
+	const isAdmin = atLeast(w.role, 'admin')
+	const current = p.environments.find((e) => e.name === env) ?? p.environments[0]
+	const [addingEnv, setAddingEnv] = useState(false)
+	const [deployingPart, setDeployingPart] = useState<Service | null>(null)
+	const [deployingApp, setDeployingApp] = useState(false)
+
+	const base0 = `/${w.id}/apps/${p.slug ?? p.id}`
+	const base = `${base0}/${section}`
+	const here = current && p.environments.length > 1 ? `${base}?env=${encodeURIComponent(current.name)}` : base
+
+	return (
+		<div className="mx-auto max-w-270 py-3">
+			<AppTop p={p} env={env} tab={section} deployOpen={deployingApp} onDeployOpen={setDeployingApp} />
+
+			<div className="mt-7">
+				{section === 'deployments' && (
+					<div className="grid grid-cols-1 gap-10">
+						<AppDeployments
+							p={p}
+							env={current}
+							canDeploy={atLeast(w.role, 'developer')}
+							onDeploy={() => setDeployingApp(true)}
+						/>
+						<Section
+							title="Each part's own"
+							hint="Rolling back, scheduled runs and the trigger log belong to one part, so they are here."
+						>
+							<PartChoice env={current} part={part} href={here} databases={false}>
+								{(s) => (
+									<div className="grid grid-cols-1 gap-10">
+										{s.settings.schedule && <RunsTab s={s} />}
+										<DeploymentsTab s={s} onDeploy={() => setDeployingPart(s)} />
+									</div>
+								)}
+							</PartChoice>
+						</Section>
+					</div>
+				)}
+				{section === 'environments' && (
+					<div className="grid grid-cols-1 gap-10">
+						<AppEnvironments
+							p={p}
+							current={current}
+							base={base0}
+							admin={isAdmin}
+							onAdd={() => setAddingEnv(true)}
+						/>
+						{current && <EnvironmentBranch ws={w.id} env={current} admin={isAdmin} />}
+					</div>
+				)}
+				{section === 'metrics' && (
+					<PartChoice env={current} part={part} href={here}>
+						{(s) => <MetricsTab s={s} />}
+					</PartChoice>
+				)}
+				{section === 'logs' && (
+					<PartChoice env={current} part={part} href={here}>
+						{(s) => <LogsTab s={s} />}
+					</PartChoice>
+				)}
+				{section === 'terminal' && (
+					<Empty
+						title="A terminal in a part: coming soon"
+						text="A shell inside any part of the app, from the browser, with every command kept in Activity. Until then, the logs show what each part writes."
+					/>
+				)}
+				{section === 'variables' && current && (
+					<div className="grid grid-cols-1 gap-10">
+						<StagedBar envId={current.id} />
+						<SharedVariables env={current} />
+						<Section
+							title="Each part's own"
+							hint="A part's own value wins over a shared one, and a shared one over one Stackstead sets."
+						>
+							<PartChoice env={current} part={part} href={here} databases={false}>
+								{(s) => <VariablesSection s={s} />}
+							</PartChoice>
+						</Section>
+					</div>
+				)}
+				{section === 'domains' && (
+					<PartChoice env={current} part={part} href={here} databases={false}>
+						{(s) => <DomainsSection s={s} />}
+					</PartChoice>
+				)}
+				{section === 'way' && (
+					<ProjectStandard
+						ws={w.id}
+						projectId={p.id}
+						appName={p.name}
+						canTick={atLeast(w.role, 'developer')}
+					/>
+				)}
+				{section === 'settings' && current && (
+					<div className="grid grid-cols-1 gap-8">
+						<StagedBar envId={current.id} />
+						<PartChoice env={current} part={part} href={here} databases={false}>
+							{(s) => <AppSettings p={p} s={s} sec={sec} />}
+						</PartChoice>
+					</div>
+				)}
+			</div>
+
+			{deployingPart && (
+				<DeployDialog
+					open
+					onOpenChange={(o) => !o && setDeployingPart(null)}
+					units={[
+						deployingPart.groupId
+							? {
+									kind: 'groups',
+									id: deployingPart.groupId,
+									name: `${deployingPart.name} and its deploy group`,
+								}
+							: { kind: 'services', id: deployingPart.id, name: deployingPart.name },
+					]}
+					currentTag={deployingPart.tag}
+				/>
+			)}
+			{isAdmin && (
+				<AddEnvironmentDialog ws={w.id} p={p} from={current} open={addingEnv} onOpenChange={setAddingEnv} />
+			)}
+		</div>
+	)
+}

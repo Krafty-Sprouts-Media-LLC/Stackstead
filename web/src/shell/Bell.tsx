@@ -9,10 +9,10 @@ import { useState } from 'react'
 import { alertCountQuery, alertsQuery, causeShort, pausedSentence, SEVERITY } from '@/api/alerts'
 import { updatesQuery } from '@/api/updates'
 import { useMe } from '@/auth/session'
+import { Dot } from '@/components/dot'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
-import { Dot } from '@/v6/dot'
-import { dot } from '@/v6/part/tone'
+import { dot } from '@/screens/part/tone'
 import { HrefLink } from './thing-nav'
 
 /** The bell for a workspace. */
