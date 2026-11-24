@@ -1,6 +1,6 @@
-// Backups, Runs: every backup, newest first, with the reason one failed. An
+// A part's backup runs, newest first, with the reason one failed. An
 // admin can keep a restore point for good, so retention never removes it.
-// RunsTable also serves one service's Backups section.
+// Shown in an app's line on Backups and on a database's Backups tab.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { type BackupRun, backupsPath, PART_LABEL, post, runsQuery } from '@/api/backups'
@@ -8,7 +8,6 @@ import { Button } from '@/components/ui/button'
 import { ago, gb } from '@/lib/format'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 import type { DotTone } from '../dot'
-import { Section } from '../section'
 import { StateWord } from '../state'
 import { type Col, Table } from '../table'
 
@@ -117,13 +116,5 @@ export function RunsTable({
 			empty="No backups yet. The first runs within a minute of a storage passing its test."
 			cols={cols}
 		/>
-	)
-}
-
-export function Runs() {
-	return (
-		<Section title="Runs" hint="Every backup of every part to every storage, newest first.">
-			<RunsTable />
-		</Section>
 	)
 }

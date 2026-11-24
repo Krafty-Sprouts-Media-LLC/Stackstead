@@ -31,8 +31,7 @@ export function AppTile({ name, large }: { name: string; large?: boolean }) {
 	)
 }
 
-/** The app's tabs (redesign/v6 apps.js APP_TABS), each at the app's own address, plus Backups until the
- * Backups page shows each app's runs in place. */
+/** The app's tabs (redesign/v6 apps.js APP_TABS), each at the app's own address. */
 export function AppTabs({
 	ws,
 	app,
@@ -56,7 +55,6 @@ export function AppTabs({
 		['terminal', 'Terminal', dev],
 		['variables', 'Variables', dev],
 		['domains', 'Domains', dev],
-		['backups', 'Backups', true],
 		['settings', 'Settings', dev],
 		['way', 'Stackstead way', true],
 	]

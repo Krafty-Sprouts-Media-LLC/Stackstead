@@ -38,7 +38,7 @@ import { NoWorkspacePage } from './v6/auth/NoWorkspacePage'
 import { ResetPage } from './v6/auth/ResetPage'
 import { SetupPage } from './v6/auth/SetupPage'
 import { SignInPage } from './v6/auth/SignInPage'
-import { BACKUPS_PARTS, BackupsPage, type BackupsPart } from './v6/backups/BackupsPage'
+import { BackupsPage } from './v6/backups/BackupsPage'
 import { RestorePage } from './v6/backups/RestorePage'
 import { DatabasePage } from './v6/databases/DatabasePage'
 import { DatabasesPage } from './v6/databases/DatabasesPage'
@@ -436,18 +436,10 @@ const controlSettingsRoute = createRoute({
 const backupsRoute = createRoute({
 	getParentRoute: () => wsRoute,
 	path: '/backups',
-	component: () => <BackupsPage section="coverage" />,
-})
-
-const backupsSectionRoute = createRoute({
-	getParentRoute: () => wsRoute,
-	path: '/backups/$section',
-	beforeLoad: ({ params }) => {
-		if (!BACKUPS_PARTS.some(([id]) => id === params.section)) throw notFound()
-	},
-	component: function BackupsSection() {
-		const { section } = backupsSectionRoute.useParams()
-		return <BackupsPage section={section as BackupsPart} />
+	validateSearch: (s: Record<string, unknown>): { app?: string } => ({ app: str(s.app) }),
+	component: function Backups() {
+		const { app } = backupsRoute.useSearch()
+		return <BackupsPage app={app} />
 	},
 })
 
@@ -539,7 +531,6 @@ export const routeTree = rootRoute.addChildren([
 			settingsSectionRoute,
 			controlSettingsRoute,
 			backupsRoute,
-			backupsSectionRoute,
 			restoreRoute,
 			alertsRoute,
 			alertsHistoryRoute,

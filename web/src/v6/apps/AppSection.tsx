@@ -1,4 +1,4 @@
-// An app's own sections, v6: Variables (shared by its parts), Backups and
+// An app's own sections, v6: Variables (shared by its parts) and
 // Settings (environments, each environment's branch, renaming and deleting),
 // under the same header and tabs as its Overview. The environment shown is
 // kept in the address as ?env=<name>. Owners and admins add environments and
@@ -11,8 +11,6 @@ import { type Project, projectsQuery, type Service } from '@/api/apps'
 import { FormError } from '@/auth/layout'
 import { Button } from '@/components/ui/button'
 import { count } from '@/routes/projects/queries'
-import { ProjectBackups } from '@/v6/backups/ProjectBackups'
-import { ServiceBackups } from '@/v6/backups/ServiceBackups'
 import { StagedBar } from '@/v6/part/StagedBar'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 import { Empty } from '../empty'
@@ -34,8 +32,7 @@ import { ProjectStandard } from './ProjectStandard'
 import { SharedVariables } from './SharedVariables'
 
 /** A section of an app. */
-/** An app's tabs other than its Overview (redesign/v6 apps.js APP_TABS), plus Backups until the
- * Backups page shows each app's runs in place. */
+/** An app's tabs other than its Overview (redesign/v6 apps.js APP_TABS). Backups are on the Backups page, each app's line opening in place. */
 export const APP_SECTIONS = [
 	'deployments',
 	'environments',
@@ -44,7 +41,6 @@ export const APP_SECTIONS = [
 	'terminal',
 	'variables',
 	'domains',
-	'backups',
 	'settings',
 	'way',
 ] as const
@@ -232,14 +228,6 @@ function AppSectionView({
 					<PartChoice env={current} part={part} href={here} databases={false}>
 						{(s) => <DomainsSection s={s} />}
 					</PartChoice>
-				)}
-				{section === 'backups' && (
-					<div className="grid grid-cols-1 gap-10">
-						<ProjectBackups projectId={p.id} />
-						<PartChoice env={current} part={part} href={here}>
-							{(s) => <ServiceBackups id={s.id} name={s.name} kind={s.kind} />}
-						</PartChoice>
-					</div>
 				)}
 				{section === 'way' && (
 					<ProjectStandard ws={w.id} projectId={p.id} canTick={atLeast(w.role, 'developer')} />

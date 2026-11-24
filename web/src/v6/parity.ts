@@ -107,27 +107,7 @@ export const PARITY: Screen[] = [
 		path: '/w/$ws/backups',
 		name: 'Backups',
 		state: 'v6',
-		files: [
-			'v6/backups/BackupsPage.tsx',
-			'v6/backups/Coverage.tsx',
-			'v6/backups/Runs.tsx',
-			'v6/backups/Policies.tsx',
-			'v6/backups/Storage.tsx',
-			'v6/backups/Key.tsx',
-		],
-	},
-	{
-		path: '/w/$ws/backups/$section',
-		name: 'A backups section',
-		state: 'v6',
-		files: [
-			'v6/backups/BackupsPage.tsx',
-			'v6/backups/Coverage.tsx',
-			'v6/backups/Runs.tsx',
-			'v6/backups/Policies.tsx',
-			'v6/backups/Storage.tsx',
-			'v6/backups/Key.tsx',
-		],
+		files: ['v6/backups/BackupsPage.tsx', 'v6/backups/ServiceBackups.tsx', 'v6/backups/Runs.tsx'],
 	},
 	{
 		path: '/w/$ws/backups/restores/$id',

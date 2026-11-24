@@ -171,9 +171,9 @@ describe('the platform menu', () => {
 
 	it('no page opens a second menu: the platform menu stays whole, and the page has its own tabs', async () => {
 		api('owner')
-		renderAt('/w/w1/projects/p1/backups')
+		renderAt('/w/w1/projects/p1/environments')
 		const tabs = await screen.findByRole('navigation', { name: 'App sections' })
-		expect(within(tabs).getByRole('link', { name: 'Backups' })).toHaveAttribute('aria-current', 'page')
+		expect(within(tabs).getByRole('link', { name: 'Environments' })).toHaveAttribute('aria-current', 'page')
 		const nav = screen.getByRole('navigation', { name: 'Stackstead' })
 		expect(within(nav).getByText('Home')).not.toHaveClass('sr-only')
 		expect(screen.queryByRole('navigation', { name: 'Customer Portal' })).not.toBeInTheDocument()
@@ -220,7 +220,6 @@ describe("a thing's sections", () => {
 			'Terminal',
 			'Variables',
 			'Domains',
-			'Backups',
 			'Settings',
 			'Stackstead way',
 		])
@@ -284,9 +283,9 @@ describe('the browser walk', () => {
 describe('an app in the sidebar', () => {
 	it("an app's tabs offer no Services section: the parts are on its Overview", async () => {
 		api('owner')
-		renderAt('/w/w1/projects/p1/backups')
+		renderAt('/w/w1/projects/p1/environments')
 		const tabs = await screen.findByRole('navigation', { name: 'App sections' })
 		expect(within(tabs).queryByRole('link', { name: 'Services' })).not.toBeInTheDocument()
-		expect(within(tabs).getByRole('link', { name: 'Backups' })).toBeInTheDocument()
+		expect(within(tabs).queryByRole('link', { name: 'Backups' })).not.toBeInTheDocument()
 	})
 })

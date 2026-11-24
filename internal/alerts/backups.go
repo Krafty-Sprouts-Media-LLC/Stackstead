@@ -61,7 +61,7 @@ func fullAlert(ws, storage uuid.UUID, name string, used, limit int64) Alert {
 		What:    fmt.Sprintf("The storage %s holds %s of its %s limit.", name, gb(used), gb(limit)),
 		Matters: "When it is full, new backups to it fail.",
 		Todo:    "Raise the limit with your provider and in Stackstead, or keep fewer restore points in the policies that use it.",
-		Link:    "/w/" + ws.String() + "/backups/storage",
+		Link:    "/w/" + ws.String() + "/settings/backups",
 	}
 }
 

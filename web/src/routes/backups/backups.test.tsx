@@ -1,8 +1,8 @@
-// The Backups area: coverage says "in one place only" and "late" in plain
-// words, viewers read but can't act, a storage is unusable until its test
-// passes, only owners see the recovery key and it is not kept after closing,
-// a storage near its limit warns, and restore tests (not built) are not in
-// the menu.
+// Backups, one page (redesign/v6): one line per app, opening its parts'
+// backups in place; viewers read but can't act; restore tests show as coming
+// soon. Storages and the recovery key are in Settings, Backups: a storage is
+// unusable until its test passes, a storage near its limit warns, and only
+// owners see the recovery key, each time with a fresh one-time key.
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -88,30 +88,77 @@ function api(
 	})
 }
 
+/** Opens a Settings, Backups line's panel (storages, policies, the key). */
+async function panel(line: string) {
+	renderAt('/w/w1/settings/backups')
+	const row = await waitFor(() => {
+		const el = document.getElementById(`set-${line}`)
+		if (!el) throw new Error(`no line ${line}`)
+		return el
+	})
+	await userEvent.click(await within(row).findByRole('button'))
+	return screen.findByRole('dialog')
+}
+
 describe('Backups', () => {
-	it('coverage shows one place only and late with plain reasons', async () => {
+	it('one line per app, with the reason a part needs you', async () => {
 		api('owner')
-		renderAt('/w/w1/backups/coverage')
-		expect(await screen.findByText('shop-web')).toBeInTheDocument()
-		expect(screen.getByText('In one place only')).toBeInTheDocument()
-		expect(screen.getByText('Late')).toBeInTheDocument()
-		expect(screen.getByText(/Nothing has been backed up recently/)).toBeInTheDocument()
+		renderAt('/w/w1/backups')
+		expect(await screen.findByRole('link', { name: 'Shop' })).toHaveAttribute('href', '/w/w1/projects/p1')
+		const list = screen.getByRole('region', { name: 'What is backed up' })
+		expect(within(list).getByText('shop-web, shop-db')).toBeInTheDocument()
+		expect(within(list).getByText(/not in every storage/)).toBeInTheDocument()
+	})
+
+	it("an app's line opens its parts' backups in place, one part at a time", async () => {
+		api('owner', {
+			[`GET ${W}/backups/runs?service=a1&limit=50`]: { body: { runs: [] } },
+			[`GET ${W}/backups/runs?service=d1&limit=50`]: { body: { runs: [] } },
+		})
+		const router = renderAt('/w/w1/backups')
+		await userEvent.click(await screen.findByRole('button', { name: 'Restore' }))
+		await waitFor(() => expect(router.state.location.search).toEqual({ app: 'p1' }))
+		expect(await screen.findByText('What a backup of shop-web holds')).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('radio', { name: 'shop-db' }))
+		expect(await screen.findByText('What a backup of shop-db holds')).toBeInTheDocument()
+		expect(await screen.findByText(/Nothing has been backed up recently/)).toBeInTheDocument()
+	})
+
+	it('a viewer sees what is backed up but no Back up now', async () => {
+		api('viewer')
+		renderAt('/w/w1/backups')
+		expect(await screen.findByRole('link', { name: 'Shop' })).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: /Back up now/ })).not.toBeInTheDocument()
+	})
+
+	it('restore tests show as coming soon', async () => {
+		api('owner')
+		renderAt('/w/w1/backups')
+		expect(await screen.findByText('Restore tests')).toBeInTheDocument()
+		expect(screen.getByText('Coming soon')).toBeInTheDocument()
+	})
+
+	it('the schedule and storage are in Settings, Backups', async () => {
+		api('owner')
+		renderAt('/w/w1/backups')
+		expect(await screen.findByRole('link', { name: /Schedule and storage/ })).toHaveAttribute(
+			'href',
+			'/w/w1/settings/backups',
+		)
+	})
+
+	it('Backups has no sections of its own', async () => {
+		api('owner')
+		renderAt('/w/w1/backups/storage')
+		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
 	})
 
 	it('a storage over 80% of its limit shows a warning', async () => {
 		api('owner')
-		renderAt('/w/w1/backups/storage')
-		expect(await screen.findByText('B2 main')).toBeInTheDocument()
-		expect(screen.getByText(/85\.0 of 100\.0 GB/)).toBeInTheDocument()
-		expect(screen.getByText('Nearly full')).toBeInTheDocument()
-	})
-
-	it('a viewer sees coverage but no Back up now or Add storage', async () => {
-		api('viewer')
-		renderAt('/w/w1/backups/coverage')
-		expect(await screen.findByText('shop-web')).toBeInTheDocument()
-		expect(screen.queryByRole('button', { name: /Add storage/ })).not.toBeInTheDocument()
-		expect(screen.queryByRole('button', { name: /Back up now/ })).not.toBeInTheDocument()
+		const dialog = await panel('bk-store')
+		expect(await within(dialog).findByText('B2 main')).toBeInTheDocument()
+		expect(within(dialog).getByText(/85\.0 of 100\.0 GB/)).toBeInTheDocument()
+		expect(within(dialog).getByText('Nearly full')).toBeInTheDocument()
 	})
 
 	it('add storage stays unusable until its test passes', async () => {
@@ -125,9 +172,9 @@ describe('Backups', () => {
 				}
 			},
 		})
-		renderAt('/w/w1/backups/storage')
-		await userEvent.click(await screen.findByRole('button', { name: /Add storage/ }))
-		const dialog = await screen.findByRole('dialog')
+		const sheet = await panel('bk-store')
+		await userEvent.click(await within(sheet).findByRole('button', { name: /Add storage/ }))
+		const dialog = (await screen.findAllByRole('dialog')).at(-1) as HTMLElement
 		await userEvent.type(within(dialog).getByLabelText('Name'), 'R2 copy')
 		await userEvent.type(within(dialog).getByLabelText('Address'), 'abc.r2.cloudflarestorage.com')
 		await userEvent.type(within(dialog).getByLabelText('Bucket'), 'shop-copy')
@@ -138,11 +185,11 @@ describe('Backups', () => {
 		expect(tests).toHaveLength(1)
 	})
 
-	it('show recovery key is only for owners and the key is not kept after closing', async () => {
+	it('show recovery key is only for owners', async () => {
 		api('admin')
-		renderAt('/w/w1/backups/key')
-		expect(await screen.findByText(/web-01/)).toBeInTheDocument()
-		expect(screen.queryByRole('button', { name: /Show recovery key/ })).not.toBeInTheDocument()
+		const dialog = await panel('bk-key')
+		expect(await within(dialog).findByText(/web-01/)).toBeInTheDocument()
+		expect(within(dialog).queryByRole('button', { name: /Show recovery key/ })).not.toBeInTheDocument()
 	})
 
 	it('show recovery key sends a fresh one-time public key each time', async () => {
@@ -156,36 +203,13 @@ describe('Backups', () => {
 				}
 			},
 		})
-		renderAt('/w/w1/backups/key')
-		await userEvent.click(await screen.findByRole('button', { name: /Show recovery key/ }))
+		const sheet = await panel('bk-key')
+		await userEvent.click(await within(sheet).findByRole('button', { name: /Show recovery key/ }))
 		expect(await screen.findByText(/No server that holds the backup key is online/)).toBeInTheDocument()
-		await userEvent.click(screen.getAllByRole('button', { name: /Close/ })[0])
-		await userEvent.click(await screen.findByRole('button', { name: /Show recovery key/ }))
+		await userEvent.click(screen.getAllByRole('button', { name: /Close/ }).at(-1) as HTMLElement)
+		await userEvent.click(await within(sheet).findByRole('button', { name: /Show recovery key/ }))
 		await waitFor(() => expect(keys).toHaveLength(2))
 		expect(atob(keys[0])).toHaveLength(65)
 		expect(keys[0]).not.toBe(keys[1])
-	})
-
-	it('no restore tests section in the menu', async () => {
-		api('owner')
-		renderAt('/w/w1/backups/coverage')
-		await screen.findByText('shop-web')
-		expect(screen.queryByText('Restore tests')).not.toBeInTheDocument()
-		expect(screen.getByRole('link', { name: 'Recovery key' })).toBeInTheDocument()
-	})
-
-	it('the sections are tabs on the page, the shown one current, with no second menu', async () => {
-		api('owner')
-		renderAt('/w/w1/backups/runs')
-		const tabs = await screen.findByRole('navigation', { name: 'Backups sections' })
-		expect(within(tabs).getByRole('link', { name: 'Runs' })).toHaveAttribute('aria-current', 'page')
-		expect(within(tabs).getByRole('link', { name: 'Coverage' })).not.toHaveAttribute('aria-current')
-		expect(screen.getAllByRole('link', { name: 'Policies' })).toHaveLength(1)
-	})
-
-	it('an unknown section is not found', async () => {
-		api('owner')
-		renderAt('/w/w1/backups/nope')
-		expect(await screen.findByText(/not found|could not be found|no page/i)).toBeInTheDocument()
 	})
 })

@@ -143,6 +143,8 @@ function api(role: string, extra: Record<string, Reply | ((b: unknown) => Reply)
 			},
 		},
 		[`GET ${W}/backups/runs?service=a1&limit=50`]: { body: { runs: [RUN] } },
+		[`GET ${W}/backups/runs?limit=500`]: { body: { runs: [RUN] } },
+		[`GET ${W}/backups/storages`]: { body: { storages: [] } },
 		[`GET ${W}/backups/restores/r1`]: { body: RESTORE },
 		[`GET ${W}/environments/e1/staged`]: { body: { changes: [] } },
 		[`GET ${W}/servers`]: { body: { servers: [] } },
@@ -160,7 +162,7 @@ describe('Backups on a service', () => {
 				return { body: { ok: true } }
 			},
 		})
-		renderAt('/w/w1/projects/p1/backups?part=a1')
+		renderAt('/w/w1/backups?app=p1')
 		expect(await screen.findByText(/What a backup of shop-web holds/)).toBeInTheDocument()
 		expect(await screen.findByText(/SQLite/)).toBeInTheDocument()
 		await userEvent.click(await screen.findByRole('button', { name: 'Keep for good' }))
@@ -173,7 +175,7 @@ describe('Backups on a service', () => {
 				body: { id: 'r1', username: 'restore', password: 'pw-shown-once-123456' },
 			},
 		})
-		const router = renderAt('/w/w1/projects/p1/backups?part=a1')
+		const router = renderAt('/w/w1/backups?app=p1')
 		await userEvent.click(await screen.findByRole('button', { name: 'Restore' }))
 		const dialog = await screen.findByRole('dialog')
 		await userEvent.click(within(dialog).getByRole('button', { name: /Restore into a test copy/ }))
@@ -183,7 +185,7 @@ describe('Backups on a service', () => {
 			storageId: 'st1',
 			parts: ['volumes'],
 		})
-		await router.navigate({ href: '/w/w1/projects/p1/backups?part=a1' })
+		await router.navigate({ href: '/w/w1/backups?app=p1' })
 		await router.navigate({ href: '/w/w1/backups/restores/r1' })
 		expect(await screen.findByText(/shop-web-restore-qwerty/)).toBeInTheDocument()
 		expect(screen.queryByText('pw-shown-once-123456')).not.toBeInTheDocument()
@@ -197,7 +199,7 @@ describe('Backups on a service', () => {
 				return { body: { id: 'r1' } }
 			},
 		})
-		renderAt('/w/w1/projects/p1/backups?part=a1')
+		renderAt('/w/w1/backups?app=p1')
 		await userEvent.click(await screen.findByRole('button', { name: 'Restore' }))
 		const dialog = await screen.findByRole('dialog')
 		await userEvent.click(within(dialog).getByRole('button', { name: /Replace the live data directly/ }))
