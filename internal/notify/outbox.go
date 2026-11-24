@@ -13,8 +13,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/mail"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -158,15 +160,51 @@ func (d *Deps) enqueueEmail(ctx context.Context, q db.Querier, ws *uuid.UUID, ra
 		return err
 	}
 	sort.Slice(ps, func(i, j int) bool { return ps[i].Email < ps[j].Email })
+	people := make([]string, 0, len(ps))
 	for _, p := range ps {
 		if err := insert(&p.UserID, p.Email, p.Mine); err != nil {
 			return err
 		}
+		people = append(people, p.Email)
 	}
-	if others := ch.Config["others"]; others != "" && slices.Contains(ch.Levels, r.Level) {
+	// An address that is already a person's on this message is not sent
+	// to twice (issue 490).
+	if others := without(ch.Config["others"], people); others != "" && slices.Contains(ch.Levels, r.Level) {
 		return insert(nil, others, false)
 	}
 	return nil
+}
+
+// without is the address list others less any address in skip, compared
+// without regard to case. A list that does not parse is left as it is: the
+// sender reports it.
+func without(others string, skip []string) string {
+	if others == "" || len(skip) == 0 {
+		return others
+	}
+	list, err := mail.ParseAddressList(others)
+	if err != nil {
+		return others
+	}
+	drop := make(map[string]bool, len(skip))
+	for _, s := range skip {
+		drop[strings.ToLower(strings.TrimSpace(s))] = true
+	}
+	keep := make([]string, 0, len(list))
+	for _, a := range list {
+		if drop[strings.ToLower(a.Address)] {
+			continue
+		}
+		if a.Name == "" {
+			keep = append(keep, a.Address)
+		} else {
+			keep = append(keep, a.String())
+		}
+	}
+	if len(keep) == len(list) {
+		return others
+	}
+	return strings.Join(keep, ", ")
 }
 
 // leaseFor is how long a sender holds a message it took; another sender

@@ -493,7 +493,7 @@ func testAddresses(ctx context.Context, q db.Querier, user uuid.UUID, ch Channel
 	if user != uuid.Nil && q.QueryRow(ctx, `select email from users where id = $1`, user).Scan(&email) == nil && email != "" {
 		to = append(to, email)
 	}
-	if o := ch.Config["others"]; o != "" {
+	if o := without(ch.Config["others"], to); o != "" {
 		to = append(to, o)
 	}
 	return strings.Join(to, ", ")
