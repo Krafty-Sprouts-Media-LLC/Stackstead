@@ -17,6 +17,7 @@ import { atLeast, useCurrentWorkspace } from '@/workspace'
 import { copy } from '../copy'
 import { Go } from '../link'
 import { Section } from '../section'
+import { Seg } from '../seg'
 import { Tag } from '../tag'
 
 /** The systems the install script accepts (internal/install). */
@@ -27,7 +28,7 @@ const NAME = /^[a-z0-9][a-z0-9-]{0,30}$/
 /** The Add a server page. */
 export function AddServerPage({ name: initial = '' }: { name?: string }) {
 	const w = useCurrentWorkspace()
-	const [name, setName] = useState(initial)
+	const [typed, setTyped] = useState<string | undefined>(initial || undefined)
 	const create = useMutation({
 		// Note which servers already exist first: names are not unique, so only a
 		// server that appears after this command counts as the one that called in.
@@ -42,10 +43,15 @@ export function AddServerPage({ name: initial = '' }: { name?: string }) {
 	})
 	// While the command is showing, check every 3 s whether the server called in.
 	const servers = useQuery({ ...serversQuery(w.id), refetchInterval: create.data ? 3_000 : false })
+	// The drawing offers the next free name, apps-03 after apps-02, until one is typed.
+	const taken = new Set((servers.data ?? []).map((s) => s.name))
+	let n = 1
+	while (taken.has(`apps-${String(n).padStart(2, '0')}`)) n++
+	const name = create.variables ?? typed ?? (servers.data ? `apps-${String(n).padStart(2, '0')}` : '')
+	const valid = NAME.test(name)
 	const joined = create.data
 		? servers.data?.find((s) => s.name === name && !create.data.before.has(s.id))
 		: undefined
-	const valid = NAME.test(name)
 
 	if (!atLeast(w.role, 'admin'))
 		return (
@@ -56,7 +62,7 @@ export function AddServerPage({ name: initial = '' }: { name?: string }) {
 		)
 
 	return (
-		<div className="mx-auto max-w-180 py-3">
+		<div className="mx-auto max-w-270 py-3">
 			<header>
 				<h1 className="text-title font-semibold tracking-tight">Add a server</h1>
 				<p className="mt-1.5 text-ink-2">
@@ -64,8 +70,8 @@ export function AddServerPage({ name: initial = '' }: { name?: string }) {
 				</p>
 			</header>
 
-			<div className="mt-8 grid grid-cols-1 gap-10">
-				<Section title="Name it">
+			<div className="mt-8 grid max-w-180 grid-cols-1 gap-10">
+				<Section title="Name it, and what it will do">
 					<form
 						className="flex flex-wrap items-start gap-3"
 						onSubmit={(e) => {
@@ -74,18 +80,36 @@ export function AddServerPage({ name: initial = '' }: { name?: string }) {
 						}}
 					>
 						<div className="min-w-0">
-							<Input
-								aria-label="Server name"
-								autoFocus
-								value={name}
-								disabled={!!create.data}
-								onChange={(e) => setName(e.target.value.toLowerCase().replace(/\s+/g, '-'))}
-								placeholder="apps-03"
-								className="w-60 font-mono"
-								autoComplete="off"
-							/>
+							<div className="flex flex-wrap items-center gap-3">
+								<Input
+									aria-label="Server name"
+									autoFocus
+									onFocus={(e) => e.target.select()}
+									value={name}
+									disabled={!!create.data}
+									onChange={(e) => setTyped(e.target.value.toLowerCase().replace(/\s+/g, '-'))}
+									placeholder="apps-03"
+									className="w-60 font-mono"
+									autoComplete="off"
+								/>
+								<span className="pointer-events-none flex items-center gap-2 opacity-70" aria-disabled="true">
+									<Seg
+										small
+										label="What it will do"
+										value="apps"
+										options={[
+											['apps', 'Run apps and build them'],
+											['run', 'Run apps only'],
+											['build', 'Builds only'],
+										]}
+										onChange={() => {}}
+									/>
+									<Tag>Coming soon</Tag>
+								</span>
+							</div>
 							<p className="mt-1.5 text-note text-ink-3">
-								Lowercase letters, numbers and hyphens. The machine’s own hostname is not changed.
+								Lowercase letters, numbers and hyphens. The machine’s own hostname is not changed. Not sure
+								what it should do? Keep the usual choice.
 							</p>
 						</div>
 						{!create.data && (

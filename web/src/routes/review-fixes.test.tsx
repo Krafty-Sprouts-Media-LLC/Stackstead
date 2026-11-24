@@ -111,7 +111,10 @@ describe('Add server', () => {
 			},
 		})
 		renderAt('/w1/new/server')
-		await userEvent.type(await screen.findByLabelText('Server name'), 'app-02')
+		const field = await screen.findByLabelText('Server name')
+		await waitFor(() => expect(field).toHaveValue('apps-01'))
+		await userEvent.clear(field)
+		await userEvent.type(field, 'app-02')
 		await userEvent.click(screen.getByRole('button', { name: 'Get the command' }))
 		expect(await screen.findByText(/Waiting for app-02 to call in\./)).toBeInTheDocument()
 		expect(screen.queryByText(/called in\./)).not.toBeInTheDocument()
