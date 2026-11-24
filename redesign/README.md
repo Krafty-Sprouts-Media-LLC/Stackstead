@@ -22,6 +22,7 @@ The new Stackstead UI/UX: one design that every area of the platform builds on. 
 | 6 | `v6/` (one folder: `index.html`, `app.css`, `app.js`, `data.js`, `settings.js`, `ai.js`, `icons.js`, `views/*.js`) | A whole clickable dashboard drawn to beat `PAAS/v3`: version 5's control-system look with PAAS v3's settings, hints, assistant, palette and terminal, built around **the app as the unit** (an app owns its parts, shown as a live map of what reaches what) and **the Stackstead way** (each app's To do and exceptions; Add an app shows what was left out and where each of its jobs goes now). No library: opens by double-click and works offline. | Chosen (2026-11-22): "guess we are going with V6 then". The live dashboard is reshaped to it. |
 
 Pictures of each attempt are in `shots/`, taken at 1440 wide. `compare-v1.html` shows demo v4's service page beside attempt 1, and `compare-v2.html` shows attempt 1 beside attempt 2.
+`compare-phase8-v1.html` (2026-11-24): the rest of Phase 8, the v6 drawing beside what was proposed (Logs counts and chart, logs in Find anything, Metrics compare; restore tests unchanged). Verdict: the proposed version, extras included (owner, 2026-11-24).
 
 ## Attempt 3: what going back over the studies changed
 
