@@ -7,6 +7,20 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Before you update
+- **Email channels become one mail service per workspace.** The first email channel's server, login and password are kept as the mail service; every address from every email channel becomes **Other addresses**. People in the workspace now get email by their own choice (owners and admins: everything; developers and viewers: only what is theirs). Check **Settings, Where alerts go** after updating, and send a test.
+
+### Changed
+- **A slow site no longer reaches Telegram at night.** Every alert now has a level: **Wake me** (outages and data at risk, at any hour), **Tell me today** (a failed deploy, slow requests, a missed run) and **Just keep it**. Each channel chooses the levels it takes in **Settings, Where alerts go**. Data at risk always wakes.
+- **An alert that wakes you reminds after an hour** while it lasts, then once a day. Others remind once a day, as before.
+- **A channel that keeps failing pauses itself** after three refusals that trying again will not fix (a refused token, login or chat), says why, and a **Not delivering** alert goes through your other channels. A wake message that has not gone out after 15 minutes says so too.
+
+### Added
+- **Quiet hours.** Choose a window in your time zone; Tell me today waits and arrives in the morning as one message, and what started and ended overnight sends nothing.
+- **Each person chooses their email**, under **Settings, Your account, Alerts by email**: Everything, Only what wakes me, Only what is mine, or None.
+- **Per app:** in an app's **Settings, Notifications**, mark it **matters less**, add people to **also tell**, choose which copy is **production**, and make another copy as loud. Copies other than production are quiet by default.
+- **Where an outage goes now**, in one sentence at the top of Where alerts go and each app's Notifications. When it would reach nobody, it says so in the warning colour, and Home lists it.
+
 ## [0.8.0-rc.5] - 2026-11-24
 
 Every page now matches the v6 drawing, page by page: Home, Apps, an app's page and its tabs, Servers, the control server, Add an app, Add a server, Deployments, Backups, Alerts, Activity, Addresses and Settings. A database is now a part of its app, with no Databases pages. Update with the **Update** button; nothing to do on your servers. Try it on a test server before production.

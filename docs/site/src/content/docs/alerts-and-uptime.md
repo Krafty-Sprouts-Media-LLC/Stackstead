@@ -7,7 +7,7 @@ description: Hear about a broken app before a visitor does, once when it starts 
 
 ## Before you start
 
-- A channel that is on, so alerts reach you by email or Telegram. See [Notifications](/notifications/). Without one, alerts still show in the bell and on **Alerts**.
+- A channel that is on, or the mail service, so alerts reach you by Telegram or email. See [Notifications](/notifications/) and [Who hears about it](#who-hears-about-it). Without one, alerts still show in the bell and on **Alerts**.
 - Nothing else. Every rule below is on from the start, with its own points.
 
 ## What Stackstead watches
@@ -36,7 +36,7 @@ A rule ends at a lower point than it starts, so a value that hovers near the lin
 
 ## What an alert tells you
 
-Each alert opens once and says **what happened**, **whether it matters** and **what to do**, with the technical line and a link (for errors and crashes, to the app's logs at the moment it started). While it lasts you are reminded at most once a day. When it ends you get one message saying how long it lasted, such as "shop-web is back after 12 minutes." A problem that ends before its message goes out sends nothing at all.
+Each alert opens once and says **what happened**, **whether it matters** and **what to do**, with the technical line and a link (for errors and crashes, to the app's logs at the moment it started). While it lasts you are reminded: an alert that wakes you after an hour, then once a day; anything else once a day. When it ends you get one message saying how long it lasted, such as "shop-web is back after 12 minutes." A problem that ends before its message goes out sends nothing at all.
 
 Open alerts are in the **bell** at the top of every page and on **Alerts**, worst first. **Ended** lists the last 90 days. Home lists open alerts first under **Needs attention**.
 
@@ -55,6 +55,32 @@ The cause is also one line in the email or Telegram message, and a few words bes
 Some alerts take no cause, because what happened is the cause: a disk filling up, a certificate about to expire, a late backup, a missed scheduled run.
 
 "Ran out of memory" needs a helper from version 0.4.0 on; an older helper's crashes say *it was killed* instead. When Docker restarts a copy before Stackstead sees how it ended, the crash shows as *restarted by Docker* rather than an exit code. Helpers update by themselves.
+
+## Who hears about it
+
+Not every alert is worth waking someone. Each one has a **level**:
+
+| Level | What falls in it | Where it goes |
+|---|---|---|
+| **Wake me** | An outage: a site down, an app stopped or crashing, a server not reporting, a disk nearly full. And **data at risk**: backups failing or late, a backup storage nearly full, a database stopped. | Every channel that takes it, and email, at any hour. |
+| **Tell me today** | What can wait for the morning: a failed deploy, slow requests, a scheduled run failed or missed, a check-in missed, a disk filling. | Every channel that takes it, and email. During quiet hours it waits for the morning. |
+| **Just keep it** | What Stackstead handles itself, such as a certificate it renews. | The bell and **Alerts**. A channel may take it; email never does. |
+
+**Data at risk always wakes**, whatever else is set.
+
+**Channels.** In **Settings, Where alerts go**, each channel has three switches, one per level. A Telegram chat starts with Wake me and Tell me today. A channel is used once its test message arrives. If it fails three times in a way trying again will not fix (a refused token or login, a chat that does not exist), it **pauses** itself and says why, and a **Not delivering** alert goes through your other channels. Put it right and send a test to turn it back on.
+
+**Email.** A workspace has one **mail service** (any SMTP server: ZeptoMail, Resend, Postmark, SES, Mailgun). Each person chooses how much they get by email, under **Settings, Your account, Alerts by email**: **Everything**, **Only what wakes me**, **Only what is mine** (outages of apps they were added to, and deploys they started), or **None**. Owners and admins start at Everything, developers and viewers at Only what is mine. **Other addresses**, such as a shared inbox, can be added beside the people.
+
+**Quiet hours.** Choose a window, such as 23:00 to 07:00, in your time zone. During it, Tell me today waits; at the end, what is still going on is sent once, as one message: "Overnight: 2 problems still going on". What started and ended during the night sends nothing. Wake me always comes through.
+
+**An app.** In an app's **Settings, Notifications**:
+
+- **This app matters less**: its outages wait for the morning like Tell me today. Data at risk still wakes. For a side project whose downtime can wait.
+- **Also tell**: people for whom this app's alerts are theirs.
+- **Production is**: the copy whose outages wake people. Every other copy (staging, a preview) is **quiet** by default and waits for the morning; you can make one **as loud as production**.
+
+**Where an outage goes now** is said in one sentence at the top of **Where alerts go** and of each app's Notifications. When an outage would reach nobody, it says so in the warning colour, and Home lists it under what needs you.
 
 ## Quiet an alert, or turn a rule off
 
@@ -81,6 +107,9 @@ Stackstead knows when its own scheduled services run. A job that runs **inside**
 
 ## If it doesn't work
 
-- **No messages arrive:** check that a channel is **On** in **Settings, Notifications**. Alerts still show in the bell.
+- **No messages arrive:** read the sentence at the top of **Settings, Where alerts go**. Check that a channel shows **Tested** and takes the level you expect, and that the mail service is set up. Alerts still show in the bell.
+- **A channel shows Paused:** its reason is beside it (a refused token or password, a removed bot). Put it right in the side panel, then **Send test**.
+- **A slow site or a failed deploy arrived in the morning, not at night:** that is quiet hours. Only Wake me comes through at night.
+- **A staging outage did not wake you:** copies other than production are quiet by default. Make it **as loud as production** in the app's Settings, Notifications.
 - **An address shows Not checked:** it is on a private network, or the control server was cut off at the time.
 - **A check-in shows Missed though the job ran:** check the job calls the URL with `curl -fsS`, and that the server running it can reach the control server's address.
