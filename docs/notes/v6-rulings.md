@@ -38,6 +38,8 @@ the live page, the list of differences, and a CHANGELOG line.
 8. Backups, Alerts, Activity, Addresses
 9. Settings: workspace, app, server
 10. Databases: not in the drawing. List what a page would need; change nothing.
+11. Old pieces still shown outside `web/src/v6/`: `components/confirm.tsx` (the confirmation box, on about 30 screens), `components/metric-chart.tsx` (the charts) and `assistant/Dock.tsx` (the Assistant panel) still use hand-set sizes such as `text-[13px]`. Rebuild each to the drawing, and widen the drift test so "tokens only" covers all of `web/src`, not only `web/src/v6/` and the parity map.
+12. Housekeeping last: move `web/src/v6/` into ordinary folders (for example `web/src/screens/`); the name only marked new screens apart from old ones during the replacement, and the old ones are gone. Nothing on screen changes.
 
 ## A report with every pull request
 
