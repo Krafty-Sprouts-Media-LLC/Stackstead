@@ -31,6 +31,19 @@ export function partTrouble(alerts: Alert[], deps: WorkspaceDeployment[]): Map<s
 	return out
 }
 
+/**
+ * The servers visitors cannot reach on ports 80 and 443 while they serve an
+ * app (an open "unreachable" outage, #455). Their apps say "Running, but
+ * visitors cannot reach it".
+ */
+export function unreachableServers(alerts: Alert[]): Set<string> {
+	return new Set(
+		alerts
+			.filter((a) => a.state === 'open' && a.kind === 'unreachable' && a.severity === 'outage')
+			.map((a) => a.subjectId),
+	)
+}
+
 /** The environment an app is shown in by default: production, else the first. */
 export function mainEnv(p: Project) {
 	return p.environments.find((e) => e.name.toLowerCase() === 'production') ?? p.environments[0]

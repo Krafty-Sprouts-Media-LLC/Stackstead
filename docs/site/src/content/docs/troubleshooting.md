@@ -27,6 +27,19 @@ Do not run the installer again: it stops with *Stackstead is already installed o
 
 **What to do:** open ports **80 and 443** to the internet in your provider's firewall. Stackstead keeps trying on its own; the warning goes away once the free certificate is issued.
 
+## Visitors cannot reach a server
+
+**What happened:** every 5 minutes, and right after a helper connects, the control server checks each server from outside: it connects to ports 80 and 443 and asks the web proxy for a page on port 80. Two failures in a row, 30 seconds apart, open the alert *Visitors cannot reach ss1 on ports 80 and 443*. The server's page and each app on it say **Running, but visitors cannot reach it**.
+
+**Does it matter:** the apps keep running and nothing is lost, but nobody can open their addresses, and new https certificates cannot be issued. When no app on the server has an address yet, the alert waits for the morning (Tell me today); otherwise it wakes you.
+
+**What to do,** in this order (the alert names the likely one):
+1. **Your provider's firewall.** In your provider's control panel, allow incoming TCP 80 and 443 (and UDP 443) to the server.
+2. **The server's own firewall.** Stackstead opens ufw itself (below). Another firewall (firewalld, nftables) needs 80 and 443 allowed there.
+3. **Stackstead's web proxy.** If it is not running, the server's page offers **Restart it**. Activity says how the restart went.
+
+A server Stackstead knows only by a private address (the helper reaches the control server over a private network) is not checked.
+
 ## The server's own firewall
 
 Some providers switch on the server's own firewall (ufw) with only SSH allowed, so visitors cannot reach your apps even though they run.

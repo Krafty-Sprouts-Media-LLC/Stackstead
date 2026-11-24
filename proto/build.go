@@ -18,6 +18,11 @@ type BuildLimits struct {
 // builds to finish first, and removes no image.
 const JobClearCache JobKind = "clearCache"
 
+// JobProxyRestart restarts the server's web proxy (stackstead-proxy) and
+// loads its routes again (issue 455): the button for a proxy that does not
+// answer visitors.
+const JobProxyRestart JobKind = "proxyRestart"
+
 // BuilderState is what Docker knows about a server's builder container. It
 // never travels: like ContainerState, it is how the helper's Docker driver
 // answers the helper.

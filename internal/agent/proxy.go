@@ -141,6 +141,25 @@ func (p *Proxy) Ensure(ctx context.Context) error {
 	return nil
 }
 
+// Restart stops and removes the proxy's container, keeping its data
+// (certificates), so the next Apply starts it afresh and loads every route.
+func (p *Proxy) Restart(ctx context.Context) error {
+	_, list, err := p.running(ctx)
+	if err != nil {
+		return err
+	}
+	for _, c := range list {
+		_ = p.Driver.Stop(ctx, c.Name, 30*time.Second)
+		if err := p.Driver.Remove(ctx, c.Name); err != nil {
+			return err
+		}
+	}
+	p.mu.Lock()
+	p.lastJSON = nil
+	p.mu.Unlock()
+	return nil
+}
+
 func (p *Proxy) adminURL(path string) string { return "http://" + p.ports().Admin + path }
 
 func (p *Proxy) adminUp(ctx context.Context) bool {

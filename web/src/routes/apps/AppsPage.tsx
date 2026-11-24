@@ -27,7 +27,7 @@ import { Seg } from '@/components/seg'
 import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { AppTile } from '@/routes/apps/app-header'
-import { mainEnv, partTrouble, type Trouble } from '@/routes/apps/trouble'
+import { mainEnv, partTrouble, type Trouble, unreachableServers } from '@/routes/apps/trouble'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 const ago = (iso: string) => {
@@ -53,10 +53,15 @@ export function partTone(id: string, status: string, trouble: Map<string, Troubl
 	return trouble.get(id)?.tone ?? statusTone(status)
 }
 
-/** An app's state in a word: the worst of its parts (id and status) in one environment. */
+/**
+ * An app's state in a word: the worst of its parts (id and status) in one
+ * environment. unreachable: its server serves it, but visitors cannot reach
+ * that server on ports 80 and 443 (#455).
+ */
 export function appState(
 	parts: { id: string; status: string }[],
 	trouble: Map<string, Trouble>,
+	unreachable = false,
 ): { tone: DotTone; word: string } {
 	if (parts.length === 0) return { tone: 'off', word: 'Nothing in it yet' }
 	const tone = (s: { id: string; status: string }) => partTone(s.id, s.status, trouble)
@@ -68,6 +73,7 @@ export function appState(
 		}
 	if (parts.some((s) => tone(s) === 'run')) return { tone: 'run', word: 'Deploying' }
 	if (parts.every((s) => s.status === 'new')) return { tone: 'off', word: 'Not deployed yet' }
+	if (unreachable) return { tone: 'warn', word: 'Running, but visitors cannot reach it' }
 	return { tone: 'ok', word: 'Running' }
 }
 
@@ -108,7 +114,11 @@ export function AppsPage() {
 	const deps = useQuery(workspaceDeploymentsQuery(w.id, 'limit=50'))
 	const alerts = useQuery(alertsQuery(w.id))
 	const trouble = partTrouble(alerts.data ?? [], deps.data ?? [])
-	const stateOf = (p: Project) => appState(mainEnv(p)?.services ?? [], trouble)
+	const cut = unreachableServers(alerts.data ?? [])
+	const stateOf = (p: Project) => {
+		const e = mainEnv(p)
+		return appState(e?.services ?? [], trouble, !!e && cut.has(e.serverId))
+	}
 	const overview = useQuery(overviewQuery(w.id, '1h'))
 	const notes = useQueries({
 		queries: (projects.data ?? []).map((p) => ({

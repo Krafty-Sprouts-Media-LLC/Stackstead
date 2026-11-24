@@ -57,6 +57,11 @@ type ProxyApplier interface {
 	Apply(ctx context.Context, c proto.ProxyConfig) error
 }
 
+// ProxyRestarter is implemented by a proxy that can be restarted on request.
+type ProxyRestarter interface {
+	Restart(ctx context.Context) error
+}
+
 // ProxyReporter is implemented by a proxy that can say how it is doing.
 type ProxyReporter interface {
 	State(ctx context.Context) (ok bool, version string, certs []proto.CertState)

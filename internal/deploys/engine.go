@@ -1575,6 +1575,19 @@ func (e *Engine) ClearBuildCache(ctx context.Context, serverID uuid.UUID) (int64
 	return res.FreedBytes, nil
 }
 
+// RestartProxy has a server's helper restart its web proxy and load its
+// routes again (issue 455).
+func (e *Engine) RestartProxy(ctx context.Context, serverID uuid.UUID) error {
+	res, err := e.job(ctx, serverID, proto.Job{ID: uuid.NewString(), Kind: proto.JobProxyRestart, Timeout: 2 * time.Minute})
+	if err != nil {
+		return err
+	}
+	if !res.OK {
+		return errors.New(res.Message) // the helper's own sentence
+	}
+	return nil
+}
+
 // clearCacheTimeout is how long a helper may take to clear its build cache,
 // most of it waiting for the builds that were running to finish.
 const clearCacheTimeout = time.Hour

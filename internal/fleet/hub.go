@@ -251,6 +251,9 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn) {
 	if err := c.send(ctx, proto.TypeWelcome, h.welcome(id)); err != nil {
 		return
 	}
+	if h.d.OnHello != nil {
+		h.d.OnHello(id)
+	}
 
 	// One live connection per server: a newer one replaces an older one. The
 	// old connection is taken out under the lock but closed outside it, because

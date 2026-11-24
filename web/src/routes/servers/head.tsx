@@ -1,6 +1,6 @@
 // The head of one server's page, the same on each of its tabs: its name and
 // state, its facts in a line (apps, size), what its helper reports (Helper,
-// Docker, Proxy), Show install command while it waits for its helper, and the
+// Docker, Proxy, Firewall), Show install command while it waits for its helper, and the
 // tabs Overview, Terminal and Settings (redesign/v6 views/servers.js).
 import { useQuery } from '@tanstack/react-query'
 import { ServerIcon, SparklesIcon, TerminalSquareIcon } from 'lucide-react'
@@ -13,7 +13,7 @@ import { StateWord } from '@/components/state'
 import { Tabs } from '@/components/tabs'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { ago } from '@/lib/format'
-import { CONN, type Software, size, usage, version } from '@/routes/servers/parts'
+import { CONN, closedPorts, type Software, size, unreachable, usage, version } from '@/routes/servers/parts'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 /** A server's tabs. */
@@ -21,6 +21,8 @@ export type ServerTab = 'overview' | 'terminal' | 'settings'
 
 /** The word beside a server's name: Healthy, Running with a full disk, or its connection state. */
 export function serverState(s: Server): { tone: DotTone; word: string } {
+	if (s.status === 'online' && unreachable(s as Server & Software))
+		return { tone: 'warn', word: 'Running, but visitors cannot reach it' }
 	const u = usage(s)
 	if (u && u.disk >= 80) return { tone: 'warn', word: `Running, disk ${u.disk}% full` }
 	const [tone, word] = CONN[s.status]
@@ -47,7 +49,18 @@ export function ServerHead({ s, tab, onInstall }: { s: Server; tab: ServerTab; o
 			sw.dockerBehind ? 'warn' : 'ok',
 			sw.dockerBehind ? `${sw.dockerVersion}, behind` : sw.dockerVersion,
 		])
-	if (sw.caddyVersion) checks.push(['Proxy', 'ok', sw.caddyVersion])
+	// The proxy as visitors see it (#455): it answers from outside, or which ports do not.
+	if (sw.reach && !sw.reach.reached)
+		checks.push(['Proxy', sw.reach.serves ? 'err' : 'warn', `Visitors cannot reach ${closedPorts(sw.reach)}`])
+	else if (sw.reach?.serves) checks.push(['Proxy', 'ok', 'Answers from outside'])
+	else if (sw.caddyVersion) checks.push(['Proxy', 'ok', sw.caddyVersion])
+	// The server's own firewall (#456), when its helper found one.
+	if (sw.firewall?.kind)
+		checks.push([
+			'Firewall',
+			sw.firewall.closed ? 'warn' : 'ok',
+			sw.firewall.closed ? `${sw.firewall.kind}, 80 and 443 closed` : `${sw.firewall.kind}, 80 and 443 open`,
+		])
 	const base = `/${w.id}/servers/${s.name}`
 	return (
 		<>

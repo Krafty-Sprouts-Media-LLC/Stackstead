@@ -27,7 +27,7 @@ import { AppHeader, AppTabs } from '@/routes/apps/app-header'
 import { EnvSwitch, isProduction } from '@/routes/apps/env-switch'
 import { NewServiceDialog } from '@/routes/apps/NewServiceDialog'
 import { DeployDialog } from '@/routes/apps/part/DeployDialog'
-import { partTrouble } from '@/routes/apps/trouble'
+import { partTrouble, unreachableServers } from '@/routes/apps/trouble'
 import type { DeployUnit } from '@/routes/services/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
@@ -74,7 +74,9 @@ export function AppTop({
 	const admin = atLeast(w.role, 'admin')
 	const trouble = partTrouble(alerts.data ?? [], deps.data ?? [])
 	const parts = map.data?.parts ?? []
-	const st = appState(parts, trouble)
+	// Its server serves it, but visitors cannot reach that server (#455).
+	const cut = !!current && unreachableServers(alerts.data ?? []).has(current.serverId)
+	const st = appState(parts, trouble, cut && parts.some((x) => x.public))
 	const address = parts.find((x) => x.public)?.domains[0]
 	const last = (deps.data ?? []).find(
 		(d) => d.projectId === p.id && (!current || d.environmentId === current.id) && d.status === 'succeeded',

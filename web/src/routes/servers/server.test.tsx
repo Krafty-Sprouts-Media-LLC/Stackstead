@@ -124,6 +124,82 @@ describe('one server', () => {
 		expect(screen.getByText('2.11.7')).toBeInTheDocument()
 	})
 
+	it('says when visitors cannot reach it, with the cause and Restart it for a stopped proxy (#455)', async () => {
+		const low = {
+			latest: {
+				at: new Date().toISOString(),
+				cpuPct: 12,
+				memUsedBytes: 2 * GB,
+				diskUsedBytes: 10 * GB,
+				load1: 0.4,
+			},
+		}
+		const calls = api(
+			server({
+				...low,
+				reach: {
+					checkedAt: '2026-11-24T12:00:00Z',
+					http: 'refused',
+					https: 'refused',
+					reached: false,
+					serves: true,
+					cause: 'proxy',
+				},
+				firewall: { kind: 'ufw', opened: ['80/tcp'], checkedAt: '2026-11-24T11:00:00Z' },
+			}),
+			{ [`POST ${W}/servers/s1/proxy/restart`]: { status: 202, body: { restarting: true } } },
+		)
+		renderAt('/w1/servers/s1')
+		expect(await screen.findByText('Running, but visitors cannot reach it')).toBeInTheDocument()
+		expect(screen.getByText('Visitors cannot reach ports 80 and 443')).toBeInTheDocument()
+		expect(screen.getByText('ufw, 80 and 443 open')).toBeInTheDocument()
+		const row = screen.getByRole('article', { name: 'Visitors cannot reach main-01 on ports 80 and 443' })
+		expect(within(row).getByText(/web proxy is not running on main-01/)).toBeInTheDocument()
+		await userEvent.click(within(row).getByRole('button', { name: 'Restart it' }))
+		await waitFor(() =>
+			expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/proxy/restart'))).toBe(true),
+		)
+	})
+
+	it('a firewall at the provider is the likely cause, with no Restart it', async () => {
+		api(
+			server({
+				reach: {
+					checkedAt: '2026-11-24T12:00:00Z',
+					http: 'blocked',
+					https: 'blocked',
+					reached: false,
+					serves: true,
+					cause: 'provider-firewall',
+				},
+			}),
+		)
+		renderAt('/w1/servers/s1')
+		const row = await screen.findByRole('article', {
+			name: 'Visitors cannot reach main-01 on ports 80 and 443',
+		})
+		expect(within(row).getByText(/firewall at your provider/)).toBeInTheDocument()
+		expect(within(row).queryByRole('button', { name: 'Restart it' })).not.toBeInTheDocument()
+	})
+
+	it('a server visitors reach says its proxy answers from outside', async () => {
+		api(
+			server({
+				caddyVersion: '2.11.7',
+				reach: {
+					checkedAt: '2026-11-24T12:00:00Z',
+					http: 'open',
+					https: 'open',
+					reached: true,
+					serves: true,
+				},
+			}),
+		)
+		renderAt('/w1/servers/s1')
+		expect(await screen.findByText('Answers from outside')).toBeInTheDocument()
+		expect(screen.queryByRole('article', { name: /Visitors cannot reach/ })).not.toBeInTheDocument()
+	})
+
 	it('the chart switch includes Disk, with its alert line', async () => {
 		api(server())
 		renderAt('/w1/servers/s1')
