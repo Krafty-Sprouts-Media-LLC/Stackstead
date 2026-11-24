@@ -131,10 +131,9 @@ describe('server software', () => {
 			},
 		})
 		renderAt('/w1/servers/s1')
-		const panel = await screen.findByRole('region', { name: 'What runs here' })
-		expect(within(panel).getByText('28.1.1')).toBeInTheDocument()
-		expect(within(panel).getByText('v2.10.0')).toBeInTheDocument()
-		expect(within(panel).getByText('v0.4.1')).toBeInTheDocument()
+		expect(await screen.findByText('28.1.1')).toBeInTheDocument()
+		expect(screen.getByText('v2.10.0')).toBeInTheDocument()
+		expect(screen.getByText('Connected, v0.4.1')).toBeInTheDocument()
 	})
 
 	it('marks a Docker Engine that is behind, with how to upgrade it', async () => {

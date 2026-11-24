@@ -3,11 +3,24 @@
 // project; its parts are the services and databases of its environments.
 // Limited members get only their apps from the API, so the page shows what it
 // is given.
-import { useQuery } from '@tanstack/react-query'
-import { ChevronRightIcon, PlusIcon, SearchIcon } from 'lucide-react'
+import { useQueries, useQuery } from '@tanstack/react-query'
+import {
+	ChevronRightIcon,
+	ClockIcon,
+	CogIcon,
+	DatabaseIcon,
+	FlagIcon,
+	GlobeIcon,
+	PlusIcon,
+	SearchIcon,
+	ServerIcon,
+	ZapIcon,
+} from 'lucide-react'
 import { useState } from 'react'
 import { alertsQuery } from '@/api/alerts'
-import { type Project, projectsQuery, workspaceDeploymentsQuery } from '@/api/apps'
+import { type Project, projectsQuery, type ServiceSummary, workspaceDeploymentsQuery } from '@/api/apps'
+import { api } from '@/api/client'
+import { overviewQuery } from '@/api/overview'
 import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
@@ -51,12 +64,34 @@ export function appState(
 	if (bad)
 		return {
 			tone: parts.some((s) => tone(s) === 'err') ? 'err' : 'warn',
-			word: bad === 1 ? 'One part needs you' : `${bad} parts need you`,
+			word: bad === 1 ? 'Running, 1 part needs you' : `Running, ${bad} parts need you`,
 		}
 	if (parts.some((s) => tone(s) === 'run')) return { tone: 'run', word: 'Deploying' }
 	if (parts.every((s) => s.status === 'new')) return { tone: 'off', word: 'Not deployed yet' }
 	return { tone: 'ok', word: 'Running' }
 }
+
+/** A part's icon, as the drawing's partIcon: its job, read from its kind, name and image. */
+function PartIcon({ s }: { s: ServiceSummary }) {
+	const hint = `${s.name} ${s.image}`.toLowerCase()
+	const Icon = /meili|search|typesense|elastic/.test(hint)
+		? SearchIcon
+		: s.kind === 'database' || /clickhouse/.test(hint)
+			? /redis|valkey|memcache/.test(hint)
+				? ZapIcon
+				: DatabaseIcon
+			: /cron|ofelia|job/.test(hint)
+				? ClockIcon
+				: /worker/.test(hint)
+					? CogIcon
+					: GlobeIcon
+	return <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+}
+
+const GB = 1024 ** 3
+const bytes = (b: number) => (b >= GB ? `${+(b / GB).toFixed(1)} GB` : `${Math.round(b / 1024 ** 2)} MB`)
+
+type Note = { kind: 'todo' | 'exception'; text: string; doneAt: string | null }
 
 const STATE_TEXT: Record<DotTone, string> = {
 	ok: 'text-ok-ink',
@@ -74,20 +109,49 @@ export function AppsPage() {
 	const alerts = useQuery(alertsQuery(w.id))
 	const trouble = partTrouble(alerts.data ?? [], deps.data ?? [])
 	const stateOf = (p: Project) => appState(mainEnv(p)?.services ?? [], trouble)
-	const [filter, setFilter] = useState<'all' | 'needs'>('all')
+	const overview = useQuery(overviewQuery(w.id, '1h'))
+	const notes = useQueries({
+		queries: (projects.data ?? []).map((p) => ({
+			queryKey: ['projects', w.id, p.id, 'notes'],
+			queryFn: () =>
+				api<{ notes: Note[] }>(`/api/v1/workspaces/${w.id}/projects/${p.id}/notes`).then((r) => r.notes),
+		})),
+	})
+	const [filter, setFilter] = useState<'all' | 'needs' | 'exc'>('all')
 	const [q, setQ] = useState('')
 	const list = projects.data ?? []
 	const parts = list.reduce((t, p) => t + p.environments.reduce((u, e) => u + e.services.length, 0), 0)
 	const needs = list.filter((p) => ['err', 'warn'].includes(stateOf(p).tone))
-	const query = q.trim().toLowerCase()
-	const shown = (filter === 'needs' ? needs : list).filter(
-		(p) =>
-			!query ||
-			[p.name, ...p.environments.flatMap((e) => [e.serverName, ...e.services.map((s) => s.name)])]
-				.join(' ')
-				.toLowerCase()
-				.includes(query),
+	// An app's exceptions: the notes it keeps about what is not the Stackstead way.
+	const exceptionsOf = new Map(
+		list.map((p, i) => [p.id, (notes[i]?.data ?? []).filter((n) => n.kind === 'exception')]),
 	)
+	const exc = list.filter((p) => (exceptionsOf.get(p.id)?.length ?? 0) > 0)
+	// What each app uses now, summed over its parts, from the workspace overview.
+	const use = new Map<string, { used: number; limit: number }>()
+	for (const sv of overview.data?.servers ?? [])
+		for (const a of sv.apps) {
+			const t = use.get(a.projectId) ?? { used: 0, limit: 0 }
+			for (const part of a.parts) {
+				t.used += part.memBytes
+				t.limit += part.limitBytes
+			}
+			use.set(a.projectId, t)
+		}
+	const query = q.trim().toLowerCase()
+	// Apps that need you come first, as in the drawing; the rest keep the API's order.
+	const first = (p: Project) => (needs.includes(p) ? 0 : 1)
+	const shown = (filter === 'needs' ? needs : filter === 'exc' ? exc : list)
+		.slice()
+		.sort((a, b) => first(a) - first(b))
+		.filter(
+			(p) =>
+				!query ||
+				[p.name, ...p.environments.flatMap((e) => [e.serverName, ...e.services.map((s) => s.name)])]
+					.join(' ')
+					.toLowerCase()
+					.includes(query),
+		)
 	const admin = atLeast(w.role, 'admin')
 	const lastDeploy = (id: string) => (deps.data ?? []).find((d) => d.projectId === id)
 	return (
@@ -130,6 +194,7 @@ export function AppsPage() {
 						options={[
 							['all', 'All'],
 							['needs', `Needs you ${needs.length}`],
+							['exc', `Exceptions ${exc.length}`],
 						]}
 					/>
 				</div>
@@ -154,6 +219,7 @@ export function AppsPage() {
 					const servers = [...new Set(p.environments.map((e) => e.serverName).filter(Boolean))]
 					const d = lastDeploy(p.id)
 					const svcs = mainEnv(p)?.services ?? []
+					const u = use.get(p.id)
 					return (
 						<Go
 							key={p.id}
@@ -173,6 +239,15 @@ export function AppsPage() {
 										<Dot tone={st.tone} />
 										{st.word}
 									</span>
+									{(exceptionsOf.get(p.id)?.length ?? 0) > 0 && (
+										<span
+											title={exceptionsOf.get(p.id)?.[0]?.text}
+											className="inline-flex items-center gap-1 rounded-md bg-warn-soft px-1.5 text-tag font-medium text-warn-ink"
+										>
+											<FlagIcon className="size-3" aria-hidden="true" />
+											Exception
+										</span>
+									)}
 									{p.environments.length > 1 && (
 										<span className="rounded-md bg-sunken px-1.5 text-tag text-ink-2">
 											{p.environments.length} environments
@@ -182,13 +257,24 @@ export function AppsPage() {
 								<span className="mt-0.75 flex flex-wrap gap-x-3 gap-y-1 text-note text-ink-3">
 									{svcs.map((s) => (
 										<span key={s.id} className="inline-flex items-center gap-1.25">
-											<Dot tone={partTone(s.id, s.status, trouble)} />
+											<PartIcon s={s} />
 											{s.name}
 										</span>
 									))}
 								</span>
 							</span>
-							<span className="hidden w-28 text-note text-ink-3 sm:block">{servers.join(', ')}</span>
+							<span className="hidden w-28 items-center gap-1.5 text-note text-ink-3 sm:flex">
+								{servers.length > 0 && <ServerIcon className="size-3.5 shrink-0" aria-hidden="true" />}
+								{servers.join(', ')}
+							</span>
+							<span className="hidden w-32 text-right text-note text-ink-3 tabular-nums sm:block">
+								{u && u.used > 0 && (
+									<>
+										<b className="font-semibold text-ink">{bytes(u.used)}</b>
+										{u.limit > 0 && ` of ${bytes(u.limit)}`}
+									</>
+								)}
+							</span>
 							<span className="hidden w-22 text-right text-note text-ink-3 sm:block">
 								{d ? ago(d.createdAt) : ''}
 							</span>
@@ -196,7 +282,19 @@ export function AppsPage() {
 						</Go>
 					)
 				})}
-				{list.length > 0 && shown.length === 0 && <p className="py-6 text-ink-2">No app matches.</p>}
+				{list.length > 0 && shown.length === 0 && (
+					<p className="py-6 text-ink-2">
+						No app matches.
+						{admin && (
+							<>
+								{' '}
+								<Go href={`/${w.id}/new/app`} className="text-brand hover:underline">
+									Add one
+								</Go>
+							</>
+						)}
+					</p>
+				)}
 			</div>
 		</div>
 	)

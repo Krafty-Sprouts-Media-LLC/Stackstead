@@ -163,7 +163,7 @@ describe('project sections (backups, shared variables, settings)', () => {
 			},
 		})
 		renderAt('/w1/apps/p1/environments')
-		await userEvent.click(await screen.findByRole('button', { name: 'Add environment' }))
+		await userEvent.click(await screen.findByRole('button', { name: 'Add a copy' }))
 		const dialog = await screen.findByRole('dialog')
 		await userEvent.type(within(dialog).getByLabelText('Name'), 'qa')
 		await userEvent.click(within(dialog).getByRole('button', { name: 'Make the copy' }))
@@ -197,9 +197,8 @@ describe('project sections (backups, shared variables, settings)', () => {
 	it('environments are their own tab, each with its server', async () => {
 		api('owner', [booking])
 		renderAt('/w1/apps/p1/environments')
-		const panel = await screen.findByRole('region', { name: 'Environments' })
-		expect(within(panel).getByText('production')).toBeInTheDocument()
-		expect(within(panel).getByText('staging')).toBeInTheDocument()
-		expect(within(panel).getAllByText('main-01').length).toBeGreaterThan(0)
+		expect((await screen.findAllByText('production')).length).toBeGreaterThan(0)
+		expect(screen.getAllByText('staging').length).toBeGreaterThan(0)
+		expect(screen.getAllByText('main-01').length).toBeGreaterThan(0)
 	})
 })

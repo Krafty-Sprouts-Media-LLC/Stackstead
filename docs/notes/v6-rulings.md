@@ -21,6 +21,7 @@ and `redesign/README.md`.
 - 2026-11-24: Names in addresses: `/<workspace short name>/apps/<app>`, `/<workspace>/servers/<name>`, `?part=<name>` (issue 453). Every page still needs a signed-in member; anyone else gets "not found".
 - 2026-11-24: Clearer means less on screen: subtract, do not add explanation layers.
 - 2026-11-24: Each piece of work is a branch and a pull request, tested by GitHub Actions. Heavy work (dev servers, containers, full test suites) runs in the cloud session or CI, never on the owner's computer. The owner merges, or says who may.
+- 2026-11-24: A server's Overview chart switch is CPU, Memory, Disk (with its 90% alert line) and Network; Disk history stays. The range buttons stay; Rename lives in a server's Danger zone; a server's head row shows only what its helper reports.
 
 ## Page order for matching the drawing
 

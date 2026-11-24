@@ -126,13 +126,14 @@ describe('Add an app', () => {
 		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
 		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
 		expect(await screen.findByText(/not at the top/)).toBeInTheDocument()
-		expect(screen.getByText('Left out')).toBeInTheDocument()
+		expect(screen.getByText('Left out, the Stackstead way')).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: /test-01/ })).toHaveAttribute('aria-pressed', 'true')
-		const deploy = screen.getByRole('button', { name: 'FAL_KEY still needs a value' })
-		expect(deploy).toBeDisabled()
+		// While a value is missing the button takes the person to it.
+		await userEvent.click(screen.getByRole('button', { name: 'FAL_KEY still needs a value' }))
+		expect(screen.getByLabelText(/FAL_KEY/)).toHaveFocus()
 		await userEvent.type(screen.getByLabelText(/FAL_KEY/), 'fal-123')
 		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
-		expect(await screen.findByText('Happy is running')).toBeInTheDocument()
+		expect(await screen.findByText('Happy is live')).toBeInTheDocument()
 		expect(screen.getByRole('link', { name: 'Open Happy' })).toHaveAttribute('href', '/w1/apps/p1')
 		const made = calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')
 		expect(made?.body).toMatchObject({ serverId: 's1', values: { FAL_KEY: 'fal-123' }, name: 'Happy' })
@@ -149,7 +150,7 @@ describe('Add an app', () => {
 		})
 		renderAt('/w1/new/app')
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
-		expect(await screen.findByRole('button', { name: 'Say which port app answers on' })).toBeDisabled()
+		expect(await screen.findByRole('button', { name: 'Say which port app answers on' })).toBeEnabled()
 		await userEvent.type(screen.getByLabelText('Port'), '3000')
 		expect(screen.getByRole('button', { name: 'Deploy Happy' })).toBeEnabled()
 	})
@@ -181,7 +182,7 @@ describe('Add an app', () => {
 		renderAt('/w1/new/app')
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
 		await userEvent.type(await screen.findByLabelText(/FAL_KEY/), 'k')
-		await userEvent.click(screen.getByRole('radio', { name: 'Your own domain' }))
+		await userEvent.click(screen.getByRole('radio', { name: 'My own domain' }))
 		await userEvent.type(screen.getByPlaceholderText('happy.example.com'), 'happy.example.com')
 		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
 		expect(await screen.findByText(/choose Deploy again to carry on/)).toBeInTheDocument()
@@ -219,7 +220,7 @@ describe('Add an app', () => {
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
 		expect(await screen.findByText(/It compressed what it sent/)).toBeInTheDocument()
 		expect(screen.getByText(/Set cache headers \(Cache-Control\)/)).toBeInTheDocument()
-		expect(screen.getByRole('switch', { name: 'Keep nginx' })).not.toBeChecked()
+		expect(screen.getByRole('switch', { name: 'Keep nginx anyway' })).not.toBeChecked()
 	})
 
 	it('with its data from Dokploy, starts nothing and opens the move', async () => {
@@ -294,6 +295,39 @@ describe('Add an app', () => {
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
 		expect(await screen.findByText(/No server has that much free/)).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: /test-01/ })).toBeDisabled()
+	})
+
+	it('step 1 offers four ways in: two greyed as Coming soon, Dokploy opens the move', async () => {
+		api()
+		const router = renderAt('/w1/new/app')
+		const image = await screen.findByRole('radio', { name: /An image/ })
+		expect(image).toHaveAttribute('aria-disabled', 'true')
+		await userEvent.click(image)
+		expect(image).toHaveAttribute('aria-checked', 'false')
+		expect(screen.getByRole('radio', { name: 'GitHub' })).toBeChecked()
+		await userEvent.click(screen.getByRole('radio', { name: 'From Dokploy' }))
+		await waitFor(() => expect(router.state.location.pathname).toBe('/w1/imports'))
+	})
+
+	it('keeping a left-out part makes it an exception, and the To do goes with the card', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: {
+						...happy,
+						parts: [happy.parts[0], { ...happy.parts[1], dockerfile: 'nginx/Dockerfile' }],
+						todo: ['Set cache headers in the app.'],
+					},
+					servers: [test01],
+				},
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		expect(await screen.findByText('1 for Happy')).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('switch', { name: 'Keep nginx anyway' }))
+		expect(await screen.findByText('Exception')).toBeInTheDocument()
+		expect(screen.queryByText('1 for Happy')).not.toBeInTheDocument()
 	})
 
 	it('asks for a server, then for GitHub, first', async () => {

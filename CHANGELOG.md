@@ -8,10 +8,17 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 ## [Unreleased]
 
 ### Changed
+- **Servers match the new design.** The Servers list now shows the control server, how many apps run on each server and "Healthy" or "Disk 81% full" beside each name. A server's page shows what its helper reports under its name, one chart you switch between CPU, Memory and Network, and a column with its system, security, builds and backups. Renaming a server moved to Settings, Danger zone. Nothing to do on your side.
+- **Add an app follows the drawing.** A four-way "where its code is" switch, repository rows, parts with a memory switch, "left out" cards showing where each job went, server cards, and a first deploy that shows its steps. Nothing to do.
 - **Deployments follows the v6 drawing.** One list of every deployment, newest first, with the app in grey, its state (Live, Replaced, Failed at a step), commit, who started it, when and how long. A running one opens by itself; any other opens in place with its steps and log. Cancel, Explain and Roll back to this sit on each line. The filter is gone and Show older pages back, like Activity.
 
 ### Added
 - **Sample data for development.** `go run ./tools/task dev` now fills an empty development database with a sample workspace (11 apps, 3 servers, deployments and alerts, shaped like the v6 drawing), so every screen has something to show. It works on a development machine only and never touches a database that already has projects. Nothing changes for installed control servers.
+- **Home matches the drawing more closely.** Each thing that needs you has an **Ask why** button, a running deploy is named by its app and shows how long it has run, and a server with nothing on it suggests adding its first app.
+
+### Changed
+- **The Apps list follows the drawing more closely.** Each part shows an icon for what it is, each app shows its server with an icon and the memory its parts use now, and apps that need you come first. A new **Exceptions** filter and an **Exception** mark show apps that keep something outside the Stackstead way. An app with a part in trouble now reads "Running, 1 part needs you".
+- **An app's page follows the drawing more closely.** Which environment you look at is now a switch beside the app's name, and every tab keeps it. A copy other than production says so, with a way back. The Deployments tab lists the whole app's deploys with Explain on a failed one, Environments lists each copy with its branch, server and last deploy, and the Stackstead way is its own tab with progress, To do and exceptions. What needs you shows at the top of the Overview.
 
 ## [0.8.0-rc.4] - 2026-11-24
 

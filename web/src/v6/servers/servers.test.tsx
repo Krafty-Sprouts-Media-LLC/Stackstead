@@ -46,7 +46,7 @@ function api(servers: Server[]) {
 }
 
 describe('Servers', () => {
-	it('says how the fleet is, and gives a line per server with its numbers now', async () => {
+	it('gives a line per server with its numbers now', async () => {
 		api([
 			server(),
 			server({
@@ -60,10 +60,9 @@ describe('Servers', () => {
 		renderAt('/w1/servers')
 		expect(await screen.findByRole('heading', { level: 1, name: 'Servers' })).toBeInTheDocument()
 		expect(
-			await screen.findByText(
-				(_, el) => el?.tagName === 'P' && /1 of 2 servers online/.test(el.textContent ?? ''),
-			),
+			await screen.findByText('The control server runs Stackstead; your apps run on the others.'),
 		).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: /^The control server/ })).toHaveAttribute('href', '/w1/control')
 		const line = screen.getAllByRole('link', { name: /^main-01/ }).at(-1) as HTMLElement
 		expect(line).toHaveAttribute('href', '/w1/servers/main-01')
 		expect(within(line).getByText(/^4 vCPU, /)).toBeInTheDocument()

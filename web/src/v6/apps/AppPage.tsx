@@ -8,7 +8,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { alertsQuery } from '@/api/alerts'
 import { appMapQuery } from '@/api/app-map'
-import { projectsQuery, workspaceDeploymentsQuery } from '@/api/apps'
+import { projectNotesQuery, projectsQuery, workspaceDeploymentsQuery } from '@/api/apps'
 import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { StagedBar } from '@/v6/part/StagedBar'
@@ -21,7 +21,6 @@ import { Section } from '../section'
 import { AppTop } from './AppTop'
 import { ComposeImportDialog } from './ComposeImport'
 import { NewServiceDialog } from './NewServiceDialog'
-import { ProjectStandard } from './ProjectStandard'
 import { partTrouble } from './trouble'
 
 const OUTLINE = cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'border-line-strong')
@@ -39,6 +38,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	const map = useQuery({ ...appMapQuery(w.id, p?.id ?? id, chosen?.id), enabled: !!p })
 	const deps = useQuery(workspaceDeploymentsQuery(w.id, 'limit=50'))
 	const alerts = useQuery(alertsQuery(w.id))
+	const notes = useQuery(projectNotesQuery(w.id, p?.id ?? id))
 	const [selected, setSelected] = useState<string | null>(null)
 	const [adding, setAdding] = useState(false)
 	const [importing, setImporting] = useState(false)
@@ -68,11 +68,18 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	const main =
 		parts.find((x) => x.public && x.kind !== 'database') ?? parts.find((x) => x.kind !== 'database')
 	const address = parts.find((x) => x.public)?.domains[0]
+	const q = shown && envs.length > 1 ? `?env=${encodeURIComponent(shown.name)}` : ''
 	const dev = atLeast(w.role, 'developer')
 	const owner = w.role === 'owner'
 	// The header speaks of the environment shown, never of another one.
 	const selPart = parts.find((x) => x.id === selected)
 	const set = parts.reduce((t, x) => t + (x.limitBytes || x.memBytes), 0)
+	// What needs you in the copy shown: the open alerts of its parts, as on Home.
+	const mine = (alerts.data ?? []).filter(
+		(a) => a.state === 'open' && a.serviceId && parts.some((x) => x.id === a.serviceId),
+	)
+	const todoLeft = (notes.data ?? []).filter((n) => n.kind === 'todo' && !n.doneAt).length
+	const exceptions = (notes.data ?? []).filter((n) => n.kind === 'exception').length
 	const freshData = parts.some((x) => x.kind === 'database' && x.status === 'new')
 
 	return (
@@ -82,6 +89,23 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 			{shown && (
 				<div className="mt-4">
 					<StagedBar envId={shown.id} />
+				</div>
+			)}
+
+			{mine.length > 0 && (
+				<div className="mt-4">
+					{mine.map((a) => (
+						<Problem
+							key={a.id}
+							tone={a.severity === 'advisory' ? 'warn' : 'err'}
+							title={a.title}
+							cause={a.what}
+						>
+							<Go href={a.link} className={OUTLINE}>
+								Open it
+							</Go>
+						</Problem>
+					))}
 				</div>
 			)}
 
@@ -156,9 +180,6 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 								/>
 							)}
 						</Section>
-						<div className="mt-9">
-							<ProjectStandard ws={w.id} projectId={p.id} canTick={dev} />
-						</div>
 					</div>
 					<aside className="grid content-start gap-5 text-ui sm:grid-cols-3 xl:w-65 xl:shrink-0 xl:grid-cols-1">
 						<div>
@@ -168,12 +189,13 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 							) : (
 								<p className="text-ink-2">No address yet</p>
 							)}
+							{address && <p className="text-note text-ink-3">HTTPS, renewed by itself</p>}
 							{main && dev && (
 								<Go
 									href={`/${w.id}/apps/${p.slug ?? p.id}/domains?part=${encodeURIComponent(main.name)}`}
 									className="text-note text-brand hover:underline"
 								>
-									{address ? 'Its addresses' : 'Add an address'}
+									{address ? 'Add your own domain' : 'Add an address'}
 								</Go>
 							)}
 						</div>
@@ -183,6 +205,19 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 							<p className="text-note text-ink-3">
 								{set ? `${p.name} uses or sets aside ${fmt(set)} here` : 'No memory figures yet'}
 							</p>
+						</div>
+						<div>
+							<p className="text-note text-ink-3">The Stackstead way</p>
+							<p className="font-medium">
+								{todoLeft ? `${todoLeft} To do left` : 'Follows it'}
+								{exceptions > 0 && `, ${exceptions} ${exceptions === 1 ? 'exception' : 'exceptions'}`}
+							</p>
+							<Go
+								href={`/${w.id}/apps/${p.slug ?? p.id}/way${q}`}
+								className="text-note text-brand hover:underline"
+							>
+								Open
+							</Go>
 						</div>
 						<div>
 							<p className="text-note text-ink-3">Environment</p>
