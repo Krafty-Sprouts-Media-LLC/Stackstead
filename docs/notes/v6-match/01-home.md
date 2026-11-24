@@ -1,7 +1,7 @@
 # 01 Home
 
 Step 1 of the page order in `docs/notes/v6-rulings.md`. Depends on the dev seed (PR #461).
-Screens (1440x900 wide, light theme) in `01-screens/`: `drawing.png`, `before.png`, `after.png`.
+Before and after screenshots (drawing, before, after; light theme) are in the pull request description, not in the repo.
 
 ## What changed
 
@@ -16,7 +16,7 @@ Screens (1440x900 wide, light theme) in `01-screens/`: `drawing.png`, `before.pn
 ## How it was checked
 
 - New unit test for `attention().about`. Ran `tsc -b`, `biome check`, full `vitest run` (396 pass) and `npm run build`.
-- Screenshots of the drawing and the live dashboard on the seed, before and after.
+- Screenshots of the drawing and the live dashboard on the seed, before and after (in the PR).
 
 ## Left as Coming soon / still different
 
