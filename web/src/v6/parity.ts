@@ -44,6 +44,10 @@ export const PARITY: Screen[] = [
 		files: [
 			'v6/apps/AppSection.tsx',
 			'v6/apps/AppTop.tsx',
+			'v6/apps/AppDeployments.tsx',
+			'v6/apps/AppEnvironments.tsx',
+			'v6/apps/ProjectStandard.tsx',
+			'v6/app/env-switch.tsx',
 			'v6/apps/AppSettings.tsx',
 			'v6/apps/PartChoice.tsx',
 			'v6/apps/AddEnvironment.tsx',

@@ -290,7 +290,7 @@ describe('one app', () => {
 		const tabs = screen.getByRole('navigation', { name: 'App sections' })
 		expect(within(tabs).getByRole('link', { name: 'Deployments' })).toHaveAttribute(
 			'href',
-			'/w1/apps/p1/deployments',
+			'/w1/apps/p1/deployments?env=production',
 		)
 		const map = await screen.findByRole('group', { name: /parts and what reaches what/ })
 		expect(map.querySelector('[data-wire="v1>v2"]')).not.toBeNull()
@@ -309,11 +309,92 @@ describe('one app', () => {
 	it('shows production and switches to staging, keeping it in the address', async () => {
 		api('viewer', [booking])
 		const router = renderAt('/w1/apps/p1')
-		const envs = await screen.findByRole('radiogroup', { name: 'Environment' })
-		expect(within(envs).getByRole('radio', { name: 'production' })).toHaveAttribute('aria-checked', 'true')
-		await userEvent.click(within(envs).getByRole('radio', { name: 'staging' }))
+		// The switch sits in the title beside the app's name.
+		const sw = await screen.findByRole('button', { name: 'Which environment: production' })
+		expect(sw.closest('header')).toContainElement(screen.getByRole('heading', { level: 1, name: 'Booking' }))
+		await userEvent.click(sw)
+		await userEvent.click(await screen.findByRole('menuitem', { name: /^staging/ }))
 		await waitFor(() => expect(router.state.location.search).toEqual({ env: 'staging' }))
 		expect((await screen.findAllByText('Not deployed yet')).length).toBeGreaterThan(0)
+	})
+
+	it('says which copy it shows when it is not production, with a way back', async () => {
+		api('viewer', [booking])
+		renderAt('/w1/apps/p1?env=staging')
+		expect(await screen.findByText('You are looking at staging')).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: 'Back to production' })).toHaveAttribute(
+			'href',
+			'/w1/apps/p1?env=production',
+		)
+		const tabs = screen.getByRole('navigation', { name: 'App sections' })
+		expect(within(tabs).getByRole('link', { name: /^Metrics/ })).toHaveAttribute(
+			'href',
+			'/w1/apps/p1/metrics?env=staging',
+		)
+	})
+
+	it('counts what is left to do on the Stackstead way tab', async () => {
+		api('developer', [booking], {
+			[`GET ${W}/projects/p1/notes`]: {
+				body: {
+					notes: [
+						{ id: 'n1', kind: 'todo', text: 'One', doneAt: null },
+						{ id: 'n2', kind: 'todo', text: 'Two', doneAt: '2026-11-02T10:00:00Z' },
+					],
+				},
+			},
+		})
+		renderAt('/w1/apps/p1/way')
+		expect(await screen.findByText('1 of 2 done')).toBeInTheDocument()
+		const tabs = screen.getByRole('navigation', { name: 'App sections' })
+		expect(await within(tabs).findByRole('link', { name: /Stackstead way\s*1/ })).toBeInTheDocument()
+	})
+
+	it('says so when the Stackstead way has nothing in it', async () => {
+		api('developer', [booking])
+		renderAt('/w1/apps/p1/way')
+		expect(await screen.findByText('Nothing to do')).toBeInTheDocument()
+		expect(screen.getByText(/None\. Booking does nothing Stackstead already does/)).toBeInTheDocument()
+	})
+
+	it('lists every copy of the app on the Environments tab', async () => {
+		api('owner', [booking])
+		renderAt('/w1/apps/p1/environments')
+		expect(await screen.findByText(/2 copies of Booking/)).toBeInTheDocument()
+		expect(screen.getByText('Guarded')).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: 'Add a copy' })).toBeInTheDocument()
+	})
+
+	it("lists the app's own deployments newest first, the newest success live", async () => {
+		const dep = (id: string, status: string, msg: string) => ({
+			id,
+			serviceIds: ['v1'],
+			serviceNames: ['web'],
+			projectId: 'p1',
+			projectName: 'Booking',
+			environmentId: 'e1',
+			environmentName: 'production',
+			trigger: 'dashboard',
+			tag: '1.4',
+			status,
+			startedBy: 'you',
+			createdAt: '2026-11-20T10:00:00Z',
+			startedAt: '2026-11-20T10:00:00Z',
+			finishedAt: '2026-11-20T10:02:00Z',
+			source: 'git',
+			commit: 'a41c9e2000',
+			commitMessage: msg,
+			label: '',
+		})
+		api('developer', [booking], {
+			[`GET ${W}/deployments?limit=50`]: {
+				body: { deployments: [dep('d2', 'succeeded', 'Newer'), dep('d1', 'succeeded', 'Older')] },
+			},
+		})
+		renderAt('/w1/apps/p1/deployments')
+		const newer = await screen.findByRole('link', { name: /Newer/ })
+		expect(newer).toHaveTextContent('Live')
+		expect(screen.getByRole('link', { name: /Older/ })).toHaveTextContent('Replaced')
 	})
 
 	it('opens the environment named in the address', async () => {
@@ -358,7 +439,7 @@ describe('one app', () => {
 			},
 			[`PUT ${W}/notes/n2`]: { body: {} },
 		})
-		renderAt('/w1/apps/p1')
+		renderAt('/w1/apps/p1/way')
 		expect(await screen.findByText(/Runs its own nginx/)).toBeInTheDocument()
 		await userEvent.click(screen.getByRole('checkbox', { name: 'Set cache headers in the app itself.' }))
 		await waitFor(() =>

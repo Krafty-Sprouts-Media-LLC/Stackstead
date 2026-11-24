@@ -1,10 +1,13 @@
 // v6's app header (redesign/v6 VIEWS.app): the app's tile, name and state, its
 // address, server and last deploy, and its tabs, every one at the app's own
 // address. Every page of an app draws them through apps/AppTop.
+
+import { FlagIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { Role } from '@/api/types'
 import { cn } from '@/lib/utils'
 import { atLeast } from '@/workspace'
+import { Dot } from '../dot'
 import { appHue, hueStyle } from '../lane'
 import { Go } from '../link'
 
@@ -37,12 +40,24 @@ export function AppTabs({
 	app,
 	current,
 	memberRole,
+	query = '',
+	todo = 0,
+	exceptions = 0,
+	deploying = false,
 }: {
 	ws: string
 	app: string
 	/** The tab shown. */
 	current: string
 	memberRole: Role
+	/** The environment shown, as "?env=staging", so every tab keeps it (empty for production). */
+	query?: string
+	/** What is left to do on the Stackstead way, counted on its tab. */
+	todo?: number
+	/** How many exceptions the app keeps; a flag on the Stackstead way tab. */
+	exceptions?: number
+	/** A deploy of the app is running; a dot on the Deployments tab. */
+	deploying?: boolean
 }) {
 	const dev = atLeast(memberRole, 'developer')
 	const project = `/${ws}/apps/${app}`
@@ -67,11 +82,18 @@ export function AppTabs({
 			{tabs.map(([id, name]) => (
 				<Go
 					key={id}
-					href={id === 'overview' ? project : `${project}/${id}`}
+					href={`${id === 'overview' ? project : `${project}/${id}`}${query}`}
 					aria-current={id === current ? 'page' : undefined}
 					className="-mb-px shrink-0 border-b-2 border-transparent px-2.5 py-2.5 text-ui font-medium whitespace-nowrap text-ink-3 hover:text-ink current:border-ink current:text-ink"
 				>
 					{name}
+					{id === 'deployments' && deploying && <Dot tone="run" className="ml-1.5 align-middle" />}
+					{id === 'way' && todo > 0 && (
+						<span className="ml-1.5 text-note text-ink-3 tabular-nums">{todo}</span>
+					)}
+					{id === 'way' && exceptions > 0 && (
+						<FlagIcon className="ml-1.5 inline size-3.5 text-warn" aria-label="Keeps an exception" />
+					)}
 				</Go>
 			))}
 		</nav>
@@ -81,11 +103,14 @@ export function AppTabs({
 /** The header of an app's page. */
 export function AppHeader({
 	name,
+	switcher,
 	state,
 	meta,
 	actions,
 }: {
 	name: string
+	/** Which environment is shown, in the title (redesign/v6 envSwitch). */
+	switcher?: ReactNode
 	state: ReactNode
 	meta: ReactNode
 	actions?: ReactNode
@@ -97,6 +122,7 @@ export function AppHeader({
 				<div className="min-w-0">
 					<div className="flex flex-wrap items-center gap-2.5">
 						<h1 className="min-w-0 text-title font-semibold tracking-tight break-words">{name}</h1>
+						{switcher}
 						{state}
 					</div>
 					<div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-ui text-ink-2">{meta}</div>

@@ -5,16 +5,13 @@
 // rename the app; only owners delete it (project.delete needs the owner role).
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { PlusIcon } from 'lucide-react'
 import { useState } from 'react'
 import { type Project, projectsQuery, type Service } from '@/api/apps'
 import { FormError } from '@/auth/layout'
 import { Button } from '@/components/ui/button'
-import { count } from '@/routes/projects/queries'
 import { StagedBar } from '@/v6/part/StagedBar'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 import { Empty } from '../empty'
-import { Go } from '../link'
 import { DeployDialog } from '../part/DeployDialog'
 import { DeploymentsTab } from '../part/Deployments'
 import { LogsTab } from '../part/Logs'
@@ -24,6 +21,8 @@ import { DomainsSection } from '../part/settings/Domains'
 import { VariablesSection } from '../part/settings/Variables'
 import { Section } from '../section'
 import { AddEnvironmentDialog } from './AddEnvironment'
+import { AppDeployments } from './AppDeployments'
+import { AppEnvironments } from './AppEnvironments'
 import { AppSettings } from './AppSettings'
 import { AppTop } from './AppTop'
 import { EnvironmentBranch } from './EnvironmentBranch'
@@ -134,63 +133,49 @@ function AppSectionView({
 	const current = p.environments.find((e) => e.name === env) ?? p.environments[0]
 	const [addingEnv, setAddingEnv] = useState(false)
 	const [deployingPart, setDeployingPart] = useState<Service | null>(null)
+	const [deployingApp, setDeployingApp] = useState(false)
 
-	const base = `/${w.id}/apps/${p.slug ?? p.id}/${section}`
+	const base0 = `/${w.id}/apps/${p.slug ?? p.id}`
+	const base = `${base0}/${section}`
 	const here = current && p.environments.length > 1 ? `${base}?env=${encodeURIComponent(current.name)}` : base
 
 	return (
 		<div className="mx-auto max-w-270 py-3">
-			<AppTop p={p} env={env} tab={section} />
+			<AppTop p={p} env={env} tab={section} deployOpen={deployingApp} onDeployOpen={setDeployingApp} />
 
 			<div className="mt-7">
 				{section === 'deployments' && (
-					<PartChoice env={current} part={part} href={here} databases={false}>
-						{(s) => (
-							<div className="grid grid-cols-1 gap-10">
-								{s.settings.schedule && <RunsTab s={s} />}
-								<DeploymentsTab s={s} onDeploy={() => setDeployingPart(s)} />
-							</div>
-						)}
-					</PartChoice>
+					<div className="grid grid-cols-1 gap-10">
+						<AppDeployments
+							p={p}
+							env={current}
+							canDeploy={atLeast(w.role, 'developer')}
+							onDeploy={() => setDeployingApp(true)}
+						/>
+						<Section
+							title="Each part's own"
+							hint="Rolling back, scheduled runs and the trigger log belong to one part, so they are here."
+						>
+							<PartChoice env={current} part={part} href={here} databases={false}>
+								{(s) => (
+									<div className="grid grid-cols-1 gap-10">
+										{s.settings.schedule && <RunsTab s={s} />}
+										<DeploymentsTab s={s} onDeploy={() => setDeployingPart(s)} />
+									</div>
+								)}
+							</PartChoice>
+						</Section>
+					</div>
 				)}
 				{section === 'environments' && (
 					<div className="grid grid-cols-1 gap-10">
-						<Section
-							id="environments"
-							title="Environments"
-							count={p.environments.length}
-							hint="Each is one copy of the app on one server."
-							action={
-								isAdmin && (
-									<Button size="sm" variant="outline" onClick={() => setAddingEnv(true)}>
-										<PlusIcon data-icon="inline-start" />
-										Add environment
-									</Button>
-								)
-							}
-						>
-							{p.environments.length === 0 ? (
-								<p className="text-ink-2">No environments yet.</p>
-							) : (
-								<ul className="divide-y divide-line">
-									{p.environments.map((e) => (
-										<li key={e.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3">
-											<b className="font-medium">{e.name}</b>
-											<span className="text-ink-3">{count(e.services.length, 'part')}</span>
-											<span className="ml-auto text-ui text-ink-2">
-												{e.serverName ? (
-													<Go href={`/${w.id}/servers/${e.serverName}`} className="hover:underline">
-														{e.serverName}
-													</Go>
-												) : (
-													'a server that was removed'
-												)}
-											</span>
-										</li>
-									))}
-								</ul>
-							)}
-						</Section>
+						<AppEnvironments
+							p={p}
+							current={current}
+							base={base0}
+							admin={isAdmin}
+							onAdd={() => setAddingEnv(true)}
+						/>
 						{current && <EnvironmentBranch ws={w.id} env={current} admin={isAdmin} />}
 					</div>
 				)}
@@ -230,7 +215,12 @@ function AppSectionView({
 					</PartChoice>
 				)}
 				{section === 'way' && (
-					<ProjectStandard ws={w.id} projectId={p.id} canTick={atLeast(w.role, 'developer')} />
+					<ProjectStandard
+						ws={w.id}
+						projectId={p.id}
+						appName={p.name}
+						canTick={atLeast(w.role, 'developer')}
+					/>
 				)}
 				{section === 'settings' && current && (
 					<div className="grid grid-cols-1 gap-8">
