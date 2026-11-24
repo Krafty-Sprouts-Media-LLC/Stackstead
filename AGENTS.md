@@ -78,7 +78,7 @@ Work is tracked in GitHub issues on `Krafty-Sprouts-Media-LLC/Stackstead`, filed
   - When finished, switch to `status: done` and close the issue as completed, with a comment naming the commit(s).
   - For `deferred` or `blocked`, the issue says when or on what it moves.
 - **Issue text** follows the message style: what happened, whether it matters, what was done or what "done" means. Name the tests that prove it.
-- **Branches and pull requests.** Each piece of work (one dashboard page, one fix) goes on its own branch and ends in a pull request. A pull request is ready when the GitHub Actions `ci` workflow is green; questions for review go in its description under "Questions for review", numbered, each with the default already built. The owner merges, or says who may. Releases are a tag on `main`, cut only when the owner asks.
+- **Branches and pull requests.** Each piece of work (one dashboard page, one fix) goes on its own branch and ends in a pull request. A pull request is ready when the GitHub Actions `ci` workflow is green; questions for review go in its description under "Questions for review", numbered, each with the default already built. The agent that opened a pull request squash-merges it itself once `ci` is green and its own review of the diff finds nothing open, then deletes the branch (owner, 2026-11-24); it stops and asks in the PR only for an owner decision (behaviour the spec does not settle, anything destructive or security-sensitive beyond the plan, or a release). Releases are a tag on `main`, cut only when the owner asks.
 - **Where tests run.** Heavy work (dev servers, PostgreSQL containers, full test suites) runs in the cloud session or in CI, never on the owner's computer.
 
 ## Commands
