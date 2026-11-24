@@ -7,7 +7,7 @@ The guide for everyone, people and AI coding agents, who works on this repositor
 
 It is a product for anyone, not built around one person's sites.
 - Full design: `docs/superpowers/specs/2026-11-05-stackstead-platform-design.md`.
-- Clickable design (the UI reference): `docs/prototype/demo-v4` ([decision 0007](docs/decisions/0007-dashboard-design-v4.md); run it with `npm ci && npm run dev` in that folder). `docs/prototype/demo-v2` is the earlier plain-HTML version it was rebuilt from.
+- The UI reference: the drawing in `redesign/v6` (open `redesign/v6/index.html` over any local HTTP server). Every dashboard page is rebuilt to its drawing, not restyled. The owner's rulings, one line each, are in `docs/notes/v6-rulings.md`; the page-by-page comparison is `docs/notes/v6-drawing-audit.md`. Older designs (`docs/prototype/demo-v4`, `demo-v2`, `redesign/v3`) are history only.
 
 **It is not** a GitHub Actions clone, a Kubernetes platform, a mail host, or a simplified toy. "Easy to understand" means **full depth, explained**, never hidden features.
 
@@ -78,7 +78,8 @@ Work is tracked in GitHub issues on `Krafty-Sprouts-Media-LLC/Stackstead`, filed
   - When finished, switch to `status: done` and close the issue as completed, with a comment naming the commit(s).
   - For `deferred` or `blocked`, the issue says when or on what it moves.
 - **Issue text** follows the message style: what happened, whether it matters, what was done or what "done" means. Name the tests that prove it.
-- **Branches.** Work happens on the phase branch. Commit each finished task whose tests and lint pass, but do not push every commit: push in batches (when the owner asks, or at a milestone), fast-forwarding `main` to the branch and pushing both.
+- **Branches and pull requests.** Each piece of work (one dashboard page, one fix) goes on its own branch and ends in a pull request. A pull request is ready when the GitHub Actions `ci` workflow is green; questions for review go in its description under "Questions for review", numbered, each with the default already built. The owner merges, or says who may. Releases are a tag on `main`, cut only when the owner asks.
+- **Where tests run.** Heavy work (dev servers, PostgreSQL containers, full test suites) runs in the cloud session or in CI, never on the owner's computer.
 
 ## Commands
 The task runner is cross-platform Go, so it works on Windows without make: `go run ./tools/task <target>`. On Linux and macOS, `make <target>` does the same.
