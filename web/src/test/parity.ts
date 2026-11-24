@@ -31,6 +31,7 @@ export const PARITY: Screen[] = [
 			'routes/apps/parts-map.tsx',
 			'routes/apps/part-panel.tsx',
 			'routes/apps/app-header.tsx',
+			'routes/apps/part/database/Connect.tsx',
 		],
 	},
 	{
@@ -49,18 +50,8 @@ export const PARITY: Screen[] = [
 			'routes/apps/SharedVariables.tsx',
 			'routes/apps/EnvironmentBranch.tsx',
 			'routes/apps/part/StagedBar.tsx',
+			'routes/apps/part/database/Settings.tsx',
 		],
-	},
-	{ path: '/$ws/databases', name: 'Databases', files: ['routes/databases/DatabasesPage.tsx'] },
-	{
-		path: '/$ws/databases/$id',
-		name: 'A database part',
-		files: ['routes/databases/DatabasePage.tsx'],
-	},
-	{
-		path: '/$ws/databases/$id/$section',
-		name: "A database part's section",
-		files: ['routes/databases/DatabasePage.tsx'],
 	},
 	{
 		path: '/$ws/deployments',
@@ -111,7 +102,12 @@ export const PARITY: Screen[] = [
 	{
 		path: '/$ws/backups',
 		name: 'Backups',
-		files: ['routes/backups/BackupsPage.tsx', 'routes/backups/ServiceBackups.tsx', 'routes/backups/Runs.tsx'],
+		files: [
+			'routes/backups/BackupsPage.tsx',
+			'routes/backups/ServiceBackups.tsx',
+			'routes/backups/Runs.tsx',
+			'routes/apps/part/database/Snapshots.tsx',
+		],
 	},
 	{
 		path: '/$ws/backups/restores/$id',

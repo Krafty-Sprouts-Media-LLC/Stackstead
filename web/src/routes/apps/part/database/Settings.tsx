@@ -1,0 +1,479 @@
+// A database part's Settings, on its app's Settings tab (ruling 2026-11-24: a
+// database is a part of its app, with no page of its own). Drawn on the v6
+// settings engine like every other part's settings:
+// - Parts & resources: engine and version, the version change (owners only,
+//   database.upgrade, high risk), pgvector, the Redis settings, and Add a
+//   database (owners and admins, database.create).
+// - Linked parts: the app's parts that get its address, and the variable each
+//   gets; linking and unlinking need a developer (database.link).
+// - Connect from your computer: whether developers may open a tunnel
+//   (database.set_tunnel_access: admins and owners, high risk, confirmed).
+// Every action keeps the role and risk tier the server gives it; the
+// dashboard only hides or greys what a role cannot do.
+import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query'
+import { LaptopIcon, LayersIcon, LinkIcon } from 'lucide-react'
+import { type ReactNode, useState } from 'react'
+import { toast } from 'sonner'
+import type { Project, Service, ServiceSummary } from '@/api/apps'
+import { api } from '@/api/client'
+import { FormError } from '@/auth/layout'
+import { Confirm, useLast } from '@/components/confirm'
+import { Empty } from '@/components/empty'
+import { Table } from '@/components/table'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from '@/components/ui/dialog'
+import { Spinner } from '@/components/ui/spinner'
+import { Switch } from '@/components/ui/switch'
+import { type DatabaseCtx, useDatabase } from '@/routes/apps/part/database/Connect'
+import { Choices, NewDatabaseDialog } from '@/routes/apps/part/database/NewDatabaseDialog'
+import {
+	baseVariable,
+	engineLabel,
+	engineOf,
+	linkVariable,
+	POSTGRES_VERSIONS,
+	serviceVariablesQuery,
+} from '@/routes/apps/part/database/queries'
+import { ToneWord } from '@/routes/apps/part/tone'
+import { type Line, SettingsPane, type SettingsSection } from '@/routes/settings/engine'
+import { atLeast } from '@/workspace'
+
+/** The sections of a database part's settings, in order. */
+export const DATABASE_SETTINGS = ['parts', 'links', 'connect'] as const
+
+const PERSISTENCE: Record<string, string> = {
+	none: 'None (a restart empties it)',
+	rdb: 'Snapshots (rdb)',
+	aof: 'Every write (aof)',
+}
+
+/** The Settings tab of an app, for one of its database parts. */
+export function DatabaseSettingsPane({ p, s, sec }: { p: Project; s: Service; sec?: string }) {
+	const c = useDatabase(s)
+	const [adding, setAdding] = useState(false)
+	if (!c) return null
+	const admin = atLeast(c.w.role, 'admin')
+	const redis = c.d.engine === 'redis'
+	const r = c.d.redis ?? {}
+	const mb = r.maxmemoryBytes ? Math.round(r.maxmemoryBytes / 1024 / 1024) : 0
+	const base = `/${c.w.id}/apps/${p.slug ?? p.id}`
+
+	const parts: Line[] = [
+		{
+			k: 'engine',
+			label: `${s.name}: engine`,
+			type: 'info',
+			text: engineLabel(c.d),
+			tip: redis
+				? 'Redis 8 is the version offered. Minor updates come with the image.'
+				: 'PostgreSQL 16, 17 or 18. Minor updates come with the image; a major version stays until you change it.',
+		},
+		...(!redis
+			? ([
+					{
+						k: 'version',
+						label: `${s.name}: major version`,
+						type: 'custom',
+						readonly: c.w.role === 'owner' ? undefined : 'Only owners change the version.',
+						tip: 'Changing it waits for the next deploy.',
+						render: () => <VersionControl c={c} />,
+					},
+					{
+						k: 'pgvector',
+						label: `${s.name}: pgvector`,
+						type: 'info',
+						text: c.d.extensions?.includes('pgvector') ? 'On' : 'Off',
+						tip: 'Vector search inside PostgreSQL. Chosen when the database was added.',
+					},
+				] satisfies Line[])
+			: ([
+					{
+						k: 'redisMemory',
+						label: `${s.name}: Redis memory limit`,
+						type: 'info',
+						text: mb ? `${mb} MB` : 'No limit',
+						tip: 'How much Redis may keep before the eviction policy applies (maxmemory). Set when it was added; to change it, add a new Redis with the settings you want.',
+					},
+					{
+						k: 'redisPolicy',
+						label: `${s.name}: when memory is full`,
+						type: 'info',
+						text: <span className="font-mono">{r.policy ?? 'noeviction'}</span>,
+						tip: 'noeviction is safest for data you need; allkeys-lru suits a cache.',
+					},
+					{
+						k: 'redisPersistence',
+						label: `${s.name}: persistence`,
+						type: 'info',
+						text: PERSISTENCE[r.persistence ?? 'rdb'] ?? r.persistence,
+					},
+				] satisfies Line[])),
+		{
+			k: 'addDb',
+			label: `Add a database to ${p.name}`,
+			type: 'action',
+			cta: 'Add PostgreSQL or Redis',
+			readonly: admin ? undefined : 'Owners and admins add databases.',
+			run: admin ? () => setAdding(true) : undefined,
+			tip: 'The new part starts with the next deploy, new and empty. Link it to the parts that use it.',
+		},
+	]
+
+	const sections: SettingsSection[] = [
+		{ id: 'parts', name: 'Parts & resources', icon: LayersIcon, lines: parts },
+		{ id: 'links', name: 'Linked parts', icon: LinkIcon, custom: <LinkedApps c={c} />, bare: true },
+		{
+			id: 'connect',
+			name: 'Connect from your computer',
+			icon: LaptopIcon,
+			lines: [
+				{
+					k: 'tunnel',
+					label: 'Allow developers to connect',
+					type: 'custom',
+					tip: 'A tunnel gives full access to the data. Owners and admins can always connect; viewers never.',
+					readonly: admin ? undefined : 'Only owners and admins change this.',
+					render: () => <TunnelAccess c={c} />,
+				},
+			],
+		},
+	]
+	return (
+		<>
+			<SettingsPane
+				sections={sections}
+				current={sec && (DATABASE_SETTINGS as readonly string[]).includes(sec) ? sec : 'parts'}
+				hrefFor={(id) => `${base}/settings?part=${encodeURIComponent(s.name)}&sec=${id}`}
+			/>
+			{admin && <NewDatabaseDialog envId={s.environmentId} open={adding} onOpenChange={setAdding} />}
+		</>
+	)
+}
+
+/** The major version: owners pick one and change it; others read it. */
+function VersionControl({ c }: { c: DatabaseCtx }) {
+	const owner = c.w.role === 'owner'
+	const [want, setWant] = useState(c.d.version)
+	const upgrade = useMutation({
+		mutationFn: () =>
+			api(`/api/v1/workspaces/${c.w.id}/databases/${c.s.id}/upgrade`, {
+				method: 'POST',
+				body: { version: want },
+			}),
+		onSuccess: () => toast.success(`${c.s.name} changes to version ${want} with its next deploy.`),
+	})
+	if (!owner) return <span>{c.d.version}</span>
+	return (
+		<span className="grid justify-items-end gap-2">
+			<span className="flex flex-wrap items-center justify-end gap-2">
+				<Choices
+					label="Major version"
+					value={want}
+					onChange={(v) => {
+						setWant(v)
+						upgrade.reset()
+					}}
+					options={POSTGRES_VERSIONS.map((v) => [v, v])}
+				/>
+				<Button
+					size="sm"
+					variant="outline"
+					disabled={want === c.d.version || upgrade.isPending}
+					onClick={() => upgrade.mutate()}
+				>
+					{upgrade.isPending && <Spinner data-icon="inline-start" />}
+					Change version
+				</Button>
+			</span>
+			{upgrade.error && <ToneWord tone="warn">{upgrade.error.message}</ToneWord>}
+		</span>
+	)
+}
+
+/** Whether developers may open a tunnel: a switch for admins, confirmed when turned on; words for others. */
+function TunnelAccess({ c }: { c: DatabaseCtx }) {
+	const qc = useQueryClient()
+	const admin = atLeast(c.w.role, 'admin')
+	const on = !!c.d.allowDeveloperTunnel
+	const [asking, setAsking] = useState(false)
+	const set = useMutation({
+		mutationFn: (allow: boolean) =>
+			api(`/api/v1/workspaces/${c.w.id}/databases/${c.s.id}/tunnel-access`, {
+				method: 'PUT',
+				body: { allow },
+			}),
+		onSuccess: async (_, allow) => {
+			await qc.invalidateQueries({ queryKey: ['services', c.w.id, c.s.id] })
+			toast(
+				allow
+					? `Developers can now open a tunnel to ${c.s.name}.`
+					: `Only owners and admins can open a tunnel to ${c.s.name}.`,
+			)
+		},
+		onError: (err) => toast.error(err.message),
+	})
+	if (!admin) return <span>{on ? 'Developers can connect' : 'Only owners and admins'}</span>
+	return (
+		<>
+			<Switch
+				aria-label="Allow developers to connect"
+				checked={on}
+				disabled={set.isPending}
+				onCheckedChange={(v) => (v ? setAsking(true) : set.mutate(false))}
+			/>
+			<Confirm
+				open={asking}
+				onOpenChange={setAsking}
+				destructive={false}
+				title={`Allow developers to connect to ${c.s.name}?`}
+				desc="Developers in this workspace can then open a tunnel from their computer, with full access to the data. Each tunnel is recorded in Activity."
+				action="Allow developers"
+				onConfirm={() => set.mutateAsync(true)}
+			/>
+		</>
+	)
+}
+
+/** Which of the environment's parts are linked, worked out from the automatic variables each gets. */
+function useLinks(c: DatabaseCtx) {
+	const apps = (c.env?.services ?? []).filter((x) => x.kind === 'app')
+	const q = useQueries({
+		queries: apps.map((a) => serviceVariablesQuery(c.w.id, a.id)),
+	})
+	const engine = c.d.engine
+	const base = baseVariable(engine)
+	const own = linkVariable(engine, c.s.name, true)
+	const sameEngine = (c.env?.services ?? []).filter(
+		(x) => x.kind === 'database' && engineOf(x).engine === engineOf(c.s).engine,
+	)
+	const rows = apps.map((app, i) => {
+		const vars = q[i].data ?? []
+		const auto = (n: string) => vars.some((v) => v.name === n && v.source === 'automatic')
+		// The first linked database of an engine gets the plain name; others get
+		// the suffix. With one database of this engine the plain name is ours.
+		const gets = auto(own) ? own : auto(base) && sameEngine.length === 1 ? base : null
+		const next = auto(base) ? own : base
+		return { app, gets, next }
+	})
+	return {
+		loading: q.some((x) => x.isPending),
+		error: q.find((x) => x.isError)?.error,
+		refetch: () => Promise.all(q.map((x) => x.refetch())),
+		linked: rows.filter((r) => r.gets),
+		candidates: rows.filter((r) => !r.gets),
+	}
+}
+
+function LinkedApps({ c }: { c: DatabaseCtx }) {
+	const qc = useQueryClient()
+	const links = useLinks(c)
+	const [linking, setLinking] = useState(false)
+	const [unlinking, setUnlinking] = useState<ServiceSummary | null>(null)
+	const last = useLast(unlinking)
+	const canLink = atLeast(c.w.role, 'developer')
+	const redis = c.d.engine === 'redis'
+	const post = (serviceIds: string[], unlink?: boolean) =>
+		api(`/api/v1/workspaces/${c.w.id}/databases/${c.s.id}/link`, {
+			method: 'POST',
+			body: unlink ? { serviceIds, unlink: true } : { serviceIds },
+		}).then(() =>
+			Promise.all(
+				serviceIds.map((id) => qc.invalidateQueries({ queryKey: ['service-variables', c.w.id, id] })),
+			),
+		)
+
+	let body: ReactNode
+	if (!c.env || links.loading)
+		body = (
+			<p role="status" className="text-ink-2">
+				Looking at the parts that use it…
+			</p>
+		)
+	else if (links.error)
+		body = (
+			<div className="space-y-3">
+				<FormError>{links.error.message}</FormError>
+				<Button size="sm" variant="outline" onClick={() => links.refetch()}>
+					Try again
+				</Button>
+			</div>
+		)
+	else if (links.linked.length === 0)
+		body = (
+			<Empty
+				title="No parts linked"
+				text={`Link a part and it gets ${c.s.name}'s address as an environment variable at its next deploy.`}
+			/>
+		)
+	else
+		body = (
+			<div className="overflow-x-auto">
+				<Table
+					label="Parts that use it"
+					rows={links.linked}
+					rowKey={(r) => r.app.id}
+					empty=""
+					cols={[
+						{ id: 'app', h: 'Part', cell: (r) => <span className="font-medium">{r.app.name}</span> },
+						{ id: 'gets', h: 'Gets', cell: (r) => <span className="font-mono text-note">{r.gets}</span> },
+						{
+							id: 'actions',
+							h: <span className="sr-only">Actions</span>,
+							className: 'text-right',
+							cell: (r) =>
+								canLink && (
+									<Button size="sm" variant="outline" onClick={() => setUnlinking(r.app)}>
+										Unlink
+									</Button>
+								),
+						},
+					]}
+				/>
+			</div>
+		)
+
+	return (
+		<section aria-label="Linked parts">
+			<div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+				<div>
+					<h2 className="text-sm font-semibold tracking-tight">Linked parts</h2>
+					<p className="mt-1 max-w-170 text-note text-ink-3">
+						{redis
+							? 'Each linked part gets REDIS_URL. A second linked Redis gets its own name.'
+							: 'Each linked part gets DATABASE_URL. A second linked PostgreSQL gets its own name, for example DATABASE_URL_ANALYTICS_DB for analytics-db.'}
+					</p>
+				</div>
+				{canLink && (
+					<Button size="sm" variant="outline" onClick={() => setLinking(true)}>
+						<LinkIcon data-icon="inline-start" />
+						Link a part
+					</Button>
+				)}
+			</div>
+			{body}
+			{canLink && (
+				<LinkDialog
+					c={c}
+					open={linking}
+					onOpenChange={setLinking}
+					candidates={links.candidates}
+					onLink={async (rows) => {
+						await post(rows.map((r) => r.app.id))
+						toast.success(
+							`Linked ${c.s.name} to ${rows.map((r) => r.app.name).join(', ')}. ${rows.length === 1 ? 'It gets' : 'They get'} its address with the next deploy.`,
+						)
+					}}
+				/>
+			)}
+			<Confirm
+				open={!!unlinking}
+				onOpenChange={(o) => !o && setUnlinking(null)}
+				title={`Unlink ${last?.name} from ${c.s.name}?`}
+				desc={`${last?.name} loses the database's address with its next deploy. The database and its data are not changed.`}
+				action="Unlink"
+				onConfirm={async () => {
+					if (!last) return
+					await post([last.id], true)
+					toast(`Unlinked ${last.name}. It changes with its next deploy.`)
+				}}
+			/>
+		</section>
+	)
+}
+
+type Candidate = { app: ServiceSummary; next: string }
+
+function LinkDialog({
+	c,
+	open,
+	onOpenChange,
+	candidates,
+	onLink,
+}: {
+	c: DatabaseCtx
+	open: boolean
+	onOpenChange: (o: boolean) => void
+	candidates: Candidate[]
+	onLink: (rows: Candidate[]) => Promise<void>
+}) {
+	const [picked, setPicked] = useState<string[]>([])
+	const [busy, setBusy] = useState(false)
+	const [error, setError] = useState('')
+	const close = (o: boolean) => {
+		if (!o) {
+			setPicked([])
+			setError('')
+		}
+		onOpenChange(o)
+	}
+	return (
+		<Dialog open={open} onOpenChange={close}>
+			<DialogContent className="sm:max-w-md">
+				<DialogHeader>
+					<DialogTitle>Link a part to {c.s.name}</DialogTitle>
+					<DialogDescription>
+						The part gets the address, user and password in one variable at its next deploy.
+					</DialogDescription>
+				</DialogHeader>
+				{candidates.length === 0 ? (
+					<p className="text-ui text-ink-3">
+						Every part in {c.env?.name ?? 'this environment'} is already linked, or there is none yet.
+					</p>
+				) : (
+					<div className="grid gap-1.5 text-ui">
+						{candidates.map((r) => (
+							<label
+								key={r.app.id}
+								htmlFor={`link-${r.app.id}`}
+								className="flex cursor-pointer items-center gap-2.5 rounded-md border p-2.5"
+							>
+								<Checkbox
+									id={`link-${r.app.id}`}
+									checked={picked.includes(r.app.id)}
+									onCheckedChange={(on) =>
+										setPicked((p) => (on ? [...p, r.app.id] : p.filter((x) => x !== r.app.id)))
+									}
+									aria-label={`${r.app.name}, gets ${r.next}`}
+								/>
+								<span className="font-medium">{r.app.name}</span>
+								<span className="ml-auto font-mono text-note text-ink-3">{r.next}</span>
+							</label>
+						))}
+					</div>
+				)}
+				<FormError>{error}</FormError>
+				<DialogFooter>
+					<Button variant="outline" onClick={() => close(false)}>
+						Cancel
+					</Button>
+					<Button
+						disabled={!picked.length || busy}
+						onClick={async () => {
+							setBusy(true)
+							setError('')
+							try {
+								await onLink(candidates.filter((r) => picked.includes(r.app.id)))
+								close(false)
+							} catch (err) {
+								setError(err instanceof Error ? err.message : 'Could not link. Try again.')
+							} finally {
+								setBusy(false)
+							}
+						}}
+					>
+						{busy && <Spinner data-icon="inline-start" />}
+						Link
+					</Button>
+				</DialogFooter>
+			</DialogContent>
+		</Dialog>
+	)
+}

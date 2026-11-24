@@ -303,7 +303,10 @@ describe('one app', () => {
 		await userEvent.click(within(map).getByRole('button', { name: /^db/ }))
 		const panel = screen.getByRole('region', { name: 'db' })
 		expect(within(panel).getByRole('button', { name: /db:5432/ })).toBeInTheDocument()
-		expect(within(panel).getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/w1/databases/v2')
+		expect(within(panel).getByRole('link', { name: 'Settings' })).toHaveAttribute(
+			'href',
+			'/w1/apps/p1/settings?part=db&env=production',
+		)
 	})
 
 	it('shows production and switches to staging, keeping it in the address', async () => {

@@ -163,7 +163,8 @@ export function attention(
 			icon: 'shield-check',
 			title: `${c.name}'s backups: ${b[1]}`,
 			body: c.reason,
-			href: `/${c.kind === 'database' ? 'databases' : 'services'}/${c.serviceId}/backups`,
+			// The app's line on the Backups page, with this part chosen.
+			href: `/backups?app=${c.projectId}&part=${encodeURIComponent(c.name)}`,
 			action: 'Open its backups',
 		})
 	}

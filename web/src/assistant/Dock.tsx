@@ -41,7 +41,7 @@ function usePageSubject(ws: string): Subject | null {
 			? partIdIn(projects.data, decodeURIComponent(onTab[1]), search.env, search.part)
 			: undefined
 	const thing = part ? { kind: 'service', id: part } : thingAt(path)
-	const isService = (thing?.kind === 'service' || thing?.kind === 'database') && !!thing.id
+	const isService = thing?.kind === 'service' && !!thing.id
 	const svc = useQuery({ ...serviceQuery(ws, thing?.id ?? ''), enabled: isService })
 	const srv = useQuery({
 		...serverQuery(ws, thing?.id ?? ''),

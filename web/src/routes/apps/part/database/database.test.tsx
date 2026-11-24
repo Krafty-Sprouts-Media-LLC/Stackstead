@@ -1,0 +1,328 @@
+// A database is a part of its app (ruling 2026-11-24): its panel on the app's
+// Overview (how to connect, the password only for admins and owners, the
+// tunnel for whoever may open one), its Settings tab (version for owners,
+// tunnel access for admins, linked parts), its snapshots on Backups, and no
+// Databases list or pages.
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it } from 'vitest'
+import { apiError, ME, mockApi, type Reply, renderAt } from '@/test/app'
+
+afterEach(() => localStorage.clear())
+
+const W = '/api/v1/workspaces/w1'
+const as = (role: string) => ({
+	...ME,
+	user: { ...ME.user, instanceAdmin: false },
+	workspaces: [{ ...ME.workspaces[0], role }],
+})
+
+const DB = {
+	id: 'd1',
+	name: 'app-db',
+	kind: 'database',
+	status: 'running',
+	image: 'postgres',
+	tag: '17',
+	groupId: null,
+}
+const WEB = {
+	id: 'a1',
+	name: 'web',
+	kind: 'app',
+	status: 'running',
+	image: 'ghcr.io/acme/web',
+	tag: '1.2',
+	groupId: null,
+}
+const WORKER = {
+	id: 'a2',
+	name: 'worker',
+	kind: 'app',
+	status: 'new',
+	image: 'ghcr.io/acme/worker',
+	tag: '1.2',
+	groupId: null,
+}
+const MAP = {
+	environment: { id: 'e1', name: 'production', serverId: 's1', serverName: 'web-01' },
+	environments: [{ id: 'e1', name: 'production' }],
+	parts: [
+		{
+			id: 'd1',
+			name: 'app-db',
+			kind: 'database',
+			status: 'running',
+			port: 5432,
+			public: false,
+			domains: [],
+			memBytes: 0,
+			limitBytes: 0,
+			cpuPct: null,
+			reaches: [],
+		},
+	],
+}
+const projects = (services: object[]) => ({
+	body: {
+		projects: [
+			{
+				id: 'p1',
+				name: 'Shop',
+				createdAt: '2026-11-01T10:00:00Z',
+				environments: [{ id: 'e1', name: 'production', serverId: 's1', serverName: 'web-01', services }],
+			},
+		],
+	},
+})
+const service = (database: object) => ({
+	body: {
+		...DB,
+		environmentId: 'e1',
+		projectId: 'p1',
+		settings: {
+			health: { kind: 'exec', timeout: '5s' },
+			replicas: 1,
+			stopGrace: '1m0s',
+			port: 5432,
+			database,
+		},
+		liveSettings: null,
+		createdAt: '2026-11-01T10:00:00Z',
+	},
+})
+
+function api(role: string, database: object, extra: Record<string, Reply | ((b: unknown) => Reply)> = {}) {
+	return mockApi({
+		'GET /api/v1/setup/status': { body: { needed: false } },
+		'GET /api/v1/me': { body: as(role) },
+		[`GET ${W}/projects`]: projects([DB, WEB, WORKER]),
+		[`GET ${W}/services/d1`]: service(database),
+		[`GET ${W}/environments/e1/variables`]: {
+			body: {
+				variables: [
+					{ id: 'v1', name: 'POSTGRES_PASSWORD', serviceId: 'd1', secret: true, set: true, version: 1 },
+					{
+						id: 'v2',
+						name: 'POSTGRES_USER',
+						serviceId: 'd1',
+						secret: false,
+						set: true,
+						value: 'app',
+						version: 1,
+					},
+				],
+			},
+		},
+		[`GET ${W}/services/a1/variables`]: {
+			body: { variables: [{ name: 'DATABASE_URL', source: 'automatic', secret: true }] },
+		},
+		[`GET ${W}/services/a2/variables`]: { body: { variables: [] } },
+		[`GET ${W}/servers`]: { body: { servers: [{ id: 's1', name: 'web-01', status: 'online' }] } },
+		[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
+		[`GET ${W}/deployments?status=running`]: { body: { deployments: [] } },
+		[`GET ${W}/environments/e1/staged`]: { body: { changes: [] } },
+		[`GET ${W}/projects/p1/map`]: { body: MAP },
+		[`GET ${W}/projects/p1/notes`]: { body: { notes: [] } },
+		[`GET ${W}/alerts?state=open`]: { body: { alerts: [] } },
+		...extra,
+	})
+}
+
+const PG = { engine: 'postgres', version: '17' }
+const FORBIDDEN =
+	"Only owners and admins can connect to this database from their computer. An admin can allow developers in the database's settings."
+const SETTINGS = '/w1/apps/p1/settings?part=app-db'
+
+/** Opens app-db's panel on the app's Overview, then How to connect. */
+async function openConnect() {
+	renderAt('/w1/apps/p1')
+	const map = await screen.findByRole('group', { name: /parts and what reaches what/ }, { timeout: 5000 })
+	await userEvent.click(within(map).getByRole('button', { name: /^app-db/ }))
+	const panel = screen.getByRole('region', { name: 'app-db' })
+	await userEvent.click(within(panel).getByRole('button', { name: 'How to connect' }))
+	return panel
+}
+
+describe('no Databases pages', () => {
+	it('the old addresses are not found', async () => {
+		api('owner', PG)
+		renderAt('/w1/databases')
+		expect(
+			await screen.findByRole('heading', { name: 'Page not found' }, { timeout: 5000 }),
+		).toBeInTheDocument()
+	})
+
+	it("a database part's panel links to the app's tabs with the part chosen", async () => {
+		api('owner', PG)
+		renderAt('/w1/apps/p1')
+		const map = await screen.findByRole('group', { name: /parts and what reaches what/ }, { timeout: 5000 })
+		await userEvent.click(within(map).getByRole('button', { name: /^app-db/ }))
+		const panel = screen.getByRole('region', { name: 'app-db' })
+		expect(within(panel).getByRole('link', { name: 'Settings' })).toHaveAttribute(
+			'href',
+			'/w1/apps/p1/settings?part=app-db',
+		)
+		expect(within(panel).getByRole('link', { name: 'Metrics' })).toHaveAttribute(
+			'href',
+			'/w1/apps/p1/metrics?part=app-db',
+		)
+		expect(within(panel).getByRole('link', { name: 'Backups' })).toHaveAttribute(
+			'href',
+			'/w1/backups?app=p1&part=app-db',
+		)
+		for (const a of within(panel).getAllByRole('link'))
+			expect(a.getAttribute('href')).not.toContain('/databases')
+	})
+
+	it('adding a database opens it as a part of its app', async () => {
+		const calls = api('owner', PG, {
+			[`POST ${W}/environments/e1/databases`]: { status: 201, body: { id: 'd1' } },
+		})
+		const router = renderAt(SETTINGS)
+		await userEvent.click(
+			await screen.findByRole('button', { name: 'Add PostgreSQL or Redis' }, { timeout: 5000 }),
+		)
+		const dialog = await screen.findByRole('dialog')
+		await userEvent.type(within(dialog).getByLabelText('Name'), 'orders-db')
+		await userEvent.click(within(dialog).getByRole('checkbox', { name: 'With pgvector' }))
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Create database' }))
+		await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
+		expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
+			name: 'orders-db',
+			engine: 'postgres',
+			version: '18',
+			extensions: ['pgvector'],
+		})
+		await waitFor(() => expect(router.state.location.href).toBe('/w1/apps/p1/settings?part=app-db'))
+	}, 20_000) // types, clicks and navigates: slow on a cold start
+
+	it('developers are told only owners and admins add one', async () => {
+		api('developer', PG)
+		renderAt(SETTINGS)
+		expect(
+			await screen.findByRole('button', { name: 'Add PostgreSQL or Redis' }, { timeout: 5000 }),
+		).toBeDisabled()
+	})
+})
+
+describe("how to connect, in the part's panel", () => {
+	it('developer cannot open tunnel unless allowed', async () => {
+		api('developer', PG)
+		await openConnect()
+		expect(await screen.findByText(FORBIDDEN)).toBeInTheDocument()
+		expect(screen.queryByText('stackstead db connect app-db')).not.toBeInTheDocument()
+	})
+
+	it('developer sees the connect steps once allowed, without the password', async () => {
+		api('developer', { ...PG, allowDeveloperTunnel: true })
+		await openConnect()
+		expect(await screen.findByText('stackstead db connect app-db')).toBeInTheDocument()
+		expect(screen.queryByText(FORBIDDEN)).not.toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Reveal password' })).not.toBeInTheDocument()
+		expect(
+			screen.getAllByText('The password is shown only to people allowed to reveal it.').length,
+		).toBeGreaterThan(0)
+	})
+
+	it('connect steps start with downloading the command from this control server', async () => {
+		api('developer', { ...PG, allowDeveloperTunnel: true })
+		await openConnect()
+		const mac = await screen.findByRole('link', { name: 'macOS (Apple silicon)' })
+		expect(mac).toHaveAttribute('href', '/downloads/cli/darwin/arm64')
+		expect(screen.getByRole('link', { name: 'Windows' })).toHaveAttribute(
+			'href',
+			'/downloads/cli/windows/amd64',
+		)
+	})
+
+	it('viewers cannot connect from their computer, nor reveal the password', async () => {
+		api('viewer', { ...PG, allowDeveloperTunnel: true })
+		await openConnect()
+		expect(
+			await screen.findByText(
+				'Viewers cannot connect to databases from their computer. A tunnel gives full access to the data.',
+			),
+		).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Reveal password' })).not.toBeInTheDocument()
+	})
+
+	it('reveals the password for owners, and records it', async () => {
+		const calls = api('owner', PG, { [`POST ${W}/variables/v1/reveal`]: { body: { value: 'Zq8secretpw' } } })
+		await openConnect()
+		await userEvent.click((await screen.findAllByRole('button', { name: 'Reveal password' }))[0])
+		expect((await screen.findAllByText(/Zq8secretpw/)).length).toBeGreaterThan(0)
+		expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/v1/reveal'))).toBe(true)
+	})
+
+	it('admins can reveal it too; developers cannot', async () => {
+		api('admin', PG)
+		await openConnect()
+		expect((await screen.findAllByRole('button', { name: 'Reveal password' })).length).toBeGreaterThan(0)
+	})
+})
+
+describe("a database part's Settings", () => {
+	it('lists linked parts with the variable each gets, and links another', async () => {
+		const calls = api('owner', PG, { [`POST ${W}/databases/d1/link`]: { body: { ok: true } } })
+		renderAt(`${SETTINGS}&sec=links`)
+		const linked = await screen.findByRole('region', { name: 'Linked parts' }, { timeout: 5000 })
+		const row = (await within(linked).findByText('web')).closest('tr') as HTMLElement
+		expect(within(row).getByText('DATABASE_URL')).toBeInTheDocument()
+		expect(within(linked).queryByText('worker')).not.toBeInTheDocument()
+		await userEvent.click(within(linked).getByRole('button', { name: 'Link a part' }))
+		const dialog = await screen.findByRole('dialog')
+		await userEvent.click(within(dialog).getByRole('checkbox', { name: /worker/ }))
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Link' }))
+		expect(calls.find((c) => c.path.endsWith('/link'))?.body).toEqual({ serviceIds: ['a2'] })
+	})
+
+	it('admins allow developers to connect, after confirming', async () => {
+		const calls = api('admin', PG, { [`PUT ${W}/databases/d1/tunnel-access`]: { body: { ok: true } } })
+		renderAt(`${SETTINGS}&sec=connect`)
+		await userEvent.click(
+			await screen.findByRole('switch', { name: 'Allow developers to connect' }, { timeout: 5000 }),
+		)
+		expect(calls.some((c) => c.method === 'PUT')).toBe(false)
+		await userEvent.click(await screen.findByRole('button', { name: 'Allow developers' }))
+		expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ allow: true })
+	})
+
+	it('developers do not see the version change', async () => {
+		api('developer', PG)
+		renderAt(SETTINGS)
+		expect(await screen.findByText('PostgreSQL 17', {}, { timeout: 5000 })).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Change version' })).not.toBeInTheDocument()
+	})
+
+	it('developers read who may connect, without the switch', async () => {
+		api('developer', PG)
+		renderAt(`${SETTINGS}&sec=connect`)
+		expect(await screen.findByText('Only owners and admins', {}, { timeout: 5000 })).toBeInTheDocument()
+		expect(screen.queryByRole('switch', { name: 'Allow developers to connect' })).not.toBeInTheDocument()
+	})
+
+	it('admins cannot change the version; only owners can', async () => {
+		api('admin', PG)
+		renderAt(SETTINGS)
+		expect(await screen.findByText('PostgreSQL 17', {}, { timeout: 5000 })).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Change version' })).not.toBeInTheDocument()
+	})
+
+	it("shows the API's refusal of a major version change", async () => {
+		const msg = 'Major version upgrades need a dump and restore; they come with backups in Phase 4.'
+		api('owner', PG, { [`POST ${W}/databases/d1/upgrade`]: apiError(422, 'invalid', msg) })
+		renderAt(SETTINGS)
+		await userEvent.click(await screen.findByRole('radio', { name: '18' }, { timeout: 5000 }))
+		await userEvent.click(screen.getByRole('button', { name: 'Change version' }))
+		expect(await screen.findByText(msg)).toBeInTheDocument()
+	})
+
+	it('shows Redis settings for a Redis part, and no version change', async () => {
+		api('owner', { engine: 'redis', version: '8', redis: { policy: 'allkeys-lru', persistence: 'aof' } })
+		renderAt(SETTINGS)
+		expect(await screen.findByText('allkeys-lru', {}, { timeout: 5000 })).toBeInTheDocument()
+		expect(screen.getByText('Every write (aof)')).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Change version' })).not.toBeInTheDocument()
+	})
+})

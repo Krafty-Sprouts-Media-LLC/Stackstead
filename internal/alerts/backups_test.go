@@ -89,3 +89,20 @@ func TestPlatformBackupGoesToInstallationChannels(t *testing.T) {
 		t.Fatalf("sent after recovery = %v", got)
 	}
 }
+
+// A part's backups are on the Backups page, its app's line opened with the
+// part chosen: an app has no Backups tab, and a database no page of its own
+// (ruling 2026-11-24).
+func TestBackupAlertLinksToItsAppsLineOnBackups(t *testing.T) {
+	w := newRWorld(t)
+	ctx := context.Background()
+	(&alerts.Backups{E: w.e}).Failing(ctx, w.ws, w.svc, "shop-web", "Access Denied.")
+	var link string
+	if err := w.pool.QueryRow(ctx, `select link from alerts where workspace_id = $1 and subject_id = $2`, w.ws, w.svc).Scan(&link); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(link, "/backups?") || !strings.Contains(link, "app=") || !strings.Contains(link, "part=shop-web") ||
+		strings.Contains(link, "/apps/") || strings.Contains(link, "/databases/") {
+		t.Fatalf("link = %q", link)
+	}
+}

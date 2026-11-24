@@ -80,7 +80,7 @@ describe('PartPanel', () => {
 		expect(screen.getByRole('link', { name: 'Logs' })).toHaveAttribute('href', '/w1/apps/p1/logs?part=web')
 	})
 
-	it("a database's pages are the database's", () => {
+	it("a database's links are its app's tabs, with the part chosen", () => {
 		wrap(
 			<PartPanel
 				ws="w1"
@@ -91,7 +91,7 @@ describe('PartPanel', () => {
 		)
 		expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute(
 			'href',
-			'/w1/databases/pg/settings',
+			'/w1/apps/p1/settings?part=pg',
 		)
 	})
 })

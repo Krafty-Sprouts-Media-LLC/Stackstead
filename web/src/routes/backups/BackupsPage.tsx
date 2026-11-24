@@ -73,9 +73,11 @@ function nights(runs: BackupRun[]) {
 	})
 }
 
-/** One app's line, opened: its parts' backups, one part at a time. */
-function AppBackups({ parts }: { parts: ServiceCoverage[] }) {
-	const [chosen, setChosen] = useState(parts[0]?.serviceId ?? '')
+/** One app's line, opened: its parts' backups, one part at a time; part (a name or id) is chosen first. */
+function AppBackups({ parts, part }: { parts: ServiceCoverage[]; part?: string }) {
+	const [chosen, setChosen] = useState(
+		(parts.find((x) => x.name === part || x.serviceId === part) ?? parts[0])?.serviceId ?? '',
+	)
 	const p = parts.find((x) => x.serviceId === chosen) ?? parts[0]
 	if (!p) return null
 	return (
@@ -96,8 +98,8 @@ function AppBackups({ parts }: { parts: ServiceCoverage[] }) {
 	)
 }
 
-/** The Backups page; app opens that app's line in place. */
-export function BackupsPage({ app }: { app?: string }) {
+/** The Backups page; app (its short name or id) opens that app's line in place, with part chosen. */
+export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 	const w = useCurrentWorkspace()
 	const appKey = useAppKey()
 	const qc = useQueryClient()
@@ -241,7 +243,7 @@ export function BackupsPage({ app }: { app?: string }) {
 					) : (
 						<ul className="divide-y divide-line">
 							{withData.map((a) => {
-								const open = app === a.id
+								const open = !!app && (app === a.id || app === appKey(a.id))
 								const ids = a.parts.map((p) => p.serviceId)
 								const bad = a.parts.find((p) => p.state !== 'covered')
 								const last = a.parts.reduce<string | null>(
@@ -302,7 +304,9 @@ export function BackupsPage({ app }: { app?: string }) {
 													variant="ghost"
 													aria-expanded={open}
 													onClick={() =>
-														navigate({ href: open ? `/${w.id}/backups` : `/${w.id}/backups?app=${a.id}` })
+														navigate({
+															href: open ? `/${w.id}/backups` : `/${w.id}/backups?app=${appKey(a.id)}`,
+														})
 													}
 												>
 													{open ? 'Close' : 'Restore'}
@@ -320,7 +324,7 @@ export function BackupsPage({ app }: { app?: string }) {
 												)}
 											</span>
 										</div>
-										{open && <AppBackups parts={a.parts} />}
+										{open && <AppBackups parts={a.parts} part={part} />}
 									</li>
 								)
 							})}

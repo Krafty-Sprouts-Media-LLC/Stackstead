@@ -24,8 +24,8 @@ import {
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
+import { Choices } from '@/routes/apps/part/database/NewDatabaseDialog'
 import { ToneWord } from '@/routes/apps/part/tone'
-import { Choices } from '@/routes/databases/NewDatabaseDialog'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 /** A report line's level (internal/compose: Info, Warn, Unsupported). */
