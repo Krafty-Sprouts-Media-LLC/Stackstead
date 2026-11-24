@@ -63,6 +63,7 @@ type Rules struct {
 
 	mu           sync.Mutex
 	stoppedSince map[uuid.UUID]time.Time
+	portSince    map[uuid.UUID]time.Time
 }
 
 func (r *Rules) now() time.Time {
@@ -92,7 +93,7 @@ func (r *Rules) deploying(ctx context.Context, svc uuid.UUID) bool {
 // watched is a service that should be running.
 type watched struct {
 	id, ws, server uuid.UUID
-	name           string
+	name, kind     string
 	replicas, port int
 	schedule       string
 }
@@ -182,7 +183,7 @@ func (r *Rules) Tick(ctx context.Context) error {
 	if err := r.sweep(ctx, now); err != nil {
 		return err
 	}
-	rows, err := r.pool().Query(ctx, `select s.id, s.workspace_id, e.server_id, s.name,
+	rows, err := r.pool().Query(ctx, `select s.id, s.workspace_id, e.server_id, s.name, s.kind,
 			coalesce((s.live_settings ->> 'replicas')::int, 0), coalesce((s.live_settings ->> 'port')::int, 0),
 			coalesce(s.live_settings ->> 'schedule', '')
 		from services s join environments e on e.id = s.environment_id join servers v on v.id = e.server_id
@@ -193,7 +194,7 @@ func (r *Rules) Tick(ctx context.Context) error {
 	var svcs []watched
 	for rows.Next() {
 		var w watched
-		if err := rows.Scan(&w.id, &w.ws, &w.server, &w.name, &w.replicas, &w.port, &w.schedule); err != nil {
+		if err := rows.Scan(&w.id, &w.ws, &w.server, &w.name, &w.kind, &w.replicas, &w.port, &w.schedule); err != nil {
 			rows.Close()
 			return err
 		}
@@ -215,6 +216,9 @@ func (r *Rules) Tick(ctx context.Context) error {
 		}
 		if open && !deploying {
 			errs = append(errs, r.crashingRule(ctx, s, now))
+		}
+		if s.port > 0 && s.schedule == "" && s.kind == "app" && !deploying {
+			errs = append(errs, r.portRule(ctx, s, now))
 		}
 		switch {
 		case s.schedule != "":

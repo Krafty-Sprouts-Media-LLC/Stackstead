@@ -387,6 +387,15 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Updates: updates, Updater: updater, UpdateBackupSet: platform.Configured,
 		Assistant: &assistant.Runner{Providers: assistant.NewProvider, Now: time.Now},
 		GitHubURL: cfg.GitHubURL, GitHubClient: ghClient, GitHubHandler: engine,
+		// Add an app proposes an image's own port (issue 454), read for the
+		// usual server platform.
+		ImagePorts: func(ctx context.Context, ws uuid.UUID, image string) ([]int, error) {
+			auth, err := registry.AuthFor(ctx, pool, box, ws, image)
+			if err != nil {
+				return nil, err
+			}
+			return registry.Client{}.Ports(ctx, image, auth, "linux/amd64")
+		},
 	})
 	if cfg.DevSeed {
 		seed := devseed.Deps{Pool: pool, Reg: reg, Store: store, Setup: setup, Servers: srvStore,

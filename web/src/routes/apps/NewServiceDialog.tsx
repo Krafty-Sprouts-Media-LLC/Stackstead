@@ -5,7 +5,7 @@
 // which login will be used rather than asking for one.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { projectsQuery } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
@@ -28,6 +28,9 @@ import { NewDatabaseDialog } from '@/routes/apps/part/database/NewDatabaseDialog
 import { ToneWord } from '@/routes/apps/part/tone'
 import { integrationsQuery, registryOf } from '@/routes/projects/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
+
+/** GET /workspaces/{ws}/images/port: the port an image says it listens on, or 3000 when it says nothing. */
+type ImagePort = { ports: number[]; port: number; found: boolean; note: string }
 
 /** The new-service dialog for one environment. */
 export function NewServiceDialog({
@@ -189,7 +192,26 @@ function FromImage({
 	const [image, setImage] = useState('')
 	const [tag, setTag] = useState('latest')
 	const [name, setName] = useState('')
-	const [port, setPort] = useState('')
+	const [typedPort, setPort] = useState<string | null>(null)
+	// The image's own port (#454): read from its registry once the name stops changing.
+	const [asked, setAsked] = useState('')
+	useEffect(() => {
+		const t = setTimeout(() => setAsked(image.trim() ? `${image.trim()}:${tag.trim() || 'latest'}` : ''), 600)
+		return () => clearTimeout(t)
+	}, [image, tag])
+	const proposed = useQuery({
+		queryKey: ['images', ws, 'port', asked],
+		queryFn: () => {
+			const i = asked.lastIndexOf(':')
+			const q = new URLSearchParams({ image: asked.slice(0, i), tag: asked.slice(i + 1) })
+			return api<ImagePort>(`/api/v1/workspaces/${ws}/images/port?${q}`)
+		},
+		enabled: asked !== '',
+		staleTime: 5 * 60_000,
+		retry: false,
+	})
+	// Until someone types a port, the image's own one is proposed.
+	const port = typedPort ?? (proposed.data ? String(proposed.data.port) : '')
 	const portNum = port.trim() === '' ? undefined : Number(port)
 	const portOk = portNum === undefined || (Number.isInteger(portNum) && portNum > 0 && portNum < 65536)
 	const host = image.trim() ? registryOf(image) : ''
@@ -336,6 +358,9 @@ function FromImage({
 						aria-invalid={!portOk || undefined}
 					/>
 					{!portOk && <p className="text-note text-destructive">Give a port from 1 to 65535.</p>}
+					{typedPort === null && proposed.data && (
+						<p className="text-note text-ink-3">{proposed.data.note}</p>
+					)}
 				</div>
 				<p className="text-note text-ink-3 sm:col-span-4">
 					The port the app listens on, for its address and health check. Leave it empty for a worker with no

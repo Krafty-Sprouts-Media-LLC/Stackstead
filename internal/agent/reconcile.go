@@ -611,6 +611,9 @@ func (r *Reconciler) Actual(ctx context.Context) proto.Actual {
 		}
 		if c.State == "running" {
 			c.CPUPercent, c.MemoryBytes, _ = r.Driver.Usage(ctx, c.Name)
+			// Which ports it really listens on, so the control server can say
+			// when visitors are sent to another one (issue 454).
+			c.ListensOn, _ = r.Driver.Listening(ctx, c.Name)
 		}
 		if !slices.Contains(order, c.ServiceID) {
 			order = append(order, c.ServiceID) // not wanted any more: shown, so drift is visible

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/google/go-containerregistry/pkg/authn"
@@ -181,6 +182,46 @@ func (c Client) Digest(ctx context.Context, ref string, auth *proto.RegistryAuth
 		return "", classify(ref, err)
 	}
 	return desc.Digest.String(), nil
+}
+
+// Ports returns the TCP ports ref's image says it listens on (EXPOSE in its
+// Dockerfile, ExposedPorts in its config), lowest first, read for platform
+// ("linux/amd64"; a single-platform image is read as it is). None when the
+// image says nothing (issue 454).
+func (c Client) Ports(ctx context.Context, ref string, auth *proto.RegistryAuth, platform string) ([]int, error) {
+	r, err := name.ParseReference(ref, c.opts()...)
+	if err != nil {
+		return nil, problem(ErrNotFound, "%q is not an image name.", ref)
+	}
+	o := remoteOpts(ctx, auth)
+	if p, err := v1.ParsePlatform(platform); err == nil {
+		o = append(o, remote.WithPlatform(*p))
+	}
+	img, err := remote.Image(r, o...)
+	if err != nil {
+		return nil, classify(ref, err)
+	}
+	cf, err := img.ConfigFile()
+	if err != nil {
+		return nil, err
+	}
+	return exposedPorts(cf.Config.ExposedPorts), nil
+}
+
+// exposedPorts reads "80/tcp", "53/udp", "8080" keys: the TCP ones, sorted.
+func exposedPorts(m map[string]struct{}) []int {
+	var out []int
+	for k := range m {
+		port, proto, _ := strings.Cut(k, "/")
+		if proto != "" && proto != "tcp" {
+			continue
+		}
+		if n, err := strconv.Atoi(port); err == nil && n > 0 && n < 65536 {
+			out = append(out, n)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 func canonical(tag string) string {
