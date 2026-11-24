@@ -8,6 +8,13 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 ## [Unreleased]
 
 ### Changed
+- **An app is one page, the drawing's:** every tab shares one header (its address, server and live version; **Ask**, **Deploy** and **⋯**) and the drawing's tabs: Overview, Deployments, Environments, Metrics, Logs, Terminal (coming soon), Variables, Domains, Backups, Settings and The Stackstead way. Tabs that show one part at a time have a part choice above them. A part no longer has a page of its own; its Deployments, Metrics, Logs, Variables, Domains, Backups and Settings are the app's tabs with that part chosen.
+- **An app's Settings are on the settings engine:** Code & build, Parts & resources, Health & restarts, Addresses, Previews, Deploy behaviour, Scheduled jobs, Notifications and Danger zone, with **Find a setting** and **Only what I changed**. Each line saves by itself; a line that waits for a deploy says so, and the bar above says how many wait, with **Deploy** beside it. No more **Stage changes** button on every section ([#457](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/457)). **Deploy from CI** makes a deploy token for the part and shows the GitHub Actions step. Lines the server cannot do yet are marked **Coming soon**.
+- **Old addresses are gone, not redirected:** the dashboard and the control server's alerts, search and CI answers link straight to the app's tabs (CI answers now link to the deployment itself). An address from before this release shows "This page does not exist".
+
+### Fixed
+- **Links that led nowhere:** "Back to Settings" after installing the GitHub app, the registry logins link when adding a part, and the tokens link on a database.
+- **The assistant knows which part you are on** in an app's tabs, as it did on a part's page.
 - **Settings are rebuilt to the v6 drawing:** one page with **Find a setting** and **Only what I changed**, and eight sections (General, People, GitHub, Where alerts go, Assistant, Backups, The Stackstead way, Your account). Each setting is one line: what it is, an ⓘ with its default and when it applies, a dot and **Reset** when it differs from its default. Lines that are not built yet are greyed and marked **Coming soon**. The workspace can be renamed, and the address for new apps is shown. Your tokens, AI clients and two-step sign-in are under Your account; Cloudflare and registry logins under General; backup storages, policies and the recovery key under Backups. The control server's own settings, everyone on the installation and every workspace are on **the control server's page** (from its line at the foot of the sidebar), for instance admins. Every old Settings address leads to its new place.
 
 ## [0.8.0-rc.3] - 2026-11-23

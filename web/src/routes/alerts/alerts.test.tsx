@@ -28,7 +28,7 @@ const alert = (over: Partial<Alert> = {}): Alert => ({
 	matters: 'Its site, and anything that depends on it, is down.',
 	todo: 'Open its logs to see why it cannot start.',
 	detail: 'The last copy ended with exit code 137.',
-	link: '/w/w1/services/s1/logs',
+	link: '/w/w1/projects/p1/logs?part=s1',
 	...over,
 })
 
@@ -74,7 +74,7 @@ describe('Alerts', () => {
 		expect(within(detail).getByText('The last copy ended with exit code 137.')).toBeInTheDocument()
 		expect(within(detail).getByRole('link', { name: 'Open it' })).toHaveAttribute(
 			'href',
-			'/w/w1/services/s1/logs',
+			'/w/w1/projects/p1/logs?part=s1',
 		)
 		expect(screen.getByRole('listbox', { name: 'Outage' })).toBeInTheDocument()
 		expect(screen.getByRole('listbox', { name: 'Action needed' })).toBeInTheDocument()
@@ -224,7 +224,7 @@ describe('Alert causes', () => {
 				{ at: '2026-11-20T17:52:00Z', text: 'Stopped by Docker for memory (exit 137)' },
 				{ text: 'Before that change it used about 400 MB' },
 			],
-			action: { label: 'Change its memory', link: '/w/w1/services/s1/resources' },
+			action: { label: 'Change its memory', link: '/w/w1/projects/p1/settings?part=s1&sec=parts' },
 			held: false,
 		},
 	})
@@ -242,7 +242,7 @@ describe('Alert causes', () => {
 		expect(within(cause).getByText('Before that change it used about 400 MB')).toBeInTheDocument()
 		const first = within(detail).getAllByRole('link')[0]
 		expect(first).toHaveTextContent('Change its memory')
-		expect(first).toHaveAttribute('href', '/w/w1/services/s1/resources')
+		expect(first).toHaveAttribute('href', '/w/w1/projects/p1/settings?part=s1&sec=parts')
 	})
 
 	it('a likely cause says it is a match in time', async () => {
@@ -253,7 +253,7 @@ describe('Alert causes', () => {
 					text: 'Began 2 minutes after Adaeze: Set variable DATABASE_URL for shop-web.',
 					short: 'a variables change',
 					facts: [],
-					action: { label: 'See that change', link: '/w/w1/services/s1/variables' },
+					action: { label: 'See that change', link: '/w/w1/projects/p1/variables?part=s1' },
 					held: false,
 				},
 			}),
@@ -287,7 +287,7 @@ describe('Alert causes', () => {
 								text: 'Nothing Stackstead checks explains it.',
 								short: 'no clear cause',
 								facts: [{ text: 'Nothing changed in the hour before: no deploy, setting or variable' }],
-								action: { label: 'See its last log lines', link: '/w/w1/services/s1/logs' },
+								action: { label: 'See its last log lines', link: '/w/w1/projects/p1/logs?part=s1' },
 								held: false,
 							},
 						}),

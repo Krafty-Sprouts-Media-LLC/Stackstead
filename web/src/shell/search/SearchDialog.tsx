@@ -10,19 +10,18 @@ import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { SearchIcon } from 'lucide-react'
 import { type KeyboardEvent, useEffect, useMemo, useState } from 'react'
-import { workspaceDeploymentsQuery } from '@/api/apps'
+import { projectsQuery, workspaceDeploymentsQuery } from '@/api/apps'
 import { api } from '@/api/client'
-import { useMe } from '@/auth/session'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Icon } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 import { serviceTone } from '@/routes/projects/queries'
 import { serversQuery } from '@/routes/servers/queries'
+import { partHref } from '@/v6/apps/PartChoice'
 import { Dot } from '@/v6/dot'
 import { attention } from '@/v6/home/attention'
 import { dot } from '@/v6/part/tone'
 import { useWorkspace } from '@/workspace'
-import { sectionPath, visibleSections } from '../things'
 import { type Place, recentPlaces, rememberPlace } from './recent'
 
 /** One thing the workspace search found. */
@@ -94,7 +93,6 @@ export function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChan
 
 function Box({ close }: { close: () => void }) {
 	const ws = useWorkspace()
-	const me = useMe()
 	const id = ws?.id ?? ''
 	const navigate = useNavigate()
 	const qc = useQueryClient()
@@ -112,6 +110,7 @@ function Box({ close }: { close: () => void }) {
 	const found = useQuery({ ...searchQuery(id, typed), enabled: !!id && searching })
 	const servers = useQuery({ ...serversQuery(id), enabled: !!id })
 	const deps = useQuery({ ...workspaceDeploymentsQuery(id, 'limit=50'), enabled: !!id })
+	const projects = useQuery({ ...projectsQuery(id), enabled: !!id })
 
 	const go = (o: Pick<Option, 'href' | 'label' | 'hint'>) => {
 		rememberPlace(id, { label: o.label, hint: o.hint, href: o.href })
@@ -121,28 +120,35 @@ function Box({ close }: { close: () => void }) {
 
 	const groups: { label: string; more?: number; options: Option[] }[] = useMemo(() => {
 		if (chosen) {
-			const sections = visibleSections('service', {
-				role: ws?.role,
-				instanceAdmin: me.data?.user.instanceAdmin,
-			})
-				.flatMap((g) => g.items)
-				.filter((s) => s.id !== 'danger' && s.id !== 'runs')
-			const options: Option[] = sections.map((s) => ({
-				key: `go-${s.id}`,
-				group: 'act',
-				icon: 'arrow-right',
-				label: s.label,
-				hint: chosen.name,
-				href: sectionPath(id, 'service', chosen.id, s.id),
-			}))
-			if (ws && ['developer', 'admin', 'owner'].includes(ws.role))
+			// A part's places are its app's tabs, with the part chosen.
+			const dev = !!ws && ['developer', 'admin', 'owner'].includes(ws.role)
+			const tabs: [string, string, boolean][] = [
+				['deployments', 'Deployments', true],
+				['metrics', 'Metrics', true],
+				['logs', 'Logs', dev],
+				['variables', 'Variables', dev],
+				['domains', 'Domains', dev],
+				['backups', 'Backups', true],
+				['settings', 'Settings', dev],
+			]
+			const options: Option[] = tabs
+				.filter(([, , may]) => may)
+				.map(([tab, label]) => ({
+					key: `go-${tab}`,
+					group: 'act',
+					icon: 'arrow-right',
+					label,
+					hint: chosen.name,
+					href: partHref(projects.data, id, chosen.id, tab) ?? `/w/${id}/projects`,
+				}))
+			if (dev)
 				options.push({
 					key: 'deploy',
 					group: 'act',
 					icon: 'rocket',
 					label: 'Deploy…',
 					hint: 'Opens its deployments, with the Deploy button',
-					href: sectionPath(id, 'service', chosen.id, 'deployments'),
+					href: partHref(projects.data, id, chosen.id, 'deployments') ?? `/w/${id}/projects`,
 				})
 			return [{ label: `What to do with ${chosen.name}`, options }]
 		}
@@ -190,7 +196,7 @@ function Box({ close }: { close: () => void }) {
 					service: g.kind === 'services' ? { id: it.id, name: it.label } : undefined,
 				})),
 			}))
-	}, [chosen, searching, found.data, servers.data, deps.data, id, ws, me.data])
+	}, [chosen, searching, found.data, servers.data, deps.data, projects.data, id, ws])
 
 	const flat = groups.flatMap((g) => g.options)
 	const current = flat[Math.min(active, flat.length - 1)]

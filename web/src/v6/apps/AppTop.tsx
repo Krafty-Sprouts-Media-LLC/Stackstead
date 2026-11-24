@@ -1,0 +1,218 @@
+// The top of every page of an app (redesign/v6 views/apps.js VIEWS.app): its
+// tile, name and state; its address, server and live version; Ask, Deploy and
+// More; its tabs; and, with more than one environment, which one is shown. One
+// component for every tab, so an app looks the same wherever you land on it.
+import { useQuery } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
+import { EllipsisIcon, ExternalLinkIcon, RocketIcon, ServerIcon, SparklesIcon } from 'lucide-react'
+import { useState } from 'react'
+import { alertsQuery } from '@/api/alerts'
+import { appMapQuery } from '@/api/app-map'
+import { type Project, stagedQuery, workspaceDeploymentsQuery } from '@/api/apps'
+import { useOptionalAssistant } from '@/assistant/useAssistant'
+import { Button } from '@/components/ui/button'
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuSeparator,
+	DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import type { DeployUnit } from '@/routes/services/queries'
+import { atLeast, useCurrentWorkspace } from '@/workspace'
+import { AppHeader, AppTabs } from '../app/app-header'
+import { Dot } from '../dot'
+import { Go } from '../link'
+import { DeployDialog } from '../part/DeployDialog'
+import { Seg } from '../seg'
+import { AddEnvironmentDialog } from './AddEnvironment'
+import { appState } from './AppsPage'
+import { NewServiceDialog } from './NewServiceDialog'
+import { partTrouble } from './trouble'
+
+const ago = (iso: string) => {
+	const s = (Date.now() - new Date(iso).getTime()) / 1000
+	if (s < 90) return 'just now'
+	if (s < 3600) return `${Math.round(s / 60)} min ago`
+	if (s < 86400) return `${Math.round(s / 3600)} h ago`
+	return `${Math.round(s / 86400)} d ago`
+}
+
+/** The app's header, tabs and environment, for the tab `tab`; env is the environment's name from the address. */
+export function AppTop({ p, env, tab }: { p: Project; env?: string; tab: string }) {
+	const w = useCurrentWorkspace()
+	const navigate = useNavigate()
+	const assistant = useOptionalAssistant()
+	const envs = p.environments
+	const current = envs.find((e) => e.name === env) ?? envs[0]
+	const map = useQuery(appMapQuery(w.id, p.id, current?.id))
+	const deps = useQuery(workspaceDeploymentsQuery(w.id, 'limit=50'))
+	const alerts = useQuery(alertsQuery(w.id))
+	const staged = useQuery({ ...stagedQuery(w.id, current?.id ?? ''), enabled: !!current })
+	const [deploying, setDeploying] = useState(false)
+	const [adding, setAdding] = useState(false)
+	const [addingEnv, setAddingEnv] = useState(false)
+
+	const dev = atLeast(w.role, 'developer')
+	const admin = atLeast(w.role, 'admin')
+	const trouble = partTrouble(alerts.data ?? [], deps.data ?? [])
+	const parts = map.data?.parts ?? []
+	const st = appState(parts, trouble)
+	const address = parts.find((x) => x.public)?.domains[0]
+	const last = (deps.data ?? []).find(
+		(d) => d.projectId === p.id && (!current || d.environmentId === current.id) && d.status === 'succeeded',
+	)
+	const running = (deps.data ?? []).some(
+		(d) =>
+			d.projectId === p.id &&
+			(!current || d.environmentId === current.id) &&
+			['queued', 'running', 'waiting'].includes(d.status),
+	)
+	const base = `/w/${w.id}/projects/${p.id}`
+	const q = current && envs.length > 1 ? `?env=${encodeURIComponent(current.name)}` : ''
+
+	// One deploy of every app part of the environment shown; parts in a deploy group go as their group.
+	const units: DeployUnit[] = []
+	for (const s of current?.services ?? []) {
+		if (s.kind === 'database') continue
+		if (s.groupId) {
+			if (!units.some((u) => u.kind === 'groups' && u.id === s.groupId))
+				units.push({ kind: 'groups', id: s.groupId, name: `${s.name} and its deploy group` })
+		} else units.push({ kind: 'services', id: s.id, name: s.name })
+	}
+
+	return (
+		<>
+			<AppHeader
+				name={p.name}
+				state={
+					<span className="inline-flex items-center gap-1.5 text-ui font-medium tracking-normal">
+						<Dot tone={st.tone} />
+						{st.word}
+					</span>
+				}
+				meta={
+					<>
+						{address && (
+							<a
+								href={`https://${address}`}
+								target="_blank"
+								rel="noreferrer"
+								className="inline-flex items-center gap-1 text-brand hover:underline"
+							>
+								{address}
+								<ExternalLinkIcon className="size-3.5" aria-hidden="true" />
+							</a>
+						)}
+						{current?.serverName && (
+							<Go
+								href={`/w/${w.id}/servers/${current.serverId}`}
+								className="inline-flex items-center gap-1.5 hover:text-ink"
+							>
+								<ServerIcon className="size-3.5 text-ink-3" aria-hidden="true" />
+								{current.serverName}
+							</Go>
+						)}
+						{last && (
+							<Go href={`/w/${w.id}/deployments/${last.id}`} className="hover:text-ink">
+								Live {last.commit ? last.commit.slice(0, 7) : last.tag}, {ago(last.createdAt)}
+							</Go>
+						)}
+					</>
+				}
+				actions={
+					<>
+						{assistant && (
+							<Button
+								size="sm"
+								variant="ghost"
+								className="text-brand"
+								onClick={() => assistant.setOpen(true)}
+								aria-label={`Ask the assistant about ${p.name}`}
+							>
+								<SparklesIcon data-icon="inline-start" />
+								Ask
+							</Button>
+						)}
+						{dev && units.length > 0 && (
+							<Button size="sm" variant="outline" disabled={running} onClick={() => setDeploying(true)}>
+								<RocketIcon data-icon="inline-start" />
+								{running ? 'Deploying' : 'Deploy'}
+							</Button>
+						)}
+						<DropdownMenu>
+							<DropdownMenuTrigger render={<Button size="icon-sm" variant="outline" aria-label="More" />}>
+								<EllipsisIcon />
+							</DropdownMenuTrigger>
+							<DropdownMenuContent align="end" className="w-60">
+								{dev && current && (
+									<DropdownMenuItem onClick={() => setAdding(true)}>Add a part</DropdownMenuItem>
+								)}
+								{admin && (
+									<DropdownMenuItem onClick={() => setAddingEnv(true)}>Add an environment</DropdownMenuItem>
+								)}
+								{dev && (
+									<DropdownMenuItem onClick={() => navigate({ href: `${base}/terminal${q}` })}>
+										Open a terminal
+									</DropdownMenuItem>
+								)}
+								{dev && (
+									<DropdownMenuItem onClick={() => navigate({ href: `${base}/logs${q}` })}>
+										Logs
+									</DropdownMenuItem>
+								)}
+								{dev && (
+									<>
+										<DropdownMenuSeparator />
+										<DropdownMenuItem
+											className="text-err-ink"
+											onClick={() => navigate({ href: `${base}/settings?sec=danger` })}
+										>
+											Stop or delete
+										</DropdownMenuItem>
+									</>
+								)}
+							</DropdownMenuContent>
+						</DropdownMenu>
+					</>
+				}
+			/>
+			<AppTabs ws={w.id} app={p.id} current={tab} memberRole={w.role} />
+
+			{envs.length > 1 && current && (
+				<div className="mt-4 flex flex-wrap items-center gap-3">
+					<Seg
+						label="Environment"
+						small
+						value={current.name}
+						options={envs.map((e) => [e.name, e.name] as [string, string])}
+						onChange={(name) =>
+							navigate({
+								href: `${tab === 'overview' ? base : `${base}/${tab}`}?env=${encodeURIComponent(name)}`,
+							})
+						}
+					/>
+					<span className="text-note text-ink-3">
+						Each environment is a whole copy of {p.name}, with its own parts and data.
+					</span>
+				</div>
+			)}
+
+			{dev && current && (
+				<>
+					<DeployDialog
+						open={deploying}
+						onOpenChange={setDeploying}
+						units={units}
+						staged={staged.data ?? []}
+						onDeployed={() => navigate({ href: `${base}/deployments${q}` })}
+					/>
+					<NewServiceDialog envId={current.id} open={adding} onOpenChange={setAdding} />
+				</>
+			)}
+			{admin && (
+				<AddEnvironmentDialog ws={w.id} p={p} from={current} open={addingEnv} onOpenChange={setAddingEnv} />
+			)}
+		</>
+	)
+}

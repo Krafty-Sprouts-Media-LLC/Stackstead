@@ -98,7 +98,7 @@ func TestCauseOOMFlagKnown(t *testing.T) {
 	if f := facts(c); !strings.Contains(f, "Stopped by Docker for memory") || !strings.Contains(f, "Add image resizing") || !strings.Contains(f, "400 MB") {
 		t.Fatalf("facts %q", f)
 	}
-	if c.Action == nil || c.Action.Label != "Change its memory" || !strings.HasSuffix(c.Action.Link, "/resources") || !strings.Contains(c.Todo, "roll back") {
+	if c.Action == nil || c.Action.Label != "Change its memory" || !strings.Contains(c.Action.Link, "/settings?") || !strings.Contains(c.Action.Link, "sec=parts") || !strings.Contains(c.Todo, "roll back") {
 		t.Fatalf("action %+v todo %q", c.Action, c.Todo)
 	}
 }

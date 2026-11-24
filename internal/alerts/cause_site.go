@@ -47,7 +47,7 @@ func (r *Rules) SiteCause(ctx context.Context, ws, svc, server uuid.UUID, kind s
 			order by not_after desc limit 1`, ws, host).Scan(&notAfter); err == nil && notAfter.Before(began) {
 			return &Cause{Strength: Known, Text: "The HTTPS certificate for " + host + " expired on " + notAfter.UTC().Format("2 Jan 15:04 UTC") + ".",
 				Short: "its certificate expired", Todo: "Open its domains to renew the certificate.",
-				Action: &CauseAction{Label: "Open its domains", Link: servicePage(ws, svc, "domains")}}
+				Action: &CauseAction{Label: "Open its domains", Link: servicePage(ctx, r.pool(), ws, svc, "domains")}}
 		}
 	}
 	// 4. A database it uses is down.
@@ -66,7 +66,7 @@ func (r *Rules) SiteCause(ctx context.Context, ws, svc, server uuid.UUID, kind s
 		if limit > 0 && n > 0 && share >= 0.95 {
 			return &Cause{Strength: Likely, Short: "memory at its limit", Todo: "Give it more memory in its settings.",
 				Text:   fmt.Sprintf("It is at its limits: memory at %.0f%% of its %s limit.", share*100, sizeWords(limit)),
-				Action: &CauseAction{Label: "Change its memory", Link: servicePage(ws, svc, "resources")}}
+				Action: &CauseAction{Label: "Change its memory", Link: servicePage(ctx, r.pool(), ws, svc, "resources")}}
 		}
 	}
 	// 6. A recent change.
@@ -86,7 +86,7 @@ func (r *Rules) SiteCause(ctx context.Context, ws, svc, server uuid.UUID, kind s
 		facts = append(facts, Fact{Text: "Nothing changed in the hour before: no deploy, setting or variable"})
 	}
 	return &Cause{Strength: NoClear, Text: "Nothing Stackstead checks explains it.", Short: "no clear cause", Facts: facts,
-		Action: &CauseAction{Label: "See its logs from then", Link: logsAt(ws, svc, began)}}
+		Action: &CauseAction{Label: "See its logs from then", Link: logsAt(ctx, r.pool(), ws, svc, began)}}
 }
 
 // ServerCause is why a server stopped reporting: a helper update just

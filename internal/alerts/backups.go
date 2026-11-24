@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 )
 
 // Backups implements backups.Notifier and the platform backup's notifier.
@@ -22,22 +24,22 @@ type Backups struct {
 // installation is the subject of the control server's own backup.
 var installation = uuid.Nil
 
-func servicePath(ws, svc uuid.UUID) string {
-	return "/w/" + ws.String() + "/services/" + svc.String() + "/backups"
+func servicePath(ctx context.Context, q db.Querier, ws, svc uuid.UUID) string {
+	return servicePage(ctx, q, ws, svc, "backups")
 }
 
-func failingAlert(ws, svc uuid.UUID, name, reason string) Alert {
+func failingAlert(ws, svc uuid.UUID, name, reason, link string) Alert {
 	return Alert{WorkspaceID: &ws, Kind: KindBackupFailing, SubjectKind: "service", SubjectID: svc, Name: name, Severity: Action,
 		Title:   "Backup failing: " + name,
 		What:    "The backup of " + name + " failed.",
 		Matters: "Until a backup succeeds, the newest restore point of " + name + " grows older, and more would be lost if you had to restore.",
 		Todo:    "Open its backups to read the reason, put it right, then choose Back up now.",
 		Detail:  reason,
-		Link:    servicePath(ws, svc),
+		Link:    link,
 	}
 }
 
-func lateAlert(ws, svc uuid.UUID, name string, lastOK *time.Time) Alert {
+func lateAlert(ws, svc uuid.UUID, name string, lastOK *time.Time, link string) Alert {
 	what := name + " has not been backed up yet."
 	if lastOK != nil {
 		what = "Nothing has been backed up for " + name + " since " + lastOK.UTC().Format("2 Jan 2006 15:04 UTC") + "."
@@ -47,7 +49,7 @@ func lateAlert(ws, svc uuid.UUID, name string, lastOK *time.Time) Alert {
 		What:    what,
 		Matters: "If you had to restore now, everything since then would be lost.",
 		Todo:    "Check that its server is online and its storage works, then choose Back up now.",
-		Link:    servicePath(ws, svc),
+		Link:    link,
 	}
 }
 
@@ -77,10 +79,11 @@ func platformAlert(reason string) Alert {
 // BackupAlerts are every backups alert for one service, for checking their
 // wording.
 func BackupAlerts(ws, svc uuid.UUID, name, reason string, lastOK *time.Time) []Alert {
+	link := "/w/" + ws.String() + "/backups"
 	return []Alert{
-		failingAlert(ws, svc, name, reason),
-		lateAlert(ws, svc, name, lastOK),
-		lateAlert(ws, svc, name, nil),
+		failingAlert(ws, svc, name, reason, link),
+		lateAlert(ws, svc, name, lastOK, link),
+		lateAlert(ws, svc, name, nil, link),
 		fullAlert(ws, uuid.New(), "B2 main", 19<<30, 20<<30),
 		platformAlert(reason),
 	}
@@ -100,12 +103,12 @@ func (b *Backups) clear(ctx context.Context, ws *uuid.UUID, kind string, subject
 
 // Failing reports a failed backup.
 func (b *Backups) Failing(ctx context.Context, ws, svc uuid.UUID, name, reason string) {
-	b.raise(ctx, failingAlert(ws, svc, name, reason))
+	b.raise(ctx, failingAlert(ws, svc, name, reason, servicePath(ctx, b.E.Pool, ws, svc)))
 }
 
 // Late reports a service with nothing backed up recently.
 func (b *Backups) Late(ctx context.Context, ws, svc uuid.UUID, name string, lastOK *time.Time) {
-	b.raise(ctx, lateAlert(ws, svc, name, lastOK))
+	b.raise(ctx, lateAlert(ws, svc, name, lastOK, servicePath(ctx, b.E.Pool, ws, svc)))
 }
 
 // Recovered resolves a service's failing and late alerts.

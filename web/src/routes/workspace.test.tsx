@@ -112,7 +112,7 @@ describe('servers', () => {
 			'GET /api/v1/workspaces/w1/servers/s1': { body: server() },
 			'DELETE /api/v1/workspaces/w1/servers/s1': { body: { ok: true } },
 		})
-		const router = renderAt('/w/w1/servers/s1?tab=settings')
+		const router = renderAt('/w/w1/servers/s1/settings')
 		await userEvent.click(await screen.findByRole('button', { name: 'Remove server' }))
 		const dialog = await screen.findByRole('alertdialog')
 		const confirm = within(dialog).getByRole('button', { name: 'Remove main-01' })
@@ -127,7 +127,7 @@ describe('servers', () => {
 
 	it('only owners can remove', async () => {
 		api('admin', [server()], { 'GET /api/v1/workspaces/w1/servers/s1': { body: server() } })
-		renderAt('/w/w1/servers/s1?tab=settings')
+		renderAt('/w/w1/servers/s1/settings')
 		expect(await screen.findByRole('button', { name: 'Remove server' })).toBeDisabled()
 		expect(screen.getByText('Only owners can remove servers.')).toBeInTheDocument()
 	})
@@ -168,7 +168,7 @@ describe('shell', () => {
 
 	it("the workspace's Settings list only its own sections", async () => {
 		api('owner', [])
-		renderAt('/w/w1/settings/members')
+		renderAt('/w/w1/settings/people')
 		const nav = await screen.findByRole('navigation', { name: 'Sections' })
 		expect(within(nav).getByRole('link', { name: 'People' })).toHaveAttribute('aria-current', 'page')
 		expect(within(nav).queryByRole('link', { name: /installation|control server/i })).not.toBeInTheDocument()
@@ -176,38 +176,22 @@ describe('shell', () => {
 })
 
 describe('sections as addresses', () => {
-	const old = async (from: string, to: string, role: Role = 'owner') => {
-		api(role, [])
-		const router = renderAt(from)
-		await waitFor(() => expect(router.state.location.pathname).toBe(to))
-	}
-
-	it('old tab addresses redirect to their sections', async () => {
-		await old('/w/w1/services/s1?tab=settings', '/w/w1/services/s1/source')
-	})
-	it('a service tab of deployments redirects', async () => {
-		await old('/w/w1/services/s1?tab=deployments', '/w/w1/services/s1/deployments')
-	})
-	it('a settings tab redirects to its new name', async () => {
-		await old('/w/w1/settings?tab=github', '/w/w1/settings/github')
-		await old('/w/w1/settings?tab=people', '/w/w1/settings/control/people')
-	})
-	it('a database tab redirects', async () => {
-		await old('/w/w1/databases/d1?tab=settings', '/w/w1/databases/d1/settings')
-	})
-	it('a server tab redirects', async () => {
-		await old('/w/w1/servers/s1?tab=settings', '/w/w1/servers/s1/settings')
+	// No address is kept for old pages (the owner, 2026-11-24): a part has no page of its own.
+	it("a part's old address is not a page", async () => {
+		api('owner', [])
+		renderAt('/w/w1/services/s1')
+		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
 	})
 
 	it('an unknown section is not found', async () => {
 		api('owner', [])
-		renderAt('/w/w1/services/s1/nope')
+		renderAt('/w/w1/projects/p1/nope')
 		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
 	})
 
 	it("a viewer opening a service's variables is not found", async () => {
 		api('viewer', [])
-		renderAt('/w/w1/services/s1/variables')
+		renderAt('/w/w1/projects/p1/variables?part=s1')
 		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
 	})
 })

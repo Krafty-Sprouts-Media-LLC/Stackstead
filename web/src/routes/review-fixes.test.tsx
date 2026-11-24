@@ -85,7 +85,7 @@ describe('leaving the workspace you are looking at', () => {
 				return { body: { ok: true } }
 			},
 		})
-		const router = renderAt('/w/w1/settings?tab=members')
+		const router = renderAt('/w/w1/settings/people')
 		await userEvent.click(await screen.findByRole('button', { name: 'Leave Harbour & Pine' }))
 		const dialog = await screen.findByRole('alertdialog')
 		await userEvent.type(within(dialog).getByLabelText(/to confirm/), 'Harbour & Pine')

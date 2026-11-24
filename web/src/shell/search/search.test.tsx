@@ -79,7 +79,7 @@ describe('Find anything', () => {
 	})
 
 	it('with nothing typed it shows what waits for you, then the last places', async () => {
-		rememberPlace('w1', { label: 'booking-api', hint: 'Customer Portal', href: '/w/w1/services/s1' })
+		rememberPlace('w1', { label: 'booking-api', hint: 'Customer Portal', href: '/w/w1/projects/p1' })
 		api()
 		renderAt('/w/w1')
 		const dialog = await open()
@@ -148,7 +148,7 @@ describe('Find anything', () => {
 					query: 'book',
 					groups: [
 						group('services', 1, [
-							{ id: 's1', label: 'booking-api', state: 'running', to: '/w/w1/services/s1' },
+							{ id: 's1', label: 'booking-api', state: 'running', to: '/w/w1/projects/p1' },
 						]),
 					],
 					looked,
@@ -161,7 +161,7 @@ describe('Find anything', () => {
 		await within(dialog).findByRole('option', { name: /booking-api/ })
 		await userEvent.keyboard('{Tab}')
 		const acts = await within(dialog).findByRole('group', { name: 'What to do with booking-api' })
-		expect(within(acts).getByRole('option', { name: /Environment variables/ })).toBeInTheDocument()
+		expect(within(acts).getByRole('option', { name: /^Variables/ })).toBeInTheDocument()
 		expect(within(acts).getByRole('option', { name: /^Deploy…/ })).toBeInTheDocument()
 		expect(within(acts).queryByRole('option', { name: /Delete/ })).not.toBeInTheDocument()
 	})
@@ -198,7 +198,7 @@ describe('Find anything, final review', () => {
 					query: 'api',
 					groups: [
 						group('services', 1, [
-							{ id: 's1', label: 'booking-api', state: 'running', to: '/w/w1/services/s1' },
+							{ id: 's1', label: 'booking-api', state: 'running', to: '/w/w1/projects/p1' },
 						]),
 					],
 					looked,
@@ -209,6 +209,6 @@ describe('Find anything, final review', () => {
 		const dialog = await open()
 		await within(dialog).findByRole('group', { name: 'Waiting for you' })
 		await userEvent.type(within(dialog).getByRole('combobox'), 'api{Enter}')
-		await waitFor(() => expect(router.state.location.pathname).toBe('/w/w1/services/s1'))
+		await waitFor(() => expect(router.state.location.pathname).toBe('/w/w1/projects/p1'))
 	})
 })

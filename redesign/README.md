@@ -2517,6 +2517,8 @@ Pictures: `shots/v6-env.png`, `v6-env-switch.png`, `v6-env-staging.png`, `v6-env
 - **Jobs that check in** below, one line each: on time, late, missed, failed; its schedule as a sentence; the last call; the URL to copy. "Add a check-in" opens in place.
 - **Left for a later gap:** the status page, planned work and the lifeline (approved, not built); they get their own drawing so this one stays light.
 
+**Verdict (owner, 2026-11-24):** approved: "match the demo". The live Addresses page is built to this drawing, in place of Uptime.
+
 Drawn in `v6/views/addresses.js`, wired into `v6/index.html` (Addresses under Watching) on 2026-11-23. Picture: `shots/v6-addresses.png`. Verdict: waiting.
 
 ### Gap 3: an app from a ready-made image, and deploying from CI (2026-11-24)

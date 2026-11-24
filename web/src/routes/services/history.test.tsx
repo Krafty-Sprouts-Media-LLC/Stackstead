@@ -1,13 +1,40 @@
 // A service's deploy history says where each image came from: built from
 // Git (with the commit) or from a registry (with the tag), and links to the
 // deployment's pipeline.
-import { screen, within } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 afterEach(() => localStorage.clear())
 
 const W = '/api/v1/workspaces/w1'
+/** The app booking-api is a part of: the part's old address opens it. */
+const PROJECTS = [
+	{
+		id: 'p1',
+		name: 'portal',
+		createdAt: '2026-11-01T10:00:00Z',
+		environments: [
+			{
+				id: 'e1',
+				name: 'production',
+				serverId: 'sv1',
+				serverName: 'edge-01',
+				services: [
+					{
+						id: 's1',
+						name: 'booking-api',
+						kind: 'app',
+						status: 'running',
+						image: 'ghcr.io/hp/booking-api',
+						tag: 'v2.3.1',
+						groupId: null,
+					},
+				],
+			},
+		],
+	},
+]
 const settings = { port: 8080, health: { kind: 'http', path: '/', port: 8080, timeout: '5m0s' }, replicas: 1 }
 const base = {
 	trigger: 'git',
@@ -25,7 +52,7 @@ describe('deploy history', () => {
 		mockApi({
 			'GET /api/v1/setup/status': { body: { needed: false } },
 			'GET /api/v1/me': { body: ME },
-			[`GET ${W}/projects`]: { body: { projects: [] } },
+			[`GET ${W}/projects`]: { body: { projects: PROJECTS } },
 			[`GET ${W}/services/s1`]: {
 				body: {
 					id: 's1',
@@ -68,7 +95,7 @@ describe('deploy history', () => {
 			},
 			[`GET ${W}/services/s1/triggers`]: { body: { triggers: [] } },
 		})
-		renderAt('/w/w1/services/s1?tab=deployments')
+		renderAt('/w/w1/projects/p1/deployments?part=s1')
 		expect(await screen.findByText('Built from Git')).toBeInTheDocument()
 		expect(screen.getByText('From registry')).toBeInTheDocument()
 		const link = screen.getByRole('link', { name: '4f1c2a9' })
@@ -103,14 +130,16 @@ describe('a service without tabs', () => {
 					createdAt: '2026-11-01T10:00:00Z',
 				},
 			},
+			[`GET ${W}/projects`]: { body: { projects: PROJECTS } },
+			[`GET ${W}/environments/e1/staged`]: { body: { changes: [] } },
 			...extra,
 		})
 
-	it('has no tabs: its sections are in the sidebar', async () => {
+	it("opens its app's page: the part page folded into the app's tabs", async () => {
 		svcApi()
-		renderAt('/w/w1/services/s1')
-		expect(await screen.findByRole('heading', { level: 1, name: 'booking-api' })).toBeInTheDocument()
-		expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+		renderAt('/w/w1/projects/p1')
+		expect(await screen.findByRole('heading', { level: 1, name: /portal/ })).toBeInTheDocument()
+		expect(screen.getByRole('navigation', { name: 'App sections' })).toBeInTheDocument()
 	})
 
 	it('deployments list shows the commit message', async () => {
@@ -137,17 +166,20 @@ describe('a service without tabs', () => {
 			},
 			[`GET ${W}/services/s1/triggers`]: { body: { triggers: [] } },
 		})
-		renderAt('/w/w1/services/s1/deployments')
+		renderAt('/w/w1/projects/p1/deployments?part=s1')
 		expect(await screen.findByText('Add SMS booking reminders')).toBeInTheDocument()
 	})
 
-	it('Scheduled runs shows only for a scheduled service', async () => {
-		svcApi({}, { schedule: '0 3 * * *' })
-		renderAt('/w/w1/services/s1')
-		const nav = await screen.findByRole('navigation', { name: 'booking-api' })
-		expect(within(nav).getByRole('link', { name: 'Scheduled runs' })).toHaveAttribute(
-			'href',
-			'/w/w1/services/s1/runs',
+	it('runs show in Deployments, only for a scheduled part', async () => {
+		svcApi(
+			{
+				[`GET ${W}/services/s1/runs`]: { body: { runs: [] } },
+				[`GET ${W}/services/s1/deployments`]: { body: { deployments: [] } },
+				[`GET ${W}/services/s1/triggers`]: { body: { triggers: [] } },
+			},
+			{ schedule: '0 3 * * *' },
 		)
+		renderAt('/w/w1/projects/p1/deployments?part=s1')
+		expect(await screen.findByRole('heading', { name: 'Runs' })).toBeInTheDocument()
 	})
 })

@@ -22,7 +22,8 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { type DeployUnit, useRefreshService, wsPath } from '@/routes/services/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
-import { A } from '../link'
+import { partHref } from '../apps/PartChoice'
+import { Go } from '../link'
 import { Tag } from '../tag'
 import { DeployDialog } from './DeployDialog'
 
@@ -162,9 +163,9 @@ export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: str
 							<section key={sid || 'shared'} className="mb-4">
 								<h3 className="mb-1.5 text-ui font-semibold">
 									{sid ? (
-										<A to="/w/$ws/services/$id" params={{ ws: w.id, id: sid }}>
+										<Go href={partHref(projects.data, w.id, sid) ?? `/w/${w.id}/projects`}>
 											{list[0].serviceName ?? 'Service'}
-										</A>
+										</Go>
 									) : (
 										'Shared variables'
 									)}{' '}

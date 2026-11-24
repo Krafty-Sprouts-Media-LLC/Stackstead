@@ -143,7 +143,7 @@ func (r *Rules) ServiceCause(ctx context.Context, ws, svc, server uuid.UUID, kin
 	if change != nil && strings.HasPrefix(change.Action, "deploy.") {
 		memoryTodo = "Give it more memory in its settings, or roll back that deploy."
 	}
-	memoryAction := &CauseAction{Label: "Change its memory", Link: servicePage(ws, svc, "resources")}
+	memoryAction := &CauseAction{Label: "Change its memory", Link: servicePage(ctx, r.pool(), ws, svc, "resources")}
 	// 2. Docker said it ran out of memory.
 	if hasExit && oom {
 		text := "It ran out of memory."
@@ -178,7 +178,7 @@ func (r *Rules) ServiceCause(ctx context.Context, ws, svc, server uuid.UUID, kin
 			text, short = "The command that starts it is not allowed to run (exit 126).", "command not allowed"
 		}
 		return &Cause{Strength: Known, Text: text, Short: short, Todo: "Check the start command in its Source & build settings.",
-			Action: &CauseAction{Label: "Open Source & build", Link: servicePage(ws, svc, "source")}}
+			Action: &CauseAction{Label: "Open Source & build", Link: servicePage(ctx, r.pool(), ws, svc, "source")}}
 	}
 	// 5. A database it uses is down.
 	if name, id, ok := r.databaseDown(ctx, ws, svc); ok {
@@ -205,5 +205,5 @@ func (r *Rules) ServiceCause(ctx context.Context, ws, svc, server uuid.UUID, kin
 		facts = append(facts, Fact{Text: fmt.Sprintf("Memory was at %.0f%% of its limit", last*100)})
 	}
 	return &Cause{Strength: NoClear, Text: "Nothing Stackstead checks explains it.", Short: "no clear cause", Facts: facts,
-		Action: &CauseAction{Label: "See its last log lines", Link: logsAt(ws, svc, began)}}
+		Action: &CauseAction{Label: "See its last log lines", Link: logsAt(ctx, r.pool(), ws, svc, began)}}
 }

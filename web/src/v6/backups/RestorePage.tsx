@@ -11,6 +11,7 @@ import { Confirm } from '@/components/confirm'
 import { Button } from '@/components/ui/button'
 import { when } from '@/lib/format'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
+import { usePartHref } from '../apps/PartChoice'
 import { Dot, type DotTone } from '../dot'
 import { Go } from '../link'
 import { MORE, Section } from '../section'
@@ -47,6 +48,7 @@ export function RestorePage({ id }: { id: string }) {
 	const w = useCurrentWorkspace()
 	const qc = useQueryClient()
 	const r = useQuery(restoreQuery(w.id, id))
+	const back = usePartHref(r.data?.serviceId, 'backups')
 	const dev = atLeast(w.role, 'developer')
 	const admin = atLeast(w.role, 'admin')
 	const [password] = useState(() => restorePasswords.get(id))
@@ -182,7 +184,7 @@ export function RestorePage({ id }: { id: string }) {
 					)}
 				</Section>
 			</div>
-			<Go href={`/w/${w.id}/services/${x.serviceId}/backups`} className={`${MORE} mt-7`}>
+			<Go href={back ?? `/w/${w.id}/backups`} className={`${MORE} mt-7`}>
 				Back to its backups
 			</Go>
 			<Confirm

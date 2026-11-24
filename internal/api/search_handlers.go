@@ -7,6 +7,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -97,6 +98,17 @@ func (s *server) search(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	base := "/w/" + ws.String()
+	// A part is a tab of its app, with its environment and the part chosen.
+	partTo := func(env, svc uuid.UUID, tab string) string {
+		at := where[env]
+		v := url.Values{"env": {at.envNm}}
+		p := base + "/projects/" + at.projectID.String()
+		if tab != "" {
+			p += "/" + tab
+			v.Set("part", svc.String())
+		}
+		return p + "?" + v.Encode()
+	}
 	like := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q) + "%"
 	lower := strings.ToLower(q)
 	groups := []searchGroup{}
@@ -117,11 +129,11 @@ func (s *server) search(w http.ResponseWriter, r *http.Request) {
 			var id, env uuid.UUID
 			var name, status string
 			if rows.Scan(&id, &env, &name, &status, &g.Total) == nil {
-				at, path := where[env], "/services/"
+				at, to := where[env], partTo(env, id, "deployments")
 				if kind == "database" {
-					path = "/databases/"
+					to = base + "/databases/" + id.String()
 				}
-				g.Items = append(g.Items, searchItem{id.String(), name, at.project + " · " + at.envNm, status, base + path + id.String()})
+				g.Items = append(g.Items, searchItem{id.String(), name, at.project + " · " + at.envNm, status, to})
 			}
 		}
 		rows.Close()
@@ -164,7 +176,7 @@ func (s *server) search(w http.ResponseWriter, r *http.Request) {
 
 	// Addresses: a service's own domains; a whole address opens its service.
 	ag := searchGroup{Kind: "addresses", Items: []searchItem{}}
-	rows, err = s.Pool.Query(ctx, `select d.host, sv.id, sv.name, count(*) over ()
+	rows, err = s.Pool.Query(ctx, `select d.host, sv.id, sv.environment_id, sv.name, count(*) over ()
 		from domains d join services sv on sv.id = d.service_id
 		where d.workspace_id = $1 and sv.environment_id = any($2) and sv.restore_of is null and d.host ilike $3
 		order by lower(d.host) limit $4`, ws, envIDs, like, searchEach)
@@ -174,11 +186,11 @@ func (s *server) search(w http.ResponseWriter, r *http.Request) {
 	}
 	for rows.Next() {
 		var host, name string
-		var svc uuid.UUID
-		if rows.Scan(&host, &svc, &name, &ag.Total) == nil {
-			to := base + "/services/" + svc.String()
+		var svc, env uuid.UUID
+		if rows.Scan(&host, &svc, &env, &name, &ag.Total) == nil {
+			to := partTo(env, svc, "deployments")
 			if setup {
-				to += "/domains"
+				to = partTo(env, svc, "domains")
 			}
 			ag.Items = append(ag.Items, searchItem{ID: svc.String(), Label: host, Hint: name, To: to})
 			if strings.EqualFold(host, q) {
@@ -260,9 +272,9 @@ func (s *server) search(w http.ResponseWriter, r *http.Request) {
 			if rows.Scan(&name, &env, &svc, &svcName, &vg.Total) == nil {
 				at := where[env]
 				it := searchItem{ID: name, Label: name, Hint: "Shared in " + at.project + " · " + at.envNm,
-					To: base + "/projects/" + at.projectID.String() + "/variables?env=" + at.envNm}
+					To: base + "/projects/" + at.projectID.String() + "/variables?" + url.Values{"env": {at.envNm}}.Encode()}
 				if svc != nil {
-					it.ID, it.Hint, it.To = svc.String()+"/"+name, svcName, base+"/services/"+svc.String()+"/variables"
+					it.ID, it.Hint, it.To = svc.String()+"/"+name, svcName, partTo(env, *svc, "variables")
 				}
 				vg.Items = append(vg.Items, it)
 			}

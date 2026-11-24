@@ -51,7 +51,17 @@ const projects = [
 				serverId: 'sv1',
 				serverName: 'edge-01',
 				gitBranch: 'main',
-				services: [],
+				services: [
+					{
+						id: 's1',
+						name: 'booking-api',
+						kind: 'app',
+						status: 'running',
+						image: 'ghcr.io/hp/booking-api',
+						tag: 'v2.3.1',
+						groupId: null,
+					},
+				],
 			},
 		],
 	},
@@ -84,6 +94,13 @@ function api(svc: () => object, extra: Record<string, Reply | ((b: unknown) => R
 	})
 }
 
+/** The part's old Settings address opens the app's Settings, Code & build; Change opens where it comes from. */
+async function openSource() {
+	renderAt('/w/w1/projects/p1/settings?part=s1&sec=code')
+	await userEvent.click(await screen.findByRole('button', { name: 'Change Comes from' }))
+	await screen.findByRole('dialog')
+}
+
 describe('service source', () => {
 	it('switching to Git says nothing changes until a deploy', async () => {
 		let active: 'registry' | 'git' = 'registry'
@@ -94,7 +111,7 @@ describe('service source', () => {
 			},
 			[`POST ${W}/services/s1/deploy`]: { body: { deploymentId: 'd9' } },
 		})
-		renderAt('/w/w1/services/s1?tab=settings')
+		await openSource()
 		await userEvent.click(await screen.findByRole('radio', { name: 'Build from Git' }))
 		expect(calls.find((c) => c.method === 'PUT' && c.path.endsWith('/source/active'))?.body).toEqual({
 			to: 'git',
@@ -112,7 +129,7 @@ describe('service source', () => {
 			[`PUT ${W}/services/s1/source`]: { body: { ok: true } },
 			[`PUT ${W}/services/s1/source/active`]: { body: { ok: true } },
 		})
-		renderAt('/w/w1/services/s1?tab=settings')
+		await openSource()
 		await userEvent.click(await screen.findByRole('radio', { name: 'Build from Git' }))
 		expect(calls.some((c) => c.path.endsWith('/source/active'))).toBe(false)
 		await userEvent.type(await screen.findByLabelText('Search'), 'book')
@@ -131,7 +148,7 @@ describe('service source', () => {
 		const calls = api(() => service('git'), {
 			[`PUT ${W}/services/s1/source`]: apiError(422, 'invalid', msg),
 		})
-		renderAt('/w/w1/services/s1?tab=settings')
+		await openSource()
 		const df = await screen.findByLabelText('Dockerfile')
 		await userEvent.clear(df)
 		await userEvent.type(df, 'docker/Dockerfile.api')
@@ -157,7 +174,7 @@ describe('service source', () => {
 			},
 			[`PUT ${W}/services/s1/source`]: { body: { ok: true } },
 		})
-		renderAt('/w/w1/services/s1?tab=settings')
+		await openSource()
 		await userEvent.click(await screen.findByRole('radio', { name: 'Build from Git' }))
 		await userEvent.click(
 			await screen.findByRole('button', { name: 'Build without a Dockerfile (Railpack)' }),

@@ -16,19 +16,23 @@ const LINK = cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'text-ink-2')
 
 /** The open part. */
 export function PartPanel({
+	app,
 	ws,
 	part,
 	onClose,
 	developer = true,
 }: {
 	ws: string
+	/** The app the part is in: an app part's links are the app's tabs, with the part chosen. */
+	app: string
 	part: MapPart
 	onClose: () => void
 	/** Logs and settings need a developer; viewers get the pages they may open. */
 	developer?: boolean
 }) {
 	const st = partState(part)
-	const base = part.kind === 'database' ? `/w/${ws}/databases/${part.id}` : `/w/${ws}/services/${part.id}`
+	const base = `/w/${ws}/databases/${part.id}`
+	const tab = (t: string) => `/w/${ws}/projects/${app}/${t}?part=${part.id}`
 	const all: [string, string, boolean][] =
 		part.kind === 'database'
 			? [
@@ -37,10 +41,10 @@ export function PartPanel({
 					['Settings', `${base}/settings`, developer],
 				]
 			: [
-					['Open', base, true],
-					['Logs', `${base}/logs`, developer],
-					['Metrics', `${base}/metrics`, true],
-					['Settings', `${base}/source`, developer],
+					['Deployments', tab('deployments'), true],
+					['Logs', tab('logs'), developer],
+					['Metrics', tab('metrics'), true],
+					['Settings', tab('settings'), developer],
 				]
 	const links = all.filter((l) => l[2])
 	const address = part.port ? `${part.name}:${part.port}` : ''

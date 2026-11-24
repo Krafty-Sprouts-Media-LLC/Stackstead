@@ -220,7 +220,7 @@ describe('one app', () => {
 		const tabs = screen.getByRole('navigation', { name: 'App sections' })
 		expect(within(tabs).getByRole('link', { name: 'Deployments' })).toHaveAttribute(
 			'href',
-			'/w/w1/services/v1/deployments',
+			'/w/w1/projects/p1/deployments',
 		)
 		const map = await screen.findByRole('group', { name: /parts and what reaches what/ })
 		expect(map.querySelector('[data-wire="v1>v2"]')).not.toBeNull()
@@ -256,7 +256,8 @@ describe('one app', () => {
 	it('a developer adds a part from the app page; a viewer cannot', async () => {
 		api('developer', [booking])
 		renderAt('/w/w1/projects/p1')
-		await userEvent.click(await screen.findByRole('button', { name: 'Add a part' }))
+		await userEvent.click(await screen.findByRole('button', { name: 'More' }))
+		await userEvent.click(await screen.findByRole('menuitem', { name: 'Add a part' }))
 		expect(await screen.findByRole('dialog')).toBeInTheDocument()
 	})
 
@@ -264,7 +265,10 @@ describe('one app', () => {
 		api('viewer', [booking])
 		renderAt('/w/w1/projects/p1')
 		await screen.findByRole('group', { name: /parts and what reaches what/ })
-		expect(screen.queryByRole('button', { name: 'Add a part' })).not.toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Deploy' })).not.toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'More' }))
+		await screen.findByRole('menu')
+		expect(screen.queryByRole('menuitem', { name: 'Add a part' })).not.toBeInTheDocument()
 	})
 
 	it('shows its To do and exceptions, and ticks one off', async () => {
@@ -395,7 +399,7 @@ describe('review fixes', () => {
 		const map = await screen.findByRole('group', { name: /parts and what reaches what/ })
 		await userEvent.click(within(map).getByRole('button', { name: /^web/ }))
 		const panel = screen.getByRole('region', { name: 'web' })
-		expect(within(panel).getByRole('link', { name: 'Open' })).toBeInTheDocument()
+		expect(within(panel).getByRole('link', { name: 'Deployments' })).toBeInTheDocument()
 		expect(within(panel).queryByRole('link', { name: 'Logs' })).not.toBeInTheDocument()
 		expect(within(panel).queryByRole('link', { name: 'Settings' })).not.toBeInTheDocument()
 	})

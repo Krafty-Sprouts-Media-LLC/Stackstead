@@ -151,13 +151,6 @@ describe('one server', () => {
 		expect(await screen.findByRole('heading', { level: 1, name: 'Server not found' })).toBeInTheDocument()
 	})
 
-	it('the sidebar’s Overview address opens the Overview, not Settings', async () => {
-		api(server())
-		const router = renderAt('/w/w1/servers/s1/overview')
-		await waitFor(() => expect(router.state.location.pathname).toBe('/w/w1/servers/s1'))
-		expect(await screen.findByRole('region', { name: 'Figures' })).toBeInTheDocument()
-	})
-
 	it('a failed read of what runs here says so, not that nothing runs', async () => {
 		api(server(), {
 			[`GET ${W}/overview?range=1h`]: {

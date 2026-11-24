@@ -61,6 +61,13 @@ const booking: Project = {
 	],
 }
 
+const WEB_SETTINGS = {
+	port: 3000,
+	health: { kind: 'http', path: '/', timeout: '5m0s' },
+	replicas: 1,
+	stopGrace: '30s',
+}
+
 /** The API for a signed-in person (u1) with role in w1 who may see projects. */
 function api(role: Role, projects: Project[], extra: Record<string, Reply | ((b: unknown) => Reply)> = {}) {
 	return mockApi({
@@ -86,6 +93,22 @@ function api(role: Role, projects: Project[], extra: Record<string, Reply | ((b:
 		},
 		'GET /api/v1/workspaces/w1/environments/e1/staged': { body: { changes: [] } },
 		'GET /api/v1/workspaces/w1/environments/e2/staged': { body: { changes: [] } },
+		'GET /api/v1/workspaces/w1/services/v1': {
+			body: {
+				id: 'v1',
+				name: 'web',
+				kind: 'app',
+				status: 'running',
+				image: 'ghcr.io/acme/web',
+				tag: '1.4',
+				groupId: null,
+				environmentId: 'e1',
+				projectId: 'p1',
+				settings: WEB_SETTINGS,
+				liveSettings: WEB_SETTINGS,
+				createdAt: '2026-11-01T10:00:00Z',
+			},
+		},
 		...extra,
 	})
 }
@@ -139,8 +162,8 @@ describe('project sections (backups, shared variables, settings)', () => {
 				body: { id: 'e3', secretsToSet: ['STRIPE_KEY'] },
 			},
 		})
-		renderAt('/w/w1/projects/p1/settings')
-		await userEvent.click((await screen.findAllByRole('button', { name: 'Add environment' }))[0])
+		renderAt('/w/w1/projects/p1/environments')
+		await userEvent.click(await screen.findByRole('button', { name: 'Add environment' }))
 		const dialog = await screen.findByRole('dialog')
 		await userEvent.type(within(dialog).getByLabelText('Name'), 'qa')
 		await userEvent.click(within(dialog).getByRole('button', { name: 'Make the copy' }))
@@ -154,16 +177,26 @@ describe('project sections (backups, shared variables, settings)', () => {
 		expect(calls.find((c) => c.path.endsWith('/e1/copy'))?.body).toEqual({ name: 'qa', serverId: 's1' })
 	})
 
-	it('admin cannot delete a project, owner can', async () => {
+	it('admin renames the app but cannot delete it, owner can', async () => {
 		api('admin', [booking])
-		renderAt('/w/w1/projects/p1/settings')
-		expect(await screen.findByRole('button', { name: 'Rename' })).toBeInTheDocument()
-		expect(screen.queryByRole('button', { name: 'Delete project' })).not.toBeInTheDocument()
+		renderAt('/w/w1/projects/p1/settings?sec=danger')
+		await screen.findByRole('region', { name: 'Danger zone' })
+		expect(screen.getByRole('button', { name: 'Change Name of the app' })).toBeInTheDocument()
+		const line = document.getElementById('set-deleteApp') as HTMLElement
+		expect(within(line).getByRole('button', { name: 'Delete' })).toBeDisabled()
 	})
 
-	it('environments are a panel in Settings, each with its server', async () => {
+	it('an owner deletes the app from Danger zone', async () => {
 		api('owner', [booking])
-		renderAt('/w/w1/projects/p1/settings')
+		renderAt('/w/w1/projects/p1/settings?sec=danger')
+		await screen.findByRole('region', { name: 'Danger zone' })
+		const owned = document.getElementById('set-deleteApp') as HTMLElement
+		expect(within(owned).getByRole('button', { name: 'Delete' })).toBeEnabled()
+	})
+
+	it('environments are their own tab, each with its server', async () => {
+		api('owner', [booking])
+		renderAt('/w/w1/projects/p1/environments')
 		const panel = await screen.findByRole('region', { name: 'Environments' })
 		expect(within(panel).getByText('production')).toBeInTheDocument()
 		expect(within(panel).getByText('staging')).toBeInTheDocument()

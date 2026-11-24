@@ -52,6 +52,7 @@ import {
 import { ServiceBackups } from '@/v6/backups/ServiceBackups'
 import { copy } from '@/v6/copy'
 import { atLeast, type MyWorkspace, useCurrentWorkspace } from '@/workspace'
+import { partHref } from '../apps/PartChoice'
 import { Empty } from '../empty'
 import { A, Go } from '../link'
 import { ToneWord } from '../part/tone'
@@ -357,6 +358,7 @@ function useLinks(c: Ctx) {
 
 function LinkedApps({ c }: { c: Ctx }) {
 	const qc = useQueryClient()
+	const projects = useQuery(projectsQuery(c.w.id))
 	const links = useLinks(c)
 	const [linking, setLinking] = useState(false)
 	const [unlinking, setUnlinking] = useState<ServiceSummary | null>(null)
@@ -409,9 +411,9 @@ function LinkedApps({ c }: { c: Ctx }) {
 							id: 'app',
 							h: 'App',
 							cell: (r) => (
-								<A to="/w/$ws/services/$id" params={{ ws: c.w.id, id: r.app.id }}>
+								<Go href={partHref(projects.data, c.w.id, r.app.id) ?? `/w/${c.w.id}/projects`}>
 									{r.app.name}
-								</A>
+								</Go>
 							),
 						},
 						{ id: 'gets', h: 'Gets', cell: (r) => <span className="font-mono text-note">{r.gets}</span> },
@@ -645,7 +647,7 @@ function ConnectFromComputer({ c }: { c: Ctx }) {
 							<Cmd text={`stackstead login --url ${window.location.origin} --token ss_p_...`} />
 							<p className="mt-1 text-note text-ink-3">
 								Make a personal token in{' '}
-								<A to="/w/$ws/settings/$section" params={{ ws: c.w.id, section: 'tokens' }}>
+								<A to="/w/$ws/settings/$section" params={{ ws: c.w.id, section: 'account' }}>
 									Settings, API tokens
 								</A>
 								. It is shown once.

@@ -1,8 +1,6 @@
 // v6's app header (redesign/v6 VIEWS.app): the app's tile, name and state, its
-// address, server and last deploy, and its tabs. Overview is v6; the tabs not
-// rebuilt yet open today's pages of the app's main part (its first part with
-// an address, else its first app part) or of the project, and turn v6 one
-// release at a time.
+// address, server and last deploy, and its tabs, every one at the app's own
+// address. Every page of an app draws them through apps/AppTop.
 import type { ReactNode } from 'react'
 import type { Role } from '@/api/types'
 import { cn } from '@/lib/utils'
@@ -33,51 +31,51 @@ export function AppTile({ name, large }: { name: string; large?: boolean }) {
 	)
 }
 
-/** The app's tabs. */
+/** The app's tabs (redesign/v6 apps.js APP_TABS), each at the app's own address, plus Backups until the
+ * Backups page shows each app's runs in place. */
 export function AppTabs({
 	ws,
 	app,
-	main,
 	current,
 	memberRole,
 }: {
 	ws: string
 	app: string
-	main?: string
-	/** The tab shown: the Overview, or one of the app's own sections. */
-	current: 'overview' | 'variables' | 'backups' | 'settings'
+	/** The tab shown. */
+	current: string
 	memberRole: Role
 }) {
 	const dev = atLeast(memberRole, 'developer')
-	const part = main ? `/w/${ws}/services/${main}` : undefined
 	const project = `/w/${ws}/projects/${app}`
-	const tabs: [string, string | undefined, boolean][] = [
-		['Overview', project, true],
-		['Deployments', part && `${part}/deployments`, true],
-		['Metrics', part && `${part}/metrics`, true],
-		['Logs', part && `${part}/logs`, dev],
-		['Variables', `${project}/variables`, dev],
-		['Domains', part && `${part}/domains`, dev],
-		['Backups', `${project}/backups`, true],
-		['Settings', `${project}/settings`, dev],
+	const all: [id: string, name: string, may: boolean][] = [
+		['overview', 'Overview', true],
+		['deployments', 'Deployments', true],
+		['environments', 'Environments', true],
+		['metrics', 'Metrics', true],
+		['logs', 'Logs', dev],
+		['terminal', 'Terminal', dev],
+		['variables', 'Variables', dev],
+		['domains', 'Domains', dev],
+		['backups', 'Backups', true],
+		['settings', 'Settings', dev],
+		['way', 'Stackstead way', true],
 	]
+	const tabs = all.filter(([, , may]) => may)
 	return (
 		<nav
 			aria-label="App sections"
-			className="mt-5 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line"
+			className="mt-5 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line [scrollbar-width:none]"
 		>
-			{tabs
-				.filter(([, href, may]) => href && may)
-				.map(([name, href]) => (
-					<Go
-						key={name}
-						href={href as string}
-						aria-current={name.toLowerCase() === current ? 'page' : undefined}
-						className="-mb-px shrink-0 border-b-2 border-transparent px-2.5 py-2.5 text-ui font-medium whitespace-nowrap text-ink-3 hover:text-ink current:border-ink current:text-ink"
-					>
-						{name}
-					</Go>
-				))}
+			{tabs.map(([id, name]) => (
+				<Go
+					key={id}
+					href={id === 'overview' ? project : `${project}/${id}`}
+					aria-current={id === current ? 'page' : undefined}
+					className="-mb-px shrink-0 border-b-2 border-transparent px-2.5 py-2.5 text-ui font-medium whitespace-nowrap text-ink-3 hover:text-ink current:border-ink current:text-ink"
+				>
+					{name}
+				</Go>
+			))}
 		</nav>
 	)
 }

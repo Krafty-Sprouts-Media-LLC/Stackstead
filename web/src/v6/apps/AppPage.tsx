@@ -5,8 +5,6 @@
 // stays here: adding a part or a Compose file, the changes waiting to deploy,
 // bringing data from Dokploy, and the app's To do (the Stackstead way).
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
-import { ExternalLinkIcon, PlusIcon, ServerIcon } from 'lucide-react'
 import { useState } from 'react'
 import { alertsQuery } from '@/api/alerts'
 import { appMapQuery } from '@/api/app-map'
@@ -15,15 +13,12 @@ import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { StagedBar } from '@/v6/part/StagedBar'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
-import { AppHeader, AppTabs } from '../app/app-header'
 import { PartPanel } from '../app/part-panel'
 import { PartsMap } from '../app/parts-map'
-import { Dot } from '../dot'
 import { Go } from '../link'
 import { Problem } from '../problem'
 import { Section } from '../section'
-import { Seg } from '../seg'
-import { appState } from './AppsPage'
+import { AppTop } from './AppTop'
 import { ComposeImportDialog } from './ComposeImport'
 import { NewServiceDialog } from './NewServiceDialog'
 import { ProjectStandard } from './ProjectStandard'
@@ -37,7 +32,6 @@ const fmt = (b: number) =>
 /** One app's page; env is the environment's name from the address. */
 export function AppPage({ id, env }: { id: string; env?: string }) {
 	const w = useCurrentWorkspace()
-	const navigate = useNavigate()
 	const projects = useQuery(projectsQuery(w.id))
 	const p = projects.data?.find((x) => x.id === id)
 	const envs = p?.environments ?? []
@@ -77,90 +71,13 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	const dev = atLeast(w.role, 'developer')
 	const owner = w.role === 'owner'
 	// The header speaks of the environment shown, never of another one.
-	const st = appState(m?.parts ?? [], trouble)
-	const last = (deps.data ?? []).find((d) => d.projectId === p.id && (!shown || d.environmentId === shown.id))
 	const selPart = parts.find((x) => x.id === selected)
 	const set = parts.reduce((t, x) => t + (x.limitBytes || x.memBytes), 0)
 	const freshData = parts.some((x) => x.kind === 'database' && x.status === 'new')
 
 	return (
 		<div className="mx-auto max-w-270 py-3">
-			<AppHeader
-				name={p.name}
-				state={
-					<span className="inline-flex items-center gap-1.5 text-ui font-medium tracking-normal">
-						<Dot tone={st.tone} />
-						{st.word}
-					</span>
-				}
-				meta={
-					<>
-						{address && (
-							<a
-								href={`https://${address}`}
-								target="_blank"
-								rel="noreferrer"
-								className="inline-flex items-center gap-1 text-brand hover:underline"
-							>
-								{address}
-								<ExternalLinkIcon className="size-3.5" aria-hidden="true" />
-							</a>
-						)}
-						{m?.environment && (
-							<Go
-								href={`/w/${w.id}/servers/${m.environment.serverId}`}
-								className="inline-flex items-center gap-1.5 hover:text-ink"
-							>
-								<ServerIcon className="size-3.5 text-ink-3" aria-hidden="true" />
-								{m.environment.serverName}
-							</Go>
-						)}
-						{last && (
-							<Go href={`/w/${w.id}/deployments/${last.id}`} className="hover:text-ink">
-								Last deploy {last.commit ? last.commit.slice(0, 7) : last.tag},{' '}
-								{new Date(last.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
-							</Go>
-						)}
-					</>
-				}
-				actions={
-					<>
-						{main && dev && (
-							<Go href={`/w/${w.id}/services/${main.id}`} className={OUTLINE}>
-								Deploy
-							</Go>
-						)}
-						{dev && shown && (
-							<button
-								type="button"
-								className={buttonVariants({ size: 'sm' })}
-								onClick={() => setAdding(true)}
-							>
-								<PlusIcon aria-hidden="true" />
-								Add a part
-							</button>
-						)}
-					</>
-				}
-			/>
-			<AppTabs ws={w.id} app={p.id} main={main?.id} current="overview" memberRole={w.role} />
-
-			{envs.length > 1 && m?.environment && (
-				<div className="mt-4 flex flex-wrap items-center gap-3">
-					<Seg
-						label="Environment"
-						value={m.environment.name}
-						options={envs.map((e) => [e.name, e.name] as [string, string])}
-						onChange={(name) =>
-							navigate({ to: '/w/$ws/projects/$id', params: { ws: w.id, id: p.id }, search: { env: name } })
-						}
-						small
-					/>
-					<span className="text-note text-ink-3">
-						Each environment is a whole copy of {p.name}, with its own parts and data.
-					</span>
-				</div>
-			)}
+			<AppTop p={p} env={env} tab="overview" />
 
 			{shown && (
 				<div className="mt-4">
@@ -230,7 +147,13 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 								/>
 							)}
 							{selPart && (
-								<PartPanel ws={w.id} part={selPart} onClose={() => setSelected(null)} developer={dev} />
+								<PartPanel
+									ws={w.id}
+									app={p.id}
+									part={selPart}
+									onClose={() => setSelected(null)}
+									developer={dev}
+								/>
 							)}
 						</Section>
 						<div className="mt-9">
@@ -247,7 +170,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 							)}
 							{main && dev && (
 								<Go
-									href={`/w/${w.id}/services/${main.id}/domains`}
+									href={`/w/${w.id}/projects/${p.id}/domains?part=${main.id}`}
 									className="text-note text-brand hover:underline"
 								>
 									{address ? 'Its addresses' : 'Add an address'}

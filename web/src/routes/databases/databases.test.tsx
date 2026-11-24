@@ -228,7 +228,7 @@ describe('database page', () => {
 
 	it('admins allow developers to connect', async () => {
 		const calls = api('admin', PG, { [`PUT ${W}/databases/d1/tunnel-access`]: { body: { ok: true } } })
-		renderAt('/w/w1/databases/d1?tab=settings')
+		renderAt('/w/w1/databases/d1/settings')
 		await userEvent.click(await screen.findByRole('switch', { name: 'Allow developers to connect' }))
 		await userEvent.click(await screen.findByRole('button', { name: 'Allow developers' }))
 		expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ allow: true })
@@ -236,7 +236,7 @@ describe('database page', () => {
 
 	it('developers do not see the tunnel switch or the version change', async () => {
 		api('developer', PG)
-		renderAt('/w/w1/databases/d1?tab=settings')
+		renderAt('/w/w1/databases/d1/settings')
 		expect(await screen.findByText('Only owners can change the version.')).toBeInTheDocument()
 		expect(screen.queryByRole('switch', { name: 'Allow developers to connect' })).not.toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Change version' })).not.toBeInTheDocument()
@@ -245,7 +245,7 @@ describe('database page', () => {
 	it("shows the API's refusal of a major version change", async () => {
 		const msg = 'Major version upgrades need a dump and restore; they come with backups in Phase 4.'
 		api('owner', PG, { [`POST ${W}/databases/d1/upgrade`]: apiError(422, 'invalid', msg) })
-		renderAt('/w/w1/databases/d1?tab=settings')
+		renderAt('/w/w1/databases/d1/settings')
 		await userEvent.click(await screen.findByRole('radio', { name: '18' }))
 		await userEvent.click(screen.getByRole('button', { name: 'Change version' }))
 		expect(await screen.findByText(msg)).toBeInTheDocument()

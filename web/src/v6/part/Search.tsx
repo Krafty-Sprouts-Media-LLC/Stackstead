@@ -174,10 +174,12 @@ export function LogSearch({ s, at }: { s: Service; at?: string }) {
 	}
 	const submit = (e: FormEvent) => {
 		e.preventDefault()
+		// One reading of the clock, so the range is exactly its span.
+		const now = Date.now()
 		const r =
 			span >= 0
-				? { from: new Date(Date.now() - SPANS[span][1]).toISOString(), to: new Date().toISOString() }
-				: (range ?? { from: new Date(Date.now() - 3_600_000).toISOString(), to: new Date().toISOString() })
+				? { from: new Date(now - SPANS[span][1]).toISOString(), to: new Date(now).toISOString() }
+				: (range ?? { from: new Date(now - 3_600_000).toISOString(), to: new Date(now).toISOString() })
 		setRange(r)
 		setAround(null)
 		void run(r)

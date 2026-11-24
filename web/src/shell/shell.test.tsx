@@ -207,61 +207,67 @@ describe('the platform menu', () => {
 })
 
 describe("a thing's sections", () => {
-	it("a part's sections are tabs on its page, and its Settings lists its own", async () => {
+	it("an app's tabs are the drawing's, each at the app's own address", async () => {
 		api('owner')
-		renderAt('/w/w1/services/s1')
-		const tabs = await screen.findByRole('navigation', { name: 'booking-api' })
-		for (const label of ['Overview', 'Metrics', 'Deployments', 'Logs', 'Backups', 'Settings'])
+		renderAt('/w/w1/projects/p1')
+		const tabs = await screen.findByRole('navigation', { name: 'App sections' })
+		for (const label of [
+			'Overview',
+			'Deployments',
+			'Environments',
+			'Metrics',
+			'Logs',
+			'Terminal',
+			'Variables',
+			'Domains',
+			'Backups',
+			'Settings',
+			'Stackstead way',
+		])
 			expect(within(tabs).getByRole('link', { name: label })).toBeInTheDocument()
 		expect(within(tabs).getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page')
 		expect(within(tabs).getByRole('link', { name: 'Settings' })).toHaveAttribute(
 			'href',
-			'/w/w1/services/s1/source',
+			'/w/w1/projects/p1/settings',
 		)
-		expect(within(tabs).queryByRole('link', { name: 'Source & build' })).not.toBeInTheDocument()
-		expect(screen.getByRole('link', { name: 'Customer Portal' })).toHaveAttribute('href', '/w/w1/projects/p1')
-		expect(
-			screen.queryByRole('complementary', { name: 'Sidebar' })?.querySelector('[aria-label="booking-api"]'),
-		).toBeFalsy()
 	})
 
-	it("a part's Settings lists its sections beside the one shown", async () => {
+	it("an app's Settings lists its sections beside the one shown", async () => {
 		api('owner')
-		renderAt('/w/w1/services/s1/variables')
-		const list = await screen.findByRole('navigation', { name: 'Settings' })
+		renderAt('/w/w1/projects/p1/settings?part=s1')
+		const list = await screen.findByRole('navigation', { name: 'Sections' })
 		for (const label of [
-			'Source & build',
-			'Environment variables',
-			'Domains & routing',
-			'Reaching it',
-			'Resources & copies',
+			'Code & build',
+			'Parts & resources',
+			'Health & restarts',
+			'Addresses',
+			'Previews',
 			'Deploy behaviour',
+			'Scheduled jobs',
+			'Notifications',
 			'Danger zone',
 		])
 			expect(within(list).getByRole('link', { name: label })).toBeInTheDocument()
-		expect(within(list).getByRole('link', { name: 'Environment variables' })).toHaveAttribute(
-			'aria-current',
-			'page',
-		)
-		const tabs = screen.getByRole('navigation', { name: 'booking-api' })
+		expect(within(list).getByRole('link', { name: 'Code & build' })).toHaveAttribute('aria-current', 'page')
+		const tabs = screen.getByRole('navigation', { name: 'App sections' })
 		expect(within(tabs).getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page')
 	})
 
-	it('a viewer sees no Setup and no Logs', async () => {
+	it('a viewer sees no Logs, Terminal, Variables, Domains or Settings', async () => {
 		api('viewer')
-		renderAt('/w/w1/services/s1')
-		const nav = await screen.findByRole('navigation', { name: 'booking-api' })
+		renderAt('/w/w1/projects/p1')
+		const nav = await screen.findByRole('navigation', { name: 'App sections' })
 		expect(within(nav).getByRole('link', { name: 'Overview' })).toBeInTheDocument()
-		expect(within(nav).queryByRole('link', { name: 'Environment variables' })).not.toBeInTheDocument()
-		expect(within(nav).queryByRole('link', { name: 'Logs' })).not.toBeInTheDocument()
+		for (const label of ['Logs', 'Terminal', 'Variables', 'Domains', 'Settings'])
+			expect(within(nav).queryByRole('link', { name: label })).not.toBeInTheDocument()
 	})
 
-	it('a long part name is its whole heading, and wraps instead of widening the page', async () => {
+	it('a long part name wraps in its settings instead of widening the page', async () => {
 		const long = 'a-very-long-service-name-that-goes-on-and-on-past-sixty-chars'
 		api('owner', {}, long)
-		renderAt('/w/w1/services/s1')
-		const h1 = await screen.findByRole('heading', { level: 1, name: long })
-		expect(h1).toHaveClass('break-all')
+		renderAt('/w/w1/projects/p1/settings?part=s1&sec=parts')
+		const label = await screen.findByText(`${long}: copies`)
+		expect(label).toHaveClass('min-w-0')
 	})
 })
 

@@ -168,7 +168,9 @@ func TestSearch_ViewerNeverLedToARefusal(t *testing.T) {
 	}
 	_, out = f.search(viewer, "shop.example.com")
 	ex, _ := out["exact"].(map[string]any)
-	if ex == nil || ex["to"] != "/w/"+f.ws+"/services/"+f.shopSvc {
+	// A part opens as a tab of its app, with the part chosen; a viewer gets its Deployments.
+	if to, _ := ex["to"].(string); ex == nil || !strings.HasPrefix(to, "/w/"+f.ws+"/projects/") ||
+		!strings.Contains(to, "/deployments?") || !strings.Contains(to, "part="+f.shopSvc) {
 		t.Fatalf("a viewer's exact address = %v", out["exact"])
 	}
 	if strings.Contains(fmt.Sprint(out), "/domains") {

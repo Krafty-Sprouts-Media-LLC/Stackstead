@@ -46,7 +46,7 @@ const team = [
 describe('members', () => {
 	it('viewer sees no role selectors', async () => {
 		api('viewer', team)
-		renderAt('/w/w1/settings?tab=members')
+		renderAt('/w/w1/settings/people')
 		const people = await screen.findByRole('list', { name: 'People' })
 		expect(within(people).getAllByText(/@example.com/).length).toBeGreaterThan(0)
 		expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
@@ -55,7 +55,7 @@ describe('members', () => {
 
 	it('role descriptions match copy', async () => {
 		api('owner', team)
-		renderAt('/w/w1/settings?tab=members')
+		renderAt('/w/w1/settings/people')
 		await userEvent.click(await screen.findByRole('button', { name: 'Invite' }))
 		const dialog = await screen.findByRole('dialog')
 		for (const r of ['owner', 'admin', 'developer', 'viewer'] as Role[])
@@ -72,7 +72,7 @@ describe('members', () => {
 			member('bo@example.com', 'owner', 'u2'),
 			member('cy@example.com', 'developer', 'u3'),
 		])
-		renderAt('/w/w1/settings?tab=members')
+		renderAt('/w/w1/settings/people')
 		expect(await screen.findByRole('combobox', { name: 'Role for cy@example.com' })).toBeInTheDocument()
 		expect(screen.queryByRole('combobox', { name: 'Role for bo@example.com' })).not.toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Actions for bo@example.com' })).not.toBeInTheDocument()
@@ -84,7 +84,7 @@ describe('members', () => {
 
 	it('the last owner cannot leave', async () => {
 		api('owner', [member('ada@example.com', 'owner', 'u1'), member('cy@example.com', 'developer', 'u3')])
-		renderAt('/w/w1/settings?tab=members')
+		renderAt('/w/w1/settings/people')
 		expect(
 			await screen.findByText('A workspace needs at least one owner. Make someone else owner first.'),
 		).toBeInTheDocument()
@@ -97,7 +97,7 @@ describe('members', () => {
 				body: { inviteUrl: `https://ctl.example/invite/${(b as { email: string }).email}` },
 			}),
 		})
-		renderAt('/w/w1/settings?tab=members')
+		renderAt('/w/w1/settings/people')
 		await userEvent.click(await screen.findByRole('button', { name: 'Invite' }))
 		await userEvent.type(screen.getByLabelText('Email addresses'), 'dee@example.com, eli@example.com')
 		await userEvent.click(screen.getByRole('button', { name: 'Create invite links' }))
@@ -117,7 +117,7 @@ describe('members', () => {
 				body: { error: { code: 'invalid', message: msg } },
 			},
 		})
-		renderAt('/w/w1/settings?tab=members')
+		renderAt('/w/w1/settings/people')
 		await userEvent.click(await screen.findByRole('button', { name: 'More for bo@example.com' }))
 		await userEvent.click(await screen.findByRole('menuitem', { name: /^Remove from/ }))
 		const dialog = await screen.findByRole('alertdialog')
@@ -160,7 +160,7 @@ describe('people (instance admins)', () => {
 			},
 			true,
 		)
-		renderAt('/w/w1/settings?tab=people')
+		renderAt('/w/w1/settings/control/people')
 		const row = (await screen.findByText('zed@example.com')).closest('tr') as HTMLElement
 		expect(within(row).getByText('0')).toBeInTheDocument()
 		await userEvent.click(within(row).getByRole('button', { name: 'Actions for zed@example.com' }))
@@ -170,7 +170,7 @@ describe('people (instance admins)', () => {
 
 	it('is not offered to people who are not instance admins', async () => {
 		api('owner', team)
-		renderAt('/w/w1/settings?tab=people')
+		renderAt('/w/w1/settings/control/people')
 		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
 		expect(screen.queryByText('People on this installation')).not.toBeInTheDocument()
 	})
@@ -179,7 +179,7 @@ describe('people (instance admins)', () => {
 describe('Settings in the redesign', () => {
 	it("the control server's page holds everyone on the installation and every workspace", async () => {
 		api('owner', team, {}, true)
-		renderAt('/w/w1/settings/installation')
+		renderAt('/w/w1/settings/control/people')
 		expect(await screen.findByRole('heading', { level: 1, name: 'The control server' })).toBeInTheDocument()
 		expect(await screen.findByRole('heading', { name: /People on this installation/ })).toBeInTheDocument()
 		const sections = screen.getByRole('navigation', { name: 'Sections' })
@@ -192,7 +192,7 @@ describe('Settings in the redesign', () => {
 
 	it("the workspace's Settings are the drawing's eight sections, the shown one current", async () => {
 		api('owner', team)
-		renderAt('/w/w1/settings/tokens')
+		renderAt('/w/w1/settings/account')
 		const nav = await screen.findByRole('navigation', { name: 'Sections' })
 		expect(within(nav).getByRole('link', { name: 'Your account' })).toHaveAttribute('aria-current', 'page')
 		for (const name of [
@@ -210,7 +210,7 @@ describe('Settings in the redesign', () => {
 
 	it('a non-admin is not offered the control server page', async () => {
 		api('owner', team)
-		renderAt('/w/w1/settings/members')
+		renderAt('/w/w1/settings/people')
 		const nav = await screen.findByRole('navigation', { name: 'Sections' })
 		expect(within(nav).getByRole('link', { name: 'People' })).toHaveAttribute('href', '/w/w1/settings/people')
 		expect(within(nav).queryByText(/control server/i)).not.toBeInTheDocument()

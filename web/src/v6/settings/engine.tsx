@@ -146,7 +146,7 @@ function TextControl({ l }: { l: Line }) {
 	const v = String(l.value ?? '')
 	return (
 		<span className="flex min-w-0 items-center gap-3">
-			<span className={cn('min-w-0 truncate', l.mono && 'font-mono text-ui', !v && 'text-ink-3')}>
+			<span className={cn('min-w-0 truncate', l.mono && v && 'font-mono text-ui', !v && 'text-ink-3')}>
 				{v || l.empty || 'Empty'}
 			</span>
 			{l.save && !l.readonly && (

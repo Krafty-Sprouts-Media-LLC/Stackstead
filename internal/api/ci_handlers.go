@@ -150,13 +150,8 @@ func (s *server) ciDeploy(w http.ResponseWriter, r *http.Request, raw string, pa
 		return
 	}
 	id := out.(map[string]any)["deploymentId"].(uuid.UUID)
-	// The dashboard shows deployments on a service's page; a group's go to
-	// its first service by name.
-	page := target
-	if g, ok := in["groupId"]; ok {
-		_ = s.Pool.QueryRow(ctx, `select id from services where workspace_id = $1 and group_id = $2 order by name limit 1`, t.WorkspaceID, g).Scan(&page)
-	}
-	url := strings.TrimRight(s.publicURL(), "/") + "/w/" + t.WorkspaceID.String() + "/services/" + page.String() + "?tab=deployments"
+	// The deployment's own page: its steps and log as they happen.
+	url := strings.TrimRight(s.publicURL(), "/") + "/w/" + t.WorkspaceID.String() + "/deployments/" + id.String()
 	if r.URL.Query().Get("wait") == "false" {
 		writeJSON(w, http.StatusAccepted, map[string]any{"deploymentId": id, "status": "queued", "url": url})
 		return

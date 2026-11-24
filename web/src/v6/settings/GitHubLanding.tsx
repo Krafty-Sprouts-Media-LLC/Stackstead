@@ -54,10 +54,10 @@ export function GitHubLanding({ step, ws, ref }: GitHubReturn) {
 				{target && (
 					<Link
 						to="/w/$ws/settings/$section"
-						params={{ ws: target, section: 'git' }}
+						params={{ ws: target, section: 'github' }}
 						className={`mt-3 ${buttonVariants({ size: 'sm' })}`}
 					>
-						Back to Settings, Git
+						Back to Settings, GitHub
 					</Link>
 				)}
 			</div>

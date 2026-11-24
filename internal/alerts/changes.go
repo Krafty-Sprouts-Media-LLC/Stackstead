@@ -117,10 +117,10 @@ func changes(ctx context.Context, q db.Querier, ws, svc uuid.UUID, from, to time
 			c.Link = "/w/" + ws.String() + "/deployments/" + target
 		case "domain":
 			c.What = msg
-			c.Link = servicePage(ws, svc, "domains")
+			c.Link = servicePage(ctx, q, ws, svc, "domains")
 		default:
 			c.What = msg
-			c.Link = servicePage(ws, svc, "")
+			c.Link = servicePage(ctx, q, ws, svc, "")
 		}
 		out = append(out, c)
 	}

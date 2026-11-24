@@ -84,6 +84,7 @@ function NewService({
 	const navigate = useNavigate()
 	const projects = useQuery(projectsQuery(w.id))
 	const env = projects.data?.flatMap((p) => p.environments).find((e) => e.id === envId)
+	const app = projects.data?.find((p) => p.environments.some((e) => e.id === envId))
 	const [step, setStep] = useState<'choose' | 'image'>('choose')
 	const choices: Choice[] = [
 		...(atLeast(w.role, 'admin')
@@ -122,7 +123,14 @@ function NewService({
 
 	if (step === 'image')
 		return (
-			<FromImage ws={w.id} envId={envId} envName={env?.name} close={close} back={() => setStep('choose')} />
+			<FromImage
+				ws={w.id}
+				app={app?.id ?? ''}
+				envId={envId}
+				envName={env?.name}
+				close={close}
+				back={() => setStep('choose')}
+			/>
 		)
 	return (
 		<>
@@ -159,12 +167,15 @@ function NewService({
 }
 
 function FromImage({
+	app,
 	ws,
 	envId,
 	envName,
 	close,
 	back,
 }: {
+	/** The app the new part is in. */
+	app: string
 	ws: string
 	envId: string
 	envName?: string
@@ -226,7 +237,7 @@ function FromImage({
 					<Button
 						onClick={() => {
 							close()
-							navigate({ to: '/w/$ws/services/$id', params: { ws, id: made.id } })
+							navigate({ href: `/w/${ws}/projects/${app}/settings?part=${made.id}` })
 						}}
 					>
 						Open {made.name}
@@ -289,7 +300,7 @@ function FromImage({
 							<>
 								No login saved for {host}, so the image is pulled as public. For a private image,{' '}
 								{atLeast(w.role, 'admin') ? (
-									<A to="/w/$ws/settings/$section" params={{ ws, section: 'connections' }} onClick={close}>
+									<A to="/w/$ws/settings/$section" params={{ ws, section: 'general' }} onClick={close}>
 										add a registry login
 									</A>
 								) : (

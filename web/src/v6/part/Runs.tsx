@@ -38,11 +38,11 @@ export function RunsTab({ s }: { s: Service }) {
 			<Section title="Runs">
 				<Empty
 					title={`${s.name} has no schedule`}
-					text="It is kept running. Give it a schedule in Resources & copies to run it as a job instead: it starts for each run and stops when the command exits."
+					text="It is kept running. Give it a schedule in Settings, Scheduled jobs to run it as a job instead: it starts for each run and stops when the command exits."
 					action={
 						atLeast(w.role, 'developer') && (
 							<Go
-								href={`/w/${w.id}/services/${s.id}/resources`}
+								href={`/w/${w.id}/projects/${s.projectId}/settings?part=${s.id}&sec=jobs`}
 								className="inline-flex h-8 items-center rounded-lg border border-line-strong bg-surface px-3 text-ui font-medium hover:bg-sunken"
 							>
 								Set a schedule

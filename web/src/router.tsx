@@ -24,12 +24,12 @@ import { AuthLayout, FormError } from './auth/layout'
 import { isSignedOut, meQuery, safeRedirect, setupStatusQuery } from './auth/session'
 import { Button } from './components/ui/button'
 import { Shell } from './shell/shell'
-import { THINGS, type ThingKind, visibleSections } from './shell/things'
+import { type SectionKind, THINGS, visibleSections } from './shell/things'
 import { ActivityPage, WHO } from './v6/activity/ActivityPage'
 import { AlertsPage } from './v6/alerts/AlertsPage'
 import { AddAppPage } from './v6/apps/AddAppPage'
 import { AppPage } from './v6/apps/AppPage'
-import { ProjectPage, type ProjectSection as ProjectPart } from './v6/apps/AppSection'
+import { APP_SECTIONS, ProjectPage, type ProjectSection as ProjectPart } from './v6/apps/AppSection'
 import { AppsPage } from './v6/apps/AppsPage'
 import { CodePage } from './v6/auth/CodePage'
 import { InvitePage } from './v6/auth/InvitePage'
@@ -40,7 +40,7 @@ import { SetupPage } from './v6/auth/SetupPage'
 import { SignInPage } from './v6/auth/SignInPage'
 import { BACKUPS_PARTS, BackupsPage, type BackupsPart } from './v6/backups/BackupsPage'
 import { RestorePage } from './v6/backups/RestorePage'
-import { DatabasePage, type DatabaseTab } from './v6/databases/DatabasePage'
+import { DatabasePage } from './v6/databases/DatabasePage'
 import { DatabasesPage } from './v6/databases/DatabasesPage'
 import { DeploymentPage } from './v6/deployments/DeploymentPage'
 import { DeploymentsPage } from './v6/deployments/DeploymentsPage'
@@ -49,8 +49,6 @@ import { ImportPage } from './v6/imports/ImportPage'
 import { ImportsPage } from './v6/imports/ImportsPage'
 import { NotFoundPage } from './v6/misc/NotFoundPage'
 import { WorkspaceGate } from './v6/misc/WorkspaceGate'
-import { ServicePage, type ServiceTab } from './v6/part/PartPage'
-import type { SetupSection } from './v6/part/Settings'
 import { RANGES } from './v6/ranges'
 import { ServerPage as ServerOverview } from './v6/servers/ServerPage'
 import { ServerPage, type ServerTab } from './v6/servers/ServerSection'
@@ -90,7 +88,7 @@ const str = (v: unknown) => (typeof v === 'string' && v !== '' ? v : undefined)
  * may open; anything else is not found (the same answer as a thing that is
  * not theirs). A scheduled service's runs are checked on its page.
  */
-function checkSection(kind: ThingKind, section: string, me: Me, ws: string) {
+function checkSection(kind: SectionKind, section: string, me: Me, ws: string) {
 	if (!THINGS[kind].some((g) => g.items.some((s) => s.id === section))) throw notFound()
 	const role = me.workspaces.find((w) => w.id === ws)?.role
 	const open = visibleSections(kind, { role, instanceAdmin: me.user.instanceAdmin }, { scheduled: true })
@@ -270,15 +268,7 @@ const serverRange = (s: Record<string, unknown>): { range?: MetricsRange } => ({
 const serverRoute = createRoute({
 	getParentRoute: () => wsRoute,
 	path: '/servers/$id',
-	validateSearch: (s: Record<string, unknown>): { tab?: ServerTab; range?: MetricsRange } => ({
-		tab: s.tab === 'settings' ? 'settings' : undefined,
-		...serverRange(s),
-	}),
-	// An old ?tab= address lands on its section.
-	beforeLoad: ({ params, search }) => {
-		if (search.tab === 'settings')
-			throw redirect({ to: '/w/$ws/servers/$id/$section', params: { ...params, section: 'settings' } })
-	},
+	validateSearch: serverRange,
 	component: function ServerRoute() {
 		const { id } = serverRoute.useParams()
 		const { range } = serverRoute.useSearch()
@@ -290,12 +280,7 @@ const serverSectionRoute = createRoute({
 	getParentRoute: () => wsRoute,
 	path: '/servers/$id/$section',
 	validateSearch: serverRange,
-	beforeLoad: ({ context, params, search }) => {
-		// The Overview is the server's own address (v6); the sidebar's link to it lands there.
-		if (params.section === 'overview')
-			throw redirect({ to: '/w/$ws/servers/$id', params: { ws: params.ws, id: params.id }, search })
-		return checkSection('server', params.section, context.me, params.ws)
-	},
+	beforeLoad: ({ context, params }) => checkSection('server', params.section, context.me, params.ws),
 	component: function ServerSection() {
 		const { id, section } = serverSectionRoute.useParams()
 		const { range } = serverSectionRoute.useSearch()
@@ -320,63 +305,30 @@ const projectRoute = createRoute({
 	},
 })
 
+/** An app's tabs only developers and above open (they show output, secrets or controls). */
+const DEV_TABS = new Set(['logs', 'terminal', 'variables', 'domains', 'settings'])
+
 const projectSectionRoute = createRoute({
 	getParentRoute: () => wsRoute,
 	path: '/projects/$id/$section',
-	validateSearch: (s: Record<string, unknown>): { env?: string } => ({ env: str(s.env) }),
-	beforeLoad: ({ context, params }) => checkSection('project', params.section, context.me, params.ws),
+	validateSearch: (
+		s: Record<string, unknown>,
+	): { env?: string; part?: string; sec?: string; at?: string } => ({
+		env: str(s.env),
+		part: str(s.part),
+		sec: str(s.sec),
+		// Logs open at this moment (an alert's "See its logs from then").
+		at: str(s.at),
+	}),
+	beforeLoad: ({ context, params }) => {
+		if (!(APP_SECTIONS as readonly string[]).includes(params.section)) throw notFound()
+		const role = context.me.workspaces.find((w) => w.id === params.ws)?.role
+		if (DEV_TABS.has(params.section) && !(role && role !== 'viewer')) throw notFound()
+	},
 	component: function ProjectSection() {
 		const { id, section } = projectSectionRoute.useParams()
-		const { env } = projectSectionRoute.useSearch()
-		return <ProjectPage key={id} id={id} env={env} section={section as ProjectPart} />
-	},
-})
-
-const SERVICE_TABS = new Set<string>(['deployments', 'logs', 'settings', 'runs'])
-
-const serviceRoute = createRoute({
-	getParentRoute: () => wsRoute,
-	path: '/services/$id',
-	validateSearch: (s: Record<string, unknown>): { tab?: ServiceTab } =>
-		typeof s.tab === 'string' && SERVICE_TABS.has(s.tab) ? { tab: s.tab as ServiceTab } : {},
-	// An old ?tab= address lands on its section; settings opens Source & build.
-	beforeLoad: ({ params, search }) => {
-		if (search.tab)
-			throw redirect({
-				to: '/w/$ws/services/$id/$section',
-				params: { ...params, section: search.tab === 'settings' ? 'source' : search.tab },
-			})
-	},
-	component: function ServiceRoute() {
-		const { id } = serviceRoute.useParams()
-		return <ServicePage key={id} id={id} tab="overview" />
-	},
-})
-
-/** The service page's tab for a section; Setup's sections are its settings until Task 10 splits them. */
-const SERVICE_TAB: Record<string, ServiceTab> = {
-	overview: 'overview',
-	metrics: 'metrics',
-	deployments: 'deployments',
-	runs: 'runs',
-	logs: 'logs',
-	backups: 'backups',
-}
-
-const serviceSectionRoute = createRoute({
-	getParentRoute: () => wsRoute,
-	path: '/services/$id/$section',
-	beforeLoad: ({ context, params }) => checkSection('service', params.section, context.me, params.ws),
-	component: function ServiceSection() {
-		const { id, section } = serviceSectionRoute.useParams()
-		return (
-			<ServicePage
-				key={id}
-				id={id}
-				tab={SERVICE_TAB[section] ?? 'settings'}
-				setup={section as SetupSection}
-			/>
-		)
+		const { env, part, sec } = projectSectionRoute.useSearch()
+		return <ProjectPage key={id} id={id} env={env} part={part} sec={sec} section={section as ProjectPart} />
 	},
 })
 
@@ -404,12 +356,6 @@ const databasesRoute = createRoute({
 const databaseRoute = createRoute({
 	getParentRoute: () => wsRoute,
 	path: '/databases/$id',
-	validateSearch: (s: Record<string, unknown>): { tab?: DatabaseTab } =>
-		s.tab === 'settings' ? { tab: 'settings' } : {},
-	beforeLoad: ({ params, search }) => {
-		if (search.tab === 'settings')
-			throw redirect({ to: '/w/$ws/databases/$id/$section', params: { ...params, section: 'settings' } })
-	},
 	component: function DatabaseRoute() {
 		const { id } = databaseRoute.useParams()
 		return <DatabasePage key={id} id={id} tab="overview" />
@@ -447,46 +393,9 @@ const activityRoute = createRoute({
 	},
 })
 
-/** Settings' old section names, and where their contents are now. */
-const OLD_SECTIONS: Record<string, string> = {
-	members: 'people',
-	connections: 'general',
-	git: 'github',
-	tokens: 'account',
-	ai: 'account',
-	'ai-assistant': 'assistant',
-	notifications: 'alerts',
-	installation: 'control/people',
-}
-
-/** Settings' older ?tab= names (before the sections had addresses), and where they lead now. */
-const OLD_TABS: Record<string, string> = {
-	members: 'people',
-	integrations: 'general',
-	github: 'github',
-	tokens: 'account',
-	control: 'control',
-	'two-step': 'account',
-	people: 'control/people',
-	workspaces: 'control/workspaces',
-}
-
-/** Goes to where an old Settings name's contents are now. */
-function toSettings(ws: string, to: string | undefined): void {
-	if (!to) return
-	const [section, sub] = to.split('/')
-	if (sub) throw redirect({ to: '/w/$ws/settings/control/$sub', params: { ws, sub } })
-	throw redirect({ to: '/w/$ws/settings/$section', params: { ws, section } })
-}
-
 const settingsRoute = createRoute({
 	getParentRoute: () => wsRoute,
 	path: '/settings',
-	validateSearch: (s: Record<string, unknown>): { tab?: string } =>
-		typeof s.tab === 'string' ? { tab: s.tab } : {},
-	beforeLoad: ({ params, search }) => {
-		if (search.tab) toSettings(params.ws, OLD_TABS[search.tab])
-	},
 	component: function Settings() {
 		return <WorkspaceSettings section="general" />
 	},
@@ -498,7 +407,6 @@ const settingsSectionRoute = createRoute({
 	getParentRoute: () => wsRoute,
 	path: '/settings/$section',
 	beforeLoad: ({ context, params }) => {
-		toSettings(params.ws, OLD_SECTIONS[params.section])
 		if (params.section === 'control') {
 			if (!isInstanceAdmin(context.me)) throw notFound()
 			return
@@ -528,9 +436,7 @@ const controlSettingsRoute = createRoute({
 const backupsRoute = createRoute({
 	getParentRoute: () => wsRoute,
 	path: '/backups',
-	beforeLoad: ({ params }) => {
-		throw redirect({ to: '/w/$ws/backups/$section', params: { ...params, section: 'coverage' } })
-	},
+	component: () => <BackupsPage section="coverage" />,
 })
 
 const backupsSectionRoute = createRoute({
@@ -620,8 +526,6 @@ export const routeTree = rootRoute.addChildren([
 			projectsRoute,
 			projectRoute,
 			projectSectionRoute,
-			serviceRoute,
-			serviceSectionRoute,
 			deploymentsRoute,
 			deploymentRoute,
 			databasesRoute,

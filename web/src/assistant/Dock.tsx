@@ -31,7 +31,14 @@ import { type Item, type Refusal, type Subject, useAssistant, useOptionalAssista
 /** What the page on screen is about, when it is a service or a server. */
 function usePageSubject(ws: string): Subject | null {
 	const path = useRouterState({ select: (s) => s.location.pathname })
-	const thing = thingAt(path)
+	// An app's tab with a part chosen (?part=) is about that part, as its own page was.
+	const part = useRouterState({
+		select: (s) =>
+			/\/projects\/[^/]+\/[^/]+$/.test(s.location.pathname)
+				? (s.location.search as { part?: string }).part
+				: undefined,
+	})
+	const thing = part ? { kind: 'service', id: part } : thingAt(path)
 	const isService = (thing?.kind === 'service' || thing?.kind === 'database') && !!thing.id
 	const svc = useQuery({ ...serviceQuery(ws, thing?.id ?? ''), enabled: isService })
 	const srv = useQuery({

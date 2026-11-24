@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"sync"
 	"time"
 
@@ -16,6 +17,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/robfig/cron/v3"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -94,17 +97,57 @@ type watched struct {
 	schedule       string
 }
 
-func servicePage(ws, svc uuid.UUID, section string) string {
-	p := "/w/" + ws.String() + "/services/" + svc.String()
-	if section != "" {
-		p += "/" + section
-	}
-	return p
+// partTabs maps what a link is for to the app tab it opens and, for Settings,
+// the section of it (the dashboard's /w/<ws>/projects/<app>/<tab>?part=<id>;
+// a part has no page of its own since the v6 rebuild, 2026-11-24).
+var partTabs = map[string][2]string{
+	"":          {"", ""},
+	"logs":      {"logs", ""},
+	"metrics":   {"metrics", ""},
+	"runs":      {"deployments", ""},
+	"backups":   {"backups", ""},
+	"domains":   {"domains", ""},
+	"variables": {"variables", ""},
+	"source":    {"settings", "code"},
+	"resources": {"settings", "parts"},
 }
 
-// logsAt links to a service's logs at the moment a problem started.
-func logsAt(ws, svc uuid.UUID, at time.Time) string {
-	return servicePage(ws, svc, "logs") + "?at=" + at.UTC().Format(time.RFC3339)
+// servicePage links to a part, as a tab of its app with the part and its
+// environment chosen. A part that is gone links to the apps.
+func servicePage(ctx context.Context, q db.Querier, ws, svc uuid.UUID, what string) string {
+	return partURL(ctx, q, ws, svc, what, nil)
+}
+
+func partURL(ctx context.Context, q db.Querier, ws, svc uuid.UUID, what string, extra url.Values) string {
+	base := "/w/" + ws.String()
+	var app uuid.UUID
+	var env string
+	if err := q.QueryRow(ctx, `select e.project_id, e.name from services s join environments e on e.id = s.environment_id
+		where s.id = $1 and s.workspace_id = $2`, svc, ws).Scan(&app, &env); err != nil {
+		return base + "/projects"
+	}
+	t := partTabs[what]
+	p := base + "/projects/" + app.String()
+	if t[0] != "" {
+		p += "/" + t[0]
+	}
+	v := url.Values{}
+	for k, x := range extra {
+		v[k] = x
+	}
+	v.Set("env", env)
+	if t[0] != "" {
+		v.Set("part", svc.String())
+	}
+	if t[1] != "" {
+		v.Set("sec", t[1])
+	}
+	return p + "?" + v.Encode()
+}
+
+// logsAt links to a part's logs at the moment a problem started.
+func logsAt(ctx context.Context, q db.Querier, ws, svc uuid.UUID, at time.Time) string {
+	return partURL(ctx, q, ws, svc, "logs", url.Values{"at": {at.UTC().Format(time.RFC3339)}})
 }
 
 // sweep ends, without a message, the open alerts whose subject is gone: a
@@ -201,7 +244,7 @@ func (r *Rules) errorsRule(ctx context.Context, s watched, now time.Time) error 
 			What:    fmt.Sprintf("%.0f%% of requests to %s failed in the last 5 minutes (%d of %d).", pct, s.name, bad, req),
 			Matters: "Visitors are seeing error pages.",
 			Todo:    "Open its logs at the moment it started to see what failed.",
-			Link:    logsAt(s.ws, s.id, now.Add(-errorsWindow)),
+			Link:    logsAt(ctx, r.pool(), s.ws, s.id, now.Add(-errorsWindow)),
 			Cause:   r.SiteCause(ctx, s.ws, s.id, s.server, KindErrors, r.began(ctx, s, KindErrors, now, errorsWindow), ""),
 		})
 	case req == 0 || bad*100 < req*errorsClearPct:
@@ -260,7 +303,7 @@ func (r *Rules) slowRule(ctx context.Context, s watched, now time.Time) error {
 			What:    fmt.Sprintf("Half the requests to %s took over %.1f s in the last 10 minutes.", s.name, *p50/1000),
 			Matters: "Visitors wait, and some leave.",
 			Todo:    "Open its charts to see when it slowed down, then its logs from that moment.",
-			Link:    servicePage(s.ws, s.id, "metrics"),
+			Link:    servicePage(ctx, r.pool(), s.ws, s.id, "metrics"),
 			Cause:   r.SiteCause(ctx, s.ws, s.id, s.server, KindSlow, r.began(ctx, s, KindSlow, now, slowWindow), ""),
 		})
 	case req == 0 || p50 != nil && *p50 < slowClearMs:
@@ -289,7 +332,7 @@ func (r *Rules) crashingRule(ctx context.Context, s watched, now time.Time) erro
 			Matters: "Each time, requests fail while a new copy starts, and the problem comes back.",
 			Todo:    "Open its logs at the moment it started to see why it stops.",
 			Detail:  detail,
-			Link:    logsAt(s.ws, s.id, *first),
+			Link:    logsAt(ctx, r.pool(), s.ws, s.id, *first),
 			Cause:   r.ServiceCause(ctx, s.ws, s.id, s.server, KindCrashing, r.crashBegan(ctx, s, *first), nil),
 		})
 	case n == 0:
@@ -344,7 +387,7 @@ func (r *Rules) stoppedRule(ctx context.Context, s watched, now time.Time) error
 		What:    s.name + " has had no running copy for " + Lasted(now.Sub(since)) + ".",
 		Matters: "Its site, and anything that depends on it, is down.",
 		Todo:    "Open its logs to see why it cannot start.",
-		Link:    logsAt(s.ws, s.id, since),
+		Link:    logsAt(ctx, r.pool(), s.ws, s.id, since),
 		Cause:   r.ServiceCause(ctx, s.ws, s.id, s.server, KindStopped, r.stoppedBegan(ctx, s, since), nil),
 	})
 }
@@ -373,7 +416,7 @@ func (r *Rules) missedRule(ctx context.Context, s watched, now time.Time) error 
 		What:    s.name + " was due to run at " + due.UTC().Format("2 Jan 15:04 UTC") + " and has not run.",
 		Matters: "Whatever it does on schedule (emails, clean-ups, reports) did not happen.",
 		Todo:    "Check that its server is online, then open its runs.",
-		Link:    servicePage(s.ws, s.id, "runs"),
+		Link:    servicePage(ctx, r.pool(), s.ws, s.id, "runs"),
 	})
 }
 
@@ -526,7 +569,7 @@ func (r *Rules) RunFinished(ctx context.Context, ws, svc uuid.UUID, outcome stri
 			What:    what,
 			Matters: "Whatever it does on schedule did not finish this time.",
 			Todo:    "Open its runs to read the output.",
-			Link:    servicePage(ws, svc, "runs"),
+			Link:    servicePage(ctx, r.pool(), ws, svc, "runs"),
 			Cause:   r.ServiceCause(ctx, ws, svc, uuid.Nil, KindRunFailed, at, &exitCode),
 		})
 	}

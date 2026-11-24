@@ -87,7 +87,7 @@ describe('Settings, Notifications', () => {
 
 	it('developers do not see Notifications', async () => {
 		api('developer', { [`GET ${W}/members`]: { body: { members: [], invites: [] } } })
-		renderAt('/w/w1/settings/members')
+		renderAt('/w/w1/settings/people')
 		await waitFor(() => expect(screen.getAllByRole('link').length).toBeGreaterThan(0))
 		expect(screen.queryByRole('link', { name: 'Notifications' })).not.toBeInTheDocument()
 	})

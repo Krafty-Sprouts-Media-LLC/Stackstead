@@ -160,9 +160,9 @@ describe('Backups on a service', () => {
 				return { body: { ok: true } }
 			},
 		})
-		renderAt('/w/w1/services/a1/backups')
+		renderAt('/w/w1/projects/p1/backups?part=a1')
 		expect(await screen.findByText(/What a backup of shop-web holds/)).toBeInTheDocument()
-		expect(screen.getByText(/SQLite/)).toBeInTheDocument()
+		expect(await screen.findByText(/SQLite/)).toBeInTheDocument()
 		await userEvent.click(await screen.findByRole('button', { name: 'Keep for good' }))
 		await waitFor(() => expect(kept).toEqual([{ keep: true }]))
 	})
@@ -173,7 +173,7 @@ describe('Backups on a service', () => {
 				body: { id: 'r1', username: 'restore', password: 'pw-shown-once-123456' },
 			},
 		})
-		const router = renderAt('/w/w1/services/a1/backups')
+		const router = renderAt('/w/w1/projects/p1/backups?part=a1')
 		await userEvent.click(await screen.findByRole('button', { name: 'Restore' }))
 		const dialog = await screen.findByRole('dialog')
 		await userEvent.click(within(dialog).getByRole('button', { name: /Restore into a test copy/ }))
@@ -183,7 +183,7 @@ describe('Backups on a service', () => {
 			storageId: 'st1',
 			parts: ['volumes'],
 		})
-		await router.navigate({ href: '/w/w1/services/a1/backups' })
+		await router.navigate({ href: '/w/w1/projects/p1/backups?part=a1' })
 		await router.navigate({ href: '/w/w1/backups/restores/r1' })
 		expect(await screen.findByText(/shop-web-restore-qwerty/)).toBeInTheDocument()
 		expect(screen.queryByText('pw-shown-once-123456')).not.toBeInTheDocument()
@@ -197,7 +197,7 @@ describe('Backups on a service', () => {
 				return { body: { id: 'r1' } }
 			},
 		})
-		renderAt('/w/w1/services/a1/backups')
+		renderAt('/w/w1/projects/p1/backups?part=a1')
 		await userEvent.click(await screen.findByRole('button', { name: 'Restore' }))
 		const dialog = await screen.findByRole('dialog')
 		await userEvent.click(within(dialog).getByRole('button', { name: /Replace the live data directly/ }))

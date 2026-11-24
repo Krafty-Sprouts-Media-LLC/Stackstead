@@ -74,16 +74,20 @@ describe('PartsMap', () => {
 })
 
 describe('PartPanel', () => {
-	it('shows its address to copy and links to its own pages', () => {
-		wrap(<PartPanel ws="w1" part={part({})} onClose={() => {}} />)
+	it("shows its address to copy and links to the app's tabs, with the part chosen", () => {
+		wrap(<PartPanel ws="w1" app="p1" part={part({})} onClose={() => {}} />)
 		expect(screen.getByRole('button', { name: /web:3000/ })).toBeInTheDocument()
-		expect(screen.getByRole('link', { name: 'Logs' })).toHaveAttribute('href', '/w/w1/services/web/logs')
+		expect(screen.getByRole('link', { name: 'Logs' })).toHaveAttribute(
+			'href',
+			'/w/w1/projects/p1/logs?part=web',
+		)
 	})
 
 	it("a database's pages are the database's", () => {
 		wrap(
 			<PartPanel
 				ws="w1"
+				app="p1"
 				part={part({ id: 'pg', name: 'pg', kind: 'database', port: 5432 })}
 				onClose={() => {}}
 			/>,
@@ -96,13 +100,13 @@ describe('PartPanel', () => {
 })
 
 describe('AppTabs', () => {
-	it('Overview is here; the tabs not rebuilt yet open today’s pages of the main part', () => {
-		wrap(<AppTabs ws="w1" app="p1" main="web" current="overview" memberRole="owner" />)
+	it("every tab is at the app's own address", () => {
+		wrap(<AppTabs ws="w1" app="p1" current="overview" memberRole="owner" />)
 		const tabs = screen.getByRole('navigation', { name: 'App sections' })
 		expect(within(tabs).getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page')
 		expect(within(tabs).getByRole('link', { name: 'Deployments' })).toHaveAttribute(
 			'href',
-			'/w/w1/services/web/deployments',
+			'/w/w1/projects/p1/deployments',
 		)
 		expect(within(tabs).getByRole('link', { name: 'Settings' })).toHaveAttribute(
 			'href',
@@ -111,7 +115,7 @@ describe('AppTabs', () => {
 	})
 
 	it('a viewer gets no Logs or Variables tab', () => {
-		wrap(<AppTabs ws="w1" app="p1" main="web" current="overview" memberRole="viewer" />)
+		wrap(<AppTabs ws="w1" app="p1" current="overview" memberRole="viewer" />)
 		const tabs = screen.getByRole('navigation', { name: 'App sections' })
 		expect(within(tabs).queryByRole('link', { name: 'Logs' })).not.toBeInTheDocument()
 		expect(within(tabs).queryByRole('link', { name: 'Variables' })).not.toBeInTheDocument()
