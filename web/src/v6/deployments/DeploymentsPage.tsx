@@ -133,7 +133,7 @@ function Opened({ ws, d, title }: { ws: string; d: WorkspaceDeployment; title: s
 					<li
 						key={s.key}
 						className={cn(
-							'grid grid-cols-[1.125rem_minmax(0,1fr)_auto] items-center gap-2.5 py-0.75 text-ui',
+							'flex items-center gap-2.5 py-0.75 text-ui',
 							s.state === 'failed'
 								? 'font-medium text-err-ink'
 								: s.state === 'running'
@@ -144,7 +144,7 @@ function Opened({ ws, d, title }: { ws: string; d: WorkspaceDeployment; title: s
 						)}
 					>
 						<StepMark state={s.state} />
-						<span>
+						<span className="min-w-0 flex-1">
 							{stepName(s.key, d)}
 							{s.message && <span className="block text-note font-normal text-ink-3">{s.message}</span>}
 						</span>
