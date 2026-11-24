@@ -1,62 +1,91 @@
 // Deployments, v6 (redesign/v6/views/more.js VIEWS.deployments, apps.js
-// depRow): what runs now first, then every deployment newest first, each with
-// its message, its app and environment, its parts, commit, how it started,
-// who, when and its state. A deployment opens in place with its steps and the
-// end of the log of the step that failed or runs; "Open the deployment" leads
-// to its own page. A filter by state and Older page back. Only the apps the
-// person is in (the API filters).
-import { useQuery } from '@tanstack/react-query'
+// depRow): one list of every deployment, newest first, no sections and no
+// filter (the owner's default for Activity, 2026-11-23; Show older pages back).
+// Each line: the app in grey, what was deployed, its state, commit, how it
+// started, when and how long. A running deployment is open; any other opens
+// in place with its steps and the end of its log, and "Open the deployment"
+// leads to its own page. Roll back, Explain and Cancel sit at the line's
+// right. Only the apps the person is in (the API filters).
 import {
-	ChevronDownIcon,
-	ChevronRightIcon,
+	infiniteQueryOptions,
+	useInfiniteQuery,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from '@tanstack/react-query'
+import {
+	BanIcon,
 	CircleCheckIcon,
 	CircleDashedIcon,
 	CircleXIcon,
 	LoaderCircleIcon,
+	RotateCcwIcon,
 } from 'lucide-react'
-import { useState } from 'react'
-import { type WorkspaceDeployment, workspaceDeploymentsQuery } from '@/api/apps'
-import { buttonVariants } from '@/components/ui/button'
-import { ago, when } from '@/lib/format'
+import { useEffect, useState } from 'react'
+import { toast } from 'sonner'
+import type { WorkspaceDeployment } from '@/api/apps'
+import { api } from '@/api/client'
+import { AskButton } from '@/assistant/Dock'
+import { Confirm } from '@/components/confirm'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { when } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { STEP_LABEL, stepLog, stepsQuery } from '@/routes/deployments/model'
-import { useCurrentWorkspace } from '@/workspace'
+import { atLeast, useCurrentWorkspace } from '@/workspace'
 import { Go } from '../link'
-import { Section } from '../section'
-import { Seg } from '../seg'
+
+const PAGE = 50
+
+/** The workspace's deployments, newest first, a page at a time ("before" is the last one's start). */
+const listQuery = (ws: string) =>
+	infiniteQueryOptions({
+		queryKey: ['deployments', ws, 'list'],
+		queryFn: ({ pageParam }) => {
+			const q = new URLSearchParams({ limit: String(PAGE) })
+			if (pageParam) q.set('before', pageParam)
+			return api<{ deployments: WorkspaceDeployment[] }>(`/api/v1/workspaces/${ws}/deployments?${q}`).then(
+				(r) => r.deployments,
+			)
+		},
+		initialPageParam: '',
+		getNextPageParam: (last) => (last.length === PAGE ? last[last.length - 1].createdAt : undefined),
+		refetchInterval: 10_000,
+	})
 
 type Status = WorkspaceDeployment['status']
-const STATE: Record<Status, { word: string; text: string }> = {
+/** The state word of each state, and its ink; "Replaced" is a succeeded one a newer one took over. */
+const STATE: Record<Status | 'replaced', { word: string; text: string }> = {
 	queued: { word: 'Queued', text: 'text-ink-3' },
 	running: { word: 'Deploying', text: 'text-brand' },
 	waiting: { word: 'Waiting for a choice', text: 'text-warn-ink' },
 	succeeded: { word: 'Live', text: 'text-ok-ink' },
+	replaced: { word: 'Replaced', text: '' },
 	failed: { word: 'Failed', text: 'text-err-ink' },
-	cancelled: { word: 'Cancelled', text: 'text-ink-3' },
+	cancelled: { word: 'Cancelled', text: '' },
 }
+/** Who or what started it, in the line's words. */
 const HOW: Record<string, string> = {
 	git: 'a push',
-	dashboard: 'the dashboard',
 	ci: 'CI',
+	registry: 'a new image',
 	watch: 'a new image',
 	rollback: 'a rollback',
 	promote: 'a promotion',
 }
-const FILTERS: [string, string][] = [
-	['', 'All'],
-	['succeeded', 'Live'],
-	['failed', 'Failed'],
-	['waiting', 'Waiting'],
-	['cancelled', 'Cancelled'],
-]
+const by = (d: WorkspaceDeployment) =>
+	d.trigger === 'dashboard' ? d.startedBy || 'the dashboard' : (HOW[d.trigger] ?? d.trigger)
 
-function Icon({ status }: { status: string }) {
-	if (status === 'succeeded')
-		return <CircleCheckIcon className="size-4.5 shrink-0 text-ok" aria-hidden="true" />
-	if (status === 'failed') return <CircleXIcon className="size-4.5 shrink-0 text-err" aria-hidden="true" />
+const isRunning = (d: WorkspaceDeployment) => d.status === 'running' || d.status === 'queued'
+
+function Icon({ status }: { status: Status | 'replaced' }) {
+	const c = 'mt-0.5 size-4.5 shrink-0'
+	if (status === 'succeeded') return <CircleCheckIcon className={cn(c, 'text-ok')} aria-hidden="true" />
+	if (status === 'replaced') return <CircleCheckIcon className={cn(c, 'text-ink-3')} aria-hidden="true" />
+	if (status === 'failed') return <CircleXIcon className={cn(c, 'text-err')} aria-hidden="true" />
+	if (status === 'cancelled') return <BanIcon className={cn(c, 'text-ink-3')} aria-hidden="true" />
 	if (status === 'running')
-		return <LoaderCircleIcon className="size-4.5 shrink-0 animate-spin text-brand" aria-hidden="true" />
-	return <CircleDashedIcon className="size-4.5 shrink-0 text-ink-3" aria-hidden="true" />
+		return <LoaderCircleIcon className={cn(c, 'animate-spin text-brand')} aria-hidden="true" />
+	return <CircleDashedIcon className={cn(c, 'text-ink-3')} aria-hidden="true" />
 }
 
 /** A step's name; a step of one part names the part ("Build · booking-api"). */
@@ -67,15 +96,23 @@ const stepName = (key: string, d: WorkspaceDeployment) => {
 	const i = d.serviceIds.indexOf(part)
 	return `${name} · ${i >= 0 ? d.serviceNames[i] : part}`
 }
-const took = (a: string | null, b: string | null) => {
+const took = (a: string | null | undefined, b: string | null | undefined) => {
 	if (!a || !b) return ''
 	const s = Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 1000))
 	return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`
 }
+/** The offset of the viewer's time zone: "UTC+1". */
+function zone() {
+	const m = -new Date().getTimezoneOffset()
+	if (m === 0) return 'UTC'
+	const h = Math.trunc(Math.abs(m) / 60)
+	const r = Math.abs(m) % 60
+	return `UTC${m > 0 ? '+' : '−'}${h}${r ? `:${String(r).padStart(2, '0')}` : ''}`
+}
 
 /** A deployment opened in place: its steps and the end of the log that matters. */
 function Opened({ ws, d, title }: { ws: string; d: WorkspaceDeployment; title: string }) {
-	const live = d.status === 'running' || d.status === 'queued'
+	const live = isRunning(d)
 	const steps = useQuery(stepsQuery(ws, d.id, live)).data ?? []
 	// The step whose log matters: the last one that failed (a part's own step, after its
 	// stage's), else the last running or waiting one, else the last; as the deployment page picks.
@@ -88,40 +125,49 @@ function Opened({ ws, d, title }: { ws: string; d: WorkspaceDeployment; title: s
 		refetchInterval: live ? 3000 : false,
 	})
 	const lines = (log.data ?? '').trimEnd().split('\n').slice(-10)
+	const tag = focus ? stepName(focus.key, d).split(' ')[0].toLowerCase() : ''
 	return (
-		<section aria-label={title} className="mb-3 ml-8 rounded-2xl px-5 py-4 ring-1 ring-line">
-			<ol className="grid gap-1">
+		<section aria-label={title} className="mt-3 ml-7.5">
+			<ol className="grid gap-0.5">
 				{steps.map((s) => (
 					<li
 						key={s.key}
 						className={cn(
-							'flex items-center gap-2.5 text-ui',
+							'flex items-center gap-2.5 py-0.75 text-ui',
 							s.state === 'failed'
 								? 'font-medium text-err-ink'
 								: s.state === 'running'
-									? 'font-medium'
-									: 'text-ink-2',
+									? 'font-medium text-ink'
+									: s.state === 'succeeded'
+										? 'text-ink-2'
+										: 'text-ink-3',
 						)}
 					>
-						<Icon status={s.state} />
-						<span className="flex-1">
+						<StepMark state={s.state} />
+						<span className="min-w-0 flex-1">
 							{stepName(s.key, d)}
 							{s.message && <span className="block text-note font-normal text-ink-3">{s.message}</span>}
 						</span>
-						<span className="font-mono text-note text-ink-3">
+						<time className="font-mono text-note text-ink-3">
 							{took(s.runAt ?? s.startedAt, s.finishedAt)}
-						</span>
+						</time>
 					</li>
 				))}
 			</ol>
 			{focus && lines.join('').trim() && (
-				<pre className="mt-3 max-h-48 overflow-auto rounded-xl bg-term px-4 py-3 font-mono text-note leading-relaxed text-term-ink">
-					{lines.join('\n')}
-				</pre>
+				<div className="mt-2.5 max-h-48 overflow-auto rounded-xl bg-term px-4 py-3 font-mono text-note leading-relaxed text-term-ink">
+					{lines.map((l, i) => (
+						// biome-ignore lint/suspicious/noArrayIndexKey: a log line has no id; the tail only moves
+						<div key={i} className="flex gap-2.5 break-words whitespace-pre-wrap">
+							<span className="text-term-ink/50">{tag}</span>
+							<span>{l}</span>
+						</div>
+					))}
+				</div>
 			)}
 			<Go
 				href={`/${ws}/deployments/${d.id}`}
-				className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'mt-3 border-line-strong')}
+				className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), '-ml-2.5 mt-2')}
 			>
 				Open the deployment
 			</Go>
@@ -129,54 +175,96 @@ function Opened({ ws, d, title }: { ws: string; d: WorkspaceDeployment; title: s
 	)
 }
 
+/** A step's mark: done, failed, running or not reached. */
+function StepMark({ state }: { state: string }) {
+	const c = 'size-4'
+	if (state === 'succeeded') return <CircleCheckIcon className={cn(c, 'text-ok')} aria-hidden="true" />
+	if (state === 'failed') return <CircleXIcon className={cn(c, 'text-err')} aria-hidden="true" />
+	if (state === 'running')
+		return <LoaderCircleIcon className={cn(c, 'animate-spin text-brand')} aria-hidden="true" />
+	return <span className="mx-auto h-px w-2.5 bg-ink-3" aria-hidden="true" />
+}
+
 /** One deployment's line; it opens in place. */
 function Line({
 	ws,
 	d,
+	replaced,
 	open,
+	now,
+	can,
 	onToggle,
+	onRollback,
 }: {
 	ws: string
 	d: WorkspaceDeployment
+	replaced: boolean
 	open: boolean
+	now: number
+	can: boolean
 	onToggle: () => void
+	onRollback: () => void
 }) {
-	const st = STATE[d.status] ?? STATE.queued
+	const qc = useQueryClient()
+	const cancel = useMutation({
+		mutationFn: () =>
+			api(`/api/v1/workspaces/${ws}/deployments/${d.id}/cancel`, { method: 'POST', body: {} }),
+		onSuccess: () => qc.invalidateQueries({ queryKey: ['deployments', ws] }),
+		onError: (e) => toast.error(e.message),
+	})
+	const key = replaced ? 'replaced' : d.status
+	const st = STATE[key]
 	const title = d.commitMessage || d.label || d.tag
+	const app = d.environmentName === 'production' ? d.projectName : `${d.projectName} · ${d.environmentName}`
+	const run = isRunning(d)
 	return (
-		<li className="border-line not-first:border-t">
-			<button
-				type="button"
-				onClick={onToggle}
-				aria-expanded={open}
-				className="flex w-full items-start gap-3 py-3 text-left"
-			>
-				<Icon status={d.status} />
-				<span className="min-w-0 flex-1">
-					<span className="block truncate font-medium">{title}</span>
-					<span className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-note text-ink-3">
-						<span className={cn('font-medium', st.text)}>{st.word}</span>
-						<span>
-							{d.projectName} · {d.environmentName}
-						</span>
-						<span>{d.serviceNames.join(', ')}</span>
-						{d.commit && <span className="font-mono">{d.commit.slice(0, 7)}</span>}
-						<time dateTime={d.createdAt} title={ago(d.createdAt)}>
-							{when(d.createdAt)}
-						</time>
-						<span>
-							by {HOW[d.trigger] ?? d.trigger}
-							{d.startedBy ? `, ${d.startedBy}` : ''}
-						</span>
+		<li className="border-line py-3.5 not-first:border-t">
+			<div className="flex items-start gap-3">
+				<Icon status={key} />
+				<button type="button" onClick={onToggle} aria-expanded={open} className="min-w-0 flex-1 text-left">
+					<span className="block font-semibold">
+						<span className="font-medium text-ink-3">{app}</span> {title}
 					</span>
+					<span className="mt-px flex flex-wrap gap-x-2.5 gap-y-0.5 text-note text-ink-3">
+						<span className={cn('font-medium', st.text)}>
+							{d.status === 'failed' && d.failedStep
+								? `Failed at ${(STEP_LABEL[d.failedStep.split(':')[0]] ?? d.failedStep).toLowerCase()}`
+								: st.word}
+						</span>
+						{d.commit && <span className="font-mono">{d.commit.slice(0, 7)}</span>}
+						<span>
+							{by(d)}, <time dateTime={d.createdAt}>{when(d.createdAt)}</time>
+						</span>
+						{run ? (
+							<span className="font-mono">
+								{took(d.startedAt ?? d.createdAt, new Date(now).toISOString())}
+							</span>
+						) : (
+							d.finishedAt && <span>took {took(d.startedAt ?? d.createdAt, d.finishedAt)}</span>
+						)}
+					</span>
+				</button>
+				<span className="flex shrink-0 items-center gap-1.5">
+					{can && d.status === 'running' && (
+						<Button size="sm" variant="outline" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
+							Cancel
+						</Button>
+					)}
+					{d.status === 'failed' && (
+						<AskButton
+							label="Explain"
+							question={`Why did this deploy fail at the ${(STEP_LABEL[(d.failedStep ?? '').split(':')[0]] ?? 'last').toLowerCase()} step, and how do I fix it?`}
+							subject={{ label: title, context: { kind: 'debug', deploymentId: d.id } }}
+						/>
+					)}
+					{can && replaced && d.serviceIds.length === 1 && (
+						<Button size="sm" variant="ghost" onClick={onRollback}>
+							<RotateCcwIcon data-icon="inline-start" />
+							Roll back to this
+						</Button>
+					)}
 				</span>
-				<span className="hidden shrink-0 text-note text-ink-3 sm:block">{ago(d.createdAt)}</span>
-				{open ? (
-					<ChevronDownIcon className="size-4 shrink-0 text-ink-3" aria-hidden="true" />
-				) : (
-					<ChevronRightIcon className="size-4 shrink-0 text-ink-3" aria-hidden="true" />
-				)}
-			</button>
+			</div>
 			{open && <Opened ws={ws} d={d} title={title} />}
 		</li>
 	)
@@ -185,101 +273,111 @@ function Line({
 /** The workspace's deployments. */
 export function DeploymentsPage() {
 	const w = useCurrentWorkspace()
-	const [status, setStatus] = useState('')
-	const [before, setBefore] = useState<string[]>([])
-	const [open, setOpen] = useState<string | null>(null)
-	const query = [
-		'limit=50',
-		status && `status=${status}`,
-		before.length && `before=${encodeURIComponent(before[before.length - 1])}`,
-	]
-		.filter(Boolean)
-		.join('&')
-	const running = useQuery(workspaceDeploymentsQuery(w.id, 'status=running'))
-	const list = useQuery(workspaceDeploymentsQuery(w.id, query))
-	const deps = list.data ?? []
-	const now = running.data ?? []
-	const toggle = (id: string) => setOpen((o) => (o === id ? null : id))
+	const can = atLeast(w.role, 'developer')
+	const qc = useQueryClient()
+	const q = useInfiniteQuery(listQuery(w.id))
+	const [shut, setShut] = useState<string[]>([])
+	const [opened, setOpened] = useState<string[]>([])
+	const [back, setBack] = useState<WorkspaceDeployment | null>(null)
+	const deps = q.data?.pages.flat() ?? []
+	// A running deployment ticks its clock; nothing else needs the second.
+	const [now, setNow] = useState(() => Date.now())
+	const anyRunning = deps.some((d) => d.status === 'running')
+	useEffect(() => {
+		if (!anyRunning) return
+		const t = setInterval(() => setNow(Date.now()), 1000)
+		return () => clearInterval(t)
+	}, [anyRunning])
+	// A succeeded deployment is Live until a newer one of the same service succeeds.
+	const seen = new Set<string>()
+	const replaced = new Set<string>()
+	for (const d of deps) {
+		if (d.status !== 'succeeded') continue
+		if (d.serviceIds.some((s) => seen.has(s))) replaced.add(d.id)
+		for (const s of d.serviceIds) seen.add(s)
+	}
+	const isOpen = (d: WorkspaceDeployment) => (isRunning(d) ? !shut.includes(d.id) : opened.includes(d.id))
+	const toggle = (d: WorkspaceDeployment) => {
+		const set = isRunning(d) ? setShut : setOpened
+		set((l) => (l.includes(d.id) ? l.filter((x) => x !== d.id) : [...l, d.id]))
+	}
 	return (
 		<div className="mx-auto max-w-270 py-3">
 			<header>
 				<h1 className="text-title font-semibold tracking-tight">Deployments</h1>
-				<p className="mt-1.5 text-ink-2">
-					Every deployment, newest first. Open one to see its steps and the end of its log. Times in your time
-					zone, {Intl.DateTimeFormat().resolvedOptions().timeZone}.
-				</p>
+				<p className="mt-1.5 text-ink-2">Every app, newest first. Times in your time zone ({zone()}).</p>
 			</header>
-
-			{now.length > 0 && (
-				<Section title="Running now" count={now.length} className="mt-7">
-					<ul>
-						{now.map((d) => (
-							<Line
-								key={d.id}
-								ws={w.id}
-								d={d}
-								open={open === `now-${d.id}`}
-								onToggle={() => toggle(`now-${d.id}`)}
-							/>
-						))}
-					</ul>
-				</Section>
-			)}
-
-			<Section
-				title="Every deployment"
-				className="mt-7"
-				action={
-					<Seg
-						label="Show"
-						small
-						value={status}
-						options={FILTERS}
-						onChange={(v) => {
-							setStatus(v)
-							setBefore([])
-						}}
-					/>
-				}
-			>
-				{list.isError && (
-					<p className="text-ink-2">The deployments could not be read. {list.error.message}</p>
-				)}
-				{list.isSuccess && deps.length === 0 && (
-					<p className="text-ink-2">
-						{status
-							? 'No deployment in this state.'
-							: 'Nothing has been deployed yet. Add an app, and its first deploy shows here.'}
+			<div className="mt-3.5">
+				{q.isPending && (
+					<p role="status" className="text-ink-2">
+						Looking at the deployments…
 					</p>
 				)}
-				<ul>
-					{deps.map((d) => (
-						<Line key={d.id} ws={w.id} d={d} open={open === d.id} onToggle={() => toggle(d.id)} />
-					))}
-				</ul>
-				{(before.length > 0 || deps.length === 50) && (
-					<div className="mt-3 flex gap-2">
-						{before.length > 0 && (
-							<button
-								type="button"
-								className={buttonVariants({ variant: 'ghost', size: 'sm' })}
-								onClick={() => setBefore(before.slice(0, -1))}
-							>
-								Newer
-							</button>
-						)}
-						{deps.length === 50 && (
-							<button
-								type="button"
-								className={buttonVariants({ variant: 'outline', size: 'sm' })}
-								onClick={() => setBefore([...before, deps[deps.length - 1].createdAt])}
-							>
-								Older
-							</button>
-						)}
+				{q.isError && (
+					<div className="grid justify-items-start gap-3">
+						<p className="text-ink-2">The deployments could not be read. {q.error.message}</p>
+						<Button size="sm" variant="outline" onClick={() => q.refetch()}>
+							Try again
+						</Button>
 					</div>
 				)}
-			</Section>
+				{q.isSuccess && deps.length === 0 && (
+					<p className="text-ink-2">
+						Nothing has been deployed yet. Add an app, and its first deploy shows here.
+					</p>
+				)}
+				<ul aria-label="Deployments">
+					{deps.map((d) => (
+						<Line
+							key={d.id}
+							ws={w.id}
+							d={d}
+							replaced={replaced.has(d.id)}
+							open={isOpen(d)}
+							now={now}
+							can={can}
+							onToggle={() => toggle(d)}
+							onRollback={() => setBack(d)}
+						/>
+					))}
+				</ul>
+				{q.hasNextPage && (
+					<Button
+						variant="ghost"
+						size="sm"
+						className="mt-3 -ml-2"
+						disabled={q.isFetchingNextPage}
+						onClick={() => q.fetchNextPage()}
+					>
+						Show older
+					</Button>
+				)}
+			</div>
+			<Confirm
+				open={!!back}
+				onOpenChange={(o) => !o && setBack(null)}
+				destructive={false}
+				title={
+					back
+						? `Roll ${back.serviceNames[0]} back to ${back.commit ? back.commit.slice(0, 7) : back.tag}?`
+						: 'Roll back?'
+				}
+				desc={
+					<>
+						Runs the image and settings of the deployment from {back ? when(back.createdAt) : ''} again.
+						Database changes are not undone, and variables keep their current values. The version running now
+						is kept, so you can deploy it again.
+					</>
+				}
+				action="Roll back"
+				onConfirm={async () => {
+					if (!back) return
+					await api(`/api/v1/workspaces/${w.id}/deployments/${back.id}/rollback`, { method: 'POST' })
+					toast.success(`Rolling ${back.serviceNames[0]} back.`)
+					await qc.invalidateQueries({ queryKey: ['deployments', w.id] })
+					await qc.invalidateQueries({ queryKey: ['projects', w.id] })
+				}}
+			/>
 		</div>
 	)
 }
