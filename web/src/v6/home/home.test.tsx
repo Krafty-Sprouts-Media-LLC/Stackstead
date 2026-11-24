@@ -60,6 +60,18 @@ const dep = (over: Partial<WorkspaceDeployment>): WorkspaceDeployment => ({
 })
 
 describe('attention', () => {
+	it('gives each failed deploy and silent server what "Ask why" needs, ids only', () => {
+		const items = attention(
+			[server({ id: 'a', name: 'old-web-02', status: 'offline' })],
+			[dep({ id: 'd2', serviceIds: ['s2'], serviceNames: ['portal-web'], status: 'failed' })],
+			[],
+		)
+		expect(items.map((i) => i.about)).toEqual([
+			{ kind: 'explain', serverId: 'a' },
+			{ kind: 'explain', deploymentId: 'd2' },
+		])
+	})
+
 	it('lists a failed latest deployment and not an older one', () => {
 		const items = attention(
 			[],

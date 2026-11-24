@@ -5,8 +5,8 @@
 // Stackstead way, backups and Stackstead itself. No number is made up: no data
 // says so. A workspace with no app yet gets the first-run guide.
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { CircleCheckIcon, PlusIcon, TriangleAlertIcon } from 'lucide-react'
-import { useState } from 'react'
+import { CircleCheckIcon, PlusIcon, SparklesIcon, TriangleAlertIcon } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { alertCountQuery, alertsQuery } from '@/api/alerts'
 import {
 	type Project,
@@ -21,6 +21,7 @@ import { type Overview, overviewQuery } from '@/api/overview'
 import type { ActivityItem, Server } from '@/api/types'
 import { updatesQuery } from '@/api/updates'
 import { uptimeQuery } from '@/api/uptime'
+import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { useMe } from '@/auth/session'
 import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -55,6 +56,14 @@ const GB = 1024 ** 3
 const fmtBytes = (b: number) => (b >= GB ? `${+(b / GB).toFixed(1)} GB` : `${Math.round(b / 1024 ** 2)} MB`)
 const clock = (iso: string) =>
 	new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+const ASK = cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'text-brand')
+/** "38 min ago", "3 h ago", "2 days ago". */
+function ago(iso: string) {
+	const m = Math.max(1, Math.round((Date.now() - Date.parse(iso)) / 60_000))
+	if (m < 60) return `${m} min ago`
+	if (m < 2880) return `${Math.round(m / 60)} h ago`
+	return `${Math.round(m / 1440)} days ago`
+}
 const OUTLINE = cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'border-line-strong')
 
 /** The headline: the state in a few words; never an all-clear before everything was read. */
@@ -78,11 +87,26 @@ function Running({ ws, d }: { ws: string; d: WorkspaceDeployment }) {
 	const steps = useQuery(stepsQuery(ws, d.id, true)).data ?? []
 	const at = steps.findIndex((s) => s.state === 'running')
 	const step = at >= 0 ? steps[at] : undefined
+	const since = Date.parse(d.startedAt ?? d.createdAt)
+	const [now, setNow] = useState(() => Date.now())
+	useEffect(() => {
+		const t = setInterval(() => setNow(Date.now()), 1000)
+		return () => clearInterval(t)
+	}, [])
+	const secs = Math.max(0, Math.round((now - since) / 1000))
 	return (
 		<div className="border-line border-b pb-3.5">
-			<Go href={`/${ws}/deployments/${d.id}`} className="block hover:text-brand">
-				<b className="font-semibold">{d.serviceNames.join(', ')}</b>{' '}
-				<span className="text-ink-3">is deploying {d.commit.slice(0, 7) || d.tag}</span>
+			<Go
+				href={`/${ws}/deployments/${d.id}`}
+				className="flex items-baseline justify-between gap-3 hover:text-brand"
+			>
+				<span>
+					<b className="font-semibold">{d.projectName}</b>{' '}
+					<span className="text-ink-3">is deploying {d.commit.slice(0, 7) || d.tag}</span>
+				</span>
+				<span className="shrink-0 text-note text-ink-3 tabular-nums">
+					{secs >= 60 ? `${Math.floor(secs / 60)} min ${secs % 60} s` : `${secs} s`}
+				</span>
 			</Go>
 			{steps.length > 0 && (
 				<>
@@ -176,7 +200,11 @@ function Host({
 							{a.name} <span className="text-tag text-ink-3">{a.parts.length}</span>
 						</Go>
 					))}
-					{!unread && laneApps.length === 0 && <span className="text-ink-3">Nothing runs here yet.</span>}
+					{!unread && laneApps.length === 0 && (
+						<Go href={`/${ws}/new/app`} className="text-brand hover:underline">
+							Empty. Add its first app
+						</Go>
+					)}
 					{!unread && <span className="text-ink-3">{fmtBytes(free)} free</span>}
 				</p>
 			</div>
@@ -227,6 +255,7 @@ function Ring({ n, of }: { n: number; of: number }) {
 /** The workspace's Home. */
 export function HomePage() {
 	const w = useCurrentWorkspace()
+	const assistant = useOptionalAssistant()
 	const [range, setRange] = useState<Range>('1h')
 	const admin = !!useMe().data?.user.instanceAdmin
 	const servers = useQuery(serversQuery(w.id))
@@ -434,8 +463,38 @@ export function HomePage() {
 							<Go href={`/${w.id}${i.href}`} className={OUTLINE}>
 								{i.action}
 							</Go>
+							{i.about && assistant && (
+								<button
+									type="button"
+									className={ASK}
+									onClick={() =>
+										i.about && assistant.shortcut({ label: i.title, context: i.about }, `Why: ${i.title}?`)
+									}
+								>
+									<SparklesIcon className="size-3.5" aria-hidden="true" />
+									Ask why
+								</button>
+							)}
 						</Problem>
 					))}
+					{ov &&
+						(servers.data ?? [])
+							.filter(
+								(s) => s.status === 'online' && !(ov.servers.find((x) => x.id === s.id)?.apps.length ?? 0),
+							)
+							.map((s) => (
+								<Problem
+									key={`empty-${s.id}`}
+									tone="idea"
+									title={`${s.name} joined ${ago(s.createdAt)} and has nothing on it`}
+									cause={`${s.cpuCount} vCPU and ${fmtBytes(s.memTotalBytes)}: room for a small app.`}
+								>
+									<Go href={`/${w.id}/new/app`} className={OUTLINE}>
+										<PlusIcon className="size-3.5" aria-hidden="true" />
+										Add its first app
+									</Go>
+								</Problem>
+							))}
 				</Section>
 				<Section title="Now" className="lg:w-75 lg:shrink-0">
 					<div className="grid gap-3">
