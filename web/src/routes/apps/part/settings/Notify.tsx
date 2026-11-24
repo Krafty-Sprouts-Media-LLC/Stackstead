@@ -1,0 +1,142 @@
+// An app's Settings, Notifications (alert routing, issue 426, spec section 9):
+// first where this app's outages go right now, in one sentence; then whether
+// the app matters less, who else is told, which copy is production, and for
+// each other copy whether it is quiet (waits for the morning) or as loud as
+// production. Data at risk always wakes, whatever is set here.
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { XIcon } from 'lucide-react'
+import type { Project } from '@/api/apps'
+import { api } from '@/api/client'
+import type { Member } from '@/api/types'
+import type { Line } from '@/routes/settings/engine'
+import { membersQuery } from '@/routes/settings/MembersSettings'
+import { type AppNotify, appNotifyQuery } from '@/routes/settings/notify'
+import { atLeast, useCurrentWorkspace } from '@/workspace'
+
+/** The lines of an app's Notifications section. */
+export function useAppNotify(p: Project): Line[] {
+	const w = useCurrentWorkspace()
+	const qc = useQueryClient()
+	const dev = atLeast(w.role, 'developer')
+	const q = useQuery(appNotifyQuery(w.id, p.id))
+	const members = useQuery({ ...membersQuery(w.id), enabled: dev })
+	const a = q.data
+	const notDev = dev ? undefined : 'Developers and above change it.'
+	const set = async (
+		body: Partial<{ mattersLess: boolean; people: string[]; productionEnvId: string; loudEnvIds: string[] }>,
+	) => {
+		await api(`/api/v1/workspaces/${w.id}/projects/${p.id}/notifications`, { method: 'PUT', body })
+		await qc.invalidateQueries({ queryKey: ['notifications', w.id] })
+	}
+	if (!a)
+		return [
+			{
+				k: 'nWhere',
+				label: 'Where its outages go now',
+				type: 'info',
+				text: q.isError ? 'Could not read this app’s notifications.' : 'Loading…',
+			},
+		]
+	const loud = (x: AppNotify) =>
+		x.environments.filter((e) => e.loud && e.id !== x.productionEnvId).map((e) => e.id)
+	const people = a.people.map((x) => x.userId)
+	const addable = (members.data ?? []).filter((m: Member) => !people.includes(m.userId))
+	const lines: Line[] = [
+		{
+			k: 'nWhere',
+			label: 'Where its outages go now',
+			type: 'info',
+			tip: 'Outages of the production copy wake people, at any hour. Data at risk always wakes, for every app and copy.',
+			text: <span className="text-ink-2">{a.outageSentence}</span>,
+		},
+		{
+			k: 'nLess',
+			label: 'This app matters less',
+			type: 'switch',
+			value: a.mattersLess,
+			def: false,
+			apply: 'now',
+			readonly: notDev,
+			tip: 'Its outages wait for the morning, like Tell me today. Data at risk still wakes. For a side project whose downtime can wait.',
+			save: (v) => set({ mattersLess: Boolean(v) }),
+		},
+		{
+			k: 'nPeople',
+			label: 'Also tell',
+			type: 'custom',
+			tip: 'People of the workspace for whom this app’s alerts are theirs: with Only what is mine, they hear about it. Just keep it is never emailed.',
+			render: () => (
+				<span className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+					{a.people.length === 0 && <span className="text-ink-3">Nobody added</span>}
+					{a.people.map((x) => (
+						<span
+							key={x.userId}
+							className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-0.5 text-ink-2"
+						>
+							{x.email}
+							{dev && (
+								<button
+									type="button"
+									aria-label={`Stop telling ${x.email}`}
+									className="text-ink-3 hover:text-ink"
+									onClick={() => void set({ people: people.filter((id) => id !== x.userId) })}
+								>
+									<XIcon className="size-3.5" />
+								</button>
+							)}
+						</span>
+					))}
+					{dev && addable.length > 0 && (
+						<select
+							aria-label="Add a person to tell"
+							value=""
+							onChange={(e) => e.target.value && void set({ people: [...people, e.target.value] })}
+							className="h-8 rounded-lg border border-line bg-surface px-2 text-ui"
+						>
+							<option value="">Add a person…</option>
+							{addable.map((m) => (
+								<option key={m.userId} value={m.userId}>
+									{m.email}
+								</option>
+							))}
+						</select>
+					)}
+				</span>
+			),
+		},
+	]
+	if (a.environments.length > 0)
+		lines.push({
+			k: 'nProd',
+			label: 'Production is',
+			type: 'pick',
+			value: a.productionEnvId ?? '',
+			opts: a.environments.map((e) => [e.id, e.name]),
+			apply: 'now',
+			readonly: notDev,
+			tip: 'The copy whose outages wake people. Other copies are quiet unless you make them as loud.',
+			save: (v) => set({ productionEnvId: String(v) }),
+		})
+	for (const e of a.environments) {
+		if (e.id === a.productionEnvId) continue
+		lines.push({
+			k: `nEnv-${e.id}`,
+			label: `${e.name} copy`,
+			type: 'pick',
+			value: e.loud ? 'loud' : 'quiet',
+			def: 'quiet',
+			opts: [
+				['quiet', 'Quiet (waits for the morning)'],
+				['loud', 'As loud as production'],
+			],
+			apply: 'now',
+			readonly: notDev,
+			tip: 'A copy other than production is quiet by default: its outages wait for the morning. Data at risk still wakes.',
+			save: (v) => {
+				const others = loud(a).filter((id) => id !== e.id)
+				return set({ loudEnvIds: v === 'loud' ? [...others, e.id] : others })
+			},
+		})
+	}
+	return lines
+}

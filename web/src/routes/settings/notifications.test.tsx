@@ -3,7 +3,8 @@
 // not see Notifications, and the platform kit is for instance admins only.
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { toast } from 'sonner'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 /** Channels open from Settings, Where alerts go, in a side panel. */
@@ -68,7 +69,7 @@ describe('Settings, Notifications', () => {
 		await userEvent.click(within(dialog).getByRole('button', { name: /Save and send a test/ }))
 		// The channel's state shows in the side panel (the first dialog), beside its line.
 		const panel = screen.getAllByRole('dialog')[0]
-		expect(await within(panel).findByText('On')).toBeInTheDocument()
+		expect(await within(panel).findByText('Tested')).toBeInTheDocument()
 	})
 
 	it('a failing test shows the reason', async () => {
@@ -80,7 +81,7 @@ describe('Settings, Notifications', () => {
 		})
 		await openPanel()
 		const panel = await screen.findByRole('dialog')
-		expect(await within(panel).findByText('Off until a test arrives')).toBeInTheDocument()
+		expect(await within(panel).findByText('Waiting for a test')).toBeInTheDocument()
 		await userEvent.click(within(panel).getByRole('button', { name: 'Send test' }))
 		expect(await screen.findByText(/chat not found/)).toBeInTheDocument()
 	})
@@ -118,5 +119,128 @@ describe('Settings, Notifications', () => {
 		renderAt('/w1/control/settings?sec=backup')
 		expect(await screen.findByText("Stackstead's own backup")).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: /Get the platform recovery kit/ })).toBeInTheDocument()
+	})
+})
+
+const SETTINGS = {
+	outage: {
+		nobody: false,
+		sentence: 'An outage reaches the Telegram chat Ops chat and email to ada@example.com, at any hour.',
+	},
+	quiet: {
+		on: true,
+		from: '23:00',
+		until: '07:00',
+		zone: 'Europe/London',
+		now: false,
+		next: null,
+		says: 'Not quiet now. It starts at 23:00.',
+	},
+	roleDefaults: { owner: 'all', admin: 'all', developer: 'mine', viewer: 'mine' },
+	admin: true,
+	channels: [] as object[],
+	mail: { configured: false },
+}
+const TESTED = { ...OFF, on: true, status: 'on', levels: ['wake', 'today'] }
+
+describe('Where alerts go: who hears about which alert', () => {
+	it('opens with where an outage goes, then each channel with its state and levels', async () => {
+		let levels: unknown
+		api('admin', {
+			[`GET ${W}/notifications`]: { body: { ...SETTINGS, channels: [TESTED] } },
+			[`GET ${W}/notifications/channels`]: { body: { channels: [TESTED] } },
+			[`PUT ${W}/notifications/channels/c1/levels`]: (b) => {
+				levels = b
+				return { body: { ok: true } }
+			},
+		})
+		renderAt('/w1/settings/alerts')
+		const sentence = await screen.findByText(/An outage reaches the Telegram chat Ops chat/)
+		expect(sentence).not.toHaveClass('text-warn-ink')
+		expect(await screen.findByText('Tested')).toBeInTheDocument()
+		const wake = screen.getByRole('switch', { name: 'Ops chat: Wake me' })
+		expect(wake).toBeChecked()
+		expect(screen.getByRole('switch', { name: 'Ops chat: Just keep it' })).not.toBeChecked()
+		await userEvent.click(screen.getByRole('switch', { name: 'Ops chat: Just keep it' }))
+		await waitFor(() => expect(levels).toEqual({ levels: ['wake', 'today', 'keep'] }))
+		expect(screen.getByText('Not quiet now. It starts at 23:00.')).toBeInTheDocument()
+		expect(screen.getByRole('combobox', { name: 'Quiet hours' })).toHaveValue('23')
+		expect(
+			screen.getByText(/Owners and admins: Everything\. Developers and viewers: Only what is mine\./),
+		).toBeInTheDocument()
+	})
+
+	it('says in the warning colour when an outage would reach nobody, and a refused level shows why', async () => {
+		api('admin', {
+			[`GET ${W}/notifications`]: {
+				body: {
+					...SETTINGS,
+					outage: { nobody: true, sentence: 'An outage would reach nobody.' },
+					channels: [TESTED],
+				},
+			},
+			[`GET ${W}/notifications/channels`]: { body: { channels: [{ ...TESTED, levels: ['wake'] }] } },
+			[`PUT ${W}/notifications/channels/c1/levels`]: {
+				status: 422,
+				body: { error: { message: 'A channel takes at least one level.' } },
+			},
+		})
+		const refused = vi.spyOn(toast, 'error')
+		renderAt('/w1/settings/alerts')
+		expect(await screen.findByText('An outage would reach nobody.')).toHaveClass('text-warn-ink')
+		await userEvent.click(await screen.findByRole('switch', { name: 'Ops chat: Wake me' }))
+		await waitFor(() =>
+			expect(refused).toHaveBeenCalledWith('Ops chat was not changed', {
+				description: 'A channel takes at least one level.',
+			}),
+		)
+		refused.mockRestore()
+	})
+
+	it('the mail service form saves, then sends a test', async () => {
+		const sent: string[] = []
+		api('owner', {
+			[`GET ${W}/notifications`]: { body: SETTINGS },
+			[`GET ${W}/notifications/channels`]: { body: { channels: [] } },
+			[`PUT ${W}/notifications/mail`]: (b) => {
+				sent.push(`save ${JSON.stringify(b)}`)
+				return { body: { id: 'm1' } }
+			},
+			[`POST ${W}/notifications/mail/test`]: () => {
+				sent.push('test')
+				return { body: { ok: true } }
+			},
+		})
+		renderAt('/w1/settings/alerts')
+		await userEvent.click(await screen.findByRole('button', { name: 'Set up: Mail service' }))
+		const panel = await screen.findByRole('dialog')
+		await userEvent.type(within(panel).getByLabelText('Mail server'), 'smtp.zeptomail.com')
+		await userEvent.type(within(panel).getByLabelText('Password'), 'pw')
+		await userEvent.type(within(panel).getByLabelText('From'), 'alerts@example.com')
+		await userEvent.click(within(panel).getByRole('button', { name: 'Save and send a test' }))
+		await waitFor(() => expect(sent).toHaveLength(2))
+		expect(sent[0]).toContain('"host":"smtp.zeptomail.com"')
+		expect(sent[1]).toBe('test')
+	})
+
+	it('Your account: alerts by email is your own choice, from your role’s default', async () => {
+		let chose: unknown
+		api('developer', {
+			'GET /api/v1/me/notifications': {
+				body: {
+					workspaces: [{ workspaceId: 'w1', name: 'W', role: 'developer', choice: 'mine', default: 'mine' }],
+				},
+			},
+			[`GET ${W}/tokens`]: { body: { tokens: [] } },
+			[`PUT ${W}/notifications/me`]: (b) => {
+				chose = b
+				return { body: { ok: true } }
+			},
+		})
+		renderAt('/w1/settings/account')
+		const pick = await screen.findByRole('combobox', { name: 'Alerts by email' })
+		await waitFor(() => expect(pick).toHaveValue('mine'))
+		await userEvent.selectOptions(pick, 'wake')
+		await waitFor(() => expect(chose).toEqual({ choice: 'wake' }))
 	})
 })

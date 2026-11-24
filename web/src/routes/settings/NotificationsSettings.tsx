@@ -23,6 +23,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from '@/components/ui/dialog'
+import { CHANNEL_STATE } from '@/routes/settings/notify'
 
 export interface Channel {
 	id: string
@@ -40,12 +41,7 @@ export interface Channel {
 	pausedAt?: string | null
 }
 
-const STATUS: Record<Channel['status'], ['ok' | 'off' | 'err', string]> = {
-	on: ['ok', 'On'],
-	off: ['off', 'Off until a test arrives'],
-	paused: ['err', 'Paused'],
-	'not-delivering': ['err', 'Not delivering'],
-}
+const STATUS = CHANNEL_STATE
 
 type Draft = Record<string, string>
 
@@ -181,11 +177,11 @@ function ChannelDialog({
 								required
 							/>
 							<Field
-								label="To"
-								value={f.to ?? ''}
-								onChange={set('to')}
-								placeholder="you@example.com, team@example.com"
-								required
+								label="Other addresses"
+								value={f.others ?? ''}
+								onChange={set('others')}
+								placeholder="team@example.com"
+								hint="Optional. People in the workspace get email by their own choice; add a shared inbox here."
 							/>
 						</>
 					)}

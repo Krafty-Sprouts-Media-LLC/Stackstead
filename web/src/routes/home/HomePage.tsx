@@ -39,6 +39,7 @@ import { STEP_LABEL, stepsQuery } from '@/routes/deployments/model'
 import { attention, type Waiting } from '@/routes/home/attention'
 import { FirstRun } from '@/routes/home/FirstRun'
 import { serversQuery } from '@/routes/servers/queries'
+import { notifyQuery } from '@/routes/settings/notify'
 import { useCurrentWorkspace } from '@/workspace'
 
 type Range = Overview['range']
@@ -269,6 +270,7 @@ export function HomePage() {
 	const uptime = useQuery(uptimeQuery(w.id))
 	const runs = useQuery(runsQuery(w.id, { limit: 300 }))
 	const updates = useQuery({ ...updatesQuery, enabled: admin })
+	const notify = useQuery(notifyQuery(w.id))
 	const list: Project[] = projects.data ?? []
 	const notes = useQueries({
 		queries: list.map((p) => ({
@@ -290,7 +292,15 @@ export function HomePage() {
 		count: staged[i]?.data?.length ?? 0,
 	}))
 	const deps = recent.data ?? []
-	const items = attention(servers.data ?? [], deps, waiting, coverage.data ?? [], open.data ?? [], count.data)
+	const items = attention(
+		servers.data ?? [],
+		deps,
+		waiting,
+		coverage.data ?? [],
+		open.data ?? [],
+		count.data,
+		notify.data?.outage.nobody ? notify.data.outage.sentence : undefined,
+	)
 	const unread = [
 		servers.isError && 'the servers',
 		recent.isError && 'the deployments',

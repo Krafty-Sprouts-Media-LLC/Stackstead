@@ -2,7 +2,8 @@
 // what Phases 1 to 4 work out from their data that no alert covers yet: a
 // server that is not reporting or nearly full, a service whose latest
 // deployment failed, changes waiting to deploy, and backups in one place
-// only. Approvals (Phase 7) join it later.
+// only; and an outage that would reach nobody. Approvals (Phase 7) join it
+// later.
 import { type Alert, type AlertCount, pausedSentence, SEVERITY } from '@/api/alerts'
 import type { WorkspaceDeployment } from '@/api/apps'
 import type { PageContext } from '@/api/assistant'
@@ -60,6 +61,8 @@ export function attention(
 	coverage: ServiceCoverage[] = [],
 	alerts: Alert[] = [],
 	count?: AlertCount,
+	/** Where an outage goes now, when it would reach nobody (alert routing, issue 426). */
+	nobody?: string,
 ): AttentionItem[] {
 	const out: AttentionItem[] = []
 	// While checks are paused nothing is known to be down: say so once,
@@ -74,6 +77,16 @@ export function attention(
 			body: pausedSentence(count),
 			href: '/alerts',
 			action: 'Open alerts',
+		})
+	if (nobody)
+		out.push({
+			key: 'reach-nobody',
+			tone: 'warn',
+			icon: 'bell-off',
+			title: 'An outage would reach nobody',
+			body: nobody,
+			href: '/settings/alerts',
+			action: 'Choose where alerts go',
 		})
 	const rank = { outage: 0, action: 1, advisory: 2 }
 	const told = new Set<string>()

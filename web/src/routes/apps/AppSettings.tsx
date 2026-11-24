@@ -28,6 +28,7 @@ import { copy } from '@/components/copy'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { DeployBehaviour, splitCommand } from '@/routes/apps/part/settings/Behaviour'
+import { useAppNotify } from '@/routes/apps/part/settings/Notify'
 import { SourceSection } from '@/routes/apps/part/settings/Source'
 import { useRefreshService, wsPath } from '@/routes/services/queries'
 import { type Line, SettingsPane, type SettingsSection } from '@/routes/settings/engine'
@@ -483,29 +484,7 @@ export function AppSettings({ p, s, sec }: { p: Project; s: Service; sec?: strin
 		},
 	]
 
-	const notify: Line[] = [
-		['nDown', 'It is down'],
-		['nFail', 'A deploy failed'],
-		['nMem', 'A part runs out of memory or keeps restarting'],
-		['nSlow', 'Slow or failing requests'],
-		['nJob', 'A backup or a scheduled job failed or was missed'],
-		['nLive', 'A deploy went live'],
-	].map(([k, label]) => ({
-		k,
-		label,
-		type: 'switch',
-		value: k !== 'nLive',
-		soon: 'each app follows Where alerts go in the workspace’s Settings for now.',
-	}))
-	notify.push({
-		k: 'nTo',
-		label: 'Send to',
-		type: 'pick',
-		value: 'ws',
-		opts: [['ws', 'Where the workspace sends']],
-		tip: 'Where this app’s alerts go. The workspace sends to the channels under Where alerts go.',
-		soon: 'each app follows Where alerts go in the workspace’s Settings for now.',
-	})
+	const notify = useAppNotify(p)
 
 	const danger: Line[] = [
 		{
