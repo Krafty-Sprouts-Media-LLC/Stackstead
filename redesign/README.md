@@ -2525,4 +2525,4 @@ Drawn in `v6/views/addresses.js`, wired into `v6/index.html` (Addresses under Wa
 
 **The drawing:** an app's **Code & build** starts with **Comes from**: its GitHub repository, or a ready-made image. For a repository the lines are as before. For an image: **Image**, **Version (tag)**, **Registry login** (only a private image needs one), **Listens on**, read from the image itself (so visitors reach the port the image declares; the owner's nginx was given 3000, issue 454), and **When a new version is out** (tell me / deploy new 1.x by itself / do not look; a new major always waits). Both kinds end with **Deploy from CI**: one deploy token as the secret STACKSTEAD_TOKEN and one workflow step, never an id from the address bar. The sample data gains Uptime Kuma (`louislam/uptime-kuma:1`), and its Overview and Deployments tab say what it runs instead of a repository.
 
-Pictures: `shots/v6-code-image.png`, `v6-code-repo.png`, `v6-code-ci.png`. Verdict: waiting.
+Pictures: `shots/v6-code-image.png`, `v6-code-repo.png`, `v6-code-ci.png`. Verdict: **approved by the owner, 2026-11-24.**
