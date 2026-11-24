@@ -50,6 +50,10 @@ type Config struct {
 	// it unless the dashboard is plain HTTP on localhost and listens on the
 	// loopback address alone. The dev command sets it; nothing else does.
 	DevSignIn bool
+	// DevSeed loads the sample workspace into an empty installation
+	// (STACKSTEAD_DEV_SEED=1; see internal/devseed). It rides on DevSignIn's
+	// check, so it is local development only; the dev command sets both.
+	DevSeed bool
 }
 
 // Load reads the configuration from the environment, applying defaults.
@@ -111,6 +115,7 @@ func Load() (Config, error) {
 			return Config{}, err
 		}
 		c.DevSignIn = true
+		c.DevSeed = os.Getenv("STACKSTEAD_DEV_SEED") == "1"
 	}
 	if c.HelperPublicURL == "" {
 		c.HelperPublicURL = "https://" + net.JoinHostPort(u.Hostname(), portOf(c.HelperAddr))
