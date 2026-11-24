@@ -19,19 +19,21 @@ func TestBackupsAdapterKeepsWording(t *testing.T) {
 	ctx := context.Background()
 	b := &alerts.Backups{E: w.e}
 	svc := uuid.New()
+	// A failing backup is data at risk, so it wakes: said again an hour
+	// after it opened (not within the hour), then once a day.
 	for range 3 {
 		b.Failing(ctx, w.ws, svc, "shop-web", "Access Denied.")
-		w.now = w.now.Add(time.Hour)
+		w.now = w.now.Add(20 * time.Minute)
 	}
 	w.deliver(t)
 	if got := w.rec.subjects(); len(got) != 1 || got[0] != "Backup failing: shop-web" || w.rec.sent[0].Detail != "Access Denied." {
-		t.Fatalf("the first day = %v", got)
+		t.Fatalf("the first hour = %v", got)
 	}
 	w.now = w.now.Add(24 * time.Hour)
 	b.Failing(ctx, w.ws, svc, "shop-web", "Access Denied.")
 	w.deliver(t)
 	if len(w.rec.sent) != 2 {
-		t.Fatalf("messages the next day = %d, want 2", len(w.rec.sent))
+		t.Fatalf("messages after the first hour = %d, want 2", len(w.rec.sent))
 	}
 	b.Recovered(ctx, w.ws, svc, "shop-web")
 	b.Recovered(ctx, w.ws, svc, "shop-web")

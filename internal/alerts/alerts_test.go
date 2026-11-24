@@ -316,3 +316,58 @@ func TestAssistantCapAlertOnceAndCleared(t *testing.T) {
 		t.Fatalf("still open after clearing: %d", open)
 	}
 }
+
+func TestWakeRemindsAfterAnHour(t *testing.T) {
+	ctx := context.Background()
+	reminders := func(w *world) int {
+		var n int
+		_ = w.pool.QueryRow(ctx, `select count(*) from notification_outbox where role = 'reminder'`).Scan(&n)
+		return n
+	}
+	raiseAt := func(t *testing.T, w *world, a alerts.Alert, start time.Time, after time.Duration) {
+		t.Helper()
+		w.now = start.Add(after)
+		if err := w.e.Raise(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A wake alert (stopped, an outage): an hour, then a day after that.
+	w := newWorld(t)
+	start := w.now
+	wake := w.alert(uuid.New(), "shop-web")
+	for _, step := range []struct {
+		after time.Duration
+		want  int
+	}{{0, 0}, {59 * time.Minute, 0}, {61 * time.Minute, 1}, {2 * time.Hour, 1}, {25 * time.Hour, 1}, {25*time.Hour + 2*time.Minute, 2}} {
+		raiseAt(t, w, wake, start, step.after)
+		if got := reminders(w); got != step.want {
+			t.Fatalf("wake at +%v: %d reminders, want %d", step.after, got, step.want)
+		}
+	}
+	// A today alert (slow, an action): only after a day.
+	w = newWorld(t)
+	start = w.now
+	today := w.alert(uuid.New(), "shop-web")
+	today.Kind, today.Severity = alerts.KindSlow, alerts.Action
+	for _, step := range []struct {
+		after time.Duration
+		want  int
+	}{{0, 0}, {61 * time.Minute, 0}, {24 * time.Hour, 1}} {
+		raiseAt(t, w, today, start, step.after)
+		if got := reminders(w); got != step.want {
+			t.Fatalf("today at +%v: %d reminders, want %d", step.after, got, step.want)
+		}
+	}
+	// A snoozed wake alert says nothing.
+	w = newWorld(t)
+	start = w.now
+	snoozed := w.alert(uuid.New(), "shop-web")
+	raiseAt(t, w, snoozed, start, 0)
+	if _, err := w.pool.Exec(ctx, `update alerts set snoozed_till_resolved = true`); err != nil {
+		t.Fatal(err)
+	}
+	raiseAt(t, w, snoozed, start, 61*time.Minute)
+	if got := reminders(w); got != 0 {
+		t.Fatalf("snoozed: %d reminders, want none", got)
+	}
+}
