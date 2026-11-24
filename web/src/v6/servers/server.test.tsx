@@ -124,6 +124,13 @@ describe('one server', () => {
 		expect(screen.getByText('2.11.7')).toBeInTheDocument()
 	})
 
+	it('the chart switch includes Disk, with its alert line', async () => {
+		api(server())
+		renderAt('/w1/servers/s1')
+		await userEvent.click(await screen.findByRole('radio', { name: 'Disk' }))
+		expect(await screen.findByLabelText('main-01 disk')).toBeInTheDocument()
+	})
+
 	it('a server not reporting shows no numbers', async () => {
 		api(server({ status: 'offline', latest: null, statusSentence: 'Not reporting since 09:00 (2 h).' }))
 		renderAt('/w1/servers/s1')

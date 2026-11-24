@@ -1,7 +1,7 @@
 // One server, v6 (redesign/v6/views/servers.js VIEWS.server, srvOverview): its
 // figures now (CPU, memory, disk, network), one chart you switch between CPU,
-// Memory and Network over a range, and what runs here (the apps by the memory
-// their parts use). Its head and tabs (head.tsx) are shared with Settings
+// Memory, Disk (with its 90% alert line) and Network over a range, and what
+// runs here (the apps by the memory their parts use). Its head and tabs (head.tsx) are shared with Settings
 // (ServerSection.tsx). The range is in the address (?range=).
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
@@ -40,7 +40,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 	const s = server.data as (Server & Software & { builds?: ServerBuilds }) | undefined
 	const m = useQuery({ ...metricsQuery(w.id, id, range), enabled: !!s && s.status !== 'waiting' })
 	const ov = useQuery(overviewQuery(w.id, '1h'))
-	const [metric, setMetric] = useState<'cpu' | 'memory' | 'network'>('cpu')
+	const [metric, setMetric] = useState<'cpu' | 'memory' | 'disk' | 'network'>('cpu')
 
 	if (server.isPending) return <p className="py-6 text-ink-2">Looking at the server…</p>
 	if (server.isError || !s) {
@@ -197,12 +197,16 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 											options={[
 												['cpu', 'CPU'],
 												['memory', 'Memory'],
+												['disk', 'Disk'],
 												['network', 'Network'],
 											]}
 											onChange={setMetric}
 										/>
 									</div>
-									{chartHead(metric === 'cpu' ? 'CPU' : metric === 'memory' ? 'Memory' : 'Network', metric)}
+									{chartHead(
+										{ cpu: 'CPU', memory: 'Memory', disk: 'Disk', network: 'Network' }[metric],
+										metric,
+									)}
 									{metric === 'cpu' && (
 										<MetricChart
 											labels={labels}
@@ -239,6 +243,19 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 															},
 														]
 													: []),
+											]}
+										/>
+									)}
+									{metric === 'disk' && (
+										<MetricChart
+											labels={labels}
+											height={170}
+											unit="%"
+											max={100}
+											label={`${s.name} disk`}
+											threshold={{ value: 90, label: 'Alert at 90%' }}
+											series={[
+												{ key: 'disk', name: 'Used', values: asPct(d.diskUsedBytes, s.diskTotalBytes) },
 											]}
 										/>
 									)}

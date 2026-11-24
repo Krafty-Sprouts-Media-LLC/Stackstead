@@ -20,7 +20,7 @@ One server, head (all three tabs):
 
 Overview:
 - Four figures: CPU, Memory, Disk, Network (Load is gone).
-- One chart with a CPU, Memory, Network switch instead of five charts. The range buttons stay.
+- One chart with a CPU, Memory, Disk, Network switch instead of five charts (Load is gone). Disk keeps its 90% alert line. The range buttons stay. The owner ruled the Disk chart stays (PR question 2).
 - A column of facts on the right: System, Security (links to Settings), Builds (links to Settings), Backups.
 - "What runs here" is unchanged apart from the software versions, which now sit in the head.
 
@@ -46,7 +46,7 @@ Settings: opens on Disk & clean-up. "General" is gone; renaming a server is the 
 
 ## Rulings and questions
 
-No new ruling. Questions are in the pull request description.
+Rulings from the review of #467 (2026-11-24): keep the Disk chart in the switch; keep the range buttons; "The control server" line; Rename in Danger zone; the head row shows only what the helper reports. Recorded in `docs/notes/v6-rulings.md`.
 
 ## For the release notes
 
