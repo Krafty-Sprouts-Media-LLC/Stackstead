@@ -19,16 +19,12 @@ const read = (f: string) => readFileSync(join(SRC, f), 'utf8')
 const GUARD = new Set(['v6/drift.ts', 'v6/retired.ts'])
 const lineOf = (src: string, hit: string) => src.slice(0, src.indexOf(hit)).split('\n').length
 
-/** Files held to v6's rules: every v6 screen's files, v6's own pieces, and the frame. */
-const V6_FILES = new Set([
-	...PARITY.filter((s) => s.state === 'v6').flatMap((s) => s.files),
-	...files.filter((f) => f.startsWith('v6/') && !GUARD.has(f)),
-	// The frame. Bell, thing-nav and search stay old until their v6 screens land.
-	'shell/shell.tsx',
-	'shell/nav.ts',
-	'shell/new-menu.tsx',
-	'shell/account-menu.tsx',
-])
+/**
+ * Files held to v6's rules: all of src/ except shadcn's own building blocks
+ * (components/ui/, used as they come) and the guard's own files. Nothing is
+ * exempt by being old: a hand-set size anywhere is drift (issue 460).
+ */
+const V6_FILES = new Set(files.filter((f) => !f.startsWith('components/ui/') && !GUARD.has(f)))
 
 describe('the finders', () => {
 	it('finds a raw colour', () => {
@@ -75,7 +71,7 @@ describe('the dashboard', () => {
 		expect(stale, 'take these off PALETTE_OLD: they no longer use the palette').toEqual([])
 	})
 
-	it('v6 files use tokens only', () => {
+	it('every file outside components/ui uses tokens only', () => {
 		const hits = [...V6_FILES].flatMap((f) => {
 			const src = read(f)
 			const bad = [...arbitraryValues(src), ...paletteColours(src)].map((v) => `${f}: ${v}`)

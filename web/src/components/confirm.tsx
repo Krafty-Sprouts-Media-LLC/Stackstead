@@ -1,5 +1,6 @@
-// A confirmation dialog for actions that change who can do what, and a
-// compact select, both from the approved design (demo v4 pages/observe/ui.tsx).
+// v6's confirmation box (redesign/v6 .dlg: a 17px title, the words in ink-2,
+// Cancel and the action at the right) and a compact select, shared by about
+// 30 screens.
 // Confirm waits for the action: it shows a spinner, and the server's message
 // if the action fails, instead of closing as if it had worked.
 import { type ReactNode, useRef, useState } from 'react'
@@ -63,14 +64,14 @@ export function Confirm({
 	}
 	return (
 		<AlertDialog open={open} onOpenChange={close}>
-			<AlertDialogContent>
-				<AlertDialogHeader>
-					<AlertDialogTitle>{title}</AlertDialogTitle>
-					<AlertDialogDescription>{desc}</AlertDialogDescription>
+			<AlertDialogContent className="gap-0 rounded-2xl p-5.5 sm:max-w-md">
+				<AlertDialogHeader className="gap-2 text-left sm:place-items-start">
+					<AlertDialogTitle className="text-head font-semibold tracking-tight">{title}</AlertDialogTitle>
+					<AlertDialogDescription className="text-ui text-ink-2">{desc}</AlertDialogDescription>
 				</AlertDialogHeader>
 				{typed && (
-					<div className="grid gap-1.5">
-						<label htmlFor="confirm-typed" className="text-[13px]">
+					<div className="mt-4 grid gap-1.5">
+						<label htmlFor="confirm-typed" className="text-ui">
 							Type <span className="font-mono font-medium">{typed}</span> to confirm
 						</label>
 						<Input
@@ -83,8 +84,8 @@ export function Confirm({
 					</div>
 				)}
 				<FormError>{error}</FormError>
-				<AlertDialogFooter>
-					<AlertDialogCancel>Cancel</AlertDialogCancel>
+				<AlertDialogFooter className="m-0 mt-5 border-0 bg-transparent p-0">
+					<AlertDialogCancel variant="ghost">Cancel</AlertDialogCancel>
 					<Button
 						variant={destructive ? 'destructive' : 'default'}
 						disabled={!ok || busy}
@@ -134,12 +135,12 @@ export function Pick({
 			onValueChange={(v) => v != null && onChange(String(v))}
 			disabled={disabled}
 		>
-			<SelectTrigger size="sm" className={cn('text-[13px]', className)} aria-label={label}>
+			<SelectTrigger size="sm" className={cn('text-ui', className)} aria-label={label}>
 				<SelectValue />
 			</SelectTrigger>
 			<SelectContent>
 				{items.map((i) => (
-					<SelectItem key={i.value} value={i.value} className="text-[13px]">
+					<SelectItem key={i.value} value={i.value} className="text-ui">
 						{i.label}
 					</SelectItem>
 				))}

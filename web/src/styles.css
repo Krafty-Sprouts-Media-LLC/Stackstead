@@ -210,6 +210,9 @@
 	--text-ui: 13.5px;
 	--text-note: 12.5px;
 	--text-tag: 11.5px;
+	--text-head: 17px;
+	/* The room the assistant panel has beside the page: the screen below the 54px top bar. */
+	--spacing-dock: calc(100svh - 54px);
 }
 
 @layer base {
@@ -217,7 +220,8 @@
 		@apply border-border outline-ring/50;
 	}
 	body {
-		@apply bg-background font-sans text-[14px] text-foreground antialiased;
+		@apply bg-background font-sans text-foreground antialiased;
+		font-size: 14px;
 	}
 	/* Grid children may shrink below their content, so wide tables scroll instead of widening the page. */
 	.grid > * {
