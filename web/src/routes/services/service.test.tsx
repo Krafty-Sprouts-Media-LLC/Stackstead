@@ -418,6 +418,14 @@ describe('service page', () => {
 		expect(await screen.findByDisplayValue('php artisan migrate --force')).toBeInTheDocument()
 		expect(screen.getByDisplayValue('v2.*')).toBeInTheDocument()
 	})
+	it('Deploy behaviour and Danger zone carry the drawing’s lines, the unbuilt ones as Coming soon', async () => {
+		api('owner')
+		renderAt('/w1/apps/p1/settings?part=s1&sec=deploys')
+		const replace = await screen.findByText('A newer push replaces an older one')
+		expect(replace.closest('.border-b, [class*=border]')).toHaveTextContent('Coming soon')
+		renderAt('/w1/apps/p1/settings?part=s1&sec=danger')
+		expect(await screen.findByText('Stop every part')).toBeInTheDocument()
+	})
 	it('Reaching it holds the health check and the ports, and nothing else', async () => {
 		api('developer')
 		renderAt('/w1/apps/p1/settings?part=s1&sec=health')
