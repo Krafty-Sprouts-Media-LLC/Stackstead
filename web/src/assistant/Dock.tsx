@@ -1,4 +1,4 @@
-// The assistant dock (redesign/v3/assistant-2.html, approved 2026-11-20):
+// The assistant dock, as v6 draws it (redesign/v6 .aipanel):
 // beside the page on wide screens, over it from the right on narrower
 // ones, and the whole screen on a phone. It says what it is
 // about, shows the conversation with a receipt for every tool call, and
@@ -21,7 +21,6 @@ import {
 } from '@/api/assistant'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { cn } from '@/lib/utils'
 import { serverQuery } from '@/routes/servers/queries'
 import { HrefLink } from '@/shell/thing-nav'
 import { thingAt } from '@/shell/things'
@@ -69,16 +68,16 @@ function receiptLine(r: Receipt): string {
 function Receipts({ list, running }: { list: Receipt[]; running: boolean }) {
 	const n = list.length
 	return (
-		<details open className="rounded-lg border px-2.5 py-2 text-[12.5px]">
+		<details open className="text-note text-ink-2">
 			<summary className="cursor-pointer font-semibold">
 				{running
 					? `Looking at ${n} thing${n === 1 ? '' : 's'}, read only`
 					: `Looked at ${n} thing${n === 1 ? '' : 's'}, read only`}
 			</summary>
-			<ul className="mt-1.5 list-disc pl-[18px] text-ink-2">
+			<ul className="mt-1.5 list-disc pl-4.5 text-ink-2">
 				{list.map((r, i) => (
 					// biome-ignore lint/suspicious/noArrayIndexKey: receipts only grow, in order
-					<li key={i} className="font-mono text-[11.5px]">
+					<li key={i} className="font-mono text-tag">
 						{receiptLine(r)}
 					</li>
 				))}
@@ -89,12 +88,12 @@ function Receipts({ list, running }: { list: Receipt[]; running: boolean }) {
 
 function Answer({ item }: { item: Extract<Item, { kind: 'answer' }> }) {
 	return (
-		<div className="grid gap-1.5">
+		<div className="grid gap-1.5 justify-self-start rounded-2xl rounded-bl-sm bg-sunken px-3 py-2 max-w-11/12">
 			{item.text && <div className="whitespace-pre-wrap">{item.text}</div>}
 			{item.stopped && (
-				<p className="text-[12.5px] text-ink-3">You stopped this answer. What came before is kept.</p>
+				<p className="text-note text-ink-3">You stopped this answer. What came before is kept.</p>
 			)}
-			{item.error && <p className="text-[12.5px] font-medium text-err-ink">{item.error}</p>}
+			{item.error && <p className="text-note font-medium text-err-ink">{item.error}</p>}
 		</div>
 	)
 }
@@ -102,7 +101,7 @@ function Answer({ item }: { item: Extract<Item, { kind: 'answer' }> }) {
 function ItemView({ it, running }: { it: Item; running: boolean }) {
 	if (it.kind === 'me')
 		return (
-			<div className="max-w-[85%] justify-self-end rounded-lg bg-brand-soft px-3 py-2 whitespace-pre-wrap">
+			<div className="max-w-11/12 justify-self-end rounded-2xl rounded-br-sm bg-brand px-3 py-2 whitespace-pre-wrap text-brand-ink">
 				{it.text}
 			</div>
 		)
@@ -111,7 +110,7 @@ function ItemView({ it, running }: { it: Item; running: boolean }) {
 }
 
 function Card({ children }: { children: React.ReactNode }) {
-	return <div className="grid gap-2 rounded-lg border px-3.5 py-3 text-[13px]">{children}</div>
+	return <div className="grid gap-2 rounded-lg border px-3.5 py-3 text-ui">{children}</div>
 }
 
 /** A refusal before an answer started, as the drawing's state cards say it. */
@@ -142,7 +141,7 @@ function NotReady({ ws, settings }: { ws: string; settings: AssistantSettings })
 				<div>
 					<HrefLink
 						href={`/${ws}/settings/assistant`}
-						className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-[13px] font-medium text-primary-foreground"
+						className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-ui font-medium text-primary-foreground"
 					>
 						Set up the assistant
 					</HrefLink>
@@ -191,17 +190,17 @@ function Recent({ ws }: { ws: string }) {
 			>
 				<HistoryIcon />
 			</PopoverTrigger>
-			<PopoverContent align="end" className="w-[300px] p-0">
-				<div className="border-b px-3.5 py-2 text-[13px] font-semibold">Recent conversations</div>
+			<PopoverContent align="end" className="w-75 p-0">
+				<div className="border-b px-3.5 py-2 text-ui font-semibold">Recent conversations</div>
 				{list.data?.length === 0 && (
-					<p className="px-3.5 py-3 text-[13px] text-ink-3">None yet. They are kept for 90 days.</p>
+					<p className="px-3.5 py-3 text-ui text-ink-3">None yet. They are kept for 90 days.</p>
 				)}
-				<ul className="max-h-[320px] divide-y overflow-y-auto">
+				<ul className="max-h-80 divide-y overflow-y-auto">
 					{list.data?.map((c) => (
 						<li key={c.id}>
 							<button
 								type="button"
-								className="w-full truncate px-3.5 py-2 text-left text-[13px] hover:bg-sunken"
+								className="w-full truncate px-3.5 py-2 text-left text-ui hover:bg-sunken"
 								onClick={() => {
 									setOpen(false)
 									void a.reopen(c.id)
@@ -244,13 +243,13 @@ export function Dock({ ws }: { ws: string }) {
 	return (
 		<aside
 			aria-label="Assistant"
-			className="fixed inset-0 z-40 flex flex-col bg-surface sm:top-[52px] sm:left-auto sm:w-[400px] sm:border-l sm:shadow-pop xl:sticky xl:inset-auto xl:top-[52px] xl:z-auto xl:h-[calc(100svh-52px)] xl:shrink-0 xl:shadow-none"
+			className="fixed inset-0 z-40 flex flex-col bg-surface sm:top-13.5 sm:left-auto sm:w-105 sm:border-l sm:shadow-pop xl:sticky xl:inset-auto xl:top-13.5 xl:z-auto xl:h-dock xl:shrink-0 xl:shadow-none"
 		>
-			<div className="flex items-center gap-2 border-b px-3.5 py-2.5">
+			<div className="flex h-13.5 items-center gap-2 border-b px-3.5">
 				<SparklesIcon className="size-4" />
-				<b className="text-[14px]">Assistant</b>
+				<b className="text-ui font-semibold">Assistant</b>
 				{subject && (
-					<span className="truncate rounded-full bg-brand-soft px-2 py-0.5 text-[12px]" title={subject.label}>
+					<span className="truncate rounded-full bg-brand-soft px-2 py-0.5 text-tag" title={subject.label}>
 						About {subject.label}
 					</span>
 				)}
@@ -275,7 +274,7 @@ export function Dock({ ws }: { ws: string }) {
 					<XIcon />
 				</Button>
 			</div>
-			<div ref={body} className="grid flex-1 content-start gap-3 overflow-y-auto px-3.5 py-3 text-[13.5px]">
+			<div ref={body} className="grid flex-1 content-start gap-3 overflow-y-auto px-3.5 py-3 text-ui">
 				{notReady}
 				{ready && a.items.length === 0 && !a.refusal && (
 					<p className="text-ink-3">
@@ -294,7 +293,7 @@ export function Dock({ ws }: { ws: string }) {
 				<div className="flex gap-2">
 					<input
 						aria-label="Your question"
-						className="h-8 min-w-0 flex-1 rounded-lg border bg-surface px-2.5 text-[13.5px] outline-none focus-visible:border-ring"
+						className="h-8 min-w-0 flex-1 rounded-lg border bg-surface px-2.5 text-ui outline-none focus-visible:border-ring"
 						placeholder={
 							subject
 								? `Ask about ${subject.label}, or anything you can see`
@@ -314,12 +313,12 @@ export function Dock({ ws }: { ws: string }) {
 						</Button>
 					)}
 				</div>
-				<span className="text-[11.5px] text-ink-3">
+				<span className="text-tag text-ink-3">
 					Looks only. Secret values are never sent; log text is cleaned of known secrets, which cannot catch
 					everything. Answers can be wrong.
 				</span>
 				{s?.canChange && s.keySet && (
-					<span className={cn('text-[11.5px] text-ink-3')}>
+					<span className={'text-tag text-ink-3'}>
 						{MODEL_NAMES[s.model] ?? s.model} · this month {s.allKnown ? '' : 'at least '}
 						{dollars(s.spentMicros)} of {dollars(s.capCents * 10_000)}
 					</span>

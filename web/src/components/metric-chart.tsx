@@ -1,5 +1,6 @@
-// A time chart (shadcn chart on Recharts, decision 0007) for any number of
-// series. Null samples stay null, so the line breaks where data is missing and
+// v6's time chart (redesign/v6 chart(): a brand line over a soft fill, a faint
+// hairline and an ink reading chip on hover, 11.5px labels in ink-3) on
+// Recharts (decision 0007), for any number of series. Null samples stay null, so the line breaks where data is missing and
 // an outage never looks like zero; accessibilityLayer lets keyboard users step
 // through the points.
 import { Area, AreaChart, CartesianGrid, Line, LineChart, ReferenceLine, XAxis, YAxis } from 'recharts'
@@ -9,7 +10,6 @@ import {
 	ChartLegend,
 	ChartLegendContent,
 	ChartTooltip,
-	ChartTooltipContent,
 } from '@/components/ui/chart'
 
 /** One line. values lines up with the chart's labels; null is a gap. */
@@ -17,7 +17,7 @@ export interface ChartSeries {
 	key: string
 	name: string
 	values: (number | null)[]
-	/** CSS colour; defaults to the theme's chart colours in order. */
+	/** CSS colour; the first line is the brand colour, the rest follow the theme's chart colours. */
 	color?: string
 }
 
@@ -43,6 +43,37 @@ function loneDot(lone: boolean[], color: string) {
 		) : (
 			<g key={p.index} />
 		)
+}
+
+const AXIS = { fontSize: 11.5, fill: 'var(--ink-3)' }
+
+/** The hover reading, the drawing's chip: the time, then each line's value. */
+function Reading({
+	active,
+	payload,
+	label,
+	format,
+	names,
+}: {
+	active?: boolean
+	payload?: { dataKey?: string | number; value?: number | string | null }[]
+	label?: string | number
+	format: (v: number) => string
+	names: Record<string, string>
+}) {
+	const rows = (payload ?? []).filter((p) => p.value != null)
+	if (!active || rows.length === 0) return null
+	return (
+		<div className="grid gap-0.5 rounded-md bg-ink px-2 py-1 text-tag font-medium whitespace-nowrap text-bg">
+			<span className="opacity-70">{label}</span>
+			{rows.map((p) => (
+				<span key={String(p.dataKey)}>
+					{rows.length > 1 && `${names[String(p.dataKey)] ?? p.dataKey}: `}
+					{format(Number(p.value))}
+				</span>
+			))}
+		</div>
+	)
 }
 
 /** The chart. */
@@ -72,28 +103,32 @@ export function MetricChart({
 }) {
 	const data = chartRows(labels, series)
 	const config: ChartConfig = Object.fromEntries(
-		series.map((s, i) => [s.key, { label: s.name, color: s.color ?? `var(--chart-${(i % 5) + 1})` }]),
+		series.map((s, i) => [
+			s.key,
+			{ label: s.name, color: s.color ?? (i === 0 ? 'var(--brand)' : `var(--chart-${(i % 5) + 1})`) },
+		]),
 	)
+	const names = Object.fromEntries(series.map((s) => [s.key, s.name]))
 	const empty = series.every((s) => s.values.every((v) => v == null))
 	const format = fmt ?? ((v: number) => `${+v.toFixed(Math.abs(v) < 10 ? 1 : 0)}${unit}`)
 	const filled = area ?? series.length === 1
 
 	if (empty)
 		return (
-			<div style={{ height }} className="grid place-items-center text-[13px] text-muted-foreground">
+			<div style={{ height }} className="grid place-items-center text-ui text-ink-3">
 				No samples in this time range yet.
 			</div>
 		)
 
 	const common = (
 		<>
-			<CartesianGrid vertical={false} strokeDasharray="3 3" />
-			<XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} minTickGap={48} fontSize={11} />
+			<CartesianGrid vertical={false} strokeDasharray="3 3" stroke="var(--line)" />
+			<XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} minTickGap={48} tick={AXIS} />
 			<YAxis
 				width={60}
 				tickLine={false}
 				axisLine={false}
-				fontSize={11}
+				tick={AXIS}
 				domain={[0, max ?? 'auto']}
 				tickFormatter={format}
 			/>
@@ -101,28 +136,18 @@ export function MetricChart({
 				<ReferenceLine
 					y={threshold.value}
 					strokeDasharray="4 4"
-					stroke="var(--destructive)"
+					stroke="var(--err)"
 					label={{
 						value: threshold.label,
 						position: 'insideTopRight',
-						fontSize: 10,
-						fill: 'var(--destructive)',
+						fontSize: 11.5,
+						fill: 'var(--err-ink)',
 					}}
 				/>
 			)}
 			<ChartTooltip
-				cursor={false}
-				content={
-					<ChartTooltipContent
-						indicator="line"
-						formatter={(value, name) => (
-							<div className="flex w-full items-center justify-between gap-4">
-								<span className="text-muted-foreground">{config[name as string]?.label ?? name}</span>
-								<span className="font-mono font-medium tabular-nums">{format(Number(value))}</span>
-							</div>
-						)}
-					/>
-				}
+				cursor={{ stroke: 'var(--ink-3)', strokeOpacity: 0.35 }}
+				content={<Reading format={format} names={names} />}
 			/>
 			{series.length > 1 && <ChartLegend content={<ChartLegendContent />} />}
 		</>
@@ -140,8 +165,8 @@ export function MetricChart({
 					<defs>
 						{series.map((s) => (
 							<linearGradient key={s.key} id={`fill-${s.key}`} x1="0" y1="0" x2="0" y2="1">
-								<stop offset="5%" stopColor={`var(--color-${s.key})`} stopOpacity={0.3} />
-								<stop offset="95%" stopColor={`var(--color-${s.key})`} stopOpacity={0.02} />
+								<stop offset="5%" stopColor={s.color ?? 'var(--brand)'} stopOpacity={s.color ? 0.3 : 0.22} />
+								<stop offset="95%" stopColor={s.color ?? 'var(--brand)'} stopOpacity={0.02} />
 							</linearGradient>
 						))}
 					</defs>
