@@ -1,11 +1,10 @@
 // Tests for Deployments, v6 (redesign/v6/views/more.js VIEWS.deployments and
-// apps.js depRow): what runs now first, then every deployment newest first;
-// a filter by state and Older; a deployment opens in place with its steps and
-// the end of its log.
+// apps.js depRow): one list, newest first, no filter, Show older; a
+// deployment opens in place with its steps and the end of its log; a
+// succeeded one a newer one replaced says Replaced and offers Roll back.
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
-import { when } from '@/lib/format'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 afterEach(() => localStorage.clear())
@@ -36,9 +35,6 @@ function api(extra: Record<string, Reply | ((b: unknown) => Reply)> = {}) {
 	return mockApi({
 		'GET /api/v1/setup/status': { body: { needed: false } },
 		'GET /api/v1/me': { body: ME },
-		[`GET ${W}/deployments?status=running`]: {
-			body: { deployments: [row('d9', 'running', 'Building now', at(5))] },
-		},
 		[`GET ${W}/deployments?limit=50`]: {
 			body: {
 				deployments: [
@@ -77,24 +73,44 @@ function api(extra: Record<string, Reply | ((b: unknown) => Reply)> = {}) {
 }
 
 describe('Deployments', () => {
-	it('lists what runs now first, then every deployment with its message, app and state', async () => {
+	it('lists every deployment in one list with its app, message and state', async () => {
 		api()
 		renderAt('/w1/deployments')
 		expect(await screen.findByRole('heading', { level: 1, name: 'Deployments' })).toBeInTheDocument()
-		const running = await screen.findByRole('region', { name: 'Running now' })
-		expect(within(running).getByText('Building now')).toBeInTheDocument()
-		const all = screen.getByRole('region', { name: 'Every deployment' })
-		expect(within(all).getByText('Newest finished')).toBeInTheDocument()
-		expect(within(all).getAllByText(/Customer Portal · production/).length).toBeGreaterThan(0)
+		const all = await screen.findByRole('list', { name: 'Deployments' })
 		const row = await within(all).findByRole('button', { name: /Newest finished/ })
-		expect(within(row).getByText('Failed')).toBeInTheDocument()
-		expect(within(row).getByText(when(at(9)))).toBeInTheDocument()
+		expect(within(row).getByText('Customer Portal')).toBeInTheDocument()
+		expect(within(row).getByText(/Failed/)).toBeInTheDocument()
+		expect(within(row).getByText(/a push/)).toBeInTheDocument()
+		expect(screen.queryByRole('radio', { name: 'Failed' })).not.toBeInTheDocument()
+	})
+
+	it('opens a running deployment by itself and says Replaced on an old live one', async () => {
+		api({
+			[`GET ${W}/deployments?limit=50`]: {
+				body: {
+					deployments: [
+						row('d9', 'running', 'Building now', at(9)),
+						row('d8', 'succeeded', 'Current', at(8)),
+						row('d7', 'succeeded', 'Before that', at(7)),
+					],
+				},
+			},
+			[`GET ${W}/deployments/d9/steps`]: { body: { steps: [] } },
+		})
+		renderAt('/w1/deployments')
+		expect(await screen.findByRole('region', { name: 'Building now' })).toBeInTheDocument()
+		const old = await screen.findByRole('button', { name: /Before that/ })
+		expect(within(old).getByText('Replaced')).toBeInTheDocument()
+		const cur = screen.getByRole('button', { name: /Current/ })
+		expect(within(cur).getByText('Live')).toBeInTheDocument()
+		expect(screen.getAllByRole('button', { name: 'Roll back to this' })).toHaveLength(1)
 	})
 
 	it('a deployment opens in place with its steps and the end of the failed step’s log', async () => {
 		api()
 		renderAt('/w1/deployments')
-		const all = await screen.findByRole('region', { name: 'Every deployment' })
+		const all = await screen.findByRole('list', { name: 'Deployments' })
 		await userEvent.click(await within(all).findByRole('button', { name: /Newest finished/ }))
 		const open = await screen.findByRole('region', { name: 'Newest finished' })
 		expect(await within(open).findByText(/column already exists/)).toBeInTheDocument()
@@ -105,25 +121,23 @@ describe('Deployments', () => {
 		)
 	})
 
-	it('filters by state and pages back with Older', async () => {
+	it('pages back with Show older', async () => {
 		const many = Array.from({ length: 50 }, (_, i) => row(`f${i}`, 'failed', `Failed ${i}`, at(50 - i)))
 		const calls = api({
-			[`GET ${W}/deployments?limit=50&status=failed`]: { body: { deployments: many } },
-			[`GET ${W}/deployments?limit=50&status=failed&before=${encodeURIComponent(at(1))}`]: {
+			[`GET ${W}/deployments?limit=50`]: { body: { deployments: many } },
+			[`GET ${W}/deployments?limit=50&before=${encodeURIComponent(at(1))}`]: {
 				body: { deployments: [row('old', 'failed', 'An older one', at(0))] },
 			},
 		})
 		renderAt('/w1/deployments')
-		await userEvent.click(await screen.findByRole('radio', { name: 'Failed' }))
 		expect(await screen.findByText('Failed 0')).toBeInTheDocument()
-		await userEvent.click(screen.getByRole('button', { name: 'Older' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Show older' }))
 		expect(await screen.findByText('An older one')).toBeInTheDocument()
 		await waitFor(() => expect(calls.some((c) => c.path.includes('before='))).toBe(true))
 	})
 
 	it('says so when nothing has been deployed yet', async () => {
 		api({
-			[`GET ${W}/deployments?status=running`]: { body: { deployments: [] } },
 			[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
 		})
 		renderAt('/w1/deployments')
@@ -166,7 +180,7 @@ describe('Deployments', () => {
 			[`GET ${W}/deployments/d8/steps/start:s1/log`]: { text: 'Error: listen EADDRINUSE :3000' },
 		})
 		renderAt('/w1/deployments')
-		const all = await screen.findByRole('region', { name: 'Every deployment' })
+		const all = await screen.findByRole('list', { name: 'Deployments' })
 		await userEvent.click(await within(all).findByRole('button', { name: /Newest finished/ }))
 		const open = await screen.findByRole('region', { name: 'Newest finished' })
 		expect(await within(open).findByText(/EADDRINUSE/)).toBeInTheDocument()

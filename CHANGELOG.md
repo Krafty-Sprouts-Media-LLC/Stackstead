@@ -7,6 +7,9 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Changed
+- **Deployments follows the v6 drawing.** One list of every deployment, newest first, with the app in grey, its state (Live, Replaced, Failed at a step), commit, who started it, when and how long. A running one opens by itself; any other opens in place with its steps and log. Cancel, Explain and Roll back to this sit on each line. The filter is gone and Show older pages back, like Activity.
+
 ### Added
 - **Sample data for development.** `go run ./tools/task dev` now fills an empty development database with a sample workspace (11 apps, 3 servers, deployments and alerts, shaped like the v6 drawing), so every screen has something to show. It works on a development machine only and never touches a database that already has projects. Nothing changes for installed control servers.
 
