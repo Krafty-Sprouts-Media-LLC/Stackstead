@@ -230,7 +230,9 @@ export function Channels({ base, title, note }: { base: string; title: string; n
 				<div className="min-w-0">
 					<div className="font-medium">{c.name}</div>
 					<div className="max-w-80 text-note break-all text-ink-3">
-						{c.kind === 'email' ? `Email to ${c.config.to}` : `Telegram chat ${c.config.chatId}`}
+						{c.kind === 'email'
+							? `Email to people by their choice${c.config.others ? `, and ${c.config.others}` : ''}`
+							: `Telegram chat ${c.config.chatId}`}
 					</div>
 				</div>
 			),

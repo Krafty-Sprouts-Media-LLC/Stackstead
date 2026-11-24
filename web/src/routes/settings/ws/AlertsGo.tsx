@@ -24,7 +24,8 @@ const KIND: Record<Channel['kind'], string> = { email: 'Email', telegram: 'Teleg
 
 /** Where a channel sends, in words. */
 function target(c: Channel): string {
-	if (c.kind === 'email') return c.config.to ? `To ${c.config.to}` : c.name
+	if (c.kind === 'email')
+		return c.config.others ? `To people by their choice, and ${c.config.others}` : 'To people by their choice'
 	return c.config.chatId ? `To chat ${c.config.chatId}` : c.name
 }
 

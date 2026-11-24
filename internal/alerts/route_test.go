@@ -157,3 +157,46 @@ func TestOutboxKeepsTheLevel(t *testing.T) {
 		t.Fatalf("outbox levels %v, want %v", got, want)
 	}
 }
+
+func TestDeployStarterHears(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	a := w.app(t)
+	dev := uuid.New()
+	if _, err := w.pool.Exec(ctx, `insert into users (id, email, password_hash) values ($1, 'dev@example.com', 'x')`, dev); err != nil {
+		t.Fatal(err)
+	}
+	for _, by := range []*uuid.UUID{&dev, nil} {
+		if _, err := w.pool.Exec(ctx, `delete from deployments`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.pool.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, service_id, service_ids, trigger, status, started_by_user)
+			values ($1, $2, $3, $4, array[$4]::uuid[], 'dashboard', 'failed', $5)`, uuid.New(), w.ws, a.prod, a.prodSvc, by); err != nil {
+			t.Fatal(err)
+		}
+		r := w.levelOf(t, alerts.KindDeployFailed, alerts.Action, a.prodSvc)
+		if by != nil && (len(r.Mine) != 1 || r.Mine[0] != dev) || by == nil && len(r.Mine) != 0 {
+			t.Fatalf("started by %v: mine = %v", by, r.Mine)
+		}
+	}
+	// Another kind of alert is not the deploy starter's.
+	if r := w.levelOf(t, alerts.KindStopped, alerts.Outage, a.prodSvc); len(r.Mine) != 0 {
+		t.Fatalf("stopped: mine = %v, want nobody", r.Mine)
+	}
+}
+
+func TestAppPeopleHear(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	a := w.app(t)
+	viewer := uuid.New()
+	if _, err := w.pool.Exec(ctx, `insert into users (id, email, password_hash) values ($1, 'viewer@example.com', 'x')`, viewer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.pool.Exec(ctx, `insert into project_people (project_id, user_id) values ($1, $2)`, a.project, viewer); err != nil {
+		t.Fatal(err)
+	}
+	if r := w.levelOf(t, alerts.KindSlow, alerts.Action, a.prodSvc); r.Level != notify.Today || len(r.Mine) != 1 || r.Mine[0] != viewer {
+		t.Fatalf("slow: %+v, want today and the viewer's", r)
+	}
+}

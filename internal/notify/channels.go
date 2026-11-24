@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/mail"
-	"strconv"
 	"strings"
 	"time"
 
@@ -214,6 +213,7 @@ type channelInput struct {
 	Username string     `json:"username"`
 	From     string     `json:"from"`
 	To       string     `json:"to"`
+	Others   string     `json:"others"`
 	Secret   string     `json:"secret"`
 }
 
@@ -233,26 +233,24 @@ func (in *channelInput) config(isNew bool) (map[string]string, error) {
 		}
 		return map[string]string{"chatId": strings.TrimSpace(in.ChatID)}, nil
 	case KindEmail:
-		host := strings.TrimSpace(in.Host)
-		port, err := strconv.Atoi(strings.TrimSpace(in.Port))
-		switch {
-		case host == "" || strings.ContainsAny(host, " /:"):
-			return nil, actions.Invalid("Enter the mail server's host name, for example smtp.zeptomail.com.")
-		case err != nil || port < 1 || port > 65535:
-			return nil, actions.Invalid("Enter the mail server's port, for example 587.")
-		case in.TLS != "starttls" && in.TLS != "tls" && in.TLS != "none":
-			return nil, actions.Invalid("Choose how the connection is encrypted: STARTTLS, TLS or none.")
-		case in.TLS == "none" && in.Username != "":
-			return nil, actions.Invalid("A login needs an encrypted connection: choose STARTTLS or TLS.")
+		// Email reaches people by their own choice; "others" are any
+		// addresses besides them, which get what the channel's levels say.
+		others := strings.TrimSpace(in.Others)
+		if others == "" {
+			others = strings.TrimSpace(in.To) // the form before the mail service
 		}
-		if _, err := mail.ParseAddress(in.From); err != nil {
-			return nil, actions.Invalid("Enter the address messages come from, for example alerts@example.com.")
+		if others != "" {
+			list, err := mail.ParseAddressList(others)
+			if err != nil {
+				return nil, actions.Invalid("Enter other addresses as email addresses, separated by commas, or leave it empty.")
+			}
+			var out []string
+			for _, a := range list {
+				out = append(out, a.Address)
+			}
+			others = strings.Join(out, ", ")
 		}
-		if to, err := mail.ParseAddressList(in.To); err != nil || len(to) == 0 {
-			return nil, actions.Invalid("Enter who gets the messages: one or more email addresses, separated by commas.")
-		}
-		return map[string]string{"host": host, "port": strconv.Itoa(port), "tls": in.TLS, "username": strings.TrimSpace(in.Username),
-			"from": strings.TrimSpace(in.From), "to": strings.TrimSpace(in.To)}, nil
+		return map[string]string{"others": others}, nil
 	}
 	return nil, actions.Invalid("A channel is email or Telegram.")
 }
@@ -260,6 +258,7 @@ func (in *channelInput) config(isNew bool) (map[string]string, error) {
 // RegisterActions adds the channel actions, for workspaces and for the
 // installation.
 func RegisterActions(reg *actions.Registry, d *Deps) {
+	registerApp(reg)
 	for _, scope := range []struct {
 		prefix   string
 		instance bool
@@ -279,6 +278,27 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 					return actions.Result{}, err
 				}
 				ch := Channel{WorkspaceID: wsOf(c), Kind: in.Kind}
+				if in.Kind == KindEmail && in.ID == nil {
+					// One email channel per workspace: saving another edits it.
+					if old, err := emailChannel(ctx, tx, wsOf(c)); err == nil {
+						in.ID = &old.ID
+					}
+				}
+				if in.Kind == KindEmail && in.Host != "" {
+					// The form before the mail service sent its server here.
+					if _, err := d.saveMail(ctx, tx, wsOf(c), mailInput{Host: in.Host, Port: in.Port, TLS: in.TLS, Username: in.Username,
+						From: in.From, Secret: in.Secret}); err != nil {
+						return actions.Result{}, err
+					}
+					in.Secret = ""
+					if in.ID == nil {
+						old, err := emailChannel(ctx, tx, wsOf(c))
+						if err != nil {
+							return actions.Result{}, err
+						}
+						in.ID = &old.ID
+					}
+				}
 				if in.ID != nil {
 					old, err := getChannel(ctx, tx, wsOf(c), *in.ID)
 					if err != nil {
@@ -296,7 +316,7 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 					return actions.Result{}, err
 				}
 				ch.Name, ch.Config = in.Name, cfg
-				if in.Secret != "" {
+				if in.Secret != "" && ch.Kind != KindEmail {
 					if ch.SecretSealed, err = d.Box.Seal([]byte(in.Secret), channelAAD(ch.ID)); err != nil {
 						return actions.Result{}, err
 					}
@@ -333,26 +353,52 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 				if err != nil {
 					return actions.Result{}, err
 				}
-				err = d.send(ctx, ch, Message{Subject: "Test from Stackstead", What: "This is a test message from Stackstead.",
-					Matters: "If you can read it, this channel works, and backup problems will reach you here.", Todo: "Nothing to do."})
+				return d.testChannel(ctx, tx, c, ch)
+			},
+		})
+		mailPrefix := strings.Replace(scope.prefix, "channel.", "mail.", 1)
+		reg.Register(actions.Definition{
+			Name: mailPrefix + "save", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin, InstanceLevel: scope.instance,
+			Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+				var in mailInput
+				if err := c.Decode(&in); err != nil {
+					return actions.Result{}, err
+				}
+				m, err := d.saveMail(ctx, tx, wsOf(c), in)
 				if err != nil {
-					_, _ = tx.Exec(ctx, `update notification_channels set is_on = false, last_error = $2 where id = $1`, ch.ID, err.Error())
-					return actions.Result{Output: map[string]any{"ok": false, "message": err.Error()},
-						Activity: activity.Entry{Summary: "The test message of " + ch.Name + " did not arrive: " + err.Error(), TargetKind: "notification-channel", TargetID: ch.ID.String()}}, nil
-				}
-				var troubled bool
-				if err := tx.QueryRow(ctx, `select troubled_at is not null from notification_channels where id = $1 for update`, ch.ID).Scan(&troubled); err != nil {
 					return actions.Result{}, err
 				}
-				if _, err := tx.Exec(ctx, `update notification_channels set is_on = true, fails_in_a_row = 0, last_error = '', paused_at = null, setup_fails = 0,
-					troubled_at = null where id = $1`, ch.ID); err != nil {
+				return actions.Result{Output: map[string]any{"id": m.ID}, Activity: mailActivity(m)}, nil
+			},
+		})
+		reg.Register(actions.Definition{
+			Name: mailPrefix + "test", Risk: actions.RiskSafe, MinRole: tenancy.RoleAdmin, InstanceLevel: scope.instance,
+			Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+				ch, err := emailChannel(ctx, tx, wsOf(c))
+				if err != nil {
 					return actions.Result{}, err
 				}
-				if troubled {
-					d.fine(ctx, ch)
+				return d.testChannel(ctx, tx, c, ch)
+			},
+		})
+		choiceName := "notify.choice.set"
+		if scope.instance {
+			choiceName = "notify.instance.choice.set"
+		}
+		reg.Register(actions.Definition{
+			Name: choiceName, Risk: actions.RiskLow, MinRole: tenancy.RoleViewer, InstanceLevel: scope.instance,
+			Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+				var in struct {
+					Choice Choice `json:"choice"`
 				}
-				return actions.Result{Output: map[string]any{"ok": true},
-					Activity: activity.Entry{Summary: "Sent a test message through " + ch.Name + "; it is on", TargetKind: "notification-channel", TargetID: ch.ID.String()}}, nil
+				if err := c.Decode(&in); err != nil {
+					return actions.Result{}, err
+				}
+				if err := setChoice(ctx, tx, wsOf(c), c.Actor.UserID, in.Choice); err != nil {
+					return actions.Result{}, err
+				}
+				return actions.Result{Output: map[string]any{"ok": true, "choice": in.Choice},
+					Activity: activity.Entry{Summary: "Chose to hear by email: " + in.Choice.Words() + ".", TargetKind: "notification-choice", TargetID: c.Actor.UserID.String()}}, nil
 			},
 		})
 		reg.Register(actions.Definition{
@@ -436,4 +482,49 @@ func levelWords(levels []Level) string {
 		return out[0]
 	}
 	return strings.Join(out[:len(out)-1], ", ") + " and " + out[len(out)-1]
+}
+
+// testAddresses are where an email test goes: the person testing, and the
+// other addresses.
+func testAddresses(ctx context.Context, q db.Querier, user uuid.UUID, ch Channel) string {
+	var to []string
+	var email string
+	if user != uuid.Nil && q.QueryRow(ctx, `select email from users where id = $1`, user).Scan(&email) == nil && email != "" {
+		to = append(to, email)
+	}
+	if o := ch.Config["others"]; o != "" {
+		to = append(to, o)
+	}
+	return strings.Join(to, ", ")
+}
+
+// testChannel sends a test through ch, whatever its levels: when it
+// arrives the channel is on (and no longer paused), else it stays off.
+func (d *Deps) testChannel(ctx context.Context, tx pgx.Tx, c actions.Call, ch Channel) (actions.Result, error) {
+	var err error
+	test := Message{Subject: "Test from Stackstead", What: "This is a test message from Stackstead.",
+		Matters: "If you can read it, this channel works, and alerts will reach you here.", Todo: "Nothing to do."}
+	if ch.Kind == KindEmail {
+		err = d.sendMail(ctx, tx, ch, testAddresses(ctx, tx, c.Actor.UserID, ch), test)
+	} else {
+		err = d.send(ctx, ch, test)
+	}
+	if err != nil {
+		_, _ = tx.Exec(ctx, `update notification_channels set is_on = false, last_error = $2 where id = $1`, ch.ID, err.Error())
+		return actions.Result{Output: map[string]any{"ok": false, "message": err.Error()},
+			Activity: activity.Entry{Summary: "The test message of " + ch.Name + " did not arrive: " + err.Error(), TargetKind: "notification-channel", TargetID: ch.ID.String()}}, nil
+	}
+	var troubled bool
+	if err := tx.QueryRow(ctx, `select troubled_at is not null from notification_channels where id = $1 for update`, ch.ID).Scan(&troubled); err != nil {
+		return actions.Result{}, err
+	}
+	if _, err := tx.Exec(ctx, `update notification_channels set is_on = true, fails_in_a_row = 0, last_error = '', paused_at = null, setup_fails = 0,
+		troubled_at = null where id = $1`, ch.ID); err != nil {
+		return actions.Result{}, err
+	}
+	if troubled {
+		d.fine(ctx, ch)
+	}
+	return actions.Result{Output: map[string]any{"ok": true},
+		Activity: activity.Entry{Summary: "Sent a test message through " + ch.Name + "; it is on", TargetKind: "notification-channel", TargetID: ch.ID.String()}}, nil
 }
