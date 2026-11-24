@@ -5,6 +5,7 @@
 // only. Approvals (Phase 7) join it later.
 import { type Alert, type AlertCount, pausedSentence, SEVERITY } from '@/api/alerts'
 import type { WorkspaceDeployment } from '@/api/apps'
+import type { PageContext } from '@/api/assistant'
 import type { ServiceCoverage } from '@/api/backups'
 import type { Server } from '@/api/types'
 /** A state's tone (the same five the dashboard uses everywhere). */
@@ -19,6 +20,8 @@ export interface AttentionItem {
 	body: string
 	href: string
 	action: string
+	/** What "Ask why" gives the assistant: ids only, never screen text. */
+	about?: PageContext
 }
 
 /** An environment with changes saved but not live. */
@@ -84,6 +87,7 @@ export function attention(
 			body: a.what,
 			href: a.link.replace(/^\/w\/[^/]+/, '') || '/',
 			action: 'Open it',
+			about: { kind: 'explain', alertId: a.id },
 		})
 	}
 	const alerted = (kind: string, id: string) => told.has(`${kind}:${id}`)
@@ -97,6 +101,7 @@ export function attention(
 				body: s.statusSentence || 'Its helper has not checked in. What runs on it may still be fine.',
 				href: `/servers/${s.name}`,
 				action: 'Open the server',
+				about: { kind: 'explain', serverId: s.id },
 			})
 	for (const s of servers) {
 		const used = s.latest?.diskUsedBytes
@@ -112,6 +117,7 @@ export function attention(
 				body: 'A full disk stops deploys and can stop databases. Clearing the build cache and unused images is safe.',
 				href: `/servers/${s.name}`,
 				action: 'See the disk',
+				about: { kind: 'explain', serverId: s.id, metric: 'disk' },
 			})
 	}
 	const seen = new Set<string>()
@@ -128,6 +134,7 @@ export function attention(
 			body: d.reason || `In ${d.projectName} · ${d.environmentName}. The version before it is still live.`,
 			href: `/deployments/${d.id}`,
 			action: 'See what failed',
+			about: { kind: 'explain', deploymentId: d.id },
 		})
 	}
 	for (const w of waiting)

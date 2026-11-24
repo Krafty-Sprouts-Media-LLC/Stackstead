@@ -9,6 +9,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ### Added
 - **Sample data for development.** `go run ./tools/task dev` now fills an empty development database with a sample workspace (11 apps, 3 servers, deployments and alerts, shaped like the v6 drawing), so every screen has something to show. It works on a development machine only and never touches a database that already has projects. Nothing changes for installed control servers.
+- **Home matches the drawing more closely.** Each thing that needs you has an **Ask why** button, a running deploy is named by its app and shows how long it has run, and a server with nothing on it suggests adding its first app.
 
 ## [0.8.0-rc.4] - 2026-11-24
 
