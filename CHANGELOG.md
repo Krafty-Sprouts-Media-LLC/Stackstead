@@ -10,6 +10,9 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 ### Added
 - **Sample data for development.** `go run ./tools/task dev` now fills an empty development database with a sample workspace (11 apps, 3 servers, deployments and alerts, shaped like the v6 drawing), so every screen has something to show. It works on a development machine only and never touches a database that already has projects. Nothing changes for installed control servers.
 
+### Changed
+- **An app's page follows the drawing more closely.** Which environment you look at is now a switch beside the app's name, and every tab keeps it. A copy other than production says so, with a way back. The Deployments tab lists the whole app's deploys with Explain on a failed one, Environments lists each copy with its branch, server and last deploy, and the Stackstead way is its own tab with progress, To do and exceptions. What needs you shows at the top of the Overview.
+
 ## [0.8.0-rc.4] - 2026-11-24
 
 Every screen is now rebuilt to the v6 drawing, not only restyled: an app is one page with one header and its tabs, and Backups, Alerts, Activity, Addresses (in place of Uptime), servers, the control server, Add a server and Add an app follow the drawing. Addresses use names instead of long ids. Update with the **Update** button; nothing to do on your servers. Try it on a test server before production.

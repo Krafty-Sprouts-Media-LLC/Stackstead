@@ -208,3 +208,14 @@ export function locate(projects: Project[] | undefined, serviceId: string) {
 			for (const s of e.services) if (s.id === serviceId) return { project: p, environment: e, service: s }
 	return undefined
 }
+
+/** One line of an app's Stackstead way: a To do to tick off, or an exception it keeps. */
+export type ProjectNote = { id: string; kind: 'todo' | 'exception'; text: string; doneAt: string | null }
+
+/** GET /workspaces/{ws}/projects/{id}/notes: an app's To do and exceptions. */
+export const projectNotesQuery = (ws: string, projectId: string) =>
+	queryOptions({
+		queryKey: ['projects', ws, projectId, 'notes'],
+		queryFn: () =>
+			api<{ notes: ProjectNote[] }>(`${base(ws)}/projects/${projectId}/notes`).then((r) => r.notes),
+	})
