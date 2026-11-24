@@ -87,6 +87,11 @@ func TestRunFillsAnEmptyInstallation(t *testing.T) {
 		`select count(*) from deployments where status = 'failed'`: 2,
 		`select count(*) from alerts where state = 'open'`:         3,
 		`select count(*) from alerts where state = 'resolved'`:     3,
+		// Backups: one ready storage, the default policy, every database attached, 14 nights each.
+		`select count(*) from backup_storages where checked_at is not null`: 1,
+		`select count(*) from backup_policies where is_default`:             1,
+		`select count(*) from service_backup`:                               13,
+		`select count(*) from backup_runs where status = 'succeeded'`:       182,
 	} {
 		if got := count(t, pool, q); got != want {
 			t.Errorf("%s: got %d, want %d", q, got, want)

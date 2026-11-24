@@ -43,3 +43,26 @@ export function when(iso: string): string {
 	const d = new Date(iso)
 	return `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })}, ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
 }
+
+/** A time the way a list of events says it: "today 11:37", "yesterday 06:50", else "22 Nov 11:31". */
+export function whenDay(iso: string, now = new Date()): string {
+	const d = new Date(iso)
+	const t = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+	const days = Math.round(
+		(new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() -
+			new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()) /
+			86_400_000,
+	)
+	if (days === 0) return `today ${t}`
+	if (days === 1) return `yesterday ${t}`
+	return `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${t}`
+}
+
+/** The offset of the viewer's time zone: "UTC+1". */
+export function zoneName() {
+	const m = -new Date().getTimezoneOffset()
+	if (m === 0) return 'UTC'
+	const h = Math.trunc(Math.abs(m) / 60)
+	const r = Math.abs(m) % 60
+	return `UTC${m > 0 ? '+' : '−'}${h}${r ? `:${String(r).padStart(2, '0')}` : ''}`
+}

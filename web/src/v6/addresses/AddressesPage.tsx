@@ -19,6 +19,7 @@ import {
 } from '@/api/uptime'
 import { FormError } from '@/auth/layout'
 import { Button } from '@/components/ui/button'
+import { zoneName } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 import { AppTile } from '../app/app-header'
@@ -171,7 +172,9 @@ export function AddressesPage({ open, needs }: { open?: string; needs?: boolean 
 						]}
 						onChange={(v) => go({ needs: v === 'needs', open })}
 					/>
-					<span className="ml-auto text-note text-ink-3 max-sm:hidden">90 days, newest on the right.</span>
+					<span className="ml-auto text-note text-ink-3 max-sm:hidden">
+						90 days, newest on the right. Times in {zoneName()}.
+					</span>
 				</div>
 			)}
 
