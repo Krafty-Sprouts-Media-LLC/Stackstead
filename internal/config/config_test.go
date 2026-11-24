@@ -138,3 +138,22 @@ func TestLoad_DevSignInRefusedAnywhereElse(t *testing.T) {
 		}
 	}
 }
+
+func TestLoad_DevSeedNeedsTheDevSignIn(t *testing.T) {
+	local := map[string]string{
+		"STACKSTEAD_DATABASE_URL": "postgres://x",
+		"STACKSTEAD_PUBLIC_URL":   "http://localhost:8080",
+		"STACKSTEAD_HTTP_ADDR":    "127.0.0.1:8080",
+		"STACKSTEAD_DEV_SEED":     "1",
+	}
+	// Alone, the seed switch does nothing: nothing seeds a real installation.
+	setEnv(t, local)
+	if c, err := Load(); err != nil || c.DevSeed {
+		t.Fatalf("seed without the dev sign-in: DevSeed = %v, err = %v", c.DevSeed, err)
+	}
+	local["STACKSTEAD_DEV_SIGNIN"] = "1"
+	setEnv(t, local)
+	if c, err := Load(); err != nil || !c.DevSeed {
+		t.Fatalf("seed on local plain HTTP: DevSeed = %v, err = %v", c.DevSeed, err)
+	}
+}

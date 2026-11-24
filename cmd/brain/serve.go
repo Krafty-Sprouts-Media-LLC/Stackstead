@@ -31,6 +31,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/devseed"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
@@ -369,6 +370,14 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Assistant: &assistant.Runner{Providers: assistant.NewProvider, Now: time.Now},
 		GitHubURL: cfg.GitHubURL, GitHubClient: ghClient, GitHubHandler: engine,
 	})
+	if cfg.DevSeed {
+		seed := devseed.Deps{Pool: pool, Reg: reg, Store: store, Setup: setup, Servers: srvStore,
+			Join: fleet.JoinHandler(fd), Alerts: alertEngine, Now: time.Now, Logf: logf}
+		if err := devseed.Run(ctx, seed); err != nil {
+			return fmt.Errorf("dev seed: %w", err)
+		}
+		go devseed.KeepOnline(runCtx, seed)
+	}
 	inst := install.LiveHandler(address.PublicURL, cfg.DataDir, ca)
 	mux.Handle("GET /install.sh", inst)
 	mux.Handle("GET /install-control.sh", inst)
