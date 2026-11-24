@@ -7,8 +7,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 
@@ -44,6 +46,9 @@ type Server struct {
 	SavedBuildLimits *SavedBuildLimits
 	// BuildCacheBytes is how big its build cache was when its helper last said.
 	BuildCacheBytes int64
+	// Firewall is the server's own firewall as its helper found it at its
+	// last start; nil until a helper that looks has connected (issue 456).
+	Firewall *proto.Firewall
 }
 
 // Store reads and writes servers.
@@ -56,13 +61,13 @@ func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 
 const cols = `id, workspace_id, name, coalesce(hostname, ''), coalesce(os, ''), coalesce(os_version, ''), coalesce(arch, ''),
 	coalesce(agent_version, ''), coalesce(cpu_count, 0), coalesce(mem_total_bytes, 0), coalesce(disk_total_bytes, 0),
-	last_seen_at, created_at, removed_at, coalesce(cert_serial, ''), coalesce(docker_version, ''), coalesce(caddy_version, ''), build_limits, build_cache_bytes`
+	last_seen_at, created_at, removed_at, coalesce(cert_serial, ''), coalesce(docker_version, ''), coalesce(caddy_version, ''), build_limits, build_cache_bytes, firewall`
 
 func scan(r pgx.Row) (Server, error) {
 	var s Server
-	var limits []byte
+	var limits, firewall []byte
 	err := r.Scan(&s.ID, &s.WorkspaceID, &s.Name, &s.Hostname, &s.OS, &s.OSVersion, &s.Arch, &s.AgentVersion,
-		&s.CPUCount, &s.MemTotalBytes, &s.DiskTotalBytes, &s.LastSeenAt, &s.CreatedAt, &s.RemovedAt, &s.CertSerial, &s.DockerVersion, &s.CaddyVersion, &limits, &s.BuildCacheBytes)
+		&s.CPUCount, &s.MemTotalBytes, &s.DiskTotalBytes, &s.LastSeenAt, &s.CreatedAt, &s.RemovedAt, &s.CertSerial, &s.DockerVersion, &s.CaddyVersion, &limits, &s.BuildCacheBytes, &firewall)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Server{}, ErrNotFound
 	}
@@ -72,6 +77,12 @@ func scan(r pgx.Row) (Server, error) {
 	if limits != nil {
 		s.SavedBuildLimits = &SavedBuildLimits{}
 		if err := json.Unmarshal(limits, s.SavedBuildLimits); err != nil {
+			return Server{}, err
+		}
+	}
+	if firewall != nil {
+		s.Firewall = &proto.Firewall{}
+		if err := json.Unmarshal(firewall, s.Firewall); err != nil {
 			return Server{}, err
 		}
 	}
@@ -115,6 +126,48 @@ func (st *Store) ApplyHello(ctx context.Context, id uuid.UUID, h proto.Hello, no
 		return ErrNotFound
 	}
 	return err
+}
+
+// SaveFirewall records the firewall a helper found when it started. A helper
+// sends the same report on every reconnect; only a new check (a new
+// CheckedAt) is stored, and when it opened web rules in ufw, Activity on
+// the server says so, once.
+func (st *Store) SaveFirewall(ctx context.Context, id uuid.UUID, fw proto.Firewall) error {
+	return pgx.BeginFunc(ctx, st.pool, func(tx pgx.Tx) error {
+		var ws uuid.UUID
+		var name string
+		var old []byte
+		err := tx.QueryRow(ctx, `select workspace_id, name, firewall from servers where id = $1 and removed_at is null for update`, id).Scan(&ws, &name, &old)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if old != nil {
+			var prev proto.Firewall
+			if json.Unmarshal(old, &prev) == nil && prev.CheckedAt.Equal(fw.CheckedAt) {
+				return nil
+			}
+		}
+		raw, err := json.Marshal(fw)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `update servers set firewall = $2 where id = $1`, id, raw); err != nil {
+			return err
+		}
+		if len(fw.Opened) == 0 {
+			return nil
+		}
+		return activity.Insert(ctx, tx, activity.Entry{
+			WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead", Action: "server.firewall.open",
+			TargetKind: "server", TargetID: id.String(),
+			Summary: "Opened the web ports in " + name + "'s firewall (ufw: " + strings.Join(fw.Opened, ", ") +
+				") so visitors reach its apps. Every other rule, SSH included, is unchanged.",
+			Detail: map[string]any{"firewall": fw.Kind, "opened": fw.Opened},
+		})
+	})
 }
 
 // SaveBackupKey records the public half of a server's backup key pair. A

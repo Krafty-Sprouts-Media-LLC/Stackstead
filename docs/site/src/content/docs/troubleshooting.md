@@ -27,6 +27,14 @@ Do not run the installer again: it stops with *Stackstead is already installed o
 
 **What to do:** open ports **80 and 443** to the internet in your provider's firewall. Stackstead keeps trying on its own; the warning goes away once the free certificate is issued.
 
+## The server's own firewall
+
+Some providers switch on the server's own firewall (ufw) with only SSH allowed, so visitors cannot reach your apps even though they run.
+
+**What Stackstead does:** when the helper starts on a server (after joining, and after each update), and ufw is on, it adds three rules: **80/tcp**, **443/tcp** and **443/udp**. It adds only those that are missing, and Activity on the server says which. It never turns ufw off, never removes or changes another rule, and never touches SSH's rule.
+
+**Another firewall** (firewalld, or nftables rules of your own) is left exactly as it is. If it closes ports 80 and 443, open them there yourself; Stackstead does not change it.
+
 ## Signing in
 
 | What you see | Does it matter | What to do |

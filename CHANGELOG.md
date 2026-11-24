@@ -7,6 +7,9 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixed
+- **A server's own firewall no longer hides its apps.** When ufw is on (some providers ship it with only SSH allowed), the helper now opens ports 80 and 443 for the web proxy when it starts: it adds 80/tcp, 443/tcp and 443/udp if they are missing, and Activity on the server says so. Nothing else in ufw changes, SSH included. Servers that joined earlier get this when their helper next updates itself. Another firewall (firewalld, nftables) is left as it is and reported to the control server ([#456](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/456)).
+
 ## [0.8.0-rc.6] - 2026-11-24
 
 Who hears about which alert: every alert has a level (Wake me, Tell me today, Just keep it), each channel and each person chooses how much they hear, quiet hours hold the rest for one morning message, and a channel that cannot deliver says so. Also a security fix. Update with the **Update** button; nothing to do on your servers. Try it on a test server before production.

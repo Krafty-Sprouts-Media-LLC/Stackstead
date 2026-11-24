@@ -15,9 +15,11 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 // Version is the build version, set at link time with -ldflags "-X main.Version=...".
@@ -110,6 +112,7 @@ func runLoop(args []string, stderr io.Writer) int {
 	if exe, err := os.Executable(); err == nil {
 		o.BinPath = exe
 	}
+	o.Firewall = firewall(ctx, logger)
 	o.Reconciler, o.DockerVersion = apps(ctx, *state, logger)
 	if err := agent.Run(ctx, o); errors.Is(err, agent.ErrRestart) {
 		return agent.ExitRestart // systemd starts the helper again
@@ -118,6 +121,22 @@ func runLoop(args []string, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// firewall checks the server's own firewall once per start: after joining,
+// and after each update, so servers that joined earlier get it too (issue
+// 456). It opens only 80/tcp, 443/tcp and 443/udp, and only in ufw.
+func firewall(ctx context.Context, logger *log.Logger) *proto.Firewall {
+	cctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	fw := agent.CheckFirewall(cctx, agent.ExecCommand, time.Now())
+	if len(fw.Opened) > 0 {
+		logger.Printf("Opened %s in ufw so visitors reach the web proxy.", strings.Join(fw.Opened, ", "))
+	}
+	if fw.Detail != "" {
+		logger.Printf("Firewall: %s", fw.Detail)
+	}
+	return &fw
 }
 
 // apps sets up running apps when Docker answers. Without Docker the helper
