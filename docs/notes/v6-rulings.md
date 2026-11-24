@@ -8,7 +8,7 @@ and `redesign/README.md`.
 ## Rulings
 
 - 2026-11-22: `redesign/v6` is the dashboard design. The live dashboard is reshaped to it.
-- 2026-11-23: Total replacement: each screen is rebuilt to its drawing (its pages, sections, rows and words), never re-skinned. No mixing of old and new; the drift test (`web/src/test/drift.test.ts`) and `web/src/v6/parity.ts` guard it.
+- 2026-11-23: Total replacement: each screen is rebuilt to its drawing (its pages, sections, rows and words), never re-skinned. No mixing of old and new; the drift test (`web/src/test/drift.test.ts`) and `web/src/test/parity.ts` guard it.
 - 2026-11-23: Lines the server cannot do yet are shown greyed and marked "Coming soon" (the settings engine's `soon`). Never invent data.
 - 2026-11-23: A part has no page of its own; it is chosen on its app's tabs (`?part=`).
 - 2026-11-23: Personal tokens and AI clients live under Settings, Your account; an app's deploy token in its Settings, Code & build, "Deploy from CI"; Cloudflare in Settings, General; registry logins in an app's Code & build.
@@ -21,6 +21,8 @@ and `redesign/README.md`.
 - 2026-11-24: Names in addresses: `/<workspace short name>/apps/<app>`, `/<workspace>/servers/<name>`, `?part=<name>` (issue 453). Every page still needs a signed-in member; anyone else gets "not found".
 - 2026-11-24: Clearer means less on screen: subtract, do not add explanation layers.
 - 2026-11-24: Each piece of work is a branch and a pull request, tested by GitHub Actions. Heavy work (dev servers, containers, full test suites) runs in the cloud session or CI, never on the owner's computer. The owner merges, or says who may.
+- 2026-11-24: The name "v6" in folders was a mistake; the old views were to be replaced in place. Only the drawing (`redesign/v6`) keeps the name. The drift guard and parity map live in `web/src/test/`.
+- 2026-11-24: Pages live in `web/src/routes/<area>/` beside their data; shared pieces in `components/`; no version-named or new top-level folders.
 - 2026-11-24: A server's Overview chart switch is CPU, Memory, Disk (with its 90% alert line) and Network; Disk history stays. The range buttons stay; Rename lives in a server's Danger zone; a server's head row shows only what its helper reports.
 
 ## Page order for matching the drawing
@@ -40,7 +42,7 @@ the live page, the list of differences, and a CHANGELOG line.
 9. Settings: workspace, app, server
 10. Databases: not in the drawing. List what a page would need; change nothing.
 11. Old pieces still shown outside `web/src/v6/`: `components/confirm.tsx` (the confirmation box, on about 30 screens), `components/metric-chart.tsx` (the charts) and `assistant/Dock.tsx` (the Assistant panel) still use hand-set sizes such as `text-[13px]`. Rebuild each to the drawing, and widen the drift test so "tokens only" covers all of `web/src`, not only `web/src/v6/` and the parity map.
-12. Housekeeping last: move `web/src/v6/` into ordinary folders (for example `web/src/screens/`); the name only marked new screens apart from old ones during the replacement, and the old ones are gone. Nothing on screen changes.
+12. DONE (docs/notes/v6-match/12-folder-move.md). Housekeeping last: move `web/src/v6/` into ordinary folders (done: pages in `web/src/routes/<area>/`); the name only marked new screens apart from old ones during the replacement, and the old ones are gone. Nothing on screen changes.
 
 ## A report with every pull request
 

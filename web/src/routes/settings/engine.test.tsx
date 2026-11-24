@@ -1,0 +1,128 @@
+// v6's settings engine: Find a setting, Only what I changed, the changed dot
+// and Reset, Coming soon lines, and read-only lines shown as words.
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { GaugeIcon, UsersIcon } from 'lucide-react'
+import { describe, expect, it, vi } from 'vitest'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import { type Line, SettingsPane, type SettingsSection } from '@/routes/settings/engine'
+
+vi.mock('@tanstack/react-router', async (orig) => ({
+	...(await orig<typeof import('@tanstack/react-router')>()),
+	useNavigate: () => () => {},
+}))
+
+function pane(lines: Line[], more: SettingsSection[] = []) {
+	const sections: SettingsSection[] = [{ id: 'one', name: 'One', icon: GaugeIcon, lines }, ...more]
+	return render(
+		<TooltipProvider>
+			<SettingsPane sections={sections} current="one" hrefFor={(id) => `/s/${id}`} />
+		</TooltipProvider>,
+	)
+}
+
+describe('the settings engine', () => {
+	it('finds a setting across every section, and says so when nothing matches', async () => {
+		pane(
+			[{ k: 'a', label: 'Workspace name', type: 'info', text: 'Acme' }],
+			[
+				{
+					id: 'two',
+					name: 'Two',
+					icon: UsersIcon,
+					lines: [{ k: 'b', label: 'Quiet hours', type: 'info', text: 'None' }],
+				},
+			],
+		)
+		expect(screen.queryByText('Quiet hours')).not.toBeInTheDocument()
+		await userEvent.type(screen.getByRole('textbox', { name: 'Find a setting' }), 'quiet')
+		expect(screen.getByText('Quiet hours')).toBeInTheDocument()
+		expect(screen.queryByText('Workspace name')).not.toBeInTheDocument()
+		await userEvent.type(screen.getByRole('textbox', { name: 'Find a setting' }), 'zzz')
+		expect(screen.getByText('No setting called that.')).toBeInTheDocument()
+	})
+
+	it('shows only what differs from its default, marked, with Reset putting the default back', async () => {
+		const save = vi.fn(async () => {})
+		pane([
+			{
+				k: 'keep',
+				label: 'Kept for',
+				type: 'pick',
+				value: 14,
+				def: 7,
+				opts: [
+					[7, '7 nights'],
+					[14, '14 nights'],
+				],
+				save,
+			},
+			{
+				k: 'same',
+				label: 'Every night at',
+				type: 'pick',
+				value: '03:00',
+				def: '03:00',
+				opts: [['03:00', '03:00']],
+				save,
+			},
+		])
+		expect(screen.getByRole('img', { name: 'Changed from the default' })).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('switch'))
+		expect(screen.getByText('Kept for')).toBeInTheDocument()
+		expect(screen.queryByText('Every night at')).not.toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Reset' }))
+		expect(save).toHaveBeenCalledWith(7)
+	})
+
+	it('says when nothing differs from its defaults', async () => {
+		pane([
+			{
+				k: 'same',
+				label: 'Every night at',
+				type: 'pick',
+				value: '03:00',
+				def: '03:00',
+				opts: [['03:00', '03:00']],
+			},
+		])
+		await userEvent.click(screen.getByRole('switch'))
+		expect(screen.getByText('Everything here is still on its default.')).toBeInTheDocument()
+	})
+
+	it('a line the server cannot do yet is greyed, marked Coming soon, and has no control', () => {
+		pane([{ k: 'slack', label: 'Slack', type: 'switch', value: false, soon: 'sending alerts to Slack.' }])
+		const line = screen.getByText('Slack').closest('[id="set-slack"]') as HTMLElement
+		expect(within(line).getByText('Coming soon')).toBeInTheDocument()
+		expect(within(line).queryByRole('switch')).not.toBeInTheDocument()
+		expect(line).toHaveClass('opacity-60')
+	})
+
+	it('a line the person may not change is words, not a control, and says why', () => {
+		pane([
+			{
+				k: 'on',
+				label: 'The assistant',
+				type: 'switch',
+				value: true,
+				readonly: 'Owners and admins change it.',
+				save: async () => {},
+			},
+		])
+		const line = screen.getByText('The assistant').closest('[id="set-on"]') as HTMLElement
+		expect(within(line).queryByRole('switch')).not.toBeInTheDocument()
+		expect(within(line).getByText('On')).toBeInTheDocument()
+		expect(within(line).getByRole('note')).toHaveAccessibleName(/Owners and admins change it/)
+	})
+
+	it('a text line changes in place, and saves on Save', async () => {
+		const save = vi.fn(async () => {})
+		pane([{ k: 'name', label: 'Workspace name', type: 'text', value: 'Acme', save }])
+		await userEvent.click(screen.getByRole('button', { name: 'Change Workspace name' }))
+		const box = screen.getByRole('textbox', { name: 'Workspace name' })
+		await userEvent.clear(box)
+		await userEvent.type(box, 'Krafty Sprouts')
+		await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+		expect(save).toHaveBeenCalledWith('Krafty Sprouts')
+	})
+})

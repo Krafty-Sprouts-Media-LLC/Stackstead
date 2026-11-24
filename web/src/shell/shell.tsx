@@ -26,6 +26,7 @@ import { Dock } from '@/assistant/Dock'
 import { AssistantProvider, useOptionalAssistant } from '@/assistant/useAssistant'
 import { useMe } from '@/auth/session'
 import { PRODUCT_NAME } from '@/brand'
+import { Dot } from '@/components/dot'
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -39,7 +40,6 @@ import { Icon } from '@/lib/icons'
 import { useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 import { serversQuery } from '@/routes/servers/queries'
-import { Dot } from '@/v6/dot'
 import { defaultWorkspace, type MyWorkspace, useWorkspace } from '@/workspace'
 import { AccountMenu } from './account-menu'
 import { Bell } from './Bell'

@@ -90,6 +90,6 @@ describe('v6 tokens', () => {
 	})
 
 	it('a failing part is red in the lane in dark mode too, database or not', () => {
-		expect(css).toMatch(/\.dark \.v6-lane-part\[data-bad="true"\][^{]*\{\s*background: var\(--err\)/)
+		expect(css).toMatch(/\.dark \.lane-part\[data-bad="true"\][^{]*\{\s*background: var\(--err\)/)
 	})
 })

@@ -21,10 +21,10 @@ import {
 } from '@/api/assistant'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { partIdIn } from '@/routes/apps/PartChoice'
 import { serverQuery } from '@/routes/servers/queries'
 import { HrefLink } from '@/shell/thing-nav'
 import { thingAt } from '@/shell/things'
-import { partIdIn } from '@/v6/apps/PartChoice'
 import { useWorkspace } from '@/workspace'
 import { type Item, type Refusal, type Subject, useAssistant, useOptionalAssistant } from './useAssistant'
 

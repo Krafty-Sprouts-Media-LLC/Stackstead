@@ -1,14 +1,14 @@
 /// <reference types="node" />
-// The drift guard (spec 2026-11-23-dashboard-v6-design.md, section 8): v6 replaces
-// the old UI, and this keeps the two from mixing. It runs with the tests in CI.
+// The drift guard (spec 2026-11-23-dashboard-v6-design.md, section 8): the dashboard
+// follows the v6 drawing, and this keeps old styling from creeping back. It runs with the tests in CI.
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { QueryClient } from '@tanstack/react-query'
 import { describe, expect, it } from 'vitest'
 import { makeRouter } from '@/router'
-import { arbitraryValues, paletteColours, rawColours } from '@/v6/drift'
-import { PARITY } from '@/v6/parity'
-import { COLOUR_OK, PALETTE_OLD, RETIRED } from '@/v6/retired'
+import { arbitraryValues, paletteColours, rawColours } from '@/test/drift'
+import { PARITY } from '@/test/parity'
+import { COLOUR_OK, PALETTE_OLD, RETIRED } from '@/test/retired'
 
 const SRC = resolve(process.cwd(), 'src')
 const files = (readdirSync(SRC, { recursive: true }) as string[])
@@ -16,15 +16,15 @@ const files = (readdirSync(SRC, { recursive: true }) as string[])
 	.filter((f) => /\.(tsx?|css)$/.test(f) && !/\.test\.tsx?$/.test(f) && !f.startsWith('test/'))
 const read = (f: string) => readFileSync(join(SRC, f), 'utf8')
 /** The guard's own files hold the patterns it looks for. */
-const GUARD = new Set(['v6/drift.ts', 'v6/retired.ts'])
+const GUARD = new Set(['test/drift.ts', 'test/retired.ts'])
 const lineOf = (src: string, hit: string) => src.slice(0, src.indexOf(hit)).split('\n').length
 
 /**
- * Files held to v6's rules: all of src/ except shadcn's own building blocks
+ * Files held to the token rules: all of src/ except shadcn's own building blocks
  * (components/ui/, used as they come) and the guard's own files. Nothing is
  * exempt by being old: a hand-set size anywhere is drift (issue 460).
  */
-const V6_FILES = new Set(files.filter((f) => !f.startsWith('components/ui/') && !GUARD.has(f)))
+const TOKEN_FILES = new Set(files.filter((f) => !f.startsWith('components/ui/') && !GUARD.has(f)))
 
 describe('the finders', () => {
 	it('finds a raw colour', () => {
@@ -72,7 +72,7 @@ describe('the dashboard', () => {
 	})
 
 	it('every file outside components/ui uses tokens only', () => {
-		const hits = [...V6_FILES].flatMap((f) => {
+		const hits = [...TOKEN_FILES].flatMap((f) => {
 			const src = read(f)
 			const bad = [...arbitraryValues(src), ...paletteColours(src)].map((v) => `${f}: ${v}`)
 			if (/from '@\/components\/kit'/.test(src)) bad.push(`${f}: imports the old kit`)
@@ -104,7 +104,7 @@ describe('the parity map', () => {
 		expect(missing).toEqual([])
 	})
 
-	it('a v6 screen names its files', () => {
-		expect(PARITY.filter((s) => s.state === 'v6' && s.files.length === 0).map((s) => s.path)).toEqual([])
+	it('a screen names its files', () => {
+		expect(PARITY.filter((s) => s.files.length === 0).map((s) => s.path)).toEqual([])
 	})
 })

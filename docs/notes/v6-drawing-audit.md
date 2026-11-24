@@ -35,7 +35,7 @@ app's Settings tab, a server's Settings tab and the control server's.
 **Live:** each Settings page is its own hand-made form, in sections of
 panels; no search, no "only what I changed", no defaults shown, no Reset.
 
-**Verdict:** build the engine once in `web/src/v6/settings/` (a line = data;
+**Verdict:** build the engine once in `web/src/routes/settings/` (a line = data;
 one renderer), then each Settings page is a list of lines. **Can** for the
 engine; each line's own row below says whether the server can save it.
 
