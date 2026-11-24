@@ -1,14 +1,14 @@
-// Servers, v6 (redesign/v6/views/servers.js VIEWS.servers): one sentence on
-// the fleet, the helper rollout when one runs, and a line per server with its
-// state, its size, its CPU, memory and disk now, its helper's version and when
-// it last reported. A server not reporting shows no numbers. Owners and admins
-// add a server from here (the Add a server page).
+// Servers, v6 (redesign/v6/views/servers.js VIEWS.servers): the drawing's one
+// sentence, the helper rollout when one runs, the control server's line, and a
+// line per server with its state, its apps and size, and its CPU, memory and
+// disk now. A server not reporting shows no numbers. Owners and admins add a
+// server from here (the Add a server page).
 import { useQuery } from '@tanstack/react-query'
-import { ChevronRightIcon, PlusIcon, ServerIcon } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { ChevronRightIcon, PlusIcon, RefreshCwIcon, ServerIcon } from 'lucide-react'
+import { overviewQuery } from '@/api/overview'
 import type { Server } from '@/api/types'
+import { updatesQuery } from '@/api/updates'
 import { buttonVariants } from '@/components/ui/button'
-import { ago } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { serversQuery } from '@/routes/servers/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
@@ -16,57 +16,8 @@ import { Dot, type DotTone } from '../dot'
 import { Go } from '../link'
 import { Meter } from '../meter'
 import { HelperUpdates } from './HelperUpdates'
-import { CONN, type Software, size, usage, version } from './parts'
-
-const TONE: Record<string, DotTone> = { ok: 'ok', err: 'err', run: 'run', warn: 'warn', idle: 'off' }
-
-/** The fleet in a word and a sentence. */
-export function fleetStatus(
-	servers: Server[],
-	link: (s: Server) => ReactNode,
-): { tone: DotTone; word: string; sentence: ReactNode } {
-	const online = servers.filter((s) => s.status === 'online')
-	const offline = servers.filter((s) => s.status === 'offline')
-	const waiting = servers.filter((s) => s.status === 'waiting')
-	const full = online.filter((s) => (usage(s)?.disk ?? 0) >= 80)
-	const n = servers.length
-	const tone: DotTone = offline.length ? 'err' : full.length ? 'warn' : waiting.length ? 'run' : 'ok'
-	const word = offline.length
-		? `${offline.length} offline`
-		: full.length
-			? `${full.length} need${full.length === 1 ? 's' : ''} attention`
-			: waiting.length
-				? `${waiting.length} waiting`
-				: 'All online'
-	return {
-		tone,
-		word,
-		sentence: (
-			<>
-				{online.length === n
-					? n === 1
-						? 'The server is online.'
-						: `All ${n} servers are online.`
-					: `${online.length} of ${n} server${n === 1 ? '' : 's'} online.`}
-				{offline.map((s) => (
-					<span key={s.id}>
-						{' '}
-						{link(s)} has not reported since {ago(s.lastSeenAt)}.
-					</span>
-				))}
-				{full.map((s) => (
-					<span key={s.id}>
-						{' '}
-						{link(s)} disk is {usage(s)?.disk}% full.
-					</span>
-				))}
-				{waiting.map((s) => (
-					<span key={s.id}> {link(s)} is waiting for its helper to call in.</span>
-				))}
-			</>
-		),
-	}
-}
+import { serverState } from './head'
+import { type Software, size, usage, version } from './parts'
 
 const STATE_TEXT: Record<DotTone, string> = {
 	ok: 'text-ok-ink',
@@ -76,9 +27,8 @@ const STATE_TEXT: Record<DotTone, string> = {
 	off: 'text-ink-3',
 }
 
-function Line({ ws, s }: { ws: string; s: Server }) {
-	const [tone, word] = CONN[s.status]
-	const t = TONE[tone] ?? 'off'
+function Line({ ws, s, apps }: { ws: string; s: Server; apps?: number }) {
+	const { tone: t, word } = serverState(s)
 	const u = usage(s)
 	const cell = (label: string, v: number | undefined) => (
 		<span className="hidden w-30 text-note text-ink-3 md:block">
@@ -110,12 +60,17 @@ function Line({ ws, s }: { ws: string; s: Server }) {
 					</span>
 				</span>
 				<span className="mt-0.5 flex flex-wrap gap-x-3 text-note text-ink-3">
+					{apps != null && (
+						<span>
+							{apps} {apps === 1 ? 'app' : 'apps'}
+						</span>
+					)}
 					<span>{size(s) ?? 'Size not known yet'}</span>
 					{s.agentVersion && <span className="font-mono">{version(s.agentVersion)}</span>}
 					{(s as Server & Software).dockerBehind && (
 						<span className="text-warn-ink">Docker Engine is behind</span>
 					)}
-					<span>{s.status === 'online' ? `Reported ${ago(s.lastSeenAt)}` : s.statusSentence}</span>
+					{s.status !== 'online' && <span>{s.statusSentence}</span>}
 				</span>
 			</span>
 			{cell('CPU', u?.cpu)}
@@ -126,45 +81,54 @@ function Line({ ws, s }: { ws: string; s: Server }) {
 	)
 }
 
+/** The control server's line: it has its own page, and no CPU, memory or disk figures yet. */
+function ControlLine({ ws, running }: { ws: string; running?: string }) {
+	return (
+		<Go href={`/${ws}/control`} className="flex items-center gap-3.5 py-3.5 hover:bg-sunken/50">
+			<span
+				className="grid size-8.5 shrink-0 place-items-center rounded-lg bg-brand text-brand-ink"
+				aria-hidden="true"
+			>
+				<RefreshCwIcon className="size-4" />
+			</span>
+			<span className="min-w-0 flex-1">
+				<span className="flex flex-wrap items-center gap-2.5">
+					<b className="font-semibold">The control server</b>
+					<span className={cn('inline-flex items-center gap-1.5 text-ui font-medium', STATE_TEXT.ok)}>
+						<Dot tone="ok" />
+						Healthy
+					</span>
+				</span>
+				<span className="mt-0.5 block text-note text-ink-3">
+					Runs Stackstead{running ? ` ${version(running)}` : ''}
+				</span>
+			</span>
+			<ChevronRightIcon className="size-4 shrink-0 text-ink-3" aria-hidden="true" />
+		</Go>
+	)
+}
+
 /** The servers page. */
 export function ServersPage() {
 	const w = useCurrentWorkspace()
 	const servers = useQuery(serversQuery(w.id))
 	const canAdd = atLeast(w.role, 'admin')
-	const link = (s: Server) => (
-		<Go
-			href={`/${w.id}/servers/${s.name}`}
-			className="font-medium text-ink underline decoration-line-strong underline-offset-2"
-		>
-			{s.name}
-		</Go>
-	)
 	const list = servers.data ?? []
-	const fleet = list.length ? fleetStatus(list, link) : undefined
+	const ov = useQuery(overviewQuery(w.id, '1h'))
+	const updates = useQuery(updatesQuery)
 	const add = canAdd && (
 		<Go href={`/${w.id}/new/server`} className={buttonVariants({ size: 'sm' })}>
 			<PlusIcon aria-hidden="true" />
-			Add server
+			Add a server
 		</Go>
 	)
 	return (
 		<div className="mx-auto max-w-270 py-3">
 			<header className="flex flex-wrap items-end justify-between gap-4">
 				<div>
-					<div className="flex items-center gap-3">
-						<h1 className="text-title font-semibold tracking-tight">Servers</h1>
-						{fleet && (
-							<span
-								className={cn('inline-flex items-center gap-1.5 text-ui font-medium', STATE_TEXT[fleet.tone])}
-							>
-								<Dot tone={fleet.tone} />
-								{fleet.word}
-							</span>
-						)}
-					</div>
+					<h1 className="text-title font-semibold tracking-tight">Servers</h1>
 					<p className="mt-1.5 max-w-180 text-ink-2">
-						{fleet?.sentence ??
-							'The machines your apps run on. Each has a small helper that connects out to the control server, so no ports or SSH passwords need to be shared.'}
+						The control server runs Stackstead; your apps run on the others.
 					</p>
 				</div>
 				{list.length > 0 && add}
@@ -196,8 +160,9 @@ export function ServersPage() {
 				</div>
 			)}
 			<div className="mt-3 divide-y divide-line">
+				<ControlLine ws={w.id} running={updates.data?.running} />
 				{list.map((s) => (
-					<Line key={s.id} ws={w.id} s={s} />
+					<Line key={s.id} ws={w.id} s={s} apps={ov.data?.servers.find((x) => x.id === s.id)?.apps.length} />
 				))}
 			</div>
 		</div>

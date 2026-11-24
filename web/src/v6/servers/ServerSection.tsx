@@ -10,6 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { serverQuery } from '@/routes/servers/queries'
 import { useCurrentWorkspace } from '@/workspace'
 import { Empty } from '../empty'
+import { Tag } from '../tag'
 import { ServerHead, type ServerTab } from './head'
 import { ServerSettings } from './ServerSettings'
 
@@ -70,10 +71,19 @@ export function ServerPage({ id, tab, sec }: { id: string; tab: ServerTab; sec?:
 			/>
 			<div className="mt-7">
 				{tab === 'terminal' ? (
-					<Empty
-						title="A terminal on this server: coming soon"
-						text={`A shell on ${s.name} from the browser, as the stackstead user, with everything typed written to Activity.`}
-					/>
+					<>
+						<div
+							className="min-h-64 rounded-2xl bg-ink px-4 py-4 font-mono text-note text-bg opacity-60"
+							role="img"
+							aria-label="Terminal, not available yet"
+						>
+							<p>{`A shell on ${s.name} as the stackstead user. Type help.`}</p>
+							<p className="mt-1 text-ok">{`stackstead@${s.name}:~$`}</p>
+						</div>
+						<p className="mt-2 flex flex-wrap items-center gap-2 text-note text-ink-3">
+							Everything typed here will be written to Activity. <Tag>Coming soon</Tag>
+						</p>
+					</>
 				) : (
 					<ServerSettings s={s} sec={sec} />
 				)}

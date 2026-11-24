@@ -1,10 +1,11 @@
 // One server, v6 (redesign/v6/views/servers.js VIEWS.server, srvOverview): its
-// state in a sentence, its figures now, its charts over a range, and what runs
-// here: the apps by the memory their parts use, and the software Stackstead
-// keeps on it. Its head and tabs (head.tsx) are shared with Builds and
-// Settings (ServerSection.tsx). The range is in the address (?range=).
+// figures now (CPU, memory, disk, network), one chart you switch between CPU,
+// Memory and Network over a range, and what runs here (the apps by the memory
+// their parts use). Its head and tabs (head.tsx) are shared with Settings
+// (ServerSection.tsx). The range is in the address (?range=).
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+import { useState } from 'react'
 import { ApiError } from '@/api/client'
 import { overviewQuery } from '@/api/overview'
 import type { MetricsRange, Server } from '@/api/types'
@@ -25,7 +26,8 @@ import { Section } from '../section'
 import { Seg } from '../seg'
 import { Tag } from '../tag'
 import { ServerHead } from './head'
-import { load, type Software, usage, version } from './parts'
+import { type Software, usage } from './parts'
+import type { ServerBuilds } from './ServerSettings'
 
 const OUTLINE = cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'border-line-strong')
 
@@ -35,9 +37,10 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 	const appKey = useAppKey()
 	const navigate = useNavigate()
 	const server = useQuery(serverQuery(w.id, id))
-	const s = server.data as (Server & Software) | undefined
+	const s = server.data as (Server & Software & { builds?: ServerBuilds }) | undefined
 	const m = useQuery({ ...metricsQuery(w.id, id, range), enabled: !!s && s.status !== 'waiting' })
 	const ov = useQuery(overviewQuery(w.id, '1h'))
+	const [metric, setMetric] = useState<'cpu' | 'memory' | 'network'>('cpu')
 
 	if (server.isPending) return <p className="py-6 text-ink-2">Looking at the server…</p>
 	if (server.isError || !s) {
@@ -99,6 +102,12 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 	}
 	const online = s.status === 'online'
 	const free = Math.max(0, s.memTotalBytes - used)
+	const last = (vals: (number | null)[] | undefined) => [...(vals ?? [])].reverse().find((x) => x != null)
+	const mbps = (rx: (number | null)[] | undefined, tx: (number | null)[] | undefined) => {
+		const a = last(rx)
+		const b = last(tx)
+		return a == null && b == null ? '—' : ((((a ?? 0) + (b ?? 0)) * 8) / 1e6).toFixed(1)
+	}
 	const lastNet = (vals: (number | null)[] | undefined) => {
 		const v = [...(vals ?? [])].reverse().find((x) => x != null)
 		return v == null ? '—' : rate(v)
@@ -112,235 +121,258 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 				onInstall={() => navigate({ href: `/${w.id}/new/server?name=${encodeURIComponent(s.name)}` })}
 			/>
 
-			<section aria-label="Figures" className="mt-7">
-				<Figures
-					items={[
-						{
-							label: `CPU, of ${s.cpuCount || '?'} cores`,
-							value: u ? String(u.cpu) : '—',
-							unit: u ? '%' : undefined,
-							note: u ? `${((u.cpu * s.cpuCount) / 100).toFixed(1)} cores busy` : none,
-							hint: 'How busy the processors are, averaged across all cores. Short spikes are normal; it matters when it stays above 80% for an hour.',
-							live: !!u,
-						},
-						{
-							label: 'Memory in use',
-							hint: 'What runs here uses right now, the system included. Cache the system can free is not counted.',
-							value: u ? String(u.mem) : '—',
-							unit: u ? '%' : undefined,
-							note: u ? `${gb(used)} of ${gb(s.memTotalBytes)}, ${gb(free)} free` : none,
-						},
-						{
-							label: 'Disk',
-							hint: 'Volumes and databases, images, build cache and logs. You get an alert at 90%. A full disk stops deploys and can crash databases; old images and build cache are the usual cause.',
-							value: u ? String(u.disk) : '—',
-							unit: u ? '%' : undefined,
-							note: u ? `${gb(s.latest?.diskUsedBytes ?? 0)} of ${gb(s.diskTotalBytes)}` : none,
-						},
-						{
-							label: 'Load, 1 minute',
-							hint: `How many tasks wait for a processor. Below ${s.cpuCount || 'the number of cores'} is comfortable.`,
-							value: u && s.latest ? load(s.latest.load1) : '—',
-							note: u ? `Network in ${lastNet(d?.netRxBps)}, out ${lastNet(d?.netTxBps)}` : none,
-						},
-					]}
-				/>
-			</section>
-
-			{s.status !== 'waiting' && (
-				<Section
-					title="Over time"
-					hint="Point at a chart, or focus it and use the arrow keys, for exact values. Kept for 30 days on the control server."
-					className="mt-10"
-					action={
-						<Seg
-							label="Range"
-							small
-							value={range}
-							options={RANGES}
-							onChange={(r) =>
-								navigate({
-									to: '/$ws/servers/$id',
-									params: { ws: w.id, id: s.name },
-									search: { range: r === '24h' ? undefined : r },
-								})
-							}
+			<div className="grid gap-x-10 lg:grid-cols-4">
+				<div className="min-w-0 lg:col-span-3">
+					<section aria-label="Figures" className="mt-7">
+						<Figures
+							items={[
+								{
+									label: `CPU, of ${s.cpuCount || '?'} cores`,
+									value: u ? String(u.cpu) : '—',
+									unit: u ? '%' : undefined,
+									note: u ? `${((u.cpu * s.cpuCount) / 100).toFixed(1)} cores busy` : none,
+									hint: 'How busy the processors are, averaged across all cores. Short spikes are normal; it matters when it stays above 80% for an hour.',
+									live: !!u,
+								},
+								{
+									label: 'Memory in use',
+									hint: 'What runs here uses right now, the system included. Cache the system can free is not counted.',
+									value: u ? String(u.mem) : '—',
+									unit: u ? '%' : undefined,
+									note: u ? `${gb(used)} of ${gb(s.memTotalBytes)}, ${gb(free)} free` : none,
+								},
+								{
+									label: 'Disk',
+									hint: 'Volumes and databases, images, build cache and logs. You get an alert at 90%. A full disk stops deploys and can crash databases; old images and build cache are the usual cause.',
+									value: u ? String(u.disk) : '—',
+									unit: u ? '%' : undefined,
+									note: u ? `${gb(s.latest?.diskUsedBytes ?? 0)} of ${gb(s.diskTotalBytes)}` : none,
+								},
+								{
+									label: 'Network',
+									hint: 'What the server sends and receives, in megabits per second, as of the last sample.',
+									value: u ? mbps(d?.netRxBps, d?.netTxBps) : '—',
+									unit: u ? 'Mb/s' : undefined,
+									note: u ? `In ${lastNet(d?.netRxBps)}, out ${lastNet(d?.netTxBps)}` : none,
+								},
+							]}
 						/>
-					}
-				>
-					{s.status === 'offline' && (
-						<p className="mb-3 text-note text-ink-3">
-							The lines stop when the helper last reported ({ago(s.lastSeenAt)}). Nothing is drawn while it is
-							offline.
-						</p>
-					)}
-					{m.isError && <p className="text-ink-2">The charts could not be read. {m.error.message}</p>}
-					{d && (
-						<div className="grid gap-x-8 gap-y-6 md:grid-cols-2">
-							<div>
-								{chartHead('CPU', 'cpu')}
-								<MetricChart
-									labels={labels}
-									height={140}
-									unit="%"
-									max={100}
-									label={d.peak?.cpuPct ? `${s.name} CPU: average and peak` : `${s.name} CPU`}
-									area={!d.peak?.cpuPct}
-									series={[
-										{ key: 'cpu', name: 'Average', values: d.cpuPct },
-										...(d.peak?.cpuPct
-											? [{ key: 'cpuPeak', name: 'Peak', values: d.peak.cpuPct, color: 'var(--chart-3)' }]
-											: []),
-									]}
-								/>
-							</div>
-							<div>
-								{chartHead('Memory', 'memory')}
-								<MetricChart
-									labels={labels}
-									height={140}
-									unit="%"
-									max={100}
-									label={d.peak?.memUsedBytes ? `${s.name} memory: average and peak` : `${s.name} memory`}
-									area={!d.peak?.memUsedBytes}
-									series={[
-										{ key: 'mem', name: 'Used', values: asPct(d.memUsedBytes, s.memTotalBytes) },
-										...(d.peak?.memUsedBytes
-											? [
-													{
-														key: 'memPeak',
-														name: 'Peak',
-														values: asPct(d.peak.memUsedBytes, s.memTotalBytes),
-														color: 'var(--chart-3)',
-													},
-												]
-											: []),
-									]}
-								/>
-							</div>
-							<div>
-								{chartHead('Disk', 'disk')}
-								<MetricChart
-									labels={labels}
-									height={140}
-									unit="%"
-									max={100}
-									label={`${s.name} disk`}
-									threshold={{ value: 90, label: 'Alert at 90%' }}
-									series={[{ key: 'disk', name: 'Used', values: asPct(d.diskUsedBytes, s.diskTotalBytes) }]}
-								/>
-							</div>
-							<div>
-								{chartHead('Network')}
-								<MetricChart
-									labels={labels}
-									height={140}
-									unit=" Mb/s"
-									label={`${s.name} network`}
-									series={[
-										{ key: 'in', name: 'In', values: toMbps(d.netRxBps) },
-										{ key: 'out', name: 'Out', values: toMbps(d.netTxBps) },
-									]}
-								/>
-							</div>
-							<div>
-								{chartHead(`Load average, ${s.cpuCount || '?'} cores`)}
-								<MetricChart
-									labels={labels}
-									height={140}
-									label={`${s.name} load`}
-									series={[{ key: 'load', name: 'Load', values: d.load1 }]}
-								/>
-							</div>
-						</div>
-					)}
-				</Section>
-			)}
+					</section>
 
-			<Section
-				title="What runs here"
-				count={ov.isSuccess ? apps.length : undefined}
-				hint="Each app you may see, with the memory its parts use now; the bar sizes a part by its memory limit when it has one. Stackstead keeps its helper and web proxy up to date; Docker Engine updates with the server's packages."
-				className="mt-10"
-			>
-				{ov.isPending && <p className="text-ink-2">Looking at what runs here…</p>}
-				{ov.isError && (
-					<p className="text-ink-2">
-						The apps on {s.name} could not be read. {ov.error.message}
-					</p>
-				)}
-				{online && s.memTotalBytes > 0 && apps.length > 0 && (
-					<Lane
-						totalBytes={s.memTotalBytes}
-						systemBytes={Math.max(0, used - appsBytes)}
-						apps={apps.map((a) => ({
-							id: a.projectId,
-							name: a.name,
-							href: `/${w.id}/apps/${appKey(a.projectId)}`,
-							hue: appHue(a.name),
-							parts: a.parts.map((p) => ({
-								name: p.name,
-								bytes: p.limitBytes || p.memBytes,
-								data: p.kind === 'database',
-								bad: false,
-								live: false,
-							})),
-						}))}
-					/>
-				)}
-				<ul className="mt-2 divide-y divide-line">
-					{apps.map((a) => {
-						const bytes = a.parts.reduce((t, p) => t + p.memBytes, 0)
-						return (
-							<li key={a.projectId} className="flex items-center gap-3 py-2.5">
-								<Go href={`/${w.id}/apps/${appKey(a.projectId)}`} className="font-medium hover:text-brand">
-									{a.name}
-								</Go>
-								<span className="text-note text-ink-3">
-									{a.parts.length} {a.parts.length === 1 ? 'part' : 'parts'}
-								</span>
-								<span className="ml-auto text-note text-ink-3 tabular-nums">{bytes ? gb(bytes) : '—'}</span>
-							</li>
-						)
-					})}
-					{ov.isSuccess && apps.length === 0 && <li className="py-2.5 text-ink-2">No app runs here yet.</li>}
-				</ul>
-				<dl className="mt-4 grid gap-3 text-ui sm:grid-cols-3">
-					{(
+					{s.status !== 'waiting' && (
+						<Section
+							title="Over time"
+							hint="Point at a chart, or focus it and use the arrow keys, for exact values. Kept for 30 days on the control server."
+							className="mt-10"
+							action={
+								<Seg
+									label="Range"
+									small
+									value={range}
+									options={RANGES}
+									onChange={(r) =>
+										navigate({
+											to: '/$ws/servers/$id',
+											params: { ws: w.id, id: s.name },
+											search: { range: r === '24h' ? undefined : r },
+										})
+									}
+								/>
+							}
+						>
+							{s.status === 'offline' && (
+								<p className="mb-3 text-note text-ink-3">
+									The lines stop when the helper last reported ({ago(s.lastSeenAt)}). Nothing is drawn while
+									it is offline.
+								</p>
+							)}
+							{m.isError && <p className="text-ink-2">The charts could not be read. {m.error.message}</p>}
+							{d && (
+								<div>
+									<div className="mb-2 flex justify-end">
+										<Seg
+											label="Chart"
+											small
+											value={metric}
+											options={[
+												['cpu', 'CPU'],
+												['memory', 'Memory'],
+												['network', 'Network'],
+											]}
+											onChange={setMetric}
+										/>
+									</div>
+									{chartHead(metric === 'cpu' ? 'CPU' : metric === 'memory' ? 'Memory' : 'Network', metric)}
+									{metric === 'cpu' && (
+										<MetricChart
+											labels={labels}
+											height={170}
+											unit="%"
+											max={100}
+											label={d.peak?.cpuPct ? `${s.name} CPU: average and peak` : `${s.name} CPU`}
+											area={!d.peak?.cpuPct}
+											series={[
+												{ key: 'cpu', name: 'Average', values: d.cpuPct },
+												...(d.peak?.cpuPct
+													? [{ key: 'cpuPeak', name: 'Peak', values: d.peak.cpuPct, color: 'var(--chart-3)' }]
+													: []),
+											]}
+										/>
+									)}
+									{metric === 'memory' && (
+										<MetricChart
+											labels={labels}
+											height={170}
+											unit="%"
+											max={100}
+											label={d.peak?.memUsedBytes ? `${s.name} memory: average and peak` : `${s.name} memory`}
+											area={!d.peak?.memUsedBytes}
+											series={[
+												{ key: 'mem', name: 'Used', values: asPct(d.memUsedBytes, s.memTotalBytes) },
+												...(d.peak?.memUsedBytes
+													? [
+															{
+																key: 'memPeak',
+																name: 'Peak',
+																values: asPct(d.peak.memUsedBytes, s.memTotalBytes),
+																color: 'var(--chart-3)',
+															},
+														]
+													: []),
+											]}
+										/>
+									)}
+									{metric === 'network' && (
+										<MetricChart
+											labels={labels}
+											height={170}
+											unit=" Mb/s"
+											label={`${s.name} network`}
+											series={[
+												{ key: 'in', name: 'In', values: toMbps(d.netRxBps) },
+												{ key: 'out', name: 'Out', values: toMbps(d.netTxBps) },
+											]}
+										/>
+									)}
+								</div>
+							)}
+						</Section>
+					)}
+
+					<Section
+						title="What runs here"
+						count={ov.isSuccess ? apps.length : undefined}
+						hint="Each app you may see, with the memory its parts use now; the bar sizes a part by its memory limit when it has one. Stackstead keeps its helper and web proxy up to date; Docker Engine updates with the server's packages."
+						className="mt-10"
+					>
+						{ov.isPending && <p className="text-ink-2">Looking at what runs here…</p>}
+						{ov.isError && (
+							<p className="text-ink-2">
+								The apps on {s.name} could not be read. {ov.error.message}
+							</p>
+						)}
+						{online && s.memTotalBytes > 0 && apps.length > 0 && (
+							<Lane
+								totalBytes={s.memTotalBytes}
+								systemBytes={Math.max(0, used - appsBytes)}
+								apps={apps.map((a) => ({
+									id: a.projectId,
+									name: a.name,
+									href: `/${w.id}/apps/${appKey(a.projectId)}`,
+									hue: appHue(a.name),
+									parts: a.parts.map((p) => ({
+										name: p.name,
+										bytes: p.limitBytes || p.memBytes,
+										data: p.kind === 'database',
+										bad: false,
+										live: false,
+									})),
+								}))}
+							/>
+						)}
+						<ul className="mt-2 divide-y divide-line">
+							{apps.map((a) => {
+								const bytes = a.parts.reduce((t, p) => t + p.memBytes, 0)
+								return (
+									<li key={a.projectId} className="flex items-center gap-3 py-2.5">
+										<Go
+											href={`/${w.id}/apps/${appKey(a.projectId)}`}
+											className="font-medium hover:text-brand"
+										>
+											{a.name}
+										</Go>
+										<span className="text-note text-ink-3">
+											{a.parts.length} {a.parts.length === 1 ? 'part' : 'parts'}
+										</span>
+										<span className="ml-auto text-note text-ink-3 tabular-nums">
+											{bytes ? gb(bytes) : '—'}
+										</span>
+									</li>
+								)
+							})}
+							{ov.isSuccess && apps.length === 0 && (
+								<li className="py-2.5 text-ink-2">No app runs here yet.</li>
+							)}
+						</ul>
+
+						{s.dockerBehind && (
+							<div className="mt-3 rounded-xl bg-warn-soft px-4 py-3 text-ui">
+								<p className="font-medium text-warn-ink">
+									Docker Engine is behind: {s.dockerCurrent} is current
+								</p>
+								<p className="mt-1 text-ink-2">
+									It updates with the server's packages, which Ubuntu's automatic updates skip. Upgrade it on
+									the server; running apps restart once:
+								</p>
+								<code className="mt-1.5 block rounded-md bg-bg px-2 py-1 font-mono text-note break-all">
+									{s.dockerUpgrade}
+								</code>
+							</div>
+						)}
+					</Section>
+
+					<Section title="What fills the disk" className="mt-10">
+						<p className="flex flex-wrap items-center gap-2 text-ink-3 opacity-70">
+							Apps’ data, images kept for rolling back, logs, old images nothing uses and the system, each
+							with its size, and a Clean up that never touches data. <Tag>Coming soon</Tag>
+						</p>
+					</Section>
+				</div>
+				<aside className="mt-10 space-y-5 lg:mt-7" aria-label="About this server">
+					{[
+						s.os && ['System', `${s.os} ${s.osVersion}, ${s.arch}`, undefined, undefined],
+						['Security', 'Firewall and SSH sign-in', undefined, 'security'],
+						s.builds && [
+							'Builds',
+							`Run here, ${gb(s.builds.limits.memoryBytes)} each`,
+							`At most ${s.builds.limits.slots} at a time`,
+							'builds',
+						],
 						[
-							['Stackstead helper', s.agentVersion && version(s.agentVersion)],
-							['Docker Engine', s.dockerVersion],
-							['Web proxy', s.caddyVersion],
-						] as const
-					).map(([label, v]) => (
-						<div key={label}>
-							<dt className="text-note text-ink-3">{label}</dt>
-							<dd className="font-mono">
-								{v || <span className="font-sans text-ink-3">Not reported yet</span>}
-							</dd>
-						</div>
-					))}
-				</dl>
-				{s.dockerBehind && (
-					<div className="mt-3 rounded-xl bg-warn-soft px-4 py-3 text-ui">
-						<p className="font-medium text-warn-ink">Docker Engine is behind: {s.dockerCurrent} is current</p>
-						<p className="mt-1 text-ink-2">
-							It updates with the server's packages, which Ubuntu's automatic updates skip. Upgrade it on the
-							server; running apps restart once:
-						</p>
-						<code className="mt-1.5 block rounded-md bg-bg px-2 py-1 font-mono text-note break-all">
-							{s.dockerUpgrade}
-						</code>
-					</div>
-				)}
-			</Section>
-
-			<Section title="What fills the disk" className="mt-10">
-				<p className="flex flex-wrap items-center gap-2 text-ink-3 opacity-70">
-					Apps’ data, images kept for rolling back, logs, old images nothing uses and the system, each with
-					its size, and a Clean up that never touches data. <Tag>Coming soon</Tag>
-				</p>
-			</Section>
+							'Backups',
+							'The server itself needs none',
+							"Its apps' databases and folders are backed up with their apps",
+							undefined,
+						],
+					]
+						.filter((x): x is string[] => !!x)
+						.map(([label, val, note, sec]) => (
+							<div key={label} className="border-line border-b pb-4 last:border-b-0">
+								<p className="text-note text-ink-3">{label}</p>
+								<p className="mt-0.5 font-medium">{val}</p>
+								{note && <p className="mt-0.5 text-note text-ink-3">{note}</p>}
+								{sec && (
+									<Go
+										href={`/${w.id}/servers/${s.name}/settings?sec=${sec}`}
+										className="mt-1 inline-block text-note text-brand"
+									>
+										Change
+									</Go>
+								)}
+							</div>
+						))}
+				</aside>
+			</div>
 		</div>
 	)
 }
