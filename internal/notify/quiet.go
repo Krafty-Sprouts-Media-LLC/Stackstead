@@ -158,8 +158,8 @@ type morningLine struct {
 func morningMessage(ls []morningLine, loc *time.Location) Message {
 	var going, ended []string
 	for _, l := range ls {
-		switch {
-		case l.role == "resolved":
+		switch l.role {
+		case "resolved":
 			line := l.title
 			if line == "" {
 				line = l.m.Subject
