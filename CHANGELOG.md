@@ -7,8 +7,21 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [0.8.0-rc.6] - 2026-11-24
+
+Who hears about which alert: every alert has a level (Wake me, Tell me today, Just keep it), each channel and each person chooses how much they hear, quiet hours hold the rest for one morning message, and a channel that cannot deliver says so. Also a security fix. Update with the **Update** button; nothing to do on your servers. Try it on a test server before production.
+
 ### Before you update
 - **Email channels become one mail service per workspace.** The first email channel's server, login and password are kept as the mail service; every address from every email channel becomes **Other addresses**. People in the workspace now get email by their own choice (owners and admins: everything; developers and viewers: only what is theirs). Check **Settings, Where alerts go** after updating, and send a test.
+
+### Security
+- **Three Go vulnerabilities fixed** that Stackstead's code reached: a crash on certain compressed frames (klauspost/compress), an HTTP server crash (Go 1.27.4), and an archive flaw reached through builds (moby/go-archive). Every build now uses the Go release named in `go.mod` ([#444](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/444)).
+
+### Known issues
+- Two more vulnerabilities sit in libraries Stackstead includes but never calls; they are updated separately ([#484](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/484)).
+- The Assistant shows raw `**` in its answers and does not know Stackstead's own pages yet ([#402](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/402)).
+- A server's own firewall (ufw) closing ports 80 and 443 is not opened or flagged yet ([#455](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/455), [#456](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/456)).
+- Lines the server cannot do yet stay greyed and marked Coming soon ([#477](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/477), [#478](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/478)).
 
 ### Changed
 - **A slow site no longer reaches Telegram at night.** Every alert now has a level: **Wake me** (outages and data at risk, at any hour), **Tell me today** (a failed deploy, slow requests, a missed run) and **Just keep it**. Each channel chooses the levels it takes in **Settings, Where alerts go**. Data at risk always wakes.
