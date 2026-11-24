@@ -1,7 +1,9 @@
 // Add an app, v6 (redesign/v6/views/add-app.js; first drawn in redesign/v5/add-app.html, docs/superpowers/specs/2026-11-21-
-// add-an-app-design.md): where its code is, what Stackstead found, its
-// parts, where it runs, its address, what it needs, then one Deploy. Every
-// field starts filled; the person changes only what they want different.
+// add-an-app-design.md), in two steps. Step 1, Add an app: where its code is,
+// then Reading it. Step 2, Add <name>: what it is, Left out the Stackstead way,
+// where it runs, its address, its data, what it needs and Decided for you,
+// with a Summary beside them holding its name and Deploy. Every field starts
+// filled; the person changes only what they want different.
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { CheckIcon, GitBranchIcon, RocketIcon, ServerIcon } from 'lucide-react'
@@ -92,70 +94,106 @@ export function AddAppPage({ server }: { server?: string }) {
 				/>
 			</Page>
 		)
-	return (
-		<Page>
-			<Section
-				title="Where its code is"
-				action={
-					repo && (
-						<Button size="sm" variant="outline" onClick={() => setRepo(null)}>
-							Change
-						</Button>
-					)
-				}
-			>
-				{repo ? (
-					<p className="flex items-center gap-2 text-sm">
-						<GitBranchIcon className="size-4 text-ink-3" aria-hidden="true" />
-						<b className="font-medium">{repo.fullName}</b>
-						<span className="text-ink-3">on {repo.defaultBranch}</span>
+	const code = (
+		<Section
+			title="Where its code is"
+			action={
+				repo && (
+					<Button size="sm" variant="outline" onClick={() => setRepo(null)}>
+						Choose another
+					</Button>
+				)
+			}
+		>
+			{repo ? (
+				<p className="flex items-center gap-2 text-sm">
+					<GitBranchIcon className="size-4 text-ink-3" aria-hidden="true" />
+					<b className="font-medium">{repo.fullName}</b>
+					<span className="text-ink-3">on {repo.defaultBranch}</span>
+				</p>
+			) : (
+				<div className="grid gap-4">
+					<p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-ui text-ink-3">
+						<b className="font-medium text-ink">GitHub</b>
+						<span className="inline-flex items-center gap-1.5 opacity-70">
+							An image <Tag>Coming soon</Tag>
+						</span>
+						<span className="inline-flex items-center gap-1.5 opacity-70">
+							A Compose file <Tag>Coming soon</Tag>
+						</span>
+						<Go href={`/w/${w.id}/imports`} className="text-brand hover:underline">
+							From Dokploy
+						</Go>
 					</p>
-				) : (
 					<RepoPicker repos={repos.data ?? []} onChange={setRepo} />
-				)}
-			</Section>
-			{repo && <Proposed key={`${repo.installationId}:${repo.repoId}`} repo={repo} prefer={server} />}
-		</Page>
+				</div>
+			)}
+		</Section>
 	)
+	if (!repo) return <Page>{code}</Page>
+	return <Proposed key={`${repo.installationId}:${repo.repoId}`} repo={repo} prefer={server} code={code} />
 }
 
-function Page({ children }: { children: React.ReactNode }) {
+function Page({
+	title = 'Add an app',
+	lead = 'Say where its code is. Stackstead reads it and fills in the rest; you change only what you want different.',
+	aside,
+	children,
+}: {
+	title?: string
+	lead?: string
+	/** Step 2's Summary, beside the sections. */
+	aside?: React.ReactNode
+	children: React.ReactNode
+}) {
 	return (
-		<div className="mx-auto max-w-200 py-3">
+		<div className={cn('mx-auto py-3', aside ? 'max-w-270' : 'max-w-200')}>
 			<header>
-				<h1 className="text-title font-semibold tracking-tight">Add an app</h1>
-				<p className="mt-1.5 text-ink-2">
-					Say where its code is. Stackstead reads it and fills in the rest; you change only what you want
-					different.
-				</p>
+				<h1 className="text-title font-semibold tracking-tight">{title}</h1>
+				<p className="mt-1.5 max-w-170 text-ink-2">{lead}</p>
 			</header>
-			<div className="mt-8 grid grid-cols-1 gap-10">{children}</div>
+			<div className="mt-8 flex flex-col gap-10 lg:flex-row lg:items-start">
+				<div className="grid min-w-0 flex-1 grid-cols-1 gap-10">{children}</div>
+				{aside && (
+					<aside aria-label="Summary" className="lg:sticky lg:top-4 lg:w-80 lg:shrink-0">
+						{aside}
+					</aside>
+				)}
+			</div>
 		</div>
 	)
 }
 
 /** Everything after the repository: read it, then let each default change. */
-function Proposed({ repo, prefer }: { repo: Repository; prefer?: string }) {
+function Proposed({ repo, prefer, code }: { repo: Repository; prefer?: string; code: React.ReactNode }) {
 	const w = useCurrentWorkspace()
 	const q = useQuery(proposalQuery(w.id, repo.installationId, repo.repoId))
-	if (q.isPending)
+	if (q.isPending || q.isError)
 		return (
-			<p className="flex items-center gap-2 text-ink-2">
-				<Spinner /> Reading {repo.fullName}…
-			</p>
+			<Page lead="Reading the repository.">
+				{code}
+				{q.isError ? (
+					<FormError>{(q.error as Error).message}</FormError>
+				) : (
+					<p className="flex items-center gap-2 text-ink-2">
+						<Spinner /> Reading {repo.fullName}…
+					</p>
+				)}
+			</Page>
 		)
-	if (q.isError) return <FormError>{(q.error as Error).message}</FormError>
-	return <Choose proposal={q.data.proposal} servers={q.data.servers} prefer={prefer} />
+	return <Choose proposal={q.data.proposal} servers={q.data.servers} prefer={prefer} code={code} />
 }
 
 function Choose({
 	proposal,
 	servers,
 	prefer,
+	code,
 }: {
 	proposal: Proposal
 	servers: ServerFit[]
 	prefer?: string
+	code: React.ReactNode
 }) {
 	const w = useCurrentWorkspace()
 	const [parts, setParts] = useState<Part[]>(proposal.parts)
@@ -222,10 +260,179 @@ function Choose({
 	})
 	const projectId = made?.projectId ?? null
 	const hasData = parts.some((p) => p.kind === 'database')
-	if (deploymentId) return <Deploying id={deploymentId} name={name} projectId={projectId} />
+	const out = parts.filter((p) => p.kind === 'left-out')
+	const kept = parts.filter((p) => p.kind !== 'left-out')
+	const chosen = fits.find((s) => s.id === server)
+	if (deploymentId)
+		return (
+			<Page title={`Add ${name}`} lead="Its first deploy, as it happens.">
+				<Deploying id={deploymentId} name={name} projectId={projectId} />
+			</Page>
+		)
+	const partRow = (p: Part) => (
+		<li key={p.name} className={cn('grid gap-2 py-3.5', p.kind === 'left-out' && 'opacity-80')}>
+			<div className="flex flex-wrap items-baseline gap-x-2.5">
+				<b className="font-semibold">{p.name}</b>
+				<Tag>{KIND[p.kind]}</Tag>
+				{p.public && <Tag>Has an address</Tag>}
+				<span className="ml-auto text-note text-ink-3">{p.kind !== 'left-out' && size(p.memoryMb)}</span>
+			</div>
+			<p className="text-ui text-ink-2">{plain(p.what)}</p>
+			{p.did && p.did.length > 0 && (
+				<ul className="grid gap-0.5 text-note text-ink-3" aria-label={`What ${p.name} did`}>
+					{p.did.map((d) => (
+						<li key={d}>{d}</li>
+					))}
+				</ul>
+			)}
+			<div className="flex flex-wrap items-center gap-4 text-ui">
+				{p.kind === 'build' && (
+					<label htmlFor={`port-${p.name}`} className="flex items-center gap-2">
+						Port
+						<Input
+							id={`port-${p.name}`}
+							className="h-8 w-24"
+							inputMode="numeric"
+							value={p.port || ''}
+							placeholder="3000"
+							onChange={(e) => change(p.name, { port: Number(e.target.value) || 0 })}
+						/>
+					</label>
+				)}
+				{p.kind !== 'left-out' && (
+					<label className="flex items-center gap-2">
+						Memory
+						<select
+							className="h-8 rounded-md border border-line bg-surface px-2"
+							value={p.memoryMb}
+							onChange={(e) => change(p.name, { memoryMb: Number(e.target.value) })}
+						>
+							{[128, 256, 512, 1024, 2048].map((m) => (
+								<option key={m} value={m}>
+									{size(m)}
+								</option>
+							))}
+						</select>
+					</label>
+				)}
+				{(p.kind === 'database' || (p.kind === 'image' && p.engine)) && (
+					<span className="flex items-center gap-2">
+						<Switch
+							aria-label={`Run ${p.name} as a plain part`}
+							checked={p.kind === 'image'}
+							onCheckedChange={(on) => change(p.name, { kind: on ? 'image' : 'database' })}
+						/>
+						Run it as a plain part: no backups, its password is yours to keep
+					</span>
+				)}
+				{p.kind === 'image' && !p.what.startsWith('Left out') && (
+					<span className="flex items-center gap-2">
+						<Switch
+							aria-label={`Leave ${p.name} out`}
+							checked={false}
+							onCheckedChange={(on) =>
+								on && change(p.name, { kind: 'left-out', what: `Left out. ${p.what}` })
+							}
+						/>
+						Leave it out (for parts used only in development)
+					</span>
+				)}
+				{(p.kind === 'left-out' || p.what.startsWith('Left out')) && (
+					<span className="flex items-center gap-2">
+						<Switch
+							aria-label={`Keep ${p.name}`}
+							checked={p.kind !== 'left-out'}
+							onCheckedChange={(on) =>
+								change(p.name, { kind: on ? (p.dockerfile ? 'build' : 'image') : 'left-out' })
+							}
+						/>
+						Keep it (not the Stackstead way: it shows on the app as an exception)
+					</span>
+				)}
+			</div>
+		</li>
+	)
+	const deploy = (
+		<Button
+			className="w-full"
+			disabled={!!missing || !!noPort || !server || go.isPending}
+			onClick={() => go.mutate()}
+		>
+			{go.isPending ? (
+				<Spinner />
+			) : noPort ? (
+				`Say which port ${noPort.name} answers on`
+			) : !server ? (
+				'No server has room'
+			) : missing ? (
+				`${missing.name} still needs a value`
+			) : (
+				<>
+					<RocketIcon className="size-4" aria-hidden="true" />
+					Deploy {name}
+				</>
+			)}
+		</Button>
+	)
+	const summary = (
+		<div>
+			<h2 className="text-sm font-semibold tracking-tight">Summary</h2>
+			<dl className="mt-2 divide-y divide-line border-y border-line text-ui">
+				{(
+					[
+						['Parts', `${kept.length}${out.length ? `, ${out.map((p) => p.name).join(', ')} left out` : ''}`],
+						['Server', chosen ? chosen.name : 'None fits'],
+						['Memory', size(need)],
+						[
+							'Address',
+							web ? (ownDomain ? domain.trim() || 'Your domain' : 'Its Stackstead address') : 'None',
+						],
+						[
+							'Variables',
+							needs.length
+								? missing
+									? `${needs.filter((v) => !values[v.name]?.trim()).length} still need you`
+									: 'All set'
+								: 'All set',
+						],
+						...(proposal.todo?.length
+							? [['To do', `${proposal.todo.length} for ${name}`] as [string, string]]
+							: []),
+					] as [string, string][]
+				).map(([k, v]) => (
+					<div key={k} className="flex justify-between gap-4 py-2">
+						<dt className="text-ink-3">{k}</dt>
+						<dd className="text-right">{v}</dd>
+					</div>
+				))}
+			</dl>
+			<label htmlFor="app-name" className="mt-4 grid gap-1 text-ui">
+				Its name
+				<Input id="app-name" className="h-8" value={name} onChange={(e) => setName(e.target.value)} />
+			</label>
+			<div className="mt-4">{deploy}</div>
+			{go.isError ? (
+				<div className="mt-2">
+					<FormError>
+						{(go.error as Error).message}
+						{made && ` ${name} is made; choose Deploy again to carry on, or change the domain first.`}
+					</FormError>
+				</div>
+			) : (
+				<p className="mt-2 text-center text-note text-ink-3">
+					{!server ? 'Add a server, or make its parts smaller.' : 'Everything else is ready.'}
+				</p>
+			)}
+		</div>
+	)
 	return (
-		<>
-			<Section title="What Stackstead found">
+		<Page
+			title={`Add ${name}`}
+			lead="What Stackstead found, and what it would do the Stackstead way. Everything is chosen; change a line only if it is wrong."
+			aside={summary}
+		>
+			{code}
+			<Section title="Read just now">
 				<ul className="grid gap-1.5 text-ui">
 					{proposal.found.map((f) => (
 						<li key={f} className="flex items-start gap-2">
@@ -236,95 +443,18 @@ function Choose({
 				</ul>
 			</Section>
 
-			<Section title="What it is" count={parts.filter((p) => p.kind !== 'left-out').length}>
-				<ul className="divide-y divide-line">
-					{parts.map((p) => (
-						<li key={p.name} className={cn('grid gap-2 py-3.5', p.kind === 'left-out' && 'opacity-70')}>
-							<div className="flex flex-wrap items-baseline gap-x-2.5">
-								<b className="font-semibold">{p.name}</b>
-								<Tag>{KIND[p.kind]}</Tag>
-								{p.public && <Tag>Has an address</Tag>}
-								<span className="ml-auto text-note text-ink-3">
-									{p.kind !== 'left-out' && size(p.memoryMb)}
-								</span>
-							</div>
-							<p className="text-ui text-ink-2">{plain(p.what)}</p>
-							{p.did && p.did.length > 0 && (
-								<ul className="grid gap-0.5 text-note text-ink-3" aria-label={`What ${p.name} did`}>
-									{p.did.map((d) => (
-										<li key={d}>{d}</li>
-									))}
-								</ul>
-							)}
-							<div className="flex flex-wrap items-center gap-4 text-ui">
-								{p.kind === 'build' && (
-									<label htmlFor={`port-${p.name}`} className="flex items-center gap-2">
-										Port
-										<Input
-											id={`port-${p.name}`}
-											className="h-8 w-24"
-											inputMode="numeric"
-											value={p.port || ''}
-											placeholder="3000"
-											onChange={(e) => change(p.name, { port: Number(e.target.value) || 0 })}
-										/>
-									</label>
-								)}
-								{p.kind !== 'left-out' && (
-									<label className="flex items-center gap-2">
-										Memory
-										<select
-											className="h-8 rounded-md border border-line bg-surface px-2"
-											value={p.memoryMb}
-											onChange={(e) => change(p.name, { memoryMb: Number(e.target.value) })}
-										>
-											{[128, 256, 512, 1024, 2048].map((m) => (
-												<option key={m} value={m}>
-													{size(m)}
-												</option>
-											))}
-										</select>
-									</label>
-								)}
-								{(p.kind === 'database' || (p.kind === 'image' && p.engine)) && (
-									<span className="flex items-center gap-2">
-										<Switch
-											aria-label={`Run ${p.name} as a plain part`}
-											checked={p.kind === 'image'}
-											onCheckedChange={(on) => change(p.name, { kind: on ? 'image' : 'database' })}
-										/>
-										Run it as a plain part: no backups, its password is yours to keep
-									</span>
-								)}
-								{p.kind === 'image' && !p.what.startsWith('Left out') && (
-									<span className="flex items-center gap-2">
-										<Switch
-											aria-label={`Leave ${p.name} out`}
-											checked={false}
-											onCheckedChange={(on) =>
-												on && change(p.name, { kind: 'left-out', what: `Left out. ${p.what}` })
-											}
-										/>
-										Leave it out (for parts used only in development)
-									</span>
-								)}
-								{(p.kind === 'left-out' || p.what.startsWith('Left out')) && (
-									<span className="flex items-center gap-2">
-										<Switch
-											aria-label={`Keep ${p.name}`}
-											checked={p.kind !== 'left-out'}
-											onCheckedChange={(on) =>
-												change(p.name, { kind: on ? (p.dockerfile ? 'build' : 'image') : 'left-out' })
-											}
-										/>
-										Keep it (not the Stackstead way: it shows on the app as an exception)
-									</span>
-								)}
-							</div>
-						</li>
-					))}
-				</ul>
+			<Section title="What it is" count={kept.length}>
+				<ul className="divide-y divide-line">{kept.map(partRow)}</ul>
 			</Section>
+
+			{out.length > 0 && (
+				<Section
+					title="Left out, the Stackstead way"
+					hint="A part whose only job Stackstead already does, once, for every app, is left out. Keeping it is allowed; it is then an exception, marked on the app and counted on Home."
+				>
+					<ul className="divide-y divide-line">{out.map(partRow)}</ul>
+				</Section>
+			)}
 
 			{proposal.todo && proposal.todo.length > 0 && (
 				<Section
@@ -462,44 +592,31 @@ function Choose({
 				</div>
 			</Section>
 
-			<div className="grid gap-3 border-t border-line pt-6">
-				<div className="flex flex-wrap items-center gap-3">
-					<label htmlFor="app-name" className="flex items-center gap-2 text-ui">
-						Its name
-						<Input
-							id="app-name"
-							className="h-8 w-48"
-							value={name}
-							onChange={(e) => setName(e.target.value)}
-						/>
-					</label>
-					<Button
-						className="ml-auto"
-						disabled={!!missing || !!noPort || !server || go.isPending}
-						onClick={() => go.mutate()}
-					>
-						{go.isPending ? (
-							<Spinner />
-						) : noPort ? (
-							`Say which port ${noPort.name} answers on`
-						) : missing ? (
-							`${missing.name} still needs a value`
-						) : (
-							<>
-								<RocketIcon className="size-4" aria-hidden="true" />
-								Deploy {name}
-							</>
-						)}
-					</Button>
-				</div>
-				{go.isError && (
-					<FormError>
-						{(go.error as Error).message}
-						{made && ` ${name} is made; choose Deploy again to carry on, or change the domain first.`}
-					</FormError>
-				)}
-			</div>
-		</>
+			<Section title="Decided for you">
+				<ul className="divide-y divide-line text-ui">
+					<li className="py-2.5">
+						Deploys again on every push to its branch
+						<span className="block text-note text-ink-3">
+							Change it later in the app's Settings, Code & build.
+						</span>
+					</li>
+					<li className="py-2.5">
+						Goes live only once it answers
+						<span className="block text-note text-ink-3">
+							The version before keeps serving until the new one does.
+						</span>
+					</li>
+					<li className="py-2.5">
+						{hasData ? 'Its data is backed up every night' : 'Nothing to back up'}
+						<span className="block text-note text-ink-3">
+							{hasData
+								? "Its databases, by the workspace's backup policy, once there is a place to keep them."
+								: `${name} keeps no data on the server.`}
+						</span>
+					</li>
+				</ul>
+			</Section>
+		</Page>
 	)
 }
 
