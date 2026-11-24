@@ -34,6 +34,13 @@ const (
 // notDelivering is how many failures in a row mark a channel "not delivering".
 const notDelivering = 3
 
+// pauseAfter is how many setup failures in a row (a token or login refused)
+// pause a channel: it is wrong, and trying again will not help.
+const pauseAfter = 3
+
+// DefaultLevels are the levels a channel takes until someone changes them.
+var DefaultLevels = []Level{Wake, Today}
+
 // Channel is one place messages go. The sealed secret never leaves as JSON.
 type Channel struct {
 	ID           uuid.UUID         `json:"id"`
@@ -45,11 +52,18 @@ type Channel struct {
 	On           bool              `json:"on"`
 	FailsInARow  int               `json:"failsInARow"`
 	LastError    string            `json:"lastError"`
+	// Levels are the levels it gets: wake, today, keep.
+	Levels []Level `json:"levels"`
+	// PausedAt is when setup failures paused it; nil when it is not paused.
+	PausedAt *time.Time `json:"pausedAt"`
 }
 
-// Status is on, off (until a test arrives) or not-delivering.
+// Status is on, off (until a test arrives), paused (setup failures; it
+// needs putting right and a test) or not-delivering.
 func (c Channel) Status() string {
 	switch {
+	case c.PausedAt != nil:
+		return "paused"
 	case !c.On:
 		return "off"
 	case c.FailsInARow >= notDelivering:
@@ -78,6 +92,25 @@ type Deps struct {
 	PublicURL string
 	// URL, when set, gives the live dashboard address and wins over PublicURL.
 	URL func() string
+	// Trouble, when set, is told that a channel cannot deliver and why: the
+	// brain opens a "Channel not delivering" alert with it. notify never
+	// imports alerts, so the hook goes this way round.
+	Trouble func(ctx context.Context, ch Channel, reason string)
+	// Fine, when set, is told that a channel that had trouble delivers
+	// again (or was removed), to clear that alert.
+	Fine func(ctx context.Context, ch Channel)
+}
+
+func (d *Deps) trouble(ctx context.Context, ch Channel, reason string) {
+	if d.Trouble != nil {
+		d.Trouble(ctx, ch, reason)
+	}
+}
+
+func (d *Deps) fine(ctx context.Context, ch Channel) {
+	if d.Fine != nil {
+		d.Fine(ctx, ch)
+	}
 }
 
 // Public is the dashboard's address messages link to, without a trailing slash.
@@ -105,12 +138,50 @@ func (d *Deps) logf(format string, args ...any) {
 
 func channelAAD(id uuid.UUID) string { return "notification-channel:" + id.String() }
 
-const channelCols = `id, workspace_id, kind, name, config, coalesce(secret_sealed, ''), is_on, fails_in_a_row, last_error`
+const channelCols = `id, workspace_id, kind, name, config, coalesce(secret_sealed, ''), is_on, fails_in_a_row, last_error, levels, paused_at`
 
 func scanChannel(r pgx.Row) (Channel, error) {
 	var c Channel
-	err := r.Scan(&c.ID, &c.WorkspaceID, &c.Kind, &c.Name, &c.Config, &c.SecretSealed, &c.On, &c.FailsInARow, &c.LastError)
+	var levels []string
+	err := r.Scan(&c.ID, &c.WorkspaceID, &c.Kind, &c.Name, &c.Config, &c.SecretSealed, &c.On, &c.FailsInARow, &c.LastError, &levels, &c.PausedAt)
+	c.Levels = toLevels(levels)
 	return c, err
+}
+
+// toLevels turns stored levels into Levels.
+func toLevels(ss []string) []Level {
+	out := make([]Level, 0, len(ss))
+	for _, s := range ss {
+		out = append(out, Level(s))
+	}
+	return out
+}
+
+// checkLevels checks a channel's new levels: at least one, each known, and
+// never Just keep it by email.
+func checkLevels(kind string, levels []Level) ([]string, error) {
+	if len(levels) == 0 {
+		return nil, actions.Invalid("A channel needs at least one level. To stop it, turn it off.")
+	}
+	seen := map[Level]bool{}
+	var out []string
+	for _, l := range []Level{Wake, Today, Keep} {
+		for _, x := range levels {
+			if x == l && !seen[l] {
+				seen[l] = true
+				out = append(out, string(l))
+			}
+		}
+	}
+	for _, x := range levels {
+		if !seen[x] {
+			return nil, actions.Invalid("A level is Wake me, Tell me today or Just keep it.")
+		}
+	}
+	if kind == KindEmail && seen[Keep] {
+		return nil, actions.Invalid("Email never carries Just keep it: those stay in the dashboard, in the bell and on the Alerts page.")
+	}
+	return out, nil
 }
 
 // Channels lists a workspace's channels, or the installation's when ws is nil.
@@ -236,9 +307,11 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 				if len(ch.SecretSealed) > 0 {
 					sealed = ch.SecretSealed
 				}
+				// Editing a paused channel resets its count; it waits for a test.
 				if _, err := tx.Exec(ctx, `insert into notification_channels (id, workspace_id, kind, name, config, secret_sealed, is_on, fails_in_a_row, last_error)
 					values ($1, $2, $3, $4, $5, $6, false, 0, '')
-					on conflict (id) do update set name = $4, config = $5, secret_sealed = $6, is_on = false, fails_in_a_row = 0, last_error = ''`,
+					on conflict (id) do update set name = $4, config = $5, secret_sealed = $6, is_on = false, fails_in_a_row = 0, last_error = '',
+						paused_at = null, setup_fails = 0`,
 					ch.ID, ch.WorkspaceID, ch.Kind, ch.Name, ch.Config, sealed); err != nil {
 					return actions.Result{}, err
 				}
@@ -267,11 +340,45 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 					return actions.Result{Output: map[string]any{"ok": false, "message": err.Error()},
 						Activity: activity.Entry{Summary: "The test message of " + ch.Name + " did not arrive: " + err.Error(), TargetKind: "notification-channel", TargetID: ch.ID.String()}}, nil
 				}
-				if _, err := tx.Exec(ctx, `update notification_channels set is_on = true, fails_in_a_row = 0, last_error = '' where id = $1`, ch.ID); err != nil {
+				var troubled bool
+				if err := tx.QueryRow(ctx, `select troubled_at is not null from notification_channels where id = $1 for update`, ch.ID).Scan(&troubled); err != nil {
 					return actions.Result{}, err
+				}
+				if _, err := tx.Exec(ctx, `update notification_channels set is_on = true, fails_in_a_row = 0, last_error = '', paused_at = null, setup_fails = 0,
+					troubled_at = null where id = $1`, ch.ID); err != nil {
+					return actions.Result{}, err
+				}
+				if troubled {
+					d.fine(ctx, ch)
 				}
 				return actions.Result{Output: map[string]any{"ok": true},
 					Activity: activity.Entry{Summary: "Sent a test message through " + ch.Name + "; it is on", TargetKind: "notification-channel", TargetID: ch.ID.String()}}, nil
+			},
+		})
+		reg.Register(actions.Definition{
+			Name: scope.prefix + "levels", Risk: actions.RiskLow, MinRole: tenancy.RoleAdmin, InstanceLevel: scope.instance,
+			Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+				var in struct {
+					ID     uuid.UUID `json:"id"`
+					Levels []Level   `json:"levels"`
+				}
+				if err := c.Decode(&in); err != nil {
+					return actions.Result{}, err
+				}
+				ch, err := getChannel(ctx, tx, wsOf(c), in.ID)
+				if err != nil {
+					return actions.Result{}, err
+				}
+				levels, err := checkLevels(ch.Kind, in.Levels)
+				if err != nil {
+					return actions.Result{}, err
+				}
+				if _, err := tx.Exec(ctx, `update notification_channels set levels = $2 where id = $1`, ch.ID, levels); err != nil {
+					return actions.Result{}, err
+				}
+				return actions.Result{Output: map[string]any{"ok": true, "levels": levels},
+					Activity: activity.Entry{Summary: ch.Name + " now gets: " + levelWords(toLevels(levels)) + ".",
+						TargetKind: "notification-channel", TargetID: ch.ID.String()}}, nil
 			},
 		})
 		reg.Register(actions.Definition{
@@ -290,6 +397,7 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 				if _, err := tx.Exec(ctx, `delete from notification_channels where id = $1`, ch.ID); err != nil {
 					return actions.Result{}, err
 				}
+				d.fine(ctx, ch) // a removed channel no longer needs putting right
 				return actions.Result{Output: map[string]any{"ok": true},
 					Activity: activity.Entry{Summary: "Removed the notification channel " + ch.Name, TargetKind: "notification-channel", TargetID: ch.ID.String()}}, nil
 			},
@@ -312,4 +420,20 @@ func (d *Deps) send(ctx context.Context, ch Channel, m Message) error {
 		secret = string(b)
 	}
 	return s.Send(ctx, ch, secret, m)
+}
+
+// levelWords says levels as people read them: "Wake me and Tell me today".
+func levelWords(levels []Level) string {
+	words := map[Level]string{Wake: "Wake me", Today: "Tell me today", Keep: "Just keep it"}
+	var out []string
+	for _, l := range levels {
+		out = append(out, words[l])
+	}
+	switch len(out) {
+	case 0:
+		return "nothing"
+	case 1:
+		return out[0]
+	}
+	return strings.Join(out[:len(out)-1], ", ") + " and " + out[len(out)-1]
 }

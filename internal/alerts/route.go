@@ -71,6 +71,11 @@ func serviceOf(ctx context.Context, q db.Querier, a Alert) *uuid.UUID {
 // kind and severity give.
 func (e *Engine) route(ctx context.Context, q db.Querier, a Alert) notify.Route {
 	r := notify.Route{}
+	if a.SubjectKind == "notification-channel" {
+		// A channel's own trouble is not told through that channel.
+		ch := a.SubjectID
+		r.Skip = &ch
+	}
 	svc := serviceOf(ctx, q, a)
 	if svc == nil {
 		r.Level = LevelOf(a.Kind, a.Severity, false, false)

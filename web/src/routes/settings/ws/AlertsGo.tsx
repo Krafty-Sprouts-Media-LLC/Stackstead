@@ -16,6 +16,7 @@ import { atLeast, useCurrentWorkspace } from '@/workspace'
 const STATUS: Record<Channel['status'], ['ok' | 'off' | 'err', string]> = {
 	on: ['ok', 'On'],
 	off: ['off', 'Off until a test arrives'],
+	paused: ['err', 'Paused'],
 	'not-delivering': ['err', 'Not delivering'],
 }
 

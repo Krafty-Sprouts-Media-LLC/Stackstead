@@ -2,15 +2,21 @@ package notify
 
 // The outbox: messages wait in the database until their channel takes them,
 // retried with growing waits, so a mail server that is down for an hour
-// loses nothing. Three failures in a row mark the channel "not delivering";
-// a message gives up after 8 tries.
+// loses nothing. The first retries come quickly (a blip should not delay an
+// outage by long). Three failures in a row mark the channel "not
+// delivering"; three setup failures in a row (a token or login refused)
+// pause it; a message gives up after 8 tries. A channel that is paused, or
+// that has not delivered a Wake me message for 15 minutes, is reported
+// through Deps.Trouble.
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 )
@@ -18,9 +24,14 @@ import (
 // maxTries is how many times a message is tried before it is dropped.
 const maxTries = 8
 
-// backoff is the wait after the nth failed try.
+// wakeLate is how long a Wake me message may wait undelivered before its
+// channel counts as not delivering.
+const wakeLate = 15 * time.Minute
+
+// backoff is the wait after the nth failed try: about five quick tries over
+// ten minutes, then longer waits.
 func backoff(n int) time.Duration {
-	waits := []time.Duration{time.Minute, 5 * time.Minute, 30 * time.Minute, 2 * time.Hour}
+	waits := []time.Duration{time.Minute, time.Minute, 2 * time.Minute, 3 * time.Minute, 3 * time.Minute, 30 * time.Minute}
 	if n-1 < len(waits) {
 		return waits[max(n-1, 0)]
 	}
@@ -80,11 +91,13 @@ func (d *Deps) enqueue(ctx context.Context, q db.Querier, ws *uuid.UUID, m Messa
 	}
 	// created_at is the wall clock, not the transaction's start, so messages
 	// queued in one transaction go out in the order they were queued.
-	// Every channel that is on still gets every level; channels choose
-	// their levels in the next part (issue 428).
-	_, err = q.Exec(ctx, `insert into notification_outbox (id, channel_id, message, next_at, alert_id, role, level, created_at)
-		select gen_random_uuid(), id, $2, $3, $4, $5, $6, clock_timestamp() from notification_channels where workspace_id is not distinct from $1 and is_on`,
-		ws, raw, d.now(), alertID, role, string(r.Level))
+	// A channel gets a message when it is on, not paused, takes its level,
+	// and is not the one to skip. Email never carries Just keep it.
+	_, err = q.Exec(ctx, `insert into notification_outbox (id, channel_id, message, next_at, queued_at, alert_id, role, level, created_at)
+		select gen_random_uuid(), id, $2, $3, $3, $4, $5, $6, clock_timestamp() from notification_channels
+		where workspace_id is not distinct from $1 and is_on and paused_at is null and $6 = any(levels)
+		  and id is distinct from $7 and not (kind = 'email' and $6 = 'keep')`,
+		ws, raw, d.now(), alertID, role, string(r.Level), r.Skip)
 	return err
 }
 
@@ -98,7 +111,7 @@ func (d *Deps) Deliver(ctx context.Context) error {
 	now := d.now()
 	rows, err := d.Pool.Query(ctx, `update notification_outbox o set lease_until = $3
 		where o.id in (select o2.id from notification_outbox o2 join notification_channels c on c.id = o2.channel_id
-			where o2.sent_at is null and o2.dropped_at is null and o2.attempts < $2 and o2.next_at <= $1 and c.is_on
+			where o2.sent_at is null and o2.dropped_at is null and o2.attempts < $2 and o2.next_at <= $1 and c.is_on and c.paused_at is null
 			  and (o2.lease_until is null or o2.lease_until <= $1)
 			order by o2.created_at, o2.id limit 100 for update of o2 skip locked)
 		returning o.id`, now, maxTries, now.Add(leaseFor))
@@ -115,8 +128,11 @@ func (d *Deps) Deliver(ctx context.Context) error {
 		ids = append(ids, id)
 	}
 	rows.Close()
-	if err := rows.Err(); err != nil || len(ids) == 0 {
+	if err := rows.Err(); err != nil {
 		return err
+	}
+	if len(ids) == 0 {
+		return d.checkLate(ctx)
 	}
 	rows, err = d.Pool.Query(ctx, `select o.id, o.message, o.attempts, o.alert_id, o.role, coalesce(a.state, ''), `+prefixedChannelCols+`
 		from notification_outbox o join notification_channels c on c.id = o.channel_id left join alerts a on a.id = o.alert_id
@@ -137,23 +153,34 @@ func (d *Deps) Deliver(ctx context.Context) error {
 	for rows.Next() {
 		var it item
 		var raw []byte
+		var levels []string
 		c := &it.ch
 		if err := rows.Scan(&it.id, &raw, &it.attempts, &it.alertID, &it.role, &it.alertState,
-			&c.ID, &c.WorkspaceID, &c.Kind, &c.Name, &c.Config, &c.SecretSealed, &c.On, &c.FailsInARow, &c.LastError); err != nil {
+			&c.ID, &c.WorkspaceID, &c.Kind, &c.Name, &c.Config, &c.SecretSealed, &c.On, &c.FailsInARow, &c.LastError, &levels, &c.PausedAt); err != nil {
 			rows.Close()
 			return err
 		}
 		_ = json.Unmarshal(raw, &it.m)
+		it.ch.Levels = toLevels(levels)
 		items = append(items, it)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	paused := map[uuid.UUID]bool{}
 	for _, it := range items {
 		now := d.now()
 		if it.alertID != nil && d.stale(ctx, it.alertID, it.role, it.alertState, it.ch.ID) {
 			if _, err := d.Pool.Exec(ctx, `update notification_outbox set dropped_at = $2, lease_until = null where id = $1`, it.id, now); err != nil {
+				return err
+			}
+			continue
+		}
+		if paused[it.ch.ID] {
+			// Paused by an earlier message in this batch: the row waits for
+			// the channel to be put right.
+			if _, err := d.Pool.Exec(ctx, `update notification_outbox set lease_until = null where id = $1`, it.id); err != nil {
 				return err
 			}
 			continue
@@ -163,19 +190,66 @@ func (d *Deps) Deliver(ctx context.Context) error {
 			if _, e := d.Pool.Exec(ctx, `update notification_outbox set attempts = $2, next_at = $3, lease_until = null where id = $1`, it.id, n, now.Add(backoff(n))); e != nil {
 				return e
 			}
-			if _, e := d.Pool.Exec(ctx, `update notification_channels set fails_in_a_row = fails_in_a_row + 1, last_error = $2 where id = $1`,
-				it.ch.ID, err.Error()); e != nil {
+			var setup *SetupError
+			isSetup := errors.As(err, &setup)
+			var setupFails int
+			if e := d.Pool.QueryRow(ctx, `update notification_channels set fails_in_a_row = fails_in_a_row + 1, last_error = $2,
+				setup_fails = case when $3 then setup_fails + 1 else 0 end where id = $1 returning setup_fails`,
+				it.ch.ID, err.Error(), isSetup).Scan(&setupFails); e != nil {
 				return e
 			}
 			d.logf("notify: %s did not take a message (try %d): %v", it.ch.Name, n, err)
+			if isSetup && setupFails >= pauseAfter {
+				if _, e := d.Pool.Exec(ctx, `update notification_channels set paused_at = $2, troubled_at = $2 where id = $1`, it.ch.ID, now); e != nil {
+					return e
+				}
+				paused[it.ch.ID] = true
+				d.logf("notify: paused %s: %s", it.ch.Name, setup.Reason)
+				d.trouble(ctx, it.ch, setup.Reason)
+			}
 			continue
 		}
 		if _, err := d.Pool.Exec(ctx, `update notification_outbox set sent_at = $2, attempts = attempts + 1, lease_until = null where id = $1`, it.id, now); err != nil {
 			return err
 		}
-		if _, err := d.Pool.Exec(ctx, `update notification_channels set fails_in_a_row = 0, last_error = '' where id = $1`, it.ch.ID); err != nil {
+		// A channel that had trouble and delivers again clears its alert.
+		tag, err := d.Pool.Exec(ctx, `update notification_channels set troubled_at = null where id = $1 and troubled_at is not null`, it.ch.ID)
+		if err != nil {
 			return err
 		}
+		if _, err := d.Pool.Exec(ctx, `update notification_channels set fails_in_a_row = 0, last_error = '', setup_fails = 0 where id = $1`, it.ch.ID); err != nil {
+			return err
+		}
+		if tag.RowsAffected() > 0 {
+			d.fine(ctx, it.ch)
+		}
+	}
+	return d.checkLate(ctx)
+}
+
+// checkLate reports each channel with a Wake me message still undelivered
+// 15 minutes after it was queued, once: not again until it delivers, is
+// edited or is tested.
+func (d *Deps) checkLate(ctx context.Context) error {
+	now := d.now()
+	rows, err := d.Pool.Query(ctx, `update notification_channels c set troubled_at = $1
+		where c.troubled_at is null and c.is_on and c.paused_at is null and exists (
+			select 1 from notification_outbox o where o.channel_id = c.id and o.level = 'wake'
+			  and o.sent_at is null and o.dropped_at is null and o.queued_at <= $2)
+		returning `+channelCols, now, now.Add(-wakeLate))
+	if err != nil {
+		return err
+	}
+	late, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Channel, error) { return scanChannel(r) })
+	if err != nil {
+		return err
+	}
+	for _, ch := range late {
+		reason := "a message that should wake you has not been delivered in 15 minutes"
+		if ch.LastError != "" {
+			reason += " (" + ch.LastError + ")"
+		}
+		d.trouble(ctx, ch, reason)
 	}
 	return nil
 }
@@ -200,7 +274,7 @@ func (d *Deps) stale(ctx context.Context, alertID *uuid.UUID, role, state string
 	return false
 }
 
-const prefixedChannelCols = `c.id, c.workspace_id, c.kind, c.name, c.config, coalesce(c.secret_sealed, ''), c.is_on, c.fails_in_a_row, c.last_error`
+const prefixedChannelCols = `c.id, c.workspace_id, c.kind, c.name, c.config, coalesce(c.secret_sealed, ''), c.is_on, c.fails_in_a_row, c.last_error, c.levels, c.paused_at`
 
 // Run delivers every 30 seconds until ctx ends, and removes sent messages
 // after 30 days.
