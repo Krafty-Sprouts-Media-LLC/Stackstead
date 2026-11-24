@@ -18,6 +18,11 @@ on:
   push:
     branches: ["**"]
   pull_request:
+# The token is read-only: the `changes` job lists a pull request's files, which
+# needs pull-requests: read when the repository's default token is restricted.
+permissions:
+  contents: read
+  pull-requests: read
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
