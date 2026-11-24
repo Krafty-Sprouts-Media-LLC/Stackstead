@@ -63,7 +63,7 @@ Further rules:
 - **Tests first.** Write the failing test, watch it fail, then make it pass.
 - **Dependencies.** Add with `@latest`; never pin a version from memory.
 - **Commits.** Use Conventional Commits.
-- **The dashboard follows the v6 drawing.** Screens follow `redesign/v6` (docs/superpowers/specs/2026-11-23-dashboard-v6-design.md). Colours, sizes and corners come from the tokens in `web/src/styles.css`, never raw values. Screens live in `web/src/screens/`, shared pieces in `web/src/components/`. Every route has an entry in `web/src/test/parity.ts`, and every file outside `components/ui` uses tokens and the shared pieces only (no `text-[13px]`, no Tailwind palette colours, no old `components/kit`). `web/src/test/drift.test.ts` enforces this in CI.
+- **The dashboard follows the v6 drawing.** Screens follow `redesign/v6` (docs/superpowers/specs/2026-11-23-dashboard-v6-design.md). Colours, sizes and corners come from the tokens in `web/src/styles.css`, never raw values. Pages live in `web/src/routes/<area>/` beside their data, shared pieces in `web/src/components/`. Every route has an entry in `web/src/test/parity.ts`, and every file outside `components/ui` uses tokens and the shared pieces only (no `text-[13px]`, no Tailwind palette colours, no old `components/kit`). `web/src/test/drift.test.ts` enforces this in CI.
 
 ## Tracking work
 Work is tracked in GitHub issues on `Krafty-Sprouts-Media-LLC/Stackstead`, filed as it happens rather than afterwards.

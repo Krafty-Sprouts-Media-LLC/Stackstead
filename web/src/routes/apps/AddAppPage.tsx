@@ -1,0 +1,759 @@
+// Add an app, v6 (redesign/v6/views/add-app.js; first drawn in redesign/v5/add-app.html, docs/superpowers/specs/2026-11-21-
+// add-an-app-design.md), in two steps. Step 1, Add an app: where its code is,
+// then Reading it. Step 2, Add <name>: what it is, Left out the Stackstead way,
+// where it runs, its address, its data, what it needs and Decided for you,
+// with a Summary beside them holding its name and Deploy. Every field starts
+// filled; the person changes only what they want different. The first deploy
+// follows on the same page (AddAppDeploy.tsx).
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
+import { CheckIcon, ChevronRightIcon, GitBranchIcon, LockIcon, RocketIcon, SearchIcon } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { type Repository, repositoriesQuery } from '@/api/apps'
+import { api } from '@/api/client'
+import { FormError } from '@/auth/layout'
+import { Empty } from '@/components/empty'
+import { Go } from '@/components/link'
+import { matchRepos } from '@/components/RepoPicker'
+import { Section } from '@/components/section'
+import { Seg } from '@/components/seg'
+import { Tag } from '@/components/tag'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Spinner } from '@/components/ui/spinner'
+import { Switch } from '@/components/ui/switch'
+import { cn } from '@/lib/utils'
+import { Deploying, useFirstDeploy } from '@/routes/apps/AddAppDeploy'
+import { isException, LeftOutCard, PartRow, plain } from '@/routes/apps/AddAppParts'
+import {
+	needMb,
+	type Part,
+	type Proposal,
+	proposalQuery,
+	type ServerFit,
+	size,
+} from '@/routes/apps/add-app-queries'
+import { serversQuery } from '@/routes/servers/queries'
+import { atLeast, useCurrentWorkspace } from '@/workspace'
+
+/** What making the app returns (app.create). */
+type Made = {
+	projectId: string
+	groupId: string
+	databaseIds: string[]
+	services: Record<string, string>
+}
+
+/** A link styled as a small outline button. */
+const LINK_BUTTON =
+	'inline-flex h-8 items-center rounded-lg border border-line-strong bg-surface px-3 text-ui font-medium hover:bg-sunken'
+
+/** A text button, underlined like the drawing's .ulink. */
+const ULINK = 'text-note text-ink-2 underline underline-offset-2 hover:text-ink'
+
+/** The page. server is the server to prefer, when the person came from one. */
+export function AddAppPage({ server }: { server?: string }) {
+	const w = useCurrentWorkspace()
+	const repos = useQuery(repositoriesQuery(w.id))
+	const servers = useQuery(serversQuery(w.id))
+	const [repo, setRepo] = useState<Repository | null>(null)
+	if (!atLeast(w.role, 'admin'))
+		return (
+			<Page>
+				<Empty
+					title="Only owners and admins add apps"
+					text={`Adding an app makes a project and the databases Stackstead runs. Ask an owner or admin of ${w.name}.`}
+				/>
+			</Page>
+		)
+	if (repos.isPending || servers.isPending)
+		return (
+			<Page>
+				<Spinner />
+			</Page>
+		)
+	if ((servers.data?.length ?? 0) === 0)
+		return (
+			<Page>
+				<Empty
+					title="Add a server first"
+					text="An app needs somewhere to run. One command, and a server joins in about a minute."
+					action={
+						<Go href={`/${w.id}/new/server`} className={LINK_BUTTON}>
+							Add a server
+						</Go>
+					}
+				/>
+			</Page>
+		)
+	if ((repos.data?.length ?? 0) === 0)
+		return (
+			<Page>
+				<Empty
+					title="Connect GitHub first"
+					text="Stackstead reads your app from its repository. Connect GitHub in a new tab, share the repositories you want, then come back: this list fills in by itself."
+					action={
+						<a href={`/${w.id}/settings/github`} target="_blank" rel="noreferrer" className={LINK_BUTTON}>
+							Connect GitHub
+						</a>
+					}
+				/>
+			</Page>
+		)
+	return (
+		<Code
+			repos={repos.data ?? []}
+			repo={repo}
+			onPick={setRepo}
+			render={(code) =>
+				repo ? (
+					<Proposed
+						key={`${repo.installationId}:${repo.repoId}`}
+						repo={repo}
+						prefer={server}
+						code={code}
+						onAnother={() => setRepo(null)}
+					/>
+				) : (
+					<Page>{code}</Page>
+				)
+			}
+		/>
+	)
+}
+
+/**
+ * Step 1, "Where its code is": the four ways in as a switch, then the list of
+ * repositories to search, or the one chosen. The Coming soon ways are greyed;
+ * Dokploy leads to the move.
+ */
+function Code({
+	repos,
+	repo,
+	onPick,
+	render,
+}: {
+	repos: Repository[]
+	repo: Repository | null
+	onPick: (r: Repository | null) => void
+	render: (code: React.ReactNode) => React.ReactNode
+}) {
+	const w = useCurrentWorkspace()
+	const navigate = useNavigate()
+	const [q, setQ] = useState('')
+	const shown = matchRepos(repos, q).slice(0, 50)
+	const soon = <Tag>Coming soon</Tag>
+	return render(
+		<Section title="Where its code is">
+			<Seg
+				small
+				label="Where its code is"
+				value="github"
+				options={[
+					[
+						'github',
+						<>
+							<GitBranchIcon className="size-3.5" aria-hidden="true" />
+							GitHub
+						</>,
+					],
+					['image', <>An image {soon}</>],
+					['compose', <>A Compose file {soon}</>],
+					['dokploy', 'From Dokploy'],
+				]}
+				disabled={['image', 'compose']}
+				onChange={(v) => v === 'dokploy' && navigate({ href: `/${w.id}/imports` })}
+			/>
+			{repo ? (
+				<p className="mt-3 flex items-center gap-2.5 rounded-xl bg-fill px-3.5 py-2.5 text-ui">
+					<GitBranchIcon className="size-4 shrink-0 text-ink-3" aria-hidden="true" />
+					<span className="min-w-0 flex-1">
+						<b className="font-semibold">{repo.fullName.split('/').pop()}</b>{' '}
+						<span className="font-mono text-note text-ink-3">
+							{repo.fullName}, {repo.defaultBranch}
+						</span>
+					</span>
+					<button type="button" className={ULINK} onClick={() => onPick(null)}>
+						Choose another
+					</button>
+				</p>
+			) : (
+				<>
+					<div className="relative mt-3.5 max-w-105">
+						<SearchIcon
+							className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-ink-3"
+							aria-hidden="true"
+						/>
+						<Input
+							id="repo-search"
+							aria-label="Repository"
+							className="h-9 pl-8"
+							placeholder="Type to find a repository (try hap)"
+							value={q}
+							autoComplete="off"
+							onChange={(e) => setQ(e.target.value)}
+						/>
+					</div>
+					<ul className="mt-3 divide-y divide-line" aria-label="Repositories">
+						{shown.map((r) => {
+							const [owner, name] = r.fullName.split('/')
+							return (
+								<li key={`${r.installationId}:${r.repoId}`}>
+									<button
+										type="button"
+										onClick={() => onPick(r)}
+										className="flex w-full items-center gap-3 rounded-lg px-1 py-3 text-left hover:bg-fill"
+									>
+										<GitBranchIcon className="size-4 shrink-0 text-ink-3" aria-hidden="true" />
+										<span className="min-w-0 flex-1">
+											<b className="font-semibold">{name}</b>{' '}
+											<span className="font-mono text-note text-ink-3">
+												{owner}/{name}
+											</span>
+										</span>
+										{r.private && <Tag>Private</Tag>}
+										<span className="text-note text-ink-3">{r.defaultBranch}</span>
+										<ChevronRightIcon className="size-4 shrink-0 text-ink-3" aria-hidden="true" />
+									</button>
+								</li>
+							)
+						})}
+					</ul>
+					{shown.length === 0 && <p className="mt-3 text-ui text-ink-3">No repository called “{q}”.</p>}
+				</>
+			)}
+		</Section>,
+	)
+}
+
+function Page({
+	title = 'Add an app',
+	lead = 'Say where its code is. Stackstead reads it and fills in the rest; you change only what you want different.',
+	aside,
+	children,
+}: {
+	title?: string
+	lead?: string
+	/** Step 2's Summary, beside the sections. */
+	aside?: React.ReactNode
+	children: React.ReactNode
+}) {
+	return (
+		<div className={cn('mx-auto py-3', aside ? 'max-w-270' : 'max-w-200')}>
+			<header>
+				<h1 className="text-title font-semibold tracking-tight">{title}</h1>
+				<p className="mt-1.5 max-w-170 text-ink-2">{lead}</p>
+			</header>
+			<div className="mt-7 flex flex-col gap-10 lg:flex-row lg:items-start lg:gap-12">
+				<div className="grid min-w-0 flex-1 grid-cols-1 gap-8">{children}</div>
+				{aside && (
+					<aside aria-label="Summary" className="lg:sticky lg:top-4 lg:w-70 lg:shrink-0">
+						{aside}
+					</aside>
+				)}
+			</div>
+		</div>
+	)
+}
+
+/** Everything after the repository: read it, then let each default change. */
+function Proposed({
+	repo,
+	prefer,
+	code,
+	onAnother,
+}: {
+	repo: Repository
+	prefer?: string
+	code: React.ReactNode
+	onAnother: () => void
+}) {
+	const w = useCurrentWorkspace()
+	const q = useQuery(proposalQuery(w.id, repo.installationId, repo.repoId))
+	if (q.isPending || q.isError)
+		return (
+			<Page lead="Reading the repository.">
+				{code}
+				{q.isError ? (
+					<FormError>{(q.error as Error).message}</FormError>
+				) : (
+					<p className="flex items-center gap-2 text-ink-2">
+						<Spinner /> Reading {repo.fullName}…
+					</p>
+				)}
+			</Page>
+		)
+	return (
+		<Choose
+			proposal={q.data.proposal}
+			servers={q.data.servers}
+			prefer={prefer}
+			code={code}
+			onAnother={onAnother}
+		/>
+	)
+}
+
+/** The server cards show what is free after the app, as the drawing says it. */
+function fitText(s: ServerFit & { fits: boolean }, need: number, name: string) {
+	return s.fits ? (
+		<>
+			<span className="text-ok-ink">Fits.</span> {size(s.freeMb - need)} left after
+		</>
+	) : (
+		<span className="text-warn-ink">
+			Does not fit: {name} needs about {size(need)}.
+		</span>
+	)
+}
+
+function Choose({
+	proposal,
+	servers,
+	prefer,
+	code,
+	onAnother,
+}: {
+	proposal: Proposal
+	servers: ServerFit[]
+	prefer?: string
+	code: React.ReactNode
+	onAnother: () => void
+}) {
+	const w = useCurrentWorkspace()
+	const [parts, setParts] = useState<Part[]>(proposal.parts)
+	const [name, setName] = useState(proposal.name)
+	const [values, setValues] = useState<Record<string, string>>({})
+	const [domain, setDomain] = useState('')
+	const [ownDomain, setOwnDomain] = useState(false)
+	const [showAll, setShowAll] = useState(false)
+	const need = needMb(parts)
+	const fits = servers.map((s) => ({ ...s, fits: need <= s.freeMb }))
+	const firstFit = fits.find((s) => s.fits && (prefer ? s.id === prefer : true)) ?? fits.find((s) => s.fits)
+	const [server, setServer] = useState(firstFit?.id ?? '')
+	useEffect(() => {
+		if (!fits.find((s) => s.id === server)?.fits) setServer(firstFit?.id ?? '')
+	}, [fits, server, firstFit])
+	const needs = proposal.variables.filter((v) => v.state === 'need')
+	const missing = needs.find((v) => !values[v.name]?.trim())
+	const web = parts.find((p) => p.public)
+	const change = (n: string, c: Partial<Part>) =>
+		setParts((ps) => ps.map((p) => (p.name === n ? { ...p, ...c } : p)))
+	// A part on the web must say its port before anything is made.
+	const noPort = parts.find((p) => p.public && p.kind === 'build' && !p.port)
+	const [deploymentId, setDeploymentId] = useState<string | null>(null)
+	// What is already done, so a step that fails (the domain, say) is tried
+	// again on its own, without making the app twice.
+	const [made, setMade] = useState<Made | null>(null)
+	const [fromDokploy, setFromDokploy] = useState(false)
+	const navigate = useNavigate()
+	const [domainDone, setDomainDone] = useState(false)
+	const go = useMutation({
+		mutationFn: async () => {
+			let m = made
+			if (!m) {
+				m = await api<Made>(`/api/v1/workspaces/${w.id}/apps`, {
+					method: 'POST',
+					body: { repo: proposal.repo, name, serverId: server, parts, values },
+				})
+				setMade(m)
+			}
+			const webId = web && m.services[web.name]
+			if (ownDomain && domain.trim() && webId && !domainDone) {
+				await api(`/api/v1/workspaces/${w.id}/services/${webId}/domains`, {
+					method: 'POST',
+					body: { host: domain.trim() },
+				})
+				setDomainDone(true)
+			}
+			// With its data coming from Dokploy nothing starts yet: pairing
+			// shapes its databases after Dokploy's (user, database, version)
+			// before their first start, the copy starts them, and the web and
+			// worker parts start at the switch, so no job runs twice.
+			if (fromDokploy) {
+				navigate({ href: `/${w.id}/imports?into=${m.projectId}` })
+				return
+			}
+			// Databases first, each once; then the app's parts as one group.
+			for (const id of m.databaseIds) {
+				await api(`/api/v1/workspaces/${w.id}/services/${id}/deploy`, { method: 'POST' })
+			}
+			const d = await api<{ deploymentId: string }>(`/api/v1/workspaces/${w.id}/groups/${m.groupId}/deploy`, {
+				method: 'POST',
+			})
+			setDeploymentId(d.deploymentId)
+		},
+	})
+	const projectId = made?.projectId ?? null
+	const hasData = parts.some((p) => p.kind === 'database')
+	// Left out, and kept anyway (an exception): both have a card under "Left out".
+	const out = parts.filter((p) => p.kind === 'left-out' || isException(p))
+	const kept = parts.filter((p) => p.kind !== 'left-out')
+	const stillOut = parts.filter((p) => p.kind === 'left-out')
+	const todo = stillOut.length ? (proposal.todo ?? []) : []
+	const chosen = fits.find((s) => s.id === server)
+	const progress = useFirstDeploy(deploymentId ?? '')
+	if (deploymentId)
+		return (
+			<Page
+				title={
+					progress.done ? `${name} is live` : progress.failed ? `${name} did not deploy` : `Deploying ${name}`
+				}
+				lead={
+					progress.done
+						? `On ${chosen?.name ?? 'its server'}.`
+						: `On ${chosen?.name ?? 'its server'}. You can leave this page; it carries on.`
+				}
+			>
+				<Deploying
+					id={deploymentId}
+					name={name}
+					projectId={projectId}
+					progress={progress}
+					todo={todo}
+					onAnother={onAnother}
+				/>
+			</Page>
+		)
+	const suggested = (n: string) => proposal.parts.find((p) => p.name === n)
+	const room = (p: Part) => (chosen ? chosen.freeMb - (need - p.memoryMb) : null)
+	// What the button does while something is missing: take the person to it.
+	const focus = (id: string) => document.getElementById(id)?.focus()
+	const deploy = (
+		<Button
+			className="h-9 w-full"
+			variant={missing || noPort || !server ? 'outline' : 'default'}
+			disabled={!server || go.isPending}
+			onClick={() => {
+				if (noPort) return focus(`port-${noPort.name}`)
+				if (missing) return focus(`var-${missing.name}`)
+				go.mutate()
+			}}
+		>
+			{go.isPending ? (
+				<Spinner />
+			) : !server ? (
+				'No server has room'
+			) : noPort ? (
+				`Say which port ${noPort.name} answers on`
+			) : missing ? (
+				`${missing.name} still needs a value`
+			) : (
+				<>
+					<RocketIcon className="size-4" aria-hidden="true" />
+					Deploy {name}
+				</>
+			)}
+		</Button>
+	)
+	const summary = (
+		<div>
+			<h2 className="text-sm font-semibold tracking-tight">Summary</h2>
+			<dl className="mt-2 divide-y divide-line border-y border-line text-ui">
+				{(
+					[
+						[
+							'Parts',
+							`${kept.length}${stillOut.length ? `, ${stillOut.map((p) => p.name).join(', ')} left out` : ''}`,
+						],
+						['Server', chosen ? chosen.name : 'None fits'],
+						['Memory', size(need)],
+						[
+							'Address',
+							web ? (ownDomain ? domain.trim() || 'Your domain' : 'Its Stackstead address') : 'None',
+						],
+						[
+							'Variables',
+							missing ? `${needs.filter((v) => !values[v.name]?.trim()).length} still need you` : 'All set',
+						],
+						...(todo.length ? [['To do', `${todo.length} for ${name}`] as [string, string]] : []),
+						...(out.length - stillOut.length
+							? [['Exceptions', String(out.length - stillOut.length)] as [string, string]]
+							: []),
+					] as [string, string][]
+				).map(([k, v]) => (
+					<div key={k} className="flex min-h-10 items-center justify-between gap-4 py-2">
+						<dt className="text-ink-3">{k}</dt>
+						<dd className="text-right">{v}</dd>
+					</div>
+				))}
+			</dl>
+			<label htmlFor="app-name" className="mt-4 grid gap-1 text-ui">
+				Its name
+				<Input id="app-name" className="h-8" value={name} onChange={(e) => setName(e.target.value)} />
+			</label>
+			<div className="mt-4">{deploy}</div>
+			{go.isError ? (
+				<div className="mt-2">
+					<FormError>
+						{(go.error as Error).message}
+						{made && ` ${name} is made; choose Deploy again to carry on, or change the domain first.`}
+					</FormError>
+				</div>
+			) : (
+				<p className="mt-2 text-center text-note text-ink-3">
+					{!server ? 'Add a server, or make its parts smaller.' : 'Everything else is ready.'}
+				</p>
+			)}
+		</div>
+	)
+	return (
+		<Page
+			title={`Add ${name}`}
+			lead="What Stackstead found, and what it would do the Stackstead way. Everything is chosen; change a line only if it is wrong."
+			aside={summary}
+		>
+			{code}
+			<Section title="Read just now">
+				<ul className="grid gap-1.5 text-ui">
+					{proposal.found.map((f) => (
+						<li key={f} className="flex items-start gap-2.5">
+							<CheckIcon className="mt-0.5 size-4 shrink-0 text-ok" aria-hidden="true" />
+							<span>{plain(f)}</span>
+						</li>
+					))}
+				</ul>
+			</Section>
+
+			<Section title="What it is" count={kept.length}>
+				<ul className="divide-y divide-line">
+					{kept.map((p) => (
+						<PartRow
+							key={p.name}
+							part={p}
+							suggested={suggested(p.name)?.memoryMb}
+							askPort={!suggested(p.name)?.port}
+							room={room(p)}
+							onChange={(c) => change(p.name, c)}
+						/>
+					))}
+				</ul>
+			</Section>
+
+			{out.length > 0 && (
+				<Section
+					title="Left out, the Stackstead way"
+					hint="A part whose only job Stackstead already does, once, for every app, is left out. Each thing it did is shown with where it goes now. Keeping it is allowed; it is then an exception, marked on the app and counted on Home."
+				>
+					{out.map((p, i) => (
+						<LeftOutCard
+							key={p.name}
+							part={p}
+							app={name}
+							todo={i === out.findIndex((o) => o.kind === 'left-out') ? todo : []}
+							onKeep={(keep) =>
+								change(p.name, {
+									kind: keep ? (p.dockerfile ? 'build' : 'image') : 'left-out',
+									what: keep ? p.what : p.what.startsWith('Left out') ? p.what : `Left out. ${p.what}`,
+								})
+							}
+						/>
+					))}
+				</Section>
+			)}
+
+			<Section title="Where it runs" note={`It needs about ${size(need)}`}>
+				<div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+					{fits.map((s) => (
+						<button
+							key={s.id}
+							type="button"
+							disabled={!s.fits}
+							aria-pressed={server === s.id}
+							onClick={() => setServer(s.id)}
+							className={cn(
+								'rounded-xl px-3.5 py-3 text-left ring-1 ring-line-strong hover:bg-fill disabled:cursor-not-allowed disabled:opacity-75 disabled:hover:bg-transparent',
+								server === s.id && 'bg-brand-soft ring-2 ring-brand hover:bg-brand-soft',
+							)}
+						>
+							<b className="font-semibold">{s.name}</b>
+							<span className="block text-note text-ink-3">
+								{s.spec}, {size(s.freeMb)} free
+							</span>
+							<span className="mt-1 block text-note">{fitText(s, need, proposal.name)}</span>
+						</button>
+					))}
+				</div>
+				{!firstFit && (
+					<p className="mt-2 text-ui text-err-ink">
+						{proposal.name} needs about {size(need)}. No server has that much free. Make parts smaller above,
+						or add a bigger server.
+					</p>
+				)}
+			</Section>
+
+			{web && (
+				<Section title="Its address">
+					<Seg
+						small
+						label="Its address"
+						value={ownDomain ? 'own' : 'stackstead'}
+						options={[
+							['stackstead', 'A Stackstead address'],
+							['own', 'My own domain'],
+						]}
+						onChange={(v) => setOwnDomain(v === 'own')}
+					/>
+					{ownDomain ? (
+						<div className="mt-3 grid max-w-115 gap-1.5">
+							<Input
+								aria-label="Your own domain"
+								value={domain}
+								onChange={(e) => setDomain(e.target.value)}
+								placeholder={`${proposal.name.toLowerCase()}.example.com`}
+							/>
+							<p className="text-note text-ink-3">
+								Point an A record for it at the server's address where the domain is managed. HTTPS is issued
+								once it points here; until then {proposal.name} answers on its Stackstead address.
+							</p>
+						</div>
+					) : (
+						<p className="mt-3 flex items-center gap-2 text-ui">
+							<LockIcon className="size-4 text-ok-ink" aria-hidden="true" />
+							<span className="text-ink-2">
+								Its Stackstead address, ready the moment it is live, with HTTPS
+							</span>
+						</p>
+					)}
+				</Section>
+			)}
+
+			{hasData && (
+				<Section title="Its data">
+					<Seg
+						small
+						label="Its data"
+						value={fromDokploy ? 'dokploy' : 'empty'}
+						options={[
+							['empty', 'Start empty'],
+							['dokploy', 'Bring it from Dokploy'],
+						]}
+						onChange={(v) => setFromDokploy(v === 'dokploy')}
+					/>
+					{fromDokploy && (
+						<p className="mt-3 text-note text-ink-3">
+							Nothing starts yet. Next, you connect Dokploy and pair its databases with these parts; the data
+							is copied while the app keeps running on Dokploy, checked, and the app starts here at the
+							switch.
+						</p>
+					)}
+				</Section>
+			)}
+
+			<Section title="What it needs">
+				<p className="text-note text-ink-3">{`${proposal.variables.length} variables in .env.example`}</p>
+				<p className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-ui">{tally(proposal)}</p>
+				<div className="mt-3.5 grid gap-1">
+					{needs.map((v) => (
+						<div key={v.name} className="grid items-center gap-x-3.5 gap-y-1 py-2 sm:grid-cols-5">
+							<label htmlFor={`var-${v.name}`} className="min-w-0 sm:col-span-2">
+								<span className="font-mono font-medium">{v.name}</span>
+								{v.note && <span className="block text-note text-ink-3">{v.note}</span>}
+							</label>
+							<Input
+								id={`var-${v.name}`}
+								type="password"
+								className={cn('font-mono sm:col-span-3', !values[v.name]?.trim() && 'ring-1 ring-warn/55')}
+								autoComplete="off"
+								placeholder="Paste it here"
+								value={values[v.name] ?? ''}
+								onChange={(e) => setValues((x) => ({ ...x, [v.name]: e.target.value }))}
+							/>
+						</div>
+					))}
+					{needs.length === 0 && (
+						<p className="text-ui text-ink-2">Nothing: Stackstead fills in everything.</p>
+					)}
+				</div>
+				{showAll && (
+					<ul className="mt-2 grid gap-1">
+						{proposal.variables
+							.filter((v) => v.state !== 'need')
+							.map((v) => (
+								<li key={v.name} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-1 text-ui">
+									<span className="font-mono text-note">{v.name}</span>
+									<span className="text-note">
+										<Tag className={v.state === 'out' ? 'bg-warn-soft text-warn-ink' : undefined}>
+											{WORD[v.state]}
+										</Tag>{' '}
+										<span className="text-ink-3">{v.note}</span>
+									</span>
+								</li>
+							))}
+					</ul>
+				)}
+				<p className="mt-2.5">
+					<button type="button" className={ULINK} onClick={() => setShowAll((x) => !x)}>
+						{showAll ? 'Show only what needs you' : `Show all ${proposal.variables.length}`}
+					</button>
+				</p>
+			</Section>
+
+			<Section title="Decided for you">
+				<ul className="divide-y divide-line text-ui">
+					<Decided
+						title="Deploys again on every push to its branch"
+						note="Change it later in the app's Settings, Code & build."
+						on
+					/>
+					<Decided
+						title="Goes live only once it answers"
+						note="The version before keeps serving until the new one does."
+						on
+					/>
+					<Decided
+						title={hasData ? 'Its data is backed up every night' : 'Nothing to back up'}
+						note={
+							hasData
+								? "Its databases, by the workspace's backup policy, once there is a place to keep them."
+								: `${name} keeps no data on the server.`
+						}
+						on={hasData}
+					/>
+				</ul>
+			</Section>
+		</Page>
+	)
+}
+
+/** Who fills a variable, in the words the drawing uses. */
+const WORD: Record<string, string> = {
+	need: 'need you',
+	set: 'set by Stackstead',
+	default: 'keeps its default',
+	empty: 'left empty',
+	out: 'left out',
+}
+
+/** One line of "Decided for you": what is decided, and its switch, which cannot be changed here yet. */
+function Decided({ title, note, on }: { title: string; note: string; on: boolean }) {
+	return (
+		<li className="flex min-h-13 items-center justify-between gap-4 py-2">
+			<span className="min-w-0 flex-1">
+				{title}
+				<span className="block text-note text-ink-3">{note}</span>
+			</span>
+			<Tag>Coming soon</Tag>
+			<Switch aria-label={title} checked={on} disabled />
+		</li>
+	)
+}
+
+/** How many variables each state has, as the drawing's line under "What it needs". */
+function tally(p: Proposal) {
+	const word: Record<string, string> = {
+		need: 'need you',
+		set: 'set by Stackstead',
+		default: 'keep their defaults',
+		empty: 'left empty',
+		out: 'left out',
+	}
+	return Object.keys(word)
+		.map((k) => [k, p.variables.filter((v) => v.state === k).length] as const)
+		.filter(([, n]) => n > 0)
+		.map(([k, n]) => (
+			<span key={k}>
+				<b className={cn('font-semibold', k === 'need' && 'text-warn-ink')}>{n}</b> {word[k]}
+			</span>
+		))
+}

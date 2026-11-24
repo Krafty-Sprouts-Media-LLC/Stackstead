@@ -8,8 +8,11 @@ changes. Spot-check screenshots (before and after) are in the pull request.
 ## What changed
 
 - Every screen folder moved, with `git mv` so history follows: `web/src/v6/<screen>/`
-  is now `web/src/screens/<screen>/` (activity, addresses, alerts, app, apps,
-  auth, backups, databases, deployments, home, imports, misc, part, servers, settings).
+  is now `web/src/routes/<area>/`, beside each area's data files (activity, addresses,
+  alerts, apps, auth, backups, databases, deployments, home, imports, misc,
+  servers, settings). The app header pieces (`app/`) joined `routes/apps/`, and `part/`
+  is `routes/apps/part/`, since a part lives on its app's tabs (owner's follow-up).
+  No new top-level folder.
 - The shared pieces that sat loose in `v6/` (dot, empty, figures, form, hint,
   lane, line-chart, link, meter, pairs, problem, section, seg, state, table,
   tabs, tag, copy, ranges) moved to `web/src/components/`, beside `confirm.tsx`
@@ -31,7 +34,7 @@ changes. Spot-check screenshots (before and after) are in the pull request.
 
 ## Where
 
-- `web/src/screens/**`, `web/src/components/*`, `web/src/test/{drift,retired,parity}.ts`,
+- `web/src/routes/**`, `web/src/components/*`, `web/src/test/{drift,retired,parity}.ts`,
   `web/src/auth/layout.tsx`, and the imports in about 120 files.
 - `web/src/router.tsx`, `web/src/test/drift.test.ts`, `web/src/styles.css`.
 - Docs: `AGENTS.md`, `docs/notes/v6-rulings.md` (new ruling line, step 12 marked
@@ -56,8 +59,9 @@ Nothing; this step changes no screen.
 ## Rulings and questions
 
 - Ruling added: the folder names above (2026-11-24, in `docs/notes/v6-rulings.md`).
-- Question for review (in the pull request), default built: pieces went to
-  `components/` and screens to `screens/`.
+- Questions in the pull request: pieces to `components/` (default built) and old
+  reports keeping their `web/src/v6/...` paths (accepted by the owner). The owner
+  ruled that pages go to `routes/<area>/`, not a new `screens/` folder.
 
 ## For the release notes
 

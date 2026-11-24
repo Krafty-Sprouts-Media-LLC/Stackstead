@@ -12,7 +12,7 @@ import { useMe } from '@/auth/session'
 import { Dot } from '@/components/dot'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
-import { dot } from '@/screens/part/tone'
+import { dot } from '@/routes/apps/part/tone'
 import { HrefLink } from './thing-nav'
 
 /** The bell for a workspace. */

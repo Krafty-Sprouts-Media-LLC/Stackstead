@@ -12,7 +12,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { ComposeImportDialog } from '@/screens/apps/ComposeImport'
+import { ComposeImportDialog } from '@/routes/apps/ComposeImport'
 import { ME, mockApi, type Reply } from '@/test/app'
 
 afterEach(() => localStorage.clear())
