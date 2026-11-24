@@ -4,9 +4,12 @@ package api_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/api"
 )
 
 func TestAppsAPI_RolesAndUnsharedRepository(t *testing.T) {
@@ -55,5 +58,50 @@ func TestAppsAPI_Notes(t *testing.T) {
 	_ = e.deps.Pool.QueryRow(ctx, `select done_at is not null from project_notes where id = $1`, note).Scan(&done)
 	if !done {
 		t.Fatal("not ticked off")
+	}
+}
+
+// Add an app proposes the image's own port, and 3000 only when the image
+// says nothing (issue 454).
+func TestImagePort_FromTheImage(t *testing.T) {
+	asked := ""
+	e := newEnvWith(t, func(d *api.Deps) {
+		d.ImagePorts = func(_ context.Context, _ uuid.UUID, image string) ([]int, error) {
+			asked = image
+			switch image {
+			case "nginx:latest":
+				return []int{80}, nil
+			case "ghcr.io/acme/multi:1":
+				return []int{80, 443, 8080}, nil
+			case "ghcr.io/acme/api:1":
+				return []int{8080, 9090}, nil
+			case "ghcr.io/acme/private:1":
+				return nil, errors.New("refused")
+			}
+			return nil, nil
+		}
+	})
+	c, ws := e.admin()
+	for _, tc := range []struct {
+		q     string
+		port  float64
+		found bool
+	}{
+		{"image=nginx&tag=latest", 80, true},
+		{"image=ghcr.io/acme/multi&tag=1", 80, true},
+		{"image=ghcr.io/acme/api&tag=1", 8080, true},
+		{"image=ghcr.io/acme/silent&tag=1", 3000, false},
+		{"image=ghcr.io/acme/private&tag=1", 3000, false},
+	} {
+		code, out := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/images/port?"+tc.q, nil)
+		if code != 200 || out["port"] != tc.port || out["found"] != tc.found || out["note"] == "" {
+			t.Errorf("%s: %d %v", tc.q, code, out)
+		}
+	}
+	if asked != "ghcr.io/acme/private:1" {
+		t.Fatalf("asked for %q", asked)
+	}
+	if code, _ := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/images/port", nil); code != 422 {
+		t.Fatalf("no image: %d", code)
 	}
 }

@@ -64,6 +64,9 @@ type Deps struct {
 	Actions   *actions.Registry
 	// Box seals secrets; it enables the variables API (nil in tests that do not need it).
 	Box *secrets.Box
+	// ImagePorts reads the TCP ports an image says it listens on, from its
+	// registry with the workspace's login (issue 454); nil: none known.
+	ImagePorts func(ctx context.Context, ws uuid.UUID, image string) ([]int, error)
 	// Engine runs deploys; it enables the deploy API (nil in tests that do not need it).
 	Engine *deploys.Engine
 	// Backups runs backups (Phase 4); nil turns the backups API off.

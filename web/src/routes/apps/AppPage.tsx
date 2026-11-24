@@ -21,6 +21,7 @@ import { StagedBar } from '@/routes/apps/part/StagedBar'
 import { PartPanel } from '@/routes/apps/part-panel'
 import { PartsMap } from '@/routes/apps/parts-map'
 import { partTrouble } from '@/routes/apps/trouble'
+import { WrongPortFix } from '@/routes/apps/wrong-port'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 const OUTLINE = cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'border-line-strong')
@@ -101,6 +102,16 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 							title={a.title}
 							cause={a.what}
 						>
+							{dev && (
+								<WrongPortFix
+									ws={w.id}
+									alert={a}
+									onDone={() => {
+										void alerts.refetch()
+										void deps.refetch()
+									}}
+								/>
+							)}
 							<Go href={a.link} className={OUTLINE}>
 								Open it
 							</Go>

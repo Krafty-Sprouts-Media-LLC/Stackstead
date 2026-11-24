@@ -1,9 +1,13 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -19,9 +23,51 @@ func (s *server) mountApps(h func(string, http.HandlerFunc), reader apps.Reader)
 	h("GET /api/v1/workspaces/{ws}/apps/proposal", ws(func(w http.ResponseWriter, r *http.Request) { s.appProposal(w, r, reader) }))
 	h("POST /api/v1/workspaces/{ws}/apps", ws(func(w http.ResponseWriter, r *http.Request) { s.runWithPath(w, r, "app.create", 200, nil) }))
 	h("GET /api/v1/workspaces/{ws}/projects/{id}/notes", ws(s.appNotes))
+	h("GET /api/v1/workspaces/{ws}/images/port", ws(s.imagePort))
 	h("PUT /api/v1/workspaces/{ws}/notes/{id}", ws(func(w http.ResponseWriter, r *http.Request) {
 		s.runWithPath(w, r, "app.note_done", 200, map[string]string{"id": "id"})
 	}))
+}
+
+// FallbackPort is the port proposed for an image that says nothing about
+// the port it listens on: the most common one for Node apps.
+const FallbackPort = 3000
+
+// imagePort proposes the port for an image from a registry (issue 454): the
+// one it says it listens on (80 when it lists 80 among others, else the
+// lowest), or FallbackPort when it says nothing or cannot be read. found
+// tells which, and note says it in words.
+func (s *server) imagePort(w http.ResponseWriter, r *http.Request) {
+	image := strings.TrimSpace(r.URL.Query().Get("image"))
+	if image == "" {
+		WriteError(w, &Error{Status: http.StatusUnprocessableEntity, Code: "invalid", Message: "Give the image first."}, s.Logf)
+		return
+	}
+	if tag := strings.TrimSpace(r.URL.Query().Get("tag")); tag != "" && !strings.Contains(image, "@") {
+		image += ":" + tag
+	}
+	var ports []int
+	var err error
+	if s.ImagePorts != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		ports, err = s.ImagePorts(ctx, workspaceFrom(r), image)
+		cancel()
+	}
+	out := map[string]any{"ports": []int{}, "port": FallbackPort, "found": false}
+	switch {
+	case err != nil:
+		out["note"] = "Its port could not be read from the registry, so 3000 is proposed. Change it if the image says otherwise."
+	case len(ports) == 0:
+		out["note"] = "The image does not say which port it listens on, so 3000 is proposed. Change it if its documentation says otherwise."
+	default:
+		port := ports[0]
+		if slices.Contains(ports, 80) {
+			port = 80
+		}
+		out["ports"], out["port"], out["found"] = ports, port, true
+		out["note"] = "The image says it listens on " + strconv.Itoa(port) + "."
+	}
+	writeJSON(w, 200, out)
 }
 
 // appNotes lists an app's To do and its exceptions (the app standard).

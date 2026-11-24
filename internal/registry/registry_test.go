@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -148,5 +149,41 @@ func TestCanPush_RepositoryCheckedFirst(t *testing.T) {
 	err := c.CanPush(context.Background(), repo, &proto.RegistryAuth{Username: "kofi", Password: "nope"})
 	if err == nil || err.Error() != repo+" does not exist or this login cannot push to it." {
 		t.Fatalf("a refusing registry: %v", err)
+	}
+}
+
+// pushPorts puts an image whose config exposes ports at ref.
+func pushPorts(t *testing.T, ref string, ports ...string) {
+	t.Helper()
+	img, _ := random.Image(64, 1)
+	cf, _ := img.ConfigFile()
+	cf.OS, cf.Architecture = "linux", "amd64"
+	cf.Config.ExposedPorts = map[string]struct{}{}
+	for _, p := range ports {
+		cf.Config.ExposedPorts[p] = struct{}{}
+	}
+	img, _ = mutate.ConfigFile(img, cf)
+	r, _ := name.ParseReference(ref, name.Insecure)
+	if err := remote.Write(r, img); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Add an app proposes the image's own port (issue 454): nginx says 80.
+func TestPorts_FromTheImageConfig(t *testing.T) {
+	host := testRegistry(t)
+	c := registry.Client{Insecure: true}
+	pushPorts(t, host+"/lib/nginx:latest", "80/tcp")
+	pushPorts(t, host+"/lib/multi:1", "8080/tcp", "53/udp", "443")
+	pushPorts(t, host+"/lib/silent:1")
+	cases := map[string][]int{"/lib/nginx:latest": {80}, "/lib/multi:1": {443, 8080}, "/lib/silent:1": nil}
+	for ref, want := range cases {
+		got, err := c.Ports(context.Background(), host+ref, nil, "linux/amd64")
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("%s: %v, %v, want %v", ref, got, err, want)
+		}
+	}
+	if _, err := c.Ports(context.Background(), host+"/lib/missing:1", nil, "linux/amd64"); !errors.Is(err, registry.ErrNotFound) {
+		t.Fatalf("missing image: %v", err)
 	}
 }

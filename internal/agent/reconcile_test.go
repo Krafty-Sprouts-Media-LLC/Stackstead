@@ -434,6 +434,7 @@ func TestSchedule_RunsQueuedWhileOffline(t *testing.T) {
 
 func TestReconcile_ActualReportsWhatRuns(t *testing.T) {
 	f := newFakeDocker()
+	f.listening = []int{80}
 	r := newReconciler(t, f, t.TempDir())
 	web := svc("aaaaaaaa-0000", "web:v1", 1)
 	_ = r.Apply(context.Background(), desired(9, web))
@@ -443,6 +444,10 @@ func TestReconcile_ActualReportsWhatRuns(t *testing.T) {
 	}
 	if c := a.Services[0].Containers[0]; c.MemoryBytes != 64<<20 || c.CPUPercent != 1.5 {
 		t.Fatalf("usage missing: %+v", c)
+	}
+	// The ports it really listens on (issue 454).
+	if c := a.Services[0].Containers[0]; len(c.ListensOn) != 1 || c.ListensOn[0] != 80 {
+		t.Fatalf("listening ports missing: %+v", c)
 	}
 }
 

@@ -13,6 +13,8 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ### Fixed
 - **A server's own firewall no longer hides its apps.** When ufw is on (some providers ship it with only SSH allowed), the helper now opens ports 80 and 443 for the web proxy when it starts: it adds 80/tcp, 443/tcp and 443/udp if they are missing, and Activity on the server says so. Nothing else in ufw changes, SSH included. Servers that joined earlier get this when their helper next updates itself. Another firewall (firewalld, nftables) is left as it is and reported to the control server ([#456](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/456)).
+- **Adding an app from an image proposes the image's own port.** nginx says it listens on 80, so 80 is proposed; 3000 only when the image says nothing. Before, nothing was proposed and a guess of 3000 sent visitors where nothing answers ([#454](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/454)).
+- **A part that listens on another port than the one visitors are sent to says so.** An alert ("nginx listens on 80; Stackstead sends visitors to 3000") appears on its app's page with the fix as a button: **Send visitors to 80** changes the port and deploys it again ([#454](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/454)).
 
 ## [0.8.0-rc.6] - 2026-11-24
 

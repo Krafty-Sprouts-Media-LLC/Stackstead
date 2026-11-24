@@ -415,6 +415,28 @@ describe('one app', () => {
 		expect(await screen.findByRole('dialog')).toBeInTheDocument()
 	})
 
+	it('proposes the port the image says it listens on (#454)', async () => {
+		const calls = api('developer', [booking], {
+			[`GET ${W}/images/port?image=nginx&tag=latest`]: {
+				body: { ports: [80], port: 80, found: true, note: 'The image says it listens on 80.' },
+			},
+			[`POST ${W}/environments/e1/services`]: { body: { id: 'v9', name: 'proxy' } },
+		})
+		renderAt('/w1/apps/p1')
+		await userEvent.click(await screen.findByRole('button', { name: 'More' }))
+		await userEvent.click(await screen.findByRole('menuitem', { name: 'Add a part' }))
+		await userEvent.click(await screen.findByRole('button', { name: /From an image/ }))
+		await userEvent.type(screen.getByLabelText('Image'), 'nginx')
+		await userEvent.type(screen.getByLabelText('Name'), 'proxy')
+		await waitFor(() => expect(screen.getByLabelText('Port (optional)')).toHaveValue('80'), { timeout: 3000 })
+		expect(screen.getByText('The image says it listens on 80.')).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Add service' }))
+		await waitFor(() => {
+			const made = calls.find((c) => c.method === 'POST' && c.path.endsWith('/services'))
+			expect((made?.body as { settings?: { port?: number } })?.settings?.port).toBe(80)
+		})
+	})
+
 	it('a viewer changes nothing', async () => {
 		api('viewer', [booking])
 		renderAt('/w1/apps/p1')
@@ -489,6 +511,49 @@ describe('review fixes', () => {
 		todo: '',
 		detail: '',
 		link: '',
+	})
+
+	it('a part sent visitors on the wrong port offers the fix as a button (#454)', async () => {
+		const wrong = {
+			...alert('v1', 'outage'),
+			kind: 'wrong-port',
+			title: 'Visitors are sent to the wrong port: web',
+			what: 'web listens on 80; Stackstead sends visitors to 3000.',
+			cause: {
+				strength: 'known',
+				text: 'web listens on 80, not on 3000, the port in its settings.',
+				short: 'listens on 80',
+				facts: [],
+				action: {
+					label: 'Send visitors to 80',
+					link: '/w1/apps/p1/settings?env=production&part=v1&port=80&sec=parts',
+				},
+				held: false,
+			},
+		}
+		const calls = api('developer', [booking], {
+			[`GET ${W}/alerts?state=open`]: { body: { alerts: [wrong] } },
+			[`GET ${W}/services/v1`]: {
+				body: {
+					id: 'v1',
+					name: 'web',
+					settings: { port: 3000, health: { kind: 'http', port: 3000, path: '/', timeout: '5m0s' } },
+				},
+			},
+			[`PATCH ${W}/services/v1/settings`]: { body: { ok: true } },
+			[`POST ${W}/services/v1/deploy`]: { body: { deploymentId: 'd9' } },
+		})
+		renderAt('/w1/apps/p1')
+		const row = await screen.findByRole('article', { name: 'Visitors are sent to the wrong port: web' })
+		expect(within(row).getByText('web listens on 80; Stackstead sends visitors to 3000.')).toBeInTheDocument()
+		await userEvent.click(within(row).getByRole('button', { name: 'Send visitors to 80' }))
+		await waitFor(() =>
+			expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/services/v1/deploy'))).toBe(true),
+		)
+		const patch = calls.find((c) => c.method === 'PATCH')
+		expect(patch?.body).toEqual({
+			settings: { port: 80, health: { kind: 'http', port: 80, path: '/', timeout: '5m0s' } },
+		})
 	})
 
 	it('an open alert on a part puts its app in Needs you, from real data', async () => {
