@@ -35,12 +35,24 @@ func (s *server) mountBackups(h func(string, http.HandlerFunc)) {
 	h("GET /api/v1/workspaces/{ws}/backups/runs", ws(s.backupRuns))
 	h("POST /api/v1/workspaces/{ws}/backups/runs/{id}/keep", act("backup.keep", 200, map[string]string{"id": "runId"}))
 	h("POST /api/v1/workspaces/{ws}/backups/key/show", act("backup.key.show", 200, nil))
+	h("GET /api/v1/workspaces/{ws}/backups/tests", ws(s.backupTests))
+	h("PUT /api/v1/workspaces/{ws}/backups/tests", act("backups.tests.set", 200, nil))
 	h("POST /api/v1/workspaces/{ws}/backups/restores", act("backup.restore.start", 200, nil))
 	h("GET /api/v1/workspaces/{ws}/backups/restores/{id}", ws(s.getRestore))
 	h("POST /api/v1/workspaces/{ws}/backups/restores/{id}/discard", act("backup.restore.discard", 200, map[string]string{"id": "id"}))
 	h("POST /api/v1/workspaces/{ws}/backups/restores/{id}/apply", act("backup.restore.apply", 200, map[string]string{"id": "id"}))
 	h("POST /api/v1/workspaces/{ws}/backups/restores/{id}/undo", act("backup.undo", 200, map[string]string{"id": "id"}))
 	h("POST /api/v1/workspaces/{ws}/backups/replace", act("backup.restore.replace", 200, nil))
+}
+
+// backupTests is the workspace's restore-test setting, next run, and last result.
+func (s *server) backupTests(w http.ResponseWriter, r *http.Request) {
+	out, err := backups.TestsOf(r.Context(), s.Pool, workspaceFrom(r))
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, out)
 }
 
 func (s *server) backupCoverage(w http.ResponseWriter, r *http.Request) {

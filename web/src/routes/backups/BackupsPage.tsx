@@ -17,17 +17,18 @@ import {
 	runsQuery,
 	type ServiceCoverage,
 	storagesQuery,
+	testsQuery,
 } from '@/api/backups'
 import { FormError } from '@/auth/layout'
 import { Go } from '@/components/link'
 import { Section } from '@/components/section'
 import { Seg } from '@/components/seg'
 import { StateWord } from '@/components/state'
-import { Tag } from '@/components/tag'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { AppTile } from '@/routes/apps/app-header'
 import { useAppKey } from '@/routes/apps/PartChoice'
+import { RestoreTestBox, RestoreTestPending } from '@/routes/backups/RestoreTestBox'
 import { ServiceBackups } from '@/routes/backups/ServiceBackups'
 import { keepWords, STATE_DOT } from '@/routes/backups/shared'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
@@ -109,6 +110,7 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 	const policies = useQuery(policiesQuery(w.id))
 	const storages = useQuery(storagesQuery(w.id))
 	const runs = useQuery(runsQuery(w.id, { limit: 500 }))
+	const tests = useQuery(testsQuery(w.id))
 	const now = useMutation({
 		mutationFn: (ids: string[]) =>
 			Promise.all(ids.map((id) => post(`/api/v1/workspaces/${w.id}/services/${id}/backup/run`))),
@@ -207,13 +209,11 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 				</span>
 			</div>
 
-			<div className="mt-5 flex flex-wrap items-center gap-3 rounded-2xl bg-sunken px-5 py-4 opacity-70">
-				<p className="min-w-60 flex-1 text-ink-2">
-					<b className="font-medium text-ink">Restore tests</b> Every week, a backup restored into a throwaway
-					copy, opened and counted, so you know it works before you need it.
-				</p>
-				<Tag>Coming soon</Tag>
-			</div>
+			{tests.data?.last ? (
+				<RestoreTestBox last={tests.data.last} next={tests.data.next} />
+			) : tests.data ? (
+				<RestoreTestPending setting={tests.data.setting} />
+			) : null}
 
 			<div className="mt-9">
 				<Section

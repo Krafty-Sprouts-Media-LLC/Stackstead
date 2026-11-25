@@ -33,6 +33,9 @@ func TestLevelOf(t *testing.T) {
 		{"backup-late", "advisory", false, false, notify.Wake},
 		{"platform-backup", "action", false, false, notify.Wake},
 		{"storage-full", "action", false, false, notify.Wake},
+		{"restore-test-failed", "action", false, true, notify.Wake},
+		{"restore-test-skipped", "advisory", false, false, notify.Keep},
+		{"restore-test-none", "action", false, false, notify.Today},
 	}
 	for _, c := range cases {
 		if got := alerts.LevelOf(c.kind, c.severity, c.isDatabase, c.quietApp); got != c.want {

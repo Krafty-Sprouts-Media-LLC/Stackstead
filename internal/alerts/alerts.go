@@ -49,8 +49,12 @@ const (
 	KindBackupLate     = "backup-late"
 	KindStorageFull    = "storage-full"
 	KindPlatformBackup = "platform-backup"
-	KindControlOffline = "control-offline"
-	KindAssistantCap   = "assistant-cap"
+	// Restore-test outcomes (Phase 8 rest).
+	KindRestoreTestFailed  = "restore-test-failed"
+	KindRestoreTestSkipped = "restore-test-skipped"
+	KindRestoreTestNone    = "restore-test-none"
+	KindControlOffline     = "control-offline"
+	KindAssistantCap       = "assistant-cap"
 	// KindChannelFailing is a notification channel that cannot deliver.
 	KindChannelFailing = "channel-failing"
 	// KindUnreachable is a server visitors cannot reach on ports 80 and 443
@@ -64,7 +68,8 @@ const (
 // Kinds lists every kind, for checking input.
 var Kinds = []string{KindSiteDown, KindErrors, KindSlow, KindCrashing, KindStopped, KindServerSilent, KindDiskFilling, KindDiskFull,
 	KindDeployFailed, KindRunFailed, KindRunMissed, KindCheckinMissed, KindCertExpiring, KindBackupFailing, KindBackupLate,
-	KindStorageFull, KindPlatformBackup, KindControlOffline, KindAssistantCap, KindChannelFailing, KindUnreachable, KindWrongPort}
+	KindStorageFull, KindPlatformBackup, KindControlOffline, KindAssistantCap, KindChannelFailing, KindUnreachable, KindWrongPort,
+	KindRestoreTestFailed, KindRestoreTestSkipped, KindRestoreTestNone}
 
 // RemindAfter is how often an open alert is said again.
 const RemindAfter = 24 * time.Hour

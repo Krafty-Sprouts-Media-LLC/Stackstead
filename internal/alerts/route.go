@@ -17,11 +17,12 @@ import (
 // dataAtRisk are the kinds that mean data could be lost, whatever their
 // severity: they wake people for every app and every copy.
 var dataAtRisk = map[string]bool{
-	KindBackupFailing:  true,
-	KindBackupLate:     true,
-	KindStorageFull:    true,
-	KindPlatformBackup: true,
-	KindDiskFull:       true,
+	KindBackupFailing:     true,
+	KindBackupLate:        true,
+	KindStorageFull:       true,
+	KindPlatformBackup:    true,
+	KindDiskFull:          true,
+	KindRestoreTestFailed: true,
 }
 
 // DataAtRisk reports whether an alert of this kind means data could be

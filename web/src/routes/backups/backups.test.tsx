@@ -1,8 +1,9 @@
 // Backups, one page (redesign/v6): one line per app, opening its parts'
-// backups in place; viewers read but can't act; restore tests show as coming
-// soon. Storages and the recovery key are in Settings, Backups: a storage is
-// unusable until its test passes, a storage near its limit warns, and only
-// owners see the recovery key, each time with a fresh one-time key.
+// backups in place; viewers read but can't act; restore tests show the last
+// result (Phase 8 rest). Storages and the recovery key are in Settings,
+// Backups: a storage is unusable until its test passes, a storage near its
+// limit warns, and only owners see the recovery key, each time with a fresh
+// one-time key.
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -83,6 +84,7 @@ function api(
 		[`GET ${W}/backups/policies`]: { body: { policies: [] } },
 		[`GET ${W}/backups/runs`]: { body: { runs: [] } },
 		[`GET ${W}/backups/key`]: { body: { made: true, holding: [{ id: 's1', name: 'web-01' }], waiting: [] } },
+		[`GET ${W}/backups/tests`]: { body: { setting: 'week', next: null, last: null } },
 		[`GET ${W}/projects`]: { body: { projects: [] } },
 		...extra,
 	})
@@ -198,11 +200,68 @@ describe('Backups', () => {
 		expect(screen.queryByRole('button', { name: /Back up now/ })).not.toBeInTheDocument()
 	})
 
-	it('restore tests show as coming soon', async () => {
-		api('owner')
+	it('a passed restore test shows counts and when the next run is due', async () => {
+		const ended = new Date(Date.now() - 3 * 86_400_000).toISOString()
+		const next = new Date(Date.now() + 4 * 86_400_000).toISOString()
+		api('owner', {
+			[`GET ${W}/backups/tests`]: {
+				body: {
+					setting: 'week',
+					next,
+					last: {
+						part: 'database',
+						app: 'Telema',
+						label: 'PostgreSQL',
+						state: 'passed',
+						found: { tables: 4 },
+						expected: { tables: 4 },
+						reason: '',
+						endedAt: ended,
+					},
+				},
+			},
+		})
 		renderAt('/w1/backups')
-		expect(await screen.findByText('Restore tests')).toBeInTheDocument()
-		expect(screen.getByText('Coming soon')).toBeInTheDocument()
+		expect(await screen.findByText(/Restore test passed, 3 days ago/)).toBeInTheDocument()
+		expect(screen.getByText(/Telema's PostgreSQL was restored into a throwaway copy/)).toBeInTheDocument()
+		expect(screen.getByText(/its 4 tables counted/)).toBeInTheDocument()
+		expect(screen.getByText(/Next in 4 days/)).toBeInTheDocument()
+	})
+
+	it('a failed restore test uses the error tone and its reason', async () => {
+		api('owner', {
+			[`GET ${W}/backups/tests`]: {
+				body: {
+					setting: 'week',
+					next: null,
+					last: {
+						part: 'database',
+						app: 'Telema',
+						label: 'PostgreSQL',
+						state: 'failed',
+						found: { tables: 0 },
+						expected: { tables: 4 },
+						reason: 'restored, but 0 tables; its backup had 4',
+						endedAt: new Date().toISOString(),
+					},
+				},
+			},
+		})
+		renderAt('/w1/backups')
+		expect(await screen.findByText(/Restore test failed/)).toBeInTheDocument()
+		expect(screen.getByText(/restored, but 0 tables; its backup had 4/)).toBeInTheDocument()
+	})
+
+	it('Test a restore is no longer Coming soon in Settings, Backups', async () => {
+		api('owner')
+		renderAt('/w1/settings/backups')
+		const row = await waitFor(() => {
+			const el = document.getElementById('set-bk-test')
+			if (!el) throw new Error('no bk-test line')
+			return el
+		})
+		expect(within(row).queryByText('Coming soon')).not.toBeInTheDocument()
+		expect(within(row).getByText('Every week')).toBeInTheDocument()
 	})
 
 	it('the schedule and storage are in Settings, Backups', async () => {

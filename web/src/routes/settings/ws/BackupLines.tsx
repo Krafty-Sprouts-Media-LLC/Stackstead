@@ -1,11 +1,19 @@
 // The workspace's Settings, Backups (redesign/v6 settings.js, workspace.backups):
 // where backups are kept, the night they run and how long they are kept (the
 // default policy), and (the owner's ruling, 2026-11-23) the other policies and
-// the recovery key. Storages, policies and the key open in a side panel. A
-// restore test is not built yet (issue 248), so it shows as Coming soon.
+// the recovery key. Storages, policies and the key open in a side panel. Test a
+// restore is live (Phase 8 rest): every week, every month, or never.
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
-import { backupsPath, keyQuery, type Policy, policiesQuery, post, storagesQuery } from '@/api/backups'
+import {
+	backupsPath,
+	keyQuery,
+	type Policy,
+	policiesQuery,
+	post,
+	storagesQuery,
+	testsQuery,
+} from '@/api/backups'
 import { StateWord } from '@/components/state'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -31,6 +39,7 @@ export function useBackupLines(): { lines: Line[]; dialogs: ReactNode } {
 	const storages = useQuery(storagesQuery(w.id))
 	const policies = useQuery(policiesQuery(w.id))
 	const key = useQuery(keyQuery(w.id))
+	const tests = useQuery(testsQuery(w.id))
 	const [panel, setPanel] = useState<Panel>(null)
 	const def = (policies.data ?? []).find((p) => p.isDefault)
 	const others = (policies.data ?? []).filter((p) => !p.isDefault)
@@ -139,14 +148,20 @@ export function useBackupLines(): { lines: Line[]; dialogs: ReactNode } {
 			k: 'bk-test',
 			label: 'Test a restore',
 			type: 'pick',
-			value: 'week',
+			value: tests.data?.setting ?? 'week',
+			def: 'week',
 			opts: [
 				['week', 'Every week'],
 				['month', 'Every month'],
 				['never', 'Never'],
 			],
 			tip: 'Restores the newest backup into a throwaway copy and checks it opens. A backup never tested is a hope.',
-			soon: 'restore tests (issue 248).',
+			apply: 'now',
+			readonly,
+			save: async (v) => {
+				await post(`${backupsPath(w.id)}/tests`, { setting: String(v) }, 'PUT')
+				await qc.invalidateQueries({ queryKey: ['backups', w.id] })
+			},
 		},
 	)
 	return {
