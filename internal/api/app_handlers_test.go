@@ -61,6 +61,27 @@ func TestAppsAPI_Notes(t *testing.T) {
 	}
 }
 
+// Image port lookup is for developers and up: a viewer must not make the
+// control server talk to a registry (issue 501).
+func TestImagePort_DevelopersOnly(t *testing.T) {
+	e := newEnvWith(t, func(d *api.Deps) {
+		d.ImagePorts = func(_ context.Context, _ uuid.UUID, _ string) ([]int, error) {
+			return []int{80}, nil
+		}
+	})
+	owner, ws := e.admin()
+	viewer, _ := e.join(owner, ws, "viewer@example.com", "viewer")
+	dev, _ := e.join(owner, ws, "dev@example.com", "developer")
+	path := "/api/v1/workspaces/" + ws + "/images/port?image=nginx&tag=latest"
+	if code, _ := e.do(viewer, "GET", path, nil); code != 403 {
+		t.Fatalf("viewer = %d, want 403", code)
+	}
+	code, out := e.do(dev, "GET", path, nil)
+	if code != 200 || out["port"] != float64(80) || out["found"] != true {
+		t.Fatalf("developer = %d %v", code, out)
+	}
+}
+
 // Add an app proposes the image's own port, and 3000 only when the image
 // says nothing (issue 454).
 func TestImagePort_FromTheImage(t *testing.T) {

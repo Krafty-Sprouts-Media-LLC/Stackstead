@@ -7,6 +7,9 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Security
+- **Image port lookup no longer probes private addresses.** The control server refuses registry hosts that resolve to private, loopback, link-local or unspecified addresses (checked after DNS, in the dialer), unless the workspace has saved a login for that registry. The same check covers every place the control server reads a registry. The endpoint is limited to developers and up ([#501](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/501)).
+
 ### Added
 - **Stackstead tells you when visitors cannot reach a server.** Every 5 minutes, and right after a helper connects, the control server checks each server from outside on ports 80 and 443. When visitors cannot get through, an alert says so ("Visitors cannot reach ss1 on ports 80 and 443", Wake me while apps are affected) with the likely cause: your provider's firewall, the server's own firewall, or Stackstead's web proxy not running. The server's page shows it with what to do, and its apps say **Running, but visitors cannot reach it** ([#455](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/455)).
 - **Restart it** on a server whose web proxy is not running, recorded in Activity ([#455](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/455)).

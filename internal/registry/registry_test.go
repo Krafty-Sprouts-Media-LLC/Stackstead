@@ -4,11 +4,13 @@ package registry_test
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-containerregistry/pkg/name"
 	ggcr "github.com/google/go-containerregistry/pkg/registry"
@@ -64,7 +66,7 @@ func pushIndex(t *testing.T, ref string, platforms ...string) {
 
 func TestCheck_PlatformMismatchMessage(t *testing.T) {
 	host := testRegistry(t)
-	c := registry.Client{Insecure: true}
+	c := registry.Client{Insecure: true, AllowPrivate: true}
 	ctx := context.Background()
 	push(t, host+"/org/app:v2", "linux/amd64")
 	err := c.Check(ctx, host+"/org/app:v2", nil, "linux/arm64")
@@ -102,7 +104,7 @@ func TestPickNewer(t *testing.T) {
 
 func TestTagsAndDigest(t *testing.T) {
 	host := testRegistry(t)
-	c := registry.Client{Insecure: true}
+	c := registry.Client{Insecure: true, AllowPrivate: true}
 	ctx := context.Background()
 	push(t, host+"/org/app:latest", "linux/amd64")
 	push(t, host+"/org/app:v1.0.0", "linux/amd64")
@@ -137,7 +139,7 @@ func TestServerOf(t *testing.T) {
 // the repository must take a push with the login given.
 func TestCanPush_RepositoryCheckedFirst(t *testing.T) {
 	host := testRegistry(t)
-	c := registry.Client{Insecure: true}
+	c := registry.Client{Insecure: true, AllowPrivate: true}
 	if err := c.CanPush(context.Background(), host+"/harbourpine/booking-api", nil); err != nil {
 		t.Fatalf("an open registry: %v", err)
 	}
@@ -172,7 +174,7 @@ func pushPorts(t *testing.T, ref string, ports ...string) {
 // Add an app proposes the image's own port (issue 454): nginx says 80.
 func TestPorts_FromTheImageConfig(t *testing.T) {
 	host := testRegistry(t)
-	c := registry.Client{Insecure: true}
+	c := registry.Client{Insecure: true, AllowPrivate: true}
 	pushPorts(t, host+"/lib/nginx:latest", "80/tcp")
 	pushPorts(t, host+"/lib/multi:1", "8080/tcp", "53/udp", "443")
 	pushPorts(t, host+"/lib/silent:1")
@@ -185,5 +187,89 @@ func TestPorts_FromTheImageConfig(t *testing.T) {
 	}
 	if _, err := c.Ports(context.Background(), host+"/lib/missing:1", nil, "linux/amd64"); !errors.Is(err, registry.ErrNotFound) {
 		t.Fatalf("missing image: %v", err)
+	}
+}
+
+// Private, loopback and link-local registry hosts are refused after DNS, in
+// the dialer, so a typed address cannot probe the control server's network
+// (issue 501). No request is made.
+func TestPorts_RefusesPrivateHosts(t *testing.T) {
+	hit := make(chan struct{}, 1)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			hit <- struct{}{}
+			_ = c.Close()
+		}
+	}()
+	local := ln.Addr().String() // 127.0.0.1:port
+	c := registry.Client{Insecure: true}
+	ctx := context.Background()
+	for _, ref := range []string{local + "/x", "localhost:" + portOf(t, local) + "/x", "169.254.169.254/x"} {
+		ports, err := c.Ports(ctx, ref, nil, "linux/amd64")
+		if !errors.Is(err, registry.ErrPrivate) || ports != nil {
+			t.Fatalf("%s: ports=%v err=%v, want ErrPrivate", ref, ports, err)
+		}
+	}
+	select {
+	case <-hit:
+		t.Fatal("a request reached a private address")
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+func portOf(t *testing.T, hostport string) string {
+	t.Helper()
+	_, port, err := net.SplitHostPort(hostport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return port
+}
+
+// A registry the workspace saved a login for may be private: AuthFor returns
+// credentials, and the dialer lets that host through (issue 501).
+func TestPorts_SavedPrivateRegistryAllowed(t *testing.T) {
+	host := testRegistry(t)
+	c := registry.Client{Insecure: true}
+	pushPorts(t, host+"/lib/app:1", "8080/tcp")
+	auth := &proto.RegistryAuth{Server: host, Username: "u", Password: "p"}
+	got, err := c.Ports(context.Background(), host+"/lib/app:1", auth, "linux/amd64")
+	if err != nil || !slices.Equal(got, []int{8080}) {
+		t.Fatalf("saved private registry: %v %v", got, err)
+	}
+}
+
+// Public registry hosts (Docker Hub's address space) are not blocked by the
+// private-address check (issue 501).
+func TestRefusePrivateAddr(t *testing.T) {
+	for _, tc := range []struct {
+		addr string
+		ok   bool
+	}{
+		{"127.0.0.1:5000", false},
+		{"[::1]:5000", false},
+		{"10.0.0.5:2375", false},
+		{"192.168.1.10:5000", false},
+		{"169.254.169.254:80", false},
+		{"0.0.0.0:443", false},
+		{"8.8.8.8:443", true},
+		{"1.1.1.1:443", true},
+	} {
+		err := registry.RefusePrivateAddr(tc.addr)
+		if tc.ok && err != nil {
+			t.Errorf("%s: %v, want allowed", tc.addr, err)
+		}
+		if !tc.ok && !errors.Is(err, registry.ErrPrivate) {
+			t.Errorf("%s: %v, want ErrPrivate", tc.addr, err)
+		}
 	}
 }
