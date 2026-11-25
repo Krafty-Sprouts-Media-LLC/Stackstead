@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -146,4 +147,80 @@ func (b *Backups) PlatformFailing(ctx context.Context, reason string) {
 // PlatformRecovered resolves the control server's own backup alert.
 func (b *Backups) PlatformRecovered(ctx context.Context) {
 	b.clear(ctx, nil, KindPlatformBackup, installation)
+}
+
+// RestoreTestFailedAlert is a failed restore-test alert, for wording and
+// cause-line checks.
+func RestoreTestFailedAlert(ws, svc uuid.UUID, name, reason string) Alert {
+	return testFailedAlert(ws, svc, name, reason, "/w/"+ws.String()+"/backups")
+}
+
+func testFailedAlert(ws, svc uuid.UUID, name, reason, link string) Alert {
+	return Alert{WorkspaceID: &ws, Kind: KindRestoreTestFailed, SubjectKind: "service", SubjectID: svc, Name: name, Severity: Action,
+		Title:   "Restore test failed: " + name,
+		What:    "A restore test of " + name + " failed.",
+		Matters: "Until a restore test passes, you cannot be sure the newest backup of " + name + " can be brought back.",
+		Todo:    "Open its backups to read the reason, put it right, then wait for the next restore test or choose Back up now.",
+		Detail:  reason,
+		Link:    link,
+		Cause:   &Cause{Strength: Known, Text: reason, Short: reason},
+	}
+}
+
+func testSkippedAlert(ws, svc uuid.UUID, name, reason, link string) Alert {
+	what := "Restore test for " + name + " skipped: " + reason
+	if !strings.HasSuffix(what, ".") {
+		what += "."
+	}
+	todo := "Free space on its server, or wait for the next run."
+	if i := strings.LastIndex(reason, "Free space on "); i >= 0 {
+		todo = strings.TrimSuffix(reason[i:], ".") + "."
+	}
+	return Alert{WorkspaceID: &ws, Kind: KindRestoreTestSkipped, SubjectKind: "service", SubjectID: svc, Name: name, Severity: Advisory,
+		Title:   "Restore test skipped: " + name,
+		What:    what,
+		Matters: "The backup was not checked this run. The next run tries again.",
+		Todo:    todo,
+		Link:    link,
+		Cause:   &Cause{Strength: Known, Text: reason, Short: reason},
+	}
+}
+
+func testNoneAlert(ws, svc uuid.UUID, name, link string) Alert {
+	return Alert{WorkspaceID: &ws, Kind: KindRestoreTestNone, SubjectKind: "service", SubjectID: svc, Name: name, Severity: Action,
+		Title:   "No restore test passed: " + name,
+		What:    "No restore test of " + name + " has passed in 35 days.",
+		Matters: "A backup never tested recently is a hope. You may not know if the newest copy opens.",
+		Todo:    "Check that restore tests are on in Settings, Backups, and that the part's server has room.",
+		Link:    link,
+		Cause:   &Cause{Strength: Known, Text: "No restore test has passed in 35 days.", Short: "no pass in 35 days"},
+	}
+}
+
+// TestFailed reports a restore test that failed.
+func (b *Backups) TestFailed(ctx context.Context, ws, svc uuid.UUID, name, reason string) {
+	b.raise(ctx, testFailedAlert(ws, svc, name, reason, servicePath(ctx, b.E.Pool, ws, svc)))
+}
+
+// TestSkipped reports a restore test that was skipped (not enough disk, or a
+// person's restore was already running).
+func (b *Backups) TestSkipped(ctx context.Context, ws, svc uuid.UUID, name, reason string) {
+	b.raise(ctx, testSkippedAlert(ws, svc, name, reason, servicePath(ctx, b.E.Pool, ws, svc)))
+}
+
+// TestRecovered resolves a service's failed and skipped restore-test alerts.
+func (b *Backups) TestRecovered(ctx context.Context, ws, svc uuid.UUID) {
+	b.clear(ctx, &ws, KindRestoreTestFailed, svc)
+	b.clear(ctx, &ws, KindRestoreTestSkipped, svc)
+	b.clear(ctx, &ws, KindRestoreTestNone, svc)
+}
+
+// TestNone reports that no restore test has passed in 35 days.
+func (b *Backups) TestNone(ctx context.Context, ws, svc uuid.UUID, name string) {
+	b.raise(ctx, testNoneAlert(ws, svc, name, servicePath(ctx, b.E.Pool, ws, svc)))
+}
+
+// TestNoneClear resolves the 35-day none alert after a pass.
+func (b *Backups) TestNoneClear(ctx context.Context, ws, svc uuid.UUID) {
+	b.clear(ctx, &ws, KindRestoreTestNone, svc)
 }

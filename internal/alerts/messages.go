@@ -15,6 +15,16 @@ func Recovery(kind, name string, lasted time.Duration) (title, what, matters, to
 			"The backups of " + name + " work again, back after " + after + ".",
 			"Its newest restore point is fresh, in every storage.",
 			"Nothing to do."
+	case KindRestoreTestFailed, KindRestoreTestNone:
+		return "Restore tests working again: " + name,
+			"A restore test of " + name + " passed, back after " + after + ".",
+			"Its newest backup opens and matches what was saved.",
+			"Nothing to do."
+	case KindRestoreTestSkipped:
+		return "Restore test ran: " + name,
+			"A restore test of " + name + " ran, back after " + after + ".",
+			"The skip no longer stands.",
+			"Nothing to do."
 	case KindPlatformBackup:
 		return "Backups working again: Stackstead itself",
 			"The control server's own backup works again, back after " + after + ".",

@@ -48,6 +48,17 @@ func (e *events) StorageHasRoom(context.Context, uuid.UUID, uuid.UUID) {}
 func (e *events) StorageNearlyFull(_ context.Context, _, _ uuid.UUID, name string, used, limit int64) {
 	e.add("full " + name)
 }
+func (e *events) TestFailed(_ context.Context, _, _ uuid.UUID, name, reason string) {
+	e.add("test-failed " + name + ": " + reason)
+}
+func (e *events) TestSkipped(_ context.Context, _, _ uuid.UUID, name, reason string) {
+	e.add("test-skipped " + name + ": " + reason)
+}
+func (e *events) TestRecovered(context.Context, uuid.UUID, uuid.UUID) {}
+func (e *events) TestNone(_ context.Context, _, _ uuid.UUID, name string) {
+	e.add("test-none " + name)
+}
+func (e *events) TestNoneClear(context.Context, uuid.UUID, uuid.UUID) {}
 
 func (e *events) count(prefix string) int {
 	e.mu.Lock()

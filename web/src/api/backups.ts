@@ -134,8 +134,34 @@ export const runsQuery = (ws: string, filter: { service?: string; status?: strin
 	})
 }
 
+/** One restore-test result as the Backups page shows it. */
+export interface RestoreTestLast {
+	part: string
+	app: string
+	label: string
+	state: 'passed' | 'failed' | 'skipped'
+	found: { tables?: number; keys?: number; files?: number }
+	expected?: { tables?: number; keys?: number; files?: number } | null
+	reason: string
+	endedAt: string
+}
+
+/** Workspace restore-test schedule and last result. */
+export interface RestoreTests {
+	setting: 'week' | 'month' | 'never'
+	next: string | null
+	last: RestoreTestLast | null
+}
+
 export const keyQuery = (ws: string) =>
 	queryOptions({ queryKey: ['backups', ws, 'key'], queryFn: () => api<KeyState>(`${base(ws)}/key`) })
+
+export const testsQuery = (ws: string) =>
+	queryOptions({
+		queryKey: ['backups', ws, 'tests'],
+		queryFn: () => api<RestoreTests>(`${base(ws)}/tests`),
+		refetchInterval: 60_000,
+	})
 
 export const restoreQuery = (ws: string, id: string) =>
 	queryOptions({

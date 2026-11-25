@@ -104,6 +104,7 @@ export const PARITY: Screen[] = [
 		name: 'Backups',
 		files: [
 			'routes/backups/BackupsPage.tsx',
+			'routes/backups/RestoreTestBox.tsx',
 			'routes/backups/ServiceBackups.tsx',
 			'routes/backups/Runs.tsx',
 			'routes/apps/part/database/Snapshots.tsx',

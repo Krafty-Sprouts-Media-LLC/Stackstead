@@ -50,6 +50,12 @@ type Notifier interface {
 	Recovered(ctx context.Context, ws, service uuid.UUID, name string)
 	StorageNearlyFull(ctx context.Context, ws, storage uuid.UUID, name string, used, limit int64)
 	StorageHasRoom(ctx context.Context, ws, storage uuid.UUID)
+	// Restore-test outcomes (Phase 8 rest).
+	TestFailed(ctx context.Context, ws, service uuid.UUID, name, reason string)
+	TestSkipped(ctx context.Context, ws, service uuid.UUID, name, reason string)
+	TestRecovered(ctx context.Context, ws, service uuid.UUID)
+	TestNone(ctx context.Context, ws, service uuid.UUID, name string)
+	TestNoneClear(ctx context.Context, ws, service uuid.UUID)
 }
 
 // Scheduler queues and starts backups.
@@ -133,6 +139,7 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 		{"removing old undo points", s.forgetUndo},
 		{"pruning storages", s.prune},
 		{"looking for late backups", s.late},
+		{"running restore tests", s.runRestoreTests},
 		{"removing old test copies", s.d.cleanCopies},
 		{"removing data replaced over 7 days ago", s.d.removeReplaced},
 	} {
