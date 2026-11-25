@@ -187,8 +187,14 @@ function AppSectionView({
 					</PartChoice>
 				)}
 				{section === 'logs' && (
-					<PartChoice env={current} part={part} href={here}>
-						{(s) => <LogsTab s={s} />}
+					<PartChoice
+						env={current}
+						part={part}
+						href={here}
+						every
+						onEvery={() => <LogsTab project={p} env={current} every />}
+					>
+						{(s) => <LogsTab s={s} project={p} env={current} />}
 					</PartChoice>
 				)}
 				{section === 'terminal' && (
