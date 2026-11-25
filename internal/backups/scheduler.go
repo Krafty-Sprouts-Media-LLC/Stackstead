@@ -484,10 +484,33 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 	if r.Part == PartVolumes && j.Backup != nil {
 		_, _ = s.d.Pool.Exec(ctx, `update backup_runs set volumes = $2 where id = $1`, r.ID, j.Backup.Volumes)
 	}
+	if res.Backup.Saved != nil {
+		which, n := savedField(r.Part, j.Backup, *res.Backup.Saved)
+		if which != "" {
+			if err := SetSaved(ctx, s.d.Pool, r.ID, which, n); err != nil {
+				s.d.logf("backups: could not record saved counts for run %s: %v", r.ID, err)
+			}
+		}
+	}
 	s.countBytes(ctx, r, res.Backup.Bytes)
 	if c, err := coverageOf(ctx, s.d.Pool, r.WorkspaceID, &r.ServiceID, nil, s.d.now()); err == nil && len(c) == 1 && c[0].State == StateCovered {
 		s.d.recovered(ctx, r.WorkspaceID, r.ServiceID, name)
 	}
+}
+
+// savedField picks which count a run stores from the helper's Saved, by part
+// and engine. Empty which means nothing to store (settings).
+func savedField(part string, job *proto.BackupJob, s proto.BackupSaved) (which string, n int64) {
+	switch part {
+	case PartVolumes:
+		return "files", s.Files
+	case PartDatabase:
+		if job != nil && job.Database != nil && job.Database.Engine == "redis" {
+			return "keys", s.Keys
+		}
+		return "tables", s.Tables
+	}
+	return "", 0
 }
 
 // sentence makes an error read as a sentence for people.

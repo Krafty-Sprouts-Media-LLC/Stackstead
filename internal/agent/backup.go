@@ -292,23 +292,28 @@ func tagArgs(tags []string, extra ...string) []string {
 	return out
 }
 
-// summary reads restic's --json backup output: the new snapshot and what it
-// added.
-func summary(out []byte) (id string, added int64) {
+// summary reads restic's --json backup output: the new snapshot, what it
+// added, and how many files it walked.
+func summary(out []byte) (id string, added, files int64) {
 	sc := bufio.NewScanner(bytes.NewReader(out))
 	sc.Buffer(make([]byte, 64<<10), 1<<20)
 	for sc.Scan() {
 		var m struct {
-			Type      string `json:"message_type"`
-			Snapshot  string `json:"snapshot_id"`
-			DataAdded int64  `json:"data_added"`
+			Type       string `json:"message_type"`
+			Snapshot   string `json:"snapshot_id"`
+			DataAdded  int64  `json:"data_added"`
+			TotalFiles int64  `json:"total_files_processed"`
 		}
 		if json.Unmarshal(sc.Bytes(), &m) == nil && m.Type == "summary" {
-			id, added = m.Snapshot, m.DataAdded
+			id, added, files = m.Snapshot, m.DataAdded, m.TotalFiles
 		}
 	}
-	return id, added
+	return id, added, files
 }
+
+// countUserTables is how many base tables a PostgreSQL database holds,
+// excluding system schemas.
+const countUserTables = `select count(*) from information_schema.tables where table_schema not in ('pg_catalog','information_schema') and table_type='BASE TABLE'`
 
 // backupParts backs up each part the job names, then applies retention.
 func (r *Reconciler) backupParts(ctx context.Context, res proto.JobResult, b *proto.BackupJob, pw []byte, say func(string)) proto.JobResult {
@@ -331,6 +336,12 @@ func (r *Reconciler) backupParts(ctx context.Context, res proto.JobResult, b *pr
 			_, err = r.Restic.Run(ctx, b.Repo, pw, append(base, "/data"), mounts, nil, &out)
 		case "database":
 			say("Dumping the database…")
+			if saved, cerr := r.countDatabase(ctx, b.Database); cerr != nil {
+				res.OK, res.Message = false, fmt.Sprintf("The database could not be counted before the dump: %v", cerr)
+				return res
+			} else {
+				res.Backup.Saved = &saved
+			}
 			err = r.backupDatabase(ctx, b, pw, base, &out)
 		case "settings":
 			say("Saving the settings…")
@@ -343,7 +354,7 @@ func (r *Reconciler) backupParts(ctx context.Context, res proto.JobResult, b *pr
 			res.OK, res.Message = false, fmt.Sprintf("The %s backup failed: %s", part, resticMessage(err))
 			return res
 		}
-		id, added := summary(out.Bytes())
+		id, added, files := summary(out.Bytes())
 		if id == "" {
 			res.OK, res.Message = false, fmt.Sprintf("The %s backup ended without saying which restore point it made.", part)
 			return res
@@ -352,6 +363,7 @@ func (r *Reconciler) backupParts(ctx context.Context, res proto.JobResult, b *pr
 		res.Backup.Bytes += added
 		if part == "volumes" {
 			res.Backup.SQLite = r.holdsSQLite(ctx, b.Repo, pw, id)
+			res.Backup.Saved = &proto.BackupSaved{Files: files}
 		}
 	}
 	if b.Keep != nil {
@@ -362,6 +374,40 @@ func (r *Reconciler) backupParts(ctx context.Context, res proto.JobResult, b *pr
 		}
 	}
 	return res
+}
+
+// countDatabase counts PostgreSQL tables or Redis keys before the dump.
+func (r *Reconciler) countDatabase(ctx context.Context, db *proto.DBRef) (proto.BackupSaved, error) {
+	if db == nil {
+		return proto.BackupSaved{}, errors.New("the job did not name the database")
+	}
+	switch db.Engine {
+	case "postgres":
+		n, err := r.postgresTables(ctx, db)
+		return proto.BackupSaved{Tables: n}, err
+	case "redis":
+		n, err := r.redisKeys(ctx, db.ServiceID)
+		return proto.BackupSaved{Keys: n}, err
+	default:
+		return proto.BackupSaved{}, fmt.Errorf("counting %s databases is not supported yet", db.Engine)
+	}
+}
+
+// postgresTables counts user tables in the running database (system schemas skipped).
+func (r *Reconciler) postgresTables(ctx context.Context, db *proto.DBRef) (int64, error) {
+	ex, ok := r.Driver.(ContainerExec)
+	if !ok {
+		return 0, errors.New("this helper cannot reach into containers")
+	}
+	name, err := r.runningContainer(ctx, db.ServiceID)
+	if err != nil {
+		return 0, errors.New("the database is not running, so it can't be counted")
+	}
+	var out bytes.Buffer
+	if _, err := ex.ExecIn(ctx, name, []string{"psql", "-U", db.PGUser(), "-d", db.PGName(), "-tA", "-c", countUserTables}, nil, &out); err != nil {
+		return 0, err
+	}
+	return strconv.ParseInt(strings.TrimSpace(out.String()), 10, 64)
 }
 
 // backupDatabase streams the database's dump from its own container into

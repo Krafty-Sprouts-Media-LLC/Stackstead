@@ -218,6 +218,12 @@ func (d *Deps) undoPoints(ctx context.Context, x Restore) ([]uuid.UUID, error) {
 					if ferr := FinishRunAt(ctx, d.Pool, r.ID, RunSucceeded, "", res.Backup.SnapshotIDs[part], res.Backup.Bytes, d.now()); ferr != nil {
 						return ids, ferr
 					}
+					if res.Backup.Saved != nil {
+						which, n := savedField(part, j.Backup, *res.Backup.Saved)
+						if which != "" {
+							_ = SetSaved(ctx, d.Pool, r.ID, which, n)
+						}
+					}
 					continue
 				}
 			}

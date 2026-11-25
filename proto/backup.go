@@ -98,6 +98,18 @@ type BackupResult struct {
 	Tables      []Count           `json:"tables,omitempty"`
 	SQLite      bool              `json:"sqlite,omitempty"` // a backed-up volume holds a .db or .sqlite file
 	Settings    []byte            `json:"settings,omitempty"`
+	// Saved is what this backup counted (tables, keys or files). Nil when
+	// the helper did not count (settings, or an older helper).
+	Saved *BackupSaved `json:"saved,omitempty"`
+}
+
+// BackupSaved is how many PostgreSQL tables, Redis keys or volume files a
+// backup put away. Zero is a real count; absence of Saved on the result
+// means nothing was recorded.
+type BackupSaved struct {
+	Tables int64 `json:"tables,omitempty"`
+	Keys   int64 `json:"keys,omitempty"`
+	Files  int64 `json:"files,omitempty"`
 }
 
 // Count is a table's rows, or a Redis database's keys.
