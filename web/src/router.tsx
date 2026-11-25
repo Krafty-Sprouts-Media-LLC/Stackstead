@@ -322,12 +322,26 @@ const projectSectionRoute = createRoute({
 	path: '/apps/$id/$section',
 	validateSearch: (
 		s: Record<string, unknown>,
-	): { env?: string; part?: string; sec?: string; at?: string } => ({
+	): {
+		env?: string
+		part?: string
+		sec?: string
+		at?: string
+		q?: string
+		level?: string
+		from?: string
+		to?: string
+	} => ({
 		env: str(s.env),
 		part: str(s.part),
 		sec: str(s.sec),
 		// Logs open at this moment (an alert's "See its logs from then").
 		at: str(s.at),
+		// Logs search (Every part / Find anything Open).
+		q: str(s.q),
+		level: str(s.level),
+		from: str(s.from),
+		to: str(s.to),
 	}),
 	beforeLoad: ({ context, params }) => {
 		if (!(APP_SECTIONS as readonly string[]).includes(params.section)) throw notFound()

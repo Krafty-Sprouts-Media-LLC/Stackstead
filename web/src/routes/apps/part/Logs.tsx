@@ -1,16 +1,17 @@
 // A part's output, v6: live, the last 500 lines first, then new ones as they
 // happen, over Server-Sent Events; or a search of the output its server keeps
 // (Search). Every line is masked on the control server. Viewers cannot read
-// output; the page does not offer this tab to them.
+// output; the page does not offer this tab to them. Phase 8 rest: Every part
+// searches the whole app (ProjectLogSearch) with matches over time and counts.
 import { useRouterState } from '@tanstack/react-router'
 import { SearchIcon } from 'lucide-react'
-import { useState } from 'react'
-import type { Service } from '@/api/apps'
+import { useEffect, useState } from 'react'
+import type { Environment, Project, Service } from '@/api/apps'
 import { Seg } from '@/components/seg'
 import { StateWord } from '@/components/state'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
-import { LogSearch } from '@/routes/apps/part/Search'
+import { LogSearch, ProjectLogSearch } from '@/routes/apps/part/Search'
 import { canStream, type LogLine, useEventStream, wsPath } from '@/routes/services/queries'
 import { useCurrentWorkspace } from '@/workspace'
 
@@ -71,11 +72,31 @@ export function StreamStatus({ state }: { state: ReturnType<typeof useEventStrea
 	return <StateWord tone="off">Not connected</StateWord>
 }
 
-/** Live output or a search of kept output; ?at= (an alert's link) opens the search at that moment. */
-export function LogsTab({ s }: { s: Service }) {
+/** Live output or a search of kept output; Every part uses ProjectLogSearch. */
+export function LogsTab({
+	s,
+	project,
+	env,
+	every,
+}: {
+	s?: Service
+	project: Project
+	env?: Environment
+	every?: boolean
+}) {
 	const search = useRouterState({ select: (r) => r.location.search as Record<string, unknown> })
 	const at = typeof search.at === 'string' && !Number.isNaN(Date.parse(search.at)) ? search.at : undefined
-	const [mode, setMode] = useState<'live' | 'search'>(at ? 'search' : 'live')
+	const fromAddr = !!(search.from || search.q || search.level || at)
+	const [mode, setMode] = useState<'live' | 'search'>(fromAddr ? 'search' : 'live')
+	useEffect(() => {
+		if (fromAddr) setMode('search')
+	}, [fromAddr])
+
+	if (every) {
+		return <ProjectLogSearch project={project} env={env} />
+	}
+	if (!s) return null
+
 	const choice = (m: 'live' | 'search', label: string) => (
 		<button
 			type="button"

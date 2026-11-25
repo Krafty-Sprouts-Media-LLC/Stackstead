@@ -15,12 +15,14 @@ export function partsOf(env: Environment | undefined, databases = true) {
 	return (env?.services ?? []).filter((s) => databases || s.kind !== 'database')
 }
 
-/** Chooses a part, then draws the tab for it. */
+/** Chooses a part, then draws the tab for it. With every, "Every part" is the first choice (Logs). */
 export function PartChoice({
 	env,
 	part,
 	href,
 	databases = true,
+	every = false,
+	onEvery,
 	children,
 }: {
 	env: Environment | undefined
@@ -28,34 +30,47 @@ export function PartChoice({
 	/** The tab's address, without ?part=. */
 	href: string
 	databases?: boolean
+	/** Offer "Every part" (value all); used on the Logs tab. */
+	every?: boolean
+	/** Drawn when Every part is chosen. */
+	onEvery?: () => ReactNode
 	children: (s: Service) => ReactNode
 }) {
 	const w = useCurrentWorkspace()
 	const navigate = useNavigate()
 	const parts = partsOf(env, databases)
-	const chosen = parts.find((p) => p.name === part || p.id === part) ?? parts[0]
+	const go = (name: string) => {
+		const u = new URL(href, 'http://x')
+		u.searchParams.set('part', name)
+		navigate({ href: `${u.pathname}${u.search}` })
+	}
+	const isEvery = every && (part === 'all' || (!part && parts.length > 1))
+	const chosen = isEvery ? undefined : (parts.find((p) => p.name === part || p.id === part) ?? parts[0])
 	const q = useQuery({ ...serviceQuery(w.id, chosen?.id ?? ''), enabled: !!chosen })
-	if (!chosen) return <Empty title="No parts yet" text="Add a part on the app's Overview first." />
+	if (!parts.length) return <Empty title="No parts yet" text="Add a part on the app's Overview first." />
 	return (
 		<div>
-			{parts.length > 1 && (
+			{(every || parts.length > 1) && (
 				<div className="mb-5">
 					<Seg
 						label="Part"
 						small
-						value={chosen.name}
-						options={parts.map((p) => [p.name, p.name] as [string, string])}
-						onChange={(name) =>
-							navigate({ href: `${href}${href.includes('?') ? '&' : '?'}part=${encodeURIComponent(name)}` })
-						}
+						value={isEvery ? 'all' : (chosen?.name ?? parts[0].name)}
+						options={[
+							...(every ? ([['all', 'Every part']] as [string, string][]) : []),
+							...parts.map((p) => [p.name, p.name] as [string, string]),
+						]}
+						onChange={go}
 					/>
 				</div>
 			)}
-			{q.isError ? (
+			{isEvery ? (
+				(onEvery?.() ?? null)
+			) : q.isError ? (
 				<FormError>{q.error.message}</FormError>
 			) : !q.data ? (
 				<p role="status" className="text-ink-2">
-					Looking at {chosen.name}…
+					Looking at {chosen?.name}…
 				</p>
 			) : (
 				children(q.data)

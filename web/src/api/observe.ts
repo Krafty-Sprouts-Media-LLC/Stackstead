@@ -1,5 +1,6 @@
 // A service's charts and its kept output (Phase 5): the metrics of one
 // service, searching its logs, the lines around one, and errors per minute.
+// Phase 8 rest: search every part of an app, with buckets and counts.
 import { queryOptions } from '@tanstack/react-query'
 import { api } from './client'
 import type { MetricsRange } from './types'
@@ -29,6 +30,26 @@ export interface KeptLine {
 	container: string
 	level?: 'error' | 'warn'
 	cursor?: string
+	/** Set on multi-part search results so the line names its part. */
+	serviceId?: string
+}
+
+export interface LogBucket {
+	at: string
+	matches: number
+	errors: number
+}
+
+export interface LogCountByPart {
+	serviceId: string
+	errors: number
+	warnings: number
+	matches: number
+}
+
+export interface MissingServer {
+	serverId: string
+	name: string
 }
 
 export interface LogPage {
@@ -36,6 +57,17 @@ export interface LogPage {
 	next?: string
 	partial?: boolean
 	readUntil?: string
+	buckets?: LogBucket[]
+	counts?: LogCountByPart[]
+}
+
+/** GET .../projects/{id}/logs: every part, with buckets and counts. */
+export interface ProjectLogPage {
+	lines: KeptLine[]
+	buckets: LogBucket[]
+	counts: LogCountByPart[]
+	missing: MissingServer[]
+	next?: string
 }
 
 export interface LogCounts {
@@ -52,9 +84,11 @@ export interface LogSearch {
 	q?: string
 	level?: '' | 'error' | 'warn'
 	cursor?: string
+	env?: string
 }
 
 const svc = (ws: string, id: string) => `/api/v1/workspaces/${ws}/services/${id}`
+const project = (ws: string, id: string) => `/api/v1/workspaces/${ws}/projects/${id}`
 
 export const serviceMetricsQuery = (ws: string, id: string, range: MetricsRange) =>
 	queryOptions({
@@ -76,6 +110,16 @@ export function searchLogs(ws: string, id: string, s: LogSearch): Promise<LogPag
 	if (s.level) p.set('level', s.level)
 	if (s.cursor) p.set('cursor', s.cursor)
 	return api<LogPage>(`${svc(ws, id)}/logs?${p}`)
+}
+
+/** Searches every part of an app on one environment. */
+export function searchProjectLogs(ws: string, projectId: string, s: LogSearch): Promise<ProjectLogPage> {
+	const p = new URLSearchParams({ from: s.from, to: s.to })
+	if (s.env) p.set('env', s.env)
+	if (s.q) p.set('q', s.q)
+	if (s.level) p.set('level', s.level)
+	if (s.cursor) p.set('cursor', s.cursor)
+	return api<ProjectLogPage>(`${project(ws, projectId)}/logs?${p}`)
 }
 
 /** The lines kept just before and after one line. */
