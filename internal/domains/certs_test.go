@@ -61,7 +61,7 @@ func setupCerts(t *testing.T) (*fixture, *domains.Certs, *fakeIssuer) {
 	iss := &fakeIssuer{}
 	certs := &domains.Certs{Pool: f.pool, Box: box, Issuer: iss, CloudflareURL: cf,
 		Push: func(ctx context.Context, server uuid.UUID) { _ = f.eng.PushDesired(ctx, server, nil) }}
-	integrations.RegisterActions(f.reg, box, integrations.Options{Registry: registry.Client{Insecure: true}, CloudflareURL: cf})
+	integrations.RegisterActions(f.reg, box, integrations.Options{Registry: registry.Client{Insecure: true, AllowPrivate: true}, CloudflareURL: cf})
 	f.reg2(t, certs, box)
 	f.must(t, admin, "integration.cloudflare.add", map[string]any{"name": "main", "token": "cf-token"})
 	return f, certs, iss

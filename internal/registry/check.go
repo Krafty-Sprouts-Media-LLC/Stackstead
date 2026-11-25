@@ -8,11 +8,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"path"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
@@ -21,6 +24,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 	"golang.org/x/mod/semver"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -30,6 +34,11 @@ var (
 	ErrPlatform    = errors.New("image not built for this platform")
 	ErrAuth        = errors.New("registry login refused")
 	ErrRateLimited = errors.New("the registry asked us to slow down")
+	// ErrPrivate is a registry host that resolved to a private, loopback,
+	// link-local or unspecified address. The dialer refuses those so a typed
+	// image name cannot probe the control server's network (issue 501),
+	// unless the workspace saved a login for that registry.
+	ErrPrivate = errors.New("registry address is private")
 )
 
 // Problem is a registry error with a sentence for people; errors.Is
@@ -49,8 +58,12 @@ func problem(kind error, format string, args ...any) error {
 }
 
 // Client talks to registries. Insecure allows plain HTTP (tests only).
+// AllowPrivate lets the dialer reach private and local addresses (tests);
+// production calls also allow them when auth is set, which means the
+// workspace saved a login for that registry (or an admin is testing one).
 type Client struct {
-	Insecure bool
+	Insecure     bool
+	AllowPrivate bool
 }
 
 func (c Client) opts() []name.Option {
@@ -60,8 +73,41 @@ func (c Client) opts() []name.Option {
 	return nil
 }
 
-func remoteOpts(ctx context.Context, auth *proto.RegistryAuth) []remote.Option {
-	o := []remote.Option{remote.WithContext(ctx)}
+// RefusePrivateAddr reports ErrPrivate when address (host:port after DNS) is
+// not on the public internet. Exported for tests.
+func RefusePrivateAddr(address string) error {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return err
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || !notify.PublicIP(ip) {
+		return ErrPrivate
+	}
+	return nil
+}
+
+func (c Client) allowPrivate(auth *proto.RegistryAuth) bool {
+	return c.AllowPrivate || auth != nil
+}
+
+func (c Client) transport(allowPrivate bool) http.RoundTripper {
+	d := &net.Dialer{Timeout: 30 * time.Second}
+	if !allowPrivate {
+		d.Control = func(_, address string, _ syscall.RawConn) error {
+			return RefusePrivateAddr(address)
+		}
+	}
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.DialContext = d.DialContext
+	return tr
+}
+
+func (c Client) remoteOpts(ctx context.Context, auth *proto.RegistryAuth) []remote.Option {
+	o := []remote.Option{
+		remote.WithContext(ctx),
+		remote.WithTransport(c.transport(c.allowPrivate(auth))),
+	}
 	if auth != nil {
 		o = append(o, remote.WithAuth(authn.FromConfig(authn.AuthConfig{Username: auth.Username, Password: auth.Password})))
 	}
@@ -108,7 +154,7 @@ func (c Client) Check(ctx context.Context, ref string, auth *proto.RegistryAuth,
 	if err != nil {
 		return problem(ErrNotFound, "%q is not an image name.", ref)
 	}
-	desc, err := remote.Get(r, remoteOpts(ctx, auth)...)
+	desc, err := remote.Get(r, c.remoteOpts(ctx, auth)...)
 	if err != nil {
 		return classify(ref, err)
 	}
@@ -164,7 +210,7 @@ func (c Client) Tags(ctx context.Context, repo string, auth *proto.RegistryAuth)
 	if err != nil {
 		return nil, problem(ErrNotFound, "%q is not a repository name.", repo)
 	}
-	tags, err := remote.List(r, remoteOpts(ctx, auth)...)
+	tags, err := remote.List(r, c.remoteOpts(ctx, auth)...)
 	if err != nil {
 		return nil, classify(repo, err)
 	}
@@ -177,7 +223,7 @@ func (c Client) Digest(ctx context.Context, ref string, auth *proto.RegistryAuth
 	if err != nil {
 		return "", problem(ErrNotFound, "%q is not an image name.", ref)
 	}
-	desc, err := remote.Head(r, remoteOpts(ctx, auth)...)
+	desc, err := remote.Head(r, c.remoteOpts(ctx, auth)...)
 	if err != nil {
 		return "", classify(ref, err)
 	}
@@ -193,7 +239,7 @@ func (c Client) Ports(ctx context.Context, ref string, auth *proto.RegistryAuth,
 	if err != nil {
 		return nil, problem(ErrNotFound, "%q is not an image name.", ref)
 	}
-	o := remoteOpts(ctx, auth)
+	o := c.remoteOpts(ctx, auth)
 	if p, err := v1.ParsePlatform(platform); err == nil {
 		o = append(o, remote.WithPlatform(*p))
 	}
@@ -271,7 +317,7 @@ func (c Client) CanPush(ctx context.Context, repo string, auth *proto.RegistryAu
 	if auth != nil {
 		kc = staticKeychain{authn.FromConfig(authn.AuthConfig{Username: auth.Username, Password: auth.Password})}
 	}
-	if err := remote.CheckPushPermission(r.Tag("stackstead-check"), kc, httpTransport(ctx)); err != nil {
+	if err := remote.CheckPushPermission(r.Tag("stackstead-check"), kc, c.httpTransport(ctx, auth)); err != nil {
 		return problem(ErrAuth, "%s does not exist or this login cannot push to it.", repo)
 	}
 	return nil
@@ -282,9 +328,9 @@ type staticKeychain struct{ a authn.Authenticator }
 
 func (k staticKeychain) Resolve(authn.Resource) (authn.Authenticator, error) { return k.a, nil }
 
-// httpTransport is the default transport, ended with ctx.
-func httpTransport(ctx context.Context) http.RoundTripper {
-	return ctxTransport{ctx: ctx, rt: http.DefaultTransport}
+// httpTransport is the dialer-checked transport, ended with ctx.
+func (c Client) httpTransport(ctx context.Context, auth *proto.RegistryAuth) http.RoundTripper {
+	return ctxTransport{ctx: ctx, rt: c.transport(c.allowPrivate(auth))}
 }
 
 type ctxTransport struct {

@@ -51,7 +51,7 @@ func setup(t *testing.T) *fixture {
 	f := &fixture{pool: pool, box: box, reg: actions.NewRegistry(pool), ws: ws.ID, host: testRegistry(t)}
 	projects.RegisterActions(f.reg)
 	services.RegisterActions(f.reg)
-	integrations.RegisterActions(f.reg, box, integrations.Options{Registry: registry.Client{Insecure: true}})
+	integrations.RegisterActions(f.reg, box, integrations.Options{Registry: registry.Client{Insecure: true, AllowPrivate: true}})
 	owner := admin
 	owner.Role = tenancy.RoleOwner
 	p := f.must(t, owner, "project.create", map[string]any{"name": "Booking"})
@@ -75,7 +75,7 @@ func (f *fixture) must(t *testing.T, a actions.Actor, name string, in any) map[s
 }
 
 func (f *fixture) watcher() *registry.Watcher {
-	return &registry.Watcher{Pool: f.pool, Box: f.box, Client: registry.Client{Insecure: true},
+	return &registry.Watcher{Pool: f.pool, Box: f.box, Client: registry.Client{Insecure: true, AllowPrivate: true},
 		Deploy: func(_ context.Context, req deploys.Request) (uuid.UUID, error) {
 			f.mu.Lock()
 			defer f.mu.Unlock()
@@ -170,7 +170,7 @@ func TestImageCheck_ProblemsForMissingAndWrongPlatform(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
 	push(t, f.host+"/org/app:v2", "linux/arm64")
-	check := registry.ImageCheck(registry.Client{Insecure: true}, f.box)
+	check := registry.ImageCheck(registry.Client{Insecure: true, AllowPrivate: true}, f.box)
 	s, _ := services.Get(ctx, f.pool, admin, f.ws, f.web)
 	var server uuid.UUID
 	_ = f.pool.QueryRow(ctx, `select server_id from environments where id = $1`, s.EnvironmentID).Scan(&server)

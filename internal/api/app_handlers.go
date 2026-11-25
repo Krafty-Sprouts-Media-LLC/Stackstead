@@ -36,8 +36,13 @@ const FallbackPort = 3000
 // imagePort proposes the port for an image from a registry (issue 454): the
 // one it says it listens on (80 when it lists 80 among others, else the
 // lowest), or FallbackPort when it says nothing or cannot be read. found
-// tells which, and note says it in words.
+// tells which, and note says it in words. Developers and up only: the
+// control server contacts the registry host named in the image (issue 501).
 func (s *server) imagePort(w http.ResponseWriter, r *http.Request) {
+	if !actorFrom(r).Role.AtLeast(tenancy.RoleDeveloper) {
+		WriteError(w, actions.ErrForbidden, s.Logf)
+		return
+	}
 	image := strings.TrimSpace(r.URL.Query().Get("image"))
 	if image == "" {
 		WriteError(w, &Error{Status: http.StatusUnprocessableEntity, Code: "invalid", Message: "Give the image first."}, s.Logf)
