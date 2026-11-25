@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/api"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -99,10 +100,18 @@ func TestOtherWorkspaceCannotSearch(t *testing.T) {
 	e := newLogSearchEnv(t, jobs)
 	c, ws := e.admin()
 	proj, _, _, _ := e.project(t, c, ws)
-	other, otherWS := e.admin()
+	other, err := tenancy.NewStore(e.deps.Pool).CreateWorkspace(context.Background(), e.deps.Pool, "Other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherProj := uuid.Must(uuid.NewV7())
+	if _, err := e.deps.Pool.Exec(context.Background(), `insert into projects (id, workspace_id, name) values ($1, $2, 'Foreign')`, otherProj, other.ID); err != nil {
+		t.Fatal(err)
+	}
 	from, to := url.QueryEscape(time.Now().Add(-time.Hour).Format(time.RFC3339)), url.QueryEscape(time.Now().Format(time.RFC3339))
-	path := "/api/v1/workspaces/" + otherWS + "/projects/" + proj + "/logs?from=" + from + "&to=" + to
-	if code, _ := e.do(other, "GET", path, nil); code != 404 {
+	// A project that lives in another workspace is not found in this one.
+	path := "/api/v1/workspaces/" + ws + "/projects/" + otherProj.String() + "/logs?from=" + from + "&to=" + to
+	if code, _ := e.do(c, "GET", path, nil); code != 404 {
 		t.Fatalf("other workspace project logs = %d, want 404", code)
 	}
 	// Own workspace still works for a developer.
