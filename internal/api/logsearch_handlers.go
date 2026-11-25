@@ -204,13 +204,13 @@ func (s *server) searchWorkspaceLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type hit struct {
-		AppID     string    `json:"appId"`
-		AppSlug   string    `json:"appSlug"`
-		App       string    `json:"app"`
-		PartName  string    `json:"partName"`
-		Part      string    `json:"part"`
-		Matches   int       `json:"matches"`
-		NewestAt  time.Time `json:"newestAt"`
+		AppID    string    `json:"appId"`
+		AppSlug  string    `json:"appSlug"`
+		App      string    `json:"app"`
+		PartName string    `json:"partName"`
+		Part     string    `json:"part"`
+		Matches  int       `json:"matches"`
+		NewestAt time.Time `json:"newestAt"`
 	}
 	hits := []hit{}
 	for _, c := range merged.Counts {
