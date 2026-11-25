@@ -5,6 +5,7 @@ package api_test
 import (
 	"context"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -142,4 +143,74 @@ func TestLogCountsHistogram(t *testing.T) {
 	if total != 4 {
 		t.Fatalf("errors over the hour = %v, want 4", total)
 	}
+}
+
+func TestWorkspaceLogsViewerForbidden(t *testing.T) {
+	e := newLogSearchEnv(t, &fakeLogJobs{})
+	c, ws := e.admin()
+	viewer, _ := e.join(c, ws, "viewer@example.com", "viewer")
+	if code, _ := e.do(viewer, "GET", "/api/v1/workspaces/"+ws+"/logs?q=timeout", nil); code != 403 {
+		t.Fatalf("viewer workspace logs = %d, want 403", code)
+	}
+}
+
+func TestWorkspaceLogsNeedsThreeCharacters(t *testing.T) {
+	e := newLogSearchEnv(t, &fakeLogJobs{})
+	c, ws := e.admin()
+	if code, out := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/logs?q=to", nil); code != 422 {
+		t.Fatalf("short q = %d %v, want 422", code, out)
+	}
+}
+
+func TestWorkspaceLogsHitsPerAppAndPart(t *testing.T) {
+	newest := time.Now().UTC().Add(-3 * time.Minute).Truncate(time.Second)
+	jobs := &countingLogJobs{byService: map[string]proto.LogPage{}}
+	e := newServerEnvChange(t, nil, func(d *api.Deps) { d.LogJobs = jobs })
+	c, ws := e.admin()
+	proj, _, svc, _ := e.project(t, c, ws)
+	jobs.byService[svc] = proto.LogPage{
+		Counts: []proto.LogCountByPart{{ServiceID: svc, Matches: 14, NewestAt: newest}},
+		Lines:  []proto.LogLine{{At: newest, Text: "timeout", ServiceID: svc}},
+	}
+	code, out := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/logs?q=timeout", nil)
+	if code != 200 {
+		t.Fatalf("workspace logs = %d %v", code, out)
+	}
+	hits, _ := out["hits"].([]any)
+	if len(hits) != 1 {
+		t.Fatalf("hits = %v", out["hits"])
+	}
+	h := hits[0].(map[string]any)
+	if h["appId"] != proj || h["part"] != svc || h["partName"] != "web" || h["matches"] != float64(14) {
+		t.Fatalf("hit = %v", h)
+	}
+	if got, _ := h["newestAt"].(string); !strings.HasPrefix(got, newest.Format(time.RFC3339)[:19]) {
+		t.Fatalf("newestAt = %v, want ~%s", h["newestAt"], newest.Format(time.RFC3339))
+	}
+	if jobs.lastBuckets != 0 {
+		t.Fatalf("Buckets = %d, want 0 (counts only)", jobs.lastBuckets)
+	}
+}
+
+// countingLogJobs returns a canned page per service and records Buckets.
+type countingLogJobs struct {
+	fakeLogJobs
+	byService   map[string]proto.LogPage
+	lastBuckets int
+}
+
+func (f *countingLogJobs) RunJob(_ context.Context, _ uuid.UUID, j proto.Job, _ func(proto.JobLog)) (proto.JobResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.last = j
+	if j.Logs != nil {
+		f.lastBuckets = j.Logs.Buckets
+	}
+	p := f.page
+	if j.Logs != nil {
+		if got, ok := f.byService[j.Logs.ServiceID]; ok {
+			p = got
+		}
+	}
+	return proto.JobResult{ID: j.ID, OK: true, Step: string(j.Kind), Logs: &p}, nil
 }

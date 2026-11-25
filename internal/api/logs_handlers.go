@@ -26,6 +26,7 @@ func (s *server) mountLogs(h func(string, http.HandlerFunc)) {
 		h("GET /api/v1/workspaces/{ws}/services/{id}/logs", ws(s.searchLogs))
 		h("GET /api/v1/workspaces/{ws}/services/{id}/logs/around", ws(s.logsAround))
 		h("GET /api/v1/workspaces/{ws}/projects/{id}/logs", ws(s.searchProjectLogs))
+		h("GET /api/v1/workspaces/{ws}/logs", ws(s.searchWorkspaceLogs))
 	}
 }
 

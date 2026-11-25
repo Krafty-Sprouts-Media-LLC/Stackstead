@@ -129,8 +129,8 @@ func bucketIndex(from, to time.Time, n int, t time.Time) int {
 
 // Search returns a page of a service's kept lines in q's range that hold
 // q.Text and have q.Level, newest first, starting below q.Cursor. When
-// q.Buckets > 0 it also fills Buckets and Counts over the whole range in the
-// same pass (Phase 8 rest).
+// q.Buckets > 0 it fills Buckets and Counts; when q.CountParts it fills
+// Counts (and NewestAt) without buckets (Phase 8 rest).
 func (s *LogStore) Search(ctx context.Context, q proto.LogQuery) (proto.LogPage, error) {
 	if q.ServiceID == "" || strings.ContainsAny(q.ServiceID, `/\.`) {
 		return proto.LogPage{}, errors.New("not a service id")
@@ -151,9 +151,13 @@ func (s *LogStore) Search(ctx context.Context, q proto.LogQuery) (proto.LogPage,
 	from, to := q.From.UTC(), q.To.UTC()
 	below, hasCursor := parseCursor(q.Cursor)
 	page := proto.LogPage{Lines: []proto.LogLine{}}
-	wantStats := q.Buckets > 0
-	if wantStats {
+	wantBuckets := q.Buckets > 0
+	wantCounts := wantBuckets || q.CountParts
+	wantStats := wantBuckets || wantCounts
+	if wantBuckets {
 		page.Buckets = makeBuckets(from, to, q.Buckets)
+	}
+	if wantCounts {
 		page.Counts = []proto.LogCountByPart{{ServiceID: q.ServiceID}}
 	}
 	pageFull := false // we already have Limit lines; keep scanning only for stats
@@ -188,18 +192,25 @@ func (s *LogStore) Search(ctx context.Context, q proto.LogQuery) (proto.LogPage,
 				return true
 			}
 			if wantStats {
-				if i := bucketIndex(from, to, q.Buckets, l.T); i >= 0 {
-					page.Buckets[i].Matches++
-					if lvl == "error" {
-						page.Buckets[i].Errors++
+				if wantBuckets {
+					if i := bucketIndex(from, to, q.Buckets, l.T); i >= 0 {
+						page.Buckets[i].Matches++
+						if lvl == "error" {
+							page.Buckets[i].Errors++
+						}
 					}
 				}
-				page.Counts[0].Matches++
-				switch lvl {
-				case "error":
-					page.Counts[0].Errors++
-				case "warn":
-					page.Counts[0].Warnings++
+				if wantCounts {
+					if page.Counts[0].NewestAt.IsZero() || l.T.After(page.Counts[0].NewestAt) {
+						page.Counts[0].NewestAt = l.T
+					}
+					page.Counts[0].Matches++
+					switch lvl {
+					case "error":
+						page.Counts[0].Errors++
+					case "warn":
+						page.Counts[0].Warnings++
+					}
 				}
 			}
 			if pageFull || skipDayForPage || pastCursor {

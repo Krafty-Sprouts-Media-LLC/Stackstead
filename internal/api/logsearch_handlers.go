@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/logs"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
@@ -114,6 +115,134 @@ func (s *server) logCounts(w http.ResponseWriter, r *http.Request) {
 }
 
 const defaultProjectLogBuckets = 30
+
+var errLogQueryShort = invalid("Type at least 3 characters to search logs in every app.")
+
+// searchWorkspaceLogs searches every app the person may read, last 24 hours,
+// for Find anything. Buckets 0; counts (and newest) only.
+func (s *server) searchWorkspaceLogs(w http.ResponseWriter, r *http.Request) {
+	if !actorFrom(r).Role.AtLeast(tenancy.RoleDeveloper) {
+		WriteError(w, errViewerLogs, s.Logf)
+		return
+	}
+	qtext := strings.TrimSpace(r.URL.Query().Get("q"))
+	if len([]rune(qtext)) < 3 {
+		WriteError(w, errLogQueryShort, s.Logf)
+		return
+	}
+	ctx, ws := r.Context(), workspaceFrom(r)
+	all, pids, err := projects.Visible(ctx, s.Pool, actorFrom(r), ws)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	type partRow struct {
+		svcID, serverID, projID uuid.UUID
+		partName, appName       string
+		appSlug                 *string
+	}
+	var (
+		rows pgx.Rows
+		qerr error
+	)
+	if all {
+		rows, qerr = s.Pool.Query(ctx, `select s.id, e.server_id, p.id, s.name, p.name, p.slug
+			from services s
+			join environments e on e.id = s.environment_id
+			join projects p on p.id = e.project_id
+			where s.workspace_id = $1 and s.restore_of is null
+			order by p.name, s.name, s.id`, ws)
+	} else {
+		if len(pids) == 0 {
+			writeJSON(w, 200, map[string]any{"hits": []any{}, "missing": []any{}})
+			return
+		}
+		rows, qerr = s.Pool.Query(ctx, `select s.id, e.server_id, p.id, s.name, p.name, p.slug
+			from services s
+			join environments e on e.id = s.environment_id
+			join projects p on p.id = e.project_id
+			where s.workspace_id = $1 and s.restore_of is null and p.id = any($2)
+			order by p.name, s.name, s.id`, ws, pids)
+	}
+	if qerr != nil {
+		WriteError(w, qerr, s.Logf)
+		return
+	}
+	var parts []logs.PartOn
+	var ids []uuid.UUID
+	meta := map[uuid.UUID]partRow{}
+	for rows.Next() {
+		var pr partRow
+		if err := rows.Scan(&pr.svcID, &pr.serverID, &pr.projID, &pr.partName, &pr.appName, &pr.appSlug); err != nil {
+			rows.Close()
+			WriteError(w, err, s.Logf)
+			return
+		}
+		parts = append(parts, logs.PartOn{ServiceID: pr.svcID, ServerID: pr.serverID})
+		ids = append(ids, pr.svcID)
+		meta[pr.svcID] = pr
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	clean, err := cleanersFor(ctx, s, ws, ids)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	now := time.Now().UTC()
+	if s.Now != nil {
+		now = s.Now()
+	}
+	merged, err := logs.SearchParts(ctx, s.LogJobs, parts, proto.LogQuery{
+		From: now.Add(-24 * time.Hour), To: now, Text: qtext, Limit: 1, CountParts: true,
+	}, clean)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	type hit struct {
+		AppID     string    `json:"appId"`
+		AppSlug   string    `json:"appSlug"`
+		App       string    `json:"app"`
+		PartName  string    `json:"partName"`
+		Part      string    `json:"part"`
+		Matches   int       `json:"matches"`
+		NewestAt  time.Time `json:"newestAt"`
+	}
+	hits := []hit{}
+	for _, c := range merged.Counts {
+		if c.Matches <= 0 {
+			continue
+		}
+		id, err := uuid.Parse(c.ServiceID)
+		if err != nil {
+			continue
+		}
+		pr, ok := meta[id]
+		if !ok {
+			continue
+		}
+		slug := pr.projID.String()
+		if pr.appSlug != nil && *pr.appSlug != "" {
+			slug = *pr.appSlug
+		}
+		hits = append(hits, hit{
+			AppID: pr.projID.String(), AppSlug: slug, App: pr.appName,
+			PartName: pr.partName, Part: pr.svcID.String(),
+			Matches: c.Matches, NewestAt: c.NewestAt,
+		})
+	}
+	if len(merged.Missing) > 0 {
+		names := serverNames(ctx, s, merged.Missing)
+		for i := range merged.Missing {
+			merged.Missing[i].Name = names[merged.Missing[i].ServerID]
+		}
+	}
+	writeJSON(w, 200, map[string]any{"hits": hits, "missing": merged.Missing})
+}
 
 // searchProjectLogs searches every part of an app (project) on a copy
 // (environment), merges lines, and returns buckets and per-part counts.

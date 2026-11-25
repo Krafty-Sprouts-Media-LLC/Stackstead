@@ -156,7 +156,10 @@ describe('Find anything', () => {
 		renderAt('/w1')
 		const dialog = await open()
 		await userEvent.type(within(dialog).getByRole('combobox'), 'book')
-		await within(dialog).findByRole('option', { name: /booking-api/ })
+		const service = await within(dialog).findByRole('option', { name: /booking-api/ })
+		// Logs sits above Services once three characters are typed; move onto the service.
+		await userEvent.keyboard('{ArrowDown}')
+		expect(service).toHaveAttribute('aria-selected', 'true')
 		await userEvent.keyboard('{Tab}')
 		const acts = await within(dialog).findByRole('group', { name: 'What to do with booking-api' })
 		expect(within(acts).getByRole('option', { name: /^Variables/ })).toBeInTheDocument()
@@ -185,6 +188,150 @@ describe('Find anything', () => {
 		await userEvent.type(within(dialog).getByRole('combobox'), 'boom')
 		expect(await within(dialog).findByText(/Could not search/)).toBeInTheDocument()
 		expect(within(dialog).queryByText(/Nothing is called/)).not.toBeInTheDocument()
+	})
+})
+
+describe('Find anything: Logs', () => {
+	it('shows the Logs group only from 3 characters', async () => {
+		api({
+			[`GET ${W}/search?q=to`]: { body: { query: 'to', groups: [], looked } },
+			[`GET ${W}/search?q=tom`]: { body: { query: 'tom', groups: [], looked } },
+		})
+		renderAt('/w1')
+		const dialog = await open()
+		await userEvent.type(within(dialog).getByRole('combobox'), 'to')
+		await waitFor(() => expect(within(dialog).queryByText(/Nothing is called/)).toBeInTheDocument())
+		expect(within(dialog).queryByRole('group', { name: 'Logs' })).not.toBeInTheDocument()
+		await userEvent.type(within(dialog).getByRole('combobox'), 'm')
+		expect(await within(dialog).findByRole('group', { name: 'Logs' })).toBeInTheDocument()
+		expect(
+			within(dialog).getByRole('option', { name: /Search logs in every app for "tom"/ }),
+		).toBeInTheDocument()
+		expect(within(dialog).getByText('Last 24 hours')).toBeInTheDocument()
+	})
+
+	it('does not request logs while typing; one request when Search logs is chosen', async () => {
+		const calls = api({
+			[`GET ${W}/search?q=timeout`]: { body: { query: 'timeout', groups: [], looked } },
+		})
+		renderAt('/w1')
+		const dialog = await open()
+		await userEvent.type(within(dialog).getByRole('combobox'), 'timeout')
+		await within(dialog).findByRole('group', { name: 'Logs' })
+		expect(calls.some((c) => c.path.includes('/logs?'))).toBe(false)
+		const real = globalThis.fetch
+		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = typeof input === 'string' ? input : input.toString()
+			if (path.startsWith(`${W}/logs?`)) {
+				calls.push({ method: init?.method ?? 'GET', path, body: undefined })
+				return new Response(
+					JSON.stringify({
+						hits: [
+							{
+								appId: 'p1',
+								appSlug: 'telema',
+								app: 'Telema',
+								partName: 'Worker',
+								part: 'worker1',
+								matches: 14,
+								newestAt: new Date(Date.now() - 3 * 60_000).toISOString(),
+							},
+						],
+						missing: [{ serverId: 'sv2', name: 'apps-02' }],
+					}),
+					{ status: 200 },
+				)
+			}
+			return real(input, init)
+		}) as typeof fetch
+		await userEvent.click(
+			within(dialog).getByRole('option', { name: /Search logs in every app for "timeout"/ }),
+		)
+		await waitFor(() => expect(calls.filter((c) => c.path.startsWith(`${W}/logs?`))).toHaveLength(1))
+		expect(await within(dialog).findByText(/Telema, Worker: 14 lines/)).toBeInTheDocument()
+		expect(within(dialog).getByText(/newest 3 min ago/)).toBeInTheDocument()
+		expect(
+			within(dialog).getByText(/apps-02 is not connected; its apps were not searched/),
+		).toBeInTheDocument()
+	})
+
+	it('Open goes to the app Logs tab with part, q and from', async () => {
+		api({
+			[`GET ${W}/search?q=timeout`]: { body: { query: 'timeout', groups: [], looked } },
+		})
+		const router = renderAt('/w1')
+		const dialog = await open()
+		await userEvent.type(within(dialog).getByRole('combobox'), 'timeout')
+		await within(dialog).findByRole('group', { name: 'Logs' })
+		const newest = '2026-11-25T13:58:00.000Z'
+		const real = globalThis.fetch
+		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = typeof input === 'string' ? input : input.toString()
+			if (path.startsWith(`${W}/logs?`)) {
+				return new Response(
+					JSON.stringify({
+						hits: [
+							{
+								appId: 'p1',
+								appSlug: 'telema',
+								app: 'Telema',
+								partName: 'Worker',
+								part: 'worker1',
+								matches: 14,
+								newestAt: newest,
+							},
+						],
+						missing: [],
+					}),
+					{ status: 200 },
+				)
+			}
+			return real(input, init)
+		}) as typeof fetch
+		await userEvent.click(
+			within(dialog).getByRole('option', { name: /Search logs in every app for "timeout"/ }),
+		)
+		const openBtn = await within(dialog).findByRole('button', { name: 'Open' })
+		await userEvent.click(openBtn)
+		await waitFor(() => expect(router.state.location.pathname).toBe('/w1/apps/telema/logs'))
+		expect(router.state.location.href).toMatch(/part=Worker/)
+		expect(router.state.location.href).toMatch(/q=timeout/)
+		expect(router.state.location.href).toContain(encodeURIComponent(newest))
+	})
+
+	it('closing the palette cancels the logs request', async () => {
+		api({
+			[`GET ${W}/search?q=timeout`]: { body: { query: 'timeout', groups: [], looked } },
+		})
+		renderAt('/w1')
+		const dialog = await open()
+		await userEvent.type(within(dialog).getByRole('combobox'), 'timeout')
+		await within(dialog).findByRole('group', { name: 'Logs' })
+		let aborted = false
+		const real = globalThis.fetch
+		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = typeof input === 'string' ? input : input.toString()
+			if (path.startsWith(`${W}/logs?`)) {
+				await new Promise<void>((resolve, reject) => {
+					const onAbort = () => {
+						aborted = true
+						reject(new DOMException('The request was stopped.', 'AbortError'))
+					}
+					if (init?.signal?.aborted) return onAbort()
+					init?.signal?.addEventListener('abort', onAbort)
+					setTimeout(resolve, 5_000)
+				})
+			}
+			return real(input, init)
+		}) as typeof fetch
+		await userEvent.click(
+			within(dialog).getByRole('option', { name: /Search logs in every app for "timeout"/ }),
+		)
+		await userEvent.keyboard('{Escape}')
+		await waitFor(() =>
+			expect(screen.queryByRole('dialog', { name: 'Find anything' })).not.toBeInTheDocument(),
+		)
+		await waitFor(() => expect(aborted).toBe(true))
 	})
 })
 
