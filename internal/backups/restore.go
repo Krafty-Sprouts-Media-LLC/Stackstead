@@ -466,9 +466,14 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 		checks = append(checks, c)
 	}
 	address := ""
-	if s, err := services.Get(ctx, d.Pool, actions.Actor{Kind: actions.ActorSystem}, x.WorkspaceID, x.detail.Members[0].Copy); err == nil {
-		if t := domains.Temporary(ctx, d.Pool, s); t != "" {
-			address = "https://" + t
+	var isTest bool
+	_ = d.Pool.QueryRow(ctx, `select test from restores where id = $1`, id).Scan(&isTest)
+	// Automated restore tests never get a temporary address.
+	if !isTest {
+		if s, err := services.Get(ctx, d.Pool, actions.Actor{Kind: actions.ActorSystem}, x.WorkspaceID, x.detail.Members[0].Copy); err == nil {
+			if t := domains.Temporary(ctx, d.Pool, s); t != "" {
+				address = "https://" + t
+			}
 		}
 	}
 	raw, _ := json.Marshal(checks)

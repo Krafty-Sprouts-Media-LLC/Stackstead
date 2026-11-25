@@ -66,6 +66,7 @@ func (r *Reconciler) restoreJob(ctx context.Context, res proto.JobResult, b *pro
 			return fail("The Redis copy did not answer: %v", err)
 		}
 		res.Backup.Tables = []proto.Count{{Name: "keys", N: n}}
+		res.Backup.Saved = &proto.BackupSaved{Keys: n}
 		return res
 	case db != nil && db.Engine == "redis":
 		// Before the copy starts: Redis loads dump.rdb from its data folder.
@@ -102,9 +103,44 @@ func (r *Reconciler) restoreJob(ctx context.Context, res proto.JobResult, b *pro
 		if _, err := r.Restic.Run(ctx, b.Repo, pw, args, mounts, nil, io.Discard); err != nil {
 			return fail("Could not restore the files: %s", resticMessage(err))
 		}
+		res.Backup.Saved = &proto.BackupSaved{Files: r.countSnapshotFiles(ctx, b.Repo, pw, b.SnapshotID)}
 		return res
 	}
 	return fail("The job did not say where to restore.")
+}
+
+// countSnapshotFiles counts file nodes in a volumes snapshot (restore tests).
+func (r *Reconciler) countSnapshotFiles(ctx context.Context, repo proto.Repo, pw []byte, snapshot string) int64 {
+	w := &fileCountWriter{}
+	if _, err := r.Restic.Run(ctx, repo, pw, []string{"ls", "--json", snapshot}, nil, nil, w); err != nil {
+		return 0
+	}
+	return w.n
+}
+
+// fileCountWriter counts file nodes in restic's ls --json output.
+type fileCountWriter struct {
+	buf []byte
+	n   int64
+}
+
+func (w *fileCountWriter) Write(p []byte) (int, error) {
+	w.buf = append(w.buf, p...)
+	for {
+		i := bytes.IndexByte(w.buf, '\n')
+		if i < 0 {
+			break
+		}
+		var n struct {
+			Type string `json:"struct_type"`
+			Kind string `json:"type"`
+		}
+		if json.Unmarshal(w.buf[:i], &n) == nil && n.Type == "node" && n.Kind == "file" {
+			w.n++
+		}
+		w.buf = w.buf[i+1:]
+	}
+	return len(p), nil
 }
 
 // checkRoom is the reason a restore can't fit, or "".
@@ -188,6 +224,7 @@ func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b
 		v, _ := strconv.ParseInt(strings.TrimSpace(n), 10, 64)
 		res.Backup.Tables = append(res.Backup.Tables, proto.Count{Name: t, N: v})
 	}
+	res.Backup.Saved = &proto.BackupSaved{Tables: int64(len(res.Backup.Tables))}
 	return res
 }
 

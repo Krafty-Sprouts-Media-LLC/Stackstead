@@ -99,16 +99,20 @@ func (s *Scheduler) Run(ctx context.Context) {
 }
 
 // Recover fails runs a previous control server left running: their result
-// can no longer arrive.
+// can no longer arrive. Leftover restore-test copies are removed and recorded
+// as skipped (Phase 8 rest).
 func (s *Scheduler) Recover(ctx context.Context) error {
 	if _, err := s.d.Pool.Exec(ctx, `update backup_runs set status = 'failed', finished_at = $1,
 		reason = 'The control server restarted during this backup, so its result was lost. The next run backs it up again.'
 		where status = 'running'`, s.d.now()); err != nil {
 		return err
 	}
+	if err := s.d.cleanLeftoverTests(ctx); err != nil {
+		return err
+	}
 	_, err := s.d.Pool.Exec(ctx, `update restores set state = 'failed', updated_at = $1,
 		error = 'The control server restarted while this restore was ' || state || ', so it stopped there. Discard it, or use Undo if it had started switching.'
-		where state in ('preparing', 'checking', 'applying')`, s.d.now())
+		where state in ('preparing', 'checking', 'applying') and not test`, s.d.now())
 	return err
 }
 
