@@ -20,8 +20,11 @@ func TestBackupDumpUsesTheDatabasesUser(t *testing.T) {
 	if !res.OK {
 		t.Fatalf("backup failed: %s", res.Message)
 	}
-	if got := strings.Join(h.d.execs[0], " "); !strings.Contains(got, "pg_dump -U shop -d shop") {
+	if got := strings.Join(h.d.findExec("pg_dump"), " "); !strings.Contains(got, "pg_dump -U shop -d shop") {
 		t.Fatalf("dump command = %q", got)
+	}
+	if got := strings.Join(h.d.findExec("psql"), " "); !strings.Contains(got, "psql -U shop -d shop") {
+		t.Fatalf("count command = %q", got)
 	}
 }
 

@@ -1,6 +1,7 @@
 package backups
 
-// "Back up now" and keeping a restore point for good.
+// "Back up now" and keeping a restore point for good. SavedOf reads what a
+// succeeded run counted (Phase 8 rest), so a restore test can compare.
 
 import (
 	"context"
@@ -171,3 +172,51 @@ func RunsFor(ctx context.Context, q db.Querier, ws uuid.UUID, actor actions.Acto
 const runColsR = `r.id, coalesce(r.workspace_id, '00000000-0000-0000-0000-000000000000'), coalesce(r.service_id, '00000000-0000-0000-0000-000000000000'),
 	r.storage_id, coalesce(r.server_id, '00000000-0000-0000-0000-000000000000'), r.part, r.status, r.reason, r.snapshot_id, r.bytes, r.kept,
 	r.trigger, r.sqlite, r.queued_at, r.started_at, r.finished_at`
+
+// SetSaved stores what a succeeded backup counted. which is "tables", "keys"
+// or "files"; n may be zero. The other two columns stay null so SavedOf can
+// tell a counted empty database from a run that recorded nothing.
+func SetSaved(ctx context.Context, q db.Querier, id uuid.UUID, which string, n int64) error {
+	var tables, keys, files *int64
+	switch which {
+	case "tables":
+		tables = &n
+	case "keys":
+		keys = &n
+	case "files":
+		files = &n
+	default:
+		return fmt.Errorf("unknown saved count %q", which)
+	}
+	_, err := q.Exec(ctx, `update backup_runs set saved_tables = $2, saved_keys = $3, saved_files = $4 where id = $1`,
+		id, tables, keys, files)
+	return err
+}
+
+// SavedOf returns what a run recorded it saved. known is false when the run
+// left no counts (an older backup, or settings).
+func SavedOf(ctx context.Context, q db.Querier, runID uuid.UUID) (proto.BackupSaved, bool, error) {
+	var tables, keys, files *int64
+	err := q.QueryRow(ctx, `select saved_tables, saved_keys, saved_files from backup_runs where id = $1`, runID).
+		Scan(&tables, &keys, &files)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return proto.BackupSaved{}, false, ErrNotFound
+	}
+	if err != nil {
+		return proto.BackupSaved{}, false, err
+	}
+	if tables == nil && keys == nil && files == nil {
+		return proto.BackupSaved{}, false, nil
+	}
+	var s proto.BackupSaved
+	if tables != nil {
+		s.Tables = *tables
+	}
+	if keys != nil {
+		s.Keys = *keys
+	}
+	if files != nil {
+		s.Files = *files
+	}
+	return s, true, nil
+}

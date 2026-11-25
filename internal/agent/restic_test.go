@@ -154,6 +154,18 @@ type dbDocker struct {
 	execOut func(cmd []string) (string, bool) // answers a command instead of the dump
 }
 
+// findExec returns the first recorded exec whose joined args contain word.
+func (d *dbDocker) findExec(word string) []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, c := range d.execs {
+		if strings.Contains(strings.Join(c, " "), word) {
+			return c
+		}
+	}
+	return nil
+}
+
 func (d *dbDocker) ExecIn(_ context.Context, name string, cmd []string, stdin io.Reader, stdout io.Writer) (string, error) {
 	var in []byte
 	if stdin != nil {
@@ -168,6 +180,15 @@ func (d *dbDocker) ExecIn(_ context.Context, name string, cmd []string, stdin io
 			_, _ = io.WriteString(stdout, out)
 			return "", nil
 		}
+	}
+	// Counts before a dump: default zero so dump-only tests still run.
+	if cmd[0] == "psql" {
+		_, _ = io.WriteString(stdout, "0\n")
+		return "", nil
+	}
+	if len(cmd) >= 3 && cmd[0] == "sh" && strings.Contains(cmd[2], "dbsize") {
+		_, _ = io.WriteString(stdout, "0\n")
+		return "", nil
 	}
 	if d.dumpErr != nil {
 		_, _ = io.WriteString(stdout, d.dump[:len(d.dump)/2])
@@ -255,7 +276,7 @@ func TestBackupDatabaseStreamsDump(t *testing.T) {
 	if !strings.Contains(strings.Join(c.o.Cmd, " "), "--stdin --stdin-filename database.dump") {
 		t.Fatalf("args = %v", c.o.Cmd)
 	}
-	if got := strings.Join(h.d.execs[0], " "); !strings.Contains(got, "pg_dump") || !strings.Contains(got, "--format=custom") {
+	if got := strings.Join(h.d.findExec("pg_dump"), " "); !strings.Contains(got, "pg_dump") || !strings.Contains(got, "--format=custom") {
 		t.Fatalf("dump command = %q", got)
 	}
 	entries, _ := os.ReadDir(h.dir)
@@ -273,7 +294,7 @@ func TestBackupRedisDumpKeepsPasswordInside(t *testing.T) {
 	if !res.OK {
 		t.Fatalf("backup failed: %s", res.Message)
 	}
-	got := strings.Join(h.d.execs[0], " ")
+	got := strings.Join(h.d.findExec("--rdb"), " ")
 	if !strings.Contains(got, "redis-cli") || !strings.Contains(got, "--rdb -") || !strings.Contains(got, "REDISCLI_AUTH") {
 		t.Fatalf("redis dump command = %q", got)
 	}
@@ -640,6 +661,76 @@ func TestTagByRunReturnsNewID(t *testing.T) {
 	tag := strings.Join(h.f.find("tag")[0].o.Cmd, " ")
 	if !strings.Contains(tag, "--add keep") || !strings.Contains(tag, "--tag run:r1") {
 		t.Fatalf("tag args = %q", tag)
+	}
+}
+
+func TestPostgresBackupCountsTables(t *testing.T) {
+	h := newHelperWorld(t)
+	h.d.execOut = func(cmd []string) (string, bool) {
+		if cmd[0] == "psql" {
+			joined := strings.Join(cmd, " ")
+			if !strings.Contains(joined, "information_schema.tables") ||
+				!strings.Contains(joined, "pg_catalog") ||
+				!strings.Contains(joined, "information_schema") {
+				t.Fatalf("count query must skip system schemas: %q", joined)
+			}
+			return "4\n", true
+		}
+		return "", false
+	}
+	res := h.job(proto.JobBackup, proto.BackupJob{Parts: []string{"database"},
+		Database: &proto.DBRef{ServiceID: "db1", Engine: "postgres"}, Tags: []string{"service:db1"}})
+	if !res.OK {
+		t.Fatalf("backup failed: %s", res.Message)
+	}
+	if res.Backup.Saved == nil || res.Backup.Saved.Tables != 4 {
+		t.Fatalf("Saved = %+v; want Tables 4", res.Backup.Saved)
+	}
+	if got := strings.Join(h.d.execs[0], " "); !strings.Contains(got, "psql") {
+		t.Fatalf("first exec was not the table count: %q", got)
+	}
+	if got := strings.Join(h.d.execs[1], " "); !strings.Contains(got, "pg_dump") {
+		t.Fatalf("dump command = %q", got)
+	}
+}
+
+func TestVolumeBackupCountsFiles(t *testing.T) {
+	h := newHelperWorld(t)
+	h.f.answer = func(args []string, _ []byte) (string, error) {
+		if args[0] == "backup" {
+			return `{"message_type":"summary","snapshot_id":"snap-data","data_added":2048,"total_files_processed":12}` + "\n", nil
+		}
+		if args[0] == "ls" {
+			return "", nil
+		}
+		return "", nil
+	}
+	res := h.job(proto.JobBackup, proto.BackupJob{Parts: []string{"volumes"}, Volumes: []string{"ss-vol-a-data"},
+		Tags: []string{"service:svc1"}})
+	if !res.OK {
+		t.Fatalf("backup failed: %s", res.Message)
+	}
+	if res.Backup.Saved == nil || res.Backup.Saved.Files != 12 {
+		t.Fatalf("Saved = %+v; want Files 12", res.Backup.Saved)
+	}
+}
+
+func TestRedisBackupCountsKeys(t *testing.T) {
+	h := newHelperWorld(t)
+	h.d.execOut = func(cmd []string) (string, bool) {
+		joined := strings.Join(cmd, " ")
+		if strings.Contains(joined, "dbsize") {
+			return "7\n", true
+		}
+		return "", false
+	}
+	res := h.job(proto.JobBackup, proto.BackupJob{Parts: []string{"database"},
+		Database: &proto.DBRef{ServiceID: "db1", Engine: "redis"}, Tags: []string{"service:db1"}})
+	if !res.OK {
+		t.Fatalf("backup failed: %s", res.Message)
+	}
+	if res.Backup.Saved == nil || res.Backup.Saved.Keys != 7 {
+		t.Fatalf("Saved = %+v; want Keys 7", res.Backup.Saved)
 	}
 }
 
