@@ -405,10 +405,11 @@ type LogBucket struct {
 
 // LogCountByPart is how many matching lines a part contributed to a search.
 type LogCountByPart struct {
-	ServiceID string `json:"serviceId"`
-	Errors    int    `json:"errors"`
-	Warnings  int    `json:"warnings"`
-	Matches   int    `json:"matches"`
+	ServiceID string    `json:"serviceId"`
+	Errors    int       `json:"errors"`
+	Warnings  int       `json:"warnings"`
+	Matches   int       `json:"matches"`
+	NewestAt  time.Time `json:"newestAt,omitempty"`
 }
 
 // LogQuery asks a helper for a service's kept output. Brain -> helper.
@@ -423,6 +424,9 @@ type LogQuery struct {
 	Around    string    `json:"around,omitempty"` // a line's cursor, for JobLogAround
 	// Buckets is how many time slices to count over [From, To); 0 means none.
 	Buckets int `json:"buckets,omitempty"`
+	// CountParts asks for Counts (and NewestAt) without buckets. Find anything
+	// uses this with Buckets 0.
+	CountParts bool `json:"countParts,omitempty"`
 }
 
 // LogPage is one page of kept output, newest first (oldest first around a
@@ -434,7 +438,7 @@ type LogPage struct {
 	// ReadUntil was searched.
 	Partial   bool      `json:"partial,omitempty"`
 	ReadUntil time.Time `json:"readUntil,omitempty"`
-	// Buckets and Counts are filled when the query asked for Buckets > 0.
+	// Buckets is filled when Buckets > 0; Counts when Buckets > 0 or CountParts.
 	Buckets []LogBucket      `json:"buckets,omitempty"`
 	Counts  []LogCountByPart `json:"counts,omitempty"`
 }

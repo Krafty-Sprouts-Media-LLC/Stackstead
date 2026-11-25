@@ -4,16 +4,18 @@
 // five of each with how many more. A whole commit, address or server name
 // opens its thing at once. Tab on a service shows what you can do with it:
 // its sections and Deploy, never Delete. Nothing found says what was looked
-// through; a search that fails says so. Searching logs and asking the
-// assistant join with Phases 8 and 7.
+// through; a search that fails says so. Phase 8: a Logs group from 3
+// characters runs a workspace log search only when chosen (not while typing).
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { SearchIcon } from 'lucide-react'
-import { type KeyboardEvent, useEffect, useMemo, useState } from 'react'
+import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { projectsQuery, workspaceDeploymentsQuery } from '@/api/apps'
 import { api } from '@/api/client'
+import { type MissingServer, searchWorkspaceLogs, type WorkspaceLogHit } from '@/api/observe'
 import { Dot } from '@/components/dot'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { ago } from '@/lib/format'
 import { Icon } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 import { partHref } from '@/routes/apps/PartChoice'
@@ -70,6 +72,10 @@ interface Option {
 	href: string
 	/** A service: Tab shows what you can do with it. */
 	service?: { id: string; name: string }
+	/** Run instead of opening href (Search logs in every app). */
+	run?: () => void
+	/** Show an Open control that navigates to href. */
+	open?: boolean
 }
 
 /** "⌘K" on a Mac, "Ctrl K" elsewhere. */
@@ -100,11 +106,32 @@ function Box({ close }: { close: () => void }) {
 	const [typed, setTyped] = useState('')
 	const [active, setActive] = useState(0)
 	const [chosen, setChosen] = useState<{ id: string; name: string } | null>(null)
+	const [logHits, setLogHits] = useState<WorkspaceLogHit[] | null>(null)
+	const [logMissing, setLogMissing] = useState<MissingServer[]>([])
+	const [logBusy, setLogBusy] = useState(false)
+	const logAbort = useRef<AbortController | null>(null)
+	const canReadLogs = !!ws && ['developer', 'admin', 'owner'].includes(ws.role)
 
 	useEffect(() => {
 		const t = setTimeout(() => setTyped(q.trim()), 200)
 		return () => clearTimeout(t)
 	}, [q])
+
+	// biome-ignore lint/correctness/useExhaustiveDependencies: clear hits whenever the typed query changes.
+	useEffect(() => {
+		setLogHits(null)
+		setLogMissing([])
+		setLogBusy(false)
+		logAbort.current?.abort()
+		logAbort.current = null
+	}, [typed])
+
+	useEffect(
+		() => () => {
+			logAbort.current?.abort()
+		},
+		[],
+	)
 
 	const searching = typed.length >= 2
 	const found = useQuery({ ...searchQuery(id, typed), enabled: !!id && searching })
@@ -118,7 +145,30 @@ function Box({ close }: { close: () => void }) {
 		navigate({ href: o.href })
 	}
 
-	const groups: { label: string; more?: number; options: Option[] }[] = useMemo(() => {
+	const runWorkspaceLogs = useCallback(() => {
+		logAbort.current?.abort()
+		const ac = new AbortController()
+		logAbort.current = ac
+		setLogBusy(true)
+		setLogHits(null)
+		setLogMissing([])
+		void searchWorkspaceLogs(id, typed, ac.signal)
+			.then((r) => {
+				if (ac.signal.aborted) return
+				setLogHits(r.hits)
+				setLogMissing(r.missing ?? [])
+			})
+			.catch(() => {
+				if (ac.signal.aborted) return
+				setLogHits([])
+				setLogMissing([])
+			})
+			.finally(() => {
+				if (!ac.signal.aborted) setLogBusy(false)
+			})
+	}, [id, typed])
+
+	const groups: { label: string; more?: number; options: Option[]; note?: string }[] = useMemo(() => {
 		if (chosen) {
 			// A part's places are its app's tabs, with the part chosen.
 			const dev = !!ws && ['developer', 'admin', 'owner'].includes(ws.role)
@@ -180,7 +230,7 @@ function Box({ close }: { close: () => void }) {
 				},
 			].filter((g) => g.options.length > 0)
 		}
-		return (found.data?.groups ?? [])
+		const foundGroups = (found.data?.groups ?? [])
 			.filter((g) => g.items.length > 0)
 			.map((g) => ({
 				label: GROUP[g.kind]?.[0] ?? g.kind,
@@ -196,10 +246,67 @@ function Box({ close }: { close: () => void }) {
 					service: g.kind === 'services' ? { id: it.id, name: it.label } : undefined,
 				})),
 			}))
-	}, [chosen, searching, found.data, servers.data, deps.data, projects.data, id, ws])
+		if (typed.length >= 3 && canReadLogs) {
+			const logOpts: Option[] = [
+				{
+					key: 'logs-run',
+					group: 'logs',
+					icon: 'scroll',
+					label: `Search logs in every app for "${typed}"`,
+					hint: logBusy ? 'Searching…' : 'Last 24 hours',
+					href: '',
+					run: runWorkspaceLogs,
+				},
+			]
+			for (const h of logHits ?? []) {
+				const from = h.newestAt
+				const href = `/${id}/apps/${encodeURIComponent(h.appSlug)}/logs?part=${encodeURIComponent(h.partName)}&q=${encodeURIComponent(typed)}&from=${encodeURIComponent(from)}`
+				logOpts.push({
+					key: `log-${h.part}`,
+					group: 'logs',
+					icon: 'scroll',
+					label: `${h.app}, ${h.partName}: ${h.matches} line${h.matches === 1 ? '' : 's'}`,
+					hint: `newest ${ago(h.newestAt)}`,
+					href,
+					open: true,
+				})
+			}
+			const note =
+				logMissing.length > 0
+					? logMissing
+							.map((m) => `${m.name || 'A server'} is not connected; its apps were not searched`)
+							.join(' ')
+					: undefined
+			return [{ label: 'Logs', options: logOpts, note }, ...foundGroups]
+		}
+		return foundGroups
+	}, [
+		chosen,
+		searching,
+		found.data,
+		servers.data,
+		deps.data,
+		projects.data,
+		id,
+		ws,
+		typed,
+		canReadLogs,
+		logHits,
+		logMissing,
+		logBusy,
+		runWorkspaceLogs,
+	])
 
 	const flat = groups.flatMap((g) => g.options)
 	const current = flat[Math.min(active, flat.length - 1)]
+
+	const pick = (o: Option) => {
+		if (o.run) {
+			o.run()
+			return
+		}
+		if (o.href) go(o)
+	}
 
 	const onKey = async (e: KeyboardEvent<HTMLInputElement>) => {
 		if (e.key === 'ArrowDown') {
@@ -219,7 +326,7 @@ function Box({ close }: { close: () => void }) {
 		} else if (e.key === 'Enter') {
 			e.preventDefault()
 			const text = q.trim()
-			if (!chosen && text.length >= 2) {
+			if (!chosen && text.length >= 2 && !current?.run) {
 				const answer = await qc.fetchQuery(searchQuery(id, text)).catch(() => undefined)
 				if (answer?.exact) return go({ href: answer.exact.to, label: text })
 				// Typed faster than the pause: what is on screen belongs to older
@@ -230,7 +337,7 @@ function Box({ close }: { close: () => void }) {
 					return
 				}
 			}
-			if (current) go(current)
+			if (current) pick(current)
 		}
 	}
 
@@ -292,7 +399,7 @@ function Box({ close }: { close: () => void }) {
 									aria-selected={here}
 									tabIndex={-1}
 									onMouseMove={() => setActive(flat.indexOf(o))}
-									onClick={() => go(o)}
+									onClick={() => pick(o)}
 									onKeyDown={() => undefined}
 									className={cn(
 										'flex min-h-9 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1 text-ui',
@@ -307,12 +414,29 @@ function Box({ close }: { close: () => void }) {
 										<span className="min-w-0 flex-1 truncate text-left text-note text-ink-3">{o.hint}</span>
 									)}
 									{o.state && <Dot tone={dot(serviceTone(o.state)[0])} className="ml-auto" />}
+									{o.open && o.href && (
+										<button
+											type="button"
+											className="ml-auto shrink-0 text-note font-medium text-ink-2 hover:text-ink"
+											onClick={(e) => {
+												e.stopPropagation()
+												go(o)
+											}}
+										>
+											Open
+										</button>
+									)}
 									{here && o.service && !chosen && (
 										<kbd className="ml-1 rounded border bg-surface px-1.5 text-tag text-ink-3">Tab</kbd>
 									)}
 								</div>
 							)
 						})}
+						{g.note && (
+							<p className="px-2.5 pb-1 text-note text-warn-ink" role="status">
+								{g.note}
+							</p>
+						)}
 						{g.more != null && g.more > 0 && (
 							<p className="px-2.5 pb-1 text-note text-ink-3">{`${g.more} more`}</p>
 						)}

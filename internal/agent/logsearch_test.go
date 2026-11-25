@@ -203,6 +203,24 @@ func TestBucketsCoverRange(t *testing.T) {
 	}
 }
 
+func TestCountPartsWithoutBuckets(t *testing.T) {
+	from := searchDay
+	s := filled(t, "ERROR timeout", "ok", "timeout again")
+	p, err := s.Search(context.Background(), proto.LogQuery{
+		ServiceID: "svc", From: from.Add(-time.Hour), To: from.Add(time.Hour),
+		Text: "timeout", CountParts: true, Limit: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Buckets) != 0 {
+		t.Fatalf("buckets = %d, want none", len(p.Buckets))
+	}
+	if len(p.Counts) != 1 || p.Counts[0].Matches != 2 || p.Counts[0].NewestAt.IsZero() {
+		t.Fatalf("counts = %+v", p.Counts)
+	}
+}
+
 func TestLogSearchJob(t *testing.T) {
 	s := filled(t, "one", "two")
 	r := &Reconciler{Logs: s, Now: time.Now, Logf: func(string, ...any) {}}

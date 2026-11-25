@@ -122,6 +122,26 @@ export function searchProjectLogs(ws: string, projectId: string, s: LogSearch): 
 	return api<ProjectLogPage>(`${project(ws, projectId)}/logs?${p}`)
 }
 
+/** One app and part with matches from Find anything's workspace log search. */
+export interface WorkspaceLogHit {
+	appId: string
+	appSlug: string
+	app: string
+	partName: string
+	part: string
+	matches: number
+	newestAt: string
+}
+
+/** GET .../workspaces/{ws}/logs?q= — every app, last 24 hours. */
+export function searchWorkspaceLogs(
+	ws: string,
+	q: string,
+	signal?: AbortSignal,
+): Promise<{ hits: WorkspaceLogHit[]; missing: MissingServer[] }> {
+	return api(`/api/v1/workspaces/${ws}/logs?q=${encodeURIComponent(q)}`, { signal })
+}
+
 /** The lines kept just before and after one line. */
 export const logsAround = (ws: string, id: string, cursor: string) =>
 	api<LogPage>(`${svc(ws, id)}/logs/around?cursor=${encodeURIComponent(cursor)}`)
