@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/api"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -79,6 +80,44 @@ func TestLogSearchSendsRangeAndText(t *testing.T) {
 	jobs.mu.Unlock()
 	if j.Kind != proto.JobLogAround || j.Logs.Around != "2026-11-18.7" {
 		t.Fatalf("around job = %+v", j.Logs)
+	}
+}
+
+func TestViewerCannotSearchApp(t *testing.T) {
+	e := newLogSearchEnv(t, &fakeLogJobs{})
+	c, ws := e.admin()
+	proj, _, _, _ := e.project(t, c, ws)
+	viewer, _ := e.join(c, ws, "viewer@example.com", "viewer")
+	from, to := url.QueryEscape(time.Now().Add(-time.Hour).Format(time.RFC3339)), url.QueryEscape(time.Now().Format(time.RFC3339))
+	path := "/api/v1/workspaces/" + ws + "/projects/" + proj + "/logs?from=" + from + "&to=" + to
+	if code, _ := e.do(viewer, "GET", path, nil); code != 403 {
+		t.Fatalf("viewer project logs = %d, want 403", code)
+	}
+}
+
+func TestOtherWorkspaceCannotSearch(t *testing.T) {
+	jobs := &fakeLogJobs{page: proto.LogPage{Lines: []proto.LogLine{{Text: "secret", At: time.Now()}}}}
+	e := newLogSearchEnv(t, jobs)
+	c, ws := e.admin()
+	proj, _, _, _ := e.project(t, c, ws)
+	other, err := tenancy.NewStore(e.deps.Pool).CreateWorkspace(context.Background(), e.deps.Pool, "Other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherProj := uuid.Must(uuid.NewV7())
+	if _, err := e.deps.Pool.Exec(context.Background(), `insert into projects (id, workspace_id, name) values ($1, $2, 'Foreign')`, otherProj, other.ID); err != nil {
+		t.Fatal(err)
+	}
+	from, to := url.QueryEscape(time.Now().Add(-time.Hour).Format(time.RFC3339)), url.QueryEscape(time.Now().Format(time.RFC3339))
+	// A project that lives in another workspace is not found in this one.
+	path := "/api/v1/workspaces/" + ws + "/projects/" + otherProj.String() + "/logs?from=" + from + "&to=" + to
+	if code, _ := e.do(c, "GET", path, nil); code != 404 {
+		t.Fatalf("other workspace project logs = %d, want 404", code)
+	}
+	// Own workspace still works for a developer.
+	path = "/api/v1/workspaces/" + ws + "/projects/" + proj + "/logs?from=" + from + "&to=" + to + "&q=secret"
+	if code, out := e.do(c, "GET", path, nil); code != 200 || out["lines"] == nil {
+		t.Fatalf("own project logs = %d %v", code, out)
 	}
 }
 

@@ -1,17 +1,21 @@
 // Searching a service's kept output: the search runs on the server that ran
 // the service (its helper keeps the output), and every line is masked here
 // before it is answered. Developers and above only, as for live output.
+// An app's Every-part search (Phase 8 rest) fans out to every part's server.
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/logs"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
@@ -107,4 +111,142 @@ func (s *server) logCounts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"range": rng.Name, "stepSeconds": int(rng.Step.Seconds()), "times": c.Times, "errors": c.Errors, "warns": c.Warns})
+}
+
+const defaultProjectLogBuckets = 30
+
+// searchProjectLogs searches every part of an app (project) on a copy
+// (environment), merges lines, and returns buckets and per-part counts.
+func (s *server) searchProjectLogs(w http.ResponseWriter, r *http.Request) {
+	if !actorFrom(r).Role.AtLeast(tenancy.RoleDeveloper) {
+		WriteError(w, errViewerLogs, s.Logf)
+		return
+	}
+	pid, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	ctx, ws := r.Context(), workspaceFrom(r)
+	if _, err := projects.Get(ctx, s.Pool, actorFrom(r), ws, pid); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	v := r.URL.Query()
+	from, err1 := time.Parse(time.RFC3339, v.Get("from"))
+	to, err2 := time.Parse(time.RFC3339, v.Get("to"))
+	if err1 != nil || err2 != nil || !from.Before(to) {
+		WriteError(w, errNoLogRange, s.Logf)
+		return
+	}
+	level := v.Get("level")
+	if level != "" && level != "error" && level != "warn" {
+		WriteError(w, errBadLogLevel, s.Logf)
+		return
+	}
+	envName := strings.TrimSpace(v.Get("env"))
+	if envName == "" {
+		envName = "production"
+	}
+	var envID, serverID uuid.UUID
+	err = s.Pool.QueryRow(ctx, `select id, server_id from environments
+		where workspace_id = $1 and project_id = $2 and lower(name) = lower($3)`, ws, pid, envName).Scan(&envID, &serverID)
+	if err != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	_ = serverID
+	rows, err := s.Pool.Query(ctx, `select s.id, e.server_id from services s
+		join environments e on e.id = s.environment_id
+		where s.workspace_id = $1 and s.environment_id = $2 and s.restore_of is null
+		order by s.name, s.id`, ws, envID)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	var parts []logs.PartOn
+	var ids []uuid.UUID
+	for rows.Next() {
+		var p logs.PartOn
+		if err := rows.Scan(&p.ServiceID, &p.ServerID); err != nil {
+			rows.Close()
+			WriteError(w, err, s.Logf)
+			return
+		}
+		parts = append(parts, p)
+		ids = append(ids, p.ServiceID)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	clean, err := cleanersFor(ctx, s, ws, ids)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	q := proto.LogQuery{From: from, To: to, Text: v.Get("q"), Level: level, Cursor: v.Get("cursor"), Buckets: defaultProjectLogBuckets}
+	merged, err := logs.SearchParts(ctx, s.LogJobs, parts, q, clean)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	if len(merged.Missing) > 0 {
+		names := serverNames(ctx, s, merged.Missing)
+		for i := range merged.Missing {
+			merged.Missing[i].Name = names[merged.Missing[i].ServerID]
+		}
+	}
+	writeJSON(w, 200, map[string]any{
+		"lines":   merged.Lines,
+		"buckets": merged.Buckets,
+		"counts":  merged.Counts,
+		"missing": merged.Missing,
+		"next":    merged.Next,
+	})
+}
+
+func cleanersFor(ctx context.Context, s *server, ws uuid.UUID, ids []uuid.UUID) (func(string) string, error) {
+	if len(ids) == 0 {
+		return func(t string) string { return t }, nil
+	}
+	var fns []func(string) string
+	for _, id := range ids {
+		fn, err := variables.CleanerFor(ctx, s.Pool, s.Box, ws, id)
+		if err != nil {
+			return nil, err
+		}
+		fns = append(fns, fn)
+	}
+	return func(t string) string {
+		for _, fn := range fns {
+			t = fn(t)
+		}
+		return t
+	}, nil
+}
+
+func serverNames(ctx context.Context, s *server, missing []logs.MissingServer) map[uuid.UUID]string {
+	out := map[uuid.UUID]string{}
+	if len(missing) == 0 {
+		return out
+	}
+	ids := make([]uuid.UUID, len(missing))
+	for i, m := range missing {
+		ids[i] = m.ServerID
+	}
+	rows, err := s.Pool.Query(ctx, `select id, name from servers where id = any($1)`, ids)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id uuid.UUID
+		var name string
+		if rows.Scan(&id, &name) == nil {
+			out[id] = name
+		}
+	}
+	return out
 }
