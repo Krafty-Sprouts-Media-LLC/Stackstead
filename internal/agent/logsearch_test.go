@@ -161,6 +161,48 @@ func TestAround50EachSide(t *testing.T) {
 	}
 }
 
+func TestBucketsCoverRange(t *testing.T) {
+	from := searchDay
+	to := from.Add(time.Hour)
+	s := &LogStore{Root: t.TempDir()}
+	// Lines at 0s (error), 30s (plain), 2m+1s (error) → buckets 0 and 1.
+	for _, l := range []struct {
+		at   time.Duration
+		text string
+	}{
+		{0, "ERROR start"},
+		{30 * time.Second, "ok"},
+		{2*time.Minute + time.Second, "ERROR later"},
+	} {
+		if err := s.Write("svc", line(from.Add(l.at), l.text)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	q := proto.LogQuery{ServiceID: "svc", From: from, To: to, Buckets: 30}
+	p, err := s.Search(context.Background(), q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Buckets) != 30 {
+		t.Fatalf("buckets = %d, want 30", len(p.Buckets))
+	}
+	if step := p.Buckets[1].At.Sub(p.Buckets[0].At); step != 2*time.Minute {
+		t.Fatalf("step = %v, want 2m", step)
+	}
+	if p.Buckets[0].Matches != 2 || p.Buckets[0].Errors != 1 {
+		t.Fatalf("bucket0 = %+v, want matches 2 errors 1", p.Buckets[0])
+	}
+	if p.Buckets[1].Matches != 1 || p.Buckets[1].Errors != 1 {
+		t.Fatalf("bucket1 = %+v, want matches 1 errors 1", p.Buckets[1])
+	}
+	if len(p.Counts) != 1 || p.Counts[0].Matches != 3 || p.Counts[0].Errors != 2 {
+		t.Fatalf("counts = %+v", p.Counts)
+	}
+}
+
 func TestLogSearchJob(t *testing.T) {
 	s := filled(t, "one", "two")
 	r := &Reconciler{Logs: s, Now: time.Now, Logf: func(string, ...any) {}}

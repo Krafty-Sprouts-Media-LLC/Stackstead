@@ -392,6 +392,23 @@ type LogLine struct {
 	Level string `json:"level,omitempty"`
 	// Cursor finds a kept line again (search results only).
 	Cursor string `json:"cursor,omitempty"`
+	// ServiceID is set on multi-part search results so the line names its part.
+	ServiceID string `json:"serviceId,omitempty"`
+}
+
+// LogBucket is matches (and errors among them) in one slice of a search range.
+type LogBucket struct {
+	At      time.Time `json:"at"`
+	Matches int       `json:"matches"`
+	Errors  int       `json:"errors"`
+}
+
+// LogCountByPart is how many matching lines a part contributed to a search.
+type LogCountByPart struct {
+	ServiceID string `json:"serviceId"`
+	Errors    int    `json:"errors"`
+	Warnings  int    `json:"warnings"`
+	Matches   int    `json:"matches"`
 }
 
 // LogQuery asks a helper for a service's kept output. Brain -> helper.
@@ -404,6 +421,8 @@ type LogQuery struct {
 	Cursor    string    `json:"cursor,omitempty"` // continue below this line
 	Limit     int       `json:"limit,omitempty"`  // at most 500
 	Around    string    `json:"around,omitempty"` // a line's cursor, for JobLogAround
+	// Buckets is how many time slices to count over [From, To); 0 means none.
+	Buckets int `json:"buckets,omitempty"`
 }
 
 // LogPage is one page of kept output, newest first (oldest first around a
@@ -415,6 +434,9 @@ type LogPage struct {
 	// ReadUntil was searched.
 	Partial   bool      `json:"partial,omitempty"`
 	ReadUntil time.Time `json:"readUntil,omitempty"`
+	// Buckets and Counts are filled when the query asked for Buckets > 0.
+	Buckets []LogBucket      `json:"buckets,omitempty"`
+	Counts  []LogCountByPart `json:"counts,omitempty"`
 }
 
 // TunnelOpen asks the helper to connect a stream to a database's port. Brain -> helper.

@@ -98,8 +98,39 @@ func toLine(day string, n int, l storedLine) proto.LogLine {
 	return proto.LogLine{At: l.T, Stream: l.S, Text: l.X, Container: l.C, Level: Level(l.X), Cursor: cursor{day, n}.String()}
 }
 
+// makeBuckets builds n empty buckets covering [from, to).
+func makeBuckets(from, to time.Time, n int) []proto.LogBucket {
+	if n <= 0 || !from.Before(to) {
+		return nil
+	}
+	span := to.Sub(from)
+	out := make([]proto.LogBucket, n)
+	for i := range out {
+		out[i].At = from.Add(span * time.Duration(i) / time.Duration(n))
+	}
+	return out
+}
+
+// bucketIndex is which bucket holds t in [from, to) with n buckets.
+func bucketIndex(from, to time.Time, n int, t time.Time) int {
+	if n <= 0 || !t.Before(to) || t.Before(from) {
+		return -1
+	}
+	span := to.Sub(from)
+	i := int(t.Sub(from) * time.Duration(n) / span)
+	if i >= n {
+		i = n - 1
+	}
+	if i < 0 {
+		return -1
+	}
+	return i
+}
+
 // Search returns a page of a service's kept lines in q's range that hold
-// q.Text and have q.Level, newest first, starting below q.Cursor.
+// q.Text and have q.Level, newest first, starting below q.Cursor. When
+// q.Buckets > 0 it also fills Buckets and Counts over the whole range in the
+// same pass (Phase 8 rest).
 func (s *LogStore) Search(ctx context.Context, q proto.LogQuery) (proto.LogPage, error) {
 	if q.ServiceID == "" || strings.ContainsAny(q.ServiceID, `/\.`) {
 		return proto.LogPage{}, errors.New("not a service id")
@@ -120,11 +151,18 @@ func (s *LogStore) Search(ctx context.Context, q proto.LogQuery) (proto.LogPage,
 	from, to := q.From.UTC(), q.To.UTC()
 	below, hasCursor := parseCursor(q.Cursor)
 	page := proto.LogPage{Lines: []proto.LogLine{}}
+	wantStats := q.Buckets > 0
+	if wantStats {
+		page.Buckets = makeBuckets(from, to, q.Buckets)
+		page.Counts = []proto.LogCountByPart{{ServiceID: q.ServiceID}}
+	}
+	pageFull := false // we already have Limit lines; keep scanning only for stats
 
 	first := to.Add(-time.Nanosecond).Truncate(24 * time.Hour)
 	for dayStart := first; !dayStart.Before(from.Truncate(24 * time.Hour)); dayStart = dayStart.AddDate(0, 0, -1) {
 		day := dayStart.Format(time.DateOnly)
-		if hasCursor && day > below.day {
+		skipDayForPage := hasCursor && day > below.day
+		if skipDayForPage && !wantStats {
 			continue
 		}
 		need := limit - len(page.Lines)
@@ -135,7 +173,8 @@ func (s *LogStore) Search(ctx context.Context, q proto.LogQuery) (proto.LogPage,
 				late = true
 				return false
 			}
-			if hasCursor && day == below.day && n >= below.n {
+			pastCursor := hasCursor && day == below.day && n >= below.n
+			if pastCursor && !wantStats {
 				return false
 			}
 			if l.T.Before(from) || !l.T.Before(to) {
@@ -144,11 +183,32 @@ func (s *LogStore) Search(ctx context.Context, q proto.LogQuery) (proto.LogPage,
 			if text != "" && !strings.Contains(strings.ToLower(l.X), text) {
 				return true
 			}
-			if q.Level != "" && Level(l.X) != q.Level {
+			lvl := Level(l.X)
+			if q.Level != "" && lvl != q.Level {
+				return true
+			}
+			if wantStats {
+				if i := bucketIndex(from, to, q.Buckets, l.T); i >= 0 {
+					page.Buckets[i].Matches++
+					if lvl == "error" {
+						page.Buckets[i].Errors++
+					}
+				}
+				page.Counts[0].Matches++
+				switch lvl {
+				case "error":
+					page.Counts[0].Errors++
+				case "warn":
+					page.Counts[0].Warnings++
+				}
+			}
+			if pageFull || skipDayForPage || pastCursor {
 				return true
 			}
 			matches++
-			ring = append(ring, toLine(day, n, l))
+			line := toLine(day, n, l)
+			line.ServiceID = q.ServiceID
+			ring = append(ring, line)
 			if len(ring) > need {
 				ring = ring[1:]
 			}
@@ -162,13 +222,18 @@ func (s *LogStore) Search(ctx context.Context, q proto.LogQuery) (proto.LogPage,
 			page.Partial, page.ReadUntil = true, dayStart.AddDate(0, 0, 1)
 			return page, nil
 		}
-		slices.Reverse(ring)
-		page.Lines = append(page.Lines, ring...)
-		if len(page.Lines) == limit {
-			if matches > need || dayStart.After(from) {
-				page.Next = page.Lines[len(page.Lines)-1].Cursor
+		if !pageFull && !skipDayForPage {
+			slices.Reverse(ring)
+			page.Lines = append(page.Lines, ring...)
+			if len(page.Lines) == limit {
+				if matches > need || dayStart.After(from) {
+					page.Next = page.Lines[len(page.Lines)-1].Cursor
+				}
+				if !wantStats {
+					return page, nil
+				}
+				pageFull = true
 			}
-			return page, nil
 		}
 	}
 	return page, nil
