@@ -8,7 +8,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useMatchRoute, useNavigate, useRouterState } from '@tanstack/react-router'
 import {
+	BellIcon,
 	CheckIcon,
+	ChevronRightIcon,
 	ChevronsUpDownIcon,
 	LayersIcon,
 	MoonIcon,
@@ -20,7 +22,7 @@ import {
 } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
 import { alertCountQuery } from '@/api/alerts'
-import { projectsQuery, workspaceDeploymentsQuery } from '@/api/apps'
+import { projectsQuery, type WorkspaceDeployment, workspaceDeploymentsQuery } from '@/api/apps'
 import { updatesQuery } from '@/api/updates'
 import { Dock } from '@/assistant/Dock'
 import { AssistantProvider, useOptionalAssistant } from '@/assistant/useAssistant'
@@ -42,7 +44,6 @@ import { cn } from '@/lib/utils'
 import { serversQuery } from '@/routes/servers/queries'
 import { defaultWorkspace, type MyWorkspace, useWorkspace } from '@/workspace'
 import { AccountMenu } from './account-menu'
-import { Bell } from './Bell'
 import { AREAS, type Area, pageLabel } from './nav'
 import { NewMenu } from './new-menu'
 import { SearchDialog, shortcutLabel } from './search/SearchDialog'
@@ -198,25 +199,104 @@ function AreaLink({
 	)
 }
 
-/** The control server at the foot of the sidebar, for instance admins: healthy, or an update ready. */
+/**
+ * The control server at the foot of the sidebar (v6: "Healthy, 0.8.0", "Updating" while it
+ * updates, and an Update tag when a newer version is ready). Only instance admins can read
+ * the update state, so only they see it; everyone else sees no line.
+ */
 function ControlLine({ ws, folded }: { ws: string; folded: boolean }) {
 	const admin = !!useMe().data?.user.instanceAdmin
 	const q = useQuery({ ...updatesQuery, enabled: admin })
 	if (!admin || !q.data) return null
-	const offer = q.data.offer?.version
+	const u = q.data
+	const updating = !!u.progress && u.progress.step !== '' && !u.progress.error
+	const offer = !updating && u.offer ? u.offer.version : ''
 	return (
 		<HrefLink
 			href={`/${ws}/control`}
 			className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.75 hover:bg-fill-2"
 			title={folded ? 'The control server' : undefined}
 		>
-			<Dot tone={offer ? 'run' : 'ok'} className="mx-1.25" />
+			<Dot tone={updating || offer ? 'run' : 'ok'} className="mx-1.25" />
 			{!folded && (
-				<span className="grid min-w-0 flex-1 leading-tight">
-					<b className="text-ui font-medium">Control server</b>
-					<span className="text-xs text-ink-3">
-						{offer ? `Update ready, ${offer}` : `Healthy, ${q.data.running}`}
+				<>
+					<span className="grid min-w-0 flex-1 leading-tight">
+						<b className="text-ui font-medium">Control server</b>
+						<span className="text-xs text-ink-3">
+							{updating ? `Updating, ${u.progress?.step || 'starting'}` : `Healthy, ${u.running}`}
+						</span>
 					</span>
+					{offer && (
+						<span className="rounded-md bg-brand-soft px-1.5 text-tag font-medium text-brand">Update</span>
+					)}
+				</>
+			)}
+		</HrefLink>
+	)
+}
+
+/**
+ * Where you are (v6 app.js crumbs()): "Apps › Telema", "Servers › control-01", "Control server",
+ * else the page's own name. The app's name comes from the workspace's apps list.
+ */
+function Crumbs({ ws, path }: { ws?: MyWorkspace; path: string }) {
+	const apps = useQuery({ ...projectsQuery(ws?.id ?? ''), enabled: !!ws })
+	if (!ws) return <b className="truncate font-medium">{path === '/' ? 'Home' : 'Page not found'}</b>
+	const [, , area, id] = path.split('/')
+	const base = `/${ws.id}`
+	const trail: { label: string; href?: string }[] =
+		area === 'apps' && id && id !== 'new'
+			? [
+					{ label: 'Apps', href: `${base}/apps` },
+					{ label: apps.data ? (apps.data.find((p) => (p.slug ?? p.id) === id)?.name ?? 'Not found') : '' },
+				]
+			: area === 'servers' && id
+				? [{ label: 'Servers', href: `${base}/servers` }, { label: id }]
+				: area === 'new'
+					? id === 'server'
+						? [{ label: 'Servers', href: `${base}/servers` }, { label: 'Add a server' }]
+						: [{ label: 'Apps', href: `${base}/apps` }, { label: 'Add an app' }]
+					: [{ label: pageLabel(path) }]
+	return (
+		<>
+			{trail.map((c, i) => (
+				<span key={c.href ?? c.label} className="flex min-w-0 items-center gap-1.5">
+					{i > 0 && <ChevronRightIcon className="size-3.25 shrink-0 text-ink-3" aria-hidden />}
+					{c.href ? (
+						<HrefLink href={c.href} className="whitespace-nowrap text-ink-3 hover:text-ink">
+							{c.label}
+						</HrefLink>
+					) : (
+						<b className="truncate font-medium">{c.label}</b>
+					)}
+				</span>
+			))}
+		</>
+	)
+}
+
+/** The bell is a link to Alerts with the open count, red while one is an outage (v6 app.js chrome()). */
+function BellLink({ ws }: { ws: string }) {
+	const count = useQuery(alertCountQuery(ws))
+	const n = count.data?.open ?? 0
+	const outage = (count.data?.outage ?? 0) > 0
+	return (
+		<HrefLink
+			href={`/${ws}/alerts`}
+			title="Alerts"
+			className="relative grid size-8 place-items-center rounded-lg text-ink-2 hover:bg-sunken"
+		>
+			<BellIcon className="size-4" />
+			<span className="sr-only">{n === 0 ? 'Alerts' : `Alerts, ${n} open`}</span>
+			{n > 0 && (
+				<span
+					aria-hidden
+					className={cn(
+						'absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full px-1 text-tag font-semibold',
+						outage ? 'bg-err text-bg' : 'bg-warn-soft text-warn-ink',
+					)}
+				>
+					{n}
 				</span>
 			)}
 		</HrefLink>
@@ -320,7 +400,7 @@ function TopBar({
 	menuOpen,
 }: {
 	onMenu: () => void
-	running?: { id: string }[]
+	running?: WorkspaceDeployment[]
 	inThing: boolean
 	menuOpen: boolean
 }) {
@@ -343,26 +423,24 @@ function TopBar({
 			>
 				<PanelLeftIcon className="size-4" />
 			</button>
-			<nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-ui">
-				<b className="truncate font-medium">
-					{current ? pageLabel(path) : path === '/' ? 'Home' : 'Page not found'}
-				</b>
+			<nav aria-label="You are here" className="flex min-w-0 items-center gap-1.5 text-ui">
+				<Crumbs ws={current} path={path} />
 			</nav>
 			<span className="flex-1" />
 			{current && running && running.length > 0 && (
 				<HrefLink
 					href={
 						running.length === 1
-							? `/${current.id}/deployments/${running[0].id}`
+							? `/${current.id}/apps/${running[0].projectId}/deployments`
 							: `/${current.id}/deployments`
 					}
 					className="inline-flex h-7 items-center gap-1.75 rounded-full bg-brand-soft px-2.75 text-note font-medium whitespace-nowrap text-brand"
 				>
 					<Dot tone="run" />
-					{`${running.length} deploying`}
+					{running.length === 1 ? `${running[0].projectName} deploying` : `${running.length} deploying`}
 				</HrefLink>
 			)}
-			{current && <Bell ws={current.id} />}
+			{current && <BellLink ws={current.id} />}
 			<button
 				type="button"
 				onClick={() => setTheme(dark ? 'light' : 'dark')}
@@ -373,6 +451,9 @@ function TopBar({
 				{dark ? <SunIcon className="size-4" /> : <MoonIcon className="size-4" />}
 			</button>
 			{current && <AssistantButton />}
+			{running && running.length > 0 && (
+				<span aria-hidden className="progress-indeterminate absolute inset-x-0 -bottom-px h-0.5 text-brand" />
+			)}
 		</header>
 	)
 }
@@ -461,7 +542,7 @@ function Frame({ children }: { children: ReactNode }) {
 		return () => window.removeEventListener('keydown', onKey)
 	}, [ws])
 	return (
-		<div className="flex min-h-svh bg-bg">
+		<div className="flex h-svh overflow-hidden bg-bg">
 			{open && (
 				<button
 					type="button"
@@ -478,11 +559,12 @@ function Frame({ children }: { children: ReactNode }) {
 			>
 				<PlatformNav folded={false} running={running.data?.length ?? 0} onFind={() => setFinding(true)} />
 			</aside>
-			<div className="flex min-w-0 flex-1 flex-col">
+			<div className="flex min-h-0 min-w-0 flex-1 flex-col">
 				<TopBar onMenu={() => setOpen((o) => !o)} running={running.data} inThing={false} menuOpen={open} />
-				<div className="flex min-w-0 flex-1">
-					<main className="mx-auto w-full max-w-350 min-w-0 flex-1 px-4 pt-5.5 pb-10 md:px-7">
-						{children}
+				<div className="flex min-h-0 min-w-0 flex-1">
+					{/* The page area scrolls, not the window: the scroll bar sits beside the dock (v6 app.css .scroll). */}
+					<main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+						<div className="mx-auto w-full max-w-350 px-4 pt-5.5 pb-10 md:px-7">{children}</div>
 					</main>
 					{ws && <Dock ws={ws.id} />}
 				</div>

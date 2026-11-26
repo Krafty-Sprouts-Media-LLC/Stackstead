@@ -119,13 +119,17 @@ export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: str
 
 	return (
 		<>
-			<div className="mb-5 rounded-lg border bg-sunken px-4 py-2.5">
+			{/* v6's floating bar (app.css .pending): dark, over the page, until it is deployed or discarded. */}
+			<div
+				role="status"
+				className="fixed inset-x-3 bottom-4.5 z-40 mx-auto flex w-fit max-w-190 flex-col gap-0.5 rounded-2xl bg-ink px-4 py-2.5 text-bg shadow-pop"
+			>
 				<div className="flex flex-wrap items-center gap-3 text-ui">
-					<LayersIcon className="size-4 shrink-0 text-warn" aria-hidden />
+					<LayersIcon className="size-4 shrink-0" aria-hidden />
 					<span className="min-w-0 flex-1">
 						<b>{count}</b>
 						{!serviceId && env && <> in {env.name}</>}.{' '}
-						<span className="text-ink-3">Nothing changes on the server until you deploy them.</span>
+						<span className="opacity-70">Nothing changes on the server until you deploy them.</span>
 					</span>
 					<div className="flex flex-wrap gap-1.5">
 						{discardable.length > 0 && (
@@ -145,7 +149,7 @@ export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: str
 						</Button>
 					</div>
 				</div>
-				<p className="mt-1 pl-7 text-note text-ink-3">{HINT}</p>
+				<p className="pl-7 text-note opacity-70">{HINT}</p>
 				{!review && <FormError>{error}</FormError>}
 			</div>
 

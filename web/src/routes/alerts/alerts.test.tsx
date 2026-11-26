@@ -153,31 +153,29 @@ describe('Alerts', () => {
 })
 
 describe('The bell', () => {
-	it('the bell counts open alerts', async () => {
+	it('the bell is a link to Alerts that counts open alerts', async () => {
 		api()
 		renderAt('/w1/alerts')
-		const bell = await screen.findByRole('button', { name: '2 open alerts' })
-		fireEvent.click(bell)
-		expect(await screen.findByRole('link', { name: 'All alerts' })).toBeInTheDocument()
-		expect(screen.getAllByText('Stopped: shop-web').length).toBeGreaterThan(0)
+		const bell = await screen.findByRole('link', { name: 'Alerts, 2 open' })
+		expect(bell).toHaveAttribute('href', '/w1/alerts')
 	})
 })
 
-describe('The bell, updates', () => {
-	it('an instance admin is told once in the bell that an update is waiting', async () => {
+describe('The control server line, updates', () => {
+	it('an instance admin sees an Update tag in the sidebar when a version is waiting', async () => {
 		api('owner', {
 			'GET /api/v1/admin/updates': {
 				body: {
 					running: 'v0.3.0-rc.1',
+					channel: 'rc',
 					offer: { version: 'v0.3.0-rc.2', date: '2026-11-22', changelog: '' },
 					progress: { step: '' },
 				},
 			},
 		})
 		renderAt('/w1/alerts')
-		fireEvent.click(await screen.findByRole('button', { name: '2 open alerts' }))
-		const link = await screen.findByRole('link', { name: /Stackstead v0\.3\.0-rc\.2 is available/ })
-		expect(link).toHaveAttribute('href', '/w1/control/settings?sec=updates')
+		expect(await screen.findByText('Update')).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: /Control server/ })).toHaveAttribute('href', '/w1/control')
 	})
 })
 
