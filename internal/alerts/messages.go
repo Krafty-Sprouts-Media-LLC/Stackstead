@@ -45,6 +45,11 @@ func Recovery(kind, name string, lasted time.Duration) (title, what, matters, to
 			"A deploy of " + name + " succeeded, back after " + after + ".",
 			"The version you meant to run is running.",
 			"Nothing to do."
+	case KindVisitorsStopped:
+		return "Visitors are coming again: " + name,
+			"Visitors are coming to " + name + " again, back after " + after + ".",
+			"Its requests are back to at least half of what is usual at this hour.",
+			"Nothing to do."
 	case KindUnreachable:
 		return "Visitors reach " + name + " again",
 			"Visitors reach " + name + " on ports 80 and 443 again, back after " + after + ".",
