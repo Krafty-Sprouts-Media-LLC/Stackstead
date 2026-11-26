@@ -1,0 +1,198 @@
+// Each linked app's own PostgreSQL user (Phase 9 database tools, design
+// 5.4), on the database's server. Making, putting back and removing run as
+// the database's owner user inside its container; the password goes in as
+// a SCRAM verifier made here, so even a statement PostgreSQL writes to its
+// log on an error holds no password. The proof signs in as the app would:
+// from a short-lived copy of the database's own image on the app's private
+// network, with the password in a file inside that copy, never in its
+// settings or command.
+package agent
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"fmt"
+	"io"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// Names and passwords a user job accepts as they are: they go into SQL and
+// files without quoting beyond what is written here.
+var (
+	userNameRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
+	pgIdentRe  = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}$`)
+	passwordRe = regexp.MustCompile(`^[A-Za-z0-9]{16,128}$`)
+	hostRe     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+)
+
+// ProofTimeout is how long signing in may take.
+const ProofTimeout = 30 * time.Second
+
+// scramVerifier is what PostgreSQL keeps for password under SCRAM-SHA-256
+// (RFC 5802, 7677), so the password itself never reaches the database.
+func scramVerifier(password string) (string, error) {
+	const iter = 4096
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		return "", err
+	}
+	salted, err := pbkdf2.Key(sha256.New, password, salt, iter, sha256.Size)
+	if err != nil {
+		return "", err
+	}
+	mac := func(key []byte, msg string) []byte {
+		h := hmac.New(sha256.New, key)
+		h.Write([]byte(msg))
+		return h.Sum(nil)
+	}
+	stored := sha256.Sum256(mac(salted, "Client Key"))
+	b := base64.StdEncoding.EncodeToString
+	return fmt.Sprintf("SCRAM-SHA-256$%d:%s$%s:%s", iter, b(salt), b(stored[:]), b(mac(salted, "Server Key"))), nil
+}
+
+// userSQL is the script for a make, ensure or drop of user, as owner.
+func userSQL(op, user, owner, verifier string) string {
+	u, o := `"`+user+`"`, `"`+owner+`"`
+	switch op {
+	case proto.DBUserMake:
+		return `/* stackstead */ create role ` + u + ` login password '` + verifier + `';
+/* stackstead */ grant ` + o + ` to ` + u + `;
+/* stackstead */ alter role ` + u + ` set role = '` + owner + `';
+`
+	case proto.DBUserEnsure:
+		return `/* stackstead */ do $ss$ begin
+  if exists (select 1 from pg_roles where rolname = '` + user + `') then
+    alter role ` + u + ` with login password '` + verifier + `';
+  else
+    create role ` + u + ` login password '` + verifier + `';
+  end if;
+end $ss$;
+/* stackstead */ grant ` + o + ` to ` + u + `;
+/* stackstead */ alter role ` + u + ` set role = '` + owner + `';
+`
+	}
+	return `/* stackstead */ do $ss$ begin
+  if exists (select 1 from pg_roles where rolname = '` + user + `') then
+    perform pg_terminate_backend(pid) from pg_stat_activity where usename = '` + user + `';
+    execute 'reassign owned by ` + u + ` to ` + o + `';
+    execute 'drop owned by ` + u + `';
+    execute 'drop role ` + u + `';
+  end if;
+end $ss$;
+`
+}
+
+// dbUser runs a JobDBUser.
+func (r *Reconciler) dbUser(ctx context.Context, j proto.Job) proto.JobResult {
+	res := proto.JobResult{ID: j.ID, Step: string(j.Kind), OK: true, DBUser: &proto.DBUserResult{}}
+	fail := func(msg string) proto.JobResult {
+		res.OK, res.Message, res.DBUser.Error = false, msg, msg
+		return res
+	}
+	u := j.DBUser
+	if u == nil || u.Database.Engine != "postgres" {
+		return fail("Only a PostgreSQL database has users of its own.")
+	}
+	owner, db := u.Database.PGUser(), u.Database.PGName()
+	switch {
+	case !userNameRe.MatchString(u.User) || u.User == owner:
+		return fail("The user's name is not one Stackstead makes.")
+	case !pgIdentRe.MatchString(owner) || !pgIdentRe.MatchString(db):
+		return fail("The database's owner user or name has characters Stackstead does not write into commands.")
+	case u.Op != proto.DBUserDrop && !passwordRe.MatchString(u.Password):
+		return fail("The password is not one Stackstead makes.")
+	}
+	switch u.Op {
+	case proto.DBUserProve:
+		return r.proveUser(ctx, j, res, fail)
+	case proto.DBUserMake, proto.DBUserEnsure, proto.DBUserDrop:
+	default:
+		return fail("Unknown user job: " + u.Op + ".")
+	}
+	ex, ok := r.Driver.(ContainerExec)
+	if !ok {
+		return fail("This helper cannot reach into containers.")
+	}
+	name, err := r.runningContainer(ctx, u.Database.ServiceID)
+	if err != nil {
+		return fail("The database is not running, so its users cannot be changed now.")
+	}
+	var verifier string
+	if u.Op != proto.DBUserDrop {
+		if verifier, err = scramVerifier(u.Password); err != nil {
+			return fail("Could not prepare the password: " + err.Error())
+		}
+	}
+	se, err := ex.ExecIn(ctx, name, []string{"psql", "-X", "-q", "-U", owner, "-d", db, "-v", "ON_ERROR_STOP=1", "-f", "-"},
+		strings.NewReader(userSQL(u.Op, u.User, owner, verifier)), io.Discard)
+	if err != nil {
+		words := pgError(se, err)
+		if u.Op == proto.DBUserMake && strings.Contains(words, "already exists") {
+			res.OK, res.DBUser.Taken = false, true
+			res.Message = "A user named " + u.User + " already exists in the database."
+			return res
+		}
+		return fail(strings.ReplaceAll(words, verifier, "…"))
+	}
+	return res
+}
+
+// proveUser signs in with the user from the app's network, as the app would.
+func (r *Reconciler) proveUser(ctx context.Context, j proto.Job, res proto.JobResult, fail func(string) proto.JobResult) proto.JobResult {
+	u := j.DBUser
+	if !hostRe.MatchString(u.Host) {
+		return fail("The database's name on the app's network is not one Stackstead makes.")
+	}
+	r.mu.Lock()
+	var app, dbs *proto.DesiredService
+	for i := range r.desired.Services {
+		s := r.desired.Services[i]
+		switch s.ID {
+		case u.AppID:
+			app = &s
+		case u.Database.ServiceID:
+			dbs = &s
+		}
+	}
+	r.mu.Unlock()
+	switch {
+	case app == nil:
+		return fail("The app is not on this server yet, so it could not sign in. It is tried again after its deploy.")
+	case dbs == nil || dbs.Image == "":
+		return fail("The database is not on this server yet.")
+	case app.Network == "":
+		return fail("The app has no private network to sign in from.")
+	}
+	db := u.Database.PGName()
+	pgpass := fmt.Sprintf("%s:5432:%s:%s:%s\n", u.Host, db, u.User, u.Password)
+	probe := proto.DesiredService{ID: app.ID, Name: app.Name + "-signin", Network: app.Network, MemoryBytes: 64 << 20,
+		Env:   map[string]string{"PGPASSFILE": "/tmp/stackstead.pgpass", "PGCONNECT_TIMEOUT": "10"},
+		Files: []proto.File{{Path: "/tmp/stackstead.pgpass", Content: []byte(pgpass), Mode: 0o600}}}
+	out, code, err := r.Driver.Exec(ctx, dbs.Image, probe,
+		[]string{"psql", "-X", "-w", "-tA", "-h", u.Host, "-p", "5432", "-U", u.User, "-d", db, "-c", "/* stackstead */ select current_user"}, ProofTimeout)
+	out = strings.TrimSpace(strings.ReplaceAll(out, u.Password, "…"))
+	switch {
+	case err != nil:
+		return fail("Could not try signing in: " + strings.ReplaceAll(err.Error(), u.Password, "…"))
+	case code != 0:
+		return fail(cmpStr(lastLines(out, 2), "psql could not sign in."))
+	case !strings.HasSuffix(out, u.Database.PGUser()) && !strings.HasSuffix(out, u.User):
+		return fail("It signed in, but as " + out + ".")
+	}
+	return res
+}
+
+func cmpStr(a, b string) string {
+	if a == "" {
+		return b
+	}
+	return a
+}

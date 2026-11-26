@@ -65,13 +65,16 @@ const (
 	KindWrongPort = "wrong-port"
 	// KindLimit is a limit a person set on an app's measure (Phase 8 rest).
 	KindLimit = "limit"
+	// KindDatabaseSignIn is an app that cannot sign in to its database as
+	// its own user (Phase 9 database tools, internal/databases/users.go).
+	KindDatabaseSignIn = "database-signin"
 )
 
 // Kinds lists every kind, for checking input.
 var Kinds = []string{KindSiteDown, KindErrors, KindSlow, KindCrashing, KindStopped, KindServerSilent, KindDiskFilling, KindDiskFull,
 	KindDeployFailed, KindRunFailed, KindRunMissed, KindCheckinMissed, KindCertExpiring, KindBackupFailing, KindBackupLate,
 	KindStorageFull, KindPlatformBackup, KindControlOffline, KindAssistantCap, KindChannelFailing, KindUnreachable, KindWrongPort,
-	KindRestoreTestFailed, KindRestoreTestSkipped, KindRestoreTestNone, KindLimit}
+	KindRestoreTestFailed, KindRestoreTestSkipped, KindRestoreTestNone, KindLimit, KindDatabaseSignIn}
 
 // RemindAfter is how often an open alert is said again.
 const RemindAfter = 24 * time.Hour

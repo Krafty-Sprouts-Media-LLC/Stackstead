@@ -311,7 +311,14 @@ func Automatic(box *secrets.Box) func(ctx context.Context, q db.Querier, s servi
 				if err != nil {
 					return nil, err
 				}
-				u := neturl.URL{Scheme: "postgresql", User: neturl.UserPassword(PostgresUser(ds), pw), Host: d.Name + ":5432", Path: "/" + PostgresDB(ds)}
+				user := PostgresUser(ds)
+				// The app's own user once made and proved (design 5.4).
+				if name, own, ok, err := ownUser(ctx, q, box, s.WorkspaceID, d.ID, s.ID); err != nil {
+					return nil, err
+				} else if ok {
+					user, pw = name, own
+				}
+				u := neturl.URL{Scheme: "postgresql", User: neturl.UserPassword(user, pw), Host: d.Name + ":5432", Path: "/" + PostgresDB(ds)}
 				base, url = "DATABASE_URL", u.String()
 			case Redis:
 				conf, err := variables.ValueOf(ctx, q, box, s.WorkspaceID, d.ID, "REDIS_CONFIG")
@@ -351,6 +358,7 @@ func getDatabase(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID) (
 func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 	registerInsideActions(reg)
 	registerChangesActions(reg)
+	registerUserActions(reg)
 	reg.Register(actions.Definition{
 		Name: "database.create", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {

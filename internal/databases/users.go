@@ -1,0 +1,620 @@
+// Each linked app its own PostgreSQL user, and the proof (Phase 9 database
+// tools, design 5.4). Every minute the control server:
+//
+//   - makes a user for each app linked to a running PostgreSQL database that
+//     has none (named by UserName, a made password sealed like the other
+//     secrets), unless the app set its own address: then nothing is made or
+//     moved;
+//   - proves each user once an hour: the helper signs in with it from the
+//     app's own private network. A failure puts the user back (made again,
+//     its password set) and tries once more; if it still fails, an alert
+//     says the app cannot reach its database, and it clears when a proof
+//     passes;
+//   - removes the user of a link that went away, once the app no longer
+//     runs with it (its next deploy, or it stopped or was deleted).
+//
+// An app's address carries its own user only once that user was made and
+// proved; until then, and for its running copies until their next deploy,
+// the shared owner user keeps working. Stackstead's own work (backups,
+// snapshots, restores, the tunnel, Look inside) keeps the owner user.
+package databases
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// KindSignIn is the alert of an app that cannot sign in to its database.
+const KindSignIn = alerts.KindDatabaseSignIn
+
+// ProveEvery is how often each user's sign-in is proved.
+const ProveEvery = time.Hour
+
+// proveAgainAfter is how soon a failed proof is tried again.
+const proveAgainAfter = 5 * time.Minute
+
+// userJobWait is how long one user job may take on the server.
+const userJobWait = 2 * time.Minute
+
+func userAAD(id uuid.UUID) string { return "database_users:" + id.String() }
+
+// AppUser is a user Stackstead made for an app in a database. Its password
+// is never part of it.
+type AppUser struct {
+	ID         uuid.UUID  `json:"id"`
+	DatabaseID uuid.UUID  `json:"databaseId"`
+	ServiceID  *uuid.UUID `json:"serviceId"`
+	Name       string     `json:"name"`
+	Active     bool       `json:"active"`
+	MadeAt     *time.Time `json:"madeAt"`
+	ProofAt    *time.Time `json:"proofAt"`
+	ProvedAt   *time.Time `json:"provedAt"`
+	ProofError string     `json:"proofError,omitempty"`
+	UnlinkedAt *time.Time `json:"unlinkedAt"`
+}
+
+const userCols = `id, database_id, service_id, name, active, made_at, proof_at, proved_at, proof_error, unlinked_at`
+
+func scanUser(r pgx.Row) (AppUser, error) {
+	var u AppUser
+	err := r.Scan(&u.ID, &u.DatabaseID, &u.ServiceID, &u.Name, &u.Active, &u.MadeAt, &u.ProofAt, &u.ProvedAt, &u.ProofError, &u.UnlinkedAt)
+	return u, err
+}
+
+// UsersOf lists the users Stackstead made in a database, by name.
+func UsersOf(ctx context.Context, q db.Querier, wsID, databaseID uuid.UUID) ([]AppUser, error) {
+	rows, err := q.Query(ctx, `select `+userCols+` from database_users where workspace_id = $1 and database_id = $2 order by name`, wsID, databaseID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (AppUser, error) { return scanUser(r) })
+}
+
+// ownUser is the user an app's address carries for a database, with its
+// password: the app's own once made and proved, else ok is false and the
+// owner user is used.
+func ownUser(ctx context.Context, q db.Querier, box *secrets.Box, wsID, databaseID, appID uuid.UUID) (name, password string, ok bool, err error) {
+	var id uuid.UUID
+	var sealed []byte
+	err = q.QueryRow(ctx, `select id, name, password_sealed from database_users where workspace_id = $1 and database_id = $2
+		and service_id = $3 and active and made_at is not null and proved_at is not null and unlinked_at is null`,
+		wsID, databaseID, appID).Scan(&id, &name, &sealed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", false, nil
+	}
+	if err != nil {
+		return "", "", false, err
+	}
+	pw, err := box.Open(sealed, userAAD(id))
+	if err != nil {
+		return "", "", false, err
+	}
+	return name, string(pw), true, nil
+}
+
+// SetsOwnAddress reports whether an app set the variable key itself (for
+// the app, or for every part of its environment): then Stackstead fills in
+// nothing there and makes no user for it.
+func SetsOwnAddress(ctx context.Context, q db.Querier, wsID, appID uuid.UUID, key string) (bool, error) {
+	var own bool
+	err := q.QueryRow(ctx, `select exists (select 1 from variables v join services s on s.environment_id = v.environment_id
+		where s.id = $2 and v.workspace_id = $1 and v.name = $3 and (v.service_id = s.id or v.service_id is null)
+		and (v.next is not null or v.live is not null))`, wsID, appID, key).Scan(&own)
+	return own, err
+}
+
+// addressKey is the variable a database's address goes in for an app: the
+// first linked PostgreSQL gets DATABASE_URL, the others DATABASE_URL_<NAME>
+// (as Automatic fills them in).
+func addressKey(ctx context.Context, q db.Querier, wsID, databaseID, appID uuid.UUID) (string, error) {
+	rows, err := q.Query(ctx, `select d.id, d.name from database_links l join services d on d.id = l.database_id
+		where l.service_id = $1 and d.workspace_id = $2 and d.settings->'database'->>'engine' = 'postgres'
+		order by l.created_at, d.name`, appID, wsID)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	first := true
+	for rows.Next() {
+		var id uuid.UUID
+		var name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return "", err
+		}
+		if id == databaseID {
+			if first {
+				return "DATABASE_URL", nil
+			}
+			return "DATABASE_URL_" + strings.ToUpper(strings.ReplaceAll(name, "-", "_")), nil
+		}
+		first = false
+	}
+	return "DATABASE_URL", rows.Err()
+}
+
+// Jobs sends a job to a server's helper and waits for its answer.
+type Jobs interface {
+	RunJob(ctx context.Context, server uuid.UUID, j proto.Job, logs func(proto.JobLog)) (proto.JobResult, error)
+}
+
+// Alerter opens and resolves alerts.
+type Alerter interface {
+	Raise(ctx context.Context, a alerts.Alert) error
+	Clear(ctx context.Context, ws *uuid.UUID, kind string, subject uuid.UUID) error
+}
+
+// Users makes, proves and removes apps' own users.
+type Users struct {
+	Pool   *pgxpool.Pool
+	Box    *secrets.Box
+	Reg    *actions.Registry
+	Jobs   Jobs
+	Alerts Alerter
+	Now    func() time.Time
+	Logf   func(string, ...any)
+}
+
+func (u *Users) now() time.Time {
+	if u.Now != nil {
+		return u.Now()
+	}
+	return time.Now()
+}
+
+func (u *Users) logf(format string, args ...any) {
+	if u.Logf != nil {
+		u.Logf(format, args...)
+	}
+}
+
+// Run does Tick every minute until ctx ends.
+func (u *Users) Run(ctx context.Context) {
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		if err := u.Tick(ctx); err != nil && ctx.Err() == nil {
+			u.logf("database users: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// Tick makes the users that are missing, proves the ones due, and removes
+// the ones no longer used.
+func (u *Users) Tick(ctx context.Context) error {
+	return errors.Join(u.makeMissing(ctx), u.proveDue(ctx), u.removeUnused(ctx))
+}
+
+// target is a database and app pair, with what a job needs.
+type target struct {
+	ws, dbID, appID, server uuid.UUID
+	project                 uuid.UUID
+	appName, partName       string
+	dbName                  string
+	ref                     proto.DBRef
+}
+
+func (u *Users) system(ws uuid.UUID, in any) actions.Call {
+	return actions.Call{Actor: actions.Actor{Kind: actions.ActorSystem, Label: "Stackstead", Role: tenancy.RoleOwner}, WorkspaceID: ws, Input: raw(in)}
+}
+
+// targetOf reads what a job on databaseID for appID needs.
+func (u *Users) targetOf(ctx context.Context, ws, databaseID, appID uuid.UUID) (target, error) {
+	t := target{ws: ws, dbID: databaseID, appID: appID}
+	var raw []byte
+	err := u.Pool.QueryRow(ctx, `select d.name, d.settings->'database', e.server_id, p.id, p.name, coalesce(s.name, '')
+		from services d join environments e on e.id = d.environment_id join projects p on p.id = e.project_id
+		left join services s on s.id = $3
+		where d.workspace_id = $1 and d.id = $2`, ws, databaseID, appID).Scan(&t.dbName, &raw, &t.server, &t.project, &t.appName, &t.partName)
+	if err != nil {
+		return t, err
+	}
+	var d Settings
+	if err := json.Unmarshal(raw, &d); err != nil {
+		return t, err
+	}
+	t.ref = *Ref(databaseID.String(), d)
+	return t, nil
+}
+
+// job runs one user job and gives its answer, or the reason it failed.
+func (u *Users) job(ctx context.Context, t target, j proto.DBUserJob) (proto.DBUserResult, error) {
+	j.Database = t.ref
+	jctx, cancel := context.WithTimeout(ctx, userJobWait+30*time.Second)
+	defer cancel()
+	res, err := u.Jobs.RunJob(jctx, t.server, proto.Job{ID: uuid.NewString(), Kind: proto.JobDBUser, DBUser: &j, Timeout: userJobWait}, nil)
+	if err != nil {
+		return proto.DBUserResult{}, errors.New("the server is not connected")
+	}
+	out := proto.DBUserResult{}
+	if res.DBUser != nil {
+		out = *res.DBUser
+	}
+	if !res.OK {
+		msg := cmpOr(out.Error, res.Message, "the helper could not do it; update the helper")
+		return out, errors.New(strings.TrimSuffix(msg, "."))
+	}
+	return out, nil
+}
+
+// raw is v as JSON, for an action's input.
+func raw(v any) json.RawMessage {
+	b, _ := json.Marshal(v)
+	return b
+}
+
+func cmpOr(s ...string) string {
+	for _, x := range s {
+		if x != "" {
+			return x
+		}
+	}
+	return ""
+}
+
+// password opens a user's password.
+func (u *Users) password(ctx context.Context, id uuid.UUID) (string, error) {
+	var sealed []byte
+	if err := u.Pool.QueryRow(ctx, `select password_sealed from database_users where id = $1`, id).Scan(&sealed); err != nil {
+		return "", err
+	}
+	pw, err := u.Box.Open(sealed, userAAD(id))
+	return string(pw), err
+}
+
+// makeMissing makes a user for each linked app of a running PostgreSQL that
+// has none, and finishes ones whose making did not finish.
+func (u *Users) makeMissing(ctx context.Context) error {
+	rows, err := u.Pool.Query(ctx, `select d.workspace_id, l.database_id, l.service_id from database_links l
+		join services d on d.id = l.database_id join services s on s.id = l.service_id
+		where d.settings->'database'->>'engine' = 'postgres' and d.status = 'running'
+		and not exists (select 1 from database_users x where x.database_id = l.database_id and x.service_id = l.service_id
+			and x.active and (x.made_at is not null or x.proof_at > $1))
+		order by l.created_at`, u.now().Add(-proveAgainAfter))
+	if err != nil {
+		return err
+	}
+	type pair struct{ ws, db, app uuid.UUID }
+	var all []pair
+	for rows.Next() {
+		var p pair
+		if err := rows.Scan(&p.ws, &p.db, &p.app); err != nil {
+			rows.Close()
+			return err
+		}
+		all = append(all, p)
+	}
+	rows.Close()
+	var errs []error
+	for _, p := range all {
+		if err := u.makeOne(ctx, p.ws, p.db, p.app); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// maxNameTries is how many names a make tries when the database already
+// has users by those names (ones Stackstead did not make).
+const maxNameTries = 5
+
+func (u *Users) makeOne(ctx context.Context, ws, dbID, appID uuid.UUID) error {
+	t, err := u.targetOf(ctx, ws, dbID, appID)
+	if err != nil {
+		return err
+	}
+	key, err := addressKey(ctx, u.Pool, ws, dbID, appID)
+	if err != nil {
+		return err
+	}
+	if own, err := SetsOwnAddress(ctx, u.Pool, ws, appID, key); err != nil || own {
+		return err // Review Focus 3: an app with its own address is left alone
+	}
+	// The pending row: made here, finished by database.user.made.
+	var id uuid.UUID
+	var name string
+	err = u.Pool.QueryRow(ctx, `select id, name from database_users where database_id = $1 and service_id = $2 and active and made_at is null`,
+		dbID, appID).Scan(&id, &name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		id, name, err = u.pending(ctx, t, nil)
+	}
+	if err != nil {
+		return err
+	}
+	pw, err := u.password(ctx, id)
+	if err != nil {
+		return err
+	}
+	for try := 0; ; try++ {
+		res, err := u.job(ctx, t, proto.DBUserJob{Op: proto.DBUserMake, User: name, Password: pw})
+		if err == nil {
+			break
+		}
+		if !res.Taken || try == maxNameTries {
+			// Tried again in 5 minutes; the app keeps the shared user.
+			_, _ = u.Pool.Exec(ctx, `update database_users set proof_at = $2, proof_error = $3 where id = $1`, id, u.now(), err.Error())
+			return fmt.Errorf("making %s in %s: %w", name, t.dbName, err)
+		}
+		// The database already has a user by that name: take the next.
+		taken := map[string]bool{name: true}
+		if name, err = u.rename(ctx, t, id, taken); err != nil {
+			return err
+		}
+	}
+	if _, err := u.Reg.Execute(ctx, "database.user.made", u.system(ws, map[string]any{"userId": id})); err != nil {
+		return err
+	}
+	return u.prove(ctx, t, id, name, pw)
+}
+
+// pending records a user to make, named for its app and part.
+func (u *Users) pending(ctx context.Context, t target, also map[string]bool) (uuid.UUID, string, error) {
+	taken, err := u.takenIn(ctx, t, also)
+	if err != nil {
+		return uuid.Nil, "", err
+	}
+	name := UserName(t.appName, t.partName, taken)
+	id := uuid.Must(uuid.NewV7())
+	sealed, err := u.Box.Seal([]byte(Password()), userAAD(id))
+	if err != nil {
+		return uuid.Nil, "", err
+	}
+	_, err = u.Pool.Exec(ctx, `insert into database_users (id, workspace_id, database_id, service_id, name, password_sealed)
+		values ($1, $2, $3, $4, $5, $6)`, id, t.ws, t.dbID, t.appID, name, sealed)
+	return id, name, err
+}
+
+// takenIn is the names a new user in t's database may not take: Stackstead's
+// users there, the owner user, the read-only user, and also.
+func (u *Users) takenIn(ctx context.Context, t target, also map[string]bool) (func(string) bool, error) {
+	rows, err := u.Pool.Query(ctx, `select name from database_users where database_id = $1`, t.dbID)
+	if err != nil {
+		return nil, err
+	}
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	used := map[string]bool{t.ref.User: true, "stackstead_reader": true}
+	for _, n := range names {
+		used[n] = true
+		used[otherName(n)] = true // the turn-taking partner (password changes)
+	}
+	return func(n string) bool { return used[n] || also[n] || used[otherName(n)] }, nil
+}
+
+// rename gives a pending user the next free name.
+func (u *Users) rename(ctx context.Context, t target, id uuid.UUID, also map[string]bool) (string, error) {
+	var cur string
+	if err := u.Pool.QueryRow(ctx, `select name from database_users where id = $1`, id).Scan(&cur); err != nil {
+		return "", err
+	}
+	also[cur] = true
+	taken, err := u.takenIn(ctx, t, also)
+	if err != nil {
+		return "", err
+	}
+	name := UserName(t.appName, t.partName, taken)
+	_, err = u.Pool.Exec(ctx, `update database_users set name = $2 where id = $1 and made_at is null`, id, name)
+	return name, err
+}
+
+// proveDue proves each made user whose proof is due, where its database and
+// app run.
+func (u *Users) proveDue(ctx context.Context) error {
+	now := u.now()
+	rows, err := u.Pool.Query(ctx, `select x.workspace_id, x.database_id, x.service_id, x.id, x.name from database_users x
+		join services d on d.id = x.database_id join services s on s.id = x.service_id
+		where x.active and x.made_at is not null and x.unlinked_at is null and d.status = 'running' and s.status = 'running'
+		and (x.proof_at is null or x.proof_at < $1 or (x.proof_error <> '' and x.proof_at < $2))`,
+		now.Add(-ProveEvery), now.Add(-proveAgainAfter))
+	if err != nil {
+		return err
+	}
+	type due struct {
+		ws, db, app, id uuid.UUID
+		name            string
+	}
+	var all []due
+	for rows.Next() {
+		var d due
+		if err := rows.Scan(&d.ws, &d.db, &d.app, &d.id, &d.name); err != nil {
+			rows.Close()
+			return err
+		}
+		all = append(all, d)
+	}
+	rows.Close()
+	var errs []error
+	for _, d := range all {
+		t, err := u.targetOf(ctx, d.ws, d.db, d.app)
+		if err == nil {
+			var pw string
+			if pw, err = u.password(ctx, d.id); err == nil {
+				err = u.prove(ctx, t, d.id, d.name, pw)
+			}
+		}
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// prove signs in with a user from its app's network and records how it
+// went. A failure puts the user back as it should be and tries once more
+// before it is shown and alerted.
+func (u *Users) prove(ctx context.Context, t target, id uuid.UUID, name, pw string) error {
+	j := proto.DBUserJob{Op: proto.DBUserProve, User: name, Password: pw, AppID: t.appID.String(), Host: t.dbName}
+	_, err := u.job(ctx, t, j)
+	if err != nil && !strings.Contains(err.Error(), "not connected") {
+		// A restored or moved database may have lost the user: make it again.
+		if _, eerr := u.job(ctx, t, proto.DBUserJob{Op: proto.DBUserEnsure, User: name, Password: pw}); eerr == nil {
+			_, err = u.job(ctx, t, j)
+		}
+	}
+	now := u.now()
+	if err != nil {
+		if strings.Contains(err.Error(), "not connected") {
+			return nil // nothing was tried; the server's own alert says it
+		}
+		msg := strings.ReplaceAll(err.Error(), pw, "…")
+		if _, xerr := u.Pool.Exec(ctx, `update database_users set proof_at = $2, proof_error = $3 where id = $1`, id, now, msg); xerr != nil {
+			return xerr
+		}
+		if u.Alerts != nil {
+			if aerr := u.Alerts.Raise(ctx, signInAlert(t, name, msg)); aerr != nil {
+				u.logf("database users: could not raise the sign-in alert: %v", aerr)
+			}
+		}
+		return nil
+	}
+	if _, xerr := u.Pool.Exec(ctx, `update database_users set proof_at = $2, proved_at = $2, proof_error = '' where id = $1`, id, now); xerr != nil {
+		return xerr
+	}
+	if u.Alerts != nil {
+		if aerr := u.Alerts.Clear(ctx, &t.ws, KindSignIn, t.appID); aerr != nil {
+			u.logf("database users: could not resolve the sign-in alert: %v", aerr)
+		}
+	}
+	return nil
+}
+
+// signInAlert says an app cannot sign in to its database: an outage, as
+// the app cannot reach its data.
+func signInAlert(t target, user, reason string) alerts.Alert {
+	who := t.appName + " " + t.partName
+	return alerts.Alert{WorkspaceID: &t.ws, Kind: KindSignIn, SubjectKind: "service", SubjectID: t.appID, Name: who, Severity: alerts.Outage,
+		Title:   "Cannot sign in to its database: " + who,
+		What:    who + " could not sign in to " + t.dbName + " as " + user + ", its own user, from its private network.",
+		Matters: "The app cannot read or write its data while this lasts.",
+		Todo:    "Open " + t.dbName + " to read the reason. Stackstead puts the user back and tries again every 5 minutes; check that " + t.dbName + " is running.",
+		Detail:  reason,
+		Link:    "/w/" + t.ws.String() + "/projects/" + t.project.String() + "?part=" + url.QueryEscape(t.dbName),
+	}
+}
+
+// removeUnused marks users whose link went away, and removes from the
+// database the ones no app runs with any more.
+func (u *Users) removeUnused(ctx context.Context) error {
+	if _, err := u.Pool.Exec(ctx, `update database_users x set unlinked_at = now() where x.unlinked_at is null and (x.service_id is null
+		or not exists (select 1 from database_links l where l.database_id = x.database_id and l.service_id = x.service_id))`); err != nil {
+		return err
+	}
+	// Gone from the app: deleted, not running, or deployed since the unlink
+	// (its new copies have the new address).
+	rows, err := u.Pool.Query(ctx, `select x.workspace_id, x.database_id, coalesce(x.service_id, '00000000-0000-0000-0000-000000000000'), x.id, x.name
+		from database_users x join services d on d.id = x.database_id left join services s on s.id = x.service_id
+		where x.unlinked_at is not null and d.status = 'running' and (s.id is null or s.status <> 'running' or exists (
+			select 1 from deployments p where x.service_id = any(p.service_ids) and p.status = 'succeeded' and p.started_at > x.unlinked_at))`)
+	if err != nil {
+		return err
+	}
+	type gone struct {
+		ws, db, app, id uuid.UUID
+		name            string
+	}
+	var all []gone
+	for rows.Next() {
+		var g gone
+		if err := rows.Scan(&g.ws, &g.db, &g.app, &g.id, &g.name); err != nil {
+			rows.Close()
+			return err
+		}
+		all = append(all, g)
+	}
+	rows.Close()
+	var errs []error
+	for _, g := range all {
+		t, err := u.targetOf(ctx, g.ws, g.db, g.app)
+		if err == nil {
+			if _, err = u.job(ctx, t, proto.DBUserJob{Op: proto.DBUserDrop, User: g.name}); err == nil {
+				_, err = u.Reg.Execute(ctx, "database.user.removed", u.system(g.ws, map[string]any{"userId": g.id}))
+			}
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("removing %s: %w", g.name, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// registerUserActions adds database.user.made and database.user.removed,
+// which Stackstead itself calls once the database has the user, or no
+// longer has it, so each is in Activity. No password is in either.
+func registerUserActions(reg *actions.Registry) {
+	load := func(ctx context.Context, tx pgx.Tx, c actions.Call) (AppUser, string, string, error) {
+		var in struct{ UserID uuid.UUID }
+		if err := c.Decode(&in); err != nil {
+			return AppUser{}, "", "", err
+		}
+		x, err := scanUser(tx.QueryRow(ctx, `select `+userCols+` from database_users where workspace_id = $1 and id = $2`, c.WorkspaceID, in.UserID))
+		if err != nil {
+			return x, "", "", err
+		}
+		var dbName, appName string
+		err = tx.QueryRow(ctx, `select d.name, coalesce(s.name, 'a deleted app') from services d left join services s on s.id = $2
+			where d.id = $1`, x.DatabaseID, x.ServiceID).Scan(&dbName, &appName)
+		return x, dbName, appName, err
+	}
+	reg.Register(actions.Definition{
+		Name: "database.user.made", Risk: actions.RiskSafe, MinRole: tenancy.RoleOwner,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			if c.Actor.Kind != actions.ActorSystem {
+				return actions.Result{}, actions.Invalid("Stackstead makes apps' users itself.")
+			}
+			x, dbName, appName, err := load(ctx, tx, c)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if _, err := tx.Exec(ctx, `update database_users set made_at = now() where id = $1`, x.ID); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{Output: map[string]any{"id": x.ID}, Activity: activity.Entry{
+				Summary: "Made " + x.Name + " in " + dbName + ", " + appName + "’s own user. " + appName +
+					" signs in as it from its next deploy; until then it keeps the shared user.",
+				TargetKind: "service", TargetID: x.DatabaseID.String(),
+			}}, nil
+		},
+	})
+	reg.Register(actions.Definition{
+		Name: "database.user.removed", Risk: actions.RiskSafe, MinRole: tenancy.RoleOwner,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			if c.Actor.Kind != actions.ActorSystem {
+				return actions.Result{}, actions.Invalid("Stackstead removes apps' users itself.")
+			}
+			x, dbName, appName, err := load(ctx, tx, c)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if _, err := tx.Exec(ctx, `delete from database_users where id = $1`, x.ID); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{Output: map[string]any{"id": x.ID}, Activity: activity.Entry{
+				Summary:    "Removed " + x.Name + " from " + dbName + ": " + appName + " no longer uses it.",
+				TargetKind: "service", TargetID: x.DatabaseID.String(),
+			}}, nil
+		},
+	})
+}

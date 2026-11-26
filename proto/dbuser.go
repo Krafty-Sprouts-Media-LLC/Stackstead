@@ -1,0 +1,36 @@
+// Each linked app's own PostgreSQL user (Phase 9 database tools, design
+// 5.4): a helper job that makes, puts back or removes one user in a
+// database (as the database's owner user, inside its container), or proves
+// that an app can sign in with it from the app's own private network. The
+// password travels only in this job, to the helper, and is never logged.
+package proto
+
+// JobDBUser makes, removes or proves an app's database user.
+const JobDBUser JobKind = "dbUser"
+
+// What a JobDBUser does.
+const (
+	DBUserMake   = "make"   // a new user; Taken when the name is already used
+	DBUserEnsure = "ensure" // the user as it should be: made again, or its password set
+	DBUserDrop   = "drop"   // its sessions ended, anything it owns given to the owner, then removed
+	DBUserProve  = "prove"  // signs in with it from the app's private network
+)
+
+// DBUserJob is a JobDBUser's work.
+type DBUserJob struct {
+	Database DBRef  `json:"database"`
+	Op       string `json:"op"`
+	User     string `json:"user"`
+	Password string `json:"password,omitempty"` // make, ensure, prove
+	// AppID is the app that signs in (prove): the helper uses its network.
+	AppID string `json:"appId,omitempty"`
+	// Host is the database's name on the app's network (prove).
+	Host string `json:"host,omitempty"`
+}
+
+// DBUserResult is a JobDBUser's answer: Taken when make found the name
+// used; Error the database's or psql's own words when it failed.
+type DBUserResult struct {
+	Taken bool   `json:"taken,omitempty"`
+	Error string `json:"error,omitempty"`
+}

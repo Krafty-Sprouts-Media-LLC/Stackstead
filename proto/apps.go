@@ -322,6 +322,8 @@ type Job struct {
 	Import *ImportJob `json:"import,omitempty"`
 	// DBQuery is a look inside a database (proto/dbquery.go).
 	DBQuery *DBQueryJob `json:"dbQuery,omitempty"`
+	// DBUser makes, removes or proves an app's database user (proto/dbuser.go).
+	DBUser *DBUserJob `json:"dbUser,omitempty"`
 }
 
 // JobResult is a step's outcome. Helper -> brain.
@@ -352,6 +354,8 @@ type JobResult struct {
 	Import *ImportResult `json:"import,omitempty"`
 	// DBQuery is what a look inside a database found.
 	DBQuery *DBQueryResult `json:"dbQuery,omitempty"`
+	// DBUser is a JobDBUser's answer.
+	DBUser *DBUserResult `json:"dbUser,omitempty"`
 }
 
 // JobRun is one finished run of a scheduled job. Helper -> brain.
