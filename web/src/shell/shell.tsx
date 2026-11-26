@@ -24,7 +24,7 @@ import { type ReactNode, useEffect, useState } from 'react'
 import { alertCountQuery } from '@/api/alerts'
 import { projectsQuery, type WorkspaceDeployment, workspaceDeploymentsQuery } from '@/api/apps'
 import { controlInfoQuery, updatesQuery } from '@/api/updates'
-import { Dock } from '@/assistant/Dock'
+import { Dock, waitingCount } from '@/assistant/Dock'
 import { AssistantProvider, useOptionalAssistant } from '@/assistant/useAssistant'
 import { useMe } from '@/auth/session'
 import { PRODUCT_NAME } from '@/brand'
@@ -373,6 +373,14 @@ function PlatformNav({ folded, running, onFind }: { folded: boolean; running: nu
 								>
 									<SparklesIcon className={NAV_ICON} />
 									<span className={cn('flex-1', folded && 'sr-only')}>Assistant</span>
+									{!folded && waitingCount() === 0 && (
+										<span
+											className="ml-auto rounded-full px-1.5 text-tag text-ink-3"
+											title="Waiting for your OK: coming soon"
+										>
+											0
+										</span>
+									)}
 									{!folded && <kbd className={cn(KBD, 'ml-auto')}>{shortcutLabel().slice(0, -1)}J</kbd>}
 								</button>
 							</div>
@@ -570,11 +578,12 @@ function Frame({ children }: { children: ReactNode }) {
 					<main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
 						<div className="mx-auto w-full max-w-350 px-4 pt-5.5 pb-10 md:px-7">{children}</div>
 					</main>
-					{ws && <Dock ws={ws.id} />}
 				</div>
 				{ws && <SearchDialog open={finding} onOpenChange={setFinding} />}
 				{ws && <ChangesBar ws={ws.id} path={path} />}
 			</div>
+			{/* The dock is the full height of the screen beside the page; the top bar narrows to meet it (v6 .aipanel). */}
+			{ws && <Dock ws={ws.id} />}
 		</div>
 	)
 }
