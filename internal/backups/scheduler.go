@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -63,11 +64,16 @@ type Scheduler struct {
 	d    *Deps
 	wg   sync.WaitGroup
 	kick chan struct{}
+	// testing is set while a restore-test run goes on, so the tick never
+	// starts a second one (single flight).
+	testing atomic.Bool
+	// runTest restores and checks one part; Deps.RunTest unless a test swaps it.
+	runTest func(context.Context, PartRef) (TestResult, error)
 }
 
 // NewScheduler makes the scheduler; "Back up now" kicks it.
 func NewScheduler(d *Deps) *Scheduler {
-	s := &Scheduler{d: d, kick: make(chan struct{}, 1)}
+	s := &Scheduler{d: d, kick: make(chan struct{}, 1), runTest: d.RunTest}
 	d.kick = s.Kick
 	return s
 }
@@ -139,7 +145,7 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 		{"removing old undo points", s.forgetUndo},
 		{"pruning storages", s.prune},
 		{"looking for late backups", s.late},
-		{"running restore tests", s.runRestoreTests},
+		{"handing off restore tests", s.startRestoreTests},
 		{"removing old test copies", s.d.cleanCopies},
 		{"removing data replaced over 7 days ago", s.d.removeReplaced},
 	} {
