@@ -6,7 +6,6 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
-import { rememberPlace } from './recent'
 
 afterEach(() => localStorage.clear())
 
@@ -78,15 +77,16 @@ describe('Find anything', () => {
 		)
 	})
 
-	it('with nothing typed it shows what waits for you, then the last places', async () => {
-		rememberPlace('w1', { label: 'booking-api', hint: 'Customer Portal', href: '/w1/apps/p1' })
+	it('with nothing typed it shows Go to (the pages) and Do', async () => {
 		api()
 		renderAt('/w1')
 		const dialog = await open()
-		const waiting = await within(dialog).findByRole('group', { name: 'Waiting for you' })
-		expect(within(waiting).getByText("portal-web's last deploy failed")).toBeInTheDocument()
-		const recent = within(dialog).getByRole('group', { name: 'Recent' })
-		expect(within(recent).getByText('booking-api')).toBeInTheDocument()
+		const goTo = await within(dialog).findByRole('group', { name: 'Go to' })
+		expect(within(goTo).getByRole('option', { name: /^Apps/ })).toBeInTheDocument()
+		const doGroup = within(dialog).getByRole('group', { name: 'Do' })
+		expect(within(doGroup).getByRole('option', { name: /^Add an app/ })).toBeInTheDocument()
+		expect(within(doGroup).getByRole('option', { name: /^Add a server/ })).toBeInTheDocument()
+		expect(within(doGroup).getByRole('option', { name: /^Ask the assistant/ })).toBeInTheDocument()
 	})
 
 	it('typing groups what it finds, five each, and says how many more', async () => {
@@ -114,9 +114,9 @@ describe('Find anything', () => {
 		renderAt('/w1')
 		const dialog = await open()
 		await userEvent.type(within(dialog).getByRole('combobox'), 'api')
-		const services = await within(dialog).findByRole('group', { name: 'Services' })
-		expect(within(services).getAllByRole('option')).toHaveLength(5)
-		expect(within(services).getByText('3 more')).toBeInTheDocument()
+		const parts = await within(dialog).findByRole('group', { name: 'Parts' })
+		expect(within(parts).getAllByRole('option')).toHaveLength(5)
+		expect(within(parts).getByText('3 more')).toBeInTheDocument()
 		expect(within(dialog).queryByRole('group', { name: 'People' })).not.toBeInTheDocument()
 	})
 
@@ -167,13 +167,13 @@ describe('Find anything', () => {
 		expect(within(acts).queryByRole('option', { name: /Delete/ })).not.toBeInTheDocument()
 	})
 
-	it('nothing found says what it looked through', async () => {
+	it('nothing found says "Nothing called that." and offers to ask the assistant', async () => {
 		api({ [`GET ${W}/search?q=zzz`]: { body: { query: 'zzz', groups: [], looked } } })
 		renderAt('/w1')
 		const dialog = await open()
 		await userEvent.type(within(dialog).getByRole('combobox'), 'zzz')
-		expect(await within(dialog).findByText('Nothing is called "zzz"')).toBeInTheDocument()
-		expect(within(dialog).getByText(/11 services, 4 servers, 37 deployments, 3 people/)).toBeInTheDocument()
+		expect(await within(dialog).findByText('Nothing called that.')).toBeInTheDocument()
+		expect(within(dialog).getByRole('option', { name: /Ask the assistant: "zzz"/ })).toBeInTheDocument()
 	})
 
 	it('a failing search says it could not search, not "nothing"', async () => {
@@ -187,7 +187,7 @@ describe('Find anything', () => {
 		const dialog = await open()
 		await userEvent.type(within(dialog).getByRole('combobox'), 'boom')
 		expect(await within(dialog).findByText(/Could not search/)).toBeInTheDocument()
-		expect(within(dialog).queryByText(/Nothing is called/)).not.toBeInTheDocument()
+		expect(within(dialog).queryByText(/Nothing called that/)).not.toBeInTheDocument()
 	})
 })
 
@@ -200,7 +200,7 @@ describe('Find anything: Logs', () => {
 		renderAt('/w1')
 		const dialog = await open()
 		await userEvent.type(within(dialog).getByRole('combobox'), 'to')
-		await waitFor(() => expect(within(dialog).queryByText(/Nothing is called/)).toBeInTheDocument())
+		await waitFor(() => expect(within(dialog).queryByText(/Nothing called that/)).toBeInTheDocument())
 		expect(within(dialog).queryByRole('group', { name: 'Logs' })).not.toBeInTheDocument()
 		await userEvent.type(within(dialog).getByRole('combobox'), 'm')
 		expect(await within(dialog).findByRole('group', { name: 'Logs' })).toBeInTheDocument()
@@ -350,7 +350,7 @@ describe('Find anything, final review', () => {
 		})
 		const router = renderAt('/w1')
 		const dialog = await open()
-		await within(dialog).findByRole('group', { name: 'Waiting for you' })
+		await within(dialog).findByRole('group', { name: 'Go to' })
 		await userEvent.type(within(dialog).getByRole('combobox'), 'api{Enter}')
 		await waitFor(() => expect(router.state.location.pathname).toBe('/w1/apps/p1'))
 	})

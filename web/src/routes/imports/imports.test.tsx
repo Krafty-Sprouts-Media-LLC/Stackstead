@@ -8,7 +8,6 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Move, MoveItem } from '@/api/imports'
-import { newItems } from '@/shell/new-menu'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 afterEach(() => localStorage.clear())
@@ -93,12 +92,6 @@ function api(m: Move, extra: Record<string, Reply | ((b: unknown) => Reply)> = {
 }
 
 describe('Moving in from Dokploy', () => {
-	it('only owners see Import from Dokploy', () => {
-		const ids = (role: 'owner' | 'admin') => newItems({ role, serverCount: 1 }).map((i) => i.id)
-		expect(ids('owner')).toContain('dokploy')
-		expect(ids('admin')).not.toContain('dokploy')
-	})
-
 	it("connect shows each server's SSH line with a copy button", async () => {
 		api(move())
 		renderAt('/w1/imports/m1')
