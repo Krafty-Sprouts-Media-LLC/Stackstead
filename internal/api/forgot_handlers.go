@@ -44,42 +44,46 @@ func (s *server) forgot(w http.ResponseWriter, r *http.Request) {
 		answer()
 		return
 	}
-	tx, err := s.Pool.Begin(r.Context())
+	// Answered at once, before the address is even looked up: the lookup,
+	// the stored link, Activity and the email all happen afterwards, so
+	// neither the time taken nor an error tells an address with an account
+	// from one without.
+	answer()
+	go s.sendSelfLink(email)
+}
+
+// sendSelfLink makes and sends a password link for email, if it has an
+// account. Nothing is stored, sent or recorded for one without. The link is
+// never logged.
+func (s *server) sendSelfLink(email string) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		WriteError(w, err, s.Logf)
+		s.Logf("forgot your password: %v", err)
 		return
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	token, u, ok, err := s.Store.NewSelfLink(r.Context(), tx, email)
+	token, u, ok, err := s.Store.NewSelfLink(ctx, tx, email)
 	if err != nil {
-		WriteError(w, err, s.Logf)
+		s.Logf("forgot your password: %v", err)
 		return
 	}
 	if !ok {
-		// No account: nothing stored, nothing sent, nothing recorded.
-		answer()
 		return
 	}
-	if err := activity.Insert(r.Context(), tx, activity.Entry{
+	if err := activity.Insert(ctx, tx, activity.Entry{
 		ActorKind: string(actions.ActorPerson), ActorID: &u.ID, ActorLabel: u.Email, Action: "auth.password_link_self",
 		TargetKind: "user", TargetID: u.Email, Summary: "Asked for a password link by email",
 	}); err != nil {
-		WriteError(w, err, s.Logf)
+		s.Logf("forgot your password: %v", err)
 		return
 	}
-	if err := tx.Commit(r.Context()); err != nil {
-		WriteError(w, err, s.Logf)
+	if err := tx.Commit(ctx); err != nil {
+		s.Logf("forgot your password: %v", err)
 		return
 	}
-	// Sent after answering, so the time taken does not tell an address with
-	// an account from one without. The link is never logged.
-	link, to := resetURL(s.publicURL(), token), u.Email
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		defer cancel()
-		if _, err := s.Notify.SendPasswordLink(ctx, s.Pool, to, link); err != nil {
-			s.Logf("forgot your password: the email could not be sent: %v", err)
-		}
-	}()
-	answer()
+	if _, err := s.Notify.SendPasswordLink(ctx, s.Pool, u.Email, resetURL(s.publicURL(), token)); err != nil {
+		s.Logf("forgot your password: the email could not be sent: %v", err)
+	}
 }

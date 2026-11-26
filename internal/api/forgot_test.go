@@ -229,3 +229,37 @@ func TestForgotPasswordRateLimited(t *testing.T) {
 		t.Fatalf("past the limit: %d emails, %d activity", fake.count(), e.selfActivity())
 	}
 }
+
+// The answer comes before any lookup: with the tables it writes locked, a
+// request for an address with an account still answers at once, the same
+// as one without; the link is made and sent once the lock goes.
+func TestForgotPasswordAnswersBeforeLookup(t *testing.T) {
+	e, fake := forgotEnv(t, 100)
+	admin, ws := e.admin()
+	e.join(admin, ws, "ada@example.com", "developer")
+	if code, out := e.do(admin, "PUT", "/api/v1/instance/notifications/mail", map[string]any{"host": "smtp.install.example", "port": "587",
+		"tls": "starttls", "username": "i", "secret": "install-password", "from": "stackstead@install.example"}); code != 200 {
+		t.Fatalf("instance mail = %d %v", code, out)
+	}
+	ctx := context.Background()
+	lock, err := e.deps.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lock.Exec(ctx, `lock table users, password_resets in access exclusive mode`); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	e.forgot("ada@example.com")
+	e.forgot("nobody@example.com")
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("answered after %v: the request waited on the lookup", d)
+	}
+	if fake.count() != 0 {
+		t.Fatal("sent while the tables were locked")
+	}
+	_ = lock.Rollback(ctx)
+	if m := fake.wait(t); m.to != "ada@example.com" {
+		t.Fatalf("email = %+v", m)
+	}
+}

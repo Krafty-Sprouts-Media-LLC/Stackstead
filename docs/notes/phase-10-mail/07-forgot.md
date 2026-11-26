@@ -15,7 +15,7 @@ Issue: #676 (part of #664). Plan: Task 7. Review Focus 2 and 3.
   - a link;
   - the Activity entry "Asked for a password link by email" (`auth.password_link_self`, by that person);
   - an email.
-- **The email** is sent after the answer, so the time taken does not tell an address with an account from one without.
+- **The answer comes first** (local review on #677): after the limits, the request is answered at once, before the address is looked up. The lookup, the stored link, Activity and the email all happen afterwards in the background (a minute at most), so neither the time taken nor a database error tells an address with an account from one without (`TestForgotPasswordAnswersBeforeLookup` locks the tables and still gets the answer at once).
 - **Limits.** 5 an hour per address and 5 an hour per IP (`ForgotLimit`, its own `auth.Limiter`). Both count every request, so the 6th in a minute gets the same answer and nothing is sent.
 - **The email itself.** It goes only through the installation's mail service (`notify.SendPasswordLink`, `GetMail(ctx, q, nil)`), never a workspace's.
   - Subject: "Set a new password for Stackstead".
