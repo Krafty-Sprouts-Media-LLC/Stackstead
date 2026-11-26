@@ -91,6 +91,9 @@ type Deps struct {
 	Terminals *terminals.Manager
 	// Logs relays live service output; it enables the output streams.
 	Logs *fleet.Logs
+	// DBUsers changes apps' database passwords (Phase 9 database tools);
+	// nil turns changing them off.
+	DBUsers DBUsers
 	// LogJobs runs log search jobs on helpers (the deploy engine); it
 	// enables searching kept output.
 	LogJobs LogJobs
@@ -325,6 +328,7 @@ func NewRouter(d Deps) *http.ServeMux {
 	}
 	s.mountServiceMetrics(h)
 	s.mountDatabaseTools(h)
+	s.mountDatabaseUsers(h)
 	s.mountOverview(h)
 	s.mountAppMap(h)
 	if d.Alerts != nil {

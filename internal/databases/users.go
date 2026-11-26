@@ -167,8 +167,11 @@ type Users struct {
 	Reg    *actions.Registry
 	Jobs   Jobs
 	Alerts Alerter
-	Now    func() time.Time
-	Logf   func(string, ...any)
+	// Restart deploys an app's part again with its variables read again,
+	// for a password change.
+	Restart Restarter
+	Now     func() time.Time
+	Logf    func(string, ...any)
 }
 
 func (u *Users) now() time.Time {
@@ -516,7 +519,8 @@ func signInAlert(t target, user, reason string) alerts.Alert {
 }
 
 // removeUnused marks users whose link went away, and removes from the
-// database the ones no app runs with any more.
+// database the ones no app runs with any more: those, and ones a password
+// change left behind.
 func (u *Users) removeUnused(ctx context.Context) error {
 	if _, err := u.Pool.Exec(ctx, `update database_users x set unlinked_at = now() where x.unlinked_at is null and (x.service_id is null
 		or not exists (select 1 from database_links l where l.database_id = x.database_id and l.service_id = x.service_id))`); err != nil {
@@ -526,8 +530,13 @@ func (u *Users) removeUnused(ctx context.Context) error {
 	// (its new copies have the new address).
 	rows, err := u.Pool.Query(ctx, `select x.workspace_id, x.database_id, coalesce(x.service_id, '00000000-0000-0000-0000-000000000000'), x.id, x.name
 		from database_users x join services d on d.id = x.database_id left join services s on s.id = x.service_id
-		where x.unlinked_at is not null and d.status = 'running' and (s.id is null or s.status <> 'running' or exists (
-			select 1 from deployments p where x.service_id = any(p.service_ids) and p.status = 'succeeded' and p.started_at > x.unlinked_at))`)
+		where d.status = 'running' and (
+			(x.unlinked_at is not null and (s.id is null or s.status <> 'running' or exists (
+				select 1 from deployments p where x.service_id = any(p.service_ids) and p.status = 'succeeded' and p.started_at > x.unlinked_at)))
+			-- A user a password change left behind, once nothing runs with it.
+			or (not x.active and x.retired_at is not null and (x.changing_since is null or x.changing_since < $1) and (s.status <> 'running' or exists (
+				select 1 from deployments p where x.service_id = any(p.service_ids) and p.status = 'succeeded' and p.started_at > x.retired_at)))
+		)`, u.now().Add(-ChangingFor))
 	if err != nil {
 		return err
 	}

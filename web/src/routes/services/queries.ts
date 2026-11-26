@@ -17,7 +17,7 @@ const base = (ws: string) => `/api/v1/workspaces/${ws}`
 export type DeploymentStatus = 'queued' | 'running' | 'waiting' | 'succeeded' | 'failed' | 'cancelled'
 
 /** What started a deployment (internal/deploys Trigger). */
-export type DeployTrigger = 'dashboard' | 'ci' | 'registry' | 'rollback' | 'promote'
+export type DeployTrigger = 'dashboard' | 'ci' | 'registry' | 'rollback' | 'promote' | 'refresh'
 
 /** One deployment in a service's list. */
 export type Deployment = {
@@ -327,6 +327,7 @@ export const TRIGGER_WORD: Record<string, string> = {
 	registry: 'Registry',
 	rollback: 'Rollback',
 	promote: 'Promote',
+	refresh: 'Restart',
 }
 
 /** A service's status as a tone and a word. */

@@ -40,6 +40,7 @@ const (
 	TriggerPromote   Trigger = "promote"
 	TriggerGit       Trigger = "git"     // a push to GitHub, or Re-run on GitHub
 	TriggerRestore   Trigger = "restore" // a restore switching to restored data
+	TriggerRefresh   Trigger = "refresh" // started again with its variables read again (a database password change)
 )
 
 // Status is where a deployment is.

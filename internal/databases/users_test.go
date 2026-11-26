@@ -28,6 +28,7 @@ type helper struct {
 	jobs      []proto.DBUserJob
 	taken     map[string]bool
 	signInErr string
+	dropErr   string
 	offline   bool
 }
 
@@ -45,6 +46,8 @@ func (h *helper) RunJob(_ context.Context, _ uuid.UUID, j proto.Job, _ func(prot
 		res.OK, res.DBUser.Taken, res.Message = false, true, "taken"
 	case u.Op == proto.DBUserProve && h.signInErr != "":
 		res.OK, res.DBUser.Error = false, h.signInErr
+	case u.Op == proto.DBUserDrop && h.dropErr != "":
+		res.OK, res.DBUser.Error = false, h.dropErr
 	}
 	return res, nil
 }

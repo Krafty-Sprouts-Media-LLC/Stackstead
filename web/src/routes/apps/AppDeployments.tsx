@@ -29,6 +29,7 @@ const HOW: Record<string, string> = {
 	watch: 'a new image',
 	rollback: 'a rollback',
 	promote: 'a promotion',
+	refresh: 'a new database password',
 }
 
 const took = (a?: string | null, b?: string | null) => {
