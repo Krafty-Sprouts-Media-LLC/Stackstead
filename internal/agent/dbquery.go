@@ -107,6 +107,9 @@ func (r *Reconciler) dbQuery(ctx context.Context, j proto.Job) proto.JobResult {
 	case proto.DBQueryRead:
 		res.DBQuery = r.readQuery(ctx, ex, name, owner, db, j.ID, q)
 		return res
+	case proto.DBQueryTry, proto.DBQueryRun:
+		res.DBQuery = changeQuery(ctx, ex, name, owner, db, j.ID, q.SQL, q.Mode == proto.DBQueryTry)
+		return res
 	}
 	return fail("Unknown look inside: %q.", q.Mode)
 }
