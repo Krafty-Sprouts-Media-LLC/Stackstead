@@ -17,6 +17,14 @@ func (t dockerTerms) ImageUser(ctx context.Context, id string) (string, error) {
 	return t.d.ImageUser(ctx, id)
 }
 
+func (t dockerTerms) ImageDir(ctx context.Context, id string) (string, error) {
+	return t.d.ImageDir(ctx, id)
+}
+
+func (t dockerTerms) Fifo(ctx context.Context, id, name string) (string, error) {
+	return t.d.Fifo(ctx, id, name)
+}
+
 func (t dockerTerms) HasPath(ctx context.Context, id, path string) bool {
 	return t.d.HasPath(ctx, id, path)
 }

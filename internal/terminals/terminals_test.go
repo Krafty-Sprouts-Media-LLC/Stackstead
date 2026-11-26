@@ -37,6 +37,7 @@ type fakeHub struct {
 	opens     []proto.TermOpen
 	closes    []proto.TermClose
 	resizes   []proto.TermResize
+	answers   []proto.TermAnswer
 	input     map[uint32][]byte
 	answer    func(o proto.TermOpen) (string, any) // what the helper replies
 }
@@ -61,6 +62,8 @@ func (h *fakeHub) Send(_ context.Context, server uuid.UUID, typ string, body any
 		h.closes = append(h.closes, body.(proto.TermClose))
 	case proto.TypeTermResize:
 		h.resizes = append(h.resizes, body.(proto.TermResize))
+	case proto.TypeTermAnswer:
+		h.answers = append(h.answers, body.(proto.TermAnswer))
 	}
 	return nil
 }

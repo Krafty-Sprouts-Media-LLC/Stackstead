@@ -10,6 +10,12 @@
 // never recorded), and, in bash, each command about to run, which a DEBUG
 // trap writes into the output as a private escape sequence the helper takes
 // out again before the person sees it.
+//
+// In bash the same hook holds a command the danger list stops (design 5.5):
+// it waits on a named pipe the helper made for it, the helper asks the
+// control server (TermAsk), and the person's answer (TermAnswer) runs the
+// command once or drops it. A command the list lets through is answered at
+// once, without asking.
 package agent
 
 import (
@@ -24,6 +30,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/danger"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -54,6 +61,11 @@ type TermSpec struct {
 type TermDriver interface {
 	// ImageUser is the user the copy's image says it runs as ("" for root).
 	ImageUser(ctx context.Context, container string) (string, error)
+	// ImageDir is the copy's working folder (its image's WORKDIR).
+	ImageDir(ctx context.Context, container string) (string, error)
+	// Fifo makes a named pipe /tmp/name inside the copy and returns its
+	// path as the helper sees it.
+	Fifo(ctx context.Context, container, name string) (string, error)
 	// HasPath reports whether a file exists inside the copy.
 	HasPath(ctx context.Context, container, path string) bool
 	// ExecTTY starts a command with a terminal inside the copy.
@@ -86,6 +98,8 @@ type Terminals struct {
 	HostHas func(path string) bool
 	// HostUser is who a server terminal runs as; empty means HostUserName.
 	HostUser string
+	// HostTmp is where a server terminal's hook pipe goes; empty is /tmp.
+	HostTmp string
 	// Send sends a message and Frame a terminal's bytes to the control server.
 	Send  func(typ string, body any) error
 	Frame func(id uint32, p []byte) error
@@ -108,6 +122,20 @@ type term struct {
 	echo    bool
 	done    chan struct{}
 	once    sync.Once
+
+	// The hook's pipe (as the helper sees it) and what the danger list
+	// checks against; fifo is empty when the hook does not hold.
+	fifo   string
+	check  danger.Context
+	askMu  sync.Mutex
+	asking *string // the command held until the person answers
+}
+
+// hookLine is one line the hook reported; wait means bash holds it until
+// the helper answers through the pipe.
+type hookLine struct {
+	line string
+	wait bool
 }
 
 // Open starts a terminal for a stream and copies its output back until it ends.
@@ -127,8 +155,18 @@ func (t *Terminals) Open(ctx context.Context, o proto.TermOpen) {
 		return
 	}
 	nonce := newNonce()
+	var fifo string
 	if opened.Bash {
 		spec.Env = append(spec.Env, "__SS_RC="+bashRC(nonce))
+		if o.Hold {
+			fifo = t.makeFifo(ctx, o, spec.Container, ".stackstead-term-"+nonce)
+			if fifo != "" {
+				spec.Env = append(spec.Env, "__SS_HOLD=/tmp/.stackstead-term-"+nonce)
+				if o.Kind == proto.TermServer {
+					spec.Env[len(spec.Env)-1] = "__SS_HOLD=" + fifo
+				}
+			}
+		}
 	}
 	var proc TermProc
 	var err error
@@ -146,10 +184,21 @@ func (t *Terminals) Open(ctx context.Context, o proto.TermOpen) {
 	delete(t.starting, o.StreamID)
 	t.mu.Unlock()
 	if err != nil {
+		removeFifo(fifo)
 		_ = t.Send(proto.TypeTermClose, proto.TermClose{StreamID: o.StreamID, Reason: proto.TermEndFailed, Detail: err.Error()})
 		return
 	}
-	tm := &term{id: o.StreamID, proc: proc, marker: []byte(hookMarker(nonce)), echo: true, done: make(chan struct{})}
+	// The pipe belongs to the shell's user, so only it (and root) can
+	// answer; if it cannot be handed over, the hook does not hold and the
+	// control server holds dangerous lines itself.
+	if fifo != "" {
+		if pp, ok := proc.(interface{ PID() int }); ok && (pp.PID() == 0 || giveFifo(fifo, pp.PID()) != nil) {
+			removeFifo(fifo)
+			fifo = ""
+		}
+	}
+	opened.Hold = fifo != ""
+	tm := &term{id: o.StreamID, proc: proc, marker: []byte(hookMarker(nonce)), echo: true, done: make(chan struct{}), fifo: fifo, check: checkContext(o, opened.Dir)}
 	t.mu.Lock()
 	// Closed while it was starting, or the connection went: it never runs.
 	if !wanted || t.ended {
@@ -220,6 +269,9 @@ func (t *Terminals) prepare(ctx context.Context, o proto.TermOpen) (spec TermSpe
 	}
 	spec.User = user
 	opened.As = cmpOr(user, "root")
+	if dir, err := t.Docker.ImageDir(ctx, spec.Container); err == nil && dir != "/" {
+		opened.Dir = dir
+	}
 	switch o.Client {
 	case proto.TermPsql:
 		u, db := o.Database.PGUser(), o.Database.PGName()
@@ -257,7 +309,11 @@ func (t *Terminals) pump(tm *term) {
 			// knows a password prompt is up before the person sees it.
 			t.checkEcho(tm)
 			for _, c := range cmds {
-				_ = t.Send(proto.TypeTermCommand, proto.TermCommand{StreamID: tm.id, Line: c})
+				if c.wait {
+					t.decide(tm, c.line)
+				} else if c.line != "" {
+					_ = t.Send(proto.TypeTermCommand, proto.TermCommand{StreamID: tm.id, Line: c.line})
+				}
 			}
 			if len(out) > 0 {
 				if ferr := t.Frame(tm.id, out); ferr != nil {
@@ -310,6 +366,74 @@ func (t *Terminals) checkEcho(tm *term) {
 	if changed {
 		_ = t.Send(proto.TypeTermEcho, proto.TermEcho{StreamID: tm.id, On: on})
 	}
+}
+
+// decide answers a command bash holds: one the danger list lets through
+// runs at once; a stopped one waits for the person (TermAsk, then Answer).
+func (t *Terminals) decide(tm *term, line string) {
+	what, bad := danger.Check(line, tm.check)
+	if !bad || tm.fifo == "" {
+		_ = answerFifo(tm.fifo, true)
+		if line != "" {
+			_ = t.Send(proto.TypeTermCommand, proto.TermCommand{StreamID: tm.id, Line: line})
+		}
+		return
+	}
+	tm.askMu.Lock()
+	tm.asking = &line
+	tm.askMu.Unlock()
+	_ = t.Send(proto.TypeTermAsk, proto.TermAsk{StreamID: tm.id, Line: line, Words: what})
+}
+
+// Answer runs or drops the command a terminal's hook holds, once. The
+// command is recorded as run only when it runs.
+func (t *Terminals) Answer(a proto.TermAnswer) {
+	tm := t.get(a.StreamID)
+	if tm == nil {
+		return
+	}
+	tm.askMu.Lock()
+	line := tm.asking
+	tm.asking = nil
+	tm.askMu.Unlock()
+	if line == nil {
+		return
+	}
+	if err := answerFifo(tm.fifo, a.Run); err == nil && a.Run {
+		_ = t.Send(proto.TypeTermCommand, proto.TermCommand{StreamID: tm.id, Line: *line})
+	}
+}
+
+// makeFifo makes the hook's pipe for a terminal, or returns "" when it
+// cannot (no /tmp in the image, not root): the hook then does not hold.
+func (t *Terminals) makeFifo(ctx context.Context, o proto.TermOpen, container, name string) string {
+	if o.Kind == proto.TermServer {
+		p, err := makeFifo(cmpOr(t.HostTmp, "/tmp"), name)
+		if err != nil {
+			return ""
+		}
+		return p
+	}
+	p, err := t.Docker.Fifo(ctx, container, name)
+	if err != nil {
+		return ""
+	}
+	return p
+}
+
+func removeFifo(p string) {
+	if p != "" {
+		_ = os.Remove(p)
+	}
+}
+
+// checkContext is what the hook's commands are checked against.
+func checkContext(o proto.TermOpen, dir string) danger.Context {
+	c := danger.Context{Client: danger.ClientShell, AppDir: dir, Server: o.Kind == proto.TermServer}
+	for _, p := range o.Protect {
+		c.Volumes = append(c.Volumes, danger.Path{Name: p.Name, Path: p.Path, Size: p.Size})
+	}
+	return c
 }
 
 // Input writes what the person typed into a terminal.
@@ -388,6 +512,7 @@ func (tm *term) end() {
 	tm.once.Do(func() {
 		close(tm.done)
 		_ = tm.proc.Close()
+		removeFifo(tm.fifo)
 	})
 }
 
@@ -398,7 +523,7 @@ func hookMarker(nonce string) string { return "\x1b]6973;" + nonce + ";" }
 
 // scan takes the hook's commands out of a piece of output. A sequence split
 // across reads is held back until the rest arrives.
-func (tm *term) scan(p []byte) (out []byte, cmds []string) {
+func (tm *term) scan(p []byte) (out []byte, cmds []hookLine) {
 	b := append(tm.pending, p...)
 	tm.pending = nil
 	for {
@@ -421,8 +546,17 @@ func (tm *term) scan(p []byte) (out []byte, cmds []string) {
 			tm.pending = append([]byte(nil), b[i:]...)
 			return out, cmds
 		}
-		if line := strings.TrimSpace(string(rest[:j])); line != "" {
-			cmds = append(cmds, line)
+		// The hook writes "w;" before a line it holds, "r;" before one it
+		// only reports. A held line is always answered, even an empty one.
+		body := string(rest[:j])
+		switch {
+		case strings.HasPrefix(body, "w;"):
+			cmds = append(cmds, hookLine{line: strings.TrimSpace(body[2:]), wait: true})
+		default:
+			body = strings.TrimPrefix(body, "r;")
+			if line := strings.TrimSpace(body); line != "" {
+				cmds = append(cmds, hookLine{line: line})
+			}
 		}
 		b = rest[j+1:]
 	}
@@ -469,20 +603,36 @@ HISTCONTROL=
 HISTIGNORE=
 set -o history
 __ss_n=` + nonce + `
+__ss_h=$__SS_HOLD
+unset __SS_HOLD
 __ss_ready=
 __ss_seen=
-__ss_prompt() { __ss_seen=$(HISTTIMEFORMAT= builtin history 1); __ss_ready=1; }
+__ss_skip=
+__ss_prompt() { __ss_seen=$(HISTTIMEFORMAT= builtin history 1); __ss_ready=1; __ss_skip=; }
 __ss_debug() {
+  [ ${#FUNCNAME[@]} -gt 1 ] && return 0
+  case $BASH_COMMAND in __ss_prompt*) return 0 ;; esac
+  [ -n "$__ss_skip" ] && return 1
   [ -n "$__ss_ready" ] || return 0
   __ss_ready=
-  local l
+  local l a f
   l=$(HISTTIMEFORMAT= builtin history 1)
   [ "$l" = "$__ss_seen" ] && return 0
   [[ $l =~ ^[[:space:]]*[0-9]+\*?[[:space:]]+(.*)$ ]] && l=${BASH_REMATCH[1]}
   l=${l//[$'\a\e']/}
-  printf '\033]6973;%s;%s\a' "$__ss_n" "$l" >/dev/tty 2>/dev/null
+  if [ -n "$__ss_h" ] && [ -p "$__ss_h" ] && { exec {f}<>"$__ss_h"; } 2>/dev/null; then
+    printf '\033]6973;%s;w;%s\a' "$__ss_n" "$l" >/dev/tty 2>/dev/null
+    a=
+    IFS= read -r -t 900 -u "$f" a
+    exec {f}<&-
+    [ "$a" = y ] && return 0
+    __ss_skip=1
+    return 1
+  fi
+  printf '\033]6973;%s;r;%s\a' "$__ss_n" "$l" >/dev/tty 2>/dev/null
   return 0
 }
+shopt -s extdebug
 PROMPT_COMMAND="${PROMPT_COMMAND:+$PROMPT_COMMAND;}__ss_prompt"
 trap '__ss_debug' DEBUG
 `

@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"strconv"
 	"sync"
 	"time"
 
@@ -21,6 +22,29 @@ func (d *Driver) ImageUser(ctx context.Context, id string) (string, error) {
 		return "", err
 	}
 	return in.Config.User, nil
+}
+
+// ImageDir is the copy's working folder: its image's WORKDIR ("" for /).
+func (d *Driver) ImageDir(ctx context.Context, id string) (string, error) {
+	in, err := d.inspectManaged(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	return in.Config.WorkingDir, nil
+}
+
+// Fifo makes a named pipe at /tmp/name inside the copy, owned by root with
+// mode 0600, and returns its path as the host sees it. The bash hook reads
+// the person's answer to a stopped command from it.
+func (d *Driver) Fifo(ctx context.Context, id, name string) (string, error) {
+	in, err := d.inspectManaged(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	if in.State == nil || in.State.Pid == 0 {
+		return "", errors.New("the copy is not running")
+	}
+	return makeFifo("/proc/"+strconv.Itoa(in.State.Pid)+"/root/tmp", name)
 }
 
 // HasPath reports whether a file exists inside the copy, without running
@@ -71,6 +95,9 @@ type ExecTerm struct {
 	r    interface{ Read([]byte) (int, error) }
 	once sync.Once
 }
+
+// PID is the exec's process id as the host sees it; 0 when unknown.
+func (p *ExecTerm) PID() int { return p.pid }
 
 // Read reads the terminal's output.
 func (p *ExecTerm) Read(b []byte) (int, error) { return p.r.Read(b) }

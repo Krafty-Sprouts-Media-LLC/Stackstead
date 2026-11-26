@@ -151,7 +151,9 @@ func TestTermMessagesRoundTrip(t *testing.T) {
 		proto.TypeTermClose:   proto.TermClose{StreamID: proto.TermStreamBase + 1, Reason: proto.TermEndNoShell},
 		proto.TypeTermEcho:    proto.TermEcho{StreamID: proto.TermStreamBase + 1, On: false},
 		proto.TypeTermCommand: proto.TermCommand{StreamID: proto.TermStreamBase + 1, Line: "ls -la"},
-		proto.TypeTermOpened:  proto.TermOpened{StreamID: proto.TermStreamBase + 1, Copy: 1, Of: 2, As: "root", Bash: true},
+		proto.TypeTermOpened:  proto.TermOpened{StreamID: proto.TermStreamBase + 1, Copy: 1, Of: 2, As: "root", Bash: true, Hold: true, Dir: "/app"},
+		proto.TypeTermAsk:     proto.TermAsk{StreamID: proto.TermStreamBase + 1, Line: "rm -rf /app", Words: "This deletes the app's folder (/app)"},
+		proto.TypeTermAnswer:  proto.TermAnswer{StreamID: proto.TermStreamBase + 1, Run: true},
 	} {
 		b, err := proto.Encode(typ, body)
 		if err != nil {

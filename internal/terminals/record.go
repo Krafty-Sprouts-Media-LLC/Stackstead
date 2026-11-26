@@ -29,14 +29,17 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/danger"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
-// How a line was read, in its Activity details.
+// How a line was read, in its Activity details. A stopped line is one the
+// danger list held before it ran (task 4).
 const (
-	LineTyped = "typed"
-	LineRan   = "ran"
+	LineTyped   = "typed"
+	LineRan     = "ran"
+	LineStopped = "stopped"
 )
 
 // Recalled starts a line brought back with the arrow keys: the keys say
@@ -71,6 +74,21 @@ type recorder struct {
 	told     bool   // the hook-stopped notice was recorded
 	clean    func(string) string
 	out      chan recordEntry
+
+	// The danger check (task 4): what lines are checked against; whether
+	// bash's hook holds dangerous commands itself; psql lines kept until a
+	// statement ends with ";".
+	check danger.Context
+	holds bool
+	sql   []string
+}
+
+// held is a typed line the danger list stops: its Enter waits for the
+// person. sqlBefore is the psql statement as it was before this line.
+type held struct {
+	line      string
+	what      string
+	sqlBefore []string
 }
 
 // recordEntry is one Activity entry to write, in order.
@@ -117,6 +135,8 @@ func (m *Manager) writeLine(s *Session, e recordEntry) {
 		summary = "Typed in the terminal " + s.Info.where() + ": " + e.line
 	case LineRan:
 		summary = "Ran in the terminal " + s.Info.where() + ": " + e.line
+	case LineStopped:
+		summary = "Stopped before it ran in the terminal " + s.Info.where() + ": " + e.line
 	default:
 		action = "terminal.hook-stopped"
 		summary = HookStoppedWords
@@ -182,10 +202,13 @@ func (m *Manager) cleanerFor(ctx context.Context, i Info) func(string) string {
 // lineHidden stands for a line whose secrets could not be checked.
 const lineHidden = "[line not shown: the app's secrets could not be loaded to hide them]"
 
-// keys reads what the person typed and records each finished line.
-func (r *recorder) keys(p []byte) {
+// keys reads what the person typed and records each finished line. It
+// stops at the Enter of a line the danger list stops: n is how many bytes
+// come before that Enter, which is not read yet; otherwise n is len(p).
+func (r *recorder) keys(p []byte) (n int, stop *held) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	start := len(p)
 	for len(p) > 0 {
 		c := p[0]
 		if r.esc != nil {
@@ -198,7 +221,9 @@ func (r *recorder) keys(p []byte) {
 		case c == 0x1b:
 			r.esc = []byte{c}
 		case c == '\r' || c == '\n':
-			r.enter()
+			if h := r.enter(); h != nil {
+				return start - len(p), h
+			}
 		case c == 0x7f || c == 0x08: // Backspace
 			if !r.full && len(r.line) > 0 {
 				r.line = r.line[:len(r.line)-1]
@@ -207,8 +232,9 @@ func (r *recorder) keys(p []byte) {
 			r.reset()
 		case c == 0x17: // Ctrl+W removes the last word
 			r.dropWord()
-		case c == 0x03: // Ctrl+C gives the line up
+		case c == 0x03: // Ctrl+C gives the line up (in psql, the statement too)
 			r.reset()
+			r.sql = nil
 		case c < 0x20:
 			// Other control keys (Tab, Ctrl+A ...) move or complete on the
 			// server; the record keeps the keys that are text.
@@ -225,6 +251,7 @@ func (r *recorder) keys(p []byte) {
 		}
 		p = p[1:]
 	}
+	return start, nil
 }
 
 // escape reads an escape sequence; an arrow up or down recalls a line.
@@ -245,20 +272,24 @@ func (r *recorder) escape() {
 	}
 }
 
-// enter finishes a line.
-func (r *recorder) enter() {
+// enter finishes a line, and returns it when the danger list stops it.
+func (r *recorder) enter() *held {
 	if r.full {
 		r.reset()
-		return
+		return nil
 	}
-	text := strings.TrimSpace(string(r.line))
+	raw := strings.TrimSpace(string(r.line))
 	recalled, hidden := r.recalled, r.hidden || r.echoOff
+	// The control server checks a typed line itself unless bash's hook
+	// holds commands and answered for the line before (it is not off).
+	checkTyped := !r.holds || r.quiet > 0
 	r.reset()
-	if hidden || text == "" && !recalled {
-		return
+	if hidden || raw == "" && !recalled {
+		return nil
 	}
+	text := raw
 	if recalled {
-		text = strings.TrimSpace(Recalled + " " + text)
+		text = strings.TrimSpace(Recalled + " " + raw)
 	}
 	r.send(LineTyped, text)
 	if r.bash {
@@ -268,6 +299,75 @@ func (r *recorder) enter() {
 			r.put(recordEntry{})
 		}
 	}
+	if recalled {
+		return nil // the keys do not say which line came back; the hook does
+	}
+	return r.danger(raw, checkTyped)
+}
+
+// danger checks a finished typed line. psql runs a statement only once it
+// ends with ";" (or a line is a backslash command), so lines are kept until
+// then and the whole statement is checked.
+func (r *recorder) danger(line string, checkTyped bool) *held {
+	h := &held{line: line}
+	if r.check.Client == danger.ClientPsql {
+		h.sqlBefore = r.sql
+		r.sql = append(append([]string(nil), r.sql...), line)
+		if !strings.HasSuffix(line, ";") && !strings.HasPrefix(line, `\`) {
+			return nil
+		}
+		h.line = strings.Join(r.sql, "\n")
+		r.sql = nil
+	} else if !checkTyped {
+		return nil
+	}
+	what, bad := danger.Check(h.line, r.check)
+	if !bad {
+		return nil
+	}
+	h.what = what
+	return h
+}
+
+// left puts back what the person left: in psql, the statement as it was
+// before the stopped line (psql still holds it).
+func (r *recorder) left(h *held) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.check.Client == danger.ClientPsql {
+		r.sql = h.sqlBefore
+	}
+}
+
+// stopped records a line the danger list held.
+func (r *recorder) stopped(line string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.send(LineStopped, line)
+}
+
+// opened takes what the helper said about the terminal it started.
+func (r *recorder) opened(o proto.TermOpened) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.bash, r.holds = o.Bash, o.Bash && o.Hold
+	if o.Dir != "" {
+		r.check.AppDir = o.Dir
+	}
+}
+
+// setCheck sets what lines are checked against.
+func (r *recorder) setCheck(c danger.Context) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.check = c
+}
+
+// checkContext is what lines are checked against, for the hook's asks.
+func (r *recorder) checkContext() danger.Context {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.check
 }
 
 // ran records a command bash said it is about to run.
@@ -285,18 +385,18 @@ func (r *recorder) setEcho(on bool) {
 	r.echoOff = !on
 }
 
-// setBash says the session has the hook.
-func (r *recorder) setBash(on bool) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.bash = on
-}
-
 // setClean sets what hides secrets in lines.
 func (r *recorder) setClean(fn func(string) string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.clean = fn
+}
+
+// cleaned is line with the app's secret values hidden.
+func (r *recorder) cleaned(line string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.clean(line)
 }
 
 func (r *recorder) send(how, line string) {

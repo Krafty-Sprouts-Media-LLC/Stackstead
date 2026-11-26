@@ -25,6 +25,15 @@ func ttyEcho(pid int) (bool, error) {
 	return echoing(t), nil
 }
 
+// makeFifo makes the named pipe dir/name, mode 0600.
+func makeFifo(dir, name string) (string, error) {
+	p := dir + "/" + name
+	if err := syscall.Mkfifo(p, 0o600); err != nil {
+		return "", err
+	}
+	return p, nil
+}
+
 // endSession hangs up the session pid leads, then kills it after 2 seconds
 // if it is still there.
 func endSession(pid int) {
