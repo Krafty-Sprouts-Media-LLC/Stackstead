@@ -15,12 +15,13 @@ description: Hear about a broken app before a visitor does, once when it starts 
 | Rule | It starts when | It ends when |
 |---|---|---|
 | **Site down** | an address fails two checks in a row, 30 seconds apart | one good check |
-| **Errors** | over 5% of an app's requests fail with a server error (5xx) over 5 minutes, with at least 20 requests | under 2% |
-| **Slow** | half of an app's requests take over 3 seconds over 10 minutes, with at least 20 requests | under 1.5 seconds |
+| **Many more requests fail than usual** | the share of an app's requests that fail with a server error (5xx) over 5 minutes is 3 times its usual for this hour and at least 2%, with at least 20 requests. **Over 5% is an outage**, whatever the usual | under 1.5 times its usual, or under 2% |
+| **Much slower than usual** | half of an app's requests take 3 times its usual for this hour and at least half a second, over 10 minutes, with at least 20 requests | under 1.5 times its usual |
+| **Visitors stop coming** | an app gets under a third of its usual requests for this hour over 15 minutes, when that hour usually has 60 or more | half its usual |
 | **Crashing** | copies of an app stop 3 times in 15 minutes | 15 minutes without one |
 | **Stopped** | an app that should run has no running copy for 3 minutes | it runs |
 | **Not reporting** | a server sends nothing for 5 minutes | it reports |
-| **Disk filling** | a server's disk is over 85% full | under 80% |
+| **A disk will be full soon** | at its pace over the last 7 days, a server's disk will be full within 14 days (wakes within 3 days) | more than 21 days away, and under 90% |
 | **Disk nearly full** | over 95% | under 90% |
 | **Deploy failed** | a deploy does not finish | the next one succeeds |
 | **Scheduled run failed or missed** | a scheduled service's run fails, or has not run 10 minutes after it was due | the next run succeeds |
@@ -30,11 +31,27 @@ description: Hear about a broken app before a visitor does, once when it starts 
 | **Restore test** | a restore test of a backup fails (wakes), is skipped (kept), or no test has passed in 35 days | a test passes |
 | **Your own limit** | a measure you chose stays past your number for the minutes you chose | it is back under for 5 minutes |
 
+Until an app has a usual for an hour (below), Errors and Slow use fixed numbers: over 5% failing, and over 3 seconds (ending under 1.5 seconds). Visitors stop coming waits for a usual.
+
 A rule ends at a lower point than it starts, so a value that hovers near the line does not open and close an alert again and again.
 
 **During a deploy**, an app's Errors, Stopped and Crashing wait until it ends: a deploy stops copies on purpose.
 
 **When the control server itself is cut off** from the internet, every site would look down from it. So Site down, Not reporting, Stopped and Crashing wait until it is back, and for two minutes more while servers reconnect. A cut of over 10 minutes is told once afterwards, to the installation's channels.
+
+## What "usual" means
+
+Stackstead learns what is usual for each app, **hour by hour of the week, in your workspace's time zone**: what Monday 09:00 looks like, and what Saturday 03:00 looks like. For each of the 168 hours it takes the middle value (the median) of that hour over the **last 4 weeks**, so one bad hour cannot move it. An hour is left out while the app had an alert open (its Down checks too), was being deployed, or its server had stopped reporting, so an outage is never learned as normal. An hour needs **2 weeks** of good values before it has a usual; until then the fixed numbers above apply. Usuals are worked out again every hour.
+
+So a report page that always takes 2 seconds is not slow at 2.5, a quiet night is not "visitors stopped", and a busy Monday morning raises nothing, while the same numbers on a quiet Sunday would.
+
+**Floors.** Slower than usual needs at least half a second, and more failing than usual needs at least 2%, so a tiny usual (2 ms, 0.01%) cannot turn noise into alerts. Visitors stop coming needs an hour that usually has 60 requests in 15 minutes.
+
+**Nothing got quieter.** Usual levels only add alerts or keep the old line. Over 5% failing is still an outage, at once, and an alert already open about failing requests that crosses 5% is sent again straight away as an outage. Without a usual, Slow is still over 3 seconds.
+
+**Visitors stop coming** waits while something else already explains it: the app is being deployed or ended a deploy in the last 15 minutes, it has no running copy, it is stopped or crashing, its site is down, its server is not reporting or unreachable. It also waits while the server's own samples do not cover the whole 15 minutes, since missing numbers are unknown, not zero. One cause wakes you once.
+
+**A disk will be full soon** looks at the disk's daily use over the last 7 days, leaving out days it shrank, and needs 3 days of history with 2 that grew. The server's **Disk** figure says it too: "130 of 160 GB, full in about 21 days", or "not filling". **Disk nearly full** at 95% is unchanged.
 
 ## What an alert tells you
 
@@ -74,8 +91,8 @@ Not every alert is worth waking someone. Each one has a **level**:
 
 | Level | What falls in it | Where it goes |
 |---|---|---|
-| **Wake me** | An outage: a site down, an app stopped or crashing, a server not reporting, a disk nearly full. And **data at risk**: backups failing or late, a backup storage nearly full, a database stopped. | Every channel that takes it, and email, at any hour. |
-| **Tell me today** | What can wait for the morning: a failed deploy, slow requests, a scheduled run failed or missed, a check-in missed, a disk filling. | Every channel that takes it, and email. During quiet hours it waits for the morning. |
+| **Wake me** | An outage: a site down, an app stopped or crashing, visitors stopped coming, over 5% of requests failing, a server not reporting, a disk nearly full or full within 3 days. And **data at risk**: backups failing or late, a backup storage nearly full, a database stopped. | Every channel that takes it, and email, at any hour. |
+| **Tell me today** | What can wait for the morning: a failed deploy, slower than usual, more requests failing than usual (under 5%), a scheduled run failed or missed, a check-in missed, a disk full within 14 days. | Every channel that takes it, and email. During quiet hours it waits for the morning. |
 | **Just keep it** | What Stackstead handles itself, such as a certificate it renews. | The bell and **Alerts**. A channel may take it; email never does. |
 
 **Data at risk always wakes**, whatever else is set.
@@ -122,6 +139,7 @@ Stackstead knows when its own scheduled services run. A job that runs **inside**
 - **No messages arrive:** read the sentence at the top of **Settings, Where alerts go**. Check that a channel shows **Tested** and takes the level you expect, and that the mail service is set up. Alerts still show in the bell.
 - **A channel shows Paused:** its reason is beside it (a refused token or password, a removed bot). Put it right in the side panel, then **Send test**.
 - **A slow site or a failed deploy arrived in the morning, not at night:** that is quiet hours. Only Wake me comes through at night.
+- **No "slower than usual" or "visitors stop coming" yet:** an hour needs 2 weeks of history first. Until then Slow and Errors use the fixed numbers, and Visitors stop coming is off.
 - **A staging outage did not wake you:** copies other than production are quiet by default. Make it **as loud as production** in the app's Settings, Notifications.
 - **An address shows Not checked:** it is on a private network, or the control server was cut off at the time.
 - **A check-in shows Missed though the job ran:** check the job calls the URL with `curl -fsS`, and that the server running it can reach the control server's address.
