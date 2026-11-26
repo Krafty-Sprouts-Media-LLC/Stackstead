@@ -87,6 +87,8 @@ type restoreDetail struct {
 	UndoRuns []uuid.UUID       `json:"undoRuns,omitempty"`
 	Replaced []string          `json:"replaced,omitempty"`
 	Previous map[string][]byte `json:"previous,omitempty"`
+	// Rehearsal marks the copies of a major version try (databases task 10).
+	Rehearsal bool `json:"rehearsal,omitempty"`
 }
 
 // Restore is one restore as people see it. The password is never here.

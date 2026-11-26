@@ -94,6 +94,9 @@ type Deps struct {
 	// DBUsers changes apps' database passwords (Phase 9 database tools);
 	// nil turns changing them off.
 	DBUsers DBUsers
+	// DBUpgrades tries a database's new major version on a copy (Phase 9
+	// database tools); nil turns trying off.
+	DBUpgrades DBUpgrades
 	// LogJobs runs log search jobs on helpers (the deploy engine); it
 	// enables searching kept output.
 	LogJobs LogJobs
@@ -329,6 +332,7 @@ func NewRouter(d Deps) *http.ServeMux {
 	s.mountServiceMetrics(h)
 	s.mountDatabaseTools(h)
 	s.mountDatabaseUsers(h)
+	s.mountDatabaseUpgrades(h)
 	s.mountOverview(h)
 	s.mountAppMap(h)
 	if d.Alerts != nil {

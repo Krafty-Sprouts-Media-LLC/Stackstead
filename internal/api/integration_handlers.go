@@ -24,7 +24,6 @@ func (s *server) mountIntegrations(h func(string, http.HandlerFunc)) {
 	h("POST /api/v1/workspaces/{ws}/environments/{id}/databases", ws(act("database.create", 201, map[string]string{"id": "environmentId"})))
 	h("POST /api/v1/workspaces/{ws}/databases/{id}/link", ws(act("database.link", 200, map[string]string{"id": "databaseId"})))
 	h("PUT /api/v1/workspaces/{ws}/databases/{id}/tunnel-access", sess(act("database.set_tunnel_access", 200, map[string]string{"id": "databaseId"})))
-	h("POST /api/v1/workspaces/{ws}/databases/{id}/upgrade", sess(act("database.upgrade", 200, map[string]string{"id": "databaseId"})))
 }
 
 func (s *server) listIntegrations(w http.ResponseWriter, r *http.Request) {

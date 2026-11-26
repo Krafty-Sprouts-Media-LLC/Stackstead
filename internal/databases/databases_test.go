@@ -177,17 +177,6 @@ func TestRedis_PolicyAndPersistenceInConfig(t *testing.T) {
 	}
 }
 
-func TestUpgrade_RefusesMajorPostgres(t *testing.T) {
-	f := setup(t)
-	id := f.db(t, "orders-db", "postgres", "17", nil)
-	owner := admin
-	owner.Role = tenancy.RoleOwner
-	_, err := f.exec(owner, "database.upgrade", map[string]any{"databaseId": id, "version": "18"})
-	if err == nil || err.Error() != "Major version upgrades need a dump and restore; they come with backups in Phase 4." {
-		t.Fatalf("major upgrade = %v", err)
-	}
-}
-
 // Databases change only through database actions: the general settings
 // action cannot turn on developer tunnels or change a database (issue #99).
 func TestDatabase_GeneralSettingsActionRefused(t *testing.T) {

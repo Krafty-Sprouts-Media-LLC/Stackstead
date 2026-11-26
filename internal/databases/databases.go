@@ -175,6 +175,19 @@ func checkRedis(r *RedisSettings) error {
 	return nil
 }
 
+// postgresImage is a PostgreSQL database's image, tag and data folder.
+func postgresImage(d Settings) (image, tag, path string) {
+	image, tag = "postgres", d.Version
+	if slices.Contains(d.Extensions, "pgvector") {
+		image, tag = "pgvector/pgvector", "pg"+d.Version
+	}
+	path = "/var/lib/postgresql/data"
+	if d.Version >= "18" {
+		path = "/var/lib/postgresql" // PostgreSQL 18 images keep data in a versioned folder under it
+	}
+	return image, tag, path
+}
+
 // plan works out a new database's image, settings and variables.
 func plan(d *Settings, name string) (image, tag string, st services.Settings, err error) {
 	st = services.Defaults()
@@ -190,14 +203,8 @@ func plan(d *Settings, name string) (image, tag string, st services.Settings, er
 				return "", "", st, actions.Invalid("The extension " + x + " needs its own image; pgvector is offered. Others that come with PostgreSQL can be turned on with CREATE EXTENSION.")
 			}
 		}
-		image, tag = "postgres", d.Version
-		if slices.Contains(d.Extensions, "pgvector") {
-			image, tag = "pgvector/pgvector", "pg"+d.Version
-		}
-		path := "/var/lib/postgresql/data"
-		if d.Version >= "18" {
-			path = "/var/lib/postgresql" // PostgreSQL 18 images keep data in a versioned folder under it
-		}
+		var path string
+		image, tag, path = postgresImage(*d)
 		st.Port = 5432
 		st.Command = StatementsCommand
 		d.Statements = true
@@ -360,6 +367,7 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 	registerChangesActions(reg)
 	registerUserActions(reg)
 	registerPasswordAction(reg)
+	registerUpgradeActions(reg)
 	reg.Register(actions.Definition{
 		Name: "database.create", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
@@ -510,10 +518,8 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 			if err != nil {
 				return actions.Result{}, err
 			}
-			if in.Version == d.Version {
-				return actions.Result{}, actions.Invalid(s.Name + " already runs version " + d.Version + ". Deploying it again gets the newest patch of that version.")
-			}
-			return actions.Result{}, actions.Invalid("Major version upgrades need a dump and restore; they come with backups in Phase 4.")
+			// A new major version is tried on a copy first (design 5.5).
+			return startRehearsal(ctx, tx, c, s, d, in.Version)
 		},
 	})
 }

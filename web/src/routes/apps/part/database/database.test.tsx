@@ -292,7 +292,7 @@ describe("a database part's Settings", () => {
 		api('developer', PG)
 		renderAt(SETTINGS)
 		expect(await screen.findByText('PostgreSQL 17', {}, { timeout: 5000 })).toBeInTheDocument()
-		expect(screen.queryByRole('button', { name: 'Change version' })).not.toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Try on a copy' })).not.toBeInTheDocument()
 	})
 
 	it('developers read who may connect, without the switch', async () => {
@@ -306,16 +306,57 @@ describe("a database part's Settings", () => {
 		api('admin', PG)
 		renderAt(SETTINGS)
 		expect(await screen.findByText('PostgreSQL 17', {}, { timeout: 5000 })).toBeInTheDocument()
-		expect(screen.queryByRole('button', { name: 'Change version' })).not.toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Try on a copy' })).not.toBeInTheDocument()
 	})
 
 	it("shows the API's refusal of a major version change", async () => {
-		const msg = 'Major version upgrades need a dump and restore; they come with backups in Phase 4.'
+		const msg =
+			'app-db has not started yet, so it has nothing to move. Change its version in its settings instead.'
 		api('owner', PG, { [`POST ${W}/databases/d1/upgrade`]: apiError(422, 'invalid', msg) })
 		renderAt(SETTINGS)
 		await userEvent.click(await screen.findByRole('radio', { name: '18' }, { timeout: 5000 }))
-		await userEvent.click(screen.getByRole('button', { name: 'Change version' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Try on a copy' }))
 		expect(await screen.findByText(msg)).toBeInTheDocument()
+	})
+
+	it('tries a new major version on a copy, and shows how the try went', async () => {
+		let asked: unknown
+		api('owner', PG, {
+			[`POST ${W}/databases/d1/upgrade`]: (b) => {
+				asked = b
+				return { status: 202, body: { trying: true, from: '17', to: '18' } }
+			},
+			[`GET ${W}/services/d1/upgrade`]: {
+				body: {
+					run: {
+						id: 'r1',
+						kind: 'rehearsal',
+						from: '17',
+						to: '18',
+						state: 'failed',
+						rowsMatch: false,
+						queriesMatch: true,
+						tables: 2,
+						took: 120000,
+						differences: ['table tasks has 2999 rows after the move, 3000 before'],
+						reason: '',
+						startedAt: '2026-11-26T10:00:00Z',
+						endedAt: '2026-11-26T10:03:00Z',
+					},
+				},
+			},
+		})
+		renderAt(SETTINGS)
+		expect(
+			await screen.findByText(
+				'PostgreSQL 18 tried on a copy did not match: table tasks has 2999 rows after the move, 3000 before. Nothing live changed.',
+				{},
+				{ timeout: 5000 },
+			),
+		).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('radio', { name: '18' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Try on a copy' }))
+		await waitFor(() => expect(asked).toEqual({ version: '18' }))
 	})
 
 	it('shows Redis settings for a Redis part, and no version change', async () => {
@@ -323,6 +364,6 @@ describe("a database part's Settings", () => {
 		renderAt(SETTINGS)
 		expect(await screen.findByText('allkeys-lru', {}, { timeout: 5000 })).toBeInTheDocument()
 		expect(screen.getByText('Every write (aof)')).toBeInTheDocument()
-		expect(screen.queryByRole('button', { name: 'Change version' })).not.toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Try on a copy' })).not.toBeInTheDocument()
 	})
 })
