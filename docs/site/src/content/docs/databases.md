@@ -73,7 +73,43 @@ On each deploy, the log shows `Running the release step: php artisan migrate --f
 
 ## Change the version
 
-Owners can change PostgreSQL's major version on the app's **Settings** tab, with the database chosen, under **Parts & resources**. Minor updates come with the image: deploying again gets the newest patch of the same version. A major upgrade is refused for now: *Major version upgrades need a dump and restore; they come with backups in Phase 4.*
+Minor updates come with the image: deploying again gets the newest patch of the same version.
+
+A **major** version is tried on a copy first, then upgraded. Owners only.
+
+1. On the app's **Settings** tab, with the database chosen, under **Parts & resources**, choose **Try on a copy** and pick the new version.
+2. Stackstead restores the newest backup into a hidden copy, upgrades that copy, and compares it with the database. Every table's row count is compared, the read queries are compared, and the time taken is shown. The database itself is not touched.
+3. A difference is a failed try. It names what differed and changes nothing. A passed try lets you choose **Upgrade now**.
+
+**Upgrade now** takes a snapshot (or the newest backup, when the database is over the 10 GB snapshot limit, and it says which), stops the parts that use the database, moves the data to a new volume with the same dump and restore the try used, checks it, and starts again. The apps are down for the time the Version line gives, about twice the try's time. Each step is in Activity as it finishes.
+
+Stackstead first checks there is room: the database's size plus 20%. Without room nothing stops.
+
+**Go back** returns to the old version, within 7 days of the upgrade and once (again only if it failed). The old data is kept for 7 days, then removed. **Go back** says that anything written since the upgrade is lost, with the time. Plan on writes stopping for the upgrade's window.
+
+Each linked app's own user is made again after the upgrade, and its sign-in is checked.
+
+## Numbers and slow queries
+
+The app's **Overview** shows the database's own numbers, read from PostgreSQL or Redis themselves: connections against the most allowed, queries a second, size with this week's growth, how much is answered from memory. Redis shows its keys, its memory against its limit, and how often a key is found.
+
+For PostgreSQL, **Turn on** in the panel starts tracking slow queries. It restarts the database once; the data is kept. Then the three statements that take the most time in the last 24 hours show, with the share of time each takes. A database that was created before this needs **Turn on** once. A new one has it from the start.
+
+## Look inside
+
+**Look inside** opens the tables, largest first, with their size and rows, and a box for one question in SQL. It reads only. A question runs for at most 30 seconds and shows at most 1,000 rows. Anything that tries to change data is refused in that box, and every question is recorded in Activity.
+
+Owners can also **Allow changes for 15 minutes**. Stackstead first takes a snapshot of the database, then opens a window of 15 minutes in which you can try a change (rolled back, to see what it does) and run it for real. Each statement and its result are recorded in Activity, and passwords are never recorded. The window ends by itself, or when you choose **End now**. A change to every row needs the table's name typed.
+
+The snapshot limit is shared: the newest three snapshots are kept across deploys and changes together. Three windows in a row can leave no snapshot from before the last deploy. Take a backup first if that snapshot matters.
+
+## Users
+
+Each linked app signs in as its own database user, named for the app and its part, for example `shop_web`. It is made and checked from the app's own network, and it is carried in the app's `DATABASE_URL` once it works. Until then the app keeps the shared user, so it is never handed an address that does not work.
+
+The part panel says, for each linked part, whether it signed in and when. Under **Users** on the database's **Settings** tab, each part's user is listed with its sign-in. Only the names show; no password is ever shown.
+
+**Change password** (admins and owners) changes one app's password without cutting the app off. A second user takes over, the app's part is deployed again with the new address (the same image, nothing built, nothing staged), the second user signs in, and the first is removed. The app keeps answering while this happens. If it cannot sign in, it goes back to its first user, and the change says so.
 
 ## Connect from your computer
 
@@ -125,7 +161,7 @@ Keep `stackstead db connect booking-db` running in a terminal, then give the age
 | `PostgreSQL 15 is not offered. Choose 16, 17 or 18.` | Nothing was created. | Pick 16, 17 or 18. |
 | `The extension postgis needs its own image; pgvector is offered. Others that come with PostgreSQL can be turned on with CREATE EXTENSION.` | Only pgvector comes with its own image. | Turn on the extensions PostgreSQL includes with `CREATE EXTENSION`. |
 | `A database can be linked to apps in its own environment.` | Nothing was linked. | Link apps in the same environment, or add a database there. |
-| `Major version upgrades need a dump and restore; they come with backups in Phase 4.` | The database keeps its version and data. | Stay on the version you have. |
+| `Upgrade now is open after a passed try of that version.` | Nothing was upgraded. | Try the version on a copy first. |
 | `Only owners and admins can connect to this database from their computer. An admin can allow developers in the database's settings.` | No tunnel was opened. | Ask an admin to turn on **Allow developers to connect**. |
 | `You already have 4 database tunnels open. Close one first.` | Each connection counts. | Close tools you are not using, or stop another `stackstead db connect`. |
 | `The server running booking-db is not connected. Check it in Servers, then try again.` | The tunnel cannot reach the database. | Check the server in **Servers**. |

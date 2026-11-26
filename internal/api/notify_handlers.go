@@ -124,6 +124,20 @@ func (s *server) notifications(instance bool) http.HandlerFunc {
 			}
 			if m != nil {
 				mail = map[string]any{"configured": true, "host": m.Host, "port": m.Port, "tls": m.TLS, "username": m.Username, "from": m.From, "hasSecret": m.HasSecret}
+				records, err := notify.GetRecords(ctx, s.Pool, m.ID)
+				if err != nil {
+					WriteError(w, err, s.Logf)
+					return
+				}
+				mail["records"] = records
+				if ws != nil {
+					apps, err := notify.GetAppsState(ctx, s.Pool, *ws)
+					if err != nil {
+						WriteError(w, err, s.Logf)
+						return
+					}
+					mail["apps"] = apps
+				}
 				for _, c := range chs {
 					if c.Kind == notify.KindEmail {
 						mail["status"], mail["lastError"], mail["channelId"] = c.Status(), c.LastError, c.ID

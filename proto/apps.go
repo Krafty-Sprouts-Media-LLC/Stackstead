@@ -322,6 +322,8 @@ type Job struct {
 	Import *ImportJob `json:"import,omitempty"`
 	// DBQuery is a look inside a database (proto/dbquery.go).
 	DBQuery *DBQueryJob `json:"dbQuery,omitempty"`
+	// DBMove is a database moved to a new major version (proto/dbmove.go).
+	DBMove *DBMoveJob `json:"dbMove,omitempty"`
 	// DBUser makes, removes or proves an app's database user (proto/dbuser.go).
 	DBUser *DBUserJob `json:"dbUser,omitempty"`
 }

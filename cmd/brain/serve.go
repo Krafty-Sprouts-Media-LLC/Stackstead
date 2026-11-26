@@ -306,6 +306,10 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			if err := assistant.Prune(runCtx, pool, time.Now()); err != nil {
 				logf("assistant: pruning conversations: %v", err)
 			}
+			// The sending domains' mail records: looked up, never changed.
+			if err := notify.CheckAllRecords(runCtx, pool, net.DefaultResolver, time.Now()); err != nil && runCtx.Err() == nil {
+				logf("notify: looking up the mail records: %v", err)
+			}
 			select {
 			case <-runCtx.Done():
 				return
@@ -337,7 +341,8 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	})
 	// Backups (Phase 4): helpers run them; the control server orchestrates
 	// and never holds the backup key.
-	notifyDeps := &notify.Deps{Pool: pool, Box: box, Senders: notify.DefaultSenders(), Now: time.Now, Logf: logf, URL: address.PublicURL}
+	notifyDeps := &notify.Deps{Pool: pool, Box: box, Senders: notify.DefaultSenders(), Now: time.Now, Logf: logf, URL: address.PublicURL,
+		Probe: notify.ProbePorts, Resolver: net.DefaultResolver}
 	alertEngine := &alerts.Engine{Pool: pool, Notify: notifyDeps, Now: time.Now, Logf: logf}
 	// A channel that cannot deliver opens its own alert (notify never imports alerts).
 	notifyDeps.Trouble, notifyDeps.Fine = alertEngine.ChannelTrouble, alertEngine.ChannelFine
@@ -383,10 +388,15 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// Changes to a database that ran out (15 minutes, or the page closed) end.
 	go databases.EndRunOut(runCtx, pool, reg, databases.StopChangesWith(engine), logf)
 	// Each linked app its own database user, proved once an hour.
-	dbUpgrades := &databases.Upgrades{Pool: pool, Rehearse: backupDeps, Logf: logf}
-	dbUpgrades.CleanLeftovers(runCtx)
 	dbUsers := &databases.Users{Pool: pool, Box: box, Reg: reg, Jobs: engine, Alerts: alertEngine, Restart: engine, Logf: logf}
 	go dbUsers.Run(runCtx)
+	// Major versions: tried on a copy, upgraded, gone back; leftovers of a
+	// restart undone; old data removed after 7 days.
+	dbUpgrades := &databases.Upgrades{Pool: pool, Rehearse: backupDeps, Upgrade: backupDeps, Users: dbUsers, Logf: logf}
+	go func() {
+		dbUpgrades.CleanLeftovers(runCtx)
+		dbUpgrades.Run(runCtx)
+	}()
 	// The control server updating itself (design 2026-11-20): the hourly
 	// check of the release bucket, starting an update (backing Stackstead up
 	// first) and the automatic window. The router registers the actions.
