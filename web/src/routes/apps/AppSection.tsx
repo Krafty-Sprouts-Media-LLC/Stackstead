@@ -17,6 +17,7 @@ import { AddEnvironmentDialog } from '@/routes/apps/AddEnvironment'
 import { AppDeployments } from '@/routes/apps/AppDeployments'
 import { AppDomains } from '@/routes/apps/AppDomains'
 import { AppEnvironments } from '@/routes/apps/AppEnvironments'
+import { AppMetrics } from '@/routes/apps/AppMetrics'
 import { AppSettings } from '@/routes/apps/AppSettings'
 import { AppTop } from '@/routes/apps/AppTop'
 import { AppVariables } from '@/routes/apps/AppVariables'
@@ -141,7 +142,7 @@ function AppSectionView({
 	const [deployingApp, setDeployingApp] = useState(false)
 	const partsOf = useQuery({
 		...appMapQuery(w.id, p.id, current?.id),
-		enabled: (section === 'variables' || section === 'domains') && !!current,
+		enabled: (section === 'variables' || section === 'domains' || section === 'metrics') && !!current,
 	})
 
 	const base0 = `/${w.id}/apps/${p.slug ?? p.id}`
@@ -189,9 +190,17 @@ function AppSectionView({
 					</div>
 				)}
 				{section === 'metrics' && (
-					<PartChoice env={current} part={part} href={here}>
-						{(s) => <MetricsTab s={s} p={p} />}
-					</PartChoice>
+					<div className="grid grid-cols-1 gap-10">
+						<AppMetrics app={p.name} parts={partsOf.data?.parts ?? []} />
+						<Section
+							title="Each part's own"
+							hint="A part's requests, errors and limits, with Suggest an alert."
+						>
+							<PartChoice env={current} part={part} href={here}>
+								{(s) => <MetricsTab s={s} p={p} />}
+							</PartChoice>
+						</Section>
+					</div>
 				)}
 				{section === 'logs' && (
 					<PartChoice
