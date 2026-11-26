@@ -122,6 +122,7 @@ func apply(p *Proposal, edits []Part) error {
 // RegisterActions adds app.create and app.note_done. r reads repositories
 // as the GitHub App.
 func RegisterActions(reg *actions.Registry, box *secrets.Box, r Reader) {
+	registerMailOffer(reg)
 	reg.Register(actions.Definition{
 		Name: "app.note_done", Risk: actions.RiskLow, MinRole: tenancy.RoleDeveloper,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {

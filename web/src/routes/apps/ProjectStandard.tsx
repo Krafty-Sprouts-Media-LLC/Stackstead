@@ -15,6 +15,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Icon } from '@/lib/icons'
 import { cn } from '@/lib/utils'
+import { MailOffers } from '@/routes/apps/MailOffers'
 
 /** What every app does itself, in the drawing's words. */
 const BY_ITSELF =
@@ -130,6 +131,7 @@ export function ProjectStandard({
 						</span>
 					</div>
 				</Section>
+				<MailOffers ws={ws} projectId={projectId} canChange={canTick} />
 				<Section
 					title="Exceptions"
 					count={exceptions.length}
