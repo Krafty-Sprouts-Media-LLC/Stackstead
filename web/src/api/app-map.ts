@@ -8,9 +8,13 @@ import { api } from './client'
 export interface MapPart {
 	id: string
 	name: string
-	kind: 'app' | 'database'
-	/** What the part does: a web part, a worker, a job (scheduled) or a database. */
-	role: 'web' | 'worker' | 'job' | 'database'
+	/** `outside`: a part off the server (`outside` is true), found from its reachers' variables. */
+	kind: 'app' | 'database' | 'outside'
+	/**
+	 * What the part does: a web part, a worker, a job (scheduled), a database, a cache, a search
+	 * engine, file storage, or a proxy in front of the app (partRole in app_map_handlers.go).
+	 */
+	role: 'web' | 'worker' | 'job' | 'database' | 'cache' | 'search' | 'files' | 'proxy'
 	/** How many copies it is set to run. */
 	replicas: number
 	status: string
@@ -21,7 +25,15 @@ export interface MapPart {
 	limitBytes: number
 	cpuPct: number | null
 	reaches: string[]
+	/** The app's exception about this part, for the map's flag; absent when it runs the Stackstead way. */
+	exception?: string
+	/** A part off the server; `where` says what it is, for example "Cloudflare R2, off the server". */
+	outside?: boolean
+	where?: string
 }
+
+/** Roles that keep data: the map's data layer. */
+export const DATA_ROLES: readonly MapPart['role'][] = ['database', 'cache', 'search', 'files']
 
 /** GET /api/v1/workspaces/{ws}/projects/{id}/map. `environment` is null for an app with none. */
 export interface AppMap {

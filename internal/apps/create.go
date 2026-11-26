@@ -316,18 +316,19 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 	}
 	// The app standard: the app's To do, and what it keeps that is not the
 	// Stackstead way.
-	notes := [][2]string{}
+	// An exception names its part, so the app's map can flag it.
+	notes := [][3]string{}
 	for _, t := range p.Todo {
-		notes = append(notes, [2]string{"todo", t})
+		notes = append(notes, [3]string{"todo", t, ""})
 	}
 	for _, x := range p.Parts {
 		if leftOut[x.Name] && x.Kind != KindLeftOut {
-			notes = append(notes, [2]string{"exception", "Runs its own " + x.Name + " in front of the app, not the Stackstead way: Stackstead's proxy does that job."})
+			notes = append(notes, [3]string{"exception", "Runs its own " + x.Name + " in front of the app, not the Stackstead way: Stackstead's proxy does that job.", x.Name})
 		}
 	}
 	for _, n := range notes {
-		if _, err := tx.Exec(ctx, `insert into project_notes (id, project_id, kind, text) values ($1, $2, $3, $4)`,
-			uuid.Must(uuid.NewV7()), projectID, n[0], n[1]); err != nil {
+		if _, err := tx.Exec(ctx, `insert into project_notes (id, project_id, kind, text, part) values ($1, $2, $3, $4, $5)`,
+			uuid.Must(uuid.NewV7()), projectID, n[0], n[1], n[2]); err != nil {
 			return actions.Result{}, err
 		}
 	}
