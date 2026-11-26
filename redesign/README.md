@@ -26,6 +26,8 @@ Pictures of each attempt are in `shots/`, taken at 1440 wide. `compare-v1.html` 
 
 `compare-phase9-terminal-v1.html` (2026-11-26): Phase 9's terminals, v6 beside the proposal (v6 plus the spec's safety: a live bar with the idle close and End, a dangerous command stopped, the server warning, terminals off per server; v3's heavier page left out). The study is the 2026-11-10 one below (all references, ServerOS added later). Verdict: proposed (owner, 2026-11-26).
 
+`compare-phase9-database-v1.html` (2026-11-26): Phase 9's database tools, v6 beside the proposal (engine numbers and where the time goes in the part panel; Look inside, a side panel with the tables and a query box that only reads, changes for 15 minutes for owners after a snapshot; each app's own user with Change password and the sign-in proof; an upgrade rehearsed on a copy; Redis numbers). From the 2026-11-10 database study and the five recommendations approved that day. Verdict: proposed (owner, 2026-11-26).
+
 ## Attempt 3: what going back over the studies changed
 
 Each of the five pieces was compared again with its whole study. Only what a study changed was redrawn, in `v3/`. Where a study's idea would add weight without earning it, it stays in the study's issue.
