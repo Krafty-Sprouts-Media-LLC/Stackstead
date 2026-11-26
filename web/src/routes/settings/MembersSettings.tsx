@@ -326,23 +326,26 @@ export function InviteDialog({
 	w,
 	open,
 	onOpenChange,
+	initial,
 }: {
 	w: MyWorkspace
 	open: boolean
 	onOpenChange: (o: boolean) => void
+	/** Addresses already typed on the page, shown in the dialog. */
+	initial?: string
 }) {
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className="sm:max-w-lg">
-				{open && <Invite w={w} close={() => onOpenChange(false)} />}
+				{open && <Invite w={w} close={() => onOpenChange(false)} initial={initial} />}
 			</DialogContent>
 		</Dialog>
 	)
 }
 
-function Invite({ w, close }: { w: MyWorkspace; close: () => void }) {
+function Invite({ w, close, initial }: { w: MyWorkspace; close: () => void; initial?: string }) {
 	const qc = useQueryClient()
-	const [emails, setEmails] = useState('')
+	const [emails, setEmails] = useState(initial ?? '')
 	const [role, setRole] = useState<Role>('developer')
 	const [busy, setBusy] = useState(false)
 	const [sent, setSent] = useState<Sent[] | null>(null)

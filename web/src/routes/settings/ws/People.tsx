@@ -3,7 +3,7 @@
 // invites waiting, and Invite. Owners and admins change roles, remove people
 // and revoke invites; admins are not offered the owner role.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { MoreHorizontalIcon, UserPlusIcon } from 'lucide-react'
+import { UserPlusIcon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
@@ -12,12 +12,7 @@ import { meQuery, useMe } from '@/auth/session'
 import { Confirm, Pick, useLast } from '@/components/confirm'
 import { Tag } from '@/components/tag'
 import { Button } from '@/components/ui/button'
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
+import { Input } from '@/components/ui/input'
 import { ago } from '@/lib/format'
 import { ROLE_TEXT, ROLES } from '@/roles'
 import { InviteDialog, invitesQuery, LeavePanel, membersQuery } from '@/routes/settings/MembersSettings'
@@ -42,6 +37,8 @@ export function People() {
 	const members = useQuery(membersQuery(w.id))
 	const invites = useQuery({ ...invitesQuery(w.id), enabled: admin })
 	const [inviting, setInviting] = useState(false)
+	// The inline field's address, handed to the invite dialog when Invite is pressed.
+	const [draft, setDraft] = useState('')
 	const [removing, setRemoving] = useState<Member | null>(null)
 	const [revoking, setRevoking] = useState<PendingInvite | null>(null)
 	const lastRemoving = useLast(removing)
@@ -108,20 +105,17 @@ export function People() {
 								/>
 							)}
 							{admin && m.userId !== myId && !(m.role === 'owner' && !isOwner) ? (
-								<DropdownMenu>
-									<DropdownMenuTrigger
-										render={<Button variant="ghost" size="icon-sm" aria-label={`More for ${m.email}`} />}
-									>
-										<MoreHorizontalIcon />
-									</DropdownMenuTrigger>
-									<DropdownMenuContent align="end">
-										<DropdownMenuItem variant="destructive" onClick={() => setRemoving(m)}>
-											Remove from {w.name}
-										</DropdownMenuItem>
-									</DropdownMenuContent>
-								</DropdownMenu>
+								<Button
+									variant="ghost"
+									size="sm"
+									className="text-err-ink"
+									aria-label={`Remove ${m.email} from ${w.name}`}
+									onClick={() => setRemoving(m)}
+								>
+									Remove
+								</Button>
 							) : (
-								<span className="w-8" />
+								<span className="w-16" />
 							)}
 						</li>
 					)
@@ -149,21 +143,43 @@ export function People() {
 				))}
 			</ul>
 			{admin && (
-				<div className="mt-3 flex flex-wrap items-center gap-3">
-					<Button size="sm" onClick={() => setInviting(true)}>
+				<form
+					className="mt-3 flex flex-wrap items-center gap-2"
+					onSubmit={(e) => {
+						e.preventDefault()
+						setInviting(true)
+					}}
+				>
+					<Input
+						type="email"
+						aria-label="Email to invite"
+						placeholder="name@example.com"
+						value={draft}
+						onChange={(e) => setDraft(e.target.value)}
+						className="w-72 max-w-full"
+					/>
+					<Button type="submit" size="sm">
 						<UserPlusIcon data-icon="inline-start" />
 						Invite
 					</Button>
-					<p className="text-note text-ink-3">
+					<p className="w-full text-note text-ink-3">
 						Invite links are stored scrambled, so they cannot be shown again. If someone lost theirs, revoke
 						it and invite them again.
 					</p>
-				</div>
+				</form>
 			)}
 			<div className="mt-8">
 				<LeavePanel w={w} />
 			</div>
-			<InviteDialog w={w} open={inviting} onOpenChange={setInviting} />
+			<InviteDialog
+				w={w}
+				open={inviting}
+				onOpenChange={(o) => {
+					setInviting(o)
+					if (!o) setDraft('')
+				}}
+				initial={draft}
+			/>
 			<Confirm
 				open={removing != null}
 				onOpenChange={(o) => !o && setRemoving(null)}
