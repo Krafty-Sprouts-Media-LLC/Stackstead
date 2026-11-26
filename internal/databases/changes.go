@@ -22,11 +22,13 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 // ChangesFor is how long changes stay allowed.
@@ -136,8 +138,13 @@ func ChangesOpen(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID) (
 	return in, *w, nil
 }
 
-// TouchChanges records that the owner's page is still open.
+// TouchChanges records that the owner's page is still open. Someone who is
+// no longer an owner keeps nothing open: their window runs out with the
+// page's time.
 func TouchChanges(ctx context.Context, q db.Querier, c actions.Call, serviceID uuid.UUID) error {
+	if !c.Actor.Role.AtLeast(tenancy.RoleOwner) {
+		return ErrChangesOwnersOnly
+	}
 	_, err := q.Exec(ctx, `update database_change_windows set seen_at = now()
 		where workspace_id = $1 and service_id = $2 and ended_at is null and opened_by = $3`, c.WorkspaceID, serviceID, c.Actor.UserID)
 	return err
@@ -194,38 +201,88 @@ func ReadChange(sql string) (Change, error) {
 		return Change{}, actions.Invalid("The statement is over 20,000 characters. Run a shorter one.")
 	case strings.HasPrefix(strings.TrimSpace(sql), `\`):
 		return Change{}, actions.Invalid("Only SQL runs here. psql's own commands, which start with a backslash, do not.")
+	case roleRe.MatchString(stmts[0]):
+		return Change{}, actions.Invalid("Users and their passwords are not changed here. Each app's own user is under the database's Settings.")
 	}
 	return Change{Table: everyRow(stmts[0])}, nil
+}
+
+// roleRe finds a statement about users or roles, which may carry a password.
+var roleRe = regexp.MustCompile(`(?i)\b(?:create|alter|drop)\s+(?:role|user|group)\b|\bpassword\b\s*(?:''|null)`)
+
+// secretWords are words that say a statement may carry a secret.
+var secretWords = regexp.MustCompile(`(?i)password|passwd|pwd|secret|token|api_?key|credential|role|user|salt|hash`)
+
+// ActivitySQL is a statement as Activity records it. A statement that
+// mentions passwords, secrets, users or roles has its quoted values and
+// comments blanked to '…', so a password typed in it never reaches
+// Activity; any other is recorded as typed.
+func ActivitySQL(sql string) string {
+	sql = strings.TrimSpace(sql)
+	if !secretWords.MatchString(maskSQL(sql)) && !secretWords.MatchString(sql) {
+		return sql
+	}
+	return strings.TrimSpace(strings.ReplaceAll(maskSQL(sql), "''", "'…'"))
 }
 
 const ident = `(?:"(?:[^"]|"")+"|[\pL_][\pL\pN_$]*)`
 
 var (
+	dropRe     = regexp.MustCompile(`(?i)\bdrop\s+(?:table|materialized\s+view|view)\s+(?:if\s+exists\s+)?(` + ident + `(?:\s*\.\s*` + ident + `)?)`)
+	mergeRe    = regexp.MustCompile(`(?i)\bmerge\s+into\s+(?:only\s+)?(` + ident + `(?:\s*\.\s*` + ident + `)?)`)
+	alwaysRe   = regexp.MustCompile(`(?i)^\s*(?:true|not\s+false|'t'|(\d+)\s*=\s*(\d+))\s*(?:$|returning\b|\))`)
 	truncateRe = regexp.MustCompile(`(?i)\btruncate\s+(?:table\s+)?(?:only\s+)?(` + ident + `(?:\s*\.\s*` + ident + `)?)`)
 	changeRe   = regexp.MustCompile(`(?i)\b(?:delete\s+from|update)\s+(?:only\s+)?(` + ident + `(?:\s*\.\s*` + ident + `)?)`)
 )
 
 // everyRow is the table a masked statement changes every row of, or "".
 func everyRow(stmt string) string {
-	if m := truncateRe.FindStringSubmatch(stmt); m != nil {
-		return tableName(m[1])
+	for _, re := range []*regexp.Regexp{truncateRe, dropRe, mergeRe} {
+		if m := re.FindStringSubmatch(stmt); m != nil {
+			return tableName(m[1])
+		}
 	}
+	plain := blankNames(stmt)
 	for _, loc := range changeRe.FindAllStringSubmatchIndex(stmt, -1) {
 		name := stmt[loc[2]:loc[3]]
 		if strings.EqualFold(name, "set") { // INSERT ... ON CONFLICT DO UPDATE SET
 			continue
 		}
-		depth := strings.Count(stmt[:loc[0]], "(") - strings.Count(stmt[:loc[0]], ")")
-		if !whereAt(stmt[loc[1]:], depth) {
+		depth := strings.Count(plain[:loc[0]], "(") - strings.Count(plain[:loc[0]], ")")
+		at := whereAt(plain[loc[1]:], depth)
+		if at < 0 || always(plain[loc[1]+at+5:]) {
 			return tableName(name)
 		}
 	}
 	return ""
 }
 
-// whereAt reports whether rest has a WHERE at the statement's own depth of
-// brackets (a WHERE inside a subquery does not limit the rows changed).
-func whereAt(rest string, depth int) bool {
+// always reports whether a WHERE's condition is plainly true for every row.
+func always(cond string) bool {
+	m := alwaysRe.FindStringSubmatch(cond)
+	return m != nil && m[1] == m[2]
+}
+
+// blankNames blanks the inside of quoted names, keeping every position, so
+// a column named "where" or a bracket in a name is not read as SQL.
+func blankNames(s string) string {
+	b := []byte(s)
+	in := false
+	for i := 0; i < len(b); i++ {
+		switch {
+		case b[i] == '"':
+			in = !in
+		case in:
+			b[i] = 'x'
+		}
+	}
+	return string(b)
+}
+
+// whereAt is where rest has a WHERE at the statement's own depth of
+// brackets (a WHERE inside a subquery does not limit the rows changed), or
+// -1.
+func whereAt(rest string, depth int) int {
 	d := depth
 	for i := 0; i < len(rest); i++ {
 		switch rest[i] {
@@ -234,16 +291,16 @@ func whereAt(rest string, depth int) bool {
 		case ')':
 			d--
 			if d < depth {
-				return false // the end of the statement in its brackets
+				return -1 // the end of the statement in its brackets
 			}
 		default:
 			if d == depth && i+5 <= len(rest) && strings.EqualFold(rest[i:i+5], "where") &&
 				(i == 0 || !isWord(rune(rest[i-1]))) && (i+5 >= len(rest) || !isWord(rune(rest[i+5]))) {
-				return true
+				return i
 			}
 		}
 	}
-	return false
+	return -1
 }
 
 func isWord(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '$' }
@@ -380,6 +437,11 @@ func registerChangesActions(reg *actions.Registry) {
 			if err := c.Decode(&i); err != nil {
 				return actions.Result{}, err
 			}
+			// One start at a time per database: a second waits here and then
+			// sees the first one's window.
+			if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended('database_change_windows:' || $1::text, 0))`, i.DatabaseID); err != nil {
+				return actions.Result{}, err
+			}
 			in, err := ChangesTarget(ctx, tx, c, i.DatabaseID)
 			if err != nil {
 				return actions.Result{}, err
@@ -402,9 +464,11 @@ func registerChangesActions(reg *actions.Registry) {
 			default:
 				return actions.Result{}, actions.Invalid("A snapshot is taken before changes are allowed.")
 			}
-			// A window that ran out without being recorded as ended ends now.
+			// A window that ran out without being recorded as ended ends now;
+			// one still open is never ended by someone else's start.
 			if _, err := tx.Exec(ctx, `update database_change_windows set ended_at = now(), ended_why = 'it ran out'
-				where workspace_id = $1 and service_id = $2 and ended_at is null`, c.WorkspaceID, in.Service.ID); err != nil {
+				where workspace_id = $1 and service_id = $2 and ended_at is null and (until <= $3 or seen_at < $4)`,
+				c.WorkspaceID, in.Service.ID, now, now.Add(-ChangesPageGone)); err != nil {
 				return actions.Result{}, err
 			}
 			id := uuid.Must(uuid.NewV7())
@@ -415,6 +479,9 @@ func registerChangesActions(reg *actions.Registry) {
 			until := now.Add(ChangesFor)
 			if _, err := tx.Exec(ctx, `insert into database_change_windows (id, workspace_id, service_id, opened_by, opened_by_label, opened_at, until, seen_at, snapshot_id, too_large_bytes)
 				values ($1, $2, $3, $4, $5, $6, $7, $6, $8, $9)`, id, c.WorkspaceID, in.Service.ID, by, c.Actor.Label, now, until, i.SnapshotID, max(i.TooLargeBytes, 0)); err != nil {
+				if pe := (*pgconn.PgError)(nil); errors.As(err, &pe) && pe.Code == "23505" {
+					return actions.Result{}, actions.Invalid("Someone else is changing " + in.Service.Name + " now, for up to 15 minutes. One person at a time.")
+				}
 				return actions.Result{}, err
 			}
 			return actions.Result{
@@ -431,9 +498,9 @@ func registerChangesActions(reg *actions.Registry) {
 	// returns. A try is recorded too: it is rolled back, but a statement can
 	// reach outside its transaction (ending a session, a server setting).
 	for _, try := range []bool{true, false} {
-		name, says := "database.changes.run", "Changing %s (as its owner user, tried first): %s"
+		name, says := "database.changes.run", "Changing %s (tried first): %s"
 		if try {
-			name, says = "database.changes.try", "Tried a change on %s (rolled back, nothing kept): %s"
+			name, says = "database.changes.try", "Tried a change on %s (rolled back): %s"
 		}
 		reg.Register(actions.Definition{
 			Name: name, Risk: actions.RiskHigh, MinRole: tenancy.RoleOwner,
@@ -450,7 +517,7 @@ func registerChangesActions(reg *actions.Registry) {
 				if err != nil {
 					return actions.Result{}, err
 				}
-				in, _, err := ChangesOpen(ctx, tx, c, i.DatabaseID)
+				in, w, err := ChangesOpen(ctx, tx, c, i.DatabaseID)
 				if err != nil {
 					return actions.Result{}, err
 				}
@@ -458,9 +525,9 @@ func registerChangesActions(reg *actions.Registry) {
 					return actions.Result{}, actions.Invalid("This changes every row of " + ch.Table + ". Type the table's name to run it.")
 				}
 				return actions.Result{
-					Output: map[string]any{"serverId": in.ServerID, "ref": in.Ref, "name": in.Service.Name, "table": ch.Table},
+					Output: map[string]any{"serverId": in.ServerID, "ref": in.Ref, "name": in.Service.Name, "table": ch.Table, "until": w.Until},
 					Activity: activity.Entry{
-						Summary:    fmt.Sprintf(says, in.Service.Name, strings.TrimSpace(i.SQL)),
+						Summary:    fmt.Sprintf(says, in.Service.Name, ActivitySQL(i.SQL)),
 						TargetKind: "service", TargetID: in.Service.ID.String(),
 					},
 				}, nil
@@ -504,8 +571,13 @@ func registerChangesActions(reg *actions.Registry) {
 			if _, err := tx.Exec(ctx, `update database_change_windows set ended_at = now(), ended_why = $2 where id = $1`, w.ID, why); err != nil {
 				return actions.Result{}, err
 			}
+			// Where to stop a change still running (the caller sends the stop).
+			out := map[string]any{"ended": true}
+			if in, err := LookInside(ctx, tx, c, s.ID); err == nil {
+				out["serverId"], out["ref"] = in.ServerID, in.Ref
+			}
 			return actions.Result{
-				Output: map[string]any{"ended": true},
+				Output: out,
 				Activity: activity.Entry{
 					Summary:    "Changes to " + s.Name + " ended: " + why + ". It reads only again.",
 					TargetKind: "service", TargetID: s.ID.String(),
@@ -515,14 +587,48 @@ func registerChangesActions(reg *actions.Registry) {
 	})
 }
 
+// StopChanges ends every change still running in a database, on its server.
+type StopChanges func(ctx context.Context, serverID uuid.UUID, ref proto.DBRef) error
+
+// JobRunner runs a helper job on a server.
+type JobRunner interface {
+	RunJob(ctx context.Context, server uuid.UUID, j proto.Job, logs func(proto.JobLog)) (proto.JobResult, error)
+}
+
+// StopChangesWith stops changes through the helper's stop job.
+func StopChangesWith(jobs JobRunner) StopChanges {
+	return func(ctx context.Context, serverID uuid.UUID, ref proto.DBRef) error {
+		res, err := jobs.RunJob(ctx, serverID, proto.Job{ID: uuid.NewString(), Kind: proto.JobDBQuery,
+			Service: proto.DesiredService{ID: ref.ServiceID}, Timeout: 30 * time.Second,
+			DBQuery: &proto.DBQueryJob{Database: ref, Mode: proto.DBQueryStop}}, nil)
+		if err == nil && !res.OK {
+			err = errors.New(res.Message)
+		}
+		return err
+	}
+}
+
+// StopAfterEnd sends the stop for an ended window, from
+// database.changes.end's output.
+func StopAfterEnd(ctx context.Context, stop StopChanges, out any) error {
+	o, _ := out.(map[string]any)
+	sid, ok1 := o["serverId"].(uuid.UUID)
+	ref, ok2 := o["ref"].(proto.DBRef)
+	if stop == nil || !ok1 || !ok2 {
+		return nil
+	}
+	return stop(ctx, sid, ref)
+}
+
 // EndRunOut ends every window that ran out (15 minutes passed, or the page
 // went away), through database.changes.end as Stackstead, so each end is in
-// Activity. It runs every 15 seconds until ctx ends.
-func EndRunOut(ctx context.Context, q db.Querier, reg *actions.Registry, logf func(string, ...any)) {
+// Activity, and stops any change of it still running. It runs every 15
+// seconds until ctx ends.
+func EndRunOut(ctx context.Context, q db.Querier, reg *actions.Registry, stop StopChanges, logf func(string, ...any)) {
 	t := time.NewTicker(15 * time.Second)
 	defer t.Stop()
 	for {
-		if err := endRunOut(ctx, q, reg, time.Now()); err != nil && ctx.Err() == nil && logf != nil {
+		if err := endRunOut(ctx, q, reg, stop, time.Now()); err != nil && ctx.Err() == nil && logf != nil {
 			logf("database changes: could not end the ones that ran out: %v", err)
 		}
 		select {
@@ -533,7 +639,7 @@ func EndRunOut(ctx context.Context, q db.Querier, reg *actions.Registry, logf fu
 	}
 }
 
-func endRunOut(ctx context.Context, q db.Querier, reg *actions.Registry, now time.Time) error {
+func endRunOut(ctx context.Context, q db.Querier, reg *actions.Registry, stop StopChanges, now time.Time) error {
 	rows, err := q.Query(ctx, `select workspace_id, service_id, until, seen_at from database_change_windows
 		where ended_at is null and (until <= $1 or seen_at < $2)`, now, now.Add(-ChangesPageGone))
 	if err != nil {
@@ -560,7 +666,11 @@ func endRunOut(ctx context.Context, q db.Querier, reg *actions.Registry, now tim
 	for _, d := range all {
 		call := actions.Call{Actor: actions.Actor{Kind: actions.ActorSystem, Label: "Stackstead", Role: tenancy.RoleOwner}, WorkspaceID: d.ws,
 			Input: []byte(fmt.Sprintf(`{"databaseId":%q,"why":%q}`, d.svc, d.w.over(now)))}
-		if _, err := reg.Execute(ctx, "database.changes.end", call); err != nil {
+		out, err := reg.Execute(ctx, "database.changes.end", call)
+		if err == nil {
+			err = StopAfterEnd(ctx, stop, out)
+		}
+		if err != nil {
 			errs = append(errs, err)
 		}
 	}

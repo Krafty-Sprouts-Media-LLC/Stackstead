@@ -12,8 +12,9 @@ const JobDBQuery JobKind = "dbQuery"
 const (
 	DBQueryTables = "tables" // the tables, largest first
 	DBQueryRead   = "read"   // one question, as the read-only user
-	DBQueryTry    = "try"    // one change, as the owner, rolled back: how many rows
-	DBQueryRun    = "run"    // one change, as the owner, for real
+	DBQueryTry    = "try"    // one change, as the changer, rolled back: how many rows
+	DBQueryRun    = "run"    // one change, as the changer, for real
+	DBQueryStop   = "stop"   // end every change still running in the database
 )
 
 // DBQueryJob is a JobDBQuery's question.
@@ -24,6 +25,9 @@ type DBQueryJob struct {
 	// MaxRows and MaxBytes cap the answer; it says Truncated when it went over.
 	MaxRows  int `json:"maxRows,omitempty"`
 	MaxBytes int `json:"maxBytes,omitempty"`
+	// TimeoutMs bounds a change (try or run) below the helper's own limit:
+	// the time left of the window that allows it.
+	TimeoutMs int64 `json:"timeoutMs,omitempty"`
 }
 
 // DBQueryResult is a JobDBQuery's answer. Error is the database's own words

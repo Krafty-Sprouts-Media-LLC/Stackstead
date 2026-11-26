@@ -381,7 +381,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Now: time.Now, Logf: logf, Notify: &alerts.Backups{E: alertEngine}}
 	go platform.Run(runCtx)
 	// Changes to a database that ran out (15 minutes, or the page closed) end.
-	go databases.EndRunOut(runCtx, pool, reg, logf)
+	go databases.EndRunOut(runCtx, pool, reg, databases.StopChangesWith(engine), logf)
 	// Each linked app its own database user, proved once an hour.
 	go (&databases.Users{Pool: pool, Box: box, Reg: reg, Jobs: engine, Alerts: alertEngine, Logf: logf}).Run(runCtx)
 	// The control server updating itself (design 2026-11-20): the hourly
