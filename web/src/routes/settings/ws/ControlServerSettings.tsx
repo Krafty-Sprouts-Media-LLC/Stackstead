@@ -62,6 +62,37 @@ const KEPT: Line[] = [
 	},
 ]
 
+/** The line above the dashboard address: who must confirm a sign-in with a code. Not on the server yet. */
+const SIGN_IN: Line[] = [
+	{
+		k: 'sign-in-two-step',
+		label: 'Two-step sign-in',
+		type: 'pick',
+		value: 'everyone',
+		def: 'everyone',
+		opts: [
+			['everyone', 'Everyone'],
+			['owners', 'Owners'],
+			['nobody', 'Nobody'],
+		],
+		soon: 'asking owners or everyone for a code at sign-in. Each person can still turn on two-step sign-in for their own account.',
+		tip: 'Who must enter a code from their authenticator app when they sign in to this installation.',
+	},
+]
+
+function SignIn() {
+	return (
+		<>
+			<div className="lines">
+				{SIGN_IN.map((l) => (
+					<SettingLine key={l.k} l={l} />
+				))}
+			</div>
+			<ControlSettings />
+		</>
+	)
+}
+
 /** The lines above Stackstead's own backup: the hourly switch and its time, not yet on the server. */
 const OWN_BACKUP: Line[] = [
 	{
@@ -107,7 +138,7 @@ export function ControlSettingsPane({ section }: { section: ControlSection }) {
 			id: 'address',
 			name: 'Address & signing in',
 			icon: KeyRoundIcon,
-			custom: <ControlSettings />,
+			custom: <SignIn />,
 			bare: true,
 		},
 		{ id: 'kept', name: 'What is kept', icon: BoxIcon, lines: KEPT },
