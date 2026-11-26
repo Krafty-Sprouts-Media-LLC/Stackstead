@@ -104,6 +104,24 @@ describe('one server', () => {
 		expect(within(figs).getByText('85')).toBeInTheDocument()
 	})
 
+	it('the disk figure says when the disk will be full at its pace, or that it is not filling', async () => {
+		api(server(), {
+			[`GET ${W}/servers/s1/metrics?range=24h`]: { body: { ...metrics('24h'), fullInDays: 21 } },
+		})
+		renderAt('/w1/servers/s1')
+		const figs = await screen.findByRole('region', { name: 'Figures' })
+		expect(await within(figs).findByText(/, full in about 21 days$/)).toBeInTheDocument()
+	})
+
+	it('a disk that is not filling says so', async () => {
+		api(server(), {
+			[`GET ${W}/servers/s1/metrics?range=24h`]: { body: { ...metrics('24h'), fullInDays: null } },
+		})
+		renderAt('/w1/servers/s1')
+		const figs = await screen.findByRole('region', { name: 'Figures' })
+		expect(await within(figs).findByText(/, not filling$/)).toBeInTheDocument()
+	})
+
 	it('changing the range asks for that range and keeps it in the address', async () => {
 		const calls = api(server())
 		const router = renderAt('/w1/servers/s1')

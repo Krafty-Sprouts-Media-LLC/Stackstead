@@ -17,6 +17,7 @@ import {
 	type Severity,
 	type SnoozeFor,
 	snoozeAlert,
+	USUAL_NOTE,
 } from '@/api/alerts'
 import { AskButton } from '@/assistant/Dock'
 import { Confirm } from '@/components/confirm'
@@ -129,8 +130,17 @@ export function AlertsPage() {
 	)
 }
 
-/** The rules that raise an alert: the six most met, then every one. */
-const FIRST = ['site-down', 'stopped', 'deploy-failed', 'crashing', 'disk-filling', 'backup-failing']
+/** The rules that raise an alert: the most met (as v6 and the Phase 8 drawing list them), then every one. */
+const FIRST = [
+	'site-down',
+	'deploy-failed',
+	'crashing',
+	'slow',
+	'errors',
+	'visitors-stopped',
+	'disk-filling',
+	'backup-failing',
+]
 function RuleList() {
 	const [all, setAll] = useState(false)
 	const kinds = all ? Object.keys(RULES) : FIRST
@@ -147,8 +157,9 @@ function RuleList() {
 					)
 				})}
 			</dl>
+			<p className="mt-2 text-ui text-ink-3">{USUAL_NOTE}</p>
 			<Button size="sm" variant="ghost" className="mt-2 -ml-2" onClick={() => setAll(!all)}>
-				{all ? 'Show the six most met' : `Show every rule (${Object.keys(RULES).length})`}
+				{all ? 'Show the most met' : `Show every rule (${Object.keys(RULES).length})`}
 			</Button>
 		</>
 	)
