@@ -84,3 +84,53 @@ func TestServiceMetricsDeaths(t *testing.T) {
 		t.Fatalf("deaths = %v, want the one inside the hour", out["deaths"])
 	}
 }
+
+// compare=day adds "before": the same measure read with now a day earlier,
+// on the same points (Phase 8 rest, task 7).
+func TestServiceMetricsCompareDay(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	_, _, svc, _ := e.project(t, c, ws)
+	ctx := context.Background()
+	var server string
+	_ = e.deps.Pool.QueryRow(ctx, `select e.server_id::text from services s join environments e on e.id = s.environment_id where s.id = $1`, svc).Scan(&server)
+	_, _ = e.deps.Pool.Exec(ctx, `update services set settings = jsonb_set(settings, '{port}', '80') where id = $1`, svc)
+	now := time.Now()
+	yesterday := now.Add(-24 * time.Hour)
+	_, _ = e.deps.Pool.Exec(ctx, `insert into container_samples (service_id, server_id, at, cpu_pct, mem_bytes, mem_limit_bytes) values ($1, $2, $3, 12, 300, 1000), ($1, $2, $4, 7, 200, 1000)`, svc, server, now, yesterday)
+	_, _ = e.deps.Pool.Exec(ctx, `insert into site_samples (host, service_id, server_id, at, requests, r5xx, p50_ms, p95_ms) values ('a.example', $1, $2, $3, 20, 3, 40, 90), ('a.example', $1, $2, $4, 8, 1, 30, 60)`, svc, server, now, yesterday)
+	base := "/api/v1/workspaces/" + ws + "/services/" + svc + "/metrics?range=1h"
+
+	code, plain := e.do(c, "GET", base, nil)
+	if code != 200 {
+		t.Fatalf("plain = %d %v", code, plain)
+	}
+	if _, ok := plain["requests"].(map[string]any)["before"]; ok {
+		t.Fatalf("a chart without compare has before: %v", plain["requests"])
+	}
+	code, out := e.do(c, "GET", base+"&compare=day", nil)
+	if code != 200 {
+		t.Fatalf("compare=day = %d %v", code, out)
+	}
+	before := func(name string) []any {
+		t.Helper()
+		b, _ := out[name].(map[string]any)["before"].([]any)
+		if len(b) != 60 {
+			t.Fatalf("%s.before = %v", name, b)
+		}
+		return b
+	}
+	if before("requests")[59] != 8.0 || before("cpu")[59] != 7.0 || before("mem")[59] != 200.0 || before("p50Ms")[59] != 30.0 || before("r5xx")[59] != 1.0 {
+		t.Fatalf("before = %v", out)
+	}
+	if out["requests"].(map[string]any)["sum"].([]any)[59] != 20.0 {
+		t.Fatalf("today changed: %v", out["requests"])
+	}
+	// "before" is a query at now minus 24 hours: the same points, shifted.
+	if code, wk := e.do(c, "GET", base+"&compare=week", nil); code != 200 || wk["requests"].(map[string]any)["before"].([]any)[59] != nil {
+		t.Fatalf("compare=week = %d %v", code, wk["requests"])
+	}
+	if code, _ := e.do(c, "GET", base+"&compare=month", nil); code != 422 {
+		t.Fatalf("compare=month = %d, want 422", code)
+	}
+}
