@@ -4,6 +4,7 @@ package backups_test
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -214,4 +215,54 @@ func insertOKRun(t *testing.T, w *world, svc, st uuid.UUID, part string, bytes i
 		id, w.ws, svc, st, w.server, part, snap, bytes, at); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// A slow restore test must not hold up the tick (issue #510): a due backup is
+// still queued while a test runs, and a second tick does not start a second
+// test run.
+func TestSlowRestoreTestDoesNotHoldUpTheTick(t *testing.T) {
+	x := newSched(t)
+	ctx := context.Background()
+	db := x.database(t, "slow-db")
+	attachDB(t, x.world, db)
+	insertOKRun(t, x.world, db, x.st, backups.PartDatabase, 100, at(1, 0))
+	gate := make(chan struct{})
+	var calls atomic.Int32
+	x.s.SetRunTest(func(context.Context, backups.PartRef) (backups.TestResult, error) {
+		calls.Add(1)
+		<-gate
+		return backups.TestResult{State: backups.TestPassed}, nil
+	})
+	tick := func(now time.Time) {
+		t.Helper()
+		x.setNow(now)
+		done := make(chan error, 1)
+		go func() { done <- x.s.Tick(ctx) }()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("the tick waited for a restore test")
+		}
+	}
+	tick(at(12, 0))
+	deadline := time.Now().Add(5 * time.Second)
+	for calls.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("restore tests started = %d, want 1", calls.Load())
+	}
+	tick(at(12, 1)) // the first test is still running
+	time.Sleep(100 * time.Millisecond)
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("restore tests after a second tick = %d, want 1 (single flight)", n)
+	}
+	if len(x.runs(t, x.app)) == 0 {
+		t.Fatal("no backup was queued while the restore test ran")
+	}
+	close(gate)
+	x.s.Wait()
 }

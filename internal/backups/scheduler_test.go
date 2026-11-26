@@ -75,12 +75,13 @@ func (e *events) count(prefix string) int {
 // sched is a world with a tested storage, a clock and a scheduler.
 type sched struct {
 	*world
-	f   *fleet
-	d   *backups.Deps
-	s   *backups.Scheduler
-	now time.Time
-	ev  *events
-	st  uuid.UUID
+	f     *fleet
+	d     *backups.Deps
+	s     *backups.Scheduler
+	clock sync.Mutex // the restore-test goroutine reads the time while a test sets it
+	now   time.Time
+	ev    *events
+	st    uuid.UUID
 }
 
 func newSched(t *testing.T) *sched {
@@ -90,16 +91,28 @@ func newSched(t *testing.T) *sched {
 	f.join(t, w, w.server)
 	d := w.withBackups(t, f)
 	x := &sched{world: w, f: f, d: d, now: time.Date(2026, 11, 17, 2, 0, 0, 0, time.UTC), ev: &events{}}
-	d.Now = func() time.Time { return x.now }
+	d.Now = x.getNow
 	d.Notify = x.ev
 	x.st = w.readyStorage(t, f)
 	x.s = backups.NewScheduler(d)
 	return x
 }
 
+func (x *sched) getNow() time.Time {
+	x.clock.Lock()
+	defer x.clock.Unlock()
+	return x.now
+}
+
+func (x *sched) setNow(t time.Time) {
+	x.clock.Lock()
+	defer x.clock.Unlock()
+	x.now = t
+}
+
 func (x *sched) tick(t *testing.T, at time.Time) {
 	t.Helper()
-	x.now = at
+	x.setNow(at)
 	if err := x.s.Tick(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +130,7 @@ func (x *sched) runs(t *testing.T, svc uuid.UUID) []backups.Run {
 
 func (x *sched) coverage(t *testing.T, svc uuid.UUID) backups.ServiceCoverage {
 	t.Helper()
-	list, err := backups.Coverage(context.Background(), x.pool, x.ws, owner, x.now)
+	list, err := backups.Coverage(context.Background(), x.pool, x.ws, owner, x.getNow())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +173,7 @@ func TestOneRunAtATimePerServer(t *testing.T) {
 	x := newSched(t)
 	second := x.service(t, "shop-worker")
 	x.f.gate = make(chan struct{})
-	x.now = at(2, 0)
+	x.setNow(at(2, 0))
 	if err := x.s.Tick(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -466,7 +479,7 @@ func TestRunOfServerThatDroppedFreesTheSlot(t *testing.T) {
 	x := newSched(t)
 	second := x.service(t, "shop-worker")
 	x.f.gate = make(chan struct{})
-	x.now = at(2, 0)
+	x.setNow(at(2, 0))
 	if err := x.s.Tick(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -477,14 +490,14 @@ func TestRunOfServerThatDroppedFreesTheSlot(t *testing.T) {
 	x.f.mu.Lock()
 	x.f.online[x.server] = false
 	x.f.mu.Unlock()
-	x.now = at(2, 11)
+	x.setNow(at(2, 11))
 	if err := x.s.Tick(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	x.f.mu.Lock()
 	x.f.online[x.server] = true
 	x.f.mu.Unlock()
-	x.now = at(2, 12)
+	x.setNow(at(2, 12))
 	if err := x.s.Tick(context.Background()); err != nil {
 		t.Fatal(err)
 	}

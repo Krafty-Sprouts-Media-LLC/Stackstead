@@ -360,8 +360,29 @@ func monthFirstRun(ctx context.Context, q db.Querier, ws uuid.UUID, now time.Tim
 	return n == 0, err
 }
 
-// runRestoreTests starts a restore-test batch for every workspace that is due.
-func (s *Scheduler) runRestoreTests(ctx context.Context, now time.Time) error {
+// startRestoreTests hands the restore tests to a goroutine of their own. A
+// week of tests can take hours, and run inside the tick they would hold up
+// every backup, the late check and the copy clean-up until they ended. Only
+// one run goes at a time: a run still going is not started again.
+func (s *Scheduler) startRestoreTests(ctx context.Context, _ time.Time) error {
+	if !s.testing.CompareAndSwap(false, true) {
+		return nil
+	}
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		defer s.testing.Store(false)
+		if err := s.runRestoreTests(ctx); err != nil && ctx.Err() == nil {
+			s.d.logf("backups: restore tests: %v", err)
+		}
+	}()
+	return nil
+}
+
+// runRestoreTests starts a restore-test batch for every workspace that is
+// due. The time is read again for each workspace, so one that waited behind
+// a long batch is judged by the clock now, not by when the run began.
+func (s *Scheduler) runRestoreTests(ctx context.Context) error {
 	rows, err := s.d.Pool.Query(ctx, `select id, restore_tests, time_zone from workspaces`)
 	if err != nil {
 		return err
@@ -383,14 +404,15 @@ func (s *Scheduler) runRestoreTests(ctx context.Context, now time.Time) error {
 		return err
 	}
 	for _, r := range list {
-		if err := s.runWorkspaceTests(ctx, r.id, r.setting, r.zone, now); err != nil {
+		if err := s.runWorkspaceTests(ctx, r.id, r.setting, r.zone); err != nil {
 			s.d.logf("backups: restore tests for %s: %v", r.id, err)
 		}
 	}
-	return s.checkNonePassed(ctx, now)
+	return s.checkNonePassed(ctx, s.d.now())
 }
 
-func (s *Scheduler) runWorkspaceTests(ctx context.Context, ws uuid.UUID, setting, zone string, now time.Time) error {
+func (s *Scheduler) runWorkspaceTests(ctx context.Context, ws uuid.UUID, setting, zone string) error {
+	now := s.d.now()
 	if setting == TestsNever {
 		return nil
 	}
@@ -419,7 +441,10 @@ func (s *Scheduler) runWorkspaceTests(ctx context.Context, ws uuid.UUID, setting
 		return err
 	}
 	for _, p := range parts {
-		res, err := s.d.RunTest(ctx, p.PartRef)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		res, err := s.runTest(ctx, p.PartRef)
 		if err != nil {
 			s.d.logf("backups: restore test of %s %s: %v", p.Name, p.Part, err)
 			continue
