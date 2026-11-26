@@ -249,7 +249,7 @@ func outsideParts(env uuid.UUID, parts []mapPart, vars []mapVar) []mapPart {
 		Domains: []string{}, Reaches: []uuid.UUID{}, Outside: true, Where: where}
 	linked := false
 	for i, p := range parts {
-		if p.Kind == "database" || p.Role == "proxy" || !(all || reached[p.ID]) {
+		if p.Kind == "database" || p.Role == "proxy" || (!all && !reached[p.ID]) {
 			continue
 		}
 		parts[i].Reaches = append(parts[i].Reaches, files.ID)
