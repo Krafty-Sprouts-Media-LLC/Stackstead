@@ -9,7 +9,8 @@ export type Role = 'viewer' | 'developer' | 'admin' | 'owner'
  * GET /api/v1/setup/status. devSignIn is the email the local-development
  * sign-in signs in as, set only on a control server started for local dev.
  */
-export type SetupStatus = { needed: boolean; devSignIn?: string }
+/** GET /api/v1/setup/status. forgot: Sign in offers "Forgot your password?" (the installation has a mail service). */
+export type SetupStatus = { needed: boolean; devSignIn?: string; forgot?: boolean }
 
 /** POST /api/v1/auth/login. The snake_case name is tracked in issue #20. */
 export type LoginResult = { mfa_required: boolean }

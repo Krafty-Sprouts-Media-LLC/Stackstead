@@ -223,9 +223,50 @@ describe('local development sign-in', () => {
 })
 
 describe('sign-in page, the browser walk', () => {
-	it('points a forgotten password at This installation', async () => {
+	it('without a mail service, points a forgotten password at an instance admin', async () => {
 		mockApi({ ...SETUP_DONE, ...SIGNED_OUT })
 		renderAt('/signin')
-		expect(await screen.findByText('Settings, This installation')).toBeInTheDocument()
+		expect(
+			await screen.findByText('Forgot your password? Ask an instance admin to set a new password.'),
+		).toBeInTheDocument()
+		expect(screen.queryByRole('link', { name: 'Forgot your password?' })).not.toBeInTheDocument()
+	})
+})
+
+describe('forgot your password', () => {
+	it('is offered with a mail service and gives the same answer', async () => {
+		const calls = mockApi({
+			'GET /api/v1/setup/status': { body: { needed: false, forgot: true } },
+			...SIGNED_OUT,
+			'POST /api/v1/auth/forgot': {
+				body: { message: 'If that address has an account, a link is on its way.' },
+			},
+		})
+		renderAt('/signin')
+		await userEvent.type(await screen.findByLabelText('Email'), 'bea@example.com')
+		await userEvent.click(await screen.findByRole('link', { name: 'Forgot your password?' }))
+		expect(await screen.findByRole('heading', { name: 'Forgot your password?' })).toBeInTheDocument()
+		expect(screen.getByLabelText('Email')).toHaveValue('bea@example.com')
+		await userEvent.click(screen.getByRole('button', { name: 'Send me a link' }))
+		expect(
+			await screen.findByText('If that address has an account, a link is on its way.'),
+		).toBeInTheDocument()
+		expect(screen.getByText(/It works once, for 30 minutes/)).toBeInTheDocument()
+		expect(calls.find((c) => c.path === '/api/v1/auth/forgot')?.body).toEqual({ email: 'bea@example.com' })
+	})
+
+	it('a used or expired link says how long links last', async () => {
+		mockApi({
+			'POST /api/v1/auth/reset': apiError(
+				422,
+				'invalid',
+				'This password link was already used or has expired.',
+			),
+		})
+		renderAt('/reset/tok')
+		await userEvent.type(await screen.findByLabelText('New password'), 'a long enough password')
+		await userEvent.type(screen.getByLabelText('Type it again'), 'a long enough password')
+		await userEvent.click(screen.getByRole('button', { name: 'Set password' }))
+		expect(await screen.findByText(/30 minutes when you asked for one by email/)).toBeInTheDocument()
 	})
 })

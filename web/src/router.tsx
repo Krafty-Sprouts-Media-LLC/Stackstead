@@ -28,6 +28,7 @@ import { AppPage } from '@/routes/apps/AppPage'
 import { APP_SECTIONS, ProjectPage, type ProjectSection as ProjectPart } from '@/routes/apps/AppSection'
 import { AppsPage } from '@/routes/apps/AppsPage'
 import { CodePage } from '@/routes/auth/CodePage'
+import { ForgotPage } from '@/routes/auth/ForgotPage'
 import { InvitePage } from '@/routes/auth/InvitePage'
 import { Loading } from '@/routes/auth/Loading'
 import { NoWorkspacePage } from '@/routes/auth/NoWorkspacePage'
@@ -165,6 +166,16 @@ const inviteRoute = createRoute({
 	component: function Invite() {
 		const { token } = inviteRoute.useParams()
 		return <InvitePage token={token} />
+	},
+})
+
+const forgotRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: '/forgot',
+	validateSearch: (s: Record<string, unknown>): { email?: string } => ({ email: str(s.email) }),
+	component: function Forgot() {
+		const { email } = forgotRoute.useSearch()
+		return <ForgotPage email={email} />
 	},
 })
 
@@ -495,6 +506,7 @@ export const routeTree = rootRoute.addChildren([
 	signInRoute,
 	codeRoute,
 	inviteRoute,
+	forgotRoute,
 	resetRoute,
 	shellRoute.addChildren([
 		indexRoute,
