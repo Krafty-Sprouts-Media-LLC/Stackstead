@@ -22,7 +22,7 @@ import { AppSettings } from '@/routes/apps/AppSettings'
 import { AppTop } from '@/routes/apps/AppTop'
 import { AppVariables } from '@/routes/apps/AppVariables'
 import { EnvironmentBranch } from '@/routes/apps/EnvironmentBranch'
-import { PartChoice } from '@/routes/apps/PartChoice'
+import { PartChoice, partsOf as servicesOf } from '@/routes/apps/PartChoice'
 import { ProjectStandard } from '@/routes/apps/ProjectStandard'
 import { DeployDialog } from '@/routes/apps/part/DeployDialog'
 import { DeploymentsTab } from '@/routes/apps/part/Deployments'
@@ -119,6 +119,30 @@ export function ProjectPage({
 	)
 }
 
+/** One part's runs and deploys, headed by its name, on the app's Deployments tab. */
+function PartDeploys({ id, name, onDeploy }: { id: string; name: string; onDeploy: (s: Service) => void }) {
+	const w = useCurrentWorkspace()
+	const q = useQuery(serviceQuery(w.id, id))
+	const s = q.data
+	return (
+		<section aria-label={name} className="grid gap-4">
+			<h2 className="text-title font-semibold tracking-tight">{name}</h2>
+			{q.isError ? (
+				<FormError>{q.error.message}</FormError>
+			) : !s ? (
+				<p role="status" className="text-ink-2">
+					Looking at {name}…
+				</p>
+			) : (
+				<div className="grid grid-cols-1 gap-10">
+					{s.settings.schedule && <RunsTab s={s} />}
+					<DeploymentsTab s={s} onDeploy={() => onDeploy(s)} />
+				</div>
+			)}
+		</section>
+	)
+}
+
 /** One part's Settings, headed by its name. The app's Settings shows every part in turn, with no picker. */
 function PartSettings({ p, id, name, sec }: { p: Project; id: string; name: string; sec?: string }) {
 	const w = useCurrentWorkspace()
@@ -186,14 +210,11 @@ function AppSectionView({
 							title="Each part's own"
 							hint="Rolling back, scheduled runs and the trigger log belong to one part, so they are here."
 						>
-							<PartChoice env={current} part={part} href={here} databases={false}>
-								{(s) => (
-									<div className="grid grid-cols-1 gap-10">
-										{s.settings.schedule && <RunsTab s={s} />}
-										<DeploymentsTab s={s} onDeploy={() => setDeployingPart(s)} />
-									</div>
-								)}
-							</PartChoice>
+							<div className="grid grid-cols-1 gap-10">
+								{servicesOf(current, false).map((x) => (
+									<PartDeploys key={x.id} id={x.id} name={x.name} onDeploy={setDeployingPart} />
+								))}
+							</div>
 						</Section>
 					</div>
 				)}
