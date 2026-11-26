@@ -217,6 +217,13 @@ func (r *Reconciler) writeArchives(ctx context.Context, d proto.Desired) []error
 	sends := false
 	listed := map[string]map[string]bool{}
 	root := r.walgRoot()
+	if len(d.Archives) == 0 {
+		// Nothing sends: there is nothing to write, and no folder means
+		// nothing left over to remove.
+		if _, err := os.Stat(root); errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+	}
 	// Only root may look inside: each database sees its own folder alone.
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return []error{fmt.Errorf("could not make %s: %w", root, err)}
