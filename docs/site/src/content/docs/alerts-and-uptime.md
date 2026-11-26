@@ -27,6 +27,8 @@ description: Hear about a broken app before a visitor does, once when it starts 
 | **Check-in missed or failed** | a job does not check in on time, or reports a failure | its next good call |
 | **Certificate ending** | an address's certificate ends in under 14 days | it is renewed |
 | **Backups** | a backup fails or is late, or a storage is nearly full | backups work again |
+| **Restore test** | a restore test of a backup fails (wakes), is skipped (kept), or no test has passed in 35 days | a test passes |
+| **Your own limit** | a measure you chose stays past your number for the minutes you chose | it is back under for 5 minutes |
 
 A rule ends at a lower point than it starts, so a value that hovers near the line does not open and close an alert again and again.
 
@@ -55,6 +57,16 @@ The cause is also one line in the email or Telegram message, and a few words bes
 Some alerts take no cause, because what happened is the cause: a disk filling up, a certificate about to expire, a late backup, a missed scheduled run.
 
 "Ran out of memory" needs a helper from version 0.4.0 on; an older helper's crashes say *it was killed* instead. When Docker restarts a copy before Stackstead sees how it ended, the crash shows as *restarted by Docker* rather than an exit code. Helpers update by themselves.
+
+## Your own limits
+
+An app's **Settings, Notifications** can hold limits you set: "Requests above 400 a minute for 5 minutes, Tell me today". Choose **Add a limit**, or **Suggest an alert** on a spike in Metrics.
+
+- **What to watch:** requests a minute, response time (half answer within), errors (the share of requests that fail with a server error), CPU or memory (a part's share of its limit). Requests, response time and errors are added up over the app's parts that serve a site, so the copy needs one.
+- **Which copy:** the one its Metrics tab showed, production by default. An alert about another copy names it ("Telema's requests on staging went above 400 a minute").
+- **How loud:** **Tell me today** or **Wake me**. Quiet hours, an app that matters less and quiet copies still apply.
+- **The alert:** "Telema's requests went above 400 a minute (850 for 6 minutes)". Its cause says your limit and who set it. It ends when the value is back under for 5 minutes.
+- **Who:** developers and above add, change and remove limits, each recorded in Activity. Removing a copy removes its limits.
 
 ## Who hears about it
 

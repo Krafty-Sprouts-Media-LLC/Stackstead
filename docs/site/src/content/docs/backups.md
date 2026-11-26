@@ -66,6 +66,15 @@ If you restored the **settings** too, they come back as changes waiting to deplo
 
 **Replace directly:** an admin can skip the test copy with **Replace the live data directly**, after typing the service's name. An undo point is taken first, and the old data is kept 7 days for Undo. Use it only when the live data is clearly broken.
 
+## Restore tests
+
+Stackstead checks that your backups can be restored, by itself. Each week (or month, or never: **Settings, Backups, Test a restore**; owners and admins choose) it restores the newest backup of every protected database and volume into a throwaway copy and checks it.
+
+- **What it does:** the copy starts, opens, and holds what the backup recorded it saved (a database's tables, Redis keys, a volume's files). A backup made before Stackstead recorded this is only checked to start and open.
+- **What it never does:** it gets no address, so nobody can reach it. It never reads or touches live data. It is removed as soon as it is checked, and any copy left behind by a restart is removed when the control server starts.
+- **When:** two hours after the latest daily policy's time, in the workspace's time zone, or 04:00 when only hourly policies exist. Parts over 20 GB are tested monthly even when the choice is weekly.
+- **What you see:** **Backups** shows the last result, how many parts passed, and when the next run is. A failed test is data at risk and wakes you, with the reason. **Skipped** is not a failure: the server did not have room, or you were restoring that part yourself. It says why, and the test runs again next time. If nothing has passed for 35 days, you are told.
+
 ## Keep a restore point for good
 
 On **Runs**, or a service's **Backups**, an admin chooses **Keep for good** on a backup. Retention never removes it.
@@ -95,4 +104,4 @@ An instance admin opens **Settings**, **This installation**, and chooses a stora
 ## What is next
 
 - Get told about failures by email or Telegram: [Notifications](/notifications/).
-- Weekly restore tests, point-in-time restore for PostgreSQL and changing the key come later.
+- Point-in-time restore for PostgreSQL and changing the key come later.
