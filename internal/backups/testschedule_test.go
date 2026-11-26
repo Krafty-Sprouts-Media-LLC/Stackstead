@@ -235,7 +235,7 @@ func TestSlowRestoreTestDoesNotHoldUpTheTick(t *testing.T) {
 	})
 	tick := func(now time.Time) {
 		t.Helper()
-		x.now = now
+		x.setNow(now)
 		done := make(chan error, 1)
 		go func() { done <- x.s.Tick(ctx) }()
 		select {
