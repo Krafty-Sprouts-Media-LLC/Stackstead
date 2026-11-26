@@ -34,6 +34,8 @@ export type Project = {
 	name: string
 	/** Its short name in the dashboard's addresses: /<workspace>/apps/<slug> (issue 453). */
 	slug?: string
+	/** The app's "what" line, one short sentence; empty when not given. Set with PUT .../projects/<id>/description. */
+	description?: string
 	createdAt: string
 	environments: Environment[]
 }

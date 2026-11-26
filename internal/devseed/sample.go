@@ -59,6 +59,7 @@ type sampleVar struct {
 // sampleApp is one app: a project with a production environment.
 type sampleApp struct {
 	name    string
+	what    string // the app's "what" line, as in the drawing
 	server  string
 	address string
 	parts   []samplePart
@@ -95,7 +96,7 @@ const ghcr = "ghcr.io/krafty-sprouts-media-llc/"
 
 var sampleApps = []sampleApp{
 	{
-		name: "Telema", server: "apps-01", address: "telema.kraftysprouts.app",
+		name: "Telema", what: "Project workspace: tasks and keywords", server: "apps-01", address: "telema.kraftysprouts.app",
 		parts: []samplePart{
 			func() samplePart { p := web("web", ghcr+"telema", 3000, 512, "pg", "redis"); p.copies = 2; return p }(),
 			worker("worker", ghcr+"telema", 512, "pg", "redis"),
@@ -114,7 +115,7 @@ var sampleApps = []sampleApp{
 		},
 	},
 	{
-		name: "Bingegy", server: "apps-01", address: "bingegy.com",
+		name: "Bingegy", what: "TV and movie tracker", server: "apps-01", address: "bingegy.com",
 		parts: []samplePart{
 			web("web", ghcr+"bingegy", 3000, 768, "pg", "redis", "search"),
 			pg("pg", "18", 1024), redis("redis", 128),
@@ -122,7 +123,7 @@ var sampleApps = []sampleApp{
 		},
 	},
 	{
-		name: "Beleteye", server: "apps-01", address: "beleteye.com",
+		name: "Beleteye", what: "Web app with background jobs", server: "apps-01", address: "beleteye.com",
 		parts: []samplePart{
 			web("web", ghcr+"beleteye", 3000, 512, "pg", "redis"),
 			worker("worker", ghcr+"beleteye", 384, "pg", "redis"),
@@ -130,7 +131,7 @@ var sampleApps = []sampleApp{
 		},
 	},
 	{
-		name: "Teme", server: "apps-01", address: "temecms.com",
+		name: "Teme", what: "Laravel CMS with a React admin", server: "apps-01", address: "temecms.com",
 		parts: []samplePart{
 			web("web", ghcr+"temecms", 8080, 512, "pg", "analytics", "cache"),
 			{name: "ofelia", kind: kindApp, image: "mcuadros/ofelia", tag: "latest", copies: 1, memMB: 64},
@@ -138,26 +139,26 @@ var sampleApps = []sampleApp{
 		},
 	},
 	{
-		name: "almanica", server: "apps-01", address: "almanica.com",
+		name: "almanica", what: `US seasonal "near me" reference`, server: "apps-01", address: "almanica.com",
 		parts: []samplePart{web("web", ghcr+"almanica", 3000, 384)},
 	},
 	{
-		name: "Biribo", server: "apps-01", address: "biribo.kraftysprouts.app",
+		name: "Biribo", what: "Internal finance and BI", server: "apps-01", address: "biribo.kraftysprouts.app",
 		parts: []samplePart{web("web", ghcr+"biribo", 3000, 512, "pg"), pg("pg", "17", 512)},
 	},
 	{
-		name: "Searchtura", server: "apps-01", address: "searchtura.com",
+		name: "Searchtura", what: "Search tool", server: "apps-01", address: "searchtura.com",
 		parts: []samplePart{
 			{name: "nginx", kind: kindApp, image: "nginx", tag: "1.27-alpine", port: 80, public: true, copies: 1, memMB: 64},
 			{name: "app", kind: kindApp, image: "ghcr.io/iamkingsleyf/searchtura", tag: "latest", port: 3000, copies: 1, memMB: 256},
 		},
 	},
 	{
-		name: "Pinney", server: "apps-01", address: "pinney.app",
+		name: "Pinney", what: "App with a worker", server: "apps-01", address: "pinney.app",
 		parts: []samplePart{web("web", ghcr+"pinney", 3000, 384, "pg"), worker("worker", ghcr+"pinney", 256, "pg"), pg("pg", "17", 512)},
 	},
 	{
-		name: "Countlytics", server: "apps-02", address: "countlytics.com",
+		name: "Countlytics", what: "Analytics for publishers, no cookies", server: "apps-02", address: "countlytics.com",
 		parts: []samplePart{
 			web("web", ghcr+"countlytics", 3000, 768, "pg", "ch"),
 			{name: "ch", kind: kindApp, image: "clickhouse/clickhouse-server", tag: "25.3", port: 8123, copies: 1, memMB: 2048},
@@ -165,7 +166,7 @@ var sampleApps = []sampleApp{
 		},
 	},
 	{
-		name: "biobele", server: "apps-02", address: "biobele.com",
+		name: "biobele", what: "One article in; graphics, posts, videos out", server: "apps-02", address: "biobele.com",
 		parts: []samplePart{
 			web("web", ghcr+"biobele", 3000, 512, "pg"),
 			worker("light", ghcr+"biobele", 512, "pg"),
@@ -175,7 +176,7 @@ var sampleApps = []sampleApp{
 	},
 	{
 		// An app from a ready-made image, not a repository (gap 3, 2026-11-24).
-		name: "Uptime Kuma", server: "apps-02", address: "status.kraftysprouts.app",
+		name: "Uptime Kuma", what: "Status checks for the team, from a ready-made image", server: "apps-02", address: "status.kraftysprouts.app",
 		parts: []samplePart{web("web", "louislam/uptime-kuma", 3001, 256)},
 	},
 }
