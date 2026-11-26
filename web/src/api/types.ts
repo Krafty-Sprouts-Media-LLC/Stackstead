@@ -93,6 +93,8 @@ export type ServerMetrics = {
 	netTxBps: (number | null)[]
 	memTotalBytes: number
 	diskTotalBytes: number
+	/** Days until the disk is full at its pace over the last 7 days; null when it is not filling (Phase 8). */
+	fullInDays?: number | null
 	/** The highest reading in each bucket (Phase 5), by the same names. */
 	peak?: Partial<
 		Record<'cpuPct' | 'memUsedBytes' | 'diskUsedBytes' | 'load1' | 'netRxBps' | 'netTxBps', (number | null)[]>

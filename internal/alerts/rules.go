@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"sync"
 	"time"
@@ -36,8 +37,6 @@ const (
 	crashDeaths    = 3
 	stoppedAfter   = 3 * time.Minute
 	silentFor      = 5 * time.Minute
-	diskFillingPct = 85
-	diskFillingOK  = 80
 	diskFullPct    = 95
 	diskFullOK     = 90
 	runGrace       = 10 * time.Minute
@@ -216,6 +215,9 @@ func (r *Rules) Tick(ctx context.Context) error {
 				errs = append(errs, r.errorsRule(ctx, s, now))
 			}
 			errs = append(errs, r.slowRule(ctx, s, now))
+			if s.schedule == "" {
+				errs = append(errs, r.visitorsRule(ctx, s, now, deploying, open))
+			}
 		}
 		if open && !deploying {
 			errs = append(errs, r.crashingRule(ctx, s, now))
@@ -242,9 +244,23 @@ func (r *Rules) errorsRule(ctx context.Context, s watched, now time.Time) error 
 		where service_id = $1 and at >= $2 and at <= $3`, s.id, r.since(ctx, s.id, now, errorsWindow), now).Scan(&req, &bad); err != nil {
 		return err
 	}
+	var pct float64
+	if req > 0 {
+		pct = float64(bad) * 100 / float64(req)
+	}
+	// The usual adds earlier, smaller alerts between 2% and 5%; at 5% it is
+	// an outage, as it always was.
+	u, hasUsual, _ := r.usualNow(ctx, s, now)
+	usual := hasUsual && u.FailPct != nil
+	clearPct := float64(errorsClearPct)
+	if usual {
+		clearPct = math.Min(clearPct, usualClearTimes**u.FailPct)
+	}
 	switch {
 	case req >= minRequests && bad*100 > req*errorsFirePct:
-		pct := float64(bad) * 100 / float64(req)
+		if err := r.escalate(ctx, s.ws, KindErrors, s.id); err != nil {
+			return err
+		}
 		return r.E.Raise(ctx, Alert{WorkspaceID: &s.ws, Kind: KindErrors, SubjectKind: "service", SubjectID: s.id, Name: s.name, Severity: Outage,
 			Title:   "Errors: " + s.name,
 			What:    fmt.Sprintf("%.0f%% of requests to %s failed in the last 5 minutes (%d of %d).", pct, s.name, bad, req),
@@ -253,7 +269,19 @@ func (r *Rules) errorsRule(ctx context.Context, s watched, now time.Time) error 
 			Link:    logsAt(ctx, r.pool(), s.ws, s.id, now.Add(-errorsWindow)),
 			Cause:   r.SiteCause(ctx, s.ws, s.id, s.server, KindErrors, r.began(ctx, s, KindErrors, now, errorsWindow), ""),
 		})
-	case req == 0 || bad*100 < req*errorsClearPct:
+	case usual && req >= minRequests && pct >= errorsUsualFloor && pct >= usualTimes**u.FailPct:
+		label := r.partLabel(ctx, s)
+		began := r.began(ctx, s, KindErrors, now, errorsWindow)
+		return r.E.Raise(ctx, Alert{WorkspaceID: &s.ws, Kind: KindErrors, SubjectKind: "service", SubjectID: s.id, Name: s.name, Severity: Action,
+			Title: "More failing than usual: " + label,
+			What: fmt.Sprintf("Many more of %s's requests fail than usual: %s for %d minutes; usually %s at this hour.",
+				label, pctWords(pct), minutesSince(began, now), pctWords(*u.FailPct)),
+			Matters: "Some visitors are seeing error pages.",
+			Todo:    "Open its logs at the moment it started to see what failed.",
+			Link:    logsAt(ctx, r.pool(), s.ws, s.id, began),
+			Cause:   r.SiteCause(ctx, s.ws, s.id, s.server, KindErrors, began, ""),
+		})
+	case req == 0 || bad == 0 || pct < clearPct:
 		return r.E.Clear(ctx, &s.ws, KindErrors, s.id)
 	}
 	return nil
@@ -301,6 +329,28 @@ func (r *Rules) slowRule(ctx context.Context, s watched, now time.Time) error {
 			sum(p50_ms::float8 * requests) filter (where p50_ms is not null) / nullif(sum(requests) filter (where p50_ms is not null), 0)
 		from site_samples where service_id = $1 and at >= $2 and at <= $3`, s.id, now.Add(-slowWindow), now).Scan(&req, &p50); err != nil {
 		return err
+	}
+	// With a usual for this hour, slower is measured against it; without,
+	// the fixed 3 seconds.
+	if u, ok, tz := r.usualNow(ctx, s, now); ok && u.P50Ms != nil && *u.P50Ms > 0 {
+		usual := *u.P50Ms
+		switch {
+		case req >= minRequests && p50 != nil && *p50 >= usualTimes*usual && *p50 >= slowUsualFloorMs:
+			label := r.partLabel(ctx, s)
+			began := r.began(ctx, s, KindSlow, now, slowWindow)
+			return r.E.Raise(ctx, Alert{WorkspaceID: &s.ws, Kind: KindSlow, SubjectKind: "service", SubjectID: s.id, Name: s.name, Severity: Action,
+				Title: "Slower than usual: " + label,
+				What: fmt.Sprintf("%s answers %.0f times slower than usual. Half its requests take over %s, for %d minutes; %s it is usually %s.",
+					label, math.Floor(*p50/usual), timeWords(*p50), minutesSince(began, now), weekHour(now, tz), timeWords(usual)),
+				Matters: "Visitors wait, and some leave.",
+				Todo:    "Open its charts to see when it slowed down, then its logs from that moment.",
+				Link:    servicePage(ctx, r.pool(), s.ws, s.id, "metrics"),
+				Cause:   r.SiteCause(ctx, s.ws, s.id, s.server, KindSlow, began, ""),
+			})
+		case req == 0 || p50 != nil && *p50 < usualClearTimes*usual:
+			return r.E.Clear(ctx, &s.ws, KindSlow, s.id)
+		}
+		return nil
 	}
 	switch {
 	case req >= minRequests && p50 != nil && *p50 > slowFireMs:
@@ -497,12 +547,7 @@ func (r *Rules) serverRules(ctx context.Context, now time.Time) error {
 		pct := float64(d.used) * 100 / float64(d.total)
 		page := "/w/" + d.ws.String() + "/servers/" + d.id.String()
 		errs = append(errs,
-			r.band(ctx, d.ws, d.id, KindDiskFilling, pct, diskFillingPct, diskFillingOK, Alert{Name: d.name, Severity: Action, SubjectKind: "server",
-				Title:   "Disk filling: " + d.name,
-				What:    fmt.Sprintf("The disk of %s is %.0f%% full.", d.name, pct),
-				Matters: "When it is full, apps on it cannot write and may stop.",
-				Todo:    "Remove old images and build cache from the server's page, or give it a bigger disk.",
-				Link:    page}),
+			r.diskForecastRule(ctx, d.ws, d.id, d.name, pct, now),
 			r.band(ctx, d.ws, d.id, KindDiskFull, pct, diskFullPct, diskFullOK, Alert{Name: d.name, Severity: Outage, SubjectKind: "server",
 				Title:   "Disk nearly full: " + d.name,
 				What:    fmt.Sprintf("The disk of %s is %.0f%% full.", d.name, pct),

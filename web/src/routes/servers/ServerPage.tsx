@@ -145,10 +145,12 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 								},
 								{
 									label: 'Disk',
-									hint: 'Volumes and databases, images, build cache and logs. You get an alert at 90%. A full disk stops deploys and can crash databases; old images and build cache are the usual cause.',
+									hint: 'Volumes and databases, images, build cache and logs. When it will be full is at its pace over the last 7 days. You get an alert when that is within 14 days, and at once within 3 days or past 95%. A full disk stops deploys and can crash databases; old images and build cache are the usual cause.',
 									value: u ? String(u.disk) : '—',
 									unit: u ? '%' : undefined,
-									note: u ? `${gb(s.latest?.diskUsedBytes ?? 0)} of ${gb(s.diskTotalBytes)}` : none,
+									note: u
+										? `${gb(s.latest?.diskUsedBytes ?? 0)} of ${gb(s.diskTotalBytes)}${fullIn(d?.fullInDays)}`
+										: none,
 								},
 								{
 									label: 'Network',
@@ -394,4 +396,13 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 			</div>
 		</div>
 	)
+}
+
+/** When the disk will be full, as the figure's note ends: ", full in about 21 days", ", not filling", or nothing before the numbers come. */
+function fullIn(days: number | null | undefined): string {
+	if (days === undefined) return ''
+	if (days === null) return ', not filling'
+	if (days < 1) return ', full in less than a day'
+	const n = Math.round(days)
+	return `, full in about ${n} ${n === 1 ? 'day' : 'days'}`
 }
