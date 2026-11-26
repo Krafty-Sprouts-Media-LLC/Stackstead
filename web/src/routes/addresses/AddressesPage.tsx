@@ -364,6 +364,21 @@ function Opened({ c, kind, close }: { c: UptimeCheck; kind: string; close: () =>
 				</div>
 			</dl>
 
+			{certWarn(c) && (
+				<div className="mt-5 flex flex-wrap items-start gap-3 rounded-xl bg-warn-soft p-3.5">
+					<LockIcon className="mt-0.5 size-4 shrink-0 text-warn-ink" aria-hidden="true" />
+					<div className="min-w-0 flex-1">
+						<p className="font-medium">Its certificate ends in {days} days</p>
+						<p className="text-note text-ink-2">
+							Stackstead renews it by itself at 30 days, so it should have renewed by now. Renewal is failing.
+						</p>
+					</div>
+					<Button size="sm" disabled title="Coming soon: asks the proxy to answer the address and renew now.">
+						Let Stackstead's proxy answer it, and renew <Tag>Coming soon</Tag>
+					</Button>
+				</div>
+			)}
+
 			<h3 className="mt-5 text-note font-semibold text-ink-3">Answer time, the last day</h3>
 			{d.isError ? (
 				<FormError>{d.error.message}</FormError>

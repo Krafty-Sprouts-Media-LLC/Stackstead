@@ -141,6 +141,21 @@ describe('Addresses', () => {
 		expect(within(opened).getByText('Asks for')).toBeInTheDocument()
 	})
 
+	it('a certificate that should have renewed says so, and its fix is coming soon', async () => {
+		api('admin', {
+			[`GET ${W}/uptime`]: {
+				body: { checks: [check({ certExpiresAt: new Date(Date.now() + 10 * 86_400_000).toISOString() })] },
+			},
+		})
+		renderAt('/w1/addresses?open=c1')
+		const opened = await screen.findByRole('region', { name: 'shop.example.com' })
+		expect(within(opened).getByText(/Its certificate ends in \d+ days/)).toBeInTheDocument()
+		expect(within(opened).getByText(/Renewal is failing/)).toBeInTheDocument()
+		expect(
+			within(opened).getByRole('button', { name: /Let Stackstead's proxy answer it, and renew/ }),
+		).toBeDisabled()
+	})
+
 	it('an admin changes what a check asks for, in place', async () => {
 		const calls = api('admin', { [`PUT ${W}/uptime/c1`]: { body: {} } })
 		renderAt('/w1/addresses?open=c1')
