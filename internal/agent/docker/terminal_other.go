@@ -9,3 +9,5 @@ import "errors"
 func ttyEcho(int) (bool, error) { return true, errors.New("needs Linux") }
 
 func endSession(int) {}
+
+func makeFifo(string, string) (string, error) { return "", errors.New("needs Linux") }

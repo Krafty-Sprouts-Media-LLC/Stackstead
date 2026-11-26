@@ -5,9 +5,11 @@
 // access token); opening is the action terminal.open, and the terminals
 // package checks the person's right again every few seconds.
 //
-// The browser sends {"type":"input","data":...}, {"type":"resize",...} and
-// {"type":"end"}; it gets {"type":"opened",...}, {"type":"output",...} and,
-// last, {"type":"closed","reason":...,"words":...}. A terminal that cannot
+// The browser sends {"type":"input","data":...}, {"type":"resize",...},
+// {"type":"end"}, and for a stopped line {"type":"runAnyway"} or
+// {"type":"leave"}; it gets {"type":"opened",...}, {"type":"output",...},
+// {"type":"stopped","words":...,"canRun":...,"why":...} for a line the
+// danger list held, and last {"type":"closed","reason":...,"words":...}. A terminal that cannot
 // open still upgrades and answers closed, so the browser can show why.
 package api
 
@@ -136,6 +138,14 @@ func (s *server) openTerminal(w http.ResponseWriter, r *http.Request) {
 			sess.Resize(ctx, in.Cols, in.Rows)
 		case "end":
 			sess.End(terminals.EndEnd)
+		case "runAnyway":
+			var refused *terminals.Refusal
+			if err := sess.RunAnyway(ctx); errors.As(err, &refused) {
+				f := false
+				_ = write(terminals.Event{Type: "refused", Words: refused.Words, CanRun: &f})
+			}
+		case "leave":
+			_ = sess.Leave(ctx)
 		}
 		select {
 		case <-sess.Done():

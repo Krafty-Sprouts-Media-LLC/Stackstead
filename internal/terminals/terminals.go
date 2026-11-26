@@ -91,8 +91,9 @@ type Info struct {
 	Part        string // the part's name
 	App         string // the app's (project's) name
 	Environment string
-	Production  bool   // the app's production copy
-	Engine      string // postgres or redis for a database part
+	Production  bool        // the app's production copy
+	Engine      string      // postgres or redis for a database part
+	Volumes     []VolumeRef // the part's volumes, for the danger check
 }
 
 // where names the terminal for Activity: "in web of shop (production) on
@@ -114,7 +115,7 @@ func (r *Refusal) Error() string { return r.Words }
 
 // Event is one message to the browser.
 type Event struct {
-	Type        string `json:"type"` // output, opened, closed
+	Type        string `json:"type"` // output, opened, stopped, closed
 	Data        string `json:"data,omitempty"`
 	Copy        int    `json:"copy,omitempty"`
 	Of          int    `json:"of,omitempty"`
@@ -122,6 +123,10 @@ type Event struct {
 	ClosesAfter int    `json:"closesAfter,omitempty"` // seconds without input
 	Reason      string `json:"reason,omitempty"`
 	Words       string `json:"words,omitempty"`
+	// A stopped line's box: whether this person may run it anyway, and
+	// why not.
+	CanRun *bool  `json:"canRun,omitempty"`
+	Why    string `json:"why,omitempty"`
 }
 
 // Manager keeps the open sessions.
@@ -137,6 +142,7 @@ type Manager struct {
 	Recheck time.Duration // zero means RecheckEvery
 	Logf    func(string, ...any)
 
+	reg      *actions.Registry
 	mu       sync.Mutex
 	next     uint32
 	sessions map[uint32]*Session
@@ -166,8 +172,10 @@ type errRefused struct{ r *Refusal }
 
 func (e errRefused) Error() string { return e.r.Words }
 
-// Register adds the action terminal.open to reg.
+// Register adds the actions terminal.open and terminal.run-anyway to reg.
 func (m *Manager) Register(reg *actions.Registry) {
+	m.reg = reg
+	m.registerRunAnyway(reg)
 	reg.Register(actions.Definition{
 		Name: "terminal.open", Risk: actions.RiskHigh, MinRole: tenancy.RoleDeveloper,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
@@ -246,6 +254,13 @@ func (m *Manager) resolve(ctx context.Context, q db.Querier, a actions.Actor, ws
 			return info, err
 		}
 		info.ServiceID, info.Part = s.ID, s.Name
+		set := s.Settings
+		if s.LiveSettings != nil {
+			set = *s.LiveSettings
+		}
+		for _, v := range set.Volumes {
+			info.Volumes = append(info.Volumes, VolumeRef{Name: v.Name, Path: v.Path})
+		}
 		if s.Kind == "database" {
 			if d, err := databases.Of(s); err == nil {
 				info.Engine = d.Engine
@@ -366,6 +381,7 @@ func (m *Manager) Open(ctx context.Context, reg *actions.Registry, call actions.
 	o := out.(opened)
 	s := m.start(call, o)
 	s.rec.setClean(m.cleanerFor(ctx, o.Info))
+	s.rec.setCheck(checkFor(o.Info))
 	if err := m.Hub.Send(ctx, o.Info.ServerID, proto.TypeTermOpen, s.openMessage(t)); err != nil {
 		s.end(EndServer, o.Info.ServerName+" is not connected. Nothing changed on it. Check it in Servers, then open a new terminal.", false)
 		return s, nil
@@ -426,11 +442,17 @@ type Session struct {
 	pending   []byte
 	reason    string
 	words     string
+	// A line stopped by the danger list, until the person answers; the
+	// last line run anyway, so the hook does not ask about it again.
+	stop       *stop
+	approved   string
+	approvedAt time.Time
 }
 
 // openMessage is the helper's TermOpen for this session.
 func (s *Session) openMessage(t Target) proto.TermOpen {
-	o := proto.TermOpen{StreamID: s.Stream, Kind: s.Info.Kind, Copy: t.Copy, Cols: t.Cols, Rows: t.Rows}
+	o := proto.TermOpen{StreamID: s.Stream, Kind: s.Info.Kind, Copy: t.Copy, Cols: t.Cols, Rows: t.Rows,
+		Hold: true, Protect: protectFor(checkFor(s.Info))}
 	if s.Info.Kind == proto.TermPart {
 		o.ServiceID = s.Info.ServiceID.String()
 		switch s.Info.Engine {
@@ -466,7 +488,8 @@ func (s *Session) Closed() Event {
 	return Event{Type: "closed", Reason: s.reason, Words: s.words}
 }
 
-// Input passes what the person typed to the shell.
+// Input passes what the person typed to the shell. While a stopped line
+// waits for its answer, keys go nowhere.
 func (s *Session) Input(ctx context.Context, data string) error {
 	select {
 	case <-s.done:
@@ -475,9 +498,29 @@ func (s *Session) Input(ctx context.Context, data string) error {
 	}
 	s.mu.Lock()
 	s.lastInput = s.m.Now()
+	stopped := s.stop != nil
 	s.mu.Unlock()
-	s.rec.keys([]byte(data))
-	return s.m.Hub.SendFrame(ctx, s.Info.ServerID, s.Stream, []byte(data))
+	if stopped {
+		return nil
+	}
+	return s.feed(ctx, []byte(data))
+}
+
+// feed records keys and sends them, up to the Enter of a stopped line.
+func (s *Session) feed(ctx context.Context, p []byte) error {
+	if len(p) == 0 {
+		return nil
+	}
+	n, h := s.rec.keys(p)
+	if n > 0 {
+		if err := s.m.Hub.SendFrame(ctx, s.Info.ServerID, s.Stream, p[:n]); err != nil {
+			return err
+		}
+	}
+	if h != nil {
+		s.hold(ctx, h, false, append([]byte(nil), p[n:]...))
+	}
+	return nil
 }
 
 var errClosed = errors.New("the terminal is closed")
@@ -648,7 +691,7 @@ func (m *Manager) Handle(_ context.Context, server uuid.UUID, env proto.Envelope
 		StreamID uint32 `json:"streamId"`
 	}
 	switch env.Type {
-	case proto.TypeTermOpened, proto.TypeTermClose, proto.TypeTermEcho, proto.TypeTermCommand:
+	case proto.TypeTermOpened, proto.TypeTermClose, proto.TypeTermEcho, proto.TypeTermCommand, proto.TypeTermAsk:
 	default:
 		return
 	}
@@ -667,7 +710,7 @@ func (m *Manager) Handle(_ context.Context, server uuid.UUID, env proto.Envelope
 		if json.Unmarshal(env.Body, &o) != nil {
 			return
 		}
-		s.rec.setBash(o.Bash)
+		s.rec.opened(o)
 		s.readyOnce.Do(func() {
 			s.mu.Lock()
 			s.first = Event{Type: "opened", Copy: o.Copy, Of: o.Of, As: o.As, ClosesAfter: int(m.idle() / time.Second)}
@@ -693,6 +736,11 @@ func (m *Manager) Handle(_ context.Context, server uuid.UUID, env proto.Envelope
 		var c proto.TermCommand
 		if json.Unmarshal(env.Body, &c) == nil && strings.TrimSpace(c.Line) != "" {
 			s.rec.ran(strings.TrimSpace(c.Line))
+		}
+	case proto.TypeTermAsk:
+		var a proto.TermAsk
+		if json.Unmarshal(env.Body, &a) == nil {
+			go s.ask(context.Background(), a)
 		}
 	}
 }

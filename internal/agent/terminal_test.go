@@ -6,9 +6,12 @@ package agent_test
 
 import (
 	"context"
+	"errors"
 	"io"
+	"os"
 	"os/exec"
 	"os/user"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -102,6 +105,12 @@ type fakeTermDocker struct {
 
 func (d *fakeTermDocker) ImageUser(_ context.Context, id string) (string, error) {
 	return d.user[id], nil
+}
+
+func (d *fakeTermDocker) ImageDir(context.Context, string) (string, error) { return "/app", nil }
+
+func (d *fakeTermDocker) Fifo(context.Context, string, string) (string, error) {
+	return "", errors.New("no pipes in the fake")
 }
 
 func (d *fakeTermDocker) HasPath(_ context.Context, id, path string) bool {
@@ -417,7 +426,7 @@ func TestTermHookSequenceTakenOut(t *testing.T) {
 	if nonce == "" {
 		t.Fatal("no nonce in the hook")
 	}
-	seq := "\x1b]6973;" + nonce + ";ls -la\a"
+	seq := "\x1b]6973;" + nonce + ";r;ls -la\a"
 	p.out <- []byte("$ ls -la\r\n" + seq[:9])
 	p.out <- []byte(seq[9:] + "total 0\r\n\x1b[1mbold\x1b[0m\r\n")
 	termWait(t, "command", func() bool { return len(s.of(proto.TypeTermCommand)) == 1 })
@@ -481,6 +490,94 @@ func TestTermBashHookSendsCommand(t *testing.T) {
 	termWait(t, "echo off", func() bool { return len(s.of(proto.TypeTermEcho)) >= 1 })
 	if e := s.of(proto.TypeTermEcho); !strings.Contains(e[0], `"on":false`) {
 		t.Fatalf("echo = %v", e)
+	}
+}
+
+// The hook holds a command the danger list stops: it does not run until the
+// person answers; Leave drops it (and only it), Run it anyway runs it once.
+// A command the list lets through runs without asking.
+func TestBashHookHolds(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("terminals run on Linux")
+	}
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("no bash")
+	}
+	me, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", t.TempDir())
+	dir := t.TempDir()
+	vol := filepath.Join(dir, "vol")
+	if err := os.MkdirAll(vol, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	keep := filepath.Join(vol, "keep")
+	if err := os.WriteFile(keep, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := &termSink{frames: map[uint32][]byte{}}
+	tm := &agent.Terminals{Host: agent.HostShell, HostUser: me.Username, HostTmp: t.TempDir(), Send: s.send, Frame: s.frame}
+	tm.Open(context.Background(), proto.TermOpen{StreamID: termID, Kind: proto.TermServer, Cols: 80, Rows: 24,
+		Hold: true, Protect: []proto.TermPath{{Name: "data", Path: vol}}})
+	defer tm.CloseAll()
+	if o := s.of(proto.TypeTermOpened); len(o) != 1 || !strings.Contains(o[0], `"hold":true`) {
+		t.Fatalf("opened = %v, closed = %v", o, s.of(proto.TypeTermClose))
+	}
+	time.Sleep(300 * time.Millisecond) // the first prompt
+
+	tm.Input(termID, []byte("echo safe-one\r"))
+	defer func() {
+		if t.Failed() {
+			t.Logf("out=%q", s.output(termID))
+		}
+	}()
+	termWait(t, "a safe command", func() bool { return strings.Count(s.output(termID), "safe-one\r\n") >= 2 })
+	if a := s.of(proto.TypeTermAsk); len(a) != 0 {
+		t.Fatalf("a safe command was asked about: %v", a)
+	}
+
+	tm.Input(termID, []byte("rm -rf "+vol+"; echo after-rm\r"))
+	termWait(t, "the ask", func() bool { return len(s.of(proto.TypeTermAsk)) == 1 })
+	if a := s.of(proto.TypeTermAsk)[0]; !strings.Contains(a, "This deletes data (") {
+		t.Fatalf("ask = %s", a)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if _, err := os.Stat(keep); err != nil {
+		t.Fatal("the command ran before the answer")
+	}
+	tm.Answer(proto.TermAnswer{StreamID: termID, Run: false})
+	tm.Input(termID, []byte("echo next-line\r"))
+	termWait(t, "the next line", func() bool { return strings.Count(s.output(termID), "next-line\r\n") >= 2 })
+	if _, err := os.Stat(keep); err != nil {
+		t.Fatal("Leave ran the command")
+	}
+	if strings.Count(s.output(termID), "after-rm\r\n") >= 2 {
+		t.Fatal("Leave ran the rest of the held line")
+	}
+	for _, c := range s.of(proto.TypeTermCommand) {
+		if strings.Contains(c, "rm -rf") {
+			t.Fatalf("a command left was recorded as run: %s", c)
+		}
+	}
+
+	tm.Input(termID, []byte("rm -rf "+vol+"\r"))
+	termWait(t, "the second ask", func() bool { return len(s.of(proto.TypeTermAsk)) == 2 })
+	tm.Answer(proto.TermAnswer{StreamID: termID, Run: true})
+	termWait(t, "the run", func() bool { _, err := os.Stat(vol); return os.IsNotExist(err) })
+	termWait(t, "the record", func() bool {
+		for _, c := range s.of(proto.TypeTermCommand) {
+			if strings.Contains(c, "rm -rf") {
+				return true
+			}
+		}
+		return false
+	})
+	// A second answer is ignored: Run it anyway runs it once.
+	tm.Answer(proto.TermAnswer{StreamID: termID, Run: true})
+	if strings.Contains(s.output(termID), "6973;") {
+		t.Fatal("the hook's sequence reached the person")
 	}
 }
 

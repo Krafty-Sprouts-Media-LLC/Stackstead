@@ -419,6 +419,11 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 				if json.Unmarshal(env.Body, &c) == nil {
 					terms.Close(c.StreamID)
 				}
+			case proto.TypeTermAnswer:
+				var a proto.TermAnswer
+				if json.Unmarshal(env.Body, &a) == nil {
+					terms.Answer(a)
+				}
 			case proto.TypeLogsSubscribe, proto.TypeLogsUnsubscribe:
 				var ls proto.LogsSubscribe
 				if rec == nil || json.Unmarshal(env.Body, &ls) != nil {

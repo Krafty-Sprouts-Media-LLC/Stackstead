@@ -13,6 +13,8 @@ const (
 	TypeTermClose   = "termClose"   // either side: the terminal ended
 	TypeTermEcho    = "termEcho"    // helper -> brain: the terminal's echo turned on or off
 	TypeTermCommand = "termCommand" // helper -> brain: the command bash is about to run
+	TypeTermAsk     = "termAsk"     // helper -> brain: bash holds a dangerous command; run it?
+	TypeTermAnswer  = "termAnswer"  // brain -> helper: the person's answer to a TermAsk
 )
 
 // TermStreamBase is the first stream id of terminals. Database tunnels use
@@ -56,6 +58,19 @@ type TermOpen struct {
 	Database *DBRef `json:"database,omitempty"`
 	Cols     int    `json:"cols"`
 	Rows     int    `json:"rows"`
+	// Hold asks the bash hook to hold a dangerous command until the person
+	// answers (TermAsk). Protect lists the folders that must not be deleted
+	// whole (the part's volumes; on a server, Docker's and Stackstead's
+	// data); the helper adds the image's working folder.
+	Hold    bool       `json:"hold,omitempty"`
+	Protect []TermPath `json:"protect,omitempty"`
+}
+
+// TermPath is a folder the danger check protects.
+type TermPath struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+	Size int64  `json:"size,omitempty"` // bytes, when known
 }
 
 // TermResize sets a terminal's size. Brain -> helper.
@@ -81,6 +96,11 @@ type TermOpened struct {
 	Of       int    `json:"of,omitempty"`   // how many copies were running
 	As       string `json:"as"`             // the user it runs as
 	Bash     bool   `json:"bash,omitempty"` // bash with the command hook
+	// Hold says the hook holds dangerous commands and asks (TermAsk); when
+	// false the control server holds the Enter of a dangerous line itself.
+	Hold bool `json:"hold,omitempty"`
+	// Dir is the copy's working folder (the image's WORKDIR), for the check.
+	Dir string `json:"dir,omitempty"`
 }
 
 // TypeTermOpened is the helper's answer to TermOpen once the terminal runs.
@@ -99,6 +119,20 @@ type TermEcho struct {
 type TermCommand struct {
 	StreamID uint32 `json:"streamId"`
 	Line     string `json:"line"`
+}
+
+// TermAsk says bash holds a command the danger list stops, until the
+// person answers. Helper -> brain. Words is the helper's own reading.
+type TermAsk struct {
+	StreamID uint32 `json:"streamId"`
+	Line     string `json:"line"`
+	Words    string `json:"words,omitempty"`
+}
+
+// TermAnswer runs the held command once (Run) or drops it. Brain -> helper.
+type TermAnswer struct {
+	StreamID uint32 `json:"streamId"`
+	Run      bool   `json:"run"`
 }
 
 // HelperCaps lists what a helper can do beyond its protocol level. Older

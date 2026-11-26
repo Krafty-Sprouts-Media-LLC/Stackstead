@@ -75,6 +75,9 @@ func (p *hostProc) Read(b []byte) (int, error) {
 
 func (p *hostProc) Write(b []byte) (int, error) { return p.f.Write(b) }
 
+// PID is the shell's process id.
+func (p *hostProc) PID() int { return p.cmd.Process.Pid }
+
 // Resize sets the terminal's size.
 func (p *hostProc) Resize(cols, rows int) error {
 	return pty.Setsize(p.f, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
