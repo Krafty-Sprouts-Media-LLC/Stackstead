@@ -313,7 +313,14 @@ function ManageMembers({ w }: { w: MyWorkspace }) {
 
 /* ---------- Invite ---------- */
 
-type Sent = { email: string; link?: string; error?: string }
+function sentTitle(sent: { emailed?: boolean; link?: string }[]): string {
+	const made = sent.filter((x) => x.link)
+	if (made.length > 0 && made.every((x) => x.emailed))
+		return made.length === 1 ? 'Invitation sent' : 'Invitations sent'
+	return sent.length === 1 ? 'Send this link' : 'Send these links'
+}
+
+type Sent = { email: string; link?: string; error?: string; emailed?: boolean; emailError?: string }
 
 export function InviteDialog({
 	w,
@@ -350,16 +357,21 @@ function Invite({ w, close }: { w: MyWorkspace; close: () => void }) {
 		return (
 			<>
 				<DialogHeader>
-					<DialogTitle>Send {sent.length === 1 ? 'this link' : 'these links'}</DialogTitle>
+					<DialogTitle>{sentTitle(sent)}</DialogTitle>
 					<DialogDescription>
-						Stackstead does not send email yet, so send each person their link yourself. Each works once, for
-						7 days, and is not shown again.
+						{sent.every((x) => x.emailed || !x.link)
+							? 'Each link is also here to copy. Each works once, for 7 days, and is not shown again.'
+							: sent.some((x) => x.emailed)
+								? 'Send the links that were not emailed yourself. Each works once, for 7 days, and is not shown again.'
+								: 'Send each person their link yourself. Each works once, for 7 days, and is not shown again.'}
 					</DialogDescription>
 				</DialogHeader>
 				<ul className="min-w-0 space-y-3">
 					{sent.map((x) => (
 						<li key={x.email} className="min-w-0 text-ui">
 							<p className="font-medium break-all">{x.email}</p>
+							{x.emailed && <p className="text-note text-ok-ink">Sent to {x.email}</p>}
+							{x.emailError && <p className="text-note text-warn-ink">{x.emailError}</p>}
 							{x.link ? (
 								<div className="relative mt-1">
 									<pre className="overflow-x-auto rounded-lg bg-sunken p-2.5 pr-20 font-mono text-note break-all whitespace-pre-wrap ring-1 ring-line">
@@ -392,7 +404,8 @@ function Invite({ w, close }: { w: MyWorkspace; close: () => void }) {
 			<DialogHeader>
 				<DialogTitle>Invite to {w.name}</DialogTitle>
 				<DialogDescription>
-					You get a link for each person to send them. It works once and expires in 7 days.
+					Each person gets their link by email when a mail service is set up, and you see the link too. It
+					works once and expires in 7 days.
 				</DialogDescription>
 			</DialogHeader>
 			<form
@@ -404,11 +417,11 @@ function Invite({ w, close }: { w: MyWorkspace; close: () => void }) {
 					const out: Sent[] = []
 					for (const email of list) {
 						try {
-							const r = await api<{ inviteUrl: string }>(`/api/v1/workspaces/${w.id}/invites`, {
-								method: 'POST',
-								body: { email, role },
-							})
-							out.push({ email, link: r.inviteUrl })
+							const r = await api<{ inviteUrl: string; emailed?: boolean; emailError?: string }>(
+								`/api/v1/workspaces/${w.id}/invites`,
+								{ method: 'POST', body: { email, role } },
+							)
+							out.push({ email, link: r.inviteUrl, emailed: r.emailed, emailError: r.emailError })
 						} catch (err) {
 							out.push({ email, error: err instanceof Error ? err.message : 'Could not invite.' })
 						}
