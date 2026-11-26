@@ -223,6 +223,8 @@ type Actual struct {
 	Certs        []CertState     `json:"certs,omitempty"`
 	// CacheUsedBytes is the disk the build cache fills now.
 	CacheUsedBytes int64 `json:"cacheUsedBytes,omitempty"`
+	// WAL is how each database that keeps every change sends it.
+	WAL []WALState `json:"wal,omitempty"`
 }
 
 // ActualService lists one service's containers.

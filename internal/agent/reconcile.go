@@ -100,8 +100,15 @@ type Reconciler struct {
 	// removing base backups); nil uses WALG.Run. Tests replace it.
 	WALGRun func(ctx context.Context, env []string, args ...string) ([]byte, error)
 
+	// WALDiskUsed is how full the disk the spool and the databases' data
+	// are on is, 0 to 1; nil measures where the spool is. PGWALBytes is
+	// the size of a database's pg_wal; nil asks it. Tests replace them.
+	WALDiskUsed func() (float64, error)
+	PGWALBytes  func(ctx context.Context, serviceID string) (int64, error)
+
 	spoolMu sync.Mutex
 	spools  map[string]*spool
+	sends   map[string]*walSend // by spool key, kept across desired states
 	// DiskFree is the free space where Docker keeps volumes; nil measures
 	// the system disk.
 	DiskFree func() (int64, error)
@@ -650,6 +657,7 @@ func (r *Reconciler) Actual(ctx context.Context) proto.Actual {
 	if r.Builder != nil {
 		a.CacheUsedBytes = r.Builder.Used(ctx)
 	}
+	a.WAL = r.WALStates()
 	return a
 }
 

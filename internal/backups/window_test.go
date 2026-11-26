@@ -1,0 +1,284 @@
+// The window to go back, measured, and the disk guard (Phase 9
+// point-in-time, task 3): the newest second is the last one the storage
+// confirmed, never now; sending has stopped when a change waited over 5
+// minutes or the last attempt failed with none after; the alert says so and
+// clears; a drop to keep the database up ends its generation and starts the
+// next at once, with a base backup, in Activity; the window spans
+// generations.
+package backups_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// base records a succeeded base backup of gen that finished at.
+func (x *sched) base(t *testing.T, gen, svc uuid.UUID, finished time.Time) {
+	t.Helper()
+	if _, err := x.pool.Exec(context.Background(), `insert into pitr_base_backups
+		(id, workspace_id, service_id, generation_id, server_id, trigger, status, name, bytes, queued_at, started_at, finished_at)
+		values ($1, $2, $3, $4, $5, 'nightly', 'succeeded', 'base_1', 4096, $6, $6, $6)`,
+		uuid.New(), x.ws, svc, gen, x.server, finished); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// report is the helper's word on db's sending at now.
+func (x *sched) report(t *testing.T, now time.Time, st proto.WALState) {
+	t.Helper()
+	x.setNow(now)
+	x.d.WALReport(context.Background(), x.server, proto.Actual{WAL: []proto.WALState{st}})
+}
+
+func (x *sched) window(t *testing.T, db uuid.UUID) backups.Window {
+	t.Helper()
+	w, err := backups.WindowOf(context.Background(), x.pool, x.ws, db, x.getNow())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+func same(a *time.Time, b time.Time) bool { return a != nil && a.Equal(b) }
+
+// sendingDatabase is a covered database with its first generation open.
+func (x *sched) sendingDatabase(t *testing.T) (uuid.UUID, backups.Generation) {
+	t.Helper()
+	db := x.archivingDatabase(t, "orders-db", "0a1")
+	x.cover(t, db)
+	x.tick(t, at(14, 0))
+	gens := x.gens(t, db)
+	if len(gens) != 1 {
+		t.Fatalf("generations = %+v", gens)
+	}
+	return db, gens[0]
+}
+
+func TestNewestSecondIsLastConfirmedSend(t *testing.T) {
+	x := newSched(t)
+	db, g := x.sendingDatabase(t)
+	st := proto.WALState{ServiceID: db.String(), Timeline: "0a1", Prefix: g.Prefix}
+
+	// Sent, but no base backup yet: nothing to go back from.
+	st.LastSentAt, st.LastOKAt = at(14, 5), at(14, 5)
+	x.report(t, at(14, 6), st)
+	if w := x.window(t, db); w.From != nil || w.To != nil || !w.Sending || !same(w.LastSentAt, at(14, 5)) {
+		t.Fatalf("before a base backup: %+v", w)
+	}
+
+	x.base(t, g.ID, db, at(14, 10))
+	st.LastSentAt, st.LastOKAt = at(14, 29), at(14, 29).Add(20*time.Second)
+	x.report(t, at(14, 30), st)
+	w := x.window(t, db)
+	if !same(w.From, at(14, 10)) || !same(w.To, at(14, 29)) || !w.Sending {
+		t.Fatalf("window = %+v", w)
+	}
+	// Later, with nothing new confirmed, the newest second stays put: never now.
+	x.report(t, at(15, 0), st)
+	if w := x.window(t, db); !same(w.To, at(14, 29)) {
+		t.Fatalf("the window moved with the clock: %+v", w.To)
+	}
+	// A report that says less never takes a confirmed second back.
+	older := st
+	older.LastSentAt = at(14, 20)
+	x.report(t, at(15, 1), older)
+	if w := x.window(t, db); !same(w.To, at(14, 29)) {
+		t.Fatalf("an older report moved the window back: %+v", w.To)
+	}
+	// Another database's report for this place is not taken.
+	other := st
+	other.ServiceID, other.LastSentAt = uuid.NewString(), at(15, 30)
+	x.report(t, at(15, 31), other)
+	if w := x.window(t, db); !same(w.To, at(14, 29)) {
+		t.Fatalf("another database moved the window: %+v", w.To)
+	}
+
+	// Eight days on, it starts no earlier than 7 days ago.
+	x.base(t, g.ID, db, day(25, 3, 0))
+	st.LastSentAt, st.LastOKAt = day(25, 12, 0), day(25, 12, 0)
+	x.report(t, day(25, 12, 1), st)
+	if w := x.window(t, db); !same(w.From, day(25, 12, 1).Add(-backups.PITRWindow)) || !same(w.To, day(25, 12, 0)) {
+		t.Fatalf("window after 8 days = %v to %v", w.From, w.To)
+	}
+}
+
+func TestSendingStoppedAndTheAlert(t *testing.T) {
+	x := newSched(t)
+	db, g := x.sendingDatabase(t)
+	x.base(t, g.ID, db, at(14, 10))
+	st := proto.WALState{ServiceID: db.String(), Timeline: "0a1", Prefix: g.Prefix, LastSentAt: at(14, 20), LastOKAt: at(14, 20)}
+	x.report(t, at(14, 21), st)
+
+	// A change has waited 4 minutes: still sending.
+	st.Waiting, st.WaitingBytes, st.OldestWaitingAt = 3, 48<<20, at(14, 22)
+	x.report(t, at(14, 26), st)
+	if w := x.window(t, db); !w.Sending || w.StoppedAt != nil {
+		t.Fatalf("stopped after 4 minutes: %+v", w)
+	}
+	x.tick(t, at(14, 26))
+	if x.ev.count("wal-stopped") != 0 {
+		t.Fatal("alert after 4 minutes")
+	}
+
+	// Over 5 minutes: stopped, since the oldest waiting change.
+	x.report(t, at(14, 34), st)
+	w := x.window(t, db)
+	if w.Sending || !same(w.StoppedAt, at(14, 22)) || w.WaitingFiles != 3 || w.WaitingBytes != 48<<20 || !same(w.To, at(14, 20)) {
+		t.Fatalf("window = %+v", w)
+	}
+	x.tick(t, at(14, 34))
+	want := "wal-stopped orders-db: orders-db stopped sending its changes, 12 minutes ago. You can still go back to any second up to 14:20 UTC, but not after."
+	if got := x.ev.last("wal-stopped"); got != want {
+		t.Fatalf("alert = %q", got)
+	}
+
+	// It is sent again: the alert clears.
+	st.Waiting, st.WaitingBytes, st.OldestWaitingAt = 0, 0, time.Time{}
+	st.LastSentAt, st.LastOKAt = at(14, 35), at(14, 35)
+	x.report(t, at(14, 36), st)
+	before := x.ev.count("wal-sending")
+	x.tick(t, at(14, 36))
+	if w := x.window(t, db); !w.Sending || w.StoppedAt != nil || !same(w.To, at(14, 35)) || x.ev.count("wal-sending") == before {
+		t.Fatalf("not cleared: %+v", w)
+	}
+
+	// The last attempt failed with none after: stopped at once.
+	st.LastError, st.LastErrorAt = "The storage refused the upload: access denied.", at(14, 40)
+	st.Waiting, st.OldestWaitingAt = 1, at(14, 39)
+	x.report(t, at(14, 41), st)
+	if w := x.window(t, db); w.Sending || !same(w.StoppedAt, at(14, 39)) || w.Reason != st.LastError {
+		t.Fatalf("a failed attempt: %+v", w)
+	}
+
+	// A report gone stale says nothing either way; not reporting has an
+	// alert of its own.
+	x.setNow(at(15, 0))
+	if w := x.window(t, db); w.Sending || w.StoppedAt != nil {
+		t.Fatalf("a stale report counted: %+v", w)
+	}
+}
+
+func TestStoppedWords(t *testing.T) {
+	to := at(14, 20)
+	if got := backups.StoppedWords("Telema's PostgreSQL", at(14, 22), &to, at(14, 34)); got !=
+		"Telema's PostgreSQL stopped sending its changes, 12 minutes ago. You can still go back to any second up to 14:20 UTC, but not after." {
+		t.Fatal(got)
+	}
+	if got := backups.StoppedWords("orders-db", at(14, 0), nil, at(14, 1)); got != "orders-db stopped sending its changes, 1 minute ago. It cannot go back to any second yet." {
+		t.Fatal(got)
+	}
+	if got := backups.StoppedWords("orders-db", at(9, 0), &to, at(14, 0)); got != "orders-db stopped sending its changes, 5 hours ago. You can still go back to any second up to 14:20 UTC, but not after." {
+		t.Fatal(got)
+	}
+	if got := backups.GuardWords("Telema's PostgreSQL", at(15, 42), &to); got !=
+		"To keep Telema's PostgreSQL running, Stackstead stopped keeping its changes at 15:42 UTC. You can go back to any second up to 14:20 UTC, but not after, until sending works again." {
+		t.Fatal(got)
+	}
+}
+
+func TestDiskGuardDropStartsNextGeneration(t *testing.T) {
+	x := newSched(t)
+	p := x.answerPITR()
+	var pushed int
+	x.d.Push = func(context.Context, uuid.UUID) error { pushed++; return nil }
+	db, g := x.sendingDatabase(t)
+	x.base(t, g.ID, db, at(14, 10))
+	st := proto.WALState{ServiceID: db.String(), Timeline: "0a1", Prefix: g.Prefix, LastSentAt: at(14, 29), LastOKAt: at(14, 29)}
+	x.report(t, at(14, 30), st)
+
+	// Sending stopped; at 15:42 the guard removed what waited, to keep the
+	// database up.
+	st.DroppedAt, st.Dropped, st.DroppedPrefix = at(15, 42), 40, g.Prefix
+	x.report(t, at(15, 43), st)
+	gens := x.gens(t, db)
+	if len(gens) != 2 {
+		t.Fatalf("generations = %+v", gens)
+	}
+	next, old := gens[0], gens[1]
+	if old.ID != g.ID || old.EndReason != backups.GenEndDisk || old.EndedAt == nil || !old.EndedAt.Equal(at(15, 42)) {
+		t.Fatalf("the generation the changes were missing from = %+v", old)
+	}
+	if next.StartReason != backups.GenStartDisk || next.EndedAt != nil || next.Timeline != "0a1" || next.Prefix == old.Prefix || next.StorageID != old.StorageID {
+		t.Fatalf("the next generation = %+v", next)
+	}
+	if pushed == 0 {
+		t.Fatal("the server was not told where to send now")
+	}
+	words := "To keep orders-db running, Stackstead stopped keeping its changes at 15:42 UTC. You can go back to any second up to 14:29 UTC, but not after, until sending works again."
+	if got := x.ev.last("wal-dropped"); got != "wal-dropped orders-db: "+words {
+		t.Fatalf("alert = %q", got)
+	}
+	var n int
+	_ = x.pool.QueryRow(context.Background(), `select count(*) from activity where workspace_id = $1 and action = 'database.pitr.dropped' and summary = $2`, x.ws, words).Scan(&n)
+	if n != 1 {
+		t.Fatalf("activity entries = %d", n)
+	}
+	w := x.window(t, db)
+	if !same(w.DroppedAt, at(15, 42)) || !same(w.To, at(14, 29)) || w.Sending {
+		t.Fatalf("window after the drop = %+v", w)
+	}
+
+	// The helper says so again every 30 seconds: acted on once.
+	x.report(t, at(15, 44), st)
+	if gens := x.gens(t, db); len(gens) != 2 {
+		t.Fatalf("a drop acted on twice: %+v", gens)
+	}
+	_ = x.pool.QueryRow(context.Background(), `select count(*) from activity where workspace_id = $1 and action = 'database.pitr.dropped'`, x.ws).Scan(&n)
+	if n != 1 {
+		t.Fatalf("activity entries = %d", n)
+	}
+
+	// The next generation's base backup runs at once.
+	x.settle(t, at(15, 45))
+	if b := x.bases(t, next.ID); len(b) != 1 || b[0].Trigger != "now" || b[0].Status != backups.RunSucceeded {
+		t.Fatalf("bases = %+v", b)
+	}
+	if j := p.of(proto.JobPITRBase); len(j) == 0 || j[len(j)-1].Backup.PITR.Prefix != next.Prefix {
+		t.Fatalf("base jobs = %+v", j)
+	}
+	if x.ev.last("wal-dropped") == "" {
+		t.Fatal("the alert went before sending works again")
+	}
+
+	// Sending works again, to the next generation: the alert clears and the
+	// window has both, with the gap between.
+	recovered := proto.WALState{ServiceID: db.String(), Timeline: "0a1", Prefix: next.Prefix, LastSentAt: at(15, 55), LastOKAt: at(15, 55),
+		DroppedAt: at(15, 42), Dropped: 40, DroppedPrefix: g.Prefix}
+	x.report(t, at(15, 56), recovered)
+	before := x.ev.count("wal-sending")
+	x.tick(t, at(15, 56))
+	w = x.window(t, db)
+	if w.DroppedAt != nil || !w.Sending || !same(w.To, at(15, 55)) || !same(w.From, at(14, 10)) || x.ev.count("wal-sending") == before {
+		t.Fatalf("window after recovery = %+v", w)
+	}
+	if len(w.Generations) != 2 || w.Generations[0].From == nil || !same(w.Generations[0].To, at(15, 55)) ||
+		!same(w.Generations[1].From, at(14, 10)) || !same(w.Generations[1].To, at(14, 29)) {
+		t.Fatalf("generations = %+v", w.Generations)
+	}
+}
+
+func TestDroppedGenerationCountsNoLaterSend(t *testing.T) {
+	x := newSched(t)
+	x.answerPITR()
+	db, g := x.sendingDatabase(t)
+	x.base(t, g.ID, db, at(14, 10))
+	// The guard dropped changes while the helper had nowhere to send them,
+	// then learned the open generation and sent to it: those sends follow a
+	// gap, so the window claims none of them.
+	st := proto.WALState{ServiceID: db.String(), Timeline: "0a1", Prefix: g.Prefix, LastSentAt: at(14, 50), LastOKAt: at(14, 50),
+		DroppedAt: at(14, 40), Dropped: 12, DroppedPrefix: "-"}
+	x.report(t, at(14, 51), st)
+	gens := x.gens(t, db)
+	if len(gens) != 2 || gens[1].EndReason != backups.GenEndDisk {
+		t.Fatalf("generations = %+v", gens)
+	}
+	if w := x.window(t, db); w.To != nil {
+		t.Fatalf("the window claims a second after a gap: %v", w.To)
+	}
+}

@@ -140,3 +140,34 @@ type PITRBase struct {
 	Bytes      int64     `json:"bytes,omitempty"` // compressed, as stored
 	FinishedAt time.Time `json:"finishedAt,omitzero"`
 }
+
+// WALState is how one timeline's spool of a database is doing, as the
+// helper last saw it (Phase 9 point-in-time, task 3). It rides in Actual.
+type WALState struct {
+	ServiceID string `json:"serviceId"`
+	Timeline  string `json:"timeline"`
+	// Prefix is where it sends now: its generation's place.
+	Prefix string `json:"prefix,omitempty"`
+	// LastSentAt is when the newest file the storage confirmed was
+	// finished: every second up to it can be gone back to. LastSentFile is
+	// that file's name, and LastOKAt when that send succeeded.
+	LastSentAt   time.Time `json:"lastSentAt,omitzero"`
+	LastSentFile string    `json:"lastSentFile,omitempty"`
+	LastOKAt     time.Time `json:"lastOkAt,omitzero"`
+	// LastError is the last failed send, when none succeeded after it.
+	LastError   string    `json:"lastError,omitempty"`
+	LastErrorAt time.Time `json:"lastErrorAt,omitzero"`
+	// Waiting is the spooled files not sent yet, their size, and when the
+	// oldest of them was finished. PGWALBytes is the size of the
+	// database's own pg_wal folder, when it could be read.
+	Waiting         int       `json:"waiting,omitempty"`
+	WaitingBytes    int64     `json:"waitingBytes,omitempty"`
+	OldestWaitingAt time.Time `json:"oldestWaitingAt,omitzero"`
+	PGWALBytes      int64     `json:"pgWalBytes,omitempty"`
+	// DroppedAt is when the disk guard last removed waiting changes
+	// unsent, to keep the database up; Dropped is how many files.
+	DroppedAt time.Time `json:"droppedAt,omitzero"`
+	Dropped   int       `json:"dropped,omitempty"`
+	// DroppedPrefix is the place the dropped changes were missing from.
+	DroppedPrefix string `json:"droppedPrefix,omitempty"`
+}

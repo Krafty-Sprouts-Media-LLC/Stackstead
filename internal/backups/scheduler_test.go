@@ -59,6 +59,25 @@ func (e *events) TestNone(_ context.Context, _, _ uuid.UUID, name string) {
 	e.add("test-none " + name)
 }
 func (e *events) TestNoneClear(context.Context, uuid.UUID, uuid.UUID) {}
+func (e *events) WALStopped(_ context.Context, _, _ uuid.UUID, name, words, _ string) {
+	e.add("wal-stopped " + name + ": " + words)
+}
+func (e *events) WALDropped(_ context.Context, _, _ uuid.UUID, name, words string) {
+	e.add("wal-dropped " + name + ": " + words)
+}
+func (e *events) WALSending(context.Context, uuid.UUID, uuid.UUID) { e.add("wal-sending") }
+
+// last is the newest event that starts with prefix, or "".
+func (e *events) last(prefix string) string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for i := len(e.list) - 1; i >= 0; i-- {
+		if strings.HasPrefix(e.list[i], prefix) {
+			return e.list[i]
+		}
+	}
+	return ""
+}
 
 func (e *events) count(prefix string) int {
 	e.mu.Lock()

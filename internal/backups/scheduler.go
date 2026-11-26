@@ -152,6 +152,7 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 		{"starting runs", s.startRuns},
 		{"starting base backups", s.startBases},
 		{"removing old generations of changes", s.dropOldGenerations},
+		{"checking that changes are sent", s.checkSending},
 		{"removing old undo points", s.forgetUndo},
 		{"pruning storages", s.prune},
 		{"looking for late backups", s.late},
