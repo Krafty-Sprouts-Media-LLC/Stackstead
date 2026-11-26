@@ -28,6 +28,8 @@ Pictures of each attempt are in `shots/`, taken at 1440 wide. `compare-v1.html` 
 
 `compare-phase9-database-v1.html` (2026-11-26): Phase 9's database tools, v6 beside the proposal (engine numbers and where the time goes in the part panel; Look inside, a side panel with the tables and a query box that only reads, changes for 15 minutes for owners after a snapshot; each app's own user with Change password and the sign-in proof; an upgrade rehearsed on a copy; Redis numbers). From the 2026-11-10 database study and the five recommendations approved that day. Verdict: proposed (owner, 2026-11-26).
 
+`compare-phase9-pitr-v1.html` (2026-11-26): Phase 9's going back to any second, v6 beside the proposal (the window on the Backups line, measured; Restore with a moment you choose or a named moment, into a test copy as before; Name this moment and Stackstead's moment before each deploy, with reachable until; an alert when sending stops). From the study "going back to any second" below. Verdict: proposed (owner, 2026-11-26).
+
 ## Attempt 3: what going back over the studies changed
 
 Each of the five pieces was compared again with its whole study. Only what a study changed was redrawn, in `v3/`. Where a study's idea would add weight without earning it, it stays in the study's issue.
@@ -2547,3 +2549,32 @@ The owner asked for v6 to stay the living reference ("you're yet to update the V
 - The database part panel: its own numbers, where its time goes, its user, Look inside; Redis's numbers (database tools).
 - A server: Proxy and Firewall lines, "Running, but visitors cannot reach it" and its problem row with Restart it on apps-02 (reachability); the server terminal's warning and live bar; Terminals on this server.
 - Find anything: the Logs group. Alerts: a Wake me / Tell me today tag on each. Backups: the restore-test wording.
+
+## What the references do for going back to any second (PostgreSQL point-in-time restore)
+
+Compared on 2026-11-26, before anything was drawn. I read Dokploy's and Coolify's code (neither has it; their matches were a `wal_level=logical` in Compose templates). Three Sonnet studies read the rest: temps; HivePaaS and Openship; and Zeabur, windmill, Deis, Dokku, flynn, Peon, rack, Stormkit, ServerAvatar and ServerOS.
+
+| Product | Archiving | Choosing the moment | Where it lands | Named moments | Archive health |
+|---|---|---|---|---|---|
+| HivePaaS | WAL-G, 1-minute archive timeout, nightly base backup, 7 kept, encrypted (libsodium) | Four tabs: Latest, Time (to the second, browser time zone), Restore point, Base backup. "A restore can go from {from} to {to}." | **Always a new app**; "{source} is only read: it goes on as it is." Apps repointed by hand | **Yes**: "Name a moment, before a migration or an import, to restore to it exactly." Waits until the point is archived; auto points before deploys; "Restorable until"; "No longer restorable" | Archiving / Behind / Failing, "Last archived", WAL waiting on the node; a restore window card; **a weekly restore test to a fresh point** |
+| Zeabur | CloudNativePG with Barman, daily or weekly base backups, 30 days, plaintext | "A finished backup" or "A point in time": "Any time from {from} to {to}, in your time zone." "That is {instant} UTC." "The new database holds the data as of {local} … not what was written after it." | **Always a new database**, then a separate reviewed **"Point services here"** with a rolling restart | Only finished backups | None: the window just disappears when archiving breaks |
+| temps | WAL-G, 60-second archive timeout, full base backups on a schedule | A bare "Target time (UTC)" after picking a base backup first; checks a time before the backup, not one past the last archive | In place ("Destructive", typed name), a clone, or a new service; **a preview of the steps** | None | A WAL panel from the local database only (queued segments, disk); a restore silently stops archiving until a new full backup |
+| Deis | WAL-E to S3 | None: replays to the latest only | In place at boot | None | None |
+| Openship | None (logical dumps) | A backup run | A separate database: "The original data and application connections stay unchanged until you explicitly switch them." | None | None |
+| Dokploy, Coolify, flynn, Dokku, windmill, Peon, rack, Stormkit, ServerAvatar, ServerOS | None | | | | |
+| Stackstead today | Not built. Designed: "continuous WAL archiving for point-in-time restore over the last 7 days" | Restore draws "from last night" only (v6) | **A test copy first, checked, then swapped in with an undo point** (built, Phase 4) | Designed (2026-11-10): "name this moment", and Stackstead names one before a release step | Restore tests weekly (Phase 8) |
+
+What this shows:
+
+- **Only HivePaaS and Zeabur really let you choose a moment**; temps has the plumbing with a bare time box. Nobody else.
+- **Everyone who has it restores into a new database, and then the person repoints apps by hand** (Zeabur makes it a reviewed step). Stackstead's built restore already goes further: a test copy, checked, then swapped in with an undo point. Going back to a second only adds a new kind of point to it.
+- **Nobody measures the newest moment you can reach.** Zeabur assumes it from the archive timeout; HivePaaS says "Behind" after three missed checks; temps looks only at the local database. **Nobody alerts when archiving stops**, so the window can quietly shrink to nothing.
+- **Named moments are HivePaaS's alone,** and its best detail is waiting until the moment is safely archived before saying it exists, and saying how long it stays reachable.
+- **Showing the time twice** (your zone and UTC) and **"the data as of X, not what was written after it"** (Zeabur) remove the most common mistake.
+
+What Stackstead takes and improves:
+
+- From **Zeabur**: the window said in words where you choose ("Any second from … to …, in your time zone"), the time echoed in UTC, "as of X, not after".
+- From **HivePaaS**: named moments that wait until archived, "Reachable until", one made by Stackstead before each deploy's release step; a 1-minute archive timeout.
+- From **temps**: refusing a moment outside the window before anything starts; a preview of the steps.
+- **Better than all of them:** the newest reachable second is measured from what was really archived, not assumed; archiving that stops raises an alert (data at risk) with how far back you can still go; the restore keeps Stackstead's copy-first and swap with undo, so apps are never repointed by hand; and the window sits on the Backups line where you look, not inside a dialog.
