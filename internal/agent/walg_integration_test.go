@@ -94,12 +94,12 @@ func TestWALSegmentSentEncrypted(t *testing.T) {
 	marker := "row-" + uuid.NewString()
 	psql(`create table orders (note text)`)
 	psql(`insert into orders values ('` + marker + `')`)
+	// The WAL file the row is in; earlier ones may be spooled first.
+	seg := psql(`select pg_walfile_name(pg_current_wal_lsn())`)
 	psql(`select pg_switch_wal()`)
-	var seg string
 	for deadline = time.Now().Add(2 * time.Minute); ; {
 		got := psql(`select coalesce(last_archived_wal, '') || '|' || failed_count || '|' || coalesce(last_failed_wal, '') from pg_stat_archiver`)
-		if parts := strings.Split(got, "|"); parts[0] != "" {
-			seg = parts[0]
+		if parts := strings.Split(got, "|"); parts[0] != "" && parts[0] >= seg {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -115,10 +115,11 @@ func TestWALSegmentSentEncrypted(t *testing.T) {
 			t.Fatalf("the container's environment holds %q", leak)
 		}
 	}
-	// Only WAL files are in the spool (they are postgres's own, so a test
+	// Only WAL files (and copies of them being made) are in the spool (they are postgres's own, so a test
 	// run as another user cannot read them before they are handed over).
 	_ = filepath.WalkDir(spool, func(path string, d os.DirEntry, err error) error {
-		if err == nil && !d.IsDir() && !walName.MatchString(d.Name()) {
+		name := strings.TrimSuffix(strings.TrimPrefix(d.Name(), "."), ".part") // a copy being made
+		if err == nil && !d.IsDir() && !walName.MatchString(name) {
 			t.Errorf("the spool holds %s", path)
 		}
 		return nil
