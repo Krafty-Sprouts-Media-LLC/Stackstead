@@ -99,6 +99,8 @@ function Overview() {
 	const servers = useQuery(serversQuery(w.id))
 	const u = updates.data
 	const offer = u?.offer
+	const progress = u?.progress
+	const running = !!progress?.step && !progress.error
 	const settings = (sec: string) => `/${w.id}/control/settings?sec=${sec}`
 	const last = backup.data?.coverage.lastOk
 	return (
@@ -107,6 +109,29 @@ function Overview() {
 				<Section title="Stackstead">
 					{!u ? (
 						<p className="text-ink-2">{updates.isError ? 'Its version could not be read.' : 'Looking…'}</p>
+					) : running ? (
+						<div className="flex flex-wrap items-center gap-3 rounded-2xl bg-sunken px-5 py-4">
+							<RefreshCwIcon className="size-4.5 animate-spin text-brand" aria-hidden="true" />
+							<p className="min-w-60 flex-1">
+								<b className="font-semibold">Updating to {version(progress?.version ?? '')}</b>
+								<span className="block text-ink-2 first-letter:uppercase">
+									{progress?.step}. Apps keep running while it updates. About a minute.
+								</span>
+							</p>
+							<Go href={settings('updates')} className={buttonVariants({ size: 'sm', variant: 'outline' })}>
+								Watch it
+							</Go>
+						</div>
+					) : progress?.error ? (
+						<div className="flex flex-wrap items-center gap-3 rounded-2xl bg-sunken px-5 py-4">
+							<p className="min-w-60 flex-1">
+								<b className="font-semibold">The update to {version(progress.version)} did not finish</b>
+								<span className="block text-ink-2">{progress.error}</span>
+							</p>
+							<Go href={settings('updates')} className={buttonVariants({ size: 'sm' })}>
+								See why
+							</Go>
+						</div>
 					) : offer ? (
 						<div className="flex flex-wrap items-center gap-3 rounded-2xl bg-sunken px-5 py-4">
 							<RefreshCwIcon className="size-4.5 text-brand" aria-hidden="true" />
