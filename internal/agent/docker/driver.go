@@ -53,6 +53,11 @@ var ErrNotManaged = errors.New("not created by Stackstead")
 // Driver runs containers through the local Docker Engine.
 type Driver struct {
 	c *client.Client
+	// WALGRunRoot and WALGBinDir are, on the server, where databases'
+	// memory-only key folders are (one per database, by id) and the WAL-G
+	// binary. A database that sends its changes gets both, read-only.
+	WALGRunRoot string
+	WALGBinDir  string
 }
 
 // New connects to Docker using the usual environment (DOCKER_HOST, or the
@@ -183,6 +188,24 @@ func envList(m map[string]string) []string {
 	return out
 }
 
+// ArchiveMounts are what a database that sends its changes gets: its own
+// memory-only folder at proto.WALGEnvDir (the helper writes the key file
+// there) and the WAL-G binary at proto.WALGBinDir, both read-only. Docker
+// makes a missing folder, so a database still starts before the helper has
+// written its file again after a server restart: its sending fails until
+// then, and PostgreSQL keeps the changes. Anything else, a test copy
+// included (archiving off), gets none.
+func ArchiveMounts(s proto.DesiredService, runRoot, binDir string) []mount.Mount {
+	if !proto.Archives(s.Command) || runRoot == "" || binDir == "" || s.ID == "" || strings.ContainsAny(s.ID, `/\.`) {
+		return nil
+	}
+	bind := &mount.BindOptions{CreateMountpoint: true}
+	return []mount.Mount{
+		{Type: mount.TypeBind, Source: path.Join(runRoot, s.ID), Target: proto.WALGEnvDir, ReadOnly: true, BindOptions: bind},
+		{Type: mount.TypeBind, Source: binDir, Target: proto.WALGBinDir, ReadOnly: true, BindOptions: bind},
+	}
+}
+
 // create makes (but does not start) a container for s, with its files copied in.
 func (d *Driver) create(ctx context.Context, s proto.DesiredService, name string, cmd []string, extraLabels map[string]string, restart bool) (string, error) {
 	return d.createWith(ctx, s, name, cmd, extraLabels, restart, nil)
@@ -209,6 +232,7 @@ func (d *Driver) createWith(ctx context.Context, s proto.DesiredService, name st
 	for _, m := range s.Volumes {
 		hc.Mounts = append(hc.Mounts, mount.Mount{Type: mount.TypeVolume, Source: m.Volume, Target: m.Path})
 	}
+	hc.Mounts = append(hc.Mounts, ArchiveMounts(s, d.WALGRunRoot, d.WALGBinDir)...)
 	if len(s.Ports) > 0 {
 		cfg.ExposedPorts = network.PortSet{}
 		hc.PortBindings = network.PortMap{}

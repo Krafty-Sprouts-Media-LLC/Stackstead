@@ -39,7 +39,7 @@ func StatementsOn(s services.Service) bool {
 	if len(st.Database) == 0 || json.Unmarshal(st.Database, &d) != nil || d.Engine != Postgres {
 		return false
 	}
-	return d.Statements && slices.Equal(st.Command, StatementsCommand)
+	return d.Statements && (slices.Equal(st.Command, StatementsCommand) || slices.Equal(st.Command, ArchiveCommand))
 }
 
 // TopStatements returns the n statements with the most time between since

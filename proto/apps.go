@@ -52,6 +52,8 @@ type Desired struct {
 	KeepImages []string         `json:"keepImages,omitempty"` // images kept for rollback
 	Builds     *BuildLimits     `json:"builds,omitempty"`     // what image builds may use; nil when this server does not build
 	ServerName string           `json:"serverName,omitempty"` // the server's name, for the helper's messages
+	// Archives are where databases that send their changes send them (walg.go).
+	Archives []Archive `json:"archives,omitempty"`
 }
 
 // Network is a private Docker network, one per environment.

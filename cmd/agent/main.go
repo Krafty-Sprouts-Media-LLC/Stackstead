@@ -12,6 +12,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
@@ -161,6 +162,10 @@ func apps(ctx context.Context, state string, logger *log.Logger) (*agent.Reconci
 	if err == nil {
 		err = d.Ping(ctx)
 	}
+	walg := &agent.WALG{Dir: filepath.Join(state, "walg")}
+	if d != nil {
+		d.WALGRunRoot, d.WALGBinDir = agent.DefaultWALGRunRoot, walg.Dir
+	}
 	if err != nil {
 		logger.Printf("Docker is not available (%v), so this server cannot run apps. Install it with the Add server command.", err)
 		return nil, ""
@@ -175,6 +180,7 @@ func apps(ctx context.Context, state string, logger *log.Logger) (*agent.Reconci
 		// builder refuses, and it starts its container when they do.
 		rec.Builder = &agent.Builder{Driver: d, Logf: logger.Printf, OldDocker: agent.OldDocker(version)}
 		rec.Restic = &agent.Restic{Driver: d}
+		rec.WALG, rec.WALGRunRoot = walg, agent.DefaultWALGRunRoot
 		// How each copy ended comes from Docker's own events (exit code and
 		// the out-of-memory flag); restart counts are the fallback.
 		go d.FollowExits(ctx, rec.Exited, logger.Printf)

@@ -1,0 +1,82 @@
+# PITR task 1: WAL-G in the database, its key on a memory-only mount
+
+Plan: `docs/superpowers/plans/2026-11-26-phase-9-point-in-time.md`, task 1.
+Spec: `docs/superpowers/specs/2026-11-26-phase-9-point-in-time-design.md`, 5.1 and 5.3.
+
+## What it does
+
+- New PostgreSQL databases start with `archive_mode=on`,
+  `archive_command='. /run/stackstead/walg.env && wal-g wal-push %p'` and
+  `archive_timeout=60s` (`databases.ArchiveCommand`, which also loads
+  pg_stat_statements). Each gets a generation id in its settings; its changes
+  go to `stackstead/wal/<database id>/<generation>` in its storage. Task 2
+  moves generations into their own table and starts new ones.
+- `database.pitr.on` (admins and owners) turns it on for an older database:
+  the same version and settings are deployed again, one restart. When where
+  its time goes was off too, it comes on in the same restart, and Activity
+  says both.
+- Where each database sends travels in `Desired.Archives`, beside the
+  services and never inside one: the policy's first storage, the prefix, and
+  the workspace backup key wrapped to that server. It is not part of a
+  version's spec hash, not in the sealed running spec, and a test copy never
+  gets one.
+- The helper derives the database's WAL-G key in memory (HKDF-SHA256 of the
+  workspace key with the database id, 32 bytes, libsodium) and writes
+  `walg.env` (0400, owned by postgres, uid 999) into
+  `/run/stackstead/walg/<database id>` on the server. That folder must be on
+  a tmpfs; anything else is refused. It is mounted read-only at
+  `/run/stackstead` in the database's container.
+- WAL-G v3.0.10 (`wal-g-pg-ubuntu-22.04-<arch>.tar.gz`) is downloaded by the
+  helper, used only at its pinned SHA-256, and mounted read-only at
+  `/opt/stackstead/walg`. **The checksums are not pinned yet** (the owner is
+  pasting them); until then the helper says it cannot download WAL-G and the
+  real-database test skips.
+- Test copies (restore, restore tests, upgrade tries) run `archive_mode=off`
+  and get neither mount.
+
+## Failure, who, what is never recorded
+
+- Who: `database.pitr.on` needs admin or owner; new databases get it at
+  creation (admins and owners make databases).
+- Never recorded: the key, the storage secret, and the key file's content
+  are not in Activity, logs, the DesiredService, the container's environment
+  or Docker's config. The control server only ever has the wrapped key.
+- Failure leaves live as it was: a key that cannot be opened, a storage
+  that cannot be read, or no wrap for the server yet removes the key file,
+  so `archive_command` fails and PostgreSQL keeps the changes and tries again.
+  Nothing is dropped silently. After a server restart the folder is empty
+  until the helper heals, which writes the file before it starts any copy.
+- A database no backup policy covers gets a file that reports each change
+  done without sending it (`exit 0`), so changes do not pile up; it cannot go
+  back to any second ("No backup policy covers it, so it cannot go back to
+  any second.").
+
+## Tests
+
+- `internal/agent/walg_test.go`: memory-only 0400 file and its contents;
+  refused on a disk; the S3 address; a key per database; the key not in the
+  service, its environment or the saved desired state;
+  `TestKeyRewrittenAfterRestart`; a key that cannot open removes the file; no
+  policy drops; WAL-G only at its pinned checksum.
+- `internal/agent/walg_integration_test.go`: PostgreSQL 18 with WAL-G and an
+  S3 bucket; a WAL file is sent and reads back with the key, not without.
+  Skips until the checksums are pinned. It uses rclone's S3 server, as the
+  backup tests do, rather than MinIO.
+- `internal/agent/docker/archive_test.go`: only a sending database gets the
+  mounts; a copy gets none.
+- `internal/databases/pitr_test.go`: `TestNewDatabaseArchives`.
+- `internal/deploys/archive_test.go`: `TestArchiveTurnOnRestartsOnce` (both
+  in one restart), Turn on when statements are on, `TestTestCopyNoKeyNoArchive`.
+- `internal/backups/pitr_test.go`: the policy's first storage, Off with no
+  policy, no key for a server without a wrap.
+
+## Notes for later tasks
+
+- Until task 3's disk guard, a database whose sending fails keeps its
+  changes on its own disk. Task 3 must land before a release.
+- A major version upgrade (Phase 9 database tools, task 11) keeps the
+  database's generation; task 2 should start a new one after an upgrade's
+  switch and its Back, as after a restore's swap and Undo, so two PostgreSQL
+  versions never share a prefix.
+- A helper older than this ignores `Desired.Archives` and does not mount the
+  folder, so sending fails there until it is updated.

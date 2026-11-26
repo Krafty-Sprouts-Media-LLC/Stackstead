@@ -50,6 +50,11 @@ var (
 // only takes effect at a start (the image's entrypoint still runs first).
 var StatementsCommand = []string{"postgres", "-c", "shared_preload_libraries=pg_stat_statements"}
 
+// ArchiveCommand is StatementsCommand that also sends each change off the
+// server with WAL-G (proto.ArchiveFlags), so it can go back to any second.
+// Archiving, too, only takes effect at a start.
+var ArchiveCommand = append(slices.Clone(StatementsCommand), proto.ArchiveFlags...)
+
 // Paths inside the database containers.
 const (
 	PostgresPasswordFile = "/run/secrets/postgres_password"
@@ -74,6 +79,13 @@ type Settings struct {
 	// time goes). New databases have it; older ones get it with Turn on,
 	// which restarts the database once.
 	Statements bool `json:"statements,omitempty"`
+	// Archive is whether a PostgreSQL database sends each change off the
+	// server as it happens (going back to any second). New databases have
+	// it; older ones get it with Turn on, which restarts them once.
+	// Generation names where its changes go now, under
+	// stackstead/wal/<database id>/ in its storage.
+	Archive    bool   `json:"archive,omitempty"`
+	Generation string `json:"generation,omitempty"`
 	// User and DBName are a Postgres database's user and database; empty
 	// means app. Only an imported database has others: it keeps its own.
 	User   string `json:"user,omitempty"`
@@ -206,8 +218,8 @@ func plan(d *Settings, name string) (image, tag string, st services.Settings, er
 		var path string
 		image, tag, path = postgresImage(*d)
 		st.Port = 5432
-		st.Command = StatementsCommand
-		d.Statements = true
+		st.Command = ArchiveCommand
+		d.Statements, d.Archive, d.Generation = true, true, NewGeneration()
 		st.Volumes = []services.Volume{{Name: "db-" + name, Path: path}}
 		if d.User != "" && !pgName.MatchString(d.User) || d.DBName != "" && !pgName.MatchString(d.DBName) {
 			return "", "", st, actions.Invalid("A database user or name may use letters, digits, _ . and -, at most 63 characters.")
