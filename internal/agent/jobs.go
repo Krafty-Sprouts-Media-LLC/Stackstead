@@ -71,6 +71,10 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 		if left := r.stopCopies(ctx, s, j.Old); len(left) > 0 {
 			return fail("These copies did not stop: %s. The server keeps trying.", strings.Join(left, ", "))
 		}
+	case proto.JobRestart:
+		if msg := r.restartCopies(ctx, s.ID); msg != "" {
+			return fail("%s", msg)
+		}
 	case proto.JobLogSearch, proto.JobLogAround:
 		if r.Logs == nil || j.Logs == nil {
 			return fail("This server keeps no app output yet.")
@@ -269,4 +273,69 @@ func pretty(d time.Duration) string {
 		return strconv.Itoa(int(d/time.Minute)) + " min"
 	}
 	return strconv.Itoa(int(d.Round(time.Second)/time.Second)) + " s"
+}
+
+// restartCopies restarts the running copies of the service id, one at a time,
+// as the saved desired state has it, and returns why it stopped, or "" when
+// every copy came back. A copy restarts while healing waits (healing would
+// otherwise take the stopped copy for a dead one and replace it); its health
+// check, when it has one, runs after. The first copy that does not come back
+// ends the job: the copies after it are not touched and keep serving.
+func (r *Reconciler) restartCopies(ctx context.Context, id string) string {
+	r.mu.Lock()
+	var s proto.DesiredService
+	found := false
+	for _, x := range r.desired.Services {
+		if x.ID == id {
+			s, found = x, true
+			break
+		}
+	}
+	r.mu.Unlock()
+	switch {
+	case !found:
+		return "This part does not run on this server. Nothing was restarted."
+	case s.Schedule != "":
+		return s.Name + " is a scheduled job: it runs on its schedule, so there is nothing running to restart."
+	case r.held(id):
+		return "A deploy of " + s.Name + " is under way, so it was not restarted. Try again once the deploy ends."
+	}
+	hash := proto.SpecHash(s)
+	list, err := r.Driver.List(ctx, id)
+	if err != nil {
+		return fmt.Sprintf("The copies of %s could not be listed: %v. Nothing was restarted.", s.Name, err)
+	}
+	var names []string
+	for _, c := range list {
+		if h, _, ok := proto.ParseContainerName(c.Name); ok && h == hash && c.State == "running" {
+			names = append(names, c.Name)
+		}
+	}
+	slices.Sort(names)
+	if len(names) == 0 {
+		return "No copy of " + s.Name + " is running, so there is nothing to restart. The server starts it again on its own."
+	}
+	for i, name := range names {
+		r.heal.Lock()
+		err := r.Driver.Restart(ctx, name, s.StopGrace)
+		r.heal.Unlock()
+		rest := ""
+		switch left := len(names) - i - 1; {
+		case left == 1:
+			rest = " The other copy was not restarted and keeps running."
+		case left > 1:
+			rest = fmt.Sprintf(" The other %d copies were not restarted and keep running.", left)
+		}
+		copyOf := fmt.Sprintf("Copy %d of %s", i+1, s.Name)
+		if len(names) == 1 {
+			copyOf = s.Name
+		}
+		if err != nil {
+			return fmt.Sprintf("%s could not be restarted: %v.%s", copyOf, err, rest)
+		}
+		if err := r.Driver.Health(ctx, name, s.Health, s.Health.Timeout); err != nil {
+			return fmt.Sprintf("%s restarted but is not healthy: %s%s", copyOf, r.healthMessage(ctx, s, name, err), rest)
+		}
+	}
+	return ""
 }

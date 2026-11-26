@@ -196,7 +196,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// pipeline and the webhook.
 	ghClient := github.NewClient(cfg.GitHubURL)
 	ghAccess := &github.Access{Pool: pool, Box: box, Client: ghClient}
-	engine, err = deploys.NewEngine(ctx, deploys.EngineDeps{Pool: pool, Box: box, Hub: hub, Logf: logf, Dashboard: behind.route,
+	engine, err = deploys.NewEngine(ctx, deploys.EngineDeps{Pool: pool, Box: box, Hub: hub, Logf: logf, Connected: hub.Connected, Dashboard: behind.route,
 		// Builds are also pushed to the registry set to take them, if any.
 		BuildPush: integrations.PushTarget(box),
 		GitHub: &deploys.GitHub{Client: ghClient, Tokens: ghAccess,

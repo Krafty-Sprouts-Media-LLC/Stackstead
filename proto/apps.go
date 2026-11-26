@@ -278,6 +278,12 @@ const (
 	JobStop    JobKind = "stop"
 )
 
+// JobRestart restarts the running copies of a service, one at a time, as the
+// helper's saved desired state has them: same version, same settings, same
+// container (its files are kept). Only Service.ID is read. Older helpers
+// answer that they do not know the step.
+const JobRestart JobKind = "restart"
+
 // Searching a service's kept output on the server that ran it.
 const (
 	JobLogSearch JobKind = "logSearch"

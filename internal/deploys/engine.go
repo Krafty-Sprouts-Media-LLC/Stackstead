@@ -93,6 +93,11 @@ type EngineDeps struct {
 	// BuildPush says where a build is also pushed (the workspace's registry
 	// set to take builds), or nil; an error is a registry that cannot take it.
 	BuildPush func(ctx context.Context, q db.Querier, wsID uuid.UUID, local string) (*proto.RegistryPush, error)
+	// Connected says whether a server's helper is connected now, so a
+	// restart is refused at once rather than failing later; nil skips it.
+	Connected func(serverID uuid.UUID) bool
+	// RestartPart replaces Engine.RestartPart in tests.
+	RestartPart func(ctx context.Context, serverID, serviceID uuid.UUID) error
 }
 
 // Request asks for a deploy of a group, one service, or (a push touching
@@ -1544,6 +1549,7 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 
 	e.registerPipelineActions(reg)
 	e.registerSnapshotActions(reg)
+	e.registerRestartActions(reg)
 	e.reg = reg
 }
 

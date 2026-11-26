@@ -88,6 +88,17 @@ func (f *fakeDocker) Stop(_ context.Context, id string, _ time.Duration) error {
 	}
 	return nil
 }
+func (f *fakeDocker) Restart(_ context.Context, id string, _ time.Duration) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.note("restart " + id)
+	c, ok := f.containers[id]
+	if !ok {
+		return fmt.Errorf("no container %s", id)
+	}
+	c.State, c.StartedAt = "running", time.Now()
+	return nil
+}
 func (f *fakeDocker) Remove(_ context.Context, id string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

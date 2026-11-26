@@ -333,6 +333,17 @@ func (d *Driver) Stop(ctx context.Context, id string, grace time.Duration) error
 	return err
 }
 
+// Restart stops the copy (stop signal, up to grace, then kill) and starts the
+// same container again, so its files are kept.
+func (d *Driver) Restart(ctx context.Context, id string, grace time.Duration) error {
+	if _, err := d.inspectManaged(ctx, id); err != nil {
+		return err
+	}
+	secs := int((grace + time.Second - 1) / time.Second)
+	_, err := d.c.ContainerRestart(ctx, id, client.ContainerRestartOptions{Timeout: &secs})
+	return err
+}
+
 // Remove deletes a stopped (or running) copy. Its volumes are kept.
 func (d *Driver) Remove(ctx context.Context, id string) error {
 	if _, err := d.inspectManaged(ctx, id); err != nil {

@@ -349,3 +349,28 @@ func TestProjectAPI_Description(t *testing.T) {
 		t.Fatalf("developer describing = %d, want 403", code)
 	}
 }
+
+func TestProjectAPI_RestartRoutes(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	srv := e.addServer(t, ws, "main-01", nil)
+	base := "/api/v1/workspaces/" + ws
+	_, p := e.do(owner, "POST", base+"/projects", map[string]any{"name": "Booking"})
+	_, env := e.do(owner, "POST", base+"/projects/"+p["id"].(string)+"/environments", map[string]any{"name": "production", "serverId": srv})
+	_, svc := e.do(owner, "POST", base+"/environments/"+env["id"].(string)+"/services", map[string]any{"name": "web", "image": "nginx"})
+
+	// Nothing deployed yet: refused with a sentence, nothing restarted.
+	if code, out := e.do(owner, "POST", base+"/environments/"+env["id"].(string)+"/restart", nil); code != 422 {
+		t.Fatalf("every part, nothing deployed = %d %v, want 422", code, out)
+	}
+	if code, out := e.do(owner, "POST", base+"/services/"+svc["id"].(string)+"/restart", nil); code != 422 {
+		t.Fatalf("one part, nothing deployed = %d %v, want 422", code, out)
+	}
+	viewer, _ := e.join(owner, ws, "viewer@example.com", "viewer")
+	if code, _ := e.do(viewer, "POST", base+"/environments/"+env["id"].(string)+"/restart", nil); code != 403 {
+		t.Fatalf("viewer = %d, want 403", code)
+	}
+	if code, _ := e.do(owner, "POST", base+"/environments/00000000-0000-0000-0000-000000000001/restart", nil); code != 404 {
+		t.Fatalf("unknown environment = %d, want 404", code)
+	}
+}

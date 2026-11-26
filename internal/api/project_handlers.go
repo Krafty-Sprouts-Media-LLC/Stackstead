@@ -29,6 +29,9 @@ func (s *server) mountProjects(h func(string, http.HandlerFunc)) {
 	h("GET /api/v1/workspaces/{ws}/services/{id}", ws(s.getService))
 	h("PATCH /api/v1/workspaces/{ws}/services/{id}", act("service.rename", 200, map[string]string{"id": "serviceId"}))
 	h("DELETE /api/v1/workspaces/{ws}/services/{id}", act("service.delete", 200, map[string]string{"id": "serviceId"}))
+	// 202: the parts restart one at a time in the background; Activity says how it went.
+	h("POST /api/v1/workspaces/{ws}/services/{id}/restart", act("service.restart", 202, map[string]string{"id": "serviceId"}))
+	h("POST /api/v1/workspaces/{ws}/environments/{id}/restart", act("environment.restart", 202, map[string]string{"id": "environmentId"}))
 	h("PUT /api/v1/workspaces/{ws}/services/{id}/group", act("service.set_group", 200, map[string]string{"id": "serviceId"}))
 	h("PUT /api/v1/workspaces/{ws}/services/{id}/required-vars", act("service.set_required_vars", 200, map[string]string{"id": "serviceId"}))
 	h("PUT /api/v1/workspaces/{ws}/groups/{id}/release", act("group.set_release", 200, map[string]string{"id": "groupId"}))
