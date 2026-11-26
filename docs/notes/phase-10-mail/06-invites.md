@@ -1,6 +1,6 @@
 # Phase 10 mail, task 6: invitations by email
 
-Issue: see the PR (part of #664). Plan: Task 6. Design: "Invitations", "Invitations by email". Review Focus 3.
+Issue: #673 (part of #664). Plan: Task 6. Design: "Invitations", "Invitations by email". Review Focus 3.
 
 ## What it does
 
