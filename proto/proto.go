@@ -132,6 +132,19 @@ type Metrics struct {
 	Deaths []Death `json:"deaths,omitempty"`
 	// LogCounts is each service's errors and warnings per minute.
 	LogCounts []LogCount `json:"logCounts,omitempty"`
+	// Databases is each database's own numbers, read from the engine about
+	// once a minute: most samples carry none.
+	Databases []DatabaseSample `json:"databases,omitempty"`
+}
+
+// DatabaseSample is one database's numbers, read from PostgreSQL's or
+// Redis's own views. A name missing from Values was not read; it is never
+// sent as zero. PostgreSQL: connections, max_connections, queries_per_s,
+// size_bytes, cache_hit_pct. Redis: keys, mem_used, mem_max, hit_pct and
+// evicted (keys pushed out since the previous sample).
+type DatabaseSample struct {
+	ServiceID string             `json:"serviceId"`
+	Values    map[string]float64 `json:"values"`
 }
 
 // ContainerSample is one service's resource use on one server: its copies

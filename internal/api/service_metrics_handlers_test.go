@@ -134,3 +134,34 @@ func TestServiceMetricsCompareDay(t *testing.T) {
 		t.Fatalf("compare=month = %d, want 422", code)
 	}
 }
+
+func TestServiceMetricsDatabaseEngine(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	_, _, svc, _ := e.project(t, c, ws)
+	ctx := context.Background()
+	var server, env string
+	_ = e.deps.Pool.QueryRow(ctx, `select e.server_id::text, e.id::text from services s join environments e on e.id = s.environment_id where s.id = $1`, svc).Scan(&server, &env)
+	var db string
+	_ = e.deps.Pool.QueryRow(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, status, settings)
+		values (gen_random_uuid(), $1, $2, 'database', 'pg', 'postgres', 'running', '{"database": {"engine": "postgres"}}') returning id::text`, ws, env).Scan(&db)
+	path := "/api/v1/workspaces/" + ws + "/services/" + db + "/metrics?range=1h"
+
+	// Starting: no numbers yet, and no zeros.
+	code, out := e.do(c, "GET", path, nil)
+	if code != 200 || out["engine"] != nil {
+		t.Fatalf("starting = %d %v", code, out["engine"])
+	}
+	_, _ = e.deps.Pool.Exec(ctx, `insert into database_samples (service_id, server_id, at, name, value) values ($1, $2, $3, 'connections', 12), ($1, $2, $3, 'max_connections', 100)`, db, server, time.Now())
+	code, out = e.do(c, "GET", path, nil)
+	eng, _ := out["engine"].(map[string]any)
+	latest, _ := eng["latest"].(map[string]any)
+	if code != 200 || latest["connections"] != 12.0 || latest["max_connections"] != 100.0 {
+		t.Fatalf("engine = %d %v", code, out["engine"])
+	}
+	// An app has no engine numbers.
+	_, out = e.do(c, "GET", "/api/v1/workspaces/"+ws+"/services/"+svc+"/metrics?range=1h", nil)
+	if _, ok := out["engine"]; ok {
+		t.Fatalf("an app has engine numbers: %v", out["engine"])
+	}
+}

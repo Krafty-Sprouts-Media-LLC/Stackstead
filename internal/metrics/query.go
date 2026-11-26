@@ -5,6 +5,7 @@ package metrics
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // Range is a chart time range.
@@ -88,4 +90,75 @@ func Latest(ctx context.Context, q db.Querier, ids []uuid.UUID) (map[uuid.UUID]p
 		out[id] = m
 	}
 	return out, rows.Err()
+}
+
+// Engine is a database's latest numbers from its engine, with how much it
+// grew over the last week and how many keys were pushed out in the last day.
+// Nil fields were not measured; nothing is reported as zero by default.
+type Engine struct {
+	Latest          map[string]float64 `json:"latest"`
+	At              time.Time          `json:"at"`
+	GrowthWeekBytes *float64           `json:"growthWeekBytes"`
+	EvictedDay      *float64           `json:"evictedDay"`
+}
+
+// engineFresh is how old a database's latest reading may be and still be
+// shown: a few missed reads, not a database that stopped.
+const engineFresh = 5 * time.Minute
+
+// DatabaseEngine returns a database's latest engine numbers, or nil when none
+// were read lately (it is starting, stopped, or its helper is too old).
+func DatabaseEngine(ctx context.Context, q db.Querier, service string, now time.Time) (*Engine, error) {
+	rows, err := q.Query(ctx, `select distinct on (name) name, value, at from database_samples
+		where service_id::text = $1 and at > $2 order by name, at desc`, service, now.Add(-engineFresh))
+	if err != nil {
+		return nil, err
+	}
+	e := &Engine{Latest: map[string]float64{}}
+	for rows.Next() {
+		var n string
+		var v float64
+		var at time.Time
+		if err := rows.Scan(&n, &v, &at); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		e.Latest[n] = v
+		if at.After(e.At) {
+			e.At = at
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(e.Latest) == 0 {
+		return nil, nil
+	}
+	if size, ok := e.Latest["size_bytes"]; ok {
+		var first *float64
+		if err := q.QueryRow(ctx, `select avg from metric_rollups where kind = $1 and subject = $2 and name = 'size_bytes'
+			and at >= $3 order by at, step desc limit 1`, KindDatabase, service, now.Add(-7*24*time.Hour)).Scan(&first); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return nil, err
+		}
+		if first != nil {
+			g := size - *first
+			e.GrowthWeekBytes = &g
+		}
+	}
+	if _, ok := e.Latest["evicted"]; ok {
+		r, _ := ParseRange("24h")
+		c, err := Points(ctx, q, KindDatabase, service, []string{"evicted"}, r, now)
+		if err != nil {
+			return nil, err
+		}
+		var sum float64
+		for _, v := range c.Sum["evicted"] {
+			if v != nil {
+				sum += *v
+			}
+		}
+		e.EvictedDay = &sum
+	}
+	return e, nil
 }

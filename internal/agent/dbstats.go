@@ -1,0 +1,210 @@
+// Numbers read from each database on this server by the engine itself:
+// PostgreSQL's statistics views and Redis's INFO, about once a minute,
+// through the database's own container as the shared owner user (as backups
+// do). A database that is starting, or that cannot be read, sends nothing,
+// so the dashboard shows a gap and never a zero.
+package agent
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// DBStatsEvery is how often databases' own numbers are read.
+const DBStatsEvery = time.Minute
+
+// dbStatsTimeout bounds one database's reading, so a stuck database never
+// holds up the server's samples.
+const dbStatsTimeout = 10 * time.Second
+
+// dbMark is a database's running totals at the last read, for rates.
+type dbMark struct {
+	at      time.Time
+	xacts   float64 // PostgreSQL: transactions committed and rolled back
+	evicted float64 // Redis: keys pushed out since it started
+}
+
+// postgresStats is one row: other client connections, the most allowed,
+// transactions so far, the database's size, and the share of blocks found
+// in memory (-1 when nothing was read yet). The reading connection itself is
+// left out of the count.
+const postgresStats = `select
+ (select count(*) - 1 from pg_stat_activity where backend_type = 'client backend'),
+ current_setting('max_connections')::int,
+ (select xact_commit + xact_rollback from pg_stat_database where datname = current_database()),
+ pg_database_size(current_database()),
+ (select coalesce(round(100.0 * blks_hit / nullif(blks_hit + blks_read, 0), 2), -1) from pg_stat_database where datname = current_database())`
+
+// databaseOf says which engine a desired service runs, and for PostgreSQL its
+// user and database, from what the control server sends for every database:
+// PostgreSQL gets POSTGRES_USER, Redis runs redis-server on Stackstead's file.
+func databaseOf(s proto.DesiredService) (engine, user, db string) {
+	if u := s.Env["POSTGRES_USER"]; u != "" && strings.Contains(s.Image, "postgres") {
+		return "postgres", u, cmpOr(s.Env["POSTGRES_DB"], u)
+	}
+	if len(s.Command) == 2 && s.Command[0] == "redis-server" && s.Command[1] == redisConfigFile {
+		return "redis", "", ""
+	}
+	return "", "", ""
+}
+
+// DatabaseStats reads every running database's own numbers when a minute has
+// passed since the last read, and returns nothing otherwise.
+func (r *Reconciler) DatabaseStats(ctx context.Context) []proto.DatabaseSample {
+	ex, ok := r.Driver.(ContainerExec)
+	if !ok {
+		return nil
+	}
+	now := r.Now()
+	r.mu.Lock()
+	if !r.dbRead.IsZero() && now.Sub(r.dbRead) < DBStatsEvery {
+		r.mu.Unlock()
+		return nil
+	}
+	r.dbRead = now
+	svcs := append([]proto.DesiredService(nil), r.desired.Services...)
+	prev := r.dbMarks
+	r.mu.Unlock()
+
+	marks := map[string]dbMark{}
+	var out []proto.DatabaseSample
+	for _, s := range svcs {
+		engine, user, db := databaseOf(s)
+		if engine == "" {
+			continue
+		}
+		name, err := r.runningContainer(ctx, s.ID)
+		if err != nil {
+			continue // not running: no numbers rather than zeros
+		}
+		rctx, cancel := context.WithTimeout(ctx, dbStatsTimeout)
+		var vals map[string]float64
+		var m dbMark
+		switch engine {
+		case "postgres":
+			vals, m, err = readPostgres(rctx, ex, name, user, db, now, prev[s.ID])
+		case "redis":
+			vals, m, err = readRedis(rctx, ex, name, now, prev[s.ID])
+		}
+		cancel()
+		if err != nil || len(vals) == 0 {
+			continue
+		}
+		marks[s.ID] = m
+		out = append(out, proto.DatabaseSample{ServiceID: s.ID, Values: vals})
+	}
+	r.mu.Lock()
+	r.dbMarks = marks
+	r.mu.Unlock()
+	return out
+}
+
+// readPostgres runs postgresStats in the database's container.
+func readPostgres(ctx context.Context, ex ContainerExec, name, user, db string, now time.Time, prev dbMark) (map[string]float64, dbMark, error) {
+	var out bytes.Buffer
+	if _, err := ex.ExecIn(ctx, name, []string{"psql", "-U", user, "-d", db, "-tA", "-F", "|", "-c", postgresStats}, nil, &out); err != nil {
+		return nil, dbMark{}, err
+	}
+	return parsePostgres(out.String(), now, prev)
+}
+
+// parsePostgres reads postgresStats's row. Queries a second needs a previous
+// read, so the first read has none.
+func parsePostgres(row string, now time.Time, prev dbMark) (map[string]float64, dbMark, error) {
+	f := strings.Split(strings.TrimSpace(row), "|")
+	if len(f) != 5 {
+		return nil, dbMark{}, strconv.ErrSyntax
+	}
+	n := make([]float64, 5)
+	for i, x := range f {
+		v, err := strconv.ParseFloat(strings.TrimSpace(x), 64)
+		if err != nil {
+			return nil, dbMark{}, err
+		}
+		n[i] = v
+	}
+	vals := map[string]float64{"connections": max(n[0], 0), "max_connections": n[1], "size_bytes": n[3]}
+	if n[4] >= 0 {
+		vals["cache_hit_pct"] = n[4]
+	}
+	m := dbMark{at: now, xacts: n[2]}
+	if secs := now.Sub(prev.at).Seconds(); !prev.at.IsZero() && secs > 0 && n[2] >= prev.xacts {
+		vals["queries_per_s"] = (n[2] - prev.xacts) / secs
+	}
+	return vals, m, nil
+}
+
+// readRedis runs INFO in the Redis container, signed in from its own file.
+func readRedis(ctx context.Context, ex ContainerExec, name string, now time.Time, prev dbMark) (map[string]float64, dbMark, error) {
+	var out bytes.Buffer
+	if _, err := ex.ExecIn(ctx, name, []string{"sh", "-c", redisAuth + "redis-cli INFO"}, nil, &out); err != nil {
+		return nil, dbMark{}, err
+	}
+	return parseRedis(out.String(), now, prev)
+}
+
+// parseRedis reads Redis's INFO. Keys pushed out are counted since the
+// previous read (a restart of Redis starts its count again).
+func parseRedis(info string, now time.Time, prev dbMark) (map[string]float64, dbMark, error) {
+	kv := map[string]string{}
+	var keys float64
+	sawKeyspace := false
+	sc := bufio.NewScanner(strings.NewReader(info))
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || line[0] == '#' {
+			if line == "# Keyspace" {
+				sawKeyspace = true
+			}
+			continue
+		}
+		k, v, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		if strings.HasPrefix(k, "db") {
+			// db0:keys=12,expires=0,avg_ttl=0
+			for _, p := range strings.Split(v, ",") {
+				if n, ok := strings.CutPrefix(p, "keys="); ok {
+					x, _ := strconv.ParseFloat(n, 64)
+					keys += x
+				}
+			}
+			continue
+		}
+		kv[k] = v
+	}
+	num := func(k string) (float64, bool) {
+		v, err := strconv.ParseFloat(kv[k], 64)
+		return v, err == nil
+	}
+	used, ok := num("used_memory")
+	if !ok || !sawKeyspace {
+		return nil, dbMark{}, strconv.ErrSyntax
+	}
+	vals := map[string]float64{"keys": keys, "mem_used": used}
+	if mx, ok := num("maxmemory"); ok && mx > 0 {
+		vals["mem_max"] = mx
+	}
+	hits, _ := num("keyspace_hits")
+	misses, _ := num("keyspace_misses")
+	if hits+misses > 0 {
+		vals["hit_pct"] = 100 * hits / (hits + misses)
+	}
+	ev, _ := num("evicted_keys")
+	m := dbMark{at: now, evicted: ev}
+	if !prev.at.IsZero() {
+		if ev >= prev.evicted {
+			vals["evicted"] = ev - prev.evicted
+		} else {
+			vals["evicted"] = ev // Redis restarted and began counting again
+		}
+	}
+	return vals, m, nil
+}

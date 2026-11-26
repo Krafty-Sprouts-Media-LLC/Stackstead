@@ -112,6 +112,8 @@ type Reconciler struct {
 	restarts  map[string]int                     // running copies: Docker's restart count at the last look
 	exits     map[string]exitInfo                // copies: how each last ended, from Docker's events
 	io        map[string]ioMark                  // running copies: byte totals at the last sample
+	dbRead    time.Time                          // when databases' own numbers were last read
+	dbMarks   map[string]dbMark                  // database service id -> its counters at the last read
 
 	backupSlot chan struct{} // one backup, forget, restore or removal at a time
 }

@@ -28,6 +28,7 @@ const (
 	KindServer    = "server"    // subject: a server id
 	KindContainer = "container" // subject: a service id, its copies on every server summed
 	KindSite      = "site"      // subject: a service id, its addresses summed
+	KindDatabase  = "database"  // subject: a database service id, numbers from its engine
 )
 
 // Names lists the series each kind keeps.
@@ -35,6 +36,8 @@ var Names = map[string][]string{
 	KindServer:    {"cpu", "mem", "disk", "load1", "net_rx", "net_tx"},
 	KindContainer: {"cpu", "mem", "net_rx", "net_tx", "disk_read", "disk_write"},
 	KindSite:      {"requests", "r4xx", "r5xx", "p50_ms", "p95_ms"},
+	KindDatabase: {"connections", "max_connections", "queries_per_s", "size_bytes", "cache_hit_pct",
+		"keys", "mem_used", "mem_max", "hit_pct", "evicted"},
 }
 
 // rawMinutes is SQL giving (subject, name, at, avg, peak, sum) per minute from
@@ -95,6 +98,16 @@ func rawMinutes(kind, from, to, subject string) string {
 		from per, lateral (values ('requests', req, req, req), ('r4xx', r4, r4, r4), ('r5xx', r5, r5, r5),
 		                          ('p50_ms', p50, p50max, null::float8), ('p95_ms', p95, p95max, null::float8)) x(n, a, p, s)
 		where x.a is not null) sr`, from, to, f)
+	case KindDatabase:
+		f := ""
+		if subject != "" {
+			f = " and service_id::text = " + subject
+		}
+		return fmt.Sprintf(`select service_id::text as subject, name, date_trunc('minute', at) as at,
+			avg(value) as avg, max(value) as peak, sum(value) as sum
+		from database_samples
+		where at >= %s and at < %s%s
+		group by 1, 2, 3`, from, to, f)
 	}
 	panic("metrics: unknown kind " + kind)
 }
@@ -119,7 +132,7 @@ func RollupAll(ctx context.Context, q db.Querier, now time.Time) error {
 
 func rollup(ctx context.Context, q db.Querier, now time.Time, lookback time.Duration) error {
 	cut := now.UTC().Truncate(time.Minute)
-	for _, kind := range []string{KindServer, KindContainer, KindSite} {
+	for _, kind := range []string{KindServer, KindContainer, KindSite, KindDatabase} {
 		if _, err := q.Exec(ctx, `insert into metric_rollups (step, kind, subject, name, at, avg, peak, sum)
 			select 60, $3, subject, name, at, avg, peak, sum from (`+rawMinutes(kind, "$1", "$2", "")+`) r
 			on conflict (step, kind, subject, name, at) do update
@@ -223,6 +236,7 @@ func Prune(ctx context.Context, q db.Querier, now time.Time) (int64, error) {
 		{`delete from server_metrics where at < $1`, RawRetention},
 		{`delete from container_samples where at < $1`, RawRetention},
 		{`delete from site_samples where at < $1`, RawRetention},
+		{`delete from database_samples where at < $1`, RawRetention},
 		{`delete from metric_rollups where step = 60 and at < $1`, MinuteRetention},
 		{`delete from metric_rollups where step = 3600 and at < $1`, HourRetention},
 		{`delete from service_deaths where at < $1`, HourRetention},

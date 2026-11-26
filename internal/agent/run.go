@@ -210,6 +210,7 @@ func Run(ctx context.Context, o RunOptions) error {
 						m.Sites, _ = sites.Read(ctx, rec.SiteHosts())
 					}
 					m.LogCounts = logs.Counts()
+					m.Databases = rec.DatabaseStats(ctx)
 				}
 				buf.push(m)
 				select {
