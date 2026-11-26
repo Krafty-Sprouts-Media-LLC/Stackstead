@@ -284,6 +284,7 @@ function AppSectionView({
 						projectId={p.id}
 						appName={p.name}
 						canTick={atLeast(w.role, 'developer')}
+						hasDatabase={!!current?.services.some((x) => x.kind === 'database')}
 					/>
 				)}
 				{section === 'settings' && current && (
