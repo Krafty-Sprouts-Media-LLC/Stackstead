@@ -62,6 +62,8 @@ function RestoreDialog({
 	const [error, setError] = useState('')
 	const [replacing, setReplacing] = useState(false)
 	const at = run?.finishedAt ?? run?.queuedAt
+	// v6 names the point "last night" when it is from the last day or so.
+	const lastNight = !!at && Date.now() - Date.parse(at) < 36 * 60 * 60 * 1000
 	const input = { serviceId: service.id, storageId: run?.storageId, at, parts }
 	const start = useMutation({
 		mutationFn: () => post<{ id: string; password: string }>(`${backupsPath(w.id)}/restores`, input),
@@ -77,10 +79,14 @@ function RestoreDialog({
 			<Dialog open={!!run} onOpenChange={onOpenChange}>
 				<DialogContent className="sm:max-w-lg">
 					<DialogHeader>
-						<DialogTitle>Restore {service.name}</DialogTitle>
+						<DialogTitle>
+							Restore {service.name} from {lastNight ? 'last night' : at ? when(at) : 'this point'}?
+						</DialogTitle>
 						<DialogDescription>
-							From {at ? when(at) : 'this point'}, in {run?.storage}. A test copy is made first, on its own
-							network, so you can look before anything live changes.
+							{lastNight ? "Last night's backup" : `The backup from ${at ? when(at) : 'this point'}`}, in{' '}
+							{run?.storage}. Into a test copy first: it opens beside the live one, on its own network, so you
+							can look before anything live changes. Replacing the live data is one more step from there,
+							after an undo point is taken.
 							{kind !== 'database' &&
 								' The databases linked to it are restored with it, into copies of their own.'}
 						</DialogDescription>
