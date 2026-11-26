@@ -164,7 +164,7 @@ describe('project sections (backups, shared variables, settings)', () => {
 		})
 		renderAt('/w1/apps/p1/environments')
 		await userEvent.click(await screen.findByRole('button', { name: 'Add a copy' }))
-		const dialog = await screen.findByRole('dialog')
+		const dialog = await screen.findByRole('region', { name: 'Add a copy' })
 		await userEvent.type(within(dialog).getByLabelText('Name'), 'qa')
 		await userEvent.click(within(dialog).getByRole('button', { name: 'Make the copy' }))
 		expect(
