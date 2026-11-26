@@ -1,7 +1,7 @@
 // Adding an environment to an app: a new, empty one or a copy of one it has.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { useState } from 'react'
+import { createContext, type ReactNode, useContext, useState } from 'react'
 import { toast } from 'sonner'
 import type { Environment, Project } from '@/api/apps'
 import { api } from '@/api/client'
@@ -27,6 +27,7 @@ import { serversQuery } from '@/routes/servers/queries'
 
 /* ---------- Add environment ---------- */
 
+/** The add-a-copy dialog, from the app's More menu. */
 export function AddEnvironmentDialog({
 	ws,
 	p,
@@ -46,6 +47,58 @@ export function AddEnvironmentDialog({
 				{open && <AddEnvironment ws={ws} p={p} from={from} close={() => onOpenChange(false)} />}
 			</DialogContent>
 		</Dialog>
+	)
+}
+
+/** A context that is true when the form sits on the page, not in a dialog. */
+const InlineCtx = createContext(false)
+
+/** Header, title, description and footer: a dialog's when it is in one, plain parts when it sits on the page. */
+function Head({ children }: { children: ReactNode }) {
+	const inline = useContext(InlineCtx)
+	return inline ? <div className="grid gap-1">{children}</div> : <DialogHeader>{children}</DialogHeader>
+}
+function Title({ children }: { children: ReactNode }) {
+	const inline = useContext(InlineCtx)
+	return inline ? (
+		<h2 className="text-ui font-semibold tracking-tight">{children}</h2>
+	) : (
+		<DialogTitle>{children}</DialogTitle>
+	)
+}
+function Desc({ children, className }: { children: ReactNode; className?: string }) {
+	const inline = useContext(InlineCtx)
+	if (inline)
+		return className?.includes('sr-only') ? null : <p className="text-note text-ink-3">{children}</p>
+	return <DialogDescription className={className}>{children}</DialogDescription>
+}
+function Foot({ children }: { children: ReactNode }) {
+	const inline = useContext(InlineCtx)
+	return inline ? (
+		<div className="flex flex-wrap justify-end gap-2 pt-2">{children}</div>
+	) : (
+		<DialogFooter>{children}</DialogFooter>
+	)
+}
+
+/** The add-a-copy form, in place on the Environments tab (the owner's ruling: no dialog). */
+export function AddEnvironmentPanel({
+	ws,
+	p,
+	from,
+	close,
+}: {
+	ws: string
+	p: Project
+	from?: Environment
+	close: () => void
+}) {
+	return (
+		<InlineCtx.Provider value={true}>
+			<section aria-label="Add a copy" className="rounded-lg border border-line bg-bg p-5">
+				<AddEnvironment ws={ws} p={p} from={from} close={close} />
+			</section>
+		</InlineCtx.Provider>
 	)
 }
 
@@ -107,10 +160,10 @@ function AddEnvironment({
 		const dbs = made.from.services.filter((s) => s.kind === 'database')
 		return (
 			<>
-				<DialogHeader>
-					<DialogTitle>{made.name} is staged</DialogTitle>
-					<DialogDescription className="sr-only">What the copy made.</DialogDescription>
-				</DialogHeader>
+				<Head>
+					<Title>{made.name} is staged</Title>
+					<Desc className="sr-only">What the copy made.</Desc>
+				</Head>
 				<div className="space-y-3 text-ui">
 					<p>
 						Made {made.name} as a copy of {made.from.name}. Nothing runs until its first deploy.
@@ -131,9 +184,9 @@ function AddEnvironment({
 						environment page once its secrets are set.
 					</p>
 				</div>
-				<DialogFooter>
+				<Foot>
 					<Button onClick={() => openEnv(made.name)}>Open {made.name}</Button>
-				</DialogFooter>
+				</Foot>
 			</>
 		)
 	}
@@ -144,13 +197,13 @@ function AddEnvironment({
 	]
 	return (
 		<>
-			<DialogHeader>
-				<DialogTitle>Add environment</DialogTitle>
-				<DialogDescription>
+			<Head>
+				<Title>Add environment</Title>
+				<Desc>
 					An environment is a separate copy of the project, for example staging, with its own addresses,
 					variables and private network, on one server.
-				</DialogDescription>
-			</DialogHeader>
+				</Desc>
+			</Head>
 			<form
 				id="add-env"
 				className="grid gap-3 text-ui"
@@ -211,7 +264,7 @@ function AddEnvironment({
 				</div>
 				<FormError>{add.error?.message}</FormError>
 			</form>
-			<DialogFooter>
+			<Foot>
 				<Button variant="ghost" onClick={close}>
 					Cancel
 				</Button>
@@ -219,7 +272,7 @@ function AddEnvironment({
 					{add.isPending && <Spinner data-icon="inline-start" />}
 					{src ? 'Make the copy' : 'Add environment'}
 				</Button>
-			</DialogFooter>
+			</Foot>
 		</>
 	)
 }
