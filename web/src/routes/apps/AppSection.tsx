@@ -15,6 +15,7 @@ import { Section } from '@/components/section'
 import { Button } from '@/components/ui/button'
 import { AddEnvironmentDialog } from '@/routes/apps/AddEnvironment'
 import { AppDeployments } from '@/routes/apps/AppDeployments'
+import { AppDomains } from '@/routes/apps/AppDomains'
 import { AppEnvironments } from '@/routes/apps/AppEnvironments'
 import { AppSettings } from '@/routes/apps/AppSettings'
 import { AppTop } from '@/routes/apps/AppTop'
@@ -140,7 +141,7 @@ function AppSectionView({
 	const [deployingApp, setDeployingApp] = useState(false)
 	const partsOf = useQuery({
 		...appMapQuery(w.id, p.id, current?.id),
-		enabled: section === 'variables' && !!current,
+		enabled: (section === 'variables' || section === 'domains') && !!current,
 	})
 
 	const base0 = `/${w.id}/apps/${p.slug ?? p.id}`
@@ -227,9 +228,18 @@ function AppSectionView({
 					</div>
 				)}
 				{section === 'domains' && (
-					<PartChoice env={current} part={part} href={here} databases={false}>
-						{(s) => <DomainsSection s={s} />}
-					</PartChoice>
+					<div className="grid grid-cols-1 gap-10">
+						<AppDomains
+							parts={(partsOf.data?.parts ?? [])
+								.filter((x) => x.kind !== 'outside')
+								.map((x) => ({ id: x.id, name: x.name }))}
+						/>
+						<Section title="Each part's own" hint="Add a domain to the part it reaches.">
+							<PartChoice env={current} part={part} href={here} databases={false}>
+								{(s) => <DomainsSection s={s} />}
+							</PartChoice>
+						</Section>
+					</div>
 				)}
 				{section === 'way' && (
 					<ProjectStandard
