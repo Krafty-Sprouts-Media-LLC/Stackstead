@@ -7,12 +7,14 @@
 //   database (owners and admins, database.create).
 // - Linked parts: the app's parts that get its address, and the variable each
 //   gets; linking and unlinking need a developer (database.link).
+// - Users: each linked part's own user and its sign-in; Change password for
+//   admins and owners (database.user.password).
 // - Connect from your computer: whether developers may open a tunnel
 //   (database.set_tunnel_access: admins and owners, high risk, confirmed).
 // Every action keeps the role and risk tier the server gives it; the
 // dashboard only hides or greys what a role cannot do.
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { LaptopIcon, LayersIcon, LinkIcon } from 'lucide-react'
+import { LaptopIcon, LayersIcon, LinkIcon, UserIcon } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import type { Project, Service, ServiceSummary } from '@/api/apps'
@@ -43,12 +45,13 @@ import {
 	POSTGRES_VERSIONS,
 	serviceVariablesQuery,
 } from '@/routes/apps/part/database/queries'
+import { DatabaseUsers } from '@/routes/apps/part/database/Users'
 import { ToneWord } from '@/routes/apps/part/tone'
 import { type Line, SettingsPane, type SettingsSection } from '@/routes/settings/engine'
 import { atLeast } from '@/workspace'
 
 /** The sections of a database part's settings, in order. */
-export const DATABASE_SETTINGS = ['parts', 'links', 'connect'] as const
+export const DATABASE_SETTINGS = ['parts', 'links', 'users', 'connect'] as const
 
 const PERSISTENCE: Record<string, string> = {
 	none: 'None (a restart empties it)',
@@ -131,6 +134,7 @@ export function DatabaseSettingsPane({ p, s, sec }: { p: Project; s: Service; se
 	const sections: SettingsSection[] = [
 		{ id: 'parts', name: 'Parts & resources', icon: LayersIcon, lines: parts },
 		{ id: 'links', name: 'Linked parts', icon: LinkIcon, custom: <LinkedApps c={c} />, bare: true },
+		{ id: 'users', name: 'Users', icon: UserIcon, custom: <DatabaseUsers c={c} />, bare: true },
 		{
 			id: 'connect',
 			name: 'Connect from your computer',
