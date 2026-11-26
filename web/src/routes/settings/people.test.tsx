@@ -109,6 +109,14 @@ describe('members', () => {
 		])
 	})
 
+	it('an address typed on the page opens in the invite dialog', async () => {
+		api('owner', team)
+		renderAt('/w1/settings/people')
+		await userEvent.type(await screen.findByLabelText('Email to invite'), 'dee@example.com')
+		await userEvent.click(screen.getByRole('button', { name: 'Invite' }))
+		expect(await screen.findByLabelText('Email addresses')).toHaveValue('dee@example.com')
+	})
+
 	it('shows the server message when removing fails', async () => {
 		const msg = 'A workspace needs at least one owner. Make someone else owner first.'
 		api('owner', team, {
@@ -118,8 +126,7 @@ describe('members', () => {
 			},
 		})
 		renderAt('/w1/settings/people')
-		await userEvent.click(await screen.findByRole('button', { name: 'More for bo@example.com' }))
-		await userEvent.click(await screen.findByRole('menuitem', { name: /^Remove from/ }))
+		await userEvent.click(await screen.findByRole('button', { name: /^Remove bo@example.com from/ }))
 		const dialog = await screen.findByRole('alertdialog')
 		await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }))
 		expect(await within(dialog).findByText(msg)).toBeInTheDocument()
