@@ -88,6 +88,43 @@ export const serviceVariablesQuery = (ws: string, serviceId: string) =>
 			),
 	})
 
+/** One linked part's user in a database (GET /databases/{id}/users). No password. */
+export type LinkedUser = {
+	serviceId: string
+	/** The app's name, for "Shop" in the words that name it. */
+	appName: string
+	/** The part's own name: the name that signs in and shows in the panel. */
+	partName: string
+	/** True when the part uses an address it set itself, so Stackstead's user is not in use. */
+	ownAddress: boolean
+	user: {
+		id: string
+		databaseId: string
+		serviceId: string | null
+		name: string
+		active: boolean
+		madeAt: string | null
+		proofAt: string | null
+		provedAt: string | null
+		proofError?: string
+		unlinkedAt: string | null
+	} | null
+	/** A password change is under way for this part. */
+	changing: boolean
+}
+
+/**
+ * GET /databases/{id}/users: each linked part's user. While a change is under
+ * way the list is asked again every two seconds, so the words follow it.
+ */
+export const usersQuery = (ws: string, databaseId: string) =>
+	queryOptions({
+		queryKey: ['database-users', ws, databaseId],
+		queryFn: () =>
+			api<{ users: LinkedUser[] }>(`${base(ws)}/databases/${databaseId}/users`).then((r) => r.users),
+		refetchInterval: (q) => (q.state.data?.some((u) => u.changing) ? 2000 : false),
+	})
+
 /** The engine of a database service, read from its image (the list carries no settings). */
 export function engineOf(s: Pick<ServiceSummary, 'image' | 'tag'>): {
 	engine: Engine | 'other'
