@@ -89,7 +89,7 @@ type UserMaker interface {
 
 // Upgrader does an upgrade's work on the server.
 type Upgrader interface {
-	UpgradeDatabase(ctx context.Context, ws, id uuid.UUID, to Target, run uuid.UUID, users UserMaker) UpgradeResult
+	UpgradeDatabase(ctx context.Context, ws, id uuid.UUID, to Target, run uuid.UUID, users UserMaker, done func(step int, detail UpgradeDetail)) UpgradeResult
 	GoBack(ctx context.Context, ws, id uuid.UUID, d UpgradeDetail, users UserMaker) error
 	RemoveVolume(ctx context.Context, ws, server uuid.UUID, volume string) error
 }
@@ -219,7 +219,13 @@ func (u *Upgrades) RunUpgrade(ctx context.Context, st UpgradeStart) {
 	if u.Upgrade == nil || u.Users == nil {
 		res = UpgradeResult{State: RunSkipped, Reason: "Upgrading is not available on this control server."}
 	} else {
-		res = u.Upgrade.UpgradeDatabase(bg, st.Call.WorkspaceID, st.DatabaseID, st.To, st.RunID, u.Users)
+		res = u.Upgrade.UpgradeDatabase(bg, st.Call.WorkspaceID, st.DatabaseID, st.To, st.RunID, u.Users, func(step int, d UpgradeDetail) {
+			entry := actions.Followup("database.upgrade.run", st.Call, activity.Entry{TargetKind: "service", TargetID: st.DatabaseID.String(),
+				Summary: UpgradeStepSummary(st.Name, st.To.Version, step, d)})
+			if err := activity.Insert(bg, u.Pool, entry); err != nil {
+				u.logf("database upgrades: could not record a step: %v", err)
+			}
+		})
 	}
 	if res.Differences == nil {
 		res.Differences = []string{}
@@ -240,6 +246,34 @@ func (u *Upgrades) RunUpgrade(ctx context.Context, st UpgradeStart) {
 	if err := activity.Insert(bg, u.Pool, entry); err != nil {
 		u.logf("database upgrades: could not record an upgrade: %v", err)
 	}
+}
+
+// UpgradeStepSummary is how a finished step of an upgrade reads in
+// Activity. The switch, the last step, reads as the upgrade's own end.
+func UpgradeStepSummary(name, to string, step int, d UpgradeDetail) string {
+	what := ""
+	switch step {
+	case 1:
+		parts := "nothing used it"
+		if len(d.AppNames) > 0 {
+			parts = strings.Join(d.AppNames, " and ") + " stopped"
+		}
+		what = parts
+		if d.Safety != "" {
+			what += "; " + d.Safety
+		}
+	case 2:
+		what = "PostgreSQL " + to + " started on a new volume, out of sight"
+	case 3:
+		what = "the data moved to PostgreSQL " + to
+	case 4:
+		what = "the same rows and answers on both"
+	}
+	label := ""
+	if step > 0 && step < len(UpgradeSteps) {
+		label = ", " + UpgradeSteps[step]
+	}
+	return fmt.Sprintf("Upgrading %s to PostgreSQL %s: step %d of %d done%s: %s.", name, to, step, len(UpgradeSteps)-1, label, what)
 }
 
 // UpgradeSummary is how an upgrade reads in Activity.

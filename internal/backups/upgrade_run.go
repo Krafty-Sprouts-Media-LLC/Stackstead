@@ -43,11 +43,15 @@ type upgradeWork struct {
 	copyID  uuid.UUID
 	paused  bool
 	swapped bool
+	done    func(step int, detail databases.UpgradeDetail)
 }
 
 // UpgradeDatabase moves a database to the version to and says how it went.
-func (d *Deps) UpgradeDatabase(ctx context.Context, ws, id uuid.UUID, to databases.Target, run uuid.UUID, users databases.UserMaker) databases.UpgradeResult {
-	w := &upgradeWork{d: d, ws: ws, id: id, run: run}
+func (d *Deps) UpgradeDatabase(ctx context.Context, ws, id uuid.UUID, to databases.Target, run uuid.UUID, users databases.UserMaker, done func(step int, detail databases.UpgradeDetail)) databases.UpgradeResult {
+	if done == nil {
+		done = func(int, databases.UpgradeDetail) {}
+	}
+	w := &upgradeWork{d: d, ws: ws, id: id, run: run, done: done}
 	res, err := w.do(ctx, to, users)
 	if err != nil {
 		res = w.fail(ctx, res.Step, sentence(err))
@@ -140,6 +144,7 @@ func (w *upgradeWork) do(ctx context.Context, to databases.Target, users databas
 		return w.fail(ctx, 1, msg), nil
 	}
 	w.save(ctx)
+	w.done(1, w.det)
 
 	// 2. The new version, on a new volume, as a hidden copy.
 	w.copyID = uuid.Must(uuid.NewV7())
@@ -161,6 +166,7 @@ func (w *upgradeWork) do(ctx context.Context, to databases.Target, users databas
 	if msg := d.waitRunning(ctx, server, w.copyID); msg != "" {
 		return w.fail(ctx, 2, "PostgreSQL "+to.Version+" did not start: "+msg), nil
 	}
+	w.done(2, w.det)
 
 	// 3. The move.
 	into := w.ref
@@ -174,6 +180,7 @@ func (w *upgradeWork) do(ctx context.Context, to databases.Target, users databas
 	if msg != "" {
 		return w.fail(ctx, 3, msg), nil
 	}
+	w.done(3, w.det)
 
 	// 4. The checks, on both.
 	before, err := d.checkDB(ctx, server, w.ref)
@@ -189,6 +196,7 @@ func (w *upgradeWork) do(ctx context.Context, to databases.Target, users databas
 		r.Differences = diffs
 		return r, nil
 	}
+	w.done(4, w.det)
 
 	// 5. The switch: the copy goes (its volume stays), the database runs the
 	// new version on it, the users are made, the parts start, the proof.

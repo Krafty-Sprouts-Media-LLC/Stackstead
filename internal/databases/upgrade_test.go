@@ -51,6 +51,25 @@ func lastActivity(t *testing.T, f *fixture) string {
 	return s
 }
 
+// recentActivity is the last n summaries, oldest first.
+func recentActivity(t *testing.T, f *fixture, n int) []string {
+	t.Helper()
+	rows, err := f.pool.Query(context.Background(), `select summary from (select id, summary from activity order by id desc limit $1) a order by id`, n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
 func TestUpgradeMajorIsTriedOnACopyFirst(t *testing.T) {
 	f := setup(t)
 	owner := admin
@@ -229,7 +248,14 @@ type fakeUpgrader struct {
 	removed []string
 }
 
-func (f *fakeUpgrader) UpgradeDatabase(_ context.Context, _, _ uuid.UUID, _ databases.Target, _ uuid.UUID, _ databases.UserMaker) databases.UpgradeResult {
+func (f *fakeUpgrader) UpgradeDatabase(_ context.Context, _, _ uuid.UUID, _ databases.Target, _ uuid.UUID, _ databases.UserMaker, done func(int, databases.UpgradeDetail)) databases.UpgradeResult {
+	last := 4
+	if f.res.State != databases.RunPassed {
+		last = f.res.Step - 1
+	}
+	for step := 1; step <= last; step++ {
+		done(step, f.res.Detail)
+	}
 	return f.res
 }
 
@@ -294,9 +320,23 @@ func TestUpgradeNowOnlyAfterAPassedTry(t *testing.T) {
 		t.Fatal("went back while it upgrades")
 	}
 
-	det := databases.UpgradeDetail{OldVersion: "17", NewVersion: "18", OldOnServer: "vol-old", NewOnServer: "vol-new", AppNames: []string{"web"}}
+	det := databases.UpgradeDetail{OldVersion: "17", NewVersion: "18", OldOnServer: "vol-old", NewOnServer: "vol-new", AppNames: []string{"web"},
+		Safety: "a snapshot taken at 14:02 UTC"}
 	u.Upgrade = &fakeUpgrader{res: databases.UpgradeResult{State: databases.RunPassed, Tables: 3, Detail: det}}
 	u.RunUpgrade(context.Background(), up)
+	// Each step is in Activity, then the end.
+	steps := recentActivity(t, f, 5)
+	want := []string{
+		"Upgrading orders-db to PostgreSQL 18: step 1 of 5 done, the snapshot, with the parts stopped: web stopped; a snapshot taken at 14:02 UTC.",
+		"Upgrading orders-db to PostgreSQL 18: step 2 of 5 done, starting the new version: PostgreSQL 18 started on a new volume, out of sight.",
+		"Upgrading orders-db to PostgreSQL 18: step 3 of 5 done, the move: the data moved to PostgreSQL 18.",
+		"Upgrading orders-db to PostgreSQL 18: step 4 of 5 done, the checks: the same rows and answers on both.",
+	}
+	for i, w := range want {
+		if steps[i] != w {
+			t.Fatalf("step %d = %q", i+1, steps[i])
+		}
+	}
 	if got := lastActivity(t, f); !strings.HasPrefix(got, "Upgraded orders-db to PostgreSQL 18: the same rows in all 3 tables and the same answers, and web started again") {
 		t.Fatalf("activity = %s", got)
 	}

@@ -8,6 +8,7 @@ package backups_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -50,6 +51,7 @@ type upWorld struct {
 	fail   map[string]string // a job kind (or "check-new") that fails, with its message
 	differ bool
 	oldVol string
+	done   []int // the steps reported done
 }
 
 func newUpWorld(t *testing.T) *upWorld {
@@ -140,7 +142,8 @@ func newUpWorld(t *testing.T) *upWorld {
 
 func (u *upWorld) upgrade(t *testing.T) databases.UpgradeResult {
 	t.Helper()
-	return u.d.UpgradeDatabase(context.Background(), u.ws, u.db, pg18, uuid.Must(uuid.NewV7()), u.users)
+	return u.d.UpgradeDatabase(context.Background(), u.ws, u.db, pg18, uuid.Must(uuid.NewV7()), u.users,
+		func(step int, _ databases.UpgradeDetail) { u.done = append(u.done, step) })
 }
 
 // state is what the database runs and holds now.
@@ -161,6 +164,9 @@ func TestUpgradeSwitchesToTheNewVersion(t *testing.T) {
 	}
 	if got := strings.Join(u.steps, ", "); got != "room, snapshot, dbMove, check-old, check-new" {
 		t.Fatalf("steps = %s", got)
+	}
+	if fmt.Sprint(u.done) != "[1 2 3 4]" {
+		t.Fatalf("steps done = %v", u.done)
 	}
 	image, vol, path, version, setting, paused := u.state(t)
 	if image != "postgres:18" || vol != res.Detail.NewOnServer || vol == u.oldVol || path != "/var/lib/postgresql" || version != "18" ||
@@ -219,6 +225,9 @@ func TestUpgradeFailureGoesBack(t *testing.T) {
 			res := u.upgrade(t)
 			if res.State != databases.RunFailed || res.Step != c.step || !strings.Contains(res.Reason, c.words) {
 				t.Fatalf("result = %+v", res)
+			}
+			if len(u.done) != c.step-1 {
+				t.Fatalf("steps done before step %d failed = %v", c.step, u.done)
 			}
 			if c.name == "the checks" && (len(res.Differences) == 0 || !strings.Contains(res.Differences[0], "table tasks has 1 rows after the move")) {
 				t.Fatalf("differences = %v", res.Differences)
