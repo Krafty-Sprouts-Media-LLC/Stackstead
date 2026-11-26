@@ -164,11 +164,19 @@ The **Logs** section has two views:
 - **Live:** the app's output, the last 500 lines first, then new ones as they happen. Search what is on screen, or choose **Errors (stderr)**.
 - **Search kept output:** the output each server keeps for 14 days (up to 500 MB a day per app). Choose a time, the text to find (matched as it is written, never as a pattern) and a level (errors or warnings, guessed from the words in each line). The newest lines come first; **Older lines** goes further back. **Around** next to a line shows the 50 lines before and after it. The bar above shows errors and warnings over the last day; choose a red bar to read that time. A link from an alert opens the search at the moment the problem started.
 
+**Every part and every app.** The part switch has **Every part**, which searches all of an app's parts at once. After a search, **Matches over time** shows the matches in bars (red where most are errors; choose a bar to narrow the time), and the counts per part ("12 errors in Worker") are buttons that choose that part and level. A server that is not connected is named; the others still answer. **Find anything** (Ctrl K) searches the last 24 hours of every app's logs from three characters: choose "Search logs in every app for …", then **Open** on a row to land on that app's logs with the search filled in.
+
 Secret values are replaced with `••••` before they leave the control server. Viewers do not get this section: output can contain personal data or secrets the app prints.
 
 ## Metrics
 
-The **Metrics** section shows the app's CPU (as a share of the server) and memory, each with the highest reading beside the average, so a short spike still shows on a long range. For an app with a site it also shows its requests, its client (4xx) and server (5xx) errors, and its response times (the median and the slowest 5%). The copies that stopped are listed under the charts with their exit code. Charts keep a point a minute for 7 days and a point an hour for 30 days. See [Alerts and uptime](/alerts-and-uptime/) for what Stackstead tells you about them.
+The **Metrics** section shows the app's CPU (as a share of the server) and memory, each with the highest reading beside the average, so a short spike still shows on a long range. For an app with a site it also shows its requests, its client (4xx) and server (5xx) errors, and its response times (the median and the slowest 5%). The copies that stopped are listed under the charts with their exit code. Charts keep a point a minute for 7 days and a point an hour for 30 days. 
+
+**Against yesterday.** On 24 hours the switch **Just today / Against yesterday** draws a dashed line on every chart: the same measure a day earlier, with a legend under each chart. On 7 days it reads **Just this week / Against the week before**. It answers "is this normal?".
+
+**Suggest an alert.** When a chart has a spike (a point at least twice the typical value, and at least 20 requests a minute, 500 ms, 50% CPU or 80% of a memory limit), a box says so ("Requests more than doubled at 11:00, to 850 a minute, then went back") with **Suggest an alert**. It opens a limit already filled in: half-way between the usual and the spike. See [limits](/alerts-and-uptime/#your-own-limits).
+
+See [Alerts and uptime](/alerts-and-uptime/) for what Stackstead tells you about them.
 
 ## Roll back
 
