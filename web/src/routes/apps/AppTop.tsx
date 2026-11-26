@@ -188,8 +188,20 @@ export function AppTop({
 									<DropdownMenuItem onClick={() => setAddingEnv(true)}>Add an environment</DropdownMenuItem>
 								)}
 								{dev && (
+									<DropdownMenuItem disabled title="Coming soon">
+										Restart every part
+										<span className="ml-auto text-tag text-ink-3">Coming soon</span>
+									</DropdownMenuItem>
+								)}
+								{dev && (
 									<DropdownMenuItem onClick={() => navigate({ href: `${base}/terminal${q}` })}>
 										Open a terminal
+									</DropdownMenuItem>
+								)}
+								{dev && (
+									<DropdownMenuItem disabled title="Coming soon">
+										Move to another server
+										<span className="ml-auto text-tag text-ink-3">Coming soon</span>
 									</DropdownMenuItem>
 								)}
 								{dev && (
