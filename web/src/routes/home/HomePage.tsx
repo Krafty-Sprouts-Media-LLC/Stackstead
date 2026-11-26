@@ -32,7 +32,8 @@ import { Meter } from '@/components/meter'
 import { Problem } from '@/components/problem'
 import { MORE, Section } from '@/components/section'
 import { Seg } from '@/components/seg'
-import { buttonVariants } from '@/components/ui/button'
+import { Tag } from '@/components/tag'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { useAppKey } from '@/routes/apps/PartChoice'
 import { STEP_LABEL, stepsQuery } from '@/routes/deployments/model'
@@ -473,6 +474,14 @@ export function HomePage() {
 							<Go href={`/${w.id}${i.href}`} className={OUTLINE}>
 								{i.action}
 							</Go>
+							{i.soon && (
+								<span className="inline-flex items-center gap-2">
+									<Button variant="outline" size="sm" disabled>
+										{i.soon}
+									</Button>
+									<Tag>Coming soon</Tag>
+								</span>
+							)}
 							{i.about && assistant && (
 								<button
 									type="button"
