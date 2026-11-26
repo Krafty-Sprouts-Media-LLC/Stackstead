@@ -220,9 +220,9 @@ func TestCreateKeepsTodoAndExceptions(t *testing.T) {
 	}
 	var made int
 	_ = w2.pool.QueryRow(ctx, `select count(*) from services where name = 'nginx' and source ->> 'active' = 'git'`).Scan(&made)
-	var exc string
-	_ = w2.pool.QueryRow(ctx, `select text from project_notes where kind = 'exception'`).Scan(&exc)
-	if made != 1 || !strings.Contains(exc, "nginx") {
-		t.Fatalf("kept nginx made %d, exception %q", made, exc)
+	var exc, part string
+	_ = w2.pool.QueryRow(ctx, `select text, part from project_notes where kind = 'exception'`).Scan(&exc, &part)
+	if made != 1 || !strings.Contains(exc, "nginx") || part != "nginx" {
+		t.Fatalf("kept nginx made %d, exception %q about part %q", made, exc, part)
 	}
 }

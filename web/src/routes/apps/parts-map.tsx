@@ -4,7 +4,7 @@
 // Clicking a part opens it in place and dims what it does not touch. Below
 // 768 px the same parts are a list instead.
 import { ClockIcon, CogIcon, DatabaseIcon, GlobeIcon, UsersIcon } from 'lucide-react'
-import type { MapPart } from '@/api/app-map'
+import { DATA_ROLES, type MapPart } from '@/api/app-map'
 import { Dot, type DotTone } from '@/components/dot'
 import { cn } from '@/lib/utils'
 
@@ -31,6 +31,8 @@ export function partState(p: MapPart): { word: string; tone: DotTone } {
 			return { word: 'Failing', tone: 'err' }
 		case 'warning':
 			return { word: 'Needs a look', tone: 'warn' }
+		case 'outside':
+			return { word: 'Outside the server', tone: 'off' }
 		default:
 			return { word: p.status.charAt(0).toUpperCase() + p.status.slice(1), tone: 'warn' }
 	}
@@ -48,7 +50,7 @@ const NODE_H = 66
 /** The icon for what a part does (v6 partIcon). */
 export function PartIcon({ role, className }: { role: MapPart['role']; className?: string }) {
 	const cls = cn('size-4 text-ink-3', className)
-	if (role === 'database') return <DatabaseIcon className={cls} aria-hidden="true" />
+	if (DATA_ROLES.includes(role)) return <DatabaseIcon className={cls} aria-hidden="true" />
 	if (role === 'job') return <ClockIcon className={cls} aria-hidden="true" />
 	if (role === 'worker') return <CogIcon className={cls} aria-hidden="true" />
 	return <GlobeIcon className={cls} aria-hidden="true" />
@@ -64,8 +66,8 @@ export function PartsMap({
 	selected: string | null
 	onSelect: (id: string) => void
 }) {
-	const code = parts.filter((p) => p.role !== 'database')
-	const data = parts.filter((p) => p.role === 'database')
+	const code = parts.filter((p) => !DATA_ROLES.includes(p.role))
+	const data = parts.filter((p) => DATA_ROLES.includes(p.role))
 	const pub = parts.some((p) => p.public)
 	const cols = [pub ? 'visitors' : null, code.length ? 'code' : null, data.length ? 'data' : null].filter(
 		Boolean,

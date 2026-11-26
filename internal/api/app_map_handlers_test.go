@@ -168,3 +168,39 @@ func TestAppMapAnotherWorkspace(t *testing.T) {
 		t.Fatalf("another workspace's app = %d %v, want 404", code, out)
 	}
 }
+
+func TestAppMapRolesExceptionsAndOutside(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	base, project, envID, web := mapSetup(t, e, c, ws)
+	nginx, cache := uuid.NewString(), uuid.NewString()
+	mustExec(t, e, `update services set image = 'ghcr.io/org/web' where id = $1`, web) // the fixture's web runs nginx
+	mustExec(t, e, `insert into services (id, workspace_id, environment_id, kind, name, image, status) values ($1, $2, $3, 'app', 'nginx', 'nginx', 'running')`, nginx, ws, envID)
+	mustExec(t, e, `insert into services (id, workspace_id, environment_id, kind, name, image, status, settings) values ($1, $2, $3, 'database', 'redis', 'redis', 'running', '{"database": {"engine": "redis"}}')`, cache, ws, envID)
+	mustExec(t, e, `insert into project_notes (id, project_id, kind, text, part) values ($1, $2, 'exception', 'Runs its own nginx in front of the app, not the Stackstead way.', 'nginx')`, uuid.NewString(), project)
+	mustExec(t, e, `insert into variables (id, workspace_id, environment_id, service_id, name, next) values ($1, $2, $3, null, 'R2_BUCKET', '{}')`, uuid.NewString(), ws, envID)
+
+	code, out := e.do(c, "GET", base+"/projects/"+project+"/map", nil)
+	if code != 200 {
+		t.Fatalf("map = %d %v", code, out)
+	}
+	parts := mapParts(t, out)
+	if p := parts["nginx"]; p["role"] != "proxy" || p["exception"] == nil || p["exception"] == "" {
+		t.Fatalf("nginx = %v, want a proxy with its exception", p)
+	}
+	if p := parts["redis"]; p["role"] != "cache" {
+		t.Fatalf("redis = %v, want a cache", p)
+	}
+	files := parts["Files"]
+	if files == nil || files["outside"] != true || files["kind"] != "outside" || files["where"] != "Cloudflare R2, off the server" {
+		t.Fatalf("files = %v, want Cloudflare R2 outside the server", files)
+	}
+	reaches, _ := parts["web"]["reaches"].([]any)
+	found := false
+	for _, r := range reaches {
+		found = found || r == files["id"]
+	}
+	if !found || parts["web"]["exception"] != nil {
+		t.Fatalf("web = %v, want it to reach the files and carry no exception", parts["web"])
+	}
+}

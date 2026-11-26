@@ -10,6 +10,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -35,8 +36,9 @@ type mapPart struct {
 	ID   uuid.UUID `json:"id"`
 	Name string    `json:"name"`
 	Kind string    `json:"kind"`
-	// Role is what the part does, for the map's icons and layers: web, worker,
-	// job or database. Derived from its kind, its port and its schedule.
+	// Role is what the part does, for the map's icons and layers: web,
+	// worker, job, database, cache, search, files or proxy. Derived from its
+	// kind, engine, image, name, port and schedule (partRole).
 	Role       string      `json:"role"`
 	Replicas   int         `json:"replicas"`
 	Status     string      `json:"status"`
@@ -47,6 +49,14 @@ type mapPart struct {
 	LimitBytes int64       `json:"limitBytes"`
 	CPUPct     *float64    `json:"cpuPct"`
 	Reaches    []uuid.UUID `json:"reaches"`
+	// Exception is the app's exception about this part (project_notes.part),
+	// for the map's flag; empty when the part runs the Stackstead way.
+	Exception string `json:"exception,omitempty"`
+	// Outside marks a part off the server that the app's own parts reach,
+	// found from their variables (outsideParts); Where says what it is, for
+	// example "Cloudflare R2, off the server". Its kind is "outside".
+	Outside bool   `json:"outside"`
+	Where   string `json:"where,omitempty"`
 }
 
 func (s *server) appMap(w http.ResponseWriter, r *http.Request) {
@@ -129,6 +139,10 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 			coalesce((sv.live_settings->>'port')::int, (sv.settings->>'port')::int, 0),
 			coalesce((sv.settings->>'replicas')::int, 1),
 			coalesce(sv.live_settings->>'schedule', sv.settings->>'schedule', ''),
+			sv.image, coalesce(sv.settings->'database'->>'engine', ''),
+			coalesce((select n.text from project_notes n join environments e on e.project_id = n.project_id
+				where e.id = sv.environment_id and n.kind = 'exception' and n.done_at is null and n.part = sv.name
+				order by n.created_at limit 1), ''),
 			coalesce((select array_agg(d.host order by d.host) from domains d where d.service_id = sv.id), '{}'),
 			coalesce(c.mem_bytes, 0), coalesce(c.mem_limit_bytes, 0), c.cpu_pct,
 			coalesce((select array_agg(l.database_id order by l.database_id) from database_links l
@@ -147,11 +161,12 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 	parts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (mapPart, error) {
 		var p mapPart
 		var cpu *float32
-		var schedule string
-		if err := row.Scan(&p.ID, &p.Name, &p.Kind, &p.Status, &p.Port, &p.Replicas, &schedule, &p.Domains, &p.MemBytes, &p.LimitBytes, &cpu, &p.Reaches); err != nil {
+		var schedule, image, engine string
+		if err := row.Scan(&p.ID, &p.Name, &p.Kind, &p.Status, &p.Port, &p.Replicas, &schedule, &image, &engine, &p.Exception,
+			&p.Domains, &p.MemBytes, &p.LimitBytes, &cpu, &p.Reaches); err != nil {
 			return p, err
 		}
-		p.Role = partRole(p.Kind, p.Port, schedule)
+		p.Role = partRole(p.Kind, p.Port, schedule, image, engine, p.Name)
 		if cpu != nil {
 			v := float64(*cpu)
 			p.CPUPct = &v
@@ -162,21 +177,158 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return []mapPart{}, nil
 	}
-	return parts, err
+	if err != nil {
+		return nil, err
+	}
+	// A proxy in front of nothing is the app itself, serving its own pages.
+	others := 0
+	for _, p := range parts {
+		if p.Kind != "database" {
+			others++
+		}
+	}
+	for i := range parts {
+		if parts[i].Role == "proxy" && others < 2 {
+			parts[i].Role = "web"
+		}
+	}
+	rows, err = s.Pool.Query(ctx, `select service_id, name from variables
+		where environment_id = $1 and coalesce(live, next) is not null order by name`, env)
+	if err != nil {
+		return nil, err
+	}
+	vars, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (mapVar, error) {
+		var v mapVar
+		return v, row.Scan(&v.service, &v.name)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return append(parts, outsideParts(env, parts, vars)...), nil
 }
 
-// partRole is what a part does: a database; a job when it has a schedule; a
-// web part when it listens on a port; otherwise a worker. The map draws each
-// role with its own icon and layer.
-func partRole(kind string, port int, schedule string) string {
+// mapVar is a variable's name and the part it belongs to (nil: every part
+// of the environment). Only names are read: values stay sealed.
+type mapVar struct {
+	service *uuid.UUID
+	name    string
+}
+
+// outsideParts are the parts off the server that the app reaches. Today that
+// is file storage: a part whose variables name a bucket (S3_BUCKET,
+// R2_BUCKET_NAME, AWS_S3_BUCKET...) or a storage endpoint (S3_ENDPOINT...)
+// keeps its files outside, unless the app runs its own file storage on the
+// server, which those variables then point at.
+func outsideParts(env uuid.UUID, parts []mapPart, vars []mapVar) []mapPart {
+	for _, p := range parts {
+		if p.Role == "files" {
+			return nil
+		}
+	}
+	where := ""
+	reached := map[uuid.UUID]bool{}
+	all := false
+	for _, v := range vars {
+		label, ok := storageVar(v.name)
+		if !ok {
+			continue
+		}
+		if where == "" || label != storageGeneric {
+			where = label
+		}
+		if v.service == nil {
+			all = true
+		} else {
+			reached[*v.service] = true
+		}
+	}
+	if where == "" {
+		return nil
+	}
+	files := mapPart{ID: uuid.NewSHA1(env, []byte("outside:files")), Name: "Files", Kind: "outside", Role: "files", Status: "outside",
+		Domains: []string{}, Reaches: []uuid.UUID{}, Outside: true, Where: where}
+	linked := false
+	for i, p := range parts {
+		if p.Kind == "database" || p.Role == "proxy" || !(all || reached[p.ID]) {
+			continue
+		}
+		parts[i].Reaches = append(parts[i].Reaches, files.ID)
+		linked = true
+	}
+	if !linked {
+		return nil
+	}
+	return []mapPart{files}
+}
+
+// storageGeneric is file storage whose provider the variable names do not say.
+const storageGeneric = "S3-compatible storage, off the server"
+
+// storageVar reports whether a variable's name says the part keeps files in
+// object storage, and where when the name says so.
+func storageVar(name string) (string, bool) {
+	words := strings.Split(strings.ToUpper(name), "_")
+	has := func(w string) bool { return slices.Contains(words, w) }
 	switch {
+	case has("BUCKET"):
+	case has("ENDPOINT") && (has("S3") || has("R2") || has("B2") || has("SPACES")):
+	default:
+		return "", false
+	}
+	switch {
+	case has("R2"):
+		return "Cloudflare R2, off the server", true
+	case has("B2"):
+		return "Backblaze B2, off the server", true
+	case has("SPACES"):
+		return "DigitalOcean Spaces, off the server", true
+	}
+	return storageGeneric, true
+}
+
+// Images and part names that tell what a plain part does, by role.
+var roleNames = map[string][]string{
+	"proxy":    {"nginx", "caddy", "traefik", "haproxy", "envoy", "openresty"},
+	"cache":    {"redis", "valkey", "memcached", "keydb", "dragonfly"},
+	"files":    {"minio", "rustfs", "seaweedfs", "garage"},
+	"search":   {"meilisearch", "typesense", "elasticsearch", "opensearch", "manticore"},
+	"database": {"postgres", "postgresql", "mysql", "mariadb", "mongo", "mongodb", "clickhouse"},
+}
+
+// imageBase is an image's own name: "docker.io/library/nginx:1.27" -> "nginx".
+func imageBase(image string) string {
+	image = image[strings.LastIndex(image, "/")+1:]
+	if i := strings.IndexAny(image, ":@"); i >= 0 {
+		image = image[:i]
+	}
+	return strings.ToLower(image)
+}
+
+// partRole is what a part does. A database Stackstead runs is a database,
+// or a cache when its engine is Redis. A part with a schedule is a job.
+// Otherwise its image (or its name, for a part built from the repository,
+// such as an app's own nginx) can say it is a proxy, cache, file store,
+// search engine or database. Failing that, a part that listens on a port is
+// web, and one that does not is a worker. The map draws each role with its
+// own icon and layer.
+func partRole(kind string, port int, schedule, image, engine, name string) string {
+	switch {
+	case kind == "database" && engine == "redis":
+		return "cache"
 	case kind == "database":
 		return "database"
 	case schedule != "":
 		return "job"
-	case port > 0:
-		return "web"
-	default:
-		return "worker"
 	}
+	for _, n := range []string{imageBase(image), strings.ToLower(name)} {
+		for _, role := range []string{"proxy", "cache", "files", "search", "database"} {
+			if slices.Contains(roleNames[role], n) {
+				return role
+			}
+		}
+	}
+	if port > 0 {
+		return "web"
+	}
+	return "worker"
 }
