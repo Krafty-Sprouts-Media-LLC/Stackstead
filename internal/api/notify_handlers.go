@@ -42,11 +42,14 @@ func (s *server) mountNotify(h func(string, http.HandlerFunc)) {
 	h("PUT /api/v1/workspaces/{ws}/notifications/quiet", act("notify.quiet.set", 200, nil))
 	h("PUT /api/v1/workspaces/{ws}/notifications/mail", act("notify.mail.save", 200, nil))
 	h("POST /api/v1/workspaces/{ws}/notifications/mail/test", act("notify.mail.test", 200, nil))
+	h("PUT /api/v1/workspaces/{ws}/notifications/mail/apps", act("notify.mail.apps_key.set", 200, nil))
+	h("PUT /api/v1/workspaces/{ws}/notifications/mail/records", act("notify.mail.records.set", 200, nil))
 	h("PUT /api/v1/workspaces/{ws}/notifications/me", act("notify.choice.set", 200, nil))
 	h("GET /api/v1/instance/notifications", inst(s.notifications(true)))
 	h("PUT /api/v1/instance/notifications/channels/{id}/levels", instAct("notify.instance.channel.levels", id))
 	h("PUT /api/v1/instance/notifications/mail", instAct("notify.instance.mail.save", nil))
 	h("POST /api/v1/instance/notifications/mail/test", instAct("notify.instance.mail.test", nil))
+	h("PUT /api/v1/instance/notifications/mail/records", instAct("notify.instance.mail.records.set", nil))
 	h("PUT /api/v1/instance/notifications/me", instAct("notify.instance.choice.set", nil))
 	h("GET /api/v1/me/notifications", s.requireSession(false, s.myNotifications))
 	h("GET /api/v1/workspaces/{ws}/projects/{id}/notifications", ws(s.appNotifications))
@@ -123,7 +126,7 @@ func (s *server) notifications(instance bool) http.HandlerFunc {
 				return
 			}
 			if m != nil {
-				mail = map[string]any{"configured": true, "host": m.Host, "port": m.Port, "tls": m.TLS, "username": m.Username, "from": m.From, "hasSecret": m.HasSecret}
+				mail = map[string]any{"configured": true, "provider": notify.ProviderName(m.Host), "host": m.Host, "port": m.Port, "tls": m.TLS, "username": m.Username, "from": m.From, "hasSecret": m.HasSecret}
 				records, err := notify.GetRecords(ctx, s.Pool, m.ID)
 				if err != nil {
 					WriteError(w, err, s.Logf)
@@ -137,6 +140,8 @@ func (s *server) notifications(instance bool) http.HandlerFunc {
 						return
 					}
 					mail["apps"] = apps
+					// The apps that send through it, and those not redeployed since the last change (task 4).
+					mail["appsUsing"] = []any{}
 				}
 				for _, c := range chs {
 					if c.Kind == notify.KindEmail {

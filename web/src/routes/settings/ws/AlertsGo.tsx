@@ -12,6 +12,7 @@ import { toast } from 'sonner'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Choice, Field } from '@/components/form'
+import { Go } from '@/components/link'
 import { StateWord } from '@/components/state'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -76,7 +77,15 @@ function LevelSwitches({
 }
 
 /** The mail service form: saved, then a test is sent to you. */
-function MailForm({ ws, s, onDone }: { ws: string; s: NotifySettings | undefined; onDone: () => void }) {
+export function MailForm({
+	ws,
+	s,
+	onDone,
+}: {
+	ws: string
+	s: NotifySettings | undefined
+	onDone: () => void
+}) {
 	const qc = useQueryClient()
 	const m = s?.mail
 	const [f, setF] = useState<Record<string, string>>(() => ({
@@ -304,7 +313,7 @@ export function useAlertsGo(): { lines: Line[]; dialogs: ReactNode } {
 			k: 'mail',
 			label: 'Mail service',
 			type: 'custom',
-			tip: 'One per workspace, used for every email it sends. Its password is stored sealed and never shown again.',
+			tip: 'One per workspace, used for every email it sends. Its password is stored sealed and never shown again. Settings, Mail has its records, the key for apps and a test.',
 			render: () => (
 				<span className="flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-1">
 					{m?.configured ? (
@@ -327,6 +336,9 @@ export function useAlertsGo(): { lines: Line[]; dialogs: ReactNode } {
 					>
 						{m?.configured ? 'Change' : 'Set up'}
 					</Button>
+					<Go href={`/${w.id}/settings/mail`} className="text-ui text-ink-2 hover:text-ink">
+						Mail
+					</Go>
 				</span>
 			),
 		})
