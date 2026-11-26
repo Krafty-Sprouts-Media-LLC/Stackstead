@@ -40,6 +40,9 @@ type Driver interface {
 	EnsureVolume(ctx context.Context, name string, labels map[string]string) error
 	Start(ctx context.Context, s proto.DesiredService, name string) (string, error)
 	Stop(ctx context.Context, id string, grace time.Duration) error
+	// Restart stops a copy (waiting up to grace) and starts the same
+	// container again, keeping its files.
+	Restart(ctx context.Context, id string, grace time.Duration) error
 	Remove(ctx context.Context, id string) error
 	List(ctx context.Context, serviceID string) ([]proto.ContainerState, error)
 	Exec(ctx context.Context, image string, s proto.DesiredService, cmd []string, timeout time.Duration) (string, int, error)
