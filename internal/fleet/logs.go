@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/loglevel"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -110,6 +111,13 @@ func (l *Logs) Handle(_ context.Context, server uuid.UUID, env proto.Envelope) {
 	t := l.topics[key(server, ll.ServiceID)]
 	if t == nil {
 		return // nobody is watching, or not this server's service
+	}
+	// Every line carries a level. Helpers that predate levels send none, and
+	// the level is read from the text before it is masked for each viewer.
+	for i := range ll.Lines {
+		if ll.Lines[i].Level == "" {
+			ll.Lines[i].Level = loglevel.Classify(ll.Lines[i].Text)
+		}
 	}
 	t.recent = append(t.recent, ll.Lines...)
 	if over := len(t.recent) - RecentLines; over > 0 {

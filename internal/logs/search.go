@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/loglevel"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -50,6 +51,9 @@ func Search(ctx context.Context, jobs Jobs, server uuid.UUID, kind proto.JobKind
 	page := *res.Logs
 	page.Lines = make([]proto.LogLine, len(res.Logs.Lines))
 	for i, l := range res.Logs.Lines {
+		if l.Level == "" { // a helper that predates levels: read it before masking
+			l.Level = loglevel.Classify(l.Text)
+		}
 		l.Text = clean(l.Text)
 		page.Lines[i] = l
 	}

@@ -91,3 +91,16 @@ func TestLogsStream_MasksSecretsAndReplaysRecent(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 }
+
+func TestLogsStream_FillsInEachLinesLevel(t *testing.T) {
+	logs := fleet.NewLogs(&logHelper{})
+	server := uuid.New()
+	v := logs.Watch(context.Background(), server, "svc1", func(s string) string { return s })
+	defer v.Stop()
+	logs.Handle(context.Background(), server, lines(server, "svc1", "ready", "WARN slow", `{"level":50,"msg":"x"}`))
+	for _, want := range []string{"info", "warn", "error"} {
+		if l := <-v.Lines; l.Level != want {
+			t.Fatalf("%q has level %q, want %q", l.Text, l.Level, want)
+		}
+	}
+}

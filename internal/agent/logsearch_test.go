@@ -109,6 +109,28 @@ func TestSearchFiltersLevelAndRange(t *testing.T) {
 	}
 }
 
+func TestSearchGivesEveryLineALevelAndFiltersByMinimum(t *testing.T) {
+	s := filled(t, "listening", `level=debug msg="cache hit"`, "WARN slow", "ERROR boom")
+	q := query("")
+	p, _ := s.Search(context.Background(), q)
+	var got []string
+	for _, l := range p.Lines {
+		got = append(got, l.Level)
+	}
+	if strings.Join(got, ",") != "error,warn,debug,info" {
+		t.Fatalf("levels = %v, want every line to carry one", got)
+	}
+	q.MinLevel = "warn"
+	if got := texts(mustPage(s.Search(context.Background(), q))); strings.Join(got, ",") != "ERROR boom,WARN slow" {
+		t.Fatalf("min warn = %v", got)
+	}
+	q = query("")
+	q.Level = "debug"
+	if got := texts(mustPage(s.Search(context.Background(), q))); len(got) != 1 {
+		t.Fatalf("level debug = %v", got)
+	}
+}
+
 func mustPage(p proto.LogPage, err error) proto.LogPage {
 	if err != nil {
 		panic(err)

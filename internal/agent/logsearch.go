@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/loglevel"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -95,7 +96,7 @@ func (s *LogStore) readDay(service, day string, fn func(n int, l storedLine) boo
 }
 
 func toLine(day string, n int, l storedLine) proto.LogLine {
-	return proto.LogLine{At: l.T, Stream: l.S, Text: l.X, Container: l.C, Level: Level(l.X), Cursor: cursor{day, n}.String()}
+	return proto.LogLine{At: l.T, Stream: l.S, Text: l.X, Container: l.C, Level: loglevel.Classify(l.X), Cursor: cursor{day, n}.String()}
 }
 
 // makeBuckets builds n empty buckets covering [from, to).
@@ -187,10 +188,14 @@ func (s *LogStore) Search(ctx context.Context, q proto.LogQuery) (proto.LogPage,
 			if text != "" && !strings.Contains(strings.ToLower(l.X), text) {
 				return true
 			}
-			lvl := Level(l.X)
-			if q.Level != "" && lvl != q.Level {
+			full := loglevel.Classify(l.X)
+			if q.Level != "" && full != q.Level {
 				return true
 			}
+			if !loglevel.AtLeast(full, q.MinLevel) {
+				return true
+			}
+			lvl := Level(l.X)
 			if wantStats {
 				if wantBuckets {
 					if i := bucketIndex(from, to, q.Buckets, l.T); i >= 0 {
