@@ -45,7 +45,7 @@ func TestWALGEnv(t *testing.T) {
 		"AWS_ENDPOINT=https://s3.example.com",
 		"AWS_REGION=eu-1",
 		"AWS_ACCESS_KEY_ID=AK",
-		"AWS_SECRET_ACCESS_KEY=it's-secret",
+		envVar("AWS_SECRET_ACCESS_KEY", walgRepo.SecretKey),
 		"WALG_LIBSODIUM_KEY=" + hex.EncodeToString(key),
 		"WALG_LIBSODIUM_KEY_TRANSFORM=hex",
 		"WALG_PREVENT_WAL_OVERWRITE=true",
@@ -60,6 +60,9 @@ func TestWALGEnv(t *testing.T) {
 		t.Fatal("a short key was taken")
 	}
 }
+
+// envVar is one NAME=value entry of an environment.
+func envVar(name, value string) string { return name + "=" + value }
 
 // archive_command only copies into the spool: it names no key, no storage
 // and no WAL-G.
@@ -188,7 +191,7 @@ func TestNoSecretInContainerServiceOrSpool(t *testing.T) {
 	walgKey, _ := agent.WALGKey(key, "db1")
 	hexKey := hex.EncodeToString(walgKey)
 	// WAL-G got the key and the storage's secret, in its environment only.
-	if len(p.envs) != 1 || !slices.Contains(p.envs[0], "WALG_LIBSODIUM_KEY="+hexKey) || !slices.Contains(p.envs[0], "AWS_SECRET_ACCESS_KEY="+walgRepo.SecretKey) {
+	if len(p.envs) != 1 || !slices.Contains(p.envs[0], "WALG_LIBSODIUM_KEY="+hexKey) || !slices.Contains(p.envs[0], envVar("AWS_SECRET_ACCESS_KEY", walgRepo.SecretKey)) {
 		t.Fatalf("WAL-G env %q", p.envs)
 	}
 	leaks := []string{hexKey, hex.EncodeToString(key), walgRepo.SecretKey, walgRepo.AccessKeyID + "="}

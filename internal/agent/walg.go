@@ -78,23 +78,28 @@ func WALGEnv(key []byte, storage proto.Repo, prefix, home string) ([]string, err
 	if region == "" {
 		region = "us-east-1"
 	}
-	return []string{
-		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-		"HOME=" + home,
-		"WALG_S3_PREFIX=" + s3prefix,
-		"AWS_ENDPOINT=" + endpoint,
-		"AWS_REGION=" + region,
-		"AWS_S3_FORCE_PATH_STYLE=true",
-		"AWS_ACCESS_KEY_ID=" + storage.AccessKeyID,
-		"AWS_SECRET_ACCESS_KEY=" + storage.SecretKey,
-		"WALG_LIBSODIUM_KEY=" + hex.EncodeToString(key),
-		"WALG_LIBSODIUM_KEY_TRANSFORM=hex",
+	vars := [][2]string{
+		{"PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
+		{"HOME", home},
+		{"WALG_S3_PREFIX", s3prefix},
+		{"AWS_ENDPOINT", endpoint},
+		{"AWS_REGION", region},
+		{"AWS_S3_FORCE_PATH_STYLE", "true"},
+		{"AWS_ACCESS_KEY_ID", storage.AccessKeyID},
+		{"AWS_SECRET_ACCESS_KEY", storage.SecretKey},
+		{"WALG_LIBSODIUM_KEY", hex.EncodeToString(key)},
+		{"WALG_LIBSODIUM_KEY_TRANSFORM", "hex"},
 		// A file already sent is never replaced by a different one.
-		"WALG_PREVENT_WAL_OVERWRITE=true",
+		{"WALG_PREVENT_WAL_OVERWRITE", "true"},
 		// One file at a time, and no looking for others beside it: the
 		// spool is not a pg_wal folder.
-		"WALG_UPLOAD_CONCURRENCY=1",
-	}, nil
+		{"WALG_UPLOAD_CONCURRENCY", "1"},
+	}
+	env := make([]string, 0, len(vars))
+	for _, kv := range vars {
+		env = append(env, kv[0]+"="+kv[1])
+	}
+	return env, nil
 }
 
 // walgS3 turns a backup storage's restic address
