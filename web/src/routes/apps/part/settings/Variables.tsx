@@ -31,6 +31,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
+import { MailSwitch } from '@/routes/apps/part/settings/MailSwitch'
 import { ToneWord } from '@/routes/apps/part/tone'
 import {
 	envVarsQuery,
@@ -153,6 +154,7 @@ export function VariablesSection({ s }: { s: Service }) {
 			title="Variables"
 			hint="Three layers, each value shows where it comes from: automatic (made by Stackstead), shared by the environment, and the service's own. A service value wins over a shared one, and a shared one over an automatic one."
 		>
+			{s.kind === 'app' && <MailSwitch serviceId={s.id} />}
 			<div className="mb-3 flex flex-wrap gap-2">
 				<Button variant="outline" size="sm" onClick={() => setAdd(true)}>
 					<PlusIcon data-icon="inline-start" />

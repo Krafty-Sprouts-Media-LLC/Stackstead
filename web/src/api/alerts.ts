@@ -106,18 +106,25 @@ export const SEVERITY: Record<Severity, { label: string; note: string; tone: 'er
 	advisory: { label: 'Advisory', note: 'worth knowing', tone: 'idle' },
 }
 
+/** What the usual is, under the rules that use it (Phase 8). */
+export const USUAL_NOTE =
+	'“Usual” is learned from the app’s last 4 weeks, hour by hour of the week, in your time zone. Until it has two weeks of an hour, these use fixed numbers (3 seconds, 5% failing).'
+
 /** The rule that raised each kind of alert, in plain words. */
 export const RULES: Record<string, string> = {
 	'site-down':
 		'Site down. An address fails two checks in a row, 30 seconds apart. It ends at the first good check.',
 	errors:
-		'Errors. Over 5% of an app’s requests fail with a server error for 5 minutes, with at least 20 requests. It ends under 2%.',
-	slow: 'Slow responses. Half of an app’s requests take over 3 seconds for 10 minutes. It ends under 1.5 seconds.',
+		'Many more requests fail than usual. 3 times its usual for this hour and at least 2%, for 5 minutes, with at least 20 requests. Over 5% is an outage, whatever the usual. It ends under 1.5 times its usual, or under 2%.',
+	slow: 'An app answers much slower than usual. 3 times its usual for this hour and at least half a second, for 10 minutes, with at least 20 requests. It ends under 1.5 times its usual.',
+	'visitors-stopped':
+		'Visitors stop coming. Under a third of its usual for this hour, for 15 minutes, when that hour usually has 60 requests or more. It waits while another alert already explains it, and ends at half its usual.',
 	crashing: 'Crashing. Copies of an app stop 3 times in 15 minutes. It ends after 15 minutes without one.',
 	stopped:
 		'Stopped. An app that should run has no running copy for 3 minutes, outside a deploy. It ends when it runs.',
 	'server-silent': 'Not reporting. A server sends nothing for 5 minutes. It ends when it reports again.',
-	'disk-filling': 'Disk filling. A disk is over 85% full. It ends under 80%.',
+	'disk-filling':
+		'A disk will be full soon. Within 14 days at its pace over the last 7 days; at once within 3 days. It ends when that is more than 21 days away and the disk is under 90%.',
 	'disk-full': 'Disk nearly full. A disk is over 95% full. It ends under 90%.',
 	'deploy-failed': 'Deploy failed. A deploy does not finish. It ends when the next one succeeds.',
 	'run-failed':
