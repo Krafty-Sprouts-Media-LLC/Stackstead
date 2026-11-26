@@ -4,12 +4,13 @@
 // part like any other (ruling 2026-11-24): its links are the same tabs, its
 // backups open on the Backups page, and How to connect shows its connection
 // details and the tunnel steps in place.
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { CopyIcon, XIcon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import type { MapPart } from '@/api/app-map'
 import { serviceMetricsQuery } from '@/api/observe'
+import { restartService } from '@/api/restart'
 import { Dot } from '@/components/dot'
 import { Go } from '@/components/link'
 import { Meter } from '@/components/meter'
@@ -88,6 +89,11 @@ export function PartPanel({
 				['Settings', tab('settings'), developer],
 			]
 	const links = all.filter((l) => l[2])
+	const restart = useMutation({
+		mutationFn: () => restartService(ws, part.id),
+		onSuccess: () => toast.success(`${part.name} is restarting`),
+		onError: (e: Error) => toast.error(e.message),
+	})
 	const metrics = useQuery({ ...serviceMetricsQuery(ws, part.id, '1h'), enabled: !!ws && !db })
 	const recent = useServiceLogs(ws, part.id, developer && !db).lines.slice(-4)
 	const address = part.port ? `${part.name}:${part.port}` : ''
@@ -111,7 +117,12 @@ export function PartPanel({
 						<Go href={tab('terminal')} className={LINK}>
 							Terminal
 						</Go>
-						<button type="button" disabled title="Coming soon" className={cn(LINK, 'opacity-50')}>
+						<button
+							type="button"
+							disabled={restart.isPending}
+							className={LINK}
+							onClick={() => restart.mutate()}
+						>
 							Restart
 						</button>
 					</>
