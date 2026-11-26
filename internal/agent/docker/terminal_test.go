@@ -6,6 +6,7 @@ package docker_test
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -57,14 +58,17 @@ func TestDriver_ExecTTYRunsInTheCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	read("I am 0")
-	if on, err := p.Echo(); err != nil || !on {
+	// The helper reads the exec's terminal through /proc as root; a test
+	// run as another user (CI) cannot, so echo is checked only as root.
+	asRoot := os.Geteuid() == 0
+	if on, err := p.Echo(); asRoot && (err != nil || !on) {
 		t.Fatalf("echo = %v, %v", on, err)
 	}
 	// A password prompt: whole lines, not echoed. The shell's own line
 	// editor turns echo off too, but it shows keys itself.
 	_, _ = p.Write([]byte("stty -echo icanon; read -r x; echo got\r"))
 	time.Sleep(500 * time.Millisecond)
-	if on, err := p.Echo(); err != nil || on {
+	if on, err := p.Echo(); asRoot && (err != nil || on) {
 		t.Fatalf("at a hidden prompt, echo = %v, %v", on, err)
 	}
 	_, _ = p.Write([]byte("secret\r"))
