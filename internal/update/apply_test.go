@@ -260,19 +260,24 @@ func TestWatchResultsReportsALateResult(t *testing.T) {
 	time.Sleep(60 * time.Millisecond)
 	b, _ := json.Marshal(update.Result{Version: "v0.3.0-rc.2", From: "v0.3.0-rc.1", Outcome: "undone", At: time.Now()})
 	_ = os.WriteFile(path, b, 0o644)
+	// The instance row and Activity are two writes: wait for both, or the
+	// check can land between them.
 	deadline := time.Now().Add(5 * time.Second)
+	var undone string
+	var n int
 	for {
-		var undone string
 		_ = pool.QueryRow(context.Background(), `select update_undone from instance where id = 1`).Scan(&undone)
-		if undone == "v0.3.0-rc.2" {
+		_ = pool.QueryRow(context.Background(), `select count(*) from activity where action = 'platform.update.result'`).Scan(&n)
+		if undone == "v0.3.0-rc.2" && n > 0 {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("a result written after start was never reported")
+			t.Fatalf("a result written after start was never reported: undone %q, activity %d", undone, n)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	var n int
+	// Reported once, though the watch keeps reading the file.
+	time.Sleep(100 * time.Millisecond)
 	_ = pool.QueryRow(context.Background(), `select count(*) from activity where action = 'platform.update.result'`).Scan(&n)
 	if n != 1 {
 		t.Fatalf("activity = %d", n)
