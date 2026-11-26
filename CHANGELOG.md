@@ -16,6 +16,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 - **Look inside a PostgreSQL database.** Tables largest first, and one SQL question at a time, reading only, for 30 seconds and 1,000 rows at most. Owners can allow changes for 15 minutes after a snapshot; each statement is recorded in Activity. Guide: [Databases](/databases/#look-inside).
 - **Each linked app has its own database user.** It is shown on the part panel and in the database's Settings, and **Change password** changes it without cutting the app off, for admins and owners.
 - **Try a major version on a copy, then upgrade.** Owners try a new PostgreSQL major version on a copy of the newest backup first, and see whether the rows and answers match. A passed try allows **Upgrade now**, which keeps the old data for 7 days so **Go back** can return to it.
+- **Mail for your apps.** A workspace's mail service can send for its apps with a separate **key for apps**, so an app can never send Stackstead's own mail. Turn on **Use the workspace's mail** on an app part and its `MAIL_*` (Laravel) or `SMTP_*` (Node) settings are filled at its next deploy; an app that sets any of them itself keeps its own. The Stackstead way offers it to apps with their own mail server. Guide: [Mail](/mail/).
+- **Settings, Mail.** The provider, the address it sends from, the key for apps, the apps that send through it, and the domain's SPF, DKIM and DMARC, checked every hour. Stackstead only looks the records up, never changes them. **Send a test** also says which port answered.
+- **Invitations by email.** With a mail service, each invited person gets their link by email; the dialog still shows it to copy.
+- **Forgot your password?** With an installation mail service, Sign in emails a link that works once, for 30 minutes. Two-step sign-in is still asked afterwards.
 
 ## [0.9.0-rc.1] - 2026-11-26
 
