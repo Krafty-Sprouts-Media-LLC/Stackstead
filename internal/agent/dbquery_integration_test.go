@@ -7,6 +7,7 @@ package agent
 import (
 	"bytes"
 	"context"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -121,7 +122,7 @@ func TestChangeTriedThenRun(t *testing.T) {
 	d, name, _ := insideDB(t)
 	ctx := context.Background()
 	change := func(sql string, try bool) *proto.DBQueryResult {
-		return changeQuery(ctx, d, name, "shop", "orders", "c1", sql, try)
+		return changeQuery(ctx, d, name, "shop", "orders", "c1", sql, try, ChangeTimeout)
 	}
 
 	// A try says how many rows and changes none.
@@ -132,8 +133,8 @@ func TestChangeTriedThenRun(t *testing.T) {
 	if n := count(t, d, name, "status = 'done' and id <= 12"); n != "4" {
 		t.Fatalf("the try changed rows: %s done", n)
 	}
-	// Even a try that removes a table keeps it.
-	if got := change("DROP TABLE users", true); got.Error != "" {
+	// Changes are to rows: removing a table is the owner's, not the changer's.
+	if got := change("DROP TABLE users", true); !strings.Contains(got.Error, "must be owner") {
 		t.Fatalf("try drop = %+v", got)
 	}
 	if got := change("SELECT count(*) FROM users", true); got.Error != "" || got.Affected != 1 {
@@ -156,7 +157,7 @@ func TestChangeTriedThenRun(t *testing.T) {
 	// The database's own error, without the wrapping, and nothing changed.
 	got = change("UPDATE tasks SET id = 1 WHERE id = 2", false)
 	if !strings.Contains(got.Error, "duplicate key value violates unique constraint") || strings.Contains(got.Error, "ss-rows") ||
-		strings.Contains(got.Error, "do $") || !strings.HasSuffix(got.Error, "It was rolled back, so nothing was changed.") {
+		strings.Contains(got.Error, "do $") || !strings.HasSuffix(got.Error, "It was rolled back, so no rows were changed.") {
 		t.Fatalf("error = %q", got.Error)
 	}
 	if got := change(`\! touch /tmp/pwned`, false); !strings.Contains(got.Error, "backslash") {
@@ -166,5 +167,78 @@ func TestChangeTriedThenRun(t *testing.T) {
 	got = change("UPDATE tasks SET note = '$ss_x$ end $$' WHERE id = 1", false)
 	if got.Error != "" || got.Affected != 1 {
 		t.Fatalf("quoting = %+v", got)
+	}
+}
+
+// TestChangesAreRowsOnly: a change, tried or run, cannot reach past rows
+// (review of #638, item 2): no programs, no server files, no other
+// sessions, no users or passwords, no becoming the owner.
+func TestChangesAreRowsOnly(t *testing.T) {
+	d, name, _ := insideDB(t)
+	ctx := context.Background()
+	for _, try := range []bool{true, false} {
+		for _, sql := range []string{
+			"COPY (SELECT 1) TO PROGRAM 'touch /tmp/pwned'",
+			"SELECT pg_read_file('/etc/passwd')",
+			"SELECT lo_export(lo_from_bytea(0, 'x'), '/tmp/pwned')",
+			"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'shop'",
+			"ALTER ROLE shop PASSWORD 'hunter2'",
+			"CREATE ROLE sneaky LOGIN SUPERUSER",
+			"SET ROLE shop",
+			"ALTER SYSTEM SET log_statement = 'none'",
+		} {
+			got := changeQuery(ctx, d, name, "shop", "orders", "c1", sql, try, ChangeTimeout)
+			if got.Error == "" {
+				t.Errorf("try=%v %q was allowed: %+v", try, sql, got)
+			}
+		}
+	}
+	var out bytes.Buffer
+	_, _ = d.ExecIn(ctx, name, []string{"sh", "-c", "ls /tmp/pwned 2>/dev/null; psql -X -tA -U shop -d orders -c \"select rolname from pg_roles where rolname = 'sneaky'\""}, nil, &out)
+	if strings.TrimSpace(out.String()) != "" {
+		t.Fatalf("something reached past rows: %q", out.String())
+	}
+	// A membership someone gave it by hand is taken away before the next change.
+	_, _ = d.ExecIn(ctx, name, []string{"psql", "-X", "-U", "shop", "-d", "orders", "-c", "grant shop to " + ChangerRole}, nil, io.Discard)
+	if got := changeQuery(ctx, d, name, "shop", "orders", "c1", "SET ROLE shop", false, ChangeTimeout); got.Error == "" {
+		t.Fatalf("SET ROLE after a grant by hand = %+v", got)
+	}
+}
+
+// TestChangeStopsInTime: a change ends with its window's time and when
+// stopped from outside (review of #638, items 3 and 5).
+func TestChangeStopsInTime(t *testing.T) {
+	d, name, _ := insideDB(t)
+	ctx := context.Background()
+	start := time.Now()
+	got := changeQuery(ctx, d, name, "shop", "orders", "c1", "UPDATE tasks SET note = 'slow' WHERE id = 1 AND pg_sleep(30) IS NOT NULL", false, 2*time.Second)
+	if took := time.Since(start); took > 10*time.Second || !strings.Contains(got.Error, "statement timeout") || !strings.HasSuffix(got.Error, "no rows were changed.") {
+		t.Fatalf("after %s: %+v", took, got)
+	}
+	if n := count(t, d, name, "note = 'slow'"); n != "0" {
+		t.Fatalf("the stopped change was kept: %s", n)
+	}
+
+	done := make(chan *proto.DBQueryResult, 1)
+	go func() {
+		done <- changeQuery(ctx, d, name, "shop", "orders", "c2", "UPDATE tasks SET note = 'stopped' WHERE id = 1 AND pg_sleep(60) IS NOT NULL", false, ChangeTimeout)
+	}()
+	time.Sleep(3 * time.Second)
+	if err := stopChangesIn(ctx, d, name, "shop", "orders"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-done:
+		if got.Error == "" || strings.Contains(got.Error, "no rows were changed") {
+			t.Fatalf("a stopped run = %+v: it may not say nothing changed", got)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("End now did not stop the running change")
+	}
+	if n := count(t, d, name, "note = 'stopped'"); n != "0" {
+		t.Fatalf("the stopped change was kept: %s", n)
+	}
+	if got := changeQuery(ctx, d, name, "shop", "orders", "c3", "UPDATE tasks SET note = 'x' WHERE id = 1", false, 500*time.Millisecond); !strings.Contains(got.Error, "over") {
+		t.Fatalf("no time left = %+v", got)
 	}
 }

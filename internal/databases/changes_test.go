@@ -17,6 +17,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 // person is a signed-in person with a user row.
@@ -180,7 +181,7 @@ func TestChangesRun(t *testing.T) {
 		t.Fatalf("out: %v", out)
 	}
 	acts := f.activity(t)
-	if last := acts[len(acts)-1]; last != "Changing db (as its owner user, tried first): update orders set paid = true where id = 7" {
+	if last := acts[len(acts)-1]; last != "Changing db (tried first): update orders set paid = true where id = 7" {
 		t.Fatalf("activity: %q", last)
 	}
 }
@@ -209,20 +210,22 @@ func TestChangesEnd(t *testing.T) {
 		t.Fatal("ran after the end")
 	}
 
-	// Still open at 14 minutes, ended at 15.
+	// Still open at 14 minutes, ended at 15, and what still runs is stopped.
+	stops := 0
+	stop := func(context.Context, uuid.UUID, proto.DBRef) error { stops++; return nil }
 	start()
-	if err := databases.EndRunOutAt(ctx, f.pool, f.reg, time.Now().Add(60*time.Second)); err != nil {
+	if err := databases.EndRunOutAt(ctx, f.pool, f.reg, stop, time.Now().Add(60*time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if n := f.openWindows(t, db); n != 1 {
 		t.Fatal("ended while open and the page there")
 	}
 	_, _ = f.pool.Exec(ctx, `update database_change_windows set until = now() - interval '1 second', seen_at = now() where ended_at is null`)
-	if err := databases.EndRunOutAt(ctx, f.pool, f.reg, time.Now()); err != nil {
+	if err := databases.EndRunOutAt(ctx, f.pool, f.reg, stop, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if n := f.openWindows(t, db); n != 0 {
-		t.Fatal("open past 15 minutes")
+	if n := f.openWindows(t, db); n != 0 || stops != 1 {
+		t.Fatalf("open past 15 minutes, or not stopped (%d stops)", stops)
 	}
 	acts = f.activity(t)
 	if last := acts[len(acts)-1]; last != "Changes to db ended: 15 minutes passed. It reads only again." {
@@ -234,17 +237,17 @@ func TestChangesEnd(t *testing.T) {
 	if err := databases.TouchChanges(ctx, f.pool, actions.Call{Actor: owner, WorkspaceID: f.ws}, db); err != nil {
 		t.Fatal(err)
 	}
-	if err := databases.EndRunOutAt(ctx, f.pool, f.reg, time.Now().Add(80*time.Second)); err != nil {
+	if err := databases.EndRunOutAt(ctx, f.pool, f.reg, stop, time.Now().Add(80*time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if n := f.openWindows(t, db); n != 1 {
 		t.Fatal("ended while the page was there")
 	}
-	if err := databases.EndRunOutAt(ctx, f.pool, f.reg, time.Now().Add(100*time.Second)); err != nil {
+	if err := databases.EndRunOutAt(ctx, f.pool, f.reg, stop, time.Now().Add(100*time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if n := f.openWindows(t, db); n != 0 {
-		t.Fatal("open after the page went away")
+	if n := f.openWindows(t, db); n != 0 || stops != 2 {
+		t.Fatalf("open after the page went away, or not stopped (%d stops)", stops)
 	}
 	acts = f.activity(t)
 	if last := acts[len(acts)-1]; last != "Changes to db ended: the page that allowed them was closed. It reads only again." {
@@ -279,6 +282,20 @@ func TestReadChange(t *testing.T) {
 		{sql: `\! ls`, bad: true},
 		{sql: "update t set note = 'a;b' where id = 1"},
 		{sql: "update t set note = E'it\\'s; fine' where id = 1"},
+		// Review of #638, item 6.
+		{sql: `UPDATE t SET "where" = 1`, table: "t"},
+		{sql: `UPDATE t SET "a(" = 1 WHERE id = 1`},
+		{sql: "update t set n = 1 where true", table: "t"},
+		{sql: "delete from t where 1 = 1 returning id", table: "t"},
+		{sql: "delete from t where 1 = 2"},
+		{sql: "update t set n = 1 where truth"},
+		{sql: "drop table orders", table: "orders"},
+		{sql: "DROP TABLE IF EXISTS public.orders", table: "public.orders"},
+		{sql: "merge into orders o using x on o.id = x.id when matched then delete", table: "orders"},
+		// Item 1: users and passwords are not changed here.
+		{sql: "ALTER ROLE shop_web PASSWORD 'hunter2'", bad: true},
+		{sql: "create user sneaky with password 'x'", bad: true},
+		{sql: "drop role shop_web", bad: true},
 	} {
 		ch, err := databases.ReadChange(c.sql)
 		if (err != nil) != c.bad {
@@ -292,5 +309,95 @@ func TestReadChange(t *testing.T) {
 	ch := databases.Change{Table: "public.orders"}
 	if !ch.Matches("orders") || !ch.Matches(" public.orders ") || !ch.Matches(`"orders"`) || ch.Matches("order") || ch.Matches("") {
 		t.Fatal("matching the typed name")
+	}
+}
+
+// TestActivityNeverHasAPassword: a statement that may carry a secret is
+// recorded with its values blanked (review of #638, item 1).
+func TestActivityNeverHasAPassword(t *testing.T) {
+	for in, want := range map[string]string{
+		"update users set password_hash = 'hunter2' where id = 1":    "update users set password_hash = '…' where id = 1",
+		"update accounts set api_key = $$s3cret$$ where id = 2":      "update accounts set api_key = '…' where id = 2",
+		"update t set n = 1 where id = 1 -- token abc":               "update t set n = 1 where id = 1",
+		"update orders set paid = true where note = 'call back'":     "update orders set paid = true where note = 'call back'",
+		"UPDATE settings SET value = 'x' WHERE name = 'smtp secret'": "UPDATE settings SET value = '…' WHERE name = '…'",
+	} {
+		if got := databases.ActivitySQL(in); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+
+	f := setup(t)
+	db := f.db(t, "db", "postgres", "18", nil)
+	owner := f.person(t, "o@example.com", tenancy.RoleOwner)
+	f.must(t, owner, "database.changes.start", map[string]any{"databaseId": db, "snapshotId": f.snapshot(t, db, time.Now())})
+	f.must(t, owner, "database.changes.try", map[string]any{"databaseId": db, "sql": "update users set password = 'hunter2' where id = 1"})
+	if _, err := f.exec(owner, "database.changes.try", map[string]any{"databaseId": db, "sql": "alter role app password 'hunter3'"}); err == nil {
+		t.Fatal("a role statement was allowed")
+	}
+	for _, a := range f.activity(t) {
+		if strings.Contains(a, "hunter") {
+			t.Fatalf("a password in Activity: %q", a)
+		}
+	}
+}
+
+// TestTwoOwnersStartAtOnce: one window opens, the other is told who is
+// changing it, and neither ends the other (review of #638, item 4).
+func TestTwoOwnersStartAtOnce(t *testing.T) {
+	f := setup(t)
+	db := f.db(t, "db", "postgres", "18", nil)
+	a := f.person(t, "a@example.com", tenancy.RoleOwner)
+	b := f.person(t, "b@example.com", tenancy.RoleOwner)
+	for round := 0; round < 5; round++ {
+		snapA, snapB := f.snapshot(t, db, time.Now()), f.snapshot(t, db, time.Now())
+		errs := make(chan error, 2)
+		for _, p := range []struct {
+			who  actions.Actor
+			snap uuid.UUID
+		}{{a, snapA}, {b, snapB}} {
+			go func() {
+				_, err := f.exec(p.who, "database.changes.start", map[string]any{"databaseId": db, "snapshotId": p.snap})
+				errs <- err
+			}()
+		}
+		e1, e2 := <-errs, <-errs
+		if (e1 == nil) == (e2 == nil) {
+			t.Fatalf("round %d: both or neither started: %v / %v", round, e1, e2)
+		}
+		refused := e1
+		if refused == nil {
+			refused = e2
+		}
+		if !strings.Contains(refused.Error(), "is changing db now") {
+			t.Fatalf("round %d: refused with %v", round, refused)
+		}
+		var ended int
+		_ = f.pool.QueryRow(context.Background(), `select count(*) from database_change_windows where service_id = $1 and ended_why = 'it ran out'`, db).Scan(&ended)
+		if n := f.openWindows(t, db); n != 1 || ended != 0 {
+			t.Fatalf("round %d: %d open, %d ended by the other's start", round, n, ended)
+		}
+		_, _ = f.pool.Exec(context.Background(), `update database_change_windows set ended_at = now(), ended_why = 'test' where service_id = $1 and ended_at is null`, db)
+	}
+}
+
+// TestDemotedOwnerKeepsNothingOpen: the page of someone no longer an owner
+// does not keep their window open (review of #638, item 7).
+func TestDemotedOwnerKeepsNothingOpen(t *testing.T) {
+	f := setup(t)
+	db := f.db(t, "db", "postgres", "18", nil)
+	owner := f.person(t, "o@example.com", tenancy.RoleOwner)
+	f.must(t, owner, "database.changes.start", map[string]any{"databaseId": db, "snapshotId": f.snapshot(t, db, time.Now())})
+	ctx := context.Background()
+	_, _ = f.pool.Exec(ctx, `update database_change_windows set seen_at = now() - interval '1 minute' where service_id = $1`, db)
+	demoted := owner
+	demoted.Role = tenancy.RoleAdmin
+	if err := databases.TouchChanges(ctx, f.pool, actions.Call{Actor: demoted, WorkspaceID: f.ws}, db); !errors.Is(err, databases.ErrChangesOwnersOnly) {
+		t.Fatalf("touch as an admin = %v", err)
+	}
+	var seen time.Time
+	_ = f.pool.QueryRow(ctx, `select seen_at from database_change_windows where service_id = $1`, db).Scan(&seen)
+	if time.Since(seen) < 50*time.Second {
+		t.Fatal("an admin's page kept the window open")
 	}
 }

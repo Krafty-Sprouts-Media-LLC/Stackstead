@@ -110,13 +110,25 @@ func TestChangesThroughTheServer(t *testing.T) {
 	if code, _ := e.do(owner, "POST", changes+"/ping", nil); code != 204 {
 		t.Fatalf("ping = %d", code)
 	}
-	if got := strings.Join(jobs.kinds(), " "); got != "snapshot dbQuery:try dbQuery:run" {
+	if got := strings.Join(jobs.kinds(), " "); got != "snapshot dbQuery:stop dbQuery:try dbQuery:run" {
 		t.Fatalf("jobs = %s", got)
 	}
 
-	code, _ = e.do(owner, "DELETE", changes, nil)
-	if code != 200 {
-		t.Fatalf("end = %d", code)
+	// The run had the window's time left (the helper caps it at two minutes).
+	jobs.mu.Lock()
+	last := jobs.jobs[len(jobs.jobs)-1]
+	jobs.mu.Unlock()
+	if ms := last.DBQuery.TimeoutMs; ms <= 0 || ms > (15*time.Minute).Milliseconds() {
+		t.Fatalf("run timeout = %d ms", ms)
+	}
+
+	// End now stops whatever still runs (review of #638, item 3).
+	code, out = e.do(owner, "DELETE", changes, nil)
+	if code != 200 || out["ref"] != nil {
+		t.Fatalf("end = %d %v", code, out)
+	}
+	if k := jobs.kinds(); k[len(k)-1] != "dbQuery:stop" {
+		t.Fatalf("End now sent no stop: %v", k)
 	}
 	if code, out := e.do(owner, "POST", changes+"/run", map[string]any{"sql": "delete from tasks where id = 2"}); code != 422 {
 		t.Fatalf("run after end = %d %v", code, out)
@@ -132,8 +144,8 @@ func TestChangesThroughTheServer(t *testing.T) {
 	rows.Close()
 	want := []string{
 		"database.changes.start: Allowed changes to app-db for 15 minutes, after a snapshot (5 MB).",
-		"database.changes.try: Tried a change on app-db (rolled back, nothing kept): delete from tasks",
-		"database.changes.run: Changing app-db (as its owner user, tried first): delete from tasks",
+		"database.changes.try: Tried a change on app-db (rolled back): delete from tasks",
+		"database.changes.run: Changing app-db (tried first): delete from tasks",
 		"database.changes.end: Changes to app-db ended: ended by k@example.com. It reads only again.",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {

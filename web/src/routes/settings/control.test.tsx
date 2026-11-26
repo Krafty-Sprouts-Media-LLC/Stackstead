@@ -63,6 +63,13 @@ describe('control server', () => {
 		expect(screen.getAllByText('Coming soon').length).toBeGreaterThan(0)
 	})
 
+	it('address and signing in opens with two-step sign-in, greyed until the server can enforce it', async () => {
+		api(SSLIP)
+		renderAt('/w1/control/settings?sec=address')
+		expect(await screen.findByText('Two-step sign-in')).toBeInTheDocument()
+		expect(screen.getAllByText('Coming soon').length).toBeGreaterThan(0)
+	})
+
 	it('is for instance admins only', async () => {
 		mockApi({
 			'GET /api/v1/setup/status': { body: { needed: false } },
