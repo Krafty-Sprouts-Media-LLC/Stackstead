@@ -70,6 +70,38 @@ describe('control server', () => {
 		expect(screen.getAllByText('Coming soon').length).toBeGreaterThan(0)
 	})
 
+	it('the Overview says an update is running, with its step, and that apps keep running', async () => {
+		api(SSLIP, {
+			'GET /api/v1/admin/updates': {
+				body: {
+					running: 'v0.8.0',
+					channel: 'final',
+					checkedAt: null,
+					checkError: '',
+					offer: null,
+					newest: '',
+					needsFirst: '',
+					undone: '',
+					auto: false,
+					hour: 3,
+					days: [1, 2, 3, 4, 5],
+					timeZone: 'UTC',
+					last: null,
+					sourceSet: true,
+					endpoint: '',
+					bucket: '',
+					backupSet: true,
+					autoWaiting: '',
+					progress: { version: 'v0.9.0', step: 'downloading', error: '' },
+				},
+			},
+			'GET /api/v1/instance/backup': { body: { coverage: { lastOk: null }, storage: null } },
+		})
+		renderAt('/w1/control')
+		expect(await screen.findByText(/Updating to/)).toBeInTheDocument()
+		expect(screen.getByText(/Apps keep running while it updates/)).toBeInTheDocument()
+	})
+
 	it('is for instance admins only', async () => {
 		mockApi({
 			'GET /api/v1/setup/status': { body: { needed: false } },
