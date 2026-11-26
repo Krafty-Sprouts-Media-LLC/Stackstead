@@ -162,6 +162,20 @@ describe('The assistant dock', () => {
 		expect(within(detail).queryByRole('button', { name: 'Ask why' })).not.toBeInTheDocument()
 	})
 
+	it('Waiting says nothing waits yet, and a suggested question asks', async () => {
+		const a = answer()
+		const calls = api({ [`POST ${W}/assistant/ask`]: a.reply })
+		renderAt('/w1/alerts')
+		const dock = await openDock()
+		fireEvent.click(within(dock).getByRole('tab', { name: 'Waiting' }))
+		expect(within(dock).getByText('Nothing is waiting for you.')).toBeInTheDocument()
+		fireEvent.click(within(dock).getByRole('tab', { name: 'Ask' }))
+		await waitFor(() => expect(within(dock).getByRole('textbox', { name: 'Your question' })).toBeEnabled())
+		fireEvent.click(within(dock).getByRole('button', { name: 'What needs me today?' }))
+		await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
+		a.end()
+	})
+
 	it('paused at the cap says so', async () => {
 		api({
 			[`POST ${W}/assistant/ask`]: {

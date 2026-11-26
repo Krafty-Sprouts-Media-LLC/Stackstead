@@ -570,11 +570,12 @@ function Frame({ children }: { children: ReactNode }) {
 					<main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
 						<div className="mx-auto w-full max-w-350 px-4 pt-5.5 pb-10 md:px-7">{children}</div>
 					</main>
-					{ws && <Dock ws={ws.id} />}
 				</div>
 				{ws && <SearchDialog open={finding} onOpenChange={setFinding} />}
 				{ws && <ChangesBar ws={ws.id} path={path} />}
 			</div>
+			{/* The dock is the full height of the screen beside the page; the top bar narrows to meet it (v6 .aipanel). */}
+			{ws && <Dock ws={ws.id} />}
 		</div>
 	)
 }

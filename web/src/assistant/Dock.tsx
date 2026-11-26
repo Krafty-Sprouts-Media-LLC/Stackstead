@@ -216,13 +216,56 @@ function Recent({ ws }: { ws: string }) {
 	)
 }
 
-/** The dock, for workspace ws. */
+/** A suggestion the assistant makes and waits for your OK on (v6 "Waiting"). None arrive yet. */
+type Suggestion = { id: string; title: string; why: string }
+
+/** Suggestions waiting for an OK. The control server does not send them yet, so this stays empty. */
+const SUGGESTIONS: Suggestion[] = []
+
+/** The first questions offered above the box: about the page on screen, or the workspace. */
+function chipsFor(subject: Subject | null): string[] {
+	if (subject) return [`How is ${subject.label} doing?`, `What changed on ${subject.label} lately?`]
+	return ['What needs me today?', 'Which server should my next app go on?', 'What is the Stackstead way?']
+}
+
+/** The approve-or-decline list. Its buttons wait for the feature that answers them, so they show greyed. */
+function WaitingList({ items }: { items: Suggestion[] }) {
+	return (
+		<div className="grid gap-3">
+			<p className="text-ink-2">
+				Changes I would make, waiting for your OK. What I may do by myself is in Settings, Assistant.
+			</p>
+			{items.length === 0 ? (
+				<p className="text-ink-3">Nothing is waiting for you.</p>
+			) : (
+				items.map((s) => (
+					<Card key={s.id}>
+						<b className="font-semibold">{s.title}</b>
+						<p className="text-ink-2">{s.why}</p>
+						<div className="flex items-center gap-2">
+							<Button size="sm" disabled title="Coming soon">
+								Approve
+							</Button>
+							<Button size="sm" variant="ghost" disabled title="Coming soon">
+								Decline
+							</Button>
+							<span className="ml-auto text-tag text-ink-3">Coming soon</span>
+						</div>
+					</Card>
+				))
+			)}
+		</div>
+	)
+}
+
+/** The dock, for workspace ws. It is the full height of the screen beside the page (v6 .aipanel). */
 export function Dock({ ws }: { ws: string }) {
 	const a = useAssistant()
 	const page = usePageSubject(ws)
 	const subject = a.subject ?? page
 	const settings = useQuery(assistantSettingsQuery(ws))
 	const [question, setQuestion] = useState('')
+	const [tab, setTab] = useState<'ask' | 'waiting'>('ask')
 	const body = useRef<HTMLDivElement>(null)
 	// Follow the answer as it grows.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: scroll when the conversation changes
@@ -240,30 +283,52 @@ export function Dock({ ws }: { ws: string }) {
 		setQuestion('')
 	}
 	const last = a.items[a.items.length - 1]
+	const tabs: ['ask' | 'waiting', string][] = [
+		['ask', 'Ask'],
+		['waiting', SUGGESTIONS.length ? `Waiting (${SUGGESTIONS.length})` : 'Waiting'],
+	]
 	return (
 		<aside
 			aria-label="Assistant"
-			className="fixed inset-0 z-40 flex flex-col bg-surface sm:top-13.5 sm:left-auto sm:w-105 sm:border-l sm:shadow-pop xl:sticky xl:inset-auto xl:top-13.5 xl:z-auto xl:h-dock xl:shrink-0 xl:shadow-none"
+			className="fixed inset-0 z-40 flex flex-col bg-surface sm:left-auto sm:w-105 sm:border-l sm:shadow-pop xl:static xl:z-auto xl:shrink-0 xl:shadow-none"
 		>
-			<div className="flex h-13.5 items-center gap-2 border-b px-3.5">
+			<div className="flex h-13.5 shrink-0 items-center gap-2 border-b px-3.5">
 				<SparklesIcon className="size-4" />
 				<b className="text-ui font-semibold">Assistant</b>
-				{subject && (
+				<div role="tablist" aria-label="Assistant views" className="flex rounded-lg bg-sunken p-0.5">
+					{tabs.map(([v, label]) => (
+						<button
+							key={v}
+							type="button"
+							role="tab"
+							aria-selected={tab === v}
+							onClick={() => setTab(v)}
+							className={`rounded-md px-2.5 py-1 text-tag font-medium ${tab === v ? 'bg-surface shadow-sm' : 'text-ink-3'}`}
+						>
+							{label}
+						</button>
+					))}
+				</div>
+				{subject && tab === 'ask' && (
 					<span className="truncate rounded-full bg-brand-soft px-2 py-0.5 text-tag" title={subject.label}>
 						About {subject.label}
 					</span>
 				)}
 				<span className="flex-1" />
-				<Recent ws={ws} />
-				<Button
-					variant="ghost"
-					size="icon-sm"
-					aria-label="New conversation"
-					title="New conversation"
-					onClick={a.newConversation}
-				>
-					<PlusIcon />
-				</Button>
+				{tab === 'ask' && (
+					<>
+						<Recent ws={ws} />
+						<Button
+							variant="ghost"
+							size="icon-sm"
+							aria-label="New conversation"
+							title="New conversation"
+							onClick={a.newConversation}
+						>
+							<PlusIcon />
+						</Button>
+					</>
+				)}
 				<Button
 					variant="ghost"
 					size="icon-sm"
@@ -274,56 +339,73 @@ export function Dock({ ws }: { ws: string }) {
 					<XIcon />
 				</Button>
 			</div>
-			<div ref={body} className="grid flex-1 content-start gap-3 overflow-y-auto px-3.5 py-3 text-ui">
-				{notReady}
-				{ready && a.items.length === 0 && !a.refusal && (
-					<p className="text-ink-3">
-						Ask why something happened, what changed, or what a chart means. It looks with your access and
-						changes nothing.
-					</p>
-				)}
-				{a.items.map((it, i) => (
-					// biome-ignore lint/suspicious/noArrayIndexKey: the conversation only grows, in order
-					<ItemView key={i} it={it} running={a.running && it === last} />
-				))}
-				{a.running && last?.kind !== 'answer' && <p className="text-ink-3">Looking…</p>}
-				{a.refusal && <RefusalCard r={a.refusal} settings={s} />}
-			</div>
-			<form onSubmit={submit} className="grid gap-1.5 border-t px-3.5 py-2.5">
-				<div className="flex gap-2">
-					<input
-						aria-label="Your question"
-						className="h-8 min-w-0 flex-1 rounded-lg border bg-surface px-2.5 text-ui outline-none focus-visible:border-ring"
-						placeholder={
-							subject
-								? `Ask about ${subject.label}, or anything you can see`
-								: 'Ask about anything you can see'
-						}
-						value={question}
-						disabled={!ready}
-						onChange={(e) => setQuestion(e.target.value)}
-					/>
-					{a.running ? (
-						<Button type="button" variant="outline" size="sm" className="h-8" onClick={a.stop}>
-							Stop
-						</Button>
-					) : (
-						<Button type="submit" size="sm" className="h-8" disabled={!ready || !question.trim()}>
-							Ask
-						</Button>
-					)}
+			{tab === 'waiting' ? (
+				<div className="grid flex-1 content-start gap-3 overflow-y-auto px-3.5 py-3 text-ui">
+					<WaitingList items={SUGGESTIONS} />
 				</div>
-				<span className="text-tag text-ink-3">
-					Looks only. Secret values are never sent; log text is cleaned of known secrets, which cannot catch
-					everything. Answers can be wrong.
-				</span>
-				{s?.canChange && s.keySet && (
-					<span className={'text-tag text-ink-3'}>
-						{MODEL_NAMES[s.model] ?? s.model} · this month {s.allKnown ? '' : 'at least '}
-						{dollars(s.spentMicros)} of {dollars(s.capCents * 10_000)}
-					</span>
-				)}
-			</form>
+			) : (
+				<>
+					<div ref={body} className="grid flex-1 content-start gap-3 overflow-y-auto px-3.5 py-3 text-ui">
+						{notReady}
+						{ready && a.items.length === 0 && !a.refusal && (
+							<p className="text-ink-3">
+								Ask why something happened, what changed, or what a chart means. It looks with your access and
+								changes nothing.
+							</p>
+						)}
+						{a.items.map((it, i) => (
+							// biome-ignore lint/suspicious/noArrayIndexKey: the conversation only grows, in order
+							<ItemView key={i} it={it} running={a.running && it === last} />
+						))}
+						{a.running && last?.kind !== 'answer' && <p className="text-ink-3">Looking…</p>}
+						{a.refusal && <RefusalCard r={a.refusal} settings={s} />}
+					</div>
+					<form onSubmit={submit} className="grid gap-1.5 border-t px-3.5 py-2.5">
+						<div className="flex flex-wrap gap-1.5">
+							{chipsFor(subject).map((c) => (
+								<button
+									key={c}
+									type="button"
+									disabled={!ready || a.running}
+									onClick={() => void a.ask(c, subject)}
+									className="rounded-full border px-2.5 py-1 text-tag text-ink-2 hover:bg-sunken disabled:opacity-50"
+								>
+									{c}
+								</button>
+							))}
+						</div>
+						<div className="flex gap-2">
+							<input
+								aria-label="Your question"
+								className="h-8 min-w-0 flex-1 rounded-lg border bg-surface px-2.5 text-ui outline-none focus-visible:border-ring"
+								placeholder="Ask about your apps and servers"
+								value={question}
+								disabled={!ready}
+								onChange={(e) => setQuestion(e.target.value)}
+							/>
+							{a.running ? (
+								<Button type="button" variant="outline" size="sm" className="h-8" onClick={a.stop}>
+									Stop
+								</Button>
+							) : (
+								<Button type="submit" size="sm" className="h-8" disabled={!ready || !question.trim()}>
+									Ask
+								</Button>
+							)}
+						</div>
+						<span className="text-tag text-ink-3">
+							Looks only. Secret values are never sent; log text is cleaned of known secrets, which cannot
+							catch everything. Answers can be wrong.
+						</span>
+						{s?.canChange && s.keySet && (
+							<span className={'text-tag text-ink-3'}>
+								{MODEL_NAMES[s.model] ?? s.model} · this month {s.allKnown ? '' : 'at least '}
+								{dollars(s.spentMicros)} of {dollars(s.capCents * 10_000)}
+							</span>
+						)}
+					</form>
+				</>
+			)}
 		</aside>
 	)
 }
