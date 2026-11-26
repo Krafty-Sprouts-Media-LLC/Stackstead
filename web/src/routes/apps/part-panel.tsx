@@ -19,6 +19,7 @@ import { cn } from '@/lib/utils'
 import { DatabaseConnect } from '@/routes/apps/part/database/Connect'
 import { InsidePanel } from '@/routes/apps/part/database/Inside'
 import { DatabaseNumbers } from '@/routes/apps/part/database/Numbers'
+import { UserLines } from '@/routes/apps/part/database/Users'
 import { useServiceLogs } from '@/routes/apps/part/Logs'
 import { partState, partUse } from '@/routes/apps/parts-map'
 
@@ -184,6 +185,7 @@ export function PartPanel({
 				</div>
 			</div>
 			{db && <DatabaseNumbers ws={ws} id={part.id} redis={part.role === 'cache'} admin={admin} />}
+			{db && part.role === 'database' && <UserLines ws={ws} id={part.id} />}
 			{(address || db) && (
 				<div className="mt-3.5 flex flex-wrap items-center gap-2 text-note">
 					{address && <span className="text-ink-3">From the app’s parts</span>}
