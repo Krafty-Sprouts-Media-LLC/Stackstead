@@ -23,6 +23,7 @@ import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { partIdIn } from '@/routes/apps/PartChoice'
 import { serverQuery } from '@/routes/servers/queries'
+import { pageLabel } from '@/shell/nav'
 import { HrefLink } from '@/shell/thing-nav'
 import { thingAt } from '@/shell/things'
 import { useWorkspace } from '@/workspace'
@@ -222,6 +223,11 @@ type Suggestion = { id: string; title: string; why: string }
 /** Suggestions waiting for an OK. The control server does not send them yet, so this stays empty. */
 const SUGGESTIONS: Suggestion[] = []
 
+/** How many suggestions wait for an OK; the sidebar's count reads it. */
+export function waitingCount(): number {
+	return SUGGESTIONS.length
+}
+
 /** The first questions offered above the box: about the page on screen, or the workspace. */
 function chipsFor(subject: Subject | null): string[] {
 	if (subject) return [`How is ${subject.label} doing?`, `What changed on ${subject.label} lately?`]
@@ -236,7 +242,18 @@ function WaitingList({ items }: { items: Suggestion[] }) {
 				Changes I would make, waiting for your OK. What I may do by myself is in Settings, Assistant.
 			</p>
 			{items.length === 0 ? (
-				<p className="text-ink-3">Nothing is waiting for you.</p>
+				<Card>
+					<p className="text-ink-3">Nothing is waiting for you.</p>
+					<div className="flex items-center gap-2">
+						<Button size="sm" disabled title="Coming soon">
+							Approve
+						</Button>
+						<Button size="sm" variant="ghost" disabled title="Coming soon">
+							Decline
+						</Button>
+						<span className="ml-auto text-tag text-ink-3">Coming soon</span>
+					</div>
+				</Card>
 			) : (
 				items.map((s) => (
 					<Card key={s.id}>
@@ -262,6 +279,7 @@ function WaitingList({ items }: { items: Suggestion[] }) {
 export function Dock({ ws }: { ws: string }) {
 	const a = useAssistant()
 	const page = usePageSubject(ws)
+	const path = useRouterState({ select: (r) => r.location.pathname })
 	const subject = a.subject ?? page
 	const settings = useQuery(assistantSettingsQuery(ws))
 	const [question, setQuestion] = useState('')
@@ -348,10 +366,19 @@ export function Dock({ ws }: { ws: string }) {
 					<div ref={body} className="grid flex-1 content-start gap-3 overflow-y-auto px-3.5 py-3 text-ui">
 						{notReady}
 						{ready && a.items.length === 0 && !a.refusal && (
-							<p className="text-ink-3">
-								Ask why something happened, what changed, or what a chart means. It looks with your access and
-								changes nothing.
-							</p>
+							<div className="grid gap-2 text-ink-2">
+								<p>
+									You are on{' '}
+									<b className="font-semibold text-ink">
+										{[pageLabel(path), subject?.label].filter(Boolean).join(' / ')}
+									</b>
+									.
+								</p>
+								<p className="text-ink-3">
+									Ask why something happened, what changed, or what a chart means. It looks with your access
+									and changes nothing.
+								</p>
+							</div>
 						)}
 						{a.items.map((it, i) => (
 							// biome-ignore lint/suspicious/noArrayIndexKey: the conversation only grows, in order

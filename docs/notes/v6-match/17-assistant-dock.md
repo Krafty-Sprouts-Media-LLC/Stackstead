@@ -11,11 +11,16 @@ Step G3 of the v6 gap order. Brief: `14-gap-audit.md` item 14, plus the frame no
 - **Waiting list.** v6's intro line ("Changes I would make, waiting for your OK…") and the approve-or-decline cards. The control server does not send suggestions yet, so the list is empty and reads "Nothing is waiting for you." When suggestions arrive, the Approve and Decline buttons render greyed with "Coming soon" until the approval path exists.
 - **Kept from live:** Recent conversations, New conversation, the spend line for owners and admins, and the "Looks only" footer.
 
+## Owner review (#544)
+
+- **"You are on <page>"** opens the Ask tab when nothing has been asked yet (page label, plus the subject when there is one).
+- **Coming soon.** The Waiting tab's Approve and Decline buttons show greyed with "Coming soon" when there is nothing to approve, and beside each card when there is. The sidebar's Assistant entry shows a greyed "0" with the tooltip "Waiting for your OK: coming soon" until suggestions exist.
+- **Kept:** Recent conversations and the spend line (owner's call).
+
 ## Not done here
 
-- The dock does not open with "you are on Apps / Telema". The page subject appears as an "About …" tag only.
-- Answers do not carry action buttons that wait for an OK, and the sidebar's Assistant entry does not show a count of what waits.
-- The approve path and the suggestion source are not built. This step is the dock's frame, tabs and states only.
+- Answers do not carry action buttons that wait for an OK. Live answers have none yet; they arrive with the approval path.
+- The approve path and the suggestion source are not built.
 
 ## Checks
 

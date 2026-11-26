@@ -171,6 +171,7 @@ describe('The assistant dock', () => {
 		expect(within(dock).getByText('Nothing is waiting for you.')).toBeInTheDocument()
 		fireEvent.click(within(dock).getByRole('tab', { name: 'Ask' }))
 		await waitFor(() => expect(within(dock).getByRole('textbox', { name: 'Your question' })).toBeEnabled())
+		expect(within(dock).getByText(/You are on/)).toBeInTheDocument()
 		fireEvent.click(within(dock).getByRole('button', { name: 'What needs me today?' }))
 		await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
 		a.end()
