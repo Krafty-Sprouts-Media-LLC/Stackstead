@@ -7,6 +7,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
+import { appMapQuery } from '@/api/app-map'
 import { type Project, projectsQuery, type Service } from '@/api/apps'
 import { FormError } from '@/auth/layout'
 import { Empty } from '@/components/empty'
@@ -17,6 +18,7 @@ import { AppDeployments } from '@/routes/apps/AppDeployments'
 import { AppEnvironments } from '@/routes/apps/AppEnvironments'
 import { AppSettings } from '@/routes/apps/AppSettings'
 import { AppTop } from '@/routes/apps/AppTop'
+import { AppVariables } from '@/routes/apps/AppVariables'
 import { EnvironmentBranch } from '@/routes/apps/EnvironmentBranch'
 import { PartChoice } from '@/routes/apps/PartChoice'
 import { ProjectStandard } from '@/routes/apps/ProjectStandard'
@@ -136,6 +138,10 @@ function AppSectionView({
 	const [addingEnv, setAddingEnv] = useState(false)
 	const [deployingPart, setDeployingPart] = useState<Service | null>(null)
 	const [deployingApp, setDeployingApp] = useState(false)
+	const partsOf = useQuery({
+		...appMapQuery(w.id, p.id, current?.id),
+		enabled: section === 'variables' && !!current,
+	})
 
 	const base0 = `/${w.id}/apps/${p.slug ?? p.id}`
 	const base = `${base0}/${section}`
@@ -200,6 +206,15 @@ function AppSectionView({
 				{section === 'terminal' && <TerminalTab p={p} env={current} part={part} href={here} />}
 				{section === 'variables' && current && (
 					<div className="grid grid-cols-1 gap-10">
+						<Section
+							title="All of its variables"
+							hint="Every variable the app's parts read in this environment, grouped by where it comes from."
+						>
+							<AppVariables
+								envId={current.id}
+								partName={(id) => partsOf.data?.parts.find((x) => x.id === id)?.name ?? 'A part'}
+							/>
+						</Section>
 						<SharedVariables env={current} />
 						<Section
 							title="Each part's own"
