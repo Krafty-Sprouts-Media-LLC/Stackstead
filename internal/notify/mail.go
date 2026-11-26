@@ -126,7 +126,9 @@ func (d *Deps) saveMail(ctx context.Context, tx pgx.Tx, ws *uuid.UUID, in mailIn
 	}
 	if _, err := tx.Exec(ctx, `insert into notification_mail (id, workspace_id, host, port, tls, username, from_addr, secret_sealed, legacy_aad)
 		values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-		on conflict (id) do update set host = $3, port = $4, tls = $5, username = $6, from_addr = $7, secret_sealed = $8, legacy_aad = $9`,
+		on conflict (id) do update set host = $3, port = $4, tls = $5, username = $6, from_addr = $7, secret_sealed = $8, legacy_aad = $9,
+			apps_changed_at = case when (notification_mail.host, notification_mail.port, notification_mail.tls) is distinct from ($3, $4, $5)
+				then now() else notification_mail.apps_changed_at end`,
 		m.ID, ws, m.Host, m.Port, m.TLS, m.Username, m.From, sealed, m.legacyAAD); err != nil {
 		return nil, err
 	}

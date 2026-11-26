@@ -266,6 +266,7 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 	registerApp(reg)
 	registerQuiet(reg)
 	registerAppsLogin(reg, d)
+	registerAppMail(reg, d.now)
 	for _, scope := range []struct {
 		prefix   string
 		instance bool
