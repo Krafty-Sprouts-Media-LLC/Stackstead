@@ -7,11 +7,15 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
-### Security
-- **Image port lookup no longer probes private addresses.** The control server refuses registry hosts that resolve to private, loopback, link-local or unspecified addresses (checked after DNS, in the dialer), unless the workspace has saved a login for that registry. The same check covers every place the control server reads a registry. The endpoint is limited to developers and up ([#501](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/501)).
+## [0.8.0-rc.7] - 2026-11-26
+
+The rest of Phase 8: restore tests that run by themselves, log search across an app's parts and across apps, metrics against yesterday, and your own limits on an app's measures. Also: Stackstead now tells you when visitors cannot reach a server, opens a server's own firewall for its web proxy, and proposes an image's own port. Update with the **Update** button; servers' helpers update themselves. Try it on a test server before production.
 
 ### Before you update
 - **Restore tests start on their own, every week.** Each week Stackstead restores every protected database and volume into a throwaway copy with no address, checks it and removes it. This uses disk and CPU on your servers for a few minutes; a server without room skips the test and says so. Turn it off or make it monthly in **Settings, Backups, Test a restore**.
+
+### Security
+- **Image port lookup no longer probes private addresses.** The control server refuses registry hosts that resolve to private, loopback, link-local or unspecified addresses (checked after DNS, in the dialer), unless the workspace has saved a login for that registry. The same check covers every place the control server reads a registry. The endpoint is limited to developers and up ([#501](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/501)).
 
 ### Added
 - **Restore tests that run by themselves.** Each backup now records what it saved (tables, keys or files), and a weekly test checks that a restore holds the same. **Backups** shows the last result and the next run; a failed test wakes you, with the reason.
@@ -26,6 +30,11 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 - **A server's own firewall no longer hides its apps.** When ufw is on (some providers ship it with only SSH allowed), the helper now opens ports 80 and 443 for the web proxy when it starts: it adds 80/tcp, 443/tcp and 443/udp if they are missing, and Activity on the server says so. Nothing else in ufw changes, SSH included. Servers that joined earlier get this when their helper next updates itself. Another firewall (firewalld, nftables) is left as it is and reported to the control server ([#456](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/456)).
 - **Adding an app from an image proposes the image's own port.** nginx says it listens on 80, so 80 is proposed; 3000 only when the image says nothing. Before, nothing was proposed and a guess of 3000 sent visitors where nothing answers ([#454](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/454)).
 - **A part that listens on another port than the one visitors are sent to says so.** An alert ("nginx listens on 80; Stackstead sends visitors to 3000") appears on its app's page with the fix as a button: **Send visitors to 80** changes the port and deploys it again ([#454](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/454)).
+
+### Known issues
+- Two vulnerabilities sit in libraries Stackstead includes but never calls; they are updated separately ([#484](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/484)).
+- The Assistant shows raw `**` in its answers and does not know Stackstead's own pages yet ([#402](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/402)).
+- Lines the server cannot do yet stay greyed and marked Coming soon ([#477](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/477), [#478](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/478)).
 
 ## [0.8.0-rc.6] - 2026-11-24
 
