@@ -112,6 +112,7 @@ export function AppTop({
 		<>
 			<AppHeader
 				name={p.name}
+				description={p.description}
 				switcher={
 					envs.length > 1 &&
 					current && (

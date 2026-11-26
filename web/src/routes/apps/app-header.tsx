@@ -105,6 +105,7 @@ export function AppHeader({
 	name,
 	switcher,
 	state,
+	description,
 	meta,
 	actions,
 }: {
@@ -112,6 +113,8 @@ export function AppHeader({
 	/** Which environment is shown, in the title (redesign/v6 envSwitch). */
 	switcher?: ReactNode
 	state: ReactNode
+	/** The app's "what" line, shown under the title when given. */
+	description?: string
 	meta: ReactNode
 	actions?: ReactNode
 }) {
@@ -125,6 +128,7 @@ export function AppHeader({
 						{switcher}
 						{state}
 					</div>
+					{description && <p className="mt-1 text-ui text-ink-2">{description}</p>}
 					<div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-ui text-ink-2">{meta}</div>
 				</div>
 			</div>
