@@ -1,7 +1,7 @@
 // Sign in with email and password. With two-step sign-in on, the next step
 // is the code; otherwise the person goes where they were heading.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { ApiError, api } from '@/api/client'
 import type { LoginResult } from '@/api/types'
@@ -48,10 +48,17 @@ export function SignInPage({ redirect, email: initialEmail = '' }: { redirect: s
 		<AuthLayout
 			title="Sign in"
 			footer={
-				<>
-					Forgot your password? An instance admin can give you a password link from{' '}
-					<span className="font-medium text-ink">Settings, This installation</span>.
-				</>
+				status.data?.forgot ? (
+					<Link
+						to="/forgot"
+						search={{ email: email.trim() || undefined }}
+						className="font-medium text-ink underline"
+					>
+						Forgot your password?
+					</Link>
+				) : (
+					'Forgot your password? Ask an instance admin to set a new password.'
+				)
 			}
 		>
 			<form

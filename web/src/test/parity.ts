@@ -12,6 +12,7 @@ export const PARITY: Screen[] = [
 	{ path: '/signin', name: 'Sign in', files: ['routes/auth/SignInPage.tsx'] },
 	{ path: '/signin/code', name: 'Two-step code', files: ['routes/auth/CodePage.tsx'] },
 	{ path: '/invite/$token', name: 'Invitation', files: ['routes/auth/InvitePage.tsx'] },
+	{ path: '/forgot', name: 'Forgot your password', files: ['routes/auth/ForgotPage.tsx'] },
 	{ path: '/reset/$token', name: 'Password reset', files: ['routes/auth/ResetPage.tsx'] },
 	{ path: '/github', name: 'GitHub connected', files: ['routes/settings/GitHubLanding.tsx'] },
 	{

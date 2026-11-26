@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
@@ -19,6 +20,10 @@ import (
 
 // PasswordLinkTTL is how long a password link works.
 const PasswordLinkTTL = time.Hour
+
+// SelfLinkTTL is how long a password link a person asked for by email
+// ("Forgot your password?") works.
+const SelfLinkTTL = 30 * time.Minute
 
 // Errors for people management.
 var (
@@ -207,6 +212,31 @@ func (s *Store) CreatePasswordLink(ctx context.Context, q db.Querier, userID, by
 		`insert into password_resets (token_hash, user_id, created_by, expires_at) values ($1, $2, $3, $4)`,
 		HashToken(token), userID, createdBy, time.Now().Add(PasswordLinkTTL))
 	return token, email, err
+}
+
+// NewSelfLink makes a password link for the person with this email, for
+// "Forgot your password?". ok is false (and nothing is stored) when no
+// account has that email. Earlier unused links this person asked for are
+// cancelled; a link an instance admin handed out is left alone.
+func (s *Store) NewSelfLink(ctx context.Context, q db.Querier, email string) (token string, u User, ok bool, err error) {
+	err = s.q(q).QueryRow(ctx, `select id, email, totp_enabled, is_instance_admin from users where lower(email) = lower($1)`,
+		strings.TrimSpace(email)).Scan(&u.ID, &u.Email, &u.TOTPEnabled, &u.InstanceAdmin)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", User{}, false, nil
+	}
+	if err != nil {
+		return "", User{}, false, err
+	}
+	if _, err := s.q(q).Exec(ctx, `delete from password_resets where user_id = $1 and kind = 'self' and used_at is null`, u.ID); err != nil {
+		return "", User{}, false, err
+	}
+	token = NewToken()
+	if _, err := s.q(q).Exec(ctx,
+		`insert into password_resets (token_hash, user_id, expires_at, kind) values ($1, $2, $3, 'self')`,
+		HashToken(token), u.ID, time.Now().Add(SelfLinkTTL)); err != nil {
+		return "", User{}, false, err
+	}
+	return token, u, true, nil
 }
 
 // UsePasswordLink spends a password token and sets the new password hash.

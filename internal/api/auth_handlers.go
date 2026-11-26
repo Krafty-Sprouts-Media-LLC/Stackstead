@@ -25,7 +25,7 @@ func (s *server) setupStatus(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
-	out := map[string]any{"needed": needed}
+	out := map[string]any{"needed": needed, "forgot": !needed && s.forgotOffered(r.Context())}
 	if s.DevSignIn && !needed {
 		if _, email, err := s.firstInstanceAdmin(r); err == nil {
 			out["devSignIn"] = email

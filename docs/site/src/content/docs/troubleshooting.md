@@ -52,7 +52,7 @@ Some providers switch on the server's own firewall (ufw) with only SSH allowed, 
 
 | What you see | Does it matter | What to do |
 |---|---|---|
-| *That email and password don't match. Check for typos, or ask your workspace owner to reset access.* | The email or password is wrong. Stackstead does not say which, so nobody can find out which emails have accounts. | Check both. If you forgot the password, ask an instance admin for a password link. |
+| *That email and password don't match. Check for typos, or ask your workspace owner to reset access.* | The email or password is wrong. Stackstead does not say which, so nobody can find out which emails have accounts. | Check both. If you forgot the password, use **Forgot your password?** on Sign in when it is there, or ask an instance admin for a password link. |
 | *Too many attempts. Wait 15 minutes, then try again.* | Sign-in is paused for this email to stop password guessing. | Wait 15 minutes. Addresses you signed in from before are not blocked by guesses made from elsewhere. |
 | *That code didn't match. Check the time on your phone and try the newest code.* | Two-step codes change every 30 seconds and depend on your phone's clock. | Use the code showing now, and make sure your phone sets its time automatically. |
 | Lost the phone with your authenticator app | You cannot finish signing in. | An instance admin resets your two-step sign-in in **Settings, People**. |

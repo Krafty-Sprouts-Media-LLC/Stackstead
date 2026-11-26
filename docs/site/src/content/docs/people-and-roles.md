@@ -31,7 +31,7 @@ You need to be an owner or admin.
 3. Choose a role. Each role shows what it can do. Admins are not offered the owner role.
 4. Choose **Create invite link**.
 
-**What you should see:** one link per person. Stackstead does not send email yet, so send each person their link yourself. A link works once, for 7 days, and is not shown again: links are stored scrambled. The invite is listed under **Pending invites** until it is used; **Revoke** stops it working.
+**What you should see:** one link per person. When Stackstead has a mail service (the workspace's own, else the installation's), each person also gets their link by email and the dialog says **Sent to** their address. Without one, or if the email could not be sent, send each person their link yourself. A link works once, for 7 days, and is not shown again: links are stored scrambled. The invite is listed under **Pending invites** until it is used; **Revoke** stops it working.
 
 When someone opens their link:
 
@@ -63,6 +63,8 @@ Open **Settings, People**. It lists every account on the installation with how m
 
 - **Reset two-step sign-in:** for a lost phone. Their authenticator stops working and they are signed out everywhere; they sign in with their password and can set it up again. Check that it is really them first.
 - **Password link:** for a forgotten password. You get a link to send them; it works once, for one hour, and is shown only once. Setting a password with it signs them out everywhere.
+
+When the installation has a mail service (**Settings, This installation**), people do not need you for a forgotten password: **Forgot your password?** on Sign in emails them a link that works once, for 30 minutes. Stackstead gives the same answer whether or not the address has an account, and a workspace's own mail service is never used for it. Two-step sign-in is still asked afterwards.
 - **Make instance admin** or **Remove instance admin.** The installation always keeps at least one instance admin.
 
 New workspaces are made in **Settings, Workspaces** with **New workspace**: give it a name and its first owner's email, and you get an invite link for that person.
