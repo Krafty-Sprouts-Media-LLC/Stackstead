@@ -18,6 +18,7 @@ import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { ago } from '@/lib/format'
+import { type Line, SettingLine } from '@/routes/settings/engine'
 
 const DAYS: [number, string][] = [
 	[1, 'Mon'],
@@ -44,6 +45,65 @@ const STEPS: [string, string][] = [
 ]
 
 /** The Updates panel. */
+/** Saves the automatic settings, keeping the others as the server has them now. */
+function useSaveUpdates(s: UpdatesState) {
+	const qc = useQueryClient()
+	return (patch: { channel?: string; auto?: boolean }) =>
+		api('/api/v1/admin/updates/settings', {
+			method: 'PUT',
+			body: {
+				channel: s.channel,
+				auto: s.auto,
+				hour: s.hour,
+				days: [...s.days].sort((a, b) => a - b),
+				timeZone: s.timeZone || 'UTC',
+				...patch,
+			},
+		}).then(() => qc.invalidateQueries({ queryKey: updatesQuery.queryKey }))
+}
+
+/** The two v6 lines: when versions install, and which versions count. */
+function UpdateLines({ s }: { s: UpdatesState }) {
+	const save = useSaveUpdates(s)
+	const lines: Line[] = [
+		{
+			k: 'upd-new',
+			label: 'New versions',
+			type: 'pick',
+			value: s.auto ? 'auto' : 'tell',
+			def: 'tell',
+			opts: [
+				['tell', 'Tell me, I update'],
+				['auto', 'Install by themselves at night'],
+			],
+			apply: 'now',
+			tip: s.autoWaiting || "Off unless you choose it. Installing by itself needs Stackstead's own backup.",
+			save: (v) => save({ auto: v === 'auto' }),
+		},
+		{
+			k: 'upd-which',
+			label: 'Which versions',
+			type: 'pick',
+			value: s.channel === 'rc' ? 'rc' : 'final',
+			def: 'final',
+			opts: [
+				['final', 'Releases only'],
+				['rc', 'Releases and pre-releases'],
+			],
+			apply: 'now',
+			tip: 'Pre-releases are test versions. Releases only waits for the ones everyone runs.',
+			save: (v) => save({ channel: String(v) }),
+		},
+	]
+	return (
+		<div className="lines">
+			{lines.map((l) => (
+				<SettingLine key={l.k} l={l} />
+			))}
+		</div>
+	)
+}
+
 export function ControlUpdates() {
 	const qc = useQueryClient()
 	const [polling, setPolling] = useState(false)
@@ -110,6 +170,7 @@ export function ControlUpdates() {
 					<div className="grid gap-4 text-ui">
 						<LastResult s={state.data} />
 						<Status s={state.data} busy={busy} onUpdate={update} applying={apply.isPending} />
+						<UpdateLines s={state.data} />
 						<FormError>{check.error?.message ?? apply.error?.message}</FormError>
 						<AutoForm s={state.data} />
 						<SourceForm s={state.data} />
@@ -300,35 +361,27 @@ function Changelog({ text }: { text: string }) {
 /** Updating by itself, in a window, on a channel. */
 function AutoForm({ s }: { s: UpdatesState }) {
 	const qc = useQueryClient()
-	const [auto, setAuto] = useState(s.auto)
 	const [hour, setHour] = useState(s.hour)
 	const [days, setDays] = useState<number[]>(s.days)
-	const [channel, setChannel] = useState(s.channel)
 	const [timeZone, setTimeZone] = useState(s.timeZone || 'UTC')
 	const zones = timeZones(timeZone)
 	const save = useMutation({
 		mutationFn: () =>
 			api('/api/v1/admin/updates/settings', {
 				method: 'PUT',
-				body: { channel, auto, hour, days: [...days].sort((a, b) => a - b), timeZone },
+				body: {
+					channel: s.channel,
+					auto: s.auto,
+					hour,
+					days: [...days].sort((a, b) => a - b),
+					timeZone,
+				},
 			}),
 		onSuccess: () => qc.invalidateQueries({ queryKey: updatesQuery.queryKey }),
 	})
 	return (
 		<div className="grid gap-2.5 border-t border-line pt-4">
-			<b>Update by itself</b>
-			<label htmlFor="upd-auto" className="flex cursor-pointer items-center gap-2">
-				<Checkbox
-					id="upd-auto"
-					aria-label="Update automatically"
-					checked={auto}
-					onCheckedChange={(v) => setAuto(!!v)}
-				/>
-				Update automatically
-			</label>
-			<p className="text-note text-ink-3">
-				{s.autoWaiting || "Off unless you tick it. Needs Stackstead's own backup."}
-			</p>
+			<b>When it installs</b>
 			<div className="flex flex-wrap items-center gap-3">
 				<label htmlFor="upd-hour" className="flex max-w-full min-w-0 items-center gap-2">
 					Between
@@ -358,18 +411,6 @@ function AutoForm({ s }: { s: UpdatesState }) {
 								{z}
 							</option>
 						))}
-					</select>
-				</label>
-				<label htmlFor="upd-channel" className="flex max-w-full min-w-0 items-center gap-2">
-					Channel
-					<select
-						id="upd-channel"
-						value={channel}
-						onChange={(e) => setChannel(e.target.value)}
-						className="h-8 max-w-full min-w-0 rounded-lg border border-line bg-surface px-2"
-					>
-						<option value="rc">Pre-releases too (rc)</option>
-						<option value="final">Final versions only</option>
 					</select>
 				</label>
 			</div>

@@ -143,24 +143,26 @@ describe('control server updates', () => {
 		expect(within(await panel()).getByText(/The last check could not be trusted\./)).toBeInTheDocument()
 	})
 
-	it('automatic window saves', async () => {
+	it('new versions and which versions save at once, and the window keeps its own Save', async () => {
 		const calls = api(BASE, { 'PUT /api/v1/admin/updates/settings': { body: { ok: true } } })
 		renderAt('/w1/control/settings?sec=updates')
 		const p = await panel()
-		await userEvent.click(within(p).getByRole('checkbox', { name: 'Update automatically' }))
-		await userEvent.click(within(p).getByRole('checkbox', { name: 'Fri' }))
-		await userEvent.click(within(p).getByRole('button', { name: 'Save' }))
+		const puts = () => calls.filter((c) => c.method === 'PUT' && c.path === '/api/v1/admin/updates/settings')
+		await userEvent.selectOptions(within(p).getByLabelText('New versions'), 'Install by themselves at night')
 		await waitFor(() =>
-			expect(
-				calls.find((c) => c.method === 'PUT' && c.path === '/api/v1/admin/updates/settings')?.body,
-			).toEqual({
+			expect(puts().at(-1)?.body).toEqual({
 				channel: 'rc',
 				auto: true,
 				hour: 3,
-				days: [1, 2, 3, 4, 5],
+				days: [1, 2, 3, 4],
 				timeZone: 'UTC',
 			}),
 		)
+		await userEvent.selectOptions(within(p).getByLabelText('Which versions'), 'Releases only')
+		await waitFor(() => expect(puts().at(-1)?.body).toMatchObject({ channel: 'final' }))
+		await userEvent.click(within(p).getByRole('checkbox', { name: 'Fri' }))
+		await userEvent.click(within(p).getByRole('button', { name: 'Save' }))
+		await waitFor(() => expect(puts().at(-1)?.body).toMatchObject({ days: [1, 2, 3, 4, 5] }))
 	})
 
 	it('release key is written once and never shown', async () => {
