@@ -1,6 +1,7 @@
-// Setting a new password from a password link (/reset/<token>), which an
-// instance admin hands out from Settings, People. The link works once, for an
-// hour, and signs the person out everywhere.
+// Setting a new password from a password link (/reset/<token>): one an
+// instance admin hands out from Settings, People (one hour), or one the
+// person asked for by email from Sign in (30 minutes). The link works once
+// and signs the person out everywhere.
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
@@ -36,7 +37,7 @@ export function ResetPage({ token }: { token: string }) {
 			<AuthLayout title="This link cannot be used">
 				<Notice
 					title="This password link was already used or has expired"
-					text="Password links work once, within one hour. Ask an instance admin for a new one."
+					text="Password links work once: 30 minutes when you asked for one by email, one hour from an instance admin. Ask for a new one."
 				/>
 			</AuthLayout>
 		)
@@ -44,7 +45,7 @@ export function ResetPage({ token }: { token: string }) {
 	const mismatch = again.length > 0 && again !== pw
 	const ok = pw.length >= MIN_PASSWORD && pw === again
 	return (
-		<AuthLayout title="Set a new password" desc="This link works once, for one hour.">
+		<AuthLayout title="Set a new password" desc="This link works once, and only for a short time.">
 			<form
 				onSubmit={(e) => {
 					e.preventDefault()

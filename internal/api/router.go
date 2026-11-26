@@ -52,6 +52,9 @@ type Deps struct {
 	Sessions *auth.Sessions
 	TOTP     *auth.TOTP
 	Limiter  *auth.Limiter
+	// ForgotLimiter caps "Forgot your password?" requests per address and
+	// per IP; nil means ForgotLimit an hour.
+	ForgotLimiter *auth.Limiter
 	// AccountLimiter caps sign-in attempts per account across all addresses;
 	// nil means AccountLoginLimit per 15 minutes.
 	AccountLimiter *auth.Limiter
@@ -147,6 +150,11 @@ type LogJobs interface {
 // the account for 15 minutes, except from addresses it signed in from before.
 const AccountLoginLimit = 30
 
+// ForgotLimit is how many "Forgot your password?" requests an hour one
+// address, and one IP, may make; past it the answer is the same and nothing
+// is sent.
+const ForgotLimit = 5
+
 type server struct {
 	Deps
 	githubFailures *failures // why a GitHub setup failed, for its person, briefly
@@ -163,6 +171,9 @@ func NewRouter(d Deps) *http.ServeMux {
 	}
 	if d.AccountLimiter == nil {
 		d.AccountLimiter = auth.NewLimiter(AccountLoginLimit, 15*time.Minute, d.Now)
+	}
+	if d.ForgotLimiter == nil {
+		d.ForgotLimiter = auth.NewLimiter(ForgotLimit, time.Hour, d.Now)
 	}
 	if d.KnownAddresses == nil {
 		d.KnownAddresses = auth.NewKnownAddresses(30*24*time.Hour, 20, d.Now)
@@ -215,6 +226,7 @@ func NewRouter(d Deps) *http.ServeMux {
 	h("GET /api/v1/setup/status", s.setupStatus)
 	h("POST /api/v1/setup", s.setupComplete)
 	h("POST /api/v1/auth/login", s.login)
+	h("POST /api/v1/auth/forgot", s.forgot)
 	h("POST /api/v1/auth/dev-signin", s.devSignIn)
 	h("POST /api/v1/auth/2fa", s.requireSession(true, s.verify2FA))
 	h("POST /api/v1/auth/logout", s.requireSession(true, s.logout))
