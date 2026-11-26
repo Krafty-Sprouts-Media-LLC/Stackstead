@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/holdpipe"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -101,6 +102,11 @@ type fakeTermDocker struct {
 	specs  []agent.TermSpec       // what was started
 	procs  []*fakeProc            // in start order
 	copies []proto.ContainerState // the service's copies
+	// root is the copy's root for its hold pipe ("" means no pipes); swap,
+	// when set, replaces the pipe with a link to it as soon as it is made,
+	// as a process in the copy could.
+	root string
+	swap string
 }
 
 func (d *fakeTermDocker) ImageUser(_ context.Context, id string) (string, error) {
@@ -109,8 +115,17 @@ func (d *fakeTermDocker) ImageUser(_ context.Context, id string) (string, error)
 
 func (d *fakeTermDocker) ImageDir(context.Context, string) (string, error) { return "/app", nil }
 
-func (d *fakeTermDocker) Fifo(context.Context, string, string) (string, error) {
-	return "", errors.New("no pipes in the fake")
+func (d *fakeTermDocker) Fifo(_ context.Context, _, name string) (*holdpipe.Pipe, error) {
+	if d.root == "" {
+		return nil, errors.New("no pipes in the fake")
+	}
+	p, err := holdpipe.Make(d.root, "tmp", name)
+	if err == nil && d.swap != "" {
+		path := filepath.Join(d.root, "tmp", name)
+		_ = os.Rename(path, path+".moved")
+		_ = os.Symlink(d.swap, path)
+	}
+	return p, err
 }
 
 func (d *fakeTermDocker) HasPath(_ context.Context, id, path string) bool {

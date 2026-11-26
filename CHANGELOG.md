@@ -10,6 +10,9 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 ### Before you update
 - **Helpers update themselves to use terminals.** A server whose helper has not updated yet says so on its **Terminal** tab: "Update this server's helper to use terminals."
 
+### Security
+- **A terminal's hold pipe can no longer reach outside an app.** The pipe a bash terminal waits on for **Run it anyway** was made, handed to the shell's user and answered by its path through the app's files. A process in the app could swap it for a link to a file on the server between those steps, and the helper, which runs as root, would have handed over or written to that file. The helper now opens the app's `/tmp` without following any link, makes and opens the pipe once, checks it is the pipe it made, and hands it over and answers through that open pipe only. If the pipe was replaced, the held command is not run, and the control server holds dangerous lines itself. This came in with terminals and was never in a release; nothing to do when you update ([#539](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/539)).
+
 ### Added
 - **Terminals.** Open a shell inside a running part of an app from its **Terminal** tab (developers and up), or `psql` and `redis-cli` in a database part. Owners can also open a shell on a server itself, as the `stackstead` user. Guide: [Terminals](docs/site/src/content/docs/terminals.md).
   - **Everything typed is in Activity**, line by line. Output is never recorded, nor what you type while the terminal hides it (a password prompt), and secret values are masked.

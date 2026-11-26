@@ -26,10 +26,12 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/holdpipe"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/danger"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -63,9 +65,9 @@ type TermDriver interface {
 	ImageUser(ctx context.Context, container string) (string, error)
 	// ImageDir is the copy's working folder (its image's WORKDIR).
 	ImageDir(ctx context.Context, container string) (string, error)
-	// Fifo makes a named pipe /tmp/name inside the copy and returns its
-	// path as the helper sees it.
-	Fifo(ctx context.Context, container, name string) (string, error)
+	// Fifo makes the hold pipe /tmp/name inside the copy, never resolving
+	// a path inside the copy by name from the host (issue #539).
+	Fifo(ctx context.Context, container, name string) (*holdpipe.Pipe, error)
 	// HasPath reports whether a file exists inside the copy.
 	HasPath(ctx context.Context, container, path string) bool
 	// ExecTTY starts a command with a terminal inside the copy.
@@ -123,9 +125,9 @@ type term struct {
 	done    chan struct{}
 	once    sync.Once
 
-	// The hook's pipe (as the helper sees it) and what the danger list
-	// checks against; fifo is empty when the hook does not hold.
-	fifo   string
+	// The hook's pipe and what the danger list checks against; fifo is nil
+	// when the hook does not hold.
+	fifo   *holdpipe.Pipe
 	check  danger.Context
 	askMu  sync.Mutex
 	asking *string // the command held until the person answers
@@ -155,16 +157,18 @@ func (t *Terminals) Open(ctx context.Context, o proto.TermOpen) {
 		return
 	}
 	nonce := newNonce()
-	var fifo string
+	var fifo *holdpipe.Pipe
 	if opened.Bash {
 		spec.Env = append(spec.Env, "__SS_RC="+bashRC(nonce))
 		if o.Hold {
-			fifo = t.makeFifo(ctx, o, spec.Container, ".stackstead-term-"+nonce)
-			if fifo != "" {
-				spec.Env = append(spec.Env, "__SS_HOLD=/tmp/.stackstead-term-"+nonce)
+			name := ".stackstead-term-" + nonce
+			fifo = t.makeFifo(ctx, o, spec.Container, name)
+			if fifo != nil {
+				hold := "/tmp/" + name
 				if o.Kind == proto.TermServer {
-					spec.Env[len(spec.Env)-1] = "__SS_HOLD=" + fifo
+					hold = filepath.Join(cmpOr(t.HostTmp, "/tmp"), name)
 				}
+				spec.Env = append(spec.Env, "__SS_HOLD="+hold)
 			}
 		}
 	}
@@ -184,20 +188,24 @@ func (t *Terminals) Open(ctx context.Context, o proto.TermOpen) {
 	delete(t.starting, o.StreamID)
 	t.mu.Unlock()
 	if err != nil {
-		removeFifo(fifo)
+		fifo.Close()
 		_ = t.Send(proto.TypeTermClose, proto.TermClose{StreamID: o.StreamID, Reason: proto.TermEndFailed, Detail: err.Error()})
 		return
 	}
 	// The pipe belongs to the shell's user, so only it (and root) can
-	// answer; if it cannot be handed over, the hook does not hold and the
-	// control server holds dangerous lines itself.
-	if fifo != "" {
-		if pp, ok := proc.(interface{ PID() int }); ok && (pp.PID() == 0 || giveFifo(fifo, pp.PID()) != nil) {
-			removeFifo(fifo)
-			fifo = ""
+	// answer; if it cannot be handed over, or was replaced, the hook does
+	// not hold and the control server holds dangerous lines itself.
+	if fifo != nil {
+		gerr := fifo.Check()
+		if pp, ok := proc.(interface{ PID() int }); ok {
+			gerr = givePipe(fifo, pp.PID())
+		}
+		if gerr != nil {
+			fifo.Close()
+			fifo = nil
 		}
 	}
-	opened.Hold = fifo != ""
+	opened.Hold = fifo != nil
 	tm := &term{id: o.StreamID, proc: proc, marker: []byte(hookMarker(nonce)), echo: true, done: make(chan struct{}), fifo: fifo, check: checkContext(o, opened.Dir)}
 	t.mu.Lock()
 	// Closed while it was starting, or the connection went: it never runs.
@@ -372,8 +380,8 @@ func (t *Terminals) checkEcho(tm *term) {
 // runs at once; a stopped one waits for the person (TermAsk, then Answer).
 func (t *Terminals) decide(tm *term, line string) {
 	what, bad := danger.Check(line, tm.check)
-	if !bad || tm.fifo == "" {
-		_ = answerFifo(tm.fifo, true)
+	if !bad || tm.fifo == nil {
+		_ = tm.fifo.Answer(true)
 		if line != "" {
 			_ = t.Send(proto.TypeTermCommand, proto.TermCommand{StreamID: tm.id, Line: line})
 		}
@@ -399,32 +407,28 @@ func (t *Terminals) Answer(a proto.TermAnswer) {
 	if line == nil {
 		return
 	}
-	if err := answerFifo(tm.fifo, a.Run); err == nil && a.Run {
+	// A pipe that was replaced is answered "no" and fails: the command
+	// neither runs nor is recorded.
+	if err := tm.fifo.Answer(a.Run); err == nil && a.Run {
 		_ = t.Send(proto.TypeTermCommand, proto.TermCommand{StreamID: tm.id, Line: *line})
 	}
 }
 
-// makeFifo makes the hook's pipe for a terminal, or returns "" when it
-// cannot (no /tmp in the image, not root): the hook then does not hold.
-func (t *Terminals) makeFifo(ctx context.Context, o proto.TermOpen, container, name string) string {
+// makeFifo makes the hook's pipe for a terminal, or returns nil when it
+// cannot (no /tmp in the image, /tmp is a link, not root): the hook then
+// does not hold.
+func (t *Terminals) makeFifo(ctx context.Context, o proto.TermOpen, container, name string) *holdpipe.Pipe {
+	var p *holdpipe.Pipe
+	var err error
 	if o.Kind == proto.TermServer {
-		p, err := makeFifo(cmpOr(t.HostTmp, "/tmp"), name)
-		if err != nil {
-			return ""
-		}
-		return p
+		p, err = holdpipe.Make(cmpOr(t.HostTmp, "/tmp"), ".", name)
+	} else {
+		p, err = t.Docker.Fifo(ctx, container, name)
 	}
-	p, err := t.Docker.Fifo(ctx, container, name)
 	if err != nil {
-		return ""
+		return nil
 	}
 	return p
-}
-
-func removeFifo(p string) {
-	if p != "" {
-		_ = os.Remove(p)
-	}
 }
 
 // checkContext is what the hook's commands are checked against.
@@ -512,7 +516,7 @@ func (tm *term) end() {
 	tm.once.Do(func() {
 		close(tm.done)
 		_ = tm.proc.Close()
-		removeFifo(tm.fifo)
+		tm.fifo.Close()
 	})
 }
 
