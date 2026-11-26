@@ -178,7 +178,18 @@ export type UpgradeRun = {
 	reason: string
 	startedAt: string
 	endedAt: string | null
+	keptUntil: string | null
+	wentBackAt: string | null
+	canGoBack: boolean
 }
+
+const when = (iso: string) =>
+	new Date(iso).toLocaleString(undefined, {
+		day: 'numeric',
+		month: 'long',
+		hour: '2-digit',
+		minute: '2-digit',
+	})
 
 /** How long a move took, in words. */
 export function tookWords(ms: number): string {
@@ -189,8 +200,23 @@ export function tookWords(ms: number): string {
 	return `about ${(min / 60).toFixed(1)} hours`
 }
 
-/** One sentence on a try. */
+/** One sentence on a try or an upgrade. */
 export function runWords(r: UpgradeRun): string {
+	if (r.kind === 'upgrade') {
+		switch (r.state) {
+			case 'running':
+				return `Upgrading its database to PostgreSQL ${r.to}: back in about ${Math.max(1, Math.round(r.took / 60_000))} minutes.`
+			case 'passed':
+				if (r.wentBackAt) return `Went back to PostgreSQL ${r.from} on ${when(r.wentBackAt)}.`
+				return r.keptUntil && r.canGoBack
+					? `Upgraded from PostgreSQL ${r.from}. The old data is kept until ${when(r.keptUntil)}.`
+					: `Upgraded from PostgreSQL ${r.from}.`
+			case 'failed':
+				return `The upgrade to PostgreSQL ${r.to} did not finish and was undone: ${(r.differences.length ? r.differences.join('; ') : r.reason).replace(/\.$/, '')}.`
+			default:
+				return `Did not upgrade to PostgreSQL ${r.to}: ${r.reason}`
+		}
+	}
 	switch (r.state) {
 		case 'running':
 			return `Trying PostgreSQL ${r.to} on a copy…`
@@ -228,7 +254,12 @@ function VersionControl({ c }: { c: DatabaseCtx }) {
 			void qc.invalidateQueries({ queryKey: key })
 		},
 	})
-	const line = run && run.kind === 'rehearsal' && (
+	const [asking, setAsking] = useState<'run' | 'back' | null>(null)
+	const post = async (path: string, body?: object) => {
+		await api(`/api/v1/workspaces/${c.w.id}/databases/${c.s.id}/upgrade/${path}`, { method: 'POST', body })
+		await qc.invalidateQueries({ queryKey: key })
+	}
+	const line = run && (
 		<ToneWord tone={run.state === 'passed' ? 'ok' : run.state === 'running' ? 'run' : 'warn'}>
 			{runWords(run)}
 		</ToneWord>
@@ -240,6 +271,9 @@ function VersionControl({ c }: { c: DatabaseCtx }) {
 				{line}
 			</span>
 		)
+	// Upgrade now opens after a passed try from the version it runs.
+	const ready = run?.kind === 'rehearsal' && run.state === 'passed' && run.from === c.d.version ? run : null
+	const busy = upgrade.isPending || run?.state === 'running'
 	return (
 		<span className="grid justify-items-end gap-2">
 			<span className="flex flex-wrap items-center justify-end gap-2">
@@ -255,15 +289,52 @@ function VersionControl({ c }: { c: DatabaseCtx }) {
 				<Button
 					size="sm"
 					variant="outline"
-					disabled={want === c.d.version || upgrade.isPending || run?.state === 'running'}
+					disabled={want === c.d.version || busy}
 					onClick={() => upgrade.mutate()}
 				>
 					{upgrade.isPending && <Spinner data-icon="inline-start" />}
 					Try on a copy
 				</Button>
+				{ready && (
+					<Button size="sm" disabled={busy} onClick={() => setAsking('run')}>
+						Upgrade now
+					</Button>
+				)}
+				{run?.canGoBack && (
+					<Button size="sm" variant="outline" disabled={busy} onClick={() => setAsking('back')}>
+						Go back to {run.from}
+					</Button>
+				)}
 			</span>
 			{upgrade.error && <ToneWord tone="warn">{upgrade.error.message}</ToneWord>}
 			{line}
+			{ready && (
+				<Confirm
+					open={asking === 'run'}
+					onOpenChange={(o) => !o && setAsking(null)}
+					destructive={false}
+					title={`Upgrade ${c.s.name} to PostgreSQL ${ready.to}?`}
+					desc={`The parts that use it stop while it moves, for about ${Math.max(1, Math.round((2 * ready.took) / 60_000))} minutes, and start again after. The old data is kept for 7 days, and Go back is open until then.`}
+					action="Upgrade now"
+					onConfirm={async () => {
+						await post('run', { version: ready.to })
+						toast.success(`Upgrading ${c.s.name} to PostgreSQL ${ready.to}. Each step is in Activity.`)
+					}}
+				/>
+			)}
+			{run?.canGoBack && (
+				<Confirm
+					open={asking === 'back'}
+					onOpenChange={(o) => !o && setAsking(null)}
+					title={`Go back to PostgreSQL ${run.from}?`}
+					desc={`${c.s.name} goes back to the data it had at the upgrade${run.endedAt ? `, ${when(run.endedAt)}` : ''}. Anything written since is lost. The parts that use it stop while it switches.`}
+					action="Go back"
+					onConfirm={async () => {
+						await post('back')
+						toast(`Going back to PostgreSQL ${run.from}. Each step is in Activity.`)
+					}}
+				/>
+			)}
 		</span>
 	)
 }

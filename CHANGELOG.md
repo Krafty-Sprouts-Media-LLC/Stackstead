@@ -7,6 +7,16 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Before you update
+- **Each linked app moves to its own database user at its next deploy.** Until its user has signed in, the app keeps the shared database user. Nothing needs doing; a failed sign-in shows on the part panel and in Alerts.
+- **Slow-query tracking needs Turn on once on existing PostgreSQL databases.** It restarts the database one time and keeps its data. New databases have it from the start.
+
+### Added
+- **Database numbers on the part panel.** PostgreSQL: connections, queries a second, size with this week's growth, and how much is answered from memory. Redis: keys, memory against its limit, and how often a key is found. Also where a PostgreSQL database's time goes, after **Turn on**. Guide: [Databases](/databases/#numbers-and-slow-queries).
+- **Look inside a PostgreSQL database.** Tables largest first, and one SQL question at a time, reading only, for 30 seconds and 1,000 rows at most. Owners can allow changes for 15 minutes after a snapshot; each statement is recorded in Activity. Guide: [Databases](/databases/#look-inside).
+- **Each linked app has its own database user.** It is shown on the part panel and in the database's Settings, and **Change password** changes it without cutting the app off, for admins and owners.
+- **Try a major version on a copy, then upgrade.** Owners try a new PostgreSQL major version on a copy of the newest backup first, and see whether the rows and answers match. A passed try allows **Upgrade now**, which keeps the old data for 7 days so **Go back** can return to it.
+
 ## [0.9.0-rc.1] - 2026-11-26
 
 The first piece of Phase 9: terminals, inside an app's running parts and on a server, with every line recorded, dangerous commands stopped first, and a switch to turn them off per server. Also the first rebuilds from the v6 review: the dashboard's frame, Find anything, the New menu and the Assistant panel. Update with the **Update** button; helpers update themselves. Try it on a test server before production.
