@@ -1,0 +1,70 @@
+// A server's Terminal tab (Phase 9, task 5): owners only, under one plain
+// warning; not offered to anyone else.
+import { screen, within } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Role } from '@/api/types'
+import { ME, mockApi, renderAt } from '@/test/app'
+import { FakeSocket, useFakeTerminal } from '@/test/terminal'
+
+vi.mock('@/components/terminal/xterm', async () => ({
+	makeScreen: (await import('@/test/terminal')).fakeScreen,
+}))
+
+beforeEach(() => {
+	localStorage.clear()
+	useFakeTerminal()
+})
+
+const W = '/api/v1/workspaces/w1'
+const SERVER = {
+	id: 'sv1',
+	name: 'apps-01',
+	hostname: 'apps-01.example',
+	os: 'Ubuntu',
+	osVersion: '24.04',
+	arch: 'amd64',
+	agentVersion: '0.9.0',
+	cpuCount: 4,
+	memTotalBytes: 8 * 2 ** 30,
+	diskTotalBytes: 160 * 2 ** 30,
+	lastSeenAt: new Date().toISOString(),
+	createdAt: '2026-11-01T10:00:00Z',
+	status: 'online',
+	statusSentence: 'Online.',
+	latest: null,
+}
+
+function api(role: Role) {
+	return mockApi({
+		'GET /api/v1/setup/status': { body: { needed: false } },
+		'GET /api/v1/me': { body: { ...ME, workspaces: [{ ...ME.workspaces[0], role }] } },
+		[`GET ${W}/servers`]: { body: { servers: [SERVER] } },
+		[`GET ${W}/servers/sv1`]: { body: SERVER },
+		[`GET ${W}/alerts/count`]: { body: { open: 0, outage: 0 } },
+	})
+}
+
+describe("a server's Terminal tab", () => {
+	it('shows an owner the warning and opens a shell on the server', async () => {
+		api('owner')
+		renderAt('/w1/servers/apps-01/terminal')
+		expect(
+			await screen.findByText(
+				'This is the server itself, under every app on it. What you do here goes around Stackstead, and nothing undoes it. Owners only.',
+			),
+		).toBeInTheDocument()
+		const s = FakeSocket.last()
+		expect(s.url).toContain('/terminals?server=sv1')
+		s.emit({ type: 'opened', as: 'stackstead', closesAfter: 900 })
+		expect(await screen.findByText(/Connected · closes after 15 minutes without input/)).toBeInTheDocument()
+		expect(screen.getByText('Everything typed here is written to Activity.')).toBeInTheDocument()
+	})
+
+	it('is not offered to an admin', async () => {
+		api('admin')
+		renderAt('/w1/servers/apps-01/settings')
+		const tabs = await screen.findByRole('navigation', { name: 'Server sections' })
+		expect(within(tabs).queryByRole('link', { name: 'Terminal' })).not.toBeInTheDocument()
+		expect(FakeSocket.all).toHaveLength(0)
+	})
+})

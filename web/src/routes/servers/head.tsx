@@ -104,7 +104,7 @@ export function ServerHead({ s, tab, onInstall }: { s: Server; tab: ServerTab; o
 							Show install command
 						</button>
 					) : (
-						atLeast(w.role, 'developer') && (
+						atLeast(w.role, 'owner') && (
 							<Go href={`${base}/terminal`} className={buttonVariants({ size: 'sm', variant: 'outline' })}>
 								<TerminalSquareIcon aria-hidden="true" />
 								Terminal
@@ -126,7 +126,7 @@ export function ServerHead({ s, tab, onInstall }: { s: Server; tab: ServerTab; o
 				label="Server sections"
 				tabs={[
 					['Overview', base, tab === 'overview'],
-					...(atLeast(w.role, 'developer')
+					...(atLeast(w.role, 'owner')
 						? [['Terminal', `${base}/terminal`, tab === 'terminal'] as [string, string, boolean]]
 						: []),
 					['Settings', `${base}/settings`, tab === 'settings'],

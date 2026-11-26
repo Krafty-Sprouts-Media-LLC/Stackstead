@@ -29,6 +29,7 @@ import { RunsTab } from '@/routes/apps/part/Runs'
 import { StagedBar } from '@/routes/apps/part/StagedBar'
 import { DomainsSection } from '@/routes/apps/part/settings/Domains'
 import { VariablesSection } from '@/routes/apps/part/settings/Variables'
+import { TerminalTab } from '@/routes/apps/part/Terminal'
 import { SharedVariables } from '@/routes/apps/SharedVariables'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
@@ -197,12 +198,7 @@ function AppSectionView({
 						{(s) => <LogsTab s={s} project={p} env={current} />}
 					</PartChoice>
 				)}
-				{section === 'terminal' && (
-					<Empty
-						title="A terminal in a part: coming soon"
-						text="A shell inside any part of the app, from the browser, with every command kept in Activity. Until then, the logs show what each part writes."
-					/>
-				)}
+				{section === 'terminal' && <TerminalTab p={p} env={current} part={part} href={here} />}
 				{section === 'variables' && current && (
 					<div className="grid grid-cols-1 gap-10">
 						<StagedBar envId={current.id} />
