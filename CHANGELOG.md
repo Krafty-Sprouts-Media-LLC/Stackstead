@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [0.9.0-rc.1] - 2026-11-26
+
+The first piece of Phase 9: terminals, inside an app's running parts and on a server, with every line recorded, dangerous commands stopped first, and a switch to turn them off per server. Also the first rebuilds from the v6 review: the dashboard's frame, Find anything, the New menu and the Assistant panel. Update with the **Update** button; helpers update themselves. Try it on a test server before production.
+
 ### Before you update
 - **Helpers update themselves to use terminals.** A server whose helper has not updated yet says so on its **Terminal** tab: "Update this server's helper to use terminals."
 
@@ -19,6 +23,16 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
   - **Commands that cannot be undone are stopped first**, such as `rm -rf` on a volume, `DROP TABLE` or `FLUSHALL`. **Run it anyway** runs it once and is recorded. On production only owners and admins may. This is a guard against the common mistake and can be beaten; the record still shows every line.
   - **Sessions close by themselves** after 15 minutes without input, and after 4 hours. Each person can have 3 open.
   - **Owners can switch terminals off for a server** in its **Settings**, **Security**. Off closes every terminal on the server and its apps, for everyone.
+
+### Changed
+- **The dashboard's frame matches the v6 drawing.** The window no longer scrolls, only the page does, so the scroll bar sits beside the Assistant. The top bar shows where you are ("Apps › Telema", "Servers › control-01"), names the app that is deploying, and the bell goes to Alerts. The sidebar shows the control server by its name, "Healthy" with its version, and an **Update** tag when a newer version is ready, to everyone. Unsaved changes to any app show in one bar at the bottom of every page.
+- **Find anything and the New menu match the drawing.** Find anything opens with Go to and Do, lists apps, parts and servers as you type, and offers to ask the assistant; the New menu has App, Server and Database for an app. Moving from Dokploy is under Add an app.
+- **The Assistant panel matches the drawing.** It runs the full height beside the page, with Ask and Waiting, suggestions above the question box, and a first line saying which page you are on.
+
+### Known issues
+- More screens are still being rebuilt to the v6 drawing (an app's page, Home, the control server, Settings and others): the list is in `docs/notes/v6-match/14-gap-audit.md`. Restart every part and Move to another server are greyed as Coming soon ([#546](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/546)).
+- Database tools and going back to any second are designed and planned, not yet built.
+- Two vulnerabilities sit in libraries Stackstead includes but never calls ([#484](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/484)).
 
 ## [0.8.0-rc.7] - 2026-11-26
 
