@@ -110,6 +110,8 @@ var partTabs = map[string][2]string{
 	"variables": {"variables", ""},
 	"source":    {"settings", "code"},
 	"resources": {"settings", "parts"},
+	// An app's Notifications, where its limits are.
+	"notifications": {"settings", "notifications"},
 }
 
 // servicePage links to a part, as a tab of its app with the part and its
@@ -159,6 +161,7 @@ func (r *Rules) sweep(ctx context.Context, now time.Time) error {
 		(subject_kind = 'server' and not exists (select 1 from servers where id = alerts.subject_id and removed_at is null)) or
 		(subject_kind = 'check' and not exists (select 1 from uptime_checks where id = alerts.subject_id)) or
 		(subject_kind = 'checkin' and not exists (select 1 from checkins where id = alerts.subject_id)) or
+		(subject_kind = 'limit' and not exists (select 1 from limits where id = alerts.subject_id)) or
 		(subject_kind = 'backup-storage' and not exists (select 1 from backup_storages where id = alerts.subject_id)))`, now)
 	return err
 }
@@ -229,7 +232,7 @@ func (r *Rules) Tick(ctx context.Context) error {
 			errs = append(errs, r.stoppedRule(ctx, s, now))
 		}
 	}
-	errs = append(errs, r.serverRules(ctx, now))
+	errs = append(errs, r.serverRules(ctx, now), r.limitsRule(ctx, now))
 	return errors.Join(errs...)
 }
 

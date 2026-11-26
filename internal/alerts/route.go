@@ -62,6 +62,12 @@ func serviceOf(ctx context.Context, q db.Querier, a Alert) *uuid.UUID {
 		_ = q.QueryRow(ctx, `select service_id from uptime_checks where id = $1`, a.SubjectID).Scan(&id)
 	case "checkin":
 		_ = q.QueryRow(ctx, `select service_id from checkins where id = $1`, a.SubjectID).Scan(&id)
+	case "limit":
+		// The part it watches, or an app's first web part: the app decides its routing.
+		_ = q.QueryRow(ctx, `select coalesce(l.service_id, (select s.id from services s where s.environment_id = l.environment_id
+			and coalesce((coalesce(s.live_settings, s.settings) ->> 'port')::int, 0) > 0 order by s.created_at, s.id limit 1),
+			(select s.id from services s where s.environment_id = l.environment_id order by s.created_at, s.id limit 1))
+			from limits l where l.id = $1`, a.SubjectID).Scan(&id)
 	}
 	return id
 }
