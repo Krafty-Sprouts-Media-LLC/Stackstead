@@ -19,23 +19,23 @@ func TestNewDatabaseArchives(t *testing.T) {
 	pg := f.db(t, "orders-db", "postgres", "17", nil)
 	s, _ := services.Get(ctx, f.pool, admin, f.ws, pg)
 	d, _ := databases.Of(s)
-	if !d.Archive || d.Generation == "" || !slices.Equal(s.Settings.Command, databases.ArchiveCommand) || !databases.ArchiveOn(s) {
-		t.Fatalf("new PostgreSQL: archive %v, generation %q, command %v", d.Archive, d.Generation, s.Settings.Command)
+	if !d.Archive || !proto.ValidTimeline(d.Timeline) || !slices.Equal(s.Settings.Command, databases.ArchiveCommand(d.Timeline)) || !databases.ArchiveOn(s) {
+		t.Fatalf("new PostgreSQL: archive %v, timeline %q, command %v", d.Archive, d.Timeline, s.Settings.Command)
 	}
-	for _, want := range []string{"archive_mode=on", "archive_command=. " + proto.WALGEnvFile + " && wal-g wal-push %p", "archive_timeout=60s"} {
+	for _, want := range []string{"archive_mode=on", "archive_command=. " + proto.WALGEnvFile(d.Timeline) + " && wal-g wal-push %p", "archive_timeout=60s"} {
 		if !slices.Contains(s.Settings.Command, want) {
 			t.Errorf("command lacks %q", want)
 		}
 	}
-	if p := databases.WALPrefix(pg, d.Generation); !strings.HasPrefix(p, "stackstead/wal/"+pg.String()+"/") {
+	if p := databases.WALPrefix(pg, d.Timeline); !strings.HasPrefix(p, "stackstead/wal/"+pg.String()+"/") {
 		t.Fatalf("prefix %s", p)
 	}
 	// Each database has its own generation.
 	other := f.db(t, "other-db", "postgres", "17", nil)
 	o, _ := services.Get(ctx, f.pool, admin, f.ws, other)
 	od, _ := databases.Of(o)
-	if od.Generation == d.Generation {
-		t.Fatal("two databases share a generation")
+	if od.Timeline == d.Timeline {
+		t.Fatal("two databases share a timeline")
 	}
 	rd := f.db(t, "cache", "redis", "8", nil)
 	r, _ := services.Get(ctx, f.pool, admin, f.ws, rd)

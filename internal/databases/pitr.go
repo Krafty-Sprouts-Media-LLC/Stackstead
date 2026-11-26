@@ -16,11 +16,11 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
-// NewGeneration names a new place for a database's changes. Each starts
-// with a base backup, so two timelines never share one.
-func NewGeneration() string { return uuid.Must(uuid.NewV7()).String() }
+// NewTimeline names a new history for a database (Settings.Timeline).
+func NewTimeline() string { return uuid.Must(uuid.NewV7()).String() }
 
 // WALPrefix is where a database's changes of one generation go, under its
 // storage's own prefix.
@@ -45,7 +45,7 @@ func Running(s services.Service) (services.Settings, Settings, bool) {
 // ArchiveOn reports whether a database sends its changes, by what it runs.
 func ArchiveOn(s services.Service) bool {
 	st, d, ok := Running(s)
-	return ok && d.Engine == Postgres && d.Archive && d.Generation != "" && slices.Equal(st.Command, ArchiveCommand)
+	return ok && d.Engine == Postgres && d.Archive && proto.ValidTimeline(d.Timeline) && slices.Equal(st.Command, ArchiveCommand(d.Timeline))
 }
 
 // EnableArchive sets a PostgreSQL database to send its changes, in its
@@ -68,9 +68,9 @@ func EnableArchive(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID)
 		return s, false, actions.Invalid(s.Name + " has not started yet. It keeps every change from its first start.")
 	}
 	withStatements = !StatementsOn(s)
-	d.Statements, d.Archive, d.Generation = true, true, NewGeneration()
+	d.Statements, d.Archive, d.Timeline = true, true, NewTimeline()
 	raw, _ := json.Marshal(d)
-	cmd, _ := json.Marshal(ArchiveCommand)
+	cmd, _ := json.Marshal(ArchiveCommand(d.Timeline))
 	_, err = tx.Exec(ctx, `update services set
 		settings = jsonb_set(jsonb_set(settings, '{database}', $3::jsonb), '{command}', $4::jsonb),
 		live_settings = jsonb_set(jsonb_set(live_settings, '{database}', $3::jsonb), '{command}', $4::jsonb)

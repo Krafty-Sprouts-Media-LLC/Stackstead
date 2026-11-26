@@ -6,11 +6,17 @@ Spec: `docs/superpowers/specs/2026-11-26-phase-9-point-in-time-design.md`, 5.1 a
 ## What it does
 
 - New PostgreSQL databases start with `archive_mode=on`,
-  `archive_command='. /run/stackstead/walg.env && wal-g wal-push %p'` and
-  `archive_timeout=60s` (`databases.ArchiveCommand`, which also loads
-  pg_stat_statements). Each gets a generation id in its settings; its changes
-  go to `stackstead/wal/<database id>/<generation>` in its storage. Task 2
-  moves generations into their own table and starts new ones.
+  `archive_command='. /run/stackstead/<timeline>/walg.env && wal-g wal-push %p'`
+  and `archive_timeout=60s` (`databases.ArchiveCommand(timeline)`, which also
+  loads pg_stat_statements). A **timeline** is the database's history since it
+  was made, or since a restore, an Undo or an upgrade replaced its data. It is
+  in the database's settings and in its command, so replacing the data starts
+  a container that reads another key file: the old data's last changes go to
+  the old place, the new data's to the new, and two histories never mix.
+  Until task 2 adds generations, changes go to
+  `stackstead/wal/<database id>/<timeline>`.
+- WAL-G runs with `WALG_PREVENT_WAL_OVERWRITE=true`: a file already sent is
+  never replaced by a different one.
 - `database.pitr.on` (admins and owners) turns it on for an older database:
   the same version and settings are deployed again, one restart. When where
   its time goes was off too, it comes on in the same restart, and Activity
@@ -23,7 +29,8 @@ Spec: `docs/superpowers/specs/2026-11-26-phase-9-point-in-time-design.md`, 5.1 a
 - The helper derives the database's WAL-G key in memory (HKDF-SHA256 of the
   workspace key with the database id, 32 bytes, libsodium) and writes
   `walg.env` (0400, owned by postgres, uid 999) into
-  `/run/stackstead/walg/<database id>` on the server. That folder must be on
+  `/run/stackstead/walg/<database id>/<timeline>` on the server; a timeline
+  no longer listed has its file removed. That folder must be on
   a tmpfs; anything else is refused. It is mounted read-only at
   `/run/stackstead` in the database's container.
 - WAL-G v3.0.10 (`wal-g-pg-22.04-amd64.tar.gz`, `wal-g-pg-22.04-aarch64.tar.gz`)

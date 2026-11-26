@@ -41,10 +41,11 @@ import (
 
 // DefaultWALGRunRoot is where each database's memory-only folder is on the
 // server: /run is a tmpfs on every systemd server. The database with id X
-// gets DefaultWALGRunRoot/X as proto.WALGEnvDir.
+// gets DefaultWALGRunRoot/X as proto.WALGEnvDir, and timeline T's file is
+// DefaultWALGRunRoot/X/T/walg.env (proto.WALGEnvFile).
 const DefaultWALGRunRoot = "/run/stackstead/walg"
 
-// walgEnvName is the file's name in the folder (proto.WALGEnvFile inside).
+// walgEnvName is the file's name in a timeline's folder.
 const walgEnvName = "walg.env"
 
 // postgresUID is the postgres user in the official Debian PostgreSQL images
@@ -160,6 +161,8 @@ func walgEnv(key []byte, storage proto.Repo, prefix string) ([]byte, error) {
 		{"AWS_SECRET_ACCESS_KEY", storage.SecretKey},
 		{"WALG_LIBSODIUM_KEY", hex.EncodeToString(key)},
 		{"WALG_LIBSODIUM_KEY_TRANSFORM", "hex"},
+		// A file already sent is never replaced by a different one.
+		{"WALG_PREVENT_WAL_OVERWRITE", "true"},
 	} {
 		b.WriteString("export " + kv[0] + "=" + shQuote(kv[1]) + "\n")
 	}
@@ -201,17 +204,23 @@ func (r *Reconciler) walgDir(serviceID string) string {
 	return filepath.Join(root, serviceID)
 }
 
-// writeArchives writes each sending database's key file, before any copy
-// is started. A database whose file cannot be written has it removed, so
-// its sending fails and says so, never a silent gap.
+// writeArchives writes each sending database's key files, one per timeline
+// listed, before any copy is started. A file that cannot be written is
+// removed, so its sending fails and says so, never a silent gap; so is the
+// file of a timeline no longer listed for a listed database.
 func (r *Reconciler) writeArchives(ctx context.Context, d proto.Desired) []error {
 	var errs []error
 	sends := false
+	listed := map[string]map[string]bool{}
 	for _, a := range d.Archives {
-		if a.ServiceID == "" || strings.ContainsAny(a.ServiceID, `/\.`) {
+		if a.ServiceID == "" || strings.ContainsAny(a.ServiceID, `/\.`) || !proto.ValidTimeline(a.Timeline) {
 			continue
 		}
-		dir := r.walgDir(a.ServiceID)
+		if listed[a.ServiceID] == nil {
+			listed[a.ServiceID] = map[string]bool{}
+		}
+		listed[a.ServiceID][a.Timeline] = true
+		dir := filepath.Join(r.walgDir(a.ServiceID), a.Timeline)
 		var err error
 		if a.Off {
 			err = WriteWALGOff(dir)
@@ -222,6 +231,14 @@ func (r *Reconciler) writeArchives(ctx context.Context, d proto.Desired) []error
 		if err != nil {
 			_ = RemoveWALGEnv(dir)
 			errs = append(errs, fmt.Errorf("could not write where database %s sends its changes: %w", a.ServiceID, err))
+		}
+	}
+	for svc, timelines := range listed {
+		old, _ := os.ReadDir(r.walgDir(svc))
+		for _, e := range old {
+			if e.IsDir() && !timelines[e.Name()] {
+				_ = RemoveWALGEnv(filepath.Join(r.walgDir(svc), e.Name()))
+			}
 		}
 	}
 	if sends && r.WALG != nil {

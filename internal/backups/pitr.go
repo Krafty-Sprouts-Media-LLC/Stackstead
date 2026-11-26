@@ -32,7 +32,7 @@ func (d *Deps) ArchiveFor(ctx context.Context, q db.Querier, server uuid.UUID, s
 		return proto.Archive{}, false
 	}
 	_, set, _ := databases.Running(s)
-	a := proto.Archive{ServiceID: s.ID.String()}
+	a := proto.Archive{ServiceID: s.ID.String(), Timeline: set.Timeline}
 	var storage uuid.UUID
 	err := q.QueryRow(ctx, `select ps.storage_id from service_backup b
 		join backup_policy_storages ps on ps.policy_id = b.policy_id
@@ -46,7 +46,8 @@ func (d *Deps) ArchiveFor(ctx context.Context, q db.Querier, server uuid.UUID, s
 		d.logf("could not read where %s sends its changes: %v", s.Name, err)
 		return a, true
 	}
-	a.Prefix = databases.WALPrefix(s.ID, set.Generation)
+	// Until generations have their own record (task 2), one per timeline.
+	a.Prefix = databases.WALPrefix(s.ID, set.Timeline)
 	st, err := GetStorage(ctx, q, s.WorkspaceID, storage)
 	if err != nil {
 		d.logf("could not read the storage %s sends its changes to: %v", s.Name, err)

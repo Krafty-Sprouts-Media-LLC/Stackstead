@@ -10,9 +10,9 @@ import "slices"
 // container's environment or Docker's config.
 const (
 	// WALGEnvDir is the memory-only folder inside the database's container.
+	// Each timeline of the database has its own walg.env in a folder of its
+	// own there (WALGEnvFile).
 	WALGEnvDir = "/run/stackstead"
-	// WALGEnvFile is the file archive_command reads each time.
-	WALGEnvFile = WALGEnvDir + "/walg.env"
 	// WALGBinDir is where the pinned WAL-G binary is, read-only, inside the
 	// database's container.
 	WALGBinDir = "/opt/stackstead/walg"
@@ -22,12 +22,35 @@ const (
 	ArchiveOffFlag = "archive_mode=off"
 )
 
-// ArchiveFlags are the PostgreSQL settings that send each change with WAL-G.
-// archive_timeout sends at least once a minute while there are writes.
-var ArchiveFlags = []string{
-	"-c", ArchiveOnFlag,
-	"-c", "archive_command=. " + WALGEnvFile + " && wal-g wal-push %p",
-	"-c", "archive_timeout=60s",
+// WALGEnvFile is the file archive_command reads each time, for one
+// timeline. A timeline is the database's history since it was made, or
+// since a restore, an Undo or a major version upgrade replaced its data: a
+// copy that starts on replaced data reads another file, so it can never
+// send into the place the data it replaced sent to.
+func WALGEnvFile(timeline string) string { return WALGEnvDir + "/" + timeline + "/walg.env" }
+
+// ValidTimeline reports whether t can name a timeline folder.
+func ValidTimeline(t string) bool {
+	if t == "" || len(t) > 64 {
+		return false
+	}
+	for _, c := range t {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && c != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+// ArchiveFlags are the PostgreSQL settings that send each change with WAL-G
+// for one timeline. archive_timeout sends at least once a minute while there
+// are writes.
+func ArchiveFlags(timeline string) []string {
+	return []string{
+		"-c", ArchiveOnFlag,
+		"-c", "archive_command=. " + WALGEnvFile(timeline) + " && wal-g wal-push %p",
+		"-c", "archive_timeout=60s",
+	}
 }
 
 // Archives reports whether a container started with cmd sends its changes.
@@ -51,6 +74,8 @@ func ArchiveOff(cmd []string) []string {
 // and a test copy never gets it.
 type Archive struct {
 	ServiceID string `json:"serviceId"`
+	// Timeline names the key file's folder (WALGEnvFile).
+	Timeline string `json:"timeline"`
 	// Off means no backup policy covers the database: nothing is kept, and
 	// archive_command reports each file done without sending it.
 	Off bool `json:"off,omitempty"`

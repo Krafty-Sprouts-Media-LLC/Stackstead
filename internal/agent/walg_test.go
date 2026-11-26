@@ -68,6 +68,7 @@ func TestWALGKeyFileIsMemoryOnly0400(t *testing.T) {
 		`export AWS_SECRET_ACCESS_KEY='it'\''s-secret'`,
 		"export WALG_LIBSODIUM_KEY='" + hex.EncodeToString(key) + "'",
 		"export WALG_LIBSODIUM_KEY_TRANSFORM='hex'",
+		"export WALG_PREVENT_WAL_OVERWRITE='true'",
 		"export PATH='" + proto.WALGBinDir + "'",
 	} {
 		if !strings.Contains(body, want) {
@@ -131,10 +132,10 @@ func archiveWorld(t *testing.T) (state, run string, w *startWatch, desired proto
 	key = bytes.Repeat([]byte{0x42}, 32)
 	wrapped, _ := keywrap.Wrap(priv.PublicKey(), key)
 	db := proto.DesiredService{ID: "db1", Name: "db", Image: "postgres:18", Replicas: 1, OneCopyAtATime: true,
-		Command: append([]string{"postgres"}, proto.ArchiveFlags...), Env: map[string]string{"POSTGRES_USER": "app"}}
+		Command: append([]string{"postgres"}, proto.ArchiveFlags("0a1")...), Env: map[string]string{"POSTGRES_USER": "app"}}
 	desired = proto.Desired{Revision: 1, Services: []proto.DesiredService{db},
-		Archives: []proto.Archive{{ServiceID: "db1", Repo: walgRepo, Prefix: "stackstead/wal/db1/g1", Wrapped: wrapped}}}
-	w = &startWatch{fakeDocker: newFakeDocker(), found: map[string]bool{}, dir: func(id string) string { return filepath.Join(run, id) }}
+		Archives: []proto.Archive{{ServiceID: "db1", Timeline: "0a1", Repo: walgRepo, Prefix: "stackstead/wal/db1/g1", Wrapped: wrapped}}}
+	w = &startWatch{fakeDocker: newFakeDocker(), found: map[string]bool{}, dir: func(id string) string { return filepath.Join(run, id, "0a1") }}
 	return state, run, w, desired, key
 }
 
@@ -150,7 +151,7 @@ func TestKeyNotInServiceOrEnv(t *testing.T) {
 	}
 	walgKey, _ := agent.WALGKey(key, "db1")
 	hexKey := hex.EncodeToString(walgKey)
-	b, _ := os.ReadFile(filepath.Join(run, "db1", "walg.env"))
+	b, _ := os.ReadFile(filepath.Join(run, "db1", "0a1", "walg.env"))
 	if !strings.Contains(string(b), hexKey) {
 		t.Fatal("the key file lacks the key")
 	}
@@ -223,20 +224,20 @@ func TestKeyThatCannotOpenRemovesFile(t *testing.T) {
 	if err := r.Apply(context.Background(), desired); err == nil || !strings.Contains(err.Error(), "sends its changes") {
 		t.Fatalf("err = %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(run, "db1", "walg.env")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(run, "db1", "0a1", "walg.env")); !os.IsNotExist(err) {
 		t.Fatal("an out-of-date key file was left in place")
 	}
 }
 
 func TestNoPolicyDropsChanges(t *testing.T) {
 	state, run, w, desired, _ := archiveWorld(t)
-	desired.Archives[0] = proto.Archive{ServiceID: "db1", Off: true}
+	desired.Archives[0] = proto.Archive{ServiceID: "db1", Timeline: "0a1", Off: true}
 	r, _ := agent.NewReconciler(w, state)
 	r.WALGRunRoot = run
 	if err := r.Apply(context.Background(), desired); err != nil {
 		t.Fatal(err)
 	}
-	b, err := os.ReadFile(filepath.Join(run, "db1", "walg.env"))
+	b, err := os.ReadFile(filepath.Join(run, "db1", "0a1", "walg.env"))
 	if err != nil || !strings.Contains(string(b), "exit 0") || strings.Contains(string(b), "AWS") {
 		t.Fatalf("file %q %v", b, err)
 	}
@@ -308,5 +309,41 @@ func TestWALGDownloadFailsOnNon200(t *testing.T) {
 	}
 	if _, err := os.Stat(w.Bin()); !os.IsNotExist(err) {
 		t.Fatal("something was kept")
+	}
+}
+
+// A database's data was replaced (a restore, Undo, an upgrade): the copy on
+// the new data reads its own timeline's file; the old timeline's file goes
+// once it is no longer listed, so nothing on the old data sends into a place
+// it no longer owns.
+func TestTimelinesKeepTheirOwnFiles(t *testing.T) {
+	state, run, w, desired, _ := archiveWorld(t)
+	r, _ := agent.NewReconciler(w, state)
+	r.WALGRunRoot = run
+	if err := r.Apply(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	desired.Revision = 2
+	old := desired.Archives[0]
+	nw := old
+	nw.Timeline, nw.Prefix = "0b2", "stackstead/wal/db1/g2"
+	desired.Archives = []proto.Archive{old, nw}
+	if err := r.Apply(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	read := func(tl string) string {
+		b, _ := os.ReadFile(filepath.Join(run, "db1", tl, "walg.env"))
+		return string(b)
+	}
+	if !strings.Contains(read("0a1"), "/wal/db1/g1'") || !strings.Contains(read("0b2"), "/wal/db1/g2'") {
+		t.Fatalf("t1 %q\nt2 %q", read("0a1"), read("0b2"))
+	}
+	desired.Revision = 3
+	desired.Archives = []proto.Archive{nw}
+	if err := r.Apply(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	if read("0a1") != "" || read("0b2") == "" {
+		t.Fatal("the old timeline's file stayed, or the new one went")
 	}
 }

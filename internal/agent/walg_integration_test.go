@@ -40,11 +40,11 @@ func TestWALSegmentSentEncrypted(t *testing.T) {
 
 	id := uuid.NewString()
 	ds := proto.DesiredService{ID: id, Name: "orders-db", Image: "postgres:18", Replicas: 1, OneCopyAtATime: true,
-		Command: append([]string{"postgres"}, proto.ArchiveFlags...), StopGrace: 10 * time.Second,
+		Command: append([]string{"postgres"}, proto.ArchiveFlags("0a1")...), StopGrace: 10 * time.Second,
 		Env: map[string]string{"POSTGRES_USER": "app", "POSTGRES_PASSWORD": "pw", "POSTGRES_DB": "app"}}
 	prefix := "stackstead/wal/" + id + "/g1"
 	if err := w.r.Apply(ctx, proto.Desired{Revision: 1, Services: []proto.DesiredService{ds},
-		Archives: []proto.Archive{{ServiceID: id, Repo: w.repo, Prefix: prefix, Wrapped: w.wrapped}}}); err != nil {
+		Archives: []proto.Archive{{ServiceID: id, Timeline: "0a1", Repo: w.repo, Prefix: prefix, Wrapped: w.wrapped}}}); err != nil {
 		t.Fatal(err)
 	}
 	name := proto.ContainerName(ds, 1)
@@ -90,7 +90,7 @@ func TestWALSegmentSentEncrypted(t *testing.T) {
 	}
 	fetch := func(extra string) (string, error) {
 		var out bytes.Buffer
-		msg, err := w.d.ExecIn(ctx, name, []string{"sh", "-c", ". " + proto.WALGEnvFile + extra + " && wal-g wal-fetch " + seg + " /tmp/seg && cat /tmp/seg && rm -f /tmp/seg"}, nil, &out)
+		msg, err := w.d.ExecIn(ctx, name, []string{"sh", "-c", ". " + proto.WALGEnvFile("0a1") + extra + " && wal-g wal-fetch " + seg + " /tmp/seg && cat /tmp/seg && rm -f /tmp/seg"}, nil, &out)
 		return out.String(), func() error {
 			if err != nil {
 				return &execErr{err, msg}

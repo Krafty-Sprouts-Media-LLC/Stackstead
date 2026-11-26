@@ -17,13 +17,13 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 )
 
-func (w *world) archivingDatabase(t *testing.T, name, generation string) uuid.UUID {
+func (w *world) archivingDatabase(t *testing.T, name, timeline string) uuid.UUID {
 	t.Helper()
 	id := w.database(t, name)
-	cmd, _ := json.Marshal(databases.ArchiveCommand)
+	cmd, _ := json.Marshal(databases.ArchiveCommand(timeline))
 	if _, err := w.pool.Exec(context.Background(), `update services set settings = jsonb_set(jsonb_set(settings, '{command}', $2::jsonb),
-		'{database}', settings->'database' || jsonb_build_object('archive', true, 'statements', true, 'generation', $3::text)) where id = $1`,
-		id, cmd, generation); err != nil {
+		'{database}', settings->'database' || jsonb_build_object('archive', true, 'statements', true, 'timeline', $3::text)) where id = $1`,
+		id, cmd, timeline); err != nil {
 		t.Fatal(err)
 	}
 	return id
@@ -44,7 +44,7 @@ func TestArchiveForPolicyPrimary(t *testing.T) {
 	f.join(t, w, w.server)
 	d := w.withBackups(t, f)
 	ctx := context.Background()
-	db := w.archivingDatabase(t, "orders-db", "gen1")
+	db := w.archivingDatabase(t, "orders-db", "0a1")
 	plain := w.database(t, "plain-db")
 
 	if _, ok := d.ArchiveFor(ctx, w.pool, w.server, w.get(t, plain)); ok {
@@ -70,7 +70,7 @@ func TestArchiveForPolicyPrimary(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, ok = d.ArchiveFor(ctx, w.pool, w.server, w.get(t, db))
-	if !ok || a.Off || a.ServiceID != db.String() || a.Prefix != "stackstead/wal/"+db.String()+"/gen1" {
+	if !ok || a.Off || a.ServiceID != db.String() || a.Prefix != "stackstead/wal/"+db.String()+"/0a1" || a.Timeline != "0a1" {
 		t.Fatalf("archive = %+v %v", a, ok)
 	}
 	if a.Repo.URL != "s3:https://s3.eu-central-003.backblazeb2.com/shop-backups/stackstead/"+w.ws.String() || a.Repo.SecretKey != "K003-very-secret" {

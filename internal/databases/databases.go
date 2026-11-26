@@ -51,9 +51,11 @@ var (
 var StatementsCommand = []string{"postgres", "-c", "shared_preload_libraries=pg_stat_statements"}
 
 // ArchiveCommand is StatementsCommand that also sends each change off the
-// server with WAL-G (proto.ArchiveFlags), so it can go back to any second.
-// Archiving, too, only takes effect at a start.
-var ArchiveCommand = append(slices.Clone(StatementsCommand), proto.ArchiveFlags...)
+// server with WAL-G (proto.ArchiveFlags), for one timeline, so it can go
+// back to any second. Archiving, too, only takes effect at a start.
+func ArchiveCommand(timeline string) []string {
+	return append(slices.Clone(StatementsCommand), proto.ArchiveFlags(timeline)...)
+}
 
 // Paths inside the database containers.
 const (
@@ -82,10 +84,12 @@ type Settings struct {
 	// Archive is whether a PostgreSQL database sends each change off the
 	// server as it happens (going back to any second). New databases have
 	// it; older ones get it with Turn on, which restarts them once.
-	// Generation names where its changes go now, under
-	// stackstead/wal/<database id>/ in its storage.
-	Archive    bool   `json:"archive,omitempty"`
-	Generation string `json:"generation,omitempty"`
+	// Timeline names its history since it was made, or since a restore, an
+	// Undo or an upgrade replaced its data: each has its own key file
+	// (proto.WALGEnvFile) and its own place in the storage, so two histories
+	// never mix.
+	Archive  bool   `json:"archive,omitempty"`
+	Timeline string `json:"timeline,omitempty"`
 	// User and DBName are a Postgres database's user and database; empty
 	// means app. Only an imported database has others: it keeps its own.
 	User   string `json:"user,omitempty"`
@@ -218,8 +222,8 @@ func plan(d *Settings, name string) (image, tag string, st services.Settings, er
 		var path string
 		image, tag, path = postgresImage(*d)
 		st.Port = 5432
-		st.Command = ArchiveCommand
-		d.Statements, d.Archive, d.Generation = true, true, NewGeneration()
+		d.Statements, d.Archive, d.Timeline = true, true, NewTimeline()
+		st.Command = ArchiveCommand(d.Timeline)
 		st.Volumes = []services.Volume{{Name: "db-" + name, Path: path}}
 		if d.User != "" && !pgName.MatchString(d.User) || d.DBName != "" && !pgName.MatchString(d.DBName) {
 			return "", "", st, actions.Invalid("A database user or name may use letters, digits, _ . and -, at most 63 characters.")

@@ -84,7 +84,9 @@ func TestArchiveTurnOnRestartsOnce(t *testing.T) {
 		t.Fatalf("activity = %q", summary)
 	}
 	des := h.lastDesired()
-	if len(des.Services) != 1 || !slices.Equal(des.Services[0].Command, databases.ArchiveCommand) {
+	s0, _ := services.Get(ctx, f.pool, admin, f.ws, db)
+	_, set, _ := databases.Running(s0)
+	if len(des.Services) != 1 || !proto.ValidTimeline(set.Timeline) || !slices.Equal(des.Services[0].Command, databases.ArchiveCommand(set.Timeline)) {
 		t.Fatalf("desired = %+v", des.Services)
 	}
 	if len(des.Archives) != 1 || des.Archives[0].ServiceID != db.String() {
@@ -128,7 +130,7 @@ func TestArchiveTurnOnWithStatementsOn(t *testing.T) {
 }
 
 func TestTestCopyNoKeyNoArchive(t *testing.T) {
-	live := proto.DesiredService{ID: uuid.NewString(), Name: "db", Image: "postgres:18", Command: databases.ArchiveCommand, Replicas: 1,
+	live := proto.DesiredService{ID: uuid.NewString(), Name: "db", Image: "postgres:18", Command: databases.ArchiveCommand("0a1"), Replicas: 1,
 		Env: map[string]string{"POSTGRES_USER": "app"}}
 	c := deploys.TestCopy(live, uuid.NewString(), "db-restore-x", uuid.New(), nil)
 	if proto.Archives(c.Command) || !slices.Contains(c.Command, proto.ArchiveOffFlag) {

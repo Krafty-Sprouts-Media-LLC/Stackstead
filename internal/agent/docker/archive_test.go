@@ -10,7 +10,7 @@ import (
 )
 
 func TestArchiveMounts(t *testing.T) {
-	live := proto.DesiredService{ID: "db1", Command: append([]string{"postgres"}, proto.ArchiveFlags...)}
+	live := proto.DesiredService{ID: "db1", Command: append([]string{"postgres"}, proto.ArchiveFlags("0a1")...)}
 	m := docker.ArchiveMounts(live, "/run/stackstead/walg", "/var/lib/stackstead-agent/walg")
 	if len(m) != 2 || m[0].Source != "/run/stackstead/walg/db1" || m[0].Target != proto.WALGEnvDir || !m[0].ReadOnly ||
 		m[1].Source != "/var/lib/stackstead-agent/walg" || m[1].Target != proto.WALGBinDir || !m[1].ReadOnly {
