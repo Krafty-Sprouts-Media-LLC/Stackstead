@@ -46,11 +46,14 @@ export function ProjectStandard({
 	projectId,
 	appName,
 	canTick,
+	hasDatabase = false,
 }: {
 	ws: string
 	projectId: string
 	appName: string
 	canTick: boolean
+	/** Whether a part of the app is a database Stackstead runs. */
+	hasDatabase?: boolean
 }) {
 	const qc = useQueryClient()
 	const assistant = useOptionalAssistant()
@@ -66,6 +69,22 @@ export function ProjectStandard({
 	const todo = q.data.filter((n) => n.kind === 'todo')
 	const exceptions = q.data.filter((n) => n.kind === 'exception')
 	const done = todo.filter((n) => n.doneAt).length
+	const jobs: [string, string][] = [
+		['Address, HTTPS, routing', "Stackstead's proxy, certificates by themselves"],
+		['Compression, security headers', 'The proxy: zstd and gzip; headers unless the app sends its own'],
+		['Upload size', 'Set on each domain, on its Domains'],
+		['Health', 'Checked before going live and every minute after'],
+		['Copies, deploys, rollback', 'One switch at a time; any of the last 5 versions'],
+		['Scheduled jobs', 'Scheduled parts, alerted when one fails or is missed'],
+		[
+			'Databases and backups',
+			hasDatabase ? 'Run by Stackstead, with backups on the Backups page' : 'No database',
+		],
+		['Logs and usage', 'Kept 14 days, with alerts'],
+	]
+	const gets = ['PORT', 'PUBLIC_URL', 'STACKSTEAD_APP', 'STACKSTEAD_PART', 'STACKSTEAD_ENVIRONMENT'].concat(
+		hasDatabase ? ['DATABASE_URL'] : [],
+	)
 	return (
 		<div className="grid gap-10 xl:flex">
 			<div className="grid min-w-0 content-start gap-9 xl:flex-1">
@@ -123,14 +142,42 @@ export function ProjectStandard({
 							{exceptions.map((n) => (
 								<li key={n.id} className="flex items-start gap-2 text-warn-ink">
 									<Icon name="triangle-alert" className="mt-0.5 size-4 shrink-0" />
-									<span>{n.text}</span>
+									<span className="min-w-0 flex-1">{n.text}</span>
+									<span className="flex shrink-0 items-center gap-2">
+										<Button variant="outline" size="sm" disabled>
+											Move to the Stackstead way
+										</Button>
+										<span className="rounded-md bg-sunken px-1.5 text-tag font-medium whitespace-nowrap text-ink-3">
+											Coming soon
+										</span>
+									</span>
 								</li>
 							))}
 						</ul>
 					)}
 				</Section>
+				<Section title={`What Stackstead does for ${appName}`}>
+					<dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2.5 text-ui">
+						{jobs.map(([job, how]) => (
+							<div key={job} className="contents">
+								<dt className="font-medium">{job}</dt>
+								<dd className="text-ink-2">{how}</dd>
+							</div>
+						))}
+					</dl>
+				</Section>
 			</div>
 			<aside className="grid content-start gap-5 text-ui xl:w-65 xl:shrink-0">
+				<div>
+					<p className="text-note text-ink-3">What {appName} gets</p>
+					<div className="mt-1 flex flex-wrap gap-1.5">
+						{gets.map((v) => (
+							<code key={v} className="rounded bg-sunken px-1.5 py-0.5 text-tag">
+								{v}
+							</code>
+						))}
+					</div>
+				</div>
 				<div>
 					<p className="text-note text-ink-3">What every app does itself</p>
 					<p className="mt-1 leading-7 text-ink-2">{BY_ITSELF}</p>
