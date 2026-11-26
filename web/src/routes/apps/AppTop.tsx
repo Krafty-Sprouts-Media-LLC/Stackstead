@@ -2,13 +2,15 @@
 // tile, name and state; its address, server and live version; Ask, Deploy and
 // More; its tabs; and, with more than one environment, which one is shown. One
 // component for every tab, so an app looks the same wherever you land on it.
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { EllipsisIcon, ExternalLinkIcon, RocketIcon, ServerIcon, SparklesIcon } from 'lucide-react'
 import { useState } from 'react'
+import { toast } from 'sonner'
 import { alertsQuery } from '@/api/alerts'
 import { appMapQuery } from '@/api/app-map'
 import { type Project, projectNotesQuery, stagedQuery, workspaceDeploymentsQuery } from '@/api/apps'
+import { restartEnvironment } from '@/api/restart'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { Dot } from '@/components/dot'
 import { Go } from '@/components/link'
@@ -67,6 +69,11 @@ export function AppTop({
 	const [ownDeploy, setOwnDeploy] = useState(false)
 	const deploying = deployOpen ?? ownDeploy
 	const setDeploying = onDeployOpen ?? setOwnDeploy
+	const restartAll = useMutation({
+		mutationFn: () => restartEnvironment(w.id, current?.id ?? ''),
+		onSuccess: () => toast.success(`Restarting every part of ${p.name}`),
+		onError: (e: Error) => toast.error(e.message),
+	})
 	const [adding, setAdding] = useState(false)
 	const [addingEnv, setAddingEnv] = useState(false)
 
@@ -188,9 +195,11 @@ export function AppTop({
 									<DropdownMenuItem onClick={() => setAddingEnv(true)}>Add an environment</DropdownMenuItem>
 								)}
 								{dev && (
-									<DropdownMenuItem disabled title="Coming soon">
+									<DropdownMenuItem
+										disabled={!current || restartAll.isPending}
+										onClick={() => restartAll.mutate()}
+									>
 										Restart every part
-										<span className="ml-auto text-tag text-ink-3">Coming soon</span>
 									</DropdownMenuItem>
 								)}
 								{dev && (
