@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react'
 import type { Environment, Project, Service } from '@/api/apps'
 import { Seg } from '@/components/seg'
 import { StateWord } from '@/components/state'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { LogSearch, ProjectLogSearch } from '@/routes/apps/part/Search'
@@ -129,7 +130,11 @@ function LiveLogs({ s }: { s: Service }) {
 	const { lines, state } = useServiceLogs(w.id, s.id, s.status !== 'new')
 	const [q, setQ] = useState('')
 	const [stream, setStream] = useState<'all' | 'stderr'>('all')
-	const shown = lines.filter(
+	// Pause holds the lines on screen; new ones wait until Follow is pressed.
+	const [paused, setPaused] = useState(false)
+	const [held, setHeld] = useState(lines)
+	const source = paused ? held : lines
+	const shown = source.filter(
 		(l) =>
 			(stream === 'all' || l.stream === stream) && (!q || l.text.toLowerCase().includes(q.toLowerCase())),
 	)
@@ -168,12 +173,27 @@ function LiveLogs({ s }: { s: Service }) {
 						['stderr', 'Errors (stderr)'],
 					]}
 				/>
-				<span className="ml-auto">{s.status !== 'new' && <StreamStatus state={state} />}</span>
+				<span className="ml-auto flex items-center gap-2">
+					{s.status !== 'new' && <StreamStatus state={state} />}
+					<Button
+						variant="outline"
+						size="sm"
+						disabled={s.status === 'new'}
+						onClick={() => {
+							if (!paused) setHeld(lines)
+							setPaused(!paused)
+						}}
+					>
+						{paused ? 'Follow' : 'Pause'}
+					</Button>
+				</span>
 			</div>
 			<LogView lines={shown} height="h-140" empty={empty} />
 			<p className="mt-2 text-note text-ink-3">
-				The last 500 lines come first, then new ones as they happen. Secret values are replaced with ••••
-				before they leave the control server.
+				{paused
+					? 'Paused. New lines wait until you press Follow.'
+					: 'The last 500 lines come first, then new ones as they happen.'}{' '}
+				Secret values are replaced with •••• before they leave the control server.
 			</p>
 		</>
 	)
