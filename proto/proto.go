@@ -64,6 +64,9 @@ type Hello struct {
 	// started, and the rules it added for the web proxy (issue 456). Nil from
 	// helpers older than that, or that could not look.
 	Firewall *Firewall `json:"firewall,omitempty"`
+	// Caps lists what the helper can do beyond its protocol level
+	// (terminals); nil from helpers older than Phase 9.
+	Caps *HelperCaps `json:"caps,omitempty"`
 }
 
 // Firewall kinds a helper can find.
