@@ -183,7 +183,7 @@ function AppSectionView({
 				)}
 				{section === 'metrics' && (
 					<PartChoice env={current} part={part} href={here}>
-						{(s) => <MetricsTab s={s} />}
+						{(s) => <MetricsTab s={s} p={p} />}
 					</PartChoice>
 				)}
 				{section === 'logs' && (

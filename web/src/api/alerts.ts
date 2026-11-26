@@ -129,6 +129,8 @@ export const RULES: Record<string, string> = {
 	'backup-failing': 'Backup failing. A backup of an app fails. It ends when one succeeds.',
 	'backup-late': 'Backups late. Nothing was backed up in time. It ends when a backup succeeds.',
 	'storage-full': 'Storage nearly full. A backup storage holds 95% of its limit. It ends under 90%.',
+	limit:
+		'Over your limit. A measure you chose (requests, response time, errors, CPU or memory) stays past your limit for the minutes you chose. It ends after 5 minutes back under.',
 	'wrong-port':
 		'Wrong port. An app part listens, but on none of the port visitors are sent to, for a minute after its deploy. It ends when it listens there.',
 	unreachable:
