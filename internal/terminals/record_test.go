@@ -119,12 +119,12 @@ func TestNoEchoNotRecorded(t *testing.T) {
 func TestSecretValueMasked(t *testing.T) {
 	w := setup(t)
 	w.must(t, w.people[tenancy.RoleOwner], "variable.set", map[string]any{"environmentId": w.env, "serviceId": w.web,
-		"name": "STRIPE_KEY", "value": "sk_live_abcdef123456", "secret": true})
+		"name": "STRIPE_KEY", "value": "tok_fixture_abcdef123456", "secret": true})
 	s, _ := w.open(tenancy.RoleDeveloper, w.part())
-	w.typeIn(s, "curl -u sk_live_abcdef123456: https://api.stripe.com\r")
+	w.typeIn(s, "curl -u tok_fixture_abcdef123456: https://api.stripe.com\r")
 	w.helperSays(s, proto.TypeTermCommand, proto.TermCommand{StreamID: s.Stream, Line: "export PASSWORD=hunter22"})
 	got := w.settled(t, s, 2)
-	if strings.Contains(strings.Join(got, "\n"), "sk_live_abcdef123456") || strings.Contains(strings.Join(got, "\n"), "hunter22") {
+	if strings.Contains(strings.Join(got, "\n"), "tok_fixture_abcdef123456") || strings.Contains(strings.Join(got, "\n"), "hunter22") {
 		t.Fatalf("a secret reached Activity: %v", got)
 	}
 	equal(t, got, "typed: curl -u [hidden]: https://api.stripe.com", "ran: export PASSWORD=[hidden]")

@@ -14,3 +14,5 @@ a01bff1f6722b98ee0fa4702a01d17b6423b06a5:redesign/v3/service-variables.html:gene
 614f9ca4df5e9ab591ca94b8f178e3658d8f7d09:internal/agent/docker/build_test.go:generic-api-key:23
 7c8ad48afaf1bb18188c448139ed4b7f0f3d1d80:docs/prototype/demo-v4/src/pages/infra/db-phase2.tsx:generic-api-key:39
 f0e2766ea5ae0652caef504246c10eafe550d6b1:internal/variables/variables_test.go:stripe-access-token:172
+13e280b4589e3505d94a2e78e667a585f318ec84:internal/terminals/record_test.go:stripe-access-token:122
+13e280b4589e3505d94a2e78e667a585f318ec84:internal/terminals/record_test.go:stripe-access-token:127
