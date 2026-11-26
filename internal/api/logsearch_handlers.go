@@ -8,12 +8,14 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/loglevel"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/logs"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
@@ -25,7 +27,7 @@ import (
 
 var (
 	errNoLogRange  = invalid("Choose a time range to search, with its start before its end.")
-	errBadLogLevel = invalid("Choose a level: error or warn, or none for every line.")
+	errBadLogLevel = invalid("Choose a level: debug, info, warn or error, or none for every line.")
 	errLogsOffline = &Error{Status: 503, Code: "unavailable", Message: "The server running this app is not connected, so its kept output cannot be searched right now."}
 )
 
@@ -45,6 +47,20 @@ func (s *server) logService(w http.ResponseWriter, r *http.Request) (services.Se
 		return services.Service{}, uuid.Nil, false
 	}
 	return x, server, true
+}
+
+// logLevels reads the level filters of a search: level (only that level) and
+// min (that level and above, so min=warn is warnings and errors). Either is
+// debug, info, warn or error; omitted means every line.
+func logLevels(w http.ResponseWriter, v url.Values, logf func(string, ...any)) (level, min string, ok bool) {
+	level, min = v.Get("level"), v.Get("min")
+	for _, l := range []string{level, min} {
+		if l != "" && !loglevel.Valid(l) {
+			WriteError(w, errBadLogLevel, logf)
+			return "", "", false
+		}
+	}
+	return level, min, true
 }
 
 // runLogJob sends a log job and answers with its page, masked.
@@ -79,13 +95,12 @@ func (s *server) searchLogs(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, errNoLogRange, s.Logf)
 		return
 	}
-	level := v.Get("level")
-	if level != "" && level != "error" && level != "warn" {
-		WriteError(w, errBadLogLevel, s.Logf)
+	level, minLevel, ok := logLevels(w, v, s.Logf)
+	if !ok {
 		return
 	}
 	s.runLogJob(w, r, x, server, proto.JobLogSearch, proto.LogQuery{ServiceID: x.ID.String(), From: from, To: to,
-		Text: v.Get("q"), Level: level, Cursor: v.Get("cursor")})
+		Text: v.Get("q"), Level: level, MinLevel: minLevel, Cursor: v.Get("cursor")})
 }
 
 func (s *server) logsAround(w http.ResponseWriter, r *http.Request) {
@@ -268,9 +283,8 @@ func (s *server) searchProjectLogs(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, errNoLogRange, s.Logf)
 		return
 	}
-	level := v.Get("level")
-	if level != "" && level != "error" && level != "warn" {
-		WriteError(w, errBadLogLevel, s.Logf)
+	level, minLevel, ok := logLevels(w, v, s.Logf)
+	if !ok {
 		return
 	}
 	envName := strings.TrimSpace(v.Get("env"))
@@ -315,7 +329,7 @@ func (s *server) searchProjectLogs(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
-	q := proto.LogQuery{From: from, To: to, Text: v.Get("q"), Level: level, Cursor: v.Get("cursor"), Buckets: defaultProjectLogBuckets}
+	q := proto.LogQuery{From: from, To: to, Text: v.Get("q"), Level: level, MinLevel: minLevel, Cursor: v.Get("cursor"), Buckets: defaultProjectLogBuckets}
 	merged, err := logs.SearchParts(ctx, s.LogJobs, parts, q, clean)
 	if err != nil {
 		WriteError(w, err, s.Logf)

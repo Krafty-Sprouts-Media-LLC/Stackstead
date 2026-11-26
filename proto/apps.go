@@ -394,7 +394,9 @@ type LogLine struct {
 	Stream    string    `json:"stream"` // stdout or stderr
 	Text      string    `json:"text"`
 	Container string    `json:"container"`
-	// Level is a guess from the words in the line: error, warn or empty.
+	// Level is a guess from what the line says and its words: debug, info,
+	// warn or error. Empty from a helper that predates levels (the control
+	// server fills it in).
 	Level string `json:"level,omitempty"`
 	// Cursor finds a kept line again (search results only).
 	Cursor string `json:"cursor,omitempty"`
@@ -423,11 +425,12 @@ type LogQuery struct {
 	ServiceID string    `json:"serviceId"`
 	From      time.Time `json:"from"`
 	To        time.Time `json:"to"`
-	Text      string    `json:"text,omitempty"`   // matched as plain text, whatever its case
-	Level     string    `json:"level,omitempty"`  // error or warn
-	Cursor    string    `json:"cursor,omitempty"` // continue below this line
-	Limit     int       `json:"limit,omitempty"`  // at most 500
-	Around    string    `json:"around,omitempty"` // a line's cursor, for JobLogAround
+	Text      string    `json:"text,omitempty"`     // matched as plain text, whatever its case
+	Level     string    `json:"level,omitempty"`    // only this level: debug, info, warn or error
+	MinLevel  string    `json:"minLevel,omitempty"` // this level and above (warn means warn and error)
+	Cursor    string    `json:"cursor,omitempty"`   // continue below this line
+	Limit     int       `json:"limit,omitempty"`    // at most 500
+	Around    string    `json:"around,omitempty"`   // a line's cursor, for JobLogAround
 	// Buckets is how many time slices to count over [From, To); 0 means none.
 	Buckets int `json:"buckets,omitempty"`
 	// CountParts asks for Counts (and NewestAt) without buckets. Find anything

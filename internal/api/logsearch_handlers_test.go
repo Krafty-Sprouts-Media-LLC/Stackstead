@@ -73,6 +73,23 @@ func TestLogSearchSendsRangeAndText(t *testing.T) {
 		!j.Logs.From.Equal(from) || !j.Logs.To.Equal(to) {
 		t.Fatalf("job = %+v %+v", j, j.Logs)
 	}
+	// A minimum level reaches the helper; a level that does not exist is refused.
+	rangeQ := "?from=" + url.QueryEscape(from.Format(time.RFC3339)) + "&to=" + url.QueryEscape(to.Format(time.RFC3339))
+	if code, out := e.do(c, "GET", base+rangeQ+"&min=warn", nil); code != 200 {
+		t.Fatalf("min=warn = %d %v", code, out)
+	}
+	jobs.mu.Lock()
+	minSent := jobs.last.Logs.MinLevel
+	jobs.mu.Unlock()
+	if minSent != "warn" {
+		t.Fatalf("min level sent = %q, want warn", minSent)
+	}
+	if code, _ := e.do(c, "GET", base+rangeQ+"&min=loud", nil); code != 422 {
+		t.Fatalf("min=loud = %d, want 422", code)
+	}
+	if code, _ := e.do(c, "GET", base+rangeQ+"&level=info", nil); code != 200 {
+		t.Fatalf("level=info = %d, want 200", code)
+	}
 	if code, _ := e.do(c, "GET", base+"/around?cursor=2026-11-18.7", nil); code != 200 {
 		t.Fatalf("around = %d", code)
 	}

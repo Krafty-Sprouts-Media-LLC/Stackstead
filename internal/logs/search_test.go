@@ -196,3 +196,21 @@ func TestCountsPerPart(t *testing.T) {
 		t.Fatalf("by part = %+v", by)
 	}
 }
+
+func TestSearchFillsLevelForHelpersWithoutOne(t *testing.T) {
+	svc, server := uuid.New(), uuid.New()
+	jobs := &fakeJobs{pages: map[string]proto.LogPage{svc.String(): {Lines: []proto.LogLine{
+		{Text: "ready"}, {Text: "WARN slow"}, {Text: "ERROR boom", Level: "error"},
+	}}}}
+	page, err := logs.Search(context.Background(), jobs, server, proto.JobLogSearch, proto.LogQuery{ServiceID: svc.String()}, func(s string) string { return s })
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, l := range page.Lines {
+		got = append(got, l.Level)
+	}
+	if len(got) != 3 || got[0] != "info" || got[1] != "warn" || got[2] != "error" {
+		t.Fatalf("levels = %v", got)
+	}
+}
