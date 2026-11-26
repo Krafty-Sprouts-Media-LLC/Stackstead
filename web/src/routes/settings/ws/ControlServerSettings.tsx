@@ -14,7 +14,7 @@ import {
 import { PlatformAssistant } from '@/routes/settings/AssistantSettings'
 import { ControlSettings } from '@/routes/settings/ControlSettings'
 import { ControlUpdates } from '@/routes/settings/ControlUpdates'
-import { type Line, SettingsPane, type SettingsSection } from '@/routes/settings/engine'
+import { type Line, SettingLine, SettingsPane, type SettingsSection } from '@/routes/settings/engine'
 import { PeopleSettings } from '@/routes/settings/PeopleSettings'
 import { PlatformBackup } from '@/routes/settings/PlatformBackup'
 import { PlatformMcp } from '@/routes/settings/PlatformMcp'
@@ -62,6 +62,42 @@ const KEPT: Line[] = [
 	},
 ]
 
+/** The lines above Stackstead's own backup: the hourly switch and its time, not yet on the server. */
+const OWN_BACKUP: Line[] = [
+	{
+		k: 'own-on',
+		label: 'Back up Stackstead itself',
+		type: 'switch',
+		value: true,
+		def: true,
+		soon: 'turning the hourly backup off and on from here. It runs every hour today.',
+		tip: 'Its database and its data folder, every hour, to the storage below.',
+	},
+	{
+		k: 'own-at',
+		label: 'At',
+		type: 'pick',
+		value: 'hourly',
+		def: 'hourly',
+		opts: [['hourly', 'Every hour']],
+		soon: 'choosing a time of day for the backup. It runs every hour today.',
+		tip: 'Backups stay as they are until the server can run them at a chosen time.',
+	},
+]
+
+function OwnBackup() {
+	return (
+		<>
+			<div className="lines">
+				{OWN_BACKUP.map((l) => (
+					<SettingLine key={l.k} l={l} />
+				))}
+			</div>
+			<PlatformBackup />
+		</>
+	)
+}
+
 /** The control server's Settings tab, at one section. */
 export function ControlSettingsPane({ section }: { section: ControlSection }) {
 	const w = useCurrentWorkspace()
@@ -75,7 +111,7 @@ export function ControlSettingsPane({ section }: { section: ControlSection }) {
 			bare: true,
 		},
 		{ id: 'kept', name: 'What is kept', icon: BoxIcon, lines: KEPT },
-		{ id: 'backup', name: 'Its own backup', icon: ShieldCheckIcon, custom: <PlatformBackup />, bare: true },
+		{ id: 'backup', name: 'Its own backup', icon: ShieldCheckIcon, custom: <OwnBackup />, bare: true },
 		{
 			id: 'people',
 			name: 'People on this installation',
