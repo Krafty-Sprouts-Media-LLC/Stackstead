@@ -29,7 +29,7 @@ export type LimitDraft = {
 
 /** What a measure is called in the sentence, and how its value is written. */
 const MEASURES: Record<LimitMeasure, { noun: string; pick: string; unit: string }> = {
-	requests: { noun: 'requests a minute', pick: 'Requests a minute', unit: 'a minute' },
+	requests: { noun: 'requests a minute', pick: 'Requests a minute', unit: '' },
 	response_ms: { noun: 'response time', pick: 'Response time (half answer within)', unit: 'ms' },
 	errors_pct: { noun: 'errors', pick: 'Errors (share of requests)', unit: '% of requests' },
 	cpu_pct: { noun: 'CPU', pick: 'CPU (share of its part)', unit: '%' },
@@ -144,7 +144,7 @@ function LimitForm({ p, draft, onDone }: { p: Project; draft: LimitDraft; onDone
 					value={f.value}
 					onChange={(e) => set('value', e.target.value)}
 				/>
-				<span className="text-ink-3">{m.unit}</span>
+				{m.unit && <span className="text-ink-3">{m.unit}</span>}
 				<span>for</span>
 				<Input
 					aria-label="Minutes"
