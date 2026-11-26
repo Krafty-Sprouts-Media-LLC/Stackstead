@@ -163,7 +163,7 @@ describe('service page', () => {
 			},
 			[`POST ${W}/variables/v1/reveal`]: { body: { value: 'sk_live_51abc' } },
 		})
-		renderAt('/w1/apps/p1/variables?part=s1')
+		renderAt('/w1/apps/p1/settings?part=s1&sec=variables')
 		const row = (await screen.findByText('STRIPE_SECRET_KEY', { selector: 'td *' })).closest(
 			'tr',
 		) as HTMLElement
@@ -195,7 +195,7 @@ describe('service page', () => {
 				},
 			},
 		})
-		renderAt('/w1/apps/p1/variables?part=s1')
+		renderAt('/w1/apps/p1/settings?part=s1&sec=variables')
 		const row = (await screen.findByText('STRIPE_SECRET_KEY', { selector: 'td *' })).closest(
 			'tr',
 		) as HTMLElement
@@ -213,7 +213,7 @@ describe('service page', () => {
 				return { body: { discarded: 1, pending: staged.length } }
 			},
 		})
-		renderAt('/w1/apps/p1/variables?part=s1')
+		renderAt('/w1/apps/p1/settings?part=s1&sec=variables')
 		expect(await screen.findByText('2 changes not deployed yet')).toBeInTheDocument()
 
 		await userEvent.click(screen.getByRole('button', { name: 'Review' }))
@@ -254,7 +254,7 @@ describe('service page', () => {
 				},
 			},
 		})
-		renderAt('/w1/apps/p1/variables?part=s1')
+		renderAt('/w1/apps/p1/settings?part=s1&sec=variables')
 		expect(await screen.findByText('1 change not deployed yet')).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Discard all' })).not.toBeInTheDocument()
 		await userEvent.click(screen.getByRole('button', { name: 'Review' }))
@@ -350,7 +350,7 @@ describe('service page', () => {
 		const calls = api('admin', {
 			[`POST ${W}/services/s1/domains`]: { body: { host: 'shop.example.com' } },
 		})
-		renderAt('/w1/apps/p1/domains?part=s1')
+		renderAt('/w1/apps/p1/settings?part=s1&sec=domains')
 		await userEvent.type(await screen.findByRole('textbox', { name: 'New domain' }), 'shop.example.com')
 		await userEvent.click(screen.getByRole('button', { name: 'More options' }))
 		await userEvent.click(screen.getByRole('checkbox', { name: /Send visitors from http to https/ }))
