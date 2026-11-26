@@ -6,6 +6,7 @@ import (
 	"context"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/holdpipe"
 )
 
 // DockerTerms opens terminals inside copies through d.
@@ -21,7 +22,7 @@ func (t dockerTerms) ImageDir(ctx context.Context, id string) (string, error) {
 	return t.d.ImageDir(ctx, id)
 }
 
-func (t dockerTerms) Fifo(ctx context.Context, id, name string) (string, error) {
+func (t dockerTerms) Fifo(ctx context.Context, id, name string) (*holdpipe.Pipe, error) {
 	return t.d.Fifo(ctx, id, name)
 }
 
