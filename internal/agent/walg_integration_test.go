@@ -80,7 +80,9 @@ func TestWALSegmentSentEncrypted(t *testing.T) {
 	psql := func(sql string) string { t.Helper(); return run("psql", "-U", "app", "-d", "app", "-tAc", sql) }
 	deadline := time.Now().Add(2 * time.Minute)
 	for {
-		if _, err := w.d.ExecIn(ctx, name, []string{"pg_isready", "-U", "app"}, nil, &bytes.Buffer{}); err == nil {
+		// Over TCP: the image's first-start server, which answers on its
+		// socket before it has made the database, listens on no address.
+		if _, err := w.d.ExecIn(ctx, name, []string{"pg_isready", "-h", "127.0.0.1", "-U", "app", "-d", "app"}, nil, &bytes.Buffer{}); err == nil {
 			break
 		}
 		if time.Now().After(deadline) {
