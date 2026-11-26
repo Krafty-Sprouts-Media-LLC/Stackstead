@@ -247,9 +247,12 @@ func (r *Reconciler) writeArchive(dir string, a proto.Archive) error {
 const WALGVersion = "3.0.10"
 
 // walgSums are the SHA-256 checksums of the release's
-// wal-g-pg-ubuntu-22.04-<arch>.tar.gz, as the owner pinned them. Until they
-// are pinned, WAL-G is not downloaded and sending fails, saying so.
-var walgSums = map[string]string{}
+// wal-g-pg-22.04-<amd64|aarch64>.tar.gz, as the owner pinned them (they
+// match GitHub's recorded digests and the release's own .sha256 files).
+var walgSums = map[string]string{
+	"amd64": "5dac31ca337fda10a0e22cf722ee751cd64d4b972fb99fe3cedac1f73f5a2fa4",
+	"arm64": "d1b720fc1f6f716939fbf29c32b755994dd96a9b374de03cdab607d036bfaea7",
+}
 
 // WALG keeps the pinned WAL-G binary in Dir, which is given read-only to
 // databases that send their changes (as proto.WALGBinDir).
@@ -313,7 +316,7 @@ func (w *WALG) Ensure(ctx context.Context) error {
 	if want == "" {
 		return fmt.Errorf("WAL-G %s's checksum for %s is not pinned in this version of Stackstead", WALGVersion, arch)
 	}
-	file := "wal-g-pg-ubuntu-22.04-" + name
+	file := "wal-g-pg-22.04-" + name
 	url := "https://github.com/wal-g/wal-g/releases/download/v" + WALGVersion + "/" + file + ".tar.gz"
 	get := w.Get
 	if get == nil {
@@ -346,23 +349,39 @@ func (w *WALG) Ensure(ctx context.Context) error {
 	return os.Rename(tmp, w.Bin())
 }
 
-// untarOne reads the file named name from a .tar.gz.
+// untarOne reads the binary from a .tar.gz: the file named name, or else
+// the one regular file named wal-g*.
 func untarOne(raw []byte, name string) ([]byte, error) {
 	zr, err := gzip.NewReader(bytes.NewReader(raw))
 	if err != nil {
 		return nil, err
 	}
 	tr := tar.NewReader(zr)
+	var other []byte
+	others := 0
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
+			if others == 1 {
+				return other, nil
+			}
 			return nil, fmt.Errorf("%s is not in it", name)
 		}
 		if err != nil {
 			return nil, err
 		}
-		if h.Typeflag == tar.TypeReg && path.Base(h.Name) == name {
+		if h.Typeflag != tar.TypeReg {
+			continue
+		}
+		base := path.Base(h.Name)
+		if base == name {
 			return io.ReadAll(io.LimitReader(tr, 300<<20))
+		}
+		if strings.HasPrefix(base, "wal-g") {
+			others++
+			if other, err = io.ReadAll(io.LimitReader(tr, 300<<20)); err != nil {
+				return nil, err
+			}
 		}
 	}
 }

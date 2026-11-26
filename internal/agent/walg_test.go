@@ -16,6 +16,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -254,7 +256,7 @@ func tarGz(t *testing.T, name string, body []byte) []byte {
 
 func TestWALGOnlyAtPinnedChecksum(t *testing.T) {
 	ctx := context.Background()
-	raw := tarGz(t, "wal-g-pg-ubuntu-22.04-aarch64", []byte("#!/bin/sh\necho wal-g\n"))
+	raw := tarGz(t, "wal-g-pg-22.04-aarch64", []byte("#!/bin/sh\necho wal-g\n"))
 	sum := sha256.Sum256(raw)
 	var asked string
 	get := func(_ context.Context, url string) (io.ReadCloser, error) {
@@ -279,11 +281,32 @@ func TestWALGOnlyAtPinnedChecksum(t *testing.T) {
 	if err := w.Ensure(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasSuffix(asked, "/v"+agent.WALGVersion+"/wal-g-pg-ubuntu-22.04-aarch64.tar.gz") {
+	if !strings.HasSuffix(asked, "/v"+agent.WALGVersion+"/wal-g-pg-22.04-aarch64.tar.gz") {
 		t.Fatalf("downloaded %s", asked)
 	}
 	fi, err := os.Stat(w.Bin())
 	if err != nil || fi.Mode().Perm()&0o111 == 0 {
 		t.Fatalf("binary %v %v", fi, err)
+	}
+}
+
+func TestWALGDownloadFailsOnNon200(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "Not Found", http.StatusNotFound)
+	}))
+	defer srv.Close()
+	if body, err := agent.HTTPGet(context.Background(), srv.URL+"/wal-g.tar.gz"); err == nil {
+		_ = body.Close()
+		t.Fatal("a 404 page was taken as the download")
+	}
+	// Through Ensure: nothing hashed, nothing kept.
+	w := &agent.WALG{Dir: t.TempDir(), Arch: "amd64", Get: func(ctx context.Context, _ string) (io.ReadCloser, error) {
+		return agent.HTTPGet(ctx, srv.URL+"/missing")
+	}}
+	if err := w.Ensure(context.Background()); err == nil || !strings.Contains(err.Error(), "404") {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := os.Stat(w.Bin()); !os.IsNotExist(err) {
+		t.Fatal("something was kept")
 	}
 }

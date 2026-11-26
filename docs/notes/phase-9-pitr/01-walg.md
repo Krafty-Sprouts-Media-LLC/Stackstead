@@ -26,11 +26,12 @@ Spec: `docs/superpowers/specs/2026-11-26-phase-9-point-in-time-design.md`, 5.1 a
   `/run/stackstead/walg/<database id>` on the server. That folder must be on
   a tmpfs; anything else is refused. It is mounted read-only at
   `/run/stackstead` in the database's container.
-- WAL-G v3.0.10 (`wal-g-pg-ubuntu-22.04-<arch>.tar.gz`) is downloaded by the
-  helper, used only at its pinned SHA-256, and mounted read-only at
-  `/opt/stackstead/walg`. **The checksums are not pinned yet** (the owner is
-  pasting them); until then the helper says it cannot download WAL-G and the
-  real-database test skips.
+- WAL-G v3.0.10 (`wal-g-pg-22.04-amd64.tar.gz`, `wal-g-pg-22.04-aarch64.tar.gz`)
+  is downloaded by the helper, used only at the SHA-256 the owner pinned
+  (`5dac31ca…2fa4` and `d1b720fc…aea7`, matching GitHub's recorded digests and
+  the release's `.sha256` files), and mounted read-only at
+  `/opt/stackstead/walg`. A download that answers anything but 200 fails
+  before anything is hashed, so a missing file is never taken for the archive.
 - Test copies (restore, restore tests, upgrade tries) run `archive_mode=off`
   and get neither mount.
 
@@ -60,7 +61,7 @@ Spec: `docs/superpowers/specs/2026-11-26-phase-9-point-in-time-design.md`, 5.1 a
   policy drops; WAL-G only at its pinned checksum.
 - `internal/agent/walg_integration_test.go`: PostgreSQL 18 with WAL-G and an
   S3 bucket; a WAL file is sent and reads back with the key, not without.
-  Skips until the checksums are pinned. It uses rclone's S3 server, as the
+  It uses rclone's S3 server, as the
   backup tests do, rather than MinIO.
 - `internal/agent/docker/archive_test.go`: only a sending database gets the
   mounts; a copy gets none.
