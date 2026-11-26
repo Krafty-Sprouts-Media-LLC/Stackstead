@@ -191,6 +191,8 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 									onClose={() => setSelected(null)}
 									developer={dev}
 									admin={atLeast(w.role, 'admin')}
+									owner={atLeast(w.role, 'owner')}
+									appName={p.name}
 									env={q ? shown?.name : undefined}
 								/>
 							)}
