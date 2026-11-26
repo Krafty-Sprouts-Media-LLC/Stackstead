@@ -350,6 +350,7 @@ func getDatabase(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID) (
 // RegisterActions adds the database actions to reg.
 func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 	registerInsideActions(reg)
+	registerChangesActions(reg)
 	reg.Register(actions.Definition{
 		Name: "database.create", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {

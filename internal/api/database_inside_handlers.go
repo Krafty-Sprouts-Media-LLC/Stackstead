@@ -22,6 +22,12 @@ func (s *server) mountDatabaseInside(h func(string, http.HandlerFunc)) {
 	sess := func(fn http.HandlerFunc) http.HandlerFunc { return s.requireSession(false, s.requireWorkspace(fn)) }
 	h("GET /api/v1/workspaces/{ws}/services/{id}/inside/tables", sess(s.insideTables))
 	h("POST /api/v1/workspaces/{ws}/services/{id}/inside/query", sess(s.insideQuery))
+	h("GET /api/v1/workspaces/{ws}/services/{id}/inside/changes", sess(s.changesState))
+	h("POST /api/v1/workspaces/{ws}/services/{id}/inside/changes", sess(s.changesStart))
+	h("POST /api/v1/workspaces/{ws}/services/{id}/inside/changes/ping", sess(s.changesPing))
+	h("POST /api/v1/workspaces/{ws}/services/{id}/inside/changes/try", sess(s.changesTry))
+	h("POST /api/v1/workspaces/{ws}/services/{id}/inside/changes/run", sess(s.changesRun))
+	h("DELETE /api/v1/workspaces/{ws}/services/{id}/inside/changes", sess(s.changesEnd))
 }
 
 // errInsideOffline is a database whose server cannot be reached.
@@ -29,7 +35,7 @@ var errInsideOffline = &Error{Status: 503, Code: "server_offline", Message: "The
 
 // insideError writes a refusal to look inside as forbidden.
 func (s *server) insideError(w http.ResponseWriter, err error) {
-	if errors.Is(err, databases.ErrInsideForbidden) {
+	if errors.Is(err, databases.ErrInsideForbidden) || errors.Is(err, databases.ErrChangesOwnersOnly) {
 		WriteError(w, &Error{Status: 403, Code: "forbidden", Message: err.Error()}, s.Logf)
 		return
 	}

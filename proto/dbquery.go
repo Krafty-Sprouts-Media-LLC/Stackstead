@@ -12,6 +12,8 @@ const JobDBQuery JobKind = "dbQuery"
 const (
 	DBQueryTables = "tables" // the tables, largest first
 	DBQueryRead   = "read"   // one question, as the read-only user
+	DBQueryTry    = "try"    // one change, as the owner, rolled back: how many rows
+	DBQueryRun    = "run"    // one change, as the owner, for real
 )
 
 // DBQueryJob is a JobDBQuery's question.
@@ -34,6 +36,8 @@ type DBQueryResult struct {
 	Ms        int64       `json:"ms"`
 	Error     string      `json:"error,omitempty"`
 	Tables    []DBTable   `json:"tables,omitempty"`
+	// Affected is how many rows a change (try or run) changed or would change.
+	Affected int64 `json:"affected"`
 }
 
 // DBTable is one table: its size with indexes and rows (Estimated over a

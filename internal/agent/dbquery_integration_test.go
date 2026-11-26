@@ -106,3 +106,65 @@ func TestInsideLimits(t *testing.T) {
 		t.Fatalf("the stopped question still runs: %q", out.String())
 	}
 }
+
+// count asks the database how many tasks match where, as its owner.
+func count(t *testing.T, d *docker.Driver, name, where string) string {
+	t.Helper()
+	var out bytes.Buffer
+	if _, err := d.ExecIn(context.Background(), name, []string{"psql", "-X", "-tA", "-U", "shop", "-d", "orders", "-c", "select count(*) from tasks where " + where}, nil, &out); err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(out.String())
+}
+
+func TestChangeTriedThenRun(t *testing.T) {
+	d, name, _ := insideDB(t)
+	ctx := context.Background()
+	change := func(sql string, try bool) *proto.DBQueryResult {
+		return changeQuery(ctx, d, name, "shop", "orders", "c1", sql, try)
+	}
+
+	// A try says how many rows and changes none.
+	got := change("UPDATE tasks SET status = 'done' WHERE status = 'open' AND id <= 12;", true)
+	if got.Error != "" || got.Affected != 8 {
+		t.Fatalf("try = %+v", got)
+	}
+	if n := count(t, d, name, "status = 'done' and id <= 12"); n != "4" {
+		t.Fatalf("the try changed rows: %s done", n)
+	}
+	// Even a try that removes a table keeps it.
+	if got := change("DROP TABLE users", true); got.Error != "" {
+		t.Fatalf("try drop = %+v", got)
+	}
+	if got := change("SELECT count(*) FROM users", true); got.Error != "" || got.Affected != 1 {
+		t.Fatalf("users after a tried drop = %+v", got)
+	}
+	// A try cannot commit what it did.
+	if got := change("COMMIT", true); got.Error == "" {
+		t.Fatalf("commit in a try = %+v", got)
+	}
+
+	// The run changes them.
+	got = change("UPDATE tasks SET status = 'done' WHERE status = 'open' AND id <= 12", false)
+	if got.Error != "" || got.Affected != 8 {
+		t.Fatalf("run = %+v", got)
+	}
+	if n := count(t, d, name, "status = 'done' and id <= 12"); n != "12" {
+		t.Fatalf("after the run: %s done", n)
+	}
+
+	// The database's own error, without the wrapping, and nothing changed.
+	got = change("UPDATE tasks SET id = 1 WHERE id = 2", false)
+	if !strings.Contains(got.Error, "duplicate key value violates unique constraint") || strings.Contains(got.Error, "ss-rows") ||
+		strings.Contains(got.Error, "do $") || !strings.HasSuffix(got.Error, "It was rolled back, so nothing was changed.") {
+		t.Fatalf("error = %q", got.Error)
+	}
+	if got := change(`\! touch /tmp/pwned`, false); !strings.Contains(got.Error, "backslash") {
+		t.Fatalf("psql command = %+v", got)
+	}
+	// Text that looks like the wrapping's end stays inside the statement.
+	got = change("UPDATE tasks SET note = '$ss_x$ end $$' WHERE id = 1", false)
+	if got.Error != "" || got.Affected != 1 {
+		t.Fatalf("quoting = %+v", got)
+	}
+}

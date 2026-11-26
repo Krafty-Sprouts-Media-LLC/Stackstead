@@ -380,6 +380,8 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Restic: (&backups.LocalRestic{Dir: filepath.Join(cfg.DataDir, "tools")}).Run, Dump: backups.PgDump(cfg.DatabaseURL),
 		Now: time.Now, Logf: logf, Notify: &alerts.Backups{E: alertEngine}}
 	go platform.Run(runCtx)
+	// Changes to a database that ran out (15 minutes, or the page closed) end.
+	go databases.EndRunOut(runCtx, pool, reg, logf)
 	// The control server updating itself (design 2026-11-20): the hourly
 	// check of the release bucket, starting an update (backing Stackstead up
 	// first) and the automatic window. The router registers the actions.
