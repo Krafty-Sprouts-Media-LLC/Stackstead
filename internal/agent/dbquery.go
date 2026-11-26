@@ -108,7 +108,13 @@ func (r *Reconciler) dbQuery(ctx context.Context, j proto.Job) proto.JobResult {
 		res.DBQuery = r.readQuery(ctx, ex, name, owner, db, j.ID, q)
 		return res
 	case proto.DBQueryTry, proto.DBQueryRun:
-		res.DBQuery = changeQuery(ctx, ex, name, owner, db, j.ID, q.SQL, q.Mode == proto.DBQueryTry)
+		res.DBQuery = changeQuery(ctx, ex, name, owner, db, j.ID, q.SQL, q.Mode == proto.DBQueryTry, changeTimeout(q.TimeoutMs))
+		return res
+	case proto.DBQueryStop:
+		if err := stopChangesIn(ctx, ex, name, owner, db); err != nil {
+			return fail("Could not stop the changes running: %v", err)
+		}
+		res.DBQuery = &proto.DBQueryResult{}
 		return res
 	}
 	return fail("Unknown look inside: %q.", q.Mode)
