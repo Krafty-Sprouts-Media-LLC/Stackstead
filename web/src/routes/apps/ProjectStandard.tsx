@@ -157,11 +157,11 @@ export function ProjectStandard({
 					)}
 				</Section>
 				<Section title={`What Stackstead does for ${appName}`}>
-					<dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2.5 text-ui">
+					<dl className="grid gap-2.5 text-ui">
 						{jobs.map(([job, how]) => (
-							<div key={job} className="contents">
-								<dt className="font-medium">{job}</dt>
-								<dd className="text-ink-2">{how}</dd>
+							<div key={job} className="flex flex-wrap gap-x-6 gap-y-1">
+								<dt className="w-44 shrink-0 font-medium">{job}</dt>
+								<dd className="min-w-0 text-ink-2">{how}</dd>
 							</div>
 						))}
 					</dl>
