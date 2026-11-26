@@ -62,6 +62,10 @@ window.SETTINGS = {
 				if (p.external) { out.push({ k: p.id + '.ext', label: p.name, type: 'info', value: p.tech, tip: 'Not on the server, so it has no memory or CPU here. Stackstead gives the app its variables.' }); continue }
 				out.push({ k: p.id + '.mem', label: p.name + ': memory', type: 'pick', apply: 'restart', part: p, get: () => p.memLimit, put: (x, v) => (p.memLimit = v), def: () => (p._def ??= p.memLimit), opts: () => memOpts(a, p), tip: 'The most memory ' + p.name + ' may use; above it, it is restarted. Only sizes that fit on ' + srv.name + ' are offered (' + fmtMb(freeMb(srv)) + ' free).' })
 				if (p.kind === 'web') out.push({ k: p.id + '.copies', label: p.name + ': copies', type: 'number', apply: 'now', min: 1, max: () => p.copies + Math.max(0, Math.floor(freeMb(srv) / p.memLimit)), get: () => p.copies, put: (x, v) => { p.copies = v; p.running = v }, def: () => (p._defc ??= p.copies), tip: 'More copies share the visitors and keep it up if one stops. Each copy uses its memory limit, so the most offered is what fits.' })
+				if (p.kind === 'db' && p.managed) {
+					out.push({ k: p.id + '.version', label: p.name + ': version', type: 'info', value: p.tech.replace('Run by Stackstead, ', 'PostgreSQL '), tip: 'Owners change it. A new major version is tried on a copy first: the same rows, the same answers, and how long it took. Only then the real one, with the old data kept for 7 days.' })
+					out.push({ k: p.id + '.users', label: p.name + ': users', type: 'action', cta: 'Change password', value: a.id + '_web · signed in', run: () => toast('Changing ' + a.id + '_web’s password', 'Set in the database and ' + a.name + ' together; the old one comes back if ' + a.name + ' cannot sign in.', 'brand'), tip: 'Each linked app has its own user. Change password sets it in the database and the app together, and puts the old one back if the app cannot sign in.' })
+				}
 				if (isCompute(p)) out.push({ k: p.id + '.cpu', label: p.name + ': CPU limit', type: 'pick', apply: 'restart', part: p, def: 0, opts: () => cpuOpts(srv), tip: 'The most CPU it may use, so one busy part cannot slow its neighbours. ' + srv.name + ' has ' + plural(srv.vcpu, 'CPU') + ', so nothing above that is offered.' })
 			}
 			out.push({ k: 'addDb', label: 'Add a database to ' + a.name, type: 'action', cta: 'Add PostgreSQL or Redis', run: () => toast('In the full build', 'The new part is created on ' + srv.name + ' and its URL variable is added to ' + a.name + '.', 'brand') })
@@ -97,9 +101,12 @@ window.SETTINGS = {
 			{ k: 'zone', label: 'Job times are in', type: 'pick', def: () => tzName(), apply: 'now', opts: () => [[tzName(), 'Your time zone (' + tzOffset() + ')'], ['UTC', 'UTC']], tip: 'The time zone the schedule is read in. Defaults to yours, so "09:00" means your nine o’clock.' },
 		] },
 		{ id: 'notify', name: 'Notifications', icon: 'bell', lines: [
-			tellOn('nDown', 'It is down'), tellOn('nFail', 'A deploy failed'), tellOn('nMem', 'A part runs out of memory or keeps restarting'),
-			tellOn('nSlow', 'Slow or failing requests'), tellOn('nJob', 'A backup or a scheduled job failed or was missed'), tellOn('nLive', 'A deploy went live', false),
-			{ k: 'nTo', label: 'Send to', type: 'pick', def: 'ws', apply: 'now', opts: () => [['ws', 'Where the workspace sends'], ['email', 'Email only'], ['tg', 'Telegram only']], tip: 'Where this app’s alerts go. The workspace sends to email and Telegram.' },
+			{ k: 'nwhere', label: 'Where its outages go now', type: 'info', value: 'An outage of this app reaches Krafty Ops on Telegram and email to kingsley@kraftysprouts.com, at any hour.' },
+			{ k: 'less', label: 'This app matters less', type: 'switch', def: false, apply: 'now', tip: 'Its outages wait for the morning instead of waking you. Data at risk still wakes.' },
+			{ k: 'tell', label: 'Also tell', type: 'info', value: 'Nobody added', tip: 'People added here hear this app’s alerts by their own choice.' },
+			{ k: 'prod', label: 'Production is', type: 'pick', def: 'production', apply: 'now', opts: () => [['production', 'production'], ['staging', 'staging']] },
+			{ k: 'stg', label: 'staging copy', type: 'pick', def: 'quiet', apply: 'now', opts: () => [['quiet', 'Quiet (waits for the morning)'], ['loud', 'As loud as production']] },
+			{ k: 'limits', label: 'Your own limits', type: 'info', value: 'Requests above 580 a minute for 5 minutes, Tell me today', tip: 'Add one from a spike on the Metrics tab (Suggest an alert), or here.' },
 		] },
 		{ id: 'danger', name: 'Danger zone', icon: 'warn', lines: [
 			{ k: 'protect', label: 'Protect from deletion', type: 'switch', def: false, apply: 'now', tip: 'Delete is hidden until this is turned off.' },
@@ -130,6 +137,7 @@ window.SETTINGS = {
 			{ k: 'here', label: 'Builds run here', type: 'switch', def: (s) => s.vcpu > 1, apply: 'now', tip: 'A server with one CPU builds slowly and starves its apps meanwhile, so builds go elsewhere by default.' },
 			{ k: 'mem', label: 'Memory for a build', type: 'pick', apply: 'now', get: (s) => s.buildMb, put: (s, v) => (s.buildMb = v), def: (s) => (s._db ??= s.buildMb), opts: (s) => [512, 1024, 2048, 4096].filter((m) => m <= s.ramMb / 2).map((m) => [m, fmtMb(m)]), tip: 'Next.js builds of large apps can need 2 GB. At most half the server is offered, so its apps keep running.' },
 			{ k: 'par', label: 'Builds at the same time', type: 'pick', def: (s) => Math.min(2, s.vcpu), apply: 'now', opts: (s) => [1, 2, 3, 4].filter((n) => n <= s.vcpu).map((n) => [n, String(n)]), tip: 'No more than the server has CPUs.' },
+			{ k: 'terms', label: 'Terminals on this server', type: 'switch', def: true, apply: 'now', tip: 'Off closes the server’s terminal and every app’s terminal on it, for everyone, owners too.' },
 		] },
 		{ id: 'danger', name: 'Danger zone', icon: 'warn', lines: [
 			{ k: 'reboot', label: 'Restart the server', type: 'action', cta: 'Restart', run: (s) => confirmBox({ title: 'Restart ' + s.name + '?', body: 'Its apps stop for about a minute and come back by themselves.', cta: 'Restart', run: () => toast(s.name + ' is restarting', 'About a minute. Its apps come back by themselves.') }) },
@@ -169,10 +177,14 @@ window.SETTINGS = {
 			{ k: 'ghAdd', label: 'Share more repositories', type: 'action', cta: 'Open GitHub', run: () => toast('This opens GitHub', 'Links to live sites are off in the demo.', 'brand') },
 		] },
 		{ id: 'notify', name: 'Where alerts go', icon: 'bell', lines: [
-			{ k: 'email', label: 'Email', type: 'switch', def: true, apply: 'now', tip: 'To kingsley@kraftysprouts.com.' },
-			{ k: 'tg', label: 'Telegram', type: 'switch', def: true, apply: 'now', tip: 'To the Krafty Ops group.' },
+			{ k: 'where', label: 'Where an outage goes now', type: 'info', value: 'An outage reaches Krafty Ops on Telegram and email to kingsley@kraftysprouts.com, at any hour.' },
+			{ k: 'tg', label: 'Telegram: Krafty Ops', type: 'info', value: 'To the Krafty Ops group · Tested' },
+			{ k: 'tgLv', label: 'Krafty Ops hears', type: 'pick', def: 'wt', apply: 'now', opts: () => [['wt', 'Wake me and Tell me today'], ['w', 'Only Wake me'], ['all', 'Everything, even Just keep it']], tip: 'Wake me: outages and data at risk, at any hour. Tell me today: a failed deploy, slow requests. Just keep it: on the Alerts page only.' },
+			{ k: 'mail', label: 'Mail service', type: 'action', cta: 'Change', tip: 'smtp.zeptomail.com, from Stackstead <alerts@kraftysprouts.com> · Tested. Sends alerts to people and to Other addresses.', run: () => toast('The mail form opens beside the page', 'Saving sends you a test.', 'brand') },
+			{ k: 'others', label: 'Other addresses', type: 'text', def: '', apply: 'now', tip: 'A shared inbox, for example. A change sends a test.' },
+			{ k: 'who', label: 'Who gets email', type: 'info', value: 'Owners and admins: Everything. Developers and viewers: Only what is mine.', tip: 'Each person can change their own under Your account.' },
 			{ k: 'slack', label: 'Slack', type: 'switch', def: false, apply: 'now', tip: 'Connect a channel to turn it on.' },
-			{ k: 'quiet', label: 'Quiet hours', type: 'pick', def: '23', apply: 'now', opts: () => [['off', 'None'], ['23', '23:00 to 07:00'], ['22', '22:00 to 08:00']], tip: 'In your time zone (' + tzOffset() + '). Only “down” alerts come through.' },
+			{ k: 'quiet', label: 'Quiet hours', type: 'pick', def: '23', apply: 'now', opts: () => [['off', 'None'], ['23', '23:00 to 07:00'], ['22', '22:00 to 08:00']], tip: 'Starts at 23:00. In ' + tzName() + '. Tell me today waits for one morning message; Wake me still comes.' },
 		] },
 		{ id: 'ai', name: 'Assistant', icon: 'sparkle', lines: [
 			{ k: 'prov', label: 'Provider', type: 'pick', def: 'anthropic', apply: 'now', opts: () => [['anthropic', 'Anthropic'], ['openai', 'OpenAI'], ['off', 'Off']], tip: 'Your own key, stored sealed on the control server.' },
@@ -192,6 +204,7 @@ window.SETTINGS = {
 		] },
 		{ id: 'account', name: 'Your account', icon: 'users', lines: [
 			{ k: 'theme', label: 'Colours', type: 'pick', apply: 'now', get: () => S.ui.theme, put: (x, v) => { if (v !== S.ui.theme) ACT.theme() }, def: 'light', opts: () => [['light', 'Light'], ['dark', 'Dark']], tip: 'Also on the moon button at the top.' },
+			{ k: 'alerts', label: 'Alerts by email', type: 'pick', def: 'all', apply: 'now', opts: () => [['all', 'Everything'], ['wake', 'Only what wakes me'], ['mine', 'Only what is mine'], ['none', 'None']], tip: 'Your role starts you at Everything (owners and admins) or Only what is mine.' },
 			{ k: 'twostep', label: 'Two-step sign-in', type: 'info', value: 'On, with an authenticator app', tip: 'Required for owners.' },
 		] },
 	],

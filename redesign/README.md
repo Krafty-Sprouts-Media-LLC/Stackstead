@@ -2533,3 +2533,17 @@ Drawn in `v6/views/addresses.js`, wired into `v6/index.html` (Addresses under Wa
 **The drawing:** an app's **Code & build** starts with **Comes from**: its GitHub repository, or a ready-made image. For a repository the lines are as before. For an image: **Image**, **Version (tag)**, **Registry login** (only a private image needs one), **Listens on**, read from the image itself (so visitors reach the port the image declares; the owner's nginx was given 3000, issue 454), and **When a new version is out** (tell me / deploy new 1.x by itself / do not look; a new major always waits). Both kinds end with **Deploy from CI**: one deploy token as the secret STACKSTEAD_TOKEN and one workflow step, never an id from the address bar. The sample data gains Uptime Kuma (`louislam/uptime-kuma:1`), and its Overview and Deployments tab say what it runs instead of a repository.
 
 Pictures: `shots/v6-code-image.png`, `v6-code-repo.png`, `v6-code-ci.png`. Verdict: **approved by the owner, 2026-11-24.**
+
+### v6 kept up to date, 2026-11-26
+
+The owner asked for v6 to stay the living reference ("you're yet to update the V6 itself"), so approved changes are drawn into it in place, and each change is logged here:
+
+- Settings, Where alerts go: where an outage goes now, Telegram with its levels, the mail service, other addresses, who gets email, quiet hours as one line (routing, approved 2026-11-24 and 2026-11-26).
+- Settings, Your account: Alerts by email.
+- An app's Settings, Notifications: where its outages go, matters less, also tell, production is, the staging copy, your own limits (in place of the per-kind switches).
+- An app's Settings, Parts & resources: a database's version (a new major version tried on a copy first) and its users with Change password (database tools, approved 2026-11-26).
+- An app's Logs: matches over the last hour and counts per part. Metrics: Just today / Against yesterday with a dashed line, and the Suggest an alert box (Phase 8, approved 2026-11-24).
+- An app's Terminal: the live bar with End, "Files changed here go at the next deploy", a dangerous command stopped before it runs (terminals, approved 2026-11-26).
+- The database part panel: its own numbers, where its time goes, its user, Look inside; Redis's numbers (database tools).
+- A server: Proxy and Firewall lines, "Running, but visitors cannot reach it" and its problem row with Restart it on apps-02 (reachability); the server terminal's warning and live bar; Terminals on this server.
+- Find anything: the Logs group. Alerts: a Wake me / Tell me today tag on each. Backups: the restore-test wording.

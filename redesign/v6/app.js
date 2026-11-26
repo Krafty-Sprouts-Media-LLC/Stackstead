@@ -374,6 +374,14 @@ function paletteItems() {
 	add('Do', 'sparkle', 'Ask the assistant', 'Ctrl J', () => ACT.ai())
 	if (q.length > 1 && window.settingHits) for (const h of settingHits(q)) out.push(h)
 	if (q && out.length < 3) out.push({ g: 'Ask', icon: 'sparkle', t: 'Ask the assistant: "' + S.ui.pq + '"', s: '', run: () => openAI(S.ui.pq) })
+	const typed = S.ui.pq.trim()
+	if (typed.length >= 3) {
+		const logs = [{ g: 'Logs', icon: 'logs', t: 'Search logs in every app for "' + typed + '"', s: 'Last 24 hours', run: () => toast('Searching every app’s logs', 'Matches show here by app and part, with Open.', 'brand') }]
+		for (const [aid, pid, label, sub] of [['telema', 'worker', 'Telema, Worker: 14 lines', 'newest 3 minutes ago'], ['bingegy', 'web', 'Bingegy, Web: 2 lines', 'newest 5 hours ago']]) {
+			logs.push({ g: 'Logs', icon: 'logs', t: label, s: sub, run: () => { S.ui.logQ = typed; S.ui.logPart = pid; go('app/' + aid + '/logs') } })
+		}
+		out.unshift(...logs)
+	}
 	return out.slice(0, 40)
 }
 function paletteHTML() {
