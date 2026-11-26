@@ -24,6 +24,8 @@ The new Stackstead UI/UX: one design that every area of the platform builds on. 
 Pictures of each attempt are in `shots/`, taken at 1440 wide. `compare-v1.html` shows demo v4's service page beside attempt 1, and `compare-v2.html` shows attempt 1 beside attempt 2.
 `compare-phase8-v1.html` (2026-11-24): the rest of Phase 8, the v6 drawing beside what was proposed (Logs counts and chart, logs in Find anything, Metrics compare; restore tests unchanged). Verdict: the proposed version, extras included (owner, 2026-11-24).
 
+`compare-phase9-terminal-v1.html` (2026-11-26): Phase 9's terminals, v6 beside the proposal (v6 plus the spec's safety: a live bar with the idle close and End, a dangerous command stopped, the server warning, terminals off per server; v3's heavier page left out). The study is the 2026-11-10 one below (all references, ServerOS added later). Verdict: proposed (owner, 2026-11-26).
+
 ## Attempt 3: what going back over the studies changed
 
 Each of the five pieces was compared again with its whole study. Only what a study changed was redrawn, in `v3/`. Where a study's idea would add weight without earning it, it stays in the study's issue.
