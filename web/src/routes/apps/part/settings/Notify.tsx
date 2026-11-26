@@ -2,12 +2,19 @@
 // first where this app's outages go right now, in one sentence; then whether
 // the app matters less, who else is told, which copy is production, and for
 // each other copy whether it is quiet (waits for the morning) or as loud as
-// production. Data at risk always wakes, whatever is set here.
+// production. Data at risk always wakes, whatever is set here. Under the
+// first line sit the limits a person set on this app (Phase 8 rest), each with
+// Change and Remove, and Add a limit.
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { XIcon } from 'lucide-react'
+import { useState } from 'react'
+import { toast } from 'sonner'
 import type { Project } from '@/api/apps'
 import { api } from '@/api/client'
+import { type Limit, limitsQuery, removeLimit } from '@/api/limits'
 import type { Member } from '@/api/types'
+import { Button } from '@/components/ui/button'
+import { emptyLimit, type LimitDraft, LimitSheet } from '@/routes/apps/part/settings/LimitForm'
 import type { Line } from '@/routes/settings/engine'
 import { membersQuery } from '@/routes/settings/MembersSettings'
 import { type AppNotify, appNotifyQuery } from '@/routes/settings/notify'
@@ -20,6 +27,8 @@ export function useAppNotify(p: Project): Line[] {
 	const dev = atLeast(w.role, 'developer')
 	const q = useQuery(appNotifyQuery(w.id, p.id))
 	const members = useQuery({ ...membersQuery(w.id), enabled: dev })
+	const limits = useQuery(limitsQuery(w.id, p.id))
+	const [draft, setDraft] = useState<LimitDraft | null>(null)
 	const a = q.data
 	const notDev = dev ? undefined : 'Developers and above change it.'
 	const set = async (
@@ -37,6 +46,57 @@ export function useAppNotify(p: Project): Line[] {
 				text: q.isError ? 'Could not read this app’s notifications.' : 'Loading…',
 			},
 		]
+	const change = (l: Limit): LimitDraft => ({
+		id: l.id,
+		environmentId: l.environmentId,
+		serviceId: l.serviceId,
+		measure: l.measure,
+		direction: l.direction,
+		value: String(l.value),
+		minutes: String(l.minutes),
+		level: l.level,
+	})
+	const remove = async (l: Limit) => {
+		try {
+			await removeLimit(w.id, p.id, l.id)
+			await qc.invalidateQueries({ queryKey: ['projects', w.id, p.id, 'limits'] })
+			toast.success('Limit removed', { description: l.line })
+		} catch (e) {
+			toast.error('The limit was not removed', { description: e instanceof Error ? e.message : String(e) })
+		}
+	}
+	const limitLines: Line[] = (limits.data ?? []).map((l) => ({
+		k: `nLimit-${l.id}`,
+		label: l.line,
+		type: 'custom',
+		tip: `A limit you set: you hear when it stays past it for ${l.minutes} minutes. Set by ${l.createdBy ?? 'someone who has since left'}.`,
+		render: () =>
+			dev ? (
+				<span className="flex items-center gap-2">
+					<Button
+						variant="outline"
+						size="sm"
+						aria-label={`Change: ${l.line}`}
+						onClick={() => setDraft(change(l))}
+					>
+						Change
+					</Button>
+					<Button variant="ghost" size="sm" aria-label={`Remove: ${l.line}`} onClick={() => void remove(l)}>
+						Remove
+					</Button>
+				</span>
+			) : null,
+	}))
+	if (dev)
+		limitLines.push({
+			k: 'nAddLimit',
+			label: 'Add a limit',
+			type: 'action',
+			cta: 'Add a limit',
+			tip: 'Tell me when requests, response time, errors, CPU or memory stay past a number you choose.',
+			run: () => setDraft(emptyLimit(p)),
+			after: () => <LimitSheet p={p} draft={draft} onClose={() => setDraft(null)} />,
+		})
 	const loud = (x: AppNotify) =>
 		x.environments.filter((e) => e.loud && e.id !== x.productionEnvId).map((e) => e.id)
 	const people = a.people.map((x) => x.userId)
@@ -49,6 +109,7 @@ export function useAppNotify(p: Project): Line[] {
 			tip: 'Outages of the production copy wake people, at any hour. Data at risk always wakes, for every app and copy.',
 			text: <span className="text-ink-2">{a.outageSentence}</span>,
 		},
+		...limitLines,
 		{
 			k: 'nLess',
 			label: 'This app matters less',
