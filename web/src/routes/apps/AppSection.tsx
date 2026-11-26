@@ -8,7 +8,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { appMapQuery } from '@/api/app-map'
-import { type Project, projectsQuery, type Service } from '@/api/apps'
+import { type Project, projectsQuery, type Service, serviceQuery } from '@/api/apps'
 import { FormError } from '@/auth/layout'
 import { Empty } from '@/components/empty'
 import { Section } from '@/components/section'
@@ -116,6 +116,28 @@ export function ProjectPage({
 			sec={sec}
 			section={section === 'services' ? 'settings' : section}
 		/>
+	)
+}
+
+/** One part's Settings, headed by its name. The app's Settings shows every part in turn, with no picker. */
+function PartSettings({ p, id, name, sec }: { p: Project; id: string; name: string; sec?: string }) {
+	const w = useCurrentWorkspace()
+	const q = useQuery(serviceQuery(w.id, id))
+	return (
+		<section aria-label={name} className="grid gap-4">
+			<h2 className="text-title font-semibold tracking-tight">{name}</h2>
+			{q.isError ? (
+				<FormError>{q.error.message}</FormError>
+			) : !q.data ? (
+				<p role="status" className="text-ink-2">
+					Looking at {name}…
+				</p>
+			) : q.data.kind === 'database' ? (
+				<DatabaseSettingsPane p={p} s={q.data} sec={sec} />
+			) : (
+				<AppSettings p={p} s={q.data} sec={sec} />
+			)}
+		</section>
 	)
 }
 
@@ -244,16 +266,12 @@ function AppSectionView({
 					/>
 				)}
 				{section === 'settings' && current && (
-					<div className="grid grid-cols-1 gap-8">
-						<PartChoice env={current} part={part} href={here}>
-							{(s) =>
-								s.kind === 'database' ? (
-									<DatabaseSettingsPane p={p} s={s} sec={sec} />
-								) : (
-									<AppSettings p={p} s={s} sec={sec} />
-								)
-							}
-						</PartChoice>
+					<div className="grid grid-cols-1 gap-12">
+						{current.services.length ? (
+							current.services.map((x) => <PartSettings key={x.id} p={p} id={x.id} name={x.name} sec={sec} />)
+						) : (
+							<Empty title="No parts yet" text="Add a part on the app's Overview first." />
+						)}
 					</div>
 				)}
 			</div>
