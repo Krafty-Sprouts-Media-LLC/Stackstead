@@ -1,0 +1,156 @@
+// Tests that the helper reads each database's own numbers from its engine
+// about once a minute, as the database's own user, and sends nothing (never
+// zeros) for a database that is not running or cannot be read.
+package agent_test
+
+import (
+	"context"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+const redisInfo = `# Server
+redis_version:8.0.0
+
+# Memory
+used_memory:50331648
+maxmemory:134217728
+
+# Stats
+keyspace_hits:90
+keyspace_misses:10
+evicted_keys:%d
+
+# Keyspace
+db0:keys=40,expires=0,avg_ttl=0
+db1:keys=2,expires=0,avg_ttl=0
+`
+
+// dbWorld is a reconciler whose desired state has a PostgreSQL and a Redis
+// database, both running, with a clock the test moves.
+func dbWorld(t *testing.T) (*agent.Reconciler, *dbDocker, *time.Time) {
+	t.Helper()
+	d := &dbDocker{fakeDocker: newFakeDocker()}
+	r, err := agent.NewReconciler(d, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)
+	r.Now = func() time.Time { return now }
+	des := proto.Desired{Revision: 1, Networks: []proto.Network{{Name: "ss-env"}}, Services: []proto.DesiredService{
+		{ID: "pg1", Name: "db", Image: "postgres:18", Network: "ss-env", Replicas: 1,
+			Env: map[string]string{"POSTGRES_USER": "shop", "POSTGRES_DB": "orders"}},
+		{ID: "rd1", Name: "cache", Image: "redis:8", Network: "ss-env", Replicas: 1,
+			Command: []string{"redis-server", "/usr/local/etc/redis/stackstead.conf"}},
+		{ID: "web1", Name: "web", Image: "nginx:1", Network: "ss-env", Replicas: 1},
+	}}
+	if err := r.Apply(context.Background(), des); err != nil {
+		t.Fatal(err)
+	}
+	return r, d, &now
+}
+
+func TestDatabaseStatsReadsBothEngines(t *testing.T) {
+	r, d, now := dbWorld(t)
+	xacts, evicted := 1000, 3
+	d.execOut = func(cmd []string) (string, bool) {
+		j := strings.Join(cmd, " ")
+		switch {
+		case strings.HasPrefix(j, "psql"):
+			return "12|100|" + strconv.Itoa(xacts) + "|52428800|99.25\n", true
+		case strings.Contains(j, "redis-cli INFO"):
+			return strings.Replace(redisInfo, "%d", strconv.Itoa(evicted), 1), true
+		}
+		return "", false
+	}
+	first := byService(r.DatabaseStats(context.Background()))
+	pg, rd := first["pg1"], first["rd1"]
+	if pg["connections"] != 12 || pg["max_connections"] != 100 || pg["size_bytes"] != 52428800 || pg["cache_hit_pct"] != 99.25 {
+		t.Fatalf("postgres = %v", pg)
+	}
+	if _, ok := pg["queries_per_s"]; ok {
+		t.Fatalf("queries a second needs two reads, got %v", pg)
+	}
+	if rd["keys"] != 42 || rd["mem_used"] != 50331648 || rd["mem_max"] != 134217728 || rd["hit_pct"] != 90 {
+		t.Fatalf("redis = %v", rd)
+	}
+	if _, ok := rd["evicted"]; ok {
+		t.Fatalf("keys pushed out needs two reads, got %v", rd)
+	}
+	if _, ok := first["web1"]; ok {
+		t.Fatal("an app was read as a database")
+	}
+	if got := strings.Join(d.findExec("psql"), " "); !strings.Contains(got, "psql -U shop -d orders") {
+		t.Fatalf("read as %q, want the database's own user and database", got)
+	}
+
+	// Within the minute: nothing is read again.
+	*now = now.Add(30 * time.Second)
+	if again := r.DatabaseStats(context.Background()); again != nil {
+		t.Fatalf("read again within a minute: %v", again)
+	}
+	*now = now.Add(30 * time.Second)
+	xacts, evicted = 1600, 5
+	second := byService(r.DatabaseStats(context.Background()))
+	if second["pg1"]["queries_per_s"] != 10 {
+		t.Fatalf("queries a second = %v, want 600 over 60 s", second["pg1"]["queries_per_s"])
+	}
+	if second["rd1"]["evicted"] != 2 {
+		t.Fatalf("keys pushed out = %v, want 2 since the last read", second["rd1"]["evicted"])
+	}
+}
+
+func TestNoNumbersWhileStarting(t *testing.T) {
+	r, d, _ := dbWorld(t)
+	d.execOut = func(cmd []string) (string, bool) {
+		// PostgreSQL is not accepting connections yet; Redis is loading.
+		return "", false
+	}
+	d.mu.Lock()
+	for _, c := range d.containers {
+		if c.ServiceID == "rd1" {
+			c.State = "restarting"
+		}
+	}
+	d.mu.Unlock()
+	d.execErr = func(cmd []string) error {
+		if cmd[0] == "psql" {
+			return errString("could not connect: the database system is starting up")
+		}
+		return nil
+	}
+	if got := r.DatabaseStats(context.Background()); len(got) != 0 {
+		t.Fatalf("a starting database sent %v, want no sample", got)
+	}
+}
+
+func TestNoCacheShareBeforeAnyRead(t *testing.T) {
+	r, d, _ := dbWorld(t)
+	d.execOut = func(cmd []string) (string, bool) {
+		if cmd[0] == "psql" {
+			return "0|100|3|8000000|-1\n", true
+		}
+		return "", false
+	}
+	pg := byService(r.DatabaseStats(context.Background()))["pg1"]
+	if _, ok := pg["cache_hit_pct"]; ok || pg["size_bytes"] != 8000000 {
+		t.Fatalf("postgres = %v, want no cache share before anything was read", pg)
+	}
+}
+
+type errString string
+
+func (e errString) Error() string { return string(e) }
+
+func byService(ds []proto.DatabaseSample) map[string]map[string]float64 {
+	out := map[string]map[string]float64{}
+	for _, d := range ds {
+		out[d.ServiceID] = d.Values
+	}
+	return out
+}

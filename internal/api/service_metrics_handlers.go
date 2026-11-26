@@ -1,6 +1,7 @@
 // A service's charts: CPU and memory (its copies on every server summed),
 // and for a service with a site its requests, errors and response times,
-// with the copies that died marked. Any member who sees the project.
+// with the copies that died marked, and for a database the numbers its
+// engine reports. Any member who sees the project.
 package api
 
 import (
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 )
 
 func (s *server) mountServiceMetrics(h func(string, http.HandlerFunc)) {
@@ -150,5 +152,14 @@ func (s *server) serviceMetrics(w http.ResponseWriter, r *http.Request) {
 		deaths = append(deaths, map[string]any{"at": at, "exitCode": code})
 	}
 	out["deaths"] = deaths
+	// A database's own numbers, from its engine; none while it is starting.
+	if x.Kind == services.KindDatabase {
+		eng, err := metrics.DatabaseEngine(ctx, s.Pool, id, now)
+		if err != nil {
+			WriteError(w, err, s.Logf)
+			return
+		}
+		out["engine"] = eng
+	}
 	writeJSON(w, 200, out)
 }

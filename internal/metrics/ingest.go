@@ -4,6 +4,7 @@ package metrics
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
@@ -73,6 +74,27 @@ func InsertSites(ctx context.Context, q db.Querier, serverID uuid.UUID, at time.
 			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) on conflict do nothing`,
 			x.Host, svc, serverID, at, x.Requests, x.R2xx, x.R3xx, x.R4xx, x.R5xx, x.P50Ms, x.P95Ms); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// InsertDatabases stores each database's own numbers. Samples naming no
+// valid service are skipped; a repeated one is ignored.
+func InsertDatabases(ctx context.Context, q db.Querier, serverID uuid.UUID, at time.Time, ds []proto.DatabaseSample) error {
+	for _, d := range ds {
+		svc, err := uuid.Parse(d.ServiceID)
+		if err != nil {
+			continue
+		}
+		for name, v := range d.Values {
+			if !slices.Contains(Names[KindDatabase], name) {
+				continue
+			}
+			if _, err := q.Exec(ctx, `insert into database_samples (service_id, server_id, at, name, value)
+				values ($1, $2, $3, $4, $5) on conflict do nothing`, svc, serverID, at, name, v); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

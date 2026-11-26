@@ -142,3 +142,67 @@ func TestInsertDeathsStoresOOM(t *testing.T) {
 		t.Fatalf("%d deaths flagged, want 1", flagged)
 	}
 }
+
+func TestDatabaseEngineLatestAndGrowthThisWeek(t *testing.T) {
+	ctx := context.Background()
+	pool, server := newServer(t)
+	svc := uuid.Must(uuid.NewV7())
+	now := time.Date(2026, 11, 26, 10, 30, 0, 0, time.UTC)
+	// A week ago it held 100 MB; it was rolled up into hour rows then.
+	weekAgo := now.Add(-7*24*time.Hour + 2*time.Hour)
+	_ = metrics.InsertDatabases(ctx, pool, server, weekAgo, []proto.DatabaseSample{{ServiceID: svc.String(), Values: map[string]float64{"size_bytes": 100e6}}})
+	if err := metrics.RollupAll(ctx, pool, weekAgo.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	// Names it does not keep are dropped.
+	_ = metrics.InsertDatabases(ctx, pool, server, now.Add(-time.Minute), []proto.DatabaseSample{{ServiceID: svc.String(),
+		Values: map[string]float64{"connections": 12, "max_connections": 100, "size_bytes": 160e6, "cache_hit_pct": 99, "rm -rf": 1}}})
+	e, err := metrics.DatabaseEngine(ctx, pool, svc.String(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e == nil || e.Latest["connections"] != 12 || e.Latest["max_connections"] != 100 || e.Latest["cache_hit_pct"] != 99 {
+		t.Fatalf("engine = %+v", e)
+	}
+	if _, ok := e.Latest["rm -rf"]; ok {
+		t.Fatal("kept a name it does not know")
+	}
+	if e.GrowthWeekBytes == nil || *e.GrowthWeekBytes != 60e6 {
+		t.Fatalf("growth this week = %v, want 60 MB", e.GrowthWeekBytes)
+	}
+	if e.EvictedDay != nil {
+		t.Fatalf("PostgreSQL has keys pushed out: %v", *e.EvictedDay)
+	}
+}
+
+func TestDatabaseEngineNoneWhileStarting(t *testing.T) {
+	ctx := context.Background()
+	pool, server := newServer(t)
+	svc := uuid.Must(uuid.NewV7())
+	now := time.Date(2026, 11, 26, 10, 30, 0, 0, time.UTC)
+	// The last reading is 20 minutes old: it stopped, or is starting again.
+	_ = metrics.InsertDatabases(ctx, pool, server, now.Add(-20*time.Minute), []proto.DatabaseSample{{ServiceID: svc.String(), Values: map[string]float64{"connections": 3}}})
+	e, err := metrics.DatabaseEngine(ctx, pool, svc.String(), now)
+	if err != nil || e != nil {
+		t.Fatalf("engine = %+v, %v; want none rather than old numbers", e, err)
+	}
+}
+
+func TestDatabaseEngineRedisPushedOutToday(t *testing.T) {
+	ctx := context.Background()
+	pool, server := newServer(t)
+	svc := uuid.Must(uuid.NewV7())
+	now := time.Date(2026, 11, 26, 10, 30, 0, 0, time.UTC)
+	for i, ev := range []float64{4, 0, 6} {
+		_ = metrics.InsertDatabases(ctx, pool, server, now.Add(-time.Duration(3-i)*time.Minute), []proto.DatabaseSample{{ServiceID: svc.String(),
+			Values: map[string]float64{"keys": 40, "mem_used": 48 << 20, "mem_max": 128 << 20, "evicted": ev}}})
+	}
+	_ = metrics.Rollup(ctx, pool, now)
+	e, err := metrics.DatabaseEngine(ctx, pool, svc.String(), now)
+	if err != nil || e == nil {
+		t.Fatal(e, err)
+	}
+	if e.EvictedDay == nil || *e.EvictedDay != 10 || e.Latest["mem_max"] != 128<<20 {
+		t.Fatalf("engine = %+v evicted %v", e, e.EvictedDay)
+	}
+}

@@ -152,6 +152,7 @@ type dbDocker struct {
 	execs   [][]string
 	stdins  [][]byte
 	execOut func(cmd []string) (string, bool) // answers a command instead of the dump
+	execErr func(cmd []string) error          // fails a command (nil: none fail)
 }
 
 // findExec returns the first recorded exec whose joined args contain word.
@@ -175,6 +176,11 @@ func (d *dbDocker) ExecIn(_ context.Context, name string, cmd []string, stdin io
 	d.execs = append(d.execs, cmd)
 	d.stdins = append(d.stdins, in)
 	d.mu.Unlock()
+	if d.execErr != nil {
+		if err := d.execErr(cmd); err != nil {
+			return err.Error(), err
+		}
+	}
 	if d.execOut != nil {
 		if out, ok := d.execOut(cmd); ok {
 			_, _ = io.WriteString(stdout, out)
