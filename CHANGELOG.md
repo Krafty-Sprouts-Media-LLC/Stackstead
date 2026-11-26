@@ -19,6 +19,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 - **Try a major version on a copy, then upgrade.** Owners try a new PostgreSQL major version on a copy of the newest backup first, and see whether the rows and answers match. A passed try allows **Upgrade now**, which keeps the old data for 7 days so **Go back** can return to it.
 - **Alerts that know what is usual.** Stackstead learns each app's usual hour by hour of the week, in your time zone, from the last 4 weeks, leaving out hours of trouble and deploys. It then tells you when an app answers **much slower than usual**, when **many more requests fail than usual**, and when **visitors stop coming**, with the usual in its words ("on a Wednesday morning it is usually 300 ms"). Nothing got quieter: over 5% failing is still an outage, and until an hour has 2 weeks of history the fixed numbers (3 seconds, 5%) apply. Guide: [Alerts and uptime](docs/site/src/content/docs/alerts-and-uptime.md#what-usual-means).
 - **When a disk will be full.** A server's **Disk** figure says "full in about 21 days", or "not filling".
+- **Mail for your apps.** A workspace's mail service can send for its apps with a separate **key for apps**, so an app can never send Stackstead's own mail. Turn on **Use the workspace's mail** on an app part and its `MAIL_*` (Laravel) or `SMTP_*` (Node) settings are filled at its next deploy; an app that sets any of them itself keeps its own. The Stackstead way offers it to apps with their own mail server. Guide: [Mail](/mail/).
+- **Settings, Mail.** The provider, the address it sends from, the key for apps, the apps that send through it, and the domain's SPF, DKIM and DMARC, checked every hour. Stackstead only looks the records up, never changes them. **Send a test** also says which port answered.
+- **Invitations by email.** With a mail service, each invited person gets their link by email; the dialog still shows it to copy.
+- **Forgot your password?** With an installation mail service, Sign in emails a link that works once, for 30 minutes. Two-step sign-in is still asked afterwards.
 
 ## [0.9.0-rc.1] - 2026-11-26
 
