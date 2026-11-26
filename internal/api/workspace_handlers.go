@@ -11,8 +11,11 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -28,8 +31,12 @@ func inviteURL(publicURL, token string) string {
 	return strings.TrimRight(publicURL, "/") + "/invite/" + token
 }
 
+// inviteSender emails an invitation (notify.Deps.SendInvite); nil when the
+// installation has no notify set up, and invitations are links only.
+type inviteSender func(ctx context.Context, q db.Querier, ws uuid.UUID, in notify.Invite) (bool, error)
+
 // registerTenancyActions adds workspace.create and member.invite to reg.
-func registerTenancyActions(reg *actions.Registry, store *tenancy.Store, publicURL func() string) {
+func registerTenancyActions(reg *actions.Registry, store *tenancy.Store, publicURL func() string, send inviteSender) {
 	reg.Register(actions.Definition{
 		Name: "workspace.create", Risk: actions.RiskNeverAI, InstanceLevel: true,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
@@ -88,9 +95,30 @@ func registerTenancyActions(reg *actions.Registry, store *tenancy.Store, publicU
 				return actions.Result{}, err
 			}
 			email := strings.TrimSpace(in.Email)
+			link := inviteURL(publicURL(), tok)
+			out := map[string]any{"inviteUrl": link, "emailed": false}
+			summary := "Invited " + email + " as " + roleLabel(in.Role)
+			if send != nil {
+				var wsName string
+				if err := tx.QueryRow(ctx, `select name from workspaces where id = $1`, c.WorkspaceID).Scan(&wsName); err != nil {
+					return actions.Result{}, err
+				}
+				// A failed send never undoes the invite: the link is shown to
+				// pass on, with the reason.
+				sent, err := send(ctx, tx, c.WorkspaceID, notify.Invite{To: email, Link: link, Inviter: c.Actor.Label,
+					Workspace: wsName, Role: roleLabel(in.Role)})
+				switch {
+				case err != nil:
+					out["emailError"] = "Could not send the email: " + strings.TrimSuffix(err.Error(), ".") + ". Pass on the link."
+					summary += ". The email could not be sent; the link is to pass on"
+				case sent:
+					out["emailed"] = true
+					summary += ", by email"
+				}
+			}
 			return actions.Result{
-				Output:   map[string]any{"inviteUrl": inviteURL(publicURL(), tok)},
-				Activity: activity.Entry{Summary: "Invited " + email + " as " + roleLabel(in.Role), TargetKind: "invite", TargetID: email},
+				Output:   out,
+				Activity: activity.Entry{Summary: summary, TargetKind: "invite", TargetID: email},
 			}, nil
 		},
 	})
