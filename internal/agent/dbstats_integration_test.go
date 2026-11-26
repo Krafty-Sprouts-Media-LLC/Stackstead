@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -99,5 +100,63 @@ func TestRedisStats(t *testing.T) {
 	}
 	if second["evicted"] != 0 {
 		t.Fatalf("keys pushed out = %v, want 0", second["evicted"])
+	}
+}
+
+func TestWholeTableMarked(t *testing.T) {
+	d, name := realDatabase(t, "postgres:18", map[string]string{"POSTGRES_USER": "shop", "POSTGRES_DB": "orders", "POSTGRES_PASSWORD": "pw"},
+		[]string{"postgres", "-c", "shared_preload_libraries=pg_stat_statements"},
+		wait.ForLog("database system is ready to accept connections").WithOccurrence(2).WithStartupTimeout(2*time.Minute))
+	ctx := context.Background()
+	// The first read makes the extension, so it counts from here.
+	if set, err := readStatements(ctx, d, name, "shop", "orders"); err != nil || !set.On {
+		t.Fatalf("first read = %+v, %v", set, err)
+	}
+	var out bytes.Buffer
+	if _, err := d.ExecIn(ctx, name, []string{"psql", "-U", "shop", "-d", "orders", "-c",
+		`create table big as select g as id, g % 7 as k from generate_series(1, 20000) g;
+		 create unique index on big (id); analyze big;
+		 select count(*) from big; select count(*) from big; select k from big where id = 42;
+		 delete from big where id = 1;`}, nil, &out); err != nil {
+		t.Fatal(err)
+	}
+	set, err := readStatements(ctx, d, name, "shop", "orders")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var count, lookup *bool
+	for _, r := range set.Rows {
+		w := r.WholeTable
+		switch {
+		case strings.HasPrefix(r.Query, "/* stackstead */"):
+			t.Fatalf("Stackstead's own read is listed: %q", r.Query)
+		case r.Query == "select count(*) from big":
+			count = &w
+			if r.Calls != 2 {
+				t.Fatalf("calls = %d", r.Calls)
+			}
+		case strings.HasPrefix(r.Query, "select k from big where id ="):
+			lookup = &w
+		}
+	}
+	if count == nil || !*count {
+		t.Fatalf("a count over 20,000 rows is not marked: %+v", set.Rows)
+	}
+	if lookup == nil || *lookup {
+		t.Fatalf("an index lookup is marked or missing: %+v", set.Rows)
+	}
+	// Nothing was changed by reading: the row deleted is the only change.
+	out.Reset()
+	if _, err := d.ExecIn(ctx, name, []string{"psql", "-U", "shop", "-d", "orders", "-tAc", "select count(*) from big"}, nil, &out); err != nil || strings.TrimSpace(out.String()) != "19999" {
+		t.Fatalf("rows = %q, %v", out.String(), err)
+	}
+}
+
+func TestStatementsOffSaysOff(t *testing.T) {
+	d, name := realDatabase(t, "postgres:18", map[string]string{"POSTGRES_USER": "shop", "POSTGRES_DB": "orders", "POSTGRES_PASSWORD": "pw"}, nil,
+		wait.ForLog("database system is ready to accept connections").WithOccurrence(2).WithStartupTimeout(2*time.Minute))
+	set, err := readStatements(context.Background(), d, name, "shop", "orders")
+	if err != nil || set.On || len(set.Rows) != 0 {
+		t.Fatalf("without the library = %+v, %v; want off, no error", set, err)
 	}
 }

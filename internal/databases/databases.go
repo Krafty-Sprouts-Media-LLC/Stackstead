@@ -46,6 +46,10 @@ var (
 	redisPolicies    = []string{"noeviction", "allkeys-lru", "allkeys-lfu", "allkeys-random", "volatile-lru", "volatile-lfu", "volatile-random", "volatile-ttl"}
 )
 
+// StatementsCommand starts PostgreSQL with pg_stat_statements loaded, which
+// only takes effect at a start (the image's entrypoint still runs first).
+var StatementsCommand = []string{"postgres", "-c", "shared_preload_libraries=pg_stat_statements"}
+
 // Paths inside the database containers.
 const (
 	PostgresPasswordFile = "/run/secrets/postgres_password"
@@ -66,6 +70,10 @@ type Settings struct {
 	Extensions           []string      `json:"extensions,omitempty"`
 	Redis                RedisSettings `json:"redis,omitzero"`
 	AllowDeveloperTunnel bool          `json:"allowDeveloperTunnel,omitempty"`
+	// Statements is whether PostgreSQL loads pg_stat_statements (where its
+	// time goes). New databases have it; older ones get it with Turn on,
+	// which restarts the database once.
+	Statements bool `json:"statements,omitempty"`
 	// User and DBName are a Postgres database's user and database; empty
 	// means app. Only an imported database has others: it keeps its own.
 	User   string `json:"user,omitempty"`
@@ -191,6 +199,8 @@ func plan(d *Settings, name string) (image, tag string, st services.Settings, er
 			path = "/var/lib/postgresql" // PostgreSQL 18 images keep data in a versioned folder under it
 		}
 		st.Port = 5432
+		st.Command = StatementsCommand
+		d.Statements = true
 		st.Volumes = []services.Volume{{Name: "db-" + name, Path: path}}
 		if d.User != "" && !pgName.MatchString(d.User) || d.DBName != "" && !pgName.MatchString(d.DBName) {
 			return "", "", st, actions.Invalid("A database user or name may use letters, digits, _ . and -, at most 63 characters.")

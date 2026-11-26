@@ -145,6 +145,30 @@ type Metrics struct {
 type DatabaseSample struct {
 	ServiceID string             `json:"serviceId"`
 	Values    map[string]float64 `json:"values"`
+	// Statements is PostgreSQL's statement totals, read about once an hour
+	// (nil when not read this time).
+	Statements *StatementSet `json:"statements,omitempty"`
+}
+
+// StatementSet is a PostgreSQL database's 50 statements with the most total
+// time since its counters began, from pg_stat_statements. On is false when
+// the library is not loaded (it needs one restart to turn on).
+type StatementSet struct {
+	On   bool           `json:"on"`
+	Rows []StatementRow `json:"rows,omitempty"`
+}
+
+// StatementRow is one statement's running totals. Query is PostgreSQL's
+// normalised text, constants replaced by $1, $2 and so on, cut at 2,000
+// characters. WholeTable marks a statement whose plan reads every row of a
+// table over 10,000 rows.
+type StatementRow struct {
+	QueryID    int64   `json:"queryId"`
+	Query      string  `json:"query"`
+	Calls      int64   `json:"calls"`
+	TotalMs    float64 `json:"totalMs"`
+	Rows       int64   `json:"rows"`
+	WholeTable bool    `json:"wholeTable,omitempty"`
 }
 
 // ContainerSample is one service's resource use on one server: its copies

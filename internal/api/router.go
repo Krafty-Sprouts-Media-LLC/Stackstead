@@ -321,6 +321,7 @@ func NewRouter(d Deps) *http.ServeMux {
 		s.mountTerminals(h)
 	}
 	s.mountServiceMetrics(h)
+	s.mountDatabaseTools(h)
 	s.mountOverview(h)
 	s.mountAppMap(h)
 	if d.Alerts != nil {

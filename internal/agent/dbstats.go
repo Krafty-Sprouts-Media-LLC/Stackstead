@@ -28,13 +28,16 @@ type dbMark struct {
 	at      time.Time
 	xacts   float64 // PostgreSQL: transactions committed and rolled back
 	evicted float64 // Redis: keys pushed out since it started
+	// PostgreSQL's statement totals: when last read, and whether they were on.
+	stmtsAt time.Time
+	stmtsOn bool
 }
 
 // postgresStats is one row: other client connections, the most allowed,
 // transactions so far, the database's size, and the share of blocks found
 // in memory (-1 when nothing was read yet). The reading connection itself is
 // left out of the count.
-const postgresStats = `select
+const postgresStats = `/* stackstead */ select
  (select count(*) - 1 from pg_stat_activity where backend_type = 'client backend'),
  current_setting('max_connections')::int,
  (select xact_commit + xact_rollback from pg_stat_database where datname = current_database()),
@@ -96,8 +99,20 @@ func (r *Reconciler) DatabaseStats(ctx context.Context) []proto.DatabaseSample {
 		if err != nil || len(vals) == 0 {
 			continue
 		}
+		sample := proto.DatabaseSample{ServiceID: s.ID, Values: vals}
+		if p := prev[s.ID]; engine == "postgres" {
+			m.stmtsAt, m.stmtsOn = p.stmtsAt, p.stmtsOn
+			if p.stmtsAt.IsZero() || !p.stmtsOn || now.Sub(p.stmtsAt) >= StatementsEvery {
+				sctx, cancel := context.WithTimeout(ctx, statementsTimeout)
+				if set, err := readStatements(sctx, ex, name, user, db); err == nil {
+					sample.Statements = set
+					m.stmtsAt, m.stmtsOn = now, set.On
+				}
+				cancel()
+			}
+		}
 		marks[s.ID] = m
-		out = append(out, proto.DatabaseSample{ServiceID: s.ID, Values: vals})
+		out = append(out, sample)
 	}
 	r.mu.Lock()
 	r.dbMarks = marks

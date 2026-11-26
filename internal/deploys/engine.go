@@ -1550,6 +1550,7 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 	e.registerPipelineActions(reg)
 	e.registerSnapshotActions(reg)
 	e.registerRestartActions(reg)
+	e.registerStatementsAction(reg)
 	e.reg = reg
 }
 
