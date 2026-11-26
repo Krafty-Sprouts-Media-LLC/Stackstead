@@ -200,8 +200,9 @@ export function PartsMap({
 								<Dot tone={st.tone} className="ml-auto" />
 							</span>
 							{p.role === 'web' && p.replicas > 1 && (
-								<span className="mt-1 flex gap-1" aria-label={`${p.replicas} copies`}>
+								<span className="mt-1 flex gap-1" role="img" aria-label={`${p.replicas} copies`}>
 									{Array.from({ length: p.replicas }, (_, i) => (
+										// biome-ignore lint/suspicious/noArrayIndexKey: copies are a fixed count that never reorders
 										<i key={i} className="size-1.5 rounded-full bg-brand" />
 									))}
 								</span>
