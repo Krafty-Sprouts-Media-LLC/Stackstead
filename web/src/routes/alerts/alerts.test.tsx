@@ -124,6 +124,23 @@ describe('Alerts', () => {
 		expect(screen.getByText('Nothing needs you.')).toBeInTheDocument()
 	})
 
+	it('the rules list the usual-level alerts and say where usual comes from', async () => {
+		api('owner', { [`GET ${W}/alerts?state=open`]: { body: { alerts: [] } } })
+		renderAt('/w1/alerts')
+		for (const name of [
+			'An app answers much slower than usual',
+			'Many more requests fail than usual',
+			'Visitors stop coming',
+			'A disk will be full soon',
+		]) {
+			expect(await screen.findByText(name)).toBeInTheDocument()
+		}
+		expect(
+			screen.getByText(/learned from the app’s last 4 weeks, hour by hour of the week/),
+		).toBeInTheDocument()
+		expect(screen.getByText(/fixed numbers \(3 seconds, 5% failing\)/)).toBeInTheDocument()
+	})
+
 	it('Ended lists what ended and how long it lasted, on the same page', async () => {
 		api('owner', {
 			[`GET ${W}/alerts?state=open`]: { body: { alerts: [] } },

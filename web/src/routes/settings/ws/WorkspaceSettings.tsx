@@ -1,11 +1,12 @@
 // The workspace's Settings, v6 (redesign/v6 more.js VIEWS.settings and
 // settings.js, workspace): Settings, its sentence, then the settings engine
-// with eight sections: General, People, GitHub, Where alerts go, Assistant,
-// Backups, The Stackstead way, Your account.
+// with nine sections: General, People, GitHub, Where alerts go, Mail,
+// Assistant, Backups, The Stackstead way, Your account.
 import {
 	BellIcon,
 	CompassIcon,
 	GitBranchIcon,
+	MailIcon,
 	SettingsIcon,
 	ShieldCheckIcon,
 	SparklesIcon,
@@ -19,6 +20,7 @@ import { useAssistantLines } from '@/routes/settings/ws/Assistant'
 import { useBackupLines } from '@/routes/settings/ws/BackupLines'
 import { useGeneral } from '@/routes/settings/ws/General'
 import { useGitHubLines } from '@/routes/settings/ws/GitHubLines'
+import { useMailLines } from '@/routes/settings/ws/MailLines'
 import { People } from '@/routes/settings/ws/People'
 import { useCurrentWorkspace } from '@/workspace'
 
@@ -28,6 +30,7 @@ export const WORKSPACE_SECTIONS = [
 	'people',
 	'github',
 	'alerts',
+	'mail',
 	'assistant',
 	'backups',
 	'way',
@@ -67,6 +70,7 @@ export function WorkspaceSettings({ section }: { section: WorkspaceSection }) {
 	const w = useCurrentWorkspace()
 	const general = useGeneral()
 	const alerts = useAlertsGo()
+	const mail = useMailLines()
 	const assistant = useAssistantLines()
 	const backups = useBackupLines()
 	const github = useGitHubLines()
@@ -76,6 +80,7 @@ export function WorkspaceSettings({ section }: { section: WorkspaceSection }) {
 		{ id: 'people', name: 'People', icon: UsersIcon, custom: <People /> },
 		{ id: 'github', name: 'GitHub', icon: GitBranchIcon, lines: github.lines },
 		{ id: 'alerts', name: 'Where alerts go', icon: BellIcon, lines: alerts.lines },
+		{ id: 'mail', name: 'Mail', icon: MailIcon, lines: mail.lines },
 		{ id: 'assistant', name: 'Assistant', icon: SparklesIcon, lines: assistant.lines },
 		{ id: 'backups', name: 'Backups', icon: ShieldCheckIcon, lines: backups.lines },
 		{ id: 'way', name: 'The Stackstead way', icon: CompassIcon, lines: WAY },
@@ -95,6 +100,7 @@ export function WorkspaceSettings({ section }: { section: WorkspaceSection }) {
 			</div>
 			{general.dialogs}
 			{alerts.dialogs}
+			{mail.dialogs}
 			{assistant.dialogs}
 			{backups.dialogs}
 			{github.dialogs}

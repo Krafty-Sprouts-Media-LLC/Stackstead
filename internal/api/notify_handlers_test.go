@@ -88,3 +88,38 @@ func TestNotificationSettingsAPI(t *testing.T) {
 		t.Fatalf("app notifications = %d %v", code, out)
 	}
 }
+
+// The Mail section: its provider, the apps' key (never its password) and the
+// records, through the routes the dashboard uses.
+func TestMailSectionAPI(t *testing.T) {
+	e := newEnvWith(t, func(d *api.Deps) {
+		d.Notify = &notify.Deps{Pool: d.Pool, Box: d.Box, Senders: map[string]notify.Sender{}, Logf: t.Logf}
+	})
+	c, ws := e.admin()
+	base := "/api/v1/workspaces/" + ws + "/notifications"
+	if code, out := e.do(c, "PUT", base+"/mail", map[string]any{"host": "smtp.zeptomail.com", "port": "587", "tls": "starttls",
+		"username": "emailapikey", "secret": "own-password", "from": "Shop <alerts@example.com>"}); code != 200 {
+		t.Fatalf("mail = %d %v", code, out)
+	}
+	if code, out := e.do(c, "PUT", base+"/mail/apps", map[string]any{"username": "apps-key", "secret": "apps-password"}); code != 200 {
+		t.Fatalf("apps key = %d %v", code, out)
+	}
+	if code, out := e.do(c, "PUT", base+"/mail/records", map[string]any{"returnPath": "bounce.example.com", "selector": "zmail"}); code != 200 {
+		t.Fatalf("records = %d %v", code, out)
+	}
+	dev, _ := e.join(c, ws, "dev@example.com", "developer")
+	if code, _ := e.do(dev, "PUT", base+"/mail/apps", map[string]any{"username": "x", "secret": "y"}); code != 403 {
+		t.Fatalf("a developer set the apps' key: %d", code)
+	}
+	code, out := e.do(c, "GET", base, nil)
+	m, _ := out["mail"].(map[string]any)
+	apps, _ := m["apps"].(map[string]any)
+	rec, _ := m["records"].(map[string]any)
+	if code != 200 || m["provider"] != "ZeptoMail" || apps["configured"] != true || apps["username"] != "apps-key" ||
+		rec["returnPath"] != "bounce.example.com" || rec["selector"] != "zmail" || rec["dkim"] != "not-checked" {
+		t.Fatalf("mail section = %d %v", code, m)
+	}
+	if s := fmt.Sprint(out); strings.Contains(s, "apps-password") || strings.Contains(s, "own-password") {
+		t.Fatalf("a password in %s", s)
+	}
+}

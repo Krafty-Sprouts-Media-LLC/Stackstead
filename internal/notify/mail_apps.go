@@ -109,7 +109,7 @@ func (d *Deps) setAppsLogin(ctx context.Context, tx pgx.Tx, ws uuid.UUID, in app
 		return activity.Entry{}, actions.Invalid("Set up the mail service first.")
 	}
 	if in.Remove {
-		if _, err := tx.Exec(ctx, `update notification_mail set apps_username = '', apps_secret_sealed = null, apps_from = '' where id = $1`, m.ID); err != nil {
+		if _, err := tx.Exec(ctx, `update notification_mail set apps_username = '', apps_secret_sealed = null, apps_from = '', apps_changed_at = now() where id = $1`, m.ID); err != nil {
 			return activity.Entry{}, err
 		}
 		return activity.Entry{Summary: "Removed the mail key for apps. Apps that send through the workspace's mail stop at their next deploy.",
@@ -148,7 +148,7 @@ func (d *Deps) setAppsLogin(ctx context.Context, tx pgx.Tx, ws uuid.UUID, in app
 			return activity.Entry{}, err
 		}
 	}
-	if _, err := tx.Exec(ctx, `update notification_mail set apps_username = $2, apps_from = $3 where id = $1`, m.ID, in.Username, in.From); err != nil {
+	if _, err := tx.Exec(ctx, `update notification_mail set apps_username = $2, apps_from = $3, apps_changed_at = now() where id = $1`, m.ID, in.Username, in.From); err != nil {
 		return activity.Entry{}, err
 	}
 	return activity.Entry{Summary: "Saved the mail key for apps (from " + in.From + "). Apps use it from their next deploy.",

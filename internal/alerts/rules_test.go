@@ -318,20 +318,14 @@ func (w *rworld) disk(t *testing.T, pct int64) {
 	}
 }
 
-func TestDiskHysteresis(t *testing.T) {
+// A disk that is not filling raises nothing at 86% (the forecast replaced
+// the fixed 85%); past 95% is still Disk nearly full, whatever the pace.
+func TestDiskNotFillingThenNearlyFull(t *testing.T) {
 	w := newRWorld(t)
-	for _, step := range []struct {
-		pct  int64
-		open int
-	}{{86, 1}, {82, 1}, {86, 1}, {79, 0}} {
-		w.disk(t, step.pct)
-		w.tick(t, 30*time.Second)
-		if got := w.open(t, alerts.KindDiskFilling); got != step.open {
-			t.Fatalf("at %d%% open = %d, want %d", step.pct, got, step.open)
-		}
-	}
-	if w.ever(t, alerts.KindDiskFilling) != 1 {
-		t.Fatal("82% then 86% opened a second alert")
+	w.disk(t, 86)
+	w.tick(t, 30*time.Second)
+	if w.ever(t, alerts.KindDiskFilling) != 0 {
+		t.Fatal("Disk filling at 86% on a disk that is not filling")
 	}
 	w.disk(t, 96)
 	w.tick(t, 30*time.Second)

@@ -37,8 +37,6 @@ const (
 	crashDeaths    = 3
 	stoppedAfter   = 3 * time.Minute
 	silentFor      = 5 * time.Minute
-	diskFillingPct = 85
-	diskFillingOK  = 80
 	diskFullPct    = 95
 	diskFullOK     = 90
 	runGrace       = 10 * time.Minute
@@ -549,12 +547,7 @@ func (r *Rules) serverRules(ctx context.Context, now time.Time) error {
 		pct := float64(d.used) * 100 / float64(d.total)
 		page := "/w/" + d.ws.String() + "/servers/" + d.id.String()
 		errs = append(errs,
-			r.band(ctx, d.ws, d.id, KindDiskFilling, pct, diskFillingPct, diskFillingOK, Alert{Name: d.name, Severity: Action, SubjectKind: "server",
-				Title:   "Disk filling: " + d.name,
-				What:    fmt.Sprintf("The disk of %s is %.0f%% full.", d.name, pct),
-				Matters: "When it is full, apps on it cannot write and may stop.",
-				Todo:    "Remove old images and build cache from the server's page, or give it a bigger disk.",
-				Link:    page}),
+			r.diskForecastRule(ctx, d.ws, d.id, d.name, pct, now),
 			r.band(ctx, d.ws, d.id, KindDiskFull, pct, diskFullPct, diskFullOK, Alert{Name: d.name, Severity: Outage, SubjectKind: "server",
 				Title:   "Disk nearly full: " + d.name,
 				What:    fmt.Sprintf("The disk of %s is %.0f%% full.", d.name, pct),

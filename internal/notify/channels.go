@@ -100,6 +100,9 @@ type Deps struct {
 	Fine func(ctx context.Context, ch Channel)
 	// Probe, when set, is the port test a mail test runs first (ProbePorts).
 	Probe func(ctx context.Context, host string) (port int, tls string, err error)
+	// Resolver, when set, looks up the sending domain's records when the
+	// mail service or where to look is saved (CheckRecords).
+	Resolver Resolver
 }
 
 func (d *Deps) trouble(ctx context.Context, ch Channel, reason string) {
@@ -263,6 +266,7 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 	registerApp(reg)
 	registerQuiet(reg)
 	registerAppsLogin(reg, d)
+	registerAppMail(reg, d.now)
 	for _, scope := range []struct {
 		prefix   string
 		instance bool
@@ -372,6 +376,12 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 				if err != nil {
 					return actions.Result{}, err
 				}
+				if d.Resolver != nil {
+					// A new From domain: its records again, at once.
+					if err := checkAndStore(ctx, tx, d.Resolver, m, d.now()); err != nil {
+						return actions.Result{}, err
+					}
+				}
 				return actions.Result{Output: map[string]any{"id": m.ID}, Activity: mailActivity(m)}, nil
 			},
 		})
@@ -383,6 +393,20 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 					return actions.Result{}, err
 				}
 				return d.testChannel(ctx, tx, c, ch)
+			},
+		})
+		reg.Register(actions.Definition{
+			Name: mailPrefix + "records.set", Risk: actions.RiskLow, MinRole: tenancy.RoleAdmin, InstanceLevel: scope.instance,
+			Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+				var in recordsInput
+				if err := c.Decode(&in); err != nil {
+					return actions.Result{}, err
+				}
+				a, err := d.setRecords(ctx, tx, wsOf(c), in)
+				if err != nil {
+					return actions.Result{}, err
+				}
+				return actions.Result{Output: map[string]any{"ok": true}, Activity: a}, nil
 			},
 		})
 		choiceName := "notify.choice.set"
