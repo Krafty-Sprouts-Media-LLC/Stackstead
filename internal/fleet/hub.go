@@ -274,6 +274,9 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn) {
 			delete(h.conns, id)
 		}
 		h.mu.Unlock()
+		if h.d.OnGone != nil {
+			h.d.OnGone(id)
+		}
 	}()
 
 	// Re-check after registering: if the server was removed between the

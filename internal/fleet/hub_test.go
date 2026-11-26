@@ -42,13 +42,23 @@ type hubEnv struct {
 
 func newHubEnv(t *testing.T) *hubEnv {
 	t.Helper()
+	return newHubEnvWith(t, nil)
+}
+
+// newHubEnvWith is newHubEnv with a change to the hub's dependencies.
+func newHubEnvWith(t *testing.T, change func(*fleet.Deps)) *hubEnv {
+	t.Helper()
 	ctx := context.Background()
 	pool := dbtest.New(t)
 	box, _ := secrets.LoadOrCreateKey(filepath.Join(t.TempDir(), "k"))
 	ca, _ := pki.LoadOrCreateCA(ctx, pool, box)
 	ws, _ := tenancy.NewStore(pool).CreateWorkspace(ctx, pool, "W")
 	store := servers.NewStore(pool)
-	hub := fleet.NewHub(fleet.Deps{Pool: pool, Servers: store, CA: ca, Now: time.Now, MetricsInterval: 100 * time.Millisecond})
+	deps := fleet.Deps{Pool: pool, Servers: store, CA: ca, Now: time.Now, MetricsInterval: 100 * time.Millisecond}
+	if change != nil {
+		change(&deps)
+	}
+	hub := fleet.NewHub(deps)
 	cfg, err := ca.HelperPortTLS([]string{"127.0.0.1"})
 	if err != nil {
 		t.Fatal(err)
@@ -499,4 +509,28 @@ func TestHubStoresContainerSamplesAndDeaths(t *testing.T) {
 		_ = e.pool.QueryRow(context.Background(), `select requests from site_samples where service_id = $1 and host = 'shop.example'`, svc).Scan(&req)
 		return cpu == 12.5 && code == 137 && req == 9
 	})
+}
+
+// When a helper's connection ends, OnGone hears of it: the helper took its
+// terminals with it, so the control server ends their sessions too.
+func TestConnect_OnGoneWhenTheConnectionEnds(t *testing.T) {
+	gone := make(chan uuid.UUID, 1)
+	e := newHubEnvWith(t, func(d *fleet.Deps) { d.OnGone = func(id uuid.UUID) { gone <- id } })
+	id, cert := e.newServer(t, "edge-01")
+	c := e.dial(t, cert)
+	send(t, c, proto.TypeHello, proto.Hello{Hostname: "edge-01", Caps: &proto.HelperCaps{Terminals: true}})
+	_ = recv(t, c)
+	eventually(t, "the helper to be connected", func() bool { return e.hub.Connected(id) })
+	if h, ok := e.hub.Hello(id); !ok || !h.SupportsTerminals() {
+		t.Fatalf("hello = %+v", h)
+	}
+	_ = c.CloseNow()
+	select {
+	case got := <-gone:
+		if got != id {
+			t.Fatalf("gone = %s", got)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("OnGone was not called")
+	}
 }
