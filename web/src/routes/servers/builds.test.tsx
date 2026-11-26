@@ -1,6 +1,7 @@
 // A server's Settings on the engine: its build limits beside the defaults for
 // its size, which only owners and admins change or reset, and its build cache;
-// its tabs Overview, Terminal (owners only) and Settings.
+// the owners' switch for terminals on the server; its tabs Overview,
+// Terminal (owners only) and Settings.
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -44,6 +45,7 @@ function api(role: Role) {
 		[`PUT ${W}/servers/sv1/build-limits`]: { body: { ok: true } },
 		[`DELETE ${W}/servers/sv1/build-limits`]: { body: { ok: true } },
 		[`DELETE ${W}/servers/sv1/build-cache`]: { status: 202, body: { ok: true } },
+		[`PUT ${W}/servers/sv1/terminals`]: { body: { terminalsOn: false } },
 	})
 }
 
@@ -78,6 +80,33 @@ describe("a server's Settings", () => {
 			within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Clear the cache' }),
 		)
 		expect(calls.some((c) => c.method === 'DELETE' && c.path.endsWith('/build-cache'))).toBe(true)
+	})
+
+	it('an owner switches terminals off for the server, under the plain tip', async () => {
+		const calls = api('owner')
+		renderAt('/w1/servers/sv1/settings?sec=security')
+		const panel = await screen.findByRole('region', { name: 'Security' })
+		const sw = within(panel).getByRole('switch', { name: 'Terminals on this server' })
+		expect(sw).toBeChecked()
+		const line = panel.querySelector('#set-term') as HTMLElement
+		expect(
+			within(line).getByRole('note', {
+				name: /^Off closes the server's terminal and every app's terminal on it, for everyone, owners too\./,
+			}),
+		).toBeInTheDocument()
+		await userEvent.click(sw)
+		expect(calls.find((c) => c.method === 'PUT' && c.path.endsWith('/terminals'))?.body).toEqual({
+			on: false,
+		})
+	})
+
+	it('only owners switch terminals; an admin sees how it is', async () => {
+		api('admin')
+		renderAt('/w1/servers/sv1/settings?sec=security')
+		const panel = await screen.findByRole('region', { name: 'Security' })
+		expect(within(panel).queryByRole('switch', { name: 'Terminals on this server' })).not.toBeInTheDocument()
+		const line = panel.querySelector('#set-term') as HTMLElement
+		expect(within(line).getByText('On')).toBeInTheDocument()
 	})
 
 	it('the tabs are Overview, Terminal and Settings; Builds is a section of Settings', async () => {

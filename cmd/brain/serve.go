@@ -330,6 +330,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 				logf("could not send new build limits to server %s: %v", id, err)
 			}
 		},
+		OnTerminalsOff: terms.ServerOff,
 	})
 	control.RegisterActions(reg, control.Deps{
 		Address: address, Resolver: net.DefaultResolver, OurIPs: ourIPs(cfg, address), Obtain: obtain,

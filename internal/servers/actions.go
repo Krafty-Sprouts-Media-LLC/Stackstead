@@ -52,6 +52,9 @@ type ActionDeps struct {
 	// OnBuildLimits is called after a server's build limits change, to send
 	// its helper the new ones.
 	OnBuildLimits func(serverID uuid.UUID)
+	// OnTerminalsOff is called after a server's terminals are switched off,
+	// to end every terminal open on it.
+	OnTerminalsOff func(serverID uuid.UUID)
 }
 
 // NewCode returns a random code like "K7QM-3XPA".
@@ -141,6 +144,7 @@ func RegisterActions(reg *actions.Registry, d ActionDeps) {
 
 	registerBuildActions(reg, d)
 	registerClearCache(reg, d)
+	registerTerminals(reg, d)
 	registerRestartProxy(reg, d)
 
 	reg.Register(actions.Definition{

@@ -429,6 +429,17 @@ func TestServerGoneEnds(t *testing.T) {
 	}
 }
 
+// Switching terminals off ends the sessions on that server, owners' too.
+func TestServerOffEnds(t *testing.T) {
+	w := setup(t)
+	s, _ := w.open(tenancy.RoleOwner, w.part())
+	w.m.ServerOff(w.server)
+	waitDone(t, s)
+	if c := s.Closed(); c.Reason != terminals.EndOff || c.Words != "Terminals were switched off for apps-01, so the session ended." {
+		t.Fatalf("closed = %+v", c)
+	}
+}
+
 // What the helper says it could not do comes back as the design's sentence.
 func TestHelperReasonsBecomeWords(t *testing.T) {
 	for reason, want := range map[string]string{

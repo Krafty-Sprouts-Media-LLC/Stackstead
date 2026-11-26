@@ -1,5 +1,5 @@
 // Handlers for servers: list with live status, one server, metric ranges, and
-// the server actions (join code, rename, remove).
+// the server actions (join code, rename, remove, terminals on or off).
 package api
 
 import (
@@ -33,6 +33,9 @@ func (s *server) mountServers(h func(string, http.HandlerFunc)) {
 	h("DELETE /api/v1/workspaces/{ws}/servers/{id}/build-cache", ws(func(w http.ResponseWriter, r *http.Request) {
 		s.execWithServerStatus(w, r, "server.clear_build_cache", nil, http.StatusAccepted)
 	}))
+	// Owners switch terminals on or off for a server; off closes every
+	// terminal open on it (Phase 9).
+	h("PUT /api/v1/workspaces/{ws}/servers/{id}/terminals", ws(s.setServerTerminals))
 	// 202: the helper restarts the web proxy, and Activity says how it went.
 	h("POST /api/v1/workspaces/{ws}/servers/{id}/proxy/restart", ws(func(w http.ResponseWriter, r *http.Request) {
 		s.execWithServerStatus(w, r, "server.proxy.restart", nil, http.StatusAccepted)
@@ -59,6 +62,11 @@ func (s *server) serverJSON(x servers.Server, latest *proto.Metrics) map[string]
 	}
 	if x.Reach != nil {
 		out["reach"] = x.Reach
+	}
+	out["terminalsOn"] = x.TerminalsOn
+	if x.TerminalsChangedAt != nil {
+		out["terminalsChangedAt"] = x.TerminalsChangedAt
+		out["terminalsChangedBy"] = x.TerminalsChangedBy
 	}
 	if x.DockerVersion != "" {
 		out["dockerCurrent"] = servers.DockerCurrent
@@ -218,6 +226,22 @@ func (s *server) setBuildLimits(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.execWithServer(w, r, "server.set_build_limits", in)
+}
+
+// setServerTerminals switches terminals on or off: {"on": false}.
+func (s *server) setServerTerminals(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		On *bool `json:"on"`
+	}
+	if err := decode(r, &body); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	in := map[string]any{}
+	if body.On != nil {
+		in["on"] = *body.On
+	}
+	s.execWithServer(w, r, "server.terminals.set", in)
 }
 
 func (s *server) removeServer(w http.ResponseWriter, r *http.Request) {

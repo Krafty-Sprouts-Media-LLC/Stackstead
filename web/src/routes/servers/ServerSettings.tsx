@@ -1,6 +1,7 @@
 // A server's Settings on the v6 settings engine (redesign/v6 settings.js,
 // SETTINGS.server): Disk & clean-up, Proxy & certificates, Security,
-// Builds (moved here from their own tab) and Danger zone. Each line saves by
+// Builds (moved here from their own tab) and Danger zone. Security holds
+// the owners' switch for terminals on the server (Phase 9). Each line saves by
 // itself. Lines Stackstead does not manage on a server yet are marked Coming
 // soon; what the proxy always does is said as it is.
 import { useQueryClient } from '@tanstack/react-query'
@@ -134,6 +135,19 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 			value: 'night',
 			opts: [['night', 'Install by themselves']],
 			soon: SOON,
+		},
+		{
+			k: 'term',
+			label: 'Terminals on this server',
+			type: 'switch',
+			value: s.terminalsOn !== false,
+			readonly: owner ? undefined : 'Only owners switch terminals.',
+			apply: 'now',
+			tip: "Off closes the server's terminal and every app's terminal on it, for everyone, owners too.",
+			save: async (v) => {
+				await api(`${path}/terminals`, { method: 'PUT', body: { on: !!v } })
+				await refresh()
+			},
 		},
 		{
 			k: 'ssh',
