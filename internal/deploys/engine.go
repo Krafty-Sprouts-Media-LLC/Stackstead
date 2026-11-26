@@ -116,6 +116,7 @@ type Request struct {
 	CommitMessage string // the pushed commit's message, kept on the deployment
 	Delivery      string // the GitHub delivery that asked for it
 	rollback      map[uuid.UUID]ServiceSnapshot
+	refresh       bool                          // with rollback: what runs now, variables read again, nothing else changed
 	images        map[uuid.UUID]BuiltImage      // services to build from Git, with their commit
 	fixed         map[uuid.UUID]ServiceSnapshot // a retry deploys what the attempt before planned
 	retry         bool
@@ -828,7 +829,7 @@ func (r *deployRun) steps(ctx context.Context) error {
 	var serverName string
 	_ = e.d.Pool.QueryRow(bg, `select name from servers where id = $1`, server).Scan(&serverName)
 	r.log("Deploying %s to %s on %s", names(plans), shown, serverName)
-	if r.req.rollback != nil {
+	if r.req.rollback != nil && !r.req.refresh {
 		for _, p := range plans {
 			if note := crossSources(p.Service, built[p.Service.ID], p.Snapshot, "this rollback runs"); note != "" {
 				r.log("%s", note)
@@ -1081,7 +1082,10 @@ func (r *deployRun) steps(ctx context.Context) error {
 	r.reportDeployed(bg, plans)
 
 	reason := "deployed " + shown
-	if r.req.rollback != nil {
+	switch {
+	case r.req.refresh:
+		reason = "started again with its current variables"
+	case r.req.rollback != nil:
 		reason = "rolled back to " + shown
 	}
 	if !r.req.IncludeStaged && r.req.rollback == nil && left > 0 {
@@ -1102,6 +1106,8 @@ func (e errSwitchNotSent) Unwrap() error { return e.stepError }
 func (r *deployRun) makeLive(ctx context.Context, tx pgx.Tx, plans []Plan, snaps map[uuid.UUID]ServiceSnapshot, tag string) error {
 	d := r.d
 	switch {
+	case r.req.refresh:
+		// What runs now runs again: nothing live or staged changes.
 	case r.req.rollback != nil:
 		// Going back: the next deploy starts from the rolled-back version
 		// too. An image built from Git leaves the registry tag as it is.
