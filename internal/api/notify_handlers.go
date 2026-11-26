@@ -44,6 +44,8 @@ func (s *server) mountNotify(h func(string, http.HandlerFunc)) {
 	h("POST /api/v1/workspaces/{ws}/notifications/mail/test", act("notify.mail.test", 200, nil))
 	h("PUT /api/v1/workspaces/{ws}/notifications/mail/apps", act("notify.mail.apps_key.set", 200, nil))
 	h("PUT /api/v1/workspaces/{ws}/notifications/mail/records", act("notify.mail.records.set", 200, nil))
+	h("GET /api/v1/workspaces/{ws}/services/{id}/mail", ws(s.appMail))
+	h("PUT /api/v1/workspaces/{ws}/services/{id}/mail", act("service.mail.set", 200, map[string]string{"id": "serviceId"}))
 	h("PUT /api/v1/workspaces/{ws}/notifications/me", act("notify.choice.set", 200, nil))
 	h("GET /api/v1/instance/notifications", inst(s.notifications(true)))
 	h("PUT /api/v1/instance/notifications/channels/{id}/levels", instAct("notify.instance.channel.levels", id))
@@ -140,8 +142,16 @@ func (s *server) notifications(instance bool) http.HandlerFunc {
 						return
 					}
 					mail["apps"] = apps
-					// The apps that send through it, and those not redeployed since the last change (task 4).
-					mail["appsUsing"] = []any{}
+					// The apps that send through it, and whether each was deployed since the last change.
+					using, err := notify.AppsUsingMail(ctx, s.Pool, *ws)
+					if err != nil {
+						WriteError(w, err, s.Logf)
+						return
+					}
+					if using == nil {
+						using = []notify.AppUsingMail{}
+					}
+					mail["appsUsing"] = using
 				}
 				for _, c := range chs {
 					if c.Kind == notify.KindEmail {
@@ -293,4 +303,19 @@ func (s *server) clock() time.Time {
 		return s.Now()
 	}
 	return time.Now()
+}
+
+// appMail is a part's switch for the workspace's mail, and what it would fill.
+func (s *server) appMail(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	m, err := notify.GetAppMail(r.Context(), s.Pool, actorFrom(r), workspaceFrom(r), id)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, m)
 }
