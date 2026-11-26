@@ -17,6 +17,14 @@ import { cn } from '@/lib/utils'
 import { AppTop } from '@/routes/apps/AppTop'
 import { ComposeImportDialog } from '@/routes/apps/ComposeImport'
 import { NewServiceDialog } from '@/routes/apps/NewServiceDialog'
+import {
+	BackupsBlock,
+	CodeBlock,
+	DeploysBlock,
+	SizesLink,
+	VariablesBlock,
+	VisitorsBlock,
+} from '@/routes/apps/overview-blocks'
 import { PartPanel } from '@/routes/apps/part-panel'
 import { PartsMap } from '@/routes/apps/parts-map'
 import { partTrouble } from '@/routes/apps/trouble'
@@ -152,6 +160,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 							title="Its parts"
 							count={parts.length}
 							hint="Each box is a part of the app. Lines show what reaches what: visitors reach the parts with an address, and a part reaches the databases it is linked to. Click a part to open it here."
+							note={<SizesLink ws={w.id} app={p.slug ?? p.id} />}
 							action={
 								dev ? (
 									<button type="button" className={OUTLINE} onClick={() => setImporting(true)}>
@@ -185,6 +194,9 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 								/>
 							)}
 						</Section>
+						<div className="mt-5">
+							<VisitorsBlock />
+						</div>
 					</div>
 					<aside className="grid content-start gap-5 text-ui sm:grid-cols-3 xl:w-65 xl:shrink-0 xl:grid-cols-1">
 						<div>
@@ -231,6 +243,10 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 								<p className="text-note text-ink-3">Pushes to {shown.gitBranch} deploy it</p>
 							)}
 						</div>
+						<DeploysBlock ws={w.id} app={p.slug ?? p.id} projectId={p.id} envId={shown?.id} />
+						<CodeBlock ws={w.id} app={p.slug ?? p.id} project={p} branch={shown?.gitBranch} />
+						<VariablesBlock ws={w.id} app={p.slug ?? p.id} />
+						<BackupsBlock ws={w.id} />
 					</aside>
 				</div>
 			)}
