@@ -18,6 +18,8 @@ const part = (over: Partial<MapPart>): MapPart => ({
 	id: 'web',
 	name: 'web',
 	kind: 'app',
+	role: 'web',
+	replicas: 1,
 	status: 'running',
 	port: 3000,
 	public: false,

@@ -32,9 +32,13 @@ type mapEnv struct {
 
 // mapPart is one part of the app in the environment shown.
 type mapPart struct {
-	ID         uuid.UUID   `json:"id"`
-	Name       string      `json:"name"`
-	Kind       string      `json:"kind"`
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+	Kind string    `json:"kind"`
+	// Role is what the part does, for the map's icons and layers: web, worker,
+	// job or database. Derived from its kind, its port and its schedule.
+	Role       string      `json:"role"`
+	Replicas   int         `json:"replicas"`
 	Status     string      `json:"status"`
 	Port       int         `json:"port"`
 	Public     bool        `json:"public"`
@@ -123,6 +127,8 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 	rows, err := s.Pool.Query(ctx, `
 		select sv.id, sv.name, sv.kind, sv.status,
 			coalesce((sv.live_settings->>'port')::int, (sv.settings->>'port')::int, 0),
+			coalesce((sv.settings->>'replicas')::int, 1),
+			coalesce(sv.live_settings->>'schedule', sv.settings->>'schedule', ''),
 			coalesce((select array_agg(d.host order by d.host) from domains d where d.service_id = sv.id), '{}'),
 			coalesce(c.mem_bytes, 0), coalesce(c.mem_limit_bytes, 0), c.cpu_pct,
 			coalesce((select array_agg(l.database_id order by l.database_id) from database_links l
@@ -141,9 +147,11 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 	parts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (mapPart, error) {
 		var p mapPart
 		var cpu *float32
-		if err := row.Scan(&p.ID, &p.Name, &p.Kind, &p.Status, &p.Port, &p.Domains, &p.MemBytes, &p.LimitBytes, &cpu, &p.Reaches); err != nil {
+		var schedule string
+		if err := row.Scan(&p.ID, &p.Name, &p.Kind, &p.Status, &p.Port, &p.Replicas, &schedule, &p.Domains, &p.MemBytes, &p.LimitBytes, &cpu, &p.Reaches); err != nil {
 			return p, err
 		}
+		p.Role = partRole(p.Kind, p.Port, schedule)
 		if cpu != nil {
 			v := float64(*cpu)
 			p.CPUPct = &v
@@ -155,4 +163,20 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 		return []mapPart{}, nil
 	}
 	return parts, err
+}
+
+// partRole is what a part does: a database; a job when it has a schedule; a
+// web part when it listens on a port; otherwise a worker. The map draws each
+// role with its own icon and layer.
+func partRole(kind string, port int, schedule string) string {
+	switch {
+	case kind == "database":
+		return "database"
+	case schedule != "":
+		return "job"
+	case port > 0:
+		return "web"
+	default:
+		return "worker"
+	}
 }
