@@ -7,8 +7,10 @@ package databases_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -47,6 +49,25 @@ func lastActivity(t *testing.T, f *fixture) string {
 	var s string
 	_ = f.pool.QueryRow(context.Background(), `select summary from activity order by id desc limit 1`).Scan(&s)
 	return s
+}
+
+// recentActivity is the last n summaries, oldest first.
+func recentActivity(t *testing.T, f *fixture, n int) []string {
+	t.Helper()
+	rows, err := f.pool.Query(context.Background(), `select summary from (select id, summary from activity order by id desc limit $1) a order by id`, n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, s)
+	}
+	return out
 }
 
 func TestUpgradeMajorIsTriedOnACopyFirst(t *testing.T) {
@@ -217,5 +238,173 @@ func TestCompareChecks(t *testing.T) {
 	c.Tables[2].Hash = "cc"
 	if rows, answers, _ := databases.CompareChecks(before, &c); !rows || answers {
 		t.Fatalf("contents only = %v %v", rows, answers)
+	}
+}
+
+type fakeUpgrader struct {
+	res     databases.UpgradeResult
+	back    []databases.UpgradeDetail
+	backErr error
+	removed []string
+}
+
+func (f *fakeUpgrader) UpgradeDatabase(_ context.Context, _, _ uuid.UUID, _ databases.Target, _ uuid.UUID, _ databases.UserMaker, done func(int, databases.UpgradeDetail)) databases.UpgradeResult {
+	last := 4
+	if f.res.State != databases.RunPassed {
+		last = f.res.Step - 1
+	}
+	for step := 1; step <= last; step++ {
+		done(step, f.res.Detail)
+	}
+	return f.res
+}
+
+func (f *fakeUpgrader) GoBack(_ context.Context, _, _ uuid.UUID, d databases.UpgradeDetail, _ databases.UserMaker) error {
+	f.back = append(f.back, d)
+	return f.backErr
+}
+
+func (f *fakeUpgrader) RemoveVolume(_ context.Context, _, _ uuid.UUID, v string) error {
+	f.removed = append(f.removed, v)
+	return nil
+}
+
+type noUsers struct{}
+
+func (noUsers) RemakeUsers(context.Context, uuid.UUID, uuid.UUID) error { return nil }
+func (noUsers) ProveUsers(context.Context, uuid.UUID, uuid.UUID) error  { return nil }
+
+func (f *fixture) upgradeCall(a actions.Actor, action string, in map[string]any) (any, error) {
+	raw, _ := json.Marshal(in)
+	return f.reg.Execute(context.Background(), action, actions.Call{Actor: a, WorkspaceID: f.ws, Input: raw})
+}
+
+func TestUpgradeNowOnlyAfterAPassedTry(t *testing.T) {
+	f := setup(t)
+	owner := admin
+	owner.Role = tenancy.RoleOwner
+	id := f.db(t, "orders-db", "postgres", "17", nil)
+	f.start(t, id)
+	in := map[string]any{"databaseId": id, "version": "18"}
+	if _, err := f.upgradeCall(owner, "database.upgrade.run", in); err == nil || !strings.Contains(err.Error(), "on a copy of orders-db first") {
+		t.Fatalf("before a try = %v", err)
+	}
+	u := &databases.Upgrades{Pool: f.pool, Rehearse: &fakeRehearser{res: databases.Rehearsal{State: databases.RunFailed, Differences: []string{"x"}}},
+		Upgrade: &fakeUpgrader{}, Users: noUsers{}}
+	st, _ := f.rehearse(owner, "database.upgrade.rehearse", id, "18")
+	u.RunRehearsal(context.Background(), st)
+	if _, err := f.upgradeCall(owner, "database.upgrade.run", in); err == nil {
+		t.Fatal("upgraded after a failed try")
+	}
+	u.Rehearse = &fakeRehearser{res: databases.Rehearsal{State: databases.RunPassed, RowsMatch: true, QueriesMatch: true, Tables: 3, TookMs: 4 * 60000}}
+	st, _ = f.rehearse(owner, "database.upgrade.rehearse", id, "18")
+	u.RunRehearsal(context.Background(), st)
+	if _, err := f.upgradeCall(admin, "database.upgrade.run", in); err == nil {
+		t.Fatal("an admin upgraded")
+	}
+	out, err := f.upgradeCall(owner, "database.upgrade.run", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	up := out.(databases.UpgradeStart)
+	if up.Minutes != 8 || up.To.Version != "18" {
+		t.Fatalf("start = %+v", up)
+	}
+	if got := lastActivity(t, f); got != "Upgrading orders-db to PostgreSQL 18: the parts that use it stop until it is done, back in about 8 minutes. The old data is kept for 7 days." {
+		t.Fatalf("activity = %s", got)
+	}
+	if _, err := f.upgradeCall(owner, "database.upgrade.run", in); err == nil || !strings.Contains(err.Error(), "already being") {
+		t.Fatalf("a second upgrade at once = %v", err)
+	}
+	if _, err := f.upgradeCall(owner, "database.upgrade.back", map[string]any{"databaseId": id}); err == nil {
+		t.Fatal("went back while it upgrades")
+	}
+
+	det := databases.UpgradeDetail{OldVersion: "17", NewVersion: "18", OldOnServer: "vol-old", NewOnServer: "vol-new", AppNames: []string{"web"},
+		Safety: "a snapshot taken at 14:02 UTC"}
+	u.Upgrade = &fakeUpgrader{res: databases.UpgradeResult{State: databases.RunPassed, Tables: 3, Detail: det}}
+	u.RunUpgrade(context.Background(), up)
+	// Each step is in Activity, then the end.
+	steps := recentActivity(t, f, 5)
+	want := []string{
+		"Upgrading orders-db to PostgreSQL 18: step 1 of 5 done, the snapshot, with the parts stopped: web stopped; a snapshot taken at 14:02 UTC.",
+		"Upgrading orders-db to PostgreSQL 18: step 2 of 5 done, starting the new version: PostgreSQL 18 started on a new volume, out of sight.",
+		"Upgrading orders-db to PostgreSQL 18: step 3 of 5 done, the move: the data moved to PostgreSQL 18.",
+		"Upgrading orders-db to PostgreSQL 18: step 4 of 5 done, the checks: the same rows and answers on both.",
+	}
+	for i, w := range want {
+		if steps[i] != w {
+			t.Fatalf("step %d = %q", i+1, steps[i])
+		}
+	}
+	if got := lastActivity(t, f); !strings.HasPrefix(got, "Upgraded orders-db to PostgreSQL 18: the same rows in all 3 tables and the same answers, and web started again") {
+		t.Fatalf("activity = %s", got)
+	}
+	run, _ := databases.LatestUpgrade(context.Background(), f.pool, f.ws, id)
+	if run.Kind != "upgrade" || run.State != databases.RunPassed || run.KeptUntil == nil || run.CanGoBack != true {
+		t.Fatalf("run = %+v", run)
+	}
+
+	// Go back, within 7 days: once.
+	out, err = f.upgradeCall(owner, "database.upgrade.back", map[string]any{"databaseId": id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gb := out.(databases.GoBackStart)
+	if got := lastActivity(t, f); !strings.Contains(got, "Going back to PostgreSQL 17 for orders-db: anything written since the upgrade at") {
+		t.Fatalf("activity = %s", got)
+	}
+	if _, err := f.upgradeCall(owner, "database.upgrade.back", map[string]any{"databaseId": id}); err == nil {
+		t.Fatal("went back twice")
+	}
+	fu := u.Upgrade.(*fakeUpgrader)
+	fu.backErr = errors.New("PostgreSQL 17 did not start")
+	u.RunGoBack(context.Background(), gb)
+	if got := lastActivity(t, f); got != "Could not go back to PostgreSQL 17 for orders-db: PostgreSQL 17 did not start. It stays on PostgreSQL 18." {
+		t.Fatalf("activity = %s", got)
+	}
+	// A failed going back may be tried again.
+	out, err = f.upgradeCall(owner, "database.upgrade.back", map[string]any{"databaseId": id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fu.backErr = nil
+	u.RunGoBack(context.Background(), out.(databases.GoBackStart))
+	if got := lastActivity(t, f); got != "Went back to PostgreSQL 17 for orders-db, on the data it had at the upgrade." {
+		t.Fatalf("activity = %s", got)
+	}
+
+	// After 7 days the volume no longer used goes: the new one, since it went back.
+	if err := u.Clean(context.Background(), time.Now().Add(databases.KeepOldFor+time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if len(fu.removed) != 1 || fu.removed[0] != "vol-new" {
+		t.Fatalf("removed %v", fu.removed)
+	}
+	if err := u.Clean(context.Background(), time.Now().Add(databases.KeepOldFor+2*time.Hour)); err != nil || len(fu.removed) != 1 {
+		t.Fatalf("cleaned twice: %v %v", fu.removed, err)
+	}
+}
+
+func TestUpgradeLeftByARestartIsUndone(t *testing.T) {
+	f := setup(t)
+	owner := admin
+	owner.Role = tenancy.RoleOwner
+	id := f.db(t, "orders-db", "postgres", "17", nil)
+	f.start(t, id)
+	ctx := context.Background()
+	if _, err := f.pool.Exec(ctx, `insert into database_upgrade_runs (id, workspace_id, database_id, kind, from_version, to_version, state, detail)
+		values ($1, $2, $3, 'upgrade', '17', '18', 'running', '{"oldImage":"postgres:17","oldVersion":"17","newOnServer":"vol-new"}')`,
+		uuid.Must(uuid.NewV7()), f.ws, id); err != nil {
+		t.Fatal(err)
+	}
+	fu := &fakeUpgrader{}
+	(&databases.Upgrades{Pool: f.pool, Upgrade: fu, Users: noUsers{}}).CleanLeftovers(ctx)
+	if len(fu.back) != 1 || fu.back[0].OldImage != "postgres:17" || len(fu.removed) != 1 || fu.removed[0] != "vol-new" {
+		t.Fatalf("back %v removed %v", fu.back, fu.removed)
+	}
+	run, _ := databases.LatestUpgrade(ctx, f.pool, f.ws, id)
+	if run.State != databases.RunFailed || !strings.Contains(run.Reason, "so it was undone") {
+		t.Fatalf("run = %+v", run)
 	}
 }
