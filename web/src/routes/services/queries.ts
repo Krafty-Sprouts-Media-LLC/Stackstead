@@ -132,7 +132,14 @@ export type Address =
 	  }
 
 /** One line of a service's output (proto LogLine). */
-export type LogLine = { at: string; stream: 'stdout' | 'stderr' | string; text: string; container: string }
+export type LogLine = {
+	at: string
+	stream: 'stdout' | 'stderr' | string
+	text: string
+	container: string
+	/** debug, info, warn or error, as the control server reads it. */
+	level?: 'debug' | 'info' | 'warn' | 'error' | string
+}
 
 /* ---------- Queries ---------- */
 

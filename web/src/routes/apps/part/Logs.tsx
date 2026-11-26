@@ -130,13 +130,17 @@ function LiveLogs({ s }: { s: Service }) {
 	const { lines, state } = useServiceLogs(w.id, s.id, s.status !== 'new')
 	const [q, setQ] = useState('')
 	const [stream, setStream] = useState<'all' | 'stderr'>('all')
+	const [level, setLevel] = useState<'all' | 'warn' | 'error'>('all')
 	// Pause holds the lines on screen; new ones wait until Follow is pressed.
 	const [paused, setPaused] = useState(false)
 	const [held, setHeld] = useState(lines)
 	const source = paused ? held : lines
 	const shown = source.filter(
 		(l) =>
-			(stream === 'all' || l.stream === stream) && (!q || l.text.toLowerCase().includes(q.toLowerCase())),
+			(stream === 'all' || l.stream === stream) &&
+			(level === 'all' ||
+				(level === 'warn' ? l.level === 'warn' || l.level === 'error' : l.level === 'error')) &&
+			(!q || l.text.toLowerCase().includes(q.toLowerCase())),
 	)
 	const empty = !canStream()
 		? 'This browser cannot follow live output.'
@@ -163,6 +167,17 @@ function LiveLogs({ s }: { s: Service }) {
 						aria-label="Search output"
 					/>
 				</div>
+				<Seg
+					label="Level"
+					small
+					value={level}
+					onChange={setLevel}
+					options={[
+						['all', 'All'],
+						['warn', 'Warnings'],
+						['error', 'Errors'],
+					]}
+				/>
 				<Seg
 					label="Which output"
 					small
