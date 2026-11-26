@@ -627,3 +627,68 @@ func registerUserActions(reg *actions.Registry) {
 		},
 	})
 }
+
+// usersIn lists the users an upgrade or going back must make again in a
+// database: those its apps sign in with.
+func (u *Users) usersIn(ctx context.Context, ws, databaseID uuid.UUID) ([]AppUser, error) {
+	rows, err := u.Pool.Query(ctx, `select `+userCols+` from database_users
+		where workspace_id = $1 and database_id = $2 and made_at is not null and service_id is not null and unlinked_at is null
+		order by name`, ws, databaseID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (AppUser, error) { return scanUser(r) })
+}
+
+// RemakeUsers makes each app's user again in a database that was moved
+// (its users are not in a dump), with the password it has.
+func (u *Users) RemakeUsers(ctx context.Context, ws, databaseID uuid.UUID) error {
+	list, err := u.usersIn(ctx, ws, databaseID)
+	if err != nil {
+		return err
+	}
+	for _, x := range list {
+		t, err := u.targetOf(ctx, ws, databaseID, *x.ServiceID)
+		if err != nil {
+			return err
+		}
+		pw, err := u.password(ctx, x.ID)
+		if err != nil {
+			return err
+		}
+		if _, err := u.job(ctx, t, proto.DBUserJob{Op: proto.DBUserEnsure, User: x.Name, Password: pw}); err != nil {
+			return fmt.Errorf("%s could not be made again: %s", x.Name, strings.ReplaceAll(err.Error(), pw, "…"))
+		}
+	}
+	return nil
+}
+
+// ProveUsers proves each app's user of a database now and says which one
+// could not sign in.
+func (u *Users) ProveUsers(ctx context.Context, ws, databaseID uuid.UUID) error {
+	list, err := u.usersIn(ctx, ws, databaseID)
+	if err != nil {
+		return err
+	}
+	for _, x := range list {
+		t, err := u.targetOf(ctx, ws, databaseID, *x.ServiceID)
+		if err != nil {
+			return err
+		}
+		pw, err := u.password(ctx, x.ID)
+		if err != nil {
+			return err
+		}
+		if err := u.prove(ctx, t, x.ID, x.Name, pw); err != nil {
+			return err
+		}
+		var msg string
+		if err := u.Pool.QueryRow(ctx, `select proof_error from database_users where id = $1`, x.ID).Scan(&msg); err != nil {
+			return err
+		}
+		if msg != "" {
+			return fmt.Errorf("%s could not sign in from %s's network: %s", x.Name, t.partName, msg)
+		}
+	}
+	return nil
+}
