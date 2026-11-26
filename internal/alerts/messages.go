@@ -55,6 +55,11 @@ func Recovery(kind, name string, lasted time.Duration) (title, what, matters, to
 			name + " is back under your limit, after " + after + ".",
 			"It stayed under for at least 5 minutes.",
 			"Nothing to do."
+	case KindDatabaseSignIn:
+		return "Signs in to its database again: " + name,
+			name + " signs in to its database again, back after " + after + ".",
+			"It can read and write its data.",
+			"Nothing to do."
 	case KindCertExpiring:
 		return "Certificate renewed: " + name,
 			"The certificate of " + name + " was renewed, back after " + after + ".",

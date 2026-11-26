@@ -1,0 +1,299 @@
+// Tests for each linked app its own user: made when linked (a free name, a
+// sealed password, the address moving only once made and proved), an app
+// that set its own address left alone (Review Focus 3), the hourly proof
+// with its alert raised and cleared, and the user removed once the app no
+// longer runs with it. No password reaches Activity.
+package databases_test
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// helper answers user jobs as a server would: taken names, and whether
+// signing in works.
+type helper struct {
+	mu        sync.Mutex
+	jobs      []proto.DBUserJob
+	taken     map[string]bool
+	signInErr string
+	offline   bool
+}
+
+func (h *helper) RunJob(_ context.Context, _ uuid.UUID, j proto.Job, _ func(proto.JobLog)) (proto.JobResult, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.offline {
+		return proto.JobResult{}, context.DeadlineExceeded
+	}
+	u := *j.DBUser
+	h.jobs = append(h.jobs, u)
+	res := proto.JobResult{ID: j.ID, OK: true, DBUser: &proto.DBUserResult{}}
+	switch {
+	case u.Op == proto.DBUserMake && h.taken[u.User]:
+		res.OK, res.DBUser.Taken, res.Message = false, true, "taken"
+	case u.Op == proto.DBUserProve && h.signInErr != "":
+		res.OK, res.DBUser.Error = false, h.signInErr
+	}
+	return res, nil
+}
+
+func (h *helper) ops() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var s []string
+	for _, j := range h.jobs {
+		s = append(s, j.Op+" "+j.User)
+	}
+	return strings.Join(s, ", ")
+}
+
+func (h *helper) reset() {
+	h.mu.Lock()
+	h.jobs = nil
+	h.mu.Unlock()
+}
+
+// alertBook keeps the alerts open.
+type alertBook struct {
+	mu   sync.Mutex
+	open map[string]alerts.Alert
+}
+
+func (a *alertBook) Raise(_ context.Context, x alerts.Alert) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.open[x.Kind+x.SubjectID.String()] = x
+	return nil
+}
+
+func (a *alertBook) Clear(_ context.Context, _ *uuid.UUID, kind string, subject uuid.UUID) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.open, kind+subject.String())
+	return nil
+}
+
+type usersWorld struct {
+	*fixture
+	h   *helper
+	a   *alertBook
+	u   *databases.Users
+	now time.Time
+	db  uuid.UUID
+}
+
+func newUsersWorld(t *testing.T) *usersWorld {
+	t.Helper()
+	f := setup(t)
+	w := &usersWorld{fixture: f, h: &helper{taken: map[string]bool{}}, a: &alertBook{open: map[string]alerts.Alert{}}, now: time.Now()}
+	w.u = &databases.Users{Pool: f.pool, Box: f.box, Reg: f.reg, Jobs: w.h, Alerts: w.a, Now: func() time.Time { return w.now }}
+	w.db = f.db(t, "orders-db", "postgres", "18", nil)
+	_, _ = f.pool.Exec(context.Background(), `update services set status = 'running' where id = any($1)`, []uuid.UUID{w.db, f.web})
+	return w
+}
+
+func (w *usersWorld) tick(t *testing.T) {
+	t.Helper()
+	if err := w.u.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (w *usersWorld) url(t *testing.T) string {
+	t.Helper()
+	ctx := context.Background()
+	web, _ := services.Get(ctx, w.pool, admin, w.ws, w.web)
+	auto, err := databases.Automatic(w.box)(ctx, w.pool, web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return auto["DATABASE_URL"].Value
+}
+
+func (w *usersWorld) users(t *testing.T) []databases.AppUser {
+	t.Helper()
+	us, err := databases.UsersOf(context.Background(), w.pool, w.ws, w.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return us
+}
+
+func TestLinkMakesTheAppsOwnUser(t *testing.T) {
+	w := newUsersWorld(t)
+	w.must(t, admin, "database.link", map[string]any{"databaseId": w.db, "serviceIds": []uuid.UUID{w.web}})
+	if u := w.url(t); !strings.HasPrefix(u, "postgresql://app:") {
+		t.Fatalf("before the user is made: %s", u)
+	}
+	w.tick(t)
+	if got := w.h.ops(); got != "make shop_web, prove shop_web" {
+		t.Fatalf("jobs = %s", got)
+	}
+	us := w.users(t)
+	if len(us) != 1 || us[0].Name != "shop_web" || us[0].MadeAt == nil || us[0].ProvedAt == nil || !us[0].Active {
+		t.Fatalf("users = %+v", us)
+	}
+	pw := w.h.jobs[0].Password
+	if len(pw) != 32 || w.h.jobs[1].Password != pw || w.h.jobs[1].Host != "orders-db" || w.h.jobs[1].AppID != w.web.String() {
+		t.Fatalf("jobs = %+v", w.h.jobs)
+	}
+	if u := w.url(t); u != "postgresql://shop_web:"+pw+"@orders-db:5432/app" {
+		t.Fatalf("DATABASE_URL = %s", u)
+	}
+	var sealed []byte
+	_ = w.pool.QueryRow(context.Background(), `select password_sealed from database_users`).Scan(&sealed)
+	if strings.Contains(string(sealed), pw) {
+		t.Fatal("the password is kept in the clear")
+	}
+	var all string
+	_ = w.pool.QueryRow(context.Background(), `select string_agg(summary || detail::text, ' ') from activity`).Scan(&all)
+	if !strings.Contains(all, "Made shop_web in orders-db, web’s own user. web signs in as it from its next deploy") || strings.Contains(all, pw) {
+		t.Fatalf("activity = %s", all)
+	}
+
+	// Nothing more to do on the next minute; the proof comes back hourly.
+	w.h.reset()
+	w.tick(t)
+	if got := w.h.ops(); got != "" {
+		t.Fatalf("again = %s", got)
+	}
+	w.now = w.now.Add(61 * time.Minute)
+	w.tick(t)
+	if got := w.h.ops(); got != "prove shop_web" {
+		t.Fatalf("an hour later = %s", got)
+	}
+}
+
+func TestNameTakenInTheDatabase(t *testing.T) {
+	w := newUsersWorld(t)
+	w.h.taken["shop_web"] = true
+	w.must(t, admin, "database.link", map[string]any{"databaseId": w.db, "serviceIds": []uuid.UUID{w.web}})
+	w.tick(t)
+	if got := w.h.ops(); got != "make shop_web, make shop_web_2, prove shop_web_2" {
+		t.Fatalf("jobs = %s", got)
+	}
+	if us := w.users(t); len(us) != 1 || us[0].Name != "shop_web_2" {
+		t.Fatalf("users = %+v", us)
+	}
+}
+
+func TestOwnAddressLeftAlone(t *testing.T) {
+	w := newUsersWorld(t)
+	ctx := context.Background()
+	if err := variables.Insert(ctx, w.pool, w.box, w.ws, w.env, &w.web, "DATABASE_URL", "postgresql://shop:x@old-host/shop", variables.Meta{Secret: true}); err != nil {
+		t.Fatal(err)
+	}
+	w.must(t, admin, "database.link", map[string]any{"databaseId": w.db, "serviceIds": []uuid.UUID{w.web}})
+	w.tick(t)
+	if got := w.h.ops(); got != "" || len(w.users(t)) != 0 {
+		t.Fatalf("an app with its own address got a user: %s", got)
+	}
+	own, err := databases.SetsOwnAddress(ctx, w.pool, w.ws, w.web, "DATABASE_URL")
+	if err != nil || !own {
+		t.Fatalf("own address = %v %v", own, err)
+	}
+}
+
+func TestProofFailsThenPasses(t *testing.T) {
+	w := newUsersWorld(t)
+	w.h.signInErr = "password authentication failed for user \"shop_web\""
+	w.must(t, admin, "database.link", map[string]any{"databaseId": w.db, "serviceIds": []uuid.UUID{w.web}})
+	w.tick(t)
+	if got := w.h.ops(); got != "make shop_web, prove shop_web, ensure shop_web, prove shop_web" {
+		t.Fatalf("jobs = %s", got)
+	}
+	us := w.users(t)
+	if us[0].ProvedAt != nil || !strings.Contains(us[0].ProofError, "password authentication failed") {
+		t.Fatalf("user = %+v", us[0])
+	}
+	// Never proved: the app keeps the shared user.
+	if u := w.url(t); !strings.HasPrefix(u, "postgresql://app:") {
+		t.Fatalf("DATABASE_URL moved before a proof: %s", u)
+	}
+	a, ok := w.a.open[alerts.KindDatabaseSignIn+w.web.String()]
+	if !ok || a.Severity != alerts.Outage || !strings.Contains(a.What, "could not sign in to orders-db as shop_web") {
+		t.Fatalf("alert = %+v", w.a.open)
+	}
+	// Tried again after 5 minutes, not before.
+	w.h.reset()
+	w.now = w.now.Add(2 * time.Minute)
+	w.tick(t)
+	if got := w.h.ops(); got != "" {
+		t.Fatalf("too soon: %s", got)
+	}
+	w.h.signInErr = ""
+	w.now = w.now.Add(4 * time.Minute)
+	w.tick(t)
+	if got := w.h.ops(); got != "prove shop_web" || len(w.a.open) != 0 || w.users(t)[0].ProvedAt == nil {
+		t.Fatalf("passing again: %s %+v", got, w.a.open)
+	}
+	if u := w.url(t); !strings.HasPrefix(u, "postgresql://shop_web:") {
+		t.Fatalf("DATABASE_URL after the proof: %s", u)
+	}
+}
+
+func TestUnlinkRemovesOnceUnused(t *testing.T) {
+	w := newUsersWorld(t)
+	ctx := context.Background()
+	w.must(t, admin, "database.link", map[string]any{"databaseId": w.db, "serviceIds": []uuid.UUID{w.web}})
+	w.tick(t)
+	w.must(t, admin, "database.link", map[string]any{"databaseId": w.db, "serviceIds": []uuid.UUID{w.web}, "unlink": true})
+	w.h.reset()
+	w.tick(t)
+	// Its running copies still use it until their next deploy.
+	if got := w.h.ops(); got != "" {
+		t.Fatalf("removed while the app runs with it: %s", got)
+	}
+	if us := w.users(t); len(us) != 1 || us[0].UnlinkedAt == nil {
+		t.Fatalf("users = %+v", us)
+	}
+	_, _ = w.pool.Exec(ctx, `update services set status = 'stopped' where id = $1`, w.web)
+	w.tick(t)
+	if got := w.h.ops(); got != "drop shop_web" || len(w.users(t)) != 0 {
+		t.Fatalf("jobs = %s, users = %+v", got, w.users(t))
+	}
+	var s string
+	_ = w.pool.QueryRow(ctx, `select summary from activity where action = 'database.user.removed'`).Scan(&s)
+	if s != "Removed shop_web from orders-db: web no longer uses it." {
+		t.Fatalf("activity = %q", s)
+	}
+}
+
+func TestRedisAndStoppedDatabasesGetNoUsers(t *testing.T) {
+	w := newUsersWorld(t)
+	ctx := context.Background()
+	cache := w.fixture.db(t, "cache", "redis", "8", nil)
+	_, _ = w.pool.Exec(ctx, `update services set status = 'running' where id = $1`, cache)
+	_, _ = w.pool.Exec(ctx, `update services set status = 'stopped' where id = $1`, w.db)
+	w.must(t, admin, "database.link", map[string]any{"databaseId": cache, "serviceIds": []uuid.UUID{w.web}})
+	w.must(t, admin, "database.link", map[string]any{"databaseId": w.db, "serviceIds": []uuid.UUID{w.web}})
+	w.tick(t)
+	if got := w.h.ops(); got != "" {
+		t.Fatalf("jobs = %s", got)
+	}
+	// The server offline: nothing recorded as failed, tried again later.
+	_, _ = w.pool.Exec(ctx, `update services set status = 'running' where id = $1`, w.db)
+	w.h.offline = true
+	_ = w.u.Tick(ctx)
+	if us := w.users(t); len(us) != 1 || us[0].MadeAt != nil {
+		t.Fatalf("users = %+v", us)
+	}
+	w.h.offline = false
+	w.now = w.now.Add(6 * time.Minute)
+	w.tick(t)
+	if us := w.users(t); us[0].MadeAt == nil || us[0].ProvedAt == nil {
+		t.Fatalf("after the server came back: %+v", us)
+	}
+}

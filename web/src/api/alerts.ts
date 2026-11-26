@@ -133,6 +133,8 @@ export const RULES: Record<string, string> = {
 		'Over your limit. A measure you chose (requests, response time, errors, CPU or memory) stays past your limit for the minutes you chose. It ends after 5 minutes back under.',
 	'wrong-port':
 		'Wrong port. An app part listens, but on none of the port visitors are sent to, for a minute after its deploy. It ends when it listens there.',
+	'database-signin':
+		'Cannot sign in to its database. An app cannot sign in to its database as its own user from its private network, checked every hour and 5 minutes after a failure. It ends when it signs in.',
 	unreachable:
 		'Visitors cannot reach a server. Ports 80 and 443 fail from outside twice, 30 seconds apart, checked every 5 minutes. It ends when both answer.',
 }

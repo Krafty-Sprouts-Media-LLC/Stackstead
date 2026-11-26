@@ -92,6 +92,8 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 		res.Logs = &page
 	case proto.JobDBQuery:
 		return r.dbQuery(ctx, j)
+	case proto.JobDBUser:
+		return r.dbUser(ctx, j)
 	case proto.JobBuild:
 		return r.build(ctx, j, nil)
 	case proto.JobClearCache:
