@@ -761,6 +761,12 @@ func (m *Manager) EndWhere(match func(*Session) bool, reason string) {
 	}
 }
 
+// ServerOff ends every session on a server whose terminals were just
+// switched off: its own terminal and each app's, for everyone, owners too.
+func (m *Manager) ServerOff(server uuid.UUID) {
+	m.EndWhere(func(s *Session) bool { return s.Info.ServerID == server }, EndOff)
+}
+
 // ServerGone ends the sessions on a server whose helper disconnected: the
 // helper ended its shells when its connection dropped.
 func (m *Manager) ServerGone(server uuid.UUID) {

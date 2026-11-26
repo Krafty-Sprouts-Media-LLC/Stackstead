@@ -324,3 +324,30 @@ func TestServerAPI_BuildLimits(t *testing.T) {
 		t.Fatalf("clear = %d %v, want 202 and clearing", code, out)
 	}
 }
+
+// Owners switch terminals off for a server; the server says who and when.
+func TestServerAPI_Terminals(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin() // the owner
+	id := e.addServer(t, ws, "apps-01", nil)
+	base := "/api/v1/workspaces/" + ws + "/servers/" + id.String()
+	if _, out := e.do(c, "GET", base, nil); out["terminalsOn"] != true || out["terminalsChangedBy"] != nil {
+		t.Fatalf("new server = %v, want terminals on", out)
+	}
+	if code, out := e.do(c, "PUT", base+"/terminals", map[string]any{"on": false}); code != 200 || out["terminalsOn"] != false {
+		t.Fatalf("off = %d %v", code, out)
+	}
+	if _, out := e.do(c, "GET", base, nil); out["terminalsOn"] != false || out["terminalsChangedBy"] != "k@example.com" || out["terminalsChangedAt"] == nil {
+		t.Fatalf("after off = %v", out)
+	}
+	if code, out := e.do(c, "PUT", base+"/terminals", map[string]any{}); code != 422 {
+		t.Fatalf("no answer = %d %v, want 422", code, out)
+	}
+
+	_, inv := e.do(c, "POST", "/api/v1/workspaces/"+ws+"/invites", map[string]any{"email": "admin@x.example", "role": "admin"})
+	adm := e.client()
+	e.do(adm, "POST", "/api/v1/invites/accept", map[string]any{"token": inviteToken(inv), "password": "admin long password"})
+	if code, out := e.do(adm, "PUT", base+"/terminals", map[string]any{"on": true}); code != 403 {
+		t.Fatalf("admin set = %d %v, want 403", code, out)
+	}
+}

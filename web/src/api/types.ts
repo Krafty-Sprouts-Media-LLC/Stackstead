@@ -67,6 +67,11 @@ export type Server = {
 	/** A plain sentence saying what the status means, ready to show. */
 	statusSentence: string
 	latest: LatestSample | null
+	/** Whether terminals open on the server and its apps (owners switch it). */
+	terminalsOn?: boolean
+	/** Who last switched terminals, and when. */
+	terminalsChangedBy?: string
+	terminalsChangedAt?: string
 }
 
 /** POST /api/v1/workspaces/{ws}/servers/join-codes */
