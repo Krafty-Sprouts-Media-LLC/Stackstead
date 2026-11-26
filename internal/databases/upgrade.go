@@ -91,15 +91,23 @@ type UpgradeRun struct {
 	StartedBy    string     `json:"startedBy"`
 	StartedAt    time.Time  `json:"startedAt"`
 	EndedAt      *time.Time `json:"endedAt"`
+	// An upgrade's: until when the old data is kept, whether Go back is
+	// open now, when it went back, and what else holds the data from before.
+	KeptUntil  *time.Time `json:"keptUntil"`
+	WentBackAt *time.Time `json:"wentBackAt"`
+	CanGoBack  bool       `json:"canGoBack"`
+	Safety     string     `json:"safety,omitempty"`
 }
 
-const upgradeRunCols = `id, kind, from_version, to_version, state, rows_match, queries_match, tables, took_ms, differences, reason, started_by, started_at, ended_at`
+const upgradeRunCols = `id, kind, from_version, to_version, state, rows_match, queries_match, tables, took_ms, differences, reason, started_by, started_at, ended_at,
+	kept_until, went_back_at, kind = 'upgrade' and state = 'passed' and went_back_at is null and cleaned_at is null and kept_until > now(),
+	coalesce(detail->>'safety', '')`
 
 func scanUpgradeRun(r pgx.Row) (UpgradeRun, error) {
 	var u UpgradeRun
 	var diffs []byte
 	err := r.Scan(&u.ID, &u.Kind, &u.From, &u.To, &u.State, &u.RowsMatch, &u.QueriesMatch, &u.Tables, &u.TookMs, &diffs, &u.Reason,
-		&u.StartedBy, &u.StartedAt, &u.EndedAt)
+		&u.StartedBy, &u.StartedAt, &u.EndedAt, &u.KeptUntil, &u.WentBackAt, &u.CanGoBack, &u.Safety)
 	if err == nil {
 		_ = json.Unmarshal(diffs, &u.Differences)
 	}
@@ -184,6 +192,7 @@ func startRehearsal(ctx context.Context, tx pgx.Tx, c actions.Call, s services.S
 }
 
 func registerUpgradeActions(reg *actions.Registry) {
+	registerUpgradeRunActions(reg)
 	reg.Register(actions.Definition{
 		Name: "database.upgrade.rehearse", Risk: actions.RiskMedium, MinRole: tenancy.RoleOwner,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
@@ -203,10 +212,13 @@ func registerUpgradeActions(reg *actions.Registry) {
 	})
 }
 
-// Upgrades runs tries in the background and records how they went.
+// Upgrades runs tries, upgrades and going back in the background, records
+// how they went, and removes what upgrades kept once 7 days have passed.
 type Upgrades struct {
 	Pool     db.Querier
 	Rehearse Rehearser
+	Upgrade  Upgrader
+	Users    UserMaker
 	Logf     func(string, ...any)
 }
 
@@ -216,11 +228,52 @@ func (u *Upgrades) logf(format string, args ...any) {
 	}
 }
 
-// CleanLeftovers ends tries a stopped control server left running.
+// CleanLeftovers ends tries and upgrades a stopped control server left
+// running. An upgrade it left is undone: the database goes back to its old
+// volume, which the move never wrote to, and its parts start again.
 func (u *Upgrades) CleanLeftovers(ctx context.Context) {
 	if _, err := u.Pool.Exec(ctx, `update database_upgrade_runs set state = 'failed', reason = 'Stopped before it finished: the control server restarted. Try again.', ended_at = now()
 		where state = 'running' and kind = 'rehearsal'`); err != nil {
 		u.logf("database upgrades: could not end leftover tries: %v", err)
+	}
+	rows, err := u.Pool.Query(ctx, `select r.id, r.workspace_id, r.database_id, r.detail, s.name from database_upgrade_runs r
+		join services s on s.id = r.database_id where r.state = 'running' and r.kind = 'upgrade'`)
+	if err != nil {
+		u.logf("database upgrades: could not look for leftover upgrades: %v", err)
+		return
+	}
+	type left struct {
+		id, ws, db uuid.UUID
+		d          UpgradeDetail
+		name       string
+	}
+	var all []left
+	for rows.Next() {
+		var x left
+		var raw []byte
+		if err := rows.Scan(&x.id, &x.ws, &x.db, &raw, &x.name); err == nil {
+			_ = json.Unmarshal(raw, &x.d)
+			all = append(all, x)
+		}
+	}
+	rows.Close()
+	for _, x := range all {
+		reason := "The control server restarted during the upgrade, so it was undone: " + x.name + " is on its old data and version."
+		if x.d.OldImage != "" && u.Upgrade != nil && u.Users != nil {
+			if err := u.Upgrade.GoBack(ctx, x.ws, x.db, x.d, u.Users); err != nil {
+				reason = "The control server restarted during the upgrade, and putting " + x.name + " back failed: " + err.Error()
+			} else if x.d.NewOnServer != "" {
+				if err := u.Upgrade.RemoveVolume(ctx, x.ws, x.d.Server, x.d.NewOnServer); err != nil {
+					u.logf("database upgrades: could not remove a leftover upgrade's volume: %v", err)
+				}
+			}
+		}
+		if _, err := u.Pool.Exec(ctx, `update database_upgrade_runs set state = 'failed', reason = $2, ended_at = now() where id = $1`, x.id, reason); err != nil {
+			u.logf("database upgrades: could not end a leftover upgrade: %v", err)
+		}
+		ws := x.ws
+		_ = activity.Insert(ctx, u.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead", Action: "database.upgrade.run",
+			TargetKind: "service", TargetID: x.db.String(), Summary: reason})
 	}
 }
 
