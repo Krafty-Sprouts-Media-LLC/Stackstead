@@ -36,6 +36,10 @@ export function AppEnvironments({
 	const deps = useQuery(workspaceDeploymentsQuery(w.id, 'limit=50'))
 	const envs = p.environments
 	const mine = (deps.data ?? []).filter((d) => d.projectId === p.id)
+	const prod = envs.find((e) => isProduction(e))
+	const prodLive = prod
+		? mine.find((d) => d.environmentId === prod.id && d.status === 'succeeded')
+		: undefined
 	const lead =
 		envs.length === 1
 			? `${p.name} runs as one copy, ${envs[0].name}. Add a copy to try changes before visitors see them.`
@@ -58,6 +62,8 @@ export function AppEnvironments({
 					const going = own.some((d) => ['queued', 'running', 'waiting'].includes(d.status))
 					const here = e.id === current?.id
 					const Icon = isProduction(e) ? GlobeIcon : GitBranchIcon
+					// A copy running the same commit as production says so; one that differs can be promoted.
+					const same = !isProduction(e) && !!live?.commit && live.commit === prodLive?.commit
 					const state = going
 						? { tone: 'run' as const, word: 'Deploying' }
 						: live
@@ -82,6 +88,11 @@ export function AppEnvironments({
 										>
 											<LockIcon className="size-3" aria-hidden="true" />
 											Guarded
+										</span>
+									)}
+									{same && (
+										<span className="inline-flex h-4.5 items-center rounded-md bg-ok-soft px-1.5 text-tag font-medium text-ok-ink">
+											Same as production
 										</span>
 									)}
 									{here && envs.length > 1 && (
@@ -120,6 +131,16 @@ export function AppEnvironments({
 									<span>{live ? `Deployed ${ago(live.createdAt)}` : 'Nothing runs yet'}</span>
 								</p>
 							</div>
+							{!isProduction(e) && live && !same && (
+								<span className="flex shrink-0 items-center gap-2">
+									<Button variant="outline" size="sm" disabled>
+										Promote
+									</Button>
+									<span className="rounded-md bg-sunken px-1.5 text-tag font-medium whitespace-nowrap text-ink-3">
+										Coming soon
+									</span>
+								</span>
+							)}
 							{!here && (
 								<button
 									type="button"
