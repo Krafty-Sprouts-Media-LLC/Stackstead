@@ -11,29 +11,24 @@ import { newItems } from './new-menu'
 afterEach(() => localStorage.clear())
 
 describe('newItems', () => {
-	it('inside a project, Service comes first with the project chosen', () => {
-		const items = newItems({
-			role: 'owner',
-			serverCount: 1,
-			inProject: { name: 'Customer Portal', envId: 'e1' },
-		})
-		expect(items[0]).toMatchObject({ id: 'service', line: expect.stringContaining('Customer Portal') })
-		expect(items.map((i) => i.id)).toContain('compose')
+	it("is v6's three: App, Server and Database for an app, in that order", () => {
+		const items = newItems({ role: 'owner', serverCount: 1 })
+		expect(items.map((i) => i.id)).toEqual(['app', 'server', 'database'])
+		expect(items.find((i) => i.id === 'database')?.label).toBe('Database for an app')
+		expect(items.find((i) => i.id === 'database')?.line).toContain('PostgreSQL or Redis')
 	})
 
-	it('a developer sees Server, Project and Person greyed with who can', () => {
+	it('a developer sees Server greyed with who can, and Database open', () => {
 		const items = newItems({ role: 'developer', serverCount: 1 })
 		const by = (id: string) => items.find((i) => i.id === id)
 		expect(by('server')?.disabled).toBe('Owners and admins add servers.')
-		expect(by('project')?.disabled).toBe('Owners and admins make projects.')
-		expect(by('person')?.disabled).toBe('Owners and admins invite people.')
-		expect(by('service')?.disabled).toBeUndefined()
-		expect(by('compose')).toBeUndefined()
+		expect(by('app')?.disabled).toBe('Owners and admins add apps.')
+		expect(by('database')?.disabled).toBeUndefined()
 	})
 
-	it('with no server yet, Service and Database say to join one first', () => {
+	it('with no server yet, App and Database say to join one first', () => {
 		const items = newItems({ role: 'owner', serverCount: 0 })
-		expect(items.find((i) => i.id === 'service')?.disabled).toBe('Join a server first.')
+		expect(items.find((i) => i.id === 'app')?.disabled).toBe('Join a server first.')
 		expect(items.find((i) => i.id === 'database')?.disabled).toBe('Join a server first.')
 		expect(items.find((i) => i.id === 'server')?.disabled).toBeUndefined()
 	})

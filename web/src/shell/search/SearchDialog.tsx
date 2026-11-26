@@ -1,11 +1,11 @@
-// Find anything (redesign/v3/search.html): Ctrl K or the sidebar's button.
-// With nothing typed: what waits for you, then the last places. Typing (2
-// letters, after a short pause): what the workspace search finds, grouped,
-// five of each with how many more. A whole commit, address or server name
-// opens its thing at once. Tab on a service shows what you can do with it:
-// its sections and Deploy, never Delete. Nothing found says what was looked
-// through; a search that fails says so. Phase 8: a Logs group from 3
-// characters runs a workspace log search only when chosen (not while typing).
+// Find anything (redesign/v6 app.js palette, ruling 2026-11-26): Ctrl K or the
+// sidebar's button. With nothing typed: Go to (the pages) and Do (Add an app,
+// Add a server, the colours, Ask the assistant). Typing (2 letters, after a
+// short pause): Apps, Parts and Servers that match, then Go to, Do, and Ask the
+// assistant when few match. A whole commit, address or server name opens its
+// thing at once. Tab on a part shows what you can do with it: its tabs and
+// Deploy, never Delete. Nothing found says "Nothing called that.". A Logs group
+// from 3 characters runs a workspace log search only when chosen.
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { SearchIcon } from 'lucide-react'
@@ -13,18 +13,18 @@ import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState }
 import { projectsQuery, workspaceDeploymentsQuery } from '@/api/apps'
 import { api } from '@/api/client'
 import { type MissingServer, searchWorkspaceLogs, type WorkspaceLogHit } from '@/api/observe'
+import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { Dot } from '@/components/dot'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { ago } from '@/lib/format'
 import { Icon } from '@/lib/icons'
+import { useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 import { partHref } from '@/routes/apps/PartChoice'
 import { dot } from '@/routes/apps/part/tone'
-import { attention } from '@/routes/home/attention'
 import { serviceTone } from '@/routes/projects/queries'
 import { serversQuery } from '@/routes/servers/queries'
 import { useWorkspace } from '@/workspace'
-import { type Place, recentPlaces, rememberPlace } from './recent'
 
 /** One thing the workspace search found. */
 interface Found {
@@ -50,16 +50,31 @@ const searchQuery = (ws: string, q: string) =>
 		staleTime: 10_000,
 	})
 
+/** Found kinds, as v6 names them: an app, a part (a database is a part too), a server. */
 const GROUP: Record<string, [label: string, icon: string]> = {
-	services: ['Services', 'box'],
-	databases: ['Databases', 'database'],
-	projects: ['Projects', 'folders'],
+	projects: ['Apps', 'apps'],
+	services: ['Parts', 'box'],
+	databases: ['Parts', 'database'],
 	servers: ['Servers', 'server'],
 	addresses: ['Addresses', 'globe'],
 	deployments: ['Deployments', 'git-branch'],
 	people: ['People', 'users'],
 	variables: ['Variables', 'braces'],
 }
+const GROUP_ORDER = ['Apps', 'Parts', 'Servers']
+
+/** The pages in Go to, in the sidebar's order (v6 app.js palette). */
+const PAGES: [label: string, to: string, icon: string][] = [
+	['Home', '', 'house'],
+	['Apps', '/apps', 'box'],
+	['Deployments', '/deployments', 'rocket'],
+	['Servers', '/servers', 'server'],
+	['Backups', '/backups', 'shield-check'],
+	['Alerts', '/alerts', 'bell'],
+	['Addresses', '/addresses', 'globe'],
+	['Activity', '/activity', 'list-checks'],
+	['Settings', '/settings', 'settings'],
+]
 
 /** A row the keyboard can move to. */
 interface Option {
@@ -140,10 +155,11 @@ function Box({ close }: { close: () => void }) {
 	const projects = useQuery({ ...projectsQuery(id), enabled: !!id })
 
 	const go = (o: Pick<Option, 'href' | 'label' | 'hint'>) => {
-		rememberPlace(id, { label: o.label, hint: o.hint, href: o.href })
 		close()
 		navigate({ href: o.href })
 	}
+	const assistant = useOptionalAssistant()
+	const { resolvedTheme, setTheme } = useTheme()
 
 	const runWorkspaceLogs = useCallback(() => {
 		logAbort.current?.abort()
@@ -202,50 +218,85 @@ function Box({ close }: { close: () => void }) {
 				})
 			return [{ label: `What to do with ${chosen.name}`, options }]
 		}
-		if (!searching) {
-			const waiting = attention(servers.data ?? [], deps.data ?? [], []).slice(0, 4)
-			const recent = recentPlaces(id)
+		const low = typed.toLowerCase()
+		const goTo: Option[] = PAGES.filter(([label]) => !searching || label.toLowerCase().includes(low)).map(
+			([label, to, icon]) => ({
+				key: `page-${to || 'home'}`,
+				group: 'goto',
+				icon,
+				label,
+				href: `/${id}${to}`,
+			}),
+		)
+		const doAll: Option[] = [
+			{
+				key: 'do-app',
+				group: 'do',
+				icon: 'plus',
+				label: 'Add an app',
+				hint: 'From a GitHub repository',
+				href: `/${id}/new/app`,
+			},
+			{
+				key: 'do-server',
+				group: 'do',
+				icon: 'server',
+				label: 'Add a server',
+				hint: 'One command',
+				href: `/${id}/new/server`,
+			},
+			{
+				key: 'do-theme',
+				group: 'do',
+				icon: resolvedTheme === 'dark' ? 'sun' : 'moon',
+				label: resolvedTheme === 'dark' ? 'Use light colours' : 'Use dark colours',
+				href: '',
+				run: () => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark'),
+			},
+			{
+				key: 'do-ask',
+				group: 'do',
+				icon: 'sparkle',
+				label: 'Ask the assistant',
+				hint: 'Ctrl J',
+				href: '',
+				run: () => assistant?.setOpen(true),
+			},
+		]
+		const doOpts = searching ? doAll.filter((o) => o.label.toLowerCase().includes(low)) : doAll
+		if (!searching)
 			return [
-				{
-					label: 'Waiting for you',
-					options: waiting.map((a) => ({
-						key: a.key,
-						group: 'waiting',
-						icon: a.icon,
-						label: a.title,
-						hint: a.action,
-						href: `/${id}${a.href}`,
-					})),
-				},
-				{
-					label: 'Recent',
-					options: recent.map((p: Place) => ({
-						key: `recent-${p.href}`,
-						group: 'recent',
-						icon: 'history',
-						label: p.label,
-						hint: p.hint,
-						href: p.href,
-					})),
-				},
+				{ label: 'Go to', options: goTo },
+				{ label: 'Do', options: doOpts },
 			].filter((g) => g.options.length > 0)
-		}
-		const foundGroups = (found.data?.groups ?? [])
-			.filter((g) => g.items.length > 0)
-			.map((g) => ({
-				label: GROUP[g.kind]?.[0] ?? g.kind,
-				more: g.total - g.items.length,
-				options: g.items.map((it) => ({
-					key: `${g.kind}-${it.id}`,
-					group: g.kind,
-					icon: GROUP[g.kind]?.[1] ?? 'box',
-					label: it.label,
-					hint: it.hint,
-					state: it.state,
-					href: it.to,
-					service: g.kind === 'services' ? { id: it.id, name: it.label } : undefined,
-				})),
+
+		// Found things by v6's words; the same kind from two lists (services, databases) is one Parts group.
+		const merged = new Map<string, { label: string; more: number; options: Option[] }>()
+		for (const g of found.data?.groups ?? []) {
+			if (g.items.length === 0) continue
+			const label = GROUP[g.kind]?.[0] ?? g.kind
+			// The palette shows v6's three kinds only; the rest are found by their own pages.
+			if (!GROUP_ORDER.includes(label)) continue
+			const options: Option[] = g.items.map((it) => ({
+				key: `${g.kind}-${it.id}`,
+				group: g.kind,
+				icon: GROUP[g.kind]?.[1] ?? 'box',
+				label: it.label,
+				hint: it.hint,
+				state: it.state,
+				href: it.to,
+				service: g.kind === 'services' || g.kind === 'databases' ? { id: it.id, name: it.label } : undefined,
 			}))
+			const cur = merged.get(label)
+			if (cur) {
+				cur.options.push(...options)
+				cur.more += g.total - g.items.length
+			} else merged.set(label, { label, more: g.total - g.items.length, options })
+		}
+		const foundGroups = [...merged.values()].sort(
+			(x, y) => ((GROUP_ORDER.indexOf(x.label) + 9) % 10) - ((GROUP_ORDER.indexOf(y.label) + 9) % 10),
+		)
+		const logGroup: { label: string; options: Option[]; note?: string }[] = []
 		if (typed.length >= 3 && canReadLogs) {
 			const logOpts: Option[] = [
 				{
@@ -277,10 +328,41 @@ function Box({ close }: { close: () => void }) {
 							.map((m) => `${m.name || 'A server'} is not connected; its apps were not searched`)
 							.join(' ')
 					: undefined
-			return [{ label: 'Logs', options: logOpts, note }, ...foundGroups]
+			logGroup.push({ label: 'Logs', options: logOpts, note })
 		}
-		return foundGroups
+		const goToHits = goTo.length > 0 ? [{ label: 'Go to', options: goTo }] : []
+		const doHits = doOpts.length > 0 ? [{ label: 'Do', options: doOpts }] : []
+		const countSoFar = [...foundGroups, ...logGroup, ...goToHits, ...doHits].reduce(
+			(n, g) => n + g.options.length,
+			0,
+		)
+		// Ask the assistant with what was typed, when little else matches (v6 app.js palette).
+		const askHits =
+			countSoFar < 3
+				? [
+						{
+							label: 'Ask',
+							options: [
+								{
+									key: 'ask',
+									group: 'ask',
+									icon: 'sparkle',
+									label: `Ask the assistant: "${typed}"`,
+									href: '',
+									run: () => {
+										assistant?.setOpen(true)
+										void assistant?.ask(typed)
+									},
+								},
+							],
+						},
+					]
+				: []
+		return [...logGroup, ...foundGroups, ...goToHits, ...doHits, ...askHits]
 	}, [
+		assistant,
+		resolvedTheme,
+		setTheme,
 		chosen,
 		searching,
 		found.data,
@@ -341,8 +423,9 @@ function Box({ close }: { close: () => void }) {
 		}
 	}
 
-	const nothing = searching && found.data?.groups.every((g) => g.total === 0)
-	const looked = found.data?.looked
+	// Nothing found: only the Ask row (and Logs' search, which is always offered) is left.
+	// A search that failed says so; it does not say "Nothing called that.".
+	const nothing = searching && found.isSuccess && groups.every((g) => g.label === 'Ask' || g.label === 'Logs')
 	return (
 		<div>
 			<div className="flex h-12.5 items-center gap-2.5 border-b px-4">
@@ -364,7 +447,7 @@ function Box({ close }: { close: () => void }) {
 					placeholder={
 						chosen
 							? `What to do with ${chosen.name}…`
-							: 'Find a service, address, deployment, person or setting…'
+							: 'An app, a part, a server, a setting, or something to do'
 					}
 					className="h-full min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-ink-3"
 				/>
@@ -374,16 +457,7 @@ function Box({ close }: { close: () => void }) {
 				{searching && found.isError && (
 					<p className="px-3 py-6 text-center text-ink-2">Could not search. {found.error.message}</p>
 				)}
-				{nothing && (
-					<div className="px-3 py-5">
-						<b className="block font-semibold">{`Nothing is called "${typed}"`}</b>
-						{looked && (
-							<p className="mt-1 text-ui text-ink-2">
-								{`Looked through ${looked.services ?? 0} services, ${looked.servers ?? 0} servers, ${looked.deployments ?? 0} deployments, ${looked.people ?? 0} people and every variable's name, in the projects you are in. Values of variables and secrets are never searched.`}
-							</p>
-						)}
-					</div>
-				)}
+				{nothing && <p className="px-3 pt-3 pb-1 font-medium text-ink">Nothing called that.</p>}
 				{groups.map((g) => (
 					// biome-ignore lint/a11y/useSemanticElements: a group of options inside a listbox is ARIA's pattern; a fieldset is for forms.
 					<div key={g.label} role="group" aria-label={g.label}>
