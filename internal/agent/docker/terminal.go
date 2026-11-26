@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/holdpipe"
 	"github.com/moby/moby/client"
 )
 
@@ -33,18 +34,20 @@ func (d *Driver) ImageDir(ctx context.Context, id string) (string, error) {
 	return in.Config.WorkingDir, nil
 }
 
-// Fifo makes a named pipe at /tmp/name inside the copy, owned by root with
-// mode 0600, and returns its path as the host sees it. The bash hook reads
-// the person's answer to a stopped command from it.
-func (d *Driver) Fifo(ctx context.Context, id, name string) (string, error) {
+// Fifo makes the hold pipe /tmp/name inside the copy, owned by root with
+// mode 0600. The bash hook reads the person's answer to a stopped command
+// from it. The copy's root is opened through /proc/<pid>/root, and /tmp is
+// resolved inside it with no links followed, so a copy cannot point the
+// pipe at a host file (issue #539).
+func (d *Driver) Fifo(ctx context.Context, id, name string) (*holdpipe.Pipe, error) {
 	in, err := d.inspectManaged(ctx, id)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if in.State == nil || in.State.Pid == 0 {
-		return "", errors.New("the copy is not running")
+		return nil, errors.New("the copy is not running")
 	}
-	return makeFifo("/proc/"+strconv.Itoa(in.State.Pid)+"/root/tmp", name)
+	return holdpipe.Make("/proc/"+strconv.Itoa(in.State.Pid)+"/root", "tmp", name)
 }
 
 // HasPath reports whether a file exists inside the copy, without running

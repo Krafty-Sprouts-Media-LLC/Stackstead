@@ -1,27 +1,22 @@
-// The named pipe a bash terminal's hook reads its answer from, when it holds
-// a dangerous command (Phase 9, design 5.5). Linux only, where helpers run.
+// Handing the hold pipe of a bash terminal (Phase 9, design 5.5) to the
+// shell's user. Linux only, where helpers run.
 package agent
 
 import (
 	"errors"
 	"os"
-	"path/filepath"
 	"strconv"
 	"syscall"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/holdpipe"
 )
 
-// makeFifo makes the named pipe dir/name, mode 0600.
-func makeFifo(dir, name string) (string, error) {
-	p := filepath.Join(dir, name)
-	if err := syscall.Mkfifo(p, 0o600); err != nil {
-		return "", err
+// givePipe hands the pipe to the user the shell pid runs as, so only that
+// user (and root) can open it. It fails if the pipe was replaced.
+func givePipe(p *holdpipe.Pipe, pid int) error {
+	if pid <= 0 {
+		return errors.New("the shell has no process id")
 	}
-	return p, nil
-}
-
-// giveFifo hands the pipe to the user the shell pid runs as, so only that
-// user (and root) can open it.
-func giveFifo(path string, pid int) error {
 	fi, err := os.Stat("/proc/" + strconv.Itoa(pid))
 	if err != nil {
 		return err
@@ -30,24 +25,5 @@ func giveFifo(path string, pid int) error {
 	if !ok {
 		return errors.New("no owner for the shell's process")
 	}
-	if int(st.Uid) == os.Geteuid() {
-		return nil
-	}
-	return os.Chown(path, int(st.Uid), int(st.Gid))
-}
-
-// answerFifo writes the answer into the pipe without waiting: the hook
-// opened it before asking, so a reader is there; if not, nothing waits.
-func answerFifo(path string, run bool) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = f.Close() }()
-	a := "n\n"
-	if run {
-		a = "y\n"
-	}
-	_, err = f.WriteString(a)
-	return err
+	return p.Give(int(st.Uid), int(st.Gid))
 }
