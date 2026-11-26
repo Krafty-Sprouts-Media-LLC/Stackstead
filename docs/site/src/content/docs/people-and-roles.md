@@ -63,6 +63,8 @@ Open **Settings, People**. It lists every account on the installation with how m
 
 - **Reset two-step sign-in:** for a lost phone. Their authenticator stops working and they are signed out everywhere; they sign in with their password and can set it up again. Check that it is really them first.
 - **Password link:** for a forgotten password. You get a link to send them; it works once, for one hour, and is shown only once. Setting a password with it signs them out everywhere.
+
+When the installation has a mail service (**Settings, This installation**), people do not need you for a forgotten password: **Forgot your password?** on Sign in emails them a link that works once, for 30 minutes. Stackstead gives the same answer whether or not the address has an account, and a workspace's own mail service is never used for it. Two-step sign-in is still asked afterwards.
 - **Make instance admin** or **Remove instance admin.** The installation always keeps at least one instance admin.
 
 New workspaces are made in **Settings, Workspaces** with **New workspace**: give it a name and its first owner's email, and you get an invite link for that person.
