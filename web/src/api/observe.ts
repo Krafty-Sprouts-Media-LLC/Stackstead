@@ -7,19 +7,23 @@ import type { MetricsRange } from './types'
 
 type Values = (number | null)[]
 
-/** GET .../services/{id}/metrics. Request series are there only for a service with a site. */
+/**
+ * GET .../services/{id}/metrics. Request series are there only for a service with a site.
+ * With `compare`, each series also has `before`: the same measure a day (or a week) earlier,
+ * on the same points.
+ */
 export interface ServiceMetrics {
 	range: MetricsRange
 	stepSeconds: number
 	times: string[]
-	cpu: { avg: Values; peak: Values }
-	mem: { avg: Values; peak: Values }
+	cpu: { avg: Values; peak: Values; before?: Values }
+	mem: { avg: Values; peak: Values; before?: Values }
 	memLimitBytes: number
-	requests?: { sum: Values }
-	r4xx?: { sum: Values }
-	r5xx?: { sum: Values }
-	p50Ms?: { avg: Values }
-	p95Ms?: { avg: Values; peak: Values }
+	requests?: { sum: Values; before?: Values }
+	r4xx?: { sum: Values; before?: Values }
+	r5xx?: { sum: Values; before?: Values }
+	p50Ms?: { avg: Values; before?: Values }
+	p95Ms?: { avg: Values; peak: Values; before?: Values }
 	deaths: { at: string; exitCode: number | null }[]
 }
 
@@ -90,10 +94,14 @@ export interface LogSearch {
 const svc = (ws: string, id: string) => `/api/v1/workspaces/${ws}/services/${id}`
 const project = (ws: string, id: string) => `/api/v1/workspaces/${ws}/projects/${id}`
 
-export const serviceMetricsQuery = (ws: string, id: string, range: MetricsRange) =>
+/** What "against yesterday" compares with: a day earlier, or on a week chart the week before. */
+export type MetricsCompare = 'day' | 'week'
+
+export const serviceMetricsQuery = (ws: string, id: string, range: MetricsRange, compare?: MetricsCompare) =>
 	queryOptions({
-		queryKey: ['services', ws, id, 'metrics', range],
-		queryFn: () => api<ServiceMetrics>(`${svc(ws, id)}/metrics?range=${range}`),
+		queryKey: ['services', ws, id, 'metrics', range, compare ?? null],
+		queryFn: () =>
+			api<ServiceMetrics>(`${svc(ws, id)}/metrics?range=${range}${compare ? `&compare=${compare}` : ''}`),
 		refetchInterval: 60_000,
 	})
 

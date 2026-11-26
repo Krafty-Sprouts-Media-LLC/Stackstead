@@ -19,6 +19,8 @@ export interface ChartSeries {
 	values: (number | null)[]
 	/** CSS colour; the first line is the brand colour, the rest follow the theme's chart colours. */
 	color?: string
+	/** A dashed line in the quiet ink colour, with no fill: an earlier time drawn under today's. */
+	dashed?: boolean
 }
 
 /** Recharts rows: one per label, with each series' value or null. */
@@ -105,7 +107,12 @@ export function MetricChart({
 	const config: ChartConfig = Object.fromEntries(
 		series.map((s, i) => [
 			s.key,
-			{ label: s.name, color: s.color ?? (i === 0 ? 'var(--brand)' : `var(--chart-${(i % 5) + 1})`) },
+			{
+				label: s.name,
+				color: s.dashed
+					? 'var(--ink-3)'
+					: (s.color ?? (i === 0 ? 'var(--brand)' : `var(--chart-${(i % 5) + 1})`)),
+			},
 		]),
 	)
 	const names = Object.fromEntries(series.map((s) => [s.key, s.name]))
@@ -149,7 +156,7 @@ export function MetricChart({
 				cursor={{ stroke: 'var(--ink-3)', strokeOpacity: 0.35 }}
 				content={<Reading format={format} names={names} />}
 			/>
-			{series.length > 1 && <ChartLegend content={<ChartLegendContent />} />}
+			{series.filter((s) => !s.dashed).length > 1 && <ChartLegend content={<ChartLegendContent />} />}
 		</>
 	)
 
@@ -177,8 +184,10 @@ export function MetricChart({
 							dataKey={s.key}
 							type="monotone"
 							stroke={`var(--color-${s.key})`}
-							strokeWidth={1.6}
-							fill={`url(#fill-${s.key})`}
+							strokeWidth={s.dashed ? 1.4 : 1.6}
+							strokeDasharray={s.dashed ? '4 4' : undefined}
+							legendType={s.dashed ? 'none' : undefined}
+							fill={s.dashed ? 'none' : `url(#fill-${s.key})`}
 							dot={loneDot(isolated(s.values), `var(--color-${s.key})`)}
 							connectNulls={false}
 							isAnimationActive={false}
@@ -194,7 +203,9 @@ export function MetricChart({
 							dataKey={s.key}
 							type="monotone"
 							stroke={`var(--color-${s.key})`}
-							strokeWidth={1.6}
+							strokeWidth={s.dashed ? 1.4 : 1.6}
+							strokeDasharray={s.dashed ? '4 4' : undefined}
+							legendType={s.dashed ? 'none' : undefined}
 							dot={loneDot(isolated(s.values), `var(--color-${s.key})`)}
 							connectNulls={false}
 							isAnimationActive={false}

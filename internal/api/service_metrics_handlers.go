@@ -30,6 +30,34 @@ func series(c metrics.Chart, name string, parts ...string) map[string]any {
 	return out
 }
 
+// compareShift is how far back "against yesterday" looks: a day, or on a
+// week-long chart the week before. Empty means no comparison.
+func compareShift(v string) (time.Duration, bool) {
+	switch v {
+	case "":
+		return 0, true
+	case "day":
+		return 24 * time.Hour, true
+	case "week":
+		return 7 * 24 * time.Hour, true
+	}
+	return 0, false
+}
+
+// withBefore adds the same measure one shift earlier, on the same points, as
+// "before" to a series made by series: the first part the series shows.
+func withBefore(out map[string]any, before metrics.Chart, name, part string) map[string]any {
+	switch part {
+	case "avg":
+		out["before"] = before.Avg[name]
+	case "peak":
+		out["before"] = before.Peak[name]
+	case "sum":
+		out["before"] = before.Sum[name]
+	}
+	return out
+}
+
 func (s *server) serviceMetrics(w http.ResponseWriter, r *http.Request) {
 	x, ok := s.pathService(w, r)
 	if !ok {
@@ -40,15 +68,33 @@ func (s *server) serviceMetrics(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, invalid("Choose a time range: 1h, 6h, 24h, 7d or 30d."), s.Logf)
 		return
 	}
+	shift, ok := compareShift(r.URL.Query().Get("compare"))
+	if !ok {
+		WriteError(w, invalid("Compare with day or week, or leave it out."), s.Logf)
+		return
+	}
 	ctx, now, id := r.Context(), s.Now(), x.ID.String()
 	box, err := metrics.Points(ctx, s.Pool, metrics.KindContainer, id, []string{"cpu", "mem"}, rng, now)
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
 	}
+	// With a comparison, the same charts one shift earlier.
+	var boxBefore metrics.Chart
+	if shift > 0 {
+		if boxBefore, err = metrics.Points(ctx, s.Pool, metrics.KindContainer, id, []string{"cpu", "mem"}, rng, now.Add(-shift)); err != nil {
+			WriteError(w, err, s.Logf)
+			return
+		}
+	}
+	cpu, mem := series(box, "cpu", "avg", "peak"), series(box, "mem", "avg", "peak")
+	if shift > 0 {
+		withBefore(cpu, boxBefore, "cpu", "avg")
+		withBefore(mem, boxBefore, "mem", "avg")
+	}
 	out := map[string]any{
 		"range": rng.Name, "stepSeconds": int(rng.Step.Seconds()), "times": box.Times,
-		"cpu": series(box, "cpu", "avg", "peak"), "mem": series(box, "mem", "avg", "peak"),
+		"cpu": cpu, "mem": mem,
 	}
 	var limit int64
 	if err := s.Pool.QueryRow(ctx, `select coalesce(sum(mem_limit_bytes), 0) from (
@@ -73,6 +119,18 @@ func (s *server) serviceMetrics(w http.ResponseWriter, r *http.Request) {
 		out["r5xx"] = series(site, "r5xx", "sum")
 		out["p50Ms"] = series(site, "p50_ms", "avg")
 		out["p95Ms"] = series(site, "p95_ms", "avg", "peak")
+		if shift > 0 {
+			siteBefore, err := metrics.Points(ctx, s.Pool, metrics.KindSite, id, metrics.Names[metrics.KindSite], rng, now.Add(-shift))
+			if err != nil {
+				WriteError(w, err, s.Logf)
+				return
+			}
+			withBefore(out["requests"].(map[string]any), siteBefore, "requests", "sum")
+			withBefore(out["r4xx"].(map[string]any), siteBefore, "r4xx", "sum")
+			withBefore(out["r5xx"].(map[string]any), siteBefore, "r5xx", "sum")
+			withBefore(out["p50Ms"].(map[string]any), siteBefore, "p50_ms", "avg")
+			withBefore(out["p95Ms"].(map[string]any), siteBefore, "p95_ms", "avg")
+		}
 	}
 	first := now.UTC().Truncate(rng.Step).Add(-time.Duration(rng.Points-1) * rng.Step)
 	rows, err := s.Pool.Query(ctx, `select at, exit_code from service_deaths where service_id = $1 and at >= $2 order by at`, x.ID, first)
