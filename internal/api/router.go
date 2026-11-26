@@ -184,7 +184,15 @@ func NewRouter(d Deps) *http.ServeMux {
 		fixed := d.PublicURL
 		publicURL = func() string { return fixed }
 	}
-	registerTenancyActions(d.Actions, d.Store, publicURL)
+	var sendInvite inviteSender
+	if d.Notify != nil {
+		sendInvite = d.Notify.SendInvite
+	}
+	var invitePool db.Querier
+	if d.Pool != nil {
+		invitePool = d.Pool
+	}
+	registerTenancyActions(d.Actions, d.Store, invitePool, publicURL, sendInvite)
 	registerWorkspaceSettingsActions(d.Actions)
 	registerMemberActions(d.Actions, d.Store)
 	registerPeopleActions(d.Actions, d.Store, publicURL)
