@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 // v6's pieces for an app: the parts map, a part in place, the header.
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -27,7 +28,12 @@ const part = (over: Partial<MapPart>): MapPart => ({
 	reaches: [],
 	...over,
 })
-const wrap = (ui: React.ReactNode) => render(<TooltipProvider>{ui}</TooltipProvider>)
+const wrap = (ui: React.ReactNode) =>
+	render(
+		<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+			<TooltipProvider>{ui}</TooltipProvider>
+		</QueryClientProvider>,
+	)
 
 describe('PartsMap', () => {
 	it('draws a wire for a real link and from visitors to a public part, and no other', () => {

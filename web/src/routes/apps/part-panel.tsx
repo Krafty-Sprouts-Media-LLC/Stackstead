@@ -4,19 +4,51 @@
 // part like any other (ruling 2026-11-24): its links are the same tabs, its
 // backups open on the Backups page, and How to connect shows its connection
 // details and the tunnel steps in place.
+import { useQuery } from '@tanstack/react-query'
 import { CopyIcon, XIcon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import type { MapPart } from '@/api/app-map'
+import { serviceMetricsQuery } from '@/api/observe'
 import { Dot } from '@/components/dot'
 import { Go } from '@/components/link'
 import { Meter } from '@/components/meter'
 import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { DatabaseConnect } from '@/routes/apps/part/database/Connect'
+import { useServiceLogs } from '@/routes/apps/part/Logs'
 import { partState, partUse } from '@/routes/apps/parts-map'
 
 const LINK = cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'text-ink-2')
+
+/** A line of the last hour, drawn small (v6 chart). Missing points leave a gap. */
+function Spark({ values, max, label }: { values: (number | null)[]; max?: number; label: string }) {
+	const pts = values.filter((v): v is number => v != null)
+	if (pts.length < 2) return <p className="mt-1 text-note text-ink-3">No numbers in the last hour</p>
+	const top = max ?? Math.max(...pts, 1)
+	const step = 100 / Math.max(1, values.length - 1)
+	const line = values
+		.map((v, i) => (v == null ? null : `${(i * step).toFixed(2)},${((1 - v / top) * 26 + 2).toFixed(2)}`))
+		.filter(Boolean)
+		.join(' ')
+	return (
+		<svg
+			viewBox="0 0 100 30"
+			preserveAspectRatio="none"
+			className="mt-1 h-7 w-full"
+			role="img"
+			aria-label={label}
+		>
+			<polyline
+				points={line}
+				fill="none"
+				className="stroke-ink-3"
+				strokeWidth={1.5}
+				vectorEffect="non-scaling-stroke"
+			/>
+		</svg>
+	)
+}
 
 /** The open part. */
 export function PartPanel({
@@ -56,6 +88,8 @@ export function PartPanel({
 				['Settings', tab('settings'), developer],
 			]
 	const links = all.filter((l) => l[2])
+	const metrics = useQuery({ ...serviceMetricsQuery(ws, part.id, '1h'), enabled: !!ws && !db })
+	const recent = useServiceLogs(ws, part.id, developer && !db).lines.slice(-4)
 	const address = part.port ? `${part.name}:${part.port}` : ''
 	const memPct = part.limitBytes ? (part.memBytes / part.limitBytes) * 100 : null
 	return (
@@ -72,6 +106,16 @@ export function PartPanel({
 						{name}
 					</Go>
 				))}
+				{developer && !db && (
+					<>
+						<Go href={tab('terminal')} className={LINK}>
+							Terminal
+						</Go>
+						<button type="button" disabled title="Coming soon" className={cn(LINK, 'opacity-50')}>
+							Restart
+						</button>
+					</>
+				)}
 				<button
 					type="button"
 					onClick={onClose}
@@ -87,11 +131,21 @@ export function PartPanel({
 					<p className="text-lg font-semibold tabular-nums">
 						{part.cpuPct == null ? '—' : `${Math.round(part.cpuPct)}%`}
 					</p>
+					{!db && metrics.data && (
+						<Spark values={metrics.data.cpu.avg} label={`${part.name} CPU, last hour`} />
+					)}
 				</div>
 				<div>
 					<p className="text-note text-ink-3">Memory</p>
 					<p className="text-lg font-semibold tabular-nums">{partUse(part).split(',')[0]}</p>
 					{memPct != null && <Meter pct={memPct} label={`${part.name} memory`} className="mt-1" />}
+					{!db && metrics.data && (
+						<Spark
+							values={metrics.data.mem.avg}
+							max={metrics.data.memLimitBytes || undefined}
+							label={`${part.name} memory, last hour`}
+						/>
+					)}
 				</div>
 				<div>
 					<p className="text-note text-ink-3">Reached from the internet</p>
@@ -124,6 +178,16 @@ export function PartPanel({
 							{connecting ? 'Hide how to connect' : 'How to connect'}
 						</button>
 					)}
+				</div>
+			)}
+			{developer && !db && recent.length > 0 && (
+				<div className="mt-3.5 grid gap-0.5 rounded-lg bg-sunken px-3 py-2 font-mono text-tag text-ink-2">
+					{recent.map((l, i) => (
+						// biome-ignore lint/suspicious/noArrayIndexKey: the last lines only grow, in order
+						<span key={i} className={cn('truncate', l.stream === 'stderr' && 'text-err-ink')}>
+							{l.text}
+						</span>
+					))}
 				</div>
 			)}
 			{db && connecting && (
