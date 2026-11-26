@@ -383,6 +383,8 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// Changes to a database that ran out (15 minutes, or the page closed) end.
 	go databases.EndRunOut(runCtx, pool, reg, databases.StopChangesWith(engine), logf)
 	// Each linked app its own database user, proved once an hour.
+	dbUpgrades := &databases.Upgrades{Pool: pool, Rehearse: backupDeps, Logf: logf}
+	dbUpgrades.CleanLeftovers(runCtx)
 	dbUsers := &databases.Users{Pool: pool, Box: box, Reg: reg, Jobs: engine, Alerts: alertEngine, Restart: engine, Logf: logf}
 	go dbUsers.Run(runCtx)
 	// The control server updating itself (design 2026-11-20): the hourly
@@ -403,7 +405,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		}
 	})
 	mux := api.NewRouter(api.Deps{
-		DBUsers: dbUsers,
+		DBUsers: dbUsers, DBUpgrades: dbUpgrades,
 		Imports: moves,
 		Pool:    pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,
 		Limiter: auth.NewLimiter(5, 15*time.Minute, time.Now), Setup: setup, Actions: reg, Servers: srvStore,

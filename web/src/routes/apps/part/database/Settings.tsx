@@ -1,8 +1,9 @@
 // A database part's Settings, on its app's Settings tab (ruling 2026-11-24: a
 // database is a part of its app, with no page of its own). Drawn on the v6
 // settings engine like every other part's settings:
-// - Parts & resources: engine and version, the version change (owners only,
-//   database.upgrade, high risk), pgvector, the Redis settings, and Add a
+// - Parts & resources: engine and version, a new major version tried on a
+//   copy first (owners only, database.upgrade, high risk; its latest try
+//   shows under it), pgvector, the Redis settings, and Add a
 //   database (owners and admins, database.create).
 // - Linked parts: the app's parts that get its address, and the variable each
 //   gets; linking and unlinking need a developer (database.link).
@@ -12,7 +13,7 @@
 //   (database.set_tunnel_access: admins and owners, high risk, confirmed).
 // Every action keeps the role and risk tier the server gives it; the
 // dashboard only hides or greys what a role cannot do.
-import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { LaptopIcon, LayersIcon, LinkIcon, UserIcon } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
@@ -86,7 +87,7 @@ export function DatabaseSettingsPane({ p, s, sec }: { p: Project; s: Service; se
 						label: `${s.name}: major version`,
 						type: 'custom',
 						readonly: c.w.role === 'owner' ? undefined : 'Only owners change the version.',
-						tip: 'Changing it waits for the next deploy.',
+						tip: 'A new major version is tried on a copy first: the same rows, the same answers, and how long it took. Only then the real one, with the old data kept for 7 days.',
 						render: () => <VersionControl c={c} />,
 					},
 					{
@@ -162,19 +163,83 @@ export function DatabaseSettingsPane({ p, s, sec }: { p: Project; s: Service; se
 	)
 }
 
-/** The major version: owners pick one and change it; others read it. */
+/** A database's latest try of a major version on a copy (task 10). */
+export type UpgradeRun = {
+	id: string
+	kind: 'rehearsal' | 'upgrade'
+	from: string
+	to: string
+	state: 'running' | 'passed' | 'failed' | 'skipped'
+	rowsMatch: boolean
+	queriesMatch: boolean
+	tables: number
+	took: number
+	differences: string[]
+	reason: string
+	startedAt: string
+	endedAt: string | null
+}
+
+/** How long a move took, in words. */
+export function tookWords(ms: number): string {
+	const min = ms / 60_000
+	if (min < 1) return 'under a minute'
+	if (min < 1.5) return 'about a minute'
+	if (min < 60) return `about ${Math.round(min)} minutes`
+	return `about ${(min / 60).toFixed(1)} hours`
+}
+
+/** One sentence on a try. */
+export function runWords(r: UpgradeRun): string {
+	switch (r.state) {
+		case 'running':
+			return `Trying PostgreSQL ${r.to} on a copy…`
+		case 'passed':
+			return `PostgreSQL ${r.to} tried on a copy: the same rows in all ${r.tables} tables and the same answers. The move took ${tookWords(r.took)}.`
+		case 'failed':
+			return r.differences.length
+				? `PostgreSQL ${r.to} tried on a copy did not match: ${r.differences.join('; ')}. Nothing live changed.`
+				: `Trying PostgreSQL ${r.to} on a copy failed: ${r.reason.replace(/\.$/, '')}. Nothing live changed.`
+		default:
+			return `Could not try PostgreSQL ${r.to} on a copy: ${r.reason}`
+	}
+}
+
+/** The major version: owners pick one and try it on a copy; others read it. */
 function VersionControl({ c }: { c: DatabaseCtx }) {
 	const owner = c.w.role === 'owner'
+	const qc = useQueryClient()
 	const [want, setWant] = useState(c.d.version)
+	const key = ['database-upgrade', c.w.id, c.s.id]
+	const latest = useQuery({
+		queryKey: key,
+		queryFn: () => api<{ run: UpgradeRun | null }>(`/api/v1/workspaces/${c.w.id}/services/${c.s.id}/upgrade`),
+		refetchInterval: (q) => (q.state.data?.run?.state === 'running' ? 5_000 : false),
+	})
+	const run = latest.data?.run
 	const upgrade = useMutation({
 		mutationFn: () =>
 			api(`/api/v1/workspaces/${c.w.id}/databases/${c.s.id}/upgrade`, {
 				method: 'POST',
 				body: { version: want },
 			}),
-		onSuccess: () => toast.success(`${c.s.name} changes to version ${want} with its next deploy.`),
+		onSuccess: () => {
+			toast.success(`Trying PostgreSQL ${want} on a copy of ${c.s.name}. Nothing live changes.`)
+			void qc.invalidateQueries({ queryKey: key })
+		},
 	})
-	if (!owner) return <span>{c.d.version}</span>
+	const line = run && run.kind === 'rehearsal' && (
+		<ToneWord tone={run.state === 'passed' ? 'ok' : run.state === 'running' ? 'run' : 'warn'}>
+			{runWords(run)}
+		</ToneWord>
+	)
+	if (!owner)
+		return (
+			<span className="grid justify-items-end gap-2">
+				<span>{c.d.version}</span>
+				{line}
+			</span>
+		)
 	return (
 		<span className="grid justify-items-end gap-2">
 			<span className="flex flex-wrap items-center justify-end gap-2">
@@ -190,14 +255,15 @@ function VersionControl({ c }: { c: DatabaseCtx }) {
 				<Button
 					size="sm"
 					variant="outline"
-					disabled={want === c.d.version || upgrade.isPending}
+					disabled={want === c.d.version || upgrade.isPending || run?.state === 'running'}
 					onClick={() => upgrade.mutate()}
 				>
 					{upgrade.isPending && <Spinner data-icon="inline-start" />}
-					Change version
+					Try on a copy
 				</Button>
 			</span>
 			{upgrade.error && <ToneWord tone="warn">{upgrade.error.message}</ToneWord>}
+			{line}
 		</span>
 	)
 }

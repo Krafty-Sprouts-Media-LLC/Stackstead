@@ -15,6 +15,7 @@ const (
 	DBQueryTry    = "try"    // one change, as the changer, rolled back: how many rows
 	DBQueryRun    = "run"    // one change, as the changer, for real
 	DBQueryStop   = "stop"   // end every change still running in the database
+	DBQueryCheck  = "check"  // what a major version upgrade compares (DBCheck)
 )
 
 // DBQueryJob is a JobDBQuery's question.
@@ -42,6 +43,35 @@ type DBQueryResult struct {
 	Tables    []DBTable   `json:"tables,omitempty"`
 	// Affected is how many rows a change (try or run) changed or would change.
 	Affected int64 `json:"affected"`
+	// Check is a check's answer.
+	Check *DBCheck `json:"check,omitempty"`
+}
+
+// DBCheck is what a major version upgrade compares between the old database
+// and the new one (design 5.5): every table's exact rows, its columns and
+// indexes, and a fingerprint of its contents; every sequence's last value;
+// how many views. Only counts and fingerprints, never a row.
+type DBCheck struct {
+	Tables    []DBCheckTable `json:"tables"`
+	Sequences []DBCheckSeq   `json:"sequences"`
+	Views     int64          `json:"views"`
+}
+
+// DBCheckTable is one table in a DBCheck. Hash is an MD5 over every row's
+// text, in a fixed order; it is empty when the table is over a million rows
+// or has floating-point columns, whose text can differ between versions.
+type DBCheckTable struct {
+	Name    string `json:"name"`
+	Columns string `json:"columns"`
+	Indexes int64  `json:"indexes"`
+	Rows    int64  `json:"rows"`
+	Hash    string `json:"hash,omitempty"`
+}
+
+// DBCheckSeq is one sequence's last value (nil: never used).
+type DBCheckSeq struct {
+	Name string `json:"name"`
+	Last *int64 `json:"last"`
 }
 
 // DBTable is one table: its size with indexes and rows (Estimated over a
