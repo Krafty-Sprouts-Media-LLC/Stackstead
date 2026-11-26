@@ -154,3 +154,29 @@ func byService(ds []proto.DatabaseSample) map[string]map[string]float64 {
 	}
 	return out
 }
+
+func TestLookInsideNeedsARunningPostgres(t *testing.T) {
+	r, d, _ := dbWorld(t)
+	job := func(ref proto.DBRef) proto.JobResult {
+		return r.RunJob(context.Background(), proto.Job{ID: "q1", Kind: proto.JobDBQuery, DBQuery: &proto.DBQueryJob{Database: ref, Mode: proto.DBQueryRead, SQL: "select 1"}})
+	}
+	if res := job(proto.DBRef{ServiceID: "gone", Engine: "postgres"}); res.OK || !strings.Contains(res.Message, "not running") {
+		t.Fatalf("not running = %+v", res)
+	}
+	if res := job(proto.DBRef{ServiceID: "rd1", Engine: "redis"}); res.OK || !strings.Contains(res.Message, "PostgreSQL") {
+		t.Fatalf("redis = %+v", res)
+	}
+	// The read-only user is made as the owner before the question runs as it.
+	d.execOut = func(cmd []string) (string, bool) { return "x\n1\n", true }
+	res := job(proto.DBRef{ServiceID: "pg1", Engine: "postgres", User: "shop", Name: "orders"})
+	if !res.OK || res.DBQuery == nil || res.DBQuery.RowCount != 1 {
+		t.Fatalf("question = %+v %+v", res, res.DBQuery)
+	}
+	setup, ask := strings.Join(d.execs[len(d.execs)-2], " "), strings.Join(d.execs[len(d.execs)-1], " ")
+	if !strings.Contains(setup, "-U shop -d orders") || !strings.Contains(string(d.stdins[len(d.stdins)-2]), "grant pg_read_all_data to stackstead_reader") {
+		t.Fatalf("setup = %q", setup)
+	}
+	if !strings.Contains(ask, "user=stackstead_reader") || !strings.HasSuffix(ask, "-c select 1") {
+		t.Fatalf("question ran as %q", ask)
+	}
+}

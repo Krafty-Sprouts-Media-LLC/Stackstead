@@ -320,6 +320,8 @@ type Job struct {
 	Logs *LogQuery `json:"logs,omitempty"`
 	// Import is what a job of a move from Dokploy needs (proto/import.go).
 	Import *ImportJob `json:"import,omitempty"`
+	// DBQuery is a look inside a database (proto/dbquery.go).
+	DBQuery *DBQueryJob `json:"dbQuery,omitempty"`
 }
 
 // JobResult is a step's outcome. Helper -> brain.
@@ -348,6 +350,8 @@ type JobResult struct {
 	Logs *LogPage `json:"logs,omitempty"`
 	// Import is what a job of a move from Dokploy reports.
 	Import *ImportResult `json:"import,omitempty"`
+	// DBQuery is what a look inside a database found.
+	DBQuery *DBQueryResult `json:"dbQuery,omitempty"`
 }
 
 // JobRun is one finished run of a scheduled job. Helper -> brain.

@@ -281,6 +281,9 @@ func (d *Driver) ExecIn(ctx context.Context, name string, cmd []string, stdin io
 		return "", err
 	}
 	defer resp.Close()
+	// The attached stream does not end with ctx by itself.
+	stop := context.AfterFunc(ctx, resp.Close)
+	defer stop()
 	if stdin != nil {
 		go func() {
 			_, _ = io.Copy(resp.Conn, stdin)

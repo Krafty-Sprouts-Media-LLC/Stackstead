@@ -1,0 +1,46 @@
+// Look inside a database (Phase 9 database tools): a helper job that lists
+// a PostgreSQL database's tables or runs one question in SQL as Stackstead's
+// read-only user, and later (owners) tries or runs a change. Brain -> helper
+// as a Job; the answer comes back on the JobResult. Results only travel to
+// the person who asked; they are never stored.
+package proto
+
+// JobDBQuery looks inside a database.
+const JobDBQuery JobKind = "dbQuery"
+
+// What a JobDBQuery does.
+const (
+	DBQueryTables = "tables" // the tables, largest first
+	DBQueryRead   = "read"   // one question, as the read-only user
+)
+
+// DBQueryJob is a JobDBQuery's question.
+type DBQueryJob struct {
+	Database DBRef  `json:"database"`
+	Mode     string `json:"mode"`
+	SQL      string `json:"sql,omitempty"`
+	// MaxRows and MaxBytes cap the answer; it says Truncated when it went over.
+	MaxRows  int `json:"maxRows,omitempty"`
+	MaxBytes int `json:"maxBytes,omitempty"`
+}
+
+// DBQueryResult is a JobDBQuery's answer. Error is the database's own words
+// when it refused or failed the question; the job itself still succeeded.
+type DBQueryResult struct {
+	Columns   []string    `json:"columns,omitempty"`
+	Rows      [][]*string `json:"rows,omitempty"` // nil is NULL
+	RowCount  int         `json:"rowCount"`
+	Truncated bool        `json:"truncated,omitempty"`
+	Ms        int64       `json:"ms"`
+	Error     string      `json:"error,omitempty"`
+	Tables    []DBTable   `json:"tables,omitempty"`
+}
+
+// DBTable is one table: its size with indexes and rows (Estimated over a
+// million, from PostgreSQL's statistics rather than a count).
+type DBTable struct {
+	Name      string `json:"name"`
+	SizeBytes int64  `json:"sizeBytes"`
+	Rows      int64  `json:"rows"`
+	Estimated bool   `json:"estimated"`
+}
