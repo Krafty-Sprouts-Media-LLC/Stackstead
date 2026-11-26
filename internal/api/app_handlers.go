@@ -23,6 +23,7 @@ func (s *server) mountApps(h func(string, http.HandlerFunc), reader apps.Reader)
 	h("GET /api/v1/workspaces/{ws}/apps/proposal", ws(func(w http.ResponseWriter, r *http.Request) { s.appProposal(w, r, reader) }))
 	h("POST /api/v1/workspaces/{ws}/apps", ws(func(w http.ResponseWriter, r *http.Request) { s.runWithPath(w, r, "app.create", 200, nil) }))
 	h("GET /api/v1/workspaces/{ws}/projects/{id}/notes", ws(s.appNotes))
+	h("GET /api/v1/workspaces/{ws}/projects/{id}/mail-offers", ws(s.mailOffers))
 	h("GET /api/v1/workspaces/{ws}/images/port", ws(s.imagePort))
 	h("PUT /api/v1/workspaces/{ws}/notes/{id}", ws(func(w http.ResponseWriter, r *http.Request) {
 		s.runWithPath(w, r, "app.note_done", 200, map[string]string{"id": "id"})
@@ -130,4 +131,22 @@ func (s *server) appProposal(w http.ResponseWriter, r *http.Request, reader apps
 		fits = []apps.ServerFit{}
 	}
 	writeJSON(w, 200, map[string]any{"proposal": p, "servers": fits})
+}
+
+// mailOffers are the app's parts offered the workspace's mail.
+func (s *server) mailOffers(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	offers, err := apps.MailOffers(r.Context(), s.Pool, actorFrom(r), workspaceFrom(r), id)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	if offers == nil {
+		offers = []apps.MailOffer{}
+	}
+	writeJSON(w, 200, map[string]any{"offers": offers})
 }

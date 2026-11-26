@@ -42,11 +42,18 @@ func (s *server) mountNotify(h func(string, http.HandlerFunc)) {
 	h("PUT /api/v1/workspaces/{ws}/notifications/quiet", act("notify.quiet.set", 200, nil))
 	h("PUT /api/v1/workspaces/{ws}/notifications/mail", act("notify.mail.save", 200, nil))
 	h("POST /api/v1/workspaces/{ws}/notifications/mail/test", act("notify.mail.test", 200, nil))
+	h("PUT /api/v1/workspaces/{ws}/notifications/mail/apps", act("notify.mail.apps_key.set", 200, nil))
+	h("PUT /api/v1/workspaces/{ws}/notifications/mail/records", act("notify.mail.records.set", 200, nil))
+	h("GET /api/v1/workspaces/{ws}/services/{id}/mail", ws(s.appMail))
+	h("PUT /api/v1/workspaces/{ws}/services/{id}/mail", act("service.mail.set", 200, map[string]string{"id": "serviceId"}))
+	h("POST /api/v1/workspaces/{ws}/services/{id}/mail/keep", act("apps.mail.keep", 200, map[string]string{"id": "serviceId"}))
+	h("POST /api/v1/workspaces/{ws}/services/{id}/mail/use", act("apps.mail.use", 200, map[string]string{"id": "serviceId"}))
 	h("PUT /api/v1/workspaces/{ws}/notifications/me", act("notify.choice.set", 200, nil))
 	h("GET /api/v1/instance/notifications", inst(s.notifications(true)))
 	h("PUT /api/v1/instance/notifications/channels/{id}/levels", instAct("notify.instance.channel.levels", id))
 	h("PUT /api/v1/instance/notifications/mail", instAct("notify.instance.mail.save", nil))
 	h("POST /api/v1/instance/notifications/mail/test", instAct("notify.instance.mail.test", nil))
+	h("PUT /api/v1/instance/notifications/mail/records", instAct("notify.instance.mail.records.set", nil))
 	h("PUT /api/v1/instance/notifications/me", instAct("notify.instance.choice.set", nil))
 	h("GET /api/v1/me/notifications", s.requireSession(false, s.myNotifications))
 	h("GET /api/v1/workspaces/{ws}/projects/{id}/notifications", ws(s.appNotifications))
@@ -123,7 +130,7 @@ func (s *server) notifications(instance bool) http.HandlerFunc {
 				return
 			}
 			if m != nil {
-				mail = map[string]any{"configured": true, "host": m.Host, "port": m.Port, "tls": m.TLS, "username": m.Username, "from": m.From, "hasSecret": m.HasSecret}
+				mail = map[string]any{"configured": true, "provider": notify.ProviderName(m.Host), "host": m.Host, "port": m.Port, "tls": m.TLS, "username": m.Username, "from": m.From, "hasSecret": m.HasSecret}
 				records, err := notify.GetRecords(ctx, s.Pool, m.ID)
 				if err != nil {
 					WriteError(w, err, s.Logf)
@@ -137,6 +144,16 @@ func (s *server) notifications(instance bool) http.HandlerFunc {
 						return
 					}
 					mail["apps"] = apps
+					// The apps that send through it, and whether each was deployed since the last change.
+					using, err := notify.AppsUsingMail(ctx, s.Pool, *ws)
+					if err != nil {
+						WriteError(w, err, s.Logf)
+						return
+					}
+					if using == nil {
+						using = []notify.AppUsingMail{}
+					}
+					mail["appsUsing"] = using
 				}
 				for _, c := range chs {
 					if c.Kind == notify.KindEmail {
@@ -288,4 +305,19 @@ func (s *server) clock() time.Time {
 		return s.Now()
 	}
 	return time.Now()
+}
+
+// appMail is a part's switch for the workspace's mail, and what it would fill.
+func (s *server) appMail(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	m, err := notify.GetAppMail(r.Context(), s.Pool, actorFrom(r), workspaceFrom(r), id)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, m)
 }

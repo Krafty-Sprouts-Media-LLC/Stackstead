@@ -75,8 +75,26 @@ export type NotifySettings = {
 		status?: Channel['status']
 		lastError?: string
 		channelId?: string
+		/** The provider as people say it ("ZeptoMail"), else its host. */
+		provider?: string
+		/** The separate key apps send with; never its password. */
+		apps?: { configured: boolean; username: string; from: string }
+		records?: MailRecords
+		/** Apps that send through it; redeployed is false when it changed since their last deploy. */
+		appsUsing?: { id: string; name: string; redeployed: boolean }[]
 	}
 }
+
+/** The sending domain's records as last looked up: each ok, missing or not-checked. */
+export type MailRecords = {
+	returnPath: string
+	selector: string
+	spf: RecordState
+	dkim: RecordState
+	dmarc: RecordState
+	checkedAt: string | null
+}
+export type RecordState = 'ok' | 'missing' | 'not-checked'
 
 /** The workspace's notification settings. */
 export const notifyQuery = (ws: string) =>
