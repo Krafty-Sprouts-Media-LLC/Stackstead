@@ -5,7 +5,7 @@ Spec: `docs/superpowers/specs/2026-11-26-phase-9-point-in-time-design.md`, 5.1 a
 
 ## What it does
 
-- New PostgreSQL databases start with `archive_mode=on`,
+- `database.pitr.on` sets a database to `archive_mode=on`,
   `archive_command='. /run/stackstead/<timeline>/walg.env && wal-g wal-push %p'`
   and `archive_timeout=60s` (`databases.ArchiveCommand(timeline)`, which also
   loads pg_stat_statements). A **timeline** is the database's history since it
@@ -41,6 +41,27 @@ Spec: `docs/superpowers/specs/2026-11-26-phase-9-point-in-time-design.md`, 5.1 a
   before anything is hashed, so a missing file is never taken for the archive.
 - Test copies (restore, restore tests, upgrade tries) run `archive_mode=off`
   and get neither mount.
+
+## After the local review (PR #687)
+
+- New databases do **not** archive yet (review item 2): until task 3's disk
+  guard, a database whose sending fails for good would fill its disk. Turn on
+  is per database; new databases get it by default once the guard lands.
+- A passing error on the control server (reading the database or its
+  storage) sends `Keep`: the helper leaves a working key file as it is. Only
+  a definite answer (no wrap for the server, a secret that does not open, no
+  storage) removes it (item 3).
+- Folders no longer listed are removed: a timeline's, and a removed, moved
+  or no-longer-sending database's whole folder (item 4).
+- `/run/stackstead/walg` is `0700` root, so no host user can read another
+  database's folder (item 5).
+- The unpacked binary is checked against its own pinned checksum
+  (`ef16ca5f…` amd64, `b137200f…` aarch64, from the verified archives),
+  written with fsync before the rename, and a kept binary that does not match
+  (cut short) is fetched again (item 6).
+- `BindOptions.CreateMountpoint` needs Docker API 1.42 (Docker 23) or newer.
+- Open, waiting for the owner (item 1): the key file holds the storage's
+  access key, and PostgreSQL's superuser can read it with `pg_read_file`.
 
 ## Failure, who, what is never recorded
 

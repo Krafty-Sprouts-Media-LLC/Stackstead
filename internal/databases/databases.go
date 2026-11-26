@@ -222,8 +222,11 @@ func plan(d *Settings, name string) (image, tag string, st services.Settings, er
 		var path string
 		image, tag, path = postgresImage(*d)
 		st.Port = 5432
-		d.Statements, d.Archive, d.Timeline = true, true, NewTimeline()
-		st.Command = ArchiveCommand(d.Timeline)
+		// Sending each change (going back to any second) is turned on per
+		// database until the disk guard keeps a database up when sending
+		// stops (Phase 9 point-in-time, task 3).
+		st.Command = StatementsCommand
+		d.Statements = true
 		st.Volumes = []services.Volume{{Name: "db-" + name, Path: path}}
 		if d.User != "" && !pgName.MatchString(d.User) || d.DBName != "" && !pgName.MatchString(d.DBName) {
 			return "", "", st, actions.Invalid("A database user or name may use letters, digits, _ . and -, at most 63 characters.")

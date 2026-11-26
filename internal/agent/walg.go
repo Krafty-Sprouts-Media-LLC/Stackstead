@@ -195,13 +195,17 @@ func walgS3(storage proto.Repo, prefix string) (endpoint, s3prefix string, err e
 // shQuote single-quotes s for sh.
 func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
+// walgRoot holds every database's memory-only folder on the server.
+func (r *Reconciler) walgRoot() string {
+	if r.WALGRunRoot == "" {
+		return DefaultWALGRunRoot
+	}
+	return r.WALGRunRoot
+}
+
 // walgDir is a database's memory-only folder on the server.
 func (r *Reconciler) walgDir(serviceID string) string {
-	root := r.WALGRunRoot
-	if root == "" {
-		root = DefaultWALGRunRoot
-	}
-	return filepath.Join(root, serviceID)
+	return filepath.Join(r.walgRoot(), serviceID)
 }
 
 // writeArchives writes each sending database's key files, one per timeline
@@ -212,6 +216,14 @@ func (r *Reconciler) writeArchives(ctx context.Context, d proto.Desired) []error
 	var errs []error
 	sends := false
 	listed := map[string]map[string]bool{}
+	root := r.walgRoot()
+	// Only root may look inside: each database sees its own folder alone.
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return []error{fmt.Errorf("could not make %s: %w", root, err)}
+	}
+	if err := os.Chmod(root, 0o700); err != nil {
+		return []error{err}
+	}
 	for _, a := range d.Archives {
 		if a.ServiceID == "" || strings.ContainsAny(a.ServiceID, `/\.`) || !proto.ValidTimeline(a.Timeline) {
 			continue
@@ -220,6 +232,9 @@ func (r *Reconciler) writeArchives(ctx context.Context, d proto.Desired) []error
 			listed[a.ServiceID] = map[string]bool{}
 		}
 		listed[a.ServiceID][a.Timeline] = true
+		if a.Keep {
+			continue // a passing error on the control server: the file stays
+		}
 		dir := filepath.Join(r.walgDir(a.ServiceID), a.Timeline)
 		var err error
 		if a.Off {
@@ -233,11 +248,19 @@ func (r *Reconciler) writeArchives(ctx context.Context, d proto.Desired) []error
 			errs = append(errs, fmt.Errorf("could not write where database %s sends its changes: %w", a.ServiceID, err))
 		}
 	}
-	for svc, timelines := range listed {
-		old, _ := os.ReadDir(r.walgDir(svc))
+	// What is no longer listed goes: a timeline's file, and the folder of a
+	// database that was removed, moved or stopped sending.
+	svcs, _ := os.ReadDir(root)
+	for _, s := range svcs {
+		timelines, ok := listed[s.Name()]
+		if !ok {
+			_ = os.RemoveAll(filepath.Join(root, s.Name()))
+			continue
+		}
+		old, _ := os.ReadDir(filepath.Join(root, s.Name()))
 		for _, e := range old {
 			if e.IsDir() && !timelines[e.Name()] {
-				_ = RemoveWALGEnv(filepath.Join(r.walgDir(svc), e.Name()))
+				_ = os.RemoveAll(filepath.Join(root, s.Name(), e.Name()))
 			}
 		}
 	}
@@ -271,6 +294,14 @@ var walgSums = map[string]string{
 	"arm64": "d1b720fc1f6f716939fbf29c32b755994dd96a9b374de03cdab607d036bfaea7",
 }
 
+// walgBinSums are the SHA-256 checksums of the binaries those archives
+// hold, so a binary cut short (a full disk, a crash while writing) is found
+// and fetched again.
+var walgBinSums = map[string]string{
+	"amd64": "ef16ca5fc079feab65c79cfdb75d80ce0d84622a3ab25b1fd2c8a3b9f1e0d9e5",
+	"arm64": "b137200f2adef0787ac5b460d0c2be56be0284811bbb42f5f8819daa82058223",
+}
+
 // WALG keeps the pinned WAL-G binary in Dir, which is given read-only to
 // databases that send their changes (as proto.WALGBinDir).
 type WALG struct {
@@ -278,12 +309,13 @@ type WALG struct {
 	Arch string // amd64 or arm64; "" is this machine's
 	// Get downloads a URL; nil uses HTTPS.
 	Get func(ctx context.Context, url string) (io.ReadCloser, error)
-	// Sums replaces the pinned checksums, for tests.
-	Sums map[string]string
+	// Sums and BinSums replace the pinned checksums, for tests.
+	Sums, BinSums map[string]string
 
-	mu      sync.Mutex
-	running bool
-	last    time.Time
+	mu       sync.Mutex
+	running  bool
+	last     time.Time
+	verified bool // the kept binary was checked since the helper started
 }
 
 // Bin is where the binary is kept.
@@ -294,10 +326,7 @@ func (w *WALG) Bin() string { return filepath.Join(w.Dir, "wal-g") }
 func (w *WALG) Fetch(ctx context.Context, logf func(string, ...any)) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.running || time.Since(w.last) < 10*time.Minute {
-		return
-	}
-	if _, err := os.Stat(w.Bin()); err == nil {
+	if w.running || w.verified || time.Since(w.last) < 10*time.Minute {
 		return
 	}
 	w.running, w.last = true, time.Now()
@@ -305,18 +334,20 @@ func (w *WALG) Fetch(ctx context.Context, logf func(string, ...any)) {
 		defer func() { w.mu.Lock(); w.running = false; w.mu.Unlock() }()
 		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
 		defer cancel()
-		if err := w.Ensure(cctx); err != nil && logf != nil {
+		err := w.Ensure(cctx)
+		if err != nil && logf != nil {
 			logf("Databases cannot send their changes yet: %v", err)
 		}
+		w.mu.Lock()
+		w.verified = err == nil
+		w.mu.Unlock()
 	}()
 }
 
-// Ensure downloads and unpacks WAL-G unless it is there. A download whose
-// checksum is not the pinned one is refused and not kept.
+// Ensure downloads and unpacks WAL-G unless the binary kept is the pinned
+// one. A download whose checksum is not the pinned one is refused and not
+// kept; a kept binary that does not match (cut short) is replaced.
 func (w *WALG) Ensure(ctx context.Context) error {
-	if _, err := os.Stat(w.Bin()); err == nil {
-		return nil
-	}
 	arch := w.Arch
 	if arch == "" {
 		arch = runtime.GOARCH
@@ -332,6 +363,20 @@ func (w *WALG) Ensure(ctx context.Context) error {
 	want := sums[arch]
 	if want == "" {
 		return fmt.Errorf("WAL-G %s's checksum for %s is not pinned in this version of Stackstead", WALGVersion, arch)
+	}
+	binSums := w.BinSums
+	if binSums == nil {
+		binSums = walgBinSums
+	}
+	wantBin := binSums[arch]
+	if wantBin == "" {
+		return fmt.Errorf("WAL-G %s's binary checksum for %s is not pinned in this version of Stackstead", WALGVersion, arch)
+	}
+	if kept, err := os.ReadFile(w.Bin()); err == nil {
+		if sum := sha256.Sum256(kept); hex.EncodeToString(sum[:]) == wantBin {
+			return nil
+		}
+		_ = os.Remove(w.Bin()) // cut short or changed: fetched again
 	}
 	file := "wal-g-pg-22.04-" + name
 	url := "https://github.com/wal-g/wal-g/releases/download/v" + WALGVersion + "/" + file + ".tar.gz"
@@ -356,14 +401,45 @@ func (w *WALG) Ensure(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("the WAL-G download could not be unpacked: %w", err)
 	}
+	if sum := sha256.Sum256(bin); hex.EncodeToString(sum[:]) != wantBin {
+		return errors.New("the WAL-G binary does not match its pinned checksum, so it was not used")
+	}
 	if err := os.MkdirAll(w.Dir, 0o755); err != nil {
 		return err
 	}
-	tmp := w.Bin() + ".partial"
-	if err := os.WriteFile(tmp, bin, 0o755); err != nil {
+	return writeSynced(w.Bin(), bin, 0o755)
+}
+
+// writeSynced writes path whole or not at all: a temporary file, flushed to
+// disk, then renamed, then the folder flushed.
+func writeSynced(path string, b []byte, mode os.FileMode) error {
+	tmp := path + ".partial"
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, w.Bin())
+	_, werr := f.Write(b)
+	if werr == nil {
+		werr = f.Sync()
+	}
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr == nil {
+		werr = os.Chmod(tmp, mode)
+	}
+	if werr != nil {
+		_ = os.Remove(tmp)
+		return werr
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	if d, err := os.Open(filepath.Dir(path)); err == nil {
+		_ = d.Sync()
+		_ = d.Close()
+	}
+	return nil
 }
 
 // untarOne reads the binary from a .tar.gz: the file named name, or else

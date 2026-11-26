@@ -19,7 +19,7 @@ func TestNewDatabaseHasStatements(t *testing.T) {
 	pg := f.db(t, "orders-db", "postgres", "17", nil)
 	s, _ := services.Get(ctx, f.pool, admin, f.ws, pg)
 	d, _ := databases.Of(s)
-	if !d.Statements || !slices.Equal(s.Settings.Command, databases.ArchiveCommand(d.Timeline)) || !databases.StatementsOn(s) {
+	if !d.Statements || !slices.Equal(s.Settings.Command, databases.StatementsCommand) || !databases.StatementsOn(s) {
 		t.Fatalf("new PostgreSQL: statements %v, command %v", d.Statements, s.Settings.Command)
 	}
 	rd := f.db(t, "cache", "redis", "8", nil)

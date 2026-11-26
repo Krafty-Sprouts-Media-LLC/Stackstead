@@ -277,8 +277,15 @@ func TestWALGOnlyAtPinnedChecksum(t *testing.T) {
 	if _, err := os.Stat(w.Bin()); !os.IsNotExist(err) {
 		t.Fatal("a download that did not match was kept")
 	}
-	// The pinned one: unpacked, runnable.
+	// The pinned archive with another binary inside: refused.
 	w.Sums = map[string]string{"arm64": hex.EncodeToString(sum[:])}
+	w.BinSums = map[string]string{"arm64": strings.Repeat("1", 64)}
+	if err := w.Ensure(ctx); err == nil || !strings.Contains(err.Error(), "binary") {
+		t.Fatalf("wrong binary: %v", err)
+	}
+	// The pinned one: unpacked, runnable.
+	binSum := sha256.Sum256([]byte("#!/bin/sh\necho wal-g\n"))
+	w.BinSums = map[string]string{"arm64": hex.EncodeToString(binSum[:])}
 	if err := w.Ensure(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -288,6 +295,21 @@ func TestWALGOnlyAtPinnedChecksum(t *testing.T) {
 	fi, err := os.Stat(w.Bin())
 	if err != nil || fi.Mode().Perm()&0o111 == 0 {
 		t.Fatalf("binary %v %v", fi, err)
+	}
+	// Kept and whole: not fetched again.
+	asked = ""
+	if err := w.Ensure(ctx); err != nil || asked != "" {
+		t.Fatalf("fetched again: %v %q", err, asked)
+	}
+	// Cut short: fetched again.
+	if err := os.WriteFile(w.Bin(), []byte("#!/bin/"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Ensure(ctx); err != nil || asked == "" {
+		t.Fatalf("a cut-short binary was kept: %v %q", err, asked)
+	}
+	if b, _ := os.ReadFile(w.Bin()); string(b) != "#!/bin/sh\necho wal-g\n" {
+		t.Fatalf("binary %q", b)
 	}
 }
 
@@ -345,5 +367,37 @@ func TestTimelinesKeepTheirOwnFiles(t *testing.T) {
 	}
 	if read("0a1") != "" || read("0b2") == "" {
 		t.Fatal("the old timeline's file stayed, or the new one went")
+	}
+}
+
+// A passing error on the control server keeps a working file; a removed
+// database's folder goes; only root may look into the folders.
+func TestKeepAndRemovedFolders(t *testing.T) {
+	state, run, w, desired, _ := archiveWorld(t)
+	r, _ := agent.NewReconciler(w, state)
+	r.WALGRunRoot = run
+	if err := r.Apply(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(run, "db1", "0a1", "walg.env")
+	before, _ := os.ReadFile(file)
+	desired.Revision = 2
+	desired.Archives = []proto.Archive{{ServiceID: "db1", Timeline: "0a1", Keep: true}}
+	if err := r.Apply(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := os.ReadFile(file); len(before) == 0 || string(after) != string(before) {
+		t.Fatal("a passing error changed or removed a working file")
+	}
+	if fi, err := os.Stat(run); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("root folder %v %v", fi, err)
+	}
+	desired.Revision = 3
+	desired.Archives = nil
+	if err := r.Apply(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(run, "db1")); !os.IsNotExist(err) {
+		t.Fatal("a database that no longer sends kept its folder")
 	}
 }

@@ -79,6 +79,9 @@ type Archive struct {
 	// Off means no backup policy covers the database: nothing is kept, and
 	// archive_command reports each file done without sending it.
 	Off bool `json:"off,omitempty"`
+	// Keep means the control server could not say this time (a passing
+	// error): the helper leaves the file it has as it is.
+	Keep bool `json:"keep,omitempty"`
 	// Repo is the policy's first storage; WAL-G writes under Prefix in its
 	// bucket (stackstead/wal/<database id>/<generation>).
 	Repo   Repo   `json:"repo,omitzero"`

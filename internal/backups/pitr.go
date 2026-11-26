@@ -24,9 +24,11 @@ const NoPolicyWords = "No backup policy covers it, so it cannot go back to any s
 
 // ArchiveFor is where database s sends its changes from server, and false
 // when it does not send them. A database no policy covers gets Off. When
-// part of it cannot be had (no key for that server yet, a storage secret
-// that does not open), the entry goes without it: the helper then removes
-// the key file, and sending fails and says so rather than leaving a gap.
+// the answer is definitely missing a part (no key for that server, a
+// storage secret that does not open), the entry goes without it: the helper
+// then removes the key file, and sending fails and says so rather than
+// leaving a gap. A passing error (reading the database) gives Keep: the
+// helper leaves a working file as it is.
 func (d *Deps) ArchiveFor(ctx context.Context, q db.Querier, server uuid.UUID, s services.Service) (proto.Archive, bool) {
 	if s.Kind != services.KindDatabase || !databases.ArchiveOn(s) {
 		return proto.Archive{}, false
@@ -44,6 +46,7 @@ func (d *Deps) ArchiveFor(ctx context.Context, q db.Querier, server uuid.UUID, s
 	}
 	if err != nil {
 		d.logf("could not read where %s sends its changes: %v", s.Name, err)
+		a.Keep = true
 		return a, true
 	}
 	// Until generations have their own record (task 2), one per timeline.
@@ -51,6 +54,7 @@ func (d *Deps) ArchiveFor(ctx context.Context, q db.Querier, server uuid.UUID, s
 	st, err := GetStorage(ctx, q, s.WorkspaceID, storage)
 	if err != nil {
 		d.logf("could not read the storage %s sends its changes to: %v", s.Name, err)
+		a.Keep = !errors.Is(err, ErrNotFound)
 		return a, true
 	}
 	secret, err := d.secretOf(st)
@@ -61,6 +65,9 @@ func (d *Deps) ArchiveFor(ctx context.Context, q db.Querier, server uuid.UUID, s
 	a.Repo = RepoFor(st, s.WorkspaceID, secret)
 	if a.Wrapped, err = d.wrappedWith(ctx, q, s.WorkspaceID, server); err != nil {
 		d.logf("%s cannot send its changes yet: %v", s.Name, err)
+		if !errors.Is(err, ErrNoWrap) {
+			a.Keep, a.Repo = true, proto.Repo{}
+		}
 	}
 	return a, true
 }
