@@ -35,6 +35,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/terminals"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tokens"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/update"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/uptime"
@@ -85,6 +86,9 @@ type Deps struct {
 	Platform *backups.Platform
 	// Tunnels relays database tunnels; it enables the tunnel endpoint.
 	Tunnels *fleet.Tunnels
+	// Terminals runs terminal sessions (Phase 9); it enables the terminal
+	// endpoint. Its action terminal.open is registered with it.
+	Terminals *terminals.Manager
 	// Logs relays live service output; it enables the output streams.
 	Logs *fleet.Logs
 	// LogJobs runs log search jobs on helpers (the deploy engine); it
@@ -311,6 +315,9 @@ func NewRouter(d Deps) *http.ServeMux {
 	}
 	if d.Logs != nil {
 		s.mountLogs(h)
+	}
+	if d.Terminals != nil {
+		s.mountTerminals(h)
 	}
 	s.mountServiceMetrics(h)
 	s.mountOverview(h)

@@ -43,6 +43,9 @@ type Deps struct {
 	// OnHello is told each time a helper connects (after joining, after a
 	// restart), once its hello is stored. It must not block.
 	OnHello func(serverID uuid.UUID)
+	// OnGone is told each time a helper's connection ends (dropped, or
+	// replaced by a newer one): the helper ended its terminals with it.
+	OnGone func(serverID uuid.UUID)
 }
 
 var errCodeInvalid = errors.New("This join code was already used or has expired. Create a new one in Servers, Add server.") //nolint:staticcheck // user-facing sentence

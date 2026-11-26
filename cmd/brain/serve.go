@@ -48,6 +48,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/terminals"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tlsx"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/update"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/uptime"
@@ -136,6 +137,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// itself; it is made right after the hub, before any helper connects.
 	var engine *deploys.Engine
 	var tunnels *fleet.Tunnels
+	var terms *terminals.Manager
 	var rollout *fleet.Rollout
 	fd.OnMessage = func(ctx context.Context, id uuid.UUID, env proto.Envelope) {
 		if engine != nil {
@@ -143,8 +145,19 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		}
 	}
 	fd.OnFrame = func(id uuid.UUID, stream uint32, p []byte) {
-		if tunnels != nil {
+		switch {
+		case stream >= proto.TermStreamBase && stream < proto.CopyStreamBase:
+			if terms != nil {
+				terms.Frame(id, stream, p)
+			}
+		case tunnels != nil:
 			tunnels.Frame(id, stream, p)
+		}
+	}
+	// A helper whose connection ended took its terminals with it.
+	fd.OnGone = func(id uuid.UUID) {
+		if terms != nil {
+			terms.ServerGone(id)
 		}
 	}
 	// Visitors' reach is checked right after a helper connects (issue 455).
@@ -156,6 +169,9 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	}
 	hub := fleet.NewHub(fd)
 	tunnels = fleet.NewTunnels(hub)
+	terms = terminals.New(pool, hub)
+	terms.Logf = logf
+	terms.Register(reg)
 	logs := fleet.NewLogs(hub)
 	// Helpers update themselves to this version, in stages (#52).
 	helperSums := agentSums(cfg.DataDir)
@@ -232,6 +248,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		},
 		OnMessage: func(ctx context.Context, id uuid.UUID, env proto.Envelope) {
 			tunnels.Handle(ctx, id, env)
+			terms.Handle(ctx, id, env)
 			logs.Handle(ctx, id, env)
 			if env.Type == proto.TypeUpdateResult {
 				var r proto.UpdateResult
@@ -383,7 +400,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Pool:    pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,
 		Limiter: auth.NewLimiter(5, 15*time.Minute, time.Now), Setup: setup, Actions: reg, Servers: srvStore,
 		PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL, Control: address, TLSMode: string(cfg.TLS), DevSignIn: cfg.DevSignIn,
-		Secure: cfg.TLS.SecureCookies(), Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Alerts: alertEngine, Gate: gate, Platform: platform, Tunnels: tunnels, Certs: certs, Logs: logs, LogJobs: engine, HelperUpdates: rollout,
+		Secure: cfg.TLS.SecureCookies(), Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Alerts: alertEngine, Gate: gate, Platform: platform, Tunnels: tunnels, Terminals: terms, Certs: certs, Logs: logs, LogJobs: engine, HelperUpdates: rollout,
 		Updates: updates, Updater: updater, UpdateBackupSet: platform.Configured,
 		Assistant: &assistant.Runner{Providers: assistant.NewProvider, Now: time.Now},
 		GitHubURL: cfg.GitHubURL, GitHubClient: ghClient, GitHubHandler: engine,
