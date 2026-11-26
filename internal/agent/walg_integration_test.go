@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -108,14 +109,20 @@ func TestWALSegmentSentEncrypted(t *testing.T) {
 	}
 	// Nothing of the key or the storage inside the container: not in its
 	// environment, not in any file it can see.
+	env := run("env")
 	for _, leak := range []string{w.repo.SecretKey, "WALG_", "AWS_"} {
-		if env := run("env"); strings.Contains(env, leak) {
+		if strings.Contains(env, leak) {
 			t.Fatalf("the container's environment holds %q", leak)
 		}
-		if out, _ := exec.Command("grep", "-rl", w.repo.SecretKey, spool).CombinedOutput(); len(bytes.TrimSpace(out)) > 0 {
-			t.Fatalf("the spool holds the storage's secret: %s", out)
-		}
 	}
+	// Only WAL files are in the spool (they are postgres's own, so a test
+	// run as another user cannot read them before they are handed over).
+	_ = filepath.WalkDir(spool, func(path string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && !walName.MatchString(d.Name()) {
+			t.Errorf("the spool holds %s", path)
+		}
+		return nil
+	})
 	file := filepath.Join(spool, id, tl, seg)
 	if _, err := os.Stat(file); err != nil {
 		t.Fatalf("the WAL file is not in the spool: %v", err)
@@ -125,6 +132,10 @@ func TestWALSegmentSentEncrypted(t *testing.T) {
 	}
 	if _, err := os.Stat(file); !os.IsNotExist(err) || pushed == 0 {
 		t.Fatalf("the sent file stayed in the spool: %v (pushed %d)", err, pushed)
+	}
+	// What is left in the spool holds nothing of the storage's secret.
+	if out, err := exec.Command("grep", "-rls", w.repo.SecretKey, spool).CombinedOutput(); err == nil || len(bytes.TrimSpace(out)) > 0 {
+		t.Fatalf("the spool holds the storage's secret: %s", out)
 	}
 	key, err := agent.WALGKey(w.key, id)
 	if err != nil {
@@ -154,6 +165,9 @@ func TestWALSegmentSentEncrypted(t *testing.T) {
 		t.Fatal("the sent file read back without the key")
 	}
 }
+
+// walName is a WAL segment, history or backup label file's name.
+var walName = regexp.MustCompile(`^[0-9A-F]{8}([0-9A-F]{16}(\.[0-9A-F]{8}\.backup|\.partial)?|\.history)$`)
 
 func idU(t *testing.T) string {
 	t.Helper()
