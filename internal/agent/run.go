@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 
 	"github.com/coder/websocket"
@@ -146,6 +147,7 @@ func Run(ctx context.Context, o RunOptions) error {
 		return err
 	}
 	hello.Firewall = o.Firewall
+	hello.Caps = &proto.HelperCaps{Terminals: true}
 	// Helpers that joined before backups existed make their key pair here.
 	if bk, err := LoadOrCreateBackupKey(o.StateDir); err == nil {
 		hello.BackupKey = bk.PublicKey().Bytes()
@@ -328,6 +330,22 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 		defer tunnels.CloseAll()
 	}
 
+	// Terminals ride this connection too, and end with it: nobody keeps
+	// typing into a shell the control server no longer records.
+	terms := &Terminals{Host: HostShell, Send: send,
+		Frame: func(id uint32, p []byte) error {
+			wctx, c := context.WithTimeout(sctx, 30*time.Second)
+			defer c()
+			return ws.Write(wctx, websocket.MessageBinary, proto.EncodeFrame(id, p))
+		}}
+	if rec != nil {
+		terms.Copies = rec.Driver.List
+		if d, ok := rec.Driver.(*docker.Driver); ok {
+			terms.Docker = DockerTerms(d)
+		}
+	}
+	defer terms.CloseAll()
+
 	// Live output the control server is watching, by service.
 	var followMu sync.Mutex
 	following := map[string]func(){}
@@ -356,6 +374,8 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 				case err != nil:
 				case id >= proto.CopyStreamBase && rec != nil:
 					rec.Streams.Frame(id, p)
+				case id >= proto.TermStreamBase && id < proto.CopyStreamBase:
+					terms.Input(id, p)
 				case tunnels != nil:
 					tunnels.Frame(id, p)
 				}
@@ -383,6 +403,21 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 				var c proto.TunnelClose
 				if json.Unmarshal(env.Body, &c) == nil && tunnels != nil {
 					tunnels.Close(c.StreamID)
+				}
+			case proto.TypeTermOpen:
+				var o proto.TermOpen
+				if json.Unmarshal(env.Body, &o) == nil {
+					go terms.Open(sctx, o)
+				}
+			case proto.TypeTermResize:
+				var r proto.TermResize
+				if json.Unmarshal(env.Body, &r) == nil {
+					terms.Resize(r)
+				}
+			case proto.TypeTermClose:
+				var c proto.TermClose
+				if json.Unmarshal(env.Body, &c) == nil {
+					terms.Close(c.StreamID)
 				}
 			case proto.TypeLogsSubscribe, proto.TypeLogsUnsubscribe:
 				var ls proto.LogsSubscribe

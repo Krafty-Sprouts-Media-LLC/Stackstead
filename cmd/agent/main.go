@@ -113,6 +113,7 @@ func runLoop(args []string, stderr io.Writer) int {
 		o.BinPath = exe
 	}
 	o.Firewall = firewall(ctx, logger)
+	hostUser(ctx, logger)
 	o.Reconciler, o.DockerVersion = apps(ctx, *state, logger)
 	if err := agent.Run(ctx, o); errors.Is(err, agent.ErrRestart) {
 		return agent.ExitRestart // systemd starts the helper again
@@ -137,6 +138,20 @@ func firewall(ctx context.Context, logger *log.Logger) *proto.Firewall {
 		logger.Printf("Firewall: %s", fw.Detail)
 	}
 	return &fw
+}
+
+// hostUser makes the stackstead user a server terminal runs as, once, when
+// the helper runs as root (as installed). It is in the docker group, with no
+// password and no sudo.
+func hostUser(ctx context.Context, logger *log.Logger) {
+	if os.Geteuid() != 0 {
+		return
+	}
+	cctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	if err := (agent.HostUser{}).Ensure(cctx); err != nil {
+		logger.Printf("Could not make the %s user for the server's terminal: %v", agent.HostUserName, err)
+	}
 }
 
 // apps sets up running apps when Docker answers. Without Docker the helper

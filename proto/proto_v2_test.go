@@ -123,3 +123,46 @@ func TestHello_OldHelperHasLevel0(t *testing.T) {
 		t.Fatalf("level %d does not support apps", proto.ProtocolLevel)
 	}
 }
+
+// A helper older than Phase 9 sends no caps, so the control server knows it
+// cannot run terminals and says so instead of waiting (Review Focus 5).
+func TestHello_OldHelperHasNoTerminals(t *testing.T) {
+	var h proto.Hello
+	if err := json.Unmarshal([]byte(`{"agentVersion":"v0.8.0","protocolLevel":2}`), &h); err != nil {
+		t.Fatal(err)
+	}
+	if h.SupportsTerminals() {
+		t.Fatal("an old helper claims terminals")
+	}
+	h.Caps = &proto.HelperCaps{Terminals: true}
+	b, _ := json.Marshal(h)
+	var back proto.Hello
+	if err := json.Unmarshal(b, &back); err != nil || !back.SupportsTerminals() {
+		t.Fatalf("caps lost on the wire: %s", b)
+	}
+}
+
+// Terminal messages round-trip, and their stream ids sit between tunnels'
+// and image copies'.
+func TestTermMessagesRoundTrip(t *testing.T) {
+	for typ, body := range map[string]any{
+		proto.TypeTermOpen:    proto.TermOpen{StreamID: proto.TermStreamBase + 1, Kind: proto.TermPart, ServiceID: "s1", Copy: 2, Client: proto.TermPsql, Database: &proto.DBRef{User: "shop", Name: "shop"}, Cols: 80, Rows: 24},
+		proto.TypeTermResize:  proto.TermResize{StreamID: proto.TermStreamBase + 1, Cols: 120, Rows: 40},
+		proto.TypeTermClose:   proto.TermClose{StreamID: proto.TermStreamBase + 1, Reason: proto.TermEndNoShell},
+		proto.TypeTermEcho:    proto.TermEcho{StreamID: proto.TermStreamBase + 1, On: false},
+		proto.TypeTermCommand: proto.TermCommand{StreamID: proto.TermStreamBase + 1, Line: "ls -la"},
+		proto.TypeTermOpened:  proto.TermOpened{StreamID: proto.TermStreamBase + 1, Copy: 1, Of: 2, As: "root", Bash: true},
+	} {
+		b, err := proto.Encode(typ, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		env, err := proto.Decode(b)
+		if err != nil || env.Type != typ {
+			t.Fatalf("%s: %v %q", typ, err, env.Type)
+		}
+	}
+	if proto.TermStreamBase >= proto.CopyStreamBase {
+		t.Fatal("terminal ids overlap image copies")
+	}
+}
