@@ -1,9 +1,11 @@
-// A real database sending its changes: PostgreSQL 18 with WAL-G at its
-// pinned checksum, its key file on a memory-only folder, and an S3 bucket
-// (rclone serve s3, as the backup tests use). A WAL file is sent under the
-// generation's prefix, encrypted: it reads back with the database's key and
-// not without it. It needs Docker on Linux and the pinned WAL-G checksums;
-// until they are pinned it is skipped (make test-docker PKGS=./internal/agent/).
+// A real database sending its changes through the spool: PostgreSQL 18
+// copies each WAL file into its spool folder, and the helper, outside the
+// container, sends it with WAL-G at its pinned checksum to an S3 bucket
+// (rclone serve s3, as the backup tests use). The file is sent under the
+// timeline's prefix, encrypted: it reads back with the database's key and
+// not without it, and it leaves the spool only once sent. Nothing of the
+// key or the storage is in the container. It needs Docker on Linux
+// (make test-docker PKGS=./internal/agent/).
 package agent_test
 
 import (
@@ -26,47 +28,55 @@ func TestWALSegmentSentEncrypted(t *testing.T) {
 	ctx := context.Background()
 	walg := &agent.WALG{Dir: t.TempDir()}
 	if err := walg.Ensure(ctx); err != nil {
-		if strings.Contains(err.Error(), "not pinned") {
-			t.Skip("WAL-G's checksums are not pinned yet")
-		}
 		t.Fatal(err)
 	}
 	w := newRealWorld(t)
-	run, err := os.MkdirTemp("/dev/shm", "walg-it-")
-	if err != nil {
-		t.Skip("no /dev/shm here")
+	spool := filepath.Join(t.TempDir(), "walspool")
+	w.d.WALSpoolRoot = spool
+	w.r.WALSpoolRoot = spool
+	pushed := 0
+	w.r.WALPush = func(ctx context.Context, env []string, file string) error {
+		// The helper runs as root and so reads postgres's files; a test run
+		// as another user takes them over with sudo first.
+		if os.Geteuid() != 0 {
+			if out, err := exec.Command("sudo", "-n", "chown", strings.TrimSpace(idU(t)), file).CombinedOutput(); err != nil {
+				t.Skipf("not root, and sudo cannot hand over postgres's file: %v %s", err, out)
+			}
+		}
+		pushed++
+		return walg.Push(ctx, env, file)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(run) })
-	w.d.WALGRunRoot, w.d.WALGBinDir = run, walg.Dir
-	w.r.WALGRunRoot, w.r.WALG = run, walg
 
 	id := uuid.NewString()
+	tl := "0a1"
 	ds := proto.DesiredService{ID: id, Name: "orders-db", Image: "postgres:18", Replicas: 1, OneCopyAtATime: true,
-		Command: append([]string{"postgres"}, proto.ArchiveFlags("0a1")...), StopGrace: 10 * time.Second,
+		Command: append([]string{"postgres"}, proto.ArchiveFlags(tl)...), StopGrace: 10 * time.Second,
 		Env: map[string]string{"POSTGRES_USER": "app", "POSTGRES_PASSWORD": "pw", "POSTGRES_DB": "app"}}
-	prefix := "stackstead/wal/" + id + "/g1"
+	prefix := "stackstead/wal/" + id + "/" + tl
 	if err := w.r.Apply(ctx, proto.Desired{Revision: 1, Services: []proto.DesiredService{ds},
-		Archives: []proto.Archive{{ServiceID: id, Timeline: "0a1", Repo: w.repo, Prefix: prefix, Wrapped: w.wrapped}}}); err != nil {
+		Archives: []proto.Archive{{ServiceID: id, Timeline: tl, Repo: w.repo, Prefix: prefix, Wrapped: w.wrapped}}}); err != nil {
 		t.Fatal(err)
 	}
-	// The helper runs as root and gives the key file to postgres (uid 999);
-	// a test run as another user does that step with sudo.
 	if os.Geteuid() != 0 {
-		file := filepath.Join(run, id, "0a1", "walg.env")
-		if out, err := exec.Command("sudo", "-n", "chown", "999:999", file).CombinedOutput(); err != nil {
-			t.Skipf("not root, and sudo cannot give the key file to postgres: %v %s", err, out)
+		// Not root: the folders could not be given to postgres (uid 999), so
+		// they are opened to it instead, for the test only.
+		for _, d := range []string{filepath.Join(spool, id), filepath.Join(spool, id, tl)} {
+			if err := os.Chmod(d, 0o777); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	name := proto.ContainerName(ds, 1)
 	t.Cleanup(func() { _ = w.d.Remove(context.Background(), name) })
-	psql := func(sql string) string {
+	run := func(argv ...string) string {
 		t.Helper()
 		var out bytes.Buffer
-		if msg, err := w.d.ExecIn(ctx, name, []string{"psql", "-U", "app", "-d", "app", "-tAc", sql}, nil, &out); err != nil {
-			t.Fatalf("%s: %v %s", sql, err, msg)
+		if msg, err := w.d.ExecIn(ctx, name, argv, nil, &out); err != nil {
+			t.Fatalf("%v: %v %s", argv, err, msg)
 		}
 		return strings.TrimSpace(out.String())
 	}
+	psql := func(sql string) string { t.Helper(); return run("psql", "-U", "app", "-d", "app", "-tAc", sql) }
 	deadline := time.Now().Add(2 * time.Minute)
 	for {
 		if _, err := w.d.ExecIn(ctx, name, []string{"pg_isready", "-U", "app"}, nil, &bytes.Buffer{}); err == nil {
@@ -77,9 +87,8 @@ func TestWALSegmentSentEncrypted(t *testing.T) {
 		}
 		time.Sleep(time.Second)
 	}
-	// Nothing of the key in the container's environment.
-	if env := psql(`select setting from pg_settings where name = 'archive_mode'`); env != "on" {
-		t.Fatalf("archive_mode = %s", env)
+	if got := psql(`select setting from pg_settings where name = 'archive_mode'`); got != "on" {
+		t.Fatalf("archive_mode = %s", got)
 	}
 	marker := "row-" + uuid.NewString()
 	psql(`create table orders (note text)`)
@@ -88,35 +97,71 @@ func TestWALSegmentSentEncrypted(t *testing.T) {
 	var seg string
 	for deadline = time.Now().Add(2 * time.Minute); ; {
 		got := psql(`select coalesce(last_archived_wal, '') || '|' || failed_count || '|' || coalesce(last_failed_wal, '') from pg_stat_archiver`)
-		parts := strings.Split(got, "|")
-		if parts[0] != "" {
+		if parts := strings.Split(got, "|"); parts[0] != "" {
 			seg = parts[0]
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("nothing sent: %s", got)
+			t.Fatalf("nothing spooled: %s", got)
 		}
 		time.Sleep(2 * time.Second)
 	}
-	fetch := func(extra string) (string, error) {
-		var out bytes.Buffer
-		msg, err := w.d.ExecIn(ctx, name, []string{"sh", "-c", ". " + proto.WALGEnvFile("0a1") + extra + " && wal-g wal-fetch " + seg + " /tmp/seg && cat /tmp/seg && rm -f /tmp/seg"}, nil, &out)
-		return out.String(), func() error {
-			if err != nil {
-				return &execErr{err, msg}
-			}
-			return nil
-		}()
+	// Nothing of the key or the storage inside the container: not in its
+	// environment, not in any file it can see.
+	for _, leak := range []string{w.repo.SecretKey, "WALG_", "AWS_"} {
+		if env := run("env"); strings.Contains(env, leak) {
+			t.Fatalf("the container's environment holds %q", leak)
+		}
+		if out, _ := exec.Command("grep", "-rl", w.repo.SecretKey, spool).CombinedOutput(); len(bytes.TrimSpace(out)) > 0 {
+			t.Fatalf("the spool holds the storage's secret: %s", out)
+		}
+	}
+	file := filepath.Join(spool, id, tl, seg)
+	if _, err := os.Stat(file); err != nil {
+		t.Fatalf("the WAL file is not in the spool: %v", err)
+	}
+	if errs := w.r.SendSpooled(ctx); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if _, err := os.Stat(file); !os.IsNotExist(err) || pushed == 0 {
+		t.Fatalf("the sent file stayed in the spool: %v (pushed %d)", err, pushed)
+	}
+	key, err := agent.WALGKey(w.key, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fetch := func(k []byte) (string, error) {
+		env, err := agent.WALGEnv(k, w.repo, prefix, walg.Dir)
+		if err != nil {
+			return "", err
+		}
+		out := filepath.Join(t.TempDir(), "seg")
+		cmd := exec.Command(walg.Bin(), "wal-fetch", seg, out)
+		cmd.Env = env
+		if msg, err := cmd.CombinedOutput(); err != nil {
+			return "", &execErr{err, string(msg)}
+		}
+		b, err := os.ReadFile(out)
+		return string(b), err
 	}
 	// With the database's key it reads back, the row in it.
-	got, err := fetch("")
+	got, err := fetch(key)
 	if err != nil || !strings.Contains(got, marker) {
 		t.Fatalf("fetch with the key: %v (marker found %v)", err, strings.Contains(got, marker))
 	}
 	// Without it, not.
-	if got, err := fetch(" && export WALG_LIBSODIUM_KEY=" + strings.Repeat("00", agent.WALGKeySize)); err == nil && strings.Contains(got, marker) {
+	if got, err := fetch(make([]byte, agent.WALGKeySize)); err == nil && strings.Contains(got, marker) {
 		t.Fatal("the sent file read back without the key")
 	}
+}
+
+func idU(t *testing.T) string {
+	t.Helper()
+	out, err := exec.Command("id", "-u").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
 }
 
 type execErr struct {

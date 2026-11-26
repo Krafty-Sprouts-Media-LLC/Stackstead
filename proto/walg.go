@@ -4,30 +4,27 @@ import "slices"
 
 // Sending a PostgreSQL database's changes off the server as they happen
 // (Phase 9 point-in-time, docs/superpowers/specs/2026-11-26-phase-9-point-in-time-design.md).
-// WAL-G runs inside the database's container from archive_command. Its key
-// and storage settings are in a file the helper writes to a memory-only
-// folder given to the container; they are never in a DesiredService, the
-// container's environment or Docker's config.
+// No storage secret and no WAL-G key is ever inside a database's container
+// (owner's decision, 2026-11-26): archive_command only copies each WAL file
+// into the database's spool folder, and the helper, outside the container,
+// sends it with WAL-G and removes it once the storage has it.
 const (
-	// WALGEnvDir is the memory-only folder inside the database's container.
-	// Each timeline of the database has its own walg.env in a folder of its
-	// own there (WALGEnvFile).
-	WALGEnvDir = "/run/stackstead"
-	// WALGBinDir is where the pinned WAL-G binary is, read-only, inside the
-	// database's container.
-	WALGBinDir = "/opt/stackstead/walg"
+	// WALSpoolDir is the database's spool folder inside its container. Each
+	// timeline has a folder of its own there (WALSpoolPath).
+	WALSpoolDir = "/var/lib/stackstead/walspool"
 	// ArchiveOnFlag is the setting that turns archiving on; a copy gets
 	// ArchiveOffFlag in its place.
 	ArchiveOnFlag  = "archive_mode=on"
 	ArchiveOffFlag = "archive_mode=off"
 )
 
-// WALGEnvFile is the file archive_command reads each time, for one
-// timeline. A timeline is the database's history since it was made, or
-// since a restore, an Undo or a major version upgrade replaced its data: a
-// copy that starts on replaced data reads another file, so it can never
-// send into the place the data it replaced sent to.
-func WALGEnvFile(timeline string) string { return WALGEnvDir + "/" + timeline + "/walg.env" }
+// WALSpoolPath is where archive_command puts one timeline's files. A
+// timeline is the database's history since it was made, or since a restore,
+// an Undo or a major version upgrade replaced its data: a copy that starts
+// on replaced data spools into another folder, which the helper sends to
+// another place, so it can never send into the place the data it replaced
+// sent to.
+func WALSpoolPath(timeline string) string { return WALSpoolDir + "/" + timeline }
 
 // ValidTimeline reports whether t can name a timeline folder.
 func ValidTimeline(t string) bool {
@@ -42,13 +39,17 @@ func ValidTimeline(t string) bool {
 	return true
 }
 
-// ArchiveFlags are the PostgreSQL settings that send each change with WAL-G
-// for one timeline. archive_timeout sends at least once a minute while there
-// are writes.
+// ArchiveFlags are the PostgreSQL settings that spool each change for one
+// timeline. The copy is made under a dot name, flushed to disk, renamed and
+// the folder flushed, and only then does archive_command succeed, so
+// PostgreSQL keeps a WAL file until the spooled copy is safe. A missing
+// folder fails the copy, and PostgreSQL keeps the file and tries again.
+// archive_timeout spools at least once a minute while there are writes.
 func ArchiveFlags(timeline string) []string {
+	d := WALSpoolPath(timeline)
 	return []string{
 		"-c", ArchiveOnFlag,
-		"-c", "archive_command=. " + WALGEnvFile(timeline) + " && wal-g wal-push %p",
+		"-c", "archive_command=cp %p " + d + "/.%f.part && sync " + d + "/.%f.part && mv -f " + d + "/.%f.part " + d + "/%f && sync " + d,
 		"-c", "archive_timeout=60s",
 	}
 }
@@ -68,22 +69,22 @@ func ArchiveOff(cmd []string) []string {
 	return out
 }
 
-// Archive is where one database sends its changes, for the helper to write
-// into the database's memory-only key file. It travels in Desired, beside
-// the services and never inside one, so it is not part of a version's spec
-// and a test copy never gets it.
+// Archive is where the helper sends one database's spooled changes. It
+// travels in Desired, beside the services and never inside one, so it is
+// not part of a version's spec, never reaches the container and a test copy
+// never gets it.
 type Archive struct {
 	ServiceID string `json:"serviceId"`
-	// Timeline names the key file's folder (WALGEnvFile).
+	// Timeline names the spool folder (WALSpoolPath).
 	Timeline string `json:"timeline"`
 	// Off means no backup policy covers the database: nothing is kept, and
-	// archive_command reports each file done without sending it.
+	// the helper removes spooled files without sending them.
 	Off bool `json:"off,omitempty"`
 	// Keep means the control server could not say this time (a passing
-	// error): the helper leaves the file it has as it is.
+	// error): the helper goes on as it was, and spooled files wait.
 	Keep bool `json:"keep,omitempty"`
 	// Repo is the policy's first storage; WAL-G writes under Prefix in its
-	// bucket (stackstead/wal/<database id>/<generation>).
+	// bucket (stackstead/wal/<database id>/<timeline>).
 	Repo   Repo   `json:"repo,omitzero"`
 	Prefix string `json:"prefix,omitempty"`
 	// Wrapped is the workspace backup key, wrapped to this helper. The

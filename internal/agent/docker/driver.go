@@ -53,11 +53,10 @@ var ErrNotManaged = errors.New("not created by Stackstead")
 // Driver runs containers through the local Docker Engine.
 type Driver struct {
 	c *client.Client
-	// WALGRunRoot and WALGBinDir are, on the server, where databases'
-	// memory-only key folders are (one per database, by id) and the WAL-G
-	// binary. A database that sends its changes gets both, read-only.
-	WALGRunRoot string
-	WALGBinDir  string
+	// WALSpoolRoot is, on the server, where databases' spool folders are
+	// (one per database, by id). A database that sends its changes gets its
+	// own, and nothing else of the helper's.
+	WALSpoolRoot string
 }
 
 // New connects to Docker using the usual environment (DOCKER_HOST, or the
@@ -188,22 +187,36 @@ func envList(m map[string]string) []string {
 	return out
 }
 
-// ArchiveMounts are what a database that sends its changes gets: its own
-// memory-only folder at proto.WALGEnvDir (the helper writes the key file
-// there) and the WAL-G binary at proto.WALGBinDir, both read-only. Docker
-// makes a missing folder, so a database still starts before the helper has
-// written its file again after a server restart: its sending fails until
-// then, and PostgreSQL keeps the changes. Anything else, a test copy
-// included (archiving off), gets none.
-func ArchiveMounts(s proto.DesiredService, runRoot, binDir string) []mount.Mount {
-	if !proto.Archives(s.Command) || runRoot == "" || binDir == "" || s.ID == "" || strings.ContainsAny(s.ID, `/\.`) {
+// ArchiveMounts is what a database that sends its changes gets: its own
+// spool folder at proto.WALSpoolDir, where archive_command copies each WAL
+// file for the helper to send. No key and no storage secret is in it.
+// Anything else, a test copy included (archiving off), gets none.
+func ArchiveMounts(s proto.DesiredService, spoolRoot string) []mount.Mount {
+	if !proto.Archives(s.Command) || spoolRoot == "" || s.ID == "" || strings.ContainsAny(s.ID, `/\.`) {
 		return nil
 	}
-	bind := &mount.BindOptions{CreateMountpoint: true}
 	return []mount.Mount{
-		{Type: mount.TypeBind, Source: path.Join(runRoot, s.ID), Target: proto.WALGEnvDir, ReadOnly: true, BindOptions: bind},
-		{Type: mount.TypeBind, Source: binDir, Target: proto.WALGBinDir, ReadOnly: true, BindOptions: bind},
+		{Type: mount.TypeBind, Source: path.Join(spoolRoot, s.ID), Target: proto.WALSpoolDir},
 	}
+}
+
+// PostgresUID is the postgres user in the official Debian PostgreSQL images
+// (and pgvector's, built on them): archive_command runs as it.
+const PostgresUID = 999
+
+// MakeSpoolDir makes dir (and any parent missing) for the database's
+// postgres user alone (0700), so archive_command can write there and no
+// other user on the server can read the changes.
+func MakeSpoolDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if os.Geteuid() == 0 {
+		if err := os.Chown(dir, PostgresUID, PostgresUID); err != nil {
+			return err
+		}
+	}
+	return os.Chmod(dir, 0o700)
 }
 
 // create makes (but does not start) a container for s, with its files copied in.
@@ -232,7 +245,14 @@ func (d *Driver) createWith(ctx context.Context, s proto.DesiredService, name st
 	for _, m := range s.Volumes {
 		hc.Mounts = append(hc.Mounts, mount.Mount{Type: mount.TypeVolume, Source: m.Volume, Target: m.Path})
 	}
-	hc.Mounts = append(hc.Mounts, ArchiveMounts(s, d.WALGRunRoot, d.WALGBinDir)...)
+	if ms := ArchiveMounts(s, d.WALSpoolRoot); len(ms) > 0 {
+		// The helper makes it as it heals; made here too so a bind of a
+		// missing folder never stops the database from starting.
+		if err := MakeSpoolDir(ms[0].Source); err != nil {
+			return "", fmt.Errorf("could not make the database's spool folder: %w", err)
+		}
+		hc.Mounts = append(hc.Mounts, ms...)
+	}
 	if len(s.Ports) > 0 {
 		cfg.ExposedPorts = network.PortSet{}
 		hc.PortBindings = network.PortMap{}

@@ -1,18 +1,21 @@
 // Sending a PostgreSQL database's changes off the server as they happen
-// (Phase 9 point-in-time, design 5.1). PostgreSQL's archive_command runs
-// WAL-G inside the database's container; WAL-G reads its storage settings
-// and its key from walg.env, which this file writes into a memory-only
-// (tmpfs) folder on the server that is given to the container read-only.
+// (Phase 9 point-in-time, design 5.1). PostgreSQL's archive_command only
+// copies each WAL file into the database's spool folder (proto.ArchiveFlags);
+// the helper, outside the container, sends each spooled file with WAL-G and
+// removes it only once WAL-G says the storage has it (owner's decision,
+// 2026-11-26).
 //
-// The key never leaves the helper in plain form anywhere else: it is not in
-// the DesiredService, the container's environment, Docker's config, the
-// control server or a test copy. It is derived in memory from the workspace
-// backup key (which reaches the helper only wrapped to its own key pair).
+// So no storage secret and no WAL-G key is ever inside a database's
+// container: an app that holds the database's superuser can read nothing
+// that opens the storage. The key is derived in memory from the workspace
+// backup key (which reaches the helper only wrapped to its own key pair),
+// and it and the storage's secret go to WAL-G in its environment only. They
+// are not in the DesiredService, the container, Docker's config, the
+// control server, a file or a test copy.
 //
-// After a server restart the memory-only folder is empty, so sending fails
-// (PostgreSQL keeps the files and tries again) until the helper writes the
-// file again as it heals. It never sends nothing silently: only a database
-// no backup policy covers gets the file that reports each change done.
+// Nothing is dropped silently: a file that cannot be sent stays in the
+// spool and is tried again. Only a database no backup policy covers has its
+// spooled files removed unsent.
 package agent
 
 import (
@@ -29,29 +32,23 @@ import (
 	"net/http"
 	neturl "net/url"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
-// DefaultWALGRunRoot is where each database's memory-only folder is on the
-// server: /run is a tmpfs on every systemd server. The database with id X
-// gets DefaultWALGRunRoot/X as proto.WALGEnvDir, and timeline T's file is
-// DefaultWALGRunRoot/X/T/walg.env (proto.WALGEnvFile).
-const DefaultWALGRunRoot = "/run/stackstead/walg"
-
-// walgEnvName is the file's name in a timeline's folder.
-const walgEnvName = "walg.env"
-
-// postgresUID is the postgres user in the official Debian PostgreSQL images
-// (and pgvector's, built on them): archive_command runs as it, so the file
-// is its own, readable only by it.
-const postgresUID = 999
+// DefaultWALSpoolRoot is where each database's spool folder is on the
+// server. The database with id X gets DefaultWALSpoolRoot/X as
+// proto.WALSpoolDir, and timeline T spools into DefaultWALSpoolRoot/X/T.
+const DefaultWALSpoolRoot = "/var/lib/stackstead/walspool"
 
 // WALGKeySize is a libsodium secretbox key's size.
 const WALGKeySize = 32
@@ -66,81 +63,13 @@ func WALGKey(workspaceKey []byte, serviceID string) ([]byte, error) {
 	return hkdf.Key(sha256.New, workspaceKey, nil, "stackstead wal-g v1 "+serviceID, WALGKeySize)
 }
 
-// WriteWALGEnv writes WAL-G's settings and key to dir/walg.env, readable
-// only by the database's postgres user (mode 0400). dir must be on a
-// memory-only file system: a key file on a disk is refused.
-func WriteWALGEnv(dir string, key []byte, storage proto.Repo, prefix string) error {
+// WALGEnv is the environment WAL-G runs with to send one database's files:
+// where to (the storage and the prefix), the storage's keys and the
+// database's key. It is given to the WAL-G process only.
+func WALGEnv(key []byte, storage proto.Repo, prefix, home string) ([]string, error) {
 	if len(key) != WALGKeySize {
-		return fmt.Errorf("the WAL-G key must be %d bytes", WALGKeySize)
+		return nil, fmt.Errorf("the WAL-G key must be %d bytes", WALGKeySize)
 	}
-	body, err := walgEnv(key, storage, prefix)
-	if err != nil {
-		return err
-	}
-	return writeWALGFile(dir, body)
-}
-
-// WriteWALGOff writes the file for a database no backup policy covers:
-// archive_command reports each change done without sending it, so changes
-// do not pile up on the database's disk. There is nothing to go back to.
-func WriteWALGOff(dir string) error {
-	return writeWALGFile(dir, []byte("# Written by the Stackstead helper: no backup policy covers this database, so its changes are not kept.\nexit 0\n"))
-}
-
-// RemoveWALGEnv removes the file, so sending fails (and says so) rather than
-// sending with settings that are no longer right.
-func RemoveWALGEnv(dir string) error {
-	err := os.Remove(filepath.Join(dir, walgEnvName))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	return err
-}
-
-// onTmpfs reports whether dir is on a memory-only file system; tests
-// replace it.
-var onTmpfs = isTmpfs
-
-func writeWALGFile(dir string, body []byte) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	ok, err := onTmpfs(dir)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return fmt.Errorf("%s is not on a memory-only file system, so the WAL-G key is not written there", dir)
-	}
-	file := filepath.Join(dir, walgEnvName)
-	if old, err := os.ReadFile(file); err == nil && bytes.Equal(old, body) {
-		return nil
-	}
-	tmp := filepath.Join(dir, "."+walgEnvName+".new")
-	_ = os.Remove(tmp)
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o400)
-	if err != nil {
-		return err
-	}
-	_, werr := f.Write(body)
-	if cerr := f.Close(); werr == nil {
-		werr = cerr
-	}
-	if werr == nil && os.Geteuid() == 0 {
-		werr = os.Chown(tmp, postgresUID, postgresUID)
-	}
-	if werr == nil {
-		werr = os.Chmod(tmp, 0o400) // whatever the umask was
-	}
-	if werr != nil {
-		_ = os.Remove(tmp)
-		return werr
-	}
-	return os.Rename(tmp, file)
-}
-
-// walgEnv is the file's text: shell exports, each value single-quoted.
-func walgEnv(key []byte, storage proto.Repo, prefix string) ([]byte, error) {
 	endpoint, s3prefix, err := walgS3(storage, prefix)
 	if err != nil {
 		return nil, err
@@ -149,30 +78,29 @@ func walgEnv(key []byte, storage proto.Repo, prefix string) ([]byte, error) {
 	if region == "" {
 		region = "us-east-1"
 	}
-	var b strings.Builder
-	b.WriteString("# Written by the Stackstead helper. It lives in memory only; do not copy it.\n")
-	b.WriteString("export PATH=" + shQuote(proto.WALGBinDir) + `:"$PATH"` + "\n")
-	for _, kv := range [][2]string{
-		{"WALG_S3_PREFIX", s3prefix},
-		{"AWS_ENDPOINT", endpoint},
-		{"AWS_REGION", region},
-		{"AWS_S3_FORCE_PATH_STYLE", "true"},
-		{"AWS_ACCESS_KEY_ID", storage.AccessKeyID},
-		{"AWS_SECRET_ACCESS_KEY", storage.SecretKey},
-		{"WALG_LIBSODIUM_KEY", hex.EncodeToString(key)},
-		{"WALG_LIBSODIUM_KEY_TRANSFORM", "hex"},
+	return []string{
+		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+		"HOME=" + home,
+		"WALG_S3_PREFIX=" + s3prefix,
+		"AWS_ENDPOINT=" + endpoint,
+		"AWS_REGION=" + region,
+		"AWS_S3_FORCE_PATH_STYLE=true",
+		"AWS_ACCESS_KEY_ID=" + storage.AccessKeyID,
+		"AWS_SECRET_ACCESS_KEY=" + storage.SecretKey,
+		"WALG_LIBSODIUM_KEY=" + hex.EncodeToString(key),
+		"WALG_LIBSODIUM_KEY_TRANSFORM=hex",
 		// A file already sent is never replaced by a different one.
-		{"WALG_PREVENT_WAL_OVERWRITE", "true"},
-	} {
-		b.WriteString("export " + kv[0] + "=" + shQuote(kv[1]) + "\n")
-	}
-	return []byte(b.String()), nil
+		"WALG_PREVENT_WAL_OVERWRITE=true",
+		// One file at a time, and no looking for others beside it: the
+		// spool is not a pg_wal folder.
+		"WALG_UPLOAD_CONCURRENCY=1",
+	}, nil
 }
 
 // walgS3 turns a backup storage's restic address
 // (s3:https://endpoint/bucket/base/stackstead/<workspace>) and a WAL prefix
-// (stackstead/wal/<database>/<generation>) into WAL-G's endpoint and
-// s3://bucket/base/stackstead/wal/<database>/<generation>.
+// (stackstead/wal/<database>/<timeline>) into WAL-G's endpoint and
+// s3://bucket/base/stackstead/wal/<database>/<timeline>.
 func walgS3(storage proto.Repo, prefix string) (endpoint, s3prefix string, err error) {
 	prefix = strings.Trim(prefix, "/")
 	if prefix == "" || strings.Contains(prefix, "..") {
@@ -192,35 +120,38 @@ func walgS3(storage proto.Repo, prefix string) (endpoint, s3prefix string, err e
 	return u.Scheme + "://" + u.Host, "s3://" + path.Join(parts...), nil
 }
 
-// shQuote single-quotes s for sh.
-func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+// spool is what the helper knows about one timeline's spool folder.
+type spool struct {
+	dir string
+	// off: no backup policy covers the database; spooled files are removed.
+	off bool
+	// archive is where to send, when it could be read; err says why not.
+	archive *proto.Archive
+	err     error
+}
 
-// walgRoot holds every database's memory-only folder on the server.
-func (r *Reconciler) walgRoot() string {
-	if r.WALGRunRoot == "" {
-		return DefaultWALGRunRoot
+// spoolRoot holds every database's spool folder on the server.
+func (r *Reconciler) spoolRoot() string {
+	if r.WALSpoolRoot == "" {
+		return DefaultWALSpoolRoot
 	}
-	return r.WALGRunRoot
+	return r.WALSpoolRoot
 }
 
-// walgDir is a database's memory-only folder on the server.
-func (r *Reconciler) walgDir(serviceID string) string {
-	return filepath.Join(r.walgRoot(), serviceID)
-}
+// MakeSpoolDir is docker.MakeSpoolDir.
+var MakeSpoolDir = docker.MakeSpoolDir
 
-// writeArchives writes each sending database's key files, one per timeline
-// listed, before any copy is started. A file that cannot be written is
-// removed, so its sending fails and says so, never a silent gap; so is the
-// file of a timeline no longer listed for a listed database.
+// writeArchives makes each sending database's spool folders, one per
+// timeline listed, before any copy is started, and notes where each sends.
+// What is no longer listed is removed: the folder of a database that was
+// removed, moved or stopped sending, and a timeline no longer listed.
 func (r *Reconciler) writeArchives(ctx context.Context, d proto.Desired) []error {
-	var errs []error
-	sends := false
-	listed := map[string]map[string]bool{}
-	root := r.walgRoot()
+	root := r.spoolRoot()
 	if len(d.Archives) == 0 {
-		// Nothing sends: there is nothing to write, and no folder means
+		// Nothing sends: there is nothing to make, and no folder means
 		// nothing left over to remove.
 		if _, err := os.Stat(root); errors.Is(err, os.ErrNotExist) {
+			r.setSpools(nil)
 			return nil
 		}
 	}
@@ -231,6 +162,11 @@ func (r *Reconciler) writeArchives(ctx context.Context, d proto.Desired) []error
 	if err := os.Chmod(root, 0o700); err != nil {
 		return []error{err}
 	}
+	var errs []error
+	sends := false
+	old := r.snapshotSpools()
+	spools := map[string]*spool{}
+	listed := map[string]map[string]bool{}
 	for _, a := range d.Archives {
 		if a.ServiceID == "" || strings.ContainsAny(a.ServiceID, `/\.`) || !proto.ValidTimeline(a.Timeline) {
 			continue
@@ -239,24 +175,39 @@ func (r *Reconciler) writeArchives(ctx context.Context, d proto.Desired) []error
 			listed[a.ServiceID] = map[string]bool{}
 		}
 		listed[a.ServiceID][a.Timeline] = true
-		if a.Keep {
-			continue // a passing error on the control server: the file stays
+		dir := filepath.Join(root, a.ServiceID, a.Timeline)
+		if err := MakeSpoolDir(filepath.Join(root, a.ServiceID)); err != nil {
+			errs = append(errs, fmt.Errorf("could not make where database %s spools its changes: %w", a.ServiceID, err))
+			continue
 		}
-		dir := filepath.Join(r.walgDir(a.ServiceID), a.Timeline)
-		var err error
-		if a.Off {
-			err = WriteWALGOff(dir)
-		} else {
+		if err := MakeSpoolDir(dir); err != nil {
+			errs = append(errs, fmt.Errorf("could not make where database %s spools its changes: %w", a.ServiceID, err))
+			continue
+		}
+		key := filepath.Join(a.ServiceID, a.Timeline)
+		switch {
+		case a.Keep:
+			// A passing error on the control server: go on as before.
+			if s, ok := old[key]; ok {
+				spools[key] = s
+			} else {
+				spools[key] = &spool{dir: dir, err: errors.New("the control server could not say where to send")}
+			}
+		case a.Off:
+			spools[key] = &spool{dir: dir, off: true}
+		default:
+			a := a
+			s := &spool{dir: dir, archive: &a}
+			if err := r.checkArchive(a); err != nil {
+				s.archive, s.err = nil, err
+				errs = append(errs, fmt.Errorf("database %s cannot send its changes: %w", a.ServiceID, err))
+			}
+			spools[key] = s
+		}
+		if s := spools[key]; s.archive != nil {
 			sends = true
-			err = r.writeArchive(dir, a)
-		}
-		if err != nil {
-			_ = RemoveWALGEnv(dir)
-			errs = append(errs, fmt.Errorf("could not write where database %s sends its changes: %w", a.ServiceID, err))
 		}
 	}
-	// What is no longer listed goes: a timeline's file, and the folder of a
-	// database that was removed, moved or stopped sending.
 	svcs, _ := os.ReadDir(root)
 	for _, s := range svcs {
 		timelines, ok := listed[s.Name()]
@@ -264,30 +215,160 @@ func (r *Reconciler) writeArchives(ctx context.Context, d proto.Desired) []error
 			_ = os.RemoveAll(filepath.Join(root, s.Name()))
 			continue
 		}
-		old, _ := os.ReadDir(filepath.Join(root, s.Name()))
-		for _, e := range old {
-			if e.IsDir() && !timelines[e.Name()] {
+		folders, _ := os.ReadDir(filepath.Join(root, s.Name()))
+		for _, e := range folders {
+			if !timelines[e.Name()] {
 				_ = os.RemoveAll(filepath.Join(root, s.Name(), e.Name()))
 			}
 		}
 	}
+	r.setSpools(spools)
 	if sends && r.WALG != nil {
 		r.WALG.Fetch(ctx, r.Logf)
 	}
 	return errs
 }
 
-func (r *Reconciler) writeArchive(dir string, a proto.Archive) error {
+// checkArchive checks that a's key opens and its storage is an S3 one, so
+// a wrong setting is reported when it arrives, not first at a send.
+func (r *Reconciler) checkArchive(a proto.Archive) error {
+	key, err := r.archiveKey(a)
+	if err != nil {
+		return err
+	}
+	clear(key)
+	_, _, err = walgS3(a.Repo, a.Prefix)
+	return err
+}
+
+func (r *Reconciler) archiveKey(a proto.Archive) ([]byte, error) {
 	wk, err := r.openBackupKey(a.Wrapped)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	key, err := WALGKey(wk, a.ServiceID)
+	return WALGKey(wk, a.ServiceID)
+}
+
+func (r *Reconciler) setSpools(s map[string]*spool) {
+	r.spoolMu.Lock()
+	r.spools = s
+	r.spoolMu.Unlock()
+}
+
+func (r *Reconciler) snapshotSpools() map[string]*spool {
+	r.spoolMu.Lock()
+	defer r.spoolMu.Unlock()
+	out := make(map[string]*spool, len(r.spools))
+	for k, v := range r.spools {
+		out[k] = v
+	}
+	return out
+}
+
+// SendSpooled sends every spooled file it can, oldest name first in each
+// folder, and removes each only after WAL-G says the storage has it. A file
+// that fails stops its folder until the next round; other folders go on.
+// A database no policy covers has its spooled files removed unsent.
+func (r *Reconciler) SendSpooled(ctx context.Context) []error {
+	var errs []error
+	spools := r.snapshotSpools()
+	keys := make([]string, 0, len(spools))
+	for k := range spools {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		s := spools[k]
+		files := spooledFiles(s.dir)
+		if len(files) == 0 {
+			continue
+		}
+		if s.off {
+			for _, f := range files {
+				_ = os.Remove(f)
+			}
+			continue
+		}
+		if s.archive == nil {
+			if s.err != nil {
+				errs = append(errs, fmt.Errorf("%d changes wait in %s: %w", len(files), s.dir, s.err))
+			}
+			continue
+		}
+		push := r.WALPush
+		if push == nil {
+			if r.WALG == nil || !r.WALG.Ready() {
+				if r.WALG != nil {
+					r.WALG.Fetch(ctx, r.Logf)
+				}
+				errs = append(errs, fmt.Errorf("%d changes wait in %s: WAL-G is not ready yet", len(files), s.dir))
+				continue
+			}
+			push = r.WALG.Push
+		}
+		key, err := r.archiveKey(*s.archive)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%d changes wait in %s: %w", len(files), s.dir, err))
+			continue
+		}
+		home := os.TempDir()
+		if r.WALG != nil && r.WALG.Dir != "" {
+			home = r.WALG.Dir
+		}
+		env, err := WALGEnv(key, s.archive.Repo, s.archive.Prefix, home)
+		clear(key)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%d changes wait in %s: %w", len(files), s.dir, err))
+			continue
+		}
+		for _, f := range files {
+			if err := push(ctx, env, f); err != nil {
+				errs = append(errs, fmt.Errorf("could not send %s: %w", filepath.Base(f), err))
+				break
+			}
+			if err := os.Remove(f); err != nil {
+				errs = append(errs, err)
+				break
+			}
+		}
+	}
+	return errs
+}
+
+// spooledFiles are the finished files in dir, oldest name first. A copy
+// still being made has a dot name and is left alone.
+func spooledFiles(dir string) []string {
+	ents, err := os.ReadDir(dir)
 	if err != nil {
-		return err
+		return nil
 	}
-	defer clear(key)
-	return WriteWALGEnv(dir, key, a.Repo, a.Prefix)
+	var out []string
+	for _, e := range ents {
+		if e.Type().IsRegular() && !strings.HasPrefix(e.Name(), ".") {
+			out = append(out, filepath.Join(dir, e.Name()))
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// RunSender sends spooled files every interval until ctx ends, logging
+// what waits at most once every ten minutes.
+func (r *Reconciler) RunSender(ctx context.Context, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	var said time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		if errs := r.SendSpooled(ctx); len(errs) > 0 && r.Logf != nil && time.Since(said) > 10*time.Minute {
+			said = time.Now()
+			r.Logf("Database changes wait to be sent: %v", errors.Join(errs...))
+		}
+	}
 }
 
 // WALGVersion is the WAL-G release databases send their changes with.
@@ -309,8 +390,8 @@ var walgBinSums = map[string]string{
 	"arm64": "b137200f2adef0787ac5b460d0c2be56be0284811bbb42f5f8819daa82058223",
 }
 
-// WALG keeps the pinned WAL-G binary in Dir, which is given read-only to
-// databases that send their changes (as proto.WALGBinDir).
+// WALG keeps the pinned WAL-G binary in Dir on the server; only the helper
+// runs it.
 type WALG struct {
 	Dir  string // on the server
 	Arch string // amd64 or arm64; "" is this machine's
@@ -327,6 +408,34 @@ type WALG struct {
 
 // Bin is where the binary is kept.
 func (w *WALG) Bin() string { return filepath.Join(w.Dir, "wal-g") }
+
+// Ready reports whether the kept binary was checked against its pinned
+// checksum since the helper started.
+func (w *WALG) Ready() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.verified
+}
+
+// Push sends one file with wal-g wal-push, with env as its whole
+// environment. It returns only once WAL-G has finished: nil means the
+// storage has the file.
+func (w *WALG) Push(ctx context.Context, env []string, file string) error {
+	cctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(cctx, w.Bin(), "wal-push", file)
+	cmd.Env = env
+	cmd.Dir = filepath.Dir(file)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		msg := strings.TrimSpace(string(out))
+		if len(msg) > 400 {
+			msg = msg[len(msg)-400:]
+		}
+		return fmt.Errorf("%w: %s", err, msg)
+	}
+	return nil
+}
 
 // Fetch downloads WAL-G in the background unless it is there, at most once
 // every ten minutes.

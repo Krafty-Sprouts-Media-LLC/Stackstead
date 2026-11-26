@@ -38,7 +38,7 @@ func TestArchiveCommandPerTimeline(t *testing.T) {
 		t.Fatalf("timelines %q %q", a, b)
 	}
 	cmd := databases.ArchiveCommand(a)
-	for _, want := range []string{"archive_mode=on", "archive_command=. " + proto.WALGEnvFile(a) + " && wal-g wal-push %p", "archive_timeout=60s", "shared_preload_libraries=pg_stat_statements"} {
+	for _, want := range []string{"archive_mode=on", "archive_command=cp %p " + proto.WALSpoolPath(a) + "/.%f.part && sync " + proto.WALSpoolPath(a) + "/.%f.part && mv -f " + proto.WALSpoolPath(a) + "/.%f.part " + proto.WALSpoolPath(a) + "/%f && sync " + proto.WALSpoolPath(a), "archive_timeout=60s", "shared_preload_libraries=pg_stat_statements"} {
 		if !slices.Contains(cmd, want) {
 			t.Errorf("command lacks %q", want)
 		}

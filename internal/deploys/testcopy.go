@@ -43,7 +43,7 @@ func TestCopy(live proto.DesiredService, id, name string, restore uuid.UUID, vol
 	}
 	c.Ports, c.Schedule, c.Replicas = nil, "", 1
 	// A copy never sends changes, so it can never write into live's
-	// archive: no key file, no WAL-G (Phase 9 point-in-time, design 5.3).
+	// archive: no spool folder (Phase 9 point-in-time, design 5.3).
 	c.Command = proto.ArchiveOff(live.Command)
 	c.Labels = maps.Clone(live.Labels)
 	if c.Labels == nil {

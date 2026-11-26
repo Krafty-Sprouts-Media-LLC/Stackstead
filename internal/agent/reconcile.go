@@ -88,12 +88,17 @@ type Reconciler struct {
 	Logs *LogStore
 	// Restic runs backup jobs (backup.go); nil when Docker is not available.
 	Restic *Restic
-	// WALG keeps the WAL-G binary databases send their changes with
-	// (walg.go); nil when Docker is not available.
+	// WALG keeps the WAL-G binary the helper sends databases' spooled
+	// changes with (walg.go); nil when Docker is not available.
 	WALG *WALG
-	// WALGRunRoot is where databases' memory-only key folders are
-	// (DefaultWALGRunRoot when empty).
-	WALGRunRoot string
+	// WALSpoolRoot is where databases' spool folders are
+	// (DefaultWALSpoolRoot when empty).
+	WALSpoolRoot string
+	// WALPush sends one spooled file; nil uses WALG.Push. Tests replace it.
+	WALPush func(ctx context.Context, env []string, file string) error
+
+	spoolMu sync.Mutex
+	spools  map[string]*spool
 	// DiskFree is the free space where Docker keeps volumes; nil measures
 	// the system disk.
 	DiskFree func() (int64, error)

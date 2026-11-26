@@ -2,8 +2,9 @@
 // design 5.1): its backup policy's first storage, under
 // stackstead/wal/<database id>/<generation>. The control server passes the
 // storage and the workspace key wrapped to the database's server; the
-// helper derives the database's key in memory and writes it to a
-// memory-only file. The control server never has the plain key.
+// helper derives the database's key in memory and gives it, with the
+// storage, to WAL-G alone as it sends the database's spooled changes from
+// outside the container. The control server never has the plain key.
 package backups
 
 import (
@@ -26,9 +27,9 @@ const NoPolicyWords = "No backup policy covers it, so it cannot go back to any s
 // when it does not send them. A database no policy covers gets Off. When
 // the answer is definitely missing a part (no key for that server, a
 // storage secret that does not open), the entry goes without it: the helper
-// then removes the key file, and sending fails and says so rather than
+// then sends nothing, the spooled changes wait and it says so, rather than
 // leaving a gap. A passing error (reading the database) gives Keep: the
-// helper leaves a working file as it is.
+// helper goes on as it was.
 func (d *Deps) ArchiveFor(ctx context.Context, q db.Querier, server uuid.UUID, s services.Service) (proto.Archive, bool) {
 	if s.Kind != services.KindDatabase || !databases.ArchiveOn(s) {
 		return proto.Archive{}, false

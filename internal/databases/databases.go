@@ -82,12 +82,13 @@ type Settings struct {
 	// which restarts the database once.
 	Statements bool `json:"statements,omitempty"`
 	// Archive is whether a PostgreSQL database sends each change off the
-	// server as it happens (going back to any second). New databases have
-	// it; older ones get it with Turn on, which restarts them once.
+	// server as it happens (going back to any second). Databases get it
+	// with Turn on, which restarts them once (new ones too, until the
+	// disk guard lands).
 	// Timeline names its history since it was made, or since a restore, an
-	// Undo or an upgrade replaced its data: each has its own key file
-	// (proto.WALGEnvFile) and its own place in the storage, so two histories
-	// never mix.
+	// Undo or an upgrade replaced its data: each has its own spool folder
+	// (proto.WALSpoolPath) and its own place in the storage, so two
+	// histories never mix.
 	Archive  bool   `json:"archive,omitempty"`
 	Timeline string `json:"timeline,omitempty"`
 	// User and DBName are a Postgres database's user and database; empty
