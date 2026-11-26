@@ -7,6 +7,7 @@ package terminals_test
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -18,9 +19,11 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db/dbtest"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/terminals"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -90,6 +93,8 @@ func (h *fakeHub) set(f func()) {
 
 type world struct {
 	pool   *pgxpool.Pool
+	box    *secrets.Box
+	env    uuid.UUID
 	reg    *actions.Registry
 	m      *terminals.Manager
 	hub    *fakeHub
@@ -123,7 +128,8 @@ func setup(t *testing.T) *world {
 	pool := dbtest.New(t)
 	store := tenancy.NewStore(pool)
 	ws, _ := store.CreateWorkspace(ctx, pool, "W")
-	w := &world{pool: pool, reg: actions.NewRegistry(pool), ws: ws.ID, people: map[tenancy.Role]actions.Actor{}, clock: &clock{now: time.Now()}}
+	box, _ := secrets.LoadOrCreateKey(filepath.Join(t.TempDir(), "k"))
+	w := &world{pool: pool, box: box, reg: actions.NewRegistry(pool), ws: ws.ID, people: map[tenancy.Role]actions.Actor{}, clock: &clock{now: time.Now()}}
 	for _, role := range []tenancy.Role{tenancy.RoleOwner, tenancy.RoleAdmin, tenancy.RoleDeveloper, tenancy.RoleViewer} {
 		u, err := store.CreateUser(ctx, pool, string(role)+"@example.com", "x", false)
 		if err != nil {
@@ -140,13 +146,15 @@ func setup(t *testing.T) *world {
 	}
 	projects.RegisterActions(w.reg)
 	services.RegisterActions(w.reg)
+	variables.RegisterActions(w.reg, box)
 	owner := w.people[tenancy.RoleOwner]
 	p := w.must(t, owner, "project.create", map[string]any{"name": "Shop"})
-	env := w.must(t, owner, "environment.create", map[string]any{"projectId": p["id"], "name": "production", "serverId": w.server})["id"]
-	w.web = w.must(t, owner, "service.create", map[string]any{"environmentId": env, "name": "web", "image": "app"})["id"].(uuid.UUID)
+	w.env = w.must(t, owner, "environment.create", map[string]any{"projectId": p["id"], "name": "production", "serverId": w.server})["id"].(uuid.UUID)
+	w.web = w.must(t, owner, "service.create", map[string]any{"environmentId": w.env, "name": "web", "image": "app"})["id"].(uuid.UUID)
 
 	w.hub = &fakeHub{server: w.server, connected: true, caps: true, input: map[uint32][]byte{}}
 	w.m = terminals.New(pool, w.hub)
+	w.m.Box = box
 	w.m.Now = w.clock.Now
 	w.m.Recheck = time.Hour // the tests call CheckNow themselves
 	w.hub.m = w.m
