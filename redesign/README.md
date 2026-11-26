@@ -30,6 +30,8 @@ Pictures of each attempt are in `shots/`, taken at 1440 wide. `compare-v1.html` 
 
 `compare-phase9-pitr-v1.html` (2026-11-26): Phase 9's going back to any second, v6 beside the proposal (the window on the Backups line, measured; Restore with a moment you choose or a named moment, into a test copy as before; Name this moment and Stackstead's moment before each deploy, with reachable until; an alert when sending stops). From the study "going back to any second" below. Verdict: proposed (owner, 2026-11-26).
 
+`compare-phase8-baselines-v1.html` (2026-11-26): Phase 8's usual levels and disk forecasts, v6 beside the proposal (slower than usual, more failing than usual, visitors stop coming, all learned per hour of the week from 2 weeks; the disk rule as a forecast; the alert says the usual beside the now). From the alerts study (2026-11-10, every reference: only temps has a baseline) and ServerOS's disk forecast (checked 2026-11-26: it changes "nobody forecasts"; ServerOS forecasts disks from 24 hours of growth). Verdict: proposed (owner, 2026-11-26).
+
 ## Attempt 3: what going back over the studies changed
 
 Each of the five pieces was compared again with its whole study. Only what a study changed was redrawn, in `v3/`. Where a study's idea would add weight without earning it, it stays in the study's issue.
