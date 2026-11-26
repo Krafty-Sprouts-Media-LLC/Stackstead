@@ -353,16 +353,22 @@ func (d *Deps) switchDatabase(ctx context.Context, ws, id uuid.UUID, det databas
 	}
 	ds.Image = image
 	ds.Volumes[0] = proto.Mount{Volume: onServer, Path: path}
+	// A database that keeps every change starts a new timeline on the data
+	// it switches to (generations.go).
+	settings, live, err := newTimeline(ctx, d.Pool, ws, id, ds)
+	if err != nil {
+		return err
+	}
 	if err := deploys.SaveRunning(ctx, d.Pool, d.Box, ws, id, *ds); err != nil {
 		return err
 	}
 	name, tag, _ := strings.Cut(image, ":")
 	vols, _ := json.Marshal([]map[string]string{{"name": volume, "path": path}})
 	_, err = d.Pool.Exec(ctx, `update services set image = $2, tag = $3, live_image = $2, live_tag = $3,
-		settings = jsonb_set(jsonb_set(settings, '{volumes}', $4::jsonb), '{database,version}', to_jsonb($5::text)),
-		live_settings = case when live_settings is null then null
-			else jsonb_set(jsonb_set(live_settings, '{volumes}', $4::jsonb), '{database,version}', to_jsonb($5::text)) end
-		where id = $1 and workspace_id = $6`, id, name, tag, vols, version, ws)
+		settings = jsonb_set(jsonb_set($7::jsonb, '{volumes}', $4::jsonb), '{database,version}', to_jsonb($5::text)),
+		live_settings = case when $8::jsonb is null then null
+			else jsonb_set(jsonb_set($8::jsonb, '{volumes}', $4::jsonb), '{database,version}', to_jsonb($5::text)) end
+		where id = $1 and workspace_id = $6`, id, name, tag, vols, version, ws, settings, live)
 	return err
 }
 

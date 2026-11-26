@@ -442,6 +442,31 @@ func (w *WALG) Push(ctx context.Context, env []string, file string) error {
 	return nil
 }
 
+// Run runs one WAL-G command on the server, with env as its whole
+// environment, and gives what it wrote to stdout. A command that fails
+// gives the end of what it wrote to stderr.
+func (w *WALG) Run(ctx context.Context, env []string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, w.Bin(), args...)
+	cmd.Env = env
+	cmd.Dir = os.TempDir()
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		return stdout.Bytes(), fmt.Errorf("%w: %s", err, lastLine(stderr.String()))
+	}
+	return stdout.Bytes(), nil
+}
+
+// lastLine is the last line of out that says something, at most 400 bytes.
+func lastLine(out string) string {
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	msg := strings.TrimSpace(lines[len(lines)-1])
+	if len(msg) > 400 {
+		msg = msg[len(msg)-400:]
+	}
+	return msg
+}
+
 // Fetch downloads WAL-G in the background unless it is there, at most once
 // every ten minutes.
 func (w *WALG) Fetch(ctx context.Context, logf func(string, ...any)) {
@@ -455,20 +480,27 @@ func (w *WALG) Fetch(ctx context.Context, logf func(string, ...any)) {
 		defer func() { w.mu.Lock(); w.running = false; w.mu.Unlock() }()
 		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
 		defer cancel()
-		err := w.Ensure(cctx)
-		if err != nil && logf != nil {
+		if err := w.Ensure(cctx); err != nil && logf != nil {
 			logf("Databases cannot send their changes yet: %v", err)
 		}
-		w.mu.Lock()
-		w.verified = err == nil
-		w.mu.Unlock()
 	}()
 }
 
 // Ensure downloads and unpacks WAL-G unless the binary kept is the pinned
 // one. A download whose checksum is not the pinned one is refused and not
-// kept; a kept binary that does not match (cut short) is replaced.
+// kept; a kept binary that does not match (cut short) is replaced. Once it
+// succeeds, the binary is Ready.
 func (w *WALG) Ensure(ctx context.Context) error {
+	err := w.ensure(ctx)
+	if err == nil {
+		w.mu.Lock()
+		w.verified = true
+		w.mu.Unlock()
+	}
+	return err
+}
+
+func (w *WALG) ensure(ctx context.Context) error {
 	arch := w.Arch
 	if arch == "" {
 		arch = runtime.GOARCH

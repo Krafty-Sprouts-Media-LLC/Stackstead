@@ -96,6 +96,9 @@ type Reconciler struct {
 	WALSpoolRoot string
 	// WALPush sends one spooled file; nil uses WALG.Push. Tests replace it.
 	WALPush func(ctx context.Context, env []string, file string) error
+	// WALGRun runs one other WAL-G command on the server (listing and
+	// removing base backups); nil uses WALG.Run. Tests replace it.
+	WALGRun func(ctx context.Context, env []string, args ...string) ([]byte, error)
 
 	spoolMu sync.Mutex
 	spools  map[string]*spool

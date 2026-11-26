@@ -52,6 +52,12 @@ func (f *fakeRestic) RunOnce(_ context.Context, o docker.OneShot, stdin io.Reade
 	if stdin != nil {
 		in, readErr = io.ReadAll(stdin)
 	}
+	// Secret files are cleared once the container is done: keep a copy.
+	files := map[string][]byte{}
+	for k, v := range o.Files {
+		files[k] = bytes.Clone(v)
+	}
+	o.Files = files
 	f.mu.Lock()
 	f.calls = append(f.calls, call{o, in})
 	f.mu.Unlock()

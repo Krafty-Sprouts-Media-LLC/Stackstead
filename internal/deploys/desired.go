@@ -143,7 +143,7 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 			// the service, never in it (proto.Archive).
 			if e.d.Archive != nil {
 				if a, ok := e.d.Archive(ctx, q, serverID, s); ok && proto.Archives(ds.Command) {
-					d.Archives = append(d.Archives, a)
+					d.Archives = append(d.Archives, a...)
 				}
 			}
 			for _, m := range ds.Volumes {

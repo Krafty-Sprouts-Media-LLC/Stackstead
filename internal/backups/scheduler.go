@@ -5,7 +5,9 @@ package backups
 // over 2 hours, starts the oldest queued run on each online server that runs
 // none, removes undo points past their 7 days, prunes each storage once a
 // week, and reports services that are late. Runs are one part of one service
-// to one storage; a server runs one at a time.
+// to one storage; a server runs one at a time. It also keeps each database's
+// generations of changes and their base backups (generations.go), which
+// take the same one slot per server.
 
 import (
 	"context"
@@ -119,6 +121,9 @@ func (s *Scheduler) Recover(ctx context.Context) error {
 		where status = 'running'`, s.d.now()); err != nil {
 		return err
 	}
+	if err := s.d.recoverBases(ctx); err != nil {
+		return err
+	}
 	if err := s.d.cleanLeftoverTests(ctx); err != nil {
 		return err
 	}
@@ -141,7 +146,12 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 		{"queueing due backups", s.queueDue},
 		{"skipping stale runs", s.skipStale},
 		{"freeing servers that dropped mid-run", s.freeDropped},
+		{"matching generations of changes", s.syncGenerations},
+		{"queueing base backups", s.queueBases},
+		{"skipping stale base backups", s.skipStaleBases},
 		{"starting runs", s.startRuns},
+		{"starting base backups", s.startBases},
+		{"removing old generations of changes", s.dropOldGenerations},
 		{"removing old undo points", s.forgetUndo},
 		{"pruning storages", s.prune},
 		{"looking for late backups", s.late},
@@ -352,7 +362,8 @@ func (s *Scheduler) startRuns(ctx context.Context, now time.Time) error {
 	rows, err := s.d.Pool.Query(ctx, `select distinct server_id from backup_runs r where status = 'queued' and server_id is not null
 		and service_id is not null
 		and exists (select 1 from backup_key_wraps w where w.workspace_id = r.workspace_id and w.server_id = r.server_id)
-		and not exists (select 1 from backup_runs x where x.server_id = r.server_id and x.status = 'running')`)
+		and not exists (select 1 from backup_runs x where x.server_id = r.server_id and x.status = 'running')
+		and not `+baseBusy)
 	if err != nil {
 		return err
 	}

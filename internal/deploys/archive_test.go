@@ -26,9 +26,9 @@ func newArchiveEngine(t *testing.T, f *fixture) (*deploys.Engine, *fakeHelper) {
 	t.Helper()
 	h := newHelper()
 	e, err := deploys.NewEngine(context.Background(), deploys.EngineDeps{Pool: f.pool, Box: f.box, Hub: h,
-		Archive: func(_ context.Context, _ db.Querier, _ uuid.UUID, s services.Service) (proto.Archive, bool) {
-			return proto.Archive{ServiceID: s.ID.String(), Prefix: "stackstead/wal/x", Wrapped: []byte("wrapped"),
-				Repo: proto.Repo{SecretKey: "storage-secret"}}, databases.ArchiveOn(s)
+		Archive: func(_ context.Context, _ db.Querier, _ uuid.UUID, s services.Service) ([]proto.Archive, bool) {
+			return []proto.Archive{{ServiceID: s.ID.String(), Prefix: "stackstead/wal/x", Wrapped: []byte("wrapped"),
+				Repo: proto.Repo{SecretKey: "storage-secret"}}}, databases.ArchiveOn(s)
 		}})
 	if err != nil {
 		t.Fatal(err)

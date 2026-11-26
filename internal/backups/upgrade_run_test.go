@@ -7,8 +7,10 @@ package backups_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -274,4 +276,49 @@ func runs(a proto.Actual, id uuid.UUID) bool {
 		}
 	}
 	return false
+}
+
+// A database that keeps every change starts a new timeline on the data an
+// upgrade switches it to, and again on Back, so no two histories share a
+// spool folder or a generation (Phase 9 point-in-time, task 2).
+func TestUpgradeSwitchGivesANewTimeline(t *testing.T) {
+	u := newUpWorld(t)
+	ctx := context.Background()
+	cmd, _ := json.Marshal(databases.ArchiveCommand("0a1"))
+	if _, err := u.pool.Exec(ctx, `update services set
+		settings = jsonb_set(settings, '{command}', $2::jsonb) || jsonb_build_object('database', settings->'database' || '{"archive":true,"statements":true,"timeline":"0a1"}'),
+		live_settings = jsonb_set(live_settings, '{command}', $2::jsonb) || jsonb_build_object('database', live_settings->'database' || '{"archive":true,"statements":true,"timeline":"0a1"}')
+		where id = $1`, u.db, cmd); err != nil {
+		t.Fatal(err)
+	}
+	ds, _ := deploys.RunningOf(ctx, u.pool, u.d.Box, u.db)
+	ds.Command = databases.ArchiveCommand("0a1")
+	if err := deploys.SaveRunning(ctx, u.pool, u.d.Box, u.ws, u.db, *ds); err != nil {
+		t.Fatal(err)
+	}
+	timeline := func() (staged, live string, running []string) {
+		_ = u.pool.QueryRow(ctx, `select settings->'database'->>'timeline', live_settings->'database'->>'timeline' from services where id = $1`, u.db).Scan(&staged, &live)
+		ds, _ := deploys.RunningOf(ctx, u.pool, u.d.Box, u.db)
+		return staged, live, ds.Command
+	}
+	res := u.upgrade(t)
+	if res.State != databases.RunPassed {
+		t.Fatalf("result = %+v", res)
+	}
+	staged, live, running := timeline()
+	if staged == "0a1" || staged != live || !slices.Equal(running, databases.ArchiveCommand(live)) {
+		t.Fatalf("after the switch: %s %s %v", staged, live, running)
+	}
+	if err := u.d.GoBack(ctx, u.ws, u.db, res.Detail, u.users); err != nil {
+		t.Fatal(err)
+	}
+	staged2, live2, running2 := timeline()
+	if staged2 == staged || staged2 == "0a1" || staged2 != live2 || !slices.Equal(running2, databases.ArchiveCommand(live2)) {
+		t.Fatalf("after Back: %s %s %v", staged2, live2, running2)
+	}
+	var version string
+	_ = u.pool.QueryRow(ctx, `select live_settings->'database'->>'version' from services where id = $1`, u.db).Scan(&version)
+	if version != "17" {
+		t.Fatalf("version = %s", version)
+	}
 }

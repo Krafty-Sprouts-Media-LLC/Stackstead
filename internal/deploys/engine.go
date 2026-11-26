@@ -75,10 +75,10 @@ type EngineDeps struct {
 	Checks []Check
 	// Automatic gives a service's automatic variables (database URLs, PUBLIC_URL).
 	Automatic func(ctx context.Context, q db.Querier, s services.Service) (map[string]variables.Automatic, error)
-	// Archive gives where a database that keeps every change sends it from
-	// a server (backups.Deps.ArchiveFor), and false when it does not; nil
-	// sends none.
-	Archive func(ctx context.Context, q db.Querier, serverID uuid.UUID, s services.Service) (proto.Archive, bool)
+	// Archive gives where a database that keeps every change sends each
+	// timeline it spools from a server (backups.Deps.ArchiveFor), and false
+	// when it does not; nil sends none.
+	Archive func(ctx context.Context, q db.Querier, serverID uuid.UUID, s services.Service) ([]proto.Archive, bool)
 	// Auth gives the registry login for an image.
 	Auth func(ctx context.Context, q db.Querier, wsID uuid.UUID, image string) (*proto.RegistryAuth, error)
 	// Digest gives what an image's tag points at now (promote deploys exactly that).

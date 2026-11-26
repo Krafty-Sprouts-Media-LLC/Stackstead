@@ -44,7 +44,8 @@ var tagName = regexp.MustCompile(`^[a-z][a-z0-9:-]{0,62}$`)
 func isBackupKind(k proto.JobKind) bool {
 	switch k {
 	case proto.JobKeyMake, proto.JobKeyWrap, proto.JobStorageCheck, proto.JobBackup,
-		proto.JobBackupForget, proto.JobBackupRestore, proto.JobVolumeRemove, proto.JobBackupTag:
+		proto.JobBackupForget, proto.JobBackupRestore, proto.JobVolumeRemove, proto.JobBackupTag,
+		proto.JobPITRBase, proto.JobPITRDrop:
 		return true
 	}
 	return false
@@ -53,7 +54,8 @@ func isBackupKind(k proto.JobKind) bool {
 // queued reports whether a kind waits for the server's one backup slot.
 func queued(k proto.JobKind) bool {
 	switch k {
-	case proto.JobBackup, proto.JobBackupForget, proto.JobBackupRestore, proto.JobVolumeRemove:
+	case proto.JobBackup, proto.JobBackupForget, proto.JobBackupRestore, proto.JobVolumeRemove,
+		proto.JobPITRBase, proto.JobPITRDrop:
 		return true
 	}
 	return false
@@ -118,6 +120,9 @@ func (r *Reconciler) backupJob(ctx context.Context, j proto.Job, logs func(proto
 	defer clear(key)
 	if j.Kind == proto.JobKeyWrap {
 		return r.wrapTo(res, key, b.WrapTo)
+	}
+	if j.Kind == proto.JobPITRBase || j.Kind == proto.JobPITRDrop {
+		return r.pitrJob(ctx, res, j.Kind, b, key, say)
 	}
 	if r.Restic == nil {
 		return fail("This server cannot run backups: Docker is not available.")

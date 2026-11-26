@@ -31,6 +31,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
@@ -246,7 +247,13 @@ func (d *Deps) switchSettings(ctx context.Context, id uuid.UUID, detail restoreD
 		return err
 	}
 	for _, p := range ps {
-		if _, err := tx.Exec(ctx, `update services set settings = $2 where id = $1`, p.id, p.new); err != nil {
+		// A database that keeps every change starts a new timeline on the
+		// restored data (generations.go).
+		nw, _, err := databases.NewTimelineIn(p.new, databases.NewTimeline())
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `update services set settings = $2 where id = $1`, p.id, nw); err != nil {
 			return err
 		}
 	}
@@ -404,6 +411,13 @@ func (d *Deps) undo(ctx context.Context, id uuid.UUID, actor actions.Actor) {
 	var ids []uuid.UUID
 	for sid, old := range x.detail.Previous {
 		u := uuid.MustParse(sid)
+		// The old data is a new timeline too: the restored data sent
+		// after it left off.
+		old, _, err := databases.NewTimelineIn(old, databases.NewTimeline())
+		if err != nil {
+			d.setState(ctx, id, x.State, sentence(err))
+			return
+		}
 		if _, err := d.Pool.Exec(ctx, `update services set settings = $2 where id = $1`, u, old); err != nil {
 			d.setState(ctx, id, x.State, sentence(err))
 			return

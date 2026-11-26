@@ -15,6 +15,7 @@ import (
 	"io"
 	"path"
 	"sort"
+	"strings"
 
 	"github.com/moby/moby/api/pkg/stdcopy"
 	"github.com/moby/moby/api/types/container"
@@ -43,6 +44,9 @@ type OneShot struct {
 	Memory      int64
 	BlkioWeight uint16
 	Labels      map[string]string
+	// Network is Docker's network mode: empty for the default, or
+	// "container:<id>" to share a running container's network (Beside).
+	Network string
 }
 
 // ExitError is a one-off container that ended with an exit code other than 0.
@@ -94,6 +98,7 @@ func (d *Driver) runOnce(ctx context.Context, o OneShot, stdin io.Reader, stdout
 	hc.NanoCPUs = o.NanoCPUs
 	hc.Memory = o.Memory
 	hc.BlkioWeight = o.BlkioWeight
+	hc.NetworkMode = container.NetworkMode(o.Network)
 	for _, m := range o.Mounts {
 		mm := mount.Mount{Type: mount.TypeVolume, Source: m.Volume, Target: m.Target, ReadOnly: m.ReadOnly}
 		if m.Bind != "" {
@@ -208,4 +213,44 @@ func (d *Driver) HasImage(ctx context.Context, ref string) bool {
 func (d *Driver) RemoveVolume(ctx context.Context, name string) error {
 	_, err := d.c.VolumeRemove(ctx, name, client.VolumeRemoveOptions{})
 	return err
+}
+
+// Beside is what a one-off container needs to work beside a running
+// container: its image, its named volumes at the same places, and its
+// network, so a program in it sees the same files at the same paths and
+// reaches the container's own 127.0.0.1. Nothing else of the container
+// comes with it: no bind mount (a spool folder), no environment.
+type Beside struct {
+	Image   string
+	Volumes []Mount
+	Network string
+	// Password is the container's POSTGRES_PASSWORD, when it has one, for
+	// a secret file of the one-off (never its environment).
+	Password string
+}
+
+// Beside describes the running managed container name for a one-off that
+// works beside it.
+func (d *Driver) Beside(ctx context.Context, name string) (Beside, error) {
+	in, err := d.inspectManaged(ctx, name)
+	if err != nil {
+		return Beside{}, err
+	}
+	if in.State == nil || !in.State.Running {
+		return Beside{}, errors.New("the container is not running")
+	}
+	b := Beside{Image: in.Image, Network: "container:" + in.ID}
+	for _, m := range in.Mounts {
+		if m.Type == mount.TypeVolume && m.Name != "" {
+			b.Volumes = append(b.Volumes, Mount{Volume: m.Name, Target: m.Destination, ReadOnly: !m.RW})
+		}
+	}
+	if in.Config != nil {
+		for _, e := range in.Config.Env {
+			if v, ok := strings.CutPrefix(e, "POSTGRES_PASSWORD="); ok {
+				b.Password = v
+			}
+		}
+	}
+	return b, nil
 }

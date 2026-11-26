@@ -14,7 +14,7 @@
 
 - The key never leaves the helpers in plain form: not in the container's environment, not in `DesiredService`, not in Docker's config, not on the control server, not in a test copy. Only in a file on a tmpfs mount, written by the helper.
 - One storage per database: its policy's primary. A database on no policy cannot go back, and says so.
-- Prefix per generation: `stackstead/wal/<database id>/<generation>/`. A generation starts on Turn on, after a swap, after Undo, after a storage change, and after the disk guard dropped changes; each starts with a base backup. Generations older than 7 days are deleted.
+- Prefix per generation: `stackstead/wal/<database id>/<generation id>/`. A generation starts on Turn on, after a swap, after Undo, after a storage change, and after the disk guard dropped changes; each starts with a base backup. Generations older than 7 days are deleted.
 - `archive_timeout = 60s`. Test copies never archive.
 - The newest reachable second is the last confirmed send, never "now". A moment outside the window is refused before anything starts.
 - Disk guard (owner, 2026-11-26): at 90% disk or 2 GB waiting, stop keeping changes so the database stays up; say where going back now ends; in Activity.
