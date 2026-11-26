@@ -123,6 +123,26 @@ export function PartsMap({
 							/>
 						)
 					})}
+					{/* Traffic moves along each healthy wire (v6 .flow); reduced motion keeps the still line. */}
+					{wires.map((w) => {
+						const f = pos.get(w.from),
+							t = pos.get(w.to)
+						if (!f || !t || w.bad || dim(w.from) || dim(w.to)) return null
+						const x1 = f.x * 10,
+							x2 = t.x * 10,
+							xm = (x1 + x2) / 2
+						return (
+							<path
+								key={`${w.id}:flow`}
+								aria-hidden="true"
+								d={`M${x1},${f.y} C${xm},${f.y} ${xm},${t.y} ${x2},${t.y}`}
+								className="wire-flow fill-none stroke-brand/70"
+								strokeWidth={2}
+								strokeDasharray="2 12"
+								vectorEffect="non-scaling-stroke"
+							/>
+						)
+					})}
 				</svg>
 				{cols.map((c) => (
 					<span
@@ -157,6 +177,7 @@ export function PartsMap({
 							type="button"
 							aria-pressed={selected === p.id}
 							aria-label={`${p.name}, ${st.word}`}
+							title={`${st.word}. ${p.public ? 'Reached from the internet.' : 'Private, found by name.'}`}
 							onClick={() => onSelect(p.id)}
 							className={cn(
 								'absolute w-44 -translate-x-1/2 -translate-y-1/2 rounded-xl bg-bg px-3 py-2 text-left shadow-xs ring-1 ring-line transition hover:ring-line-strong aria-pressed:ring-2 aria-pressed:ring-brand',
@@ -179,6 +200,15 @@ export function PartsMap({
 					)
 				})}
 			</div>
+			<p className="mt-2.5 text-note text-ink-3">
+				{pub
+					? `Only ${parts
+							.filter((p) => p.public)
+							.map((p) => p.name)
+							.join(' and ')} can be reached from the internet; the rest are private and found by name.`
+					: 'Nothing here is reached from the internet.'}{' '}
+				Click a part to open it.
+			</p>
 			<ul className="divide-y divide-line md:hidden" aria-label="The app's parts">
 				{parts.map((p) => {
 					const st = partState(p)

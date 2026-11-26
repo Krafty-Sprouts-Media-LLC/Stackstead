@@ -246,6 +246,14 @@
 			opacity: 0.35;
 		}
 	}
+	.wire-flow {
+		animation: wire-flow 2.2s linear infinite;
+	}
+	@keyframes wire-flow {
+		to {
+			stroke-dashoffset: -28;
+		}
+	}
 	.progress-indeterminate {
 		position: relative;
 		overflow: hidden;
