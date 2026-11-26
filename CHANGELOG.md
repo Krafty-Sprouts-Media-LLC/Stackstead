@@ -7,6 +7,16 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Before you update
+- **Helpers update themselves to use terminals.** A server whose helper has not updated yet says so on its **Terminal** tab: "Update this server's helper to use terminals."
+
+### Added
+- **Terminals.** Open a shell inside a running part of an app from its **Terminal** tab (developers and up), or `psql` and `redis-cli` in a database part. Owners can also open a shell on a server itself, as the `stackstead` user. Guide: [Terminals](docs/site/src/content/docs/terminals.md).
+  - **Everything typed is in Activity**, line by line. Output is never recorded, nor what you type while the terminal hides it (a password prompt), and secret values are masked.
+  - **Commands that cannot be undone are stopped first**, such as `rm -rf` on a volume, `DROP TABLE` or `FLUSHALL`. **Run it anyway** runs it once and is recorded. On production only owners and admins may. This is a guard against the common mistake and can be beaten; the record still shows every line.
+  - **Sessions close by themselves** after 15 minutes without input, and after 4 hours. Each person can have 3 open.
+  - **Owners can switch terminals off for a server** in its **Settings**, **Security**. Off closes every terminal on the server and its apps, for everyone.
+
 ## [0.8.0-rc.7] - 2026-11-26
 
 The rest of Phase 8: restore tests that run by themselves, log search across an app's parts and across apps, metrics against yesterday, and your own limits on an app's measures. Also: Stackstead now tells you when visitors cannot reach a server, opens a server's own firewall for its web proxy, and proposes an image's own port. Update with the **Update** button; servers' helpers update themselves. Try it on a test server before production.
