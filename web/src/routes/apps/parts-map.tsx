@@ -3,7 +3,18 @@
 // link: visitors to a part with an address, a part to a database it uses.
 // Clicking a part opens it in place and dims what it does not touch. Below
 // 768 px the same parts are a list instead.
-import { ClockIcon, CogIcon, DatabaseIcon, GlobeIcon, UsersIcon } from 'lucide-react'
+import {
+	ClockIcon,
+	CogIcon,
+	DatabaseIcon,
+	FolderIcon,
+	GlobeIcon,
+	NetworkIcon,
+	SearchIcon,
+	TriangleAlertIcon,
+	UsersIcon,
+	ZapIcon,
+} from 'lucide-react'
 import { DATA_ROLES, type MapPart } from '@/api/app-map'
 import { Dot, type DotTone } from '@/components/dot'
 import { cn } from '@/lib/utils'
@@ -47,13 +58,26 @@ export function partUse(p: MapPart): string {
 
 const NODE_H = 66
 
-/** The icon for what a part does (v6 partIcon). */
+/** The icon for what a part does (v6 partIcon): one per role. */
 export function PartIcon({ role, className }: { role: MapPart['role']; className?: string }) {
 	const cls = cn('size-4 text-ink-3', className)
-	if (DATA_ROLES.includes(role)) return <DatabaseIcon className={cls} aria-hidden="true" />
-	if (role === 'job') return <ClockIcon className={cls} aria-hidden="true" />
-	if (role === 'worker') return <CogIcon className={cls} aria-hidden="true" />
-	return <GlobeIcon className={cls} aria-hidden="true" />
+	const Icon =
+		role === 'database'
+			? DatabaseIcon
+			: role === 'cache'
+				? ZapIcon
+				: role === 'search'
+					? SearchIcon
+					: role === 'files'
+						? FolderIcon
+						: role === 'proxy'
+							? NetworkIcon
+							: role === 'job'
+								? ClockIcon
+								: role === 'worker'
+									? CogIcon
+									: GlobeIcon
+	return <Icon className={cls} aria-hidden="true" />
 }
 
 /** The map of an app's parts. */
@@ -187,11 +211,12 @@ export function PartsMap({
 							type="button"
 							aria-pressed={selected === p.id}
 							aria-label={`${p.name}, ${st.word}`}
-							title={`${st.word}. ${p.public ? 'Reached from the internet.' : 'Private, found by name.'}`}
+							title={`${st.word}. ${p.outside ? `${p.where ?? 'Off the server'}.` : p.public ? 'Reached from the internet.' : 'Private, found by name.'}${p.exception ? ` Exception: ${p.exception}` : ''}`}
 							onClick={() => onSelect(p.id)}
 							className={cn(
 								'absolute w-44 -translate-x-1/2 -translate-y-1/2 rounded-xl bg-bg px-3 py-2 text-left shadow-xs ring-1 ring-line transition hover:ring-line-strong aria-pressed:ring-2 aria-pressed:ring-brand',
 								st.tone === 'err' && 'ring-err',
+								p.outside && 'bg-transparent shadow-none ring-0 border border-dashed border-line-strong',
 								dim(p.id) && 'opacity-35',
 							)}
 							style={{ left: `${at.x}%`, top: at.y }}
@@ -199,7 +224,15 @@ export function PartsMap({
 							<span className="flex items-center gap-1.5 text-ui font-semibold">
 								<PartIcon role={p.role} />
 								<span className="truncate">{p.name}</span>
-								<Dot tone={st.tone} className="ml-auto" />
+								{p.exception ? (
+									<TriangleAlertIcon
+										className="ml-auto size-3.5 text-warn"
+										aria-label={`Exception: ${p.exception}`}
+										role="img"
+									/>
+								) : (
+									!p.outside && <Dot tone={st.tone} className="ml-auto" />
+								)}
 							</span>
 							{p.role === 'web' && p.replicas > 1 && (
 								<span className="mt-1 flex gap-1" role="img" aria-label={`${p.replicas} copies`}>
