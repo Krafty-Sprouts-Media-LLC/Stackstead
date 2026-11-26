@@ -12,7 +12,7 @@ VIEWS.servers = () => `
 	<div class="lines" style="margin-top:22px">
 		${S.servers.map((s) => `<a class="line" href="#/server/${s.id}">
 			${s.role === 'control' ? `<span class="logo" style="width:34px;height:34px">${LOGO}</span>` : `<span class="mono-tile" style="--h:220">${ic('server', 'sm')}</span>`}
-			<span style="flex:1;min-width:0"><span class="row-flex" style="gap:10px"><b>${s.name}</b>${stateHTML({ tone: s.status, word: s.status === 'warn' ? 'Disk ' + diskPct(s) + '% full' : 'Healthy' })}</span>
+			<span style="flex:1;min-width:0"><span class="row-flex" style="gap:10px"><b>${s.name}</b>${srvUnreachable(s) ? stateHTML({ tone: 'bad', word: 'Running, but visitors cannot reach it' }) : stateHTML({ tone: s.status, word: s.status === 'warn' ? 'Disk ' + diskPct(s) + '% full' : 'Healthy' })}</span>
 				<span class="small muted">${s.role === 'control' ? 'Control server, Stackstead ' + esc(s.version) : plural(appsOn(s.id).length, 'app')}, ${s.provider} ${s.plan}, ${s.region}, ${s.vcpu} vCPU, ${fmtMb(s.ramMb)}</span></span>
 			<span class="hide-s" style="width:120px"><span class="small muted">CPU <b data-b="scpu:${s.id}" style="color:var(--ink)">${BIND.scpu(s.id)}</b></span></span>
 			<span class="hide-s" style="width:150px"><span class="small muted">Memory</span>${meter(memPct(s))}</span>
@@ -21,24 +21,35 @@ VIEWS.servers = () => `
 		</a>`).join('')}
 	</div>`
 
-const SRV_TABS = [['overview', 'Overview'], ['terminal', 'Terminal'], ['settings', 'Settings']]
+/** The sample server whose ports 80 and 443 cannot be reached from outside. */
+function srvUnreachable(s) { return s.id === 'apps-02' }
+/** The problem row under apps-02's head: visitors cannot reach it. */
+function reachProblem(s) {
+	return `<div class="prob">${ic('alert', 'bad-t')}<div style="min-width:0">
+		<p class="t">Visitors cannot reach ${esc(s.name)} on ports 80 and 443</p>
+		<p class="c">Likely cause: the provider’s firewall. 1. Your provider’s firewall: allow incoming TCP 80 and 443 (and UDP 443). 2. The server’s own firewall: Stackstead opens ufw by itself; another firewall needs 80 and 443 allowed. 3. Stackstead’s web proxy: restart it.</p></div>
+		<div class="acts"><button class="btn primary sm" data-act="restartProxy">${ic('refresh')}Restart it</button><button class="btn ghost sm ai" data-act="ask" data-a="Why can visitors not reach ${esc(s.name)}?">${ic('sparkle')}Ask why</button></div>
+	</div>`
+}
+const SRV_TABS =[['overview', 'Overview'], ['terminal', 'Terminal'], ['settings', 'Settings']]
 VIEWS.server = (r) => {
 	const s = srvOf(r.id)
 	if (!s) return VIEWS.notfound()
 	const tab = SRV_TABS.some((t) => t[0] === r.tab) ? r.tab : 'overview'
 	const isCtl = s.role === 'control'
+		const noReach = srvUnreachable(s)
 	const parts = [
 		['Helper', 'ok', isCtl ? 'Stackstead ' + s.version : 'Connected, ' + s.latency + ' ms'],
 		['Docker', 'ok', '28.1'],
-		['Proxy', 'ok', 'Answers from outside'],
-		['Firewall', 'ok', '22, 80, 443'],
+		['Proxy', noReach ? 'bad' : 'ok', noReach ? 'Visitors cannot reach ports 80 and 443' : 'Answers from outside'],
+		['Firewall', 'ok', 'ufw: 22, 80 and 443 open'],
 		['Updates', 'ok', 'Installed last night'],
 	]
 	const body = tab === 'terminal' ? srvTerminal(s) : tab === 'settings' ? settingsPane(isCtl ? 'control' : 'server', s, 'server/' + s.id + '/settings', r.sub) : isCtl ? ctlOverview(s) : srvOverview(s)
 	return `
 	<header class="app-head">
 		<div class="app-id">${isCtl ? `<span class="logo" style="width:46px;height:46px;border-radius:13px">${LOGO}</span>` : `<span class="mono-tile lg" style="--h:220">${ic('server')}</span>`}<div>
-			<h1 class="h1">${s.name} ${stateHTML({ tone: s.status, word: s.status === 'warn' ? 'Running, disk ' + diskPct(s) + '% full' : 'Healthy' })}</h1>
+			<h1 class="h1">${s.name} ${srvUnreachable(s) ? stateHTML({ tone: 'bad', word: 'Running, but visitors cannot reach it' }) : stateHTML({ tone: s.status, word: s.status === 'warn' ? 'Running, disk ' + diskPct(s) + '% full' : 'Healthy' })}</h1>
 			<p class="app-meta"><span>${isCtl ? 'Control server' : plural(appsOn(s.id).length, 'app')}</span><span>${s.provider} ${s.plan}, ${s.region}</span><span>${s.vcpu} vCPU, ${fmtMb(s.ramMb)}, ${s.diskGb} GB, ${s.arch}</span><button class="mono" data-act="copy" data-what="Address" data-a="${s.ip}">${s.ip} ${ic('copy', 'sm')}</button></p>
 		</div></div>
 		<div class="row-flex" style="gap:8px">
@@ -48,10 +59,13 @@ VIEWS.server = (r) => {
 	</header>
 	<p class="row-flex small" style="margin-top:14px;gap:6px 18px">${parts.map(([n, t, w]) => `<span class="row-flex" style="gap:6px;flex-wrap:nowrap">${dotFor(t)}<b style="font-weight:500">${n}</b><span class="muted">${w}</span></span>`).join('')}</p>
 	${!isCtl && tab === 'overview' ? S.problems.filter((p) => p.server === s.id).map(problemHTML).join('') : ''}
+	${!isCtl && tab === 'overview' && noReach ? reachProblem(s) : ''}
 	<nav class="tabs">${SRV_TABS.map(([k, l]) => `<a href="#/server/${s.id}${k === 'overview' ? '' : '/' + k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</nav>
 	<div class="tab-body">${body}</div>`
 }
 ACT.srvChart = (k) => { S.ui.srvChart = k; render() }
+ACT.restartProxy = () => toast('Restarting the web proxy', 'Certificates are kept. Back in a few seconds.', 'brand')
+ACT.endSrvTerm = (key) => { const T = term(key); T.lines = [{ t: 'The session ended. Open a new one.', c: 't' }]; T.ended = true; render() }
 ACT.hostApp = (id) => { S.ui.openHostApp = S.ui.openHostApp === id ? null : id; render() }
 function srvFigs(s) {
 	const fullIn = s.id === 'apps-01' ? (S.fixed['p-disk'] ? 'about 9 weeks' : 'about 21 days') : 'months'
@@ -76,7 +90,7 @@ function srvOverview(s) {
 			<div class="lines">${apps.map((a) => {
 				const open = S.ui.openHostApp === a.id
 				return `<div><button class="line hit" style="width:calc(100% + 24px);text-align:left" data-act="hostApp" data-a="${a.id}" aria-expanded="${open}">${monoTile(a, 'sm')}
-					<span style="flex:1;min-width:0"><b>${esc(a.name)}</b> <span class="small muted">${plural(a.parts.length, 'part')}</span></span>
+					<span style="flex:1;min-width:0"><b>${esc(a.name)}</b> <span class="small muted">${plural(a.parts.length, 'part')}</span>${srvUnreachable(s) ? ' <span class="small bad-t">Running, but visitors cannot reach it</span>' : ''}</span>
 					<span class="hide-s small muted num" style="width:130px;text-align:right">${fmtMb(appMem(a))} of ${fmtMb(appLimit(a))}</span>
 					<span class="hide-s" style="width:120px">${meter((appLimit(a) / s.ramMb) * 100, 'brand')}</span>
 					<span class="small num" style="width:40px;text-align:right">${Math.round((appLimit(a) / s.ramMb) * 100)}%</span>
@@ -128,7 +142,8 @@ function srvTerminal(s) {
 	const key = 'srv/' + s.id, T = term(key)
 	if (!T.lines.length) T.lines.push({ c: 't', t: 'A shell on ' + s.name + ' as the stackstead user. Type help.' })
 	afterRender.push(() => { const el = $('#term-in'); if (el) { el.focus({ preventScroll: true }); const b = $('#termbox'); b.scrollTop = b.scrollHeight } })
-	return `<div class="term term-box" id="termbox" data-act="focusTerm">${T.lines.map((l) => `<div class="${l.c || ''}" style="white-space:pre-wrap">${esc(l.t)}</div>`).join('')}<div style="display:flex"><span class="g" style="white-space:pre">stackstead@${s.name}:~$ </span><input id="term-in" data-enter="srvterm" data-key="${key}" autocomplete="off" spellcheck="false" aria-label="Command"></div></div>
+	const bar = T.ended ? '<div class="row-flex small muted" style="padding:0 0 8px">○ Session ended</div>' : '<div class="row-flex small" style="justify-content:space-between;gap:10px;padding:0 0 8px;color:var(--term-ink)"><span><span class="g">●</span> Connected · closes after 15 minutes without input</span><button class="btn ghost xs" style="color:var(--term-ink)" data-act="endSrvTerm" data-a="' + key + '">End</button></div>'
+	return `<div class="sugg" style="background:var(--warn-soft);margin-bottom:12px"><div class="w"><span style="color:var(--ink)">⚠ This is the server itself, under every app on it. What you do here goes around Stackstead, and nothing undoes it. Owners only.</span></div></div><div class="term term-box" id="termbox" data-act="focusTerm">${bar}${T.lines.map((l) => `<div class="${l.c || ''}" style="white-space:pre-wrap">${esc(l.t)}</div>`).join('')}<div style="display:flex"><span class="g" style="white-space:pre">stackstead@${s.name}:~$ </span><input id="term-in" data-enter="srvterm" data-key="${key}" autocomplete="off" spellcheck="false" aria-label="Command"></div></div>
 		<p class="small muted" style="margin-top:8px">Everything typed here is written to Activity.</p>`
 }
 ENTER.srvterm = (v, el) => {

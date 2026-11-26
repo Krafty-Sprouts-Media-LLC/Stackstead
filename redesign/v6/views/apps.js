@@ -181,9 +181,15 @@ function partDetail(a, p) {
 	const connect = p.managed ? `<div class="row-flex small" style="margin-top:14px;gap:8px 16px"><span class="muted">From ${esc(a.name)}’s parts</span><button class="mono ulink" data-act="copy" data-what="Address" data-a="${a.id}-${p.id}:${p.port}">${a.id}-${p.id}:${p.port} ${ic('copy', 'sm')}</button><span class="muted">${p.kind === 'db' ? 'DATABASE_URL' : 'REDIS_URL'} is set for you</span><span class="muted">From the internet: closed</span></div>` : ''
 	const ext = p.external ? `<p style="margin-top:12px;color:var(--ink-2);max-width:620px">Not on ${esc(a.server)}: ${esc(a.name)} writes its files to ${esc(p.tech.split(',')[0])} with the <code>S3_*</code> variables. Stackstead does not back them up; the bucket keeps its own versions.</p>` : ''
 	const exception = p.kind === 'proxy' || (p.kind === 'job' && a.exceptions.length) ? `<div class="sugg" style="margin-top:14px;background:var(--warn-soft)">${ic('flag', 'warn-t')}<div class="w"><b>Kept as an exception</b><span>${esc(a.exceptions[0]?.standard || '')}</span></div><a class="btn sm" href="#/app/${a.id}/way">The Stackstead way</a></div>` : ''
+	const cells = (rows) => `<div class="pgrid" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-top:18px">${rows.map(([l, v, n]) => `<div><p class="lbl">${l}</p><p class="v num">${v}</p>${n ? `<p class="small muted">${n}</p>` : ''}</div>`).join('')}</div>`
+	const timeRows = [['SELECT * FROM keywords WHERE project_id = $1 ORDER BY …', '42% of time', '18 ms each'], ['SELECT count(*) FROM tasks WHERE status = $1', '21%', 'reads the whole table'], ['UPDATE tasks SET updated_at = $1 WHERE id = $2', '9%', '2 ms each']]
+	const nums = p.kind === 'db' && p.managed
+		? cells([['Connections', '12 <span class="small muted">of 100</span>'], ['Queries a second', '41'], ['Size', '2.4 GB', '+60 MB this week'], ['Answered from memory', '99%']]) + `<p class="lbl" style="margin-top:16px">Where its time goes, last 24 hours</p>` + timeRows.map(([q, pc, note], i) => `<div class="row-flex small" style="justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid var(--line);flex-wrap:nowrap"><code class="mono" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${q}</code><span style="white-space:nowrap">${pc}</span><span class="${i === 1 ? 'warn-t' : 'muted'}" style="white-space:nowrap">${note}</span></div>`).join('')
+		: p.kind === 'cache' ? cells([['Keys', '48,120'], ['Memory used', '48 <span class="small muted">of 128 MB</span>'], ['Found when asked', '96%'], ['Pushed out today', '0']]) : ''
+	const usr = p.kind === 'db' && p.managed ? `<p class="small muted" style="margin-top:12px">${esc(a.name)} signs in as <code class="mono">${esc(a.id)}_web</code>, its own user · <span class="ok-t">signed in 2 minutes ago</span></p>` : ''
 	return `<div class="pdetail" aria-label="${esc(p.name)}">
 		<div class="pdetail-h">${ic(partIcon(p))}<b>${esc(p.name)}</b><span class="muted small">${esc(p.tech)}</span>${p.external ? '' : stateHTML(st)}<span class="spacer"></span>
-			${p.external ? '' : `<a class="btn ghost xs" href="#/app/${a.id}/logs" data-act="logPartGo" data-a="${p.id}">${ic('logs')}Logs</a><a class="btn ghost xs" href="#/app/${a.id}/terminal" data-act="termPartGo" data-a="${p.id}">${ic('terminal')}Terminal</a><button class="btn ghost xs" data-act="restartPart" data-a="${k}">${ic('refresh')}Restart</button>`}
+			${p.external ? '' : `${p.kind === 'db' && p.managed ? `<button class="btn ghost xs" data-act="lookInside">${ic('database')}Look inside</button>` : ''}<a class="btn ghost xs" href="#/app/${a.id}/logs" data-act="logPartGo" data-a="${p.id}">${ic('logs')}Logs</a><a class="btn ghost xs" href="#/app/${a.id}/terminal" data-act="termPartGo" data-a="${p.id}">${ic('terminal')}Terminal</a><button class="btn ghost xs" data-act="restartPart" data-a="${k}">${ic('refresh')}Restart</button>`}
 			<button class="btn ghost icon sm" data-act="selPart" data-a="${k}" aria-label="Close" data-tip="Close">${ic('x')}</button></div>
 		${pr ? `<p class="small bad-t" style="margin-top:8px">${ic('alert','sm')} ${esc(pr.title)}. Its fix is at the top of the page.</p>` : ''}
 		${p.external ? ext : `<div class="pgrid">
@@ -191,12 +197,13 @@ function partDetail(a, p) {
 			<div><p class="lbl">Memory</p><p class="v num" data-b="pmem:${k}">${BIND.pmem(k)}</p>${chart('pm-' + k, () => p.hist.mem.slice(-40), { h: 30, color: p.status === 'failing' ? 'var(--bad)' : 'var(--ink-3)', fill: false, max: p.memLimit * 1.05, limit: p.memLimit, fmt: (v) => fmtMb(v) })}</div>
 			${third}
 		</div>
-		${connect}${exception}
+		${nums}${connect}${usr}${exception}
 		<div class="term" style="margin-top:14px;padding:8px 14px" data-b="ptail:${k}">${BIND.ptail(k)}</div>`}
 	</div>`
 }
 ACT.restartPart = (k) => { const [aid, pid] = k.split('|'), p = partOf(appOf(aid), pid); p.status = 'restarting'; toast('Restarting ' + p.name, p.kind === 'web' && p.copies > 1 ? 'One copy at a time, so it keeps answering.' : 'Back in a few seconds.'); setTimeout(() => { if (p.status === 'restarting') p.status = 'running'; render() }, 2400); render() }
 ACT.logPartGo = (pid) => { S.ui.logPart = pid }
+ACT.lookInside = () => toast('Look inside opens beside the page', 'Tables, largest first, and a question in SQL that only reads.', 'brand')
 ACT.termPartGo = (pid) => { S.ui.termPart[R.id] = pid }
 
 // ---------------------------------------------------------------- overview
@@ -278,17 +285,34 @@ function tabDeploys(a) {
 
 // ---------------------------------------------------------------- metrics
 ACT.metricPart = (p) => { S.ui.metricPart = p; render() }
+ACT.metricCmp = (v) => { S.ui.cmp = v; render() }
+ACT.suggestAlert = () => toast('Add a limit', 'Tell me when requests go above 580 a minute for 5 minutes.', 'brand')
 function tabMetrics(a) {
 	const r = S.ui.range
 	const ps = a.parts.filter((p) => !p.external)
 	const web = a.parts.some((p) => p.public)
 	const ser = (key, p, kind) => (r === 'live' ? () => p.hist[kind] : () => history(key, kind === 'cpu' ? p.cpu : p.mem, kind === 'cpu' ? Math.max(0.5, p.cpu * 0.15) : p.mem * 0.04, r))
+		// Compare with the period before: a dashed line on the Requests chart, and a box when a point doubled the median.
+		const cmp = S.ui.cmp || 'just', on = r !== 'live' && cmp === 'against'
+		const pair = r === '7d' ? [['just', 'Just this week'], ['against', 'Against the week before']] : [['just', 'Just today'], ['against', 'Against yesterday']]
+		const reqNow = r === 'live' ? a._rh || [] : history('a-' + a.id, a.rps, a.rps * 0.15, r)
+		// The drawing always shows one spike on Telema, so Suggest an alert can be seen.
+		if (a.id === 'telema' && r !== 'live' && reqNow.length > 4) { const m0 = [...reqNow].sort((x, y) => x - y)[Math.floor(reqNow.length / 2)]; reqNow[Math.floor(reqNow.length * 0.6)] = m0 * 2.4 }
+		const prev = on ? history('p-' + a.id, a.rps, a.rps * 0.15, r) : null
+		const mx = prev ? Math.max(...reqNow, ...prev) * 1.18 : null
+		const dashed = (ys, max, h) => `<svg viewBox="0 0 100 ${h}" preserveAspectRatio="none" style="position:absolute;left:0;top:0;width:100%;height:${h}px;pointer-events:none"><polyline points="${ys.map((v, i) => `${((i / (ys.length - 1)) * 100).toFixed(2)},${(h - (v / max) * (h - 4) - 1).toFixed(2)}`).join(' ')}" fill="none" stroke="var(--ink-3)" stroke-width="1.5" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/></svg>`
+		const sorted = [...reqNow].sort((x, y) => x - y), med = sorted[Math.floor(sorted.length / 2)] || 0
+		let pk = 0
+		reqNow.forEach((v, i) => { if (v > reqNow[pk]) pk = i })
+		const stepMs = r === 'live' ? 2000 : (r === '24h' ? 86400000 : 7 * 86400000) / Math.max(1, reqNow.length - 1)
+		const spike = med > 0 && reqNow[pk] >= 2 * med ? `<div class="sugg" style="margin-top:14px">${ic('sparkle')}<div class="w"><b>Requests more than doubled at ${clock(Date.now() - (reqNow.length - 1 - pk) * stepMs)}</b>, to ${fmtNum(reqNow[pk] * 60)} a minute, then went back.</div><button class="btn sm" data-act="suggestAlert">Suggest an alert</button></div>` : ''
+		const legend = `<p class="small muted" style="margin-top:8px"><i style="display:inline-block;width:14px;border-top:2px solid var(--brand);vertical-align:middle;margin-right:5px"></i>Today &nbsp;·&nbsp; <i style="display:inline-block;width:14px;border-top:2px dashed var(--ink-3);vertical-align:middle;margin:0 5px 0 0"></i>${r === '7d' ? 'The week before' : 'Yesterday'}, same hours</p>`
 	return `<div class="row-flex" style="justify-content:space-between">
-			${segHTML('homeRange', [['live', 'Live'], ['24h', '24 hours'], ['7d', '7 days']], r)}
+			<div class="row-flex" style="gap:10px">${segHTML('homeRange', [['live', 'Live'], ['24h', '24 hours'], ['7d', '7 days']], r)}${r === 'live' ? '' : segHTML('metricCmp', pair, cmp, 'sm')}</div>
 			<span class="small muted">Point at a line for its value. Times in ${tzOffset()}.</span>
 		</div>
 		${web ? `<div class="cols-2" style="margin-top:26px">
-			<div><p class="h2">Requests <span class="sub">a minute</span></p><div style="margin-top:10px">${chart('m-req-' + a.id, r === 'live' ? () => a._rh || [] : () => history('a-' + a.id, a.rps, a.rps * 0.15, r), { h: 90, axis: rangeAxis(r), fmt: (v) => fmtNum(v * 60), at: rangeAt(r) })}</div></div>
+			<div><p class="h2">Requests <span class="sub">a minute</span></p><div style="margin-top:10px;position:relative">${chart('m-req-' + a.id, r === 'live' ? () => a._rh || [] : () => history('a-' + a.id, a.rps, a.rps * 0.15, r), { h: 90, axis: rangeAxis(r), fmt: (v) => fmtNum(v * 60), at: rangeAt(r), max: mx })}${on ? dashed(prev, mx, 90) : ''}</div>${on ? legend : ''}${spike}</div>
 			<div><p class="h2">Half answer within <span class="sub">ms</span></p><div style="margin-top:10px">${chart('m-ms-' + a.id, () => history('ms-' + a.id, 60 + a.name.length * 4, 7, r), { h: 90, axis: rangeAxis(r), color: 'var(--ink-2)', fill: 'var(--fill)', fmt: (v) => Math.round(v) + ' ms', at: rangeAt(r) })}</div></div>
 		</div>` : ''}
 		<div class="sec">
@@ -319,9 +343,27 @@ BIND.logs = (aid) => {
 }
 ACT.logPart = (p) => { S.ui.logPart = p; render(); scrollLogs() }
 ACT.logLvl = (l) => { S.ui.logLvl = l; render(); scrollLogs() }
+ACT.logCount = (v) => { const [pid, lvl] = v.split('|'); S.ui.logPart = pid; S.ui.logLvl = lvl; render(); scrollLogs() }
 INPUT.logQ = (v) => { S.ui.logQ = v; refreshLive() }
 ACT.logPause = () => { S.ui.logPaused = !S.ui.logPaused; S.ui.logFrozen = S.ui.logPaused ? (S.logs[R.id] || []).slice() : null; render() }
 function scrollLogs() { const el = $('#logbox'); if (el) el.scrollTop = el.scrollHeight }
+// The sample hour for the bar: matches a 2-minute slot, and the errors among them. Made up, the same each time.
+const LOG_HOUR_ALL = [2, 1, 3, 2, 4, 3, 2, 5, 3, 2, 2, 4, 6, 9, 6, 3, 2, 2, 3, 2, 4, 3, 2, 2, 3, 3, 4, 3, 2, 2]
+const LOG_HOUR_ERR = [0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 2, 5, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0]
+function logHourHTML(ps) {
+	const mx = Math.max(...LOG_HOUR_ALL)
+	const bars = LOG_HOUR_ALL.map((v, i) => `<i style="flex:1;height:${(v / mx) * 100}%;border-radius:2px 2px 0 0;background:${LOG_HOUR_ERR[i] > v / 2 ? 'var(--bad)' : 'var(--line-2)'}"></i>`).join('')
+	const counts = ps.map((p) => {
+		const e = p.kind === 'worker' ? 12 : p.status === 'failing' ? 9 : 0, w = p.kind === 'cache' ? 3 : p.kind === 'db' ? 2 : 0
+		const label = e ? `${e} errors in ${esc(p.name)}` : w ? `${w} warnings in ${esc(p.name)}` : `0 in ${esc(p.name)}`
+		return `<button class="btn ghost xs" data-act="logCount" data-a="${p.id}|${e ? 'error' : w ? 'warn' : 'all'}">${label}</button>`
+	}).join('')
+	return `<div style="margin-top:14px">
+			<div style="display:flex;align-items:flex-end;gap:3px;height:54px">${bars}</div>
+			<p class="small muted" style="margin-top:4px">13:00 · Matches over the last hour, red where most are errors · now</p>
+			<div class="row-flex" style="gap:8px;flex-wrap:wrap;margin-top:8px">${counts}</div>
+		</div>`
+}
 function tabLogs(a) {
 	const ps = a.parts.filter((p) => !p.external)
 	if (S.ui.logPart !== 'all' && !partOf(a, S.ui.logPart)) S.ui.logPart = 'all'
@@ -332,7 +374,8 @@ function tabLogs(a) {
 			<label class="searchbox" style="flex:1;min-width:160px">${ic('search', 'sm')}<input id="logq" class="input" style="height:32px" placeholder="Find in the logs" value="${esc(S.ui.logQ)}" data-in="logQ"></label>
 			<button class="btn sm" data-act="logPause">${ic(S.ui.logPaused ? 'play' : 'pause')}${S.ui.logPaused ? 'Follow' : 'Pause'}</button>
 		</div>
-		<div class="term logs-box" id="logbox" style="margin-top:12px" data-b="logs:${a.id}">${BIND.logs(a.id)}</div>
+		${S.ui.logPart === 'all' ? logHourHTML(ps) : ''}
+			<div class="term logs-box" id="logbox" style="margin-top:12px" data-b="logs:${a.id}">${BIND.logs(a.id)}</div>
 		<p class="small muted" style="margin-top:8px">${S.ui.logPaused ? 'Paused. New lines wait until you press Follow.' : 'Live.'} Kept 14 days. Times in ${tzOffset()}. Point at a warning for Explain.</p>`
 }
 
@@ -348,20 +391,57 @@ function tabTerminal(a) {
 	afterRender.push(() => { const el = $('#term-in'); if (el) { el.focus({ preventScroll: true }); const b = $('#termbox'); b.scrollTop = b.scrollHeight } })
 	return `<div class="row-flex" style="justify-content:space-between;gap:10px">
 			${segHTML('termPart', ps.map((x) => [x.id, esc(x.name)]), pid, 'sm')}
-			<span class="small muted">Opens inside the running part, on ${esc(a.server)}. Everything typed is in Activity.</span>
+			<span class="small muted">Opens inside the running part, on ${esc(a.server)}. Everything typed is in Activity.${p.kind === 'db' || p.kind === 'cache' ? '' : ' Files changed here go at the next deploy.'}</span>
 		</div>
 		<div class="term term-box" id="termbox" style="margin-top:12px" data-act="focusTerm">
-			${T.lines.map((l) => `<div class="${l.c || ''}" style="white-space:pre-wrap">${esc(l.t)}</div>`).join('')}
+				<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;font:12.5px/1.4 Geist, system-ui, sans-serif;color:#9aa3b8;border-bottom:1px solid rgb(255 255 255 / .08);margin:-12px -16px 10px;padding:8px 16px"><span>${T.ended ? '○ Session ended' : '<span style="color:#7fd4a0">●</span> Connected · closes after 15 minutes without input'}</span>${T.ended ? '' : `<button class="btn ghost xs" data-act="termEnd" data-a="${key}" style="color:#eef">End</button>`}</div>
+			${T.lines.map((l) => (l.stop ? stopBlock(l, key) : `<div class="${l.c || ''}" style="white-space:pre-wrap">${esc(l.t)}</div>`)).join('')}
 			<div style="display:flex"><span class="g" style="white-space:pre">${esc(termPrompt(a, p))}</span><input id="term-in" data-enter="term" data-key="${key}" autocomplete="off" spellcheck="false" aria-label="Command"></div>
 		</div>`
 }
 ACT.focusTerm = () => $('#term-in')?.focus()
+// Commands that delete data, stopped before they run. Returns what they do, or '' for an ordinary command.
+function dangerOf(c) {
+	if (/^rm\s+-rf\s+\/app\/storage(\/|\s|$)/i.test(c)) return 'this deletes files in /app/storage, the files volume (1.2 GB)'
+	if (/^rm\s+-rf\s+\/(\s|$)/i.test(c)) return 'this deletes every file in the part, the files volume (1.2 GB) included'
+	if (/^drop\s+database\b/i.test(c)) return 'this drops a whole database, every table and row in it'
+	if (/^drop\s+table\b/i.test(c)) return 'this drops a table, its rows included'
+	if (/^truncate\b/i.test(c)) return 'this empties a table of every row'
+	if (/^flushall\b/i.test(c)) return 'this deletes every key in every Redis database'
+	return ''
+}
+function stopLine(T, danger, cmd) {
+	T.n = (T.n || 0) + 1
+	return { t: 'Stopped before it ran: ' + danger + ', and nothing undoes it from here.', stop: true, id: T.n, cmd }
+}
+function stopBlock(l, key) {
+	const btn = 'margin-top:8px;margin-right:6px;color:#eef'
+	return `<div style="margin:8px 0;border:1px solid #7a2c2c;background:rgb(255 80 80 / .08);border-radius:9px;padding:9px 11px;color:#ffd2d2;white-space:normal;font-family:Geist,system-ui,sans-serif;font-size:13px">${esc(l.t)}<br>
+		<button class="btn ghost xs" style="${btn}" data-act="termStop" data-a="${key}|${l.id}|run">Run it anyway</button><button class="btn ghost xs" style="${btn}" data-act="termStop" data-a="${key}|${l.id}|leave">Leave it</button></div>`
+}
+ACT.termEnd = (key) => { const T = term(key); T.lines = [{ t: 'The session ended. Open a new one.', c: 't' }]; T.ended = true; render() }
+ACT.termStop = (v) => {
+	const [key, id, how] = v.split('|'), T = term(key), l = T.lines.find((x) => x.id === +id)
+	if (!l || !l.stop) return
+	l.stop = false
+	const [aid, pid] = key.split('/'), a = appOf(aid), p = partOf(a, pid)
+	if (how === 'run') {
+		l.t += ' (ran after the warning; it is in Activity)'
+		log(S.me.name, 'ran', l.cmd, a.name + ', ' + p.name)
+		const out = termRun(a, p, l.cmd)
+		if (out && out !== '__clear') T.lines.push({ t: out.text ?? out, c: out.c || '' })
+	} else l.t += ' (left)'
+	render()
+}
 ENTER.term = (v, el) => {
 	const key = el.dataset.key, [aid, pid] = key.split('/'), a = appOf(aid), p = partOf(a, pid), T = term(key)
-	T.lines.push({ t: termPrompt(a, p) + v, c: '' })
+	if (T.ended) { T.ended = false; T.lines = [] }
+		T.lines.push({ t: termPrompt(a, p) + v, c: '' })
 	if (v.trim()) { T.hist.push(v); T.hi = T.hist.length }
-	const out = termRun(a, p, v.trim())
-	if (out === '__clear') T.lines = []
+	const danger = dangerOf(v.trim())
+		const out = danger ? '' : termRun(a, p, v.trim())
+	if (danger) T.lines.push(stopLine(T, danger, v.trim()))
+		else if (out === '__clear') T.lines = []
 	else if (out) T.lines.push({ t: out.text ?? out, c: out.c || '' })
 	if (T.lines.length > 200) T.lines.splice(0, T.lines.length - 200)
 	render()
