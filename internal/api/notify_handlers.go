@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
@@ -50,6 +51,27 @@ func (s *server) mountNotify(h func(string, http.HandlerFunc)) {
 	h("GET /api/v1/me/notifications", s.requireSession(false, s.myNotifications))
 	h("GET /api/v1/workspaces/{ws}/projects/{id}/notifications", ws(s.appNotifications))
 	h("PUT /api/v1/workspaces/{ws}/projects/{id}/notifications", act("project.notify.set", 200, map[string]string{"id": "projectId"}))
+	// An app's own limits (Phase 8 rest): anyone who sees the app reads them; developers and above change them.
+	h("GET /api/v1/workspaces/{ws}/projects/{id}/limits", ws(s.appLimits))
+	h("POST /api/v1/workspaces/{ws}/projects/{id}/limits", act("limit.add", 200, map[string]string{"id": "projectId"}))
+	h("PUT /api/v1/workspaces/{ws}/projects/{id}/limits/{limitId}", act("limit.change", 200, map[string]string{"limitId": "id"}))
+	h("DELETE /api/v1/workspaces/{ws}/projects/{id}/limits/{limitId}", act("limit.remove", 200, map[string]string{"limitId": "id"}))
+}
+
+// appLimits are the limits set on an app: each with the line the settings
+// show, the copy it watches and who set it.
+func (s *server) appLimits(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	list, err := alerts.ListLimits(r.Context(), s.Pool, actorFrom(r), workspaceFrom(r), id)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"limits": list})
 }
 
 // roleDefaults are where each role starts, for the screen to show.

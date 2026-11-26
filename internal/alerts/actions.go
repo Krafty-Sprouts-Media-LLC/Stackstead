@@ -18,8 +18,10 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 )
 
-// RegisterActions adds alert.snooze, alert.mute and alert.unmute.
+// RegisterActions adds alert.snooze, alert.mute and alert.unmute, and the
+// limit actions (limits.go).
 func RegisterActions(reg *actions.Registry, e *Engine) {
+	RegisterLimitActions(reg)
 	reg.Register(actions.Definition{
 		Name: "alert.snooze", Risk: actions.RiskLow, MinRole: tenancy.RoleDeveloper,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {

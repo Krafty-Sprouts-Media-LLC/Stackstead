@@ -50,6 +50,11 @@ func Recovery(kind, name string, lasted time.Duration) (title, what, matters, to
 			"Visitors reach " + name + " on ports 80 and 443 again, back after " + after + ".",
 			"Its apps' addresses open, and https certificates can be issued.",
 			"Nothing to do."
+	case KindLimit:
+		return "Back under your limit: " + name,
+			name + " is back under your limit, after " + after + ".",
+			"It stayed under for at least 5 minutes.",
+			"Nothing to do."
 	case KindCertExpiring:
 		return "Certificate renewed: " + name,
 			"The certificate of " + name + " was renewed, back after " + after + ".",
