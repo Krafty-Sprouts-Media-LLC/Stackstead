@@ -366,6 +366,67 @@ describe('one app', () => {
 		expect(screen.getByText(/None\. Booking does nothing Stackstead already does/)).toBeInTheDocument()
 	})
 
+	it('offers the workspace’s mail to a part with its own mail server: Use lists what it removes', async () => {
+		const OFFER = {
+			serviceId: 'v1',
+			part: 'web',
+			words:
+				"Booking's web sets its own mail server (MAIL_HOST, MAIL_PASSWORD). The workspace's mail, ZeptoMail, can send for it instead and follow a change of provider by itself.",
+			remove: ['MAIL_HOST', 'MAIL_PASSWORD'],
+		}
+		let offers = [OFFER]
+		const calls = api('developer', [booking], {
+			[`GET ${W}/projects/p1/mail-offers`]: () => ({ body: { offers } }),
+			[`POST ${W}/services/v1/mail/use`]: () => {
+				offers = []
+				return { body: { ok: true, removed: OFFER.remove } }
+			},
+		})
+		renderAt('/w1/apps/p1/way')
+		const mail = await screen.findByRole('list', { name: 'Mail' })
+		expect(within(mail).getByText(OFFER.words)).toBeInTheDocument()
+		await userEvent.click(within(mail).getByRole('button', { name: 'Use the workspace’s mail' }))
+		const dialog = await screen.findByRole('alertdialog')
+		expect(within(dialog).getByText(/removes MAIL_HOST, MAIL_PASSWORD from web/)).toBeInTheDocument()
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Use the workspace’s mail' }))
+		await waitFor(() =>
+			expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/services/v1/mail/use'))).toBe(true),
+		)
+		await waitFor(() => expect(screen.queryByRole('list', { name: 'Mail' })).toBeNull())
+	})
+
+	it('Keep records the part’s own mail server as an exception', async () => {
+		let offers = [
+			{
+				serviceId: 'v1',
+				part: 'web',
+				words: 'Booking sets its own mail server (SMTP_HOST).',
+				remove: ['SMTP_HOST'],
+			},
+		]
+		const calls = api('developer', [booking], {
+			[`GET ${W}/projects/p1/mail-offers`]: () => ({ body: { offers } }),
+			[`POST ${W}/services/v1/mail/keep`]: () => {
+				offers = []
+				return { body: { ok: true } }
+			},
+		})
+		renderAt('/w1/apps/p1/way')
+		const mail = await screen.findByRole('list', { name: 'Mail' })
+		await userEvent.click(within(mail).getByRole('button', { name: 'Keep' }))
+		await waitFor(() =>
+			expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/services/v1/mail/keep'))).toBe(true),
+		)
+		await waitFor(() => expect(screen.queryByRole('list', { name: 'Mail' })).toBeNull())
+	})
+
+	it('offers nothing about mail when the server has no offer', async () => {
+		api('developer', [booking], { [`GET ${W}/projects/p1/mail-offers`]: { body: { offers: [] } } })
+		renderAt('/w1/apps/p1/way')
+		expect(await screen.findByText('Nothing to do')).toBeInTheDocument()
+		expect(screen.queryByRole('list', { name: 'Mail' })).toBeNull()
+	})
+
 	it('lists every copy of the app on the Environments tab', async () => {
 		api('owner', [booking])
 		renderAt('/w1/apps/p1/environments')

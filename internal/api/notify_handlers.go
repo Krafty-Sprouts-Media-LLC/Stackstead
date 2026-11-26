@@ -46,6 +46,8 @@ func (s *server) mountNotify(h func(string, http.HandlerFunc)) {
 	h("PUT /api/v1/workspaces/{ws}/notifications/mail/records", act("notify.mail.records.set", 200, nil))
 	h("GET /api/v1/workspaces/{ws}/services/{id}/mail", ws(s.appMail))
 	h("PUT /api/v1/workspaces/{ws}/services/{id}/mail", act("service.mail.set", 200, map[string]string{"id": "serviceId"}))
+	h("POST /api/v1/workspaces/{ws}/services/{id}/mail/keep", act("apps.mail.keep", 200, map[string]string{"id": "serviceId"}))
+	h("POST /api/v1/workspaces/{ws}/services/{id}/mail/use", act("apps.mail.use", 200, map[string]string{"id": "serviceId"}))
 	h("PUT /api/v1/workspaces/{ws}/notifications/me", act("notify.choice.set", 200, nil))
 	h("GET /api/v1/instance/notifications", inst(s.notifications(true)))
 	h("PUT /api/v1/instance/notifications/channels/{id}/levels", instAct("notify.instance.channel.levels", id))
