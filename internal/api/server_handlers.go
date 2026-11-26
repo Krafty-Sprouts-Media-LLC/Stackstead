@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
@@ -174,6 +175,12 @@ func (s *server) serverMetrics(w http.ResponseWriter, r *http.Request) {
 		peak[key] = c.Peak[name]
 	}
 	out["peak"] = peak
+	// When the disk will be full at its pace over the last 7 days; null when
+	// it is not filling.
+	out["fullInDays"] = nil
+	if days, growing, err := alerts.DiskFullIn(r.Context(), s.Pool, x.ID, s.Now()); err == nil && growing {
+		out["fullInDays"] = days
+	}
 	writeJSON(w, 200, out)
 }
 
