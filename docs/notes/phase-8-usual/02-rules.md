@@ -1,6 +1,6 @@
 # Phase 8, usual levels, task 2: slower, more failing, or quieter than usual
 
-Issue: #ISSUE (part of #654). Design: section 4, rules 1 to 3. Plan: Task 2. Builds on task 1 (#655).
+Issue: #657 (part of #654). Design: section 4, rules 1 to 3. Plan: Task 2. Builds on task 1 (#655).
 
 ## What it does
 
