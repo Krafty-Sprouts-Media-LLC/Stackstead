@@ -25,6 +25,38 @@ export interface ServiceMetrics {
 	p50Ms?: { avg: Values; before?: Values }
 	p95Ms?: { avg: Values; peak: Values; before?: Values }
 	deaths: { at: string; exitCode: number | null }[]
+	/**
+	 * A database's own numbers, read from PostgreSQL or Redis about once a minute; null while
+	 * nothing was read lately (it is starting, or its helper is older). Absent for an app.
+	 */
+	engine?: DatabaseEngine | null
+}
+
+/**
+ * A database's latest numbers from its engine. PostgreSQL: connections, max_connections,
+ * queries_per_s, size_bytes, cache_hit_pct. Redis: keys, mem_used, mem_max, hit_pct, evicted.
+ * A name that was not read is missing, never zero.
+ */
+export interface DatabaseEngine {
+	latest: Partial<Record<string, number>>
+	at: string
+	growthWeekBytes: number | null
+	evictedDay: number | null
+}
+
+/** One statement's part of a database's time over the last 24 hours. */
+export interface Statement {
+	query: string
+	sharePct: number
+	msPerCall: number
+	calls: number
+	wholeTable: boolean
+}
+
+/** GET .../services/{id}/statements: whether PostgreSQL tracks statements, and the top three. */
+export interface Statements {
+	on: boolean
+	statements: Statement[]
 }
 
 export interface KeptLine {
@@ -104,6 +136,17 @@ export const serviceMetricsQuery = (ws: string, id: string, range: MetricsRange,
 			api<ServiceMetrics>(`${svc(ws, id)}/metrics?range=${range}${compare ? `&compare=${compare}` : ''}`),
 		refetchInterval: 60_000,
 	})
+
+export const statementsQuery = (ws: string, id: string) =>
+	queryOptions({
+		queryKey: ['services', ws, id, 'statements'],
+		queryFn: () => api<Statements>(`${svc(ws, id)}/statements`),
+		refetchInterval: 5 * 60_000,
+	})
+
+/** Turns on where a database's time goes: one restart (database.statements.on). */
+export const turnOnStatements = (ws: string, id: string) =>
+	api<{ deploymentId: string }>(`/api/v1/workspaces/${ws}/databases/${id}/statements`, { method: 'POST' })
 
 export const logCountsQuery = (ws: string, id: string, range: MetricsRange) =>
 	queryOptions({
