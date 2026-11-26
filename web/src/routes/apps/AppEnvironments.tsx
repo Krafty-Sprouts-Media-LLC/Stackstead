@@ -6,6 +6,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { CopyIcon, GitBranchIcon, GlobeIcon, LockIcon, ServerIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { type Environment, type Project, workspaceDeploymentsQuery } from '@/api/apps'
 import { Go } from '@/components/link'
 import { StateWord } from '@/components/state'
@@ -23,6 +24,7 @@ export function AppEnvironments({
 	base,
 	admin,
 	onAdd,
+	adding,
 }: {
 	p: Project
 	current?: Environment
@@ -30,6 +32,8 @@ export function AppEnvironments({
 	base: string
 	admin: boolean
 	onAdd: () => void
+	/** The add-a-copy form, shown in place while it is open. */
+	adding?: ReactNode
 }) {
 	const w = useCurrentWorkspace()
 	const navigate = useNavigate()
@@ -49,12 +53,13 @@ export function AppEnvironments({
 			<div className="flex flex-wrap items-end justify-between gap-3">
 				<p className="max-w-155 text-ink-2">{lead}</p>
 				{admin && (
-					<Button size="sm" variant="outline" onClick={onAdd}>
+					<Button size="sm" variant="outline" onClick={onAdd} disabled={!!adding}>
 						<CopyIcon data-icon="inline-start" />
 						Add a copy
 					</Button>
 				)}
 			</div>
+			{adding && <div className="mt-5">{adding}</div>}
 			<ul className="mt-2.5 divide-y divide-line">
 				{envs.map((e) => {
 					const own = mine.filter((d) => d.environmentId === e.id)

@@ -13,7 +13,7 @@ import { FormError } from '@/auth/layout'
 import { Empty } from '@/components/empty'
 import { Section } from '@/components/section'
 import { Button } from '@/components/ui/button'
-import { AddEnvironmentDialog } from '@/routes/apps/AddEnvironment'
+import { AddEnvironmentPanel } from '@/routes/apps/AddEnvironment'
 import { AppDeployments } from '@/routes/apps/AppDeployments'
 import { AppDomains } from '@/routes/apps/AppDomains'
 import { AppEnvironments } from '@/routes/apps/AppEnvironments'
@@ -226,6 +226,11 @@ function AppSectionView({
 							base={base0}
 							admin={isAdmin}
 							onAdd={() => setAddingEnv(true)}
+							adding={
+								addingEnv && current ? (
+									<AddEnvironmentPanel ws={w.id} p={p} from={current} close={() => setAddingEnv(false)} />
+								) : null
+							}
 						/>
 						{current && <EnvironmentBranch ws={w.id} env={current} admin={isAdmin} />}
 					</div>
@@ -313,9 +318,6 @@ function AppSectionView({
 					]}
 					currentTag={deployingPart.tag}
 				/>
-			)}
-			{isAdmin && (
-				<AddEnvironmentDialog ws={w.id} p={p} from={current} open={addingEnv} onOpenChange={setAddingEnv} />
 			)}
 		</div>
 	)
