@@ -6,8 +6,10 @@ package notify
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 
@@ -26,6 +28,11 @@ type Invite struct {
 // inviteSendTimeout bounds the send: the invite is made either way, and the
 // person waits on the dialog meanwhile.
 const inviteSendTimeout = 20 * time.Second
+
+// InstallationInvitesPerHour is how many invitations a workspace may send
+// in an hour through the installation's own mail, so no workspace can use
+// it to send mail in bulk. Its own mail service has no such limit here.
+const InstallationInvitesPerHour = 20
 
 // SendInvite emails an invitation through the workspace's mail service, or
 // the installation's when the workspace has none. sent is false with a nil
@@ -46,6 +53,13 @@ func (d *Deps) SendInvite(ctx context.Context, q db.Querier, ws uuid.UUID, in In
 		scope = nil
 		if ms, err = GetMail(ctx, q, nil); err != nil || ms == nil {
 			return false, err
+		}
+		var n int
+		if err := q.QueryRow(ctx, `select count(*) from invites where workspace_id = $1 and created_at > now() - interval '1 hour'`, ws).Scan(&n); err != nil {
+			return false, err
+		}
+		if n > InstallationInvitesPerHour {
+			return false, fmt.Errorf("this workspace has sent %d invitations in the last hour, the most Stackstead's own mail sends for one workspace; try again later, or set up the workspace's own mail in Settings, Mail", InstallationInvitesPerHour)
 		}
 	}
 	secret := ""
@@ -68,13 +82,30 @@ func (d *Deps) SendInvite(ctx context.Context, q db.Querier, ws uuid.UUID, in In
 	return true, nil
 }
 
-// inviteMessage is the invitation email.
+// inviteText is a name people chose, made safe for one line of an email: no
+// control characters or line breaks, spaces collapsed, at most max letters.
+func inviteText(s string, max int) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r) {
+			return ' '
+		}
+		return r
+	}, s)
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > max {
+		s = strings.TrimSpace(string(r[:max])) + "…"
+	}
+	return s
+}
+
+// inviteMessage is the invitation email. The workspace's and the inviter's
+// names are text people typed: each is kept to one short line.
 func inviteMessage(in Invite) Message {
-	who := strings.TrimSpace(in.Inviter)
+	who := inviteText(in.Inviter, 80)
 	if who == "" {
 		who = "Someone"
 	}
-	ws := strings.TrimSpace(in.Workspace)
+	ws := inviteText(in.Workspace, 60)
 	if ws == "" {
 		ws = "a workspace"
 	}

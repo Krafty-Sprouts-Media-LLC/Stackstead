@@ -6,7 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/mail"
 	"strings"
+	"unicode"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
@@ -36,7 +38,11 @@ func inviteURL(publicURL, token string) string {
 type inviteSender func(ctx context.Context, q db.Querier, ws uuid.UUID, in notify.Invite) (bool, error)
 
 // registerTenancyActions adds workspace.create and member.invite to reg.
-func registerTenancyActions(reg *actions.Registry, store *tenancy.Store, publicURL func() string, send inviteSender) {
+//
+// An invitation's email is sent after the invite is saved, outside its
+// transaction, through pool: a failed or slow send never holds or undoes
+// the invite, and its outcome is a second Activity record.
+func registerTenancyActions(reg *actions.Registry, store *tenancy.Store, pool db.Querier, publicURL func() string, send inviteSender) {
 	reg.Register(actions.Definition{
 		Name: "workspace.create", Risk: actions.RiskNeverAI, InstanceLevel: true,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
@@ -47,9 +53,11 @@ func registerTenancyActions(reg *actions.Registry, store *tenancy.Store, publicU
 			if strings.TrimSpace(in.Name) == "" {
 				return actions.Result{}, invalid("Give the workspace a name, for example the client's business name.")
 			}
-			if !strings.Contains(in.OwnerEmail, "@") {
+			owner, ok := oneAddress(in.OwnerEmail)
+			if !ok {
 				return actions.Result{}, invalid("Enter the email address of the person who will own this workspace.")
 			}
+			in.OwnerEmail = owner
 			ws, err := store.CreateWorkspace(ctx, tx, in.Name)
 			if err != nil {
 				return actions.Result{}, err
@@ -81,9 +89,11 @@ func registerTenancyActions(reg *actions.Registry, store *tenancy.Store, publicU
 			if in.Role == tenancy.RoleOwner && c.Actor.Role != tenancy.RoleOwner {
 				return actions.Result{}, actions.ErrForbidden
 			}
-			if !strings.Contains(in.Email, "@") {
-				return actions.Result{}, invalid("Enter a valid email address.")
+			addr, ok := oneAddress(in.Email)
+			if !ok {
+				return actions.Result{}, invalid("Enter one email address, such as sam@example.com.")
 			}
+			in.Email = addr
 			// Invites only add people; they never change an existing member's role.
 			if member, err := store.IsMemberEmail(ctx, tx, c.WorkspaceID, in.Email); err != nil {
 				return actions.Result{}, err
@@ -97,29 +107,37 @@ func registerTenancyActions(reg *actions.Registry, store *tenancy.Store, publicU
 			email := strings.TrimSpace(in.Email)
 			link := inviteURL(publicURL(), tok)
 			out := map[string]any{"inviteUrl": link, "emailed": false}
-			summary := "Invited " + email + " as " + roleLabel(in.Role)
-			if send != nil {
-				var wsName string
-				if err := tx.QueryRow(ctx, `select name from workspaces where id = $1`, c.WorkspaceID).Scan(&wsName); err != nil {
-					return actions.Result{}, err
-				}
-				// A failed send never undoes the invite: the link is shown to
-				// pass on, with the reason.
-				sent, err := send(ctx, tx, c.WorkspaceID, notify.Invite{To: email, Link: link, Inviter: c.Actor.Label,
-					Workspace: wsName, Role: roleLabel(in.Role)})
-				switch {
-				case err != nil:
-					out["emailError"] = "Could not send the email: " + strings.TrimSuffix(err.Error(), ".") + ". Pass on the link."
-					summary += ". The email could not be sent; the link is to pass on"
-				case sent:
-					out["emailed"] = true
-					summary += ", by email"
+			var wsName string
+			if err := tx.QueryRow(ctx, `select name from workspaces where id = $1`, c.WorkspaceID).Scan(&wsName); err != nil {
+				return actions.Result{}, err
+			}
+			res := actions.Result{
+				Output:   out,
+				Activity: activity.Entry{Summary: "Invited " + email + " as " + roleLabel(in.Role), TargetKind: "invite", TargetID: email},
+			}
+			if send != nil && pool != nil {
+				// Sent once the invite is saved, outside its transaction: a
+				// failed send never undoes it, and the link is shown to pass
+				// on with the reason. Execute returns out after this runs.
+				res.AfterCommit = func() {
+					sent, err := send(ctx, pool, c.WorkspaceID, notify.Invite{To: email, Link: link, Inviter: c.Actor.Label,
+						Workspace: wsName, Role: roleLabel(in.Role)})
+					var e activity.Entry
+					switch {
+					case err != nil:
+						out["emailError"] = "Could not send the email: " + strings.TrimSuffix(err.Error(), ".") + ". Pass on the link."
+						e = activity.Entry{Summary: "Could not email the invitation to " + email + "; the link is to pass on"}
+					case sent:
+						out["emailed"] = true
+						e = activity.Entry{Summary: "Emailed the invitation to " + email}
+					default:
+						return
+					}
+					e.TargetKind, e.TargetID = "invite", email
+					_ = activity.Insert(context.WithoutCancel(ctx), pool, actions.Followup("member.invite", c, e))
 				}
 			}
-			return actions.Result{
-				Output:   out,
-				Activity: activity.Entry{Summary: summary, TargetKind: "invite", TargetID: email},
-			}, nil
+			return res, nil
 		},
 	})
 }
@@ -252,4 +270,18 @@ func callFor(r *http.Request, raw json.RawMessage) actions.Call {
 		call.WorkspaceID = workspaceFrom(r)
 	}
 	return call
+}
+
+// oneAddress reads exactly one bare email address (no list, no display
+// name, nothing around it), as it is stored and sent.
+func oneAddress(s string) (string, bool) {
+	s = strings.TrimSpace(s)
+	if s == "" || len(s) > 254 || strings.ContainsAny(s, ",;<>\"()") || strings.IndexFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
+		return "", false
+	}
+	a, err := mail.ParseAddress(s)
+	if err != nil || a.Name != "" || a.Address != s || strings.Count(s, "@") != 1 {
+		return "", false
+	}
+	return s, true
 }

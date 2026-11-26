@@ -22,7 +22,10 @@ Issue: #673 (part of #664). Plan: Task 6. Design: "Invitations", "Invitations by
 
 - The plan names the dialog in `People.tsx`; the dialog lives in `MembersSettings.tsx` (`InviteDialog`), which `People.tsx` uses. Changed there.
 - `SendInvite` takes a `notify.Invite` (to, link, inviter, workspace name, role) instead of separate strings, so the email can name the workspace and role.
-- The email is sent inside the action, before the invite is committed, so the answer and Activity can say whether it went. If the commit then failed, the person would get a link that does not work; the commit after an insert and an Activity row is not expected to fail.
+- The email is sent after the invite is committed, outside its transaction (local review on #674): a slow mail server never holds the transaction, a commit that fails sends nothing, and a mail-service read that fails cannot undo the invite. The answer still says whether it went, and the outcome is a second Activity record ("Emailed the invitation to …" or "Could not email the invitation to …; the link is to pass on").
+- An invitation goes to exactly one bare address (`net/mail.ParseAddress`, no list, no display name); the bare address is stored and sent. The same check applies to a new workspace's owner.
+- The workspace's and inviter's names are kept to one line in the email (control characters and line breaks become spaces) and capped (60 and 80 letters).
+- Through the installation's own mail, a workspace sends at most 20 invitations an hour (`notify.InstallationInvitesPerHour`); past that the invite is still made and its link shown with the reason. A workspace's own mail service has no such limit.
 - Creating a workspace (`workspace.create`, instance admins) still gives the owner's link only. See question 1.
 
 ## Tests
