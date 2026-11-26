@@ -17,7 +17,6 @@ import { cn } from '@/lib/utils'
 import { AppTop } from '@/routes/apps/AppTop'
 import { ComposeImportDialog } from '@/routes/apps/ComposeImport'
 import { NewServiceDialog } from '@/routes/apps/NewServiceDialog'
-import { StagedBar } from '@/routes/apps/part/StagedBar'
 import { PartPanel } from '@/routes/apps/part-panel'
 import { PartsMap } from '@/routes/apps/parts-map'
 import { partTrouble } from '@/routes/apps/trouble'
@@ -86,12 +85,6 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	return (
 		<div className="mx-auto max-w-270 py-3">
 			<AppTop p={p} env={env} tab="overview" />
-
-			{shown && (
-				<div className="mt-4">
-					<StagedBar envId={shown.id} />
-				</div>
-			)}
 
 			{mine.length > 0 && (
 				<div className="mt-4">

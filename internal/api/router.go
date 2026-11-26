@@ -229,6 +229,7 @@ func NewRouter(d Deps) *http.ServeMux {
 	if d.Updates != nil && d.Updater != nil {
 		update.RegisterActions(d.Actions, d.Box)
 		s.mountUpdates(h)
+		s.mountControlInfo(h)
 	}
 	if d.Box != nil {
 		s.mountVariables(h)

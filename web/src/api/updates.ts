@@ -51,3 +51,11 @@ export const updatesQuery = queryOptions({
 	queryKey: ['admin', 'updates'],
 	queryFn: () => api<UpdatesState>('/api/v1/admin/updates'),
 })
+
+/** GET /api/v1/control: what any signed-in member sees of the control server (ruling 2026-11-26). */
+export type ControlInfo = { name: string; running: string; newerReady: boolean }
+
+export const controlInfoQuery = queryOptions({
+	queryKey: ['control', 'info'],
+	queryFn: () => api<ControlInfo>('/api/v1/control'),
+})

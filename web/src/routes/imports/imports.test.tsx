@@ -107,7 +107,7 @@ describe('Moving in from Dokploy', () => {
 		expect(screen.getAllByRole('button', { name: /^Copy the line for/ })).toHaveLength(2)
 		expect(screen.getAllByText(/stackstead-move-m1\/d/).length).toBeGreaterThan(0)
 		expect(
-			within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByText('Moving in from Dokploy'),
+			within(screen.getByRole('navigation', { name: 'You are here' })).getByText('Moving in from Dokploy'),
 		).toBeInTheDocument()
 	})
 

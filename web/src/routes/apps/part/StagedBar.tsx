@@ -71,7 +71,8 @@ export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: str
 	const rows = serviceId ? staged.data.filter((c) => c.serviceId === serviceId) : staged.data
 	if (rows.length === 0) return null
 
-	const env = projects.data?.flatMap((p) => p.environments).find((e) => e.id === envId)
+	const project = projects.data?.find((p) => p.environments.some((e) => e.id === envId))
+	const env = project?.environments.find((e) => e.id === envId)
 	const n = rows.length
 	const count = `${n} change${n === 1 ? '' : 's'} not deployed yet`
 	const touched = new Set(rows.map((r) => r.serviceId))
@@ -119,13 +120,22 @@ export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: str
 
 	return (
 		<>
-			<div className="mb-5 rounded-lg border bg-sunken px-4 py-2.5">
+			{/* v6's floating bar (app.css .pending): dark, over the page, until it is deployed or discarded. */}
+			<div
+				role="status"
+				className="fixed inset-x-3 bottom-4.5 z-40 mx-auto flex w-fit max-w-190 flex-col gap-0.5 rounded-2xl bg-ink px-4 py-2.5 text-bg shadow-pop"
+			>
 				<div className="flex flex-wrap items-center gap-3 text-ui">
-					<LayersIcon className="size-4 shrink-0 text-warn" aria-hidden />
+					<LayersIcon className="size-4 shrink-0" aria-hidden />
 					<span className="min-w-0 flex-1">
 						<b>{count}</b>
-						{!serviceId && env && <> in {env.name}</>}.{' '}
-						<span className="text-ink-3">Nothing changes on the server until you deploy them.</span>
+						{!serviceId && project && env && (
+							<>
+								{' '}
+								in {project.name}, {env.name}
+							</>
+						)}
+						. <span className="opacity-70">Nothing changes on the server until you deploy them.</span>
 					</span>
 					<div className="flex flex-wrap gap-1.5">
 						{discardable.length > 0 && (
@@ -145,7 +155,7 @@ export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: str
 						</Button>
 					</div>
 				</div>
-				<p className="mt-1 pl-7 text-note text-ink-3">{HINT}</p>
+				<p className="pl-7 text-note opacity-70">{HINT}</p>
 				{!review && <FormError>{error}</FormError>}
 			</div>
 

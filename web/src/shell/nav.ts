@@ -60,6 +60,7 @@ export function pageLabel(path: string): string {
 			imports: 'Moving in from Dokploy',
 			new: path.split('/')[3] === 'server' ? 'Add a server' : 'Add an app',
 			settings: 'Settings',
+			control: 'Control server',
 		}[part] ?? 'Page not found'
 	)
 }

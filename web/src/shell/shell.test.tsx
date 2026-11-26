@@ -74,6 +74,7 @@ function api(role: Role, extra: Record<string, Reply> = {}, name = 'booking-api'
 		[`GET ${W}/services/s1/deployments`]: { body: { deployments: [] } },
 		[`GET ${W}/services/s1/addresses`]: { body: { addresses: [] } },
 		[`GET ${W}/environments/e1/staged`]: { body: { items: [] } },
+		'GET /api/v1/control': { body: { name: 'control-01', running: '0.8.0', newerReady: false } },
 		...extra,
 	})
 }
@@ -133,9 +134,51 @@ describe('the platform menu', () => {
 					offer: { version: '0.8.1', channel: 'rc', date: '', changelog: '' },
 				},
 			},
+			'GET /api/v1/control': { body: { name: 'control-01', running: '0.8.0', newerReady: true } },
 		})
 		renderAt('/w1')
-		expect(await screen.findByText('Update ready, 0.8.1')).toBeInTheDocument()
+		expect(await screen.findByText('Healthy, 0.8.0')).toBeInTheDocument()
+		expect(await screen.findByText('Update')).toBeInTheDocument()
+	})
+
+	it('everyone sees the control server by its name and version', async () => {
+		api('developer')
+		renderAt('/w1')
+		expect(await screen.findByText('control-01')).toBeInTheDocument()
+		expect(screen.getByText('Healthy, 0.8.0')).toBeInTheDocument()
+	})
+
+	it('the changes bar names the app its changes are waiting in, on any page', async () => {
+		api('owner', {
+			[`GET ${W}/environments/e1/staged`]: {
+				body: {
+					changes: [
+						{
+							id: 'c1',
+							kind: 'variable',
+							target: 'LOG_LEVEL',
+							change: 'changed',
+							before: 'info',
+							after: 'debug',
+							serviceId: null,
+							secret: false,
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1/alerts')
+		expect(await screen.findByText(/in Customer Portal, production/)).toBeInTheDocument()
+	})
+
+	it('the top bar says where you are, and the bell is a link to Alerts', async () => {
+		api('owner')
+		renderAt('/w1/control')
+		await screen.findByRole('navigation', { name: 'Stackstead' })
+		const crumbs = screen.getByRole('navigation', { name: 'You are here' })
+		expect(within(crumbs).getByText('Control server')).toBeInTheDocument()
+		expect(screen.queryByText('Page not found')).not.toBeInTheDocument()
+		expect(screen.getByTitle('Alerts').closest('a')).toHaveAttribute('href', '/w1/alerts')
 	})
 
 	it('the theme button switches light and dark', async () => {
@@ -191,7 +234,13 @@ describe('the platform menu', () => {
 			[`GET ${W}/deployments?status=running`]: {
 				body: {
 					deployments: [
-						{ id: 'd9', serviceNames: ['booking-api'], status: 'running', projectName: 'Customer Portal' },
+						{
+							id: 'd9',
+							serviceNames: ['booking-api'],
+							status: 'running',
+							projectId: 'p1',
+							projectName: 'Customer Portal',
+						},
 					],
 				},
 			},
@@ -199,9 +248,9 @@ describe('the platform menu', () => {
 		renderAt('/w1')
 		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
 		expect(await within(nav).findByRole('link', { name: /Deployments\s*1/ })).toBeInTheDocument()
-		expect(await screen.findByRole('link', { name: '1 deploying' })).toHaveAttribute(
+		expect(await screen.findByRole('link', { name: 'Customer Portal deploying' })).toHaveAttribute(
 			'href',
-			'/w1/deployments/d9',
+			'/w1/apps/p1/deployments',
 		)
 	})
 })
