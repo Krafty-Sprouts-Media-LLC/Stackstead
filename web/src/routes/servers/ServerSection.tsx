@@ -1,18 +1,19 @@
 // One server's Terminal and Settings tabs (v6): the same head and tabs as its
-// Overview (head.tsx), then the tab: the terminal (coming soon), or its
-// Settings on the settings engine (ServerSettings.tsx).
+// Overview (head.tsx), then the tab: the terminal (owners only: a shell on
+// the server itself, as the stackstead user), or its Settings on the
+// settings engine (ServerSettings.tsx).
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { ApiError } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Empty } from '@/components/empty'
-import { Tag } from '@/components/tag'
+import { TerminalBox } from '@/components/terminal/Terminal'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ServerHead, type ServerTab } from '@/routes/servers/head'
 import { serverQuery } from '@/routes/servers/queries'
 import { ServerSettings } from '@/routes/servers/ServerSettings'
-import { useCurrentWorkspace } from '@/workspace'
+import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 export type { ServerTab }
 
@@ -71,23 +72,44 @@ export function ServerPage({ id, tab, sec }: { id: string; tab: ServerTab; sec?:
 			/>
 			<div className="mt-7">
 				{tab === 'terminal' ? (
-					<>
-						<div
-							className="min-h-64 rounded-2xl bg-ink px-4 py-4 font-mono text-note text-bg opacity-60"
-							role="img"
-							aria-label="Terminal, not available yet"
-						>
-							<p>{`A shell on ${s.name} as the stackstead user. Type help.`}</p>
-							<p className="mt-1 text-ok">{`stackstead@${s.name}:~$`}</p>
-						</div>
-						<p className="mt-2 flex flex-wrap items-center gap-2 text-note text-ink-3">
-							Everything typed here will be written to Activity. <Tag>Coming soon</Tag>
-						</p>
-					</>
+					<ServerTerminal ws={w.id} id={s.id} name={s.name} />
 				) : (
 					<ServerSettings s={s} sec={sec} />
 				)}
 			</div>
+		</div>
+	)
+}
+
+/** The server's own terminal, owners only, under one plain warning. */
+function ServerTerminal({ ws, id, name }: { ws: string; id: string; name: string }) {
+	const w = useCurrentWorkspace()
+	if (!atLeast(w.role, 'owner'))
+		return (
+			<Empty
+				title="Owners only"
+				text={`Only owners can open a terminal on a server. Your role is ${w.role}.`}
+			/>
+		)
+	return (
+		<div className="grid grid-cols-1 gap-3">
+			<p
+				className="flex items-start gap-2.5 rounded-xl bg-warn-soft px-3 py-2.5 text-ui text-ink"
+				role="note"
+			>
+				<span aria-hidden="true">⚠</span>
+				<span>
+					This is the server itself, under every app on it. What you do here goes around Stackstead, and
+					nothing undoes it. Owners only.
+				</span>
+			</p>
+			<TerminalBox
+				ws={ws}
+				query={new URLSearchParams({ server: id }).toString()}
+				intro={(o) => `A shell on ${name} as the ${o.as ?? 'stackstead'} user.`}
+				label={`Terminal on ${name}`}
+			/>
+			<p className="text-note text-ink-3">Everything typed here is written to Activity.</p>
 		</div>
 	)
 }

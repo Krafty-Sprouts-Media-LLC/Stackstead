@@ -1,6 +1,6 @@
 // A server's Settings on the engine: its build limits beside the defaults for
 // its size, which only owners and admins change or reset, and its build cache;
-// its tabs Overview, Terminal and Settings.
+// its tabs Overview, Terminal (owners only) and Settings.
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -81,7 +81,7 @@ describe("a server's Settings", () => {
 	})
 
 	it('the tabs are Overview, Terminal and Settings; Builds is a section of Settings', async () => {
-		api('admin')
+		api('owner')
 		renderAt('/w1/servers/sv1/settings')
 		const tabs = await screen.findByRole('navigation', { name: 'Server sections' })
 		expect(
