@@ -156,7 +156,7 @@ export function MetricChart({
 				cursor={{ stroke: 'var(--ink-3)', strokeOpacity: 0.35 }}
 				content={<Reading format={format} names={names} />}
 			/>
-			{series.length > 1 && <ChartLegend content={<ChartLegendContent />} />}
+			{series.filter((s) => !s.dashed).length > 1 && <ChartLegend content={<ChartLegendContent />} />}
 		</>
 	)
 
@@ -186,6 +186,7 @@ export function MetricChart({
 							stroke={`var(--color-${s.key})`}
 							strokeWidth={s.dashed ? 1.4 : 1.6}
 							strokeDasharray={s.dashed ? '4 4' : undefined}
+							legendType={s.dashed ? 'none' : undefined}
 							fill={s.dashed ? 'none' : `url(#fill-${s.key})`}
 							dot={loneDot(isolated(s.values), `var(--color-${s.key})`)}
 							connectNulls={false}
@@ -204,6 +205,7 @@ export function MetricChart({
 							stroke={`var(--color-${s.key})`}
 							strokeWidth={s.dashed ? 1.4 : 1.6}
 							strokeDasharray={s.dashed ? '4 4' : undefined}
+							legendType={s.dashed ? 'none' : undefined}
 							dot={loneDot(isolated(s.values), `var(--color-${s.key})`)}
 							connectNulls={false}
 							isAnimationActive={false}
