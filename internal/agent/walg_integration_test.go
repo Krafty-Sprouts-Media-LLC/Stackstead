@@ -10,6 +10,8 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -46,6 +48,14 @@ func TestWALSegmentSentEncrypted(t *testing.T) {
 	if err := w.r.Apply(ctx, proto.Desired{Revision: 1, Services: []proto.DesiredService{ds},
 		Archives: []proto.Archive{{ServiceID: id, Timeline: "0a1", Repo: w.repo, Prefix: prefix, Wrapped: w.wrapped}}}); err != nil {
 		t.Fatal(err)
+	}
+	// The helper runs as root and gives the key file to postgres (uid 999);
+	// a test run as another user does that step with sudo.
+	if os.Geteuid() != 0 {
+		file := filepath.Join(run, id, "0a1", "walg.env")
+		if out, err := exec.Command("sudo", "-n", "chown", "999:999", file).CombinedOutput(); err != nil {
+			t.Skipf("not root, and sudo cannot give the key file to postgres: %v %s", err, out)
+		}
 	}
 	name := proto.ContainerName(ds, 1)
 	t.Cleanup(func() { _ = w.d.Remove(context.Background(), name) })
