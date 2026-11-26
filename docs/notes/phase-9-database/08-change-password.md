@@ -1,6 +1,6 @@
 # Phase 9, database tools, task 8: change a password without cutting the app off
 
-Issue: see the PR (part of #628). Design: section 5.4. Plan: Task 8. Builds on task 7 (#645).
+Issue: #646 (part of #628). Design: section 5.4. Plan: Task 8. Builds on task 7 (#645).
 
 ## What it does
 
