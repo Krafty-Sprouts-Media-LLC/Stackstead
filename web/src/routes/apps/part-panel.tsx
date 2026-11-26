@@ -17,6 +17,7 @@ import { Meter } from '@/components/meter'
 import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { DatabaseConnect } from '@/routes/apps/part/database/Connect'
+import { InsidePanel } from '@/routes/apps/part/database/Inside'
 import { DatabaseNumbers } from '@/routes/apps/part/database/Numbers'
 import { useServiceLogs } from '@/routes/apps/part/Logs'
 import { partState, partUse } from '@/routes/apps/parts-map'
@@ -60,6 +61,8 @@ export function PartPanel({
 	onClose,
 	developer = true,
 	admin = false,
+	owner = false,
+	appName,
 	env,
 }: {
 	ws: string
@@ -71,11 +74,19 @@ export function PartPanel({
 	developer?: boolean
 	/** Admins and owners may turn on where a database's time goes. */
 	admin?: boolean
+	/** Owners may allow changes to a database for 15 minutes. */
+	owner?: boolean
+	/** The app's name, for "Inside Telema’s PostgreSQL". */
+	appName?: string
 	/** The environment shown, by name, when it is not the first: every link keeps it. */
 	env?: string
 }) {
 	const st = partState(part)
 	const [connecting, setConnecting] = useState(false)
+	const [inside, setInside] = useState(false)
+	// PostgreSQL only: Redis's Terminal opens redis-cli. Admins and owners,
+	// and developers where an admin allowed it (the server says which).
+	const canLook = part.kind === 'database' && part.role === 'database' && developer
 	const db = part.kind === 'database'
 	const name = encodeURIComponent(part.name) + (env ? `&env=${encodeURIComponent(env)}` : '')
 	const tab = (t: string) => `/${ws}/apps/${app}/${t}?part=${name}`
@@ -116,6 +127,11 @@ export function PartPanel({
 						{name}
 					</Go>
 				))}
+				{canLook && (
+					<button type="button" className={LINK} onClick={() => setInside(true)}>
+						Look inside
+					</button>
+				)}
 				{developer && !db && (
 					<>
 						<Go href={tab('terminal')} className={LINK}>
@@ -205,6 +221,16 @@ export function PartPanel({
 						</span>
 					))}
 				</div>
+			)}
+			{canLook && (
+				<InsidePanel
+					ws={ws}
+					id={part.id}
+					title={`${appName ?? app}’s PostgreSQL`}
+					owner={owner}
+					open={inside}
+					onOpenChange={setInside}
+				/>
 			)}
 			{db && connecting && (
 				<div className="mt-5 border-t border-line pt-5">

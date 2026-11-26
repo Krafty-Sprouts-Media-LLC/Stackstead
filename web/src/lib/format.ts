@@ -79,3 +79,8 @@ export function zoneName() {
 	const r = Math.abs(m) % 60
 	return `UTC${m > 0 ? '+' : '−'}${h}${r ? `:${String(r).padStart(2, '0')}` : ''}`
 }
+
+/** A local clock time: "14:32". */
+export function clock(iso: string): string {
+	return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+}
