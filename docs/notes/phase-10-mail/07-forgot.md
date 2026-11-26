@@ -1,6 +1,6 @@
 # Phase 10 mail, task 7: Forgot your password?
 
-Issue: see the PR (part of #664). Plan: Task 7. Review Focus 2 and 3.
+Issue: #676 (part of #664). Plan: Task 7. Review Focus 2 and 3.
 
 ## What it does
 
