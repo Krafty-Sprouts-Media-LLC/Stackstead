@@ -26,7 +26,6 @@ import { DatabaseSettingsPane } from '@/routes/apps/part/database/Settings'
 import { LogsTab } from '@/routes/apps/part/Logs'
 import { MetricsTab } from '@/routes/apps/part/Metrics'
 import { RunsTab } from '@/routes/apps/part/Runs'
-import { StagedBar } from '@/routes/apps/part/StagedBar'
 import { DomainsSection } from '@/routes/apps/part/settings/Domains'
 import { VariablesSection } from '@/routes/apps/part/settings/Variables'
 import { TerminalTab } from '@/routes/apps/part/Terminal'
@@ -201,7 +200,6 @@ function AppSectionView({
 				{section === 'terminal' && <TerminalTab p={p} env={current} part={part} href={here} />}
 				{section === 'variables' && current && (
 					<div className="grid grid-cols-1 gap-10">
-						<StagedBar envId={current.id} />
 						<SharedVariables env={current} />
 						<Section
 							title="Each part's own"
@@ -228,7 +226,6 @@ function AppSectionView({
 				)}
 				{section === 'settings' && current && (
 					<div className="grid grid-cols-1 gap-8">
-						<StagedBar envId={current.id} />
 						<PartChoice env={current} part={part} href={here}>
 							{(s) =>
 								s.kind === 'database' ? (

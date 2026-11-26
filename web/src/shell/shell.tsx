@@ -23,7 +23,7 @@ import {
 import { type ReactNode, useEffect, useState } from 'react'
 import { alertCountQuery } from '@/api/alerts'
 import { projectsQuery, type WorkspaceDeployment, workspaceDeploymentsQuery } from '@/api/apps'
-import { updatesQuery } from '@/api/updates'
+import { controlInfoQuery, updatesQuery } from '@/api/updates'
 import { Dock } from '@/assistant/Dock'
 import { AssistantProvider, useOptionalAssistant } from '@/assistant/useAssistant'
 import { useMe } from '@/auth/session'
@@ -44,6 +44,7 @@ import { cn } from '@/lib/utils'
 import { serversQuery } from '@/routes/servers/queries'
 import { defaultWorkspace, type MyWorkspace, useWorkspace } from '@/workspace'
 import { AccountMenu } from './account-menu'
+import { ChangesBar } from './ChangesBar'
 import { AREAS, type Area, pageLabel } from './nav'
 import { NewMenu } from './new-menu'
 import { SearchDialog, shortcutLabel } from './search/SearchDialog'
@@ -200,30 +201,33 @@ function AreaLink({
 }
 
 /**
- * The control server at the foot of the sidebar (v6: "Healthy, 0.8.0", "Updating" while it
- * updates, and an Update tag when a newer version is ready). Only instance admins can read
- * the update state, so only they see it; everyone else sees no line.
+ * The control server at the foot of the sidebar, for everyone (ruling 2026-11-26): its name and
+ * running version, and an Update tag when a newer version is ready. Instance admins also see it
+ * update, through the updates state they can read.
  */
 function ControlLine({ ws, folded }: { ws: string; folded: boolean }) {
 	const admin = !!useMe().data?.user.instanceAdmin
-	const q = useQuery({ ...updatesQuery, enabled: admin })
-	if (!admin || !q.data) return null
-	const u = q.data
-	const updating = !!u.progress && u.progress.step !== '' && !u.progress.error
-	const offer = !updating && u.offer ? u.offer.version : ''
+	const info = useQuery(controlInfoQuery)
+	const updates = useQuery({ ...updatesQuery, enabled: admin })
+	if (!info.data) return null
+	const updating =
+		admin && !!updates.data?.progress && updates.data.progress.step !== '' && !updates.data.progress.error
+	const offer = !updating && info.data.newerReady
 	return (
 		<HrefLink
 			href={`/${ws}/control`}
 			className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.75 hover:bg-fill-2"
-			title={folded ? 'The control server' : undefined}
+			title={folded ? info.data.name : undefined}
 		>
 			<Dot tone={updating || offer ? 'run' : 'ok'} className="mx-1.25" />
 			{!folded && (
 				<>
 					<span className="grid min-w-0 flex-1 leading-tight">
-						<b className="text-ui font-medium">Control server</b>
+						<b className="truncate text-ui font-medium">{info.data.name}</b>
 						<span className="text-xs text-ink-3">
-							{updating ? `Updating, ${u.progress?.step || 'starting'}` : `Healthy, ${u.running}`}
+							{updating
+								? `Updating, ${updates.data?.progress?.step || 'starting'}`
+								: `Healthy, ${info.data.running}`}
 						</span>
 					</span>
 					{offer && (
@@ -569,6 +573,7 @@ function Frame({ children }: { children: ReactNode }) {
 					{ws && <Dock ws={ws.id} />}
 				</div>
 				{ws && <SearchDialog open={finding} onOpenChange={setFinding} />}
+				{ws && <ChangesBar ws={ws.id} path={path} />}
 			</div>
 		</div>
 	)

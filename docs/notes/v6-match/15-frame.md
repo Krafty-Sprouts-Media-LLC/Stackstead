@@ -56,29 +56,38 @@ No address, setting or API changed.
   viewport (900 px) while the page area scrolls; the app page's crumbs read
   "Apps › Beleteye".
 
+## G1b: the owner's answers (2026-11-26)
+
+- **The control server line for everyone.** A new read, `GET /api/v1/control`
+  (any signed-in member), gives its name, running version and whether a newer
+  version is ready. The offer and progress stay with instance admins. The
+  sidebar reads it for everyone; admins also see "Updating, <step>".
+- **The control server's name.** A migration (`00051_control_name.sql`) adds
+  `instance.control_name`, default "control-01", set at setup. This is the one
+  schema change in G1b. Renaming it from Settings is G7 and not built here.
+- **The changes bar on every page.** It moved out of the app pages into the
+  frame (`web/src/shell/ChangesBar.tsx`). It reads each environment's staged
+  changes through the existing staged endpoint, shows the app open now or the
+  first app with changes, and names it: "in Customer Portal, production". The
+  app pages no longer draw their own bar.
+
 ## Left as Coming soon or not done
 
-- **The control server's name** ("control-01") is not in the data the sidebar
-  reads. The line says "Control server". Needs the control server's name in
-  the update state or the servers list.
-- **The control server line for everyone.** Only instance admins can read the
-  update state (`GET /api/v1/admin/updates`), so only they see the line. A
-  non-admin version needs a non-admin endpoint; not built.
 - **"Updating, N%".** The update state gives a step (downloading, backing up,
   updating), not a percentage. The line shows the step.
-- **The changes bar on every page.** It floats on app pages, where the staged
-  changes are read (per environment). A bar on every page needs the open
-  app's environment in the frame; not built.
+- **Reading staged changes for every app** is one request per environment,
+  not one workspace-wide endpoint. Fine at the current size.
 - **The Assistant dock** still runs under the top bar, not the full height
   (v6). Part of G3.
 
 ## Rulings and questions
 
-- Question for review: should the control line show for every person, with
-  the name and version (needs the endpoint above), or stay for instance
-  admins? Default built: admins only.
-- Question for review: should the changes bar float on every page, or only on
-  an app's pages? Default built: app pages.
+- Owner rulings on the three questions (2026-11-26): the control server line
+  for everyone (name and running version; "a newer version is ready" only),
+  the server's own name ("control-01", renamable in its Settings), and the
+  changes bar on every page naming the app.
+- Question for review: the workspace-wide staged read is built from the per-
+  environment endpoint. Default built: that; a dedicated endpoint if preferred.
 
 ## For the release notes
 

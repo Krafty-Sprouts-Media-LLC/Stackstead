@@ -172,10 +172,11 @@ describe('The control server line, updates', () => {
 					progress: { step: '' },
 				},
 			},
+			'GET /api/v1/control': { body: { name: 'control-01', running: 'v0.3.0-rc.1', newerReady: true } },
 		})
 		renderAt('/w1/alerts')
 		expect(await screen.findByText('Update')).toBeInTheDocument()
-		expect(screen.getByRole('link', { name: /Control server/ })).toHaveAttribute('href', '/w1/control')
+		expect(screen.getByRole('link', { name: /control-01/ })).toHaveAttribute('href', '/w1/control')
 	})
 })
 

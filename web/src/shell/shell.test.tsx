@@ -74,6 +74,7 @@ function api(role: Role, extra: Record<string, Reply> = {}, name = 'booking-api'
 		[`GET ${W}/services/s1/deployments`]: { body: { deployments: [] } },
 		[`GET ${W}/services/s1/addresses`]: { body: { addresses: [] } },
 		[`GET ${W}/environments/e1/staged`]: { body: { items: [] } },
+		'GET /api/v1/control': { body: { name: 'control-01', running: '0.8.0', newerReady: false } },
 		...extra,
 	})
 }
@@ -133,10 +134,41 @@ describe('the platform menu', () => {
 					offer: { version: '0.8.1', channel: 'rc', date: '', changelog: '' },
 				},
 			},
+			'GET /api/v1/control': { body: { name: 'control-01', running: '0.8.0', newerReady: true } },
 		})
 		renderAt('/w1')
 		expect(await screen.findByText('Healthy, 0.8.0')).toBeInTheDocument()
 		expect(await screen.findByText('Update')).toBeInTheDocument()
+	})
+
+	it('everyone sees the control server by its name and version', async () => {
+		api('developer')
+		renderAt('/w1')
+		expect(await screen.findByText('control-01')).toBeInTheDocument()
+		expect(screen.getByText('Healthy, 0.8.0')).toBeInTheDocument()
+	})
+
+	it('the changes bar names the app its changes are waiting in, on any page', async () => {
+		api('owner', {
+			[`GET ${W}/environments/e1/staged`]: {
+				body: {
+					changes: [
+						{
+							id: 'c1',
+							kind: 'variable',
+							target: 'LOG_LEVEL',
+							change: 'changed',
+							before: 'info',
+							after: 'debug',
+							serviceId: null,
+							secret: false,
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1/alerts')
+		expect(await screen.findByText(/in Customer Portal, production/)).toBeInTheDocument()
 	})
 
 	it('the top bar says where you are, and the bell is a link to Alerts', async () => {

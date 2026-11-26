@@ -71,7 +71,8 @@ export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: str
 	const rows = serviceId ? staged.data.filter((c) => c.serviceId === serviceId) : staged.data
 	if (rows.length === 0) return null
 
-	const env = projects.data?.flatMap((p) => p.environments).find((e) => e.id === envId)
+	const project = projects.data?.find((p) => p.environments.some((e) => e.id === envId))
+	const env = project?.environments.find((e) => e.id === envId)
 	const n = rows.length
 	const count = `${n} change${n === 1 ? '' : 's'} not deployed yet`
 	const touched = new Set(rows.map((r) => r.serviceId))
@@ -128,8 +129,13 @@ export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: str
 					<LayersIcon className="size-4 shrink-0" aria-hidden />
 					<span className="min-w-0 flex-1">
 						<b>{count}</b>
-						{!serviceId && env && <> in {env.name}</>}.{' '}
-						<span className="opacity-70">Nothing changes on the server until you deploy them.</span>
+						{!serviceId && project && env && (
+							<>
+								{' '}
+								in {project.name}, {env.name}
+							</>
+						)}
+						. <span className="opacity-70">Nothing changes on the server until you deploy them.</span>
 					</span>
 					<div className="flex flex-wrap gap-1.5">
 						{discardable.length > 0 && (

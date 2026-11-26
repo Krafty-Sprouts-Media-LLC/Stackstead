@@ -118,3 +118,20 @@ func TestApplyAnswers202AndRequests(t *testing.T) {
 		t.Fatalf("progress = %v", out["progress"])
 	}
 }
+
+// Any member may read the control server's name and running version, and
+// learns only that a newer version is ready, never the offer itself.
+func TestControlInfoForMembers(t *testing.T) {
+	e, _ := newUpdatesEnv(t)
+	c, ws := e.admin()
+	e.do(c, "PUT", "/api/v1/admin/updates/source", map[string]any{"endpoint": "https://r2.example", "bucket": "releases", "keyId": "id1", "secret": "s"})
+	e.do(c, "POST", "/api/v1/admin/updates/check", nil)
+	dev, _ := e.join(c, ws, "dev@example.com", "developer")
+	code, out := e.do(dev, "GET", "/api/v1/control", nil)
+	if code != 200 || out["name"] != "control-01" || out["running"] != "v0.3.0-rc.1" || out["newerReady"] != true {
+		t.Fatalf("member control info = %d %v", code, out)
+	}
+	if _, ok := out["offer"]; ok {
+		t.Fatalf("member saw the offer: %v", out)
+	}
+}
