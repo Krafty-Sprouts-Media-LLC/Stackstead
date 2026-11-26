@@ -159,6 +159,18 @@ export function AppEnvironments({
 					)
 				})}
 			</ul>
+			<section aria-label="Previews" className="mt-7 border-t border-line pt-5">
+				<div className="flex flex-wrap items-center gap-2.5">
+					<h2 className="font-semibold">Previews</h2>
+					<span className="rounded-md bg-sunken px-1.5 text-tag font-medium whitespace-nowrap text-ink-3">
+						Coming soon
+					</span>
+				</div>
+				<p className="mt-1.5 max-w-155 text-note text-ink-3">
+					A preview is a copy for each pull request, at its own address. Stackstead does not run previews yet,
+					so no pull request is listed here, and a fork's pull request has nothing to wait for.
+				</p>
+			</section>
 		</div>
 	)
 }
