@@ -30,8 +30,6 @@ import { DatabaseSettingsPane } from '@/routes/apps/part/database/Settings'
 import { LogsTab } from '@/routes/apps/part/Logs'
 import { MetricsTab } from '@/routes/apps/part/Metrics'
 import { RunsTab } from '@/routes/apps/part/Runs'
-import { DomainsSection } from '@/routes/apps/part/settings/Domains'
-import { VariablesSection } from '@/routes/apps/part/settings/Variables'
 import { TerminalTab } from '@/routes/apps/part/Terminal'
 import { SharedVariables } from '@/routes/apps/SharedVariables'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
@@ -226,14 +224,6 @@ function AppSectionView({
 							/>
 						</Section>
 						<SharedVariables env={current} />
-						<Section
-							title="Each part's own"
-							hint="A part's own value wins over a shared one, and a shared one over one Stackstead sets."
-						>
-							<PartChoice env={current} part={part} href={here} databases={false}>
-								{(s) => <VariablesSection s={s} />}
-							</PartChoice>
-						</Section>
 					</div>
 				)}
 				{section === 'domains' && (
@@ -243,11 +233,6 @@ function AppSectionView({
 								.filter((x) => x.kind !== 'outside')
 								.map((x) => ({ id: x.id, name: x.name }))}
 						/>
-						<Section title="Each part's own" hint="Add a domain to the part it reaches.">
-							<PartChoice env={current} part={part} href={here} databases={false}>
-								{(s) => <DomainsSection s={s} />}
-							</PartChoice>
-						</Section>
 					</div>
 				)}
 				{section === 'way' && (

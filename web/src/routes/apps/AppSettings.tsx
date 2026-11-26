@@ -12,6 +12,7 @@ import {
 	ActivityIcon,
 	BellIcon,
 	ClockIcon,
+	CogIcon,
 	GitBranchIcon,
 	GitPullRequestIcon,
 	GlobeIcon,
@@ -28,8 +29,10 @@ import { copy } from '@/components/copy'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { DeployBehaviour, splitCommand } from '@/routes/apps/part/settings/Behaviour'
+import { DomainsSection } from '@/routes/apps/part/settings/Domains'
 import { useAppNotify } from '@/routes/apps/part/settings/Notify'
 import { SourceSection } from '@/routes/apps/part/settings/Source'
+import { VariablesSection } from '@/routes/apps/part/settings/Variables'
 import { useRefreshService, wsPath } from '@/routes/services/queries'
 import { type Line, SettingsPane, type SettingsSection } from '@/routes/settings/engine'
 import type { NewToken } from '@/routes/settings/queries'
@@ -551,6 +554,8 @@ export function AppSettings({ p, s, sec }: { p: Project; s: Service; sec?: strin
 	const sections: SettingsSection[] = [
 		{ id: 'code', name: 'Code & build', icon: GitBranchIcon, lines: code },
 		{ id: 'parts', name: 'Parts & resources', icon: LayersIcon, lines: parts },
+		{ id: 'variables', name: 'Variables', icon: CogIcon, custom: <VariablesSection s={s} /> },
+		{ id: 'domains', name: 'Domains', icon: GlobeIcon, custom: <DomainsSection s={s} /> },
 		{ id: 'health', name: 'Health & restarts', icon: ActivityIcon, lines: health },
 		{ id: 'addresses', name: 'Addresses', icon: GlobeIcon, lines: addresses },
 		{ id: 'previews', name: 'Previews', icon: GitPullRequestIcon, lines: previews },
