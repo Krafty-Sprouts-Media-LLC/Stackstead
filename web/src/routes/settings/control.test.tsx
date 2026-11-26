@@ -90,7 +90,6 @@ describe('control server', () => {
 					sourceSet: true,
 					endpoint: '',
 					bucket: '',
-					keyId: '',
 					backupSet: true,
 					autoWaiting: '',
 					progress: { version: 'v0.9.0', step: 'downloading', error: '' },
