@@ -171,6 +171,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	tunnels = fleet.NewTunnels(hub)
 	terms = terminals.New(pool, hub)
 	terms.Logf = logf
+	terms.Box = box
 	terms.Register(reg)
 	logs := fleet.NewLogs(hub)
 	// Helpers update themselves to this version, in stages (#52).

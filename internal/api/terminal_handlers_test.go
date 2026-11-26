@@ -48,6 +48,7 @@ func newTerminalEnv(t *testing.T) *env {
 	h := &termHelper{}
 	return newServerEnvChange(t, &healthyServer{}, func(d *api.Deps) {
 		h.m = terminals.New(d.Pool, h)
+		h.m.Box = d.Box
 		h.m.Register(d.Actions)
 		d.Terminals = h.m
 	})

@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -30,6 +31,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -124,8 +126,11 @@ type Event struct {
 
 // Manager keeps the open sessions.
 type Manager struct {
-	Pool    *pgxpool.Pool
-	Hub     Hub
+	Pool *pgxpool.Pool
+	Hub  Hub
+	// Box opens the app's secret values, to hide them in recorded lines;
+	// nil records lines without their text.
+	Box     *secrets.Box
 	Now     func() time.Time
 	Idle    time.Duration // zero means IdleAfter
 	Max     time.Duration // zero means MaxFor
@@ -360,6 +365,7 @@ func (m *Manager) Open(ctx context.Context, reg *actions.Registry, call actions.
 	}
 	o := out.(opened)
 	s := m.start(call, o)
+	s.rec.setClean(m.cleanerFor(ctx, o.Info))
 	if err := m.Hub.Send(ctx, o.Info.ServerID, proto.TypeTermOpen, s.openMessage(t)); err != nil {
 		s.end(EndServer, o.Info.ServerName+" is not connected. Nothing changed on it. Check it in Servers, then open a new terminal.", false)
 		return s, nil
@@ -389,6 +395,7 @@ func (m *Manager) start(call actions.Call, o opened) *Session {
 	s := &Session{m: m, ID: o.ID, Stream: proto.TermStreamBase + m.next, Info: o.Info, call: call,
 		events: make(chan Event, 256), ready: make(chan struct{}), done: make(chan struct{}),
 		opened: now, lastInput: now}
+	s.rec = m.newRecorder(s)
 	m.sessions[s.Stream] = s
 	if !m.watching {
 		m.watching = true
@@ -404,6 +411,7 @@ type Session struct {
 	Stream uint32
 	Info   Info
 	call   actions.Call
+	rec    *recorder
 
 	events chan Event
 	ready  chan struct{}
@@ -468,6 +476,7 @@ func (s *Session) Input(ctx context.Context, data string) error {
 	s.mu.Lock()
 	s.lastInput = s.m.Now()
 	s.mu.Unlock()
+	s.rec.keys([]byte(data))
 	return s.m.Hub.SendFrame(ctx, s.Info.ServerID, s.Stream, []byte(data))
 }
 
@@ -604,6 +613,7 @@ func (m *Manager) Frame(server uuid.UUID, stream uint32, p []byte) {
 	if s == nil || s.Info.ServerID != server {
 		return
 	}
+	s.rec.output(p)
 	s.mu.Lock()
 	b := append(s.pending, p...)
 	cut := completeUTF8(b)
@@ -657,6 +667,7 @@ func (m *Manager) Handle(_ context.Context, server uuid.UUID, env proto.Envelope
 		if json.Unmarshal(env.Body, &o) != nil {
 			return
 		}
+		s.rec.setBash(o.Bash)
 		s.readyOnce.Do(func() {
 			s.mu.Lock()
 			s.first = Event{Type: "opened", Copy: o.Copy, Of: o.Of, As: o.As, ClosesAfter: int(m.idle() / time.Second)}
@@ -673,6 +684,16 @@ func (m *Manager) Handle(_ context.Context, server uuid.UUID, env proto.Envelope
 			reason = EndFailed
 		}
 		s.end(reason, m.wordsFor(s.Info, reason, c.Detail), false)
+	case proto.TypeTermEcho:
+		var e proto.TermEcho
+		if json.Unmarshal(env.Body, &e) == nil {
+			s.rec.setEcho(e.On)
+		}
+	case proto.TypeTermCommand:
+		var c proto.TermCommand
+		if json.Unmarshal(env.Body, &c) == nil && strings.TrimSpace(c.Line) != "" {
+			s.rec.ran(strings.TrimSpace(c.Line))
+		}
 	}
 }
 
