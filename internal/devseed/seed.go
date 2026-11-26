@@ -309,6 +309,9 @@ func (s *seeder) addApps(ctx context.Context) error {
 			return err
 		}
 		s.proj[a.name] = pid
+		if _, err := s.exec(ctx, "project.describe", map[string]any{"projectId": pid, "description": a.what}); err != nil {
+			return err
+		}
 		e, err := s.exec(ctx, "environment.create", map[string]any{"projectId": pid, "name": "production", "serverId": s.server[a.server]})
 		if err != nil {
 			return err

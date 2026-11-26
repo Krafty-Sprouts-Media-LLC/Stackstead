@@ -1,5 +1,5 @@
-// Project actions: create, rename and delete projects, add environments, and
-// limit members to projects.
+// Project actions: create, rename, describe and delete projects, add
+// environments, and limit members to projects.
 package projects
 
 import (
@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -51,6 +52,23 @@ func projectName(s string) (string, error) {
 		return "", actions.Invalid("Keep the project name under 60 characters.")
 	}
 	return name, nil
+}
+
+// descriptionMax is the longest "what" line: one short sentence under the
+// app's name, as in the v6 drawing.
+const descriptionMax = 120
+
+// description returns s as an app's "what" line: trimmed, one line, short.
+// Empty is allowed and clears it.
+func description(s string) (string, error) {
+	d := strings.TrimSpace(s)
+	switch {
+	case strings.ContainsFunc(d, func(r rune) bool { return r < 0x20 || r == 0x7f }):
+		return "", actions.Invalid("Keep the description to one line, for example TV and movie tracker.")
+	case utf8.RuneCountInString(d) > descriptionMax:
+		return "", actions.Invalid(fmt.Sprintf("Keep the description under %d characters. It is one short line under the app's name.", descriptionMax))
+	}
+	return d, nil
 }
 
 func nameTaken(ctx context.Context, tx pgx.Tx, wsID uuid.UUID, name string, except uuid.UUID) (bool, error) {
@@ -119,6 +137,40 @@ func RegisterActions(reg *actions.Registry) {
 			return actions.Result{
 				Output:   map[string]any{"ok": true},
 				Activity: activity.Entry{Summary: "Renamed project " + p.Name + " to " + name, TargetKind: "project", TargetID: p.ID.String()},
+			}, nil
+		},
+	})
+
+	// project.describe sets the app's "what" line. Same role as renaming:
+	// both change how the app is named to everyone in the workspace.
+	reg.Register(actions.Definition{
+		Name: "project.describe", Risk: actions.RiskLow, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				ProjectID   uuid.UUID
+				Description string
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			p, err := Get(ctx, tx, c.Actor, c.WorkspaceID, in.ProjectID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			d, err := description(in.Description)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if _, err := tx.Exec(ctx, `update projects set description = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, p.ID, d); err != nil {
+				return actions.Result{}, err
+			}
+			summary := "Described " + p.Name + " as: " + d
+			if d == "" {
+				summary = "Cleared the description of " + p.Name
+			}
+			return actions.Result{
+				Output:   map[string]any{"ok": true, "description": d},
+				Activity: activity.Entry{Summary: summary, TargetKind: "project", TargetID: p.ID.String()},
 			}, nil
 		},
 	})

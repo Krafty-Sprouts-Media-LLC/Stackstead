@@ -212,3 +212,63 @@ func TestVisibleToIntersectsKeyAndPerson(t *testing.T) {
 		t.Fatal("the dashboard (no key) for a limited member saw everything")
 	}
 }
+
+func TestProjectDescribe_SetsReadsAndClears(t *testing.T) {
+	f := setup(t)
+	id := f.project(t, "Bingegy")
+	ctx := context.Background()
+	out, err := f.exec(t, owner, "project.describe", map[string]any{"projectId": id, "description": "  TV and movie tracker  "})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out["description"] != "TV and movie tracker" {
+		t.Fatalf("output = %v, want the trimmed line", out)
+	}
+	p, err := projects.Get(ctx, f.pool, owner, f.ws, id)
+	if err != nil || p.Description != "TV and movie tracker" {
+		t.Fatalf("Get = %q, %v", p.Description, err)
+	}
+	list, err := projects.List(ctx, f.pool, owner, f.ws)
+	if err != nil || len(list) != 1 || list[0].Description != "TV and movie tracker" {
+		t.Fatalf("List = %+v, %v", list, err)
+	}
+	var summary string
+	if err := f.pool.QueryRow(ctx, `select summary from activity where workspace_id = $1 and action = 'project.describe'`, f.ws).Scan(&summary); err != nil {
+		t.Fatal(err)
+	}
+	if summary != "Described Bingegy as: TV and movie tracker" {
+		t.Fatalf("activity = %q", summary)
+	}
+	if _, err := f.exec(t, owner, "project.describe", map[string]any{"projectId": id, "description": ""}); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := projects.Get(ctx, f.pool, owner, f.ws, id); p.Description != "" {
+		t.Fatalf("after clearing = %q", p.Description)
+	}
+}
+
+func TestProjectDescribe_Refusals(t *testing.T) {
+	f := setup(t)
+	id := f.project(t, "Bingegy")
+	ctx := context.Background()
+	var invalid *actions.InvalidError
+	for _, bad := range []string{"two\nlines", strings.Repeat("a", 121)} {
+		if _, err := f.exec(t, owner, "project.describe", map[string]any{"projectId": id, "description": bad}); !errors.As(err, &invalid) {
+			t.Fatalf("%q: err = %v, want invalid", bad, err)
+		}
+	}
+	// 120 characters of a multi-byte script still fit: the limit counts characters.
+	if _, err := f.exec(t, owner, "project.describe", map[string]any{"projectId": id, "description": strings.Repeat("é", 120)}); err != nil {
+		t.Fatalf("120 characters: %v", err)
+	}
+	// A developer may not describe; another workspace sees no such project.
+	dev := person(tenancy.RoleDeveloper, uuid.Must(uuid.NewV7()))
+	if _, err := f.exec(t, dev, "project.describe", map[string]any{"projectId": id, "description": "x"}); err == nil {
+		t.Fatal("a developer described the app")
+	}
+	other, _ := tenancy.NewStore(f.pool).CreateWorkspace(ctx, f.pool, "Other")
+	raw, _ := json.Marshal(map[string]any{"projectId": id, "description": "x"})
+	if _, err := f.reg.Execute(ctx, "project.describe", actions.Call{Actor: owner, WorkspaceID: other.ID, Input: raw}); !errors.Is(err, projects.ErrNotFound) {
+		t.Fatalf("other workspace: err = %v, want not found", err)
+	}
+}

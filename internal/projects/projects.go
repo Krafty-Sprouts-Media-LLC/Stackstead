@@ -30,6 +30,9 @@ type Project struct {
 	// Slug is its short name in the dashboard's addresses, unique in its workspace (migration 00038).
 	Slug      string
 	CreatedAt time.Time
+	// Description is the app's "what" line, one short sentence; empty when
+	// not given (migration 00052).
+	Description string
 }
 
 // Environment is one copy of a project (production, staging) on one server.
@@ -86,7 +89,7 @@ func Can(ctx context.Context, q db.Querier, a actions.Actor, wsID, projectID uui
 
 func scanProject(r pgx.Row) (Project, error) {
 	var p Project
-	err := r.Scan(&p.ID, &p.WorkspaceID, &p.Name, &p.Slug, &p.CreatedAt)
+	err := r.Scan(&p.ID, &p.WorkspaceID, &p.Name, &p.Slug, &p.CreatedAt, &p.Description)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Project{}, ErrNotFound
 	}
@@ -95,7 +98,7 @@ func scanProject(r pgx.Row) (Project, error) {
 
 // Get returns one project the person may see.
 func Get(ctx context.Context, q db.Querier, a actions.Actor, wsID, id uuid.UUID) (Project, error) {
-	p, err := scanProject(q.QueryRow(ctx, `select id, workspace_id, name, slug, created_at from projects where workspace_id = $1 and id = $2`, wsID, id))
+	p, err := scanProject(q.QueryRow(ctx, `select id, workspace_id, name, slug, created_at, description from projects where workspace_id = $1 and id = $2`, wsID, id))
 	if err != nil {
 		return Project{}, err
 	}
@@ -115,7 +118,7 @@ func List(ctx context.Context, q db.Querier, a actions.Actor, wsID uuid.UUID) ([
 	if err != nil {
 		return nil, err
 	}
-	rows, err := q.Query(ctx, `select id, workspace_id, name, slug, created_at from projects
+	rows, err := q.Query(ctx, `select id, workspace_id, name, slug, created_at, description from projects
 		where workspace_id = $1 and ($2 or id = any($3)) order by lower(name)`, wsID, all, ids)
 	if err != nil {
 		return nil, err

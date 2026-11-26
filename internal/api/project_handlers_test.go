@@ -325,3 +325,27 @@ func TestProjectAPI_ServiceShowsItsGroup(t *testing.T) {
 		t.Fatalf("group has no watchPattern: %v", grp)
 	}
 }
+
+func TestProjectAPI_Description(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	base := "/api/v1/workspaces/" + ws
+	_, p := e.do(owner, "POST", base+"/projects", map[string]any{"name": "Bingegy"})
+	id := p["id"].(string)
+
+	code, out := e.do(owner, "PUT", base+"/projects/"+id+"/description", map[string]any{"description": "TV and movie tracker"})
+	if code != 200 || out["description"] != "TV and movie tracker" {
+		t.Fatalf("describe = %d %v", code, out)
+	}
+	_, list := e.do(owner, "GET", base+"/projects", nil)
+	if got := list["projects"].([]any)[0].(map[string]any)["description"]; got != "TV and movie tracker" {
+		t.Fatalf("listed description = %v", got)
+	}
+	if code, out := e.do(owner, "PUT", base+"/projects/"+id+"/description", map[string]any{"description": "two\nlines"}); code != 422 {
+		t.Fatalf("two lines = %d %v, want 422", code, out)
+	}
+	dev, _ := e.join(owner, ws, "dev@example.com", "developer")
+	if code, _ := e.do(dev, "PUT", base+"/projects/"+id+"/description", map[string]any{"description": "x"}); code != 403 {
+		t.Fatalf("developer describing = %d, want 403", code)
+	}
+}
