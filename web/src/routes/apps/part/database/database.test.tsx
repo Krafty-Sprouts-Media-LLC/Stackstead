@@ -359,6 +359,106 @@ describe("a database part's Settings", () => {
 		await waitFor(() => expect(asked).toEqual({ version: '18' }))
 	})
 
+	const RUN = {
+		id: 'r1',
+		kind: 'rehearsal',
+		from: '17',
+		to: '18',
+		state: 'passed',
+		rowsMatch: true,
+		queriesMatch: true,
+		tables: 12,
+		took: 180000,
+		differences: [],
+		reason: '',
+		startedAt: '2026-11-26T10:00:00Z',
+		endedAt: '2026-11-26T10:03:00Z',
+		keptUntil: null,
+		wentBackAt: null,
+		canGoBack: false,
+	}
+
+	it('opens Upgrade now after a passed try, confirmed, for owners only', async () => {
+		let asked: unknown
+		api('owner', PG, {
+			[`GET ${W}/services/d1/upgrade`]: { body: { run: RUN } },
+			[`POST ${W}/databases/d1/upgrade/run`]: (b) => {
+				asked = b
+				return { status: 202, body: { upgrading: true, minutes: 6 } }
+			},
+		})
+		renderAt(SETTINGS)
+		expect(
+			await screen.findByText(
+				'PostgreSQL 18 tried on a copy: the same rows in all 12 tables and the same answers. The move took about 3 minutes.',
+				{},
+				{ timeout: 5000 },
+			),
+		).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Upgrade now' }))
+		const dialog = await screen.findByRole('alertdialog')
+		expect(within(dialog).getByText(/stop while it moves, for about 6 minutes/)).toBeInTheDocument()
+		expect(within(dialog).getByText(/old data is kept for 7 days/)).toBeInTheDocument()
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Upgrade now' }))
+		await waitFor(() => expect(asked).toEqual({ version: '18' }))
+	})
+
+	it('admins see how a try went, without Upgrade now', async () => {
+		api('admin', PG, { [`GET ${W}/services/d1/upgrade`]: { body: { run: RUN } } })
+		renderAt(SETTINGS)
+		expect(
+			await screen.findByText(/PostgreSQL 18 tried on a copy/, {}, { timeout: 5000 }),
+		).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Upgrade now' })).not.toBeInTheDocument()
+	})
+
+	it('says when an upgrade is under way', async () => {
+		api('owner', PG, {
+			[`GET ${W}/services/d1/upgrade`]: {
+				body: { run: { ...RUN, kind: 'upgrade', state: 'running', took: 360000, endedAt: null } },
+			},
+		})
+		renderAt(SETTINGS)
+		expect(
+			await screen.findByText(
+				'Upgrading its database to PostgreSQL 18: back in about 6 minutes.',
+				{},
+				{ timeout: 5000 },
+			),
+		).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: 'Try on a copy' })).toBeDisabled()
+	})
+
+	it('goes back within 7 days, warning that writes since are lost', async () => {
+		let went = false
+		api(
+			'owner',
+			{ engine: 'postgres', version: '18' },
+			{
+				[`GET ${W}/services/d1/upgrade`]: {
+					body: { run: { ...RUN, kind: 'upgrade', keptUntil: '2026-12-03T10:03:00Z', canGoBack: true } },
+				},
+				[`POST ${W}/databases/d1/upgrade/back`]: () => {
+					went = true
+					return { status: 202, body: { goingBack: true, to: '17' } }
+				},
+			},
+		)
+		renderAt(SETTINGS)
+		expect(
+			await screen.findByText(
+				/Upgraded from PostgreSQL 17. The old data is kept until/,
+				{},
+				{ timeout: 5000 },
+			),
+		).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Go back to 17' }))
+		const dialog = await screen.findByRole('alertdialog')
+		expect(within(dialog).getByText(/Anything written since is lost/)).toBeInTheDocument()
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Go back' }))
+		await waitFor(() => expect(went).toBe(true))
+	})
+
 	it('shows Redis settings for a Redis part, and no version change', async () => {
 		api('owner', { engine: 'redis', version: '8', redis: { policy: 'allkeys-lru', persistence: 'aof' } })
 		renderAt(SETTINGS)
