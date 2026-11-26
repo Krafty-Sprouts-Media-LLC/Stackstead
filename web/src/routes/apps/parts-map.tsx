@@ -3,7 +3,18 @@
 // link: visitors to a part with an address, a part to a database it uses.
 // Clicking a part opens it in place and dims what it does not touch. Below
 // 768 px the same parts are a list instead.
-import { ClockIcon, CogIcon, DatabaseIcon, GlobeIcon, UsersIcon } from 'lucide-react'
+import {
+	ClockIcon,
+	CogIcon,
+	DatabaseIcon,
+	FolderIcon,
+	GlobeIcon,
+	NetworkIcon,
+	SearchIcon,
+	TriangleAlertIcon,
+	UsersIcon,
+	ZapIcon,
+} from 'lucide-react'
 import { DATA_ROLES, type MapPart } from '@/api/app-map'
 import { Dot, type DotTone } from '@/components/dot'
 import { cn } from '@/lib/utils'
@@ -47,13 +58,26 @@ export function partUse(p: MapPart): string {
 
 const NODE_H = 66
 
-/** The icon for what a part does (v6 partIcon). */
+/** The icon for what a part does (v6 partIcon): one per role. */
 export function PartIcon({ role, className }: { role: MapPart['role']; className?: string }) {
 	const cls = cn('size-4 text-ink-3', className)
-	if (DATA_ROLES.includes(role)) return <DatabaseIcon className={cls} aria-hidden="true" />
-	if (role === 'job') return <ClockIcon className={cls} aria-hidden="true" />
-	if (role === 'worker') return <CogIcon className={cls} aria-hidden="true" />
-	return <GlobeIcon className={cls} aria-hidden="true" />
+	const Icon =
+		role === 'database'
+			? DatabaseIcon
+			: role === 'cache'
+				? ZapIcon
+				: role === 'search'
+					? SearchIcon
+					: role === 'files'
+						? FolderIcon
+						: role === 'proxy'
+							? NetworkIcon
+							: role === 'job'
+								? ClockIcon
+								: role === 'worker'
+									? CogIcon
+									: GlobeIcon
+	return <Icon className={cls} aria-hidden="true" />
 }
 
 /** The map of an app's parts. */
@@ -66,27 +90,46 @@ export function PartsMap({
 	selected: string | null
 	onSelect: (id: string) => void
 }) {
-	const code = parts.filter((p) => !DATA_ROLES.includes(p.role))
+	const proxies = parts.filter((p) => p.role === 'proxy')
+	const code = parts.filter((p) => !DATA_ROLES.includes(p.role) && p.role !== 'proxy')
 	const data = parts.filter((p) => DATA_ROLES.includes(p.role))
 	const pub = parts.some((p) => p.public)
-	const cols = [pub ? 'visitors' : null, code.length ? 'code' : null, data.length ? 'data' : null].filter(
-		Boolean,
-	) as string[]
-	const X = cols.length === 3 ? [9, 42, 78] : cols.length === 2 ? [14, 66] : [40]
+	const cols = [
+		pub ? 'visitors' : null,
+		proxies.length ? 'proxy' : null,
+		code.length ? 'code' : null,
+		data.length ? 'data' : null,
+	].filter(Boolean) as string[]
+	const X =
+		cols.length === 4
+			? [7, 36, 64, 91]
+			: cols.length === 3
+				? [9, 42, 78]
+				: cols.length === 2
+					? [14, 66]
+					: [40]
 	const xOf = (c: string) => X[cols.indexOf(c)]
-	const most = Math.max(1, code.length, data.length)
+	const most = Math.max(1, proxies.length, code.length, data.length)
 	const H = Math.max(230, most * NODE_H + 60)
 	const yOf = (i: number, n: number) => 46 + ((i + 0.5) * (H - 60)) / n
 	const pos = new Map<string, { x: number; y: number }>()
+	for (const [i, p] of proxies.entries()) pos.set(p.id, { x: xOf('proxy'), y: yOf(i, proxies.length) })
 	for (const [i, p] of code.entries()) pos.set(p.id, { x: xOf('code'), y: yOf(i, code.length) })
 	for (const [i, p] of data.entries()) pos.set(p.id, { x: xOf('data'), y: yOf(i, data.length) })
 	if (pub) pos.set('visitors', { x: xOf('visitors'), y: H / 2 + 8 })
 	const wires: { id: string; from: string; to: string; bad: boolean }[] = []
-	for (const p of parts) {
-		if (p.public && pub) wires.push({ id: `visitors>${p.id}`, from: 'visitors', to: p.id, bad: false })
+	// Visitors arrive at the proxy when there is one, else at the parts with an address; the proxy
+	// then passes them to each of those parts (v6: visitors > proxy > web).
+	const front = proxies.length ? proxies : parts.filter((p) => p.public)
+	if (pub)
+		for (const f of front) wires.push({ id: `visitors>${f.id}`, from: 'visitors', to: f.id, bad: false })
+	if (proxies.length)
+		for (const px of proxies)
+			for (const p of parts.filter((q) => q.public && q.role !== 'proxy'))
+				wires.push({ id: `${px.id}>${p.id}`, from: px.id, to: p.id, bad: false })
+	for (const p of parts)
 		for (const t of p.reaches)
 			if (pos.has(t)) wires.push({ id: `${p.id}>${t}`, from: p.id, to: t, bad: partState(p).tone === 'err' })
-	}
 	const near = new Set<string>()
 	if (selected) {
 		near.add(selected)
@@ -94,7 +137,13 @@ export function PartsMap({
 	}
 	const dim = (id: string) => !!selected && !near.has(id)
 	const zone = (c: string) =>
-		c === 'visitors' ? 'Internet' : c === 'code' ? 'Runs its code' : 'Keeps its data'
+		c === 'visitors'
+			? 'Internet'
+			: c === 'proxy'
+				? 'In front of the app'
+				: c === 'code'
+					? 'Runs its code'
+					: 'Keeps its data'
 	return (
 		<>
 			{/* biome-ignore lint/a11y/useSemanticElements: a drawing of positioned parts, not a form; a fieldset would bring a form's meaning. */}
@@ -187,11 +236,12 @@ export function PartsMap({
 							type="button"
 							aria-pressed={selected === p.id}
 							aria-label={`${p.name}, ${st.word}`}
-							title={`${st.word}. ${p.public ? 'Reached from the internet.' : 'Private, found by name.'}`}
+							title={`${st.word}. ${p.outside ? `${p.where ?? 'Off the server'}.` : p.public ? 'Reached from the internet.' : 'Private, found by name.'}${p.exception ? ` Exception: ${p.exception}` : ''}`}
 							onClick={() => onSelect(p.id)}
 							className={cn(
 								'absolute w-44 -translate-x-1/2 -translate-y-1/2 rounded-xl bg-bg px-3 py-2 text-left shadow-xs ring-1 ring-line transition hover:ring-line-strong aria-pressed:ring-2 aria-pressed:ring-brand',
 								st.tone === 'err' && 'ring-err',
+								p.outside && 'bg-transparent shadow-none ring-0 border border-dashed border-line-strong',
 								dim(p.id) && 'opacity-35',
 							)}
 							style={{ left: `${at.x}%`, top: at.y }}
@@ -199,7 +249,15 @@ export function PartsMap({
 							<span className="flex items-center gap-1.5 text-ui font-semibold">
 								<PartIcon role={p.role} />
 								<span className="truncate">{p.name}</span>
-								<Dot tone={st.tone} className="ml-auto" />
+								{p.exception ? (
+									<TriangleAlertIcon
+										className="ml-auto size-3.5 text-warn"
+										aria-label={`Exception: ${p.exception}`}
+										role="img"
+									/>
+								) : (
+									!p.outside && <Dot tone={st.tone} className="ml-auto" />
+								)}
 							</span>
 							{p.role === 'web' && p.replicas > 1 && (
 								<span className="mt-1 flex gap-1" role="img" aria-label={`${p.replicas} copies`}>
