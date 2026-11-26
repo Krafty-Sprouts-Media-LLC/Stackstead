@@ -188,3 +188,22 @@ func mailActivity(m *Mail) activity.Entry {
 	return activity.Entry{Summary: "Saved the mail service (" + m.Host + ", from " + m.From + "). Email starts once a test message arrives.",
 		TargetKind: "notification-mail", TargetID: m.ID.String()}
 }
+
+// providers names the common providers by their SMTP host.
+var providers = []struct{ part, name string }{
+	{"zeptomail", "ZeptoMail"}, {"resend", "Resend"}, {"postmarkapp", "Postmark"}, {"amazonaws", "Amazon SES"},
+	{"mailgun", "Mailgun"}, {"brevo", "Brevo"}, {"sendinblue", "Brevo"}, {"sendgrid", "SendGrid"}, {"sparkpost", "SparkPost"},
+	{"mailjet", "Mailjet"}, {"smtp2go", "SMTP2GO"}, {"gmail", "Gmail"}, {"office365", "Microsoft 365"}, {"outlook", "Microsoft 365"},
+}
+
+// ProviderName is a mail service's provider as people say it ("ZeptoMail"),
+// else its host.
+func ProviderName(host string) string {
+	h := strings.ToLower(host)
+	for _, p := range providers {
+		if strings.Contains(h, p.part) {
+			return p.name
+		}
+	}
+	return host
+}
