@@ -4,7 +4,7 @@
 
 **Goal:** Every managed PostgreSQL sends its changes off the server as they happen (WAL-G), so any second of the last 7 days can be restored into a test copy and swapped in with an undo point; the window is measured and shown; named moments; an alert when sending stops; the database is kept up if sending stays down.
 
-**Architecture:** WAL-G runs inside the database container from `archive_command`, reading its key and storage settings from a file the helper writes to a memory-only mount. Base backups are helper jobs in the backup slot, one prefix per generation. The helper reports the window every minute; the control server stores and shows it and raises the alert. Restoring to a moment is a new point kind in the existing restore state machine.
+**Architecture (changed by the owner's spool decision, 2026-11-26; see the design, sections 5.1 and 7):** `archive_command` only copies WAL into a per-database spool folder; the helper sends it with WAL-G from outside the container, and fetches for restores the same way. No key or storage secret is ever inside a database container. Where a task below names the old memory-only key file, read it as the spool. ~~WAL-G runs inside the database container from `archive_command`, reading its key and storage settings from a file the helper writes to a memory-only mount.~~ Base backups are helper jobs in the backup slot, one prefix per generation. The helper reports the window every minute; the control server stores and shows it and raises the alert. Restoring to a moment is a new point kind in the existing restore state machine.
 
 **Tech Stack:** Go 1.27, pgx v5, goose, WAL-G, MinIO in CI for tests, the helper's Docker driver, React 19, the settings engine, vitest, Biome.
 
@@ -71,7 +71,7 @@
 - Test: `internal/backups/window_test.go`, `internal/agent/walg_test.go`
 
 **Interfaces:**
-- Produces: `backups.Window(ctx, q, db) (from, to time.Time, sending bool, lastSent time.Time, err error)` across generations; `GET …/services/{id}/pitr` → `{from, to, sending, lastSentAt, stoppedAt, bytes, generations}`; the disk guard switches `archive_command` to report success without sending (via the key file's companion flag, no restart) and records `end_reason = 'disk'`.
+- Produces: `backups.Window(ctx, q, db) (from, to time.Time, sending bool, lastSent time.Time, err error)` across generations; `GET …/services/{id}/pitr` → `{from, to, sending, lastSentAt, stoppedAt, bytes, generations}`; the disk guard has the helper remove spooled files unsent (it counts the spool and `pg_wal`; no restart) and records `end_reason = 'disk'`.
 
 - [ ] **Step 1:** Failing tests: newest second is the last confirmed send, never now; stopped when a file waits over 5 minutes or the last attempt failed with none after; the alert's words ("stopped sending its changes, 12 minutes ago. You can still go back to any second up to 14:20, but not after.") and its clearing words; Review Focus 5 (guard at 90% disk or 2 GB waiting: drops past the limit only, words "To keep Telema's PostgreSQL running, Stackstead stopped keeping its changes at 15:42 …", in Activity; recovery starts a new generation at once and clears the alert); the window spans generations.
 - [ ] **Step 2:** Run: FAIL.

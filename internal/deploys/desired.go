@@ -139,6 +139,13 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 			}
 			any = true
 			d.Services = append(d.Services, ds)
+			// Where a database that keeps every change sends it: beside
+			// the service, never in it (proto.Archive).
+			if e.d.Archive != nil {
+				if a, ok := e.d.Archive(ctx, q, serverID, s); ok && proto.Archives(ds.Command) {
+					d.Archives = append(d.Archives, a)
+				}
+			}
 			for _, m := range ds.Volumes {
 				if !volumes[m.Volume] {
 					volumes[m.Volume] = true

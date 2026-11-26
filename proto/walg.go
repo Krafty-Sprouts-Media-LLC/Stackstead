@@ -1,0 +1,93 @@
+package proto
+
+import "slices"
+
+// Sending a PostgreSQL database's changes off the server as they happen
+// (Phase 9 point-in-time, docs/superpowers/specs/2026-11-26-phase-9-point-in-time-design.md).
+// No storage secret and no WAL-G key is ever inside a database's container
+// (owner's decision, 2026-11-26): archive_command only copies each WAL file
+// into the database's spool folder, and the helper, outside the container,
+// sends it with WAL-G and removes it once the storage has it.
+const (
+	// WALSpoolDir is the database's spool folder inside its container. Each
+	// timeline has a folder of its own there (WALSpoolPath).
+	WALSpoolDir = "/var/lib/stackstead/walspool"
+	// ArchiveOnFlag is the setting that turns archiving on; a copy gets
+	// ArchiveOffFlag in its place.
+	ArchiveOnFlag  = "archive_mode=on"
+	ArchiveOffFlag = "archive_mode=off"
+)
+
+// WALSpoolPath is where archive_command puts one timeline's files. A
+// timeline is the database's history since it was made, or since a restore,
+// an Undo or a major version upgrade replaced its data: a copy that starts
+// on replaced data spools into another folder, which the helper sends to
+// another place, so it can never send into the place the data it replaced
+// sent to.
+func WALSpoolPath(timeline string) string { return WALSpoolDir + "/" + timeline }
+
+// ValidTimeline reports whether t can name a timeline folder.
+func ValidTimeline(t string) bool {
+	if t == "" || len(t) > 64 {
+		return false
+	}
+	for _, c := range t {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && c != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+// ArchiveFlags are the PostgreSQL settings that spool each change for one
+// timeline. The copy is made under a dot name, flushed to disk, renamed and
+// the folder flushed, and only then does archive_command succeed, so
+// PostgreSQL keeps a WAL file until the spooled copy is safe. A missing
+// folder fails the copy, and PostgreSQL keeps the file and tries again.
+// archive_timeout spools at least once a minute while there are writes.
+func ArchiveFlags(timeline string) []string {
+	d := WALSpoolPath(timeline)
+	return []string{
+		"-c", ArchiveOnFlag,
+		"-c", "archive_command=cp %p " + d + "/.%f.part && sync " + d + "/.%f.part && mv -f " + d + "/.%f.part " + d + "/%f && sync " + d,
+		"-c", "archive_timeout=60s",
+	}
+}
+
+// Archives reports whether a container started with cmd sends its changes.
+func Archives(cmd []string) bool { return slices.Contains(cmd, ArchiveOnFlag) }
+
+// ArchiveOff is cmd with archiving off: what a test copy of a database runs,
+// so it never writes into live's archive.
+func ArchiveOff(cmd []string) []string {
+	out := slices.Clone(cmd)
+	for i, a := range out {
+		if a == ArchiveOnFlag {
+			out[i] = ArchiveOffFlag
+		}
+	}
+	return out
+}
+
+// Archive is where the helper sends one database's spooled changes. It
+// travels in Desired, beside the services and never inside one, so it is
+// not part of a version's spec, never reaches the container and a test copy
+// never gets it.
+type Archive struct {
+	ServiceID string `json:"serviceId"`
+	// Timeline names the spool folder (WALSpoolPath).
+	Timeline string `json:"timeline"`
+	// Off means no backup policy covers the database: nothing is kept, and
+	// the helper removes spooled files without sending them.
+	Off bool `json:"off,omitempty"`
+	// Keep means the control server could not say this time (a passing
+	// error): the helper goes on as it was, and spooled files wait.
+	Keep bool `json:"keep,omitempty"`
+	// Repo is the policy's first storage; WAL-G writes under Prefix in its
+	// bucket (stackstead/wal/<database id>/<timeline>).
+	Repo   Repo   `json:"repo,omitzero"`
+	Prefix string `json:"prefix,omitempty"`
+	// Wrapped is the workspace backup key, wrapped to this helper. The
+	// helper derives the database's WAL-G key from it in memory.
+	Wrapped []byte `json:"wrapped,omitempty"`
+}

@@ -214,7 +214,10 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Auth: func(ctx context.Context, q db.Querier, ws uuid.UUID, image string) (*proto.RegistryAuth, error) {
 			return registry.AuthFor(ctx, q, box, ws, image)
 		},
-		Checks: []deploys.Check{registry.ImageCheck(registry.Client{}, box), domains.DNSWarnings(net.DefaultResolver)},
+		// Where each database that keeps every change sends it (Phase 9
+		// point-in-time): its storage and the key wrapped to its server.
+		Archive: (&backups.Deps{Pool: pool, Box: box, Logf: logf}).ArchiveFor,
+		Checks:  []deploys.Check{registry.ImageCheck(registry.Client{}, box), domains.DNSWarnings(net.DefaultResolver)},
 		Automatic: func(ctx context.Context, q db.Querier, s services.Service) (map[string]variables.Automatic, error) {
 			out, err := databases.Automatic(box)(ctx, q, s)
 			if err != nil {

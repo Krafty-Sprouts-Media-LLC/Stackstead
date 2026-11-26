@@ -50,6 +50,13 @@ var (
 // only takes effect at a start (the image's entrypoint still runs first).
 var StatementsCommand = []string{"postgres", "-c", "shared_preload_libraries=pg_stat_statements"}
 
+// ArchiveCommand is StatementsCommand that also sends each change off the
+// server with WAL-G (proto.ArchiveFlags), for one timeline, so it can go
+// back to any second. Archiving, too, only takes effect at a start.
+func ArchiveCommand(timeline string) []string {
+	return append(slices.Clone(StatementsCommand), proto.ArchiveFlags(timeline)...)
+}
+
 // Paths inside the database containers.
 const (
 	PostgresPasswordFile = "/run/secrets/postgres_password"
@@ -74,6 +81,16 @@ type Settings struct {
 	// time goes). New databases have it; older ones get it with Turn on,
 	// which restarts the database once.
 	Statements bool `json:"statements,omitempty"`
+	// Archive is whether a PostgreSQL database sends each change off the
+	// server as it happens (going back to any second). Databases get it
+	// with Turn on, which restarts them once (new ones too, until the
+	// disk guard lands).
+	// Timeline names its history since it was made, or since a restore, an
+	// Undo or an upgrade replaced its data: each has its own spool folder
+	// (proto.WALSpoolPath) and its own place in the storage, so two
+	// histories never mix.
+	Archive  bool   `json:"archive,omitempty"`
+	Timeline string `json:"timeline,omitempty"`
 	// User and DBName are a Postgres database's user and database; empty
 	// means app. Only an imported database has others: it keeps its own.
 	User   string `json:"user,omitempty"`
@@ -206,6 +223,9 @@ func plan(d *Settings, name string) (image, tag string, st services.Settings, er
 		var path string
 		image, tag, path = postgresImage(*d)
 		st.Port = 5432
+		// Sending each change (going back to any second) is turned on per
+		// database until the disk guard keeps a database up when sending
+		// stops (Phase 9 point-in-time, task 3).
 		st.Command = StatementsCommand
 		d.Statements = true
 		st.Volumes = []services.Volume{{Name: "db-" + name, Path: path}}
