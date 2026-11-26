@@ -7,6 +7,13 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Before you update
+- **The disk alert is now a forecast.** A disk over 85% full that is not filling no longer raises an alert. You hear when, at its pace over the last 7 days, it will be full within 14 days (Tell me today), or within 3 days (Wake me). **Disk nearly full** at 95% is unchanged.
+
+### Added
+- **Alerts that know what is usual.** Stackstead learns each app's usual hour by hour of the week, in your time zone, from the last 4 weeks, leaving out hours of trouble and deploys. It then tells you when an app answers **much slower than usual**, when **many more requests fail than usual**, and when **visitors stop coming**, with the usual in its words ("on a Wednesday morning it is usually 300 ms"). Nothing got quieter: over 5% failing is still an outage, and until an hour has 2 weeks of history the fixed numbers (3 seconds, 5%) apply. Guide: [Alerts and uptime](docs/site/src/content/docs/alerts-and-uptime.md#what-usual-means).
+- **When a disk will be full.** A server's **Disk** figure says "full in about 21 days", or "not filling".
+
 ## [0.9.0-rc.1] - 2026-11-26
 
 The first piece of Phase 9: terminals, inside an app's running parts and on a server, with every line recorded, dangerous commands stopped first, and a switch to turn them off per server. Also the first rebuilds from the v6 review: the dashboard's frame, Find anything, the New menu and the Assistant panel. Update with the **Update** button; helpers update themselves. Try it on a test server before production.
