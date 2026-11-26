@@ -17,6 +17,7 @@ import { Meter } from '@/components/meter'
 import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { DatabaseConnect } from '@/routes/apps/part/database/Connect'
+import { DatabaseNumbers } from '@/routes/apps/part/database/Numbers'
 import { useServiceLogs } from '@/routes/apps/part/Logs'
 import { partState, partUse } from '@/routes/apps/parts-map'
 
@@ -58,6 +59,7 @@ export function PartPanel({
 	part,
 	onClose,
 	developer = true,
+	admin = false,
 	env,
 }: {
 	ws: string
@@ -67,6 +69,8 @@ export function PartPanel({
 	onClose: () => void
 	/** Logs and settings need a developer; viewers get the pages they may open. */
 	developer?: boolean
+	/** Admins and owners may turn on where a database's time goes. */
+	admin?: boolean
 	/** The environment shown, by name, when it is not the first: every link keeps it. */
 	env?: string
 }) {
@@ -163,6 +167,7 @@ export function PartPanel({
 					<p className="text-ui">{part.public ? part.domains.join(', ') : 'No, only by the app’s parts'}</p>
 				</div>
 			</div>
+			{db && <DatabaseNumbers ws={ws} id={part.id} redis={part.role === 'cache'} admin={admin} />}
 			{(address || db) && (
 				<div className="mt-3.5 flex flex-wrap items-center gap-2 text-note">
 					{address && <span className="text-ink-3">From the app’s parts</span>}

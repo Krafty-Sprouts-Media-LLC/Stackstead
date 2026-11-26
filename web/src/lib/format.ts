@@ -9,6 +9,19 @@ export function gb(bytes: number): string {
 	return `${v < 10 ? v.toFixed(1) : Math.round(v)} GB`
 }
 
+/** Bytes for people, at most three figures: "412 KB", "61 MB", "2.4 GB". */
+export function size(bytes: number): string {
+	const units = ['bytes', 'KB', 'MB', 'GB', 'TB']
+	let v = Math.abs(bytes)
+	let i = 0
+	while (v >= 1024 && i < units.length - 1) {
+		v /= 1024
+		i++
+	}
+	const n = i > 0 && v < 10 ? v.toFixed(1) : String(Math.round(v))
+	return `${bytes < 0 ? '-' : ''}${n} ${units[i]}`
+}
+
 /** used as a whole percentage of total (0 when total is unknown). */
 export function pct(used: number, total: number): number {
 	return total > 0 ? Math.round((used / total) * 100) : 0
