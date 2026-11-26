@@ -10,7 +10,7 @@ import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { SearchIcon } from 'lucide-react'
 import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { projectsQuery, workspaceDeploymentsQuery } from '@/api/apps'
+import { projectsQuery } from '@/api/apps'
 import { api } from '@/api/client'
 import { type MissingServer, searchWorkspaceLogs, type WorkspaceLogHit } from '@/api/observe'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
@@ -23,7 +23,6 @@ import { cn } from '@/lib/utils'
 import { partHref } from '@/routes/apps/PartChoice'
 import { dot } from '@/routes/apps/part/tone'
 import { serviceTone } from '@/routes/projects/queries'
-import { serversQuery } from '@/routes/servers/queries'
 import { useWorkspace } from '@/workspace'
 
 /** One thing the workspace search found. */
@@ -150,8 +149,6 @@ function Box({ close }: { close: () => void }) {
 
 	const searching = typed.length >= 2
 	const found = useQuery({ ...searchQuery(id, typed), enabled: !!id && searching })
-	const servers = useQuery({ ...serversQuery(id), enabled: !!id })
-	const deps = useQuery({ ...workspaceDeploymentsQuery(id, 'limit=50'), enabled: !!id })
 	const projects = useQuery({ ...projectsQuery(id), enabled: !!id })
 
 	const go = (o: Pick<Option, 'href' | 'label' | 'hint'>) => {
@@ -366,8 +363,6 @@ function Box({ close }: { close: () => void }) {
 		chosen,
 		searching,
 		found.data,
-		servers.data,
-		deps.data,
 		projects.data,
 		id,
 		ws,
