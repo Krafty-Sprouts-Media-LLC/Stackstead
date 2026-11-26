@@ -3,7 +3,7 @@
 // link: visitors to a part with an address, a part to a database it uses.
 // Clicking a part opens it in place and dims what it does not touch. Below
 // 768 px the same parts are a list instead.
-import { DatabaseIcon, GlobeIcon, UsersIcon } from 'lucide-react'
+import { ClockIcon, CogIcon, DatabaseIcon, GlobeIcon, UsersIcon } from 'lucide-react'
 import type { MapPart } from '@/api/app-map'
 import { Dot, type DotTone } from '@/components/dot'
 import { cn } from '@/lib/utils'
@@ -45,6 +45,15 @@ export function partUse(p: MapPart): string {
 
 const NODE_H = 66
 
+/** The icon for what a part does (v6 partIcon). */
+export function PartIcon({ role, className }: { role: MapPart['role']; className?: string }) {
+	const cls = cn('size-4 text-ink-3', className)
+	if (role === 'database') return <DatabaseIcon className={cls} aria-hidden="true" />
+	if (role === 'job') return <ClockIcon className={cls} aria-hidden="true" />
+	if (role === 'worker') return <CogIcon className={cls} aria-hidden="true" />
+	return <GlobeIcon className={cls} aria-hidden="true" />
+}
+
 /** The map of an app's parts. */
 export function PartsMap({
 	parts,
@@ -55,8 +64,8 @@ export function PartsMap({
 	selected: string | null
 	onSelect: (id: string) => void
 }) {
-	const code = parts.filter((p) => p.kind !== 'database')
-	const data = parts.filter((p) => p.kind === 'database')
+	const code = parts.filter((p) => p.role !== 'database')
+	const data = parts.filter((p) => p.role === 'database')
 	const pub = parts.some((p) => p.public)
 	const cols = [pub ? 'visitors' : null, code.length ? 'code' : null, data.length ? 'data' : null].filter(
 		Boolean,
@@ -186,14 +195,17 @@ export function PartsMap({
 							style={{ left: `${at.x}%`, top: at.y }}
 						>
 							<span className="flex items-center gap-1.5 text-ui font-semibold">
-								{p.kind === 'database' ? (
-									<DatabaseIcon className="size-4 text-ink-3" aria-hidden="true" />
-								) : (
-									<GlobeIcon className="size-4 text-ink-3" aria-hidden="true" />
-								)}
+								<PartIcon role={p.role} />
 								<span className="truncate">{p.name}</span>
 								<Dot tone={st.tone} className="ml-auto" />
 							</span>
+							{p.role === 'web' && p.replicas > 1 && (
+								<span className="mt-1 flex gap-1" aria-label={`${p.replicas} copies`}>
+									{Array.from({ length: p.replicas }, (_, i) => (
+										<i key={i} className="size-1.5 rounded-full bg-brand" />
+									))}
+								</span>
+							)}
 							<span className="mt-0.5 block truncate text-tag text-ink-3">{partUse(p)}</span>
 						</button>
 					)
@@ -220,11 +232,7 @@ export function PartsMap({
 								onClick={() => onSelect(p.id)}
 								className="flex w-full items-center gap-2.5 py-2.5 text-left aria-pressed:text-brand"
 							>
-								{p.kind === 'database' ? (
-									<DatabaseIcon className="size-4 text-ink-3" aria-hidden="true" />
-								) : (
-									<GlobeIcon className="size-4 text-ink-3" aria-hidden="true" />
-								)}
+								<PartIcon role={p.role} />
 								<b className="font-medium">{p.name}</b>
 								<span className="flex-1 truncate text-note text-ink-3">{partUse(p)}</span>
 								<Dot tone={st.tone} />

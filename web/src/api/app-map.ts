@@ -9,6 +9,10 @@ export interface MapPart {
 	id: string
 	name: string
 	kind: 'app' | 'database'
+	/** What the part does: a web part, a worker, a job (scheduled) or a database. */
+	role: 'web' | 'worker' | 'job' | 'database'
+	/** How many copies it is set to run. */
+	replicas: number
 	status: string
 	port: number
 	public: boolean
