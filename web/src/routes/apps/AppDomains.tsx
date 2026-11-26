@@ -27,7 +27,10 @@ export function AppDomains({ parts }: { parts: { id: string; name: string }[] })
 		>
 			<ul className="divide-y divide-line">
 				{rows.map(({ part, address: a }) => (
-					<li key={a.kind === 'own' ? a.id : a.host} className="grid gap-1 py-2.5 sm:flex sm:items-baseline sm:justify-between sm:gap-4">
+					<li
+						key={a.kind === 'own' ? a.id : a.host}
+						className="grid gap-1 py-2.5 sm:flex sm:items-baseline sm:justify-between sm:gap-4"
+					>
 						<span className="min-w-0 break-all font-medium">{a.host}</span>
 						<span className="text-note text-ink-3">{part}</span>
 						{a.kind === 'own' ? (
