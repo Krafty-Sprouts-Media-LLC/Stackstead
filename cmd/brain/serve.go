@@ -530,7 +530,8 @@ func helperHosts(helperPublicURL string) []string {
 }
 
 // prune rolls finished minutes and hours up for the charts every minute, and
-// deletes samples and roll-ups past their retention at start and hourly.
+// at start and hourly learns the usual levels and deletes samples and
+// roll-ups past their retention.
 func prune(ctx context.Context, pool *pgxpool.Pool, logf func(string, ...any)) {
 	t := time.NewTicker(rollupEvery)
 	defer t.Stop()
@@ -545,6 +546,10 @@ func prune(ctx context.Context, pool *pgxpool.Pool, logf func(string, ...any)) {
 			// samples a helper sent late after a reconnect.
 			if err := metrics.RollupAll(ctx, pool, now); err != nil && ctx.Err() == nil {
 				logf("Could not roll up late metric samples: %v", err)
+			}
+			// Then each web part's usual levels, from the hour roll-ups.
+			if err := alerts.ComputeUsual(ctx, pool, now); err != nil && ctx.Err() == nil {
+				logf("Could not learn the usual levels: %v", err)
 			}
 			if _, err := metrics.Prune(ctx, pool, now); err != nil && ctx.Err() == nil {
 				logf("Could not delete old metric samples: %v", err)
