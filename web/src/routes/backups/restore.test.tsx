@@ -191,6 +191,16 @@ describe('Backups on a service', () => {
 		expect(screen.queryByText('pw-shown-once-123456')).not.toBeInTheDocument()
 	})
 
+	it('restore asks in v6 words, and names an old point by its day', async () => {
+		api('developer')
+		renderAt('/w1/backups?app=p1')
+		await userEvent.click(await screen.findByRole('button', { name: 'Restore' }))
+		const dialog = await screen.findByRole('dialog')
+		expect(within(dialog).getByText(/^Restore shop-web from .+\?$/)).toBeInTheDocument()
+		expect(within(dialog).getByText(/The backup from /)).toBeInTheDocument()
+		expect(within(dialog).getByRole('button', { name: /Restore into a test copy/ })).toBeInTheDocument()
+	})
+
 	it('replace directly needs the typed name', async () => {
 		const replaced: unknown[] = []
 		api('admin', {
