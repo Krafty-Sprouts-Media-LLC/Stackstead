@@ -134,7 +134,6 @@ export function PartsMap({
 						return (
 							<path
 								key={`${w.id}:flow`}
-								aria-hidden="true"
 								d={`M${x1},${f.y} C${xm},${f.y} ${xm},${t.y} ${x2},${t.y}`}
 								className="wire-flow fill-none stroke-brand/70"
 								strokeWidth={2}
