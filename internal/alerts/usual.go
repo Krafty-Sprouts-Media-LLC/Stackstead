@@ -4,7 +4,7 @@ package alerts
 // levels, design section 4). For each part and each of the 168 hours of the
 // week in its workspace's time zone, the median of that hour over the last
 // 4 weeks of hour roll-ups, so one bad hour cannot move it. An hour is left
-// out when the part had any alert open in it, was being deployed, or its
+// out when the part had any alert open in it (its Down checks' too), was being deployed, or its
 // server had stopped reporting, so an outage is never learned as normal. A
 // measure needs at least 2 weeks with a good value; without them that hour
 // has no usual for it. Missing samples are unknown, never zero: an hour with
@@ -79,8 +79,9 @@ with hours as (
 	select h.* from hours h
 	where h.req is not null
 	  and not exists (select 1 from alerts a
-		where a.subject_id = h.service_id and a.opened_at < h.at + interval '1 hour'
-		  and coalesce(a.resolved_at, 'infinity') > h.at)
+		where (a.subject_id = h.service_id
+		       or a.subject_kind = 'check' and a.subject_id in (select id from uptime_checks where service_id = h.service_id))
+		  and a.opened_at < h.at + interval '1 hour' and coalesce(a.resolved_at, 'infinity') > h.at)
 	  and not exists (select 1 from alerts a
 		where a.kind = 'server-silent' and a.subject_id = h.server_id and a.opened_at < h.at + interval '1 hour'
 		  and coalesce(a.resolved_at, 'infinity') > h.at)

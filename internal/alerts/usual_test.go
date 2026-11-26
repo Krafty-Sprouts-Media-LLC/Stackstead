@@ -150,8 +150,24 @@ func TestUsualLeavesOutHoursOfTrouble(t *testing.T) {
 	if u, ok := w.usual(t, tuesdays[3], time.UTC); ok {
 		t.Fatalf("only one good week, yet a usual: %+v", u)
 	}
-	// An alert on another part, and one that ended before the hour, do not count.
+	// Week 4 alone is good, until its Down check (an alert on the check,
+	// not the part) was open in it too.
+	check := uuid.New()
+	exec(`insert into uptime_checks (id, workspace_id, service_id, address) values ($1, $2, $3, 'shop.example')`, check, w.ws, w.svc)
 	exec(`delete from alerts where kind = 'server-silent'`)
+	w.compute(t)
+	if u, ok := w.usual(t, tuesdays[3], time.UTC); !ok || u.Weeks != 2 {
+		t.Fatalf("weeks 3 and 4 = %+v %v", u, ok)
+	}
+	exec(`insert into alerts (id, workspace_id, kind, subject_kind, subject_id, name, severity, state, opened_at, resolved_at, title, what, matters, todo)
+		values ($1, $2, 'site-down', 'check', $3, 'shop.example', 'outage', 'resolved', $4, $5, 't', 'w', 'm', 'd')`,
+		uuid.New(), w.ws, check, tuesdays[3].Add(20*time.Minute), tuesdays[3].Add(40*time.Minute))
+	w.compute(t)
+	if u, ok := w.usual(t, tuesdays[3], time.UTC); ok {
+		t.Fatalf("a Down hour was learned: %+v", u)
+	}
+	exec(`delete from alerts where kind = 'site-down'`)
+	// An alert on another part, and one that ended before the hour, do not count.
 	exec(`insert into alerts (id, workspace_id, kind, subject_kind, subject_id, name, severity, state, opened_at, resolved_at, title, what, matters, todo)
 		values ($1, $2, 'slow', 'service', $3, 'other', 'action', 'resolved', $4, $5, 't', 'w', 'm', 'd'),
 		       ($6, $2, 'slow', 'service', $7, 'shop-web', 'action', 'resolved', $8, $9, 't', 'w', 'm', 'd')`,
