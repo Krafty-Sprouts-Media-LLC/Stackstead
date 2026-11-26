@@ -90,27 +90,46 @@ export function PartsMap({
 	selected: string | null
 	onSelect: (id: string) => void
 }) {
-	const code = parts.filter((p) => !DATA_ROLES.includes(p.role))
+	const proxies = parts.filter((p) => p.role === 'proxy')
+	const code = parts.filter((p) => !DATA_ROLES.includes(p.role) && p.role !== 'proxy')
 	const data = parts.filter((p) => DATA_ROLES.includes(p.role))
 	const pub = parts.some((p) => p.public)
-	const cols = [pub ? 'visitors' : null, code.length ? 'code' : null, data.length ? 'data' : null].filter(
-		Boolean,
-	) as string[]
-	const X = cols.length === 3 ? [9, 42, 78] : cols.length === 2 ? [14, 66] : [40]
+	const cols = [
+		pub ? 'visitors' : null,
+		proxies.length ? 'proxy' : null,
+		code.length ? 'code' : null,
+		data.length ? 'data' : null,
+	].filter(Boolean) as string[]
+	const X =
+		cols.length === 4
+			? [7, 36, 64, 91]
+			: cols.length === 3
+				? [9, 42, 78]
+				: cols.length === 2
+					? [14, 66]
+					: [40]
 	const xOf = (c: string) => X[cols.indexOf(c)]
-	const most = Math.max(1, code.length, data.length)
+	const most = Math.max(1, proxies.length, code.length, data.length)
 	const H = Math.max(230, most * NODE_H + 60)
 	const yOf = (i: number, n: number) => 46 + ((i + 0.5) * (H - 60)) / n
 	const pos = new Map<string, { x: number; y: number }>()
+	for (const [i, p] of proxies.entries()) pos.set(p.id, { x: xOf('proxy'), y: yOf(i, proxies.length) })
 	for (const [i, p] of code.entries()) pos.set(p.id, { x: xOf('code'), y: yOf(i, code.length) })
 	for (const [i, p] of data.entries()) pos.set(p.id, { x: xOf('data'), y: yOf(i, data.length) })
 	if (pub) pos.set('visitors', { x: xOf('visitors'), y: H / 2 + 8 })
 	const wires: { id: string; from: string; to: string; bad: boolean }[] = []
-	for (const p of parts) {
-		if (p.public && pub) wires.push({ id: `visitors>${p.id}`, from: 'visitors', to: p.id, bad: false })
+	// Visitors arrive at the proxy when there is one, else at the parts with an address; the proxy
+	// then passes them to each of those parts (v6: visitors > proxy > web).
+	const front = proxies.length ? proxies : parts.filter((p) => p.public)
+	if (pub)
+		for (const f of front) wires.push({ id: `visitors>${f.id}`, from: 'visitors', to: f.id, bad: false })
+	if (proxies.length)
+		for (const px of proxies)
+			for (const p of parts.filter((q) => q.public && q.role !== 'proxy'))
+				wires.push({ id: `${px.id}>${p.id}`, from: px.id, to: p.id, bad: false })
+	for (const p of parts)
 		for (const t of p.reaches)
 			if (pos.has(t)) wires.push({ id: `${p.id}>${t}`, from: p.id, to: t, bad: partState(p).tone === 'err' })
-	}
 	const near = new Set<string>()
 	if (selected) {
 		near.add(selected)
@@ -118,7 +137,13 @@ export function PartsMap({
 	}
 	const dim = (id: string) => !!selected && !near.has(id)
 	const zone = (c: string) =>
-		c === 'visitors' ? 'Internet' : c === 'code' ? 'Runs its code' : 'Keeps its data'
+		c === 'visitors'
+			? 'Internet'
+			: c === 'proxy'
+				? 'In front of the app'
+				: c === 'code'
+					? 'Runs its code'
+					: 'Keeps its data'
 	return (
 		<>
 			{/* biome-ignore lint/a11y/useSemanticElements: a drawing of positioned parts, not a form; a fieldset would bring a form's meaning. */}

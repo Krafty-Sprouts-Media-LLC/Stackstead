@@ -13,4 +13,4 @@ Follows the map backend (#610), which sends each part's role (web, worker, job, 
 
 ## Checks
 - `npx tsc -b` clean; `npx biome check .` no errors (one existing warning, one info).
-- `npx vitest run src/routes/apps`: 102 tests pass, including the new `parts-map.test.tsx` (exception flag, outside node, cache icon row).
+- `npx vitest run src/routes/apps`: 103 tests pass, including `parts-map.test.tsx` (exception flag, outside node, cache icon row, proxy column).

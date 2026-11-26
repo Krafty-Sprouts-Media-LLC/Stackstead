@@ -40,4 +40,14 @@ describe('PartsMap', () => {
 		expect(screen.getAllByRole('button', { name: 'Files, Outside the server' }).length).toBeGreaterThan(0)
 		expect(screen.getAllByRole('button', { name: 'cache, Running' }).length).toBeGreaterThan(0)
 	})
+
+	it('puts a proxy in front of the app, between the internet and the code', () => {
+		const parts = [
+			part({ id: 'x', name: 'proxy', role: 'proxy', public: true, reaches: ['w'] }),
+			part({ id: 'w', name: 'web', public: false }),
+		]
+		render(<PartsMap parts={parts} selected={null} onSelect={() => {}} />)
+		expect(screen.getAllByText('In front of the app').length).toBeGreaterThan(0)
+		expect(screen.getAllByRole('button', { name: 'proxy, Running' }).length).toBeGreaterThan(0)
+	})
 })
