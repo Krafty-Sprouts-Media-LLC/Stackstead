@@ -79,7 +79,8 @@ func InsertSites(ctx context.Context, q db.Querier, serverID uuid.UUID, at time.
 	return nil
 }
 
-// InsertDatabases stores each database's own numbers. Samples naming no
+// InsertDatabases stores each database's own numbers, and its statement
+// totals when they came with them. Samples naming no
 // valid service are skipped; a repeated one is ignored.
 func InsertDatabases(ctx context.Context, q db.Querier, serverID uuid.UUID, at time.Time, ds []proto.DatabaseSample) error {
 	for _, d := range ds {
@@ -94,6 +95,15 @@ func InsertDatabases(ctx context.Context, q db.Querier, serverID uuid.UUID, at t
 			if _, err := q.Exec(ctx, `insert into database_samples (service_id, server_id, at, name, value)
 				values ($1, $2, $3, $4, $5) on conflict do nothing`, svc, serverID, at, name, v); err != nil {
 				return err
+			}
+		}
+		if st := d.Statements; st != nil && st.On {
+			for _, r := range st.Rows {
+				if _, err := q.Exec(ctx, `insert into statement_samples (service_id, at, queryid, query, calls, total_ms, rows, whole_table)
+					values ($1, $2, $3, $4, $5, $6, $7, $8) on conflict do nothing`,
+					svc, at, r.QueryID, r.Query, r.Calls, r.TotalMs, r.Rows, r.WholeTable); err != nil {
+					return err
+				}
 			}
 		}
 	}
