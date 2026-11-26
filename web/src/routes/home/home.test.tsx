@@ -92,6 +92,22 @@ describe('attention', () => {
 		expect(items[0].href).toBe('/deployments/d2')
 	})
 
+	it('a nearly full disk offers its clearing as coming soon, not as a working button', () => {
+		const items = attention(
+			[
+				server({
+					id: 'b',
+					latest: { at: '', cpuPct: 1, memUsedBytes: 1, diskUsedBytes: 90 * 1024 ** 3, load1: 0 },
+				}),
+			],
+			[],
+			[],
+		)
+		const disk = items.find((i) => i.key.startsWith('disk-'))
+		expect(disk?.soon).toBe('Clear the build cache and unused images')
+		expect(disk?.href).toBe('/servers/edge-01')
+	})
+
 	it('names a silent server, a nearly full disk and changes waiting to deploy', () => {
 		const items = attention(
 			[
