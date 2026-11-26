@@ -1,18 +1,27 @@
 // An owner's change to a database (Phase 9 database tools, design 5.3): one
-// statement, run as the database's owner user, tried first inside a
-// transaction that is always rolled back, then run for real. The statement
-// goes inside a PL/pgSQL EXECUTE, which runs exactly what it is given and
-// refuses COMMIT and ROLLBACK, so a try cannot keep what it did. The row
-// count comes back in the error that ends the try (and rolls it back), or in
-// a notice after the real run. psql's own backslash commands are refused, as
-// for questions: psql -c never reads them inside a statement, only at its
-// start.
+// statement, tried first inside a transaction that is always rolled back,
+// then run for real. Changes run as stackstead_changer, a role Stackstead
+// makes in the database that may read and write rows (pg_read_all_data and
+// pg_write_all_data) and nothing else: it is no superuser and a member of no
+// other role, so it cannot run programs on the server, read its files, end
+// other sessions, or make or change users and passwords. It signs in over
+// the container's own socket and has no password.
+//
+// The statement goes inside a PL/pgSQL EXECUTE, which runs exactly what it
+// is given and refuses COMMIT and ROLLBACK, so a try cannot keep what it
+// did. The row count comes back in the error that ends the try (and rolls
+// it back), or in a notice after the real run. psql's own backslash
+// commands are refused, as for questions: psql -c never reads them inside a
+// statement, only at its start. A change never outlives the time it was
+// given: its timeout is the window's time left, and a stop ends every
+// changer session in the database from outside.
 package agent
 
 import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"io"
 	"regexp"
 	"strconv"
@@ -29,6 +38,61 @@ const (
 	ChangeTimeout  = 2 * time.Minute
 	ChangeLockWait = 10 * time.Second
 )
+
+// ChangerRole is the role changes run as.
+const ChangerRole = "stackstead_changer"
+
+// changerSetup makes the changer role when it is missing and holds it to
+// rows only: no superuser or other powers, and no membership but the two
+// data roles (a membership in the owner role would let it become a
+// superuser with SET ROLE).
+const changerSetup = `/* stackstead */ do $$ declare r record; begin
+  if not exists (select 1 from pg_roles where rolname = '` + ChangerRole + `') then
+    create role ` + ChangerRole + ` login;
+  end if;
+  alter role ` + ChangerRole + ` nosuperuser nocreatedb nocreaterole noreplication nobypassrls inherit login password null;
+  for r in select g.rolname from pg_auth_members m join pg_roles g on g.oid = m.roleid join pg_roles u on u.oid = m.member
+      where u.rolname = '` + ChangerRole + `' and g.rolname not in ('pg_read_all_data', 'pg_write_all_data') loop
+    execute format('revoke %I from ` + ChangerRole + `', r.rolname);
+  end loop;
+end $$;
+/* stackstead */ grant pg_read_all_data, pg_write_all_data to ` + ChangerRole + `;
+/* stackstead */ alter role ` + ChangerRole + ` set statement_timeout = '2min';
+/* stackstead */ alter role ` + ChangerRole + ` set idle_in_transaction_session_timeout = '30s';
+`
+
+// stopChanges ends every changer session in the database. The role a
+// session signed in as cannot be changed from inside it, unlike its
+// application_name.
+const stopChanges = "/* stackstead */ select pg_terminate_backend(pid) from pg_stat_activity where usename = '" + ChangerRole + "' and datname = current_database() and pid <> pg_backend_pid()"
+
+// prepareChanger makes the changer role and its limits, as the owner.
+func prepareChanger(ctx context.Context, ex ContainerExec, name, owner, db string) error {
+	if se, err := ex.ExecIn(ctx, name, []string{"psql", "-X", "-q", "-U", owner, "-d", db, "-v", "ON_ERROR_STOP=1", "-f", "-"},
+		strings.NewReader(changerSetup), io.Discard); err != nil {
+		return errors.New(pgError(se, err))
+	}
+	return nil
+}
+
+// stopChangesIn ends every change still running in the database, as the owner.
+func stopChangesIn(ctx context.Context, ex ContainerExec, name, owner, db string) error {
+	if se, err := ex.ExecIn(ctx, name, []string{"psql", "-X", "-q", "-U", owner, "-d", db, "-v", "ON_ERROR_STOP=1", "-c", stopChanges},
+		nil, io.Discard); err != nil {
+		return errors.New(pgError(se, err))
+	}
+	return nil
+}
+
+// changeTimeout is the time a change may take: the window's time left, at
+// most ChangeTimeout.
+func changeTimeout(ms int64) time.Duration {
+	d := ChangeTimeout
+	if ms > 0 && time.Duration(ms)*time.Millisecond < d {
+		d = time.Duration(ms) * time.Millisecond
+	}
+	return d
+}
 
 // rowsMark carries the row count out of the DO block.
 var rowsMark = regexp.MustCompile(`ss-rows:(\d+)`)
@@ -57,8 +121,9 @@ func randomHex(n int) string {
 	return hex.EncodeToString(b)
 }
 
-// changeQuery tries (rolled back) or runs one change as the owner user.
-func changeQuery(ctx context.Context, ex ContainerExec, name, owner, db, id, sql string, try bool) *proto.DBQueryResult {
+// changeQuery tries (rolled back) or runs one change as the changer, for
+// at most timeout.
+func changeQuery(ctx context.Context, ex ContainerExec, name, owner, db, id, sql string, try bool, timeout time.Duration) *proto.DBQueryResult {
 	out := &proto.DBQueryResult{}
 	sql = strings.TrimSpace(sql)
 	switch {
@@ -69,37 +134,50 @@ func changeQuery(ctx context.Context, ex ContainerExec, name, owner, db, id, sql
 		out.Error = "Only SQL runs here. psql's own commands, which start with a backslash, do not."
 		return out
 	}
+	if timeout < time.Second {
+		out.Error = "The time allowed for changes is over. Nothing was run."
+		return out
+	}
+	if err := prepareChanger(ctx, ex, name, owner, db); err != nil {
+		out.Error = "Could not prepare the user changes run as, so nothing was run: " + err.Error()
+		return out
+	}
 	app := "ssc-" + safeAppName.ReplaceAllString(id, "")
-	qctx, cancel := context.WithTimeout(ctx, ChangeTimeout+5*time.Second)
+	qctx, cancel := context.WithTimeout(ctx, timeout+5*time.Second)
 	defer cancel()
 	start := time.Now()
-	se, err := ex.ExecIn(qctx, name, []string{"psql", "-X", "-q", "-d", "dbname=" + db + " user=" + owner + " application_name=" + app,
+	se, err := ex.ExecIn(qctx, name, []string{"psql", "-X", "-q", "-d", "dbname=" + db + " user=" + ChangerRole + " application_name=" + app,
 		"-v", "ON_ERROR_STOP=1",
-		"-c", "set statement_timeout = '" + strconv.Itoa(int(ChangeTimeout/time.Millisecond)) + "ms'",
+		"-c", "set statement_timeout = '" + strconv.FormatInt(timeout.Milliseconds(), 10) + "ms'",
 		"-c", "set lock_timeout = '" + strconv.Itoa(int(ChangeLockWait/time.Millisecond)) + "ms'",
 		"-c", changeBlock(sql, try)}, nil, io.Discard)
 	out.Ms = time.Since(start).Milliseconds()
-	if qctx.Err() != nil {
+	lost := qctx.Err() != nil
+	if lost {
 		end, c2 := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		_, _ = ex.ExecIn(end, name, []string{"psql", "-X", "-q", "-U", owner, "-d", db, "-c",
-			"/* stackstead */ select pg_terminate_backend(pid) from pg_stat_activity where application_name = '" + app + "'"}, nil, io.Discard)
+		_ = stopChangesIn(end, ex, name, owner, db)
 		c2()
-		out.Error = "It ran for over two minutes, so it was stopped and rolled back. Nothing was changed."
-		return out
 	}
 	m := rowsMark.FindStringSubmatch(se)
 	switch {
-	case m != nil && (try == (err != nil)):
+	case !lost && m != nil && (try == (err != nil)):
 		out.Affected, _ = strconv.ParseInt(m[1], 10, 64)
-	case err != nil:
-		out.Error = strings.TrimSpace(strings.TrimSuffix(pgError(changeWords(se), err), ";"))
-		if try {
-			out.Error += " Nothing was changed."
+	case try:
+		// A try never commits: whatever ended it, its transaction is gone.
+		if lost {
+			out.Error = "It ran past the time allowed, so it was stopped and rolled back."
 		} else {
-			out.Error += " It was rolled back, so nothing was changed."
+			out.Error = strings.TrimSpace(strings.TrimSuffix(pgError(changeWords(se), err), ";")) + " It was rolled back."
 		}
+	case !lost && err != nil && strings.Contains(se, "ERROR:"):
+		// The database refused or stopped it before its transaction ended.
+		out.Error = strings.TrimSpace(strings.TrimSuffix(pgError(changeWords(se), err), ";")) + " It was rolled back, so no rows were changed."
+	case !lost && err == nil:
+		out.Error = "It ran and was kept, but the database did not say how many rows changed."
+	case lost:
+		out.Error = "It ran past the time allowed and was stopped. It is not known whether it finished first: look at the data before running it again. The snapshot taken before changes is there to go back to."
 	default:
-		out.Error = "The database did not say how many rows changed."
+		out.Error = "The connection to the database was lost, so it is not known whether the change was kept: look at the data before running it again. The snapshot taken before changes is there to go back to."
 	}
 	return out
 }

@@ -142,6 +142,11 @@ func (s *server) changesStart(w http.ResponseWriter, r *http.Request) {
 		s.insideError(w, err)
 		return
 	}
+	// A change left running by a window that ran out is stopped before the
+	// new one's first.
+	if err := databases.StopChangesWith(s.LogJobs)(r.Context(), in.ServerID, ref); err != nil {
+		s.Logf("database changes: could not stop earlier changes: %v", err)
+	}
 	writeJSON(w, 200, out)
 }
 
@@ -153,7 +158,7 @@ func (s *server) changesPing(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := databases.TouchChanges(r.Context(), s.Pool, callFor(r, nil), id); err != nil {
-		WriteError(w, err, s.Logf)
+		s.insideError(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -189,7 +194,9 @@ func (s *server) change(w http.ResponseWriter, r *http.Request, try bool) {
 	}
 	_ = databases.TouchChanges(r.Context(), s.Pool, callFor(r, nil), id)
 	o := out.(map[string]any)
-	res, err := s.runInside(r, o["serverId"].(uuid.UUID), proto.DBQueryJob{Database: o["ref"].(proto.DBRef), Mode: mode, SQL: body.SQL}, changeWait)
+	until, _ := o["until"].(time.Time)
+	res, err := s.runInside(r, o["serverId"].(uuid.UUID), proto.DBQueryJob{Database: o["ref"].(proto.DBRef), Mode: mode, SQL: body.SQL,
+		TimeoutMs: time.Until(until).Milliseconds()}, changeWait)
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
@@ -225,5 +232,8 @@ func (s *server) changesEnd(w http.ResponseWriter, r *http.Request) {
 		s.insideError(w, err)
 		return
 	}
-	writeJSON(w, 200, out)
+	if err := databases.StopAfterEnd(r.Context(), databases.StopChangesWith(s.LogJobs), out); err != nil {
+		s.Logf("database changes: could not stop a running change: %v", err)
+	}
+	writeJSON(w, 200, map[string]any{"ended": true})
 }
