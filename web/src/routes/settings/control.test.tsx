@@ -54,6 +54,15 @@ describe('control server', () => {
 		)
 	})
 
+	it('its own backup opens with the hourly line, greyed until the server can change it', async () => {
+		api(SSLIP, {
+			'GET /api/v1/instance/backup': { body: { coverage: { lastOk: null }, storage: null } },
+		})
+		renderAt('/w1/control/settings?sec=backup')
+		expect(await screen.findByText('Back up Stackstead itself')).toBeInTheDocument()
+		expect(screen.getAllByText('Coming soon').length).toBeGreaterThan(0)
+	})
+
 	it('is for instance admins only', async () => {
 		mockApi({
 			'GET /api/v1/setup/status': { body: { needed: false } },
