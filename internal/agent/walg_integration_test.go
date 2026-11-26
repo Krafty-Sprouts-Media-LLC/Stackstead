@@ -165,6 +165,48 @@ func TestWALSegmentSentEncrypted(t *testing.T) {
 	if got, err := fetch(make([]byte, agent.WALGKeySize)); err == nil && strings.Contains(got, marker) {
 		t.Fatal("the sent file read back without the key")
 	}
+
+	// A base backup (task 2): WAL-G in a one-off beside the database, never
+	// in it, sees the data folder at PostgreSQL's own path and reaches it on
+	// its 127.0.0.1.
+	w.r.WALG = walg
+	db := &proto.DBRef{ServiceID: id, Engine: "postgres", User: "app", Name: "app"}
+	res := w.r.RunJobWith(ctx, proto.Job{ID: "b1", Kind: proto.JobPITRBase, Timeout: 5 * time.Minute, Backup: &proto.BackupJob{
+		Repo: w.repo, Wrapped: w.wrapped, Database: db,
+		PITR: &proto.PITRJob{ServiceID: id, Prefix: prefix, KeepFrom: time.Now().Add(-7 * 24 * time.Hour)}}}, nil)
+	if !res.OK || res.Backup == nil || res.Backup.Base == nil || !strings.HasPrefix(res.Backup.Base.Name, "base_") || res.Backup.Base.Bytes <= 0 {
+		t.Fatalf("base backup = %+v %+v", res, res.Backup)
+	}
+	list := func() string {
+		env, err := agent.WALGEnv(key, w.repo, prefix, walg.Dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := walg.Run(ctx, env, "backup-list", "--json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	}
+	if got := list(); !strings.Contains(got, res.Backup.Base.Name) {
+		t.Fatalf("the storage does not list the base backup: %s", got)
+	}
+	// Still nothing of the key or the storage in the database's container.
+	if env := run("env"); strings.Contains(env, w.repo.SecretKey) || strings.Contains(env, "WALG_") {
+		t.Fatal("the base backup left a secret in the database's environment")
+	}
+	// The generation removed whole.
+	res = w.r.RunJobWith(ctx, proto.Job{ID: "d1", Kind: proto.JobPITRDrop, Timeout: 5 * time.Minute, Backup: &proto.BackupJob{
+		Repo: w.repo, Wrapped: w.wrapped, PITR: &proto.PITRJob{ServiceID: id, Prefix: prefix}}}, nil)
+	if !res.OK {
+		t.Fatalf("drop = %s", res.Message)
+	}
+	if got := strings.TrimSpace(list()); got != "[]" && got != "" {
+		t.Fatalf("after the removal: %s", got)
+	}
+	if _, err := fetch(key); err == nil {
+		t.Fatal("a sent change outlived its generation's removal")
+	}
 }
 
 // walName is a WAL segment, history or backup label file's name.

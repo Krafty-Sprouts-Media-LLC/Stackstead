@@ -1,0 +1,219 @@
+// Base backups and removal of a generation on the helper (Phase 9
+// point-in-time, task 2): WAL-G runs beside the database, never in it, with
+// its settings only in a secret file; the newest base backup is reported;
+// base backups the window no longer needs are removed; a generation is
+// removed whole; a job for another database's place is refused.
+package agent_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// besideDocker is the fake Docker that can also describe a container.
+type besideDocker struct {
+	*dbDocker
+	asked []string
+}
+
+func (b *besideDocker) Beside(_ context.Context, name string) (docker.Beside, error) {
+	b.asked = append(b.asked, name)
+	return docker.Beside{Image: "sha256:pg18", Network: "container:abc123", Password: "pg-pass-1",
+		Volumes: []docker.Mount{{Volume: "ss-vol-db-data", Target: "/var/lib/postgresql"}}}, nil
+}
+
+// walgCalls records the WAL-G commands run on the server.
+type walgCalls struct {
+	mu   sync.Mutex
+	args [][]string
+	envs [][]string
+	list string
+}
+
+func (w *walgCalls) run(_ context.Context, env []string, args ...string) ([]byte, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.args = append(w.args, args)
+	w.envs = append(w.envs, env)
+	if args[0] == "backup-list" {
+		return []byte(w.list), nil
+	}
+	return nil, nil
+}
+
+func (w *walgCalls) find(word string) []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, a := range w.args {
+		if a[0] == word {
+			return a
+		}
+	}
+	return nil
+}
+
+const pitrPrefix = "stackstead/wal/db1/0a1b"
+
+func newBaseWorld(t *testing.T) (*helperWorld, *besideDocker, *walgCalls) {
+	t.Helper()
+	h := newHelperWorld(t)
+	b := &besideDocker{dbDocker: h.d}
+	h.d.execOut = func(cmd []string) (string, bool) {
+		if strings.Contains(strings.Join(cmd, " "), "show data_directory") {
+			return "/var/lib/postgresql/18/docker\n", true
+		}
+		return "", false
+	}
+	h.r.Driver = b
+	h.r.WALG = &agent.WALG{Dir: filepath.Join(h.dir, "walg")}
+	w := &walgCalls{}
+	h.r.WALGRun = w.run
+	return h, b, w
+}
+
+func baseList(t *testing.T, finishes ...time.Time) string {
+	t.Helper()
+	var list []map[string]any
+	for i, f := range finishes {
+		list = append(list, map[string]any{"backup_name": "base_00000001000000000000000" + string(rune('1'+i)),
+			"finish_time": f.Format(time.RFC3339Nano), "compressed_size": 1000 * (i + 1)})
+	}
+	b, _ := json.Marshal(list)
+	return string(b)
+}
+
+func TestBaseBackupBesideTheDatabase(t *testing.T) {
+	h, b, w := newBaseWorld(t)
+	now := time.Date(2026, 11, 26, 3, 0, 0, 0, time.UTC)
+	// Listed out of order: the newest is the one just taken.
+	w.list = baseList(t, now.Add(-8*24*time.Hour), now.Add(-9*24*time.Hour), now.Add(-time.Minute), now.Add(-24*time.Hour))
+	res := h.job(proto.JobPITRBase, proto.BackupJob{Database: &proto.DBRef{ServiceID: "db1", Engine: "postgres", User: "app", Name: "app"},
+		PITR: &proto.PITRJob{ServiceID: "db1", Prefix: pitrPrefix, KeepFrom: now.Add(-7 * 24 * time.Hour)}})
+	if !res.OK {
+		t.Fatalf("base backup failed: %s", res.Message)
+	}
+	if res.Backup.Base == nil || res.Backup.Base.Name != "base_000000010000000000000003" || res.Backup.Base.Bytes != 3000 ||
+		!res.Backup.Base.FinishedAt.Equal(now.Add(-time.Minute)) {
+		t.Fatalf("base = %+v", res.Backup.Base)
+	}
+	if len(b.asked) != 1 || b.asked[0] != "ss-db-1" {
+		t.Fatalf("described %v", b.asked)
+	}
+	calls := h.f.find("--config")
+	if len(calls) != 1 {
+		t.Fatalf("one-offs = %d", len(h.f.calls))
+	}
+	o := calls[0].o
+	if o.Image != "sha256:pg18" || o.Network != "container:abc123" || !slices.Equal(o.Entrypoint, []string{"/stackstead/wal-g"}) ||
+		!slices.Equal(o.Cmd, []string{"--config", "/run/stackstead/walg.json", "backup-push", "/var/lib/postgresql/18/docker"}) {
+		t.Fatalf("one-off = %+v", o)
+	}
+	// The database's volume at the same place, and the pinned binary
+	// read-only. No spool folder.
+	if len(o.Mounts) != 2 || o.Mounts[0].Volume != "ss-vol-db-data" || o.Mounts[0].Target != "/var/lib/postgresql" ||
+		o.Mounts[1].Bind != filepath.Join(h.dir, "walg", "wal-g") || o.Mounts[1].Target != "/stackstead/wal-g" || !o.Mounts[1].ReadOnly {
+		t.Fatalf("mounts = %+v", o.Mounts)
+	}
+	// Secrets only in the root-only file: never the environment or command.
+	if !slices.Equal(o.Env, []string{"HOME=/tmp"}) {
+		t.Fatalf("env = %v", o.Env)
+	}
+	if len(o.Files) != 1 {
+		t.Fatalf("files = %v", len(o.Files))
+	}
+	var cfg map[string]string
+	if err := json.Unmarshal(o.Files["/run/stackstead/walg.json"], &cfg); err != nil {
+		t.Fatal(err)
+	}
+	for _, kv := range [][2]string{
+		{"PGHOST", "127.0.0.1"}, {"PGPORT", "5432"}, {"PGUSER", "app"}, {"PGDATABASE", "app"}, {"PGPASSWORD", "pg-pass-1"},
+		{"AWS_SECRET_ACCESS_KEY", "s3cr3t-key"}, {"AWS_ACCESS_KEY_ID", "AKIA1"}, {"WALG_S3_PREFIX", "s3://b/" + pitrPrefix},
+	} {
+		if cfg[kv[0]] != kv[1] {
+			t.Fatalf("%s = %q, want %q", kv[0], cfg[kv[0]], kv[1])
+		}
+	}
+	if len(cfg["WALG_LIBSODIUM_KEY"]) != 64 || cfg["PATH"] != "" || cfg["HOME"] != "" {
+		t.Fatalf("config = key %d bytes, path %q, home %q", len(cfg["WALG_LIBSODIUM_KEY"]), cfg["PATH"], cfg["HOME"])
+	}
+	everywhere := strings.Join(append(append(slices.Clone(o.Cmd), o.Env...), o.Entrypoint...), " ")
+	if strings.Contains(everywhere, "s3cr3t-key") || strings.Contains(everywhere, cfg["WALG_LIBSODIUM_KEY"]) || strings.Contains(everywhere, "pg-pass-1") {
+		t.Fatal("a secret reached the one-off's command or environment")
+	}
+	// The newest base at or before KeepFrom stays, with everything after.
+	if del := w.find("delete"); !slices.Equal(del, []string{"delete", "before", "base_000000010000000000000001", "--confirm"}) {
+		t.Fatalf("delete = %v", del)
+	}
+}
+
+func TestBaseBackupKeepsWhatTheWindowNeeds(t *testing.T) {
+	h, _, w := newBaseWorld(t)
+	now := time.Date(2026, 11, 26, 3, 0, 0, 0, time.UTC)
+	// The oldest base is the one the window starts from: nothing goes.
+	w.list = baseList(t, now.Add(-8*24*time.Hour), now.Add(-time.Minute))
+	res := h.job(proto.JobPITRBase, proto.BackupJob{Database: &proto.DBRef{ServiceID: "db1", Engine: "postgres"},
+		PITR: &proto.PITRJob{ServiceID: "db1", Prefix: pitrPrefix, KeepFrom: now.Add(-7 * 24 * time.Hour)}})
+	if !res.OK {
+		t.Fatal(res.Message)
+	}
+	if del := w.find("delete"); del != nil {
+		t.Fatalf("removed what the window needs: %v", del)
+	}
+}
+
+func TestBaseBackupRefusesAnotherPlace(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		p    proto.PITRJob
+		db   *proto.DBRef
+	}{
+		{"another database's place", proto.PITRJob{ServiceID: "db1", Prefix: "stackstead/wal/db2/0a1b"}, &proto.DBRef{ServiceID: "db1", Engine: "postgres"}},
+		{"a place outside", proto.PITRJob{ServiceID: "db1", Prefix: "stackstead/wal/db1/../../x"}, &proto.DBRef{ServiceID: "db1", Engine: "postgres"}},
+		{"another database", proto.PITRJob{ServiceID: "db1", Prefix: pitrPrefix}, &proto.DBRef{ServiceID: "db2", Engine: "postgres"}},
+		{"Redis", proto.PITRJob{ServiceID: "db1", Prefix: pitrPrefix}, &proto.DBRef{ServiceID: "db1", Engine: "redis"}},
+	} {
+		h, _, w := newBaseWorld(t)
+		p := c.p
+		res := h.job(proto.JobPITRBase, proto.BackupJob{Database: c.db, PITR: &p})
+		if res.OK || len(h.f.calls) != 0 || len(w.args) != 0 {
+			t.Fatalf("%s: ok %v, one-offs %d, commands %v", c.name, res.OK, len(h.f.calls), w.args)
+		}
+	}
+}
+
+func TestDropRemovesTheGeneration(t *testing.T) {
+	h, _, w := newBaseWorld(t)
+	res := h.job(proto.JobPITRDrop, proto.BackupJob{PITR: &proto.PITRJob{ServiceID: "db1", Prefix: pitrPrefix}})
+	if !res.OK {
+		t.Fatal(res.Message)
+	}
+	if len(w.args) != 1 || !slices.Equal(w.args[0], []string{"delete", "everything", "FORCE", "--confirm"}) || len(h.f.calls) != 0 {
+		t.Fatalf("commands = %v", w.args)
+	}
+	if !slices.Contains(w.envs[0], "WALG_S3_PREFIX=s3://b/"+pitrPrefix) {
+		t.Fatalf("the removal ran on another place: %v", w.envs[0][2])
+	}
+}
+
+func TestBaseBackupWaitsForWALG(t *testing.T) {
+	h, _, _ := newBaseWorld(t)
+	h.r.WALGRun = nil // the real one: the binary was never fetched here
+	h.r.WALG.Get = func(context.Context, string) (io.ReadCloser, error) { return nil, errors.New("offline") }
+	res := h.job(proto.JobPITRBase, proto.BackupJob{Database: &proto.DBRef{ServiceID: "db1", Engine: "postgres"},
+		PITR: &proto.PITRJob{ServiceID: "db1", Prefix: pitrPrefix}})
+	if res.OK || !strings.Contains(res.Message, "not ready") || len(h.f.calls) != 0 {
+		t.Fatalf("res = %+v", res)
+	}
+}

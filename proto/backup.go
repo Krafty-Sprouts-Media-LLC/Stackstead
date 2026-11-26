@@ -37,6 +37,8 @@ type BackupJob struct {
 	// TagAdd and TagRemove change SnapshotID's tags (JobBackupTag).
 	TagAdd    []string `json:"tagAdd,omitempty"`
 	TagRemove []string `json:"tagRemove,omitempty"`
+	// PITR is a base backup or a generation's removal (proto/walg.go).
+	PITR *PITRJob `json:"pitr,omitempty"`
 }
 
 // Repo is a restic repository in an S3-compatible bucket. The secret key is
@@ -101,6 +103,8 @@ type BackupResult struct {
 	// Saved is what this backup counted (tables, keys or files). Nil when
 	// the helper did not count (settings, or an older helper).
 	Saved *BackupSaved `json:"saved,omitempty"`
+	// Base is the base backup a JobPITRBase took.
+	Base *PITRBase `json:"base,omitempty"`
 }
 
 // BackupSaved is how many PostgreSQL tables, Redis keys or volume files a

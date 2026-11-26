@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -354,5 +356,49 @@ func TestReplaceStopsOnFailedCheck(t *testing.T) {
 	got := a.restore(t, out["id"].(uuid.UUID))
 	if got.State != "ready" || !strings.Contains(got.Error, "check") || len(a.deployed) != 0 {
 		t.Fatalf("replace with a failed check = %+v, deploys %d", got, len(a.deployed))
+	}
+}
+
+// A restore swapped in, and Undo after it, each give a database that keeps
+// every change a new timeline (Phase 9 point-in-time, task 2).
+func TestSwapAndUndoGiveANewTimeline(t *testing.T) {
+	a := newApplyWorld(t)
+	ctx := context.Background()
+	cmd, _ := json.Marshal(databases.ArchiveCommand("0a1"))
+	if _, err := a.pool.Exec(ctx, `update services set
+		settings = jsonb_set(settings, '{command}', $2::jsonb) || jsonb_build_object('database', settings->'database' || '{"archive":true,"statements":true,"timeline":"0a1"}')
+		where id = $1`, a.db, cmd); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.pool.Exec(ctx, `update services set live_settings = settings where id = $1`, a.db); err != nil {
+		t.Fatal(err)
+	}
+	notes := a.settings(t, a.notes)
+	timeline := func() (string, []string) {
+		var tl string
+		var raw []byte
+		_ = a.pool.QueryRow(ctx, `select live_settings->'database'->>'timeline', live_settings->'command' from services where id = $1`, a.db).Scan(&tl, &raw)
+		var c []string
+		_ = json.Unmarshal(raw, &c)
+		return tl, c
+	}
+	id := a.ready(t, []string{"volumes"})
+	if got := a.apply(t, id); got.State != "applied" {
+		t.Fatalf("restore = %+v", got)
+	}
+	swapped, c := timeline()
+	if swapped == "0a1" || !slices.Equal(c, databases.ArchiveCommand(swapped)) {
+		t.Fatalf("after the swap: %s %v", swapped, c)
+	}
+	if !strings.Contains(a.settings(t, a.notes), "data-r") || strings.Contains(a.settings(t, a.notes), "timeline") {
+		t.Fatalf("an app's settings got a timeline: %s (was %s)", a.settings(t, a.notes), notes)
+	}
+	if _, err := a.exec(t, admin, "backup.undo", map[string]any{"id": id}); err != nil {
+		t.Fatal(err)
+	}
+	a.d.WaitRestores()
+	undone, c := timeline()
+	if undone == "0a1" || undone == swapped || !slices.Equal(c, databases.ArchiveCommand(undone)) {
+		t.Fatalf("after Undo: %s %v", undone, c)
 	}
 }

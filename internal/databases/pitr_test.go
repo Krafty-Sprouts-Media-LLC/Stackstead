@@ -5,6 +5,7 @@ package databases_test
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -50,6 +51,49 @@ func TestArchiveCommandPerTimeline(t *testing.T) {
 	for _, bad := range []string{"", "../x", "A1", strings.Repeat("a", 65), "a/b"} {
 		if proto.ValidTimeline(bad) {
 			t.Errorf("%q valid", bad)
+		}
+	}
+}
+
+// New data gets a new timeline only where the database keeps every change,
+// and nothing else in its settings moves.
+func TestNewTimelineIn(t *testing.T) {
+	old, next := databases.NewTimeline(), databases.NewTimeline()
+	cmd, _ := json.Marshal(databases.ArchiveCommand(old))
+	raw := []byte(`{"port":5432,"volumes":[{"name":"pgdata","path":"/var/lib/postgresql"}],"command":` + string(cmd) +
+		`,"database":{"engine":"postgres","version":"18","archive":true,"statements":true,"timeline":"` + old + `","user":"notes"}}`)
+	out, changed, err := databases.NewTimelineIn(raw, next)
+	if err != nil || !changed {
+		t.Fatalf("changed %v, %v", changed, err)
+	}
+	var st struct {
+		Port     int               `json:"port"`
+		Volumes  []json.RawMessage `json:"volumes"`
+		Command  []string          `json:"command"`
+		Database databases.Settings
+	}
+	if err := json.Unmarshal(out, &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.Port != 5432 || len(st.Volumes) != 1 || !slices.Equal(st.Command, databases.ArchiveCommand(next)) ||
+		st.Database.Timeline != next || !st.Database.Archive || st.Database.User != "notes" || st.Database.Version != "18" {
+		t.Fatalf("after = %s", out)
+	}
+	// The same timeline again is refused: it would share a spool folder.
+	if _, _, err := databases.NewTimelineIn(raw, old); err == nil {
+		t.Fatal("the same timeline was given again")
+	}
+	// A database that does not keep its changes, Redis, an app: unchanged.
+	for _, in := range []string{
+		`{"command":["postgres"],"database":{"engine":"postgres","version":"18"}}`,
+		`{"database":{"engine":"redis","version":"8","archive":true,"timeline":"` + old + `"}}`,
+		`{"port":3000}`,
+		// Says it archives but does not run so: left alone.
+		`{"command":["postgres"],"database":{"engine":"postgres","archive":true,"timeline":"` + old + `"}}`,
+	} {
+		out, changed, err := databases.NewTimelineIn([]byte(in), next)
+		if err != nil || changed || string(out) != in {
+			t.Fatalf("%s: %s %v %v", in, out, changed, err)
 		}
 	}
 }

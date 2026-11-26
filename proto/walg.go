@@ -1,6 +1,10 @@
 package proto
 
-import "slices"
+import (
+	"slices"
+	"strings"
+	"time"
+)
 
 // Sending a PostgreSQL database's changes off the server as they happen
 // (Phase 9 point-in-time, docs/superpowers/specs/2026-11-26-phase-9-point-in-time-design.md).
@@ -83,11 +87,56 @@ type Archive struct {
 	// Keep means the control server could not say this time (a passing
 	// error): the helper goes on as it was, and spooled files wait.
 	Keep bool `json:"keep,omitempty"`
-	// Repo is the policy's first storage; WAL-G writes under Prefix in its
-	// bucket (stackstead/wal/<database id>/<timeline>).
+	// Repo is the storage of the database's generation (its policy's
+	// first storage when the generation started); WAL-G writes under
+	// Prefix in its bucket (WALPrefix).
 	Repo   Repo   `json:"repo,omitzero"`
 	Prefix string `json:"prefix,omitempty"`
 	// Wrapped is the workspace backup key, wrapped to this helper. The
 	// helper derives the database's WAL-G key from it in memory.
 	Wrapped []byte `json:"wrapped,omitempty"`
+}
+
+// WALPrefix is where one generation of a database's changes goes, under its
+// storage's own prefix: stackstead/wal/<database id>/<generation id>. A
+// generation holds one timeline alone.
+func WALPrefix(serviceID, generation string) string {
+	return "stackstead/wal/" + serviceID + "/" + generation
+}
+
+// ValidWALPrefix reports whether prefix is a generation's place for the
+// database serviceID, so a helper never runs WAL-G on another place.
+func ValidWALPrefix(prefix, serviceID string) bool {
+	gen, ok := strings.CutPrefix(prefix, "stackstead/wal/"+serviceID+"/")
+	return ok && ValidTimeline(serviceID) && ValidTimeline(gen)
+}
+
+// Base backups and removal of a generation (Phase 9 point-in-time, task 2).
+// Both run in the helper's backup slot. The key travels wrapped, as for
+// every backup job.
+const (
+	// JobPITRBase takes a base backup of a database that keeps every change,
+	// with WAL-G in a one-off container beside the database (never in it),
+	// then removes the base backups and changes no longer needed to go back
+	// to KeepFrom.
+	JobPITRBase JobKind = "pitrBase"
+	// JobPITRDrop removes a whole generation from its storage.
+	JobPITRDrop JobKind = "pitrDrop"
+)
+
+// PITRJob is what a base backup or a removal needs, beside BackupJob's Repo,
+// Wrapped and (for a base backup) Database.
+type PITRJob struct {
+	ServiceID string `json:"serviceId"`
+	Prefix    string `json:"prefix"`
+	// KeepFrom is the oldest second the window must still reach; base
+	// backups older than the newest one at or before it are removed.
+	KeepFrom time.Time `json:"keepFrom,omitzero"`
+}
+
+// PITRBase is the base backup a JobPITRBase took.
+type PITRBase struct {
+	Name       string    `json:"name"`
+	Bytes      int64     `json:"bytes,omitempty"` // compressed, as stored
+	FinishedAt time.Time `json:"finishedAt,omitzero"`
 }
