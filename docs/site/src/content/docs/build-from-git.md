@@ -46,7 +46,7 @@ A delete of a branch, or a push of a tag, deploys nothing. A commit whose messag
 
 Open the deployment from the service's **Deployments** section, in the sidebar. The pipeline page shows each step on one time line, waiting drawn apart from running:
 
-1. **Build**: each image builds on the server, side by side, as many at once as the server's build slots allow.
+1. **Build**: each image builds on the server, side by side, as many at once as the server's build slots allow. Parts built from the same commit, Dockerfile, target and build arguments (a web part and its workers, say) are built once, and each runs that image.
 2. **GitHub checks**: going live waits for the commit's checks to pass. With no checks, it waits 30 seconds for one to appear. A failed check stops the deploy, names the check and links to it, and nothing changes. After 30 minutes the deploy stops and says so. Owners and admins can **Go live without waiting**, which is recorded in Activity. Turn the wait off for a service with **Wait for GitHub checks before going live**.
 3. **Snapshot**: before a release step, each linked PostgreSQL database is copied (see below).
 4. **Release step, start and check, switch, stop old**: as for any deploy. A failure at any step leaves the current version running.
