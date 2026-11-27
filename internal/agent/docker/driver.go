@@ -677,6 +677,9 @@ func (d *Driver) probe(ctx context.Context, httpc *http.Client, in container.Ins
 		p, query, _ := strings.Cut(hcPath(hc), "?")
 		u := url.URL{Scheme: "http", Host: hostPort, Path: "/" + strings.TrimPrefix(p, "/"), RawQuery: query}
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+		// Host is localhost, not the copy's address: apps that answer only
+		// their own names (Laravel's trusted hosts) also answer localhost (#727).
+		req.Host = "localhost"
 		resp, err := httpc.Do(req)
 		if err != nil {
 			return false, ""

@@ -57,6 +57,7 @@ var commitHash = regexp.MustCompile(`^[0-9a-f]{40}$`)
 type ImageBuild struct {
 	Dir        string // the checkout
 	Dockerfile string // relative to Dir
+	Target     string // the Dockerfile stage to build; "" builds the last
 	Context    string // the build folder, relative to Dir
 	Tag        string
 	Args       map[string]string
@@ -259,6 +260,9 @@ func (b *Builder) buildkitSolve(ctx context.Context, req ImageBuild, line func(s
 	}
 	if req.Platform != "" {
 		attrs["platform"] = req.Platform
+	}
+	if req.Target != "" && req.Plan == "" {
+		attrs["target"] = req.Target // one Dockerfile, a stage per part (#714)
 	}
 	secrets := map[string][]byte{}
 	for k, v := range req.Secrets {
@@ -529,7 +533,7 @@ func (r *Reconciler) build(ctx context.Context, j proto.Job, logs func(proto.Job
 		return fail(err)
 	}
 	ib := ImageBuild{
-		Dir: src, Dockerfile: bj.Dockerfile, Context: bj.Context, Tag: bj.Tag,
+		Dir: src, Dockerfile: bj.Dockerfile, Target: bj.Target, Context: bj.Context, Tag: bj.Tag,
 		Args: bj.Args, Secrets: bj.Secrets, Platform: bj.Platform,
 	}
 	if bj.Builder == "railpack" {

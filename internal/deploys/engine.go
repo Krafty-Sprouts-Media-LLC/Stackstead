@@ -719,6 +719,12 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 		if err != nil {
 			return nil, err
 		}
+		if v := Version(b.Commit, snap.Tag); v != "" {
+			if auto == nil {
+				auto = map[string]variables.Automatic{}
+			}
+			auto["STACKSTEAD_VERSION"] = variables.Automatic{Value: v}
+		}
 		res, err := variables.Resolve(ctx, q, e.d.Box, s.WorkspaceID, s.ID, auto, which)
 		if err != nil {
 			return nil, err
@@ -733,6 +739,15 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 		out = append(out, Plan{Service: s, Desired: toDesired(s, image, snap.Settings, res, auth), Snapshot: snap, Resolved: res, ServerID: serverID, Built: isBuilt})
 	}
 	return out, nil
+}
+
+// Version is what STACKSTEAD_VERSION says a part runs (#728): the commit
+// it was built from, or else its image tag.
+func Version(commit, tag string) string {
+	if commit != "" {
+		return commit
+	}
+	return tag
 }
 
 // Check runs the pre-deploy checks for a request without deploying.

@@ -93,6 +93,8 @@ export type GitSource = {
 	repoId?: number
 	fullName?: string
 	dockerfile?: string
+	/** The Dockerfile stage this part builds; empty builds the last (#714). */
+	target?: string
 	context?: string
 	watchPaths?: string[]
 	buildArgs?: Record<string, string>

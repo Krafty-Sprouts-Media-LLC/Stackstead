@@ -190,6 +190,7 @@ function GitPanel({
 	const repos = useQuery(repositoriesQuery(w.id))
 	const [repoId, setRepoId] = useState(git.repoId ? String(git.repoId) : '')
 	const [dockerfile, setDockerfile] = useState(git.dockerfile ?? 'Dockerfile')
+	const [target, setTarget] = useState(git.target ?? '')
 	const [context, setContext] = useState(git.context ?? '.')
 	const [watch, setWatch] = useState((git.watchPaths ?? []).join('\n'))
 	const [args, setArgs] = useState(
@@ -216,6 +217,7 @@ function GitPanel({
 						repoId: Number(repoId),
 						fullName: repo?.fullName ?? git.fullName,
 						dockerfile: dockerfile.trim(),
+						target: target.trim(),
 						context: context.trim(),
 						watchPaths: lines(watch),
 						builder: railpack ? 'railpack' : '',
@@ -298,6 +300,21 @@ function GitPanel({
 							className="h-8 font-mono text-note"
 							value={dockerfile}
 							onChange={(e) => setDockerfile(e.target.value)}
+						/>
+					</Field>
+				)}
+				{!railpack && (
+					<Field
+						label="Stage"
+						htmlFor="git-target"
+						help="The stage this part builds (FROM … AS worker). Empty builds the last one."
+					>
+						<Input
+							id="git-target"
+							className="h-8 font-mono text-note"
+							value={target}
+							placeholder="the last stage"
+							onChange={(e) => setTarget(e.target.value)}
 						/>
 					</Field>
 				)}
