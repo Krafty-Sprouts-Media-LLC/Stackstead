@@ -303,17 +303,66 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 	return p, nil
 }
 
+// notApplied says each Compose setting Stackstead accepts but does not apply,
+// so nothing is dropped without a word (#589).
+func notApplied(p *ImportPlan, n string, sc types.ServiceConfig) {
+	say := func(what, why string) { p.note(Warn, "%s: %s is not applied; %s", n, what, why) }
+	if sc.User != "" {
+		say("user: "+sc.User, "the image's own user runs it. Set USER in its Dockerfile.")
+	}
+	if sc.WorkingDir != "" {
+		say("working_dir: "+sc.WorkingDir, "the image's WORKDIR is used.")
+	}
+	if len(sc.CapAdd) > 0 {
+		say("cap_add: "+strings.Join(sc.CapAdd, ", "), "apps run without extra capabilities.")
+	}
+	if sc.Privileged {
+		say("privileged", "apps never run privileged.")
+	}
+	if sc.NetworkMode != "" {
+		say("network_mode: "+sc.NetworkMode, "parts share their environment's network.")
+	}
+	if len(sc.Devices) > 0 {
+		say("devices", "apps don't reach the server's devices.")
+	}
+	if len(sc.ExtraHosts) > 0 {
+		say("extra_hosts", "add the names it needs as variables, or use the parts' own names.")
+	}
+	if sc.ShmSize > 0 {
+		say("shm_size", "parts get Docker's 64 MB /dev/shm (#761); for Chrome, start it with --disable-dev-shm-usage.")
+	}
+	if len(sc.Tmpfs) > 0 {
+		say("tmpfs", "use a volume, or the container's own /tmp.")
+	}
+	if len(sc.Sysctls) > 0 {
+		say("sysctls", "the server's settings apply.")
+	}
+	if len(sc.Ulimits) > 0 {
+		say("ulimits", "Docker's defaults apply.")
+	}
+	if sc.ReadOnly {
+		say("read_only", "the container's files can be written.")
+	}
+	if sc.MemLimit > 0 || sc.CPUS > 0 {
+		say("mem_limit/cpus", "set them in its Settings, Resources.")
+	}
+}
+
 // planService maps one Compose service.
 func planService(p *ImportPlan, dir string, files map[string][]byte, n string, sc types.ServiceConfig, binds map[string]map[string]string) (PlannedService, *PlannedDatabase) {
 	image, tag := splitImage(sc.Image)
 	ps := PlannedService{Name: n, Image: image, Tag: tag, Settings: services.Defaults()}
 	st := &ps.Settings
-	if len(sc.Entrypoint) > 0 {
-		st.Command = append(slices.Clone([]string(sc.Entrypoint)), sc.Command...)
-		p.note(Info, "%s: its entrypoint and command were joined into one command.", n)
-	} else if len(sc.Command) > 0 {
+	switch {
+	case sc.Entrypoint != nil && (len(sc.Entrypoint) == 0 || (len(sc.Entrypoint) == 1 && sc.Entrypoint[0] == "")):
+		st.NoEntrypoint = true // entrypoint: "" clears the image's
+	case len(sc.Entrypoint) > 0:
+		st.Entrypoint = slices.Clone([]string(sc.Entrypoint))
+	}
+	if len(sc.Command) > 0 {
 		st.Command = slices.Clone([]string(sc.Command))
 	}
+	notApplied(p, n, sc)
 	// Variables: references become required; literal values are kept.
 	keys := make([]string, 0, len(sc.Environment))
 	for k := range sc.Environment {
@@ -382,9 +431,19 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 			p.note(Unsupported, "%s: a %s mount at %s is not supported.", n, v.Type, v.Target)
 		}
 	}
-	// Ports: the first is the app's own port, served through the web proxy.
-	for i, port := range sc.Ports {
-		if i == 0 {
+	// Ports: the first TCP one is the app's own port, served through the web
+	// proxy. A file that only exposes its port (Dokploy's, Traefik's) gives
+	// it with expose (#590).
+	if len(sc.Ports) == 0 && len(sc.Expose) > 0 {
+		var n0 int
+		if _, err := fmt.Sscan(strings.SplitN(sc.Expose[0], "/", 2)[0], &n0); err == nil && n0 > 0 {
+			st.Port = n0
+		}
+	}
+	webSet := false
+	for _, port := range sc.Ports {
+		if !webSet && port.Protocol != "udp" {
+			webSet = true
 			st.Port = int(port.Target)
 			if port.Published != "" {
 				p.note(Info, "%s: port %d is served at its web address (HTTPS) instead of a raw port %s.", n, port.Target, port.Published)
@@ -609,6 +668,37 @@ func stripEnvFiles(file []byte) ([]byte, []string, error) {
 	return out, had, err
 }
 
+// keepTraefikPort keeps the app's port from a Traefik label
+// (traefik.http.services.<name>.loadbalancer.server.port) as expose, when the
+// service names no port otherwise: the labels go, the port must not (#590).
+func keepTraefikPort(svc map[string]any) {
+	if svc["ports"] != nil || svc["expose"] != nil {
+		return
+	}
+	port := ""
+	match := func(k, v string) {
+		if strings.HasPrefix(k, "traefik.http.services.") && strings.HasSuffix(k, ".loadbalancer.server.port") && port == "" {
+			port = strings.TrimSpace(v)
+		}
+	}
+	switch labels := svc["labels"].(type) {
+	case []any:
+		for _, x := range labels {
+			if l, ok := x.(string); ok {
+				k, v, _ := strings.Cut(l, "=")
+				match(k, v)
+			}
+		}
+	case map[string]any:
+		for k, v := range labels {
+			match(k, fmt.Sprint(v))
+		}
+	}
+	if port != "" {
+		svc["expose"] = []any{port}
+	}
+}
+
 func stripDokploy(file []byte) ([]byte, error) {
 	var doc map[string]any
 	if err := yaml.Unmarshal(file, &doc); err != nil {
@@ -639,6 +729,7 @@ func stripDokploy(file []byte) ([]byte, error) {
 				delete(svc, "networks")
 			}
 		}
+		keepTraefikPort(svc)
 		switch labels := svc["labels"].(type) {
 		case []any:
 			labels = slices.DeleteFunc(labels, func(x any) bool { l, _ := x.(string); return strings.HasPrefix(l, "traefik.") })

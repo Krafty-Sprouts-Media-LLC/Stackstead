@@ -236,6 +236,12 @@ func (d *Driver) createWith(ctx context.Context, s proto.DesiredService, name st
 	if len(cmd) > 0 {
 		cfg.Cmd = cmd
 	}
+	switch {
+	case s.NoEntrypoint:
+		cfg.Entrypoint = []string{""} // Docker's way to clear the image's
+	case len(s.Entrypoint) > 0:
+		cfg.Entrypoint = s.Entrypoint
+	}
 	hc := &container.HostConfig{}
 	if restart {
 		hc.RestartPolicy = container.RestartPolicy{Name: container.RestartPolicyUnlessStopped}

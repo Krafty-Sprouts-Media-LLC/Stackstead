@@ -15,7 +15,10 @@ import (
 )
 
 // TokenMargin is how long before expiry an installation token is replaced.
-const TokenMargin = time.Minute
+// A token lasts an hour; one is reused only while it has 50 minutes left,
+// so a build that waits its turn before cloning still holds a good one
+// (#591).
+const TokenMargin = 50 * time.Minute
 
 // JWT is the app's own token: RS256, issued by the app id, back-dated 60 s
 // against clock drift, valid 9 minutes (GitHub's limit is 10).

@@ -327,7 +327,9 @@ func TestVerifyInstaller_OnlySomeoneWhoManagesEveryRepository(t *testing.T) {
 	}
 }
 
-func TestToken_CachedUntilAMinuteBeforeExpiry(t *testing.T) {
+// #591: a token is reused only while it has 50 minutes left, so a build
+// that waits its turn still clones with a good one.
+func TestToken_ReusedWhileItHas50MinutesLeft(t *testing.T) {
 	ctx := context.Background()
 	gh := newFakeGitHub(t, "")
 	app := loadApp(t, gh, "https://github.com")
@@ -337,13 +339,13 @@ func TestToken_CachedUntilAMinuteBeforeExpiry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	now = now.Add(58 * time.Minute)
+	now = now.Add(9 * time.Minute)
 	if t2, _ := app.Token(ctx, 42); t2 != t1 || gh.tokens.Load() != 1 {
-		t.Fatalf("58 min later: a new token was made (%d calls)", gh.tokens.Load())
+		t.Fatalf("9 min later: a new token was made (%d calls)", gh.tokens.Load())
 	}
-	now = now.Add(90 * time.Second) // 59.5 min: within a minute of expiry
+	now = now.Add(2 * time.Minute) // 11 min: under 50 left
 	if t3, _ := app.Token(ctx, 42); t3 == t1 || gh.tokens.Load() != 2 {
-		t.Fatalf("near expiry: token reused (%d calls)", gh.tokens.Load())
+		t.Fatalf("with under 50 minutes left: token reused (%d calls)", gh.tokens.Load())
 	}
 }
 

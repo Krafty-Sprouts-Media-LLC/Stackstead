@@ -47,6 +47,8 @@ Either:
 
 Git submodules and Git LFS files are not fetched: don't rely on them.
 
+A part gets Docker's default 64 MB of shared memory (`/dev/shm`). Headless Chrome (Puppeteer, Playwright) needs more: start it with `--disable-dev-shm-usage`, so it uses the container's `/tmp` instead.
+
 ## Leave these out
 
 Stackstead does these jobs for every app, the same way. An app that brings its own gets a second layer that nobody can trace.

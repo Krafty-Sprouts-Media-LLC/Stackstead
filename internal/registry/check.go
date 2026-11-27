@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -154,13 +155,20 @@ func (c Client) Check(ctx context.Context, ref string, auth *proto.RegistryAuth,
 	if err != nil {
 		return problem(ErrNotFound, "%q is not an image name.", ref)
 	}
-	desc, err := remote.Get(r, c.remoteOpts(ctx, auth)...)
-	if err != nil {
-		return classify(ref, err)
-	}
 	want, err := v1.ParsePlatform(platform)
 	if err != nil {
 		return err
+	}
+	// A HEAD gives the digest without counting as a pull on Docker Hub; an
+	// image already checked by that digest is answered from memory (#595).
+	if head, err := remote.Head(r, c.remoteOpts(ctx, auth)...); err == nil {
+		if have, ok := platformsSeen.Load(head.Digest.String()); ok {
+			return platformAnswer(ref, have.([]string), want)
+		}
+	}
+	desc, err := remote.Get(r, c.remoteOpts(ctx, auth)...)
+	if err != nil {
+		return classify(ref, err)
 	}
 	var have []string
 	if desc.MediaType.IsIndex() {
@@ -176,10 +184,7 @@ func (c Client) Check(ctx context.Context, ref string, auth *proto.RegistryAuth,
 			if d.Platform == nil || d.Platform.OS == "unknown" {
 				continue // attestations
 			}
-			if d.Platform.OS == want.OS && d.Platform.Architecture == want.Architecture {
-				return nil
-			}
-			have = append(have, d.Platform.Architecture)
+			have = append(have, d.Platform.OS+"/"+d.Platform.Architecture)
 		}
 	} else {
 		img, err := desc.Image()
@@ -190,15 +195,30 @@ func (c Client) Check(ctx context.Context, ref string, auth *proto.RegistryAuth,
 		if err != nil {
 			return err
 		}
-		if cf.OS == want.OS && cf.Architecture == want.Architecture {
+		have = append(have, cf.OS+"/"+cf.Architecture)
+	}
+	platformsSeen.Store(desc.Digest.String(), have)
+	return platformAnswer(ref, have, want)
+}
+
+// platformsSeen keeps each checked image's platforms by digest: a digest
+// never points at another image.
+var platformsSeen sync.Map
+
+// platformAnswer says whether an image built for have ("os/arch") runs on want.
+func platformAnswer(ref string, have []string, want *v1.Platform) error {
+	var arches []string
+	for _, h := range have {
+		os, arch, _ := strings.Cut(h, "/")
+		if os == want.OS && arch == want.Architecture {
 			return nil
 		}
-		have = append(have, cf.Architecture)
+		arches = append(arches, arch)
 	}
-	slices.Sort(have)
-	have = slices.Compact(have)
-	only := strings.Join(have, ", ")
-	if len(have) == 1 {
+	slices.Sort(arches)
+	arches = slices.Compact(arches)
+	only := strings.Join(arches, ", ")
+	if len(arches) == 1 {
 		only += " only"
 	}
 	return problem(ErrPlatform, "The image %s is built for %s; this server is %s.", ref, only, want.Architecture)
