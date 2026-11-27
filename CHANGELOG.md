@@ -7,6 +7,14 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-11-27
+
+A small fix to the changes bar. Update with the **Update** button.
+
+### Fixed
+- **The changes bar's Review button can be read.** It was white on white, so only an empty box showed ([#554](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/554)).
+- **The changes bar can be tucked away.** Its new button folds it into a small chip ("1 not deployed") at the bottom of the page; click the chip to open it again. It stays folded while you move between pages, and opens by itself when a new change is saved ([#712](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/712)).
+
 ## [1.0.0] - 2026-11-27
 
 Stackstead 1.0: all ten phases are built. New in this release: going back to any second of a PostgreSQL database, database tools (numbers, look inside, a user per app, major upgrades), alerts that know what is usual and when a disk will be full, mail for your apps and for Stackstead's own invitations and password resets, and the whole dashboard rebuilt to the v6 design. Update with the **Update** button; helpers update themselves.
