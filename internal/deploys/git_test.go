@@ -448,6 +448,9 @@ func TestPush_OneDeploymentPerEnvironmentAndGroupTogether(t *testing.T) {
 	g.fromGit(t, g.web, []string{"web/**"})
 	worker := g.service(t, g.env, "worker")
 	g.fromGit(t, worker, nil)
+	if _, err := g.pool.Exec(context.Background(), `update services set source = jsonb_set(source, '{git,target}', '"worker"') where id = $1`, worker); err != nil {
+		t.Fatal(err)
+	}
 	g.group(t, nil, g.web, api)
 	staging := g.environment(t, "staging", "main")
 	preview := g.service(t, staging, "preview")
@@ -481,8 +484,14 @@ func TestPush_OneDeploymentPerEnvironmentAndGroupTogether(t *testing.T) {
 	if st := envs[staging]; len(st.ServiceIDs) != 1 || st.ServiceIDs[0] != preview {
 		t.Fatalf("staging deployment has %v", st.ServiceIDs)
 	}
-	if n := g.h.count(proto.JobBuild); n != 4 {
-		t.Fatalf("%d builds, want 4", n)
+	// web and api build the same Dockerfile at the same commit: one build,
+	// both run it (#729). worker's own target is its own build; staging's
+	// preview is another deployment.
+	if n := g.h.count(proto.JobBuild); n != 3 {
+		t.Fatalf("%d builds, want 3", n)
+	}
+	if prod.Images[g.web].Image != prod.Images[api].Image || prod.Images[worker].Image == prod.Images[g.web].Image {
+		t.Fatalf("images: web %s, api %s, worker %s", prod.Images[g.web].Image, prod.Images[api].Image, prod.Images[worker].Image)
 	}
 	// The registry settings stay as they were; only what runs changed.
 	s := g.svc(t)

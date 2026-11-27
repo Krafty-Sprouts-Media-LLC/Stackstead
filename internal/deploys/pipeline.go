@@ -9,6 +9,8 @@ package deploys
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -382,13 +384,29 @@ func (r *deployRun) buildImages(ctx context.Context, plans []Plan, server uuid.U
 	r.reportStep(bg, "Building")
 	var arch string
 	_ = r.e.d.Pool.QueryRow(bg, `select coalesce(arch, '') from servers where id = $1`, server).Scan(&arch)
-	errs := make([]error, len(todo))
+	// Parts built from the same commit, Dockerfile, target, context and
+	// build arguments make the same image: it is built once, by the first,
+	// and the others run it (#729).
+	var leaders []Plan
+	followers := map[uuid.UUID][]Plan{}
+	byKey := map[string]uuid.UUID{}
+	for _, p := range todo {
+		k := r.buildKey(p)
+		if lead, ok := byKey[k]; ok {
+			followers[lead] = append(followers[lead], p)
+			continue
+		}
+		byKey[k] = p.Service.ID
+		leaders = append(leaders, p)
+	}
+	errs := make([]error, len(leaders))
 	var wg sync.WaitGroup
-	for i, p := range todo {
+	for i, p := range leaders {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			errs[i] = r.buildOne(ctx, p, server, arch)
+			r.shareBuild(bg, p, followers[p.Service.ID], errs[i])
 		}()
 	}
 	wg.Wait()
@@ -399,6 +417,48 @@ func (r *deployRun) buildImages(ctx context.Context, plans []Plan, server uuid.U
 		}
 	}
 	return nil
+}
+
+// buildKey is what decides a build's image: the commit and how it is built,
+// secret build values included (by their hash, never themselves).
+func (r *deployRun) buildKey(p Plan) string {
+	b, _ := r.image(p.Service.ID)
+	g := p.Service.Source.Git
+	args := BuildArgs(g.BuildArgs, b.Commit)
+	names := make([]string, 0, len(args)+len(g.SecretBuildArgs))
+	for k, v := range args {
+		names = append(names, "arg "+k+"="+v)
+	}
+	for _, name := range g.SecretBuildArgs {
+		sum := sha256.Sum256([]byte(p.Resolved.Env[name]))
+		names = append(names, "secret "+name+"="+hex.EncodeToString(sum[:]))
+	}
+	slices.Sort(names)
+	return strings.Join(append([]string{b.Repo, b.Commit, g.Builder, g.Dockerfile, g.Target, g.Context}, names...), "\x00")
+}
+
+// shareBuild gives the parts that build the same image as lead its image,
+// once lead's build has ended, each with a step that says so.
+func (r *deployRun) shareBuild(bg context.Context, lead Plan, others []Plan, leadErr error) {
+	if len(others) == 0 {
+		return
+	}
+	lb, _ := r.image(lead.Service.ID)
+	st := r.e.steps
+	for _, p := range others {
+		key := "build:" + p.Service.ID.String()
+		_ = st.Begin(bg, r.d.ID, key)
+		_ = st.Running(bg, r.d.ID, key)
+		if leadErr != nil || lb.Digest == "" {
+			_ = st.Finish(bg, r.d.ID, key, StepFailed, "Not built: it uses the same build as "+lead.Service.Name+", which failed.")
+			continue
+		}
+		b, _ := r.image(p.Service.ID)
+		b.Image, b.Digest = lb.Image, lb.Digest
+		r.setImage(p.Service.ID, b)
+		_ = st.Append(bg, r.d.ID, key, []string{"Built once with " + lead.Service.Name + " (the same commit, Dockerfile and build arguments): " + lb.Image})
+		_ = st.Finish(bg, r.d.ID, key, StepSucceeded, "")
+	}
 }
 
 func (r *deployRun) buildOne(ctx context.Context, p Plan, server uuid.UUID, arch string) error {
