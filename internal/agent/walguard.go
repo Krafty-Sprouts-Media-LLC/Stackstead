@@ -9,10 +9,14 @@ package agent
 // Actual every 30 seconds.
 //
 // Keeping the database up wins (owner, 2026-11-26). While sending has
-// stopped, changes wait on the server's own disk. When 2 GB of a database's
-// changes wait (its spool and its pg_wal together), or the disk is 90% full
-// and its oldest waiting change has waited over 5 minutes, the helper
-// removes its spooled files unsent and the database stays up. It then sends
+// stopped, changes wait in the database's spool on the server's own disk.
+// When 2 GB wait in its spool, or the disk is 90% full and its oldest
+// waiting change has waited over 5 minutes, the helper removes its spooled
+// files unsent and the database stays up. pg_wal does not grow while
+// sending is down (PostgreSQL still copies into the spool), so it is not
+// counted: it is reported on its own, with what PostgreSQL says about
+// copying (pg_stat_archiver and the .ready files), and the control server
+// raises an alert when copying fails or pg_wal grows. It then sends
 // nothing more to that generation: the control server starts the next one,
 // with a base backup at once, and sending goes on there. The drop is kept
 // on disk so a restart cannot lose it.
@@ -27,7 +31,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -38,7 +41,7 @@ const (
 	GuardWaitingBytes = 2 << 30
 	GuardDiskFull     = 0.90
 	GuardWaitedFor    = 5 * time.Minute
-	pgWALEvery        = time.Minute
+	pgStateEvery      = time.Minute
 	guardFile         = "walguard.json"
 )
 
@@ -58,8 +61,18 @@ type walSend struct {
 	Dropped       int       `json:"dropped,omitempty"`
 	DroppedPrefix string    `json:"droppedPrefix,omitempty"`
 
-	pgWAL   int64
-	pgWALAt time.Time
+	pg   PGArchive
+	pgAt time.Time
+}
+
+// PGArchive is what PostgreSQL says about copying its changes into the
+// spool: pg_wal's size, the WAL files waiting to be copied (.ready) and the
+// oldest one's age, and whether the last copy failed.
+type PGArchive struct {
+	WALBytes    int64
+	Ready       int
+	OldestReady time.Duration
+	Failing     bool
 }
 
 // send is the record of spool key k, made when missing. Call with spoolMu.
@@ -116,7 +129,7 @@ func (r *Reconciler) now() time.Time {
 }
 
 // spoolWaiting is what waits in a spool folder: how many files, their size,
-// and when the oldest was finished.
+// and when the oldest was spooled.
 func spoolWaiting(dir string) (n int, size int64, oldest time.Time) {
 	for _, f := range spooledFiles(dir) {
 		st, err := os.Stat(f)
@@ -153,7 +166,11 @@ func (r *Reconciler) WALStates() []proto.WALState {
 		} else if s.err != nil {
 			st.LastError = s.err.Error()
 		}
-		st.Waiting, st.WaitingBytes, st.OldestWaitingAt = spoolWaiting(s.dir)
+		var oldest time.Time
+		st.Waiting, st.WaitingBytes, oldest = spoolWaiting(s.dir)
+		if st.Waiting > 0 {
+			st.OldestWaitingSecs = max(int64(r.now().Sub(oldest)/time.Second), 0)
+		}
 		r.spoolMu.Lock()
 		w := r.send(k)
 		if w.Prefix == st.Prefix && st.Prefix != "" {
@@ -163,7 +180,8 @@ func (r *Reconciler) WALStates() []proto.WALState {
 			}
 		}
 		st.DroppedAt, st.Dropped, st.DroppedPrefix = w.DroppedAt, w.Dropped, w.DroppedPrefix
-		st.PGWALBytes = w.pgWAL
+		st.PGWALBytes, st.ArchiveReady, st.ArchiveFailing = w.pg.WALBytes, w.pg.Ready, w.pg.Failing
+		st.ArchiveOldestSecs = int64(w.pg.OldestReady / time.Second)
 		r.spoolMu.Unlock()
 		out = append(out, st)
 	}
@@ -183,14 +201,16 @@ func (r *Reconciler) GuardSpools(ctx context.Context) {
 		if s.off {
 			continue
 		}
+		id, _, _ := strings.Cut(k, string(filepath.Separator))
+		// What PostgreSQL says is read even with nothing spooled: a copy
+		// that fails leaves the spool empty.
+		r.pgState(ctx, k, id, now)
 		n, size, oldest := spoolWaiting(s.dir)
 		if n == 0 {
 			continue
 		}
-		id, _, _ := strings.Cut(k, string(filepath.Separator))
-		pgWAL := r.pgWAL(ctx, k, id, now)
 		waited := now.Sub(oldest) > GuardWaitedFor
-		if size+pgWAL < GuardWaitingBytes && (full < GuardDiskFull || !waited) {
+		if size < GuardWaitingBytes && (full < GuardDiskFull || !waited) {
 			continue
 		}
 		dropped := 0
@@ -211,54 +231,90 @@ func (r *Reconciler) GuardSpools(ctx context.Context) {
 		r.spoolMu.Unlock()
 		if r.Logf != nil {
 			r.Logf("To keep database %s running, %d of its changes were removed unsent (%d MB waited; disk %.0f%% full).",
-				id, dropped, (size+pgWAL)>>20, full*100)
+				id, dropped, size>>20, full*100)
 		}
 	}
 }
 
-// pgWAL is the size of a database's pg_wal, asked at most once a minute.
-func (r *Reconciler) pgWAL(ctx context.Context, k, id string, now time.Time) int64 {
+// pgState asks PostgreSQL how copying its changes goes, at most once a
+// minute per spool.
+func (r *Reconciler) pgState(ctx context.Context, k, id string, now time.Time) {
 	r.spoolMu.Lock()
 	w := r.send(k)
-	if now.Sub(w.pgWALAt) < pgWALEvery {
-		n := w.pgWAL
+	if !w.pgAt.IsZero() && now.Sub(w.pgAt) < pgStateEvery {
 		r.spoolMu.Unlock()
-		return n
+		return
 	}
-	w.pgWALAt = now
+	w.pgAt = now
 	r.spoolMu.Unlock()
-	ask := r.PGWALBytes
+	ask := r.PGArchive
 	if ask == nil {
-		ask = r.askPGWAL
+		ask = r.askPGArchive
 	}
-	n, err := ask(ctx, id)
+	st, err := ask(ctx, id)
 	if err != nil {
-		n = 0
+		return // kept as last read
 	}
 	r.spoolMu.Lock()
-	w.pgWAL = n
+	w.pg = st
 	r.spoolMu.Unlock()
-	return n
 }
 
-// askPGWAL measures pg_wal inside the database's running container, which
-// needs no sign-in.
-func (r *Reconciler) askPGWAL(ctx context.Context, id string) (int64, error) {
+// pgArchiveScript prints pg_wal's size, how many WAL files wait to be
+// copied and the oldest one's age in seconds (both on the container's own
+// clock), and whether the last copy failed: "t", "f", or nothing when
+// PostgreSQL could not be asked.
+const pgArchiveScript = `D="${PGDATA:-/var/lib/postgresql/data}"
+w=$(du -sb "$D/pg_wal" | cut -f1)
+n=0; old=0; now=$(date +%s)
+for f in "$D"/pg_wal/archive_status/*.ready; do
+  [ -e "$f" ] || continue
+  n=$((n+1)); a=$((now-$(stat -c %Y "$f"))); [ "$a" -gt "$old" ] && old=$a
+done
+f=$(psql -X -U "${POSTGRES_USER:-postgres}" -d postgres -tAc "select coalesce(last_failed_time > coalesce(last_archived_time, '-infinity'), false) from pg_stat_archiver" 2>/dev/null || true)
+echo "$w $n $old $f"`
+
+// askPGArchive asks inside the database's running container, over its own
+// socket, which needs no password.
+func (r *Reconciler) askPGArchive(ctx context.Context, id string) (PGArchive, error) {
 	ex, ok := r.Driver.(ContainerExec)
 	if !ok {
-		return 0, errors.New("this helper cannot reach into containers")
+		return PGArchive{}, errors.New("this helper cannot reach into containers")
 	}
 	name, err := r.runningContainer(ctx, id)
 	if err != nil {
-		return 0, err
+		return PGArchive{}, err
 	}
 	var out bytes.Buffer
 	cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	if _, err := ex.ExecIn(cctx, name, []string{"sh", "-c", `du -sb "${PGDATA:-/var/lib/postgresql/data}/pg_wal" | cut -f1`}, nil, &out); err != nil {
-		return 0, err
+	if _, err := ex.ExecIn(cctx, name, []string{"sh", "-c", pgArchiveScript}, nil, &out); err != nil {
+		return PGArchive{}, err
 	}
-	return strconv.ParseInt(strings.TrimSpace(out.String()), 10, 64)
+	return parsePGArchive(out.String())
+}
+
+// parsePGArchive reads pgArchiveScript's line.
+func parsePGArchive(out string) (PGArchive, error) {
+	f := strings.Fields(out)
+	if len(f) < 3 {
+		return PGArchive{}, errors.New("PostgreSQL's pg_wal could not be read")
+	}
+	var st PGArchive
+	var err error
+	if st.WALBytes, err = strconv.ParseInt(f[0], 10, 64); err != nil {
+		return PGArchive{}, err
+	}
+	if st.Ready, err = strconv.Atoi(f[1]); err != nil {
+		return PGArchive{}, err
+	}
+	secs, err := strconv.ParseInt(f[2], 10, 64)
+	if err != nil {
+		return PGArchive{}, err
+	}
+	st.OldestReady = time.Duration(max(secs, 0)) * time.Second
+	st.Failing = len(f) > 3 && f[3] == "t"
+	return st, nil
 }
 
 // diskUsed is how full the disk the spool is on is, 0 to 1.
@@ -266,15 +322,7 @@ func (r *Reconciler) diskUsed() (float64, error) {
 	if r.WALDiskUsed != nil {
 		return r.WALDiskUsed()
 	}
-	var st syscall.Statfs_t
-	if err := syscall.Statfs(r.spoolRoot(), &st); err != nil {
-		return 0, err
-	}
-	total := float64(st.Blocks) * float64(st.Bsize)
-	if total == 0 {
-		return 0, nil
-	}
-	return 1 - float64(st.Bavail)*float64(st.Bsize)/total, nil
+	return diskFull(r.spoolRoot())
 }
 
 // loadGuard reads the drops kept on disk.

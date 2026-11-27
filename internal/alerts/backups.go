@@ -255,6 +255,18 @@ func (b *Backups) WALDropped(ctx context.Context, ws, svc uuid.UUID, name, words
 	b.raise(ctx, walAlert(ws, svc, name, words, "", servicePath(ctx, b.E.Pool, ws, svc), true))
 }
 
+// WALNotCopied reports a database whose PostgreSQL cannot copy its changes
+// out to be sent, or whose pg_wal folder grows: its disk fills while it
+// lasts. It is the same alert as the others for that database, with its
+// own words.
+func (b *Backups) WALNotCopied(ctx context.Context, ws, svc uuid.UUID, name, words, reason string) {
+	a := walAlert(ws, svc, name, words, reason, servicePath(ctx, b.E.Pool, ws, svc), false)
+	a.Title = "Changes piling up in PostgreSQL: " + name
+	a.Matters = "PostgreSQL keeps every change it has not let go of in its own pg_wal folder. That fills the database's disk, and when it is full the database stops."
+	a.Todo = "Check the server's free disk and that the database's spool folder (/var/lib/stackstead/walspool) is there and writable. Ask why to read PostgreSQL's own words."
+	b.raise(ctx, a)
+}
+
 // WALSending resolves a database's changes-not-sent alert.
 func (b *Backups) WALSending(ctx context.Context, ws, svc uuid.UUID) {
 	b.clear(ctx, &ws, KindWALStopped, svc)

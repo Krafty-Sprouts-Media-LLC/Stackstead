@@ -2,7 +2,9 @@
 // (Phase 9 point-in-time, task 3): the newest second is the finish of the
 // newest file the storage confirmed; a new place starts afresh; past 2 GB
 // waiting, or 90% disk with a change waiting over 5 minutes, the spool is
-// removed unsent and nothing more goes to that place, also after a restart.
+// removed unsent and nothing more goes to that place, also after a restart;
+// pg_wal is never counted toward the drop, only reported, with what
+// PostgreSQL says about copying into the spool.
 package agent_test
 
 import (
@@ -21,18 +23,18 @@ var guardNow = time.Date(2026, 11, 26, 15, 42, 0, 0, time.UTC)
 
 // guardWorld is an archiving helper at guardNow, with the disk and pg_wal
 // as the test says.
-func guardWorld(t *testing.T) (r *agent.Reconciler, p *pushes, dir, state string, desired proto.Desired, disk *float64, pgWAL *int64) {
+func guardWorld(t *testing.T) (r *agent.Reconciler, p *pushes, dir, state string, desired proto.Desired, disk *float64, pg *agent.PGArchive) {
 	t.Helper()
 	state, spool, w, desired, _ := archiveWorld(t)
 	r, p = newArchiver(t, w, state, spool)
-	disk, pgWAL = new(float64), new(int64)
+	disk, pg = new(float64), new(agent.PGArchive)
 	r.Now = func() time.Time { return guardNow }
 	r.WALDiskUsed = func() (float64, error) { return *disk, nil }
-	r.PGWALBytes = func(context.Context, string) (int64, error) { return *pgWAL, nil }
+	r.PGArchive = func(context.Context, string) (agent.PGArchive, error) { return *pg, nil }
 	if err := r.Apply(context.Background(), desired); err != nil {
 		t.Fatal(err)
 	}
-	return r, p, filepath.Join(spool, "db1", "0a1"), state, desired, disk, pgWAL
+	return r, p, filepath.Join(spool, "db1", "0a1"), state, desired, disk, pg
 }
 
 // finished puts a WAL file in the spool, finished at at.
@@ -73,7 +75,7 @@ func TestSendsReportedPerPlace(t *testing.T) {
 	_ = r.SendSpooled(context.Background())
 	st = walState(t, r)
 	if st.LastError != "The storage refused the upload: access denied." || !st.LastErrorAt.Equal(guardNow) ||
-		!st.LastSentAt.Equal(guardNow.Add(-2*time.Minute)) || st.Waiting != 1 || !st.OldestWaitingAt.Equal(guardNow.Add(-time.Minute)) {
+		!st.LastSentAt.Equal(guardNow.Add(-2*time.Minute)) || st.Waiting != 1 || st.OldestWaitingSecs != 60 {
 		t.Fatalf("state after a failure = %+v", st)
 	}
 
@@ -141,7 +143,7 @@ func TestGuardDropsOnlyPastTheLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	r2.WALSpoolRoot, r2.WALPush, r2.Now = r.WALSpoolRoot, p.push, r.Now
-	r2.WALDiskUsed, r2.PGWALBytes = r.WALDiskUsed, r.PGWALBytes
+	r2.WALDiskUsed, r2.PGArchive = r.WALDiskUsed, r.PGArchive
 	if err := r2.Heal(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -163,27 +165,54 @@ func TestGuardDropsOnlyPastTheLimits(t *testing.T) {
 	}
 }
 
-func TestGuardCountsPGWAL(t *testing.T) {
-	r, p, dir, _, _, disk, pgWAL := guardWorld(t)
+func TestGuardNeverDropsForPGWAL(t *testing.T) {
+	r, p, dir, _, _, disk, pg := guardWorld(t)
 	p.fail["000000010000000000000001"] = errors.New("storage away")
 	one := finished(t, dir, "000000010000000000000001", guardNow.Add(-time.Minute))
 	*disk = 0.10
-	// 2 GB waiting, the spool and pg_wal together, drops at once.
-	*pgWAL = agent.GuardWaitingBytes - 10
+	// A big pg_wal on its own (slots, wal_keep_size) is not changes
+	// waiting to be sent: nothing is dropped, and it is reported.
+	*pg = agent.PGArchive{WALBytes: 3 << 30}
 	r.GuardSpools(context.Background())
-	if _, err := os.Stat(one); !os.IsNotExist(err) {
-		t.Fatal("2 GB waited and nothing was dropped")
+	if _, err := os.Stat(one); err != nil {
+		t.Fatal("dropped for pg_wal")
 	}
-	if st := walState(t, r); st.Dropped != 1 || st.PGWALBytes != agent.GuardWaitingBytes-10 {
+	if st := walState(t, r); !st.DroppedAt.IsZero() || st.PGWALBytes != 3<<30 {
 		t.Fatalf("state = %+v", st)
 	}
 }
 
+func TestCopyingThatFailsIsReported(t *testing.T) {
+	r, _, _, _, _, _, pg := guardWorld(t)
+	// archive_command fails: the spool stays empty, and PostgreSQL keeps
+	// its WAL files waiting. It is read and reported all the same.
+	*pg = agent.PGArchive{WALBytes: 5 << 30, Ready: 4, OldestReady: 7 * time.Minute, Failing: true}
+	r.GuardSpools(context.Background())
+	st := walState(t, r)
+	if st.Waiting != 0 || st.PGWALBytes != 5<<30 || st.ArchiveReady != 4 || st.ArchiveOldestSecs != 420 || !st.ArchiveFailing || !st.DroppedAt.IsZero() {
+		t.Fatalf("state = %+v", st)
+	}
+}
+
+func TestParsePGArchive(t *testing.T) {
+	got, err := agent.ParsePGArchive("2147483648 3 400 t\n")
+	if err != nil || got != (agent.PGArchive{WALBytes: 2 << 30, Ready: 3, OldestReady: 400 * time.Second, Failing: true}) {
+		t.Fatalf("got %+v %v", got, err)
+	}
+	// PostgreSQL could not be asked: the files alone.
+	if got, err := agent.ParsePGArchive("16777216 0 0 \n"); err != nil || got.Failing || got.WALBytes != 16<<20 {
+		t.Fatalf("got %+v %v", got, err)
+	}
+	if _, err := agent.ParsePGArchive("du: cannot access"); err == nil {
+		t.Fatal("nonsense was read")
+	}
+}
+
 func TestGuardBelowTwoGBKeeps(t *testing.T) {
-	r, p, dir, _, _, disk, pgWAL := guardWorld(t)
+	r, p, dir, _, _, disk, _ := guardWorld(t)
 	p.fail["000000010000000000000001"] = errors.New("storage away")
 	one := finished(t, dir, "000000010000000000000001", guardNow.Add(-time.Hour))
-	*disk, *pgWAL = 0.10, 1<<30
+	*disk = 0.10
 	r.GuardSpools(context.Background())
 	if _, err := os.Stat(one); err != nil {
 		t.Fatal("dropped under 2 GB with room on the disk")

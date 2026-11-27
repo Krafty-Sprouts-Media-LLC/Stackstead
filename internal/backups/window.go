@@ -5,7 +5,9 @@ package backups
 // doing; the control server keeps it on the generation it belongs to. The
 // newest second that can be gone back to is the last one the storage
 // confirmed, never "now". Sending has stopped when a change has waited
-// over 5 minutes, or the last attempt failed with none after it. When the
+// over 5 minutes, the last attempt failed with none after it, PostgreSQL
+// cannot copy its changes into the spool, or the helper stopped
+// reporting. When the
 // disk guard dropped changes to keep a database up, its generation ends
 // there and the next starts at once, with a base backup.
 
@@ -29,8 +31,12 @@ const (
 	// StoppedAfter is how long a change may wait before sending counts as
 	// stopped.
 	StoppedAfter = 5 * time.Minute
-	// reportStale is how old a helper's report may be and still count.
+	// reportStale is how old a helper's report may be and still count;
+	// an older one counts as stopped.
 	reportStale = 5 * time.Minute
+	// PGWALAlert is how big a database's own pg_wal folder may grow before
+	// an alert says so (the disk guard never drops for it).
+	PGWALAlert = 2 << 30
 	// GenStartDisk and GenEndDisk: the disk guard dropped changes.
 	GenStartDisk = "disk"
 	GenEndDisk   = "disk"
@@ -51,6 +57,10 @@ type Window struct {
 	// Waiting is what waits on the server now.
 	WaitingFiles int   `json:"waitingFiles"`
 	WaitingBytes int64 `json:"waitingBytes"`
+	// Copying is true when it stopped because PostgreSQL cannot copy its
+	// changes into the spool. PGWALBytes is its pg_wal folder's size.
+	Copying    bool  `json:"copying"`
+	PGWALBytes int64 `json:"pgWalBytes"`
 	// DroppedAt is when the disk guard last dropped changes, while the
 	// generation it started has sent nothing yet.
 	DroppedAt   *time.Time         `json:"droppedAt"`
@@ -76,33 +86,62 @@ type sendState struct {
 	lastError                                                                 string
 	waitingFiles                                                              int
 	waitingBytes                                                              int64
+	pgWALBytes                                                                int64
+	archiveReady                                                              int
+	archiveOldestAt                                                           *time.Time
+	archiveFailing                                                            bool
 }
 
-const sendCols = genCols + `, last_sent_at, last_ok_at, last_error_at, oldest_waiting_at, reported_at, dropped_at, last_error, waiting_files, waiting_bytes`
+const sendCols = genCols + `, last_sent_at, last_ok_at, last_error_at, oldest_waiting_at, reported_at, dropped_at, last_error, waiting_files, waiting_bytes,
+	pg_wal_bytes, archive_ready, archive_oldest_at, archive_failing`
 
 func scanSend(r pgx.Row) (sendState, error) {
 	var g sendState
 	err := r.Scan(&g.ID, &g.WorkspaceID, &g.ServiceID, &g.StorageID, &g.Timeline, &g.Prefix, &g.StartReason, &g.StartedAt, &g.EndedAt, &g.EndReason, &g.RemovedAt,
-		&g.lastSentAt, &g.lastOKAt, &g.lastErrorAt, &g.oldestWaitingAt, &g.reportedAt, &g.droppedAt, &g.lastError, &g.waitingFiles, &g.waitingBytes)
+		&g.lastSentAt, &g.lastOKAt, &g.lastErrorAt, &g.oldestWaitingAt, &g.reportedAt, &g.droppedAt, &g.lastError, &g.waitingFiles, &g.waitingBytes,
+		&g.pgWALBytes, &g.archiveReady, &g.archiveOldestAt, &g.archiveFailing)
 	return g, err
 }
 
-// stopped says whether g's sending has stopped at now, and since when.
-func (g sendState) stopped(now time.Time) (bool, *time.Time) {
-	if g.EndedAt != nil || g.reportedAt == nil || now.Sub(*g.reportedAt) > reportStale {
-		return false, nil
+// trouble is why a generation's changes are not reaching its storage.
+type trouble struct {
+	since   time.Time
+	reason  string
+	copying bool // PostgreSQL cannot copy them into the spool
+}
+
+// copyReason is why changes are not sent when PostgreSQL cannot copy them.
+const copyReason = "PostgreSQL cannot copy its changes into the server's spool folder, so they are not sent. It keeps them in its pg_wal folder until it can, and that fills its disk."
+
+// stopped is why g's sending has stopped at now, or nil. A generation the
+// helper has not reported on yet has not stopped; one whose report went
+// stale has, since nobody can say its changes still go out.
+func (g sendState) stopped(now time.Time) *trouble {
+	if g.EndedAt != nil || g.reportedAt == nil {
+		return nil
+	}
+	if now.Sub(*g.reportedAt) > reportStale {
+		return &trouble{since: *g.reportedAt, reason: "The server has not said how sending goes since " + wallClock(*g.reportedAt) + "."}
 	}
 	if g.oldestWaitingAt != nil && g.waitingFiles > 0 && now.Sub(*g.oldestWaitingAt) > StoppedAfter {
-		return true, g.oldestWaitingAt
+		return &trouble{since: *g.oldestWaitingAt, reason: g.lastError}
 	}
 	if g.lastErrorAt != nil && (g.lastOKAt == nil || g.lastOKAt.Before(*g.lastErrorAt)) {
-		since := g.lastErrorAt
-		if g.oldestWaitingAt != nil && g.oldestWaitingAt.Before(*since) {
-			since = g.oldestWaitingAt
+		since := *g.lastErrorAt
+		if g.oldestWaitingAt != nil && g.oldestWaitingAt.Before(since) {
+			since = *g.oldestWaitingAt
 		}
-		return true, since
+		return &trouble{since: since, reason: g.lastError}
 	}
-	return false, nil
+	stuck := g.archiveOldestAt != nil && g.archiveReady > 0 && now.Sub(*g.archiveOldestAt) > StoppedAfter
+	if g.archiveFailing || stuck {
+		since := *g.reportedAt
+		if g.archiveOldestAt != nil && g.archiveOldestAt.Before(since) {
+			since = *g.archiveOldestAt
+		}
+		return &trouble{since: since, reason: copyReason, copying: true}
+	}
+	return nil
 }
 
 // WindowOf is database svc's window at now, across its generations.
@@ -147,11 +186,12 @@ func WindowOf(ctx context.Context, q db.Querier, ws, svc uuid.UUID, now time.Tim
 			w.LastSentAt = g.lastSentAt
 		}
 		if g.EndedAt == nil {
-			w.WaitingFiles, w.WaitingBytes = g.waitingFiles, g.waitingBytes
-			stopped, since := g.stopped(now)
-			w.Sending = !stopped && g.reportedAt != nil && now.Sub(*g.reportedAt) <= reportStale
-			if stopped {
-				w.StoppedAt, w.Reason = since, g.lastError
+			w.WaitingFiles, w.WaitingBytes, w.PGWALBytes = g.waitingFiles, g.waitingBytes, g.pgWALBytes
+			tr := g.stopped(now)
+			w.Sending = tr == nil && g.reportedAt != nil
+			if tr != nil {
+				since := tr.since
+				w.StoppedAt, w.Reason, w.Copying = &since, tr.reason, tr.copying
 			}
 			if g.StartReason == GenStartDisk && g.lastOKAt == nil {
 				started := g.StartedAt
@@ -195,17 +235,44 @@ func (d *Deps) WALReport(ctx context.Context, server uuid.UUID, a proto.Actual) 
 				d.logf("backups: the disk guard's drop of %s: %v", name, err)
 			}
 		}
-		// A generation the guard dropped changes from counts no send made
-		// after that (they follow a gap), so the drop is taken first. Sends
-		// the helper held back for it are from before.
-		if st.Prefix != "" && proto.ValidWALPrefix(st.Prefix, st.ServiceID) {
+		// Ages, not the helper's times, so the two clocks are never
+		// compared.
+		var oldest, copyOldest *time.Time
+		if st.Waiting > 0 {
+			t := now.Add(-time.Duration(st.OldestWaitingSecs) * time.Second)
+			oldest = &t
+		}
+		if st.ArchiveReady > 0 {
+			t := now.Add(-time.Duration(st.ArchiveOldestSecs) * time.Second)
+			copyOldest = &t
+		}
+		switch {
+		case st.Prefix != "" && proto.ValidWALPrefix(st.Prefix, st.ServiceID):
+			// A generation the guard dropped changes from counts no send
+			// made after that (they follow a gap), so the drop is taken
+			// first. Sends the helper held back for it are from before.
 			if _, err := d.Pool.Exec(ctx, `update pitr_generations set reported_at = $3,
 					last_sent_at = greatest(last_sent_at, $4), last_sent_file = case when $5 = '' then last_sent_file else $5 end,
 					last_ok_at = greatest(last_ok_at, $6), last_error = $7, last_error_at = $8,
-					waiting_files = $9, waiting_bytes = $10, oldest_waiting_at = $11
+					waiting_files = $9, waiting_bytes = $10, oldest_waiting_at = $11,
+					pg_wal_bytes = $14, archive_ready = $15, archive_oldest_at = $16, archive_failing = $17
 				where service_id = $1 and prefix = $2 and workspace_id = $12 and (dropped_at is null or $13)`,
 				svc, st.Prefix, now, nonZero(st.LastSentAt), st.LastSentFile, nonZero(st.LastOKAt), st.LastError, nonZero(st.LastErrorAt),
-				st.Waiting, st.WaitingBytes+st.PGWALBytes, nonZero(st.OldestWaitingAt), ws, st.DroppedPrefix == st.Prefix); err != nil {
+				st.Waiting, st.WaitingBytes, oldest, ws, st.DroppedPrefix == st.Prefix,
+				st.PGWALBytes, st.ArchiveReady, copyOldest, st.ArchiveFailing); err != nil {
+				d.logf("backups: could not keep how %s sends its changes: %v", name, err)
+			}
+		case st.Prefix == "":
+			// The helper does not know where to send (it could not be told,
+			// or its key or storage failed): kept on the open generation,
+			// so it is said, never a silent gap.
+			if _, err := d.Pool.Exec(ctx, `update pitr_generations set reported_at = $3, last_error = $4,
+					last_error_at = case when $4 = '' then null when last_error = $4 and last_error_at is not null then last_error_at else $3 end,
+					waiting_files = $5, waiting_bytes = $6, oldest_waiting_at = $7,
+					pg_wal_bytes = $8, archive_ready = $9, archive_oldest_at = $10, archive_failing = $11
+				where service_id = $1 and workspace_id = $2 and ended_at is null`,
+				svc, ws, now, st.LastError, st.Waiting, st.WaitingBytes, oldest,
+				st.PGWALBytes, st.ArchiveReady, copyOldest, st.ArchiveFailing); err != nil {
 				d.logf("backups: could not keep how %s sends its changes: %v", name, err)
 			}
 		}
@@ -228,15 +295,21 @@ func (d *Deps) dropped(ctx context.Context, server, ws, svc uuid.UUID, name stri
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	// The generation they were missing from: by its place, else (nothing
-	// was ever sent) the one open when they were dropped.
+	// The generation they were missing from: by its place alone (the
+	// helper's clock is never compared with ours), else, when the helper
+	// had no place yet ("-"), the open one.
 	g, err := scanGen(tx.QueryRow(ctx, `select `+genCols+` from pitr_generations
-		where workspace_id = $1 and service_id = $2 and dropped_at is null and started_at <= $4
-			and (prefix = $3 or ($3 not like 'stackstead/%' and ended_at is null))
+		where workspace_id = $1 and service_id = $2 and dropped_at is null
+			and (prefix = $3 or ($3 = '-' and ended_at is null))
 			and not exists (select 1 from pitr_generations o where o.service_id = $2 and o.dropped_at = $4)
 		order by started_at desc limit 1 for update`, ws, svc, st.DroppedPrefix, st.DroppedAt))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil // already acted on
+		var done bool
+		_ = tx.QueryRow(ctx, `select exists (select 1 from pitr_generations where service_id = $1 and dropped_at = $2)`, svc, st.DroppedAt).Scan(&done)
+		if _, seen := d.unmatched.LoadOrStore(svc.String()+st.DroppedAt.String(), true); !done && !seen {
+			d.logf("backups: the disk guard dropped changes of %s for %s at %s, but no generation of it has that place", name, st.DroppedPrefix, st.DroppedAt)
+		}
+		return nil // already acted on, or nothing to act on
 	}
 	if err != nil {
 		return err
@@ -280,6 +353,9 @@ func (d *Deps) dropped(ctx context.Context, server, ws, svc uuid.UUID, name stri
 type WALNotifier interface {
 	WALStopped(ctx context.Context, ws, svc uuid.UUID, name, words, reason string)
 	WALDropped(ctx context.Context, ws, svc uuid.UUID, name, words string)
+	// WALNotCopied: PostgreSQL cannot copy its changes into the spool, or
+	// its pg_wal folder grows; its disk fills while it lasts.
+	WALNotCopied(ctx context.Context, ws, svc uuid.UUID, name, words, reason string)
 	WALSending(ctx context.Context, ws, svc uuid.UUID)
 }
 
@@ -289,21 +365,40 @@ func wallClock(t time.Time) string { return t.UTC().Format("15:04 UTC") }
 // StoppedWords say that a database stopped sending, how long ago, and how
 // far it can still go back.
 func StoppedWords(name string, since time.Time, to *time.Time, now time.Time) string {
-	ago := now.Sub(since).Round(time.Minute)
-	agoWords := "just now"
-	switch m := int(ago / time.Minute); {
+	return name + " stopped sending its changes, " + agoWords(now.Sub(since)) + "." + stillWords(to)
+}
+
+// agoWords is how long ago, in words.
+func agoWords(ago time.Duration) string {
+	switch m := int(ago.Round(time.Minute) / time.Minute); {
 	case m == 1:
-		agoWords = "1 minute ago"
+		return "1 minute ago"
 	case m > 1 && m < 120:
-		agoWords = fmt.Sprintf("%d minutes ago", m)
+		return fmt.Sprintf("%d minutes ago", m)
 	case m >= 120:
-		agoWords = fmt.Sprintf("%d hours ago", m/60)
+		return fmt.Sprintf("%d hours ago", m/60)
 	}
-	s := name + " stopped sending its changes, " + agoWords + "."
+	return "just now"
+}
+
+// stillWords say how far a database that stopped can still go back.
+func stillWords(to *time.Time) string {
 	if to == nil {
-		return s + " It cannot go back to any second yet."
+		return " It cannot go back to any second yet."
 	}
-	return s + " You can still go back to any second up to " + wallClock(*to) + ", but not after."
+	return " You can still go back to any second up to " + wallClock(*to) + ", but not after."
+}
+
+// CopyWords say that PostgreSQL cannot copy a database's changes out.
+func CopyWords(name string, since time.Time, to *time.Time, now time.Time) string {
+	return name + "'s PostgreSQL stopped copying its changes out to be sent, " + agoWords(now.Sub(since)) + "." + stillWords(to)
+}
+
+// PGWALWords say that a database's pg_wal folder grows though its changes
+// are sent.
+func PGWALWords(name string, bytes int64) string {
+	return fmt.Sprintf("%s keeps %.1f GB of changes in its pg_wal folder. They are sent, but something holds on to them (a replication slot, or wal_keep_size), and its disk fills as they grow.",
+		name, float64(bytes)/(1<<30))
 }
 
 // GuardWords say that the disk guard dropped a database's changes.
@@ -345,6 +440,10 @@ func (s *Scheduler) checkSending(ctx context.Context, now time.Time) error {
 		switch {
 		case w.DroppedAt != nil:
 			n.WALDropped(ctx, o.ws, o.svc, o.name, GuardWords(o.name, *w.DroppedAt, w.To))
+		case w.StoppedAt != nil && w.Copying:
+			n.WALNotCopied(ctx, o.ws, o.svc, o.name, CopyWords(o.name, *w.StoppedAt, w.To, now), w.Reason)
+		case w.StoppedAt == nil && w.PGWALBytes >= PGWALAlert:
+			n.WALNotCopied(ctx, o.ws, o.svc, o.name, PGWALWords(o.name, w.PGWALBytes), "")
 		case w.StoppedAt != nil:
 			n.WALStopped(ctx, o.ws, o.svc, o.name, StoppedWords(o.name, *w.StoppedAt, w.To, now), w.Reason)
 		case w.Sending:

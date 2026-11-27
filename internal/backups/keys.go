@@ -62,6 +62,7 @@ type Deps struct {
 	Deploy func(ctx context.Context, ws uuid.UUID, actor actions.Actor, services []uuid.UUID) error
 
 	restoring sync.WaitGroup // restore work running in the background
+	unmatched sync.Map       // disk guard drops no generation matched, logged once
 
 	kick func() // the scheduler's, once it exists
 }

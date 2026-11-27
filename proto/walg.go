@@ -44,7 +44,9 @@ func ValidTimeline(t string) bool {
 }
 
 // ArchiveFlags are the PostgreSQL settings that spool each change for one
-// timeline. The copy is made under a dot name, flushed to disk, renamed and
+// timeline. The copy keeps the WAL file's own time (cp -p), which is when
+// its last change was written, so the window never claims a later second
+// than was in it. The copy is made under a dot name, flushed to disk, renamed and
 // the folder flushed, and only then does archive_command succeed, so
 // PostgreSQL keeps a WAL file until the spooled copy is safe. A missing
 // folder fails the copy, and PostgreSQL keeps the file and tries again.
@@ -53,7 +55,7 @@ func ArchiveFlags(timeline string) []string {
 	d := WALSpoolPath(timeline)
 	return []string{
 		"-c", ArchiveOnFlag,
-		"-c", "archive_command=cp %p " + d + "/.%f.part && sync " + d + "/.%f.part && mv -f " + d + "/.%f.part " + d + "/%f && sync " + d,
+		"-c", "archive_command=cp -p %p " + d + "/.%f.part && sync " + d + "/.%f.part && mv -f " + d + "/.%f.part " + d + "/%f && sync " + d,
 		"-c", "archive_timeout=60s",
 	}
 }
@@ -157,13 +159,20 @@ type WALState struct {
 	// LastError is the last failed send, when none succeeded after it.
 	LastError   string    `json:"lastError,omitempty"`
 	LastErrorAt time.Time `json:"lastErrorAt,omitzero"`
-	// Waiting is the spooled files not sent yet, their size, and when the
-	// oldest of them was finished. PGWALBytes is the size of the
-	// database's own pg_wal folder, when it could be read.
-	Waiting         int       `json:"waiting,omitempty"`
-	WaitingBytes    int64     `json:"waitingBytes,omitempty"`
-	OldestWaitingAt time.Time `json:"oldestWaitingAt,omitzero"`
-	PGWALBytes      int64     `json:"pgWalBytes,omitempty"`
+	// Waiting is the spooled files not sent yet, their size, and how long
+	// the oldest of them has waited, in seconds (an age, so the control
+	// server never compares the helper's clock with its own).
+	Waiting           int   `json:"waiting,omitempty"`
+	WaitingBytes      int64 `json:"waitingBytes,omitempty"`
+	OldestWaitingSecs int64 `json:"oldestWaitingSecs,omitempty"`
+	// What PostgreSQL itself says about copying its changes into the
+	// spool, when it could be read: the size of its pg_wal folder, how
+	// many WAL files wait to be copied (.ready) and the oldest one's age in
+	// seconds, and whether the last copy failed (pg_stat_archiver).
+	PGWALBytes        int64 `json:"pgWalBytes,omitempty"`
+	ArchiveReady      int   `json:"archiveReady,omitempty"`
+	ArchiveOldestSecs int64 `json:"archiveOldestSecs,omitempty"`
+	ArchiveFailing    bool  `json:"archiveFailing,omitempty"`
 	// DroppedAt is when the disk guard last removed waiting changes
 	// unsent, to keep the database up; Dropped is how many files.
 	DroppedAt time.Time `json:"droppedAt,omitzero"`

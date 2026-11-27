@@ -68,7 +68,7 @@ func envVar(name, value string) string { return name + "=" + value }
 // and no WAL-G.
 func TestArchiveCommandOnlySpools(t *testing.T) {
 	flags := strings.Join(proto.ArchiveFlags("0a1"), " ")
-	if !strings.Contains(flags, "cp %p "+proto.WALSpoolPath("0a1")+"/.%f.part") ||
+	if !strings.Contains(flags, "cp -p %p "+proto.WALSpoolPath("0a1")+"/.%f.part") ||
 		!strings.Contains(flags, "mv -f "+proto.WALSpoolPath("0a1")+"/.%f.part "+proto.WALSpoolPath("0a1")+"/%f") ||
 		!strings.Contains(flags, "sync "+proto.WALSpoolPath("0a1")+"/.%f.part") {
 		t.Fatalf("flags %s", flags)

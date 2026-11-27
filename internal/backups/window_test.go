@@ -4,11 +4,14 @@
 // minutes or the last attempt failed with none after; the alert says so and
 // clears; a drop to keep the database up ends its generation and starts the
 // next at once, with a base backup, in Activity; the window spans
-// generations.
+// generations; PostgreSQL failing to copy into the spool, a helper error
+// with no place, and a stale report each count as stopped; a drop is
+// matched by its place, never across two clocks.
 package backups_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -116,7 +119,8 @@ func TestSendingStoppedAndTheAlert(t *testing.T) {
 	x.report(t, at(14, 21), st)
 
 	// A change has waited 4 minutes: still sending.
-	st.Waiting, st.WaitingBytes, st.OldestWaitingAt = 3, 48<<20, at(14, 22)
+	// The helper says how long it has waited, never its own clock time.
+	st.Waiting, st.WaitingBytes, st.OldestWaitingSecs = 3, 48<<20, 4*60
 	x.report(t, at(14, 26), st)
 	if w := x.window(t, db); !w.Sending || w.StoppedAt != nil {
 		t.Fatalf("stopped after 4 minutes: %+v", w)
@@ -127,6 +131,7 @@ func TestSendingStoppedAndTheAlert(t *testing.T) {
 	}
 
 	// Over 5 minutes: stopped, since the oldest waiting change.
+	st.OldestWaitingSecs = 12 * 60
 	x.report(t, at(14, 34), st)
 	w := x.window(t, db)
 	if w.Sending || !same(w.StoppedAt, at(14, 22)) || w.WaitingFiles != 3 || w.WaitingBytes != 48<<20 || !same(w.To, at(14, 20)) {
@@ -139,7 +144,7 @@ func TestSendingStoppedAndTheAlert(t *testing.T) {
 	}
 
 	// It is sent again: the alert clears.
-	st.Waiting, st.WaitingBytes, st.OldestWaitingAt = 0, 0, time.Time{}
+	st.Waiting, st.WaitingBytes, st.OldestWaitingSecs = 0, 0, 0
 	st.LastSentAt, st.LastOKAt = at(14, 35), at(14, 35)
 	x.report(t, at(14, 36), st)
 	before := x.ev.count("wal-sending")
@@ -150,17 +155,116 @@ func TestSendingStoppedAndTheAlert(t *testing.T) {
 
 	// The last attempt failed with none after: stopped at once.
 	st.LastError, st.LastErrorAt = "The storage refused the upload: access denied.", at(14, 40)
-	st.Waiting, st.OldestWaitingAt = 1, at(14, 39)
+	st.Waiting, st.OldestWaitingSecs = 1, 2*60
 	x.report(t, at(14, 41), st)
 	if w := x.window(t, db); w.Sending || !same(w.StoppedAt, at(14, 39)) || w.Reason != st.LastError {
 		t.Fatalf("a failed attempt: %+v", w)
 	}
 
-	// A report gone stale says nothing either way; not reporting has an
-	// alert of its own.
+	// A report gone stale: nobody can say its changes still go out, so it
+	// counts as stopped since that report.
+	st.LastError, st.LastErrorAt, st.Waiting, st.OldestWaitingSecs = "", time.Time{}, 0, 0
+	st.LastSentAt, st.LastOKAt = at(14, 42), at(14, 42)
+	x.report(t, at(14, 43), st)
 	x.setNow(at(15, 0))
-	if w := x.window(t, db); w.Sending || w.StoppedAt != nil {
-		t.Fatalf("a stale report counted: %+v", w)
+	if w := x.window(t, db); w.Sending || !same(w.StoppedAt, at(14, 43)) || w.Reason != "The server has not said how sending goes since 14:43 UTC." {
+		t.Fatalf("a stale report: %+v", w)
+	}
+}
+
+func TestCopyingThatFailsIsStopped(t *testing.T) {
+	x := newSched(t)
+	db, g := x.sendingDatabase(t)
+	x.base(t, g.ID, db, at(14, 10))
+	st := proto.WALState{ServiceID: db.String(), Timeline: "0a1", Prefix: g.Prefix, LastSentAt: at(14, 20), LastOKAt: at(14, 20)}
+	x.report(t, at(14, 21), st)
+
+	// archive_command fails: nothing reaches the spool, and PostgreSQL
+	// keeps its WAL files. The spool looks idle, but sending has stopped.
+	st.ArchiveFailing, st.ArchiveReady, st.ArchiveOldestSecs, st.PGWALBytes = true, 2, 3*60, 64<<20
+	x.report(t, at(14, 30), st)
+	w := x.window(t, db)
+	if w.Sending || !w.Copying || !same(w.StoppedAt, at(14, 27)) || !strings.Contains(w.Reason, "PostgreSQL cannot copy its changes") || w.PGWALBytes != 64<<20 {
+		t.Fatalf("window = %+v", w)
+	}
+	x.tick(t, at(14, 30))
+	want := "wal-not-copied orders-db: orders-db's PostgreSQL stopped copying its changes out to be sent, 3 minutes ago. You can still go back to any second up to 14:20 UTC, but not after."
+	if got := x.ev.last("wal-not-copied"); !strings.HasPrefix(got, want+" | PostgreSQL cannot copy") {
+		t.Fatalf("alert = %q", got)
+	}
+
+	// Not failing, but a WAL file has waited over 5 minutes to be copied:
+	// stopped too.
+	st.ArchiveFailing, st.ArchiveOldestSecs = false, 6*60
+	x.report(t, at(14, 31), st)
+	if w := x.window(t, db); w.Sending || !w.Copying || !same(w.StoppedAt, at(14, 25)) {
+		t.Fatalf("window = %+v", w)
+	}
+	// Copied again: sending, and the alert clears.
+	st.ArchiveReady, st.ArchiveOldestSecs = 0, 0
+	x.report(t, at(14, 32), st)
+	before := x.ev.count("wal-sending")
+	x.tick(t, at(14, 32))
+	if w := x.window(t, db); !w.Sending || w.Copying || x.ev.count("wal-sending") == before {
+		t.Fatalf("window = %+v", w)
+	}
+
+	// pg_wal grows though its changes are sent: an alert, no drop.
+	st.PGWALBytes = backups.PGWALAlert + 1<<29
+	x.report(t, at(14, 33), st)
+	x.tick(t, at(14, 33))
+	if w := x.window(t, db); !w.Sending {
+		t.Fatalf("window = %+v", w)
+	}
+	if got := x.ev.last("wal-not-copied"); !strings.Contains(got, "orders-db keeps 2.5 GB of changes in its pg_wal folder.") {
+		t.Fatalf("alert = %q", got)
+	}
+	if n := len(x.gens(t, db)); n != 1 {
+		t.Fatalf("generations = %d", n)
+	}
+}
+
+func TestHelperErrorWithNoPlaceIsKept(t *testing.T) {
+	x := newSched(t)
+	db, g := x.sendingDatabase(t)
+	x.base(t, g.ID, db, at(14, 10))
+	x.report(t, at(14, 21), proto.WALState{ServiceID: db.String(), Timeline: "0a1", Prefix: g.Prefix, LastSentAt: at(14, 20), LastOKAt: at(14, 20)})
+	// The helper could not be told where to send, or its key failed: no
+	// place in the report, but the error is kept on the open generation
+	// and sending counts as stopped.
+	bad := proto.WALState{ServiceID: db.String(), Timeline: "0a1", LastError: "Could not make the database's key: the workspace key is missing.", Waiting: 2, OldestWaitingSecs: 60}
+	x.report(t, at(14, 25), bad)
+	bad.OldestWaitingSecs = 120
+	x.report(t, at(14, 26), bad)
+	w := x.window(t, db)
+	if w.Sending || !same(w.StoppedAt, at(14, 24)) || w.Reason != bad.LastError || w.WaitingFiles != 2 || !same(w.To, at(14, 20)) {
+		t.Fatalf("window = %+v", w)
+	}
+	x.tick(t, at(14, 26))
+	if got := x.ev.last("wal-stopped"); got == "" {
+		t.Fatal("no alert")
+	}
+}
+
+func TestDropMatchedByPlaceAcrossClocks(t *testing.T) {
+	x := newSched(t)
+	x.answerPITR()
+	db, g := x.sendingDatabase(t)
+	x.base(t, g.ID, db, at(14, 10))
+	// The helper's clock is behind: it says it dropped before the
+	// generation started by ours. The place alone decides.
+	st := proto.WALState{ServiceID: db.String(), Timeline: "0a1", Prefix: g.Prefix, LastSentAt: at(14, 20), LastOKAt: at(14, 20),
+		DroppedAt: at(13, 50), Dropped: 3, DroppedPrefix: g.Prefix}
+	x.report(t, at(14, 30), st)
+	gens := x.gens(t, db)
+	if len(gens) != 2 || gens[1].ID != g.ID || gens[1].EndReason != backups.GenEndDisk {
+		t.Fatalf("generations = %+v", gens)
+	}
+	// A drop for a place no generation has: nothing acted on.
+	st.DroppedAt, st.DroppedPrefix = at(14, 35), "stackstead/wal/"+db.String()+"/nowhere"
+	x.report(t, at(14, 36), st)
+	if n := len(x.gens(t, db)); n != 2 {
+		t.Fatalf("generations = %d", n)
 	}
 }
 

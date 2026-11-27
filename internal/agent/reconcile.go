@@ -101,10 +101,11 @@ type Reconciler struct {
 	WALGRun func(ctx context.Context, env []string, args ...string) ([]byte, error)
 
 	// WALDiskUsed is how full the disk the spool and the databases' data
-	// are on is, 0 to 1; nil measures where the spool is. PGWALBytes is
-	// the size of a database's pg_wal; nil asks it. Tests replace them.
+	// are on is, 0 to 1; nil measures where the spool is. PGArchive is what
+	// PostgreSQL says about copying its changes; nil asks it in the
+	// database's container. Tests replace them.
 	WALDiskUsed func() (float64, error)
-	PGWALBytes  func(ctx context.Context, serviceID string) (int64, error)
+	PGArchive   func(ctx context.Context, serviceID string) (PGArchive, error)
 
 	spoolMu sync.Mutex
 	spools  map[string]*spool

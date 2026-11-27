@@ -332,8 +332,9 @@ func (r *Reconciler) SendSpooled(ctx context.Context) []error {
 			continue
 		}
 		for _, f := range files {
-			// The file was finished when it was spooled: once sent, every
-			// second up to then can be gone back to.
+			// The spooled copy keeps the WAL file's own time (cp -p), when
+			// its last change was written: once sent, every second up to
+			// then can be gone back to, and none after it is claimed.
 			var finished time.Time
 			if st, err := os.Stat(f); err == nil {
 				finished = st.ModTime()

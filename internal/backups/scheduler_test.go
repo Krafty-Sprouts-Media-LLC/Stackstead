@@ -65,6 +65,9 @@ func (e *events) WALStopped(_ context.Context, _, _ uuid.UUID, name, words, _ st
 func (e *events) WALDropped(_ context.Context, _, _ uuid.UUID, name, words string) {
 	e.add("wal-dropped " + name + ": " + words)
 }
+func (e *events) WALNotCopied(_ context.Context, _, _ uuid.UUID, name, words, reason string) {
+	e.add("wal-not-copied " + name + ": " + words + " | " + reason)
+}
 func (e *events) WALSending(context.Context, uuid.UUID, uuid.UUID) { e.add("wal-sending") }
 
 // last is the newest event that starts with prefix, or "".
