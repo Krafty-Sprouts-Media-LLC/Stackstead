@@ -306,7 +306,10 @@ func (s *session) plan(chosen func(storedItem) bool, containers map[string]strin
 		if len(w.parts) > 0 {
 			p.files = append(p.files, w)
 		}
-		if (b.FromLastBuild || b.Repo != "") && b.Image != "" { // built by Dokploy: its image is copied
+		// The image it runs on Dokploy is copied, whether Dokploy built it or
+		// pulled it: pulling a tag again can bring a newer version (mysql:8,
+		// postgres:latest) that upgrades the copied data files (#578).
+		if b.Image != "" {
 			p.images = append(p.images, work{item: it, env: env, server: server,
 				parts: []proto.ImportItem{{ID: it.ID.String(), Kind: "image", Name: b.Image + ":" + cmpOr(b.Tag, "latest")}}})
 		}

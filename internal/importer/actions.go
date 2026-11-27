@@ -7,6 +7,7 @@ package importer
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"net"
@@ -68,6 +69,23 @@ func checkURL(raw string) (string, error) {
 func reachError(host string, err error) error {
 	if errors.Is(err, dokploy.ErrKey) {
 		return actions.Invalid("Dokploy refused this API key. Make one in Dokploy under Settings, Profile, API, and paste it whole.")
+	}
+	var blocked *dokploy.BlockedError
+	if errors.As(err, &blocked) {
+		who := "A firewall or proxy in front of Dokploy"
+		if strings.EqualFold(blocked.Server, "cloudflare") {
+			who = "Cloudflare, in front of Dokploy,"
+		}
+		return actions.Invalid(fmt.Sprintf("%s refused the control server's request (%d) before it reached Dokploy at %s. Allow the control server's address there (a country or bot rule often blocks it), then try again.", who, blocked.Status, host))
+	}
+	var invalid x509.CertificateInvalidError
+	if errors.As(err, &invalid) && invalid.Reason == x509.Expired {
+		return actions.Invalid(fmt.Sprintf("Dokploy's certificate for %s expired on %s. Renew it in Dokploy (or put the address behind Cloudflare's proxy), then try again.", host, invalid.Cert.NotAfter.UTC().Format("2 January 2006")))
+	}
+	var unknown x509.UnknownAuthorityError
+	var hostErr x509.HostnameError
+	if errors.As(err, &unknown) || errors.As(err, &hostErr) || errors.As(err, &invalid) {
+		return actions.Invalid(fmt.Sprintf("Dokploy's certificate for %s is not one the control server can trust. Give Dokploy a valid certificate for that address, then try again.", host))
 	}
 	return actions.Invalid(fmt.Sprintf("Could not read Dokploy at %s: %v", host, err))
 }
@@ -155,6 +173,11 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 			ps, err := cl.Projects(ctx)
 			if err != nil {
 				return actions.Result{}, reachError(host, err)
+			}
+			// A Dokploy from before environments lists its projects without
+			// them: nothing could be moved, so say so (#606).
+			if len(ps) > 0 && !slices.ContainsFunc(ps, func(p dokploy.Project) bool { return len(p.Environments) > 0 }) {
+				return actions.Result{}, actions.Invalid("This Dokploy (" + version + ") lists its projects without environments, which Stackstead needs to read them. Update Dokploy, then connect again.")
 			}
 			pv, err := views(ctx, cl, base, ps)
 			if err != nil {

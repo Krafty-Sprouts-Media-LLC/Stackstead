@@ -265,6 +265,15 @@ func (f *fakeCloudflare) Ensure(_ context.Context, _ integrations.Zone, host, ip
 	return "updated", nil
 }
 
+// UpdateOwn moves only Stackstead's records; none.shop.example has none (#577).
+func (f *fakeCloudflare) UpdateOwn(ctx context.Context, z integrations.Zone, host, ip string) (string, error) {
+	if host == "none.shop.example" {
+		f.asked = append(f.asked, host+" "+ip)
+		return "none", nil
+	}
+	return f.Ensure(ctx, z, host, ip, false)
+}
+
 func TestOnlyOurCloudflareRecordsChange(t *testing.T) {
 	cf := &fakeCloudflare{}
 	got := importer.EnsureRecords(context.Background(), cf, integrations.Zone{}, importer.Records([]string{"shop.example", "www.shop.example"}, "198.51.100.20"))
