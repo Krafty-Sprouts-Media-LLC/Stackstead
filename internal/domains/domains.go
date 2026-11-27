@@ -80,17 +80,30 @@ func where(ctx context.Context, q db.Querier, s services.Service) (env string, i
 // port, or the server has not connected yet). With a workspace app domain,
 // it is <service>[-env].<app domain>.
 func Temporary(ctx context.Context, q db.Querier, s services.Service) string {
+	host, _ := TemporaryWithNote(ctx, q, s)
+	return host
+}
+
+// TemporaryWithNote is Temporary, and why the app-domain address is not
+// used when its DNS record is not Stackstead's (#562): the sslip.io address
+// is given then, since the app-domain name points somewhere else.
+func TemporaryWithNote(ctx context.Context, q db.Querier, s services.Service) (host, note string) {
 	if s.Kind != services.KindApp || s.Settings.Port == 0 || s.Settings.Schedule != "" {
-		return ""
+		return "", ""
 	}
 	env, ip, _ := where(ctx, q, s)
 	label := temporaryLabel(ctx, q, s, env)
 	var app *string
 	_ = q.QueryRow(ctx, `select app_domain from workspaces where id = $1`, s.WorkspaceID).Scan(&app)
 	if app != nil && *app != "" {
-		return appHost(label, env, *app)
+		h := appHost(label, env, *app)
+		problem := recordProblem(ctx, q, h)
+		if problem == "" || ip == nil {
+			return h, ""
+		}
+		return TemporaryHost(label, env, ip), problem + " Until it is Stackstead's, the app answers at this address instead of " + h + "."
 	}
-	return TemporaryHost(label, env, ip)
+	return TemporaryHost(label, env, ip), ""
 }
 
 // temporaryLabel is the name part of a service's temporary address: its own
@@ -359,7 +372,7 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 			viaDNS := false
 			_, ip, _ := where(ctx, tx, s)
 			if d.Box != nil {
-				cf, zone, ok, err := integrations.CloudflareFor(ctx, tx, d.Box, c.WorkspaceID, host, d.CloudflareURL)
+				cf, zone, ok, err := integrations.CloudflareForFresh(ctx, tx, d.Box, c.WorkspaceID, host, d.CloudflareURL)
 				if err != nil {
 					return actions.Result{}, err
 				}
@@ -368,10 +381,13 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 					if ip == nil {
 						note = " Its DNS record is made once the server has connected."
 					} else if what, err := cf.Ensure(ctx, zone, host, ip.String(), in.Proxied); errors.Is(err, integrations.ErrNotOurs) {
+						noteRecord(ctx, tx, c.WorkspaceID, recordDomain, host, ip.String(), err)
 						note = " " + host + " already has a DNS record Stackstead did not make, so it was left alone: point it to " + ip.String() + " yourself."
 					} else if err != nil {
 						return actions.Result{}, actions.Invalid("Cloudflare refused the DNS record for " + host + ": " + err.Error())
 					} else {
+						// Kept, so the record goes when the domain does (#559).
+						noteRecord(ctx, tx, c.WorkspaceID, recordDomain, host, ip.String(), nil)
 						note = " Its DNS record was " + what + " in Cloudflare, and its certificate comes through DNS."
 					}
 				}
@@ -429,9 +445,15 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 			}
 			_, _, server := where(ctx, tx, s)
 			return actions.Result{
-				Output:      map[string]any{"ok": true},
-				Activity:    activity.Entry{Summary: "Removed " + host + " from " + s.Name, TargetKind: "domain", TargetID: in.ID.String()},
-				AfterCommit: func() { push(context.Background(), server) },
+				Output:   map[string]any{"ok": true},
+				Activity: activity.Entry{Summary: "Removed " + host + " from " + s.Name, TargetKind: "domain", TargetID: in.ID.String()},
+				AfterCommit: func() {
+					push(context.Background(), server)
+					// Its DNS record goes too, while it is still Stackstead's (#559).
+					if d.Certs != nil {
+						go d.Certs.sweepDomainRecords(context.Background())
+					}
+				},
 			}, nil
 		},
 	})
@@ -456,7 +478,7 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 			if d.Box == nil || d.Certs == nil {
 				return actions.Result{}, actions.Invalid("An app domain needs the Cloudflare connector (Settings, Integrations), for its wildcard certificate.")
 			}
-			if _, _, ok, err := integrations.CloudflareFor(ctx, tx, d.Box, c.WorkspaceID, domain, d.CloudflareURL); err != nil || !ok {
+			if _, _, ok, err := integrations.CloudflareForFresh(ctx, tx, d.Box, c.WorkspaceID, domain, d.CloudflareURL); err != nil || !ok {
 				if err != nil {
 					return actions.Result{}, err
 				}

@@ -18,7 +18,7 @@ const alert = (over: Partial<Alert>): Alert => ({
 	resolvedAt: null,
 	snoozedUntil: null,
 	snoozedTillResolved: false,
-	title: 'Visitors cannot reach ss1 on ports 80 and 443',
+	title: 'ss1 does not answer from outside on ports 80 and 443',
 	what: '',
 	matters: '',
 	todo: '',

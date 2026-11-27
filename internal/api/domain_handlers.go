@@ -34,8 +34,12 @@ func (s *server) serviceAddresses(w http.ResponseWriter, r *http.Request) {
 		ours = []net.IP{net.ParseIP(*ip)}
 	}
 	items := []map[string]any{}
-	if t := domains.Temporary(ctx, s.Pool, x); t != "" {
-		items = append(items, map[string]any{"host": t, "kind": "temporary", "note": "for testing"})
+	if t, problem := domains.TemporaryWithNote(ctx, s.Pool, x); t != "" {
+		note := "for testing"
+		if problem != "" {
+			note = problem // the app-domain record is not Stackstead's (#562)
+		}
+		items = append(items, map[string]any{"host": t, "kind": "temporary", "note": note})
 	}
 	own, err := domains.OfService(ctx, s.Pool, x.ID)
 	if err != nil {

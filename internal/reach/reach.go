@@ -26,6 +26,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -78,6 +79,9 @@ type Result struct {
 	Serves bool `json:"serves"`
 	// Cause is the most likely reason when not Reached.
 	Cause string `json:"cause,omitempty"`
+	// ViaProxy means the server did not answer the control server
+	// directly, but visitors reach it through Cloudflare (#563).
+	ViaProxy bool `json:"viaProxy,omitempty"`
 }
 
 // Probe looks at ports 80 and 443 of addr from here.
@@ -102,6 +106,17 @@ type Checker struct {
 	// no public address Stackstead knows, so it is not checked.
 	AllowPrivate bool
 	Logf         func(string, ...any)
+	// HasIPv6 reports whether this control server can reach IPv6 addresses
+	// at all; nil asks the system. Without it an IPv6-only server is not
+	// checked: every port would look blocked from here (#563).
+	HasIPv6 func() bool
+	// ViaProxy reports whether visitors reach one of hosts through the CDN
+	// in front of the server (Cloudflare); nil asks over HTTPS. A server
+	// limited to Cloudflare on purpose does not answer this machine
+	// directly, and that is no outage (#563).
+	ViaProxy func(ctx context.Context, hosts []string) bool
+	// Resolver looks up the server's domains; nil is the system's.
+	Resolver domains.Resolver
 
 	once  sync.Once
 	kicks chan uuid.UUID
@@ -211,9 +226,90 @@ func (c *Checker) CheckAll(ctx context.Context, only uuid.UUID) error {
 		if err != nil || !c.AllowPrivate && !public(addr) {
 			continue
 		}
+		// From a control server without IPv6, an IPv6-only server only looks
+		// blocked: say nothing rather than raise a false outage (#563).
+		if addr.Unmap().Is6() && !c.hasIPv6() {
+			continue
+		}
 		errs = append(errs, c.check(ctx, t, addr))
 	}
 	return errors.Join(errs...)
+}
+
+func (c *Checker) hasIPv6() bool {
+	if c.HasIPv6 != nil {
+		return c.HasIPv6()
+	}
+	// A UDP "connection" sends nothing: it only needs a route.
+	conn, err := net.Dial("udp6", "[2001:4860:4860::8888]:53")
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
+}
+
+// proxiedHosts are the server's own domains that resolve to Cloudflare.
+func (c *Checker) proxiedHosts(ctx context.Context, server uuid.UUID) []string {
+	rows, err := c.Pool.Query(ctx, `select d.host from domains d join services s on s.id = d.service_id
+		join environments e on e.id = s.environment_id where e.server_id = $1 order by d.host limit 5`, server)
+	if err != nil {
+		return nil
+	}
+	var hosts []string
+	for rows.Next() {
+		var h string
+		if rows.Scan(&h) == nil {
+			hosts = append(hosts, h)
+		}
+	}
+	rows.Close()
+	var res domains.Resolver = net.DefaultResolver
+	if c.Resolver != nil {
+		res = c.Resolver
+	}
+	var out []string
+	for _, h := range hosts {
+		addrs, err := res.LookupHost(ctx, h)
+		if err != nil || len(addrs) == 0 {
+			continue
+		}
+		all := true
+		for _, a := range addrs {
+			if !domains.IsCloudflare(net.ParseIP(a)) {
+				all = false
+			}
+		}
+		if all {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+// viaProxy asks hosts over HTTPS. Any answer but Cloudflare's own "the
+// origin did not answer" errors (520 to 527) means visitors get through.
+func (c *Checker) viaProxy(ctx context.Context, hosts []string) bool {
+	if c.ViaProxy != nil {
+		return c.ViaProxy(ctx, hosts)
+	}
+	client := &http.Client{Timeout: 2 * DialTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	for _, h := range hosts {
+		req, err := http.NewRequestWithContext(ctx, http.MethodHead, "https://"+h+"/", nil)
+		if err != nil {
+			continue
+		}
+		req.Header.Set("User-Agent", "Stackstead reach check")
+		res, err := client.Do(req)
+		if err != nil {
+			continue
+		}
+		_ = res.Body.Close()
+		if res.StatusCode < 520 || res.StatusCode > 527 {
+			return true
+		}
+	}
+	return false
 }
 
 // public reports whether addr is one visitors on the internet could use.
@@ -243,6 +339,13 @@ func (c *Checker) check(ctx context.Context, t target, addr netip.Addr) error {
 		ports = probe(ctx, addr)
 	}
 	r := Result{CheckedAt: c.now().UTC(), Ports: ports, Serves: t.serves, Reached: judge(ports, t.serves)}
+	// Blocked here but behind Cloudflare: visitors are what matters, so
+	// ask through Cloudflare whether they get through (#563).
+	if !r.Reached && t.serves && (ports.HTTP == Blocked || ports.HTTPS == Blocked) {
+		if hosts := c.proxiedHosts(ctx, t.id); len(hosts) > 0 && c.viaProxy(ctx, hosts) {
+			r.Reached, r.ViaProxy = true, true
+		}
+	}
 	if !r.Reached {
 		r.Cause = c.cause(t, ports)
 	}
@@ -288,7 +391,7 @@ func (c *Checker) cause(t target, p Ports) string {
 	return CauseProviderFirewall
 }
 
-// Alert is the "Visitors cannot reach" alert for server name with result r.
+// Alert is the "does not answer from outside" alert for server name with result r.
 // fw is what its helper found in its own firewall, when it looked.
 func Alert(ws, server uuid.UUID, name string, r Result, fw *proto.Firewall) alerts.Alert {
 	page := "/w/" + ws.String() + "/servers/" + server.String()
@@ -296,9 +399,10 @@ func Alert(ws, server uuid.UUID, name string, r Result, fw *proto.Firewall) aler
 	a := alerts.Alert{
 		WorkspaceID: &ws, Kind: alerts.KindUnreachable, SubjectKind: "server", SubjectID: server, Name: name,
 		Severity: alerts.Outage,
-		Title:    "Visitors cannot reach " + name + " on " + ports,
-		What:     "Stackstead checked " + name + " from outside, twice, and visitors cannot get through on " + ports + ".",
-		Matters:  "Its apps keep running, but nobody can open their addresses, and new https certificates cannot be issued.",
+		Title:    name + " does not answer from outside on " + ports,
+		What: "Stackstead's control server checked " + name + " from outside, twice, and could not get through on " + ports + ". " +
+			"Visitors elsewhere usually see the same; if you limit " + name + " to a CDN or load balancer on purpose, route its domains through it and this clears.",
+		Matters: "Its apps keep running, but nobody can open their addresses, and new https certificates cannot be issued.",
 		Todo: "Check these in order. 1. Your provider's firewall: in your provider's control panel, allow incoming TCP 80 and 443 (and UDP 443) to " + name + ". " +
 			"2. The server's own firewall: Stackstead opens ufw by itself when its helper starts; another firewall (firewalld, nftables) needs 80 and 443 allowed there. " +
 			"3. Stackstead's web proxy: if it is not running, use Restart it on " + name + "'s page.",

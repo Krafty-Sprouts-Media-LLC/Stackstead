@@ -234,25 +234,56 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, o Options) {
 	})
 }
 
-// CloudflareFor finds a connected Cloudflare zone that host belongs to.
-func CloudflareFor(ctx context.Context, q db.Querier, box *secrets.Box, wsID uuid.UUID, host, baseURL string) (Cloudflare, Zone, bool, error) {
+// cfRow is a connected Cloudflare token and the zones saved with it.
+type cfRow struct {
+	id     uuid.UUID
+	zones  string
+	sealed []byte
+}
+
+func cloudflareRows(ctx context.Context, q db.Querier, wsID uuid.UUID) ([]cfRow, error) {
 	rows, err := q.Query(ctx, `select id, meta->>'zones', secret_sealed from integrations where workspace_id = $1 and kind = 'cloudflare'`, wsID)
 	if err != nil {
-		return Cloudflare{}, Zone{}, false, err
+		return nil, err
 	}
-	type row struct {
-		id     uuid.UUID
-		zones  string
-		sealed []byte
-	}
-	var list []row
+	var list []cfRow
 	for rows.Next() {
-		var r row
+		var r cfRow
 		if rows.Scan(&r.id, &r.zones, &r.sealed) == nil {
 			list = append(list, r)
 		}
 	}
 	rows.Close()
+	return list, rows.Err()
+}
+
+// CloudflareFor finds a connected Cloudflare zone that host belongs to,
+// among the zones saved with each token. It never calls Cloudflare, so the
+// background loops can use it freely.
+func CloudflareFor(ctx context.Context, q db.Querier, box *secrets.Box, wsID uuid.UUID, host, baseURL string) (Cloudflare, Zone, bool, error) {
+	list, err := cloudflareRows(ctx, q, wsID)
+	if err != nil {
+		return Cloudflare{}, Zone{}, false, err
+	}
+	return storedZone(box, list, host, baseURL)
+}
+
+// CloudflareForFresh is CloudflareFor, and when no saved zone fits, asks
+// Cloudflare again: a domain added to Cloudflare after the token was
+// connected is found, checked for edit rights, and saved (#604). For an
+// owner's action, not a loop.
+func CloudflareForFresh(ctx context.Context, q db.Querier, box *secrets.Box, wsID uuid.UUID, host, baseURL string) (Cloudflare, Zone, bool, error) {
+	list, err := cloudflareRows(ctx, q, wsID)
+	if err != nil {
+		return Cloudflare{}, Zone{}, false, err
+	}
+	if cf, z, ok, err := storedZone(box, list, host, baseURL); ok || err != nil {
+		return cf, z, ok, err
+	}
+	return freshZone(ctx, q, box, list, host, baseURL)
+}
+
+func storedZone(box *secrets.Box, list []cfRow, host, baseURL string) (Cloudflare, Zone, bool, error) {
 	for _, r := range list {
 		var zones []Zone
 		_ = json.Unmarshal([]byte(r.zones), &zones)
@@ -265,6 +296,36 @@ func CloudflareFor(ctx context.Context, q db.Querier, box *secrets.Box, wsID uui
 			return Cloudflare{}, Zone{}, false, err
 		}
 		return Cloudflare{BaseURL: baseURL, Token: string(tok)}, z, true, nil
+	}
+	return Cloudflare{}, Zone{}, false, nil
+}
+
+func freshZone(ctx context.Context, q db.Querier, box *secrets.Box, list []cfRow, host, baseURL string) (Cloudflare, Zone, bool, error) {
+	for _, r := range list {
+		tok, err := box.Open(r.sealed, AAD(r.id))
+		if err != nil {
+			continue
+		}
+		cf := Cloudflare{BaseURL: baseURL, Token: string(tok)}
+		zones, err := cf.Zones(ctx)
+		if err != nil {
+			continue
+		}
+		z, ok := ZoneFor(zones, host)
+		if !ok || !cf.canEdit(ctx, z) {
+			continue
+		}
+		var saved []Zone
+		_ = json.Unmarshal([]byte(r.zones), &saved)
+		saved = append(saved, z)
+		var names []string
+		for _, s := range saved {
+			names = append(names, s.Name)
+		}
+		zb, _ := json.Marshal(saved)
+		_, _ = q.Exec(ctx, `update integrations set meta = meta || jsonb_build_object('zones', $2::text, 'domains', $3::text) where id = $1`,
+			r.id, string(zb), strings.Join(names, ", "))
+		return cf, z, true, nil
 	}
 	return Cloudflare{}, Zone{}, false, nil
 }

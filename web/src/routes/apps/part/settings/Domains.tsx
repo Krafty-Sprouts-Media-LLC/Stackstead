@@ -105,6 +105,9 @@ export function DomainsSection({ s }: { s: Service }) {
 										{a.kind === 'own' && a.dns.fix && (
 											<span className="block max-w-105 text-note text-ink-3">{a.dns.fix}</span>
 										)}
+										{a.kind !== 'own' && a.note !== 'for testing' && (
+											<span className="block max-w-105 text-note text-ink-3">{a.note}</span>
+										)}
 										{a.kind === 'own' && a.cert?.lastError && (
 											<span className="block max-w-105 text-note text-ink-3">HTTPS: {a.cert.lastError}</span>
 										)}
@@ -114,7 +117,12 @@ export function DomainsSection({ s }: { s: Service }) {
 							{
 								id: 'k',
 								h: 'Kind',
-								cell: (a) => (a.kind === 'own' ? <Tag>Own domain</Tag> : <Tag>Temporary, {a.note}</Tag>),
+								cell: (a) =>
+									a.kind === 'own' ? (
+										<Tag>Own domain</Tag>
+									) : (
+										<Tag>{a.note === 'for testing' ? 'Temporary, for testing' : 'Temporary'}</Tag>
+									),
 							},
 							{
 								id: 'dns',

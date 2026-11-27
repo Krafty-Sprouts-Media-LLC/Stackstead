@@ -95,10 +95,11 @@ func Check(ctx context.Context, r Resolver, host string, ours []net.IP) Result {
 		want = ours[0].String()
 	}
 	if err != nil || len(addrs) == 0 {
-		return Result{State: Missing, Fix: "Add an A record for " + host + " pointing to " + want + "."}
+		return Result{State: Missing, Fix: "Add " + article(recordType(want)) + " record for " + host + " pointing to " + want + "."}
 	}
 	res := Result{Records: addrs}
 	here, cf := 0, 0
+	var others []string
 	for _, a := range addrs {
 		ip := net.ParseIP(a)
 		switch {
@@ -106,6 +107,8 @@ func Check(ctx context.Context, r Resolver, host string, ours []net.IP) Result {
 			here++
 		case IsCloudflare(ip):
 			cf++
+		default:
+			others = append(others, a)
 		}
 	}
 	switch {
@@ -114,9 +117,71 @@ func Check(ctx context.Context, r Resolver, host string, ours []net.IP) Result {
 	case cf == len(addrs):
 		res.State = ProxiedCloudflare
 		res.Fix = "Proxied through Cloudflare. If HTTPS fails, set Cloudflare's SSL/TLS mode to Full (strict), and make sure the record behind the proxy points to " + want + "."
+	case here > 0:
+		// Some records point here and some elsewhere (often an old AAAA
+		// record): visitors who get the others do not reach this server.
+		res.State = Elsewhere
+		res.Fix = host + " also points to " + strings.Join(others, ", ") + ". Visitors who get " + them(len(others)) + " do not reach this server: remove " +
+			recordWords(others) + " or point " + them(len(others)) + " to this server (" + oursWords(ours) + ")."
 	default:
 		res.State = Elsewhere
-		res.Fix = host + " points to " + strings.Join(addrs, ", ") + ", not this server. Change its A record to " + want + "."
+		res.Fix = host + " points to " + strings.Join(addrs, ", ") + ", not this server. If that is a CDN or load balancer in front of this server (CloudFront, Fastly, and the like), it is fine as long as it sends visitors on to " +
+			want + ". Otherwise change its " + recordWords(addrs) + " to " + oursWords(ours) + "."
 	}
 	return res
+}
+
+// recordType is the DNS record that holds addr: A for IPv4, AAAA for IPv6.
+func recordType(addr string) string {
+	if ip := net.ParseIP(addr); ip != nil && ip.To4() == nil {
+		return "AAAA"
+	}
+	return "A"
+}
+
+func article(rt string) string {
+	if rt == "A" {
+		return "an A"
+	}
+	return "an AAAA"
+}
+
+// recordWords names the records that hold addrs: "A record", "AAAA
+// record", or "A and AAAA records".
+func recordWords(addrs []string) string {
+	var a, aaaa int
+	for _, x := range addrs {
+		if recordType(x) == "A" {
+			a++
+		} else {
+			aaaa++
+		}
+	}
+	switch {
+	case a > 0 && aaaa > 0:
+		return "A and AAAA records"
+	case aaaa > 1:
+		return "AAAA records"
+	case aaaa == 1:
+		return "AAAA record"
+	case a > 1:
+		return "A records"
+	}
+	return "A record"
+}
+
+// oursWords lists this server's addresses for the advice.
+func oursWords(ours []net.IP) string {
+	var s []string
+	for _, o := range ours {
+		s = append(s, o.String())
+	}
+	return strings.Join(s, " or ")
+}
+
+func them(n int) string {
+	if n == 1 {
+		return "it"
+	}
+	return "them"
 }

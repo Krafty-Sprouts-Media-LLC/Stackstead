@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -104,7 +105,9 @@ func (c Cloudflare) do(ctx context.Context, method, path string, body, out any) 
 }
 
 // Test checks the token: it works, sees at least one zone, and may edit DNS
-// there (by adding and removing a TXT record). It returns the zones.
+// there (by adding and removing a TXT record). Every zone is tried (#604):
+// it returns the zones the token may edit, and fails only when there are
+// none.
 func (c Cloudflare) Test(ctx context.Context) ([]Zone, error) {
 	var v struct{ Status string }
 	if err := c.do(ctx, http.MethodGet, "/user/tokens/verify", nil, &v); err != nil || v.Status != "active" {
@@ -114,20 +117,46 @@ func (c Cloudflare) Test(ctx context.Context) ([]Zone, error) {
 	if err != nil || len(zones) == 0 {
 		return nil, errors.New("This token cannot see any domains. Create one with Zone, Zone, Read and Zone, DNS, Edit.") //nolint:staticcheck // a sentence for people
 	}
-	z := zones[0]
-	var rec Record
-	if err := c.do(ctx, http.MethodPost, "/zones/"+z.ID+"/dns_records", Record{Type: "TXT", Name: "_stackstead-check." + z.Name, Content: "stackstead token check", TTL: 60, Comment: ManagedComment}, &rec); err != nil {
-		return nil, fmt.Errorf("This token cannot edit DNS for %s. Create one with Zone, DNS, Edit.", z.Name) //nolint:staticcheck // a sentence for people
+	var editable []Zone
+	for _, z := range zones {
+		if c.canEdit(ctx, z) {
+			editable = append(editable, z)
+		}
 	}
-	_ = c.do(ctx, http.MethodDelete, "/zones/"+z.ID+"/dns_records/"+rec.ID, nil, nil)
-	return zones, nil
+	if len(editable) == 0 {
+		return nil, fmt.Errorf("This token cannot edit DNS for %s. Create one with Zone, DNS, Edit.", zones[0].Name) //nolint:staticcheck // a sentence for people
+	}
+	return editable, nil
 }
 
-// Zones lists the domains the token can see.
+// canEdit adds and removes a TXT record in z.
+func (c Cloudflare) canEdit(ctx context.Context, z Zone) bool {
+	var rec Record
+	if err := c.do(ctx, http.MethodPost, "/zones/"+z.ID+"/dns_records", Record{Type: "TXT", Name: "_stackstead-check." + z.Name, Content: "stackstead token check", TTL: 60, Comment: ManagedComment}, &rec); err != nil {
+		return false
+	}
+	_ = c.do(ctx, http.MethodDelete, "/zones/"+z.ID+"/dns_records/"+rec.ID, nil, nil)
+	return true
+}
+
+// zonePages caps how many pages of 50 zones are read (#604: before, only
+// the first 50 were).
+const zonePages = 20
+
+// Zones lists every domain the token can see, page by page.
 func (c Cloudflare) Zones(ctx context.Context) ([]Zone, error) {
-	var zones []Zone
-	err := c.do(ctx, http.MethodGet, "/zones?per_page=50", nil, &zones)
-	return zones, err
+	var all []Zone
+	for page := 1; page <= zonePages; page++ {
+		var zones []Zone
+		if err := c.do(ctx, http.MethodGet, "/zones?per_page=50&page="+strconv.Itoa(page), nil, &zones); err != nil {
+			return all, err
+		}
+		all = append(all, zones...)
+		if len(zones) < 50 {
+			break
+		}
+	}
+	return all, nil
 }
 
 // ZoneFor finds the zone a host belongs to (the longest matching name).
@@ -151,6 +180,27 @@ func ZoneFor(zones []Zone, host string) (Zone, bool) {
 // updated or unchanged.
 func (c Cloudflare) Ensure(ctx context.Context, z Zone, host, ip string, proxied bool) (string, error) {
 	return c.ensure(ctx, z, host, ip, proxied, true)
+}
+
+// RemoveOwn deletes host's A or AAAA record if Stackstead made it and it
+// still points to ip (#559): a record the owner changed or took over is
+// theirs and is left. It says whether one was removed.
+func (c Cloudflare) RemoveOwn(ctx context.Context, z Zone, host, ip string) (bool, error) {
+	var recs []Record
+	if err := c.do(ctx, http.MethodGet, "/zones/"+z.ID+"/dns_records?name="+url.QueryEscape(host), nil, &recs); err != nil {
+		return false, err
+	}
+	removed := false
+	for _, r := range recs {
+		if (r.Type != "A" && r.Type != "AAAA") || r.Comment != ManagedComment || r.Content != ip {
+			continue
+		}
+		if err := c.do(ctx, http.MethodDelete, "/zones/"+z.ID+"/dns_records/"+r.ID, nil, nil); err != nil {
+			return removed, err
+		}
+		removed = true
+	}
+	return removed, nil
 }
 
 // UpdateOwn moves a record Stackstead made to ip, and never makes one: "none"
