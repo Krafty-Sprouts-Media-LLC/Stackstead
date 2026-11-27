@@ -41,13 +41,13 @@ function api(instanceAdmin: boolean, connected: boolean) {
 }
 
 /** Answers replace and connect as the control server does. */
-function mockReplace(calls: { method: string; path: string }[]) {
+function mockReplace(calls: { method: string; path: string; body?: unknown }[]) {
 	const real = globalThis.fetch
 	vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
 		const path = String(input)
 		const method = init?.method ?? 'GET'
 		if (path === '/api/v1/admin/github/replace' || path === '/api/v1/admin/github/connect') {
-			calls.push({ method, path })
+			calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined })
 			const body = path.endsWith('replace')
 				? { ok: true }
 				: { url: 'https://github.com/settings/apps/new?state=s1', manifest: { name: 'x' } }
@@ -91,7 +91,13 @@ describe('github settings', () => {
 		await userEvent.click(
 			within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Replace the app' }),
 		)
+		// Then where the code lives (#766): on the account, public, so organisations can add it too.
+		await userEvent.click(await screen.findByRole('button', { name: 'Create it on my account' }))
 		await waitFor(() => expect(submit).toHaveBeenCalled())
+		expect(calls.find((c) => c.path === '/api/v1/admin/github/connect')?.body).toEqual({
+			org: '',
+			public: true,
+		})
 		const form = submit.mock.contexts[0] as HTMLFormElement
 		expect(form.action).toBe('https://github.com/settings/apps/new?state=s1')
 		expect(calls.map((c) => `${c.method} ${c.path}`).filter((c) => c.startsWith('POST'))).toEqual([

@@ -13,7 +13,7 @@ description: Connect GitHub, point a service at a repository, and deploy every p
 
 ## Connect GitHub
 
-1. As an instance admin, open **Settings, GitHub** and choose **Connect GitHub**. GitHub creates an app for your control server from Stackstead's settings. It can read code and commit checks, and write checks and deployments. Nothing else: no pull request access and no comments.
+1. As an instance admin, open **Settings, GitHub** and choose **Connect GitHub**. Say where your code is: **In one organisation** makes a private app on it, which only that organisation can add; **On my account, and maybe in organisations** makes a public app your account and each organisation can add (Stackstead builds only the repositories a workspace adds). GitHub creates an app for your control server from Stackstead's settings. It can read code and commit checks, and write checks and deployments. Nothing else: no pull request access and no comments.
 2. As an owner or admin of the workspace, choose **Add an account or organisation**. On GitHub, pick the account and the repositories to share. You can change that choice on GitHub at any time.
 
 If GitHub access is taken away (the app is uninstalled, or a repository is no longer shared), the services that build from it show **GitHub access was removed** and stop deploying on push. Their running version keeps running.
