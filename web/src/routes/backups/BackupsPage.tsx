@@ -19,7 +19,9 @@ import {
 	storagesQuery,
 	testsQuery,
 } from '@/api/backups'
+import { pitrQuery, windowLine } from '@/api/pitr'
 import { FormError } from '@/auth/layout'
+import { Dot } from '@/components/dot'
 import { Go } from '@/components/link'
 import { Section } from '@/components/section'
 import { Seg } from '@/components/seg'
@@ -44,6 +46,19 @@ function localTime(utc: string) {
 	const d = new Date()
 	d.setUTCHours(h, m || 0, 0, 0)
 	return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+}
+
+/** How far a PostgreSQL part can go back, under its app's line (design 4). */
+function PITRLine({ ws, id }: { ws: string; id: string }) {
+	const q = useQuery(pitrQuery(ws, id))
+	const line = q.data && windowLine(q.data)
+	if (!line) return null
+	return (
+		<p className="mt-0.5 flex items-center gap-1.5 text-note text-ink-2">
+			<Dot tone={line.tone === 'ok' ? 'ok' : line.tone === 'warn' ? 'warn' : 'off'} />
+			{line.text}
+		</p>
+	)
 }
 
 /** One app's backed-up parts. */
@@ -277,6 +292,11 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 														})
 														.join(', ')}
 												</p>
+												{a.parts
+													.filter((p) => p.kind === 'database' && p.engine === 'postgres')
+													.map((p) => (
+														<PITRLine key={p.serviceId} ws={w.id} id={p.serviceId} />
+													))}
 											</div>
 											{bad && (
 												<StateWord tone={STATE_DOT[bad.state]} className="text-note">

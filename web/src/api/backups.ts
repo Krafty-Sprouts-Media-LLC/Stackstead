@@ -17,6 +17,8 @@ export interface ServiceCoverage {
 	serviceId: string
 	name: string
 	kind: 'app' | 'database' | 'platform'
+	/** A database's engine: postgres, mysql, redis… */
+	engine?: string
 	projectId: string
 	project: string
 	env: string

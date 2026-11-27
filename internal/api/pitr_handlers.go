@@ -19,6 +19,10 @@ func (s *server) mountPITR(h func(string, http.HandlerFunc)) {
 	h("POST /api/v1/workspaces/{ws}/databases/{id}/moments", s.requireSession(false, s.requireWorkspace(func(w http.ResponseWriter, r *http.Request) {
 		s.runWithPath(w, r, "database.moment.name", 201, map[string]string{"id": "databaseId"})
 	})))
+	// Turn on (admins and up): the database restarts once to keep every change.
+	h("POST /api/v1/workspaces/{ws}/databases/{id}/pitr/on", s.requireSession(false, s.requireWorkspace(func(w http.ResponseWriter, r *http.Request) {
+		s.runWithPath(w, r, "database.pitr.on", 200, map[string]string{"id": "databaseId"})
+	})))
 }
 
 func (s *server) databaseMoments(w http.ResponseWriter, r *http.Request) {
