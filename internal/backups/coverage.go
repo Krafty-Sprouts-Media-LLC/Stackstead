@@ -12,6 +12,7 @@ package backups
 // "Fresh" is within 26 hours for daily policies and 3 hours for hourly ones.
 
 import (
+	"cmp"
 	"context"
 	"time"
 
@@ -57,6 +58,8 @@ type ServiceCoverage struct {
 	Parts     []PartCoverage `json:"parts"`
 	LastOK    *time.Time     `json:"lastOk"` // the oldest of its parts' last success
 	SQLite    bool           `json:"sqliteHint"`
+	// LiveDB names the engine whose files a volume holds (#599), or "".
+	LiveDB string `json:"liveDbHint"`
 }
 
 // Coverage is the backup state of every service the actor may see.
@@ -89,6 +92,7 @@ type last struct {
 	lastOK   *time.Time
 	firstAt  time.Time
 	sqlite   bool
+	liveDB   string
 }
 
 type partKey struct {
@@ -128,8 +132,8 @@ func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.U
 	}
 
 	runs := map[partKey]*last{}
-	rows, err = q.Query(ctx, `select service_id, storage_id, part, status, reason, finished_at, sqlite, last_ok, first_at from (
-			select service_id, storage_id, part, status, reason, finished_at, sqlite,
+	rows, err = q.Query(ctx, `select service_id, storage_id, part, status, reason, finished_at, sqlite, live_db, last_ok, first_at from (
+			select service_id, storage_id, part, status, reason, finished_at, sqlite, live_db,
 				row_number() over w as n,
 				max(finished_at) filter (where status = 'succeeded') over p as last_ok,
 				min(queued_at) over p as first_at
@@ -147,7 +151,8 @@ func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.U
 		var at, firstAt time.Time
 		var lastOK *time.Time
 		var sqlite bool
-		if err := rows.Scan(&k.service, &k.storage, &k.part, &status, &reason, &at, &sqlite, &lastOK, &firstAt); err != nil {
+		var liveDB string
+		if err := rows.Scan(&k.service, &k.storage, &k.part, &status, &reason, &at, &sqlite, &liveDB, &lastOK, &firstAt); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -158,7 +163,7 @@ func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.U
 		}
 		l.statuses = append(l.statuses, status)
 		if status == RunSucceeded && k.part == PartVolumes && len(l.statuses) > 0 && !l.sqliteSeen() {
-			l.sqlite = sqlite
+			l.sqlite, l.liveDB = sqlite, liveDB
 		}
 	}
 	rows.Close()
@@ -226,6 +231,9 @@ func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.U
 				}
 				if l.sqlite {
 					c.SQLite = true
+					if c.LiveDB == "" || c.LiveDB == "SQLite" {
+						c.LiveDB = cmp.Or(l.liveDB, "SQLite")
+					}
 				}
 			}
 			switch {

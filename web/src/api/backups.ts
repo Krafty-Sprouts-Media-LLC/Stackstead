@@ -29,6 +29,9 @@ export interface ServiceCoverage {
 	parts: PartCoverage[]
 	lastOk: string | null
 	sqliteHint: boolean
+	// The database engine whose files a volume holds (#599): "SQLite",
+	// "MySQL", "MongoDB", "PostgreSQL", or "". Absent from older servers.
+	liveDbHint?: string
 }
 
 export interface Storage {

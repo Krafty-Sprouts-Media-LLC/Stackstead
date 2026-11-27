@@ -608,8 +608,31 @@ func TestSQLiteHintRecorded(t *testing.T) {
 			}
 		}
 	}
-	if !found || !x.coverage(t, notes).SQLite {
+	if c := x.coverage(t, notes); !found || !c.SQLite || c.LiveDB != "SQLite" {
 		t.Fatalf("no sqlite hint: %+v", x.runs(t, notes))
+	}
+}
+
+// #599: a volume with a MySQL data folder is named as MySQL.
+func TestLiveDatabaseHintNamesTheEngine(t *testing.T) {
+	x := newSched(t)
+	s, err := x.exec(t, owner, "service.create", map[string]any{"environmentId": x.env, "kind": "app", "name": "shop-db",
+		"image": "mysql", "tag": "8.4", "settings": map[string]any{"port": 3306, "volumes": []map[string]any{{"name": "data", "path": "/var/lib/mysql"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := s["id"].(uuid.UUID)
+	x.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackup && j.Backup.Parts[0] == "volumes" {
+			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{SnapshotIDs: map[string]string{"volumes": "a1b2c3d4"}, SQLite: true, LiveDB: "MySQL"}}, true
+		}
+		return proto.JobResult{}, false
+	}
+	for i := range 4 {
+		x.tick(t, at(2, i))
+	}
+	if c := x.coverage(t, id); c.LiveDB != "MySQL" {
+		t.Fatalf("liveDb hint = %q, want MySQL", c.LiveDB)
 	}
 }
 

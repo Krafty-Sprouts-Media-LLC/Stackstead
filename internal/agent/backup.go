@@ -381,7 +381,8 @@ func (r *Reconciler) backupParts(ctx context.Context, res proto.JobResult, b *pr
 		res.Backup.SnapshotIDs[part] = id
 		res.Backup.Bytes += added
 		if part == "volumes" {
-			res.Backup.SQLite = r.holdsSQLite(ctx, b.Repo, pw, id)
+			res.Backup.LiveDB = r.liveDatabase(ctx, b.Repo, pw, id)
+			res.Backup.SQLite = res.Backup.LiveDB != ""
 			res.Backup.Saved = &proto.BackupSaved{Files: files}
 		}
 	}
@@ -473,11 +474,34 @@ func (r *Reconciler) backupDatabase(ctx context.Context, b *proto.BackupJob, pw 
 	return err
 }
 
-// sqliteWriter notices a file name that looks like a SQLite database in
-// restic's ls --json output, without keeping the listing.
+// liveDBFiles are file names only a database engine's data folder holds
+// (#599): people run MySQL or MongoDB as apps, since Stackstead's own
+// databases are PostgreSQL and Redis, and their files copied while they
+// run may not start again.
+var liveDBFiles = map[string]string{
+	"ibdata1": "MySQL", "ib_logfile0": "MySQL", "#innodb_redo": "MySQL", "mysql.ibd": "MySQL",
+	"WiredTiger": "MongoDB", "WiredTiger.wt": "MongoDB", "mongod.lock": "MongoDB",
+	"PG_VERSION": "PostgreSQL",
+}
+
+// liveDBEngine names the engine a file name belongs to, or "".
+func liveDBEngine(name string) string {
+	if e := liveDBFiles[name]; e != "" {
+		return e
+	}
+	l := strings.ToLower(name)
+	if strings.HasSuffix(l, ".db") || strings.HasSuffix(l, ".sqlite") || strings.HasSuffix(l, ".sqlite3") {
+		return "SQLite"
+	}
+	return ""
+}
+
+// sqliteWriter notices a database engine's file in restic's ls --json
+// output, without keeping the listing. A server engine wins over SQLite:
+// its files are the likelier to be caught mid-write.
 type sqliteWriter struct {
-	buf   []byte
-	found bool
+	buf    []byte
+	engine string
 }
 
 func (w *sqliteWriter) Write(p []byte) (int, error) {
@@ -492,9 +516,8 @@ func (w *sqliteWriter) Write(p []byte) (int, error) {
 			Name string `json:"name"`
 		}
 		if json.Unmarshal(w.buf[:i], &n) == nil && n.Type == "node" {
-			l := strings.ToLower(n.Name)
-			if strings.HasSuffix(l, ".db") || strings.HasSuffix(l, ".sqlite") || strings.HasSuffix(l, ".sqlite3") {
-				w.found = true
+			if e := liveDBEngine(n.Name); e != "" && (w.engine == "" || w.engine == "SQLite") {
+				w.engine = e
 			}
 		}
 		w.buf = w.buf[i+1:]
@@ -502,13 +525,14 @@ func (w *sqliteWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// holdsSQLite reports whether a volumes snapshot holds a SQLite-looking file.
-func (r *Reconciler) holdsSQLite(ctx context.Context, repo proto.Repo, pw []byte, snapshot string) bool {
+// liveDatabase names the database engine whose files a volumes snapshot
+// holds, or "".
+func (r *Reconciler) liveDatabase(ctx context.Context, repo proto.Repo, pw []byte, snapshot string) string {
 	w := &sqliteWriter{}
 	if _, err := r.Restic.Run(ctx, repo, pw, []string{"ls", "--json", snapshot}, nil, nil, w); err != nil {
-		return false
+		return ""
 	}
-	return w.found
+	return w.engine
 }
 
 // forget applies retention to the job's service (or the platform), keeping

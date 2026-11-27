@@ -1,0 +1,20 @@
+import { describe, expect, it } from 'vitest'
+import { liveDbNote } from './ServiceBackups'
+
+// #599: a volume holding a database engine's files names the engine and
+// says the restore test cannot tell whether the copy starts.
+describe('liveDbNote', () => {
+	it('names a server engine and suggests a dump', () => {
+		const note = liveDbNote('MySQL')
+		expect(note).toContain('running MySQL database')
+		expect(note).toContain('only counts files')
+		expect(note).toContain('dump')
+		expect(note).not.toContain('Stackstead database')
+	})
+	it('offers a Stackstead database for PostgreSQL', () => {
+		expect(liveDbNote('PostgreSQL')).toContain('move it to a Stackstead database')
+	})
+	it('keeps the SQLite wording', () => {
+		expect(liveDbNote('SQLite')).toContain('SQLite database file')
+	})
+})

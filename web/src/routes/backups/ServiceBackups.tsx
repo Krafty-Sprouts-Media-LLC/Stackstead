@@ -249,6 +249,16 @@ function RestoreDialog({
 	)
 }
 
+/**
+ * What to know when a volume holds a database engine's files (#599): they
+ * are copied while the app runs, and a server engine's copy may not start.
+ */
+export function liveDbNote(engine: string): string {
+	if (engine === 'SQLite')
+		return 'A volume holds a SQLite database file. Files are copied while the app runs, so a copy can catch it mid-write. A database service backs up safely; pausing the app during the copy comes later.'
+	return `A volume holds a running ${engine} database's files. Copied while it runs, they may not start again, and the restore test only counts files, so it cannot tell. Back it up with a dump the app makes on a schedule${engine === 'PostgreSQL' ? ', or move it to a Stackstead database, which backs up safely' : ''}.`
+}
+
 /** A part's backups and, for PostgreSQL, its snapshots from before deploys. */
 export function ServiceBackups({ id, name, kind }: { id: string; name: string; kind: string }) {
 	const w = useCurrentWorkspace()
@@ -329,10 +339,7 @@ export function ServiceBackups({ id, name, kind }: { id: string; name: string; k
 				/>
 				{c?.sqliteHint && (
 					<div className="border-t px-5 py-3">
-						<p className="text-note text-ink-3">
-							A volume holds a SQLite database file. Files are copied while the app runs, so a copy can catch
-							it mid-write. A database service backs up safely; pausing the app during the copy comes later.
-						</p>
+						<p className="text-note text-ink-3">{liveDbNote(c.liveDbHint || 'SQLite')}</p>
 					</div>
 				)}
 				<div className="flex flex-wrap items-center gap-3 border-t px-5 py-3 text-ui">
