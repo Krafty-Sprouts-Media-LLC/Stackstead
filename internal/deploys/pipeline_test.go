@@ -67,6 +67,10 @@ func TestPipeline_BuildsSideBySideWithinSlots(t *testing.T) {
 	g := setupGit(t)
 	api := g.service(t, g.env, "api")
 	g.fromGit(t, api, nil)
+	// Its own target: the same Dockerfile and commit would be one build (#729).
+	if _, err := g.pool.Exec(context.Background(), `update services set source = jsonb_set(source, '{git,target}', '"api"') where id = $1`, api); err != nil {
+		t.Fatal(err)
+	}
 	g.group(t, nil, g.web, api)
 	gate := make(chan struct{})
 	g.h.gate[proto.JobBuild] = gate
