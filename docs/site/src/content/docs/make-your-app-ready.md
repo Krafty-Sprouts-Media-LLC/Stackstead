@@ -12,11 +12,11 @@ Work in the app's repository, not in Stackstead's. Change only the app: its code
 ## What the app must do
 
 1. **Listen on `PORT`, on all addresses (`0.0.0.0`), plain HTTP.** Stackstead sets `PORT` on every part with a port. HTTPS is the web proxy's job.
-2. **Answer a health path quickly**, for example `GET /healthz` with 200 when it can serve, without slow work (no database migrations, no calls to other services that may be down).
+2. **Answer a health path quickly**, for example `GET /healthz` with 200 when it can serve, without slow work (no database migrations, no calls to other services that may be down). **A part with no port** (a queue worker) needs no HTTP server for this: it uses **a command succeeds**, a quick command run inside it, for example `test $(( $(date +%s) - $(stat -c %Y /tmp/worker-tick) )) -lt 120` with the worker touching `/tmp/worker-tick` after each job or idle poll; or **stays up**, which only checks it keeps running.
 3. **Write its log to its output** (stdout and stderr), one line per event, with its level. JSON lines are read field by field. No log files inside the container.
 4. **Stop cleanly on SIGTERM**: finish what it is doing and close connections within 30 seconds (the default graceful stop).
 5. **Read every setting from variables.** Nothing that differs between servers or environments is baked into the image; no `.env` file in the image or the repository.
-6. **Keep no state in its container**, except in volumes it declares. Uploads and files that must survive a deploy go in a volume or in outside storage.
+6. **Keep no state in its container**, except in volumes it declares. Uploads and files that must survive a deploy go in a volume or in outside storage. Parts of one environment that name the same volume share it, on the same server: a worker that makes files and the web part that serves them both mount it. Copies of a part all mount it too, so write each file under a name of its own.
 7. **One process per part.** A queue worker is its own part, from the same image with its own start command; no pm2 cluster or supervisord in one container.
 8. **Run database changes as a release command** (for example `php artisan migrate --force` or `npx prisma migrate deploy`), safe to run twice, never at every copy's start.
 9. **Set its own cache headers** for what it serves. The proxy passes them on.
@@ -33,7 +33,9 @@ Stackstead sets these at each deploy. A variable you set yourself with the same 
 | `PUBLIC_URL` | The app's own address, with `https://` |
 | `DATABASE_URL` | Its linked PostgreSQL database (also read as `POSTGRES_URL`, `POSTGRESQL_URL`, `PG_URL`) |
 | `REDIS_URL` | Its linked Redis |
+| `STACKSTEAD_URL_<PART>` | The address of each part of the environment that has one, for example `STACKSTEAD_URL_WEB`, so a worker can build links to the web part |
 | `STACKSTEAD_APP`, `STACKSTEAD_PART`, `STACKSTEAD_ENVIRONMENT` | Which app, part and environment this is |
+| `STACKSTEAD_VERSION` | What the part runs: the commit it was built from, or its image tag |
 | `MAIL_*` (Laravel) or `SMTP_*` (Node and others) | The workspace's mail, when **Use the workspace's mail** is on for the part. See [Mail](/mail/). |
 
 Read the database from `DATABASE_URL`, not from separate host, user and password settings. For mail, read the names your framework already uses: Laravel's `MAIL_MAILER`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_ENCRYPTION`, `MAIL_FROM_ADDRESS`; elsewhere `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`. An app that sends through a provider's API key (for example `ZEPTOMAIL_TOKEN`) keeps its own key; mail settings change nothing for it.
@@ -47,7 +49,7 @@ Either:
 
 Git submodules and Git LFS files are not fetched: don't rely on them.
 
-A part gets Docker's default 64 MB of shared memory (`/dev/shm`). Headless Chrome (Puppeteer, Playwright) needs more: start it with `--disable-dev-shm-usage`, so it uses the container's `/tmp` instead.
+A part gets Docker's default 64 MB of shared memory (`/dev/shm`). Headless Chrome (Puppeteer, Playwright) needs more: raise **Shared memory** in the part's **Parts & resources** settings (1 GB is usual), or start Chrome with `--disable-dev-shm-usage`.
 
 ## Leave these out
 
@@ -65,7 +67,7 @@ Stackstead does these jobs for every app, the same way. An app that brings its o
 These are set by a person (developers and up), in [Add an app](/add-an-app/) or the part's **Settings**:
 
 - The repository and branch, or the image.
-- **Health check**: **http: a path answers**, with the app's health path and port.
+- **Health check**: **http: a path answers**, with the app's health path and port; for a part with no port, **a command succeeds** or **stays up** (rule 2).
 - **Release step**: the database-changes command, on the app's deploy group (see [Databases](/databases/#run-migrations-with-the-release-step)).
 - Its database parts (PostgreSQL, Redis), linked to the app.
 - Variables the app needs that Stackstead doesn't set, marked secret where they are.
