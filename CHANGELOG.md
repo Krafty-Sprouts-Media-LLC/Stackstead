@@ -7,6 +7,37 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-11-27
+
+Safe to run, and safe to move into. This release fixes what the outside-assumptions audit found could break servers, lose data or open a door, makes the move from Dokploy safe, and adds what your own apps needed to move in. Update with the **Update** button; helpers update themselves.
+
+### Before you update
+- **Your apps' database logins are no longer superusers.** Each linked part now acts as an ordinary role, `<owner>_data`, which owns the app's tables; Stackstead moves the tables to it at each part's next deploy. An app migration that creates an extension PostgreSQL doesn't trust for ordinary users now fails: create that extension once from the part's **Terminal** as the database's own user.
+- **The server terminal runs as `stackstead-term`**, not `stackstead`. On a control server that also runs apps, the helper takes back the Docker access an earlier version gave the control server's own account.
+- **Site down ends after 5 minutes up**, not at the first good check, so a site going down and up wakes you once.
+
+### Security
+- **The control server's own account can't reach Docker** ([#581](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/581)). The terminal user shared its name, so the helper had given it the docker group (root).
+- **No app runs as a database superuser** ([#740](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/740)).
+- **The web proxy's admin API is a socket only root can reach** ([#582](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/582)), never `127.0.0.1:2019`: it can't take over another Caddy on the server, and nobody else can rewrite the routes. If another program holds port 80 or 443, the helper says which.
+- **A firewall you limited stays limited** ([#557](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/557)). ufw ports you allow only from some addresses (Cloudflare's, say) are left alone, and Stackstead adds its web rules once, never again after you remove them.
+- **Proxied DNS stays proxied** ([#558](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/558), [#562](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/562)). Updating a record Stackstead manages changes only its address; a record of another type that isn't Stackstead's keeps the name yours.
+
+### Fixed
+- **Certificates obtained through Cloudflare DNS are renewed** ([#556](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/556)); a failed renewal waits 6 hours before the next try ([#561](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/561)).
+- **Restoring a Redis that keeps every write keeps its data** ([#596](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/596)), and a restored copy with no keys from a backup that had some is never used.
+- **Restores and snapshots check the right disk** ([#597](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/597), [#598](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/598)), count a database dump at its loaded size, and keep a tenth of the disk free for the live databases.
+- **Alerts never go silent unseen** ([#564](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/564)). The control server also checks its connection over IPv6, and says so after 30 minutes when it can't confirm it, with what to allow.
+- **A flapping site wakes you once** ([#565](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/565)).
+- **Moving from Dokploy:** the app's database password survives the switch ([#573](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/573)); a database switches only together with the apps that write to it ([#574](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/574)); a temporary copy whose variables point at the Dokploy server isn't started, so it never touches the live data, and one that can send real email or take payments says so ([#576](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/576)).
+- **Health checks send `Host: localhost`** ([#727](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/727)), so apps that answer only their own names pass them.
+
+### Added
+- **A Dockerfile stage per part** ([#714](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/714)): **Settings, Source, Stage**, so web and workers build their own stage of one Dockerfile.
+- **Every part knows the others' addresses** ([#717](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/717)): `STACKSTEAD_URL_<PART>`, for example `STACKSTEAD_URL_WEB`; point your own variable at it with `${STACKSTEAD_URL_WEB}`.
+- **`STACKSTEAD_VERSION`** on every part, the commit or tag it runs, and **`STACKSTEAD_COMMIT`** as a build argument ([#728](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/728)).
+- **Commands before and after a deploy** ([#732](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/732)): a deploy group runs one before its release step (`php artisan down`) and one when the deploy ends, worked or not (`php artisan up`). Keep the maintenance flag in the cache or database so every copy sees it.
+
 ## [1.0.1] - 2026-11-27
 
 A small fix to the changes bar. Update with the **Update** button.
