@@ -147,7 +147,42 @@ func (w *fileCountWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// checkRoom is the reason a restore can't fit, or "".
+// restoreNeed is the room a restore takes beside its stored size: a
+// PostgreSQL dump is compressed and holds no indexes, so the loaded database
+// is often several times larger (#597); files and Redis data come out at
+// about their stored size.
+func restoreNeed(stored int64, postgres bool) int64 {
+	if postgres {
+		return stored * 4
+	}
+	return stored + stored/5
+}
+
+// restoreVolume is a volume on the disk the restore writes to: one it fills,
+// or the database copy's own.
+func (r *Reconciler) restoreVolume(b *proto.BackupJob) string {
+	if b.Into == nil {
+		return ""
+	}
+	for _, v := range b.Into.Volumes {
+		return v
+	}
+	if b.Into.Database == nil {
+		return ""
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, s := range r.desired.Services {
+		if s.ID == b.Into.Database.ServiceID && len(s.Volumes) > 0 {
+			return s.Volumes[0].Volume
+		}
+	}
+	return ""
+}
+
+// checkRoom is the reason a restore can't fit, or "". It measures the disk
+// the restore writes to (where Docker keeps volumes, not /), and keeps a
+// reserve free so the live databases beside it keep working (#597).
 func (r *Reconciler) checkRoom(ctx context.Context, b *proto.BackupJob, pw []byte) string {
 	var out bytes.Buffer
 	if _, err := r.Restic.Run(ctx, b.Repo, pw, []string{"stats", b.SnapshotID, "--json"}, nil, nil, &out); err != nil {
@@ -157,24 +192,29 @@ func (r *Reconciler) checkRoom(ctx context.Context, b *proto.BackupJob, pw []byt
 		TotalSize int64 `json:"total_size"`
 	}
 	_ = json.Unmarshal(out.Bytes(), &st)
-	free := r.DiskFree
-	if free == nil {
-		free = func() (int64, error) {
-			f, _, err := systemDisk()
-			return f, err
+	var have, spare int64
+	if r.DiskFree != nil {
+		f, err := r.DiskFree()
+		if err != nil {
+			return "Could not measure the free space on this server: " + err.Error()
 		}
+		have, spare = f, 1<<30
+	} else {
+		f, total, err := r.restoreDisk(ctx, r.restoreVolume(b))
+		if err != nil {
+			return "Could not measure the free space on this server: " + err.Error()
+		}
+		have, spare = int64(f), int64(restoreSpare(total))
 	}
-	have, err := free()
-	if err != nil {
-		return "Could not measure the free space on this server: " + err.Error()
-	}
-	need := st.TotalSize + st.TotalSize/5
+	postgres := b.Into != nil && b.Into.Database != nil && b.Into.Database.Engine == "postgres"
+	need := restoreNeed(st.TotalSize, postgres) + spare
 	if have < need {
 		name := r.desiredServerName()
 		if name == "" {
 			name = "this server"
 		}
-		return fmt.Sprintf("Not enough room: %s needs %s free, has %s. Free some space, then try again.", name, gbWords(need), gbWords(have))
+		return fmt.Sprintf("Not enough room: %s needs %s free (the restored data, and %s kept free so the live databases keep working), has %s. Free some space, then try again.",
+			name, gbWords(need), gbWords(spare), gbWords(have))
 	}
 	return ""
 }

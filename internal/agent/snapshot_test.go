@@ -6,6 +6,7 @@ package agent_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -125,5 +126,19 @@ func TestSnapshot_TinyDumpCountsAsFailed(t *testing.T) {
 	var big *agent.TooBigError
 	if !errors.As(err, &big) || big.Size != 11811160064 {
 		t.Fatalf("a big database: %v", err)
+	}
+}
+
+// #598: a snapshot that would fill the database's disk is not taken.
+func TestSnapshot_RefusedWithoutRoom(t *testing.T) {
+	pg := &fakePG{size: fmt.Sprint(int64(5 << 30)), dump: []byte("PGDMP")}
+	s, root := newSnapshots(t, pg)
+	s.Disk = func(string) (uint64, uint64, error) { return 3 << 30, 40 << 30, nil }
+	_, err := s.Take(context.Background(), "db1", "dep1", "abc", 3, 0)
+	if err == nil || !strings.Contains(err.Error(), "Not enough room for a snapshot") {
+		t.Fatalf("Take = %v", err)
+	}
+	if got := files(t, filepath.Join(root, "db1")); len(got) != 0 {
+		t.Fatalf("files written: %v", got)
 	}
 }
