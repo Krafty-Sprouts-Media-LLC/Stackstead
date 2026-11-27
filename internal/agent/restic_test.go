@@ -646,6 +646,14 @@ func TestRestoreRedisWritesRDBBeforeStart(t *testing.T) {
 	if len(h.d.execs) != 0 {
 		t.Fatal("the redis copy was reached into before it started")
 	}
+	// #596: an append-only Redis ignores dump.rdb, so the data is also its AOF base.
+	cmd := strings.Join(c.o.Cmd, " ")
+	for _, want := range []string{"cp /out/dump.rdb /out/appendonlydir/appendonly.aof.1.base.rdb",
+		"appendonly.aof.manifest", "file appendonly.aof.1.base.rdb seq 1 type b"} {
+		if !strings.Contains(cmd, want) {
+			t.Fatalf("redis restore does not write the AOF base (%q): %s", want, cmd)
+		}
+	}
 }
 
 func TestRestoreSettingsReadsBack(t *testing.T) {

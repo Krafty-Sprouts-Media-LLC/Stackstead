@@ -78,7 +78,11 @@ func (r *Reconciler) restoreJob(ctx context.Context, res proto.JobResult, b *pro
 		if err := r.Driver.EnsureVolume(ctx, target, map[string]string{"stackstead.restore": "true"}); err != nil {
 			return fail("Could not make the volume %s: %v", target, err)
 		}
-		script := "restic dump --retry-lock " + lockWait + " " + b.SnapshotID + " database.rdb > /out/dump.rdb"
+		// The same data also goes in as the base of an append-only file, so a
+		// Redis that keeps every write (appendonly yes) loads it too: such a
+		// Redis ignores dump.rdb and would start empty (#596). One that keeps
+		// snapshots ignores appendonlydir.
+		script := "restic dump --retry-lock " + lockWait + " " + b.SnapshotID + " database.rdb > /out/dump.rdb" + redisAOFBase
 		if _, err := r.Restic.RunShell(ctx, b.Repo, pw, script, []docker.Mount{{Volume: target, Target: "/out"}}); err != nil {
 			return fail("Could not restore the Redis data: %s", resticMessage(err))
 		}
@@ -180,6 +184,16 @@ func (r *Reconciler) desiredServerName() string {
 	defer r.mu.Unlock()
 	return r.desired.ServerName
 }
+
+// redisAOFBase puts dump.rdb in /out/appendonlydir as the base of Redis's
+// multi-part append-only file (Redis 7 and later, default names), with an
+// empty change file and the manifest that lists both.
+const redisAOFBase = ` && mkdir -p /out/appendonlydir` +
+	` && cp /out/dump.rdb /out/appendonlydir/appendonly.aof.1.base.rdb` +
+	` && : > /out/appendonlydir/appendonly.aof.1.incr.aof` +
+	` && printf 'file appendonly.aof.1.base.rdb seq 1 type b
+file appendonly.aof.1.incr.aof seq 1 type i
+' > /out/appendonlydir/appendonly.aof.manifest`
 
 // restorePostgres streams the dump into the database copy and counts its
 // tables' rows.
