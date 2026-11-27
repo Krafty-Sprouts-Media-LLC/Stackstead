@@ -77,6 +77,9 @@ type member struct {
 	// Stored maps the volumes as the files backup named them -> the copy's
 	// new ones; an earlier apply may have renamed them since.
 	Stored map[string]string `json:"stored,omitempty"`
+	// PITR is set when its database is built from its changes instead of
+	// a nightly backup (Phase 9 point-in-time, task 5).
+	PITR *memberPITR `json:"pitr,omitempty"`
 }
 
 type restoreDetail struct {
@@ -89,6 +92,10 @@ type restoreDetail struct {
 	Previous map[string][]byte `json:"previous,omitempty"`
 	// Rehearsal marks the copies of a major version try (databases task 10).
 	Rehearsal bool `json:"rehearsal,omitempty"`
+	// Point is the kind of point (PointBackup when empty); Moment is the
+	// named moment's name.
+	Point  string `json:"point,omitempty"`
+	Moment string `json:"moment,omitempty"`
 }
 
 // Restore is one restore as people see it. The password is never here.
@@ -109,7 +116,10 @@ type Restore struct {
 	UpdatedAt    time.Time         `json:"updatedAt"`
 	Members      []string          `json:"members"`      // the services copied, by name
 	AlsoAffected []string          `json:"alsoAffected"` // other services an apply changes (shared volumes)
-	detail       restoreDetail
+	// Point is backup, second or moment; Moment is the named moment's name.
+	Point  string `json:"point"`
+	Moment string `json:"moment,omitempty"`
+	detail restoreDetail
 }
 
 const restoreCols = `id, workspace_id, service_id, storage_id, point_at, parts, state, copies, checks, detail, address, username, error, created_at, updated_at`
@@ -132,6 +142,10 @@ func scanRestore(r pgx.Row) (Restore, error) {
 		x.Members = append(x.Members, m.Name)
 	}
 	x.AlsoAffected = []string{}
+	x.Point, x.Moment = x.detail.Point, x.detail.Moment
+	if x.Point == "" {
+		x.Point = PointBackup
+	}
 	return x, nil
 }
 
@@ -164,13 +178,14 @@ func randomWord(n int, alphabet string) string {
 }
 
 // pointFor is the newest successful backup of a service's part in a storage
-// at or just after a point in time, with the volumes a files backup copied.
-func pointFor(ctx context.Context, q db.Querier, service, storage uuid.UUID, part string, at time.Time) (string, []string, error) {
+// at or within slack after a point in time, with the volumes a files backup
+// copied.
+func pointFor(ctx context.Context, q db.Querier, service, storage uuid.UUID, part string, at time.Time, slack time.Duration) (string, []string, error) {
 	var snap string
 	var vols []string
 	err := q.QueryRow(ctx, `select snapshot_id, volumes from backup_runs where service_id = $1 and storage_id = $2 and part = $3
 		and status = 'succeeded' and snapshot_id <> '' and finished_at <= $4 order by finished_at desc limit 1`,
-		service, storage, part, at.Add(pointWindow)).Scan(&snap, &vols)
+		service, storage, part, at.Add(slack)).Scan(&snap, &vols)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil, nil
 	}
@@ -218,11 +233,19 @@ type restoreInput struct {
 	At            time.Time    `json:"at"`
 	Parts         []string     `json:"parts"`
 	WithDatabases *[]uuid.UUID `json:"withDatabases"`
+	// Point is backup (the default), second or moment; Moment is the named
+	// moment's id (Phase 9 point-in-time, task 5).
+	Point  string     `json:"point"`
+	Moment *uuid.UUID `json:"moment"`
+	moment *pitrMoment
 }
+
+// pitr says whether the restore goes back to a second or a moment.
+func (in restoreInput) pitr() bool { return in.Point == PointSecond || in.Point == PointMoment }
 
 // newMember builds a member: the live service, its running spec, and where
 // each part comes from.
-func (d *Deps) newMember(ctx context.Context, q db.Querier, c actions.Call, live uuid.UUID, parts []string, in restoreInput, suffix string) (member, error) {
+func (d *Deps) newMember(ctx context.Context, q db.Querier, c actions.Call, live uuid.UUID, parts []string, in *restoreInput, suffix string) (member, error) {
 	name, kind, err := serviceOf(ctx, q, c, live)
 	if err != nil {
 		return member{}, err
@@ -246,10 +269,27 @@ func (d *Deps) newMember(ctx context.Context, q db.Querier, c actions.Call, live
 	if err := q.QueryRow(ctx, `select environment_id from services where id = $1`, live).Scan(&env); err != nil {
 		return member{}, err
 	}
+	slack := pointWindow
+	if in.pitr() {
+		slack = 0 // files and Redis from the nightly backup before the second
+	}
 	for _, part := range parts {
-		snap, vols, err := pointFor(ctx, q, live, in.StorageID, part, in.At)
+		if in.pitr() && part == PartDatabase && m.Engine == "postgres" {
+			var mo *pitrMoment
+			if in.moment != nil && in.moment.ServiceID == live {
+				mo = in.moment
+			}
+			if m.PITR, err = d.pitrPoint(ctx, q, c.WorkspaceID, live, name, in.At, mo); err != nil {
+				return member{}, err
+			}
+			continue
+		}
+		snap, vols, err := pointFor(ctx, q, live, in.StorageID, part, in.At, slack)
 		if err != nil {
 			return member{}, err
+		}
+		if snap == "" && in.pitr() {
+			return member{}, actions.Invalid(fmt.Sprintf("There is no backup of %s's %s in that storage from before then.", name, part))
 		}
 		if snap == "" {
 			return member{}, actions.Invalid(fmt.Sprintf("There is no backup of %s's %s in that storage at that time.", name, part))
@@ -272,14 +312,21 @@ func registerRestoreActions(reg *actions.Registry, d *Deps) {
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
 			}
-			id, password, err := d.startRestore(ctx, tx, c, in)
+			id, password, err := d.startRestore(ctx, tx, c, &in)
 			if err != nil {
 				return actions.Result{}, err
 			}
 			name, _, _ := serviceOf(ctx, tx, c, in.ServiceID)
+			summary := fmt.Sprintf("Started restoring %s from %s into a test copy", name, in.At.UTC().Format("2 Jan 15:04 UTC"))
+			switch {
+			case in.moment != nil:
+				summary = fmt.Sprintf("Started restoring %s to the moment “%s” into a test copy", name, in.moment.Name)
+			case in.Point == PointSecond:
+				summary = fmt.Sprintf("Started restoring %s to %s into a test copy", name, in.At.UTC().Format("2 Jan 15:04:05 UTC"))
+			}
 			return actions.Result{
 				Output: map[string]any{"id": id, "username": restoreUser, "password": password},
-				Activity: activity.Entry{Summary: fmt.Sprintf("Started restoring %s from %s into a test copy", name, in.At.UTC().Format("2 Jan 15:04 UTC")),
+				Activity: activity.Entry{Summary: summary,
 					TargetKind: "service", TargetID: in.ServiceID.String()},
 				AfterCommit: func() { d.goRestore(func(ctx context.Context) { d.prepare(ctx, id) }) },
 			}, nil
@@ -386,8 +433,21 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 		return
 	}
 	fail := func(err error) { d.setState(ctx, id, RestoreFailed, sentence(err)) }
-	// Before the copies start: files into new volumes, Redis data in place.
-	for _, m := range x.detail.Members {
+	// Before the copies start: files into new volumes, Redis data in place,
+	// and a database built from its changes.
+	for i := range x.detail.Members {
+		m := &x.detail.Members[i]
+		if m.PITR != nil {
+			if err := d.pitrRestoreJob(ctx, x, m); err != nil {
+				fail(fmt.Errorf("building %s from its changes: %w", m.Name, err))
+				return
+			}
+			if raw, err := json.Marshal(x.detail); err == nil {
+				if _, err := d.Pool.Exec(ctx, `update restores set detail = $2, updated_at = $3 where id = $1`, id, raw, d.now()); err != nil {
+					d.logf("backups: restore %s: %v", id, err)
+				}
+			}
+		}
 		if snap := m.Points[PartVolumes]; snap != "" && len(m.Volumes) > 0 {
 			into := m.Stored
 			if len(into) == 0 {
@@ -446,6 +506,8 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 		switch {
 		case up != "":
 			c.Detail = up
+		case m.PITR != nil:
+			c = d.pitrCheck(ctx, x, m)
 		case m.Engine == "postgres" && m.Points[PartDatabase] != "":
 			res, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase],
 				Into: &proto.RestoreTarget{Database: m.ref()}})
@@ -612,10 +674,42 @@ func (d *Deps) cleanCopies(ctx context.Context, now time.Time) error {
 
 // startRestore checks a restore, makes its copies (hidden services) and
 // records it as preparing. The caller starts the preparing.
-func (d *Deps) startRestore(ctx context.Context, tx pgx.Tx, c actions.Call, in restoreInput) (uuid.UUID, string, error) {
+func (d *Deps) startRestore(ctx context.Context, tx pgx.Tx, c actions.Call, in *restoreInput) (uuid.UUID, string, error) {
 	name, kind, err := serviceOf(ctx, tx, c, in.ServiceID)
 	if err != nil {
 		return uuid.Nil, "", err
+	}
+	switch in.Point {
+	case "":
+		in.Point = PointBackup
+	case PointBackup, PointSecond, PointMoment:
+	default:
+		return uuid.Nil, "", actions.Invalid("Choose a nightly backup, a second or a named moment to restore from.")
+	}
+	if in.Point == PointMoment {
+		if in.Moment == nil {
+			return uuid.Nil, "", actions.Invalid("Choose the moment to go back to.")
+		}
+		mo, err := d.restoreMoment(ctx, tx, c.WorkspaceID, *in.Moment)
+		if err != nil {
+			return uuid.Nil, "", err
+		}
+		in.moment, in.At = &mo, mo.At
+	}
+	if in.pitr() && in.At.IsZero() {
+		return uuid.Nil, "", actions.Invalid("Choose the second to go back to.")
+	}
+	if in.pitr() && in.StorageID == uuid.Nil {
+		// Files and Redis come from the nightly backups in the policy's
+		// first storage, where its changes go too.
+		st, ok, err := primaryStorage(ctx, tx, c.WorkspaceID, in.ServiceID)
+		if err != nil {
+			return uuid.Nil, "", err
+		}
+		if !ok {
+			return uuid.Nil, "", actions.Invalid(name + " is on no backup policy, so it cannot go back to any second.")
+		}
+		in.StorageID = st
 	}
 	if _, err := GetStorage(ctx, tx, c.WorkspaceID, in.StorageID); err != nil {
 		return uuid.Nil, "", err
@@ -658,6 +752,12 @@ func (d *Deps) startRestore(ctx context.Context, tx pgx.Tx, c actions.Call, in r
 			members = append(members, m)
 		}
 	}
+	if in.moment != nil && !slices.ContainsFunc(members, func(m member) bool { return m.Live == in.moment.ServiceID }) {
+		return uuid.Nil, "", actions.Invalid("That moment is of a database this restore does not include.")
+	}
+	if in.pitr() && !slices.ContainsFunc(members, func(m member) bool { return m.PITR != nil }) {
+		return uuid.Nil, "", actions.Invalid(name + " has no PostgreSQL database that keeps every change, so it cannot go back to a second.")
+	}
 	var server uuid.UUID
 	if err := tx.QueryRow(ctx, `select e.server_id from services s join environments e on e.id = s.environment_id where s.id = $1`, in.ServiceID).Scan(&server); err != nil {
 		return uuid.Nil, "", err
@@ -678,7 +778,11 @@ func (d *Deps) startRestore(ctx context.Context, tx pgx.Tx, c actions.Call, in r
 		return uuid.Nil, "", err
 	}
 	id := uuid.Must(uuid.NewV7())
-	detail, _ := json.Marshal(restoreDetail{Suffix: suffix, Server: server, Members: members})
+	rd := restoreDetail{Suffix: suffix, Server: server, Members: members, Point: in.Point}
+	if in.moment != nil {
+		rd.Moment = in.moment.Name
+	}
+	detail, _ := json.Marshal(rd)
 	copiesJSON, _ := json.Marshal(copies)
 	if _, err := tx.Exec(ctx, `insert into restores (id, workspace_id, service_id, storage_id, point_at, parts, state, copies, detail,
 				username, password_hash, created_at, updated_at)

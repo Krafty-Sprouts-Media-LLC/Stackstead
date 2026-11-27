@@ -27,3 +27,23 @@ func TestValidWALPrefix(t *testing.T) {
 		}
 	}
 }
+
+// The last file a restore replays is a WAL segment: a backup label names
+// its segment; a history file or a partial segment names none.
+func TestWALSegmentOf(t *testing.T) {
+	for f, want := range map[string]string{
+		"000000010000000000000009":                 "000000010000000000000009",
+		"000000010000000000000002.00000028.backup": "000000010000000000000002",
+		"00000002.history":                         "",
+		"000000010000000000000003.partial":         "",
+		"00000001000000000000000g":                 "",
+		"../000000010000000000000009":              "",
+	} {
+		if got := proto.WALSegmentOf(f); got != want {
+			t.Errorf("WALSegmentOf(%q) = %q, want %q", f, got, want)
+		}
+	}
+	if proto.ValidWALSegment("000000010000000000000009\n") {
+		t.Error("a name with a line break was taken")
+	}
+}

@@ -215,6 +215,15 @@ func (d *Driver) RemoveVolume(ctx context.Context, name string) error {
 	return err
 }
 
+// VolumeDir is where a named volume's files are on the server.
+func (d *Driver) VolumeDir(ctx context.Context, name string) (string, error) {
+	in, err := d.c.VolumeInspect(ctx, name, client.VolumeInspectOptions{})
+	if err != nil {
+		return "", err
+	}
+	return in.Volume.Mountpoint, nil
+}
+
 // Beside is what a one-off container needs to work beside a running
 // container: its image, its named volumes at the same places, and its
 // network, so a program in it sees the same files at the same paths and

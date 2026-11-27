@@ -105,6 +105,8 @@ type BackupResult struct {
 	Saved *BackupSaved `json:"saved,omitempty"`
 	// Base is the base backup a JobPITRBase took.
 	Base *PITRBase `json:"base,omitempty"`
+	// Restored is how a JobPITRRestore ended.
+	Restored *PITRRestored `json:"restored,omitempty"`
 }
 
 // BackupSaved is how many PostgreSQL tables, Redis keys or volume files a

@@ -1,6 +1,7 @@
 package proto
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -124,6 +125,11 @@ const (
 	JobPITRBase JobKind = "pitrBase"
 	// JobPITRDrop removes a whole generation from its storage.
 	JobPITRDrop JobKind = "pitrDrop"
+	// JobPITRRestore builds a test copy's PostgreSQL data from a base
+	// backup and its changes up to a second or a named moment (task 5),
+	// with WAL-G in a one-off container on the copy's new volumes, before
+	// the copy starts. The live database is never touched.
+	JobPITRRestore JobKind = "pitrRestore"
 )
 
 // PITRJob is what a base backup or a removal needs, beside BackupJob's Repo,
@@ -134,6 +140,47 @@ type PITRJob struct {
 	// KeepFrom is the oldest second the window must still reach; base
 	// backups older than the newest one at or before it are removed.
 	KeepFrom time.Time `json:"keepFrom,omitzero"`
+	// A restore (JobPITRRestore): the base backup to start from, where to
+	// stop (a second, or a named moment's restore point), and the copy's new
+	// volume for each of the live database's volumes.
+	Base       string            `json:"base,omitempty"`
+	TargetTime time.Time         `json:"targetTime,omitzero"`
+	TargetName string            `json:"targetName,omitempty"`
+	Into       map[string]string `json:"into,omitempty"`
+	// LastFile is the last WAL file the restore replays, fixed when the
+	// job starts: the generation's newest confirmed send (or an earlier
+	// file that already reaches past the second), or the file a named
+	// moment is in. Nothing after it is fetched, so a copy never holds a
+	// change the window did not promise.
+	LastFile string `json:"lastFile,omitempty"`
+}
+
+// walSegment is a WAL file's name: timeline, log and segment, in hex.
+var walSegment = regexp.MustCompile(`^[0-9A-F]{24}$`)
+
+// ValidWALSegment reports whether f names a WAL segment file.
+func ValidWALSegment(f string) bool { return walSegment.MatchString(f) }
+
+// WALSegmentOf is the segment a sent file belongs to: the file itself, or
+// the segment a backup label file names ("…0002.00000028.backup"). A
+// timeline's history file, or a partial segment, belongs to none: "".
+func WALSegmentOf(f string) string {
+	if len(f) < 24 || !walSegment.MatchString(f[:24]) {
+		return ""
+	}
+	if len(f) == 24 || strings.HasSuffix(f, ".backup") {
+		return f[:24]
+	}
+	return ""
+}
+
+// PITRRestored is how a JobPITRRestore ended. ReachedEnd: nothing changed
+// between the last change sent and the second asked for, so the copy
+// replayed to the end of what was sent; LastChange is the last change it
+// replayed, when the database said.
+type PITRRestored struct {
+	ReachedEnd bool      `json:"reachedEnd,omitempty"`
+	LastChange time.Time `json:"lastChange,omitzero"`
 }
 
 // PITRBase is the base backup a JobPITRBase took.

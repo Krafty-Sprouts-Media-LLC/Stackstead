@@ -45,13 +45,16 @@ func isBackupKind(k proto.JobKind) bool {
 	switch k {
 	case proto.JobKeyMake, proto.JobKeyWrap, proto.JobStorageCheck, proto.JobBackup,
 		proto.JobBackupForget, proto.JobBackupRestore, proto.JobVolumeRemove, proto.JobBackupTag,
-		proto.JobPITRBase, proto.JobPITRDrop:
+		proto.JobPITRBase, proto.JobPITRDrop, proto.JobPITRRestore:
 		return true
 	}
 	return false
 }
 
-// queued reports whether a kind waits for the server's one backup slot.
+// queued reports whether a kind waits for the server's one backup slot. A
+// restore to a second, which can replay for up to two hours, waits for a
+// slot of its own instead, so nightly backups, base backups and drops never
+// wait behind it.
 func queued(k proto.JobKind) bool {
 	switch k {
 	case proto.JobBackup, proto.JobBackupForget, proto.JobBackupRestore, proto.JobVolumeRemove,
@@ -59,6 +62,17 @@ func queued(k proto.JobKind) bool {
 		return true
 	}
 	return false
+}
+
+// slotFor is the slot kind k waits for, or nil.
+func (r *Reconciler) slotFor(k proto.JobKind) chan struct{} {
+	switch {
+	case queued(k):
+		return r.backupSlot
+	case k == proto.JobPITRRestore:
+		return r.restoreSlot
+	}
+	return nil
 }
 
 // backupJob runs one backup job; logs (or nil) receives progress lines.
@@ -83,10 +97,10 @@ func (r *Reconciler) backupJob(ctx context.Context, j proto.Job, logs func(proto
 			_ = logs(proto.JobLog{JobID: j.ID, StepKey: string(j.Kind), Lines: []string{line}, At: r.Now()})
 		}
 	}
-	if queued(j.Kind) {
+	if slot := r.slotFor(j.Kind); slot != nil {
 		select {
-		case r.backupSlot <- struct{}{}:
-			defer func() { <-r.backupSlot }()
+		case slot <- struct{}{}:
+			defer func() { <-slot }()
 		case <-ctx.Done():
 			return fail("Another backup on this server took too long, so this one did not start.")
 		}
@@ -121,7 +135,7 @@ func (r *Reconciler) backupJob(ctx context.Context, j proto.Job, logs func(proto
 	if j.Kind == proto.JobKeyWrap {
 		return r.wrapTo(res, key, b.WrapTo)
 	}
-	if j.Kind == proto.JobPITRBase || j.Kind == proto.JobPITRDrop {
+	if j.Kind == proto.JobPITRBase || j.Kind == proto.JobPITRDrop || j.Kind == proto.JobPITRRestore {
 		return r.pitrJob(ctx, res, j.Kind, b, key, say)
 	}
 	if r.Restic == nil {
