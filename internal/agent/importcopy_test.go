@@ -93,7 +93,7 @@ func TestPostgresCopyStreamsEachDatabase(t *testing.T) {
 		line := strings.Join(c, " ")
 		switch {
 		case c[0] == "pg_restore":
-			if !strings.Contains(line, "--clean --if-exists --no-owner --exit-on-error -U shop") {
+			if !strings.Contains(line, "--clean --if-exists --exit-on-error -U shop") || strings.Contains(line, "--no-owner") {
 				t.Fatalf("restore = %q", line)
 			}
 			restored[c[len(c)-1]] = string(d.stdins[i])
