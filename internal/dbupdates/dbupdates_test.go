@@ -57,14 +57,15 @@ func TestCheckKeepsTheNewestAndThePinnedImage(t *testing.T) {
 	ctx := context.Background()
 	pool := dbtest.New(t)
 	ws, _ := tenancy.NewStore(pool).CreateWorkspace(ctx, pool, "W")
-	proj, env := uuid.New(), uuid.New()
+	proj, env, srv := uuid.New(), uuid.New(), uuid.New()
 	pg, pgv, rd := uuid.New(), uuid.New(), uuid.New()
 	for _, q := range []struct {
 		sql  string
 		args []any
 	}{
+		{`insert into servers (id, workspace_id, name) values ($1, $2, 's1')`, []any{srv, ws.ID}},
 		{`insert into projects (id, workspace_id, name) values ($1, $2, 'p')`, []any{proj, ws.ID}},
-		{`insert into environments (id, workspace_id, project_id, name) values ($1, $2, $3, 'production')`, []any{env, ws.ID, proj}},
+		{`insert into environments (id, workspace_id, project_id, name, server_id) values ($1, $2, $3, 'production', $4)`, []any{env, ws.ID, proj, srv}},
 		{`insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings) values ($1, $2, $3, 'database', 'db', 'postgres', '18', '{"database":{"engine":"postgres","version":"18"}}')`, []any{pg, ws.ID, env}},
 		{`insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings) values ($1, $2, $3, 'database', 'vec', 'pgvector/pgvector', 'pg18@sha256:old', '{"database":{"engine":"postgres","version":"18"}}')`, []any{pgv, ws.ID, env}},
 		{`insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings) values ($1, $2, $3, 'database', 'cache', 'redis', '8', '{"database":{"engine":"redis","version":"8"}}')`, []any{rd, ws.ID, env}},
