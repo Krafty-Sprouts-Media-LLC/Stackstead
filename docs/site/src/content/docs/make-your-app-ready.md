@@ -1,0 +1,82 @@
+---
+title: Make your app ready
+description: What an app must do to run well on Stackstead, what it gets, and what it leaves to Stackstead. Written so a person or a coding agent can prepare an app's repository from this page alone.
+---
+
+**What you will do:** change your app's own code and files so it runs the Stackstead way, then add it in the dashboard. Hand this page to a coding agent (Claude Code, Cursor) working in **your app's repository** and it has everything it needs for the first part.
+
+:::note[For a coding agent]
+Work in the app's repository, not in Stackstead's. Change only the app: its code, its `Dockerfile` if it has one, its scripts. Don't add the things listed under [Leave these out](#leave-these-out). When you are done, list what the person must still set in the dashboard (see [Then, in the dashboard](#then-in-the-dashboard)): an AI client can look at a workspace but cannot change it yet.
+:::
+
+## What the app must do
+
+1. **Listen on `PORT`, on all addresses (`0.0.0.0`), plain HTTP.** Stackstead sets `PORT` on every part with a port. HTTPS is the web proxy's job.
+2. **Answer a health path quickly**, for example `GET /healthz` with 200 when it can serve, without slow work (no database migrations, no calls to other services that may be down).
+3. **Write its log to its output** (stdout and stderr), one line per event, with its level. JSON lines are read field by field. No log files inside the container.
+4. **Stop cleanly on SIGTERM**: finish what it is doing and close connections within 30 seconds (the default graceful stop).
+5. **Read every setting from variables.** Nothing that differs between servers or environments is baked into the image; no `.env` file in the image or the repository.
+6. **Keep no state in its container**, except in volumes it declares. Uploads and files that must survive a deploy go in a volume or in outside storage.
+7. **One process per part.** A queue worker is its own part, from the same image with its own start command; no pm2 cluster or supervisord in one container.
+8. **Run database changes as a release command** (for example `php artisan migrate --force` or `npx prisma migrate deploy`), safe to run twice, never at every copy's start.
+9. **Set its own cache headers** for what it serves. The proxy passes them on.
+
+A scheduled job is either its own part with a schedule (it starts, runs its command, and stops), or a job inside the app that calls its **check-in** URL when it runs, so a missed run raises an alert.
+
+## What the app gets
+
+Stackstead sets these at each deploy. A variable you set yourself with the same name wins.
+
+| Variable | What it is |
+|---|---|
+| `PORT` | The port to listen on |
+| `PUBLIC_URL` | The app's own address, with `https://` |
+| `DATABASE_URL` | Its linked PostgreSQL database (also read as `POSTGRES_URL`, `POSTGRESQL_URL`, `PG_URL`) |
+| `REDIS_URL` | Its linked Redis |
+| `STACKSTEAD_APP`, `STACKSTEAD_PART`, `STACKSTEAD_ENVIRONMENT` | Which app, part and environment this is |
+| `MAIL_*` (Laravel) or `SMTP_*` (Node and others) | The workspace's mail, when **Use the workspace's mail** is on for the part. See [Mail](/mail/). |
+
+Read the database from `DATABASE_URL`, not from separate host, user and password settings. For mail, read the names your framework already uses: Laravel's `MAIL_MAILER`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_ENCRYPTION`, `MAIL_FROM_ADDRESS`; elsewhere `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`. An app that sends through a provider's API key (for example `ZEPTOMAIL_TOKEN`) keeps its own key; mail settings change nothing for it.
+
+## How it is built
+
+Either:
+
+- **A `Dockerfile`** in the repository. Build for the server's processor (most are amd64; Hetzner's CAX servers are arm64). Secrets needed at build time come as secret build arguments (`RUN --mount=type=secret,id=NPM_TOKEN`), never as `ARG` or `ENV`.
+- **No Dockerfile.** Railpack works out how to build Node, Python, Go, PHP, Ruby, Java and more from the files. Keep the usual files in place (`package.json` with a `start` script, `composer.json`, `requirements.txt`, `go.mod`).
+
+Git submodules and Git LFS files are not fetched: don't rely on them.
+
+## Leave these out
+
+Stackstead does these jobs for every app, the same way. An app that brings its own gets a second layer that nobody can trace.
+
+- A reverse proxy in front of the app (nginx, Traefik, Caddy, HAProxy), certbot, or HTTPS in the app. The proxy does addresses, HTTPS, compression and the standard security headers.
+- A watchdog or self-updater (Watchtower). Stackstead checks health and deploys on push.
+- A database inside the app's container, or a database port open to the internet. Use a PostgreSQL or Redis part.
+- Cron containers (ofelia, cron sidecars). Use a scheduled part or a check-in.
+- Containers or cron jobs that only copy the database or volumes. Stackstead backs them up nightly and can go back to any second of a PostgreSQL database. An app's own export for its users is welcome.
+- Log shippers and monitoring agents.
+
+## Then, in the dashboard
+
+These are set by a person (developers and up), in [Add an app](/add-an-app/) or the part's **Settings**:
+
+- The repository and branch, or the image.
+- **Health check**: **http: a path answers**, with the app's health path and port.
+- **Release step**: the database-changes command, on the app's deploy group (see [Databases](/databases/#run-migrations-with-the-release-step)).
+- Its database parts (PostgreSQL, Redis), linked to the app.
+- Variables the app needs that Stackstead doesn't set, marked secret where they are.
+- Volumes, if the app keeps files.
+- **Use the workspace's mail**, if the app sends email over SMTP.
+- Its domain, under **Domains**.
+
+## What you should see
+
+After the first deploy, the app's part shows **Running**, its health check passes, its log shows on **Logs** with levels, and the **Stackstead way** tab lists nothing left to do. Anything Stackstead noticed but the app still does itself is listed there as a to-do, or as an exception you chose to keep.
+
+## If it doesn't work
+
+- **The deploy waits, then fails on the health check:** the app isn't listening on `PORT` and `0.0.0.0`, or the health path is slow or wrong. The part's **Logs** show what it printed.
+- **It works, then loses files at the next deploy:** they were written inside the container. Add a volume.
+- **The database refuses the app:** read `DATABASE_URL` as a whole; the app has its own database user.
