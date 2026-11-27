@@ -1,6 +1,6 @@
 ---
 title: Backups
-description: Back up every service's database, files and settings to S3-compatible storage, see what is protected, restore into a test copy before anything live changes, and keep the recovery kit.
+description: Back up every service's database, files and settings to S3-compatible storage, see what is protected, restore into a test copy before anything live changes, go back to any second of a PostgreSQL database, and keep the recovery kit.
 ---
 
 **What you will do:** add a storage, let every service back up on its own, read what is protected, restore a service into a test copy and swap it in, and keep the recovery kit somewhere safe.
@@ -66,6 +66,88 @@ If you restored the **settings** too, they come back as changes waiting to deplo
 
 **Replace directly:** an admin can skip the test copy with **Replace the live data directly**, after typing the service's name. An undo point is taken first, and the old data is kept 7 days for Undo. Use it only when the live data is clearly broken.
 
+## Going back to any second
+
+A PostgreSQL database can go back to **any second of the last 7 days**, not only to last night. Use it after a bad migration or a mistaken import at 16:00, when last night's backup would lose a day.
+
+### What is sent, and where
+
+- **Every change is sent as it happens.** PostgreSQL writes each change into its log (WAL). It copies each finished log file into a folder on the server. The server's helper sends each file with WAL-G, an open-source tool for PostgreSQL, and removes it only once the storage confirms it.
+- **At most about a minute is at risk.** While there are writes, a file is finished at least once a minute.
+- **It goes to one storage**: the first storage of the backup policy that covers the database. A database on no policy cannot go back to any second, and Backups says so.
+- **Once a night**, after the nightly backups, a **base backup** (a whole copy) is taken. Going back starts from the newest base backup before the second you choose, then replays the changes after it.
+- **It uses storage.** It keeps the changes and base backups of the last 7 days.
+
+### The key stays on your servers
+
+- **The changes are encrypted** on your server before they leave it, with a key made from the workspace's backup key.
+- **No storage secret and no key is ever inside the database's container.** PostgreSQL only copies files into a folder. The helper, outside the container, holds the key and the storage's secret, and only while it sends.
+- **The control server never has the key**, and neither does a test copy.
+
+### Turn it on
+
+New PostgreSQL databases keep every change from their first start. For a database made before, an admin opens its part on the app's map and chooses **Turn on** under **Going back**.
+
+- It **restarts the database once**, for a few seconds. Its data stays as it is.
+- **Going back starts after that night's base backup.** Until then, Backups says "Going back to any second starts after tonight's backup."
+
+### How far back you can go
+
+Backups shows a line under the app for each PostgreSQL. The part panel's **Going back** shows the same.
+
+- **Green**: "PostgreSQL: any second since Thu 19 Nov 02:00 · last sent 40 seconds ago."
+- **Amber**: "PostgreSQL: any second from Thu 19 Nov 02:00 to 14:20 · sending stopped 12 minutes ago."
+
+How it is measured:
+
+- **The newest second is the last change the storage confirmed**, never "now". A change still on the server does not count.
+- **The oldest second** is where the oldest kept base backup finished, at most 7 days back.
+- **Times are in your time zone.**
+
+### Name a moment
+
+Before a migration or an import, open the database's part and choose **Name this moment** (developers and up). Give it a name, such as "Before the import".
+
+- Stackstead marks the place in the database's changes.
+- It waits until that place is **safely sent** ("Waiting until it is safely sent…"), at most 2 minutes. A moment is never stored before then.
+- Stackstead also names one itself before each deploy's release step ("Before deploy a41c9e2", **by Stackstead**). The deploy waits for it for at most 2 minutes, then goes on without it and says so in its steps.
+- Each moment says how long it stays **reachable**: 7 days. After that it shows as "No longer reachable" for a day, then goes.
+
+### Restore to a second or a moment
+
+1. Open the database on **Backups**, and choose **Restore** on a backup.
+2. Under **When**, choose **This backup**, **A moment you choose**, or **A named moment**.
+3. For a moment you choose, enter a date and a time to the second, in your time zone. The dialog shows the same second in UTC.
+   - The copy holds the data **as of then**, not what was written after it.
+   - A second outside the window is refused before anything starts: "That is before the oldest second you can reach (…)." or "That is after the newest second sent (…)."
+4. Choose **Restore into a test copy**. From there it is a restore like any other: look at the copy, then **Apply** with its undo point, or **Discard**.
+
+Things to know:
+
+- **Nothing changed after the last change sent.** If the second you chose is later than the database's last change, the copy is built up to that last change. The check says so: "Nothing changed after 14:02:11, so the copy is the same as at 14:31:58."
+- **Files and Redis come from the nightly backup** before the second, when they are restored with it.
+- **A test copy never keeps or sends its own changes.** It can never write into the live database's.
+- **Applying starts afresh.** After you apply the restore, or Undo, the database starts a new stretch of changes with a base backup at once. Going back to a second before the restore still works.
+
+### When sending stops
+
+Data is at risk, so this wakes you. The alert says how far back you can still go: "Telema's PostgreSQL stopped sending its changes, 12 minutes ago. You can still go back to any second up to 14:20, but not after." It gives the likely cause, such as the storage refusing the key. It clears when sending catches up.
+
+**Changes piling up in PostgreSQL** means one of two things. Either PostgreSQL cannot copy its changes into the server's folder, or its own log folder (`pg_wal`) passed 2 GB. Either fills the database's disk. Check the server's free disk, and use **Ask why**.
+
+### The disk guard
+
+When sending has stopped long enough to fill the server, **keeping the database running wins**. The helper removes the changes waiting on the server, unsent, when either of these holds:
+
+- 2 GB of them wait;
+- or the disk is 90% full and a change has waited over 5 minutes.
+
+What happens then:
+
+- The alert and Activity say where going back now ends: "To keep Telema's PostgreSQL running, Stackstead stopped keeping its changes at 15:42 UTC. You can go back to any second up to 14:29 UTC, but not after, until sending works again."
+- Once sending works again, a new stretch starts with a base backup at once.
+- The seconds in between cannot be gone back to.
+
 ## Restore tests
 
 Stackstead checks that your backups can be restored, by itself. Each week (or month, or never: **Settings, Backups, Test a restore**; owners and admins choose) it restores the newest backup of every protected database and volume into a throwaway copy and checks it.
@@ -100,8 +182,10 @@ An instance admin opens **Settings**, **This installation**, and chooses a stora
 - **"No server of this workspace is online to make the backup key."** Start a server's helper, then test the storage again.
 - **A storage is nearly full.** Raise the limit with your provider (and in Stackstead), or keep fewer restore points in the policies that use it.
 - **"Not enough room" on a restore.** The server needs the restore point's size plus 20% free. Free some space, then restore again.
+- **"That is after the newest second sent."** The changes after that second have not reached the storage yet. Wait a minute and try again; if the line on Backups is amber, sending has stopped (see the alert for why).
+- **"cannot go back to any second until its first base backup, tonight."** It was turned on today. Going back starts after that night's base backup.
 
 ## What is next
 
 - Get told about failures by email or Telegram: [Notifications](/notifications/).
-- Point-in-time restore for PostgreSQL and changing the key come later.
+- Changing the key comes later.
