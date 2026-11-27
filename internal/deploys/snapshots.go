@@ -87,6 +87,7 @@ func (r *deployRun) snapshots(ctx context.Context, server uuid.UUID) error {
 		return err
 	}
 	for _, db := range dbs {
+		r.moment(ctx, db)
 		key := "snapshot:" + db.ID.String()
 		if r.req.retry && r.prior[key] == StepSucceeded {
 			r.log("The snapshot of %s was taken in the earlier attempt", db.Name)
@@ -304,4 +305,39 @@ func (e *Engine) restore(ws uuid.UUID, actor actions.Actor, snap databases.Snaps
 func dbRef(db services.Service) *proto.DBRef {
 	ds, _ := databases.Of(db)
 	return databases.Ref(db.ID.String(), ds)
+}
+
+// moment names "Before deploy <commit>" of a linked database that keeps
+// every change, before the release step, waiting up to 2 minutes until it is
+// safely sent. A moment that cannot be named never stops the deploy: the
+// step says so, and the deploy goes on.
+func (r *deployRun) moment(ctx context.Context, db services.Service) {
+	if r.e.d.Moment == nil || !databases.ArchiveOn(db) {
+		return
+	}
+	key := "moment:" + db.ID.String()
+	if r.req.retry && r.prior[key] == StepSucceeded {
+		return
+	}
+	what := r.d.CommitSHA
+	if len(what) > 7 {
+		what = what[:7]
+	}
+	if what == "" {
+		what = r.d.Tag
+	}
+	name := strings.TrimSpace("Before deploy " + what)
+	_ = r.stage(ctx, key, func() error {
+		r.log("Naming the moment %q of %s, so it can be gone back to", name, db.Name)
+		if err := r.e.d.Moment(context.WithoutCancel(ctx), r.d.WorkspaceID, db, name); err != nil {
+			msg := strings.TrimSpace(err.Error())
+			if !strings.HasSuffix(msg, ".") {
+				msg += "."
+			}
+			r.log("Going on without a moment of %s: %s", db.Name, msg)
+			return skipStep{"Went on without it: " + msg}
+		}
+		r.log("Named %q of %s", name, db.Name)
+		return nil
+	})
 }

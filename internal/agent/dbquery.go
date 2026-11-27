@@ -90,6 +90,14 @@ func (r *Reconciler) dbQuery(ctx context.Context, j proto.Job) proto.JobResult {
 		return fail("The database is not running, so it cannot be looked inside. Start it, then try again.")
 	}
 	owner, db := q.Database.PGUser(), q.Database.PGName()
+	if q.Mode == proto.DBQueryMoment {
+		m, err := nameMoment(ctx, ex, name, owner, db, q.Point)
+		if err != nil {
+			return fail("Could not name the moment: %v", err)
+		}
+		res.DBQuery = &proto.DBQueryResult{Moment: m}
+		return res
+	}
 	if err := prepareReader(ctx, ex, name, owner, db); err != nil {
 		return fail("Could not prepare the read-only user: %v", err)
 	}

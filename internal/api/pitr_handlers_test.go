@@ -29,4 +29,9 @@ func TestDatabasePITRWindow(t *testing.T) {
 	if code, _ := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/services/"+svc+"/pitr", nil); code != 422 {
 		t.Fatalf("an app = %d, want 422", code)
 	}
+	// No moments yet (naming one is tested in internal/backups).
+	code, out = e.do(c, "GET", "/api/v1/workspaces/"+ws+"/services/"+db+"/moments", nil)
+	if m, ok := out["moments"].([]any); code != 200 || !ok || len(m) != 0 {
+		t.Fatalf("moments = %d %v", code, out)
+	}
 }

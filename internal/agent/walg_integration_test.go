@@ -212,6 +212,30 @@ func TestWALSegmentSentEncrypted(t *testing.T) {
 	if env := run("env"); strings.Contains(env, w.repo.SecretKey) || strings.Contains(env, "WALG_") {
 		t.Fatal("the base backup left a secret in the database's environment")
 	}
+	// A named moment (task 4): a restore point in a real database, its WAL
+	// file switched, spooled and sent, so the control server can see it was.
+	mres := w.r.RunJob(ctx, proto.Job{ID: "m1", Kind: proto.JobDBQuery, Timeout: time.Minute, DBQuery: &proto.DBQueryJob{Database: *db,
+		Mode: proto.DBQueryMoment, Point: "stackstead-" + uuid.NewString()}})
+	if !mres.OK || mres.DBQuery == nil || mres.DBQuery.Moment == nil || len(mres.DBQuery.Moment.WALFile) != 24 {
+		t.Fatalf("moment = %+v", mres)
+	}
+	mfile := mres.DBQuery.Moment.WALFile
+	for deadline = time.Now().Add(2 * time.Minute); ; {
+		if got := psql(`select coalesce(last_archived_wal, '') from pg_stat_archiver`); got >= mfile {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the moment's WAL file %s was not spooled", mfile)
+		}
+		time.Sleep(time.Second)
+	}
+	if errs := w.r.SendSpooled(ctx); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if st := w.r.WALStates(); len(st) != 1 || st[0].LastSentFile < mfile {
+		t.Fatalf("the moment's WAL file was not confirmed sent: %+v", st)
+	}
+
 	// The generation removed whole.
 	res = w.r.RunJobWith(ctx, proto.Job{ID: "d1", Kind: proto.JobPITRDrop, Timeout: 5 * time.Minute, Backup: &proto.BackupJob{
 		Repo: w.repo, Wrapped: w.wrapped, PITR: &proto.PITRJob{ServiceID: id, Prefix: prefix}}}, nil)

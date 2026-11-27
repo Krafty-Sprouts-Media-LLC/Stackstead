@@ -5,6 +5,11 @@
 // the person who asked; they are never stored.
 package proto
 
+import (
+	"regexp"
+	"time"
+)
+
 // JobDBQuery looks inside a database.
 const JobDBQuery JobKind = "dbQuery"
 
@@ -16,7 +21,26 @@ const (
 	DBQueryRun    = "run"    // one change, as the changer, for real
 	DBQueryStop   = "stop"   // end every change still running in the database
 	DBQueryCheck  = "check"  // what a major version upgrade compares (DBCheck)
+	// DBQueryMoment names this moment (Phase 9 point-in-time, design 5.4):
+	// a restore point called Point, then the WAL file it is in is switched,
+	// so it can be sent at once. As the owner.
+	DBQueryMoment = "moment"
 )
+
+// momentPoint is a restore point's name: Stackstead's own, never a name a
+// person typed, so nothing a person wrote reaches the database.
+var momentPoint = regexp.MustCompile(`^stackstead-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// ValidMomentPoint reports whether p names a restore point Stackstead made.
+func ValidMomentPoint(p string) bool { return momentPoint.MatchString(p) }
+
+// DBMoment is a named moment as the database made it: the restore point's
+// position, the WAL file it is in, and the database's own time.
+type DBMoment struct {
+	LSN     string    `json:"lsn"`
+	WALFile string    `json:"walFile"`
+	At      time.Time `json:"at"`
+}
 
 // DBQueryJob is a JobDBQuery's question.
 type DBQueryJob struct {
@@ -29,6 +53,8 @@ type DBQueryJob struct {
 	// TimeoutMs bounds a change (try or run) below the helper's own limit:
 	// the time left of the window that allows it.
 	TimeoutMs int64 `json:"timeoutMs,omitempty"`
+	// Point is a moment's restore point (DBQueryMoment).
+	Point string `json:"point,omitempty"`
 }
 
 // DBQueryResult is a JobDBQuery's answer. Error is the database's own words
@@ -45,6 +71,8 @@ type DBQueryResult struct {
 	Affected int64 `json:"affected"`
 	// Check is a check's answer.
 	Check *DBCheck `json:"check,omitempty"`
+	// Moment is a named moment's restore point.
+	Moment *DBMoment `json:"moment,omitempty"`
 }
 
 // DBCheck is what a major version upgrade compares between the old database
