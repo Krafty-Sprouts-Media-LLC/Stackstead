@@ -18,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/robfig/cron/v3"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
@@ -34,7 +35,8 @@ type Checkin struct {
 	ServiceID    *uuid.UUID `json:"serviceId,omitempty"`
 	Name         string     `json:"name"`
 	EveryMinutes int        `json:"everyMinutes,omitempty"`
-	DailyAt      string     `json:"dailyAt,omitempty"` // HH:MM in TimeZone
+	DailyAt      string     `json:"dailyAt,omitempty"`  // HH:MM in TimeZone
+	Schedule     string     `json:"schedule,omitempty"` // 5-field cron in TimeZone (#737)
 	TimeZone     string     `json:"timeZone"`
 	GraceMinutes int        `json:"graceMinutes"` // 0: the default
 	LastOKAt     *time.Time `json:"lastOkAt,omitempty"`
@@ -42,12 +44,26 @@ type Checkin struct {
 	CreatedAt    time.Time  `json:"createdAt"`
 }
 
-// Rhythm is how often the job should call.
+// Rhythm is how often the job should call. A schedule's is the gap
+// between its next two runs (a month for a monthly job).
 func (c Checkin) Rhythm() time.Duration {
 	if c.EveryMinutes > 0 {
 		return time.Duration(c.EveryMinutes) * time.Minute
 	}
+	if sched, ok := c.cron(); ok {
+		a := sched.Next(time.Now().In(c.location()))
+		return sched.Next(a).Sub(a)
+	}
 	return 24 * time.Hour
+}
+
+// cron is the check-in's schedule, when it has one.
+func (c Checkin) cron() (cron.Schedule, bool) {
+	if c.Schedule == "" {
+		return nil, false
+	}
+	s, err := cron.ParseStandard(c.Schedule)
+	return s, err == nil
 }
 
 // Grace is how late a call may be: the set grace, or 10% of the rhythm and
@@ -78,6 +94,21 @@ func (c Checkin) Due(now time.Time) (time.Time, bool) {
 		due := base.Add(c.Rhythm())
 		return due, now.After(due.Add(grace))
 	}
+	if sched, ok := c.cron(); ok {
+		// The latest run whose grace has passed, found by stepping forward
+		// from a little more than two rhythms back (a few steps for a
+		// monthly job, a few hundred for an every-minute one).
+		loc := c.location()
+		from := now.Add(-2*c.Rhythm() - grace).In(loc)
+		var due time.Time
+		for t := sched.Next(from); !t.Add(grace).After(now); t = sched.Next(t) {
+			due = t
+		}
+		if due.IsZero() || due.Before(c.CreatedAt) {
+			return due, false
+		}
+		return due, c.LastOKAt == nil || c.LastOKAt.Before(due.Add(-grace))
+	}
 	h, m, ok := parseHHMM(c.DailyAt)
 	if !ok {
 		return time.Time{}, false
@@ -107,11 +138,11 @@ func parseHHMM(s string) (int, int, bool) {
 	return h, m, true
 }
 
-const checkinCols = `id, workspace_id, service_id, name, coalesce(every_minutes, 0), coalesce(daily_at, ''), time_zone, grace_minutes, last_ok_at, last_fail_at, created_at`
+const checkinCols = `id, workspace_id, service_id, name, coalesce(every_minutes, 0), coalesce(daily_at, ''), coalesce(schedule, ''), time_zone, grace_minutes, last_ok_at, last_fail_at, created_at`
 
 func scanCheckin(r pgx.Row) (Checkin, error) {
 	var c Checkin
-	err := r.Scan(&c.ID, &c.WorkspaceID, &c.ServiceID, &c.Name, &c.EveryMinutes, &c.DailyAt, &c.TimeZone, &c.GraceMinutes, &c.LastOKAt, &c.LastFailAt, &c.CreatedAt)
+	err := r.Scan(&c.ID, &c.WorkspaceID, &c.ServiceID, &c.Name, &c.EveryMinutes, &c.DailyAt, &c.Schedule, &c.TimeZone, &c.GraceMinutes, &c.LastOKAt, &c.LastFailAt, &c.CreatedAt)
 	return c, err
 }
 
@@ -225,17 +256,30 @@ type checkinInput struct {
 	Name         string     `json:"name"`
 	EveryMinutes int        `json:"everyMinutes"`
 	DailyAt      string     `json:"dailyAt"`
+	Schedule     string     `json:"schedule"`
 	TimeZone     string     `json:"timeZone"`
 	GraceMinutes int        `json:"graceMinutes"`
 }
 
 func (in *checkinInput) check() error {
 	in.Name, in.DailyAt, in.TimeZone = strings.TrimSpace(in.Name), strings.TrimSpace(in.DailyAt), strings.TrimSpace(in.TimeZone)
+	in.Schedule = strings.Join(strings.Fields(in.Schedule), " ")
 	if in.Name == "" || len(in.Name) > 80 {
 		return actions.Invalid("Give the check-in a name of up to 80 characters, such as nightly import.")
 	}
-	if (in.EveryMinutes > 0) == (in.DailyAt != "") {
-		return actions.Invalid("Choose one rhythm: every so many minutes, or a time each day.")
+	rhythms := 0
+	for _, set := range []bool{in.EveryMinutes > 0, in.DailyAt != "", in.Schedule != ""} {
+		if set {
+			rhythms++
+		}
+	}
+	if rhythms != 1 {
+		return actions.Invalid("Choose one rhythm: every so many minutes, a time each day, or a schedule.")
+	}
+	if in.Schedule != "" {
+		if _, err := cron.ParseStandard(in.Schedule); err != nil || len(strings.Fields(in.Schedule)) != 5 {
+			return actions.Invalid("Write the schedule as 5 cron fields, such as 0 6 1 * * for 06:00 on the 1st of each month.")
+		}
 	}
 	if in.EveryMinutes < 0 || in.EveryMinutes > 7*24*60 {
 		return actions.Invalid("Choose every 1 minute to every 7 days.")
@@ -294,15 +338,15 @@ func registerCheckinActions(reg *actions.Registry, now func() time.Time, public 
 			out := map[string]any{}
 			if in.ID == nil {
 				id, token := uuid.Must(uuid.NewV7()), newToken()
-				if _, err := tx.Exec(ctx, `insert into checkins (id, workspace_id, service_id, name, every_minutes, daily_at, time_zone, grace_minutes, token, created_at)
-					values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, id, c.WorkspaceID, in.ServiceID, in.Name, nullInt(in.EveryMinutes), nullText(in.DailyAt),
+				if _, err := tx.Exec(ctx, `insert into checkins (id, workspace_id, service_id, name, every_minutes, daily_at, schedule, time_zone, grace_minutes, token, created_at)
+					values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`, id, c.WorkspaceID, in.ServiceID, in.Name, nullInt(in.EveryMinutes), nullText(in.DailyAt), nullText(in.Schedule),
 					in.TimeZone, in.GraceMinutes, token, now()); err != nil {
 					return actions.Result{}, err
 				}
 				out["id"], out["url"] = id, url(token)
 			} else {
-				tag, err := tx.Exec(ctx, `update checkins set service_id = $3, name = $4, every_minutes = $5, daily_at = $6, time_zone = $7, grace_minutes = $8
-					where id = $1 and workspace_id = $2`, *in.ID, c.WorkspaceID, in.ServiceID, in.Name, nullInt(in.EveryMinutes), nullText(in.DailyAt), in.TimeZone, in.GraceMinutes)
+				tag, err := tx.Exec(ctx, `update checkins set service_id = $3, name = $4, every_minutes = $5, daily_at = $6, time_zone = $7, grace_minutes = $8, schedule = $9
+					where id = $1 and workspace_id = $2`, *in.ID, c.WorkspaceID, in.ServiceID, in.Name, nullInt(in.EveryMinutes), nullText(in.DailyAt), in.TimeZone, in.GraceMinutes, nullText(in.Schedule))
 				if err != nil {
 					return actions.Result{}, err
 				}

@@ -32,28 +32,30 @@ import (
 
 // Domain is one own domain of a service.
 type Domain struct {
-	ID          uuid.UUID        `json:"id"`
-	ServiceID   uuid.UUID        `json:"serviceId"`
-	Host        string           `json:"host"`
-	ForceHTTPS  bool             `json:"forceHttps"`
-	WWWRedirect bool             `json:"wwwRedirect"`
-	BasicAuth   string           `json:"basicAuthUser,omitempty"`
-	PathPrefix  string           `json:"pathPrefix,omitempty"`
-	Cert        *proto.CertState `json:"cert,omitempty"`
-	authHash    string
+	ID          uuid.UUID `json:"id"`
+	ServiceID   uuid.UUID `json:"serviceId"`
+	Host        string    `json:"host"`
+	ForceHTTPS  bool      `json:"forceHttps"`
+	WWWRedirect bool      `json:"wwwRedirect"`
+	BasicAuth   string    `json:"basicAuthUser,omitempty"`
+	PathPrefix  string    `json:"pathPrefix,omitempty"`
+	// MaxBodyBytes is its upload limit; 0 is the proxy's standard 100 MB (#726).
+	MaxBodyBytes int64            `json:"maxBodyBytes,omitempty"`
+	Cert         *proto.CertState `json:"cert,omitempty"`
+	authHash     string
 }
 
 // OfService lists a service's own domains, oldest first.
 func OfService(ctx context.Context, q db.Querier, serviceID uuid.UUID) ([]Domain, error) {
 	rows, err := q.Query(ctx, `select id, service_id, host, force_https, www_redirect, coalesce(basic_auth_user, ''), coalesce(basic_auth_hash, ''),
-		coalesce(path_prefix, ''), cert from domains where service_id = $1 order by created_at`, serviceID)
+		coalesce(path_prefix, ''), max_body_bytes, cert from domains where service_id = $1 order by created_at`, serviceID)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Domain, error) {
 		var d Domain
 		var cert []byte
-		err := r.Scan(&d.ID, &d.ServiceID, &d.Host, &d.ForceHTTPS, &d.WWWRedirect, &d.BasicAuth, &d.authHash, &d.PathPrefix, &cert)
+		err := r.Scan(&d.ID, &d.ServiceID, &d.Host, &d.ForceHTTPS, &d.WWWRedirect, &d.BasicAuth, &d.authHash, &d.PathPrefix, &d.MaxBodyBytes, &cert)
 		if err == nil && cert != nil {
 			var c proto.CertState
 			if json.Unmarshal(cert, &c) == nil {
@@ -182,7 +184,8 @@ func Routes(ctx context.Context, q db.Querier, serverID uuid.UUID, svcs []proto.
 			out = append(out, temp)
 		}
 		for _, d := range own {
-			r := proto.Route{ServiceID: s.ID.String(), Hosts: []string{d.Host}, Upstreams: up, ForceHTTPS: d.ForceHTTPS, WWWRedirect: d.WWWRedirect, PathPrefix: d.PathPrefix}
+			r := proto.Route{ServiceID: s.ID.String(), Hosts: []string{d.Host}, Upstreams: up, ForceHTTPS: d.ForceHTTPS, WWWRedirect: d.WWWRedirect, PathPrefix: d.PathPrefix,
+				MaxBodyBytes: d.MaxBodyBytes}
 			if d.BasicAuth != "" {
 				r.BasicAuth = &proto.BasicAuth{Username: d.BasicAuth, PasswordHash: d.authHash}
 			}
@@ -458,6 +461,48 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 		},
 	})
 
+	// An address's upload limit (#726): how big a request's body may be.
+	// It applies at once, like any domain change; it is not staged.
+	reg.Register(actions.Definition{
+		Name: "domain.upload_limit", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				ID    uuid.UUID
+				Bytes int64
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			if in.Bytes != 0 && (in.Bytes < 1<<20 || in.Bytes > MaxUploadBytes) {
+				return actions.Result{}, actions.Invalid("An upload limit is between 1 MB and 10 GB, or 0 for the standard 100 MB.")
+			}
+			var svc uuid.UUID
+			var host string
+			err := tx.QueryRow(ctx, `update domains set max_body_bytes = $3 where workspace_id = $1 and id = $2 returning service_id, host`,
+				c.WorkspaceID, in.ID, in.Bytes).Scan(&svc, &host)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return actions.Result{}, projects.ErrNotFound
+			}
+			if err != nil {
+				return actions.Result{}, err
+			}
+			s, err := services.Get(ctx, tx, c.Actor, c.WorkspaceID, svc)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			_, _, server := where(ctx, tx, s)
+			what := "the standard 100 MB"
+			if in.Bytes > 0 {
+				what = sizeWords(in.Bytes)
+			}
+			return actions.Result{
+				Output:      map[string]any{"ok": true},
+				Activity:    activity.Entry{Summary: "Set uploads to " + host + " to at most " + what, TargetKind: "domain", TargetID: in.ID.String()},
+				AfterCommit: func() { push(context.Background(), server) },
+			}, nil
+		},
+	})
+
 	reg.Register(actions.Definition{
 		Name: "workspace.set_app_domain", Risk: actions.RiskHigh, MinRole: tenancy.RoleAdmin,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
@@ -504,4 +549,15 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 			}, nil
 		},
 	})
+}
+
+// MaxUploadBytes is the largest upload limit an address may have (#726).
+const MaxUploadBytes = 10 << 30
+
+// sizeWords says a size as people read it: "250 MB", "2 GB".
+func sizeWords(n int64) string {
+	if n >= 1<<30 && n%(1<<30) == 0 {
+		return strconv.FormatInt(n>>30, 10) + " GB"
+	}
+	return strconv.FormatInt(n>>20, 10) + " MB"
 }

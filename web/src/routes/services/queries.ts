@@ -127,6 +127,8 @@ export type Address =
 			wwwRedirect: boolean
 			basicAuthUser?: string
 			pathPrefix?: string
+			// Its upload limit in bytes; absent is the standard 100 MB (#726).
+			maxBodyBytes?: number
 			dns: DnsState
 			cert?: CertState
 	  }

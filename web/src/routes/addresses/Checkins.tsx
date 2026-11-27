@@ -82,9 +82,10 @@ function AddCheckin({ open, onOpenChange }: { open: boolean; onOpenChange: (o: b
 	const w = useCurrentWorkspace()
 	const qc = useQueryClient()
 	const [name, setName] = useState('')
-	const [kind, setKind] = useState<'every' | 'daily'>('every')
+	const [kind, setKind] = useState<'every' | 'daily' | 'schedule'>('every')
 	const [every, setEvery] = useState('')
 	const [at, setAt] = useState('02:00')
+	const [cronText, setCronText] = useState('0 6 1 * *')
 	const [zone, setZone] = useState(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')
 	const [grace, setGrace] = useState('')
 	const [made, setMade] = useState<string | null>(null)
@@ -95,7 +96,9 @@ function AddCheckin({ open, onOpenChange }: { open: boolean; onOpenChange: (o: b
 				w.id,
 				kind === 'every'
 					? { name, everyMinutes: Number(every) || 0, ...(grace ? { graceMinutes: Number(grace) } : {}) }
-					: { name, dailyAt: at, timeZone: zone, ...(grace ? { graceMinutes: Number(grace) } : {}) },
+					: kind === 'daily'
+						? { name, dailyAt: at, timeZone: zone, ...(grace ? { graceMinutes: Number(grace) } : {}) }
+						: { name, schedule: cronText, timeZone: zone, ...(grace ? { graceMinutes: Number(grace) } : {}) },
 			),
 		onSuccess: (r) => {
 			setMade(r.url)
@@ -146,10 +149,11 @@ function AddCheckin({ open, onOpenChange }: { open: boolean; onOpenChange: (o: b
 						<Choice
 							label="It runs"
 							value={kind}
-							onChange={(v) => setKind(v as 'every' | 'daily')}
+							onChange={(v) => setKind(v as 'every' | 'daily' | 'schedule')}
 							options={[
 								['every', 'Every so many minutes'],
 								['daily', 'Once a day, at a time'],
+								['schedule', 'On a schedule (monthly, weekdays…)'],
 							]}
 						/>
 						{kind === 'every' ? (
@@ -160,9 +164,21 @@ function AddCheckin({ open, onOpenChange }: { open: boolean; onOpenChange: (o: b
 								onChange={setEvery}
 								required
 							/>
-						) : (
+						) : kind === 'daily' ? (
 							<div className="grid gap-3 sm:grid-cols-2">
 								<Field label="At" type="time" value={at} onChange={setAt} required />
+								<Field label="Time zone" value={zone} onChange={setZone} placeholder="Europe/London" />
+							</div>
+						) : (
+							<div className="grid gap-3 sm:grid-cols-2">
+								<Field
+									label="Schedule (cron)"
+									value={cronText}
+									onChange={setCronText}
+									placeholder="0 6 1 * *"
+									hint="5 fields: minute, hour, day, month, weekday. 0 6 1 * * is 06:00 on the 1st."
+									required
+								/>
 								<Field label="Time zone" value={zone} onChange={setZone} placeholder="Europe/London" />
 							</div>
 						)}

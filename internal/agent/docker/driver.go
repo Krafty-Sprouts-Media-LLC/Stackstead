@@ -232,7 +232,7 @@ func (d *Driver) createWith(ctx context.Context, s proto.DesiredService, name st
 	for k, v := range extraLabels {
 		labels[k] = v
 	}
-	cfg := &container.Config{Image: s.Image, Env: envList(s.Env), Labels: labels}
+	cfg := &container.Config{Image: s.Image, Env: envList(s.Env), Labels: labels, User: s.User}
 	if len(cmd) > 0 {
 		cfg.Cmd = cmd
 	}
@@ -248,8 +248,9 @@ func (d *Driver) createWith(ctx context.Context, s proto.DesiredService, name st
 	}
 	hc.NanoCPUs = int64(s.CPU * 1e9)
 	hc.Memory = s.MemoryBytes
+	hc.ShmSize = s.ShmBytes // 0 keeps Docker's 64 MB (#761)
 	for _, m := range s.Volumes {
-		hc.Mounts = append(hc.Mounts, mount.Mount{Type: mount.TypeVolume, Source: m.Volume, Target: m.Path})
+		hc.Mounts = append(hc.Mounts, mount.Mount{Type: mount.TypeVolume, Source: m.Volume, Target: m.Path, ReadOnly: m.ReadOnly})
 	}
 	if ms := ArchiveMounts(s, d.WALSpoolRoot); len(ms) > 0 {
 		// The helper makes it as it heals; made here too so a bind of a

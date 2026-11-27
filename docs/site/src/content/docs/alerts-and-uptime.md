@@ -129,7 +129,7 @@ Addresses on a private or local network are not visited.
 Stackstead knows when its own scheduled services run. A job that runs **inside** an app (a worker's nightly import, WordPress cron, a queue) can tell it too:
 
 1. On **Uptime**, under **Jobs that check in**, choose **Add a check-in** (owners and admins).
-2. Name it, and say how often it runs: every so many minutes, or once a day at a time in your time zone. Leave the grace empty for the usual: a tenth of the rhythm, at least 5 minutes.
+2. Name it, and say how often it runs: every so many minutes, once a day at a time in your time zone, or on a schedule: 5 cron fields in your time zone, such as `0 6 1 * *` for 06:00 on the 1st of each month. Leave the grace empty for the usual: a tenth of the rhythm, at least 5 minutes.
 3. Choose **Make it**, and give the job the URL. At the end of the job: `curl -fsS <url>`. If it fails, call `<url>/fail` instead.
 
 **What you should see:** the check-in shows **Waiting for its first call**, then **On time**. If no call comes within its rhythm and grace you get a **Check-in missed** alert; the next good call ends it. Runs missed while the control server was down make one alert, not one per run. The URL is a secret: admins can see it again on the page, and **New URL** replaces it.

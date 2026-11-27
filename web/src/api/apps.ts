@@ -51,9 +51,13 @@ export type ServiceSettings = {
 	replicas: number
 	cpu?: number
 	memoryBytes?: number
+	// /dev/shm in bytes; absent is Docker's 64 MB (#761).
+	shmBytes?: number
+	// Runs as this user (name or uid, with :group), not the image's (#731).
+	user?: string
 	stopGrace: string
 	oneCopyAtATime?: boolean
-	volumes?: { name: string; path: string }[]
+	volumes?: { name: string; path: string; readOnly?: boolean }[]
 	ports?: { host: number; container: number; proto?: string }[]
 	schedule?: string
 	requiredVars?: string[]
