@@ -351,9 +351,12 @@ func (c *copier) postgres(ctx context.Context, it proto.ImportItem) (proto.CopyS
 				}
 			}
 		}
+		// Owners are kept (no --no-owner): the roles came over first, so a
+		// table a second role owned stays that role's and its migrations
+		// keep working (#580).
 		c.log("Copying the database " + name + ".")
 		r, n, done := c.pipeFrom(ctx, "docker exec "+ctr+" pg_dump -Fc -U "+user+" -d "+ShellQuote(name))
-		stderr, err := c.d.ExecIn(ctx, local, []string{"pg_restore", "--clean", "--if-exists", "--no-owner", "--exit-on-error", "-U", it.User, "-d", name}, r, io.Discard)
+		stderr, err := c.d.ExecIn(ctx, local, []string{"pg_restore", "--clean", "--if-exists", "--exit-on-error", "-U", it.User, "-d", name}, r, io.Discard)
 		_ = r.Close()
 		if derr := <-done; derr != nil {
 			return proto.CopyStat{}, fmt.Errorf("dumping the database %s: %w", name, derr)

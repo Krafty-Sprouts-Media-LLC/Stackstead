@@ -8,6 +8,8 @@ package importer
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"regexp"
 	"slices"
@@ -264,7 +266,9 @@ func mapApp(p dokploy.Project, env dokploy.Environment, a dokploy.Application, b
 	case a.SourceType == "docker":
 		b.Image, b.Tag = splitImage(a.DockerImage)
 		if a.Username != "" {
-			notes = append(notes, "Its registry login comes over as a registry connection.")
+			// The image it runs is copied from Dokploy's server, so the move
+			// needs no login; later deploys pull with one (#736).
+			notes = append(notes, "It pulls from a private registry: the image it runs now is copied from Dokploy's server, so the move needs no login. Add the registry's login in Settings, Integrations before its next deploy.")
 		}
 	default:
 		b.Image, b.Tag, b.FromLastBuild = a.AppName, "latest", true
@@ -340,6 +344,26 @@ func mapDomains(b Becomes, ds []dokploy.Domain) (Becomes, []string) {
 	return b, extras
 }
 
+// bindVolumeName is the volume a server folder becomes: "folder-" and the
+// folder's path in volume-name characters, with a short hash so two long
+// paths never meet.
+func bindVolumeName(hostPath string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(strings.Trim(hostPath, "/")) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		} else if b.Len() > 0 && !strings.HasSuffix(b.String(), "-") {
+			b.WriteByte('-')
+		}
+	}
+	slug := strings.Trim(b.String(), "-")
+	if len(slug) > 40 {
+		slug = slug[len(slug)-40:]
+	}
+	sum := sha256.Sum256([]byte(hostPath))
+	return "folder-" + strings.Trim(slug, "-") + "-" + hex.EncodeToString(sum[:3])
+}
+
 // mapMounts turns mounts into the new service's volumes and files, with an
 // item for each volume and folder whose data is copied.
 func mapMounts(env dokploy.Environment, service, server string, ms []dokploy.Mount) ([]VolumePlan, []FilePlan, []Item) {
@@ -353,9 +377,13 @@ func mapMounts(env dokploy.Environment, service, server string, ms []dokploy.Mou
 			items = append(items, Item{Key: "volume:" + m.VolumeName, Kind: "volume", Name: m.VolumeName, DokployEnvID: env.EnvironmentID,
 				DokployServerID: server, Grade: Comes, Note: "A volume of " + service + ", copied."})
 		case "bind":
-			name := fmt.Sprintf("%s-%d", service, i+1)
+			// Named after the folder, not the service: two apps that mount
+			// the same folder share one volume, copied once, so their data
+			// never drifts apart after the switch (#607).
+			_ = i
+			name := bindVolumeName(m.HostPath)
 			vols = append(vols, VolumePlan{Name: name, MountPath: m.MountPath, FromHost: m.HostPath})
-			items = append(items, Item{Key: "bind:" + service + ":" + m.MountPath, Kind: "bind", Name: m.HostPath, DokployEnvID: env.EnvironmentID,
+			items = append(items, Item{Key: "bind:" + m.HostPath, Kind: "bind", Name: m.HostPath, DokployEnvID: env.EnvironmentID,
 				DokployServerID: server, Grade: Note, Note: "The folder " + m.HostPath + " becomes the volume " + name + "; the path inside the container stays " + m.MountPath + "."})
 		case "file":
 			files = append(files, FilePlan{Path: m.MountPath, Content: m.Content})

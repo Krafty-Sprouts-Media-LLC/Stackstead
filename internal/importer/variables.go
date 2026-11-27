@@ -22,30 +22,90 @@ type Var struct {
 
 var reference = regexp.MustCompile(`\$\{\{\s*(project|environment|vault)\.([A-Za-z0-9_.-]+)\s*\}\}`)
 
-// parseEnv reads Dokploy's env text: one NAME=value a line; blank lines and
-// lines starting with # are skipped; quotes around a value are removed.
+// parseEnv reads Dokploy's env text as dotenv does (Dokploy parses it with
+// dotenv), so no value is corrupted on the way (#575): NAME=value lines,
+// export allowed; a value in double quotes may span lines and turns \n, \r,
+// \t, \" and \\ into what they stand for; one in single quotes or backticks
+// is kept as written, across lines too; an unquoted value ends at the line
+// or at " #", a comment. Blank lines and # lines are skipped.
 func parseEnv(text string) (names []string, values map[string]string) {
 	values = map[string]string{}
-	for _, line := range strings.Split(text, "\n") {
-		line = strings.TrimSpace(strings.TrimSuffix(line, "\r"))
-		if line == "" || strings.HasPrefix(line, "#") {
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	for len(text) > 0 {
+		line, rest, _ := strings.Cut(text, "\n")
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			text = rest
 			continue
 		}
-		k, v, ok := strings.Cut(line, "=")
+		k, v, ok := strings.Cut(trimmed, "=")
 		if !ok {
+			text = rest
 			continue
 		}
 		k = strings.TrimSpace(strings.TrimPrefix(k, "export "))
-		v = strings.TrimSpace(v)
-		if len(v) >= 2 && (v[0] == '"' && v[len(v)-1] == '"' || v[0] == '\'' && v[len(v)-1] == '\'') {
-			v = v[1 : len(v)-1]
+		v = strings.TrimLeft(v, " \t")
+		var value string
+		if q := firstByte(v); q == '"' || q == '\'' || q == '`' {
+			// The value runs to its closing quote, maybe lines later.
+			body := v[1:] + "\n" + rest
+			end := closing(body, q)
+			if end < 0 {
+				value, text = strings.TrimSuffix(body, "\n"), "" // unclosed: the rest is the value
+			} else {
+				value = body[:end]
+				after := body[end+1:]
+				_, text, _ = strings.Cut(after, "\n") // anything after the quote on its line is a comment
+				if !strings.Contains(after, "\n") {
+					text = ""
+				}
+			}
+			if q == '"' {
+				value = unescape(value)
+			}
+		} else {
+			if i := strings.Index(v, " #"); i >= 0 {
+				v = v[:i]
+			}
+			value, text = strings.TrimSpace(v), rest
+		}
+		if k == "" {
+			continue
 		}
 		if _, seen := values[k]; !seen {
 			names = append(names, k)
 		}
-		values[k] = v
+		values[k] = value
 	}
 	return names, values
+}
+
+func firstByte(s string) byte {
+	if s == "" {
+		return 0
+	}
+	return s[0]
+}
+
+// closing is where quote q closes in s (a double quote escaped with \ does
+// not), or -1.
+func closing(s string, q byte) int {
+	for i := 0; i < len(s); i++ {
+		if q == '"' && s[i] == '\\' {
+			i++
+			continue
+		}
+		if s[i] == q {
+			return i
+		}
+	}
+	return -1
+}
+
+// unescape turns dotenv's escapes in a double-quoted value into characters.
+func unescape(s string) string {
+	r := strings.NewReplacer(`\n`, "\n", `\r`, "\r", `\t`, "\t", `\"`, `"`, `\\`, `\`)
+	return r.Replace(s)
 }
 
 // ResolveVariables turns a service's env text into its variables, resolving
@@ -62,10 +122,16 @@ func ResolveVariables(project, env, service string) (vars []Var, stays []string)
 			parts := reference.FindStringSubmatch(m)
 			switch parts[1] {
 			case "project":
-				return pv[parts[2]]
+				if x, ok := pv[parts[2]]; ok {
+					return x
+				}
 			case "environment":
-				return ev[parts[2]]
+				if x, ok := ev[parts[2]]; ok {
+					return x
+				}
 			}
+			// A vault reference, or one to a variable that isn't there: it
+			// stays behind, named, never an empty value (#575).
 			vault = true
 			return m
 		})

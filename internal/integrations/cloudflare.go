@@ -150,6 +150,17 @@ func ZoneFor(zones []Zone, host string) (Zone, bool) {
 // from before an IPv6 move) is removed. It says what it did: created,
 // updated or unchanged.
 func (c Cloudflare) Ensure(ctx context.Context, z Zone, host, ip string, proxied bool) (string, error) {
+	return c.ensure(ctx, z, host, ip, proxied, true)
+}
+
+// UpdateOwn moves a record Stackstead made to ip, and never makes one: "none"
+// when there is no record of Stackstead's at host (the importer's watcher,
+// #577).
+func (c Cloudflare) UpdateOwn(ctx context.Context, z Zone, host, ip string) (string, error) {
+	return c.ensure(ctx, z, host, ip, false, false)
+}
+
+func (c Cloudflare) ensure(ctx context.Context, z Zone, host, ip string, proxied, create bool) (string, error) {
 	typ := "A"
 	if parsed := net.ParseIP(ip); parsed != nil && parsed.To4() == nil {
 		typ = "AAAA"
@@ -175,6 +186,8 @@ func (c Cloudflare) Ensure(ctx context.Context, z Zone, host, ip string, proxied
 	}
 	what := "unchanged"
 	switch {
+	case ours == nil && !create:
+		return "none", nil
 	case ours == nil:
 		if err := c.do(ctx, http.MethodPost, "/zones/"+z.ID+"/dns_records", Record{Type: typ, Name: host, Content: ip, TTL: 1, Proxied: proxied, Comment: ManagedComment}, nil); err != nil {
 			return "", err

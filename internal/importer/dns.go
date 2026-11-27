@@ -50,8 +50,11 @@ func Records(hosts []string, targetIP string) []Record {
 func CheckRecords(ctx context.Context, r domains.Resolver, recs []Record) []RecordState {
 	out := make([]RecordState, 0, len(recs))
 	for _, rec := range recs {
+		// Done only when every address the name gives is the new server's:
+		// an AAAA left pointing at Dokploy sends IPv6 visitors there (#577).
 		seen, _ := r.LookupHost(ctx, rec.Host)
-		out = append(out, RecordState{Record: rec, Done: slices.Contains(seen, rec.Value), Seen: seen})
+		done := len(seen) > 0 && !slices.ContainsFunc(seen, func(a string) bool { return a != rec.Value })
+		out = append(out, RecordState{Record: rec, Done: done, Seen: seen})
 	}
 	return out
 }
@@ -59,6 +62,7 @@ func CheckRecords(ctx context.Context, r domains.Resolver, recs []Record) []Reco
 // CloudflareEnsurer makes a record point somewhere (integrations.Cloudflare).
 type CloudflareEnsurer interface {
 	Ensure(ctx context.Context, z integrations.Zone, host, ip string, proxied bool) (string, error)
+	UpdateOwn(ctx context.Context, z integrations.Zone, host, ip string) (string, error)
 }
 
 // EnsureRecords points the records Stackstead made in Cloudflare at the new
@@ -66,8 +70,12 @@ type CloudflareEnsurer interface {
 func EnsureRecords(ctx context.Context, cf CloudflareEnsurer, z integrations.Zone, recs []Record) map[string]string {
 	out := map[string]string{}
 	for _, rec := range recs {
-		res, err := cf.Ensure(ctx, z, rec.Host, rec.Value, false)
+		// Only records Stackstead made are moved; it never adds one to the
+		// owner's zone by itself (#577).
+		res, err := cf.UpdateOwn(ctx, z, rec.Host, rec.Value)
 		switch {
+		case res == "none" && err == nil:
+			out[rec.Host] = "No record of Stackstead's here: point it at the new server yourself."
 		case errors.Is(err, integrations.ErrNotOurs):
 			out[rec.Host] = "Stackstead did not make this record, so change it yourself in Cloudflare."
 		case err != nil:

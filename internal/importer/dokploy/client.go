@@ -21,6 +21,17 @@ import (
 // ErrKey means Dokploy refused the API key.
 var ErrKey = errors.New("Dokploy refused the API key. Make a new one in Dokploy, Settings, Profile, API.") //nolint:staticcheck // a sentence for people
 
+// BlockedError is a refusal that did not come from Dokploy: a firewall,
+// Cloudflare or another proxy in front of it answered instead (#755).
+type BlockedError struct {
+	Status int
+	Server string // the answer's Server header, e.g. cloudflare
+}
+
+func (e *BlockedError) Error() string {
+	return fmt.Sprintf("something in front of Dokploy refused the request (%d)", e.Status)
+}
+
 // Engines are the database kinds Dokploy has, by their router names.
 var Engines = []string{"postgres", "mysql", "mariadb", "mongo", "redis", "libsql"}
 
@@ -74,7 +85,12 @@ func (c *Client) call(ctx context.Context, method, route string, in map[string]s
 	raw, _ := io.ReadAll(io.LimitReader(res.Body, 32<<20))
 	switch {
 	case res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden:
-		return ErrKey
+		// Only Dokploy's own answer, in JSON, is about the key; a page from a
+		// firewall or Cloudflare in front of it is not (#755).
+		if res.StatusCode == http.StatusUnauthorized || strings.Contains(res.Header.Get("Content-Type"), "json") {
+			return ErrKey
+		}
+		return &BlockedError{Status: res.StatusCode, Server: res.Header.Get("Server")}
 	case res.StatusCode != http.StatusOK:
 		return fmt.Errorf("Dokploy answered %s with %d", route, res.StatusCode) //nolint:staticcheck // Dokploy is a name
 	case out == nil:
