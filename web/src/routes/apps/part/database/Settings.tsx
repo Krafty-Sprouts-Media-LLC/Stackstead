@@ -45,6 +45,7 @@ import {
 	POSTGRES_VERSIONS,
 	serviceVariablesQuery,
 } from '@/routes/apps/part/database/queries'
+import { VersionLine } from '@/routes/apps/part/database/Update'
 import { DatabaseUsers } from '@/routes/apps/part/database/Users'
 import { ToneWord } from '@/routes/apps/part/tone'
 import { type Line, SettingsPane, type SettingsSection } from '@/routes/settings/engine'
@@ -77,8 +78,15 @@ export function DatabaseSettingsPane({ p, s, sec }: { p: Project; s: Service; se
 			type: 'info',
 			text: engineLabel(c.d),
 			tip: redis
-				? 'Redis 8 is the version offered. Minor updates come with the image.'
-				: 'PostgreSQL 16, 17 or 18. Minor updates come with the image; a major version stays until you change it.',
+				? 'Redis 8 is the version offered. A newer 8 is looked for once a day and suggested on its part panel; it never updates by itself.'
+				: 'PostgreSQL 16, 17 or 18. A newer minor version is looked for once a day and suggested on its part panel; it never updates by itself. A major version stays until you change it.',
+		},
+		{
+			k: 'exact-version',
+			label: `${s.name}: exact version`,
+			type: 'custom',
+			tip: 'Read from the running database. Stackstead looks for a newer version of the same major once a day.',
+			render: () => <VersionLine ws={c.w.id} id={s.id} redis={redis} />,
 		},
 		...(!redis
 			? ([

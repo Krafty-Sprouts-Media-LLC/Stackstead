@@ -17,6 +17,7 @@ import (
 	neturl "net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -597,4 +598,23 @@ func Reshape(ctx context.Context, tx pgx.Tx, box *secrets.Box, wsID, id uuid.UUI
 		variables.Insert(ctx, tx, box, wsID, s.EnvironmentID, &id, "POSTGRES_USER", PostgresUser(d), variables.Meta{Version: 1}),
 		variables.Insert(ctx, tx, box, wsID, s.EnvironmentID, &id, "POSTGRES_DB", PostgresDB(d), variables.Meta{Version: 1}),
 	)
+}
+
+// NewerVersion reports whether version a is after b, number by number
+// ("18.10" is after "18.9"). A missing number counts as 0 (#710).
+func NewerVersion(a, b string) bool {
+	as, bs := strings.Split(a, "."), strings.Split(b, ".")
+	for i := range max(len(as), len(bs)) {
+		var x, y int
+		if i < len(as) {
+			x, _ = strconv.Atoi(as[i])
+		}
+		if i < len(bs) {
+			y, _ = strconv.Atoi(bs[i])
+		}
+		if x != y {
+			return x > y
+		}
+	}
+	return false
 }

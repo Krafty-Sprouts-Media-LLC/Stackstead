@@ -131,6 +131,7 @@ type Request struct {
 	retryFrom     string    // the step the attempt before failed at
 	label         string    // what the deploy is when its tag does not say
 	copyFrom      uuid.UUID // a server holding the built images, to copy them from when missing
+	snapshotSelf  bool      // a PostgreSQL part deployed itself gets a snapshot first, as linked ones do (#710)
 }
 
 // Engine runs deploys.
@@ -936,7 +937,15 @@ func (r *deployRun) steps(ctx context.Context) error {
 
 	// 4. A snapshot of each linked PostgreSQL database, then the release
 	// step, once per deploy group, while the old version keeps serving.
-	if rels := r.releases(bg, plans); len(rels) > 0 {
+	rels := r.releases(bg, plans)
+	// A database's own update has no release step, and its snapshot is
+	// taken all the same, before anything stops (#710).
+	if len(rels) == 0 && r.req.snapshotSelf {
+		if err := r.snapshots(ctx, server); err != nil {
+			return err
+		}
+	}
+	if len(rels) > 0 {
 		// After, once the deploy ends, whether it worked or not, so what
 		// Before began (maintenance mode) always ends (#732).
 		defer func() { _ = r.runHook(bg, job, rels, "after") }() // its failure is on its own step
@@ -1635,6 +1644,7 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 	e.registerSnapshotActions(reg)
 	e.registerRestartActions(reg)
 	e.registerStatementsAction(reg)
+	e.registerDBUpdateActions(reg)
 	e.registerArchiveAction(reg)
 	e.reg = reg
 }

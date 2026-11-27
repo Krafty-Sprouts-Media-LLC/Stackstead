@@ -31,6 +31,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/control"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/dbupdates"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/devseed"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
@@ -308,6 +309,8 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	go certs.Loop(runCtx)
 	watcher := &registry.Watcher{Pool: pool, Box: box, Deploy: engine.Deploy, Logf: logf}
 	go watcher.Run(runCtx)
+	// Newer database versions within their major, once a day (#710).
+	go (&dbupdates.Checker{Pool: pool, Box: box, Registry: registry.Client{}, Logf: logf}).Loop(runCtx)
 	obtain := web443.Obtain
 	if behind.on() {
 		obtain = func(ctx context.Context, host string) error { return behind.obtain(ctx, engine, host) }

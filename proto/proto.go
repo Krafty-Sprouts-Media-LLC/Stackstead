@@ -145,6 +145,9 @@ type Metrics struct {
 type DatabaseSample struct {
 	ServiceID string             `json:"serviceId"`
 	Values    map[string]float64 `json:"values"`
+	// Version is the engine's exact version ("18.1", "8.2.3"), "" when an
+	// older helper did not read it (#710).
+	Version string `json:"version,omitempty"`
 	// Statements is PostgreSQL's statement totals, read about once an hour
 	// (nil when not read this time).
 	Statements *StatementSet `json:"statements,omitempty"`

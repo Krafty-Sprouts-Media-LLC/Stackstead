@@ -97,6 +97,14 @@ func InsertDatabases(ctx context.Context, q db.Querier, serverID uuid.UUID, at t
 				return err
 			}
 		}
+		// The exact version it runs, for updates within its major (#710).
+		if d.Version != "" {
+			if _, err := q.Exec(ctx, `insert into database_versions (service_id, running, running_at)
+				select $1, $2, $3 where exists (select 1 from services where id = $1)
+				on conflict (service_id) do update set running = $2, running_at = $3`, svc, d.Version, at); err != nil {
+				return err
+			}
+		}
 		if st := d.Statements; st != nil && st.On {
 			for _, r := range st.Rows {
 				if _, err := q.Exec(ctx, `insert into statement_samples (service_id, at, queryid, query, calls, total_ms, rows, whole_table)
