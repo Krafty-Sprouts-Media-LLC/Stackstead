@@ -148,12 +148,24 @@ func TestSyncFollowsAddresses(t *testing.T) {
 
 func TestUpBelow500(t *testing.T) {
 	w := newUWorld(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { rw.WriteHeader(401) }))
+	defer srv.Close()
+	id := w.check(t, host(srv), "/", "")
+	w.tick(t, 0)
+	if up, status := w.last(t, id); up == nil || !*up || status != 401 {
+		t.Fatalf("401 (a protected page) = up %v status %d, want up", up, status)
+	}
+}
+
+// #569: a page that is gone (404, 410) is down.
+func TestPageGoneIsDown(t *testing.T) {
+	w := newUWorld(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { rw.WriteHeader(404) }))
 	defer srv.Close()
 	id := w.check(t, host(srv), "/", "")
 	w.tick(t, 0)
-	if up, status := w.last(t, id); up == nil || !*up || status != 404 {
-		t.Fatalf("404 = up %v status %d, want up", up, status)
+	if up, status := w.last(t, id); up == nil || *up || status != 404 {
+		t.Fatalf("404 = up %v status %d, want down", up, status)
 	}
 }
 

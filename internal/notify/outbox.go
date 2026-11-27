@@ -354,6 +354,30 @@ func (d *Deps) Deliver(ctx context.Context) error {
 		} else {
 			err = d.send(ctx, it.ch, it.m)
 		}
+		var partial *PartialError
+		if errors.As(err, &partial) {
+			// Taken for the addresses that work, or refused for good: never
+			// sent again; the refused addresses are said on the channel.
+			if _, e := d.Pool.Exec(ctx, `update notification_outbox set sent_at = $2, attempts = attempts + 1, lease_until = null where id = any($1)`, it.ids, now); e != nil {
+				return e
+			}
+			if _, e := d.Pool.Exec(ctx, `update notification_channels set last_error = $2 where id = $1`, it.ch.ID, partial.Error()); e != nil {
+				return e
+			}
+			d.logf("notify: %s: %v", it.ch.Name, partial)
+			continue
+		}
+		var wait *RateLimitError
+		if errors.As(err, &wait) {
+			// Asked to wait: this message and the channel's others wait that
+			// long; not a failure of the channel (#568).
+			if _, e := d.Pool.Exec(ctx, `update notification_outbox set next_at = $2, lease_until = null where id = any($1)`, it.ids, now.Add(wait.After)); e != nil {
+				return e
+			}
+			paused[it.ch.ID] = true
+			d.logf("notify: %s: %v", it.ch.Name, wait)
+			continue
+		}
 		if err != nil {
 			n := it.attempts + 1
 			if _, e := d.Pool.Exec(ctx, `update notification_outbox set attempts = $2, next_at = $3, lease_until = null where id = any($1)`, it.ids, n, now.Add(backoff(n))); e != nil {
