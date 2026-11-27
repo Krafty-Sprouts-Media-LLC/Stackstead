@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -56,7 +57,7 @@ To                         Action      From
 var fwNow = time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
 
 func check(f *fakeHost) proto.Firewall {
-	return CheckFirewall(context.Background(), f.run, fwNow)
+	return CheckFirewall(context.Background(), f.run, fwNow, "")
 }
 
 func TestFirewallUFWWithOnlySSHGetsTheThreeRules(t *testing.T) {
@@ -120,15 +121,38 @@ func TestFirewallOnlyMissingRulesAreAdded(t *testing.T) {
 	}
 }
 
-func TestFirewallRuleLimitedToOneAddressDoesNotCount(t *testing.T) {
-	status := ufwSSHOnly + "80/tcp                     ALLOW       203.0.113.5\n"
+// #557: a port the owner limits to some addresses (Cloudflare's, say) is
+// theirs: it is never opened to everyone; the other ports still are.
+func TestFirewallRuleLimitedToSomeAddressesIsLeftAlone(t *testing.T) {
+	status := ufwSSHOnly + "80/tcp                     ALLOW       173.245.48.0/20\n" +
+		"443/tcp                    ALLOW       173.245.48.0/20\n"
 	f := &fakeHost{answers: map[string]string{"ufw status": status}}
 	for _, r := range webRules {
 		f.answers["ufw allow "+r+" comment Stackstead web proxy"] = "Rule added"
 	}
 	got := check(f)
-	if len(got.Opened) != 3 {
-		t.Fatalf("opened = %q", got.Opened)
+	if slices.Contains(got.Opened, "80/tcp") || slices.Contains(got.Opened, "443/tcp") {
+		t.Fatalf("opened a port the owner limited: %q", got.Opened)
+	}
+	if !strings.Contains(got.Detail, "173.245.48.0/20") || got.Closed {
+		t.Fatalf("detail = %q closed = %v", got.Detail, got.Closed)
+	}
+}
+
+// #557: the rules are added once; one the owner removed is not put back.
+func TestFirewallAddsOnlyOnce(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "ufw-web-rules")
+	f := &fakeHost{answers: map[string]string{"ufw status": ufwSSHOnly}}
+	for _, r := range webRules {
+		f.answers["ufw allow "+r+" comment Stackstead web proxy"] = "Rule added"
+	}
+	if got := CheckFirewall(context.Background(), f.run, fwNow, marker); len(got.Opened) != 3 {
+		t.Fatalf("first start opened %q", got.Opened)
+	}
+	f.calls = nil // the owner removed them since
+	got := CheckFirewall(context.Background(), f.run, fwNow, marker)
+	if len(f.changes()) != 0 || !got.Closed || !strings.Contains(got.Detail, "not put back") {
+		t.Fatalf("second start changed %v, report %+v", f.changes(), got)
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"regexp"
 	"slices"
@@ -43,13 +44,19 @@ var webRules = []string{"80/tcp", "443/tcp", "443/udp"}
 const webRuleComment = "Stackstead web proxy"
 
 // CheckFirewall looks at the server's own firewall and, in an active ufw
-// only, adds the web rules that are missing. It never fails: what it could
-// not do is in the report.
-func CheckFirewall(ctx context.Context, run RunCommand, now time.Time) proto.Firewall {
+// only, adds the web rules that are missing, once: marker (a file, "" for
+// none) remembers that it did, so a rule the owner removed afterwards is
+// never put back (#557). It never fails: what it could not do is in the
+// report.
+func CheckFirewall(ctx context.Context, run RunCommand, now time.Time, marker string) proto.Firewall {
 	fw := proto.Firewall{CheckedAt: now.UTC()}
 	if out, err := run(ctx, "ufw", "status"); err == nil && ufwActive(out) {
 		fw.Kind = proto.FirewallUFW
-		openUFW(ctx, run, out, &fw)
+		done := marker != "" && fileExists(marker)
+		openUFW(ctx, run, out, &fw, !done)
+		if !done && marker != "" && len(fw.Opened) > 0 {
+			_ = os.WriteFile(marker, []byte(now.UTC().Format(time.RFC3339)+" "+strings.Join(fw.Opened, " ")+"\n"), 0o600)
+		}
 		return fw
 	}
 	if out, err := run(ctx, "systemctl", "is-active", "firewalld"); err == nil && strings.TrimSpace(out) == "active" {
@@ -72,13 +79,27 @@ func CheckFirewall(ctx context.Context, run RunCommand, now time.Time) proto.Fir
 }
 
 // openUFW adds each web rule ufw does not already allow from anywhere, and
-// notes a deny rule it leaves in place.
-func openUFW(ctx context.Context, run RunCommand, status string, fw *proto.Firewall) {
+// notes a deny rule it leaves in place. A port the owner already has a rule
+// for, from any source (only Cloudflare's addresses, say), is theirs: it is
+// never opened to everyone (#557). add false only reports.
+func openUFW(ctx context.Context, run RunCommand, status string, fw *proto.Firewall, add bool) {
 	rules := parseUFW(status)
+	limited := parseUFWLimited(status)
 	var problems []string
 	for _, want := range webRules {
 		port, proto, _ := strings.Cut(want, "/")
 		n, _ := strconv.Atoi(port)
+		if _, ok := firstMatch(rules, n, proto); !ok {
+			if r, ok := firstMatch(limited, n, proto); ok {
+				problems = append(problems, fmt.Sprintf("ufw has its own rule for %s (%s %s), so Stackstead leaves that port as it is", want, strings.ToLower(r.action), r.from))
+				continue
+			}
+			if !add {
+				problems = append(problems, fmt.Sprintf("ufw does not allow %s; Stackstead added it once and it was removed since, so it is not put back", want))
+				fw.Closed = fw.Closed || proto == "tcp"
+				continue
+			}
+		}
 		if r, ok := firstMatch(rules, n, proto); ok {
 			if r.action != "ALLOW" {
 				problems = append(problems, fmt.Sprintf("a %s rule for %s comes first in ufw, so that port stays closed (Stackstead does not change other rules)", strings.ToLower(r.action), want))
@@ -109,10 +130,11 @@ func ufwActive(status string) bool {
 	return false
 }
 
-// ufwRule is one IPv4 line of `ufw status` that applies to everyone.
+// ufwRule is one IPv4 line of `ufw status`.
 type ufwRule struct {
 	to     string // "80/tcp", "80,443/tcp", "443", "8000:8100/tcp"
 	action string // ALLOW, DENY, REJECT, LIMIT
+	from   string // "Anywhere", "173.245.48.0/20", ...
 }
 
 // ufwLine is a rule line: To, Action (with an optional IN), From, comment.
@@ -128,7 +150,21 @@ func parseUFW(status string) []ufwRule {
 		if m == nil || m[3] != "Anywhere" {
 			continue
 		}
-		out = append(out, ufwRule{to: m[1], action: m[2]})
+		out = append(out, ufwRule{to: m[1], action: m[2], from: m[3]})
+	}
+	return out
+}
+
+// parseUFWLimited returns the IPv4 rules for some sources only (an address,
+// a range): rules the owner made to decide who reaches a port.
+func parseUFWLimited(status string) []ufwRule {
+	var out []ufwRule
+	for line := range strings.Lines(status) {
+		m := ufwLine.FindStringSubmatch(strings.TrimSpace(line))
+		if m == nil || strings.HasPrefix(m[3], "Anywhere") || strings.Contains(m[1], "(v6)") {
+			continue
+		}
+		out = append(out, ufwRule{to: m[1], action: m[2], from: m[3]})
 	}
 	return out
 }
