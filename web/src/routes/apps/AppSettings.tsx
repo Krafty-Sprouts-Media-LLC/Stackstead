@@ -711,11 +711,15 @@ function CiDialog({
 			<CopyField
 				label={
 					s.groupId
-						? 'For a tool that can only call an address: the deploy group’s webhook'
-						: 'For a tool that can only call an address: the webhook'
+						? 'Only for a tool that can do nothing but call an address: the deploy group’s webhook'
+						: 'Only for a tool that can do nothing but call an address: the webhook'
 				}
-				value={`${origin}/hooks/deploy/${s.groupId ?? s.id}?t=${token ?? '<the token>'}`}
+				value={`${origin}/hooks/deploy/${s.groupId ?? s.id}?t=<the token>`}
 			/>
+			<p className="text-note text-ink-3">
+				Less safe than the step above: the token is part of the address, so it can end up in logs along the
+				way. Use the step when you can.
+			</p>
 			{token ? (
 				<CopyField label="The token: shown once" value={token} />
 			) : (
