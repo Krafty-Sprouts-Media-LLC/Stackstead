@@ -7,6 +7,14 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-11-27
+
+Fixes for two bugs 1.1.0 shipped with. Update with the **Update** button; helpers update themselves.
+
+### Fixed
+- **Apps no longer all show values waiting for a deploy.** `STACKSTEAD_VERSION`, new in 1.1.0, made every part look changed since its last deploy, so the changes bar showed for every app. It is no longer counted as a change.
+- **A restore to a second no longer fails at random.** WAL-G's background prefetch could remove a file while the restore handed its folder to PostgreSQL, failing the restore; its prefetch folder is now left out.
+
 ## [1.1.0] - 2026-11-27
 
 Safe to run, and safe to move into. This release fixes what the outside-assumptions audit found could break servers, lose data or open a door, makes the move from Dokploy safe, and adds what your own apps needed to move in. Update with the **Update** button; helpers update themselves.
