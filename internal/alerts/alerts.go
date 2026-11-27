@@ -54,7 +54,9 @@ const (
 	KindRestoreTestSkipped = "restore-test-skipped"
 	KindRestoreTestNone    = "restore-test-none"
 	KindControlOffline     = "control-offline"
-	KindAssistantCap       = "assistant-cap"
+	// KindControlUnreached is the gate shut for over 30 minutes (#564).
+	KindControlUnreached = "control-unreached"
+	KindAssistantCap     = "assistant-cap"
 	// KindChannelFailing is a notification channel that cannot deliver.
 	KindChannelFailing = "channel-failing"
 	// KindUnreachable is a server visitors cannot reach on ports 80 and 443
@@ -77,7 +79,7 @@ const (
 // Kinds lists every kind, for checking input.
 var Kinds = []string{KindSiteDown, KindErrors, KindSlow, KindCrashing, KindStopped, KindServerSilent, KindDiskFilling, KindDiskFull,
 	KindDeployFailed, KindRunFailed, KindRunMissed, KindCheckinMissed, KindCertExpiring, KindBackupFailing, KindBackupLate,
-	KindStorageFull, KindPlatformBackup, KindControlOffline, KindAssistantCap, KindChannelFailing, KindUnreachable, KindWrongPort,
+	KindStorageFull, KindPlatformBackup, KindControlOffline, KindControlUnreached, KindAssistantCap, KindChannelFailing, KindUnreachable, KindWrongPort,
 	KindRestoreTestFailed, KindRestoreTestSkipped, KindRestoreTestNone, KindLimit, KindDatabaseSignIn, KindVisitorsStopped, KindWALStopped}
 
 // RemindAfter is how often an open alert is said again.

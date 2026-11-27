@@ -554,3 +554,24 @@ func TestCauseKeptWhileTheProblemLasts(t *testing.T) {
 		t.Fatalf("cause 40 minutes on = %q, want still likely", got)
 	}
 }
+
+// #564: a gate shut for over 30 minutes says so, and the alert ends when
+// the control server reaches the internet again.
+func TestGateShutTooLongIsSaid(t *testing.T) {
+	w := newRWorld(t)
+	w.reach = false
+	for range 32 {
+		w.now = w.now.Add(time.Minute)
+		w.step(t)
+	}
+	if w.open(t, alerts.KindControlUnreached) != 1 {
+		t.Fatal("a gate shut for 32 minutes raised nothing")
+	}
+	w.reach = true
+	w.now = w.now.Add(time.Minute)
+	w.seen(t)
+	w.step(t)
+	if w.open(t, alerts.KindControlUnreached) != 0 {
+		t.Fatal("the unreached alert stayed open after the control server was back")
+	}
+}
