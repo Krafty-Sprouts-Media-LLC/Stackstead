@@ -131,6 +131,7 @@ type Request struct {
 	retryFrom     string    // the step the attempt before failed at
 	label         string    // what the deploy is when its tag does not say
 	copyFrom      uuid.UUID // a server holding the built images, to copy them from when missing
+	tags          map[uuid.UUID]string // a tag for each service (promote: each part's own exact image, #137)
 	snapshotSelf  bool      // a PostgreSQL part deployed itself gets a snapshot first, as linked ones do (#710)
 }
 
@@ -711,6 +712,9 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 		}
 		if tag != "" {
 			snap.Tag = tag
+		}
+		if t := req.tags[s.ID]; t != "" {
+			snap.Tag = t
 		}
 		b, isBuilt := built[s.ID]
 		if isBuilt {
@@ -1469,7 +1473,29 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 			for _, s := range dest {
 				byName[s.Name] = s
 			}
-			var ids []uuid.UUID
+			var fromServer uuid.UUID
+			if err := tx.QueryRow(ctx, `select server_id from environments where id = $1`, src.ID).Scan(&fromServer); err != nil {
+				return actions.Result{}, err
+			}
+			// A server with another processor can't run a copied image (exec
+			// format error): the same commit is built there instead (#593).
+			var fromArch, toArch string
+			_ = tx.QueryRow(ctx, `select coalesce(arch, '') from servers where id = $1`, fromServer).Scan(&fromArch)
+			_ = tx.QueryRow(ctx, `select coalesce(s.arch, '') from servers s join environments e on e.server_id = s.id where e.id = $1`, to.ID).Scan(&toArch)
+			rebuild := fromArch != "" && toArch != "" && fromArch != toArch
+
+			// Each destination part's own exact image first (#137): a built
+			// image by its ID, or the registry tag pinned to its digest.
+			type unit struct {
+				group   *uuid.UUID
+				ids     []uuid.UUID
+				tags    map[uuid.UUID]string
+				images  map[uuid.UUID]BuiltImage
+				commit  string
+				hasCopy bool
+			}
+			units := map[uuid.UUID]*unit{} // by destination group, or by part when it has none
+			var order []uuid.UUID
 			var parts []string
 			for _, s := range from {
 				t, ok := byName[s.Name]
@@ -1479,7 +1505,17 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 				if s.LiveTag == "" {
 					return actions.Result{}, actions.Invalid(s.Name + " in " + src.Name + " has not been deployed yet, so there is nothing to promote.")
 				}
-				tid := t.ID
+				key := t.ID
+				if t.GroupID != nil {
+					key = *t.GroupID
+				}
+				u := units[key]
+				if u == nil {
+					u = &unit{group: t.GroupID, tags: map[uuid.UUID]string{}, images: map[uuid.UUID]BuiltImage{}}
+					units[key] = u
+					order = append(order, key)
+				}
+				u.ids = append(u.ids, t.ID)
 				if strings.HasPrefix(s.LiveImage, builtPrefix) {
 					// Built here from Git: the same image, by its ID, copied
 					// from the server it runs on when the other one lacks it.
@@ -1488,28 +1524,13 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 						return actions.Result{}, actions.Invalid(s.Name + " in " + src.Name + " runs an image whose record is missing, so it cannot be promoted. Deploy it again first.")
 					}
 					b.CheckRunID = 0
-					var from uuid.UUID
-					if err := tx.QueryRow(ctx, `select server_id from environments where id = $1`, src.ID).Scan(&from); err != nil {
-						return actions.Result{}, err
+					if rebuild {
+						b = BuiltImage{Commit: b.Commit, Repo: b.Repo, RepoID: b.RepoID, InstallationID: b.InstallationID}
+					} else {
+						u.hasCopy = true
 					}
-					req := Request{WorkspaceID: c.WorkspaceID, ServiceID: &tid, Trigger: TriggerPromote, Actor: c.Actor, Source: "from " + src.Name,
-						Commit: b.Commit, images: map[uuid.UUID]BuiltImage{tid: b}, copyFrom: from}
-					// A server with another processor can't run the copied
-					// image (exec format error): the same commit is built
-					// there instead (#593).
-					var fromArch, toArch string
-					_ = tx.QueryRow(ctx, `select coalesce(arch, '') from servers where id = $1`, from).Scan(&fromArch)
-					_ = tx.QueryRow(ctx, `select coalesce(s.arch, '') from servers s join environments e on e.server_id = s.id where e.id = $1`, to.ID).Scan(&toArch)
-					if fromArch != "" && toArch != "" && fromArch != toArch {
-						req.images = map[uuid.UUID]BuiltImage{tid: {Commit: b.Commit, Repo: b.Repo, RepoID: b.RepoID, InstallationID: b.InstallationID}}
-						req.copyFrom = uuid.Nil
-						req.Source = "from " + src.Name + ", built again for " + toArch
-					}
-					id, err := e.Create(ctx, tx, req)
-					if err != nil {
-						return actions.Result{}, err
-					}
-					ids = append(ids, id)
+					u.images[t.ID] = b
+					u.commit = b.Commit
 					parts = append(parts, s.Name+" "+short(b.Commit))
 					continue
 				}
@@ -1521,13 +1542,35 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 					}
 					tag += "@" + d
 				}
-				id, err := e.Create(ctx, tx, Request{WorkspaceID: c.WorkspaceID, ServiceID: &tid, Tag: tag, Trigger: TriggerPromote, Actor: c.Actor, Source: "from " + src.Name})
+				u.tags[t.ID] = tag
+				shown, _, _ := strings.Cut(tag, "@")
+				parts = append(parts, s.Name+" "+shown)
+			}
+			// Then one deployment for each destination deploy group, so its
+			// release step runs once, and one for each part on its own.
+			var ids []uuid.UUID
+			for _, key := range order {
+				u := units[key]
+				req := Request{WorkspaceID: c.WorkspaceID, Trigger: TriggerPromote, Actor: c.Actor, Source: "from " + src.Name, Commit: u.commit, tags: u.tags}
+				if u.group != nil {
+					req.GroupID = u.group
+				} else {
+					req.ServiceID = &u.ids[0]
+				}
+				if len(u.images) > 0 {
+					req.images = u.images
+				}
+				if u.hasCopy {
+					req.copyFrom = fromServer
+				}
+				if rebuild && len(u.images) > 0 {
+					req.Source = "from " + src.Name + ", built again for " + toArch
+				}
+				id, err := e.Create(ctx, tx, req)
 				if err != nil {
 					return actions.Result{}, err
 				}
 				ids = append(ids, id)
-				shown, _, _ := strings.Cut(tag, "@")
-				parts = append(parts, s.Name+" "+shown)
 			}
 			return actions.Result{
 				Output:   map[string]any{"deploymentIds": ids},
