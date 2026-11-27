@@ -137,7 +137,12 @@ type Reconciler struct {
 	dbRead    time.Time                          // when databases' own numbers were last read
 	dbMarks   map[string]dbMark                  // database service id -> its counters at the last read
 
-	backupSlot chan struct{} // one backup, forget, restore or removal at a time
+	backupSlot  chan struct{} // one backup, forget, restore or removal at a time
+	restoreSlot chan struct{} // one restore to a second at a time, beside the backups
+
+	// RestoreDisk, when set, gives the free and total bytes of the disk a
+	// volume is on (tests); otherwise the volume's folder is measured.
+	RestoreDisk func(ctx context.Context, volume string) (free, total uint64, err error)
 }
 
 // NewReconciler loads the saved desired state, images and unreported runs.
@@ -147,7 +152,7 @@ func NewReconciler(d Driver, stateDir string) (*Reconciler, error) {
 		holds: map[string]hold{}, images: map[string]bool{}, made: map[string]time.Time{}, running: map[string]bool{},
 		checked: map[string]time.Time{}, runsOut: make(chan struct{}, 1), appliedCh: make(chan struct{}),
 		restarts: map[string]int{}, io: map[string]ioMark{},
-		backupSlot: make(chan struct{}, 1),
+		backupSlot: make(chan struct{}, 1), restoreSlot: make(chan struct{}, 1),
 	}
 	var imgs []string
 	for name, v := range map[string]any{desiredFile: &r.desired, imagesFile: &imgs, runsFile: &r.runs, madeFile: &r.made} {

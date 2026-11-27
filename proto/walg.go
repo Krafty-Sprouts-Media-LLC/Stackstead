@@ -1,6 +1,7 @@
 package proto
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -146,6 +147,31 @@ type PITRJob struct {
 	TargetTime time.Time         `json:"targetTime,omitzero"`
 	TargetName string            `json:"targetName,omitempty"`
 	Into       map[string]string `json:"into,omitempty"`
+	// LastFile is the last WAL file the restore replays, fixed when the
+	// job starts: the generation's newest confirmed send (or an earlier
+	// file that already reaches past the second), or the file a named
+	// moment is in. Nothing after it is fetched, so a copy never holds a
+	// change the window did not promise.
+	LastFile string `json:"lastFile,omitempty"`
+}
+
+// walSegment is a WAL file's name: timeline, log and segment, in hex.
+var walSegment = regexp.MustCompile(`^[0-9A-F]{24}$`)
+
+// ValidWALSegment reports whether f names a WAL segment file.
+func ValidWALSegment(f string) bool { return walSegment.MatchString(f) }
+
+// WALSegmentOf is the segment a sent file belongs to: the file itself, or
+// the segment a backup label file names ("…0002.00000028.backup"). A
+// timeline's history file, or a partial segment, belongs to none: "".
+func WALSegmentOf(f string) string {
+	if len(f) < 24 || !walSegment.MatchString(f[:24]) {
+		return ""
+	}
+	if len(f) == 24 || strings.HasSuffix(f, ".backup") {
+		return f[:24]
+	}
+	return ""
 }
 
 // PITRRestored is how a JobPITRRestore ended. ReachedEnd: nothing changed

@@ -36,7 +36,7 @@ func newPITRWorld(t *testing.T) *pitrWorld {
 	t.Helper()
 	r := newRestoreWorld(t)
 	p := &pitrWorld{restoreWorld: r, gen: uuid.New()}
-	p.generation(t, p.gen, at(1, 0), nil, at(14, 0))
+	p.generation(t, p.gen, at(1, 0), nil, at(14, 0), "000000010000000000000009")
 	// The live database archives.
 	ctx := context.Background()
 	live, err := deploys.RunningOf(ctx, r.pool, r.d.Box, r.db)
@@ -71,16 +71,16 @@ func newPITRWorld(t *testing.T) *pitrWorld {
 }
 
 // generation records one of notes-db's generations.
-func (p *pitrWorld) generation(t *testing.T, id uuid.UUID, started time.Time, ended *time.Time, lastSent time.Time) {
+func (p *pitrWorld) generation(t *testing.T, id uuid.UUID, started time.Time, ended *time.Time, lastSent time.Time, lastFile string) {
 	t.Helper()
 	reason := any(nil)
 	if ended != nil {
 		reason = "timeline"
 	}
 	if _, err := p.pool.Exec(context.Background(), `insert into pitr_generations (id, workspace_id, service_id, storage_id, timeline, prefix,
-			start_reason, started_at, ended_at, end_reason, last_sent_at, last_ok_at, reported_at)
-		values ($1, $2, $3, $4, $5, $6, 'on', $7, $8, $9, $10, $10, $10)`,
-		id, p.ws, p.db, p.st, id.String()[:3], "stackstead/wal/"+p.db.String()+"/"+id.String(), started, ended, reason, lastSent); err != nil {
+			start_reason, started_at, ended_at, end_reason, last_sent_at, last_ok_at, reported_at, last_sent_file)
+		values ($1, $2, $3, $4, $5, $6, 'on', $7, $8, $9, $10, $10, $10, $11)`,
+		id, p.ws, p.db, p.st, id.String()[:3], "stackstead/wal/"+p.db.String()+"/"+id.String(), started, ended, reason, lastSent, lastFile); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -138,6 +138,10 @@ func TestRestoreAppToASecond(t *testing.T) {
 		j.PITR.Base != "base_000000010000000000000002" || !j.PITR.TargetTime.Equal(second) || j.PITR.TargetName != "" ||
 		!strings.HasPrefix(j.PITR.Into[dbVol], dbVol+"-r") || len(j.PITR.Into) != 1 {
 		t.Fatalf("job = %+v", j.PITR)
+	}
+	// It replays only what was confirmed sent when it started.
+	if j.PITR.LastFile != "000000010000000000000009" {
+		t.Fatalf("last file = %q", j.PITR.LastFile)
 	}
 	// Built from the live database's changes, before any copy started.
 	if j.Database == nil || j.Database.ServiceID != p.db.String() || j.Database.User != "notes" || p.pushed[0] != 0 {
@@ -206,7 +210,7 @@ func TestRestoreToASecondOutsideTheWindowIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	next := uuid.New()
-	p.generation(t, next, at(12, 30), nil, at(14, 20))
+	p.generation(t, next, at(12, 30), nil, at(14, 20), "00000002000000000000000A")
 	p.baseAt(t, next, at(13, 0), "base_000000020000000000000004")
 	for _, c := range []struct {
 		at   time.Time
@@ -279,7 +283,8 @@ func TestRestoreToANamedMoment(t *testing.T) {
 		t.Fatalf("restore = %+v", got)
 	}
 	j := p.pitrJobs()
-	if len(j) != 1 || j[0].Backup.PITR.TargetName != "stackstead-"+moment.String() || !j[0].Backup.PITR.TargetTime.IsZero() {
+	if len(j) != 1 || j[0].Backup.PITR.TargetName != "stackstead-"+moment.String() || !j[0].Backup.PITR.TargetTime.IsZero() ||
+		j[0].Backup.PITR.LastFile != "000000010000000000000005" {
 		t.Fatalf("jobs = %+v", j)
 	}
 	if got.Checks[0].Detail != "orders: 2 As at the moment “Before the import” (11:00:07 UTC)." {
@@ -332,5 +337,59 @@ func TestRestoreFromChangesThatFailsLeavesLiveAlone(t *testing.T) {
 	defer p.restoreWorld.mu.Unlock()
 	if len(p.restoreWorld.pushed) != 0 {
 		t.Fatal("copies started after the build failed")
+	}
+}
+
+// A later base backup that began after the second already reaches past it:
+// the restore replays up to the file it began in, no further.
+func TestRestoreToASecondStopsAtALaterBaseBackup(t *testing.T) {
+	p := newPITRWorld(t)
+	if _, err := p.pool.Exec(context.Background(), `insert into pitr_base_backups
+		(id, workspace_id, service_id, generation_id, server_id, trigger, status, name, bytes, queued_at, started_at, finished_at)
+		values ($1, $2, $3, $4, $5, 'nightly', 'succeeded', 'base_000000010000000000000006', 4096, $6, $6, $7)`,
+		uuid.New(), p.ws, p.db, p.gen, p.server, at(11, 0), at(11, 5)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.startPITR(t, map[string]any{"point": "second", "at": at(10, 0)}); err != nil {
+		t.Fatal(err)
+	}
+	j := p.pitrJobs()
+	if len(j) != 1 || j[0].Backup.PITR.Base != "base_000000010000000000000002" || j[0].Backup.PITR.LastFile != "000000010000000000000006" {
+		t.Fatalf("jobs = %+v", j[0].Backup.PITR)
+	}
+}
+
+// Nothing confirmed sent since the base backup: no file to stop at, so
+// nothing starts.
+func TestRestoreToASecondNeedsAFileSent(t *testing.T) {
+	p := newPITRWorld(t)
+	if _, err := p.pool.Exec(context.Background(), `update pitr_generations set last_sent_file = '00000002.history'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.startPITR(t, map[string]any{"point": "second", "at": at(10, 0)}); err == nil || !strings.Contains(err.Error(), "No change file was sent") {
+		t.Fatalf("err = %v", err)
+	}
+	if n := len(p.pitrJobs()); n != 0 {
+		t.Fatalf("%d jobs ran", n)
+	}
+}
+
+// A copy that holds a change after the second asked for is never used,
+// whatever built it.
+func TestRestoreHoldingALaterChangeFails(t *testing.T) {
+	p := newPITRWorld(t)
+	p.done = proto.PITRRestored{ReachedEnd: true, LastChange: at(10, 0).Add(31 * time.Second)}
+	id, err := p.startPITR(t, map[string]any{"point": "second", "at": at(10, 0).Add(30 * time.Second)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := p.restore(t, id)
+	if got.State != "failed" || !strings.Contains(got.Error, "after the second asked for") {
+		t.Fatalf("restore = %+v", got)
+	}
+	p.restoreWorld.mu.Lock()
+	defer p.restoreWorld.mu.Unlock()
+	if len(p.restoreWorld.pushed) != 0 {
+		t.Fatal("copies started")
 	}
 }

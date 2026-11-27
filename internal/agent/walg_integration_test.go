@@ -11,10 +11,12 @@ package agent_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -266,7 +268,7 @@ func TestWALSegmentSentEncrypted(t *testing.T) {
 		t.Fatal(err)
 	}
 	const stepsSQL = `select coalesce(string_agg(n::text, ',' order by n), '') || '|' || pg_is_in_recovery() from steps`
-	restoreTo := func(suffix string, target proto.PITRJob, query string) (*proto.PITRRestored, string) {
+	build := func(suffix string, target proto.PITRJob) (proto.JobResult, map[string]string) {
 		t.Helper()
 		into := map[string]string{}
 		for _, m := range info.Volumes {
@@ -274,8 +276,15 @@ func TestWALSegmentSentEncrypted(t *testing.T) {
 			t.Cleanup(func() { _ = w.d.RemoveVolume(context.Background(), m.Volume+"-r"+suffix) })
 		}
 		target.ServiceID, target.Prefix, target.Base, target.Into = id, prefix, baseName, into
-		res := w.r.RunJobWith(ctx, proto.Job{ID: "r-" + suffix, Kind: proto.JobPITRRestore, Timeout: 10 * time.Minute, Backup: &proto.BackupJob{
-			Repo: w.repo, Wrapped: w.wrapped, Database: db, PITR: &target}}, nil)
+		if target.LastFile == "" {
+			target.LastFile = end
+		}
+		return w.r.RunJobWith(ctx, proto.Job{ID: "r-" + suffix, Kind: proto.JobPITRRestore, Timeout: 10 * time.Minute, Backup: &proto.BackupJob{
+			Repo: w.repo, Wrapped: w.wrapped, Database: db, PITR: &target}}, nil), into
+	}
+	restoreTo := func(suffix string, target proto.PITRJob, query string) (*proto.PITRRestored, string) {
+		t.Helper()
+		res, into := build(suffix, target)
 		if !res.OK || res.Backup == nil || res.Backup.Restored == nil {
 			t.Fatalf("restore to %+v = %s", target, res.Message)
 		}
@@ -314,7 +323,18 @@ func TestWALSegmentSentEncrypted(t *testing.T) {
 		t.Fatalf("restored to an idle %s: rows %q, %+v", idle, rows, done)
 	}
 	// The named moment, made before the table: the marker row, no table yet.
-	done, rows = restoreTo("pitrthree", proto.PITRJob{TargetName: mpoint},
+	// A moment whose place is not in the files fetched fails; it never
+	// goes to the end instead.
+	n, _ := strconv.ParseUint(mfile[8:], 16, 64)
+	before := fmt.Sprintf("%s%08X%08X", mfile[:8], (n-1)>>32, (n-1)&0xFF)
+	if (n & 0xFF) == 0 {
+		t.Fatalf("the moment's file %s begins a log number", mfile)
+	}
+	if res, _ := build("pitrfour", proto.PITRJob{TargetName: mpoint, LastFile: before}); res.OK ||
+		!strings.Contains(res.Message, "The moment's place is not in its changes") {
+		t.Fatalf("a moment past the files fetched = %+v", res)
+	}
+	done, rows = restoreTo("pitrthree", proto.PITRJob{TargetName: mpoint, LastFile: mfile},
 		`select count(*) || '|' || (to_regclass('steps') is null) || '|' || pg_is_in_recovery() from orders where note = '`+marker+`'`)
 	if rows != "1|true|false" || done.ReachedEnd {
 		t.Fatalf("restored to the moment: rows %q, %+v", rows, done)

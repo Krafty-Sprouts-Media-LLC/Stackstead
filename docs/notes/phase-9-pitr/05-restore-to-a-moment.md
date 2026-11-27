@@ -63,6 +63,46 @@ Parent #685. Builds on task 3 (#695, the window) and task 4 (#700, named moments
   - a named moment: the target name, the words, past 7 days, removed changes, unknown;
   - a failed build: restore failed, copies never started.
 
+## Review fixes
+
+The local session's review (27 Nov) asked for 1 to 3, and 4 if cheap. All four are done.
+
+1. **No secret where PostgreSQL runs.** Building the copy now takes two one-offs.
+   - **Fetching** runs WAL-G alone. PostgreSQL never starts in it. It fetches the base backup into the copy's new volume and the generation's WAL files into a fetch volume of the copy's own (`<copy volume>-wal`). WAL-G's settings and the list of files are in its root-only secret files.
+   - **Replaying** runs PostgreSQL with `--network none`, no secret file and no WAL-G. `restore_command` only copies from the fetch volume, which is mounted read-only. Restored data that loads code of its own finds no secret and no way out.
+   - The fetch volume is removed afterwards.
+2. **No silent fallback.**
+   - The control server fixes the last WAL file when the job starts:
+     - for a named moment, the file its restore point is in;
+     - for a second, the generation's newest confirmed send;
+     - or, when a later base backup of the same generation began after the second, the file that one began in. Everything up to it already reaches past the second.
+   - The helper fetches exactly those files.
+   - A named moment never falls back. If its place is not found, the build fails: "The moment's place is not in its changes, so the copy was not built."
+   - For a second, "replay to the end" is accepted only when the last fixed file was replayed and the file after it was asked for and missing. Otherwise: "The changes stopped before the last file sent (…) was replayed, so the copy was not built."
+   - A copy whose last change is after the second asked for is refused, by both the helper and the control server.
+   - If nothing was confirmed sent since the base backup, the restore is refused before it starts.
+3. **Room on the disk.** Before anything runs, the disk that holds the live database's volume must have room for three things. If it does not, the restore is refused with the numbers: "The server has 15 GB free, and the copy needs about 19 GB (8 GB of data, 1 GB of changes to replay, and 10 GB kept free so live keeps running), so it was not built."
+   - the base backup once fetched (WAL-G's `uncompressed_size`);
+   - the WAL files, at 16 MB each;
+   - a tenth of the disk, at least 1 GB, so the copy never pushes the disk past the guard's 90%.
+4. **Its own slot.** A restore to a second waits for a slot of its own, one at a time. Nightly backups, base backups and drops no longer wait behind up to 2 hours of replay.
+
+Tests:
+- `internal/agent/walgrestore_test.go`:
+  - the two one-offs, with no secret, no WAL-G and no network in the replay;
+  - the fixed list, including across a log number;
+  - a moment never falling back;
+  - a later change refused;
+  - the disk check's words;
+  - new refusals: a bad last file, one before the base, another timeline;
+  - a removal running beside a restore.
+- `internal/backups/pitrrestore_test.go`:
+  - the last file from the newest confirmed send, from a later base backup, and from a moment;
+  - no file sent;
+  - a copy holding a later change fails before any copy starts.
+- `proto/walg_test.go`: which sent names are segments.
+- The real PostgreSQL 18 test now builds through both one-offs, with no network for PostgreSQL. A moment whose place is past the fixed files fails.
+
 ## Questions for review
 
 1. **Input shape.** The input is `point` plus `at` or `moment`, beside the existing fields, with `point` defaulting to `backup`. The plan's `{at}` alone could not be told apart from today's nightly `at`.
@@ -71,6 +111,7 @@ Parent #685. Builds on task 3 (#695, the window) and task 4 (#700, named moments
 4. **No storage given.** For a second or a moment, a missing `storageId` means the policy's first storage, where the changes go too.
 5. **Gap wording.** The design has no words for a second between two generations. Mine are above.
 6. **The check's counts.** They come from the exact-rows check that upgrades use, not from the dump restore's counts, because there is no dump here.
+7. **WAL file size.** The list of files assumes PostgreSQL's default 16 MB WAL files, which Stackstead's databases use. A database with another size fails to fetch, rather than replaying the wrong files.
 
 ## Next
 

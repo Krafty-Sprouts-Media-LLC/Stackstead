@@ -38,6 +38,7 @@ type memberPITR struct {
 	Storage    uuid.UUID `json:"storage"`
 	Prefix     string    `json:"prefix"`
 	Base       string    `json:"base"`
+	LastFile   string    `json:"lastFile"`         // the last WAL file replayed, fixed now
 	At         time.Time `json:"at"`               // the second it goes back to
 	Point      string    `json:"point,omitempty"`  // the moment's restore point, when it is one
 	Moment     string    `json:"moment,omitempty"` // the moment's name, for the words
@@ -56,15 +57,16 @@ func secondOf(t time.Time) string { return t.UTC().Format("15:04:05") }
 type pitrMoment struct {
 	Moment
 	ServiceID uuid.UUID
+	WALFile   string // the WAL file its restore point is in
 }
 
 // restoreMoment reads the named moment a restore asked for.
 func (d *Deps) restoreMoment(ctx context.Context, q db.Querier, ws, id uuid.UUID) (pitrMoment, error) {
 	var m pitrMoment
 	var removed bool
-	err := q.QueryRow(ctx, `select m.id, m.name, m.at, m.automatic, m.generation_id, m.lsn, m.service_id, g.removed_at is not null
+	err := q.QueryRow(ctx, `select m.id, m.name, m.at, m.automatic, m.generation_id, m.lsn, m.wal_file, m.service_id, g.removed_at is not null
 		from pitr_moments m join pitr_generations g on g.id = m.generation_id where m.workspace_id = $1 and m.id = $2`, ws, id).
-		Scan(&m.ID, &m.Name, &m.At, &m.Automatic, &m.GenerationID, &m.LSN, &m.ServiceID, &removed)
+		Scan(&m.ID, &m.Name, &m.At, &m.Automatic, &m.GenerationID, &m.LSN, &m.WALFile, &m.ServiceID, &removed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return m, actions.Invalid("That moment is not there any more.")
 	}
@@ -159,7 +161,47 @@ func (d *Deps) pitrPoint(ctx context.Context, q db.Querier, ws, svc uuid.UUID, n
 	if moment != nil {
 		p.Point, p.Moment = "stackstead-"+moment.ID.String(), moment.Name
 	}
+	if p.LastFile, err = pitrLastFile(ctx, q, g.ID, at, moment); err != nil {
+		return nil, err
+	}
 	return p, nil
+}
+
+// pitrLastFile is the last WAL file a restore replays, fixed before it
+// starts, so a copy never replays a change the window did not promise. For
+// a named moment it is the file its restore point is in. For a second it is
+// the generation's newest confirmed send, or, when a later base backup of
+// the same generation began after the second, the file that one began in:
+// everything up to that file reaches past the second already, so a copy
+// that replays it all and finds nothing after the second is the same as at
+// the second.
+func pitrLastFile(ctx context.Context, q db.Querier, gen uuid.UUID, at time.Time, moment *pitrMoment) (string, error) {
+	if moment != nil {
+		if !proto.ValidWALSegment(moment.WALFile) {
+			return "", fmt.Errorf("the moment “%s” does not say which change file it is in", moment.Name)
+		}
+		return moment.WALFile, nil
+	}
+	var sent string
+	if err := q.QueryRow(ctx, `select last_sent_file from pitr_generations where id = $1`, gen).Scan(&sent); err != nil {
+		return "", err
+	}
+	last := proto.WALSegmentOf(sent)
+	if last == "" {
+		return "", actions.Invalid("No change file was sent after its base backup yet, so it cannot go back to that second.")
+	}
+	var later string
+	err := q.QueryRow(ctx, `select name from pitr_base_backups where generation_id = $1 and status = 'succeeded' and name <> ''
+		and started_at > $2 order by started_at limit 1`, gen, at).Scan(&later)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", err
+	}
+	if len(later) >= len("base_")+24 {
+		if s := later[len("base_") : len("base_")+24]; proto.ValidWALSegment(s) && s[:8] == last[:8] && s < last {
+			last = s
+		}
+	}
+	return last, nil
 }
 
 // pitrRestoreJob builds member m's database in its copy's new volumes, on
@@ -178,7 +220,7 @@ func (d *Deps) pitrRestoreJob(ctx context.Context, x Restore, m *member) error {
 	if err != nil {
 		return err
 	}
-	job := &proto.PITRJob{ServiceID: m.Live.String(), Prefix: p.Prefix, Base: p.Base, Into: m.Volumes}
+	job := &proto.PITRJob{ServiceID: m.Live.String(), Prefix: p.Prefix, Base: p.Base, Into: m.Volumes, LastFile: p.LastFile}
 	if p.Point != "" {
 		job.TargetName = p.Point
 	} else {
@@ -196,6 +238,11 @@ func (d *Deps) pitrRestoreJob(ctx context.Context, x Restore, m *member) error {
 	if res.Backup != nil && res.Backup.Restored != nil {
 		p.ReachedEnd = res.Backup.Restored.ReachedEnd
 		if t := res.Backup.Restored.LastChange; !t.IsZero() {
+			// A copy that holds a change after the second asked for is
+			// not that second, whatever built it.
+			if p.Point == "" && t.After(p.At) {
+				return fmt.Errorf("the copy holds a change from %s UTC, after the second asked for, so it was not used", t.UTC().Format("15:04:05.000000"))
+			}
 			p.LastChange = &t
 		}
 	}

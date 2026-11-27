@@ -213,6 +213,8 @@ type walgBase struct {
 	Name       string    `json:"backup_name"`
 	Finish     time.Time `json:"finish_time"`
 	Compressed int64     `json:"compressed_size"`
+	// Uncompressed is the data folder's size once fetched.
+	Uncompressed int64 `json:"uncompressed_size"`
 }
 
 // baseList is the generation's base backups, oldest first.
