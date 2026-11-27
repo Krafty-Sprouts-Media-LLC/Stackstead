@@ -4,7 +4,7 @@
 // before and after (secret values never, only whether they are set), with
 // Discard per row; Discard all and Deploy sit on the bar. Hidden for viewers.
 import { useQuery } from '@tanstack/react-query'
-import { LayersIcon, RocketIcon, Undo2Icon } from 'lucide-react'
+import { ChevronDownIcon, LayersIcon, RocketIcon, Undo2Icon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { projectsQuery, type StagedChange, stagedQuery } from '@/api/apps'
@@ -26,6 +26,32 @@ import { partHref } from '@/routes/apps/PartChoice'
 import { DeployDialog } from '@/routes/apps/part/DeployDialog'
 import { type DeployUnit, useRefreshService, wsPath } from '@/routes/services/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
+
+// Folding the bar into a chip lasts while the same changes wait (this tab
+// only): a new change opens the bar again by itself.
+const foldKey = (envId: string, serviceId?: string) => `stackstead:staged-folded:${envId}:${serviceId ?? ''}`
+// Without session storage (private windows, blocked storage), a fold lasts
+// until the page reloads.
+const foldMemory = new Map<string, string>()
+function readFold(key: string): string {
+	try {
+		return sessionStorage.getItem(key) ?? ''
+	} catch {
+		return foldMemory.get(key) ?? ''
+	}
+}
+function writeFold(key: string, sig: string) {
+	try {
+		if (sig) sessionStorage.setItem(key, sig)
+		else sessionStorage.removeItem(key)
+	} catch {
+		if (sig) foldMemory.set(key, sig)
+		else foldMemory.delete(key)
+	}
+}
+
+// On the dark bar: the outline and ghost buttons' own colours are for a light page (#554).
+const ON_DARK = 'border-bg/30 bg-transparent text-bg hover:bg-bg/10 hover:text-bg'
 
 const HINT =
 	'Deploys from CI or registry watching change only the image; staged changes wait for a deploy from here.'
@@ -67,6 +93,9 @@ export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: str
 	const [deploy, setDeploy] = useState(false)
 	const [busy, setBusy] = useState<string | null>(null)
 	const [error, setError] = useState('')
+	const key = foldKey(envId, serviceId)
+	// Read on every render, so the right fold follows when the bar switches app.
+	const [, setFoldTick] = useState(0)
 	if (!can || !staged.data) return null
 	const rows = serviceId ? staged.data.filter((c) => c.serviceId === serviceId) : staged.data
 	if (rows.length === 0) return null
@@ -75,6 +104,16 @@ export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: str
 	const env = project?.environments.find((e) => e.id === envId)
 	const n = rows.length
 	const count = `${n} change${n === 1 ? '' : 's'} not deployed yet`
+	const sig = rows
+		.map((r) => r.id)
+		.sort()
+		.join()
+	const isFolded = readFold(key) === sig
+	const fold = (on: boolean) => {
+		const v = on ? sig : ''
+		writeFold(key, v)
+		setFoldTick((t) => t + 1)
+	}
 	const touched = new Set(rows.map((r) => r.serviceId))
 	// A change to a shared variable reaches every service of the environment.
 	const targets = (env?.services ?? []).filter((s) => touched.has(null) || touched.has(s.id))
@@ -120,44 +159,67 @@ export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: str
 
 	return (
 		<>
-			{/* v6's floating bar (app.css .pending): dark, over the page, until it is deployed or discarded. */}
-			<div
-				role="status"
-				className="fixed inset-x-3 bottom-4.5 z-40 mx-auto flex w-fit max-w-190 flex-col gap-0.5 rounded-2xl bg-ink px-4 py-2.5 text-bg shadow-pop"
-			>
-				<div className="flex flex-wrap items-center gap-3 text-ui">
-					<LayersIcon className="size-4 shrink-0" aria-hidden />
-					<span className="min-w-0 flex-1">
-						<b>{count}</b>
-						{!serviceId && project && env && (
-							<>
-								{' '}
-								in {project.name}, {env.name}
-							</>
-						)}
-						. <span className="opacity-70">Nothing changes on the server until you deploy them.</span>
-					</span>
-					<div className="flex flex-wrap gap-1.5">
-						{discardable.length > 0 && (
-							<Button size="sm" variant="ghost" disabled={!!busy} onClick={discardAll}>
-								{busy === 'all' || (serviceId && busy === discardable.map((r) => r.id).join()) ? (
-									<Spinner data-icon="inline-start" />
-								) : null}
-								Discard all
+			{/* v6's floating bar (app.css .pending): dark, over the page, until it is deployed or discarded.
+			    It folds into a chip on request (#712). */}
+			{isFolded ? (
+				<button
+					type="button"
+					onClick={() => fold(false)}
+					aria-label={`${count}: show`}
+					className="fixed bottom-4.5 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-ink px-3 py-1.5 text-note text-bg shadow-pop"
+				>
+					<LayersIcon className="size-3.5 shrink-0" aria-hidden />
+					{n} not deployed
+				</button>
+			) : (
+				<div
+					role="status"
+					className="fixed inset-x-3 bottom-4.5 z-40 mx-auto flex w-fit max-w-190 flex-col gap-0.5 rounded-2xl bg-ink px-4 py-2.5 text-bg shadow-pop"
+				>
+					<div className="flex flex-wrap items-center gap-3 text-ui">
+						<LayersIcon className="size-4 shrink-0" aria-hidden />
+						<span className="min-w-0 flex-1">
+							<b>{count}</b>
+							{!serviceId && project && env && (
+								<>
+									{' '}
+									in {project.name}, {env.name}
+								</>
+							)}
+							. <span className="opacity-70">Nothing changes on the server until you deploy them.</span>
+						</span>
+						<div className="flex flex-wrap gap-1.5">
+							{discardable.length > 0 && (
+								<Button size="sm" variant="ghost" className={ON_DARK} disabled={!!busy} onClick={discardAll}>
+									{busy === 'all' || (serviceId && busy === discardable.map((r) => r.id).join()) ? (
+										<Spinner data-icon="inline-start" />
+									) : null}
+									Discard all
+								</Button>
+							)}
+							<Button size="sm" variant="outline" className={ON_DARK} onClick={() => setReview(true)}>
+								Review
 							</Button>
-						)}
-						<Button size="sm" variant="outline" onClick={() => setReview(true)}>
-							Review
-						</Button>
-						<Button size="sm" disabled={units.length === 0} onClick={() => setDeploy(true)}>
-							<RocketIcon data-icon="inline-start" />
-							Deploy
-						</Button>
+							<Button size="sm" disabled={units.length === 0} onClick={() => setDeploy(true)}>
+								<RocketIcon data-icon="inline-start" />
+								Deploy
+							</Button>
+							<Button
+								size="icon-sm"
+								variant="ghost"
+								className={ON_DARK}
+								aria-label="Tuck away"
+								title="Tuck away until a new change"
+								onClick={() => fold(true)}
+							>
+								<ChevronDownIcon />
+							</Button>
+						</div>
 					</div>
+					<p className="pl-7 text-note opacity-70">{HINT}</p>
+					{!review && <FormError>{error}</FormError>}
 				</div>
-				<p className="pl-7 text-note opacity-70">{HINT}</p>
-				{!review && <FormError>{error}</FormError>}
-			</div>
+			)}
 
 			<Sheet open={review} onOpenChange={setReview}>
 				<SheetContent side="right" className="w-full sm:max-w-lg">

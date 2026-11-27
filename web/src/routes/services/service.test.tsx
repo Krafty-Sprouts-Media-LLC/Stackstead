@@ -1,7 +1,7 @@
 // Tests for the service page (Task 25): roles hide what they cannot use,
 // secrets show only "set", the staged bar counts and discards, deploys show
 // pre-deploy problems first, and the trigger log says why a deploy was ignored.
-import { screen, waitFor, within } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '@/api/types'
@@ -235,6 +235,25 @@ describe('service page', () => {
 		expect(discards).toHaveLength(2)
 		// On the app's page the bar is the environment's: Discard all discards everything waiting there.
 		expect(discards[1].body).toEqual({})
+	})
+
+	it('the bar folds into a chip and opens again for a new change (#712)', async () => {
+		sessionStorage.clear()
+		let staged = [STAGED[0]]
+		api('developer', { [`GET ${W}/environments/e1/staged`]: () => ({ body: { changes: staged } }) })
+		renderAt('/w1/apps/p1/settings?part=s1&sec=variables')
+		expect(await screen.findByText('1 change not deployed yet')).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Tuck away' }))
+		expect(await screen.findByRole('button', { name: '1 change not deployed yet: show' })).toBeInTheDocument()
+		expect(screen.queryByText('1 change not deployed yet')).not.toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: '1 change not deployed yet: show' }))
+		expect(await screen.findByText('1 change not deployed yet')).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Tuck away' }))
+		cleanup()
+		// A new change waiting: the bar is open again.
+		staged = [...STAGED]
+		renderAt('/w1/apps/p1/settings?part=s1&sec=variables')
+		expect(await screen.findByText('2 changes not deployed yet')).toBeInTheDocument()
 	})
 
 	it('values that changed since a deploy wait for the next one and cannot be discarded', async () => {
