@@ -80,6 +80,9 @@ export function DeployBehaviour({ s }: { s: Service }) {
 	const [join, setJoin] = useState(otherGroups[0] ?? '')
 	// Start from the group's saved values, so saving never blanks them.
 	const [cmd, setCmd] = useState((s.group?.releaseCommand ?? []).join(' '))
+	const [before, setBefore] = useState((s.group?.beforeRelease ?? []).join(' '))
+	const [after, setAfter] = useState((s.group?.afterDeploy ?? []).join(' '))
+	const hooks = useCall()
 	const [pattern, setPattern] = useState(s.group?.watchPattern ?? '')
 	const [every, setEvery] = useState(goEvery(s.group?.watchEvery))
 	const done = () => refresh(w.id, s.id, s.environmentId)
@@ -229,6 +232,58 @@ export function DeployBehaviour({ s }: { s: Service }) {
 								Leave it empty for none. If it fails, nothing changes for visitors.
 							</p>
 							<FormError>{release.error}</FormError>
+						</Field>
+						<Field
+							label="Before and after"
+							htmlFor="set-before"
+							help="Before runs once ahead of the release step; After runs once when the deploy ends, whether it worked or not, so maintenance mode always ends. Both run in a copy of the new version."
+						>
+							<div className="grid gap-2">
+								<Input
+									id="set-before"
+									aria-label="Before the release step"
+									className="h-8 w-80 font-mono text-note"
+									placeholder="php artisan down"
+									value={before}
+									onChange={(e) => setBefore(e.target.value)}
+								/>
+								<Input
+									aria-label="After each deploy"
+									className="h-8 w-80 font-mono text-note"
+									placeholder="php artisan up"
+									value={after}
+									onChange={(e) => setAfter(e.target.value)}
+								/>
+								<div>
+									<Button
+										size="sm"
+										variant="outline"
+										disabled={hooks.busy}
+										onClick={() =>
+											hooks.run(
+												() =>
+													api(`${wsPath(w.id)}/groups/${s.groupId}/release`, {
+														method: 'PUT',
+														body: {
+															command: splitCommand(cmd),
+															before: splitCommand(before),
+															after: splitCommand(after),
+														},
+													}),
+												'Saved the commands before and after each deploy.',
+											)
+										}
+									>
+										{hooks.busy && <Spinner data-icon="inline-start" />}
+										Save before and after
+									</Button>
+								</div>
+							</div>
+							<p className="mt-1 text-note text-ink-3">
+								For maintenance mode across copies, keep its flag in the cache or database (Laravel:
+								MAINTENANCE_MODE_DRIVER=cache).
+							</p>
+							<FormError>{hooks.error}</FormError>
 						</Field>
 						<Field
 							label="Registry watching"

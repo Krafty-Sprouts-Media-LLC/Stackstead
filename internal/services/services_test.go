@@ -173,6 +173,18 @@ func TestGroups_ServicesJoinInTheirEnvironment(t *testing.T) {
 	if err != nil || strings.Join(grp.ReleaseCommand, " ") != "php artisan migrate --force" {
 		t.Fatalf("group = %+v, %v", grp, err)
 	}
+	// #732: before and after; a later save of the release step alone keeps them.
+	if _, err := f.exec(dev, "group.set_release", map[string]any{"groupId": g["id"], "command": []string{"php", "artisan", "migrate", "--force"},
+		"before": []string{"php", "artisan", "down"}, "after": []string{"php", "artisan", "up"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.exec(dev, "group.set_release", map[string]any{"groupId": g["id"], "command": []string{"php", "artisan", "migrate"}}); err != nil {
+		t.Fatal(err)
+	}
+	grp, _ = services.GetGroup(context.Background(), f.pool, dev, f.ws, g["id"].(uuid.UUID))
+	if strings.Join(grp.BeforeRelease, " ") != "php artisan down" || strings.Join(grp.AfterDeploy, " ") != "php artisan up" {
+		t.Fatalf("before %v after %v", grp.BeforeRelease, grp.AfterDeploy)
+	}
 }
 
 func TestRequiredVars_FromEnvExample(t *testing.T) {

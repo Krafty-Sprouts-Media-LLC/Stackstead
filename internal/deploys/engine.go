@@ -937,6 +937,12 @@ func (r *deployRun) steps(ctx context.Context) error {
 	// 4. A snapshot of each linked PostgreSQL database, then the release
 	// step, once per deploy group, while the old version keeps serving.
 	if rels := r.releases(bg, plans); len(rels) > 0 {
+		// After, once the deploy ends, whether it worked or not, so what
+		// Before began (maintenance mode) always ends (#732).
+		defer r.runHook(bg, job, rels, "after")
+		if err := r.runHook(ctx, job, rels, "before"); err != nil {
+			return err
+		}
 		if err := r.snapshots(ctx, server); err != nil {
 			return err
 		}
@@ -944,6 +950,9 @@ func (r *deployRun) steps(ctx context.Context) error {
 			r.log("The release step succeeded in the earlier attempt, so it does not run again")
 		} else if err := r.stage(ctx, "release", func() error {
 			for _, rel := range rels {
+				if len(rel.cmd) == 0 {
+					continue
+				}
 				rd := rel.plan.Desired
 				rd.Command = rel.cmd
 				r.log("Running the release step: %s", strings.Join(rel.cmd, " "))
@@ -1199,8 +1208,42 @@ func crossSources(s services.Service, b BuiltImage, snap ServiceSnapshot, runs s
 
 // release is a deploy group's release step and the service it runs as.
 type release struct {
-	cmd  []string
-	plan Plan
+	cmd           []string
+	before, after []string // the group's commands around it (#732)
+	plan          Plan
+}
+
+// hookJob runs one job on the deploy's server (the release step's way).
+type hookJob func(kind proto.JobKind, ds proto.DesiredService, old []string, timeout time.Duration) (proto.JobResult, error)
+
+// runHook runs the groups' Before or After commands (which: "before" or
+// "after"), as the release step runs: once, in a one-off copy of the new
+// version with the part's variables and volumes, for at most 10 minutes.
+func (r *deployRun) runHook(ctx context.Context, job hookJob, rels []release, which string) error {
+	var any bool
+	for _, rel := range rels {
+		if len(map[string][]string{"before": rel.before, "after": rel.after}[which]) > 0 {
+			any = true
+		}
+	}
+	if !any {
+		return nil
+	}
+	return r.stage(ctx, which, func() error {
+		for _, rel := range rels {
+			cmd := map[string][]string{"before": rel.before, "after": rel.after}[which]
+			if len(cmd) == 0 {
+				continue
+			}
+			rd := rel.plan.Desired
+			rd.Command = cmd
+			r.log("Running the %s command: %s", map[string]string{"before": "before-release", "after": "after-deploy"}[which], strings.Join(cmd, " "))
+			if _, err := job(proto.JobRelease, rd, nil, 10*time.Minute); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // releases are the release steps of the deploy's groups: the group's for a
@@ -1221,14 +1264,14 @@ func (r *deployRun) releases(ctx context.Context, plans []Plan) []release {
 	var out []release
 	for _, gid := range groups {
 		g, err := services.GetGroup(ctx, r.e.d.Pool, actions.Actor{Kind: actions.ActorSystem}, r.d.WorkspaceID, gid)
-		if err != nil || len(g.ReleaseCommand) == 0 {
+		if err != nil || len(g.ReleaseCommand)+len(g.BeforeRelease)+len(g.AfterDeploy) == 0 {
 			continue
 		}
 		i := slices.IndexFunc(plans, func(p Plan) bool { return p.Service.GroupID != nil && *p.Service.GroupID == gid })
 		if i < 0 {
 			i = 0
 		}
-		out = append(out, release{cmd: g.ReleaseCommand, plan: plans[i]})
+		out = append(out, release{cmd: g.ReleaseCommand, before: g.BeforeRelease, after: g.AfterDeploy, plan: plans[i]})
 	}
 	return out
 }

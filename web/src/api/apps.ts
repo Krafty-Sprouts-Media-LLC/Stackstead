@@ -65,6 +65,8 @@ export type ServiceGroup = {
 	id: string
 	name: string
 	releaseCommand: string[] | null
+	beforeRelease?: string[] | null
+	afterDeploy?: string[] | null
 	watchPattern: string
 	watchEvery: string
 }

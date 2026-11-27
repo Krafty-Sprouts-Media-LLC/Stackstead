@@ -305,6 +305,9 @@ func RegisterActions(reg *actions.Registry) {
 			var in struct {
 				GroupID uuid.UUID
 				Command []string
+				// Before and After are left as they are when not given (#732).
+				Before *[]string
+				After  *[]string
 			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
@@ -321,6 +324,24 @@ func RegisterActions(reg *actions.Registry) {
 			}
 			if _, err := tx.Exec(ctx, `update deploy_groups set release_command = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, g.ID, cmd); err != nil {
 				return actions.Result{}, err
+			}
+			for col, v := range map[string]*[]string{"before_release": in.Before, "after_deploy": in.After} {
+				if v == nil {
+					continue
+				}
+				var val any
+				if len(*v) > 0 {
+					val = *v
+				}
+				if _, err := tx.Exec(ctx, `update deploy_groups set `+col+` = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, g.ID, val); err != nil {
+					return actions.Result{}, err
+				}
+				word := map[string]string{"before_release": "before the release step", "after_deploy": "after each deploy"}[col]
+				if len(*v) > 0 {
+					summary += "; " + word + ": " + strings.Join(*v, " ")
+				} else {
+					summary += "; nothing " + word
+				}
 			}
 			return actions.Result{Output: map[string]any{"ok": true}, Activity: activity.Entry{Summary: summary, TargetKind: "group", TargetID: g.ID.String()}}, nil
 		},
