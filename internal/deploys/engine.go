@@ -372,7 +372,7 @@ func (e *Engine) Create(ctx context.Context, q db.Querier, req Request) (uuid.UU
 		return uuid.Nil, err
 	}
 	tag := strings.TrimSpace(req.Tag)
-	if tag == "" && !req.IncludeStaged && req.rollback == nil && req.Trigger != TriggerGit && len(req.images) == 0 {
+	if tag == "" && !req.IncludeStaged && req.rollback == nil && req.Trigger != TriggerGit && len(req.images) == 0 && len(req.tags) == 0 {
 		return uuid.Nil, actions.Invalid("Give the image tag to deploy, for example v2.3.1.")
 	}
 	ids := make([]uuid.UUID, 0, len(svcs))
@@ -386,6 +386,13 @@ func (e *Engine) Create(ctx context.Context, q db.Querier, req Request) (uuid.UU
 	shown := tag
 	if shown == "" {
 		shown = svcs[0].Tag
+		// Each part's own tag (promote): the first part's, without its digest.
+		for _, s := range svcs {
+			if t := req.tags[s.ID]; t != "" {
+				shown, _, _ = strings.Cut(t, "@")
+				break
+			}
+		}
 	}
 	if req.Commit != "" {
 		shown, source = short(req.Commit), services.SourceGit
