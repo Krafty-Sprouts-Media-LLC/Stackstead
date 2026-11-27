@@ -6,8 +6,11 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
@@ -19,6 +22,38 @@ func (s *server) mountDatabaseTools(h func(string, http.HandlerFunc)) {
 	h("POST /api/v1/workspaces/{ws}/databases/{id}/statements", sess(func(w http.ResponseWriter, r *http.Request) {
 		s.runWithPath(w, r, "database.statements.on", 200, map[string]string{"id": "databaseId"})
 	}))
+	// Updates within the major version (#710).
+	h("GET /api/v1/workspaces/{ws}/databases/{id}/version", s.requireAuth(s.requireWorkspace(s.databaseVersion)))
+	h("POST /api/v1/workspaces/{ws}/databases/{id}/update", sess(func(w http.ResponseWriter, r *http.Request) {
+		s.runWithPath(w, r, "database.update", 200, map[string]string{"id": "databaseId"})
+	}))
+	h("POST /api/v1/workspaces/{ws}/databases/{id}/update/dismiss", sess(func(w http.ResponseWriter, r *http.Request) {
+		s.runWithPath(w, r, "database.update.dismiss", 200, map[string]string{"id": "databaseId"})
+	}))
+}
+
+// databaseVersion says which version a database runs exactly, the newest
+// of its major Stackstead found, and whether to suggest updating: only when
+// it is newer than what runs and not put off with Not now.
+func (s *server) databaseVersion(w http.ResponseWriter, r *http.Request) {
+	x, ok := s.pathService(w, r)
+	if !ok {
+		return
+	}
+	if x.Kind != services.KindDatabase {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	var running, newest, dismissed string
+	var checked *time.Time
+	err := s.Pool.QueryRow(r.Context(), `select running, newest, dismissed, checked_at from database_versions where service_id = $1`, x.ID).
+		Scan(&running, &newest, &dismissed, &checked)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	suggest := running != "" && newest != "" && databases.NewerVersion(newest, running) && newest != dismissed
+	writeJSON(w, 200, map[string]any{"running": running, "newest": newest, "checkedAt": checked, "suggest": suggest})
 }
 
 // topStatementsShown is how many statements the part panel lists.

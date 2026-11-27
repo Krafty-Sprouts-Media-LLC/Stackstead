@@ -131,6 +131,7 @@ type Request struct {
 	retryFrom     string    // the step the attempt before failed at
 	label         string    // what the deploy is when its tag does not say
 	copyFrom      uuid.UUID // a server holding the built images, to copy them from when missing
+	snapshotSelf  bool      // a PostgreSQL part deployed itself gets a snapshot first, as linked ones do (#710)
 }
 
 // Engine runs deploys.
@@ -1635,6 +1636,7 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 	e.registerSnapshotActions(reg)
 	e.registerRestartActions(reg)
 	e.registerStatementsAction(reg)
+	e.registerDBUpdateActions(reg)
 	e.registerArchiveAction(reg)
 	e.reg = reg
 }

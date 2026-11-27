@@ -86,6 +86,19 @@ func (r *deployRun) snapshots(ctx context.Context, server uuid.UUID) error {
 	if err != nil {
 		return err
 	}
+	// An update of a database's own image takes a snapshot of it first.
+	if r.req.snapshotSelf {
+		for _, id := range r.d.ServiceIDs {
+			s, err := services.Get(bg, r.e.d.Pool, actions.Actor{Kind: actions.ActorSystem}, r.d.WorkspaceID, id)
+			if err != nil {
+				continue
+			}
+			if d, err := databases.Of(s); err == nil && d.Engine == databases.Postgres &&
+				!slices.ContainsFunc(dbs, func(x services.Service) bool { return x.ID == s.ID }) {
+				dbs = append(dbs, s)
+			}
+		}
+	}
 	for _, db := range dbs {
 		r.moment(ctx, db)
 		key := "snapshot:" + db.ID.String()

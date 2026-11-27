@@ -31,6 +31,9 @@ type dbMark struct {
 	// PostgreSQL's statement totals: when last read, and whether they were on.
 	stmtsAt time.Time
 	stmtsOn bool
+	// version is the engine's exact version ("18.1", "8.2.3"), so newer
+	// ones within the same major can be suggested (#710).
+	version string
 }
 
 // postgresStats is one row: other client connections, the most allowed,
@@ -42,7 +45,8 @@ const postgresStats = `/* stackstead */ select
  current_setting('max_connections')::int,
  (select xact_commit + xact_rollback from pg_stat_database where datname = current_database()),
  pg_database_size(current_database()),
- (select coalesce(round(100.0 * blks_hit / nullif(blks_hit + blks_read, 0), 2), -1) from pg_stat_database where datname = current_database())`
+ (select coalesce(round(100.0 * blks_hit / nullif(blks_hit + blks_read, 0), 2), -1) from pg_stat_database where datname = current_database()),
+ split_part(current_setting('server_version'), ' ', 1)`
 
 // databaseOf says which engine a desired service runs, and for PostgreSQL its
 // user and database, from what the control server sends for every database:
@@ -99,7 +103,7 @@ func (r *Reconciler) DatabaseStats(ctx context.Context) []proto.DatabaseSample {
 		if err != nil || len(vals) == 0 {
 			continue
 		}
-		sample := proto.DatabaseSample{ServiceID: s.ID, Values: vals}
+		sample := proto.DatabaseSample{ServiceID: s.ID, Values: vals, Version: m.version}
 		if p := prev[s.ID]; engine == "postgres" {
 			m.stmtsAt, m.stmtsOn = p.stmtsAt, p.stmtsOn
 			if p.stmtsAt.IsZero() || !p.stmtsOn || now.Sub(p.stmtsAt) >= StatementsEvery {
@@ -133,8 +137,12 @@ func readPostgres(ctx context.Context, ex ContainerExec, name, user, db string, 
 // read, so the first read has none.
 func parsePostgres(row string, now time.Time, prev dbMark) (map[string]float64, dbMark, error) {
 	f := strings.Split(strings.TrimSpace(row), "|")
-	if len(f) != 5 {
+	if len(f) != 5 && len(f) != 6 {
 		return nil, dbMark{}, strconv.ErrSyntax
+	}
+	version := ""
+	if len(f) == 6 {
+		version, f = strings.TrimSpace(f[5]), f[:5]
 	}
 	n := make([]float64, 5)
 	for i, x := range f {
@@ -148,7 +156,7 @@ func parsePostgres(row string, now time.Time, prev dbMark) (map[string]float64, 
 	if n[4] >= 0 {
 		vals["cache_hit_pct"] = n[4]
 	}
-	m := dbMark{at: now, xacts: n[2]}
+	m := dbMark{at: now, xacts: n[2], version: version}
 	if secs := now.Sub(prev.at).Seconds(); !prev.at.IsZero() && secs > 0 && n[2] >= prev.xacts {
 		vals["queries_per_s"] = (n[2] - prev.xacts) / secs
 	}
@@ -213,7 +221,7 @@ func parseRedis(info string, now time.Time, prev dbMark) (map[string]float64, db
 		vals["hit_pct"] = 100 * hits / (hits + misses)
 	}
 	ev, _ := num("evicted_keys")
-	m := dbMark{at: now, evicted: ev}
+	m := dbMark{at: now, evicted: ev, version: strings.TrimSpace(kv["redis_version"])}
 	if !prev.at.IsZero() {
 		if ev >= prev.evicted {
 			vals["evicted"] = ev - prev.evicted

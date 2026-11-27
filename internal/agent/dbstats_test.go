@@ -180,3 +180,32 @@ func TestLookInsideNeedsARunningPostgres(t *testing.T) {
 		t.Fatalf("question ran as %q", ask)
 	}
 }
+
+// #710: each database's exact version comes with its numbers; an answer
+// without it (an older query shape) still reads.
+func TestDatabaseStatsCarryTheExactVersion(t *testing.T) {
+	for _, pgRow := range []string{"12|100|1000|52428800|99.25|18.1\n", "12|100|1000|52428800|99.25\n"} {
+		r, d, _ := dbWorld(t)
+		d.execOut = func(cmd []string) (string, bool) {
+			j := strings.Join(cmd, " ")
+			switch {
+			case strings.HasPrefix(j, "psql"):
+				return pgRow, true
+			case strings.Contains(j, "redis-cli INFO"):
+				return strings.Replace(redisInfo, "%d", "0", 1), true
+			}
+			return "", false
+		}
+		got := map[string]string{}
+		for _, s := range r.DatabaseStats(context.Background()) {
+			got[s.ServiceID] = s.Version
+		}
+		want := "18.1"
+		if strings.Count(pgRow, "|") == 4 {
+			want = ""
+		}
+		if got["pg1"] != want || got["rd1"] != "8.0.0" {
+			t.Fatalf("%q: versions = %v", pgRow, got)
+		}
+	}
+}

@@ -20,6 +20,7 @@ import { DatabaseConnect } from '@/routes/apps/part/database/Connect'
 import { GoingBack } from '@/routes/apps/part/database/GoingBack'
 import { InsidePanel } from '@/routes/apps/part/database/Inside'
 import { DatabaseNumbers } from '@/routes/apps/part/database/Numbers'
+import { UpdateLine } from '@/routes/apps/part/database/Update'
 import { UserLines } from '@/routes/apps/part/database/Users'
 import { useServiceLogs } from '@/routes/apps/part/Logs'
 import { partState, partUse } from '@/routes/apps/parts-map'
@@ -186,6 +187,7 @@ export function PartPanel({
 				</div>
 			</div>
 			{db && <DatabaseNumbers ws={ws} id={part.id} redis={part.role === 'cache'} admin={admin} />}
+			{db && <UpdateLine ws={ws} id={part.id} name={part.name} redis={part.role === 'cache'} admin={admin} />}
 			{db && part.role === 'database' && <UserLines ws={ws} id={part.id} />}
 			{db && part.role === 'database' && (
 				<GoingBack ws={ws} id={part.id} developer={developer} admin={admin} />

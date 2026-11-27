@@ -131,11 +131,14 @@ export function engineOf(s: Pick<ServiceSummary, 'image' | 'tag'>): {
 	label: string
 } {
 	const image = s.image.toLowerCase()
+	// After an update the tag is pinned to its image ("18@sha256:…", #710):
+	// people see the version it follows.
+	const tag = s.tag.split('@')[0]
 	if (image === 'pgvector/pgvector' || image.endsWith('/pgvector'))
-		return { engine: 'postgres', label: `PostgreSQL ${s.tag.replace(/^pg/, '')} with pgvector` }
+		return { engine: 'postgres', label: `PostgreSQL ${tag.replace(/^pg/, '')} with pgvector` }
 	if (image === 'postgres' || image.endsWith('/postgres'))
-		return { engine: 'postgres', label: `PostgreSQL ${s.tag}` }
-	if (image === 'redis' || image.endsWith('/redis')) return { engine: 'redis', label: `Redis ${s.tag}` }
+		return { engine: 'postgres', label: `PostgreSQL ${tag}` }
+	if (image === 'redis' || image.endsWith('/redis')) return { engine: 'redis', label: `Redis ${tag}` }
 	return { engine: 'other', label: `${s.image}:${s.tag}` }
 }
 

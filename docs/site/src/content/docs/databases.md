@@ -73,7 +73,14 @@ On each deploy, the log shows `Running the release step: php artisan migrate --f
 
 ## Change the version
 
-Minor updates come with the image: deploying again gets the newest patch of the same version.
+**A newer version of the same major** (PostgreSQL 18.1 to 18.2, Redis 8.2.1 to 8.2.3) is looked for once a day. While one is out, the database's part panel says so, for example *PostgreSQL 18.2 is out. This runs 18.1.*, with **Not now** and **Update…**. Stackstead never updates a database by itself. Owners and admins choose **Update…**:
+
+1. A snapshot of a PostgreSQL database is taken first, kept 7 days.
+2. The new version is downloaded while the old one keeps running.
+3. The database restarts on it; its apps wait a few seconds and sign in again by themselves.
+4. If the new version does not start, it goes back to the old one on the same data. A minor version reads the same files, so nothing is lost.
+
+Activity says how it ended: *Updated*, or *Put back* with why. **Not now** hides the line until a newer version is out. The database's **Settings** say the exact version it runs and when Stackstead last looked.
 
 A **major** version is tried on a copy first, then upgraded. Owners only.
 
