@@ -15,6 +15,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 // staging copies production (f.env) onto the same server.
@@ -127,5 +128,53 @@ func TestEnvironmentCopy_DatabasesAreNewAndEmpty(t *testing.T) {
 	auto, _ := databases.Automatic(f.box)(ctx, f.pool, copyWeb)
 	if !strings.Contains(auto["DATABASE_URL"].Value, newPW) {
 		t.Fatalf("the copied app is not linked to the copy's database: %v", auto)
+	}
+}
+
+// #137: promoting a deploy group makes one deployment for the destination
+// group (its release step runs once), and each part keeps its own image.
+func TestPromote_GroupOnceEachWithItsOwnImage(t *testing.T) {
+	f := setup(t)
+	h := newHelper()
+	digests := map[string]string{"ghcr.io/org/web:v2.3.1": "sha256:aaaa", "ghcr.io/org/api:v7": "sha256:bbbb"}
+	e, err := deploys.NewEngine(context.Background(), deploys.EngineDeps{Pool: f.pool, Box: f.box, Hub: h,
+		Digest: func(_ context.Context, _ uuid.UUID, image string) (string, error) { return digests[image], nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.eng = e
+	e.RegisterActions(f.reg)
+	st := f.staging(t)
+	stSvcs, _ := services.InEnvironment(context.Background(), f.pool, f.ws, st)
+	stWeb := stSvcs[0].ID
+	stAPI := f.must(t, dev, "service.create", map[string]any{"environmentId": st, "name": "api", "image": "ghcr.io/org/api", "tag": "v1"})["id"].(uuid.UUID)
+	prodAPI := f.must(t, dev, "service.create", map[string]any{"environmentId": f.env, "name": "api", "image": "ghcr.io/org/api", "tag": "v1"})["id"].(uuid.UUID)
+	// Staging runs web v2.3.1 and api v7, deployed one by one, then grouped.
+	f.deploy(t, e, deploys.Request{ServiceID: &stWeb, Tag: "v2.3.1", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	f.deploy(t, e, deploys.Request{ServiceID: &stAPI, Tag: "v7", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	stGroup := f.must(t, dev, "group.create", map[string]any{"environmentId": st, "name": "booking", "imageRepo": "ghcr.io/org/web"})["id"].(uuid.UUID)
+	for _, s := range []uuid.UUID{stWeb, stAPI} {
+		f.must(t, dev, "service.set_group", map[string]any{"serviceId": s, "groupId": stGroup})
+	}
+	f.group(t, []string{"migrate"}, f.web, prodAPI)
+	releases := h.count(proto.JobRelease)
+
+	out := f.must(t, dev, "deploy.promote", map[string]any{"fromGroupId": stGroup, "toEnvironmentId": f.env})
+	ids := out["deploymentIds"].([]uuid.UUID)
+	if len(ids) != 1 {
+		t.Fatalf("deployments = %d, want one for the group", len(ids))
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if d, err := e.Wait(ctx, ids[0]); err != nil || d.Status != deploys.StatusSucceeded {
+		t.Fatalf("promote = %+v %v", d, err)
+	}
+	if n := h.count(proto.JobRelease) - releases; n != 1 {
+		t.Fatalf("release steps = %d, want 1", n)
+	}
+	web, _ := services.Get(context.Background(), f.pool, dev, f.ws, f.web)
+	api, _ := services.Get(context.Background(), f.pool, dev, f.ws, prodAPI)
+	if web.LiveTag != "v2.3.1@sha256:aaaa" || api.LiveTag != "v7@sha256:bbbb" {
+		t.Fatalf("live tags: web %q, api %q", web.LiveTag, api.LiveTag)
 	}
 }
