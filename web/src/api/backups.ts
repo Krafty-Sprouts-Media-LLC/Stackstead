@@ -43,6 +43,8 @@ export interface Storage {
 	usedBytes: number
 	checkedAt: string | null
 	checkError: string
+	// Why removing old restore points last failed, or "" (#600).
+	cleanupError: string
 	ready: boolean
 }
 

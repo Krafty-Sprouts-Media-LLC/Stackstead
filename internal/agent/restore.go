@@ -20,9 +20,11 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
-// countRows counts every table's rows in the public schema exactly.
-const countRows = `select table_name, (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', table_schema, table_name), false, true, '')))[1]::text::bigint
-from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE' order by table_name`
+// countRows counts every table's rows exactly, in every schema the backup
+// counted (countUserTables), so a database with tables outside public passes
+// its restore test (#603). Tables outside public are named schema.table.
+const countRows = `select case when table_schema = 'public' then table_name else table_schema || '.' || table_name end, (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', table_schema, table_name), false, true, '')))[1]::text::bigint
+from information_schema.tables where table_schema not in ('pg_catalog','information_schema') and table_type = 'BASE TABLE' order by table_schema, table_name`
 
 // redisAuth runs a command with the Redis password read inside the container.
 const redisAuth = `REDISCLI_AUTH="$(sed -n 's/^requirepass //p' /usr/local/etc/redis/stackstead.conf)" `

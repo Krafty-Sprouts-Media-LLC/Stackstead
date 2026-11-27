@@ -66,6 +66,7 @@ const STORAGES = {
 			usedBytes: 85 * 2 ** 30,
 			checkedAt: '2026-11-17T03:00:00Z',
 			checkError: '',
+			cleanupError: '',
 			ready: true,
 		},
 	],
@@ -285,6 +286,18 @@ describe('Backups', () => {
 		expect(await within(dialog).findByText('B2 main')).toBeInTheDocument()
 		expect(within(dialog).getByText(/85\.0 of 100\.0 GB/)).toBeInTheDocument()
 		expect(within(dialog).getByText('Nearly full')).toBeInTheDocument()
+	})
+
+	it('a storage whose old points could not be removed says so (#600)', async () => {
+		const failing = 'Removing old restore points did not finish: the bucket refused the delete.'
+		api('owner', {
+			[`GET ${W}/backups/storages`]: {
+				body: { storages: [{ ...STORAGES.storages[0], cleanupError: failing }] },
+			},
+		})
+		const dialog = await panel('bk-store')
+		expect(await within(dialog).findByText('Old points not removed')).toBeInTheDocument()
+		expect(within(dialog).getByText(/the bucket refused the delete\. Backups still work/)).toBeInTheDocument()
 	})
 
 	it('add storage stays unusable until its test passes', async () => {

@@ -50,6 +50,9 @@ type Storage struct {
 	UsedBytes    int64      `json:"usedBytes"`
 	CheckedAt    *time.Time `json:"checkedAt"`
 	CheckError   string     `json:"checkError"`
+	// CleanupError is why removing old restore points last failed, or "" (#600).
+	// It is read here and set only by SetCleanupError, never by SaveStorage.
+	CleanupError string `json:"cleanupError"`
 }
 
 // Policy says when to back up, how many points to keep, and where.
@@ -126,12 +129,12 @@ func newID(id *uuid.UUID) {
 }
 
 const storageCols = `id, coalesce(workspace_id, '00000000-0000-0000-0000-000000000000'), name, endpoint, bucket, region, prefix,
-	access_key_id, secret_sealed, limit_bytes, used_bytes, checked_at, check_error`
+	access_key_id, secret_sealed, limit_bytes, used_bytes, checked_at, check_error, cleanup_error`
 
 func scanStorage(r pgx.Row) (Storage, error) {
 	var s Storage
 	err := r.Scan(&s.ID, &s.WorkspaceID, &s.Name, &s.Endpoint, &s.Bucket, &s.Region, &s.Prefix, &s.AccessKeyID,
-		&s.SecretSealed, &s.LimitBytes, &s.UsedBytes, &s.CheckedAt, &s.CheckError)
+		&s.SecretSealed, &s.LimitBytes, &s.UsedBytes, &s.CheckedAt, &s.CheckError, &s.CleanupError)
 	return s, err
 }
 
@@ -164,6 +167,13 @@ func SaveStorage(ctx context.Context, q db.Querier, s *Storage) error {
 			access_key_id = $8, secret_sealed = $9, limit_bytes = $10, used_bytes = $11, checked_at = $12, check_error = $13`,
 		s.ID, nullable(s.WorkspaceID), s.Name, s.Endpoint, s.Bucket, s.Region, s.Prefix, s.AccessKeyID, s.SecretSealed,
 		s.LimitBytes, s.UsedBytes, s.CheckedAt, s.CheckError)
+	return err
+}
+
+// SetCleanupError records why removing a storage's old restore points
+// failed, or clears it with "" when a clean-up worked (#600).
+func SetCleanupError(ctx context.Context, q db.Querier, storage uuid.UUID, why string) error {
+	_, err := q.Exec(ctx, `update backup_storages set cleanup_error = $2 where id = $1`, storage, why)
 	return err
 }
 

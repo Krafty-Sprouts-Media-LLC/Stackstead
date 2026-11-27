@@ -219,6 +219,9 @@ func (p *Platform) BackUp(ctx context.Context, trigger string) error {
 	if _, err := p.Restic(ctx, repo, pw, []string{"forget", "--tag", "platform", "--host", "stackstead", "--keep-hourly", "48",
 		"--keep-daily", "30", "--keep-tag", "keep", "--prune"}, nil, io.Discard); err != nil {
 		p.logf("platform backup: retention did not run: %v", err)
+		_ = SetCleanupError(ctx, p.Pool, st.ID, "Removing old restore points did not run: "+sentence(err))
+	} else {
+		_ = SetCleanupError(ctx, p.Pool, st.ID, "")
 	}
 	if p.Notify != nil {
 		p.Notify.PlatformRecovered(ctx)
