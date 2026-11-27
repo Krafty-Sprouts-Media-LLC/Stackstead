@@ -124,6 +124,11 @@ const (
 	JobPITRBase JobKind = "pitrBase"
 	// JobPITRDrop removes a whole generation from its storage.
 	JobPITRDrop JobKind = "pitrDrop"
+	// JobPITRRestore builds a test copy's PostgreSQL data from a base
+	// backup and its changes up to a second or a named moment (task 5),
+	// with WAL-G in a one-off container on the copy's new volumes, before
+	// the copy starts. The live database is never touched.
+	JobPITRRestore JobKind = "pitrRestore"
 )
 
 // PITRJob is what a base backup or a removal needs, beside BackupJob's Repo,
@@ -134,6 +139,22 @@ type PITRJob struct {
 	// KeepFrom is the oldest second the window must still reach; base
 	// backups older than the newest one at or before it are removed.
 	KeepFrom time.Time `json:"keepFrom,omitzero"`
+	// A restore (JobPITRRestore): the base backup to start from, where to
+	// stop (a second, or a named moment's restore point), and the copy's new
+	// volume for each of the live database's volumes.
+	Base       string            `json:"base,omitempty"`
+	TargetTime time.Time         `json:"targetTime,omitzero"`
+	TargetName string            `json:"targetName,omitempty"`
+	Into       map[string]string `json:"into,omitempty"`
+}
+
+// PITRRestored is how a JobPITRRestore ended. ReachedEnd: nothing changed
+// between the last change sent and the second asked for, so the copy
+// replayed to the end of what was sent; LastChange is the last change it
+// replayed, when the database said.
+type PITRRestored struct {
+	ReachedEnd bool      `json:"reachedEnd,omitempty"`
+	LastChange time.Time `json:"lastChange,omitzero"`
 }
 
 // PITRBase is the base backup a JobPITRBase took.

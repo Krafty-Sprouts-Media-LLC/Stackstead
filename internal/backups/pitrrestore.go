@@ -1,0 +1,235 @@
+package backups
+
+// Restore to a second or a named moment (Phase 9 point-in-time, task 5;
+// design 5.3). Two new kinds of point beside the nightly backup: a second
+// ({point: "second", at}) or a named moment ({point: "moment", moment}). A
+// PostgreSQL database that keeps every change is built by WAL-G in its
+// copy's new volumes before the copies start: the newest base backup at or
+// before the second, then its changes replayed up to it, and promoted. The
+// second is checked against the window first, so PostgreSQL never quietly
+// stops somewhere else. Files and Redis still come from the nightly backup
+// before the second. A copy never archives (deploys.TestCopy).
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// Restore point kinds.
+const (
+	PointBackup = "backup" // a nightly backup (the default)
+	PointSecond = "second" // any second in the window
+	PointMoment = "moment" // a named moment
+)
+
+// memberPITR is how a database member is built from its changes.
+type memberPITR struct {
+	Generation uuid.UUID `json:"generation"`
+	Storage    uuid.UUID `json:"storage"`
+	Prefix     string    `json:"prefix"`
+	Base       string    `json:"base"`
+	At         time.Time `json:"at"`               // the second it goes back to
+	Point      string    `json:"point,omitempty"`  // the moment's restore point, when it is one
+	Moment     string    `json:"moment,omitempty"` // the moment's name, for the words
+	// What the helper said after building it.
+	ReachedEnd bool       `json:"reachedEnd,omitempty"`
+	LastChange *time.Time `json:"lastChange,omitempty"`
+}
+
+// dayAndTime is how a second outside the window is named ("Thu 19 Nov 02:00 UTC").
+func dayAndTime(t time.Time) string { return t.UTC().Format("Mon 2 Jan 15:04 UTC") }
+
+// secondOf is a second with its seconds ("14:02:11").
+func secondOf(t time.Time) string { return t.UTC().Format("15:04:05") }
+
+// pitrMoment is the named moment a restore goes back to, checked.
+type pitrMoment struct {
+	Moment
+	ServiceID uuid.UUID
+}
+
+// restoreMoment reads the named moment a restore asked for.
+func (d *Deps) restoreMoment(ctx context.Context, q db.Querier, ws, id uuid.UUID) (pitrMoment, error) {
+	var m pitrMoment
+	var removed bool
+	err := q.QueryRow(ctx, `select m.id, m.name, m.at, m.automatic, m.generation_id, m.lsn, m.service_id, g.removed_at is not null
+		from pitr_moments m join pitr_generations g on g.id = m.generation_id where m.workspace_id = $1 and m.id = $2`, ws, id).
+		Scan(&m.ID, &m.Name, &m.At, &m.Automatic, &m.GenerationID, &m.LSN, &m.ServiceID, &removed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return m, actions.Invalid("That moment is not there any more.")
+	}
+	if err != nil {
+		return m, err
+	}
+	m.ReachableUntil = m.At.Add(MomentReachable)
+	m.Reachable = !removed && d.now().Before(m.ReachableUntil)
+	if !m.Reachable {
+		return m, actions.Invalid(fmt.Sprintf("The moment “%s” can no longer be reached: going back keeps 7 days.", m.Name))
+	}
+	return m, nil
+}
+
+// pitrPoint checks that database svc can go back to second at, and says
+// which generation and base backup it is built from. moment is set when
+// this database is the one the named moment was made in.
+func (d *Deps) pitrPoint(ctx context.Context, q db.Querier, ws, svc uuid.UUID, name string, at time.Time, moment *pitrMoment) (*memberPITR, error) {
+	gens, err := Generations(ctx, q, ws, svc)
+	if err != nil {
+		return nil, err
+	}
+	if len(gens) == 0 {
+		return nil, actions.Invalid(name + " does not keep every change, so it cannot go back to a second. Restore it from a nightly backup, or leave it out.")
+	}
+	w, err := WindowOf(ctx, q, ws, svc, d.now())
+	if err != nil {
+		return nil, err
+	}
+	if w.From == nil || w.To == nil {
+		return nil, actions.Invalid(name + " cannot go back to any second until its first base backup, tonight.")
+	}
+	// The generation that was live at that second: the newest started at
+	// or before it whose kept changes reach it. An ended generation's
+	// changes count only up to its end, so a copy swapped out never stands
+	// in for live.
+	var found *GenerationWindow
+	var before, after *time.Time
+	for i := range w.Generations {
+		g := w.Generations[i]
+		if g.From == nil || g.To == nil {
+			continue
+		}
+		to := *g.To
+		if g.EndedAt != nil && g.EndedAt.Before(to) {
+			to = *g.EndedAt
+		}
+		switch {
+		case at.Before(*g.From):
+			if after == nil || g.From.Before(*after) {
+				f := *g.From
+				after = &f
+			}
+		case at.After(to):
+			if before == nil || to.After(*before) {
+				before = &to
+			}
+		default:
+			if found == nil {
+				found = &g
+			}
+		}
+	}
+	switch {
+	case found != nil:
+	case at.Before(*w.From):
+		return nil, actions.Invalid(fmt.Sprintf("That is before the oldest second you can reach (%s).", dayAndTime(*w.From)))
+	case at.After(*w.To):
+		return nil, actions.Invalid(fmt.Sprintf("That is after the newest second sent (%s).", wallClock(*w.To)))
+	default:
+		msg := "That second is in a gap in " + name + "'s changes, so it cannot be reached."
+		if before != nil && after != nil {
+			msg = fmt.Sprintf("That second is in a gap in %s's changes: they reach %s, then start again at %s.", name, dayAndTime(*before), dayAndTime(*after))
+		}
+		return nil, actions.Invalid(msg)
+	}
+	if moment != nil && moment.GenerationID != found.ID {
+		return nil, actions.Invalid(fmt.Sprintf("The moment “%s” can no longer be reached: its changes were replaced.", moment.Name))
+	}
+	g, err := scanGen(q.QueryRow(ctx, `select `+genCols+` from pitr_generations where id = $1`, found.ID))
+	if err != nil {
+		return nil, err
+	}
+	p := &memberPITR{Generation: g.ID, Storage: g.StorageID, Prefix: g.Prefix, At: at}
+	if err := q.QueryRow(ctx, `select name from pitr_base_backups where generation_id = $1 and status = 'succeeded' and name <> ''
+		and finished_at <= $2 order by finished_at desc limit 1`, g.ID, at).Scan(&p.Base); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, actions.Invalid(fmt.Sprintf("That is before the oldest second you can reach (%s).", dayAndTime(*w.From)))
+		}
+		return nil, err
+	}
+	if moment != nil {
+		p.Point, p.Moment = "stackstead-"+moment.ID.String(), moment.Name
+	}
+	return p, nil
+}
+
+// pitrRestoreJob builds member m's database in its copy's new volumes, on
+// the restore's server, and keeps what the helper said.
+func (d *Deps) pitrRestoreJob(ctx context.Context, x Restore, m *member) error {
+	p := m.PITR
+	st, err := GetStorage(ctx, d.Pool, x.WorkspaceID, p.Storage)
+	if err != nil {
+		return err
+	}
+	secret, err := d.secretOf(st)
+	if err != nil {
+		return err
+	}
+	wrapped, err := d.WrappedFor(ctx, x.WorkspaceID, x.detail.Server)
+	if err != nil {
+		return err
+	}
+	job := &proto.PITRJob{ServiceID: m.Live.String(), Prefix: p.Prefix, Base: p.Base, Into: m.Volumes}
+	if p.Point != "" {
+		job.TargetName = p.Point
+	} else {
+		job.TargetTime = p.At
+	}
+	b := &proto.BackupJob{Repo: RepoFor(st, x.WorkspaceID, secret), Wrapped: wrapped, PITR: job,
+		Database: databases.Ref(m.Live.String(), databases.Settings{Engine: m.Engine, User: m.User, DBName: m.DBName})}
+	res, err := d.Jobs.RunJob(ctx, x.detail.Server, proto.Job{ID: uuid.NewString(), Kind: proto.JobPITRRestore, Timeout: backupTimeout, Backup: b}, nil)
+	if err != nil {
+		return fmt.Errorf("could not reach the server: %w", err)
+	}
+	if !res.OK {
+		return errors.New(res.Message)
+	}
+	if res.Backup != nil && res.Backup.Restored != nil {
+		p.ReachedEnd = res.Backup.Restored.ReachedEnd
+		if t := res.Backup.Restored.LastChange; !t.IsZero() {
+			p.LastChange = &t
+		}
+	}
+	return nil
+}
+
+// pitrCheck is the check of a database built from its changes: its tables'
+// rows, and where it went back to.
+func (d *Deps) pitrCheck(ctx context.Context, x Restore, m member) Check {
+	c := Check{Name: m.Name + " restored without errors"}
+	chk, err := d.checkDB(ctx, x.detail.Server, *m.ref())
+	if err != nil {
+		c.Detail = sentence(err)
+		return c
+	}
+	tables := make([]proto.Count, 0, len(chk.Tables))
+	for _, t := range chk.Tables {
+		tables = append(tables, proto.Count{Name: t.Name, N: t.Rows})
+	}
+	c.OK, c.Detail = true, counts(tables)+" "+pitrWords(m.PITR)
+	return c
+}
+
+// pitrWords says where a copy went back to (design 5.2: an idle tail is
+// said plainly).
+func pitrWords(p *memberPITR) string {
+	at := secondOf(p.At) + " UTC"
+	switch {
+	case p.Moment != "":
+		return fmt.Sprintf("As at the moment “%s” (%s).", p.Moment, at)
+	case p.ReachedEnd && p.LastChange != nil:
+		return fmt.Sprintf("Nothing changed after %s, so the copy is the same as at %s.", secondOf(*p.LastChange), at)
+	case p.ReachedEnd:
+		return "Nothing changed after its base backup, so the copy is the same as at " + at + "."
+	}
+	return "As at " + at + "."
+}

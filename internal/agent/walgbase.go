@@ -98,6 +98,15 @@ func (r *Reconciler) pitrJob(ctx context.Context, res proto.JobResult, kind prot
 	if b.Database == nil || b.Database.Engine != "postgres" || b.Database.ServiceID != p.ServiceID {
 		return fail("The job did not name the database.")
 	}
+	if kind == proto.JobPITRRestore {
+		say("Building the copy's database from its changes…")
+		done, err := r.pitrRestore(ctx, b.Database, p, env)
+		if err != nil {
+			return fail("The copy's database could not be built: %s", sentenceOf(err))
+		}
+		res.Backup.Restored = done
+		return res
+	}
 	say("Taking a base backup…")
 	if err := r.basePush(ctx, b.Database, env); err != nil {
 		return fail("The base backup did not finish: %s", sentenceOf(err))

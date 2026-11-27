@@ -22,6 +22,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -214,8 +215,9 @@ func TestWALSegmentSentEncrypted(t *testing.T) {
 	}
 	// A named moment (task 4): a restore point in a real database, its WAL
 	// file switched, spooled and sent, so the control server can see it was.
+	mpoint := "stackstead-" + uuid.NewString()
 	mres := w.r.RunJob(ctx, proto.Job{ID: "m1", Kind: proto.JobDBQuery, Timeout: time.Minute, DBQuery: &proto.DBQueryJob{Database: *db,
-		Mode: proto.DBQueryMoment, Point: "stackstead-" + uuid.NewString()}})
+		Mode: proto.DBQueryMoment, Point: mpoint}})
 	if !mres.OK || mres.DBQuery == nil || mres.DBQuery.Moment == nil || len(mres.DBQuery.Moment.WALFile) != 24 {
 		t.Fatalf("moment = %+v", mres)
 	}
@@ -234,6 +236,88 @@ func TestWALSegmentSentEncrypted(t *testing.T) {
 	}
 	if st := w.r.WALStates(); len(st) != 1 || st[0].LastSentFile < mfile {
 		t.Fatalf("the moment's WAL file was not confirmed sent: %+v", st)
+	}
+
+	// Restore to a second (task 5): rows written before and after it; the
+	// copy built beside, on new volumes, has the first and not the second.
+	baseName := res.Backup.Base.Name
+	psql(`create table steps (n int)`)
+	psql(`insert into steps values (1)`)
+	cut := psql(`select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`)
+	time.Sleep(1500 * time.Millisecond)
+	psql(`insert into steps values (2)`)
+	idle := psql(`select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`)
+	end := psql(`select pg_walfile_name(pg_current_wal_lsn())`)
+	psql(`select pg_switch_wal()`)
+	for deadline = time.Now().Add(2 * time.Minute); ; {
+		if got := psql(`select coalesce(last_archived_wal, '') from pg_stat_archiver`); got >= end {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s was not spooled", end)
+		}
+		time.Sleep(time.Second)
+	}
+	if errs := w.r.SendSpooled(ctx); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	info, err := w.d.Beside(ctx, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const stepsSQL = `select coalesce(string_agg(n::text, ',' order by n), '') || '|' || pg_is_in_recovery() from steps`
+	restoreTo := func(suffix string, target proto.PITRJob, query string) (*proto.PITRRestored, string) {
+		t.Helper()
+		into := map[string]string{}
+		for _, m := range info.Volumes {
+			into[m.Volume] = m.Volume + "-r" + suffix
+			t.Cleanup(func() { _ = w.d.RemoveVolume(context.Background(), m.Volume+"-r"+suffix) })
+		}
+		target.ServiceID, target.Prefix, target.Base, target.Into = id, prefix, baseName, into
+		res := w.r.RunJobWith(ctx, proto.Job{ID: "r-" + suffix, Kind: proto.JobPITRRestore, Timeout: 10 * time.Minute, Backup: &proto.BackupJob{
+			Repo: w.repo, Wrapped: w.wrapped, Database: db, PITR: &target}}, nil)
+		if !res.OK || res.Backup == nil || res.Backup.Restored == nil {
+			t.Fatalf("restore to %+v = %s", target, res.Message)
+		}
+		// Start PostgreSQL on the copy's volumes alone and read the rows.
+		var mounts []docker.Mount
+		for _, m := range info.Volumes {
+			m.Volume = into[m.Volume]
+			mounts = append(mounts, m)
+		}
+		var out bytes.Buffer
+		if msg, err := w.d.RunOnce(ctx, docker.OneShot{Image: info.Image, Mounts: mounts, Env: []string{"Q=" + query}, Entrypoint: []string{"sh", "-c", `
+			D="${PGDATA:-/var/lib/postgresql/data}"
+			grep -q stackstead "$D/postgresql.auto.conf" && { echo "recovery settings left behind" >&2; exit 2; }
+			[ ! -e "$D/recovery.signal" ] || { echo "still in recovery" >&2; exit 2; }
+			gosu postgres postgres -D "$D" -c listen_addresses= -c unix_socket_directories=/tmp >/tmp/pg.log 2>&1 &
+			for i in $(seq 1 60); do
+				if r=$(gosu postgres psql -X -h /tmp -U app -d app -tAc "$Q" 2>/dev/null); then echo "$r"; exit 0; fi
+				sleep 1
+			done
+			cat /tmp/pg.log >&2; exit 1`}}, nil, &out); err != nil {
+			t.Fatalf("reading the copy: %v %s", err, msg)
+		}
+		return res.Backup.Restored, strings.TrimSpace(out.String())
+	}
+	at, _ := time.Parse(time.RFC3339Nano, cut)
+	done, rows := restoreTo("pitrone", proto.PITRJob{TargetTime: at}, stepsSQL)
+	if rows != "1|false" || done.ReachedEnd {
+		t.Fatalf("restored to %s: rows %q, %+v", cut, rows, done)
+	}
+	// Nothing changed between the last change and the second asked for:
+	// it replays to the end of what was sent, and says what it last
+	// replayed.
+	at, _ = time.Parse(time.RFC3339Nano, idle)
+	done, rows = restoreTo("pitrtwo", proto.PITRJob{TargetTime: at}, stepsSQL)
+	if rows != "1,2|false" || !done.ReachedEnd || done.LastChange.IsZero() || done.LastChange.After(at) {
+		t.Fatalf("restored to an idle %s: rows %q, %+v", idle, rows, done)
+	}
+	// The named moment, made before the table: the marker row, no table yet.
+	done, rows = restoreTo("pitrthree", proto.PITRJob{TargetName: mpoint},
+		`select count(*) || '|' || (to_regclass('steps') is null) || '|' || pg_is_in_recovery() from orders where note = '`+marker+`'`)
+	if rows != "1|true|false" || done.ReachedEnd {
+		t.Fatalf("restored to the moment: rows %q, %+v", rows, done)
 	}
 
 	// The generation removed whole.

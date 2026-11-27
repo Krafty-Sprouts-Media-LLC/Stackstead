@@ -172,7 +172,7 @@ func (d *Deps) runTestCopy(ctx context.Context, part PartRef, run Run, server uu
 	suffix := randomWord(6, "abcdefghijklmnopqrstuvwxyz")
 	call := actions.Call{Actor: actions.Actor{Kind: actions.ActorSystem, Label: "Stackstead"}, WorkspaceID: part.WorkspaceID}
 	m, err := d.newMember(ctx, d.Pool, call, part.ServiceID, []string{part.Part},
-		restoreInput{ServiceID: part.ServiceID, StorageID: run.StorageID, At: d.now(), Parts: []string{part.Part}}, suffix)
+		&restoreInput{ServiceID: part.ServiceID, StorageID: run.StorageID, At: d.now(), Parts: []string{part.Part}}, suffix)
 	if err != nil {
 		out.State, out.Reason = TestFailed, sentence(err)
 		return out, nil

@@ -120,7 +120,7 @@ func (d *Deps) rehearsalCopy(ctx context.Context, ws, live uuid.UUID, run Run, s
 	suffix := randomWord(6, "abcdefghijklmnopqrstuvwxyz")
 	call := actions.Call{Actor: actions.Actor{Kind: actions.ActorSystem, Label: "Stackstead"}, WorkspaceID: ws}
 	m, err = d.newMember(ctx, d.Pool, call, live, []string{PartDatabase},
-		restoreInput{ServiceID: live, StorageID: run.StorageID, At: d.now(), Parts: []string{PartDatabase}}, suffix)
+		&restoreInput{ServiceID: live, StorageID: run.StorageID, At: d.now(), Parts: []string{PartDatabase}}, suffix)
 	if err != nil {
 		var inv *actions.InvalidError
 		if errors.As(err, &inv) {

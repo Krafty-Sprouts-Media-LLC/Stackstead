@@ -45,7 +45,7 @@ func isBackupKind(k proto.JobKind) bool {
 	switch k {
 	case proto.JobKeyMake, proto.JobKeyWrap, proto.JobStorageCheck, proto.JobBackup,
 		proto.JobBackupForget, proto.JobBackupRestore, proto.JobVolumeRemove, proto.JobBackupTag,
-		proto.JobPITRBase, proto.JobPITRDrop:
+		proto.JobPITRBase, proto.JobPITRDrop, proto.JobPITRRestore:
 		return true
 	}
 	return false
@@ -55,7 +55,7 @@ func isBackupKind(k proto.JobKind) bool {
 func queued(k proto.JobKind) bool {
 	switch k {
 	case proto.JobBackup, proto.JobBackupForget, proto.JobBackupRestore, proto.JobVolumeRemove,
-		proto.JobPITRBase, proto.JobPITRDrop:
+		proto.JobPITRBase, proto.JobPITRDrop, proto.JobPITRRestore:
 		return true
 	}
 	return false
@@ -121,7 +121,7 @@ func (r *Reconciler) backupJob(ctx context.Context, j proto.Job, logs func(proto
 	if j.Kind == proto.JobKeyWrap {
 		return r.wrapTo(res, key, b.WrapTo)
 	}
-	if j.Kind == proto.JobPITRBase || j.Kind == proto.JobPITRDrop {
+	if j.Kind == proto.JobPITRBase || j.Kind == proto.JobPITRDrop || j.Kind == proto.JobPITRRestore {
 		return r.pitrJob(ctx, res, j.Kind, b, key, say)
 	}
 	if r.Restic == nil {

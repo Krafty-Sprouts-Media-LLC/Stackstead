@@ -566,7 +566,7 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 			if strings.TrimSpace(in.ConfirmName) != name {
 				return actions.Result{}, actions.Invalid("Type the service's name, " + name + ", to replace its live data.")
 			}
-			id, _, err := d.startRestore(ctx, tx, c, in.restoreInput)
+			id, _, err := d.startRestore(ctx, tx, c, &in.restoreInput)
 			if err != nil {
 				return actions.Result{}, err
 			}
