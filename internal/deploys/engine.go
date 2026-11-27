@@ -939,7 +939,7 @@ func (r *deployRun) steps(ctx context.Context) error {
 	if rels := r.releases(bg, plans); len(rels) > 0 {
 		// After, once the deploy ends, whether it worked or not, so what
 		// Before began (maintenance mode) always ends (#732).
-		defer r.runHook(bg, job, rels, "after")
+		defer func() { _ = r.runHook(bg, job, rels, "after") }() // its failure is on its own step
 		if err := r.runHook(ctx, job, rels, "before"); err != nil {
 			return err
 		}

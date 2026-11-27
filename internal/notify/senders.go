@@ -302,8 +302,6 @@ type Telegram struct {
 	Client  *http.Client
 }
 
-// Send posts m to the channel's chat. Errors never carry the bot token,
-// which is part of the address.
 // telegramMax is Telegram's limit on a message's length, in characters,
 // with room left for the link.
 const telegramMax = 3900
@@ -322,6 +320,8 @@ func TelegramText(m Message) string {
 	return text
 }
 
+// Send posts m to the channel's chat. Errors never carry the bot token,
+// which is part of the address.
 func (t Telegram) Send(ctx context.Context, c Channel, token string, m Message) error {
 	body, _ := json.Marshal(map[string]any{"chat_id": c.Config["chatId"], "text": TelegramText(m), "disable_web_page_preview": true})
 	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(t.BaseURL, "/")+"/bot"+token+"/sendMessage", bytes.NewReader(body))
