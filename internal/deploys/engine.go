@@ -716,6 +716,16 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 		if isBuilt {
 			snap.Image, snap.Tag, _ = strings.Cut(b.Image, ":")
 		}
+		// A database follows a moving tag (postgres:18, pgvector:pg18); it is
+		// pinned to the image the tag points at now, so a later deploy, a
+		// heal or a new server never brings another version under its data.
+		// Only an update moves it (#734, #710). A registry that can't be
+		// read leaves it as it was.
+		if s.Kind == services.KindDatabase && e.d.Digest != nil && snap.Tag != "" && !strings.Contains(snap.Tag, "@") {
+			if d, err := e.d.Digest(ctx, s.WorkspaceID, snap.Image+":"+snap.Tag); err == nil && d != "" {
+				snap.Tag += "@" + d
+			}
+		}
 		auto, err := e.automatic(ctx, q, s)
 		if err != nil {
 			return nil, err
