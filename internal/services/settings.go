@@ -77,6 +77,10 @@ type Port struct {
 
 // Settings is how one app runs.
 type Settings struct {
+	// Entrypoint replaces the image's ENTRYPOINT when set; NoEntrypoint
+	// clears it (Compose's entrypoint: ""), so Command runs on its own (#589).
+	Entrypoint     []string `json:"entrypoint,omitempty"`
+	NoEntrypoint   bool     `json:"noEntrypoint,omitempty"`
 	Command        []string `json:"command,omitempty"`
 	Port           int      `json:"port,omitempty"`
 	Health         Health   `json:"health"`

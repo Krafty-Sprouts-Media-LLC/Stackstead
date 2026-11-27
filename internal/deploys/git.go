@@ -202,6 +202,29 @@ type changed struct {
 	gone  bool
 }
 
+// stalePush reports whether p's commit is behind the branch's newest
+// commit on GitHub now (an older commit, or one a force push replaced), and
+// that commit. When GitHub can't be asked, the push is taken as it is.
+func (e *Engine) stalePush(ctx context.Context, p github.Push) (string, bool) {
+	gh := e.d.GitHub
+	if gh == nil || p.Deleted || !strings.HasPrefix(p.Ref, "refs/heads/") {
+		return "", false
+	}
+	tok, err := gh.Tokens.Token(ctx, p.InstallationID)
+	if err != nil {
+		return "", false
+	}
+	head, err := gh.Client.BranchHead(ctx, tok, p.FullName, strings.TrimPrefix(p.Ref, "refs/heads/"))
+	if err != nil || head == "" || head == p.After {
+		return "", false
+	}
+	cmp, err := gh.Client.Compare(ctx, tok, p.FullName, head, p.After)
+	if err != nil {
+		return "", false
+	}
+	return head, cmp.Status == "behind" || cmp.Status == "diverged"
+}
+
 // lastBuilt is the commit a service last went live with from Git, or "".
 // A deploy that failed does not count, so its changes count again.
 func lastBuilt(ctx context.Context, q db.Querier, s services.Service) (string, error) {
@@ -352,6 +375,12 @@ func (e *Engine) OnPush(ctx context.Context, delivery string, p github.Push) ([]
 		if len(ids) > 0 {
 			return ids, "already queued: this delivery was handled before", nil
 		}
+	}
+	// GitHub does not promise order, and a failed delivery can be sent again
+	// days later: a push older than the branch's newest commit deploys
+	// nothing, never old code over new (#588).
+	if head, stale := e.stalePush(ctx, p); stale {
+		return nil, "older than the newest commit on " + strings.TrimPrefix(p.Ref, "refs/heads/") + " (" + short(head) + "), so nothing was deployed", nil
 	}
 	ws, cands, reason, err := e.candidates(ctx, e.d.Pool, p)
 	if err != nil {

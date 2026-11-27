@@ -51,7 +51,7 @@ func wanted(s services.Service) bool {
 // what its helper runs.
 func toDesired(s services.Service, image string, st services.Settings, res variables.Resolved, auth *proto.RegistryAuth) proto.DesiredService {
 	d := proto.DesiredService{
-		ID: s.ID.String(), Name: s.Name, Image: image, Command: st.Command, Env: res.Env, Files: res.Files,
+		ID: s.ID.String(), Name: s.Name, Image: image, Command: st.Command, Entrypoint: st.Entrypoint, NoEntrypoint: st.NoEntrypoint, Env: res.Env, Files: res.Files,
 		Network: NetworkName(s.EnvironmentID), Aliases: append([]string{s.Name}, st.Aliases...), Replicas: st.Replicas,
 		CPU: st.CPU, MemoryBytes: st.MemoryBytes, StopGrace: st.StopGrace.Duration, Labels: labels(s),
 		OneCopyAtATime: st.OneCopyAtATime, Schedule: st.Schedule, Auth: auth,

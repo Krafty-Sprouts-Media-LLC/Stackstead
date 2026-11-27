@@ -74,6 +74,8 @@ type DesiredService struct {
 	Name           string            `json:"name"`
 	Image          string            `json:"image"`
 	Command        []string          `json:"command,omitempty"`
+	Entrypoint     []string          `json:"entrypoint,omitempty"`   // replaces the image's (#589)
+	NoEntrypoint   bool              `json:"noEntrypoint,omitempty"` // clears the image's
 	Env            map[string]string `json:"env,omitempty"`
 	Files          []File            `json:"files,omitempty"`
 	Volumes        []Mount           `json:"volumes,omitempty"`

@@ -1473,8 +1473,20 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 					if err := tx.QueryRow(ctx, `select server_id from environments where id = $1`, src.ID).Scan(&from); err != nil {
 						return actions.Result{}, err
 					}
-					id, err := e.Create(ctx, tx, Request{WorkspaceID: c.WorkspaceID, ServiceID: &tid, Trigger: TriggerPromote, Actor: c.Actor, Source: "from " + src.Name,
-						Commit: b.Commit, images: map[uuid.UUID]BuiltImage{tid: b}, copyFrom: from})
+					req := Request{WorkspaceID: c.WorkspaceID, ServiceID: &tid, Trigger: TriggerPromote, Actor: c.Actor, Source: "from " + src.Name,
+						Commit: b.Commit, images: map[uuid.UUID]BuiltImage{tid: b}, copyFrom: from}
+					// A server with another processor can't run the copied
+					// image (exec format error): the same commit is built
+					// there instead (#593).
+					var fromArch, toArch string
+					_ = tx.QueryRow(ctx, `select coalesce(arch, '') from servers where id = $1`, from).Scan(&fromArch)
+					_ = tx.QueryRow(ctx, `select coalesce(s.arch, '') from servers s join environments e on e.server_id = s.id where e.id = $1`, to.ID).Scan(&toArch)
+					if fromArch != "" && toArch != "" && fromArch != toArch {
+						req.images = map[uuid.UUID]BuiltImage{tid: {Commit: b.Commit, Repo: b.Repo, RepoID: b.RepoID, InstallationID: b.InstallationID}}
+						req.copyFrom = uuid.Nil
+						req.Source = "from " + src.Name + ", built again for " + toArch
+					}
+					id, err := e.Create(ctx, tx, req)
 					if err != nil {
 						return actions.Result{}, err
 					}

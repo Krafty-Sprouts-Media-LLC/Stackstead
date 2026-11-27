@@ -162,7 +162,7 @@ func TestReport_DeploymentWithLiveURLAndOlderInactive(t *testing.T) {
 		t.Fatalf("Deployed made %d requests, want 2", len(e.sent))
 	}
 	d, st := e.sent[0], e.sent[1]
-	if d.Method != "POST" || d.Path != "/repos/harbourpine/booking/deployments" || d.Body["ref"] != deployedSHA || d.Body["environment"] != "production" ||
+	if d.Method != "POST" || d.Path != "/repos/harbourpine/booking/deployments" || d.Body["ref"] != deployedSHA || d.Body["environment"] != "stackstead/production" ||
 		d.Body["transient_environment"] != false || d.Body["auto_merge"] != false {
 		t.Fatalf("the deployment was sent as %s %s %v", d.Method, d.Path, d.Body)
 	}

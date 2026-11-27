@@ -120,6 +120,10 @@ func (r *Reporter) Cancel(ctx context.Context, c ServiceCheck, summary string) {
 	}
 }
 
+// DeploymentEnvironment is the GitHub environment Stackstead records a
+// workspace environment's deployments under.
+func DeploymentEnvironment(env string) string { return "stackstead/" + env }
+
 // Deployed records a deployment of the commit to the environment, with
 // its live address when it has one. GitHub marks the environment's older
 // deployments inactive.
@@ -131,8 +135,11 @@ func (r *Reporter) Deployed(ctx context.Context, installationID int64, repo, sha
 	// production_environment stays false: GitHub only retires older
 	// deployments by itself in environments it does not call production,
 	// and the name here is the workspace's own.
+	// The environment is named stackstead/<name>, so recording it never
+	// creates or retires the repository's own environments, or other tools'
+	// deployments under the same name (#594).
 	id, err := r.Client.CreateDeployment(ctx, tok, repo, DeploymentInput{
-		Ref: sha, Environment: environment, RequiredContexts: []string{},
+		Ref: sha, Environment: DeploymentEnvironment(environment), RequiredContexts: []string{},
 	})
 	if err != nil {
 		r.logf("github: the deployment to %s on %s was not recorded: %v", environment, repo, err)
