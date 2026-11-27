@@ -45,6 +45,9 @@ type Snapshots struct {
 	Now    func() time.Time
 	// User and DB are the Postgres user and database; empty means app.
 	User, DB string
+	// Disk gives the free and total bytes of the disk path is on; nil
+	// measures it (#598).
+	Disk func(path string) (free, total uint64, err error)
 }
 
 func (s *Snapshots) who() []string {
@@ -121,6 +124,22 @@ func (s *Snapshots) Take(ctx context.Context, databaseID, deploymentID, commit s
 	dir := filepath.Join(s.Root, databaseID)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return proto.Snapshot{}, err
+	}
+	// A snapshot shares its disk with the live database: it is never taken
+	// when it could fill that disk (#598). Where the disk can't be measured,
+	// the full-disk handling below still applies.
+	disk := s.Disk
+	if disk == nil {
+		disk = diskFree
+	}
+	if n, err := strconv.ParseInt(size, 10, 64); err == nil {
+		if free, total, derr := disk(dir); derr == nil {
+			spare := restoreSpare(total)
+			if need := uint64(n) + spare; free < need {
+				return proto.Snapshot{}, snapshotError(fmt.Sprintf("Not enough room for a snapshot: it needs %s free (the database, and %s kept free so it keeps working), the disk has %s.",
+					gbWords(int64(need)), gbWords(int64(spare)), gbWords(int64(free))))
+			}
+		}
 	}
 	final := filepath.Join(dir, deploymentID+".dump")
 	partial := final + ".partial"

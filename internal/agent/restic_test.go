@@ -572,10 +572,20 @@ func restoreWorld(t *testing.T, free int64, size int64) *helperWorld {
 	return h
 }
 
+// #597: a PostgreSQL dump loads into a database several times its size.
+func TestRestorePostgresCountsTheLoadedSize(t *testing.T) {
+	h := restoreWorld(t, 4<<30, 1<<30)
+	res := h.job(proto.JobBackupRestore, proto.BackupJob{SnapshotID: "abcd1234",
+		Into: &proto.RestoreTarget{Database: &proto.DBRef{ServiceID: "db1", Engine: "postgres"}}})
+	if res.OK || !strings.Contains(res.Message, "needs 5.0 GB free") {
+		t.Fatalf("a 1 GB dump with 4 GB free = %+v", res)
+	}
+}
+
 func TestRestoreRefusesWithoutRoom(t *testing.T) {
 	h := restoreWorld(t, 5<<30, 10<<30)
 	res := h.job(proto.JobBackupRestore, proto.BackupJob{SnapshotID: "abcd1234", Into: &proto.RestoreTarget{Volumes: map[string]string{"v": "v-r1"}}})
-	if res.OK || !strings.Contains(res.Message, "needs 12.0 GB free, has 5.0 GB") {
+	if res.OK || !strings.Contains(res.Message, "needs 13.0 GB free") || !strings.Contains(res.Message, "has 5.0 GB") {
 		t.Fatalf("res = %+v", res)
 	}
 	if len(h.f.find("restore")) != 0 {
