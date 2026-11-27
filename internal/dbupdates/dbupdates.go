@@ -105,10 +105,29 @@ func (c *Checker) Check(ctx context.Context) error {
 		if repo == "" {
 			continue
 		}
-		auth := c.auth(ctx, p.ws, repo)
+		// One small request first: the digest the database's tag points at.
+		moving := MovingTag(p.tag)
+		ref := p.image + ":" + moving
+		digest, err := c.Registry.Digest(ctx, ref, c.auth(ctx, p.ws, p.image))
+		if err != nil {
+			c.logf("database updates: could not read %s: %v", ref, err)
+			continue
+		}
+		pinned := moving + "@" + digest
+		// The same image as at the last look: nothing new is out, so the
+		// long list of versions is not read (PostgreSQL's runs to
+		// thousands of tags).
+		var known, newestKnown string
+		_ = c.Pool.QueryRow(ctx, `select newest_ref, newest from database_versions where service_id = $1`, p.id).Scan(&known, &newestKnown)
+		if known == pinned && newestKnown != "" {
+			if _, err := c.Pool.Exec(ctx, `update database_versions set checked_at = $2 where service_id = $1`, p.id, c.now()); err != nil {
+				return err
+			}
+			continue
+		}
 		list, ok := tags[repo]
 		if !ok {
-			list, err = c.Registry.Tags(ctx, repo, auth)
+			list, err = c.Registry.Tags(ctx, repo, c.auth(ctx, p.ws, repo))
 			if err != nil {
 				c.logf("database updates: could not list %s's versions: %v", repo, err)
 				continue // asked again tomorrow
@@ -119,16 +138,9 @@ func (c *Checker) Check(ctx context.Context) error {
 		if newest == "" {
 			continue
 		}
-		moving := MovingTag(p.tag)
-		ref := p.image + ":" + moving
-		digest, err := c.Registry.Digest(ctx, ref, c.auth(ctx, p.ws, p.image))
-		if err != nil {
-			c.logf("database updates: could not read %s: %v", ref, err)
-			continue
-		}
 		if _, err := c.Pool.Exec(ctx, `insert into database_versions (service_id, newest, newest_ref, checked_at) values ($1, $2, $3, $4)
 			on conflict (service_id) do update set newest = $2, newest_ref = $3, checked_at = $4`,
-			p.id, newest, moving+"@"+digest, c.now()); err != nil {
+			p.id, newest, pinned, c.now()); err != nil {
 			return err
 		}
 	}

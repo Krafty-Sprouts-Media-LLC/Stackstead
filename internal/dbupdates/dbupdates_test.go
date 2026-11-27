@@ -92,4 +92,19 @@ func TestCheckKeepsTheNewestAndThePinnedImage(t *testing.T) {
 	if len(reg.listed) != 2 {
 		t.Fatalf("repositories listed %v, want postgres and redis once each", reg.listed)
 	}
+	// The next day, the same images: the long lists are not read again.
+	if err := c.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(reg.listed) != 2 {
+		t.Fatalf("lists read again with nothing new: %v", reg.listed)
+	}
+	// A new image behind postgres:18: PostgreSQL's list is read again.
+	reg.digests["postgres:18"] = "sha256:dd"
+	if err := c.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(reg.listed) != 3 || reg.listed[2] != "postgres" {
+		t.Fatalf("lists = %v, want postgres read again", reg.listed)
+	}
 }
