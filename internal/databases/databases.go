@@ -282,6 +282,9 @@ func CreateWith(ctx context.Context, tx pgx.Tx, box *secrets.Box, wsID uuid.UUID
 	if taken {
 		return uuid.Nil, actions.Invalid("This environment already has a service called " + name + ".")
 	}
+	if err := services.NamesFree(ctx, tx, env.ID, uuid.Nil, []string{name}); err != nil {
+		return uuid.Nil, err
+	}
 	id := uuid.Must(uuid.NewV7())
 	b, _ := json.Marshal(st)
 	if _, err := tx.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings) values ($1, $2, $3, 'database', $4, $5, $6, $7)`,

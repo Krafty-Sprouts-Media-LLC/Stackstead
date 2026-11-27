@@ -5,6 +5,7 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"path"
 	"regexp"
 	"slices"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 )
@@ -56,7 +58,47 @@ func nameFree(ctx context.Context, tx pgx.Tx, envID uuid.UUID, name string, exce
 	if taken {
 		return actions.Invalid("This environment already has a service called " + strings.ToLower(name) + ". Choose another name.")
 	}
-	return nil
+	return NamesFree(ctx, tx, envID, except, append([]string{name}, aliasesOf(ctx, tx, except)...))
+}
+
+// aliasesOf is a service's extra network names, staged and live.
+func aliasesOf(ctx context.Context, q db.Querier, id uuid.UUID) []string {
+	if id == uuid.Nil {
+		return nil
+	}
+	var names []string
+	_ = q.QueryRow(ctx, `select coalesce(array_agg(distinct a), '{}') from services s,
+		jsonb_array_elements_text(coalesce(s.settings->'aliases', '[]') || coalesce(s.live_settings->'aliases', '[]')) a where s.id = $1`, id).Scan(&names)
+	return names
+}
+
+// NamesFree refuses names a service would answer to on its environment's
+// network (its name and its extra names) when another service there already
+// answers to one of them, by its name or an extra name, staged or live:
+// Docker would then send that name's requests to both, by turns (#374).
+func NamesFree(ctx context.Context, q db.Querier, envID, except uuid.UUID, names []string) error {
+	lower := make([]string, 0, len(names))
+	for _, n := range names {
+		if n = strings.ToLower(strings.TrimSpace(n)); n != "" {
+			lower = append(lower, n)
+		}
+	}
+	if len(lower) == 0 {
+		return nil
+	}
+	var other, clash string
+	err := q.QueryRow(ctx, `select s.name, n from services s, lateral (
+			select lower(s.name) as n
+			union select lower(a) from jsonb_array_elements_text(coalesce(s.settings->'aliases', '[]') || coalesce(s.live_settings->'aliases', '[]')) a
+		) names
+		where s.environment_id = $1 and s.id <> $2 and n = any($3) limit 1`, envID, except, lower).Scan(&other, &clash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return actions.Invalid(other + " already answers to " + clash + " in this environment. Two services with one name would share its requests by turns; choose another name.")
 }
 
 func saveSettings(ctx context.Context, tx pgx.Tx, wsID, id uuid.UUID, s Settings) error {
@@ -114,6 +156,9 @@ func RegisterActions(reg *actions.Registry) {
 			if err := nameFree(ctx, tx, env.ID, name, uuid.Nil); err != nil {
 				return actions.Result{}, err
 			}
+			if err := NamesFree(ctx, tx, env.ID, uuid.Nil, settings.Aliases); err != nil {
+				return actions.Result{}, err
+			}
 			id := uuid.Must(uuid.NewV7())
 			b, _ := json.Marshal(settings)
 			if _, err := tx.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings) values ($1, $2, $3, 'app', $4, $5, $6, $7)`,
@@ -153,6 +198,9 @@ func RegisterActions(reg *actions.Registry) {
 				}
 			}
 			if err := s.Settings.Check(); err != nil {
+				return actions.Result{}, err
+			}
+			if err := NamesFree(ctx, tx, s.EnvironmentID, s.ID, append([]string{s.Name}, s.Settings.Aliases...)); err != nil {
 				return actions.Result{}, err
 			}
 			image, tag := s.Image, s.Tag
