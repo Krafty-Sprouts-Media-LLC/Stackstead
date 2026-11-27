@@ -320,6 +320,14 @@ func (r *Reconciler) pitrRestore(ctx context.Context, db *proto.DBRef, p *proto.
 	if slices.Contains(live, fetchVol) {
 		return nil, errors.New("the copy's volume names a live volume")
 	}
+	// Made with Stackstead's label, so removing it after passes the label check (#587).
+	if ve, ok := run.(interface {
+		EnsureVolume(ctx context.Context, name string, labels map[string]string) error
+	}); ok {
+		if err := ve.EnsureVolume(ctx, fetchVol, nil); err != nil {
+			return nil, err
+		}
+	}
 	if vr, ok := run.(volumeRemover); ok {
 		defer func() { _ = vr.RemoveVolume(context.WithoutCancel(ctx), fetchVol) }()
 	}
