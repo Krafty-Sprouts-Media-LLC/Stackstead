@@ -44,7 +44,9 @@ func ValidTimeline(t string) bool {
 }
 
 // ArchiveFlags are the PostgreSQL settings that spool each change for one
-// timeline. The copy is made under a dot name, flushed to disk, renamed and
+// timeline. The copy keeps the WAL file's own time (cp -p), which is when
+// its last change was written, so the window never claims a later second
+// than was in it. The copy is made under a dot name, flushed to disk, renamed and
 // the folder flushed, and only then does archive_command succeed, so
 // PostgreSQL keeps a WAL file until the spooled copy is safe. A missing
 // folder fails the copy, and PostgreSQL keeps the file and tries again.
@@ -53,7 +55,7 @@ func ArchiveFlags(timeline string) []string {
 	d := WALSpoolPath(timeline)
 	return []string{
 		"-c", ArchiveOnFlag,
-		"-c", "archive_command=cp %p " + d + "/.%f.part && sync " + d + "/.%f.part && mv -f " + d + "/.%f.part " + d + "/%f && sync " + d,
+		"-c", "archive_command=cp -p %p " + d + "/.%f.part && sync " + d + "/.%f.part && mv -f " + d + "/.%f.part " + d + "/%f && sync " + d,
 		"-c", "archive_timeout=60s",
 	}
 }
@@ -139,4 +141,42 @@ type PITRBase struct {
 	Name       string    `json:"name"`
 	Bytes      int64     `json:"bytes,omitempty"` // compressed, as stored
 	FinishedAt time.Time `json:"finishedAt,omitzero"`
+}
+
+// WALState is how one timeline's spool of a database is doing, as the
+// helper last saw it (Phase 9 point-in-time, task 3). It rides in Actual.
+type WALState struct {
+	ServiceID string `json:"serviceId"`
+	Timeline  string `json:"timeline"`
+	// Prefix is where it sends now: its generation's place.
+	Prefix string `json:"prefix,omitempty"`
+	// LastSentAt is when the newest file the storage confirmed was
+	// finished: every second up to it can be gone back to. LastSentFile is
+	// that file's name, and LastOKAt when that send succeeded.
+	LastSentAt   time.Time `json:"lastSentAt,omitzero"`
+	LastSentFile string    `json:"lastSentFile,omitempty"`
+	LastOKAt     time.Time `json:"lastOkAt,omitzero"`
+	// LastError is the last failed send, when none succeeded after it.
+	LastError   string    `json:"lastError,omitempty"`
+	LastErrorAt time.Time `json:"lastErrorAt,omitzero"`
+	// Waiting is the spooled files not sent yet, their size, and how long
+	// the oldest of them has waited, in seconds (an age, so the control
+	// server never compares the helper's clock with its own).
+	Waiting           int   `json:"waiting,omitempty"`
+	WaitingBytes      int64 `json:"waitingBytes,omitempty"`
+	OldestWaitingSecs int64 `json:"oldestWaitingSecs,omitempty"`
+	// What PostgreSQL itself says about copying its changes into the
+	// spool, when it could be read: the size of its pg_wal folder, how
+	// many WAL files wait to be copied (.ready) and the oldest one's age in
+	// seconds, and whether the last copy failed (pg_stat_archiver).
+	PGWALBytes        int64 `json:"pgWalBytes,omitempty"`
+	ArchiveReady      int   `json:"archiveReady,omitempty"`
+	ArchiveOldestSecs int64 `json:"archiveOldestSecs,omitempty"`
+	ArchiveFailing    bool  `json:"archiveFailing,omitempty"`
+	// DroppedAt is when the disk guard last removed waiting changes
+	// unsent, to keep the database up; Dropped is how many files.
+	DroppedAt time.Time `json:"droppedAt,omitzero"`
+	Dropped   int       `json:"dropped,omitempty"`
+	// DroppedPrefix is the place the dropped changes were missing from.
+	DroppedPrefix string `json:"droppedPrefix,omitempty"`
 }

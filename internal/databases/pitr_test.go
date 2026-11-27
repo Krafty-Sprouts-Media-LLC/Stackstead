@@ -1,6 +1,7 @@
-// Until the disk guard (Phase 9 point-in-time, task 3), a new PostgreSQL
-// database does not send its changes; Turn on does that, with a timeline of
-// its own (internal/deploys/archive_test.go).
+// A new PostgreSQL database sends its changes from its first start, with a
+// timeline of its own (Phase 9 point-in-time, task 3, once the disk guard
+// keeps it up); one made before that gets it with Turn on
+// (internal/deploys/archive_test.go).
 package databases_test
 
 import (
@@ -17,14 +18,20 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
-func TestNewDatabaseDoesNotArchiveYet(t *testing.T) {
+func TestNewDatabaseArchives(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
 	pg := f.db(t, "orders-db", "postgres", "17", nil)
 	s, _ := services.Get(ctx, f.pool, admin, f.ws, pg)
 	d, _ := databases.Of(s)
-	if d.Archive || databases.ArchiveOn(s) || proto.Archives(s.Settings.Command) {
-		t.Fatalf("a new database archives before the disk guard: %v", s.Settings.Command)
+	if !d.Archive || !d.Statements || !proto.ValidTimeline(d.Timeline) || !databases.ArchiveOn(s) ||
+		!slices.Equal(s.Settings.Command, databases.ArchiveCommand(d.Timeline)) || !databases.StatementsOn(s) {
+		t.Fatalf("a new database does not send its changes: %+v %v", d, s.Settings.Command)
+	}
+	other := f.db(t, "orders-db-2", "postgres", "17", nil)
+	o, _ := services.Get(ctx, f.pool, admin, f.ws, other)
+	if od, _ := databases.Of(o); od.Timeline == d.Timeline {
+		t.Fatal("two databases share a timeline")
 	}
 	rd := f.db(t, "cache", "redis", "8", nil)
 	r, _ := services.Get(ctx, f.pool, admin, f.ws, rd)
@@ -39,7 +46,7 @@ func TestArchiveCommandPerTimeline(t *testing.T) {
 		t.Fatalf("timelines %q %q", a, b)
 	}
 	cmd := databases.ArchiveCommand(a)
-	for _, want := range []string{"archive_mode=on", "archive_command=cp %p " + proto.WALSpoolPath(a) + "/.%f.part && sync " + proto.WALSpoolPath(a) + "/.%f.part && mv -f " + proto.WALSpoolPath(a) + "/.%f.part " + proto.WALSpoolPath(a) + "/%f && sync " + proto.WALSpoolPath(a), "archive_timeout=60s", "shared_preload_libraries=pg_stat_statements"} {
+	for _, want := range []string{"archive_mode=on", "archive_command=cp -p %p " + proto.WALSpoolPath(a) + "/.%f.part && sync " + proto.WALSpoolPath(a) + "/.%f.part && mv -f " + proto.WALSpoolPath(a) + "/.%f.part " + proto.WALSpoolPath(a) + "/%f && sync " + proto.WALSpoolPath(a), "archive_timeout=60s", "shared_preload_libraries=pg_stat_statements"} {
 		if !slices.Contains(cmd, want) {
 			t.Errorf("command lacks %q", want)
 		}

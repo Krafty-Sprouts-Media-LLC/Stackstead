@@ -300,6 +300,11 @@ func (r *Reconciler) SendSpooled(ctx context.Context) []error {
 			}
 			continue
 		}
+		if r.sendHeld(k, s.archive.Prefix) {
+			// The disk guard dropped changes: nothing more goes to the
+			// generation they were missing from (walguard.go).
+			continue
+		}
 		push := r.WALPush
 		if push == nil {
 			if r.WALG == nil || !r.WALG.Ready() {
@@ -327,10 +332,19 @@ func (r *Reconciler) SendSpooled(ctx context.Context) []error {
 			continue
 		}
 		for _, f := range files {
+			// The spooled copy keeps the WAL file's own time (cp -p), when
+			// its last change was written: once sent, every second up to
+			// then can be gone back to, and none after it is claimed.
+			var finished time.Time
+			if st, err := os.Stat(f); err == nil {
+				finished = st.ModTime()
+			}
 			if err := push(ctx, env, f); err != nil {
+				r.noteSend(k, s.archive.Prefix, "", time.Time{}, err)
 				errs = append(errs, fmt.Errorf("could not send %s: %w", filepath.Base(f), err))
 				break
 			}
+			r.noteSend(k, s.archive.Prefix, filepath.Base(f), finished, nil)
 			if err := os.Remove(f); err != nil {
 				errs = append(errs, err)
 				break
@@ -369,6 +383,7 @@ func (r *Reconciler) RunSender(ctx context.Context, every time.Duration) {
 			return
 		case <-t.C:
 		}
+		r.GuardSpools(ctx)
 		if errs := r.SendSpooled(ctx); len(errs) > 0 && r.Logf != nil && time.Since(said) > 10*time.Minute {
 			said = time.Now()
 			r.Logf("Database changes wait to be sent: %v", errors.Join(errs...))

@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
@@ -196,6 +197,9 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// pipeline and the webhook.
 	ghClient := github.NewClient(cfg.GitHubURL)
 	ghAccess := &github.Access{Pool: pool, Box: box, Client: ghClient}
+	// The backups' handle on helpers' reports of sending database changes,
+	// set once the backups are made below.
+	var walDeps atomic.Pointer[backups.Deps]
 	engine, err = deploys.NewEngine(ctx, deploys.EngineDeps{Pool: pool, Box: box, Hub: hub, Logf: logf, Connected: hub.Connected, Dashboard: behind.route,
 		// Builds are also pushed to the registry set to take them, if any.
 		BuildPush: integrations.PushTarget(box),
@@ -255,6 +259,9 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 				_, _ = pool.Exec(ctx, `update servers set caddy_version = $2 where id = $1 and caddy_version is distinct from $2`, id, a.CaddyVersion)
 			}
 			_ = srvStore.SaveCacheUsed(ctx, id, a.CacheUsedBytes)
+			if bd := walDeps.Load(); bd != nil && len(a.WAL) > 0 {
+				bd.WALReport(ctx, id, a)
+			}
 		},
 		OnMessage: func(ctx context.Context, id uuid.UUID, env proto.Envelope) {
 			tunnels.Handle(ctx, id, env)
@@ -388,6 +395,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			}
 			return fmt.Errorf("the deploy did not finish within 30 minutes")
 		}}
+	walDeps.Store(backupDeps)
 	go backups.NewScheduler(backupDeps).Run(runCtx)
 	// The control server's own hourly backup, with restic run on this machine.
 	platform := &backups.Platform{Pool: pool, Box: box, DataDir: cfg.DataDir, MasterKeyPath: filepath.Join(cfg.DataDir, "master.key"),

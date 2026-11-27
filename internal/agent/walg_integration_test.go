@@ -80,7 +80,9 @@ func TestWALSegmentSentEncrypted(t *testing.T) {
 	psql := func(sql string) string { t.Helper(); return run("psql", "-U", "app", "-d", "app", "-tAc", sql) }
 	deadline := time.Now().Add(2 * time.Minute)
 	for {
-		if _, err := w.d.ExecIn(ctx, name, []string{"pg_isready", "-U", "app"}, nil, &bytes.Buffer{}); err == nil {
+		// Over TCP: the image's first-start server, which answers on its
+		// socket before it has made the database, listens on no address.
+		if _, err := w.d.ExecIn(ctx, name, []string{"pg_isready", "-h", "127.0.0.1", "-U", "app", "-d", "app"}, nil, &bytes.Buffer{}); err == nil {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -133,6 +135,21 @@ func TestWALSegmentSentEncrypted(t *testing.T) {
 	}
 	if _, err := os.Stat(file); !os.IsNotExist(err) || pushed == 0 {
 		t.Fatalf("the sent file stayed in the spool: %v (pushed %d)", err, pushed)
+	}
+	// What PostgreSQL says about copying, read in its own container: its
+	// pg_wal, nothing failing; the sent second is the WAL file's own time.
+	w.r.GuardSpools(ctx)
+	var reported bool
+	for _, st := range w.r.WALStates() {
+		if st.ServiceID == id && st.Timeline == tl {
+			reported = true
+			if st.PGWALBytes <= 0 || st.ArchiveFailing || st.LastSentAt.IsZero() || st.LastSentAt.After(time.Now()) {
+				t.Fatalf("state = %+v", st)
+			}
+		}
+	}
+	if !reported {
+		t.Fatal("no state for the database")
 	}
 	// What is left in the spool holds nothing of the storage's secret.
 	if out, err := exec.Command("grep", "-rls", w.repo.SecretKey, spool).CombinedOutput(); err == nil || len(bytes.TrimSpace(out)) > 0 {

@@ -68,13 +68,17 @@ const (
 	// KindDatabaseSignIn is an app that cannot sign in to its database as
 	// its own user (Phase 9 database tools, internal/databases/users.go).
 	KindDatabaseSignIn = "database-signin"
+	// KindWALStopped is a database whose changes are not reaching its
+	// storage, or whose changes the disk guard dropped to keep it up (Phase
+	// 9 point-in-time): data at risk.
+	KindWALStopped = "wal-stopped"
 )
 
 // Kinds lists every kind, for checking input.
 var Kinds = []string{KindSiteDown, KindErrors, KindSlow, KindCrashing, KindStopped, KindServerSilent, KindDiskFilling, KindDiskFull,
 	KindDeployFailed, KindRunFailed, KindRunMissed, KindCheckinMissed, KindCertExpiring, KindBackupFailing, KindBackupLate,
 	KindStorageFull, KindPlatformBackup, KindControlOffline, KindAssistantCap, KindChannelFailing, KindUnreachable, KindWrongPort,
-	KindRestoreTestFailed, KindRestoreTestSkipped, KindRestoreTestNone, KindLimit, KindDatabaseSignIn, KindVisitorsStopped}
+	KindRestoreTestFailed, KindRestoreTestSkipped, KindRestoreTestNone, KindLimit, KindDatabaseSignIn, KindVisitorsStopped, KindWALStopped}
 
 // RemindAfter is how often an open alert is said again.
 const RemindAfter = 24 * time.Hour

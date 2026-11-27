@@ -15,6 +15,11 @@ func Recovery(kind, name string, lasted time.Duration) (title, what, matters, to
 			"The backups of " + name + " work again, back after " + after + ".",
 			"Its newest restore point is fresh, in every storage.",
 			"Nothing to do."
+	case KindWALStopped:
+		return "Changes sent again: " + name,
+			"The changes of " + name + " reach its storage again, back after " + after + ".",
+			"It can go back to any second from now on, as its window grows again.",
+			"Nothing to do."
 	case KindRestoreTestFailed, KindRestoreTestNone:
 		return "Restore tests working again: " + name,
 			"A restore test of " + name + " passed, back after " + after + ".",

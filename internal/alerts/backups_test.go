@@ -108,3 +108,37 @@ func TestBackupAlertLinksToItsAppsLineOnBackups(t *testing.T) {
 		t.Fatalf("link = %q", link)
 	}
 }
+
+func TestChangesNotSentAlert(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	b := &alerts.Backups{E: w.e}
+	svc := uuid.New()
+	words := "orders-db stopped sending its changes, 12 minutes ago. You can still go back to any second up to 14:20 UTC, but not after."
+	b.WALStopped(ctx, w.ws, svc, "orders-db", words, "The storage refused the upload: access denied.")
+	b.WALStopped(ctx, w.ws, svc, "orders-db", words, "The storage refused the upload: access denied.")
+	w.deliver(t)
+	if got := w.rec.subjects(); len(got) != 1 || got[0] != "Changes not sent: orders-db" || !strings.Contains(w.rec.sent[0].What, words) {
+		t.Fatalf("sent = %v", got)
+	}
+	// It ends when its changes are sent again; said once.
+	b.WALSending(ctx, w.ws, svc)
+	b.WALSending(ctx, w.ws, svc)
+	w.deliver(t)
+	if got := w.rec.subjects(); len(got) != 2 || !strings.Contains(got[1], "Changes sent again: orders-db") {
+		t.Fatalf("sent = %v", got)
+	}
+	// The disk guard's drop says what was given up, with its own title.
+	guard := "To keep orders-db running, Stackstead stopped keeping its changes at 15:42 UTC. You can go back to any second up to 14:20 UTC, but not after, until sending works again."
+	b.WALDropped(ctx, w.ws, svc, "orders-db", guard)
+	w.deliver(t)
+	if got := w.rec.subjects(); len(got) != 3 || got[2] != "Changes no longer kept: orders-db" || !strings.Contains(w.rec.sent[2].What, guard) {
+		t.Fatalf("sent = %v", got)
+	}
+	// Sending again ends it too.
+	b.WALSending(ctx, w.ws, svc)
+	w.deliver(t)
+	if len(w.rec.sent) != 4 {
+		t.Fatalf("sent = %v", w.rec.subjects())
+	}
+}
