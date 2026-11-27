@@ -88,6 +88,11 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 			if !varName.MatchString(name) {
 				return actions.Result{}, actions.Invalid("Use letters, digits and underscores for the variable name, starting with a letter or underscore, for example SMTP_HOST.")
 			}
+			// Stackstead's own names are its to set: one typed by a person
+			// would quietly replace what it sets (#529).
+			if strings.HasPrefix(strings.ToUpper(name), "STACKSTEAD_") {
+				return actions.Result{}, actions.Invalid("Names starting with STACKSTEAD_ are set by Stackstead itself. Choose another name.")
+			}
 			if len(in.Value) > MaxValue {
 				return actions.Result{}, actions.Invalid("A variable can hold at most 64 KB. Put larger files in a volume.")
 			}

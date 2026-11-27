@@ -209,6 +209,21 @@ func TestResolve_AsFile(t *testing.T) {
 	}
 }
 
+// #529: a person can't set a STACKSTEAD_ name, which would quietly replace
+// Stackstead's own; PORT and the like stay allowed.
+func TestStacksteadNamesAreStackstead(t *testing.T) {
+	f := setup(t)
+	for _, name := range []string{"STACKSTEAD_APP", "stackstead_version", "STACKSTEAD_URL_WEB"} {
+		_, err := f.exec(as(tenancy.RoleDeveloper), "variable.set", map[string]any{"environmentId": f.env, "name": name, "value": "x"})
+		if err == nil || !strings.Contains(err.Error(), "set by Stackstead") {
+			t.Fatalf("%s: err = %v", name, err)
+		}
+	}
+	if _, err := f.exec(as(tenancy.RoleDeveloper), "variable.set", map[string]any{"environmentId": f.env, "name": "PORT", "value": "8080"}); err != nil {
+		t.Fatalf("PORT refused: %v", err)
+	}
+}
+
 func TestResolve_NextAndLive(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
