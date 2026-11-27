@@ -20,7 +20,7 @@ import { toast } from 'sonner'
 import type { Project, Service, ServiceSummary } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
-import { Confirm, useLast } from '@/components/confirm'
+import { Confirm, Pick, useLast } from '@/components/confirm'
 import { Empty } from '@/components/empty'
 import { Table } from '@/components/table'
 import { Button } from '@/components/ui/button'
@@ -48,6 +48,7 @@ import {
 import { VersionLine } from '@/routes/apps/part/database/Update'
 import { DatabaseUsers } from '@/routes/apps/part/database/Users'
 import { ToneWord } from '@/routes/apps/part/tone'
+import { useRefreshService } from '@/routes/services/queries'
 import { type Line, SettingsPane, type SettingsSection } from '@/routes/settings/engine'
 import { atLeast } from '@/workspace'
 
@@ -64,6 +65,7 @@ const PERSISTENCE: Record<string, string> = {
 export function DatabaseSettingsPane({ p, s, sec }: { p: Project; s: Service; sec?: string }) {
 	const c = useDatabase(s)
 	const [adding, setAdding] = useState(false)
+	const refresh = useRefreshService()
 	if (!c) return null
 	const admin = atLeast(c.w.role, 'admin')
 	const redis = c.d.engine === 'redis'
@@ -110,22 +112,34 @@ export function DatabaseSettingsPane({ p, s, sec }: { p: Project; s: Service; se
 					{
 						k: 'redisMemory',
 						label: `${s.name}: Redis memory limit`,
-						type: 'info',
-						text: mb ? `${mb} MB` : 'No limit',
-						tip: 'How much Redis may keep before the eviction policy applies (maxmemory). Set when it was added; to change it, add a new Redis with the settings you want.',
+						type: 'pick',
+						value: mb,
+						opts: [...new Set([0, 64, 128, 256, 512, 1024, 2048, mb])]
+							.sort((a, b) => a - b)
+							.map((m) => [m, m ? `${m} MB` : 'No limit']),
+						apply: 'now',
+						readonly: admin ? undefined : 'Only owners and admins change this.',
+						tip: 'How much Redis may keep before the policy below applies (maxmemory). A change restarts it once; its data stays.',
+						save: (v) => saveRedis(c, refresh, { maxmemoryBytes: Number(v) * 1024 * 1024 }),
 					},
 					{
 						k: 'redisPolicy',
 						label: `${s.name}: when memory is full`,
-						type: 'info',
-						text: <span className="font-mono">{r.policy ?? 'noeviction'}</span>,
-						tip: 'noeviction is safest for data you need; allkeys-lru suits a cache.',
+						type: 'pick',
+						value: r.policy ?? 'noeviction',
+						opts: REDIS_POLICIES.map((p) => [p, p]),
+						apply: 'now',
+						readonly: admin ? undefined : 'Only owners and admins change this.',
+						tip: 'noeviction is safest for data you need; allkeys-lru suits a cache. A change restarts it once.',
+						save: (v) => saveRedis(c, refresh, { policy: String(v) }),
 					},
 					{
 						k: 'redisPersistence',
 						label: `${s.name}: persistence`,
-						type: 'info',
-						text: PERSISTENCE[r.persistence ?? 'rdb'] ?? r.persistence,
+						type: 'custom',
+						readonly: admin ? undefined : 'Only owners and admins change this.',
+						tip: 'Moving to every write (aof) first has the running Redis write its file from what it holds, so nothing is lost; moving to snapshots saves one first. None keeps nothing across restarts.',
+						render: () => <PersistenceControl c={c} admin={admin} />,
 					},
 				] satisfies Line[])),
 		{
@@ -624,5 +638,60 @@ function LinkDialog({
 				</DialogFooter>
 			</DialogContent>
 		</Dialog>
+	)
+}
+
+/** What Redis does when its memory is full (maxmemory-policy). */
+const REDIS_POLICIES = [
+	'noeviction',
+	'allkeys-lru',
+	'allkeys-lfu',
+	'allkeys-random',
+	'volatile-lru',
+	'volatile-lfu',
+	'volatile-random',
+	'volatile-ttl',
+]
+
+/** Saves Redis settings (#116): it restarts once with them. */
+async function saveRedis(
+	c: DatabaseCtx,
+	refresh: ReturnType<typeof useRefreshService>,
+	body: { maxmemoryBytes?: number; policy?: string; persistence?: string },
+) {
+	await api(`/api/v1/workspaces/${c.w.id}/databases/${c.s.id}/redis`, { method: 'PUT', body })
+	await refresh(c.w.id, c.s.id, c.s.environmentId)
+	toast.success(`Saved. ${c.s.name} restarts once with its new settings.`)
+}
+
+/**
+ * How Redis keeps its data. Moving to None asks first: a restart then
+ * empties it, this one included.
+ */
+function PersistenceControl({ c, admin }: { c: DatabaseCtx; admin: boolean }) {
+	const refresh = useRefreshService()
+	const now = c.d.redis?.persistence ?? 'rdb'
+	const [asking, setAsking] = useState(false)
+	const opts = Object.entries(PERSISTENCE)
+	if (!admin) return <span>{PERSISTENCE[now] ?? now}</span>
+	return (
+		<>
+			<Pick
+				label={`${c.s.name}: persistence`}
+				value={now}
+				options={opts}
+				onChange={(v) =>
+					v === 'none' ? setAsking(true) : v !== now && void saveRedis(c, refresh, { persistence: v })
+				}
+			/>
+			<Confirm
+				open={asking}
+				onOpenChange={setAsking}
+				title={`Keep nothing in ${c.s.name}?`}
+				desc="With None, Redis keeps no data across restarts. The restart this change makes empties it now. Choose it only for a cache."
+				action="Keep nothing"
+				onConfirm={() => saveRedis(c, refresh, { persistence: 'none' })}
+			/>
+		</>
 	)
 }

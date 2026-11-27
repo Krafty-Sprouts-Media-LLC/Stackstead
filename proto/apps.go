@@ -329,6 +329,8 @@ type Job struct {
 	Logs *LogQuery `json:"logs,omitempty"`
 	// Import is what a job of a move from Dokploy needs (proto/import.go).
 	Import *ImportJob `json:"import,omitempty"`
+	// RedisPersist readies a Redis for new persistence (proto/redis.go).
+	RedisPersist *RedisPersistJob `json:"redisPersist,omitempty"`
 	// DBQuery is a look inside a database (proto/dbquery.go).
 	DBQuery *DBQueryJob `json:"dbQuery,omitempty"`
 	// DBMove is a database moved to a new major version (proto/dbmove.go).

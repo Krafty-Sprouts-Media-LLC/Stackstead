@@ -5,6 +5,7 @@ package variables
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 
 	"github.com/google/uuid"
@@ -265,4 +266,31 @@ func ValueOf(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 	}
 	v, err := box.Open(sealed, aad(id))
 	return string(v), err
+}
+
+// ReplaceNext stages a new value for a service's own variable, keeping how
+// it is used (secret, a file) and raising its version, so the next deploy
+// takes it. The variable must exist (#116: a Redis's config file).
+func ReplaceNext(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceID uuid.UUID, name, value string) error {
+	var id uuid.UUID
+	var nextRaw, liveRaw []byte
+	if err := q.QueryRow(ctx, `select id, next, live from variables where workspace_id = $1 and service_id = $2 and name = $3`,
+		wsID, serviceID, name).Scan(&id, &nextRaw, &liveRaw); err != nil {
+		return fmt.Errorf("the variable %s: %w", name, err)
+	}
+	var meta Meta
+	for _, raw := range [][]byte{liveRaw, nextRaw} {
+		var m Meta
+		if raw != nil && json.Unmarshal(raw, &m) == nil && m.Version >= meta.Version {
+			meta = m
+		}
+	}
+	meta.Version++
+	sealed, err := box.Seal([]byte(value), aad(id))
+	if err != nil {
+		return err
+	}
+	mb, _ := json.Marshal(meta)
+	_, err = q.Exec(ctx, `update variables set next = $3, next_value_sealed = $4, updated_at = now() where workspace_id = $1 and id = $2`, wsID, id, mb, sealed)
+	return err
 }
