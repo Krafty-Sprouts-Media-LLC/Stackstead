@@ -7,6 +7,27 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-11-27
+
+What your own apps asked for when they were reviewed for the move. Update with the **Update** button; helpers update themselves.
+
+### Before you update
+- **Databases are pinned to their exact image** ([#734](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/734)). At a database's next deploy, its tag becomes the version plus the image it runs (shown as before, `PostgreSQL 18`). A later deploy, a restart or a new server keeps that image; only **Update…** moves it.
+- **Variable names starting with `STACKSTEAD_` are Stackstead's** ([#529](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/529)). New ones can't be set; one you already have keeps working.
+
+### Added
+- **Change a Redis's settings after it is made** ([#116](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/116)): its memory limit, what it does when memory is full, and how it keeps its data, in the database's **Settings**. It restarts once. Moving to **Every write** first has the running Redis write its file from the data it holds, so nothing is lost; moving to **None** asks first, because the restart empties it.
+- **Parts that share a Dockerfile are built once** ([#729](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/729)): a web part and its workers from the same commit, Dockerfile, target and build arguments build one image they all run.
+- **A deploy token can read the deploys it started** ([#735](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/735)): `GET /api/v1/deploy/<id>` gives the state, each part's tag, and why it failed, for a self-updater that starts with `?wait=false`.
+
+### Fixed
+- **Promoting a deploy group** runs it once, with each part's own image ([#137](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/137)). Before, a group was promoted once per part, its release step ran each time, and parts with different images got the first part's.
+- **No two services of an environment answer to one name** ([#374](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/374)): an extra name (kept from Dokploy) that is another service's name is refused, so requests are never split between two services.
+- **A variable that replaces one Stackstead sets says so** on its line ([#529](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/529)).
+- **The deploy dialog counts a deploy group's parts**, and knows a first deploy ([#130](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/130)).
+- **A CI run's address is a link** in the trigger log, and **Deploy from CI** shows the webhook with the deploy group's id ([#124](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/124)).
+- **Make your app ready** says how a part with no port gets a health check, how parts share a volume, and the variables Stackstead sets ([#719](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/719)).
+
 ## [1.2.0] - 2026-11-27
 
 Safer moves from Dokploy, servers and backups that don't trip over other software, honest DNS and reach checks, database updates you choose, and what your own apps asked for. Update with the **Update** button; helpers update themselves.
