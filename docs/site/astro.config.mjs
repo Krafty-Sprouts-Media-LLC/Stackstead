@@ -14,7 +14,7 @@ export default defineConfig({
 			plugins: [starlightLinksValidator()],
 			sidebar: [
 				{ label: 'Start here', items: ['', 'install-control-server', 'add-a-server', 'people-and-roles', 'connect-an-ai', 'the-assistant'] },
-				{ label: 'Run apps', items: ['add-an-app', 'run-an-app', 'build-from-git', 'deploy-from-ci', 'databases', 'domains', 'terminals', 'compose', 'move-from-dokploy'] },
+				{ label: 'Run apps', items: ['make-your-app-ready', 'add-an-app', 'run-an-app', 'build-from-git', 'deploy-from-ci', 'databases', 'domains', 'terminals', 'compose', 'move-from-dokploy'] },
 				{ label: 'Keep it running', items: ['alerts-and-uptime', 'notifications', 'mail'] },
 				{ label: 'Keep data safe', items: ['backups'] },
 				{ label: 'Help', items: ['troubleshooting'] },
