@@ -43,29 +43,41 @@ const gateFile = "/usr/local/sbin/stackstead-move-gate"
 // GateScript lets the move's key run only the commands a move sends (#579,
 // the owner's decision: the key must not be a root shell). It compares the
 // command, with its single-quoted values taken out, to the move's own
-// shapes; anything else, or anything chained on (; | & $( > <), is refused.
-// The quoted values are paths, container names and the queries psql runs
-// inside a database's own container.
+// shapes. Refused: a newline, a backslash, a double quote, a quoted value
+// that starts with "-" (it would become an option), and anything chained on
+// (; | & $( > < and backticks) outside the one fixed awk program. The
+// values that vary are paths, container names, and the SQL psql runs inside
+// a database's own container: they can read, but nothing runs on the host
+// beyond these commands.
 const GateScript = `#!/bin/sh
 c="$SSH_ORIGINAL_COMMAND"
+no() { echo "stackstead: this key may not run that" >&2; exit 1; }
 nl='
 '
-case "$c" in *"$nl"*) echo "stackstead: refused" >&2; exit 1 ;; esac
+case "$c" in *"$nl"*|*\\*|*\"*) no ;; esac
+case "$c" in *"'-"*) no ;; esac
 s=$(printf '%s' "$c" | sed "s/'[^']*'//g")
-case "$s" in *[\;\&\|\` + "`" + `\$\<\>\(\)]*) bad=1 ;; *) bad=0 ;; esac
+case "$s" in *[\;\&\|\` + "`" + `\$\<\>\(\)\{\}]*) bad=1 ;; *) bad=0 ;; esac
 ok=0
 case "$s" in
-  "command -v rsync"|"docker exec  psql -U  -d  -Atc "|"docker exec  pg_dumpall --globals-only -U "|"docker exec  pg_dump -Fc -U  -d "|"tar -C  -cf - ."|"docker save "|"du -sb "|"docker ps --filter  --format ") [ "$bad" = 0 ] && ok=1 ;;
-  "find  -type f -exec stat -c %s {} + | awk ") ok=1 ;;
+  "command -v rsync"|"docker exec  psql -U  -d  -Atc "|"docker exec  pg_dumpall --globals-only -U "|"docker exec  pg_dump -Fc -U  -d "|"tar -C  -cf - ."|"docker save "|"du -sb "|"docker ps --filter  --format ")
+    [ "$bad" = 0 ] && ok=1 ;;
+  "find  -type f -exec stat -c %s {} + | awk ")
+    # The awk program must be exactly the importer's: nothing else may run.
+    case "$c" in "find '"*"' -type f -exec stat -c %s {} + | awk '{n++; s+=\$1} END {print n+0, s+0}'") ok=1 ;; esac ;;
   "docker exec -i  sh -c ")
     case "$c" in
       *" sh -c 'read -r REDISCLI_AUTH; export REDISCLI_AUTH; redis-cli LASTSAVE'"|*" sh -c 'read -r REDISCLI_AUTH; export REDISCLI_AUTH; redis-cli BGSAVE'") ok=1 ;;
     esac ;;
   "sed -i  /root/.ssh/authorized_keys")
-    case "$c" in "sed -i '/stackstead-move-"*"/d' /root/.ssh/authorized_keys") ok=1 ;; esac ;;
-  "rsync --server --sender "*) [ "$bad" = 0 ] && ok=1 ;;
+    # Only the move's own id, so the sed script can't carry a command (sed's e).
+    id=${c#"sed -i '/stackstead-move-"}
+    id=${id%"/d' /root/.ssh/authorized_keys"}
+    case "$id" in ""|*[!0-9a-f-]*) ;; *) ok=1 ;; esac ;;
+  "rsync --server --sender "*)
+    case "$s" in *[!A-Za-z0-9\ .=,-]*) ;; *) ok=1 ;; esac ;;
 esac
-[ "$ok" = 1 ] || { echo "stackstead: this key may not run that" >&2; exit 1; }
+[ "$ok" = 1 ] || no
 exec sh -c "$c"
 `
 
