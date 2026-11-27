@@ -1,7 +1,7 @@
 // An app's own user against a real PostgreSQL: made with a SCRAM verifier
 // (the password never reaches the database), a name already used is said
-// as taken, signing in works and acts as the owner (tables stay the
-// owner's), ensure puts a removed user back and sets a new password, and
+// as taken, signing in works and acts as the data role, never a superuser
+// (#740; tables are the data role's), ensure puts a removed user back and sets a new password, and
 // drop gives what it owns to the owner and removes it.
 package agent
 
@@ -31,7 +31,7 @@ func TestAppUsers(t *testing.T) {
 			}
 		}
 		return d.ExecIn(ctx, name, []string{"psql", "-X", "-q", "-U", "shop", "-d", "orders", "-v", "ON_ERROR_STOP=1", "-f", "-"},
-			strings.NewReader(userSQL(op, user, "shop", v)), &bytes.Buffer{})
+			strings.NewReader(userSQL(op, user, "shop", "orders", v)), &bytes.Buffer{})
 	}
 	signIn := func(user, pw, sql string) (string, error) {
 		var out bytes.Buffer
@@ -49,11 +49,15 @@ func TestAppUsers(t *testing.T) {
 	if _, err := signIn("telema_web", pw, "create table made_by_app (id int)"); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := signIn("telema_web", pw, "select current_user"); err != nil || out != "shop" {
+	if out, err := signIn("telema_web", pw, "select current_user"); err != nil || out != "shop_data" {
 		t.Fatalf("sign in = %q %v", out, err)
 	}
-	if out, _ := signIn("telema_web", pw, "select tableowner from pg_tables where tablename = 'made_by_app'"); out != "shop" {
-		t.Fatalf("the app's table is owned by %q, want the owner", out)
+	// #740: the app's sessions are never a superuser.
+	if out, _ := signIn("telema_web", pw, "select current_setting('is_superuser')"); out != "off" {
+		t.Fatalf("the app's session is a superuser: is_superuser = %q", out)
+	}
+	if out, _ := signIn("telema_web", pw, "select tableowner from pg_tables where tablename = 'made_by_app'"); out != "shop_data" {
+		t.Fatalf("the app's table is owned by %q, want the data role", out)
 	}
 	if out, _ := signIn("telema_web", "wrong-password-xyz", "select 1"); !strings.Contains(out, "password authentication failed") {
 		t.Fatalf("a wrong password = %q", out)
