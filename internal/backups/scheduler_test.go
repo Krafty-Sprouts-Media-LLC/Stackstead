@@ -7,6 +7,7 @@ package backups_test
 
 import (
 	"context"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -655,6 +656,32 @@ func TestWeeklyPrune(t *testing.T) {
 	x.tick(t, at(2, 0).Add(8*24*time.Hour))
 	if n := count(); n != 2 {
 		t.Fatalf("prunes a week later = %d, want 2", n)
+	}
+}
+
+// #601: the weekly prune reads back a share of the data, and damage it
+// finds is kept on the storage.
+func TestWeeklyPruneVerifiesAndKeepsDamage(t *testing.T) {
+	x := newSched(t)
+	var share string
+	x.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackupForget && j.Backup.Prune && len(j.Backup.ForgetIDs) == 0 {
+			share = j.Backup.Verify
+			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{Damage: "The stored data is damaged: pack 1a2b not found."}}, true
+		}
+		return proto.JobResult{}, false
+	}
+	x.tick(t, at(2, 0))
+	x.s.Wait()
+	if !regexp.MustCompile(`^[1-9][0-9]?/52$`).MatchString(share) {
+		t.Fatalf("verify share = %q", share)
+	}
+	st, err := backups.GetStorage(context.Background(), x.pool, x.ws, x.st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(st.Damage, "pack 1a2b not found") || st.VerifiedAt == nil {
+		t.Fatalf("storage after the check = %q at %v", st.Damage, st.VerifiedAt)
 	}
 }
 

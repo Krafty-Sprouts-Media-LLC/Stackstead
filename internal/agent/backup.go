@@ -152,9 +152,22 @@ func (r *Reconciler) backupJob(ctx context.Context, j proto.Job, logs func(proto
 	case proto.JobBackup:
 		return r.backupParts(ctx, res, b, pw, say)
 	case proto.JobBackupForget:
+		if b.Verify != "" && !verifyShare.MatchString(b.Verify) {
+			return fail("%q is not a share of the data to check.", b.Verify)
+		}
 		say("Removing restore points past their keep date…")
 		if err := r.forget(ctx, b, pw); err != nil {
 			return fail("%s", resticMessage(err))
+		}
+		if b.Verify != "" {
+			say("Reading back part of the stored data…")
+			// The prune worked either way: a check that could not run is
+			// said in Detail and tried again next week.
+			if damage, err := r.verifyRepo(ctx, b, pw); err != nil {
+				res.Detail = err.Error()
+			} else {
+				res.Backup = &proto.BackupResult{Damage: damage}
+			}
 		}
 		return res
 	case proto.JobBackupTag:
@@ -472,6 +485,27 @@ func (r *Reconciler) backupDatabase(ctx context.Context, b *proto.BackupJob, pw 
 	_, err = r.Restic.Run(ctx, b.Repo, pw, append(base, "--stdin", "--stdin-filename", file), nil, pr, out)
 	_ = pr.CloseWithError(io.ErrClosedPipe) // a dump still writing stops
 	return err
+}
+
+// verifyShare is a share of the data for restic check, as "n/m".
+var verifyShare = regexp.MustCompile(`^[1-9][0-9]{0,2}/[1-9][0-9]{0,2}$`)
+
+// verifyRepo reads back one share of a repository's data (#601). Damage
+// restic finds is returned as words; a check that could not run (another
+// server held the lock past the wait, the storage unreachable) is an error,
+// so it is tried again next week and not reported as damage.
+func (r *Reconciler) verifyRepo(ctx context.Context, b *proto.BackupJob, pw []byte) (string, error) {
+	_, err := r.Restic.Run(ctx, b.Repo, pw, []string{"check", "--read-data-subset", b.Verify}, nil, nil, io.Discard)
+	if err == nil {
+		return "", nil
+	}
+	// restic check exits 1 when it found damage; other codes (11: no lock,
+	// 10: no repository) and errors before it ran are not damage.
+	var ee *docker.ExitError
+	if errors.As(err, &ee) && ee.Code == 1 && !strings.Contains(ee.Stderr, "lock") {
+		return "The stored data is damaged: " + resticMessage(err), nil
+	}
+	return "", fmt.Errorf("the storage check could not run: %s", resticMessage(err))
 }
 
 // liveDBFiles are file names only a database engine's data folder holds

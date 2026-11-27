@@ -300,6 +300,27 @@ describe('Backups', () => {
 		expect(within(dialog).getByText(/the bucket refused the delete\. Backups still work/)).toBeInTheDocument()
 	})
 
+	it('a storage whose stored data is damaged says so first (#601)', async () => {
+		api('owner', {
+			[`GET ${W}/backups/storages`]: {
+				body: {
+					storages: [
+						{
+							...STORAGES.storages[0],
+							cleanupError: 'Removing old restore points did not finish.',
+							damage: 'The stored data is damaged: pack 1a2b not found.',
+						},
+					],
+				},
+			},
+		})
+		const dialog = await panel('bk-store')
+		expect(await within(dialog).findByText('Data damaged')).toBeInTheDocument()
+		expect(
+			within(dialog).getByText(/pack 1a2b not found\. Backups made since may depend on missing data/),
+		).toBeInTheDocument()
+	})
+
 	it('add storage stays unusable until its test passes', async () => {
 		const tests: unknown[] = []
 		api('owner', {
