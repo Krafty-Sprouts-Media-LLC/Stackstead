@@ -128,8 +128,9 @@ type BuildJob struct {
 	// Builder is how the image is built: "" or "dockerfile" with the
 	// Dockerfile, "railpack" without one.
 	Builder    string            `json:"builder,omitempty"`
-	Dockerfile string            `json:"dockerfile"` // relative to the repository's root
-	Context    string            `json:"context"`    // the build folder, relative to the root
+	Dockerfile string            `json:"dockerfile"`       // relative to the repository's root
+	Target     string            `json:"target,omitempty"` // the Dockerfile stage to build; "" builds the last
+	Context    string            `json:"context"`          // the build folder, relative to the root
 	Tag        string            `json:"tag"`
 	Args       map[string]string `json:"args,omitempty"`
 	Secrets    map[string]string `json:"secrets,omitempty"`

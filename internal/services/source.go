@@ -72,7 +72,10 @@ type GitSource struct {
 	Builder string `json:"builder,omitempty"`
 	// Dockerfile and Context are paths inside the repository.
 	Dockerfile string `json:"dockerfile,omitempty"`
-	Context    string `json:"context,omitempty"`
+	// Target is the Dockerfile stage this part builds (FROM ... AS name);
+	// empty builds the last stage (#714).
+	Target  string `json:"target,omitempty"`
+	Context string `json:"context,omitempty"`
 	// WatchPaths are globs; a push deploys only when it touches one. Empty
 	// means every push.
 	WatchPaths []string          `json:"watchPaths,omitempty"`
@@ -127,6 +130,9 @@ func repoRelative(p, fallback, what string) (string, error) {
 	return path.Clean(p), nil
 }
 
+// stageName is a Dockerfile stage name as Docker accepts it.
+var stageName = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$`)
+
 // BuilderRailpack builds without a Dockerfile.
 const BuilderRailpack = "railpack"
 
@@ -149,6 +155,9 @@ func checkGit(g GitSource) (GitSource, error) {
 	}
 	if g.Context, err = repoRelative(g.Context, ".", "the build folder"); err != nil {
 		return GitSource{}, err
+	}
+	if g.Target = strings.TrimSpace(g.Target); g.Target != "" && !stageName.MatchString(g.Target) {
+		return GitSource{}, actions.Invalid("Give the Dockerfile stage as its name after AS, for example worker.")
 	}
 
 	var watch []string

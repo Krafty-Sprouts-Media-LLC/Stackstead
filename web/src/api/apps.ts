@@ -65,6 +65,8 @@ export type ServiceGroup = {
 	id: string
 	name: string
 	releaseCommand: string[] | null
+	beforeRelease?: string[] | null
+	afterDeploy?: string[] | null
 	watchPattern: string
 	watchEvery: string
 }
@@ -93,6 +95,8 @@ export type GitSource = {
 	repoId?: number
 	fullName?: string
 	dockerfile?: string
+	/** The Dockerfile stage this part builds; empty builds the last (#714). */
+	target?: string
 	context?: string
 	watchPaths?: string[]
 	buildArgs?: Record<string, string>

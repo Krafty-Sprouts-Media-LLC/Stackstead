@@ -74,7 +74,20 @@ export const logDownload = (ws: string, id: string, key: string) =>
 export const isLive = live
 
 /** The order of the top-level steps. */
-const ORDER = ['queued', 'clone', 'build', 'checks', 'snapshot', 'pull', 'release', 'start', 'switch', 'stop']
+const ORDER = [
+	'queued',
+	'clone',
+	'build',
+	'checks',
+	'before',
+	'snapshot',
+	'pull',
+	'release',
+	'start',
+	'switch',
+	'stop',
+	'after',
+]
 const PARTS: Record<string, string> = {
 	build: 'build',
 	checks: 'checks',
@@ -91,6 +104,8 @@ export const STEP_LABEL: Record<string, string> = {
 	snapshot: 'Snapshot',
 	pull: 'Download',
 	release: 'Release step',
+	before: 'Before',
+	after: 'After',
 	start: 'Start and check',
 	health: 'Start and check',
 	switch: 'Switch',

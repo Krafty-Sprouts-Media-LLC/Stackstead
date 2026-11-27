@@ -37,11 +37,13 @@ import { atLeast, useCurrentWorkspace } from '@/workspace'
 const STEPS: [key: string, name: string][] = [
 	['checks', 'Checks'],
 	['pull', 'Pull'],
+	['before', 'Before'],
 	['release', 'Release step'],
 	['start', 'Start new copies'],
 	['health', 'Health check'],
 	['switch', 'Switch'],
 	['stop', 'Stop old copies'],
+	['after', 'After'],
 ]
 
 const STEP_NAME: Record<string, string> = Object.fromEntries(STEPS)

@@ -179,20 +179,67 @@ func Routes(ctx context.Context, q db.Querier, serverID uuid.UUID, svcs []proto.
 	return out, nil
 }
 
-// Automatic gives PUBLIC_URL: the first own domain, else the temporary address.
-func Automatic(ctx context.Context, q db.Querier, s services.Service) (map[string]variables.Automatic, error) {
+// address is a part's public address: its first own domain, else its
+// temporary address, else "".
+func address(ctx context.Context, q db.Querier, s services.Service) (string, error) {
 	own, err := OfService(ctx, q, s.ID)
+	if err != nil {
+		return "", err
+	}
+	if len(own) > 0 {
+		return own[0].Host, nil
+	}
+	return Temporary(ctx, q, s), nil
+}
+
+// URLName is the variable that carries a part's address to the other parts
+// of its environment: STACKSTEAD_URL_ and its name in capitals, other
+// characters as _ ("web-api" gives STACKSTEAD_URL_WEB_API).
+func URLName(part string) string {
+	var b strings.Builder
+	b.WriteString("STACKSTEAD_URL_")
+	for _, r := range strings.ToUpper(part) {
+		if (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	return b.String()
+}
+
+// Automatic gives PUBLIC_URL, the part's own address, and STACKSTEAD_URL_<PART>
+// for every part of its environment with an address, itself included, so a
+// worker can build links to the web part (#717). A part points its own
+// variable at one with a reference: APP_URL=${STACKSTEAD_URL_WEB}.
+func Automatic(ctx context.Context, q db.Querier, s services.Service) (map[string]variables.Automatic, error) {
+	out := map[string]variables.Automatic{}
+	host, err := address(ctx, q, s)
 	if err != nil {
 		return nil, err
 	}
-	host := Temporary(ctx, q, s)
-	if len(own) > 0 {
-		host = own[0].Host
+	if host != "" {
+		out["PUBLIC_URL"] = variables.Automatic{Value: "https://" + host}
 	}
-	if host == "" {
+	parts, err := services.InEnvironment(ctx, q, s.WorkspaceID, s.EnvironmentID)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range parts {
+		h := host
+		if p.ID != s.ID {
+			if h, err = address(ctx, q, p); err != nil {
+				return nil, err
+			}
+		}
+		if h != "" {
+			out[URLName(p.Name)] = variables.Automatic{Value: "https://" + h}
+		}
+	}
+	if len(out) == 0 {
 		return nil, nil
 	}
-	return map[string]variables.Automatic{"PUBLIC_URL": {Value: "https://" + host}}, nil
+	return out, nil
 }
 
 // DNSWarnings is the pre-deploy check that own domains point here. It only

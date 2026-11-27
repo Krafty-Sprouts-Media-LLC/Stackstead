@@ -453,7 +453,7 @@ func (r *deployRun) buildOne(ctx context.Context, p Plan, server uuid.UUID, arch
 		platform = "linux/" + arch
 	}
 	job := proto.BuildJob{RepoURL: strings.TrimRight(gh.Client.Web, "/") + "/" + b.Repo + ".git", Commit: b.Commit, Token: tok, Builder: g.Builder,
-		Dockerfile: g.Dockerfile, Context: g.Context, Tag: b.Image, Args: g.BuildArgs, Secrets: secrets, Platform: platform, StepKey: key}
+		Dockerfile: g.Dockerfile, Target: g.Target, Context: g.Context, Tag: b.Image, Args: BuildArgs(g.BuildArgs, b.Commit), Secrets: secrets, Platform: platform, StepKey: key}
 	if push := r.e.d.BuildPush; push != nil {
 		target, err := push(ctx, r.e.d.Pool, r.d.WorkspaceID, b.Image)
 		if err != nil {
@@ -930,4 +930,17 @@ func servicesByID(ctx context.Context, q pgx.Tx, ws uuid.UUID, ids []uuid.UUID) 
 		out = append(out, s)
 	}
 	return out, nil
+}
+
+// BuildArgs is a part's build arguments with STACKSTEAD_COMMIT, the commit
+// being built (#728); one the part sets itself wins.
+func BuildArgs(args map[string]string, commit string) map[string]string {
+	out := make(map[string]string, len(args)+1)
+	if commit != "" {
+		out["STACKSTEAD_COMMIT"] = commit
+	}
+	for k, v := range args {
+		out[k] = v
+	}
+	return out
 }
