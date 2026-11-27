@@ -377,6 +377,28 @@ func TestBackupSQLiteDetected(t *testing.T) {
 	}
 }
 
+// #599: a volume holding a MySQL, MongoDB or PostgreSQL data folder is named,
+// and a server engine wins over a SQLite file beside it.
+func TestBackupLiveDatabaseNamed(t *testing.T) {
+	for file, want := range map[string]string{"ibdata1": "MySQL", "WiredTiger": "MongoDB", "PG_VERSION": "PostgreSQL", "notes.sqlite": "SQLite", "readme.txt": ""} {
+		h := newHelperWorld(t)
+		base := h.f.answer
+		h.f.answer = func(args []string, in []byte) (string, error) {
+			if args[0] == "ls" {
+				return `{"struct_type":"node","name":"app.db","type":"file"}` + "\n" + `{"struct_type":"node","name":"` + file + `","type":"file"}` + "\n", nil
+			}
+			return base(args, in)
+		}
+		res := h.job(proto.JobBackup, proto.BackupJob{Parts: []string{"volumes"}, Volumes: []string{"v"}, Tags: []string{"service:s"}})
+		if want == "" {
+			want = "SQLite" // app.db is there too
+		}
+		if !res.OK || res.Backup.LiveDB != want || !res.Backup.SQLite {
+			t.Fatalf("%s: liveDb = %q, want %q (%s)", file, res.Backup.LiveDB, want, res.Message)
+		}
+	}
+}
+
 func TestBackupWithBadWrapFails(t *testing.T) {
 	h := newHelperWorld(t)
 	res := h.job(proto.JobBackup, proto.BackupJob{Parts: []string{"settings"}, Settings: []byte("{}"), Wrapped: []byte("not a wrap at all")})

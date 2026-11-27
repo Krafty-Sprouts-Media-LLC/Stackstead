@@ -98,8 +98,12 @@ type BackupResult struct {
 	RepoBytes   int64             `json:"repoBytes,omitempty"`   // the repository's size
 	Wraps       [][]byte          `json:"wraps,omitempty"`       // in WrapTo's order
 	Tables      []Count           `json:"tables,omitempty"`
-	SQLite      bool              `json:"sqlite,omitempty"` // a backed-up volume holds a .db or .sqlite file
-	Settings    []byte            `json:"settings,omitempty"`
+	SQLite      bool              `json:"sqlite,omitempty"` // a backed-up volume holds a live database's files (LiveDB says which)
+	// LiveDB names the database engine whose files a backed-up volume holds
+	// ("SQLite", "MySQL", "MongoDB", "PostgreSQL"), or "" (#599). Copied while
+	// the app runs, such files may not start again.
+	LiveDB   string `json:"liveDb,omitempty"`
+	Settings []byte `json:"settings,omitempty"`
 	// Saved is what this backup counted (tables, keys or files). Nil when
 	// the helper did not count (settings, or an older helper).
 	Saved *BackupSaved `json:"saved,omitempty"`

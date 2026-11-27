@@ -508,8 +508,12 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 		s.d.logf("backups: could not record run %s: %v", r.ID, err)
 		return
 	}
-	if res.Backup.SQLite {
-		_, _ = s.d.Pool.Exec(ctx, `update backup_runs set sqlite = true where id = $1`, r.ID)
+	if res.Backup.SQLite || res.Backup.LiveDB != "" {
+		engine := res.Backup.LiveDB
+		if engine == "" {
+			engine = "SQLite" // an older helper only says sqlite
+		}
+		_, _ = s.d.Pool.Exec(ctx, `update backup_runs set sqlite = true, live_db = $2 where id = $1`, r.ID, engine)
 	}
 	if r.Part == PartVolumes && j.Backup != nil {
 		_, _ = s.d.Pool.Exec(ctx, `update backup_runs set volumes = $2 where id = $1`, r.ID, j.Backup.Volumes)
