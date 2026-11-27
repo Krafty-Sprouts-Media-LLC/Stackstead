@@ -79,6 +79,10 @@ type EngineDeps struct {
 	// timeline it spools from a server (backups.Deps.ArchiveFor), and false
 	// when it does not; nil sends none.
 	Archive func(ctx context.Context, q db.Querier, serverID uuid.UUID, s services.Service) ([]proto.Archive, bool)
+	// Moment names a moment of a database that keeps every change before a
+	// release step (backups.Deps.NameMoment, Phase 9 point-in-time task 4),
+	// waiting until it is safely sent; nil names none.
+	Moment func(ctx context.Context, ws uuid.UUID, db services.Service, name string) error
 	// Auth gives the registry login for an image.
 	Auth func(ctx context.Context, q db.Querier, wsID uuid.UUID, image string) (*proto.RegistryAuth, error)
 	// Digest gives what an image's tag points at now (promote deploys exactly that).

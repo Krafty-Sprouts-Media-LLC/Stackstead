@@ -221,7 +221,16 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		// Where each database that keeps every change sends it (Phase 9
 		// point-in-time): its storage and the key wrapped to its server.
 		Archive: (&backups.Deps{Pool: pool, Box: box, Logf: logf}).ArchiveFor,
-		Checks:  []deploys.Check{registry.ImageCheck(registry.Client{}, box), domains.DNSWarnings(net.DefaultResolver)},
+		// A moment before each release step (Phase 9 point-in-time, task 4).
+		Moment: func(ctx context.Context, ws uuid.UUID, db services.Service, name string) error {
+			bd := walDeps.Load()
+			if bd == nil {
+				return errors.New("the control server is still starting")
+			}
+			_, err := bd.NameMoment(ctx, bd.Pool, actions.Actor{Kind: actions.ActorSystem, Label: "Stackstead"}, ws, db.ID, name, true)
+			return err
+		},
+		Checks: []deploys.Check{registry.ImageCheck(registry.Client{}, box), domains.DNSWarnings(net.DefaultResolver)},
 		Automatic: func(ctx context.Context, q db.Querier, s services.Service) (map[string]variables.Automatic, error) {
 			out, err := databases.Automatic(box)(ctx, q, s)
 			if err != nil {
