@@ -125,6 +125,39 @@ func (r *Runner) Switch(ctx context.Context, wsID, moveID uuid.UUID, itemIDs []u
 			fail(it, "Switch it together with its database ("+strings.Join(behind, ", ")+"), so its writes are not lost.")
 		}
 	}
+	// A database switches with every app of its environment that is not
+	// switched yet: switched ahead of one, it loses what that app writes to
+	// Dokploy's copy after the last copy (#574). An app whose database stays
+	// back stays back too.
+	pickedIDs := ids(picked)
+	for _, db := range picked {
+		if !isDatabase(db) {
+			continue
+		}
+		var writers []string
+		for _, a := range s.items {
+			if isDatabase(a) || envOf[a.ID] != envOf[db.ID] || a.State == "switched" {
+				continue
+			}
+			if _, bad := failed[a.ID]; containsID(pickedIDs, a.ID) && !bad {
+				continue
+			}
+			writers = append(writers, a.Name)
+		}
+		if len(writers) > 0 {
+			fail(db, "Switch it together with the apps that use it ("+strings.Join(writers, ", ")+"): switched ahead of them, it would lose what they write after its last copy.")
+		}
+	}
+	for _, it := range picked {
+		if isDatabase(it) {
+			continue
+		}
+		for _, db := range picked {
+			if _, bad := failed[db.ID]; bad && isDatabase(db) && envOf[db.ID] == envOf[it.ID] {
+				fail(it, "Its database "+db.Name+" is not switching now, so it stays on Dokploy with it.")
+			}
+		}
+	}
 	var going []storedItem
 	for _, it := range picked {
 		if _, bad := failed[it.ID]; !bad {

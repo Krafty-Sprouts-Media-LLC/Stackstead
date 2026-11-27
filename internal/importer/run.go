@@ -15,7 +15,11 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -26,6 +30,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -393,6 +398,7 @@ func (r *Runner) Copy(ctx context.Context, wsID, moveID uuid.UUID, only []uuid.U
 			s.setState(w.item.ID, "copied", "", size)
 		}
 	}
+	p.webServices = s.holdLive(wsID, p.webServices)
 	if err := r.deploy(ctx, wsID, p.webServices, "web services"); err != nil {
 		failed = errors.Join(failed, err)
 	}
@@ -471,4 +477,82 @@ func (r *Runner) Recover(ctx context.Context) {
 		where state in ('copying', 'switching')`); err != nil {
 		r.logf("import: recovering interrupted moves: %v", err)
 	}
+}
+
+// sideEffectName is a variable that makes an app act on the outside world:
+// send real email, take payments, call webhooks.
+var sideEffectName = regexp.MustCompile(`(?i)smtp|mail|stripe|paystack|flutterwave|twilio|webhook`)
+
+// LiveRefs names the variables whose value points at one of hosts (the
+// Dokploy server): a temporary copy started with them would read and write
+// the live data there (#576).
+func LiveRefs(vars map[string]string, hosts []string) []string {
+	var out []string
+	for name, v := range vars {
+		for _, h := range hosts {
+			if h == "" {
+				continue
+			}
+			if regexp.MustCompile(`(^|[^0-9A-Za-z.-])` + regexp.QuoteMeta(h) + `($|[^0-9A-Za-z-])`).MatchString(v) {
+				out = append(out, name)
+				break
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// SideEffects names the variables that would make a temporary copy act on
+// the outside world.
+func SideEffects(vars map[string]string) []string {
+	var out []string
+	for name, v := range vars {
+		if v != "" && sideEffectName.MatchString(name) {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// holdLive keeps back the temporary copies whose variables point at a
+// Dokploy server, and notes on the others the variables that would make
+// them send email, take payments or call webhooks from here.
+func (s *session) holdLive(wsID uuid.UUID, web map[uuid.UUID][]uuid.UUID) map[uuid.UUID][]uuid.UUID {
+	var hosts []string
+	for _, h := range s.byServer {
+		hosts = append(hosts, h.Address)
+	}
+	if u, err := url.Parse(s.m.DokployURL); err == nil && u.Hostname() != "" {
+		hosts = append(hosts, u.Hostname())
+	}
+	itemOf := map[uuid.UUID]storedItem{}
+	for _, it := range s.items {
+		if it.ServiceID != nil {
+			itemOf[*it.ServiceID] = it
+		}
+	}
+	out := map[uuid.UUID][]uuid.UUID{}
+	for env, svcs := range web {
+		for _, svc := range svcs {
+			res, err := variables.Resolve(s.ctx, s.r.Pool, s.r.Box, wsID, svc, nil, variables.Next)
+			it, known := itemOf[svc]
+			if err != nil {
+				out[env] = append(out[env], svc)
+				continue
+			}
+			if live := LiveRefs(res.Env, hosts); len(live) > 0 {
+				if known {
+					s.setState(it.ID, "copied", "Not started here: "+strings.Join(live, ", ")+" point at the Dokploy server, so this copy would read and write the live data. Change them in its Variables, then start it.", 0)
+				}
+				continue
+			}
+			if fx := SideEffects(res.Env); len(fx) > 0 && known {
+				s.setState(it.ID, "copied", "Started with "+strings.Join(fx, ", ")+" as on Dokploy: this copy can send real email, take payments or call webhooks.", 0)
+			}
+			out[env] = append(out[env], svc)
+		}
+	}
+	return out
 }

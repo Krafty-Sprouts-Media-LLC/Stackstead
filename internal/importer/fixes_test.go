@@ -207,3 +207,19 @@ func TestSharedVolumePlannedOnce(t *testing.T) {
 		t.Fatalf("the shared volume is planned %d times", n)
 	}
 }
+
+// #574: a database never switches ahead of an app that still writes to it.
+func TestDatabaseDoesNotSwitchAheadOfItsApps(t *testing.T) {
+	w := newWorld(t)
+	id, _, s := w.switchReady(t)
+	db := w.itemID(t, id, "postgres:pg1")
+	_ = w.runner.Switch(context.Background(), w.ws, uuid.MustParse(id), []uuid.UUID{uuid.MustParse(db)})
+	if state, detail := w.itemState(t, db); state != "failed" || !strings.Contains(detail, "together with the apps") {
+		t.Fatalf("the database alone is %s (%s)", state, detail)
+	}
+	for _, l := range s.log {
+		if strings.Contains(l, ".stop") {
+			t.Fatalf("something was stopped on Dokploy: %v", s.log)
+		}
+	}
+}
