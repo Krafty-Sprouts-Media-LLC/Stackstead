@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-11-27
+
+Stackstead 1.0: all ten phases are built. New in this release: going back to any second of a PostgreSQL database, database tools (numbers, look inside, a user per app, major upgrades), alerts that know what is usual and when a disk will be full, mail for your apps and for Stackstead's own invitations and password resets, and the whole dashboard rebuilt to the v6 design. Update with the **Update** button; helpers update themselves.
+
 ### Before you update
 - **Each linked app moves to its own database user at its next deploy.** Until its user has signed in, the app keeps the shared database user. Nothing needs doing; a failed sign-in shows on the part panel and in Alerts.
 - **Slow-query tracking needs Turn on once on existing PostgreSQL databases.** It restarts the database one time and keeps its data. New databases have it from the start.
@@ -27,6 +31,12 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 - **Name this moment.** On a PostgreSQL part, before a migration or an import. It is stored only once it is safely sent. Stackstead names one itself before each deploy's release step.
 - **An alert when sending stops**, saying how far back you can still go. If sending stays down long enough to fill the server, the database is kept running and the changes waiting are dropped; the alert and Activity say where going back ends.
 - **Forgot your password?** With an installation mail service, Sign in emails a link that works once, for 30 minutes. Two-step sign-in is still asked afterwards.
+
+### Changed
+- **The dashboard is rebuilt to the v6 design throughout.** An app is one page: its Overview with the parts map and part panel, and Variables, Domains, Metrics, Deployments and Settings for the whole app, with no part picker. Also Environments with Previews, Logs with levels, Pause and Follow, the Stackstead way, Home, the control server's Overview and Settings, People, Backups' Restore and Addresses. Restart an app or one part from its More menu.
+
+### Known issues
+- Certificates obtained through DNS (Cloudflare) are not renewed yet ([#556](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/556)). The outside-assumptions audit's findings are listed in [#608](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/608).
 
 ## [0.9.0-rc.1] - 2026-11-26
 
