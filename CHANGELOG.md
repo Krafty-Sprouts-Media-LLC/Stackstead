@@ -10,6 +10,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 ### Before you update
 - **Each linked app moves to its own database user at its next deploy.** Until its user has signed in, the app keeps the shared database user. Nothing needs doing; a failed sign-in shows on the part panel and in Alerts.
 - **Slow-query tracking needs Turn on once on existing PostgreSQL databases.** It restarts the database one time and keeps its data. New databases have it from the start.
+- **Going back to any second needs Turn on once on existing PostgreSQL databases.** It restarts the database one time and keeps its data. New databases keep every change from the start. Going back starts after that night's base backup. The changes and base backups of the last 7 days use space in the policy's first storage.
 - **The disk alert is now a forecast.** A disk over 85% full that is not filling no longer raises an alert. You hear when, at its pace over the last 7 days, it will be full within 14 days (Tell me today), or within 3 days (Wake me). **Disk nearly full** at 95% is unchanged.
 
 ### Added
@@ -22,6 +23,9 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 - **Mail for your apps.** A workspace's mail service can send for its apps with a separate **key for apps**, so an app can never send Stackstead's own mail. Turn on **Use the workspace's mail** on an app part and its `MAIL_*` (Laravel) or `SMTP_*` (Node) settings are filled at its next deploy; an app that sets any of them itself keeps its own. The Stackstead way offers it to apps with their own mail server. Guide: [Mail](/mail/).
 - **Settings, Mail.** The provider, the address it sends from, the key for apps, the apps that send through it, and the domain's SPF, DKIM and DMARC, checked every hour. Stackstead only looks the records up, never changes them. **Send a test** also says which port answered.
 - **Invitations by email.** With a mail service, each invited person gets their link by email; the dialog still shows it to copy.
+- **Go back to any second of a PostgreSQL database.** Every change is sent to the policy's first storage as it happens, encrypted on your server. No storage secret or key is ever inside the database's container. Restore offers **a moment you choose**, to the second, or **a named moment**, still into a test copy first. Backups and the part panel say how far back it can go, measured from what the storage confirmed. Guide: [Backups](/backups/#going-back-to-any-second).
+- **Name this moment.** On a PostgreSQL part, before a migration or an import. It is stored only once it is safely sent. Stackstead names one itself before each deploy's release step.
+- **An alert when sending stops**, saying how far back you can still go. If sending stays down long enough to fill the server, the database is kept running and the changes waiting are dropped; the alert and Activity say where going back ends.
 - **Forgot your password?** With an installation mail service, Sign in emails a link that works once, for 30 minutes. Two-step sign-in is still asked afterwards.
 
 ## [0.9.0-rc.1] - 2026-11-26
