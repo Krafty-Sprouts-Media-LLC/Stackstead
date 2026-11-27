@@ -1645,6 +1645,7 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 	e.registerRestartActions(reg)
 	e.registerStatementsAction(reg)
 	e.registerDBUpdateActions(reg)
+	e.registerRedisSettingsAction(reg)
 	e.registerArchiveAction(reg)
 	e.reg = reg
 }

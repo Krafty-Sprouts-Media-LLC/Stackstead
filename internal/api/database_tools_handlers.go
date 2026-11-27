@@ -30,6 +30,10 @@ func (s *server) mountDatabaseTools(h func(string, http.HandlerFunc)) {
 	h("POST /api/v1/workspaces/{ws}/databases/{id}/update/dismiss", sess(func(w http.ResponseWriter, r *http.Request) {
 		s.runWithPath(w, r, "database.update.dismiss", 200, map[string]string{"id": "databaseId"})
 	}))
+	// A Redis's settings changed after it was made (#116).
+	h("PUT /api/v1/workspaces/{ws}/databases/{id}/redis", sess(func(w http.ResponseWriter, r *http.Request) {
+		s.runWithPath(w, r, "database.redis.settings", 200, map[string]string{"id": "databaseId"})
+	}))
 }
 
 // databaseVersion says which version a database runs exactly, the newest

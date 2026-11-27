@@ -19,6 +19,7 @@ description: Add a managed PostgreSQL or Redis database, link it to your apps, r
 4. Choose the **Engine**:
    - **PostgreSQL**, with **Version** 16, 17 or 18. Tick **With pgvector** for the pgvector extension.
    - **Redis**, version 8. Pick **Persistence**: **Snapshots (rdb)** (saved every few minutes), **Every write (aof)** (nothing is lost, a little slower) or **None** (a restart empties it: a cache). Pick what happens **When memory is full** and an optional memory limit. noeviction is safest for data you need; allkeys-lru suits a cache.
+     These can change later, in the database's **Settings** (owners and admins): it restarts once with them. Moving to **Every write** first has the running Redis write its file from the data it holds, so nothing is lost (a Redis simply restarted that way would start empty); moving to **Snapshots** saves one first; moving to **None** asks first, because the restart empties it.
 5. Choose **Create database**.
 6. Deploy the environment from its staged changes bar. The database starts new and empty with that deploy.
 
