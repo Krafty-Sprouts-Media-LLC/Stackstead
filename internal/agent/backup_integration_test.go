@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"io"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -203,6 +204,8 @@ func TestRestoreRoundTrip(t *testing.T) {
 	}
 	startPostgres(t, w.d, "db-rt", "ss-db-rt-"+stamp)
 	psql(t, w.d, "ss-db-rt-"+stamp, "create table orders (id int); insert into orders values (1), (2), (3)")
+	// A table outside public counts on both sides of the restore test (#603).
+	psql(t, w.d, "ss-db-rt-"+stamp, "create schema billing; create table billing.invoices (id int); insert into billing.invoices values (1)")
 	if res := w.job(t, proto.JobStorageCheck, proto.BackupJob{}); !res.OK {
 		t.Fatalf("storage check: %s", res.Message)
 	}
@@ -228,7 +231,8 @@ func TestRestoreRoundTrip(t *testing.T) {
 	startPostgres(t, w.d, "db-rt-copy", "ss-db-rt-copy-"+stamp)
 	r := w.job(t, proto.JobBackupRestore, proto.BackupJob{SnapshotID: snaps["database"],
 		Into: &proto.RestoreTarget{Database: &proto.DBRef{ServiceID: "db-rt-copy", Engine: "postgres"}}})
-	if !r.OK || len(r.Backup.Tables) != 1 || r.Backup.Tables[0] != (proto.Count{Name: "orders", N: 3}) {
+	want := []proto.Count{{Name: "billing.invoices", N: 1}, {Name: "orders", N: 3}}
+	if !r.OK || !slices.Equal(r.Backup.Tables, want) || r.Backup.Saved == nil || r.Backup.Saved.Tables != 2 {
 		t.Fatalf("restore database: %+v", r)
 	}
 	if got := psql(t, w.d, "ss-db-rt-copy-"+stamp, "select count(*) from orders"); got != "3" {

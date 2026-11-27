@@ -234,6 +234,28 @@ func TestReplacedVolumesRemovedAfter7Days(t *testing.T) {
 	}
 }
 
+// #602: a replaced volume that a service's settings name again (put back
+// by hand, the service stopped) is kept.
+func TestReplacedVolumeStillNamedIsKept(t *testing.T) {
+	a := newApplyWorld(t)
+	var before string
+	if err := a.pool.QueryRow(context.Background(), `select settings->'volumes'->0->>'name' from services where id = $1`, a.notes).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	id := a.ready(t, []string{"volumes"})
+	a.apply(t, id)
+	if _, err := a.pool.Exec(context.Background(), `update services set settings = jsonb_set(settings, '{volumes,0,name}', to_jsonb($2::text)) where id = $1`, a.notes, before); err != nil {
+		t.Fatal(err)
+	}
+	a.tick(t, a.now.Add(8*24*time.Hour))
+	a.d.WaitRestores()
+	for _, j := range a.f.sent {
+		if j.Kind == proto.JobVolumeRemove && slices.Contains(j.Backup.Volumes, before) {
+			t.Fatalf("removed %s, which the settings name again", before)
+		}
+	}
+}
+
 func TestUndoPutsVolumesBack(t *testing.T) {
 	a := newApplyWorld(t)
 	before := a.settings(t, a.notes)

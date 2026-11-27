@@ -470,9 +470,33 @@ func (d *Deps) removeReplaced(ctx context.Context, now time.Time) error {
 			return err
 		}
 		ws, server := x.WorkspaceID, x.detail.Server
+		vols, err := d.notNamed(ctx, ws, vols)
+		if err != nil {
+			return err
+		}
 		d.goRestore(func(ctx context.Context) { d.removeVolumes(ctx, ws, server, vols) })
 	}
 	return nil
+}
+
+// notNamed leaves out volumes a service's settings still name: settings
+// put back to an old volume, with the service stopped, would otherwise lose
+// its data (#602). Any mention counts, a database's or a mount's alike.
+func (d *Deps) notNamed(ctx context.Context, ws uuid.UUID, vols []string) ([]string, error) {
+	var out []string
+	for _, v := range vols {
+		var named bool
+		if err := d.Pool.QueryRow(ctx, `select exists (select 1 from services where workspace_id = $1 and position($2 in settings::text) > 0)`,
+			ws, string(mustJSON(v))).Scan(&named); err != nil {
+			return nil, err
+		}
+		if named {
+			d.logf("backups: kept volume %s: a service's settings still name it", v)
+			continue
+		}
+		out = append(out, v)
+	}
+	return out, nil
 }
 
 func mustJSON(v any) []byte {

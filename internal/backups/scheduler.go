@@ -522,6 +522,12 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 			}
 		}
 	}
+	// Retention ran with the backup: keep its failure on the storage, or clear it (#600).
+	if j.Backup != nil && j.Backup.Keep != nil {
+		if err := SetCleanupError(ctx, s.d.Pool, r.StorageID, res.Detail); err != nil {
+			s.d.logf("backups: could not record the clean-up of storage %s: %v", r.StorageID, err)
+		}
+	}
 	s.countBytes(ctx, r, res.Backup.Bytes)
 	if c, err := coverageOf(ctx, s.d.Pool, r.WorkspaceID, &r.ServiceID, nil, s.d.now()); err == nil && len(c) == 1 && c[0].State == StateCovered {
 		s.d.recovered(ctx, r.WorkspaceID, r.ServiceID, name)
@@ -678,8 +684,11 @@ func (s *Scheduler) prune(ctx context.Context, now time.Time) error {
 					msg = res.Message
 				}
 				s.d.logf("backups: pruning storage %s did not finish: %s", d.storage, msg)
+				_ = SetCleanupError(context.WithoutCancel(ctx), s.d.Pool, d.storage, "Removing old restore points did not finish: "+msg)
 				_, _ = s.d.Pool.Exec(context.WithoutCancel(ctx), `update backup_storages set pruned_at = null where id = $1`, d.storage)
+				return
 			}
+			_ = SetCleanupError(context.WithoutCancel(ctx), s.d.Pool, d.storage, "")
 		}()
 	}
 	return nil

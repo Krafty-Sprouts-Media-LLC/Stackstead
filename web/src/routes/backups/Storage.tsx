@@ -224,7 +224,9 @@ export function Storage() {
 			id: 'state',
 			h: 'State',
 			cell: (s) =>
-				s.ready ? (
+				s.ready && s.cleanupError ? (
+					<StateWord tone="warn">Old points not removed</StateWord>
+				) : s.ready ? (
 					<StateWord tone="ok">Working</StateWord>
 				) : s.checkError ? (
 					<StateWord tone="err">Did not pass</StateWord>
@@ -281,13 +283,15 @@ export function Storage() {
 						cols={cols}
 					/>
 				)}
-				{list.some((s) => s.checkError) && (
+				{list.some((s) => s.checkError || s.cleanupError) && (
 					<div className="mt-3 grid gap-1 text-ui text-ink-2">
 						{list
-							.filter((s) => s.checkError)
+							.filter((s) => s.checkError || s.cleanupError)
 							.map((s) => (
 								<p key={s.id}>
-									<b className="font-medium">{s.name}:</b> {s.checkError}
+									<b className="font-medium">{s.name}:</b>{' '}
+									{s.checkError ||
+										`${s.cleanupError} Backups still work, but the bucket keeps growing until old points can be removed: check that it allows deleting (no object lock, and a key that may delete).`}
 								</p>
 							))}
 					</div>
