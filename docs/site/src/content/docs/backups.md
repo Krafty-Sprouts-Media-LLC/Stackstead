@@ -83,6 +83,7 @@ A PostgreSQL database can go back to **any second of the last 7 days**, not only
 - **The changes are encrypted** on your server before they leave it, with a key made from the workspace's backup key.
 - **No storage secret and no key is ever inside the database's container.** PostgreSQL only copies files into a folder. The helper, outside the container, holds the key and the storage's secret, and only while it sends.
 - **The control server never has the key**, and neither does a test copy.
+- **Restoring keeps them apart too.** WAL-G fetches the base backup and the changes on its own, with PostgreSQL not running. PostgreSQL then replays them with no network and no key.
 
 ### Turn it on
 
@@ -125,6 +126,8 @@ Before a migration or an import, open the database's part and choose **Name this
 Things to know:
 
 - **Nothing changed after the last change sent.** If the second you chose is later than the database's last change, the copy is built up to that last change. The check says so: "Nothing changed after 14:02:11, so the copy is the same as at 14:31:58."
+- **A named moment is exact.** If its place cannot be found in the changes, the restore fails and says so. It never stops somewhere else.
+- **It needs room on the server.** The disk must hold the copy, the changes to replay, and a tenth of the disk spare, so live keeps running. If it cannot, the restore says how much it needs and starts nothing.
 - **Files and Redis come from the nightly backup** before the second, when they are restored with it.
 - **A test copy never keeps or sends its own changes.** It can never write into the live database's.
 - **Applying starts afresh.** After you apply the restore, or Undo, the database starts a new stretch of changes with a base backup at once. Going back to a second before the restore still works.
