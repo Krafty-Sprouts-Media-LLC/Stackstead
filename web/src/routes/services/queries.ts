@@ -207,8 +207,34 @@ export const addressesQuery = (ws: string, id: string) =>
 		refetchInterval: 60_000,
 	})
 
-/** What a deploy targets: one service, or the deploy group it belongs to. */
-export type DeployUnit = { kind: 'services' | 'groups'; id: string; name: string }
+/**
+ * What a deploy targets: one service, or the deploy group it belongs to.
+ * serviceIds are a group's parts, so the dialog counts parts, not groups,
+ * and knows when every one is new (#130).
+ */
+export type DeployUnit = { kind: 'services' | 'groups'; id: string; name: string; serviceIds?: string[] }
+
+/** The deploy units of some services: each on its own, or its deploy group with its parts. */
+export function unitsOf(
+	svcs: { id: string; name: string; groupId?: string | null }[],
+	all = svcs,
+): DeployUnit[] {
+	const units: DeployUnit[] = []
+	for (const s of svcs) {
+		if (!s.groupId) {
+			units.push({ kind: 'services', id: s.id, name: s.name })
+			continue
+		}
+		if (units.some((u) => u.kind === 'groups' && u.id === s.groupId)) continue
+		units.push({
+			kind: 'groups',
+			id: s.groupId,
+			name: `${s.name} and its deploy group`,
+			serviceIds: all.filter((x) => x.groupId === s.groupId).map((x) => x.id),
+		})
+	}
+	return units
+}
 
 /** GET /services/{id}/deploy-check or /groups/{id}/deploy-check, optionally for a tag. */
 export const deployCheckQuery = (ws: string, unit: DeployUnit, tag: string) =>

@@ -122,12 +122,15 @@ export function DeployDialog({
 		(c.data ?? []).map((p) => (units.length > 1 ? { ...p, what: `${units[i].name}: ${p.what}` } : p)),
 	)
 	const blocked = problems.some((p) => !p.warning)
-	// Every service here is being added: nothing runs yet, so nothing is interrupted.
+	// Every service here is being added: nothing runs yet, so nothing is
+	// interrupted. A deploy group counts by its parts (#130).
+	const partIds = units.flatMap((u) => u.serviceIds ?? [u.id])
 	const first =
-		units.length > 0 &&
-		units.every((u) =>
-			staged.some((c) => c.kind === 'service' && c.change === 'added' && c.serviceId === u.id),
+		partIds.length > 0 &&
+		partIds.every((id) =>
+			staged.some((c) => c.kind === 'service' && c.change === 'added' && c.serviceId === id),
 		)
+	const count = partIds.length
 
 	useEffect(() => {
 		if (open) {
@@ -152,7 +155,7 @@ export function DeployDialog({
 			toast.success(
 				units.length === 1
 					? `Deploying ${units[0].name}.${first ? '' : ' If anything fails, the version running now keeps serving.'}`
-					: `Deploying ${units.length} services.`,
+					: `Deploying ${count} services.`,
 			)
 			onOpenChange(false)
 			onDeployed?.(ids)
@@ -168,7 +171,7 @@ export function DeployDialog({
 		<Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
 			<DialogContent className="sm:max-w-xl">
 				<DialogHeader>
-					<DialogTitle>{one ? `Deploy ${one.name}` : `Deploy ${units.length} services`}</DialogTitle>
+					<DialogTitle>{one ? `Deploy ${one.name}` : `Deploy ${count} services`}</DialogTitle>
 					<DialogDescription>
 						{staged.length
 							? `Takes ${staged.length} staged change${staged.length === 1 ? '' : 's'} live. `

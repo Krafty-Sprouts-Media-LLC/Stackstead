@@ -30,7 +30,7 @@ import { EnvSwitch, isProduction } from '@/routes/apps/env-switch'
 import { NewServiceDialog } from '@/routes/apps/NewServiceDialog'
 import { DeployDialog } from '@/routes/apps/part/DeployDialog'
 import { partTrouble, unreachableServers } from '@/routes/apps/trouble'
-import type { DeployUnit } from '@/routes/services/queries'
+import { type DeployUnit, unitsOf } from '@/routes/services/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 const ago = (iso: string) => {
@@ -99,14 +99,7 @@ export function AppTop({
 	const q = current && envs.length > 1 ? `?env=${encodeURIComponent(current.name)}` : ''
 
 	// One deploy of every app part of the environment shown; parts in a deploy group go as their group.
-	const units: DeployUnit[] = []
-	for (const s of current?.services ?? []) {
-		if (s.kind === 'database') continue
-		if (s.groupId) {
-			if (!units.some((u) => u.kind === 'groups' && u.id === s.groupId))
-				units.push({ kind: 'groups', id: s.groupId, name: `${s.name} and its deploy group` })
-		} else units.push({ kind: 'services', id: s.id, name: s.name })
-	}
+	const units: DeployUnit[] = unitsOf((current?.services ?? []).filter((s) => s.kind !== 'database'))
 
 	return (
 		<>

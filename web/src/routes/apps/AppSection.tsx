@@ -32,6 +32,7 @@ import { MetricsTab } from '@/routes/apps/part/Metrics'
 import { RunsTab } from '@/routes/apps/part/Runs'
 import { TerminalTab } from '@/routes/apps/part/Terminal'
 import { SharedVariables } from '@/routes/apps/SharedVariables'
+import { unitsOf } from '@/routes/services/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 /** A section of an app. */
@@ -307,15 +308,7 @@ function AppSectionView({
 				<DeployDialog
 					open
 					onOpenChange={(o) => !o && setDeployingPart(null)}
-					units={[
-						deployingPart.groupId
-							? {
-									kind: 'groups',
-									id: deployingPart.groupId,
-									name: `${deployingPart.name} and its deploy group`,
-								}
-							: { kind: 'services', id: deployingPart.id, name: deployingPart.name },
-					]}
+					units={unitsOf([deployingPart], current?.services ?? [deployingPart])}
 					currentTag={deployingPart.tag}
 				/>
 			)}
