@@ -83,7 +83,7 @@ func (e *Engine) registerRedisSettingsAction(reg *actions.Registry) {
 			}
 			id := s.ID
 			dep, err := e.Create(ctx, tx, Request{WorkspaceID: c.WorkspaceID, ServiceID: &id, Tag: s.LiveTag, Trigger: TriggerDashboard, Actor: c.Actor,
-				label: "Changed its Redis settings"})
+				IncludeStaged: true, label: "Changed its Redis settings"})
 			if err != nil {
 				return actions.Result{}, err
 			}
