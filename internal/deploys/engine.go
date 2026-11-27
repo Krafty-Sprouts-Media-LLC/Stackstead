@@ -789,6 +789,7 @@ func (e *Engine) problems(ctx context.Context, plans []Plan) []Problem {
 	var out []Problem
 	for _, p := range plans {
 		out = append(out, requiredVars(p)...)
+		out = append(out, copiesShareFiles(p)...)
 		for _, c := range e.d.Checks {
 			out = append(out, c(ctx, e.d.Pool, p)...)
 		}
@@ -1809,4 +1810,30 @@ func personBehind(a actions.Actor) *uuid.UUID {
 	}
 	id := a.UserID
 	return &id
+}
+
+// copiesShareFiles warns when a part with a volume runs more than one copy
+// (#789): every copy, on the same server, uses the same files. That is fine
+// when each copy writes files of its own, and not when two could write the
+// same file at once. A warning, never a refusal.
+func copiesShareFiles(p Plan) []Problem {
+	st := p.Snapshot.Settings
+	if st.Replicas <= 1 || st.OneCopyAtATime || len(st.Volumes) == 0 {
+		return nil
+	}
+	var names []string
+	for _, v := range st.Volumes {
+		if !v.ReadOnly {
+			names = append(names, v.Name)
+		}
+	}
+	if len(names) == 0 {
+		return nil // copies that only read share nothing they could clash on
+	}
+	return []Problem{{
+		What:    fmt.Sprintf("%s runs %d copies that use the same files in %s", p.Service.Name, st.Replicas, strings.Join(names, ", ")),
+		Matters: "That is fine when each copy writes files of its own (uploads under their own names). If two copies could write the same file at once, one can overwrite the other.",
+		ToDo:    "Keep it if each copy writes its own files. Otherwise run one copy, or turn on One copy at a time.",
+		Warning: true,
+	}}
 }
