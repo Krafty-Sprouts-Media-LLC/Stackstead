@@ -51,7 +51,11 @@ export function ServerHead({ s, tab, onInstall }: { s: Server; tab: ServerTab; o
 		])
 	// The proxy as visitors see it (#455): it answers from outside, or which ports do not.
 	if (sw.reach && !sw.reach.reached)
-		checks.push(['Proxy', sw.reach.serves ? 'err' : 'warn', `Visitors cannot reach ${closedPorts(sw.reach)}`])
+		checks.push([
+			'Proxy',
+			sw.reach.serves ? 'err' : 'warn',
+			`Not answering from outside on ${closedPorts(sw.reach)}`,
+		])
 	else if (sw.reach?.serves) checks.push(['Proxy', 'ok', 'Answers from outside'])
 	else if (sw.caddyVersion) checks.push(['Proxy', 'ok', sw.caddyVersion])
 	// The server's own firewall (#456), when its helper found one.

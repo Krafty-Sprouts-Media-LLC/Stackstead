@@ -42,7 +42,7 @@ export function ReachProblem({ s }: { s: Server & Software }) {
 		<div className="mt-6">
 			<Problem
 				tone={r.serves ? 'err' : 'warn'}
-				title={`Visitors cannot reach ${s.name} on ${closedPorts(r)}`}
+				title={`${s.name} does not answer from outside on ${closedPorts(r)}`}
 				cause={
 					<>
 						{r.serves

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -98,6 +99,75 @@ func TestCloudflare_TokenScopeMessage(t *testing.T) {
 	}
 	if len(f.records) != 0 {
 		t.Fatalf("the check record was left behind: %v", f.records)
+	}
+}
+
+// #604: every page of zones is read, and every zone's edit rights are tried;
+// the zones the token may edit are kept.
+func TestCloudflare_ReadsEveryZoneAndKeepsTheEditable(t *testing.T) {
+	var zones []map[string]any
+	for i := range 60 {
+		zones = append(zones, map[string]any{"id": fmt.Sprintf("z%d", i), "name": fmt.Sprintf("site%d.example", i)})
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ok := func(result any) { _ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": result}) }
+		switch {
+		case r.URL.Path == "/user/tokens/verify":
+			ok(map[string]any{"status": "active"})
+		case r.URL.Path == "/zones":
+			switch r.URL.Query().Get("page") {
+			case "1":
+				ok(zones[:50])
+			case "2":
+				ok(zones[50:])
+			default:
+				ok([]any{})
+			}
+		case strings.HasSuffix(r.URL.Path, "/dns_records") && r.Method == http.MethodPost:
+			// Only zones 0 and 55 may be edited.
+			if strings.HasPrefix(r.URL.Path, "/zones/z0/") || strings.HasPrefix(r.URL.Path, "/zones/z55/") {
+				ok(map[string]any{"id": "rec"})
+				return
+			}
+			w.WriteHeader(403)
+			_, _ = w.Write([]byte(`{"success":false,"errors":[{"code":10000,"message":"Authentication error"}]}`))
+		default:
+			ok(nil)
+		}
+	}))
+	defer srv.Close()
+	got, err := integrations.Cloudflare{BaseURL: srv.URL, Token: "t"}.Test(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, z := range got {
+		names = append(names, z.Name)
+	}
+	if strings.Join(names, ",") != "site0.example,site55.example" {
+		t.Fatalf("editable zones = %v", names)
+	}
+}
+
+// #559: only Stackstead's record still pointing at its IP is removed.
+func TestCloudflare_RemoveOwnOnlyItsOwnAtItsIP(t *testing.T) {
+	f := &fakeCF{canEdit: true, records: []map[string]any{
+		{"id": "a", "type": "A", "name": "old.example.com", "content": "198.51.100.1", "comment": integrations.ManagedComment},
+		{"id": "b", "type": "A", "name": "moved.example.com", "content": "198.51.100.7", "comment": integrations.ManagedComment},
+		{"id": "c", "type": "A", "name": "theirs.example.com", "content": "198.51.100.1", "comment": ""},
+	}}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	cf := integrations.Cloudflare{BaseURL: srv.URL, Token: "t"}
+	z := integrations.Zone{ID: "z1", Name: "example.com"}
+	for host, want := range map[string]bool{"old.example.com": true, "moved.example.com": false, "theirs.example.com": false} {
+		got, err := cf.RemoveOwn(context.Background(), z, host, "198.51.100.1")
+		if err != nil || got != want {
+			t.Fatalf("%s: removed = %v, %v; want %v", host, got, err, want)
+		}
+	}
+	if len(f.records) != 2 {
+		t.Fatalf("records left = %v", f.records)
 	}
 }
 

@@ -1,0 +1,167 @@
+// Tests for the DNS records Stackstead makes: an app-domain address whose
+// record is not Stackstead's is not shown (#562), and records left behind
+// are removed only while they are Stackstead's and point at its IP (#559).
+package domains_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/integrations"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/registry"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+)
+
+// zoneCF is a Cloudflare with zone example.com that keeps its records.
+type zoneCF struct {
+	mu      sync.Mutex
+	records []map[string]any
+	n       int
+}
+
+func (z *zoneCF) find(name string) []map[string]any {
+	z.mu.Lock()
+	defer z.mu.Unlock()
+	var out []map[string]any
+	for _, r := range z.records {
+		if r["name"] == name {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func (z *zoneCF) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	z.mu.Lock()
+	defer z.mu.Unlock()
+	ok := func(v any) { _ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": v}) }
+	switch {
+	case r.URL.Path == "/user/tokens/verify":
+		ok(map[string]any{"status": "active"})
+	case r.URL.Path == "/zones":
+		ok([]map[string]any{{"id": "z1", "name": "example.com"}})
+	case r.URL.Path == "/zones/z1/dns_records" && r.Method == http.MethodGet:
+		out := []map[string]any{}
+		for _, rec := range z.records {
+			if rec["name"] == r.URL.Query().Get("name") {
+				out = append(out, rec)
+			}
+		}
+		ok(out)
+	case r.URL.Path == "/zones/z1/dns_records" && r.Method == http.MethodPost:
+		var rec map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&rec)
+		z.n++
+		rec["id"] = "r" + strconv.Itoa(z.n)
+		z.records = append(z.records, rec)
+		ok(rec)
+	case strings.HasPrefix(r.URL.Path, "/zones/z1/dns_records/"):
+		id := strings.TrimPrefix(r.URL.Path, "/zones/z1/dns_records/")
+		for i, rec := range z.records {
+			if rec["id"] != id {
+				continue
+			}
+			if r.Method == http.MethodDelete {
+				z.records = append(z.records[:i], z.records[i+1:]...)
+			} else {
+				var patch map[string]any
+				_ = json.NewDecoder(r.Body).Decode(&patch)
+				for k, v := range patch {
+					rec[k] = v
+				}
+			}
+			ok(rec)
+			return
+		}
+		w.WriteHeader(404)
+	default:
+		ok(map[string]any{})
+	}
+}
+
+func setupZone(t *testing.T) (*fixture, *domains.Certs, *zoneCF) {
+	t.Helper()
+	f := setup(t)
+	box, _ := secrets.LoadOrCreateKey(filepath.Join(t.TempDir(), "k3"))
+	z := &zoneCF{}
+	srv := httptest.NewServer(z)
+	t.Cleanup(srv.Close)
+	certs := &domains.Certs{Pool: f.pool, Box: box, Issuer: &fakeIssuer{}, CloudflareURL: srv.URL, Logf: t.Logf,
+		Push: func(ctx context.Context, server uuid.UUID) { _ = f.eng.PushDesired(ctx, server, nil) }}
+	integrations.RegisterActions(f.reg, box, integrations.Options{Registry: registry.Client{Insecure: true, AllowPrivate: true}, CloudflareURL: srv.URL})
+	f.reg2(t, certs, box)
+	f.must(t, admin, "integration.cloudflare.add", map[string]any{"name": "main", "token": "cf-token"})
+	return f, certs, z
+}
+
+func TestAppDomainNotOursShowsTheWorkingAddress(t *testing.T) {
+	f, certs, z := setupZone(t)
+	ctx := context.Background()
+	// Someone else's record already holds the app's name under the app domain.
+	z.records = append(z.records, map[string]any{"id": "theirs", "type": "A", "name": "web.apps.example.com", "content": "198.51.100.40", "comment": ""})
+	f.must(t, admin, "workspace.set_app_domain", map[string]any{"domain": "apps.example.com"})
+	certs.SyncAppRecords(ctx)
+	s, _ := services.Get(ctx, f.pool, admin, f.ws, f.web)
+	host, note := domains.TemporaryWithNote(ctx, f.pool, s)
+	if host != "web.203-0-113-7.sslip.io" || !strings.Contains(note, "did not make") || !strings.Contains(note, "web.apps.example.com") {
+		t.Fatalf("with someone else's record: %q, %q", host, note)
+	}
+	// Once that record is gone, Stackstead makes its own, and the app-domain
+	// address is the app's address.
+	z.mu.Lock()
+	z.records = nil
+	z.mu.Unlock()
+	certs.SyncAppRecords(ctx)
+	if host, note := domains.TemporaryWithNote(ctx, f.pool, s); host != "web.apps.example.com" || note != "" {
+		t.Fatalf("with Stackstead's record: %q, %q", host, note)
+	}
+	if recs := z.find("web.apps.example.com"); len(recs) != 1 || recs[0]["content"] != "203.0.113.7" {
+		t.Fatalf("records = %v", recs)
+	}
+	// The app stops having an address: its record goes.
+	if _, err := f.pool.Exec(ctx, `update services set settings = settings || '{"port":0}' where id = $1`, f.web); err != nil {
+		t.Fatal(err)
+	}
+	certs.SyncAppRecords(ctx)
+	if recs := z.find("web.apps.example.com"); len(recs) != 0 {
+		t.Fatalf("the record of an app with no address is left: %v", recs)
+	}
+}
+
+func TestRemovedDomainLosesOnlyItsOwnRecord(t *testing.T) {
+	f, certs, z := setupZone(t)
+	ctx := context.Background()
+	gone := f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "shop.example.com"})
+	moved := f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "blog.example.com"})
+	if len(z.find("shop.example.com")) != 1 || len(z.find("blog.example.com")) != 1 {
+		t.Fatalf("records were not made: %v", z.records)
+	}
+	// The owner pointed blog somewhere else by hand: it is theirs now.
+	z.mu.Lock()
+	for _, r := range z.records {
+		if r["name"] == "blog.example.com" {
+			r["content"] = "198.51.100.77"
+		}
+	}
+	z.mu.Unlock()
+	f.must(t, admin, "domain.remove", map[string]any{"id": gone["id"]})
+	f.must(t, admin, "domain.remove", map[string]any{"id": moved["id"]})
+	certs.SweepDomainRecords(ctx)
+	if recs := z.find("shop.example.com"); len(recs) != 0 {
+		t.Fatalf("a removed domain's record is left: %v", recs)
+	}
+	if recs := z.find("blog.example.com"); len(recs) != 1 {
+		t.Fatalf("a record the owner changed was removed: %v", recs)
+	}
+}

@@ -1,0 +1,120 @@
+package domains
+
+// The DNS records Stackstead makes in connected Cloudflare zones, kept in
+// dns_records (migration 00072): what happened to each, so an app-domain
+// address that is not Stackstead's is not shown (#562), and so a record
+// left behind is removed while it is still Stackstead's and still points at
+// the IP it set (#559).
+
+import (
+	"context"
+	"errors"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/integrations"
+)
+
+// Record kinds.
+const (
+	recordApp    = "app"
+	recordDomain = "domain"
+)
+
+// noteRecord keeps what making host's record did. A record that is not
+// Stackstead's, or that Cloudflare refused, keeps the IP an earlier record
+// of Stackstead's had, so that one can still be removed.
+func noteRecord(ctx context.Context, q db.Querier, ws uuid.UUID, kind, host, ip string, err error) {
+	state, detail := "ours", ""
+	switch {
+	case errors.Is(err, integrations.ErrNotOurs):
+		state, detail = "not-ours", host+" already has a DNS record Stackstead did not make, so it was left alone."
+	case err != nil:
+		state, detail = "failed", "Cloudflare refused the DNS record for "+host+": "+err.Error()
+	}
+	if state != "ours" {
+		ip = ""
+	}
+	_, _ = q.Exec(ctx, `insert into dns_records (host, workspace_id, kind, ip, state, detail) values ($1, $2, $3, $4, $5, $6)
+		on conflict (host) do update set workspace_id = $2, kind = $3,
+			ip = case when $5 = 'ours' then $4 else dns_records.ip end, state = $5, detail = $6, updated_at = now()`,
+		host, ws, kind, ip, state, detail)
+}
+
+// recordProblem is why host's record is not Stackstead's, or "" when it is
+// or when Stackstead never tried to make it (the owner's own DNS).
+func recordProblem(ctx context.Context, q db.Querier, host string) string {
+	var state, detail string
+	if err := q.QueryRow(ctx, `select state, detail from dns_records where host = $1`, host).Scan(&state, &detail); err != nil || state == "ours" {
+		return ""
+	}
+	return detail
+}
+
+// sweepRecords removes the records of one kind that are no longer wanted.
+// It must be given the complete wanted list: a host missing from it loses
+// its record. A record is removed only while it is Stackstead's and points
+// at the IP Stackstead set; a host whose zone is no longer connected is
+// forgotten.
+func (c *Certs) sweepRecords(ctx context.Context, kind string, wanted map[string]bool) {
+	rows, err := c.Pool.Query(ctx, `select host, workspace_id, ip from dns_records where kind = $1`, kind)
+	if err != nil {
+		return
+	}
+	type rec struct {
+		host, ip string
+		ws       uuid.UUID
+	}
+	var gone []rec
+	for rows.Next() {
+		var r rec
+		if rows.Scan(&r.host, &r.ws, &r.ip) == nil && !wanted[r.host] {
+			gone = append(gone, r)
+		}
+	}
+	rows.Close()
+	if rows.Err() != nil {
+		return
+	}
+	for _, r := range gone {
+		if r.ip != "" {
+			cf, zone, ok, err := integrations.CloudflareFor(ctx, c.Pool, c.Box, r.ws, r.host, c.CloudflareURL)
+			if err != nil {
+				continue
+			}
+			if ok {
+				if _, err := cf.RemoveOwn(ctx, zone, r.host, r.ip); err != nil {
+					if c.Logf != nil {
+						c.Logf("removing the DNS record for %s: %v", r.host, err)
+					}
+					continue // tried again next time
+				}
+				if c.Logf != nil {
+					c.Logf("removed the DNS record for %s: nothing uses it now", r.host)
+				}
+			}
+		}
+		_, _ = c.Pool.Exec(ctx, `delete from dns_records where host = $1 and kind = $2`, r.host, kind)
+	}
+}
+
+// sweepDomainRecords removes records of domains no longer on any service.
+func (c *Certs) sweepDomainRecords(ctx context.Context) {
+	rows, err := c.Pool.Query(ctx, `select host from domains`)
+	if err != nil {
+		return
+	}
+	wanted := map[string]bool{}
+	for rows.Next() {
+		var h string
+		if rows.Scan(&h) == nil {
+			wanted[h] = true
+		}
+	}
+	rows.Close()
+	if rows.Err() != nil {
+		return
+	}
+	c.sweepRecords(ctx, recordDomain, wanted)
+}

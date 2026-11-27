@@ -169,9 +169,11 @@ describe('one server', () => {
 		)
 		renderAt('/w1/servers/s1')
 		expect(await screen.findByText('Running, but visitors cannot reach it')).toBeInTheDocument()
-		expect(screen.getByText('Visitors cannot reach ports 80 and 443')).toBeInTheDocument()
+		expect(screen.getByText('Not answering from outside on ports 80 and 443')).toBeInTheDocument()
 		expect(screen.getByText('ufw, 80 and 443 open')).toBeInTheDocument()
-		const row = screen.getByRole('article', { name: 'Visitors cannot reach main-01 on ports 80 and 443' })
+		const row = screen.getByRole('article', {
+			name: 'main-01 does not answer from outside on ports 80 and 443',
+		})
 		expect(within(row).getByText(/web proxy is not running on main-01/)).toBeInTheDocument()
 		await userEvent.click(within(row).getByRole('button', { name: 'Restart it' }))
 		await waitFor(() =>
@@ -194,7 +196,7 @@ describe('one server', () => {
 		)
 		renderAt('/w1/servers/s1')
 		const row = await screen.findByRole('article', {
-			name: 'Visitors cannot reach main-01 on ports 80 and 443',
+			name: 'main-01 does not answer from outside on ports 80 and 443',
 		})
 		expect(within(row).getByText(/firewall at your provider/)).toBeInTheDocument()
 		expect(within(row).queryByRole('button', { name: 'Restart it' })).not.toBeInTheDocument()
@@ -215,7 +217,7 @@ describe('one server', () => {
 		)
 		renderAt('/w1/servers/s1')
 		expect(await screen.findByText('Answers from outside')).toBeInTheDocument()
-		expect(screen.queryByRole('article', { name: /Visitors cannot reach/ })).not.toBeInTheDocument()
+		expect(screen.queryByRole('article', { name: /does not answer from outside/ })).not.toBeInTheDocument()
 	})
 
 	it('the chart switch includes Disk, with its alert line', async () => {

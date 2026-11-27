@@ -132,7 +132,7 @@ func TestBlockedServerGetsAnOutageWithTheProviderFirewallFirst(t *testing.T) {
 	if !ok {
 		t.Fatal("no alert")
 	}
-	if a.title != "Visitors cannot reach ss1 on ports 80 and 443" || a.severity != alerts.Outage {
+	if a.title != "ss1 does not answer from outside on ports 80 and 443" || a.severity != alerts.Outage {
 		t.Fatalf("alert = %+v", a)
 	}
 	if a.strength != alerts.Likely || a.short != "the provider's firewall" {
@@ -230,7 +230,7 @@ func TestPrivateAddressesAreNotChecked(t *testing.T) {
 
 func TestOnePortTitle(t *testing.T) {
 	a := reach.Alert(uuid.New(), uuid.New(), "ss1", reach.Result{Ports: reach.Ports{HTTP: reach.Open, HTTPS: reach.Blocked}, Serves: true}, nil)
-	if a.Title != "Visitors cannot reach ss1 on port 443" {
+	if a.Title != "ss1 does not answer from outside on port 443" {
 		t.Fatalf("title = %q", a.Title)
 	}
 	if !strings.Contains(a.Todo, "provider's firewall") || strings.Index(a.Todo, "provider") > strings.Index(a.Todo, "own firewall") ||
@@ -255,5 +255,62 @@ func TestDialPorts(t *testing.T) {
 	p := reach.DialPorts(context.Background(), ap.Addr(), ap.Port(), closed)
 	if p.HTTP != reach.Open || p.HTTPS != reach.Refused {
 		t.Fatalf("ports = %+v", p)
+	}
+}
+
+type cfDNS struct{}
+
+func (cfDNS) LookupHost(_ context.Context, host string) ([]string, error) {
+	if host == "shop.example.com" {
+		return []string{"104.16.132.229"}, nil // Cloudflare's proxy
+	}
+	return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+}
+
+// #563: a server limited to Cloudflare does not answer the control server,
+// but visitors reach it through Cloudflare: no outage.
+func TestBehindCloudflareVisitorsReachItNoOutage(t *testing.T) {
+	w := newWorld(t, true)
+	ctx := context.Background()
+	if _, err := w.pool.Exec(ctx, `insert into domains (id, workspace_id, service_id, host) select $1, workspace_id, id, 'shop.example.com' from services where workspace_id = $2`, uuid.New(), w.ws); err != nil {
+		t.Fatal(err)
+	}
+	w.set(reach.Blocked, reach.Blocked)
+	var asked []string
+	w.c.Resolver = cfDNS{}
+	w.c.ViaProxy = func(_ context.Context, hosts []string) bool { asked = hosts; return true }
+	w.check(t)
+	if _, ok := w.alert(t); ok {
+		t.Fatal("an outage for a server visitors reach through Cloudflare")
+	}
+	if r := w.stored(t); !r.Reached || !r.ViaProxy || len(asked) != 1 || asked[0] != "shop.example.com" {
+		t.Fatalf("stored = %+v, asked %v", r, asked)
+	}
+	// Cloudflare cannot reach it either (522): that is an outage.
+	w.c.ViaProxy = func(context.Context, []string) bool { return false }
+	w.check(t)
+	if _, ok := w.alert(t); !ok {
+		t.Fatal("no alert when visitors do not get through Cloudflare either")
+	}
+}
+
+// #563: from a control server without IPv6, an IPv6-only server is not
+// judged at all.
+func TestIPv6OnlyServerNotJudgedWithoutIPv6Here(t *testing.T) {
+	w := newWorld(t, true)
+	if _, err := w.pool.Exec(context.Background(), `update servers set public_ip = '2001:db8::5' where id = $1`, w.server); err != nil {
+		t.Fatal(err)
+	}
+	w.c.AllowPrivate = true // 2001:db8:: is a documentation range
+	w.c.HasIPv6 = func() bool { return false }
+	w.set(reach.Blocked, reach.Blocked)
+	w.check(t)
+	if _, ok := w.alert(t); ok || w.probes != 0 {
+		t.Fatalf("judged an IPv6-only server from a machine without IPv6 (probes %d)", w.probes)
+	}
+	w.c.HasIPv6 = func() bool { return true }
+	w.check(t)
+	if _, ok := w.alert(t); !ok {
+		t.Fatal("with IPv6 here, a blocked IPv6 server gets its alert")
 	}
 }
