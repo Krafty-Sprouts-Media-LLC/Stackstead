@@ -53,7 +53,7 @@ func toDesired(s services.Service, image string, st services.Settings, res varia
 	d := proto.DesiredService{
 		ID: s.ID.String(), Name: s.Name, Image: image, Command: st.Command, Entrypoint: st.Entrypoint, NoEntrypoint: st.NoEntrypoint, Env: res.Env, Files: res.Files,
 		Network: NetworkName(s.EnvironmentID), Aliases: append([]string{s.Name}, st.Aliases...), Replicas: st.Replicas,
-		CPU: st.CPU, MemoryBytes: st.MemoryBytes, StopGrace: st.StopGrace.Duration, Labels: labels(s),
+		CPU: st.CPU, MemoryBytes: st.MemoryBytes, ShmBytes: st.ShmBytes, User: st.User, StopGrace: st.StopGrace.Duration, Labels: labels(s),
 		OneCopyAtATime: st.OneCopyAtATime, Schedule: st.Schedule, Auth: auth,
 		Health: proto.HealthCheck{Kind: st.Health.Kind, Path: st.Health.Path, Port: st.Health.Port, Command: st.Health.Command, Timeout: st.Health.Timeout.Duration},
 	}
@@ -61,7 +61,7 @@ func toDesired(s services.Service, image string, st services.Settings, res varia
 		d.OneCopyAtATime, d.Replicas = true, 1
 	}
 	for _, v := range st.Volumes {
-		d.Volumes = append(d.Volumes, proto.Mount{Volume: VolumeName(s.EnvironmentID, v.Name), Path: v.Path})
+		d.Volumes = append(d.Volumes, proto.Mount{Volume: VolumeName(s.EnvironmentID, v.Name), Path: v.Path, ReadOnly: v.ReadOnly})
 	}
 	for _, p := range st.Ports {
 		d.Ports = append(d.Ports, proto.PublishedPort{Host: p.Host, Container: p.Container, Proto: p.Proto})

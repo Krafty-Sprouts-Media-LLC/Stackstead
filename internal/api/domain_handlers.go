@@ -19,6 +19,7 @@ func (s *server) mountDomains(h func(string, http.HandlerFunc)) {
 	h("GET /api/v1/workspaces/{ws}/services/{id}/addresses", ws(s.serviceAddresses))
 	h("POST /api/v1/workspaces/{ws}/services/{id}/domains", act("domain.add", 201, map[string]string{"id": "serviceId"}))
 	h("DELETE /api/v1/workspaces/{ws}/domains/{id}", act("domain.remove", 200, map[string]string{"id": "id"}))
+	h("PUT /api/v1/workspaces/{ws}/domains/{id}/upload-limit", act("domain.upload_limit", 200, map[string]string{"id": "id"})) // #726
 }
 
 func (s *server) serviceAddresses(w http.ResponseWriter, r *http.Request) {
@@ -51,7 +52,7 @@ func (s *server) serviceAddresses(w http.ResponseWriter, r *http.Request) {
 		dns := domains.Check(cctx, net.DefaultResolver, d.Host, ours)
 		cancel()
 		items = append(items, map[string]any{"id": d.ID, "host": d.Host, "kind": "own", "forceHttps": d.ForceHTTPS, "wwwRedirect": d.WWWRedirect,
-			"basicAuthUser": d.BasicAuth, "pathPrefix": d.PathPrefix, "dns": dns, "cert": d.Cert})
+			"basicAuthUser": d.BasicAuth, "pathPrefix": d.PathPrefix, "maxBodyBytes": d.MaxBodyBytes, "dns": dns, "cert": d.Cert})
 	}
 	writeJSON(w, 200, map[string]any{"addresses": items})
 }

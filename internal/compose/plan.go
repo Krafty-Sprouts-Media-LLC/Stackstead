@@ -307,8 +307,8 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 // so nothing is dropped without a word (#589).
 func notApplied(p *ImportPlan, n string, sc types.ServiceConfig) {
 	say := func(what, why string) { p.note(Warn, "%s: %s is not applied; %s", n, what, why) }
-	if sc.User != "" {
-		say("user: "+sc.User, "the image's own user runs it. Set USER in its Dockerfile.")
+	if sc.User != "" && !services.ValidUser(sc.User) {
+		say("user: "+sc.User, "it is not a user name or number Stackstead can run as; set one in its Settings.")
 	}
 	if sc.WorkingDir != "" {
 		say("working_dir: "+sc.WorkingDir, "the image's WORKDIR is used.")
@@ -328,8 +328,8 @@ func notApplied(p *ImportPlan, n string, sc types.ServiceConfig) {
 	if len(sc.ExtraHosts) > 0 {
 		say("extra_hosts", "add the names it needs as variables, or use the parts' own names.")
 	}
-	if sc.ShmSize > 0 {
-		say("shm_size", "parts get Docker's 64 MB /dev/shm (#761); for Chrome, start it with --disable-dev-shm-usage.")
+	if int64(sc.ShmSize) > services.MaxShmBytes {
+		say("shm_size", "the most a part may have is 16 GB; it was set to 16 GB.")
 	}
 	if len(sc.Tmpfs) > 0 {
 		say("tmpfs", "use a volume, or the container's own /tmp.")
@@ -361,6 +361,13 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 	}
 	if len(sc.Command) > 0 {
 		st.Command = slices.Clone([]string(sc.Command))
+	}
+	// user and shm_size apply (#731, #761).
+	if services.ValidUser(sc.User) {
+		st.User = sc.User
+	}
+	if sc.ShmSize > 0 {
+		st.ShmBytes = min(int64(sc.ShmSize), services.MaxShmBytes)
 	}
 	notApplied(p, n, sc)
 	// Variables: references become required; literal values are kept.
@@ -404,7 +411,7 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 				p.note(Warn, "%s: %s is an unnamed volume; it was given the name %s-data so its data is kept.", n, v.Target, n)
 				v.Source = n + "-data"
 			}
-			st.Volumes = append(st.Volumes, services.Volume{Name: strings.ToLower(v.Source), Path: v.Target})
+			st.Volumes = append(st.Volumes, services.Volume{Name: strings.ToLower(v.Source), Path: v.Target, ReadOnly: v.ReadOnly})
 		case types.VolumeTypeBind:
 			rel, err := filepath.Rel(dir, v.Source)
 			if b, ok := files[filepath.ToSlash(rel)]; err == nil && ok {
@@ -418,7 +425,7 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 				if src == "" {
 					src = filepath.ToSlash(rel)
 				}
-				st.Volumes = append(st.Volumes, services.Volume{Name: name, Path: v.Target})
+				st.Volumes = append(st.Volumes, services.Volume{Name: name, Path: v.Target, ReadOnly: v.ReadOnly})
 				if p.BindSources == nil {
 					p.BindSources = map[string]string{}
 				}

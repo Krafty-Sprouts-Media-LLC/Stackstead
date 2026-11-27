@@ -25,6 +25,7 @@ const (
 	DefaultHealthTimeout = 5 * time.Minute
 	MaxHealthTimeout     = 60 * time.Minute
 	MaxReplicas          = 20
+	MaxShmBytes          = 16 << 30 // the most /dev/shm a part may have (#761)
 )
 
 // Duration is a time.Duration written as "30s" or "5m" in JSON. A plain
@@ -66,6 +67,9 @@ type Health struct {
 type Volume struct {
 	Name string `json:"name"`
 	Path string `json:"path"`
+	// ReadOnly mounts it read-only in this part: parts sharing a volume can
+	// let one write and the rest only read (#730).
+	ReadOnly bool `json:"readOnly,omitempty"`
 }
 
 // Port is a raw port published on the server.
@@ -79,14 +83,20 @@ type Port struct {
 type Settings struct {
 	// Entrypoint replaces the image's ENTRYPOINT when set; NoEntrypoint
 	// clears it (Compose's entrypoint: ""), so Command runs on its own (#589).
-	Entrypoint     []string `json:"entrypoint,omitempty"`
-	NoEntrypoint   bool     `json:"noEntrypoint,omitempty"`
-	Command        []string `json:"command,omitempty"`
-	Port           int      `json:"port,omitempty"`
-	Health         Health   `json:"health"`
-	Replicas       int      `json:"replicas"`
-	CPU            float64  `json:"cpu,omitempty"`
-	MemoryBytes    int64    `json:"memoryBytes,omitempty"`
+	Entrypoint   []string `json:"entrypoint,omitempty"`
+	NoEntrypoint bool     `json:"noEntrypoint,omitempty"`
+	Command      []string `json:"command,omitempty"`
+	Port         int      `json:"port,omitempty"`
+	Health       Health   `json:"health"`
+	Replicas     int      `json:"replicas"`
+	CPU          float64  `json:"cpu,omitempty"`
+	MemoryBytes  int64    `json:"memoryBytes,omitempty"`
+	// ShmBytes is the size of /dev/shm, 0 for Docker's 64 MB: headless
+	// Chrome needs more (#761).
+	ShmBytes int64 `json:"shmBytes,omitempty"`
+	// User runs the part as this user (a name or uid, with :group), not the
+	// image's USER (#731).
+	User           string   `json:"user,omitempty"`
 	StopGrace      Duration `json:"stopGrace"`
 	OneCopyAtATime bool     `json:"oneCopyAtATime,omitempty"`
 	Volumes        []Volume `json:"volumes,omitempty"`
@@ -123,6 +133,7 @@ var (
 	varName    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	volumeName = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,62}$`)
 	aliasName  = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	userName   = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,31})?$`)
 )
 
 // maxAliases is how many extra network names a service may have.
@@ -196,6 +207,15 @@ func (s *Settings) Check() error {
 	}
 	if s.MemoryBytes != 0 && s.MemoryBytes < 6<<20 {
 		return actions.Invalid("The memory limit must be at least 6 MB, or 0 for no limit.")
+	}
+	if s.ShmBytes < 0 || s.ShmBytes > MaxShmBytes {
+		return actions.Invalid("Shared memory must be between 0 (Docker's 64 MB) and 16 GB.")
+	}
+	if s.ShmBytes > 0 && s.MemoryBytes > 0 && s.ShmBytes >= s.MemoryBytes {
+		return actions.Invalid("Shared memory counts toward the memory limit, so it must be less than the memory limit.")
+	}
+	if s.User != "" && !userName.MatchString(s.User) {
+		return actions.Invalid("Run as a user name or number, with an optional :group, for example 9990 or app:app.")
 	}
 	for i := range s.Volumes {
 		v := &s.Volumes[i]
@@ -306,3 +326,7 @@ func VarsFromEnvExample(text string) []string {
 	slices.Sort(out)
 	return slices.Compact(out)
 }
+
+// ValidUser reports whether u is a user a part can run as: a name or
+// number, with an optional :group (#731).
+func ValidUser(u string) bool { return userName.MatchString(u) }

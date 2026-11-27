@@ -85,6 +85,8 @@ type DesiredService struct {
 	Replicas       int               `json:"replicas"`
 	CPU            float64           `json:"cpu,omitempty"`         // cores; 0 is no limit
 	MemoryBytes    int64             `json:"memoryBytes,omitempty"` // 0 is no limit
+	ShmBytes       int64             `json:"shmBytes,omitempty"`    // /dev/shm; 0 is Docker's 64 MB (#761)
+	User           string            `json:"user,omitempty"`        // runs as this user, not the image's (#731)
 	Health         HealthCheck       `json:"health"`
 	StopGrace      time.Duration     `json:"stopGrace"`
 	Labels         map[string]string `json:"labels,omitempty"`
@@ -154,8 +156,9 @@ type File struct {
 
 // Mount puts a volume at a path inside the container.
 type Mount struct {
-	Volume string `json:"volume"`
-	Path   string `json:"path"`
+	Volume   string `json:"volume"`
+	Path     string `json:"path"`
+	ReadOnly bool   `json:"readOnly,omitempty"` // #730
 }
 
 // PublishedPort opens a raw port on the server (for example SFTP on 2222).

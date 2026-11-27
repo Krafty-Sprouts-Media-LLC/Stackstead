@@ -20,10 +20,33 @@ func TestPlan_NotAppliedIsSaid(t *testing.T) {
     shm_size: 1gb
     extra_hosts: ["host.docker.internal:host-gateway"]
 `), nil)
-	for _, want := range []string{"user: 1000:1000 is not applied", "cap_add: NET_ADMIN is not applied", "shm_size is not applied", "extra_hosts is not applied"} {
+	for _, want := range []string{"cap_add: NET_ADMIN is not applied", "extra_hosts is not applied"} {
 		if !reportHas(p, compose.Warn, want) {
 			t.Fatalf("not said: %q in %+v", want, p.Report)
 		}
+	}
+	// user and shm_size apply now (#731, #761).
+	for _, gone := range []string{"user: 1000:1000 is not applied", "shm_size is not applied"} {
+		if reportHas(p, compose.Warn, gone) {
+			t.Fatalf("said, though applied: %q", gone)
+		}
+	}
+	if st := p.Services[0].Settings; st.User != "1000:1000" || st.ShmBytes != 1<<30 {
+		t.Fatalf("user %q shm %d", st.User, st.ShmBytes)
+	}
+}
+
+// #730: a volume mounted read-only stays read-only.
+func TestPlan_ReadOnlyVolume(t *testing.T) {
+	p := plan(t, []byte(`services:
+  app:
+    image: example/app:1
+    volumes: ["exts:/app/extensions:ro"]
+volumes:
+  exts: {}
+`), nil)
+	if v := p.Services[0].Settings.Volumes; len(v) != 1 || !v[0].ReadOnly {
+		t.Fatalf("volumes = %+v", v)
 	}
 }
 

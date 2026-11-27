@@ -179,3 +179,35 @@ func TestDomainBasicAuth_ProtectsTemporaryAddress(t *testing.T) {
 		}
 	}
 }
+
+// #726: an address's upload limit reaches its route on the server, and a
+// limit out of range is refused.
+func TestDomainUploadLimit(t *testing.T) {
+	f := setup(t)
+	added := f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "shop.example.com"})
+	f.must(t, admin, "domain.upload_limit", map[string]any{"id": added["id"], "bytes": 250 << 20})
+	limitOf := func() int64 {
+		f.hub.mu.Lock()
+		defer f.hub.mu.Unlock()
+		d := f.hub.desired[len(f.hub.desired)-1]
+		for _, r := range d.Proxy.Routes {
+			if slices.Contains(r.Hosts, "shop.example.com") {
+				return r.MaxBodyBytes
+			}
+		}
+		return -1
+	}
+	waitFor(t, func() bool { return limitOf() == 250<<20 })
+	for _, bad := range []int64{-1, 1000, 11 << 30} {
+		if _, err := f.exec(admin, "domain.upload_limit", map[string]any{"id": added["id"], "bytes": bad}); err == nil {
+			t.Fatalf("limit %d accepted", bad)
+		}
+	}
+	developer := admin
+	developer.Role = tenancy.RoleDeveloper
+	if _, err := f.exec(developer, "domain.upload_limit", map[string]any{"id": added["id"], "bytes": 0}); err == nil {
+		t.Fatal("a developer changed the upload limit")
+	}
+	f.must(t, admin, "domain.upload_limit", map[string]any{"id": added["id"], "bytes": 0})
+	waitFor(t, func() bool { return limitOf() == 0 })
+}

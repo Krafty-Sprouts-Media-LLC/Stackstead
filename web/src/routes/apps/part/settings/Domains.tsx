@@ -9,7 +9,7 @@ import { toast } from 'sonner'
 import type { Service } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
-import { Confirm } from '@/components/confirm'
+import { Confirm, Pick } from '@/components/confirm'
 import { Section } from '@/components/section'
 import { Table } from '@/components/table'
 import { Tag } from '@/components/tag'
@@ -41,6 +41,17 @@ export function DomainsSection({ s }: { s: Service }) {
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState('')
 	const [removing, setRemoving] = useState<Own | null>(null)
+
+	// An address's upload limit applies at once, like any domain change (#726).
+	const setLimit = async (a: Own, bytes: number) => {
+		try {
+			await api(`${wsPath(w.id)}/domains/${a.id}/upload-limit`, { method: 'PUT', body: { bytes } })
+			toast.success(`Uploads to ${a.host} may now be up to ${uploadWords(bytes)}.`)
+			await q.refetch()
+		} catch (e) {
+			toast.error(e instanceof Error ? e.message : 'The upload limit was not changed. Try again.')
+		}
+	}
 
 	const add = async () => {
 		setBusy(true)
@@ -142,6 +153,23 @@ export function DomainsSection({ s }: { s: Service }) {
 										<CertStatus cert={a.cert} dns={a.dns} />
 									) : (
 										<span className="text-ink-3">Automatic</span>
+									),
+							},
+							{
+								id: 'up',
+								h: 'Uploads',
+								cell: (a) =>
+									a.kind !== 'own' ? (
+										<span className="text-ink-3">Up to 100 MB</span>
+									) : admin ? (
+										<Pick
+											label={`Largest upload to ${a.host}`}
+											value={String(a.maxBodyBytes ?? 0)}
+											onChange={(v) => void setLimit(a, Number(v))}
+											options={uploadOptions(a.maxBodyBytes ?? 0)}
+										/>
+									) : (
+										<span>Up to {uploadWords(a.maxBodyBytes ?? 0)}</span>
 									),
 							},
 							{
@@ -285,4 +313,22 @@ export function DomainsSection({ s }: { s: Service }) {
 			/>
 		</Section>
 	)
+}
+
+const MB = 1024 * 1024
+
+/** "100 MB" (the standard, for 0), "250 MB", "2 GB". */
+export function uploadWords(bytes: number): string {
+	if (!bytes) return '100 MB'
+	return bytes >= 1024 * MB && bytes % (1024 * MB) === 0
+		? `${bytes / (1024 * MB)} GB`
+		: `${Math.round(bytes / MB)} MB`
+}
+
+/** The upload limits offered, with the one set kept in the list. */
+function uploadOptions(current: number): [string, string][] {
+	const sizes = [0, 250 * MB, 500 * MB, 1024 * MB, 2048 * MB, 5120 * MB, 10240 * MB]
+	return [...new Set([...sizes, current])]
+		.sort((a, b) => a - b)
+		.map((b) => [String(b), b ? `Up to ${uploadWords(b)}` : 'Up to 100 MB (standard)'])
 }

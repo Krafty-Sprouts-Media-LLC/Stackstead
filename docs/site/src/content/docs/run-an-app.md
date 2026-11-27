@@ -150,6 +150,9 @@ In **Settings, Resources & copies**:
 
 - **Copies**: more copies share traffic and keep the app up during restarts. Up to 20.
 - **CPU limit** in cores, and **Memory limit**. If the app goes over its memory limit, it is restarted.
+- **Shared memory**: the size of `/dev/shm`, Docker's 64 MB unless you choose more. Headless Chrome (Puppeteer, Playwright) needs more, often 1 GB. It counts toward the memory limit.
+- **Run as user** (under **Code & build**): a user name or number, with an optional `:group`, such as `9990`. Empty runs the image's own USER.
+- **Volumes**: the list says each volume and where it is mounted. Parts of one environment that name the same volume share it; one mounted **read-only** can only read it, so one part can write a folder the others only read. Volumes and read-only come from Add an app, a Compose file (`:ro`), or the assistant.
 - **One copy at a time**: off by default, so the new copy starts next to the old one and there is no downtime. Turn it on only for apps that must never run twice, such as one using a SQLite file or a lock. The dashboard warns **Downtime on each deploy**: it stops the old copy before starting the new one, a few seconds of downtime on each deploy.
 - **Graceful stop**: how long a copy gets to finish open requests after it is asked to stop, before it is stopped hard. 30 s by default, up to 60 min.
 

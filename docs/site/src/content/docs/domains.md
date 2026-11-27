@@ -70,6 +70,8 @@ Under **More options** when you add a domain:
 - **Only this path**, for example `/api`: only addresses under that path reach this app. Leave it empty to serve the whole domain.
 - **Password**: a user name and a password of at least 12 characters. Visitors are asked for them before they see the site. A password on any of the app's domains protects its temporary address too, or the site would be open there.
 
+**Uploads**: each domain takes requests of up to 100 MB. In its row on the app's **Domains** settings, choose a larger limit (up to 10 GB) for an app that takes big uploads or imports. It applies at once.
+
 ## Connect Cloudflare
 
 With Cloudflare connected, Stackstead creates or fixes the DNS record when you add a domain, and gets certificates through DNS.

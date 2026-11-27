@@ -61,6 +61,8 @@ export interface Checkin {
 	name: string
 	everyMinutes: number
 	dailyAt: string
+	/** A 5-field cron in timeZone, such as 0 6 1 * * (#737); "" for the other rhythms. */
+	schedule?: string
 	timeZone: string
 	graceMinutes: number
 	graceUsedMinutes: number
@@ -75,6 +77,7 @@ export interface CheckinInput {
 	name: string
 	everyMinutes?: number
 	dailyAt?: string
+	schedule?: string
 	timeZone?: string
 	graceMinutes?: number
 }
@@ -114,7 +117,9 @@ export const deleteCheckin = (ws: string, id: string) =>
 	api(`${base(ws)}/checkins/${id}`, { method: 'DELETE' })
 
 /** A check-in's rhythm in words: "Every 15 minutes", "Every day at 02:00 (Europe/London)". */
-export function rhythm(c: Pick<Checkin, 'everyMinutes' | 'dailyAt' | 'timeZone'>): string {
+export function rhythm(c: Pick<Checkin, 'everyMinutes' | 'dailyAt' | 'timeZone' | 'schedule'>): string {
+	if (c.schedule)
+		return `On the schedule ${c.schedule}${c.timeZone && c.timeZone !== 'UTC' ? ` (${c.timeZone})` : ' UTC'}`
 	if (c.everyMinutes) {
 		if (c.everyMinutes % 1440 === 0)
 			return c.everyMinutes === 1440 ? 'Every day' : `Every ${c.everyMinutes / 1440} days`

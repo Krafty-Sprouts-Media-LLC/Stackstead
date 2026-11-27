@@ -140,6 +140,33 @@ func TestCheckinDailyWithTimeZone(t *testing.T) {
 	}
 }
 
+// #737: a monthly job, 06:00 on the 1st in Lagos (05:00 UTC), with an
+// hour's grace. Before the 1st nothing is owed; after its grace, a run with
+// no call is missed; a call after the run clears it.
+func TestCheckinMonthlySchedule(t *testing.T) {
+	lagos, _ := time.LoadLocation("Africa/Lagos")
+	created := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	c := uptime.Checkin{Schedule: "0 6 1 * *", TimeZone: "Africa/Lagos", GraceMinutes: 60, CreatedAt: created}
+	if _, missed := c.Due(time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)); missed {
+		t.Fatal("missed before the first run after it was made")
+	}
+	if _, missed := c.Due(time.Date(2026, 12, 1, 5, 30, 0, 0, time.UTC)); missed {
+		t.Fatal("missed inside the grace")
+	}
+	due, missed := c.Due(time.Date(2026, 12, 1, 6, 30, 0, 0, time.UTC))
+	if !missed || !due.Equal(time.Date(2026, 12, 1, 6, 0, 0, 0, lagos)) {
+		t.Fatalf("after the grace = due %v missed %v", due, missed)
+	}
+	ok := time.Date(2026, 12, 1, 5, 20, 0, 0, time.UTC)
+	c.LastOKAt = &ok
+	if _, missed := c.Due(time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)); missed {
+		t.Fatal("missed although it called after the run")
+	}
+	if r := c.Rhythm(); r < 28*24*time.Hour || r > 31*24*time.Hour {
+		t.Fatalf("a monthly rhythm = %v", r)
+	}
+}
+
 func TestCheckinFailCall(t *testing.T) {
 	w := newCWorld(t)
 	_, token := w.save(t, map[string]any{"name": "backup copy", "everyMinutes": 60})

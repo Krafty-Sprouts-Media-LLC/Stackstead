@@ -111,6 +111,7 @@ export function AppSettings({ p, s, sec }: { p: Project; s: Service; sec?: strin
 	const timeout = secondsOf(v.health.timeout)
 	const grace = secondsOf(v.stopGrace)
 	const mem = Math.round((v.memoryBytes ?? 0) / MB)
+	const shm = Math.round((v.shmBytes ?? 0) / MB)
 
 	const newer: Line = {
 		k: 'newer',
@@ -251,6 +252,16 @@ export function AppSettings({ p, s, sec }: { p: Project; s: Service; sec?: strin
 			tip: "Leave empty to run the image's own command.",
 			save: (x) => stage({ settings: { command: splitCommand(String(x)) } }),
 		}),
+		staged({
+			k: 'user',
+			label: 'Run as user',
+			type: 'text',
+			mono: true,
+			value: v.user ?? '',
+			empty: "The image's own",
+			tip: 'A user name or number, with an optional :group, for example 9990 or app:app. Leave empty for the image’s USER.',
+			save: (x) => stage({ settings: { user: String(x).trim() } }),
+		}),
 		newer,
 		ciLine,
 	]
@@ -266,6 +277,31 @@ export function AppSettings({ p, s, sec }: { p: Project; s: Service; sec?: strin
 			tip: `The most memory ${s.name} may use; above it, it is restarted.`,
 			save: (x) => stage({ settings: { memoryBytes: Number(x) * MB } }),
 		}),
+		staged({
+			k: 'shm',
+			label: `${s.name}: shared memory`,
+			type: 'pick',
+			value: shm,
+			def: live ? Math.round((live.shmBytes ?? 0) / MB) : undefined,
+			opts: [...new Set([0, 256, 512, 1024, 2048, shm])]
+				.sort((a, b) => a - b)
+				.map((m) => [m, m ? fmtMb(m) : 'Docker’s 64 MB']),
+			tip: 'The size of /dev/shm. Headless Chrome (Puppeteer, Playwright) needs more than 64 MB. It counts toward the memory limit.',
+			save: (x) => stage({ settings: { shmBytes: Number(x) * MB } }),
+		}),
+		...((v.volumes ?? []).length
+			? [
+					{
+						k: 'volumes',
+						label: `${s.name}: volumes`,
+						type: 'info' as const,
+						text: (v.volumes ?? [])
+							.map((x) => `${x.name} at ${x.path}${x.readOnly ? ' (read-only)' : ''}`)
+							.join(', '),
+						tip: 'Kept across deploys. Parts of one environment that name the same volume share it; a read-only mount lets this part only read it.',
+					},
+				]
+			: []),
 		staged({
 			k: 'copies',
 			label: `${s.name}: copies`,
