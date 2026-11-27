@@ -197,12 +197,15 @@ func (c *Certs) Loop(ctx context.Context) {
 // syncAppRecords points each app's address under its workspace's app domain
 // at its server (a wildcard record cannot, with servers in several places).
 func (c *Certs) syncAppRecords(ctx context.Context) {
-	rows, err := c.Pool.Query(ctx, `select w.id, w.app_domain, s.id, s.name, s.project_id, s.created_at, e.name, sv.public_ip from workspaces w
+	rows, err := c.Pool.Query(ctx, `select w.id, w.app_domain, s.id, s.name, e.project_id, s.created_at, e.name, sv.public_ip from workspaces w
 		join environments e on e.workspace_id = w.id join servers sv on sv.id = e.server_id
 		join services s on s.environment_id = e.id
 		where w.app_domain is not null and s.kind = 'app' and sv.public_ip is not null and (s.settings->>'port')::int > 0
 		  and coalesce(s.settings->>'schedule', '') = ''`)
 	if err != nil {
+		if c.Logf != nil {
+			c.Logf("app-domain DNS records: %v", err)
+		}
 		return
 	}
 	type rec struct {
