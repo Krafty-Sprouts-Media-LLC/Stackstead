@@ -240,3 +240,48 @@ func TestCI_GitBuiltServiceRefusedWith409(t *testing.T) {
 		t.Fatalf("with the registry source active = %d %v", code, out)
 	}
 }
+
+// get sends a CI-style GET with a token.
+func (e *env) ciGet(t *testing.T, token, path string) (int, map[string]any) {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodGet, e.srv.URL+path, nil)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	b, _ := io.ReadAll(res.Body)
+	var out map[string]any
+	_ = json.Unmarshal(b, &out)
+	return res.StatusCode, out
+}
+
+// #735: a deploy token reads the deployments it may start, and no others.
+func TestDeployToken_ReadsItsOwnDeployment(t *testing.T) {
+	e := newHealthyEnv(t)
+	owner, ws := e.admin()
+	_, env, svc, _ := e.project(t, owner, ws)
+	_, tok := e.deployToken(t, owner, ws, svc)
+	code, out := e.ci(t, tok, "/api/v1/deploy", `{"tag":"1.27.3"}`)
+	if code != 200 {
+		t.Fatalf("deploy = %d %v", code, out)
+	}
+	id := out["deploymentId"].(string)
+	code, got := e.ciGet(t, tok, "/api/v1/deploy/"+id)
+	parts, _ := got["parts"].([]any)
+	if code != 200 || got["status"] != "succeeded" || len(parts) != 1 || parts[0].(map[string]any)["tag"] != "1.27.3" {
+		t.Fatalf("read = %d %v", code, got)
+	}
+	// Another target's token, or none, sees nothing.
+	_, other := e.do(owner, "POST", "/api/v1/workspaces/"+ws+"/environments/"+env+"/services", map[string]any{"name": "other", "image": "nginx"})
+	_, otherTok := e.deployToken(t, owner, ws, other["id"].(string))
+	if code, _ := e.ciGet(t, otherTok, "/api/v1/deploy/"+id); code != 404 {
+		t.Fatalf("another target's token = %d, want 404", code)
+	}
+	if code, _ := e.ciGet(t, "", "/api/v1/deploy/"+id); code != 401 {
+		t.Fatalf("no token = %d, want 401", code)
+	}
+}

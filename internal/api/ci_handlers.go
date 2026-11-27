@@ -31,6 +31,7 @@ func (s *server) mountCI(h func(string, http.HandlerFunc)) {
 		raw, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		s.ciDeploy(w, r, strings.TrimSpace(raw), uuid.Nil)
 	})
+	h("GET /api/v1/deploy/{id}", s.ciDeployment) // #735: a deploy token reads its own deploys
 	h("POST /hooks/deploy/{target}", func(w http.ResponseWriter, r *http.Request) {
 		target, err := uuid.Parse(r.PathValue("target"))
 		if err != nil {
@@ -174,6 +175,53 @@ func (s *server) ciDeploy(w http.ResponseWriter, r *http.Request, raw string, pa
 			"deploymentId": id, "status": d.Status, "url": url,
 		})
 	}
+}
+
+// ciDeployment answers GET /api/v1/deploy/{id} for a deploy token (#735): a
+// self-updater that started a deploy with ?wait=false reads how it went.
+// The token reads only deployments of its own target (its deploy group or
+// service), and only what CI needs: the state, why it failed, and each
+// part's tag.
+func (s *server) ciDeployment(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	raw, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	t, err := tokens.Lookup(ctx, s.Pool, strings.TrimSpace(raw))
+	if err != nil || t.Scope != tokens.ScopeDeploy || t.TargetID == nil {
+		WriteError(w, errBadToken, s.Logf)
+		return
+	}
+	// As for deploying: only while the token's maker can still deploy here.
+	if m, err := s.Store.Membership(ctx, t.WorkspaceID, t.UserID); err != nil || !m.Role.AtLeast(tenancy.RoleDeveloper) {
+		WriteError(w, &Error{Status: 401, Code: "unauthenticated", Message: "The person who made this deploy token can no longer deploy here. Ask a developer to make a new one."}, s.Logf)
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	d, err := deploys.Get(ctx, s.Pool, t.WorkspaceID, id)
+	own := err == nil && (d.GroupID != nil && *d.GroupID == *t.TargetID || d.ServiceID != nil && *d.ServiceID == *t.TargetID)
+	if !own {
+		WriteError(w, errNotFound, s.Logf) // another target's, or none: never said which
+		return
+	}
+	parts := []map[string]any{}
+	for _, sid := range d.ServiceIDs {
+		var name, tag string
+		if s.Pool.QueryRow(ctx, `select name, coalesce(live_tag, '') from services where id = $1`, sid).Scan(&name, &tag) == nil {
+			if b, ok := d.Images[sid]; ok && b.Commit != "" {
+				tag = b.Commit
+			}
+			parts = append(parts, map[string]any{"name": name, "tag": tag})
+		}
+	}
+	out := map[string]any{"deploymentId": d.ID, "status": d.Status, "tag": d.Tag, "parts": parts,
+		"startedAt": d.CreatedAt, "finishedAt": d.FinishedAt}
+	if d.Status == deploys.StatusFailed {
+		out["error"] = map[string]any{"message": d.Reason, "failedAt": d.FailedStep}
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func mustJSON(v any) json.RawMessage {

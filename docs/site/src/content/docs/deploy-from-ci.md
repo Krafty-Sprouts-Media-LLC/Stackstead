@@ -73,7 +73,7 @@ If the deploy is still running after 30 minutes, the call answers `202` with `"s
 
 ### Without waiting
 
-Add `?wait=false` to the address (`$STACKSTEAD_URL/api/v1/deploy?wait=false`) to start the deploy and return at once. The answer is `202` with `"status": "queued"` and the `url`. The CI run then does not know whether the deploy worked.
+Add `?wait=false` to the address (`$STACKSTEAD_URL/api/v1/deploy?wait=false`) to start the deploy and return at once. The answer is `202` with `"status": "queued"` and the `url`. To learn how it went, read it later with the same deploy token: `GET $STACKSTEAD_URL/api/v1/deploy/<deploymentId>` answers its `status` (queued, running, succeeded, failed), each part with its `tag`, and for a failed deploy an `error` with why and at which step. A token reads only its own target's deploys.
 
 ## What a CI deploy changes
 
