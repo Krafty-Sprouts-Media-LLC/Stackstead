@@ -282,6 +282,40 @@ func (c *copier) redisSave(ctx context.Context, it proto.ImportItem) error {
 	return errors.New("redis did not finish saving in 30 minutes")
 }
 
+// KeepGlobals is pg_dumpall --globals-only without any statement about
+// user, the new database's own user: its CREATE ROLE, and its ALTER ROLE,
+// which carries Dokploy's password and would replace the one the app's
+// DATABASE_URL holds, so the app couldn't connect at the switch (#573).
+func KeepGlobals(globals, user string) []string {
+	var keep []string
+	sc := bufio.NewScanner(strings.NewReader(globals))
+	sc.Buffer(make([]byte, 1<<20), 1<<20)
+	for sc.Scan() {
+		l := strings.TrimSpace(sc.Text())
+		if aboutRole(l, user) {
+			continue
+		}
+		keep = append(keep, sc.Text())
+	}
+	return keep
+}
+
+// aboutRole reports whether a statement creates or changes role user.
+func aboutRole(l, user string) bool {
+	for _, verb := range []string{"CREATE ROLE ", "ALTER ROLE "} {
+		rest, ok := strings.CutPrefix(l, verb)
+		if !ok {
+			continue
+		}
+		for _, name := range []string{user, `"` + user + `"`} {
+			if r, ok := strings.CutPrefix(rest, name); ok && (r == "" || r[0] == ' ' || r[0] == ';') {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // postgres copies every database of a Dokploy Postgres into the new one:
 // the roles first (without the one the new database already has), then
 // each database from pg_dump into pg_restore.
@@ -295,15 +329,7 @@ func (c *copier) postgres(ctx context.Context, it proto.ImportItem) (proto.CopyS
 	if err != nil {
 		return proto.CopyStat{}, fmt.Errorf("reading the roles: %w", err)
 	}
-	var keep []string
-	sc := bufio.NewScanner(strings.NewReader(globals))
-	sc.Buffer(make([]byte, 1<<20), 1<<20)
-	for sc.Scan() {
-		if l := strings.TrimSpace(sc.Text()); l == "CREATE ROLE "+it.User+";" || l == `CREATE ROLE "`+it.User+`";` {
-			continue
-		}
-		keep = append(keep, sc.Text())
-	}
+	keep := KeepGlobals(globals, it.User)
 	if _, err := c.d.ExecIn(ctx, local, []string{"psql", "-U", it.User, "-d", it.DBName, "-f", "-"}, strings.NewReader(strings.Join(keep, "\n")+"\n"), io.Discard); err != nil {
 		return proto.CopyStat{}, fmt.Errorf("adding the roles: %w", err)
 	}
