@@ -13,6 +13,9 @@ import { Empty } from '@/components/empty'
 import { Section } from '@/components/section'
 import { StateWord } from '@/components/state'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
@@ -57,13 +60,15 @@ export function GitHubSettings() {
 		queryFn: () => api<GitHubStatus>(`/api/v1/workspaces/${w.id}/github`),
 	})
 	const [replacing, setReplacing] = useState(false)
+	// Where the code lives decides which accounts the app can reach (#766).
+	const [choosing, setChoosing] = useState<{ replace: boolean } | null>(null)
 	// Replacing removes the app here first, then GitHub creates a new one.
 	const connect = useMutation({
-		mutationFn: async (replace: boolean) => {
-			if (replace) await api('/api/v1/admin/github/replace', { method: 'POST', body: {} })
+		mutationFn: async (to: { replace: boolean; org: string; public: boolean }) => {
+			if (to.replace) await api('/api/v1/admin/github/replace', { method: 'POST', body: {} })
 			return api<{ url: string; manifest: unknown }>('/api/v1/admin/github/connect', {
 				method: 'POST',
-				body: {},
+				body: { org: to.org, public: to.public },
 			})
 		},
 		onSuccess: (r) => postManifest(r.url, r.manifest),
@@ -90,7 +95,7 @@ export function GitHubSettings() {
 							Replace
 						</Button>
 					) : (
-						<Button size="sm" disabled={connect.isPending} onClick={() => connect.mutate(false)}>
+						<Button size="sm" disabled={connect.isPending} onClick={() => setChoosing({ replace: false })}>
 							Connect GitHub
 						</Button>
 					))
@@ -127,6 +132,11 @@ export function GitHubSettings() {
 						)
 					}
 				>
+					<p className="mb-3 text-note text-ink-3">
+						An organisation missing from GitHub’s list? A private app can be added only to the account that
+						owns it. On GitHub, open the app’s settings, then Advanced: transfer it to the organisation, or
+						make it public so your account and each organisation can add it. Its keys stay the same.
+					</p>
 					{s.installations.length === 0 ? (
 						<Empty
 							title="No accounts yet"
@@ -166,13 +176,19 @@ export function GitHubSettings() {
 					<FormError>{install.error?.message}</FormError>
 				</Section>
 			)}
+			<WhereCodeLives
+				open={choosing !== null}
+				onOpenChange={(o) => !o && setChoosing(null)}
+				busy={connect.isPending}
+				onChoose={(org, pub) => choosing && connect.mutate({ replace: choosing.replace, org, public: pub })}
+			/>
 			<Confirm
 				open={replacing}
 				onOpenChange={setReplacing}
 				title="Replace the GitHub app?"
 				desc="The app is removed from this control server, and GitHub creates a new one. Until the accounts are added again, services that build from Git stop deploying on push. Delete the old app on GitHub afterwards."
 				action="Replace the app"
-				onConfirm={() => connect.mutateAsync(true)}
+				onConfirm={async () => setChoosing({ replace: true })}
 			/>
 			<Confirm
 				open={unlink !== null}
@@ -187,5 +203,68 @@ export function GitHubSettings() {
 				}}
 			/>
 		</div>
+	)
+}
+
+/**
+ * Where the code lives, asked before GitHub creates the app (#766): a private
+ * app can be added only to the account that owns it.
+ */
+function WhereCodeLives({
+	open,
+	onOpenChange,
+	busy,
+	onChoose,
+}: {
+	open: boolean
+	onOpenChange: (o: boolean) => void
+	busy: boolean
+	onChoose: (org: string, pub: boolean) => void
+}) {
+	const [org, setOrg] = useState('')
+	return (
+		<Dialog open={open} onOpenChange={onOpenChange}>
+			<DialogContent className="sm:max-w-lg">
+				<DialogHeader>
+					<DialogTitle>Where is your code?</DialogTitle>
+					<DialogDescription>
+						This decides which GitHub accounts the app can be added to. It can be changed later on GitHub.
+					</DialogDescription>
+				</DialogHeader>
+				<div className="grid gap-4 text-ui">
+					<div className="grid gap-2 rounded-xl border p-3.5">
+						<p className="font-medium">In one organisation</p>
+						<p className="text-note text-ink-3">A private app on that organisation. Only it can be added.</p>
+						<div className="flex flex-wrap items-end gap-2">
+							<div className="grid min-w-0 flex-1 gap-1">
+								<Label htmlFor="gh-org">Organisation name on GitHub</Label>
+								<Input
+									id="gh-org"
+									value={org}
+									onChange={(e) => setOrg(e.target.value)}
+									placeholder="your-org"
+								/>
+							</div>
+							<Button size="sm" disabled={busy || !org.trim()} onClick={() => onChoose(org.trim(), false)}>
+								Create it there
+							</Button>
+						</div>
+					</div>
+					<div className="grid gap-2 rounded-xl border p-3.5">
+						<p className="font-medium">On my account, and maybe in organisations</p>
+						<p className="text-note text-ink-3">
+							A public app on your account: you can add it to your account and to each organisation.
+							Stackstead builds only the repositories a workspace adds; anyone else who installs it gets
+							nothing.
+						</p>
+						<div>
+							<Button size="sm" variant="outline" disabled={busy} onClick={() => onChoose('', true)}>
+								Create it on my account
+							</Button>
+						</div>
+					</div>
+				</div>
+			</DialogContent>
+		</Dialog>
 	)
 }

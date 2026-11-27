@@ -53,7 +53,13 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, o Options) {
 	reg.Register(actions.Definition{
 		Name: "github.connect", Risk: actions.RiskNeverAI, InstanceLevel: true,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
-			var in struct{ Org string }
+			// Public: an app on a personal account that its organisations can
+			// install too. A private app installs only on the account that owns
+			// it (#766).
+			var in struct {
+				Org    string
+				Public bool
+			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
 			}
@@ -73,8 +79,13 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, o Options) {
 			if org != "" {
 				where = "the GitHub organisation " + org
 			}
+			m := ManifestFor(o.PublicURL(), org)
+			m.Public = in.Public
+			if in.Public {
+				where += ", public so your other accounts and organisations can install it"
+			}
 			return actions.Result{
-				Output:   map[string]any{"url": NewAppURL(o.base(), org, state), "manifest": ManifestFor(o.PublicURL(), org)},
+				Output:   map[string]any{"url": NewAppURL(o.base(), org, state), "manifest": m},
 				Activity: activity.Entry{Summary: "Started connecting GitHub: creating the Stackstead app on " + where + "."},
 			}, nil
 		},
