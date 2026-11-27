@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strings"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/pkg/stdcopy"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
@@ -209,9 +210,21 @@ func (d *Driver) HasImage(ctx context.Context, ref string) bool {
 	return err == nil
 }
 
-// RemoveVolume removes a volume. A volume a container uses is not removed.
+// RemoveVolume removes a volume Stackstead made (#587): one it did not make
+// is refused, as EnsureVolume refuses it, and one already gone is done. A
+// volume a container uses is not removed.
 func (d *Driver) RemoveVolume(ctx context.Context, name string) error {
-	_, err := d.c.VolumeRemove(ctx, name, client.VolumeRemoveOptions{})
+	in, err := d.c.VolumeInspect(ctx, name, client.VolumeInspectOptions{})
+	if cerrdefs.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if in.Volume.Labels[LabelManaged] != "true" {
+		return fmt.Errorf("volume %s: %w", name, ErrNotManaged)
+	}
+	_, err = d.c.VolumeRemove(ctx, name, client.VolumeRemoveOptions{})
 	return err
 }
 

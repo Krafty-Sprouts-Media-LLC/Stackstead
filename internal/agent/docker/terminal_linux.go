@@ -3,6 +3,7 @@
 package docker
 
 import (
+	"errors"
 	"os"
 	"strconv"
 	"syscall"
@@ -11,18 +12,42 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// ttyEcho reads the echo flag of the terminal process pid reads from.
+// ttyEcho reads the echo flag of the terminal process pid reads from. The
+// shell in the container decides what its fd 0 is (#584): it is opened
+// without waiting (a pipe would block forever) and without becoming our
+// terminal, and read only when it is a pseudo terminal.
 func ttyEcho(pid int) (bool, error) {
-	f, err := os.Open("/proc/" + strconv.Itoa(pid) + "/fd/0")
+	fd, err := unix.Open("/proc/"+strconv.Itoa(pid)+"/fd/0", unix.O_RDONLY|unix.O_NONBLOCK|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return true, err
 	}
+	f := os.NewFile(uintptr(fd), "tty")
 	defer func() { _ = f.Close() }()
-	t, err := unix.IoctlGetTermios(int(f.Fd()), unix.TCGETS)
+	var st unix.Stat_t
+	if err := unix.Fstat(fd, &st); err != nil {
+		return true, err
+	}
+	if !isPty(st) {
+		return true, errNotPty
+	}
+	t, err := unix.IoctlGetTermios(fd, unix.TCGETS)
 	if err != nil {
 		return true, err
 	}
 	return echoing(t), nil
+}
+
+// errNotPty: the process reads from something other than a terminal.
+var errNotPty = errors.New("not a terminal")
+
+// isPty reports whether st is a pseudo terminal's side a shell reads from
+// (/dev/pts/N: character devices with majors 136 to 143).
+func isPty(st unix.Stat_t) bool {
+	if st.Mode&unix.S_IFMT != unix.S_IFCHR {
+		return false
+	}
+	major := unix.Major(uint64(st.Rdev)) //nolint:unconvert // Rdev's type differs by architecture
+	return major >= 136 && major <= 143
 }
 
 // endSession hangs up the session pid leads, then kills it after 2 seconds

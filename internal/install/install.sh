@@ -65,19 +65,32 @@ add_swap() {
 # existing configuration files, and turn on nightly security updates
 # (issue #418). --no-auto-updates leaves the automatic updates as they were.
 update_system() {
-	echo "Bringing the system up to date (security fixes included)..."
 	export DEBIAN_FRONTEND=noninteractive
 	export NEEDRESTART_SUSPEND=1
-	apt-get update -qq
-	if ! apt-get -y -qq -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade >/dev/null; then
-		echo "Some updates could not be installed now. The server works without them, and they are tried again later."
-	fi
-	if [ -f /var/run/reboot-required ]; then
-		echo "The system asks for a restart to finish its updates (a new kernel, say). Everything keeps running until you restart it."
+	# A server already running containers is left as it is: a full upgrade
+	# can upgrade Docker itself, which restarts every container on it,
+	# other software's too (#583).
+	if command -v docker >/dev/null 2>&1 && [ -n "$(docker ps -q 2>/dev/null)" ]; then
+		echo "This server already runs containers, so its packages are not upgraded now (upgrading Docker would restart them all). Update it at a time that suits you."
+	else
+		echo "Bringing the system up to date (security fixes included)..."
+		apt-get update -qq
+		if ! apt-get -y -qq -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade >/dev/null; then
+			echo "Some updates could not be installed now. The server works without them, and they are tried again later."
+		fi
+		if [ -f /var/run/reboot-required ]; then
+			echo "The system asks for a restart to finish its updates (a new kernel, say). Everything keeps running until you restart it."
+		fi
 	fi
 	[ -z "$NO_AUTO_UPDATES" ] || return 0
+	# Automatic updates someone turned off stay off; Stackstead's setting is
+	# its own file and never replaces the system's (#583).
+	if grep -rqs 'Unattended-Upgrade "0"' /etc/apt/apt.conf.d/; then
+		echo "Automatic updates are turned off on this server, and stay that way."
+		return 0
+	fi
 	apt-get install -y -qq unattended-upgrades >/dev/null
-	cat >/etc/apt/apt.conf.d/20auto-upgrades <<'UPGRADES'
+	cat >/etc/apt/apt.conf.d/52stackstead-auto-upgrades <<'UPGRADES'
 APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
 UPGRADES
@@ -131,6 +144,23 @@ fi
 systemctl enable --now docker >/dev/null 2>&1 || true
 if ! docker info >/dev/null 2>&1; then
 	fail "Docker is installed but not running. See why with: journalctl -u docker -n 50"
+fi
+# The helper talks to Docker Engine on its socket: Podman's docker command,
+# the Snap package (confined) and engines older than 24 don't work with it,
+# so say which it is, not fail later (#585).
+case "$(command -v docker)" in
+/snap/*) fail "Docker here is the Snap package, which the helper cannot use. Remove it (snap remove docker) and run the command again: Docker's own packages are installed instead." ;;
+esac
+if [ ! -S /var/run/docker.sock ]; then
+	fail "Docker's socket /var/run/docker.sock is missing, so this is not Docker Engine (Podman, say). Install Docker Engine, then run the command again."
+fi
+ENGINE=$(docker --version 2>/dev/null || true)
+case "$ENGINE" in
+*odman*) fail "The docker command here is Podman's. The helper needs Docker Engine: install it, then run the command again." ;;
+esac
+DOCKER_V=$(docker info 2>/dev/null | awk -F': ' '/Server Version:/ {print $2; exit}')
+if [ "${DOCKER_V%%.*}" -lt 24 ] 2>/dev/null; then
+	fail "Docker $DOCKER_V is too old: Stackstead needs Docker Engine 24 or later. Update Docker, then run the command again."
 fi
 
 mkdir -p "$STATE_DIR"

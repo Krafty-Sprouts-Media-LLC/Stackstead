@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -371,6 +372,45 @@ func TestReconcile_KeepsRollbackImages(t *testing.T) {
 	d := desired(4, svc("aaaaaaaa-0000", "web:v3", 1))
 	d.KeepImages = []string{"web:v2"}
 	_ = r.Apply(ctx, d)
+	if err := r.CollectImages(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.removed, []string{"web:v1"}) {
+		t.Fatalf("removed images = %v, want only web:v1", f.removed)
+	}
+}
+
+// hasImageDocker is a fake Docker that already has some images.
+type hasImageDocker struct {
+	*fakeDocker
+	had map[string]bool
+}
+
+func (f hasImageDocker) HasImage(_ context.Context, ref string) bool { return f.had[ref] }
+
+// #586: an image that was on the server before Stackstead first pulled it
+// is other software's, and the clean-up leaves it.
+func TestReconcile_LeavesOtherSoftwaresImages(t *testing.T) {
+	f := newFakeDocker()
+	d := hasImageDocker{fakeDocker: f, had: map[string]bool{"postgres:16": true}}
+	dir := t.TempDir()
+	r, err := agent.NewReconciler(d, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	for i, img := range []string{"postgres:16", "web:v1"} {
+		s := svc("aaaaaaaa-000"+strconv.Itoa(i), img, 1)
+		if res := r.RunJob(ctx, proto.Job{ID: "p" + strconv.Itoa(i), Kind: proto.JobPull, Service: s}); !res.OK {
+			t.Fatal(res.Message)
+		}
+		_ = r.Apply(ctx, desired(int64(i+1), s))
+	}
+	_ = r.Apply(ctx, desired(3, svc("aaaaaaaa-0009", "web:v2", 1)))
+	// A helper restart keeps what it learned.
+	if r, err = agent.NewReconciler(d, dir); err != nil {
+		t.Fatal(err)
+	}
 	if err := r.CollectImages(ctx); err != nil {
 		t.Fatal(err)
 	}

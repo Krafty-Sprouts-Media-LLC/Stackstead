@@ -239,7 +239,9 @@ func (t *Terminals) prepare(ctx context.Context, o proto.TermOpen) (spec TermSpe
 		case has("/bin/bash"):
 			spec.Cmd, opened.Bash = bashCmd("/bin/bash"), true
 		case has("/bin/sh"):
+			// sh reads no start file here: the prompt says who and where (#770).
 			spec.Cmd = []string{"/bin/sh", "-i"}
+			spec.Env = append(spec.Env, `PS1=$USER@`+hostname()+`:$PWD$ `)
 		default:
 			return spec, opened, proto.TermEndNoShell, ""
 		}
@@ -588,6 +590,12 @@ func heldPrefix(b, marker []byte) int {
 // bashCmd starts an interactive bash with the hook as its rc file. The rc
 // comes in an environment variable through process substitution, so nothing
 // is written into the copy.
+// hostname is this server's name, for a prompt sh cannot work out itself.
+func hostname() string {
+	h, _ := os.Hostname()
+	return cmpOr(h, "server")
+}
+
 func bashCmd(bash string) []string {
 	return []string{bash, "-c", `exec ` + bash + ` --rcfile <(printf '%s' "$__SS_RC") -i`}
 }
@@ -604,6 +612,7 @@ func bashRC(nonce string) string {
 [ -r /etc/bash.bashrc ] && . /etc/bash.bashrc
 [ -r /etc/bashrc ] && . /etc/bashrc
 [ -r ~/.bashrc ] && . ~/.bashrc
+case $PS1 in ''|'\s-\v\$ ') PS1='\u@\h:\w\$ ' ;; esac
 HISTCONTROL=
 HISTIGNORE=
 set -o history

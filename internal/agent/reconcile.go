@@ -27,6 +27,7 @@ const (
 	desiredFile = "desired.json"
 	imagesFile  = "images.json"
 	madeFile    = "made.json" // images built or copied here, and when
+	foreignFile = "foreign-images.json"
 	runsFile    = "jobruns.json"
 )
 
@@ -125,6 +126,7 @@ type Reconciler struct {
 	holds     map[string]hold                    // service id -> the deploy that holds it
 	images    map[string]bool                    // every image a desired version used
 	made      map[string]time.Time               // images built or copied here, and when
+	foreign   map[string]bool                    // images on the server before Stackstead first used them
 	cancels   map[string]context.CancelCauseFunc // running jobs a JobCancel can stop
 	runs      []proto.JobRun                     // scheduled runs not yet reported
 	running   map[string]bool                    // scheduled jobs running now
@@ -154,14 +156,18 @@ func NewReconciler(d Driver, stateDir string) (*Reconciler, error) {
 		restarts: map[string]int{}, io: map[string]ioMark{},
 		backupSlot: make(chan struct{}, 1), restoreSlot: make(chan struct{}, 1),
 	}
-	var imgs []string
-	for name, v := range map[string]any{desiredFile: &r.desired, imagesFile: &imgs, runsFile: &r.runs, madeFile: &r.made} {
+	var imgs, foreign []string
+	for name, v := range map[string]any{desiredFile: &r.desired, imagesFile: &imgs, runsFile: &r.runs, madeFile: &r.made, foreignFile: &foreign} {
 		if err := loadJSON(filepath.Join(stateDir, name), v); err != nil {
 			return nil, err
 		}
 	}
 	for _, i := range imgs {
 		r.images[i] = true
+	}
+	r.foreign = map[string]bool{}
+	for _, i := range foreign {
+		r.foreign[i] = true
 	}
 	if r.made == nil {
 		r.made = map[string]time.Time{}
@@ -461,7 +467,7 @@ func (r *Reconciler) start(ctx context.Context, s proto.DesiredService, name str
 		return nil
 	}
 	// Usually the image is missing (a cleaned-up or rebooted server): fetch it, then try once more.
-	if err := r.Driver.Pull(ctx, s.Image, s.Auth); err != nil {
+	if err := r.pullImage(ctx, s.Image, s.Auth); err != nil {
 		return err
 	}
 	_, err := r.Driver.Start(ctx, run, name)
@@ -491,7 +497,7 @@ func (r *Reconciler) CollectImages(ctx context.Context) error {
 	var drop []string
 	now := r.Now()
 	for i := range r.images {
-		if keep[i] {
+		if keep[i] || r.foreign[i] {
 			continue
 		}
 		// Built or copied for a deploy that may still be on its way (waiting
@@ -699,6 +705,30 @@ func (r *Reconciler) Loop(ctx context.Context, every time.Duration) {
 		case <-tick.C:
 		}
 	}
+}
+
+// pullImage downloads a service's image. An image that was already on the
+// server before Stackstead first used it belongs to other software (a
+// Compose project that is down, say): it is noted, and the clean-up never
+// removes it (#586).
+func (r *Reconciler) pullImage(ctx context.Context, image string, auth *proto.RegistryAuth) error {
+	if h, ok := r.Driver.(interface {
+		HasImage(ctx context.Context, ref string) bool
+	}); ok {
+		r.mu.Lock()
+		known := r.images[image] || r.foreign[image]
+		r.mu.Unlock()
+		if !known && h.HasImage(ctx, image) {
+			r.mu.Lock()
+			r.foreign[image] = true
+			list := slices.Sorted(maps.Keys(r.foreign))
+			r.mu.Unlock()
+			if err := saveJSON(r.StateDir, foreignFile, list); err != nil {
+				r.Logf("could not save the images other software uses: %v", err)
+			}
+		}
+	}
+	return r.Driver.Pull(ctx, image, auth)
 }
 
 // madeKept is how long an image built or copied here is kept although no

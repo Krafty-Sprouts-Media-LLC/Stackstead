@@ -35,7 +35,7 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 	}
 	switch j.Kind {
 	case proto.JobPull:
-		if err := r.Driver.Pull(ctx, s.Image, j.Auth); err != nil {
+		if err := r.pullImage(ctx, s.Image, j.Auth); err != nil {
 			return fail("%v", err)
 		}
 	case proto.JobRelease:
