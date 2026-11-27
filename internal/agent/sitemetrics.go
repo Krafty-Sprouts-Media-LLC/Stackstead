@@ -244,5 +244,19 @@ func (r *Reconciler) SiteReader() *SiteReader {
 	if !ok || p == nil {
 		return nil
 	}
-	return NewSiteReader(p.ports().Admin)
+	return &SiteReader{Fetch: func(ctx context.Context) (io.ReadCloser, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.adminURL("/metrics"), nil)
+		if err != nil {
+			return nil, err
+		}
+		res, err := p.adminClient(ctx, 5*time.Second).Do(req)
+		if err != nil {
+			return nil, err
+		}
+		if res.StatusCode != http.StatusOK {
+			_ = res.Body.Close()
+			return nil, fmt.Errorf("the proxy answered %s", res.Status)
+		}
+		return res.Body, nil
+	}}
 }

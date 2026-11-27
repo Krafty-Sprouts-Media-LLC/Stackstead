@@ -142,8 +142,13 @@ func ZoneFor(zones []Zone, host string) (Zone, bool) {
 }
 
 // Ensure makes host point to ip with a record Stackstead manages: it adds
-// one, or fixes its own. A record of that name it did not make is left
-// alone (ErrNotOurs). It says what it did: created, updated or unchanged.
+// one, or fixes its own. Any A, AAAA or CNAME of that name it did not make
+// is left alone (ErrNotOurs), whatever its type (#562). Updating changes only
+// where the record points: its proxy setting stays as the owner left it, so
+// a name proxied through Cloudflare stays proxied (#558); proxied applies
+// to a new record only. Its own record of the other address type (an A left
+// from before an IPv6 move) is removed. It says what it did: created,
+// updated or unchanged.
 func (c Cloudflare) Ensure(ctx context.Context, z Zone, host, ip string, proxied bool) (string, error) {
 	typ := "A"
 	if parsed := net.ParseIP(ip); parsed != nil && parsed.To4() == nil {
@@ -154,22 +159,38 @@ func (c Cloudflare) Ensure(ctx context.Context, z Zone, host, ip string, proxied
 		return "", err
 	}
 	var ours *Record
+	var stale []Record
 	for i, r := range recs {
-		if r.Type != typ && r.Type != "CNAME" {
+		if r.Type != "A" && r.Type != "AAAA" && r.Type != "CNAME" {
 			continue
 		}
 		if r.Comment != ManagedComment {
 			return "", ErrNotOurs
 		}
-		ours = &recs[i]
+		if r.Type == typ || r.Type == "CNAME" {
+			ours = &recs[i]
+		} else {
+			stale = append(stale, r)
+		}
 	}
-	if ours == nil {
-		err := c.do(ctx, http.MethodPost, "/zones/"+z.ID+"/dns_records", Record{Type: typ, Name: host, Content: ip, TTL: 1, Proxied: proxied, Comment: ManagedComment}, nil)
-		return "created", err
+	what := "unchanged"
+	switch {
+	case ours == nil:
+		if err := c.do(ctx, http.MethodPost, "/zones/"+z.ID+"/dns_records", Record{Type: typ, Name: host, Content: ip, TTL: 1, Proxied: proxied, Comment: ManagedComment}, nil); err != nil {
+			return "", err
+		}
+		what = "created"
+	case ours.Content != ip:
+		if err := c.do(ctx, http.MethodPatch, "/zones/"+z.ID+"/dns_records/"+ours.ID, map[string]any{"content": ip}, nil); err != nil {
+			return "", err
+		}
+		what = "updated"
 	}
-	if ours.Content == ip && ours.Proxied == proxied {
-		return "unchanged", nil
+	for _, r := range stale {
+		if err := c.do(ctx, http.MethodDelete, "/zones/"+z.ID+"/dns_records/"+r.ID, nil, nil); err != nil {
+			return what, err
+		}
+		what = "updated"
 	}
-	err := c.do(ctx, http.MethodPatch, "/zones/"+z.ID+"/dns_records/"+ours.ID, map[string]any{"content": ip, "proxied": proxied}, nil)
-	return "updated", err
+	return what, nil
 }

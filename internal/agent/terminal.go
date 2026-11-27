@@ -75,8 +75,9 @@ type TermDriver interface {
 }
 
 // HostUserName is the user a server terminal runs as. The helper makes it
-// when it starts (hostuser.go): in the docker group, no password, no sudo.
-const HostUserName = "stackstead"
+// when it first starts. It is not "stackstead": that is the control server's
+// own service account, which must never be given Docker (#581).
+const HostUserName = "stackstead-term"
 
 // redisConfigFile is where a Stackstead Redis keeps its password
 // (databases.RedisConfigFile); redis-cli reads it from there, so the

@@ -58,26 +58,78 @@ func scramVerifier(password string) (string, error) {
 	return fmt.Sprintf("SCRAM-SHA-256$%d:%s$%s:%s", iter, b(salt), b(stored[:]), b(mac(salted, "Server Key"))), nil
 }
 
-// userSQL is the script for a make, ensure or drop of user, as owner.
-func userSQL(op, user, owner, verifier string) string {
-	u, o := `"`+user+`"`, `"`+owner+`"`
+// DataRole is the role that owns an app's tables: owner plus "_data". The
+// owner is the image's bootstrap user, a superuser; each part's user acts as
+// this role instead, which is not, so no part is a superuser (#740) while
+// every part still works on the same tables.
+func DataRole(owner string) string { return owner + "_data" }
+
+// dataRoleSQL makes the data role and gives it what the owner had made in
+// db: its tables, views, sequences, functions, types and schemas, and the
+// database itself. Run on every make and ensure, so tables a restore brings
+// back (owned by the owner again) are moved too; a second run does nothing.
+func dataRoleSQL(owner, db string) string {
+	d, o := `"`+DataRole(owner)+`"`, owner
+	return `/* stackstead */ do $ss$ begin
+  if not exists (select 1 from pg_roles where rolname = '` + DataRole(owner) + `') then
+    create role ` + d + ` nologin nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
+  end if;
+end $ss$;
+/* stackstead */ do $ss$ declare r record; begin
+  for r in select n.nspname, n.oid from pg_namespace n
+    where pg_get_userbyid(n.nspowner) = '` + o + `' and n.nspname not in ('information_schema') and n.nspname not like 'pg\_%'
+  loop
+    execute format('alter schema %I owner to %I', r.nspname, '` + DataRole(owner) + `');
+  end loop;
+  for r in select n.nspname, c.relname, c.relkind from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where pg_get_userbyid(c.relowner) = '` + o + `' and n.nspname not in ('information_schema') and n.nspname not like 'pg\_%'
+      and c.relkind in ('r', 'p', 'v', 'm', 'S', 'f')
+      and not exists (select 1 from pg_depend dp where dp.objid = c.oid and dp.classid = 'pg_class'::regclass and dp.deptype in ('a', 'i', 'e'))
+  loop
+    execute format('alter %s %I.%I owner to %I',
+      case r.relkind when 'S' then 'sequence' when 'v' then 'view' when 'm' then 'materialized view' when 'f' then 'foreign table' else 'table' end,
+      r.nspname, r.relname, '` + DataRole(owner) + `');
+  end loop;
+  for r in select p.oid::regprocedure as sig, p.prokind from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where pg_get_userbyid(p.proowner) = '` + o + `' and n.nspname not in ('information_schema') and n.nspname not like 'pg\_%'
+      and not exists (select 1 from pg_depend dp where dp.objid = p.oid and dp.classid = 'pg_proc'::regclass and dp.deptype = 'e')
+  loop
+    execute format('alter %s %s owner to %I', case r.prokind when 'p' then 'procedure' when 'a' then 'aggregate' else 'function' end, r.sig, '` + DataRole(owner) + `');
+  end loop;
+  for r in select t.oid::regtype as typ from pg_type t join pg_namespace n on n.oid = t.typnamespace
+    where pg_get_userbyid(t.typowner) = '` + o + `' and n.nspname not in ('information_schema') and n.nspname not like 'pg\_%'
+      and (t.typtype in ('e', 'd') or (t.typtype = 'c' and (select relkind from pg_class where oid = t.typrelid) = 'c'))
+      and not exists (select 1 from pg_depend dp where dp.objid = t.oid and dp.classid = 'pg_type'::regclass and dp.deptype = 'e')
+  loop
+    execute format('alter type %s owner to %I', r.typ, '` + DataRole(owner) + `');
+  end loop;
+end $ss$;
+/* stackstead */ alter database "` + db + `" owner to ` + d + `;
+`
+}
+
+// userSQL is the script for a make, ensure or drop of user, as owner, on db.
+func userSQL(op, user, owner, db, verifier string) string {
+	u, o, d := `"`+user+`"`, `"`+owner+`"`, `"`+DataRole(owner)+`"`
+	// Each part's user acts as the data role; one an earlier helper made a
+	// member of the owner (a superuser) loses that (#740).
+	acts := `/* stackstead */ grant ` + d + ` to ` + u + `;
+/* stackstead */ revoke ` + o + ` from ` + u + `;
+/* stackstead */ alter role ` + u + ` set role = '` + DataRole(owner) + `';
+`
 	switch op {
 	case proto.DBUserMake:
-		return `/* stackstead */ create role ` + u + ` login password '` + verifier + `';
-/* stackstead */ grant ` + o + ` to ` + u + `;
-/* stackstead */ alter role ` + u + ` set role = '` + owner + `';
-`
+		return dataRoleSQL(owner, db) + `/* stackstead */ create role ` + u + ` login password '` + verifier + `';
+` + acts
 	case proto.DBUserEnsure:
-		return `/* stackstead */ do $ss$ begin
+		return dataRoleSQL(owner, db) + `/* stackstead */ do $ss$ begin
   if exists (select 1 from pg_roles where rolname = '` + user + `') then
     alter role ` + u + ` with login password '` + verifier + `';
   else
     create role ` + u + ` login password '` + verifier + `';
   end if;
 end $ss$;
-/* stackstead */ grant ` + o + ` to ` + u + `;
-/* stackstead */ alter role ` + u + ` set role = '` + owner + `';
-`
+` + acts
 	}
 	return `/* stackstead */ do $ss$ begin
   if exists (select 1 from pg_roles where rolname = '` + user + `') then
@@ -132,7 +184,7 @@ func (r *Reconciler) dbUser(ctx context.Context, j proto.Job) proto.JobResult {
 		}
 	}
 	se, err := ex.ExecIn(ctx, name, []string{"psql", "-X", "-q", "-U", owner, "-d", db, "-v", "ON_ERROR_STOP=1", "-f", "-"},
-		strings.NewReader(userSQL(u.Op, u.User, owner, verifier)), io.Discard)
+		strings.NewReader(userSQL(u.Op, u.User, owner, db, verifier)), io.Discard)
 	if err != nil {
 		words := pgError(se, err)
 		if u.Op == proto.DBUserMake && strings.Contains(words, "already exists") {

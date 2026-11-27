@@ -106,7 +106,7 @@ function ServerTerminal({ ws, id, name }: { ws: string; id: string; name: string
 			<TerminalBox
 				ws={ws}
 				query={new URLSearchParams({ server: id }).toString()}
-				intro={(o) => `A shell on ${name} as the ${o.as ?? 'stackstead'} user.`}
+				intro={(o) => `A shell on ${name} as the ${o.as ?? 'stackstead-term'} user.`}
 				label={`Terminal on ${name}`}
 			/>
 			<p className="text-note text-ink-3">Everything typed here is written to Activity.</p>

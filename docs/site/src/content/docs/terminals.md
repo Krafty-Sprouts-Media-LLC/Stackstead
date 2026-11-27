@@ -31,7 +31,7 @@ Files you change in an app part go away at the next deploy, because each deploy 
 
 1. Open **Servers**, then the server, then its **Terminal** tab.
 2. Read the warning. This is the server itself, under every app on it, and what you do here goes around Stackstead.
-3. The shell runs as the `stackstead` user. It can use Docker but has no sudo.
+3. The shell runs as the `stackstead-term` user. It can use Docker but has no sudo.
 
 ## What is recorded
 

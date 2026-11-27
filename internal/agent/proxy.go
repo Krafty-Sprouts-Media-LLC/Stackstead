@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,12 +40,27 @@ const ProxyServiceID = "stackstead-proxy"
 // Ports are where the proxy listens.
 type Ports struct {
 	HTTP, HTTPS int
-	Admin       string // host:port, always on 127.0.0.1
-	Names       string // where the helper answers app names; default NamesAddr
+	// Admin is a host:port on 127.0.0.1 for the admin API (tests); empty
+	// puts it on a socket in the proxy's own volume, which only root on
+	// the server can reach, so it never meets another Caddy's 2019 and no
+	// other user or program can rewrite the routes (#582).
+	Admin string
+	Names string // where the helper answers app names; default NamesAddr
 }
 
-// DefaultPorts are the standard web ports and Caddy's usual admin address.
-var DefaultPorts = Ports{HTTP: 80, HTTPS: 443, Admin: "127.0.0.1:2019"}
+// DefaultPorts are the standard web ports, with the admin API on its socket.
+var DefaultPorts = Ports{HTTP: 80, HTTPS: 443}
+
+// adminDir is where the admin socket's volume is in the proxy's container.
+const adminDir = "/run/stackstead-admin"
+
+// adminListen is Caddy's admin address for ports.
+func adminListen(ports Ports) string {
+	if ports.Admin != "" {
+		return ports.Admin
+	}
+	return "unix/" + adminDir + "/admin.sock|0600"
+}
 
 // Proxy manages the Caddy container and its routes.
 type Proxy struct {
@@ -68,6 +84,20 @@ func (p *Proxy) ports() Ports {
 		return DefaultPorts
 	}
 	return p.Ports
+}
+
+// portsHeld names the web ports another program already listens on.
+func portsHeld(ports Ports) []string {
+	var held []string
+	for _, n := range []int{ports.HTTP, ports.HTTPS} {
+		l, err := net.Listen("tcp", ":"+strconv.Itoa(n))
+		if err != nil {
+			held = append(held, strconv.Itoa(n))
+			continue
+		}
+		_ = l.Close()
+	}
+	return held
 }
 
 func (p *Proxy) name() string   { return cmp.Or(p.Name, ProxyServiceID) }
@@ -95,6 +125,10 @@ func (p *Proxy) Ensure(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// One started before the admin socket (or answering nowhere) starts again.
+	if ok && !p.adminUp(ctx) {
+		ok = false
+	}
 	if !ok {
 		for _, c := range list {
 			_ = p.Driver.Stop(ctx, c.Name, 30*time.Second)
@@ -102,18 +136,24 @@ func (p *Proxy) Ensure(ctx context.Context) error {
 				return err
 			}
 		}
-		for _, v := range []string{p.volume() + "-data", p.volume() + "-config"} {
+		// Another program on the web ports (another Caddy, nginx, Apache) is
+		// never displaced: say which, plainly.
+		if held := portsHeld(p.ports()); len(held) > 0 {
+			return fmt.Errorf("another program already uses port %s on this server, so Stackstead's web proxy can't start. Stop it, or move it to other ports", strings.Join(held, " and "))
+		}
+		for _, v := range []string{p.volume() + "-data", p.volume() + "-config", p.volume() + "-admin"} {
 			if err := p.Driver.EnsureVolume(ctx, v, nil); err != nil {
 				return err
 			}
 		}
-		initial, _ := json.Marshal(map[string]any{"admin": map[string]any{"listen": p.ports().Admin}})
+		initial, _ := json.Marshal(map[string]any{"admin": map[string]any{"listen": adminListen(p.ports())}})
 		s := proto.DesiredService{
 			ID: p.name(), Name: p.name(), Image: p.image(), Network: "host", Replicas: 1,
 			// --resume: after a restart Caddy serves the routes it had, even before the helper is back.
 			Command: []string{"caddy", "run", "--config", "/etc/stackstead/caddy.json", "--resume"},
 			Files:   []proto.File{{Path: "/etc/stackstead/caddy.json", Content: initial, Mode: 0o444}},
-			Volumes: []proto.Mount{{Volume: p.volume() + "-data", Path: "/data"}, {Volume: p.volume() + "-config", Path: "/config"}},
+			Volumes: []proto.Mount{{Volume: p.volume() + "-data", Path: "/data"}, {Volume: p.volume() + "-config", Path: "/config"},
+				{Volume: p.volume() + "-admin", Path: adminDir}},
 		}
 		if _, err := p.Driver.Start(ctx, s, p.name()); err != nil {
 			if perr := p.Driver.Pull(ctx, s.Image, nil); perr != nil {
@@ -160,11 +200,39 @@ func (p *Proxy) Restart(ctx context.Context) error {
 	return nil
 }
 
-func (p *Proxy) adminURL(path string) string { return "http://" + p.ports().Admin + path }
+func (p *Proxy) adminURL(path string) string {
+	if a := p.ports().Admin; a != "" {
+		return "http://" + a + path
+	}
+	return "http://caddy-admin" + path
+}
+
+// adminClient reaches the admin API: over its socket, found where the
+// proxy's admin volume is on the server.
+func (p *Proxy) adminClient(ctx context.Context, timeout time.Duration) *http.Client {
+	c := &http.Client{Timeout: timeout}
+	if p.ports().Admin != "" {
+		return c
+	}
+	vd, ok := p.Driver.(volumeDisker)
+	if !ok {
+		return c
+	}
+	dir, err := vd.VolumeDir(ctx, p.volume()+"-admin")
+	if err != nil || dir == "" {
+		return c
+	}
+	sock := filepath.Join(dir, "admin.sock")
+	c.Transport = &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "unix", sock)
+	}}
+	return c
+}
 
 func (p *Proxy) adminUp(ctx context.Context) bool {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, p.adminURL("/config/"), nil)
-	resp, err := (&http.Client{Timeout: 2 * time.Second}).Do(req)
+	resp, err := p.adminClient(ctx, 2*time.Second).Do(req)
 	if err != nil {
 		return false
 	}
@@ -220,7 +288,7 @@ func (p *Proxy) Apply(ctx context.Context, c proto.ProxyConfig) error {
 	}
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, p.adminURL("/load"), bytes.NewReader(b))
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	resp, err := p.adminClient(ctx, 30*time.Second).Do(req)
 	if err != nil {
 		return err
 	}
@@ -483,7 +551,7 @@ func buildCaddyConfig(c proto.ProxyConfig, ports Ports) ([]byte, error) {
 		}
 		apps["tls"] = obj{"certificates": obj{"load_pem": pems}}
 	}
-	return json.Marshal(obj{"admin": obj{"listen": ports.Admin}, "apps": apps})
+	return json.Marshal(obj{"admin": obj{"listen": adminListen(ports)}, "apps": apps})
 }
 
 // reverseProxy sends requests to upstreams. App names (ss-....stackstead.internal)

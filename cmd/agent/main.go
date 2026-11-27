@@ -113,7 +113,7 @@ func runLoop(args []string, stderr io.Writer) int {
 	if exe, err := os.Executable(); err == nil {
 		o.BinPath = exe
 	}
-	o.Firewall = firewall(ctx, logger)
+	o.Firewall = firewall(ctx, *state, logger)
 	hostUser(ctx, logger)
 	o.Reconciler, o.DockerVersion = apps(ctx, *state, logger)
 	if err := agent.Run(ctx, o); errors.Is(err, agent.ErrRestart) {
@@ -128,10 +128,10 @@ func runLoop(args []string, stderr io.Writer) int {
 // firewall checks the server's own firewall once per start: after joining,
 // and after each update, so servers that joined earlier get it too (issue
 // 456). It opens only 80/tcp, 443/tcp and 443/udp, and only in ufw.
-func firewall(ctx context.Context, logger *log.Logger) *proto.Firewall {
+func firewall(ctx context.Context, state string, logger *log.Logger) *proto.Firewall {
 	cctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	fw := agent.CheckFirewall(cctx, agent.ExecCommand, time.Now())
+	fw := agent.CheckFirewall(cctx, agent.ExecCommand, time.Now(), filepath.Join(state, "ufw-web-rules"))
 	if len(fw.Opened) > 0 {
 		logger.Printf("Opened %s in ufw so visitors reach the web proxy.", strings.Join(fw.Opened, ", "))
 	}
@@ -150,6 +150,9 @@ func hostUser(ctx context.Context, logger *log.Logger) {
 	}
 	cctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
+	if err := (agent.HostUser{}).UndoControlDocker(cctx); err != nil {
+		logger.Printf("Could not take Docker back from the control server's account: %v", err)
+	}
 	if err := (agent.HostUser{}).Ensure(cctx); err != nil {
 		logger.Printf("Could not make the %s user for the server's terminal: %v", agent.HostUserName, err)
 	}
