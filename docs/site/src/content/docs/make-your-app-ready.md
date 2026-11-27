@@ -25,7 +25,7 @@ A scheduled job is either its own part with a schedule (it starts, runs its comm
 
 ## What the app gets
 
-Stackstead sets these at each deploy. A variable you set yourself with the same name wins.
+Stackstead sets these at each deploy. A variable you set yourself with the same name wins, and its line in **Variables** says it replaces Stackstead's; names starting with `STACKSTEAD_` are Stackstead's alone and can't be set.
 
 | Variable | What it is |
 |---|---|

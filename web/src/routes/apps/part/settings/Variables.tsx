@@ -195,6 +195,9 @@ export function VariablesSection({ s }: { s: Service }) {
 										{r.entry?.asFile && (
 											<span className="block text-tag text-ink-3">Mounted as a file at {r.entry.asFile}</span>
 										)}
+										{r.source !== 'automatic' && !r.over && replaces(r.name, !!s.settings.port) && (
+											<span className="block text-tag text-ink-3">{replaces(r.name, !!s.settings.port)}</span>
+										)}
 									</>
 								),
 							},
@@ -563,4 +566,15 @@ function RequiredVars({ s, have }: { s: Service; have: Set<string> }) {
 			<FormError>{error}</FormError>
 		</div>
 	)
+}
+
+/**
+ * Says when a person's variable takes the place of one Stackstead sets
+ * (#529), so it is not replaced without a word.
+ */
+export function replaces(name: string, hasPort: boolean): string {
+	if ((name === 'PORT' || name === 'PUBLIC_URL') && hasPort) return 'Replaces the one Stackstead sets.'
+	if (['DATABASE_URL', 'POSTGRES_URL', 'POSTGRESQL_URL', 'PG_URL', 'REDIS_URL'].includes(name))
+		return 'Replaces the one Stackstead sets when a database is linked.'
+	return ''
 }
