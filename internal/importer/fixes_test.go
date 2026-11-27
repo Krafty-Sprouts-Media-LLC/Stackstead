@@ -208,6 +208,37 @@ func TestSharedVolumePlannedOnce(t *testing.T) {
 	}
 }
 
+// #607: two apps that mount the same server folder share one volume.
+func TestSharedFolderIsOneVolume(t *testing.T) {
+	m := []dokploy.Mount{{Type: "bind", HostPath: "/srv/uploads", MountPath: "/data"}}
+	p := dokploy.Project{ProjectID: "p", Environments: []dokploy.Environment{{EnvironmentID: "e", Name: "production",
+		Applications: []dokploy.ServiceRef{{ID: "a"}, {ID: "b"}}}}}
+	d := importer.Details{Apps: map[string]dokploy.Application{
+		"a": {ApplicationID: "a", Name: "web", AppName: "web-1", SourceType: "docker", DockerImage: "x:1", Mounts: m},
+		"b": {ApplicationID: "b", Name: "worker", AppName: "worker-1", SourceType: "docker", DockerImage: "x:1", Mounts: m}}}
+	r, err := importer.Map(p, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, it := range r.Items {
+		if it.Key == "bind:/srv/uploads" {
+			n++
+		}
+	}
+	vols := map[string]bool{}
+	for _, it := range r.Items {
+		for _, v := range it.Becomes.Volumes {
+			if v.FromHost == "/srv/uploads" {
+				vols[v.Name] = true
+			}
+		}
+	}
+	if n != 1 || len(vols) != 1 {
+		t.Fatalf("the shared folder is copied %d times into volumes %v", n, vols)
+	}
+}
+
 // #574: a database never switches ahead of an app that still writes to it.
 func TestDatabaseDoesNotSwitchAheadOfItsApps(t *testing.T) {
 	w := newWorld(t)
