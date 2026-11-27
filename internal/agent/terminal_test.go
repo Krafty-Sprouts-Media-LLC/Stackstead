@@ -606,9 +606,10 @@ func TestHostUserMadeOnce(t *testing.T) {
 			if !exists {
 				return nil, user.UnknownUserError(name)
 			}
-			return &user.User{Username: name, Uid: "998", Gid: "998"}, nil
+			return &user.User{Username: name, Uid: "998", Gid: "998", Name: "Stackstead terminal"}, nil
 		},
 		LookupGroup: func(string) (*user.Group, error) { return &user.Group{Name: "docker", Gid: "999"}, nil },
+		Groups:      func(*user.User) ([]string, error) { return []string{"998"}, nil },
 		Run: func(_ context.Context, name string, args ...string) (string, error) {
 			ran = append(ran, append([]string{name}, args...))
 			if name == "useradd" {
@@ -624,7 +625,7 @@ func TestHostUserMadeOnce(t *testing.T) {
 		t.Fatalf("ran %v", ran)
 	}
 	add := strings.Join(ran[0], " ")
-	if !strings.Contains(add, "--system") || !strings.Contains(add, "--groups docker") || !strings.HasSuffix(add, " stackstead") {
+	if !strings.Contains(add, "--system") || !strings.Contains(add, "--groups docker") || !strings.HasSuffix(add, " stackstead-term") {
 		t.Fatalf("useradd = %q", add)
 	}
 	for _, c := range ran {
@@ -641,6 +642,59 @@ func TestHostUserMadeOnce(t *testing.T) {
 	for _, c := range ran {
 		if c[0] == "useradd" {
 			t.Fatalf("made the user twice: %v", ran)
+		}
+	}
+}
+
+// #581: a user of that name that Stackstead didn't make is never changed.
+func TestHostUserLeavesSomeoneElses(t *testing.T) {
+	var ran []string
+	h := agent.HostUser{
+		Lookup:      func(name string) (*user.User, error) { return &user.User{Username: name, Uid: "1001"}, nil },
+		LookupGroup: func(string) (*user.Group, error) { return &user.Group{Name: "docker", Gid: "999"}, nil },
+		Groups:      func(*user.User) ([]string, error) { return nil, nil },
+		Run: func(_ context.Context, name string, _ ...string) (string, error) {
+			ran = append(ran, name)
+			return "", nil
+		},
+	}
+	if err := h.Ensure(context.Background()); err == nil || !strings.Contains(err.Error(), "did not make it") {
+		t.Fatalf("Ensure = %v", err)
+	}
+	if len(ran) != 0 {
+		t.Fatalf("changed someone else's user: %v", ran)
+	}
+}
+
+// #581: the control server's own account loses the docker group an earlier
+// helper gave it; nobody else is touched.
+func TestUndoControlDocker(t *testing.T) {
+	cases := []struct {
+		name string
+		u    *user.User
+		want bool
+	}{
+		{"the control account", &user.User{Username: "stackstead", HomeDir: "/var/lib/stackstead"}, true},
+		{"the old terminal user", &user.User{Username: "stackstead", HomeDir: "/home/stackstead", Name: "Stackstead terminal"}, false},
+		{"another stackstead user", &user.User{Username: "stackstead", HomeDir: "/home/stackstead"}, false},
+	}
+	for _, c := range cases {
+		var ran [][]string
+		h := agent.HostUser{
+			Lookup:      func(string) (*user.User, error) { return c.u, nil },
+			LookupGroup: func(string) (*user.Group, error) { return &user.Group{Name: "docker", Gid: "999"}, nil },
+			Groups:      func(*user.User) ([]string, error) { return []string{"999"}, nil },
+			Run: func(_ context.Context, name string, args ...string) (string, error) {
+				ran = append(ran, append([]string{name}, args...))
+				return "", nil
+			},
+		}
+		if err := h.UndoControlDocker(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		got := len(ran) == 1 && strings.Join(ran[0], " ") == "gpasswd --delete stackstead docker"
+		if got != c.want {
+			t.Fatalf("%s: ran %v", c.name, ran)
 		}
 	}
 }

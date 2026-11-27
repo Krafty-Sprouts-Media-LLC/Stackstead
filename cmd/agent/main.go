@@ -150,6 +150,9 @@ func hostUser(ctx context.Context, logger *log.Logger) {
 	}
 	cctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
+	if err := (agent.HostUser{}).UndoControlDocker(cctx); err != nil {
+		logger.Printf("Could not take Docker back from the control server's account: %v", err)
+	}
 	if err := (agent.HostUser{}).Ensure(cctx); err != nil {
 		logger.Printf("Could not make the %s user for the server's terminal: %v", agent.HostUserName, err)
 	}
