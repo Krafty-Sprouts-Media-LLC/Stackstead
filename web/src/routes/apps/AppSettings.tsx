@@ -708,6 +708,14 @@ function CiDialog({
 			</p>
 			<CopyField label="The GitHub Actions step" value={step} />
 			<p className="text-ink-2">The step waits for the deploy and fails the run if it fails.</p>
+			<CopyField
+				label={
+					s.groupId
+						? 'For a tool that can only call an address: the deploy group’s webhook'
+						: 'For a tool that can only call an address: the webhook'
+				}
+				value={`${origin}/hooks/deploy/${s.groupId ?? s.id}?t=${token ?? '<the token>'}`}
+			/>
 			{token ? (
 				<CopyField label="The token: shown once" value={token} />
 			) : (

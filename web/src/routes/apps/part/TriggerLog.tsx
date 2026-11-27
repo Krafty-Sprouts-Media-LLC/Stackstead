@@ -64,7 +64,7 @@ export function TriggerLog({ s, onOpen }: { s: Service; onOpen?: (deploymentId: 
 							h: 'Reason',
 							cell: (t) => (
 								<span className="block max-w-130 text-ui">
-									{t.reason}
+									<Linked text={t.reason} />
 									{t.deploymentId && onOpen && (
 										<>
 											{' '}
@@ -84,5 +84,33 @@ export function TriggerLog({ s, onOpen }: { s: Service; onOpen?: (deploymentId: 
 				/>
 			)}
 		</Section>
+	)
+}
+
+/**
+ * Text with its web addresses as links (#124): a CI deploy's reason ends with
+ * the run that asked for it. Only http and https addresses become links.
+ */
+export function Linked({ text }: { text: string }) {
+	const parts = text.split(/(https?:\/\/[^\s)]+)/g)
+	return (
+		<>
+			{parts.map((p, i) =>
+				/^https?:\/\//.test(p) ? (
+					<a
+						// biome-ignore lint/suspicious/noArrayIndexKey: the pieces never move
+						key={i}
+						href={p}
+						target="_blank"
+						rel="noreferrer"
+						className="underline decoration-line-strong underline-offset-2 hover:decoration-ink"
+					>
+						{p}
+					</a>
+				) : (
+					p
+				),
+			)}
+		</>
 	)
 }
