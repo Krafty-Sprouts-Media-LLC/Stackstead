@@ -17,6 +17,7 @@ import { Meter } from '@/components/meter'
 import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { DatabaseConnect } from '@/routes/apps/part/database/Connect'
+import { GoingBack } from '@/routes/apps/part/database/GoingBack'
 import { InsidePanel } from '@/routes/apps/part/database/Inside'
 import { DatabaseNumbers } from '@/routes/apps/part/database/Numbers'
 import { UserLines } from '@/routes/apps/part/database/Users'
@@ -186,6 +187,9 @@ export function PartPanel({
 			</div>
 			{db && <DatabaseNumbers ws={ws} id={part.id} redis={part.role === 'cache'} admin={admin} />}
 			{db && part.role === 'database' && <UserLines ws={ws} id={part.id} />}
+			{db && part.role === 'database' && (
+				<GoingBack ws={ws} id={part.id} developer={developer} admin={admin} />
+			)}
 			{(address || db) && (
 				<div className="mt-3.5 flex flex-wrap items-center gap-2 text-note">
 					{address && <span className="text-ink-3">From the app’s parts</span>}

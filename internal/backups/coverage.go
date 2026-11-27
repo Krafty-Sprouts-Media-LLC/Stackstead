@@ -46,6 +46,7 @@ type ServiceCoverage struct {
 	ServiceID uuid.UUID      `json:"serviceId"`
 	Name      string         `json:"name"`
 	Kind      string         `json:"kind"`
+	Engine    string         `json:"engine,omitempty"` // a database's engine
 	ProjectID uuid.UUID      `json:"projectId"`
 	Project   string         `json:"project"`
 	Env       string         `json:"env"`
@@ -98,7 +99,7 @@ type partKey struct {
 // coverageOf computes coverage for a workspace's services: one service when
 // service is set, those in the given projects when projects is not nil.
 func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.UUID, projectIDs []uuid.UUID, now time.Time) ([]ServiceCoverage, error) {
-	rows, err := q.Query(ctx, `select s.id, s.name, s.kind, e.project_id, p.name, e.name,
+	rows, err := q.Query(ctx, `select s.id, s.name, s.kind, coalesce(s.settings->'database'->>'engine', ''), e.project_id, p.name, e.name,
 			coalesce(jsonb_array_length(s.settings->'volumes'), 0), b.parts, bp.id, coalesce(bp.name, ''), coalesce(bp.every, ''),
 			coalesce((select array_agg(storage_id order by storage_id) from backup_policy_storages where policy_id = bp.id), '{}')
 		from services s join environments e on e.id = s.environment_id join projects p on p.id = e.project_id
@@ -118,7 +119,7 @@ func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.U
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (svc, error) {
 		var x svc
-		err := r.Scan(&x.c.ServiceID, &x.c.Name, &x.c.Kind, &x.c.ProjectID, &x.c.Project, &x.c.Env, &x.volumes, &x.parts,
+		err := r.Scan(&x.c.ServiceID, &x.c.Name, &x.c.Kind, &x.c.Engine, &x.c.ProjectID, &x.c.Project, &x.c.Env, &x.volumes, &x.parts,
 			&x.c.PolicyID, &x.c.Policy, &x.every, &x.storages)
 		return x, err
 	})

@@ -2,7 +2,9 @@
 // backup holds and where, its policy, the moments you can go back to, and
 // Restore: into a test copy (developers), or replacing the live data directly
 // (admins, after typing its name). A PostgreSQL part also lists the snapshots
-// taken before its deploys, next to its backups (ruling 2026-11-24).
+// taken before its deploys, next to its backups (ruling 2026-11-24). One
+// that keeps every change can also go back to a second it chooses, or to a
+// named moment (Phase 9 point-in-time, task 6).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
@@ -17,6 +19,7 @@ import {
 	post,
 	restorePasswords,
 } from '@/api/backups'
+import { dayTime, momentsQuery, pitrQuery, refuseSecond, utcEcho, windowSentence } from '@/api/pitr'
 import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
 import { Choice } from '@/components/form'
@@ -47,11 +50,13 @@ function RestoreDialog({
 	run,
 	service,
 	kind,
+	postgres,
 	onOpenChange,
 }: {
 	run: BackupRun | null
 	service: { id: string; name: string }
 	kind: string
+	postgres: boolean
 	onOpenChange: (o: boolean) => void
 }) {
 	const w = useCurrentWorkspace()
@@ -64,7 +69,31 @@ function RestoreDialog({
 	const at = run?.finishedAt ?? run?.queuedAt
 	// v6 names the point "last night" when it is from the last day or so.
 	const lastNight = !!at && Date.now() - Date.parse(at) < 36 * 60 * 60 * 1000
-	const input = { serviceId: service.id, storageId: run?.storageId, at, parts }
+	const win = useQuery({ ...pitrQuery(w.id, service.id), enabled: postgres && !!run })
+	const moments = useQuery({
+		...momentsQuery(w.id, service.id),
+		enabled: postgres && !!run && !!win.data?.on,
+	})
+	const reachable = (moments.data ?? []).filter((m) => m.reachable)
+	const canGoBack = !!win.data?.on && !!win.data.from && !!win.data.to
+	const [point, setPoint] = useState<'backup' | 'second' | 'moment'>('backup')
+	const [second, setSecond] = useState('')
+	const [moment, setMoment] = useState('')
+	const chosen = second ? new Date(second) : null
+	const refused =
+		point === 'second' && win.data
+			? chosen && !Number.isNaN(chosen.getTime())
+				? refuseSecond(win.data, chosen)
+				: 'Choose a date and a time.'
+			: point === 'moment' && !moment
+				? 'Choose a named moment.'
+				: ''
+	const input =
+		point === 'second'
+			? { serviceId: service.id, storageId: run?.storageId, point, at: chosen?.toISOString(), parts }
+			: point === 'moment'
+				? { serviceId: service.id, storageId: run?.storageId, point, moment, parts }
+				: { serviceId: service.id, storageId: run?.storageId, at, parts }
 	const start = useMutation({
 		mutationFn: () => post<{ id: string; password: string }>(`${backupsPath(w.id)}/restores`, input),
 		onSuccess: (r) => {
@@ -80,17 +109,89 @@ function RestoreDialog({
 				<DialogContent className="sm:max-w-lg">
 					<DialogHeader>
 						<DialogTitle>
-							Restore {service.name} from {lastNight ? 'last night' : at ? when(at) : 'this point'}?
+							{point === 'backup'
+								? `Restore ${service.name} from ${lastNight ? 'last night' : at ? when(at) : 'this point'}?`
+								: `Restore ${service.name} to ${point === 'second' ? 'the second you choose' : 'a named moment'}?`}
 						</DialogTitle>
 						<DialogDescription>
-							{lastNight ? "Last night's backup" : `The backup from ${at ? when(at) : 'this point'}`}, in{' '}
-							{run?.storage}. Into a test copy first: it opens beside the live one, on its own network, so you
-							can look before anything live changes. Replacing the live data is one more step from there,
-							after an undo point is taken.
+							{point !== 'backup'
+								? 'Its kept changes, replayed onto a backup'
+								: lastNight
+									? "Last night's backup"
+									: `The backup from ${at ? when(at) : 'this point'}`}
+							, in {run?.storage}. Into a test copy first: it opens beside the live one, on its own network,
+							so you can look before anything live changes. Replacing the live data is one more step from
+							there, after an undo point is taken.
 							{kind !== 'database' &&
 								' The databases linked to it are restored with it, into copies of their own.'}
 						</DialogDescription>
 					</DialogHeader>
+					{canGoBack && win.data && (
+						<fieldset className="grid gap-1.5">
+							<legend className="mb-1 text-ui font-medium">When</legend>
+							<label className="flex items-center gap-2 text-ui">
+								<input
+									type="radio"
+									name="point"
+									checked={point === 'backup'}
+									onChange={() => setPoint('backup')}
+								/>
+								This backup{at ? `, from ${when(at)}` : ''}
+							</label>
+							<label className="flex items-center gap-2 text-ui">
+								<input
+									type="radio"
+									name="point"
+									checked={point === 'second'}
+									onChange={() => setPoint('second')}
+								/>
+								A moment you choose
+							</label>
+							{point === 'second' && (
+								<div className="ml-6 grid gap-1 text-note">
+									<p className="text-ink-3">{windowSentence(win.data)}</p>
+									<input
+										type="datetime-local"
+										step={1}
+										aria-label="The second to go back to"
+										className="w-fit rounded-md border border-line bg-surface px-2 py-1 text-ui"
+										value={second}
+										onChange={(e) => setSecond(e.target.value)}
+									/>
+									{chosen && !Number.isNaN(chosen.getTime()) && !refused && (
+										<p className="text-ink-2">{utcEcho(chosen)}</p>
+									)}
+								</div>
+							)}
+							{reachable.length > 0 && (
+								<label className="flex items-center gap-2 text-ui">
+									<input
+										type="radio"
+										name="point"
+										checked={point === 'moment'}
+										onChange={() => setPoint('moment')}
+									/>
+									A named moment
+								</label>
+							)}
+							{point === 'moment' && (
+								<select
+									aria-label="The named moment"
+									className="ml-6 w-fit rounded-md border border-line bg-surface px-2 py-1 text-ui"
+									value={moment}
+									onChange={(e) => setMoment(e.target.value)}
+								>
+									<option value="">Choose…</option>
+									{reachable.map((m) => (
+										<option key={m.id} value={m.id}>
+											{m.name}, {dayTime(m.at)}
+										</option>
+									))}
+								</select>
+							)}
+							{refused && second !== '' && <p className="ml-6 text-note text-err-ink">{refused}</p>}
+						</fieldset>
+					)}
 					<fieldset className="grid gap-1.5">
 						<legend className="mb-1 text-ui font-medium">What to restore</legend>
 						{partsOf(kind).map((p) => (
@@ -110,11 +211,18 @@ function RestoreDialog({
 					{error && <FormError>{error}</FormError>}
 					<DialogFooter className="flex-wrap gap-2">
 						{admin && (
-							<Button variant="ghost" disabled={parts.length === 0} onClick={() => setReplacing(true)}>
+							<Button
+								variant="ghost"
+								disabled={parts.length === 0 || point !== 'backup'}
+								onClick={() => setReplacing(true)}
+							>
 								Replace the live data directly…
 							</Button>
 						)}
-						<Button disabled={parts.length === 0 || start.isPending} onClick={() => start.mutate()}>
+						<Button
+							disabled={parts.length === 0 || start.isPending || !!refused}
+							onClick={() => start.mutate()}
+						>
 							Restore into a test copy
 						</Button>
 					</DialogFooter>
@@ -254,6 +362,7 @@ export function ServiceBackups({ id, name, kind }: { id: string; name: string; k
 				run={restoring}
 				service={{ id, name }}
 				kind={kind}
+				postgres={postgres}
 				onOpenChange={(o) => !o && setRestoring(null)}
 			/>
 		</div>
