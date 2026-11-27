@@ -125,9 +125,33 @@ func (p *Prober) client() *http.Client {
 	return &http.Client{Timeout: timeout, Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
+// overCap says, with an alert, when there are more checks than are run
+// (MaxChecks): the newest would otherwise never run, silently (#570).
+func (p *Prober) overCap(ctx context.Context) {
+	if p.Alerts == nil {
+		return
+	}
+	var n int
+	if err := p.Pool.QueryRow(ctx, `select count(*) from uptime_checks`).Scan(&n); err != nil {
+		return
+	}
+	if n <= MaxChecks {
+		_ = p.Alerts.Clear(ctx, nil, alerts.KindChecksOverCap, uuid.Nil)
+		return
+	}
+	_ = p.Alerts.Raise(ctx, alerts.Alert{Kind: alerts.KindChecksOverCap, SubjectKind: "installation", SubjectID: uuid.Nil,
+		Name: "Uptime checks", Severity: alerts.Advisory,
+		Title:   "Some uptime checks are not run",
+		What:    fmt.Sprintf("This installation has %d uptime checks; only the oldest %d are run.", n, MaxChecks),
+		Matters: "The newest checks never run, so their sites going down raises nothing.",
+		Todo:    "Remove checks you no longer need.",
+		Link:    "/"})
+}
+
 // Tick checks every check that is due, at most MaxChecks, 20 at a time.
 func (p *Prober) Tick(ctx context.Context) error {
 	now := p.now()
+	p.overCap(ctx)
 	rows, err := p.Pool.Query(ctx, `select id, workspace_id, service_id, address, path, word from uptime_checks order by created_at limit $1`, MaxChecks)
 	if err != nil {
 		return err
@@ -281,6 +305,12 @@ func (p *Prober) probe(ctx context.Context, c check) result {
 	switch {
 	case res.StatusCode >= 500:
 		r.err = fmt.Sprintf("it answered %d", res.StatusCode)
+	case res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusGone:
+		// A page that's gone is down for its visitors, as after a deploy
+		// that lost its routes (#569). 401 and 403 stay up: a protected page.
+		r.err = fmt.Sprintf("it answered %d: the page is not there", res.StatusCode)
+	case c.word != "" && res.StatusCode >= 300 && res.StatusCode < 400:
+		r.err = fmt.Sprintf("it redirected to %s; the word is looked for on the page itself, so point the check there", res.Header.Get("Location"))
 	case c.word != "":
 		body, _ := io.ReadAll(io.LimitReader(res.Body, maxBody))
 		if !strings.Contains(string(body), c.word) {
@@ -344,6 +374,13 @@ func (p *Prober) CertCheck(ctx context.Context) error {
 			continue
 		}
 		certs := conn.(*tls.Conn).ConnectionState().PeerCertificates
+		issuer := ""
+		if len(certs) > 0 {
+			issuer = certs[0].Issuer.CommonName
+			if len(certs[0].Issuer.Organization) > 0 {
+				issuer = certs[0].Issuer.Organization[0]
+			}
+		}
 		_ = conn.Close()
 		if len(certs) == 0 {
 			continue
@@ -363,11 +400,24 @@ func (p *Prober) CertCheck(ctx context.Context) error {
 			Title:   "Certificate ending: " + c.address,
 			What:    fmt.Sprintf("The certificate of %s ends in %d days, on %s.", c.address, days, ends.UTC().Format("2 Jan 2006")),
 			Matters: "When it ends, browsers warn visitors away.",
-			Todo:    "Stackstead renews certificates by itself; if this stays, open the domain's settings to see why renewing fails.",
+			Todo:    certTodo(issuer),
 			Link:    "/w/" + c.ws.String() + "/addresses?open=" + c.id.String(),
 		}))
 	}
 	return errors.Join(errs...)
+}
+
+// certTodo says who renews a certificate: Stackstead renews the Let's
+// Encrypt ones it issues; one from elsewhere (a CDN, another host) is
+// renewed there (#572).
+func certTodo(issuer string) string {
+	if strings.Contains(issuer, "Let's Encrypt") || strings.Contains(issuer, "ISRG") {
+		return "Issued by Let's Encrypt. If Stackstead serves this address it renews it by itself; if this stays, open the domain's settings to see why renewing fails. If another host or a CDN serves it, renew it there."
+	}
+	if issuer == "" {
+		issuer = "another issuer"
+	}
+	return "Issued by " + issuer + ", not by Stackstead: renew it where it comes from (a CDN, another host)."
 }
 
 // cause is why a check's site is down, when the brain gave a way to find it.

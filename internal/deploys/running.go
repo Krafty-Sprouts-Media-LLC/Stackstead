@@ -139,6 +139,15 @@ func (e *Engine) Waiting(ctx context.Context, wsID, envID uuid.UUID) ([]StagedCh
 		if err != nil {
 			return nil, err
 		}
+		// STACKSTEAD_VERSION says what runs; it is never a change waiting
+		// for a deploy (it would mark every part as changed, v1.1.1).
+		if v, ok := was.Env["STACKSTEAD_VERSION"]; ok && now.Env != nil {
+			now.Env = maps.Clone(now.Env)
+			now.Env["STACKSTEAD_VERSION"] = v
+		} else if now.Env != nil {
+			now.Env = maps.Clone(now.Env)
+			delete(now.Env, "STACKSTEAD_VERSION")
+		}
 		if proto.SpecHash(now) == proto.SpecHash(was) {
 			continue
 		}

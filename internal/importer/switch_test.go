@@ -133,7 +133,9 @@ func TestSwitchOrder(t *testing.T) {
 	if err := w.runner.Switch(context.Background(), w.ws, uuid.MustParse(id), w.webAndDB(t, id)); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"stop-new", "dokploy application.stop a1", "copy postgres", "check postgres", "stop-new", "copy redis", "check redis",
+	// Both apps that write to the database stop, here and on Dokploy,
+	// before its last copy.
+	want := []string{"stop-new", "stop-new", "dokploy application.stop a1", "dokploy application.stop a2", "copy postgres", "check postgres", "stop-new", "copy redis", "check redis",
 		"dokploy postgres.stop pg1", "dokploy redis.stop rd1", "copy volume", "check volume", "start"}
 	if !slices.Equal(s.log, want) {
 		t.Fatalf("switch = %v\nwant     %v", s.log, want)
@@ -363,6 +365,7 @@ func TestReadHostKeyStoresFingerprint(t *testing.T) {
 // webAndDB is web with its environment's databases, which switch with it.
 func (w *world) webAndDB(t *testing.T, id string) []uuid.UUID {
 	t.Helper()
-	return []uuid.UUID{uuid.MustParse(w.itemID(t, id, "application:a1")), uuid.MustParse(w.itemID(t, id, "postgres:pg1")),
-		uuid.MustParse(w.itemID(t, id, "redis:rd1"))}
+	// api (a2) writes to the same database, so it switches with it (#574).
+	return []uuid.UUID{uuid.MustParse(w.itemID(t, id, "application:a1")), uuid.MustParse(w.itemID(t, id, "application:a2")),
+		uuid.MustParse(w.itemID(t, id, "postgres:pg1")), uuid.MustParse(w.itemID(t, id, "redis:rd1"))}
 }

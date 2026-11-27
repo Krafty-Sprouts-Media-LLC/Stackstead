@@ -306,7 +306,7 @@ func TestPipeline_ReportsToGitHubAndNeverFailsOnIt(t *testing.T) {
 	if len(updated) < 2 || updated[0]["status"] != "in_progress" || updated[len(updated)-1]["conclusion"] != "success" {
 		t.Fatalf("check run changes: %v", updated)
 	}
-	if len(deps) != 1 || deps[0]["ref"] != commit('a') || deps[0]["environment"] != "production" {
+	if len(deps) != 1 || deps[0]["ref"] != commit('a') || deps[0]["environment"] != "stackstead/production" {
 		t.Fatalf("GitHub deployments: %v", deps)
 	}
 

@@ -173,6 +173,9 @@ func Clone(ctx context.Context, dst string, j proto.BuildJob, log func(string)) 
 		return err
 	}
 	log(fmt.Sprintf("Checked out commit %s in %.1f s.", short, time.Since(start).Seconds()))
+	if err := checkUnfetched(dst, j.Context, log); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -183,7 +186,7 @@ func cloneError(ctx context.Context, err error, j proto.BuildJob, short string) 
 	case ctx.Err() != nil:
 		return ctx.Err()
 	case errors.Is(err, transport.ErrAuthenticationRequired), errors.Is(err, transport.ErrAuthorizationFailed):
-		return sentence("The repository did not accept Stackstead's access. Check that the Stackstead GitHub app is still installed with access to this repository, then deploy again.")
+		return sentence("The repository did not accept Stackstead's access. Check that the Stackstead GitHub app is still installed with access to this repository. If it is, its access ran out while the build waited its turn: deploy again.")
 	case errors.Is(err, transport.ErrRepositoryNotFound):
 		return sentence("The repository was not found. It may have been renamed, moved or deleted, or the Stackstead GitHub app may no longer have access to it.")
 	}
@@ -560,4 +563,30 @@ func (r *Reconciler) build(ctx context.Context, j proto.Job, logs func(proto.Job
 		}
 	}
 	return res
+}
+
+// checkUnfetched stops a build that would go out with files missing:
+// Stackstead fetches one commit's own files, never Git submodules or Git LFS
+// content (#592). A submodule outside the build folder is only said.
+func checkUnfetched(dir, context string, log func(string)) error {
+	if b, err := os.ReadFile(filepath.Join(dir, ".gitattributes")); err == nil && strings.Contains(string(b), "filter=lfs") {
+		return sentence("This repository keeps files in Git LFS, which Stackstead does not fetch yet: the build would get small pointer files instead of them. Commit the files themselves, or download them in the Dockerfile.")
+	}
+	b, err := os.ReadFile(filepath.Join(dir, ".gitmodules"))
+	if err != nil {
+		return nil
+	}
+	ctx := filepath.ToSlash(filepath.Clean(cmpOr(context, ".")))
+	for line := range strings.Lines(string(b)) {
+		k, v, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok || strings.TrimSpace(k) != "path" {
+			continue
+		}
+		sub := filepath.ToSlash(filepath.Clean(strings.TrimSpace(v)))
+		if ctx == "." || sub == ctx || strings.HasPrefix(sub, ctx+"/") || strings.HasPrefix(ctx, sub+"/") {
+			return sentence("The Git submodule " + sub + " is in the build folder, and Stackstead does not fetch submodules yet: the build would see it empty. Commit its files, or fetch it in the Dockerfile.")
+		}
+		log("The Git submodule " + sub + " is not fetched; it is outside the build folder.")
+	}
+	return nil
 }

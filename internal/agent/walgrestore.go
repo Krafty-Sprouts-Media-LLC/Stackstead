@@ -65,7 +65,11 @@ while read -r f; do
     echo "Could not fetch the change file $f: $(tail -n 1 /tmp/e)" >&2; exit 8
   fi
 done < ` + walFetchFiles + `
-chown -R postgres:postgres "$D" "$W"
+# WAL-G's own prefetch folder is left out: its background prefetch may still
+# be adding and removing files there, and nothing reads it (v1.1.1).
+rm -rf "$W/.wal-g" 2>/dev/null || true
+chown -R postgres:postgres "$D"
+find "$W" -path "$W/.wal-g" -prune -o -exec chown postgres:postgres {} + 2>/dev/null || true
 chmod 700 "$D"
 echo stackstead-fetched
 `

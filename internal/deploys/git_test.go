@@ -527,6 +527,19 @@ func TestPush_SameCommitNotQueuedTwice(t *testing.T) {
 	}
 }
 
+// #588: a push that arrives after a newer one (or is redelivered days
+// later) deploys nothing.
+func TestPush_OlderThanTheBranchDeploysNothing(t *testing.T) {
+	g := setupGit(t)
+	g.gh.heads["main"] = commit('b')
+	g.gh.files[commit('b')+"..."+commit('a')] = nil
+	g.gh.compareStatus = "behind"
+	ids, outcome := g.onPush(t, "d-old", push(commit('a')))
+	if len(ids) != 0 || !strings.Contains(outcome, "older than the newest commit on main") {
+		t.Fatalf("an older push queued %v (%q)", ids, outcome)
+	}
+}
+
 func TestPush_NewerPushReplacesQueuedAndSupersedesWaiting(t *testing.T) {
 	g := setupGit(t)
 	gate := make(chan struct{})
