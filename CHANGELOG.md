@@ -7,6 +7,19 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-11-27
+
+GitHub for organisations, a warning about copies that share files, and small fixes. Update with the **Update** button; helpers update themselves.
+
+### Added
+- **Connect GitHub asks where your code is** ([#766](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/766)). **In one organisation** makes a private app there; **On my account, and maybe in organisations** makes a public app your account and each organisation can add. Stackstead builds only the repositories a workspace adds. An app you already have can be transferred or made public on GitHub, under the app's **Advanced** settings; its keys stay the same.
+- **A warning when copies of a part share writable files** ([#789](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/789)): a deploy that runs more than one copy of a part with a volume it can write to says so, because most apps expect to be the only writer.
+
+### Fixed
+- **A Compose image pinned by its digest** (`name:tag@sha256:…`) keeps the digest ([#744](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/744)). Before, it was cut at the digest's colon and the deploy failed.
+- **A server that just stopped reporting** says "less than a minute", never "0 min"; longer times are written in minutes, hours or days ([#26](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/26)).
+- **The README** says what is released, not that Phase 1 is in progress ([#718](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/718)).
+
 ## [1.3.0] - 2026-11-27
 
 What your own apps asked for when they were reviewed for the move. Update with the **Update** button; helpers update themselves.
