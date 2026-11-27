@@ -7,6 +7,32 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-11-27
+
+Safer moves from Dokploy, servers and backups that don't trip over other software, honest DNS and reach checks, database updates you choose, and what your own apps asked for. Update with the **Update** button; helpers update themselves.
+
+### Added
+- **Database updates within a version** ([#710](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/710)). Once a day Stackstead looks for a newer PostgreSQL or Redis of the same major version. The database's panel says so ("PostgreSQL 18.2 is out. This runs 18.1."), with **Not now** and **Update…**. An update takes a snapshot first, restarts the database on the new version, and goes back to the old one on the same data if it does not start. It never updates by itself. Settings show the exact version running.
+- **Shared memory for a part** ([#761](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/761)), for headless Chrome (Puppeteer, Playwright), which needs more than Docker's 64 MB.
+- **Run a part as a user** ([#731](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/731)), a name or number with an optional group, instead of the image's own.
+- **Read-only volumes** ([#730](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/730)): parts that share a volume can let one write and the rest only read. Compose files keep `user`, `shm_size` and `:ro` now.
+- **A larger upload limit per domain** ([#726](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/726)), up to 10 GB, in the domain's row on **Domains**.
+- **Check-ins on a schedule** ([#737](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/737)): 5 cron fields in a time zone, so a monthly job can be watched.
+- **Backups warn when old restore points can't be removed** ([#600](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/600)), and **read back a share of the stored data each week** ([#601](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/601)), saying "Data damaged" if something deleted it behind restic's back.
+- **New WAL-G releases are proposed by Renovate** ([#709](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/709)).
+
+### Security
+- **The move's SSH key can run only the move's own commands** ([#579](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/579)): it goes through a gate on the Dokploy server and is never a root shell.
+- **DNS records Stackstead made are removed when nothing uses them** ([#559](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/559)), while they still point at the address Stackstead set, so a released server address can't take over the name. Records made before 1.2.0 are not tracked.
+
+### Fixed
+- **Moving from Dokploy:** variables with several lines, base64 or escapes come over intact ([#575](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/575)); the DNS step sees IPv6 records and changes only records Stackstead made ([#577](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/577)); every image is copied as it runs, never pulled again at a newer version ([#578](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/578)); a database keeps its tables' owners ([#580](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/580)); a Dokploy too old to list environments says so ([#606](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/606)); a folder two apps mount becomes one shared volume ([#607](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/607)); no registry login is promised that isn't made ([#736](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/736)); a refusal from something in front of Dokploy (a firewall, an expired certificate) is no longer called a bad API key ([#755](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/755)).
+- **Adding a server:** a server already running containers isn't upgraded (upgrading Docker would restart them all), and automatic updates someone turned off stay off ([#583](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/583)); Snap Docker, Podman, a missing Docker socket and Docker older than 24 are refused with a clear reason ([#585](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/585)).
+- **Clean-up leaves other software alone:** images that were on the server before Stackstead used them are kept ([#586](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/586)), and only volumes Stackstead made are removed ([#587](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/587), [#602](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/602)); a replaced volume a service names again is kept.
+- **Terminals:** an app terminal can no longer freeze on a shell whose input is a pipe ([#584](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/584)), and the prompt shows `user@host:folder$` ([#770](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/770)).
+- **Backups:** an app's own MySQL, MongoDB or PostgreSQL files in a volume are named, with a note to back them up with a dump ([#599](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/599)); restore tests count tables in every schema ([#603](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/603)).
+- **Addresses:** an app-domain address whose DNS record is someone else's isn't shown as the app's address; the working one is, with why ([#562](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/562)). The reach check no longer raises a false outage for an IPv6-only server or one kept behind Cloudflare, and says it looked from the control server ([#563](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/563)). Every Cloudflare zone is read and checked, and a domain added to Cloudflare later is found ([#604](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/604)). The domain check names A or AAAA records, says when only some point here, and doesn't call a CDN in front wrong ([#605](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/605)).
+
 ## [1.1.1] - 2026-11-27
 
 Fixes for two bugs 1.1.0 shipped with. Update with the **Update** button; helpers update themselves.
