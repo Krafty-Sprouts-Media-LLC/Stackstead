@@ -2,7 +2,7 @@
 
 Self-hosted deployment platform and control centre: run apps and databases on your own servers, with backups, monitoring and an assistant that explains everything in plain words.
 
-Status: Phase 1 (foundation) in progress. Start with `AGENTS.md`. The user guides are in `docs/site` (build them with `make docs`).
+Status: released (v1.3), all ten phases built. Start with `AGENTS.md`. The user guides are in `docs/site` (build them with `make docs`). What changed in each release is in `CHANGELOG.md`.
 
 ## Install or update a control server
 

@@ -385,7 +385,7 @@ func TestStatusSentence_PlainWordsNoEmDash(t *testing.T) {
 	}
 	gone := time.Date(2026, 11, 5, 14, 2, 0, 0, time.UTC)
 	got := fleet.StatusSentence(servers.Server{LastSeenAt: &gone}, now)
-	if got != "Not reporting since 14:02 (4 min). Apps on it may still be running. Check that the server is on and can reach the control server." {
+	if got != "Not reporting since 14:02 (4 minutes). Apps on it may still be running. Check that the server is on and can reach the control server." {
 		t.Fatalf("offline = %q", got)
 	}
 	if w := fleet.StatusSentence(servers.Server{}, now); w != "Waiting for this server to call in. Run the join command on it." {
@@ -532,5 +532,22 @@ func TestConnect_OnGoneWhenTheConnectionEnds(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("OnGone was not called")
+	}
+}
+
+// #26: never "(0 min)": less than a minute, then minutes, hours and days.
+func TestStatusSentence_HowLongInWords(t *testing.T) {
+	now := time.Date(2026, 11, 5, 14, 6, 0, 0, time.UTC)
+	for since, want := range map[time.Duration]string{
+		50 * time.Second: "(less than a minute)",
+		time.Minute:      "(1 minute)",
+		90 * time.Minute: "(1 hour)",
+		5 * time.Hour:    "(5 hours)",
+		72 * time.Hour:   "(3 days)",
+	} {
+		seen := now.Add(-since)
+		if got := fleet.StatusSentence(servers.Server{LastSeenAt: &seen}, now); since >= 45*time.Second && !strings.Contains(got, want) {
+			t.Fatalf("%v ago = %q, want %s", since, got, want)
+		}
 	}
 }

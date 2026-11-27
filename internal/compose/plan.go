@@ -117,10 +117,17 @@ var (
 
 // splitImage splits "ghcr.io/org/app:v2" into image and tag (latest when none).
 func splitImage(ref string) (string, string) {
+	// A digest pins the exact image (#744): name:tag@sha256:… or name@sha256:…
+	// keeps it on the tag, as Stackstead writes a pinned tag ("1.7.0@sha256:…").
+	ref, digest, pinned := strings.Cut(ref, "@")
+	image, tag := ref, "latest"
 	if i := strings.LastIndex(ref, ":"); i > strings.LastIndex(ref, "/") {
-		return ref[:i], ref[i+1:]
+		image, tag = ref[:i], ref[i+1:]
 	}
-	return ref, "latest"
+	if pinned {
+		tag += "@" + digest
+	}
+	return image, tag
 }
 
 // healthWindow is how long a new copy has to become healthy. Compose's
