@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -61,6 +62,11 @@ func (c *Certs) Obtain(ctx context.Context, wsID uuid.UUID, hosts []string) erro
 		return err
 	}
 	certPEM, keyPEM, notAfter, err := c.Issuer.Obtain(ctx, cf.Token, hosts)
+	if err == nil && time.Until(notAfter) < RenewBefore {
+		// The issuer handed back a certificate that is still near expiry: it
+		// was not renewed. Say so rather than keep it as if it were (#556).
+		err = fmt.Errorf("the certificate was not renewed: it still expires on %s", notAfter.UTC().Format("2 January 2006"))
+	}
 	if err != nil {
 		_, _ = c.Pool.Exec(ctx, `update certificates set last_error = $2, updated_at = now() where id = $1`, id, err.Error())
 		return err
@@ -131,30 +137,50 @@ func (c *Certs) Bundles(ctx context.Context, q db.Querier, serverID uuid.UUID) (
 	return out, rows.Err()
 }
 
+// RetryAfterFailure is how long a certificate whose last try failed waits
+// before the next one, so a lasting failure (a CAA record, a revoked token,
+// a zone moved away) never runs into Let's Encrypt's rate limits (#561).
+const RetryAfterFailure = 6 * time.Hour
+
+// Due is a certificate the loop should obtain or renew now.
+type Due struct {
+	Workspace uuid.UUID
+	Hosts     []string
+}
+
+// Due lists the certificates to obtain or renew now: never obtained (an
+// hour after the last try), or expiring within RenewBefore; one that failed
+// last time waits RetryAfterFailure.
+func (c *Certs) Due(ctx context.Context) ([]Due, error) {
+	rows, err := c.Pool.Query(ctx, `select workspace_id, hosts from certificates
+		where ((not_after is null and updated_at < now() - interval '1 hour') or not_after < now() + $1::interval)
+		  and (last_error is null or updated_at < now() - $2::interval)`,
+		fmt.Sprintf("%d seconds", int(RenewBefore.Seconds())), fmt.Sprintf("%d seconds", int(RetryAfterFailure.Seconds())))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var list []Due
+	for rows.Next() {
+		var d Due
+		if err := rows.Scan(&d.Workspace, &d.Hosts); err != nil {
+			return nil, err
+		}
+		list = append(list, d)
+	}
+	return list, rows.Err()
+}
+
 // Loop renews certificates near expiry and keeps app-domain records right,
 // until ctx ends.
 func (c *Certs) Loop(ctx context.Context) {
 	t := time.NewTicker(5 * time.Minute)
 	defer t.Stop()
 	for {
-		rows, err := c.Pool.Query(ctx, `select workspace_id, hosts from certificates where not_after is null and updated_at < now() - interval '1 hour'
-			or not_after < now() + $1::interval`, "720 hours")
-		if err == nil {
-			type due struct {
-				ws    uuid.UUID
-				hosts []string
-			}
-			var list []due
-			for rows.Next() {
-				var d due
-				if rows.Scan(&d.ws, &d.hosts) == nil {
-					list = append(list, d)
-				}
-			}
-			rows.Close()
+		if list, err := c.Due(ctx); err == nil {
 			for _, d := range list {
-				if err := c.Obtain(ctx, d.ws, d.hosts); err != nil && c.Logf != nil {
-					c.Logf("certificate for %s: %v", strings.Join(d.hosts, ", "), err)
+				if err := c.Obtain(ctx, d.Workspace, d.Hosts); err != nil && c.Logf != nil {
+					c.Logf("certificate for %s: %v", strings.Join(d.Hosts, ", "), err)
 				}
 			}
 		}
@@ -201,6 +227,20 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 	}
 }
 
+// RenewDue reports whether a stored PEM certificate expires within
+// RenewBefore of now. One that can't be read is due.
+func RenewDue(certPEM []byte, now time.Time) bool {
+	b, _ := pem.Decode(certPEM)
+	if b == nil {
+		return true
+	}
+	leaf, err := x509.ParseCertificate(b.Bytes)
+	if err != nil {
+		return true
+	}
+	return leaf.NotAfter.Sub(now) < RenewBefore
+}
+
 // ACME obtains real certificates from Let's Encrypt with certmagic, proving
 // names through Cloudflare DNS.
 type ACME struct {
@@ -224,7 +264,19 @@ func (a ACME) Obtain(ctx context.Context, token string, hosts []string) ([]byte,
 	})
 	cfg.Issuers = []certmagic.Issuer{issuer}
 	name := hosts[0]
-	if err := cfg.ObtainCertSync(ctx, name); err != nil {
+	// ObtainCertSync does nothing when a certificate is already stored, so a
+	// stored one near expiry is renewed, forced: certmagic's own window may
+	// be later than RenewBefore (#556).
+	stored, err := storage.Load(ctx, certmagic.StorageKeys.SiteCert(issuer.IssuerKey(), name))
+	switch {
+	case err == nil && RenewDue(stored, time.Now()):
+		err = cfg.RenewCertSync(ctx, name, true)
+	case err == nil:
+		// Stored and not near expiry: hand it back as it is.
+	default:
+		err = cfg.ObtainCertSync(ctx, name)
+	}
+	if err != nil {
 		return nil, nil, time.Time{}, err
 	}
 	cert, err := storage.Load(ctx, certmagic.StorageKeys.SiteCert(issuer.IssuerKey(), name))

@@ -4,7 +4,14 @@ package domains_test
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
+	"encoding/pem"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -27,13 +34,19 @@ import (
 type fakeIssuer struct {
 	mu    sync.Mutex
 	asked [][]string
+	// lasts is how long the certificates it hands out last (90 days by default).
+	lasts time.Duration
 }
 
 func (f *fakeIssuer) Obtain(_ context.Context, token string, hosts []string) ([]byte, []byte, time.Time, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.asked = append(f.asked, hosts)
-	return []byte("CERT for " + strings.Join(hosts, ",")), []byte("KEY"), time.Now().Add(90 * 24 * time.Hour), nil
+	lasts := f.lasts
+	if lasts == 0 {
+		lasts = 90 * 24 * time.Hour
+	}
+	return []byte("CERT for " + strings.Join(hosts, ",")), []byte("KEY"), time.Now().Add(lasts), nil
 }
 
 // cloudflareOK is a Cloudflare that accepts everything, with zone example.com.
@@ -124,5 +137,89 @@ func waitFor(t *testing.T, ok func() bool) {
 			t.Fatal("condition not met within 5 s")
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// selfSigned is a PEM certificate that expires at notAfter.
+func selfSigned(t *testing.T, notAfter time.Time) []byte {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Hour), NotAfter: notAfter,
+		Subject: pkix.Name{CommonName: "shop.example.com"}}
+	der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+}
+
+// #556: a stored certificate near expiry is renewed; one far from it is not.
+func TestRenewDue(t *testing.T) {
+	now := time.Now()
+	if !domains.RenewDue(selfSigned(t, now.Add(10*24*time.Hour)), now) {
+		t.Fatal("a certificate with 10 days left is not due")
+	}
+	if domains.RenewDue(selfSigned(t, now.Add(60*24*time.Hour)), now) {
+		t.Fatal("a certificate with 60 days left is due")
+	}
+	if !domains.RenewDue([]byte("not a certificate"), now) {
+		t.Fatal("an unreadable certificate is not due")
+	}
+}
+
+// #556: a "renewal" that hands back a certificate still near expiry is a
+// failure, kept to be shown, never stored as if it were renewed.
+func TestCerts_NotRenewedIsAFailure(t *testing.T) {
+	f, certs, iss := setupCerts(t)
+	ctx := context.Background()
+	iss.lasts = 5 * 24 * time.Hour
+	err := certs.Obtain(ctx, f.ws, []string{"stale.example.com"})
+	if err == nil || !strings.Contains(err.Error(), "not renewed") {
+		t.Fatalf("Obtain = %v, want a not-renewed error", err)
+	}
+	var lastErr *string
+	var sealed []byte
+	if err := f.pool.QueryRow(ctx, `select last_error, cert_sealed from certificates where workspace_id = $1 and hosts = $2`,
+		f.ws, []string{"stale.example.com"}).Scan(&lastErr, &sealed); err != nil {
+		t.Fatal(err)
+	}
+	if lastErr == nil || !strings.Contains(*lastErr, "not renewed") || len(sealed) != 0 {
+		t.Fatalf("last_error = %v, cert stored = %v", lastErr, len(sealed) > 0)
+	}
+}
+
+// #561: a certificate whose last try failed waits 6 hours before the next.
+func TestCerts_DueWaitsAfterFailure(t *testing.T) {
+	f, certs, _ := setupCerts(t)
+	ctx := context.Background()
+	if _, err := f.pool.Exec(ctx, `insert into certificates (id, workspace_id, hosts, not_after, last_error, updated_at)
+		values ($1, $2, $3, now() + interval '5 days', 'CAA forbids it', now())`,
+		uuid.Must(uuid.NewV7()), f.ws, []string{"failing.example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	has := func() bool {
+		list, err := certs.Due(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range list {
+			if d.Hosts[0] == "failing.example.com" {
+				return true
+			}
+		}
+		return false
+	}
+	if has() {
+		t.Fatal("a certificate that just failed is due again at once")
+	}
+	if _, err := f.pool.Exec(ctx, `update certificates set updated_at = now() - interval '7 hours' where hosts = $1`,
+		[]string{"failing.example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if !has() {
+		t.Fatal("a certificate that failed 7 hours ago and expires in 5 days is not due")
 	}
 }
