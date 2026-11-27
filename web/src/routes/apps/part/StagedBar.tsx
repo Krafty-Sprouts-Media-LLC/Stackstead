@@ -24,7 +24,7 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { partHref } from '@/routes/apps/PartChoice'
 import { DeployDialog } from '@/routes/apps/part/DeployDialog'
-import { type DeployUnit, useRefreshService, wsPath } from '@/routes/services/queries'
+import { type DeployUnit, unitsOf, useRefreshService, wsPath } from '@/routes/services/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 // Folding the bar into a chip lasts while the same changes wait (this tab
@@ -117,13 +117,7 @@ export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: str
 	const touched = new Set(rows.map((r) => r.serviceId))
 	// A change to a shared variable reaches every service of the environment.
 	const targets = (env?.services ?? []).filter((s) => touched.has(null) || touched.has(s.id))
-	const units: DeployUnit[] = []
-	for (const s of targets) {
-		const u: DeployUnit = s.groupId
-			? { kind: 'groups', id: s.groupId, name: s.name }
-			: { kind: 'services', id: s.id, name: s.name }
-		if (!units.some((x) => x.kind === u.kind && x.id === u.id)) units.push(u)
-	}
+	const units: DeployUnit[] = unitsOf(targets, env?.services ?? targets)
 	// New services are deleted instead; values that changed since a deploy
 	// (a shared variable another deploy made live, a new address) cannot be
 	// taken back here, only brought in by the service's next deploy.
