@@ -11,7 +11,9 @@ package notify
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +25,7 @@ import (
 	"net/smtp"
 	"net/textproto"
 	"net/url"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -194,20 +197,35 @@ func (s SMTP) Send(ctx context.Context, c Channel, secret string, m Message) err
 		}
 		return fmt.Errorf("the mail server refused the sender: %w", err)
 	}
-	var names []string
+	// An address the server refuses for good (5xx) is left out and named;
+	// the others still get the message (#566). A temporary refusal (4xx)
+	// fails the send, to be tried again.
+	var names, refused []string
 	for _, a := range to {
 		if err := cl.Rcpt(a.Address); err != nil {
+			if c := smtpCode(err); c >= 500 && c < 600 {
+				refused = append(refused, a.Address)
+				continue
+			}
+			if c := smtpCode(err); c == 421 || c == 450 || c == 451 {
+				return &RateLimitError{After: time.Minute, Said: err.Error()}
+			}
 			return fmt.Errorf("the mail server refused %s: %w", a.Address, err)
 		}
 		names = append(names, a.String())
+	}
+	if len(names) == 0 {
+		return &PartialError{Refused: refused}
 	}
 	w, err := cl.Data()
 	if err != nil {
 		return err
 	}
 	var b bytes.Buffer
-	fmt.Fprintf(&b, "From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n",
-		from.String(), strings.Join(names, ", "), mime.QEncoding.Encode("utf-8", m.Subject), time.Now().Format(time.RFC1123Z))
+	// A Message-ID of our own and the body's encoding said: some providers
+	// (Gmail) bounce mail without them, after the send (#571).
+	fmt.Fprintf(&b, "From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMessage-ID: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n",
+		from.String(), strings.Join(names, ", "), mime.QEncoding.Encode("utf-8", m.Subject), time.Now().Format(time.RFC1123Z), messageID(from.Address))
 	b.WriteString(strings.ReplaceAll(m.Text(), "\n", "\r\n"))
 	b.WriteString("\r\n")
 	if _, err := w.Write(b.Bytes()); err != nil {
@@ -216,7 +234,45 @@ func (s SMTP) Send(ctx context.Context, c Channel, secret string, m Message) err
 	if err := w.Close(); err != nil {
 		return fmt.Errorf("the mail server did not take the message: %w", err)
 	}
-	return cl.Quit()
+	_ = cl.Quit()
+	if len(refused) > 0 {
+		return &PartialError{Refused: refused, Sent: true}
+	}
+	return nil
+}
+
+// messageID is a new Message-ID at the sender's domain.
+func messageID(from string) string {
+	_, domain, ok := strings.Cut(from, "@")
+	if !ok || domain == "" {
+		domain = "stackstead.local"
+	}
+	b := make([]byte, 12)
+	_, _ = rand.Read(b)
+	return "<" + hex.EncodeToString(b) + "." + strconv.FormatInt(time.Now().UnixNano(), 36) + "@" + domain + ">"
+}
+
+// PartialError is a message the mail server took for some addresses and
+// refused for good for the others (Sent), or refused for every address.
+// Either way it is not sent again; the refused addresses are said (#566).
+type PartialError struct {
+	Refused []string
+	Sent    bool
+}
+
+func (e *PartialError) Error() string {
+	return "the mail server refused " + strings.Join(e.Refused, ", ") + " for good; check those addresses"
+}
+
+// RateLimitError is a provider asking to wait (Telegram's 429, a mail
+// server's 421): nothing more goes to that channel in this round (#568).
+type RateLimitError struct {
+	After time.Duration
+	Said  string
+}
+
+func (e *RateLimitError) Error() string {
+	return "asked to wait " + e.After.String() + " before sending more: " + e.Said
 }
 
 // errInternalAddress is a workspace channel aimed at a private address.
@@ -248,8 +304,26 @@ type Telegram struct {
 
 // Send posts m to the channel's chat. Errors never carry the bot token,
 // which is part of the address.
+// telegramMax is Telegram's limit on a message's length, in characters,
+// with room left for the link.
+const telegramMax = 3900
+
+// TelegramText is the message for Telegram, cut to its limit with the link
+// kept at the end: a longer one is refused, never delivered (#567).
+func TelegramText(m Message) string {
+	text := m.Subject + "\n\n" + m.Text()
+	if r := []rune(text); len(r) > telegramMax {
+		cut := string(r[:telegramMax]) + "\n\n[cut short]"
+		if m.Link != "" {
+			cut += "\n" + m.Link
+		}
+		return cut
+	}
+	return text
+}
+
 func (t Telegram) Send(ctx context.Context, c Channel, token string, m Message) error {
-	body, _ := json.Marshal(map[string]any{"chat_id": c.Config["chatId"], "text": m.Subject + "\n\n" + m.Text(), "disable_web_page_preview": true})
+	body, _ := json.Marshal(map[string]any{"chat_id": c.Config["chatId"], "text": TelegramText(m), "disable_web_page_preview": true})
 	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(t.BaseURL, "/")+"/bot"+token+"/sendMessage", bytes.NewReader(body))
 	if err != nil {
 		return errors.New("the bot token is not valid")
@@ -271,9 +345,15 @@ func (t Telegram) Send(ctx context.Context, c Channel, token string, m Message) 
 	if res.StatusCode/100 != 2 {
 		var e struct {
 			Description string `json:"description"`
+			Parameters  struct {
+				RetryAfter int `json:"retry_after"`
+			} `json:"parameters"`
 		}
 		raw, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
 		_ = json.Unmarshal(raw, &e)
+		if res.StatusCode == http.StatusTooManyRequests {
+			return &RateLimitError{After: time.Duration(max(e.Parameters.RetryAfter, 1)) * time.Second, Said: "Telegram said: " + e.Description}
+		}
 		if e.Description == "" {
 			e.Description = res.Status
 		}
