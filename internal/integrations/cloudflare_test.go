@@ -132,3 +132,53 @@ func TestCloudflare_NeverTouchesUnmanagedRecords(t *testing.T) {
 		t.Fatal("ZoneFor matched a different domain")
 	}
 }
+
+// #558: updating a record keeps the proxy setting the owner chose.
+func TestCloudflare_UpdateKeepsProxied(t *testing.T) {
+	f := &fakeCF{canEdit: true, records: []map[string]any{
+		{"id": "ours", "type": "A", "name": "app.example.com", "content": "198.51.100.1", "proxied": true, "comment": integrations.ManagedComment},
+	}}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	cf := integrations.Cloudflare{BaseURL: srv.URL, Token: "t"}
+	zone := integrations.Zone{ID: "z1", Name: "example.com"}
+	ctx := context.Background()
+	if what, err := cf.Ensure(ctx, zone, "app.example.com", "198.51.100.1", false); err != nil || what != "unchanged" {
+		t.Fatalf("a proxied record already pointing right = %q %v", what, err)
+	}
+	if what, err := cf.Ensure(ctx, zone, "app.example.com", "203.0.113.7", false); err != nil || what != "updated" {
+		t.Fatalf("moving the record = %q %v", what, err)
+	}
+	if f.records[0]["proxied"] != true || f.records[0]["content"] != "203.0.113.7" {
+		t.Fatalf("record = %v, want proxied kept and the new address", f.records[0])
+	}
+}
+
+// #562: a record of another type that Stackstead didn't make keeps the name
+// someone else's; its own record of the other type is removed.
+func TestCloudflare_OtherTypes(t *testing.T) {
+	f := &fakeCF{canEdit: true, records: []map[string]any{
+		{"id": "v6", "type": "AAAA", "name": "shop.example.com", "content": "2001:db8::1", "comment": ""},
+		{"id": "old", "type": "A", "name": "app.example.com", "content": "198.51.100.1", "comment": integrations.ManagedComment},
+	}}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	cf := integrations.Cloudflare{BaseURL: srv.URL, Token: "t"}
+	zone := integrations.Zone{ID: "z1", Name: "example.com"}
+	ctx := context.Background()
+	if _, err := cf.Ensure(ctx, zone, "shop.example.com", "203.0.113.7", false); !errors.Is(err, integrations.ErrNotOurs) {
+		t.Fatalf("an A beside someone else's AAAA = %v", err)
+	}
+	if _, err := cf.Ensure(ctx, zone, "app.example.com", "2001:db8::7", false); err != nil {
+		t.Fatal(err)
+	}
+	var types []string
+	for _, r := range f.records {
+		if r["name"] == "app.example.com" {
+			types = append(types, r["type"].(string))
+		}
+	}
+	if len(types) != 1 || types[0] != "AAAA" {
+		t.Fatalf("app.example.com records = %v, want only the new AAAA", types)
+	}
+}
