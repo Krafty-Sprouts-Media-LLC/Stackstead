@@ -522,7 +522,7 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 			if err != nil {
 				c.Detail = sentence(err)
 			} else {
-				c.OK, c.Detail = true, counts(res.Backup.Tables)
+				c.OK, c.Detail = RedisCountOK(res.Backup.Tables, savedKeysOf(ctx, d.Pool, m.Points[PartDatabase]))
 			}
 		default:
 			c.OK, c.Detail = true, "Running."
@@ -545,6 +545,33 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 		id, raw, strings.TrimPrefix(address, "https://"), d.now()); err != nil {
 		d.logf("backups: restore %s: %v", id, err)
 	}
+}
+
+// savedKeysOf is how many keys the backup at snapshot held, or -1 when it
+// is not known (an older backup).
+func savedKeysOf(ctx context.Context, q db.Querier, snapshot string) int64 {
+	var n *int64
+	if err := q.QueryRow(ctx, `select saved_keys from backup_runs where snapshot_id = $1 and saved_keys is not null
+		order by queued_at desc limit 1`, snapshot).Scan(&n); err != nil || n == nil {
+		return -1
+	}
+	return *n
+}
+
+// RedisCountOK checks a restored Redis copy's keys against its backup's
+// (want < 0: not known). A copy with no keys from a backup that had some
+// failed to load its data and is never used (#596).
+func RedisCountOK(found []proto.Count, want int64) (bool, string) {
+	var got int64
+	for _, c := range found {
+		if c.Name == "keys" {
+			got = c.N
+		}
+	}
+	if want > 0 && got == 0 {
+		return false, fmt.Sprintf("The copy has no keys, but its backup had %d: its data did not load.", want)
+	}
+	return true, counts(found)
 }
 
 // counts is "orders: 3, customers: 12", or "No tables." for none.
