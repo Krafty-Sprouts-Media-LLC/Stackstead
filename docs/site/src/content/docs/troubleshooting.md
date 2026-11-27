@@ -59,7 +59,7 @@ Some providers switch on the server's own firewall (ufw) with only SSH allowed, 
 
 ## A server shows Offline
 
-**What happened:** its helper stopped reporting. The server page says since when: *Not reporting since 14:05 (12 min). Apps on it may still be running. Check that the server is on and can reach the control server.*
+**What happened:** its helper stopped reporting. The server page says since when: *Not reporting since 14:05 (12 minutes). Apps on it may still be running. Check that the server is on and can reach the control server.*
 
 **Does it matter:** the dashboard cannot see the server, so it shows no numbers rather than guessing. Apps on it may well still be running.
 

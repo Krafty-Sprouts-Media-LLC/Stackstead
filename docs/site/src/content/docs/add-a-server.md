@@ -45,7 +45,7 @@ Each server shows one of three states:
 
 - **Online**: the helper checked in recently, and the numbers are live.
 - **Waiting for helper**: the server is known but its helper has not called in yet.
-- **Offline**: the helper has stopped reporting. The page says since when, for example *Not reporting since 14:05 (12 min). Apps on it may still be running. Check that the server is on and can reach the control server.* While a server is offline the dashboard shows no numbers rather than zeros, and its charts leave a gap.
+- **Offline**: the helper has stopped reporting. The page says since when, for example *Not reporting since 14:05 (12 minutes). Apps on it may still be running. Check that the server is on and can reach the control server.* While a server is offline the dashboard shows no numbers rather than zeros, and its charts leave a gap.
 
 ## Rename or remove a server
 

@@ -10,6 +10,7 @@ description: Turn a Docker Compose file into Stackstead services, see what carri
 - You are a **developer, admin or owner**. Turning a database image into a managed database is an **owner's or admin's** choice.
 - The environment you import into exists (see [Run an app](/run-an-app/)). A first import goes into an environment with no services of the same names.
 - Every service uses a ready image. For a Compose file in a GitHub repository whose services build from source, use [Add an app](/add-an-app/): it builds them from the repository.
+- An image pinned by its digest (`ghcr.io/org/app:1.7.0@sha256:…`) keeps the digest: the service runs exactly that image. **Deploy a tag** or a deploy from CI replaces it with the tag it is given, and registry watching follows tags, not digests.
 - Small files the Compose file mounts, such as `nginx.conf`, are at hand, up to 256 KB each.
 
 ## Steps

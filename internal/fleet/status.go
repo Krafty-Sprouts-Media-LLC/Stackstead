@@ -48,13 +48,22 @@ func StatusSentence(s servers.Server, now time.Time) string {
 	}
 }
 
+// ago says a time since in words: never "0 min" (#26).
 func ago(d time.Duration) string {
+	plural := func(n int, one, many string) string {
+		if n == 1 {
+			return "1 " + one
+		}
+		return fmt.Sprintf("%d %s", n, many)
+	}
 	switch {
+	case d < time.Minute:
+		return "less than a minute"
 	case d < time.Hour:
-		return fmt.Sprintf("%d min", int(d/time.Minute))
+		return plural(int(d/time.Minute), "minute", "minutes")
 	case d < 48*time.Hour:
-		return fmt.Sprintf("%d h", int(d/time.Hour))
+		return plural(int(d/time.Hour), "hour", "hours")
 	default:
-		return fmt.Sprintf("%d days", int(d/(24*time.Hour)))
+		return plural(int(d/(24*time.Hour)), "day", "days")
 	}
 }
