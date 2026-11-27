@@ -670,7 +670,9 @@ func (s *Scheduler) prune(ctx context.Context, now time.Time) error {
 	}
 	rows.Close()
 	for _, d := range list {
-		j, server, err := s.storageJob(ctx, d.ws, d.storage, &proto.BackupJob{Prune: true})
+		// A different 52nd of the data each week: a year reads it all (#601).
+		_, week := now.ISOWeek()
+		j, server, err := s.storageJob(ctx, d.ws, d.storage, &proto.BackupJob{Prune: true, Verify: fmt.Sprintf("%d/52", (week-1)%52+1)})
 		if err != nil {
 			continue
 		}
@@ -693,6 +695,13 @@ func (s *Scheduler) prune(ctx context.Context, now time.Time) error {
 				return
 			}
 			_ = SetCleanupError(context.WithoutCancel(ctx), s.d.Pool, d.storage, "")
+			// Only a check that ran changes what the storage says (#601).
+			if res.Backup != nil {
+				_, _ = s.d.Pool.Exec(context.WithoutCancel(ctx), `update backup_storages set damage = $2, verified_at = $3 where id = $1`,
+					d.storage, res.Backup.Damage, s.d.now())
+			} else if res.Detail != "" {
+				s.d.logf("backups: storage %s: %s", d.storage, res.Detail)
+			}
 		}()
 	}
 	return nil

@@ -26,6 +26,10 @@ type BackupJob struct {
 	Tags     []string   `json:"tags,omitempty"`     // added to every snapshot (service:, run:)
 	Keep     *Retention `json:"keep,omitempty"`     // retention after a backup, or for a forget
 	Prune    bool       `json:"prune,omitempty"`
+	// Verify, with Prune, then reads back one share of the stored data
+	// ("3/52": the 3rd of 52 shares) to find damage restic would not see
+	// otherwise, such as objects a bucket rule deleted (#601).
+	Verify string `json:"verify,omitempty"`
 	// SnapshotID is the snapshot a restore reads.
 	SnapshotID string         `json:"snapshotId,omitempty"`
 	Into       *RestoreTarget `json:"into,omitempty"`
@@ -104,6 +108,8 @@ type BackupResult struct {
 	// the app runs, such files may not start again.
 	LiveDB   string `json:"liveDb,omitempty"`
 	Settings []byte `json:"settings,omitempty"`
+	// Damage is what a Verify found wrong with the repository, or "".
+	Damage string `json:"damage,omitempty"`
 	// Saved is what this backup counted (tables, keys or files). Nil when
 	// the helper did not count (settings, or an older helper).
 	Saved *BackupSaved `json:"saved,omitempty"`

@@ -48,6 +48,10 @@ export interface Storage {
 	checkError: string
 	// Why removing old restore points last failed, or "" (#600).
 	cleanupError: string
+	// What the weekly read-back last found wrong with the stored data, or ""
+	// (#601), and when it last ran. Absent from older servers.
+	damage?: string
+	verifiedAt?: string | null
 	ready: boolean
 }
 

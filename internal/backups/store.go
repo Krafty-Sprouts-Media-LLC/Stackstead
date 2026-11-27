@@ -53,6 +53,11 @@ type Storage struct {
 	// CleanupError is why removing old restore points last failed, or "" (#600).
 	// It is read here and set only by SetCleanupError, never by SaveStorage.
 	CleanupError string `json:"cleanupError"`
+	// Damage is what the weekly read-back last found wrong with the stored
+	// data, or "" (#601); VerifiedAt is when it last ran. Set by the
+	// scheduler only, never by SaveStorage.
+	Damage     string     `json:"damage"`
+	VerifiedAt *time.Time `json:"verifiedAt"`
 }
 
 // Policy says when to back up, how many points to keep, and where.
@@ -129,12 +134,12 @@ func newID(id *uuid.UUID) {
 }
 
 const storageCols = `id, coalesce(workspace_id, '00000000-0000-0000-0000-000000000000'), name, endpoint, bucket, region, prefix,
-	access_key_id, secret_sealed, limit_bytes, used_bytes, checked_at, check_error, cleanup_error`
+	access_key_id, secret_sealed, limit_bytes, used_bytes, checked_at, check_error, cleanup_error, damage, verified_at`
 
 func scanStorage(r pgx.Row) (Storage, error) {
 	var s Storage
 	err := r.Scan(&s.ID, &s.WorkspaceID, &s.Name, &s.Endpoint, &s.Bucket, &s.Region, &s.Prefix, &s.AccessKeyID,
-		&s.SecretSealed, &s.LimitBytes, &s.UsedBytes, &s.CheckedAt, &s.CheckError, &s.CleanupError)
+		&s.SecretSealed, &s.LimitBytes, &s.UsedBytes, &s.CheckedAt, &s.CheckError, &s.CleanupError, &s.Damage, &s.VerifiedAt)
 	return s, err
 }
 

@@ -399,6 +399,51 @@ func TestBackupLiveDatabaseNamed(t *testing.T) {
 	}
 }
 
+// #601: the weekly prune reads back a share of the data; damage is
+// reported as words, a check that could not run is a failure, not damage.
+func TestPruneVerifiesAShare(t *testing.T) {
+	cases := []struct {
+		err        error
+		ok         bool
+		wantDamage string
+	}{
+		{nil, true, ""},
+		{&docker.ExitError{Code: 1, Stderr: "Fatal: repository contains errors\npack 1a2b not found"}, true, "The stored data is damaged"},
+		// No lock: the prune still worked, and it is no damage.
+		{&docker.ExitError{Code: 11, Stderr: "unable to create lock in backend: repository is already locked"}, true, ""},
+	}
+	for _, c := range cases {
+		h := newHelperWorld(t)
+		base := h.f.answer
+		var checked []string
+		h.f.answer = func(args []string, in []byte) (string, error) {
+			if args[0] == "check" {
+				checked = args
+				return "", c.err
+			}
+			return base(args, in)
+		}
+		res := h.job(proto.JobBackupForget, proto.BackupJob{Prune: true, Verify: "3/52"})
+		if !slices.Contains(checked, "--read-data-subset") || !slices.Contains(checked, "3/52") {
+			t.Fatalf("check args = %v", checked)
+		}
+		if res.OK != c.ok {
+			t.Fatalf("%v: ok = %v (%s)", c.err, res.OK, res.Message)
+		}
+		damage := ""
+		if res.Backup != nil {
+			damage = res.Backup.Damage
+		}
+		if (c.wantDamage == "") != (damage == "") || !strings.HasPrefix(damage, c.wantDamage) {
+			t.Fatalf("%v: damage = %q", c.err, damage)
+		}
+	}
+	h := newHelperWorld(t)
+	if res := h.job(proto.JobBackupForget, proto.BackupJob{Prune: true, Verify: "all; rm -rf /"}); res.OK {
+		t.Fatal("a share that is not n/m was checked")
+	}
+}
+
 func TestBackupWithBadWrapFails(t *testing.T) {
 	h := newHelperWorld(t)
 	res := h.job(proto.JobBackup, proto.BackupJob{Parts: []string{"settings"}, Settings: []byte("{}"), Wrapped: []byte("not a wrap at all")})

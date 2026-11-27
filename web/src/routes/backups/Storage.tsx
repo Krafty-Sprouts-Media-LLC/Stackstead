@@ -37,6 +37,14 @@ const BLANK = {
 }
 
 /** How full, as a state. */
+/** What is wrong with a storage, worst first, and what to do (#600, #601). */
+function storageNote(s: Bucket): string {
+	if (s.checkError) return s.checkError
+	if (s.damage)
+		return `${s.damage} Backups made since may depend on missing data. Look for a bucket rule that deletes or expires objects, or another tool cleaning the bucket, then remove it; the weekly check reads the data again.`
+	return `${s.cleanupError} Backups still work, but the bucket keeps growing until old points can be removed: check that it allows deleting (no object lock, and a key that may delete).`
+}
+
 function Fullness({ s }: { s: Bucket }) {
 	const f = fullness(s)
 	if (f >= 95) return <StateWord tone="err">Full</StateWord>
@@ -224,7 +232,9 @@ export function Storage() {
 			id: 'state',
 			h: 'State',
 			cell: (s) =>
-				s.ready && s.cleanupError ? (
+				s.ready && s.damage ? (
+					<StateWord tone="err">Data damaged</StateWord>
+				) : s.ready && s.cleanupError ? (
 					<StateWord tone="warn">Old points not removed</StateWord>
 				) : s.ready ? (
 					<StateWord tone="ok">Working</StateWord>
@@ -283,15 +293,13 @@ export function Storage() {
 						cols={cols}
 					/>
 				)}
-				{list.some((s) => s.checkError || s.cleanupError) && (
+				{list.some((s) => s.checkError || s.damage || s.cleanupError) && (
 					<div className="mt-3 grid gap-1 text-ui text-ink-2">
 						{list
-							.filter((s) => s.checkError || s.cleanupError)
+							.filter((s) => s.checkError || s.damage || s.cleanupError)
 							.map((s) => (
 								<p key={s.id}>
-									<b className="font-medium">{s.name}:</b>{' '}
-									{s.checkError ||
-										`${s.cleanupError} Backups still work, but the bucket keeps growing until old points can be removed: check that it allows deleting (no object lock, and a key that may delete).`}
+									<b className="font-medium">{s.name}:</b> {storageNote(s)}
 								</p>
 							))}
 					</div>
