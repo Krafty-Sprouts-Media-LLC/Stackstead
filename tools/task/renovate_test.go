@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -48,6 +49,7 @@ func TestRenovate_EveryPinIsFound(t *testing.T) {
 		"internal/agent/builder.go":           "moby/buildkit",
 		"internal/agent/restic.go":            "restic/restic",
 		"internal/backups/localrestic.go":     "restic/restic",
+		"internal/agent/walg.go":              "wal-g/wal-g",
 	}
 	found := map[string]bool{}
 	for _, m := range c.CustomManagers {
@@ -90,5 +92,15 @@ func TestRenovate_EveryPinIsFound(t *testing.T) {
 	}
 	if !held {
 		t.Error("renovate.json does not hold new Caddy versions back 7 days")
+	}
+	// So do WAL-G's, which runs inside every PITR database (#709).
+	held = false
+	for _, r := range c.PackageRules {
+		if slices.Contains(r.MatchDepNames, "wal-g/wal-g") && r.MinimumReleaseAge == "7 days" {
+			held = true
+		}
+	}
+	if !held {
+		t.Error("renovate.json does not hold new WAL-G versions back 7 days")
 	}
 }

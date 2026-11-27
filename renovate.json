@@ -45,6 +45,12 @@
 			"matchDepNames": ["restic/restic"],
 			"groupName": "restic",
 			"minimumReleaseAge": "7 days"
+		},
+		{
+			"description": "WAL-G, which every database with point-in-time restore sends its changes with: a new release waits 7 days. Its pull request must also update walgSums (from the release's wal-g-pg-22.04-<amd64|aarch64>.tar.gz.sha256 files) and walgBinSums (sha256sum of the wal-g binary in each archive) in internal/agent/walg.go, or servers refuse the download (#709).",
+			"matchDepNames": ["wal-g/wal-g"],
+			"groupName": "WAL-G",
+			"minimumReleaseAge": "7 days"
 		}
 	],
 	"customManagers": [
@@ -107,6 +113,15 @@
 			"matchStrings": ["ResticVersion\\s*=\\s*\"(?<currentValue>[0-9][0-9.]*)\""],
 			"depNameTemplate": "restic/restic",
 			"datasourceTemplate": "docker"
+		},
+		{
+			"customType": "regex",
+			"description": "WAL-G, pinned in the helper (point-in-time restore).",
+			"managerFilePatterns": ["/^internal/agent/walg\\.go$/"],
+			"matchStrings": ["WALGVersion\\s*=\\s*\"(?<currentValue>[0-9][0-9.]*)\""],
+			"depNameTemplate": "wal-g/wal-g",
+			"datasourceTemplate": "github-releases",
+			"extractVersionTemplate": "^v(?<version>.*)$"
 		}
 	]
 }
