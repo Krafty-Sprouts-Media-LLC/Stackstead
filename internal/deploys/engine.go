@@ -128,11 +128,11 @@ type Request struct {
 	images        map[uuid.UUID]BuiltImage      // services to build from Git, with their commit
 	fixed         map[uuid.UUID]ServiceSnapshot // a retry deploys what the attempt before planned
 	retry         bool
-	retryFrom     string    // the step the attempt before failed at
-	label         string    // what the deploy is when its tag does not say
-	copyFrom      uuid.UUID // a server holding the built images, to copy them from when missing
+	retryFrom     string               // the step the attempt before failed at
+	label         string               // what the deploy is when its tag does not say
+	copyFrom      uuid.UUID            // a server holding the built images, to copy them from when missing
 	tags          map[uuid.UUID]string // a tag for each service (promote: each part's own exact image, #137)
-	snapshotSelf  bool      // a PostgreSQL part deployed itself gets a snapshot first, as linked ones do (#710)
+	snapshotSelf  bool                 // a PostgreSQL part deployed itself gets a snapshot first, as linked ones do (#710)
 }
 
 // Engine runs deploys.
