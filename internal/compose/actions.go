@@ -48,6 +48,11 @@ func CreateApp(ctx context.Context, tx pgx.Tx, box *secrets.Box, wsID, envID uui
 	if err != nil {
 		return uuid.Nil, err
 	}
+	// Its name and extra names (an imported service keeps its old one) must
+	// not be another service's in the environment (#374).
+	if err := services.NamesFree(ctx, tx, envID, uuid.Nil, append([]string{name}, ps.Settings.Aliases...)); err != nil {
+		return uuid.Nil, err
+	}
 	id := uuid.Must(uuid.NewV7())
 	b, _ := json.Marshal(ps.Settings)
 	if _, err := tx.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings) values ($1, $2, $3, 'app', $4, $5, $6, $7)`,
