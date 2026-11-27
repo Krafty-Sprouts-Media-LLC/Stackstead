@@ -29,8 +29,12 @@ import (
 
 // Prober limits and timings.
 const (
-	CheckEvery     = time.Minute
-	RecheckAfter   = 30 * time.Second
+	CheckEvery   = time.Minute
+	RecheckAfter = 30 * time.Second
+	// StableFor is how long a site must stay up before its Site down alert
+	// ends. A site that keeps going down and up keeps one open alert, and
+	// wakes nobody again (#565); each short outage is still recorded.
+	StableFor      = 5 * time.Minute
 	DefaultTimeout = 10 * time.Second
 	MaxChecks      = 500
 	concurrency    = 20
@@ -60,6 +64,7 @@ type Prober struct {
 	mu    sync.Mutex
 	next  map[uuid.UUID]time.Time // when each check is due
 	fails map[uuid.UUID]int       // failures in a row
+	upAt  map[uuid.UUID]time.Time // since when each check has answered, in a row
 }
 
 // check is one row of uptime_checks.
@@ -130,7 +135,7 @@ func (p *Prober) Tick(ctx context.Context) error {
 	var due []check
 	p.mu.Lock()
 	if p.next == nil {
-		p.next, p.fails = map[uuid.UUID]time.Time{}, map[uuid.UUID]int{}
+		p.next, p.fails, p.upAt = map[uuid.UUID]time.Time{}, map[uuid.UUID]int{}, map[uuid.UUID]time.Time{}
 	}
 	for rows.Next() {
 		var c check
@@ -200,14 +205,23 @@ func (p *Prober) one(ctx context.Context, c check, now time.Time) error {
 	if r.up {
 		p.mu.Lock()
 		p.fails[c.id] = 0
+		since, ok := p.upAt[c.id]
+		if !ok {
+			since = now
+			p.upAt[c.id] = now
+		}
 		p.mu.Unlock()
 		p.setNext(c.id, now.Add(CheckEvery))
 		if _, err := p.Pool.Exec(ctx, `update uptime_incidents set ended_at = $2 where check_id = $1 and ended_at is null`, c.id, now); err != nil {
 			return err
 		}
+		if now.Sub(since) < StableFor {
+			return nil // back, but not for long enough to call it over
+		}
 		return p.Alerts.Clear(ctx, &c.ws, alerts.KindSiteDown, c.id)
 	}
 	p.mu.Lock()
+	delete(p.upAt, c.id)
 	p.fails[c.id]++
 	n := p.fails[c.id]
 	p.mu.Unlock()

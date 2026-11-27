@@ -40,7 +40,13 @@ const (
 
 // probeAddresses are two well-known addresses the control server should
 // always reach.
-var probeAddresses = []string{"1.1.1.1:443", "8.8.8.8:443"}
+// Their IPv6 addresses too, for a control server with no IPv4 (#564).
+var probeAddresses = []string{"1.1.1.1:443", "8.8.8.8:443", "[2606:4700:4700::1111]:443", "[2001:4860:4860::8888]:443"}
+
+// stuckAfter is how long the gate may stay shut before it says so: a
+// network that blocks the probe addresses would otherwise pause the rules
+// that judge from here for good, with nobody told (#564).
+const stuckAfter = 30 * time.Minute
 
 // ReachesInternet reports whether either well-known address answers.
 func ReachesInternet(ctx context.Context) bool {
@@ -68,6 +74,7 @@ type Gate struct {
 	heldSince map[uuid.UUID]time.Time // when each workspace's mass silence began
 	probedAt  time.Time               // the last look at the control server's reach
 	probedOK  bool
+	stuck     bool // the "can't confirm its connection" alert is open
 }
 
 func (g *Gate) now() time.Time {
@@ -101,18 +108,34 @@ func (g *Gate) observe(ctx context.Context, ok bool, now time.Time) {
 	g.mu.Lock()
 	g.probedAt, g.probedOK = now, ok
 	var told *time.Time
+	var raiseStuck, clearStuck bool
 	switch {
 	case !ok && g.cutSince.IsZero():
 		g.cutSince = now
+	case !ok && !g.stuck && now.Sub(g.cutSince) > stuckAfter:
+		g.stuck, raiseStuck = true, true
 	case ok && !g.cutSince.IsZero():
 		if now.Sub(g.cutSince) > toldAfter {
 			began := g.cutSince
 			told = &began
 		}
 		g.cutSince, g.backSince = time.Time{}, now
+		clearStuck, g.stuck = g.stuck, false
 	}
+	since := g.cutSince
 	g.mu.Unlock()
-	if told != nil && g.E != nil {
+	if g.E == nil {
+		return
+	}
+	if raiseStuck {
+		g.raiseStuck(ctx, since)
+	}
+	if clearStuck {
+		if err := g.E.Clear(ctx, nil, KindControlUnreached, installation); err != nil {
+			g.E.logf("alerts: could not end the unreached alert: %v", err)
+		}
+	}
+	if told != nil {
 		g.tell(ctx, *told, now)
 	}
 }
@@ -135,6 +158,23 @@ func (g *Gate) Recheck(ctx context.Context) bool {
 		g.observe(ctx, ok, now)
 	}
 	return ok
+}
+
+// raiseStuck opens an alert while the control server has not reached the
+// probe addresses for stuckAfter: either it is cut off (the alert waits to
+// be sent), or its network blocks those addresses and the rules that judge
+// from here are paused until it doesn't.
+func (g *Gate) raiseStuck(ctx context.Context, since time.Time) {
+	a := Alert{Kind: KindControlUnreached, SubjectKind: "installation", SubjectID: installation, Name: "Stackstead's control server", Severity: Outage,
+		Title:   "Stackstead's control server can't confirm its connection",
+		What:    "Since " + since.UTC().Format("2 Jan 15:04 UTC") + " it has not reached 1.1.1.1 or 8.8.8.8 (or their IPv6 addresses) on port 443.",
+		Matters: "Until it does, the alerts that judge from here wait: Site down, check-ins, Server not reporting, Stopped and Crashing are paused, so they are never wrong because of the control server's own network.",
+		Todo:    "If the control server is online, its network blocks those addresses: allow outbound port 443 to 1.1.1.1, 8.8.8.8, 2606:4700:4700::1111 and 2001:4860:4860::8888.",
+		Link:    "/",
+	}
+	if err := g.E.Raise(ctx, a); err != nil {
+		g.E.logf("alerts: could not raise the unreached alert: %v", err)
+	}
 }
 
 // tell says once that the control server was cut off from began to back.

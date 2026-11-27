@@ -181,13 +181,48 @@ func TestDownNeedsTwoFailures(t *testing.T) {
 	code = 200
 	mu.Unlock()
 	w.tick(t, 60*time.Second)
+	if w.siteDown(t) != 1 {
+		t.Fatal("Site down ended after one good check (#565: it waits until the site stays up)")
+	}
+	for range 5 {
+		w.tick(t, 60*time.Second)
+	}
 	if w.siteDown(t) != 0 {
-		t.Fatal("still down after a good check")
+		t.Fatal("still down after 5 minutes of good checks")
 	}
 	var open, ended int
 	_ = w.pool.QueryRow(context.Background(), `select count(*) filter (where ended_at is null), count(*) filter (where ended_at is not null) from uptime_incidents`).Scan(&open, &ended)
 	if open != 0 || ended != 1 {
 		t.Fatalf("incidents open %d ended %d, want one ended", open, ended)
+	}
+}
+
+// #565: a site that keeps going down and up keeps one alert open, not a
+// new one each time.
+func TestFlappingSiteKeepsOneAlert(t *testing.T) {
+	w := newUWorld(t)
+	var mu sync.Mutex
+	code := 503
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		rw.WriteHeader(code)
+	}))
+	defer srv.Close()
+	set := func(c int) { mu.Lock(); code = c; mu.Unlock() }
+	w.check(t, host(srv), "/", "")
+	for range 4 { // down for two checks, up for two, four times over
+		set(503)
+		w.tick(t, 0)
+		w.tick(t, 30*time.Second)
+		set(200)
+		w.tick(t, 60*time.Second)
+		w.tick(t, 60*time.Second)
+	}
+	var opened int
+	_ = w.pool.QueryRow(context.Background(), `select count(*) from alerts where kind = 'site-down'`).Scan(&opened)
+	if opened != 1 {
+		t.Fatalf("a flapping site opened %d Site down alerts, want 1", opened)
 	}
 }
 
