@@ -256,11 +256,13 @@ function Crumbs({ ws, path }: { ws?: MyWorkspace; path: string }) {
 				]
 			: area === 'servers' && id
 				? [{ label: 'Servers', href: `${base}/servers` }, { label: id }]
-				: area === 'new'
-					? id === 'server'
-						? [{ label: 'Servers', href: `${base}/servers` }, { label: 'Add a server' }]
-						: [{ label: 'Apps', href: `${base}/apps` }, { label: 'Add an app' }]
-					: [{ label: pageLabel(path) }]
+				: area === 'backups' && id === 'restores'
+					? [{ label: 'Backups', href: `${base}/backups` }, { label: 'Restore' }]
+					: area === 'new'
+						? id === 'server'
+							? [{ label: 'Servers', href: `${base}/servers` }, { label: 'Add a server' }]
+							: [{ label: 'Apps', href: `${base}/apps` }, { label: 'Add an app' }]
+						: [{ label: pageLabel(path) }]
 	return (
 		<>
 			{trail.map((c, i) => (

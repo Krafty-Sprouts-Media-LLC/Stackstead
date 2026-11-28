@@ -600,6 +600,32 @@ const ROUTES = [
 	['GET', '/api/v1/setup/status', () => ({ body: { needed: false } })],
 	[
 		'GET',
+		`/api/v1/workspaces/${WS}/backups/restores/r1`,
+		() => ({
+			body: {
+				id: 'r1',
+				serviceId: 's-pg',
+				storageId: 'st1',
+				pointAt: ago(9 * 60),
+				parts: ['database', 'volumes'],
+				state: 'ready',
+				copies: { 's-pg': 's-pg-restore' },
+				checks: [
+					{ name: 'postgres', ok: true, detail: 'its 4 tables opened and counted' },
+					{ name: 'web', ok: true, detail: 'answered /healthz on the copy' },
+				],
+				address: 'restore-teme.apps-01.kraftysprouts.app',
+				username: 'restore',
+				error: '',
+				createdAt: ago(3),
+				updatedAt: ago(1),
+				members: ['postgres'],
+				alsoAffected: [],
+			},
+		}),
+	],
+	[
+		'GET',
 		`/api/v1/workspaces/${WS}/checkins`,
 		() => ({
 			body: {

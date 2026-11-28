@@ -1,66 +1,134 @@
-// A restore, v6 (design, section 8): Choose, Prepare, Check, Apply. The test
-// copy's address and its password (shown once, on the page that started the
-// restore), the checks, which other services an apply would change, and
-// Apply, Discard or Undo.
+// A restore, v6 (redesign/v6/views/restore.js, approved 2026-11-28; the
+// restore study, #196): the backup comes back into a test copy beside the live
+// service, is checked, and only then replaces the live data, with what it
+// replaced kept 7 days for Undo. On top, the restore's state and the one action
+// that fits; the four steps as a bar; the test copy (its address, and its
+// password shown once, on the page that started the restore); the checks; what
+// comes back and what Apply changes, in plain words; and beside them, which
+// backup it is. The parts are chosen when the restore starts; Apply puts back
+// all of them (#866 asks for unticking one here).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { type ReactNode, useEffect, useState } from 'react'
+import {
+	CheckIcon,
+	CircleCheckIcon,
+	CircleXIcon,
+	CopyIcon,
+	ExternalLinkIcon,
+	GlobeIcon,
+	LoaderCircleIcon,
+	LockIcon,
+	RotateCcwIcon,
+} from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { backupsPath, post, type Restore, restorePasswords, restoreQuery } from '@/api/backups'
+import { backupsPath, post, type Restore, restorePasswords, restoreQuery, storagesQuery } from '@/api/backups'
+import { AskButton } from '@/assistant/Dock'
 import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
-import { Dot, type DotTone } from '@/components/dot'
+import { copy } from '@/components/copy'
+import type { DotTone } from '@/components/dot'
+import { InfoHint } from '@/components/hint'
 import { Go } from '@/components/link'
-import { MORE, Section } from '@/components/section'
+import { MORE } from '@/components/section'
 import { StateWord } from '@/components/state'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { when } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import { usePartHref } from '@/routes/apps/PartChoice'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 const STATE: Record<Restore['state'], [DotTone, string, string]> = {
-	preparing: ['run', 'Preparing', 'Restoring into new volumes and starting the test copy…'],
+	preparing: ['run', 'Preparing', 'Restoring the backup into new volumes and starting the test copy…'],
 	checking: ['run', 'Checking', 'The copy is running; its checks are under way…'],
-	ready: ['ok', 'Ready to look at', 'Open the copy, look around, then apply it or discard it.'],
-	applying: [
-		'run',
-		'Applying',
-		'Taking an undo point, then switching the live service to the restored data…',
-	],
-	applied: [
+	ready: [
 		'ok',
-		'Applied',
-		'The live service runs on the restored data. What it replaced is kept 7 days for Undo.',
+		'Ready to look at',
+		'Open the copy and look around, then apply it or discard it. Nothing live has changed.',
 	],
-	discarded: ['off', 'Discarded', 'The test copy is gone. Nothing live changed.'],
-	failed: ['err', 'Did not finish', 'Nothing live changed unless it says otherwise below.'],
+	applying: ['run', 'Applying', 'Taking an undo point, then moving the live service onto the restored data…'],
+	applied: ['ok', 'Applied', 'The live service runs on the restored data.'],
+	discarded: ['off', 'Discarded', 'The test copy was removed. Nothing live changed.'],
+	failed: ['err', 'Did not finish', 'Nothing live changed. Discard it, or Undo if it had switched.'],
 	undone: ['off', 'Undone', 'The live service is back on the data from before the restore.'],
 }
 
 const STEPS = ['Choose', 'Prepare', 'Check', 'Apply'] as const
 
-function step(s: Restore['state']): number {
+/** Where a restore is on the four steps: each step before it is done. */
+export function restoreStep(s: Restore['state']): number {
 	return { preparing: 1, checking: 2, ready: 3, applying: 3, applied: 4, discarded: 3, failed: 1, undone: 4 }[
 		s
 	]
+}
+
+/** A part of a service in words, as "What comes back" names it. */
+export function partWords(part: string): string {
+	return { database: 'Its database', volumes: 'Its volumes', settings: 'Its settings' }[part] ?? `Its ${part}`
+}
+
+/** v6's step bar: a bar per step, done in brand, the one under way half full, the names under it. */
+function StepBar({ at, finished }: { at: number; finished: boolean }) {
+	return (
+		<div className="mt-4.5 max-w-130">
+			<ol className="flex gap-1" aria-label="Steps">
+				{STEPS.map((s, i) => (
+					<li
+						key={s}
+						aria-current={i === at && !finished ? 'step' : undefined}
+						className="relative h-1 flex-1 overflow-hidden rounded-full bg-fill-2"
+					>
+						<span
+							className={cn(
+								'absolute inset-y-0 left-0 rounded-full bg-brand',
+								i < at || finished ? 'w-full' : i === at ? 'w-1/2' : 'w-0',
+							)}
+						/>
+						<span className="sr-only">
+							{s}
+							{i < at || finished ? ', done' : i === at ? ', under way' : ''}
+						</span>
+					</li>
+				))}
+			</ol>
+			<div className="mt-1.5 flex justify-between text-note text-ink-3" aria-hidden="true">
+				{STEPS.map((s, i) => (
+					<span key={s} className={cn(i === Math.min(at, 3) && 'font-medium text-ink')}>
+						{s}
+					</span>
+				))}
+			</div>
+		</div>
+	)
+}
+
+function H2({ children, hint }: { children: React.ReactNode; hint?: string }) {
+	return (
+		<h2 className="flex items-center gap-1.75 text-h2 font-semibold tracking-h2">
+			{children}
+			{hint && <InfoHint text={hint} />}
+		</h2>
+	)
 }
 
 export function RestorePage({ id }: { id: string }) {
 	const w = useCurrentWorkspace()
 	const qc = useQueryClient()
 	const r = useQuery(restoreQuery(w.id, id))
+	const storages = useQuery(storagesQuery(w.id))
 	const back = usePartHref(r.data?.serviceId, 'backups')
 	const dev = atLeast(w.role, 'developer')
 	const admin = atLeast(w.role, 'admin')
 	const [password] = useState(() => restorePasswords.get(id))
-	const [confirm, setConfirm] = useState<'apply' | 'undo' | null>(null)
+	const [confirm, setConfirm] = useState<'apply' | 'undo' | 'discard' | null>(null)
 	// Shown once: leaving the page forgets it.
 	useEffect(() => () => void restorePasswords.delete(id), [id])
 	const act = (what: string) => post(`${backupsPath(w.id)}/restores/${id}/${what}`)
+	const done = () => qc.invalidateQueries({ queryKey: ['backups', w.id] })
 	const discard = useMutation({
 		mutationFn: () => act('discard'),
 		onSuccess: () => {
-			toast.success('Discarding the test copy.')
-			qc.invalidateQueries({ queryKey: ['backups', w.id] })
+			toast.success('Discarding the test copy. Nothing live changed.')
+			done()
 		},
 		onError: (e) => toast.error(e.message),
 	})
@@ -74,123 +142,286 @@ export function RestorePage({ id }: { id: string }) {
 			</div>
 		)
 	const x = r.data
+	const name = x.members[0] ?? 'a service'
 	const [tone, label, sentence] = STATE[x.state]
-	const failedChecks = x.checks.filter((c) => !c.ok)
-	const at = step(x.state)
-	const facts: [string, ReactNode][] = [
-		['Copies of', x.members.join(', ')],
-		[
-			'Address',
-			x.address ? (
-				<a
-					key="address"
-					href={`https://${x.address}`}
-					target="_blank"
-					rel="noreferrer"
-					className="break-all underline"
-				>
-					{x.address}
-				</a>
-			) : (
-				'No web address (it is not an app with a port)'
-			),
-		],
-		['User name', x.username],
-		[
-			'Password',
-			password ? (
-				<code key="password" className="font-mono">
-					{password}
-				</code>
-			) : (
-				'Shown once, when the restore started.'
-			),
-		],
-	]
+	const at = restoreStep(x.state)
+	const finished = x.state === 'applied' || x.state === 'undone'
+	const copyUp = x.state === 'ready' || x.state === 'applying'
+	const passed = x.checks.filter((c) => c.ok).length
+	const failedChecks = x.checks.length - passed
+	const storage = storages.data?.find((s) => s.id === x.storageId)?.name
+	const lead =
+		x.state === 'applied'
+			? 'Applied after its test copy was checked.'
+			: x.state === 'undone'
+				? 'Applied, then undone.'
+				: 'Into a test copy first: nothing live changes until you apply it.'
+
 	return (
 		<div className="mx-auto max-w-270 py-3">
-			<header className="flex flex-wrap items-start justify-between gap-3">
+			<header className="flex flex-wrap items-start justify-between gap-3.5">
 				<div className="min-w-0">
 					<div className="flex flex-wrap items-center gap-3">
-						<h1 className="text-title font-semibold tracking-tight break-words">
-							Restore of {x.members[0] ?? 'a service'}
-						</h1>
+						<h1 className="text-title font-semibold tracking-tight break-words">Restore {name}</h1>
 						<StateWord tone={tone}>{label}</StateWord>
 					</div>
 					<p className="mt-1.5 text-ink-2">
-						From {when(x.pointAt)}. {sentence}
+						From the backup of {when(x.pointAt)}. {lead}
 					</p>
 				</div>
 				<div className="flex flex-wrap items-center gap-2">
-					{admin && x.state === 'ready' && <Button onClick={() => setConfirm('apply')}>Apply</Button>}
 					{dev && (x.state === 'ready' || x.state === 'failed') && (
-						<Button variant="outline" disabled={discard.isPending} onClick={() => discard.mutate()}>
+						<Button variant="ghost" disabled={discard.isPending} onClick={() => setConfirm('discard')}>
 							Discard
 						</Button>
 					)}
+					{admin && x.state === 'ready' && <Button onClick={() => setConfirm('apply')}>Apply</Button>}
 					{admin && (x.state === 'applied' || x.state === 'failed') && (
 						<Button variant="outline" onClick={() => setConfirm('undo')}>
+							<RotateCcwIcon data-icon="inline-start" />
 							Undo
 						</Button>
 					)}
 				</div>
 			</header>
-			<ol className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-ui" aria-label="Steps">
-				{STEPS.map((s, i) => (
-					<li
-						key={s}
-						className={
-							i === at ? 'flex items-center gap-2 font-medium text-ink' : 'flex items-center gap-2 text-ink-3'
-						}
-						aria-current={i === at ? 'step' : undefined}
-					>
-						<Dot tone={i < at ? 'ok' : i === at ? tone : 'off'} />
-						{s}
-					</li>
-				))}
-			</ol>
+
+			<StepBar at={at} finished={finished} />
+			<p className="mt-2 text-note text-ink-3">{sentence}</p>
+
 			{x.error && (
 				<div className="mt-5">
 					<FormError>{x.error}</FormError>
 				</div>
 			)}
-			<div className="mt-7 grid items-start gap-10 lg:grid-cols-2">
-				<Section title="The test copy">
-					<dl className="divide-y divide-line">
-						{facts.map(([k, v]) => (
-							<div key={k} className="flex justify-between gap-4 py-2">
-								<dt className="text-ink-2">{k}</dt>
-								<dd className="min-w-0 text-right font-medium">{v}</dd>
-							</div>
-						))}
-					</dl>
-				</Section>
-				<Section title="Checks" count={x.checks.length || undefined}>
-					{x.checks.length === 0 ? (
-						<p className="text-ink-2">The checks run once the copy is up.</p>
-					) : (
-						<ul className="divide-y divide-line">
-							{x.checks.map((c) => (
-								<li key={c.name} className="flex items-start gap-2 py-2">
-									<Dot tone={c.ok ? 'ok' : 'err'} className="mt-1.5" />
-									<span>
-										<b className="font-medium">{c.name}</b>
-										<span className="text-ink-2"> · {c.detail}</span>
-										<span className="sr-only">{c.ok ? ' (passed)' : ' (did not pass)'}</span>
-									</span>
+			{x.state === 'applied' && (
+				<div className="mt-4.5 flex items-center gap-3 rounded-xl bg-ok-soft px-3.5 py-3">
+					<CircleCheckIcon className="size-4.5 shrink-0 text-ok" aria-hidden="true" />
+					<div className="min-w-0">
+						<p className="font-semibold">{name} runs on the restored data</p>
+						<p className="text-more text-ink-2">
+							What it replaced is kept, labelled “before restore”, until{' '}
+							{when(new Date(Date.parse(x.updatedAt) + 7 * 86_400_000).toISOString())}. Undo puts it back.
+						</p>
+					</div>
+				</div>
+			)}
+
+			<div className="mt-1.5 flex flex-col gap-x-14 xl:flex-row">
+				<div className="min-w-0 xl:flex-1">
+					<section aria-label="The test copy" className="mt-7">
+						<H2 hint="A copy of the service on the restored data, beside the live one, at its own address. It is removed when you apply or discard.">
+							The test copy
+						</H2>
+						{copyUp ? (
+							<ul className="mt-1.5 divide-y divide-line">
+								<li className="flex min-h-13 items-center gap-3.5 py-2.5">
+									<GlobeIcon className="size-4 shrink-0 text-ink-3" aria-hidden="true" />
+									<div className="min-w-0 flex-1">
+										<p className="font-mono font-medium break-all">
+											{x.address || 'No web address (it is not an app with a port)'}
+										</p>
+										{x.address && (
+											<p className="text-note text-ink-3">Behind a password, so only you see it</p>
+										)}
+									</div>
+									{x.address && (
+										<a
+											href={`https://${x.address}`}
+											target="_blank"
+											rel="noreferrer"
+											className={buttonVariants({ variant: 'outline', size: 'sm' })}
+										>
+											Open
+											<ExternalLinkIcon data-icon="inline-end" />
+										</a>
+									)}
 								</li>
-							))}
-						</ul>
+								<li className="flex min-h-13 items-center gap-3.5 py-2.5">
+									<LockIcon className="size-4 shrink-0 text-ink-3" aria-hidden="true" />
+									<div className="min-w-0 flex-1">
+										<p>
+											<span className="text-note text-ink-3">User</span>{' '}
+											<b className="font-mono font-medium">{x.username}</b>{' '}
+											<span className="ml-2.5 text-note text-ink-3">Password</span>{' '}
+											{password ? (
+												<b className="font-mono font-medium break-all">{password}</b>
+											) : (
+												<span className="text-ink-3">shown once, when the restore started</span>
+											)}
+										</p>
+										<p className="text-note text-ink-3">
+											{password ? 'Shown once, here. It goes with the copy.' : 'It goes with the copy.'}
+										</p>
+									</div>
+									{password && (
+										<Button
+											size="sm"
+											variant="ghost"
+											onClick={() => {
+												copy(password)
+												toast.success('Password copied.')
+											}}
+										>
+											<CopyIcon data-icon="inline-start" />
+											Copy
+										</Button>
+									)}
+								</li>
+							</ul>
+						) : (
+							<p className="mt-2 text-ink-3">
+								{x.state === 'preparing' || x.state === 'checking'
+									? 'It opens here once it is running.'
+									: x.state === 'failed'
+										? 'It did not start.'
+										: `Removed: the restore is ${label.toLowerCase()}.`}
+							</p>
+						)}
+					</section>
+
+					<section aria-label="Checks" className="mt-11">
+						<H2>
+							Checks
+							{x.checks.length > 0 && (
+								<span className="font-medium text-ink-3 tabular-nums">
+									{passed} of {x.checks.length}
+								</span>
+							)}
+						</H2>
+						{x.checks.length === 0 ? (
+							<p className="mt-2 text-ink-3">
+								{x.state === 'checking' ? (
+									<span className="inline-flex items-center gap-2">
+										<LoaderCircleIcon className="size-4 animate-spin text-brand" aria-hidden="true" />
+										Under way…
+									</span>
+								) : (
+									'They run once the copy is up.'
+								)}
+							</p>
+						) : (
+							<ul className="mt-1.5 divide-y divide-line">
+								{x.checks.map((c) => (
+									<li key={c.name} className="flex min-h-10.5 items-center gap-3.5 py-2">
+										{c.ok ? (
+											<CircleCheckIcon className="size-4 shrink-0 text-ok" aria-hidden="true" />
+										) : (
+											<CircleXIcon className="size-4 shrink-0 text-err" aria-hidden="true" />
+										)}
+										<span className="min-w-0">
+											{c.name}
+											{c.detail && <span className="text-ink-3">: {c.detail}</span>}
+											<span className="sr-only">{c.ok ? ' (passed)' : ' (did not pass)'}</span>
+										</span>
+									</li>
+								))}
+							</ul>
+						)}
+					</section>
+
+					{(x.state === 'ready' || x.state === 'applying') && (
+						<>
+							<section aria-label="What to put back" className="mt-11">
+								<H2 hint="The parts chosen when the restore started. Apply puts back all of them.">
+									What to put back
+								</H2>
+								<ul className="mt-1">
+									{x.parts.map((p) => (
+										<li key={p} className="flex items-start gap-3 py-3">
+											<span
+												className="mt-px grid size-5 shrink-0 place-items-center rounded-md bg-ok text-knob"
+												aria-hidden="true"
+											>
+												<CheckIcon className="size-3.5" strokeWidth={2.6} />
+											</span>
+											<div className="min-w-0">
+												<p>{partWords(p)}</p>
+												<p className="text-note text-ink-3">Becomes the backup’s</p>
+											</div>
+										</li>
+									))}
+								</ul>
+								<p className="text-note text-ink-3">
+									To put back fewer, discard this and start again with only those ticked.
+								</p>
+							</section>
+
+							<section aria-label="What Apply changes" className="mt-11">
+								<H2>What Apply changes</H2>
+								<dl className="mt-1.5 divide-y divide-line text-ui">
+									{(
+										[
+											[
+												'Replaced',
+												`${x.members.join(', ')}: ${x.parts.map((p) => partWords(p).toLowerCase()).join(', ')}`,
+											],
+											...(x.alsoAffected.length
+												? [['Also switched', `${x.alsoAffected.join(', ')}: they share a volume with it`]]
+												: []),
+											[
+												'Left alone',
+												x.parts.includes('settings')
+													? 'Its code and addresses'
+													: 'Its code, variables, addresses and settings',
+											],
+											['How', 'Through a deploy, after an undo point is taken'],
+											['Kept for Undo', 'What it used, labelled “before restore”, 7 days'],
+										] as [string, string][]
+									).map(([k, v]) => (
+										<div key={k} className="flex items-baseline justify-between gap-4 py-2.25">
+											<dt className="shrink-0 text-ink-3">{k}</dt>
+											<dd className="min-w-0 text-right font-medium">{v}</dd>
+										</div>
+									))}
+								</dl>
+								<p className="mt-2 text-note text-ink-3">
+									Anything written to {name} since {when(x.pointAt)} is not in the backup. Look at the copy
+									first.
+									{failedChecks > 0 && ` ${failedChecks} check did not pass.`}
+								</p>
+							</section>
+						</>
 					)}
-				</Section>
+				</div>
+
+				<aside
+					className="mt-10 grid content-start divide-y divide-line xl:mt-7 xl:w-75 xl:shrink-0"
+					aria-label="About this restore"
+				>
+					<div className="pb-3.5">
+						<p className="mb-0.75 text-note text-ink-3">Backup</p>
+						<p className="font-medium">{when(x.pointAt)}</p>
+						{storage && <p className="mt-0.5 text-note text-ink-3">From {storage}</p>}
+					</div>
+					<div className="py-3.5">
+						<p className="mb-0.75 text-note text-ink-3">What comes back</p>
+						<p className="font-medium">
+							{x.parts.map((p, i) => (i ? partWords(p).toLowerCase() : partWords(p))).join(', ')}
+						</p>
+						<p className="mt-0.5 text-note text-ink-3">Of {x.members.join(', ')}</p>
+					</div>
+					<div className="py-3.5">
+						<p className="mb-0.75 text-note text-ink-3">Started</p>
+						<p className="font-medium">{when(x.createdAt)}</p>
+						<p className="mt-0.5 text-note text-ink-3">Recorded in Activity</p>
+					</div>
+					<div className="grid justify-items-start gap-1 pt-3.5">
+						<AskButton
+							label="Ask about restoring"
+							question={`What does restoring ${name} change?`}
+							subject={{ label: name, context: { kind: 'explain', serviceId: x.serviceId } }}
+						/>
+						<Go href={back ?? `/${w.id}/backups`} className={MORE}>
+							Back to its backups
+						</Go>
+					</div>
+				</aside>
 			</div>
-			<Go href={back ?? `/${w.id}/backups`} className={`${MORE} mt-7`}>
-				Back to its backups
-			</Go>
+
 			<Confirm
 				open={confirm === 'apply'}
 				onOpenChange={(o) => !o && setConfirm(null)}
-				title="Apply this restore?"
+				title={`Apply this restore to ${name}?`}
 				desc={
 					<span className="grid gap-2">
 						<span>
@@ -202,15 +433,27 @@ export function RestorePage({ id }: { id: string }) {
 								These services share a volume with it and switch too: <b>{x.alsoAffected.join(', ')}</b>.
 							</span>
 						)}
-						{failedChecks.length > 0 && (
-							<span>{failedChecks.length} check did not pass. Apply only if you looked and are sure.</span>
+						{failedChecks > 0 && (
+							<span>{failedChecks} check did not pass. Apply only if you looked and are sure.</span>
 						)}
 					</span>
 				}
 				action="Apply"
 				onConfirm={async () => {
 					await act('apply')
-					qc.invalidateQueries({ queryKey: ['backups', w.id] })
+					done()
+					setConfirm(null)
+				}}
+			/>
+			<Confirm
+				open={confirm === 'discard'}
+				onOpenChange={(o) => !o && setConfirm(null)}
+				destructive={false}
+				title="Discard the test copy?"
+				desc={`The copy and its address go. ${name} was never touched, so nothing changes for it.`}
+				action="Discard"
+				onConfirm={async () => {
+					await discard.mutateAsync()
 					setConfirm(null)
 				}}
 			/>
@@ -222,7 +465,7 @@ export function RestorePage({ id }: { id: string }) {
 				action="Undo"
 				onConfirm={async () => {
 					await act('undo')
-					qc.invalidateQueries({ queryKey: ['backups', w.id] })
+					done()
 					setConfirm(null)
 				}}
 			/>
