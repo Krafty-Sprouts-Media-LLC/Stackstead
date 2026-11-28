@@ -265,6 +265,42 @@ const ROUTES = [
 		() => ({ body: { keySet: false, on: false, installationOn: false } }),
 	],
 	['GET', '/api/v1/control', () => ({ body: { name: 'control-01', running: '1.3.3', newerReady: false } })],
+	[
+		'GET',
+		'/api/v1/admin/control',
+		() => ({
+			body: {
+				primary: 'stackstead.kraftysprouts.app',
+				hosts: ['stackstead.kraftysprouts.app'],
+				publicUrl: 'https://stackstead.kraftysprouts.app',
+				tls: 'auto',
+			},
+		}),
+	],
+	[
+		'GET',
+		'/api/v1/instance/backup',
+		() => ({
+			body: {
+				coverage: {
+					serviceId: 'platform',
+					name: 'Stackstead',
+					kind: 'platform',
+					projectId: '',
+					project: '',
+					env: '',
+					policyId: 'pol',
+					policy: 'kept 14 nights in R2',
+					state: 'protected',
+					reason: '',
+					parts: [],
+					lastOk: ago(50),
+					sqliteHint: false,
+				},
+				storage: {},
+			},
+		}),
+	],
 	['GET', '/api/v1/admin/updates', () => ({ body: { running: '1.3.3', latest: '1.3.3' } })],
 ]
 

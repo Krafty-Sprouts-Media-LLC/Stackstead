@@ -176,7 +176,7 @@ describe('the platform menu', () => {
 		renderAt('/w1/control')
 		await screen.findByRole('navigation', { name: 'Stackstead' })
 		const crumbs = screen.getByRole('navigation', { name: 'You are here' })
-		expect(within(crumbs).getByText('Control server')).toBeInTheDocument()
+		expect(within(crumbs).getByRole('link', { name: 'Servers' })).toBeInTheDocument()
 		expect(screen.queryByText('Page not found')).not.toBeInTheDocument()
 		expect(screen.getByTitle('Alerts').closest('a')).toHaveAttribute('href', '/w1/alerts')
 	})

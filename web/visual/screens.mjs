@@ -19,3 +19,15 @@ export const SCREENS = {
 		],
 	},
 }
+
+SCREENS.control = {
+	live: '/w1/control',
+	v6: '#/server/control-01',
+	liveReady: 'h1',
+	pairs: [
+		['title', 'main h1', '.page h1'],
+		['meta line', 'main header h1 + *', '.app-meta, .page header p'],
+		['tab', 'nav[aria-label="Control server sections"] a[aria-current="page"]', '.tabs a.on'],
+		['section heading', 'main section h2', '.page .h2'],
+	],
+}

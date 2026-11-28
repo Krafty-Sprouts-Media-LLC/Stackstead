@@ -39,7 +39,7 @@ describe('control server', () => {
 			'GET /api/v1/instance/backup': { body: { coverage: { lastOk: null }, storage: null } },
 		})
 		renderAt('/w1/control')
-		expect(await screen.findByRole('heading', { level: 1, name: 'The control server' })).toBeInTheDocument()
+		expect(await screen.findByRole('heading', { level: 1, name: /^The control server/ })).toBeInTheDocument()
 		const tabs = screen.getByRole('navigation', { name: 'Control server sections' })
 		expect(
 			within(tabs)

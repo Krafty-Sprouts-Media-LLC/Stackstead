@@ -178,10 +178,12 @@ function AreaLink({
 	const matchRoute = useMatchRoute()
 	const path = useRouterState({ select: (s) => s.location.pathname })
 	// Home is lit only on Home; the rest also for the pages inside them.
+	// The control server is a server (v6): its pages light Servers.
 	const here =
 		area.to === '/$ws'
 			? path.replace(/\/$/, '') === `/${ws}`
-			: Boolean(matchRoute({ to: area.to, params: { ws }, fuzzy: true }))
+			: Boolean(matchRoute({ to: area.to, params: { ws }, fuzzy: true })) ||
+				(area.to === '/$ws/servers' && path.startsWith(`/${ws}/control`))
 	return (
 		<Link
 			to={area.to}
@@ -245,6 +247,7 @@ function ControlLine({ ws, folded }: { ws: string; folded: boolean }) {
  */
 function Crumbs({ ws, path }: { ws?: MyWorkspace; path: string }) {
 	const apps = useQuery({ ...projectsQuery(ws?.id ?? ''), enabled: !!ws })
+	const control = useQuery(controlInfoQuery)
 	if (!ws) return <b className="truncate font-medium">{path === '/' ? 'Home' : 'Page not found'}</b>
 	const [, , area, id] = path.split('/')
 	const base = `/${ws.id}`
@@ -256,11 +259,14 @@ function Crumbs({ ws, path }: { ws?: MyWorkspace; path: string }) {
 				]
 			: area === 'servers' && id
 				? [{ label: 'Servers', href: `${base}/servers` }, { label: id }]
-				: area === 'new'
-					? id === 'server'
-						? [{ label: 'Servers', href: `${base}/servers` }, { label: 'Add a server' }]
-						: [{ label: 'Apps', href: `${base}/apps` }, { label: 'Add an app' }]
-					: [{ label: pageLabel(path) }]
+				: area === 'control'
+					? // v6: the control server is a server, under Servers (Servers › control-01).
+						[{ label: 'Servers', href: `${base}/servers` }, { label: control.data?.name || 'Control server' }]
+					: area === 'new'
+						? id === 'server'
+							? [{ label: 'Servers', href: `${base}/servers` }, { label: 'Add a server' }]
+							: [{ label: 'Apps', href: `${base}/apps` }, { label: 'Add an app' }]
+						: [{ label: pageLabel(path) }]
 	return (
 		<>
 			{trail.map((c, i) => (

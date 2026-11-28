@@ -10,14 +10,14 @@ export function Tabs({ label, tabs }: { label: string; tabs: Tab[] }) {
 	return (
 		<nav
 			aria-label={label}
-			className="mt-5 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line"
+			className="mt-6.5 flex gap-0.5 overflow-x-auto overflow-y-hidden border-b border-line [scrollbar-width:none]"
 		>
 			{tabs.map(([name, href, current]) => (
 				<Go
 					key={name}
 					href={href}
 					aria-current={current ? 'page' : undefined}
-					className="-mb-px shrink-0 border-b-2 border-transparent px-2.5 py-2.5 text-ui font-medium whitespace-nowrap text-ink-3 hover:text-ink current:border-ink current:text-ink"
+					className="relative inline-flex h-10 shrink-0 items-center gap-1.75 px-2.75 font-medium whitespace-nowrap text-ink-3 transition-colors after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:rounded-full hover:text-ink current:text-ink current:after:bg-ink"
 				>
 					{name}
 				</Go>
