@@ -91,5 +91,10 @@ func (s *server) deployCheck(w http.ResponseWriter, r *http.Request) {
 	if probs == nil {
 		probs = []deploys.Problem{}
 	}
-	writeJSON(w, 200, map[string]any{"problems": probs})
+	also, err := s.Engine.Along(r.Context(), req)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"problems": probs, "also": also})
 }

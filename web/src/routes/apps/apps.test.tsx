@@ -467,6 +467,37 @@ describe('one app', () => {
 		expect(screen.getByRole('link', { name: /Older/ })).toHaveTextContent('Replaced')
 	})
 
+	it("the header's live version is the app's, not a database's (#902)", async () => {
+		const dep = (id: string, serviceId: string, tag: string) => ({
+			id,
+			serviceIds: [serviceId],
+			serviceNames: [],
+			projectId: 'p1',
+			projectName: 'Booking',
+			environmentId: 'e1',
+			environmentName: 'production',
+			trigger: 'dashboard',
+			tag,
+			status: 'succeeded',
+			startedBy: 'you',
+			createdAt: '2026-11-20T10:00:00Z',
+			startedAt: '2026-11-20T10:00:00Z',
+			finishedAt: '2026-11-20T10:02:00Z',
+			source: 'registry',
+			commit: '',
+			commitMessage: '',
+			label: '',
+		})
+		api('developer', [booking], {
+			[`GET ${W}/deployments?limit=50`]: {
+				body: { deployments: [dep('d2', 'v2', 'redis-8'), dep('d1', 'v1', '1.4')] },
+			},
+		})
+		renderAt('/w1/apps/p1')
+		expect(await screen.findByRole('link', { name: /^Live 1\.4/ })).toBeInTheDocument()
+		expect(screen.queryByRole('link', { name: /^Live redis-8/ })).toBeNull()
+	})
+
 	it('opens the environment named in the address', async () => {
 		api('viewer', [booking])
 		renderAt('/w1/apps/p1?env=staging')
