@@ -24,7 +24,7 @@ export function serverState(s: Server): { tone: DotTone; word: string } {
 	if (s.status === 'online' && unreachable(s as Server & Software))
 		return { tone: 'warn', word: 'Running, but visitors cannot reach it' }
 	const u = usage(s)
-	if (u && u.disk >= 80) return { tone: 'warn', word: `Running, disk ${u.disk}% full` }
+	if (u && u.disk >= 80) return { tone: 'warn', word: `Disk ${u.disk}% full` }
 	const [tone, word] = CONN[s.status]
 	return s.status === 'online' ? { tone, word: 'Healthy' } : { tone, word }
 }

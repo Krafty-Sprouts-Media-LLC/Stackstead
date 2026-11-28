@@ -35,6 +35,7 @@ import { Figures } from '@/components/figures'
 import { appHue, Lane, type LaneApp } from '@/components/lane'
 import { LineChart } from '@/components/line-chart'
 import { Go } from '@/components/link'
+import { StacksteadTile } from '@/components/mark'
 import { Meter } from '@/components/meter'
 import { Problem } from '@/components/problem'
 import { MORE, Section } from '@/components/section'
@@ -250,25 +251,7 @@ function ControlHost({ ws }: { ws: string }) {
 	return (
 		<div className="grid gap-x-5.5 gap-y-2 py-4 md:flex md:items-start">
 			<Go href={`/${ws}/control`} className="flex min-w-0 items-center gap-2.5 md:w-42.5 md:shrink-0">
-				<span
-					className="grid size-6.5 shrink-0 place-items-center rounded-lg bg-ink text-bg"
-					aria-hidden="true"
-				>
-					<svg
-						viewBox="0 0 24 24"
-						aria-hidden="true"
-						className="size-3.75"
-						fill="none"
-						stroke="currentColor"
-						strokeWidth="2.2"
-						strokeLinecap="round"
-					>
-						<path d="M5 7.5h14" />
-						<path d="M5 12h14" opacity=".72" />
-						<path d="M5 16.5h8" opacity=".45" />
-						<circle cx="18" cy="16.5" r="1.6" fill="currentColor" stroke="none" />
-					</svg>
-				</span>
+				<StacksteadTile />
 				<span className="min-w-0">
 					<b className="block truncate leading-tight font-semibold">{info.data.name}</b>
 					<span className="block text-xs text-ink-3">Runs Stackstead</span>

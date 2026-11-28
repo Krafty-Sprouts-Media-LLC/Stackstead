@@ -67,7 +67,8 @@ describe('Servers', () => {
 		expect(line).toHaveAttribute('href', '/w1/servers/main-01')
 		expect(within(line).getByText(/^4 vCPU, /)).toBeInTheDocument()
 		expect(within(line).getByRole('meter', { name: 'main-01 disk' })).toHaveAttribute('aria-valuenow', '85')
-		expect(within(line).getByText('v0.8.0')).toBeInTheDocument()
+		// v6 lists size only; the helper's version is on the server's own page.
+		expect(within(line).queryByText('v0.8.0')).not.toBeInTheDocument()
 	})
 
 	it('a server not reporting shows no numbers', async () => {
