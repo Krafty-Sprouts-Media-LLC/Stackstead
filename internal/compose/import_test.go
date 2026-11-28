@@ -129,3 +129,26 @@ func TestImport_MakesRequiredSecretsOnce(t *testing.T) {
 		t.Fatalf("reimport made %v again; an existing value must stay", made)
 	}
 }
+
+// #747: a block's deploy group is made in the environment with its release
+// step, and its services are put in it; an import again keeps the group.
+func TestImport_MakesDeployGroupsFromTheBlock(t *testing.T) {
+	f := setupDB(t)
+	ctx := context.Background()
+	file := "services:\n  web:\n    image: teme/web:1.0\n    x-stackstead:\n      one-copy-at-a-time: true\n      deploy-group: teme\n      release-step: php artisan teme:deploy\n  worker:\n    image: teme/web:1.0\n    x-stackstead:\n      deploy-group: teme\n      release-step: php artisan teme:deploy\n"
+	f.must(t, dev, "compose.import", map[string]any{"environmentId": f.env, "file": file})
+	var release []string
+	var n int
+	if err := f.pool.QueryRow(ctx, `select release_command, (select count(*) from services s where s.group_id = g.id) from deploy_groups g where environment_id = $1 and name = 'teme'`, f.env).Scan(&release, &n); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(release, []string{"php", "artisan", "teme:deploy"}) || n != 2 {
+		t.Fatalf("group teme = release %v, %d services; want the release step and both services", release, n)
+	}
+	f.must(t, dev, "compose.reimport", map[string]any{"environmentId": f.env, "file": file})
+	var groups int
+	_ = f.pool.QueryRow(ctx, `select count(*) from deploy_groups where environment_id = $1`, f.env).Scan(&groups)
+	if groups != 1 {
+		t.Fatalf("reimport made %d groups, want 1", groups)
+	}
+}

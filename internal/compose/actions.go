@@ -6,6 +6,7 @@ package compose
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -95,6 +96,35 @@ func makeSecrets(ctx context.Context, tx pgx.Tx, box *secrets.Box, wsID, envID u
 	return made, nil
 }
 
+// makeGroups makes the deploy groups the file names, in the environment, and
+// returns their ids by name. A group the environment already has is used as it
+// is: an import never changes a group's release step over a value it has (#747).
+func makeGroups(ctx context.Context, tx pgx.Tx, wsID, envID uuid.UUID, want []PlannedGroup) (map[string]uuid.UUID, error) {
+	ids := map[string]uuid.UUID{}
+	for _, g := range want {
+		var id uuid.UUID
+		err := tx.QueryRow(ctx, `select id from deploy_groups where workspace_id = $1 and environment_id = $2 and lower(name) = lower($3)`, wsID, envID, g.Name).Scan(&id)
+		if err == nil {
+			ids[g.Name] = id
+			continue
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return nil, err
+		}
+		id = uuid.Must(uuid.NewV7())
+		var cmd any
+		if len(g.ReleaseCommand) > 0 {
+			cmd = g.ReleaseCommand
+		}
+		if _, err := tx.Exec(ctx, `insert into deploy_groups (id, workspace_id, environment_id, name, image_repo, release_command) values ($1, $2, $3, $4, '', $5)`,
+			id, wsID, envID, g.Name, cmd); err != nil {
+			return nil, err
+		}
+		ids[g.Name] = id
+	}
+	return ids, nil
+}
+
 // RegisterActions adds compose.import and compose.reimport to reg.
 func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 	reg.Register(actions.Definition{
@@ -121,6 +151,10 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 			if len(managed) > 0 && !c.Actor.Role.AtLeast(tenancy.RoleAdmin) {
 				return actions.Result{}, actions.ErrForbidden // managed databases are an admin's choice
 			}
+			groups, err := makeGroups(ctx, tx, c.WorkspaceID, env.ID, p.Groups)
+			if err != nil {
+				return actions.Result{}, err
+			}
 			ids := map[string]uuid.UUID{}
 			var created []string
 			for _, ps := range p.Services {
@@ -131,6 +165,9 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 				} else {
 					id, err = CreateApp(ctx, tx, box, c.WorkspaceID, env.ID, ps)
 					created = append(created, ps.Name)
+					if err == nil && ps.Group != "" {
+						_, err = tx.Exec(ctx, `update services set group_id = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, id, groups[ps.Group])
+					}
 				}
 				if err != nil {
 					return actions.Result{}, err
@@ -183,13 +220,23 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 			for _, s := range current {
 				byName[s.Name] = s
 			}
+			groups, err := makeGroups(ctx, tx, c.WorkspaceID, env.ID, p.Groups)
+			if err != nil {
+				return actions.Result{}, err
+			}
 			added, changed := 0, 0
 			var notes []string
 			for _, ps := range p.Services {
 				s, ok := byName[ps.Name]
 				if !ok {
-					if _, err := CreateApp(ctx, tx, box, c.WorkspaceID, env.ID, ps); err != nil {
+					id, err := CreateApp(ctx, tx, box, c.WorkspaceID, env.ID, ps)
+					if err != nil {
 						return actions.Result{}, err
+					}
+					if ps.Group != "" {
+						if _, err := tx.Exec(ctx, `update services set group_id = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, id, groups[ps.Group]); err != nil {
+							return actions.Result{}, err
+						}
 					}
 					added++
 					continue
@@ -197,6 +244,12 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 				delete(byName, ps.Name)
 				if s.Kind != services.KindApp {
 					continue // a managed database keeps its own settings
+				}
+				if ps.Group != "" && (s.GroupID == nil || *s.GroupID != groups[ps.Group]) {
+					if _, err := tx.Exec(ctx, `update services set group_id = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, s.ID, groups[ps.Group]); err != nil {
+						return actions.Result{}, err
+					}
+					changed++
 				}
 				nb, _ := json.Marshal(ps.Settings)
 				ob, _ := json.Marshal(s.Settings)

@@ -63,6 +63,8 @@ type PlannedService struct {
 	// Build is set when the service is built from the repository the file
 	// came from (Options.FromRepo); Image and Tag are then empty.
 	Build *PlannedBuild `json:"build,omitempty"`
+	// Group is the deploy group the service deploys with (x-stackstead).
+	Group string `json:"group,omitempty"`
 }
 
 // PlannedBuild is how a service is built from its repository: paths inside it.
@@ -91,6 +93,8 @@ type ImportPlan struct {
 	// Secrets are the required secrets the file asks for, made on import
 	// (MakeSecret); none has its value in the plan.
 	Secrets []PlannedSecret `json:"secrets,omitempty"`
+	// Groups are the deploy groups the file names (x-stackstead).
+	Groups []PlannedGroup `json:"groups,omitempty"`
 }
 
 // Options change how a file is planned when it comes from another platform
@@ -308,6 +312,7 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 		}
 		p.Services = append(p.Services, ps)
 	}
+	applyBlocks(&p, file)
 	for pr, svcs := range profiles {
 		p.note(Info, "Profile %s (%s) was imported too; delete what you do not need.", pr, strings.Join(svcs, ", "))
 	}
