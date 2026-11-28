@@ -97,6 +97,9 @@ type Proposal struct {
 	Parts []Part               `json:"parts"`
 	Vars  []Var                `json:"variables"`
 	Notes []compose.ReportLine `json:"notes,omitempty"`
+	// Warnings are things that went wrong while reading, shown amber with
+	// their whole text, one entry per problem (#894).
+	Warnings []string `json:"warnings"`
 	// Todo is what only the app can change to run the Stackstead way
 	// (the app standard), kept on the app once it is made.
 	Todo []string `json:"todo,omitempty"`

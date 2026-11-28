@@ -61,6 +61,25 @@ func ArchiveFlags(timeline string) []string {
 	}
 }
 
+// ArchiveTimeline is the timeline whose spool folder cmd's archive_command
+// copies into, or "" when cmd does not archive. The helper uses it to make
+// that folder before a database's first start (#903): the mount holds only
+// the database's own folder, never the timeline's inside it.
+func ArchiveTimeline(cmd []string) string {
+	if !Archives(cmd) {
+		return ""
+	}
+	const mark = "archive_command=cp -p %p " + WALSpoolDir + "/"
+	for _, a := range cmd {
+		if rest, ok := strings.CutPrefix(a, mark); ok {
+			if t, _, found := strings.Cut(rest, "/"); found && ValidTimeline(t) {
+				return t
+			}
+		}
+	}
+	return ""
+}
+
 // Archives reports whether a container started with cmd sends its changes.
 func Archives(cmd []string) bool { return slices.Contains(cmd, ArchiveOnFlag) }
 
