@@ -16,7 +16,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 )
 
 func (s *server) mountAppMap(h func(string, http.HandlerFunc)) {
@@ -57,6 +59,9 @@ type mapPart struct {
 	// example "Cloudflare R2, off the server". Its kind is "outside".
 	Outside bool   `json:"outside"`
 	Where   string `json:"where,omitempty"`
+
+	// svc is what the temporary address needs (#814); not sent.
+	svc services.Service
 }
 
 func (s *server) appMap(w http.ResponseWriter, r *http.Request) {
@@ -147,8 +152,10 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 			coalesce(c.mem_bytes, 0), coalesce(c.mem_limit_bytes, 0), c.cpu_pct,
 			coalesce((select array_agg(l.database_id order by l.database_id) from database_links l
 				join services db on db.id = l.database_id
-				where l.service_id = sv.id and db.environment_id = sv.environment_id), '{}')
+				where l.service_id = sv.id and db.environment_id = sv.environment_id), '{}'),
+			sv.workspace_id, e.project_id, sv.created_at
 		from services sv
+		join environments e on e.id = sv.environment_id
 		left join lateral (
 			select mem_bytes, mem_limit_bytes, cpu_pct from container_samples cs
 			where cs.service_id = sv.id and cs.at >= $2 order by cs.at desc limit 1
@@ -163,9 +170,12 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 		var cpu *float32
 		var schedule, image, engine string
 		if err := row.Scan(&p.ID, &p.Name, &p.Kind, &p.Status, &p.Port, &p.Replicas, &schedule, &image, &engine, &p.Exception,
-			&p.Domains, &p.MemBytes, &p.LimitBytes, &cpu, &p.Reaches); err != nil {
+			&p.Domains, &p.MemBytes, &p.LimitBytes, &cpu, &p.Reaches,
+			&p.svc.WorkspaceID, &p.svc.ProjectID, &p.svc.CreatedAt); err != nil {
 			return p, err
 		}
+		p.svc.ID, p.svc.Name, p.svc.Kind, p.svc.EnvironmentID = p.ID, p.Name, p.Kind, env
+		p.svc.Settings.Port, p.svc.Settings.Schedule = p.Port, schedule
 		p.Role = partRole(p.Kind, p.Port, schedule, image, engine, p.Name)
 		if cpu != nil {
 			v := float64(*cpu)
@@ -179,6 +189,14 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 	}
 	if err != nil {
 		return nil, err
+	}
+	// A part with a port has its temporary address too, after its own
+	// domains: it is reached from the internet by it (#814).
+	for i := range parts {
+		if t := domains.Temporary(ctx, s.Pool, parts[i].svc); t != "" {
+			parts[i].Domains = append(parts[i].Domains, t)
+			parts[i].Public = true
+		}
 	}
 	// A proxy in front of nothing is the app itself, serving its own pages.
 	others := 0
