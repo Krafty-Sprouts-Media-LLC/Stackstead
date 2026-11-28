@@ -39,3 +39,20 @@ SCREENS['add-app'] = {
 		['deploy button', 'main button:has(svg.lucide-rocket)', '.btn.primary:has(.i)'],
 	],
 }
+
+/** One of an app's tabs, as Teme: the live address and the drawing's. */
+const tab = (t, pairs = []) => ({
+	live: `/w1/apps/teme/${t}`,
+	v6: `#/app/teme/${t}`,
+	liveReady: 'h1',
+	pairs: [['section heading', 'main section h2', '.tab-body .h2'], ...pairs],
+})
+SCREENS['app-deployments'] = tab('deployments')
+SCREENS['app-environments'] = tab('environments')
+SCREENS['app-metrics'] = tab('metrics')
+SCREENS['app-logs'] = tab('logs')
+SCREENS['app-terminal'] = tab('terminal')
+SCREENS['app-variables'] = tab('variables')
+SCREENS['app-domains'] = tab('domains')
+SCREENS['app-settings'] = tab('settings')
+SCREENS['app-way'] = tab('way')
