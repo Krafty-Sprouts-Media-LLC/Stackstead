@@ -552,6 +552,10 @@ func TestSchedule_ReadInUTC(t *testing.T) {
 	mu.Unlock()
 	r.RunDue(ctx)
 	waitUntil(t, func() bool { return f.countCalls("exec "+job.ID) == 1 })
+	// The command ran; the run is recorded (and its file saved into the state
+	// directory) only after that. Wait for the record, or the directory can be
+	// removed while that save is still writing into it.
+	waitUntil(t, func() bool { return len(r.PendingRuns()) == 1 })
 }
 
 // restartProxy is a web proxy that counts restarts and loads.

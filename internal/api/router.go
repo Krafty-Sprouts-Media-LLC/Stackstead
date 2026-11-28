@@ -23,6 +23,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/filesvc"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/importer"
@@ -103,6 +104,9 @@ type Deps struct {
 	// LogJobs runs log search jobs on helpers (the deploy engine); it
 	// enables searching kept output.
 	LogJobs LogJobs
+	// Files moves files in and out of volumes as streams (issue #815); nil
+	// leaves the Files tab's listing and edits only, when LogJobs is set.
+	Files *filesvc.Transport
 	// Assistant answers questions in the dashboard (Phase 7, second part);
 	// nil leaves only its settings. NewRouter fills in its pool, box,
 	// registry and the cap alert when they are not set.
@@ -198,6 +202,9 @@ func NewRouter(d Deps) *http.ServeMux {
 	registerPeopleActions(d.Actions, d.Store, publicURL)
 	projects.RegisterActions(d.Actions)
 	services.RegisterActions(d.Actions)
+	if d.LogJobs != nil {
+		filesvc.RegisterActions(d.Actions, d.LogJobs)
+	}
 	tokens.RegisterActions(d.Actions)
 	if d.Box != nil {
 		variables.RegisterActions(d.Actions, d.Box)
@@ -222,6 +229,9 @@ func NewRouter(d Deps) *http.ServeMux {
 
 	mux := http.NewServeMux()
 	h := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, s.localOnly(s.jsonOnly(fn))) }
+	// raw is h without the JSON check, for a route whose body is the file's own
+	// bytes (an upload, #815). It keeps the same local-only guard.
+	raw := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, s.localOnly(fn)) }
 
 	h("GET /api/v1/setup/status", s.setupStatus)
 	h("POST /api/v1/setup", s.setupComplete)
@@ -342,6 +352,9 @@ func NewRouter(d Deps) *http.ServeMux {
 	}
 	if d.Logs != nil {
 		s.mountLogs(h)
+	}
+	if d.LogJobs != nil {
+		s.mountFiles(h, raw)
 	}
 	if d.Terminals != nil {
 		s.mountTerminals(h)

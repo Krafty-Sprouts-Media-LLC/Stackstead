@@ -32,6 +32,7 @@ commands:
   join      register this server: --control URL --join CODE --ca-sha256 FP --ca-file PATH [--state DIR]
   run       stay connected to the control server [--state DIR]
   names     answer app names for the web proxy (the stackstead-names service) [--table PATH]
+  files     file operation inside a volume (run by the helper's Files container only)
   version   print the version
 `
 
@@ -56,6 +57,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runLoop(args[1:], stderr)
 	case "names":
 		return serveNames(args[1:], stderr)
+	case "files":
+		// Runs inside the helper's short-lived Files container, not on the host.
+		return agent.RunFilesCommand(args[1:], os.Stdin, stdout, stderr)
 	default:
 		_, _ = fmt.Fprintf(stderr, "unknown command %q\n\n%s", args[0], usage)
 		return 2

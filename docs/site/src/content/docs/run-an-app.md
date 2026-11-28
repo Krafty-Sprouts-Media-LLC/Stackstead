@@ -173,6 +173,20 @@ The **Logs** section has two views:
 
 Secret values are replaced with `••••` before they leave the control server. Viewers do not get this section: output can contain personal data or secrets the app prints.
 
+## Files
+
+The **Files** section shows what is kept in each of the app's volumes, the places its data lives between deploys. The volumes come first; choose one to open its folders.
+
+- **Anyone who sees the app** lists names, kinds and sizes. Nothing inside a file is shown to them.
+- **Developers and up** open text files (up to 1 MB), save changes in place, make folders, rename and delete. They also **upload** a file of any size and **download** a file, or a folder as a `.tar.gz`. Each change is in Activity with its volume and path, never its contents. A download is not recorded in Activity.
+- **Admins and owners** also open, change and delete files whose names look secret: `.env` and `.env.*`, `wp-config.php`, `*.key` and `*.pem`. A developer who opens one is told it is a secret file and that only an admin or owner can open it.
+- A **read-only** volume shows and downloads its files and changes nothing: "This volume is read-only, so nothing can be changed in it."
+- A deleted file **stays in last night's backup**.
+
+The files are reached by a short-lived container that mounts only that one volume and runs as the app's own user, so it works while the app is stopped and when the image has no shell. Links are never followed out of the volume.
+
+An upload is written to a temporary file and only replaces the old file once every byte has arrived, so an upload that breaks off leaves the old file as it was. A folder archive leaves out secret files unless you are an admin or owner. SFTP for one volume comes later.
+
 ## Metrics
 
 The **Metrics** section shows the app's CPU (as a share of the server) and memory, each with the highest reading beside the average, so a short spike still shows on a long range. For an app with a site it also shows its requests, its client (4xx) and server (5xx) errors, and its response times (the median and the slowest 5%). The copies that stopped are listed under the charts with their exit code. Charts keep a point a minute for 7 days and a point an hour for 30 days. 

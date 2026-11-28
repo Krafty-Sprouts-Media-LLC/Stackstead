@@ -460,8 +460,8 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 				if json.Unmarshal(env.Body, &j) != nil {
 					continue
 				}
-				if j.Kind == proto.JobImageImport && rec != nil {
-					// Opened before the next frame is read: the copy may follow at once.
+				if rec != nil && (j.Kind == proto.JobImageImport || j.Kind == proto.JobFiles && j.Files != nil && j.Files.Op == proto.FilesPut) {
+					// Opened before the next frame is read: the bytes may follow at once.
 					rec.Streams.Prepare(j.Stream)
 				}
 				go func() {

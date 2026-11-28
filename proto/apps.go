@@ -337,6 +337,8 @@ type Job struct {
 	DBMove *DBMoveJob `json:"dbMove,omitempty"`
 	// DBUser makes, removes or proves an app's database user (proto/dbuser.go).
 	DBUser *DBUserJob `json:"dbUser,omitempty"`
+	// Files is one operation on a volume (proto/files.go).
+	Files *FilesJob `json:"files,omitempty"`
 }
 
 // JobResult is a step's outcome. Helper -> brain.
@@ -350,6 +352,8 @@ type JobResult struct {
 	Containers []string `json:"containers,omitempty"` // containers the step started
 	FreedBytes int64    `json:"freedBytes,omitempty"` // disk a clean-up gave back
 	Digest     string   `json:"digest,omitempty"`     // the image a build made, by its ID
+	// Files is what a JobFiles found or did (proto/files.go).
+	Files *FilesResult `json:"files,omitempty"`
 	// Layers are the chain IDs of the layers the server has, when a JobImage
 	// found the image missing: what a copy to it can leave out.
 	Layers []string `json:"layers,omitempty"`

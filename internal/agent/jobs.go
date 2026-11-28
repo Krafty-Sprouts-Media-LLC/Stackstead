@@ -94,6 +94,8 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 		return r.dbQuery(ctx, j)
 	case proto.JobDBUser:
 		return r.dbUser(ctx, j)
+	case proto.JobFiles:
+		return r.files(ctx, j)
 	case proto.JobRedisPersist:
 		return r.redisPersist(ctx, j)
 	case proto.JobDBMove:
