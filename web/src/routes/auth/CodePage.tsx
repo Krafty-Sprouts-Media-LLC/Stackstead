@@ -4,9 +4,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { api } from '@/api/client'
-import { AuthLayout, FormError } from '@/auth/layout'
+import { AuthLayout, AuthNote } from '@/auth/layout'
 import { meQuery } from '@/auth/session'
-import { Button } from '@/components/ui/button'
 import { InputOTP, InputOTPGroup, InputOTPSeparator, InputOTPSlot } from '@/components/ui/input-otp'
 import { Spinner } from '@/components/ui/spinner'
 
@@ -27,16 +26,16 @@ export function CodePage({ redirect }: { redirect: string }) {
 	return (
 		<AuthLayout
 			title="Two-step sign-in"
-			desc="Enter the 6-digit code from your authenticator app."
-			footer="Lost your phone? An instance admin can reset two-step sign-in for you from Settings, People."
+			desc="Enter the 6-digit code from your authenticator app. It goes on by itself once it is complete."
 		>
 			<form
 				onSubmit={(e) => {
 					e.preventDefault()
 					if (code.length === 6) verify.mutate(code)
 				}}
-				className="space-y-4"
+				className="grid gap-3.5"
 			>
+				{verify.error && <AuthNote tone="bad">{verify.error.message}</AuthNote>}
 				<div className="flex justify-center">
 					<InputOTP
 						maxLength={6}
@@ -65,16 +64,24 @@ export function CodePage({ redirect }: { redirect: string }) {
 						</InputOTPGroup>
 					</InputOTP>
 				</div>
-				<div className="text-center">
-					<FormError>{verify.error?.message}</FormError>
-				</div>
-				<Button type="submit" disabled={code.length < 6 || verify.isPending} className="w-full">
-					{verify.isPending && <Spinner data-icon="inline-start" />}
-					Continue
-				</Button>
-				<p className="text-center text-note text-ink-3">
-					<Link to="/signin" search={{ redirect }} className="underline underline-offset-2">
-						Use a different account
+				{verify.isPending && (
+					<p className="flex items-center justify-center gap-2 text-note text-ink-3">
+						<Spinner /> Checking the code
+					</p>
+				)}
+				<p className="text-note text-ink-3">
+					You stay signed in on this device for 14 days, or until you sign out.
+				</p>
+				<p className="text-note text-ink-3">
+					Lost your phone? An instance admin can reset two-step sign-in for you from Settings, People.
+				</p>
+				<p className="text-note">
+					<Link
+						to="/signin"
+						search={{ redirect }}
+						className="font-medium text-brand underline-offset-2 hover:underline"
+					>
+						Not you? Sign in as someone else
 					</Link>
 				</p>
 			</form>

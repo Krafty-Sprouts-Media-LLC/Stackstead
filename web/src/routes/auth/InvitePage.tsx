@@ -12,7 +12,6 @@ import { ApiError, api } from '@/api/client'
 import type { InviteAccepted, InviteInfo } from '@/api/types'
 import { AuthLayout, FormError, MIN_PASSWORD, Notice, PasswordHint } from '@/auth/layout'
 import { meQuery } from '@/auth/session'
-import { Tag } from '@/components/tag'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -77,17 +76,25 @@ export function InvitePage({ token }: { token: string }) {
 	const isInvitee = signedInAs?.toLowerCase() === info.email.toLowerCase()
 
 	return (
-		<AuthLayout title="You're invited" desc="You have been invited to a workspace on this control server.">
-			<div className="mb-5 rounded-lg bg-sunken p-3 ring-1 ring-line text-ui">
-				<p>
-					<span className="font-medium">{info.email}</span> is invited to{' '}
-					<span className="font-medium">{info.workspace}</span> as
-				</p>
-				<p className="mt-2 flex items-start gap-2">
-					<Tag>{roleLabel}</Tag>
-					<span className="text-ink-3">{roleText}</span>
-				</p>
-			</div>
+		<AuthLayout
+			title="You’re invited"
+			desc={
+				<>
+					You are invited to <span className="font-medium text-ink">{info.workspace}</span> on this control
+					server.
+				</>
+			}
+		>
+			<dl className="mb-3.5 rounded-xl px-3.5 py-0.5 text-ui ring-1 ring-line ring-inset">
+				<div className="flex justify-between gap-4 border-b border-line py-2.5">
+					<dt className="text-ink-3">You join as</dt>
+					<dd className="font-medium">{roleLabel}</dd>
+				</div>
+				<div className="flex justify-between gap-4 py-2.5">
+					<dt className="shrink-0 text-ink-3">You can</dt>
+					<dd className="text-right">{roleText}</dd>
+				</div>
+			</dl>
 
 			{!info.hasAccount && (
 				<form
@@ -96,10 +103,22 @@ export function InvitePage({ token }: { token: string }) {
 						if (pw.length >= MIN_PASSWORD) accept.mutate(pw)
 					}}
 				>
-					<FieldGroup className="gap-4">
+					<FieldGroup className="gap-3.5">
+						<Field>
+							<FieldLabel htmlFor="invite-email">Your email</FieldLabel>
+							<Input
+								className="h-9 bg-surface"
+								id="invite-email"
+								type="email"
+								value={info.email}
+								disabled
+								readOnly
+							/>
+						</Field>
 						<Field>
 							<FieldLabel htmlFor="pw">Choose a password</FieldLabel>
 							<Input
+								className="h-9 bg-surface"
 								id="pw"
 								type="password"
 								autoComplete="new-password"
@@ -112,10 +131,16 @@ export function InvitePage({ token }: { token: string }) {
 							</FieldDescription>
 						</Field>
 						<FormError>{accept.error?.message}</FormError>
-						<Button type="submit" disabled={pw.length < MIN_PASSWORD || accept.isPending} className="w-full">
+						<Button
+							type="submit"
+							size="lg"
+							disabled={pw.length < MIN_PASSWORD || accept.isPending}
+							className="h-9.5 w-full"
+						>
 							{accept.isPending && <Spinner data-icon="inline-start" />}
-							Create account and join
+							Join {info.workspace}
 						</Button>
+						<p className="text-note text-ink-3">This link works once and ends 7 days after it was sent.</p>
 					</FieldGroup>
 				</form>
 			)}
