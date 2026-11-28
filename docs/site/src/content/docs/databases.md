@@ -64,7 +64,16 @@ The release step is a command that runs once per deploy, before the new copies s
 
    and choose **Set release step**. It says *The release step is now: php artisan migrate --force*.
 
-On each deploy, the log shows `Running the release step: php artisan migrate --force`, then its output. It runs in the new image, with the app's variables, so it has `DATABASE_URL`. If it fails, the deploy stops before any new copy starts: *The release step exited with code 1. Nothing was changed; the current version keeps running.*
+On each deploy, the log shows `Running the release step: php artisan migrate --force`, then its output. It runs in the new image, with the app's variables, so it has `DATABASE_URL`.
+
+What the release step gets is the part's own, as one more copy of it that starts once and is removed:
+
+- **Its volumes**, mounted at the same paths (read-only ones stay read-only), so a step that backs up uploads or clears a cache on a volume works on the real files.
+- **Its user**, memory limit and network: it reaches the database and the other parts by the names the app uses.
+- **The image's entrypoint runs**, with the step as its command, as with `docker run <image> <command>`. If the part has its own entrypoint, or none, that is used.
+- **At most 30 minutes.** A step still running then is stopped, and the deploy fails with the current version still serving. The commands before the release and after the deploy have 10 minutes each.
+
+If it fails, the deploy stops before any new copy starts: *The release step exited with code 1. Nothing was changed; the current version keeps running.*
 
 **Migrations must keep working with the previous version.** The release step runs while the old version is still serving visitors, and if a later step fails, the old version keeps running against the migrated database. A rollback does not undo database changes either. So:
 
