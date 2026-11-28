@@ -18,7 +18,7 @@ import { AppDeployments } from '@/routes/apps/AppDeployments'
 import { AppDomains } from '@/routes/apps/AppDomains'
 import { AppEnvironments } from '@/routes/apps/AppEnvironments'
 import { AppMetrics } from '@/routes/apps/AppMetrics'
-import { AppSettings } from '@/routes/apps/AppSettings'
+import { AppSettingsPane } from '@/routes/apps/AppSettings'
 import { AppTop } from '@/routes/apps/AppTop'
 import { AppVariables } from '@/routes/apps/AppVariables'
 import { EnvironmentBranch } from '@/routes/apps/EnvironmentBranch'
@@ -26,10 +26,10 @@ import { PartChoice, partsOf as servicesOf } from '@/routes/apps/PartChoice'
 import { ProjectStandard } from '@/routes/apps/ProjectStandard'
 import { DeployDialog } from '@/routes/apps/part/DeployDialog'
 import { DeploymentsTab } from '@/routes/apps/part/Deployments'
-import { DatabaseSettingsPane } from '@/routes/apps/part/database/Settings'
 import { LogsTab } from '@/routes/apps/part/Logs'
 import { MetricsTab } from '@/routes/apps/part/Metrics'
 import { RunsTab } from '@/routes/apps/part/Runs'
+import { VariablesSection } from '@/routes/apps/part/settings/Variables'
 import { TerminalTab } from '@/routes/apps/part/Terminal'
 import { SharedVariables } from '@/routes/apps/SharedVariables'
 import { unitsOf } from '@/routes/services/queries'
@@ -144,8 +144,8 @@ function PartDeploys({ id, name, onDeploy }: { id: string; name: string; onDeplo
 	)
 }
 
-/** One part's Settings, headed by its name. The app's Settings shows every part in turn, with no picker. */
-function PartSettings({ p, id, name, sec }: { p: Project; id: string; name: string; sec?: string }) {
+/** One part's own variables, headed by its name, on the app's Variables tab: adding, revealing and removing them. */
+function PartVariables({ id, name }: { id: string; name: string }) {
 	const w = useCurrentWorkspace()
 	const q = useQuery(serviceQuery(w.id, id))
 	return (
@@ -157,10 +157,8 @@ function PartSettings({ p, id, name, sec }: { p: Project; id: string; name: stri
 				<p role="status" className="text-ink-2">
 					Looking at {name}…
 				</p>
-			) : q.data.kind === 'database' ? (
-				<DatabaseSettingsPane p={p} s={q.data} sec={sec} />
 			) : (
-				<AppSettings p={p} s={q.data} sec={sec} />
+				<VariablesSection s={q.data} />
 			)}
 		</section>
 	)
@@ -276,6 +274,18 @@ function AppSectionView({
 								.map((x) => ({ id: x.id, name: x.name }))}
 						/>
 						<SharedVariables env={current} />
+						<Section
+							title="Each part's own"
+							hint="Variables only one part reads. Adding, revealing and removing them is here."
+						>
+							<div className="grid grid-cols-1 gap-10">
+								{servicesOf(current, false)
+									.filter((x) => x.kind !== 'database')
+									.map((x) => (
+										<PartVariables key={x.id} id={x.id} name={x.name} />
+									))}
+							</div>
+						</Section>
 					</div>
 				)}
 				{section === 'domains' && (
@@ -292,16 +302,12 @@ function AppSectionView({
 						appName={p.name}
 						canTick={atLeast(w.role, 'developer')}
 						hasDatabase={!!current?.services.some((x) => x.kind === 'database')}
+						variablesHref={`${base0}/variables`}
+						hasCache={!!current?.services.some((x) => x.kind === 'database' && /redis|valkey/i.test(x.image))}
 					/>
 				)}
 				{section === 'settings' && current && (
-					<div className="grid grid-cols-1 gap-12">
-						{current.services.length ? (
-							current.services.map((x) => <PartSettings key={x.id} p={p} id={x.id} name={x.name} sec={sec} />)
-						) : (
-							<Empty title="No parts yet" text="Add a part on the app's Overview first." />
-						)}
-					</div>
+					<AppSettingsPane p={p} env={current} sec={sec ?? (part ? 'parts' : undefined)} />
 				)}
 			</div>
 

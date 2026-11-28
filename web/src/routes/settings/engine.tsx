@@ -148,13 +148,19 @@ function TextControl({ l }: { l: Line }) {
 	const v = String(l.value ?? '')
 	return (
 		<span className="flex min-w-0 items-center gap-3">
-			<span className={cn('min-w-0 truncate', l.mono && v && 'font-mono text-ui', !v && 'text-ink-3')}>
+			<span
+				className={cn(
+					'min-w-0 max-w-85 truncate font-medium',
+					l.mono && v && 'font-mono text-more',
+					!v && 'text-ink-3',
+				)}
+			>
 				{v || l.empty || 'Empty'}
 			</span>
 			{l.save && !l.readonly && (
 				<button
 					type="button"
-					className="shrink-0 text-ui font-medium text-brand hover:underline"
+					className="shrink-0 text-note font-medium text-brand underline-offset-3 hover:underline"
 					aria-label={`Change ${l.label}`}
 					onClick={() => {
 						setDraft(v)
@@ -280,7 +286,7 @@ export function SettingLine({ l }: { l: Line }) {
 		<div
 			id={`set-${l.k}`}
 			className={cn(
-				'flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-line py-3.5 not-first:border-t',
+				'flex min-h-13 flex-wrap items-center justify-between gap-x-4.5 gap-y-2 border-line py-2 not-first:border-t',
 				l.soon && 'opacity-60',
 			)}
 		>
@@ -344,7 +350,7 @@ export function SettingsPane({
 
 	return (
 		<div>
-			<div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+			<div className="flex flex-wrap items-center gap-x-5.5 gap-y-3.5">
 				<div className="relative w-full sm:w-75">
 					<SearchIcon
 						className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-3"
@@ -355,7 +361,7 @@ export function SettingsPane({
 						onChange={(e) => setQ(e.target.value)}
 						placeholder="Find a setting"
 						aria-label="Find a setting"
-						className="h-10 pl-9"
+						className="h-9 pl-8.5"
 					/>
 				</div>
 				<span className="flex items-center gap-2.5 text-ui text-ink-2">
@@ -364,11 +370,11 @@ export function SettingsPane({
 					{total > 0 && <Tag className="bg-brand-soft text-brand">{total}</Tag>}
 				</span>
 			</div>
-			<div className="mt-6 flex flex-col gap-4 lg:flex-row lg:gap-10">
+			<div className="mt-5.5 flex flex-col gap-4 lg:flex-row lg:gap-10">
 				<nav
 					aria-label="Sections"
 					className={cn(
-						'flex shrink-0 gap-0.5 overflow-x-auto max-lg:border-b max-lg:border-line max-lg:pb-2 lg:sticky lg:top-3 lg:grid lg:w-62 lg:content-start lg:self-start',
+						'flex shrink-0 gap-0.5 overflow-x-auto max-lg:border-b max-lg:border-line max-lg:pb-2 lg:sticky lg:top-3 lg:grid lg:w-50 lg:content-start lg:self-start',
 						wide && 'opacity-45',
 					)}
 				>
@@ -385,11 +391,16 @@ export function SettingsPane({
 									setOnly(false)
 								}}
 								className={cn(
-									'flex h-9 shrink-0 items-center gap-2.5 rounded-lg px-3 text-ui whitespace-nowrap text-ink-2 hover:bg-fill-2 hover:text-ink current:bg-fill-2 current:font-medium current:text-ink',
-									s.danger && 'text-err-ink',
+									'group flex h-8 shrink-0 items-center gap-2.25 rounded-lg px-2.5 text-ui whitespace-nowrap text-ink-2 transition-colors hover:bg-fill hover:text-ink current:bg-fill current:font-medium current:text-ink',
+									s.danger && 'text-err current:text-err',
 								)}
 							>
-								<Icon className="size-4 text-ink-3" />
+								<Icon
+									className={cn(
+										'size-4 text-ink-3 group-current:text-brand',
+										s.danger && 'text-err group-current:text-err',
+									)}
+								/>
 								<span>{s.name}</span>
 								{n > 0 && (
 									<span
@@ -402,7 +413,7 @@ export function SettingsPane({
 						)
 					})}
 				</nav>
-				<div className="min-w-0 flex-1 lg:max-w-218">
+				<div className="min-w-0 flex-1 lg:max-w-175">
 					{body.length === 0 ? (
 						<p className="text-ink-2">
 							{only && !find ? 'Everything here is still on its default.' : 'No setting called that.'}
@@ -413,11 +424,14 @@ export function SettingsPane({
 								key={sec.id}
 								// A bare section's own component names its region.
 								aria-label={sec.bare && lines === null ? undefined : sec.name}
-								className="mb-9 last:mb-0"
+								className="mb-8.5 last:mb-0"
 							>
 								{!(sec.bare && lines === null) && (
 									<h2
-										className={cn('mb-1 text-sm font-semibold tracking-tight', sec.danger && 'text-err-ink')}
+										className={cn(
+											'mb-1 flex items-center gap-1.75 text-h2 font-semibold tracking-h2',
+											sec.danger && 'text-err',
+										)}
 									>
 										{sec.name}
 									</h2>

@@ -117,7 +117,7 @@ describe('Send email through the workspace’s mail', () => {
 				return { body: { ok: true, on } }
 			},
 		})
-		renderAt('/w1/apps/p1/settings?part=s1&sec=variables')
+		renderAt('/w1/apps/p1/variables')
 		const sw = await screen.findByRole('switch', { name: 'Send email through the workspace’s mail' })
 		expect(
 			screen.getByText('ZeptoMail, from noreply@kraftysprouts.com. Takes effect at its next deploy.'),
@@ -142,7 +142,7 @@ describe('Send email through the workspace’s mail', () => {
 				},
 			},
 		})
-		renderAt('/w1/apps/p1/settings?part=s1&sec=variables')
+		renderAt('/w1/apps/p1/variables')
 		expect(
 			await screen.findByText('portal sets its own mail settings; the workspace’s are not used.'),
 		).toBeInTheDocument()
@@ -157,7 +157,7 @@ describe('Send email through the workspace’s mail', () => {
 				body: { ...MAIL, ready: false, line: 'Add a key for apps in Settings, Mail' },
 			},
 		})
-		renderAt('/w1/apps/p1/settings?part=s1&sec=variables')
+		renderAt('/w1/apps/p1/variables')
 		expect(
 			await screen.findByRole('switch', { name: 'Send email through the workspace’s mail' }),
 		).toHaveAttribute('aria-disabled', 'true')

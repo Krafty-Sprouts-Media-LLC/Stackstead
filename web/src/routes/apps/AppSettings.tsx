@@ -1,42 +1,54 @@
 // An app's Settings on the v6 settings engine (redesign/v6 settings.js,
-// SETTINGS.app): Code & build, Parts & resources, Health & restarts,
-// Addresses, Deploy behaviour, Scheduled jobs, Notifications, Danger zone.
-// Each line saves by itself: lines that wait for a deploy are staged, and the
-// bar above the sections says how many wait and deploys them (issue 457: no
-// "Stage changes" button per section). The lines are the chosen part's (one
-// part at a time, ?part=); the app's own (its name, deleting it) are in Danger
-// zone. Lines the server cannot do yet are marked Coming soon.
-import { useQueryClient } from '@tanstack/react-query'
+// SETTINGS.app): one page for the whole app, with Code & build, Parts &
+// resources, Health & restarts, Addresses, Previews, Deploy behaviour,
+// Scheduled jobs, Notifications and Danger zone. Each line saves by itself:
+// lines that wait for a deploy are staged, and the bar above the sections says
+// how many wait and deploys them (issue 457). Each part's lines come from
+// partLines (databaseLines for a database) and are merged into the sections by
+// AppSettingsPane. Lines the server cannot do yet are marked Coming soon.
+import { useQueries, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import {
 	ActivityIcon,
 	BellIcon,
 	ClockIcon,
-	CogIcon,
 	GitBranchIcon,
 	GitPullRequestIcon,
 	GlobeIcon,
+	LaptopIcon,
 	LayersIcon,
+	LinkIcon,
 	RocketIcon,
 	TriangleAlertIcon,
+	UserIcon,
 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
-import type { HealthKind, Project, Service, ServiceSettings } from '@/api/apps'
+import {
+	type Environment,
+	type HealthKind,
+	type Project,
+	type Service,
+	type ServiceSettings,
+	serviceQuery,
+} from '@/api/apps'
 import { api } from '@/api/client'
+import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
 import { copy } from '@/components/copy'
+import { Empty } from '@/components/empty'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { cn } from '@/lib/utils'
+import { NewDatabaseDialog } from '@/routes/apps/part/database/NewDatabaseDialog'
+import { type DatabaseLines, databaseLines } from '@/routes/apps/part/database/Settings'
 import { DeployBehaviour, splitCommand } from '@/routes/apps/part/settings/Behaviour'
-import { DomainsSection } from '@/routes/apps/part/settings/Domains'
 import { useAppNotify } from '@/routes/apps/part/settings/Notify'
 import { SourceSection } from '@/routes/apps/part/settings/Source'
-import { VariablesSection } from '@/routes/apps/part/settings/Variables'
 import { useRefreshService, wsPath } from '@/routes/services/queries'
 import { type Line, SettingsPane, type SettingsSection } from '@/routes/settings/engine'
 import type { NewToken } from '@/routes/settings/queries'
-import { atLeast, useCurrentWorkspace } from '@/workspace'
+import { atLeast, type MyWorkspace, useCurrentWorkspace } from '@/workspace'
 
 /** The sections, in the drawing's order. */
 export const APP_SETTINGS = [
@@ -82,23 +94,39 @@ const HEALTH: [HealthKind, string][] = [
 const SOON = 'the server does not keep this setting yet.'
 
 /** The Settings tab of one app, for one of its parts. */
-export function AppSettings({ p, s, sec }: { p: Project; s: Service; sec?: string }) {
-	const w = useCurrentWorkspace()
-	const qc = useQueryClient()
-	const navigate = useNavigate()
-	const refresh = useRefreshService()
+/** What every part's lines share: who is looking, and the app-level dialogs they open. */
+export type PartCtx = {
+	w: MyWorkspace
+	p: Project
+	/** The app's address, /<ws>/apps/<slug>. */
+	base: string
+	navigate: ReturnType<typeof useNavigate>
+	refresh: ReturnType<typeof useRefreshService>
+	openSheet: (kind: 'source' | 'group', s: Service) => void
+	openCi: (s: Service) => void
+	deletePart: (s: Service) => void
+	/** The environment's branch, whose pushes deploy its Git-built parts. */
+	branch?: string
+}
+
+/** One part's lines, by the section they belong to. */
+export type PartLines = Record<
+	'code' | 'parts' | 'health' | 'addresses' | 'previews' | 'deploys' | 'jobs' | 'danger',
+	Line[]
+>
+
+/** The settings lines of one app part (not a database), as the v6 sections hold them. */
+export function partLines(c: PartCtx, s: Service): PartLines {
+	const { w, base, navigate, refresh } = c
 	const dev = atLeast(w.role, 'developer')
 	const admin = atLeast(w.role, 'admin')
-	const owner = w.role === 'owner'
-	const [sheet, setSheet] = useState<'' | 'source' | 'group'>('')
-	const [ci, setCi] = useState<string | null>(null)
-	const [deletingPart, setDeletingPart] = useState(false)
-	const [deletingApp, setDeletingApp] = useState(false)
+	const setSheet = (kind: 'source' | 'group') => c.openSheet(kind, s)
+	const setCi = () => c.openCi(s)
+	const setDeletingPart = () => c.deletePart(s)
 
 	const v = s.settings
 	const live = s.liveSettings
 	const image = s.source?.active !== 'git'
-	const base = `/${w.id}/apps/${p.slug ?? p.id}`
 	const notDev = dev ? undefined : 'Developers and above change it.'
 	const notAdmin = admin ? undefined : 'Owners and admins change it.'
 	const stage = async (body: { settings?: Partial<ServiceSettings>; image?: string; tag?: string }) => {
@@ -127,7 +155,7 @@ export function AppSettings({ p, s, sec }: { p: Project; s: Service; sec?: strin
 		type: 'action',
 		cta: 'Show the step',
 		readonly: notDev,
-		run: () => setCi(''),
+		run: setCi,
 		tip: 'For a repository that builds its own image in GitHub Actions: one secret and one step. No id to copy from the address bar.',
 	}
 
@@ -138,21 +166,11 @@ export function AppSettings({ p, s, sec }: { p: Project; s: Service; sec?: strin
 			type: 'custom',
 			tip: 'Its own code, built by Stackstead from GitHub; or an image someone else publishes, such as nginx or Uptime Kuma, run as it is.',
 			render: () => (
-				<span className="flex min-w-0 items-center gap-3">
-					<span className="min-w-0 truncate">
-						{image ? 'A ready-made image' : `Its GitHub repository, ${s.source?.git.fullName ?? ''}`}
-					</span>
-					{dev && (
-						<button
-							type="button"
-							className="shrink-0 text-ui font-medium text-brand hover:underline"
-							aria-label="Change Comes from"
-							onClick={() => setSheet('source')}
-						>
-							Change
-						</button>
-					)}
-				</span>
+				<ValueChange
+					text={image ? 'A ready-made image' : 'Its GitHub repository'}
+					label="Comes from"
+					onChange={dev ? () => setSheet('source') : undefined}
+				/>
 			),
 		},
 		...(image
@@ -186,12 +204,31 @@ export function AppSettings({ p, s, sec }: { p: Project; s: Service; sec?: strin
 			: [
 					{
 						k: 'repo',
-						label: 'Repository and build',
-						type: 'action',
-						cta: 'Change',
-						readonly: notDev,
-						run: () => setSheet('source'),
-						tip: 'The repository, how it is built (Dockerfile or no Dockerfile), the build folder, watch paths and build arguments.',
+						label: 'Repository',
+						type: 'custom',
+						tip: 'The GitHub repository Stackstead builds it from. Change also sets how it is built (Dockerfile or none), the build folder, watch paths and build arguments.',
+						render: () => (
+							<ValueChange
+								mono
+								text={s.source?.git.fullName ?? ''}
+								label="Repository"
+								onChange={dev ? () => setSheet('source') : undefined}
+							/>
+						),
+					} satisfies Line,
+					{
+						k: 'branch',
+						label: 'Branch',
+						type: 'custom',
+						tip: 'Pushes to this branch are what get deployed. It is set per environment, on Environments.',
+						render: () => (
+							<ValueChange
+								mono
+								text={c.branch ?? 'main'}
+								label="Branch"
+								onChange={() => navigate({ href: `${base}/environments` })}
+							/>
+						),
 					} satisfies Line,
 					{
 						k: 'auto',
@@ -217,6 +254,21 @@ export function AppSettings({ p, s, sec }: { p: Project; s: Service; sec?: strin
 							})
 							await refresh(w.id, s.id, s.environmentId)
 						},
+					} satisfies Line,
+					{
+						k: 'release',
+						label: 'Release command',
+						type: 'custom',
+						tip: 'Runs once per deploy, before visitors move over. The place for database changes (migrations). It belongs to the deploy group, so parts built from one image run it once.',
+						render: () => (
+							<ValueChange
+								mono
+								text={(s.group?.releaseCommand ?? []).join(' ')}
+								empty="None"
+								label="Release command"
+								onChange={dev ? () => setSheet('group') : undefined}
+							/>
+						),
 					} satisfies Line,
 					{
 						k: 'buildOn',
@@ -262,7 +314,7 @@ export function AppSettings({ p, s, sec }: { p: Project; s: Service; sec?: strin
 			tip: 'A user name or number, with an optional :group, for example 9990 or app:app. Leave empty for the image’s USER.',
 			save: (x) => stage({ settings: { user: String(x).trim() } }),
 		}),
-		newer,
+		...(image ? [newer] : []),
 		ciLine,
 	]
 
@@ -325,14 +377,6 @@ export function AppSettings({ p, s, sec }: { p: Project; s: Service; sec?: strin
 			tip: 'The most CPU it may use, so one busy part cannot slow its neighbours.',
 			save: (x) => stage({ settings: { cpu: Number(x) } }),
 		}),
-		{
-			k: 'addDb',
-			label: `Add a database to ${p.name}`,
-			type: 'action',
-			cta: 'On the Overview',
-			run: () => navigate({ href: base }),
-			tip: 'Add PostgreSQL or Redis from the app’s Overview. Its URL variable is added to the app.',
-		},
 	]
 
 	const health: Line[] = [
@@ -523,12 +567,10 @@ export function AppSettings({ p, s, sec }: { p: Project; s: Service; sec?: strin
 		},
 	]
 
-	const notify = useAppNotify(p)
-
 	const danger: Line[] = [
 		{
 			k: 'partName',
-			label: `Name of this part`,
+			label: `${s.name}: name`,
 			type: 'text',
 			mono: true,
 			value: s.name,
@@ -540,6 +582,124 @@ export function AppSettings({ p, s, sec }: { p: Project; s: Service; sec?: strin
 				await refresh(w.id, s.id, s.environmentId)
 			},
 		},
+		{
+			k: 'deletePart',
+			label: `Delete ${s.name}`,
+			type: 'action',
+			cta: 'Delete',
+			danger: true,
+			readonly: notAdmin,
+			run: admin ? setDeletingPart : undefined,
+			tip: 'Its copies stop on the server and its addresses stop answering. Its volumes are kept.',
+		},
+	]
+
+	return { code, parts, health, addresses, previews, deploys, jobs, danger }
+}
+
+/**
+ * The part whose Code & build, health and addresses are the app's own: the part
+ * visitors reach, else the first that is not a database, else the first.
+ */
+export function mainPart<T extends { kind: string; settings?: { port?: number } }>(
+	parts: T[],
+): T | undefined {
+	const apps = parts.filter((x) => x.kind !== 'database')
+	return apps.find((x) => (x.settings?.port ?? 0) > 0) ?? apps[0] ?? parts[0]
+}
+
+/** Another part's line, named for its part so it reads apart from the app's own. */
+function named(s: Service, l: Line): Line {
+	return {
+		...l,
+		k: `${s.id}.${l.k}`,
+		label: l.label.startsWith(`${s.name}: `) ? l.label : `${s.name}: ${l.label}`,
+	}
+}
+
+/** A part's line with a key of its own, its label as it is (it already names the part). */
+function keyed(s: Service, l: Line): Line {
+	return { ...l, k: `${s.id}.${l.k}` }
+}
+
+/**
+ * An app's Settings, v6 (redesign/v6 settings.js SETTINGS.app): one page for the
+ * whole app. Code & build, Health & restarts and Addresses are the main part's
+ * (the one visitors reach); another part's lines follow, named for it. Parts &
+ * resources lists every part, databases with their engine and version. A
+ * database's linked parts, users and tunnel sit after it, as the drawing has
+ * nowhere else for them. Variables and Domains are the app's own tabs.
+ */
+export function AppSettingsPane({ p, env, sec }: { p: Project; env: Environment; sec?: string }) {
+	const w = useCurrentWorkspace()
+	const qc = useQueryClient()
+	const navigate = useNavigate()
+	const refresh = useRefreshService()
+	const admin = atLeast(w.role, 'admin')
+	const owner = w.role === 'owner'
+	const notAdmin = admin ? undefined : 'Owners and admins change it.'
+	const [sheet, setSheet] = useState<{ kind: 'source' | 'group'; s: Service } | null>(null)
+	const [ci, setCi] = useState<{ s: Service; token: string | null } | null>(null)
+	const [deletingPart, setDeletingPart] = useState<Service | null>(null)
+	const [deletingApp, setDeletingApp] = useState(false)
+	const [addingDb, setAddingDb] = useState(false)
+	const notify = useAppNotify(p)
+	const qs = useQueries({ queries: env.services.map((x) => serviceQuery(w.id, x.id)) })
+	const base = `/${w.id}/apps/${p.slug ?? p.id}`
+
+	if (env.services.length === 0)
+		return <Empty title="No parts yet" text="Add a part on the app's Overview first." />
+	if (qs.some((q) => q.isPending))
+		return (
+			<p role="status" className="text-ink-2">
+				Reading its settings…
+			</p>
+		)
+	// A part whose settings cannot be read is named; the others stay usable.
+	const failed = env.services.flatMap((x, i) =>
+		qs[i].isError ? [`${x.name}: ${qs[i].error?.message ?? 'its settings could not be read.'}`] : [],
+	)
+	const all = qs.flatMap((q) => (q.data ? [q.data] : []))
+	if (all.length === 0) return <FormError>{failed.join(' ')}</FormError>
+	const main = mainPart(all)
+	const ctx: PartCtx = {
+		w,
+		p,
+		base,
+		navigate,
+		refresh,
+		openSheet: (kind, s) => setSheet({ kind, s }),
+		openCi: (s) => setCi({ s, token: '' }),
+		deletePart: setDeletingPart,
+		branch: env.gitBranch,
+	}
+	const apps = all.filter((x) => x.kind !== 'database')
+	const dbs = all.filter((x) => x.kind === 'database')
+	const lines = new Map(apps.map((s) => [s.id, partLines(ctx, s)]))
+	const dbLines = dbs.map((s) => ({ s, l: databaseLines({ w, p, s, refresh }) }))
+	const own = (k: keyof PartLines) => (main && lines.get(main.id)?.[k]) ?? []
+	const others = (k: keyof PartLines) =>
+		apps
+			.filter((s) => s.id !== main?.id)
+			.flatMap((s) => (lines.get(s.id)?.[k] ?? []).filter((l) => !l.soon).map((l) => named(s, l)))
+	const every = (k: keyof PartLines) =>
+		apps.flatMap((s) => (lines.get(s.id)?.[k] ?? []).map((l) => keyed(s, l)))
+
+	const parts: Line[] = [
+		...apps.flatMap((s) => (lines.get(s.id)?.parts ?? []).map((l) => keyed(s, l))),
+		...dbLines.flatMap(({ s, l }) => (l?.parts ?? []).map((x) => keyed(s, x))),
+		{
+			k: 'addDb',
+			label: `Add a database to ${p.name}`,
+			type: 'action',
+			cta: 'Add PostgreSQL or Redis',
+			readonly: notAdmin,
+			run: admin ? () => setAddingDb(true) : undefined,
+			tip: 'The new part starts with the next deploy, new and empty. Link it to the parts that use it.',
+		},
+	]
+
+	const danger: Line[] = [
 		{
 			k: 'appName',
 			label: 'Name of the app',
@@ -556,6 +716,7 @@ export function AppSettings({ p, s, sec }: { p: Project; s: Service; sec?: strin
 				await qc.invalidateQueries({ queryKey: ['projects', w.id] })
 			},
 		},
+		...every('danger').filter((l) => l.k.endsWith('.partName')),
 		{ k: 'protect', label: 'Protect from deletion', type: 'switch', value: false, soon: SOON },
 		{
 			k: 'stopAll',
@@ -563,18 +724,9 @@ export function AppSettings({ p, s, sec }: { p: Project; s: Service; sec?: strin
 			type: 'action',
 			cta: 'Stop',
 			tip: 'Keeps its data and settings.',
-			soon: 'each part is stopped from its own page for now.',
+			soon: 'each part is stopped from its panel on the Overview for now.',
 		},
-		{
-			k: 'deletePart',
-			label: `Delete ${s.name}`,
-			type: 'action',
-			cta: 'Delete',
-			danger: true,
-			readonly: notAdmin,
-			run: admin ? () => setDeletingPart(true) : undefined,
-			tip: 'Its copies stop on the server and its addresses stop answering. Its volumes are kept.',
-		},
+		...every('danger').filter((l) => l.k.endsWith('.deletePart')),
 		{
 			k: 'deleteApp',
 			label: `Delete ${p.name}`,
@@ -587,51 +739,105 @@ export function AppSettings({ p, s, sec }: { p: Project; s: Service; sec?: strin
 		},
 	]
 
+	/** One database section's piece per database, headed by its name when there are several. */
+	const perDb = (pick: (l: DatabaseLines) => ReactNode) => (
+		<div className="grid gap-6">
+			{dbLines.map(({ s, l }) =>
+				l ? (
+					<div key={s.id}>
+						{dbLines.length > 1 && <h3 className="mb-1 text-ui font-medium text-ink-2">{s.name}</h3>}
+						{pick(l)}
+					</div>
+				) : null,
+			)}
+		</div>
+	)
+
 	const sections: SettingsSection[] = [
-		{ id: 'code', name: 'Code & build', icon: GitBranchIcon, lines: code },
+		{ id: 'code', name: 'Code & build', icon: GitBranchIcon, lines: [...own('code'), ...others('code')] },
 		{ id: 'parts', name: 'Parts & resources', icon: LayersIcon, lines: parts },
-		{ id: 'variables', name: 'Variables', icon: CogIcon, custom: <VariablesSection s={s} /> },
-		{ id: 'domains', name: 'Domains', icon: GlobeIcon, custom: <DomainsSection s={s} /> },
-		{ id: 'health', name: 'Health & restarts', icon: ActivityIcon, lines: health },
-		{ id: 'addresses', name: 'Addresses', icon: GlobeIcon, lines: addresses },
-		{ id: 'previews', name: 'Previews', icon: GitPullRequestIcon, lines: previews },
-		{ id: 'deploys', name: 'Deploy behaviour', icon: RocketIcon, lines: deploys },
-		{ id: 'jobs', name: 'Scheduled jobs', icon: ClockIcon, lines: jobs },
+		...(dbs.length
+			? ([
+					{ id: 'links', name: 'Linked parts', icon: LinkIcon, custom: perDb((l) => l.links), bare: true },
+					{ id: 'users', name: 'Database users', icon: UserIcon, custom: perDb((l) => l.users), bare: true },
+					{
+						id: 'connect',
+						name: 'Database tunnel',
+						icon: LaptopIcon,
+						lines: dbLines.flatMap(({ s, l }) => (l?.connect ?? []).map((x) => keyed(s, x))),
+					},
+				] satisfies SettingsSection[])
+			: []),
+		{
+			id: 'health',
+			name: 'Health & restarts',
+			icon: ActivityIcon,
+			lines: [...own('health'), ...others('health')],
+		},
+		{
+			id: 'addresses',
+			name: 'Addresses',
+			icon: GlobeIcon,
+			lines: [...own('addresses'), ...others('addresses')],
+		},
+		{ id: 'previews', name: 'Previews', icon: GitPullRequestIcon, lines: own('previews') },
+		{
+			id: 'deploys',
+			name: 'Deploy behaviour',
+			icon: RocketIcon,
+			lines: [...own('deploys'), ...others('deploys')],
+		},
+		{ id: 'jobs', name: 'Scheduled jobs', icon: ClockIcon, lines: [...own('jobs'), ...others('jobs')] },
 		{ id: 'notify', name: 'Notifications', icon: BellIcon, lines: notify },
 		{ id: 'danger', name: 'Danger zone', icon: TriangleAlertIcon, lines: danger, danger: true },
 	]
 
+	const where = env.name && p.environments.length > 1 ? `env=${encodeURIComponent(env.name)}&` : ''
 	return (
 		<>
+			{failed.length > 0 && (
+				<div className="mb-4">
+					<FormError>{failed.join(' ')}</FormError>
+				</div>
+			)}
 			<SettingsPane
 				sections={sections}
-				current={sec ?? 'code'}
-				hrefFor={(id) => `${base}/settings?part=${encodeURIComponent(s.name)}&sec=${id}`}
+				current={sections.some((x) => x.id === sec) ? (sec as string) : 'code'}
+				hrefFor={(id) => `${base}/settings?${where}sec=${id}`}
 			/>
-			<Sheet open={!!sheet} onOpenChange={(o) => !o && setSheet('')}>
+			<Sheet open={!!sheet} onOpenChange={(o) => !o && setSheet(null)}>
 				<SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
 					<SheetHeader>
 						<SheetTitle>
-							{sheet === 'source' ? `Where ${s.name} comes from` : `${s.name}: deploy group`}
+							{sheet?.kind === 'source'
+								? `Where ${sheet.s.name} comes from`
+								: `${sheet?.s.name}: deploy group`}
 						</SheetTitle>
 					</SheetHeader>
 					<div className="px-4 pb-6">
-						{sheet === 'source' && <SourceSection s={s} badge={null} registry={null} />}
-						{sheet === 'group' && <DeployBehaviour s={s} />}
+						{sheet?.kind === 'source' && <SourceSection s={sheet.s} badge={null} registry={null} />}
+						{sheet?.kind === 'group' && <DeployBehaviour s={sheet.s} />}
 					</div>
 				</SheetContent>
 			</Sheet>
-			<CiDialog s={s} token={ci} setToken={setCi} />
+			{ci && (
+				<CiDialog
+					s={ci.s}
+					token={ci.token}
+					setToken={(t) => setCi(t === null ? null : { s: ci.s, token: t })}
+				/>
+			)}
 			<Confirm
-				open={deletingPart}
-				onOpenChange={setDeletingPart}
-				title={`Delete ${s.name}?`}
+				open={!!deletingPart}
+				onOpenChange={(o) => !o && setDeletingPart(null)}
+				title={`Delete ${deletingPart?.name ?? 'the part'}?`}
 				desc="Its copies stop on the server and its addresses stop answering. Its volumes are kept, and Activity keeps the record of what happened."
-				typed={s.name}
-				action={`Delete ${s.name}`}
+				typed={deletingPart?.name}
+				action={`Delete ${deletingPart?.name ?? 'the part'}`}
 				onConfirm={async () => {
-					await api(`${wsPath(w.id)}/services/${s.id}`, { method: 'DELETE' })
-					toast.success(`Deleted ${s.name}. Its volumes are kept.`)
+					if (!deletingPart) return
+					await api(`${wsPath(w.id)}/services/${deletingPart.id}`, { method: 'DELETE' })
+					toast.success(`Deleted ${deletingPart.name}. Its volumes are kept.`)
 					await refresh(w.id)
 					navigate({ href: base })
 				}}
@@ -650,6 +856,7 @@ export function AppSettings({ p, s, sec }: { p: Project; s: Service; sec?: strin
 					toast.success(`Deleted ${p.name}.`)
 				}}
 			/>
+			{admin && <NewDatabaseDialog envId={env.id} open={addingDb} onOpenChange={setAddingDb} />}
 		</>
 	)
 }
@@ -758,5 +965,44 @@ function CopyField({ label, value }: { label: string; value: string }) {
 				{value}
 			</pre>
 		</div>
+	)
+}
+
+/** A value with Change beside it, as v6 draws a setting changed elsewhere (a sheet, another tab). */
+function ValueChange({
+	text,
+	label,
+	mono,
+	empty = 'Empty',
+	onChange,
+}: {
+	text: string
+	label: string
+	mono?: boolean
+	empty?: string
+	onChange?: () => void
+}) {
+	return (
+		<span className="flex min-w-0 items-center gap-3">
+			<span
+				className={cn(
+					'min-w-0 max-w-85 truncate font-medium',
+					mono && text && 'font-mono text-more',
+					!text && 'text-ink-3',
+				)}
+			>
+				{text || empty}
+			</span>
+			{onChange && (
+				<button
+					type="button"
+					className="shrink-0 text-note font-medium text-brand underline-offset-3 hover:underline"
+					aria-label={`Change ${label}`}
+					onClick={onChange}
+				>
+					Change
+				</button>
+			)}
+		</span>
 	)
 }
