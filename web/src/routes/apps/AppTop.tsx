@@ -12,7 +12,7 @@ import { appMapQuery } from '@/api/app-map'
 import { type Project, projectNotesQuery, stagedQuery, workspaceDeploymentsQuery } from '@/api/apps'
 import { restartEnvironment } from '@/api/restart'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
-import { Dot } from '@/components/dot'
+import { Dot, type DotTone } from '@/components/dot'
 import { Go } from '@/components/link'
 import { Problem } from '@/components/problem'
 import { Button } from '@/components/ui/button'
@@ -23,9 +23,11 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { cn } from '@/lib/utils'
 import { AddEnvironmentDialog } from '@/routes/apps/AddEnvironment'
 import { appState } from '@/routes/apps/AppsPage'
 import { AppHeader, AppTabs } from '@/routes/apps/app-header'
+import { ComposeImportDialog } from '@/routes/apps/ComposeImport'
 import { EnvSwitch, isProduction } from '@/routes/apps/env-switch'
 import { NewServiceDialog } from '@/routes/apps/NewServiceDialog'
 import { DeployDialog } from '@/routes/apps/part/DeployDialog'
@@ -75,6 +77,7 @@ export function AppTop({
 		onError: (e: Error) => toast.error(e.message),
 	})
 	const [adding, setAdding] = useState(false)
+	const [importing, setImporting] = useState(false)
 	const [addingEnv, setAddingEnv] = useState(false)
 
 	const dev = atLeast(w.role, 'developer')
@@ -105,7 +108,6 @@ export function AppTop({
 		<>
 			<AppHeader
 				name={p.name}
-				description={p.description}
 				switcher={
 					envs.length > 1 &&
 					current && (
@@ -123,7 +125,13 @@ export function AppTop({
 					)
 				}
 				state={
-					<span className="inline-flex items-center gap-1.5 text-ui font-medium tracking-normal">
+					// v6 .state: a dot and a word, in the state's colour, 13 px.
+					<span
+						className={cn(
+							'inline-flex items-center gap-1.5 text-more font-medium tracking-normal whitespace-nowrap',
+							STATE_INK[st.tone],
+						)}
+					>
 						<Dot tone={st.tone} />
 						{st.word}
 					</span>
@@ -141,6 +149,7 @@ export function AppTop({
 								<ExternalLinkIcon className="size-3.5" aria-hidden="true" />
 							</a>
 						)}
+						{p.description && <span>{p.description}</span>}
 						{current?.serverName && (
 							<Go
 								href={`/${w.id}/servers/${current.serverName}`}
@@ -161,29 +170,34 @@ export function AppTop({
 					<>
 						{assistant && (
 							<Button
-								size="sm"
+								size="default"
 								variant="ghost"
 								className="text-brand"
 								onClick={() => assistant.setOpen(true)}
 								aria-label={`Ask the assistant about ${p.name}`}
 							>
 								<SparklesIcon data-icon="inline-start" />
-								Ask
+								<span className="max-md:hidden">Ask</span>
 							</Button>
 						)}
 						{dev && units.length > 0 && (
-							<Button size="sm" variant="outline" disabled={running} onClick={() => setDeploying(true)}>
+							<Button variant="outline" disabled={running} onClick={() => setDeploying(true)}>
 								<RocketIcon data-icon="inline-start" />
 								{running ? 'Deploying' : 'Deploy'}
 							</Button>
 						)}
 						<DropdownMenu>
-							<DropdownMenuTrigger render={<Button size="icon-sm" variant="outline" aria-label="More" />}>
+							<DropdownMenuTrigger render={<Button size="icon" variant="outline" aria-label="More" />}>
 								<EllipsisIcon />
 							</DropdownMenuTrigger>
 							<DropdownMenuContent align="end" className="w-60">
 								{dev && current && (
 									<DropdownMenuItem onClick={() => setAdding(true)}>Add a part</DropdownMenuItem>
+								)}
+								{dev && current && (
+									<DropdownMenuItem onClick={() => setImporting(true)}>
+										{parts.length ? 'Import a Compose file again' : 'Import a Compose file'}
+									</DropdownMenuItem>
 								)}
 								{admin && (
 									<DropdownMenuItem onClick={() => setAddingEnv(true)}>Add an environment</DropdownMenuItem>
@@ -274,6 +288,12 @@ export function AppTop({
 						onDeployed={() => navigate({ href: `${base}/deployments${q}` })}
 					/>
 					<NewServiceDialog envId={current.id} open={adding} onOpenChange={setAdding} />
+					<ComposeImportDialog
+						envId={current.id}
+						open={importing}
+						onOpenChange={setImporting}
+						again={parts.length > 0}
+					/>
 				</>
 			)}
 			{admin && (
@@ -281,4 +301,13 @@ export function AppTop({
 			)}
 		</>
 	)
+}
+
+/** The state word's colour (redesign/v6 .state.ok, .warn, .bad, .live, .mute). */
+const STATE_INK: Record<DotTone, string> = {
+	ok: 'text-ok',
+	warn: 'text-warn',
+	err: 'text-err',
+	run: 'text-brand',
+	off: 'text-ink-3',
 }

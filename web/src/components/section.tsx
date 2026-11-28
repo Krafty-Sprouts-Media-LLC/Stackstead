@@ -33,7 +33,7 @@ export function Section({
 		<section id={id} aria-label={title} className={cn('min-w-0 scroll-mt-28', className)}>
 			<div className="mb-2.5 flex flex-wrap items-center justify-between gap-3">
 				<div className="flex items-center gap-1.75">
-					<h2 className="flex items-center gap-1.75 text-sm font-semibold tracking-tight">
+					<h2 className="flex items-center gap-1.75 text-h2 font-semibold tracking-h2">
 						{title}
 						{count != null && <span className="font-medium text-ink-3 tabular-nums">{count}</span>}
 					</h2>
@@ -49,4 +49,4 @@ export function Section({
 }
 
 /** A quiet "All …" link at a section's right. */
-export const MORE = 'inline-flex items-center gap-1 text-ui text-ink-3 hover:text-ink'
+export const MORE = 'inline-flex items-center gap-1 text-more text-ink-3 hover:text-ink'

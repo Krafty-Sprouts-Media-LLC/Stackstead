@@ -13,18 +13,22 @@ import { atLeast } from '@/workspace'
 
 /** The app's tile: its initials on its hue. */
 export function AppTile({ name, large }: { name: string; large?: boolean }) {
+	// Two words give their first letters (Biri Bo: BB); one word its first two (Teme: Te), as v6's tiles.
+	const words = name.split(/[\s_-]+/).filter(Boolean)
 	const initials =
-		name
-			.split(/[\s_-]+/)
-			.filter(Boolean)
-			.slice(0, 2)
-			.map((w) => w[0].toUpperCase())
-			.join('') || '?'
+		(words.length > 1
+			? words
+					.slice(0, 2)
+					.map((w) => w[0].toUpperCase())
+					.join('')
+			: words[0]
+				? words[0][0].toUpperCase() + (words[0][1] ?? '')
+				: '') || '?'
 	return (
 		<span
 			className={cn(
 				'hue-tile grid shrink-0 place-items-center font-semibold tracking-tight',
-				large ? 'size-11.5 rounded-xl text-base' : 'size-8.5 rounded-lg text-ui',
+				large ? 'size-11.5 rounded-xl text-head' : 'size-8.5 rounded-lg text-more',
 			)}
 			style={hueStyle(appHue(name))}
 			aria-hidden="true"
@@ -77,22 +81,20 @@ export function AppTabs({
 	return (
 		<nav
 			aria-label="App sections"
-			className="mt-5 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line [scrollbar-width:none]"
+			className="mt-6.5 flex gap-0.5 overflow-x-auto overflow-y-hidden border-b border-line [scrollbar-width:none]"
 		>
 			{tabs.map(([id, name]) => (
 				<Go
 					key={id}
 					href={`${id === 'overview' ? project : `${project}/${id}`}${query}`}
 					aria-current={id === current ? 'page' : undefined}
-					className="-mb-px shrink-0 border-b-2 border-transparent px-2.5 py-2.5 text-ui font-medium whitespace-nowrap text-ink-3 hover:text-ink current:border-ink current:text-ink"
+					className="relative inline-flex h-10 shrink-0 items-center gap-1.75 px-2.75 font-medium whitespace-nowrap text-ink-3 transition-colors after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:rounded-full hover:text-ink current:text-ink current:after:bg-ink"
 				>
 					{name}
-					{id === 'deployments' && deploying && <Dot tone="run" className="ml-1.5 align-middle" />}
-					{id === 'way' && todo > 0 && (
-						<span className="ml-1.5 text-note text-ink-3 tabular-nums">{todo}</span>
-					)}
+					{id === 'deployments' && deploying && <Dot tone="run" />}
+					{id === 'way' && todo > 0 && <span className="text-tag text-ink-3 tabular-nums">{todo}</span>}
 					{id === 'way' && exceptions > 0 && (
-						<FlagIcon className="ml-1.5 inline size-3.5 text-warn" aria-label="Keeps an exception" />
+						<FlagIcon className="inline size-3.5 text-warn" aria-label="Keeps an exception" />
 					)}
 				</Go>
 			))}
@@ -119,17 +121,20 @@ export function AppHeader({
 	actions?: ReactNode
 }) {
 	return (
-		<header className="flex flex-wrap items-start justify-between gap-4">
-			<div className="flex min-w-0 items-start gap-3.5">
+		<header className="flex flex-wrap items-start justify-between gap-4.5">
+			<div className="flex min-w-0 items-center gap-3.5">
 				<AppTile name={name} large />
 				<div className="min-w-0">
-					<div className="flex flex-wrap items-center gap-2.5">
-						<h1 className="min-w-0 text-title font-semibold tracking-tight break-words">{name}</h1>
+					<h1 className="flex min-w-0 flex-wrap items-center gap-3 text-title font-semibold tracking-tight break-words max-md:text-title-s">
+						{name}
 						{switcher}
 						{state}
+					</h1>
+					{/* v6 .app-meta: the address, what it is, its server and what runs, on one line. */}
+					<div className="mt-1.25 flex flex-wrap items-center gap-x-4 gap-y-1 text-ui text-ink-3">
+						{meta}
+						{description && <span>{description}</span>}
 					</div>
-					{description && <p className="mt-1 text-ui text-ink-2">{description}</p>}
-					<div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-ui text-ink-2">{meta}</div>
 				</div>
 			</div>
 			{actions && <div className="flex gap-2">{actions}</div>}

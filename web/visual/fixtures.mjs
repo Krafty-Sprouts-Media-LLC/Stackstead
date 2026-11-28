@@ -1,0 +1,278 @@
+// Sample data for comparing live screens with the v6 drawing (#811): the
+// same workspace, apps and parts as redesign/v6/data.js, in the API's shapes,
+// so both pictures show the same things. answer(method, path) gives a reply
+// ({ body } or { text }, with an optional status) or null when it has none.
+
+const WS = 'w1'
+const ago = (min) => new Date(Date.now() - min * 60_000).toISOString()
+const MB = 1024 * 1024
+
+/** Teme, as the drawing has it: Web, ofelia (an exception), two PostgreSQL, Valkey. */
+const TEME = {
+	id: 'p-teme',
+	name: 'Teme',
+	slug: 'teme',
+	description: 'Laravel CMS with a React admin',
+	createdAt: ago(60 * 24 * 40),
+	environments: [
+		{
+			id: 'e-teme',
+			name: 'production',
+			serverId: 'srv-apps-01',
+			serverName: 'apps-01',
+			gitBranch: 'main',
+			services: [
+				{
+					id: 's-web',
+					name: 'web',
+					kind: 'app',
+					status: 'running',
+					image: 'stackstead/teme',
+					tag: '91ab77e',
+					groupId: 'g-teme',
+				},
+				{
+					id: 's-cron',
+					name: 'ofelia',
+					kind: 'app',
+					status: 'running',
+					image: 'mcuadros/ofelia',
+					tag: 'latest',
+					groupId: null,
+				},
+				{
+					id: 's-pg',
+					name: 'postgres',
+					kind: 'database',
+					status: 'running',
+					image: 'postgres',
+					tag: '18',
+					groupId: null,
+				},
+				{
+					id: 's-pg2',
+					name: 'analytics',
+					kind: 'database',
+					status: 'running',
+					image: 'postgres',
+					tag: '18',
+					groupId: null,
+				},
+				{
+					id: 's-cache',
+					name: 'valkey',
+					kind: 'database',
+					status: 'running',
+					image: 'valkey/valkey',
+					tag: '8',
+					groupId: null,
+				},
+			],
+		},
+	],
+}
+
+const MAP = {
+	environment: { id: 'e-teme', name: 'production', serverId: 'srv-apps-01', serverName: 'apps-01' },
+	environments: [{ id: 'e-teme', name: 'production' }],
+	parts: [
+		{
+			id: 's-web',
+			name: 'web',
+			kind: 'app',
+			role: 'web',
+			replicas: 1,
+			status: 'running',
+			port: 8080,
+			public: true,
+			domains: ['temecms.com'],
+			memBytes: 300 * MB,
+			limitBytes: 512 * MB,
+			cpuPct: 5,
+			reaches: ['s-pg', 's-pg2', 's-cache'],
+		},
+		{
+			id: 's-cron',
+			name: 'ofelia',
+			kind: 'app',
+			role: 'job',
+			replicas: 1,
+			status: 'running',
+			port: 0,
+			public: false,
+			domains: [],
+			memBytes: 18 * MB,
+			limitBytes: 64 * MB,
+			cpuPct: 0.4,
+			reaches: [],
+			exception: 'Runs its own cron container (ofelia)',
+		},
+		{
+			id: 's-pg',
+			name: 'postgres',
+			kind: 'database',
+			role: 'database',
+			replicas: 1,
+			status: 'running',
+			port: 5432,
+			public: false,
+			domains: [],
+			memBytes: 260 * MB,
+			limitBytes: 512 * MB,
+			cpuPct: 2,
+			reaches: [],
+		},
+		{
+			id: 's-pg2',
+			name: 'analytics',
+			kind: 'database',
+			role: 'database',
+			replicas: 1,
+			status: 'running',
+			port: 5432,
+			public: false,
+			domains: [],
+			memBytes: 120 * MB,
+			limitBytes: 256 * MB,
+			cpuPct: 1,
+			reaches: [],
+		},
+		{
+			id: 's-cache',
+			name: 'valkey',
+			kind: 'database',
+			role: 'cache',
+			replicas: 1,
+			status: 'running',
+			port: 6379,
+			public: false,
+			domains: [],
+			memBytes: 40 * MB,
+			limitBytes: 128 * MB,
+			cpuPct: 1,
+			reaches: [],
+		},
+	],
+}
+
+const ME = {
+	user: {
+		id: 'u1',
+		email: 'kingsley@example.com',
+		name: 'Kingsley Felix',
+		instanceAdmin: true,
+		totpEnabled: true,
+	},
+	workspaces: [{ id: WS, name: 'Krafty Sprouts Media', role: 'owner' }],
+}
+
+const GB = 1024 * MB
+const SERVERS = [
+	{
+		id: 'srv-apps-01',
+		name: 'apps-01',
+		hostname: 'apps-01',
+		status: 'online',
+		publicIp: '203.0.113.24',
+		memTotalBytes: 16 * GB,
+		diskTotalBytes: 160 * GB,
+		cpuCount: 8,
+		lastSeenAt: ago(0),
+		agentVersion: '1.3.3',
+	},
+]
+const DEPLOYS = [
+	{
+		id: 'd-3099',
+		serviceIds: ['s-web'],
+		serviceNames: ['web'],
+		projectId: 'p-teme',
+		projectName: 'Teme',
+		environmentId: 'e-teme',
+		environmentName: 'production',
+		trigger: 'git',
+		tag: '91ab77e',
+		commit: '91ab77e' + '0'.repeat(33),
+		commitMessage: 'Theme support in the editor',
+		status: 'succeeded',
+		startedBy: 'a push to main',
+		createdAt: ago(60 * 33),
+		startedAt: ago(60 * 33),
+		finishedAt: ago(60 * 33 - 2.4),
+	},
+]
+const NOTES = [
+	{ id: 'n1', kind: 'todo', text: 'Listens on PORT, on all addresses', doneAt: ago(900) },
+	{ id: 'n2', kind: 'todo', text: 'Move schedule:run into a Scheduled part, then drop ofelia', doneAt: null },
+	{ id: 'n3', kind: 'exception', text: 'Runs its own cron container (ofelia)', part: 'ofelia', doneAt: null },
+]
+const COVERAGE = ['postgres', 'analytics', 'valkey'].map((name, i) => ({
+	serviceId: ['s-pg', 's-pg2', 's-cache'][i],
+	name,
+	kind: 'database',
+	engine: i < 2 ? 'postgres' : 'redis',
+	projectId: 'p-teme',
+	project: 'Teme',
+	env: 'production',
+	policyId: 'pol',
+	policy: 'kept 14 nights in R2',
+	state: 'protected',
+	reason: '',
+	parts: [],
+	lastOk: ago(60 * 3),
+	sqliteHint: false,
+}))
+const WEB = {
+	...TEME.environments[0].services[0],
+	environmentId: 'e-teme',
+	projectId: 'p-teme',
+	settings: { port: 8080, replicas: 1, health: { kind: 'http', path: '/healthz', timeout: '5s' } },
+	liveSettings: null,
+	createdAt: ago(60 * 24 * 40),
+	source: { active: 'git', git: { fullName: 'Krafty-Sprouts-Media-LLC/temecms' } },
+}
+const VARS = [
+	...['APP_KEY', 'APP_URL', 'DB_PASSWORD'].map((name) => ({ name, source: 'service', secret: true })),
+	...[
+		'DATABASE_URL',
+		'REDIS_URL',
+		'PORT',
+		'STACKSTEAD_ENV',
+		'STACKSTEAD_APP',
+		'STACKSTEAD_PART',
+		'APP_ENV',
+	].map((name) => ({ name, source: 'automatic', value: 'x' })),
+].slice(0, 8)
+
+/** Exact paths first, then patterns. */
+const ROUTES = [
+	['GET', '/api/v1/setup/status', () => ({ body: { needed: false } })],
+	['GET', '/api/v1/me', () => ({ body: ME })],
+	['GET', `/api/v1/workspaces/${WS}/projects`, () => ({ body: { projects: [TEME] } })],
+	['GET', /^\/api\/v1\/workspaces\/w1\/projects\/p-teme\/map/, () => ({ body: MAP })],
+	['GET', /^\/api\/v1\/workspaces\/w1\/projects\/[^/]+\/notes/, () => ({ body: { notes: NOTES } })],
+	['GET', `/api/v1/workspaces/${WS}/servers`, () => ({ body: { servers: SERVERS } })],
+	['GET', `/api/v1/workspaces/${WS}/deployments`, () => ({ body: { deployments: DEPLOYS } })],
+	['GET', `/api/v1/workspaces/${WS}/backups/coverage`, () => ({ body: { services: COVERAGE } })],
+	['GET', `/api/v1/workspaces/${WS}/services/s-web`, () => ({ body: WEB })],
+	['GET', `/api/v1/workspaces/${WS}/services/s-web/variables`, () => ({ body: { variables: VARS } })],
+	['GET', `/api/v1/workspaces/${WS}/alerts`, () => ({ body: { alerts: [] } })],
+	['GET', `/api/v1/workspaces/${WS}/alerts/count`, () => ({ body: { open: 0 } })],
+	['GET', /^\/api\/v1\/workspaces\/w1\/environments\/[^/]+\/staged/, () => ({ body: { changes: [] } })],
+	[
+		'GET',
+		`/api/v1/workspaces/${WS}/assistant/settings`,
+		() => ({ body: { keySet: false, on: false, installationOn: false } }),
+	],
+	['GET', '/api/v1/control', () => ({ body: { name: 'control-01', running: '1.3.3', newerReady: false } })],
+	['GET', '/api/v1/admin/updates', () => ({ body: { running: '1.3.3', latest: '1.3.3' } })],
+]
+
+export function answer(method, path) {
+	const bare = path.split('?')[0]
+	for (const [m, p, reply] of ROUTES) {
+		if (m !== method) continue
+		if (typeof p === 'string' ? p === bare : p.test(path)) return reply(path)
+	}
+	return null
+}

@@ -446,7 +446,7 @@ function TopBar({
 							? `/${current.id}/apps/${running[0].projectId}/deployments`
 							: `/${current.id}/deployments`
 					}
-					className="inline-flex h-7 items-center gap-1.75 rounded-full bg-brand-soft px-2.75 text-note font-medium whitespace-nowrap text-brand"
+					className="inline-flex h-7 items-center gap-1.75 rounded-full bg-brand-soft px-2.75 text-note font-medium whitespace-nowrap text-brand max-md:hidden"
 				>
 					<Dot tone="run" />
 					{running.length === 1 ? `${running[0].projectName} deploying` : `${running.length} deploying`}
@@ -576,7 +576,7 @@ function Frame({ children }: { children: ReactNode }) {
 				<div className="flex min-h-0 min-w-0 flex-1">
 					{/* The page area scrolls, not the window: the scroll bar sits beside the dock (v6 app.css .scroll). */}
 					<main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-						<div className="mx-auto w-full max-w-350 px-4 pt-5.5 pb-10 md:px-7">{children}</div>
+						<div className="mx-auto w-full max-w-270 px-4 pt-2.5 pb-30 md:px-10 md:pt-6">{children}</div>
 					</main>
 				</div>
 				{ws && <SearchDialog open={finding} onOpenChange={setFinding} />}

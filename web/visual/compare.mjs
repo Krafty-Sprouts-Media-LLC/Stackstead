@@ -1,0 +1,152 @@
+// Live against the v6 drawing, one screen at a time (#811). For a screen in
+// screens.mjs it opens the live dashboard (the Vite dev server, with the
+// API answered from fixtures.mjs, so no control server is needed) and the
+// drawing (redesign/v6 served as files), at desktop and phone widths; saves
+// both pictures side by side in redesign/shots/compare; and measures the
+// matching elements (font size and weight, colour, padding, gap, size), so a
+// wrong token, class or size shows as a number, not a guess.
+//
+//   node visual/compare.mjs <screen> [--live http://localhost:5173] [--v6 http://localhost:5320/v6/index.html]
+//
+// Requests the fixtures do not answer are listed, so a screen's data can be
+// completed. Chromium comes from Playwright's own install (ms-playwright),
+// or CHROMIUM=<path to chrome>.
+import { existsSync, mkdirSync, readdirSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { chromium } from 'playwright-core'
+import { answer } from './fixtures.mjs'
+import { SCREENS } from './screens.mjs'
+
+const args = process.argv.slice(2)
+const flag = (n, d) => {
+	const i = args.indexOf(`--${n}`)
+	return i >= 0 ? args[i + 1] : d
+}
+const name = args.find((a) => !a.startsWith('--') && !args[args.indexOf(a) - 1]?.startsWith('--'))
+const screen = SCREENS[name]
+if (!screen) {
+	console.error(`Which screen? One of: ${Object.keys(SCREENS).join(', ')}`)
+	process.exit(2)
+}
+const LIVE = flag('live', 'http://localhost:5173')
+const V6 = flag('v6', 'http://localhost:5320/v6/index.html')
+const OUT = resolve(import.meta.dirname, '../../redesign/shots/compare')
+mkdirSync(OUT, { recursive: true })
+
+/** The newest Chromium Playwright installed, unless CHROMIUM says where. */
+function chrome() {
+	if (process.env.CHROMIUM) return process.env.CHROMIUM
+	const root = join(
+		homedir(),
+		process.platform === 'win32' ? 'AppData/Local/ms-playwright' : '.cache/ms-playwright',
+	)
+	const dirs = existsSync(root)
+		? readdirSync(root)
+				.filter((d) => /^chromium-\d+$/.test(d))
+				.sort()
+		: []
+	for (const d of dirs.reverse()) {
+		for (const p of [
+			'chrome-win64/chrome.exe',
+			'chrome-win/chrome.exe',
+			'chrome-linux/chrome',
+			'chrome-linux64/chrome',
+		]) {
+			if (existsSync(join(root, d, p))) return join(root, d, p)
+		}
+	}
+	throw new Error('No Chromium found: set CHROMIUM to a chrome executable.')
+}
+
+/** What the measurer reads from one element. */
+const PROPS = [
+	'fontSize',
+	'fontWeight',
+	'lineHeight',
+	'letterSpacing',
+	'color',
+	'backgroundColor',
+	'paddingTop',
+	'paddingLeft',
+	'gap',
+	'borderRadius',
+	'width',
+	'height',
+]
+
+async function measure(page, sel) {
+	return page.evaluate(
+		([s, props]) => {
+			const el = document.querySelector(s)
+			if (!el) return null
+			const cs = getComputedStyle(el)
+			const r = el.getBoundingClientRect()
+			const out = {}
+			for (const p of props)
+				out[p] =
+					p === 'width' ? `${Math.round(r.width)}px` : p === 'height' ? `${Math.round(r.height)}px` : cs[p]
+			out.text = (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40)
+			return out
+		},
+		[sel, PROPS],
+	)
+}
+
+const browser = await chromium.launch({ executablePath: chrome() })
+const unknown = new Set()
+const rows = []
+for (const width of [1440, 390]) {
+	const height = width > 500 ? 1000 : 844
+	// The live dashboard, its API answered by the fixtures.
+	const live = await browser.newPage({ viewport: { width, height }, colorScheme: 'light' })
+	await live.route('**/api/v1/**', async (route) => {
+		const req = route.request()
+		const url = new URL(req.url())
+		const a = answer(req.method(), url.pathname + url.search)
+		if (!a) {
+			unknown.add(`${req.method()} ${url.pathname}`)
+			return route.fulfill({
+				status: 404,
+				contentType: 'application/json',
+				body: '{"error":"not in the fixtures"}',
+			})
+		}
+		return route.fulfill({
+			status: a.status ?? 200,
+			contentType: a.text != null ? 'text/plain' : 'application/json',
+			body: a.text ?? JSON.stringify(a.body),
+		})
+	})
+	await live.goto(LIVE + screen.live, { waitUntil: 'networkidle' })
+	if (screen.liveReady) await live.waitForSelector(screen.liveReady, { timeout: 10000 }).catch(() => {})
+	await live.waitForTimeout(800)
+	await live.screenshot({ path: join(OUT, `${name}-live-${width}.png`), fullPage: true })
+
+	// The drawing.
+	const v6 = await browser.newPage({ viewport: { width, height }, colorScheme: 'light' })
+	await v6.goto(V6 + screen.v6, { waitUntil: 'networkidle' })
+	await v6.waitForTimeout(900)
+	await v6.screenshot({ path: join(OUT, `${name}-v6-${width}.png`), fullPage: true })
+
+	for (const [label, liveSel, v6Sel] of screen.pairs ?? []) {
+		const a = await measure(live, liveSel)
+		const b = await measure(v6, v6Sel)
+		for (const p of [...PROPS, 'text']) {
+			const x = a?.[p] ?? '(missing)'
+			const y = b?.[p] ?? '(missing)'
+			if (x !== y) rows.push({ width, element: label, property: p, live: x, drawing: y })
+		}
+	}
+	await live.close()
+	await v6.close()
+}
+await browser.close()
+
+console.log(`Pictures: ${OUT}\\${name}-{live,v6}-{1440,390}.png`)
+if (unknown.size) console.log(`\nNot in the fixtures (answered 404):\n  ${[...unknown].sort().join('\n  ')}`)
+if (rows.length) {
+	console.log(`\nDifferences (${rows.length}):`)
+	for (const r of rows)
+		console.log(`  ${r.width}px  ${r.element}  ${r.property}: live ${r.live}  |  drawing ${r.drawing}`)
+} else if (screen.pairs?.length) console.log('\nNo measured differences.')
