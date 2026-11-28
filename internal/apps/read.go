@@ -182,6 +182,7 @@ func readProposal(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 		}
 		env = withComposeVars(env, p.Parts)
 		p.Vars = classify(env, p.Parts, composeOnly(composeFile, p.Parts))
+		markRequired(p.Vars, p.Parts)
 	} else {
 		p.Parts = []Part{fromDockerfile(&p, f, readFile)}
 		p.Vars = classify(env, p.Parts, nil)
@@ -362,6 +363,35 @@ func classify(env []envLine, parts []Part, composeOnly map[string]bool) []Var {
 		out = append(out, v)
 	}
 	return out
+}
+
+var requiredMessage = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*):?\?([^}]*)\}`)
+
+// markRequired marks each variable that needs a person's value and that a
+// kept part's Compose file calls required, with the file's own message when
+// it gave one (#895).
+func markRequired(vars []Var, parts []Part) {
+	req, reason := map[string]bool{}, map[string]string{}
+	for _, x := range parts {
+		if x.Planned == nil || x.Kind == KindLeftOut || x.Kind == KindDatabase {
+			continue
+		}
+		for _, n := range x.Planned.Settings.RequiredVars {
+			req[n] = true
+		}
+		for _, v := range x.Planned.Vars {
+			for _, m := range requiredMessage.FindAllStringSubmatch(v.Value, -1) {
+				if msg := strings.TrimSpace(m[2]); msg != "" && reason[m[1]] == "" {
+					reason[m[1]] = msg
+				}
+			}
+		}
+	}
+	for i := range vars {
+		if vars[i].State == VarNeed && req[vars[i].Name] {
+			vars[i].Required, vars[i].Reason = true, reason[vars[i].Name]
+		}
+	}
 }
 
 // isDatabaseAddress is a variable a link of PostgreSQL or Redis fills.

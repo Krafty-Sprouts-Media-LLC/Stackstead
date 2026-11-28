@@ -229,9 +229,12 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 			continue
 		}
 		// Left empty on purpose (#810): made like Stackstead's own "left empty".
-		if slices.Contains(in.Empty, v.Name) {
+		if slices.Contains(in.Empty, v.Name) && !v.Required {
 			p.Vars[i].State = VarEmpty
 			continue
+		}
+		if v.Required {
+			return actions.Result{}, actions.Invalid(v.Name + " is required by the Compose file, so " + name + " cannot start without it. Give it a value.")
 		}
 		return actions.Result{}, actions.Invalid(v.Name + " needs a value before " + name + " can be deployed, or choose Leave it empty.")
 	}

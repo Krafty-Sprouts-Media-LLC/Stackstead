@@ -84,6 +84,11 @@ type Var struct {
 	Part  string `json:"part,omitempty"`
 	State string `json:"state"`
 	Note  string `json:"note"`
+	// Required is set when the Compose file calls the variable required
+	// (${NAME:?message} or a bare ${NAME}) and a person must give it. It can
+	// not be left empty; Reason is the file's own message when it has one (#895).
+	Required bool   `json:"required"`
+	Reason   string `json:"reason,omitempty"`
 	// Value is the repository's example value, kept for VarDefault; never
 	// a secret's.
 	Value string `json:"-"`

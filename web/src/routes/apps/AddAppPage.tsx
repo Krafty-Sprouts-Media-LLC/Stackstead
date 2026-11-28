@@ -39,6 +39,7 @@ import {
 	proposalQuery,
 	type ServerFit,
 	size,
+	type Var,
 } from '@/routes/apps/add-app-queries'
 import { serversQuery } from '@/routes/servers/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
@@ -345,8 +346,11 @@ function Choose({
 		if (!fits.find((s) => s.id === server)?.fits) setServer(firstFit?.id ?? '')
 	}, [fits, server, firstFit])
 	const needs = proposal.variables.filter((v) => v.state === 'need')
-	const missing = needs.find((v) => !values[v.name]?.trim() && !empty.includes(v.name))
-	const left = needs.filter((v) => !values[v.name]?.trim() && !empty.includes(v.name)).length
+	// Only a variable the person chose to leave empty, one by one, counts as
+	// left empty; one the file calls required never does (#895).
+	const skipped = (v: Var) => !v.required && empty.includes(v.name)
+	const missing = needs.find((v) => !values[v.name]?.trim() && !skipped(v))
+	const left = needs.filter((v) => !values[v.name]?.trim() && !skipped(v)).length
 	const web = parts.find((p) => p.public)
 	const change = (n: string, c: Partial<Part>) =>
 		setParts((ps) => ps.map((p) => (p.name === n ? { ...p, ...c } : p)))
@@ -485,8 +489,8 @@ function Choose({
 							'Variables',
 							missing
 								? `${left} still need you`
-								: empty.length
-									? `All set, ${empty.length} left empty`
+								: needs.some(skipped)
+									? `All set, ${needs.filter(skipped).length} left empty`
 									: 'All set',
 						],
 						...(todo.length
@@ -680,12 +684,18 @@ function Choose({
 				<p className="flex flex-wrap gap-x-4 gap-y-1 text-note">{tally(proposal)}</p>
 				<div className="mt-3.5 grid gap-1">
 					{needs.map((v) => {
-						const isEmpty = empty.includes(v.name)
+						const isEmpty = skipped(v)
 						const toggle = () => setEmpty((e) => (isEmpty ? e.filter((n) => n !== v.name) : [...e, v.name]))
 						return (
 							<div key={v.name} className="grid items-center gap-x-3.5 gap-y-1 py-2 sm:grid-cols-5">
 								<label htmlFor={`var-${v.name}`} className="min-w-0 sm:col-span-2">
 									<span className="font-mono font-medium">{v.name}</span>
+									{v.required && <Tag className="ml-2 bg-warn-soft text-warn-ink">Needed</Tag>}
+									{v.required && (
+										<span className="block text-note text-ink-3">
+											{v.reason ?? `${name} cannot start without it.`}
+										</span>
+									)}
 									{v.note && <span className="block text-note text-ink-3">{v.note}</span>}
 								</label>
 								{isEmpty ? (
@@ -710,7 +720,7 @@ function Choose({
 											value={values[v.name] ?? ''}
 											onChange={(e) => setValues((x) => ({ ...x, [v.name]: e.target.value }))}
 										/>
-										{!values[v.name]?.trim() && (
+										{!values[v.name]?.trim() && !v.required && (
 											<button type="button" className={cn(ULINK, 'shrink-0 text-note')} onClick={toggle}>
 												Leave it empty
 											</button>

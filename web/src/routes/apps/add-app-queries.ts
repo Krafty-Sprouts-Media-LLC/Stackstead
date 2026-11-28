@@ -30,6 +30,10 @@ export type Var = {
 	part?: string
 	state: 'need' | 'set' | 'default' | 'empty' | 'out'
 	note: string
+	/** The Compose file calls it required: it cannot be left empty (#895). */
+	required?: boolean
+	/** The file's own message for a required variable. */
+	reason?: string
 }
 
 /** What Stackstead would make from a repository (internal/apps Proposal). */
