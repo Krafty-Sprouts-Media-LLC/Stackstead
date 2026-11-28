@@ -20,7 +20,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 /** GET /workspaces/{ws}/github */
-type GitHubStatus = {
+export type GitHubStatus = {
 	connected: boolean
 	app?: { slug: string; owner: string }
 	installations: {
