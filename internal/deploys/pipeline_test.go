@@ -134,6 +134,18 @@ func TestPipeline_BuildsSideBySideWithinSlots(t *testing.T) {
 	}
 }
 
+func TestPipeline_DeployLogSaysABuildIsUnderWay(t *testing.T) {
+	g := setupGit(t)
+	ids, _ := g.onPush(t, "d-1", push(commit('a')))
+	d := g.wait(t, ids[0])
+	if d.Status != deploys.StatusSucceeded {
+		t.Fatalf("deployment = %s at %s: %s", d.Status, d.FailedStep, d.Reason)
+	}
+	if !strings.Contains(d.Log, "Building web from aaaaaaa") || !strings.Contains(d.Log, "Its progress is in the Build step") || !strings.Contains(d.Log, "Built web in ") {
+		t.Fatalf("the deploy log says nothing of the build: %q", d.Log)
+	}
+}
+
 func TestPipeline_FailedCheckStopsNothingChanges(t *testing.T) {
 	g := setupGit(t)
 	g.live(t)

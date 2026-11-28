@@ -531,6 +531,7 @@ type deployRun struct {
 	branch  string
 	prior   map[string]StepState // a retry: how each step ended in the attempt before
 	logTo   []TriggerEvent       // where trigger log entries go
+	tail    []string             // the last lines a copy wrote before it failed its health check (#896)
 }
 
 func (r *deployRun) log(format string, args ...any) {
@@ -690,7 +691,11 @@ func (e *Engine) run(id uuid.UUID) {
 		r.reportCancel(bg, reason+" Nothing changed.")
 	case errors.As(err, &se):
 		r.log("Failed at %s: %s", se.step, se.msg)
-		_ = SetStatus(bg, e.d.Pool, d.WorkspaceID, id, StatusFailed, se.step, variables.MaskValues(r.secret, se.msg))
+		why := se.msg
+		if tail := r.failTailText(8); tail != "" {
+			why += "\n\nIts last output:\n" + tail
+		}
+		_ = SetStatus(bg, e.d.Pool, d.WorkspaceID, id, StatusFailed, se.step, variables.MaskValues(r.secret, why))
 		r.trigger(OutcomeFailed, "failed at "+stepName(se.step)+": "+se.msg)
 		r.reportFinish(bg, false, "Failed at the "+stepName(se.step)+" step: "+se.msg+" The version that was running keeps running.")
 		tell(true, stepName(se.step), variables.MaskValues(r.secret, se.msg))
@@ -969,7 +974,13 @@ func (r *deployRun) steps(ctx context.Context) error {
 			}
 			return res, stepError{string(kind), "The server " + serverName + " is not connected. Check it in Servers; deploy again once it is back."}
 		}
-		if res.Output != "" {
+		if res.Output != "" && kind == proto.JobHealth {
+			// What the copy itself wrote before it failed its check: kept
+			// with the deploy, since the copy is stopped and Logs has
+			// nothing of it (#896).
+			r.setTail(strings.Split(strings.TrimRight(res.Output, "\n"), "\n"))
+			r.log("The last lines %s wrote:\n%s", ds.Name, strings.TrimRight(res.Output, "\n"))
+		} else if res.Output != "" {
 			r.log("%s", strings.TrimRight(res.Output, "\n"))
 		}
 		if !res.OK {
@@ -1104,6 +1115,9 @@ func (r *deployRun) steps(ctx context.Context) error {
 				var se stepError
 				if errors.As(err, &se) {
 					msg = variables.MaskValues(r.secret, se.msg)
+				}
+				if lines := r.tailLines(); len(lines) > 0 {
+					_ = e.steps.Append(bg, d.ID, key, append([]string{"The last lines " + p.Service.Name + " wrote:"}, lines...))
 				}
 				_ = e.steps.Finish(bg, d.ID, key, StepFailed, msg)
 				return err
@@ -1995,4 +2009,27 @@ func refuseOverlap(ctx context.Context, q db.Querier, req Request) error {
 		return err
 	}
 	return actions.Invalid("A deploy of " + name + " is already running. Wait for it to finish, then deploy again. If it is stuck, cancel it from Deployments first.")
+}
+
+// setTail keeps a failed copy's last lines with the run.
+func (r *deployRun) setTail(lines []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.tail = lines
+}
+
+// tailLines are the lines setTail kept.
+func (r *deployRun) tailLines() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.tail)
+}
+
+// failTailText is the last n kept lines as text, or "" when there are none.
+func (r *deployRun) failTailText(n int) string {
+	lines := r.tailLines()
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, "\n")
 }
