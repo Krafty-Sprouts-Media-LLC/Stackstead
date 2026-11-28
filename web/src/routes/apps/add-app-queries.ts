@@ -63,7 +63,10 @@ export const proposalQuery = (ws: string, installationId: number, repoId: number
 			api<{ proposal: Proposal; servers: ServerFit[] }>(
 				`/api/v1/workspaces/${ws}/apps/proposal?installationId=${installationId}&repoId=${repoId}`,
 			),
-		staleTime: 60_000,
+		// Read once per visit: coming back to the tab must not read the
+		// repository again, or a failed read would take the page away (#804).
+		staleTime: Number.POSITIVE_INFINITY,
+		refetchOnWindowFocus: false,
 		retry: false,
 	})
 
