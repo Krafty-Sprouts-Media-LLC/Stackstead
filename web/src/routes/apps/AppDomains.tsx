@@ -2,10 +2,10 @@
 // line per address of the app's web parts in the environment (a lock, the
 // host, what it is and when its certificate renews, and its upload limit),
 // then "Add your own domain". The www redirect, Cloudflare proxying, a path
-// prefix and a password stay in the part's own Settings › Domains.
+// prefix and a password are under More options when adding a domain.
 import { useQueries } from '@tanstack/react-query'
 import { LockIcon, LockOpenIcon } from 'lucide-react'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
@@ -13,7 +13,9 @@ import { Confirm, Pick } from '@/components/confirm'
 import { InfoHint } from '@/components/hint'
 import { Seg } from '@/components/seg'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Spinner } from '@/components/ui/spinner'
 import { uploadWords } from '@/routes/apps/part/settings/Domains'
 import { type Address, addressesQuery, wsPath } from '@/routes/services/queries'
@@ -61,6 +63,13 @@ export function AppDomains({ parts }: { parts: DomainPart[] }) {
 	const web = parts.filter((p) => p.public)
 	const [to, setTo] = useState('')
 	const [host, setHost] = useState('')
+	const [www, setWww] = useState(false)
+	const [proxied, setProxied] = useState(false)
+	const [more, setMore] = useState(false)
+	const [https, setHttps] = useState(true)
+	const [prefix, setPrefix] = useState('')
+	const [user, setUser] = useState('')
+	const [pass, setPass] = useState('')
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState('')
 	const [removing, setRemoving] = useState<Own | null>(null)
@@ -92,10 +101,20 @@ export function AppDomains({ parts }: { parts: DomainPart[] }) {
 		try {
 			const r = await api<{ host: string }>(`${wsPath(w.id)}/services/${target.id}/domains`, {
 				method: 'POST',
-				body: { host: host.trim(), forceHttps: true },
+				body: {
+					host: host.trim(),
+					wwwRedirect: www,
+					proxied,
+					forceHttps: https,
+					...(prefix.trim() ? { pathPrefix: prefix.trim() } : {}),
+					...(user.trim() ? { basicAuth: { username: user.trim(), password: pass } } : {}),
+				},
 			})
 			toast.success(`Added ${r.host}. HTTPS is set up as soon as its DNS points here.`)
 			setHost('')
+			setPrefix('')
+			setUser('')
+			setPass('')
 			await Promise.all(results.map((x) => x.refetch()))
 		} catch (e) {
 			setError(e instanceof Error ? e.message : 'The domain was not added. Try again.')
@@ -196,6 +215,73 @@ export function AppDomains({ parts }: { parts: DomainPart[] }) {
 								{busy && <Spinner data-icon="inline-start" />}
 								Add
 							</Button>
+							<div className="w-full">
+								<Button
+									type="button"
+									variant="link"
+									size="sm"
+									className="h-auto p-0 text-note"
+									aria-expanded={more}
+									onClick={() => setMore((m) => !m)}
+								>
+									{more ? 'Fewer options' : 'More options'}
+								</Button>
+							</div>
+							{more && (
+								<div className="grid w-full max-w-130 gap-3 rounded-lg border border-line p-3 text-ui">
+									<Check id="dom-www" on={www} set={setWww}>
+										Also answer on www and redirect it
+									</Check>
+									<Check id="dom-proxied" on={proxied} set={setProxied}>
+										Proxied through Cloudflare (when Stackstead makes the DNS record)
+									</Check>
+									<Check id="dom-https" on={https} set={setHttps}>
+										Send visitors from http to https (on by default)
+									</Check>
+									<div className="grid gap-1">
+										<Label htmlFor="dom-prefix" className="text-ui">
+											Only this path
+										</Label>
+										<Input
+											id="dom-prefix"
+											className="h-8 w-56 text-ui"
+											placeholder="/api"
+											value={prefix}
+											onChange={(e) => setPrefix(e.target.value)}
+										/>
+										<p className="text-note text-ink-3">
+											Leave empty to serve the whole domain. With /api, only addresses under /api reach the
+											app.
+										</p>
+									</div>
+									<div className="grid gap-1">
+										<p className="font-medium">Password</p>
+										<div className="flex flex-wrap gap-2">
+											<Input
+												aria-label="User name"
+												className="h-8 w-40 text-ui"
+												placeholder="User name"
+												autoComplete="off"
+												value={user}
+												onChange={(e) => setUser(e.target.value)}
+											/>
+											<Input
+												aria-label="Password"
+												type="password"
+												className="h-8 w-56 text-ui"
+												placeholder="At least 12 characters"
+												autoComplete="new-password"
+												value={pass}
+												onChange={(e) => setPass(e.target.value)}
+											/>
+										</div>
+										<p className="text-note text-ink-3">
+											Visitors are asked for this user name and password before they see the site. It also
+											protects the app's temporary address. Leave empty for a public site.
+										</p>
+									</div>
+								</div>
+							)}
 							<FormError>{error}</FormError>
 						</form>
 					) : (
@@ -217,6 +303,28 @@ export function AppDomains({ parts }: { parts: DomainPart[] }) {
 					await Promise.all(results.map((r) => r.refetch()))
 				}}
 			/>
+		</div>
+	)
+}
+
+/** A checkbox with its sentence. */
+function Check({
+	id,
+	on,
+	set,
+	children,
+}: {
+	id: string
+	on: boolean
+	set: (v: boolean) => void
+	children: ReactNode
+}) {
+	return (
+		<div className="flex items-center gap-2">
+			<Checkbox id={id} checked={on} onCheckedChange={(c) => set(!!c)} />
+			<Label htmlFor={id} className="text-ui font-normal">
+				{children}
+			</Label>
 		</div>
 	)
 }

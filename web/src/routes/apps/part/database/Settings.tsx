@@ -1,6 +1,6 @@
-// A database part's Settings, on its app's Settings tab (ruling 2026-11-24: a
-// database is a part of its app, with no page of its own). Drawn on the v6
-// settings engine like every other part's settings:
+// A database part's lines in its app's Settings (ruling 2026-11-24: a
+// database is a part of its app, with no page of its own), merged into the
+// app's one Settings page by AppSettingsPane:
 // - Parts & resources: engine and version, a new major version tried on a
 //   copy first (owners only, database.upgrade, high risk; its latest try
 //   shows under it), pgvector, the Redis settings, and Add a
@@ -14,7 +14,7 @@
 // Every action keeps the role and risk tier the server gives it; the
 // dashboard only hides or greys what a role cannot do.
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { LaptopIcon, LayersIcon, LinkIcon, UserIcon } from 'lucide-react'
+import { LinkIcon } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import type { Project, Service, ServiceSummary } from '@/api/apps'
@@ -35,8 +35,8 @@ import {
 } from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
-import { type DatabaseCtx, useDatabase } from '@/routes/apps/part/database/Connect'
-import { Choices, NewDatabaseDialog } from '@/routes/apps/part/database/NewDatabaseDialog'
+import { type DatabaseCtx, databaseOf, useDatabase } from '@/routes/apps/part/database/Connect'
+import { Choices } from '@/routes/apps/part/database/NewDatabaseDialog'
 import {
 	baseVariable,
 	engineLabel,
@@ -49,11 +49,8 @@ import { VersionLine } from '@/routes/apps/part/database/Update'
 import { DatabaseUsers } from '@/routes/apps/part/database/Users'
 import { ToneWord } from '@/routes/apps/part/tone'
 import { useRefreshService } from '@/routes/services/queries'
-import { type Line, SettingsPane, type SettingsSection } from '@/routes/settings/engine'
-import { atLeast } from '@/workspace'
-
-/** The sections of a database part's settings, in order. */
-export const DATABASE_SETTINGS = ['parts', 'links', 'users', 'connect'] as const
+import type { Line } from '@/routes/settings/engine'
+import { atLeast, type MyWorkspace } from '@/workspace'
 
 const PERSISTENCE: Record<string, string> = {
 	none: 'None (a restart empties it)',
@@ -61,24 +58,46 @@ const PERSISTENCE: Record<string, string> = {
 	aof: 'Every write (aof)',
 }
 
-/** The Settings tab of an app, for one of its database parts. */
-export function DatabaseSettingsPane({ p, s, sec }: { p: Project; s: Service; sec?: string }) {
+/** What a database part adds to its app's Settings. */
+export type DatabaseLines = {
+	/** Its lines in Parts & resources: engine, version and its own settings. */
+	parts: Line[]
+	/** The app's parts that get its address. */
+	links: ReactNode
+	/** Each linked part's own user. */
+	users: ReactNode
+	/** Whether developers may open a tunnel to it. */
+	connect: Line[]
+}
+
+/** The database context for a piece of its settings, read where the piece is drawn. */
+function WithDatabase({ s, children }: { s: Service; children: (c: DatabaseCtx) => ReactNode }) {
 	const c = useDatabase(s)
-	const [adding, setAdding] = useState(false)
-	const refresh = useRefreshService()
-	if (!c) return null
-	const admin = atLeast(c.w.role, 'admin')
-	const redis = c.d.engine === 'redis'
-	const r = c.d.redis ?? {}
+	return c ? children(c) : null
+}
+
+/** A database part's lines for its app's Settings (ruling 2026-11-24: a database is a part of its app). */
+export function databaseLines(x: {
+	w: MyWorkspace
+	p: Project
+	s: Service
+	refresh: ReturnType<typeof useRefreshService>
+}): DatabaseLines | null {
+	const { w, s, refresh } = x
+	const d = databaseOf(s)
+	if (!d) return null
+	const admin = atLeast(w.role, 'admin')
+	const redis = d.engine === 'redis'
+	const r = d.redis ?? {}
 	const mb = r.maxmemoryBytes ? Math.round(r.maxmemoryBytes / 1024 / 1024) : 0
-	const base = `/${c.w.id}/apps/${p.slug ?? p.id}`
+	const c = { w, s }
 
 	const parts: Line[] = [
 		{
 			k: 'engine',
 			label: `${s.name}: engine`,
 			type: 'info',
-			text: engineLabel(c.d),
+			text: engineLabel(d),
 			tip: redis
 				? 'Redis 8 is the version offered. A newer 8 is looked for once a day and suggested on its part panel; it never updates by itself.'
 				: 'PostgreSQL 16, 17 or 18. A newer minor version is looked for once a day and suggested on its part panel; it never updates by itself. A major version stays until you change it.',
@@ -88,7 +107,7 @@ export function DatabaseSettingsPane({ p, s, sec }: { p: Project; s: Service; se
 			label: `${s.name}: exact version`,
 			type: 'custom',
 			tip: 'Read from the running database. Stackstead looks for a newer version of the same major once a day.',
-			render: () => <VersionLine ws={c.w.id} id={s.id} redis={redis} />,
+			render: () => <VersionLine ws={w.id} id={s.id} redis={redis} />,
 		},
 		...(!redis
 			? ([
@@ -96,15 +115,15 @@ export function DatabaseSettingsPane({ p, s, sec }: { p: Project; s: Service; se
 						k: 'version',
 						label: `${s.name}: major version`,
 						type: 'custom',
-						readonly: c.w.role === 'owner' ? undefined : 'Only owners change the version.',
+						readonly: w.role === 'owner' ? undefined : 'Only owners change the version.',
 						tip: 'A new major version is tried on a copy first: the same rows, the same answers, and how long it took. Only then the real one, with the old data kept for 7 days.',
-						render: () => <VersionControl c={c} />,
+						render: () => <WithDatabase s={s}>{(c) => <VersionControl c={c} />}</WithDatabase>,
 					},
 					{
 						k: 'pgvector',
 						label: `${s.name}: pgvector`,
 						type: 'info',
-						text: c.d.extensions?.includes('pgvector') ? 'On' : 'Off',
+						text: d.extensions?.includes('pgvector') ? 'On' : 'Off',
 						tip: 'Vector search inside PostgreSQL. Chosen when the database was added.',
 					},
 				] satisfies Line[])
@@ -139,50 +158,28 @@ export function DatabaseSettingsPane({ p, s, sec }: { p: Project; s: Service; se
 						type: 'custom',
 						readonly: admin ? undefined : 'Only owners and admins change this.',
 						tip: 'Moving to every write (aof) first has the running Redis write its file from what it holds, so nothing is lost; moving to snapshots saves one first. None keeps nothing across restarts.',
-						render: () => <PersistenceControl c={c} admin={admin} />,
+						render: () => (
+							<WithDatabase s={s}>{(c) => <PersistenceControl c={c} admin={admin} />}</WithDatabase>
+						),
 					},
 				] satisfies Line[])),
-		{
-			k: 'addDb',
-			label: `Add a database to ${p.name}`,
-			type: 'action',
-			cta: 'Add PostgreSQL or Redis',
-			readonly: admin ? undefined : 'Owners and admins add databases.',
-			run: admin ? () => setAdding(true) : undefined,
-			tip: 'The new part starts with the next deploy, new and empty. Link it to the parts that use it.',
-		},
 	]
 
-	const sections: SettingsSection[] = [
-		{ id: 'parts', name: 'Parts & resources', icon: LayersIcon, lines: parts },
-		{ id: 'links', name: 'Linked parts', icon: LinkIcon, custom: <LinkedApps c={c} />, bare: true },
-		{ id: 'users', name: 'Users', icon: UserIcon, custom: <DatabaseUsers c={c} />, bare: true },
-		{
-			id: 'connect',
-			name: 'Connect from your computer',
-			icon: LaptopIcon,
-			lines: [
-				{
-					k: 'tunnel',
-					label: 'Allow developers to connect',
-					type: 'custom',
-					tip: 'A tunnel gives full access to the data. Owners and admins can always connect; viewers never.',
-					readonly: admin ? undefined : 'Only owners and admins change this.',
-					render: () => <TunnelAccess c={c} />,
-				},
-			],
-		},
-	]
-	return (
-		<>
-			<SettingsPane
-				sections={sections}
-				current={sec && (DATABASE_SETTINGS as readonly string[]).includes(sec) ? sec : 'parts'}
-				hrefFor={(id) => `${base}/settings?part=${encodeURIComponent(s.name)}&sec=${id}`}
-			/>
-			{admin && <NewDatabaseDialog envId={s.environmentId} open={adding} onOpenChange={setAdding} />}
-		</>
-	)
+	return {
+		parts,
+		links: <WithDatabase s={s}>{(c) => <LinkedApps c={c} />}</WithDatabase>,
+		users: <WithDatabase s={s}>{(c) => <DatabaseUsers c={c} />}</WithDatabase>,
+		connect: [
+			{
+				k: 'tunnel',
+				label: `${s.name}: allow developers to connect`,
+				type: 'custom',
+				tip: 'A tunnel gives full access to the data. Owners and admins can always connect; viewers never.',
+				readonly: admin ? undefined : 'Only owners and admins change this.',
+				render: () => <WithDatabase s={s}>{(c) => <TunnelAccess c={c} />}</WithDatabase>,
+			},
+		],
+	}
 }
 
 /** A database's latest try of a major version on a copy (task 10). */
@@ -655,7 +652,7 @@ const REDIS_POLICIES = [
 
 /** Saves Redis settings (#116): it restarts once with them. */
 async function saveRedis(
-	c: DatabaseCtx,
+	c: Pick<DatabaseCtx, 'w' | 's'>,
 	refresh: ReturnType<typeof useRefreshService>,
 	body: { maxmemoryBytes?: number; policy?: string; persistence?: string },
 ) {

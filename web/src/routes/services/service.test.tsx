@@ -163,7 +163,7 @@ describe('service page', () => {
 			},
 			[`POST ${W}/variables/v1/reveal`]: { body: { value: 'sk_live_51abc' } },
 		})
-		renderAt('/w1/apps/p1/settings?part=s1&sec=variables')
+		renderAt('/w1/apps/p1/variables')
 		const row = (await screen.findByText('STRIPE_SECRET_KEY', { selector: 'td *' })).closest(
 			'tr',
 		) as HTMLElement
@@ -195,7 +195,7 @@ describe('service page', () => {
 				},
 			},
 		})
-		renderAt('/w1/apps/p1/settings?part=s1&sec=variables')
+		renderAt('/w1/apps/p1/variables')
 		const row = (await screen.findByText('STRIPE_SECRET_KEY', { selector: 'td *' })).closest(
 			'tr',
 		) as HTMLElement
@@ -213,7 +213,7 @@ describe('service page', () => {
 				return { body: { discarded: 1, pending: staged.length } }
 			},
 		})
-		renderAt('/w1/apps/p1/settings?part=s1&sec=variables')
+		renderAt('/w1/apps/p1/variables')
 		expect(await screen.findByText('2 changes not deployed yet')).toBeInTheDocument()
 
 		await userEvent.click(screen.getByRole('button', { name: 'Review' }))
@@ -241,7 +241,7 @@ describe('service page', () => {
 		sessionStorage.clear()
 		let staged = [STAGED[0]]
 		api('developer', { [`GET ${W}/environments/e1/staged`]: () => ({ body: { changes: staged } }) })
-		renderAt('/w1/apps/p1/settings?part=s1&sec=variables')
+		renderAt('/w1/apps/p1/variables')
 		expect(await screen.findByText('1 change not deployed yet')).toBeInTheDocument()
 		await userEvent.click(screen.getByRole('button', { name: 'Tuck away' }))
 		expect(await screen.findByRole('button', { name: '1 change not deployed yet: show' })).toBeInTheDocument()
@@ -252,7 +252,7 @@ describe('service page', () => {
 		cleanup()
 		// A new change waiting: the bar is open again.
 		staged = [...STAGED]
-		renderAt('/w1/apps/p1/settings?part=s1&sec=variables')
+		renderAt('/w1/apps/p1/variables')
 		expect(await screen.findByText('2 changes not deployed yet')).toBeInTheDocument()
 	})
 
@@ -273,7 +273,7 @@ describe('service page', () => {
 				},
 			},
 		})
-		renderAt('/w1/apps/p1/settings?part=s1&sec=variables')
+		renderAt('/w1/apps/p1/variables')
 		expect(await screen.findByText('1 change not deployed yet')).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Discard all' })).not.toBeInTheDocument()
 		await userEvent.click(screen.getByRole('button', { name: 'Review' }))
@@ -368,15 +368,38 @@ describe('service page', () => {
 	it('adding a domain sends its password, path and HTTPS choice', async () => {
 		const calls = api('admin', {
 			[`POST ${W}/services/s1/domains`]: { body: { host: 'shop.example.com' } },
+			[`GET ${W}/projects/p1/map?env=e1`]: {
+				body: {
+					environment: { id: 'e1', name: 'production', serverId: 'srv1', serverName: 'apps-01' },
+					environments: [{ id: 'e1', name: 'production' }],
+					parts: [
+						{
+							id: 's1',
+							name: 'web',
+							kind: 'app',
+							role: 'web',
+							replicas: 1,
+							status: 'running',
+							port: 8080,
+							public: true,
+							domains: [],
+							memBytes: 0,
+							limitBytes: 0,
+							cpuPct: null,
+							reaches: [],
+						},
+					],
+				},
+			},
 		})
-		renderAt('/w1/apps/p1/settings?part=s1&sec=domains')
-		await userEvent.type(await screen.findByRole('textbox', { name: 'New domain' }), 'shop.example.com')
+		renderAt('/w1/apps/p1/domains')
+		await userEvent.type(await screen.findByRole('textbox', { name: 'Your domain' }), 'shop.example.com')
 		await userEvent.click(screen.getByRole('button', { name: 'More options' }))
 		await userEvent.click(screen.getByRole('checkbox', { name: /Send visitors from http to https/ }))
 		await userEvent.type(screen.getByRole('textbox', { name: 'Only this path' }), '/api')
 		await userEvent.type(screen.getByRole('textbox', { name: 'User name' }), 'team')
 		await userEvent.type(screen.getByLabelText('Password'), 'a-long-password-1')
-		await userEvent.click(screen.getByRole('button', { name: 'Add domain' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Add' }))
 		await waitFor(() =>
 			expect(calls.find((c) => c.method === 'POST' && c.path === `${W}/services/s1/domains`)?.body).toEqual({
 				host: 'shop.example.com',

@@ -282,7 +282,7 @@ describe("a thing's sections", () => {
 
 	it("an app's Settings lists its sections beside the one shown", async () => {
 		api('owner')
-		renderAt('/w1/apps/p1/settings?part=s1')
+		renderAt('/w1/apps/p1/settings')
 		const list = await screen.findByRole('navigation', { name: 'Sections' })
 		for (const label of [
 			'Code & build',
