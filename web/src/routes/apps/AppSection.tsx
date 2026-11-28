@@ -279,13 +279,11 @@ function AppSectionView({
 					</div>
 				)}
 				{section === 'domains' && (
-					<div className="grid grid-cols-1 gap-10">
-						<AppDomains
-							parts={(partsOf.data?.parts ?? [])
-								.filter((x) => x.kind !== 'outside')
-								.map((x) => ({ id: x.id, name: x.name }))}
-						/>
-					</div>
+					<AppDomains
+						parts={(partsOf.data?.parts ?? [])
+							.filter((x) => x.kind !== 'outside')
+							.map((x) => ({ id: x.id, name: x.name, public: x.public }))}
+					/>
 				)}
 				{section === 'way' && (
 					<ProjectStandard

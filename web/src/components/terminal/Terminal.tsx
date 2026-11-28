@@ -172,16 +172,13 @@ export function TerminalBox({
 
 	const minutes = Math.round((opened?.closesAfter ?? 900) / 60)
 	return (
-		<section
-			aria-label={label}
-			className="relative overflow-hidden rounded-xl bg-term text-term-ink ring-1 ring-line"
-		>
+		<section aria-label={label} className="relative overflow-hidden rounded-xl bg-term text-term-ink">
 			<div className="flex items-center justify-between gap-3 border-b border-term-ink/10 px-4 py-2 text-note opacity-90">
 				{t.state.phase === 'closed' ? (
 					<span role="status">{t.state.words}</span>
 				) : open ? (
 					<span>
-						<span className="text-ok" aria-hidden="true">
+						<span className="text-term-ok" aria-hidden="true">
 							●
 						</span>{' '}
 						Connected · closes after {minutes} minutes without input
@@ -191,14 +188,18 @@ export function TerminalBox({
 				)}
 				{t.state.phase === 'closed' ? (
 					REOPEN.has(t.state.reason) && (
-						<button type="button" className="h-6 rounded-md bg-term-ink/10 px-2.5" onClick={t.reopen}>
+						<button
+							type="button"
+							className="h-6 rounded-md px-2 font-semibold hover:bg-term-ink/10"
+							onClick={t.reopen}
+						>
 							Open a new one
 						</button>
 					)
 				) : (
 					<button
 						type="button"
-						className="h-6 rounded-md bg-term-ink/10 px-2.5"
+						className="h-6 rounded-md px-2 font-semibold hover:bg-term-ink/10 disabled:opacity-50"
 						onClick={t.end}
 						disabled={!open}
 					>
@@ -253,7 +254,7 @@ export function TerminalBox({
 				ref={host}
 				role="application"
 				aria-label="Terminal"
-				className={cn('h-105 px-3 py-2', t.state.phase === 'closed' && 'opacity-60')}
+				className={cn('h-96 px-3 py-2', t.state.phase === 'closed' && 'opacity-60')}
 				onContextMenu={(e) => {
 					e.preventDefault()
 					const r = e.currentTarget.getBoundingClientRect()
