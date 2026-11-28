@@ -61,6 +61,19 @@ add_swap() {
 	echo "Added a $SWAP_GB GB swap file: small servers without swap stop apps when memory runs out. (Skip this with --no-swap.)"
 }
 
+# allow_overcommit: Redis saves in the background by forking, which fails
+# when memory is short unless vm.overcommit_memory is 1 (Redis's own docs ask
+# for it, and it logs a warning at every start without it). Written to its
+# own file and applied now (#888).
+allow_overcommit() {
+	printf '%s\n' '# Stackstead: Redis saves in the background (fork), which needs this.' 'vm.overcommit_memory = 1' >/etc/sysctl.d/60-stackstead.conf
+	if sysctl -q -w vm.overcommit_memory=1 >/dev/null 2>&1; then
+		echo "Set vm.overcommit_memory = 1 so Redis can save in the background."
+	else
+		echo "Could not apply vm.overcommit_memory = 1 now. It is saved in /etc/sysctl.d/60-stackstead.conf and applies at the next restart."
+	fi
+}
+
 # update_system: bring the system up to date before installing, keeping
 # existing configuration files, and turn on nightly security updates
 # (issue #418). --no-auto-updates leaves the automatic updates as they were.
@@ -123,6 +136,7 @@ if ! command -v systemctl >/dev/null 2>&1; then
 fi
 
 add_swap
+allow_overcommit
 update_system
 
 if ! command -v docker >/dev/null 2>&1; then
