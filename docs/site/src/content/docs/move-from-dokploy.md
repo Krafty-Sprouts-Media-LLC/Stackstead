@@ -44,7 +44,7 @@ Apps keep answering to their Dokploy names, so an app that connects to `postgres
 
 ## 3. Copy
 
-Choose **Make the project and copy**. Stackstead makes the project and its environments, staged, then copies each service's data straight from the Dokploy server to yours: databases first (Postgres by a dump, Redis by its saved file), then volumes and folders, then the images Dokploy built. Only the services with a domain start, on temporary addresses, so you can try them; workers and scheduled jobs wait for their switch, so nothing runs twice. Dokploy still serves every visitor.
+Choose **Make the project and copy**. Stackstead makes the project and its environments, staged, then copies each service's data straight from the Dokploy server to yours: databases first (Postgres by a dump, Redis by its saved file), then volumes and folders (a Compose stack's named volumes included), then the images Dokploy built. Only the services with a domain start, on temporary addresses, so you can try them; workers and scheduled jobs wait for their switch, so nothing runs twice. Dokploy still serves every visitor.
 
 Each copy is counted on both sides (rows per table, newest row, files and their size), for information.
 
@@ -70,7 +70,7 @@ When every service is switched or left on Dokploy, choose **Finish the move**. S
 
 ## Not yet
 
-- Compose stacks are made, but their volumes are not copied yet, so Stackstead does not switch them: switch a stack by hand, or leave it on Dokploy.
+- Compose stacks are made and their named volumes are copied, each read from the Docker volume Dokploy made for it (found by its Compose labels, never by guessing its name). Stackstead does not switch a stack yet: switch it by hand, or leave it on Dokploy. A stack's bind folders and its anonymous volumes are not copied; copy them by hand.
 - Registry logins are not made for you: add them under Settings, Integrations.
 - An app that reaches a database in another Dokploy environment cannot reach it after the move: each Stackstead environment has its own network.
 - Every environment moves to the one server you chose.

@@ -92,6 +92,19 @@ func (c *copier) copy(ctx context.Context, it proto.ImportItem) (proto.CopyStat,
 		if err = errors.Join(SafePath(it.Name, "/"), SafeName(it.Into)); err == nil {
 			st, err = c.files(ctx, it.Name, it.Into)
 		}
+	case "compose-volume":
+		var src string
+		if src, err = c.composeVolume(ctx, it); err == nil {
+			st, err = c.files(ctx, src, it.Into)
+		}
+		// A stack that runs must have data in its volume; an empty copy from
+		// a running stack is refused, not reported as copied.
+		if err == nil && st.Bytes == 0 {
+			var running bool
+			if running, err = c.stackRunning(ctx, it.Project); err == nil && running {
+				err = fmt.Errorf("the volume %s is empty while %s runs; nothing was copied as a success", it.Name, it.Project)
+			}
+		}
 	case "redis":
 		if err = errors.Join(SafeName(it.Container), SafeName(it.Name), SafeName(it.Into)); err == nil {
 			if err = c.redisSave(ctx, it); err == nil {

@@ -88,6 +88,11 @@ func (c *copier) check(ctx context.Context, it proto.ImportItem) ([]proto.Import
 		if err = errors.Join(SafePath(it.Name, "/"), SafeName(it.Into)); err == nil {
 			out, err = c.checkFiles(ctx, it, it.Name)
 		}
+	case "compose-volume":
+		var src string
+		if src, err = c.composeVolume(ctx, it); err == nil {
+			out, err = c.checkFiles(ctx, it, src)
+		}
 	default:
 		return nil, nil // images and services have nothing to count
 	}
