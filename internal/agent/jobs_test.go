@@ -51,6 +51,20 @@ func TestJobs_WrongPortMessageNamesListeningPort(t *testing.T) {
 	}
 }
 
+func TestJobs_FailedHealthCheckReturnsTheCopysOwnOutput(t *testing.T) {
+	f := newFakeDocker()
+	f.healthErr = errors.New("the copy stopped (exit code 1) before it was ready")
+	r := newReconciler(t, f, t.TempDir())
+	s := svc("aaaaaaaa-0000", "telema:v2", 1)
+	s.Name = "telema"
+	s.Health = proto.HealthCheck{Kind: "http", Port: 3000, Path: "/", Timeout: time.Minute}
+	name := proto.ContainerName(s, 1)
+	res := r.RunJob(context.Background(), job(proto.JobHealth, s, name))
+	if res.OK || !strings.Contains(res.Output, "hello from "+name) {
+		t.Fatalf("health = %+v, want the copy's own output in Output", res)
+	}
+}
+
 func TestJobs_ReleaseOutputReturned(t *testing.T) {
 	f := newFakeDocker()
 	f.execOut, f.execCode = "Migrating: 2026_11_06_add_email\nSQLSTATE[42701]: column already exists\n", 1

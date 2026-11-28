@@ -56,6 +56,8 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 	case proto.JobHealth:
 		for _, name := range j.Old {
 			if err := r.Driver.Health(ctx, name, s.Health, s.Health.Timeout); err != nil {
+				// What the copy itself said is the reason; "exit code 1" alone is not (#896).
+				res.Output = r.copyTail(ctx, name, healthTailLines)
 				return fail("%s", r.healthMessage(ctx, s, name, err))
 			}
 		}
@@ -254,6 +256,30 @@ func (r *Reconciler) stopCopies(ctx context.Context, s proto.DesiredService, old
 		}
 	}
 	return left
+}
+
+// healthTailLines is how many of a failed copy's last lines a deploy keeps.
+const healthTailLines = 40
+
+// copyTail is the last n lines a copy wrote, oldest first, for a deploy that
+// failed at its health check: the copy is stopped afterwards and the deploy
+// would otherwise show only an exit code. It says nothing when the copy's
+// output cannot be read; the failure itself is reported either way.
+func (r *Reconciler) copyTail(ctx context.Context, name string, n int) string {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	ch, err := r.Driver.Logs(ctx, name, time.Time{}, false)
+	if err != nil {
+		return ""
+	}
+	var lines []string
+	for l := range ch {
+		lines = append(lines, l.Text)
+		if len(lines) > n {
+			lines = lines[1:]
+		}
+	}
+	return strings.TrimRight(strings.Join(lines, "\n"), "\n")
 }
 
 // healthMessage says plainly why a copy is not healthy, naming the port the

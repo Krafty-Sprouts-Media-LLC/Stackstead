@@ -521,7 +521,28 @@ func (r *deployRun) buildOne(ctx context.Context, p Plan, server uuid.UUID, arch
 		}
 		job.Push = target
 	}
+	// The deploy log says a build is under way and keeps saying so: a build can
+	// take minutes, and its own lines are in the Build step (#896).
+	began := r.e.d.Now()
+	r.log("Building %s from %s on %s. Its progress is in the Build step.", p.Service.Name, short(b.Commit), b.Repo)
+	stop := make(chan struct{})
+	go func() {
+		t := time.NewTicker(time.Minute)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				r.log("Still building %s (%s so far)", p.Service.Name, minutes(r.e.d.Now().Sub(began).Round(time.Second)))
+			}
+		}
+	}()
 	digest, err := r.e.BuildImage(ctx, server, r.d.ID, job, buildTimeout)
+	close(stop)
+	if err == nil {
+		r.log("Built %s in %s", p.Service.Name, minutes(r.e.d.Now().Sub(began).Round(time.Second)))
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()

@@ -51,7 +51,7 @@ export function Banner({ d, steps, list }: { d: Pipeline; steps: Step[]; list: R
 						<p className="font-semibold text-err">
 							It stopped at {step.toLowerCase()}. The version before is still live.
 						</p>
-						{d.reason && <p className="mt-0.5 text-ink-2">{d.reason}</p>}
+						{d.reason && <p className="mt-0.5 text-ink-2 whitespace-pre-line">{d.reason}</p>}
 						{raw && (
 							<details className="mt-1.5 text-note text-ink-2">
 								<summary className="cursor-pointer underline decoration-line-strong underline-offset-3">

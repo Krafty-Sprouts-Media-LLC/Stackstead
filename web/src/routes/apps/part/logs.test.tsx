@@ -211,3 +211,42 @@ describe('Logs tab: Every part', () => {
 		expect(url.searchParams.get('to')).toBe(TO)
 	})
 })
+
+describe('Logs tab: a part that never ran (#896)', () => {
+	it('shows what the failed copy wrote, kept with its failed deploy', async () => {
+		const NEW = { ...WEB, status: 'new' }
+		api({
+			[`GET ${W}/services/web1`]: serviceBody(NEW),
+			[`GET ${W}/services/web1/deployments`]: {
+				body: {
+					deployments: [
+						{
+							id: 'd1',
+							trigger: 'dashboard',
+							tag: '1',
+							status: 'failed',
+							failedStep: 'health',
+							reason: 'Web stopped',
+							startedBy: 'you',
+							createdAt: '2026-11-28T19:11:00Z',
+							startedAt: null,
+							finishedAt: null,
+						},
+					],
+				},
+			},
+			[`GET ${W}/deployments/d1`]: {
+				body: {
+					id: 'd1',
+					status: 'failed',
+					log: '19:11:27  Checking Web is healthy (http)\n19:11:29  The last lines Web wrote:\nError: DATABASE_URL is not set\nconnect ECONNREFUSED 127.0.0.1:6379\n19:11:31  Failed at health: Web stopped\n',
+					serviceIds: ['web1'],
+				},
+			},
+		})
+		renderAt('/w1/apps/telema/logs?part=Web')
+		expect(await screen.findByText(/From the failed deploy/)).toBeInTheDocument()
+		expect(await screen.findByText(/DATABASE_URL is not set/)).toBeInTheDocument()
+		expect(screen.queryByText(/Failed at health/)).not.toBeInTheDocument()
+	})
+})
