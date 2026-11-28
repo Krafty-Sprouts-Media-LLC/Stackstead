@@ -36,6 +36,8 @@ type StagedChange struct {
 	Target      string     `json:"target"` // the setting or variable name
 	Change      string     `json:"change"` // added, changed or deleted
 	Secret      bool       `json:"secret,omitempty"`
+	// Tried: a service never deployed successfully, but a deploy of it ran and failed.
+	Tried       bool       `json:"tried,omitempty"`
 	Before      string     `json:"before,omitempty"`
 	After       string     `json:"after,omitempty"`
 }
@@ -65,13 +67,25 @@ func Pending(ctx context.Context, q db.Querier, box *secrets.Box, wsID, envID uu
 	}
 	names := map[uuid.UUID]string{}
 	fresh := map[uuid.UUID]bool{} // never deployed: one "added" change, variables included
+	// A part that ran and failed is not "added, nothing runs until its first
+	// deploy" (#902): its changes say a deploy was tried.
+	tried := map[uuid.UUID]bool{}
+	if rows, err := q.Query(ctx, `select distinct unnest(service_ids) from deployments where workspace_id = $1 and environment_id = $2 and status = 'failed'`, wsID, envID); err == nil {
+		for rows.Next() {
+			var id uuid.UUID
+			if rows.Scan(&id) == nil {
+				tried[id] = true
+			}
+		}
+		rows.Close()
+	}
 	var out []StagedChange
 	for _, s := range svcs {
 		id := s.ID
 		names[id] = s.Name
 		if s.LiveSettings == nil {
 			fresh[id] = true
-			out = append(out, StagedChange{ID: "service:" + id.String(), Kind: KindService, ServiceID: &id, ServiceName: s.Name, Target: s.Name, Change: "added", After: s.Image + ":" + s.Tag})
+			out = append(out, StagedChange{ID: "service:" + id.String(), Kind: KindService, ServiceID: &id, ServiceName: s.Name, Target: s.Name, Change: "added", After: s.Image + ":" + s.Tag, Tried: tried[id]})
 			continue
 		}
 		if s.LiveTag != "" && (s.Tag != s.LiveTag || s.Image != s.LiveImage) {

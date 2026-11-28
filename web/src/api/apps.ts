@@ -143,6 +143,8 @@ export type StagedChange = {
 	secret?: boolean
 	before?: string
 	after?: string
+	/** A part never deployed successfully, but a deploy of it ran and failed. */
+	tried?: boolean
 }
 
 const base = (ws: string) => `/api/v1/workspaces/${ws}`

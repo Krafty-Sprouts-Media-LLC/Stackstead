@@ -6,6 +6,7 @@
 package deploys
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -124,6 +125,7 @@ type Request struct {
 	CommitMessage string // the pushed commit's message, kept on the deployment
 	Delivery      string // the GitHub delivery that asked for it
 	rollback      map[uuid.UUID]ServiceSnapshot
+	along         map[uuid.UUID]bool            // databases a dashboard deploy took along; a tag typed for the deploy is not theirs (#902)
 	refresh       bool                          // with rollback: what runs now, variables read again, nothing else changed
 	images        map[uuid.UUID]BuiltImage      // services to build from Git, with their commit
 	fixed         map[uuid.UUID]ServiceSnapshot // a retry deploys what the attempt before planned
@@ -371,6 +373,19 @@ func (e *Engine) Create(ctx context.Context, q db.Querier, req Request) (uuid.UU
 	if err != nil {
 		return uuid.Nil, err
 	}
+	if req.IncludeStaged && req.rollback == nil && req.Trigger == TriggerDashboard {
+		more, err := newLinkedDatabases(ctx, q, req.WorkspaceID, svcs)
+		if err != nil {
+			return uuid.Nil, err
+		}
+		for _, m := range more {
+			if req.along == nil {
+				req.along = map[uuid.UUID]bool{}
+			}
+			req.along[m.ID] = true
+		}
+		svcs = append(more, svcs...)
+	}
 	tag := strings.TrimSpace(req.Tag)
 	if tag == "" && !req.IncludeStaged && req.rollback == nil && req.Trigger != TriggerGit && len(req.images) == 0 && len(req.tags) == 0 {
 		return uuid.Nil, actions.Invalid("Give the image tag to deploy, for example v2.3.1.")
@@ -386,6 +401,12 @@ func (e *Engine) Create(ctx context.Context, q db.Querier, req Request) (uuid.UU
 	shown := tag
 	if shown == "" {
 		shown = svcs[0].Tag
+		for _, s := range svcs {
+			if s.Kind != services.KindDatabase {
+				shown = s.Tag
+				break
+			}
+		}
 		// Each part's own tag (promote): the first part's, without its digest.
 		for _, s := range svcs {
 			if t := req.tags[s.ID]; t != "" {
@@ -717,7 +738,7 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 		default:
 			snap = ServiceSnapshot{Image: s.LiveImage, Tag: s.LiveTag, Settings: *s.LiveSettings}
 		}
-		if tag != "" {
+		if tag != "" && !req.along[s.ID] {
 			snap.Tag = tag
 		}
 		if t := req.tags[s.ID]; t != "" {
@@ -774,15 +795,47 @@ func Version(commit, tag string) string {
 
 // Check runs the pre-deploy checks for a request without deploying.
 func (e *Engine) Check(ctx context.Context, req Request) ([]Problem, error) {
-	svcs, _, err := targets(ctx, e.d.Pool, req)
+	svcs, _, err := targets(ctx, e.d.Pool, withGroup(ctx, e.d.Pool, req))
 	if err != nil {
 		return nil, err
+	}
+	if req.IncludeStaged && req.rollback == nil {
+		more, err := newLinkedDatabases(ctx, e.d.Pool, req.WorkspaceID, svcs)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range more {
+			if req.along == nil {
+				req.along = map[uuid.UUID]bool{}
+			}
+			req.along[m.ID] = true
+		}
+		svcs = append(more, svcs...)
 	}
 	plans, err := e.plan(ctx, e.d.Pool, req, svcs, req.Tag, nil)
 	if err != nil {
 		return nil, err
 	}
 	return e.problems(ctx, plans), nil
+}
+
+// Along names the databases a dashboard deploy of the request takes along,
+// because they were added and never deployed (#902): the deploy dialog says
+// so before anything starts.
+func (e *Engine) Along(ctx context.Context, req Request) ([]string, error) {
+	svcs, _, err := targets(ctx, e.d.Pool, withGroup(ctx, e.d.Pool, req))
+	if err != nil {
+		return nil, err
+	}
+	more, err := newLinkedDatabases(ctx, e.d.Pool, req.WorkspaceID, svcs)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(more))
+	for _, m := range more {
+		out = append(out, m.Name)
+	}
+	return out, nil
 }
 
 func (e *Engine) problems(ctx context.Context, plans []Plan) []Problem {
@@ -826,6 +879,10 @@ func (r *deployRun) steps(ctx context.Context) error {
 		}
 		svcs = append(svcs, s)
 	}
+	// Databases come first, so each is up before the parts that use it.
+	slices.SortStableFunc(svcs, func(a, b services.Service) int {
+		return cmp.Compare(boolInt(b.Kind == services.KindDatabase), boolInt(a.Kind == services.KindDatabase))
+	})
 	if err := e.d.Pool.QueryRow(bg, `select name, git_branch from environments where id = $1`, d.EnvironmentID).Scan(&r.envName, &r.branch); err != nil {
 		return err
 	}
@@ -863,8 +920,17 @@ func (r *deployRun) steps(ctx context.Context) error {
 	for _, p := range plans {
 		snaps[p.Service.ID] = p.Snapshot
 	}
-	shown := plans[0].Snapshot.Tag
-	if b, ok := built[plans[0].Service.ID]; ok {
+	// What the deploy is called is its first part that is not a database: a
+	// database taken along must not name the app's version (#902).
+	lead := plans[0]
+	for _, p := range plans {
+		if p.Service.Kind != services.KindDatabase {
+			lead = p
+			break
+		}
+	}
+	shown := lead.Snapshot.Tag
+	if b, ok := built[lead.Service.ID]; ok {
 		shown = short(b.Commit)
 	}
 	raw, _ := json.Marshal(snaps)
@@ -1029,6 +1095,23 @@ func (r *deployRun) steps(ctx context.Context) error {
 			}
 			return err
 		}
+		checked := map[uuid.UUID]bool{}
+		check := func(p Plan) error {
+			key := "start:" + p.Service.ID.String()
+			r.log("Checking %s is healthy (%s)", p.Service.Name, p.Desired.Health.Kind)
+			if _, err := job(proto.JobHealth, p.Desired, started[p.Service.ID], p.Desired.Health.Timeout+30*time.Second); err != nil {
+				msg := ""
+				var se stepError
+				if errors.As(err, &se) {
+					msg = variables.MaskValues(r.secret, se.msg)
+				}
+				_ = e.steps.Finish(bg, d.ID, key, StepFailed, msg)
+				return err
+			}
+			checked[p.Service.ID] = true
+			_ = e.steps.Finish(bg, d.ID, key, StepSucceeded, "")
+			return nil
+		}
 		for _, p := range plans {
 			if err := sub(p, func() error {
 				if p.Desired.Schedule != "" {
@@ -1042,23 +1125,20 @@ func (r *deployRun) steps(ctx context.Context) error {
 			}); err != nil {
 				return err
 			}
+			// A database is waited for until healthy before the next part starts (#902).
+			if p.Service.Kind == services.KindDatabase && p.Desired.Schedule == "" {
+				if err := check(p); err != nil {
+					return err
+				}
+			}
 		}
 		for _, p := range plans {
-			if p.Desired.Schedule != "" {
+			if p.Desired.Schedule != "" || checked[p.Service.ID] {
 				continue
 			}
-			key := "start:" + p.Service.ID.String()
-			r.log("Checking %s is healthy (%s)", p.Service.Name, p.Desired.Health.Kind)
-			if _, err := job(proto.JobHealth, p.Desired, started[p.Service.ID], p.Desired.Health.Timeout+30*time.Second); err != nil {
-				msg := ""
-				var se stepError
-				if errors.As(err, &se) {
-					msg = variables.MaskValues(r.secret, se.msg)
-				}
-				_ = e.steps.Finish(bg, d.ID, key, StepFailed, msg)
+			if err := check(p); err != nil {
 				return err
 			}
-			_ = e.steps.Finish(bg, d.ID, key, StepSucceeded, "")
 		}
 		return nil
 	}); err != nil {
@@ -1843,4 +1923,43 @@ func copiesShareFiles(p Plan) []Problem {
 		ToDo:    "Keep it if each copy writes its own files. Otherwise run one copy, or turn on One copy at a time.",
 		Warning: true,
 	}}
+}
+
+// boolInt is 1 for true, for sorting.
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// newLinkedDatabases lists the databases the services are linked to that
+// were added but never deployed: a dashboard deploy takes them along and
+// starts them first, so a part is never started against a database that
+// does not exist yet (#902).
+func newLinkedDatabases(ctx context.Context, q db.Querier, ws uuid.UUID, svcs []services.Service) ([]services.Service, error) {
+	ids := make([]uuid.UUID, 0, len(svcs))
+	for _, s := range svcs {
+		ids = append(ids, s.ID)
+	}
+	rows, err := q.Query(ctx, `select distinct d.id from database_links l join services d on d.id = l.database_id
+		join services s on s.id = l.service_id
+		where l.service_id = any($1) and d.workspace_id = $2 and d.kind = 'database' and d.live_settings is null
+		and d.environment_id = s.environment_id and d.id <> all($1) order by d.id`, ids, ws)
+	if err != nil {
+		return nil, err
+	}
+	dbs, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return nil, err
+	}
+	var out []services.Service
+	for _, id := range dbs {
+		d, err := services.Get(ctx, q, actions.Actor{Kind: actions.ActorSystem}, ws, id)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, nil
 }

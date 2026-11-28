@@ -241,9 +241,9 @@ export const deployCheckQuery = (ws: string, unit: DeployUnit, tag: string) =>
 	queryOptions({
 		queryKey: ['deploy-check', ws, unit.kind, unit.id, tag],
 		queryFn: () =>
-			api<{ problems: Problem[] }>(
+			api<{ problems: Problem[]; also?: string[] }>(
 				`${base(ws)}/${unit.kind}/${unit.id}/deploy-check${tag ? `?tag=${encodeURIComponent(tag)}` : ''}`,
-			).then((r) => r.problems),
+			).then((r) => ({ problems: r.problems, also: r.also ?? [] })),
 		staleTime: 0,
 		gcTime: 0,
 	})
