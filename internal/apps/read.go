@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 )
@@ -107,7 +108,32 @@ func folderOf(p string) string {
 }
 
 // Read reads a repository's default branch and proposes the app it holds.
+// Every list in the proposal is sent as a list, never null: a repository
+// with no example file has no variables (#897).
 func Read(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
+	p, err := readProposal(ctx, r, repo)
+	if p.Found == nil {
+		p.Found = []string{}
+	}
+	if p.Parts == nil {
+		p.Parts = []Part{}
+	}
+	if p.Vars == nil {
+		p.Vars = []Var{}
+	}
+	if p.Notes == nil {
+		p.Notes = []compose.ReportLine{}
+	}
+	if p.Warnings == nil {
+		p.Warnings = []string{}
+	}
+	if p.Todo == nil {
+		p.Todo = []string{}
+	}
+	return p, err
+}
+
+func readProposal(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 	ctx, cancel := context.WithTimeout(ctx, readFor)
 	defer cancel()
 	p := Proposal{Repo: repo, Name: displayName(repo.FullName), Found: []string{"Read the repository"}}
