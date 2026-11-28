@@ -32,6 +32,9 @@ type ImportItem struct {
 	// Name is the volume name, folder path, appName or image; for redis, the
 	// Dokploy volume that holds its dump.rdb.
 	Name string `json:"name"`
+	// Project is the Compose project of a volume of a stack (compose-volume):
+	// the stack's appName, which its volumes carry as a Docker label.
+	Project string `json:"project,omitempty"`
 	// Container is the running Dokploy container of a database.
 	Container string `json:"container,omitempty"`
 	// User and DBName are a Postgres database's user and main database.

@@ -396,7 +396,7 @@ func mapMounts(env dokploy.Environment, service, server string, ms []dokploy.Mou
 func mapCompose(p dokploy.Project, env dokploy.Environment, c dokploy.Compose, file string) Item {
 	it := appBase(env, "compose", c.ComposeID, c.Name)
 	it.DokployServerID = serverOf(c.ServerID)
-	it.Becomes = Becomes{Kind: "compose", Name: c.Name, Alias: c.AppName, ComposeFile: file, ComposeType: c.ComposeType}
+	it.Becomes = Becomes{Kind: "compose", Name: c.Name, Alias: c.AppName, ComposeFile: file, ComposeType: c.ComposeType, Volumes: composeVolumes(file)}
 	it.Becomes.Vars, _ = ResolveVariables(p.Env, env.Env, c.Env)
 	it.Grade = Comes
 	plan, err := compose.PlanWith(context.Background(), []byte(file), nil, compose.Options{

@@ -295,12 +295,17 @@ func (s *session) plan(chosen func(storedItem) bool, containers map[string]strin
 			p.dbs = append(p.dbs, w)
 			continue
 		}
-		for _, v := range b.Volumes {
-			into := deploys.VolumeName(env, stacksteadName(v.Name, 63))
-			if v.FromHost != "" {
-				w.parts = append(w.parts, proto.ImportItem{ID: it.ID.String(), Kind: "bind", Name: v.FromHost, Into: into})
-			} else if v.FromName != "" {
-				w.parts = append(w.parts, proto.ImportItem{ID: it.ID.String(), Kind: "volume", Name: v.FromName, Into: into})
+		if b.Kind == "compose" {
+			// A stack's volumes are read by their Compose labels (#748).
+			w.parts = append(w.parts, composeVolumeParts(it.ID.String(), b.Alias, b.Volumes, env)...)
+		} else {
+			for _, v := range b.Volumes {
+				into := deploys.VolumeName(env, stacksteadName(v.Name, 63))
+				if v.FromHost != "" {
+					w.parts = append(w.parts, proto.ImportItem{ID: it.ID.String(), Kind: "bind", Name: v.FromHost, Into: into})
+				} else if v.FromName != "" {
+					w.parts = append(w.parts, proto.ImportItem{ID: it.ID.String(), Kind: "volume", Name: v.FromName, Into: into})
+				}
 			}
 		}
 		if len(w.parts) > 0 {
