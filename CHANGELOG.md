@@ -7,6 +7,34 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-11-28
+
+The whole dashboard in the new design: every screen that has a drawing now matches it. Compose imports carry more over, and moving in from Dokploy copies a Compose stack's volumes. Update with the **Update** button; helpers update themselves.
+
+### Changed
+- **Every drawn screen matches the new design** ([#811](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/811)), each checked against its drawing at desktop and phone width: Home, Apps, Deployments, Servers, one server, Add a server, Backups, Alerts, Addresses, Activity and Settings, and an app's Overview and every tab. What you will notice most:
+  - **An app's Settings is one page** for the whole app, not one per part. Code & build, health, addresses and deploys are the main part's; another part's settings follow, named for it; Parts & resources lists every part, databases included. Each part's own variables are on the **Variables** tab, and a domain's extra options (www, Cloudflare, a path, a password) under **More options** on the **Domains** tab.
+  - **Domains**: a line per address with when its certificate renews and its upload limit as a switch (10 MB, 40 MB, 100 MB, 1 GB).
+  - **Add a server** shows the command to run at once, and a new one when you change the name.
+  - **Alerts** carry their level (Wake me, Tell me today, Just keep it).
+  - **One server's page**: the chart under the figures, and what runs there as a line per app with its share of the server.
+  - **Databases are named by engine and version** (PostgreSQL 18, Valkey 8) in Apps and Backups.
+  - Every Settings page uses the drawing's layout, and switches are green when on.
+- **The Logs tab opens onto the last hour of every part** ([#833](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/833)).
+- **Add an app: a variable an app asks for can be left empty** ([#810](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/810)) with **Leave it empty**, when the app runs without it.
+
+### Added
+- **Compose files: the secrets a file asks for are made on import** ([#746](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/746)): a required variable whose name looks like a secret gets a new random value (`APP_KEY` as Laravel expects it). A value the environment already has is never replaced, and the plan never shows a value.
+- **Compose files: `x-stackstead` settings carry over** ([#747](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/747)): `one-copy-at-a-time`, `deploy-group` and the group's `release-step`.
+- **Moving in from Dokploy copies a Compose stack's named volumes** ([#748](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/748)), found by Docker's Compose labels. A volume is copied only when exactly one matches; otherwise the move says what it found and copies nothing.
+- **The groundwork for an app's Files tab** ([#815](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/815)): the server side of listing, reading, uploading and downloading files inside an app's volumes, each in a short-lived container that mounts only that volume. The tab itself comes in a later release.
+
+### Fixed
+- **Settings no longer goes blank** when the assistant's settings come back without a model list ([#856](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/856)).
+- **The assistant's answers and the release notes show their formatting** ([#818](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/818)) instead of raw `**` and `###`. Only `https://` links and the dashboard's own links stay links.
+- **A server not reporting says No live data** under each figure on the Servers list.
+- **Seven boxes in Add an app drew no background** (a colour the theme did not have); a check now fails on any such colour.
+
 ## [1.3.3] - 2026-11-28
 
 The deploy page in the new design, and an app's temporary address on its Overview. Update with the **Update** button; helpers update themselves.
