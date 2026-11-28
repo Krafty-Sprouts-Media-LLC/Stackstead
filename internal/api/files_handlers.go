@@ -90,7 +90,7 @@ func (s *server) streamDownload(w http.ResponseWriter, r *http.Request, t filesv
 		WriteError(w, err, s.Logf)
 		return
 	}
-	defer body.Close()
+	defer func() { _ = body.Close() }()
 	buf := make([]byte, 32<<10)
 	n, err := body.Read(buf)
 	if err != nil && err != io.EOF {

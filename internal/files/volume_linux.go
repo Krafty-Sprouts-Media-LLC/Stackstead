@@ -126,7 +126,7 @@ func (v *Volume) List(rel string) ([]proto.FileEntry, bool, error) {
 		return nil, false, err
 	}
 	dir := os.NewFile(uintptr(fd), "dir") // owns fd from here
-	defer dir.Close()
+	defer func() { _ = dir.Close() }()
 	names, err := dir.ReadDir(-1)
 	if err != nil {
 		return nil, false, err
@@ -153,7 +153,7 @@ func (v *Volume) Read(rel string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer unix.Close(dfd)
+	defer func() { _ = unix.Close(dfd) }()
 	st, err := stat(dfd, name)
 	if err != nil {
 		return nil, openErr(err, name)
@@ -169,7 +169,7 @@ func (v *Volume) Read(rel string) ([]byte, error) {
 		return nil, openErr(err, name)
 	}
 	f := os.NewFile(uintptr(fd), name)
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	b, err := io.ReadAll(io.LimitReader(f, proto.FilesMaxText+1))
 	if err != nil {
 		return nil, err
@@ -189,7 +189,7 @@ func (v *Volume) Write(rel string, b []byte) error {
 	if err != nil {
 		return err
 	}
-	defer unix.Close(dfd)
+	defer func() { _ = unix.Close(dfd) }()
 	if st, err := stat(dfd, name); err == nil && kindOf(st.Mode) != "file" {
 		return fmt.Errorf("%s is not a file, so it cannot be written as text", name)
 	}
@@ -198,7 +198,7 @@ func (v *Volume) Write(rel string, b []byte) error {
 		return openErr(err, name)
 	}
 	f := os.NewFile(uintptr(fd), name)
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	_, err = f.Write(b)
 	return err
 }
@@ -209,7 +209,7 @@ func (v *Volume) Mkdir(rel string) error {
 	if err != nil {
 		return err
 	}
-	defer unix.Close(dfd)
+	defer func() { _ = unix.Close(dfd) }()
 	if err := unix.Mkdirat(dfd, name, 0o755); err != nil {
 		if errors.Is(err, unix.EEXIST) {
 			return fmt.Errorf("%s already exists", name)
@@ -225,12 +225,12 @@ func (v *Volume) Rename(from, to string) error {
 	if err != nil {
 		return err
 	}
-	defer unix.Close(fdFrom)
+	defer func() { _ = unix.Close(fdFrom) }()
 	fdTo, nameTo, err := v.parentOf(to)
 	if err != nil {
 		return err
 	}
-	defer unix.Close(fdTo)
+	defer func() { _ = unix.Close(fdTo) }()
 	if _, err := stat(fdFrom, nameFrom); err != nil {
 		return openErr(err, nameFrom)
 	}
@@ -250,7 +250,7 @@ func (v *Volume) Delete(rel string) error {
 	if err != nil {
 		return err
 	}
-	defer unix.Close(dfd)
+	defer func() { _ = unix.Close(dfd) }()
 	st, err := stat(dfd, name)
 	if err != nil {
 		return openErr(err, name)
@@ -270,7 +270,7 @@ func removeTree(dirfd int, name string) error {
 	d := os.NewFile(uintptr(fd), name)
 	entries, err := d.ReadDir(-1)
 	if err != nil {
-		d.Close()
+		_ = d.Close()
 		return err
 	}
 	for _, e := range entries {
@@ -284,11 +284,11 @@ func removeTree(dirfd int, name string) error {
 			err = unix.Unlinkat(fd, e.Name(), 0)
 		}
 		if err != nil {
-			d.Close()
+			_ = d.Close()
 			return err
 		}
 	}
-	d.Close()
+	_ = d.Close()
 	return unix.Unlinkat(dirfd, name, unix.AT_REMOVEDIR)
 }
 
@@ -299,7 +299,7 @@ func (v *Volume) OpenFile(rel string) (*os.File, int64, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	defer unix.Close(dfd)
+	defer func() { _ = unix.Close(dfd) }()
 	st, err := stat(dfd, name)
 	if err != nil {
 		return nil, 0, openErr(err, name)
@@ -323,7 +323,7 @@ func (v *Volume) WriteFrom(rel string, r io.Reader, size int64) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer unix.Close(dfd)
+	defer func() { _ = unix.Close(dfd) }()
 	if st, err := stat(dfd, name); err == nil && kindOf(st.Mode) != "file" {
 		return 0, fmt.Errorf("%s is not a file, so it cannot be replaced", name)
 	}
@@ -366,7 +366,7 @@ func (v *Volume) TarGz(rel string, w io.Writer, includeSecret bool) error {
 	if err != nil {
 		return err
 	}
-	defer unix.Close(dfd)
+	defer func() { _ = unix.Close(dfd) }()
 	gz := gzip.NewWriter(w)
 	tw := tar.NewWriter(gz)
 	if rel != "" {

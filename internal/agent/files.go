@@ -231,7 +231,7 @@ func runStreamed(v *files.Volume, op, p, flag string, stdin io.Reader, stdout, s
 		if err != nil {
 			return fail(err)
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		if _, err := io.Copy(stdout, f); err != nil {
 			return fail(err)
 		}
@@ -275,7 +275,7 @@ func runFilesIn(dir string, args []string, stdin io.Reader, stdout, stderr io.Wr
 	if err != nil {
 		return answer(proto.FilesResult{Error: err.Error()})
 	}
-	defer v.Close()
+	defer func() { _ = v.Close() }()
 	if streamedOp(op) {
 		return runStreamed(v, op, p, to, stdin, stdout, stderr)
 	}
