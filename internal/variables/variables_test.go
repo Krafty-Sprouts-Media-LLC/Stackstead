@@ -310,3 +310,25 @@ func TestReveal_LoggedAdminOnly(t *testing.T) {
 		t.Fatal("revealing was not recorded in Activity")
 	}
 }
+
+// #899: a value copied from the repository's example never replaces an
+// address Stackstead sets; one the person typed still does.
+func TestResolve_CopiedExampleNeverReplacesAutomatic(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	if err := variables.Insert(ctx, f.pool, f.box, f.ws, f.env, nil, "DATABASE_URL", "postgresql://u:p@localhost:5432/x", variables.Meta{Version: 1, Secret: true, FromExample: true}); err != nil {
+		t.Fatal(err)
+	}
+	f.set(t, map[string]any{"name": "REDIS_URL", "value": "redis://typed"})
+	auto := map[string]variables.Automatic{
+		"DATABASE_URL": {Value: "postgres://linked", Secret: true},
+		"REDIS_URL":    {Value: "redis://linked", Secret: true},
+	}
+	r := f.resolve(t, f.web, variables.Next, auto)
+	if r.Env["DATABASE_URL"] != "postgres://linked" || r.Sources["DATABASE_URL"] != variables.FromAutomatic {
+		t.Fatalf("DATABASE_URL = %q from %s, want the linked address", r.Env["DATABASE_URL"], r.Sources["DATABASE_URL"])
+	}
+	if r.Env["REDIS_URL"] != "redis://typed" {
+		t.Fatalf("REDIS_URL = %q, want the typed value", r.Env["REDIS_URL"])
+	}
+}
