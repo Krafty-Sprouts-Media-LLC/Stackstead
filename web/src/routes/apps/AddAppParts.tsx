@@ -42,7 +42,7 @@ export const isException = (p: Part) => p.kind !== 'left-out' && p.what.startsWi
 function PartIcon({ part }: { part: Part }) {
 	const Icon = part.public ? GlobeIcon : part.kind === 'database' ? DatabaseIcon : BoxIcon
 	return (
-		<span className="grid size-7.5 shrink-0 place-items-center rounded-lg bg-fill text-ink-2">
+		<span className="grid size-7.5 shrink-0 place-items-center rounded-full bg-fill text-ink-3">
 			<Icon className="size-4" aria-hidden="true" />
 		</span>
 	)
@@ -82,8 +82,18 @@ export function PartRow({
 			<PartIcon part={p} />
 			<div className="min-w-0 flex-1">
 				<p className="flex flex-wrap items-center gap-2">
-					<b className="font-semibold">{p.name}</b>
-					<Tag className={exception ? 'bg-warn-soft text-warn-ink' : undefined}>{mark}</Tag>
+					<b className="font-semibold">{p.kind === 'database' ? engineName(p) : p.name}</b>
+					<Tag
+						className={
+							exception
+								? 'bg-warn-soft text-warn-ink'
+								: p.kind === 'database'
+									? 'bg-ok-soft text-ok'
+									: undefined
+						}
+					>
+						{mark}
+					</Tag>
 				</p>
 				<p className="mt-0.5 text-note text-ink-3">{plain(p.what)}</p>
 				<div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-note">
@@ -241,4 +251,18 @@ export function LeftOutCard({
 			</div>
 		</div>
 	)
+}
+
+/** A database by what it is, as the drawing names it: "Redis 8", "PostgreSQL 18". */
+function engineName(p: Part): string {
+	const names: Record<string, string> = {
+		postgres: 'PostgreSQL',
+		redis: 'Redis',
+		valkey: 'Valkey',
+		mysql: 'MySQL',
+		mariadb: 'MariaDB',
+		mongo: 'MongoDB',
+	}
+	const n = p.engine ? (names[p.engine] ?? p.engine) : p.name
+	return p.version ? `${n} ${p.version.split('.')[0]}` : n
 }

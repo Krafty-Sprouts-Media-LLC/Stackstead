@@ -81,6 +81,28 @@ describe('the dashboard', () => {
 		expect(hits).toEqual([])
 	})
 
+	// #811: `bg-fill` named a colour the theme did not have, so seven boxes drew no
+	// background and the page looked unlike the drawing with no error anywhere.
+	it('every colour a class names is one the theme has', () => {
+		const theme = read('styles.css')
+		const known = new Set([...theme.matchAll(/--color-([a-z0-9-]+):/g)].map((m) => m[1]))
+		const keyword = new Set(['transparent', 'current', 'inherit', 'none', 'white', 'black'])
+		// Components only: the stylesheet's own CSS properties (text-shadow, stroke-dashoffset) are not classes.
+		const hits = [...TOKEN_FILES]
+			.filter((f) => f.endsWith('.tsx'))
+			.flatMap((f) =>
+				[
+					...stripCommentsForColours(read(f)).matchAll(
+						/(?<![\w-])(?:[a-z-]+:)*(bg|text|border|ring|stroke|fill|divide|decoration|outline)-([a-z][a-z0-9-]*?)(?:\/\d+)?(?![\w-])/g,
+					),
+				]
+					.map((m) => [m[1], m[2]] as const)
+					.filter(([kind, name]) => looksLikeColour(kind, name) && !known.has(name) && !keyword.has(name))
+					.map(([kind, name]) => `${f}: ${kind}-${name}`),
+			)
+		expect([...new Set(hits)]).toEqual([])
+	})
+
 	it('uses no retired piece', () => {
 		const hits = files
 			.filter((f) => !GUARD.has(f))
@@ -108,3 +130,24 @@ describe('the parity map', () => {
 		expect(PARITY.filter((s) => s.files.length === 0).map((s) => s.path)).toEqual([])
 	})
 })
+
+/** Comments hold prose like "text-ok" in explanations; only code counts. */
+function stripCommentsForColours(src: string): string {
+	return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1')
+}
+
+/** Utilities that share a colour's prefix but are not colours: sizes, widths, styles, places. */
+const NOT_COLOUR: Record<string, RegExp> = {
+	bg: /^(clip-|origin-|blend-|repeat|no-repeat|fixed|local|scroll|cover|contain|center|top|bottom|left|right|linear|radial|conic|gradient|none$)/,
+	text: /^(title|title-s|head|h2|ui|note|more|tag|xs|sm|base|lg|xl|\d*xl|left|right|center|justify|start|end|wrap|nowrap|balance|pretty|ellipsis|clip)$/,
+	border: /^(x|y|t|b|l|r|s|e|\d|solid|dashed|dotted|double|hidden|none|collapse|separate|spacing)/,
+	ring: /^(\d|inset|offset)/,
+	stroke: /^\d/,
+	fill: /^none$/,
+	divide: /^(x|y|\d|solid|dashed|dotted|double|none)/,
+	decoration: /^(\d|solid|dashed|dotted|double|wavy|from-font|auto|clone|slice)/,
+	outline: /^(\d|none|hidden|dashed|dotted|double|solid|offset)/,
+}
+function looksLikeColour(kind: string, name: string): boolean {
+	return !NOT_COLOUR[kind]?.test(name)
+}

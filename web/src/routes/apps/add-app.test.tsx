@@ -156,6 +156,36 @@ describe('Add an app', () => {
 		expect(o.refetchOnWindowFocus).toBe(false)
 	})
 
+	it('an optional key can be left empty, and the deploy goes ahead without it (#810)', async () => {
+		const calls = api({
+			'POST /api/v1/workspaces/w1/apps': {
+				body: {
+					projectId: 'p1',
+					environmentId: 'e1',
+					groupId: 'g1',
+					serviceIds: ['v1'],
+					databaseIds: [],
+					services: { app: 'v1' },
+				},
+			},
+			'POST /api/v1/workspaces/w1/groups/g1/deploy': { body: { deploymentId: 'd1' } },
+		})
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		await userEvent.click(await screen.findByRole('button', { name: 'Leave it empty' }))
+		expect(screen.getByText(/Left empty: Happy starts without it/)).toBeInTheDocument()
+		expect(screen.getByText('All set, 1 left empty')).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await waitFor(() =>
+			expect(
+				calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')?.body,
+			).toMatchObject({
+				empty: ['FAL_KEY'],
+			}),
+		)
+	})
+
 	it('waits for the port of a part on the web (review 14)', async () => {
 		api({
 			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
@@ -341,10 +371,10 @@ describe('Add an app', () => {
 		})
 		renderAt('/w1/new/app')
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
-		expect(await screen.findByText('1 for Happy')).toBeInTheDocument()
+		expect(await screen.findByText('1 item for Happy')).toBeInTheDocument()
 		await userEvent.click(screen.getByRole('switch', { name: 'Keep nginx anyway' }))
 		expect(await screen.findByText('Exception')).toBeInTheDocument()
-		expect(screen.queryByText('1 for Happy')).not.toBeInTheDocument()
+		expect(screen.queryByText('1 item for Happy')).not.toBeInTheDocument()
 	})
 
 	it('asks for a server, then for GitHub, first', async () => {
