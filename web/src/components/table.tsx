@@ -26,8 +26,7 @@ export function Table<T>({
 	empty: ReactNode
 	label?: string
 }) {
-	if (rows.length === 0)
-		return <p className="rounded-2xl px-6 py-8 text-center text-ink-2 ring-1 ring-line">{empty}</p>
+	if (rows.length === 0) return <p className="py-9 text-center text-ink-3">{empty}</p>
 	return (
 		// relative: a hidden (sr-only) header is placed against this box, not the page.
 		<div className="relative overflow-x-auto">

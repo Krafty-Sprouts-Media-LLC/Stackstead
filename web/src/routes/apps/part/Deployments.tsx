@@ -6,12 +6,11 @@ import { RotateCcwIcon } from 'lucide-react'
 import { useState } from 'react'
 import type { Service } from '@/api/apps'
 import { FormError } from '@/auth/layout'
-import type { DotTone } from '@/components/dot'
+import { Dot, type DotTone } from '@/components/dot'
 import { Empty } from '@/components/empty'
 import { Go } from '@/components/link'
-import { Section } from '@/components/section'
+import { MORE, Section } from '@/components/section'
 import { StateWord } from '@/components/state'
-import { Table } from '@/components/table'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -107,86 +106,64 @@ export function DeploymentsTab({ s, onDeploy }: { s: Service; onDeploy: () => vo
 						action={can && <Button onClick={onDeploy}>Deploy now</Button>}
 					/>
 				) : (
-					<Table
-						label="Deployments"
-						rows={list}
-						rowKey={(d) => d.id}
-						empty=""
-						cols={[
-							{
-								id: 'status',
-								h: 'Status',
-								cell: (d) => {
-									const [t, word] = depStatus(d.status)
-									return <StateWord tone={t}>{d === current ? 'Live' : word}</StateWord>
-								},
-							},
-							{
-								id: 'tag',
-								h: 'Version',
-								cell: (d) => (
-									<>
-										<span className="mr-2 text-note text-ink-3">
-											{d.source === 'git' ? 'Built from Git' : 'From registry'}
-										</span>
-										<Go
-											href={`/${w.id}/deployments/${d.id}`}
-											className="font-mono text-note underline decoration-line-strong underline-offset-2 hover:decoration-ink"
-										>
-											{d.source === 'git' && d.commit ? d.commit.slice(0, 7) : d.tag}
-										</Go>
-										{d.commitMessage && (
-											<span className="block max-w-85 truncate text-ui text-ink" title={d.commitMessage}>
-												{d.commitMessage}
+					// v6's deploy rows (redesign/v6 apps.js depRow): the state's icon, what was
+					// deployed, one line of where it came from, who, when and how long, and its actions.
+					<ul aria-label="Deployments" className="divide-y divide-line">
+						{list.map((d) => {
+							const [t, word] = depStatus(d.status)
+							const live = d === current
+							return (
+								<li key={d.id} className="flex items-start gap-3 py-3.5 first:pt-0">
+									<Dot tone={live ? 'ok' : t} className="mt-1.5" />
+									<div className="min-w-0 flex-1">
+										<p className="font-semibold break-words">
+											{d.commitMessage || (d.source === 'git' && d.commit ? d.commit.slice(0, 7) : d.tag)}
+										</p>
+										<p className="mt-px flex flex-wrap gap-x-2.5 text-more text-ink-3">
+											<span className={cn('font-medium', live ? 'text-ok' : TONE_INK[t])}>
+												{live ? 'Live' : word}
 											</span>
-										)}
-										{d.label && <span className="block text-note text-ink-3">{d.label}</span>}
+											<span>{d.source === 'git' ? 'Built from Git' : 'From registry'}</span>
+											<Go
+												href={`/${w.id}/deployments/${d.id}`}
+												className="font-mono underline decoration-line-strong underline-offset-2 hover:text-ink"
+											>
+												{d.source === 'git' && d.commit ? d.commit.slice(0, 7) : d.tag.split('@')[0]}
+											</Go>
+											<span>
+												{d.startedBy || (TRIGGER_WORD[d.trigger] ?? d.trigger)}, {ago(d.createdAt)}
+											</span>
+											{d.finishedAt ? (
+												<span>took {took(d.startedAt ?? d.createdAt, d.finishedAt)}</span>
+											) : (
+												<span>running</span>
+											)}
+										</p>
+										{d.label && <p className="text-note text-ink-3">{d.label}</p>}
 										{d.status === 'failed' && (
-											<span className="block max-w-85 truncate text-note text-ink-3">
+											<p className="text-note text-ink-3 break-words">
 												Failed at {STEP_NAME[d.failedStep ?? ''] ?? d.failedStep}: {d.reason}
-											</span>
+											</p>
 										)}
-									</>
-								),
-							},
-							{ id: 'via', h: 'From', cell: (d) => TRIGGER_WORD[d.trigger] ?? d.trigger },
-							{ id: 'by', h: 'By', className: 'max-md:hidden', cell: (d) => d.startedBy },
-							{
-								id: 'when',
-								h: 'Started',
-								cell: (d) => <span className="whitespace-nowrap">{ago(d.createdAt)}</span>,
-							},
-							{
-								id: 'took',
-								h: 'Took',
-								className: 'max-sm:hidden',
-								cell: (d) =>
-									d.finishedAt ? (
-										took(d.startedAt ?? d.createdAt, d.finishedAt)
-									) : (
-										<span className="text-ink-3">running</span>
-									),
-							},
-							{
-								id: 'act',
-								h: <span className="sr-only">Change</span>,
-								className: 'text-right',
-								cell: (d) => (
-									<div className="flex justify-end gap-1.5">
-										{can && d.status === 'succeeded' && d !== current && (
-											<Button variant="outline" size="sm" onClick={() => setRollback(d)}>
+									</div>
+									<div className="flex shrink-0 items-center gap-1.5">
+										{can && d.status === 'succeeded' && !live && (
+											<Button variant="ghost" size="sm" onClick={() => setRollback(d)}>
 												<RotateCcwIcon data-icon="inline-start" />
-												Roll back
+												Roll back to this
 											</Button>
 										)}
 										<Button variant="ghost" size="sm" onClick={() => setOpen(d.id)}>
 											Details
 										</Button>
+										<Go href={`/${w.id}/deployments/${d.id}`} className={MORE}>
+											The whole deploy
+										</Go>
 									</div>
-								),
-							},
-						]}
-					/>
+								</li>
+							)
+						})}
+					</ul>
 				)}
 			</Section>
 			<TriggerLog s={s} onOpen={setOpen} />
@@ -373,4 +350,13 @@ function Detail({
 			</div>
 		</>
 	)
+}
+
+/** A state word's colour (redesign/v6 .ok-t, .bad-t, .brand-t). */
+const TONE_INK: Record<DotTone, string> = {
+	ok: 'text-ok',
+	warn: 'text-warn',
+	err: 'text-err',
+	run: 'text-brand',
+	off: 'text-ink-3',
 }

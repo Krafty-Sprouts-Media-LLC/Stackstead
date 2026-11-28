@@ -227,7 +227,7 @@ export function Checkins() {
 		>
 			{q.isError && <p className="text-ink-2">The check-ins could not be read. {q.error.message}</p>}
 			{q.data && list.length === 0 && (
-				<div className="rounded-2xl px-6 py-8 text-center ring-1 ring-line">
+				<div className="py-9 text-center text-ink-3">
 					<p className="font-semibold">No check-ins yet</p>
 					<p className="mx-auto mt-1 max-w-110 text-ink-2">
 						A job that runs inside an app can call a URL when it finishes, and you hear when it does not.

@@ -328,9 +328,43 @@ const FITS = [
 	},
 ]
 
+/** A part's figures over the last hour, a gentle wave, as the drawing's charts show. */
+function metrics(base, limitMb, web) {
+	const n = 60
+	const times = Array.from({ length: n }, (_, i) => new Date(Date.now() - (n - i) * 60_000).toISOString())
+	const wave = (b, a, k = 0) => Array.from({ length: n }, (_, i) => +(b + a * Math.sin(i / 6 + k)).toFixed(2))
+	return {
+		range: '1h',
+		stepSeconds: 60,
+		times,
+		cpu: { avg: wave(base / 60, 1.2), peak: wave(base / 50, 1.6) },
+		mem: { avg: wave(base * MB, 8 * MB, 1), peak: wave(base * 1.1 * MB, 8 * MB, 1) },
+		memLimitBytes: limitMb * MB,
+		...(web
+			? {
+					requests: { sum: wave(140, 25, 2) },
+					r4xx: { sum: wave(2, 1) },
+					r5xx: { sum: wave(0.1, 0.1) },
+					p50Ms: { avg: wave(64, 8) },
+					p95Ms: { avg: wave(180, 30), peak: wave(240, 40) },
+				}
+			: {}),
+		deaths: [],
+	}
+}
+
 /** Exact paths first, then patterns. */
 const ROUTES = [
 	['GET', '/api/v1/setup/status', () => ({ body: { needed: false } })],
+	[
+		'GET',
+		/^\/api\/v1\/workspaces\/w1\/services\/(s-[a-z0-9]+)\/metrics/,
+		(p) => {
+			const id = p.match(/services\/(s-[a-z0-9]+)/)[1]
+			const part = MAP.parts.find((x) => x.id === id)
+			return { body: metrics(part.memBytes / MB, part.limitBytes / MB, part.role === 'web') }
+		},
+	],
 	['GET', `/api/v1/workspaces/${WS}/github/repositories`, () => ({ body: { repositories: REPOS } })],
 	[
 		'GET',
@@ -350,6 +384,24 @@ const ROUTES = [
 	['GET', `/api/v1/workspaces/${WS}/deployments`, () => ({ body: { deployments: DEPLOYS } })],
 	['GET', `/api/v1/workspaces/${WS}/backups/coverage`, () => ({ body: { services: COVERAGE } })],
 	['GET', `/api/v1/workspaces/${WS}/services/s-web`, () => ({ body: WEB })],
+	['GET', `/api/v1/workspaces/${WS}/services/s-web/deployments`, () => ({ body: { deployments: DEPLOYS } })],
+	['GET', `/api/v1/workspaces/${WS}/services/s-web/triggers`, () => ({ body: { triggers: [] } })],
+	[
+		'GET',
+		`/api/v1/workspaces/${WS}/services/s-cron`,
+		() => ({
+			body: {
+				...WEB,
+				id: 's-cron',
+				name: 'ofelia',
+				image: 'mcuadros/ofelia',
+				tag: 'latest',
+				source: { active: 'registry', git: {} },
+			},
+		}),
+	],
+	['GET', `/api/v1/workspaces/${WS}/services/s-cron/deployments`, () => ({ body: { deployments: [] } })],
+	['GET', `/api/v1/workspaces/${WS}/services/s-cron/triggers`, () => ({ body: { triggers: [] } })],
 	['GET', `/api/v1/workspaces/${WS}/services/s-web/variables`, () => ({ body: { variables: VARS } })],
 	['GET', `/api/v1/workspaces/${WS}/alerts`, () => ({ body: { alerts: [] } })],
 	['GET', `/api/v1/workspaces/${WS}/alerts/count`, () => ({ body: { open: 0 } })],

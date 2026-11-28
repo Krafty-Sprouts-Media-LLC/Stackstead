@@ -127,7 +127,7 @@ function PartDeploys({ id, name, onDeploy }: { id: string; name: string; onDeplo
 	const s = q.data
 	return (
 		<section aria-label={name} className="grid gap-4">
-			<h2 className="text-title font-semibold tracking-tight">{name}</h2>
+			<h3 className="border-t border-line pt-4 text-head font-semibold tracking-tight">{name}</h3>
 			{q.isError ? (
 				<FormError>{q.error.message}</FormError>
 			) : !s ? (
@@ -150,7 +150,7 @@ function PartSettings({ p, id, name, sec }: { p: Project; id: string; name: stri
 	const q = useQuery(serviceQuery(w.id, id))
 	return (
 		<section aria-label={name} className="grid gap-4">
-			<h2 className="text-title font-semibold tracking-tight">{name}</h2>
+			<h3 className="border-t border-line pt-4 text-head font-semibold tracking-tight">{name}</h3>
 			{q.isError ? (
 				<FormError>{q.error.message}</FormError>
 			) : !q.data ? (
@@ -238,15 +238,19 @@ function AppSectionView({
 				)}
 				{section === 'metrics' && (
 					<div className="grid grid-cols-1 gap-10">
-						<AppMetrics app={p.name} parts={partsOf.data?.parts ?? []} />
-						<Section
-							title="Each part's own"
-							hint="A part's requests, errors and limits, with Suggest an alert."
-						>
-							<PartChoice env={current} part={part} href={here}>
-								{(s) => <MetricsTab s={s} p={p} />}
-							</PartChoice>
-						</Section>
+						<AppMetrics app={p.name} parts={partsOf.data?.parts ?? []} detail={part} href={here} />
+						{/* A part's own charts open when its row is clicked (v6 keeps the tab to the rows). */}
+						{part && (
+							<Section
+								id="part"
+								title={`${part}, its own`}
+								hint="A part's requests, errors and limits, with Suggest an alert."
+							>
+								<PartChoice env={current} part={part} href={here}>
+									{(s) => <MetricsTab s={s} p={p} />}
+								</PartChoice>
+							</Section>
+						)}
 					</div>
 				)}
 				{section === 'logs' && (

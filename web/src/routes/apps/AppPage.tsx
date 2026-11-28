@@ -138,7 +138,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 			)}
 
 			{m && !m.environment && (
-				<div className="mt-8 rounded-2xl px-6 py-8 text-center ring-1 ring-line">
+				<div className="mt-8 py-9 text-center text-ink-3">
 					<p className="font-semibold">{p.name} has no environment yet</p>
 					<p className="mx-auto mt-1 max-w-110 text-ink-2">
 						An environment is one copy of the app on one server, for example production. Its parts live in it.
@@ -232,11 +232,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 				</div>
 			)}
 
-			{dev && shown && (
-				<>
-					<NewServiceDialog envId={shown.id} open={adding} onOpenChange={setAdding} />
-				</>
-			)}
+			{dev && shown && <NewServiceDialog envId={shown.id} open={adding} onOpenChange={setAdding} />}
 		</div>
 	)
 }
