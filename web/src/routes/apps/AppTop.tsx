@@ -88,8 +88,15 @@ export function AppTop({
 	const cut = !!current && unreachableServers(alerts.data ?? []).has(current.serverId)
 	const st = appState(parts, trouble, cut && parts.some((x) => x.public))
 	const address = parts.find((x) => x.public)?.domains[0]
+	// The app's version is its last deploy of an app part: a database taken
+	// along, or deployed alone, does not name it (#902).
+	const appPartIds = new Set((current?.services ?? []).filter((s) => s.kind !== 'database').map((s) => s.id))
 	const last = (deps.data ?? []).find(
-		(d) => d.projectId === p.id && (!current || d.environmentId === current.id) && d.status === 'succeeded',
+		(d) =>
+			d.projectId === p.id &&
+			(!current || d.environmentId === current.id) &&
+			d.status === 'succeeded' &&
+			(!current || d.serviceIds.some((id) => appPartIds.has(id))),
 	)
 	const running = (deps.data ?? []).some(
 		(d) =>

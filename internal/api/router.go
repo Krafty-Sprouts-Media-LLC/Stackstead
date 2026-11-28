@@ -95,6 +95,10 @@ type Deps struct {
 	Terminals *terminals.Manager
 	// Logs relays live service output; it enables the output streams.
 	Logs *fleet.Logs
+	// Automatic gives a part's automatic variables (the values Stackstead
+	// fills in), so the variables list shows what a deploy would set. Nil
+	// lists none (tests).
+	Automatic func(ctx context.Context, q db.Querier, s services.Service) (map[string]variables.Automatic, error)
 	// DBUsers changes apps' database passwords (Phase 9 database tools);
 	// nil turns changing them off.
 	DBUsers DBUsers
