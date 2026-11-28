@@ -37,10 +37,22 @@ mkdirSync(OUT, { recursive: true })
 /** The newest Chromium Playwright installed, unless CHROMIUM says where. */
 function chrome() {
 	if (process.env.CHROMIUM) return process.env.CHROMIUM
-	const root = join(homedir(), process.platform === 'win32' ? 'AppData/Local/ms-playwright' : '.cache/ms-playwright')
-	const dirs = existsSync(root) ? readdirSync(root).filter((d) => /^chromium-\d+$/.test(d)).sort() : []
+	const root = join(
+		homedir(),
+		process.platform === 'win32' ? 'AppData/Local/ms-playwright' : '.cache/ms-playwright',
+	)
+	const dirs = existsSync(root)
+		? readdirSync(root)
+				.filter((d) => /^chromium-\d+$/.test(d))
+				.sort()
+		: []
 	for (const d of dirs.reverse()) {
-		for (const p of ['chrome-win64/chrome.exe', 'chrome-win/chrome.exe', 'chrome-linux/chrome', 'chrome-linux64/chrome']) {
+		for (const p of [
+			'chrome-win64/chrome.exe',
+			'chrome-win/chrome.exe',
+			'chrome-linux/chrome',
+			'chrome-linux64/chrome',
+		]) {
 			if (existsSync(join(root, d, p))) return join(root, d, p)
 		}
 	}
@@ -71,7 +83,9 @@ async function measure(page, sel) {
 			const cs = getComputedStyle(el)
 			const r = el.getBoundingClientRect()
 			const out = {}
-			for (const p of props) out[p] = p === 'width' ? `${Math.round(r.width)}px` : p === 'height' ? `${Math.round(r.height)}px` : cs[p]
+			for (const p of props)
+				out[p] =
+					p === 'width' ? `${Math.round(r.width)}px` : p === 'height' ? `${Math.round(r.height)}px` : cs[p]
 			out.text = (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40)
 			return out
 		},
@@ -92,7 +106,11 @@ for (const width of [1440, 390]) {
 		const a = answer(req.method(), url.pathname + url.search)
 		if (!a) {
 			unknown.add(`${req.method()} ${url.pathname}`)
-			return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"not in the fixtures"}' })
+			return route.fulfill({
+				status: 404,
+				contentType: 'application/json',
+				body: '{"error":"not in the fixtures"}',
+			})
 		}
 		return route.fulfill({
 			status: a.status ?? 200,
@@ -129,5 +147,6 @@ console.log(`Pictures: ${OUT}\\${name}-{live,v6}-{1440,390}.png`)
 if (unknown.size) console.log(`\nNot in the fixtures (answered 404):\n  ${[...unknown].sort().join('\n  ')}`)
 if (rows.length) {
 	console.log(`\nDifferences (${rows.length}):`)
-	for (const r of rows) console.log(`  ${r.width}px  ${r.element}  ${r.property}: live ${r.live}  |  drawing ${r.drawing}`)
+	for (const r of rows)
+		console.log(`  ${r.width}px  ${r.element}  ${r.property}: live ${r.live}  |  drawing ${r.drawing}`)
 } else if (screen.pairs?.length) console.log('\nNo measured differences.')
