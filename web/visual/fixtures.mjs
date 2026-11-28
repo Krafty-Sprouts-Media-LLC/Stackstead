@@ -355,7 +355,16 @@ const ROUTES = [
 	[
 		'GET',
 		`/api/v1/workspaces/${WS}/services/s-cron`,
-		() => ({ body: { ...WEB, id: 's-cron', name: 'ofelia', image: 'mcuadros/ofelia', tag: 'latest', source: { active: 'registry', git: {} } } }),
+		() => ({
+			body: {
+				...WEB,
+				id: 's-cron',
+				name: 'ofelia',
+				image: 'mcuadros/ofelia',
+				tag: 'latest',
+				source: { active: 'registry', git: {} },
+			},
+		}),
 	],
 	['GET', `/api/v1/workspaces/${WS}/services/s-cron/deployments`, () => ({ body: { deployments: [] } })],
 	['GET', `/api/v1/workspaces/${WS}/services/s-cron/triggers`, () => ({ body: { triggers: [] } })],
