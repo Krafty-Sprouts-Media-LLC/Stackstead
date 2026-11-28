@@ -196,7 +196,14 @@ export function VariablesSection({ s }: { s: Service }) {
 											<span className="block text-tag text-ink-3">Mounted as a file at {r.entry.asFile}</span>
 										)}
 										{r.source !== 'automatic' && !r.over && replaces(r.name, !!s.settings.port) && (
-											<span className="block text-tag text-ink-3">{replaces(r.name, !!s.settings.port)}</span>
+											<span
+												className={cn(
+													'block text-tag',
+													overridesLink(r.name) ? 'text-warn-ink' : 'text-ink-3',
+												)}
+											>
+												{replaces(r.name, !!s.settings.port)}
+											</span>
 										)}
 									</>
 								),
@@ -568,13 +575,20 @@ function RequiredVars({ s, have }: { s: Service; have: Set<string> }) {
 	)
 }
 
+const LINKED_ADDRESSES = ['DATABASE_URL', 'POSTGRES_URL', 'POSTGRESQL_URL', 'PG_URL', 'REDIS_URL']
+
+/** A variable of this name takes the place of a linked database's address: shown amber (#899). */
+export function overridesLink(name: string): boolean {
+	return LINKED_ADDRESSES.includes(name)
+}
+
 /**
  * Says when a person's variable takes the place of one Stackstead sets
  * (#529), so it is not replaced without a word.
  */
 export function replaces(name: string, hasPort: boolean): string {
 	if ((name === 'PORT' || name === 'PUBLIC_URL') && hasPort) return 'Replaces the one Stackstead sets.'
-	if (['DATABASE_URL', 'POSTGRES_URL', 'POSTGRESQL_URL', 'PG_URL', 'REDIS_URL'].includes(name))
-		return 'Replaces the one Stackstead sets when a database is linked.'
+	if (overridesLink(name))
+		return 'Replaces the address Stackstead sets when a database is linked: the app may not reach it.'
 	return ''
 }
