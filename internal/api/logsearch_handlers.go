@@ -256,6 +256,9 @@ func (s *server) searchWorkspaceLogs(w http.ResponseWriter, r *http.Request) {
 			merged.Missing[i].Name = names[merged.Missing[i].ServerID]
 		}
 	}
+	if merged.Missing == nil {
+		merged.Missing = []logs.MissingServer{}
+	}
 	writeJSON(w, 200, map[string]any{"hits": hits, "missing": merged.Missing})
 }
 
@@ -340,6 +343,19 @@ func (s *server) searchProjectLogs(w http.ResponseWriter, r *http.Request) {
 		for i := range merged.Missing {
 			merged.Missing[i].Name = names[merged.Missing[i].ServerID]
 		}
+	}
+	// Empty lists go out as [], never null: the dashboard reads each as a list.
+	if merged.Lines == nil {
+		merged.Lines = []proto.LogLine{}
+	}
+	if merged.Buckets == nil {
+		merged.Buckets = []proto.LogBucket{}
+	}
+	if merged.Counts == nil {
+		merged.Counts = []proto.LogCountByPart{}
+	}
+	if merged.Missing == nil {
+		merged.Missing = []logs.MissingServer{}
 	}
 	writeJSON(w, 200, map[string]any{
 		"lines":   merged.Lines,
