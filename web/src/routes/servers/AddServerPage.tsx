@@ -118,7 +118,7 @@ export function AddServerPage({ name: initial = '' }: { name?: string }) {
 				{made && (
 					<Section title="Run this on it, as root">
 						<div className="flex h-12.5 min-w-0 items-center gap-3 rounded-xl bg-term pr-2 pl-3.5 text-term-ink">
-							<code className="min-w-0 flex-1 overflow-x-auto font-mono text-more whitespace-pre">
+							<code className="min-w-0 flex-1 truncate font-mono text-more" title={made.command}>
 								{made.command}
 							</code>
 							<Button
