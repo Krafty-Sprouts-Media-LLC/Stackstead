@@ -160,7 +160,7 @@ export function searchLogs(ws: string, id: string, s: LogSearch): Promise<LogPag
 	if (s.q) p.set('q', s.q)
 	if (s.level) p.set('level', s.level)
 	if (s.cursor) p.set('cursor', s.cursor)
-	return api<LogPage>(`${svc(ws, id)}/logs?${p}`)
+	return api<LogPage>(`${svc(ws, id)}/logs?${p}`).then((r) => ({ ...r, lines: r.lines ?? [] }))
 }
 
 /** Searches every part of an app on one environment. */
@@ -170,7 +170,16 @@ export function searchProjectLogs(ws: string, projectId: string, s: LogSearch): 
 	if (s.q) p.set('q', s.q)
 	if (s.level) p.set('level', s.level)
 	if (s.cursor) p.set('cursor', s.cursor)
-	return api<ProjectLogPage>(`${project(ws, projectId)}/logs?${p}`)
+	// A list with nothing in it can arrive as null (Go's empty slice); the page reads each as a list.
+	return api<Partial<Record<keyof ProjectLogPage, unknown>>>(`${project(ws, projectId)}/logs?${p}`).then(
+		(r) => ({
+			lines: (r.lines as KeptLine[] | null) ?? [],
+			buckets: (r.buckets as LogBucket[] | null) ?? [],
+			counts: (r.counts as LogCountByPart[] | null) ?? [],
+			missing: (r.missing as MissingServer[] | null) ?? [],
+			...(r.next ? { next: r.next as string } : {}),
+		}),
+	)
 }
 
 /** One app and part with matches from Find anything's workspace log search. */

@@ -231,3 +231,21 @@ func (f *countingLogJobs) RunJob(_ context.Context, _ uuid.UUID, j proto.Job, _ 
 	}
 	return proto.JobResult{ID: j.ID, OK: true, Step: string(j.Kind), Logs: &p}, nil
 }
+
+// An app whose search finds nothing sends empty lists, never null: the
+// dashboard reads each as a list (#868).
+func TestAppLogSearchWithNothingSendsEmptyLists(t *testing.T) {
+	e := newLogSearchEnv(t, &fakeLogJobs{})
+	c, ws := e.admin()
+	proj, _, _, _ := e.project(t, c, ws)
+	from, to := url.QueryEscape(time.Now().Add(-time.Hour).Format(time.RFC3339)), url.QueryEscape(time.Now().Format(time.RFC3339))
+	code, out := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/projects/"+proj+"/logs?from="+from+"&to="+to, nil)
+	if code != 200 {
+		t.Fatalf("search = %d %v", code, out)
+	}
+	for _, k := range []string{"lines", "buckets", "counts", "missing"} {
+		if _, ok := out[k].([]any); !ok {
+			t.Fatalf("%s = %#v, want a list", k, out[k])
+		}
+	}
+}
