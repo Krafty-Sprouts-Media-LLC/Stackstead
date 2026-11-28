@@ -107,3 +107,13 @@ SCREENS.server = {
 		['section heading', 'main h2', '.h2'],
 	],
 }
+
+SCREENS['add-server'] = {
+	live: '/w1/new/server',
+	v6: '#/new/server',
+	liveReady: 'h1',
+	pairs: [
+		['title', 'main h1', '.h1'],
+		['section heading', 'main h2', '.h2'],
+	],
+}

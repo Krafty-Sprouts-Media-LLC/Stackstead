@@ -115,8 +115,13 @@ describe('Add server', () => {
 		await waitFor(() => expect(field).toHaveValue('apps-01'))
 		await userEvent.clear(field)
 		await userEvent.type(field, 'app-02')
-		await userEvent.click(screen.getByRole('button', { name: 'Get the command' }))
-		expect(await screen.findByText(/Waiting for app-02 to call in\./)).toBeInTheDocument()
+		// v6: the command shows by itself, a new one for the name once typing pauses.
+		await waitFor(() =>
+			expect(calls.some((c) => c.method === 'POST' && (c.body as { name: string }).name === 'app-02')).toBe(
+				true,
+			),
+		)
+		expect(await screen.findByText(/this page moves on by itself/)).toBeInTheDocument()
 		expect(screen.queryByText(/called in\./)).not.toBeInTheDocument()
 		joined = true
 		expect(await screen.findByText('app-02 called in.', {}, { timeout: 5000 })).toBeInTheDocument()

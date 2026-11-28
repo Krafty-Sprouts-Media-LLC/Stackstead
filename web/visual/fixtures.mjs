@@ -535,6 +535,17 @@ const BACKUP_RUNS = ['s-pg', 's-pg2', 's-cache'].flatMap((serviceId, k) =>
 const ROUTES = [
 	['GET', '/api/v1/setup/status', () => ({ body: { needed: false } })],
 	[
+		'POST',
+		`/api/v1/workspaces/${WS}/servers/join-codes`,
+		() => ({
+			body: {
+				code: 'K7QD-M2XA-91RF',
+				expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+				command: 'curl -fsSL https://control.example.com/join/K7QD-M2XA-91RF | sudo sh -s apps-02',
+			},
+		}),
+	],
+	[
 		'GET',
 		/^\/api\/v1\/workspaces\/w1\/servers\/(apps-01|srv-apps-01)\/metrics/,
 		() => ({ body: serverMetrics() }),
