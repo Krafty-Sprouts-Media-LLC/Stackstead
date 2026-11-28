@@ -5,6 +5,7 @@
 // (ServerSection.tsx). The range is in the address (?range=).
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+import { ChevronRightIcon } from 'lucide-react'
 import { useState } from 'react'
 import { ApiError } from '@/api/client'
 import { overviewQuery } from '@/api/overview'
@@ -12,8 +13,8 @@ import type { MetricsRange, Server } from '@/api/types'
 import { AskButton } from '@/assistant/Dock'
 import type { Subject } from '@/assistant/useAssistant'
 import { Figures } from '@/components/figures'
-import { appHue, Lane } from '@/components/lane'
 import { Go } from '@/components/link'
+import { Meter } from '@/components/meter'
 import { MetricChart } from '@/components/metric-chart'
 import { RANGES } from '@/components/ranges'
 import { Section } from '@/components/section'
@@ -22,6 +23,7 @@ import { Tag } from '@/components/tag'
 import { buttonVariants } from '@/components/ui/button'
 import { ago, chartTime, gb, pct, rate } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { AppTile } from '@/routes/apps/app-header'
 import { useAppKey } from '@/routes/apps/PartChoice'
 import { ServerHead } from '@/routes/servers/head'
 import { type Software, usage } from '@/routes/servers/parts'
@@ -86,19 +88,17 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 					},
 				}
 			: undefined
+	// The chart's Explain, at the left of its switches (v6 has no title over the chart).
 	const chartHead = (title: string, metric?: string) => {
 		const subject = metric ? explain(metric) : undefined
-		return (
-			<div className="mb-1 flex items-center justify-between gap-2">
-				<p className="text-note text-ink-3">{title}</p>
-				{subject && (
-					<AskButton
-						label="Explain"
-						question={`Explain the ${title.toLowerCase()} chart: what happened in this time, and why?`}
-						subject={subject}
-					/>
-				)}
-			</div>
+		return subject ? (
+			<AskButton
+				label="Explain"
+				question={`Explain the ${title.toLowerCase()} chart: what happened in this time, and why?`}
+				subject={subject}
+			/>
+		) : (
+			<span />
 		)
 	}
 	const online = s.status === 'online'
@@ -123,8 +123,8 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 			/>
 			<ReachProblem s={s} />
 
-			<div className="grid gap-x-10 lg:grid-cols-4">
-				<div className="min-w-0 lg:col-span-3">
+			<div className="flex flex-col gap-x-14 xl:flex-row">
+				<div className="min-w-0 xl:flex-1">
 					<section aria-label="Figures" className="mt-7">
 						<Figures
 							items={[
@@ -163,27 +163,42 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 						/>
 					</section>
 
+					{/* v6 srvOverview: the chart sits under the figures with no heading; its switch at the right. */}
 					{s.status !== 'waiting' && (
-						<Section
-							title="Over time"
-							hint="Point at a chart, or focus it and use the arrow keys, for exact values. Kept for 30 days on the control server."
-							className="mt-10"
-							action={
-								<Seg
-									label="Range"
-									small
-									value={range}
-									options={RANGES}
-									onChange={(r) =>
-										navigate({
-											to: '/$ws/servers/$id',
-											params: { ws: w.id, id: s.name },
-											search: { range: r === '24h' ? undefined : r },
-										})
-									}
-								/>
-							}
-						>
+						<section aria-label="Over time" className="mt-6">
+							<div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+								{chartHead(
+									{ cpu: 'CPU', memory: 'Memory', disk: 'Disk', network: 'Network' }[metric],
+									metric,
+								)}
+								<span className="ml-auto flex flex-wrap gap-2">
+									<Seg
+										label="Range"
+										small
+										value={range}
+										options={RANGES}
+										onChange={(r) =>
+											navigate({
+												to: '/$ws/servers/$id',
+												params: { ws: w.id, id: s.name },
+												search: { range: r === '24h' ? undefined : r },
+											})
+										}
+									/>
+									<Seg
+										label="Chart"
+										small
+										value={metric}
+										options={[
+											['cpu', 'CPU'],
+											['memory', 'Memory'],
+											['disk', 'Disk'],
+											['network', 'Network'],
+										]}
+										onChange={setMetric}
+									/>
+								</span>
+							</div>
 							{s.status === 'offline' && (
 								<p className="mb-3 text-note text-ink-3">
 									The lines stop when the helper last reported ({ago(s.lastSeenAt)}). Nothing is drawn while
@@ -193,28 +208,11 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 							{m.isError && <p className="text-ink-2">The charts could not be read. {m.error.message}</p>}
 							{d && (
 								<div>
-									<div className="mb-2 flex justify-end">
-										<Seg
-											label="Chart"
-											small
-											value={metric}
-											options={[
-												['cpu', 'CPU'],
-												['memory', 'Memory'],
-												['disk', 'Disk'],
-												['network', 'Network'],
-											]}
-											onChange={setMetric}
-										/>
-									</div>
-									{chartHead(
-										{ cpu: 'CPU', memory: 'Memory', disk: 'Disk', network: 'Network' }[metric],
-										metric,
-									)}
 									{metric === 'cpu' && (
 										<MetricChart
 											labels={labels}
-											height={170}
+											height={110}
+											bare
 											unit="%"
 											max={100}
 											label={d.peak?.cpuPct ? `${s.name} CPU: average and peak` : `${s.name} CPU`}
@@ -230,7 +228,8 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 									{metric === 'memory' && (
 										<MetricChart
 											labels={labels}
-											height={170}
+											height={110}
+											bare
 											unit="%"
 											max={100}
 											label={d.peak?.memUsedBytes ? `${s.name} memory: average and peak` : `${s.name} memory`}
@@ -253,7 +252,8 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 									{metric === 'disk' && (
 										<MetricChart
 											labels={labels}
-											height={170}
+											height={110}
+											bare
 											unit="%"
 											max={100}
 											label={`${s.name} disk`}
@@ -266,7 +266,8 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 									{metric === 'network' && (
 										<MetricChart
 											labels={labels}
-											height={170}
+											height={110}
+											bare
 											unit=" Mb/s"
 											label={`${s.name} network`}
 											series={[
@@ -277,7 +278,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 									)}
 								</div>
 							)}
-						</Section>
+						</section>
 					)}
 
 					<Section
@@ -292,49 +293,58 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 								The apps on {s.name} could not be read. {ov.error.message}
 							</p>
 						)}
-						{online && s.memTotalBytes > 0 && apps.length > 0 && (
-							<Lane
-								totalBytes={s.memTotalBytes}
-								systemBytes={Math.max(0, used - appsBytes)}
-								apps={apps.map((a) => ({
-									id: a.projectId,
-									name: a.name,
-									href: `/${w.id}/apps/${appKey(a.projectId)}`,
-									hue: appHue(a.name),
-									parts: a.parts.map((p) => ({
-										name: p.name,
-										bytes: p.limitBytes || p.memBytes,
-										data: p.kind === 'database',
-										bad: false,
-										live: false,
-									})),
-								}))}
-							/>
-						)}
-						<ul className="mt-2 divide-y divide-line">
-							{apps.map((a) => {
-								const bytes = a.parts.reduce((t, p) => t + p.memBytes, 0)
-								return (
-									<li key={a.projectId} className="flex items-center gap-3 py-2.5">
-										<Go
-											href={`/${w.id}/apps/${appKey(a.projectId)}`}
-											className="font-medium hover:text-brand"
-										>
-											{a.name}
-										</Go>
-										<span className="text-note text-ink-3">
-											{a.parts.length} {a.parts.length === 1 ? 'part' : 'parts'}
-										</span>
-										<span className="ml-auto text-note text-ink-3 tabular-nums">
-											{bytes ? gb(bytes) : '—'}
-										</span>
-									</li>
-								)
-							})}
+						{/* v6 srvOverview: a line per app, biggest first, with what it uses of what it may use and its share of the server. */}
+						<ul className="divide-y divide-line">
+							{[...apps]
+								.map((a) => ({
+									a,
+									bytes: a.parts.reduce((t, p) => t + p.memBytes, 0),
+									limit: a.parts.reduce((t, p) => t + p.limitBytes, 0),
+								}))
+								.sort((x, y) => y.bytes - x.bytes)
+								.map(({ a, bytes, limit }) => {
+									const share = s.memTotalBytes > 0 ? Math.round((bytes / s.memTotalBytes) * 100) : 0
+									return (
+										<li key={a.projectId}>
+											<Go
+												href={`/${w.id}/apps/${appKey(a.projectId)}`}
+												className="-mx-3 flex min-h-13 items-center gap-3.5 rounded-xl px-3 py-2.5 transition-colors hover:bg-fill"
+											>
+												<AppTile name={a.name} small />
+												<span className="min-w-0 flex-1">
+													<b className="font-semibold">{a.name}</b>{' '}
+													<span className="text-note text-ink-3">
+														{a.parts.length} {a.parts.length === 1 ? 'part' : 'parts'}
+													</span>
+												</span>
+												<span className="hidden text-note text-ink-3 tabular-nums sm:inline">
+													{bytes ? gb(bytes) : '—'}
+													{limit > 0 && ` of ${gb(limit)}`}
+												</span>
+												<Meter
+													pct={share}
+													label={`${a.name}'s share of ${s.name}'s memory`}
+													className="hidden w-30 sm:block"
+												/>
+												<span className="w-9 text-right text-note tabular-nums">{share}%</span>
+												<ChevronRightIcon className="size-4 shrink-0 text-ink-3" aria-hidden="true" />
+											</Go>
+										</li>
+									)
+								})}
 							{ov.isSuccess && apps.length === 0 && (
 								<li className="py-2.5 text-ink-2">No app runs here yet.</li>
 							)}
 						</ul>
+						{online && apps.length > 0 && s.memTotalBytes > 0 && (
+							<p className="mt-3 text-note text-ink-3">
+								{gb(
+									apps.reduce((t, a) => t + a.parts.reduce((v, p) => v + (p.limitBytes || p.memBytes), 0), 0),
+								)}{' '}
+								set aside for apps, {gb(Math.max(0, used - appsBytes))} for the system, {gb(free)} free. Every
+								part has a limit, so one app cannot starve the rest.
+							</p>
+						)}
 
 						{s.dockerBehind && (
 							<div className="mt-3 rounded-xl bg-warn-soft px-4 py-3 text-ui">
@@ -359,7 +369,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 						</p>
 					</Section>
 				</div>
-				<aside className="mt-10 space-y-5 lg:mt-7" aria-label="About this server">
+				<aside className="mt-10 space-y-5 xl:mt-7 xl:w-75 xl:shrink-0" aria-label="About this server">
 					{[
 						s.os && ['System', `${s.os} ${s.osVersion}, ${s.arch}`, undefined, undefined],
 						['Security', 'Firewall and SSH sign-in', undefined, 'security'],

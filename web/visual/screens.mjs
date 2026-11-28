@@ -96,3 +96,14 @@ SCREENS.servers = {
 		['section heading', 'main h2', '.h2'],
 	],
 }
+
+SCREENS.server = {
+	live: '/w1/servers/apps-01',
+	v6: '#/server/apps-01',
+	liveReady: 'h1',
+	pairs: [
+		['title', 'main h1', '.h1'],
+		['tab', 'nav a[aria-current="page"]', '.tabs a.on'],
+		['section heading', 'main h2', '.h2'],
+	],
+}

@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils'
 import { atLeast } from '@/workspace'
 
 /** The app's tile: its initials on its hue. */
-export function AppTile({ name, large }: { name: string; large?: boolean }) {
+export function AppTile({ name, large, small }: { name: string; large?: boolean; small?: boolean }) {
 	// Two words give their first letters (Biri Bo: BB); one word its first two (Teme: Te), as v6's tiles.
 	const words = name.split(/[\s_-]+/).filter(Boolean)
 	const initials =
@@ -28,7 +28,11 @@ export function AppTile({ name, large }: { name: string; large?: boolean }) {
 		<span
 			className={cn(
 				'hue-tile grid shrink-0 place-items-center font-semibold tracking-tight',
-				large ? 'size-11.5 rounded-xl text-head' : 'size-8.5 rounded-lg text-more',
+				large
+					? 'size-11.5 rounded-xl text-head'
+					: small
+						? 'size-6.5 rounded-lg text-xs'
+						: 'size-8.5 rounded-lg text-more',
 			)}
 			style={hueStyle(appHue(name))}
 			aria-hidden="true"
