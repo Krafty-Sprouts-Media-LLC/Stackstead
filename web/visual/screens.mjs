@@ -164,3 +164,16 @@ SCREENS.settings = {
 		['section heading', 'main h2', '.sset .h2'],
 	],
 }
+
+SCREENS.restore = {
+	live: '/w1/backups/restores/r1',
+	v6: '#/restore/teme',
+	liveReady: 'h1',
+	v6Steps: async (page) => {
+		await page.waitForTimeout(6500)
+	},
+	pairs: [
+		['title', 'main h1', '.h1'],
+		['section heading', 'main h2', '.sec .h2'],
+	],
+}
