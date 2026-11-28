@@ -10,6 +10,7 @@ import { api } from '@/api/client'
 import { type UpdatesState, updatesQuery } from '@/api/updates'
 import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
+import { Markdown } from '@/components/markdown'
 import { Section } from '@/components/section'
 import { StateWord } from '@/components/state'
 import { Button } from '@/components/ui/button'
@@ -328,32 +329,12 @@ function LastResult({ s }: { s: UpdatesState }) {
 	)
 }
 
-/** A release's changelog: "### " lines as small headings, "- " lines as a list. */
+/** A release's changelog, as Markdown: headings, lists and links. */
 function Changelog({ text }: { text: string }) {
-	const blocks: { head?: string; items: string[] }[] = []
-	for (const line of text.split('\n')) {
-		const t = line.trim()
-		if (t.startsWith('### ')) blocks.push({ head: t.slice(4), items: [] })
-		else if (t.startsWith('- ')) {
-			if (!blocks.length) blocks.push({ items: [] })
-			blocks[blocks.length - 1].items.push(t.slice(2))
-		}
-	}
-	if (!blocks.length) return null
+	if (!text.trim()) return null
 	return (
-		<div className="grid max-h-56 gap-1.5 overflow-auto rounded-xl p-3 ring-1 ring-line">
-			{blocks.map((b) => (
-				<div key={`${b.head ?? ''}|${b.items[0] ?? ''}`} className="grid gap-1">
-					{b.head && (
-						<span className="text-tag font-medium tracking-wide text-ink-3 uppercase">{b.head}</span>
-					)}
-					<ul className="list-disc space-y-0.5 pl-5">
-						{b.items.map((x) => (
-							<li key={x}>{x}</li>
-						))}
-					</ul>
-				</div>
-			))}
+		<div className="max-h-56 overflow-auto rounded-xl p-3 ring-1 ring-line">
+			<Markdown text={text} />
 		</div>
 	)
 }

@@ -19,6 +19,7 @@ import {
 	MODEL_NAMES,
 	type Receipt,
 } from '@/api/assistant'
+import { Markdown } from '@/components/markdown'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { partIdIn } from '@/routes/apps/PartChoice'
@@ -90,7 +91,7 @@ function Receipts({ list, running }: { list: Receipt[]; running: boolean }) {
 function Answer({ item }: { item: Extract<Item, { kind: 'answer' }> }) {
 	return (
 		<div className="grid gap-1.5 justify-self-start rounded-2xl rounded-bl-sm bg-sunken px-3 py-2 max-w-11/12">
-			{item.text && <div className="whitespace-pre-wrap">{item.text}</div>}
+			{item.text && <Markdown text={item.text} />}
 			{item.stopped && (
 				<p className="text-note text-ink-3">You stopped this answer. What came before is kept.</p>
 			)}
