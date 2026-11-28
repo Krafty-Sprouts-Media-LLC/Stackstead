@@ -40,6 +40,8 @@ export type Proposal = {
 	parts: Part[]
 	variables: Var[]
 	notes?: { level: string; text: string }[]
+	/** Problems met while reading, each shown amber with its whole text (#894). */
+	warnings?: string[]
 	/** What only the app can change to run the Stackstead way. */
 	todo?: string[]
 }

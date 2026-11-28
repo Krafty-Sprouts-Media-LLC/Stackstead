@@ -250,7 +250,9 @@ export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: str
 													<p className="mt-0.5 text-note break-words">
 														{r.kind === 'service' ? (
 															<span>
-																Added. Nothing runs until its first deploy. To drop it, delete the service.
+																{r.tried
+																	? 'Its first deploy failed, so nothing runs yet. Fix what the deploy log says, then deploy again.'
+																	: 'Added. Nothing runs until its first deploy. To drop it, delete the service.'}
 															</span>
 														) : r.kind === 'waiting' ? (
 															<span>

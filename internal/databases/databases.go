@@ -391,6 +391,7 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 	registerChangesActions(reg)
 	registerUserActions(reg)
 	registerPasswordAction(reg)
+	registerRetryAction(reg)
 	registerUpgradeActions(reg)
 	reg.Register(actions.Definition{
 		Name: "database.create", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,

@@ -33,4 +33,7 @@ type DBUserJob struct {
 type DBUserResult struct {
 	Taken bool   `json:"taken,omitempty"`
 	Error string `json:"error,omitempty"`
+	// Starting means PostgreSQL was not taking connections yet (a first start
+	// or a restart), so nothing was tried: not a failure of the user (#909).
+	Starting bool `json:"starting,omitempty"`
 }

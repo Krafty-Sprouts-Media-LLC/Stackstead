@@ -6,6 +6,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -13,10 +14,20 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/api"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 )
 
 type fakeDBUsers struct {
-	done chan databases.PasswordChange
+	done    chan databases.PasswordChange
+	retried []uuid.UUID
+	retry   error
+}
+
+func (f *fakeDBUsers) Retry(_ context.Context, _, _, app uuid.UUID) error {
+	f.retried = append(f.retried, app)
+	return f.retry
 }
 
 func (f *fakeDBUsers) ChangePassword(_ context.Context, pc databases.PasswordChange) {
@@ -72,4 +83,50 @@ func TestDatabaseUsersThroughTheServer(t *testing.T) {
 func toJSON(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
+}
+
+// Try again (#909): admins and owners only, for a part that is linked; it
+// answers when the try is over, with the reason when it failed.
+func TestDatabaseUserTryAgain(t *testing.T) {
+	users := &fakeDBUsers{done: make(chan databases.PasswordChange, 1)}
+	e := newServerEnvChange(t, nil, func(d *api.Deps) { d.DBUsers = users })
+	c, ws := e.admin()
+	_, env, web, _ := e.project(t, c, ws)
+	base := "/api/v1/workspaces/" + ws
+	_, d := e.do(c, "POST", base+"/environments/"+env+"/databases", map[string]any{"name": "app-db", "engine": "postgres", "version": "18"})
+	db := d["id"].(string)
+	url := base + "/databases/" + db + "/users/" + web + "/retry"
+	if code, out := e.do(c, "POST", url, nil); code != 422 {
+		t.Fatalf("not linked = %d %v", code, out)
+	}
+	if code, out := e.do(c, "POST", base+"/databases/"+db+"/link", map[string]any{"serviceIds": []string{web}}); code != 200 {
+		t.Fatalf("link = %d %v", code, out)
+	}
+	dev, _ := e.join(c, ws, "dev@example.com", "developer")
+	if code, _ := e.do(dev, "POST", url, nil); code != 403 {
+		t.Fatalf("developer = %d", code)
+	}
+	if code, out := e.do(c, "POST", url, nil); code != 200 || out["ok"] != true || len(users.retried) != 1 || users.retried[0].String() != web {
+		t.Fatalf("try again = %d %v %v", code, out, users.retried)
+	}
+	users.retry = errors.New("The database did not accept the user's password.")
+	if code, out := e.do(c, "POST", url, nil); code != 200 || out["ok"] != false || !strings.Contains(toJSON(out), "did not accept") {
+		t.Fatalf("a failed try = %d %v", code, out)
+	}
+}
+
+// The variables list a part gets says which values Stackstead set for it,
+// so the app's Overview counts them (#909: it always said 0).
+func TestServiceVariablesListWhatStacksteadSets(t *testing.T) {
+	e := newServerEnvChange(t, nil, func(d *api.Deps) {
+		d.Automatic = func(context.Context, db.Querier, services.Service) (map[string]variables.Automatic, error) {
+			return map[string]variables.Automatic{"DATABASE_URL": {Value: "postgresql://x", Secret: true}}, nil
+		}
+	})
+	c, ws := e.admin()
+	_, _, web, _ := e.project(t, c, ws)
+	code, out := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/services/"+web+"/variables", nil)
+	if code != 200 || !strings.Contains(toJSON(out), `"name":"DATABASE_URL"`) || !strings.Contains(toJSON(out), `"source":"automatic"`) {
+		t.Fatalf("variables = %d %v", code, out)
+	}
 }

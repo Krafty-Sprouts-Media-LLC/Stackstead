@@ -90,6 +90,23 @@ export function DatabaseUsers({ c }: { c: DatabaseCtx }) {
 		},
 	})
 
+	// Try again: put the part's own user back and sign in with it now. It
+	// answers when the try is over, with the reason when it failed (#909).
+	const retry = useMutation({
+		mutationFn: (u: LinkedUser) =>
+			api<{ ok: boolean; error?: string }>(
+				`/api/v1/workspaces/${c.w.id}/databases/${c.s.id}/users/${u.serviceId}/retry`,
+				{ method: 'POST' },
+			),
+		onMutate: () => setFailed(null),
+		onSuccess: (r, u) => {
+			qc.invalidateQueries({ queryKey: key })
+			if (r.ok) toast.success(`${u.partName} signed in as ${u.user?.name ?? 'its own user'}.`)
+			else setFailed(`${u.partName} still cannot sign in. ${r.error ?? ''}`.trim())
+		},
+		onError: (e: Error) => setFailed(e.message),
+	})
+
 	// Each time the list is read, see whether a watched change has finished: a new
 	// name means it went through; the same name means it was put back.
 	useEffect(() => {
@@ -168,14 +185,26 @@ export function DatabaseUsers({ c }: { c: DatabaseCtx }) {
 							className: 'text-right',
 							cell: (u) =>
 								admin && (
-									<Button
-										size="sm"
-										variant="outline"
-										disabled={!u.user || u.ownAddress || u.changing || change.isPending}
-										onClick={() => change.mutate(u)}
-									>
-										Change password
-									</Button>
+									<span className="inline-flex gap-2">
+										{!u.ownAddress && (!u.user?.madeAt || u.user.proofError) && (
+											<Button
+												size="sm"
+												variant="outline"
+												disabled={u.changing || retry.isPending}
+												onClick={() => retry.mutate(u)}
+											>
+												Try again
+											</Button>
+										)}
+										<Button
+											size="sm"
+											variant="outline"
+											disabled={!u.user || u.ownAddress || u.changing || change.isPending}
+											onClick={() => change.mutate(u)}
+										>
+											Change password
+										</Button>
+									</span>
 								),
 						},
 					]}
