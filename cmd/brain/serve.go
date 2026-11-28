@@ -35,6 +35,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/devseed"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/filesvc"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/importer"
@@ -146,8 +147,12 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			engine.HandleMessage(ctx, id, env)
 		}
 	}
+	// Files transfers (downloads, uploads) arrive as frames on their own ids.
+	filesStreams := filesvc.NewStreams()
 	fd.OnFrame = func(id uuid.UUID, stream uint32, p []byte) {
 		switch {
+		case stream >= proto.FilesStreamBase:
+			filesStreams.Frame(stream, p)
 		case stream >= proto.TermStreamBase && stream < proto.CopyStreamBase:
 			if terms != nil {
 				terms.Frame(id, stream, p)
@@ -449,7 +454,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Pool:    pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,
 		Limiter: auth.NewLimiter(5, 15*time.Minute, time.Now), Setup: setup, Actions: reg, Servers: srvStore,
 		PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL, Control: address, TLSMode: string(cfg.TLS), DevSignIn: cfg.DevSignIn,
-		Secure: cfg.TLS.SecureCookies(), Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Alerts: alertEngine, Gate: gate, Platform: platform, Tunnels: tunnels, Terminals: terms, Certs: certs, Logs: logs, LogJobs: engine, HelperUpdates: rollout,
+		Secure: cfg.TLS.SecureCookies(), Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Alerts: alertEngine, Gate: gate, Platform: platform, Tunnels: tunnels, Terminals: terms, Certs: certs, Logs: logs, LogJobs: engine, Files: &filesvc.Transport{Jobs: engine, Starter: engine, Hub: hub, Streams: filesStreams}, HelperUpdates: rollout,
 		Updates: updates, Updater: updater, UpdateBackupSet: platform.Configured,
 		Assistant: &assistant.Runner{Providers: assistant.NewProvider, Now: time.Now},
 		GitHubURL: cfg.GitHubURL, GitHubClient: ghClient, GitHubHandler: engine,

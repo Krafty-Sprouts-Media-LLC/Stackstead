@@ -1365,6 +1365,13 @@ func (e *Engine) job(ctx context.Context, server uuid.UUID, j proto.Job) (proto.
 	return wait()
 }
 
+// StartJob sends a job to a server's helper without waiting for it; the
+// returned wait gives its answer. A stream the job uses may be sent right after
+// this returns: the helper reads the job before any later frame.
+func (e *Engine) StartJob(ctx context.Context, server uuid.UUID, j proto.Job) (func() (proto.JobResult, error), error) {
+	return e.startJob(ctx, server, j)
+}
+
 // startJob sends one step to a helper; wait gives its result.
 func (e *Engine) startJob(ctx context.Context, server uuid.UUID, j proto.Job) (wait func() (proto.JobResult, error), err error) {
 	ch := make(chan proto.JobResult, 1)

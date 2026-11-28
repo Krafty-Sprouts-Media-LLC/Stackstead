@@ -1,16 +1,21 @@
 // The Files tab's API (issue #815): an app's volumes, folders and text files,
 // reached through the helper. Listing is open to everyone who sees the app;
 // reading and changing follow the rights in internal/files. Changes go
-// through the actions files.write, files.mkdir, files.rename and files.delete,
-// so each one is in Activity with its volume and path. Upload and download
-// (streamed) are a later step.
+// through the actions files.write, files.mkdir, files.rename, files.delete and
+// files.upload, so each one is in Activity with its volume and path. Downloads
+// and uploads stream (filesvc.Transport), so a large file never sits in memory.
 package api
 
 import (
 	"encoding/json"
+	"io"
+	"mime"
 	"net/http"
+	"path"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/files"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/filesvc"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -26,7 +31,116 @@ func (s *server) mountFiles(h func(string, http.HandlerFunc)) {
 	h("POST "+base+"/folders", ws(s.makeFolder))
 	h("POST "+base+"/rename", ws(s.renameFile))
 	h("DELETE "+base, ws(s.deleteFile))
+	if s.Files != nil {
+		h("GET "+base+"/download", ws(s.downloadFile))
+		h("GET "+base+"/archive", ws(s.archiveFolder))
+		h("PUT "+base+"/upload", ws(s.uploadFile))
+	}
 }
+
+// downloadFile streams one file to the person.
+func (s *server) downloadFile(w http.ResponseWriter, r *http.Request) {
+	t, ok := s.fileTarget(w, r)
+	if !ok {
+		return
+	}
+	p, err := files.Clean(r.URL.Query().Get("path"))
+	if err != nil {
+		WriteError(w, invalid(err.Error()), s.Logf)
+		return
+	}
+	if err := t.Check(actorFrom(r).Role, files.OpDownload, p); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	s.streamDownload(w, r, t, proto.FilesJob{Op: proto.FilesGet, Path: p}, path.Base(p), "application/octet-stream")
+}
+
+// archiveFolder streams a folder as a .tar.gz. Secret-looking names go in only
+// for admins and owners.
+func (s *server) archiveFolder(w http.ResponseWriter, r *http.Request) {
+	t, ok := s.fileTarget(w, r)
+	if !ok {
+		return
+	}
+	p, err := files.Clean(r.URL.Query().Get("path"))
+	if err != nil {
+		WriteError(w, invalid(err.Error()), s.Logf)
+		return
+	}
+	role := actorFrom(r).Role
+	if err := t.Check(role, files.OpDownload, p); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	name := t.Name
+	if p != "" {
+		name = path.Base(p)
+	}
+	job := proto.FilesJob{Op: proto.FilesTar, Path: p, IncludeSecret: role.AtLeast(tenancy.RoleAdmin)}
+	s.streamDownload(w, r, t, job, name+".tar.gz", "application/gzip")
+}
+
+// streamDownload starts the transfer and writes the first bytes before the
+// headers, so a refusal (a folder given as a file, a server that is off) is
+// still answered with its words, not a broken download.
+func (s *server) streamDownload(w http.ResponseWriter, r *http.Request, t filesvc.Target, job proto.FilesJob, name, contentType string) {
+	body, err := s.Files.Download(r.Context(), t, job)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	defer body.Close()
+	buf := make([]byte, 32<<10)
+	n, err := body.Read(buf)
+	if err != nil && err != io.EOF {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(buf[:n])
+	_, _ = io.Copy(w, body) // a broken connection ends the copy; the person sees a short file
+}
+
+// uploadFile takes a file's bytes from the request body. The size must be sent
+// (Content-Length), so a broken upload never replaces the file.
+func (s *server) uploadFile(w http.ResponseWriter, r *http.Request) {
+	t, ok := s.fileTarget(w, r)
+	if !ok {
+		return
+	}
+	p, err := files.Clean(r.URL.Query().Get("path"))
+	if err != nil {
+		WriteError(w, invalid(err.Error()), s.Logf)
+		return
+	}
+	if err := t.Check(actorFrom(r).Role, files.OpUpload, p); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	if r.ContentLength < 0 {
+		WriteError(w, invalid("Send the file with its size. Nothing was changed."), s.Logf)
+		return
+	}
+	if err := s.Files.Upload(r.Context(), t, p, r.ContentLength, r.Body); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	// The change is recorded now that it went through (files.upload).
+	raw, _ := json.Marshal(map[string]string{"serviceId": s.pathID(r), "volume": t.Name, "path": p})
+	out, err := s.Actions.Execute(r.Context(), "files.upload", callFor(r, raw))
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// pathID is the app id in the request path (already checked by fileTarget).
+func (s *server) pathID(r *http.Request) string { return r.PathValue("id") }
 
 // fileTarget finds the named volume of the app in the path, for this call.
 func (s *server) fileTarget(w http.ResponseWriter, r *http.Request) (filesvc.Target, bool) {

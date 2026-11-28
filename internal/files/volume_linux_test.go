@@ -5,7 +5,11 @@
 package files
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -177,5 +181,143 @@ func TestRootCannotBeChanged(t *testing.T) {
 	}
 	if err := v.Write("", []byte("x")); err == nil {
 		t.Error("Write to the root succeeded")
+	}
+}
+
+// Tests for the streamed operations: download, upload and archive (issue #815).
+
+func TestOpenFileStreamsRegularFilesOnly(t *testing.T) {
+	dir, v := newVolume(t)
+	_ = os.WriteFile(filepath.Join(dir, "a.bin"), []byte("abcdef"), 0o644)
+	_ = os.Mkdir(filepath.Join(dir, "d"), 0o755)
+	_ = os.Symlink(filepath.Join(dir, "a.bin"), filepath.Join(dir, "ln"))
+	f, size, err := v.OpenFile("a.bin")
+	if err != nil || size != 6 {
+		t.Fatalf("OpenFile = %d, %v", size, err)
+	}
+	b, _ := io.ReadAll(f)
+	_ = f.Close()
+	if string(b) != "abcdef" {
+		t.Errorf("content = %q", b)
+	}
+	if _, _, err := v.OpenFile("d"); err == nil {
+		t.Error("OpenFile of a folder succeeded")
+	}
+	if _, _, err := v.OpenFile("ln"); err == nil {
+		t.Error("OpenFile followed a link")
+	}
+}
+
+func TestWriteFromReplacesOnlyOnCleanEnd(t *testing.T) {
+	dir, v := newVolume(t)
+	_ = os.WriteFile(filepath.Join(dir, "x.txt"), []byte("old"), 0o644)
+	if n, err := v.WriteFrom("x.txt", strings.NewReader("new content"), 11); err != nil || n != 11 {
+		t.Fatalf("WriteFrom = %d, %v", n, err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "x.txt")); string(got) != "new content" {
+		t.Errorf("content = %q", got)
+	}
+	// A reader that fails midway keeps the old file and leaves no temp file.
+	_, err := v.WriteFrom("x.txt", io.MultiReader(strings.NewReader("half"), &failReader{}), 100)
+	if err == nil {
+		t.Fatal("WriteFrom with a failing reader succeeded")
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "x.txt")); string(got) != "new content" {
+		t.Errorf("after a failed upload = %q, want the old content", got)
+	}
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".stackstead-upload-") {
+			t.Errorf("temporary file left behind: %s", e.Name())
+		}
+	}
+}
+
+type failReader struct{}
+
+func (failReader) Read([]byte) (int, error) { return 0, errors.New("the connection dropped") }
+
+func TestWriteFromShortUploadKeepsOldFile(t *testing.T) {
+	dir, v := newVolume(t)
+	_ = os.WriteFile(filepath.Join(dir, "x.txt"), []byte("old"), 0o644)
+	// Promised 10 bytes, sent 4 and a clean end: the old file must stay.
+	if _, err := v.WriteFrom("x.txt", strings.NewReader("half"), 10); err == nil {
+		t.Fatal("a short upload was accepted")
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "x.txt")); string(got) != "old" {
+		t.Errorf("after a short upload = %q, want the old content", got)
+	}
+}
+
+func TestWriteFromRefusesAFolder(t *testing.T) {
+	dir, v := newVolume(t)
+	_ = os.Mkdir(filepath.Join(dir, "d"), 0o755)
+	if _, err := v.WriteFrom("d", strings.NewReader("x"), 1); err == nil {
+		t.Error("WriteFrom replaced a folder")
+	}
+}
+
+func TestTarGzSkipsSecretsAndKeepsLinksAsLinks(t *testing.T) {
+	dir, v := newVolume(t)
+	outside := t.TempDir()
+	_ = os.WriteFile(filepath.Join(outside, "stolen.txt"), []byte("outside"), 0o644)
+	_ = os.Mkdir(filepath.Join(dir, "site"), 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "site", "index.html"), []byte("<h1>hi</h1>"), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "site", ".env"), []byte("SECRET=1"), 0o600)
+	_ = os.Symlink(outside, filepath.Join(dir, "site", "out"))
+
+	var buf bytes.Buffer
+	if err := v.TarGz("site", &buf, false); err != nil {
+		t.Fatal(err)
+	}
+	got := readTar(t, buf.Bytes())
+	if got["site/index.html"] != "<h1>hi</h1>" {
+		t.Errorf("index.html missing or wrong: %v", got)
+	}
+	if _, ok := got["site/.env"]; ok {
+		t.Error("a secret file went into the archive")
+	}
+	if _, ok := got["site/out/stolen.txt"]; ok {
+		t.Error("the archive followed a link out of the volume")
+	}
+	if got["site/out"] != "link:"+outside {
+		t.Errorf("link entry = %q, want the link itself", got["site/out"])
+	}
+
+	buf.Reset()
+	if err := v.TarGz("site", &buf, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := readTar(t, buf.Bytes()); got["site/.env"] != "SECRET=1" {
+		t.Errorf("admins' archive lacks the secret file: %v", got)
+	}
+}
+
+// readTar reads a .tar.gz into name -> contents ("link:<target>" for links).
+func readTar(t *testing.T, b []byte) map[string]string {
+	t.Helper()
+	gz, err := gzip.NewReader(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := tar.NewReader(gz)
+	out := map[string]string{}
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			return out
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch h.Typeflag {
+		case tar.TypeSymlink:
+			out[h.Name] = "link:" + h.Linkname
+		case tar.TypeReg:
+			body, _ := io.ReadAll(tr)
+			out[h.Name] = string(body)
+		default:
+			out[h.Name] = ""
+		}
 	}
 }

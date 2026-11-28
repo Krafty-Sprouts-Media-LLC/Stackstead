@@ -81,10 +81,20 @@ Each change writes one Activity entry naming the workspace, the service, the vol
 
 Built in the first PR for #815: path rules, the in-container operations (`internal/files`, `internal/agent/files.go`), the job (`proto/files.go`), the change actions and the list/read/write/mkdir/rename/delete routes (`internal/filesvc`, `internal/api/files_handlers.go`), tests, and the docs section.
 
-Not yet built: **upload** and **download** (a file, and a folder as `.tar.gz`), which must stream over a binary stream on the helper connection as image copies do. Until they are built, text read and write cover files up to 1 MiB only.
+Streamed transfers (second commit on the branch):
+
+- **Download (get, tar):** the helper runs the in-volume program and pipes its stdout into binary frames on the job's stream (`proto.FilesStreamBase` up, `3<<30`, so image copies below it and tunnels above it never clash). An empty frame ends it. The control server routes frames into a per-download pipe (`filesvc.Streams`); the first Read decides the answer, so a refusal (a folder given as a file, a server that is off) is still answered with its words.
+- **Upload (put):** the control server sends the job first. The helper prepares the stream when the job arrives, before the next frame is read (`run.go`), so no byte can outrun it. The bytes follow as frames and an empty frame ends them. The job carries `Size`: the helper replaces the file only when exactly `Size` bytes arrived, through a temporary file renamed into place. The API requires `Content-Length`, so a dropped connection cannot replace a file with a short one.
+- **Archive (tar):** built in the container, with links stored as links and never followed. Secret-looking names are left out unless the caller is an admin or owner (`IncludeSecret`).
+- **Activity:** an upload records `files.upload` after it succeeded. A download is a read and is not recorded.
+- **Limits:** no size cap on upload or download (the disk is the limit). Each transfer times out after one hour (`filesvc.StreamTimeout`).
+
+Routes: `GET .../files/download?volume&path`, `GET .../files/archive?volume&path`, `PUT .../files/upload?volume&path` (body is the file; `Content-Length` required).
+
+Not built: resumable uploads (Q2), the dashboard screen and SFTP.
 
 ## 9. Open questions (for the owner, in the PR and the issue)
 
 - **Q1. Which image runs the file operations?** Settled 2026-11-28: the helper's own executable, mounted into `RsyncImage` (Alpine, pinned by digest). Shell-level checks were rejected because they cannot stop a symlink being followed.
-- **Q2. Resumable uploads** are a later step (brief). Upload itself is not built yet (section 8).
+- **Q2. Resumable uploads** are a later step (brief). Uploads that break off must be sent again whole.
 - **Q3. Read-only volumes** are settled: the service's volume list already carries `ReadOnly` (`proto.Mount`, #730), and Files reads it from there.

@@ -223,6 +223,41 @@ func RegisterActions(reg *actions.Registry, jobs Jobs) {
 	define("files.mkdir", actions.RiskLow, files.OpMkdir, proto.FilesMkdir)
 	define("files.rename", actions.RiskMedium, files.OpRename, proto.FilesRename)
 	define("files.delete", actions.RiskHigh, files.OpDelete, proto.FilesDelete)
+	// files.upload records an upload that already went through (Transport.Upload):
+	// it changes nothing itself, so it runs after the bytes arrived, and an
+	// upload that failed leaves no Activity line.
+	reg.Register(actions.Definition{
+		Name: "files.upload", Risk: actions.RiskMedium, MinRole: tenancy.RoleDeveloper,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in change
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			s, err := services.Get(ctx, tx, c.Actor, c.WorkspaceID, in.ServiceID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			t, err := Resolve(ctx, tx, s, in.Volume)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			p, err := files.Clean(in.Path)
+			if err != nil {
+				return actions.Result{}, actions.Invalid(err.Error())
+			}
+			if err := t.Check(c.Actor.Role, files.OpUpload, p); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{
+				Output: map[string]any{"volume": t.Name, "path": p},
+				Activity: activity.Entry{
+					Summary:    summary(files.OpUpload, p, nil, t.Name, s.Name),
+					TargetKind: "service", TargetID: s.ID.String(),
+					Detail: map[string]any{"volume": t.Name, "path": p},
+				},
+			}, nil
+		},
+	})
 }
 
 // summary is the Activity line: what changed, where. It never holds contents.

@@ -7,6 +7,10 @@
 package files
 
 import (
+	"archive/tar"
+	"compress/gzip"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -286,4 +290,163 @@ func removeTree(dirfd int, name string) error {
 	}
 	d.Close()
 	return unix.Unlinkat(dirfd, name, unix.AT_REMOVEDIR)
+}
+
+// OpenFile opens the regular file rel for reading, with its size. It is
+// streamed to a download, so nothing is held in memory.
+func (v *Volume) OpenFile(rel string) (*os.File, int64, error) {
+	dfd, name, err := v.parentOf(rel)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer unix.Close(dfd)
+	st, err := stat(dfd, name)
+	if err != nil {
+		return nil, 0, openErr(err, name)
+	}
+	if kindOf(st.Mode) != "file" {
+		return nil, 0, fmt.Errorf("%s is not a file", name)
+	}
+	fd, err := unix.Openat(dfd, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, 0, openErr(err, name)
+	}
+	return os.NewFile(uintptr(fd), name), st.Size, nil
+}
+
+// WriteFrom writes the bytes r holds to the file rel, streamed, and they must
+// be exactly size bytes. It writes a temporary file beside rel and renames it
+// over rel only when the bytes are all there, so a failed or short upload
+// leaves the old file, or none, never half a new one.
+func (v *Volume) WriteFrom(rel string, r io.Reader, size int64) (int64, error) {
+	dfd, name, err := v.parentOf(rel)
+	if err != nil {
+		return 0, err
+	}
+	defer unix.Close(dfd)
+	if st, err := stat(dfd, name); err == nil && kindOf(st.Mode) != "file" {
+		return 0, fmt.Errorf("%s is not a file, so it cannot be replaced", name)
+	}
+	var rnd [8]byte
+	if _, err := rand.Read(rnd[:]); err != nil {
+		return 0, err
+	}
+	tmp := ".stackstead-upload-" + hex.EncodeToString(rnd[:])
+	fd, err := unix.Openat(dfd, tmp, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o644)
+	if err != nil {
+		return 0, err
+	}
+	f := os.NewFile(uintptr(fd), tmp)
+	n, err := io.Copy(f, r)
+	if err == nil && n != size {
+		err = fmt.Errorf("the upload stopped after %d of %d bytes", n, size)
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = unix.Renameat(dfd, tmp, dfd, name)
+	}
+	if err != nil {
+		_ = unix.Unlinkat(dfd, tmp, 0)
+		return n, err
+	}
+	return n, nil
+}
+
+// TarGz writes the folder rel, and everything in it, to w as a gzip'd tar,
+// its names starting with rel. Links are stored as links and never followed.
+// Secret-looking names are left out unless includeSecret. The folder is opened
+// first, so a refusal writes nothing.
+func (v *Volume) TarGz(rel string, w io.Writer, includeSecret bool) error {
+	dfd, err := v.walkDir(rel)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(dfd)
+	gz := gzip.NewWriter(w)
+	tw := tar.NewWriter(gz)
+	if rel != "" {
+		if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeDir, Name: rel + "/", Mode: 0o755}); err != nil {
+			return err
+		}
+	}
+	if err := tarDir(tw, dfd, rel, includeSecret); err != nil {
+		return err
+	}
+	if err := tw.Close(); err != nil {
+		return err
+	}
+	return gz.Close()
+}
+
+// tarDir writes the names in the folder dirfd (named prefix in the archive).
+func tarDir(tw *tar.Writer, dirfd int, prefix string, includeSecret bool) error {
+	dupfd, err := unix.Dup(dirfd)
+	if err != nil {
+		return err
+	}
+	d := os.NewFile(uintptr(dupfd), prefix)
+	entries, err := d.ReadDir(-1)
+	_ = d.Close()
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		name := e.Name()
+		p := name
+		if prefix != "" {
+			p = prefix + "/" + name
+		}
+		if !includeSecret && IsSecret(p) {
+			continue
+		}
+		st, err := stat(dirfd, name)
+		if err != nil {
+			continue // gone since the listing
+		}
+		mt := timeOf(st)
+		switch kindOf(st.Mode) {
+		case "dir":
+			if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeDir, Name: p + "/", Mode: 0o755, ModTime: mt}); err != nil {
+				return err
+			}
+			fd, err := unix.Openat(dirfd, name, unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+			if err != nil {
+				return err
+			}
+			err = tarDir(tw, fd, p, includeSecret)
+			_ = unix.Close(fd)
+			if err != nil {
+				return err
+			}
+		case "file":
+			fd, err := unix.Openat(dirfd, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+			if err != nil {
+				return err
+			}
+			f := os.NewFile(uintptr(fd), name)
+			err = tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: p, Mode: int64(st.Mode & 0o777), Size: st.Size, ModTime: mt})
+			if err == nil {
+				_, err = io.CopyN(tw, f, st.Size)
+			}
+			_ = f.Close()
+			if err != nil {
+				return err
+			}
+		case "link":
+			buf := make([]byte, unix.PathMax)
+			n, err := unix.Readlinkat(dirfd, name, buf)
+			if err != nil {
+				return err
+			}
+			if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeSymlink, Name: p, Linkname: string(buf[:n]), Mode: 0o777, ModTime: mt}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

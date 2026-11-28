@@ -178,14 +178,14 @@ Secret values are replaced with `••••` before they leave the control ser
 The **Files** section shows what is kept in each of the app's volumes, the places its data lives between deploys. The volumes come first; choose one to open its folders.
 
 - **Anyone who sees the app** lists names, kinds and sizes. Nothing inside a file is shown to them.
-- **Developers and up** open text files (up to 1 MB), save changes in place, make folders, rename and delete. Each change is in Activity with its volume and path, never its contents.
+- **Developers and up** open text files (up to 1 MB), save changes in place, make folders, rename and delete. They also **upload** a file of any size and **download** a file, or a folder as a `.tar.gz`. Each change is in Activity with its volume and path, never its contents. A download is not recorded in Activity.
 - **Admins and owners** also open, change and delete files whose names look secret: `.env` and `.env.*`, `wp-config.php`, `*.key` and `*.pem`. A developer who opens one is told it is a secret file and that only an admin or owner can open it.
-- A **read-only** volume shows its files and changes nothing: "This volume is read-only, so nothing can be changed in it."
+- A **read-only** volume shows and downloads its files and changes nothing: "This volume is read-only, so nothing can be changed in it."
 - A deleted file **stays in last night's backup**.
 
 The files are reached by a short-lived container that mounts only that one volume and runs as the app's own user, so it works while the app is stopped and when the image has no shell. Links are never followed out of the volume.
 
-Uploading and downloading files (including a folder as `.tar.gz`) come next, and then SFTP for one volume. Until then, a file too large for the 1 MB text limit cannot be opened here.
+An upload is written to a temporary file and only replaces the old file once every byte has arrived, so an upload that breaks off leaves the old file as it was. A folder archive leaves out secret files unless you are an admin or owner. SFTP for one volume comes later.
 
 ## Metrics
 

@@ -104,6 +104,9 @@ type Deps struct {
 	// LogJobs runs log search jobs on helpers (the deploy engine); it
 	// enables searching kept output.
 	LogJobs LogJobs
+	// Files moves files in and out of volumes as streams (issue #815); nil
+	// leaves the Files tab's listing and edits only, when LogJobs is set.
+	Files *filesvc.Transport
 	// Assistant answers questions in the dashboard (Phase 7, second part);
 	// nil leaves only its settings. NewRouter fills in its pool, box,
 	// registry and the cap alert when they are not set.

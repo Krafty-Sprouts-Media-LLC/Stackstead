@@ -6,6 +6,8 @@ package files
 
 import (
 	"errors"
+	"io"
+	"os"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -41,6 +43,15 @@ func (*Volume) Mkdir(string) error { return errOS }
 
 // Rename fails off Linux.
 func (*Volume) Rename(string, string) error { return errOS }
+
+// OpenFile fails off Linux.
+func (*Volume) OpenFile(string) (*os.File, int64, error) { return nil, 0, errOS }
+
+// WriteFrom fails off Linux.
+func (*Volume) WriteFrom(string, io.Reader, int64) (int64, error) { return 0, errOS }
+
+// TarGz fails off Linux.
+func (*Volume) TarGz(string, io.Writer, bool) error { return errOS }
 
 // Delete fails off Linux.
 func (*Volume) Delete(string) error { return errOS }

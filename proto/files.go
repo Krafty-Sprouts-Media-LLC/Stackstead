@@ -19,7 +19,17 @@ const (
 	FilesMkdir  = "mkdir"
 	FilesRename = "rename"
 	FilesDelete = "delete"
+	// Streamed operations: their bytes travel as binary frames on the job's
+	// Stream (see FilesStreamBase), not in the JSON answer.
+	FilesGet = "get" // a file's bytes out, to the person who downloads it
+	FilesTar = "tar" // a folder as .tar.gz out; IncludeSecret keeps secret names in
+	FilesPut = "put" // bytes in from the person who uploads, written as the file Path
 )
+
+// FilesStreamBase is the first stream id of Files transfers. Image copies use
+// ids from CopyStreamBase up to here, so one binary frame always names one kind
+// of stream.
+const FilesStreamBase uint32 = 3 << 30
 
 // FilesMaxText is the most a read or write carries (1 MiB), and the most a
 // listing returns in one job before it says Truncated.
@@ -38,6 +48,11 @@ type FilesJob struct {
 	Path     string `json:"path,omitempty"`
 	To       string `json:"to,omitempty"`      // rename's new path
 	Content  []byte `json:"content,omitempty"` // write's text
+	// IncludeSecret keeps secret-looking names in a tar (admins and owners).
+	IncludeSecret bool `json:"includeSecret,omitempty"`
+	// Size is the exact number of bytes an upload (put) must bring. A stream
+	// that ends sooner (the person's connection dropped) replaces nothing.
+	Size int64 `json:"size,omitempty"`
 }
 
 // FileEntry is one name in a folder.

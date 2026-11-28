@@ -11,10 +11,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/files"
@@ -38,6 +40,12 @@ type filesRunner interface {
 var filesOps = map[string]bool{
 	proto.FilesList: true, proto.FilesRead: true, proto.FilesWrite: true,
 	proto.FilesMkdir: true, proto.FilesRename: true, proto.FilesDelete: true,
+	proto.FilesGet: true, proto.FilesTar: true, proto.FilesPut: true,
+}
+
+// streamedOp reports whether op moves bytes on a stream, not in the answer.
+func streamedOp(op string) bool {
+	return op == proto.FilesGet || op == proto.FilesTar || op == proto.FilesPut
 }
 
 // files runs one Files job and reports what it found or changed. Paths are
@@ -72,6 +80,9 @@ func (r *Reconciler) files(ctx context.Context, j proto.Job) proto.JobResult {
 	run, ok := r.Driver.(filesRunner)
 	if !ok {
 		return fail("This server cannot reach into volumes, so Files is not available here.")
+	}
+	if streamedOp(f.Op) {
+		return r.filesStreamed(ctx, j, f, run, path)
 	}
 	if !run.HasImage(ctx, RsyncImage) {
 		if err := run.Pull(ctx, RsyncImage, nil); err != nil {
@@ -113,6 +124,71 @@ func (r *Reconciler) files(ctx context.Context, j proto.Job) proto.JobResult {
 	return res
 }
 
+// filesStreamed runs a download (a file or a folder as .tar.gz) or an upload.
+// Download bytes go out as frames on the job's stream, ended by an empty frame;
+// upload bytes come in on the stream the helper prepared when the job arrived
+// (run.go). Nothing is held whole in memory: the container's output or input
+// is passed straight through.
+func (r *Reconciler) filesStreamed(ctx context.Context, j proto.Job, f *proto.FilesJob, run filesRunner, path string) proto.JobResult {
+	res := proto.JobResult{ID: j.ID, Step: string(j.Kind), OK: true}
+	fail := func(msg string) proto.JobResult {
+		res.OK, res.Message = false, msg
+		return res
+	}
+	if r.Streams == nil || j.Stream == 0 {
+		return fail("This server cannot take or send files on a stream, so Files is not available here.")
+	}
+	exe, err := filesProgramPath()
+	if err != nil {
+		return fail("This server cannot find its own helper program, so Files is not available.")
+	}
+	o := docker.OneShot{
+		Image: RsyncImage, Entrypoint: []string{filesProgram}, Cmd: []string{"files", f.Op, path},
+		Mounts: []docker.Mount{{Volume: f.Volume, Target: filesVolumeDir, ReadOnly: f.ReadOnly}, {Bind: exe, Target: filesProgram, ReadOnly: true}},
+		User:   f.User, Network: "none", NanoCPUs: 500_000_000, Memory: 256 << 20,
+	}
+	if f.Op == proto.FilesTar && f.IncludeSecret {
+		o.Cmd = append(o.Cmd, "1")
+	}
+	if f.Op == proto.FilesPut {
+		if f.Size <= 0 {
+			return fail("The upload did not say how big it is, so nothing was replaced.")
+		}
+		o.Cmd = append(o.Cmd, strconv.FormatInt(f.Size, 10))
+		rd := r.Streams.Take(j.Stream)
+		if rd == nil {
+			return fail("The upload did not start on this server.")
+		}
+		defer func() { _ = rd.Close() }()
+		var out bytes.Buffer
+		if _, err := run.RunOnce(ctx, o, rd, &out); err != nil {
+			return fail(fmt.Sprintf("The upload did not finish: %v. The file was not replaced.", err))
+		}
+		return res
+	}
+	// get or tar: the container's output goes out on the stream as it is made.
+	if r.SendFrame == nil {
+		return fail("This server cannot send files, so Files is not available here.")
+	}
+	w := &frameWriter{id: j.Stream, send: r.SendFrame}
+	_, err = run.RunOnce(ctx, o, nil, w)
+	// The empty frame ends the download even when it failed; the answer says why.
+	_ = w.Close()
+	if err != nil {
+		return fail(fmt.Sprintf("The download did not finish: %v", err))
+	}
+	return res
+}
+
+// filesProgramPath is the helper's own executable, resolved, for the Files container.
+func filesProgramPath() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(exe)
+}
+
 // opOf maps a job operation to the rights table's operation.
 func opOf(op string) files.Op {
 	switch op {
@@ -126,6 +202,10 @@ func opOf(op string) files.Op {
 		return files.OpDelete
 	case proto.FilesRead:
 		return files.OpRead
+	case proto.FilesPut:
+		return files.OpUpload
+	case proto.FilesGet, proto.FilesTar:
+		return files.OpDownload
 	}
 	return files.OpList
 }
@@ -136,6 +216,41 @@ func opOf(op string) files.Op {
 // why in Error; only a broken command line exits non-zero.
 func RunFilesCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return runFilesIn(filesVolumeDir, args, stdin, stdout, stderr)
+}
+
+// runStreamed is get, tar or put: its output (or input) is the file's bytes,
+// so a refusal is written to stderr with exit 1 rather than as JSON.
+func runStreamed(v *files.Volume, op, p, flag string, stdin io.Reader, stdout, stderr io.Writer) int {
+	fail := func(err error) int {
+		_, _ = fmt.Fprintln(stderr, err.Error())
+		return 1
+	}
+	switch op {
+	case proto.FilesGet:
+		f, _, err := v.OpenFile(p)
+		if err != nil {
+			return fail(err)
+		}
+		defer f.Close()
+		if _, err := io.Copy(stdout, f); err != nil {
+			return fail(err)
+		}
+	case proto.FilesTar:
+		if err := v.TarGz(p, stdout, flag == "1"); err != nil {
+			return fail(err)
+		}
+	case proto.FilesPut:
+		// flag is the exact size the upload promised; WriteFrom replaces the
+		// file only when that many bytes arrived.
+		want, perr := strconv.ParseInt(flag, 10, 64)
+		if perr != nil || want < 0 {
+			return fail(errors.New("the upload did not say how big it is, so nothing was replaced"))
+		}
+		if _, err := v.WriteFrom(p, stdin, want); err != nil {
+			return fail(fmt.Errorf("%v, so the file was not replaced", err))
+		}
+	}
+	return 0
 }
 
 // runFilesIn is RunFilesCommand on the volume at dir (a test's folder).
@@ -161,6 +276,9 @@ func runFilesIn(dir string, args []string, stdin io.Reader, stdout, stderr io.Wr
 		return answer(proto.FilesResult{Error: err.Error()})
 	}
 	defer v.Close()
+	if streamedOp(op) {
+		return runStreamed(v, op, p, to, stdin, stdout, stderr)
+	}
 	switch op {
 	case proto.FilesList:
 		entries, trunc, err := v.List(p)
