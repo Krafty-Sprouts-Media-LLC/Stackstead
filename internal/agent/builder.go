@@ -101,7 +101,6 @@ type Builder struct {
 	Disk func() (free, total int64, err error)
 	// Kit opens BuildKit in the running builder. The default goes through Client.
 	Kit  func(ctx context.Context) (Kit, error)
-	Now  func() time.Time
 	Logf func(string, ...any)
 	// OldDocker is true on Docker 27 and older, where the helper also
 	// removes layers unused for 14 days every night at 04:00.
@@ -171,13 +170,6 @@ func buildsOn(l proto.BuildLimits) bool { return l.MemoryBytes > 0 && l.CacheByt
 
 func notSetUp(server string) error {
 	return sentence(server + " is not set up for builds yet. Try again in a minute; the control server sends its build limits when the helper connects.")
-}
-
-func (b *Builder) now() time.Time {
-	if b.Now != nil {
-		return b.Now()
-	}
-	return time.Now()
 }
 
 func (b *Builder) logf(format string, args ...any) {

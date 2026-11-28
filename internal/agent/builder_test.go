@@ -653,17 +653,12 @@ func TestBuilder_MeasuresOnlyAfterABuild(t *testing.T) {
 		return k, nil
 	}
 	count := func() int { mu.Lock(); defer mu.Unlock(); return opens }
-	clock := time.Now()
-	b.Now = func() time.Time { mu.Lock(); defer mu.Unlock(); return clock }
 	ctx := context.Background()
 	if err := b.Ensure(ctx); err != nil {
 		t.Fatal(err)
 	}
 	start := count() // the first answer of a new builder
 	for range 5 {
-		mu.Lock()
-		clock = clock.Add(10 * time.Minute) // time passing alone measures nothing
-		mu.Unlock()
 		b.Used(ctx)
 		time.Sleep(30 * time.Millisecond)
 	}
