@@ -83,7 +83,11 @@ function Line({ ws, s, apps }: { ws: string; s: Server; apps?: number }) {
 			</span>
 			<span className="hidden w-30 text-note text-ink-3 md:block">
 				CPU{' '}
-				{u?.cpu != null ? <b className="font-semibold text-ink tabular-nums">{u.cpu}%</b> : 'no live data'}
+				{u?.cpu != null ? (
+					<b className="font-semibold text-ink tabular-nums">{u.cpu}%</b>
+				) : (
+					<span className="block">No live data</span>
+				)}
 			</span>
 			{bar('Memory', u?.mem)}
 			{bar('Disk', u?.disk)}
