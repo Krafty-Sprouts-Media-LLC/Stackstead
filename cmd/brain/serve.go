@@ -206,6 +206,35 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// The backups' handle on helpers' reports of sending database changes,
 	// set once the backups are made below.
 	var walDeps atomic.Pointer[backups.Deps]
+	// The values Stackstead fills in for a part: used by deploys and by the
+	// variables list, so the list shows what a deploy would set (#909).
+	automatic := func(ctx context.Context, q db.Querier, s services.Service) (map[string]variables.Automatic, error) {
+		out, err := databases.Automatic(box)(ctx, q, s)
+		if err != nil {
+			return nil, err
+		}
+		public, err := domains.Automatic(ctx, q, s)
+		if err != nil {
+			return nil, err
+		}
+		if out == nil {
+			out = map[string]variables.Automatic{}
+		}
+		maps.Copy(out, public)
+		// The workspace's mail, for a part with the switch on (Phase 10).
+		appMail, err := notify.AppMailAutomatic(box)(ctx, q, s)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(out, appMail)
+		// PORT and STACKSTEAD_APP, _PART and _ENVIRONMENT (the app standard).
+		standard, err := services.StandardVariables(ctx, q, s)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(out, standard)
+		return out, nil
+	}
 	engine, err = deploys.NewEngine(ctx, deploys.EngineDeps{Pool: pool, Box: box, Hub: hub, Logf: logf, Connected: hub.Connected, Dashboard: behind.route,
 		// Builds are also pushed to the registry set to take them, if any.
 		BuildPush: integrations.PushTarget(box),
@@ -236,35 +265,9 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			_, err := bd.NameMoment(ctx, bd.Pool, actions.Actor{Kind: actions.ActorSystem, Label: "Stackstead"}, ws, db.ID, name, true)
 			return err
 		},
-		Checks: []deploys.Check{registry.ImageCheck(registry.Client{}, box), domains.DNSWarnings(net.DefaultResolver)},
-		Automatic: func(ctx context.Context, q db.Querier, s services.Service) (map[string]variables.Automatic, error) {
-			out, err := databases.Automatic(box)(ctx, q, s)
-			if err != nil {
-				return nil, err
-			}
-			public, err := domains.Automatic(ctx, q, s)
-			if err != nil {
-				return nil, err
-			}
-			if out == nil {
-				out = map[string]variables.Automatic{}
-			}
-			maps.Copy(out, public)
-			// The workspace's mail, for a part with the switch on (Phase 10).
-			appMail, err := notify.AppMailAutomatic(box)(ctx, q, s)
-			if err != nil {
-				return nil, err
-			}
-			maps.Copy(out, appMail)
-			// PORT and STACKSTEAD_APP, _PART and _ENVIRONMENT (the app standard).
-			standard, err := services.StandardVariables(ctx, q, s)
-			if err != nil {
-				return nil, err
-			}
-			maps.Copy(out, standard)
-			return out, nil
-		},
-		Routes: domains.Routes,
+		Checks:    []deploys.Check{registry.ImageCheck(registry.Client{}, box), domains.DNSWarnings(net.DefaultResolver)},
+		Automatic: automatic,
+		Routes:    domains.Routes,
 		Certs: func(ctx context.Context, q db.Querier, id uuid.UUID) ([]proto.CertBundle, error) {
 			return certs.Bundles(ctx, q, id)
 		},
@@ -449,7 +452,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		}
 	})
 	mux := api.NewRouter(api.Deps{
-		DBUsers: dbUsers, DBUpgrades: dbUpgrades,
+		DBUsers: dbUsers, DBUpgrades: dbUpgrades, Automatic: automatic,
 		Imports: moves,
 		Pool:    pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,
 		Limiter: auth.NewLimiter(5, 15*time.Minute, time.Now), Setup: setup, Actions: reg, Servers: srvStore,

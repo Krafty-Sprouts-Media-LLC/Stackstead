@@ -28,6 +28,7 @@ type helper struct {
 	jobs      []proto.DBUserJob
 	taken     map[string]bool
 	signInErr string
+	starting  bool // make, ensure and prove find PostgreSQL still starting up
 	dropErr   string
 	offline   bool
 }
@@ -42,6 +43,8 @@ func (h *helper) RunJob(_ context.Context, _ uuid.UUID, j proto.Job, _ func(prot
 	h.jobs = append(h.jobs, u)
 	res := proto.JobResult{ID: j.ID, OK: true, DBUser: &proto.DBUserResult{}}
 	switch {
+	case h.starting && u.Op != proto.DBUserDrop:
+		res.OK, res.DBUser.Starting, res.Message = false, true, "starting"
 	case u.Op == proto.DBUserMake && h.taken[u.User]:
 		res.OK, res.DBUser.Taken, res.Message = false, true, "taken"
 	case u.Op == proto.DBUserProve && h.signInErr != "":
@@ -225,9 +228,10 @@ func TestProofFailsThenPasses(t *testing.T) {
 	if u := w.url(t); !strings.HasPrefix(u, "postgresql://app:") {
 		t.Fatalf("DATABASE_URL moved before a proof: %s", u)
 	}
-	a, ok := w.a.open[alerts.KindDatabaseSignIn+w.web.String()]
-	if !ok || a.Severity != alerts.Outage || !strings.Contains(a.What, "could not sign in to orders-db as shop_web") {
-		t.Fatalf("alert = %+v", w.a.open)
+	// A first failure is shown on the user, not alerted: a start or a restart
+	// is gone by the next try (#909).
+	if len(w.a.open) != 0 {
+		t.Fatalf("alert on the first failure: %+v", w.a.open)
 	}
 	// Tried again after 5 minutes, not before.
 	w.h.reset()
@@ -236,8 +240,16 @@ func TestProofFailsThenPasses(t *testing.T) {
 	if got := w.h.ops(); got != "" {
 		t.Fatalf("too soon: %s", got)
 	}
-	w.h.signInErr = ""
+	// Still failing at the second try: now it is an outage.
 	w.now = w.now.Add(4 * time.Minute)
+	w.tick(t)
+	a, ok := w.a.open[alerts.KindDatabaseSignIn+w.web.String()]
+	if !ok || a.Severity != alerts.Outage || !strings.Contains(a.What, "could not sign in to orders-db as shop_web") || !strings.Contains(a.Todo, "Try again") {
+		t.Fatalf("alert = %+v", w.a.open)
+	}
+	w.h.reset()
+	w.h.signInErr = ""
+	w.now = w.now.Add(6 * time.Minute)
 	w.tick(t)
 	if got := w.h.ops(); got != "prove shop_web" || len(w.a.open) != 0 || w.users(t)[0].ProvedAt == nil {
 		t.Fatalf("passing again: %s %+v", got, w.a.open)
@@ -298,5 +310,64 @@ func TestRedisAndStoppedDatabasesGetNoUsers(t *testing.T) {
 	w.tick(t)
 	if us := w.users(t); us[0].MadeAt == nil || us[0].ProvedAt == nil {
 		t.Fatalf("after the server came back: %+v", us)
+	}
+}
+
+// A database that is still starting up (its first start or a restart) is
+// not a user that failed: nothing is recorded or alerted, and the next
+// minute tries again (#909).
+func TestStartingDatabaseIsNotAFailure(t *testing.T) {
+	w := newUsersWorld(t)
+	w.h.starting = true
+	w.must(t, admin, "database.link", map[string]any{"databaseId": w.db, "serviceIds": []uuid.UUID{w.web}})
+	w.tick(t)
+	w.now = w.now.Add(10 * time.Minute)
+	w.tick(t)
+	if len(w.a.open) != 0 {
+		t.Fatalf("alert while starting: %+v", w.a.open)
+	}
+	for _, u := range w.users(t) {
+		if u.ProofError != "" || u.ProvedAt != nil {
+			t.Fatalf("user = %+v", u)
+		}
+	}
+	w.h.starting = false
+	w.now = w.now.Add(time.Minute)
+	w.tick(t)
+	us := w.users(t)
+	if len(us) != 1 || us[0].MadeAt == nil || us[0].ProvedAt == nil || len(w.a.open) != 0 {
+		t.Fatalf("after it started: %+v %+v", us, w.a.open)
+	}
+}
+
+// Try again puts the user back and signs in now: a failure is alerted at
+// once and comes back with its reason; a pass clears it.
+func TestTryAgain(t *testing.T) {
+	w := newUsersWorld(t)
+	ctx := context.Background()
+	w.h.signInErr = "The database did not accept the user's password."
+	w.must(t, admin, "database.link", map[string]any{"databaseId": w.db, "serviceIds": []uuid.UUID{w.web}})
+	w.tick(t)
+	w.h.reset()
+	err := w.u.Retry(ctx, w.ws, w.db, w.web)
+	if err == nil || !strings.Contains(err.Error(), "did not accept") {
+		t.Fatalf("a failed try = %v", err)
+	}
+	if got := w.h.ops(); got != "ensure shop_web, prove shop_web, ensure shop_web, prove shop_web" {
+		t.Fatalf("jobs = %s", got)
+	}
+	if _, ok := w.a.open[alerts.KindDatabaseSignIn+w.web.String()]; !ok {
+		t.Fatal("no alert after a failed Try again")
+	}
+	w.h.signInErr = ""
+	if err := w.u.Retry(ctx, w.ws, w.db, w.web); err != nil {
+		t.Fatalf("a passing try = %v", err)
+	}
+	if len(w.a.open) != 0 || w.users(t)[0].ProvedAt == nil || w.users(t)[0].ProofError != "" {
+		t.Fatalf("after a pass: %+v %+v", w.a.open, w.users(t))
+	}
+	w.h.starting = true
+	if err := w.u.Retry(ctx, w.ws, w.db, w.web); err == nil || !strings.Contains(err.Error(), "still starting up") {
+		t.Fatalf("while starting = %v", err)
 	}
 }

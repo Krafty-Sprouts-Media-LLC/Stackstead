@@ -36,6 +36,67 @@ var (
 // ProofTimeout is how long signing in may take.
 const ProofTimeout = 30 * time.Second
 
+// How long a user job waits for PostgreSQL to take connections, and how
+// often it asks. A new database's image starts a temporary server that only
+// answers on its socket while it sets itself up, and a restart leaves a gap
+// too: a user job in that time fails for a reason that is gone a moment
+// later (#909). Variables so tests can shorten them.
+var (
+	dbReadyFor   = 60 * time.Second
+	dbReadyEvery = 2 * time.Second
+)
+
+// StartingUpWords say that a user job found PostgreSQL not taking
+// connections yet.
+const StartingUpWords = "PostgreSQL is still starting up, so nothing was tried. Stackstead tries again in a minute."
+
+// waitPostgres waits until PostgreSQL in container name takes connections
+// over TCP (127.0.0.1), as the real server does and the image's temporary
+// setup server does not. It reports false when it did not within dbReadyFor.
+func waitPostgres(ctx context.Context, ex ContainerExec, name, owner, db string) bool {
+	deadline := time.Now().Add(dbReadyFor)
+	for {
+		if _, err := ex.ExecIn(ctx, name, []string{"pg_isready", "-q", "-h", "127.0.0.1", "-p", "5432", "-U", owner, "-d", db}, nil, io.Discard); err == nil {
+			return true
+		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(dbReadyEvery):
+		}
+	}
+}
+
+// signInWords say why a sign-in failed, in plain words, from psql's own
+// output, which follows in brackets for anyone who wants it.
+func signInWords(out string) string {
+	low := strings.ToLower(out)
+	var why string
+	switch {
+	case strings.Contains(low, "password authentication failed"):
+		why = "The database did not accept the user's password."
+	case strings.Contains(low, "role") && strings.Contains(low, "does not exist"):
+		why = "The database has no such user."
+	case strings.Contains(low, "no pg_hba.conf entry"):
+		why = "The database does not let this user in from the app's network."
+	case strings.Contains(low, "could not translate host name"), strings.Contains(low, "name or service not known"), strings.Contains(low, "temporary failure in name resolution"):
+		why = "The database's name was not found on the app's private network."
+	case strings.Contains(low, "connection refused"), strings.Contains(low, "timeout expired"), strings.Contains(low, "no route to host"), strings.Contains(low, "starting up"):
+		why = "The database did not answer on the app's private network."
+	case strings.Contains(low, "database") && strings.Contains(low, "does not exist"):
+		why = "The database itself was not found."
+	default:
+		why = "psql could not sign in."
+	}
+	if out == "" {
+		return why
+	}
+	return why + " (" + out + ")"
+}
+
 // scramVerifier is what PostgreSQL keeps for password under SCRAM-SHA-256
 // (RFC 5802, 7677), so the password itself never reaches the database.
 func scramVerifier(password string) (string, error) {
@@ -177,6 +238,10 @@ func (r *Reconciler) dbUser(ctx context.Context, j proto.Job) proto.JobResult {
 	if err != nil {
 		return fail("The database is not running, so its users cannot be changed now.")
 	}
+	if !waitPostgres(ctx, ex, name, owner, db) {
+		res.DBUser.Starting = true
+		return fail(StartingUpWords)
+	}
 	var verifier string
 	if u.Op != proto.DBUserDrop {
 		if verifier, err = scramVerifier(u.Password); err != nil {
@@ -224,6 +289,12 @@ func (r *Reconciler) proveUser(ctx context.Context, j proto.Job, res proto.JobRe
 		return fail("The app has no private network to sign in from.")
 	}
 	db := u.Database.PGName()
+	if ex, ok := r.Driver.(ContainerExec); ok {
+		if name, err := r.runningContainer(ctx, u.Database.ServiceID); err != nil || !waitPostgres(ctx, ex, name, u.Database.PGUser(), db) {
+			res.DBUser.Starting = true
+			return fail(StartingUpWords)
+		}
+	}
 	pgpass := fmt.Sprintf("%s:5432:%s:%s:%s\n", u.Host, db, u.User, u.Password)
 	probe := proto.DesiredService{ID: app.ID, Name: app.Name + "-signin", Network: app.Network, MemoryBytes: 64 << 20,
 		Env:   map[string]string{"PGPASSFILE": "/tmp/stackstead.pgpass", "PGCONNECT_TIMEOUT": "10"},
@@ -235,7 +306,7 @@ func (r *Reconciler) proveUser(ctx context.Context, j proto.Job, res proto.JobRe
 	case err != nil:
 		return fail("Could not try signing in: " + strings.ReplaceAll(err.Error(), u.Password, "…"))
 	case code != 0:
-		return fail(cmpStr(lastLines(out, 2), "psql could not sign in."))
+		return fail(signInWords(lastLines(out, 2)))
 	case !strings.HasSuffix(out, u.Database.PGUser()) && !strings.HasSuffix(out, u.User):
 		return fail("It signed in, but as " + out + ".")
 	}
