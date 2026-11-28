@@ -255,11 +255,19 @@ func (u *Users) job(ctx context.Context, t target, j proto.DBUserJob) (proto.DBU
 		out = *res.DBUser
 	}
 	if !res.OK {
+		if out.Starting {
+			return out, errStarting
+		}
 		msg := cmpOr(out.Error, res.Message, "the helper could not do it; update the helper")
 		return out, errors.New(strings.TrimSuffix(msg, "."))
 	}
 	return out, nil
 }
+
+// errStarting is a job that found PostgreSQL not taking connections yet (a
+// first start or a restart). Nothing was tried, so it is not a failure of
+// the user: it is tried again on the next minute (#909).
+var errStarting = errors.New("PostgreSQL is still starting up")
 
 // raw is v as JSON, for an action's input.
 func raw(v any) json.RawMessage {
@@ -353,6 +361,9 @@ func (u *Users) makeOne(ctx context.Context, ws, dbID, appID uuid.UUID) error {
 		res, err := u.job(ctx, t, proto.DBUserJob{Op: proto.DBUserMake, User: name, Password: pw})
 		if err == nil {
 			break
+		}
+		if errors.Is(err, errStarting) {
+			return nil // nothing was tried; the next minute tries again
 		}
 		if !res.Taken || try == maxNameTries {
 			// Tried again in 5 minutes; the app keeps the shared user.
@@ -469,31 +480,53 @@ func (u *Users) proveDue(ctx context.Context) error {
 // went. A failure puts the user back as it should be and tries once more
 // before it is shown and alerted.
 func (u *Users) prove(ctx context.Context, t target, id uuid.UUID, name, pw string) error {
+	if err := u.proveAs(ctx, t, id, name, pw, false); err != nil && !errors.Is(err, errStarting) {
+		return err
+	}
+	return nil // starting: nothing was tried, the next minute tries again
+}
+
+// proveAs is prove; now says to raise the alert for a failure at once, for a
+// person who pressed Try again. Otherwise a first failure is only recorded
+// (the part panel says why) and the alert waits for the next try, five
+// minutes later: a failure that is gone by then was a start or a restart,
+// not an outage (#909).
+func (u *Users) proveAs(ctx context.Context, t target, id uuid.UUID, name, pw string, now bool) error {
 	j := proto.DBUserJob{Op: proto.DBUserProve, User: name, Password: pw, AppID: t.appID.String(), Host: t.dbName}
 	_, err := u.job(ctx, t, j)
+	if errors.Is(err, errStarting) {
+		return errStarting // nothing was tried
+	}
 	if err != nil && !strings.Contains(err.Error(), "not connected") {
 		// A restored or moved database may have lost the user: make it again.
 		if _, eerr := u.job(ctx, t, proto.DBUserJob{Op: proto.DBUserEnsure, User: name, Password: pw}); eerr == nil {
 			_, err = u.job(ctx, t, j)
 		}
 	}
-	now := u.now()
+	if errors.Is(err, errStarting) {
+		return errStarting
+	}
+	at := u.now()
 	if err != nil {
 		if strings.Contains(err.Error(), "not connected") {
 			return nil // nothing was tried; the server's own alert says it
 		}
 		msg := strings.ReplaceAll(err.Error(), pw, "…")
-		if _, xerr := u.Pool.Exec(ctx, `update database_users set proof_at = $2, proof_error = $3 where id = $1`, id, now, msg); xerr != nil {
+		var before string
+		if xerr := u.Pool.QueryRow(ctx, `select proof_error from database_users where id = $1`, id).Scan(&before); xerr != nil {
 			return xerr
 		}
-		if u.Alerts != nil {
+		if _, xerr := u.Pool.Exec(ctx, `update database_users set proof_at = $2, proof_error = $3 where id = $1`, id, at, msg); xerr != nil {
+			return xerr
+		}
+		if u.Alerts != nil && (now || before != "") {
 			if aerr := u.Alerts.Raise(ctx, signInAlert(t, name, msg)); aerr != nil {
 				u.logf("database users: could not raise the sign-in alert: %v", aerr)
 			}
 		}
 		return nil
 	}
-	if _, xerr := u.Pool.Exec(ctx, `update database_users set proof_at = $2, proved_at = $2, proof_error = '' where id = $1`, id, now); xerr != nil {
+	if _, xerr := u.Pool.Exec(ctx, `update database_users set proof_at = $2, proved_at = $2, proof_error = '' where id = $1`, id, at); xerr != nil {
 		return xerr
 	}
 	if u.Alerts != nil {
@@ -512,7 +545,7 @@ func signInAlert(t target, user, reason string) alerts.Alert {
 		Title:   "Cannot sign in to its database: " + who,
 		What:    who + " could not sign in to " + t.dbName + " as " + user + ", its own user, from its private network.",
 		Matters: "The app cannot read or write its data while this lasts.",
-		Todo:    "Open " + t.dbName + " to read the reason. Stackstead puts the user back and tries again every 5 minutes; check that " + t.dbName + " is running.",
+		Todo:    "Stackstead puts the user back and tries again every 5 minutes. To try now, open " + t.dbName + ", Settings, Users, and press Try again.",
 		Detail:  reason,
 		Link:    "/w/" + t.ws.String() + "/projects/" + t.project.String() + "?part=" + url.QueryEscape(t.dbName),
 	}
@@ -691,4 +724,96 @@ func (u *Users) ProveUsers(ctx context.Context, ws, databaseID uuid.UUID) error 
 		}
 	}
 	return nil
+}
+
+// UserRetry is what database.user.retry checked: the pair to try again.
+type UserRetry struct{ DatabaseID, ServiceID uuid.UUID }
+
+// registerRetryAction adds database.user.retry: a person asks for an app's
+// own user to be put back and its sign-in checked now, instead of waiting
+// for the next try. The caller runs it with Users.Retry.
+func registerRetryAction(reg *actions.Registry) {
+	reg.Register(actions.Definition{
+		Name: "database.user.retry", Risk: actions.RiskSafe, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct{ DatabaseID, ServiceID uuid.UUID }
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			db, _, err := getDatabase(ctx, tx, c, in.DatabaseID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			var app string
+			err = tx.QueryRow(ctx, `select s.name from database_links l join services s on s.id = l.service_id
+				where l.database_id = $1 and l.service_id = $2 and s.workspace_id = $3`, db.ID, in.ServiceID, c.WorkspaceID).Scan(&app)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return actions.Result{}, actions.Invalid("That part is not linked to " + db.Name + ".")
+			}
+			if err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{Output: UserRetry{DatabaseID: db.ID, ServiceID: in.ServiceID}, Activity: activity.Entry{
+				Summary:    "Trying again to sign " + app + " in to " + db.Name + " with its own user.",
+				TargetKind: "service", TargetID: db.ID.String(),
+			}}, nil
+		},
+	})
+}
+
+// Retry makes the user of one linked app if it has none, or puts it back as
+// it should be, then signs in with it from the app's network. A failure is
+// shown and alerted at once, and comes back as the error, with its reason.
+func (u *Users) Retry(ctx context.Context, ws, databaseID, appID uuid.UUID) error {
+	var id uuid.UUID
+	var name string
+	var made bool
+	err := u.Pool.QueryRow(ctx, `select id, name, made_at is not null from database_users
+		where workspace_id = $1 and database_id = $2 and service_id = $3 and active and unlinked_at is null`, ws, databaseID, appID).Scan(&id, &name, &made)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !made) {
+		if err := u.makeOne(ctx, ws, databaseID, appID); err != nil {
+			return err
+		}
+		err = u.Pool.QueryRow(ctx, `select id, name, made_at is not null from database_users
+			where workspace_id = $1 and database_id = $2 and service_id = $3 and active and unlinked_at is null`, ws, databaseID, appID).Scan(&id, &name, &made)
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && !made) {
+			return errors.New("the user could not be made yet. Stackstead tries again every minute")
+		}
+	}
+	if err != nil {
+		return err
+	}
+	t, err := u.targetOf(ctx, ws, databaseID, appID)
+	if err != nil {
+		return err
+	}
+	pw, err := u.password(ctx, id)
+	if err != nil {
+		return err
+	}
+	if _, err := u.job(ctx, t, proto.DBUserJob{Op: proto.DBUserEnsure, User: name, Password: pw}); err != nil {
+		if errors.Is(err, errStarting) {
+			return errors.New(StartingWords(t.dbName))
+		}
+		return fmt.Errorf("%s could not be put back: %s", name, strings.ReplaceAll(err.Error(), pw, "…"))
+	}
+	if err := u.proveAs(ctx, t, id, name, pw, true); err != nil {
+		if errors.Is(err, errStarting) {
+			return errors.New(StartingWords(t.dbName))
+		}
+		return err
+	}
+	var msg string
+	if err := u.Pool.QueryRow(ctx, `select proof_error from database_users where id = $1`, id).Scan(&msg); err != nil {
+		return err
+	}
+	if msg != "" {
+		return errors.New(msg)
+	}
+	return nil
+}
+
+// StartingWords say that a database is not taking connections yet.
+func StartingWords(db string) string {
+	return db + " is still starting up, so nothing was tried. Try again in a minute"
 }

@@ -46,11 +46,21 @@ func (s *server) serviceVariables(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, ws := r.Context(), workspaceFrom(r)
-	if _, err := services.Get(ctx, s.Pool, actorFrom(r), ws, id); err != nil {
+	svc, err := services.Get(ctx, s.Pool, actorFrom(r), ws, id)
+	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
 	}
-	res, err := variables.Resolve(ctx, s.Pool, s.Box, ws, id, nil, variables.Next)
+	// With what Stackstead fills in (database addresses and the rest), as a
+	// deploy would, so the list can say which values are set for the part.
+	var auto map[string]variables.Automatic
+	if s.Automatic != nil {
+		if auto, err = s.Automatic(ctx, s.Pool, svc); err != nil {
+			WriteError(w, err, s.Logf)
+			return
+		}
+	}
+	res, err := variables.Resolve(ctx, s.Pool, s.Box, ws, id, auto, variables.Next)
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
