@@ -66,3 +66,13 @@ SCREENS.home = {
 		['section heading', 'main h2', '.h2'],
 	],
 }
+
+SCREENS.apps = {
+	live: '/w1/apps',
+	v6: '#/apps',
+	liveReady: 'h1',
+	pairs: [
+		['title', 'main h1', 'main h1, .page h1'],
+		['first row', 'main li a, main a[href*="/apps/"]', '.line'],
+	],
+}
