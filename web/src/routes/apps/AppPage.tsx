@@ -15,15 +15,17 @@ import { Section } from '@/components/section'
 import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { AppTop } from '@/routes/apps/AppTop'
-import { ComposeImportDialog } from '@/routes/apps/ComposeImport'
 import { NewServiceDialog } from '@/routes/apps/NewServiceDialog'
 import {
 	BackupsBlock,
 	CodeBlock,
 	DeploysBlock,
+	ServerBlock,
+	SideBlock,
 	SizesLink,
 	VariablesBlock,
 	VisitorsBlock,
+	WayBlock,
 } from '@/routes/apps/overview-blocks'
 import { PartPanel } from '@/routes/apps/part-panel'
 import { PartsMap } from '@/routes/apps/parts-map'
@@ -32,9 +34,6 @@ import { WrongPortFix } from '@/routes/apps/wrong-port'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 const OUTLINE = cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'border-line-strong')
-const MB = 1024 ** 2
-const fmt = (b: number) =>
-	b >= 1024 * MB ? `${+(b / (1024 * MB)).toFixed(1)} GB` : `${Math.round(b / MB)} MB`
 
 /** One app's page; env is the environment's name from the address. */
 export function AppPage({ id, env }: { id: string; env?: string }) {
@@ -49,7 +48,6 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	const notes = useQuery(projectNotesQuery(w.id, p?.id ?? id))
 	const [selected, setSelected] = useState<string | null>(null)
 	const [adding, setAdding] = useState(false)
-	const [importing, setImporting] = useState(false)
 
 	if (projects.isPending) return <p className="py-6 text-ink-2">Looking at the app…</p>
 	if (projects.isError)
@@ -154,20 +152,13 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 			)}
 
 			{m?.environment && (
-				<div className="mt-7 grid gap-10 xl:flex">
-					<div className="min-w-0 xl:flex-1">
+				<div className="mt-7 grid gap-10 lg:flex lg:gap-14">
+					<div className="min-w-0 lg:flex-1">
 						<Section
 							title="Its parts"
 							count={parts.length}
 							hint="Each box is a part of the app. Lines show what reaches what: visitors reach the parts with an address, and a part reaches the databases it is linked to. Click a part to open it here."
-							note={<SizesLink ws={w.id} app={p.slug ?? p.id} />}
-							action={
-								dev ? (
-									<button type="button" className={OUTLINE} onClick={() => setImporting(true)}>
-										{parts.length ? 'Import a Compose file again' : 'Import a Compose file'}
-									</button>
-								) : undefined
-							}
+							action={<SizesLink ws={w.id} app={p.slug ?? p.id} />}
 						>
 							{parts.length === 0 ? (
 								<p className="text-ink-2">
@@ -181,6 +172,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 									parts={parts}
 									selected={selected}
 									onSelect={(x) => setSelected((s) => (s === x ? null : x))}
+									appName={p.name}
 								/>
 							)}
 							{selPart && (
@@ -197,59 +189,45 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 								/>
 							)}
 						</Section>
-						<div className="mt-5">
-							<VisitorsBlock />
-						</div>
+						<VisitorsBlock />
+						<DeploysBlock ws={w.id} app={p.slug ?? p.id} projectId={p.id} envId={shown?.id} />
 					</div>
-					<aside className="grid content-start gap-5 text-ui sm:grid-cols-3 xl:w-65 xl:shrink-0 xl:grid-cols-1">
-						<div>
-							<p className="text-note text-ink-3">Address</p>
+					<aside className="divide-y divide-line lg:w-75 lg:shrink-0">
+						<SideBlock label="Address">
 							{address ? (
-								<p className="font-medium">{address}</p>
+								<>
+									<p className="font-medium break-words">{address}</p>
+									<p className="mt-0.5 text-note text-ink-3">HTTPS, renewed by itself</p>
+								</>
 							) : (
-								<p className="text-ink-2">No address yet</p>
+								<p className="font-medium">None, kept private</p>
 							)}
-							{address && <p className="text-note text-ink-3">HTTPS, renewed by itself</p>}
 							{main && dev && (
 								<Go
 									href={`/${w.id}/apps/${p.slug ?? p.id}/domains?part=${encodeURIComponent(main.name)}`}
-									className="text-note text-brand hover:underline"
+									className="mt-0.5 inline-block text-note font-medium text-brand hover:underline hover:underline-offset-3"
 								>
 									{address ? 'Add your own domain' : 'Add an address'}
 								</Go>
 							)}
-						</div>
-						<div>
-							<p className="text-note text-ink-3">Server</p>
-							<p className="font-medium">{m.environment.serverName}</p>
-							<p className="text-note text-ink-3">
-								{set ? `${p.name} uses or sets aside ${fmt(set)} here` : 'No memory figures yet'}
-							</p>
-						</div>
-						<div>
-							<p className="text-note text-ink-3">The Stackstead way</p>
-							<p className="font-medium">
-								{todoLeft ? `${todoLeft} To do left` : 'Follows it'}
-								{exceptions > 0 && `, ${exceptions} ${exceptions === 1 ? 'exception' : 'exceptions'}`}
-							</p>
-							<Go
-								href={`/${w.id}/apps/${p.slug ?? p.id}/way${q}`}
-								className="text-note text-brand hover:underline"
-							>
-								Open
-							</Go>
-						</div>
-						<div>
-							<p className="text-note text-ink-3">Environment</p>
-							<p className="font-medium">{m.environment.name}</p>
-							{shown?.gitBranch && (
-								<p className="text-note text-ink-3">Pushes to {shown.gitBranch} deploy it</p>
-							)}
-						</div>
-						<DeploysBlock ws={w.id} app={p.slug ?? p.id} projectId={p.id} envId={shown?.id} />
-						<CodeBlock ws={w.id} app={p.slug ?? p.id} project={p} branch={shown?.gitBranch} />
-						<VariablesBlock ws={w.id} app={p.slug ?? p.id} />
-						<BackupsBlock ws={w.id} />
+						</SideBlock>
+						<CodeBlock ws={w.id} mainId={main?.id} branch={shown?.gitBranch} />
+						<ServerBlock
+							ws={w.id}
+							server={m.environment.serverName}
+							serverId={m.environment.serverId}
+							appName={p.name}
+							held={set}
+						/>
+						<BackupsBlock ws={w.id} projectId={p.id} env={shown?.name} appName={p.name} />
+						<VariablesBlock ws={w.id} app={p.slug ?? p.id} mainId={main?.id} />
+						<WayBlock
+							href={`/${w.id}/apps/${p.slug ?? p.id}/way${q}`}
+							done={(notes.data ?? []).filter((n) => n.kind === 'todo' && n.doneAt).length}
+							of={(notes.data ?? []).filter((n) => n.kind === 'todo').length}
+							left={todoLeft}
+							exceptions={exceptions}
+						/>
 					</aside>
 				</div>
 			)}
@@ -257,12 +235,6 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 			{dev && shown && (
 				<>
 					<NewServiceDialog envId={shown.id} open={adding} onOpenChange={setAdding} />
-					<ComposeImportDialog
-						envId={shown.id}
-						open={importing}
-						onOpenChange={setImporting}
-						again={parts.length > 0}
-					/>
 				</>
 			)}
 		</div>

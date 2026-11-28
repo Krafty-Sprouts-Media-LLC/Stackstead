@@ -7,16 +7,17 @@ import {
 	ClockIcon,
 	CogIcon,
 	DatabaseIcon,
+	FlagIcon,
 	FolderIcon,
 	GlobeIcon,
 	NetworkIcon,
 	SearchIcon,
-	TriangleAlertIcon,
 	UsersIcon,
 	ZapIcon,
 } from 'lucide-react'
 import { DATA_ROLES, type MapPart } from '@/api/app-map'
 import { Dot, type DotTone } from '@/components/dot'
+import { appHue, hueStyle } from '@/components/lane'
 import { cn } from '@/lib/utils'
 
 const MB = 1024 ** 2
@@ -85,10 +86,13 @@ export function PartsMap({
 	parts,
 	selected,
 	onSelect,
+	appName,
 }: {
 	parts: MapPart[]
 	selected: string | null
 	onSelect: (id: string) => void
+	/** The app's name, for its tinted tiles in the phone list. */
+	appName?: string
 }) {
 	const proxies = parts.filter((p) => p.role === 'proxy')
 	const code = parts.filter((p) => !DATA_ROLES.includes(p.role) && p.role !== 'proxy')
@@ -110,7 +114,8 @@ export function PartsMap({
 					: [40]
 	const xOf = (c: string) => X[cols.indexOf(c)]
 	const most = Math.max(1, proxies.length, code.length, data.length)
-	const H = Math.max(230, most * NODE_H + 60)
+	// v6 .pmap is 300 px; more parts in a column make it taller.
+	const H = Math.max(300, most * NODE_H + 60)
 	const yOf = (i: number, n: number) => 46 + ((i + 0.5) * (H - 60)) / n
 	const pos = new Map<string, { x: number; y: number }>()
 	for (const [i, p] of proxies.entries()) pos.set(p.id, { x: xOf('proxy'), y: yOf(i, proxies.length) })
@@ -149,7 +154,7 @@ export function PartsMap({
 			{/* biome-ignore lint/a11y/useSemanticElements: a drawing of positioned parts, not a form; a fieldset would bring a form's meaning. */}
 			<div
 				role="group"
-				className="relative hidden rounded-2xl bg-part ring-1 ring-line md:block"
+				className="relative hidden overflow-hidden rounded-2xl bg-part map-dots md:block"
 				style={{ height: H }}
 				aria-label="The app's parts and what reaches what"
 			>
@@ -206,7 +211,7 @@ export function PartsMap({
 				{cols.map((c) => (
 					<span
 						key={c}
-						className="absolute top-3.5 -translate-x-1/2 text-tag font-medium text-ink-3"
+						className="absolute top-3 -translate-x-1/2 text-tag font-medium whitespace-nowrap text-ink-3"
 						style={{ left: `${xOf(c)}%` }}
 					>
 						{zone(c)}
@@ -239,25 +244,27 @@ export function PartsMap({
 							title={`${st.word}. ${p.outside ? `${p.where ?? 'Off the server'}.` : p.public ? 'Reached from the internet.' : 'Private, found by name.'}${p.exception ? ` Exception: ${p.exception}` : ''}`}
 							onClick={() => onSelect(p.id)}
 							className={cn(
-								'absolute w-44 -translate-x-1/2 -translate-y-1/2 rounded-xl bg-bg px-3 py-2 text-left shadow-xs ring-1 ring-line transition hover:ring-line-strong aria-pressed:ring-2 aria-pressed:ring-brand',
+								'absolute w-44 -translate-x-1/2 -translate-y-1/2 rounded-xl bg-bg px-2.75 py-2.25 text-left shadow-xs ring-1 ring-line-strong transition hover:ring-ink-3 aria-pressed:ring-2 aria-pressed:ring-brand',
 								st.tone === 'err' && 'ring-err',
 								p.outside && 'bg-transparent shadow-none ring-0 border border-dashed border-line-strong',
 								dim(p.id) && 'opacity-35',
 							)}
 							style={{ left: `${at.x}%`, top: at.y }}
 						>
-							<span className="flex items-center gap-1.5 text-ui font-semibold">
+							<span className="flex items-center gap-1.75 text-more font-semibold">
 								<PartIcon role={p.role} />
 								<span className="truncate">{p.name}</span>
-								{p.exception ? (
-									<TriangleAlertIcon
-										className="ml-auto size-3.5 text-warn"
-										aria-label={`Exception: ${p.exception}`}
+								{p.exception && (
+									// v6: an exception is a flag in a soft warn box beside the name.
+									<span
+										className="grid size-5 shrink-0 place-items-center rounded-sm bg-warn-soft"
 										role="img"
-									/>
-								) : (
-									!p.outside && <Dot tone={st.tone} className="ml-auto" />
+										aria-label={`Exception: ${p.exception}`}
+									>
+										<FlagIcon className="size-3 text-warn" aria-hidden="true" />
+									</span>
 								)}
+								{!p.outside && <Dot tone={st.tone} className="ml-auto" />}
 							</span>
 							{p.role === 'web' && p.replicas > 1 && (
 								<span className="mt-1 flex gap-1" role="img" aria-label={`${p.replicas} copies`}>
@@ -267,19 +274,29 @@ export function PartsMap({
 									))}
 								</span>
 							)}
-							<span className="mt-0.5 block truncate text-tag text-ink-3">{partUse(p)}</span>
+							<span className="mt-0.5 block truncate text-tag text-ink-3">
+								{/* v6 .nd b: the memory used stands out. */}
+								{p.status !== 'new' && p.cpuPct != null ? (
+									<>
+										<b className="font-medium text-ink-2">{fmt(p.memBytes)}</b>
+										{partUse(p).slice(fmt(p.memBytes).length)}
+									</>
+								) : (
+									partUse(p)
+								)}
+							</span>
 						</button>
 					)
 				})}
 			</div>
-			<p className="mt-2.5 text-note text-ink-3">
+			<p className="mt-2.5 text-note text-ink-3 max-md:hidden">
 				{pub
 					? `Only ${parts
 							.filter((p) => p.public)
 							.map((p) => p.name)
 							.join(' and ')} can be reached from the internet; the rest are private and found by name.`
-					: 'Nothing here is reached from the internet.'}{' '}
-				Click a part to open it.
+					: 'Nothing here is reached from the internet.'}
+				<span className="ml-4">Click a part to open it.</span>
 			</p>
 			<ul className="divide-y divide-line md:hidden" aria-label="The app's parts">
 				{parts.map((p) => {
@@ -291,12 +308,29 @@ export function PartsMap({
 								aria-pressed={selected === p.id}
 								aria-label={`${p.name}, ${st.word}`}
 								onClick={() => onSelect(p.id)}
-								className="flex w-full items-center gap-2.5 py-2.5 text-left aria-pressed:text-brand"
+								className="flex min-h-13 w-full items-center gap-3.5 py-2.5 text-left aria-pressed:bg-sunken"
 							>
-								<PartIcon role={p.role} />
-								<b className="font-medium">{p.name}</b>
-								<span className="flex-1 truncate text-note text-ink-3">{partUse(p)}</span>
-								<Dot tone={st.tone} />
+								{/* v6 .plist: the part on the app's tinted tile, what it reaches, and its state in words. */}
+								<span
+									className="hue-tile grid size-6.5 shrink-0 place-items-center rounded-lg"
+									style={appName ? hueStyle(appHue(appName)) : undefined}
+								>
+									<PartIcon role={p.role} className="size-3.5 text-current" />
+								</span>
+								<span className="min-w-0 flex-1">
+									<b className="font-semibold">{p.name}</b>{' '}
+									<span className="text-note text-ink-3">{partUse(p)}</span>
+									<span className="block text-note text-ink-3">{reachLine(p, parts)}</span>
+								</span>
+								<span
+									className={cn(
+										'inline-flex shrink-0 items-center gap-1.5 text-more font-medium whitespace-nowrap',
+										INK[st.tone],
+									)}
+								>
+									<Dot tone={st.tone} />
+									{st.word}
+								</span>
 							</button>
 						</li>
 					)
@@ -304,4 +338,22 @@ export function PartsMap({
 			</ul>
 		</>
 	)
+}
+
+/** A state's word colour (v6 .state.ok, .warn, .bad, .live, .mute). */
+const INK: Record<DotTone, string> = {
+	ok: 'text-ok',
+	warn: 'text-warn',
+	err: 'text-err',
+	run: 'text-brand',
+	off: 'text-ink-3',
+}
+
+/** What a part reaches, or what reaches it, in words (v6's phone list). */
+function reachLine(p: MapPart, parts: MapPart[]): string {
+	const name = (id: string) => parts.find((x) => x.id === id)?.name ?? ''
+	if (p.reaches.length) return `Reaches ${p.reaches.map(name).filter(Boolean).join(', ')}`
+	if (p.public) return 'Reached by visitors'
+	const by = parts.filter((q) => q.reaches.includes(p.id)).map((q) => q.name)
+	return by.length ? `Reached by ${by.join(', ')}` : 'Private, found by name'
 }

@@ -320,7 +320,7 @@ describe('one app', () => {
 		const router = renderAt('/w1/apps/p1')
 		// The switch sits in the title beside the app's name.
 		const sw = await screen.findByRole('button', { name: 'Which environment: production' })
-		expect(sw.closest('header')).toContainElement(screen.getByRole('heading', { level: 1, name: 'Booking' }))
+		expect(sw.closest('header')).toContainElement(screen.getByRole('heading', { level: 1, name: /^Booking/ }))
 		await userEvent.click(sw)
 		await userEvent.click(await screen.findByRole('menuitem', { name: /^staging/ }))
 		await waitFor(() => expect(router.state.location.search).toEqual({ env: 'staging' }))
@@ -654,7 +654,7 @@ describe('review fixes', () => {
 		})
 		renderAt('/w1/apps/p1')
 		// The heading is the app's name; its state sits beside it.
-		expect(await screen.findByRole('heading', { level: 1, name: 'Booking' })).toBeInTheDocument()
+		expect(await screen.findByRole('heading', { level: 1, name: /^Booking/ })).toBeInTheDocument()
 		expect(await screen.findByText(/Running, 1 part needs you/)).toBeInTheDocument()
 		const map = await screen.findByRole('group', { name: /parts and what reaches what/ })
 		expect(within(map).getByRole('button', { name: /^web, Failing/ })).toBeInTheDocument()
@@ -663,8 +663,8 @@ describe('review fixes', () => {
 	it("trouble in staging does not colour production's page", async () => {
 		api('owner', [booking], { [`GET ${W}/alerts?state=open`]: { body: { alerts: [alert('v3')] } } })
 		renderAt('/w1/apps/p1')
-		expect(await screen.findByRole('heading', { level: 1, name: 'Booking' })).toBeInTheDocument()
-		expect(await screen.findByText('Running')).toBeInTheDocument()
+		// The app's state, in its title: production is Running.
+		expect(await screen.findByRole('heading', { level: 1, name: /^Booking.*Running/ })).toBeInTheDocument()
 	})
 
 	it('the list shows production’s parts first, whatever the order of environments', async () => {

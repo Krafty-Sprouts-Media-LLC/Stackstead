@@ -220,9 +220,17 @@
 	/* v6's type sizes (redesign/v6/app.css): page titles, the UI's small text, notes, tags. */
 	--text-title: 27px;
 	--text-title--line-height: 1.15;
+	/* v6 .h1 on a phone (max-width 760px). */
+	--text-title-s: 23px;
+	--text-title-s--line-height: 1.15;
 	--text-ui: 13.5px;
 	--text-note: 12.5px;
 	--text-tag: 11.5px;
+	/* v6 .h2 (section headings) and .more-link (quiet "All →" links). */
+	--text-h2: 14.5px;
+	--text-h2--line-height: 1.5;
+	--tracking-h2: -0.01em;
+	--text-more: 13px;
 	--text-head: 17px;
 	/* The room the assistant panel has beside the page: the screen below the 54px top bar. */
 	--spacing-dock: calc(100svh - 54px);
@@ -328,4 +336,11 @@
 		color: hsl(var(--h) 80% 90%);
 		text-shadow: none;
 	}
+}
+
+/* v6 .pmap: the parts map's dotted ground (18 px apart, the strong line colour). */
+@utility map-dots {
+	background-image: radial-gradient(var(--line-strong) 1px, transparent 1px);
+	background-size: 18px 18px;
+	background-position: -9px -9px;
 }

@@ -10,7 +10,8 @@
 		"typecheck": "tsc -b",
 		"check": "biome check .",
 		"format": "biome check --write .",
-		"preview": "vite preview"
+		"preview": "vite preview",
+		"visual": "node visual/compare.mjs"
 	},
 	"dependencies": {
 		"@base-ui/react": "^1.9.0",
@@ -48,6 +49,7 @@
 		"@types/react-dom": "^19.3.0",
 		"@vitejs/plugin-react": "^6.2.1",
 		"jsdom": "^31.0.0",
+		"playwright-core": "1.65.1",
 		"typescript": "^7.0.2",
 		"vite": "^8.3.6",
 		"vitest": "^5.1.0"
