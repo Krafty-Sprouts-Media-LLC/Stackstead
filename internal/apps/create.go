@@ -451,7 +451,7 @@ func setVars(ctx context.Context, tx pgx.Tx, box *secrets.Box, ws, env uuid.UUID
 		case v.State == VarSet && isAlias && alias != v.Name:
 			value, meta.Expand, meta.Secret = "${"+alias+"}", true, true
 		case v.State == VarDefault:
-			value = v.Value
+			value, meta.FromExample = v.Value, true
 		case v.State == VarSet && v.Name == "PORT" && port > 0:
 			value = fmt.Sprint(port)
 		case v.State == VarSet && madeSecrets[v.Name]:

@@ -283,6 +283,124 @@ describe('service page', () => {
 		expect(within(sheet).queryByRole('button', { name: /^Discard/ })).not.toBeInTheDocument()
 	})
 
+	it('a part whose first deploy failed is not called added (#902)', async () => {
+		api('developer', {
+			[`GET ${W}/environments/e1/staged`]: {
+				body: {
+					changes: [
+						{
+							id: 'service:s1',
+							kind: 'service',
+							serviceId: 's1',
+							serviceName: 'booking-api',
+							target: 'booking-api',
+							change: 'added',
+							tried: true,
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1/apps/p1/variables')
+		await userEvent.click(await screen.findByRole('button', { name: 'Review' }))
+		const sheet = await screen.findByRole('dialog')
+		expect(within(sheet).getByText(/first deploy failed/)).toBeInTheDocument()
+		expect(within(sheet).queryByText(/Nothing runs until its first deploy/)).not.toBeInTheDocument()
+	})
+
+	it('the deploy dialog says which new databases it starts first (#902)', async () => {
+		api('developer', {
+			[`GET ${W}/services/s1/deploy-check`]: { body: { problems: [], also: ['booking-db'] } },
+		})
+		renderAt('/w1/apps/p1')
+		await userEvent.click(await screen.findByRole('button', { name: 'Deploy' }))
+		const dialog = await screen.findByRole('dialog')
+		expect(await within(dialog).findByText('Also deployed, first')).toBeInTheDocument()
+		expect(within(dialog).getByText(/booking-db is linked to what you are deploying/)).toBeInTheDocument()
+	})
+
+	it('the bar cannot start a deploy while one of the same parts runs (#908)', async () => {
+		api('developer', {
+			[`GET ${W}/deployments?limit=50`]: {
+				body: {
+					deployments: [
+						{
+							id: 'd9',
+							serviceIds: ['s1'],
+							serviceNames: ['booking-api'],
+							projectId: 'p1',
+							environmentId: 'e1',
+							status: 'running',
+							tag: 'v1',
+							trigger: 'dashboard',
+							startedBy: 'you',
+							createdAt: '2026-11-20T10:00:00Z',
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1/apps/p1/variables')
+		const bar = (await screen.findByText('2 changes not deployed yet')).closest(
+			'[role="status"]',
+		) as HTMLElement
+		expect(within(bar).getByRole('button', { name: 'Deploying' })).toBeDisabled()
+		expect(within(bar).getByText(/A deploy is running/)).toBeInTheDocument()
+	})
+
+	it('a shared variable does not deploy a database (#908)', async () => {
+		const withDb = projects.map((p) => ({
+			...p,
+			environments: p.environments.map((e) =>
+				e.id === 'e1'
+					? {
+							...e,
+							services: [
+								...e.services,
+								{
+									id: 's2',
+									name: 'booking-db',
+									kind: 'database',
+									status: 'running',
+									image: 'postgres',
+									tag: '18',
+									groupId: null,
+								},
+							],
+						}
+					: e,
+			),
+		}))
+		const calls = api('developer', {
+			[`GET ${W}/projects`]: { body: { projects: withDb } },
+			[`GET ${W}/environments/e1/staged`]: {
+				body: {
+					changes: [
+						{
+							id: 'v9',
+							kind: 'variable',
+							serviceId: null,
+							target: 'MODE',
+							change: 'added',
+							before: '',
+							after: 'x',
+						},
+					],
+				},
+			},
+			[`GET ${W}/services/s1/deploy-check`]: { body: { problems: [] } },
+			[`GET ${W}/services/s2/deploy-check`]: { body: { problems: [] } },
+		})
+		renderAt('/w1/apps/p1/variables')
+		const bar = (await screen.findByText('1 change not deployed yet')).closest(
+			'[role="status"]',
+		) as HTMLElement
+		await userEvent.click(within(bar).getByRole('button', { name: 'Deploy' }))
+		await screen.findByRole('dialog')
+		await waitFor(() => expect(calls.some((c) => c.path === `${W}/services/s1/deploy-check`)).toBe(true))
+		expect(calls.some((c) => c.path === `${W}/services/s2/deploy-check`)).toBe(false)
+	})
+
 	it('deploy shows pre-deploy problems before confirming', async () => {
 		const calls = api('developer', {
 			[`GET ${W}/services/s1/deploy-check`]: {

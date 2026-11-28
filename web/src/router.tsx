@@ -19,6 +19,7 @@ import {
 	redirect,
 	useRouter,
 } from '@tanstack/react-router'
+import { ApiError } from '@/api/client'
 import { RANGES } from '@/components/ranges'
 import { ActivityPage } from '@/routes/activity/ActivityPage'
 import { AddressesPage } from '@/routes/addresses/AddressesPage'
@@ -92,12 +93,24 @@ function checkSection(kind: SectionKind, section: string, me: Me, ws: string) {
 	if (!open.some((g) => g.items.some((s) => s.id === section))) throw notFound()
 }
 
-/** Shown when a guard cannot reach the control server. */
+/**
+ * Shown when a guard fails. A failed request means the control server did
+ * not answer; anything else is the page itself breaking, which must not
+ * blame the server (#897).
+ */
 function Unreachable({ error }: ErrorComponentProps) {
 	const router = useRouter()
+	const pageError = !(error instanceof ApiError)
 	return (
-		<AuthLayout title="The control server is not answering">
+		<AuthLayout
+			title={pageError ? 'Something went wrong on this page' : 'The control server is not answering'}
+		>
 			<div className="space-y-3">
+				{pageError && (
+					<p className="text-ui text-ink-2">
+						The control server is fine. This page hit a problem showing itself. Nothing was lost; try again.
+					</p>
+				)}
 				<FormError>
 					{error instanceof Error ? error.message : 'Something went wrong on the control server.'}
 				</FormError>

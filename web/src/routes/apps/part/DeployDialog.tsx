@@ -118,8 +118,13 @@ export function DeployDialog({
 	})
 	const loading = checks.some((c) => c.isPending)
 	const failed = checks.find((c) => c.isError)
+	// Databases linked to these parts that were added and never deployed: the
+	// deploy starts them first and waits for them (#902).
+	const also = [...new Set(checks.flatMap((c) => c.data?.also ?? []))]
 	const problems = checks.flatMap((c, i) =>
-		(c.data ?? []).map((p) => (units.length > 1 ? { ...p, what: `${units[i].name}: ${p.what}` } : p)),
+		(c.data?.problems ?? []).map((p) =>
+			units.length > 1 ? { ...p, what: `${units[i].name}: ${p.what}` } : p,
+		),
 	)
 	const blocked = problems.some((p) => !p.warning)
 	// Every service here is being added: nothing runs yet, so nothing is
@@ -214,6 +219,17 @@ export function DeployDialog({
 									again and runs what it points at now.
 								</p>
 							)}
+						</div>
+					)}
+					{also.length > 0 && (
+						<div>
+							<p className="mb-1 text-ui font-medium">Also deployed, first</p>
+							<p className="text-note text-ink-3">
+								{also.join(', ')} {also.length === 1 ? 'is' : 'are'} linked to what you are deploying and{' '}
+								{also.length === 1 ? 'has' : 'have'} not been deployed yet.{' '}
+								{also.length === 1 ? 'It starts' : 'They start'} first, and the deploy waits until{' '}
+								{also.length === 1 ? 'it is' : 'they are'} healthy.
+							</p>
 						</div>
 					)}
 					{staged.length > 0 && (

@@ -44,6 +44,8 @@ export type Proposal = {
 	parts: Part[]
 	variables: Var[]
 	notes?: { level: string; text: string }[]
+	/** Problems met while reading, each shown amber with its whole text (#894). */
+	warnings?: string[]
 	/** What only the app can change to run the Stackstead way. */
 	todo?: string[]
 }
@@ -59,14 +61,29 @@ export type ServerFit = {
 	why: string
 }
 
+/** Reads a list the control server sent as null as an empty one (#897). */
+export function withLists(p: Proposal): Proposal {
+	return {
+		...p,
+		found: p.found ?? [],
+		parts: p.parts ?? [],
+		variables: p.variables ?? [],
+		notes: p.notes ?? [],
+		warnings: p.warnings ?? [],
+		todo: p.todo ?? [],
+	}
+}
+
 /** GET /workspaces/{ws}/apps/proposal */
 export const proposalQuery = (ws: string, installationId: number, repoId: number) =>
 	queryOptions({
 		queryKey: ['apps', ws, 'proposal', installationId, repoId],
-		queryFn: () =>
-			api<{ proposal: Proposal; servers: ServerFit[] }>(
+		queryFn: async () => {
+			const r = await api<{ proposal: Proposal; servers: ServerFit[] }>(
 				`/api/v1/workspaces/${ws}/apps/proposal?installationId=${installationId}&repoId=${repoId}`,
-			),
+			)
+			return { ...r, proposal: withLists(r.proposal), servers: r.servers ?? [] }
+		},
 		// Read once per visit: coming back to the tab must not read the
 		// repository again, or a failed read would take the page away (#804).
 		staleTime: Number.POSITIVE_INFINITY,

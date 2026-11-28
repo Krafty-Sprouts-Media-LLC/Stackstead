@@ -18,3 +18,5 @@ f0e2766ea5ae0652caef504246c10eafe550d6b1:internal/variables/variables_test.go:st
 13e280b4589e3505d94a2e78e667a585f318ec84:internal/terminals/record_test.go:stripe-access-token:127
 53c6f8f98dd96979661ecc26d89e29dcfe597be0:internal/agent/walg.go:generic-api-key:89
 53c6f8f98dd96979661ecc26d89e29dcfe597be0:internal/agent/walg_test.go:generic-api-key:48
+92765a8f0978374c6bb18b011f26c145eddf4257:internal/agent/dbuser_ready_test.go:generic-api-key:61
+f2e88d73e81f3904e37b00e0068dfe2b8bfa0450:internal/agent/dbuser_ready_test.go:generic-api-key:61

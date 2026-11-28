@@ -5,6 +5,7 @@ package apps
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -204,8 +205,8 @@ func TestBrokenComposeFallsBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(p.Parts) != 1 || p.Parts[0].Port != 80 || !strings.Contains(found(p), "The Compose file could not be read") ||
-		!strings.Contains(found(p), "used the Dockerfile instead") {
+	if len(p.Parts) != 1 || p.Parts[0].Port != 80 || len(p.Warnings) != 1 || !strings.Contains(p.Warnings[0], "The Compose file could not be read") ||
+		!strings.Contains(p.Warnings[0], "Dockerfile was used instead") || strings.Contains(found(p), "Compose file could not") {
 		t.Fatalf("proposal = %+v", p)
 	}
 }
@@ -231,5 +232,77 @@ func TestReadHappyAppliesTheStandard(t *testing.T) {
 	todo := strings.Join(p.Todo, "\n")
 	if !strings.Contains(todo, "cache headers") || !strings.Contains(todo, "hidden files") {
 		t.Fatalf("to do %q", todo)
+	}
+}
+
+// #897: a repository with no example file sends every list as [], never null,
+// so the dashboard can read it. Teme's installer keeps its Compose file in a
+// folder and has no .env.example and no Dockerfile at the top.
+func TestReadSendsEveryListAsAList(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(dir, "compose"), 0o700)
+	_ = os.WriteFile(filepath.Join(dir, "compose", "teme.yml"), []byte("services:\n  teme:\n    image: nginx\n"), 0o600)
+	p, err := Read(context.Background(), dirReader{root: dir}, Repo{FullName: "acme/teme", DefaultBranch: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(p)
+	var m map[string]json.RawMessage
+	_ = json.Unmarshal(b, &m)
+	for _, k := range []string{"found", "parts", "variables", "notes", "todo"} {
+		if string(m[k]) == "null" || m[k] == nil {
+			t.Errorf("%s = %s, want a list", k, m[k])
+		}
+	}
+}
+
+// #899: an example value that points at the author's own computer, or is a
+// placeholder, is never kept as a default. A database address is left for
+// Stackstead's link; anything else needs a real value.
+func TestExampleLocalhostAndPlaceholdersAreNotDefaults(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, ".env.example"), []byte(
+		"DATABASE_URL=postgresql://telema:telema@localhost:5432/telema\n"+
+			"REDIS_URL=redis://127.0.0.1:6379\n"+
+			"S3_ENDPOINT=http://localhost:9000\n"+
+			"GOOGLE_CLIENT_ID=local-dev-placeholder\n"+
+			"APP_NAME=Telema\n"), 0o600)
+	_ = os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM node\nEXPOSE 3000\n"), 0o600)
+	p, err := Read(context.Background(), dirReader{root: dir}, Repo{FullName: "acme/telema", DefaultBranch: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := map[string]Var{}
+	for _, x := range p.Vars {
+		v[x.Name] = x
+	}
+	for name, want := range map[string]string{"DATABASE_URL": VarSet, "REDIS_URL": VarSet, "S3_ENDPOINT": VarNeed, "GOOGLE_CLIENT_ID": VarNeed, "APP_NAME": VarDefault} {
+		if v[name].State != want {
+			t.Errorf("%s = %q, want %q", name, v[name].State, want)
+		}
+		if v[name].State == VarNeed || v[name].State == VarSet {
+			if v[name].Value != "" {
+				t.Errorf("%s kept its example value", name)
+			}
+		}
+	}
+}
+
+// #894: a Compose file the planner refuses is shown as a warning with its
+// whole reason (every line) and the services it holds, never as a "found" tick.
+func TestComposeRefusedWarnsWithEveryLineAndTheServices(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte("services:\n  app:\n    image: nginx\n    ports: [\"80:80\"]\n    deploy:\n      resources: nope\n  redis:\n    image: redis:7\n"), 0o600)
+	_ = os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM nginx\nEXPOSE 80\n"), 0o600)
+	p, err := Read(context.Background(), dirReader{root: dir}, Repo{FullName: "acme/site", DefaultBranch: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Warnings) != 1 {
+		t.Fatalf("warnings = %q", p.Warnings)
+	}
+	w := p.Warnings[0]
+	if !strings.Contains(w, "Left out because of this: app, redis.") || !strings.Contains(w, "\n") || strings.Count(w, "\n") < 2 {
+		t.Fatalf("warning = %q, want the whole reason and the services left out", w)
 	}
 }

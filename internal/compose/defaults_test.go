@@ -1,8 +1,13 @@
 package compose_test
 
 import (
+	"context"
+	"os"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
 )
 
 // #745: ${NAME:-default} is optional and kept as a reference; ${NAME:?message}
@@ -27,5 +32,39 @@ func TestPlan_DefaultsAreOptional(t *testing.T) {
 		if v.Name == "MEDIA_STORAGE" && (v.Value != "${MEDIA_STORAGE:-server}" || !v.Expand) {
 			t.Fatalf("MEDIA_STORAGE = %+v, want the reference with its default", v)
 		}
+	}
+}
+
+// #894: a port written with a variable must not make the whole file
+// unreadable; every service stays, and an unreadable port is dropped with a
+// note.
+func TestPlan_PortsWithVariables(t *testing.T) {
+	file, err := os.ReadFile("testdata/ports/telema.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := compose.PlanWith(context.Background(), file, nil, compose.Options{FromRepo: true})
+	if err != nil {
+		t.Fatalf("the file was refused: %v", err)
+	}
+	for _, name := range []string{"postgres", "redis", "minio", "worker"} {
+		if svc(p, name) == nil {
+			t.Errorf("%s was left out of %d services", name, len(p.Services))
+		}
+	}
+	if pg := svc(p, "postgres"); pg != nil && pg.Settings.Port != 5432 {
+		t.Errorf("postgres port = %d, want 5432", pg.Settings.Port)
+	}
+	if w := svc(p, "worker"); w != nil && w.Settings.Port != 4000 {
+		t.Errorf("worker port = %d, want 4000 (its host port had no default)", w.Settings.Port)
+	}
+	var said bool
+	for _, l := range p.Report {
+		if strings.Contains(l.Text, "ALSO_GONE") {
+			said = true
+		}
+	}
+	if !said {
+		t.Errorf("the port that could not be read was dropped without a note: %+v", p.Report)
 	}
 }

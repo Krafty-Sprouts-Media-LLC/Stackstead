@@ -3,7 +3,7 @@
 // where it fits, what it needs, and the deploy.
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Repository } from '@/api/apps'
 import { matchRepos } from '@/components/RepoPicker'
 import { type Proposal, proposalQuery, type ServerFit } from '@/routes/apps/add-app-queries'
@@ -268,6 +268,55 @@ describe('Add an app', () => {
 		expect(await screen.findByText(/It compressed what it sent/)).toBeInTheDocument()
 		expect(screen.getByText(/Set cache headers \(Cache-Control\)/)).toBeInTheDocument()
 		expect(screen.getByRole('switch', { name: 'Keep nginx anyway' })).not.toBeChecked()
+	})
+
+	it('shows a Compose file it could not read as an amber warning with every line, not a tick (#894)', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: {
+						...happy,
+						warnings: [
+							"The Compose file could not be read, so the Dockerfile was used instead.\ndecoding failed due to the following error(s):\n'services[postgres].ports[0]' expected a map\nLeft out because of this: postgres, redis.",
+						],
+					},
+					servers: [test01],
+				},
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		const w = await screen.findByText(/Left out because of this: postgres, redis\./)
+		expect(w.textContent).toContain('services[postgres].ports[0]')
+		expect(w.closest('li')?.querySelector('.text-ok')).toBeNull()
+	})
+
+	it('opens a repository whose lists come as null, without taking the page away (#897)', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: { ...happy, variables: null, notes: null, todo: null },
+					servers: [test01],
+				},
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		expect(await screen.findByText('Read the repository')).toBeInTheDocument()
+		expect(screen.queryByText(/Something went wrong on this page/)).not.toBeInTheDocument()
+	})
+
+	it('says a page went wrong, not that the control server is silent, when the page itself breaks (#897)', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {})
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: { proposal: { ...happy, variables: 5 }, servers: [test01] },
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		expect(await screen.findByText('Something went wrong on this page')).toBeInTheDocument()
+		expect(screen.queryByText(/not answering/)).not.toBeInTheDocument()
 	})
 
 	it('marks required variables Needed, never offers to skip them, and fills one without touching the rest (#895)', async () => {

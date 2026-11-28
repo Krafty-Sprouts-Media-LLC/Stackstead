@@ -7,7 +7,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ChevronDownIcon, LayersIcon, RocketIcon, Undo2Icon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { projectsQuery, type StagedChange, stagedQuery } from '@/api/apps'
+import { projectsQuery, type StagedChange, stagedQuery, workspaceDeploymentsQuery } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Go } from '@/components/link'
@@ -88,6 +88,7 @@ export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: str
 	const can = atLeast(w.role, 'developer')
 	const staged = useQuery({ ...stagedQuery(w.id, envId), enabled: can })
 	const projects = useQuery({ ...projectsQuery(w.id), enabled: can })
+	const deps = useQuery({ ...workspaceDeploymentsQuery(w.id, 'limit=50'), enabled: can })
 	const refresh = useRefreshService()
 	const [review, setReview] = useState(false)
 	const [deploy, setDeploy] = useState(false)
@@ -115,9 +116,25 @@ export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: str
 		setFoldTick((t) => t + 1)
 	}
 	const touched = new Set(rows.map((r) => r.serviceId))
-	// A change to a shared variable reaches every service of the environment.
-	const targets = (env?.services ?? []).filter((s) => touched.has(null) || touched.has(s.id))
+	// A change to a shared variable reaches every app part of the environment.
+	// A database is deployed (and so restarted) only for a change of its own:
+	// not for a shared variable, and not for a value that only changed since
+	// its last deploy (#908).
+	const targets = (env?.services ?? []).filter((s) =>
+		s.kind === 'database'
+			? rows.some((r) => r.serviceId === s.id && r.kind !== 'waiting')
+			: touched.has(null) || touched.has(s.id),
+	)
 	const units: DeployUnit[] = unitsOf(targets, env?.services ?? targets)
+	// Never two deploys of the same parts at once: the server refuses, and the
+	// button waits (#908).
+	const targetIds = new Set(targets.map((t) => t.id))
+	const running = (deps.data ?? []).some(
+		(d) =>
+			['queued', 'running', 'waiting'].includes(d.status) &&
+			d.environmentId === envId &&
+			d.serviceIds.some((id) => targetIds.has(id)),
+	)
 	// New services are deleted instead; values that changed since a deploy
 	// (a shared variable another deploy made live, a new address) cannot be
 	// taken back here, only brought in by the service's next deploy.
@@ -194,9 +211,9 @@ export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: str
 							<Button size="sm" variant="outline" className={ON_DARK} onClick={() => setReview(true)}>
 								Review
 							</Button>
-							<Button size="sm" disabled={units.length === 0} onClick={() => setDeploy(true)}>
+							<Button size="sm" disabled={units.length === 0 || running} onClick={() => setDeploy(true)}>
 								<RocketIcon data-icon="inline-start" />
-								Deploy
+								{running ? 'Deploying' : 'Deploy'}
 							</Button>
 							<Button
 								size="icon-sm"
@@ -210,7 +227,11 @@ export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: str
 							</Button>
 						</div>
 					</div>
-					<p className="pl-7 text-note opacity-70">{HINT}</p>
+					<p className="pl-7 text-note opacity-70">
+						{running
+							? 'A deploy is running. Deploy again when it ends; two at once would restart what is starting.'
+							: HINT}
+					</p>
 					{!review && <FormError>{error}</FormError>}
 				</div>
 			)}
@@ -250,7 +271,9 @@ export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: str
 													<p className="mt-0.5 text-note break-words">
 														{r.kind === 'service' ? (
 															<span>
-																Added. Nothing runs until its first deploy. To drop it, delete the service.
+																{r.tried
+																	? 'Its first deploy failed, so nothing runs yet. Fix what the deploy log says, then deploy again.'
+																	: 'Added. Nothing runs until its first deploy. To drop it, delete the service.'}
 															</span>
 														) : r.kind === 'waiting' ? (
 															<span>
@@ -305,14 +328,14 @@ export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: str
 							</Button>
 						)}
 						<Button
-							disabled={units.length === 0}
+							disabled={units.length === 0 || running}
 							onClick={() => {
 								setReview(false)
 								setDeploy(true)
 							}}
 						>
 							<RocketIcon data-icon="inline-start" />
-							Deploy
+							{running ? 'Deploying' : 'Deploy'}
 						</Button>
 					</SheetFooter>
 				</SheetContent>

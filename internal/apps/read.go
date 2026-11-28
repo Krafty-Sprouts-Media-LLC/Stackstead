@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 )
@@ -107,7 +108,32 @@ func folderOf(p string) string {
 }
 
 // Read reads a repository's default branch and proposes the app it holds.
+// Every list in the proposal is sent as a list, never null: a repository
+// with no example file has no variables (#897).
 func Read(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
+	p, err := readProposal(ctx, r, repo)
+	if p.Found == nil {
+		p.Found = []string{}
+	}
+	if p.Parts == nil {
+		p.Parts = []Part{}
+	}
+	if p.Vars == nil {
+		p.Vars = []Var{}
+	}
+	if p.Notes == nil {
+		p.Notes = []compose.ReportLine{}
+	}
+	if p.Warnings == nil {
+		p.Warnings = []string{}
+	}
+	if p.Todo == nil {
+		p.Todo = []string{}
+	}
+	return p, err
+}
+
+func readProposal(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 	ctx, cancel := context.WithTimeout(ctx, readFor)
 	defer cancel()
 	p := Proposal{Repo: repo, Name: displayName(repo.FullName), Found: []string{"Read the repository"}}
@@ -321,6 +347,12 @@ func classify(env []envLine, parts []Part, composeOnly map[string]bool) []Var {
 			v.State, v.Note = VarSet, "Made by Stackstead: 48 random characters, sealed"
 		case ownURLs[e.Name]:
 			v.State, v.Note = VarSet, "The address below"
+		case isDatabaseAddress(e.Name) && !usable(e.Value):
+			// The example's address is a developer's own; Stackstead fills it
+			// when a database is linked (#899).
+			v.State, v.Note = VarSet, "Set by Stackstead when you link a database"
+		case e.Value != "" && !usable(e.Value):
+			v.State, v.Note = VarNeed, "Its example value points at a developer's computer or is a placeholder. Give the real one."
 		case e.Value != "" && !secretName(e.Name):
 			v.State, v.Note, v.Value = VarDefault, e.Value, e.Value
 		case e.Value == "" && filled[prefix(e.Name)]:
@@ -360,6 +392,25 @@ func markRequired(vars []Var, parts []Part) {
 			vars[i].Required, vars[i].Reason = true, reason[vars[i].Name]
 		}
 	}
+}
+
+// isDatabaseAddress is a variable a link of PostgreSQL or Redis fills.
+func isDatabaseAddress(name string) bool {
+	return isDatabaseURL(name, "postgres") || isDatabaseURL(name, "redis")
+}
+
+var (
+	// localValue is an address of the machine the file was written on.
+	localValue = regexp.MustCompile(`(?i)(^|[/@=\s])(localhost|127(\.\d{1,3}){3}|0\.0\.0\.0|\[?::1\]?)([:/\s?]|$)`)
+	// placeholderValue is a stand-in a developer meant to be replaced.
+	placeholderValue = regexp.MustCompile(`(?i)placeholder|change[-_ ]?me|replace[-_ ]?me|your[-_]|<[^>]+>|^xxx+$`)
+)
+
+// usable reports whether an example value can be kept as a default on a
+// server: it never points at the file's author's own computer, and is never
+// a placeholder (#899).
+func usable(value string) bool {
+	return !localValue.MatchString(value) && !placeholderValue.MatchString(value)
 }
 
 func prefix(name string) string {

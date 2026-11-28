@@ -7,7 +7,15 @@
 // follows on the same page (AddAppDeploy.tsx).
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { CheckIcon, ChevronRightIcon, GitBranchIcon, LockIcon, RocketIcon, SearchIcon } from 'lucide-react'
+import {
+	CheckIcon,
+	ChevronRightIcon,
+	GitBranchIcon,
+	LockIcon,
+	RocketIcon,
+	SearchIcon,
+	TriangleAlertIcon,
+} from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { type Repository, repositoriesQuery } from '@/api/apps'
 import { api } from '@/api/client'
@@ -536,6 +544,12 @@ function Choose({
 						<li key={f} className="flex items-start gap-2.5">
 							<CheckIcon className="mt-0.5 size-4 shrink-0 text-ok" aria-hidden="true" />
 							<span>{plain(f)}</span>
+						</li>
+					))}
+					{(proposal.warnings ?? []).map((w) => (
+						<li key={w} className="flex items-start gap-2.5 text-warn-ink">
+							<TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden="true" />
+							<span className="whitespace-pre-line">{w}</span>
 						</li>
 					))}
 				</ul>
