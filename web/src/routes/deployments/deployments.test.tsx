@@ -115,7 +115,8 @@ describe('Deployments', () => {
 		const open = await screen.findByRole('region', { name: 'Newest finished' })
 		expect(await within(open).findByText(/column already exists/)).toBeInTheDocument()
 		expect(within(open).getByText('the command exited with code 1')).toBeInTheDocument()
-		expect(within(open).getByRole('link', { name: 'Open the deployment' })).toHaveAttribute(
+		const line = open.closest('li') as HTMLElement
+		expect(within(line).getByRole('link', { name: 'The whole deploy' })).toHaveAttribute(
 			'href',
 			'/w1/deployments/d8',
 		)

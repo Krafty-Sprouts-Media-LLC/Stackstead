@@ -62,7 +62,7 @@ SCREENS.home = {
 	v6: '#/',
 	liveReady: 'h1',
 	pairs: [
-		['title', 'main h1', '.page h1, main h1'],
+		['title', 'main h1', '.h1'],
 		['section heading', 'main h2', '.h2'],
 	],
 }
@@ -72,7 +72,17 @@ SCREENS.apps = {
 	v6: '#/apps',
 	liveReady: 'h1',
 	pairs: [
-		['title', 'main h1', 'main h1, .page h1'],
+		['title', 'main h1', '.h1'],
 		['first row', 'main li a, main a[href*="/apps/"]', '.line'],
+	],
+}
+
+SCREENS.deployments = {
+	live: '/w1/deployments',
+	v6: '#/deployments',
+	liveReady: 'h1',
+	pairs: [
+		['title', 'main h1', '.h1'],
+		['section heading', 'main h2', '.h2'],
 	],
 }
