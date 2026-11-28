@@ -12,7 +12,6 @@ import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
 import { Section } from '@/components/section'
-import { Table } from '@/components/table'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
@@ -87,7 +86,7 @@ export function SharedVariables({ env }: { env: Environment }) {
 	return (
 		<>
 			<Section
-				title="Shared variables"
+				title="Shared by every part"
 				hint={`Every service in ${env.name} sees these, unless it sets the same name itself. Changes are staged until the next deploy from the dashboard.`}
 				action={
 					canChange && (
@@ -107,25 +106,23 @@ export function SharedVariables({ env }: { env: Environment }) {
 							Try again
 						</Button>
 					</div>
+				) : shared.length === 0 ? (
+					<p className="text-ink-3">
+						None yet. Add one that every part in {env.name} needs, such as APP_ENV or a mail server.
+					</p>
 				) : (
-					<Table<VarEntry>
-						rows={shared}
-						rowKey={(v) => v.id}
-						empty={`No shared variables in ${env.name}. Add one that every service here needs, such as APP_ENV or a mail server.`}
-						cols={[
-							{ id: 'k', h: 'Name', cell: (v) => <span className="font-mono text-note">{v.name}</span> },
-							{ id: 'v', h: 'Value', cell: value },
-							{
-								id: 'note',
-								h: <span className="sr-only">Notes</span>,
-								cell: (v) => (v.pending ? <ToneWord tone="warn">Staged</ToneWord> : null),
-							},
-							{
-								id: 'act',
-								h: <span className="sr-only">Actions</span>,
-								className: 'text-right',
-								cell: (v) =>
-									canChange && v.pending !== 'deleted' ? (
+					// v6's variable lines (redesign/v6 tabVars): name and where it goes, its value, then its actions.
+					<ul className="divide-y divide-line">
+						{shared.map((v) => (
+							<li key={v.id} className="grid gap-x-4 gap-y-0.5 py-3 md:flex md:items-center">
+								<div className="min-w-0 md:w-57.5 md:shrink-0">
+									<p className="font-mono text-ui font-medium break-all">{v.name}</p>
+									<p className="text-note text-ink-3">Every part</p>
+								</div>
+								<div className="min-w-0 md:flex-1">{value(v)}</div>
+								<div className="flex items-center gap-1.5 md:shrink-0">
+									{v.pending && <ToneWord tone="warn">Staged</ToneWord>}
+									{canChange && v.pending !== 'deleted' && (
 										<Button
 											size="xs"
 											variant="ghost"
@@ -134,12 +131,13 @@ export function SharedVariables({ env }: { env: Environment }) {
 										>
 											Remove
 										</Button>
-									) : null,
-							},
-						]}
-					/>
+									)}
+								</div>
+							</li>
+						))}
+					</ul>
 				)}
-				<div className="px-4 py-2">
+				<div className="py-2">
 					<FormError>{error}</FormError>
 					<p className="text-note text-ink-3">
 						Secrets are encrypted and shown only as set.{' '}

@@ -136,8 +136,8 @@ describe('project sections (backups, shared variables, settings)', () => {
 			'POST /api/v1/workspaces/w1/environments/e1/variables': { body: { id: 'x4' } },
 		})
 		renderAt('/w1/apps/p1/variables')
-		const panel = await screen.findByRole('region', { name: 'Shared variables' })
-		const row = (await within(panel).findByText('MAIL_PASSWORD')).closest('tr') as HTMLElement
+		const panel = await screen.findByRole('region', { name: 'Shared by every part' })
+		const row = (await within(panel).findByText('MAIL_PASSWORD')).closest('li') as HTMLElement
 		expect(within(row).getByText('set')).toBeInTheDocument()
 		expect(within(panel).getByText('production')).toBeInTheDocument()
 		// A service's own variable belongs on that service's page, not here.

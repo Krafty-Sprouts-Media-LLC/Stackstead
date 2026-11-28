@@ -397,6 +397,40 @@ const ROUTES = [
 	['GET', /^\/api\/v1\/workspaces\/w1\/projects\/p-teme\/logs/, () => ({ body: projectLogs() })],
 	[
 		'GET',
+		`/api/v1/workspaces/${WS}/environments/e-teme/variables`,
+		() => ({
+			body: {
+				variables: [
+					{ id: 'v1', name: 'APP_KEY', serviceId: 's-web', secret: true, set: true, version: 1 },
+					{
+						id: 'v2',
+						name: 'APP_URL',
+						serviceId: 's-web',
+						secret: false,
+						set: true,
+						value: 'https://temecms.com',
+						version: 1,
+					},
+					{
+						id: 'v3',
+						name: 'LOG_LEVEL',
+						serviceId: null,
+						secret: false,
+						set: true,
+						value: 'info',
+						version: 1,
+					},
+				],
+			},
+		}),
+	],
+	[
+		'GET',
+		/^\/api\/v1\/workspaces\/w1\/services\/s-(cron|pg|pg2|cache)\/variables/,
+		() => ({ body: { variables: VARS.filter((v) => v.source === 'automatic').slice(0, 3) } }),
+	],
+	[
+		'GET',
 		/^\/api\/v1\/workspaces\/w1\/services\/(s-[a-z0-9]+)\/metrics/,
 		(p) => {
 			const id = p.match(/services\/(s-[a-z0-9]+)/)[1]
