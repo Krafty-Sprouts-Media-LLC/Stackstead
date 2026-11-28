@@ -37,9 +37,9 @@ type StagedChange struct {
 	Change      string     `json:"change"` // added, changed or deleted
 	Secret      bool       `json:"secret,omitempty"`
 	// Tried: a service never deployed successfully, but a deploy of it ran and failed.
-	Tried       bool       `json:"tried,omitempty"`
-	Before      string     `json:"before,omitempty"`
-	After       string     `json:"after,omitempty"`
+	Tried  bool   `json:"tried,omitempty"`
+	Before string `json:"before,omitempty"`
+	After  string `json:"after,omitempty"`
 }
 
 // text shows a JSON value plainly: strings without quotes.
