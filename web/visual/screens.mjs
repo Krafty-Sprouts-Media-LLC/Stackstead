@@ -154,3 +154,13 @@ SCREENS.activity = {
 	liveReady: 'h1',
 	pairs: [['title', 'main h1', '.h1']],
 }
+
+SCREENS.settings = {
+	live: '/w1/settings',
+	v6: '#/settings',
+	liveReady: 'h1',
+	pairs: [
+		['title', 'main h1', '.h1'],
+		['section heading', 'main h2', '.sset .h2'],
+	],
+}

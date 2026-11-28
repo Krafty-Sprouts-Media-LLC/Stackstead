@@ -100,6 +100,11 @@ for (const width of [1440, 390]) {
 	const height = width > 500 ? 1000 : 844
 	// The live dashboard, its API answered by the fixtures.
 	const live = await browser.newPage({ viewport: { width, height }, colorScheme: 'light' })
+	// LOGS=1 prints the live page's errors, to find why a screen does not draw.
+	if (process.env.LOGS) {
+		live.on('pageerror', (e) => console.log('PAGEERROR', e.stack))
+		live.on('console', (m) => m.type() === 'error' && console.log('CONSOLE', m.text()))
+	}
 	await live.route('**/api/v1/**', async (route) => {
 		const req = route.request()
 		const url = new URL(req.url())
