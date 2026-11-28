@@ -14,6 +14,7 @@ import (
 	"io"
 	"net"
 	"strings"
+	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/pkg/stdcopy"
@@ -112,7 +113,9 @@ func (d *Driver) Dial(ctx context.Context, name string, cmd []string) (net.Conn,
 	// Without a terminal Docker sends both outputs down one stream, framed.
 	// Take them apart: the output is the connection, the errors are kept.
 	pr, pw := io.Pipe()
+	ended := make(chan struct{})
 	go func() {
+		defer close(ended)
 		var stderr tailBuffer
 		_, err := stdcopy.StdCopy(pw, &stderr, resp.Reader)
 		if msg := strings.TrimSpace(stderr.String()); msg != "" && err == nil {
@@ -120,7 +123,7 @@ func (d *Driver) Dial(ctx context.Context, name string, cmd []string) (net.Conn,
 		}
 		_ = pw.CloseWithError(err) // nil reads as the end of the output
 	}()
-	return &execConn{Conn: resp.Conn, out: pr, close: resp.Close}, nil
+	return &execConn{Conn: resp.Conn, out: pr, close: resp.Close, closeWrite: resp.CloseWrite, ended: ended}, nil
 }
 
 // execConn is a command's input and output as one connection.
@@ -128,13 +131,30 @@ type execConn struct {
 	net.Conn // the command's input, and the deadlines
 	out      *io.PipeReader
 	close    func()
+	// closeWrite ends the command's input only; ended closes when the
+	// command's output has ended.
+	closeWrite func() error
+	ended      <-chan struct{}
 }
+
+// execEndWait is how long Close lets the command end by itself.
+const execEndWait = 3 * time.Second
 
 func (c *execConn) Read(p []byte) (int, error) { return c.out.Read(p) }
 
-// Close ends the command's input and output. The command sees its input
-// close and exits.
+// Close ends the command's input, waits for the command to exit and for
+// Docker to finish writing its output, and only then closes the attach.
+// Closing it while Docker still writes makes dockerd log "exec attach
+// failed: broken pipe" every time (#889). A command that does not end in
+// execEndWait is cut off.
 func (c *execConn) Close() error {
+	if c.closeWrite != nil {
+		_ = c.closeWrite()
+		select {
+		case <-c.ended:
+		case <-time.After(execEndWait):
+		}
+	}
 	c.close()
 	return c.out.Close()
 }

@@ -48,8 +48,7 @@ const (
 
 	builderStopGrace = 10 * time.Second
 	builderStartWait = 30 * time.Second
-	cacheSizeMaxAge  = time.Minute // how old the reported cache size may be
-	pruneHour        = 4           // the nightly clean-up runs at 04:00
+	pruneHour        = 4 // the nightly clean-up runs at 04:00
 )
 
 // BuilderDriver is what the builder needs from Docker on top of Driver. The
@@ -102,7 +101,6 @@ type Builder struct {
 	Disk func() (free, total int64, err error)
 	// Kit opens BuildKit in the running builder. The default goes through Client.
 	Kit  func(ctx context.Context) (Kit, error)
-	Now  func() time.Time
 	Logf func(string, ...any)
 	// OldDocker is true on Docker 27 and older, where the helper also
 	// removes layers unused for 14 days every night at 04:00.
@@ -131,8 +129,8 @@ type Builder struct {
 	kickAgain    bool          // and another was asked for meanwhile
 	measuring    bool          // a background cache measurement runs
 	used         int64         // the build cache's size when last measured
-	usedAt       time.Time
-	lastPruneDay string // the day of the last nightly clean-up
+	stale        bool          // a build ended since the cache was last measured
+	lastPruneDay string        // the day of the last nightly clean-up
 }
 
 // sentence is an error that is already a plain sentence for the person
@@ -172,13 +170,6 @@ func buildsOn(l proto.BuildLimits) bool { return l.MemoryBytes > 0 && l.CacheByt
 
 func notSetUp(server string) error {
 	return sentence(server + " is not set up for builds yet. Try again in a minute; the control server sends its build limits when the helper connects.")
-}
-
-func (b *Builder) now() time.Time {
-	if b.Now != nil {
-		return b.Now()
-	}
-	return time.Now()
 }
 
 func (b *Builder) logf(format string, args ...any) {
@@ -448,7 +439,7 @@ func (b *Builder) Slot(ctx context.Context) (func(), error) {
 		once.Do(func() {
 			b.mu.Lock()
 			b.running--
-			b.usedAt = time.Time{} // a build changed the cache: measure it again
+			b.stale = true // a build changed the cache: measure it again
 			b.signal()
 			b.mu.Unlock()
 		})
@@ -608,17 +599,20 @@ func (b *Builder) measure(ctx context.Context) (int64, error) {
 
 func (b *Builder) remember(used int64) {
 	b.mu.Lock()
-	b.used, b.usedAt = used, b.now()
+	b.used, b.stale = used, false
 	b.mu.Unlock()
 }
 
-// Used is the size of the build cache when last measured. A measurement
-// older than a minute is refreshed in the background, so reporting the
-// server's state never waits for BuildKit.
+// Used is the size of the build cache when last measured. The cache only
+// changes after a build or a prune, so it is measured again, in the
+// background, only after a build ended since the last measurement: reporting
+// the server's state never waits for BuildKit, and a server that never
+// builds never opens it (#889). Every opening used to leave an "exec attach
+// failed" line in Docker's log.
 func (b *Builder) Used(ctx context.Context) int64 {
 	b.mu.Lock()
 	used := b.used
-	refresh := buildsOn(b.Limits) && !b.measuring && b.now().Sub(b.usedAt) > cacheSizeMaxAge
+	refresh := buildsOn(b.Limits) && !b.measuring && b.stale
 	if refresh {
 		b.measuring = true
 	}
