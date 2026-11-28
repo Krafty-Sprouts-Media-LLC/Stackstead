@@ -23,7 +23,7 @@ import { AskButton } from '@/assistant/Dock'
 import { Confirm } from '@/components/confirm'
 import { Go } from '@/components/link'
 import { Problem } from '@/components/problem'
-import { Section } from '@/components/section'
+import { MORE, Section } from '@/components/section'
 import { Tag } from '@/components/tag'
 import { Button, buttonVariants } from '@/components/ui/button'
 import {
@@ -114,10 +114,7 @@ export function AlertsPage() {
 				<Section
 					title="What raises an alert"
 					action={
-						<Go
-							href={`/${w.id}/settings/alerts`}
-							className="inline-flex items-center gap-1 text-ui text-ink-2 hover:text-ink"
-						>
+						<Go href={`/${w.id}/settings/alerts`} className={MORE}>
 							Where they go
 							<ArrowRightIcon className="size-3.5" aria-hidden="true" />
 						</Go>
@@ -223,6 +220,7 @@ function OpenProblem({ a, explainedBy }: { a: Alert; explainedBy?: string }) {
 						a.title
 					)
 				}
+				tag={<LevelTag severity={a.severity} />}
 				cause={
 					<>
 						{cause}
@@ -303,6 +301,9 @@ function EndedList({ list }: { list: Alert[] | undefined }) {
 								<CircleCheckIcon className="mt-0.5 size-4.5 shrink-0 text-ink-3" aria-hidden="true" />
 								<div className="min-w-0 flex-1">
 									<b className="font-medium">{a.title}</b>
+									<span className="ml-1.5">
+										<LevelTag severity={a.severity} />
+									</span>
 									<p className="text-note text-ink-3">
 										{a.what} Lasted {lasted(a.openedAt, a.resolvedAt)}.
 									</p>
@@ -319,5 +320,29 @@ function EndedList({ list }: { list: Alert[] | undefined }) {
 				</>
 			)}
 		</Section>
+	)
+}
+
+/**
+ * How loud an alert is, as v6 tags it beside its title: an outage wakes you,
+ * something to act on is told the same day, an advisory is just kept
+ * (routes/settings/notify.ts LEVELS).
+ */
+export function LevelTag({ severity }: { severity: Alert['severity'] }) {
+	const [word, cls] =
+		severity === 'outage'
+			? ['Wake me', 'bg-err-soft text-err']
+			: severity === 'action'
+				? ['Tell me today', 'bg-warn-soft text-warn-ink']
+				: ['Just keep it', 'bg-fill text-ink-2']
+	return (
+		<span
+			className={cn(
+				'ml-1.5 inline-flex h-5 items-center rounded-md px-1.75 align-middle text-tag font-medium',
+				cls,
+			)}
+		>
+			{word}
+		</span>
 	)
 }

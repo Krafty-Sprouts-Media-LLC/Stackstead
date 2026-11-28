@@ -127,3 +127,13 @@ SCREENS.backups = {
 		['section heading', 'main h2', '.h2'],
 	],
 }
+
+SCREENS.alerts = {
+	live: '/w1/alerts',
+	v6: '#/alerts',
+	liveReady: 'h1',
+	pairs: [
+		['title', 'main h1', '.h1'],
+		['section heading', 'main h2', '.h2'],
+	],
+}
