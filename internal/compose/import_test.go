@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -111,5 +112,20 @@ func TestReimport_OnlyDifferencesStaged(t *testing.T) {
 	pending, _ := deploys.Pending(ctx, f.pool, f.box, f.ws, f.env)
 	if len(pending) != 1 || pending[0].ServiceName != "wordpress" || pending[0].After != "6.9-php8.3" {
 		t.Fatalf("pending = %+v", pending)
+	}
+}
+
+// #746: the import makes a required secret once, at environment level, and an
+// import again never makes it over again.
+func TestImport_MakesRequiredSecretsOnce(t *testing.T) {
+	f := setupDB(t)
+	file := "services:\n  web:\n    image: nginx:1.29\n    environment:\n      APP_KEY: ${APP_KEY:?set it}\n"
+	out := f.must(t, dev, "compose.import", map[string]any{"environmentId": f.env, "file": file})
+	if made, _ := out["made"].([]string); !slices.Equal(made, []string{"APP_KEY"}) {
+		t.Fatalf("made = %v, want APP_KEY", out["made"])
+	}
+	again := f.must(t, dev, "compose.reimport", map[string]any{"environmentId": f.env, "file": file})
+	if made, _ := again["made"].([]string); len(made) != 0 {
+		t.Fatalf("reimport made %v again; an existing value must stay", made)
 	}
 }

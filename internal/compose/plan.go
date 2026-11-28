@@ -88,6 +88,9 @@ type ImportPlan struct {
 	// that folder, as the file wrote it (Options.BindToVolume), so its files
 	// can be copied in.
 	BindSources map[string]string `json:"bindSources,omitempty"`
+	// Secrets are the required secrets the file asks for, made on import
+	// (MakeSecret); none has its value in the plan.
+	Secrets []PlannedSecret `json:"secrets,omitempty"`
 }
 
 // Options change how a file is planned when it comes from another platform
@@ -413,6 +416,14 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 	}
 	slices.Sort(st.RequiredVars)
 	st.RequiredVars = slices.Compact(st.RequiredVars)
+	for _, name := range st.RequiredVars {
+		kind := secretKind(name)
+		if kind == "" || slices.ContainsFunc(p.Secrets, func(s PlannedSecret) bool { return s.Name == name }) {
+			continue
+		}
+		p.Secrets = append(p.Secrets, PlannedSecret{Name: name, Kind: kind})
+		p.note(Info, "%s: %s is a secret the file asks for; Stackstead makes it on import, so you don't have to.", n, name)
+	}
 	// Volumes: named volumes are kept (shared by name in the environment);
 	// a pasted file becomes a file variable.
 	folders := 0
