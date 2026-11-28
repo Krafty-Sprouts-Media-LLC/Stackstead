@@ -1,3 +1,5 @@
+// Who may do what in the Files tab (issue #815): the role table, and which
+// operations change a volume (so a read-only volume refuses them).
 package files
 
 import "github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"

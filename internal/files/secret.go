@@ -1,3 +1,5 @@
+// Secret-looking file names (issue #815): the names whose contents only admins
+// and owners may open, change or delete in the Files tab.
 package files
 
 import (

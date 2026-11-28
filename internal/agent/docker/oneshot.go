@@ -45,6 +45,8 @@ type OneShot struct {
 	Memory      int64
 	BlkioWeight uint16
 	Labels      map[string]string
+	// User is the user the container runs as ("" for the image's own).
+	User string
 	// Network is Docker's network mode: empty for the default, or
 	// "container:<id>" to share a running container's network (Beside).
 	Network string
@@ -90,7 +92,7 @@ func (d *Driver) RunOnce(ctx context.Context, o OneShot, stdin io.Reader, stdout
 func (d *Driver) runOnce(ctx context.Context, o OneShot, stdin io.Reader, stdout io.Writer) (string, error) {
 	labels := managedLabels(o.Labels)
 	labels[LabelOneOff] = "true"
-	cfg := &container.Config{Image: o.Image, Cmd: o.Cmd, Env: o.Env, Labels: labels,
+	cfg := &container.Config{Image: o.Image, Cmd: o.Cmd, Env: o.Env, Labels: labels, User: o.User,
 		AttachStdout: true, AttachStderr: true, AttachStdin: stdin != nil, OpenStdin: stdin != nil, StdinOnce: stdin != nil}
 	if len(o.Entrypoint) > 0 {
 		cfg.Entrypoint = o.Entrypoint

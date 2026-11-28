@@ -1,0 +1,203 @@
+// Files (issue #815) on the helper: a file operation on a part's named
+// volume runs in a short-lived container from RsyncImage (already pinned by
+// digest and used for copies), which mounts ONLY that volume at a fixed path
+// and runs as the part's own user. The helper's own executable is mounted
+// into it, so the operation is this same code, under the same path rules
+// (internal/files). The container has no network and is removed afterwards,
+// so it works while the app is stopped and the image has no shell.
+package agent
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/files"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// Where the volume and the helper's program sit inside the Files container.
+const (
+	filesVolumeDir = "/stackstead-volume"
+	filesProgram   = "/stackstead-files"
+)
+
+// filesRunner is what a Files job needs from Docker (docker.Driver).
+type filesRunner interface {
+	RunOnce(ctx context.Context, o docker.OneShot, stdin io.Reader, stdout io.Writer) (string, error)
+	HasImage(ctx context.Context, ref string) bool
+	Pull(ctx context.Context, image string, auth *proto.RegistryAuth) error
+}
+
+// filesOps names the operations a job may ask for.
+var filesOps = map[string]bool{
+	proto.FilesList: true, proto.FilesRead: true, proto.FilesWrite: true,
+	proto.FilesMkdir: true, proto.FilesRename: true, proto.FilesDelete: true,
+}
+
+// files runs one Files job and reports what it found or changed. Paths are
+// cleaned again here, and a read-only volume refuses every change, whatever
+// the control server sent.
+func (r *Reconciler) files(ctx context.Context, j proto.Job) proto.JobResult {
+	res := proto.JobResult{ID: j.ID, Step: string(j.Kind), OK: true}
+	fail := func(msg string) proto.JobResult {
+		res.OK, res.Message = false, msg
+		return res
+	}
+	f := j.Files
+	if f == nil || f.Volume == "" || !filesOps[f.Op] {
+		return fail("The file request was not understood, so nothing was changed.")
+	}
+	path, err := files.Clean(f.Path)
+	if err != nil {
+		return fail(err.Error())
+	}
+	to := ""
+	if f.Op == proto.FilesRename {
+		if to, err = files.Clean(f.To); err != nil {
+			return fail(err.Error())
+		}
+	}
+	if f.ReadOnly && files.Writable(opOf(f.Op)) {
+		return fail("This volume is read-only, so nothing can be changed in it. Its files stay as they are.")
+	}
+	if f.Op == proto.FilesWrite && len(f.Content) > proto.FilesMaxText {
+		return fail("This text is over 1 MiB, so it cannot be saved as text.")
+	}
+	run, ok := r.Driver.(filesRunner)
+	if !ok {
+		return fail("This server cannot reach into volumes, so Files is not available here.")
+	}
+	if !run.HasImage(ctx, RsyncImage) {
+		if err := run.Pull(ctx, RsyncImage, nil); err != nil {
+			return fail(fmt.Sprintf("could not download the file tool (%s): %v", RsyncImage, err))
+		}
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return fail("This server cannot find its own helper program, so Files is not available.")
+	}
+	if exe, err = filepath.EvalSymlinks(exe); err != nil {
+		return fail("This server cannot find its own helper program, so Files is not available.")
+	}
+	mounts := []docker.Mount{
+		{Volume: f.Volume, Target: filesVolumeDir, ReadOnly: f.ReadOnly},
+		{Bind: exe, Target: filesProgram, ReadOnly: true},
+	}
+	o := docker.OneShot{
+		Image: RsyncImage, Entrypoint: []string{filesProgram}, Cmd: []string{"files", f.Op, path, to},
+		Mounts: mounts, User: f.User, Network: "none",
+		NanoCPUs: 500_000_000, Memory: 256 << 20,
+	}
+	var stdin io.Reader
+	if f.Op == proto.FilesWrite {
+		stdin = bytes.NewReader(f.Content)
+	}
+	var out bytes.Buffer
+	if _, err := run.RunOnce(ctx, o, stdin, &out); err != nil {
+		return fail(fmt.Sprintf("The file change did not finish: %v. Nothing else was changed.", err))
+	}
+	var fr proto.FilesResult
+	if err := json.Unmarshal(out.Bytes(), &fr); err != nil {
+		return fail("The file tool gave an answer this helper could not read, so nothing is known to have changed.")
+	}
+	res.Files = &fr
+	if fr.Error != "" {
+		res.OK, res.Message = false, fr.Error
+	}
+	return res
+}
+
+// opOf maps a job operation to the rights table's operation.
+func opOf(op string) files.Op {
+	switch op {
+	case proto.FilesWrite:
+		return files.OpWrite
+	case proto.FilesMkdir:
+		return files.OpMkdir
+	case proto.FilesRename:
+		return files.OpRename
+	case proto.FilesDelete:
+		return files.OpDelete
+	case proto.FilesRead:
+		return files.OpRead
+	}
+	return files.OpList
+}
+
+// RunFilesCommand is the program inside the Files container: "files <op>
+// <path> [<to>]". Text to write comes on stdin; the answer is one JSON
+// proto.FilesResult on stdout. A refusal is an answer, so it exits 0 and says
+// why in Error; only a broken command line exits non-zero.
+func RunFilesCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	return runFilesIn(filesVolumeDir, args, stdin, stdout, stderr)
+}
+
+// runFilesIn is RunFilesCommand on the volume at dir (a test's folder).
+func runFilesIn(dir string, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) < 2 || !filesOps[args[0]] {
+		_, _ = fmt.Fprintln(stderr, "usage: files <list|read|write|mkdir|rename|delete> <path> [<to>]")
+		return 2
+	}
+	op, path, to := args[0], args[1], ""
+	if len(args) > 2 {
+		to = args[2]
+	}
+	answer := func(fr proto.FilesResult) int {
+		_ = json.NewEncoder(stdout).Encode(fr)
+		return 0
+	}
+	p, err := files.Clean(path)
+	if err != nil {
+		return answer(proto.FilesResult{Error: err.Error()})
+	}
+	v, err := files.OpenVolume(dir)
+	if err != nil {
+		return answer(proto.FilesResult{Error: err.Error()})
+	}
+	defer v.Close()
+	switch op {
+	case proto.FilesList:
+		entries, trunc, err := v.List(p)
+		if err != nil {
+			return answer(proto.FilesResult{Error: err.Error()})
+		}
+		return answer(proto.FilesResult{Entries: entries, Truncated: trunc})
+	case proto.FilesRead:
+		b, err := v.Read(p)
+		if err != nil {
+			return answer(proto.FilesResult{Error: err.Error()})
+		}
+		return answer(proto.FilesResult{Content: b})
+	case proto.FilesWrite:
+		b, err := io.ReadAll(io.LimitReader(stdin, proto.FilesMaxText+1))
+		if err != nil {
+			return answer(proto.FilesResult{Error: "the text could not be read"})
+		}
+		if err := v.Write(p, b); err != nil {
+			return answer(proto.FilesResult{Error: err.Error()})
+		}
+	case proto.FilesMkdir:
+		if err := v.Mkdir(p); err != nil {
+			return answer(proto.FilesResult{Error: err.Error()})
+		}
+	case proto.FilesRename:
+		t, err := files.Clean(to)
+		if err != nil {
+			return answer(proto.FilesResult{Error: err.Error()})
+		}
+		if err := v.Rename(p, t); err != nil {
+			return answer(proto.FilesResult{Error: err.Error()})
+		}
+	case proto.FilesDelete:
+		if err := v.Delete(p); err != nil {
+			return answer(proto.FilesResult{Error: err.Error()})
+		}
+	}
+	return answer(proto.FilesResult{})
+}

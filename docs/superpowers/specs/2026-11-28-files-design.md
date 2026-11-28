@@ -20,7 +20,7 @@ The control server asks the helper with one job, `JobFiles` (`proto/files.go`), 
 
 This works while the app is stopped and when the image has no shell, because the helper's one-off container carries the file operation, not the app.
 
-Image: **open question, see section 8, Q1.** Until settled, the job is written against an interface (`files.Backend`) so the image choice does not change the protocol or the control server.
+Image: `RsyncImage` (`internal/agent/rsyncimage.go`, Alpine 3.22, pinned by digest, already used by copies). The helper's own executable is bind-mounted read-only at `/stackstead-files` and runs `files <op> <path> [<to>]` inside `/stackstead-volume`, the one volume. Settled by the owner, 2026-11-28 (Q1).
 
 Stream: uploads and downloads travel as binary frames on a stream id, as image copies do (`proto/build.go` `CopyStreamBase`); they are never held whole in memory on either side. Small operations (list, read, write, mkdir, rename, delete) are a plain job with a JSON result.
 
@@ -77,8 +77,14 @@ Each change writes one Activity entry naming the workspace, the service, the vol
 - Helper: fake backend tests for each operation and the read-only refusal.
 - dbtest (CI): the actions and the API, workspace scoping and role refusals.
 
-## 8. Open questions (for the owner, in the PR and the issue)
+## 8. Status
 
-- **Q1. Which image runs the file operations?** No image in `internal/agent/docker/` does file work with path safety: restic has no shell, and `RsyncImage` (Alpine, digest pinned) has a shell but no `O_NOFOLLOW` walk. Proposed default: a small Go program in this repository, built into the helper, that runs inside an Alpine image pinned by digest, mounted from the helper's own executable. Alternative: use `RsyncImage` and accept shell-level path checks, which this design does not allow.
-- **Q2. Resumable uploads** are a later step (brief). Until then a failed upload is retried whole.
+Built in the first PR for #815: path rules, the in-container operations (`internal/files`, `internal/agent/files.go`), the job (`proto/files.go`), the change actions and the list/read/write/mkdir/rename/delete routes (`internal/filesvc`, `internal/api/files_handlers.go`), tests, and the docs section.
+
+Not yet built: **upload** and **download** (a file, and a folder as `.tar.gz`), which must stream over a binary stream on the helper connection as image copies do. Until they are built, text read and write cover files up to 1 MiB only.
+
+## 9. Open questions (for the owner, in the PR and the issue)
+
+- **Q1. Which image runs the file operations?** Settled 2026-11-28: the helper's own executable, mounted into `RsyncImage` (Alpine, pinned by digest). Shell-level checks were rejected because they cannot stop a symlink being followed.
+- **Q2. Resumable uploads** are a later step (brief). Upload itself is not built yet (section 8).
 - **Q3. Read-only volumes** are settled: the service's volume list already carries `ReadOnly` (`proto.Mount`, #730), and Files reads it from there.

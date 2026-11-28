@@ -23,6 +23,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/filesvc"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/importer"
@@ -198,6 +199,9 @@ func NewRouter(d Deps) *http.ServeMux {
 	registerPeopleActions(d.Actions, d.Store, publicURL)
 	projects.RegisterActions(d.Actions)
 	services.RegisterActions(d.Actions)
+	if d.LogJobs != nil {
+		filesvc.RegisterActions(d.Actions, d.LogJobs)
+	}
 	tokens.RegisterActions(d.Actions)
 	if d.Box != nil {
 		variables.RegisterActions(d.Actions, d.Box)
@@ -342,6 +346,9 @@ func NewRouter(d Deps) *http.ServeMux {
 	}
 	if d.Logs != nil {
 		s.mountLogs(h)
+	}
+	if d.LogJobs != nil {
+		s.mountFiles(h)
 	}
 	if d.Terminals != nil {
 		s.mountTerminals(h)

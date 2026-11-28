@@ -1,3 +1,4 @@
+// Tests for path cleaning and the rights table (issue #815).
 package files
 
 import (

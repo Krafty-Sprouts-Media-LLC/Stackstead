@@ -68,6 +68,11 @@ func toAPIError(err error) *Error {
 	case errors.Is(err, tenancy.ErrNotFound), errors.Is(err, tenancy.ErrNotMember), errors.Is(err, servers.ErrNotFound),
 		errors.Is(err, projects.ErrNotFound):
 		return errNotFound
+	case errors.As(err, new(interface{ ForbiddenMessage() string })):
+		// A refusal that says what it refuses (a secret file, #815).
+		var fm interface{ ForbiddenMessage() string }
+		errors.As(err, &fm)
+		return &Error{Status: 403, Code: "forbidden", Message: fm.ForbiddenMessage()}
 	case errors.Is(err, actions.ErrForbidden):
 		return errForbidden
 	case errors.Is(err, actions.ErrNeedsApproval):
