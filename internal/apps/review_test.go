@@ -216,3 +216,26 @@ func TestChangedRepositoryRefused(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// #895: a variable the Compose file calls required is marked Required, with
+// the file's own message; one with a default or only in .env.example is not.
+func TestRequiredVariablesAreMarked(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n    environment:\n      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?choose a database password}\n      LICENSE_CODE: ${LICENSE_CODE}\n      NICE: ${NICE:-yes}\n      STRIPE_KEY: ${STRIPE_KEY:-}\n",
+		"Dockerfile":   "FROM node:20\nEXPOSE 3000\n",
+		".env.example": "FAL_KEY=\n",
+	}))
+	v := vars(p)
+	if !v["POSTGRES_PASSWORD"].Required || v["POSTGRES_PASSWORD"].Reason != "choose a database password" {
+		t.Errorf("POSTGRES_PASSWORD = %+v, want required with the file's message", v["POSTGRES_PASSWORD"])
+	}
+	if !v["LICENSE_CODE"].Required {
+		t.Errorf("LICENSE_CODE = %+v, want required", v["LICENSE_CODE"])
+	}
+	if v["FAL_KEY"].Required || v["FAL_KEY"].State != VarNeed {
+		t.Errorf("FAL_KEY = %+v, want needed but not required", v["FAL_KEY"])
+	}
+	if v["NICE"].Required {
+		t.Errorf("NICE has a default and must not be required")
+	}
+}

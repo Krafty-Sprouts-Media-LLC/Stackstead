@@ -270,6 +270,44 @@ describe('Add an app', () => {
 		expect(screen.getByRole('switch', { name: 'Keep nginx anyway' })).not.toBeChecked()
 	})
 
+	it('marks required variables Needed, never offers to skip them, and fills one without touching the rest (#895)', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: {
+						...happy,
+						variables: [
+							{
+								name: 'POSTGRES_PASSWORD',
+								state: 'need',
+								note: '',
+								required: true,
+								reason: 'choose a database password',
+							},
+							{ name: 'JWT_SECRET', state: 'need', note: '', required: true },
+							{ name: 'FAL_KEY', state: 'need', note: '' },
+						],
+					},
+					servers: [test01],
+				},
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		expect(await screen.findByText('choose a database password')).toBeInTheDocument()
+		expect(screen.getAllByText('Needed')).toHaveLength(2)
+		// Only the optional one can be left empty.
+		expect(screen.getAllByRole('button', { name: 'Leave it empty' })).toHaveLength(1)
+		await userEvent.type(document.getElementById('var-POSTGRES_PASSWORD') as HTMLElement, 'hunter2hunter2')
+		expect(screen.queryByText(/Left empty:/)).not.toBeInTheDocument()
+		// JWT_SECRET is still empty, so there is no Deploy yet.
+		expect(screen.queryByRole('button', { name: /^Deploy Happy/ })).not.toBeInTheDocument()
+		expect(screen.getByRole('button', { name: /2 variables still need a value/ })).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Leave it empty' }))
+		expect(screen.getAllByText(/Left empty:/)).toHaveLength(1)
+		expect(screen.queryByRole('button', { name: /^Deploy Happy/ })).not.toBeInTheDocument()
+	})
+
 	it('with its data from Dokploy, starts nothing and opens the move', async () => {
 		const telemaLike = {
 			...happy,
