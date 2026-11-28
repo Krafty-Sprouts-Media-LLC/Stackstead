@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Repository } from '@/api/apps'
 import { matchRepos } from '@/components/RepoPicker'
-import type { Proposal, ServerFit } from '@/routes/apps/add-app-queries'
+import { type Proposal, proposalQuery, type ServerFit } from '@/routes/apps/add-app-queries'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 afterEach(() => localStorage.clear())
@@ -137,6 +137,23 @@ describe('Add an app', () => {
 		expect(screen.getByRole('link', { name: 'Open Happy' })).toHaveAttribute('href', '/w1/apps/p1')
 		const made = calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')
 		expect(made?.body).toMatchObject({ serverId: 's1', values: { FAL_KEY: 'fal-123' }, name: 'Happy' })
+	})
+
+	it('coming back to the tab keeps the page and does not read the repository again (#804)', async () => {
+		const calls = api({})
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		expect(await screen.findByText(/not at the top/)).toBeInTheDocument()
+		window.dispatchEvent(new Event('focus'))
+		document.dispatchEvent(new Event('visibilitychange'))
+		await new Promise((r) => setTimeout(r, 50))
+		expect(calls.filter((c) => c.path.includes('/apps/proposal'))).toHaveLength(1)
+		expect(screen.getByText('Left out, the Stackstead way')).toBeInTheDocument()
+		// However long the page stays open: never stale, never read again on focus.
+		const o = proposalQuery('w1', 1, 1)
+		expect(o.staleTime).toBe(Number.POSITIVE_INFINITY)
+		expect(o.refetchOnWindowFocus).toBe(false)
 	})
 
 	it('waits for the port of a part on the web (review 14)', async () => {

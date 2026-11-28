@@ -270,7 +270,8 @@ function Proposed({
 }) {
 	const w = useCurrentWorkspace()
 	const q = useQuery(proposalQuery(w.id, repo.installationId, repo.repoId))
-	if (q.isPending || q.isError)
+	// A proposal already read stays, even if a later read fails (#804).
+	if (!q.data)
 		return (
 			<Page lead="Reading the repository.">
 				{code}
