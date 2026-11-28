@@ -195,7 +195,7 @@ function LiveLogs({ s }: { s: Service }) {
 	const empty = !canStream()
 		? 'This browser cannot follow live output.'
 		: s.status === 'new'
-			? `${s.name} is not running yet, so it has no live output.`
+			? `${s.name} has not been deployed yet, so it has written nothing.`
 			: lines.length
 				? 'No lines match. Clear the search or choose All output.'
 				: state === 'open'
