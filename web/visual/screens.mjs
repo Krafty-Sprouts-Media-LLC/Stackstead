@@ -86,3 +86,13 @@ SCREENS.deployments = {
 		['section heading', 'main h2', '.h2'],
 	],
 }
+
+SCREENS.servers = {
+	live: '/w1/servers',
+	v6: '#/servers',
+	liveReady: 'h1',
+	pairs: [
+		['title', 'main h1', '.h1'],
+		['section heading', 'main h2', '.h2'],
+	],
+}

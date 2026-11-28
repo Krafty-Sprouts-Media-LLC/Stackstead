@@ -98,7 +98,7 @@ describe('one server', () => {
 		renderAt('/w1/servers/s1')
 		// The heading is the name alone; its state sits beside it.
 		expect(await screen.findByRole('heading', { level: 1, name: 'main-01' })).toBeInTheDocument()
-		expect(screen.getByText('Running, disk 85% full')).toBeInTheDocument()
+		expect(screen.getByText('Disk 85% full')).toBeInTheDocument()
 		const figs = screen.getByRole('region', { name: 'Figures' })
 		expect(within(figs).getByText('12')).toBeInTheDocument()
 		expect(within(figs).getByText('85')).toBeInTheDocument()
