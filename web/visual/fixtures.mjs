@@ -218,7 +218,7 @@ const COVERAGE = ['postgres', 'analytics', 'valkey'].map((name, i) => ({
 	env: 'production',
 	policyId: 'pol',
 	policy: 'kept 14 nights in R2',
-	state: 'protected',
+	state: 'covered',
 	reason: '',
 	parts: [],
 	lastOk: ago(60 * 3),
@@ -534,6 +534,74 @@ const BACKUP_RUNS = ['s-pg', 's-pg2', 's-cache'].flatMap((serviceId, k) =>
 /** Exact paths first, then patterns. */
 const ROUTES = [
 	['GET', '/api/v1/setup/status', () => ({ body: { needed: false } })],
+	[
+		'GET',
+		`/api/v1/workspaces/${WS}/backups/policies`,
+		() => ({
+			body: {
+				policies: [
+					{
+						id: 'pol',
+						name: 'Nightly',
+						every: 'day',
+						at: '02:00',
+						keepHourly: 0,
+						keepDaily: 14,
+						keepWeekly: 0,
+						keepMonthly: 0,
+						storageIds: ['st1'],
+						isDefault: true,
+						services: 3,
+					},
+				],
+			},
+		}),
+	],
+	[
+		'GET',
+		`/api/v1/workspaces/${WS}/backups/storages`,
+		() => ({
+			body: {
+				storages: [
+					{
+						id: 'st1',
+						name: 'Cloudflare R2',
+						endpoint: 'https://example.r2.cloudflarestorage.com',
+						bucket: 'stackstead',
+						region: 'auto',
+						prefix: '',
+						accessKeyId: 'AKIA…',
+						limitBytes: null,
+						usedBytes: 61.3 * GB,
+						checkedAt: ago(30),
+						checkError: '',
+						cleanupError: '',
+						ready: true,
+					},
+				],
+			},
+		}),
+	],
+	[
+		'GET',
+		`/api/v1/workspaces/${WS}/backups/tests`,
+		() => ({
+			body: {
+				setting: 'week',
+				next: new Date(Date.now() + 4 * 86400000).toISOString(),
+				last: {
+					part: 'database',
+					app: 'Teme',
+					label: 'PostgreSQL',
+					state: 'passed',
+					found: { tables: 4 },
+					reason: '',
+					endedAt: ago(3 * 1440),
+				},
+			},
+		}),
+	],
+	['GET', /^\/api\/v1\/workspaces\/w1\/services\/s-pg2?\/pitr/, () => ({ body: { on: false } })],
 	[
 		'POST',
 		`/api/v1/workspaces/${WS}/servers/join-codes`,

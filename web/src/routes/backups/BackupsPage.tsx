@@ -9,6 +9,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { ArrowRightIcon, DownloadIcon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { projectsQuery } from '@/api/apps'
 import {
 	type BackupRun,
 	coverageQuery,
@@ -23,11 +24,12 @@ import { pitrQuery, windowLine } from '@/api/pitr'
 import { FormError } from '@/auth/layout'
 import { Dot } from '@/components/dot'
 import { Go } from '@/components/link'
-import { Section } from '@/components/section'
+import { MORE, Section } from '@/components/section'
 import { Seg } from '@/components/seg'
 import { StateWord } from '@/components/state'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { partLabel } from '@/routes/apps/AppsPage'
 import { AppTile } from '@/routes/apps/app-header'
 import { useAppKey } from '@/routes/apps/PartChoice'
 import { RestoreTestBox, RestoreTestPending } from '@/routes/backups/RestoreTestBox'
@@ -126,6 +128,13 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 	const storages = useQuery(storagesQuery(w.id))
 	const runs = useQuery(runsQuery(w.id, { limit: 500 }))
 	const tests = useQuery(testsQuery(w.id))
+	// A part's engine and version (PostgreSQL 18), as v6 names it, from the app's services.
+	const projects = useQuery(projectsQuery(w.id))
+	const summary = new Map(
+		(projects.data ?? []).flatMap((p) =>
+			p.environments.flatMap((e) => e.services.map((s) => [s.id, s] as const)),
+		),
+	)
 	const now = useMutation({
 		mutationFn: (ids: string[]) =>
 			Promise.all(ids.map((id) => post(`/api/v1/workspaces/${w.id}/services/${id}/backup/run`))),
@@ -189,7 +198,13 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 		else {
 			const when = def.every === 'hour' ? 'Every hour' : `Every night at ${localTime(def.at)} your time`
 			const where = ready.map((s) => s.name).join(' and ')
-			sentence = `${when}, to ${where}, kept ${keepWords(def) || 'as the policy says'}.`
+			// v6: a nightly policy that keeps only daily copies reads "kept 14 nights".
+			const onlyNights =
+				def.every === 'day' && def.keepDaily > 0 && !def.keepHourly && !def.keepWeekly && !def.keepMonthly
+			const kept = onlyNights
+				? `${def.keepDaily} ${def.keepDaily === 1 ? 'night' : 'nights'}`
+				: keepWords(def)
+			sentence = `${when}, to ${where}, kept ${kept || 'as the policy says'}.`
 			if (finished) sentence += ` Last night every one finished by ${clock(finished)}.`
 		}
 	}
@@ -240,10 +255,7 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 						</span>
 					}
 					action={
-						<Go
-							href={`/${w.id}/settings/backups`}
-							className="inline-flex items-center gap-1 text-ui text-ink-2 hover:text-ink"
-						>
+						<Go href={`/${w.id}/settings/backups`} className={MORE}>
 							Schedule and storage
 							<ArrowRightIcon className="size-3.5" aria-hidden="true" />
 						</Go>
@@ -288,7 +300,9 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 													{a.parts
 														.map((p) => {
 															const b = lastSize.get(p.serviceId)
-															return b ? `${p.name} ${size(b)}` : p.name
+															const s = summary.get(p.serviceId)
+															const n = s ? partLabel(s) : p.name
+															return b ? `${n} ${size(b)}` : n
 														})
 														.join(', ')}
 												</p>
