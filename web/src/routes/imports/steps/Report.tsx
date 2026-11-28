@@ -25,8 +25,6 @@ const BECOMES: Record<string, string> = {
 	scheduled: 'A scheduled service',
 }
 
-const STEP = <span className="text-note text-ink-3">Step 2 of 5</span>
-
 export function Report({ ws, m }: { ws: string; m: Move }) {
 	if (m.intoProjectId && m.projectId) return <PairedCopy ws={ws} m={m} />
 	if (m.intoProjectId) return <IntoReport ws={ws} m={m} />
@@ -41,7 +39,7 @@ function PairedCopy({ ws, m }: { ws: string; m: Move }) {
 		onSuccess: () => qc.invalidateQueries({ queryKey: ['imports', ws, m.id] }),
 	})
 	return (
-		<Section title={`${m.projectName} is paired with Dokploy`} action={STEP}>
+		<Section title={`${m.projectName} is paired with Dokploy`}>
 			<div className="flex flex-wrap items-center gap-3">
 				<p className="min-w-0 flex-1 text-ink-2">
 					The copy has not started. It copies while the app keeps running on Dokploy.
@@ -86,7 +84,6 @@ function IntoReport({ ws, m }: { ws: string; m: Move }) {
 		<Section
 			title={`Pair ${m.projectName}'s parts with Dokploy`}
 			note="Each part of the app is filled from the Dokploy item it is paired with. What is not paired stays behind on Dokploy, untouched."
-			action={STEP}
 		>
 			<div className="grid gap-3">
 				{plan.isPending && <p className="text-ink-2">Reading the Dokploy project…</p>}
@@ -152,7 +149,7 @@ function MakeReport({ ws, m }: { ws: string; m: Move }) {
 		(a, b) => GRADES.findIndex((g) => g.grade === a.grade) - GRADES.findIndex((g) => g.grade === b.grade),
 	)
 	return (
-		<Section title={`${m.projectName}: ${m.items.length} things found`} action={STEP}>
+		<Section title={`${m.projectName}: ${m.items.length} things found`}>
 			<div className="grid gap-3">
 				<div className="flex flex-wrap gap-x-4 gap-y-1 text-ink-2">
 					{GRADES.map((g) => (

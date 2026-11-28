@@ -177,3 +177,20 @@ SCREENS.restore = {
 		['section heading', 'main h2', '.sec .h2'],
 	],
 }
+
+SCREENS.moves = {
+	live: '/w1/imports',
+	v6: '#/moves',
+	liveReady: 'h1',
+	pairs: [
+		['title', 'main h1', '.h1'],
+		['section heading', 'main h2', '.h2'],
+	],
+}
+
+SCREENS.move = {
+	live: '/w1/imports/mv1',
+	v6: '#/move/happy',
+	liveReady: 'h1',
+	pairs: [['title', 'main h1', '.h1']],
+}
