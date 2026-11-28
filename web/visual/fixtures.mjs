@@ -179,6 +179,8 @@ const SERVERS = [
 		cpuCount: 8,
 		lastSeenAt: ago(0),
 		agentVersion: '1.3.3',
+		latest: { cpuPct: 23, memUsedBytes: 6.6 * GB, diskUsedBytes: 129 * GB },
+		statusSentence: 'Online',
 	},
 ]
 const DEPLOYS = [
@@ -391,9 +393,122 @@ function projectLogs() {
 	return { lines, buckets, counts, missing: [] }
 }
 
+/** Home's overview (internal/api/overview_handlers.go): traffic and each part's memory. */
+function overview() {
+	const n = 60
+	const times = Array.from({ length: n }, (_, i) => ago(n - i))
+	const wave = (base, amp, i) => Math.round(base + amp * Math.sin(i / 4) + (i % 7) * 0.6)
+	const mb = (x) => x * 1024 * 1024
+	return {
+		range: '1h',
+		stepSeconds: 60,
+		times,
+		traffic: {
+			requests: times.map((_, i) => wave(1900, 60, i)),
+			r5xx: times.map((_, i) => (i % 9 === 0 ? 5 : 3)),
+			p50Ms: times.map((_, i) => wave(86, 6, i)),
+		},
+		lastMinute: { requests: 1935, failedPct: 0.21, p50Ms: 86 },
+		servers: [
+			{
+				id: 'srv-apps-01',
+				apps: [
+					{
+						projectId: 'p-teme',
+						name: 'Teme',
+						parts: [
+							['s-web', 'web', 'app', 412, 1024],
+							['s-cron', 'ofelia', 'app', 18, 128],
+							['s-pg', 'postgres', 'database', 380, 1024],
+							['s-pg2', 'analytics', 'database', 210, 512],
+							['s-cache', 'valkey', 'database', 64, 256],
+						].map(([serviceId, name, kind, mem, limit]) => ({
+							serviceId,
+							name,
+							kind,
+							status: 'running',
+							memBytes: mb(mem),
+							limitBytes: mb(limit),
+						})),
+					},
+				],
+			},
+		],
+	}
+}
+
+/** Home's Now: the latest lines of Activity, as v6 draws them. */
+const ACTIVITY = [
+	[4, 'github', 'GitHub', 'deploy.start', 'started a deploy of Teme'],
+	[21, 'system', 'Stackstead', 'service.restart', "restarted Teme's web"],
+	[30, 'github', 'GitHub', 'deploy.start', 'started a deploy of Teme'],
+	[41, 'user', 'You', 'server.add', 'added the server apps-01'],
+	[135, 'user', 'You', 'deploy.start', 'deployed Teme'],
+	[190, 'system', 'Stackstead', 'alert.raise', 'raised an alert on apps-01'],
+].map(([min, actorKind, actorLabel, action, summary], i) => ({
+	id: i + 1,
+	at: ago(min),
+	actorKind,
+	actorLabel,
+	action,
+	targetKind: 'project',
+	targetId: 'p-teme',
+	summary,
+	tag: '',
+	detail: null,
+}))
+
+/** One address checked for 30 days. */
+const UPTIME = [
+	{
+		id: 'u1',
+		address: 'temecms.com',
+		path: '/',
+		word: '',
+		serviceId: 's-web',
+		serviceName: 'web',
+		certExpiresAt: new Date(Date.now() + 64 * 86400000).toISOString(),
+		state: 'up',
+		lastAt: ago(1),
+		lastStatus: 200,
+		lastMs: 120,
+		lastError: null,
+		days: Array.from({ length: 30 }, (_, i) => ({
+			day: ago((30 - i) * 1440).slice(0, 10),
+			upShare: i === 12 ? 0.9995 : 1,
+			slowestMs: 300,
+		})),
+	},
+]
+
+/** Last nights' backups, every one done. */
+const BACKUP_RUNS = ['s-pg', 's-pg2', 's-cache'].flatMap((serviceId, k) =>
+	Array.from({ length: 14 }, (_, night) => ({
+		id: `r-${serviceId}-${night}`,
+		serviceId,
+		service: ['postgres', 'analytics', 'valkey'][k],
+		storageId: 'st1',
+		storage: 'R2',
+		part: ['postgres', 'analytics', 'valkey'][k],
+		status: 'succeeded',
+		reason: '',
+		snapshotId: `snap-${night}`,
+		bytes: 40 * 1024 * 1024,
+		kept: true,
+		trigger: 'schedule',
+		queuedAt: ago(night * 1440 + 6 * 60),
+		startedAt: ago(night * 1440 + 6 * 60),
+		finishedAt: ago(night * 1440 + 6 * 60 - 2),
+	})),
+)
+
 /** Exact paths first, then patterns. */
 const ROUTES = [
 	['GET', '/api/v1/setup/status', () => ({ body: { needed: false } })],
+	['GET', /^\/api\/v1\/workspaces\/w1\/overview/, () => ({ body: overview() })],
+	['GET', /^\/api\/v1\/workspaces\/w1\/activity/, () => ({ body: { items: ACTIVITY } })],
+	['GET', `/api/v1/workspaces/${WS}/uptime`, () => ({ body: { checks: UPTIME } })],
+	['GET', /^\/api\/v1\/workspaces\/w1\/backups\/runs/, () => ({ body: { runs: BACKUP_RUNS } })],
 	[
 		'GET',
 		`/api/v1/workspaces/${WS}/services/s-web/addresses`,
