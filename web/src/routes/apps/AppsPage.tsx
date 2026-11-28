@@ -94,6 +94,42 @@ function PartIcon({ s }: { s: ServiceSummary }) {
 	return <Icon className="size-3.5 shrink-0" aria-hidden="true" />
 }
 
+const ENGINES: [RegExp, string][] = [
+	[/postgres/, 'PostgreSQL'],
+	[/valkey/, 'Valkey'],
+	[/redis/, 'Redis'],
+	[/clickhouse/, 'ClickHouse'],
+	[/mariadb/, 'MariaDB'],
+	[/mysql/, 'MySQL'],
+	[/mongo/, 'MongoDB'],
+]
+
+/**
+ * A part as the Apps list names it (v6): a database by its engine and major
+ * version ("PostgreSQL 18"), anything else by its own name.
+ */
+export function partLabel(s: Pick<ServiceSummary, 'kind' | 'name' | 'image' | 'tag'>): string {
+	if (s.kind !== 'database') return s.name
+	const engine = ENGINES.find(([re]) => re.test(s.image.toLowerCase()))?.[1]
+	if (!engine) return s.name
+	const major = /^\d+/.exec(s.tag ?? '')?.[0]
+	return major ? `${engine} ${major}` : engine
+}
+
+/** A count in a filter, as v6's tag. */
+function Count({ n, className }: { n: number; className: string }) {
+	return (
+		<span
+			className={cn(
+				'inline-flex h-4.5 items-center rounded-md px-1.5 text-tag font-medium tabular-nums',
+				className,
+			)}
+		>
+			{n}
+		</span>
+	)
+}
+
 const GB = 1024 ** 3
 const bytes = (b: number) => (b >= GB ? `${+(b / GB).toFixed(1)} GB` : `${Math.round(b / 1024 ** 2)} MB`)
 
@@ -178,7 +214,7 @@ export function AppsPage() {
 					</p>
 				</div>
 				{admin && (
-					<Go href={`/${w.id}/new/app`} className={buttonVariants({ size: 'sm' })}>
+					<Go href={`/${w.id}/new/app`} className={buttonVariants()}>
 						<PlusIcon aria-hidden="true" />
 						Add an app
 					</Go>
@@ -203,8 +239,18 @@ export function AppsPage() {
 						onChange={setFilter}
 						options={[
 							['all', 'All'],
-							['needs', `Needs you ${needs.length}`],
-							['exc', `Exceptions ${exc.length}`],
+							[
+								'needs',
+								<>
+									Needs you <Count n={needs.length} className="bg-err-soft text-err" />
+								</>,
+							],
+							[
+								'exc',
+								<>
+									Exceptions <Count n={exc.length} className="bg-warn-soft text-warn-ink" />
+								</>,
+							],
 						]}
 					/>
 				</div>
@@ -234,7 +280,7 @@ export function AppsPage() {
 						<Go
 							key={p.id}
 							href={`/${w.id}/apps/${p.slug ?? p.id}`}
-							className="flex items-center gap-3.5 py-3 hover:bg-sunken/50"
+							className="-mx-3 flex min-h-13 items-center gap-3.5 rounded-xl px-3 py-2.5 transition-colors hover:bg-fill"
 						>
 							<AppTile name={p.name} />
 							<span className="min-w-0 flex-1">
@@ -268,7 +314,7 @@ export function AppsPage() {
 									{svcs.map((s) => (
 										<span key={s.id} className="inline-flex items-center gap-1.25">
 											<PartIcon s={s} />
-											{s.name}
+											{partLabel(s)}
 										</span>
 									))}
 								</span>

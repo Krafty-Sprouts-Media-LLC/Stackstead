@@ -351,3 +351,13 @@
 	background-size: 18px 18px;
 	background-position: -9px -9px;
 }
+
+/* v6 (app.css, max-width 760px): page titles are 23px on a phone. */
+@layer utilities {
+	@media (width < 48rem) {
+		.text-title {
+			font-size: var(--text-title-s);
+			line-height: var(--text-title-s--line-height);
+		}
+	}
+}
