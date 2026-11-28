@@ -870,7 +870,25 @@ const ROUTES = [
 	[
 		'GET',
 		`/api/v1/workspaces/${WS}/assistant/settings`,
-		() => ({ body: { keySet: false, on: false, installationOn: false } }),
+		() => ({
+			body: {
+				keySet: false,
+				on: false,
+				installationOn: true,
+				provider: '',
+				model: '',
+				capCents: 2000,
+				spentMicros: 0,
+				allKnown: true,
+				models: { anthropic: ['claude-sonnet-5-5'], openrouter: [] },
+				canChange: true,
+			},
+		}),
+	],
+	[
+		'GET',
+		`/api/v1/workspaces/${WS}/settings`,
+		() => ({ body: { name: 'Krafty Sprouts Media', appDomain: 'kraftysprouts.app' } }),
 	],
 	['GET', '/api/v1/control', () => ({ body: { name: 'control-01', running: '1.3.3', newerReady: false } })],
 	['GET', '/api/v1/admin/updates', () => ({ body: { running: '1.3.3', latest: '1.3.3' } })],

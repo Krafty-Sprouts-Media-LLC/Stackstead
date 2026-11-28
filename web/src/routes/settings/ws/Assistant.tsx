@@ -31,7 +31,8 @@ export function useAssistantLines(): { lines: Line[]; dialogs: React.ReactNode }
 	})
 	if (!s) return { lines: [], dialogs: null }
 	const readonly = s.canChange ? undefined : 'Owners and admins change it.'
-	const models = s.models[s.provider] ?? []
+	// An answer without its model list (an older control server) offers none, rather than failing the page.
+	const models = s.models?.[s.provider] ?? []
 	const lines: Line[] = []
 	if (!s.installationOn)
 		lines.push({

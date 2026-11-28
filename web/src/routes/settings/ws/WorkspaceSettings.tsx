@@ -90,9 +90,9 @@ export function WorkspaceSettings({ section }: { section: WorkspaceSection }) {
 		<div className="mx-auto max-w-270 py-3">
 			<header>
 				<h1 className="text-title font-semibold tracking-tight">Settings</h1>
-				<p className="mt-1.5 max-w-170 text-ink-2">
+				<p className="mt-1.5 text-ink-2">
 					The workspace, its people, and where alerts go. Each app, server and the control server has its own
-					Settings.
+					Settings tab.
 				</p>
 			</header>
 			<div className="mt-6">
