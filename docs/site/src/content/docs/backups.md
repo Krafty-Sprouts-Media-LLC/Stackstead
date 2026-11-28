@@ -7,7 +7,7 @@ description: Back up every service's database, files and settings to S3-compatib
 
 ## How backups work
 
-- **The service is what is backed up**, in up to three parts: its **database** (a dump: `pg_dump` for PostgreSQL, the RDB file for Redis), its **files** (every volume it has) and its **settings** (its settings and what its last deploy runs, variables included).
+- **The service is what is backed up**, in up to three parts: its **database** (a dump: `pg_dump` for PostgreSQL, the RDB file for Redis; see [What a database dump holds](#what-a-database-dump-holds)), its **files** (every volume it has) and its **settings** (its settings and what its last deploy runs, variables included).
 - **Your servers do the backing up**, with restic, a well-known open-source backup program. Each backup is encrypted, and only the changes since the last one are sent.
 - **Every backup is locked with one key** before it leaves a server. Your servers hold it, each in a form only that server can open. The control server never can read it. You hold it in the **recovery kit**.
 - **Each storage gets its own copy.** With two storages, one that fails leaves a backup **in one place only**, never lost, and Stackstead tells you.
@@ -65,6 +65,32 @@ If you restored the **settings** too, they come back as changes waiting to deplo
 **Undo:** for 7 days after an apply, an admin can choose **Undo** on the restore page. The services go back to the data they had before.
 
 **Replace directly:** an admin can skip the test copy with **Replace the live data directly**, after typing the service's name. An undo point is taken first, and the old data is kept 7 days for Undo. Use it only when the live data is clearly broken.
+
+### What a database dump holds
+
+A PostgreSQL dump (the nightly backup, and the snapshot taken before a release step, an upgrade or a change window) is one database, the one Stackstead made (named `app` unless you chose another), with every schema in it. It does not hold:
+
+- **Other databases** on the same PostgreSQL. If your app made more, they are not in the dump. [Going back to any second](#going-back-to-any-second) does cover them: it copies the whole PostgreSQL.
+- **Roles your app made itself**, and so not **who owns each table**. A restore loads everything as the database's own login (`app` unless you chose another). The same goes for going back to a snapshot and for a major version upgrade.
+
+Most apps never notice: they sign in as that login. If your app signs in with a role of its own, after a restore (once you apply it), make the role again if it is missing (your app's setup usually does), then give its tables back. In the database's **Look inside**, choose **Allow changes for 15 minutes** (owners), or open a terminal on the database, and run this, with your schema and role in place of `myschema` and `myrole`:
+
+```sql
+DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT c.relname, c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+           WHERE n.nspname = 'myschema' AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+  LOOP
+    EXECUTE format('ALTER %s myschema.%I OWNER TO myrole',
+      CASE r.relkind WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW' WHEN 'f' THEN 'FOREIGN TABLE' ELSE 'TABLE' END,
+      r.relname);
+  END LOOP;
+  EXECUTE 'ALTER SCHEMA myschema OWNER TO myrole';
+END $$;
+```
+
+A table's own sequences (`serial` and identity columns) move with it. `REASSIGN OWNED BY app` does not work here: that login is the one PostgreSQL was made with, and its objects cannot be handed over that way.
 
 ## Going back to any second
 
