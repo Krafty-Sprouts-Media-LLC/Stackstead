@@ -263,6 +263,8 @@ func TestExampleLocalhostAndPlaceholdersAreNotDefaults(t *testing.T) {
 				t.Errorf("%s kept its example value", name)
 			}
 		}
+	}
+}
 
 // #894: a Compose file the planner refuses is shown as a warning with its
 // whole reason (every line) and the services it holds, never as a "found" tick.
