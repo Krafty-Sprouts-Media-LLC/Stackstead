@@ -4,12 +4,13 @@
 // log (stacked on a phone). The browser tab's title follows the state.
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
+import { projectsQuery } from '@/api/apps'
 import { ApiError } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import type { DotTone } from '@/components/dot'
 import { Empty } from '@/components/empty'
 import { Go } from '@/components/link'
-import { StateWord } from '@/components/state'
+import { Tag } from '@/components/tag'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { when } from '@/lib/format'
@@ -24,10 +25,9 @@ import {
 	type Step,
 	secs,
 	stepsQuery,
-	stepWord,
 } from '@/routes/deployments/model'
 import { StepLog } from '@/routes/deployments/StepLog'
-import { Timeline } from '@/routes/deployments/Timeline'
+import { Steps } from '@/routes/deployments/Steps'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 const STATE: Record<string, [DotTone, string, string]> = {
@@ -91,18 +91,29 @@ export function DeploymentPage({ id }: { id: string }) {
 function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 	const appKey = useAppKey()
 	const w = useCurrentWorkspace()
+	const projects = useQuery(projectsQuery(w.id))
 	const act = useDeployAction(d)
 	const live = isLive(d.status)
 	const list = useMemo(() => rows(d, steps), [d, steps])
 	const [picked, setPicked] = useState<string>()
+	const [whole, setWhole] = useState(false)
 	const first = chosen(list)
 	const selected = list.find((r) => r.key === picked) ?? first
 	const name = d.groupName || d.services.map((s) => s.name).join(', ') || 'Deployment'
+	const appName = projects.data?.find((p) => p.id === d.projectId)?.name
 	const checksWaiting =
 		d.status === 'running' && steps.some((s) => s.key === 'checks' && s.state === 'running')
+	const failedAt =
+		list.find((r) => r.key === d.failedStep) ?? list.find((r) => r.state === 'failed' && !r.parent)
 	const [tone, word, title] = checksWaiting
 		? (['warn', 'Waiting for checks', '◷ Waiting for checks'] as const)
-		: (STATE[d.status] ?? STATE.queued)
+		: d.status === 'failed'
+			? ([
+					'err',
+					`Failed at ${(failedAt?.parent ? list.find((r) => r.key === failedAt.parent) : failedAt)?.label ?? 'a step'}`,
+					'✕ Failed',
+				] as const)
+			: (STATE[d.status] ?? STATE.queued)
 
 	useEffect(() => {
 		const before = document.title
@@ -133,100 +144,88 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 		<div className="mx-auto max-w-270 py-3">
 			<header className="flex flex-wrap items-start justify-between gap-4">
 				<div className="min-w-0 flex-1">
-					<div className="flex flex-wrap items-center gap-3">
-						<h1 className="min-w-0 text-title font-semibold tracking-tight break-words" title={heading}>
+					<p className="text-note text-ink-3">
+						<Go
+							href={`/${w.id}/apps/${appKey(d.projectId)}`}
+							className="text-ink-2 underline decoration-line-strong underline-offset-3 hover:text-ink"
+						>
+							{appName ?? name}
+						</Go>{' '}
+						· {d.environmentName}
+					</p>
+					<h1 className="mt-1 flex flex-wrap items-center gap-3 text-title font-semibold tracking-tight">
+						<span className="min-w-0 break-words" title={heading}>
 							{heading}
-						</h1>
-						<StateWord tone={tone}>{word}</StateWord>
-					</div>
-					<p className="mt-1.5 text-ink-2">
-						<span className="block">
-							{d.commit && repo ? (
-								<a
-									className="font-mono break-all text-ink underline underline-offset-2"
-									href={`https://github.com/${repo}/commit/${d.commit}`}
-									target="_blank"
-									rel="noreferrer"
-								>
-									{d.commit.slice(0, 7)}
-								</a>
-							) : (
-								<span className="font-mono break-all">{d.tag}</span>
-							)}{' '}
-							to <b className="font-medium text-ink">{d.environmentName}</b> · started by{' '}
-							{TRIGGER[d.trigger] ?? d.trigger}
-							{d.startedBy ? ` (${d.startedBy})` : ''} at {when(d.createdAt)} ·{' '}
-							{live ? `${elapsed} so far` : `took ${elapsed}`}
-							{d.label && ` · ${d.label}`}
 						</span>
-						<span className="mt-0.5 block">
-							{d.groupName ? (
-								<>
-									Deploy group <b className="font-medium text-ink">{d.groupName}</b>: {d.services.length}{' '}
-									service
-									{d.services.length === 1 ? '' : 's'} that go live together
-								</>
-							) : (
-								d.services.map((s) => s.name).join(', ')
-							)}{' '}
-							· on{' '}
-							<Go
-								href={`/${w.id}/apps/${appKey(d.projectId)}`}
-								className="font-medium text-ink underline underline-offset-2"
+						<Tag className={TAG[tone]}>{word}</Tag>
+					</h1>
+					<p className="mt-1.5 flex flex-wrap gap-x-2.5 gap-y-0.5 text-note text-ink-3">
+						{d.commit && repo ? (
+							<a
+								className="font-mono break-all underline decoration-line-strong underline-offset-3 hover:text-ink"
+								href={`https://github.com/${repo}/commit/${d.commit}`}
+								target="_blank"
+								rel="noreferrer"
 							>
-								{d.serverName || 'its server'}
-							</Go>
+								{d.commit.slice(0, 7)}
+							</a>
+						) : (
+							<span className="font-mono break-all">{d.tag.split('@')[0]}</span>
+						)}
+						<span>
+							{d.startedBy || (TRIGGER[d.trigger] ?? d.trigger)}, {when(d.createdAt)}
 						</span>
+						<span>{live ? `${elapsed} so far` : `took ${elapsed}`}</span>
+						<span>on {d.serverName || 'its server'}</span>
+						{d.label && <span>{d.label}</span>}
 					</p>
 				</div>
 				{can &&
 					(live ? (
-						<Button
-							size="sm"
-							variant="outline"
-							className="border-line-strong"
-							disabled={act.isPending}
-							onClick={() => act.mutate({ path: 'cancel' })}
-						>
+						<Button variant="outline" disabled={act.isPending} onClick={() => act.mutate({ path: 'cancel' })}>
 							Cancel
 						</Button>
-					) : d.status === 'failed' || d.status === 'cancelled' ? (
-						<Button size="sm" disabled={act.isPending} onClick={() => act.mutate({ path: 'retry' })}>
-							Retry from the {d.status === 'failed' ? stepWord(d.failedStep) : 'first'} step
+					) : d.status === 'cancelled' ? (
+						<Button variant="outline" disabled={act.isPending} onClick={() => act.mutate({ path: 'retry' })}>
+							Retry from the first step
 						</Button>
 					) : null)}
 			</header>
-			<div className="mt-7">
-				<FormError>{act.error?.message}</FormError>
-				<Banner d={d} steps={steps} list={list} />
-				{list.length === 0 ? (
-					<p className="rounded-2xl px-5 py-4 text-ui text-ink-2 ring-1 ring-line">
-						{d.status === 'queued'
-							? 'Waiting for its turn: another deploy of these services is running.'
-							: 'No steps recorded for this deploy.'}
-					</p>
-				) : (
-					<div className="mt-6 grid items-start gap-6 lg:grid-cols-9">
-						<div className="lg:col-span-5">
-							<Timeline
-								list={list}
-								start={d.createdAt}
-								end={end}
-								live={live}
-								selected={selected?.key}
-								onSelect={setPicked}
-							/>
-						</div>
-						<div className="lg:sticky lg:top-20 lg:col-span-4">
-							<StepLog ws={w.id} d={d} row={selected} title={logTitle} now={end} />
-						</div>
-					</div>
-				)}
-				<p className="mt-3 text-note text-ink-3">
-					Logs are kept with the deployment, so they are still here after a reload or a restart. Secret values
-					are masked.
+			<FormError>{act.error?.message}</FormError>
+			<Banner d={d} steps={steps} list={list} />
+			{list.length === 0 ? (
+				<p className="mt-7.5 rounded-xl bg-sunken px-4 py-3.5 text-ui text-ink-2">
+					{d.status === 'queued'
+						? 'Waiting for its turn: another deploy of these services is running.'
+						: 'No steps recorded for this deploy.'}
 				</p>
-			</div>
+			) : (
+				<div className="mt-7.5 grid items-start gap-8 lg:flex">
+					<div className="lg:w-80 lg:shrink-0">
+						<Steps
+							list={list}
+							now={end}
+							selected={whole ? undefined : selected?.key}
+							onSelect={(k) => {
+								setPicked(k)
+								setWhole(false)
+							}}
+						/>
+					</div>
+					<div className="min-w-0 lg:flex-1">
+						<StepLog ws={w.id} d={d} row={selected} title={logTitle} whole={whole} onWhole={setWhole} />
+					</div>
+				</div>
+			)}
 		</div>
 	)
+}
+
+/** The state word's colours, as v6's tags (redesign/v6 .tag.ok, .brand, .warn, .bad). */
+const TAG: Record<DotTone, string> = {
+	ok: 'bg-ok-soft text-ok',
+	run: 'bg-brand-soft text-brand',
+	warn: 'bg-warn-soft text-warn',
+	err: 'bg-err-soft text-err',
+	off: '',
 }

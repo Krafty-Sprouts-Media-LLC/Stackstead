@@ -98,18 +98,18 @@ const PARTS: Record<string, string> = {
 /** The words for a top-level step. */
 export const STEP_LABEL: Record<string, string> = {
 	queued: 'Queued',
-	clone: 'Clone',
+	clone: 'Get the code',
 	build: 'Build',
 	checks: 'Checks',
 	snapshot: 'Snapshot',
-	pull: 'Download',
+	pull: 'Download the image',
 	release: 'Release step',
-	before: 'Before',
-	after: 'After',
+	before: 'Before the release',
+	after: 'After the deploy',
 	start: 'Start and check',
 	health: 'Start and check',
-	switch: 'Switch',
-	stop: 'Stop old',
+	switch: 'Go live',
+	stop: 'Stop the old version',
 }
 
 /** A step as a sentence's word: "the release step", "the build step". */
@@ -185,13 +185,11 @@ export function rows(d: Pipeline, steps: Step[]): Row[] {
 		const label = t === 'checks' && d.source === 'git' ? 'GitHub checks' : (STEP_LABEL[t] ?? t)
 		const head = e.own ? { ...e.own, key: e.own.key === 'health' ? 'start' : e.own.key } : merge(t, e.parts)
 		const sub =
-			t === 'build'
-				? `${e.parts.length} image${e.parts.length === 1 ? '' : 's'}`
-				: t === 'release'
-					? 'while the old version keeps serving'
-					: t === 'checks' && d.source === 'git'
-						? 'go live only if they pass'
-						: ''
+			t === 'release'
+				? 'while the old version keeps serving'
+				: t === 'switch'
+					? 'the old version is kept for rolling back'
+					: ''
 		out.push({ ...head, label, sub })
 		for (const p of e.parts) {
 			const name = p.key.slice(t.length + 1)

@@ -1,5 +1,5 @@
 // The pipeline screen (demo/pipeline-v2.html): the step that failed is
-// chosen with its log, waiting is drawn apart from running, the banners
+// chosen with its log, what a part waited for is said in words, the banners
 // offer what the state allows, and the tab title follows the state.
 import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -97,24 +97,40 @@ describe('the pipeline screen', () => {
 		renderAt('/w1/deployments/d1')
 		const log = await screen.findByRole('region', { name: 'Step log' })
 		expect(await within(log).findByText(/column "reminder_sent_at" already exists/)).toBeInTheDocument()
-		expect(within(log).getByRole('heading', { name: 'Release step' })).toBeInTheDocument()
+		expect(within(log).getByRole('heading', { name: /^Release step/ })).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: /^Release step/, pressed: true })).toBeInTheDocument()
-		expect(screen.getByText(/the current version keeps running/i)).toBeInTheDocument()
+		expect(
+			screen.getByText(/It stopped at release step\. The version before is still live\./),
+		).toBeInTheDocument()
 	})
 
-	it('waiting is drawn apart from running', async () => {
+	it('what a part waited for is said in words, apart from how long it ran (#811)', async () => {
 		api(
 			'developer',
 			() => deployment({ status: 'running', failedStep: '', reason: '', finishedAt: null }),
-			() => [step('build:s1', 'running', 2, 20, null), step('build:s2', 'waiting', 2, null, null)],
+			() => [step('build:s1', 'succeeded', 2, 20, 50), step('build:s2', 'waiting', 2, null, null)],
 		)
 		renderAt('/w1/deployments/d1')
 		const first = await screen.findByRole('button', { name: /^booking-api/ })
 		const second = screen.getByRole('button', { name: /^booking-web/ })
-		expect(first.querySelector('[data-bar="wait"]')).not.toBeNull()
-		expect(first.querySelector('[data-bar="run"]')).not.toBeNull()
-		expect(second.querySelector('[data-bar="wait"]')).not.toBeNull()
-		expect(second.querySelector('[data-bar="run"]')).toBeNull()
+		expect(first).toHaveTextContent('waited 18 s for a build slot')
+		expect(first).toHaveTextContent('30 s')
+		expect(second).not.toHaveTextContent('waited')
+	})
+
+	it('Show every step shows the whole deployment log (#811)', async () => {
+		api(
+			'developer',
+			() => deployment({ log: 'whole log line one\nwhole log line two' }),
+			() => FAILED_STEPS,
+		)
+		renderAt('/w1/deployments/d1')
+		const log = await screen.findByRole('region', { name: 'Step log' })
+		await userEvent.click(await within(log).findByRole('button', { name: 'Show every step' }))
+		expect(within(log).getByRole('heading', { name: 'Every step' })).toBeInTheDocument()
+		expect(within(log).getByText('whole log line two')).toBeInTheDocument()
+		await userEvent.type(within(log).getByRole('textbox', { name: 'Find in this log' }), 'two')
+		expect(within(log).getByText('1 found')).toBeInTheDocument()
 	})
 
 	it('retry from the failed step calls deploy.retry', async () => {
@@ -142,7 +158,7 @@ describe('the pipeline screen', () => {
 		]
 		api('developer', running, steps)
 		const first = renderAt('/w1/deployments/d1')
-		expect(await screen.findByText(/waiting for GitHub checks/i)).toBeInTheDocument()
+		expect(await screen.findByText(/waiting for GitHub's checks/i)).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Go live without waiting' })).not.toBeInTheDocument()
 		first.history.destroy()
 		cleanup()
@@ -217,7 +233,7 @@ describe('deployments in the redesign', () => {
 		)
 		renderAt('/w1/deployments/d1')
 		expect(
-			await screen.findByRole('heading', { level: 1, name: 'Add SMS booking reminders' }),
+			await screen.findByRole('heading', { level: 1, name: /^Add SMS booking reminders/ }),
 		).toBeInTheDocument()
 	})
 })

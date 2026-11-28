@@ -10,9 +10,9 @@ import { api } from '@/api/client'
 import { AskButton } from '@/assistant/Dock'
 import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
-import { Problem } from '@/components/problem'
 import { Button } from '@/components/ui/button'
 import { when } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import { type Pipeline, type Row, type Step, stepWord } from '@/routes/deployments/model'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
@@ -41,45 +41,48 @@ export function Banner({ d, steps, list }: { d: Pipeline; steps: Step[]; list: R
 
 	if (d.status === 'failed') {
 		const word = stepWord(d.failedStep)
+		const step = (failedRow?.parent ? undefined : failedRow?.label) ?? (word === 'deploy' ? 'start' : word)
 		const snaps = steps.filter((s) => s.key.startsWith('snapshot:') && s.state === 'succeeded')
+		const raw = failedRow?.message && failedRow.message !== d.reason ? failedRow.message : ''
 		return (
-			<div className="mb-3 rounded-2xl bg-err-soft px-5 ring-1 ring-line">
-				<Problem
-					tone="err"
-					title={
-						<>
-							Failed at the {word === 'deploy' ? 'start' : word} step, so nothing was switched. The current
-							version keeps running.
-						</>
-					}
-					cause={d.reason}
-				>
-					{failedRow?.message && failedRow.message !== d.reason && (
-						<details className="mb-1 basis-full text-ink-2">
-							<summary className="cursor-pointer">The full error</summary>
-							<pre className="mt-1 font-mono text-note break-all whitespace-pre-wrap">
-								{failedRow.message}
-							</pre>
-						</details>
-					)}
-					{can && (
-						<Button size="sm" disabled={act.isPending} onClick={() => act.mutate({ path: 'retry' })}>
-							Retry from the {word} step
-						</Button>
-					)}
-					{admin &&
-						snaps.map((s) => (
-							<RestoreSnapshot key={s.key} d={d} databaseId={s.key.slice('snapshot:'.length)} />
-						))}
-					<AskButton
-						label="Debug with AI"
-						question={`Why did this deploy fail at the ${word} step, and how do I fix it?`}
-						subject={{
-							label: d.services.length === 1 ? d.services[0].name : d.label || 'this deploy',
-							context: { kind: 'debug', deploymentId: d.id },
-						}}
-					/>
-				</Problem>
+			<div className={cn(BOX, 'bg-err-soft')}>
+				<div className="flex flex-wrap items-start gap-x-4 gap-y-3">
+					<div className="min-w-0 flex-1 basis-70">
+						<p className="font-semibold text-err">
+							It stopped at {step.toLowerCase()}. The version before is still live.
+						</p>
+						{d.reason && <p className="mt-0.5 text-ink-2">{d.reason}</p>}
+						{raw && (
+							<details className="mt-1.5 text-note text-ink-2">
+								<summary className="cursor-pointer underline decoration-line-strong underline-offset-3">
+									Show the error
+								</summary>
+								<pre className="mt-2 rounded-lg bg-term px-3 py-2.5 font-mono text-note break-words whitespace-pre-wrap text-term-err">
+									{raw}
+								</pre>
+							</details>
+						)}
+					</div>
+					<div className="flex flex-wrap items-center gap-1.5">
+						<AskButton
+							label="Explain"
+							question={`Why did this deploy fail at the ${word} step, and how do I fix it?`}
+							subject={{
+								label: d.services.length === 1 ? d.services[0].name : d.label || 'this deploy',
+								context: { kind: 'debug', deploymentId: d.id },
+							}}
+						/>
+						{can && (
+							<Button size="sm" disabled={act.isPending} onClick={() => act.mutate({ path: 'retry' })}>
+								Retry from the {word} step
+							</Button>
+						)}
+						{admin &&
+							snaps.map((s) => (
+								<RestoreSnapshot key={s.key} d={d} databaseId={s.key.slice('snapshot:'.length)} />
+							))}
+					</div>
+				</div>
 				<FormError>{act.error?.message}</FormError>
 			</div>
 		)
@@ -87,7 +90,7 @@ export function Banner({ d, steps, list }: { d: Pipeline; steps: Step[]; list: R
 	if (d.status === 'cancelled') {
 		const newer = /^replaced by a newer push \((\w+)\)/.exec(d.reason ?? '')
 		return (
-			<div className="mb-3 rounded-2xl bg-sunken px-5 py-3.5 text-ui text-ink-2 ring-1 ring-line">
+			<div className={cn(BOX, 'bg-sunken')}>
 				{newer
 					? `A newer push (${newer[1]}) replaced this deploy. Nothing changed; the newer one deploys instead.`
 					: `Cancelled. Nothing changed. ${d.reason ?? ''}`}
@@ -106,10 +109,12 @@ export function Banner({ d, steps, list }: { d: Pipeline; steps: Step[]; list: R
 					['cancel', 'Cancel'],
 				]
 		return (
-			<div className="mb-3 rounded-2xl bg-warn-soft px-5 ring-1 ring-line">
-				<Problem tone="warn" title="This deploy is waiting for a choice." cause={d.reason}>
-					{can &&
-						choices.map(([c, label]) => (
+			<div className={cn(BOX, 'bg-warn-soft')}>
+				<p className="font-semibold text-warn-ink">This deploy is waiting for a choice.</p>
+				{d.reason && <p className="mt-0.5">{d.reason}</p>}
+				{can && (
+					<div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+						{choices.map(([c, label]) => (
 							<Button
 								key={c}
 								size="sm"
@@ -120,18 +125,19 @@ export function Banner({ d, steps, list }: { d: Pipeline; steps: Step[]; list: R
 								{label}
 							</Button>
 						))}
-				</Problem>
+					</div>
+				)}
 				<FormError>{act.error?.message}</FormError>
 			</div>
 		)
 	}
 	if (checksWaiting)
 		return (
-			<div className="mb-3 rounded-2xl bg-brand-soft px-5 py-3.5 text-ui text-ink-2 ring-1 ring-line">
+			<div className={cn(BOX, 'bg-brand-soft')}>
 				<p>
-					<b className="font-medium text-ink">The images are built and waiting for GitHub checks.</b> They go
-					live as soon as every check on {short(d.commit)} passes. A failed check stops the deploy and nothing
-					changes.
+					<b className="font-semibold text-ink">The images are built and waiting for GitHub's checks.</b> They
+					go live only when every check on {short(d.commit)} passes; the version before keeps serving until
+					then.
 				</p>
 				{admin && (
 					<Button
@@ -147,16 +153,12 @@ export function Banner({ d, steps, list }: { d: Pipeline; steps: Step[]; list: R
 				<FormError>{act.error?.message}</FormError>
 			</div>
 		)
-	if (d.status === 'succeeded')
-		return (
-			<div className="mb-3 rounded-2xl bg-ok-soft px-5 py-3.5 text-ui text-ink-2 ring-1 ring-line">
-				<b className="font-medium text-ok-ink">Live{d.finishedAt ? ` since ${when(d.finishedAt)}` : ''}.</b>{' '}
-				{d.services.map((s) => s.name).join(', ')} run{d.services.length === 1 ? 's' : ''}{' '}
-				{d.commit ? short(d.commit) : d.tag}.{d.label && ` ${d.label}.`}
-			</div>
-		)
+	// A live deploy needs no banner: its state word says it (v6 drawing).
 	return null
 }
+
+/** v6's banner box (redesign/v6 .dp-banner): one at a time, above the steps. */
+const BOX = 'mt-5.5 rounded-xl px-4 py-3.5 text-ui text-ink-2'
 
 /** Restores the snapshot taken before this deployment's release step. */
 function RestoreSnapshot({ d, databaseId }: { d: Pipeline; databaseId: string }) {

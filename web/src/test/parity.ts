@@ -64,7 +64,8 @@ export const PARITY: Screen[] = [
 		name: 'One deployment',
 		files: [
 			'routes/deployments/DeploymentPage.tsx',
-			'routes/deployments/Timeline.tsx',
+			'routes/deployments/Steps.tsx',
+			'routes/deployments/Banners.tsx',
 			'routes/deployments/StepLog.tsx',
 		],
 	},

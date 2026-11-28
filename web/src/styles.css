@@ -53,6 +53,11 @@
 	--part: #f8f9fb;
 	--term: #0f1218;
 	--term-ink: #d2d7e2;
+	/* The terminal is dark in both themes: its failed, done and quiet lines (v6 .term .e, .g, .t). */
+	--term-err: #ff8a8a;
+	--term-err-soft: rgb(255 138 138 / 0.12);
+	--term-ok: #7fd4a0;
+	--term-mute: #69728a;
 	--scrim: rgb(10 12 16 / 0.28);
 	--chart-4: #b4479a;
 	--shadow-pop: 0 1px 2px rgb(18 21 28 / 0.05), 0 10px 30px -8px rgb(18 21 28 / 0.18);
@@ -124,6 +129,10 @@
 	--part: #12151d;
 	--term: #07080c;
 	--term-ink: #c6cddb;
+	--term-err: #ff8a8a;
+	--term-err-soft: rgb(255 138 138 / 0.12);
+	--term-ok: #7fd4a0;
+	--term-mute: #69728a;
 	--scrim: rgb(0 0 0 / 0.5);
 	--chart-4: #e07bc8;
 	--shadow-pop: 0 1px 2px rgb(0 0 0 / 0.4), 0 14px 34px -8px rgb(0 0 0 / 0.65);
@@ -177,6 +186,10 @@
 	--color-part: var(--part);
 	--color-term: var(--term);
 	--color-term-ink: var(--term-ink);
+	--color-term-err: var(--term-err);
+	--color-term-err-soft: var(--term-err-soft);
+	--color-term-ok: var(--term-ok);
+	--color-term-mute: var(--term-mute);
 	--color-scrim: var(--scrim);
 	--color-sunken: var(--sunken);
 	--color-line: var(--line);
