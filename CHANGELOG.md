@@ -7,6 +7,23 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-11-28
+
+The last four pages in the new design: every page of the dashboard now matches its drawing. Update with the **Update** button; helpers update themselves.
+
+### Changed
+- **Restore, step by step** ([#811](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/811)): Choose, Prepare, Check, Apply in a bar on top. The test copy's address, user and password (shown once, with Copy) and its checks; what comes back and what Apply changes, in words; once applied, Undo until the date it lapses. Discard now asks first.
+- **Moving in from Dokploy**: your moves as a list with their state, then Connect (reading only). A move shows five steps in a bar, folds the finished ones, and ends in a report of what was kept, each graded.
+- **Getting in**: sign in, the two-step code, forgot password, a new password, first setup and an invitation, without the card: the mark, one narrow column and this server's address. Errors show in a box on top. The code page says it goes on by itself, that you stay signed in 14 days, and offers **Not you?** An invitation shows the role you join as and what it can do.
+- **Back from GitHub**, the page GitHub sends you to, in four endings: the app made (and what it asks GitHub for), an account added (the repositories it shares), waiting for an organisation's owner (checked every minute) and did not finish (the reason, and the other common reasons).
+
+### Fixed
+- **An app's Logs tab no longer crashes** when a search finds nothing ([#868](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/868)): the server sent "nothing" as null, not an empty list. It now sends empty lists, and the dashboard reads either.
+- **No scrollbar inside Add a server's command box** ([#870](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/870)); a long command is cut short on the line, and Copy still copies all of it.
+
+### Security
+- **Back from GitHub uses a workspace from its address only when it is one of yours** ([#876](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/876)), so a made-up link cannot aim its requests elsewhere.
+
 ## [1.4.0] - 2026-11-28
 
 The whole dashboard in the new design: every screen that has a drawing now matches it. Compose imports carry more over, and moving in from Dokploy copies a Compose stack's volumes. Update with the **Update** button; helpers update themselves.
