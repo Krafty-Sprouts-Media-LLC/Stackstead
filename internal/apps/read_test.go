@@ -205,8 +205,8 @@ func TestBrokenComposeFallsBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(p.Parts) != 1 || p.Parts[0].Port != 80 || !strings.Contains(found(p), "The Compose file could not be read") ||
-		!strings.Contains(found(p), "used the Dockerfile instead") {
+	if len(p.Parts) != 1 || p.Parts[0].Port != 80 || len(p.Warnings) != 1 || !strings.Contains(p.Warnings[0], "The Compose file could not be read") ||
+		!strings.Contains(p.Warnings[0], "Dockerfile was used instead") || strings.Contains(found(p), "Compose file could not") {
 		t.Fatalf("proposal = %+v", p)
 	}
 }
@@ -253,5 +253,24 @@ func TestReadSendsEveryListAsAList(t *testing.T) {
 		if string(m[k]) == "null" || m[k] == nil {
 			t.Errorf("%s = %s, want a list", k, m[k])
 		}
+	}
+}
+
+// #894: a Compose file the planner refuses is shown as a warning with its
+// whole reason (every line) and the services it holds, never as a "found" tick.
+func TestComposeRefusedWarnsWithEveryLineAndTheServices(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte("services:\n  app:\n    image: nginx\n    ports: [\"80:80\"]\n    deploy:\n      resources: nope\n  redis:\n    image: redis:7\n"), 0o600)
+	_ = os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM nginx\nEXPOSE 80\n"), 0o600)
+	p, err := Read(context.Background(), dirReader{root: dir}, Repo{FullName: "acme/site", DefaultBranch: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Warnings) != 1 {
+		t.Fatalf("warnings = %q", p.Warnings)
+	}
+	w := p.Warnings[0]
+	if !strings.Contains(w, "Left out because of this: app, redis.") || !strings.Contains(w, "\n") || strings.Count(w, "\n") < 2 {
+		t.Fatalf("warning = %q, want the whole reason and the services left out", w)
 	}
 }

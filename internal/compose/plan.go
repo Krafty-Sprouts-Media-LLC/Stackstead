@@ -220,6 +220,11 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 	if err := refuseOutsideFiles(file); err != nil {
 		return ImportPlan{}, err
 	}
+	var typedNotes []ReportLine
+	var tErr error
+	if file, typedNotes, tErr = settleTyped(file); tErr != nil {
+		return ImportPlan{}, tErr
+	}
 	if opt.StripDokploy {
 		var err error
 		if file, err = stripDokploy(file); err != nil {
@@ -264,6 +269,7 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 		return ImportPlan{}, fmt.Errorf("this Compose file could not be read: %w", err)
 	}
 	var p ImportPlan
+	p.Report = append(p.Report, typedNotes...)
 	for _, n := range envFiles {
 		p.note(Info, "%s: its env_file is not read; its variables are set in Stackstead.", n)
 	}

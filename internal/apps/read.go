@@ -124,6 +124,9 @@ func Read(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 	if p.Notes == nil {
 		p.Notes = []compose.ReportLine{}
 	}
+	if p.Warnings == nil {
+		p.Warnings = []string{}
+	}
 	if p.Todo == nil {
 		p.Todo = []string{}
 	}
