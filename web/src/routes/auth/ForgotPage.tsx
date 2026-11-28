@@ -5,7 +5,7 @@ import { useMutation } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { api } from '@/api/client'
-import { AuthLayout, FormError, Notice } from '@/auth/layout'
+import { AuthLayout, AuthLinks, AuthNote } from '@/auth/layout'
 import { Button } from '@/components/ui/button'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -19,31 +19,39 @@ export function ForgotPage({ email: initialEmail = '' }: { email?: string }) {
 			api<{ message: string }>('/api/v1/auth/forgot', { method: 'POST', body: { email: address } }),
 	})
 	const back = (
-		<Link to="/signin" className="font-medium text-ink underline">
-			Back to sign in
-		</Link>
+		<AuthLinks>
+			<Link to="/signin" className="font-medium text-brand underline-offset-2 hover:underline">
+				Back to sign in
+			</Link>
+		</AuthLinks>
 	)
 	if (ask.isSuccess)
 		return (
-			<AuthLayout title="Check your email" footer={back}>
-				<Notice
-					title={ask.data.message}
-					text="It works once, for 30 minutes. If nothing arrives, check the address, or ask an instance admin to set a new password."
-				/>
+			<AuthLayout title="Check your email">
+				<div className="grid gap-3.5">
+					<AuthNote tone="ok">{ask.data.message}</AuthNote>
+					<p className="text-note text-ink-3">
+						It works once, for 30 minutes. Nothing arrived? Check the address, or ask an instance admin to set
+						a new password.
+					</p>
+					{back}
+				</div>
 			</AuthLayout>
 		)
 	return (
-		<AuthLayout title="Forgot your password?" desc="We email you a link to set a new one." footer={back}>
+		<AuthLayout title="Forgot your password?" desc="We email you a link to set a new one.">
 			<form
 				onSubmit={(e) => {
 					e.preventDefault()
 					ask.mutate(email.trim())
 				}}
 			>
-				<FieldGroup className="gap-4">
+				<FieldGroup className="gap-3.5">
+					{ask.error && <AuthNote tone="bad">{ask.error.message}</AuthNote>}
 					<Field>
 						<FieldLabel htmlFor="email">Email</FieldLabel>
 						<Input
+							className="h-9 bg-surface"
 							id="email"
 							type="email"
 							autoComplete="username"
@@ -53,11 +61,11 @@ export function ForgotPage({ email: initialEmail = '' }: { email?: string }) {
 							required
 						/>
 					</Field>
-					<FormError>{ask.error?.message}</FormError>
-					<Button type="submit" disabled={ask.isPending} className="w-full">
+					<Button type="submit" size="lg" disabled={ask.isPending} className="h-9.5 w-full">
 						{ask.isPending && <Spinner data-icon="inline-start" />}
-						Send me a link
+						Email me a link
 					</Button>
+					{back}
 				</FieldGroup>
 			</form>
 		</AuthLayout>

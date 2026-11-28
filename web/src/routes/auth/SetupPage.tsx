@@ -6,7 +6,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { ApiError, api } from '@/api/client'
-import { AuthLayout, FormError, MIN_PASSWORD, Notice, PasswordHint } from '@/auth/layout'
+import { AuthLayout, AuthNote, FormError, MIN_PASSWORD, Notice, PasswordHint } from '@/auth/layout'
 import { meQuery, setupStatusQuery } from '@/auth/session'
 import { PRODUCT_NAME } from '@/brand'
 import { Button } from '@/components/ui/button'
@@ -88,10 +88,15 @@ export function SetupPage({ token }: { token?: string }) {
 					if (ok) setup.mutate({ token, email: email.trim(), password: pw, workspaceName: ws.trim() })
 				}}
 			>
-				<FieldGroup className="gap-4">
+				<FieldGroup className="gap-3.5">
+					<AuthNote tone="info">
+						Opened from the link the installer printed. It works once; after that, this page is closed for
+						good.
+					</AuthNote>
 					<Field>
 						<FieldLabel htmlFor="ws">Workspace name</FieldLabel>
 						<Input
+							className="h-9 bg-surface"
 							id="ws"
 							value={ws}
 							onChange={(e) => setWs(e.target.value)}
@@ -105,6 +110,7 @@ export function SetupPage({ token }: { token?: string }) {
 					<Field>
 						<FieldLabel htmlFor="email">Your email</FieldLabel>
 						<Input
+							className="h-9 bg-surface"
 							id="email"
 							type="email"
 							autoComplete="email"
@@ -116,6 +122,7 @@ export function SetupPage({ token }: { token?: string }) {
 					<Field>
 						<FieldLabel htmlFor="pw">Password</FieldLabel>
 						<Input
+							className="h-9 bg-surface"
 							id="pw"
 							type="password"
 							autoComplete="new-password"
@@ -127,13 +134,13 @@ export function SetupPage({ token }: { token?: string }) {
 						</FieldDescription>
 					</Field>
 					<FormError>{setup.error?.message}</FormError>
-					<Button type="submit" disabled={!ok || setup.isPending} className="w-full">
+					<Button type="submit" size="lg" disabled={!ok || setup.isPending} className="h-9.5 w-full">
 						{setup.isPending && <Spinner data-icon="inline-start" />}
-						Create account and open the dashboard
+						Create and sign in
 					</Button>
 					<p className="text-note text-ink-3">
-						You become the instance admin and the workspace owner. Two-step sign-in is optional; you can turn
-						it on afterwards.
+						You become the instance admin and the workspace owner. Next, Home walks you through adding a
+						server and your first app.
 					</p>
 				</FieldGroup>
 			</form>

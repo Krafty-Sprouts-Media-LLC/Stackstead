@@ -45,17 +45,18 @@ export function ResetPage({ token }: { token: string }) {
 	const mismatch = again.length > 0 && again !== pw
 	const ok = pw.length >= MIN_PASSWORD && pw === again
 	return (
-		<AuthLayout title="Set a new password" desc="This link works once, and only for a short time.">
+		<AuthLayout title="Set a new password" desc="Choose a new password for your account.">
 			<form
 				onSubmit={(e) => {
 					e.preventDefault()
 					if (ok) reset.mutate(pw)
 				}}
 			>
-				<FieldGroup className="gap-4">
+				<FieldGroup className="gap-3.5">
 					<Field>
 						<FieldLabel htmlFor="pw">New password</FieldLabel>
 						<Input
+							className="h-9 bg-surface"
 							id="pw"
 							type="password"
 							autoComplete="new-password"
@@ -70,6 +71,7 @@ export function ResetPage({ token }: { token: string }) {
 					<Field data-invalid={mismatch || undefined}>
 						<FieldLabel htmlFor="again">Type it again</FieldLabel>
 						<Input
+							className="h-9 bg-surface"
 							id="again"
 							type="password"
 							autoComplete="new-password"
@@ -80,12 +82,12 @@ export function ResetPage({ token }: { token: string }) {
 						{mismatch && <FieldError>The two passwords are different.</FieldError>}
 					</Field>
 					<FormError>{reset.error?.message}</FormError>
-					<Button type="submit" disabled={!ok || reset.isPending} className="w-full">
+					<Button type="submit" size="lg" disabled={!ok || reset.isPending} className="h-9.5 w-full">
 						{reset.isPending && <Spinner data-icon="inline-start" />}
 						Set password
 					</Button>
 					<p className="text-note text-ink-3">
-						Every place you are signed in now is signed out, so only the new password works.
+						Every other place you are signed in is signed out. This link works once.
 					</p>
 				</FieldGroup>
 			</form>

@@ -108,7 +108,8 @@ for (const width of [1440, 390]) {
 	await live.route('**/api/v1/**', async (route) => {
 		const req = route.request()
 		const url = new URL(req.url())
-		const a = answer(req.method(), url.pathname + url.search)
+		// A screen may answer some calls its own way first (signed out, say).
+		const a = screen.answer?.(req.method(), url.pathname) ?? answer(req.method(), url.pathname + url.search)
 		if (!a) {
 			unknown.add(`${req.method()} ${url.pathname}`)
 			return route.fulfill({

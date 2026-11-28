@@ -194,3 +194,38 @@ SCREENS.move = {
 	liveReady: 'h1',
 	pairs: [['title', 'main h1', '.h1']],
 }
+
+// Getting in: signed out, with mail on (so Forgot is a link). The drawing's
+// pages sit in an overlay over the dashboard; GI scopes to it.
+const GI = 'div[style*="z-index: 60"] '
+const signedOut = (method, path) => {
+	if (path === '/api/v1/me') return { status: 401, body: { error: 'Sign in first.', code: 'unauthorized' } }
+	if (path === '/api/v1/setup/status') return { body: { needed: false, forgot: true } }
+}
+SCREENS.signin = {
+	live: '/signin',
+	v6: '#/signin',
+	answer: signedOut,
+	liveReady: 'h1',
+	pairs: [
+		['title', 'main h1', GI + 'h1.h1'],
+		['lead', 'main h1 + p', GI + 'h1.h1 + p'],
+		['email field', 'input#email', GI + 'input.input'],
+		['field label', 'label[for="email"]', GI + 'p.lbl'],
+		['Sign in button', 'button[type="submit"]', GI + 'button.btn.primary'],
+		['forgot link', 'main a[href^="/forgot"]', GI + 'a.link[href="#/forgot"]'],
+		['product name', 'main span.font-semibold', GI + 'b'],
+	],
+}
+SCREENS.forgot = {
+	live: '/forgot',
+	v6: '#/forgot',
+	answer: signedOut,
+	liveReady: 'h1',
+	pairs: [
+		['title', 'main h1', GI + 'h1.h1'],
+		['email field', 'input#email', GI + 'input.input'],
+		['button', 'button[type="submit"]', GI + 'button.btn.primary'],
+		['back link', 'main a[href="/signin"]', GI + 'a.link[href="#/signin"]'],
+	],
+}

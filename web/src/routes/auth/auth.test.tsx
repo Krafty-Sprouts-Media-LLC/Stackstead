@@ -40,7 +40,7 @@ describe('setup', () => {
 		await userEvent.type(await screen.findByLabelText('Workspace name'), 'Harbour & Pine')
 		await userEvent.type(screen.getByLabelText('Your email'), 'ada@example.com')
 		await userEvent.type(screen.getByLabelText('Password'), 'a long enough password')
-		await userEvent.click(screen.getByRole('button', { name: 'Create account and open the dashboard' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Create and sign in' }))
 		await waitFor(() => expect(router.state.location.pathname).toBe('/w1'))
 		expect(calls.find((c) => c.path === '/api/v1/setup')?.body).toEqual({
 			token: 'tok-123',
@@ -80,7 +80,9 @@ describe('sign in', () => {
 		await userEvent.type(await screen.findByLabelText('Email'), 'ada@example.com')
 		await userEvent.type(screen.getByLabelText('Password'), 'a long enough password')
 		await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
-		expect(await screen.findByText('Enter the 6-digit code from your authenticator app.')).toBeInTheDocument()
+		expect(
+			await screen.findByText(/^Enter the 6-digit code from your authenticator app./),
+		).toBeInTheDocument()
 		expect(router.state.location.pathname).toBe('/signin/code')
 	})
 
@@ -247,7 +249,7 @@ describe('forgot your password', () => {
 		await userEvent.click(await screen.findByRole('link', { name: 'Forgot your password?' }))
 		expect(await screen.findByRole('heading', { name: 'Forgot your password?' })).toBeInTheDocument()
 		expect(screen.getByLabelText('Email')).toHaveValue('bea@example.com')
-		await userEvent.click(screen.getByRole('button', { name: 'Send me a link' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Email me a link' }))
 		expect(
 			await screen.findByText('If that address has an account, a link is on its way.'),
 		).toBeInTheDocument()
