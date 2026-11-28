@@ -134,7 +134,7 @@ describe('one server', () => {
 		api(server({ dockerVersion: '29.1', caddyVersion: '2.11.7' }))
 		renderAt('/w1/servers/s1')
 		const here = await screen.findByRole('region', { name: 'What runs here' })
-		expect((await within(here).findAllByRole('link', { name: 'Booking' }))[0]).toHaveAttribute(
+		expect((await within(here).findAllByRole('link', { name: /^Booking/ }))[0]).toHaveAttribute(
 			'href',
 			'/w1/apps/p1',
 		)
@@ -270,7 +270,7 @@ describe('one server', () => {
 		api(server({ status: 'offline', statusSentence: 'Not reporting.' }))
 		renderAt('/w1/servers/s1')
 		const here = await screen.findByRole('region', { name: 'What runs here' })
-		await within(here).findAllByRole('link', { name: 'Booking' })
+		await within(here).findAllByRole('link', { name: /^Booking/ })
 		expect(here.querySelector('[data-part]')).toBeNull()
 	})
 

@@ -393,6 +393,35 @@ function projectLogs() {
 	return { lines, buckets, counts, missing: [] }
 }
 
+/** One server's page: apps-01 in full, and its last minutes of readings. */
+const SERVER = {
+	...SERVERS[0],
+	os: 'Ubuntu',
+	osVersion: '24.04',
+	arch: 'x86_64',
+	createdAt: ago(60 * 24 * 17),
+	terminalsOn: true,
+}
+function serverMetrics() {
+	const n = 60
+	const times = Array.from({ length: n }, (_, i) => ago(n - i))
+	const w = (base, amp, i) => base + amp * Math.sin(i / 5) + (i % 4)
+	return {
+		range: '1h',
+		stepSeconds: 60,
+		times,
+		cpuPct: times.map((_, i) => w(22, 3, i)),
+		memUsedBytes: times.map((_, i) => (6.5 + 0.1 * Math.sin(i / 6)) * GB),
+		diskUsedBytes: times.map(() => 129 * GB),
+		load1: times.map((_, i) => w(1.6, 0.3, i)),
+		netRxBps: times.map((_, i) => w(4, 1, i) * 1024 * 1024),
+		netTxBps: times.map((_, i) => w(2, 0.5, i) * 1024 * 1024),
+		memTotalBytes: 16 * GB,
+		diskTotalBytes: 160 * GB,
+		fullInDays: 21,
+	}
+}
+
 /** Home's overview (internal/api/overview_handlers.go): traffic and each part's memory. */
 function overview() {
 	const n = 60
@@ -505,6 +534,12 @@ const BACKUP_RUNS = ['s-pg', 's-pg2', 's-cache'].flatMap((serviceId, k) =>
 /** Exact paths first, then patterns. */
 const ROUTES = [
 	['GET', '/api/v1/setup/status', () => ({ body: { needed: false } })],
+	[
+		'GET',
+		/^\/api\/v1\/workspaces\/w1\/servers\/(apps-01|srv-apps-01)\/metrics/,
+		() => ({ body: serverMetrics() }),
+	],
+	['GET', /^\/api\/v1\/workspaces\/w1\/servers\/(apps-01|srv-apps-01)$/, () => ({ body: SERVER })],
 	['GET', /^\/api\/v1\/workspaces\/w1\/overview/, () => ({ body: overview() })],
 	['GET', /^\/api\/v1\/workspaces\/w1\/activity/, () => ({ body: { items: ACTIVITY } })],
 	['GET', `/api/v1/workspaces/${WS}/uptime`, () => ({ body: { checks: UPTIME } })],

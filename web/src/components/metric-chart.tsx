@@ -89,6 +89,7 @@ export function MetricChart({
 	fmt,
 	area,
 	label,
+	bare,
 }: {
 	series: ChartSeries[]
 	/** One label per value, shown on the x axis and in the tooltip. */
@@ -102,6 +103,8 @@ export function MetricChart({
 	area?: boolean
 	/** What the chart shows, for screen readers. */
 	label?: string
+	/** v6's plain chart (Home, a server): no grid or axes, three times under it; readings stay on hover and keys. */
+	bare?: boolean
 }) {
 	const data = chartRows(labels, series)
 	const config: ChartConfig = Object.fromEntries(
@@ -129,14 +132,23 @@ export function MetricChart({
 
 	const common = (
 		<>
-			<CartesianGrid vertical={false} strokeDasharray="3 3" stroke="var(--line)" />
-			<XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} minTickGap={48} tick={AXIS} />
+			{!bare && <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="var(--line)" />}
+			<XAxis
+				dataKey="label"
+				hide={bare}
+				tickLine={false}
+				axisLine={false}
+				tickMargin={8}
+				minTickGap={48}
+				tick={AXIS}
+			/>
 			<YAxis
+				hide={bare}
 				width={60}
 				tickLine={false}
 				axisLine={false}
 				tick={AXIS}
-				domain={[0, max ?? 'auto']}
+				domain={[0, bare ? 'auto' : (max ?? 'auto')]}
 				tickFormatter={format}
 			/>
 			{threshold && (
@@ -160,7 +172,7 @@ export function MetricChart({
 		</>
 	)
 
-	return (
+	const chart = (
 		<ChartContainer
 			config={config}
 			className="w-full"
@@ -214,5 +226,18 @@ export function MetricChart({
 				</LineChart>
 			)}
 		</ChartContainer>
+	)
+	if (!bare) return chart
+	// v6: the first, middle and last time under a plain chart.
+	const mid = labels[Math.floor(labels.length / 2)]
+	return (
+		<div>
+			{chart}
+			<div className="mt-1.5 flex justify-between text-xs text-ink-3">
+				<span>{labels[0]}</span>
+				<span>{mid}</span>
+				<span>{labels.at(-1)}</span>
+			</div>
+		</div>
 	)
 }

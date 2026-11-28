@@ -97,7 +97,7 @@ export function ServerHead({ s, tab, onInstall }: { s: Server; tab: ServerTab; o
 				</div>
 				<div className="flex flex-wrap gap-2">
 					{assistant && (
-						<Button size="sm" variant="ghost" className="text-brand" onClick={() => assistant.setOpen(true)}>
+						<Button variant="ghost" className="text-brand" onClick={() => assistant.setOpen(true)}>
 							<SparklesIcon data-icon="inline-start" />
 							Ask
 						</Button>
@@ -109,7 +109,7 @@ export function ServerHead({ s, tab, onInstall }: { s: Server; tab: ServerTab; o
 						</button>
 					) : (
 						atLeast(w.role, 'owner') && (
-							<Go href={`${base}/terminal`} className={buttonVariants({ size: 'sm', variant: 'outline' })}>
+							<Go href={`${base}/terminal`} className={buttonVariants({ variant: 'outline' })}>
 								<TerminalSquareIcon aria-hidden="true" />
 								Terminal
 							</Go>
