@@ -218,7 +218,7 @@ func TestTriggerLog_KeepsLast500(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
 	for i := range 510 {
-		if err := deploys.LogTrigger(ctx, f.pool, deploys.TriggerEvent{WorkspaceID: f.ws, ServiceID: &f.web, Source: "registry", Outcome: deploys.OutcomeNothingNew,
+		if err := deploys.LogTrigger(ctx, f.pool, deploys.TriggerEvent{WorkspaceID: f.ws, ServiceID: &f.web, Source: "ci", Outcome: deploys.OutcomeNothingNew,
 			Reason: "check " + string(rune('a'+i%26))}); err != nil {
 			t.Fatal(err)
 		}

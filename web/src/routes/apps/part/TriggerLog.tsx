@@ -32,7 +32,7 @@ export function TriggerLog({ s, onOpen }: { s: Service; onOpen?: (deploymentId: 
 	return (
 		<Section
 			title="Trigger log"
-			hint="Every request to deploy, and what happened to it. Requests that changed nothing are listed too, with the reason. The last 500 are kept."
+			hint="Every request to deploy, and what happened to it. Requests that changed nothing are listed too, with the reason. A registry check that finds nothing new keeps one line, with the time of the last check. The last 500 are kept."
 		>
 			{q.isPending ? (
 				<p role="status" className="text-ink-2">
