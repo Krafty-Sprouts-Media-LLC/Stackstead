@@ -123,9 +123,13 @@ export function DeploymentsTab({ s, onDeploy }: { s: Service; onDeploy: () => vo
 											<span className={cn('font-medium', live ? 'text-ok' : TONE_INK[t])}>
 												{live ? 'Live' : word}
 											</span>
-											<span className="font-mono">
+											<span>{d.source === 'git' ? 'Built from Git' : 'From registry'}</span>
+											<Go
+												href={`/${w.id}/deployments/${d.id}`}
+												className="font-mono underline decoration-line-strong underline-offset-2 hover:text-ink"
+											>
 												{d.source === 'git' && d.commit ? d.commit.slice(0, 7) : d.tag.split('@')[0]}
-											</span>
+											</Go>
 											<span>
 												{d.startedBy || (TRIGGER_WORD[d.trigger] ?? d.trigger)}, {ago(d.createdAt)}
 											</span>
