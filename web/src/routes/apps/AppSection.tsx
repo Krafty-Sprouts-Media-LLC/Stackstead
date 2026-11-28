@@ -266,16 +266,15 @@ function AppSectionView({
 				)}
 				{section === 'terminal' && <TerminalTab p={p} env={current} part={part} href={here} />}
 				{section === 'variables' && current && (
-					<div className="grid grid-cols-1 gap-10">
-						<Section
-							title="All of its variables"
-							hint="Every variable the app's parts read in this environment, grouped by where it comes from."
-						>
-							<AppVariables
-								envId={current.id}
-								partName={(id) => partsOf.data?.parts.find((x) => x.id === id)?.name ?? 'A part'}
-							/>
-						</Section>
+					<div className="grid grid-cols-1 gap-11">
+						{/* v6: the list itself, grouped; no outer heading around the groups. */}
+						<AppVariables
+							envId={current.id}
+							partName={(id) => partsOf.data?.parts.find((x) => x.id === id)?.name ?? 'A part'}
+							parts={(partsOf.data?.parts ?? [])
+								.filter((x) => x.kind === 'app')
+								.map((x) => ({ id: x.id, name: x.name }))}
+						/>
 						<SharedVariables env={current} />
 					</div>
 				)}
