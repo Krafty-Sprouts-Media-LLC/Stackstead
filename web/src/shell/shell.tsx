@@ -245,7 +245,12 @@ function ControlLine({ ws, folded }: { ws: string; folded: boolean }) {
  */
 function Crumbs({ ws, path }: { ws?: MyWorkspace; path: string }) {
 	const apps = useQuery({ ...projectsQuery(ws?.id ?? ''), enabled: !!ws })
-	if (!ws) return <b className="truncate font-medium">{path === '/' ? 'Home' : 'Page not found'}</b>
+	if (!ws)
+		return (
+			<b className="truncate font-medium">
+				{path === '/' ? 'Home' : path === '/github' ? 'Back from GitHub' : 'Page not found'}
+			</b>
+		)
 	const [, , area, id] = path.split('/')
 	const base = `/${ws.id}`
 	const trail: { label: string; href?: string }[] =

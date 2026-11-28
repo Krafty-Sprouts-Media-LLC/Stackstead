@@ -194,3 +194,28 @@ SCREENS.move = {
 	liveReady: 'h1',
 	pairs: [['title', 'main h1', '.h1']],
 }
+
+// Back from GitHub, its four endings.
+for (const [name, step, end] of [
+	['gh-made', 'created', 'made'],
+	['gh-added', 'installed', 'added'],
+	['gh-waiting', 'requested', 'waiting'],
+	['gh-failed', 'failed', 'failed'],
+])
+	SCREENS[name] = {
+		live: `/github?step=${step}&ws=w1`,
+		v6: `#/github/${end}`,
+		liveReady: 'h1',
+		pairs: [
+			['title', 'main h1', '.page h1, main h1.h1, h1.h1'],
+			['lead', 'main header p', 'header .lead'],
+			['ending box', 'main [role="status"], main [role="alert"]', '.sugg'],
+			[
+				'ending title',
+				'main [role="status"] p.font-semibold, main [role="alert"] p.font-semibold',
+				'.sugg b',
+			],
+			['section heading', 'main h2', '.sec .h2'],
+			['first button', 'main .grid a[class*="bg-"], main .grid button', '.btn.primary'],
+		],
+	}
