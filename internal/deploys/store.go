@@ -288,6 +288,18 @@ func LogTrigger(ctx context.Context, q db.Querier, e TriggerEvent) error {
 	if e.At.IsZero() {
 		e.At = time.Now()
 	}
+	// A registry check that finds nothing new keeps one line, moved to the time
+	// of the last check, so a check every minute does not bury the deploys (#892).
+	if e.Outcome == OutcomeNothingNew && e.Source == "registry" {
+		tag, err := q.Exec(ctx, `update trigger_events set at = $4, reason = $5 where workspace_id = $1 and group_id is not distinct from $2
+			and service_id is not distinct from $3 and source = 'registry' and outcome = $6`, e.WorkspaceID, e.GroupID, e.ServiceID, e.At, e.Reason, OutcomeNothingNew)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() > 0 {
+			return nil
+		}
+	}
 	if _, err := q.Exec(ctx, `insert into trigger_events (id, workspace_id, group_id, service_id, at, source, outcome, reason, deployment_id)
 		values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, e.ID, e.WorkspaceID, e.GroupID, e.ServiceID, e.At, e.Source, e.Outcome, e.Reason, e.DeploymentID); err != nil {
 		return err

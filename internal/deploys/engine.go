@@ -1721,6 +1721,12 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 				return actions.Result{}, actions.Invalid("Choose how to bring the image back: copy it from another server, or rebuild it from its commit.")
 			}
 			req := Request{WorkspaceID: c.WorkspaceID, GroupID: old.GroupID, ServiceID: old.ServiceID, ServiceIDs: old.ServiceIDs, Trigger: TriggerRollback, Actor: c.Actor, rollback: snaps}
+			// The snapshot runs for the parts it has that are still there, in
+			// the group each is in now, or on its own: a part that left the
+			// group the deploy was made in is not refused for it (#892).
+			if err := e.rollbackTargets(ctx, tx, &req, old, snaps); err != nil {
+				return actions.Result{}, err
+			}
 			svcs, _, _ := targets(ctx, tx, req)
 			summary := "Rolled back " + serviceNames(svcs) + " to " + old.Tag
 
@@ -2032,4 +2038,34 @@ func (r *deployRun) failTailText(n int) string {
 		lines = lines[len(lines)-n:]
 	}
 	return strings.Join(lines, "\n")
+}
+
+// rollbackTargets says which parts a rollback to old covers. The deploy's own
+// group is used while it still holds only parts the deploy had; otherwise
+// the parts of the snapshot that are still there, each in the group it is in
+// now (their release steps run for it) or on its own.
+func (e *Engine) rollbackTargets(ctx context.Context, q db.Querier, req *Request, old Deployment, snaps map[uuid.UUID]ServiceSnapshot) error {
+	if old.GroupID != nil {
+		if members, err := services.InGroup(ctx, q, req.WorkspaceID, *old.GroupID); err == nil && len(members) > 0 &&
+			!slices.ContainsFunc(members, func(s services.Service) bool { _, ok := snaps[s.ID]; return !ok }) {
+			return nil
+		}
+	}
+	var here []uuid.UUID
+	for id := range snaps {
+		s, err := services.Get(ctx, q, req.Actor, req.WorkspaceID, id)
+		if err != nil || s.EnvironmentID != old.EnvironmentID {
+			continue // deleted since, or moved to another environment
+		}
+		here = append(here, s.ID)
+	}
+	if len(here) == 0 {
+		return actions.Invalid("Everything that deploy ran has been deleted since, so there is nothing left to roll back.")
+	}
+	slices.SortFunc(here, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+	req.GroupID, req.ServiceID, req.ServiceIDs = nil, nil, here
+	if len(here) == 1 {
+		req.ServiceID, req.ServiceIDs = &here[0], nil
+	}
+	return nil
 }
