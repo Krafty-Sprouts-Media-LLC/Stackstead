@@ -5,6 +5,7 @@ package apps
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -231,5 +232,26 @@ func TestReadHappyAppliesTheStandard(t *testing.T) {
 	todo := strings.Join(p.Todo, "\n")
 	if !strings.Contains(todo, "cache headers") || !strings.Contains(todo, "hidden files") {
 		t.Fatalf("to do %q", todo)
+	}
+}
+
+// #897: a repository with no example file sends every list as [], never null,
+// so the dashboard can read it. Teme's installer keeps its Compose file in a
+// folder and has no .env.example and no Dockerfile at the top.
+func TestReadSendsEveryListAsAList(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(dir, "compose"), 0o700)
+	_ = os.WriteFile(filepath.Join(dir, "compose", "teme.yml"), []byte("services:\n  teme:\n    image: nginx\n"), 0o600)
+	p, err := Read(context.Background(), dirReader{root: dir}, Repo{FullName: "acme/teme", DefaultBranch: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(p)
+	var m map[string]json.RawMessage
+	_ = json.Unmarshal(b, &m)
+	for _, k := range []string{"found", "parts", "variables", "notes", "todo"} {
+		if string(m[k]) == "null" || m[k] == nil {
+			t.Errorf("%s = %s, want a list", k, m[k])
+		}
 	}
 }
