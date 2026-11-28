@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"sort"
 	"strings"
+
+	"go.yaml.in/yaml/v3"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
 )
@@ -28,11 +31,17 @@ func fromCompose(ctx context.Context, p *Proposal, f files, file []byte, readFil
 	}
 	plan, err := compose.PlanWith(ctx, defaultsOnly(file), nil, compose.Options{FromRepo: true, StripDokploy: true})
 	if err != nil || len(plan.Services) == 0 {
-		why := "it holds no service"
+		why := "it holds no service."
 		if err != nil {
 			why = strings.TrimPrefix(err.Error(), "this Compose file could not be read: ")
 		}
-		p.Found = append(p.Found, "The Compose file could not be read ("+firstLine(why)+"); used the Dockerfile instead.")
+		// An amber warning with the whole reason and what was left out,
+		// never a tick (#894).
+		w := "The Compose file could not be read, so the Dockerfile was used instead.\n" + strings.TrimSpace(why)
+		if names := composeServiceNames(file); len(names) > 0 {
+			w += "\nLeft out because of this: " + strings.Join(names, ", ") + "."
+		}
+		p.Warnings = append(p.Warnings, w)
 		return false
 	}
 	p.Notes = plan.Report
@@ -194,9 +203,21 @@ func engineName(e string) string {
 	return e
 }
 
-func firstLine(s string) string {
-	l, _, _ := strings.Cut(s, "\n")
-	return l
+// composeServiceNames lists the services a Compose file names, read loosely
+// so it works on a file the planner refused.
+func composeServiceNames(file []byte) []string {
+	var doc struct {
+		Services map[string]any `yaml:"services"`
+	}
+	if yaml.Unmarshal(file, &doc) != nil {
+		return nil
+	}
+	names := make([]string, 0, len(doc.Services))
+	for n := range doc.Services {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names
 }
 
 func memoryMB(b int64) int {
