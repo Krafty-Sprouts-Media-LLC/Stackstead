@@ -3,6 +3,7 @@
 // read, then choosing its project and the Stackstead server it moves to.
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+import { ChevronRightIcon } from 'lucide-react'
 import { useState } from 'react'
 import { projectsQuery } from '@/api/apps'
 import { choose, connect, type DokployProject, movesQuery } from '@/api/imports'
@@ -12,29 +13,32 @@ import { Field } from '@/components/form'
 import { Go } from '@/components/link'
 import { Section } from '@/components/section'
 import { StateWord } from '@/components/state'
-import { Table } from '@/components/table'
 import { Button } from '@/components/ui/button'
+import { when } from '@/lib/format'
+import { AppTile } from '@/routes/apps/app-header'
 import { serversQuery } from '@/routes/servers/queries'
 import { useWorkspace } from '@/workspace'
 
 const STATE: Record<string, [DotTone, string]> = {
-	connected: ['run', 'Connected'],
-	planned: ['run', 'Read'],
-	copying: ['run', 'Copied, switching'],
-	finished: ['ok', 'Moved'],
+	connected: ['run', 'Moving'],
+	planned: ['run', 'Moving'],
+	copying: ['run', 'Moving'],
+	finished: ['ok', 'Done'],
 	cancelled: ['off', 'Cancelled'],
 }
-
-/** "Step n of 5", quiet at a section's right. */
-function StepOf({ n }: { n: number }) {
-	return <span className="text-note text-ink-3">Step {n} of 5</span>
+/** Where a move is, in its line's words (v6 moves.js). */
+const WHERE: Record<string, string> = {
+	connected: 'Connect: confirm the Dokploy server',
+	planned: 'The report: read it, then copy',
+	copying: 'Copying, then switching one service at a time',
+	cancelled: 'Cancelled; its keys are forgotten',
 }
 
 function Header({ title, desc }: { title: string; desc: string }) {
 	return (
 		<header className="min-w-0">
 			<h1 className="text-title font-semibold tracking-tight break-words">{title}</h1>
-			<p className="mt-1.5 max-w-170 text-ink-2">{desc}</p>
+			<p className="mt-1.5 text-ink-2">{desc}</p>
 		</header>
 	)
 }
@@ -56,46 +60,43 @@ export function ImportsPage({ into }: { into?: string }) {
 				desc={
 					into
 						? "The app is made and its databases are waiting. Connect Dokploy, choose the project the app runs in there, and pair its databases with the app's parts. The data is copied while the app keeps running on Dokploy."
-						: "Settings are read through Dokploy's API; the data is copied straight to your server over a temporary SSH login. Nothing is installed on the Dokploy server, and each service is switched on its own."
+						: 'Your apps come over with their data, run on temporary addresses first, and switch one at a time. Dokploy keeps running until you let it go.'
 				}
 			/>
-			<Connect ws={ws} into={into} />
-			{!!moves.data?.length && (
-				<Section title="Your moves">
-					<Table
-						rows={moves.data}
-						rowKey={(m) => m.id}
-						empty="Nothing here yet."
-						cols={[
-							{
-								id: 'project',
-								h: 'Project',
-								cell: (m) => (
+			{!into && !!moves.data?.length && (
+				<section aria-label="Your moves">
+					<h2 className="text-h2 font-semibold tracking-h2">Your moves</h2>
+					<ul className="mt-1.5 divide-y divide-line">
+						{moves.data.map((m) => {
+							const s = STATE[m.state] ?? ['off', m.state]
+							return (
+								<li key={m.id}>
 									<Go
 										href={`/${ws}/imports/${m.id}`}
-										className="font-medium break-all underline-offset-2 hover:underline"
+										className="-mx-3 flex min-h-13 items-center gap-3.5 rounded-xl px-3 py-2.5 transition-colors hover:bg-fill"
 									>
-										{m.projectName || m.dokployUrl}
+										<AppTile name={m.projectName || 'Dokploy'} small />
+										<span className="min-w-0 flex-1">
+											<span className="block">
+												<b className="font-medium">{m.projectName || m.dokployUrl}</b>{' '}
+												<span className="text-note break-all text-ink-3">from {m.dokployUrl}</span>
+											</span>
+											<span className="block text-note text-ink-3">
+												{m.state === 'finished'
+													? `Moved${m.finishedAt ? ` ${when(m.finishedAt)}` : ''}. Dokploy let go.`
+													: (WHERE[m.state] ?? m.state)}
+											</span>
+										</span>
+										<StateWord tone={s[0]}>{s[1]}</StateWord>
+										<ChevronRightIcon className="size-4 shrink-0 text-ink-3" aria-hidden="true" />
 									</Go>
-								),
-							},
-							{
-								id: 'from',
-								h: 'From',
-								cell: (m) => <span className="break-all text-ink-2">{`${m.dokployUrl} (${m.version})`}</span>,
-							},
-							{
-								id: 'state',
-								h: 'State',
-								cell: (m) => {
-									const s = STATE[m.state]
-									return s ? <StateWord tone={s[0]}>{s[1]}</StateWord> : m.state
-								},
-							},
-						]}
-					/>
-				</Section>
+								</li>
+							)
+						})}
+					</ul>
+				</section>
 			)}
+			<Connect ws={ws} into={into} />
 		</div>
 	)
 }
@@ -131,9 +132,8 @@ function Connect({ ws, into }: { ws: string; into?: string }) {
 	if (!found)
 		return (
 			<Section
-				title="Connect to your Dokploy"
+				title={into ? 'Connect to your Dokploy' : 'Start a move'}
 				note="Nothing in Dokploy is changed. Your sites keep running there until you switch each one."
-				action={<StepOf n={1} />}
 			>
 				<form
 					className="grid max-w-xl gap-4"
@@ -160,10 +160,19 @@ function Connect({ ws, into }: { ws: string; into?: string }) {
 					<FormError>{error}</FormError>
 					<div>
 						<Button type="submit" disabled={connecting.isPending}>
-							Connect
+							Connect, reading only
 						</Button>
 					</div>
 				</form>
+				{!into && (
+					<p className="mt-3 text-note text-ink-3">
+						Coolify and CapRover come later. A Compose file is added from{' '}
+						<Go href={`/${ws}/new/app`} className="font-medium text-brand hover:underline">
+							Add an app
+						</Go>
+						.
+					</p>
+				)}
 			</Section>
 		)
 	const picked = found.projects.find((p) => p.id === project)
@@ -171,7 +180,6 @@ function Connect({ ws, into }: { ws: string; into?: string }) {
 		<Section
 			title={`Connected to Dokploy ${found.version}`}
 			hint="Choose the project to move, and the Stackstead server it moves to."
-			action={<StepOf n={1} />}
 		>
 			<div className="grid max-w-xl gap-4">
 				<fieldset className="grid min-w-0 gap-1.5">
