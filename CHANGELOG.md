@@ -7,6 +7,20 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-11-28
+
+Fixes found while adding apps, and the guide gaps the app reviews found. Update with the **Update** button; helpers update themselves.
+
+### Fixed
+- **Compose's `${NAME:-default}` and `${NAME:?message}` work** ([#745](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/745)). A variable with a default is optional and gets its default when unset or empty; `${NAME:?message}` is required. Before, every `${…}` blocked the deploy until set, and a default reached the app as its literal text.
+- **Add an app keeps its page when you come back to the tab** ([#804](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/804)). It read the repository again after a minute, and one failed read replaced everything you had chosen with an error.
+
+### Documentation
+- **Backups:** what a database dump holds: one database with all its schemas, not other databases or your app's own roles, and how to give tables back to your app's role after a restore ([#742](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/742), [#743](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/743)). Keeping them by itself is [#808](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/808).
+- **Databases:** the release step gets the part's volumes, user, network and entrypoint, and has 30 minutes ([#750](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/750)).
+- **Domains:** where the proxy's requests come from, the forwarded headers it sends, and how to trust it ([#752](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/752)).
+- **Run an app:** parts sharing a volume, and how backups and restores treat it ([#753](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/753)).
+
 ## [1.3.1] - 2026-11-27
 
 GitHub for organisations, a warning about copies that share files, and small fixes. Update with the **Update** button; helpers update themselves.
