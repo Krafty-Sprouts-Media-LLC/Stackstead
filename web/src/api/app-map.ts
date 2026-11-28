@@ -25,6 +25,8 @@ export interface MapPart {
 	limitBytes: number
 	cpuPct: number | null
 	reaches: string[]
+	/** How its new copies show they are ready; `stays-up` is no check: only running is known. */
+	healthKind?: string
 	/** The app's exception about this part, for the map's flag; absent when it runs the Stackstead way. */
 	exception?: string
 	/** A part off the server; `where` says what it is, for example "Cloudflare R2, off the server". */

@@ -95,6 +95,9 @@ type watched struct {
 	name, kind     string
 	replicas, port int
 	schedule       string
+	// noCheck: its deploy is judged by staying up only, so nothing says when it
+	// is failing but its own output (#905).
+	noCheck bool
 }
 
 // partTabs maps what a link is for to the app tab it opens and, for Settings,
@@ -187,7 +190,8 @@ func (r *Rules) Tick(ctx context.Context) error {
 	}
 	rows, err := r.pool().Query(ctx, `select s.id, s.workspace_id, e.server_id, s.name, s.kind,
 			coalesce((s.live_settings ->> 'replicas')::int, 0), coalesce((s.live_settings ->> 'port')::int, 0),
-			coalesce(s.live_settings ->> 'schedule', '')
+			coalesce(s.live_settings ->> 'schedule', ''),
+			coalesce(s.live_settings -> 'health' ->> 'kind', 'stays-up') in ('', 'stays-up')
 		from services s join environments e on e.id = s.environment_id join servers v on v.id = e.server_id
 		where s.status = 'running' and s.live_settings is not null and v.removed_at is null`)
 	if err != nil {
@@ -196,7 +200,7 @@ func (r *Rules) Tick(ctx context.Context) error {
 	var svcs []watched
 	for rows.Next() {
 		var w watched
-		if err := rows.Scan(&w.id, &w.ws, &w.server, &w.name, &w.kind, &w.replicas, &w.port, &w.schedule); err != nil {
+		if err := rows.Scan(&w.id, &w.ws, &w.server, &w.name, &w.kind, &w.replicas, &w.port, &w.schedule, &w.noCheck); err != nil {
 			rows.Close()
 			return err
 		}
@@ -221,6 +225,9 @@ func (r *Rules) Tick(ctx context.Context) error {
 		}
 		if open && !deploying {
 			errs = append(errs, r.crashingRule(ctx, s, now))
+		}
+		if s.kind == "app" && s.schedule == "" && !deploying {
+			errs = append(errs, r.partErrorsRule(ctx, s, now))
 		}
 		if s.port > 0 && s.schedule == "" && s.kind == "app" && !deploying {
 			errs = append(errs, r.portRule(ctx, s, now))

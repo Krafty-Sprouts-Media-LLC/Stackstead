@@ -54,6 +54,9 @@ type mapPart struct {
 	// Exception is the app's exception about this part (project_notes.part),
 	// for the map's flag; empty when the part runs the Stackstead way.
 	Exception string `json:"exception,omitempty"`
+	// HealthKind is how its new copies show they are ready: http, tcp, exec,
+	// image or stays-up. Stays-up means no check: only running is known (#905).
+	HealthKind string `json:"healthKind"`
 	// Outside marks a part off the server that the app's own parts reach,
 	// found from their variables (outsideParts); Where says what it is, for
 	// example "Cloudflare R2, off the server". Its kind is "outside".
@@ -153,7 +156,8 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 			coalesce((select array_agg(l.database_id order by l.database_id) from database_links l
 				join services db on db.id = l.database_id
 				where l.service_id = sv.id and db.environment_id = sv.environment_id), '{}'),
-			sv.workspace_id, e.project_id, sv.created_at
+			sv.workspace_id, e.project_id, sv.created_at,
+			coalesce(nullif(sv.live_settings->'health'->>'kind', ''), nullif(sv.settings->'health'->>'kind', ''), 'stays-up')
 		from services sv
 		join environments e on e.id = sv.environment_id
 		left join lateral (
@@ -171,7 +175,7 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 		var schedule, image, engine string
 		if err := row.Scan(&p.ID, &p.Name, &p.Kind, &p.Status, &p.Port, &p.Replicas, &schedule, &image, &engine, &p.Exception,
 			&p.Domains, &p.MemBytes, &p.LimitBytes, &cpu, &p.Reaches,
-			&p.svc.WorkspaceID, &p.svc.ProjectID, &p.svc.CreatedAt); err != nil {
+			&p.svc.WorkspaceID, &p.svc.ProjectID, &p.svc.CreatedAt, &p.HealthKind); err != nil {
 			return p, err
 		}
 		p.svc.ID, p.svc.Name, p.svc.Kind, p.svc.EnvironmentID = p.ID, p.Name, p.Kind, env

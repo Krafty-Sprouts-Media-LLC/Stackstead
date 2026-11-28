@@ -88,6 +88,20 @@ describe('PartPanel', () => {
 		expect(screen.getByRole('link', { name: 'Logs' })).toHaveAttribute('href', '/w1/apps/p1/logs?part=web')
 	})
 
+	it('says when a running part has no health check (#905)', () => {
+		wrap(<PartPanel ws="w1" app="p1" part={part({ healthKind: 'stays-up' })} onClose={() => {}} />)
+		expect(screen.getByText(/No health check: only running is known/)).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: 'Add a check' })).toHaveAttribute(
+			'href',
+			'/w1/apps/p1/settings?part=web',
+		)
+	})
+
+	it('says nothing of health checks for a part that has one', () => {
+		wrap(<PartPanel ws="w1" app="p1" part={part({ healthKind: 'http' })} onClose={() => {}} />)
+		expect(screen.queryByText(/No health check/)).not.toBeInTheDocument()
+	})
+
 	it("a database's links are its app's tabs, with the part chosen", () => {
 		wrap(
 			<PartPanel

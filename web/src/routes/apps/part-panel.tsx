@@ -115,6 +115,9 @@ export function PartPanel({
 	const metrics = useQuery({ ...serviceMetricsQuery(ws, part.id, '1h'), enabled: !!ws && !db })
 	const recent = useServiceLogs(ws, part.id, developer && !db).lines.slice(-4)
 	const address = part.port ? `${part.name}:${part.port}` : ''
+	// Only running is known: nothing tells when it fails, but its own output (#905).
+	const noCheck =
+		!db && !part.outside && part.status !== 'new' && (part.healthKind ?? 'stays-up') === 'stays-up'
 	const memPct = part.limitBytes ? (part.memBytes / part.limitBytes) * 100 : null
 	return (
 		<section aria-label={part.name} className="mt-3.5 rounded-2xl px-5 py-4.5 ring-1 ring-line">
@@ -159,6 +162,16 @@ export function PartPanel({
 					<XIcon aria-hidden="true" />
 				</button>
 			</div>
+			{noCheck && (
+				<p className="mt-2 text-note text-ink-2">
+					No health check: only running is known, so a part that runs but fails shows no sign here.{' '}
+					{developer && (
+						<Go href={tab('settings')} className={LINK}>
+							Add a check
+						</Go>
+					)}
+				</p>
+			)}
 			<div className="mt-3.5 grid gap-5 sm:grid-cols-3">
 				<div>
 					<p className="text-note text-ink-3">CPU</p>
