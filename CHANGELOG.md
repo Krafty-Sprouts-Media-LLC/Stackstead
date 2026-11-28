@@ -7,6 +7,16 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.3.3] - 2026-11-28
+
+The deploy page in the new design, and an app's temporary address on its Overview. Update with the **Update** button; helpers update themselves.
+
+### Changed
+- **One deploy's page, redrawn** ([#811](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/811)). The app and environment above the commit message and its state; one banner, only when it says something (a failure names the step, says the version before is still live, and offers Retry and Explain, with the raw error folded). The steps replace the timeline's bars, which ran out of their box: each step with its time, its parts under it, and what a part waited for in words. Beside them the log: one step or every step, a find box with a count, failed lines marked, Follow, Copy and Download.
+
+### Fixed
+- **An app answering only at its temporary address shows it** ([#814](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/814)). Its Overview said No address yet and that nothing was reached from the internet; it now shows the address, with Add your own domain.
+
 ## [1.3.2] - 2026-11-28
 
 Fixes found while adding apps, and the guide gaps the app reviews found. Update with the **Update** button; helpers update themselves.
