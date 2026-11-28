@@ -117,3 +117,13 @@ SCREENS['add-server'] = {
 		['section heading', 'main h2', '.h2'],
 	],
 }
+
+SCREENS.backups = {
+	live: '/w1/backups',
+	v6: '#/backups',
+	liveReady: 'h1',
+	pairs: [
+		['title', 'main h1', '.h1'],
+		['section heading', 'main h2', '.h2'],
+	],
+}

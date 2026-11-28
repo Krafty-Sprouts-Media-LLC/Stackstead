@@ -86,11 +86,12 @@ export function RestoreTestBox({
 	const { title, body } = restoreTestCopy(last, next, now)
 	const Icon = tone.Icon
 	return (
-		<div className={cn('mt-5 flex flex-wrap items-start gap-3 rounded-2xl px-5 py-4', tone.box)}>
-			<Icon className={cn('mt-0.5 size-4.5 shrink-0', tone.ink)} aria-hidden="true" />
-			<p className="min-w-60 flex-1 text-ink-2">
-				<b className="font-medium text-ink">{title}</b> {body}
-			</p>
+		<div className={cn('mt-5 flex items-center gap-3.5 rounded-xl px-4 py-3.5', tone.box)}>
+			<Icon className={cn('size-4.5 shrink-0', tone.ink)} aria-hidden="true" />
+			<div className="min-w-0 flex-1">
+				<p className="font-semibold text-ink">{title}</p>
+				<p className="mt-0.5 text-ui text-ink-2">{body}</p>
+			</div>
 		</div>
 	)
 }
