@@ -394,6 +394,35 @@ function projectLogs() {
 /** Exact paths first, then patterns. */
 const ROUTES = [
 	['GET', '/api/v1/setup/status', () => ({ body: { needed: false } })],
+	[
+		'GET',
+		`/api/v1/workspaces/${WS}/services/s-web/addresses`,
+		() => ({
+			body: {
+				addresses: [
+					{
+						kind: 'own',
+						id: 'dm1',
+						host: 'temecms.com',
+						forceHttps: true,
+						wwwRedirect: true,
+						dns: { state: 'points-here', records: ['A 203.0.113.24'] },
+						cert: {
+							host: 'temecms.com',
+							issuer: "Let's Encrypt",
+							notAfter: new Date(Date.now() + 64 * 86400000).toISOString(),
+						},
+					},
+					{ kind: 'temporary', host: 'web.203-0-113-24.sslip.io', note: 'for testing' },
+				],
+			},
+		}),
+	],
+	[
+		'GET',
+		/^\/api\/v1\/workspaces\/w1\/services\/s-(cron|pg|pg2|cache)\/addresses/,
+		() => ({ body: { addresses: [] } }),
+	],
 	['GET', /^\/api\/v1\/workspaces\/w1\/projects\/p-teme\/logs/, () => ({ body: projectLogs() })],
 	[
 		'GET',
