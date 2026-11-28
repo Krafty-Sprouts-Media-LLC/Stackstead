@@ -70,6 +70,31 @@ func CreateApp(ctx context.Context, tx pgx.Tx, box *secrets.Box, wsID, envID uui
 	return id, nil
 }
 
+// makeSecrets makes the secrets the file asks for at environment level, so
+// every part that reads the name gets it. A name the environment already has
+// is left alone: a value is never overwritten by an import (#746).
+func makeSecrets(ctx context.Context, tx pgx.Tx, box *secrets.Box, wsID, envID uuid.UUID, want []PlannedSecret) ([]string, error) {
+	have, err := variables.Copyable(ctx, tx, box, wsID, envID)
+	if err != nil {
+		return nil, err
+	}
+	var made []string
+	for _, s := range want {
+		if slices.ContainsFunc(have, func(h variables.CopyVar) bool { return h.Name == s.Name && h.ServiceID == nil }) {
+			continue
+		}
+		v, err := MakeSecret(s.Kind)
+		if err != nil {
+			return nil, err
+		}
+		if err := variables.Insert(ctx, tx, box, wsID, envID, nil, s.Name, v, variables.Meta{Secret: true, Version: 1}); err != nil {
+			return nil, err
+		}
+		made = append(made, s.Name)
+	}
+	return made, nil
+}
+
 // RegisterActions adds compose.import and compose.reimport to reg.
 func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 	reg.Register(actions.Definition{
@@ -123,8 +148,12 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 					}
 				}
 			}
+			made, err := makeSecrets(ctx, tx, box, c.WorkspaceID, env.ID, p.Secrets)
+			if err != nil {
+				return actions.Result{}, err
+			}
 			return actions.Result{
-				Output: map[string]any{"created": created, "report": p.Report},
+				Output: map[string]any{"created": created, "made": made, "report": p.Report},
 				Activity: activity.Entry{Summary: "Imported a Compose file into " + env.Name + ": " + strings.Join(created, ", ") + ". Nothing runs until the first deploy.",
 					TargetKind: "environment", TargetID: env.ID.String()},
 			}, nil
@@ -199,8 +228,12 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 				notes = append(notes, name+" is not in the file any more; it was kept. Delete it yourself if it should go.")
 			}
 			slices.Sort(notes)
+			made, err := makeSecrets(ctx, tx, box, c.WorkspaceID, env.ID, p.Secrets)
+			if err != nil {
+				return actions.Result{}, err
+			}
 			return actions.Result{
-				Output: map[string]any{"added": added, "changed": changed, "notes": notes, "report": p.Report},
+				Output: map[string]any{"added": added, "changed": changed, "made": made, "notes": notes, "report": p.Report},
 				Activity: activity.Entry{Summary: "Imported the Compose file into " + env.Name + " again: " + itoa(added) + " added, " + itoa(changed) + " changed, staged for the next deploy",
 					TargetKind: "environment", TargetID: env.ID.String()},
 			}, nil
