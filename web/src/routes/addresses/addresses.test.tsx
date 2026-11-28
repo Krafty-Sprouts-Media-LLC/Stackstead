@@ -204,7 +204,9 @@ describe('Addresses', () => {
 		renderAt('/w1/addresses')
 		const row = (await screen.findByText('nightly import')).closest('li') as HTMLElement
 		expect(within(row).getByText('Missed')).toBeInTheDocument()
-		expect(within(row).getByText('Every day at 02:00 (Europe/London)')).toBeInTheDocument()
+		expect(
+			within(row).getByText(/^Every day at 02:00 \(Europe\/London\), \d+ min of grace$/),
+		).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Add a check-in' })).not.toBeInTheDocument()
 	})
 })

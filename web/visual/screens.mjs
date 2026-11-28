@@ -137,3 +137,13 @@ SCREENS.alerts = {
 		['section heading', 'main h2', '.h2'],
 	],
 }
+
+SCREENS.addresses = {
+	live: '/w1/addresses',
+	v6: '#/addresses',
+	liveReady: 'h1',
+	pairs: [
+		['title', 'main h1', '.h1'],
+		['section heading', 'main h2', '.h2'],
+	],
+}
