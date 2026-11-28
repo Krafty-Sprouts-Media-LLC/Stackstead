@@ -8,6 +8,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { CopyIcon, GitBranchIcon, GlobeIcon, LockIcon, ServerIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { type Environment, type Project, workspaceDeploymentsQuery } from '@/api/apps'
+import { appHue, hueStyle } from '@/components/lane'
 import { Go } from '@/components/link'
 import { StateWord } from '@/components/state'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -51,9 +52,9 @@ export function AppEnvironments({
 	return (
 		<div>
 			<div className="flex flex-wrap items-end justify-between gap-3">
-				<p className="max-w-155 text-ink-2">{lead}</p>
+				<p className="max-w-155 text-ink-3">{lead}</p>
 				{admin && (
-					<Button size="sm" variant="outline" onClick={onAdd} disabled={!!adding}>
+					<Button variant="outline" onClick={onAdd} disabled={!!adding}>
 						<CopyIcon data-icon="inline-start" />
 						Add a copy
 					</Button>
@@ -77,10 +78,11 @@ export function AppEnvironments({
 					return (
 						<li key={e.id} className="flex flex-wrap items-start gap-3.5 py-3.5">
 							<span
-								className="grid size-8.5 shrink-0 place-items-center rounded-lg bg-sunken text-ink-2"
+								className="hue-tile grid size-6.5 shrink-0 place-items-center rounded-lg"
+								style={hueStyle(appHue(p.name))}
 								aria-hidden="true"
 							>
-								<Icon className="size-4" />
+								<Icon className="size-3.5" />
 							</span>
 							<div className="min-w-0 flex-1">
 								<div className="flex flex-wrap items-center gap-2">
@@ -111,7 +113,8 @@ export function AppEnvironments({
 										<GitBranchIcon className="size-3.5" aria-hidden="true" />
 										{e.gitBranch ? (
 											<>
-												Follows <code className="font-mono">{e.gitBranch}</code>
+												Follows{' '}
+												<code className="rounded-sm bg-fill px-1 font-mono text-tag">{e.gitBranch}</code>
 											</>
 										) : (
 											'Follows no branch'
