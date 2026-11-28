@@ -47,3 +47,24 @@ func TestSpoolDirIsPrivate(t *testing.T) {
 		}
 	}
 }
+
+// A new database's first start finds the timeline's folder, not only its
+// own: archive_command writes there, and a missing folder made PostgreSQL
+// keep every WAL file (#903).
+func TestMakeSpoolFoldersMakesTheTimelineFolder(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "root", "db1")
+	s := proto.DesiredService{ID: "db1", Command: append([]string{"postgres"}, proto.ArchiveFlags("0a1-b2")...)}
+	if err := docker.MakeSpoolFolders(s, src); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(filepath.Join(src, "0a1-b2"))
+	if err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("timeline folder: %v %v", fi, err)
+	}
+	if got := proto.ArchiveTimeline(s.Command); got != "0a1-b2" {
+		t.Fatalf("timeline %q", got)
+	}
+	if got := proto.ArchiveTimeline(proto.ArchiveOff(s.Command)); got != "" {
+		t.Fatalf("a copy has timeline %q", got)
+	}
+}
