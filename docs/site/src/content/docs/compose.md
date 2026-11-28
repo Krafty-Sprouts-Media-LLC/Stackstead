@@ -58,6 +58,12 @@ If everything maps as it is, the report says *Everything in the file maps to Sta
 - **Images and tags**, **commands** (an entrypoint and command are joined into one), **copies** (`deploy.replicas`), **CPU and memory limits**, and the **graceful stop** (`stop_grace_period`).
 - **Variables** with a value are kept, as service variables. Names that look like passwords, secrets, tokens or keys become secrets. A variable written as `${APP_KEY}` or with no value becomes a required variable: set it in Stackstead, and the deploy is blocked until you do. Compose's other forms work as they do in Compose: `${NAME:-default}` uses the default when `NAME` is unset or empty (`${NAME-default}` only when it is unset), so `NAME` is optional; `${NAME:?message}` is required. A bare `$NAME` is not filled in; write `${NAME}`.
 - **Secrets the file asks for** are made for you when you import: a required variable whose name looks like a password, secret, token or key (such as `${DB_PASSWORD}` or `${APP_KEY:?set it}`) gets a new random value, set on the environment, so every part reads it. `APP_KEY` is made as Laravel expects, `base64:` and 32 random bytes; other secrets are 48 random letters and digits. A value the environment already has is never replaced, and the report never shows the value. To use your own, change it in **Variables** before you deploy.
+- **An `x-stackstead` block** on a service carries the settings Stackstead has an equivalent for:
+  - `one-copy-at-a-time: true` runs one copy of the service at a time, not a copy per replica.
+  - `deploy-group: teme` puts the service in the deploy group `teme` in the environment, made on import if it is not there. Services in a group deploy together.
+  - `release-step: php artisan teme:deploy` is the group's release step: a command that runs once per deploy, before the services start. It is split into words as a shell would split it, so quotes work. It needs a `deploy-group`. Every service in a group must name the same step; when they differ, none is applied and the report says so.
+
+  Keys the block does not know are reported and not applied.
 - **Named volumes** keep their names. A mounted file you added becomes a variable mounted as a file at the same path.
 - **The first port** becomes the app's port, served at its web address with HTTPS. Further published ports are published on the server.
 - **Health checks** written as `CMD` or `CMD-SHELL` become a command health check.
