@@ -56,7 +56,7 @@ If everything maps as it is, the report says *Everything in the file maps to Sta
 ### What carries over
 
 - **Images and tags**, **commands** (an entrypoint and command are joined into one), **copies** (`deploy.replicas`), **CPU and memory limits**, and the **graceful stop** (`stop_grace_period`).
-- **Variables** with a value are kept, as service variables. Names that look like passwords, secrets, tokens or keys become secrets. A variable written as `${APP_KEY}` or with no value becomes a required variable: set it in Stackstead, and the deploy is blocked until you do.
+- **Variables** with a value are kept, as service variables. Names that look like passwords, secrets, tokens or keys become secrets. A variable written as `${APP_KEY}` or with no value becomes a required variable: set it in Stackstead, and the deploy is blocked until you do. Compose's other forms work as they do in Compose: `${NAME:-default}` uses the default when `NAME` is unset or empty (`${NAME-default}` only when it is unset), so `NAME` is optional; `${NAME:?message}` is required. A bare `$NAME` is not filled in; write `${NAME}`.
 - **Named volumes** keep their names. A mounted file you added becomes a variable mounted as a file at the same path.
 - **The first port** becomes the app's port, served at its web address with HTTPS. Further published ports are published on the server.
 - **Health checks** written as `CMD` or `CMD-SHELL` become a command health check.
@@ -156,6 +156,6 @@ Then:
 | `this is not a Compose file: ...` | The text is not valid YAML. | Check the indentation, or upload the file instead of pasting. |
 | `This environment already has a service called booking-api. Import into an empty environment, or use Import again.` | Nothing was imported. | Use **Import again**, or import into another environment. |
 | A line marked **Not supported** | That part is not in Stackstead. | Do it the way the line says before you deploy. |
-| The deploy is blocked: `booking-api is missing APP_KEY` | Variables written as `${...}` must be set in Stackstead. | Set them in **Variables**, then deploy. |
+| The deploy is blocked: `booking-api is missing APP_KEY` | Variables written as `${...}` must be set in Stackstead, unless they have a default (`${NAME:-default}`). | Set them in **Variables**, then deploy. |
 
 More in [Troubleshooting](/troubleshooting/).

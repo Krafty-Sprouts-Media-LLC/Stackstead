@@ -281,20 +281,44 @@ func List(ctx context.Context, q db.Querier, box *secrets.Box, a actions.Actor, 
 	return out, nil
 }
 
-// refPattern is a reference to another variable: ${NAME}.
-var refPattern = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
+// refPattern is a reference to another variable, in Compose's forms (#745):
+// ${NAME}, ${NAME:-default} and ${NAME-default} (a default, so NAME is
+// optional), and ${NAME:?message} and ${NAME?message} (NAME is required).
+var refPattern = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:?[-?])([^}]*))?\}`)
 
-// expandRefs replaces each ${NAME} with the value of NAME (empty when unset,
-// as Compose does) and says which names it used. $${NAME} stays as the text
-// ${NAME}.
+// References says which variables a value refers to: required ones, and
+// optional ones that have a default.
+func References(value string) (required, optional []string) {
+	for _, part := range strings.Split(value, "$${") {
+		for _, m := range refPattern.FindAllStringSubmatch(part, -1) {
+			if strings.HasSuffix(m[2], "-") {
+				optional = append(optional, m[1])
+			} else {
+				required = append(required, m[1])
+			}
+		}
+	}
+	return required, optional
+}
+
+// expandRefs replaces each reference with the value of NAME (empty when
+// unset, as Compose does), or its default: ":-" when NAME is unset or empty,
+// "-" when it is unset. It says which names it used. $${NAME} stays as the
+// text ${NAME}.
 func expandRefs(value string, vars map[string]string) (string, []string) {
 	var used []string
 	parts := strings.Split(value, "$${")
 	for i, part := range parts {
-		parts[i] = refPattern.ReplaceAllStringFunc(part, func(m string) string {
-			name := refPattern.FindStringSubmatch(m)[1]
+		parts[i] = refPattern.ReplaceAllStringFunc(part, func(s string) string {
+			m := refPattern.FindStringSubmatch(s)
+			name, op, def := m[1], m[2], m[3]
+			v, set := vars[name]
+			switch {
+			case op == ":-" && v == "", op == "-" && !set:
+				return def
+			}
 			used = append(used, name)
-			return vars[name]
+			return v
 		})
 	}
 	return strings.Join(parts, "${"), used

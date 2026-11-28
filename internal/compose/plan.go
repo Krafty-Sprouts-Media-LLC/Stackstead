@@ -112,7 +112,8 @@ func (p *ImportPlan) note(level, format string, args ...any) {
 }
 
 var (
-	refRE = regexp.MustCompile(`\$\{?([A-Za-z_][A-Za-z0-9_]*)`)
+	// refRE is a bare $NAME; braced forms are read by variables.References.
+	refRE = regexp.MustCompile(`\$([A-Za-z_][A-Za-z0-9_]*)`)
 )
 
 // splitImage splits "ghcr.io/org/app:v2" into image and tag (latest when none).
@@ -389,12 +390,16 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 			st.RequiredVars = append(st.RequiredVars, k)
 			continue
 		}
-		if refs := refRE.FindAllStringSubmatch(*v, -1); len(refs) > 0 {
-			var from []string
-			for _, r := range refs {
-				st.RequiredVars = append(st.RequiredVars, r[1])
-				from = append(from, r[1])
-			}
+		// ${NAME:-default} is optional, ${NAME} and ${NAME:?message} are
+		// required (#745): the same reading a deploy uses.
+		required, optional := variables.References(*v)
+		for _, r := range refRE.FindAllStringSubmatch(*v, -1) {
+			required = append(required, r[1])
+		}
+		if len(required)+len(optional) > 0 {
+			st.RequiredVars = append(st.RequiredVars, required...)
+			from := append(slices.Clone(required), optional...)
+			slices.Sort(from)
 			// Kept as a reference: the value is filled in at deploy, so the
 			// app gets the variable under the name it reads.
 			ps.Vars = append(ps.Vars, PlannedVar{Name: k, Value: *v, Expand: true, Secret: variables.LooksSecret(k)})
