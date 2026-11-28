@@ -104,14 +104,13 @@ export function Steps({
 													onClick={() => onSelect(p.key)}
 													className={cn(
 														'w-full rounded-md px-2 py-0.5 text-left text-note text-ink-3 hover:bg-sunken',
-														selected === p.key && 'bg-sunken',
 													)}
 												>
 													<span className="flex items-center gap-2.5">
 														<span
 															className={cn(
 																'min-w-0 flex-1 truncate text-ui text-ink-2',
-																selected === p.key && 'text-ink',
+																selected === p.key && parts.length > 1 && 'font-medium text-ink',
 																p.state === 'failed' && 'text-err',
 															)}
 														>

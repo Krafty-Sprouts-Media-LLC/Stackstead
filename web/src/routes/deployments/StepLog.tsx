@@ -69,7 +69,9 @@ export function StepLog({
 	const lines = text.split('\n').filter((l, i, all) => l !== '' || i < all.length - 1)
 	const q = search.trim().toLowerCase()
 	const shown = q ? lines.filter((l) => l.toLowerCase().includes(q)) : lines
-	const failedNote = !whole && row?.state === 'failed' && row.message ? row.message : ''
+	// The step's error, unless its log already ends with it.
+	const failedNote =
+		!whole && row?.state === 'failed' && row.message && !text.includes(row.message) ? row.message : ''
 
 	const download = () => {
 		const url = URL.createObjectURL(new Blob([d.log], { type: 'text/plain' }))
