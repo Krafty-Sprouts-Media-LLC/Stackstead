@@ -127,7 +127,7 @@ function PartDeploys({ id, name, onDeploy }: { id: string; name: string; onDeplo
 	const s = q.data
 	return (
 		<section aria-label={name} className="grid gap-4">
-			<h2 className="text-title font-semibold tracking-tight">{name}</h2>
+			<h3 className="border-t border-line pt-4 text-head font-semibold tracking-tight">{name}</h3>
 			{q.isError ? (
 				<FormError>{q.error.message}</FormError>
 			) : !s ? (
@@ -150,7 +150,7 @@ function PartSettings({ p, id, name, sec }: { p: Project; id: string; name: stri
 	const q = useQuery(serviceQuery(w.id, id))
 	return (
 		<section aria-label={name} className="grid gap-4">
-			<h2 className="text-title font-semibold tracking-tight">{name}</h2>
+			<h3 className="border-t border-line pt-4 text-head font-semibold tracking-tight">{name}</h3>
 			{q.isError ? (
 				<FormError>{q.error.message}</FormError>
 			) : !q.data ? (
