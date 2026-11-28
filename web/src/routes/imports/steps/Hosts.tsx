@@ -16,10 +16,7 @@ export function Hosts({ ws, m }: { ws: string; m: Move }) {
 	const plan = useMutation({ mutationFn: () => step(ws, m.id, 'plan'), onSuccess: refresh })
 	const all = m.hosts.every((h) => h.confirmedAt)
 	return (
-		<Section
-			title="Let your server copy from Dokploy"
-			action={<span className="text-note text-ink-3">Step 1 of 5</span>}
-		>
+		<Section title="Let your server copy from Dokploy">
 			<div className="grid gap-6">
 				{m.hosts.map((h) => (
 					<Host key={h.serverId} ws={ws} m={m} h={h} onDone={refresh} />

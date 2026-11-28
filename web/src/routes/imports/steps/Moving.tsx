@@ -28,8 +28,6 @@ const STATE: Record<string, [DotTone, string]> = {
 	failed: ['err', 'Stopped'],
 }
 
-const stepOf = (n: number) => <span className="text-note text-ink-3">Step {n} of 5</span>
-
 /** "a", "a and b", "a, b and c". */
 export function names(list: string[]) {
 	if (list.length < 2) return list.join('')
@@ -52,7 +50,7 @@ export function Moving({ ws, m }: { ws: string; m: Move }) {
 					))}
 				</div>
 			)}
-			<Section title="Copied, and checked before anything switches" action={stepOf(3)}>
+			<Section title="Copied, and checked before anything switches">
 				<div className="grid gap-6">
 					<Table
 						rows={services}
@@ -150,7 +148,7 @@ function Switch({ ws, m, onDone }: { ws: string; m: Move; onDone: () => void }) 
 	if (can.length === 0) return null
 	const picked = can.filter((i) => chosen.includes(i.id))
 	return (
-		<Section title="Switching, one service at a time" action={stepOf(4)}>
+		<Section title="Switching, one service at a time">
 			{!open ? (
 				<Button onClick={() => setOpen(true)}>Choose what to switch</Button>
 			) : (

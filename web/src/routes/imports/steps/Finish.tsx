@@ -21,10 +21,7 @@ export function Finish({ ws, m }: { ws: string; m: Move }) {
 	})
 	const finished = m.state === 'finished' || left !== null
 	return (
-		<Section
-			title={finished ? `${m.projectName} has moved` : 'Letting Dokploy go'}
-			action={<span className="text-note text-ink-3">Step 5 of 5</span>}
-		>
+		<Section title={finished ? `${m.projectName} has moved` : 'Letting Dokploy go'}>
 			<div className="grid max-w-170 gap-2">
 				{finished ? (
 					<>
