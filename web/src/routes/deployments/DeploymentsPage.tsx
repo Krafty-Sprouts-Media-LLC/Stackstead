@@ -15,6 +15,7 @@ import {
 } from '@tanstack/react-query'
 import {
 	BanIcon,
+	ChevronRightIcon,
 	CircleCheckIcon,
 	CircleDashedIcon,
 	CircleXIcon,
@@ -148,9 +149,7 @@ function Opened({ ws, d, title }: { ws: string; d: WorkspaceDeployment; title: s
 							{stepName(s.key, d)}
 							{s.message && <span className="block text-note font-normal text-ink-3">{s.message}</span>}
 						</span>
-						<time className="font-mono text-note text-ink-3">
-							{took(s.runAt ?? s.startedAt, s.finishedAt)}
-						</time>
+						<time className="font-mono text-xs text-ink-3">{took(s.runAt ?? s.startedAt, s.finishedAt)}</time>
 					</li>
 				))}
 			</ol>
@@ -165,12 +164,6 @@ function Opened({ ws, d, title }: { ws: string; d: WorkspaceDeployment; title: s
 					))}
 				</div>
 			)}
-			<Go
-				href={`/${ws}/deployments/${d.id}`}
-				className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), '-ml-2.5 mt-2')}
-			>
-				Open the deployment
-			</Go>
 		</section>
 	)
 }
@@ -225,10 +218,10 @@ function Line({
 					<span className="block font-semibold">
 						<span className="font-medium text-ink-3">{app}</span> {title}
 					</span>
-					<span className="mt-px flex flex-wrap gap-x-2.5 gap-y-0.5 text-note text-ink-3">
+					<span className="mt-px flex flex-wrap gap-x-2.5 gap-y-0.5 text-more text-ink-3">
 						<span className={cn('font-medium', st.text)}>
 							{d.status === 'failed' && d.failedStep
-								? `Failed at ${(STEP_LABEL[d.failedStep.split(':')[0]] ?? d.failedStep).toLowerCase()}`
+								? `Failed at ${STEP_LABEL[d.failedStep.split(':')[0]] ?? d.failedStep}`
 								: st.word}
 						</span>
 						{d.commit && <span className="font-mono">{d.commit.slice(0, 7)}</span>}
@@ -263,6 +256,14 @@ function Line({
 							Roll back to this
 						</Button>
 					)}
+					<Go
+						href={`/${ws}/deployments/${d.id}`}
+						title="Every step, every part, and the whole log"
+						className={buttonVariants({ variant: 'ghost', size: 'sm' })}
+					>
+						The whole deploy
+						<ChevronRightIcon data-icon="inline-end" />
+					</Go>
 				</span>
 			</div>
 			{open && <Opened ws={ws} d={d} title={title} />}
