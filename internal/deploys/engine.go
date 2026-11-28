@@ -1495,6 +1495,9 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 				return actions.Result{}, err
 			}
 			req := Request{WorkspaceID: c.WorkspaceID, GroupID: in.GroupID, ServiceID: in.ServiceID, Tag: in.Tag, Trigger: TriggerDashboard, IncludeStaged: true, Actor: c.Actor}
+			if err := refuseOverlap(ctx, tx, req); err != nil {
+				return actions.Result{}, err
+			}
 			id, err := e.Create(ctx, tx, req)
 			if err != nil {
 				return actions.Result{}, err
@@ -1962,4 +1965,34 @@ func newLinkedDatabases(ctx context.Context, q db.Querier, ws uuid.UUID, svcs []
 		out = append(out, d)
 	}
 	return out, nil
+}
+
+// refuseOverlap stops a deploy started from the dashboard while another deploy
+// of any of the same parts (the databases it would take along included) is
+// waiting or running: two at once restart what the first one is starting
+// (#908). Deploys from CI, the registry and Git are not refused; they wait
+// their turn in the queue, so a new image is never lost.
+func refuseOverlap(ctx context.Context, q db.Querier, req Request) error {
+	svcs, _, err := targets(ctx, q, withGroup(ctx, q, req))
+	if err != nil {
+		return err
+	}
+	more, err := newLinkedDatabases(ctx, q, req.WorkspaceID, svcs)
+	if err != nil {
+		return err
+	}
+	ids := make([]uuid.UUID, 0, len(svcs)+len(more))
+	for _, s := range append(svcs, more...) {
+		ids = append(ids, s.ID)
+	}
+	var name string
+	err = q.QueryRow(ctx, `select s.name from deployments d join services s on s.id = any(d.service_ids)
+		where d.workspace_id = $1 and d.status in ('queued', 'running', 'waiting') and s.id = any($2) order by s.name limit 1`, req.WorkspaceID, ids).Scan(&name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return actions.Invalid("A deploy of " + name + " is already running. Wait for it to finish, then deploy again. If it is stuck, cancel it from Deployments first.")
 }

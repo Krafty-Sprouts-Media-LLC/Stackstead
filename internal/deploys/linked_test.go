@@ -5,11 +5,15 @@ package deploys_test
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -128,4 +132,26 @@ func TestAlong_NamesTheDatabasesADeployTakesAlong(t *testing.T) {
 	if err != nil || !slices.Equal(got, []string{"web-db"}) {
 		t.Fatalf("along = %v, %v", got, err)
 	}
+}
+
+func TestDeployStart_RefusesWhileTheSamePartsDeploy(t *testing.T) {
+	f := setup(t)
+	_, h := newEngine(t, f)
+	h.gate[proto.JobStart] = make(chan struct{})
+	ctx := context.Background()
+	f.must(t, dev, "deploy.start", map[string]any{"serviceId": f.web, "tag": "v1"})
+	waitUntil(t, func() bool { return slices.Contains(h.kinds(), "start") })
+	raw, _ := json.Marshal(map[string]any{"serviceId": f.web, "tag": "v2"})
+	_, err := f.reg.Execute(ctx, "deploy.start", actions.Call{Actor: dev, WorkspaceID: f.ws, Input: raw})
+	var inv *actions.InvalidError
+	if !errors.As(err, &inv) || !strings.Contains(inv.Message, "already running") {
+		t.Fatalf("a second deploy of web while the first runs = %v, want it refused", err)
+	}
+	close(h.gate[proto.JobStart])
+	waitUntil(t, func() bool {
+		ds, _ := deploys.ForService(ctx, f.pool, f.ws, f.web, 10)
+		return len(ds) == 1 && ds[0].Status == deploys.StatusSucceeded
+	})
+	// Once it has ended, a deploy starts as usual.
+	f.must(t, dev, "deploy.start", map[string]any{"serviceId": f.web, "tag": "v2"})
 }
