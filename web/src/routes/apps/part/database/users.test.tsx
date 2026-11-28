@@ -215,6 +215,48 @@ describe("a database's users in Settings", () => {
 	})
 })
 
+describe('Try again on a user that cannot sign in', () => {
+	const failing: LinkedUser = {
+		...linked,
+		user: {
+			...made,
+			provedAt: null,
+			proofError: "The database did not accept the user's password. (psql: FATAL)",
+		},
+	}
+
+	it('shows Try again only to admins, and only for a user that failed', async () => {
+		api('developer', { [`GET ${W}/databases/d1/users`]: { body: { users: [failing] } } })
+		renderAt(SETTINGS)
+		await screen.findByRole('region', { name: 'Users' }, { timeout: 5000 })
+		expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+	})
+
+	it('says why, and asks the control server to try again', async () => {
+		const calls = api('admin', {
+			[`GET ${W}/databases/d1/users`]: { body: { users: [failing] } },
+			[`POST ${W}/databases/d1/users/a1/retry`]: {
+				body: { ok: false, error: 'The database has no such user.' },
+			},
+		})
+		renderAt(SETTINGS)
+		const region = await screen.findByRole('region', { name: 'Users' }, { timeout: 5000 })
+		expect(within(region).getByText(/did not accept the user's password/)).toBeInTheDocument()
+		await userEvent.click(within(region).getByRole('button', { name: 'Try again' }))
+		expect(calls.find((c) => c.method === 'POST')?.path).toContain('/databases/d1/users/a1/retry')
+		expect(
+			await within(region).findByText(/still cannot sign in. The database has no such user./),
+		).toBeInTheDocument()
+	})
+
+	it('has no Try again for a user that signed in', async () => {
+		api('admin')
+		renderAt(SETTINGS)
+		await screen.findByRole('region', { name: 'Users' }, { timeout: 5000 })
+		expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+	})
+})
+
 describe('the users query', () => {
 	it('asks for the list at the workspace path of the database', () => {
 		expect(usersQuery('w1', 'd1').queryKey).toEqual(['database-users', 'w1', 'd1'])

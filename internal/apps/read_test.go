@@ -256,6 +256,38 @@ func TestReadSendsEveryListAsAList(t *testing.T) {
 	}
 }
 
+// #899: an example value that points at the author's own computer, or is a
+// placeholder, is never kept as a default. A database address is left for
+// Stackstead's link; anything else needs a real value.
+func TestExampleLocalhostAndPlaceholdersAreNotDefaults(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, ".env.example"), []byte(
+		"DATABASE_URL=postgresql://telema:telema@localhost:5432/telema\n"+
+			"REDIS_URL=redis://127.0.0.1:6379\n"+
+			"S3_ENDPOINT=http://localhost:9000\n"+
+			"GOOGLE_CLIENT_ID=local-dev-placeholder\n"+
+			"APP_NAME=Telema\n"), 0o600)
+	_ = os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM node\nEXPOSE 3000\n"), 0o600)
+	p, err := Read(context.Background(), dirReader{root: dir}, Repo{FullName: "acme/telema", DefaultBranch: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := map[string]Var{}
+	for _, x := range p.Vars {
+		v[x.Name] = x
+	}
+	for name, want := range map[string]string{"DATABASE_URL": VarSet, "REDIS_URL": VarSet, "S3_ENDPOINT": VarNeed, "GOOGLE_CLIENT_ID": VarNeed, "APP_NAME": VarDefault} {
+		if v[name].State != want {
+			t.Errorf("%s = %q, want %q", name, v[name].State, want)
+		}
+		if v[name].State == VarNeed || v[name].State == VarSet {
+			if v[name].Value != "" {
+				t.Errorf("%s kept its example value", name)
+			}
+		}
+	}
+}
+
 // #894: a Compose file the planner refuses is shown as a warning with its
 // whole reason (every line) and the services it holds, never as a "found" tick.
 func TestComposeRefusedWarnsWithEveryLineAndTheServices(t *testing.T) {

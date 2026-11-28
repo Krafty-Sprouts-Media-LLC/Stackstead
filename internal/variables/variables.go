@@ -63,6 +63,10 @@ type Meta struct {
 	// layer). Only marked values expand, so a value that merely contains ${
 	// (a script, say) is kept as written.
 	Expand bool `json:"expand,omitempty"`
+	// FromExample marks a value Add an app copied from the repository's
+	// example file. It never replaces an address Stackstead sets for a linked
+	// database; one a person typed does (#899).
+	FromExample bool `json:"fromExample,omitempty"`
 }
 
 // Resolved is what one service gets.
@@ -168,6 +172,9 @@ func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 			v, err := box.Open(sealed, aad(x.ID))
 			if err != nil {
 				return Resolved{}, err
+			}
+			if cur, ok := final[x.Name]; ok && m.FromExample && cur.source == FromAutomatic {
+				continue // what Stackstead sets wins over a copied example value (#899)
 			}
 			final[x.Name] = val{string(v), *m, layer}
 		}
