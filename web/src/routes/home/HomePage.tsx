@@ -5,7 +5,14 @@
 // Stackstead way, backups and Stackstead itself. No number is made up: no data
 // says so. A workspace with no app yet gets the first-run guide.
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { CircleCheckIcon, PlusIcon, SparklesIcon, TriangleAlertIcon } from 'lucide-react'
+import {
+	ArrowRightIcon,
+	CircleCheckIcon,
+	FlagIcon,
+	PlusIcon,
+	SparklesIcon,
+	TriangleAlertIcon,
+} from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { alertCountQuery, alertsQuery } from '@/api/alerts'
 import {
@@ -19,7 +26,7 @@ import { coverageQuery, runsQuery } from '@/api/backups'
 import { api } from '@/api/client'
 import { type Overview, overviewQuery } from '@/api/overview'
 import type { ActivityItem, Server } from '@/api/types'
-import { updatesQuery } from '@/api/updates'
+import { controlInfoQuery, updatesQuery } from '@/api/updates'
 import { uptimeQuery } from '@/api/uptime'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { useMe } from '@/auth/session'
@@ -175,7 +182,10 @@ function Host({
 	const online = s.status === 'online'
 	return (
 		<div className="grid gap-x-5.5 gap-y-2 border-line py-4 not-first:border-t md:flex md:items-start">
-			<Go href={`/${ws}/servers/${s.name}`} className="flex min-w-0 items-center gap-2.5 md:w-42 md:shrink-0">
+			<Go
+				href={`/${ws}/servers/${s.name}`}
+				className="flex min-w-0 items-center gap-2.5 md:w-42.5 md:shrink-0"
+			>
 				<Dot tone={online ? 'ok' : 'err'} />
 				<span className="min-w-0">
 					<b className="block truncate leading-tight font-semibold">{s.name}</b>
@@ -229,6 +239,50 @@ function Host({
 					<span>{s.statusSentence}</span>
 				)}
 			</div>
+		</div>
+	)
+}
+
+/** The control server's line in Where everything runs (v6 home.js): Stackstead itself, on its own machine. */
+function ControlHost({ ws }: { ws: string }) {
+	const info = useQuery(controlInfoQuery)
+	if (!info.data) return null
+	return (
+		<div className="grid gap-x-5.5 gap-y-2 py-4 md:flex md:items-start">
+			<Go href={`/${ws}/control`} className="flex min-w-0 items-center gap-2.5 md:w-42.5 md:shrink-0">
+				<span
+					className="grid size-6.5 shrink-0 place-items-center rounded-lg bg-ink text-bg"
+					aria-hidden="true"
+				>
+					<svg
+						viewBox="0 0 24 24"
+						aria-hidden="true"
+						className="size-3.75"
+						fill="none"
+						stroke="currentColor"
+						strokeWidth="2.2"
+						strokeLinecap="round"
+					>
+						<path d="M5 7.5h14" />
+						<path d="M5 12h14" opacity=".72" />
+						<path d="M5 16.5h8" opacity=".45" />
+						<circle cx="18" cy="16.5" r="1.6" fill="currentColor" stroke="none" />
+					</svg>
+				</span>
+				<span className="min-w-0">
+					<b className="block truncate leading-tight font-semibold">{info.data.name}</b>
+					<span className="block text-xs text-ink-3">Runs Stackstead</span>
+				</span>
+			</Go>
+			<div className="min-w-0 flex-1">
+				<div className="h-3.5 rounded-md bg-fill p-0.5" aria-hidden="true">
+					<span className="block h-full w-1/3 rounded-sm bg-fill-2" />
+				</div>
+				<p className="mt-2 text-note text-ink-3">
+					Stackstead {info.data.running}, its database, the dashboard
+				</p>
+			</div>
+			<div className="md:w-37.5 md:shrink-0" />
 		</div>
 	)
 }
@@ -385,7 +439,7 @@ export function HomePage() {
 		<div className="mx-auto max-w-270 py-3">
 			<header className="flex flex-wrap items-end justify-between gap-4">
 				<div>
-					<h1 className="flex items-center gap-3 text-title font-semibold tracking-tight">
+					<h1 className="flex items-center gap-3 text-title-s font-semibold md:text-title tracking-tight">
 						{looking && !items.length ? null : items.length || unread.length ? (
 							<TriangleAlertIcon className="size-6 text-warn" aria-hidden="true" />
 						) : (
@@ -535,6 +589,7 @@ export function HomePage() {
 						)}
 						<Go href={`/${w.id}/activity`} className={cn(MORE, 'mt-1.5')}>
 							All activity
+							<ArrowRightIcon className="size-3.5" aria-hidden="true" />
 						</Go>
 					</div>
 				</Section>
@@ -556,6 +611,7 @@ export function HomePage() {
 				{servers.isError && (
 					<p className="text-ink-2">The servers could not be read. {servers.error.message}</p>
 				)}
+				<ControlHost ws={w.id} />
 				{(servers.data ?? []).map((s) => (
 					<Host
 						key={s.id}
@@ -592,11 +648,14 @@ export function HomePage() {
 						{exceptions.map(({ p, n }) => (
 							<Go
 								key={`${p.id}${n.text}`}
-								href={`/${w.id}/apps/${p.slug ?? p.id}`}
-								className="block py-1 text-note"
+								href={`/${w.id}/apps/${p.slug ?? p.id}/way`}
+								className="flex items-center gap-2 py-1 text-note"
 							>
-								<b className="font-medium">{p.name}</b>{' '}
-								<span className="text-ink-3">{n.text.toLowerCase()}</span>
+								<FlagIcon className="size-3.5 shrink-0 text-warn" aria-hidden="true" />
+								<span>
+									<b className="font-medium">{p.name}</b>{' '}
+									<span className="text-ink-3">{n.text.toLowerCase()}</span>
+								</span>
 							</Go>
 						))}
 					</div>
@@ -606,6 +665,7 @@ export function HomePage() {
 					action={
 						<Go href={`/${w.id}/backups`} className={MORE}>
 							All
+							<ArrowRightIcon className="size-3.5" aria-hidden="true" />
 						</Go>
 					}
 				>

@@ -144,7 +144,7 @@ describe('the platform menu', () => {
 	it('everyone sees the control server by its name and version', async () => {
 		api('developer')
 		renderAt('/w1')
-		expect(await screen.findByText('control-01')).toBeInTheDocument()
+		expect(await screen.findByRole('link', { name: /control-01.*Healthy, 0.8.0/ })).toBeInTheDocument()
 		expect(screen.getByText('Healthy, 0.8.0')).toBeInTheDocument()
 	})
 

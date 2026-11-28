@@ -56,3 +56,13 @@ SCREENS['app-variables'] = tab('variables')
 SCREENS['app-domains'] = tab('domains')
 SCREENS['app-settings'] = tab('settings')
 SCREENS['app-way'] = tab('way')
+
+SCREENS.home = {
+	live: '/w1',
+	v6: '#/',
+	liveReady: 'h1',
+	pairs: [
+		['title', 'main h1', '.page h1, main h1'],
+		['section heading', 'main h2', '.h2'],
+	],
+}
