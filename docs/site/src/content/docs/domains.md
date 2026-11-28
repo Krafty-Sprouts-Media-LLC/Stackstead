@@ -30,6 +30,13 @@ Domain changes apply at once; they are not staged and need no deploy.
 
 Stackstead's proxy answers every address with HTTPS, compresses what it sends (zstd or gzip), and adds the standard security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`, `Strict-Transport-Security`). An app that sends one of these headers itself keeps its own. Uploads are limited to 100 MB. So an app needs no nginx of its own in front of it.
 
+### What your app sees of the proxy
+
+- **Where requests come from.** The proxy runs on the server itself and reaches your app over the app's Docker network, so each request comes from that network's gateway: a private address, from Docker's own ranges (`172.16.0.0/12` or `192.168.0.0/16`). It is never a visitor's address.
+- **The forwarded headers.** Each request carries `X-Forwarded-For` (the visitor's address), `X-Forwarded-Proto` (`https`) and `X-Forwarded-Host` (the address asked for). The proxy sets them itself and ignores any a visitor sends.
+- **Trust the proxy, or HTTPS links break.** Frameworks believe these headers only from proxies they are told about. Trust private addresses: for example Laravel's trusted proxies `172.16.0.0/12,192.168.0.0/16`, Django's `SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')`, Express's `app.set('trust proxy', 'uniquelocal')`. Without it, an app behind HTTPS makes `http://` links.
+- **Behind Cloudflare's proxy** (orange cloud), `X-Forwarded-For` holds a Cloudflare address; the visitor's own is in `CF-Connecting-IP`, which reaches your app unchanged.
+
 ## What you should see
 
 *Added shop.example.com. HTTPS is set up as soon as its DNS points here.* The **Domains** list shows each address with its **DNS** and **HTTPS** state.
