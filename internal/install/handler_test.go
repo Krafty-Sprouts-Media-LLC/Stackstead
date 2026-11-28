@@ -229,3 +229,25 @@ func TestDownloads_ServesCLI(t *testing.T) {
 		t.Fatalf("unknown system = %d", code)
 	}
 }
+
+// Redis saves in the background by forking, which needs vm.overcommit_memory
+// = 1: the helper installer writes it to its own sysctl file and applies it
+// (#888). The control installer does the same when apps are enabled there.
+func TestInstallScripts_AllowOvercommitForRedis(t *testing.T) {
+	h := install.Handler("https://control.example.com", t.TempDir(), fakeCA("pem"))
+	_, helper, _ := get(t, h, "/install.sh")
+	for name, body := range map[string]string{"install.sh": helper, "install-control.sh": install.ControlScript} {
+		for _, want := range []string{
+			"/etc/sysctl.d/60-stackstead.conf",
+			"vm.overcommit_memory = 1",
+			"sysctl -q -w vm.overcommit_memory=1",
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s is missing %q", name, want)
+			}
+		}
+	}
+	if !strings.Contains(helper, "add_swap\nallow_overcommit\nupdate_system") {
+		t.Error("install.sh does not set vm.overcommit_memory during setup")
+	}
+}
