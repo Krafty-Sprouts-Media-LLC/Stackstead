@@ -144,6 +144,8 @@ export const RULES: Record<string, string> = {
 		'Cannot sign in to its database. An app cannot sign in to its database as its own user from its private network, checked every hour and 5 minutes after a failure. It ends when it signs in.',
 	unreachable:
 		'A server does not answer from outside: ports 80 and 443 fail from the control server twice, 30 seconds apart, checked every 5 minutes. It ends when both answer.',
+	'part-errors':
+		'Running, but writing errors. An app part with no health check writes errors in at least 10 of the last 15 minutes. It ends when 2 minutes or fewer have errors.',
 	'wal-stopped':
 		'Changes not sent. A database that keeps every change has changes waiting over 5 minutes, or its last send failed. It ends when a send succeeds and nothing waits.',
 }

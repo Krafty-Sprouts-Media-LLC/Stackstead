@@ -68,6 +68,10 @@ func TestAppMapParts(t *testing.T) {
 	if w["public"] != true || w["port"] != 3000.0 || w["memBytes"] != 300.0 || w["limitBytes"] != 512.0 || w["cpuPct"] != 7.0 {
 		t.Fatalf("web = %v", w)
 	}
+	// No health check set: only running is known (#905).
+	if w["healthKind"] != "stays-up" {
+		t.Fatalf("healthKind = %v, want stays-up", w["healthKind"])
+	}
 	if doms, _ := w["domains"].([]any); len(doms) != 1 || doms[0] != "shop.example.com" {
 		t.Fatalf("web domains = %v", w["domains"])
 	}
