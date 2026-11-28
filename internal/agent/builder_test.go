@@ -637,3 +637,49 @@ func TestBuilder_OldDockerFromVersion(t *testing.T) {
 		}
 	}
 }
+
+// The build cache is measured only after a build ended, never on a timer:
+// a server that never builds never opens BuildKit, and one that built opens
+// it once after the build (#889).
+func TestBuilder_MeasuresOnlyAfterABuild(t *testing.T) {
+	b, _, _ := newBuilder(ownersLimits)
+	var mu sync.Mutex
+	opens := 0
+	k := &fakeKit{used: 5 * gib}
+	b.Kit = func(context.Context) (agent.Kit, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		opens++
+		return k, nil
+	}
+	count := func() int { mu.Lock(); defer mu.Unlock(); return opens }
+	clock := time.Now()
+	b.Now = func() time.Time { mu.Lock(); defer mu.Unlock(); return clock }
+	ctx := context.Background()
+	if err := b.Ensure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	start := count() // the first answer of a new builder
+	for range 5 {
+		mu.Lock()
+		clock = clock.Add(10 * time.Minute) // time passing alone measures nothing
+		mu.Unlock()
+		b.Used(ctx)
+		time.Sleep(30 * time.Millisecond)
+	}
+	if got := count(); got != start {
+		t.Fatalf("measured %d times with no build, want none after the start", got-start)
+	}
+	release, err := b.Slot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	for range 5 {
+		b.Used(ctx)
+		time.Sleep(30 * time.Millisecond)
+	}
+	if got := count(); got != start+1 {
+		t.Fatalf("measured %d times after one build, want 1", got-start)
+	}
+}
