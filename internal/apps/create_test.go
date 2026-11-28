@@ -170,8 +170,25 @@ func TestNeedsEveryValue(t *testing.T) {
 	w := newCWorld(t, reader("happy"))
 	in := happyInput(w)
 	in.Values = nil
-	if _, err := w.create(in); err == nil || err.Error() != "FAL_KEY needs a value before happy can be deployed." {
+	if _, err := w.create(in); err == nil || err.Error() != "FAL_KEY needs a value before happy can be deployed, or choose Leave it empty." {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// #810: a needed variable the person chose to leave empty does not stop the
+// app; it is made without a value, to set later in Variables.
+func TestNeededVariableLeftEmpty(t *testing.T) {
+	w := newCWorld(t, reader("happy"))
+	in := happyInput(w)
+	in.Values = nil
+	in.Empty = []string{"FAL_KEY"}
+	if _, err := w.create(in); err != nil {
+		t.Fatalf("left empty: %v", err)
+	}
+	var n int
+	_ = w.pool.QueryRow(context.Background(), `select count(*) from variables where name = 'FAL_KEY'`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("FAL_KEY was set %d times; it was left empty", n)
 	}
 }
 

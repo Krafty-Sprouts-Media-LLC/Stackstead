@@ -182,6 +182,7 @@
 	--color-bg: var(--bg);
 	--color-surface: var(--surface);
 	--color-side: var(--side);
+	--color-fill: var(--sunken);
 	--color-fill-2: var(--fill-2);
 	--color-part: var(--part);
 	--color-term: var(--term);

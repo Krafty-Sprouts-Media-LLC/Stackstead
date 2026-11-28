@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,6 +35,9 @@ type CreateInput struct {
 	ServerID uuid.UUID         `json:"serverId"`
 	Parts    []Part            `json:"parts"`
 	Values   map[string]string `json:"values"`
+	// Empty names variables the person chose to leave empty (#810): the app
+	// starts without them, and they can be set later in Variables.
+	Empty []string `json:"empty,omitempty"`
 }
 
 // SharedRepo is a repository GitHub shares with the workspace, by its ids.
@@ -220,10 +224,16 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 	if name == "" {
 		name = p.Name
 	}
-	for _, v := range p.Vars {
-		if v.State == VarNeed && strings.TrimSpace(in.Values[v.Name]) == "" {
-			return actions.Result{}, actions.Invalid(v.Name + " needs a value before " + name + " can be deployed.")
+	for i, v := range p.Vars {
+		if v.State != VarNeed || strings.TrimSpace(in.Values[v.Name]) != "" {
+			continue
 		}
+		// Left empty on purpose (#810): made like Stackstead's own "left empty".
+		if slices.Contains(in.Empty, v.Name) {
+			p.Vars[i].State = VarEmpty
+			continue
+		}
+		return actions.Result{}, actions.Invalid(v.Name + " needs a value before " + name + " can be deployed, or choose Leave it empty.")
 	}
 	var taken bool
 	if err := tx.QueryRow(ctx, `select exists (select 1 from projects where workspace_id = $1 and lower(name) = lower($2))`, c.WorkspaceID, name).Scan(&taken); err != nil {

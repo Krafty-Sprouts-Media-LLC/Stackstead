@@ -17,7 +17,8 @@ export function Section({
 	children,
 }: {
 	title: string
-	count?: number
+	/** A number, or words such as "2 parts" or "6 variables in .env.example". */
+	count?: number | string
 	hint?: string
 	/** A mark beside the heading, such as Staged; not part of its name. */
 	badge?: ReactNode

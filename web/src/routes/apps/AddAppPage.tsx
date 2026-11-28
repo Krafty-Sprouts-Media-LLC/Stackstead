@@ -21,7 +21,6 @@ import { Tag } from '@/components/tag'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
-import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 import { Deploying, useFirstDeploy } from '@/routes/apps/AddAppDeploy'
 import { isException, LeftOutCard, PartRow, plain } from '@/routes/apps/AddAppParts'
@@ -241,8 +240,8 @@ function Page({
 	return (
 		<div className={cn('mx-auto py-3', aside ? 'max-w-270' : 'max-w-200')}>
 			<header>
-				<h1 className="text-title font-semibold tracking-tight">{title}</h1>
-				<p className="mt-1.5 max-w-170 text-ink-2">{lead}</p>
+				<h1 className="text-title font-semibold tracking-tight max-md:text-title-s">{title}</h1>
+				<p className="mt-1.5 text-ink-2 max-md:text-ui">{lead}</p>
 			</header>
 			<div className="mt-7 flex flex-col gap-10 lg:flex-row lg:items-start lg:gap-12">
 				<div className="grid min-w-0 flex-1 grid-cols-1 gap-8">{children}</div>
@@ -325,6 +324,8 @@ function Choose({
 	const [parts, setParts] = useState<Part[]>(proposal.parts)
 	const [name, setName] = useState(proposal.name)
 	const [values, setValues] = useState<Record<string, string>>({})
+	// Needed variables the person chose to leave empty (#810).
+	const [empty, setEmpty] = useState<string[]>([])
 	const [domain, setDomain] = useState('')
 	const [ownDomain, setOwnDomain] = useState(false)
 	const [showAll, setShowAll] = useState(false)
@@ -336,7 +337,8 @@ function Choose({
 		if (!fits.find((s) => s.id === server)?.fits) setServer(firstFit?.id ?? '')
 	}, [fits, server, firstFit])
 	const needs = proposal.variables.filter((v) => v.state === 'need')
-	const missing = needs.find((v) => !values[v.name]?.trim())
+	const missing = needs.find((v) => !values[v.name]?.trim() && !empty.includes(v.name))
+	const left = needs.filter((v) => !values[v.name]?.trim() && !empty.includes(v.name)).length
 	const web = parts.find((p) => p.public)
 	const change = (n: string, c: Partial<Part>) =>
 		setParts((ps) => ps.map((p) => (p.name === n ? { ...p, ...c } : p)))
@@ -355,7 +357,7 @@ function Choose({
 			if (!m) {
 				m = await api<Made>(`/api/v1/workspaces/${w.id}/apps`, {
 					method: 'POST',
-					body: { repo: proposal.repo, name, serverId: server, parts, values },
+					body: { repo: proposal.repo, name, serverId: server, parts, values, empty },
 				})
 				setMade(m)
 			}
@@ -390,6 +392,7 @@ function Choose({
 	// Left out, and kept anyway (an exception): both have a card under "Left out".
 	const out = parts.filter((p) => p.kind === 'left-out' || isException(p))
 	const kept = parts.filter((p) => p.kind !== 'left-out')
+	const dbs = parts.filter((p) => p.kind === 'database').length
 	const stillOut = parts.filter((p) => p.kind === 'left-out')
 	const todo = stillOut.length ? (proposal.todo ?? []) : []
 	const chosen = fits.find((s) => s.id === server)
@@ -422,7 +425,8 @@ function Choose({
 	const focus = (id: string) => document.getElementById(id)?.focus()
 	const deploy = (
 		<Button
-			className="h-9 w-full"
+			// A long variable name wraps inside the button, never past it (#803).
+			className="h-auto min-h-9 w-full py-2 text-center whitespace-normal"
 			variant={missing || noPort || !server ? 'outline' : 'default'}
 			disabled={!server || go.isPending}
 			onClick={() => {
@@ -438,7 +442,12 @@ function Choose({
 			) : noPort ? (
 				`Say which port ${noPort.name} answers on`
 			) : missing ? (
-				`${missing.name} still needs a value`
+				// One name, or how many, so the button and the Summary say the same (#803).
+				left === 1 ? (
+					`${missing.name} still needs a value`
+				) : (
+					`${left} variables still need a value`
+				)
 			) : (
 				<>
 					<RocketIcon className="size-4" aria-hidden="true" />
@@ -449,13 +458,14 @@ function Choose({
 	)
 	const summary = (
 		<div>
-			<h2 className="text-sm font-semibold tracking-tight">Summary</h2>
+			<h2 className="text-h2 font-semibold tracking-h2">Summary</h2>
 			<dl className="mt-2 divide-y divide-line border-y border-line text-ui">
 				{(
 					[
 						[
 							'Parts',
-							`${kept.length}${stillOut.length ? `, ${stillOut.map((p) => p.name).join(', ')} left out` : ''}`,
+							// v6: "2, 1 run by Stackstead, nginx left out".
+							`${kept.length}${dbs ? `, ${dbs} run by Stackstead` : ''}${stillOut.length ? `, ${stillOut.map((p) => p.name).join(', ')} left out` : ''}`,
 						],
 						['Server', chosen ? chosen.name : 'None fits'],
 						['Memory', size(need)],
@@ -465,9 +475,20 @@ function Choose({
 						],
 						[
 							'Variables',
-							missing ? `${needs.filter((v) => !values[v.name]?.trim()).length} still need you` : 'All set',
+							missing
+								? `${left} still need you`
+								: empty.length
+									? `All set, ${empty.length} left empty`
+									: 'All set',
 						],
-						...(todo.length ? [['To do', `${todo.length} for ${name}`] as [string, string]] : []),
+						...(todo.length
+							? [
+									['To do', `${todo.length} ${todo.length === 1 ? 'item' : 'items'} for ${name}`] as [
+										string,
+										string,
+									],
+								]
+							: []),
 						...(out.length - stillOut.length
 							? [['Exceptions', String(out.length - stillOut.length)] as [string, string]]
 							: []),
@@ -516,7 +537,7 @@ function Choose({
 				</ul>
 			</Section>
 
-			<Section title="What it is" count={kept.length}>
+			<Section title="What it is" count={`${kept.length} ${kept.length === 1 ? 'part' : 'parts'}`}>
 				<ul className="divide-y divide-line">
 					{kept.map((p) => (
 						<PartRow
@@ -641,27 +662,50 @@ function Choose({
 				</Section>
 			)}
 
-			<Section title="What it needs">
-				<p className="text-note text-ink-3">{`${proposal.variables.length} variables in .env.example`}</p>
-				<p className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-ui">{tally(proposal)}</p>
+			<Section title="What it needs" count={`${proposal.variables.length} variables in .env.example`}>
+				<p className="flex flex-wrap gap-x-4 gap-y-1 text-note">{tally(proposal)}</p>
 				<div className="mt-3.5 grid gap-1">
-					{needs.map((v) => (
-						<div key={v.name} className="grid items-center gap-x-3.5 gap-y-1 py-2 sm:grid-cols-5">
-							<label htmlFor={`var-${v.name}`} className="min-w-0 sm:col-span-2">
-								<span className="font-mono font-medium">{v.name}</span>
-								{v.note && <span className="block text-note text-ink-3">{v.note}</span>}
-							</label>
-							<Input
-								id={`var-${v.name}`}
-								type="password"
-								className={cn('font-mono sm:col-span-3', !values[v.name]?.trim() && 'ring-1 ring-warn/55')}
-								autoComplete="off"
-								placeholder="Paste it here"
-								value={values[v.name] ?? ''}
-								onChange={(e) => setValues((x) => ({ ...x, [v.name]: e.target.value }))}
-							/>
-						</div>
-					))}
+					{needs.map((v) => {
+						const isEmpty = empty.includes(v.name)
+						const toggle = () => setEmpty((e) => (isEmpty ? e.filter((n) => n !== v.name) : [...e, v.name]))
+						return (
+							<div key={v.name} className="grid items-center gap-x-3.5 gap-y-1 py-2 sm:grid-cols-5">
+								<label htmlFor={`var-${v.name}`} className="min-w-0 sm:col-span-2">
+									<span className="font-mono font-medium">{v.name}</span>
+									{v.note && <span className="block text-note text-ink-3">{v.note}</span>}
+								</label>
+								{isEmpty ? (
+									// #810: an optional key need not stop the first deploy.
+									<p className="text-note text-ink-3 sm:col-span-3">
+										Left empty: {name} starts without it; set it later in Variables.{' '}
+										<button type="button" className={ULINK} onClick={toggle}>
+											Give it a value
+										</button>
+									</p>
+								) : (
+									<div className="flex items-center gap-2.5 sm:col-span-3">
+										<Input
+											id={`var-${v.name}`}
+											type="password"
+											className={cn(
+												'min-w-0 flex-1 font-mono',
+												!values[v.name]?.trim() && 'ring-1 ring-warn/55',
+											)}
+											autoComplete="off"
+											placeholder="Paste it here"
+											value={values[v.name] ?? ''}
+											onChange={(e) => setValues((x) => ({ ...x, [v.name]: e.target.value }))}
+										/>
+										{!values[v.name]?.trim() && (
+											<button type="button" className={cn(ULINK, 'shrink-0 text-note')} onClick={toggle}>
+												Leave it empty
+											</button>
+										)}
+									</div>
+								)}
+							</div>
+						)
+					})}
 					{needs.length === 0 && (
 						<p className="text-ui text-ink-2">Nothing: Stackstead fills in everything.</p>
 					)}
@@ -693,7 +737,14 @@ function Choose({
 			<Section title="Decided for you">
 				<ul className="divide-y divide-line text-ui">
 					<Decided
-						title="Deploys again on every push to its branch"
+						title={
+							<>
+								Deploys again on every push to{' '}
+								<code className="rounded-sm bg-fill px-1 font-mono text-note">
+									{proposal.repo.defaultBranch}
+								</code>
+							</>
+						}
 						note="Change it later in the app's Settings, Code & build."
 						on
 					/>
@@ -703,10 +754,10 @@ function Choose({
 						on
 					/>
 					<Decided
-						title={hasData ? 'Its data is backed up every night' : 'Nothing to back up'}
+						title={hasData ? 'Its data is backed up every night' : 'No backup'}
 						note={
 							hasData
-								? "Its databases, by the workspace's backup policy, once there is a place to keep them."
+								? "Its databases, by the workspace's backup policy. Change it later in Backups."
 								: `${name} keeps no data on the server.`
 						}
 						on={hasData}
@@ -727,15 +778,15 @@ const WORD: Record<string, string> = {
 }
 
 /** One line of "Decided for you": what is decided, and its switch, which cannot be changed here yet. */
-function Decided({ title, note, on }: { title: string; note: string; on: boolean }) {
+function Decided({ title, note, on }: { title: React.ReactNode; note: string; on: boolean }) {
+	// Decided, not chosen here: the setting says On or Off in words, and the note where it changes (#803).
 	return (
 		<li className="flex min-h-13 items-center justify-between gap-4 py-2">
 			<span className="min-w-0 flex-1">
 				{title}
 				<span className="block text-note text-ink-3">{note}</span>
 			</span>
-			<Tag>Coming soon</Tag>
-			<Switch aria-label={title} checked={on} disabled />
+			<Tag className={on ? 'bg-ok-soft text-ok' : undefined}>{on ? 'On' : 'Off'}</Tag>
 		</li>
 	)
 }

@@ -120,13 +120,17 @@ for (const width of [1440, 390]) {
 	})
 	await live.goto(LIVE + screen.live, { waitUntil: 'networkidle' })
 	if (screen.liveReady) await live.waitForSelector(screen.liveReady, { timeout: 10000 }).catch(() => {})
+	if (screen.liveSteps) await screen.liveSteps(live)
 	await live.waitForTimeout(800)
+	await unfold(live)
 	await live.screenshot({ path: join(OUT, `${name}-live-${width}.png`), fullPage: true })
 
 	// The drawing.
 	const v6 = await browser.newPage({ viewport: { width, height }, colorScheme: 'light' })
 	await v6.goto(V6 + screen.v6, { waitUntil: 'networkidle' })
 	await v6.waitForTimeout(900)
+	if (screen.v6Steps) await screen.v6Steps(v6)
+	await unfold(v6)
 	await v6.screenshot({ path: join(OUT, `${name}-v6-${width}.png`), fullPage: true })
 
 	for (const [label, liveSel, v6Sel] of screen.pairs ?? []) {
@@ -150,3 +154,22 @@ if (rows.length) {
 	for (const r of rows)
 		console.log(`  ${r.width}px  ${r.element}  ${r.property}: live ${r.live}  |  drawing ${r.drawing}`)
 } else if (screen.pairs?.length) console.log('\nNo measured differences.')
+
+/** Lets a page that scrolls inside a box (both dashboards do) grow to its full height, for a full-page picture. */
+async function unfold(page) {
+	await page.evaluate(() => {
+		for (const el of [document.documentElement, document.body, ...document.querySelectorAll('*')]) {
+			const cs = getComputedStyle(el)
+			if (/(auto|scroll)/.test(cs.overflowY) && el.scrollHeight > el.clientHeight + 1) {
+				el.style.overflowY = 'visible'
+				el.style.height = 'auto'
+				el.style.maxHeight = 'none'
+			}
+			if (cs.height === `${window.innerHeight}px` || /100(d|s)?vh/.test(el.style.height)) {
+				el.style.height = 'auto'
+				el.style.minHeight = `${window.innerHeight}px`
+			}
+		}
+	})
+	await page.waitForTimeout(300)
+}

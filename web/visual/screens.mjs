@@ -19,3 +19,23 @@ export const SCREENS = {
 		],
 	},
 }
+
+SCREENS['add-app'] = {
+	live: '/w1/new/app',
+	v6: '#/new/app',
+	// Both pick SISE and wait for its reading.
+	liveSteps: async (page) => {
+		await page.getByLabel('Repository').fill('sise')
+		await page.getByRole('button', { name: /SISE/ }).first().click()
+		await page.waitForTimeout(1500)
+	},
+	v6Steps: async (page) => {
+		await page.click('[data-act="pickRepo"][data-a="sise"]')
+		await page.waitForTimeout(6000)
+	},
+	pairs: [
+		['title', 'main h1', '.page h1'],
+		['section heading', 'main h2', '.page .h2'],
+		['deploy button', 'main button:has(svg.lucide-rocket)', '.btn.primary:has(.i)'],
+	],
+}

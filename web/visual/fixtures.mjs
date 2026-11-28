@@ -244,9 +244,104 @@ const VARS = [
 	].map((name) => ({ name, source: 'automatic', value: 'x' })),
 ].slice(0, 8)
 
+/** The repositories GitHub shares, as v6's Add an app lists them. */
+const REPOS = [
+	['iamkingsleyf/Happy', 2],
+	['Krafty-Sprouts-Media-LLC/plantnimals', 3],
+	['iamkingsleyf/SISE', 4],
+	['iamkingsleyf/ImagePressor', 5],
+].map(([fullName, repoId]) => ({
+	installationId: 1,
+	repoId,
+	fullName,
+	defaultBranch: 'main',
+	private: false,
+}))
+
+/** SISE, read as the drawing reads it (redesign/v6 data.js READS.sise). */
+const SISE = {
+	repo: { installationId: 1, repoId: 4, fullName: 'iamkingsleyf/SISE', defaultBranch: 'main' },
+	name: 'SISE',
+	found: [
+		'A Compose file with 3 services: `app`, `redis`, `nginx`',
+		'The Dockerfile in `app/`',
+		'Express on Node 22 with sharp, answering on port `3000`',
+		'`.env.example` with 6 variables',
+	],
+	parts: [
+		{
+			name: 'app',
+			kind: 'build',
+			what: 'Express with sharp, built from `app/Dockerfile`, port 3000',
+			dockerfile: 'app/Dockerfile',
+			context: 'app',
+			port: 3000,
+			memoryMb: 384,
+			public: true,
+		},
+		{
+			name: 'redis',
+			kind: 'database',
+			what: 'Run by Stackstead',
+			engine: 'redis',
+			version: '8',
+			memoryMb: 128,
+			public: false,
+		},
+		{
+			name: 'nginx',
+			kind: 'left-out',
+			what: "Stackstead's proxy does this job, once, for every app.",
+			memoryMb: 64,
+			public: false,
+			did: ['It compressed what it sent', 'It cached resized images'],
+		},
+	],
+	variables: [
+		{ name: 'BING_API_KEY', state: 'need', note: 'Search results come from it' },
+		{ name: 'REDIS_URL', state: 'set', note: 'From Redis 8' },
+		{ name: 'PORT', state: 'set', note: '3000' },
+		{ name: 'PUBLIC_URL', state: 'set', note: 'Its address' },
+		{ name: 'MAX_WIDTH', state: 'default', note: '2400' },
+		{ name: 'NGINX_HOST', state: 'out', note: 'nginx is left out' },
+	],
+	todo: ['Send Cache-Control for resized images from Express (nginx cached them)'],
+}
+const FITS = [
+	{
+		id: 'srv-apps-01',
+		name: 'apps-01',
+		spec: '8 vCPU, 16 GB',
+		freeMb: 4700,
+		needMb: 512,
+		fits: true,
+		why: 'Fits.',
+	},
+	{
+		id: 'srv-apps-02',
+		name: 'apps-02',
+		spec: '4 vCPU, 8 GB',
+		freeMb: 384,
+		needMb: 512,
+		fits: false,
+		why: 'Does not fit: SISE needs about 512 MB.',
+	},
+]
+
 /** Exact paths first, then patterns. */
 const ROUTES = [
 	['GET', '/api/v1/setup/status', () => ({ body: { needed: false } })],
+	['GET', `/api/v1/workspaces/${WS}/github/repositories`, () => ({ body: { repositories: REPOS } })],
+	[
+		'GET',
+		/^\/api\/v1\/workspaces\/w1\/apps\/proposal\?installationId=1&repoId=4/,
+		() => ({ body: { proposal: SISE, servers: FITS } }),
+	],
+	[
+		'GET',
+		`/api/v1/workspaces/${WS}/github`,
+		() => ({ body: { connected: true, app: { slug: 'stackstead-ks', owner: 'krafty' }, installations: [] } }),
+	],
 	['GET', '/api/v1/me', () => ({ body: ME })],
 	['GET', `/api/v1/workspaces/${WS}/projects`, () => ({ body: { projects: [TEME] } })],
 	['GET', /^\/api\/v1\/workspaces\/w1\/projects\/p-teme\/map/, () => ({ body: MAP })],
