@@ -204,3 +204,22 @@ func TestAppMapRolesExceptionsAndOutside(t *testing.T) {
 		t.Fatalf("web = %v, want it to reach the files and carry no exception", parts["web"])
 	}
 }
+
+// #814: a part with a port and no domain of its own is reached by its
+// temporary address, so the map says so and the Overview shows it.
+func TestAppMapTemporaryAddress(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	base, project, envID, web := mapSetup(t, e, c, ws)
+	mustExec(t, e, `update services set settings = jsonb_set(settings, '{port}', '3000') where id = $1`, web)
+	mustExec(t, e, `update servers set public_ip = '203.0.113.7' where id = (select server_id from environments where id = $1)`, envID)
+	code, out := e.do(c, "GET", base+"/projects/"+project+"/map", nil)
+	if code != 200 {
+		t.Fatalf("map = %d %v", code, out)
+	}
+	w := mapParts(t, out)["web"]
+	doms, _ := w["domains"].([]any)
+	if w["public"] != true || len(doms) != 1 || doms[0] != "web.203-0-113-7.sslip.io" {
+		t.Fatalf("web = %v, want public with its temporary address", w)
+	}
+}
