@@ -22,7 +22,7 @@ import (
 // maxFileBody is a text save's JSON body: 1 MiB of text, with room for escaping.
 const maxFileBody = 2*proto.FilesMaxText + 4096
 
-func (s *server) mountFiles(h func(string, http.HandlerFunc)) {
+func (s *server) mountFiles(h, raw func(string, http.HandlerFunc)) {
 	ws := func(fn http.HandlerFunc) http.HandlerFunc { return s.requireAuth(s.requireWorkspace(fn)) }
 	base := "/api/v1/workspaces/{ws}/services/{id}/files"
 	h("GET "+base, ws(s.listFiles))
@@ -34,7 +34,7 @@ func (s *server) mountFiles(h func(string, http.HandlerFunc)) {
 	if s.Files != nil {
 		h("GET "+base+"/download", ws(s.downloadFile))
 		h("GET "+base+"/archive", ws(s.archiveFolder))
-		h("PUT "+base+"/upload", ws(s.uploadFile))
+		raw("PUT "+base+"/upload", ws(s.uploadFile)) // the body is the file, not JSON
 	}
 }
 

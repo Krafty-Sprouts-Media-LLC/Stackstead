@@ -229,6 +229,9 @@ func NewRouter(d Deps) *http.ServeMux {
 
 	mux := http.NewServeMux()
 	h := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, s.localOnly(s.jsonOnly(fn))) }
+	// raw is h without the JSON check, for a route whose body is the file's own
+	// bytes (an upload, #815). It keeps the same local-only guard.
+	raw := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, s.localOnly(fn)) }
 
 	h("GET /api/v1/setup/status", s.setupStatus)
 	h("POST /api/v1/setup", s.setupComplete)
@@ -351,7 +354,7 @@ func NewRouter(d Deps) *http.ServeMux {
 		s.mountLogs(h)
 	}
 	if d.LogJobs != nil {
-		s.mountFiles(h)
+		s.mountFiles(h, raw)
 	}
 	if d.Terminals != nil {
 		s.mountTerminals(h)
