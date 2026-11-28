@@ -8,6 +8,7 @@ import type { ReactNode } from 'react'
 import { api } from '@/api/client'
 import type { ActivityItem, ActorKind } from '@/api/types'
 import { FormError } from '@/auth/layout'
+import { StacksteadTile } from '@/components/mark'
 import { Button } from '@/components/ui/button'
 import { whenDay, zoneName } from '@/lib/format'
 import { useCurrentWorkspace } from '@/workspace'
@@ -27,28 +28,11 @@ export const activityQuery = (ws: string, limit = PAGE) =>
 		getNextPageParam: (last) => (last.length === limit ? last[last.length - 1].id : undefined),
 	})
 
-/** Stackstead's own mark (the drawing's, for what it does by itself): the three-layer stack on a dark tile. */
-function StackMark() {
-	return (
-		<svg viewBox="0 0 32 32" className="size-5.5" aria-hidden="true">
-			<rect width="32" height="32" rx="8" className="fill-ink" />
-			<path
-				d="M8 11.5 16 7l8 4.5-8 4.5zM8 16.5l8 4.5 8-4.5M8 21l8 4.5 8-4.5"
-				fill="none"
-				className="stroke-surface"
-				strokeWidth="2"
-				strokeLinejoin="round"
-				strokeLinecap="round"
-			/>
-		</svg>
-	)
-}
-
 const ICON: Partial<Record<ActorKind, ReactNode>> = {
 	assistant: <SparklesIcon className="size-4 text-brand" aria-hidden="true" />,
 	mcp: <PlugZapIcon className="size-4 text-ink-3" aria-hidden="true" />,
 	github: <GitBranchIcon className="size-4 text-ink-3" aria-hidden="true" />,
-	system: <StackMark />,
+	system: <StacksteadTile className="size-5.5 rounded-md" />,
 }
 
 /** Who did it: a person's initials, or the mark of the assistant, a client, GitHub or Stackstead. */

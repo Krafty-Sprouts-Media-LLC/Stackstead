@@ -147,3 +147,10 @@ SCREENS.addresses = {
 		['section heading', 'main h2', '.h2'],
 	],
 }
+
+SCREENS.activity = {
+	live: '/w1/activity',
+	v6: '#/activity',
+	liveReady: 'h1',
+	pairs: [['title', 'main h1', '.h1']],
+}

@@ -468,13 +468,13 @@ function overview() {
 
 /** Home's Now: the latest lines of Activity, as v6 draws them. */
 const ACTIVITY = [
-	[4, 'github', 'GitHub', 'deploy.start', 'started a deploy of Teme'],
-	[21, 'system', 'Stackstead', 'service.restart', "restarted Teme's web"],
+	[4, 'github', 'GitHub', 'deploy.start', 'started a deploy of Teme', 'push to main, f3a90c1'],
+	[21, 'system', 'Stackstead', 'service.restart', "restarted Teme's web", 'out of memory, the 3rd time'],
 	[30, 'github', 'GitHub', 'deploy.start', 'started a deploy of Teme'],
 	[41, 'user', 'You', 'server.add', 'added the server apps-01'],
 	[135, 'user', 'You', 'deploy.start', 'deployed Teme'],
 	[190, 'system', 'Stackstead', 'alert.raise', 'raised an alert on apps-01'],
-].map(([min, actorKind, actorLabel, action, summary], i) => ({
+].map(([min, actorKind, actorLabel, action, summary, tag = ''], i) => ({
 	id: i + 1,
 	at: ago(min),
 	actorKind,
@@ -483,7 +483,7 @@ const ACTIVITY = [
 	targetKind: 'project',
 	targetId: 'p-teme',
 	summary,
-	tag: '',
+	tag,
 	detail: null,
 }))
 
