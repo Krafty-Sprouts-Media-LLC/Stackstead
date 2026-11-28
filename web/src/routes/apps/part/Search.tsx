@@ -38,6 +38,8 @@ const SPANS: [label: string, ms: number][] = [
 
 const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour12: false })
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+/** A line from today shows only its time, as v6's log does; an older one its day too. */
+const sameDay = (iso: string) => new Date(iso).toDateString() === new Date().toDateString()
 
 type Level = '' | 'error' | 'warn'
 
@@ -75,7 +77,7 @@ function Histogram({ s, onPick }: { s: Service; onPick: (from: string, to: strin
 				<span className="font-medium text-ink-2">Errors and warnings, the last day</span>
 				<span>Choose a red bar to read that time.</span>
 			</div>
-			<div className="flex h-12 items-end gap-px rounded-md bg-surface p-1 ring-1 ring-line">
+			<div className="flex h-12 items-end gap-px">
 				{c.times.map((t, i) => {
 					const e = c.errors[i]
 					const wn = c.warns[i]
@@ -133,7 +135,7 @@ function MatchesChart({
 		<div className="mb-3">
 			<fieldset className="m-0 border-0 p-0">
 				<legend className="sr-only">{label}</legend>
-				<div className="flex h-13.5 items-end gap-0.75 rounded-md bg-surface p-1 ring-1 ring-line">
+				<div className="flex h-13.5 items-end gap-0.75">
 					{buckets.map((b, i) => {
 						const mostlyErrors = b.matches > 0 && b.errors > b.matches / 2
 						const end = i + 1 < buckets.length ? buckets[i + 1].at : rangeTo
@@ -199,7 +201,7 @@ function PartCounts({
 					<button
 						key={c.serviceId}
 						type="button"
-						className="h-6.5 rounded-md bg-sunken px-2.5 text-tag text-ink-2 hover:text-ink"
+						className="h-6.5 rounded-md px-2 text-note text-ink-2 hover:bg-sunken hover:text-ink"
 						onClick={() => onPick(name, level)}
 					>
 						{label.bold ? (
@@ -240,9 +242,10 @@ function Line({
 			)}
 		>
 			<span className="shrink-0 opacity-55">
-				{day(l.at)} {clock(l.at)}
+				{sameDay(l.at) ? '' : `${day(l.at)} `}
+				{clock(l.at)}
 			</span>
-			{partName && <span className="hidden shrink-0 opacity-55 md:inline">{partName}</span>}
+			{partName && <span className="hidden w-24 shrink-0 truncate text-term-part md:inline">{partName}</span>}
 			{!partName && <span className="hidden shrink-0 opacity-55 md:inline">{l.container}</span>}
 			<span className={cn('min-w-0 flex-1 break-words', l.stream === 'stderr' && 'text-warn')}>{l.text}</span>
 			{onAround && l.cursor && (
@@ -446,7 +449,7 @@ export function LogSearch({ s, at }: { s: Service; at?: string }) {
 				</p>
 			)}
 			<div className={cn('grid gap-3', around && 'lg:grid-cols-2')}>
-				<div className="overflow-hidden rounded-xl bg-term text-term-ink ring-1 ring-line">
+				<div className="overflow-hidden rounded-xl bg-term text-term-ink">
 					<div
 						className="scroll-thin h-130 overflow-y-auto py-2 font-mono text-note leading-5"
 						role="log"
@@ -487,7 +490,7 @@ export function LogSearch({ s, at }: { s: Service; at?: string }) {
 				{around && (
 					<section
 						aria-label={`Around ${clock(around.at)}`}
-						className="overflow-hidden rounded-xl bg-term text-term-ink ring-1 ring-line"
+						className="overflow-hidden rounded-xl bg-term text-term-ink"
 					>
 						<div className="flex items-center justify-between border-b border-term-ink/15 px-3 py-1.5 font-sans text-note opacity-80">
 							<span>Around {clock(around.at)}</span>
@@ -560,9 +563,9 @@ export function ProjectLogSearch({ project, env }: { project: Project; env?: Env
 		}
 	}
 
+	// v6 opens straight onto the lines: the last hour of every part, searched at once (#811).
 	useEffect(() => {
 		if (auto.current) return
-		if (!addr.q && !addr.from) return
 		auto.current = true
 		const now = Date.now()
 		const r =
@@ -641,7 +644,7 @@ export function ProjectLogSearch({ project, env }: { project: Project; env?: Env
 					<PartCounts counts={page.counts} parts={parts} onPick={pickPart} />
 				</>
 			)}
-			<div className="overflow-hidden rounded-xl bg-term text-term-ink ring-1 ring-line">
+			<div className="overflow-hidden rounded-xl bg-term text-term-ink">
 				<div
 					className="scroll-thin h-130 overflow-y-auto py-2 font-mono text-note leading-5"
 					role="log"

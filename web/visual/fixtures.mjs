@@ -353,9 +353,48 @@ function metrics(base, limitMb, web) {
 	}
 }
 
+/** The last hour of Teme's output, as the drawing's Logs tab shows it. */
+function projectLogs() {
+	const said = [
+		['s-web', 'GET /healthz 200 1ms'],
+		['s-web', 'GET /api/projects/7/tasks?status=ready 200 28ms'],
+		['s-cache', 'DB saved on disk'],
+		['s-web', 'slow query 812ms: select * from tasks where list_id = $1', 'warn'],
+		['s-web', 'POST /api/tasks 201 34ms'],
+		['s-pg', 'automatic vacuum of table "public.tasks"'],
+		['s-cron', 'schedule:run ran 2 commands'],
+		['s-web', 'PATCH /api/tasks/9131 200 19ms'],
+	]
+	const lines = Array.from({ length: 40 }, (_, i) => {
+		const [serviceId, text, level] = said[i % said.length]
+		return {
+			at: ago(i * 0.4),
+			stream: level ? 'stderr' : 'stdout',
+			text,
+			container: `${serviceId}-1`,
+			level,
+			serviceId,
+			cursor: `c${i}`,
+		}
+	})
+	const buckets = Array.from({ length: 30 }, (_, i) => ({
+		at: ago(60 - i * 2),
+		matches: 3 + ((i * 7) % 9),
+		errors: i === 13 || i === 25 ? 6 : 0,
+	}))
+	const counts = ['s-web', 's-cron', 's-pg', 's-pg2', 's-cache'].map((serviceId, i) => ({
+		serviceId,
+		errors: 0,
+		warnings: [0, 0, 2, 2, 3][i],
+		matches: 10,
+	}))
+	return { lines, buckets, counts, missing: [] }
+}
+
 /** Exact paths first, then patterns. */
 const ROUTES = [
 	['GET', '/api/v1/setup/status', () => ({ body: { needed: false } })],
+	['GET', /^\/api\/v1\/workspaces\/w1\/projects\/p-teme\/logs/, () => ({ body: projectLogs() })],
 	[
 		'GET',
 		/^\/api\/v1\/workspaces\/w1\/services\/(s-[a-z0-9]+)\/metrics/,
