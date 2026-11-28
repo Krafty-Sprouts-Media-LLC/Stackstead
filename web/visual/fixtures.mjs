@@ -600,6 +600,42 @@ const ROUTES = [
 	['GET', '/api/v1/setup/status', () => ({ body: { needed: false } })],
 	[
 		'GET',
+		`/api/v1/workspaces/${WS}/checkins`,
+		() => ({
+			body: {
+				checkins: [
+					{
+						id: 'c1',
+						serviceId: null,
+						name: 'Off-site copy of the backups',
+						everyMinutes: 0,
+						dailyAt: '03:00',
+						timeZone: 'Africa/Lagos',
+						graceMinutes: 30,
+						graceUsedMinutes: 0,
+						lastOkAt: ago(9 * 60),
+						lastFailAt: null,
+						state: 'ok',
+					},
+					{
+						id: 'c2',
+						serviceId: 's-web',
+						name: 'Sitemap ping',
+						everyMinutes: 360,
+						dailyAt: '',
+						timeZone: 'Africa/Lagos',
+						graceMinutes: 30,
+						graceUsedMinutes: 16,
+						lastOkAt: ago(6 * 60 + 16),
+						lastFailAt: null,
+						state: 'missed',
+					},
+				],
+			},
+		}),
+	],
+	[
+		'GET',
 		`/api/v1/workspaces/${WS}/backups/policies`,
 		() => ({
 			body: {

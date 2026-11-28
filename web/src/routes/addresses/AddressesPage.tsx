@@ -168,7 +168,17 @@ export function AddressesPage({ open, needs }: { open?: string; needs?: boolean 
 						value={needs ? 'needs' : 'all'}
 						options={[
 							['all', 'All'],
-							['needs', `Needs you${bad.length ? ` (${bad.length})` : ''}`],
+							[
+								'needs',
+								<>
+									Needs you
+									{bad.length > 0 && (
+										<span className="inline-flex h-4.5 items-center rounded-md bg-warn-soft px-1.5 text-tag font-medium text-warn-ink tabular-nums">
+											{bad.length}
+										</span>
+									)}
+								</>,
+							],
 						]}
 						onChange={(v) => go({ needs: v === 'needs', open })}
 					/>
@@ -189,7 +199,7 @@ export function AddressesPage({ open, needs }: { open?: string; needs?: boolean 
 						{g.id ? (
 							<Go
 								href={`/${w.id}/apps/${g.slug ?? g.id}/domains`}
-								className="font-semibold text-ink hover:underline"
+								className="font-semibold text-ink underline decoration-line-strong underline-offset-3 hover:decoration-current"
 							>
 								{g.name}
 							</Go>
