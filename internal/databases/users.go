@@ -777,7 +777,7 @@ func (u *Users) Retry(ctx context.Context, ws, databaseID, appID uuid.UUID) erro
 		err = u.Pool.QueryRow(ctx, `select id, name, made_at is not null from database_users
 			where workspace_id = $1 and database_id = $2 and service_id = $3 and active and unlinked_at is null`, ws, databaseID, appID).Scan(&id, &name, &made)
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && !made) {
-			return errors.New("Stackstead could not make the user yet. It is tried again every minute")
+			return errors.New("the user could not be made yet. Stackstead tries again every minute")
 		}
 	}
 	if err != nil {

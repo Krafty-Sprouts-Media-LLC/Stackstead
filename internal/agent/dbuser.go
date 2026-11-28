@@ -312,10 +312,3 @@ func (r *Reconciler) proveUser(ctx context.Context, j proto.Job, res proto.JobRe
 	}
 	return res
 }
-
-func cmpStr(a, b string) string {
-	if a == "" {
-		return b
-	}
-	return a
-}
