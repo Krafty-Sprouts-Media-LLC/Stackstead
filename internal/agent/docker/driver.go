@@ -219,6 +219,20 @@ func MakeSpoolDir(dir string) error {
 	return os.Chmod(dir, 0o700)
 }
 
+// MakeSpoolFolders makes a database's spool folder (the mount's source) and
+// the timeline's folder inside it, which is what archive_command writes to.
+// Without the inner one the first start's WAL files fail to copy and
+// PostgreSQL keeps them all (#903).
+func MakeSpoolFolders(s proto.DesiredService, source string) error {
+	if err := MakeSpoolDir(source); err != nil {
+		return err
+	}
+	if tl := proto.ArchiveTimeline(s.Command); tl != "" {
+		return MakeSpoolDir(path.Join(source, tl))
+	}
+	return nil
+}
+
 // create makes (but does not start) a container for s, with its files copied in.
 func (d *Driver) create(ctx context.Context, s proto.DesiredService, name string, cmd []string, extraLabels map[string]string, restart bool) (string, error) {
 	return d.createWith(ctx, s, name, cmd, extraLabels, restart, nil)
@@ -255,7 +269,7 @@ func (d *Driver) createWith(ctx context.Context, s proto.DesiredService, name st
 	if ms := ArchiveMounts(s, d.WALSpoolRoot); len(ms) > 0 {
 		// The helper makes it as it heals; made here too so a bind of a
 		// missing folder never stops the database from starting.
-		if err := MakeSpoolDir(ms[0].Source); err != nil {
+		if err := MakeSpoolFolders(s, ms[0].Source); err != nil {
 			return "", fmt.Errorf("could not make the database's spool folder: %w", err)
 		}
 		hc.Mounts = append(hc.Mounts, ms...)
