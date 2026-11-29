@@ -21,7 +21,7 @@ import { cn } from '@/lib/utils'
 import { type Part, size } from '@/routes/apps/add-app-queries'
 
 /** The memory choices a part offers, as the drawing does. */
-const MEMORY = [128, 256, 384, 512, 768, 1024]
+const MEMORY = [128, 256, 384, 512, 768, 1024, 2048]
 
 /** A found line's `code` as code. */
 export function plain(s: string): ReactNode[] {
@@ -178,19 +178,7 @@ function goes(where: string): ReactNode {
  * thing it did beside where that goes now. The server writes each thing as
  * "what it did: where it goes".
  */
-export function LeftOutCard({
-	part,
-	app,
-	todo,
-	onKeep,
-}: {
-	part: Part
-	/** The app's name, for the switch's label. */
-	app: string
-	/** The To do this part's leaving leaves for the app. */
-	todo: string[]
-	onKeep: (keep: boolean) => void
-}) {
+export function LeftOutCard({ part, onKeep }: { part: Part; onKeep: (keep: boolean) => void }) {
 	const kept = part.kind !== 'left-out'
 	const why = part.what.replace(/^Left out[.:]\s*/, '')
 	const lines = (part.did ?? []).map((d) => {
@@ -214,7 +202,7 @@ export function LeftOutCard({
 					</span>
 				</div>
 				<p className="text-note text-ink-3">{why}</p>
-				{!kept && (lines.length > 0 || todo.length > 0) && (
+				{!kept && lines.length > 0 && (
 					<ul className="mt-3 rounded-2xl bg-fill px-4 py-2" aria-label={`What ${part.name} did`}>
 						{lines.map(({ job, where }) => (
 							<li
@@ -231,19 +219,6 @@ export function LeftOutCard({
 										</span>
 									</>
 								)}
-							</li>
-						))}
-						{todo.map((t) => (
-							<li
-								key={t}
-								className="flex items-center gap-2.5 border-t border-line py-2 text-ui first:border-t-0"
-							>
-								<span className="min-w-0 basis-2/5 text-ink-3">Left for {app}</span>
-								<ArrowRightIcon className="size-4 shrink-0 text-ink-3" aria-hidden="true" />
-								<span className="flex min-w-0 flex-1 items-center gap-2">
-									{goes('To do')}
-									{app}'s To do: {t}
-								</span>
 							</li>
 						))}
 					</ul>
