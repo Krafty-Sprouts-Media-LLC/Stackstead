@@ -12,6 +12,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -216,5 +217,87 @@ func TestGuardBelowTwoGBKeeps(t *testing.T) {
 	r.GuardSpools(context.Background())
 	if _, err := os.Stat(one); err != nil {
 		t.Fatal("dropped under 2 GB with room on the disk")
+	}
+}
+
+// #995: a database that keeps its changes but is missing from the list keeps
+// its folder, and the disk guard still covers it: past the limits its
+// changes are dropped and the drop recorded, so the disk never fills.
+func TestKeptFolderIsGuarded(t *testing.T) {
+	r, _, dir, _, desired, disk, _ := guardWorld(t)
+	desired.Revision = 2
+	desired.Archives = nil // still keeps its changes, but not listed
+	if err := r.Apply(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	one := finished(t, dir, "000000010000000000000001", guardNow.Add(-10*time.Minute))
+	if errs := r.SendSpooled(context.Background()); len(errs) != 1 || !strings.Contains(errs[0].Error(), "has not said where to send") {
+		t.Fatalf("a kept change was not reported as waiting: %v", errs)
+	}
+	*disk = 0.95
+	r.GuardSpools(context.Background())
+	if _, err := os.Stat(one); !os.IsNotExist(err) {
+		t.Fatal("the guard did not cover a kept folder on a full disk")
+	}
+	if st := walState(t, r); st.DroppedAt.IsZero() || st.Dropped != 1 {
+		t.Fatalf("the drop was not recorded: %+v", st)
+	}
+}
+
+// #995: the timeline a running database writes to now is kept, even when
+// the list leaves it out and it is empty for a moment.
+func TestCurrentTimelineIsNeverRemoved(t *testing.T) {
+	r, _, dir, _, desired, _, _ := guardWorld(t)
+	desired.Revision = 2
+	desired.Archives = []proto.Archive{{ServiceID: "db1", Timeline: "0a2", Keep: true}} // 0a1 left out, but the command still writes to it
+	if err := r.Apply(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatalf("the timeline the database writes to was removed: %v", err)
+	}
+}
+
+// #995: an old timeline whose changes waited past the grace, with nowhere to
+// go, is dropped and the drop recorded; within the grace it is kept.
+func TestOldTimelineDroppedAfterItsGrace(t *testing.T) {
+	r, _, _, _, desired, _, _ := guardWorld(t)
+	old := filepath.Join(r.WALSpoolRoot, "db1", "0a0")
+	desired.Revision = 2
+	oldPlace := desired.Archives[0]
+	oldPlace.Timeline, oldPlace.Prefix = "0a0", "stackstead/wal/db1/0a0"
+	desired.Archives = append(desired.Archives, oldPlace)
+	if err := r.Apply(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	f := finished(t, old, "000000010000000000000005", guardNow.Add(-time.Hour))
+	desired.Revision = 3
+	desired.Archives = desired.Archives[:1]
+	if err := r.Apply(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(f); err != nil {
+		t.Fatal("an old timeline's change was dropped within its grace")
+	}
+	_ = os.Chtimes(f, guardNow.Add(-agent.OldTimelineGrace-time.Hour), guardNow.Add(-agent.OldTimelineGrace-time.Hour))
+	desired.Revision = 4
+	if err := r.Apply(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Fatal("an old timeline past its grace was kept")
+	}
+	var dropped bool
+	for _, st := range r.WALStates() {
+		if st.Timeline == "0a0" && st.Dropped == 1 && !st.DroppedAt.IsZero() {
+			dropped = true
+			// Its own place: never "-", which would end the current history.
+			if st.DroppedPrefix != "stackstead/wal/db1/0a0" {
+				t.Fatalf("the old timeline's drop names %q, want its own place", st.DroppedPrefix)
+			}
+		}
+	}
+	if !dropped {
+		t.Fatalf("the old timeline's drop was not recorded: %+v", r.WALStates())
 	}
 }

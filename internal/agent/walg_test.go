@@ -448,6 +448,8 @@ func TestTimelinesSendToTheirOwnPlace(t *testing.T) {
 	}
 	desired.Revision = 3
 	desired.Archives = []proto.Archive{nw}
+	// The database now writes to 0b2, as it does once it moved there.
+	desired.Services[0].Command = append([]string{"postgres"}, proto.ArchiveFlags("0b2")...)
 	if err := r.Apply(context.Background(), desired); err != nil {
 		t.Fatal(err)
 	}

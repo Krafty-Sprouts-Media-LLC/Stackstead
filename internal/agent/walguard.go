@@ -185,6 +185,27 @@ func (r *Reconciler) WALStates() []proto.WALState {
 		r.spoolMu.Unlock()
 		out = append(out, st)
 	}
+	// A drop of a timeline no longer spooled (an old one, #995) is still
+	// said for a week, so the control server learns of the gap.
+	now := r.now()
+	r.spoolMu.Lock()
+	if r.sends == nil {
+		r.sends = r.loadGuard()
+	}
+	var gone []string
+	for k, w := range r.sends {
+		if _, ok := spools[k]; !ok && !w.DroppedAt.IsZero() && now.Sub(w.DroppedAt) < 7*24*time.Hour {
+			gone = append(gone, k)
+		}
+	}
+	slices.Sort(gone)
+	for _, k := range gone {
+		w := r.sends[k]
+		id, tl, _ := strings.Cut(k, string(filepath.Separator))
+		out = append(out, proto.WALState{ServiceID: id, Timeline: tl, DroppedAt: w.DroppedAt, Dropped: w.Dropped, DroppedPrefix: w.DroppedPrefix,
+			LastError: "an older timeline: its changes waited with nowhere to go and were removed"})
+	}
+	r.spoolMu.Unlock()
 	return out
 }
 
@@ -222,8 +243,8 @@ func (r *Reconciler) GuardSpools(ctx context.Context) {
 		r.spoolMu.Lock()
 		w := r.send(k)
 		w.DroppedAt, w.Dropped = now, dropped
-		if s.archive != nil {
-			w.DroppedPrefix = s.archive.Prefix
+		if p := s.dropPrefix(k); p != "-" {
+			w.DroppedPrefix = p
 		} else if w.DroppedPrefix == "" {
 			w.DroppedPrefix = "-" // nowhere yet: a later place still starts afresh
 		}
