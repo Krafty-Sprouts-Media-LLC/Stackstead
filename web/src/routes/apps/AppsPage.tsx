@@ -65,7 +65,12 @@ export function appState(
 ): { tone: DotTone; word: string } {
 	if (parts.length === 0) return { tone: 'off', word: 'Nothing in it yet' }
 	// Nothing has ever run, so nothing can be "Running" with parts that need you.
-	if (parts.every((s) => s.status === 'new')) return { tone: 'off', word: 'Not deployed yet' }
+	// A first deploy that went wrong is trouble, not "not yet": its parts stay new until one succeeds.
+	if (parts.every((s) => s.status === 'new')) {
+		return parts.some((s) => trouble.has(s.id))
+			? { tone: 'err', word: 'First deploy failed' }
+			: { tone: 'off', word: 'Not deployed yet' }
+	}
 	const tone = (s: { id: string; status: string }) => partTone(s.id, s.status, trouble)
 	const bad = parts.filter((s) => tone(s) === 'err' || tone(s) === 'warn').length
 	if (bad)

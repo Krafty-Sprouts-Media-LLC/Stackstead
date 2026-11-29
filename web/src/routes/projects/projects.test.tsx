@@ -224,6 +224,10 @@ describe('project sections (backups, shared variables, settings)', () => {
 		expect(within(parts).getByText('Delete the part app')).toBeInTheDocument()
 		expect(within(parts).getByText('app: name')).toBeInTheDocument()
 		expect(parts.textContent).not.toContain('Delete Booking')
+		// Its confirm dialog names the part as a part, not "Delete app?" (#1026).
+		const line = within(parts).getByText('Delete the part app').closest('[id^="set-"]') as HTMLElement
+		await userEvent.click(within(line).getByRole('button', { name: 'Delete' }))
+		expect(await screen.findByRole('heading', { name: 'Delete the part app?' })).toBeInTheDocument()
 	})
 
 	it('an owner deletes the app from Danger zone', async () => {

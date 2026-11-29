@@ -134,3 +134,52 @@ func TestStoppedCopiesAreMaskedWhenStored(t *testing.T) {
 	}
 	_ = proj
 }
+
+// Parts that keep crashing cannot hide another part's stopped copies, and the
+// answer says some were left out (#1026).
+func TestStoppedCopiesHaveACapPerPart(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	proj, envID, svc, _ := e.project(t, c, ws)
+	base := "/api/v1/workspaces/" + ws
+	_, other := e.do(c, "POST", base+"/environments/"+envID+"/services", map[string]any{"name": "worker", "image": "nginx"})
+	quiet := other["id"].(string)
+	ctx := context.Background()
+	var server uuid.UUID
+	if err := e.deps.Pool.QueryRow(ctx, `select server_id from environments where id = $1`, envID).Scan(&server); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	put := func(part string, n int, at time.Time) {
+		if _, err := e.deps.Pool.Exec(ctx, `insert into stopped_copies (service_id, container, stopped_at, server_id, lines, bytes)
+			values ($1, $2, $3, $4, '[{"at":"2026-11-29T00:00:00Z","text":"boom"}]', 4)`, part, "ss-1-aaaaaaaa-"+strconv.Itoa(n), at, server); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 20 { // the crashing part: 20 copies, all newer than the worker's
+		put(svc, i+1, now.Add(-time.Duration(i)*time.Minute))
+	}
+	put(quiet, 1, now.Add(-time.Hour))
+	code, out := e.do(c, "GET", base+"/projects/"+proj+"/logs/stopped?env=production", nil)
+	copies, _ := out["copies"].([]any)
+	web, worker := 0, 0
+	for _, x := range copies {
+		switch x.(map[string]any)["part"] {
+		case "web":
+			web++
+		case "worker":
+			worker++
+		}
+	}
+	if code != 200 || web != 10 || worker != 1 || out["truncated"] != true {
+		t.Fatalf("code %d: %d web, %d worker copies, truncated %v; want 10, 1, true", code, web, worker, out["truncated"])
+	}
+	// Nothing left out: the flag stays false.
+	if _, err := e.deps.Pool.Exec(ctx, `delete from stopped_copies where service_id = $1 and container <> 'ss-1-aaaaaaaa-1'`, svc); err != nil {
+		t.Fatal(err)
+	}
+	_, out = e.do(c, "GET", base+"/projects/"+proj+"/logs/stopped?env=production", nil)
+	if out["truncated"] != false {
+		t.Fatalf("truncated = %v, want false", out["truncated"])
+	}
+}

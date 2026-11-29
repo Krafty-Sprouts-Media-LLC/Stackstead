@@ -3,6 +3,7 @@ package metrics_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -341,5 +342,28 @@ func TestReportsOnlyForPartsTheServerRuns(t *testing.T) {
 	_ = pool.QueryRow(ctx, `select count(*) from service_deaths`).Scan(&deaths)
 	if kept != 1 || deaths != 0 {
 		t.Fatalf("kept %d stopped copies and %d deaths; want only the one for the server's own part", kept, deaths)
+	}
+}
+
+// A stopped copy dropped because its part's secrets cannot be loaded leaves a
+// warning, so a missing crash log can be explained (#1026).
+func TestInsertStoppedCopiesLogsADroppedCopy(t *testing.T) {
+	ctx := context.Background()
+	pool, server := newServer(t)
+	svc := partOn(t, pool, server)
+	at := time.Date(2026, 11, 29, 20, 0, 0, 0, time.UTC)
+	cp := proto.StoppedCopy{ServiceID: svc.String(), Container: "ss-1-aaaaaaaa-1", At: at, Lines: []proto.LogLine{{At: at, Text: "boom"}}}
+	broken := func(context.Context, uuid.UUID) (func(string) string, error) {
+		return nil, errors.New("sealed box unavailable")
+	}
+	var logged []string
+	logf := func(f string, a ...any) { logged = append(logged, fmt.Sprintf(f, a...)) }
+	if err := metrics.InsertStoppedCopiesLogged(ctx, pool, server, []proto.StoppedCopy{cp}, broken, logf); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	_ = pool.QueryRow(ctx, `select count(*) from stopped_copies where service_id = $1`, svc).Scan(&n)
+	if n != 0 || len(logged) != 1 || !strings.Contains(logged[0], "ss-1-aaaaaaaa-1") || !strings.Contains(logged[0], "sealed box unavailable") {
+		t.Fatalf("stored %d, logged %q: want nothing stored and one warning naming the copy and the cause", n, logged)
 	}
 }

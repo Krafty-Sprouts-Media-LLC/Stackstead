@@ -84,6 +84,14 @@ type StoppedCleaner func(ctx context.Context, service uuid.UUID) (func(string) s
 // matches anything, so a stored line must never hold it in clear (#1014). A
 // copy whose secrets cannot be loaded is not stored (fail closed).
 func InsertStoppedCopies(ctx context.Context, q db.Querier, serverID uuid.UUID, cs []proto.StoppedCopy, clean StoppedCleaner) error {
+	return InsertStoppedCopiesLogged(ctx, q, serverID, cs, clean, nil)
+}
+
+// InsertStoppedCopiesLogged is InsertStoppedCopies that also tells logf when
+// a copy is dropped because its part's secrets cannot be loaded (#1026): the
+// drop is safe, but without a line a missing crash log cannot be explained.
+// logf may be nil.
+func InsertStoppedCopiesLogged(ctx context.Context, q db.Querier, serverID uuid.UUID, cs []proto.StoppedCopy, clean StoppedCleaner, logf func(string, ...any)) error {
 	for _, c := range cs {
 		svc, err := uuid.Parse(c.ServiceID)
 		if err != nil || c.Container == "" || c.At.IsZero() {
@@ -101,6 +109,9 @@ func InsertStoppedCopies(ctx context.Context, q db.Querier, serverID uuid.UUID, 
 		var mask func(string) string
 		if clean != nil {
 			if mask, err = clean(ctx, svc); err != nil {
+				if logf != nil {
+					logf("warning: dropped the stopped copy %s of part %s: its secrets could not be loaded: %v", c.Container, svc, err)
+				}
 				continue // without the secrets to hide, nothing is kept
 			}
 		}
