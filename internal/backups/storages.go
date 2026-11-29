@@ -314,7 +314,7 @@ func ExpiryNote(e *proto.ExpiryCheck) (state, note string) {
 	}
 	switch e.State {
 	case proto.ExpiryRules:
-		return e.State, fmt.Sprintf("A rule on the bucket (%s) expires or deletes objects under %s. Backups made here are at risk: once their files are removed, the restore points that need them cannot be restored. Remove the rule, or limit it so it leaves %s alone, then test the storage again.",
+		return e.State, fmt.Sprintf("A rule on the bucket (%s) expires, deletes or archives objects under %s. Backups made here are at risk: once their files are removed or archived, the restore points that need them cannot be restored. Remove the rule, or limit it so it leaves %s alone, then test the storage again.",
 			strings.Join(e.Rules, ", "), prefix, prefix)
 	case proto.ExpiryUnchecked:
 		why := ""
