@@ -225,3 +225,46 @@ func TestControlScriptMakesUpdateFoldersAsTheAccount(t *testing.T) {
 		t.Error("the update folders are not made as the service account")
 	}
 }
+
+// #782: a rebuild from Stackstead's own backup checks the kit and the keys
+// before anything is installed, restores after the database and the
+// settings file exist and before migrate (the restored data may be older),
+// hands the data folder to the service account, and prints no setup link.
+// The secret key is never shown or passed on a command line.
+func TestControlScript_RestoreFromKit(t *testing.T) {
+	s := install.ControlScript
+	at := func(want string) int {
+		t.Helper()
+		i := strings.Index(s, want)
+		if i < 0 {
+			t.Fatalf("install-control.sh is missing %q", want)
+		}
+		return i
+	}
+	check := at(`grep -q "Stackstead platform recovery kit" "$RESTORE_FROM"`)
+	pg := at("apt-get install -y -qq postgresql-18")
+	env := at(`chmod 600 "$ENV_FILE"`)
+	restore := at(`run_brain "$BIN" restore-platform --kit "$RESTORE_FROM"`)
+	chown := at(`chown -R stackstead:stackstead "$DATA_DIR"`)
+	migrate := strings.Index(s[restore:], `run_brain "$BIN" migrate`)
+	link := at(`LINK=$(run_brain "$BIN" setup-link)`)
+	rebuilt := at("Your control server is rebuilt")
+	if check >= pg || pg >= env || env >= restore || restore >= chown || migrate <= 0 || rebuilt >= link {
+		t.Fatalf("order: check %d, postgres %d, env %d, restore %d, chown %d, migrate +%d, rebuilt %d, link %d", check, pg, env, restore, chown, migrate, rebuilt, link)
+	}
+	for _, want := range []string{
+		"--restore-from) RESTORE_FROM=",
+		"it can't be used with --upgrade or --enable-apps",
+		"stty -echo",
+		"export STACKSTEAD_RESTORE_ACCESS_KEY_ID STACKSTEAD_RESTORE_SECRET_KEY",
+		"join each again (Servers, Add a server)",
+		"trap 'stty echo </dev/tty 2>/dev/null || true' EXIT INT TERM",
+		"sudo -u postgres dropuser stackstead",
+		"Its region, if the storage needs one",
+	} {
+		at(want)
+	}
+	if strings.Contains(s, "--secret") || strings.Contains(s, `restore-platform --kit "$RESTORE_FROM" --`) {
+		t.Fatal("the storage's secret is passed on a command line")
+	}
+}

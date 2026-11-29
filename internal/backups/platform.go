@@ -322,6 +322,10 @@ func PlatformCoverage(ctx context.Context, q db.Querier, now time.Time) (Service
 	err := q.QueryRow(ctx, `select storage_id, enabled from instance_backup where id = 1`).Scan(&storage, &enabled)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && (!enabled || storage == nil) {
 		c.State, c.Reason = StateNone, "Not backed up: choose a storage for Stackstead's own backup in Settings, This installation."
+		if err == nil && storage != nil {
+			// A storage is kept but the backup is off: a rebuilt control server (#782).
+			c.Reason = "Off since this control server was rebuilt: once you are sure it is now your control server, test the storage again to turn it on."
+		}
 		return c, nil
 	}
 	if err != nil {

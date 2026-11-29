@@ -308,3 +308,31 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 		},
 	})
 }
+
+// AfterRebuild fits a control server rebuilt from its own backup (#782) to
+// the server it now runs on: the dashboard's address becomes the configured
+// one (STACKSTEAD_PUBLIC_URL), never the lost server's, which browsers and
+// helpers would otherwise be sent back to; and Stackstead's own backup is
+// turned off until someone turns it on again, so a rebuild that is only a
+// rehearsal never writes into the live installation's backup history. It
+// returns the address the lost server had.
+func AfterRebuild(ctx context.Context, q db.Querier, configured string) (old string, err error) {
+	u, err := url.Parse(configured)
+	if err != nil || u.Hostname() == "" {
+		return "", fmt.Errorf("the public address %q is not valid", configured)
+	}
+	var hosts []string
+	if err := q.QueryRow(ctx, `select public_hosts from instance where id = 1`).Scan(&hosts); err != nil {
+		return "", err
+	}
+	if len(hosts) > 0 {
+		old = hosts[0]
+	}
+	if _, err := q.Exec(ctx, `update instance set public_hosts = $1 where id = 1`, []string{strings.ToLower(u.Hostname())}); err != nil {
+		return old, err
+	}
+	if _, err := q.Exec(ctx, `update instance_backup set enabled = false where id = 1`); err != nil {
+		return old, err
+	}
+	return old, nil
+}

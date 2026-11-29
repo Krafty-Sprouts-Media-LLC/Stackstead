@@ -242,3 +242,32 @@ func TestHelperURLOn_OnlyForOwnAddresses(t *testing.T) {
 		t.Fatalf("an address that is not ours: %q", got)
 	}
 }
+
+// #782: a control server rebuilt from its backup takes the address it was
+// installed with, never the lost server's, and its own backup is off until
+// turned on again (a rehearsal must never write into the live history).
+func TestAfterRebuildUsesTheNewAddressAndPausesItsOwnBackup(t *testing.T) {
+	e := newEnv(t, fakeResolver{})
+	ctx := context.Background()
+	if _, err := e.pool.Exec(ctx, `insert into instance_backup (id, enabled) values (1, true) on conflict (id) do update set enabled = true`); err != nil {
+		t.Fatal(err)
+	}
+	old, err := control.AfterRebuild(ctx, e.pool, "https://5-6-7-8.sslip.io")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if old != "49-12-188-31.sslip.io" {
+		t.Fatalf("old address = %q", old)
+	}
+	addr, err := control.Load(ctx, e.pool, "https://5-6-7-8.sslip.io")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := addr.Hosts(); len(got) != 1 || got[0] != "5-6-7-8.sslip.io" {
+		t.Fatalf("hosts after a rebuild = %v; want only the new address", got)
+	}
+	var enabled bool
+	if err := e.pool.QueryRow(ctx, `select enabled from instance_backup where id = 1`).Scan(&enabled); err != nil || enabled {
+		t.Fatalf("own backup enabled = %v (%v); want off after a rebuild", enabled, err)
+	}
+}
