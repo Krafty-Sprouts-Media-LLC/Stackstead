@@ -59,6 +59,9 @@ export interface Line {
 	save?: (v: Value) => Promise<unknown>
 	/** For action. */
 	run?: () => void
+	/** Whose setting it is, when the page holds several things' settings (a part's name):
+	 * the toast says "Web · Start command", so a part's change is named for its part. */
+	scope?: string
 }
 
 /** A section of a Settings page. */
@@ -74,7 +77,8 @@ export interface SettingsSection {
 	danger?: boolean
 }
 
-const changed = (l: Line) =>
+/** Whether a line differs from its default: it shows a dot and counts under Only what I changed. */
+export const changed = (l: Line) =>
 	!l.soon && ['switch', 'pick', 'number', 'text'].includes(l.type) && l.def !== undefined && l.value !== l.def
 
 function labelOf(l: Line, v: Value | undefined): string {
@@ -105,11 +109,13 @@ async function put(l: Line, v: Value) {
 	if (!l.save || v === l.value) return
 	try {
 		await l.save(v)
-		toast.success(`${l.label}: ${labelOf(l, v)}`, {
+		toast.success(`${l.scope ? `${l.scope} · ` : ''}${l.label}: ${labelOf(l, v)}`, {
 			description: l.apply === 'deploy' ? 'Waits for the next deploy.' : 'Saved. Applies at once.',
 		})
 	} catch (e) {
-		toast.error(`${l.label} was not saved`, { description: e instanceof Error ? e.message : String(e) })
+		toast.error(`${l.scope ? `${l.scope} · ` : ''}${l.label} was not saved`, {
+			description: e instanceof Error ? e.message : String(e),
+		})
 	}
 }
 
@@ -324,10 +330,20 @@ export function SettingsPane({
 	sections,
 	current,
 	hrefFor,
+	top,
+	intro,
+	everywhere,
 }: {
 	sections: SettingsSection[]
 	current: string
 	hrefFor: (id: string) => string
+	/** A control before Find a setting, such as an app's part picker. */
+	top?: ReactNode
+	/** A line under the controls, shown when one section is open (not while searching). */
+	intro?: ReactNode
+	/** Every section of everything this page covers, each already named for whose it is
+	 * ("Web · Health & restarts"): what Find a setting and Only what I changed look through. */
+	everywhere?: SettingsSection[]
 }) {
 	const [q, setQ] = useState('')
 	const [only, setOnly] = useState(false)
@@ -335,8 +351,9 @@ export function SettingsPane({
 	const find = q.trim().toLowerCase()
 	const wide = !!find || only
 	const cur = sections.find((s) => s.id === current) ?? sections[0]
-	const total = sections.reduce((n, s) => n + (s.lines ?? []).filter(changed).length, 0)
-	const shown = wide ? sections : [cur]
+	const reach = everywhere ?? sections
+	const total = reach.reduce((n, s) => n + (s.lines ?? []).filter(changed).length, 0)
+	const shown = wide ? reach : [cur]
 
 	const body = shown
 		.map((sec) => {
@@ -351,6 +368,7 @@ export function SettingsPane({
 	return (
 		<div>
 			<div className="flex flex-wrap items-center gap-x-5.5 gap-y-3.5">
+				{top}
 				<div className="relative w-full sm:w-75">
 					<SearchIcon
 						className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-3"
@@ -370,6 +388,7 @@ export function SettingsPane({
 					{total > 0 && <Tag className="bg-brand-soft text-brand">{total}</Tag>}
 				</span>
 			</div>
+			{!wide && intro}
 			<div className="mt-5.5 flex flex-col gap-4 lg:flex-row lg:gap-10">
 				<nav
 					aria-label="Sections"

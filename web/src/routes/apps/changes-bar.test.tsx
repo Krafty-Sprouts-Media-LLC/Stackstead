@@ -210,7 +210,7 @@ describe('Review', () => {
 		// The bar steps aside while Review is open.
 		expect(screen.queryByRole('status', { name: /Changes waiting/ })).not.toBeInTheDocument()
 
-		await userEvent.click(within(sheet).getByRole('button', { name: 'Undo Memory' }))
+		await userEvent.click(within(sheet).getByRole('button', { name: 'Undo web · Memory' }))
 		await waitFor(() =>
 			expect(calls.find((c) => c.path === `${W}/environments/e1/staged/discard`)?.body).toEqual({
 				ids: ['settings:s1:memoryBytes'],

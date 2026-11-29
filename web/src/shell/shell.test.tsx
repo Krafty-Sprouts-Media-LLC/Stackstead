@@ -285,18 +285,16 @@ describe("a thing's sections", () => {
 		renderAt('/w1/apps/p1/settings')
 		const list = await screen.findByRole('navigation', { name: 'Sections' })
 		for (const label of [
+			'General',
 			'Code & build',
-			'Parts & resources',
-			'Health & restarts',
-			'Addresses',
-			'Previews',
 			'Deploy behaviour',
-			'Scheduled jobs',
+			'Backups',
 			'Notifications',
+			'Its parts',
 			'Danger zone',
 		])
 			expect(within(list).getByRole('link', { name: label })).toBeInTheDocument()
-		expect(within(list).getByRole('link', { name: 'Code & build' })).toHaveAttribute('aria-current', 'page')
+		expect(within(list).getByRole('link', { name: 'General' })).toHaveAttribute('aria-current', 'page')
 		const tabs = screen.getByRole('navigation', { name: 'App sections' })
 		expect(within(tabs).getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page')
 	})
@@ -313,8 +311,8 @@ describe("a thing's sections", () => {
 	it('a long part name wraps in its settings instead of widening the page', async () => {
 		const long = 'a-very-long-service-name-that-goes-on-and-on-past-sixty-chars'
 		api('owner', {}, long)
-		renderAt('/w1/apps/p1/settings?part=s1&sec=parts')
-		const label = await screen.findByText(`${long}: copies`)
+		renderAt('/w1/apps/p1/settings?part=s1&sec=danger')
+		const label = await screen.findByText(`Delete ${long}`)
 		expect(label).toHaveClass('min-w-0')
 	})
 })

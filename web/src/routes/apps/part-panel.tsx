@@ -166,7 +166,7 @@ export function PartPanel({
 				<p className="mt-2 text-note text-ink-2">
 					No health check: only running is known, so a part that runs but fails shows no sign here.{' '}
 					{developer && (
-						<Go href={tab('settings')} className={LINK}>
+						<Go href={`${tab('settings')}&sec=health`} className={LINK}>
 							Add a check
 						</Go>
 					)}

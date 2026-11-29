@@ -90,3 +90,17 @@ describe('PartPick with more than five parts', () => {
 		expect(screen.getByTestId('value').textContent).toBe('p3')
 	})
 })
+
+describe('PartPick with its own first choice (Settings: The app)', () => {
+	it('names the first choice in the row and in the menu', () => {
+		const { unmount } = render(
+			<PartPick parts={parts(2)} value={EVERY_PART} onChange={() => {}} everyLabel="The app" />,
+		)
+		expect(screen.getByRole('radio', { name: 'The app' })).toBeTruthy()
+		unmount()
+		render(<PartPick parts={parts(6)} value={EVERY_PART} onChange={() => {}} everyLabel="The app" />)
+		expect(
+			within(screen.getByRole('combobox', { name: 'Part' })).getByRole('option', { name: 'The app' }),
+		).toBeTruthy()
+	})
+})
