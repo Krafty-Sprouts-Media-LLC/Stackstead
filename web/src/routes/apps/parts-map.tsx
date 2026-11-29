@@ -1,8 +1,11 @@
-// v6's parts map (redesign/v6 partsMap): an app's parts in three zones, the
-// internet, what runs its code, what keeps its data, with a wire for each real
-// link: visitors to a part with an address, a part to a database it uses.
-// Clicking a part opens it in place and dims what it does not touch. Below
-// 768 px the same parts are a list instead.
+// v6's parts map (redesign/v6/views/map2.js; #906). An app's parts in lanes, the
+// internet, in front of the app, what runs its code, what keeps its data, laid
+// out by the page in their flow, so boxes never overlap. A wire for each real
+// link (visitors to a part with an address, a part to a database it uses), drawn
+// after the boxes are placed and again whenever the map's size changes. The map's
+// own width decides: below 620 px, or with more than ten parts, the same parts
+// are a list in two groups. A Map / List switch is remembered per app.
+// Clicking a part opens it in place and dims what it does not touch.
 import {
 	ClockIcon,
 	CogIcon,
@@ -15,14 +18,21 @@ import {
 	UsersIcon,
 	ZapIcon,
 } from 'lucide-react'
+import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { DATA_ROLES, type MapPart } from '@/api/app-map'
 import { Dot, type DotTone } from '@/components/dot'
 import { appHue, hueStyle } from '@/components/lane'
+import { Seg } from '@/components/seg'
 import { cn } from '@/lib/utils'
 
 const MB = 1024 ** 2
 const fmt = (b: number) =>
 	b >= 1024 * MB ? `${+(b / (1024 * MB)).toFixed(1)} GB` : `${Math.round(b / MB)} MB`
+
+/** Below this width (px) the map is a list: the boxes would not fit in their lanes. */
+export const MAP_MIN_WIDTH = 620
+/** More parts than this are a list first (the drawing's M2_MAX_MAP). */
+export const MAP_MAX_PARTS = 10
 
 /** A part's state in a word, and its tone. */
 export function partState(p: MapPart): { word: string; tone: DotTone } {
@@ -57,8 +67,6 @@ export function partUse(p: MapPart): string {
 	return `${fmt(p.memBytes)}${p.limitBytes ? ` of ${fmt(p.limitBytes)}` : ''}, ${Math.round(p.cpuPct)}% CPU`
 }
 
-const NODE_H = 66
-
 /** The icon for what a part does (v6 partIcon): one per role. */
 export function PartIcon({ role, className }: { role: MapPart['role']; className?: string }) {
 	const cls = cn('size-4 text-ink-3', className)
@@ -81,260 +89,415 @@ export function PartIcon({ role, className }: { role: MapPart['role']; className
 	return <Icon className={cls} aria-hidden="true" />
 }
 
+/** A wire between two parts, with what it says for the tooltip. */
+type Wire = { id: string; from: string; to: string; bad: boolean; label: string }
+type Line = { id: string; d: string; bad: boolean; label: string }
+
+/** The parts a map shows in each lane, and the wires between them. */
+function layout(parts: MapPart[]) {
+	const proxies = parts.filter((p) => p.role === 'proxy')
+	const code = parts.filter((p) => !DATA_ROLES.includes(p.role) && p.role !== 'proxy')
+	const data = parts.filter((p) => DATA_ROLES.includes(p.role))
+	const pub = parts.some((p) => p.public)
+	const name = (id: string) => parts.find((x) => x.id === id)?.name ?? id
+	const wires: Wire[] = []
+	// Visitors arrive at the proxy when there is one, else at the parts with an address; the proxy
+	// then passes them to each of those parts (v6: visitors > proxy > web).
+	const front = proxies.length ? proxies : parts.filter((p) => p.public)
+	if (pub)
+		for (const f of front)
+			wires.push({
+				id: `visitors>${f.id}`,
+				from: 'visitors',
+				to: f.id,
+				bad: false,
+				label: `Visitors reach ${f.name}`,
+			})
+	if (proxies.length)
+		for (const px of proxies)
+			for (const p of parts.filter((q) => q.public && q.role !== 'proxy'))
+				wires.push({
+					id: `${px.id}>${p.id}`,
+					from: px.id,
+					to: p.id,
+					bad: false,
+					label: `${px.name} passes visitors to ${p.name}`,
+				})
+	for (const p of parts)
+		for (const t of p.reaches)
+			if (parts.some((x) => x.id === t))
+				wires.push({
+					id: `${p.id}>${t}`,
+					from: p.id,
+					to: t,
+					bad: partState(p).tone === 'err',
+					label: `${p.name} reaches ${name(t)}${partState(p).tone === 'err' ? ', but keeps stopping' : ''}`,
+				})
+	const lanes: { key: string; title: string; parts: MapPart[] }[] = [
+		...(pub ? [{ key: 'visitors', title: 'Internet', parts: [] as MapPart[] }] : []),
+		...(proxies.length ? [{ key: 'proxy', title: 'In front of the app', parts: proxies }] : []),
+		...(code.length ? [{ key: 'code', title: 'Runs its code', parts: code }] : []),
+		...(data.length ? [{ key: 'data', title: 'Keeps its data', parts: data }] : []),
+	]
+	return { lanes, wires, pub, code, data }
+}
+
+/** The app's stored Map / List choice, by app. Reading or writing can fail; the page still works. */
+function readView(key: string): 'map' | 'list' | null {
+	try {
+		const v = window.localStorage.getItem(key)
+		return v === 'map' || v === 'list' ? v : null
+	} catch {
+		return null
+	}
+}
+function writeView(key: string, v: 'map' | 'list') {
+	try {
+		window.localStorage.setItem(key, v)
+	} catch {
+		// Not kept: the choice lasts this visit only.
+	}
+}
+
 /** The map of an app's parts. */
 export function PartsMap({
 	parts,
 	selected,
 	onSelect,
 	appName,
+	appId,
 }: {
 	parts: MapPart[]
 	selected: string | null
 	onSelect: (id: string) => void
-	/** The app's name, for its tinted tiles in the phone list. */
+	/** The app's name, for its tinted tiles in the list. */
 	appName?: string
+	/** The app's id: its Map / List choice is kept under it. */
+	appId?: string
 }) {
-	const proxies = parts.filter((p) => p.role === 'proxy')
-	const code = parts.filter((p) => !DATA_ROLES.includes(p.role) && p.role !== 'proxy')
-	const data = parts.filter((p) => DATA_ROLES.includes(p.role))
-	const pub = parts.some((p) => p.public)
-	const cols = [
-		pub ? 'visitors' : null,
-		proxies.length ? 'proxy' : null,
-		code.length ? 'code' : null,
-		data.length ? 'data' : null,
-	].filter(Boolean) as string[]
-	const X =
-		cols.length === 4
-			? [7, 36, 64, 91]
-			: cols.length === 3
-				? [9, 42, 78]
-				: cols.length === 2
-					? [14, 66]
-					: [40]
-	const xOf = (c: string) => X[cols.indexOf(c)]
-	const most = Math.max(1, proxies.length, code.length, data.length)
-	// v6 .pmap is 300 px; more parts in a column make it taller.
-	const H = Math.max(300, most * NODE_H + 60)
-	const yOf = (i: number, n: number) => 46 + ((i + 0.5) * (H - 60)) / n
-	const pos = new Map<string, { x: number; y: number }>()
-	for (const [i, p] of proxies.entries()) pos.set(p.id, { x: xOf('proxy'), y: yOf(i, proxies.length) })
-	for (const [i, p] of code.entries()) pos.set(p.id, { x: xOf('code'), y: yOf(i, code.length) })
-	for (const [i, p] of data.entries()) pos.set(p.id, { x: xOf('data'), y: yOf(i, data.length) })
-	if (pub) pos.set('visitors', { x: xOf('visitors'), y: H / 2 + 8 })
-	const wires: { id: string; from: string; to: string; bad: boolean }[] = []
-	// Visitors arrive at the proxy when there is one, else at the parts with an address; the proxy
-	// then passes them to each of those parts (v6: visitors > proxy > web).
-	const front = proxies.length ? proxies : parts.filter((p) => p.public)
-	if (pub)
-		for (const f of front) wires.push({ id: `visitors>${f.id}`, from: 'visitors', to: f.id, bad: false })
-	if (proxies.length)
-		for (const px of proxies)
-			for (const p of parts.filter((q) => q.public && q.role !== 'proxy'))
-				wires.push({ id: `${px.id}>${p.id}`, from: px.id, to: p.id, bad: false })
-	for (const p of parts)
-		for (const t of p.reaches)
-			if (pos.has(t)) wires.push({ id: `${p.id}>${t}`, from: p.id, to: t, bad: partState(p).tone === 'err' })
+	const key = `stackstead.partsMap.${appId ?? 'app'}`
+	const tooMany = parts.length > MAP_MAX_PARTS
+	const [view, setView] = useState<'map' | 'list'>(() => readView(key) ?? (tooMany ? 'list' : 'map'))
+	const choose = (v: 'map' | 'list') => {
+		setView(v)
+		writeView(key, v)
+	}
+
+	const wrapRef = useRef<HTMLDivElement>(null)
+	const mapRef = useRef<HTMLDivElement>(null)
+	const nodeRefs = useRef(new Map<string, HTMLElement>())
+	const [width, setWidth] = useState(0)
+	const [size, setSize] = useState({ w: 0, h: 0 })
+	const [lines, setLines] = useState<Line[]>([])
+
+	const { lanes, wires, pub } = useMemo(() => layout(parts), [parts])
+
+	// The map's own width decides, not the window's. Not measured yet (0) keeps the map.
+	useLayoutEffect(() => {
+		const el = wrapRef.current
+		if (!el || typeof ResizeObserver === 'undefined') return
+		const ro = new ResizeObserver(() => setWidth(el.getBoundingClientRect().width))
+		ro.observe(el)
+		setWidth(el.getBoundingClientRect().width)
+		return () => ro.disconnect()
+	}, [])
+	const narrow = width > 0 && width < MAP_MIN_WIDTH
+	const asList = view === 'list' || narrow
+
+	// Lines are drawn once the boxes are placed, and again whenever the map's size changes.
+	useLayoutEffect(() => {
+		const map = mapRef.current
+		if (asList || !map) return
+		const measure = () => {
+			const box = map.getBoundingClientRect()
+			const at = (id: string) => {
+				const el = nodeRefs.current.get(id)
+				if (!el) return null
+				const r = el.getBoundingClientRect()
+				return { l: r.left - box.left, r: r.right - box.left, y: r.top - box.top + r.height / 2 }
+			}
+			const out: Line[] = []
+			for (const w of wires) {
+				const A = at(w.from)
+				const B = at(w.to)
+				if (!A || !B) continue
+				const xm = (A.r + B.l) / 2
+				out.push({
+					id: w.id,
+					d: `M${A.r},${A.y} C${xm},${A.y} ${xm},${B.y} ${B.l},${B.y}`,
+					bad: w.bad,
+					label: w.label,
+				})
+			}
+			setSize({ w: box.width, h: box.height })
+			setLines(out)
+		}
+		measure()
+		if (typeof ResizeObserver === 'undefined') return
+		const ro = new ResizeObserver(measure)
+		ro.observe(map)
+		return () => ro.disconnect()
+	}, [asList, wires])
+
 	const near = new Set<string>()
 	if (selected) {
 		near.add(selected)
 		for (const w of wires) if (w.from === selected || w.to === selected) near.add(w.from).add(w.to)
 	}
 	const dim = (id: string) => !!selected && !near.has(id)
-	const zone = (c: string) =>
-		c === 'visitors'
-			? 'Internet'
-			: c === 'proxy'
-				? 'In front of the app'
-				: c === 'code'
-					? 'Runs its code'
-					: 'Keeps its data'
+
+	const node = (p: MapPart) => {
+		const st = partState(p)
+		return (
+			<button
+				key={p.id}
+				ref={(el) => {
+					if (el) nodeRefs.current.set(p.id, el)
+					else nodeRefs.current.delete(p.id)
+				}}
+				type="button"
+				data-part={p.id}
+				aria-pressed={selected === p.id}
+				aria-label={`${p.name}, ${st.word}`}
+				title={`${st.word}. ${p.outside ? `${p.where ?? 'Off the server'}.` : p.public ? 'Reached from the internet.' : 'Private, found by name.'}${p.exception ? ` Exception: ${p.exception}` : ''}`}
+				onClick={() => onSelect(p.id)}
+				className={cn(
+					'relative z-10 block w-full max-w-52 rounded-xl bg-bg px-2.75 py-2.25 text-left shadow-xs ring-1 ring-line-strong transition hover:ring-ink-3 aria-pressed:ring-2 aria-pressed:ring-brand',
+					st.tone === 'err' && 'ring-err',
+					p.outside && 'bg-transparent shadow-none ring-0 border border-dashed border-line-strong',
+					dim(p.id) && 'opacity-35',
+				)}
+			>
+				<span className="flex items-center gap-1.75 text-more font-semibold">
+					<PartIcon role={p.role} />
+					<span className="truncate">{p.name}</span>
+					{p.exception && (
+						// v6: an exception is a flag in a soft warn box beside the name.
+						<span
+							className="grid size-5 shrink-0 place-items-center rounded-sm bg-warn-soft"
+							role="img"
+							aria-label={`Exception: ${p.exception}`}
+						>
+							<FlagIcon className="size-3 text-warn" aria-hidden="true" />
+						</span>
+					)}
+					{!p.outside && <Dot tone={st.tone} className="ml-auto" />}
+				</span>
+				{p.role === 'web' && p.replicas > 1 && (
+					<span className="mt-1 flex gap-1" role="img" aria-label={`${p.replicas} copies`}>
+						{Array.from({ length: p.replicas }, (_, i) => (
+							// biome-ignore lint/suspicious/noArrayIndexKey: copies are a fixed count that never reorders
+							<i key={i} className="size-1.5 rounded-full bg-brand" />
+						))}
+					</span>
+				)}
+				<span className="mt-0.5 block truncate text-tag text-ink-3">
+					{/* v6 .nd b: the memory used stands out. */}
+					{p.status !== 'new' && p.cpuPct != null ? (
+						<>
+							<b className="font-medium text-ink-2">{fmt(p.memBytes)}</b>
+							{partUse(p).slice(fmt(p.memBytes).length)}
+						</>
+					) : (
+						partUse(p)
+					)}
+				</span>
+				{p.exception == null && st.tone === 'err' && (
+					<span className="mt-0.5 block truncate text-tag font-medium text-err-ink">Keeps stopping</span>
+				)}
+			</button>
+		)
+	}
+
+	const lane = (key: string, title: string, items: ReactNode) => (
+		<div key={key} className="relative z-10 grid min-w-0 content-center gap-3">
+			<span className="absolute -top-6 left-0 text-tag font-medium whitespace-nowrap text-ink-3">
+				{title}
+			</span>
+			{items}
+		</div>
+	)
+
+	const switcher = (
+		<div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+			<span className="text-note text-ink-3">
+				{tooMany
+					? `${parts.length} parts: a list reads better than a map at this size.`
+					: 'Point at a line to see what it is.'}
+			</span>
+			<Seg
+				label="Show as"
+				small
+				value={view}
+				onChange={choose}
+				options={[
+					['map', 'Map'],
+					['list', 'List'],
+				]}
+			/>
+		</div>
+	)
+
+	const clickHint = pub
+		? `Only ${parts
+				.filter((p) => p.public)
+				.map((p) => p.name)
+				.join(' and ')} can be reached from the internet; the rest are private and found by name.`
+		: 'Nothing here is reached from the internet.'
+
+	return (
+		<div ref={wrapRef}>
+			{switcher}
+			{asList ? (
+				<ListView
+					parts={parts}
+					selected={selected}
+					onSelect={onSelect}
+					appName={appName}
+					narrow={narrow && view !== 'list'}
+				/>
+			) : (
+				<>
+					{/* biome-ignore lint/a11y/useSemanticElements: a drawing of positioned parts, not a form; a fieldset would bring a form's meaning. */}
+					<div
+						ref={mapRef}
+						role="group"
+						aria-label="The app's parts and what reaches what"
+						className="relative grid gap-x-11 gap-y-3.5 overflow-visible rounded-2xl bg-part px-5.5 pt-10 pb-5.5 map-dots"
+						style={{ gridTemplateColumns: `repeat(${lanes.length}, minmax(0, 1fr))` }}
+					>
+						<svg
+							className="pointer-events-none absolute inset-0 size-full overflow-visible"
+							viewBox={`0 0 ${size.w} ${size.h}`}
+							aria-hidden="true"
+						>
+							{lines.map((l) => (
+								<path
+									key={l.id}
+									data-wire={l.id}
+									d={l.d}
+									className={cn(
+										'fill-none transition-opacity',
+										l.bad ? 'stroke-err' : 'stroke-line-strong',
+										selected &&
+											!(near.has(l.id.split('>')[0]) && near.has(l.id.split('>')[1])) &&
+											'opacity-20',
+									)}
+									strokeWidth={1.6}
+									strokeDasharray={l.bad ? '5 5' : undefined}
+									style={{ pointerEvents: 'stroke' }}
+								>
+									<title>{l.label}</title>
+								</path>
+							))}
+						</svg>
+						{lanes.map((ln) =>
+							ln.key === 'visitors'
+								? lane(
+										ln.key,
+										ln.title,
+										<div
+											className={cn(
+												'relative z-10 flex items-center gap-1.5 text-ui font-medium text-ink-2',
+												dim('visitors') && 'opacity-30',
+											)}
+											data-part="visitors"
+											ref={(el) => {
+												if (el) nodeRefs.current.set('visitors', el)
+												else nodeRefs.current.delete('visitors')
+											}}
+										>
+											<UsersIcon className="size-4 text-ink-3" aria-hidden="true" />
+											Visitors
+										</div>,
+									)
+								: lane(ln.key, ln.title, ln.parts.map(node)),
+						)}
+					</div>
+					<p className="mt-2.5 text-note text-ink-3">
+						{clickHint}
+						<span className="ml-4">Click a part to open it.</span>
+					</p>
+				</>
+			)}
+		</div>
+	)
+}
+
+/** The parts as a list in two groups, with what each reaches and is reached by (the drawing's list). */
+function ListView({
+	parts,
+	selected,
+	onSelect,
+	appName,
+	narrow,
+}: {
+	parts: MapPart[]
+	selected: string | null
+	onSelect: (id: string) => void
+	appName?: string
+	/** The map is too narrow here, so this is the list for now. */
+	narrow: boolean
+}) {
+	const code = parts.filter((p) => !DATA_ROLES.includes(p.role))
+	const data = parts.filter((p) => DATA_ROLES.includes(p.role))
+	const groups = [
+		['Runs its code', code],
+		['Keeps its data', data],
+	] as const
 	return (
 		<>
-			{/* biome-ignore lint/a11y/useSemanticElements: a drawing of positioned parts, not a form; a fieldset would bring a form's meaning. */}
-			<div
-				role="group"
-				className="relative hidden overflow-hidden rounded-2xl bg-part map-dots md:block"
-				style={{ height: H }}
-				aria-label="The app's parts and what reaches what"
-			>
-				<svg
-					className="absolute inset-0 size-full"
-					viewBox={`0 0 1000 ${H}`}
-					preserveAspectRatio="none"
-					aria-hidden="true"
-				>
-					{wires.map((w) => {
-						const f = pos.get(w.from),
-							t = pos.get(w.to)
-						if (!f || !t) return null
-						const x1 = f.x * 10,
-							x2 = t.x * 10,
-							xm = (x1 + x2) / 2
-						return (
-							<path
-								key={w.id}
-								data-wire={w.id}
-								d={`M${x1},${f.y} C${xm},${f.y} ${xm},${t.y} ${x2},${t.y}`}
-								className={cn(
-									'fill-none transition-opacity',
-									w.bad ? 'stroke-err' : 'stroke-line-strong',
-									selected && !(near.has(w.from) && near.has(w.to)) && 'opacity-20',
-									selected && near.has(w.from) && near.has(w.to) && 'stroke-brand',
-								)}
-								strokeWidth={1.6}
-								strokeDasharray={w.bad ? '4 4' : undefined}
-								vectorEffect="non-scaling-stroke"
-							/>
-						)
-					})}
-					{/* Traffic moves along each healthy wire (v6 .flow); reduced motion keeps the still line. */}
-					{wires.map((w) => {
-						const f = pos.get(w.from),
-							t = pos.get(w.to)
-						if (!f || !t || w.bad || dim(w.from) || dim(w.to)) return null
-						const x1 = f.x * 10,
-							x2 = t.x * 10,
-							xm = (x1 + x2) / 2
-						return (
-							<path
-								key={`${w.id}:flow`}
-								d={`M${x1},${f.y} C${xm},${f.y} ${xm},${t.y} ${x2},${t.y}`}
-								className="wire-flow fill-none stroke-brand/70"
-								strokeWidth={2}
-								strokeDasharray="2 12"
-								vectorEffect="non-scaling-stroke"
-							/>
-						)
-					})}
-				</svg>
-				{cols.map((c) => (
-					<span
-						key={c}
-						className="absolute top-3 -translate-x-1/2 text-tag font-medium whitespace-nowrap text-ink-3"
-						style={{ left: `${xOf(c)}%` }}
-					>
-						{zone(c)}
-					</span>
-				))}
-				{pub && (
-					<div
-						className={cn(
-							'absolute -translate-x-1/2 -translate-y-1/2 text-ui text-ink-2',
-							dim('visitors') && 'opacity-30',
-						)}
-						style={{ left: `${xOf('visitors')}%`, top: H / 2 + 8 }}
-					>
-						<span className="flex items-center gap-1.5 font-medium">
-							<UsersIcon className="size-4 text-ink-3" aria-hidden="true" />
-							Visitors
-						</span>
-					</div>
-				)}
-				{parts.map((p) => {
-					const at = pos.get(p.id)
-					if (!at) return null
-					const st = partState(p)
-					return (
-						<button
-							key={p.id}
-							type="button"
-							aria-pressed={selected === p.id}
-							aria-label={`${p.name}, ${st.word}`}
-							title={`${st.word}. ${p.outside ? `${p.where ?? 'Off the server'}.` : p.public ? 'Reached from the internet.' : 'Private, found by name.'}${p.exception ? ` Exception: ${p.exception}` : ''}`}
-							onClick={() => onSelect(p.id)}
-							className={cn(
-								'absolute w-44 -translate-x-1/2 -translate-y-1/2 rounded-xl bg-bg px-2.75 py-2.25 text-left shadow-xs ring-1 ring-line-strong transition hover:ring-ink-3 aria-pressed:ring-2 aria-pressed:ring-brand',
-								st.tone === 'err' && 'ring-err',
-								p.outside && 'bg-transparent shadow-none ring-0 border border-dashed border-line-strong',
-								dim(p.id) && 'opacity-35',
-							)}
-							style={{ left: `${at.x}%`, top: at.y }}
-						>
-							<span className="flex items-center gap-1.75 text-more font-semibold">
-								<PartIcon role={p.role} />
-								<span className="truncate">{p.name}</span>
-								{p.exception && (
-									// v6: an exception is a flag in a soft warn box beside the name.
-									<span
-										className="grid size-5 shrink-0 place-items-center rounded-sm bg-warn-soft"
-										role="img"
-										aria-label={`Exception: ${p.exception}`}
-									>
-										<FlagIcon className="size-3 text-warn" aria-hidden="true" />
-									</span>
-								)}
-								{!p.outside && <Dot tone={st.tone} className="ml-auto" />}
-							</span>
-							{p.role === 'web' && p.replicas > 1 && (
-								<span className="mt-1 flex gap-1" role="img" aria-label={`${p.replicas} copies`}>
-									{Array.from({ length: p.replicas }, (_, i) => (
-										// biome-ignore lint/suspicious/noArrayIndexKey: copies are a fixed count that never reorders
-										<i key={i} className="size-1.5 rounded-full bg-brand" />
-									))}
-								</span>
-							)}
-							<span className="mt-0.5 block truncate text-tag text-ink-3">
-								{/* v6 .nd b: the memory used stands out. */}
-								{p.status !== 'new' && p.cpuPct != null ? (
-									<>
-										<b className="font-medium text-ink-2">{fmt(p.memBytes)}</b>
-										{partUse(p).slice(fmt(p.memBytes).length)}
-									</>
-								) : (
-									partUse(p)
-								)}
-							</span>
-						</button>
-					)
-				})}
-			</div>
-			<p className="mt-2.5 text-note text-ink-3 max-md:hidden">
-				{pub
-					? `Only ${parts
-							.filter((p) => p.public)
-							.map((p) => p.name)
-							.join(' and ')} can be reached from the internet; the rest are private and found by name.`
-					: 'Nothing here is reached from the internet.'}
-				<span className="ml-4">Click a part to open it.</span>
-			</p>
-			<ul className="divide-y divide-line md:hidden" aria-label="The app's parts">
-				{parts.map((p) => {
-					const st = partState(p)
-					return (
-						<li key={p.id}>
-							<button
-								type="button"
-								aria-pressed={selected === p.id}
-								aria-label={`${p.name}, ${st.word}`}
-								onClick={() => onSelect(p.id)}
-								className="flex min-h-13 w-full items-center gap-3.5 py-2.5 text-left aria-pressed:bg-sunken"
-							>
-								{/* v6 .plist: the part on the app's tinted tile, what it reaches, and its state in words. */}
-								<span
-									className="hue-tile grid size-6.5 shrink-0 place-items-center rounded-lg"
-									style={appName ? hueStyle(appHue(appName)) : undefined}
-								>
-									<PartIcon role={p.role} className="size-3.5 text-current" />
-								</span>
-								<span className="min-w-0 flex-1">
-									<b className="font-semibold">{p.name}</b>{' '}
-									<span className="text-note text-ink-3">{partUse(p)}</span>
-									<span className="block text-note text-ink-3">{reachLine(p, parts)}</span>
-								</span>
-								<span
-									className={cn(
-										'inline-flex shrink-0 items-center gap-1.5 text-more font-medium whitespace-nowrap',
-										INK[st.tone],
-									)}
-								>
-									<Dot tone={st.tone} />
-									{st.word}
-								</span>
-							</button>
+			{narrow && (
+				<p className="mb-2 text-note text-ink-3">
+					The map needs more room here, so this is the list. It comes back when there is room.
+				</p>
+			)}
+			<ul aria-label="The app's parts" className="grid gap-4">
+				{groups
+					.filter(([, g]) => g.length > 0)
+					.map(([title, g]) => (
+						<li key={title} className="grid">
+							<p className="mb-1 text-note font-medium text-ink-3">{title}</p>
+							<ul className="divide-y divide-line">
+								{g.map((p) => {
+									const st = partState(p)
+									return (
+										<li key={p.id}>
+											<button
+												type="button"
+												aria-pressed={selected === p.id}
+												aria-label={`${p.name}, ${st.word}`}
+												onClick={() => onSelect(p.id)}
+												className="flex min-h-13 w-full items-center gap-3.5 py-2.5 text-left aria-pressed:bg-sunken"
+											>
+												{/* v6 .plist: the part on the app's tinted tile, what it reaches, and its state in words. */}
+												<span
+													className="hue-tile grid size-6.5 shrink-0 place-items-center rounded-lg"
+													style={appName ? hueStyle(appHue(appName)) : undefined}
+												>
+													<PartIcon role={p.role} className="size-3.5 text-current" />
+												</span>
+												<span className="min-w-0 flex-1">
+													<b className="font-semibold">{p.name}</b>{' '}
+													<span className="text-note text-ink-3">{partUse(p)}</span>
+													<span className="block text-note text-ink-3">{reachLine(p, parts)}</span>
+												</span>
+												<span
+													className={cn(
+														'inline-flex shrink-0 items-center gap-1.5 text-more font-medium whitespace-nowrap',
+														INK[st.tone],
+													)}
+												>
+													<Dot tone={st.tone} />
+													{st.word}
+												</span>
+											</button>
+										</li>
+									)
+								})}
+							</ul>
 						</li>
-					)
-				})}
+					))}
 			</ul>
 		</>
 	)

@@ -164,20 +164,13 @@ describe('service page', () => {
 			[`POST ${W}/variables/v1/reveal`]: { body: { value: 'sk_live_51abc' } },
 		})
 		renderAt('/w1/apps/p1/variables')
-		const row = (await screen.findByText('STRIPE_SECRET_KEY', { selector: 'td *' })).closest(
-			'tr',
-		) as HTMLElement
-		expect(within(row).getByText('set')).toBeInTheDocument()
-		expect(within(row).getByText('Service')).toBeInTheDocument()
-		const shared = screen
-			.getAllByText('APP_ENV', { selector: 'td *' })
-			.map((x) => x.closest('tr') as HTMLElement)
-			.find((tr) => within(tr).queryByText('Environment, shared')) as HTMLElement
+		const row = (await screen.findByText('STRIPE_SECRET_KEY')).closest('li') as HTMLElement
+		expect(within(row).getByText('••••••••••••')).toBeInTheDocument()
+		const shared = screen.getByText('APP_ENV').closest('li') as HTMLElement
 		expect(within(shared).getByText('production')).toBeInTheDocument()
-		expect(within(shared).getByText('Environment, shared')).toBeInTheDocument()
 		expect(screen.queryByText('sk_live_51abc')).not.toBeInTheDocument()
 
-		await userEvent.click(within(row).getByRole('button', { name: 'Reveal STRIPE_SECRET_KEY' }))
+		await userEvent.click(within(row).getByRole('button', { name: 'Show STRIPE_SECRET_KEY' }))
 		expect(await screen.findByText('sk_live_51abc')).toBeInTheDocument()
 		expect(calls.some((c) => c.method === 'POST' && c.path === `${W}/variables/v1/reveal`)).toBe(true)
 	})
@@ -196,11 +189,9 @@ describe('service page', () => {
 			},
 		})
 		renderAt('/w1/apps/p1/variables')
-		const row = (await screen.findByText('STRIPE_SECRET_KEY', { selector: 'td *' })).closest(
-			'tr',
-		) as HTMLElement
-		expect(within(row).getByText('set')).toBeInTheDocument()
-		expect(within(row).queryByRole('button', { name: /Reveal/ })).not.toBeInTheDocument()
+		const row = (await screen.findByText('STRIPE_SECRET_KEY')).closest('li') as HTMLElement
+		expect(within(row).getByText('••••••••••••')).toBeInTheDocument()
+		expect(within(row).queryByRole('button', { name: /Show/ })).not.toBeInTheDocument()
 	})
 
 	it('staged bar counts and discards', async () => {

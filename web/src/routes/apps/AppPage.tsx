@@ -173,6 +173,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 									selected={selected}
 									onSelect={(x) => setSelected((s) => (s === x ? null : x))}
 									appName={p.name}
+									appId={p.id}
 								/>
 							)}
 							{selPart && (
