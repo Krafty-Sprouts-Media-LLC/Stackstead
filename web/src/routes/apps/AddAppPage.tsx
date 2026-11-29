@@ -247,7 +247,7 @@ function Page({
 	children: React.ReactNode
 }) {
 	return (
-		<div className={cn('mx-auto py-3', aside ? 'max-w-270' : 'max-w-200')}>
+		<div className={cn('mx-auto pt-3 pb-24', aside ? 'max-w-270' : 'max-w-200')}>
 			<header>
 				<h1 className="text-title font-semibold tracking-tight max-md:text-title-s">{title}</h1>
 				<p className="mt-1.5 text-ink-2 max-md:text-ui">{lead}</p>
@@ -333,10 +333,10 @@ function Choose({
 	const [parts, setParts] = useState<Part[]>(proposal.parts)
 	const [name, setName] = useState(proposal.name)
 	const [values, setValues] = useState<Record<string, string>>({})
-	// Needed variables the person chose to leave empty (#810).
-	const [empty, setEmpty] = useState<string[]>([])
 	const [domain, setDomain] = useState('')
-	const [ownDomain, setOwnDomain] = useState(false)
+	// Its address: Stackstead's own, the person's, or none (kept private).
+	const [address, setAddress] = useState<'stackstead' | 'own' | 'none'>('stackstead')
+	const ownDomain = address === 'own'
 	const [showAll, setShowAll] = useState(false)
 	const need = needMb(parts)
 	const fits = servers.map((s) => ({ ...s, fits: need <= s.freeMb }))
@@ -346,16 +346,22 @@ function Choose({
 		if (!fits.find((s) => s.id === server)?.fits) setServer(firstFit?.id ?? '')
 	}, [fits, server, firstFit])
 	const needs = proposal.variables.filter((v) => v.state === 'need')
-	// Only a variable the person chose to leave empty, one by one, counts as
-	// left empty; one the file calls required never does (#895).
-	const skipped = (v: Var) => !v.required && empty.includes(v.name)
-	const missing = needs.find((v) => !values[v.name]?.trim() && !skipped(v))
-	const left = needs.filter((v) => !values[v.name]?.trim() && !skipped(v)).length
-	const web = parts.find((p) => p.public)
+	// Only a variable the file calls required stops the deploy while it is
+	// empty (#895). Any other can be left empty from this page, and the app
+	// starts without it (#803).
+	const blocks = (v: Var) => !!v.required && !values[v.name]?.trim()
+	const missing = needs.find(blocks)
+	const left = needs.filter(blocks).length
+	const emptied = needs.filter((v) => !v.required && !values[v.name]?.trim())
 	const change = (n: string, c: Partial<Part>) =>
 		setParts((ps) => ps.map((p) => (p.name === n ? { ...p, ...c } : p)))
+	// With no address nothing is public: the parts are made private.
+	const sent = address === 'none' ? parts.map((p) => ({ ...p, public: false })) : parts
+	const web = sent.find((p) => p.public)
+	// Whether the app has a web part at all, to offer an address.
+	const hasWeb = proposal.parts.some((p) => p.public)
 	// A part on the web must say its port before anything is made.
-	const noPort = parts.find((p) => p.public && p.kind === 'build' && !p.port)
+	const noPort = sent.find((p) => p.public && p.kind === 'build' && !p.port)
 	const [deploymentId, setDeploymentId] = useState<string | null>(null)
 	// What is already done, so a step that fails (the domain, say) is tried
 	// again on its own, without making the app twice.
@@ -369,7 +375,14 @@ function Choose({
 			if (!m) {
 				m = await api<Made>(`/api/v1/workspaces/${w.id}/apps`, {
 					method: 'POST',
-					body: { repo: proposal.repo, name, serverId: server, parts, values, empty },
+					body: {
+						repo: proposal.repo,
+						name,
+						serverId: server,
+						parts: sent,
+						values,
+						empty: emptied.map((v) => v.name),
+					},
 				})
 				setMade(m)
 			}
@@ -438,7 +451,7 @@ function Choose({
 	const deploy = (
 		<Button
 			// A long variable name wraps inside the button, never past it (#803).
-			className="h-auto min-h-9 w-full py-2 text-center whitespace-normal"
+			className="h-auto min-h-9 w-full py-2 text-center break-words whitespace-normal"
 			variant={missing || noPort || !server ? 'outline' : 'default'}
 			disabled={!server || go.isPending}
 			onClick={() => {
@@ -483,14 +496,18 @@ function Choose({
 						['Memory', size(need)],
 						[
 							'Address',
-							web ? (ownDomain ? domain.trim() || 'Your domain' : 'Its Stackstead address') : 'None',
+							web
+								? ownDomain
+									? domain.trim() || 'Your domain'
+									: 'Its Stackstead address'
+								: 'None, kept private',
 						],
 						[
 							'Variables',
 							missing
-								? `${left} still need you`
-								: needs.some(skipped)
-									? `All set, ${needs.filter(skipped).length} left empty`
+								? `${left} still ${left === 1 ? 'needs' : 'need'} you`
+								: emptied.length
+									? `All set, ${emptied.length} left empty`
 									: 'All set',
 						],
 						...(todo.length
@@ -525,8 +542,15 @@ function Choose({
 					</FormError>
 				</div>
 			) : (
+				// Said once, and true: never "ready" while a value is still missing (#803).
 				<p className="mt-2 text-center text-note text-ink-3">
-					{!server ? 'Add a server, or make its parts smaller.' : 'Everything else is ready.'}
+					{!server
+						? 'Add a server, or make its parts smaller.'
+						: noPort
+							? `Say which port ${noPort.name} answers on, and it is ready.`
+							: missing
+								? `Give ${left === 1 ? 'it' : 'them'} a value and it is ready to deploy.`
+								: 'Everything else is ready.'}
 				</p>
 			)}
 		</div>
@@ -575,12 +599,10 @@ function Choose({
 					title="Left out, the Stackstead way"
 					hint="A part whose only job Stackstead already does, once, for every app, is left out. Each thing it did is shown with where it goes now. Keeping it is allowed; it is then an exception, marked on the app and counted on Home."
 				>
-					{out.map((p, i) => (
+					{out.map((p) => (
 						<LeftOutCard
 							key={p.name}
 							part={p}
-							app={name}
-							todo={i === out.findIndex((o) => o.kind === 'left-out') ? todo : []}
 							onKeep={(keep) =>
 								change(p.name, {
 									kind: keep ? (p.dockerfile ? 'build' : 'image') : 'left-out',
@@ -622,17 +644,18 @@ function Choose({
 				)}
 			</Section>
 
-			{web && (
+			{hasWeb && (
 				<Section title="Its address">
 					<Seg
 						small
 						label="Its address"
-						value={ownDomain ? 'own' : 'stackstead'}
+						value={address}
 						options={[
 							['stackstead', 'A Stackstead address'],
 							['own', 'My own domain'],
+							['none', 'None, keep it private'],
 						]}
-						onChange={(v) => setOwnDomain(v === 'own')}
+						onChange={(v) => setAddress(v as 'stackstead' | 'own' | 'none')}
 					/>
 					{ownDomain ? (
 						<div className="mt-3 grid max-w-115 gap-1.5">
@@ -647,6 +670,10 @@ function Choose({
 								once it points here; until then {proposal.name} answers on its Stackstead address.
 							</p>
 						</div>
+					) : address === 'none' ? (
+						<p className="mt-3 text-note text-ink-3">
+							No address: {proposal.name} is reached only by its own parts. You can give it one later.
+						</p>
 					) : (
 						<p className="mt-3 flex items-center gap-2 text-ui">
 							<LockIcon className="size-4 text-ok-ink" aria-hidden="true" />
@@ -683,53 +710,38 @@ function Choose({
 			<Section title="What it needs" count={`${proposal.variables.length} variables in .env.example`}>
 				<p className="flex flex-wrap gap-x-4 gap-y-1 text-note">{tally(proposal)}</p>
 				<div className="mt-3.5 grid gap-1">
-					{needs.map((v) => {
-						const isEmpty = skipped(v)
-						const toggle = () => setEmpty((e) => (isEmpty ? e.filter((n) => n !== v.name) : [...e, v.name]))
-						return (
-							<div key={v.name} className="grid items-center gap-x-3.5 gap-y-1 py-2 sm:grid-cols-5">
-								<label htmlFor={`var-${v.name}`} className="min-w-0 sm:col-span-2">
-									<span className="font-mono font-medium">{v.name}</span>
-									{v.required && <Tag className="ml-2 bg-warn-soft text-warn-ink">Needed</Tag>}
-									{v.required && (
-										<span className="block text-note text-ink-3">
-											{v.reason ?? `${name} cannot start without it.`}
-										</span>
-									)}
-									{v.note && <span className="block text-note text-ink-3">{v.note}</span>}
-								</label>
-								{isEmpty ? (
-									// #810: an optional key need not stop the first deploy.
-									<p className="text-note text-ink-3 sm:col-span-3">
-										Left empty: {name} starts without it; set it later in Variables.{' '}
-										<button type="button" className={ULINK} onClick={toggle}>
-											Give it a value
-										</button>
-									</p>
+					{needs.map((v) => (
+						<div key={v.name} className="grid items-center gap-x-3.5 gap-y-1 py-2 sm:grid-cols-5">
+							<label htmlFor={`var-${v.name}`} className="min-w-0 sm:col-span-2">
+								<span className="font-mono font-medium break-all">{v.name}</span>
+								{v.required ? (
+									<Tag className="ml-2 bg-warn-soft text-warn-ink">Needed</Tag>
 								) : (
-									<div className="flex items-center gap-2.5 sm:col-span-3">
-										<Input
-											id={`var-${v.name}`}
-											type="password"
-											className={cn(
-												'min-w-0 flex-1 font-mono',
-												!values[v.name]?.trim() && 'ring-1 ring-warn/55',
-											)}
-											autoComplete="off"
-											placeholder="Paste it here"
-											value={values[v.name] ?? ''}
-											onChange={(e) => setValues((x) => ({ ...x, [v.name]: e.target.value }))}
-										/>
-										{!values[v.name]?.trim() && !v.required && (
-											<button type="button" className={cn(ULINK, 'shrink-0 text-note')} onClick={toggle}>
-												Leave it empty
-											</button>
-										)}
-									</div>
+									<Tag className="ml-2">Optional</Tag>
 								)}
+								{v.required && (
+									<span className="block text-note text-ink-3">
+										{v.reason ?? `${name} cannot start without it.`}
+									</span>
+								)}
+								{v.note && <span className="block text-note text-ink-3">{v.note}</span>}
+							</label>
+							<div className="sm:col-span-3">
+								<Input
+									id={`var-${v.name}`}
+									type="password"
+									className={cn(
+										'min-w-0 font-mono',
+										v.required && !values[v.name]?.trim() && 'ring-1 ring-warn/55',
+									)}
+									autoComplete="off"
+									placeholder={v.required ? 'Paste it here' : 'Leave it empty, or paste it'}
+									value={values[v.name] ?? ''}
+									onChange={(e) => setValues((x) => ({ ...x, [v.name]: e.target.value }))}
+								/>
 							</div>
-						)
-					})}
+						</div>
+					))}
 					{needs.length === 0 && (
 						<p className="text-ui text-ink-2">Nothing: Stackstead fills in everything.</p>
 					)}
@@ -815,17 +827,25 @@ function Decided({ title, note, on }: { title: React.ReactNode; note: string; on
 	)
 }
 
+/** How many variables a state has; those needing a value are split into the ones the app requires and the optional ones (#803). */
+function countOf(p: Proposal, k: string): number {
+	if (k === 'need') return p.variables.filter((v) => v.state === 'need' && v.required).length
+	if (k === 'optional') return p.variables.filter((v) => v.state === 'need' && !v.required).length
+	return p.variables.filter((v) => v.state === k).length
+}
+
 /** How many variables each state has, as the drawing's line under "What it needs". */
 function tally(p: Proposal) {
 	const word: Record<string, string> = {
 		need: 'need you',
+		optional: 'optional',
 		set: 'set by Stackstead',
 		default: 'keep their defaults',
 		empty: 'left empty',
 		out: 'left out',
 	}
 	return Object.keys(word)
-		.map((k) => [k, p.variables.filter((v) => v.state === k).length] as const)
+		.map((k) => [k, countOf(p, k)] as const)
 		.filter(([, n]) => n > 0)
 		.map(([k, n]) => (
 			<span key={k}>

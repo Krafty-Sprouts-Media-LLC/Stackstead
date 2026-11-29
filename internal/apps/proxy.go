@@ -45,9 +45,16 @@ func proxyFiles(f files, context string) []string {
 }
 
 // proxyDid reads a proxy's configuration and says what it did, and what of
-// that only the app can do (its To do).
+// that only the app can do (its To do). Each thing it did is one line,
+// "what it did: where it goes now"; one that leaves a To do ends in that To
+// do, so the page shows one row for it and not two (#803).
 func proxyDid(conf string) (did, todo []string) {
 	lower := strings.ToLower(conf)
+	// left says a thing the proxy did that only the app can do now.
+	left := func(job, item string) {
+		did = append(did, job+": To do: "+item)
+		todo = append(todo, item)
+	}
 	if strings.Contains(lower, "gzip on") || strings.Contains(lower, "encode ") || strings.Contains(lower, "brotli on") {
 		did = append(did, "It compressed what it sent: Stackstead's proxy does this.")
 	}
@@ -71,25 +78,21 @@ func proxyDid(conf string) (did, todo []string) {
 		if mb <= 100 {
 			did = append(did, fmt.Sprintf("It allowed uploads up to %d MB: Stackstead allows 100 MB.", mb))
 		} else {
-			did = append(did, fmt.Sprintf("It allowed uploads up to %d MB: Stackstead allows 100 MB.", mb))
-			todo = append(todo, fmt.Sprintf("Uploads over 100 MB (its proxy allowed %d MB) need a higher limit on the app's address, once Stackstead offers one, or uploads sent in parts.", mb))
+			left(fmt.Sprintf("It allowed uploads up to %d MB", mb),
+				fmt.Sprintf("Uploads over 100 MB (its proxy allowed %d MB) need a higher limit on the app's address, once Stackstead offers one, or uploads sent in parts.", mb))
 		}
 	}
 	if strings.Contains(lower, "expires ") || strings.Contains(lower, "cache-control") {
-		did = append(did, "It set cache headers for some files.")
-		todo = append(todo, "Set cache headers (Cache-Control) for static files in the app itself; its proxy did this.")
+		left("It set cache headers for some files", "Set cache headers (Cache-Control) for static files in the app itself; its proxy did this.")
 	}
 	if strings.Contains(lower, `location ~ /\.`) || strings.Contains(lower, "location ~ /.") {
-		did = append(did, "It blocked hidden files (.env and the like).")
-		todo = append(todo, "Make sure the app never serves hidden files such as .env; its proxy blocked them.")
+		left("It blocked hidden files (.env and the like)", "Make sure the app never serves hidden files such as .env; its proxy blocked them.")
 	}
 	if staticRe.MatchString(conf) {
-		did = append(did, "It served some files straight from disk.")
-		todo = append(todo, "Serve those static files from the app itself; its proxy served them from disk.")
+		left("It served some files straight from disk", "Serve those static files from the app itself; its proxy served them from disk.")
 	}
 	if rewriteRe.MatchString(conf) {
-		did = append(did, "It rewrote or redirected some addresses.")
-		todo = append(todo, "Do its rewrites and redirects in the app; its proxy did them.")
+		left("It rewrote or redirected some addresses", "Do its rewrites and redirects in the app; its proxy did them.")
 	}
 	if strings.Contains(lower, "healthz") {
 		did = append(did, "It answered /healthz itself: the app answers its own health check.")

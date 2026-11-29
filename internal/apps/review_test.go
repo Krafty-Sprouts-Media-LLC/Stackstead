@@ -51,8 +51,8 @@ func TestUnofferedDatabaseVersions(t *testing.T) {
 	if d := part(t, p, "db"); d.Version != "18" {
 		t.Fatalf("postgres version %q, want 18", d.Version)
 	}
-	if !strings.Contains(found(p), "Redis 7 is not one Stackstead runs: it runs Redis 8") {
-		t.Fatalf("found %q", found(p))
+	if len(p.Warnings) == 0 || !strings.Contains(strings.Join(p.Warnings, "\n"), "Redis 7 is not one Stackstead runs: it runs Redis 8") {
+		t.Fatalf("warnings %q", p.Warnings)
 	}
 }
 

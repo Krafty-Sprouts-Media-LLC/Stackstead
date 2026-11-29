@@ -16,6 +16,15 @@ import (
 // proxies are images whose job Stackstead's own proxy does.
 var proxies = map[string]bool{"nginx": true, "traefik": true, "caddy": true, "haproxy": true}
 
+// backing are images that hold data or queue work for the app and are never
+// a web page: they stay private, and each has the memory it needs to be
+// useful (ClickHouse killed at 256 MB is the usual first failure, #803).
+// 0 keeps the usual default.
+var backing = map[string]int{
+	"clickhouse-server": 1024, "clickhouse": 1024, "elasticsearch": 1024, "opensearch": 1024,
+	"memcached": 0, "rabbitmq": 0, "mysql": 512, "mariadb": 512, "mongo": 512,
+}
+
 var refName = regexp.MustCompile(`\$\{?([A-Za-z_][A-Za-z0-9_]*)`)
 
 // imageName is an image's last path part without its registry: "nginx".
@@ -115,8 +124,8 @@ func fromCompose(ctx context.Context, p *Proposal, f files, file []byte, readFil
 			d := databases[ps.Name]
 			x.Kind, x.Engine, x.Version = KindDatabase, d.Engine, offered(d.Engine, d.Version)
 			if x.Version != d.Version {
-				p.Found = append(p.Found, fmt.Sprintf("%s %s is not one Stackstead runs: it runs %s %s. Make it a plain part to keep %s.",
-					engineName(d.Engine), d.Version, engineName(d.Engine), x.Version, d.Version))
+				// A choice to make, so amber, never a tick (#803).
+				p.Warnings = append(p.Warnings, notOffered(d.Engine, d.Version, x.Version))
 			}
 			x.What = "A " + engineName(d.Engine) + " Stackstead runs: backed up every night, with upgrades offered when they are safe"
 			if x.MemoryMB == 0 {
@@ -136,11 +145,12 @@ func fromCompose(ctx context.Context, p *Proposal, f files, file []byte, readFil
 			x.Kind, x.Image, x.Tag = KindImage, ps.Image, ps.Tag
 			x.What = "`" + ps.Image + ":" + ps.Tag + "` as it comes"
 			if x.MemoryMB == 0 {
-				x.MemoryMB = 256
+				x.MemoryMB = max(256, backing[imageName(ps.Image)])
 			}
 		}
 		// The planner makes a published port the web port: those answer on the web.
-		x.Public = ps.Settings.Port > 0 && x.Kind != KindDatabase && x.Kind != KindLeftOut
+		_, store := backing[imageName(ps.Image)]
+		x.Public = ps.Settings.Port > 0 && x.Kind != KindDatabase && x.Kind != KindLeftOut && !(x.Kind == KindImage && store)
 		p.Parts = append(p.Parts, x)
 	}
 	// What a proxy fronted is public; with none public yet, the first part
@@ -176,6 +186,16 @@ func fromCompose(ctx context.Context, p *Proposal, f files, file []byte, readFil
 		}
 	}
 	return true
+}
+
+// notOffered says a database version is not one Stackstead runs, and which
+// it runs instead. A tag with no number (alpine, latest) names no version.
+func notOffered(engine, version, runs string) string {
+	name := engineName(engine)
+	if version == "" || version[0] < '0' || version[0] > '9' {
+		return fmt.Sprintf("Its %s is not one Stackstead runs: it runs %s %s. Make it a plain part to keep its own.", name, name, runs)
+	}
+	return fmt.Sprintf("%s %s is not one Stackstead runs: it runs %s %s. Make it a plain part to keep %s.", name, version, name, runs, version)
 }
 
 // offered is the version Stackstead runs nearest a file's: the same when

@@ -98,8 +98,14 @@ describe('matchRepos', () => {
 })
 
 describe('Add an app', () => {
-	it('reads Happy and deploys it once FAL_KEY has a value', async () => {
+	it('reads Happy and deploys it once FAL_KEY, which it requires, has a value', async () => {
 		const calls = api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: { ...happy, variables: [{ name: 'FAL_KEY', state: 'need', note: '', required: true }] },
+					servers: [test01],
+				},
+			},
 			'POST /api/v1/workspaces/w1/apps': {
 				body: {
 					projectId: 'p1',
@@ -156,7 +162,7 @@ describe('Add an app', () => {
 		expect(o.refetchOnWindowFocus).toBe(false)
 	})
 
-	it('an optional key can be left empty, and the deploy goes ahead without it (#810)', async () => {
+	it('an optional key never stops the deploy: it goes ahead with the key empty (#803, #810)', async () => {
 		const calls = api({
 			'POST /api/v1/workspaces/w1/apps': {
 				body: {
@@ -173,8 +179,8 @@ describe('Add an app', () => {
 		renderAt('/w1/new/app')
 		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
 		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
-		await userEvent.click(await screen.findByRole('button', { name: 'Leave it empty' }))
-		expect(screen.getByText(/Left empty: Happy starts without it/)).toBeInTheDocument()
+		// FAL_KEY is optional: said so, left empty, and Deploy is already there.
+		expect(await screen.findByText('Optional')).toBeInTheDocument()
 		expect(screen.getByText('All set, 1 left empty')).toBeInTheDocument()
 		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
 		await waitFor(() =>
@@ -184,6 +190,114 @@ describe('Add an app', () => {
 				empty: ['FAL_KEY'],
 			}),
 		)
+	})
+
+	it('an optional key given a value is sent with it, not as empty', async () => {
+		const calls = api({
+			'POST /api/v1/workspaces/w1/apps': {
+				body: {
+					projectId: 'p1',
+					environmentId: 'e1',
+					groupId: 'g1',
+					serviceIds: ['v1'],
+					databaseIds: [],
+					services: { app: 'v1' },
+				},
+			},
+			'POST /api/v1/workspaces/w1/groups/g1/deploy': { body: { deploymentId: 'd1' } },
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		await userEvent.type(await screen.findByLabelText(/FAL_KEY/), 'fal-123')
+		expect(screen.getByText('All set')).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await waitFor(() =>
+			expect(
+				calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')?.body,
+			).toMatchObject({ values: { FAL_KEY: 'fal-123' }, empty: [] }),
+		)
+	})
+
+	it('the Summary never says everything is ready while a value is missing (#803)', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: {
+						...happy,
+						variables: [
+							{
+								name: 'CLICKHOUSE_PASSWORD_FOR_THE_ANALYTICS_DATABASE',
+								state: 'need',
+								note: '',
+								required: true,
+							},
+							{ name: 'JWT_SECRET', state: 'need', note: '', required: true },
+							{ name: 'UNSPLASH_KEY', state: 'need', note: '' },
+						],
+					},
+					servers: [test01],
+				},
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		// Two are required; the optional one is not counted.
+		expect(await screen.findByText('2 still need you')).toBeInTheDocument()
+		const button = screen.getByRole('button', { name: '2 variables still need a value' })
+		// A long name wraps inside the button, never past the column.
+		expect(button).toHaveClass('whitespace-normal', 'break-words')
+		expect(screen.queryByText('Everything else is ready.')).not.toBeInTheDocument()
+		expect(screen.getByText('Give them a value and it is ready to deploy.')).toBeInTheDocument()
+	})
+
+	it('names the one variable that is missing, and the line under it agrees (#803)', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: {
+						...happy,
+						variables: [{ name: 'CLICKHOUSE_PASSWORD', state: 'need', note: '', required: true }],
+					},
+					servers: [test01],
+				},
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		expect(await screen.findByText('1 still needs you')).toBeInTheDocument()
+		expect(
+			screen.getByRole('button', { name: 'CLICKHOUSE_PASSWORD still needs a value' }),
+		).toBeInTheDocument()
+		expect(screen.queryByText('Everything else is ready.')).not.toBeInTheDocument()
+	})
+
+	it('"None, keep it private" makes every part private and asks for no domain (#803)', async () => {
+		const calls = api({
+			'POST /api/v1/workspaces/w1/apps': {
+				body: {
+					projectId: 'p1',
+					environmentId: 'e1',
+					groupId: 'g1',
+					serviceIds: ['v1'],
+					databaseIds: [],
+					services: { app: 'v1' },
+				},
+			},
+			'POST /api/v1/workspaces/w1/groups/g1/deploy': { body: { deploymentId: 'd1' } },
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		await userEvent.click(await screen.findByRole('radio', { name: 'None, keep it private' }))
+		expect(screen.getByText('None, kept private')).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await waitFor(() => {
+			const body = calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')
+				?.body as {
+				parts: { name: string; public: boolean }[]
+			}
+			expect(body.parts.find((p) => p.name === 'app')?.public).toBe(false)
+		})
+		expect(calls.some((c) => c.path.endsWith('/domains'))).toBe(false)
 	})
 
 	it('waits for the port of a part on the web (review 14)', async () => {
@@ -252,7 +366,10 @@ describe('Add an app', () => {
 							{
 								...happy.parts[1],
 								dockerfile: 'nginx/Dockerfile',
-								did: ["It compressed what it sent: Stackstead's proxy does this."],
+								did: [
+									"It compressed what it sent: Stackstead's proxy does this.",
+									'It set cache headers for some files: To do: Set cache headers (Cache-Control) for static files in the app itself; its proxy did this.',
+								],
 							},
 						],
 						todo: [
@@ -266,7 +383,9 @@ describe('Add an app', () => {
 		renderAt('/w1/new/app')
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
 		expect(await screen.findByText(/It compressed what it sent/)).toBeInTheDocument()
-		expect(screen.getByText(/Set cache headers \(Cache-Control\)/)).toBeInTheDocument()
+		// One row for it, ending in its To do; never a second "Left for Happy" row (#803).
+		expect(screen.getAllByText(/Set cache headers \(Cache-Control\)/)).toHaveLength(1)
+		expect(screen.queryByText(/Left for Happy/)).not.toBeInTheDocument()
 		expect(screen.getByRole('switch', { name: 'Keep nginx anyway' })).not.toBeChecked()
 	})
 
@@ -345,16 +464,14 @@ describe('Add an app', () => {
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
 		expect(await screen.findByText('choose a database password')).toBeInTheDocument()
 		expect(screen.getAllByText('Needed')).toHaveLength(2)
-		// Only the optional one can be left empty.
-		expect(screen.getAllByRole('button', { name: 'Leave it empty' })).toHaveLength(1)
+		// The optional one is marked so, and is never in the way.
+		expect(screen.getAllByText('Optional')).toHaveLength(1)
 		await userEvent.type(document.getElementById('var-POSTGRES_PASSWORD') as HTMLElement, 'hunter2hunter2')
-		expect(screen.queryByText(/Left empty:/)).not.toBeInTheDocument()
 		// JWT_SECRET is still empty, so there is no Deploy yet.
 		expect(screen.queryByRole('button', { name: /^Deploy Happy/ })).not.toBeInTheDocument()
-		expect(screen.getByRole('button', { name: /2 variables still need a value/ })).toBeInTheDocument()
-		await userEvent.click(screen.getByRole('button', { name: 'Leave it empty' }))
-		expect(screen.getAllByText(/Left empty:/)).toHaveLength(1)
-		expect(screen.queryByRole('button', { name: /^Deploy Happy/ })).not.toBeInTheDocument()
+		expect(screen.getByRole('button', { name: 'JWT_SECRET still needs a value' })).toBeInTheDocument()
+		await userEvent.type(document.getElementById('var-JWT_SECRET') as HTMLElement, 'jwt-secret-value')
+		expect(screen.getByRole('button', { name: /^Deploy Happy/ })).toBeInTheDocument()
 	})
 
 	it('with its data from Dokploy, starts nothing and opens the move', async () => {
