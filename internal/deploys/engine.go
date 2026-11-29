@@ -135,6 +135,9 @@ type Request struct {
 	copyFrom      uuid.UUID            // a server holding the built images, to copy them from when missing
 	tags          map[uuid.UUID]string // a tag for each service (promote: each part's own exact image, #137)
 	snapshotSelf  bool                 // a PostgreSQL part deployed itself gets a snapshot first, as linked ones do (#710)
+	batch         *uuid.UUID           // the deploy of an app this deployment is one of (#901)
+	rollbackOf    *uuid.UUID           // the deployment a rollback brings back
+	takenAlong    map[uuid.UUID]bool   // new databases an earlier deployment of the same batch takes along
 }
 
 // Engine runs deploys.
@@ -378,6 +381,7 @@ func (e *Engine) Create(ctx context.Context, q db.Querier, req Request) (uuid.UU
 		if err != nil {
 			return uuid.Nil, err
 		}
+		more = slices.DeleteFunc(more, func(m services.Service) bool { return req.takenAlong[m.ID] })
 		for _, m := range more {
 			if req.along == nil {
 				req.along = map[uuid.UUID]bool{}
@@ -420,7 +424,7 @@ func (e *Engine) Create(ctx context.Context, q db.Querier, req Request) (uuid.UU
 	}
 	id, err := Create(ctx, q, Deployment{WorkspaceID: req.WorkspaceID, EnvironmentID: envID, GroupID: req.GroupID, ServiceID: req.ServiceID,
 		ServiceIDs: ids, Trigger: req.Trigger, Tag: shown, StartedBy: req.Actor.Label, StartedByUser: personBehind(req.Actor), Source: source, CommitSHA: req.Commit, CommitMessage: req.CommitMessage,
-		Images: req.images, Delivery: req.Delivery, Label: req.label})
+		Images: req.images, Delivery: req.Delivery, Label: req.label, BatchID: req.batch, RollbackOf: req.rollbackOf})
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -1661,9 +1665,10 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 			// Then one deployment for each destination deploy group, so its
 			// release step runs once, and one for each part on its own.
 			var ids []uuid.UUID
+			batch := uuid.Must(uuid.NewV7()) // one deploy of the app, in the Deployments tab (#901)
 			for _, key := range order {
 				u := units[key]
-				req := Request{WorkspaceID: c.WorkspaceID, Trigger: TriggerPromote, Actor: c.Actor, Source: "from " + src.Name, Commit: u.commit, tags: u.tags}
+				req := Request{WorkspaceID: c.WorkspaceID, Trigger: TriggerPromote, Actor: c.Actor, Source: "from " + src.Name, Commit: u.commit, tags: u.tags, batch: &batch}
 				if u.group != nil {
 					req.GroupID = u.group
 				} else {
@@ -1710,98 +1715,13 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 			if err != nil {
 				return actions.Result{}, err
 			}
-			if old.Status != StatusSucceeded || old.Snapshot == nil {
-				return actions.Result{}, actions.Invalid("Only a deployment that succeeded can be rolled back to.")
-			}
-			var snaps map[uuid.UUID]ServiceSnapshot
-			if err := json.Unmarshal(old.Snapshot, &snaps); err != nil {
+			req, summary, err := e.rollbackRequest(ctx, tx, c, old, in.How)
+			if err != nil {
 				return actions.Result{}, err
-			}
-			if in.How != "" && in.How != "copy" && in.How != "rebuild" {
-				return actions.Result{}, actions.Invalid("Choose how to bring the image back: copy it from another server, or rebuild it from its commit.")
-			}
-			req := Request{WorkspaceID: c.WorkspaceID, GroupID: old.GroupID, ServiceID: old.ServiceID, ServiceIDs: old.ServiceIDs, Trigger: TriggerRollback, Actor: c.Actor, rollback: snaps}
-			// The snapshot runs for the parts it has that are still there, in
-			// the group each is in now, or on its own: a part that left the
-			// group the deploy was made in is not refused for it (#892).
-			if err := e.rollbackTargets(ctx, tx, &req, old, snaps); err != nil {
-				return actions.Result{}, err
-			}
-			svcs, _, _ := targets(ctx, tx, req)
-			summary := "Rolled back " + serviceNames(svcs) + " to " + old.Tag
-
-			// Images built from Git run as they were: the server is asked
-			// whether it still has each one, by its image ID.
-			built := map[uuid.UUID]BuiltImage{}
-			for id, b := range old.Images {
-				if _, ok := snaps[id]; ok && b.Digest != "" {
-					b.CheckRunID = 0
-					built[id] = b
-				}
-			}
-			if len(built) > 0 {
-				var server uuid.UUID
-				var serverName string
-				if err := tx.QueryRow(ctx, `select s.id, s.name from environments e join servers s on s.id = e.server_id where e.id = $1`, old.EnvironmentID).Scan(&server, &serverName); err != nil {
-					return actions.Result{}, err
-				}
-				missing, err := e.missingImages(ctx, server, built)
-				if err != nil {
-					return actions.Result{}, actions.Invalid("The server " + serverName + " is not connected, so it cannot be asked whether it still has the image to roll back to. Check it in Servers.")
-				}
-				if len(missing) > 0 {
-					var names, commits, digests []string
-					for _, s := range svcs {
-						if missing[s.ID] {
-							names = append(names, s.Name)
-							commits = append(commits, short(built[s.ID].Commit))
-							digests = append(digests, built[s.ID].Digest)
-						}
-					}
-					switch in.How {
-					case "":
-						held, err := serversWith(ctx, tx, c.WorkspaceID, server, digests)
-						if err != nil {
-							return actions.Result{}, err
-						}
-						from := []string{}
-						for _, h := range held {
-							from = append(from, h.name)
-						}
-						return actions.Result{}, &ImageMissingError{Service: strings.Join(names, ", "), Commit: strings.Join(slices.Compact(commits), ", "),
-							Server: serverName, Choices: []string{"copy", "rebuild"}, CopyFrom: from}
-					case "copy":
-						held, err := serversWith(ctx, tx, c.WorkspaceID, server, digests)
-						if err != nil {
-							return actions.Result{}, err
-						}
-						if len(held) == 0 {
-							return actions.Result{}, actions.Invalid("No other server has this image. Rebuild it from its commit instead.")
-						}
-						req.copyFrom = held[0].id
-						summary += ", copied from " + held[0].name
-					case "rebuild":
-						for id := range missing {
-							b := built[id]
-							b.Image, b.Digest = "", ""
-							built[id] = b
-						}
-						shown := strings.Join(slices.Compact(commits), ", ")
-						req.label = "Rebuilt " + shown + " (not the original image)"
-						summary += ", rebuilt from " + shown + ", not the original image"
-					}
-				}
-				req.images, req.Commit = built, old.CommitSHA
 			}
 			id, err := e.Create(ctx, tx, req)
 			if err != nil {
 				return actions.Result{}, err
-			}
-			summary += fmt.Sprintf(" (deployment of %s). Database changes were not undone, and variables keep their current values.", old.CreatedAt.Format("2 Jan 15:04"))
-			for _, s := range svcs {
-				if note := crossSources(s, built[s.ID], snaps[s.ID], "this runs"); note != "" {
-					summary += " " + note + "."
-				}
 			}
 			return actions.Result{
 				Output:      map[string]any{"deploymentId": id},
@@ -1811,6 +1731,7 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 		},
 	})
 
+	e.registerBatchActions(reg)
 	e.registerPipelineActions(reg)
 	e.registerSnapshotActions(reg)
 	e.registerRestartActions(reg)
@@ -2001,6 +1922,9 @@ func refuseOverlap(ctx context.Context, q db.Querier, req Request) error {
 	if err != nil {
 		return err
 	}
+	// A database an earlier deployment of the same deploy takes along is that
+	// one's to start, not an overlap.
+	more = slices.DeleteFunc(more, func(m services.Service) bool { return req.takenAlong[m.ID] })
 	ids := make([]uuid.UUID, 0, len(svcs)+len(more))
 	for _, s := range append(svcs, more...) {
 		ids = append(ids, s.ID)
@@ -2097,4 +2021,100 @@ func (e *Engine) rollbackTargets(ctx context.Context, q db.Querier, req *Request
 		req.ServiceID, req.ServiceIDs = &here[0], nil
 	}
 	return nil
+}
+
+// rollbackRequest is the deploy that brings back what old ran, and what the
+// Activity says of it. how is copy or rebuild, for an image built from Git
+// that is no longer on the server.
+func (e *Engine) rollbackRequest(ctx context.Context, tx pgx.Tx, c actions.Call, old Deployment, how string) (Request, string, error) {
+	if old.Status != StatusSucceeded || old.Snapshot == nil {
+		return Request{}, "", actions.Invalid("Only a deployment that succeeded can be rolled back to.")
+	}
+	var snaps map[uuid.UUID]ServiceSnapshot
+	if err := json.Unmarshal(old.Snapshot, &snaps); err != nil {
+		return Request{}, "", err
+	}
+	if how != "" && how != "copy" && how != "rebuild" {
+		return Request{}, "", actions.Invalid("Choose how to bring the image back: copy it from another server, or rebuild it from its commit.")
+	}
+	req := Request{WorkspaceID: c.WorkspaceID, GroupID: old.GroupID, ServiceID: old.ServiceID, ServiceIDs: old.ServiceIDs, Trigger: TriggerRollback, Actor: c.Actor, rollback: snaps, rollbackOf: &old.ID}
+	// The snapshot runs for the parts it has that are still there, in
+	// the group each is in now, or on its own: a part that left the
+	// group the deploy was made in is not refused for it (#892).
+	if err := e.rollbackTargets(ctx, tx, &req, old, snaps); err != nil {
+		return Request{}, "", err
+	}
+	svcs, _, _ := targets(ctx, tx, req)
+	summary := "Rolled back " + serviceNames(svcs) + " to " + old.Tag
+
+	// Images built from Git run as they were: the server is asked
+	// whether it still has each one, by its image ID.
+	built := map[uuid.UUID]BuiltImage{}
+	for id, b := range old.Images {
+		if _, ok := snaps[id]; ok && b.Digest != "" {
+			b.CheckRunID = 0
+			built[id] = b
+		}
+	}
+	if len(built) > 0 {
+		var server uuid.UUID
+		var serverName string
+		if err := tx.QueryRow(ctx, `select s.id, s.name from environments e join servers s on s.id = e.server_id where e.id = $1`, old.EnvironmentID).Scan(&server, &serverName); err != nil {
+			return Request{}, "", err
+		}
+		missing, err := e.missingImages(ctx, server, built)
+		if err != nil {
+			return Request{}, "", actions.Invalid("The server " + serverName + " is not connected, so it cannot be asked whether it still has the image to roll back to. Check it in Servers.")
+		}
+		if len(missing) > 0 {
+			var names, commits, digests []string
+			for _, s := range svcs {
+				if missing[s.ID] {
+					names = append(names, s.Name)
+					commits = append(commits, short(built[s.ID].Commit))
+					digests = append(digests, built[s.ID].Digest)
+				}
+			}
+			switch how {
+			case "":
+				held, err := serversWith(ctx, tx, c.WorkspaceID, server, digests)
+				if err != nil {
+					return Request{}, "", err
+				}
+				from := []string{}
+				for _, h := range held {
+					from = append(from, h.name)
+				}
+				return Request{}, "", &ImageMissingError{Service: strings.Join(names, ", "), Commit: strings.Join(slices.Compact(commits), ", "),
+					Server: serverName, Choices: []string{"copy", "rebuild"}, CopyFrom: from}
+			case "copy":
+				held, err := serversWith(ctx, tx, c.WorkspaceID, server, digests)
+				if err != nil {
+					return Request{}, "", err
+				}
+				if len(held) == 0 {
+					return Request{}, "", actions.Invalid("No other server has this image. Rebuild it from its commit instead.")
+				}
+				req.copyFrom = held[0].id
+				summary += ", copied from " + held[0].name
+			case "rebuild":
+				for id := range missing {
+					b := built[id]
+					b.Image, b.Digest = "", ""
+					built[id] = b
+				}
+				shown := strings.Join(slices.Compact(commits), ", ")
+				req.label = "Rebuilt " + shown + " (not the original image)"
+				summary += ", rebuilt from " + shown + ", not the original image"
+			}
+		}
+		req.images, req.Commit = built, old.CommitSHA
+	}
+	summary += fmt.Sprintf(" (deployment of %s). Database changes were not undone, and variables keep their current values.", old.CreatedAt.Format("2 Jan 15:04"))
+	for _, s := range svcs {
+		if note := crossSources(s, built[s.ID], snaps[s.ID], "this runs"); note != "" {
+			summary += " " + note + "."
+		}
+	}
+	return req, summary, nil
 }

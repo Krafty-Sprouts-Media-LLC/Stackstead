@@ -31,6 +31,8 @@ type fakeHelper struct {
 	desired []proto.Desired
 	jobs    []proto.Job
 	fail    map[proto.JobKind]string
+	// failFor makes one part's step fail: "name/kind" to the message.
+	failFor map[string]string
 	output  map[proto.JobKind]string
 	gate    map[proto.JobKind]chan struct{}
 	freed   map[proto.JobKind]int64
@@ -72,7 +74,7 @@ func (h *fakeHelper) jobsTo(server uuid.UUID, kind proto.JobKind) []proto.Job {
 }
 
 func newHelper() *fakeHelper {
-	return &fakeHelper{lacking: map[uuid.UUID]bool{}, fail: map[proto.JobKind]string{}, output: map[proto.JobKind]string{}, gate: map[proto.JobKind]chan struct{}{}, freed: map[proto.JobKind]int64{}}
+	return &fakeHelper{lacking: map[uuid.UUID]bool{}, fail: map[proto.JobKind]string{}, failFor: map[string]string{}, output: map[proto.JobKind]string{}, gate: map[proto.JobKind]chan struct{}{}, freed: map[proto.JobKind]int64{}}
 }
 
 func (h *fakeHelper) Send(ctx context.Context, server uuid.UUID, typ string, body any) error {
@@ -91,6 +93,9 @@ func (h *fakeHelper) Send(ctx context.Context, server uuid.UUID, typ string, bod
 		h.jobs = append(h.jobs, j)
 		h.servers = append(h.servers, server)
 		res := proto.JobResult{ID: j.ID, OK: h.fail[j.Kind] == "", Step: string(j.Kind), Message: h.fail[j.Kind], Output: h.output[j.Kind], FreedBytes: h.freed[j.Kind]}
+		if msg := h.failFor[j.Service.Name+"/"+string(j.Kind)]; msg != "" {
+			res.OK, res.Message = false, msg
+		}
 		var logs []proto.JobLog
 		if j.Kind == proto.JobBuild {
 			res.Digest = h.digest
