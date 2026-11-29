@@ -66,21 +66,13 @@ func (e *Engine) startInOrder(ids []uuid.UUID) {
 			}
 			return
 		}
-		e.mu.Lock()
+		defer release()
+		// Only these runs, started here, use the batch's locks. A Try again of
+		// one of them (Start) takes its own, so it waits for the batch; and a
+		// deployment that already has a run going (that Try again) is skipped
+		// here rather than run twice.
 		for _, id := range ids {
-			e.held[id] = true
-		}
-		e.mu.Unlock()
-		defer func() {
-			e.mu.Lock()
-			for _, id := range ids {
-				delete(e.held, id)
-			}
-			e.mu.Unlock()
-			release()
-		}()
-		for _, id := range ids {
-			e.run(id)
+			e.runHolding(id, true)
 		}
 	}()
 }

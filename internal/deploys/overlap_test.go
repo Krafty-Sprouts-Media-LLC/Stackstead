@@ -581,18 +581,23 @@ func TestOverlap_TryAgainOfACancelledPartRunsOnce(t *testing.T) {
 		d, _ := deploys.Get(ctx, f.pool, f.ws, workerDep)
 		return d.Status == deploys.StatusCancelled
 	})
-	if err := f.try(dev, "deploy.retry", map[string]any{"deploymentId": workerDep}); err != nil {
-		t.Fatalf("Try again on the cancelled worker: %v", err)
-	}
-	time.Sleep(300 * time.Millisecond)
-	if d, _ := deploys.Get(ctx, f.pool, f.ws, workerDep); d.Status != deploys.StatusQueued {
-		t.Fatalf("the retried worker is %s while the app deploy is on web; want queued", d.Status)
+	// While the app deploy still has worker to pass, Try again is refused:
+	// the deployment is still the app deploy's.
+	if err := f.try(dev, "deploy.retry", map[string]any{"deploymentId": workerDep}); !refusedWith(err, "still running") {
+		t.Fatalf("Try again on worker while the app deploy holds it: %v; want it refused", err)
 	}
 	close(gate)
 	wctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	if _, err := e.Wait(wctx, webDep); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := e.Wait(wctx, workerDep); err != nil { // the app deploy passes the cancelled worker
+		t.Fatal(err)
+	}
+	// Then Try again works, and worker runs once.
+	if err := f.try(dev, "deploy.retry", map[string]any{"deploymentId": workerDep}); err != nil {
+		t.Fatalf("Try again on worker once the app deploy ended: %v", err)
 	}
 	d, err := e.Wait(wctx, workerDep)
 	if err != nil {

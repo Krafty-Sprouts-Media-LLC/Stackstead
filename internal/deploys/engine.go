@@ -147,7 +147,7 @@ type Engine struct {
 	mu      sync.Mutex
 	jobs    map[string]chan proto.JobResult
 	locks   map[uuid.UUID]chan struct{} // one deploy per service at a time
-	held    map[uuid.UUID]bool          // deployments whose app deploy holds their parts' locks (#988)
+	active  map[uuid.UUID]bool          // deployments with a run going: one never runs twice at once (#988)
 	reqs    map[uuid.UUID]Request
 	done    map[uuid.UUID]chan struct{}
 	actuals map[uuid.UUID]proto.Actual
@@ -195,7 +195,7 @@ func NewEngine(ctx context.Context, d EngineDeps) (*Engine, error) {
 		return nil, err
 	}
 	return &Engine{d: d, jobs: map[string]chan proto.JobResult{}, locks: map[uuid.UUID]chan struct{}{},
-		held: map[uuid.UUID]bool{}, reqs: map[uuid.UUID]Request{}, done: map[uuid.UUID]chan struct{}{}, actuals: map[uuid.UUID]proto.Actual{},
+		active: map[uuid.UUID]bool{}, reqs: map[uuid.UUID]Request{}, done: map[uuid.UUID]chan struct{}{}, actuals: map[uuid.UUID]proto.Actual{},
 		steps: NewSteps(d.Pool, d.Box), builds: map[string]stepID{}, runs: map[uuid.UUID]*runState{},
 		logs: map[string]func(proto.JobLog){}}, nil
 }
@@ -764,7 +764,27 @@ type stepError struct{ step, msg string }
 
 func (s stepError) Error() string { return s.msg }
 
-func (e *Engine) run(id uuid.UUID) {
+func (e *Engine) run(id uuid.UUID) { e.runHolding(id, false) }
+
+// runHolding runs a deployment. holding is true only for a deployment of an
+// app deploy, whose batch already holds the run locks of all its parts
+// (startInOrder, #988); every other run, a Try again included, takes its own.
+// A deployment that already has a run going is not run a second time: it
+// returns at once, touching nothing the running one uses.
+func (e *Engine) runHolding(id uuid.UUID, holding bool) {
+	e.mu.Lock()
+	if e.active[id] {
+		e.mu.Unlock()
+		e.d.Logf("deployment %s already has a run going; not starting it twice", id)
+		return
+	}
+	e.active[id] = true
+	e.mu.Unlock()
+	defer func() {
+		e.mu.Lock()
+		delete(e.active, id)
+		e.mu.Unlock()
+	}()
 	e.mu.Lock()
 	req := e.reqs[id]
 	done := e.done[id]
@@ -798,10 +818,7 @@ func (e *Engine) run(id uuid.UUID) {
 	r.reportStart(bg)
 	// A part of an app's deploy runs under the locks its app deploy took for
 	// every part up front (startInOrder, #988); anything else takes its own.
-	e.mu.Lock()
-	byBatch := e.held[id]
-	e.mu.Unlock()
-	if !byBatch {
+	if !holding {
 		release, err := e.lock(ctx, d.ServiceIDs, func() { r.trigger(OutcomeQueued, "waiting for the deploy that is running to finish") })
 		if err != nil {
 			reason, _ := stopReason(ctx, err)
