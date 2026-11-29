@@ -243,13 +243,12 @@ func TestDeployRetry_AtTheSameMomentAsAStartOnlyOneRuns(t *testing.T) {
 		}()
 		close(start)
 		wg.Wait()
-		var inv *actions.InvalidError
 		switch {
 		case retryErr == nil && startErr == nil:
 			t.Fatalf("round %d: the retry and the new deploy both started", round)
-		case retryErr == nil && !(errors.As(startErr, &inv) && strings.Contains(inv.Message, "already running")):
+		case retryErr == nil && !refusedWith(startErr, "already running"):
 			t.Fatalf("round %d: start refused with %v", round, startErr)
-		case startErr == nil && !(errors.As(retryErr, &inv) && strings.Contains(inv.Message, "newer deploy")):
+		case startErr == nil && !refusedWith(retryErr, "newer deploy"):
 			t.Fatalf("round %d: retry refused with %v", round, retryErr)
 		case retryErr != nil && startErr != nil:
 			t.Fatalf("round %d: neither started: %v / %v", round, retryErr, startErr)
@@ -294,6 +293,12 @@ func TestDeployRetry_AWaitingNewerDeployBlocksIt(t *testing.T) {
 	if status != string(deploys.StatusFailed) {
 		t.Fatalf("the old deploy is %s; a refused retry must leave it failed", status)
 	}
+}
+
+// refusedWith reports whether err is a refusal whose message has want in it.
+func refusedWith(err error, want string) bool {
+	var inv *actions.InvalidError
+	return errors.As(err, &inv) && strings.Contains(inv.Message, want)
 }
 
 func mustJSON(v any) json.RawMessage {
