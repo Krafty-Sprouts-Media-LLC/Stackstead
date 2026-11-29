@@ -30,6 +30,7 @@ import {
 	useEventStream,
 	wsPath,
 } from '@/routes/services/queries'
+import { RollbackTag } from '@/routes/services/rollback'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 /** The deploy steps, in the order a deploy runs them (design 9). */
@@ -123,6 +124,7 @@ export function DeploymentsTab({ s, onDeploy }: { s: Service; onDeploy: () => vo
 											<span className={cn('font-medium', live ? 'text-ok' : TONE_INK[t])}>
 												{live ? 'Live' : word}
 											</span>
+											<RollbackTag d={d} />
 											<span>{d.source === 'git' ? 'Built from Git' : 'From registry'}</span>
 											<Go
 												href={`/${w.id}/deployments/${d.id}`}

@@ -126,6 +126,8 @@ export function StepLog({
 					{q && <span className="text-note whitespace-nowrap text-ink-3">{shown.length} found</span>}
 				</label>
 			</div>
+			{/* The helper writes each line's time in UTC, not in the page's time zone. */}
+			<p className="mb-2 text-note text-ink-3">Log times are UTC.</p>
 			<div
 				ref={box}
 				className="h-115 overflow-auto rounded-xl bg-term px-4 py-3 font-mono text-note leading-relaxed text-term-ink max-lg:h-95"
