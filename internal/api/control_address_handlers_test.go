@@ -31,6 +31,7 @@ func newControlEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
+	addr.SetHelper("https://49-12-188-31.sslip.io:7443", false)
 	e.deps.Control, e.deps.TLSMode = addr, "auto"
 	e.deps.Actions = actions.NewRegistry(e.deps.Pool) // NewRouter registers the workspace actions again
 	control.RegisterActions(e.deps.Actions, control.Deps{
@@ -51,6 +52,9 @@ func TestControlAddress_AdminSeesAndChanges(t *testing.T) {
 	if code != 200 || out["primary"] != "49-12-188-31.sslip.io" || out["publicUrl"] != "https://49-12-188-31.sslip.io" || out["tls"] != "auto" {
 		t.Fatalf("control = %d %v", code, out)
 	}
+	if older, _ := out["helperOlderUrls"].([]any); out["helperUrl"] != "https://49-12-188-31.sslip.io:7443" || len(older) != 0 {
+		t.Fatalf("helper addresses = %v %v", out["helperUrl"], out["helperOlderUrls"])
+	}
 
 	code, out = e.do(c, "POST", "/api/v1/admin/control/address", map[string]any{"host": "elsewhere.example.com"})
 	if code != 422 || !strings.Contains(errMessage(out), "points to 203.0.113.9, not this server (49.12.188.31)") {
@@ -64,6 +68,10 @@ func TestControlAddress_AdminSeesAndChanges(t *testing.T) {
 	_, out = e.do(c, "GET", "/api/v1/admin/control", nil)
 	if hosts, _ := out["hosts"].([]any); out["primary"] != "panel.example.com" || len(hosts) != 2 {
 		t.Fatalf("after change = %v", out)
+	}
+	// The helper address moved with it, and the old one is still listed (issue 882).
+	if older, _ := out["helperOlderUrls"].([]any); out["helperUrl"] != "https://panel.example.com:7443" || len(older) != 1 || older[0] != "https://49-12-188-31.sslip.io:7443" {
+		t.Fatalf("helper addresses after change = %v %v", out["helperUrl"], out["helperOlderUrls"])
 	}
 }
 

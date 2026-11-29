@@ -132,3 +132,37 @@ func TestHelperUpdateWritesActivity(t *testing.T) {
 		t.Fatalf("recorded %+v for sent %v", got, w.sent)
 	}
 }
+
+// A helper that never moved to the control server's new address is sent its
+// update through the address it already uses (issue 882).
+func TestRollout_UpdateUsesTheAddressTheHelperConnectedOn(t *testing.T) {
+	sentTo := func(host string) string {
+		var url string
+		id := uuid.New()
+		r := &fleet.Rollout{
+			Target: func() (string, map[string]string) { return "v0.2.0", map[string]string{"amd64": "abc"} },
+			URL:    func(arch string) string { return "https://panel.example.com:7443/downloads/agent/linux/" + arch },
+			URLOn: func(host, arch string) string {
+				if host == "old.example.net" {
+					return "https://old.example.net:7443/downloads/agent/linux/" + arch
+				}
+				return ""
+			},
+			Helpers: func() []fleet.HelperInfo {
+				return []fleet.HelperInfo{{ID: id, Version: "v0.1.0", Arch: "amd64", Level: 2, Host: host}}
+			},
+			Send: func(_ uuid.UUID, u proto.Update) error { url = u.URL; return nil },
+		}
+		r.Step()
+		return url
+	}
+	if got := sentTo("old.example.net"); got != "https://old.example.net:7443/downloads/agent/linux/amd64" {
+		t.Fatalf("a helper on the old address was sent %q", got)
+	}
+	if got := sentTo("panel.example.com"); got != "https://panel.example.com:7443/downloads/agent/linux/amd64" {
+		t.Fatalf("a helper on the new address was sent %q", got)
+	}
+	if got := sentTo(""); got != "https://panel.example.com:7443/downloads/agent/linux/amd64" {
+		t.Fatalf("a helper connected by IP was sent %q", got)
+	}
+}

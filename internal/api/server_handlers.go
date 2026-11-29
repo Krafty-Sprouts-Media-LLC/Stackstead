@@ -64,6 +64,11 @@ func (s *server) serverJSON(x servers.Server, latest *proto.Metrics) map[string]
 	if x.Reach != nil {
 		out["reach"] = x.Reach
 	}
+	if s.HelperLink != nil {
+		if l := s.HelperLink(x.ID); l != nil {
+			out["helperLink"] = l
+		}
+	}
 	out["terminalsOn"] = x.TerminalsOn
 	if x.TerminalsChangedAt != nil {
 		out["terminalsChangedAt"] = x.TerminalsChangedAt

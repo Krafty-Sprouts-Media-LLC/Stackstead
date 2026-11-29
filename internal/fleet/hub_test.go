@@ -551,3 +551,48 @@ func TestStatusSentence_HowLongInWords(t *testing.T) {
 		}
 	}
 }
+
+// Welcome carries the current helper address, and a move is announced to the
+// helpers that are connected (issue 882).
+func TestWelcome_CarriesTheHelperAddress(t *testing.T) {
+	url := "https://old.example.net:7443"
+	e := newHubEnvWith(t, func(d *fleet.Deps) { d.HelperURL = func() string { return url } })
+	_, cert := e.newServer(t, "edge-01")
+	c := e.dial(t, cert)
+	send(t, c, proto.TypeHello, proto.Hello{Hostname: "edge-01.lon", AgentVersion: "1"})
+	var w proto.Welcome
+	_ = json.Unmarshal(recv(t, c).Body, &w)
+	if w.Address == nil || w.Address.ControlURL != url || w.Address.ConnectURL != "wss://old.example.net:7443/connect" {
+		t.Fatalf("welcome address = %+v", w.Address)
+	}
+}
+
+func TestAnnounceAddress_TellsConnectedHelpers(t *testing.T) {
+	url := "https://old.example.net:7443"
+	e := newHubEnvWith(t, func(d *fleet.Deps) { d.HelperURL = func() string { return url } })
+	id, cert := e.newServer(t, "edge-01")
+	c := e.dial(t, cert)
+	send(t, c, proto.TypeHello, proto.Hello{Hostname: "edge-01.lon", AgentVersion: "1"})
+	recv(t, c) // welcome
+	eventually(t, "the helper to be connected", func() bool { return e.hub.Connected(id) })
+	url = "https://panel.example.com:7443"
+	e.hub.AnnounceAddress()
+	env := recv(t, c)
+	var a proto.Address
+	_ = json.Unmarshal(env.Body, &a)
+	if env.Type != proto.TypeAddress || a.ControlURL != url || a.ConnectURL != "wss://panel.example.com:7443/connect" {
+		t.Fatalf("announcement = %s %+v", env.Type, a)
+	}
+}
+
+func TestWelcome_NoAddressWhenNoneIsKnown(t *testing.T) {
+	e := newHubEnv(t)
+	_, cert := e.newServer(t, "edge-01")
+	c := e.dial(t, cert)
+	send(t, c, proto.TypeHello, proto.Hello{Hostname: "edge-01.lon", AgentVersion: "1"})
+	var w proto.Welcome
+	_ = json.Unmarshal(recv(t, c).Body, &w)
+	if w.Address != nil {
+		t.Fatalf("welcome address = %+v, want none", w.Address)
+	}
+}

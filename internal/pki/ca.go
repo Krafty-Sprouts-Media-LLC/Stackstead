@@ -19,6 +19,7 @@ import (
 	"math/big"
 	"net"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
@@ -198,16 +199,69 @@ func (c *CA) ServerCert(commonName string, hosts []string) (tls.Certificate, err
 // client certificates verified against this CA when presented. /join is
 // reached without a client certificate; /connect requires one.
 func (c *CA) HelperPortTLS(hosts []string) (*tls.Config, error) {
-	cert, err := c.ServerCert("Stackstead helper port", hosts)
+	return c.HelperPortTLSFor(func() []string { return hosts })
+}
+
+// HelperPortTLSFor is HelperPortTLS for hosts that can change while the
+// control server runs (issue 882): when the dashboard moves to its own
+// domain, the helper port's certificate is issued again, from this CA, for
+// the new list of hosts, with no restart. It is issued at the first
+// handshake after the list changes, and again a month before it expires.
+func (c *CA) HelperPortTLSFor(hosts func() []string) (*tls.Config, error) {
+	cache := &hostCerts{ca: c, hosts: hosts}
+	first, err := cache.get()
 	if err != nil {
 		return nil, err
 	}
 	pool := x509.NewCertPool()
 	pool.AddCert(c.cert)
-	return &tls.Config{
-		Certificates: []tls.Certificate{cert},
+	cfg := &tls.Config{
+		Certificates: []tls.Certificate{*first},
 		ClientAuth:   tls.VerifyClientCertIfGiven,
 		ClientCAs:    pool,
 		MinVersion:   tls.VersionTLS13,
-	}, nil
+	}
+	// Each connection is served with the certificate for the hosts as they
+	// are now. Helpers speak HTTP/1.1 (WebSocket), so the per-connection
+	// config offers no other protocol.
+	cfg.GetConfigForClient = func(*tls.ClientHelloInfo) (*tls.Config, error) {
+		cert, err := cache.get()
+		if err != nil {
+			return nil, err
+		}
+		cc := cfg.Clone()
+		cc.GetConfigForClient = nil
+		cc.Certificates = []tls.Certificate{*cert}
+		return cc, nil
+	}
+	return cfg, nil
+}
+
+// hostCerts keeps the helper port's certificate for the current hosts.
+type hostCerts struct {
+	ca    *CA
+	hosts func() []string
+	mu    sync.Mutex
+	key   string
+	cert  *tls.Certificate
+	until time.Time
+}
+
+func (h *hostCerts) get() (*tls.Certificate, error) {
+	hosts := h.hosts()
+	key := strings.Join(hosts, "\n")
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.cert != nil && h.key == key && time.Until(h.until) > 30*24*time.Hour {
+		return h.cert, nil
+	}
+	cert, err := h.ca.ServerCert("Stackstead helper port", hosts)
+	if err != nil {
+		if h.cert != nil {
+			return h.cert, nil // better the last certificate than no handshake at all
+		}
+		return nil, err
+	}
+	h.cert, h.key, h.until = &cert, key, time.Now().Add(portValidity)
+	return h.cert, nil
 }

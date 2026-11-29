@@ -141,6 +141,10 @@ The usual path: deploy the pre-release to the test server, check it, then tag th
 
 Stackstead checks that the domain points to this server, gets its certificate, and only then switches. The old address keeps working and redirects to the new one. If the record is missing or points elsewhere, you see exactly which record to add.
 
+The helpers on your servers move with it. The helper address is the same domain on port **7443**, with a new certificate made by Stackstead's own authority for it; the old address stays valid during the move. Every connected helper is told the new address, saves it, and keeps the old one as a fallback until it has connected on the new one. **Settings, Control server** shows both the dashboard address and the helper address, and Add server uses the current one. A server that cannot reach the new address keeps working through the old one and says so on its page, and tries the new one again every few minutes. **Go back** moves everything back the same way. Make sure port **7443** is open to your servers on the new domain, which is the same machine as before.
+
+If you set `STACKSTEAD_HELPER_PUBLIC_URL` yourself, that address is kept as you set it and does not move with the dashboard.
+
 ## If it doesn't work
 
 | What you see | Does it matter | What to do |

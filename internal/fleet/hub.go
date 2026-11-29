@@ -28,6 +28,7 @@ type conn struct {
 	cancel context.CancelFunc
 	mu     sync.Mutex // serialises writes
 	hello  proto.Hello
+	host   string // the name the helper connected to (TLS server name)
 }
 
 func (c *conn) send(ctx context.Context, typ string, body any) error {
@@ -122,7 +123,7 @@ func (h *Hub) Helpers() []HelperInfo {
 	defer h.mu.Unlock()
 	out := make([]HelperInfo, 0, len(h.conns))
 	for id, c := range h.conns {
-		out = append(out, HelperInfo{ID: id, Version: c.hello.AgentVersion, Arch: c.hello.Arch, Level: c.hello.ProtocolLevel})
+		out = append(out, HelperInfo{ID: id, Version: c.hello.AgentVersion, Arch: c.hello.Arch, Level: c.hello.ProtocolLevel, Host: c.host})
 	}
 	return out
 }
@@ -170,7 +171,37 @@ func (h *Hub) welcome(id uuid.UUID) proto.Welcome {
 	if h.d.MetricsInterval < time.Second {
 		w.MetricsIntervalMs = int(h.d.MetricsInterval / time.Millisecond)
 	}
+	w.Address = h.address()
 	return w
+}
+
+// address is the current helper address, or nil when none is known.
+func (h *Hub) address() *proto.Address {
+	u := h.d.helperURL()
+	if u == "" {
+		return nil
+	}
+	return &proto.Address{ControlURL: u, ConnectURL: connectURL(u)}
+}
+
+// AnnounceAddress tells every connected helper the current helper address,
+// after the control server moved. A helper that is offline learns it when it
+// next connects, from Welcome.
+func (h *Hub) AnnounceAddress() {
+	a := h.address()
+	if a == nil {
+		return
+	}
+	h.mu.Lock()
+	conns := make([]*conn, 0, len(h.conns))
+	for _, c := range h.conns {
+		conns = append(conns, c)
+	}
+	h.mu.Unlock()
+	for _, c := range conns {
+		c := c
+		go func() { _ = c.send(context.Background(), proto.TypeAddress, a) }()
+	}
 }
 
 // ConnectHandler serves GET /connect. It requires a client certificate issued
@@ -209,14 +240,14 @@ func (h *Hub) ConnectHandler() http.Handler {
 		if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
 			_, _ = h.d.Pool.Exec(r.Context(), `update servers set public_ip = $2 where id = $1 and public_ip is distinct from $2`, id, host)
 		}
-		h.serve(r.Context(), id, ws)
+		h.serve(r.Context(), id, ws, r.TLS.ServerName)
 	})
 }
 
-func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn) {
+func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn, host string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	c := &conn{ws: ws, cancel: cancel}
+	c := &conn{ws: ws, cancel: cancel, host: host}
 	defer func() { _ = ws.CloseNow() }()
 
 	hctx, hcancel := context.WithTimeout(ctx, helloTimeout)

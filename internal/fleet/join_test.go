@@ -161,3 +161,20 @@ func TestJoin_BadCSRRejectedAndCodeKept(t *testing.T) {
 		t.Fatalf("code was consumed by a failed join: %d %s", status, msg)
 	}
 }
+
+// A server that joins after the control server moved is sent to the new
+// helper address, never the install-time one (issue 882).
+func TestJoin_UsesTheCurrentHelperAddress(t *testing.T) {
+	e := newJoinEnv(t)
+	d := e.deps
+	d.HelperURL = func() string { return "https://panel.example.com:7443" }
+	mux := http.NewServeMux()
+	mux.Handle("POST /join", fleet.JoinHandler(d))
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	e.srv = srv
+	status, jr, msg := e.join(t, e.code(t, "edge-02"))
+	if status != 200 || jr.ConnectURL != "wss://panel.example.com:7443/connect" {
+		t.Fatalf("join = %d %s %+v", status, msg, jr)
+	}
+}

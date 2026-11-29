@@ -256,6 +256,34 @@ func TestServerAPI_ShowsVersions(t *testing.T) {
 	}
 }
 
+// A helper that reached the control server through an older address, because
+// the new one failed, is said so on its server (issue 882); one that did not is
+// not.
+func TestServerAPI_ShowsAHelperOnTheOldAddress(t *testing.T) {
+	var fallback bool
+	e := newServerEnvChange(t, nil, func(d *api.Deps) {
+		d.HelperLink = func(uuid.UUID) *proto.LinkNote {
+			if !fallback {
+				return nil
+			}
+			return &proto.LinkNote{Using: "wss://49-12-188-31.sslip.io:7443/connect", Wanted: "wss://panel.example.com:7443/connect", Why: "no such host"}
+		}
+	})
+	c, ws := e.admin()
+	id := e.addServer(t, ws, "main-01", nil)
+	url := "/api/v1/workspaces/" + ws + "/servers/" + id.String()
+	if raw := e.raw(c, url); strings.Contains(raw, "helperLink") {
+		t.Fatalf("server on the new address shows a note: %s", raw)
+	}
+	fallback = true
+	raw := e.raw(c, url)
+	for _, want := range []string{`"helperLink"`, `"using":"wss://49-12-188-31.sslip.io:7443/connect"`, `"wanted":"wss://panel.example.com:7443/connect"`, `"why":"no such host"`} {
+		if !strings.Contains(raw, want) {
+			t.Fatalf("server = %s, missing %s", raw, want)
+		}
+	}
+}
+
 // A server whose Docker Engine is behind the current release says so (#92).
 func TestServerAPI_DockerBehind(t *testing.T) {
 	e := newServerEnv(t)

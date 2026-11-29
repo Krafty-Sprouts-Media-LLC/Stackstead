@@ -26,6 +26,11 @@ type Address struct {
 	mu    sync.RWMutex
 	hosts []string
 	base  url.URL // scheme and port from the configured public URL
+
+	// The helper address (issue 882) follows the dashboard's primary address,
+	// on the helper port, unless the person fixed it in the environment.
+	helperPort  string // the helper port, as in the configured helper address
+	helperFixed string // the helper address set by hand; it never moves
 }
 
 // Load reads the stored addresses, seeding them from configured (the
@@ -46,6 +51,105 @@ func Load(ctx context.Context, q db.Querier, configured string) (*Address, error
 		}
 	}
 	return &Address{hosts: hosts, base: url.URL{Scheme: u.Scheme, Host: u.Host}}, nil
+}
+
+// SetHelper tells the address which helper port to use, from the configured
+// helper address (STACKSTEAD_HELPER_PUBLIC_URL, or the one derived from the
+// public URL). With fixed set, that address was chosen by hand: it is kept as
+// it is and never follows the dashboard to a new domain. Otherwise helpers
+// are sent to the primary dashboard address on the same port, so they move
+// with it.
+func (a *Address) SetHelper(configured string, fixed bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.helperPort, a.helperFixed = "", ""
+	if u, err := url.Parse(configured); err == nil && u.Hostname() != "" {
+		a.helperPort = u.Port()
+		if fixed {
+			a.helperFixed = strings.TrimRight(configured, "/")
+		}
+	}
+}
+
+// helperURLFor is the helper address on host, or "" before SetHelper.
+func (a *Address) helperURLFor(host string) string {
+	if a.helperPort == "" {
+		return ""
+	}
+	return "https://" + net.JoinHostPort(host, a.helperPort)
+}
+
+// HelperURL is the address helpers dial to reach the control server, such as
+// https://panel.example.com:7443. It is "" until SetHelper has been called.
+func (a *Address) HelperURL() string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.helperFixed != "" {
+		return a.helperFixed
+	}
+	return a.helperURLFor(a.hosts[0])
+}
+
+// HelperURLOn is the helper address on host, when host is one of this
+// installation's own addresses; otherwise "" (also when the helper address
+// was fixed by hand). An update is sent to each helper through the address it
+// is already connected on, so one that never moved is not sent somewhere new.
+func (a *Address) HelperURLOn(host string) string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.helperFixed != "" {
+		return ""
+	}
+	host = strings.ToLower(host)
+	for _, h := range a.hosts {
+		if h == host {
+			return a.helperURLFor(h)
+		}
+	}
+	return ""
+}
+
+// HelperOlderURLs are the helper addresses of the older dashboard addresses.
+// Helpers that joined through them still connect, because the helper port's
+// certificate keeps covering every address. Empty when the address is fixed.
+func (a *Address) HelperOlderURLs() []string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.helperFixed != "" {
+		return nil
+	}
+	out := []string{}
+	for _, h := range a.hosts[1:] {
+		if u := a.helperURLFor(h); u != "" {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+// HelperHosts are the names the helper port's certificate must cover: the
+// host of the current helper address, then every dashboard address, so a
+// helper keeps connecting through whichever address it saved.
+func (a *Address) HelperHosts() []string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	var out []string
+	seen := map[string]bool{}
+	add := func(h string) {
+		if h != "" && !seen[h] {
+			seen[h] = true
+			out = append(out, h)
+		}
+	}
+	if a.helperFixed != "" {
+		if u, err := url.Parse(a.helperFixed); err == nil {
+			add(strings.ToLower(u.Hostname()))
+		}
+	}
+	for _, h := range a.hosts {
+		add(h)
+	}
+	return out
 }
 
 // Hosts returns every address, the primary first.
@@ -95,6 +199,9 @@ type Deps struct {
 	OurIPs func(ctx context.Context) ([]net.IP, error)
 	// Obtain gets an HTTPS certificate for a host before it becomes primary.
 	Obtain func(ctx context.Context, host string) error
+	// OnMoved runs once the new address is in place, so connected helpers
+	// can be told the new helper address. It must not block.
+	OnMoved func()
 }
 
 var hostRE = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
@@ -191,7 +298,12 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 					Summary:    "Changed the dashboard address from " + old + " to " + host + ". The old address keeps working and redirects to the new one.",
 					TargetKind: "control", TargetID: host,
 				},
-				AfterCommit: func() { d.Address.set(hosts) },
+				AfterCommit: func() {
+					d.Address.set(hosts)
+					if d.OnMoved != nil {
+						d.OnMoved()
+					}
+				},
 			}, nil
 		},
 	})
