@@ -175,6 +175,44 @@ describe('Backups', () => {
 		)
 	})
 
+	it('the restore point dialog has Cancel beside Restore into a test copy (#886)', async () => {
+		const run = {
+			id: 'r1',
+			serviceId: 'd1',
+			service: 'shop-db',
+			storageId: 'st1',
+			storage: 'B2 main',
+			part: 'shop-db',
+			status: 'succeeded',
+			reason: '',
+			snapshotId: 'sn1',
+			bytes: 5 * 1024 ** 2,
+			kept: false,
+			trigger: 'schedule',
+			queuedAt: '2026-11-20T10:00:00Z',
+			startedAt: '2026-11-20T10:00:01Z',
+			finishedAt: '2026-11-20T10:01:00Z',
+		}
+		api('admin', {
+			[`GET ${W}/backups/runs?service=d1&limit=50`]: { body: { runs: [run] } },
+			[`GET ${W}/services/d1`]: {
+				body: {
+					id: 'd1',
+					name: 'shop-db',
+					kind: 'database',
+					environmentId: 'e1',
+					settings: { database: { engine: 'postgres', version: '18' } },
+				},
+			},
+			[`GET ${W}/databases/d1/snapshots`]: { body: { snapshots: [] } },
+		})
+		renderAt('/w1/backups?app=p1&part=shop-db')
+		const restore = await screen.findAllByRole('button', { name: 'Restore' })
+		await userEvent.click(restore[0])
+		const dialog = await screen.findByRole('dialog', { name: /Restore shop-db/ })
+		expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
+	})
+
 	it('a developer sees the snapshots without Restore', async () => {
 		api('developer', {
 			[`GET ${W}/backups/runs?service=d1&limit=50`]: { body: { runs: [] } },

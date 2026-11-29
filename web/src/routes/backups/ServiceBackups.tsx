@@ -210,6 +210,9 @@ function RestoreDialog({
 					</fieldset>
 					{error && <FormError>{error}</FormError>}
 					<DialogFooter className="flex-wrap gap-2">
+						<Button variant="ghost" onClick={() => onOpenChange(false)}>
+							Cancel
+						</Button>
 						{admin && (
 							<Button
 								variant="ghost"
