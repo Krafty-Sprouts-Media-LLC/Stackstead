@@ -456,12 +456,18 @@ func TestApplyPutsBackOnlyTheTickedParts(t *testing.T) {
 		t.Fatalf("%d undo points for the unticked app; want none", undo)
 	}
 	removed := false
+	// Docker names carry a prefix (ss-vol-<env>-data-r<suffix>).
 	for _, j := range a.f.sent {
-		if j.Kind == proto.JobVolumeRemove && slices.Contains(j.Backup.Volumes, "data-r"+suffix) {
-			removed = true
+		if j.Kind != proto.JobVolumeRemove {
+			continue
 		}
-		if j.Kind == proto.JobVolumeRemove && slices.Contains(j.Backup.Volumes, "pgdata-r"+suffix) {
-			t.Fatal("removed the restored volume the database now uses")
+		for _, v := range j.Backup.Volumes {
+			if strings.HasSuffix(v, "-pgdata-r"+suffix) {
+				t.Fatal("removed the restored volume the database now uses")
+			}
+			if strings.HasSuffix(v, "-data-r"+suffix) {
+				removed = true
+			}
 		}
 	}
 	if !removed {
