@@ -371,3 +371,34 @@ func TestTryAgain(t *testing.T) {
 		t.Fatalf("while starting = %v", err)
 	}
 }
+
+// Try again can run at the same moment as the once-a-minute loop (here, many
+// at once): the one that loses the race for the user's row is not an error,
+// and never shows the database's own "duplicate key" text (#931).
+func TestTryAgain_ARaceForTheUsersRowIsNotAnError(t *testing.T) {
+	w := newUsersWorld(t)
+	ctx := context.Background()
+	w.must(t, admin, "database.link", map[string]any{"databaseId": w.db, "serviceIds": []uuid.UUID{w.web}})
+	const n = 12
+	errs := make([]error, n)
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			errs[i] = w.u.Retry(ctx, w.ws, w.db, w.web)
+		}()
+	}
+	close(start)
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil && (strings.Contains(err.Error(), "duplicate key") || strings.Contains(err.Error(), "SQLSTATE")) {
+			t.Fatalf("a lost race showed the database's error: %v", err)
+		}
+	}
+	if us := w.users(t); len(us) != 1 {
+		t.Fatalf("users = %+v, want exactly one", us)
+	}
+}

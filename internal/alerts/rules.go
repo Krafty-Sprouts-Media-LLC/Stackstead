@@ -156,7 +156,8 @@ func logsAt(ctx context.Context, q db.Querier, ws, svc uuid.UUID, at time.Time) 
 
 // sweep ends, without a message, the open alerts whose subject is gone: a
 // deleted service, a removed server, a check whose address went, a check-in
-// or storage removed. They would otherwise stay open for good.
+// or storage removed, and a part-errors alert for a part no longer watched
+// (stopped, scheduled). They would otherwise stay open for good.
 func (r *Rules) sweep(ctx context.Context, now time.Time) error {
 	_, err := r.pool().Exec(ctx, `update alerts set state = 'resolved', resolved_at = $1 where state = 'open' and (
 		(subject_kind = 'service' and not exists (select 1 from services where id = alerts.subject_id)) or
@@ -164,7 +165,10 @@ func (r *Rules) sweep(ctx context.Context, now time.Time) error {
 		(subject_kind = 'check' and not exists (select 1 from uptime_checks where id = alerts.subject_id)) or
 		(subject_kind = 'checkin' and not exists (select 1 from checkins where id = alerts.subject_id)) or
 		(subject_kind = 'limit' and not exists (select 1 from limits where id = alerts.subject_id)) or
-		(subject_kind = 'backup-storage' and not exists (select 1 from backup_storages where id = alerts.subject_id)))`, now)
+		(subject_kind = 'backup-storage' and not exists (select 1 from backup_storages where id = alerts.subject_id)) or
+		(kind = $2 and not exists (select 1 from services s join environments e on e.id = s.environment_id join servers v on v.id = e.server_id
+			where s.id = alerts.subject_id and s.status = 'running' and s.live_settings is not null and v.removed_at is null
+			and s.kind = 'app' and coalesce(s.live_settings ->> 'schedule', '') = '')))`, now, KindPartErrors)
 	return err
 }
 
