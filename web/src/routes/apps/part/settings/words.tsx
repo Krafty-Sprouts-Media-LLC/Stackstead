@@ -85,3 +85,26 @@ export function Field({
 export function Rows({ children }: { children: ReactNode }) {
 	return <div className="divide-y divide-line divide-line">{children}</div>
 }
+
+/** A setting with its label and help above the control, for a narrow side panel where a row would squeeze the control. */
+export function Labelled({
+	label,
+	help,
+	htmlFor,
+	children,
+}: {
+	label: string
+	help?: ReactNode
+	htmlFor?: string
+	children: ReactNode
+}) {
+	return (
+		<div className="grid gap-1.5">
+			<label htmlFor={htmlFor} className="text-ui font-medium">
+				{label}
+			</label>
+			{help && <p className="text-note text-ink-3">{help}</p>}
+			{children}
+		</div>
+	)
+}

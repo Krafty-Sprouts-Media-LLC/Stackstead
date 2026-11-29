@@ -137,7 +137,7 @@ func (s *server) getService(w http.ResponseWriter, r *http.Request) {
 		if g.WatchEvery > 0 {
 			every = g.WatchEvery.String()
 		}
-		out["group"] = map[string]any{"id": g.ID, "name": g.Name, "releaseCommand": g.ReleaseCommand, "beforeRelease": g.BeforeRelease, "afterDeploy": g.AfterDeploy, "watchPattern": g.WatchPattern, "watchEvery": every}
+		out["group"] = map[string]any{"id": g.ID, "name": g.Name, "imageRepo": g.ImageRepo, "releaseCommand": g.ReleaseCommand, "beforeRelease": g.BeforeRelease, "afterDeploy": g.AfterDeploy, "watchPattern": g.WatchPattern, "watchEvery": every}
 	}
 	writeJSON(w, 200, out)
 }

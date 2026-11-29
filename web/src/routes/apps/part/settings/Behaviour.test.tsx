@@ -1,0 +1,152 @@
+// The deploy group panel (#891): the group's name, image repository and parts
+// are shown; registry watching shows the watch it has; Leave the group asks
+// first and its toast has an Undo that puts the part back.
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { toast } from 'sonner'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ME, mockApi, type Reply, renderAt } from '@/test/app'
+
+afterEach(() => {
+	localStorage.clear()
+	vi.restoreAllMocks()
+})
+
+const W = '/api/v1/workspaces/w1'
+const settings = {
+	port: 8080,
+	health: { kind: 'http', path: '/health', port: 8080, timeout: '5m0s' },
+	replicas: 1,
+	source: 'image',
+}
+const group = {
+	id: 'g1',
+	name: 'sisetest',
+	imageRepo: 'ghcr.io/krafty-sprouts-media-llc/sise-app',
+	releaseCommand: null,
+	beforeRelease: null,
+	afterDeploy: null,
+	watchPattern: 'latest',
+	watchEvery: '1m0s',
+}
+const service = (inGroup: boolean) => ({
+	id: 's1',
+	name: 'sise',
+	kind: 'app',
+	status: 'running',
+	image: 'ghcr.io/krafty-sprouts-media-llc/sise-app',
+	tag: 'latest',
+	groupId: inGroup ? 'g1' : null,
+	group: inGroup ? group : undefined,
+	environmentId: 'e1',
+	projectId: 'p1',
+	settings,
+	liveSettings: settings,
+	createdAt: '2026-11-01T10:00:00Z',
+	source: { active: 'registry', git: {} },
+	sourceAccessLost: false,
+})
+const members = (inGroup: boolean) => [
+	{
+		id: 's1',
+		name: 'sise',
+		kind: 'app',
+		status: 'running',
+		image: 'ghcr.io/krafty-sprouts-media-llc/sise-app',
+		tag: 'latest',
+		groupId: inGroup ? 'g1' : null,
+	},
+	{
+		id: 's2',
+		name: 'sise-worker',
+		kind: 'app',
+		status: 'running',
+		image: 'ghcr.io/krafty-sprouts-media-llc/sise-app',
+		tag: 'latest',
+		groupId: inGroup ? 'g1' : null,
+	},
+]
+const projects = (inGroup: boolean) => [
+	{
+		id: 'p1',
+		name: 'sise',
+		createdAt: '2026-11-01T10:00:00Z',
+		environments: [
+			{
+				id: 'e1',
+				name: 'production',
+				serverId: 'sv1',
+				serverName: 'edge-01',
+				gitBranch: 'main',
+				services: members(inGroup),
+			},
+		],
+	},
+]
+
+function api(inGroup: boolean, extra: Record<string, Reply | ((b: unknown) => Reply)> = {}) {
+	return mockApi({
+		'GET /api/v1/setup/status': { body: { needed: false } },
+		'GET /api/v1/me': { body: ME },
+		[`GET ${W}/projects`]: { body: { projects: projects(inGroup) } },
+		[`GET ${W}/services/s1`]: { body: service(inGroup) },
+		[`GET ${W}/environments/e1/staged`]: { body: { changes: [] } },
+		[`GET ${W}/services/s1/addresses`]: { body: { addresses: [] } },
+		[`GET ${W}/services/s1/variables`]: { body: { variables: [] } },
+		[`GET ${W}/environments/e1/variables`]: { body: { variables: [] } },
+		[`GET ${W}/github/repositories`]: { body: { repositories: [] } },
+		[`PUT ${W}/services/s1/group`]: { body: {} },
+		...extra,
+	})
+}
+
+/** Opens the deploy group panel from Settings, Deploy behaviour. */
+async function openPanel() {
+	renderAt('/w1/apps/p1/settings?sec=deploys')
+	await userEvent.click(await screen.findByRole('button', { name: 'In sisetest' }))
+	return screen.findByRole('dialog')
+}
+
+describe('Deploy group panel', () => {
+	it('shows the group name, its image repository and parts, and the watch it has', async () => {
+		api(true)
+		const panel = await openPanel()
+		expect(within(panel).getByText('sisetest')).toBeInTheDocument()
+		expect(within(panel).getByText('ghcr.io/krafty-sprouts-media-llc/sise-app')).toBeInTheDocument()
+		expect(within(panel).getByText('sise-worker')).toBeInTheDocument()
+		expect(within(panel).getByRole('textbox', { name: 'Watch for' })).toHaveValue('latest')
+		expect(within(panel).getByText('Watching latest, every 1 minute.')).toBeInTheDocument()
+	})
+
+	it('no example from another framework is offered as a placeholder', async () => {
+		api(true)
+		const panel = await openPanel()
+		expect(within(panel).queryByPlaceholderText(/php artisan/)).not.toBeInTheDocument()
+	})
+
+	it('Leave the group asks first, and its toast offers Undo that puts the part back', async () => {
+		const calls = api(true)
+		const spy = vi.spyOn(toast, 'success')
+		const panel = await openPanel()
+		await userEvent.click(within(panel).getByRole('button', { name: 'Leave the group' }))
+		const dialog = await screen.findByRole('alertdialog')
+		expect(within(dialog).getByText('Leave the group sisetest?')).toBeInTheDocument()
+		expect(calls.some((c) => c.method === 'PUT' && c.path.endsWith('/services/s1/group'))).toBe(false)
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Leave the group' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'PUT' && c.path.endsWith('/services/s1/group'))?.body).toEqual({
+				groupId: null,
+			}),
+		)
+		const undo = spy.mock.calls.at(-1)?.[1] as { action?: { label: string; onClick: () => void } } | undefined
+		expect(undo?.action?.label).toBe('Undo')
+		undo?.action?.onClick()
+		await waitFor(() =>
+			expect(
+				calls.filter((c) => c.method === 'PUT' && c.path.endsWith('/services/s1/group')).at(-1)?.body,
+			).toEqual({
+				groupId: 'g1',
+			}),
+		)
+	})
+})
