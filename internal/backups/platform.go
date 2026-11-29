@@ -64,6 +64,9 @@ type Platform struct {
 	Now    func() time.Time
 	Logf   func(string, ...any)
 	Notify PlatformNotifier
+	// Expiry reads the bucket's lifecycle rules (bucketrules.Check); nil
+	// leaves them unread, as in tests that have no bucket (#777).
+	Expiry func(ctx context.Context, repo proto.Repo) *proto.ExpiryCheck
 }
 
 func (p *Platform) now() time.Time {
@@ -443,13 +446,22 @@ func RegisterPlatformActions(reg *actions.Registry, p *Platform) {
 			}
 			now := p.now()
 			s.CheckedAt, s.CheckError = &now, ""
+			if p.Expiry != nil {
+				xctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+				s.SetExpiry(p.Expiry(xctx, repo))
+				cancel()
+			}
 			if err := SaveStorage(ctx, tx, &s); err != nil {
 				return actions.Result{}, err
 			}
 			if _, err := tx.Exec(ctx, `update instance_backup set storage_id = $1, enabled = true where id = 1`, s.ID); err != nil {
 				return actions.Result{}, err
 			}
-			return actions.Result{Output: map[string]any{"ok": true},
+			result := map[string]any{"ok": true}
+			if s.ExpiryNote != "" {
+				result["warning"], result["expiry"] = s.ExpiryNote, s.ExpiryState
+			}
+			return actions.Result{Output: result,
 				Activity: activity.Entry{Summary: "Stackstead now backs itself up every hour to " + s.Name, TargetKind: "backup-storage", TargetID: s.ID.String()}}, nil
 		},
 	})

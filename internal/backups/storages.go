@@ -203,6 +203,7 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 			if changed {
 				// Where it points changed, so it must pass a test again.
 				s.CheckedAt, s.CheckError = nil, ""
+				s.ExpiryState, s.ExpiryNote = "", ""
 			}
 			if err := SaveStorage(ctx, tx, &s); err != nil {
 				return actions.Result{}, err
@@ -225,7 +226,7 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 			if err != nil {
 				return actions.Result{}, err
 			}
-			used, why := d.check(ctx, tx, c.WorkspaceID, s)
+			used, expiry, why := d.check(ctx, tx, c.WorkspaceID, s)
 			if why != "" {
 				s.CheckError = why
 				if err := SaveStorage(ctx, tx, &s); err != nil {
@@ -236,6 +237,7 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 			}
 			now := d.now()
 			s.CheckedAt, s.CheckError, s.UsedBytes = &now, "", used
+			s.SetExpiry(expiry)
 			if err := SaveStorage(ctx, tx, &s); err != nil {
 				return actions.Result{}, err
 			}
@@ -250,7 +252,14 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 				}
 				summary += ". Every service now backs up daily to it (the Daily policy)."
 			}
-			return actions.Result{Output: map[string]any{"ok": true, "usedBytes": used},
+			out := map[string]any{"ok": true, "usedBytes": used}
+			if s.ExpiryNote != "" {
+				// A warning, not a failure: the storage works today, and the
+				// person decides about the rule (#777).
+				out["warning"], out["expiry"] = s.ExpiryNote, s.ExpiryState
+				summary += ". Warning: " + s.ExpiryNote
+			}
+			return actions.Result{Output: out,
 				Activity: activity.Entry{Summary: summary, TargetKind: "backup-storage", TargetID: s.ID.String()}}, nil
 		},
 	})
@@ -286,34 +295,65 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 	})
 }
 
+// SetExpiry keeps what a test found about the bucket's expiry rules on the
+// storage: the state and the sentence the dashboard shows (#777).
+func (s *Storage) SetExpiry(e *proto.ExpiryCheck) {
+	s.ExpiryState, s.ExpiryNote = ExpiryNote(e)
+}
+
+// ExpiryNote turns a helper's reading of the bucket's lifecycle rules into the
+// state kept on the storage and the sentence for it. "none" has no sentence;
+// an older helper that did not read the rules leaves both empty.
+func ExpiryNote(e *proto.ExpiryCheck) (state, note string) {
+	if e == nil {
+		return "", ""
+	}
+	prefix := e.Prefix
+	if prefix == "" {
+		prefix = "stackstead/"
+	}
+	switch e.State {
+	case proto.ExpiryRules:
+		return e.State, fmt.Sprintf("A rule on the bucket (%s) expires or deletes objects under %s. Backups made here are at risk: once their files are removed, the restore points that need them cannot be restored. Remove the rule, or limit it so it leaves %s alone, then test the storage again.",
+			strings.Join(e.Rules, ", "), prefix, prefix)
+	case proto.ExpiryUnchecked:
+		why := ""
+		if e.Reason != "" {
+			why = " (" + e.Reason + ")"
+		}
+		return e.State, "Could not check expiry rules: check by hand that nothing deletes " + prefix + why + "."
+	}
+	return proto.ExpiryNone, ""
+}
+
 // check makes the key if needed and tests a storage on a helper. why is the
 // reason it failed, for people, or empty.
-func (d *Deps) check(ctx context.Context, q db.Querier, ws uuid.UUID, s Storage) (used int64, why string) {
+func (d *Deps) check(ctx context.Context, q db.Querier, ws uuid.UUID, s Storage) (used int64, expiry *proto.ExpiryCheck, why string) {
 	if err := d.EnsureKey(ctx, q, ws); err != nil {
-		return 0, err.Error()
+		return 0, nil, err.Error()
 	}
 	server, err := d.onlineHolder(ctx, q, ws)
 	if err != nil {
-		return 0, err.Error()
+		return 0, nil, err.Error()
 	}
 	var wrapped []byte
 	if err := q.QueryRow(ctx, `select wrapped from backup_key_wraps where workspace_id = $1 and server_id = $2`, ws, server).Scan(&wrapped); err != nil {
-		return 0, ErrNoWrap.Error()
+		return 0, nil, ErrNoWrap.Error()
 	}
 	secret, err := d.secretOf(s)
 	if err != nil {
-		return 0, err.Error()
+		return 0, nil, err.Error()
 	}
 	res, err := d.Jobs.RunJob(ctx, server, proto.Job{ID: uuid.NewString(), Kind: proto.JobStorageCheck, Timeout: checkTimeout,
 		Backup: &proto.BackupJob{Repo: RepoFor(s, ws, secret), Wrapped: wrapped}}, nil)
 	if err != nil {
-		return 0, "Could not reach the server to test the storage: " + err.Error()
+		return 0, nil, "Could not reach the server to test the storage: " + err.Error()
 	}
 	if !res.OK {
-		return 0, res.Message
+		return 0, nil, res.Message
 	}
 	if res.Backup != nil {
-		used = res.Backup.RepoBytes
+		used, expiry = res.Backup.RepoBytes, res.Backup.Expiry
 	}
-	return used, ""
+	return used, expiry, ""
 }
