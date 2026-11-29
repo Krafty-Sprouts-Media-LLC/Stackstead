@@ -17,6 +17,7 @@ import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/rea
 import { LinkIcon } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
+import { appMapQuery } from '@/api/app-map'
 import type { Project, Service, ServiceSummary } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
@@ -414,14 +415,21 @@ function useLinks(c: DatabaseCtx) {
 	const sameEngine = (c.env?.services ?? []).filter(
 		(x) => x.kind === 'database' && engineOf(x).engine === engineOf(c.s).engine,
 	)
+	// The app's map lists each part's links as soon as they are made. The
+	// variables come only with the next deploy, so a link made since then
+	// shows from the map alone.
+	const map = useQuery(appMapQuery(c.w.id, c.s.projectId, c.env?.id))
+	const reaching = new Set((map.data?.parts ?? []).filter((p) => p.reaches.includes(c.s.id)).map((p) => p.id))
 	const rows = apps.map((app, i) => {
 		const vars = q[i].data ?? []
 		const auto = (n: string) => vars.some((v) => v.name === n && v.source === 'automatic')
 		// The first linked database of an engine gets the plain name; others get
 		// the suffix. With one database of this engine the plain name is ours.
-		const gets = auto(own) ? own : auto(base) && sameEngine.length === 1 ? base : null
+		const deployed = auto(own) ? own : auto(base) && sameEngine.length === 1 ? base : null
 		const next = auto(base) ? own : base
-		return { app, gets, next }
+		// Linked but not deployed yet: it gets the name the next deploy gives it.
+		const staged = deployed === null && reaching.has(app.id)
+		return { app, gets: staged ? next : deployed, staged, next }
 	})
 	return {
 		loading: q.some((x) => x.isPending),
@@ -445,10 +453,14 @@ function LinkedApps({ c }: { c: DatabaseCtx }) {
 			method: 'POST',
 			body: unlink ? { serviceIds, unlink: true } : { serviceIds },
 		}).then(() =>
-			Promise.all(
-				serviceIds.map((id) => qc.invalidateQueries({ queryKey: ['service-variables', c.w.id, id] })),
-			),
+			Promise.all([
+				...serviceIds.map((id) => qc.invalidateQueries({ queryKey: ['service-variables', c.w.id, id] })),
+				qc.invalidateQueries({ queryKey: ['projects', c.w.id, c.s.projectId, 'map'] }),
+			]),
 		)
+	// A link not deployed yet changes nothing live, so Undo takes it back at once.
+	const undo = (app: ServiceSummary) =>
+		post([app.id], true).then(() => toast(`Took back the link to ${app.name}. Nothing had changed yet.`))
 
 	let body: ReactNode
 	if (!c.env || links.loading)
@@ -483,17 +495,31 @@ function LinkedApps({ c }: { c: DatabaseCtx }) {
 					empty=""
 					cols={[
 						{ id: 'app', h: 'Part', cell: (r) => <span className="font-medium">{r.app.name}</span> },
-						{ id: 'gets', h: 'Gets', cell: (r) => <span className="font-mono text-note">{r.gets}</span> },
+						{
+							id: 'gets',
+							h: 'Gets',
+							cell: (r) =>
+								r.staged ? (
+									<span className="text-note text-ink-3">{`gets ${r.gets} at the next deploy`}</span>
+								) : (
+									<span className="font-mono text-note">{r.gets}</span>
+								),
+						},
 						{
 							id: 'actions',
 							h: <span className="sr-only">Actions</span>,
 							className: 'text-right',
 							cell: (r) =>
-								canLink && (
+								canLink &&
+								(r.staged ? (
+									<Button size="sm" variant="outline" onClick={() => undo(r.app)}>
+										Undo
+									</Button>
+								) : (
 									<Button size="sm" variant="outline" onClick={() => setUnlinking(r.app)}>
 										Unlink
 									</Button>
-								),
+								)),
 						},
 					]}
 				/>
@@ -502,8 +528,9 @@ function LinkedApps({ c }: { c: DatabaseCtx }) {
 
 	return (
 		<section aria-label="Linked parts">
-			<div className="mb-3 flex flex-wrap items-start justify-between gap-3">
-				<div>
+			{/* The button stays on the heading's row whatever the text length: it never wraps under the heading. */}
+			<div className="mb-3 flex items-start justify-between gap-3">
+				<div className="min-w-0">
 					<h2 className="text-sm font-semibold tracking-tight">Linked parts</h2>
 					<p className="mt-1 max-w-170 text-note text-ink-3">
 						{redis
@@ -512,7 +539,7 @@ function LinkedApps({ c }: { c: DatabaseCtx }) {
 					</p>
 				</div>
 				{canLink && (
-					<Button size="sm" variant="outline" onClick={() => setLinking(true)}>
+					<Button size="sm" variant="outline" className="shrink-0" onClick={() => setLinking(true)}>
 						<LinkIcon data-icon="inline-start" />
 						Link a part
 					</Button>

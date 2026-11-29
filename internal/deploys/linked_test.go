@@ -9,6 +9,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -154,4 +155,43 @@ func TestDeployStart_RefusesWhileTheSamePartsDeploy(t *testing.T) {
 	})
 	// Once it has ended, a deploy starts as usual.
 	f.must(t, dev, "deploy.start", map[string]any{"serviceId": f.web, "tag": "v2"})
+}
+
+// Several people (or tabs, or the assistant) starting a deploy at the same
+// moment must not all get through: the check and the insert are locked
+// together (#926).
+func TestDeployStart_AtTheSameMomentOnlyOneStarts(t *testing.T) {
+	f := setup(t)
+	_, h := newEngine(t, f)
+	h.gate[proto.JobStart] = make(chan struct{})
+	defer close(h.gate[proto.JobStart])
+	const n = 16
+	raw, _ := json.Marshal(map[string]any{"serviceId": f.web, "tag": "v2"})
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	errs := make([]error, n)
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			_, errs[i] = f.reg.Execute(context.Background(), "deploy.start", actions.Call{Actor: dev, WorkspaceID: f.ws, Input: raw})
+		}()
+	}
+	close(start)
+	wg.Wait()
+	started := 0
+	for _, err := range errs {
+		var inv *actions.InvalidError
+		switch {
+		case err == nil:
+			started++
+		case errors.As(err, &inv) && strings.Contains(inv.Message, "already running"):
+		default:
+			t.Fatalf("unexpected error: %v", err)
+		}
+	}
+	if started != 1 {
+		t.Fatalf("%d of %d simultaneous deploys started, want exactly 1", started, n)
+	}
 }

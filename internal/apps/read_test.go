@@ -249,7 +249,7 @@ func TestReadSendsEveryListAsAList(t *testing.T) {
 	b, _ := json.Marshal(p)
 	var m map[string]json.RawMessage
 	_ = json.Unmarshal(b, &m)
-	for _, k := range []string{"found", "parts", "variables", "notes", "todo"} {
+	for _, k := range []string{"found", "parts", "variables", "notes", "todo", "warnings"} {
 		if string(m[k]) == "null" || m[k] == nil {
 			t.Errorf("%s = %s, want a list", k, m[k])
 		}
@@ -266,7 +266,13 @@ func TestExampleLocalhostAndPlaceholdersAreNotDefaults(t *testing.T) {
 			"REDIS_URL=redis://127.0.0.1:6379\n"+
 			"S3_ENDPOINT=http://localhost:9000\n"+
 			"GOOGLE_CLIENT_ID=local-dev-placeholder\n"+
-			"APP_NAME=Telema\n"), 0o600)
+			"APP_NAME=Telema\n"+
+			"HOSTNAME=0.0.0.0\n"+
+			"HOST=0.0.0.0\n"+
+			"BIND_ADDR=0.0.0.0:8080\n"+
+			"MAIL_FROM=\"Telema <hello@telema.com>\"\n"+
+			"QUEUE=exchange_messages\n"+
+			"SESSION_SALT=my_change_me\n"), 0o600)
 	_ = os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM node\nEXPOSE 3000\n"), 0o600)
 	p, err := Read(context.Background(), dirReader{root: dir}, Repo{FullName: "acme/telema", DefaultBranch: "main"})
 	if err != nil {
@@ -276,7 +282,7 @@ func TestExampleLocalhostAndPlaceholdersAreNotDefaults(t *testing.T) {
 	for _, x := range p.Vars {
 		v[x.Name] = x
 	}
-	for name, want := range map[string]string{"DATABASE_URL": VarSet, "REDIS_URL": VarSet, "S3_ENDPOINT": VarNeed, "GOOGLE_CLIENT_ID": VarNeed, "APP_NAME": VarDefault} {
+	for name, want := range map[string]string{"DATABASE_URL": VarSet, "REDIS_URL": VarSet, "S3_ENDPOINT": VarNeed, "GOOGLE_CLIENT_ID": VarNeed, "APP_NAME": VarDefault, "HOSTNAME": VarDefault, "HOST": VarDefault, "BIND_ADDR": VarDefault, "MAIL_FROM": VarDefault, "QUEUE": VarDefault, "SESSION_SALT": VarNeed} {
 		if v[name].State != want {
 			t.Errorf("%s = %q, want %q", name, v[name].State, want)
 		}

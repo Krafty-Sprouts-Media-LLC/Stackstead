@@ -104,6 +104,17 @@ func TestControlScript_Upgrade(t *testing.T) {
 	if strings.Index(s, `run_brain "$BIN.new" migrate`) > strings.Index(s, `mv "$BIN.new" "$BIN"`) {
 		t.Error("the upgrade must update the database before switching binaries")
 	}
+	// The log names the version being replaced and the one it becomes; the
+	// new version is only known after the download, so the line comes after it.
+	if !strings.Contains(s, `echo "Upgrading the control server from $OLD to $NEW..."`) {
+		t.Error("the upgrade log must say from which version to which")
+	}
+	if strings.Contains(s, "now $OLD") {
+		t.Error(`the upgrade log must not say "now" for the version being replaced`)
+	}
+	if strings.Index(s, `NEW=$("$BIN.new" version)`) > strings.Index(s, `echo "Upgrading the control server from`) {
+		t.Error("the upgrade log line must come after the new version is read")
+	}
 }
 
 func TestControlScript_EnableAppsRequiresJoinedHelper(t *testing.T) {
