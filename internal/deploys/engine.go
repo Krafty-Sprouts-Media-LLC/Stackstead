@@ -2005,15 +2005,8 @@ func refuseOverlap(ctx context.Context, q db.Querier, req Request) error {
 	for _, s := range append(svcs, more...) {
 		ids = append(ids, s.ID)
 	}
-	// Lock each part (in one fixed order, so two deploys cannot wait on each
-	// other) until this transaction ends. The check and the insert that
-	// follows it then cannot interleave with another start of the same
-	// parts: the second waits, then sees the first's deployment (#926).
-	slices.SortFunc(ids, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
-	for _, id := range ids {
-		if _, err := q.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended('deploy_overlap:' || $1::text, 0))`, id); err != nil {
-			return err
-		}
+	if err := lockParts(ctx, q, ids); err != nil {
+		return err
 	}
 	var name string
 	err = q.QueryRow(ctx, `select s.name from deployments d join services s on s.id = any(d.service_ids)
@@ -2025,6 +2018,22 @@ func refuseOverlap(ctx context.Context, q db.Querier, req Request) error {
 		return err
 	}
 	return actions.Invalid("A deploy of " + name + " is already running. Wait for it to finish, then deploy again. If it is stuck, cancel it from Deployments first.")
+}
+
+// lockParts locks each part (in one fixed order, so two deploys cannot wait on
+// each other) until this transaction ends. A check and the write that follows
+// it then cannot interleave with another start or retry of the same parts:
+// the second waits, then sees the first's deployment (#926, #956). ids is
+// sorted in place.
+func lockParts(ctx context.Context, q db.Querier, ids []uuid.UUID) error {
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+	ids = slices.Compact(ids)
+	for _, id := range ids {
+		if _, err := q.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended('deploy_overlap:' || $1::text, 0))`, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // setTail keeps a failed copy's last lines with the run.
