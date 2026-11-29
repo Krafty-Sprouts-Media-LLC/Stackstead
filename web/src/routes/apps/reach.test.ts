@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Alert } from '@/api/alerts'
 import { appState } from '@/routes/apps/AppsPage'
-import { unreachableServers } from '@/routes/apps/trouble'
+import { type Trouble, unreachableServers } from '@/routes/apps/trouble'
 
 const alert = (over: Partial<Alert>): Alert => ({
 	id: 'a1',
@@ -34,6 +34,15 @@ describe('an app on a server visitors cannot reach', () => {
 		expect(unreachableServers([alert({ severity: 'action' })]).size).toBe(0)
 		expect(unreachableServers([alert({ state: 'resolved' })]).size).toBe(0)
 		expect(unreachableServers([alert({ kind: 'server-silent' })]).size).toBe(0)
+	})
+
+	it('says an app never deployed is not deployed yet, never Running (#1018)', () => {
+		const parts = [
+			{ id: 'app', status: 'new' },
+			{ id: 'nginx', status: 'new' },
+		]
+		const trouble = new Map<string, Trouble>([['app', { tone: 'warn', why: 'x' }]])
+		expect(appState(parts, trouble, true)).toEqual({ tone: 'off', word: 'Not deployed yet' })
 	})
 
 	it('says Running, but visitors cannot reach it', () => {

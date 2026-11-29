@@ -138,6 +138,40 @@ describe('the changes bar', () => {
 		expect(nav).not.toHaveTextContent('has changes waiting')
 	})
 
+	it("another app's never-deployed set-up shows no bar on this app's page (#1018)", async () => {
+		const other = {
+			id: 'p2',
+			name: 'Bingegy',
+			createdAt: '2026-11-02T10:00:00Z',
+			environments: [
+				{
+					id: 'e2',
+					name: 'production',
+					serverId: 'sv1',
+					serverName: 'edge-01',
+					services: [{ ...part('s9', 'app'), status: 'new' }],
+				},
+			],
+		}
+		api('developer', {
+			[`GET ${W}/projects`]: { body: { projects: [...projectsWith(), other] } },
+			[`GET ${W}/environments/e1/staged`]: { body: { changes: [] } },
+			[`GET ${W}/environments/e2/staged`]: {
+				body: {
+					changes: [
+						ADDED('s9', 'app'),
+						{ ...BUCKET, id: 'v9', serviceId: 's9' },
+						{ ...MEMORY, id: 'm9', serviceId: 's9' },
+					],
+				},
+			},
+		})
+		renderAt('/w1/apps/p1')
+		await screen.findByRole('heading', { level: 1, name: /Telema/ })
+		expect(screen.queryByRole('status', { name: /Changes waiting/ })).not.toBeInTheDocument()
+		expect(screen.queryByText(/Bingegy has not been deployed yet/)).not.toBeInTheDocument()
+	})
+
 	it('a part added to an app that runs is a change, not a first deploy', async () => {
 		api('developer', {
 			[`GET ${W}/projects`]: { body: { projects: projectsWith([part('s1', 'web'), part('s3', 'cache')]) } },
