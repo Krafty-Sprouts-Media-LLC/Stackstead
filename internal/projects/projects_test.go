@@ -272,3 +272,40 @@ func TestProjectDescribe_Refusals(t *testing.T) {
 		t.Fatalf("other workspace: err = %v, want not found", err)
 	}
 }
+
+// #1007 review: an app and its parts are deleted together, in one step; an
+// owner only; another app's parts are never touched.
+func TestProjectDelete_WithPartsInOneStep(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	mk := func(name string) (uuid.UUID, uuid.UUID) {
+		p := f.project(t, name)
+		out, err := f.exec(t, owner, "environment.create", map[string]any{"projectId": p, "name": "production", "serverId": f.srv})
+		if err != nil {
+			t.Fatal(err)
+		}
+		env := out["id"].(uuid.UUID)
+		for _, n := range []string{"web", "worker"} {
+			if _, err := f.pool.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image) values ($1, $2, $3, 'app', $4, 'img')`,
+				uuid.New(), f.ws, env, n); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return p, env
+	}
+	p, env := mk("Booking")
+	_, otherEnv := mk("Shop")
+	if _, err := f.exec(t, person(tenancy.RoleAdmin, uuid.Nil), "project.delete", map[string]any{"projectId": p, "withParts": true}); !errors.Is(err, actions.ErrForbidden) {
+		t.Fatalf("admin delete with parts = %v, want forbidden (owners only)", err)
+	}
+	if _, err := f.exec(t, owner, "project.delete", map[string]any{"projectId": p, "withParts": true}); err != nil {
+		t.Fatal(err)
+	}
+	var left, others, projectsLeft int
+	_ = f.pool.QueryRow(ctx, `select count(*) from services where environment_id = $1`, env).Scan(&left)
+	_ = f.pool.QueryRow(ctx, `select count(*) from services where environment_id = $1`, otherEnv).Scan(&others)
+	_ = f.pool.QueryRow(ctx, `select count(*) from projects where id = $1`, p).Scan(&projectsLeft)
+	if left != 0 || projectsLeft != 0 || others != 2 {
+		t.Fatalf("after delete: %d parts and %d app left; the other app has %d parts (want 0, 0, 2)", left, projectsLeft, others)
+	}
+}

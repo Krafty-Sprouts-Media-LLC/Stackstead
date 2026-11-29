@@ -219,12 +219,9 @@ describe('project sections (backups, shared variables, settings)', () => {
 		expect(calls.some((c) => c.method === 'DELETE' && c.path.includes('/services/'))).toBe(false)
 	})
 
-	it('an app with parts still asks, says what goes with it, and removes its parts, then itself (#627)', async () => {
+	it('an app with parts still asks, says what goes with it, and removes it with its parts in one step (#627, #1007 review)', async () => {
 		const calls = api('owner', [booking], {
 			'DELETE /api/v1/workspaces/w1/projects/p1': { body: { ok: true } },
-			'DELETE /api/v1/workspaces/w1/services/v1': { body: { ok: true } },
-			'DELETE /api/v1/workspaces/w1/services/v2': { body: { ok: true } },
-			'DELETE /api/v1/workspaces/w1/services/v3': { body: { ok: true } },
 		})
 		renderAt('/w1/apps/p1/settings?sec=danger')
 		await screen.findByRole('region', { name: 'Danger zone' })
@@ -243,8 +240,9 @@ describe('project sections (backups, shared variables, settings)', () => {
 		const deleted = calls
 			.filter((c) => c.method === 'DELETE')
 			.map((c) => c.path.split('/').slice(-2).join('/'))
-		// Every part first, then the app.
-		expect(deleted).toEqual(['services/v1', 'services/v2', 'services/v3', 'projects/p1'])
+		// One request: the server deletes the app and its parts together, or nothing.
+		expect(deleted).toEqual(['projects/p1'])
+		expect(calls.find((c) => c.method === 'DELETE')?.body).toEqual({ withParts: true })
 	})
 
 	it('environments are their own tab, each with its server', async () => {
