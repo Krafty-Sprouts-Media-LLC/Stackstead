@@ -57,6 +57,21 @@ SCREENS['app-domains'] = tab('domains')
 SCREENS['app-settings'] = tab('settings')
 SCREENS['app-way'] = tab('way')
 
+/** The "Where app comes from" panel, opened from Settings, Code & build (#885). */
+SCREENS['source-panel'] = {
+	live: '/w1/apps/teme/settings?sec=code',
+	v6: '#/app/teme/settings',
+	liveReady: 'h1',
+	liveSteps: async (page) => {
+		await page.getByRole('button', { name: 'Change Comes from' }).click()
+		await page.waitForTimeout(800)
+	},
+	pairs: [
+		['section heading', 'main section h2', '.tab-body .h2'],
+		['sheet title', '[role="dialog"] h2', '.tab-body .h2'],
+	],
+}
+
 SCREENS.home = {
 	live: '/w1',
 	v6: '#/',

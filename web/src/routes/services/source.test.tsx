@@ -1,5 +1,5 @@
 // Tests for a service's source: switching between a registry image and a
-// build from Git says nothing changes until a deploy, and the server's own
+// build from Git is staged until Save, then says nothing changes until a deploy, and the server's own
 // words come back when the repository has no Dockerfile where it was said.
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -102,9 +102,10 @@ async function openSource() {
 }
 
 describe('service source', () => {
-	it('switching to Git says nothing changes until a deploy', async () => {
+	it('switching to Git is staged until Save, then says nothing changes until a deploy', async () => {
 		let active: 'registry' | 'git' = 'registry'
 		const calls = api(() => service(active), {
+			[`PUT ${W}/services/s1/source`]: { body: { ok: true } },
 			[`PUT ${W}/services/s1/source/active`]: (b) => {
 				active = (b as { to: 'git' }).to
 				return { body: { ok: true } }
@@ -112,17 +113,21 @@ describe('service source', () => {
 			[`POST ${W}/services/s1/deploy`]: { body: { deploymentId: 'd9' } },
 		})
 		await openSource()
-		await userEvent.click(await screen.findByRole('radio', { name: 'Build from Git' }))
-		expect(calls.find((c) => c.method === 'PUT' && c.path.endsWith('/source/active'))?.body).toEqual({
-			to: 'git',
-		})
+		await userEvent.click(await screen.findByRole('radio', { name: 'Its GitHub repository' }))
+		expect(calls.some((c) => c.path.endsWith('/source/active'))).toBe(false)
+		await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'PUT' && c.path.endsWith('/source/active'))?.body).toEqual({
+				to: 'git',
+			}),
+		)
 		const note = await screen.findByRole('status', { name: 'Source switched' })
 		expect(within(note).getByText(/Nothing changes until the next deploy/)).toBeInTheDocument()
 		await userEvent.click(within(note).getByRole('button', { name: 'Deploy now' }))
 		expect(calls.some((c) => c.method === 'POST' && c.path === `${W}/services/s1/deploy`)).toBe(true)
 	})
 
-	it('saving the Git source while Build from Git is chosen also uses it (#422)', async () => {
+	it('saving the Git source while Its GitHub repository is chosen also uses it (#422)', async () => {
 		// An image service with no repository saved yet, as on the test server.
 		const fresh = () => ({ ...service('registry'), source: { active: 'registry', git: {} } })
 		const calls = api(fresh, {
@@ -130,11 +135,11 @@ describe('service source', () => {
 			[`PUT ${W}/services/s1/source/active`]: { body: { ok: true } },
 		})
 		await openSource()
-		await userEvent.click(await screen.findByRole('radio', { name: 'Build from Git' }))
+		await userEvent.click(await screen.findByRole('radio', { name: 'Its GitHub repository' }))
 		expect(calls.some((c) => c.path.endsWith('/source/active'))).toBe(false)
-		await userEvent.type(await screen.findByLabelText('Search'), 'book')
+		await userEvent.type(await screen.findByLabelText('Find a repository'), 'book')
 		await userEvent.click(screen.getByRole('button', { name: /booking/ }))
-		await userEvent.click(screen.getByRole('button', { name: 'Save the Git source' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Save' }))
 		await waitFor(() =>
 			expect(calls.find((c) => c.method === 'PUT' && c.path.endsWith('/source/active'))?.body).toEqual({
 				to: 'git',
@@ -153,7 +158,7 @@ describe('service source', () => {
 		await userEvent.clear(df)
 		await userEvent.type(df, 'docker/Dockerfile.api')
 		await userEvent.type(screen.getByLabelText('Watch paths'), 'api/**')
-		await userEvent.click(screen.getByRole('button', { name: 'Save the Git source' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Save' }))
 		expect(await screen.findByText(msg)).toBeInTheDocument()
 		const put = calls.find((c) => c.method === 'PUT' && c.path === `${W}/services/s1/source`)
 		expect(put?.body).toMatchObject({
@@ -175,12 +180,13 @@ describe('service source', () => {
 			[`PUT ${W}/services/s1/source`]: { body: { ok: true } },
 		})
 		await openSource()
-		await userEvent.click(await screen.findByRole('radio', { name: 'Build from Git' }))
+		await userEvent.click(await screen.findByRole('radio', { name: 'Its GitHub repository' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Save' }))
 		await userEvent.click(
 			await screen.findByRole('button', { name: 'Build without a Dockerfile (Railpack)' }),
 		)
 		await waitFor(() => expect(tries).toBe(2))
-		const put = calls.find((c) => c.method === 'PUT' && c.path === `${W}/services/s1/source`)
+		const put = calls.filter((c) => c.method === 'PUT' && c.path === `${W}/services/s1/source`).at(-1)
 		expect(put?.body).toMatchObject({ git: { repoId: 7, builder: 'railpack' } })
 		expect(await screen.findByRole('status', { name: 'Source switched' })).toBeInTheDocument()
 	})
