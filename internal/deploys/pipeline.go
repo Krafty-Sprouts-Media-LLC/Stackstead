@@ -498,7 +498,14 @@ func (r *deployRun) buildOne(ctx context.Context, p Plan, server uuid.UUID, arch
 	}
 	// A server where builds are turned off never builds: say so and where to
 	// build instead, before anything is cloned (#780).
-	if off, name, err := servers.BuildsOffOn(ctx, r.e.d.Pool, server); err == nil && off {
+	off, name, err := servers.BuildsOffOn(ctx, r.e.d.Pool, server)
+	switch {
+	case err != nil && ctx.Err() != nil:
+		return ctx.Err()
+	case err != nil:
+		// Never build on a guess: a server that may have builds off is not asked to build (#1014).
+		return r.failStep(ctx, key, "Stackstead could not check whether builds are turned on for this server, so nothing was built. Nothing was changed; deploy again in a moment. ("+err.Error()+")")
+	case off:
 		return r.failStep(ctx, key, servers.NoBuildsSentence(name))
 	}
 	gh := r.e.d.GitHub

@@ -98,6 +98,24 @@ describe("a server's Settings", () => {
 		expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ off: true })
 	})
 
+	it('a small server shows the notice in the open, with one click to turn builds off (#1014)', async () => {
+		const small = { ...SERVER, builds: { ...SERVER.builds, suggestOff: true, off: false } }
+		const calls = api('admin', small)
+		renderAt('/w1/servers/sv1/settings?sec=builds')
+		const panel = await screen.findByRole('region', { name: 'Builds' })
+		expect(within(panel).getByText('edge-01 has under 2 GB of memory')).toBeInTheDocument()
+		await userEvent.click(within(panel).getByRole('button', { name: 'Turn builds off' }))
+		expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ off: true })
+	})
+
+	it('a server that has not said its size yet still has the switch (#1014)', async () => {
+		const { builds: _builds, ...unknown } = SERVER
+		api('admin', unknown)
+		renderAt('/w1/servers/sv1/settings?sec=builds')
+		const panel = await screen.findByRole('region', { name: 'Builds' })
+		expect(within(panel).getByRole('switch', { name: 'Build images on this server' })).toBeChecked()
+	})
+
 	it('a server that does not build says so and hides the limits that no longer apply', async () => {
 		api('admin', { ...SERVER, builds: { ...SERVER.builds, off: true } })
 		renderAt('/w1/servers/sv1/settings?sec=builds')

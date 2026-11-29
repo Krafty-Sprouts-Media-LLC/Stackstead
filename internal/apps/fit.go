@@ -22,6 +22,9 @@ type ServerFit struct {
 	NeedMB int       `json:"needMb"`
 	Fits   bool      `json:"fits"`
 	Why    string    `json:"why"`
+	// BuildsOff is set when builds are turned off on the server, so an app
+	// built from its repository cannot be deployed there (#780).
+	BuildsOff bool `json:"buildsOff"`
 }
 
 // gb is a size in MB as people say it: "1.9 GB", "16 GB".
@@ -38,6 +41,7 @@ func gb(mb int) string {
 // the roomiest first.
 func Fits(ctx context.Context, q db.Querier, ws uuid.UUID, p Proposal) ([]ServerFit, error) {
 	rows, err := q.Query(ctx, `select v.id, v.name, coalesce(v.cpu_count, 0), coalesce(v.mem_total_bytes, 0),
+			coalesce((v.build_limits ->> 'off')::boolean, false),
 			coalesce((select sum(coalesce(nullif((s.live_settings ->> 'memoryBytes')::bigint, 0), $2::bigint))
 				from services s join environments e on e.id = s.environment_id
 				where e.server_id = v.id and s.live_settings is not null and coalesce((s.live_settings ->> 'paused')::boolean, false) = false), 0)
@@ -52,7 +56,7 @@ func Fits(ctx context.Context, q db.Querier, ws uuid.UUID, p Proposal) ([]Server
 		var f ServerFit
 		var cpus int
 		var total, used int64
-		if err := rows.Scan(&f.ID, &f.Name, &cpus, &total, &used); err != nil {
+		if err := rows.Scan(&f.ID, &f.Name, &cpus, &total, &f.BuildsOff, &used); err != nil {
 			return nil, err
 		}
 		f.FreeMB = max(int((total-used)>>20), 0)

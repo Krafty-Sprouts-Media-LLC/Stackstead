@@ -853,3 +853,38 @@ func TestBuilder_AFailedMeasurementBacksOff(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+// A build that ends clears the wait after a failed measurement: the cache
+// changed, so it is measured at once, not after the 5 minutes (#1014).
+func TestBuilder_ABuildThatEndsClearsTheBackOff(t *testing.T) {
+	b, _, _ := newBuilder(ownersLimits)
+	k := &gateKit{fakeKit: fakeKit{used: 5 * gib}}
+	b.Kit = func(context.Context) (agent.Kit, error) { return k, nil }
+	b.MeasureBackoff = time.Hour
+	ctx := context.Background()
+	if err := b.Ensure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	release, err := b.Slot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	k.err = errors.New("buildkit is not answering")
+	b.Used(ctx)
+	time.Sleep(100 * time.Millisecond) // the failed measurement now holds measuring off for an hour
+	k.err = nil
+	k.used = 9 * gib // what the cache holds after the next build
+	release, err = b.Slot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	deadline := time.Now().Add(3 * time.Second)
+	for b.Used(ctx) != 9*gib {
+		if time.Now().After(deadline) {
+			t.Fatal("a new size waited for the back-off after a build ended")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}

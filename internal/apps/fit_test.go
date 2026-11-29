@@ -62,3 +62,26 @@ func TestFits(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+// A server where builds are turned off says so, so Add an app can warn before
+// Deploy that an app built from its repository cannot go there (#1014).
+func TestFitsSaysWhenBuildsAreOff(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	ws, _ := tenancy.NewStore(pool).CreateWorkspace(ctx, pool, "W")
+	for name, limits := range map[string]string{"quiet": `{"off": true}`, "busy": `{"slots": 2}`} {
+		if _, err := pool.Exec(ctx, `insert into servers (id, workspace_id, name, cpu_count, mem_total_bytes, build_limits, last_seen_at)
+			values ($1, $2, $3, 2, $4, $5::jsonb, now())`, uuid.New(), ws.ID, name, 4096*mb, limits); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fs, err := Fits(ctx, pool, ws.ID, Proposal{Name: "A", Parts: []Part{{MemoryMB: 256}}})
+	if err != nil || len(fs) != 2 {
+		t.Fatalf("fits = %+v, %v", fs, err)
+	}
+	for _, f := range fs {
+		if f.BuildsOff != (f.Name == "quiet") {
+			t.Fatalf("%s: BuildsOff = %v", f.Name, f.BuildsOff)
+		}
+	}
+}

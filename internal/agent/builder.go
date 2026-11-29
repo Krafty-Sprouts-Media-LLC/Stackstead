@@ -473,7 +473,8 @@ func (b *Builder) Slot(ctx context.Context) (func(), error) {
 		once.Do(func() {
 			b.mu.Lock()
 			b.running--
-			b.measured = false // a build changed the cache: measure it again
+			b.measured = false      // a build changed the cache: measure it again
+			b.retryAt = time.Time{} // and a build that ends clears a failed measurement's wait, so a new size is not held for minutes
 			b.gen++
 			b.signal()
 			b.mu.Unlock()
