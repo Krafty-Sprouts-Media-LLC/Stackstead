@@ -277,6 +277,28 @@ describe("a database part's Settings", () => {
 		expect(calls.find((c) => c.path.endsWith('/link'))?.body).toEqual({ serviceIds: ['a2'] })
 	})
 
+	it('shows a link made but not deployed yet at once, with Undo', async () => {
+		// The app's map has the link; its variables only come with the next deploy.
+		const staged = {
+			...MAP,
+			parts: [
+				...MAP.parts,
+				{ ...MAP.parts[0], id: 'a2', name: 'worker', kind: 'app', role: 'worker', reaches: ['d1'] },
+			],
+		}
+		const calls = api('owner', PG, {
+			[`GET ${W}/projects/p1/map?env=e1`]: { body: staged },
+			[`POST ${W}/databases/d1/link`]: { body: { ok: true } },
+		})
+		renderAt(`${SETTINGS}?sec=links`)
+		const linked = await screen.findByRole('region', { name: 'Linked parts' }, { timeout: 5000 })
+		const row = (await within(linked).findByText('worker')).closest('tr') as HTMLElement
+		expect(within(row).getByText('gets DATABASE_URL at the next deploy')).toBeInTheDocument()
+		expect(within(linked).queryByText('No parts linked')).not.toBeInTheDocument()
+		await userEvent.click(within(row).getByRole('button', { name: 'Undo' }))
+		expect(calls.find((c) => c.path.endsWith('/link'))?.body).toEqual({ serviceIds: ['a2'], unlink: true })
+	})
+
 	it('admins allow developers to connect, after confirming', async () => {
 		const calls = api('admin', PG, { [`PUT ${W}/databases/d1/tunnel-access`]: { body: { ok: true } } })
 		renderAt(`${SETTINGS}?sec=connect`)
