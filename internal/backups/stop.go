@@ -66,10 +66,13 @@ func (d *Deps) trackJob(id uuid.UUID, job string) func() {
 // stopPrep ends restore id's preparing work, if any: it cancels it, tells
 // the server to stop its running restore jobs, and waits for it to end.
 func (d *Deps) stopPrep(ctx context.Context, id uuid.UUID, server uuid.UUID) {
+	// Cancel and list its jobs in one step: a job tracked before this is on
+	// the list; one after finds its context ended and is never sent.
 	d.prepMu.Lock()
 	p := d.preps[id]
 	var jobs []string
 	if p != nil {
+		p.cancel()
 		for j := range p.jobs {
 			jobs = append(jobs, j)
 		}
@@ -78,7 +81,6 @@ func (d *Deps) stopPrep(ctx context.Context, id uuid.UUID, server uuid.UUID) {
 	if p == nil {
 		return
 	}
-	p.cancel()
 	for _, j := range jobs {
 		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		_, _ = d.Jobs.RunJob(cctx, server, proto.Job{ID: uuid.NewString(), Kind: proto.JobCancel, Target: j, Timeout: 30 * time.Second}, nil)
@@ -89,5 +91,14 @@ func (d *Deps) stopPrep(ctx context.Context, id uuid.UUID, server uuid.UUID) {
 	case <-time.After(prepStopWait):
 		d.logf("backups: restore %s: its preparing work did not end within %s of Stop; cleaning up anyway", id, prepStopWait)
 	case <-ctx.Done():
+	}
+}
+
+// setStateIf moves restore id to state only while it is in one of from, so
+// a restore stopped meanwhile is never shown as ready again (#866).
+func (d *Deps) setStateIf(ctx context.Context, id uuid.UUID, state, errMsg string, from ...string) {
+	if _, err := d.Pool.Exec(ctx, `update restores set state = $2, error = $3, updated_at = $4 where id = $1 and state = any($5)`,
+		id, state, errMsg, d.now(), from); err != nil {
+		d.logf("backups: restore %s: could not record %s: %v", id, state, err)
 	}
 }

@@ -607,8 +607,8 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 						}
 						for _, ch := range x.Checks {
 							if !ch.OK {
-								d.setState(ctx, id, RestoreReady, "A check did not pass, so nothing live was replaced: "+ch.Name+". "+ch.Detail+
-									" Look at the test copy, then apply or discard it.")
+								d.setStateIf(ctx, id, RestoreReady, "A check did not pass, so nothing live was replaced: "+ch.Name+". "+ch.Detail+
+									" Look at the test copy, then apply or discard it.", RestoreReady)
 								return
 							}
 						}
@@ -617,7 +617,7 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 							err = d.waiting(ctx, d.Pool, x, ps)
 						}
 						if err != nil {
-							d.setState(ctx, id, RestoreReady, sentence(err))
+							d.setStateIf(ctx, id, RestoreReady, sentence(err), RestoreReady)
 							return
 						}
 						if ok, err := claim(ctx, d.Pool, id, RestoreApplying, d.now(), RestoreReady); err != nil || !ok {

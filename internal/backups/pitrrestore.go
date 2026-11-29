@@ -230,6 +230,9 @@ func (d *Deps) pitrRestoreJob(ctx context.Context, x Restore, m *member) error {
 		Database: databases.Ref(m.Live.String(), databases.Settings{Engine: m.Engine, User: m.User, DBName: m.DBName})}
 	jid := uuid.NewString()
 	defer d.trackJob(x.ID, jid)()
+	if err := ctx.Err(); err != nil {
+		return err // stopped: never sent
+	}
 	res, err := d.Jobs.RunJob(ctx, x.detail.Server, proto.Job{ID: jid, Kind: proto.JobPITRRestore, Timeout: backupTimeout, Backup: b}, nil)
 	if err != nil {
 		return fmt.Errorf("could not reach the server: %w", err)

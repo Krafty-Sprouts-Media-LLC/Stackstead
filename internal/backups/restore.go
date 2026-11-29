@@ -428,6 +428,9 @@ func (d *Deps) restoreJob(ctx context.Context, x Restore, b *proto.BackupJob) (p
 	b.Repo, b.Wrapped = RepoFor(st, x.WorkspaceID, secret), wrapped
 	jid := uuid.NewString()
 	defer d.trackJob(x.ID, jid)()
+	if err := ctx.Err(); err != nil {
+		return proto.JobResult{}, err // stopped: never sent
+	}
 	res, err := d.Jobs.RunJob(ctx, x.detail.Server, proto.Job{ID: jid, Kind: proto.JobBackupRestore, Timeout: backupTimeout, Backup: b}, nil)
 	if err != nil {
 		return res, fmt.Errorf("could not reach the server: %w", err)
@@ -448,6 +451,9 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 	if err != nil {
 		d.logf("backups: restore %s: %v", id, err)
 		return
+	}
+	if x.State != RestorePreparing {
+		return // stopped before it began: nothing to make
 	}
 	fail := func(err error) {
 		if ctx.Err() != nil {
