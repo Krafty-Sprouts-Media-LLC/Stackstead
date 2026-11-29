@@ -52,6 +52,7 @@ export function AppTabs({
 	todo = 0,
 	exceptions = 0,
 	deploying = false,
+	marks,
 }: {
 	ws: string
 	app: string
@@ -66,6 +67,8 @@ export function AppTabs({
 	exceptions?: number
 	/** A deploy of the app is running; a dot on the Deployments tab. */
 	deploying?: boolean
+	/** The tabs with changes waiting for a deploy get a dot (#951). */
+	marks?: { variables: boolean; settings: boolean }
 }) {
 	const dev = atLeast(memberRole, 'developer')
 	const project = `/${ws}/apps/${app}`
@@ -96,6 +99,12 @@ export function AppTabs({
 				>
 					{name}
 					{id === 'deployments' && deploying && <Dot tone="run" />}
+					{(id === 'variables' || id === 'settings') && marks?.[id] && (
+						<>
+							<Dot tone="warn" className="size-1.5" />
+							<span className="sr-only">has changes waiting for a deploy</span>
+						</>
+					)}
 					{id === 'way' && todo > 0 && <span className="text-tag text-ink-3 tabular-nums">{todo}</span>}
 					{id === 'way' && exceptions > 0 && (
 						<FlagIcon className="inline size-3.5 text-warn" aria-label="Keeps an exception" />

@@ -301,3 +301,129 @@ SCREENS.forgot = {
 
 // The second version of an app's Deployments (redesign/v6/views/deploys2.js, #901).
 SCREENS['app-deployments-2'] = { ...tab('deployments'), v6: '#/app/telema/deployments-2' }
+
+// #951: the changes-waiting bar and its Review; the drawing opens at changes-2 and steps
+// through its states with the links on top (data-act="c2State").
+/** Staged changes of Teme, as the live page's API gives them. */
+const CHANGES = [
+	{
+		id: 's1',
+		kind: 'settings',
+		serviceId: 's-web',
+		serviceName: 'web',
+		target: 'Memory',
+		change: 'changed',
+		before: '512 MB',
+		after: '768 MB',
+	},
+	{
+		id: 'v1',
+		kind: 'variable',
+		serviceId: null,
+		target: 'S3_BUCKET',
+		change: 'changed',
+		before: 'telema-local',
+		after: 'telema-files',
+	},
+	{
+		id: 'v2',
+		kind: 'variable',
+		serviceId: 's-cron',
+		serviceName: 'ofelia',
+		target: 'TELEMA_PROCESS',
+		change: 'added',
+		before: '',
+		after: 'worker',
+	},
+]
+const NEW_PARTS = ['s-web', 's-cron', 's-pg', 's-pg2', 's-cache'].map((id) => ({
+	id: `service:${id}`,
+	kind: 'service',
+	serviceId: id,
+	serviceName: id,
+	target: id,
+	change: 'added',
+}))
+/** The answers a state needs: the staged list, and optionally a deploy that runs. */
+const changesAnswer =
+	(changes, { running = false, follow = false } = {}) =>
+	(method, path) => {
+		if (method === 'GET' && /environments\/e-teme\/staged/.test(path)) return { body: { changes } }
+		if (method === 'GET' && /deploy-check$/.test(path)) return { body: { problems: [] } }
+		if (method === 'POST' && /environments\/e-teme\/deploy$/.test(path))
+			return { body: { deployId: 'dep-new', deploymentIds: ['d-new'] } }
+		if (method === 'GET' && /environments\/e-teme\/deploys/.test(path) && follow)
+			return {
+				body: [
+					{
+						id: 'dep-new',
+						deploymentIds: ['d-new'],
+						state: 'running',
+						parts: [
+							{ serviceId: 's-web', name: 'web', kind: 'app', deploymentId: 'd-new', state: 'starting' },
+							{ serviceId: 's-cron', name: 'ofelia', kind: 'app', deploymentId: 'd-n2', state: 'waiting' },
+						],
+					},
+				],
+			}
+		if (method === 'GET' && running && /workspaces\/w1\/deployments$/.test(path))
+			return {
+				body: {
+					deployments: [
+						{
+							id: 'd-run',
+							serviceIds: ['s-web'],
+							serviceNames: ['web'],
+							projectId: 'p-teme',
+							environmentId: 'e-teme',
+							status: 'running',
+							tag: '91ab77e',
+							trigger: 'dashboard',
+							startedBy: 'you',
+							createdAt: new Date().toISOString(),
+						},
+					],
+				},
+			}
+	}
+const changesScreen = (state, extra = {}) => ({
+	live: '/w1/apps/teme',
+	v6: '#/app/telema/changes-2',
+	liveReady: 'h1',
+	pairs: [
+		['bar', '[role="status"][aria-label]', '.c2bar'],
+		['bar words', '[role="status"][aria-label] b', '.c2bar .w b'],
+	],
+	v6Steps: async (page) => {
+		await page.click(`[data-act="c2State"][data-a="${state}"]`)
+		await page.waitForTimeout(500)
+	},
+	...extra,
+})
+SCREENS['changes-waiting'] = changesScreen('waiting', { answer: changesAnswer(CHANGES) })
+SCREENS['changes-review'] = changesScreen('review', {
+	answer: changesAnswer(CHANGES),
+	pairs: [['sheet title', '[role="dialog"] h2', '.c2sheet .hd b']],
+	liveSteps: async (page) => {
+		await page.getByRole('button', { name: 'Review' }).click()
+		await page.waitForTimeout(900)
+	},
+})
+SCREENS['changes-running'] = changesScreen('running', { answer: changesAnswer(CHANGES, { running: true }) })
+SCREENS['changes-never'] = changesScreen('never', { answer: changesAnswer(NEW_PARTS) })
+SCREENS['changes-deploying'] = changesScreen('waiting', {
+	answer: changesAnswer(CHANGES, { follow: true }),
+	// On a phone Deploy is inside Review, in both.
+	liveSteps: async (page) => {
+		const narrow = page.viewportSize().width < 500
+		if (narrow) await page.getByRole('button', { name: 'Review' }).click()
+		const where = narrow ? page.getByRole('dialog') : page.getByRole('status')
+		await where.getByRole('button', { name: 'Deploy', exact: true }).click()
+		await page.waitForTimeout(1200)
+	},
+	v6Steps: async (page) => {
+		if (page.viewportSize().width < 500) await page.click('[data-act="c2Review"]')
+		await page.click('[data-act="c2Deploy"]')
+		await page.waitForTimeout(800)
+	},
+})

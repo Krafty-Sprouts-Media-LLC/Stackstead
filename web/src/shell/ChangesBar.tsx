@@ -1,9 +1,12 @@
-// The changes bar on every page (v6 app.js drawPending(), ruling 2026-11-26):
-// the first app with changes waiting for a deploy, or the app open now, names
-// itself in the bar. It reads each environment's staged changes through the
-// same endpoint the app pages use, so the bar and its Review sheet agree.
+// The changes bar on every page (v6 changes2.js, #951): the app open now, or
+// the first app with changes waiting for a deploy, names itself in the bar. It
+// reads each environment's staged changes through the same endpoint the app
+// pages use, so the bar, its Review and the tab dots agree. Only the person's
+// changes count; an app never deployed shows its own line on its own pages,
+// not everywhere.
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { projectsQuery, stagedQuery } from '@/api/apps'
+import { mine, neverDeployed } from '@/routes/apps/changes'
 import { StagedBar } from '@/routes/apps/part/StagedBar'
 import { atLeast, useWorkspace } from '@/workspace'
 
@@ -17,10 +20,15 @@ export function ChangesBar({ ws, path }: { ws: string; path: string }) {
 		queries: envs.map(({ env }) => ({ ...stagedQuery(ws, env.id), enabled: can })),
 	})
 	if (!can) return null
-	const waiting = envs.filter((_, i) => (staged[i]?.data?.length ?? 0) > 0)
-	if (waiting.length === 0) return null
 	// The app open now wins; otherwise the first app with changes waiting.
 	const open = path.split('/')[3]
-	const pick = waiting.find(({ project }) => (project.slug ?? project.id) === open) ?? waiting[0]
-	return <StagedBar envId={pick.env.id} />
+	const isOpen = (project: { slug?: string; id: string }) => (project.slug ?? project.id) === open
+	const waiting = envs.filter(({ env, project }, i) => {
+		const rows = staged[i]?.data ?? []
+		if (mine(rows).filter((r) => r.kind !== 'service' || !neverDeployed(rows, env)).length > 0) return true
+		return isOpen(project) && neverDeployed(rows, env)
+	})
+	if (waiting.length === 0) return null
+	const pick = waiting.find(({ project }) => isOpen(project)) ?? waiting[0]
+	return <StagedBar envId={pick.env.id} elsewhere={!isOpen(pick.project)} />
 }

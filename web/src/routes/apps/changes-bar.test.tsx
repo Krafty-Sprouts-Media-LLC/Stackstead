@@ -1,0 +1,374 @@
+// Tests for the changes-waiting bar and its Review (#951): only the person's
+// changes count, an app never deployed says so, Review groups by part with
+// Undo, what deploying does and what blocks it, a dot on tabs with changes,
+// and Deploy hands the changes to that deploy and the bar follows it.
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it } from 'vitest'
+import type { Role } from '@/api/types'
+import { endFollow } from '@/routes/apps/changes'
+import { ME, mockApi, type Reply, renderAt } from '@/test/app'
+
+const W = '/api/v1/workspaces/w1'
+
+afterEach(() => {
+	endFollow('e1')
+	cleanup()
+})
+
+const part = (id: string, name: string, kind = 'app') => ({
+	id,
+	name,
+	kind,
+	status: 'running',
+	image: 'ghcr.io/hp/x',
+	tag: 'v1',
+	groupId: null,
+})
+
+const projectsWith = (services = [part('s1', 'web'), part('s2', 'worker')]) => [
+	{
+		id: 'p1',
+		name: 'Telema',
+		createdAt: '2026-11-01T10:00:00Z',
+		environments: [{ id: 'e1', name: 'production', serverId: 'sv1', serverName: 'edge-01', services }],
+	},
+]
+
+const MEMORY = {
+	id: 'settings:s1:memoryBytes',
+	kind: 'settings',
+	serviceId: 's1',
+	serviceName: 'web',
+	target: 'Memory',
+	change: 'changed',
+	before: '512 MB',
+	after: '768 MB',
+}
+const BUCKET = {
+	id: 'v1',
+	kind: 'variable',
+	serviceId: null,
+	target: 'S3_BUCKET',
+	change: 'changed',
+	before: 'telema-local',
+	after: 'telema-files',
+}
+const ADDED = (id: string, name: string, extra = {}) => ({
+	id: `service:${id}`,
+	kind: 'service',
+	serviceId: id,
+	serviceName: name,
+	target: name,
+	change: 'added',
+	...extra,
+})
+
+/** The API for a signed-in person with role in w1, on Telema's page. */
+function api(role: Role, extra: Record<string, Reply | ((b: unknown) => Reply)> = {}) {
+	return mockApi({
+		'GET /api/v1/setup/status': { body: { needed: false } },
+		'GET /api/v1/me': { body: { user: ME.user, workspaces: [{ id: 'w1', name: 'Harbour & Pine', role }] } },
+		[`GET ${W}/projects`]: { body: { projects: projectsWith() } },
+		[`GET ${W}/environments/e1/staged`]: { body: { changes: [MEMORY, BUCKET] } },
+		[`GET ${W}/environments/e1/deploys`]: { body: [] },
+		[`GET ${W}/services/s1/deploy-check`]: { body: { problems: [] } },
+		[`GET ${W}/services/s2/deploy-check`]: { body: { problems: [] } },
+		[`GET ${W}/services/s1`]: { body: { ...part('s1', 'web'), source: { active: 'registry' } } },
+		[`GET ${W}/services/s2`]: { body: { ...part('s2', 'worker'), source: { active: 'registry' } } },
+		...extra,
+	})
+}
+
+const bar = async () => (await screen.findByRole('status', { name: /Changes waiting/ })) as HTMLElement
+
+describe('the changes bar', () => {
+	it('says how many changes wait and which kinds, and puts a dot on those tabs', async () => {
+		api('developer')
+		renderAt('/w1/apps/p1')
+		const b = await bar()
+		expect(within(b).getByText('2 changes waiting')).toBeInTheDocument()
+		expect(within(b).getByText(/Variables, Settings/)).toBeInTheDocument()
+		const nav = screen.getByRole('navigation', { name: 'App sections' })
+		expect(within(nav).getByRole('link', { name: /Variables/ })).toHaveTextContent('has changes waiting')
+		expect(within(nav).getByRole('link', { name: /Settings/ })).toHaveTextContent('has changes waiting')
+		expect(within(nav).getByRole('link', { name: /Metrics/ })).not.toHaveTextContent('has changes waiting')
+	})
+
+	it('does not count values that only changed since a deploy', async () => {
+		api('developer', {
+			[`GET ${W}/environments/e1/staged`]: {
+				body: {
+					changes: [
+						{
+							id: 'waiting:s1',
+							kind: 'waiting',
+							serviceId: 's1',
+							serviceName: 'web',
+							target: 'MODE',
+							change: 'changed',
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1/apps/p1')
+		await screen.findByRole('heading', { level: 1, name: /Telema/ })
+		expect(screen.queryByRole('status', { name: /Changes waiting/ })).not.toBeInTheDocument()
+	})
+
+	it('shows nothing to a viewer', async () => {
+		api('viewer')
+		renderAt('/w1/apps/p1')
+		await screen.findByRole('heading', { level: 1, name: /Telema/ })
+		expect(screen.queryByRole('status')).not.toBeInTheDocument()
+	})
+
+	it('an app never deployed says so, with no count and no tab dots', async () => {
+		api('developer', {
+			[`GET ${W}/environments/e1/staged`]: { body: { changes: [ADDED('s1', 'web'), ADDED('s2', 'worker')] } },
+		})
+		renderAt('/w1/apps/p1')
+		const b = await bar()
+		expect(within(b).getByText('Telema has not been deployed yet')).toBeInTheDocument()
+		expect(within(b).getByText(/2 parts, set up by Add an app/)).toBeInTheDocument()
+		expect(within(b).getByRole('button', { name: 'Deploy for the first time' })).toBeInTheDocument()
+		expect(within(b).queryByText(/change/)).not.toBeInTheDocument()
+		const nav = screen.getByRole('navigation', { name: 'App sections' })
+		expect(nav).not.toHaveTextContent('has changes waiting')
+	})
+
+	it('a part added to an app that runs is a change, not a first deploy', async () => {
+		api('developer', {
+			[`GET ${W}/projects`]: { body: { projects: projectsWith([part('s1', 'web'), part('s3', 'cache')]) } },
+			[`GET ${W}/environments/e1/staged`]: { body: { changes: [ADDED('s3', 'cache')] } },
+		})
+		renderAt('/w1/apps/p1')
+		expect(await screen.findByText('1 change waiting')).toBeInTheDocument()
+	})
+})
+
+describe('Review', () => {
+	it('lists changes by part, before and after, and undoes one or all', async () => {
+		let staged = [MEMORY, BUCKET]
+		const calls = api('developer', {
+			[`GET ${W}/environments/e1/staged`]: () => ({ body: { changes: staged } }),
+			[`POST ${W}/environments/e1/staged/discard`]: (b) => {
+				const ids = (b as { ids?: string[] }).ids
+				staged = ids ? staged.filter((c) => !ids.includes(c.id)) : []
+				return { body: { discarded: 1, pending: staged.length } }
+			},
+		})
+		renderAt('/w1/apps/p1')
+		await userEvent.click(within(await bar()).getByRole('button', { name: 'Review' }))
+		const sheet = await screen.findByRole('dialog')
+		expect(within(sheet).getByText('2 changes waiting in Telema')).toBeInTheDocument()
+		expect(
+			within(sheet).getByText(/Saved, not live. Kept until you deploy or undo them, on any device./),
+		).toBeInTheDocument()
+		expect(within(sheet).getByText('Every part')).toBeInTheDocument()
+		expect(within(sheet).getByText('S3_BUCKET')).toBeInTheDocument()
+		expect(within(sheet).getByText('telema-local')).toBeInTheDocument()
+		expect(within(sheet).getByText('telema-files')).toBeInTheDocument()
+		expect(
+			within(sheet).getByText(/A deploy from CI or the registry takes only the new image/),
+		).toBeInTheDocument()
+		// The bar steps aside while Review is open.
+		expect(screen.queryByRole('status', { name: /Changes waiting/ })).not.toBeInTheDocument()
+
+		await userEvent.click(within(sheet).getByRole('button', { name: 'Undo Memory' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.path === `${W}/environments/e1/staged/discard`)?.body).toEqual({
+				ids: ['settings:s1:memoryBytes'],
+			}),
+		)
+		expect(await within(sheet).findByText('1 change waiting in Telema')).toBeInTheDocument()
+		await userEvent.click(within(sheet).getByRole('button', { name: 'Undo all' }))
+		await waitFor(() => expect(calls.filter((c) => c.path.endsWith('/staged/discard'))[1].body).toEqual({}))
+		await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+	})
+
+	it('says what deploying does to each part, and that nothing is built', async () => {
+		api('developer')
+		renderAt('/w1/apps/p1')
+		await userEvent.click(within(await bar()).getByRole('button', { name: 'Review' }))
+		const sheet = await screen.findByRole('dialog')
+		expect(within(sheet).getByText('What deploying does')).toBeInTheDocument()
+		expect(await within(sheet).findByText('Restarts with the new Memory and S3_BUCKET')).toBeInTheDocument()
+		expect(within(sheet).getByText('Restarts with the new S3_BUCKET')).toBeInTheDocument()
+		expect(within(sheet).getByText('Nothing is built: the image stays the same')).toBeInTheDocument()
+	})
+
+	it('a shared variable leaves a database alone', async () => {
+		api('developer', {
+			[`GET ${W}/projects`]: {
+				body: { projects: projectsWith([part('s1', 'web'), part('s5', 'PostgreSQL 18', 'database')]) },
+			},
+			[`GET ${W}/environments/e1/staged`]: { body: { changes: [BUCKET] } },
+		})
+		renderAt('/w1/apps/p1')
+		await userEvent.click(within(await bar()).getByRole('button', { name: 'Review' }))
+		const sheet = await screen.findByRole('dialog')
+		expect(await within(sheet).findByText('Not touched')).toBeInTheDocument()
+	})
+
+	it('a required variable with no value blocks the deploy and links to set it', async () => {
+		const calls = api('developer', {
+			[`GET ${W}/services/s1/deploy-check`]: {
+				body: {
+					problems: [
+						{ what: 'web is missing STRIPE_SECRET_KEY', matters: 'It fails to start.', todo: 'Set it.' },
+					],
+				},
+			},
+		})
+		renderAt('/w1/apps/p1')
+		// Deploy from the bar: a problem opens Review instead of deploying.
+		await userEvent.click(within(await bar()).getByRole('button', { name: 'Deploy' }))
+		const sheet = await screen.findByRole('dialog')
+		expect(await within(sheet).findByText(/web is missing STRIPE_SECRET_KEY/)).toBeInTheDocument()
+		expect(within(sheet).getByRole('button', { name: 'Deploy' })).toBeDisabled()
+		expect(within(sheet).getByRole('link', { name: 'Set the variables' })).toHaveAttribute(
+			'href',
+			'/w1/apps/p1/variables',
+		)
+		expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/deploy'))).toBe(false)
+	})
+
+	it('names the first deploy: what starts first, then the rest', async () => {
+		api('developer', {
+			[`GET ${W}/projects`]: {
+				body: { projects: projectsWith([part('s1', 'web'), part('s5', 'PostgreSQL 18', 'database')]) },
+			},
+			[`GET ${W}/environments/e1/staged`]: {
+				body: { changes: [ADDED('s1', 'web', { tried: true }), ADDED('s5', 'PostgreSQL 18')] },
+			},
+			[`GET ${W}/services/s5/deploy-check`]: { body: { problems: [] } },
+		})
+		renderAt('/w1/apps/p1')
+		await userEvent.click(within(await bar()).getByRole('button', { name: 'Review' }))
+		const sheet = await screen.findByRole('dialog')
+		expect(within(sheet).getByText("Telema's first deploy")).toBeInTheDocument()
+		expect(within(sheet).getByText(/PostgreSQL 18, each waited for until ready/)).toBeInTheDocument()
+		expect(within(sheet).getByText(/A first deploy was tried and failed/)).toBeInTheDocument()
+		expect(within(sheet).queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument()
+	})
+})
+
+describe('Deploy', () => {
+	it('hands the changes to that deploy: they leave the list, the bar follows it to live', async () => {
+		let staged = [MEMORY, BUCKET]
+		let entries: unknown[] = []
+		const calls = api('developer', {
+			[`GET ${W}/environments/e1/staged`]: () => ({ body: { changes: staged } }),
+			[`GET ${W}/environments/e1/deploys`]: () => ({ body: entries }),
+			[`POST ${W}/environments/e1/deploy`]: () => {
+				entries = [entry('running', 'starting')]
+				return { body: { deployId: 'b1', deploymentIds: ['d1'] } }
+			},
+		})
+		const entry = (state: string, part: string) => ({
+			id: 'b1',
+			deploymentIds: ['d1'],
+			state,
+			startedAt: '2026-11-29T10:00:00Z',
+			finishedAt: state === 'succeeded' ? '2026-11-29T10:00:38Z' : null,
+			parts: [
+				{ serviceId: 's1', name: 'web', kind: 'app', deploymentId: 'd1', state: part },
+				{ serviceId: 's2', name: 'worker', kind: 'app', deploymentId: 'd2', state: 'waiting' },
+			],
+		})
+		renderAt('/w1/apps/p1')
+		await userEvent.click(within(await bar()).getByRole('button', { name: 'Deploy' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.path === `${W}/environments/e1/deploy`)?.body).toEqual({
+				serviceIds: ['s1', 's2'],
+			}),
+		)
+		// Gone from waiting at once, even though the server still lists them.
+		expect(await screen.findByText('Deploying your 2 changes')).toBeInTheDocument()
+		expect(screen.queryByText('2 changes waiting')).not.toBeInTheDocument()
+		expect(screen.getByRole('link', { name: 'Watch' })).toHaveAttribute('href', '/w1/apps/p1/deployments')
+		// It ends: live for a moment, and the changes do not come back.
+		entries = [entry('succeeded', 'live')]
+		staged = []
+		expect(await screen.findByText('Your 2 changes are live', {}, { timeout: 5000 })).toBeInTheDocument()
+		expect(screen.queryByText(/changes waiting/)).not.toBeInTheDocument()
+	})
+
+	it('a deploy that fails says so, links to it, and the changes are not lost', async () => {
+		const failed = {
+			id: 'b1',
+			deploymentIds: ['d1'],
+			state: 'failed',
+			parts: [{ serviceId: 's1', name: 'web', kind: 'app', deploymentId: 'd1', state: 'failed' }],
+		}
+		let entries: unknown[] = []
+		api('developer', {
+			[`GET ${W}/environments/e1/deploys`]: () => ({ body: entries }),
+			[`POST ${W}/environments/e1/deploy`]: () => {
+				entries = [failed]
+				return { body: { deployId: 'b1', deploymentIds: ['d1'] } }
+			},
+		})
+		renderAt('/w1/apps/p1')
+		await userEvent.click(within(await bar()).getByRole('button', { name: 'Deploy' }))
+		expect(
+			await screen.findByText('Your 2 changes did not go live', {}, { timeout: 5000 }),
+		).toBeInTheDocument()
+		expect(screen.getByText(/web failed. Nothing is lost/)).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: 'See the deploy' })).toHaveAttribute(
+			'href',
+			'/w1/apps/p1/deployments',
+		)
+		// Dismissed, the changes (still on the server) are back in the bar.
+		await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+		expect(await screen.findByText('2 changes waiting')).toBeInTheDocument()
+	})
+
+	it('cannot start while a deploy of the same parts runs', async () => {
+		api('developer', {
+			[`GET ${W}/deployments?limit=50`]: {
+				body: {
+					deployments: [
+						{
+							id: 'd9',
+							serviceIds: ['s1'],
+							serviceNames: ['web'],
+							projectId: 'p1',
+							environmentId: 'e1',
+							status: 'running',
+							tag: 'v1',
+							trigger: 'dashboard',
+							startedBy: 'you',
+							createdAt: '2026-11-20T10:00:00Z',
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1/apps/p1')
+		const b = await screen.findByText('A deploy is running')
+		const line = b.closest('[role="status"]') as HTMLElement
+		expect(within(line).getByText(/your 2 changes wait for it/)).toBeInTheDocument()
+		expect(within(line).getByRole('button', { name: 'Deploy' })).toBeDisabled()
+	})
+
+	it('a shared variable does not deploy a database', async () => {
+		const calls = api('developer', {
+			[`GET ${W}/projects`]: {
+				body: { projects: projectsWith([part('s1', 'web'), part('s5', 'PostgreSQL 18', 'database')]) },
+			},
+			[`GET ${W}/environments/e1/staged`]: { body: { changes: [BUCKET] } },
+			[`POST ${W}/environments/e1/deploy`]: { body: { deployId: 'b1', deploymentIds: ['d1'] } },
+		})
+		renderAt('/w1/apps/p1')
+		await userEvent.click(within(await bar()).getByRole('button', { name: 'Deploy' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.path === `${W}/environments/e1/deploy`)?.body).toEqual({
+				serviceIds: ['s1'],
+			}),
+		)
+		expect(calls.some((c) => c.path === `${W}/services/s5/deploy-check`)).toBe(false)
+	})
+})

@@ -578,7 +578,7 @@ function Frame({ children }: { children: ReactNode }) {
 			>
 				<PlatformNav folded={false} running={running.data?.length ?? 0} onFind={() => setFinding(true)} />
 			</aside>
-			<div className="flex min-h-0 min-w-0 flex-1 flex-col">
+			<div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
 				<TopBar onMenu={() => setOpen((o) => !o)} running={running.data} inThing={false} menuOpen={open} />
 				<div className="flex min-h-0 min-w-0 flex-1">
 					{/* The page area scrolls, not the window: the scroll bar sits beside the dock (v6 app.css .scroll). */}
