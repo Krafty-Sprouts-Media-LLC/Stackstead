@@ -106,9 +106,22 @@ func Judge(cfg *lifecycle.Configuration, prefix string) *proto.ExpiryCheck {
 	return &proto.ExpiryCheck{State: proto.ExpiryNone}
 }
 
-// deletes reports a rule that removes live objects by age or date.
+// deletes reports a rule that removes live objects by age or date, or moves
+// them to an archive class restic can't read without a restore request
+// (Glacier Flexible Retrieval, Deep Archive): either way restores fail.
+// Moving to a class that is read at once (Standard-IA, Glacier Instant
+// Retrieval) is harmless.
 func deletes(r lifecycle.Rule) bool {
-	return !r.Expiration.IsDaysNull() || !r.Expiration.IsDateNull() || r.AllVersionsExpiration.Days > 0
+	return !r.Expiration.IsDaysNull() || !r.Expiration.IsDateNull() || r.AllVersionsExpiration.Days > 0 || archives(r.Transition.StorageClass)
+}
+
+// archives reports a storage class whose objects can't be read until restored.
+func archives(class string) bool {
+	switch strings.ToUpper(strings.TrimSpace(class)) {
+	case "GLACIER", "DEEP_ARCHIVE":
+		return true
+	}
+	return false
 }
 
 func tagged(r lifecycle.Rule) bool {
