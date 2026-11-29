@@ -446,3 +446,25 @@ func TestFailedBaseBackupTriedAgainHourly(t *testing.T) {
 		t.Fatalf("tried again after it worked: %+v", b)
 	}
 }
+
+// #1002: a paused database (held stopped, as a major upgrade holds the old
+// one) gets no nightly base backup: it runs nowhere, so the backup could
+// only fail.
+func TestPausedDatabaseGetsNoNightlyBase(t *testing.T) {
+	x := newSched(t)
+	x.answerPITR()
+	db := x.archivingDatabase(t, "orders-db", "0a1")
+	x.cover(t, db)
+	x.tick(t, at(14, 0))
+	gens := x.gens(t, db)
+	if len(gens) != 1 {
+		t.Fatalf("generations = %+v", gens)
+	}
+	if _, err := x.pool.Exec(context.Background(), `update services set live_settings = live_settings || '{"paused": true}' where id = $1`, db); err != nil {
+		t.Fatal(err)
+	}
+	x.settle(t, day(18, 3, 11))
+	if b := x.bases(t, gens[0].ID); len(b) != 0 {
+		t.Fatalf("a paused database got base backups: %+v", b)
+	}
+}
