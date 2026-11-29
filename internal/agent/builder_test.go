@@ -657,7 +657,9 @@ func TestBuilder_MeasuresOnlyAfterABuild(t *testing.T) {
 	if err := b.Ensure(ctx); err != nil {
 		t.Fatal(err)
 	}
-	start := count() // the first answer of a new builder
+	b.Used(ctx) // the first answer after the helper starts measures once
+	time.Sleep(100 * time.Millisecond)
+	start := count()
 	for range 5 {
 		b.Used(ctx)
 		time.Sleep(30 * time.Millisecond)
@@ -676,5 +678,29 @@ func TestBuilder_MeasuresOnlyAfterABuild(t *testing.T) {
 	}
 	if got := count(); got != start+1 {
 		t.Fatalf("measured %d times after one build, want 1", got-start)
+	}
+}
+
+// A helper that restarts with the builder already running reports the cache
+// it finds, not 0 B until the next build (#929).
+func TestBuilder_MeasuresOnceAfterTheHelperRestarts(t *testing.T) {
+	b, d, k := newBuilder(ownersLimits)
+	ctx := context.Background()
+	if err := b.Ensure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// A new helper process over the same, current builder.
+	b2 := &agent.Builder{Driver: d, Limits: ownersLimits, Server: "edge-01", Disk: b.Disk,
+		Kit: func(context.Context) (agent.Kit, error) { return k, nil }}
+	if err := b2.Ensure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	b2.Used(ctx)
+	deadline := time.Now().Add(3 * time.Second)
+	for b2.Used(ctx) != 31*gib {
+		if time.Now().After(deadline) {
+			t.Fatalf("cache in use after a restart = %d, want 31 GiB", b2.Used(ctx))
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
