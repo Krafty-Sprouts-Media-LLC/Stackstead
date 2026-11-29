@@ -31,15 +31,17 @@ You need: a new server (Ubuntu 26.04 or 24.04, Debian 13 or 12), the recovery ki
    sudo sh /root/release/install-control.sh --from /root/release --restore-from /root/kit.txt --domain panel.example.com
    ```
 
-   Leave out `--domain` if you didn't use your own domain. Use the same release as the lost control server, or a newer one. Run it in a terminal on the server: it asks for the storage's access key ID and secret key, and the secret isn't shown as you type or kept in your shell's history.
+   Leave out `--domain` if you didn't use your own domain. Use the same release as the lost control server, or a newer one. Run it in a terminal on the server: it asks for the storage's access key ID, secret key and, if the storage needs one, its region; the secret isn't shown as you type or kept in your shell's history.
 
    It installs everything a new control server needs, then puts back the newest hourly backup: the database and the data folder from the same hour. It checks the kit's master key against the backup's before it touches the database, and loads the database all at once or not at all.
 
    To put back an earlier backup, add `--at "2026-11-29 14:00"` (UTC).
 
-4. **Sign in as before.** Your account, workspaces, apps, servers and settings are back as they were at that backup.
+4. **Sign in as before**, at the new server's address. Your account, workspaces, apps, servers and settings are back as they were at that backup. The installer says the lost server's address and this one's.
 5. **Check your servers.** With your own domain, each server reconnects by itself within a few minutes of the DNS change: **Servers** shows them online again. Without one, join each server again (**Servers, Add a server**).
 6. **Delete the kit file from the new server** once you're done: `rm /root/kit.txt`.
+
+7. **Turn Stackstead's own backup back on.** A rebuilt control server starts with it off, so a rehearsal never writes into your real backup history. Once you're sure this is now your control server, open **Settings, Stackstead's own backup** and choose the same storage again. Then get a new recovery kit and keep it, as before.
 
 Anything done after that backup, up to an hour, is not on the rebuilt control server. A deploy made in that time is still running on its server; deploy it again to see it in the dashboard.
 
@@ -52,8 +54,10 @@ The installer says why and starts nothing. Common reasons:
 - **"has no data folder backup from the same hour"**: the newest backup was cut short. Pick an earlier one with `--at`.
 - **"the restored master key is not the kit's"**: the kit belongs to another installation, or to an older master key. Nothing was put in the database.
 
-To try again on the same server, remove what the first try made: `/etc/stackstead/brain.env`, the data folder `/var/lib/stackstead` and the `stackstead` database (`sudo -u postgres dropdb stackstead`). Then run the installer again.
+To try again on the same server, remove what the first try made: `/etc/stackstead/brain.env`, the data folder `/var/lib/stackstead`, then the database and its user (`sudo -u postgres dropdb stackstead; sudo -u postgres dropuser stackstead`). Then run the installer again.
+
+It can also wait quietly for a while at "Reading the backups": the lost server may have left a lock on the backups, and restic waits until it counts as stale.
 
 ## Rehearse it
 
-A rebuild you've never tried is a guess. Once, on a spare server, run the steps above with a copy of the kit, using `--domain` with a test name rather than your real one, so your servers stay with the real control server. Then delete the spare server.
+A rebuild you've never tried is a guess. Once, on a spare server, run the steps above with a copy of the kit, using `--domain` with a test name rather than your real one, so your servers stay with the real control server. Don't turn Stackstead's own backup on there. The spare server sees your servers as offline (they still talk to the real control server), so expect "server offline" alerts while it runs. Then delete the spare server.
