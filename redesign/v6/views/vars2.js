@@ -214,7 +214,7 @@ function tabVars2(a) {
 	}
 
 	return `${head}${body}
-		${dbs.length ? `<p class="small muted" style="margin-top:22px;max-width:640px">${dbs.map((d) => `<a class="link" href="#/app/${a.id}">${esc(d.name)}</a>`).join(' and ')} keep${dbs.length === 1 ? 's its' : ' their'} own settings (user, password, memory) on ${dbs.length === 1 ? 'its' : 'their'} own page${dbs.length === 1 ? '' : 's'}. Here is only what ${esc(a.name)} gets from ${dbs.length === 1 ? 'it' : 'them'}.</p>` : ''}
+		${dbs.length ? `<p class="small muted" style="margin-top:22px;max-width:640px">${dbs.map((d) => `<a class="link" href="#/app/${a.id}/settings-2/${d.id}">${esc(d.name)}</a>`).join(' and ')} keep${dbs.length === 1 ? 's its' : ' their'} own settings (user, password, memory) on ${dbs.length === 1 ? 'its' : 'their'} own page${dbs.length === 1 ? '' : 's'}. Here is only what ${esc(a.name)} gets from ${dbs.length === 1 ? 'it' : 'them'}.</p>` : ''}
 		<section class="sec" style="margin-top:26px"><h2 class="h2">Add one ${hint('Paste a whole .env into the name box to add every line at once. Lines starting with # are skipped.')}</h2>
 			<div class="v2add">
 				<textarea id="v2-k" class="input mono" rows="1" style="min-height:36px;resize:vertical;padding-top:8px" placeholder="NAME, or paste a .env" data-enter="v2-k"></textarea>

@@ -3016,5 +3016,5 @@ The owner: "some of the options/settings/configurations were not properly built/
 - No "Coming soon": what is not built is not drawn.
 - Search and "Only what I changed" look at the app and every part at once, each hit named "Web · Health & restarts". A part's change that waits for a deploy is named for its part in the changes bar ("Web · Start command").
 
-**Drawn:** `v6/views/settings2.js`, at `#/app/<app>/settings-2` (a part: `#/app/<app>/settings-2/<part>:<group>`). The first version stays at `#/app/<app>/settings`. Verdict: waiting.
+**Drawn:** `v6/views/settings2.js`, at `#/app/<app>/settings-2` (a part: `#/app/<app>/settings-2/<part>:<group>`). The first version stays at `#/app/<app>/settings`. **Verdict: chosen** (owner, 2026-11-29: "It's good").
 **Still to draw after a verdict:** the database link in Variables v2 goes to its part's settings; the parts map offers Settings beside Logs and Variables; the Stackstead way leaves the tab row for a card on Overview.
