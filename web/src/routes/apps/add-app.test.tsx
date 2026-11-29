@@ -533,6 +533,45 @@ describe('Add an app', () => {
 		expect(calls.some((c) => c.path.endsWith('/deploy'))).toBe(false)
 	})
 
+	it('offers no address once the only public part is left out, and keeps the parts count and marks (#1014)', async () => {
+		const proposal = {
+			...happy,
+			parts: [
+				{
+					name: 'minio',
+					kind: 'image',
+					image: 'minio/minio',
+					tag: 'latest',
+					what: '`minio/minio:latest` as it comes',
+					memoryMb: 256,
+					public: true,
+				},
+				{
+					name: 'postgres',
+					kind: 'database',
+					engine: 'postgres',
+					version: '18',
+					what: 'A PostgreSQL Stackstead runs',
+					memoryMb: 512,
+					public: false,
+				},
+			],
+		}
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: { proposal, servers: [test01] },
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		expect(await screen.findByText('2 parts')).toBeInTheDocument()
+		expect(screen.getByText('Run by Stackstead')).toHaveClass('bg-ok-soft', 'text-ok')
+		expect(screen.getByRole('heading', { name: 'Its address' })).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('switch', { name: 'Leave minio out' }))
+		expect(screen.queryByRole('heading', { name: 'Its address' })).not.toBeInTheDocument()
+		expect(screen.getByText('None, kept private')).toBeInTheDocument()
+	})
+
 	it('says when no server has room', async () => {
 		api({
 			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {

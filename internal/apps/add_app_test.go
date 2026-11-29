@@ -80,3 +80,18 @@ func TestProxyDidEndsInItsToDo(t *testing.T) {
 		}
 	}
 }
+
+// A proxy that lists a data store among its upstreams must not make the
+// store public again: backing stores are never web pages (#1014).
+func TestProxyUpstreamNeverMakesAStorePublic(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n  clickhouse:\n    image: clickhouse/clickhouse-server:25.3\n    ports: ['8123:8123']\n  nginx:\n    image: nginx:1.27\n    ports: ['80:80']\n    depends_on: [web, clickhouse]\n",
+		"Dockerfile":   "FROM node:20\nEXPOSE 3000\n",
+	}))
+	if ch := part(t, p, "clickhouse"); ch.Public {
+		t.Fatalf("clickhouse is public behind the proxy: %+v", ch)
+	}
+	if w := part(t, p, "web"); !w.Public {
+		t.Fatalf("web = %+v, want it public", w)
+	}
+}
