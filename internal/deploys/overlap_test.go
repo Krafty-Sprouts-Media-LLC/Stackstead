@@ -551,8 +551,10 @@ func TestOverlap_TryAgainDuringAnAppDeployWaitsForIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w.Status != deploys.StatusSucceeded || w.StartedAt == nil || k.FinishedAt == nil || w.StartedAt.Before(*k.FinishedAt) {
-		t.Fatalf("retry of web: %s, started %v; the app deploy ended %v (want succeeded, after it)", w.Status, w.StartedAt, k.FinishedAt)
+	// A retry keeps its first attempt's started_at, so the order is read from
+	// when it ended: run beside the app deploy, it would end before worker did.
+	if w.Status != deploys.StatusSucceeded || w.FinishedAt == nil || k.FinishedAt == nil || !w.FinishedAt.After(*k.FinishedAt) {
+		t.Fatalf("retry of web: %s, ended %v; the app deploy ended %v (want succeeded, after it)", w.Status, w.FinishedAt, k.FinishedAt)
 	}
 }
 
