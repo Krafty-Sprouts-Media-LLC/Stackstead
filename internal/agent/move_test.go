@@ -50,7 +50,7 @@ func runHelper(t *testing.T, b *brain) (id, dir string) {
 	go func() {
 		done <- agent.Run(ctx, agent.RunOptions{StateDir: dir, Collector: &fakeCollector{}, Backoff: fastBackoff})
 	}()
-	t.Cleanup(func() { cancel(); <-done })
+	t.Cleanup(func() { cancel(); _ = <-done })
 	return st.ServerID, dir
 }
 
