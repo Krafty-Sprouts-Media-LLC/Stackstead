@@ -69,6 +69,14 @@ When the deploy fails, the call answers `422`, so `curl --fail-with-body` fails 
 {"error": {"code": "deploy_failed", "message": "booking-api did not answer on port 8080 within 5 min. It listens on 8000: set the port to 8000.", "detail": "Failed at health. The current version keeps running."}, "deploymentId": "...", "status": "failed", "url": "..."}
 ```
 
+When another deploy of the same service is still under way (from the dashboard, a rollback or an earlier CI run), the call is refused at once with `422`, and nothing is started:
+
+```json
+{"error": {"code": "invalid", "message": "A deploy of booking-api is already running. Wait for it to finish, then try again. If it is stuck, cancel it from Deployments first."}}
+```
+
+Run the step again once that deploy has finished. A deploy watched from the registry, or one from a push, waits its turn instead.
+
 If the deploy is still running after 30 minutes, the call answers `202` with `"status": "running"` and the message *The deploy is still running after 30 minutes. Follow it at the address given.*
 
 ### Without waiting

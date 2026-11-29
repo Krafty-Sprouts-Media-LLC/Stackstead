@@ -374,6 +374,8 @@ func TestDeploy_CIDoesNotIncludeStaged(t *testing.T) {
 	}
 }
 
+// A deploy from the registry while another of the same part runs waits its
+// turn, so a new image is never dropped (decision 0012).
 func TestDeploy_SecondDeployQueued(t *testing.T) {
 	f := setup(t)
 	e, h := newEngine(t, f)
@@ -384,7 +386,7 @@ func TestDeploy_SecondDeployQueued(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitUntil(t, func() bool { return slices.Contains(h.kinds(), "start") })
-	second, err := e.Deploy(ctx, deploys.Request{WorkspaceID: f.ws, Actor: dev, ServiceID: &f.web, Tag: "v2", Trigger: deploys.TriggerCI})
+	second, err := e.Deploy(ctx, deploys.Request{WorkspaceID: f.ws, Actor: dev, ServiceID: &f.web, Tag: "v2", Trigger: deploys.TriggerRegistry})
 	if err != nil {
 		t.Fatal(err)
 	}

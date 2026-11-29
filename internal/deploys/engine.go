@@ -369,17 +369,164 @@ func withGroup(ctx context.Context, q db.Querier, req Request) Request {
 }
 
 // Create records a queued deployment (in q, which may be the caller's
-// transaction). Start runs it once that is saved.
+// transaction). Start runs it once that is saved. It goes through createAll,
+// as every deploy does, so it takes the part locks and the overlap check.
 func (e *Engine) Create(ctx context.Context, q db.Querier, req Request) (uuid.UUID, error) {
-	req = withGroup(ctx, q, req)
-	svcs, envID, err := targets(ctx, q, req)
+	ids, err := e.createAll(ctx, q, []Request{req})
 	if err != nil {
 		return uuid.Nil, err
 	}
-	if req.IncludeStaged && req.rollback == nil && req.Trigger == TriggerDashboard {
+	return ids[0], nil
+}
+
+// createAll records the deployments of one deploy, in order: one, or each of
+// an app's deploy (start_app, rollback_app, promote). Every path that starts
+// a deploy comes through here (#977), so two deploys of the same part can
+// never both be under way, whatever started them:
+//
+//  1. Every part of the whole deploy (and each new database it would take
+//     along) is locked first, in one sorted order, until the transaction
+//     ends. Two deploys sharing parts then cannot wait on each other
+//     (40P01), and a check and the write that follows it cannot interleave
+//     with another deploy's (#926).
+//  2. A deploy a person asks for (dashboard, assistant, MCP, CI with a token,
+//     rollback, promote) is refused while another deploy of any of its parts
+//     is queued, running or waiting: they hear at once and can try again.
+//  3. Pushes, the registry watcher, restores and the steps Stackstead takes
+//     itself are not refused: they wait their turn, so a new image or a
+//     restore in progress is never dropped (decision 0012).
+//
+// When q is not a transaction, createAll makes one, since the locks hold
+// only until a transaction ends.
+func (e *Engine) createAll(ctx context.Context, q db.Querier, reqs []Request) ([]uuid.UUID, error) {
+	tx, own, err := e.within(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	if own {
+		defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	}
+	var locks, checked []uuid.UUID
+	for _, req := range reqs {
+		parts, along, err := partsOfRequest(ctx, tx, req)
+		if err != nil {
+			return nil, err
+		}
+		locks = append(append(locks, parts...), along...)
+		if refuses(req) {
+			checked = append(checked, parts...)
+			if takesAlong(req) {
+				checked = append(checked, along...)
+			}
+		}
+	}
+	if err := lockParts(ctx, tx, locks); err != nil {
+		return nil, err
+	}
+	if err := refuseActive(ctx, tx, reqs[0].WorkspaceID, checked); err != nil {
+		return nil, err
+	}
+	out := make([]uuid.UUID, 0, len(reqs))
+	regs := make([]Request, 0, len(reqs))
+	taken := map[uuid.UUID]bool{}
+	for _, req := range reqs {
+		// A new database an earlier deployment of the same deploy takes
+		// along is not taken again by a later one: it is up by the time
+		// the later one runs (decision 0011, point 4).
+		if len(out) > 0 {
+			req.takenAlong = maps.Clone(taken)
+		}
+		id, req, covered, err := e.create(ctx, tx, req)
+		if err != nil {
+			return nil, err
+		}
+		for _, sid := range covered {
+			taken[sid] = true
+		}
+		out, regs = append(out, id), append(regs, req)
+	}
+	if own {
+		if err := tx.Commit(ctx); err != nil {
+			return nil, err
+		}
+	}
+	for i, id := range out {
+		e.register(id, regs[i])
+	}
+	return out, nil
+}
+
+// within is q when it is a transaction already, or a new one (own) the
+// caller commits.
+func (e *Engine) within(ctx context.Context, q db.Querier) (tx pgx.Tx, own bool, err error) {
+	if tx, ok := q.(pgx.Tx); ok {
+		return tx, false, nil
+	}
+	if b, ok := q.(interface {
+		Begin(context.Context) (pgx.Tx, error)
+	}); ok {
+		tx, err = b.Begin(ctx)
+	} else {
+		tx, err = e.d.Pool.Begin(ctx)
+	}
+	return tx, true, err
+}
+
+// refuses says whether a deploy is refused while another deploy of the same
+// parts is under way, rather than waiting its turn (decision 0012). A person
+// asked for it, so they are told at once. A push, a registry watch, a
+// restore and a restart with variables read again wait instead, as does a
+// deploy Stackstead starts itself (moving apps over from Dokploy).
+func refuses(req Request) bool {
+	switch req.Trigger {
+	case TriggerGit, TriggerRegistry, TriggerRestore, TriggerRefresh:
+		return false
+	case TriggerDashboard:
+		return req.Actor.Kind != actions.ActorSystem
+	}
+	return true
+}
+
+// partsOfRequest is the parts a request's deployment covers, and the new
+// databases they are linked to (a dashboard deploy takes those along; any
+// deploy locks them, so no two start one at once).
+func partsOfRequest(ctx context.Context, q db.Querier, req Request) (parts, along []uuid.UUID, err error) {
+	svcs, _, err := targets(ctx, q, withGroup(ctx, q, req))
+	if err != nil {
+		return nil, nil, err
+	}
+	more, err := newLinkedDatabases(ctx, q, req.WorkspaceID, svcs)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, s := range svcs {
+		parts = append(parts, s.ID)
+	}
+	for _, s := range more {
+		along = append(along, s.ID)
+	}
+	return parts, along, nil
+}
+
+// takesAlong says whether a deploy starts the new databases its parts are
+// linked to (#902): a dashboard deploy that applies staged changes.
+func takesAlong(req Request) bool {
+	return req.IncludeStaged && req.rollback == nil && req.Trigger == TriggerDashboard
+}
+
+// create writes one deployment in tx, the parts already locked. It gives the
+// request as it will run and the parts the deployment covers.
+func (e *Engine) create(ctx context.Context, tx pgx.Tx, req Request) (uuid.UUID, Request, []uuid.UUID, error) {
+	var q db.Querier = tx
+	req = withGroup(ctx, q, req)
+	svcs, envID, err := targets(ctx, q, req)
+	if err != nil {
+		return uuid.Nil, req, nil, err
+	}
+	if takesAlong(req) {
 		more, err := newLinkedDatabases(ctx, q, req.WorkspaceID, svcs)
 		if err != nil {
-			return uuid.Nil, err
+			return uuid.Nil, req, nil, err
 		}
 		more = slices.DeleteFunc(more, func(m services.Service) bool { return req.takenAlong[m.ID] })
 		for _, m := range more {
@@ -392,7 +539,7 @@ func (e *Engine) Create(ctx context.Context, q db.Querier, req Request) (uuid.UU
 	}
 	tag := strings.TrimSpace(req.Tag)
 	if tag == "" && !req.IncludeStaged && req.rollback == nil && req.Trigger != TriggerGit && len(req.images) == 0 && len(req.tags) == 0 {
-		return uuid.Nil, actions.Invalid("Give the image tag to deploy, for example v2.3.1.")
+		return uuid.Nil, req, nil, actions.Invalid("Give the image tag to deploy, for example v2.3.1.")
 	}
 	ids := make([]uuid.UUID, 0, len(svcs))
 	source := services.SourceRegistry
@@ -426,10 +573,9 @@ func (e *Engine) Create(ctx context.Context, q db.Querier, req Request) (uuid.UU
 		ServiceIDs: ids, Trigger: req.Trigger, Tag: shown, StartedBy: req.Actor.Label, StartedByUser: personBehind(req.Actor), Source: source, CommitSHA: req.Commit, CommitMessage: req.CommitMessage,
 		Images: req.images, Delivery: req.Delivery, Label: req.label, BatchID: req.batch, RollbackOf: req.rollbackOf})
 	if err != nil {
-		return uuid.Nil, err
+		return uuid.Nil, req, nil, err
 	}
-	e.register(id, req)
-	return id, nil
+	return id, req, ids, nil
 }
 
 // Start runs a created deployment in the background.
@@ -887,6 +1033,9 @@ func (r *deployRun) steps(ctx context.Context) error {
 			return stepError{"checks", "A service of this deploy was deleted."}
 		}
 		svcs = append(svcs, s)
+	}
+	if err := r.alongStarted(ctx, svcs); err != nil {
+		return err
 	}
 	// Databases come first, so each is up before the parts that use it.
 	slices.SortStableFunc(svcs, func(a, b services.Service) int {
@@ -1513,9 +1662,6 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 				return actions.Result{}, err
 			}
 			req := Request{WorkspaceID: c.WorkspaceID, GroupID: in.GroupID, ServiceID: in.ServiceID, Tag: in.Tag, Trigger: TriggerDashboard, IncludeStaged: true, Actor: c.Actor}
-			if err := refuseOverlap(ctx, tx, req); err != nil {
-				return actions.Result{}, err
-			}
 			id, err := e.Create(ctx, tx, req)
 			if err != nil {
 				return actions.Result{}, err
@@ -1664,7 +1810,7 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 			}
 			// Then one deployment for each destination deploy group, so its
 			// release step runs once, and one for each part on its own.
-			var ids []uuid.UUID
+			var reqs []Request
 			batch := uuid.Must(uuid.NewV7()) // one deploy of the app, in the Deployments tab (#901)
 			for _, key := range order {
 				u := units[key]
@@ -1683,11 +1829,11 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 				if rebuild && len(u.images) > 0 {
 					req.Source = "from " + src.Name + ", built again for " + toArch
 				}
-				id, err := e.Create(ctx, tx, req)
-				if err != nil {
-					return actions.Result{}, err
-				}
-				ids = append(ids, id)
+				reqs = append(reqs, req)
+			}
+			ids, err := e.createAll(ctx, tx, reqs)
+			if err != nil {
+				return actions.Result{}, err
 			}
 			return actions.Result{
 				Output:   map[string]any{"deploymentIds": ids},
@@ -1908,47 +2054,59 @@ func newLinkedDatabases(ctx context.Context, q db.Querier, ws uuid.UUID, svcs []
 	return out, nil
 }
 
-// refuseOverlap stops a deploy started from the dashboard while another deploy
-// of any of the same parts (the databases it would take along included) is
-// waiting or running: two at once restart what the first one is starting
-// (#908). Deploys from CI, the registry and Git are not refused; they wait
-// their turn in the queue, so a new image is never lost.
-func refuseOverlap(ctx context.Context, q db.Querier, req Request) error {
-	svcs, _, err := targets(ctx, q, withGroup(ctx, q, req))
+// alongStarted stops a later deployment of an app's deploy when a new
+// database an earlier one was taking along never started (that one failed
+// or was cancelled first): its parts would start against a database that is
+// not there (#977). Nothing changes for them; they keep what they run.
+func (r *deployRun) alongStarted(ctx context.Context, svcs []services.Service) error {
+	if len(r.req.takenAlong) == 0 {
+		return nil
+	}
+	missing, err := newLinkedDatabases(ctx, r.e.d.Pool, r.d.WorkspaceID, svcs)
 	if err != nil {
 		return err
 	}
-	more, err := newLinkedDatabases(ctx, q, req.WorkspaceID, svcs)
-	if err != nil {
-		return err
+	var names []string
+	for _, m := range missing {
+		if r.req.takenAlong[m.ID] {
+			names = append(names, m.Name)
+		}
 	}
-	// A database an earlier deployment of the same deploy takes along is that
-	// one's to start, not an overlap.
-	more = slices.DeleteFunc(more, func(m services.Service) bool { return req.takenAlong[m.ID] })
-	ids := make([]uuid.UUID, 0, len(svcs)+len(more))
-	for _, s := range append(svcs, more...) {
-		ids = append(ids, s.ID)
+	if len(names) == 0 {
+		return nil
 	}
-	if err := lockParts(ctx, q, ids); err != nil {
-		return err
+	db := strings.Join(names, ", ")
+	return r.failStep(ctx, "checks", "The new database "+db+" never started, because the deploy before this one, which was starting it, did not finish. "+
+		serviceNames(svcs)+" was not started against a database that is not there, and nothing about it changed. Fix what stopped the deploy before, then deploy again.")
+}
+
+// refuseActive refuses when a deploy of any of the parts is queued, running
+// or waiting: two at once restart what the first one is starting (#908), and
+// a rollback beside a deploy can leave the parts on different versions
+// (#977). The caller holds the parts' locks (lockParts), so no deploy of
+// them can be written between this check and its own write.
+func refuseActive(ctx context.Context, q db.Querier, ws uuid.UUID, ids []uuid.UUID) error {
+	if len(ids) == 0 {
+		return nil
 	}
 	var name string
-	err = q.QueryRow(ctx, `select s.name from deployments d join services s on s.id = any(d.service_ids)
-		where d.workspace_id = $1 and d.status in ('queued', 'running', 'waiting') and s.id = any($2) order by s.name limit 1`, req.WorkspaceID, ids).Scan(&name)
+	err := q.QueryRow(ctx, `select s.name from deployments d join services s on s.id = any(d.service_ids)
+		where d.workspace_id = $1 and d.status in ('queued', 'running', 'waiting') and s.id = any($2) order by s.name limit 1`, ws, ids).Scan(&name)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	return actions.Invalid("A deploy of " + name + " is already running. Wait for it to finish, then deploy again. If it is stuck, cancel it from Deployments first.")
+	return actions.Invalid("A deploy of " + name + " is already running. Wait for it to finish, then try again. If it is stuck, cancel it from Deployments first.")
 }
 
 // lockParts locks each part (in one fixed order, so two deploys cannot wait on
 // each other) until this transaction ends. A check and the write that follows
-// it then cannot interleave with another start or retry of the same parts:
-// the second waits, then sees the first's deployment (#926, #956). ids is
-// sorted in place.
+// it then cannot interleave with another deploy or retry of the same parts:
+// the second waits, then sees the first's deployment (#926, #956, #977). A
+// transaction takes all its parts in one call: locking more later, out of
+// order, could deadlock. ids is sorted in place.
 func lockParts(ctx context.Context, q db.Querier, ids []uuid.UUID) error {
 	slices.SortFunc(ids, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
 	ids = slices.Compact(ids)

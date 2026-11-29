@@ -72,6 +72,14 @@ func (rs *runState) stop(reason string) bool {
 	return true
 }
 
+// switched reports whether the deploy has gone past its point of no return,
+// without stopping it.
+func (rs *runState) switched() bool {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	return rs.live
+}
+
 // goLive marks the point of no return; false when it was cancelled first.
 func (rs *runState) goLive() bool {
 	rs.mu.Lock()
@@ -877,11 +885,13 @@ func (e *Engine) registerPipelineActions(reg *actions.Registry) {
 			if e.runOf(old.ID) != nil {
 				return actions.Result{}, actions.Invalid("This deploy is still running.")
 			}
-			// The same part locks a start takes (#926), before the check, so a
-			// retry and a start of the same part at the same moment cannot
-			// both pass: whichever comes second sees the other (#956). The
-			// databases the parts would take along are locked too, as a start
-			// locks them.
+			// The same part locks every deploy takes (#926, #977), before the
+			// checks, so a retry and a deploy of the same part at the same
+			// moment cannot both pass: whichever comes second sees the other
+			// (#956). The databases the parts would take along are locked
+			// too, as a deploy locks them.
+			req := Request{WorkspaceID: c.WorkspaceID, GroupID: old.GroupID, ServiceID: old.ServiceID, ServiceIDs: old.ServiceIDs, Trigger: old.Trigger,
+				IncludeStaged: old.Trigger == TriggerDashboard, Commit: old.CommitSHA, Actor: c.Actor, retry: true, retryFrom: old.FailedStep}
 			parts, err := servicesByID(ctx, tx, c.WorkspaceID, old.ServiceIDs)
 			if err != nil {
 				return actions.Result{}, err
@@ -906,8 +916,11 @@ func (e *Engine) registerPipelineActions(reg *actions.Registry) {
 			if newer {
 				return actions.Result{}, actions.Invalid("A newer deploy of these services has run since, so retrying this one would go back to older code. Deploy again instead.")
 			}
-			req := Request{WorkspaceID: c.WorkspaceID, GroupID: old.GroupID, ServiceID: old.ServiceID, ServiceIDs: old.ServiceIDs, Trigger: old.Trigger,
-				IncludeStaged: old.Trigger == TriggerDashboard, Commit: old.CommitSHA, Actor: c.Actor, retry: true, retryFrom: old.FailedStep}
+			// Any deploy of these parts still under way, older ones too: a
+			// retry never runs beside another deploy of the same part.
+			if err := refuseActive(ctx, tx, c.WorkspaceID, ids); err != nil {
+				return actions.Result{}, err
+			}
 			if old.Snapshot != nil {
 				var snaps map[uuid.UUID]ServiceSnapshot
 				if err := json.Unmarshal(old.Snapshot, &snaps); err != nil {

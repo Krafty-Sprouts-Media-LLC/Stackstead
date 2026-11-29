@@ -241,6 +241,32 @@ func TestCI_GitBuiltServiceRefusedWith409(t *testing.T) {
 	}
 }
 
+// A deploy from CI while another deploy of the same service is under way is
+// refused with the usual refusal (#977): 422, code invalid, and the step
+// fails, so it can be run again once the other has finished.
+func TestCI_RefusedWhileADeployRuns(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	_, _, svc, _ := e.project(t, owner, ws)
+	_, tok := e.deployToken(t, owner, ws, svc)
+	ctx := context.Background()
+	if _, err := e.deps.Pool.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, service_ids, trigger, tag, status, started_at)
+		select gen_random_uuid(), workspace_id, environment_id, array[id], 'dashboard', 'v1', 'running', now() from services where id = $1`, svc); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/api/v1/deploy", "/api/v1/deploy?wait=false"} {
+		code, out := e.ci(t, tok, path, `{"tag":"v2"}`)
+		if er, _ := out["error"].(map[string]any); code != 422 || er["code"] != "invalid" || !strings.Contains(errMessage(out), "already running") {
+			t.Fatalf("%s = %d %v", path, code, out)
+		}
+	}
+	var n int
+	_ = e.deps.Pool.QueryRow(ctx, `select count(*) from deployments`).Scan(&n)
+	if n != 1 {
+		t.Fatalf("%d deployments, want only the one already running", n)
+	}
+}
+
 // get sends a CI-style GET with a token.
 func (e *env) ciGet(t *testing.T, token, path string) (int, map[string]any) {
 	t.Helper()

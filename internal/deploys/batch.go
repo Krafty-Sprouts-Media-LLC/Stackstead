@@ -7,7 +7,6 @@ package deploys
 
 import (
 	"context"
-	"maps"
 	"slices"
 	"strings"
 
@@ -98,31 +97,20 @@ func (e *Engine) registerBatchActions(reg *actions.Registry) {
 			if len(parts) == 0 {
 				return actions.Result{}, actions.Invalid("This environment has no parts to deploy yet. Add one first.")
 			}
+			// One call for the whole deploy: its parts are locked together,
+			// in one sorted order, so two deploys sharing a part (a linked
+			// database) cannot lock in opposite orders and deadlock (#977).
 			batch := uuid.Must(uuid.NewV7())
-			taken := map[uuid.UUID]bool{}
-			var ids []uuid.UUID
-			var names []string
+			var reqs []Request
 			for _, u := range unitsOf(parts) {
-				req := Request{WorkspaceID: c.WorkspaceID, GroupID: u.group, ServiceID: u.service, Tag: in.Tag, Trigger: TriggerDashboard,
-					IncludeStaged: true, Actor: c.Actor, batch: &batch, takenAlong: maps.Clone(taken)}
-				if err := refuseOverlap(ctx, tx, req); err != nil {
-					return actions.Result{}, err
-				}
-				id, err := e.Create(ctx, tx, req)
-				if err != nil {
-					return actions.Result{}, err
-				}
-				d, err := Get(ctx, tx, c.WorkspaceID, id)
-				if err != nil {
-					return actions.Result{}, err
-				}
-				// A new database this one takes along is not taken again by
-				// the next: it is up by the time the next one runs.
-				for _, sid := range d.ServiceIDs {
-					taken[sid] = true
-				}
-				ids = append(ids, id)
+				reqs = append(reqs, Request{WorkspaceID: c.WorkspaceID, GroupID: u.group, ServiceID: u.service, Tag: in.Tag, Trigger: TriggerDashboard,
+					IncludeStaged: true, Actor: c.Actor, batch: &batch})
 			}
+			ids, err := e.createAll(ctx, tx, reqs)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			var names []string
 			for _, s := range parts {
 				names = append(names, s.Name)
 			}
@@ -158,7 +146,7 @@ func (e *Engine) registerBatchActions(reg *actions.Registry) {
 				return actions.Result{}, actions.Invalid("Nothing went live in that deploy, so there is nothing to roll back to.")
 			}
 			batch := uuid.Must(uuid.NewV7())
-			var ids []uuid.UUID
+			var reqs []Request
 			var summaries []string
 			for _, old := range olds {
 				req, summary, err := e.rollbackRequest(ctx, tx, c, old, in.How)
@@ -166,12 +154,14 @@ func (e *Engine) registerBatchActions(reg *actions.Registry) {
 					return actions.Result{}, err
 				}
 				req.batch = &batch
-				id, err := e.Create(ctx, tx, req)
-				if err != nil {
-					return actions.Result{}, err
-				}
-				ids = append(ids, id)
+				reqs = append(reqs, req)
 				summaries = append(summaries, summary)
+			}
+			// Locked and checked as one, like any deploy: a rollback while a
+			// deploy of the same parts is under way is refused (#977).
+			ids, err := e.createAll(ctx, tx, reqs)
+			if err != nil {
+				return actions.Result{}, err
 			}
 			return actions.Result{
 				Output:      map[string]any{"deployId": batch, "deploymentIds": ids},
@@ -197,19 +187,23 @@ func (e *Engine) registerBatchActions(reg *actions.Registry) {
 			}
 			// Each deployment not yet ended is cancelled; one that has
 			// already switched to its new version stays, and the ones
-			// after it no longer start.
+			// after it no longer start. Runs are stopped only once this
+			// is saved (#977): a cancel that fails to save stops nothing.
 			reason := "Cancelled by " + c.Actor.Label + "."
 			var cancelled []uuid.UUID
 			var names []uuid.UUID
 			for _, d := range list {
 				switch d.Status {
 				case StatusQueued:
-					if _, err := tx.Exec(ctx, `update deployments set status = 'cancelled', reason = $2, finished_at = now() where id = $1 and status = 'queued'`, d.ID, reason); err != nil {
+					tag, err := tx.Exec(ctx, `update deployments set status = 'cancelled', reason = $2, finished_at = now() where id = $1 and status = 'queued'`, d.ID, reason)
+					if err != nil {
 						return actions.Result{}, err
 					}
-					e.stopRun(d.ID, reason)
+					if tag.RowsAffected() == 0 {
+						continue
+					}
 				case StatusRunning, StatusWaiting:
-					if !e.stopRun(d.ID, reason) {
+					if rs := e.runOf(d.ID); rs == nil || rs.switched() {
 						continue
 					}
 				default:
@@ -223,7 +217,14 @@ func (e *Engine) registerBatchActions(reg *actions.Registry) {
 			}
 			svcs, _ := servicesByID(ctx, tx, c.WorkspaceID, names)
 			return actions.Result{Output: map[string]any{"deployId": in.DeployID, "deploymentIds": cancelled},
-				Activity: activityEntry("Cancelled the deploy of "+serviceNames(svcs), "deployment", cancelled[0])}, nil
+				Activity: activityEntry("Cancelled the deploy of "+serviceNames(svcs), "deployment", cancelled[0]),
+				AfterCommit: func() {
+					// One that switched in the meantime goes on to the end:
+					// a switch is never half undone.
+					for _, id := range cancelled {
+						e.stopRun(id, reason)
+					}
+				}}, nil
 		},
 	})
 }
