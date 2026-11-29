@@ -213,17 +213,44 @@ func (r *Reconciler) writeArchives(ctx context.Context, d proto.Desired) []error
 			sends = true
 		}
 	}
+	// A folder may hold changes not sent yet, so it goes only when nothing
+	// can still need it (#941): its database is gone from this server, or
+	// runs without keeping its changes (turned off on purpose). A database
+	// that still keeps them but is missing from this list (a partial or
+	// late list, an entry not made yet) keeps its folder; its changes wait
+	// there and are sent once it is listed again. A timeline no longer
+	// listed goes only once it holds nothing unsent.
+	archiving := map[string]bool{}
+	for _, s := range d.Services {
+		if slices.Contains(s.Command, proto.ArchiveOnFlag) {
+			archiving[s.ID] = true
+		}
+	}
 	svcs, _ := os.ReadDir(root)
 	for _, s := range svcs {
+		dir := filepath.Join(root, s.Name())
 		timelines, ok := listed[s.Name()]
 		if !ok {
-			_ = os.RemoveAll(filepath.Join(root, s.Name()))
+			if archiving[s.Name()] {
+				if r.Logf != nil && hasSpooled(dir) {
+					r.Logf("database %s keeps its changes but was not in the list of where to send them; its unsent changes are kept until it is", s.Name())
+				}
+				continue
+			}
+			_ = os.RemoveAll(dir)
 			continue
 		}
-		folders, _ := os.ReadDir(filepath.Join(root, s.Name()))
+		folders, _ := os.ReadDir(dir)
 		for _, e := range folders {
-			if !timelines[e.Name()] {
-				_ = os.RemoveAll(filepath.Join(root, s.Name(), e.Name()))
+			if timelines[e.Name()] {
+				continue
+			}
+			if old := filepath.Join(dir, e.Name()); hasSpooled(old) {
+				if r.Logf != nil {
+					r.Logf("database %s: timeline %s is no longer listed but still holds changes not sent; they are kept", s.Name(), e.Name())
+				}
+			} else {
+				_ = os.RemoveAll(old)
 			}
 		}
 	}
@@ -232,6 +259,20 @@ func (r *Reconciler) writeArchives(ctx context.Context, d proto.Desired) []error
 		r.WALG.Fetch(ctx, r.Logf)
 	}
 	return errs
+}
+
+// hasSpooled reports whether a spool folder, or any folder in it, holds a
+// file: a change copied there and not sent yet (a .part being written counts).
+func hasSpooled(dir string) bool {
+	found := false
+	_ = filepath.WalkDir(dir, func(_ string, e os.DirEntry, err error) error {
+		if err == nil && !e.IsDir() {
+			found = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found
 }
 
 // checkArchive checks that a's key opens and its storage is an S3 one, so
