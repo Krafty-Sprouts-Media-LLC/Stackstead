@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { ago, when } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { versionLabel } from '@/lib/version'
 import { RollbackDialog } from '@/routes/apps/part/DeployDialog'
 import { TriggerLog } from '@/routes/apps/part/TriggerLog'
 import { dot } from '@/routes/apps/part/tone'
@@ -117,7 +118,7 @@ export function DeploymentsTab({ s, onDeploy }: { s: Service; onDeploy: () => vo
 									<Dot tone={live ? 'ok' : t} className="mt-1.5" />
 									<div className="min-w-0 flex-1">
 										<p className="font-semibold break-words">
-											{d.commitMessage || (d.source === 'git' && d.commit ? d.commit.slice(0, 7) : d.tag)}
+											{d.commitMessage || versionLabel(d.tag, d.source === 'git' ? d.commit : null)}
 										</p>
 										<p className="mt-px flex flex-wrap gap-x-2.5 text-more text-ink-3">
 											<span className={cn('font-medium', live ? 'text-ok' : TONE_INK[t])}>
@@ -128,7 +129,7 @@ export function DeploymentsTab({ s, onDeploy }: { s: Service; onDeploy: () => vo
 												href={`/${w.id}/deployments/${d.id}`}
 												className="font-mono underline decoration-line-strong underline-offset-2 hover:text-ink"
 											>
-												{d.source === 'git' && d.commit ? d.commit.slice(0, 7) : d.tag.split('@')[0]}
+												{versionLabel(d.tag, d.source === 'git' ? d.commit : null)}
 											</Go>
 											<span>
 												{d.startedBy || (TRIGGER_WORD[d.trigger] ?? d.trigger)}, {ago(d.createdAt)}
@@ -242,7 +243,7 @@ function LiveDeployment({ d, onOpen }: { d: Deployment; onOpen: () => void }) {
 	const { text } = useDeploymentEvents(w.id, d)
 	return (
 		<Section
-			title={`Deploying ${d.tag}`}
+			title={`Deploying ${versionLabel(d.tag, d.source === 'git' ? d.commit : null)}`}
 			hint="If anything fails, the version running now keeps serving."
 			action={
 				<Button size="sm" variant="ghost" onClick={onOpen}>
@@ -294,7 +295,8 @@ function Detail({
 		<>
 			<SheetHeader>
 				<SheetTitle className="flex flex-wrap items-center gap-2">
-					Deployment of {d.tag} <StateWord tone={tone}>{word}</StateWord>
+					Deployment of {versionLabel(d.tag, d.source === 'git' ? d.commit : null)}{' '}
+					<StateWord tone={tone}>{word}</StateWord>
 				</SheetTitle>
 				<SheetDescription>
 					{TRIGGER_WORD[d.trigger] ?? d.trigger} by {d.startedBy}, {when(d.createdAt)}

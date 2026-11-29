@@ -4,7 +4,7 @@
 // one has Explain. Rolling back and the trigger log are per part, so they stay
 // in "Each part's own" below (the drawing's Roll back to this waits for a
 // rollback of a whole deployment, see docs/notes/v6-match/03-one-app.md).
-import { useQuery } from '@tanstack/react-query'
+import { useQueries, useQuery } from '@tanstack/react-query'
 import {
 	CircleCheckIcon,
 	CircleDashedIcon,
@@ -13,12 +13,19 @@ import {
 	RocketIcon,
 	SparklesIcon,
 } from 'lucide-react'
-import { type Environment, type Project, workspaceDeploymentsQuery } from '@/api/apps'
+import {
+	type Environment,
+	type Project,
+	serviceQuery,
+	type WorkspaceDeployment,
+	workspaceDeploymentsQuery,
+} from '@/api/apps'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { Go } from '@/components/link'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { when } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { versionLabel } from '@/lib/version'
 import { STEP_LABEL } from '@/routes/deployments/model'
 import { useCurrentWorkspace } from '@/workspace'
 
@@ -53,6 +60,16 @@ function Mark({ status, live }: { status: string; live: boolean }) {
 }
 
 /** The app's deployments in the environment shown. */
+/** How new versions reach the app, from the triggers its deploys came by. */
+function arrivals(list: WorkspaceDeployment[]): string {
+	const seen = new Set(list.map((d) => d.trigger))
+	const how: string[] = []
+	if (seen.has('registry') || seen.has('watch')) how.push("when a part's registry shows a new image")
+	if (seen.has('ci')) how.push('from CI, with a deploy token')
+	how.push('when you press Deploy')
+	return how.join(', or ')
+}
+
 export function AppDeployments({
 	p,
 	env,
@@ -71,24 +88,29 @@ export function AppDeployments({
 	const liveId = list.find((d) => d.status === 'succeeded')?.id
 	const going = list.some((d) => ['queued', 'running', 'waiting'].includes(d.status))
 	const branch = env?.gitBranch
+	// Whether any part of the app builds from Git: only then does a push deploy it.
+	const sources = useQueries({
+		queries: (env?.services ?? []).filter((s) => s.kind === 'app').map((s) => serviceQuery(w.id, s.id)),
+	})
+	const builds = sources.some((x) => x.data?.source?.active === 'git')
 	return (
 		<div>
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<p className="max-w-155 text-ink-2">
-					{branch ? (
+					{builds && branch ? (
 						<>
 							Every push to <code className="rounded bg-sunken px-1 font-mono text-note">{branch}</code>{' '}
 							deploys by itself, once GitHub's checks pass.
 						</>
 					) : (
-						'Deploys when you press Deploy.'
+						`New versions arrive ${arrivals(list)}.`
 					)}{' '}
 					Times in {Intl.DateTimeFormat().resolvedOptions().timeZone}.
 				</p>
 				{canDeploy && (
 					<Button disabled={going} onClick={onDeploy}>
 						<RocketIcon data-icon="inline-start" />
-						{branch ? `Deploy ${branch}` : 'Deploy'}
+						{builds && branch ? `Deploy ${branch}` : 'Deploy'}
 					</Button>
 				)}
 			</div>
@@ -119,7 +141,9 @@ export function AppDeployments({
 						<li key={d.id} className="flex items-start gap-3 border-line py-3.5 not-first:border-t">
 							<Mark status={d.status} live={live} />
 							<Go href={`/${w.id}/deployments/${d.id}`} className="min-w-0 flex-1">
-								<span className="block truncate font-semibold">{d.commitMessage || d.label || d.tag}</span>
+								<span className="block truncate font-semibold">
+									{d.commitMessage || d.label || `${d.serviceNames[0] ?? ''} ${versionLabel(d.tag)}`.trim()}
+								</span>
 								<span className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-note text-ink-3">
 									<span className={cn('font-medium', word.cls)}>{word.text}</span>
 									{d.commit && <span className="font-mono">{d.commit.slice(0, 7)}</span>}
