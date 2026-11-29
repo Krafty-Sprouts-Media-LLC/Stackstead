@@ -85,6 +85,36 @@ describe('Deployments', () => {
 		expect(screen.queryByRole('radio', { name: 'Failed' })).not.toBeInTheDocument()
 	})
 
+	it('marks a rollback in the list as one, with the deployment it went back to', async () => {
+		api({
+			[`GET ${W}/deployments?limit=50`]: {
+				body: {
+					deployments: [
+						{
+							...row('d7', 'succeeded', 'Went back', at(1)),
+							trigger: 'rollback',
+							tag: 'latest@sha256:e831a13f71cc',
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1/deployments')
+		const all = await screen.findByRole('list', { name: 'Deployments' })
+		const line = await within(all).findByRole('button', { name: /Went back/ })
+		expect(within(line).getByText('Rollback to latest')).toBeInTheDocument()
+		expect(within(line).queryByText(/a push/)).not.toBeInTheDocument()
+	})
+
+	it('says the deploy log’s times are UTC, as the log writes them', async () => {
+		api()
+		renderAt('/w1/deployments')
+		const all = await screen.findByRole('list', { name: 'Deployments' })
+		await userEvent.click(await within(all).findByRole('button', { name: /Newest finished/ }))
+		const open = await screen.findByRole('region', { name: 'Newest finished' })
+		expect(await within(open).findByText('Log times are UTC.')).toBeInTheDocument()
+	})
+
 	it('opens a running deployment by itself and says Replaced on an old live one', async () => {
 		api({
 			[`GET ${W}/deployments?limit=50`]: {

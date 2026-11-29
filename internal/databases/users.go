@@ -30,6 +30,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
@@ -349,6 +350,12 @@ func (u *Users) makeOne(ctx context.Context, ws, dbID, appID uuid.UUID) error {
 		dbID, appID).Scan(&id, &name)
 	if errors.Is(err, pgx.ErrNoRows) {
 		id, name, err = u.pending(ctx, t, nil)
+	}
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && pe.Code == "23505" {
+		// Try again and the once-a-minute loop met here: the other one has
+		// the row and makes the user, so this one has nothing to do (#931).
+		return nil
 	}
 	if err != nil {
 		return err

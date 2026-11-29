@@ -401,9 +401,13 @@ func isDatabaseAddress(name string) bool {
 
 var (
 	// localValue is an address of the machine the file was written on.
-	localValue = regexp.MustCompile(`(?i)(^|[/@=\s])(localhost|127(\.\d{1,3}){3}|0\.0\.0\.0|\[?::1\]?)([:/\s?]|$)`)
-	// placeholderValue is a stand-in a developer meant to be replaced.
-	placeholderValue = regexp.MustCompile(`(?i)placeholder|change[-_ ]?me|replace[-_ ]?me|your[-_]|<[^>]+>|^xxx+$`)
+	// 0.0.0.0 is left out on purpose: on a server it means "listen on every
+	// address", which is what HOST=0.0.0.0 should keep saying (#928).
+	localValue = regexp.MustCompile(`(?i)(^|[/@=\s])(localhost|127(\.\d{1,3}){3}|\[?::1\]?)([:/\s?]|$)`)
+	// placeholderValue is a stand-in a developer meant to be replaced. A
+	// <name> counts only when it is the whole value, so a sender such as
+	// "Acme <hello@acme.com>" stays a default.
+	placeholderValue = regexp.MustCompile(`(?i)placeholder|(^|[^a-z])change[-_ ]?me($|[^a-z])|(^|[^a-z])replace[-_ ]?me($|[^a-z])|your[-_]|^<[^>]+>$|^xxx+$`)
 )
 
 // usable reports whether an example value can be kept as a default on a

@@ -20,6 +20,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { when } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { STEP_LABEL } from '@/routes/deployments/model'
+import { RollbackTag } from '@/routes/services/rollback'
 import { useCurrentWorkspace } from '@/workspace'
 
 const HOW: Record<string, string> = {
@@ -122,6 +123,7 @@ export function AppDeployments({
 								<span className="block truncate font-semibold">{d.commitMessage || d.label || d.tag}</span>
 								<span className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-note text-ink-3">
 									<span className={cn('font-medium', word.cls)}>{word.text}</span>
+									<RollbackTag d={d} />
 									{d.commit && <span className="font-mono">{d.commit.slice(0, 7)}</span>}
 									<span>
 										{d.trigger === 'git'

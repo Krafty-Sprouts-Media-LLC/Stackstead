@@ -17,6 +17,7 @@ import { secs } from '@/routes/deployments/model'
 import { StepIcon } from '@/routes/deployments/StepIcon'
 import { serversQuery } from '@/routes/servers/queries'
 import { serviceVarsQuery } from '@/routes/services/queries'
+import { RollbackTag } from '@/routes/services/rollback'
 
 const MB = 1024 ** 2
 const size = (b: number) =>
@@ -278,6 +279,7 @@ export function DeploysBlock({
 								<p className="font-semibold break-words">{d.commitMessage || d.tag}</p>
 								<p className="mt-px flex flex-wrap gap-x-2.5 text-more text-ink-3">
 									<span className={TONE[d.status]}>{WORD[d.status]}</span>
+									<RollbackTag d={d} />
 									<span className="font-mono">{d.tag.split('@')[0]}</span>
 									<span>
 										{d.startedBy || d.trigger}, {when(d.createdAt)}

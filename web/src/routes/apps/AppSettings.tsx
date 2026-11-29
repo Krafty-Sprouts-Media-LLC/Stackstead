@@ -815,7 +815,7 @@ export function AppSettingsPane({ p, env, sec }: { p: Project; env: Environment;
 						</SheetTitle>
 					</SheetHeader>
 					<div className="px-4 pb-6">
-						{sheet?.kind === 'source' && <SourceSection s={sheet.s} badge={null} registry={null} />}
+						{sheet?.kind === 'source' && <SourceSection s={sheet.s} />}
 						{sheet?.kind === 'group' && <DeployBehaviour s={sheet.s} />}
 					</div>
 				</SheetContent>
