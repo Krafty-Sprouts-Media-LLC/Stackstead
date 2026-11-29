@@ -18,6 +18,7 @@ import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
+import { versionLabel } from '@/lib/version'
 import { useRefreshService, wsPath } from '@/routes/services/queries'
 import { useCurrentWorkspace } from '@/workspace'
 
@@ -228,6 +229,11 @@ export function SourceSection({ s }: { s: Service }) {
 								value={tag}
 								onChange={(e) => setTag(e.target.value)}
 							/>
+							{tag.includes('@') && (
+								<span className="ml-2 font-mono text-note text-ink-3" title={tag}>
+									{versionLabel(tag)}
+								</span>
+							)}
 						</Labelled>
 						<Labelled
 							label="Registry login"

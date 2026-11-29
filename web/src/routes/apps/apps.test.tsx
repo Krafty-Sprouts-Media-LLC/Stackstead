@@ -537,6 +537,62 @@ describe('one app', () => {
 		expect(screen.queryByRole('link', { name: /^Live 8/ })).toBeNull()
 	})
 
+	it('an image deploy with a stale commit shows its version, not the commit (#1014)', async () => {
+		// Redis is a part of the app, but a data part: its version is not the app's.
+		const env = booking.environments[0]
+		const project: Project = {
+			...booking,
+			environments: [
+				{
+					...env,
+					services: [env.services[0], { ...env.services[1], kind: 'app', name: 'redis' }],
+				},
+			],
+		}
+		const map = {
+			...prodMap,
+			parts: prodMap.parts.map((x) =>
+				x.id === 'v2' ? { ...x, kind: 'app', name: 'redis', role: 'cache', public: false, reaches: [] } : x,
+			),
+		}
+		const dep = (id: string, serviceId: string, tag: string, createdAt: string, commit = '') => ({
+			id,
+			serviceIds: [serviceId],
+			serviceNames: [],
+			projectId: 'p1',
+			projectName: 'Booking',
+			environmentId: 'e1',
+			environmentName: 'production',
+			trigger: 'registry',
+			tag,
+			status: 'succeeded',
+			startedBy: '',
+			createdAt,
+			startedAt: createdAt,
+			finishedAt: createdAt,
+			source: 'registry',
+			commit,
+			commitMessage: '',
+			label: '',
+		})
+		const digest = '56a1737794e36c3ebe8a4544a8ab421af3ab1a6488fb2238aec228c404933fed'
+		api('developer', [project], {
+			[`GET ${W}/projects/p1/map`]: { body: map },
+			[`GET ${W}/projects/p1/map?env=e1`]: { body: map },
+			[`GET ${W}/deployments?limit=50`]: {
+				body: {
+					deployments: [
+						dep('d2', 'v2', `8@sha256:${digest}`, '2026-11-21T10:00:00Z'),
+						dep('d1', 'v1', '1.4', '2026-11-20T10:00:00Z', 'a41c9e2000'),
+					],
+				},
+			},
+		})
+		renderAt('/w1/apps/p1')
+		expect(await screen.findByRole('link', { name: /^Live 1\.4/ })).toBeInTheDocument()
+		expect(screen.queryByRole('link', { name: /^Live a41c9e2/ })).toBeNull()
+	})
+
 	it('a part that does not build from Git says how new versions arrive, and its button says Deploy (#890)', async () => {
 		api('developer', [booking], {
 			[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
