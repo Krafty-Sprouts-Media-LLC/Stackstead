@@ -93,7 +93,7 @@ func TestStoppedCopiesAnswerIsCapped(t *testing.T) {
 	if len(raw) > 3<<20 {
 		t.Fatalf("the answer is %d bytes, want at most about 2 MiB of text", len(raw))
 	}
-	if n := strings.Count(raw, `"container"`); n < 1 || n > 40 {
+	if n := strings.Count(raw, `"stoppedAt"`); n < 1 || n > 40 {
 		t.Fatalf("%d copies in the answer, want the newest few under the byte cap", n)
 	}
 	if !strings.Contains(raw, "ss-1-aaaaaaaa-1\"") && !strings.Contains(raw, `"ss-1-aaaaaaaa-1"`) {
