@@ -24,7 +24,7 @@ import {
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
-import { versionLabel } from '@/lib/version'
+import { deployVersion } from '@/lib/version'
 import { AddEnvironmentDialog } from '@/routes/apps/AddEnvironment'
 import { appState } from '@/routes/apps/AppsPage'
 import { AppHeader, AppTabs } from '@/routes/apps/app-header'
@@ -175,7 +175,7 @@ export function AppTop({
 						)}
 						{last && (
 							<Go href={`/${w.id}/deployments/${last.id}`} className="hover:text-ink">
-								Live {versionLabel(last.tag, last.commit)}, {ago(last.createdAt)}
+								Live {deployVersion(last)}, {ago(last.createdAt)}
 							</Go>
 						)}
 					</>

@@ -14,7 +14,7 @@ import { Tag } from '@/components/tag'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { when } from '@/lib/format'
-import { versionLabel } from '@/lib/version'
+import { deployVersion } from '@/lib/version'
 import { useAppKey } from '@/routes/apps/PartChoice'
 import { Banner, useDeployAction } from '@/routes/deployments/Banners'
 import {
@@ -139,7 +139,7 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 	const parent = list.find((r) => r.key === selected?.parent)
 	const logTitle = selected ? (parent ? `${parent.label} · ${selected.label}` : selected.label) : 'Log'
 
-	const heading = d.commitMessage || versionLabel(d.tag, d.commit)
+	const heading = d.commitMessage || deployVersion(d)
 
 	return (
 		<div className="mx-auto max-w-270 py-3">
@@ -171,7 +171,7 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 								{d.commit.slice(0, 7)}
 							</a>
 						) : (
-							<span className="font-mono break-all">{versionLabel(d.tag)}</span>
+							<span className="font-mono break-all">{deployVersion(d)}</span>
 						)}
 						<span>
 							{d.startedBy || (TRIGGER[d.trigger] ?? d.trigger)}, {when(d.createdAt)}

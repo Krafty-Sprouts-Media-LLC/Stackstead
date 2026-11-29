@@ -236,4 +236,21 @@ describe('deployments in the redesign', () => {
 			await screen.findByRole('heading', { level: 1, name: /^Add SMS booking reminders/ }),
 		).toBeInTheDocument()
 	})
+
+	it('an image deploy with a stale commit is titled by its version, never the commit or the raw digest (#1014)', async () => {
+		api(
+			'owner',
+			() =>
+				deployment({
+					source: 'registry',
+					commit: 'a41c9e2000',
+					commitMessage: '',
+					tag: '8@sha256:56a1737794e36c3ebe8a4544a8ab421af3ab1a6488fb2238aec228c404933fed',
+				}),
+			() => FAILED_STEPS,
+		)
+		renderAt('/w1/deployments/d1')
+		expect(await screen.findByRole('heading', { level: 1, name: /^8 · 56a1737/ })).toBeInTheDocument()
+		expect(screen.queryByText(/56a1737794e36c3e/)).toBeNull()
+	})
 })

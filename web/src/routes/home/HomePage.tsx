@@ -43,7 +43,7 @@ import { Seg } from '@/components/seg'
 import { Tag } from '@/components/tag'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { versionLabel } from '@/lib/version'
+import { deployVersion } from '@/lib/version'
 import { useAppKey } from '@/routes/apps/PartChoice'
 import { STEP_LABEL, stepsQuery } from '@/routes/deployments/model'
 import { attention, type Waiting } from '@/routes/home/attention'
@@ -113,7 +113,7 @@ function Running({ ws, d }: { ws: string; d: WorkspaceDeployment }) {
 			>
 				<span>
 					<b className="font-semibold">{d.projectName}</b>{' '}
-					<span className="text-ink-3">is deploying {versionLabel(d.tag, d.commit)}</span>
+					<span className="text-ink-3">is deploying {deployVersion(d)}</span>
 				</span>
 				<span className="shrink-0 text-note text-ink-3 tabular-nums">
 					{secs >= 60 ? `${Math.floor(secs / 60)} min ${secs % 60} s` : `${secs} s`}

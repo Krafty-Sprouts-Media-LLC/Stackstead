@@ -40,6 +40,7 @@ import { Empty } from '@/components/empty'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
+import { versionLabel } from '@/lib/version'
 import { NewDatabaseDialog } from '@/routes/apps/part/database/NewDatabaseDialog'
 import { type DatabaseLines, databaseLines } from '@/routes/apps/part/database/Settings'
 import { DeployBehaviour, splitCommand } from '@/routes/apps/part/settings/Behaviour'
@@ -191,6 +192,13 @@ export function partLines(c: PartCtx, s: Service): PartLines {
 						mono: true,
 						value: s.tag,
 						tip: 'A version you name, such as 1 or 2.3.1, changes only when you change it. "latest" moves whenever the publisher pushes.',
+						// A pinned tag carries a long digest: say it short beside the full value (#812).
+						after: () =>
+							(s.tag ?? '').includes('@') ? (
+								<span className="font-mono text-note text-ink-3" title={s.tag}>
+									{versionLabel(s.tag)}
+								</span>
+							) : null,
 						save: (x) => stage({ tag: String(x) }),
 					}),
 					{

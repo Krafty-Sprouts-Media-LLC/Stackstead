@@ -155,4 +155,18 @@ describe('Where app comes from', () => {
 		expect(within(row).getByText('harbourpine/booking')).toBeInTheDocument()
 		expect(within(row).getByText('main')).toBeInTheDocument()
 	})
+
+	it('a pinned tag is also said short beside its field (#1014)', async () => {
+		api('git', {
+			[`GET ${W}/services/s1`]: {
+				body: {
+					...service('git'),
+					tag: '8@sha256:56a1737794e36c3ebe8a4544a8ab421af3ab1a6488fb2238aec228c404933fed',
+				},
+			},
+		})
+		const panel = await openPanel()
+		await userEvent.click(within(panel).getByLabelText('A ready-made image'))
+		expect(within(panel).getByText('8 · 56a1737')).toBeInTheDocument()
+	})
 })
