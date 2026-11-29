@@ -29,9 +29,7 @@ import { DeploymentsTab } from '@/routes/apps/part/Deployments'
 import { LogsTab } from '@/routes/apps/part/Logs'
 import { MetricsTab } from '@/routes/apps/part/Metrics'
 import { RunsTab } from '@/routes/apps/part/Runs'
-import { VariablesSection } from '@/routes/apps/part/settings/Variables'
 import { TerminalTab } from '@/routes/apps/part/Terminal'
-import { SharedVariables } from '@/routes/apps/SharedVariables'
 import { unitsOf } from '@/routes/services/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
@@ -144,26 +142,6 @@ function PartDeploys({ id, name, onDeploy }: { id: string; name: string; onDeplo
 	)
 }
 
-/** One part's own variables, headed by its name, on the app's Variables tab: adding, revealing and removing them. */
-function PartVariables({ id, name }: { id: string; name: string }) {
-	const w = useCurrentWorkspace()
-	const q = useQuery(serviceQuery(w.id, id))
-	return (
-		<section aria-label={name} className="grid gap-4">
-			<h3 className="border-t border-line pt-4 text-head font-semibold tracking-tight">{name}</h3>
-			{q.isError ? (
-				<FormError>{q.error.message}</FormError>
-			) : !q.data ? (
-				<p role="status" className="text-ink-2">
-					Looking at {name}…
-				</p>
-			) : (
-				<VariablesSection s={q.data} />
-			)}
-		</section>
-	)
-}
-
 function AppSectionView({
 	p,
 	env,
@@ -264,29 +242,19 @@ function AppSectionView({
 				)}
 				{section === 'terminal' && <TerminalTab p={p} env={current} part={part} href={here} />}
 				{section === 'variables' && current && (
-					<div className="grid grid-cols-1 gap-11">
-						{/* v6: the list itself, grouped; no outer heading around the groups. */}
-						<AppVariables
-							envId={current.id}
-							partName={(id) => partsOf.data?.parts.find((x) => x.id === id)?.name ?? 'A part'}
-							parts={(partsOf.data?.parts ?? [])
-								.filter((x) => x.kind === 'app')
-								.map((x) => ({ id: x.id, name: x.name }))}
-						/>
-						<SharedVariables env={current} />
-						<Section
-							title="Each part's own"
-							hint="Variables only one part reads. Adding, revealing and removing them is here."
-						>
-							<div className="grid grid-cols-1 gap-10">
-								{servicesOf(current, false)
-									.filter((x) => x.kind !== 'database')
-									.map((x) => (
-										<PartVariables key={x.id} id={x.id} name={x.name} />
-									))}
-							</div>
-						</Section>
-					</div>
+					<AppVariables
+						envId={current.id}
+						parts={
+							partsOf.data?.parts.filter((x) => x.kind !== 'outside') ??
+							// Until the app's map is read, the environment's own parts stand in.
+							servicesOf(current, true).map((x) => ({
+								id: x.id,
+								name: x.name,
+								kind: x.kind === 'database' ? 'database' : 'app',
+								role: x.kind === 'database' ? 'database' : 'web',
+							}))
+						}
+					/>
 				)}
 				{section === 'domains' && (
 					<AppDomains
