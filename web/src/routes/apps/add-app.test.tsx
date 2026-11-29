@@ -533,6 +533,17 @@ describe('Add an app', () => {
 		expect(calls.some((c) => c.path.endsWith('/deploy'))).toBe(false)
 	})
 
+	it('warns before Deploy that the chosen server does not build (#1014)', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: { proposal: happy, servers: [{ ...test01, buildsOff: true }] },
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		expect(await screen.findByText(/test-01 does not build images/)).toBeInTheDocument()
+	})
+
 	it('offers no address once the only public part is left out, and keeps the parts count and marks (#1014)', async () => {
 		const proposal = {
 			...happy,
