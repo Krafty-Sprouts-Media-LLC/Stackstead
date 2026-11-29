@@ -150,7 +150,7 @@ func fromCompose(ctx context.Context, p *Proposal, f files, file []byte, readFil
 		}
 		// The planner makes a published port the web port: those answer on the web.
 		_, store := backing[imageName(ps.Image)]
-		x.Public = ps.Settings.Port > 0 && x.Kind != KindDatabase && x.Kind != KindLeftOut && !(x.Kind == KindImage && store)
+		x.Public = ps.Settings.Port > 0 && x.Kind != KindDatabase && x.Kind != KindLeftOut && (x.Kind != KindImage || !store)
 		p.Parts = append(p.Parts, x)
 	}
 	// What a proxy fronted is public; with none public yet, the first part
