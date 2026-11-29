@@ -221,7 +221,7 @@ func TestInsertStoppedCopiesKeepsLimits(t *testing.T) {
 		big = append(big, proto.LogLine{At: at, Text: strings.Repeat("x", 500)})
 	}
 	one := proto.StoppedCopy{ServiceID: svc.String(), Container: "ss-1-aaaaaaaa-1", At: at, Lines: big}
-	if err := metrics.InsertStoppedCopies(ctx, pool, server, []proto.StoppedCopy{one, one}); err != nil {
+	if err := metrics.InsertStoppedCopies(ctx, pool, server, []proto.StoppedCopy{one, one}, nil); err != nil {
 		t.Fatal(err)
 	}
 	var rows, bytes int
@@ -235,7 +235,7 @@ func TestInsertStoppedCopiesKeepsLimits(t *testing.T) {
 		loop = append(loop, proto.StoppedCopy{ServiceID: svc.String(), Container: fmt.Sprintf("ss-1-aaaaaaaa-%d", i+2),
 			At: at.Add(time.Duration(i+1) * time.Minute), Lines: []proto.LogLine{{At: at, Text: "boom"}}})
 	}
-	if err := metrics.InsertStoppedCopies(ctx, pool, server, loop); err != nil {
+	if err := metrics.InsertStoppedCopies(ctx, pool, server, loop, nil); err != nil {
 		t.Fatal(err)
 	}
 	var kept int
@@ -245,7 +245,7 @@ func TestInsertStoppedCopiesKeepsLimits(t *testing.T) {
 		t.Fatalf("kept %d copies from %v, want the newest %d (from %v)", kept, oldest, proto.StoppedCopiesPerPart, at.Add(31*time.Minute))
 	}
 	// A copy with no lines keeps nothing.
-	if err := metrics.InsertStoppedCopies(ctx, pool, server, []proto.StoppedCopy{{ServiceID: svc.String(), Container: "ss-1-aaaaaaaa-99", At: at.Add(time.Hour)}}); err != nil {
+	if err := metrics.InsertStoppedCopies(ctx, pool, server, []proto.StoppedCopy{{ServiceID: svc.String(), Container: "ss-1-aaaaaaaa-99", At: at.Add(time.Hour)}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	_ = pool.QueryRow(ctx, `select count(*) from stopped_copies where service_id = $1`, svc).Scan(&kept)
@@ -265,7 +265,7 @@ func TestStoppedCopiesGoAfterSevenDays(t *testing.T) {
 	}
 	if err := metrics.InsertStoppedCopies(ctx, pool, server, []proto.StoppedCopy{
 		mk("ss-1-aaaaaaaa-1", 7*24*time.Hour+time.Minute), mk("ss-1-aaaaaaaa-2", 7*24*time.Hour-time.Minute), mk("ss-1-aaaaaaaa-3", time.Hour),
-	}); err != nil {
+	}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := metrics.Prune(ctx, pool, now); err != nil {
@@ -328,7 +328,7 @@ func TestReportsOnlyForPartsTheServerRuns(t *testing.T) {
 		{ServiceID: mine.String(), Container: "c-1", At: at, Lines: line},
 		{ServiceID: theirs.String(), Container: "c-2", At: at, Lines: line},
 		{ServiceID: uuid.NewString(), Container: "c-3", At: at, Lines: line},
-	}); err != nil {
+	}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := metrics.InsertDeaths(ctx, pool, server, []proto.Death{

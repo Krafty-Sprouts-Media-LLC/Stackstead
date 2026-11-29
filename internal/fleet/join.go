@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/pki"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
@@ -41,6 +42,9 @@ type Deps struct {
 	Now             func() time.Time
 	MetricsInterval time.Duration
 	Logf            func(string, ...any)
+	// StoppedCleaner, if set, hides a part's secrets in the last lines of a
+	// copy that stopped before they are stored (#1014).
+	StoppedCleaner metrics.StoppedCleaner
 	// OnMessage receives every helper message the hub does not handle itself
 	// (actual state, job results, logs...). It runs on the connection's read
 	// loop, so it must not block.

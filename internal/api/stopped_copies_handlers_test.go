@@ -4,6 +4,7 @@ package api_test
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -32,7 +33,7 @@ func TestStoppedCopiesAreMaskedAndScoped(t *testing.T) {
 			{At: now.Add(-time.Hour), Text: "connecting with sk_live_hidden_value"},
 			{At: now.Add(-time.Hour), Text: "Error: could not connect, exiting"},
 		}},
-	}); err != nil {
+	}, nil); err != nil {
 		t.Fatal(err)
 	}
 	// A copy from 8 days ago is past its 7 days and is not shown even before the nightly clean-up.
@@ -65,4 +66,71 @@ func TestStoppedCopiesAreMaskedAndScoped(t *testing.T) {
 	if code, _ := e.do(c, "GET", base+"/projects/"+uuid.NewString()+"/logs/stopped", nil); code != 404 {
 		t.Fatalf("unknown app = %d, want 404", code)
 	}
+}
+
+// One answer is capped in rows and in bytes, newest first, so many parts with
+// many copies cannot make an answer of tens of megabytes (#1014).
+func TestStoppedCopiesAnswerIsCapped(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	proj, envID, svc, _ := e.project(t, c, ws)
+	ctx := context.Background()
+	var server uuid.UUID
+	if err := e.deps.Pool.QueryRow(ctx, `select server_id from environments where id = $1`, envID).Scan(&server); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	big := strings.Repeat("x", 60<<10)
+	for i := range 120 {
+		at := now.Add(-time.Duration(i) * time.Minute)
+		if _, err := e.deps.Pool.Exec(ctx, `insert into stopped_copies (service_id, container, stopped_at, server_id, lines, bytes)
+			values ($1, $2, $3, $4, $5::jsonb, $6)`, svc, "ss-1-aaaaaaaa-"+strconv.Itoa(i+1), at, server,
+			`[{"at":"`+at.Format(time.RFC3339)+`","text":"`+big+`"}]`, len(big)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw := e.raw(c, "/api/v1/workspaces/"+ws+"/projects/"+proj+"/logs/stopped?env=production")
+	if len(raw) > 3<<20 {
+		t.Fatalf("the answer is %d bytes, want at most about 2 MiB of text", len(raw))
+	}
+	if n := strings.Count(raw, `"container"`); n < 1 || n > 40 {
+		t.Fatalf("%d copies in the answer, want the newest few under the byte cap", n)
+	}
+	if !strings.Contains(raw, "ss-1-aaaaaaaa-1\"") && !strings.Contains(raw, `"ss-1-aaaaaaaa-1"`) {
+		t.Fatal("the newest copy is not in the answer")
+	}
+}
+
+// A secret rotated after a copy stopped is still hidden: the line was masked
+// with the secrets of its day when stored (#1014).
+func TestStoppedCopiesAreMaskedWhenStored(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	proj, envID, svc, _ := e.project(t, c, ws)
+	base := "/api/v1/workspaces/" + ws
+	e.do(c, "POST", base+"/environments/"+envID+"/variables", map[string]any{"name": "STRIPE_KEY", "value": "sk_live_first_value", "secret": true, "serviceId": svc})
+	ctx := context.Background()
+	var server uuid.UUID
+	if err := e.deps.Pool.QueryRow(ctx, `select server_id from environments where id = $1`, envID).Scan(&server); err != nil {
+		t.Fatal(err)
+	}
+	clean := func(ctx context.Context, s uuid.UUID) (func(string) string, error) {
+		return func(t string) string { return strings.ReplaceAll(t, "sk_live_first_value", "[hidden]") }, nil
+	}
+	now := time.Now().UTC()
+	if err := metrics.InsertStoppedCopies(ctx, e.deps.Pool, server, []proto.StoppedCopy{
+		{ServiceID: svc, Container: "ss-1-aaaaaaaa-2", At: now.Add(-time.Hour), Lines: []proto.LogLine{
+			{At: now.Add(-time.Hour), Text: "connecting with sk_live_first_value"},
+		}},
+	}, clean); err != nil {
+		t.Fatal(err)
+	}
+	var stored string
+	if err := e.deps.Pool.QueryRow(ctx, `select lines::text from stopped_copies where service_id = $1`, svc).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(stored, "sk_live_first_value") || !strings.Contains(stored, "[hidden]") {
+		t.Fatalf("stored lines = %s, want the secret hidden when stored", stored)
+	}
+	_ = proj
 }

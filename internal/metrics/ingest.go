@@ -72,10 +72,18 @@ func InsertDeaths(ctx context.Context, q db.Querier, serverID uuid.UUID, ds []pr
 // StoppedCopyKeep is how long the last lines of a stopped copy are kept (#960).
 const StoppedCopyKeep = 7 * 24 * time.Hour
 
+// StoppedCleaner returns the function that masks one part's secrets in text.
+type StoppedCleaner func(ctx context.Context, service uuid.UUID) (func(string) string, error)
+
 // InsertStoppedCopies stores the last lines of copies that stopped, cut to
 // the limits again here (a helper may send more), and drops a part's copies
 // beyond its newest StoppedCopiesPerPart. A copy sent twice is ignored.
-func InsertStoppedCopies(ctx context.Context, q db.Querier, serverID uuid.UUID, cs []proto.StoppedCopy) error {
+//
+// clean, when set, hides the part's secrets in every line before it is
+// stored, with the values the part has now: a secret rotated later no longer
+// matches anything, so a stored line must never hold it in clear (#1014). A
+// copy whose secrets cannot be loaded is not stored (fail closed).
+func InsertStoppedCopies(ctx context.Context, q db.Querier, serverID uuid.UUID, cs []proto.StoppedCopy, clean StoppedCleaner) error {
 	for _, c := range cs {
 		svc, err := uuid.Parse(c.ServiceID)
 		if err != nil || c.Container == "" || c.At.IsZero() {
@@ -90,8 +98,17 @@ func InsertStoppedCopies(ctx context.Context, q db.Querier, serverID uuid.UUID, 
 		if len(lines) == 0 {
 			continue
 		}
+		var mask func(string) string
+		if clean != nil {
+			if mask, err = clean(ctx, svc); err != nil {
+				continue // without the secrets to hide, nothing is kept
+			}
+		}
 		size := 0
 		for i := range lines {
+			if mask != nil {
+				lines[i].Text = mask(lines[i].Text)
+			}
 			size += len(lines[i].Text)
 			lines[i].Container, lines[i].ServiceID, lines[i].Cursor = "", "", ""
 		}
