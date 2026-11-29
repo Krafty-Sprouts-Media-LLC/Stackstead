@@ -426,3 +426,16 @@ func (r *Reconciler) unlisted(key string, now time.Time) (since time.Time, place
 	}
 	return w.UnlistedAt, w.Place
 }
+
+// listedAgain clears when key's timeline was unlisted, keeping its place:
+// a timeline listed again gets the whole grace if it is unlisted later.
+func (r *Reconciler) listedAgain(key string) {
+	r.spoolMu.Lock()
+	defer r.spoolMu.Unlock()
+	w := r.send(key)
+	if w.UnlistedAt.IsZero() {
+		return
+	}
+	w.UnlistedAt = time.Time{}
+	r.saveGuardLocked()
+}

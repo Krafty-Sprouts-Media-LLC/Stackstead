@@ -233,6 +233,10 @@ func (r *Reconciler) writeArchives(ctx context.Context, d proto.Desired) []error
 		if s := spools[key]; s.archive != nil {
 			sends = true
 			r.notePlace(key, s.archive.Prefix)
+		} else {
+			// Listed again, even with no working place (Keep, a key that
+			// won't open): its grace starts afresh if it is unlisted later.
+			r.listedAgain(key)
 		}
 	}
 	// A folder may hold changes not sent yet, so it goes only when nothing
