@@ -2005,6 +2005,16 @@ func refuseOverlap(ctx context.Context, q db.Querier, req Request) error {
 	for _, s := range append(svcs, more...) {
 		ids = append(ids, s.ID)
 	}
+	// Lock each part (in one fixed order, so two deploys cannot wait on each
+	// other) until this transaction ends. The check and the insert that
+	// follows it then cannot interleave with another start of the same
+	// parts: the second waits, then sees the first's deployment (#926).
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+	for _, id := range ids {
+		if _, err := q.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended('deploy_overlap:' || $1::text, 0))`, id); err != nil {
+			return err
+		}
+	}
 	var name string
 	err = q.QueryRow(ctx, `select s.name from deployments d join services s on s.id = any(d.service_ids)
 		where d.workspace_id = $1 and d.status in ('queued', 'running', 'waiting') and s.id = any($2) order by s.name limit 1`, req.WorkspaceID, ids).Scan(&name)
