@@ -66,3 +66,31 @@ func TestPartErrorsIgnoresABriefBurstAndAPartWithACheck(t *testing.T) {
 		t.Fatal("told about a part that has a health check")
 	}
 }
+
+// The alert ends when the part is no longer watched: stopped, or given a
+// schedule. Until now it stayed open and the part stayed amber (#931).
+func TestPartErrorsEndsWhenThePartIsStoppedOrScheduled(t *testing.T) {
+	for name, change := range map[string]string{
+		"stopped":   `update services set status = 'stopped' where id = $1`,
+		"scheduled": `update services set live_settings = '{"replicas":1,"schedule":"0 * * * *"}' where id = $1`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newRWorld(t)
+			if _, err := w.pool.Exec(context.Background(), `update services set live_settings = '{"replicas":1}', name = 'telema-worker' where id = $1`, w.svc); err != nil {
+				t.Fatal(err)
+			}
+			w.errorsEveryMinute(t, 15, 30)
+			w.tick(t, time.Minute)
+			if w.open(t, alerts.KindPartErrors) != 1 {
+				t.Fatal("no alert to start with")
+			}
+			if _, err := w.pool.Exec(context.Background(), change, w.svc); err != nil {
+				t.Fatal(err)
+			}
+			w.tick(t, time.Minute)
+			if w.open(t, alerts.KindPartErrors) != 0 {
+				t.Fatal("the alert stayed open for a part that is no longer watched")
+			}
+		})
+	}
+}
