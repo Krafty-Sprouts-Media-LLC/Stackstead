@@ -168,6 +168,9 @@ type Metrics struct {
 	Deaths []Death `json:"deaths,omitempty"`
 	// LogCounts is each service's errors and warnings per minute.
 	LogCounts []LogCount `json:"logCounts,omitempty"`
+	// StoppedCopies are the last lines of copies that stopped or were
+	// replaced since the last sample (#960). An older helper sends none.
+	StoppedCopies []StoppedCopy `json:"stoppedCopies,omitempty"`
 	// Databases is each database's own numbers, read from the engine about
 	// once a minute: most samples carry none.
 	Databases []DatabaseSample `json:"databases,omitempty"`
@@ -251,6 +254,31 @@ type Death struct {
 	// was seen: ExitCode is then not how it ended. An older helper does not
 	// send it.
 	ExitUnknown bool `json:"exitUnknown,omitempty"`
+}
+
+// Limits on what is kept of a copy that stopped (#960). The helper cuts to
+// them before sending and the control server cuts again when it stores, so a
+// crash loop cannot fill either disk.
+const (
+	StoppedCopyMaxLines  = 200      // lines kept of one stopped copy
+	StoppedCopyMaxBytes  = 64 << 10 // bytes of text kept of one stopped copy
+	StoppedCopyMaxLine   = 4 << 10  // bytes kept of one line
+	StoppedCopiesPerPart = 20       // stopped copies kept for one part
+)
+
+// StoppedCopy is a copy that stopped on its own or was replaced, with the
+// last lines it wrote, so a crash can be read after the copy is gone.
+type StoppedCopy struct {
+	ServiceID string    `json:"serviceId"`
+	Container string    `json:"container"`
+	At        time.Time `json:"at"`
+	// ExitCode is how it ended; nil when Docker did not say (a copy that
+	// was stopped to be replaced).
+	ExitCode *int `json:"exitCode,omitempty"`
+	// Replaced is set when Stackstead stopped it (a new version, a removed
+	// part), not when it stopped by itself.
+	Replaced bool      `json:"replaced,omitempty"`
+	Lines    []LogLine `json:"lines"`
 }
 
 // LogCount is how many error and warning lines a service wrote in one minute.

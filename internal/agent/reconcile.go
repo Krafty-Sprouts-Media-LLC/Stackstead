@@ -133,6 +133,7 @@ type Reconciler struct {
 	checked   map[string]time.Time               // scheduled jobs: last time due runs were looked for
 	runsOut   chan struct{}                      // a new run is waiting to be reported
 	deaths    []proto.Death                      // copies that died, not yet reported
+	stopped   []proto.StoppedCopy                // last lines of copies that stopped, not yet reported (#960)
 	restarts  map[string]int                     // running copies: Docker's restart count at the last look
 	exits     map[string]exitInfo                // copies: how each last ended, from Docker's events
 	io        map[string]ioMark                  // running copies: byte totals at the last sample
@@ -404,6 +405,7 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 				// A current copy that stopped: replace it.
 				r.died(c, r.Now(), true)
 				r.keepLastOutput(ctx, c)
+				r.noteStopped(ctx, c, false)
 				if err := r.Driver.Remove(ctx, c.Name); err != nil {
 					errs = append(errs, err)
 				}
@@ -480,6 +482,7 @@ func (r *Reconciler) retire(ctx context.Context, s proto.DesiredService, c proto
 			return err
 		}
 	}
+	r.noteStopped(ctx, c, true)
 	return r.Driver.Remove(ctx, c.Name)
 }
 

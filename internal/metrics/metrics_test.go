@@ -3,6 +3,8 @@ package metrics_test
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -204,5 +206,80 @@ func TestDatabaseEngineRedisPushedOutToday(t *testing.T) {
 	}
 	if e.EvictedDay == nil || *e.EvictedDay != 10 || e.Latest["mem_max"] != 128<<20 {
 		t.Fatalf("engine = %+v evicted %v", e, e.EvictedDay)
+	}
+}
+
+// A stopped copy's last lines are kept, cut to the limits again, ignored when
+// sent twice, and a part keeps only its newest copies (#960).
+func TestInsertStoppedCopiesKeepsLimits(t *testing.T) {
+	ctx := context.Background()
+	pool, server := newServer(t)
+	svc := uuid.Must(uuid.NewV7())
+	at := time.Date(2026, 11, 29, 20, 0, 0, 0, time.UTC)
+	var big []proto.LogLine
+	for i := 0; i < 1000; i++ {
+		big = append(big, proto.LogLine{At: at, Text: strings.Repeat("x", 500)})
+	}
+	one := proto.StoppedCopy{ServiceID: svc.String(), Container: "ss-1-aaaaaaaa-1", At: at, Lines: big}
+	if err := metrics.InsertStoppedCopies(ctx, pool, server, []proto.StoppedCopy{one, one}); err != nil {
+		t.Fatal(err)
+	}
+	var rows, bytes int
+	_ = pool.QueryRow(ctx, `select count(*), coalesce(max(bytes), 0) from stopped_copies where service_id = $1`, svc).Scan(&rows, &bytes)
+	if rows != 1 || bytes > proto.StoppedCopyMaxBytes {
+		t.Fatalf("%d rows, %d bytes: want one copy within %d bytes", rows, bytes, proto.StoppedCopyMaxBytes)
+	}
+	// A crash loop: 50 copies in a row; the part keeps its newest 20.
+	var loop []proto.StoppedCopy
+	for i := 0; i < 50; i++ {
+		loop = append(loop, proto.StoppedCopy{ServiceID: svc.String(), Container: fmt.Sprintf("ss-1-aaaaaaaa-%d", i+2),
+			At: at.Add(time.Duration(i+1) * time.Minute), Lines: []proto.LogLine{{At: at, Text: "boom"}}})
+	}
+	if err := metrics.InsertStoppedCopies(ctx, pool, server, loop); err != nil {
+		t.Fatal(err)
+	}
+	var kept int
+	var oldest time.Time
+	_ = pool.QueryRow(ctx, `select count(*), min(stopped_at) from stopped_copies where service_id = $1`, svc).Scan(&kept, &oldest)
+	if kept != proto.StoppedCopiesPerPart || !oldest.Equal(at.Add(31*time.Minute)) {
+		t.Fatalf("kept %d copies from %v, want the newest %d (from %v)", kept, oldest, proto.StoppedCopiesPerPart, at.Add(31*time.Minute))
+	}
+	// A copy with no lines keeps nothing.
+	if err := metrics.InsertStoppedCopies(ctx, pool, server, []proto.StoppedCopy{{ServiceID: svc.String(), Container: "ss-1-aaaaaaaa-99", At: at.Add(time.Hour)}}); err != nil {
+		t.Fatal(err)
+	}
+	_ = pool.QueryRow(ctx, `select count(*) from stopped_copies where service_id = $1`, svc).Scan(&kept)
+	if kept != proto.StoppedCopiesPerPart {
+		t.Fatalf("an empty copy was stored (%d rows)", kept)
+	}
+}
+
+// The lines of a stopped copy go after 7 days, and not before.
+func TestStoppedCopiesGoAfterSevenDays(t *testing.T) {
+	ctx := context.Background()
+	pool, server := newServer(t)
+	svc := uuid.Must(uuid.NewV7())
+	now := time.Date(2026, 11, 29, 20, 0, 0, 0, time.UTC)
+	mk := func(name string, age time.Duration) proto.StoppedCopy {
+		return proto.StoppedCopy{ServiceID: svc.String(), Container: name, At: now.Add(-age), Lines: []proto.LogLine{{At: now, Text: "x"}}}
+	}
+	if err := metrics.InsertStoppedCopies(ctx, pool, server, []proto.StoppedCopy{
+		mk("ss-1-aaaaaaaa-1", 7*24*time.Hour+time.Minute), mk("ss-1-aaaaaaaa-2", 7*24*time.Hour-time.Minute), mk("ss-1-aaaaaaaa-3", time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := metrics.Prune(ctx, pool, now); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	rows, _ := pool.Query(ctx, `select container from stopped_copies where service_id = $1 order by container`, svc)
+	for rows.Next() {
+		var n string
+		_ = rows.Scan(&n)
+		names = append(names, n)
+	}
+	rows.Close()
+	if len(names) != 2 || names[0] != "ss-1-aaaaaaaa-2" || names[1] != "ss-1-aaaaaaaa-3" {
+		t.Fatalf("kept %v, want the two newer than 7 days", names)
 	}
 }

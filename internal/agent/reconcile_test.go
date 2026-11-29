@@ -31,6 +31,7 @@ type fakeDocker struct {
 	healthErr  error // returned by every Health call
 	listening  []int
 	stats      map[string]agent.ContainerStats // by name; Stats returns these
+	said       map[string][]string             // by name; what Logs returns instead of one hello line
 }
 
 func newFakeDocker() *fakeDocker {
@@ -163,8 +164,16 @@ func (f *fakeDocker) Listening(context.Context, string) ([]int, error) { return 
 func (f *fakeDocker) Address(context.Context, string) (string, error) { return "127.0.0.1", nil }
 
 func (f *fakeDocker) Logs(ctx context.Context, id string, _ time.Time, follow bool) (<-chan proto.LogLine, error) {
-	ch := make(chan proto.LogLine, 4)
-	ch <- proto.LogLine{At: time.Now(), Stream: "stdout", Text: "hello from " + id, Container: id}
+	f.mu.Lock()
+	said := f.said[id]
+	f.mu.Unlock()
+	ch := make(chan proto.LogLine, 4+len(said))
+	if said == nil {
+		ch <- proto.LogLine{At: time.Now(), Stream: "stdout", Text: "hello from " + id, Container: id}
+	}
+	for _, t := range said {
+		ch <- proto.LogLine{At: time.Now(), Stream: "stdout", Text: t, Container: id}
+	}
 	if !follow {
 		close(ch)
 		return ch, nil

@@ -215,6 +215,7 @@ func Run(ctx context.Context, o RunOptions) error {
 				if rec != nil {
 					m.Containers = rec.Containers(ctx)
 					m.Deaths = rec.TakeDeaths()
+					m.StoppedCopies = rec.TakeStopped()
 					if sites != nil {
 						m.Sites, _ = sites.Read(ctx, rec.SiteHosts())
 					}

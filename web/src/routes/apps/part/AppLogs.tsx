@@ -7,7 +7,7 @@
 // (.log, .csv) take the lines shown. Output is masked on the control server.
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
-import { type FormEvent, Fragment, useMemo, useState } from 'react'
+import { type FormEvent, Fragment, useCallback, useMemo, useState } from 'react'
 import { type Environment, type Project, type ServiceSummary, serviceQuery } from '@/api/apps'
 import {
 	type KeptLine,
@@ -15,8 +15,10 @@ import {
 	type LogCountByPart,
 	logsAround,
 	type MissingServer,
+	type StoppedCopy,
 	searchLogs,
 	searchProjectLogs,
+	stoppedCopiesQuery,
 } from '@/api/observe'
 import { copy } from '@/components/copy'
 import { EVERY_PART, PartPick, type PickPart } from '@/components/part-pick'
@@ -25,6 +27,7 @@ import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { FailedDeployOutput } from '@/routes/apps/part/Logs'
 import { MatchesChart } from '@/routes/apps/part/Search'
+import { bannerText, withStopped } from '@/routes/apps/part/stopped'
 import { useCurrentWorkspace } from '@/workspace'
 
 /** The time choices, as the drawing has them. Live is one of them. */
@@ -50,7 +53,7 @@ const LINE_CHOICES = [100, 500, 1000, 5000]
 type Level = 'all' | 'error' | 'warn'
 
 /** One line as the stream shows it: which part wrote it, and its level. */
-type Row = KeptLine & { part: string; partId: string }
+type Row = KeptLine & { part: string; partId: string; copy?: StoppedCopy }
 
 /** The address of one line: the app's Logs tab opens at that moment (Link). */
 const AT_PARAM = 'at'
@@ -126,9 +129,9 @@ export function AppLogs({
 		},
 	})
 
-	const services: ServiceSummary[] = env?.services ?? []
+	const services: ServiceSummary[] = useMemo(() => env?.services ?? [], [env?.services])
 	const pick: PickPart[] = services.map((s) => ({ id: s.id, name: s.name, runsCode: s.kind !== 'database' }))
-	const byName = (id: string) => services.find((s) => s.id === id)?.name ?? id
+	const byName = useCallback((id: string) => services.find((s) => s.id === id)?.name ?? id, [services])
 	const named =
 		part && part !== EVERY_PART ? services.find((s) => s.name === part || s.id === part) : undefined
 	const every = !named
@@ -187,6 +190,8 @@ export function AppLogs({
 			if (every) {
 				const p = await searchProjectLogs(w.id, project.id, { ...r, q: query, env: env?.name })
 				return {
+					from: r.from,
+					to: r.to,
 					lines: p.lines.map((l) => ({ ...l, part: byName(l.serviceId ?? ''), partId: l.serviceId ?? '' })),
 					buckets: p.buckets,
 					counts: p.counts,
@@ -196,6 +201,8 @@ export function AppLogs({
 			const id = chosen?.id ?? ''
 			const p = await searchLogs(w.id, id, { ...r, q: query })
 			return {
+				from: r.from,
+				to: r.to,
 				lines: p.lines.map((l) => ({ ...l, part: chosen?.name ?? '', partId: id })),
 				buckets: p.buckets ?? [],
 				counts: [] as LogCountByPart[],
@@ -218,7 +225,23 @@ export function AppLogs({
 		queryFn: () => logsAround(w.id, around?.partId ?? '', around?.cursor ?? ''),
 	})
 
-	const all: Row[] = useMemo(() => [...(page.data?.lines ?? [])].sort(byTime), [page.data])
+	// The last lines of copies that stopped, kept by the control server for 7 days (#960).
+	const stoppedQ = useQuery({
+		...stoppedCopiesQuery(w.id, project.id, env?.name ?? 'production'),
+		enabled: !!env,
+	})
+	const all: Row[] = useMemo(() => {
+		const found = page.data?.lines ?? []
+		const kept = page.data
+			? withStopped(
+					found,
+					stoppedQ.data ?? [],
+					{ from: page.data.from, to: page.data.to, text: query, serviceId: every ? undefined : chosen?.id },
+					(l, c) => ({ ...l, part: byName(c.serviceId), partId: c.serviceId }),
+				)
+			: []
+		return kept.sort(byTime)
+	}, [page.data, stoppedQ.data, query, every, chosen?.id, byName])
 	const source = frozen ?? all
 	const counts = levelCounts(source)
 	const shown = useMemo(() => {
@@ -251,7 +274,7 @@ export function AppLogs({
 		u.searchParams.set(AT_PARAM, r.at)
 		copy(u.toString())
 	}
-	const rows =
+	const rows: Row[] =
 		around && aroundQ.data
 			? [...aroundQ.data.lines]
 					.sort(byTime)
@@ -556,11 +579,17 @@ export function AppLogs({
 						return (
 							<Fragment key={keys[i]}>
 								{newDay && <div className="px-3 py-0.75 font-sans text-tag opacity-55">{dayOf(r.at)}</div>}
+								{r.copy && rows[i - 1]?.copy !== r.copy && (
+									<div className="my-1 border-y border-term-ink/10 bg-term-err-soft px-3 py-1.5 font-sans text-note text-term-err">
+										{bannerText(r.copy, r.part || r.copy.part)}
+									</div>
+								)}
 								<div
 									className={cn(
 										'group flex flex-wrap gap-x-2.5 px-3 py-0.75',
 										wrap ? 'whitespace-pre-wrap' : 'whitespace-pre-wrap md:whitespace-pre',
 										isHit && 'bg-term-ink/15',
+										r.copy && 'border-l-2 border-err/55',
 										r.level === 'error' && 'border-l-2 border-err',
 										r.level === 'warn' && 'border-l-2 border-warn',
 									)}
@@ -620,7 +649,8 @@ export function AppLogs({
 			</div>
 			<p className="mt-2 text-note text-ink-3">
 				Times are in your time zone. Secret values are replaced with •••• before they leave the control
-				server. Output is kept 14 days.
+				server. Output is kept 14 days. The last lines of a copy that stopped or was replaced are kept 7 days
+				by the control server, under a red edge.
 			</p>
 		</div>
 	)
