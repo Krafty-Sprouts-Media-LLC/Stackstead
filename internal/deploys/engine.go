@@ -2056,9 +2056,28 @@ func (r *deployRun) failTailText(n int) string {
 // now (their release steps run for it) or on its own.
 func (e *Engine) rollbackTargets(ctx context.Context, q db.Querier, req *Request, old Deployment, snaps map[uuid.UUID]ServiceSnapshot) error {
 	if old.GroupID != nil {
+		// Keep the group only when it still holds exactly the parts of the
+		// snapshot that still exist: a part that left the group would
+		// otherwise be skipped and stay on its newer version (#927).
 		if members, err := services.InGroup(ctx, q, req.WorkspaceID, *old.GroupID); err == nil && len(members) > 0 &&
 			!slices.ContainsFunc(members, func(s services.Service) bool { _, ok := snaps[s.ID]; return !ok }) {
-			return nil
+			inGroup := make(map[uuid.UUID]bool, len(members))
+			for _, m := range members {
+				inGroup[m.ID] = true
+			}
+			whole := true
+			for id := range snaps {
+				if inGroup[id] {
+					continue
+				}
+				if s, err := services.Get(ctx, q, req.Actor, req.WorkspaceID, id); err == nil && s.EnvironmentID == old.EnvironmentID {
+					whole = false // still there, but no longer in the group
+					break
+				}
+			}
+			if whole {
+				return nil
+			}
 		}
 	}
 	var here []uuid.UUID
