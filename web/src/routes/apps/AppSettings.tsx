@@ -647,8 +647,81 @@ export function AppSettingsPane({ p, env, sec }: { p: Project; env: Environment;
 	const qs = useQueries({ queries: env.services.map((x) => serviceQuery(w.id, x.id)) })
 	const base = `/${w.id}/apps/${p.slug ?? p.id}`
 
+	// Every part of the app, in every environment: what Delete app takes with it.
+	const everyPart = p.environments.flatMap((e) => e.services)
+	// The app's own lines, which never depend on its parts, so an app with
+	// none left (or whose parts cannot be read) can still be renamed and deleted (#627).
+	const appLines: Line[] = [
+		{
+			k: 'appName',
+			label: 'Name of the app',
+			type: 'text',
+			value: p.name,
+			readonly: notAdmin,
+			apply: 'now',
+			tip: 'Renaming changes nothing that runs.',
+			save: async (x) => {
+				await api(`/api/v1/workspaces/${w.id}/projects/${p.id}`, {
+					method: 'PATCH',
+					body: { name: String(x) },
+				})
+				await qc.invalidateQueries({ queryKey: ['projects', w.id] })
+			},
+		},
+	]
+	const deleteLine: Line = {
+		k: 'deleteApp',
+		label: `Delete ${p.name}`,
+		type: 'action',
+		cta: 'Delete',
+		danger: true,
+		readonly: owner ? undefined : 'Only an owner deletes an app.',
+		run: owner ? () => setDeletingApp(true) : undefined,
+		tip: 'Asks you to type its name first. Its volumes are kept. Activity keeps the record.',
+	}
+	const where0 = env.name && p.environments.length > 1 ? `env=${encodeURIComponent(env.name)}&` : ''
+	const deleteConfirm = (
+		<Confirm
+			open={deletingApp}
+			onOpenChange={setDeletingApp}
+			title={`Delete ${p.name}?`}
+			desc={deleteWords(p, everyPart)}
+			action={`Delete ${p.name}`}
+			typed={p.name}
+			onConfirm={async () => {
+				// Its parts go first, one by one as a part is deleted; then the app.
+				for (const x of everyPart) await api(`${wsPath(w.id)}/services/${x.id}`, { method: 'DELETE' })
+				await api(`/api/v1/workspaces/${w.id}/projects/${p.id}`, { method: 'DELETE' })
+				await navigate({ to: '/$ws/apps', params: { ws: w.id } })
+				await qc.invalidateQueries({ queryKey: ['projects', w.id] })
+				toast.success(`Deleted ${p.name}.`)
+			}}
+		/>
+	)
+	/** Only the app's own Settings: its name and Delete, whatever its parts are. */
+	const ownOnly = (head: ReactNode) => (
+		<>
+			{head}
+			<SettingsPane
+				sections={[
+					{
+						id: 'danger',
+						name: 'Danger zone',
+						icon: TriangleAlertIcon,
+						lines: [...appLines, deleteLine],
+						danger: true,
+					},
+				]}
+				current="danger"
+				hrefFor={(id) => `${base}/settings?${where0}sec=${id}`}
+			/>
+			{deleteConfirm}
+		</>
+	)
 	if (env.services.length === 0)
-		return <Empty title="No parts yet" text="Add a part on the app's Overview first." />
+		return ownOnly(
+			<Empty title="No parts yet" text="Add a part on the app's Overview, or delete the app below." />,
+		)
 	if (qs.some((q) => q.isPending))
 		return (
 			<p role="status" className="text-ink-2">
@@ -660,7 +733,7 @@ export function AppSettingsPane({ p, env, sec }: { p: Project; env: Environment;
 		qs[i].isError ? [`${x.name}: ${qs[i].error?.message ?? 'its settings could not be read.'}`] : [],
 	)
 	const all = qs.flatMap((q) => (q.data ? [q.data] : []))
-	if (all.length === 0) return <FormError>{failed.join(' ')}</FormError>
+	if (all.length === 0) return ownOnly(<FormError>{failed.join(' ')}</FormError>)
 	const main = mainPart(all)
 	const ctx: PartCtx = {
 		w,
@@ -700,22 +773,7 @@ export function AppSettingsPane({ p, env, sec }: { p: Project; env: Environment;
 	]
 
 	const danger: Line[] = [
-		{
-			k: 'appName',
-			label: 'Name of the app',
-			type: 'text',
-			value: p.name,
-			readonly: notAdmin,
-			apply: 'now',
-			tip: 'Renaming changes nothing that runs.',
-			save: async (x) => {
-				await api(`/api/v1/workspaces/${w.id}/projects/${p.id}`, {
-					method: 'PATCH',
-					body: { name: String(x) },
-				})
-				await qc.invalidateQueries({ queryKey: ['projects', w.id] })
-			},
-		},
+		...appLines,
 		...every('danger').filter((l) => l.k.endsWith('.partName')),
 		{ k: 'protect', label: 'Protect from deletion', type: 'switch', value: false, soon: SOON },
 		{
@@ -727,16 +785,7 @@ export function AppSettingsPane({ p, env, sec }: { p: Project; env: Environment;
 			soon: 'each part is stopped from its panel on the Overview for now.',
 		},
 		...every('danger').filter((l) => l.k.endsWith('.deletePart')),
-		{
-			k: 'deleteApp',
-			label: `Delete ${p.name}`,
-			type: 'action',
-			cta: 'Delete',
-			danger: true,
-			readonly: owner ? undefined : 'Only an owner deletes an app.',
-			run: owner ? () => setDeletingApp(true) : undefined,
-			tip: 'The app must be empty first: delete its parts. Activity keeps the record.',
-		},
+		deleteLine,
 	]
 
 	/** One database section's piece per database, headed by its name when there are several. */
@@ -792,7 +841,7 @@ export function AppSettingsPane({ p, env, sec }: { p: Project; env: Environment;
 		{ id: 'danger', name: 'Danger zone', icon: TriangleAlertIcon, lines: danger, danger: true },
 	]
 
-	const where = env.name && p.environments.length > 1 ? `env=${encodeURIComponent(env.name)}&` : ''
+	const where = where0
 	return (
 		<>
 			{failed.length > 0 && (
@@ -842,20 +891,7 @@ export function AppSettingsPane({ p, env, sec }: { p: Project; env: Environment;
 					navigate({ href: base })
 				}}
 			/>
-			<Confirm
-				open={deletingApp}
-				onOpenChange={setDeletingApp}
-				title={`Delete ${p.name}?`}
-				desc="The app and its empty environments are removed. An app that still has parts cannot be deleted: delete them first. Activity keeps the record."
-				action={`Delete ${p.name}`}
-				typed={p.name}
-				onConfirm={async () => {
-					await api(`/api/v1/workspaces/${w.id}/projects/${p.id}`, { method: 'DELETE' })
-					await navigate({ to: '/$ws/apps', params: { ws: w.id } })
-					await qc.invalidateQueries({ queryKey: ['projects', w.id] })
-					toast.success(`Deleted ${p.name}.`)
-				}}
-			/>
+			{deleteConfirm}
 			{admin && <NewDatabaseDialog envId={env.id} open={addingDb} onOpenChange={setAddingDb} />}
 		</>
 	)
@@ -1005,4 +1041,18 @@ function ValueChange({
 			)}
 		</span>
 	)
+}
+
+/**
+ * What Delete app says goes with the app: its parts, by name, in every
+ * environment, and that their volumes are kept (the same as deleting a part).
+ */
+export function deleteWords(p: Project, parts: { name: string }[]): string {
+	const envs = p.environments.length
+	const names = [...new Set(parts.map((x) => x.name))]
+	const what =
+		parts.length === 0
+			? `The app has no parts. It and its ${envs === 1 ? 'environment' : `${envs} environments`} are removed.`
+			: `It and its ${envs === 1 ? 'environment' : `${envs} environments`} are removed, with ${parts.length === 1 ? 'its part' : `its ${parts.length} parts`}: ${names.join(', ')}. Their copies stop on the server and their addresses stop answering.`
+	return `${what} Volumes are kept. Activity keeps the record.`
 }

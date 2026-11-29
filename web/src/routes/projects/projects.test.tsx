@@ -194,6 +194,59 @@ describe('project sections (backups, shared variables, settings)', () => {
 		expect(within(owned).getByRole('button', { name: 'Delete' })).toBeEnabled()
 	})
 
+	it('an app with no parts left can still be deleted from its Settings (#627)', async () => {
+		const empty: Project = {
+			...booking,
+			environments: [{ ...booking.environments[0], services: [] }],
+		}
+		const calls = api('owner', [empty], {
+			'DELETE /api/v1/workspaces/w1/projects/p1': { body: { ok: true } },
+		})
+		renderAt('/w1/apps/p1/settings')
+		await screen.findByRole('region', { name: 'Danger zone' })
+		const line = document.getElementById('set-deleteApp') as HTMLElement
+		await userEvent.click(within(line).getByRole('button', { name: 'Delete' }))
+		const dialog = await screen.findByRole('alertdialog')
+		expect(within(dialog).getByText(/The app has no parts/)).toBeInTheDocument()
+		const button = within(dialog).getByRole('button', { name: 'Delete Booking' })
+		// It asks first: nothing happens until the app's name is typed.
+		expect(button).toBeDisabled()
+		await userEvent.type(within(dialog).getByLabelText(/Type/), 'Booking')
+		await userEvent.click(button)
+		await waitFor(() =>
+			expect(calls.some((c) => c.method === 'DELETE' && c.path.endsWith('/projects/p1'))).toBe(true),
+		)
+		expect(calls.some((c) => c.method === 'DELETE' && c.path.includes('/services/'))).toBe(false)
+	})
+
+	it('an app with parts still asks, says what goes with it, and removes its parts, then itself (#627)', async () => {
+		const calls = api('owner', [booking], {
+			'DELETE /api/v1/workspaces/w1/projects/p1': { body: { ok: true } },
+			'DELETE /api/v1/workspaces/w1/services/v1': { body: { ok: true } },
+			'DELETE /api/v1/workspaces/w1/services/v2': { body: { ok: true } },
+			'DELETE /api/v1/workspaces/w1/services/v3': { body: { ok: true } },
+		})
+		renderAt('/w1/apps/p1/settings?sec=danger')
+		await screen.findByRole('region', { name: 'Danger zone' })
+		const line = document.getElementById('set-deleteApp') as HTMLElement
+		await userEvent.click(within(line).getByRole('button', { name: 'Delete' }))
+		const dialog = await screen.findByRole('alertdialog')
+		expect(within(dialog).getByText(/its 3 parts: web, db, api/)).toBeInTheDocument()
+		expect(within(dialog).getByText(/Volumes are kept/)).toBeInTheDocument()
+		const button = within(dialog).getByRole('button', { name: 'Delete Booking' })
+		expect(button).toBeDisabled()
+		await userEvent.type(within(dialog).getByLabelText(/Type/), 'Booking')
+		await userEvent.click(button)
+		await waitFor(() =>
+			expect(calls.some((c) => c.method === 'DELETE' && c.path.endsWith('/projects/p1'))).toBe(true),
+		)
+		const deleted = calls
+			.filter((c) => c.method === 'DELETE')
+			.map((c) => c.path.split('/').slice(-2).join('/'))
+		// Every part first, then the app.
+		expect(deleted).toEqual(['services/v1', 'services/v2', 'services/v3', 'projects/p1'])
+	})
+
 	it('environments are their own tab, each with its server', async () => {
 		api('owner', [booking])
 		renderAt('/w1/apps/p1/environments')
