@@ -50,7 +50,12 @@ func runHelper(t *testing.T, b *brain) (id, dir string) {
 	go func() {
 		done <- agent.Run(ctx, agent.RunOptions{StateDir: dir, Collector: &fakeCollector{}, Backoff: fastBackoff})
 	}()
-	t.Cleanup(func() { cancel(); _ = <-done })
+	t.Cleanup(func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Logf("run ended with: %v", err)
+		}
+	})
 	return st.ServerID, dir
 }
 
