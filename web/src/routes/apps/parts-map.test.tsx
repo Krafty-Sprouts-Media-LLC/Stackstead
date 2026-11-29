@@ -64,7 +64,7 @@ describe('PartsMap', () => {
 		expect(within(group).getByRole('button', { name: 'web, Running' })).toBeTruthy()
 		// The line's own words are the tooltip, so a hover says what it is.
 		expect(container.querySelector('path[data-wire="w>db"] title')?.textContent).toBe(
-			'web reaches PostgreSQL',
+			'web reaches PostgreSQL (DATABASE_URL)',
 		)
 	})
 
@@ -130,5 +130,55 @@ describe('PartsMap width', () => {
 		)
 		expect(screen.getByText(/The map needs more room here, so this is the list/)).toBeTruthy()
 		vi.restoreAllMocks()
+	})
+})
+
+describe('PartsMap lines and list (#974)', () => {
+	const parts = [
+		part({ id: 'w', name: 'web', public: true, reaches: ['db', 'c'], status: 'crashed' }),
+		part({ id: 'db', name: 'PostgreSQL', role: 'database', kind: 'database' }),
+		part({ id: 'c', name: 'Valkey', role: 'cache' }),
+		part({
+			id: 'o',
+			name: 'Files',
+			kind: 'outside',
+			role: 'files',
+			status: 'outside',
+			outside: true,
+			where: 'Cloudflare R2, off the server',
+		}),
+	]
+
+	it('says what an outside part is, not "No numbers"', () => {
+		render(<PartsMap parts={parts} selected={null} onSelect={() => {}} />)
+		const files = screen.getAllByRole('button', { name: 'Files, Outside the server' })[0]
+		expect(files.textContent).toContain('Cloudflare R2, off the server')
+		expect(files.textContent).not.toContain('No numbers')
+	})
+
+	it('names the variable in a line, and a failing part keeps its stopping words', () => {
+		const { container } = render(<PartsMap parts={parts} selected={null} onSelect={() => {}} />)
+		const labels = [...container.querySelectorAll('[data-wire]')].map((x) => x.getAttribute('aria-label'))
+		expect(labels).toContain('web reaches PostgreSQL (DATABASE_URL), but keeps stopping')
+		expect(labels).toContain('web reaches Valkey (REDIS_URL), but keeps stopping')
+	})
+
+	it('a line can be focused, and its words show', () => {
+		const { container } = render(<PartsMap parts={parts} selected={null} onSelect={() => {}} />)
+		const wire = container.querySelector('[data-wire="w>db"]') as SVGPathElement
+		expect(wire.getAttribute('tabindex')).toBe('0')
+		fireEvent.focus(wire)
+		expect(screen.getByText(/web reaches PostgreSQL \(DATABASE_URL\)/, { selector: 'b' })).toBeTruthy()
+		fireEvent.blur(wire)
+		expect(screen.queryByText(/web reaches PostgreSQL \(DATABASE_URL\)/, { selector: 'b' })).toBeNull()
+	})
+
+	it('the list joins the internet, what a part reaches and what uses it, and shows the problem', () => {
+		localStorage.setItem('stackstead.partsMap.app9', 'list')
+		render(<PartsMap parts={parts} selected={null} onSelect={() => {}} appId="app9" />)
+		expect(screen.getByText('Reached from the internet · Reaches PostgreSQL, Valkey')).toBeTruthy()
+		expect(screen.getAllByText('Used by web')).toHaveLength(2)
+		expect(screen.getByText('Keeps stopping')).toBeTruthy()
+		localStorage.clear()
 	})
 })

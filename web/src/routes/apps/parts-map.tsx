@@ -62,6 +62,7 @@ export function partState(p: MapPart): { word: string; tone: DotTone } {
 
 /** What a part uses now, in a few words. */
 export function partUse(p: MapPart): string {
+	if (p.outside) return p.where ?? 'Off the server'
 	if (p.status === 'new') return 'Not deployed yet'
 	if (p.cpuPct == null) return 'No numbers in the last 5 minutes'
 	return `${fmt(p.memBytes)}${p.limitBytes ? ` of ${fmt(p.limitBytes)}` : ''}, ${Math.round(p.cpuPct)}% CPU`
@@ -87,6 +88,17 @@ export function PartIcon({ role, className }: { role: MapPart['role']; className
 									? CogIcon
 									: GlobeIcon
 	return <Icon className={cls} aria-hidden="true" />
+}
+
+/**
+ * The variable a link goes by, in brackets, for the line's title. The server does not send the
+ * name, so it is the one Stackstead sets for the target's kind (DATABASE_URL, REDIS_URL); other
+ * targets say nothing.
+ */
+export function viaVariable(to: MapPart | undefined): string {
+	if (to?.role === 'database') return ' (DATABASE_URL)'
+	if (to?.role === 'cache') return ' (REDIS_URL)'
+	return ''
 }
 
 /** A wire between two parts, with what it says for the tooltip. */
@@ -131,7 +143,7 @@ function layout(parts: MapPart[]) {
 					from: p.id,
 					to: t,
 					bad: partState(p).tone === 'err',
-					label: `${p.name} reaches ${name(t)}${partState(p).tone === 'err' ? ', but keeps stopping' : ''}`,
+					label: `${p.name} reaches ${name(t)}${viaVariable(parts.find((x) => x.id === t))}${partState(p).tone === 'err' ? ', but keeps stopping' : ''}`,
 				})
 	const lanes: { key: string; title: string; parts: MapPart[] }[] = [
 		...(pub ? [{ key: 'visitors', title: 'Internet', parts: [] as MapPart[] }] : []),
@@ -189,6 +201,8 @@ export function PartsMap({
 	const [width, setWidth] = useState(0)
 	const [size, setSize] = useState({ w: 0, h: 0 })
 	const [lines, setLines] = useState<Line[]>([])
+	// The line pointed at or focused: its words show under the map, for keyboards and touch.
+	const [tip, setTip] = useState('')
 
 	const { lanes, wires, pub } = useMemo(() => layout(parts), [parts])
 
@@ -366,18 +380,28 @@ export function PartsMap({
 						className="relative grid gap-x-11 gap-y-3.5 overflow-visible rounded-2xl bg-part px-5.5 pt-10 pb-5.5 map-dots"
 						style={{ gridTemplateColumns: `repeat(${lanes.length}, minmax(0, 1fr))` }}
 					>
+						{/* biome-ignore lint/a11y/useSemanticElements: a drawing of lines, not a form; a fieldset would bring a form's meaning. */}
 						<svg
 							className="pointer-events-none absolute inset-0 size-full overflow-visible"
 							viewBox={`0 0 ${size.w} ${size.h}`}
-							aria-hidden="true"
+							role="group"
+							aria-label="Lines: what reaches what"
 						>
 							{lines.map((l) => (
+								// biome-ignore lint/a11y/noInteractiveElementToNoninteractiveRole: same line: focusable, named by its words.
 								<path
 									key={l.id}
 									data-wire={l.id}
 									d={l.d}
+									tabIndex={0}
+									role="img"
+									aria-label={l.label}
+									onFocus={() => setTip(l.label)}
+									onBlur={() => setTip('')}
+									onMouseEnter={() => setTip(l.label)}
+									onMouseLeave={() => setTip('')}
 									className={cn(
-										'fill-none transition-opacity',
+										'fill-none outline-none transition-opacity focus-visible:stroke-brand',
 										l.bad ? 'stroke-err' : 'stroke-line-strong',
 										selected &&
 											!(near.has(l.id.split('>')[0]) && near.has(l.id.split('>')[1])) &&
@@ -414,7 +438,8 @@ export function PartsMap({
 								: lane(ln.key, ln.title, ln.parts.map(node)),
 						)}
 					</div>
-					<p className="mt-2.5 text-note text-ink-3">
+					<p className="mt-2.5 text-note text-ink-3" aria-live="polite">
+						{tip && <b className="mr-4 font-medium text-ink-2">{tip}.</b>}
 						{clickHint}
 						<span className="ml-4">Click a part to open it.</span>
 					</p>
@@ -481,6 +506,9 @@ function ListView({
 													<b className="font-semibold">{p.name}</b>{' '}
 													<span className="text-note text-ink-3">{partUse(p)}</span>
 													<span className="block text-note text-ink-3">{reachLine(p, parts)}</span>
+													{p.exception == null && st.tone === 'err' && (
+														<span className="block text-note font-medium text-err-ink">Keeps stopping</span>
+													)}
 												</span>
 												<span
 													className={cn(
@@ -512,11 +540,15 @@ const INK: Record<DotTone, string> = {
 	off: 'text-ink-3',
 }
 
-/** What a part reaches, or what reaches it, in words (v6's phone list). */
-function reachLine(p: MapPart, parts: MapPart[]): string {
+/** What a part reaches and is used by, in words, joined as the drawing does: "Reached from the internet · Reaches X · Used by Y". */
+export function reachLine(p: MapPart, parts: MapPart[]): string {
 	const name = (id: string) => parts.find((x) => x.id === id)?.name ?? ''
-	if (p.reaches.length) return `Reaches ${p.reaches.map(name).filter(Boolean).join(', ')}`
-	if (p.public) return 'Reached by visitors'
+	const out = p.reaches.map(name).filter(Boolean)
 	const by = parts.filter((q) => q.reaches.includes(p.id)).map((q) => q.name)
-	return by.length ? `Reached by ${by.join(', ')}` : 'Private, found by name'
+	const line = [
+		p.public ? 'Reached from the internet' : '',
+		out.length ? `Reaches ${out.join(', ')}` : '',
+		by.length ? `Used by ${by.join(', ')}` : '',
+	].filter(Boolean)
+	return line.length ? line.join(' · ') : 'Private, found by name'
 }
