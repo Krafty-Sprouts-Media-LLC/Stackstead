@@ -1,7 +1,14 @@
 // The Deployments tab's words and tones (deploy-entries.ts): how a part's
 // result reads, which deploy can be rolled back to, and the version names.
 import { describe, expect, it } from 'vitest'
-import { canRollBack, type Entry, entryWord, partChip, shortVersion } from '@/routes/apps/deploy-entries'
+import {
+	canRollBack,
+	type Entry,
+	entryTitle,
+	entryWord,
+	partChip,
+	shortVersion,
+} from '@/routes/apps/deploy-entries'
 
 const base: Entry = {
 	id: 'd1',
@@ -77,5 +84,34 @@ describe('shortVersion', () => {
 	it('prefers the commit, then the first 7 of the digest', () => {
 		expect(shortVersion({ image: 'x', tag: 'latest', commit: 'a41c9e2000' })).toBe('a41c9e2')
 		expect(shortVersion({ image: 'x', tag: 'latest', digest: 'sha256:3a9d0b1ffff' })).toBe('3a9d0b1')
+	})
+	it('never shows a pinned tag raw: the digest in it is shortened (#812)', () => {
+		const pinned = '8@sha256:56a1737794e36c3eb8a4544a8ab421af3ab1a6488fb2238aec228c404933fed'
+		expect(shortVersion({ image: 'redis', tag: pinned })).toBe('8 · 56a1737')
+	})
+})
+
+describe('entryTitle', () => {
+	const DIGEST = 'sha256:56a1737794e36c3eb8a4544a8ab421af3ab1a6488fb2238aec228c404933fed'
+	const dbPart = {
+		serviceId: 's1',
+		name: 'Redis',
+		kind: 'database' as const,
+		deploymentId: 'dep1',
+		state: 'live' as const,
+		version: { image: 'redis', tag: '8', digest: DIGEST },
+		before: null,
+	}
+	it('shows a pinned database version as tag and short digest, never the full digest (#812)', () => {
+		const e: Entry = { ...base, tag: `8@${DIGEST}`, parts: [dbPart] }
+		const title = entryTitle(e, 'SISE')
+		expect(title).toBe('8 · 56a1737')
+		expect(title).not.toContain('sha256')
+	})
+	it('shows the tag and short digest from the part when the entry tag has no digest', () => {
+		expect(entryTitle({ ...base, tag: '8', parts: [dbPart] }, 'SISE')).toBe('8 · 56a1737')
+	})
+	it('shows a plain tag as it is', () => {
+		expect(entryTitle({ ...base, tag: 'latest', parts: [] }, 'SISE')).toBe('latest')
 	})
 })
