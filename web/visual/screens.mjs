@@ -51,6 +51,21 @@ SCREENS['app-deployments'] = tab('deployments')
 SCREENS['app-environments'] = tab('environments')
 SCREENS['app-metrics'] = tab('metrics')
 SCREENS['app-logs'] = tab('logs')
+// #906: the parts map in lanes; the drawing opens at overview-2.
+SCREENS['app-overview-2'] = {
+	live: '/w1/apps/teme',
+	v6: '#/app/teme/overview-2',
+	liveReady: 'h1',
+	pairs: [
+		['map group', 'main [role="group"][aria-label*="parts and what reaches"]', '.m2map'],
+		[
+			'lane title',
+			'main [role="group"][aria-label*="parts and what reaches"] span.text-tag',
+			'.m2lane > .lbl',
+		],
+		['node', 'main [role="group"][aria-label*="parts and what reaches"] button', '.m2map .node'],
+	],
+}
 // #904: one layout for every view (Every part and each part); the drawing opens at logs-2.
 SCREENS['app-logs-2'] = {
 	live: '/w1/apps/teme/logs',

@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { MapPart } from '@/api/app-map'
 import { PartsMap } from '@/routes/apps/parts-map'
 
@@ -49,5 +49,86 @@ describe('PartsMap', () => {
 		render(<PartsMap parts={parts} selected={null} onSelect={() => {}} />)
 		expect(screen.getAllByText('In front of the app').length).toBeGreaterThan(0)
 		expect(screen.getAllByRole('button', { name: 'proxy, Running' }).length).toBeGreaterThan(0)
+	})
+
+	it('lays the parts out in lanes and draws a line for each wire', () => {
+		const parts = [
+			part({ id: 'x', name: 'proxy', role: 'proxy', public: true, reaches: ['w'] }),
+			part({ id: 'w', name: 'web', reaches: ['db'] }),
+			part({ id: 'db', name: 'PostgreSQL', role: 'database', kind: 'database' }),
+		]
+		const { container } = render(<PartsMap parts={parts} selected={null} onSelect={() => {}} appId="app1" />)
+		const lanes = ['Internet', 'In front of the app', 'Runs its code', 'Keeps its data']
+		for (const t of lanes.slice(1)) expect(screen.getAllByText(t).length).toBeGreaterThan(0)
+		const group = screen.getByRole('group', { name: "The app's parts and what reaches what" })
+		expect(within(group).getByRole('button', { name: 'web, Running' })).toBeTruthy()
+		// The line's own words are the tooltip, so a hover says what it is.
+		expect(container.querySelector('path[data-wire="w>db"] title')?.textContent).toBe(
+			'web reaches PostgreSQL',
+		)
+	})
+
+	it('shows a list in two groups when there are more than ten parts', () => {
+		const many = Array.from({ length: 11 }, (_, i) => part({ id: `c${i}`, name: `app${i}` }))
+		render(<PartsMap parts={many} selected={null} onSelect={() => {}} appId="big" />)
+		expect(screen.getByRole('list', { name: "The app's parts" })).toBeTruthy()
+		expect(screen.queryByRole('group', { name: "The app's parts and what reaches what" })).toBeNull()
+	})
+
+	it('remembers the Map or List choice per app', () => {
+		const store = new Map<string, string>()
+		vi.stubGlobal('localStorage', {
+			getItem: (k: string) => store.get(k) ?? null,
+			setItem: (k: string, v: string) => store.set(k, v),
+		})
+		const parts = [part({ id: 'w', name: 'web' })]
+		const { unmount } = render(<PartsMap parts={parts} selected={null} onSelect={() => {}} appId="keep" />)
+		fireEvent.click(screen.getByRole('radio', { name: 'List' }))
+		expect(store.get('stackstead.partsMap.keep')).toBe('list')
+		unmount()
+		render(<PartsMap parts={parts} selected={null} onSelect={() => {}} appId="keep" />)
+		expect(screen.getByRole('radio', { name: 'List' }).getAttribute('aria-checked')).toBe('true')
+		expect(screen.queryByRole('group', { name: "The app's parts and what reaches what" })).toBeNull()
+	})
+})
+
+describe('PartsMap width', () => {
+	afterEach(() => vi.unstubAllGlobals())
+
+	it('a map narrower than 620 px is a list, with the reason in words', () => {
+		vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+			width: 400,
+			height: 300,
+			top: 0,
+			left: 0,
+			right: 400,
+			bottom: 300,
+			x: 0,
+			y: 0,
+			toJSON() {},
+		} as DOMRect)
+		vi.stubGlobal(
+			'ResizeObserver',
+			class {
+				cb: () => void
+				constructor(cb: () => void) {
+					this.cb = cb
+				}
+				observe() {
+					this.cb()
+				}
+				disconnect() {}
+			},
+		)
+		render(
+			<PartsMap
+				parts={[part({ id: 'w', name: 'web' })]}
+				selected={null}
+				onSelect={() => {}}
+				appId="narrow"
+			/>,
+		)
+		expect(screen.getByText(/The map needs more room here, so this is the list/)).toBeTruthy()
+		vi.restoreAllMocks()
 	})
 })
