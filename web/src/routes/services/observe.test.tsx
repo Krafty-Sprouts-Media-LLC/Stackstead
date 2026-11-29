@@ -1,7 +1,7 @@
 // Tests for a service's Metrics and searchable Logs: request charts only for
 // a service with a site, a search sends its range and text as they are, the
 // lines around one line, and the histogram of error minutes.
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { ServiceMetrics } from '@/api/observe'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
@@ -119,17 +119,14 @@ describe('Metrics', () => {
 
 describe('Logs search', () => {
 	it('a log search sends the range and text', async () => {
-		const calls = api({
-			[`GET ${W}/services/s1/logs`]: { body: {} },
-		})
+		const calls = api()
 		mockSearch(calls)
 		renderAt('/w1/apps/p1/logs?part=s1')
-		fireEvent.click(await screen.findByRole('button', { name: 'Search kept output' }))
-		fireEvent.change(screen.getByLabelText('Search for'), { target: { value: "'; rm -rf /" } })
-		fireEvent.click(screen.getByRole('button', { name: 'Search' }))
-		await waitFor(() => expect(calls.some((c) => c.path.startsWith(`${W}/services/s1/logs?`))).toBe(true))
+		fireEvent.change(await screen.findByLabelText('Find text'), { target: { value: "'; rm -rf /" } })
+		fireEvent.submit(screen.getByLabelText('Find text').closest('form') as HTMLFormElement)
+		await waitFor(() => expect(calls.some((c) => c.path.includes('q='))).toBe(true))
 		const url = new URL(
-			calls.find((c) => c.path.startsWith(`${W}/services/s1/logs?`))?.path ?? '',
+			calls.filter((c) => c.path.startsWith(`${W}/services/s1/logs?`)).at(-1)?.path ?? '',
 			'http://x',
 		)
 		expect(url.searchParams.get('q')).toBe("'; rm -rf /")
@@ -172,20 +169,18 @@ describe('Logs search', () => {
 		})
 		mockSearch(calls)
 		renderAt('/w1/apps/p1/logs?part=s1')
-		fireEvent.click(await screen.findByRole('button', { name: 'Search kept output' }))
-		fireEvent.click(screen.getByRole('button', { name: 'Search' }))
-		fireEvent.click(await screen.findByRole('button', { name: 'Lines around this one' }))
-		const around = await screen.findByRole('region', { name: /^Around / })
-		expect(within(around).getByText('before it')).toBeInTheDocument()
-		expect(within(around).getByText('after it')).toBeInTheDocument()
+		await screen.findByText('ERROR payment failed')
+		fireEvent.click(screen.getAllByRole('button', { name: 'Around' })[0])
+		expect(await screen.findByText(/^Lines around /)).toBeInTheDocument()
+		expect(await screen.findByText('before it')).toBeInTheDocument()
+		expect(screen.getByText('after it')).toBeInTheDocument()
 	})
 
-	it('the histogram marks error minutes', async () => {
+	it('the level chips count the lines shown', async () => {
 		api()
+		mockSearch(api())
 		renderAt('/w1/apps/p1/logs?part=s1')
-		fireEvent.click(await screen.findByRole('button', { name: 'Search kept output' }))
-		expect(await screen.findByRole('button', { name: /7 errors/ })).toBeInTheDocument()
-		expect(screen.getAllByRole('button', { name: /: \d+ errors?$/ })).toHaveLength(1)
+		expect(await screen.findByRole('button', { name: /Errors 1/ })).toBeInTheDocument()
 	})
 })
 

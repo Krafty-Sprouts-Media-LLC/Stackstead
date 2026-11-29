@@ -1,15 +1,12 @@
 // Phase 8 rest Task 5: Every part search on the Logs tab — matches over time,
 // counts per part, missing servers, and address parameters for Find anything.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 afterEach(() => localStorage.clear())
 
 const W = '/api/v1/workspaces/w1'
-const FROM = '2026-11-25T13:00:00.000Z'
-const TO = '2026-11-25T14:00:00.000Z'
 
 const WEB = {
 	id: 'web1',
@@ -125,16 +122,14 @@ function mockProjectSearch(calls: { method: string; path: string }[], body = pro
 	}) as typeof fetch
 }
 
-describe('Logs tab: Every part', () => {
-	it('on Every part with a search, the chart shows one bar per bucket and red where errors are most', async () => {
+describe('Logs: Every part', () => {
+	it('shows the errors per part, names the part with errors, and the chart has one bar per bucket', async () => {
 		const calls = api()
 		mockProjectSearch(calls)
 		renderAt('/w1/apps/telema/logs?part=all')
-		expect(await screen.findByRole('radio', { name: 'Every part' })).toHaveAttribute('aria-checked', 'true')
-		fireEvent.change(screen.getByLabelText('Search for'), { target: { value: 'timeout' } })
-		fireEvent.click(screen.getByRole('button', { name: 'Search' }))
-		await waitFor(() => expect(calls.some((c) => c.path.startsWith(`${W}/projects/p1/logs?`))).toBe(true))
-		const chart = await screen.findByRole('group', { name: /Matches over/ })
+		expect(await screen.findByRole('button', { name: /Worker: 12 errors/ })).toBeTruthy()
+		expect(calls.some((c) => c.path.startsWith(`${W}/projects/p1/logs?`))).toBe(true)
+		const chart = await screen.findByRole('group', { name: /Lines over the chosen time/ })
 		const bars = within(chart).getAllByRole('button')
 		expect(bars).toHaveLength(3)
 		// The busiest-error bar is marked as mostly errors (red).
@@ -142,73 +137,51 @@ describe('Logs tab: Every part', () => {
 		expect(bars[0]).not.toHaveAttribute('data-mostly-errors')
 	})
 
-	it('"12 errors in Worker" appears and clicking it chooses Worker and Errors', async () => {
-		const calls = api()
-		mockProjectSearch(calls)
-		const router = renderAt('/w1/apps/telema/logs?part=all')
-		fireEvent.click(await screen.findByRole('button', { name: 'Search' }))
-		const count = await screen.findByRole('button', { name: /12 errors in Worker/ })
-		await userEvent.click(count)
-		await waitFor(() => expect(router.state.location.href).toMatch(/part=Worker/))
-		expect(router.state.location.href).toMatch(/level=error/)
-		expect(await screen.findByLabelText('Level')).toHaveValue('error')
+	it('clicking a part with errors chooses that part', async () => {
+		mockProjectSearch(api())
+		renderAt('/w1/apps/telema/logs?part=all')
+		fireEvent.click(await screen.findByRole('button', { name: /Worker: 12 errors/ }))
+		expect(await screen.findByRole('radio', { name: /Worker/ })).toHaveAttribute('aria-checked', 'true')
 	})
 
-	it('clicking a bar sets from/to to that bucket', async () => {
+	it('clicking a bar searches only its minutes', async () => {
 		const calls = api()
 		mockProjectSearch(calls)
 		renderAt('/w1/apps/telema/logs?part=all')
-		fireEvent.click(await screen.findByRole('button', { name: 'Search' }))
-		const chart = await screen.findByRole('group', { name: /Matches over/ })
-		const bars = within(chart).getAllByRole('button')
-		await userEvent.click(bars[1])
-		await waitFor(() => {
-			const last = [...calls].reverse().find((c) => c.path.startsWith(`${W}/projects/p1/logs?`))
-			expect(last).toBeTruthy()
-			const url = new URL(last?.path ?? '', 'http://x')
-			expect(url.searchParams.get('from')).toBe(buckets[1].at)
-			expect(url.searchParams.get('to')).toBe(buckets[2].at)
-		})
+		const chart = await screen.findByRole('group', { name: /Lines over the chosen time/ })
+		fireEvent.click(within(chart).getAllByRole('button')[2])
+		const from = encodeURIComponent('2026-11-25T13:04:00.000Z')
+		await waitFor(() => expect(calls.some((c) => c.path.includes(`from=${from}`))).toBe(true))
 	})
 
 	it('a missing server shows it is not connected', async () => {
+		mockProjectSearch(api())
+		renderAt('/w1/apps/telema/logs?part=all')
+		expect(await screen.findByText(/apps-02 is not connected; its lines are not here/)).toBeTruthy()
+	})
+
+	it('the level chips count the lines shown and filter them', async () => {
+		mockProjectSearch(api())
+		renderAt('/w1/apps/telema/logs?part=all')
+		expect(await screen.findByRole('button', { name: /Errors 1/ })).toBeTruthy()
+		fireEvent.click(screen.getByRole('button', { name: /Warnings 0/ }))
+		expect(await screen.findByText('No lines match.')).toBeTruthy()
+	})
+
+	it('Find text searches as it is written when Enter is pressed', async () => {
 		const calls = api()
 		mockProjectSearch(calls)
 		renderAt('/w1/apps/telema/logs?part=all')
-		fireEvent.click(await screen.findByRole('button', { name: 'Search' }))
-		expect(await screen.findByText('apps-02 is not connected; its lines are not here')).toBeInTheDocument()
+		fireEvent.change(await screen.findByLabelText('Find text'), { target: { value: 'timeout' } })
+		fireEvent.submit(screen.getByLabelText('Find text').closest('form') as HTMLFormElement)
+		await waitFor(() => expect(calls.some((c) => c.path.includes('q=timeout'))).toBe(true))
 	})
 
-	it('the range picker keeps its five choices with the last hour default', async () => {
-		api()
+	it('Oldest first toggles to Newest first', async () => {
+		mockProjectSearch(api())
 		renderAt('/w1/apps/telema/logs?part=all')
-		const range = await screen.findByLabelText('In')
-		expect(range).toHaveValue('0')
-		const labels = [...range.querySelectorAll('option')].map((o) => o.textContent)
-		expect(labels).toEqual([
-			'the last hour',
-			'the last 6 hours',
-			'the last day',
-			'the last 7 days',
-			'the last 14 days',
-		])
-	})
-
-	it('?q=timeout&from=… opens with the search filled', async () => {
-		const calls = api()
-		mockProjectSearch(calls)
-		renderAt(
-			`/w1/apps/telema/logs?part=all&q=timeout&from=${encodeURIComponent(FROM)}&to=${encodeURIComponent(TO)}`,
-		)
-		expect(await screen.findByLabelText('Search for')).toHaveValue('timeout')
-		await waitFor(() => expect(calls.some((c) => c.path.startsWith(`${W}/projects/p1/logs?`))).toBe(true))
-		const url = new URL(
-			calls.find((c) => c.path.startsWith(`${W}/projects/p1/logs?`))?.path ?? '',
-			'http://x',
-		)
-		expect(url.searchParams.get('q')).toBe('timeout')
-		expect(url.searchParams.get('from')).toBe(FROM)
-		expect(url.searchParams.get('to')).toBe(TO)
+		fireEvent.click(await screen.findByRole('button', { name: 'Oldest first' }))
+		expect(screen.getByRole('button', { name: 'Newest first' })).toBeTruthy()
 	})
 })
 

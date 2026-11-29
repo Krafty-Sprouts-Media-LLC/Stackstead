@@ -153,7 +153,7 @@ export function failedCopyOutput(log: string, name: string): string[] {
  * What a part that never ran has to show: the output of the copy that failed
  * its deploy, kept with that deploy, since the copy is gone (#896).
  */
-function FailedDeployOutput({ s }: { s: Service }) {
+export function FailedDeployOutput({ s }: { s: { id: string; name: string } }) {
 	const w = useCurrentWorkspace()
 	const list = useQuery(deploymentsQuery(w.id, s.id))
 	const failed = list.data?.find((d) => d.status === 'failed')
