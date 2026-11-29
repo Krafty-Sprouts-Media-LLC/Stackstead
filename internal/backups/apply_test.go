@@ -424,3 +424,108 @@ func TestSwapAndUndoGiveANewTimeline(t *testing.T) {
 		t.Fatalf("after Undo: %s %v", undone, c)
 	}
 }
+
+// #866: a part left unticked at Apply keeps its live data, settings and no
+// undo point is taken for it; only the ticked part switches, its undo puts
+// back only it, and the unticked part's restored volumes are removed.
+func TestApplyPutsBackOnlyTheTickedParts(t *testing.T) {
+	a := newApplyWorld(t)
+	id := a.ready(t, []string{"volumes"})
+	notesBefore := a.settings(t, a.notes)
+	if _, err := a.exec(t, admin, "backup.restore.apply", map[string]any{"id": id, "parts": []uuid.UUID{a.db}}); err != nil {
+		t.Fatal(err)
+	}
+	a.d.WaitRestores()
+	got := a.restore(t, id)
+	if got.State != "applied" {
+		t.Fatalf("restore = %+v", got)
+	}
+	suffix := strings.TrimPrefix(strings.Split(got.Address, ".")[0], "notes-restore-")
+	if !strings.Contains(a.settings(t, a.db), `"pgdata-r`+suffix+`"`) {
+		t.Fatalf("the ticked database did not switch: %s", a.settings(t, a.db))
+	}
+	if a.settings(t, a.notes) != notesBefore {
+		t.Fatalf("the unticked app changed: %s, was %s", a.settings(t, a.notes), notesBefore)
+	}
+	if len(a.deployed) != 1 || len(a.deployed[0]) != 1 || a.deployed[0][0] != a.db {
+		t.Fatalf("deploys = %v; want only the database", a.deployed)
+	}
+	var undo int
+	_ = a.pool.QueryRow(context.Background(), `select count(*) from backup_runs where trigger = 'undo' and service_id = $1`, a.notes).Scan(&undo)
+	if undo != 0 {
+		t.Fatalf("%d undo points for the unticked app; want none", undo)
+	}
+	removed := false
+	// Docker names carry a prefix (ss-vol-<env>-data-r<suffix>).
+	for _, j := range a.f.sent {
+		if j.Kind != proto.JobVolumeRemove {
+			continue
+		}
+		for _, v := range j.Backup.Volumes {
+			if strings.HasSuffix(v, "-pgdata-r"+suffix) {
+				t.Fatal("removed the restored volume the database now uses")
+			}
+			if strings.HasSuffix(v, "-data-r"+suffix) {
+				removed = true
+			}
+		}
+	}
+	if !removed {
+		t.Fatal("the unticked app's restored volume was left on the server")
+	}
+	// Undo puts back only the database.
+	if _, err := a.exec(t, admin, "backup.undo", map[string]any{"id": id}); err != nil {
+		t.Fatal(err)
+	}
+	a.d.WaitRestores()
+	if strings.Contains(a.settings(t, a.db), `"pgdata-r`) || a.settings(t, a.notes) != notesBefore {
+		t.Fatalf("after undo: db %s, notes %s", a.settings(t, a.db), a.settings(t, a.notes))
+	}
+}
+
+// #866: Apply refuses a part that is not in the restore.
+func TestApplyRefusesAPartNotInTheRestore(t *testing.T) {
+	a := newApplyWorld(t)
+	id := a.ready(t, []string{"volumes"})
+	if _, err := a.exec(t, admin, "backup.restore.apply", map[string]any{"id": id, "parts": []uuid.UUID{uuid.New()}}); err == nil || !strings.Contains(err.Error(), "not part of this restore") {
+		t.Fatalf("apply with a stranger part = %v", err)
+	}
+	if s := a.restore(t, id).State; s != "ready" {
+		t.Fatalf("state = %s, want still ready", s)
+	}
+}
+
+// #866: an empty list of parts is refused, never read as "put back all".
+func TestApplyRefusesNoPartsTicked(t *testing.T) {
+	a := newApplyWorld(t)
+	id := a.ready(t, []string{"volumes"})
+	before := a.settings(t, a.notes)
+	if _, err := a.exec(t, admin, "backup.restore.apply", map[string]any{"id": id, "parts": []uuid.UUID{}}); err == nil || !strings.Contains(err.Error(), "at least one") {
+		t.Fatalf("apply with nothing ticked = %v", err)
+	}
+	if a.settings(t, a.notes) != before || len(a.deployed) != 0 {
+		t.Fatal("something changed with nothing ticked")
+	}
+}
+
+// #866: a part that shares a volume with one ticked can't be left unticked:
+// the shared data moves together, so Apply says so and changes nothing.
+func TestApplyRefusesSplittingASharedVolume(t *testing.T) {
+	a := newApplyWorld(t)
+	ctx := context.Background()
+	if _, err := a.pool.Exec(ctx, `update services set settings = jsonb_set(settings, '{volumes}', settings->'volumes' || '[{"name":"data","path":"/shared"}]'::jsonb) where id = $1`, a.db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.pool.Exec(ctx, `update services set live_settings = settings where id = $1`, a.db); err != nil {
+		t.Fatal(err)
+	}
+	id := a.ready(t, []string{"volumes"})
+	before := a.settings(t, a.db)
+	_, err := a.exec(t, admin, "backup.restore.apply", map[string]any{"id": id, "parts": []uuid.UUID{a.notes}})
+	if err == nil || !strings.Contains(err.Error(), "shares its data") {
+		t.Fatalf("apply leaving out a part that shares a volume = %v", err)
+	}
+	if a.settings(t, a.db) != before || len(a.deployed) != 0 {
+		t.Fatal("something changed though the apply was refused")
+	}
+}
