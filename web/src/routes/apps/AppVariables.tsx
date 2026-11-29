@@ -22,7 +22,14 @@ import { Go } from '@/components/link'
 import { EVERY_PART, PartPick, type PickPart } from '@/components/part-pick'
 import { Section } from '@/components/section'
 import { Button } from '@/components/ui/button'
-import { envChanges, formatEnv, looksLikeEnv, parseEnv, pointsAtLocalhost } from '@/routes/apps/env-text'
+import {
+	envChanges,
+	formatEnv,
+	looksLikeEnv,
+	looksSecret,
+	parseEnv,
+	pointsAtLocalhost,
+} from '@/routes/apps/env-text'
 import { partHref } from '@/routes/apps/PartChoice'
 import { appMailQuery, MailSwitch } from '@/routes/apps/part/settings/MailSwitch'
 import {
@@ -142,9 +149,6 @@ export function sourceOf(name: string, parts: PartRef[]): Source | null {
 	}
 	return null
 }
-
-/** Names that usually hold a secret; a new variable with such a name is kept secret. */
-const SECRET_NAME = /PASS|SECRET|TOKEN|KEY|PRIVATE|CREDENTIAL/i
 
 /** The staged mark, in v6's words. */
 const STAGED: Record<string, string> = {
@@ -429,7 +433,7 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 				await setOne({
 					name: l.name,
 					value: l.value,
-					secret: SECRET_NAME.test(l.name),
+					secret: looksSecret(l.name, l.value),
 					...(applyTo !== EVERY_PART ? { serviceId: applyTo } : {}),
 				})
 				added.push(l.name)
@@ -492,7 +496,7 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 				await setOne({
 					name: l.name,
 					value: l.value,
-					secret: had ? had.secret : SECRET_NAME.test(l.name),
+					secret: had ? had.secret : looksSecret(l.name, l.value),
 					...(own ? { serviceId: view } : {}),
 					...(!own && had && scopeOf(had) === 'part' && had.serviceId ? { serviceId: had.serviceId } : {}),
 					...(!own && had && scopeOf(had) === 'parts' ? { limitedTo: had.limitedTo ?? [] } : {}),

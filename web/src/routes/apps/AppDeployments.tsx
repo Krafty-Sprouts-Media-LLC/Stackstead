@@ -476,6 +476,11 @@ export function AppDeployments({
 						)}
 					</div>
 				)}
+				{!canDeploy && (
+					<p className="max-w-60 text-right text-note text-ink-3">
+						Deploying and rolling back are for developers and above. Ask an admin if you need to.
+					</p>
+				)}
 			</div>
 
 			<div className="flex flex-wrap items-center justify-between gap-3">

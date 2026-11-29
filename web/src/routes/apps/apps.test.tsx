@@ -547,6 +547,17 @@ describe('one app', () => {
 		expect(screen.queryByRole('button', { name: 'Deploy main' })).toBeNull()
 	})
 
+	it('a viewer gets no Deploy button, and is told why (#989)', async () => {
+		api('viewer', [booking], {
+			[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
+		})
+		renderAt('/w1/apps/p1/deployments')
+		expect(
+			await screen.findByText(/Deploying and rolling back are for developers and above/),
+		).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: /^Deploy/ })).toBeNull()
+	})
+
 	it("the header's live version is the app's, not a database's (#902)", async () => {
 		const dep = (id: string, serviceId: string, tag: string) => ({
 			id,

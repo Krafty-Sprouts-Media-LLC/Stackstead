@@ -90,17 +90,6 @@ export function PartIcon({ role, className }: { role: MapPart['role']; className
 	return <Icon className={cls} aria-hidden="true" />
 }
 
-/**
- * The variable a link goes by, in brackets, for the line's title. The server does not send the
- * name, so it is the one Stackstead sets for the target's kind (DATABASE_URL, REDIS_URL); other
- * targets say nothing.
- */
-export function viaVariable(to: MapPart | undefined): string {
-	if (to?.role === 'database') return ' (DATABASE_URL)'
-	if (to?.role === 'cache') return ' (REDIS_URL)'
-	return ''
-}
-
 /** A wire between two parts, with what it says for the tooltip. */
 type Wire = { id: string; from: string; to: string; bad: boolean; label: string }
 type Line = { id: string; d: string; bad: boolean; label: string }
@@ -143,7 +132,7 @@ function layout(parts: MapPart[]) {
 					from: p.id,
 					to: t,
 					bad: partState(p).tone === 'err',
-					label: `${p.name} reaches ${name(t)}${viaVariable(parts.find((x) => x.id === t))}${partState(p).tone === 'err' ? ', but keeps stopping' : ''}`,
+					label: `${p.name} reaches ${name(t)}${partState(p).tone === 'err' ? ', but keeps stopping' : ''}`,
 				})
 	const lanes: { key: string; title: string; parts: MapPart[] }[] = [
 		...(pub ? [{ key: 'visitors', title: 'Internet', parts: [] as MapPart[] }] : []),
