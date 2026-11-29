@@ -372,10 +372,10 @@ if [ -n "$UPGRADE" ]; then
 	flock -n 9 || fail "An update is already running."
 	load_sums
 	OLD=$("$BIN" version 2>/dev/null || echo unknown)
-	echo "Upgrading the control server (now $OLD)..."
 	fetch "stackstead-brain-linux-$ARCH" "$BIN.new"
 	chmod 0755 "$BIN.new"
 	NEW=$("$BIN.new" version)
+	echo "Upgrading the control server from $OLD to $NEW..."
 	# Helper files are staged in a root-only folder, then put in place by the
 	# service account (put_download), never by root.
 	STAGE=$(mktemp -d)
