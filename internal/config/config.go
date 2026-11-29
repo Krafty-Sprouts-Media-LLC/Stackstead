@@ -34,6 +34,9 @@ type Config struct {
 	PublicURL string
 	// HelperPublicURL is the address helpers dial (STACKSTEAD_HELPER_PUBLIC_URL).
 	HelperPublicURL string
+	// HelperPublicURLSet is true when STACKSTEAD_HELPER_PUBLIC_URL was set by
+	// hand: that address never moves with the dashboard's (issue 882).
+	HelperPublicURLSet bool
 	// PublicIP is this server's public address, used to check a new domain's DNS (STACKSTEAD_PUBLIC_IP).
 	PublicIP net.IP
 	// ACMEEmail is the contact for Let's Encrypt expiry notices (STACKSTEAD_ACME_EMAIL, optional).
@@ -117,6 +120,7 @@ func Load() (Config, error) {
 		c.DevSignIn = true
 		c.DevSeed = os.Getenv("STACKSTEAD_DEV_SEED") == "1"
 	}
+	c.HelperPublicURLSet = c.HelperPublicURL != ""
 	if c.HelperPublicURL == "" {
 		c.HelperPublicURL = "https://" + net.JoinHostPort(u.Hostname(), portOf(c.HelperAddr))
 	}

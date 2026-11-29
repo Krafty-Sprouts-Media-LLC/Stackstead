@@ -139,6 +139,9 @@ type Deps struct {
 	PublicURLFunc func() string
 	// Control enables the dashboard-address routes (nil in tests that do not need them).
 	Control *control.Address
+	// HelperLink says whether a connected server's helper reaches the control
+	// server through an older address (nil when it does not, or in tests).
+	HelperLink func(uuid.UUID) *proto.LinkNote
 	// TLSMode is how the dashboard is served (auto, internal or off), shown to admins.
 	TLSMode string
 	// Secure marks session cookies Secure (true whenever the dashboard is served over HTTPS).

@@ -47,6 +47,8 @@ type brain struct {
 	srv     *http.Server
 	caFile  string
 	control string
+	moved   string           // the helper address the control server now gives out, once it moved
+	extra   []string         // names the helper port's certificate also covers, once it moved
 	msgs    []proto.Envelope // messages the hub passed to OnMessage
 }
 
@@ -68,7 +70,7 @@ func newBrain(t *testing.T, hosts ...string) *brain {
 	}
 	b.addr = ln.Addr().String()
 	b.control = "https://" + b.addr
-	b.hub = fleet.NewHub(fleet.Deps{Pool: pool, Servers: store, CA: ca, HelperPublicURL: b.control, Now: time.Now, MetricsInterval: 100 * time.Millisecond,
+	b.hub = fleet.NewHub(fleet.Deps{Pool: pool, Servers: store, CA: ca, HelperPublicURL: b.control, HelperURL: b.helperURL, Now: time.Now, MetricsInterval: 100 * time.Millisecond,
 		OnMessage: func(_ context.Context, _ uuid.UUID, env proto.Envelope) {
 			b.mu.Lock()
 			b.msgs = append(b.msgs, env)
@@ -82,13 +84,30 @@ func newBrain(t *testing.T, hosts ...string) *brain {
 	return b
 }
 
+// helperURL is the address the control server gives helpers right now.
+func (b *brain) helperURL() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.moved != "" {
+		return b.moved
+	}
+	return b.control
+}
+
+// certHosts are the names the helper port's certificate covers right now.
+func (b *brain) certHosts() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return append(append([]string(nil), b.hosts...), b.extra...)
+}
+
 func (b *brain) serve(ln net.Listener) {
-	cfg, err := b.ca.HelperPortTLS(b.hosts)
+	cfg, err := b.ca.HelperPortTLSFor(b.certHosts)
 	if err != nil {
 		b.t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	join := fleet.JoinHandler(fleet.Deps{Pool: b.pool, Servers: servers.NewStore(b.pool), CA: b.ca, HelperPublicURL: b.control, Now: time.Now})
+	join := fleet.JoinHandler(fleet.Deps{Pool: b.pool, Servers: servers.NewStore(b.pool), CA: b.ca, HelperPublicURL: b.control, HelperURL: b.helperURL, Now: time.Now})
 	mux.Handle("POST /join", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { b.joins.Add(1); join.ServeHTTP(w, r) }))
 	mux.Handle("GET /connect", b.hub.ConnectHandler())
 	srv := &http.Server{Handler: mux, TLSConfig: cfg}

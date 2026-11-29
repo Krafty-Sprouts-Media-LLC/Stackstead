@@ -25,6 +25,8 @@ type HelperInfo struct {
 	Version string
 	Arch    string
 	Level   int
+	// Host is the name the helper connected to (empty when it connected by IP).
+	Host string
 }
 
 // RolloutStatus is how a rollout is going.
@@ -40,8 +42,12 @@ type RolloutStatus struct {
 
 // Rollout decides which helpers get the new version, and when.
 type Rollout struct {
-	Target  func() (version string, sums map[string]string) // per architecture
-	URL     func(arch string) string
+	Target func() (version string, sums map[string]string) // per architecture
+	URL    func(arch string) string
+	// URLOn, when set, gives the download address on the host a helper is
+	// connected to, or "" to use URL. A helper that never moved to a new
+	// control address keeps downloading through the one it uses (issue 882).
+	URLOn   func(host, arch string) string
 	Helpers func() []HelperInfo
 	Send    func(id uuid.UUID, u proto.Update) error
 	Now     func() time.Time
@@ -106,7 +112,14 @@ func (r *Rollout) Step() {
 		batch = max(1, (len(helpers)+3)/4)
 	}
 	for _, h := range behind[:min(batch, len(behind))] {
-		if err := r.Send(h.ID, proto.Update{Version: version, URL: r.URL(h.Arch), SHA256: sums[h.Arch]}); err != nil {
+		url := ""
+		if r.URLOn != nil && h.Host != "" {
+			url = r.URLOn(h.Host, h.Arch)
+		}
+		if url == "" {
+			url = r.URL(h.Arch)
+		}
+		if err := r.Send(h.ID, proto.Update{Version: version, URL: url, SHA256: sums[h.Arch]}); err != nil {
 			continue
 		}
 		r.pending[h.ID] = r.now()

@@ -215,3 +215,25 @@ func TestNormalizeCode(t *testing.T) {
 		}
 	}
 }
+
+// Add server's command uses the control server's current helper address,
+// while the install script still comes from the dashboard address (issue 882).
+func TestJoinCode_CommandUsesTheCurrentHelperAddress(t *testing.T) {
+	f := newFixture(t)
+	helper := "https://49-12-188-31.sslip.io:7443"
+	reg := actions.NewRegistry(f.pool)
+	servers.RegisterActions(reg, servers.ActionDeps{
+		Store: f.store, CA: f.ca, PublicURL: "https://panel.example.com", HelperPublicURL: "https://49-12-188-31.sslip.io:7443",
+		HelperURLFunc: func() string { return helper },
+	})
+	helper = "https://panel.example.com:7443" // the control server moved after it started
+	raw, _ := json.Marshal(map[string]any{"name": "edge-01"})
+	out, err := reg.Execute(context.Background(), "server.join_code.create", actions.Call{Actor: actor(tenancy.RoleOwner), WorkspaceID: f.wsA, Input: raw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd, _ := out.(map[string]any)["command"].(string)
+	if !strings.Contains(cmd, "https://panel.example.com/install.sh") || !strings.Contains(cmd, "--control https://panel.example.com:7443 ") || strings.Contains(cmd, "sslip.io") {
+		t.Fatalf("command = %s", cmd)
+	}
+}

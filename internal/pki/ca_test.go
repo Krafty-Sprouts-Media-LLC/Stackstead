@@ -203,3 +203,53 @@ func TestHelperPortTLS_ServerCertCoversHosts(t *testing.T) {
 		t.Fatalf("tls config min=%x clientAuth=%v", cfg.MinVersion, cfg.ClientAuth)
 	}
 }
+
+// When the control server moves to its own domain, the helper port's
+// certificate is issued again for the new host while the old one stays valid,
+// with no restart (issue 882). Moving back works the same way.
+func TestHelperPortTLSFor_ReissuesWhenTheHostsChange(t *testing.T) {
+	ca, _, _ := newCA(t)
+	hosts := []string{"old.example.net"}
+	cfg, err := ca.HelperPortTLSFor(func() []string { return hosts })
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf := func(host string) *x509.Certificate {
+		cc, err := cfg.GetConfigForClient(&tls.ClientHelloInfo{ServerName: host})
+		if err != nil {
+			t.Fatal(err)
+		}
+		l, _ := x509.ParseCertificate(cc.Certificates[0].Certificate[0])
+		return l
+	}
+	serves := func(host string) bool {
+		return leaf(host).VerifyHostname(host) == nil
+	}
+	if !serves("old.example.net") || serves("panel.example.com") {
+		t.Fatal("before the move the certificate must cover the old host only")
+	}
+	hosts = []string{"panel.example.com", "old.example.net"}
+	if !serves("panel.example.com") || !serves("old.example.net") {
+		t.Fatal("after the move the certificate must cover the new host and keep the old one")
+	}
+	// Still signed by our CA, so a pinned helper accepts it.
+	roots := x509.NewCertPool()
+	roots.AppendCertsFromPEM(ca.CertPEM())
+	if _, err := leaf("").Verify(x509.VerifyOptions{Roots: roots, DNSName: "panel.example.com"}); err != nil {
+		t.Fatalf("new certificate does not verify against the CA: %v", err)
+	}
+	hosts = []string{"old.example.net", "panel.example.com"}
+	if !serves("old.example.net") || !serves("panel.example.com") {
+		t.Fatal("after moving back the certificate must still cover both")
+	}
+}
+
+func TestHelperPortTLSFor_KeepsTheCertificateWhileHostsStay(t *testing.T) {
+	ca, _, _ := newCA(t)
+	cfg, _ := ca.HelperPortTLSFor(func() []string { return []string{"a.example.net"} })
+	a, _ := cfg.GetConfigForClient(&tls.ClientHelloInfo{})
+	b, _ := cfg.GetConfigForClient(&tls.ClientHelloInfo{})
+	if string(a.Certificates[0].Certificate[0]) != string(b.Certificates[0].Certificate[0]) {
+		t.Fatal("the certificate was issued again though nothing changed")
+	}
+}

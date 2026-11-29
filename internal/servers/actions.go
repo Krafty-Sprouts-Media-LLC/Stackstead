@@ -36,6 +36,9 @@ type ActionDeps struct {
 	// PublicURLFunc, if set, gives the live dashboard address and wins over PublicURL.
 	PublicURLFunc   func() string
 	HelperPublicURL string
+	// HelperURLFunc, if set, gives the live helper address and wins over
+	// HelperPublicURL, so Add server follows the control server (issue 882).
+	HelperURLFunc func() string
 	// OnRemove is called after a removal is saved, to disconnect the helper.
 	OnRemove func(serverID uuid.UUID)
 	// Connected says whether a server's helper is connected now.
@@ -105,8 +108,12 @@ func RegisterActions(reg *actions.Registry, d ActionDeps) {
 			if d.PublicURLFunc != nil {
 				publicURL = d.PublicURLFunc()
 			}
+			helperURL := d.HelperPublicURL
+			if d.HelperURLFunc != nil {
+				helperURL = d.HelperURLFunc()
+			}
 			command := "curl -fsSL " + strings.TrimRight(publicURL, "/") + "/install.sh | sudo sh -s -- --control " +
-				strings.TrimRight(d.HelperPublicURL, "/") + " --join " + code + " --ca-sha256 " + d.CA.Fingerprint()
+				strings.TrimRight(helperURL, "/") + " --join " + code + " --ca-sha256 " + d.CA.Fingerprint()
 			return actions.Result{
 				Output:   map[string]any{"code": code, "expiresAt": expires, "command": command},
 				Activity: activity.Entry{Summary: "Created a join code for server " + name, TargetKind: "server", TargetID: name},

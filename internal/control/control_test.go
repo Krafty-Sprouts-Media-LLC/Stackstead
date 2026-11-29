@@ -37,6 +37,7 @@ type env struct {
 	addr     *control.Address
 	obtained []string
 	failWith error
+	onMoved  func()
 }
 
 const ourIP = "49.12.188.31"
@@ -58,6 +59,11 @@ func newEnv(t *testing.T, dns fakeResolver) *env {
 		Obtain: func(_ context.Context, host string) error {
 			e.obtained = append(e.obtained, host)
 			return e.failWith
+		},
+		OnMoved: func() {
+			if e.onMoved != nil {
+				e.onMoved()
+			}
 		},
 	})
 	return e
@@ -153,5 +159,86 @@ func TestSetAddress_RejectsNonsense(t *testing.T) {
 		if !errors.As(err, &inv) {
 			t.Errorf("%q: err = %v, want a validation message", h, err)
 		}
+	}
+}
+
+// The helper address follows the dashboard to the owner's domain, on the same
+// port, and the old address is still listed (issue 882).
+func TestHelperURL_FollowsTheDashboardAddress(t *testing.T) {
+	e := newEnv(t, fakeResolver{"panel.example.com": {ourIP}, "49-12-188-31.sslip.io": {ourIP}})
+	e.addr.SetHelper("https://49-12-188-31.sslip.io:7443", false)
+	if got := e.addr.HelperURL(); got != "https://49-12-188-31.sslip.io:7443" {
+		t.Fatalf("before the move: %q", got)
+	}
+	if _, err := e.setAddress("panel.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.addr.HelperURL(); got != "https://panel.example.com:7443" {
+		t.Fatalf("after the move: %q", got)
+	}
+	if got := e.addr.HelperOlderURLs(); len(got) != 1 || got[0] != "https://49-12-188-31.sslip.io:7443" {
+		t.Fatalf("older = %v", got)
+	}
+	// The certificate keeps covering both, new first.
+	if got := strings.Join(e.addr.HelperHosts(), ","); got != "panel.example.com,49-12-188-31.sslip.io" {
+		t.Fatalf("certificate hosts = %s", got)
+	}
+	// And back again (Settings, Go back): the helper address follows.
+	if _, err := e.setAddress("49-12-188-31.sslip.io"); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.addr.HelperURL(); got != "https://49-12-188-31.sslip.io:7443" {
+		t.Fatalf("after moving back: %q", got)
+	}
+	if got := e.addr.HelperOlderURLs(); len(got) != 1 || got[0] != "https://panel.example.com:7443" {
+		t.Fatalf("older after moving back = %v", got)
+	}
+}
+
+func TestHelperURL_SetByHandNeverMoves(t *testing.T) {
+	e := newEnv(t, fakeResolver{"panel.example.com": {ourIP}})
+	e.addr.SetHelper("https://helpers.example.net:9443", true)
+	if _, err := e.setAddress("panel.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.addr.HelperURL(); got != "https://helpers.example.net:9443" {
+		t.Fatalf("a helper address set by hand moved to %q", got)
+	}
+	if got := e.addr.HelperOlderURLs(); len(got) != 0 {
+		t.Fatalf("older = %v", got)
+	}
+	// The certificate covers the fixed host and both dashboard addresses.
+	if got := strings.Join(e.addr.HelperHosts(), ","); got != "helpers.example.net,panel.example.com,49-12-188-31.sslip.io" {
+		t.Fatalf("certificate hosts = %s", got)
+	}
+}
+
+func TestSetAddress_TellsHelpersAfterTheNewAddressIsInPlace(t *testing.T) {
+	e := newEnv(t, fakeResolver{"panel.example.com": {ourIP}})
+	e.addr.SetHelper("https://49-12-188-31.sslip.io:7443", false)
+	var seen string
+	e.onMoved = func() { seen = e.addr.HelperURL() }
+	if _, err := e.setAddress("panel.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if seen != "https://panel.example.com:7443" {
+		t.Fatalf("helpers were told while the helper address was %q", seen)
+	}
+}
+
+func TestHelperURLOn_OnlyForOwnAddresses(t *testing.T) {
+	e := newEnv(t, fakeResolver{"panel.example.com": {ourIP}})
+	e.addr.SetHelper("https://49-12-188-31.sslip.io:7443", false)
+	if _, err := e.setAddress("panel.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.addr.HelperURLOn("49-12-188-31.sslip.io"); got != "https://49-12-188-31.sslip.io:7443" {
+		t.Fatalf("on the old address: %q", got)
+	}
+	if got := e.addr.HelperURLOn("Panel.Example.com"); got != "https://panel.example.com:7443" {
+		t.Fatalf("on the new address: %q", got)
+	}
+	if got := e.addr.HelperURLOn("evil.example.org"); got != "" {
+		t.Fatalf("an address that is not ours: %q", got)
 	}
 }

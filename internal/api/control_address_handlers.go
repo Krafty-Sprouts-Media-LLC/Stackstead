@@ -15,6 +15,10 @@ func (s *server) getControl(w http.ResponseWriter, _ *http.Request) {
 		"hosts":     s.Control.Hosts(),
 		"publicUrl": s.Control.PublicURL(),
 		"tls":       s.TLSMode,
+		// Where helpers connect (issue 882): it follows the dashboard's address,
+		// and the older ones keep working for helpers that saved them.
+		"helperUrl":       s.Control.HelperURL(),
+		"helperOlderUrls": s.Control.HelperOlderURLs(),
 	})
 }
 

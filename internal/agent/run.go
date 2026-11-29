@@ -48,6 +48,15 @@ type RunOptions struct {
 	Firewall *proto.Firewall
 }
 
+// RetryNewAddressEvery is how often a helper that fell back to the control
+// server's old address tries the new one again (issue 882). It is a variable
+// so tests can shorten it.
+var RetryNewAddressEvery = 5 * time.Minute
+
+// errRetryNew ends a connection made through a fallback address, so the
+// helper tries the current address first again.
+var errRetryNew = errors.New("trying the current control address again")
+
 // ActualEvery is how often the helper reports what runs.
 const ActualEvery = 30 * time.Second
 
@@ -227,10 +236,43 @@ func Run(ctx context.Context, o RunOptions) error {
 		}
 	}()
 
+	ls := newLinks(o.StateDir, st)
 	attempt := 0
 	for ctx.Err() == nil {
 		start := time.Now()
-		err := session(ctx, st.ConnectURL, tlsCfg, hello, buf, &interval, fresh, changed, rec, o.Logf, up, connected)
+		var err error
+		cands := ls.candidates()
+		for i, cu := range cands {
+			host, herr := connectHost(cu)
+			if herr == nil {
+				var cfg *tls.Config
+				if cfg, herr = clientTLS(o.StateDir, host); herr == nil {
+					h := hello
+					if i > 0 {
+						h.Link = &proto.LinkNote{Using: cu, Wanted: cands[0], Why: err.Error()}
+					}
+					err = session(ctx, cu, cfg, h, buf, &interval, fresh, changed, rec, o.Logf, up, connected, ls)
+				}
+			}
+			if herr != nil {
+				err = herr
+			}
+			var de *dialError
+			if errors.As(err, &de) && i+1 < len(cands) {
+				o.Logf("Could not reach the control server at %s (%v). Trying its old address %s.", cu, err, cands[i+1])
+				continue
+			}
+			break
+		}
+		if errors.Is(err, errMoved) {
+			o.Logf("The control server has a new address. Connecting to it.")
+			attempt = 0
+			continue
+		}
+		if errors.Is(err, errRetryNew) {
+			attempt = 0
+			continue
+		}
 		if errors.Is(err, ErrRestart) {
 			return ErrRestart
 		}
@@ -259,7 +301,8 @@ func Run(ctx context.Context, o RunOptions) error {
 	return nil
 }
 
-func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello proto.Hello, buf *ring, interval *atomic.Int64, fresh, changed chan struct{}, rec *Reconciler, logf func(string, ...any), up Updater, connected chan struct{}) error {
+func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello proto.Hello, buf *ring, interval *atomic.Int64, fresh, changed chan struct{}, rec *Reconciler, logf func(string, ...any), up Updater, connected chan struct{}, ls *links) error {
+	up.HTTP = httpClient(tlsCfg) // updates download over the address this connection uses
 	dctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	ws, res, err := websocket.Dial(dctx, connectURL, &websocket.DialOptions{HTTPClient: httpClient(tlsCfg)})
@@ -270,7 +313,7 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 		if res != nil && res.StatusCode == proto.StatusRemoved {
 			return errBye
 		}
-		return err
+		return &dialError{err}
 	}
 	defer func() { _ = ws.CloseNow() }()
 	sctx, scancel := context.WithCancel(ctx)
@@ -286,15 +329,15 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 		return ws.Write(wctx, websocket.MessageText, b)
 	}
 	if err := send(proto.TypeHello, hello); err != nil {
-		return err
+		return &dialError{err}
 	}
 	_, b, err := ws.Read(dctx)
 	if err != nil {
-		return err
+		return &dialError{err}
 	}
 	env, err := proto.Decode(b)
 	if err != nil {
-		return err
+		return &dialError{err}
 	}
 	if env.Type == proto.TypeBye {
 		return errBye
@@ -304,6 +347,16 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 	select {
 	case connected <- struct{}{}:
 	default:
+	}
+	if err := ls.confirm(connectURL); err != nil {
+		logf("Could not save that the control server's new address works: %v", err)
+	}
+	// The control server says where it is now. A new address is saved, with
+	// this one kept as the fallback, and the helper reconnects there at once.
+	if moved, err := ls.adopt(w.Address, connectURL); err != nil {
+		logf("Could not save the control server's new address: %v", err)
+	} else if moved {
+		return errMoved
 	}
 	if d := int64(w.Interval()); interval.Swap(d) != d {
 		select {
@@ -390,6 +443,17 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 			case proto.TypeBye:
 				readErr <- errBye
 				return
+			case proto.TypeAddress:
+				var a proto.Address
+				if json.Unmarshal(env.Body, &a) != nil {
+					continue
+				}
+				if moved, err := ls.adopt(&a, connectURL); err != nil {
+					logf("Could not save the control server's new address: %v", err)
+				} else if moved {
+					readErr <- errMoved
+					return
+				}
 			case proto.TypeTunnelOpen:
 				var o proto.TunnelOpen
 				if json.Unmarshal(env.Body, &o) != nil {
@@ -553,11 +617,19 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 	}
 	ping := time.NewTicker(30 * time.Second)
 	defer ping.Stop()
+	var retryNew <-chan time.Time
+	if hello.Link != nil {
+		t := time.NewTicker(RetryNewAddressEvery)
+		defer t.Stop()
+		retryNew = t.C
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			_ = ws.Close(websocket.StatusNormalClosure, "helper stopping")
 			return ctx.Err()
+		case <-retryNew:
+			return errRetryNew
 		case err := <-readErr:
 			return err
 		case <-fresh:

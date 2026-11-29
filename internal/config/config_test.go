@@ -50,6 +50,21 @@ func TestLoad_Defaults(t *testing.T) {
 	}
 }
 
+// A helper address set by hand is told apart from the one worked out from the
+// public address, because only the second moves with the dashboard (issue 882).
+func TestLoad_HelperPublicURLSetByHandIsRemembered(t *testing.T) {
+	setEnv(t, map[string]string{"STACKSTEAD_DATABASE_URL": "postgres://x", "STACKSTEAD_PUBLIC_URL": "https://control.example.com"})
+	c, err := Load()
+	if err != nil || c.HelperPublicURLSet {
+		t.Fatalf("worked out from the public address: set = %v, %v", c.HelperPublicURLSet, err)
+	}
+	setEnv(t, map[string]string{"STACKSTEAD_DATABASE_URL": "postgres://x", "STACKSTEAD_PUBLIC_URL": "https://control.example.com", "STACKSTEAD_HELPER_PUBLIC_URL": "https://helpers.example.net:7443"})
+	c, err = Load()
+	if err != nil || !c.HelperPublicURLSet || c.HelperPublicURL != "https://helpers.example.net:7443" {
+		t.Fatalf("set by hand: %+v, %v", c, err)
+	}
+}
+
 func TestLoad_HelperPublicURLDropsExistingPort(t *testing.T) {
 	setEnv(t, map[string]string{"STACKSTEAD_DATABASE_URL": "postgres://x", "STACKSTEAD_PUBLIC_URL": "http://localhost:8080"})
 	c, err := Load()

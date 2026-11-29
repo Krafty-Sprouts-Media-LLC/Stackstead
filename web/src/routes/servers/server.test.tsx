@@ -181,6 +181,36 @@ describe('one server', () => {
 		)
 	})
 
+	it('says when a server reaches the control server through its old address, and why (#882)', async () => {
+		api(
+			server({
+				helperLink: {
+					using: 'wss://49-12-188-31.sslip.io:7443/connect',
+					wanted: 'wss://panel.example.com:7443/connect',
+					why: 'tls: failed to verify certificate',
+				},
+			}),
+		)
+		renderAt('/w1/servers/s1')
+		const row = await screen.findByRole('article', {
+			name: 'main-01 could not reach the control server at its new address',
+		})
+		expect(
+			within(row).getByText(/connected through the old address 49-12-188-31\.sslip\.io:7443/),
+		).toBeInTheDocument()
+		expect(within(row).getByText(/panel\.example\.com:7443/)).toBeInTheDocument()
+		expect(within(row).getByText('tls: failed to verify certificate')).toBeInTheDocument()
+	})
+
+	it('a server on the address it was told shows no such row', async () => {
+		api(server({}))
+		renderAt('/w1/servers/s1')
+		await screen.findByText('main-01')
+		expect(
+			screen.queryByText(/could not reach the control server at its new address/),
+		).not.toBeInTheDocument()
+	})
+
 	it('a firewall at the provider is the likely cause, with no Restart it', async () => {
 		api(
 			server({

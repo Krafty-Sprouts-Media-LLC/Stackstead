@@ -12,7 +12,6 @@ import (
 	"maps"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -107,6 +106,9 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	if err != nil {
 		return fmt.Errorf("dashboard address: %w", err)
 	}
+	// Helpers follow the dashboard to its own domain unless the helper address
+	// was fixed by hand (issue 882).
+	address.SetHelper(cfg.HelperPublicURL, cfg.HelperPublicURLSet)
 	store := tenancy.NewStore(pool)
 	setup := auth.NewSetup(pool, store, cfg.DataDir, cfg.PublicURL, logf)
 	setup.UseAddress(address.PublicURL)
@@ -135,7 +137,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 
 	reg := actions.NewRegistry(pool)
 	srvStore := servers.NewStore(pool)
-	fd := fleet.Deps{Pool: pool, Servers: srvStore, CA: ca, HelperPublicURL: cfg.HelperPublicURL, Now: time.Now, MetricsInterval: o.MetricsInterval, Logf: logf}
+	fd := fleet.Deps{Pool: pool, Servers: srvStore, CA: ca, HelperPublicURL: cfg.HelperPublicURL, HelperURL: address.HelperURL, Now: time.Now, MetricsInterval: o.MetricsInterval, Logf: logf}
 	// The deploy engine takes the helper messages the hub does not handle
 	// itself; it is made right after the hub, before any helper connects.
 	var engine *deploys.Engine
@@ -186,7 +188,13 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	rollout = &fleet.Rollout{
 		Target: func() (string, map[string]string) { return Version, helperSums },
 		URL: func(arch string) string {
-			return strings.TrimRight(cfg.HelperPublicURL, "/") + "/downloads/agent/linux/" + arch
+			return strings.TrimRight(address.HelperURL(), "/") + "/downloads/agent/linux/" + arch
+		},
+		URLOn: func(host, arch string) string {
+			if u := address.HelperURLOn(host); u != "" {
+				return strings.TrimRight(u, "/") + "/downloads/agent/linux/" + arch
+			}
+			return ""
 		},
 		Helpers: hub.Helpers,
 		Send: func(id uuid.UUID, u proto.Update) error {
@@ -355,7 +363,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	}()
 	servers.RegisterActions(reg, servers.ActionDeps{
 		Store: srvStore, CA: ca, PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL,
-		HelperPublicURL: cfg.HelperPublicURL, OnRemove: hub.Disconnect,
+		HelperPublicURL: cfg.HelperPublicURL, HelperURLFunc: address.HelperURL, OnRemove: hub.Disconnect,
 		Connected: hub.Connected, ClearBuildCache: engine.ClearBuildCache,
 		RestartProxy: engine.RestartProxy,
 		OnProxyRestarted: func(id uuid.UUID) {
@@ -374,6 +382,8 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	})
 	control.RegisterActions(reg, control.Deps{
 		Address: address, Resolver: net.DefaultResolver, OurIPs: ourIPs(cfg, address), Obtain: obtain,
+		// Connected helpers are told the new helper address (issue 882).
+		OnMoved: hub.AnnounceAddress,
 	})
 	// Backups (Phase 4): helpers run them; the control server orchestrates
 	// and never holds the backup key.
@@ -456,7 +466,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Imports: moves,
 		Pool:    pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,
 		Limiter: auth.NewLimiter(5, 15*time.Minute, time.Now), Setup: setup, Actions: reg, Servers: srvStore,
-		PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL, Control: address, TLSMode: string(cfg.TLS), DevSignIn: cfg.DevSignIn,
+		PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL, Control: address, HelperLink: helperLink(hub), TLSMode: string(cfg.TLS), DevSignIn: cfg.DevSignIn,
 		Secure: cfg.TLS.SecureCookies(), Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Alerts: alertEngine, Gate: gate, Platform: platform, Tunnels: tunnels, Terminals: terms, Certs: certs, Logs: logs, LogJobs: engine, Files: &filesvc.Transport{Jobs: engine, Starter: engine, Hub: hub, Streams: filesStreams}, HelperUpdates: rollout,
 		Updates: updates, Updater: updater, UpdateBackupSet: platform.Configured,
 		Assistant: &assistant.Runner{Providers: assistant.NewProvider, Now: time.Now},
@@ -487,7 +497,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// Everything else is the dashboard; its handler answers /api paths with a JSON 404.
 	mux.Handle("/", web.Handler())
 
-	helperTLS, err := ca.HelperPortTLS(helperHosts(cfg.HelperPublicURL))
+	helperTLS, err := ca.HelperPortTLSFor(address.HelperHosts)
 	if err != nil {
 		return fmt.Errorf("helper port certificate: %w", err)
 	}
@@ -517,7 +527,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		return err
 	}
 	logf("Dashboard at %s (listening on %s, HTTPS: %s); helpers connect to %s (%s)",
-		address.PublicURL(), dashAddr, cfg.TLS, helperLn.Addr(), cfg.HelperPublicURL)
+		address.PublicURL(), dashAddr, cfg.TLS, helperLn.Addr(), address.HelperURL())
 	if cfg.DevSignIn {
 		logf("Local development: the sign-in page offers signing in as the first instance admin without a password (STACKSTEAD_DEV_SIGNIN).")
 	}
@@ -567,13 +577,15 @@ func ourIPs(cfg config.Config, address *control.Address) func(context.Context) (
 	}
 }
 
-// helperHosts is the host name or IP the helper-port certificate must cover.
-func helperHosts(helperPublicURL string) []string {
-	u, err := url.Parse(helperPublicURL)
-	if err != nil || u.Hostname() == "" {
+// helperLink tells the servers page which helpers reach the control server
+// through an older address, from what each said when it connected.
+func helperLink(hub *fleet.Hub) func(uuid.UUID) *proto.LinkNote {
+	return func(id uuid.UUID) *proto.LinkNote {
+		if h, ok := hub.Hello(id); ok {
+			return h.Link
+		}
 		return nil
 	}
-	return []string{u.Hostname()}
 }
 
 // prune rolls finished minutes and hours up for the charts every minute, and

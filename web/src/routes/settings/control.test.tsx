@@ -119,6 +119,29 @@ describe('control server', () => {
 		expect(screen.queryByRole('button', { name: /Go back/ })).not.toBeInTheDocument()
 	})
 
+	it('shows the helper address beside the dashboard address, and the old one that still works (#882)', async () => {
+		api({
+			primary: 'panel.example.com',
+			hosts: ['panel.example.com', '49-12-188-31.sslip.io'],
+			publicUrl: 'https://panel.example.com',
+			tls: 'auto',
+			helperUrl: 'https://panel.example.com:7443',
+			helperOlderUrls: ['https://49-12-188-31.sslip.io:7443'],
+		})
+		renderAt('/w1/control/settings?sec=address')
+		expect(await screen.findByText('Helper address')).toBeInTheDocument()
+		expect(screen.getByText('https://panel.example.com:7443')).toBeInTheDocument()
+		expect(screen.getByText('https://49-12-188-31.sslip.io:7443')).toBeInTheDocument()
+		expect(screen.getByText(/keeps working for servers that joined through it/)).toBeInTheDocument()
+	})
+
+	it('a helper address that has not moved shows alone', async () => {
+		api({ ...SSLIP, helperUrl: 'https://49-12-188-31.sslip.io:7443', helperOlderUrls: [] })
+		renderAt('/w1/control/settings?sec=address')
+		expect(await screen.findByText('https://49-12-188-31.sslip.io:7443')).toBeInTheDocument()
+		expect(screen.queryByText(/keeps working for servers that joined/)).not.toBeInTheDocument()
+	})
+
 	it("shows the server's reason when DNS does not point here, with Try again", async () => {
 		const msg =
 			'panel.example.com points to 203.0.113.9, not this server (49.12.188.31). Add an A record for panel.example.com pointing to 49.12.188.31, then try again.'

@@ -31,6 +31,9 @@ type Deps struct {
 	Servers         *servers.Store
 	CA              *pki.CA
 	HelperPublicURL string
+	// HelperURL, if set, gives the live helper address and wins over
+	// HelperPublicURL: it follows the dashboard when that moves (issue 882).
+	HelperURL       func() string
 	Now             func() time.Time
 	MetricsInterval time.Duration
 	Logf            func(string, ...any)
@@ -54,6 +57,14 @@ func writeErr(w http.ResponseWriter, status int, code, msg string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": code, "message": msg}})
+}
+
+// helperURL is the address helpers should dial right now.
+func (d Deps) helperURL() string {
+	if d.HelperURL != nil {
+		return d.HelperURL()
+	}
+	return d.HelperPublicURL
 }
 
 // connectURL turns https://host:port into wss://host:port/connect.
@@ -146,5 +157,5 @@ func join(ctx context.Context, d Deps, req proto.JoinRequest) (proto.JoinRespons
 	if err := tx.Commit(ctx); err != nil {
 		return proto.JoinResponse{}, err
 	}
-	return proto.JoinResponse{ServerID: id.String(), CertPEM: string(certPEM), CAPEM: string(d.CA.CertPEM()), ConnectURL: connectURL(d.HelperPublicURL)}, nil
+	return proto.JoinResponse{ServerID: id.String(), CertPEM: string(certPEM), CAPEM: string(d.CA.CertPEM()), ConnectURL: connectURL(d.helperURL())}, nil
 }

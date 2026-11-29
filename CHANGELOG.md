@@ -7,6 +7,9 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixed
+- **Servers' helpers move with the control server to its own domain** ([#882](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/882)). Before, helpers kept joining and staying connected through the install-time sslip.io address, so a free outside DNS service still stood between every server and the control server. Now, when you move the dashboard to your domain, the helper address moves with it (same port 7443, a certificate from Stackstead's own authority for the new name, the old name still valid). Connected helpers are told the new address, save it and keep the old one as a fallback until they have connected on the new one; a helper that cannot reach the new address keeps working through the old one and says so on its server's page. Add server uses the current address, and **Settings, Control server** shows both. Servers that never moved behave as before. After updating, each helper moves over the first time it connects to the updated control server. An address set by hand in `STACKSTEAD_HELPER_PUBLIC_URL` is not moved.
+
 ## [1.5.1] - 2026-11-29
 
 Fixes from the first test on a real server with real apps (#878). Update with the **Update** button; helpers update themselves.

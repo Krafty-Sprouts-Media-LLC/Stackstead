@@ -44,6 +44,18 @@ export type Software = {
 	firewall?: Firewall
 	/** Whether visitors reach it on ports 80 and 443, from outside (#455). */
 	reach?: Reach
+	/** Set while the helper reaches the control server through an old address because the new one failed (#882). */
+	helperLink?: HelperLink
+}
+
+/** A helper that fell back to the control server's old address. */
+export type HelperLink = {
+	/** The address it is connected through. */
+	using: string
+	/** The newer address it could not reach. */
+	wanted: string
+	/** The technical reason. */
+	why?: string
 }
 
 /** The server's own firewall: which one is on, the web rules its helper added, whether 80 and 443 look closed. */

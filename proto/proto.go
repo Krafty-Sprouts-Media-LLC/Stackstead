@@ -30,6 +30,9 @@ const (
 	TypeBye     = "bye"    // brain -> helper, the server was removed
 	TypeJoin    = "join"   // helper -> brain over HTTPS at /join
 	TypeJoined  = "joined" // brain -> helper, reply to join
+	// TypeAddress tells a connected helper the control server's current
+	// helper address, after the control server moved (issue 882).
+	TypeAddress = "address"
 )
 
 // ErrUnsupportedVersion means the other side speaks a different envelope version.
@@ -67,6 +70,29 @@ type Hello struct {
 	// Caps lists what the helper can do beyond its protocol level
 	// (terminals); nil from helpers older than Phase 9.
 	Caps *HelperCaps `json:"caps,omitempty"`
+	// Link is set only while the helper reaches the control server through
+	// an older address because the new one failed (issue 882).
+	Link *LinkNote `json:"link,omitempty"`
+}
+
+// LinkNote says a helper fell back to an older control address.
+type LinkNote struct {
+	// Using is the address this connection is made through.
+	Using string `json:"using"`
+	// Wanted is the newer address the helper could not reach.
+	Wanted string `json:"wanted"`
+	// Why is the technical reason, for the detail line.
+	Why string `json:"why,omitempty"`
+}
+
+// Address is the control server's current helper address. It is sent in
+// Welcome and, when the control server moves, as a TypeAddress message.
+// Helpers from before issue 882 ignore it.
+type Address struct {
+	// ControlURL is https://host:port, as in the join command.
+	ControlURL string `json:"controlUrl"`
+	// ConnectURL is wss://host:port/connect, what the helper dials.
+	ConnectURL string `json:"connectUrl"`
 }
 
 // Firewall kinds a helper can find.
@@ -100,6 +126,8 @@ type Welcome struct {
 	ServerID           string `json:"serverId"`
 	MetricsIntervalSec int    `json:"metricsIntervalSec"`
 	MetricsIntervalMs  int    `json:"metricsIntervalMs,omitempty"`
+	// Address is where helpers should connect now (empty from older control servers).
+	Address *Address `json:"address,omitempty"`
 }
 
 // Interval returns the metrics interval, defaulting to 15 seconds.

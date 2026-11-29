@@ -30,6 +30,10 @@ type State struct {
 	ControlURL string `json:"controlUrl"`
 	ConnectURL string `json:"connectUrl"`
 	ServerID   string `json:"serverId"`
+	// FallbackConnectURL is the address the helper used before the control
+	// server moved. It is tried when the new one cannot be reached, and is
+	// forgotten once a connection through the new one has worked (issue 882).
+	FallbackConnectURL string `json:"fallbackConnectUrl,omitempty"`
 }
 
 func writeFile(dir, name string, data []byte, mode os.FileMode) error {

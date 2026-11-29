@@ -23,6 +23,10 @@ export type ControlInfo = {
 	hosts: string[]
 	publicUrl: string
 	tls: 'auto' | 'internal' | 'off'
+	/** Where servers' helpers connect. It follows the dashboard address (#882). */
+	helperUrl?: string
+	/** Helper addresses from before a move: still valid for helpers that saved them. */
+	helperOlderUrls?: string[]
 }
 
 export const controlQuery = {
@@ -130,6 +134,37 @@ export function ControlSettings() {
 						</p>
 					)}
 				</Row>
+				{c.helperUrl && (
+					<Row
+						label="Helper address"
+						help="Where the helper on each server connects to Stackstead, on its own port. It follows the dashboard address when you move to your own domain, and each server is told the new one."
+					>
+						<div className="flex flex-wrap items-center gap-2">
+							<span className="font-mono break-all">{c.helperUrl}</span>
+							<Button
+								size="icon-xs"
+								variant="ghost"
+								aria-label="Copy the helper address"
+								onClick={() => copy(c.helperUrl ?? '')}
+							>
+								<CopyIcon />
+							</Button>
+						</div>
+						{!!c.helperOlderUrls?.length && (
+							<p className="mt-1 text-note text-ink-3">
+								{c.helperOlderUrls.length === 1 ? 'The old address' : 'Older addresses'}{' '}
+								{c.helperOlderUrls.map((u, i) => (
+									<span key={u}>
+										{i > 0 && ', '}
+										<span className="font-mono break-all">{u}</span>
+									</span>
+								))}{' '}
+								{c.helperOlderUrls.length === 1 ? 'keeps' : 'keep'} working for servers that joined through{' '}
+								{c.helperOlderUrls.length === 1 ? 'it' : 'them'}, until they have connected on the new one.
+							</p>
+						)}
+					</Row>
+				)}
 				<Row label="HTTPS" help={text}>
 					<StateWord tone={tone}>{word}</StateWord>
 				</Row>

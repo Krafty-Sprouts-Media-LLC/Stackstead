@@ -26,6 +26,7 @@ import { cn } from '@/lib/utils'
 import { AppTile } from '@/routes/apps/app-header'
 import { useAppKey } from '@/routes/apps/PartChoice'
 import { ServerHead } from '@/routes/servers/head'
+import { HelperLinkProblem } from '@/routes/servers/helperlink'
 import { type Software, usage } from '@/routes/servers/parts'
 import { metricsQuery, serverQuery } from '@/routes/servers/queries'
 import { ReachProblem } from '@/routes/servers/reach'
@@ -121,6 +122,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 				tab="overview"
 				onInstall={() => navigate({ href: `/${w.id}/new/server?name=${encodeURIComponent(s.name)}` })}
 			/>
+			<HelperLinkProblem s={s} />
 			<ReachProblem s={s} />
 
 			<div className="flex flex-col gap-x-14 xl:flex-row">
