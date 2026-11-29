@@ -460,7 +460,12 @@ function LinkedApps({ c }: { c: DatabaseCtx }) {
 		)
 	// A link not deployed yet changes nothing live, so Undo takes it back at once.
 	const undo = (app: ServiceSummary) =>
-		post([app.id], true).then(() => toast(`Took back the link to ${app.name}. Nothing had changed yet.`))
+		post([app.id], true).then(
+			() => toast(`Took back the link to ${app.name}. Nothing had changed yet.`),
+			// Say so when it fails: the link is still there, and nothing else shows it (#957).
+			(err: Error) =>
+				toast.error(`Could not take back the link to ${app.name}. It is still linked. ${err.message}`),
+		)
 
 	let body: ReactNode
 	if (!c.env || links.loading)

@@ -112,6 +112,14 @@ func TestControlScript_Upgrade(t *testing.T) {
 	if strings.Contains(s, "now $OLD") {
 		t.Error(`the upgrade log must not say "now" for the version being replaced`)
 	}
+	// A new binary that will not run is said so and removed, not left behind
+	// by a silent exit (#957).
+	if !strings.Contains(s, `NEW=$("$BIN.new" version) || {`) || !strings.Contains(s, "did not run, so it cannot be installed") {
+		t.Error("a new binary that fails its version check must be reported")
+	}
+	if i := strings.Index(s, `NEW=$("$BIN.new" version) || {`); i < 0 || !strings.Contains(s[i:i+120], `rm -f "$BIN.new"`) {
+		t.Error("a new binary that fails its version check must be removed")
+	}
 	if strings.Index(s, `NEW=$("$BIN.new" version)`) > strings.Index(s, `echo "Upgrading the control server from`) {
 		t.Error("the upgrade log line must come after the new version is read")
 	}

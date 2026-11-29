@@ -3,6 +3,15 @@
 // from Git shows its commit instead. The full digest stays in the title, so it
 // can be read on hover.
 
+/**
+ * The version of a deployment: its commit when it was built from Git, else
+ * its tag. An image deploy can carry a stale commit field, so the source is
+ * checked, as the deployment list does.
+ */
+export function deployVersion(d: { tag: string; source?: string; commit?: string | null }): string {
+	return versionLabel(d.tag, d.source === 'git' ? d.commit : null)
+}
+
 /** The short form of a deploy's version. `tag` is `name@sha256:digest` or just `name`. */
 export function versionLabel(tag: string, commit?: string | null): string {
 	if (commit) return commit.slice(0, 7)

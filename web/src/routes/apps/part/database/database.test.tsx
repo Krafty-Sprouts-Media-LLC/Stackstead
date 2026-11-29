@@ -5,7 +5,8 @@
 // Databases list or pages.
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { toast } from 'sonner'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apiError, ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 afterEach(() => localStorage.clear())
@@ -297,6 +298,30 @@ describe("a database part's Settings", () => {
 		expect(within(linked).queryByText('No parts linked')).not.toBeInTheDocument()
 		await userEvent.click(within(row).getByRole('button', { name: 'Undo' }))
 		expect(calls.find((c) => c.path.endsWith('/link'))?.body).toEqual({ serviceIds: ['a2'], unlink: true })
+	})
+
+	it('says so when Undo of a link not deployed yet fails', async () => {
+		const staged = {
+			...MAP,
+			parts: [
+				...MAP.parts,
+				{ ...MAP.parts[0], id: 'a2', name: 'worker', kind: 'app', role: 'worker', reaches: ['d1'] },
+			],
+		}
+		const err = vi.spyOn(toast, 'error')
+		api('owner', PG, {
+			[`GET ${W}/projects/p1/map?env=e1`]: { body: staged },
+			[`POST ${W}/databases/d1/link`]: apiError(500, 'internal', 'The server could not save it.'),
+		})
+		renderAt(`${SETTINGS}?sec=links`)
+		const linked = await screen.findByRole('region', { name: 'Linked parts' }, { timeout: 5000 })
+		const row = (await within(linked).findByText('worker')).closest('tr') as HTMLElement
+		await userEvent.click(within(row).getByRole('button', { name: 'Undo' }))
+		await waitFor(() =>
+			expect(err).toHaveBeenCalledWith(
+				expect.stringMatching(/Could not take back the link to worker\. It is still linked/),
+			),
+		)
 	})
 
 	it('admins allow developers to connect, after confirming', async () => {

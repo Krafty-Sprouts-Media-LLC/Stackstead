@@ -402,3 +402,56 @@ func TestTryAgain_ARaceForTheUsersRowIsNotAnError(t *testing.T) {
 		t.Fatalf("users = %+v, want exactly one", us)
 	}
 }
+
+// Two callers pick the same user name at the same moment (#957): the first
+// to commit wins the name; the other must pick again and end with a working
+// user of its own, never a quiet "nothing to do" with no user at all. The
+// winner is held open in a transaction so the clash is certain, not a race.
+func TestUserNameClashPicksAgain(t *testing.T) {
+	w := newUsersWorld(t)
+	ctx := context.Background()
+	api := w.must(t, admin, "service.create", map[string]any{"environmentId": w.env, "name": "api", "image": "app"})["id"].(uuid.UUID)
+	w.must(t, admin, "database.link", map[string]any{"databaseId": w.db, "serviceIds": []uuid.UUID{w.web}})
+
+	// api's caller has inserted shop_web (the name web is about to pick) but
+	// has not committed yet.
+	tx, err := w.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `insert into database_users (id, workspace_id, database_id, service_id, name, password_sealed)
+		values ($1, $2, $3, $4, 'shop_web', '\x00')`, uuid.Must(uuid.NewV7()), w.ws, w.db, api); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- w.u.Retry(ctx, w.ws, w.db, w.web) }()
+	// Wait until web's insert is waiting on api's row.
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		var waiting int
+		_ = w.pool.QueryRow(ctx, `select count(*) from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database()`).Scan(&waiting)
+		if waiting > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the second caller never waited for the first")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("the loser of the clash = %v", err)
+	}
+	var name string
+	var made bool
+	if err := w.pool.QueryRow(ctx, `select name, made_at is not null from database_users where service_id = $1 and active`, w.web).Scan(&name, &made); err != nil {
+		t.Fatalf("web has no user after the clash: %v", err)
+	}
+	if name != "shop_web_2" || !made {
+		t.Fatalf("web's user = %s (made %v), want shop_web_2 made", name, made)
+	}
+}
