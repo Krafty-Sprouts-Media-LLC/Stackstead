@@ -2,10 +2,29 @@
 // the helper (before it sends) and the control server (before it stores).
 package proto
 
+import (
+	"slices"
+)
+
+// byTime orders lines by when they were written.
+func byTime(a, b LogLine) int { return a.At.Compare(b.At) }
+
+// timed reports whether every line says when it was written; lines from a
+// helper that sent no times keep the order they came in.
+func timed(lines []LogLine) bool {
+	return !slices.ContainsFunc(lines, func(l LogLine) bool { return l.At.IsZero() })
+}
+
 // CutStoppedLines keeps the newest lines of a stopped copy that fit the
 // limits: at most StoppedCopyMaxLines lines and StoppedCopyMaxBytes bytes of
-// text, each line cut to StoppedCopyMaxLine bytes. The lines keep their order.
+// text, each line cut to StoppedCopyMaxLine bytes. The lines are put in the
+// order they were written, not the order they arrived: stdout and stderr are
+// read apart, so one can arrive long before the other's older lines (#1014).
 func CutStoppedLines(lines []LogLine) []LogLine {
+	if timed(lines) && !slices.IsSortedFunc(lines, byTime) {
+		lines = slices.Clone(lines)
+		slices.SortStableFunc(lines, byTime)
+	}
 	out := make([]LogLine, 0, min(len(lines), StoppedCopyMaxLines))
 	total := 0
 	for i := len(lines) - 1; i >= 0 && len(out) < StoppedCopyMaxLines; i-- {

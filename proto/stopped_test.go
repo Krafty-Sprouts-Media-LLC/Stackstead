@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -40,5 +41,20 @@ func TestCutStoppedLinesCutsOneLongLineWithoutSplittingACharacter(t *testing.T) 
 	out := proto.CutStoppedLines([]proto.LogLine{{Text: long}})
 	if len(out) != 1 || len(out[0].Text) > proto.StoppedCopyMaxLine || strings.ContainsRune(out[0].Text, '�') {
 		t.Fatalf("line of %d bytes, want at most %d and valid UTF-8", len(out[0].Text), proto.StoppedCopyMaxLine)
+	}
+}
+
+// stdout and stderr are read apart, so a line can arrive before older ones
+// from the other stream: what is kept is in the order it was written (#1014).
+func TestCutStoppedLinesPutsLinesInTheOrderTheyWereWritten(t *testing.T) {
+	at := time.Date(2026, 11, 29, 20, 0, 0, 0, time.UTC)
+	in := []proto.LogLine{
+		{At: at.Add(3 * time.Second), Stream: "stderr", Text: "boom"},
+		{At: at.Add(1 * time.Second), Stream: "stdout", Text: "starting"},
+		{At: at.Add(2 * time.Second), Stream: "stdout", Text: "listening"},
+	}
+	out := proto.CutStoppedLines(in)
+	if len(out) != 3 || out[0].Text != "starting" || out[1].Text != "listening" || out[2].Text != "boom" {
+		t.Fatalf("kept %+v, want starting, listening, boom", out)
 	}
 }

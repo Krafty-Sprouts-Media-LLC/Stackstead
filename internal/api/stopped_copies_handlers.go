@@ -20,6 +20,14 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
+// What one answer holds at most (#1014): many parts with many stopped copies
+// of up to 64 KB each could make an answer of tens of megabytes. The newest
+// copies are kept; older ones are left for the next, narrower look.
+const (
+	maxStoppedRows  = 100
+	maxStoppedBytes = 2 << 20
+)
+
 // stoppedCopy is one stopped copy as the dashboard reads it.
 type stoppedCopy struct {
 	ServiceID string          `json:"serviceId"`
@@ -68,13 +76,15 @@ func (s *server) stoppedCopies(w http.ResponseWriter, r *http.Request) {
 		from stopped_copies c
 		join services x on x.id = c.service_id
 		where x.workspace_id = $1 and x.environment_id = $2 and c.stopped_at >= $3
-		order by c.stopped_at desc, c.container`, ws, envID, now.Add(-metrics.StoppedCopyKeep))
+		order by c.stopped_at desc, c.container
+		limit $4`, ws, envID, now.Add(-metrics.StoppedCopyKeep), maxStoppedRows)
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
 	}
 	defer rows.Close()
 	out := []stoppedCopy{}
+	size := 0
 	clean := map[uuid.UUID]func(string) string{}
 	for rows.Next() {
 		var c stoppedCopy
@@ -83,6 +93,10 @@ func (s *server) stoppedCopies(w http.ResponseWriter, r *http.Request) {
 		if err := rows.Scan(&svc, &c.Part, &c.Container, &c.StoppedAt, &c.ExitCode, &c.Replaced, &raw); err != nil {
 			WriteError(w, err, s.Logf)
 			return
+		}
+		// Past the byte cap the older copies are left out, never cut in half.
+		if size += len(raw); size > maxStoppedBytes && len(out) > 0 {
+			break
 		}
 		c.ServiceID = svc.String()
 		if _, n, ok := proto.ParseContainerName(c.Container); ok {
