@@ -7,6 +7,33 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-11-29
+
+Fixes from the first test on a real server with real apps (#878). Update with the **Update** button; helpers update themselves.
+
+### Fixed
+- **Compose files with a port written as a variable are read** ([#894](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/894)), such as `"${POSTGRES_HOST_PORT:-5432}:5432"`. Before, the whole file was refused and Add an app quietly fell back to one part, without the databases or workers. A published port is dropped with a note (Stackstead's proxy publishes the app); a file that still can't be read is shown in amber, with the full reason and the parts left out.
+- **Add an app no longer keeps local values from `.env.example`** ([#899](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/899)). Addresses of `localhost` and stand-ins like `placeholder` become something to fill in, and a linked database's `DATABASE_URL` or `REDIS_URL` always wins over a copied one. A value you typed is never replaced.
+- **Add an app no longer crashes on a repository without `.env.example`** ([#897](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/897)), and a page error no longer says the control server isn't answering.
+- **Required variables are marked Needed** ([#895](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/895)), and filling one no longer skips the rest; Deploy waits until the required ones have a value.
+- **A deploy takes along the new databases its parts are linked to** ([#902](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/902)), starting each and waiting until it's ready before the app starts.
+- **A second deploy of the same parts is refused while one runs** ([#908](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/908)); deploys from CI or registry watching wait their turn.
+- **A failed deploy shows the app's own last lines** ([#896](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/896)), secrets masked, in the deploy, its banner and Explain, not only "exit code 1".
+- **A part with no health check that writes mostly errors turns amber** ([#905](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/905)) and raises an alert, instead of showing green.
+- **Rolling back to a deploy from a group the part has left works** ([#892](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/892)), and registry watching keeps one "last checked" line instead of a row per check.
+- **A new PostgreSQL archives its changes from the first start** ([#903](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/903)), so going back to any second works; databases already running get the missing folder on update.
+- **Linked parts get their own database login on a new PostgreSQL** ([#909](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/909)): Stackstead waits for the database to be ready first. When it still can't, it says why, with **Try again**.
+- **New servers are set up so Redis can save in the background** ([#888](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/888)) (`vm.overcommit_memory = 1`).
+- **No more "broken pipe" errors in Docker's log every 90 seconds** ([#889](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/889)); the build cache is measured only after a build.
+
+### Known issues
+- Two deploys started at the very same moment can still both run ([#926](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/926)).
+- Rolling back skips a part that left the deploy's group ([#927](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/927)).
+- Add an app asks you to fill in `0.0.0.0` (as in `HOSTNAME=0.0.0.0`), which is right on a server: type it back ([#928](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/928)).
+- Server Settings shows the build cache as 0 B after a helper restart, until the next build ([#929](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/929)).
+- Servers joined before 1.5.1 don't get the Redis setting by themselves: run `sysctl -w vm.overcommit_memory=1` and add it to `/etc/sysctl.d/` ([#930](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/930)).
+- The "writing errors" alert stays open after the part is stopped; **Try again** can show a raw database error ([#931](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/931)).
+
 ## [1.5.0] - 2026-11-28
 
 The last four pages in the new design: every page of the dashboard now matches its drawing. Update with the **Update** button; helpers update themselves.
