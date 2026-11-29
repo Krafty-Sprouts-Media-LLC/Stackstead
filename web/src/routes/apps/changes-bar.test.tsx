@@ -199,6 +199,19 @@ describe('Review', () => {
 		expect(within(sheet).getByText('Nothing is built: the image stays the same')).toBeInTheDocument()
 	})
 
+	it('leaves the page readable beside Review, and Deploy is the brand button (#986)', async () => {
+		api('developer')
+		renderAt('/w1/apps/p1')
+		const deployInBar = within(await bar()).getByRole('button', { name: 'Deploy' })
+		expect(deployInBar.className).toMatch(/\bbg-brand\b/)
+		await userEvent.click(within(await bar()).getByRole('button', { name: 'Review' }))
+		const sheet = await screen.findByRole('dialog')
+		const backdrop = document.querySelector('[data-slot="sheet-overlay"]') as HTMLElement
+		expect(backdrop.className).toMatch(/\bbg-transparent\b/)
+		expect(backdrop.className).toMatch(/backdrop-blur-none/)
+		expect(within(sheet).getByRole('button', { name: 'Deploy' }).className).toMatch(/\bbg-brand\b/)
+	})
+
 	it('a shared variable leaves a database alone', async () => {
 		api('developer', {
 			[`GET ${W}/projects`]: {

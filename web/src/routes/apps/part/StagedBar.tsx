@@ -50,6 +50,9 @@ import { atLeast, useCurrentWorkspace } from '@/workspace'
 /** How long "Your changes are live" shows before the bar goes. */
 const LIVE_FOR = 4000
 
+/** Deploy in the bar and in Review is the brand button, as in the drawing (v6 `btn brand`, #986). */
+const DEPLOY_BRAND = 'bg-brand text-brand-ink hover:bg-brand/90'
+
 const HINT =
 	'A deploy from CI or the registry takes only the new image; these changes wait for a deploy from here.'
 
@@ -341,7 +344,7 @@ export function StagedBar({ envId, elsewhere = false }: { envId: string; elsewhe
 						</Button>
 						<Button
 							size="sm"
-							className="max-md:hidden"
+							className={cn(DEPLOY_BRAND, 'max-md:hidden')}
 							disabled={running || !!busy || targets.length === 0}
 							title={running ? 'It starts once the running deploy ends' : undefined}
 							onClick={deployFromBar}
@@ -461,6 +464,8 @@ function Review(p: ReviewProps) {
 			<SheetContent
 				side="right"
 				className="w-full sm:max-w-115"
+				// The page stays readable beside Review, as in the drawing (#986).
+				overlayClassName="bg-transparent supports-backdrop-filter:backdrop-blur-none"
 				aria-label={p.first ? 'Before the first deploy' : 'Changes waiting'}
 			>
 				<SheetHeader>
@@ -563,6 +568,7 @@ function Review(p: ReviewProps) {
 				</div>
 				<SheetFooter className="flex-row items-center justify-start gap-2">
 					<Button
+						className={DEPLOY_BRAND}
 						disabled={p.running || blocked || loading || !!p.busy || p.targets.length === 0}
 						onClick={p.onDeploy}
 					>
