@@ -130,7 +130,7 @@ func TestLatest_PerServer(t *testing.T) {
 func TestInsertDeathsStoresOOM(t *testing.T) {
 	ctx := context.Background()
 	pool, id := newServer(t)
-	svc := uuid.Must(uuid.NewV7())
+	svc := partOn(t, pool, id)
 	at := time.Now()
 	if err := metrics.InsertDeaths(ctx, pool, id, []proto.Death{
 		{ServiceID: svc.String(), Container: "c1", At: at, ExitCode: 137, OOMKilled: true},
@@ -214,7 +214,7 @@ func TestDatabaseEngineRedisPushedOutToday(t *testing.T) {
 func TestInsertStoppedCopiesKeepsLimits(t *testing.T) {
 	ctx := context.Background()
 	pool, server := newServer(t)
-	svc := uuid.Must(uuid.NewV7())
+	svc := partOn(t, pool, server)
 	at := time.Date(2026, 11, 29, 20, 0, 0, 0, time.UTC)
 	var big []proto.LogLine
 	for i := 0; i < 1000; i++ {
@@ -258,7 +258,7 @@ func TestInsertStoppedCopiesKeepsLimits(t *testing.T) {
 func TestStoppedCopiesGoAfterSevenDays(t *testing.T) {
 	ctx := context.Background()
 	pool, server := newServer(t)
-	svc := uuid.Must(uuid.NewV7())
+	svc := partOn(t, pool, server)
 	now := time.Date(2026, 11, 29, 20, 0, 0, 0, time.UTC)
 	mk := func(name string, age time.Duration) proto.StoppedCopy {
 		return proto.StoppedCopy{ServiceID: svc.String(), Container: name, At: now.Add(-age), Lines: []proto.LogLine{{At: now, Text: "x"}}}
@@ -281,5 +281,65 @@ func TestStoppedCopiesGoAfterSevenDays(t *testing.T) {
 	rows.Close()
 	if len(names) != 2 || names[0] != "ss-1-aaaaaaaa-2" || names[1] != "ss-1-aaaaaaaa-3" {
 		t.Fatalf("kept %v, want the two newer than 7 days", names)
+	}
+}
+
+// partOn makes a part that runs on server: what its helper reports is kept
+// only for parts like this.
+func partOn(t *testing.T, pool *pgxpool.Pool, server uuid.UUID) uuid.UUID {
+	t.Helper()
+	ctx := context.Background()
+	var ws uuid.UUID
+	if err := pool.QueryRow(ctx, `select workspace_id from servers where id = $1`, server).Scan(&ws); err != nil {
+		t.Fatal(err)
+	}
+	proj, env, svc := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`insert into projects (id, workspace_id, name) values ($1, $2, 'Shop')`, []any{proj, ws}},
+		{`insert into environments (id, workspace_id, project_id, name, server_id) values ($1, $2, $3, 'production', $4)`, []any{env, ws, proj, server}},
+		{`insert into services (id, workspace_id, environment_id, kind, name, image, settings) values ($1, $2, $3, 'app', 'web', 'nginx', '{}')`, []any{svc, ws, env}},
+	} {
+		if _, err := pool.Exec(ctx, q.sql, q.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return svc
+}
+
+// A helper's report about a part its server does not run is ignored: a
+// helper, or one taken over, can't write into another server's or another
+// workspace's parts (#1008 review).
+func TestReportsOnlyForPartsTheServerRuns(t *testing.T) {
+	ctx := context.Background()
+	pool, server := newServer(t)
+	mine := partOn(t, pool, server)
+	ws2, _ := tenancy.NewStore(pool).CreateWorkspace(ctx, pool, "Other")
+	otherServer := uuid.Must(uuid.NewV7())
+	if _, err := pool.Exec(ctx, `insert into servers (id, workspace_id, name) values ($1, $2, 'o')`, otherServer, ws2.ID); err != nil {
+		t.Fatal(err)
+	}
+	theirs := partOn(t, pool, otherServer)
+	at := time.Now().UTC()
+	line := []proto.LogLine{{At: at, Text: "made up"}}
+	if err := metrics.InsertStoppedCopies(ctx, pool, server, []proto.StoppedCopy{
+		{ServiceID: mine.String(), Container: "c-1", At: at, Lines: line},
+		{ServiceID: theirs.String(), Container: "c-2", At: at, Lines: line},
+		{ServiceID: uuid.NewString(), Container: "c-3", At: at, Lines: line},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := metrics.InsertDeaths(ctx, pool, server, []proto.Death{
+		{ServiceID: theirs.String(), Container: "c-2", At: at, ExitCode: 1},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var kept, deaths int
+	_ = pool.QueryRow(ctx, `select count(*) from stopped_copies`).Scan(&kept)
+	_ = pool.QueryRow(ctx, `select count(*) from service_deaths`).Scan(&deaths)
+	if kept != 1 || deaths != 0 {
+		t.Fatalf("kept %d stopped copies and %d deaths; want only the one for the server's own part", kept, deaths)
 	}
 }
