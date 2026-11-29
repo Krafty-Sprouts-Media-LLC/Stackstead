@@ -242,19 +242,46 @@ func MaskValues(values []string, text string) string {
 	return text
 }
 
+// Scope says which parts of an environment a variable reaches. A variable
+// shared by every part is ScopeAll; a shared one limited to some parts is
+// ScopeParts (its LimitedTo names them); a part's own variable is ScopePart.
+type Scope string
+
+// The three scopes a variable can have.
+const (
+	ScopeAll   Scope = "all"
+	ScopeParts Scope = "parts"
+	ScopePart  Scope = "part"
+)
+
+// ScopeOf works out a variable's scope from where it is stored.
+func ScopeOf(serviceID *uuid.UUID, limitedTo []uuid.UUID) Scope {
+	switch {
+	case serviceID != nil:
+		return ScopePart
+	case len(limitedTo) > 0:
+		return ScopeParts
+	default:
+		return ScopeAll
+	}
+}
+
 // Entry is a variable as the dashboard lists it. Value is set only for
-// variables that are not secret.
+// variables that are not secret. Scope says which parts it reaches, so one
+// list can show every variable once (#900).
 type Entry struct {
-	ID        uuid.UUID   `json:"id"`
-	Name      string      `json:"name"`
-	ServiceID *uuid.UUID  `json:"serviceId"`
-	Secret    bool        `json:"secret"`
-	Set       bool        `json:"set"`
-	Value     *string     `json:"value,omitempty"`
-	AsFile    string      `json:"asFile,omitempty"`
-	LimitedTo []uuid.UUID `json:"limitedTo,omitempty"`
-	Version   int         `json:"version"`
-	Pending   Change      `json:"pending,omitempty"` // what the next deploy changes
+	ID          uuid.UUID   `json:"id"`
+	Name        string      `json:"name"`
+	ServiceID   *uuid.UUID  `json:"serviceId"`
+	Scope       Scope       `json:"scope"`
+	Secret      bool        `json:"secret"`
+	Set         bool        `json:"set"`
+	Value       *string     `json:"value,omitempty"`
+	AsFile      string      `json:"asFile,omitempty"`
+	LimitedTo   []uuid.UUID `json:"limitedTo,omitempty"`
+	FromExample bool        `json:"fromExample,omitempty"`
+	Version     int         `json:"version"`
+	Pending     Change      `json:"pending,omitempty"` // what the next deploy changes
 }
 
 // List returns an environment's variables, shared and per service, as the
@@ -274,7 +301,7 @@ func List(ctx context.Context, q db.Querier, box *secrets.Box, a actions.Actor, 
 		if m == nil {
 			m, sealed = x.Live, x.LiveSealed
 		}
-		e := Entry{ID: x.ID, Name: x.Name, ServiceID: x.ServiceID, Secret: m.Secret, Set: true, AsFile: m.AsFile, LimitedTo: m.LimitedTo, Version: m.Version, Pending: change(x)}
+		e := Entry{ID: x.ID, Name: x.Name, ServiceID: x.ServiceID, Scope: ScopeOf(x.ServiceID, m.LimitedTo), Secret: m.Secret, Set: true, AsFile: m.AsFile, LimitedTo: m.LimitedTo, FromExample: m.FromExample, Version: m.Version, Pending: change(x)}
 		if !m.Secret {
 			v, err := box.Open(sealed, aad(x.ID))
 			if err != nil {

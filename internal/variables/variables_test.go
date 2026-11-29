@@ -332,3 +332,38 @@ func TestResolve_CopiedExampleNeverReplacesAutomatic(t *testing.T) {
 		t.Fatalf("REDIS_URL = %q, want the typed value", r.Env["REDIS_URL"])
 	}
 }
+
+// TestList_ScopeSaysWhichPartsReachAVariable: the dashboard shows one list
+// per app, each variable once, so each entry says whether every part, some
+// named parts, or one part gets it (#900).
+func TestList_ScopeSaysWhichPartsReachAVariable(t *testing.T) {
+	f := setup(t)
+	f.set(t, map[string]any{"name": "ALL_PARTS", "value": "1"})
+	f.set(t, map[string]any{"name": "SOME_PARTS", "value": "2", "limitedTo": []uuid.UUID{f.worker}})
+	f.set(t, map[string]any{"name": "ONE_PART", "value": "3", "serviceId": f.web})
+
+	list, err := variables.List(context.Background(), f.pool, f.box, as(tenancy.RoleDeveloper), f.ws, f.env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]variables.Entry{}
+	for _, e := range list {
+		got[e.Name] = e
+	}
+	want := map[string]variables.Scope{
+		"ALL_PARTS":  variables.ScopeAll,
+		"SOME_PARTS": variables.ScopeParts,
+		"ONE_PART":   variables.ScopePart,
+	}
+	for name, scope := range want {
+		if got[name].Scope != scope {
+			t.Errorf("%s: scope %q, want %q", name, got[name].Scope, scope)
+		}
+	}
+	if len(got["SOME_PARTS"].LimitedTo) != 1 || got["SOME_PARTS"].LimitedTo[0] != f.worker {
+		t.Errorf("SOME_PARTS limitedTo = %v, want the worker", got["SOME_PARTS"].LimitedTo)
+	}
+	if got["ONE_PART"].ServiceID == nil || *got["ONE_PART"].ServiceID != f.web {
+		t.Errorf("ONE_PART serviceId = %v, want the web part", got["ONE_PART"].ServiceID)
+	}
+}
