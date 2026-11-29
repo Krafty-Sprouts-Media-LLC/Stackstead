@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -108,5 +109,48 @@ func TestStoppedCopiesPerSampleAreBounded(t *testing.T) {
 	first, second := r.TakeStopped(), r.TakeStopped()
 	if len(first) != 8 || len(second) != 4 {
 		t.Fatalf("samples carried %d then %d stopped copies, want 8 then 4", len(first), len(second))
+	}
+}
+
+// tailDocker is the fake Docker with Docker's tail read: a stopped copy is
+// read through it, asking for only the lines kept (#1008 review).
+type tailDocker struct {
+	*fakeDocker
+	asked []int
+}
+
+func (t *tailDocker) LogsTail(ctx context.Context, id string, n int) (<-chan proto.LogLine, error) {
+	t.mu.Lock()
+	t.asked = append(t.asked, n)
+	t.mu.Unlock()
+	out := make(chan proto.LogLine, 1)
+	out <- proto.LogLine{Text: "the last line"}
+	close(out)
+	return out, nil
+}
+
+func TestStoppedCopyReadsOnlyItsTail(t *testing.T) {
+	f := &tailDocker{fakeDocker: newFakeDocker()}
+	r, err := agent.NewReconciler(f, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	web := svc("aaaaaaaa-0000", "web:v1", 1)
+	if err := r.Apply(context.Background(), desired(1, web)); err != nil {
+		t.Fatal(err)
+	}
+	name := proto.ContainerName(web, 1)
+	f.mu.Lock()
+	f.containers[name].State, f.containers[name].ExitCode = "exited", 1
+	f.mu.Unlock()
+	if err := r.Heal(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got := r.TakeStopped()
+	if len(f.asked) != 1 || f.asked[0] != proto.StoppedCopyMaxLines {
+		t.Fatalf("tail asked for %v; want once, %d lines", f.asked, proto.StoppedCopyMaxLines)
+	}
+	if len(got) != 1 || len(got[0].Lines) != 1 || got[0].Lines[0].Text != "the last line" {
+		t.Fatalf("stopped = %+v", got)
 	}
 }

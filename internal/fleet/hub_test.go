@@ -493,7 +493,28 @@ func TestHubStoresContainerSamplesAndDeaths(t *testing.T) {
 	c := e.dial(t, cert)
 	send(t, c, proto.TypeHello, proto.Hello{Hostname: "h"})
 	recv(t, c)
+	// A part that runs on this server: a death is kept only for such a part (#1013).
 	svc := uuid.New()
+	{
+		ctx := context.Background()
+		var ws uuid.UUID
+		if err := e.pool.QueryRow(ctx, `select workspace_id from servers where id = $1`, id).Scan(&ws); err != nil {
+			t.Fatal(err)
+		}
+		proj, env := uuid.New(), uuid.New()
+		for _, q := range []struct {
+			sql  string
+			args []any
+		}{
+			{`insert into projects (id, workspace_id, name) values ($1, $2, 'Shop')`, []any{proj, ws}},
+			{`insert into environments (id, workspace_id, project_id, name, server_id) values ($1, $2, $3, 'production', $4)`, []any{env, ws, proj, id}},
+			{`insert into services (id, workspace_id, environment_id, kind, name, image, settings) values ($1, $2, $3, 'app', 'web', 'nginx', '{}')`, []any{svc, ws, env}},
+		} {
+			if _, err := e.pool.Exec(ctx, q.sql, q.args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	at := time.Now().Truncate(time.Second)
 	send(t, c, proto.TypeMetrics, proto.Metrics{At: at, CPUPct: 1,
 		Containers: []proto.ContainerSample{{ServiceID: svc.String(), CPUPct: 12.5, MemBytes: 300}, {ServiceID: "not-an-id", CPUPct: 1}},

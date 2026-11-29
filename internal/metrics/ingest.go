@@ -52,6 +52,11 @@ func InsertDeaths(ctx context.Context, q db.Querier, serverID uuid.UUID, ds []pr
 		if err != nil {
 			continue
 		}
+		if ok, err := onServer(ctx, q, svc, serverID); err != nil {
+			return err
+		} else if !ok {
+			continue // a part this server does not run: never another's
+		}
 		var code *int // not known: Docker restarted the copy before its exit was seen
 		if !d.ExitUnknown {
 			code = &d.ExitCode
@@ -75,6 +80,11 @@ func InsertStoppedCopies(ctx context.Context, q db.Querier, serverID uuid.UUID, 
 		svc, err := uuid.Parse(c.ServiceID)
 		if err != nil || c.Container == "" || c.At.IsZero() {
 			continue
+		}
+		if ok, err := onServer(ctx, q, svc, serverID); err != nil {
+			return err
+		} else if !ok {
+			continue // a part this server does not run: never another's
 		}
 		lines := proto.CutStoppedLines(c.Lines)
 		if len(lines) == 0 {
@@ -172,4 +182,14 @@ func InsertLogCounts(ctx context.Context, q db.Querier, cs []proto.LogCount) err
 		}
 	}
 	return nil
+}
+
+// onServer reports whether service runs on server: what a helper reports is
+// kept only for parts its own server runs, so a helper (or one taken over)
+// can never write into another server's, or another workspace's, parts.
+func onServer(ctx context.Context, q db.Querier, service, server uuid.UUID) (bool, error) {
+	var ok bool
+	err := q.QueryRow(ctx, `select exists (select 1 from services s join environments e on e.id = s.environment_id
+		where s.id = $1 and e.server_id = $2)`, service, server).Scan(&ok)
+	return ok, err
 }
