@@ -205,3 +205,32 @@ export function searchWorkspaceLogs(
 /** The lines kept just before and after one line. */
 export const logsAround = (ws: string, id: string, cursor: string) =>
 	api<LogPage>(`${svc(ws, id)}/logs/around?cursor=${encodeURIComponent(cursor)}`)
+
+/**
+ * A copy of a part that stopped or was replaced, with the last lines it wrote,
+ * kept 7 days so a crash can be read after the copy is gone (#960).
+ */
+export interface StoppedCopy {
+	serviceId: string
+	part: string
+	/** The copy's name on its server; the same text a kept line carries as `container`. */
+	container: string
+	/** Which copy of the part it was, from 1. */
+	copy?: number
+	stoppedAt: string
+	/** How it ended; null when Stackstead stopped it to replace it. */
+	exitCode: number | null
+	replaced: boolean
+	lines: KeptLine[]
+}
+
+/** GET .../projects/{id}/logs/stopped: the stopped copies of one environment, newest first. */
+export const stoppedCopiesQuery = (ws: string, projectId: string, env: string) =>
+	queryOptions({
+		queryKey: ['projects', ws, projectId, 'stopped-copies', env],
+		queryFn: () =>
+			api<{ copies: StoppedCopy[] | null }>(
+				`${project(ws, projectId)}/logs/stopped?env=${encodeURIComponent(env)}`,
+			).then((r) => r.copies ?? []),
+		staleTime: 30_000,
+	})

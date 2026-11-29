@@ -314,3 +314,92 @@ describe('Logs: Pause, Around and the phone (#974)', () => {
 		expect(await screen.findByText(/has no part called Nope/)).toBeTruthy()
 	})
 })
+
+describe('Logs: copies that stopped (#960)', () => {
+	const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString()
+	const stopped = (over: Record<string, unknown> = {}) => ({
+		copies: [
+			{
+				serviceId: 'worker1',
+				part: 'Worker',
+				container: 'ss-1-aaaaaaaa-2',
+				copy: 2,
+				stoppedAt: minutesAgo(10),
+				exitCode: 3,
+				replaced: false,
+				lines: [
+					{ at: minutesAgo(11), stream: 'stdout', text: 'starting', container: 'ss-1-aaaaaaaa-2', level: '' },
+					{
+						at: minutesAgo(10),
+						stream: 'stderr',
+						text: 'migrate failed, exiting',
+						container: 'ss-1-aaaaaaaa-2',
+						level: 'error',
+					},
+				],
+				...over,
+			},
+		],
+	})
+
+	it("shows a stopped copy's last lines under a banner that names it, with a red edge", async () => {
+		api()
+		mockSearches({
+			[`${W}/projects/p1/logs/stopped`]: stopped(),
+			[`${W}/projects/p1/logs?`]: { ...projectPage, lines: [] },
+		})
+		renderAt('/w1/apps/telema/logs?part=all')
+		expect(await screen.findByText('migrate failed, exiting')).toBeTruthy()
+		expect(
+			screen.getByText(/^From Worker's copy 2, which stopped on its own at .* \(exit code 3\)$/),
+		).toBeTruthy()
+		const line = screen.getByText('starting').closest('div') as HTMLElement
+		expect(line.className).toContain('border-err/55')
+	})
+
+	it('says a replaced copy was replaced, with no exit code', async () => {
+		api()
+		mockSearches({
+			[`${W}/projects/p1/logs/stopped`]: stopped({ replaced: true, exitCode: null }),
+			[`${W}/projects/p1/logs?`]: { ...projectPage, lines: [] },
+		})
+		renderAt('/w1/apps/telema/logs?part=all')
+		expect(await screen.findByText(/^From Worker's copy 2, which was replaced at [^(]*$/)).toBeTruthy()
+	})
+
+	it('shows a line once when the server also kept it', async () => {
+		api()
+		mockSearches({
+			[`${W}/projects/p1/logs/stopped`]: stopped(),
+			[`${W}/projects/p1/logs?`]: {
+				...projectPage,
+				lines: [
+					{
+						at: minutesAgo(10),
+						stream: 'stderr',
+						text: 'migrate failed, exiting',
+						container: 'ss-1-aaaaaaaa-2',
+						level: 'error',
+						cursor: '2026-11-29.4',
+						serviceId: 'worker1',
+					},
+				],
+			},
+		})
+		renderAt('/w1/apps/telema/logs?part=all')
+		expect(await screen.findByText('starting')).toBeTruthy()
+		expect(screen.getAllByText('migrate failed, exiting')).toHaveLength(1)
+	})
+
+	it("shows only the chosen part's stopped copies", async () => {
+		api()
+		mockSearches({
+			[`${W}/projects/p1/logs/stopped`]: stopped(),
+			[`${W}/projects/p1/logs?`]: { ...projectPage, lines: [] },
+			[`${W}/services/web1/logs?`]: { lines: [], buckets: [], next: '' },
+		})
+		renderAt('/w1/apps/telema/logs?part=Web')
+		expect(await screen.findByText('No lines match.')).toBeTruthy()
+		expect(screen.queryByText('migrate failed, exiting')).toBeNull()
+	})
+})

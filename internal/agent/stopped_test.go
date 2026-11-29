@@ -1,0 +1,112 @@
+// Tests for what a helper reports about a copy that stopped (#960): its last
+// lines, cut to the limits, whether it exited on its own or was replaced.
+package agent_test
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// A copy that exits keeps its last lines and how it ended.
+func TestExitedCopyKeepsItsLastLines(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	web := svc("aaaaaaaa-0000", "web:v1", 1)
+	if err := r.Apply(context.Background(), desired(1, web)); err != nil {
+		t.Fatal(err)
+	}
+	name := proto.ContainerName(web, 1)
+	f.mu.Lock()
+	f.containers[name].State, f.containers[name].ExitCode = "exited", 3
+	f.said = map[string][]string{name: {"starting", "Error: P1001 cannot reach the database", "migrate failed, exiting"}}
+	f.mu.Unlock()
+	if err := r.Heal(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got := r.TakeStopped()
+	if len(got) != 1 || got[0].ServiceID != web.ID || got[0].Container != name || got[0].Replaced ||
+		got[0].ExitCode == nil || *got[0].ExitCode != 3 || len(got[0].Lines) != 3 || got[0].Lines[2].Text != "migrate failed, exiting" {
+		t.Fatalf("stopped = %+v, want the exited copy with its 3 lines and exit code 3", got)
+	}
+	if again := r.TakeStopped(); len(again) != 0 {
+		t.Fatalf("taken twice: %+v", again)
+	}
+}
+
+// A copy replaced by a new version keeps its lines too, marked replaced, with no exit code.
+func TestReplacedCopyKeepsItsLastLines(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	v1 := svc("aaaaaaaa-0000", "web:v1", 1)
+	if err := r.Apply(context.Background(), desired(1, v1)); err != nil {
+		t.Fatal(err)
+	}
+	old := proto.ContainerName(v1, 1)
+	v2 := svc("aaaaaaaa-0000", "web:v2", 1)
+	if err := r.Apply(context.Background(), desired(2, v2)); err != nil {
+		t.Fatal(err)
+	}
+	got := r.TakeStopped()
+	if len(got) != 1 || got[0].Container != old || !got[0].Replaced || got[0].ExitCode != nil {
+		t.Fatalf("stopped = %+v, want the old copy %s, replaced, no exit code", got, old)
+	}
+}
+
+// A long log is cut to the newest lines and bytes: a crash loop cannot send or store more.
+func TestStoppedCopyLinesAreCut(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	web := svc("aaaaaaaa-0000", "web:v1", 1)
+	if err := r.Apply(context.Background(), desired(1, web)); err != nil {
+		t.Fatal(err)
+	}
+	name := proto.ContainerName(web, 1)
+	var many []string
+	for i := 0; i < 5000; i++ {
+		many = append(many, fmt.Sprintf("line %04d %s", i, strings.Repeat("x", 100)))
+	}
+	f.mu.Lock()
+	f.containers[name].State = "exited"
+	f.said = map[string][]string{name: many}
+	f.mu.Unlock()
+	if err := r.Heal(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got := r.TakeStopped()
+	if len(got) != 1 {
+		t.Fatalf("stopped = %d copies, want 1", len(got))
+	}
+	ls := got[0].Lines
+	bytes := 0
+	for _, l := range ls {
+		bytes += len(l.Text)
+	}
+	if len(ls) > proto.StoppedCopyMaxLines || bytes > proto.StoppedCopyMaxBytes || !strings.HasPrefix(ls[len(ls)-1].Text, "line 4999") {
+		t.Fatalf("%d lines, %d bytes, last %q: want the newest lines within %d lines and %d bytes",
+			len(ls), bytes, ls[len(ls)-1].Text, proto.StoppedCopyMaxLines, proto.StoppedCopyMaxBytes)
+	}
+}
+
+// A copy that wrote nothing keeps nothing, and a sample carries a bounded number.
+func TestStoppedCopiesPerSampleAreBounded(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	var all []proto.DesiredService
+	for i := 0; i < 12; i++ {
+		all = append(all, svc(fmt.Sprintf("aaaaaaaa-%04d", i), "web:v1", 1))
+	}
+	if err := r.Apply(context.Background(), desired(1, all...)); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Apply(context.Background(), desired(2)); err != nil { // every part removed
+		t.Fatal(err)
+	}
+	first, second := r.TakeStopped(), r.TakeStopped()
+	if len(first) != 8 || len(second) != 4 {
+		t.Fatalf("samples carried %d then %d stopped copies, want 8 then 4", len(first), len(second))
+	}
+}

@@ -1,0 +1,115 @@
+// The last lines of copies that stopped or were replaced, kept 7 days
+// (#960): what an app's Logs shows under the banner of a copy that is gone.
+// Developers and above only, as for every output; every line is masked here
+// with the part's secrets before it is answered.
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/loglevel"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// stoppedCopy is one stopped copy as the dashboard reads it.
+type stoppedCopy struct {
+	ServiceID string          `json:"serviceId"`
+	Part      string          `json:"part"`
+	Container string          `json:"container"`
+	Copy      int             `json:"copy,omitempty"`
+	StoppedAt time.Time       `json:"stoppedAt"`
+	ExitCode  *int            `json:"exitCode"`
+	Replaced  bool            `json:"replaced"`
+	Lines     []proto.LogLine `json:"lines"`
+}
+
+// stoppedCopies answers GET .../projects/{id}/logs/stopped?env=: the copies
+// of the app's parts on one environment that stopped in the last 7 days,
+// newest first, each with its last lines (oldest first), masked.
+func (s *server) stoppedCopies(w http.ResponseWriter, r *http.Request) {
+	if !actorFrom(r).Role.AtLeast(tenancy.RoleDeveloper) {
+		WriteError(w, errViewerLogs, s.Logf)
+		return
+	}
+	pid, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	ctx, ws := r.Context(), workspaceFrom(r)
+	if _, err := projects.Get(ctx, s.Pool, actorFrom(r), ws, pid); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	envName := strings.TrimSpace(r.URL.Query().Get("env"))
+	if envName == "" {
+		envName = "production"
+	}
+	var envID uuid.UUID
+	if err := s.Pool.QueryRow(ctx, `select id from environments
+		where workspace_id = $1 and project_id = $2 and lower(name) = lower($3)`, ws, pid, envName).Scan(&envID); err != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	now := time.Now().UTC()
+	if s.Now != nil {
+		now = s.Now()
+	}
+	rows, err := s.Pool.Query(ctx, `select c.service_id, x.name, c.container, c.stopped_at, c.exit_code, c.replaced, c.lines
+		from stopped_copies c
+		join services x on x.id = c.service_id
+		where x.workspace_id = $1 and x.environment_id = $2 and c.stopped_at >= $3
+		order by c.stopped_at desc, c.container`, ws, envID, now.Add(-metrics.StoppedCopyKeep))
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	defer rows.Close()
+	out := []stoppedCopy{}
+	clean := map[uuid.UUID]func(string) string{}
+	for rows.Next() {
+		var c stoppedCopy
+		var svc uuid.UUID
+		var raw []byte
+		if err := rows.Scan(&svc, &c.Part, &c.Container, &c.StoppedAt, &c.ExitCode, &c.Replaced, &raw); err != nil {
+			WriteError(w, err, s.Logf)
+			return
+		}
+		c.ServiceID = svc.String()
+		if _, n, ok := proto.ParseContainerName(c.Container); ok {
+			c.Copy = n
+		}
+		if err := json.Unmarshal(raw, &c.Lines); err != nil {
+			continue
+		}
+		// Without the secrets to hide, no output is shown at all (fail closed).
+		fn, ok := clean[svc]
+		if !ok {
+			if fn, err = variables.CleanerFor(ctx, s.Pool, s.Box, ws, svc); err != nil {
+				WriteError(w, err, s.Logf)
+				return
+			}
+			clean[svc] = fn
+		}
+		for i := range c.Lines {
+			c.Lines[i].Text = fn(c.Lines[i].Text)
+			c.Lines[i].Level = loglevel.Classify(c.Lines[i].Text)
+			c.Lines[i].Container, c.Lines[i].ServiceID = c.Container, c.ServiceID
+		}
+		out = append(out, c)
+	}
+	if err := rows.Err(); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"copies": out})
+}

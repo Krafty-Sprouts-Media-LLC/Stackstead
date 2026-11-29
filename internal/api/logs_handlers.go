@@ -22,6 +22,7 @@ func (s *server) mountLogs(h func(string, http.HandlerFunc)) {
 	h("GET /api/v1/workspaces/{ws}/services/{id}/logs/stream", ws(s.serviceLogs))
 	h("GET /api/v1/workspaces/{ws}/deployments/{id}/events", ws(s.deploymentEvents))
 	h("GET /api/v1/workspaces/{ws}/services/{id}/logs/counts", ws(s.logCounts))
+	h("GET /api/v1/workspaces/{ws}/projects/{id}/logs/stopped", ws(s.stoppedCopies))
 	if s.LogJobs != nil {
 		h("GET /api/v1/workspaces/{ws}/services/{id}/logs", ws(s.searchLogs))
 		h("GET /api/v1/workspaces/{ws}/services/{id}/logs/around", ws(s.logsAround))

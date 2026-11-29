@@ -4,6 +4,7 @@ package metrics
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"time"
 
@@ -57,6 +58,45 @@ func InsertDeaths(ctx context.Context, q db.Querier, serverID uuid.UUID, ds []pr
 		}
 		if _, err := q.Exec(ctx, `insert into service_deaths (service_id, server_id, at, exit_code, container, oom_killed)
 			values ($1, $2, $3, $4, $5, $6) on conflict do nothing`, svc, serverID, d.At, code, d.Container, d.OOMKilled); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// StoppedCopyKeep is how long the last lines of a stopped copy are kept (#960).
+const StoppedCopyKeep = 7 * 24 * time.Hour
+
+// InsertStoppedCopies stores the last lines of copies that stopped, cut to
+// the limits again here (a helper may send more), and drops a part's copies
+// beyond its newest StoppedCopiesPerPart. A copy sent twice is ignored.
+func InsertStoppedCopies(ctx context.Context, q db.Querier, serverID uuid.UUID, cs []proto.StoppedCopy) error {
+	for _, c := range cs {
+		svc, err := uuid.Parse(c.ServiceID)
+		if err != nil || c.Container == "" || c.At.IsZero() {
+			continue
+		}
+		lines := proto.CutStoppedLines(c.Lines)
+		if len(lines) == 0 {
+			continue
+		}
+		size := 0
+		for i := range lines {
+			size += len(lines[i].Text)
+			lines[i].Container, lines[i].ServiceID, lines[i].Cursor = "", "", ""
+		}
+		body, err := json.Marshal(lines)
+		if err != nil {
+			return err
+		}
+		if _, err := q.Exec(ctx, `insert into stopped_copies (service_id, container, stopped_at, server_id, exit_code, replaced, lines, bytes)
+			values ($1, $2, $3, $4, $5, $6, $7, $8) on conflict do nothing`,
+			svc, c.Container, c.At, serverID, c.ExitCode, c.Replaced, body, size); err != nil {
+			return err
+		}
+		if _, err := q.Exec(ctx, `delete from stopped_copies where service_id = $1 and (container, stopped_at) not in (
+			select container, stopped_at from stopped_copies where service_id = $1 order by stopped_at desc, container limit $2)`,
+			svc, proto.StoppedCopiesPerPart); err != nil {
 			return err
 		}
 	}

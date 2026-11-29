@@ -242,6 +242,7 @@ func Prune(ctx context.Context, q db.Querier, now time.Time) (int64, error) {
 		{`delete from service_deaths where at < $1`, HourRetention},
 		{`delete from statement_samples where at < $1`, HourRetention},
 		{`delete from log_counts where minute < $1`, LogCountRetention},
+		{`delete from stopped_copies where stopped_at < $1`, StoppedCopyKeep},
 	} {
 		tag, err := q.Exec(ctx, s.sql, now.Add(-s.age))
 		if err != nil {
