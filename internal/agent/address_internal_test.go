@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -188,5 +189,56 @@ func TestAdopt_ConnectedThroughTheNewAddressAlreadyNeedsNoFallback(t *testing.T)
 	}
 	if got := l.candidates(); len(got) != 1 {
 		t.Fatalf("candidates = %v", got)
+	}
+}
+
+// A full list still keeps the address the helper just moved away from: the
+// oldest entry after the join address makes room (#964).
+func TestAdopt_AFullListKeepsTheAddressJustLeft(t *testing.T) {
+	dir := t.TempDir()
+	first := "wss://203.0.113.5:7443/connect"
+	list := []string{first}
+	for i := range maxLastResorts - 1 {
+		list = append(list, "wss://h"+string(rune('a'+i))+".example:7443/connect")
+	}
+	start := State{ControlURL: "https://b.example:7443", ConnectURL: "wss://b.example:7443/connect", LastResortConnectURLs: list}
+	l := newLinks(dir, start)
+	moved, err := l.adopt(&proto.Address{ControlURL: "https://c.example:7443", ConnectURL: "wss://c.example:7443/connect"}, start.ConnectURL)
+	if err != nil || !moved {
+		t.Fatalf("adopt = %v, %v", moved, err)
+	}
+	got := l.st.LastResortConnectURLs
+	if len(got) != maxLastResorts || got[0] != first || !slices.Contains(got, start.ConnectURL) || slices.Contains(got, list[1]) {
+		t.Fatalf("last resorts = %v; want the join address and the one just left kept, the oldest other dropped", got)
+	}
+}
+
+// An older address the control server no longer lists (its certificate no
+// longer covers it) is dropped; the join address and the current one stay
+// (#964). An empty list from the control server drops nothing.
+func TestAdopt_DropsAddressesTheControlServerNoLongerServes(t *testing.T) {
+	dir := t.TempDir()
+	first := "wss://join.example:7443/connect"
+	gone := "wss://gone.example:7443/connect"
+	kept := "wss://kept.example:7443/connect"
+	start := State{ControlURL: "https://b.example:7443", ConnectURL: "wss://b.example:7443/connect", LastResortConnectURLs: []string{first, gone, kept}}
+	l := newLinks(dir, start)
+	a := proto.Address{ControlURL: start.ControlURL, ConnectURL: start.ConnectURL}
+	if _, err := l.adopt(&a, start.ConnectURL); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(l.st.LastResortConnectURLs, []string{first, gone, kept}) {
+		t.Fatalf("with no older list = %v; want nothing dropped", l.st.LastResortConnectURLs)
+	}
+	a.Older = []string{kept}
+	if _, err := l.adopt(&a, start.ConnectURL); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(l.st.LastResortConnectURLs, []string{first, kept}) {
+		t.Fatalf("last resorts = %v; want %s dropped", l.st.LastResortConnectURLs, gone)
+	}
+	saved, err := LoadState(dir)
+	if err != nil || !reflect.DeepEqual(saved.LastResortConnectURLs, []string{first, kept}) {
+		t.Fatalf("saved = %v, %v", saved.LastResortConnectURLs, err)
 	}
 }

@@ -35,6 +35,11 @@ describe('scopeOf and appliesText', () => {
 			'telema, telema-worker only',
 		)
 	})
+	it('says when a variable reaches no part, because its parts were removed', () => {
+		const gone = v({ scope: 'none', limitedTo: ['removed'] })
+		expect(appliesText(gone, names)).toMatch(/^No part gets it/)
+		expect(partView([gone], 'removed')).toEqual([])
+	})
 	it('works out the scope from the place when the server gave none', () => {
 		expect(scopeOf(v({ serviceId: WEB }))).toBe('part')
 		expect(scopeOf(v({ limitedTo: [WEB] }))).toBe('parts')

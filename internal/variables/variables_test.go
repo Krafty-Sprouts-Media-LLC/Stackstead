@@ -367,3 +367,28 @@ func TestList_ScopeSaysWhichPartsReachAVariable(t *testing.T) {
 		t.Errorf("ONE_PART serviceId = %v, want the web part", got["ONE_PART"].ServiceID)
 	}
 }
+
+// A shared variable limited only to a part that was removed since reaches no
+// part, and says so rather than "some parts" (#954).
+func TestList_LimitedOnlyToRemovedPartsReachesNone(t *testing.T) {
+	f := setup(t)
+	f.set(t, map[string]any{"name": "WORKER_ONLY", "value": "1", "limitedTo": []uuid.UUID{f.worker}})
+	f.set(t, map[string]any{"name": "BOTH", "value": "2", "limitedTo": []uuid.UUID{f.worker, f.web}})
+	if _, err := f.pool.Exec(context.Background(), `delete from services where id = $1`, f.worker); err != nil {
+		t.Fatal(err)
+	}
+	list, err := variables.List(context.Background(), f.pool, f.box, as(tenancy.RoleDeveloper), f.ws, f.env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]variables.Entry{}
+	for _, e := range list {
+		got[e.Name] = e
+	}
+	if got["WORKER_ONLY"].Scope != variables.ScopeNone || got["BOTH"].Scope != variables.ScopeParts {
+		t.Fatalf("scopes %q and %q; want none and parts", got["WORKER_ONLY"].Scope, got["BOTH"].Scope)
+	}
+	if l := got["BOTH"].LimitedTo; len(l) != 1 || l[0] != f.web {
+		t.Fatalf("BOTH limitedTo %v; want only the part still here", l)
+	}
+}

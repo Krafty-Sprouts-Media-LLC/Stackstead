@@ -245,13 +245,15 @@ func MaskValues(values []string, text string) string {
 // Scope says which parts of an environment a variable reaches. A variable
 // shared by every part is ScopeAll; a shared one limited to some parts is
 // ScopeParts (its LimitedTo names them); a part's own variable is ScopePart.
+// A shared one limited only to parts since removed reaches none: ScopeNone.
 type Scope string
 
-// The three scopes a variable can have.
+// The scopes a variable can have.
 const (
 	ScopeAll   Scope = "all"
 	ScopeParts Scope = "parts"
 	ScopePart  Scope = "part"
+	ScopeNone  Scope = "none"
 )
 
 // ScopeOf works out a variable's scope from where it is stored.
@@ -295,6 +297,16 @@ func List(ctx context.Context, q db.Querier, box *secrets.Box, a actions.Actor, 
 	if err != nil {
 		return nil, err
 	}
+	// A shared variable limited to parts that were all removed since reaches
+	// none of them: it says so, not "some parts" (#977, from #954).
+	idRows, err := q.Query(ctx, `select id from services where workspace_id = $1 and environment_id = $2`, wsID, envID)
+	if err != nil {
+		return nil, err
+	}
+	here, err := pgx.CollectRows(idRows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Entry, 0, len(rows))
 	for _, x := range rows {
 		m, sealed := x.Next, x.NextSealed
@@ -302,6 +314,16 @@ func List(ctx context.Context, q db.Querier, box *secrets.Box, a actions.Actor, 
 			m, sealed = x.Live, x.LiveSealed
 		}
 		e := Entry{ID: x.ID, Name: x.Name, ServiceID: x.ServiceID, Scope: ScopeOf(x.ServiceID, m.LimitedTo), Secret: m.Secret, Set: true, AsFile: m.AsFile, LimitedTo: m.LimitedTo, FromExample: m.FromExample, Version: m.Version, Pending: change(x)}
+		if e.Scope == ScopeParts {
+			// Only the parts still here are named; with none left, the list
+			// keeps the ids it was limited to, so an edit is refused rather
+			// than made to reach every part.
+			if still := slices.DeleteFunc(slices.Clone(m.LimitedTo), func(id uuid.UUID) bool { return !slices.Contains(here, id) }); len(still) > 0 {
+				e.LimitedTo = still
+			} else {
+				e.Scope = ScopeNone
+			}
+		}
 		if !m.Secret {
 			v, err := box.Open(sealed, aad(x.ID))
 			if err != nil {

@@ -76,16 +76,39 @@ func (l *links) lastResort(u string) bool {
 	return u != l.st.ConnectURL && u != l.st.FallbackConnectURL
 }
 
-// withLastResorts adds the addresses to the list, keeping order and the first
-// entries (the oldest, such as the one the helper joined through) when full.
+// withLastResorts adds the addresses to the list, keeping order. When the
+// list is full, the oldest entry after the first (the address the helper
+// joined through) makes room: a full list never drops the address just
+// added, such as the one the helper just moved away from (#964).
 func withLastResorts(list []string, add ...string) []string {
 	out := slices.Clone(list)
 	for _, u := range add {
-		if u != "" && !slices.Contains(out, u) && len(out) < maxLastResorts {
-			out = append(out, u)
+		if u == "" || slices.Contains(out, u) {
+			continue
 		}
+		if len(out) >= maxLastResorts {
+			out = slices.Delete(out, 1, 2)
+		}
+		out = append(out, u)
 	}
 	return out
+}
+
+// stillServed keeps the last resorts the control server still serves: its
+// older addresses (the names its certificate still covers), the current
+// address and keep (the address being left on a move). An address it no
+// longer lists would only fail its certificate check (#964). The first entry,
+// the address the helper joined through, always stays: it is the way back
+// of last resort. An empty older list says nothing (the address was fixed by
+// hand, or there are no older ones), so nothing is dropped then.
+func stillServed(list, older []string, current, keep string) []string {
+	if len(older) == 0 || len(list) == 0 {
+		return list
+	}
+	rest := slices.DeleteFunc(slices.Clone(list[1:]), func(u string) bool {
+		return u != current && u != keep && !slices.Contains(older, u)
+	})
+	return append([]string{list[0]}, rest...)
 }
 
 // validConnect accepts a helper address as the control server sends it: wss,
@@ -141,7 +164,11 @@ func (l *links) adopt(a *proto.Address, using string) (bool, error) {
 		}
 		next.LastResortConnectURLs = withLastResorts(next.LastResortConnectURLs, using)
 	}
-	next.LastResortConnectURLs = withLastResorts(next.LastResortConnectURLs, older...)
+	keep := ""
+	if moved {
+		keep = using
+	}
+	next.LastResortConnectURLs = withLastResorts(stillServed(next.LastResortConnectURLs, older, a.ConnectURL, keep), older...)
 	if !moved && slices.Equal(next.LastResortConnectURLs, l.st.LastResortConnectURLs) {
 		return false, nil
 	}
