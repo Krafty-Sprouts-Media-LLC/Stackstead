@@ -56,6 +56,11 @@ export type HelperLink = {
 	wanted: string
 	/** The technical reason. */
 	why?: string
+	/**
+	 * The address it wanted worked before and has stopped working, and it is
+	 * on one of the older addresses it keeps for good (#955).
+	 */
+	lastResort?: boolean
 }
 
 /** The server's own firewall: which one is on, the web rules its helper added, whether 80 and 443 look closed. */

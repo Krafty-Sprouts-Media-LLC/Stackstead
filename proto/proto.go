@@ -83,6 +83,10 @@ type LinkNote struct {
 	Wanted string `json:"wanted"`
 	// Why is the technical reason, for the detail line.
 	Why string `json:"why,omitempty"`
+	// LastResort means Wanted is an address that worked before and has
+	// stopped working, and Using is one of the older addresses the helper
+	// keeps for good (issue 955), not a move still in progress.
+	LastResort bool `json:"lastResort,omitempty"`
 }
 
 // Address is the control server's current helper address. It is sent in
@@ -93,6 +97,10 @@ type Address struct {
 	ControlURL string `json:"controlUrl"`
 	// ConnectURL is wss://host:port/connect, what the helper dials.
 	ConnectURL string `json:"connectUrl"`
+	// Older are the control server's older helper addresses
+	// (wss://host:port/connect) that still reach it. The helper keeps them
+	// as a last resort for when ConnectURL stops working (issue 955).
+	Older []string `json:"older,omitempty"`
 }
 
 // Firewall kinds a helper can find.

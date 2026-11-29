@@ -137,7 +137,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 
 	reg := actions.NewRegistry(pool)
 	srvStore := servers.NewStore(pool)
-	fd := fleet.Deps{Pool: pool, Servers: srvStore, CA: ca, HelperPublicURL: cfg.HelperPublicURL, HelperURL: address.HelperURL, Now: time.Now, MetricsInterval: o.MetricsInterval, Logf: logf}
+	fd := fleet.Deps{Pool: pool, Servers: srvStore, CA: ca, HelperPublicURL: cfg.HelperPublicURL, HelperURL: address.HelperURL, HelperOlderURLs: address.HelperOlderURLs, Now: time.Now, MetricsInterval: o.MetricsInterval, Logf: logf}
 	// The deploy engine takes the helper messages the hub does not handle
 	// itself; it is made right after the hub, before any helper connects.
 	var engine *deploys.Engine

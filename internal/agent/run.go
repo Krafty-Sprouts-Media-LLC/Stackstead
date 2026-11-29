@@ -249,7 +249,7 @@ func Run(ctx context.Context, o RunOptions) error {
 				if cfg, herr = clientTLS(o.StateDir, host); herr == nil {
 					h := hello
 					if i > 0 {
-						h.Link = &proto.LinkNote{Using: cu, Wanted: cands[0], Why: err.Error()}
+						h.Link = &proto.LinkNote{Using: cu, Wanted: cands[0], Why: err.Error(), LastResort: ls.lastResort(cu)}
 					}
 					err = session(ctx, cu, cfg, h, buf, &interval, fresh, changed, rec, o.Logf, up, connected, ls)
 				}
@@ -259,7 +259,7 @@ func Run(ctx context.Context, o RunOptions) error {
 			}
 			var de *dialError
 			if errors.As(err, &de) && i+1 < len(cands) {
-				o.Logf("Could not reach the control server at %s (%v). Trying its old address %s.", cu, err, cands[i+1])
+				o.Logf("Could not reach the control server at %s (%v). Trying its older address %s.", cu, err, cands[i+1])
 				continue
 			}
 			break

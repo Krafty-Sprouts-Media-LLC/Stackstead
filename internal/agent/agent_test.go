@@ -50,6 +50,7 @@ type brain struct {
 	moved   string           // the helper address the control server now gives out, once it moved
 	extra   []string         // names the helper port's certificate also covers, once it moved
 	msgs    []proto.Envelope // messages the hub passed to OnMessage
+	live    []net.Conn       // helper connections taken over by websockets
 }
 
 func newBrain(t *testing.T, hosts ...string) *brain {
@@ -110,7 +111,13 @@ func (b *brain) serve(ln net.Listener) {
 	join := fleet.JoinHandler(fleet.Deps{Pool: b.pool, Servers: servers.NewStore(b.pool), CA: b.ca, HelperPublicURL: b.control, HelperURL: b.helperURL, Now: time.Now})
 	mux.Handle("POST /join", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { b.joins.Add(1); join.ServeHTTP(w, r) }))
 	mux.Handle("GET /connect", b.hub.ConnectHandler())
-	srv := &http.Server{Handler: mux, TLSConfig: cfg}
+	srv := &http.Server{Handler: mux, TLSConfig: cfg, ConnState: func(c net.Conn, st http.ConnState) {
+		if st == http.StateHijacked {
+			b.mu.Lock()
+			b.live = append(b.live, c)
+			b.mu.Unlock()
+		}
+	}}
 	b.mu.Lock()
 	b.srv = srv
 	b.mu.Unlock()
@@ -124,6 +131,18 @@ func (b *brain) stop() {
 	b.mu.Unlock()
 	if srv != nil {
 		_ = srv.Close()
+	}
+}
+
+// drop cuts every helper connection without a goodbye, as a network fault
+// would (http.Server.Close leaves websocket connections open).
+func (b *brain) drop() {
+	b.mu.Lock()
+	live := b.live
+	b.live = nil
+	b.mu.Unlock()
+	for _, c := range live {
+		_ = c.Close()
 	}
 }
 

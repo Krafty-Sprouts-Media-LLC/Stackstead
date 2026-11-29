@@ -175,13 +175,22 @@ func (h *Hub) welcome(id uuid.UUID) proto.Welcome {
 	return w
 }
 
-// address is the current helper address, or nil when none is known.
+// address is the current helper address, with the older ones that still
+// work, or nil when none is known.
 func (h *Hub) address() *proto.Address {
 	u := h.d.helperURL()
 	if u == "" {
 		return nil
 	}
-	return &proto.Address{ControlURL: u, ConnectURL: connectURL(u)}
+	a := &proto.Address{ControlURL: u, ConnectURL: connectURL(u)}
+	if h.d.HelperOlderURLs != nil {
+		for _, o := range h.d.HelperOlderURLs() {
+			if c := connectURL(o); c != "" && c != a.ConnectURL {
+				a.Older = append(a.Older, c)
+			}
+		}
+	}
+	return a
 }
 
 // AnnounceAddress tells every connected helper the current helper address,
