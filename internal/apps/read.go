@@ -402,8 +402,14 @@ func isDatabaseAddress(name string) bool {
 var (
 	// localValue is an address of the machine the file was written on.
 	// 0.0.0.0 is left out on purpose: on a server it means "listen on every
-	// address", which is what HOST=0.0.0.0 should keep saying (#928).
+	// address", which is what HOST=0.0.0.0 should keep saying (#928). Inside
+	// a URL it is caught by zeroInURL below.
 	localValue = regexp.MustCompile(`(?i)(^|[/@=\s])(localhost|127(\.\d{1,3}){3}|\[?::1\]?)([:/\s?]|$)`)
+	// zeroInURL is 0.0.0.0 as the host of a URL: there it makes the container
+	// connect to itself, so it is marked like localhost. The same 0.0.0.0 in
+	// a host or bind variable (HOST=0.0.0.0, BIND_ADDR=0.0.0.0:8080) stays a
+	// default (#957).
+	zeroInURL = regexp.MustCompile(`(?i)://([^/@\s]*@)?0\.0\.0\.0([:/\s?]|$)`)
 	// placeholderValue is a stand-in a developer meant to be replaced. A
 	// <name> counts only when it is the whole value, so a sender such as
 	// "Acme <hello@acme.com>" stays a default.
@@ -414,7 +420,7 @@ var (
 // server: it never points at the file's author's own computer, and is never
 // a placeholder (#899).
 func usable(value string) bool {
-	return !localValue.MatchString(value) && !placeholderValue.MatchString(value)
+	return !localValue.MatchString(value) && !zeroInURL.MatchString(value) && !placeholderValue.MatchString(value)
 }
 
 func prefix(name string) string {

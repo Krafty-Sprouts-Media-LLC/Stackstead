@@ -1,6 +1,6 @@
 // The version a person reads: the tag, then the digest shortened like a commit.
 import { describe, expect, it } from 'vitest'
-import { versionLabel } from '@/lib/version'
+import { deployVersion, versionLabel } from '@/lib/version'
 
 const DIGEST = 'e831a13f71cc350cde748aa7a0e952744cf842bf0e08eba0a3c49fe61d2445e9'
 
@@ -21,5 +21,18 @@ describe('versionLabel', () => {
 	})
 	it('shows only the digest when the tag has no name', () => {
 		expect(versionLabel(`@sha256:${DIGEST}`)).toBe('e831a13')
+	})
+})
+
+describe('deployVersion', () => {
+	it('shows the commit of a Git deploy', () => {
+		expect(deployVersion({ tag: `latest@sha256:${DIGEST}`, source: 'git', commit: '4f2a9c81d0aa' })).toBe(
+			'4f2a9c8',
+		)
+	})
+	it('shows the tag and digest of an image deploy, even with a commit left on it', () => {
+		expect(deployVersion({ tag: `latest@sha256:${DIGEST}`, source: 'image', commit: '4f2a9c81d0aa' })).toBe(
+			'latest · e831a13',
+		)
 	})
 })

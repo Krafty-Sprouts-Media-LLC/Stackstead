@@ -327,6 +327,10 @@ func (u *Users) makeMissing(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
+// activeUserIndex is the unique index that lets an app have one active user
+// in a database: a clash on it means another caller already holds the row.
+const activeUserIndex = "database_users_active"
+
 // maxNameTries is how many names a make tries when the database already
 // has users by those names (ones Stackstead did not make).
 const maxNameTries = 5
@@ -349,12 +353,23 @@ func (u *Users) makeOne(ctx context.Context, ws, dbID, appID uuid.UUID) error {
 	err = u.Pool.QueryRow(ctx, `select id, name from database_users where database_id = $1 and service_id = $2 and active and made_at is null`,
 		dbID, appID).Scan(&id, &name)
 	if errors.Is(err, pgx.ErrNoRows) {
-		id, name, err = u.pending(ctx, t, nil)
+		// Two apps may pick the same name at the same moment (my-shop and
+		// my_shop both become my_shop). The loser of that race has no row, so
+		// it picks again, now seeing the winner's name (#957).
+		for try := 0; ; try++ {
+			id, name, err = u.pending(ctx, t, nil)
+			var pe *pgconn.PgError
+			if !errors.As(err, &pe) || pe.Code != "23505" || pe.ConstraintName == activeUserIndex || try == maxNameTries {
+				break
+			}
+		}
 	}
 	var pe *pgconn.PgError
-	if errors.As(err, &pe) && pe.Code == "23505" {
+	if errors.As(err, &pe) && pe.Code == "23505" && pe.ConstraintName == activeUserIndex {
 		// Try again and the once-a-minute loop met here: the other one has
 		// the row and makes the user, so this one has nothing to do (#931).
+		// Only this clash means that: a clash on (database_id, name) means
+		// this app has no row yet, so it is an error, never "fine" (#957).
 		return nil
 	}
 	if err != nil {
