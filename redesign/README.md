@@ -3018,3 +3018,4 @@ The owner: "some of the options/settings/configurations were not properly built/
 
 **Drawn:** `v6/views/settings2.js`, at `#/app/<app>/settings-2` (a part: `#/app/<app>/settings-2/<part>:<group>`). The first version stays at `#/app/<app>/settings`. **Verdict: chosen** (owner, 2026-11-29: "It's good").
 **Still to draw after a verdict:** the database link in Variables v2 goes to its part's settings; the parts map offers Settings beside Logs and Variables; the Stackstead way leaves the tab row for a card on Overview.
+**Added after the verdict (owner, 2026-11-29, "Yes, add it"):** a Backups group under The app: which workspace plan the app follows (changed on Backups), the parts it includes, and PostgreSQL's every-change saving. Each data part's Backups says "In <app>'s plan". A part's panel on Overview opens Logs v2 on that part, Terminal on that part, and its Settings.

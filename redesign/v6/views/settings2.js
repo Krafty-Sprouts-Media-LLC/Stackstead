@@ -25,6 +25,11 @@ function s2Thing(a, p) {
 	if (!p.external && p.memLimit == null) Object.assign(p, { memLimit: 512, mem: 240, copies: 1 })
 	return (S.s2[id] ??= { id, app: a, part: p, name: p.name, set: {} })
 }
+/** The backup plan an app follows (the workspace's plans, made on Backups). */
+const s2Plan = (a) => (a.id === 'countlytics' ? { name: 'Every 6 hours', what: 'keep 4 a day for 7 days' } : { name: 'Nightly', what: '03:00, keep 7 daily and 4 weekly' })
+/** The parts whose data is backed up; PostgreSQL also keeps every change. */
+const s2Kept = (a) => a.parts.filter((p) => !p.external && (p.managed || p.diskGb))
+const s2Pitr = (p) => p.kind === 'db' && p.managed && /PostgreSQL/.test(p.name)
 /** Which kind of settings a part has. */
 function s2Scope(p) {
 	if (p.external) return 'pext'
@@ -77,6 +82,16 @@ SETTINGS.app2 = [
 		{ k: 'replace', label: 'A newer push replaces an older one', type: 'switch', def: true, apply: 'now' },
 		{ k: 'hold', label: 'Hold deploys', type: 'pick', def: 'no', apply: 'now', opts: () => [['no', 'Not held'], ['1h', 'For 1 hour'], ['9', 'Until 09:00'], ['me', 'Until I say']], tip: 'Pushes wait instead of deploying. Times are yours (' + tzOffset() + ').' },
 	] },
+	// Backups (owner, 2026-11-29): plans are the workspace's, made on Backups;
+	// each app follows one, with the parts it includes. Here: which, and a link.
+	{ id: 'backups', name: 'Backups', icon: 'shield', lines: (a) => {
+		const kept = s2Kept(a)
+		return [
+			{ k: 'plan', label: 'Follows', type: 'action', cta: 'Change on Backups', hint: s2Plan(a).name + ': ' + s2Plan(a).what, run: () => go('backups'), tip: 'Plans are made once for the workspace, on Backups. Each app follows one.' },
+			{ k: 'incl', label: 'Includes', type: 'info', value: kept.length ? kept.map((p) => p.name).join(', ') : 'Nothing to back up', tip: 'Parts that keep data. Which ones are chosen on Backups, with the plan.' },
+			...(kept.some(s2Pitr) ? [{ k: 'pitr', label: 'Every change', type: 'info', value: 'PostgreSQL, any second back', tip: 'Alongside the plan, PostgreSQL saves every change as it happens.' }] : []),
+		]
+	} },
 	{ id: 'notify', name: 'Notifications', icon: 'bell', lines: [
 		{ k: 'nwhere', label: 'Its outages go to', type: 'info', value: 'Krafty Ops on Telegram, and email', hint: 'From the workspace', tip: 'Where alerts go is set once for the workspace.' },
 		{ k: 'less', label: 'This app matters less', type: 'switch', def: false, apply: 'now', tip: 'Its outages wait for the morning instead of waking you. Data at risk still wakes.' },
@@ -150,7 +165,7 @@ SETTINGS.pdb = [
 		]
 	} },
 	{ id: 'backups', name: 'Backups', icon: 'shield', lines: (t) => [
-		{ k: 'bk', label: 'Backups', type: 'action', cta: 'Open Backups', hint: 'Nightly to R2, and every change', run: () => go('backups'), tip: 'When and how long are set on Backups, in one place.' },
+		{ k: 'bk', label: 'Backed up', type: 'action', cta: 'Open Backups', hint: 'In ' + t.app.name + '’s plan, ' + s2Plan(t.app).name + (s2Pitr(t.part) ? ', plus every change' : ''), run: () => go('backups'), tip: s2Pitr(t.part) ? 'With the plan’s copies, every change is saved as it happens, so it can go back to any second.' : 'Copied with the rest of ' + t.app.name + ', as its plan says.' },
 	] },
 	s2Danger('database', s2StopPart, s2DelPart),
 ]

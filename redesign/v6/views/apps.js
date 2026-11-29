@@ -190,7 +190,7 @@ function partDetail(a, p) {
 	const usr = p.kind === 'db' && p.managed ? `<p class="small muted" style="margin-top:12px">${esc(a.name)} signs in as <code class="mono">${esc(a.id)}_web</code>, its own user · <span class="ok-t">signed in 2 minutes ago</span></p>` : ''
 	return `<div class="pdetail" aria-label="${esc(p.name)}">
 		<div class="pdetail-h">${ic(partIcon(p))}<b>${esc(p.name)}</b><span class="muted small">${esc(p.tech)}</span>${p.external ? '' : stateHTML(st)}<span class="spacer"></span>
-			${p.external ? `<a class="btn ghost xs" href="#/app/${a.id}/variables-2">${ic('braces')}Its keys</a>` : `${p.kind === 'db' && p.managed ? `<button class="btn ghost xs" data-act="lookInside">${ic('database')}Look inside</button>` : ''}<a class="btn ghost xs" href="#/app/${a.id}/logs" data-act="logPartGo" data-a="${p.id}">${ic('logs')}Logs</a><a class="btn ghost xs" href="#/app/${a.id}/terminal" data-act="termPartGo" data-a="${p.id}">${ic('terminal')}Terminal</a><a class="btn ghost xs" href="#/app/${a.id}/settings-2/${p.id}">${ic('sliders')}Settings</a><button class="btn ghost xs" data-act="restartPart" data-a="${k}">${ic('refresh')}Restart</button>`}
+			${p.external ? `<a class="btn ghost xs" href="#/app/${a.id}/variables-2">${ic('braces')}Its keys</a>` : `${p.kind === 'db' && p.managed ? `<button class="btn ghost xs" data-act="lookInside">${ic('database')}Look inside</button>` : ''}<a class="btn ghost xs" href="#/app/${a.id}/logs-2" data-act="logPartGo" data-a="${p.id}">${ic('logs')}Logs</a><a class="btn ghost xs" href="#/app/${a.id}/terminal" data-act="termPartGo" data-a="${p.id}">${ic('terminal')}Terminal</a><a class="btn ghost xs" href="#/app/${a.id}/settings-2/${p.id}">${ic('sliders')}Settings</a><button class="btn ghost xs" data-act="restartPart" data-a="${k}">${ic('refresh')}Restart</button>`}
 			<button class="btn ghost icon sm" data-act="selPart" data-a="${k}" aria-label="Close" data-tip="Close">${ic('x')}</button></div>
 		${pr ? `<p class="small bad-t" style="margin-top:8px">${ic('alert','sm')} ${esc(pr.title)}. Its fix is at the top of the page.</p>` : ''}
 		${p.external ? ext : `<div class="pgrid">
@@ -203,7 +203,8 @@ function partDetail(a, p) {
 	</div>`
 }
 ACT.restartPart = (k) => { const [aid, pid] = k.split('|'), p = partOf(appOf(aid), pid); p.status = 'restarting'; toast('Restarting ' + p.name, p.kind === 'web' && p.copies > 1 ? 'One copy at a time, so it keeps answering.' : 'Back in a few seconds.'); setTimeout(() => { if (p.status === 'restarting') p.status = 'running'; render() }, 2400); render() }
-ACT.logPartGo = (pid) => { S.ui.logPart = pid }
+// Logs opens its second version (chosen) on this part (#904).
+ACT.logPartGo = (pid) => { S.ui.logPart = pid; l2ui().part = pid }
 ACT.lookInside = () => toast('Look inside opens beside the page', 'Tables, largest first, and a question in SQL that only reads.', 'brand')
 ACT.termPartGo = (pid) => { S.ui.termPart[R.id] = pid }
 
