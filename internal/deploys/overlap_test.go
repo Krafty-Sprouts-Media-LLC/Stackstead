@@ -427,3 +427,69 @@ func TestEntries_ReadsTheHistoryAWindowAtATime(t *testing.T) {
 		t.Fatalf("failed deploys %+v, want the oldest", l.Deploys)
 	}
 }
+
+// A registry deploy of Worker made while an app deploy of Web and Worker is
+// on Web waits for the whole app deploy, then runs, so the newer image is the
+// one live at the end (#988). Before, it found Worker free, ran first, and
+// the app deploy's own Worker deployment then put the older version back.
+func TestOverlap_AutomaticDeployWaitsForTheWholeAppDeploy(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	worker := f.worker(t)
+	ctx := context.Background()
+	gate := make(chan struct{})
+	h.mu.Lock()
+	h.gate[proto.JobStart] = gate
+	h.mu.Unlock()
+	out := f.must(t, dev, "deploy.start_app", map[string]any{"environmentId": f.env})
+	batch := out["deploymentIds"].([]uuid.UUID)
+	if len(batch) < 2 {
+		t.Fatalf("the app deploy has %d deployments, want web and worker", len(batch))
+	}
+	waitFor(t, func() bool {
+		d, _ := deploys.Get(ctx, f.pool, f.ws, batch[0])
+		return d.Status == deploys.StatusRunning
+	})
+	later, err := e.Deploy(ctx, deploys.Request{WorkspaceID: f.ws, Actor: dev, ServiceID: &worker, Tag: "v4", Trigger: deploys.TriggerRegistry})
+	if err != nil {
+		t.Fatalf("the registry deploy of worker: %v; want it to wait, not be refused", err)
+	}
+	// It must not start while the app deploy still has worker to do.
+	time.Sleep(500 * time.Millisecond)
+	if d, _ := deploys.Get(ctx, f.pool, f.ws, later); d.Status != deploys.StatusQueued {
+		t.Fatalf("the registry deploy of worker is %s while the app deploy is on web; want queued", d.Status)
+	}
+	h.mu.Lock()
+	delete(h.gate, proto.JobStart)
+	h.mu.Unlock()
+	close(gate)
+	wctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	var batchEnd time.Time
+	for _, id := range batch {
+		d, err := e.Wait(wctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.FinishedAt != nil && d.FinishedAt.After(batchEnd) {
+			batchEnd = *d.FinishedAt
+		}
+	}
+	d, err := e.Wait(wctx, later)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Status != deploys.StatusSucceeded {
+		t.Fatalf("the registry deploy of worker ended %s (%s), want succeeded", d.Status, d.Reason)
+	}
+	if d.StartedAt == nil || d.StartedAt.Before(batchEnd) {
+		t.Fatalf("the registry deploy started %v, before the app deploy ended %v", d.StartedAt, batchEnd)
+	}
+	var live string
+	if err := f.pool.QueryRow(ctx, `select coalesce(live_tag, '') from services where id = $1`, worker).Scan(&live); err != nil {
+		t.Fatal(err)
+	}
+	if live != "v4" {
+		t.Fatalf("worker is live on %q at the end, want v4 (the newer image)", live)
+	}
+}
