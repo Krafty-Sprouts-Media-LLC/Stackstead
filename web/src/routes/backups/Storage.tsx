@@ -115,7 +115,7 @@ function StorageDialog({
 				onOpenChange(o)
 			}}
 		>
-			<DialogContent className="sm:max-w-lg">
+			<DialogContent className="sm:max-w-md">
 				<DialogHeader>
 					<DialogTitle>{editing ? `Edit ${editing.name}` : 'Add storage'}</DialogTitle>
 					<DialogDescription>
@@ -176,6 +176,16 @@ function StorageDialog({
 					/>
 					{error && <FormError>{error}</FormError>}
 					<DialogFooter>
+						<Button
+							type="button"
+							variant="ghost"
+							onClick={() => {
+								setSeeded(null)
+								onOpenChange(false)
+							}}
+						>
+							Cancel
+						</Button>
 						<Button type="submit" disabled={save.isPending}>
 							{save.isPending ? 'Testing…' : 'Save and test'}
 						</Button>

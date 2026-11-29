@@ -345,6 +345,25 @@ describe('Backups', () => {
 		expect(tests).toHaveLength(1)
 	})
 
+	it('the add storage dialog has Cancel beside Save and test, at the width of the v6 dialog (#886)', async () => {
+		api('owner')
+		const sheet = await panel('bk-store')
+		await userEvent.click(await within(sheet).findByRole('button', { name: /Add storage/ }))
+		const dialog = await screen.findByRole('dialog', { name: 'Add storage' })
+		expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
+		expect(dialog.className).toMatch(/sm:max-w-md\b/)
+		expect(dialog.className).not.toMatch(/sm:max-w-lg/)
+	})
+
+	it('the policy dialog has Cancel beside Save policy, at the width of the v6 dialog (#886)', async () => {
+		api('owner')
+		const sheet = await panel('bk-policies')
+		await userEvent.click(await within(sheet).findByRole('button', { name: 'New policy' }))
+		const dialog = await screen.findByRole('dialog', { name: 'New policy' })
+		expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
+		expect(dialog.className).toMatch(/sm:max-w-md\b/)
+	})
+
 	it('show recovery key is only for owners', async () => {
 		api('admin')
 		const dialog = await panel('bk-key')
