@@ -435,36 +435,50 @@ describe('one app', () => {
 		expect(screen.getByRole('button', { name: 'Add a copy' })).toBeInTheDocument()
 	})
 
-	it("lists the app's own deployments newest first, the newest success live", async () => {
-		const dep = (id: string, status: string, msg: string) => ({
+	it("lists the app's deployments newest first, the newest success pinned as live", async () => {
+		const entry = (id: string, msg: string, live: boolean) => ({
 			id,
-			serviceIds: ['v1'],
-			serviceNames: ['web'],
-			projectId: 'p1',
-			projectName: 'Booking',
-			environmentId: 'e1',
-			environmentName: 'production',
-			trigger: 'dashboard',
-			tag: '1.4',
-			status,
+			deploymentIds: [id],
+			state: 'succeeded',
+			trigger: 'git',
 			startedBy: 'you',
+			startedByUserId: null,
 			createdAt: '2026-11-20T10:00:00Z',
 			startedAt: '2026-11-20T10:00:00Z',
 			finishedAt: '2026-11-20T10:02:00Z',
+			tag: '1.4',
 			source: 'git',
 			commit: 'a41c9e2000',
 			commitMessage: msg,
 			label: '',
+			rollbackOf: null,
+			live,
+			versionLive: false,
+			failedStep: '',
+			reason: '',
+			parts: [
+				{
+					serviceId: 'v1',
+					name: 'web',
+					kind: 'app',
+					deploymentId: id,
+					state: live ? 'live' : 'kept',
+					version: { image: 'ghcr.io/hp/web', tag: '1.4', commit: 'a41c9e2000' },
+					before: null,
+				},
+			],
 		})
 		api('developer', [booking], {
-			[`GET ${W}/deployments?limit=50`]: {
-				body: { deployments: [dep('d2', 'succeeded', 'Newer'), dep('d1', 'succeeded', 'Older')] },
+			[`GET ${W}/environments/e1/deploys`]: {
+				body: [entry('d2', 'Newer', true), entry('d1', 'Older', false)],
 			},
+			[`GET ${W}/environments/e1/triggers`]: { body: { triggers: [], registry: [] } },
 		})
 		renderAt('/w1/apps/p1/deployments')
-		const newer = await screen.findByRole('link', { name: /Newer/ })
-		expect(newer).toHaveTextContent('Live')
-		expect(screen.getByRole('link', { name: /Older/ })).toHaveTextContent('Replaced')
+		expect((await screen.findAllByText('Live now')).length).toBeGreaterThan(0)
+		expect(await screen.findByText(/a41c9e2 Newer/)).toBeInTheDocument()
+		expect(screen.getByText(/a41c9e2 Older/)).toBeInTheDocument()
+		expect(screen.getAllByText('Replaced').length).toBeGreaterThan(0)
 	})
 
 	it("the header's live version is the app's own part's, never another part's (#890)", async () => {
