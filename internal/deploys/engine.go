@@ -147,6 +147,7 @@ type Engine struct {
 	mu      sync.Mutex
 	jobs    map[string]chan proto.JobResult
 	locks   map[uuid.UUID]chan struct{} // one deploy per service at a time
+	held    map[uuid.UUID]bool          // deployments whose app deploy holds their parts' locks (#988)
 	reqs    map[uuid.UUID]Request
 	done    map[uuid.UUID]chan struct{}
 	actuals map[uuid.UUID]proto.Actual
@@ -194,7 +195,7 @@ func NewEngine(ctx context.Context, d EngineDeps) (*Engine, error) {
 		return nil, err
 	}
 	return &Engine{d: d, jobs: map[string]chan proto.JobResult{}, locks: map[uuid.UUID]chan struct{}{},
-		reqs: map[uuid.UUID]Request{}, done: map[uuid.UUID]chan struct{}{}, actuals: map[uuid.UUID]proto.Actual{},
+		held: map[uuid.UUID]bool{}, reqs: map[uuid.UUID]Request{}, done: map[uuid.UUID]chan struct{}{}, actuals: map[uuid.UUID]proto.Actual{},
 		steps: NewSteps(d.Pool, d.Box), builds: map[string]stepID{}, runs: map[uuid.UUID]*runState{},
 		logs: map[string]func(proto.JobLog){}}, nil
 }
@@ -795,13 +796,20 @@ func (e *Engine) run(id uuid.UUID) {
 	}
 	// The commit's checks on GitHub show it queued from now on.
 	r.reportStart(bg)
-	release, err := e.lock(ctx, d.ServiceIDs, func() { r.trigger(OutcomeQueued, "waiting for the deploy that is running to finish") })
-	if err != nil {
-		reason, _ := stopReason(ctx, err)
-		r.reportCancel(bg, reason)
-		return
+	// A part of an app's deploy runs under the locks its app deploy took for
+	// every part up front (startInOrder, #988); anything else takes its own.
+	e.mu.Lock()
+	byBatch := e.held[id]
+	e.mu.Unlock()
+	if !byBatch {
+		release, err := e.lock(ctx, d.ServiceIDs, func() { r.trigger(OutcomeQueued, "waiting for the deploy that is running to finish") })
+		if err != nil {
+			reason, _ := stopReason(ctx, err)
+			r.reportCancel(bg, reason)
+			return
+		}
+		defer release()
 	}
-	defer release()
 	// Claimed only if still queued: one replaced or cancelled while it
 	// waited stays as it is.
 	tag, err := e.d.Pool.Exec(bg, `update deployments set status = 'running', started_at = coalesce(started_at, now())
