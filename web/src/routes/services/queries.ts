@@ -101,6 +101,10 @@ export type VarEntry = {
 	value?: string
 	asFile?: string
 	limitedTo?: string[]
+	/** Which parts reach it: every part, some named parts, or one part (#900). */
+	scope?: 'all' | 'parts' | 'part'
+	/** Copied from the repository's example file (Add an app). */
+	fromExample?: boolean
 	version: number
 	/** What the next deploy changes. */
 	pending?: 'added' | 'changed' | 'deleted'

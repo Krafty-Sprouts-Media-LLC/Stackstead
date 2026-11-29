@@ -80,6 +80,8 @@ SCREENS['app-logs-2'] = {
 }
 SCREENS['app-terminal'] = tab('terminal')
 SCREENS['app-variables'] = tab('variables')
+// #900: one Variables list, each variable once, with the part picker (vars2.js).
+SCREENS['app-variables-2'] = { ...tab('variables'), v6: '#/app/teme/variables-2' }
 SCREENS['app-domains'] = tab('domains')
 SCREENS['app-settings'] = tab('settings')
 SCREENS['app-way'] = tab('way')
