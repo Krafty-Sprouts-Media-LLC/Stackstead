@@ -114,7 +114,7 @@ function api(role: Role, projects: Project[], extra: Record<string, Reply | ((b:
 }
 
 describe('project sections (backups, shared variables, settings)', () => {
-	it('shared variables: listed with secrets as set, and a new one is staged for the whole environment', async () => {
+	it('variables: one list, secrets as dots, a part-only one labelled, and a new one is staged for every part', async () => {
 		const calls = api('developer', [booking], {
 			'GET /api/v1/workspaces/w1/environments/e1/variables': {
 				body: {
@@ -136,17 +136,17 @@ describe('project sections (backups, shared variables, settings)', () => {
 			'POST /api/v1/workspaces/w1/environments/e1/variables': { body: { id: 'x4' } },
 		})
 		renderAt('/w1/apps/p1/variables')
-		const panel = await screen.findByRole('region', { name: 'Shared by every part' })
-		const row = (await within(panel).findByText('MAIL_PASSWORD')).closest('li') as HTMLElement
-		expect(within(row).getByText('set')).toBeInTheDocument()
-		expect(within(panel).getByText('production')).toBeInTheDocument()
-		// A service's own variable belongs on that service's page, not here.
-		expect(within(panel).queryByText('ONLY_WEB')).not.toBeInTheDocument()
-		await userEvent.click(within(panel).getByRole('button', { name: 'Add' }))
-		const dialog = await screen.findByRole('dialog')
-		await userEvent.type(within(dialog).getByLabelText('Name'), 'TZ')
-		await userEvent.type(within(dialog).getByLabelText('Value'), 'Europe/Berlin')
-		await userEvent.click(within(dialog).getByRole('button', { name: 'Stage variable' }))
+		const row = (await screen.findByText('MAIL_PASSWORD')).closest('li') as HTMLElement
+		expect(within(row).getByText('••••••••••••')).toBeInTheDocument()
+		expect(
+			within(screen.getByText('APP_ENV').closest('li') as HTMLElement).getByText('production'),
+		).toBeInTheDocument()
+		// One list: a part's own variable is here too, labelled with its part (#900).
+		const only = (await screen.findByText('ONLY_WEB')).closest('li') as HTMLElement
+		expect(within(only).getByText(/ only$/)).toBeInTheDocument()
+		await userEvent.type(screen.getByLabelText('Name'), 'TZ')
+		await userEvent.type(screen.getByLabelText('Value'), 'Europe/Berlin')
+		await userEvent.click(screen.getByRole('button', { name: 'Add' }))
 		await waitFor(() =>
 			expect(
 				calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/environments/e1/variables')
