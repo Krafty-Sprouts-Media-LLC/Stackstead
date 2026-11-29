@@ -161,9 +161,18 @@ func (r *Reconciler) WALStates() []proto.WALState {
 		}
 		id, tl, _ := strings.Cut(k, string(filepath.Separator))
 		st := proto.WALState{ServiceID: id, Timeline: tl}
-		if s.archive != nil {
+		switch {
+		case s.archive != nil:
 			st.Prefix = s.archive.Prefix
-		} else if s.err != nil {
+		case s.oldTL:
+			// An old timeline (#995) is said under its own place only: with no
+			// place the control server would put its counts and error on the
+			// open generation, the database's current history.
+			if s.was == "" {
+				continue
+			}
+			st.Prefix = s.was
+		case s.err != nil:
 			st.LastError = s.err.Error()
 		}
 		var oldest time.Time
@@ -185,6 +194,29 @@ func (r *Reconciler) WALStates() []proto.WALState {
 		r.spoolMu.Unlock()
 		out = append(out, st)
 	}
+	// A drop of a timeline no longer spooled (an old one, #995) is still
+	// said for a week, so the control server learns of the gap.
+	now := r.now()
+	r.spoolMu.Lock()
+	if r.sends == nil {
+		r.sends = r.loadGuard()
+	}
+	var gone []string
+	for k, w := range r.sends {
+		if _, ok := spools[k]; !ok && !w.DroppedAt.IsZero() && now.Sub(w.DroppedAt) < 7*24*time.Hour {
+			gone = append(gone, k)
+		}
+	}
+	slices.Sort(gone)
+	for _, k := range gone {
+		w := r.sends[k]
+		id, tl, _ := strings.Cut(k, string(filepath.Separator))
+		// Said under its own place (never none: that would land on the open
+		// generation); an unknown place matches no generation, so nothing ends.
+		out = append(out, proto.WALState{ServiceID: id, Timeline: tl, Prefix: w.DroppedPrefix,
+			DroppedAt: w.DroppedAt, Dropped: w.Dropped, DroppedPrefix: w.DroppedPrefix})
+	}
+	r.spoolMu.Unlock()
 	return out
 }
 
@@ -222,8 +254,8 @@ func (r *Reconciler) GuardSpools(ctx context.Context) {
 		r.spoolMu.Lock()
 		w := r.send(k)
 		w.DroppedAt, w.Dropped = now, dropped
-		if s.archive != nil {
-			w.DroppedPrefix = s.archive.Prefix
+		if p := s.dropPrefix(k); p != "-" {
+			w.DroppedPrefix = p
 		} else if w.DroppedPrefix == "" {
 			w.DroppedPrefix = "-" // nowhere yet: a later place still starts afresh
 		}
