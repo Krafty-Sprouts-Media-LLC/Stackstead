@@ -3,7 +3,7 @@
 // variables. On, Stackstead fills the mail variables its framework reads,
 // with the workspace's key for apps, at the next deploy. A mail variable the
 // app sets itself replaces the whole set, and the line says so.
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
 import { Go } from '@/components/link'
@@ -21,11 +21,19 @@ export type AppMail = {
 	line: string
 }
 
-export function MailSwitch({ serviceId }: { serviceId: string }) {
+/** The switch for one part. `label` names the part when several stand together. */
+/** The query for one part's mail setting, shared by its switch and the Variables tab's Mail section. */
+export const appMailQuery = (ws: string, serviceId: string) =>
+	queryOptions({
+		queryKey: ['service-mail', ws, serviceId],
+		queryFn: () => api<AppMail>(`/api/v1/workspaces/${ws}/services/${serviceId}/mail`),
+	})
+
+export function MailSwitch({ serviceId, label }: { serviceId: string; label?: string }) {
 	const w = useCurrentWorkspace()
 	const qc = useQueryClient()
 	const path = `/api/v1/workspaces/${w.id}/services/${serviceId}/mail`
-	const q = useQuery({ queryKey: ['service-mail', w.id, serviceId], queryFn: () => api<AppMail>(path) })
+	const q = useQuery(appMailQuery(w.id, serviceId))
 	const set = useMutation({
 		mutationFn: (on: boolean) => api(path, { method: 'PUT', body: { on } }),
 		onSuccess: (_, on) => {
@@ -41,6 +49,7 @@ export function MailSwitch({ serviceId }: { serviceId: string }) {
 	const canChange = atLeast(w.role, 'developer') && (m.ready || m.on)
 	return (
 		<div className="mb-3 rounded-lg border px-4 py-3">
+			{label && <p className="mb-1 text-note text-ink-3">{label}</p>}
 			<div className="flex items-center justify-between gap-4">
 				<label htmlFor={`mail-${serviceId}`} className="font-medium">
 					Send email through the workspace’s mail

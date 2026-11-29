@@ -1,0 +1,372 @@
+// The Variables tab, rendered (#975, #970, #969): the groups and what each row
+// says (where it comes from, its own over a shared one, what it was), the
+// warnings, Change as a real form, Undo, Remove, Reveal, the role gate, Add
+// (one name, and a whole .env pasted) and Edit as .env. A viewer never reaches
+// this tab (the router keeps Variables to developers and above).
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it } from 'vitest'
+import type { Role } from '@/api/types'
+import { ME, mockApi, type Reply, renderAt } from '@/test/app'
+
+const W = '/api/v1/workspaces/w1'
+
+afterEach(cleanup)
+
+const svc = (id: string, name: string, kind = 'app') => ({
+	id,
+	name,
+	kind,
+	status: 'running',
+	image: 'x',
+	tag: 'v1',
+	groupId: null,
+})
+const mapPart = (id: string, name: string, role: string, over = {}) => ({
+	id,
+	name,
+	kind: role === 'database' ? 'database' : 'app',
+	role,
+	replicas: 1,
+	status: 'running',
+	port: role === 'web' ? 3000 : 0,
+	public: role === 'web',
+	domains: [],
+	memBytes: 0,
+	limitBytes: 0,
+	cpuPct: null,
+	reaches: [],
+	...over,
+})
+const project = {
+	id: 'p1',
+	name: 'Telema',
+	createdAt: '2026-11-01T10:00:00Z',
+	environments: [
+		{
+			id: 'e1',
+			name: 'production',
+			serverId: 'sv1',
+			serverName: 'edge-01',
+			services: [svc('web', 'web'), svc('worker', 'worker'), svc('pg', 'PostgreSQL 18', 'database')],
+		},
+	],
+}
+const v = (id: string, name: string, over = {}) => ({
+	id,
+	name,
+	serviceId: null,
+	scope: 'all',
+	secret: false,
+	set: true,
+	value: '',
+	version: 1,
+	...over,
+})
+const VARS = [
+	v('v-need', 'GOOGLE_CLIENT_ID', { set: false }),
+	v('v-secret', 'BETTER_AUTH_SECRET', { secret: true, value: undefined }),
+	v('v-bucket', 'S3_BUCKET', { value: 'telema-files', pending: 'changed' }),
+	v('v-log', 'LOG_LEVEL', { value: 'info' }),
+	v('v-log-w', 'LOG_LEVEL', { value: 'debug', serviceId: 'worker', scope: 'part' }),
+	v('v-local', 'REDIS_HOST', { value: 'localhost:6379' }),
+	v('v-public', 'PUBLIC_URL', { value: 'https://other.example.com', pending: 'added' }),
+	v('v-old', 'OLD_FLAG', { value: '1', pending: 'deleted' }),
+	v('v-ex', 'S3_REGION', { value: 'auto', fromExample: true }),
+]
+const AUTO = [
+	{ name: 'DATABASE_URL', source: 'automatic', secret: true },
+	{ name: 'PORT', source: 'automatic', value: '3000' },
+]
+
+const MAP = {
+	environment: { id: 'e1', name: 'production', serverId: 'sv1', serverName: 'edge-01' },
+	environments: [{ id: 'e1', name: 'production' }],
+	parts: [
+		mapPart('web', 'web', 'web'),
+		mapPart('worker', 'worker', 'worker'),
+		mapPart('pg', 'PostgreSQL 18', 'database'),
+	],
+}
+
+/** The API for a person with role, on Telema's Variables. */
+function api(role: Role, extra: Record<string, Reply | ((b: unknown) => Reply)> = {}) {
+	return mockApi({
+		'GET /api/v1/setup/status': { body: { needed: false } },
+		'GET /api/v1/me': { body: { user: ME.user, workspaces: [{ id: 'w1', name: 'Harbour & Pine', role }] } },
+		[`GET ${W}/projects`]: { body: { projects: [project] } },
+		[`GET ${W}/projects/p1/map`]: { body: MAP },
+		[`GET ${W}/projects/p1/map?env=e1`]: { body: MAP },
+		[`GET ${W}/projects/p1/notes`]: { body: { notes: [] } },
+		[`GET ${W}/environments/e1/variables`]: { body: { variables: VARS } },
+		[`GET ${W}/environments/e1/staged`]: {
+			body: {
+				changes: [
+					{
+						id: 'v-bucket',
+						kind: 'variable',
+						serviceId: null,
+						target: 'S3_BUCKET',
+						change: 'changed',
+						before: 'telema-local',
+						after: 'telema-files',
+					},
+				],
+			},
+		},
+		[`GET ${W}/services/web/variables`]: { body: { variables: AUTO } },
+		[`GET ${W}/services/worker/variables`]: { body: { variables: AUTO.slice(0, 1) } },
+		...extra,
+	})
+}
+
+const open = async () => {
+	renderAt('/w1/apps/p1/variables')
+	await screen.findByRole('region', { name: 'Yours' })
+}
+const row = (name: string) => screen.getAllByText(name, { selector: 'p' })[0].closest('li') as HTMLElement
+
+describe('what the list says', () => {
+	it('gives Set by Stackstead rows their own columns, and says where each value comes from', async () => {
+		api('developer')
+		await open()
+		const auto = within(screen.getByRole('region', { name: 'Set by Stackstead' }))
+		const db = row('DATABASE_URL')
+		expect(within(db).getByText('••••••••••••')).toBeInTheDocument()
+		expect(within(db).getByLabelText('Kept by Stackstead')).toBeInTheDocument()
+		expect(within(db).getByRole('link', { name: 'PostgreSQL 18' })).toHaveAttribute(
+			'href',
+			'/w1/apps/p1/settings?part=PostgreSQL%2018',
+		)
+		expect(db).toHaveTextContent('From PostgreSQL 18')
+		expect(auto.getByText('3000')).toBeInTheDocument()
+		// PORT reaches only the part with a port, so it says so.
+		expect(row('PORT')).toHaveTextContent('web only')
+	})
+
+	it('says which part has its own over a shared value, and which value is its own', async () => {
+		api('developer')
+		await open()
+		expect(screen.getAllByText('worker has its own').length).toBeGreaterThan(0)
+		await userEvent.click(screen.getByRole('radio', { name: 'worker' }))
+		await screen.findByText('Its own, over the shared value')
+		expect(screen.getAllByText('LOG_LEVEL')).toHaveLength(1)
+		expect(screen.getByText('debug')).toBeInTheDocument()
+		expect(screen.queryByText('info')).not.toBeInTheDocument()
+	})
+
+	it('shows a staged row with what it was, and Needs a value with Deploy waits', async () => {
+		api('developer')
+		await open()
+		expect(row('S3_BUCKET')).toHaveTextContent('Changed, not live yet (was telema-local)')
+		expect(row('S3_BUCKET')).toHaveTextContent('Changes it for web and worker')
+		expect(row('PUBLIC_URL')).toHaveTextContent('New, not live yet')
+		expect(row('OLD_FLAG')).toHaveTextContent('Removed, not live yet')
+		expect(screen.getByText('Deploy waits until these have a value.')).toBeInTheDocument()
+	})
+
+	it('warns about localhost, and when yours replaces one Stackstead sets', async () => {
+		api('developer')
+		await open()
+		expect(within(row('REDIS_HOST')).getByText(/points at/)).toHaveTextContent('only the part itself')
+		expect(row('PUBLIC_URL')).toHaveTextContent(
+			'Stackstead already sets PUBLIC_URL. Yours replaces it for every part, and it stops following the app’s address.',
+		)
+		// The Add form says it before it is saved.
+		await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'DATABASE_URL')
+		expect(screen.getByText(/Stackstead already sets DATABASE_URL from PostgreSQL 18/)).toBeInTheDocument()
+	})
+})
+
+describe('Mail', () => {
+	const mail = {
+		on: false,
+		ready: true,
+		provider: 'x',
+		from: '',
+		framework: 'laravel',
+		own: [],
+		line: 'Off.',
+	}
+	it('shows no Mail section until a part’s mail is read, so no names stand empty', async () => {
+		api('developer')
+		await open()
+		expect(screen.queryByRole('region', { name: 'Mail' })).not.toBeInTheDocument()
+	})
+	it('names each part when several can send', async () => {
+		api('developer', {
+			[`GET ${W}/services/web/mail`]: { body: mail },
+			[`GET ${W}/services/worker/mail`]: { body: mail },
+		})
+		await open()
+		const sec = within(await screen.findByRole('region', { name: 'Mail' }))
+		expect(await sec.findAllByRole('switch')).toHaveLength(2)
+		expect(sec.getByText('worker')).toBeInTheDocument()
+	})
+})
+
+describe('Change, Undo and Remove', () => {
+	it('changes a value in a real form: Enter saves, with the same name and reach', async () => {
+		const calls = api('developer', { [`POST ${W}/environments/e1/variables`]: { body: {} } })
+		await open()
+		await userEvent.click(screen.getAllByRole('button', { name: 'Change LOG_LEVEL' })[0])
+		expect(screen.getByText('Changes it for web and worker, at the next deploy.')).toBeInTheDocument()
+		const field = screen.getByRole('textbox', { name: 'New value for LOG_LEVEL' })
+		expect(field).toHaveValue('info')
+		await userEvent.clear(field)
+		await userEvent.type(field, 'warn{Enter}')
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/variables'))?.body).toEqual({
+				name: 'LOG_LEVEL',
+				value: 'warn',
+				secret: false,
+			}),
+		)
+	})
+
+	it('keeps a part’s own value tied to that part when it is changed', async () => {
+		const calls = api('developer', { [`POST ${W}/environments/e1/variables`]: { body: {} } })
+		await open()
+		await userEvent.click(screen.getAllByRole('button', { name: 'Change LOG_LEVEL' })[1])
+		await userEvent.type(screen.getByRole('textbox', { name: 'New value for LOG_LEVEL' }), '!{Enter}')
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/variables'))?.body).toMatchObject({
+				name: 'LOG_LEVEL',
+				serviceId: 'worker',
+			}),
+		)
+	})
+
+	it('Undo drops only that staged change', async () => {
+		const calls = api('developer', {
+			[`POST ${W}/environments/e1/staged/discard`]: { body: { discarded: 1 } },
+		})
+		await open()
+		await userEvent.click(within(row('S3_BUCKET')).getByRole('button', { name: 'Undo S3_BUCKET' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.path.endsWith('/staged/discard'))?.body).toEqual({ ids: ['v-bucket'] }),
+		)
+		// A staged row offers Undo, not Change.
+		expect(
+			within(row('S3_BUCKET')).queryByRole('button', { name: 'Change S3_BUCKET' }),
+		).not.toBeInTheDocument()
+		// Removed, not live yet, can be undone too.
+		expect(within(row('OLD_FLAG')).getByRole('button', { name: 'Undo OLD_FLAG' })).toBeInTheDocument()
+	})
+
+	it('Remove asks first, then stages the removal', async () => {
+		const calls = api('developer', { [`DELETE ${W}/variables/v-ex`]: { body: {} } })
+		await open()
+		await userEvent.click(screen.getByRole('button', { name: 'Remove S3_REGION' }))
+		const dlg = await screen.findByRole('alertdialog')
+		expect(within(dlg).getByText('Remove S3_REGION?')).toBeInTheDocument()
+		expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
+		await userEvent.click(within(dlg).getByRole('button', { name: 'Remove' }))
+		await waitFor(() =>
+			expect(calls.some((c) => c.method === 'DELETE' && c.path === `${W}/variables/v-ex`)).toBe(true),
+		)
+	})
+})
+
+describe('who can do what', () => {
+	it('lets an owner show a secret, and records it; a developer cannot', async () => {
+		const calls = api('owner', { [`POST ${W}/variables/v-secret/reveal`]: { body: { value: 'k2Jx9' } } })
+		await open()
+		await userEvent.click(screen.getByRole('button', { name: 'Show BETTER_AUTH_SECRET' }))
+		expect(await screen.findByText('k2Jx9')).toBeInTheDocument()
+		expect(calls.some((c) => c.path.endsWith('/v-secret/reveal'))).toBe(true)
+		expect(screen.getByRole('button', { name: 'Hide BETTER_AUTH_SECRET' })).toBeInTheDocument()
+	})
+
+	it('hides Show from a developer', async () => {
+		api('developer')
+		await open()
+		expect(screen.queryByRole('button', { name: /Show BETTER_AUTH_SECRET/ })).not.toBeInTheDocument()
+	})
+})
+
+describe('Add', () => {
+	it('adds one name in a form, Enter in the name box included, for the part picked', async () => {
+		const calls = api('developer', { [`POST ${W}/environments/e1/variables`]: { body: {} } })
+		await open()
+		await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Applies to' }), 'worker')
+		await userEvent.type(screen.getByRole('textbox', { name: 'Value' }), 'abc')
+		await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'SMTP_HOST{Enter}')
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/variables'))?.body).toEqual({
+				name: 'SMTP_HOST',
+				value: 'abc',
+				secret: false,
+				serviceId: 'worker',
+			}),
+		)
+	})
+
+	it('asks for a name first', async () => {
+		api('developer')
+		await open()
+		await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+		expect(screen.getByText(/Type a name first/)).toBeInTheDocument()
+	})
+
+	it('adds every line of a pasted .env, skipping comments and export, and leaves names already there', async () => {
+		const calls = api('developer', { [`POST ${W}/environments/e1/variables`]: { body: {} } })
+		await open()
+		await userEvent.click(screen.getByRole('textbox', { name: 'Name' }))
+		await userEvent.paste(
+			'# mail\nexport SMTP_HOST=smtp.example.com\nSMTP_PASSWORD="s3 cret"\nLOG_LEVEL=trace\nbad-name=1',
+		)
+		expect(screen.getByRole('textbox', { name: 'Value' })).toBeDisabled()
+		await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+		await waitFor(() =>
+			expect(screen.getByText(/Already there, left as they are: LOG_LEVEL/)).toBeInTheDocument(),
+		)
+		expect(screen.getByText(/Not a variable name, skipped: bad-name/)).toBeInTheDocument()
+		const posts = calls.filter((c) => c.method === 'POST' && c.path.endsWith('/variables')).map((c) => c.body)
+		expect(posts).toEqual([
+			{ name: 'SMTP_HOST', value: 'smtp.example.com', secret: false },
+			{ name: 'SMTP_PASSWORD', value: 's3 cret', secret: true },
+		])
+	})
+})
+
+describe('Edit as .env', () => {
+	it('shows the shared values as text, leaves secrets out, and stages only the lines that changed', async () => {
+		const calls = api('developer', { [`POST ${W}/environments/e1/variables`]: { body: {} } })
+		await open()
+		await userEvent.click(screen.getByRole('button', { name: 'Edit as .env' }))
+		const box = screen.getByRole('textbox', { name: '.env' })
+		expect((box as HTMLTextAreaElement).value).toContain('LOG_LEVEL=info')
+		expect((box as HTMLTextAreaElement).value).toContain(
+			'# BETTER_AUTH_SECRET is a secret: change it in the list',
+		)
+		expect((box as HTMLTextAreaElement).value).not.toContain('debug')
+		await userEvent.clear(box)
+		await userEvent.paste('LOG_LEVEL=warn\nREDIS_HOST=localhost:6379\nNEW_ONE=1')
+		await userEvent.click(screen.getByRole('button', { name: 'Save the changes' }))
+		await waitFor(() => expect(screen.getByRole('button', { name: 'Edit as .env' })).toBeInTheDocument())
+		const posts = calls.filter((c) => c.method === 'POST' && c.path.endsWith('/variables')).map((c) => c.body)
+		expect(posts).toEqual([
+			{ name: 'LOG_LEVEL', value: 'warn', secret: false },
+			{ name: 'NEW_ONE', value: '1', secret: false },
+		])
+	})
+
+	it('in one part’s view, saves a changed shared value as that part’s own', async () => {
+		const calls = api('developer', { [`POST ${W}/environments/e1/variables`]: { body: {} } })
+		await open()
+		await userEvent.click(screen.getByRole('radio', { name: 'web' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Edit as .env' }))
+		const box = screen.getByRole('textbox', { name: '.env' })
+		await userEvent.clear(box)
+		await userEvent.paste('LOG_LEVEL=error')
+		await userEvent.click(screen.getByRole('button', { name: 'Save the changes' }))
+		await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
+		expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
+			name: 'LOG_LEVEL',
+			value: 'error',
+			secret: false,
+			serviceId: 'web',
+		})
+	})
+})
