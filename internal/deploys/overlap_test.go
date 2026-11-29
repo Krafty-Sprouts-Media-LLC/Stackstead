@@ -122,6 +122,11 @@ func TestOverlap_RetryIsRefusedWhileAnOlderDeployRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.must(t, dev, "deploy.cancel", map[string]any{"deploymentId": queued})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if d, err := e.Wait(ctx, queued); err != nil || d.Status != deploys.StatusCancelled {
+		t.Fatalf("the queued deploy = %s (%v), want cancelled", d.Status, err)
+	}
 	err = f.try(dev, "deploy.retry", map[string]any{"deploymentId": queued})
 	if !refusedWith(err, "already running") {
 		t.Fatalf("retry while an older deploy runs: %v; want it refused", err)
