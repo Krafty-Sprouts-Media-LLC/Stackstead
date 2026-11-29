@@ -37,6 +37,10 @@ type fleet struct {
 	checkOK bool
 	backups atomic.Int32  // backup jobs that reached a helper
 	gate    chan struct{} // when set, backup jobs wait for it
+	// restoreGate, when set, holds a restore into a copy until it is closed
+	// or the job is cancelled; held lists those jobs (#866).
+	restoreGate chan struct{}
+	held        []string
 }
 
 func newFleet() *fleet {
@@ -65,7 +69,17 @@ func (f *fleet) Online(server uuid.UUID) bool {
 	return f.online[server]
 }
 
-func (f *fleet) RunJob(_ context.Context, server uuid.UUID, j proto.Job, _ func(proto.JobLog)) (proto.JobResult, error) {
+func (f *fleet) RunJob(ctx context.Context, server uuid.UUID, j proto.Job, _ func(proto.JobLog)) (proto.JobResult, error) {
+	if j.Kind == proto.JobBackupRestore && f.restoreGate != nil && j.Backup != nil && j.Backup.Into != nil {
+		f.mu.Lock()
+		f.held = append(f.held, j.ID)
+		f.mu.Unlock()
+		select {
+		case <-f.restoreGate:
+		case <-ctx.Done():
+			return proto.JobResult{}, ctx.Err()
+		}
+	}
 	if j.Kind == proto.JobBackup {
 		f.backups.Add(1)
 		if f.gate != nil {

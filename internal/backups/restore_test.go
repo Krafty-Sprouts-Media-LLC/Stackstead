@@ -332,3 +332,74 @@ func TestRestoreFromBeforeAnEarlierApply(t *testing.T) {
 	}
 	t.Fatal("no files restore was sent")
 }
+
+// #866: Stop while a restore prepares ends its work: the restore job on the
+// server is told to stop, the restore ends discarded (never failed or ready
+// over it), its copies and new volumes go, and the live service is untouched.
+func TestStopWhilePreparing(t *testing.T) {
+	r := newRestoreWorld(t)
+	ctx := context.Background()
+	var before string
+	if err := r.pool.QueryRow(ctx, `select settings::text from services where id = $1`, r.notes).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	r.f.mu.Lock()
+	r.f.restoreGate = make(chan struct{})
+	r.f.mu.Unlock()
+	out, err := r.exec(t, developer, "backup.restore.start", map[string]any{"serviceId": r.notes, "storageId": r.st, "at": r.now, "parts": []string{"volumes"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := out["id"].(uuid.UUID)
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		r.f.mu.Lock()
+		n := len(r.f.held)
+		r.f.mu.Unlock()
+		if n > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the restore never started restoring into the copy")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if s := r.restore(t, id).State; s != "preparing" {
+		t.Fatalf("state = %s, want preparing", s)
+	}
+	if _, err := r.exec(t, developer, "backup.restore.discard", map[string]any{"id": id}); err != nil {
+		t.Fatalf("Stop while preparing: %v", err)
+	}
+	r.d.WaitRestores()
+	if s := r.restore(t, id).State; s != "discarded" {
+		t.Fatalf("state = %s, want discarded", s)
+	}
+	r.f.mu.Lock()
+	held := r.f.held[0]
+	cancelled, removed := false, false
+	for _, j := range r.f.sent {
+		if j.Kind == proto.JobCancel && j.Target == held {
+			cancelled = true
+		}
+		if j.Kind == proto.JobVolumeRemove && len(j.Backup.Volumes) > 0 {
+			removed = true
+		}
+	}
+	r.f.mu.Unlock()
+	if !cancelled {
+		t.Fatal("the restore job on the server was not told to stop")
+	}
+	if !removed {
+		t.Fatal("the copy's new volumes were not removed")
+	}
+	var copies int
+	_ = r.pool.QueryRow(ctx, `select count(*) from services where restore_of is not null`).Scan(&copies)
+	if copies != 0 {
+		t.Fatalf("%d copies left", copies)
+	}
+	var after string
+	_ = r.pool.QueryRow(ctx, `select settings::text from services where id = $1`, r.notes).Scan(&after)
+	if after != before {
+		t.Fatalf("the live service changed: %s, was %s", after, before)
+	}
+}
