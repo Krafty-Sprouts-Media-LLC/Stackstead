@@ -7,7 +7,7 @@
 // (.log, .csv) take the lines shown. Output is masked on the control server.
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
-import { type FormEvent, useMemo, useState } from 'react'
+import { type FormEvent, Fragment, useMemo, useState } from 'react'
 import { type Environment, type Project, type ServiceSummary, serviceQuery } from '@/api/apps'
 import {
 	type KeptLine,
@@ -56,10 +56,14 @@ type Row = KeptLine & { part: string; partId: string }
 const AT_PARAM = 'at'
 
 const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour12: false })
-const stamp = (iso: string) => {
-	const d = new Date(iso)
-	return `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} ${clock(iso)}`
-}
+/** The day of a line, in words: "Nov 29". Shown once, where the day changes. */
+const dayOf = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+
+/** The dot colours of the parts, in the order the parts are listed. */
+const DOTS = ['bg-brand', 'bg-ok', 'bg-warn', 'bg-err', 'bg-ink-3', 'bg-ink-2']
+
+/** A file name's date: 2026-11-29. */
+const today = () => new Date().toISOString().slice(0, 10)
 
 /** The error and warning totals of the lines shown, for the level chips. */
 function levelCounts(rows: Row[]) {
@@ -125,8 +129,11 @@ export function AppLogs({
 	const services: ServiceSummary[] = env?.services ?? []
 	const pick: PickPart[] = services.map((s) => ({ id: s.id, name: s.name, runsCode: s.kind !== 'database' }))
 	const byName = (id: string) => services.find((s) => s.id === id)?.name ?? id
-	const every = !part || part === EVERY_PART || services.length === 0
-	const chosen = every ? undefined : (services.find((s) => s.name === part || s.id === part) ?? services[0])
+	const named =
+		part && part !== EVERY_PART ? services.find((s) => s.name === part || s.id === part) : undefined
+	const every = !named
+	const unknown = !!part && part !== EVERY_PART && services.length > 0 && !named
+	const chosen = named
 
 	// The part's own record says whether it has ever run; the summary list does not.
 	const detail = useQuery({ ...serviceQuery(w.id, chosen?.id ?? ''), enabled: !!chosen })
@@ -148,10 +155,18 @@ export function AppLogs({
 	const [newest, setNewest] = useState(false)
 	const [wrap, setWrap] = useState(false)
 	const [times, setTimes] = useState(true)
-	const [frozen, setFrozen] = useState<Row[] | null>(null)
-	const [around, setAround] = useState<{ cursor: string; part: string; partId: string; at: string } | null>(
-		null,
-	)
+	// Pause and Around belong to the view they were made in: a change of part, time, search or level drops them.
+	const viewKey = [every ? 'all' : (chosen?.id ?? ''), time, range?.from, range?.to, query, level].join('|')
+	const [frozenAt, setFrozen] = useState<{ key: string; rows: Row[] } | null>(null)
+	const [aroundAt, setAround] = useState<{
+		key: string
+		cursor: string
+		part: string
+		partId: string
+		at: string
+	} | null>(null)
+	const frozen = frozenAt?.key === viewKey ? frozenAt.rows : null
+	const around = aroundAt?.key === viewKey ? aroundAt : null
 
 	const live = time === 'live'
 	const span = (): { from: string; to: string } => {
@@ -189,6 +204,13 @@ export function AppLogs({
 		},
 	})
 
+	// The errors of every part stay on screen when one part is picked (the drawing keeps the row).
+	const countsQ = useQuery({
+		queryKey: ['app-logs-counts', w.id, project.id, env?.name, time, range?.from, range?.to, query],
+		enabled: !!env && !every,
+		queryFn: () => searchProjectLogs(w.id, project.id, { ...span(), q: query, env: env?.name }),
+	})
+
 	// Around: the lines before and after one line, from the same part.
 	const aroundQ = useQuery({
 		queryKey: ['app-logs-around', w.id, around?.partId, around?.cursor],
@@ -206,7 +228,7 @@ export function AppLogs({
 	}, [source, level, limit, newest])
 
 	const buckets: LogBucket[] = page.data?.buckets ?? []
-	const counted: LogCountByPart[] = page.data?.counts ?? []
+	const counted: LogCountByPart[] = every ? (page.data?.counts ?? []) : (countsQ.data?.counts ?? [])
 	const missing: MissingServer[] = page.data?.missing ?? []
 
 	const choose = (v: string) => {
@@ -220,6 +242,9 @@ export function AppLogs({
 		setQuery(text.trim())
 	}
 
+	const errorCounts = Object.fromEntries(
+		counted.filter((c) => c.errors > 0).map((c) => [c.serviceId, c.errors]),
+	)
 	const errorsOf = (id: string) => counted.find((c) => c.serviceId === id)?.errors ?? 0
 	const linkTo = (r: Row) => {
 		const u = new URL(window.location.href)
@@ -231,10 +256,23 @@ export function AppLogs({
 			? [...aroundQ.data.lines]
 					.sort(byTime)
 					.map((l) => ({ ...l, part: byName(around.partId), partId: around.partId }))
-			: shown
+			: around
+				? []
+				: shown
 	const many = counted.length > 5
 	const withErrors = counted.filter((c) => c.errors > 0)
 	const quiet = counted.length - withErrors.length
+
+	// A line's key: its moment, part and cursor or text; identical lines without a cursor get a count.
+	const keys = (() => {
+		const seen = new Map<string, number>()
+		return rows.map((r) => {
+			const k = `${r.at}-${r.partId}-${r.cursor ?? r.text}`
+			const n = seen.get(k) ?? 0
+			seen.set(k, n + 1)
+			return n ? `${k}#${n}` : k
+		})
+	})()
 
 	const partName = (r: Row) => (every ? r.part : (chosen?.name ?? ''))
 	const exportRows = () => (around ? rows : shown)
@@ -247,6 +285,7 @@ export function AppLogs({
 					parts={pick}
 					value={every ? EVERY_PART : (chosen?.id ?? '')}
 					onChange={(v) => choose(v)}
+					counts={errorCounts}
 				/>
 				<select
 					aria-label="When"
@@ -254,7 +293,6 @@ export function AppLogs({
 					onChange={(e) => {
 						setTime(e.target.value as Time)
 						setRange(null)
-						setFrozen(null)
 					}}
 					className="h-8 rounded-lg border border-line bg-surface px-2 text-ui"
 				>
@@ -274,6 +312,12 @@ export function AppLogs({
 					/>
 				</form>
 			</div>
+
+			{unknown && (
+				<p className="mb-2 text-ui text-warn-ink" role="status">
+					This app has no part called {part}, so every part is shown.
+				</p>
+			)}
 
 			<fieldset className="m-0 mb-3 flex flex-wrap gap-1.5 border-0 p-0">
 				<legend className="sr-only">Level</legend>
@@ -311,7 +355,7 @@ export function AppLogs({
 				/>
 			)}
 
-			{every && counted.length > 0 && (
+			{counted.length > 0 && (
 				<div className="mb-3 flex flex-wrap gap-x-4 gap-y-1.5 text-note">
 					{services
 						.map((s) => ({ ...s, n: errorsOf(s.id) }))
@@ -400,8 +444,15 @@ export function AppLogs({
 				</div>
 				<div className="flex flex-wrap items-center gap-2">
 					{live && (
-						<Button type="button" variant="ghost" size="sm" onClick={() => setFrozen(frozen ? null : all)}>
-							{frozen ? 'Follow' : 'Pause'}
+						<Button
+							type="button"
+							variant="ghost"
+							size="sm"
+							onClick={() => setFrozen(frozen ? null : { key: viewKey, rows: all })}
+						>
+							{frozen
+								? `Follow${all.length > frozen.length ? ` · ${all.length - frozen.length} new` : ''}`
+								: 'Pause'}
 						</Button>
 					)}
 					<Button
@@ -424,7 +475,7 @@ export function AppLogs({
 						size="sm"
 						onClick={() =>
 							download(
-								`${project.slug}-logs.log`,
+								`${project.slug}-logs-${today()}.log`,
 								exportRows()
 									.map((r) => `${r.at} ${partName(r)} ${r.level ?? ''} ${r.text}`)
 									.join('\n'),
@@ -440,7 +491,7 @@ export function AppLogs({
 						size="sm"
 						onClick={() =>
 							download(
-								`${project.slug}-logs.csv`,
+								`${project.slug}-logs-${today()}.csv`,
 								toCsv(exportRows().map((r) => ({ ...r, part: partName(r) }))),
 								'text/csv',
 							)
@@ -472,7 +523,13 @@ export function AppLogs({
 					{page.isError && (
 						<p className="px-3 py-6 font-sans text-ui">The lines could not be read. Try again in a moment.</p>
 					)}
-					{rows.length === 0 && (
+					{around && aroundQ.isError && (
+						<p className="px-3 py-6 font-sans text-ui">The lines around it could not be read. Try again.</p>
+					)}
+					{around && aroundQ.isPending && (
+						<p className="px-3 py-6 font-sans text-ui opacity-60">Reading the lines around it…</p>
+					)}
+					{rows.length === 0 && !(around && (aroundQ.isError || aroundQ.isPending)) && (
 						<p className="py-10 text-center font-sans text-ui opacity-60">
 							{neverRan
 								? `${chosen?.name ?? 'This part'} has not been deployed yet, so it has written nothing.`
@@ -485,53 +542,78 @@ export function AppLogs({
 											: 'No lines match.'}
 						</p>
 					)}
-					{rows.map((r) => {
+					{rows.map((r, i) => {
 						const isHit = around?.cursor !== undefined && r.cursor === around.cursor
+						// The day is said once, above the first line of each day.
+						const newDay = times && (i === 0 || dayOf(rows[i - 1].at) !== dayOf(r.at))
+						const dot =
+							DOTS[
+								Math.max(
+									0,
+									services.findIndex((x) => x.id === r.partId),
+								) % DOTS.length
+							]
 						return (
-							<div
-								key={`${r.at}-${r.partId}-${r.cursor ?? r.text}`}
-								className={cn(
-									'group flex flex-wrap gap-x-2.5 px-3 py-0.75',
-									wrap ? 'whitespace-pre-wrap' : 'whitespace-pre',
-									isHit && 'bg-term-ink/15',
-									r.level === 'error' && 'border-l-2 border-err',
-									r.level === 'warn' && 'border-l-2 border-warn',
-								)}
-							>
-								{times && <span className="shrink-0 opacity-55">{stamp(r.at)}</span>}
-								{every && (
-									<span className="hidden w-28 shrink-0 truncate text-term-part md:inline">{r.part}</span>
-								)}
-								{r.level && (
+							<Fragment key={keys[i]}>
+								{newDay && <div className="px-3 py-0.75 font-sans text-tag opacity-55">{dayOf(r.at)}</div>}
+								<div
+									className={cn(
+										'group flex flex-wrap gap-x-2.5 px-3 py-0.75',
+										wrap ? 'whitespace-pre-wrap' : 'whitespace-pre-wrap md:whitespace-pre',
+										isHit && 'bg-term-ink/15',
+										r.level === 'error' && 'border-l-2 border-err',
+										r.level === 'warn' && 'border-l-2 border-warn',
+									)}
+								>
+									{times && <span className="shrink-0 opacity-55">{clock(r.at)}</span>}
+									{every && (
+										<span className="inline-flex w-24 shrink-0 items-center gap-1.5 truncate text-term-part md:w-28">
+											<span className={cn('size-1.75 shrink-0 rounded-full', dot)} aria-hidden="true" />
+											<span className="truncate">{r.part}</span>
+										</span>
+									)}
+									{r.level && (
+										<span
+											className={cn(
+												'hidden shrink-0 text-tag md:inline',
+												r.level === 'error' ? 'text-err' : 'text-warn',
+											)}
+										>
+											{r.level}
+										</span>
+									)}
 									<span
 										className={cn(
-											'hidden shrink-0 text-tag md:inline',
-											r.level === 'error' ? 'text-err' : 'text-warn',
+											'order-2 min-w-0 basis-full break-words md:order-none md:flex-1 md:basis-auto',
+											r.stream === 'stderr' && 'text-warn',
 										)}
 									>
-										{r.level}
+										{r.text}
 									</span>
-								)}
-								<span className={cn('min-w-0 flex-1 break-words', r.stream === 'stderr' && 'text-warn')}>
-									{r.text}
-								</span>
-								{r.cursor && (
-									<span className="flex shrink-0 gap-2 font-sans text-tag opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
-										<button
-											type="button"
-											onClick={() =>
-												setAround({ cursor: r.cursor ?? '', part: r.part, partId: r.partId, at: r.at })
-											}
-											className="hover:underline"
-										>
-											Around
-										</button>
-										<button type="button" onClick={() => linkTo(r)} className="hover:underline">
-											Link
-										</button>
-									</span>
-								)}
-							</div>
+									{r.cursor && (
+										<span className="flex shrink-0 gap-2 order-1 ml-auto font-sans text-tag group-focus-within:opacity-100 group-hover:opacity-100 md:order-none md:ml-0 md:opacity-0">
+											<button
+												type="button"
+												onClick={() =>
+													setAround({
+														key: viewKey,
+														cursor: r.cursor ?? '',
+														part: r.part,
+														partId: r.partId,
+														at: r.at,
+													})
+												}
+												className="hover:underline"
+											>
+												Around
+											</button>
+											<button type="button" onClick={() => linkTo(r)} className="hover:underline">
+												Link
+											</button>
+										</span>
+									)}
+								</div>
+							</Fragment>
 						)
 					})}
 				</div>
