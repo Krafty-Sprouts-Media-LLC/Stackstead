@@ -25,6 +25,10 @@ export type ServerBuilds = {
 	defaults: BuildLimits
 	cacheUsedBytes: number
 	running: { service: string; deploymentId: string; startedAt: string }[]
+	/** Builds are turned off on this server (#780). */
+	off?: boolean
+	/** It has under 2 GB of memory, so turning builds off is suggested. */
+	suggestOff?: boolean
 }
 
 const GiB = 1024 ** 3
@@ -166,86 +170,115 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 		},
 	]
 
-	const builds: Line[] = b
+	const buildsSwitch: Line | null = b
+		? {
+				k: 'bon',
+				label: 'Build images on this server',
+				type: 'switch',
+				value: !b.off,
+				readonly: notAdmin,
+				apply: 'now',
+				tip: b.suggestOff
+					? `${s.name} has under 2 GB of memory. An idle builder keeps part of it from your apps, and a real build needs more than it has. Turn this off and build elsewhere, with GitHub Actions or on another server.`
+					: 'Off stops the builder and frees its memory. An app that builds from Git on this server must then be built elsewhere, with GitHub Actions or on another server, and deployed as a ready image.',
+				save: async (v) => {
+					await api(`${path}/build-limits`, { method: 'PUT', body: { off: !v } })
+					await refresh()
+				},
+			}
+		: null
+	const builds: Line[] = b?.off
 		? [
+				...(buildsSwitch ? [buildsSwitch] : []),
 				{
-					k: 'bmem',
-					label: 'Memory for a build',
-					type: 'pick',
-					value: b.limits.memoryBytes,
-					def: b.defaults.memoryBytes,
-					opts: memOpts.sort((x, y) => x - y).map((m) => [m, size(m)]),
-					readonly: notAdmin,
-					apply: 'now',
-					tip: 'Large builds (Next.js, for one) can need 2 GB. At most half the server is offered, so its apps keep running.',
-					save: (v) => limit({ memoryBytes: Number(v) }),
-				},
-				{
-					k: 'bcpu',
-					label: 'CPUs for a build',
-					type: 'pick',
-					value: b.limits.cpu,
-					def: b.defaults.cpu,
-					opts: [...new Set([...Array.from({ length: cpus }, (_, i) => i + 1), b.limits.cpu])].map((n) => [
-						n,
-						`${n} CPU${n === 1 ? '' : 's'}`,
-					]),
-					readonly: notAdmin,
-					apply: 'now',
-					tip: 'No more than the server has.',
-					save: (v) => limit({ cpu: Number(v) }),
-				},
-				{
-					k: 'bslots',
-					label: 'Builds at the same time',
-					type: 'pick',
-					value: b.limits.slots,
-					def: b.defaults.slots,
-					opts: [...new Set([1, 2, 3, 4, b.limits.slots])]
-						.filter((n) => n <= Math.max(cpus, b.limits.slots))
-						.map((n) => [n, String(n)]),
-					readonly: notAdmin,
-					apply: 'now',
-					tip: 'More wait their turn.',
-					save: (v) => limit({ slots: Number(v) }),
-				},
-				{
-					k: 'bcache',
-					label: 'Build cache size',
-					type: 'pick',
-					value: b.limits.cacheBytes,
-					def: b.defaults.cacheBytes,
-					opts: cacheOpts.sort((x, y) => x - y).map((m) => [m, size(m)]),
-					readonly: notAdmin,
-					apply: 'now',
-					tip: `Builds reuse what did not change. In use now: ${size(b.cacheUsedBytes)}.`,
-					save: (v) => limit({ cacheBytes: Number(v) }),
-				},
-				{
-					k: 'bclear',
-					label: 'Clear the build cache',
-					type: 'action',
-					cta: 'Clear',
-					readonly: notAdmin,
-					run: admin ? () => setClearing(true) : undefined,
-					tip: 'The next builds here start from nothing and take longer. Builds running now finish first.',
-				},
-				{
-					k: 'bnow',
-					label: 'Building now',
-					type: 'info',
-					text: b.running.length ? b.running.map((r) => r.service).join(', ') : 'Nothing',
-				},
-			]
-		: [
-				{
-					k: 'bwait',
+					k: 'boffnote',
 					label: 'Builds',
 					type: 'info',
-					text: 'Once its helper reports its size',
-					tip: 'This server has not said its size yet, so it does not build.',
+					text: 'This server does not build',
+					tip: 'Apps that build from Git here are told to build elsewhere. Your build limits are kept for when you turn builds on again.',
 				},
 			]
+		: b
+			? [
+					...(buildsSwitch ? [buildsSwitch] : []),
+					{
+						k: 'bmem',
+						label: 'Memory for a build',
+						type: 'pick',
+						value: b.limits.memoryBytes,
+						def: b.defaults.memoryBytes,
+						opts: memOpts.sort((x, y) => x - y).map((m) => [m, size(m)]),
+						readonly: notAdmin,
+						apply: 'now',
+						tip: 'Large builds (Next.js, for one) can need 2 GB. At most half the server is offered, so its apps keep running.',
+						save: (v) => limit({ memoryBytes: Number(v) }),
+					},
+					{
+						k: 'bcpu',
+						label: 'CPUs for a build',
+						type: 'pick',
+						value: b.limits.cpu,
+						def: b.defaults.cpu,
+						opts: [...new Set([...Array.from({ length: cpus }, (_, i) => i + 1), b.limits.cpu])].map((n) => [
+							n,
+							`${n} CPU${n === 1 ? '' : 's'}`,
+						]),
+						readonly: notAdmin,
+						apply: 'now',
+						tip: 'No more than the server has.',
+						save: (v) => limit({ cpu: Number(v) }),
+					},
+					{
+						k: 'bslots',
+						label: 'Builds at the same time',
+						type: 'pick',
+						value: b.limits.slots,
+						def: b.defaults.slots,
+						opts: [...new Set([1, 2, 3, 4, b.limits.slots])]
+							.filter((n) => n <= Math.max(cpus, b.limits.slots))
+							.map((n) => [n, String(n)]),
+						readonly: notAdmin,
+						apply: 'now',
+						tip: 'More wait their turn.',
+						save: (v) => limit({ slots: Number(v) }),
+					},
+					{
+						k: 'bcache',
+						label: 'Build cache size',
+						type: 'pick',
+						value: b.limits.cacheBytes,
+						def: b.defaults.cacheBytes,
+						opts: cacheOpts.sort((x, y) => x - y).map((m) => [m, size(m)]),
+						readonly: notAdmin,
+						apply: 'now',
+						tip: `Builds reuse what did not change. In use now: ${size(b.cacheUsedBytes)}.`,
+						save: (v) => limit({ cacheBytes: Number(v) }),
+					},
+					{
+						k: 'bclear',
+						label: 'Clear the build cache',
+						type: 'action',
+						cta: 'Clear',
+						readonly: notAdmin,
+						run: admin ? () => setClearing(true) : undefined,
+						tip: 'The next builds here start from nothing and take longer. Builds running now finish first.',
+					},
+					{
+						k: 'bnow',
+						label: 'Building now',
+						type: 'info',
+						text: b.running.length ? b.running.map((r) => r.service).join(', ') : 'Nothing',
+					},
+				]
+			: [
+					{
+						k: 'bwait',
+						label: 'Builds',
+						type: 'info',
+						text: 'Once its helper reports its size',
+						tip: 'This server has not said its size yet, so it does not build.',
+					},
+				]
 
 	const danger: Line[] = [
 		{

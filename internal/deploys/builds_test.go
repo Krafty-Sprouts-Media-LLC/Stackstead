@@ -123,3 +123,32 @@ func TestBuildImage_LogsGoToTheirStep(t *testing.T) {
 		t.Fatalf("after a failed build: %+v", list[0])
 	}
 }
+
+// A server with builds turned off says so in its desired state, with no
+// limits, so its helper removes its builder (#780). Turned on again it
+// gets its saved limits back.
+func TestDesired_BuildsOffReachesTheHelper(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	ctx := context.Background()
+	server := f.serverID(t)
+	const gib = int64(1) << 30
+	if _, err := f.pool.Exec(ctx, `update servers set cpu_count = 1, mem_total_bytes = $2, disk_total_bytes = $3, build_limits = '{"off": true, "cpu": 1}' where id = $1`, server, gib, 25*gib); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.PushDesired(ctx, server, nil); err != nil {
+		t.Fatal(err)
+	}
+	if d := h.lastDesired(); d.Builds != nil || !d.BuildsOff {
+		t.Fatalf("off: builds %+v, off %v; want no limits and off", d.Builds, d.BuildsOff)
+	}
+	if _, err := f.pool.Exec(ctx, `update servers set build_limits = '{"off": false, "cpu": 1}' where id = $1`, server); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.PushDesired(ctx, server, nil); err != nil {
+		t.Fatal(err)
+	}
+	if d := h.lastDesired(); d.Builds == nil || d.BuildsOff || d.Builds.CPU != 1 {
+		t.Fatalf("on again: builds %+v, off %v; want its limits back", d.Builds, d.BuildsOff)
+	}
+}

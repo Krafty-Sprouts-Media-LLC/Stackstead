@@ -52,6 +52,10 @@ type Desired struct {
 	KeepImages []string         `json:"keepImages,omitempty"` // images kept for rollback
 	Builds     *BuildLimits     `json:"builds,omitempty"`     // what image builds may use; nil when this server does not build
 	ServerName string           `json:"serverName,omitempty"` // the server's name, for the helper's messages
+	// BuildsOff says someone turned builds off on this server (#780): no
+	// builder runs and a build is refused with a sentence saying so. Builds
+	// nil without it means the server's size is not known yet.
+	BuildsOff bool `json:"buildsOff,omitempty"`
 	// Archives are where databases that send their changes send them (walg.go).
 	Archives []Archive `json:"archives,omitempty"`
 }

@@ -36,12 +36,12 @@ const SERVER = {
 	},
 }
 
-function api(role: Role) {
+function api(role: Role, server: Record<string, unknown> = SERVER) {
 	return mockApi({
 		'GET /api/v1/setup/status': { body: { needed: false } },
 		'GET /api/v1/me': { body: { ...ME, workspaces: [{ ...ME.workspaces[0], role }] } },
-		[`GET ${W}/servers`]: { body: { servers: [SERVER] } },
-		[`GET ${W}/servers/sv1`]: { body: SERVER },
+		[`GET ${W}/servers`]: { body: { servers: [server] } },
+		[`GET ${W}/servers/sv1`]: { body: server },
 		[`PUT ${W}/servers/sv1/build-limits`]: { body: { ok: true } },
 		[`DELETE ${W}/servers/sv1/build-limits`]: { body: { ok: true } },
 		[`DELETE ${W}/servers/sv1/build-cache`]: { status: 202, body: { ok: true } },
@@ -80,6 +80,40 @@ describe("a server's Settings", () => {
 			within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Clear the cache' }),
 		)
 		expect(calls.some((c) => c.method === 'DELETE' && c.path.endsWith('/build-cache'))).toBe(true)
+	})
+
+	it('a small server is told to turn builds off, and an admin does', async () => {
+		const small = {
+			...SERVER,
+			cpuCount: 1,
+			memTotalBytes: GiB,
+			builds: { ...SERVER.builds, suggestOff: true, off: false },
+		}
+		const calls = api('admin', small)
+		renderAt('/w1/servers/sv1/settings?sec=builds')
+		const panel = await screen.findByRole('region', { name: 'Builds' })
+		const line = panel.querySelector('#set-bon') as HTMLElement
+		expect(within(line).getByRole('note', { name: /under 2 GB of memory/ })).toBeInTheDocument()
+		await userEvent.click(within(line).getByRole('switch', { name: 'Build images on this server' }))
+		expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ off: true })
+	})
+
+	it('a server that does not build says so and hides the limits that no longer apply', async () => {
+		api('admin', { ...SERVER, builds: { ...SERVER.builds, off: true } })
+		renderAt('/w1/servers/sv1/settings?sec=builds')
+		const panel = await screen.findByRole('region', { name: 'Builds' })
+		expect(within(panel).getByText('This server does not build')).toBeInTheDocument()
+		expect(within(panel).getByRole('switch', { name: 'Build images on this server' })).not.toBeChecked()
+		expect(panel.querySelector('#set-bcpu')).toBeNull()
+	})
+
+	it('a developer sees whether builds are on, without a switch', async () => {
+		api('developer')
+		renderAt('/w1/servers/sv1/settings?sec=builds')
+		const panel = await screen.findByRole('region', { name: 'Builds' })
+		const line = panel.querySelector('#set-bon') as HTMLElement
+		expect(within(line).queryByRole('switch')).not.toBeInTheDocument()
+		expect(within(line).getByText('On')).toBeInTheDocument()
 	})
 
 	it('an owner switches terminals off for the server, under the plain tip', async () => {

@@ -399,3 +399,36 @@ func TestServerAPI_Terminals(t *testing.T) {
 		t.Fatalf("admin set = %d %v, want 403", code, out)
 	}
 }
+
+// Builds can be turned off on a server over the API; the server says it is off,
+// and a server under 2 GB is suggested to turn them off (#780).
+func TestServerAPI_BuildsOff(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	id := e.addServer(t, ws, "edge-01", nil) // 8 GiB of memory
+	base := "/api/v1/workspaces/" + ws + "/servers/" + id.String()
+	builds := func() map[string]any {
+		t.Helper()
+		_, out := e.do(c, "GET", base, nil)
+		return out["builds"].(map[string]any)
+	}
+	if b := builds(); b["off"] != false || b["suggestOff"] != false {
+		t.Fatalf("an 8 GB server: %v, want on and no suggestion", b)
+	}
+	if _, err := e.deps.Pool.Exec(context.Background(), `update servers set mem_total_bytes = 1073741824 where id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if b := builds(); b["off"] != false || b["suggestOff"] != true {
+		t.Fatalf("a 1 GB server: %v, want on and off suggested", b)
+	}
+	if code, out := e.do(c, "PUT", base+"/build-limits", map[string]any{"off": true}); code != 200 {
+		t.Fatalf("turn off = %d %v", code, out)
+	}
+	if b := builds(); b["off"] != true || b["suggestOff"] != false {
+		t.Fatalf("after turning off: %v", b)
+	}
+	dev, _ := e.join(c, ws, "dev@example.com", "developer")
+	if code, _ := e.do(dev, "PUT", base+"/build-limits", map[string]any{"off": false}); code != 403 {
+		t.Fatalf("developer = %d, want 403", code)
+	}
+}

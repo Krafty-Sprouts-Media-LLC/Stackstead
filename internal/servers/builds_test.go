@@ -204,3 +204,55 @@ func TestSetBuildLimits_ServerSizeNotKnownYet(t *testing.T) {
 		t.Fatalf("err = %v, want a message saying the server has not connected yet", err)
 	}
 }
+
+// Builds can be turned off per server, even before its size is known; the
+// saved limits are kept, and turning them on again restores them (#780).
+func TestSetBuildLimits_TurnBuildsOffAndOn(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	id := f.sized(t, f.wsA, "small-01", 1, gib, 25*gib)
+	for _, r := range []tenancy.Role{tenancy.RoleViewer, tenancy.RoleDeveloper} {
+		if _, err := f.exec(t, "server.set_build_limits", r, f.wsA, map[string]any{"serverId": id, "off": true}); !errors.Is(err, actions.ErrForbidden) {
+			t.Fatalf("%s: err = %v, want forbidden", r, err)
+		}
+	}
+	s, _ := f.store.Get(ctx, f.wsA, id)
+	if servers.BuildsOff(s) || !servers.SuggestBuildsOff(s) {
+		t.Fatalf("a 1 GB server: off %v, suggested %v; want on, and off suggested", servers.BuildsOff(s), servers.SuggestBuildsOff(s))
+	}
+	if _, err := f.exec(t, "server.set_build_limits", tenancy.RoleAdmin, f.wsA, map[string]any{"serverId": id, "off": true}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(f.lastActivity(t), "Turned builds off on small-01") {
+		t.Fatalf("activity = %q", f.lastActivity(t))
+	}
+	s, _ = f.store.Get(ctx, f.wsA, id)
+	if !servers.BuildsOff(s) || servers.SuggestBuildsOff(s) {
+		t.Fatalf("after: off %v, suggested %v; want off and no more suggestion", servers.BuildsOff(s), servers.SuggestBuildsOff(s))
+	}
+	if _, _, off, err := servers.HelperBuilds(ctx, f.pool, id); err != nil || !off {
+		t.Fatalf("helper told off = %v, %v", off, err)
+	}
+	if _, err := f.exec(t, "server.set_build_limits", tenancy.RoleAdmin, f.wsA, map[string]any{"serverId": id, "off": false}); err != nil {
+		t.Fatal(err)
+	}
+	if _, limits, off, err := servers.HelperBuilds(ctx, f.pool, id); err != nil || off || limits == nil {
+		t.Fatalf("on again: limits %+v, off %v, %v", limits, off, err)
+	}
+	// A server that has not said its size can still be set not to build.
+	fresh := f.addServer(t, f.wsA, "new-01")
+	if _, err := f.exec(t, "server.set_build_limits", tenancy.RoleAdmin, f.wsA, map[string]any{"serverId": fresh, "off": true}); err != nil {
+		t.Fatalf("size unknown: %v", err)
+	}
+}
+
+func TestSuggestBuildsOffOnlyForSmallKnownServers(t *testing.T) {
+	for _, c := range []struct {
+		mem  int64
+		want bool
+	}{{0, false}, {gib, true}, {2*gib - 1, true}, {2 * gib, false}, {16 * gib, false}} {
+		if got := servers.SuggestBuildsOff(servers.Server{MemTotalBytes: c.mem}); got != c.want {
+			t.Errorf("%d bytes: suggested %v, want %v", c.mem, got, c.want)
+		}
+	}
+}

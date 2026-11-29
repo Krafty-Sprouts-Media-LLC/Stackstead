@@ -340,6 +340,41 @@ func TestBuilder_NoLimitsNoBuilds(t *testing.T) {
 	}
 }
 
+// A server where builds are turned off has no builder and refuses a build
+// with a sentence that says where to build instead, not "not set up yet"
+// (#780).
+func TestBuilder_BuildsOffSaysSoAndRemovesTheBuilder(t *testing.T) {
+	b, d, _ := newBuilder(ownersLimits)
+	ctx := context.Background()
+	if err := b.Ensure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !d.exists(agent.BuilderName) {
+		t.Fatal("no builder while builds are on")
+	}
+	b.Set(nil, "edge-01")
+	b.SetOff(true)
+	_, err := b.Slot(ctx)
+	if err == nil || !strings.Contains(err.Error(), "edge-01 does not build images") ||
+		!strings.Contains(err.Error(), "GitHub Actions or on another server") || strings.Contains(err.Error(), "not set up") {
+		t.Fatalf("err = %v, want edge-01 does not build images, and where to build instead", err)
+	}
+	if err := b.Ensure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if d.exists(agent.BuilderName) {
+		t.Fatal("the builder container is still there where builds are off")
+	}
+	// Turned on again with its limits, it builds.
+	b.SetOff(false)
+	b.Set(&ownersLimits, "edge-01")
+	release, err := b.Slot(ctx)
+	if err != nil {
+		t.Fatalf("builds back on: %v", err)
+	}
+	release()
+}
+
 func TestBuilder_RefusesWhenDiskNearlyFull(t *testing.T) {
 	limits := ownersLimits
 	limits.Slots = 1
