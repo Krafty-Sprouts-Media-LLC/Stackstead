@@ -532,25 +532,26 @@ describe('service page', () => {
 
 	it('trigger log shows why a deploy was ignored', async () => {
 		api('developer', {
-			[`GET ${W}/services/s1/triggers`]: {
+			[`GET ${W}/environments/e1/triggers`]: {
 				body: {
 					triggers: [
 						{
 							id: 't1',
-							groupId: null,
-							serviceId: 's1',
 							at: '2026-11-06T09:00:00Z',
 							source: 'registry',
 							outcome: 'ignored',
 							reason: 'v3.0.0 does not match the pattern v2.*',
-							deploymentId: null,
+							deployId: null,
+							parts: [{ id: 's1', name: 'booking-api' }],
+							startedBy: '',
 						},
 					],
+					registry: [],
 				},
 			},
 		})
 		renderAt('/w1/apps/p1/deployments?part=s1')
-		expect(await screen.findByText('Trigger log')).toBeInTheDocument()
+		expect(await screen.findByRole('heading', { name: 'What asked for a deploy' })).toBeInTheDocument()
 		const row = (await screen.findByText('v3.0.0 does not match the pattern v2.*')).closest(
 			'tr',
 		) as HTMLElement

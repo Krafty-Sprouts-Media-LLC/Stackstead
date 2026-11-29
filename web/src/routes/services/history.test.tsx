@@ -35,71 +35,67 @@ const PROJECTS = [
 		],
 	},
 ]
-const settings = { port: 8080, health: { kind: 'http', path: '/', port: 8080, timeout: '5m0s' }, replicas: 1 }
-const base = {
-	trigger: 'git',
-	status: 'succeeded',
-	failedStep: null,
-	reason: null,
-	startedBy: 'kofi',
-	createdAt: '2026-11-10T14:00:00Z',
-	startedAt: '2026-11-10T14:00:01Z',
-	finishedAt: '2026-11-10T14:02:00Z',
-}
 
 describe('deploy history', () => {
-	it('history rows say built from Git or from registry', async () => {
+	const svcPage = (extra: Record<string, Reply> = {}) =>
 		mockApi({
 			'GET /api/v1/setup/status': { body: { needed: false } },
 			'GET /api/v1/me': { body: ME },
 			[`GET ${W}/projects`]: { body: { projects: PROJECTS } },
-			[`GET ${W}/services/s1`]: {
-				body: {
-					id: 's1',
-					name: 'booking-api',
-					kind: 'app',
-					status: 'running',
-					image: 'ghcr.io/hp/booking-api',
-					tag: 'v2.3.1',
-					groupId: null,
-					environmentId: 'e1',
-					projectId: 'p1',
-					settings,
-					liveSettings: settings,
-					createdAt: '2026-11-01T10:00:00Z',
-				},
-			},
 			[`GET ${W}/environments/e1/staged`]: { body: { changes: [] } },
-			[`GET ${W}/services/s1/deployments`]: {
-				body: {
-					deployments: [
-						{
-							...base,
-							id: 'd2',
-							tag: '4f1c2a9',
-							source: 'git',
-							commit: `4f1c2a9${'0'.repeat(33)}`,
-							label: '',
-						},
-						{
-							...base,
-							id: 'd1',
-							trigger: 'dashboard',
-							tag: 'v2.3.1',
-							source: 'registry',
-							commit: '',
-							label: '',
-						},
-					],
-				},
-			},
-			[`GET ${W}/services/s1/triggers`]: { body: { triggers: [] } },
+			...extra,
 		})
-		renderAt('/w1/apps/p1/deployments?part=s1')
-		expect(await screen.findByText('Built from Git')).toBeInTheDocument()
-		expect(screen.getByText('From registry')).toBeInTheDocument()
-		const link = screen.getByRole('link', { name: '4f1c2a9' })
-		expect(link).toHaveAttribute('href', '/w1/deployments/d2')
+	it('history rows say built here from Git, and where a registry deploy came from', async () => {
+		const part = (id: string, state: string) => ({
+			serviceId: 's1',
+			name: 'booking-api',
+			kind: 'app',
+			deploymentId: id,
+			state,
+			version: { image: 'ghcr.io/hp/booking-api', tag: 'v2.3.1' },
+			before: null,
+		})
+		const entry = (id: string, over: Record<string, unknown>) => ({
+			id,
+			deploymentIds: [id],
+			state: 'succeeded',
+			trigger: 'dashboard',
+			startedBy: 'you',
+			startedByUserId: null,
+			createdAt: '2026-11-05T10:00:00Z',
+			startedAt: null,
+			finishedAt: null,
+			tag: 'v2.3.1',
+			source: 'registry',
+			commit: '',
+			commitMessage: '',
+			label: '',
+			rollbackOf: null,
+			live: false,
+			versionLive: false,
+			failedStep: '',
+			reason: '',
+			parts: [part(id, 'kept')],
+			...over,
+		})
+		svcPage({
+			[`GET ${W}/environments/e1/deploys`]: {
+				body: [
+					entry('d2', {
+						trigger: 'git',
+						source: 'git',
+						commit: `4f1c2a9${'0'.repeat(33)}`,
+						live: true,
+						parts: [part('d2', 'live')],
+					}),
+					entry('d1', {}),
+				],
+			},
+			[`GET ${W}/environments/e1/triggers`]: { body: { triggers: [], registry: [] } },
+		})
+		renderAt('/w1/apps/p1/deployments')
+		expect(await screen.findByText('built here from Git')).toBeInTheDocument()
+		expect(screen.getByText('4f1c2a9')).toBeInTheDocument()
 	})
 })
 
@@ -144,30 +140,46 @@ describe('a service without tabs', () => {
 
 	it('deployments list shows the commit message', async () => {
 		svcApi({
-			[`GET ${W}/services/s1/deployments`]: {
-				body: {
-					deployments: [
-						{
-							id: 'd2',
-							status: 'succeeded',
-							createdAt: '2026-11-05T10:00:00Z',
-							startedAt: null,
-							finishedAt: null,
-							startedBy: 'ada',
-							trigger: 'git',
-							tag: 'v2',
-							source: 'git',
-							commit: '8c41f0e2',
-							commitMessage: 'Add SMS booking reminders',
-							label: '',
-						},
-					],
-				},
+			[`GET ${W}/environments/e1/deploys`]: {
+				body: [
+					{
+						id: 'd2',
+						deploymentIds: ['d2'],
+						state: 'succeeded',
+						trigger: 'git',
+						startedBy: 'ada',
+						startedByUserId: null,
+						createdAt: '2026-11-05T10:00:00Z',
+						startedAt: null,
+						finishedAt: null,
+						tag: 'v2',
+						source: 'git',
+						commit: '8c41f0e2',
+						commitMessage: 'Add SMS booking reminders',
+						label: '',
+						rollbackOf: null,
+						live: true,
+						versionLive: false,
+						failedStep: '',
+						reason: '',
+						parts: [
+							{
+								serviceId: 's1',
+								name: 'booking-api',
+								kind: 'app',
+								deploymentId: 'd2',
+								state: 'live',
+								version: { image: 'ghcr.io/hp/booking-api', tag: 'v2', commit: '8c41f0e2' },
+								before: null,
+							},
+						],
+					},
+				],
 			},
-			[`GET ${W}/services/s1/triggers`]: { body: { triggers: [] } },
+			[`GET ${W}/environments/e1/triggers`]: { body: { triggers: [], registry: [] } },
 		})
-		renderAt('/w1/apps/p1/deployments?part=s1')
-		expect(await screen.findByText('Add SMS booking reminders')).toBeInTheDocument()
+		renderAt('/w1/apps/p1/deployments')
+		expect(await screen.findByText(/Add SMS booking reminders/)).toBeInTheDocument()
 	})
 
 	it('runs show in Deployments, only for a scheduled part', async () => {

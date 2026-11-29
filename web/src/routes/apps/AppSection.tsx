@@ -8,7 +8,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { appMapQuery } from '@/api/app-map'
-import { type Project, projectsQuery, type Service, serviceQuery } from '@/api/apps'
+import { type Project, projectsQuery, serviceQuery } from '@/api/apps'
 import { FormError } from '@/auth/layout'
 import { Empty } from '@/components/empty'
 import { Section } from '@/components/section'
@@ -25,14 +25,11 @@ import { EnvironmentBranch } from '@/routes/apps/EnvironmentBranch'
 import { PartChoice, partsOf as servicesOf } from '@/routes/apps/PartChoice'
 import { ProjectStandard } from '@/routes/apps/ProjectStandard'
 import { AppLogs } from '@/routes/apps/part/AppLogs'
-import { DeployDialog } from '@/routes/apps/part/DeployDialog'
-import { DeploymentsTab } from '@/routes/apps/part/Deployments'
 import { MetricsTab } from '@/routes/apps/part/Metrics'
 import { RunsTab } from '@/routes/apps/part/Runs'
 import { VariablesSection } from '@/routes/apps/part/settings/Variables'
 import { TerminalTab } from '@/routes/apps/part/Terminal'
 import { SharedVariables } from '@/routes/apps/SharedVariables'
-import { unitsOf } from '@/routes/services/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 /** A section of an app. */
@@ -120,26 +117,17 @@ export function ProjectPage({
 	)
 }
 
-/** One part's runs and deploys, headed by its name, on the app's Deployments tab. */
-function PartDeploys({ id, name, onDeploy }: { id: string; name: string; onDeploy: (s: Service) => void }) {
+/** One part's scheduled runs, headed by its name; a part with no schedule shows nothing. Its deploys are on the app's list. */
+function PartRuns({ id, name }: { id: string; name: string }) {
 	const w = useCurrentWorkspace()
 	const q = useQuery(serviceQuery(w.id, id))
 	const s = q.data
+	if (q.isError) return <FormError>{q.error.message}</FormError>
+	if (!s?.settings.schedule) return null
 	return (
 		<section aria-label={name} className="grid gap-4">
 			<h3 className="border-t border-line pt-4 text-head font-semibold tracking-tight">{name}</h3>
-			{q.isError ? (
-				<FormError>{q.error.message}</FormError>
-			) : !s ? (
-				<p role="status" className="text-ink-2">
-					Looking at {name}…
-				</p>
-			) : (
-				<div className="grid grid-cols-1 gap-10">
-					{s.settings.schedule && <RunsTab s={s} />}
-					<DeploymentsTab s={s} onDeploy={() => onDeploy(s)} />
-				</div>
-			)}
+			<RunsTab s={s} />
 		</section>
 	)
 }
@@ -181,7 +169,6 @@ function AppSectionView({
 	const isAdmin = atLeast(w.role, 'admin')
 	const current = p.environments.find((e) => e.name === env) ?? p.environments[0]
 	const [addingEnv, setAddingEnv] = useState(false)
-	const [deployingPart, setDeployingPart] = useState<Service | null>(null)
 	const [deployingApp, setDeployingApp] = useState(false)
 	const partsOf = useQuery({
 		...appMapQuery(w.id, p.id, current?.id),
@@ -205,16 +192,15 @@ function AppSectionView({
 							canDeploy={atLeast(w.role, 'developer')}
 							onDeploy={() => setDeployingApp(true)}
 						/>
-						<Section
-							title="Each part's own"
-							hint="Rolling back, scheduled runs and the trigger log belong to one part, so they are here."
-						>
-							<div className="grid grid-cols-1 gap-10">
-								{servicesOf(current, false).map((x) => (
-									<PartDeploys key={x.id} id={x.id} name={x.name} onDeploy={setDeployingPart} />
-								))}
-							</div>
-						</Section>
+						{servicesOf(current, false).some((x) => x.kind === 'app') && (
+							<Section title="Scheduled runs" hint="A part's own scheduled runs, where it has any.">
+								<div className="grid grid-cols-1 gap-10">
+									{servicesOf(current, false).map((x) => (
+										<PartRuns key={x.id} id={x.id} name={x.name} />
+									))}
+								</div>
+							</Section>
+						)}
 					</div>
 				)}
 				{section === 'environments' && (
@@ -300,15 +286,6 @@ function AppSectionView({
 					<AppSettingsPane p={p} env={current} sec={sec ?? (part ? 'parts' : undefined)} />
 				)}
 			</div>
-
-			{deployingPart && (
-				<DeployDialog
-					open
-					onOpenChange={(o) => !o && setDeployingPart(null)}
-					units={unitsOf([deployingPart], current?.services ?? [deployingPart])}
-					currentTag={deployingPart.tag}
-				/>
-			)}
 		</div>
 	)
 }

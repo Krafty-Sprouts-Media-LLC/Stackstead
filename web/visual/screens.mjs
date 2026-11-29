@@ -281,3 +281,6 @@ SCREENS.forgot = {
 		['back link', 'main a[href="/signin"]', GI + 'a.link[href="#/signin"]'],
 	],
 }
+
+// The second version of an app's Deployments (redesign/v6/views/deploys2.js, #901).
+SCREENS['app-deployments-2'] = { ...tab('deployments'), v6: '#/app/teme/deployments-2' }
