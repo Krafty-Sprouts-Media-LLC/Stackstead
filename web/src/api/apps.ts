@@ -68,6 +68,8 @@ export type ServiceSettings = {
 export type ServiceGroup = {
 	id: string
 	name: string
+	/** The image the group's parts run, without a tag (for registry watching). */
+	imageRepo?: string
 	releaseCommand: string[] | null
 	beforeRelease?: string[] | null
 	afterDeploy?: string[] | null

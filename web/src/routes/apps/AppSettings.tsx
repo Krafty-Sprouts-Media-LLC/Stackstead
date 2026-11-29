@@ -811,7 +811,7 @@ export function AppSettingsPane({ p, env, sec }: { p: Project; env: Environment;
 						<SheetTitle>
 							{sheet?.kind === 'source'
 								? `Where ${sheet.s.name} comes from`
-								: `${sheet?.s.name}: deploy group`}
+								: `${sheet?.s.group?.name ?? sheet?.s.name}: deploy group`}
 						</SheetTitle>
 					</SheetHeader>
 					<div className="px-4 pb-6">
