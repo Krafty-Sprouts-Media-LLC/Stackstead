@@ -232,6 +232,7 @@ func (r *Reconciler) writeArchives(ctx context.Context, d proto.Desired) []error
 		}
 		if s := spools[key]; s.archive != nil {
 			sends = true
+			r.notePlace(key, s.archive.Prefix)
 		}
 	}
 	// A folder may hold changes not sent yet, so it goes only when nothing
@@ -274,6 +275,12 @@ func (r *Reconciler) writeArchives(ctx context.Context, d proto.Desired) []error
 				s.was = o.was
 			}
 		}
+		if s.was == "" {
+			// After a restart nothing is in memory: the place kept on disk.
+			r.spoolMu.Lock()
+			s.was = r.send(key).Place
+			r.spoolMu.Unlock()
+		}
 		spools[key] = s
 	}
 	now := r.now()
@@ -301,13 +308,17 @@ func (r *Reconciler) writeArchives(ctx context.Context, d proto.Desired) []error
 			case !hasSpooled(tl):
 				_ = os.RemoveAll(tl)
 			default:
-				if _, _, oldest := spoolWaiting(tl); !oldest.IsZero() && now.Sub(oldest) > OldTimelineGrace {
-					key := filepath.Join(s.Name(), e.Name())
-					prefix := ""
+				// The grace counts from when the timeline was first seen unlisted,
+				// and its place is the last it was told, both kept across restarts
+				// (#1002).
+				key := filepath.Join(s.Name(), e.Name())
+				since, place := r.unlisted(key, now)
+				if now.Sub(since) > OldTimelineGrace {
+					prefix := place
 					if o := old[key]; o != nil {
 						if o.archive != nil {
 							prefix = o.archive.Prefix
-						} else {
+						} else if o.was != "" {
 							prefix = o.was
 						}
 					}

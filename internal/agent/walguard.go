@@ -60,6 +60,12 @@ type walSend struct {
 	DroppedAt     time.Time `json:"droppedAt,omitzero"`
 	Dropped       int       `json:"dropped,omitempty"`
 	DroppedPrefix string    `json:"droppedPrefix,omitempty"`
+	// Place is the last place this spool was told to send to, and UnlistedAt
+	// when its timeline stopped being listed: both kept across restarts, so
+	// an old timeline's gap names its own place and its grace counts from
+	// when it was unlisted (#1002).
+	Place      string    `json:"place,omitempty"`
+	UnlistedAt time.Time `json:"unlistedAt,omitzero"`
 
 	pg   PGArchive
 	pgAt time.Time
@@ -203,7 +209,7 @@ func (r *Reconciler) WALStates() []proto.WALState {
 	}
 	var gone []string
 	for k, w := range r.sends {
-		if _, ok := spools[k]; !ok && !w.DroppedAt.IsZero() && now.Sub(w.DroppedAt) < 7*24*time.Hour {
+		if _, ok := spools[k]; !ok && !w.DroppedAt.IsZero() && w.DroppedPrefix != "-" && now.Sub(w.DroppedAt) < 7*24*time.Hour {
 			gone = append(gone, k)
 		}
 	}
@@ -370,8 +376,8 @@ func (r *Reconciler) loadGuard() map[string]*walSend {
 	var kept map[string]*walSend
 	if json.Unmarshal(b, &kept) == nil {
 		for k, w := range kept {
-			if w != nil && !w.DroppedAt.IsZero() {
-				out[k] = &walSend{DroppedAt: w.DroppedAt, Dropped: w.Dropped, DroppedPrefix: w.DroppedPrefix}
+			if w != nil && (!w.DroppedAt.IsZero() || w.Place != "" || !w.UnlistedAt.IsZero()) {
+				out[k] = &walSend{DroppedAt: w.DroppedAt, Dropped: w.Dropped, DroppedPrefix: w.DroppedPrefix, Place: w.Place, UnlistedAt: w.UnlistedAt}
 			}
 		}
 	}
@@ -385,12 +391,38 @@ func (r *Reconciler) saveGuardLocked() {
 	}
 	kept := map[string]*walSend{}
 	for k, w := range r.sends {
-		if !w.DroppedAt.IsZero() {
-			kept[k] = &walSend{DroppedAt: w.DroppedAt, Dropped: w.Dropped, DroppedPrefix: w.DroppedPrefix}
+		if !w.DroppedAt.IsZero() || w.Place != "" || !w.UnlistedAt.IsZero() {
+			kept[k] = &walSend{DroppedAt: w.DroppedAt, Dropped: w.Dropped, DroppedPrefix: w.DroppedPrefix, Place: w.Place, UnlistedAt: w.UnlistedAt}
 		}
 	}
 	b, _ := json.Marshal(kept)
 	if err := writeSynced(filepath.Join(r.StateDir, guardFile), b, 0o600); err != nil && r.Logf != nil {
 		r.Logf("Could not keep the disk guard's record: %v", err)
 	}
+}
+
+// notePlace records the place a listed spool sends to, and that its
+// timeline is listed, kept across restarts (#1002).
+func (r *Reconciler) notePlace(key, prefix string) {
+	r.spoolMu.Lock()
+	defer r.spoolMu.Unlock()
+	w := r.send(key)
+	if w.Place == prefix && w.UnlistedAt.IsZero() {
+		return
+	}
+	w.Place, w.UnlistedAt = prefix, time.Time{}
+	r.saveGuardLocked()
+}
+
+// unlisted notes when key's timeline was first seen unlisted and returns
+// that time and the last place it sent to, kept across restarts (#1002).
+func (r *Reconciler) unlisted(key string, now time.Time) (since time.Time, place string) {
+	r.spoolMu.Lock()
+	defer r.spoolMu.Unlock()
+	w := r.send(key)
+	if w.UnlistedAt.IsZero() {
+		w.UnlistedAt = now
+		r.saveGuardLocked()
+	}
+	return w.UnlistedAt, w.Place
 }
