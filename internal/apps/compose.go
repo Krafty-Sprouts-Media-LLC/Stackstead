@@ -160,7 +160,7 @@ func fromCompose(ctx context.Context, p *Proposal, f files, file []byte, readFil
 		// A backing store is never public, even when a proxy's upstream names
 		// it (ClickHouse behind an nginx location): it holds data (#1014).
 		_, store := backing[imageName(p.Parts[i].Image)]
-		if fronted[p.Parts[i].Name] && p.Parts[i].Port > 0 && p.Parts[i].Kind != KindDatabase && !(p.Parts[i].Kind == KindImage && store) {
+		if fronted[p.Parts[i].Name] && p.Parts[i].Port > 0 && p.Parts[i].Kind != KindDatabase && (p.Parts[i].Kind != KindImage || !store) {
 			p.Parts[i].Public = true
 		}
 		any = any || p.Parts[i].Public
