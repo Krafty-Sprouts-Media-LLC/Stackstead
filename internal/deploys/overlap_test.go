@@ -493,3 +493,123 @@ func TestOverlap_AutomaticDeployWaitsForTheWholeAppDeploy(t *testing.T) {
 		t.Fatalf("worker is live on %q at the end, want v4 (the newer image)", live)
 	}
 }
+
+// partOf finds which deployment of an app deploy covers a part.
+func (f *fixture) partOf(t *testing.T, batch []uuid.UUID, part uuid.UUID) uuid.UUID {
+	t.Helper()
+	for _, id := range batch {
+		d, err := deploys.Get(context.Background(), f.pool, f.ws, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.Contains(d.ServiceIDs, part) {
+			return id
+		}
+	}
+	t.Fatalf("no deployment of the app deploy covers %s", part)
+	return uuid.Nil
+}
+
+// Try again on a part that failed in an app deploy, while that deploy is
+// still on another part, takes its own lock: it waits for the app deploy and
+// never runs beside a later deploy of the part (#988, found in review).
+func TestOverlap_TryAgainDuringAnAppDeployWaitsForIt(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	worker := f.worker(t)
+	ctx := context.Background()
+	gate := make(chan struct{})
+	h.mu.Lock()
+	h.failFor["web/health"] = "web stopped before it was ready"
+	h.gateFor["worker/start"] = gate
+	h.mu.Unlock()
+	batch := f.must(t, dev, "deploy.start_app", map[string]any{"environmentId": f.env})["deploymentIds"].([]uuid.UUID)
+	webDep, workerDep := f.partOf(t, batch, f.web), f.partOf(t, batch, worker)
+	waitFor(t, func() bool {
+		w, _ := deploys.Get(ctx, f.pool, f.ws, webDep)
+		k, _ := deploys.Get(ctx, f.pool, f.ws, workerDep)
+		return w.Status == deploys.StatusFailed && k.Status == deploys.StatusRunning
+	})
+	h.mu.Lock()
+	delete(h.failFor, "web/health")
+	h.mu.Unlock()
+	if err := f.try(dev, "deploy.retry", map[string]any{"deploymentId": webDep}); err != nil {
+		t.Fatalf("Try again on web while the app deploy is on worker: %v", err)
+	}
+	time.Sleep(500 * time.Millisecond)
+	if d, _ := deploys.Get(ctx, f.pool, f.ws, webDep); d.Status != deploys.StatusQueued {
+		t.Fatalf("the retry of web is %s while the app deploy is on worker; want queued until it ends", d.Status)
+	}
+	close(gate)
+	wctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	k, err := e.Wait(wctx, workerDep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := e.Wait(wctx, webDep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.Status != deploys.StatusSucceeded || w.StartedAt == nil || k.FinishedAt == nil || w.StartedAt.Before(*k.FinishedAt) {
+		t.Fatalf("retry of web: %s, started %v; the app deploy ended %v (want succeeded, after it)", w.Status, w.StartedAt, k.FinishedAt)
+	}
+}
+
+// A part of an app deploy that was cancelled while queued and then tried
+// again runs once, after the app deploy, not twice at once (#988, found in
+// review: a second run of one deployment could crash the control server).
+func TestOverlap_TryAgainOfACancelledPartRunsOnce(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	worker := f.worker(t)
+	ctx := context.Background()
+	gate := make(chan struct{})
+	h.mu.Lock()
+	h.gateFor["web/start"] = gate
+	h.mu.Unlock()
+	batch := f.must(t, dev, "deploy.start_app", map[string]any{"environmentId": f.env})["deploymentIds"].([]uuid.UUID)
+	webDep, workerDep := f.partOf(t, batch, f.web), f.partOf(t, batch, worker)
+	waitFor(t, func() bool {
+		d, _ := deploys.Get(ctx, f.pool, f.ws, webDep)
+		return d.Status == deploys.StatusRunning
+	})
+	if err := f.try(dev, "deploy.cancel", map[string]any{"deploymentId": workerDep}); err != nil {
+		t.Fatalf("cancel the queued worker: %v", err)
+	}
+	waitFor(t, func() bool {
+		d, _ := deploys.Get(ctx, f.pool, f.ws, workerDep)
+		return d.Status == deploys.StatusCancelled
+	})
+	if err := f.try(dev, "deploy.retry", map[string]any{"deploymentId": workerDep}); err != nil {
+		t.Fatalf("Try again on the cancelled worker: %v", err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if d, _ := deploys.Get(ctx, f.pool, f.ws, workerDep); d.Status != deploys.StatusQueued {
+		t.Fatalf("the retried worker is %s while the app deploy is on web; want queued", d.Status)
+	}
+	close(gate)
+	wctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	if _, err := e.Wait(wctx, webDep); err != nil {
+		t.Fatal(err)
+	}
+	d, err := e.Wait(wctx, workerDep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Status != deploys.StatusSucceeded {
+		t.Fatalf("the retried worker ended %s (%s), want succeeded", d.Status, d.Reason)
+	}
+	h.mu.Lock()
+	starts := 0
+	for _, j := range h.jobs {
+		if j.Kind == proto.JobStart && j.Service.Name == "worker" {
+			starts++
+		}
+	}
+	h.mu.Unlock()
+	if starts != 1 {
+		t.Fatalf("worker was started %d times, want once", starts)
+	}
+}

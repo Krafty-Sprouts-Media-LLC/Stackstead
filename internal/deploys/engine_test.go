@@ -35,6 +35,8 @@ type fakeHelper struct {
 	failFor map[string]string
 	output  map[proto.JobKind]string
 	gate    map[proto.JobKind]chan struct{}
+	// gateFor holds one part's step: "name/kind" to the channel that lets it go.
+	gateFor map[string]chan struct{}
 	freed   map[proto.JobKind]int64
 	// buildLines is what a build job writes while it runs, and digest the
 	// image it makes.
@@ -74,7 +76,7 @@ func (h *fakeHelper) jobsTo(server uuid.UUID, kind proto.JobKind) []proto.Job {
 }
 
 func newHelper() *fakeHelper {
-	return &fakeHelper{lacking: map[uuid.UUID]bool{}, fail: map[proto.JobKind]string{}, failFor: map[string]string{}, output: map[proto.JobKind]string{}, gate: map[proto.JobKind]chan struct{}{}, freed: map[proto.JobKind]int64{}}
+	return &fakeHelper{lacking: map[uuid.UUID]bool{}, fail: map[proto.JobKind]string{}, failFor: map[string]string{}, output: map[proto.JobKind]string{}, gate: map[proto.JobKind]chan struct{}{}, gateFor: map[string]chan struct{}{}, freed: map[proto.JobKind]int64{}}
 }
 
 func (h *fakeHelper) Send(ctx context.Context, server uuid.UUID, typ string, body any) error {
@@ -124,6 +126,9 @@ func (h *fakeHelper) Send(ctx context.Context, server uuid.UUID, typ string, bod
 			res.Containers = []string{proto.ContainerName(j.Service, 1)}
 		}
 		gate := h.gate[j.Kind]
+		if g := h.gateFor[j.Service.Name+"/"+string(j.Kind)]; g != nil {
+			gate = g
+		}
 		go func() {
 			if gate != nil {
 				<-gate
