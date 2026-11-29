@@ -60,6 +60,14 @@ describe('canRollBack', () => {
 		expect(canRollBack({ ...base, versionLive: true })).toBe(false)
 	})
 
+	it('offers a cancelled deploy only when a part of it went live', () => {
+		const cancelled: Entry = { ...base, state: 'cancelled' }
+		expect(canRollBack(cancelled)).toBe(false)
+		expect(
+			canRollBack({ ...cancelled, parts: [{ state: 'live' } as never, { state: 'cancelled' } as never] }),
+		).toBe(true)
+	})
+
 	it('does not offer a rollback to a build made here from Git', () => {
 		expect(canRollBack({ ...base, source: 'git' })).toBe(false)
 	})

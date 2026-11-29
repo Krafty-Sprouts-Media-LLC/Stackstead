@@ -107,9 +107,17 @@ export const appTriggersQuery = (ws: string, envId: string) =>
 /** A running entry, or one waiting for its turn. */
 export const isGoing = (e: Entry) => e.state === 'queued' || e.state === 'running' || e.state === 'waiting'
 
-/** Whether an entry can be rolled back to: it ran, and it is not what is live now. */
+/**
+ * Whether an entry can be rolled back to: some of it went live (a deploy
+ * cancelled after a part went live counts), and it is not what is live now.
+ */
 export const canRollBack = (e: Entry) =>
-	(e.state === 'succeeded' || e.state === 'partial') && !e.live && !e.versionLive && e.source !== 'git'
+	(e.state === 'succeeded' ||
+		e.state === 'partial' ||
+		(e.state === 'cancelled' && e.parts.some((p) => p.state === 'live'))) &&
+	!e.live &&
+	!e.versionLive &&
+	e.source !== 'git'
 
 /** The short form of a version: the commit, or the digest's first 7 after its prefix. */
 export function shortVersion(v: PartVersion | null, fallbackTag = ''): string {

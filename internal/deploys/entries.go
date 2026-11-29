@@ -9,6 +9,7 @@ package deploys
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -215,10 +216,17 @@ func Entries(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, f EntryFi
 		if f.State != "" {
 			chunk = max(chunk, 100)
 		}
-		rows, err := q.Query(ctx, `select coalesce(batch_id, id), max(created_at) from deployments
-			where workspace_id = $1 and environment_id = $2 and ($3::uuid is null or $3 = any(service_ids))
-			group by coalesce(batch_id, id) having ($4::timestamptz is null or max(created_at) < $4)
-			order by max(created_at) desc limit $5`, wsID, envID, f.Part, before, chunk)
+		// Read from the newest deployments back, a window at a time, never
+		// the environment's whole history (#977). A deploy's time is its
+		// newest deployment's, read over all of its deployments.
+		window := chunk * 8
+		rows, err := q.Query(ctx, `with recent as (select coalesce(batch_id, id) as k, created_at from deployments
+				where workspace_id = $1 and environment_id = $2 and ($3::uuid is null or $3 = any(service_ids))
+				and ($4::timestamptz is null or created_at < $4) order by created_at desc limit $5)
+			select r.k, at.max, (select count(*) from recent), (select min(created_at) from recent)
+			from (select distinct k from recent) r
+			cross join lateral (select max(created_at) from deployments d where d.workspace_id = $1 and (d.batch_id = r.k or d.id = r.k)) at
+			order by at.max desc`, wsID, envID, f.Part, before, window)
 		if err != nil {
 			return out, err
 		}
@@ -226,13 +234,19 @@ func Entries(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, f EntryFi
 			id uuid.UUID
 			at time.Time
 		}
+		var read int
+		var oldest *time.Time
 		keys, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (page, error) {
 			var p page
-			return p, r.Scan(&p.id, &p.at)
+			return p, r.Scan(&p.id, &p.at, &read, &oldest)
 		})
 		if err != nil {
 			return out, err
 		}
+		// A deploy whose newest deployment is on a page already read is not
+		// listed again; at most chunk of the rest.
+		keys = slices.DeleteFunc(keys, func(p page) bool { return before != nil && !p.at.Before(*before) })
+		keys = keys[:min(len(keys), chunk)]
 		ids := make([]uuid.UUID, len(keys))
 		atOf := map[uuid.UUID]time.Time{}
 		for i, k := range keys {
@@ -253,11 +267,15 @@ func Entries(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, f EntryFi
 			out.Deploys = append(out.Deploys, e)
 			lastAt = atOf[e.ID]
 		}
-		if len(keys) < chunk {
-			return out, nil
+		switch {
+		case len(keys) == chunk:
+			at := keys[len(keys)-1].at
+			before = &at
+		case read < window || oldest == nil:
+			return out, nil // the window reached the first deployment
+		default:
+			before = oldest // fewer deploys than asked in a full window: read on
 		}
-		at := keys[len(keys)-1].at
-		before = &at
 	}
 	out.Next = before
 	return out, nil
@@ -275,35 +293,60 @@ func matches(state, want string) bool {
 	return state == want
 }
 
-// partsOf is every part's kind and name, in this environment or once in it.
+// partsOf is every part's kind and name in this environment. Parts that were
+// in it once are read with the deploys that name them (nameParts), not by
+// reading every deployment the environment ever had (#977).
 func partsOf(ctx context.Context, q db.Querier, wsID, envID uuid.UUID) (map[uuid.UUID]string, map[uuid.UUID]string, error) {
 	kinds, names := map[uuid.UUID]string{}, map[uuid.UUID]string{}
-	rows, err := q.Query(ctx, `select id, kind, name from services where workspace_id = $1 and (environment_id = $2
-		or id in (select unnest(service_ids) from deployments where workspace_id = $1 and environment_id = $2))`, wsID, envID)
+	return kinds, names, readParts(ctx, q, kinds, names, `select id, kind, name from services where workspace_id = $1 and environment_id = $2`, wsID, envID)
+}
+
+// nameParts adds the kind and name of each part of deps that is no longer
+// in the environment.
+func nameParts(ctx context.Context, q db.Querier, wsID uuid.UUID, deps []Deployment, kinds, names map[uuid.UUID]string) error {
+	var missing []uuid.UUID
+	for _, d := range deps {
+		for _, sid := range d.ServiceIDs {
+			if _, ok := names[sid]; !ok {
+				missing = append(missing, sid)
+			}
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	return readParts(ctx, q, kinds, names, `select id, kind, name from services where workspace_id = $1 and id = any($2)`, wsID, missing)
+}
+
+func readParts(ctx context.Context, q db.Querier, kinds, names map[uuid.UUID]string, sql string, args ...any) error {
+	rows, err := q.Query(ctx, sql, args...)
 	if err != nil {
-		return nil, nil, err
+		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id uuid.UUID
 		var k, n string
 		if err := rows.Scan(&id, &k, &n); err != nil {
-			return nil, nil, err
+			return err
 		}
 		kinds[id], names[id] = k, n
 	}
-	return kinds, names, rows.Err()
+	return rows.Err()
 }
 
-// liveNow is, for each part, the newest deployment that went live with it;
-// and the deploy live now: the newest that took an app part (not only a
-// database) live.
+// liveNow is, for each part of the environment, the newest deployment that
+// went live with it; and the deploy live now: the newest that took an app
+// part (not only a database) live. Each part's is read newest first and
+// stops at the first, not over the whole history (#977).
 func liveNow(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, kinds map[uuid.UUID]string) (map[uuid.UUID]LivePart, *uuid.UUID, error) {
-	rows, err := q.Query(ctx, `select distinct on (sid) sid, d.id, coalesce(d.batch_id, d.id), d.created_at,
-			jsonb_build_object(sid::text, d.snapshot->(sid::text)), d.image_digests
-		from deployments d cross join unnest(d.service_ids) as sid
-		where d.workspace_id = $1 and d.environment_id = $2 and d.status = 'succeeded'
-		order by sid, d.created_at desc`, wsID, envID)
+	parts := slices.Collect(maps.Keys(kinds))
+	rows, err := q.Query(ctx, `select x.sid, d.id, coalesce(d.batch_id, d.id), d.created_at,
+			jsonb_build_object(x.sid::text, d.snapshot->(x.sid::text)), d.image_digests
+		from unnest($3::uuid[]) as x(sid)
+		cross join lateral (select id, batch_id, created_at, snapshot, image_digests from deployments d
+			where d.workspace_id = $1 and d.environment_id = $2 and d.status = 'succeeded' and x.sid = any(d.service_ids)
+			order by d.created_at desc limit 1) d`, wsID, envID, parts)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -353,6 +396,9 @@ func build(ctx context.Context, q db.Querier, wsID uuid.UUID, keys []uuid.UUID, 
 		return d, err
 	})
 	if err != nil {
+		return nil, err
+	}
+	if err := nameParts(ctx, q, wsID, deps, kinds, names); err != nil {
 		return nil, err
 	}
 	var depIDs []uuid.UUID
@@ -424,7 +470,7 @@ func build(ctx context.Context, q db.Querier, wsID uuid.UUID, keys []uuid.UUID, 
 			e.FinishedAt = nil
 		}
 		e.State = entryState(group, e.Parts)
-		e.Live = liveKey != nil && *liveKey == k && (e.State == string(StatusSucceeded) || e.State == StatePartial)
+		e.Live = liveKey != nil && *liveKey == k && (e.State == string(StatusSucceeded) || e.State == StatePartial || e.State == string(StatusCancelled))
 		e.VersionLive = !e.Live && !going && versionLive(e.Parts, live)
 		out = append(out, e)
 	}
@@ -451,6 +497,12 @@ func entryState(all []Deployment, parts []PartResult) string {
 	case count[StatusCancelled] == len(all):
 		return string(StatusCancelled)
 	}
+	// Nothing failed: the rest was cancelled. Some parts may have gone
+	// live first; the deploy still says it was cancelled, not that it
+	// partly failed (#977).
+	if count[StatusFailed] == 0 {
+		return string(StatusCancelled)
+	}
 	wentLive, down := false, false
 	for _, p := range parts {
 		switch {
@@ -463,10 +515,8 @@ func entryState(all []Deployment, parts []PartResult) string {
 	switch {
 	case wentLive && !down:
 		return StatePartial
-	case count[StatusFailed] > 0:
-		return string(StatusFailed)
 	}
-	return string(StatusCancelled)
+	return string(StatusFailed)
 }
 
 // partResult is how one part did in a deployment.
