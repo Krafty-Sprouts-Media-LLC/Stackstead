@@ -689,9 +689,12 @@ export function AppSettingsPane({ p, env, sec }: { p: Project; env: Environment;
 			action={`Delete ${p.name}`}
 			typed={p.name}
 			onConfirm={async () => {
-				// Its parts go first, one by one as a part is deleted; then the app.
-				for (const x of everyPart) await api(`${wsPath(w.id)}/services/${x.id}`, { method: 'DELETE' })
-				await api(`/api/v1/workspaces/${w.id}/projects/${p.id}`, { method: 'DELETE' })
+				// The app and all its parts go in one step on the server: a failure
+				// part way leaves everything as it was, never half an app (#1007 review).
+				await api(`/api/v1/workspaces/${w.id}/projects/${p.id}`, {
+					method: 'DELETE',
+					body: { withParts: true },
+				})
 				await navigate({ to: '/$ws/apps', params: { ws: w.id } })
 				await qc.invalidateQueries({ queryKey: ['projects', w.id] })
 				toast.success(`Deleted ${p.name}.`)
