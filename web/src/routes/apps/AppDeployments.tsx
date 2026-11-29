@@ -5,18 +5,21 @@
 // rollback is its own entry and rolls back the whole deploy. A part filter
 // (the shared picker) replaces the per-part sections, and one trigger log
 // names its parts.
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+	CheckIcon,
 	CircleCheckIcon,
 	CircleDashedIcon,
 	CircleXIcon,
 	LoaderCircleIcon,
 	RocketIcon,
 	SparklesIcon,
+	XIcon,
 } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import type { Environment, Project } from '@/api/apps'
+import { serviceQuery } from '@/api/apps'
 import { api } from '@/api/client'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { FormError } from '@/auth/layout'
@@ -30,10 +33,13 @@ import { cn } from '@/lib/utils'
 import {
 	appDeploysQuery,
 	appTriggersQuery,
+	arrivalsLine,
 	canRollBack,
 	type Entry,
 	entryTitle,
 	entryWord,
+	failedDeploymentId,
+	fullVersion,
 	isGoing,
 	type PartResult,
 	partChip,
@@ -104,16 +110,6 @@ const HOW: Record<string, string> = {
 	refresh: 'a new database password',
 }
 
-/** How new versions reach the app, from the triggers its deploys came by. */
-function arrivals(list: Entry[]): string {
-	const seen = new Set(list.map((d) => d.trigger))
-	const how: string[] = []
-	if (seen.has('registry') || seen.has('watch')) how.push("when a part's registry shows a new image")
-	if (seen.has('ci')) how.push('from CI, with a deploy token')
-	how.push('when you press Deploy')
-	return how.join(', or ')
-}
-
 /** Seconds between two times, in words: "38 s" or "6 min 30 s". */
 function took(a: string | null, b: string | null): string {
 	if (!a || !b) return ''
@@ -126,11 +122,15 @@ function Chip({ p, prev }: { p: PartResult; prev: string }) {
 	const c = partChip(p, prev)
 	return (
 		<span
+			title={fullVersion(p.version) || undefined}
 			className={cn(
 				'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-note whitespace-nowrap',
 				TONE[c.tone],
 			)}
 		>
+			{c.tone === 'ok' && <CheckIcon className="size-3" aria-hidden="true" />}
+			{c.tone === 'bad' && <XIcon className="size-3" aria-hidden="true" />}
+			{c.tone === 'run' && <LoaderCircleIcon className="size-3 animate-spin" aria-hidden="true" />}
 			{p.name} <span className="opacity-80">{c.word}</span>
 		</span>
 	)
@@ -147,6 +147,11 @@ function Row({
 	onConfirm,
 	onCancelConfirm,
 	busy,
+	canAct,
+	stopping,
+	onStop,
+	onStopConfirm,
+	onStopKeep,
 }: {
 	e: Entry
 	appName: string
@@ -157,6 +162,13 @@ function Row({
 	onConfirm: (e: Entry) => void
 	onCancelConfirm: () => void
 	busy: boolean
+	/** The person may roll back and cancel (a developer or more). */
+	canAct: boolean
+	/** The Cancel question is open for this deploy. */
+	stopping: boolean
+	onStop: (e: Entry) => void
+	onStopConfirm: (e: Entry) => void
+	onStopKeep: () => void
 }) {
 	const w = useCurrentWorkspace()
 	const assistant = useOptionalAssistant()
@@ -205,30 +217,60 @@ function Row({
 					))}
 				</div>
 				{isGoing(e) && e.steps && e.steps.length > 0 && (
-					<p className="mt-2 text-note text-ink-3">
-						{e.steps.map((s, i) => (
-							<span
-								key={`${s.deploymentId}-${s.key}`}
-								className={cn(s.state === 'running' && 'font-semibold text-ink')}
-							>
-								{i > 0 && ' › '}
-								{STEP_NAME[s.key.split(':')[0]] ?? s.key}
-							</span>
-						))}
+					<p className="mt-2 flex flex-wrap items-center gap-x-1.5 text-note text-ink-3">
+						{e.steps.map((s, i) => {
+							const done = s.state === 'succeeded' || s.state === 'skipped'
+							return (
+								<span
+									key={`${s.deploymentId}-${s.key}`}
+									className={cn(
+										'inline-flex items-center gap-1',
+										s.state === 'running' && 'font-semibold text-ink',
+									)}
+								>
+									{i > 0 && <span aria-hidden="true">›</span>}
+									{done && <CheckIcon className="size-3 text-ok-ink" aria-label="done" />}
+									{STEP_NAME[s.key.split(':')[0]] ?? s.key}
+								</span>
+							)
+						})}
 					</p>
 				)}
 				{failed.map((p) => (
 					<div key={p.serviceId} className="mt-2 rounded-lg bg-err-soft px-3 py-2 text-note text-ink">
 						<p>
 							{p.before
-								? `${names(p)} kept the ${when(p.before.at)} version. Its last lines:`
-								: `Nothing was live for ${names(p)} before, so it is not running. Its last lines:`}
+								? `${names(p)} kept the ${when(p.before.at)} version.`
+								: `Nothing was live for ${names(p)} before, so it is not running.`}{' '}
+							{(p.lastLines ?? []).length > 0 || p.reason ? 'Its last lines:' : ''}
 						</p>
-						<pre className="mt-1 overflow-x-auto font-mono whitespace-pre-wrap text-ink-2">
-							{(p.lastLines ?? [p.reason ?? '']).join('\n')}
-						</pre>
+						{(p.lastLines ?? []).length > 0 || p.reason ? (
+							<pre className="mt-1 overflow-x-auto font-mono whitespace-pre-wrap text-ink-2">
+								{(p.lastLines?.length ? p.lastLines : [p.reason ?? '']).join('\n')}
+							</pre>
+						) : (
+							<p className="mt-1 text-ink-3">It wrote nothing before it stopped.</p>
+						)}
 					</div>
 				))}
+				{stopping && (
+					<div className="mt-3 rounded-xl bg-sunken p-3.5 text-ui">
+						<p className="font-semibold">Cancel this deploy of {appName}?</p>
+						<p className="mt-1 text-note text-ink-2">
+							A part that already switched to its new version stays on it. The parts after it do not start.
+							Nothing is rolled back.
+						</p>
+						<div className="mt-3 flex gap-2">
+							<Button size="sm" variant="destructive" disabled={busy} onClick={() => onStopConfirm(e)}>
+								{busy ? <Spinner data-icon="inline-start" /> : null}
+								Cancel the deploy
+							</Button>
+							<Button size="sm" variant="ghost" onClick={onStopKeep}>
+								Keep deploying
+							</Button>
+						</div>
+					</div>
+				)}
 				{confirming && (
 					<div className="mt-3 rounded-xl bg-sunken p-3.5 text-ui">
 						<p className="font-semibold">
@@ -268,13 +310,18 @@ function Row({
 				)}
 			</div>
 			<div className="flex flex-wrap items-center gap-1.5 pl-7 sm:ml-auto sm:pl-0">
-				{e.parts.some((p) => p.state === 'failed') && assistant && (
+				{isGoing(e) && canAct && !stopping && (
+					<Button size="sm" variant="ghost" disabled={busy} onClick={() => onStop(e)}>
+						Cancel
+					</Button>
+				)}
+				{failed.length > 0 && assistant && (
 					<button
 						type="button"
 						className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'text-brand')}
 						onClick={() =>
 							assistant.shortcut(
-								{ label: 'Explain', context: { kind: 'explain', deploymentId: e.deploymentIds[0] } },
+								{ label: 'Explain', context: { kind: 'explain', deploymentId: failedDeploymentId(e) } },
 								'Why did this deploy fail?',
 							)
 						}
@@ -283,7 +330,7 @@ function Row({
 						Explain
 					</button>
 				)}
-				{canRollBack(e) && !confirming && (
+				{canAct && canRollBack(e) && !confirming && (
 					<Button size="sm" variant="ghost" disabled={busy} onClick={() => onRollback(e)}>
 						Roll back to this
 					</Button>
@@ -315,6 +362,7 @@ export function AppDeployments({
 	const [part, setPart] = useState(EVERY_PART)
 	const [state, setState] = useState('all')
 	const [confirmId, setConfirmId] = useState<string | null>(null)
+	const [stopId, setStopId] = useState<string | null>(null)
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState('')
 	const q = useQuery(appDeploysQuery(w.id, env?.id ?? '', state, part))
@@ -332,10 +380,29 @@ export function AppDeployments({
 		runsCode: s.kind === 'app',
 	}))
 	const branch = env?.gitBranch
-	const builds = everything.some((e) => e.source === 'git')
+	// Each app part's real source (not what past deploys came by).
+	const sources = useQueries({
+		queries: (env?.services ?? [])
+			.filter((s) => s.kind === 'app')
+			.map((s) => ({ ...serviceQuery(w.id, s.id), enabled: !!env })),
+	})
+	const fromGit = sources.flatMap((r) => (r.data?.source?.active === 'git' ? [r.data] : []))
+	const arrival = arrivalsLine(
+		{
+			git: {
+				names: fromGit.filter((x) => !x.sourceAccessLost).map((x) => x.name),
+				waitsForChecks: fromGit.every((x) => x.source?.git.waitForChecks !== false),
+			},
+			lost: fromGit.filter((x) => x.sourceAccessLost).map((x) => x.name),
+			registry: (trig.data?.registry ?? []).map((r) => ({ image: r.image, everySeconds: r.everySeconds })),
+			ci: everything.some((e) => e.trigger === 'ci'),
+		},
+		branch,
+	)
+	const gitDeploy = fromGit.some((x) => !x.sourceAccessLost) && !!branch
 	const running = list.filter(isGoing)
 	const pinned = live && list.some((e) => e.id === live.id) ? live : undefined
-	const rest = list.filter((e) => e !== pinned && !isGoing(e))
+	const rest = list.filter((e) => e.id !== pinned?.id && !isGoing(e))
 	const appName = p.name
 
 	const roll = async (e: Entry) => {
@@ -357,29 +424,57 @@ export function AppDeployments({
 		}
 	}
 
+	const stop = async (e: Entry) => {
+		setBusy(true)
+		setError('')
+		try {
+			await api(`${wsPath(w.id)}/deploys/${e.id}/cancel`, { method: 'POST', body: {} })
+			toast('Cancelling. What is live now keeps running.')
+			setStopId(null)
+			await Promise.all([
+				qc.invalidateQueries({ queryKey: ['app-deploys'] }),
+				qc.invalidateQueries({ queryKey: ['app-triggers'] }),
+				env ? refresh(w.id, undefined, env.id) : Promise.resolve(),
+			])
+		} catch (err) {
+			setError(err instanceof Error ? err.message : 'The deploy was not cancelled. Try again.')
+		} finally {
+			setBusy(false)
+		}
+	}
+
+	/** The row's props every list shares. */
+	const shared = {
+		appName,
+		parts: names,
+		live,
+		onConfirm: roll,
+		onCancelConfirm: () => setConfirmId(null),
+		busy,
+		canAct: canDeploy,
+		onStop: (x: Entry) => setStopId(x.id),
+		onStopConfirm: stop,
+		onStopKeep: () => setStopId(null),
+	}
+
 	return (
 		<div className="grid gap-6">
 			<div className="flex flex-wrap items-start justify-between gap-3">
 				<p className="max-w-155 text-ink-2">
-					{builds && branch ? (
-						<>
-							Every push to <code className="rounded bg-sunken px-1 font-mono text-note">{branch}</code>{' '}
-							deploys by itself, once GitHub's checks pass.
-						</>
-					) : (
-						`New versions arrive ${arrivals(everything)}.`
-					)}{' '}
-					Times in {Intl.DateTimeFormat().resolvedOptions().timeZone}.
+					{arrival} Times in {Intl.DateTimeFormat().resolvedOptions().timeZone}.
 				</p>
 				{canDeploy && (
-					<Button
-						disabled={going}
-						onClick={onDeploy}
-						title={going ? 'A deploy is running; another waits until it ends' : undefined}
-					>
-						<RocketIcon data-icon="inline-start" />
-						{going ? 'Deploying' : builds && branch ? `Deploy ${branch}` : 'Deploy'}
-					</Button>
+					<div className="grid justify-items-end gap-1">
+						<Button disabled={going} onClick={onDeploy}>
+							<RocketIcon data-icon="inline-start" />
+							{going ? 'Deploying' : gitDeploy && branch ? `Deploy ${branch}` : 'Deploy'}
+						</Button>
+						{going && (
+							<p className="max-w-60 text-right text-note text-ink-3">
+								A deploy is running. Another waits until it ends.
+							</p>
+						)}
+					</div>
 				)}
 			</div>
 
@@ -406,14 +501,10 @@ export function AppDeployments({
 						<Row
 							key={e.id}
 							e={e}
-							appName={appName}
-							parts={names}
-							live={live}
+							{...shared}
 							onRollback={(x) => setConfirmId(x.id)}
 							confirming={false}
-							onConfirm={roll}
-							onCancelConfirm={() => setConfirmId(null)}
-							busy={busy}
+							stopping={stopId === e.id}
 						/>
 					))}
 				</ul>
@@ -425,14 +516,10 @@ export function AppDeployments({
 					<ul className="mt-1 rounded-xl px-4 ring-1 ring-line">
 						<Row
 							e={pinned}
-							appName={appName}
-							parts={names}
-							live={live}
+							{...shared}
 							onRollback={(e) => setConfirmId(e.id)}
 							confirming={confirmId === pinned.id}
-							onConfirm={roll}
-							onCancelConfirm={() => setConfirmId(null)}
-							busy={busy}
+							stopping={false}
 						/>
 					</ul>
 				</div>
@@ -444,14 +531,10 @@ export function AppDeployments({
 					<Row
 						key={e.id}
 						e={e}
-						appName={appName}
-						parts={names}
-						live={live}
+						{...shared}
 						onRollback={(x) => setConfirmId(x.id)}
 						confirming={confirmId === e.id}
-						onConfirm={roll}
-						onCancelConfirm={() => setConfirmId(null)}
-						busy={busy}
+						stopping={false}
 					/>
 				))}
 			</ul>
@@ -491,7 +574,7 @@ export function AppDeployments({
 					<p className="text-note text-ink-3">
 						Registry: last checked{' '}
 						{(trig.data?.registry ?? []).map((r) => (r.checkedAt ? when(r.checkedAt) : 'not yet')).join(', ')}
-						. Checks that found nothing new are not listed.
+						.
 					</p>
 				)}
 			</Section>

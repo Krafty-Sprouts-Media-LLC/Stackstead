@@ -4,7 +4,7 @@
 // under the same header and tabs as its Overview. The environment shown is
 // kept in the address as ?env=<name>. Owners and admins add environments and
 // rename the app; only owners delete it (project.delete needs the owner role).
-import { useQuery } from '@tanstack/react-query'
+import { useQueries, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { appMapQuery } from '@/api/app-map'
@@ -130,6 +130,22 @@ function PartRuns({ id, name }: { id: string; name: string }) {
 	)
 }
 
+/** The Scheduled runs section: shown only when a part has a schedule, so it never stands empty. */
+function ScheduledRuns({ parts }: { parts: { id: string; name: string }[] }) {
+	const w = useCurrentWorkspace()
+	const rs = useQueries({ queries: parts.map((x) => serviceQuery(w.id, x.id)) })
+	if (!rs.some((r) => r.data?.settings.schedule)) return null
+	return (
+		<Section title="Scheduled runs" hint="A part's own scheduled runs, where it has any.">
+			<div className="grid grid-cols-1 gap-10">
+				{parts.map((x) => (
+					<PartRuns key={x.id} id={x.id} name={x.name} />
+				))}
+			</div>
+		</Section>
+	)
+}
+
 function AppSectionView({
 	p,
 	env,
@@ -170,15 +186,7 @@ function AppSectionView({
 							canDeploy={atLeast(w.role, 'developer')}
 							onDeploy={() => setDeployingApp(true)}
 						/>
-						{servicesOf(current, false).some((x) => x.kind === 'app') && (
-							<Section title="Scheduled runs" hint="A part's own scheduled runs, where it has any.">
-								<div className="grid grid-cols-1 gap-10">
-									{servicesOf(current, false).map((x) => (
-										<PartRuns key={x.id} id={x.id} name={x.name} />
-									))}
-								</div>
-							</Section>
-						)}
+						<ScheduledRuns parts={servicesOf(current, false).filter((x) => x.kind === 'app')} />
 					</div>
 				)}
 				{section === 'environments' && (
