@@ -4,6 +4,7 @@
 // the page itself only lays them out.
 import { queryOptions } from '@tanstack/react-query'
 import { api } from '@/api/client'
+import { versionLabel } from '@/lib/version'
 import { wsPath } from '@/routes/services/queries'
 
 /** How one part did in a deploy (deploys/entries.go PartState). */
@@ -125,15 +126,17 @@ export function shortVersion(v: PartVersion | null, fallbackTag = ''): string {
 	if (!v) return fallbackTag
 	if (v.commit) return v.commit.slice(0, 7)
 	const d = v.digest ?? ''
-	return d.length > 7 ? d.slice(7, 14) : v.tag
+	return d.length > 7 ? d.slice(7, 14) : versionLabel(v.tag)
 }
 
 /** The version an entry is named by: its commit and message, or its tag and the digest's short form. */
 export function entryTitle(e: Entry, _appName: string): string {
 	if (e.commit) return `${e.commit.slice(0, 7)} ${e.commitMessage}`.trim()
 	if (e.label) return e.label
+	// A database's tag is pinned as tag@digest (#734): show its tag and short digest, never the raw digest (#812).
 	const v = e.parts.find((p) => p.version)?.version ?? null
-	return v ? `${e.tag} · ${shortVersion(v)}` : e.tag
+	const pinned = e.tag.includes('@') || !v?.digest ? e.tag : `${e.tag}@${v.digest}`
+	return versionLabel(pinned)
 }
 
 /** One part's chip: its tone for the colour, and its words. */
