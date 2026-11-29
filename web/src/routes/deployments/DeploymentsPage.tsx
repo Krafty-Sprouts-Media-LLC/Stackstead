@@ -33,6 +33,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { when } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { STEP_LABEL, stepLog, stepsQuery } from '@/routes/deployments/model'
+import { RollbackTag } from '@/routes/services/rollback'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 const PAGE = 50
@@ -154,14 +155,18 @@ function Opened({ ws, d, title }: { ws: string; d: WorkspaceDeployment; title: s
 				))}
 			</ol>
 			{focus && lines.join('').trim() && (
-				<div className="mt-2.5 max-h-48 overflow-auto rounded-xl bg-term px-4 py-3 font-mono text-note leading-relaxed text-term-ink">
-					{lines.map((l, i) => (
-						// biome-ignore lint/suspicious/noArrayIndexKey: a log line has no id; the tail only moves
-						<div key={i} className="flex gap-2.5 break-words whitespace-pre-wrap">
-							<span className="text-term-ink/50">{tag}</span>
-							<span>{l}</span>
-						</div>
-					))}
+				// The helper writes each line's time in UTC, not in the page's time zone.
+				<div className="mt-2.5">
+					<p className="mb-1.5 text-note text-ink-3">Log times are UTC.</p>
+					<div className="max-h-48 overflow-auto rounded-xl bg-term px-4 py-3 font-mono text-note leading-relaxed text-term-ink">
+						{lines.map((l, i) => (
+							// biome-ignore lint/suspicious/noArrayIndexKey: a log line has no id; the tail only moves
+							<div key={i} className="flex gap-2.5 break-words whitespace-pre-wrap">
+								<span className="text-term-ink/50">{tag}</span>
+								<span>{l}</span>
+							</div>
+						))}
+					</div>
 				</div>
 			)}
 		</section>
@@ -224,6 +229,7 @@ function Line({
 								? `Failed at ${STEP_LABEL[d.failedStep.split(':')[0]] ?? d.failedStep}`
 								: st.word}
 						</span>
+						<RollbackTag d={d} />
 						{d.commit && <span className="font-mono">{d.commit.slice(0, 7)}</span>}
 						<span>
 							{by(d)}, <time dateTime={d.createdAt}>{when(d.createdAt)}</time>
