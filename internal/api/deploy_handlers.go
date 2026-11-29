@@ -1,9 +1,12 @@
 // Handlers for deploys from the dashboard: start one, roll back, read a
-// deployment with its log, and run the pre-deploy checks before confirming.
+// deployment with its log, and run the pre-deploy checks before confirming;
+// and an app's deploys, each with a result per part, and its trigger log.
 package api
 
 import (
 	"net/http"
+	"strconv"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -22,6 +25,90 @@ func (s *server) mountDeploys(h func(string, http.HandlerFunc)) {
 	h("GET /api/v1/workspaces/{ws}/deployments/{id}", ws(s.getDeployment))
 	h("GET /api/v1/workspaces/{ws}/services/{id}/deploy-check", ws(s.deployCheck))
 	h("GET /api/v1/workspaces/{ws}/groups/{id}/deploy-check", ws(s.deployCheck))
+	// An app's deploys, each once with a result per part (#901).
+	h("POST /api/v1/workspaces/{ws}/environments/{id}/deploy", act("deploy.start_app", 200, map[string]string{"id": "environmentId"}))
+	h("GET /api/v1/workspaces/{ws}/environments/{id}/deploys", ws(s.appDeploys))
+	h("GET /api/v1/workspaces/{ws}/environments/{id}/triggers", ws(s.appTriggers))
+	h("POST /api/v1/workspaces/{ws}/deploys/{id}/rollback", act("deploy.rollback_app", 200, map[string]string{"id": "deployId"}))
+	h("POST /api/v1/workspaces/{ws}/deploys/{id}/cancel", act("deploy.cancel_app", 200, map[string]string{"id": "deployId"}))
+}
+
+// pathEnvironment reads {id} as an environment the person may see.
+func (s *server) pathEnvironment(w http.ResponseWriter, r *http.Request) (projects.Environment, bool) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return projects.Environment{}, false
+	}
+	env, err := projects.GetEnvironment(r.Context(), s.Pool, actorFrom(r), workspaceFrom(r), id)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return projects.Environment{}, false
+	}
+	return env, true
+}
+
+// appDeploys lists an app environment's deploys, newest first: ?part= (a
+// part's id: the deploys that covered it), ?state= (failed: failed or partly;
+// done: replaced or live; or queued, running, waiting, succeeded, partial,
+// cancelled), ?before= (the list's next) and ?limit= (30, at most 100).
+func (s *server) appDeploys(w http.ResponseWriter, r *http.Request) {
+	env, ok := s.pathEnvironment(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	f := deploys.EntryFilter{Limit: 30, State: q.Get("state")}
+	if n, err := strconv.Atoi(q.Get("limit")); err == nil && n > 0 {
+		f.Limit = min(n, 100)
+	}
+	switch f.State {
+	case "", "failed", "done", "queued", "running", "waiting", "succeeded", "partial", "cancelled":
+	default:
+		WriteError(w, invalid("state must be failed, done, queued, running, waiting, succeeded, partial or cancelled."), s.Logf)
+		return
+	}
+	if v := q.Get("part"); v != "" {
+		id, err := uuid.Parse(v)
+		if err != nil {
+			WriteError(w, invalid("part must be a part's id."), s.Logf)
+			return
+		}
+		f.Part = &id
+	}
+	if v := q.Get("before"); v != "" {
+		t, err := time.Parse(time.RFC3339Nano, v)
+		if err != nil {
+			WriteError(w, invalid("before must be a time, as the list gives it."), s.Logf)
+			return
+		}
+		f.Before = &t
+	}
+	list, err := deploys.Entries(r.Context(), s.Pool, env.WorkspaceID, env.ID, f)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, list)
+}
+
+// appTriggers is an app environment's "What asked for a deploy" log with the
+// parts of each line, and its registry watches with when each last checked.
+func (s *server) appTriggers(w http.ResponseWriter, r *http.Request) {
+	env, ok := s.pathEnvironment(w, r)
+	if !ok {
+		return
+	}
+	limit := 100
+	if n, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && n > 0 {
+		limit = min(n, 500)
+	}
+	list, watches, err := deploys.AppTriggers(r.Context(), s.Pool, env.WorkspaceID, env.ID, limit)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"triggers": list, "registry": watches})
 }
 
 func (s *server) getDeployment(w http.ResponseWriter, r *http.Request) {
