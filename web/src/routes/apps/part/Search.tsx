@@ -116,7 +116,7 @@ function Histogram({ s, onPick }: { s: Service; onPick: (from: string, to: strin
 }
 
 /** Matches over the chosen range (Phase 8); red where most matches are errors. */
-function MatchesChart({
+export function MatchesChart({
 	buckets,
 	rangeTo,
 	label,

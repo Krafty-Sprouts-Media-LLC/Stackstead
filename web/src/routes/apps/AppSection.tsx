@@ -24,9 +24,9 @@ import { AppVariables } from '@/routes/apps/AppVariables'
 import { EnvironmentBranch } from '@/routes/apps/EnvironmentBranch'
 import { PartChoice, partsOf as servicesOf } from '@/routes/apps/PartChoice'
 import { ProjectStandard } from '@/routes/apps/ProjectStandard'
+import { AppLogs } from '@/routes/apps/part/AppLogs'
 import { DeployDialog } from '@/routes/apps/part/DeployDialog'
 import { DeploymentsTab } from '@/routes/apps/part/Deployments'
-import { LogsTab } from '@/routes/apps/part/Logs'
 import { MetricsTab } from '@/routes/apps/part/Metrics'
 import { RunsTab } from '@/routes/apps/part/Runs'
 import { VariablesSection } from '@/routes/apps/part/settings/Variables'
@@ -251,17 +251,7 @@ function AppSectionView({
 						)}
 					</div>
 				)}
-				{section === 'logs' && (
-					<PartChoice
-						env={current}
-						part={part}
-						href={here}
-						every
-						onEvery={() => <LogsTab project={p} env={current} every />}
-					>
-						{(s) => <LogsTab s={s} project={p} env={current} />}
-					</PartChoice>
-				)}
+				{section === 'logs' && <AppLogs project={p} env={current} part={part} href={here} />}
 				{section === 'terminal' && <TerminalTab p={p} env={current} part={part} href={here} />}
 				{section === 'variables' && current && (
 					<div className="grid grid-cols-1 gap-11">

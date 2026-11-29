@@ -51,6 +51,18 @@ SCREENS['app-deployments'] = tab('deployments')
 SCREENS['app-environments'] = tab('environments')
 SCREENS['app-metrics'] = tab('metrics')
 SCREENS['app-logs'] = tab('logs')
+// #904: one layout for every view (Every part and each part); the drawing opens at logs-2.
+SCREENS['app-logs-2'] = {
+	live: '/w1/apps/teme/logs',
+	v6: '#/app/teme/logs-2',
+	liveReady: 'main h1',
+	pairs: [
+		['time choice', 'main select[aria-label="When"]', '.l2bar select'],
+		['level chip', 'main fieldset button', '.l2chip'],
+		['toolbar toggle', 'main button[aria-pressed]', '.l2tools .btn'],
+		['stream line', 'main [role="log"] > div', '.l2line'],
+	],
+}
 SCREENS['app-terminal'] = tab('terminal')
 SCREENS['app-variables'] = tab('variables')
 SCREENS['app-domains'] = tab('domains')
