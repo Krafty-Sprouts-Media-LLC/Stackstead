@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -352,5 +353,22 @@ func TestNoPlatformBackupSaysSo(t *testing.T) {
 	}
 	if ok, err := pw.p.BackedUpWithin(context.Background(), time.Hour); ok || err != nil {
 		t.Fatalf("within = %v, %v", ok, err)
+	}
+}
+
+// Stackstead's own backup storage gets the same expiry warning as a
+// workspace's: the control server reads the bucket's rules itself (#777).
+func TestPlatformStorageTestWarnsAboutBucketExpiry(t *testing.T) {
+	pw := newPlatformWorld(t)
+	pw.p.Expiry = func(context.Context, proto.Repo) *proto.ExpiryCheck {
+		return &proto.ExpiryCheck{State: proto.ExpiryRules, Rules: []string{"tidy"}, Prefix: "stackstead/"}
+	}
+	out, err := pw.execAs(t, instanceAdmin, "platform.backup.storage.save", storageInput())
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := pw.execAs(t, instanceAdmin, "platform.backup.storage.test", map[string]any{"id": out["id"]})
+	if err != nil || res["ok"] != true || !strings.Contains(fmt.Sprint(res["warning"]), "tidy") {
+		t.Fatalf("test = %v, %v", res, err)
 	}
 }

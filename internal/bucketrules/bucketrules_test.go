@@ -1,0 +1,111 @@
+// Tests for reading a bucket's expiry rules against a fake S3: a rule on the
+// prefix Stackstead writes to, a rule elsewhere, no rules, and a provider
+// that cannot say (#777).
+package bucketrules_test
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/bucketrules"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// fakeS3 answers GET /<bucket>?lifecycle with the given status and body.
+func fakeS3(t *testing.T, status int, body string) proto.Repo {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || !r.URL.Query().Has("lifecycle") || strings.Trim(r.URL.Path, "/") != "bkt" {
+			http.Error(w, "unexpected "+r.Method+" "+r.URL.String(), 400)
+			return
+		}
+		w.Header().Set("Content-Type", "application/xml")
+		w.WriteHeader(status)
+		_, _ = fmt.Fprint(w, body)
+	}))
+	t.Cleanup(srv.Close)
+	return proto.Repo{URL: "s3:" + srv.URL + "/bkt/stackstead/ws1", AccessKeyID: "k", SecretKey: "s"}
+}
+
+func rule(id, status, filter, expiration string) string {
+	return fmt.Sprintf(`<Rule><ID>%s</ID><Status>%s</Status>%s%s</Rule>`, id, status, filter, expiration)
+}
+
+func config(rules ...string) string {
+	return `<?xml version="1.0" encoding="UTF-8"?><LifecycleConfiguration>` + strings.Join(rules, "") + `</LifecycleConfiguration>`
+}
+
+const days = `<Expiration><Days>30</Days></Expiration>`
+
+func errorXML(code string) string {
+	return `<?xml version="1.0" encoding="UTF-8"?><Error><Code>` + code + `</Code><Message>x</Message><RequestId>1</RequestId></Error>`
+}
+
+func TestCheck(t *testing.T) {
+	cases := []struct {
+		name   string
+		status int
+		body   string
+		want   string
+		rules  []string
+	}{
+		{"a rule on the prefix Stackstead writes to", 200,
+			config(rule("old-backups", "Enabled", `<Filter><Prefix>stackstead/</Prefix></Filter>`, days)), proto.ExpiryRules, []string{"old-backups"}},
+		{"a rule for the whole bucket", 200,
+			config(rule("everything", "Enabled", `<Filter><Prefix></Prefix></Filter>`, days)), proto.ExpiryRules, []string{"everything"}},
+		{"a rule in the old form, with a prefix outside the Filter", 200,
+			config(rule("legacy", "Enabled", `<Prefix>stack</Prefix>`, days)), proto.ExpiryRules, []string{"legacy"}},
+		{"a rule on a folder inside stackstead/", 200,
+			config(rule("wal", "Enabled", `<Filter><Prefix>stackstead/wal/</Prefix></Filter>`, days)), proto.ExpiryRules, []string{"wal"}},
+		{"a rule elsewhere", 200,
+			config(rule("logs", "Enabled", `<Filter><Prefix>logs/</Prefix></Filter>`, days)), proto.ExpiryNone, nil},
+		{"a rule that is switched off", 200,
+			config(rule("off", "Disabled", `<Filter><Prefix>stackstead/</Prefix></Filter>`, days)), proto.ExpiryNone, nil},
+		{"a rule that only cleans up unfinished uploads", 200,
+			config(rule("mpu", "Enabled", `<Filter><Prefix></Prefix></Filter>`, `<AbortIncompleteMultipartUpload><DaysAfterInitiation>7</DaysAfterInitiation></AbortIncompleteMultipartUpload>`)), proto.ExpiryNone, nil},
+		{"a rule only for tagged objects", 200,
+			config(rule("tmp", "Enabled", `<Filter><Tag><Key>tmp</Key><Value>1</Value></Tag></Filter>`, days)), proto.ExpiryNone, nil},
+		{"no rules at all", 404, errorXML("NoSuchLifecycleConfiguration"), proto.ExpiryNone, nil},
+		{"a provider that does not support it", 501, errorXML("NotImplemented"), proto.ExpiryUnchecked, nil},
+		{"a key that may not read the rules", 403, errorXML("AccessDenied"), proto.ExpiryUnchecked, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := bucketrules.Check(context.Background(), fakeS3(t, c.status, c.body))
+			if got == nil || got.State != c.want {
+				t.Fatalf("Check = %+v, want state %s", got, c.want)
+			}
+			if strings.Join(got.Rules, ",") != strings.Join(c.rules, ",") {
+				t.Fatalf("rules = %v, want %v", got.Rules, c.rules)
+			}
+			if c.want == proto.ExpiryUnchecked && got.Reason == "" {
+				t.Fatal("an unchecked answer says no reason")
+			}
+		})
+	}
+}
+
+// A storage with a folder prefix keeps its files under <prefix>/stackstead/,
+// so a rule on that folder counts and a rule on stackstead/ at the top does not.
+func TestCheck_StorageWithAPrefix(t *testing.T) {
+	repo := fakeS3(t, 200, config(rule("mine", "Enabled", `<Filter><Prefix>team/stackstead/</Prefix></Filter>`, days)))
+	repo.URL = strings.Replace(repo.URL, "/bkt/stackstead/", "/bkt/team/stackstead/", 1)
+	if got := bucketrules.Check(context.Background(), repo); got.State != proto.ExpiryRules || got.Prefix != "team/stackstead/" {
+		t.Fatalf("Check = %+v", got)
+	}
+	repo = fakeS3(t, 200, config(rule("other", "Enabled", `<Filter><Prefix>stackstead/</Prefix></Filter>`, days)))
+	repo.URL = strings.Replace(repo.URL, "/bkt/stackstead/", "/bkt/team/stackstead/", 1)
+	if got := bucketrules.Check(context.Background(), repo); got.State != proto.ExpiryNone {
+		t.Fatalf("a rule on another folder = %+v", got)
+	}
+}
+
+func TestCheck_AnAddressThatCannotBeRead(t *testing.T) {
+	if got := bucketrules.Check(context.Background(), proto.Repo{URL: "nonsense"}); got.State != proto.ExpiryUnchecked {
+		t.Fatalf("Check = %+v", got)
+	}
+}

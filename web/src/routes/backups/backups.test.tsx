@@ -359,6 +359,59 @@ describe('Backups', () => {
 		).toBeInTheDocument()
 	})
 
+	it('a storage with a bucket rule that expires backups says so (#777)', async () => {
+		const note =
+			'A rule on the bucket (tidy-old) expires or deletes objects under stackstead/. Backups made here are at risk.'
+		api('owner', {
+			[`GET ${W}/backups/storages`]: {
+				body: { storages: [{ ...STORAGES.storages[0], expiryState: 'rules', expiryNote: note }] },
+			},
+		})
+		const dialog = await panel('bk-store')
+		expect(await within(dialog).findByText('A rule may delete backups')).toBeInTheDocument()
+		expect(
+			within(dialog).getByText(/A rule on the bucket \(tidy-old\) expires or deletes objects/),
+		).toBeInTheDocument()
+	})
+
+	it('a storage whose provider cannot list rules says to check by hand (#777)', async () => {
+		const note = 'Could not check expiry rules: check by hand that nothing deletes stackstead/.'
+		api('owner', {
+			[`GET ${W}/backups/storages`]: {
+				body: { storages: [{ ...STORAGES.storages[0], expiryState: 'unchecked', expiryNote: note }] },
+			},
+		})
+		const dialog = await panel('bk-store')
+		expect(await within(dialog).findByText(note)).toBeInTheDocument()
+		expect(within(dialog).getByText('Working')).toBeInTheDocument()
+	})
+
+	it('Save and test keeps the dialog open on a bucket rule warning (#777)', async () => {
+		api('owner', {
+			[`POST ${W}/backups/storages`]: { body: { id: 'st2' } },
+			[`POST ${W}/backups/storages/st2/test`]: {
+				body: {
+					ok: true,
+					warning: 'A rule on the bucket (tidy) expires or deletes objects under stackstead/.',
+					expiry: 'rules',
+				},
+			},
+		})
+		const sheet = await panel('bk-store')
+		await userEvent.click(await within(sheet).findByRole('button', { name: /Add storage/ }))
+		const dialog = (await screen.findAllByRole('dialog')).at(-1) as HTMLElement
+		await userEvent.type(within(dialog).getByLabelText('Name'), 'R2 copy')
+		await userEvent.type(within(dialog).getByLabelText('Address'), 'abc.r2.cloudflarestorage.com')
+		await userEvent.type(within(dialog).getByLabelText('Bucket'), 'shop-copy')
+		await userEvent.type(within(dialog).getByLabelText('Access key ID'), 'AK2')
+		await userEvent.type(within(dialog).getByLabelText('Secret key'), 'secret')
+		await userEvent.click(within(dialog).getByRole('button', { name: /Save and test/ }))
+		expect(await within(dialog).findByText('A bucket rule may delete your backups')).toBeInTheDocument()
+		expect(
+			within(dialog).getByText(/R2 copy works and is saved\. A rule on the bucket \(tidy\)/),
+		).toBeInTheDocument()
+	})
+
 	it('add storage stays unusable until its test passes', async () => {
 		const tests: unknown[] = []
 		api('owner', {

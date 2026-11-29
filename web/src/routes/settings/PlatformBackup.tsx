@@ -46,7 +46,9 @@ function StorageForm({ storage, onDone }: { storage: Storage | null; onDone: () 
 			const saved = storage
 				? await api<{ id: string }>(`${BASE}/storage/${storage.id}`, { method: 'PUT', body: f })
 				: await api<{ id: string }>(`${BASE}/storage`, { method: 'POST', body: f })
-			return api<{ ok: boolean; message?: string }>(`${BASE}/storage/${saved.id}/test`, { method: 'POST' })
+			return api<{ ok: boolean; message?: string; warning?: string }>(`${BASE}/storage/${saved.id}/test`, {
+				method: 'POST',
+			})
 		},
 		onSuccess: (r) => {
 			qc.invalidateQueries({ queryKey: ['platform-backup'] })
@@ -55,6 +57,8 @@ function StorageForm({ storage, onDone }: { storage: Storage | null; onDone: () 
 				return
 			}
 			toast.success('Stackstead now backs itself up every hour.')
+			// A bucket rule that deletes under stackstead/ breaks backups (#777).
+			if (r.warning) toast.warning(r.warning, { duration: 20000 })
 			onDone()
 		},
 		onError: (e) => setError(e.message),
@@ -193,6 +197,7 @@ export function PlatformBackup() {
 							],
 							['Last good backup', c.lastOk ? ago(c.lastOk) : 'none yet'],
 							['Storage', st ? `${st.name}, ${usedOf(st)}` : 'none'],
+							...(st?.expiryNote ? [['Bucket rules', st.expiryNote] as [string, string]] : []),
 						]}
 					/>
 				)}
