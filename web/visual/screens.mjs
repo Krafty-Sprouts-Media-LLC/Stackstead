@@ -58,7 +58,11 @@ SCREENS['app-overview-2'] = {
 	liveReady: 'h1',
 	pairs: [
 		['map group', 'main [role="group"][aria-label*="parts and what reaches"]', '.m2map'],
-		['lane title', 'main [role="group"][aria-label*="parts and what reaches"] span.text-tag', '.m2lane > .lbl'],
+		[
+			'lane title',
+			'main [role="group"][aria-label*="parts and what reaches"] span.text-tag',
+			'.m2lane > .lbl',
+		],
 		['node', 'main [role="group"][aria-label*="parts and what reaches"] button', '.m2map .node'],
 	],
 }
