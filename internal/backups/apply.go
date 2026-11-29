@@ -554,7 +554,7 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 				ID uuid.UUID `json:"id"`
 				// Parts are the live ids of the members to put back; none
 				// given puts back every one (#866).
-				Parts []uuid.UUID `json:"parts"`
+				Parts *[]uuid.UUID `json:"parts"`
 			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
@@ -571,14 +571,19 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 				return actions.Result{}, actions.Invalid("This restore can't be applied now: it is " + x.State + ".")
 			}
 			x.detail.Skip = nil
-			if len(in.Parts) > 0 {
-				for _, p := range in.Parts {
+			if in.Parts != nil {
+				// Sent: at least one, all of this restore (an empty list never
+				// means "all": that is not sending it).
+				if len(*in.Parts) == 0 {
+					return actions.Result{}, actions.Invalid("Tick at least one part to put back.")
+				}
+				for _, p := range *in.Parts {
 					if !slices.ContainsFunc(x.detail.Members, func(m member) bool { return m.Live == p }) {
 						return actions.Result{}, actions.Invalid("A part to put back is not part of this restore.")
 					}
 				}
 				for _, m := range x.detail.Members {
-					if !slices.Contains(in.Parts, m.Live) {
+					if !slices.Contains(*in.Parts, m.Live) {
 						x.detail.Skip = append(x.detail.Skip, m.Live)
 					}
 				}
@@ -593,6 +598,13 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 			ps, err := plan(ctx, tx, x)
 			if err != nil {
 				return actions.Result{}, err
+			}
+			// A part left unticked that shares a volume with one put back would
+			// be switched with it: data on one volume moves together, so say so.
+			for _, p := range ps {
+				if slices.Contains(x.detail.Skip, p.id) {
+					return actions.Result{}, actions.Invalid(p.name + " shares its data with a part you ticked, so they are put back together. Tick " + p.name + " too, or untick both.")
+				}
 			}
 			if err := d.waiting(ctx, tx, x, ps); err != nil {
 				return actions.Result{}, err

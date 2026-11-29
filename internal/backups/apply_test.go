@@ -488,3 +488,38 @@ func TestApplyRefusesAPartNotInTheRestore(t *testing.T) {
 		t.Fatalf("state = %s, want still ready", s)
 	}
 }
+
+// #866: an empty list of parts is refused, never read as "put back all".
+func TestApplyRefusesNoPartsTicked(t *testing.T) {
+	a := newApplyWorld(t)
+	id := a.ready(t, []string{"volumes"})
+	before := a.settings(t, a.notes)
+	if _, err := a.exec(t, admin, "backup.restore.apply", map[string]any{"id": id, "parts": []uuid.UUID{}}); err == nil || !strings.Contains(err.Error(), "at least one") {
+		t.Fatalf("apply with nothing ticked = %v", err)
+	}
+	if a.settings(t, a.notes) != before || len(a.deployed) != 0 {
+		t.Fatal("something changed with nothing ticked")
+	}
+}
+
+// #866: a part that shares a volume with one ticked can't be left unticked:
+// the shared data moves together, so Apply says so and changes nothing.
+func TestApplyRefusesSplittingASharedVolume(t *testing.T) {
+	a := newApplyWorld(t)
+	ctx := context.Background()
+	if _, err := a.pool.Exec(ctx, `update services set settings = jsonb_set(settings, '{volumes}', settings->'volumes' || '[{"name":"data","path":"/shared"}]'::jsonb) where id = $1`, a.db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.pool.Exec(ctx, `update services set live_settings = settings where id = $1`, a.db); err != nil {
+		t.Fatal(err)
+	}
+	id := a.ready(t, []string{"volumes"})
+	before := a.settings(t, a.db)
+	_, err := a.exec(t, admin, "backup.restore.apply", map[string]any{"id": id, "parts": []uuid.UUID{a.notes}})
+	if err == nil || !strings.Contains(err.Error(), "shares its data") {
+		t.Fatalf("apply leaving out a part that shares a volume = %v", err)
+	}
+	if a.settings(t, a.db) != before || len(a.deployed) != 0 {
+		t.Fatal("something changed though the apply was refused")
+	}
+}
