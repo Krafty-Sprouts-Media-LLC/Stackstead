@@ -176,7 +176,7 @@ function addAppView() {
 		<aside class="a-sum" id="add-sum">${summaryHTML()}</aside>
 	</div>`
 }
-ACT.codeFrom = (v) => { if (v !== 'gh') toast('Drawn later', 'An image, a Compose file and moving in from Dokploy use the same page after the first step.', 'brand') }
+ACT.codeFrom = (v) => { if (v === 'dokploy') return go('moves'); if (v !== 'gh') toast('Drawn later', 'An image and a Compose file use the same page after the first step.', 'brand') }
 
 // ---------------------------------------------------------------- deploying, on the same page
 ACT.addDeploy = () => {

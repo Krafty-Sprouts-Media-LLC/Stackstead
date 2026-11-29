@@ -32,6 +32,14 @@ Pictures of each attempt are in `shots/`, taken at 1440 wide. `compare-v1.html` 
 
 `compare-phase8-baselines-v1.html` (2026-11-26): Phase 8's usual levels and disk forecasts, v6 beside the proposal (slower than usual, more failing than usual, visitors stop coming, all learned per hour of the week from 2 weeks; the disk rule as a forecast; the alert says the usual beside the now). From the alerts study (2026-11-10, every reference: only temps has a baseline) and ServerOS's disk forecast (checked 2026-11-26: it changes "nobody forecasts"; ServerOS forecasts disks from 24 hours of growth). Verdict: proposed (owner, 2026-11-26).
 
+`compare-phase10-mail-v1.html` (2026-11-26): Phase 10's mail for apps, v6 beside the proposal (a Mail section with the provider, the sending domain's SPF, DKIM, return path and DMARC added through Cloudflare, and which apps send; "Send email through the workspace's mail" in an app's Variables, filling framework-aware names; the Stackstead way offering it to an app that keeps its own mail key). From the connections study ("The mail service", every reference: none lets apps use the platform's mail; only temps manages the records, with SES). Verdict: replaced by v2 (owner, 2026-11-26: the records are not Stackstead's work when a provider sends; Stackstead's own mail should cover more than alerts).
+
+`compare-phase10-mail-v2.html` (2026-11-26): mail for apps, second version: the sending domain's records only checked (no Add buttons; DMARC never added by Stackstead), "What Stackstead sends" (alerts, invitations, password resets; links without a mail service), and a mail variable the app sets itself winning and saying so. Verdict: approved by the owner 2026-11-26 ("design approved"; the written design and its four builder-check additions approved the same day).
+
+`compare-changes-bar-v1.html` (2026-11-27): the changes bar, from the owner's ask ("why is it everywhere blocking views?? why not an alert at the top where necessary and dismissable??"): a banner at the top of that app's own pages with Review, Deploy and a close (×) that holds until the next change; no bar on other pages; a "1 change waiting" mark on the app's row in Apps and Home and in its header when closed. Replaces v6's floating bar on every page (ruling 2026-11-26) and 1.0.1's fold chip. Verdict: approved by the owner 2026-11-27 ("Approve").
+
+`compare-db-minor-updates-v1.html` (2026-11-27): database updates within a version (issue #710), v6 beside the proposal: one line on the part panel while a newer minor is out ("PostgreSQL 18.2 is out (12 Nov). This runs 18.1." with Not now and Update…); an Update dialog with the steps in order (snapshot first, download while running, restart, back to the old image if the new one does not start); three plain endings in Activity; the exact version and the last look in Settings; Redis the same. Suggested, never automatic; majors stay "Change version"; no alert; no "security fix" label. From the 2026-11-10 database study (nobody tells you a newer minor exists; temps alone has an update you can follow) and the 2026-11-15 updates study (ServerOS backs up first; ServerAvatar's plain endings). Verdict: approved by the owner 2026-11-27 ("Approve").
+
 ## Attempt 3: what going back over the studies changed
 
 Each of the five pieces was compared again with its whole study. Only what a study changed was redrawn, in `v3/`. Where a study's idea would add weight without earning it, it stays in the study's issue.
@@ -2580,3 +2588,377 @@ What Stackstead takes and improves:
 - From **HivePaaS**: named moments that wait until archived, "Reachable until", one made by Stackstead before each deploy's release step; a 1-minute archive timeout.
 - From **temps**: refusing a moment outside the window before anything starts; a preview of the steps.
 - **Better than all of them:** the newest reachable second is measured from what was really archived, not assumed; archiving that stops raises an alert (data at risk) with how far back you can still go; the restore keeps Stackstead's copy-first and swap with undo, so apps are never repointed by hand; and the window sits on the Backups line where you look, not inside a dialog.
+
+## What the references do for one deploy (the deploy page, #811)
+
+Compared on 2026-11-28, before anything was drawn. I read Dokploy, Coolify and ServerOS in code; a Sonnet study read the other 22. v6 drew no deploy page: a deploy opens in place in the list (six steps, the last lines, Cancel, Explain, Roll back). The live page shows what those six steps cannot hold (each part, GitHub's checks, waiting for a build slot, the whole log), so it needs a page of its own.
+
+| Product | Where a deploy opens | Steps | Log | When it fails | Actions |
+|---|---|---|---|---|---|
+| Dokploy | A dialog | None | Line count, copy, "Show Extra Logs", AI analyse | Only the log | None in the dialog |
+| Coolify | A page beside the app's menu | None; status badge | Follow, fullscreen, "Find in logs" with matches, timestamps and debug toggles, copy or download visible / full log, secrets hidden | Red stderr lines | Force start (queued), Cancel deployment |
+| ServerOS | A dialog | None | Line numbers, copy | "The deploy failed." with an explanation and a one-click fix ("Install X and retry") | Retry, Stop waiting |
+| temps | A page | Bordered stages, each with time; **only the running or last failed one opens**; AI debug on a failed stage | Per stage: search, level toggles, copy, line numbers | **A banner on top: which step, "How to fix:", a button to the right setting, the raw error behind "Show full error", roll back to the last good one** | Redeploy; Cancel and Rollback in More |
+| Stormkit | A card | Commands as a list with seconds; click to open the output; the last one opens while running | Line numbers, no search | A red dot on the step | Publish, Restart, Stop in a menu |
+| Openship | A page, 2 columns | A small stepper in a side column, "3 / 6" | xterm with search and copy | Recovery dialogs per error (credentials, port) | Stop, Redeploy, Open site |
+| ZaneOps | A page with tabs (build log, runtime log, HTTP, terminal, details) | None | Follows; "view in context" | Red badge only | Cancel beside the status; **Details lists what this deploy changed** |
+| HivePaaS | A card | None | The fullest toolbar: find with next/previous, copy, download, wrap, timestamps, debug, follow, font size | Status colour | Cancel with a confirm |
+| ServerAvatar | A dialog from the history row | None | Copy | **"Last deploy failed at "{step}". The previous version is still live."** | Deploy again |
+| seelf, devpush, Peon | A page | None | One log, copy, follows | An alert with the error; seelf: **"Outdated deployment"** links to the newest; devpush: "no longer serving traffic" | Redeploy, Rollback, Promote (seelf), Force rebuild (Peon) |
+| Zeabur | The Builds tab | A history timeline | Last 2000 lines, a step picker | **A reason as a sentence** ("The build was interrupted partway. Build again."), details folded | Build again, Compare releases, Roll back |
+| CapRover, Reguant, Dokku, Kamal, Capistrano, piku, rack, Deis, flynn, peas, shokku, RootPanel, windmill | No deploy view (CLI or none); phases printed in order | | | "Deploy failed!" in the log | |
+
+What this shows:
+
+- **Steps with their times are rare** (temps, Stormkit, Openship); most show a badge and a log. None shows the parts of one deploy side by side, or what it waited for.
+- **The best failure is temps' and ServerAvatar's:** say which step, that the version before is still live, how to fix it, with the button that does it; the raw error folded.
+- **Only the step that matters opens** (temps), and the log follows that step (Stormkit).
+- **Log tools converge** on search with a count, follow, copy, download, timestamps (Coolify, HivePaaS).
+- **An old deploy says so** (seelf, devpush), with roll back to it.
+
+What Stackstead takes and improves (drawn in `v6/views/deploy.js`, `#/deploy/<id>`):
+
+- v6's own row on top (message, state word, commit, who, when, took), its steps list and its log, so the page reads as the row opened wide.
+- Steps in v6's words, each with its time, and **its parts under it** (each image built, each check, each part started and checked), with **what it waited for** said in words ("waited 40 s for a build slot") instead of bars. Only the running or failed step is open; clicking a step shows its lines in the log.
+- From **temps / ServerAvatar**: a failure says the step, "the version before is still live", one fix with its button, Explain, and the raw error folded.
+- From **Coolify / HivePaaS**: the log's search with a count, Follow, timestamps, Copy and Download, secrets hidden.
+- From **seelf / devpush**: an old deploy says what is live now, with Roll back to this.
+- Left out on purpose (less on screen): tabs, a timeline of bars, a JSON snapshot, a separate details card. What a deploy changed (ZaneOps) is worth having; it goes in an issue, not this drawing.
+
+Drawn 2026-11-28: `v6/views/deploy.js` at `#/deploy/<id>`, reached from each deploy row (**The whole deploy**). Shots: `shots/v6-deploy-failed.png`, `-running`, `-replaced`, `-failed-dark`, `-failed-phone`. Verdict: **approved** by the owner, 2026-11-28.
+
+## What the references do for an app's files (Files and SFTP, #815)
+
+Compared on 2026-11-28, before anything was drawn. I read Dokploy, Coolify and ServerOS in code; a Sonnet study read the other 22.
+
+| Product | Where | Reaches the files by | What you can do | Safety and limits |
+|---|---|---|---|---|
+| ServerAvatar | The app's **Files** tab, "Browse, view and edit this application's files." | Every command runs **as the site's own Linux user** (`runuser`), never root: path checks miss symlink tricks, the user's rights are the real wall | List (name, size, modified, owner, permissions), search, upload by drag with a queue and Stop, new file and folder, rename or move, copy, zip and unzip as background jobs, permissions in words, an editor that **keeps the last 5 versions**, bulk actions, **a Trash with Restore** ("Delete permanently instead" is opt-in), "What is using this space" | **View and Manage are separate rights** (contents need Manage, so a viewer cannot read `.env`); 5 MB editor, 50 MB upload, chunked resumable uploads to many GB, zip-bomb limits, refuses when the disk is nearly full. SFTP = real Linux users with keys, an `ssh-users` toggle, "container login" for Docker apps |
+| Zeabur | A service's **Files** tab | `tar`/`find` through Kubernetes exec as the signed-in person; **a debug container mounting the same volumes** when the image has no tools | **A Volumes table first** (path, kind, "Kept", "Lost when replaced", Read-only), then folders: preview, edit, download, rename, delete, upload (100 MB a file) | Delete says it is gone "for every replica that mounts it… unless the volume is backed up"; **secret mounts never shown**; no folder download (a tar could reach a secret below) |
+| Coolify | A resource's **Files** | `docker exec` in the running container, a container picker | Name, perms, owner, size, modified; upload (1 GB), new file and folder, chmod, rename, delete with a confirm, edit, download a file or folder | Needs the terminal right; "Container is not running" when stopped; too big: "Use the terminal or a volume backup instead" |
+| ServerOS | A machine's **Files** (the whole server) | Its daemon | Folders, a path box, edit and save, upload, download, delete with a confirm | **Opens only after a two-factor unlock**, "locks in" a few minutes, "Lock now" |
+| HivePaaS | Two dialogs by the terminal, no browser | Docker copy (tar) | Import files to a path; export a path, a folder as tar, gzip or zstd | Streamed so long transfers survive the proxy's timeouts |
+| openship, RootPanel, Dokku | No browser | SSH: openship turns SSH on for a server with one key or a password; RootPanel gives each customer a Linux user | SFTP with the server's own sshd | Whole-server access, not one volume |
+| Dokploy, temps, CapRover, ZaneOps, Peon, seelf, devpush, Stormkit, windmill, Kamal, Capistrano, piku, rack, Deis, flynn, peas, shokku, Reguant | None (a terminal at most; Peon offers a FileBrowser app template) | | | |
+
+What this shows:
+
+- **Only ServerAvatar, Zeabur, Coolify and ServerOS have a file browser**, and only Zeabur starts from **the volumes** and says which data survives a redeploy. Coolify and ServerAvatar browse the running container, so a stopped app has no files.
+- **SFTP everywhere is the server's own SSH**: whole-server, or a Linux user per customer. **No one gives SFTP to one volume.**
+- **The safety ideas worth taking:** run as the app's own user (ServerAvatar), read rights apart from write rights (ServerAvatar), secrets never shown (Zeabur), a two-factor unlock that locks again (ServerOS), and a delete that can be undone.
+
+What Stackstead takes and improves (drawn in `v6/views/files.js`, the app's **Files** tab):
+
+- **Start from the volumes** (Zeabur): each volume, the parts that share it, its size, Read-only, and that it is kept through deploys and in last night's backup. Then its folders.
+- **Reached by a small helper container that mounts only that volume**, as the part's own user (ServerAvatar's reasoning, Zeabur's debug container): it works when the app is stopped or its image has no shell, and it can never see the rest of the server.
+- **The usual actions, nothing more**: upload by dragging (resumable for big files), new folder, download a file or a folder as `.tar.gz`, rename, delete, view and edit text up to 1 MB. **A delete says the file stays in last night's backup**, with the date, instead of a separate Trash: Stackstead's backups are the undo.
+- **Rights**: everyone who sees the app sees names and sizes; developers and up open, download and change files; `.env`-like files open only for admins.
+- **SFTP for one volume, off by default** (nobody has it): a user name per volume, your SSH key or a generated password, its own port, ends by itself after 7 days unless kept, every login and change in Activity.
+- Left out on purpose (less on screen): permissions editing, compress and extract, bulk actions, an editor with versions, a disk-use chart.
+
+Drawn 2026-11-28: `v6/views/files.js`, the app's **Files** tab (`#/app/teme/files`). Shots: `shots/v6-files-volumes.png`, `-folder`, `-sftp`, `-phone`. On a phone, Rename and Delete sit behind a row's opening (not drawn yet). Verdict: **approved** by the owner, 2026-11-28.
+
+## What the references do for a restore (the Restore page, #811)
+
+Compared on 2026-11-28, before anything was drawn. The restore study (#196, 2026-11-10) read Dokploy and Coolify in code and every other reference with a research pass; ServerOS and ServerAvatar joined the references after it, so I read both in code now.
+
+| Product | Where | What a restore does to the live data | Before it changes anything | Undo |
+|---|---|---|---|---|
+| ServerAvatar | A dialog, then a progress view ("Don't leave this page"), and a list of restores | Writes over the application or database | **"What to put back"** (choose the parts); type the domain to confirm; **"Create a copy of the current application first"**, on by default ("No copy will be taken, so this can't be undone" when off) | **"Undo this restore"**: puts back that safety copy |
+| ServerOS | A dialog from a backup's row | Writes over the service's data | "Its data on <machine> goes back to how it was <when>. Anything written since is replaced."; type the service's name | A snapshot **"Taken before a restore"**, and **"Undo the restore…"** from the history |
+| Zeabur | Restore makes **a new database**, then "point services here" | Nothing until you point services at it | A review before every change | The original is kept |
+| temps | In place, **a clone into a new service**, or a moment in time | "Overwrite live database?" | | |
+| HivePaaS | In place | The old folder is moved aside | Type the app's name | Put back if the restore fails |
+| openship | A wizard | In place, no undo | Review, download and verify, type the name | None |
+| Dokploy, Coolify, devpush, Peon | A dialog or form | In place | Little or none | None (devpush copies the current volume first) |
+| CapRover, Dokku, the rest | By hand, or none | | | |
+
+What this shows:
+
+- **Most write over the live data first.** Only Zeabur and temps restore beside it; ServerAvatar, ServerOS and HivePaaS keep a copy so it can be undone.
+- **No one lets you look at the restored data before it goes live**, and no one checks it (tables opened, keys counted, the app answering) before you choose.
+- **Choosing the parts** (ServerAvatar's "What to put back") lets you put back only a database.
+
+What Stackstead takes and improves (drawn in `v6/views/restore.js`, `#/restore/<app>`):
+
+- **A test copy first** (Zeabur, temps): the backup comes back into new volumes and a copy of the app at its own address, behind a password shown once. Nothing live changes until Apply.
+- **Checks you can read**: each part opened and counted, the web part answering on the copy. Nobody does this.
+- **What to put back** (ServerAvatar): a tick per part, all ticked; untick one to keep its live data.
+- **What Apply changes, in plain words** (the study's point): replaced, left alone, how long it is down, and what is kept for Undo; with the warning that anything written since the backup is not in it.
+- **Undo for 7 days** (ServerAvatar, ServerOS, HivePaaS): what Apply replaced is kept, labelled "before restore".
+- The four steps (Choose, Prepare, Check, Apply) as v6's step bar; Discard at any point before Apply.
+- Left out on purpose: typing a name to confirm (the copy is checked first and Undo exists; it is for direct overwrites), a separate list of every restore (Activity records them).
+
+Drawn 2026-11-28: `v6/views/restore.js` at `#/restore/<app>`, reached from Backups, **Restore** (its confirm now opens this page). Shots: `shots/v6-restore-preparing.png`, `-ready`, `-choose`, `-apply-confirm`, `-applied`, `-ready-phone`, `-preparing-phone`. Verdict: **approved** by the owner, 2026-11-28.
+
+## Moving in from Dokploy, in v6 (the Imports pages, #811)
+
+The references for moving in were compared on 2026-11-16 (the section "What the references do for moving in" above; every reference read in code, ServerOS and ServerAvatar included), and the flow was approved then and built from `v3/import-dokploy-2.html`. This piece draws that flow in v6; nothing new is added to the design.
+
+What the references showed, in short: only temps brings in a whole other panel, and it leaves DNS to you; nobody copies the data and checks it on both sides, runs on temporary addresses first, switches one service at a time, switches back, or keeps a report of the move.
+
+What the v6 drawing shows (`v6/views/moves.js`):
+
+- **Moving in** (`#/moves`): your moves, each with its step and how many services are switched; **Start a move** with Dokploy's address and an API key, "Connect, reading only". Coolify and CapRover named as later; a Compose file is from Add an app. Reached from **Add an app, Comes from: From Dokploy**.
+- **One move** (`#/move/<id>`): v6's step bar (Connect, The report, Copied and checked, Switching, Let Dokploy go). Finished steps fold to one line each (the SSH line and the server's identity; the report's counts with Download; what was copied, the same on both sides). The step you are on is open:
+  - **Switching, one service at a time**: each address with its temporary address to look at first, the DNS record to set (or set by Stackstead when Cloudflare holds the domain), **Switch** (the record shortened, pointed, checked from outside), **Leave behind**, and **Switch back** for 7 days.
+  - **Let Dokploy go**: once every service is switched or left behind; removes the SSH line, the move's keys and the API key, and leaves Dokploy itself as it is.
+- **The report**, kept: each item graded (Moves as it is, Moves with a change, Needs you, Left behind) with why.
+- Beside it: from, to, who started it, Ask about this move.
+
+Drawn 2026-11-28: `v6/views/moves.js` at `#/moves` and `#/move/<id>`. Shots: `shots/v6-moves.png`, `v6-move-switching.png`, `-switch-confirm`, `-all-switched`, `-done`, `-switching-phone`. Verdict: **approved** by the owner, 2026-11-28.
+
+## Getting in, in v6 (the sign-in pages, #811)
+
+The references for getting in were compared on 2026-11-15 (the section "What the references do for getting in and the first run" above; every reference read, ServerOS and ServerAvatar included), and the owner agreed its five additions then. This piece draws the pages outside the dashboard in v6, with the live pages' own words where they exist; nothing new is added to the design.
+
+What the v6 drawing shows (`v6/views/signin.js`; a row of links on top steps through the pages, the drawing's own):
+
+- **Sign in**: email and password; a wrong one stays vague about the cause and says the pause to come ("Two more tries, then sign-in pauses for 15 minutes").
+- **Two-step sign-in**: the code goes on by itself; how long a sign-in lasts on this device (14 days, as `auth.SessionTTL`); who can reset it for a lost phone, by name.
+- **No way in**: the right password, and the real reason (an instance admin paused the account) with who can change it.
+- **Sign-in ended**: nothing was read or changed since; signing in again goes back to the same page with the unsaved value put back.
+- **Forgot your password**: a link by email, once, for 30 minutes; **with no mail**, said plainly, with the admin to ask.
+- **Set a new password**: twice; every other place is signed out; the link works once.
+- **First setup**: opened from the installer's one-time link; workspace name, email, password; you become the instance admin and the workspace owner; the page closes for good.
+- **An invitation**: who invited you, the role and what it can and cannot do (the role's own words), the apps it covers, choose a password, or sign in if you have an account; when the link ends.
+- Left out, as the study decided: open sign-up, a fixed first password, a product tour, signing in by an emailed code.
+
+Drawn 2026-11-28: `v6/views/signin.js` at `#/signin` (`/wrong`, `/code`, `/stopped`, `/ended`), `#/forgot` (`/sent`, `/nomail`), `#/reset/<token>`, `#/setup`, `#/invite/<token>`. Shots: `shots/v6-getin-*.png` (eleven pages, two on a phone). Verdict: **approved** by the owner, 2026-11-28.
+
+## Back from GitHub, in v6 (the GitHub return page, #811)
+
+The references for connecting Git were compared on 2026-11-14 (the section "What the references do for connections" above; every reference read, ServerAvatar included), and the flow was drawn then in `v3/connect-git.html` ("back from GitHub in three endings") and built as the live GitHub return. This piece draws it in v6, with two ideas from that comparison: **what GitHub granted, read back** (Coolify), and **why it did not finish** in words (Stormkit's "The GitHub App setup link expired or was already used").
+
+What the v6 drawing shows (`v6/views/github.js`, `#/github/<ending>`; a row of links steps through the four endings, the drawing's own):
+
+- **App made**: GitHub is connected, the app's name, what GitHub granted (read code and commit checks; write checks and deployments; nothing else), then **Add an account on GitHub** or Later.
+- **Account added**: the account, the repositories GitHub shares with the workspace, **Change on GitHub**, and **Back to Add an app** (where you started) or Settings, GitHub.
+- **Waiting for an owner**: GitHub asked the organisation's owners to approve; what an owner does, and where on GitHub; it shows by itself, checked every minute; you can add your own account meanwhile.
+- **Did not finish**: why (the link was used or more than an hour old), that nothing was saved here or changed on GitHub, the other reasons it stops (Cancel on GitHub, a taken name, GitHub cannot reach the server), **Try again**.
+
+Drawn 2026-11-28: `v6/views/github.js`. Shots: `shots/v6-github-made.png`, `-added`, `-waiting`, `-failed`, `-added-phone`. Verdict: **approved** by the owner, 2026-11-28.
+
+## What the references do for an app's variables, when the app has several parts (#900)
+
+Compared on 2026-11-29, after the real test (#878) showed the live Variables tab listing Telema's ten shared variables three times (once shared, once under `telema`, once under `telema-worker`), mixing the databases' own settings with the app's, and having no place for a variable only one part gets (`TELEMA_PROCESS=worker`). The v6 drawing (`views/apps.js`, `tabVars`) has one list "given to every part", grouped by source, and never drew per-part variables. All 25 references read: Dokploy, Coolify and ServerOS in code by me; the other 22 by two helpers, in code.
+
+| Product | Shared and per-part | What the platform sets | Secrets | Changes, bulk, checks |
+|---|---|---|---|---|
+| Dokploy | Environment variables in a dialog (one text box); a service only gets one if it writes `${{environment.NAME}}` | Not shown | One eye toggle for the whole box | "Unsaved changes" note; whole-box editing |
+| Coolify | One table for a Compose stack; each row says **which services use it** ("Used by Compose: web, worker"); a filter by service and by kind; shared values at team/project/environment by reference | **Managed** rows marked; values written in the Compose file shown read-only | "Shown once" locked values | Notes per variable, build/run time, required, literal; `.env` text view |
+| ServerOS | No variables editor: `.env` is a shared file kept between releases | — | — | — |
+| ZaneOps | Per service and per environment; a service references a shared one with `{{env.NAME}}`, it is not listed | System variables in a collapsed, locked block | Reveal per row | **Staged changes tint each row** (added, changed, removed) and apply together; Copy as .env |
+| Openship | Per service and per project; **every row says its source** (service, compose, project, generated); inherited values are never copied | **Linked database values are a read-only chip "managed by …"** that opens the database | Masked; never re-sent, so never overwritten | Missing required ones listed; **editing a shared value lists the other parts it changes** |
+| HivePaaS | Per project and per app; **inherited ones in a read-only block above the app's own**; a "final values" view | Linked app values marked read-only | Masked, one reveal for all | Search, A-Z sort, `${secrets.X}` |
+| Temps | Shared in a group; the service shows an **Inherited** block, with "**Overridden by this service's own KEY**" | A collapsed **Provided** block with a lock; warns when your value collides with one | Write-only secrets; audited reveal of plain ones; "convert to secret" | Raw `.env` editor without secrets; import by paste or file with duplicates found; redeploy prompt |
+| Stormkit | Per environment; no parts | The database page has "inject variables"; not listed in the tab | Hidden until a logged Reveal | — |
+| Zeabur | Per service, grouped by source: set directly, from config files and secrets, filled by the platform | **"From database X"**; editing blocked where the platform sets the name | Per-secret reveal; lock when not allowed | **A draft with New, Changed, Removed per row and Undo**; list/.env toggle; **pasting NAME=value lines adds them all** |
+| devpush | One flat list; **each row picks where it applies** (all environments, or one) | — | — | **Paste a .env anywhere** to turn it into rows |
+| seelf | One block per service, each a `.env` text box | — | Plain | — |
+| Windmill | Workspace variables by path; flows have their own | — | Secret by default | — |
+| ServerAvatar | One `.env` file per app; workers have none | Generated credentials read-only, reveal logged | Revealed on request | **Checks before saving** (duplicates, `export` lines, debug flags), a diff, history with restore |
+| RootPanel | No variables | — | — | — |
+| Kamal | Global `env`, per-role `env` merged over it; accessories (databases) have **their own** env | — | **Clear and secret lists**, secrets by name only, redacted in `kamal config` | Staged until `kamal deploy` |
+| Flynn | App-wide and per process type; **`flynn env -t worker` shows what the worker really gets** | Linking writes `DATABASE_URL`, unmarked | Plain | Every change is a release |
+| Dokku, Shokku | Per app plus a global set; no per-process variables | Linking writes `DATABASE_URL`, unmarked | Plain | Restart on set (or `--no-restart`); `config:show --merged` |
+| Piku | One file per app | Sets `PORT` etc., visible only in `config:live` | Plain | **"configured" vs "what it really gets" views** |
+| Convox (Rack) | App-wide; **each service declares which keys it gets** | `<RESOURCE>_URL` etc., hidden | Plain in the list | Staged release, promoted on purpose |
+| Peon | Per service, production and preview; shared rows exist but are never applied | Database credentials hidden | Encrypted, masked, reveal needs rights | Masked table with a `.env` toggle; redeploy prompt |
+| CapRover, Deis, Peas, Reguant, Capistrano | One list per app | Addons write `*_URI` (Peas) | Plain | Restart or redeploy on save |
+
+What this shows:
+
+- **Nobody solves "one app, several parts" well.** Most keep one bag per app (Dokku, Piku, Deis) or one list per service that repeats shared values or hides them behind references (Dokploy, ZaneOps). The good ideas are scattered: Coolify's "used by" on each row and its filter by service; Flynn's "what the worker really gets"; Temps' "overridden by this part's own"; devpush's "where it applies" on each row.
+- **The database's own settings live with the database** in every reference that has databases (Kamal's accessories, Stormkit, Zeabur, Temps). None lists them with the app's variables, as the live page does now.
+- **Values the platform sets are best as read-only, with where they come from**: Openship's "managed by" chip, Zeabur's "From database X", Temps' Provided block with a collision warning. Most others leave them as ordinary editable keys, which is how #899 happened.
+- **Staged changes per row with Undo** (Zeabur, ZaneOps), **paste a whole .env** (devpush, Zeabur, Temps), **check before saving** (ServerAvatar), and **logged reveal** (Temps, Stormkit, ServerAvatar) are worth taking. Stackstead already has staged changes and logged reveal.
+
+The owner agreed to the proposal ("Yes, draw it", 2026-11-29). Drawn as a second version next to the first, which stays at `#/app/telema/variables`:
+
+- **One list, each variable once**, in four groups by where it comes from: **Needs a value** (Deploy waits for these), **Yours**, **Set by Stackstead** (read-only, each saying where from: "From PostgreSQL 18" links to the database), **Kept from .env.example**.
+- **Where it applies is said once above the list** ("each one goes to every part unless its line says otherwise"); only the exceptions are labelled, "Worker only", "Web only". A shared value that one part overrides says "Worker has its own"; the part's own says "Its own, over the shared value".
+- **A part picker** (Every part · Web · Worker) shows what one part really gets: the shared variables and its own, each name once.
+- **The databases' own settings are not here**: a line says PostgreSQL 18 and Redis 8 keep them on their own pages.
+- **A change is marked on its row** with a bar, "Changed, not live yet (was …)" and **Undo**; changing a shared value says "Changes it for Web and Worker, at the next deploy".
+- **Add one**: name, value, **Applies to** (every part, or one part); pasting a whole `.env` into the name box adds every line, skipping comments.
+- **Checks**: a value pointing at `localhost` warns that inside a part that is only the part itself; one of yours named like a value Stackstead sets is added with a warning that it would replace it and stop following the database (the #899 case).
+- **Edit as .env** shows the list as text, secrets and what Stackstead sets left out.
+
+Drawn 2026-11-29: `v6/views/vars2.js` (opens at `#/app/telema/variables-2`). Shots: `shots/v6-variables2.png`, `-worker`, `-phone`, `-worker-phone`. Verdict: **approved** by the owner, 2026-11-29.
+
+## What the references do for an app's deployments, when the app has several parts (#901)
+
+Compared on 2026-11-29, after the real test (#878): the live Deployments tab for Telema (web, worker, PostgreSQL, Redis) showed the app's list, then for each part again a progress bar, a log, its own list and its own trigger log; two "latest · Deploying" rows at once without saying which part; and "Every push to main deploys" while both parts ran an image (#890). The earlier study ("What the references do for deployments") was for one service. All 25 references read: Dokploy, Coolify and ServerOS in code by me, the other 22 by two helpers, in code.
+
+| Product | One deploy of several parts | A row | Running | Rollback and history |
+|---|---|---|---|---|
+| Dokploy | A Compose stack deploys as one unit; one numbered list per app or stack; a global table with a service column and an app/Compose filter | Number, state, title cut short, compact commit | One log for the whole stack | A rollback setting; no rollback label |
+| Coolify | Apps: "Deployment history"; Compose stacks: no history, started as a whole, each container's state shown | State, commit, source, server, duration, pull request; filters on each | One log, with find and follow | Roll back to a kept image |
+| ServerOS | Deploys are workflow runs of named steps (pull, build, release) | Steps, "N failed in 7 days"; a service shows "Deployed v…" | Steps | — |
+| Openship | **One row per project deploy, with a status chip per service** (built, failed, skipped), its reason in a tooltip; **partial failure** and **no changes** states | State, v12, commit message, short hash, build time, **Active / Pinned / Snapshotted** chips | Stepper, log, terminal | **The rollback dialog lists which services are rebuilt and which are left, with the variables' diff** |
+| seelf | **The deploy card holds a box per service**, each with its image | Environment, state, queued/started/finished, short commit; "outdated" when a newer one exists | Running colour, a console log | Redeploy; Promote to production |
+| ZaneOps | Per service, or one row for a whole stack | State, time ago, commit line, `image:tag`, short hash, **"Redeploy of …"**, trigger badge | Spinner and a live timer in the row | **In-flight deploys apart from previous ones; the live one pinned on top** |
+| Temps | Per project and environment; a stack is one row | Environment, short commit or source, author, time | Ordered stages | **"Rollback to this"**, and roll back to the last good one in one click |
+| Stormkit | Per environment; a team-wide list with an app chip | State, commit, author, branch, duration, **"published"** | Spinner | **Built is not live: the published one is live**, Publish to roll back |
+| Zeabur | Releases per service, merged with events | "Release N", **Current**, ready N/M, **image tag shown, digest in a tooltip** | Ready N/M | **Compare with the current release before rolling back** |
+| devpush | Per project | State, environment, commit, short SHA, **Current / Previous** | Log with follow, a failure alert | "Roll back to <sha>?" |
+| HivePaaS | Per app | Coloured edge, commit, short hash, who, duration, image tags; trigger user/webhook/API | "Deploying" badge in the header | Cancel only |
+| ServerAvatar | Per app | Commit, state, short hash, branch, **trigger: manual, webhook, redeploy, initial**, duration | Steps, "failed at <step>" | — |
+| Deis | **A release covers every process; `deis ps` shows `web.1 up (v2)`** | `v4 3 minutes ago gabrtv deployed d3ccc05`; config changes are releases too | — | **A rollback is a new entry: "user rolled back to v2"** |
+| Convox | A release covers every service; **`convox ps` has a RELEASE column**, so old and new copies show side by side | ID, state ("active" for the current one), build, created, description | "Waiting for app to be ready", "Promoting" | Rollback copies the old release forward; history never rewritten |
+| Flynn | **A release (what) and a deployment (a run, with state) are separate** | ID, created | Job states | Rollback makes a new deployment from an old release |
+| Kamal, Capistrano | Whole app, per host or role, in raw output | Audit log lines | Named steps per host | `kamal rollback VERSION`; "rolled back to release …" in the log |
+| Peon, Reguant | Per service; a database is its own service | State, short SHA, message, trigger, force-rebuild/restart-only | Polling every 2 s, streamed log, download | "Rollback to this deployment?" |
+| CapRover, Dokku, Piku, Peas, Shokku, Windmill, RootPanel | Per app, or no history at all | Version, image, time (CapRover); builds list (Dokku) | Log lines | Per app, unlabelled, or none |
+
+What this shows:
+
+- **Only Openship and seelf show one deploy covering several parts**: Openship as a status chip per service on one row, with partial failure; seelf as a box per service inside the deploy. Everyone else has one list per service, or one row for a whole stack that says nothing about its parts. No reference repeats the list per part, as the live page does.
+- **The live version is marked apart from the newest one**: Current (devpush, Zeabur), pinned on top (ZaneOps), published (Stormkit), active (Convox).
+- **A rollback is best a new entry that says what it went back to** (Deis "rolled back to v2", Convox, Capistrano), and the best confirm says what it changes per part (Openship, Zeabur's compare).
+- **Long images: the tag shown, the digest in a tooltip** (Zeabur, ZaneOps, seelf); commits cut to 7 characters. No reference prints a full digest as a title.
+- **What started it** (you, a push, CI, the registry, a rollback) is a label on the row in most; **no reference keeps a delivery history** for webhooks or registry checks, which Stackstead's trigger log does.
+
+The owner agreed to the proposal ("Yes, draw it", 2026-11-29). Drawn as a second version next to the first, which stays at `#/app/telema/deployments`:
+
+- **How new versions arrive, at the top**, in the app's own terms ("from the registry: ghcr.io/…/telema, tag latest, checked every minute"); **Deploy** is off while a deploy runs, and says why.
+- **A deploy in progress in place**, with a chip per part ("Web starting", "Worker waits for web") and its steps; **the live deploy pinned in a frame, "Live now"**.
+- **One row per deploy, with a chip per part it covered and how that part did** (PostgreSQL 18 started, Web live, Worker failed its health check); a **Partly failed** state that says which part kept which version; **the failed copy's last lines** in the row (#896), with Explain.
+- **Versions as the tag and a short digest**, the full digest on hover; a commit as its 7 characters and message; what started it (You, Registry), when, how long; "built here from Git" when it was.
+- **A rollback is its own entry**, "Rolled back to the 9:07 PM deploy"; **Roll back to this** opens a confirm listing each part's change from what is live now, that databases are not touched and variables keep their values; a row whose version is live says "This version is live" instead.
+- **A filter, not repeated sections**: Every part · Web · Worker · PostgreSQL 18 · Redis 8, and a state.
+- **One "What asked for a deploy" table** with a Parts column; registry checks that found nothing new are one "last checked" line.
+
+Drawn 2026-11-29: `v6/views/deploys2.js` (opens at `#/app/telema/deployments-2`). Shots: `shots/v6-deployments2.png`, `-worker`, `-phone`, `-worker-phone`. Verdict: **approved** by the owner, 2026-11-29.
+
+## What the references do for an app's logs, when the app has several parts (#904)
+
+Compared on 2026-11-29, after the real test (#878): the live Logs tab had one layout for *Every part* (time range, chart, errors per part) and another, older one when a part was picked (Live / Search kept output, no chart, no time range); the two disagreed ("3 errors in telema" against "telema has not been deployed yet"); part names were cut short (`telema-work…`); and it had no download, copy, line limit or sorting, which Dokploy has. All 25 references read: Dokploy, Coolify and ServerOS in code by me, the other 22 by two helpers, in code.
+
+| Product | Live and kept | Several parts | Controls | Copy, download, links | Old or failed copies |
+|---|---|---|---|---|---|
+| Dokploy | One layout | One container at a time, picked from a list | Lines (100–5,000), time (1 h to 30 days, all), level read from structured logs, search, timestamps, pause | Copy, **download** (`.log.txt`), **AI analysis** | — |
+| Coolify | One layout | One viewer per container | Lines (up to 50,000 or all), follow, find, level, colour by level, timestamps | Copy, download, download all, full screen; **a table view with Time, Type, Message, Service, Deployment** | Lines say their deploy |
+| ServerOS | **One page, one layout: "Live" and "Everything kept" are a time choice** | **One stream with Service and Machine filters** | Level, search, follow/pause with "N new", load older lines | **CSV download**; **"show the lines around this one"** | — |
+| Temps | Live tail and a search explorer apart, **with the same columns** | Explorer combined, a Service column (full name on hover) | Pause with a buffered count, level chips, columns menu, time range, facets | Copy, NDJSON download | **Logs kept from torn-down and failed containers** |
+| Zeabur | One component: Follow, Previous, History | One service; replica picker with restart counts | Range, wrap, timestamps, search with `-` to exclude, **severity chips with counts** | `.log` download | **"Previous": the last container's output** |
+| HivePaaS | Tabs: Aggregation, one per instance, History | Per instance plus an aggregate tab | Since, duration, lines, level presets, **regex and match case** | Copy, `.log` download, `?search=` link | — |
+| ZaneOps | Same layout; filters in the address | Container picker; each line carries its id | Time after/before, level, query | **"View in context": a link to one line with the lines around it** | Old containers in the picker |
+| devpush | One page, refreshed | **Combined, a badge per line with the service** | Date presets, keyword, 200 lines | — | Past deploys in a filter |
+| ServerAvatar | One panel | A source picker | Lines (100–5,000), follow, wrap, **newest first**, level, search, **"Jump" with unseen count** | Copy visible, download | — |
+| Openship | Terminal per service | One terminal tab per service | xterm search | Copy, download | "exited with code" line |
+| Stormkit, seelf, Windmill | Per deploy or per job | — | Sort, wrap; copy | Copy | Kept with the deploy |
+| Dokku | `logs`, plus **`logs:failed`** | **Combined, `app[web.1]:` coloured per process**; `-p web` | Lines, tail | — | Lost on redeploy |
+| Piku | Tail | **Combined, `web.1 |` padded to one width** | — | — | Kept in files |
+| Flynn | `log -f` | Combined, `web.<job>`; `-t` per type | Lines, raw, split stderr | — | By job id |
+| Kamal | `app logs -f` | Per host block | **Lines, since, grep**, timestamps | — | `--container_id` |
+| Convox | `logs` follows | Combined with a prefix | **Since, filter** | — | Central store |
+| Peon | One view, refreshed | One container | Tail picker | **Download full, with archives** | **Last 5,000 lines archived before a container is removed, shown in the same view** |
+| Deis, Peas, CapRover, Shokku, Reguant, Capistrano, RootPanel | Snapshot or none | Combined, or none | Lines only | — | Central store (Deis, Peas) or lost |
+
+What this shows:
+
+- **One layout for live and kept is the norm** (Dokploy, Coolify, ServerOS, Zeabur); ServerOS makes "Live" just one choice of time. Temps keeps them apart but with the same columns. No reference changes layout when a part is picked, as the live page does.
+- **Several parts: one stream with the part on each line** (ServerOS, Coolify's table, devpush, Dokku, Piku), filtered by part; Piku pads the prefix to one width so lines align; Coolify's table adds the deploy.
+- **Copy and download are expected** (Dokploy, Coolify, ServerOS CSV, Zeabur, HivePaaS, ServerAvatar); **a line count and newest-first** are common (Dokploy, ServerAvatar).
+- **Lines of a copy that died or failed** stay readable only where someone kept them on purpose: Peon's archive, Temps' retained containers, Zeabur's Previous, Dokku's `logs:failed`. That is what #896 needs.
+- **Worth taking:** ServerOS's "lines around this one", ZaneOps' link to one line, Zeabur's severity chips with counts, the "N new" while paused (ServerOS, ServerAvatar), Dokploy's AI analysis (Stackstead's Ask).
+
+The owner agreed to the proposal ("Yes, draw it", 2026-11-29). Drawn as a second version next to the first, which stays at `#/app/telema/logs`:
+
+- **One layout; the part is a filter** (Every part · Web · Worker · PostgreSQL 18 · Redis 8). **Live is one choice of time**, beside the last hour, 24 hours, 7 days and a picked range. Search finds text as written, on Enter.
+- **Level chips with counts** (All 24 · Errors 7 · Warnings 3), counted the same way for every view.
+- **The chart of lines over time**, red where most are errors; a bar narrows the time to its minutes. **Errors per part** under it, each a filter.
+- **One stream with Time · Part · Level · Message**: the part's full name with a coloured dot.
+- **Lines of a copy that is gone stay**, under a banner naming it ("From the copy of the failed deploy at 8:42 PM, stopped at 20:43:13"; "From Worker's copy of the 8:42 PM deploy, replaced at 21:06"), each line marked with a red edge (#896).
+- **On each line: Around** (the lines just before and after, from the same part, the line highlighted) **and Link**.
+- **A toolbar**: how many lines (100 to 5,000), oldest or newest first, wrap, times on or off, Pause with "3 new" when live, **Copy**, **.log** and **.csv** downloads, **Ask**.
+- On the phone the message goes under the time and part; Around and Link stay visible.
+
+Drawn 2026-11-29: `v6/views/logs2.js` (opens at `#/app/telema/logs-2`). Shots: `shots/v6-logs2.png`, `-worker`, `-phone`, `-worker-phone`. Verdict: **approved** by the owner, 2026-11-29.
+
+**Many parts (owner, 2026-11-29: "what if there are more parts aside these 5?"; approved the same day).** The part picker of the three second versions (Variables, Deployments, Logs) is one shared piece, `v6/views/partpick.js`: up to five parts, a row of buttons; more, one **Part** menu with "Every part (8)" first, then the parts grouped as the parts map groups them, **Runs its code** and **Keeps its data**, each with its error count on Logs. Dokploy, Zeabur, ServerOS and Coolify also pick a part from a menu; none keeps a button per part. With more than five parts, the errors-per-part line names only the parts with errors, then "The other 7: no errors". Drawn with Bingegy as the real app has it (web, three workers, PostgreSQL 18, Redis 8, Meilisearch, Files; #722), without changing the data the first versions draw from. Shots: `shots/v6-logs2-many-parts.png`, `-phone`.
+
+## What the references do for an app's parts map, on a narrow screen or with many parts (#906)
+
+Compared on 2026-11-29, after the real test (#878): with the assistant open the page narrows, and the Overview's **Its parts** map keeps its full-width positions, so the boxes pile on each other (Telema under Telema DB, the worker under Files) and the lines run through them; Bingegy's real 8 parts would crowd it too. All 25 references read: Dokploy, Coolify and ServerOS in code by me, the other 22 by two helpers, in code.
+
+| Product | Shape | What a part shows, and the lines | Narrow screen | Many parts |
+|---|---|---|---|---|
+| **Zeabur** | **A map with lanes laid out by the code, left to right (Web, Internal, Workers, Data), no dragging**; parts in a lane ordered to cross fewer lines, a lane wraps into up to 3 columns | Name, state, its problem; **solid lines for declared connections, dashed for inferred**, the kind on hover; a quick look on click | **A phone gets a list; the map is shown only when it would be readable at its fitted size** | **From about 13 services, a list**: a table with search, state and kind filters, sort, live CPU and memory; zoom and fit on the map |
+| Openship | A map (xyflow): fixed columns (traffic, services, databases, linked), dragging saved in the browser | Icon, name, state, a pending-change flag; lines are "starts after" and public routes | Pan and zoom only; no phone handling | Zoom and fit, full screen; no search |
+| Dokploy | **A card grid**: 1, 2 or 3 columns | Type icon, name, description, state, a tick box for acting on several | Reflows | Tick boxes for many at once |
+| Coolify | **List or grid, your choice** (grid 1 to 4 columns) | Name, type, state, tags | **The list on a phone** | A filter and tags |
+| ServerOS | A list of the project's apps and services | Where each runs; **"Connect to" another service, in words** | Reflows | — |
+| ZaneOps | A card grid (1 to 4 columns) with search | Icon, state dot, address, image or branch, volumes | Reflows | Search, acting on several |
+| HivePaaS | A table | Name, kind, state | — | Search, kind filters, sort, pages |
+| Temps, devpush, seelf, Stormkit, ServerAvatar, RootPanel | Cards, tabs or tables | Name, state, health, restarts (devpush) | Reflows | Search at most |
+| Shokku | A card per process; linked services on their own tab | Scale, CPU and memory limits; **linked / not linked, with link and unlink** | One column | — |
+| Convox | `convox scale`: a table of service, desired, running, CPU, memory | **A resource lists the apps that use it** | — | — |
+| Dokku, Flynn, Deis | Text reports and tables | Links queryable from both ends (Dokku); state and release per process | — | — |
+| Kamal, Piku, Peas, CapRover, Peon, Reguant, Capistrano | Raw lists, a table, or nothing | State at most; no links | Responsive grid (Reguant) | — |
+
+What this shows:
+
+- **Only Zeabur and Openship draw a map; nobody else draws the lines at all.** Stackstead's map (what reaches what) is rarer than it looks; the others say links in words or not at all.
+- **The map that holds up is Zeabur's: lanes laid out by the code, no dragging, and a list when the map would not be readable** (a phone, a narrow window, or about 13 parts). Openship's dragging, saved per browser, still leaves a phone with pan and pinch.
+- **Everyone else falls back on a list or a grid that reflows**, with search and filters for many parts. Coolify lets you choose list or grid and always lists on a phone.
+- **Lines are worth a word on hover** (Zeabur: declared or inferred); **links in words** (ServerOS "Connect to", Convox "used by") work where a map cannot.
+
+The owner agreed to the proposal ("Yes, draw it", 2026-11-29). Drawn as a second version of the Overview with the new map in place of the first; everything else on the Overview is as it was. The first stays at `#/app/telema`:
+
+- **Lanes laid out by the page, not pinned to percentages**: Internet · Runs its code · Keeps its data, each part in the flow of its lane, so boxes never overlap; the lines are drawn after the boxes are placed and again when the map's size changes.
+- **The map's own width decides, not the window's**: when the map is narrower than it needs (the assistant open, a phone), it becomes **a list in the same two groups**, saying so: "The map needs more room here, so this is the list. It comes back when there is room." More than 10 parts start as the list.
+- **The list says the links in words**: "Reached from the internet · Reaches PostgreSQL 18, Redis 8, Files", "Used by Web, Worker"; each part's state, memory, and problem ("Keeps stopping").
+- **Each line says what it is when pointed at**: "Web reaches PostgreSQL 18 (DATABASE_URL)"; a part that keeps stopping has red dashed lines, as in the first map.
+- **Each box**: icon, name, state dot, memory and CPU (or "Cloudflare R2, off the server" for a part Stackstead does not run, drawn dashed), and its problem in red.
+- **A Map · List switch**, remembered per app.
+
+Drawn 2026-11-29: `v6/views/map2.js` (opens at `#/app/telema/overview-2`). Shots: `shots/v6-map2.png`, `-assistant`, `-many-parts` (Bingegy, 8 parts), `-phone`. Verdict: **approved** by the owner, 2026-11-29.
+
+Fixed the same day in all four second versions: some text used colour names v6 does not have (`--warn-t`, `--ok-t`, `--bad-t`), so "Changed, not live yet" on Variables, the part chips on Deployments and the error counts on Logs were drawn black instead of amber, green or red. They now use v6's own `--warn`, `--ok`, `--bad`; the shots were taken again.
+
+**Text colours added to v6 (owner, 2026-11-29: "they use their colours, V6 should be updated").** The note above is reversed: the four second versions keep their text colours, and v6 now has them. `app.css` gains `--ok-t`, `--warn-t`, `--bad-t` in light and dark, the same values as the live dashboard's `--ok-ink`, `--warn-ink`, `--err-ink` (a deeper green, amber and red that read as text on white and on the soft tints). v6's `.ok-t`, `.warn-t` and `.bad-t` classes use them too, so every page of v6 reads the same way. All shots were taken again.
+
+## What the references do for changes waiting for a deploy (the "changes waiting" bar)
+
+Compared on 2026-11-29, after the real test (#878). The live bar, `v2/staged.html`'s descendant, showed **15 not deployed** on Bingegy that were Add an app's leftovers, **2 changes not deployed** right after a fresh deploy, and "3 changes" that listed parts already running (#890, #902); it let a second deploy start while one ran (#908, fixed in 1.5.1); open, it sits over the bottom of the page; its second line ("Deploys from CI or registry watching change only the image; staged changes wait for a deploy from here") is long; Review said "Service telema: Added. Nothing runs until its first deploy" and never which parts a deploy restarts. No reference study had been made for this piece before. All 25 references read: Dokploy, Coolify and ServerOS in code by me, the other 22 by two helpers, in code.
+
+| Product | Staged or at once | Where it shows | Review | Undo, and deploys from elsewhere |
+|---|---|---|---|---|
+| **Zeabur** | Staged in the browser (variables, domains, storage, sizes, health, schedule) | **A slim bar fixed at the bottom**: "N changes pending" and which kinds ("Variables, Networking"); **a mark on each tab with changes**; leaving asks first | **A plan**: field, before, after; per service its effect ("restarts"); **"Before you apply" warnings**; **"Something changed after you reviewed this. Review it again."** | Discard all, undo one; a later edit of the same thing replaces the earlier one; lost on reload |
+| **ZaneOps** | **Staged on the server**: one row per change (add, update, delete, before and after) | A header button, **"N pending changes"**; marks on changed rows | "N changes to apply", grouped by field, before and after | **Discard one or a group**; any deploy takes all pending changes |
+| **Coolify** | Saved at once, but it **tracks what changed since the last deploy** | **"Configuration changes, N changes"** in the page header (a small slot on phones) | A list of each change, before and after, **each marked as needing a rebuild or only a redeploy**; missing required variables in their own popup with a link | — |
+| Openship | Saved at once | A note after saving: "Saved. Restart to apply runtime changes. Rebuild and redeploy to apply values used when building" | None | **"Apply (restart, no rebuild)"** apart from rebuild |
+| Temps | Saved at once | After linking a service: "Its connection variables reach your app on its next deployment. Redeploy to apply the change now." | Names the environments | "Redeploy now", "Later" |
+| Peon | Saved, deploy not started | A toast for 30 s: "Redeploy to apply changes. Settings were saved." | None | "Redeploy now", "Dismiss"; lost on dismiss or reload |
+| Dokploy | Saved at once, no tracking | A fixed note: "remember to redeploy to apply the changes" | None | — |
+| ServerOS | At once; updates wait for a yes | **"Restart needed" on the thing itself**, with Restart now; "Nothing installs until you approve it" | — | — |
+| HivePaaS | At once; risky settings applied, then **undone unless confirmed** with a countdown | A dialog | — | Auto-undo |
+| Windmill | Drafts per person, saved on the server | "Saved", a **Draft** badge, "Reset to deployed" | A diff | Conflict: "Your draft changed elsewhere" |
+| devpush, seelf, Stormkit | At once (seelf redeploys by itself) | A hint at most | — | — |
+| Convox | **A release made but not promoted** | Not shown as pending | — | Promote, or never promote |
+| Kamal, Capistrano | Files until `deploy` | — | — | git |
+| Dokku, Piku, Deis, Reguant, CapRover, Peas, Shokku, ServerAvatar, RootPanel | At once, or restart on set (`--no-restart` in Dokku) | Nothing, or a Save button while editing | — | — |
+
+What this shows:
+
+- **Only ZaneOps and Zeabur keep a real list of changes waiting**; Coolify tracks the difference from the last deploy. Zeabur's is the best to use (one slim bar, a mark on each tab, a plan that says each service's effect and warns before you apply, and "something changed since you reviewed this"); ZaneOps' is the most solid (kept on the server, before and after, undo one or all).
+- **Saying what applying does is rare and worth it**: Coolify marks each change as needing a rebuild or only a redeploy; Openship separates restart from rebuild; Zeabur says each service's effect.
+- **No reference counts the platform's own changes apart from the person's**: an import or Add an app's leftovers are counted like edits. That is the "15 not deployed" Stackstead showed.
+- **A slim bar or a header count, never a block over the page**; ServerOS puts "Restart needed" on the thing itself.
+
+The owner agreed to the proposal ("Yes, draw it", 2026-11-29). Drawn as a second version of the bar; the first (`drawPending` in `app.js`) stays everywhere else, and is hidden only while this drawing is open. A row of drawing links on top steps through the states; the page behind is the app's Overview (second version):
+
+- **One slim line, 44 px, light**, which the page leaves room for (it never covers content): a dot, "**3 changes waiting** · Variables, Settings", **Review**, **Deploy**.
+- **A dot on each tab with changes** (Variables •, Settings •).
+- **Review**, a side panel: "3 changes waiting in Telema. Saved, not live. Kept until you deploy or undo them, on any device." The changes **grouped by part** (Every part, Web, Worker), each **before → after** with **Undo**; **What deploying does**, part by part ("Web: restarts with 768 MB and the new S3_BUCKET", "Worker: restarts with the new variables", "PostgreSQL 18, Redis 8: not touched", "Building: nothing is built: the image stays the same"); **Before you deploy** warnings (S3_BUCKET moves where files are kept); one line on CI and the registry; **Deploy** and **Undo all**. While Review is open the bar steps aside.
+- **Changed since you looked**: "Something changed since you opened this: Ada set Web's memory to 768 MB. The list below is up to date."
+- **A deploy is running**: "**A deploy is running** · your 3 changes wait for it", Deploy off (#908).
+- **Never deployed** (Bingegy): not a count of changes but "**Bingegy has not been deployed yet** · 8 parts, set up by Add an app", **Deploy for the first time**; its Review says what starts first (the databases, each waited for) and then the parts, and that 14 variables still need a value, so the deploy waits, with **Set them**. No tab marks: nothing was changed.
+- **Phone**: the bar across the bottom with the count and **Review**; Deploy is in Review.
+
+Drawn 2026-11-29: `v6/views/changes2.js` (opens at `#/app/telema/changes-2`). Shots: `shots/v6-changes2-waiting.png`, `-review`, `-fresh`, `-running`, `-never`, `-never-review`, `-phone`, `-review-phone`. Verdict: **approved** by the owner, 2026-11-29.
+
+Fixed after approval, 2026-11-29 (the owner: the bar's Deploy did not change after deploying from Review): Deploy now hands the changes to that deploy. They leave "waiting"; the bar follows the deploy ("Deploying your 3 changes · Web and Worker restarting, 1 of 2", with Watch), then says "Your 3 changes are live" for a few seconds, then goes. A second Deploy does nothing while one is starting. The drawing's state row has "Start again" to bring the sample changes back.

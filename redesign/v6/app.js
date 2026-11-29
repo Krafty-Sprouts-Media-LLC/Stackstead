@@ -176,12 +176,21 @@ function area() {
 	const n = R.name
 	if (n === 'app' || (n === 'new' && R.id === 'app')) return 'apps'
 	if (n === 'server' || (n === 'new' && R.id === 'server')) return 'servers'
+	if (n === 'deploy') return 'deployments'
+	if (n === 'restore') return 'backups'
+	if (n === 'moves' || n === 'move') return 'apps'
+	if (n === 'github') return 'settings'
 	return n
 }
 function crumbs() {
 	const names = { home: 'Home', apps: 'Apps', deployments: 'Deployments', servers: 'Servers', backups: 'Backups', alerts: 'Alerts', addresses: 'Addresses', activity: 'Activity', settings: 'Settings' }
 	if (R.name === 'app') { const a = appOf(R.id); return [['Apps', 'apps'], [a ? a.name : 'Not found']] }
 	if (R.name === 'server') return [['Servers', 'servers'], [R.id]]
+	if (R.name === 'deploy') { const d = S.deployments.find((x) => x.id === R.id); return [['Deployments', 'deployments'], [d ? d.commit : 'Not found']] }
+	if (R.name === 'restore') { const a = appOf(R.id); return [['Backups', 'backups'], [a ? 'Restore ' + a.name : 'Not found']] }
+	if (R.name === 'moves') return [['Apps', 'apps'], ['Moving in']]
+	if (R.name === 'github') return [['Settings', 'settings'], ['Back from GitHub']]
+	if (R.name === 'move') { const m = movesData().find((x) => x.id === R.id); return [['Apps', 'apps'], ['Moving in', 'moves'], [m ? m.name + ' from Dokploy' : 'Not found']] }
 	if (R.name === 'new') return R.id === 'server' ? [['Servers', 'servers'], ['Add a server']] : [['Apps', 'apps'], ['Add an app']]
 	return [[names[R.name] || 'Not found']]
 }
@@ -535,7 +544,7 @@ function depBody(d, full) {
 		const done = d.status === 'live' || d.status === 'done' || i < d.step
 		if (d.status === 'failed' && i === d.step) { cls = 'bad'; icon = ic('badc') }
 		else if (done && (d.stepAt ? d.stepAt[i] : true)) { cls = 'done'; icon = ic('okc', 'ok-t'); if (d.stepAt && d.stepAt[i + 1]) t = dur((d.stepAt[i + 1] - d.stepAt[i]) / 1000) }
-		else if (d.status === 'running' && i === d.step) { cls = 'at'; icon = ic('spin', 'spin brand-t'); t = dur((Date.now() - d.stepAt[i]) / 1000) }
+		else if (d.status === 'running' && i === d.step) { cls = 'at'; icon = ic('spin', 'spin brand-t'); t = d.stepAt ? dur((Date.now() - d.stepAt[i]) / 1000) : '' }
 		else if (d.status === 'cancelled' && i === d.step) { cls = 'bad'; icon = ic('ban') }
 		return `<div class="dstep ${cls}">${icon}<span>${name}</span><time>${t}</time></div>`
 	}).join('')

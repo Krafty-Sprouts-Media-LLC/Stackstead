@@ -44,16 +44,17 @@ VIEWS.apps = () => {
 }
 
 // ================================================================ one app
-const APP_TABS = [['overview', 'Overview'], ['deployments', 'Deployments'], ['environments', 'Environments'], ['metrics', 'Metrics'], ['logs', 'Logs'], ['terminal', 'Terminal'], ['variables', 'Variables'], ['domains', 'Domains'], ['settings', 'Settings'], ['way', 'Stackstead way']]
+const APP_TABS = [['overview', 'Overview'], ['deployments', 'Deployments'], ['environments', 'Environments'], ['metrics', 'Metrics'], ['logs', 'Logs'], ['terminal', 'Terminal'], ['files', 'Files'], ['variables', 'Variables'], ['domains', 'Domains'], ['settings', 'Settings'], ['way', 'Stackstead way']]
 
 VIEWS.app = (r) => {
 	const a = appOf(r.id)
 	if (!a) return VIEWS.notfound()
-	const tab = APP_TABS.some((t) => t[0] === r.tab) ? r.tab : 'overview'
+	// variables-2, deployments-2, logs-2: second versions (#900, #901, #904), in views/vars2.js, deploys2.js, logs2.js.
+	const tab = APP_TABS.some((t) => t[0] === r.tab) || ['variables-2', 'deployments-2', 'logs-2', 'overview-2', 'changes-2'].includes(r.tab) ? r.tab : 'overview'
 	const st = envSt(a, appState(a)), ld = envLd(a, liveDep(a.id)), web = a.parts.find((p) => p.public)
 	const todo = a.todo.filter((t) => !t.done).length
-	const probs = S.problems.filter((p) => p.app === a.id && curEnv(a) === 'production' && (!S.fixed[p.id] || tab === 'overview'))
-	const body = { overview: tabOverview, deployments: tabDeploys, environments: tabEnvs, metrics: tabMetrics, logs: tabLogs, terminal: tabTerminal, variables: tabVars, domains: tabDomains, settings: tabSettings, way: tabWay }[tab](a, r)
+	const probs = S.problems.filter((p) => p.app === a.id && curEnv(a) === 'production' && (!S.fixed[p.id] || tab === 'overview' || tab === 'overview-2'))
+	const body = { overview: tabOverview, 'overview-2': tabOverview2, 'changes-2': tabChanges2, deployments: tabDeploys, 'deployments-2': tabDeploys2, environments: tabEnvs, metrics: tabMetrics, logs: tabLogs, 'logs-2': tabLogs2, terminal: tabTerminal, files: tabFiles, variables: tabVars, 'variables-2': tabVars2, domains: tabDomains, settings: tabSettings, way: tabWay }[tab](a, r)
 	return `
 	<header class="app-head">
 		<div class="app-id">${monoTile(a, 'lg')}<div style="min-width:0">
@@ -82,8 +83,8 @@ VIEWS.app = (r) => {
 		</div>
 	</header>
 	${envBanner(a)}
-	${tab === 'overview' && probs.length ? `<div style="margin-top:18px">${probs.map(problemHTML).join('')}</div>` : ''}
-	<nav class="tabs" aria-label="${esc(a.name)}">${APP_TABS.map(([k, l]) => `<a href="#/app/${a.id}${k === 'overview' ? '' : '/' + k}" class="${tab === k ? 'on' : ''}">${l}${k === 'deployments' && running().some((d) => d.app === a.id) ? dotFor('live') : ''}${k === 'way' && todo ? `<span class="cnt num">${todo}</span>` : ''}${k === 'way' && a.exceptions.length ? ic('flag', 'sm warn-t') : ''}</a>`).join('')}</nav>
+	${(tab === 'overview' || tab === 'overview-2') && probs.length ? `<div style="margin-top:18px">${probs.map(problemHTML).join('')}</div>` : ''}
+	<nav class="tabs" aria-label="${esc(a.name)}">${APP_TABS.map(([k, l]) => `<a href="#/app/${a.id}${k === 'overview' ? '' : '/' + k}" class="${tab === k || tab === k + '-2' || (k === 'overview' && tab === 'changes-2') ? 'on' : ''}">${l}${tab === 'changes-2' && typeof C2_MARKS !== 'undefined' && C2_MARKS[k] ? '<i class="c2mark" aria-label="has changes waiting"></i>' : ''}${k === 'deployments' && running().some((d) => d.app === a.id) ? dotFor('live') : ''}${k === 'way' && todo ? `<span class="cnt num">${todo}</span>` : ''}${k === 'way' && a.exceptions.length ? ic('flag', 'sm warn-t') : ''}</a>`).join('')}</nav>
 	<div class="tab-body">${body}</div>`
 }
 ACT.openSite = (u) => toast('This would open https://' + u, 'Links to live sites are switched off in the demo.', 'brand')
@@ -269,6 +270,7 @@ function depRow(d, open, withApp) {
 				${d.status === 'running' ? `<button class="btn sm" data-act="cancelDep" data-a="${d.id}">Cancel</button>` : ''}
 				${d.status === 'failed' ? `<button class="btn ghost sm ai" data-act="explainDep" data-a="${d.id}">${ic('sparkle')}Explain</button>${d.app === 'beleteye' && !S.fixed['p-build'] && d === depsOf('beleteye')[0] ? `<button class="btn sm primary" data-act="fixBuild">Give builds 2 GB and retry</button>` : ''}` : ''}
 				${d.status === 'done' ? `<button class="btn ghost sm" data-act="rollback" data-a="${d.id}">${ic('undo')}Roll back to this</button>` : ''}
+				<a class="btn ghost sm" href="#/deploy/${d.id}" title="Every step, every part, and the whole log">The whole deploy${ic('right')}</a>
 			</span>
 		</div>
 		${isOpen ? `<div data-dep="${d.id}">${depBody(d, true)}</div>` : ''}

@@ -33,7 +33,7 @@ ACT.bkRestore = (id) => {
 	confirmBox({
 		title: 'Restore ' + a.name + ' from last night?', cta: 'Restore into a test copy',
 		body: 'Last night’s backup, from ' + clock(S.backups.lastAt) + '. Into a test copy first: it opens beside the live one at <b>restore-' + a.id + '.kraftysprouts.app</b>, so you can look before anything changes. Replacing the live data is one more step from there, after a snapshot.',
-		run: () => { toast('Restoring into a test copy', 'About 2 minutes. It appears under ' + a.name + ' as an environment.', 'brand'); log(S.me.name, 'restored a test copy of', a.name, 'from last night') },
+		run: () => { if (S.restores) delete S.restores[a.id]; log(S.me.name, 'restored a test copy of', a.name, 'from last night'); go('restore/' + a.id) },
 	})
 }
 ACT.bkDownload = (id) => { const a = appOf(id); toast('Downloading ' + a.id + '-pg-' + new Date().toISOString().slice(0, 10) + '.dump', 'A plain pg_dump file: load it with pg_restore anywhere.') }
