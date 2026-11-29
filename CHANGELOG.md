@@ -7,6 +7,33 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.5.3] - 2026-11-29
+
+Your data first: backups that restore, changes that are never lost, and a control server you can rebuild. Update with the **Update** button; helpers update themselves. Nothing to do by hand.
+
+### Added
+- **Rebuild a lost control server from its own backup** ([#782](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/782)). On a new server, `install-control.sh --restore-from <kit>` puts back the newest hourly backup (database and data folder from the same hour). It never runs over an installation in use, checks the kit's master key before touching the database, and loads the database all at once or not at all. The rebuilt control server takes its own address and starts with its own backup off, so a rehearsal never writes into your real backup history. See the new guide, **Rebuild the control server**.
+- **Settings warns when a lost control server couldn't be rebuilt** ([#782](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/782)): the dashboard uses an address made from the server's IP (your servers couldn't find a rebuilt one), or Stackstead's own backup is not set, late or failing.
+- **The storage test warns about bucket rules that would break backups** ([#777](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/777)): a rule that expires, deletes or archives (Glacier, Deep Archive) objects under `stackstead/`.
+- **A stopped copy's last lines are kept for 7 days** ([#960](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/960)), so a crash can be read after the copy is gone, with secrets masked.
+- **Builds can be turned off per server** ([#780](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/780)), freeing BuildKit's memory on a small server; an app that builds from Git there is told to build elsewhere.
+- **Restore: untick a part at Apply** to keep its live data, and **stop a restore while it prepares** ([#866](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/866)).
+
+### Fixed
+- **A database's changes not yet sent to backup are never deleted** ([#941](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/941), [#995](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/995)): not when it's missing from a list for a moment, not when it's paused (as a major upgrade pauses the old one). Kept changes are watched by the disk guard, and an old timeline's are cleared after 6 hours with the gap recorded. Before, a hole could open silently in going back to any second.
+- **Deleting an app removes it and its parts in one step** ([#627](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/627)), all or nothing, from the app's own Settings whatever parts it has.
+- **A server's report about a stopped copy or a crash is kept only for parts it runs**, so a server can never write into another workspace's logs; a stopped copy's lines are read from the end of its log.
+- **Add an app** ([#803](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/803)): optional keys no longer block the deploy, the Summary says what is really left, the Deploy button fits, and data stores like ClickHouse come in private with enough memory.
+- **Two apps linked to one database at once both get their database user** ([#957](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/957)); also the build cache size, rollback labels for Git-built apps, `0.0.0.0` only kept where it belongs, and the installer's message when a download doesn't run.
+- **A pinned database version reads as tag and short digest** ([#812](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/812)).
+
+### Security
+- containerd v2.4.2 and golang.org/x/crypto v0.59.0 ([#484](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/484)); Stackstead's code didn't reach either advisory.
+
+### Known issues
+- A few places still show a pinned version in full, and Add an app has small differences from its drawing; builds-off on small servers is suggested only in a tooltip ([#1014](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1014)).
+- Rebuilding the control server is tested in code; rehearse it once on a spare server (the guide's last section).
+
 ## [1.5.2] - 2026-11-29
 
 The pages the first real test (#878) found hard to read are rebuilt to their approved drawings, and the review of 1.5.1's fixes is done. Update with the **Update** button; helpers update themselves. Nothing to do by hand.
