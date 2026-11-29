@@ -303,7 +303,8 @@ describe('Logs: Pause, Around and the phone (#974)', () => {
 		renderAt('/w1/apps/telema/logs?part=all')
 		const line = (await screen.findByText(/timeout waiting for Redis/)).closest('div') as HTMLElement
 		expect(line.textContent).not.toMatch(/Nov/)
-		expect(screen.getByText(/^Nov 25$/)).toBeTruthy()
+		// The day is in the machine's own format: "Nov 25" in en-US, "25 Nov" in en-GB (#989).
+		expect(screen.getByText(/^(Nov 25|25 Nov)$/)).toBeTruthy()
 	})
 
 	it('says so when the part in the address is not one of the app', async () => {
