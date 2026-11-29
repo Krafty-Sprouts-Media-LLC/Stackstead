@@ -355,16 +355,27 @@ func registerRestoreActions(reg *actions.Registry, d *Deps) {
 			if len(x.detail.Previous) > 0 {
 				return actions.Result{}, actions.Invalid("This restore already switched live services to the restored data, so discarding it would delete that data. Use Undo to put them back.")
 			}
-			ok, err := claim(ctx, tx, x.ID, RestoreDiscarded, d.now(), RestoreReady, RestoreFailed)
+			// Also while it prepares or checks: Stop (#866).
+			ok, err := claim(ctx, tx, x.ID, RestoreDiscarded, d.now(), RestoreReady, RestoreFailed, RestorePreparing, RestoreChecking)
 			if err != nil {
 				return actions.Result{}, err
 			}
 			if !ok {
 				return actions.Result{}, actions.Invalid("This restore can't be discarded now: it is " + x.State + ".")
 			}
+			summary := "Discarded a test copy"
+			if x.State == RestorePreparing || x.State == RestoreChecking {
+				summary = "Stopped a restore while it was being prepared"
+			}
 			return actions.Result{Output: map[string]any{"ok": true},
-				Activity:    activity.Entry{Summary: "Discarded a test copy", TargetKind: "service", TargetID: x.ServiceID.String()},
-				AfterCommit: func() { d.goRestore(func(ctx context.Context) { d.discard(ctx, x.ID) }) }}, nil
+				Activity: activity.Entry{Summary: summary, TargetKind: "service", TargetID: x.ServiceID.String()},
+				AfterCommit: func() {
+					d.goRestore(func(ctx context.Context) {
+						// Its preparing work ends before anything is removed.
+						d.stopPrep(ctx, x.ID, x.detail.Server)
+						d.discard(ctx, x.ID)
+					})
+				}}, nil
 		},
 	})
 }
@@ -418,7 +429,12 @@ func (d *Deps) restoreJob(ctx context.Context, x Restore, b *proto.BackupJob) (p
 		return proto.JobResult{}, err
 	}
 	b.Repo, b.Wrapped = RepoFor(st, x.WorkspaceID, secret), wrapped
-	res, err := d.Jobs.RunJob(ctx, x.detail.Server, proto.Job{ID: uuid.NewString(), Kind: proto.JobBackupRestore, Timeout: backupTimeout, Backup: b}, nil)
+	jid := uuid.NewString()
+	defer d.trackJob(x.ID, jid)()
+	if err := ctx.Err(); err != nil {
+		return proto.JobResult{}, err // stopped: never sent
+	}
+	res, err := d.Jobs.RunJob(ctx, x.detail.Server, proto.Job{ID: jid, Kind: proto.JobBackupRestore, Timeout: backupTimeout, Backup: b}, nil)
 	if err != nil {
 		return res, fmt.Errorf("could not reach the server: %w", err)
 	}
@@ -430,12 +446,27 @@ func (d *Deps) restoreJob(ctx context.Context, x Restore, b *proto.BackupJob) (p
 
 // prepare restores into the copies, starts them and checks them.
 func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
+	// Stop can end this work (#866); state is then written only while the
+	// restore is still preparing or checking, never over a stopped one.
+	ctx, end := d.startPrep(ctx, id)
+	defer end()
 	x, err := scanRestore(d.Pool.QueryRow(ctx, `select `+restoreCols+` from restores where id = $1`, id))
 	if err != nil {
 		d.logf("backups: restore %s: %v", id, err)
 		return
 	}
-	fail := func(err error) { d.setState(ctx, id, RestoreFailed, sentence(err)) }
+	if x.State != RestorePreparing {
+		return // stopped before it began: nothing to make
+	}
+	fail := func(err error) {
+		if ctx.Err() != nil {
+			return // stopped: Stop cleans up
+		}
+		if _, err2 := d.Pool.Exec(context.Background(), `update restores set state = $2, error = $3, updated_at = $4
+			where id = $1 and state in ('preparing', 'checking')`, id, RestoreFailed, sentence(err), d.now()); err2 != nil {
+			d.logf("backups: restore %s: could not record failed: %v", id, err2)
+		}
+	}
 	// Before the copies start: files into new volumes, Redis data in place,
 	// and a database built from its changes.
 	for i := range x.detail.Members {
@@ -492,7 +523,10 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 			return
 		}
 	}
-	d.setState(ctx, id, RestoreChecking, "")
+	if tag, err := d.Pool.Exec(ctx, `update restores set state = 'checking', error = '', updated_at = $2 where id = $1 and state = 'preparing'`,
+		id, d.now()); err != nil || tag.RowsAffected() == 0 {
+		return // stopped meanwhile: Stop cleans up
+	}
 	var checks []Check
 	for _, m := range x.detail.Members {
 		up := d.waitRunning(ctx, x.detail.Server, m.Copy)

@@ -42,12 +42,16 @@ type fakeRestic struct {
 	gate    chan struct{}
 }
 
-func (f *fakeRestic) RunOnce(_ context.Context, o docker.OneShot, stdin io.Reader, stdout io.Writer) (string, error) {
+func (f *fakeRestic) RunOnce(ctx context.Context, o docker.OneShot, stdin io.Reader, stdout io.Writer) (string, error) {
 	if f.started != nil {
 		f.started <- o.Cmd[0]
 	}
 	if f.gate != nil {
-		<-f.gate
+		select {
+		case <-f.gate:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
 	}
 	var in []byte
 	var readErr error
@@ -873,5 +877,33 @@ func TestResticWaitsForLocks(t *testing.T) {
 		if has != want[c.o.Cmd[0]] {
 			t.Fatalf("%v: retry-lock %v, want %v", c.o.Cmd, has, want[c.o.Cmd[0]])
 		}
+	}
+}
+
+// #866: a restore into a copy can be stopped by a JobCancel naming it, as
+// when someone stops a restore while it prepares.
+func TestRestoreIntoCopyCanBeCancelled(t *testing.T) {
+	h := restoreWorld(t, 100<<30, 1<<30)
+	h.f.started = make(chan string, 16)
+	h.f.gate = make(chan struct{})
+	done := make(chan proto.JobResult, 1)
+	go func() {
+		done <- h.job(proto.JobBackupRestore, proto.BackupJob{SnapshotID: "abcd1234", Into: &proto.RestoreTarget{Volumes: map[string]string{"v": "v-r1"}}})
+	}()
+	select {
+	case <-h.f.started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the restore never started")
+	}
+	if res := h.r.RunJob(context.Background(), proto.Job{ID: "c1", Kind: proto.JobCancel, Target: "j1", Timeout: time.Minute}); !res.OK {
+		t.Fatalf("cancel: %+v", res)
+	}
+	select {
+	case res := <-done:
+		if res.OK {
+			t.Fatalf("the restore finished OK after it was cancelled: %+v", res)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the restore went on after it was cancelled")
 	}
 }

@@ -78,6 +78,14 @@ func (r *Reconciler) slotFor(k proto.JobKind) chan struct{} {
 
 // backupJob runs one backup job; logs (or nil) receives progress lines.
 func (r *Reconciler) backupJob(ctx context.Context, j proto.Job, logs func(proto.JobLog) error) proto.JobResult {
+	// A restore into a test copy can be stopped by a JobCancel naming it,
+	// when someone stops the restore while it prepares (#866). It only ever
+	// writes into the copy's new volumes, never a live service's.
+	if j.Kind == proto.JobBackupRestore || j.Kind == proto.JobPITRRestore {
+		var stop func()
+		ctx, stop = r.cancellable(ctx, j.ID)
+		defer stop()
+	}
 	res := proto.JobResult{ID: j.ID, Step: string(j.Kind), OK: true, Backup: &proto.BackupResult{}}
 	fail := func(format string, args ...any) proto.JobResult {
 		res.OK, res.Message = false, fmt.Sprintf(format, args...)
