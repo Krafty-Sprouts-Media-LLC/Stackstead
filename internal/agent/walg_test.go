@@ -448,6 +448,8 @@ func TestTimelinesSendToTheirOwnPlace(t *testing.T) {
 	}
 	desired.Revision = 3
 	desired.Archives = []proto.Archive{nw}
+	// The database now writes to 0b2, as it does once it moved there.
+	desired.Services[0].Command = append([]string{"postgres"}, proto.ArchiveFlags("0b2")...)
 	if err := r.Apply(context.Background(), desired); err != nil {
 		t.Fatal(err)
 	}
@@ -476,12 +478,92 @@ func TestKeepAndRemovedFolders(t *testing.T) {
 	if errs := r.SendSpooled(context.Background()); len(errs) != 0 || len(p.files) != 1 {
 		t.Fatalf("a passing error stopped sending: %v %v", errs, p.files)
 	}
+	// Archiving turned off on purpose: the database runs without keeping its
+	// changes, so its folder goes.
 	desired.Revision = 3
 	desired.Archives = nil
+	desired.Services[0].Command = []string{"postgres"}
 	if err := r.Apply(context.Background(), desired); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(spool, "db1")); !os.IsNotExist(err) {
-		t.Fatal("a database that no longer sends kept its folder")
+		t.Fatal("a database that no longer keeps its changes kept its folder")
+	}
+}
+
+// #941: a database that still keeps its changes but is missing from the
+// list of where to send them (a partial or late list) keeps its folder and
+// its unsent changes; they are sent once it is listed again.
+func TestMissingFromTheListKeepsUnsentChanges(t *testing.T) {
+	state, spool, w, desired, _ := archiveWorld(t)
+	r, p := newArchiver(t, w, state, spool)
+	if err := r.Apply(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	listed := desired.Archives
+	f := spoolFile(t, filepath.Join(spool, "db1", "0a1"), "000000010000000000000007")
+	desired.Revision = 2
+	desired.Archives = nil // the database still runs and keeps its changes
+	if err := r.Apply(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(f); err != nil {
+		t.Fatalf("an unsent change was deleted when the database was missing from the list: %v", err)
+	}
+	desired.Revision = 3
+	desired.Archives = listed
+	if err := r.Apply(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	if errs := r.SendSpooled(context.Background()); len(errs) != 0 || len(p.files) != 1 {
+		t.Fatalf("the kept change was not sent once listed again: %v %v", errs, p.files)
+	}
+}
+
+// #941: a database removed from this server takes its folder with it.
+func TestRemovedDatabaseLosesItsFolder(t *testing.T) {
+	state, spool, w, desired, _ := archiveWorld(t)
+	r, _ := newArchiver(t, w, state, spool)
+	if err := r.Apply(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	spoolFile(t, filepath.Join(spool, "db1", "0a1"), "000000010000000000000008")
+	desired.Revision = 2
+	desired.Services, desired.Archives = nil, nil
+	if err := r.Apply(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(spool, "db1")); !os.IsNotExist(err) {
+		t.Fatal("a database no longer on this server kept its folder")
+	}
+}
+
+// #941: a timeline no longer listed keeps its folder while it holds a
+// change not sent yet, and loses it once empty.
+func TestOldTimelineKeptWhileItHoldsUnsentChanges(t *testing.T) {
+	state, spool, w, desired, _ := archiveWorld(t)
+	r, _ := newArchiver(t, w, state, spool)
+	desired.Archives = append(desired.Archives, proto.Archive{ServiceID: "db1", Timeline: "0a0", Keep: true})
+	if err := r.Apply(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	f := spoolFile(t, filepath.Join(spool, "db1", "0a0"), "000000010000000000000009")
+	desired.Revision = 2
+	desired.Archives = desired.Archives[:1] // 0a0 no longer listed
+	if err := r.Apply(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(f); err != nil {
+		t.Fatalf("an unsent change of an old timeline was deleted: %v", err)
+	}
+	if err := os.Remove(f); err != nil {
+		t.Fatal(err)
+	}
+	desired.Revision = 3
+	if err := r.Apply(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(spool, "db1", "0a0")); !os.IsNotExist(err) {
+		t.Fatal("an old timeline with nothing left to send kept its folder")
 	}
 }

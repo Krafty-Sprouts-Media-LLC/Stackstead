@@ -26,6 +26,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/assistant"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/bucketrules"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/config"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/control"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
@@ -430,7 +431,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// The control server's own hourly backup, with restic run on this machine.
 	platform := &backups.Platform{Pool: pool, Box: box, DataDir: cfg.DataDir, MasterKeyPath: filepath.Join(cfg.DataDir, "master.key"),
 		Restic: (&backups.LocalRestic{Dir: filepath.Join(cfg.DataDir, "tools")}).Run, Dump: backups.PgDump(cfg.DatabaseURL),
-		Now: time.Now, Logf: logf, Notify: &alerts.Backups{E: alertEngine}}
+		Now: time.Now, Logf: logf, Notify: &alerts.Backups{E: alertEngine}, Expiry: bucketrules.Check}
 	go platform.Run(runCtx)
 	// Changes to a database that ran out (15 minutes, or the page closed) end.
 	go databases.EndRunOut(runCtx, pool, reg, databases.StopChangesWith(engine), logf)

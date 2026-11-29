@@ -145,3 +145,34 @@ func TestTestCopyNoKeyNoArchive(t *testing.T) {
 		}
 	}
 }
+
+// A database held stopped (as a major upgrade holds the old one) leaves the
+// server's services, but stays listed where it sends its changes, so the
+// helper keeps its folder and sends what it spooled before it stopped
+// instead of deleting it (#995).
+func TestPausedDatabaseStaysListedWhereItSends(t *testing.T) {
+	f := setup(t)
+	e, h := newArchiveEngine(t, f)
+	ctx := context.Background()
+	db := oldDatabase(t, f, "db", "postgres")
+	turnOnArchive(t, f, e, h, db)
+	if _, err := f.pool.Exec(ctx, `update services set live_settings = live_settings || '{"paused": true}' where id = $1`, db); err != nil {
+		t.Fatal(err)
+	}
+	var server uuid.UUID
+	if err := f.pool.QueryRow(ctx, `select server_id from environments where id = $1`, f.env).Scan(&server); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.PushDesired(ctx, server, nil); err != nil {
+		t.Fatal(err)
+	}
+	des := h.lastDesired()
+	for _, s := range des.Services {
+		if s.ID == db.String() {
+			t.Fatal("a paused database is still in the services to run")
+		}
+	}
+	if len(des.Archives) != 1 || des.Archives[0].ServiceID != db.String() {
+		t.Fatalf("archives = %+v; want the paused database still listed where it sends", des.Archives)
+	}
+}

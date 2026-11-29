@@ -263,3 +263,84 @@ func TestStorageInUseCannotBeDeleted(t *testing.T) {
 		t.Fatalf("delete of a storage in use = %v", err)
 	}
 }
+
+// The storage test reports what the bucket's expiry rules would do to
+// stackstead/ (#777): a rule on it is a warning kept on the storage, not a
+// failure; a rule elsewhere or no rules says nothing; a provider that cannot
+// say is told to check by hand.
+func TestStorageTestWarnsAboutBucketExpiry(t *testing.T) {
+	cases := []struct {
+		name      string
+		expiry    *proto.ExpiryCheck
+		state     string
+		mustSay   []string
+		wantAlert bool
+	}{
+		{"a rule on stackstead/", &proto.ExpiryCheck{State: proto.ExpiryRules, Rules: []string{"tidy-old"}, Prefix: "stackstead/"},
+			proto.ExpiryRules, []string{"tidy-old", "stackstead/", "cannot be restored"}, true},
+		{"a rule elsewhere, or none", &proto.ExpiryCheck{State: proto.ExpiryNone}, proto.ExpiryNone, nil, false},
+		{"a provider that cannot say", &proto.ExpiryCheck{State: proto.ExpiryUnchecked, Reason: "this storage does not offer a way to read its expiry rules"},
+			proto.ExpiryUnchecked, []string{"Could not check expiry rules: check by hand that nothing deletes stackstead/"}, true},
+		{"an older helper that did not read them", nil, "", nil, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t)
+			f := newFleet()
+			f.expiry = c.expiry
+			f.join(t, w, w.server)
+			w.withBackups(t, f)
+			id := w.addStorage(t)
+			out, err := w.exec(t, admin, "backup.storage.test", map[string]any{"id": id})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out["ok"] != true {
+				t.Fatalf("a bucket rule must warn, not fail the test: %v", out)
+			}
+			warning, _ := out["warning"].(string)
+			if (warning != "") != c.wantAlert {
+				t.Fatalf("warning = %q, want one: %v", warning, c.wantAlert)
+			}
+			st, _ := backups.GetStorage(context.Background(), w.pool, w.ws, id)
+			if st.ExpiryState != c.state || st.ExpiryNote != warning {
+				t.Fatalf("storage kept state %q note %q, want %q and %q", st.ExpiryState, st.ExpiryNote, c.state, warning)
+			}
+			for _, s := range c.mustSay {
+				if !strings.Contains(st.ExpiryNote, s) {
+					t.Fatalf("the note %q does not say %q", st.ExpiryNote, s)
+				}
+			}
+			// Moving the storage to another bucket clears what was found.
+			if c.wantAlert {
+				in := storageInput()
+				in["id"], in["bucket"] = id, "another-bucket"
+				if _, err := w.exec(t, admin, "backup.storage.save", in); err != nil {
+					t.Fatal(err)
+				}
+				st, _ = backups.GetStorage(context.Background(), w.pool, w.ws, id)
+				if st.ExpiryState != "" || st.ExpiryNote != "" {
+					t.Fatalf("after the bucket changed: %+v", st)
+				}
+			}
+		})
+	}
+}
+
+// The sentences for the three answers, with a storage folder prefix (#777).
+func TestExpiryNote(t *testing.T) {
+	state, note := backups.ExpiryNote(&proto.ExpiryCheck{State: proto.ExpiryRules, Rules: []string{"a", "b"}, Prefix: "team/stackstead/"})
+	if state != proto.ExpiryRules || !strings.Contains(note, "(a, b)") || !strings.Contains(note, "team/stackstead/") {
+		t.Fatalf("rules: %q %q", state, note)
+	}
+	state, note = backups.ExpiryNote(&proto.ExpiryCheck{State: proto.ExpiryUnchecked})
+	if state != proto.ExpiryUnchecked || note != "Could not check expiry rules: check by hand that nothing deletes stackstead/." {
+		t.Fatalf("unchecked: %q %q", state, note)
+	}
+	if state, note = backups.ExpiryNote(&proto.ExpiryCheck{State: proto.ExpiryNone}); state != proto.ExpiryNone || note != "" {
+		t.Fatalf("none: %q %q", state, note)
+	}
+	if state, note = backups.ExpiryNote(nil); state != "" || note != "" {
+		t.Fatalf("nil: %q %q", state, note)
+	}
+}

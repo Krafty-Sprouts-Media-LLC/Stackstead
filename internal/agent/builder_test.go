@@ -704,3 +704,117 @@ func TestBuilder_MeasuresOnceAfterTheHelperRestarts(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+// gateKit measures through hooks, so a test decides what a measurement sees
+// and when it finishes.
+type gateKit struct {
+	fakeKit
+	opened  chan struct{} // a measurement began
+	release chan struct{} // lets the first measurement go on
+	err     error
+}
+
+func (k *gateKit) Used(ctx context.Context) (int64, error) {
+	n, _ := k.fakeKit.Used(ctx) // read first: a late finish still reports what it saw
+	if k.opened != nil {
+		select {
+		case k.opened <- struct{}{}:
+			<-k.release // only the first one waits
+		default:
+		}
+	}
+	if k.err != nil {
+		return 0, k.err
+	}
+	return n, nil
+}
+
+// A build that ends while a measurement runs makes that measurement out of
+// date: its size is dropped, and the cache is measured again, so the size
+// never stays at the one from before the build (#957).
+func TestBuilder_AMeasurementOverlappingABuildIsNotKept(t *testing.T) {
+	b, _, _ := newBuilder(ownersLimits)
+	k := &gateKit{fakeKit: fakeKit{used: 5 * gib}}
+	b.Kit = func(context.Context) (agent.Kit, error) { return k, nil }
+	ctx := context.Background()
+	if err := b.Ensure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// A build ends: the cache will be measured on the next answer.
+	release, err := b.Slot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	k.opened, k.release = make(chan struct{}, 1), make(chan struct{})
+	b.Used(ctx) // starts a measurement that reads 5 GiB and waits
+	select {
+	case <-k.opened:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the measurement never began")
+	}
+	// While it waits, a build runs and grows the cache, then ends.
+	r2, err := b.Slot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k.mu.Lock()
+	k.used = 9 * gib
+	k.mu.Unlock()
+	r2()
+	k.opened = nil
+	close(k.release) // the old measurement ends with the old reading
+	deadline := time.Now().Add(3 * time.Second)
+	for b.Used(ctx) != 9*gib {
+		if time.Now().After(deadline) {
+			t.Fatalf("cache in use = %d, want 9 GiB: the size from before the build was kept", b.Used(ctx))
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// A measurement that fails is not tried again on every metrics tick: it
+// waits out a back-off, so BuildKit is not reopened a minute after minute
+// (#957).
+func TestBuilder_AFailedMeasurementBacksOff(t *testing.T) {
+	b, _, _ := newBuilder(ownersLimits)
+	var mu sync.Mutex
+	opens := 0
+	k := &gateKit{fakeKit: fakeKit{used: 5 * gib}}
+	b.Kit = func(context.Context) (agent.Kit, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		opens++
+		return k, nil
+	}
+	b.MeasureBackoff = 300 * time.Millisecond
+	count := func() int { mu.Lock(); defer mu.Unlock(); return opens }
+	ctx := context.Background()
+	if err := b.Ensure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	release, err := b.Slot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	k.err = errors.New("buildkit is not answering")
+	start := count()
+	for range 8 {
+		b.Used(ctx)
+		time.Sleep(20 * time.Millisecond)
+	}
+	if got := count() - start; got != 1 {
+		t.Fatalf("opened BuildKit %d times while it fails, want 1", got)
+	}
+	time.Sleep(400 * time.Millisecond)
+	k.err = nil
+	b.Used(ctx)
+	deadline := time.Now().Add(3 * time.Second)
+	for b.Used(ctx) != 5*gib {
+		if time.Now().After(deadline) {
+			t.Fatal("never measured again after the back-off")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}

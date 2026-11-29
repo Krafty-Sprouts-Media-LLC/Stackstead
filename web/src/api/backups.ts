@@ -52,6 +52,12 @@ export interface Storage {
 	// (#601), and when it last ran. Absent from older servers.
 	damage?: string
 	verifiedAt?: string | null
+	// What the last test found about the bucket's expiry rules (#777):
+	// "" (not read), "none", "rules" (one would delete under stackstead/) or
+	// "unchecked" (the provider could not say), and the sentence for the
+	// last two. Absent from older servers.
+	expiryState?: string
+	expiryNote?: string
 	ready: boolean
 }
 

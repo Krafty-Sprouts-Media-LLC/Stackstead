@@ -118,6 +118,10 @@ type Builder struct {
 	// cache: BuilderName and stackstead-buildkit when empty. Tests set them
 	// so they leave a real builder alone.
 	Name, Volume string
+	// MeasureBackoff is how long the cache measurement waits after one that
+	// failed (the builder not running, BuildKit not answering): five minutes
+	// when zero. Without it every metrics tick opens BuildKit again (#957).
+	MeasureBackoff time.Duration
 
 	mu           sync.Mutex
 	wake         chan struct{} // closed, and replaced, each time a build or a clean-up ends
@@ -130,6 +134,8 @@ type Builder struct {
 	measuring    bool          // a background cache measurement runs
 	used         int64         // the build cache's size when last measured
 	measured     bool          // the cache was measured and no build has ended since; false at start, so a restarted helper measures once (#929)
+	gen          int           // counts builds and clean-ups that changed the cache; a measurement started before one is out of date (#957)
+	retryAt      time.Time     // no new measurement before this, after one failed
 	lastPruneDay string        // the day of the last nightly clean-up
 }
 
@@ -356,9 +362,10 @@ func (b *Builder) settle(ctx context.Context) error {
 	// BuildKit takes a moment to listen. Its first answer is the cache size.
 	deadline := time.Now().Add(builderStartWait)
 	for {
+		gen := b.generation()
 		used, err := b.measure(ctx)
 		if err == nil {
-			b.remember(used)
+			b.remember(used, gen)
 			return nil
 		}
 		if time.Now().After(deadline) {
@@ -440,6 +447,7 @@ func (b *Builder) Slot(ctx context.Context) (func(), error) {
 			b.mu.Lock()
 			b.running--
 			b.measured = false // a build changed the cache: measure it again
+			b.gen++
 			b.signal()
 			b.mu.Unlock()
 		})
@@ -580,7 +588,10 @@ func (b *Builder) prune(ctx context.Context, olderThan time.Duration) (int64, er
 		return freed, err
 	}
 	if used, err := k.Used(ctx); err == nil {
-		b.remember(used)
+		b.mu.Lock()
+		b.gen++ // a measurement that began before this clean-up is out of date
+		b.used, b.measured, b.retryAt = used, true, time.Time{}
+		b.mu.Unlock()
 	}
 	return freed, nil
 }
@@ -597,9 +608,33 @@ func (b *Builder) measure(ctx context.Context) (int64, error) {
 	return k.Used(ctx)
 }
 
-func (b *Builder) remember(used int64) {
+// generation is the count that a measurement is tied to.
+func (b *Builder) generation() int {
 	b.mu.Lock()
-	b.used, b.measured = used, true
+	defer b.mu.Unlock()
+	return b.gen
+}
+
+// remember keeps a measurement made at generation gen. If a build or a
+// clean-up ended since, the size is from before it: it is dropped, and the
+// cache stays unmeasured so the next answer measures again (#957).
+func (b *Builder) remember(used int64, gen int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if gen != b.gen {
+		return
+	}
+	b.used, b.measured, b.retryAt = used, true, time.Time{}
+}
+
+// backOff holds measuring off after a failed one.
+func (b *Builder) backOff() {
+	d := b.MeasureBackoff
+	if d == 0 {
+		d = 5 * time.Minute
+	}
+	b.mu.Lock()
+	b.retryAt = time.Now().Add(d)
 	b.mu.Unlock()
 }
 
@@ -614,7 +649,8 @@ func (b *Builder) remember(used int64) {
 func (b *Builder) Used(ctx context.Context) int64 {
 	b.mu.Lock()
 	used := b.used
-	refresh := buildsOn(b.Limits) && !b.measuring && !b.measured
+	refresh := buildsOn(b.Limits) && !b.measuring && !b.measured && !time.Now().Before(b.retryAt)
+	gen := b.gen
 	if refresh {
 		b.measuring = true
 	}
@@ -629,10 +665,13 @@ func (b *Builder) Used(ctx context.Context) int64 {
 			bg := context.WithoutCancel(ctx)
 			st, err := b.Driver.BuilderState(bg, b.name())
 			if err != nil || !st.Running {
+				b.backOff()
 				return
 			}
 			if n, err := b.measure(bg); err == nil {
-				b.remember(n)
+				b.remember(n, gen)
+			} else {
+				b.backOff()
 			}
 		}()
 	}

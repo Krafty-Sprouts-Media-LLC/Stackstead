@@ -8,6 +8,7 @@ import { type Storage as Bucket, backupsPath, fullness, post, storagesQuery, use
 import { FormError } from '@/auth/layout'
 import { Confirm, useLast } from '@/components/confirm'
 import { Field } from '@/components/form'
+import { Problem } from '@/components/problem'
 import { Section } from '@/components/section'
 import { StateWord } from '@/components/state'
 import { type Col, Table } from '@/components/table'
@@ -37,11 +38,13 @@ const BLANK = {
 }
 
 /** How full, as a state. */
-/** What is wrong with a storage, worst first, and what to do (#600, #601). */
+/** What is wrong with a storage, worst first, and what to do (#600, #601, #777). */
 function storageNote(s: Bucket): string {
 	if (s.checkError) return s.checkError
 	if (s.damage)
 		return `${s.damage} Backups made since may depend on missing data. Look for a bucket rule that deletes or expires objects, or another tool cleaning the bucket, then remove it; the weekly check reads the data again.`
+	if (s.expiryState === 'rules') return s.expiryNote ?? ''
+	if (!s.cleanupError) return s.expiryNote ?? ''
 	return `${s.cleanupError} Backups still work, but the bucket keeps growing until old points can be removed: check that it allows deleting (no object lock, and a key that may delete).`
 }
 
@@ -66,11 +69,13 @@ function StorageDialog({
 	const qc = useQueryClient()
 	const [f, setF] = useState(BLANK)
 	const [error, setError] = useState('')
+	const [warning, setWarning] = useState('')
 	const [seeded, setSeeded] = useState<string | null>(null)
 	const key = editing?.id ?? 'new'
 	if (open && seeded !== key) {
 		setSeeded(key)
 		setError('')
+		setWarning('')
 		setF(
 			editing
 				? {
@@ -93,12 +98,20 @@ function StorageDialog({
 			const saved = editing
 				? await post<{ id: string }>(`${backupsPath(w.id)}/storages/${editing.id}`, body, 'PUT')
 				: await post<{ id: string }>(`${backupsPath(w.id)}/storages`, body)
-			return post<{ ok: boolean; message?: string }>(`${backupsPath(w.id)}/storages/${saved.id}/test`)
+			return post<{ ok: boolean; message?: string; warning?: string }>(
+				`${backupsPath(w.id)}/storages/${saved.id}/test`,
+			)
 		},
 		onSuccess: (r) => {
 			qc.invalidateQueries({ queryKey: ['backups', w.id] })
 			if (!r.ok) {
 				setError(`Saved, but the test did not pass, so it is not used yet: ${r.message ?? ''}`)
+				return
+			}
+			if (r.warning) {
+				// It works, but a bucket rule or an unreadable rule list needs a
+				// person's eyes: keep the dialog open on it (#777).
+				setWarning(r.warning)
 				return
 			}
 			toast.success(`${f.name} works. Backups go there from now on.`)
@@ -175,6 +188,17 @@ function StorageDialog({
 						hint="Optional. The limit you set with your provider: you are warned at 80% and alerted at 95%."
 					/>
 					{error && <FormError>{error}</FormError>}
+					{warning && (
+						<Problem
+							tone="warn"
+							title={
+								warning.startsWith('Could not check')
+									? 'Expiry rules could not be checked'
+									: 'A bucket rule may delete your backups'
+							}
+							cause={`${f.name} works and is saved. ${warning}`}
+						/>
+					)}
 					<DialogFooter>
 						<Button
 							type="button"
@@ -184,7 +208,7 @@ function StorageDialog({
 								onOpenChange(false)
 							}}
 						>
-							Cancel
+							{warning ? 'Close' : 'Cancel'}
 						</Button>
 						<Button type="submit" disabled={save.isPending}>
 							{save.isPending ? 'Testing…' : 'Save and test'}
@@ -206,10 +230,11 @@ export function Storage() {
 	const lastRemoving = useLast(removing)
 	const test = useMutation({
 		mutationFn: (s: Bucket) =>
-			post<{ ok: boolean; message?: string }>(`${backupsPath(w.id)}/storages/${s.id}/test`),
+			post<{ ok: boolean; message?: string; warning?: string }>(`${backupsPath(w.id)}/storages/${s.id}/test`),
 		onSuccess: (r, s) => {
 			qc.invalidateQueries({ queryKey: ['backups', w.id] })
-			if (r.ok) toast.success(`${s.name} works.`)
+			if (r.ok && r.warning) toast.warning(`${s.name} works, but: ${r.warning}`, { duration: 15000 })
+			else if (r.ok) toast.success(`${s.name} works.`)
 			else toast.error(`${s.name} did not pass: ${r.message ?? ''}`)
 		},
 		onError: (e) => toast.error(e.message),
@@ -244,6 +269,8 @@ export function Storage() {
 			cell: (s) =>
 				s.ready && s.damage ? (
 					<StateWord tone="err">Data damaged</StateWord>
+				) : s.ready && s.expiryState === 'rules' ? (
+					<StateWord tone="warn">A rule may delete backups</StateWord>
 				) : s.ready && s.cleanupError ? (
 					<StateWord tone="warn">Old points not removed</StateWord>
 				) : s.ready ? (
@@ -303,10 +330,10 @@ export function Storage() {
 						cols={cols}
 					/>
 				)}
-				{list.some((s) => s.checkError || s.damage || s.cleanupError) && (
+				{list.some((s) => s.checkError || s.damage || s.cleanupError || s.expiryNote) && (
 					<div className="mt-3 grid gap-1 text-ui text-ink-2">
 						{list
-							.filter((s) => s.checkError || s.damage || s.cleanupError)
+							.filter((s) => s.checkError || s.damage || s.cleanupError || s.expiryNote)
 							.map((s) => (
 								<p key={s.id}>
 									<b className="font-medium">{s.name}:</b> {storageNote(s)}

@@ -129,8 +129,20 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 		for _, s := range svcs {
 			ds, ok := overrides[s.ID]
 			if !ok {
-				if s.LiveSettings == nil || s.LiveTag == "" || !wanted(s) {
-					continue // never deployed, or held stopped
+				if s.LiveSettings == nil || s.LiveTag == "" {
+					continue // never deployed
+				}
+				if !wanted(s) {
+					// Held stopped: its containers go, but a database that
+					// keeps every change stays listed where it sends them,
+					// so the helper keeps its folder and sends what it spooled
+					// before it stopped, instead of deleting it (#995).
+					if s.Kind == services.KindDatabase && e.d.Archive != nil {
+						if a, ok := e.d.Archive(ctx, q, serverID, s); ok {
+							d.Archives = append(d.Archives, a...)
+						}
+					}
+					continue
 				}
 				// What its last deploy sent, never values that changed since (#133).
 				if ds, err = e.runningService(ctx, q, s, rec); err != nil {

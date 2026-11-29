@@ -35,8 +35,9 @@ type fleet struct {
 	plain   [][]byte // every plain backup key a helper made or opened
 	answer  func(server uuid.UUID, j proto.Job) (proto.JobResult, bool)
 	checkOK bool
-	backups atomic.Int32  // backup jobs that reached a helper
-	gate    chan struct{} // when set, backup jobs wait for it
+	expiry  *proto.ExpiryCheck // what a storage test says about the bucket's expiry rules (#777)
+	backups atomic.Int32       // backup jobs that reached a helper
+	gate    chan struct{}      // when set, backup jobs wait for it
 	// restoreGate, when set, holds a restore into a copy until it is closed
 	// or the job is cancelled; held lists those jobs (#866).
 	restoreGate chan struct{}
@@ -128,6 +129,7 @@ func (f *fleet) RunJob(ctx context.Context, server uuid.UUID, j proto.Job, _ fun
 			return proto.JobResult{ID: j.ID, Message: "The Access Key Id you provided does not exist in our records."}, nil
 		}
 		res.Backup.RepoBytes = 4096
+		res.Backup.Expiry = f.expiry
 	case proto.JobBackup:
 		res.Backup.SnapshotIDs = map[string]string{}
 		for _, p := range j.Backup.Parts {

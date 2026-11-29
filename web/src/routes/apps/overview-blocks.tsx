@@ -13,7 +13,7 @@ import { Go } from '@/components/link'
 import { MORE, Section } from '@/components/section'
 import { when } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { versionLabel } from '@/lib/version'
+import { deployVersion } from '@/lib/version'
 import { secs } from '@/routes/deployments/model'
 import { StepIcon } from '@/routes/deployments/StepIcon'
 import { serversQuery } from '@/routes/servers/queries'
@@ -277,11 +277,11 @@ export function DeploysBlock({
 						<li key={d.id} className="flex items-start gap-3 py-3.5 first:pt-0">
 							<StepIcon state={STEP[d.status]} className="mt-0.5" />
 							<div className="min-w-0 flex-1">
-								<p className="font-semibold break-words">{d.commitMessage || versionLabel(d.tag)}</p>
+								<p className="font-semibold break-words">{d.commitMessage || deployVersion(d)}</p>
 								<p className="mt-px flex flex-wrap gap-x-2.5 text-more text-ink-3">
 									<span className={TONE[d.status]}>{WORD[d.status]}</span>
 									<RollbackTag d={d} />
-									<span className="font-mono">{versionLabel(d.tag)}</span>
+									<span className="font-mono">{deployVersion(d)}</span>
 									<span>
 										{d.startedBy || d.trigger}, {when(d.createdAt)}
 									</span>

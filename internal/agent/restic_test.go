@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -519,6 +521,30 @@ func TestStorageCheckInitsWhenMissing(t *testing.T) {
 	}
 	if len(h.f.find("init")) != 1 {
 		t.Fatal("the repository was not started")
+	}
+}
+
+// The storage test also reads the bucket's expiry rules and hands the answer
+// back (#777): here a bucket whose rule expires everything in stackstead/.
+func TestStorageCheckReportsABucketRuleThatExpiresBackups(t *testing.T) {
+	h := newHelperWorld(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/xml")
+		_, _ = fmt.Fprint(w, `<LifecycleConfiguration><Rule><ID>tidy</ID><Status>Enabled</Status><Filter><Prefix>stackstead/</Prefix></Filter><Expiration><Days>30</Days></Expiration></Rule></LifecycleConfiguration>`)
+	}))
+	defer srv.Close()
+	h.f.answer = func(args []string, _ []byte) (string, error) {
+		if args[0] == "stats" {
+			return `{"total_size":1}`, nil
+		}
+		return "", nil
+	}
+	old := repo // the harness gives every job this repository
+	repo = proto.Repo{URL: "s3:" + srv.URL + "/bkt/stackstead/ws1", AccessKeyID: "k", SecretKey: "s"}
+	defer func() { repo = old }()
+	res := h.job(proto.JobStorageCheck, proto.BackupJob{})
+	if !res.OK || res.Backup.Expiry == nil || res.Backup.Expiry.State != proto.ExpiryRules || len(res.Backup.Expiry.Rules) != 1 || res.Backup.Expiry.Rules[0] != "tidy" {
+		t.Fatalf("res = %+v, expiry = %+v", res, res.Backup.Expiry)
 	}
 }
 

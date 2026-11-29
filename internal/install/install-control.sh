@@ -374,7 +374,10 @@ if [ -n "$UPGRADE" ]; then
 	OLD=$("$BIN" version 2>/dev/null || echo unknown)
 	fetch "stackstead-brain-linux-$ARCH" "$BIN.new"
 	chmod 0755 "$BIN.new"
-	NEW=$("$BIN.new" version)
+	NEW=$("$BIN.new" version) || {
+		rm -f "$BIN.new"
+		fail "The downloaded control server did not run, so it cannot be installed. Nothing was changed; $OLD keeps running. Run the update again; if it fails again, the download may be damaged or built for another kind of server."
+	}
 	echo "Upgrading the control server from $OLD to $NEW..."
 	# Helper files are staged in a root-only folder, then put in place by the
 	# service account (put_download), never by root.

@@ -58,6 +58,12 @@ type Storage struct {
 	// scheduler only, never by SaveStorage.
 	Damage     string     `json:"damage"`
 	VerifiedAt *time.Time `json:"verifiedAt"`
+	// ExpiryState is what the last test found about the bucket's expiry
+	// rules: "" (not read yet), "none", "rules" (one would delete what
+	// Stackstead keeps) or "unchecked" (the provider could not say).
+	// ExpiryNote is the sentence for the last two (#777).
+	ExpiryState string `json:"expiryState"`
+	ExpiryNote  string `json:"expiryNote"`
 }
 
 // Policy says when to back up, how many points to keep, and where.
@@ -134,12 +140,12 @@ func newID(id *uuid.UUID) {
 }
 
 const storageCols = `id, coalesce(workspace_id, '00000000-0000-0000-0000-000000000000'), name, endpoint, bucket, region, prefix,
-	access_key_id, secret_sealed, limit_bytes, used_bytes, checked_at, check_error, cleanup_error, damage, verified_at`
+	access_key_id, secret_sealed, limit_bytes, used_bytes, checked_at, check_error, cleanup_error, damage, verified_at, expiry_state, expiry_note`
 
 func scanStorage(r pgx.Row) (Storage, error) {
 	var s Storage
 	err := r.Scan(&s.ID, &s.WorkspaceID, &s.Name, &s.Endpoint, &s.Bucket, &s.Region, &s.Prefix, &s.AccessKeyID,
-		&s.SecretSealed, &s.LimitBytes, &s.UsedBytes, &s.CheckedAt, &s.CheckError, &s.CleanupError, &s.Damage, &s.VerifiedAt)
+		&s.SecretSealed, &s.LimitBytes, &s.UsedBytes, &s.CheckedAt, &s.CheckError, &s.CleanupError, &s.Damage, &s.VerifiedAt, &s.ExpiryState, &s.ExpiryNote)
 	return s, err
 }
 
@@ -166,12 +172,12 @@ func GetStorage(ctx context.Context, q db.Querier, ws, id uuid.UUID) (Storage, e
 func SaveStorage(ctx context.Context, q db.Querier, s *Storage) error {
 	newID(&s.ID)
 	_, err := q.Exec(ctx, `insert into backup_storages (id, workspace_id, name, endpoint, bucket, region, prefix,
-			access_key_id, secret_sealed, limit_bytes, used_bytes, checked_at, check_error)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+			access_key_id, secret_sealed, limit_bytes, used_bytes, checked_at, check_error, expiry_state, expiry_note)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 		on conflict (id) do update set name = $3, endpoint = $4, bucket = $5, region = $6, prefix = $7,
-			access_key_id = $8, secret_sealed = $9, limit_bytes = $10, used_bytes = $11, checked_at = $12, check_error = $13`,
+			access_key_id = $8, secret_sealed = $9, limit_bytes = $10, used_bytes = $11, checked_at = $12, check_error = $13, expiry_state = $14, expiry_note = $15`,
 		s.ID, nullable(s.WorkspaceID), s.Name, s.Endpoint, s.Bucket, s.Region, s.Prefix, s.AccessKeyID, s.SecretSealed,
-		s.LimitBytes, s.UsedBytes, s.CheckedAt, s.CheckError)
+		s.LimitBytes, s.UsedBytes, s.CheckedAt, s.CheckError, s.ExpiryState, s.ExpiryNote)
 	return err
 }
 

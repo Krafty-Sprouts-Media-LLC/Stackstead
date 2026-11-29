@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/bucketrules"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/keywrap"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -307,6 +308,11 @@ func (r *Reconciler) storageCheck(ctx context.Context, res proto.JobResult, repo
 	}
 	_ = json.Unmarshal(out.Bytes(), &st)
 	res.Backup.RepoBytes = st.TotalSize
+	// Read the bucket's expiry rules too: one that deletes under stackstead/
+	// breaks backups without a sign. A slow answer does not fail the test.
+	xctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	res.Backup.Expiry = bucketrules.Check(xctx, repo)
 	return res
 }
 

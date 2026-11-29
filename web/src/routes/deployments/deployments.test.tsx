@@ -118,6 +118,7 @@ describe('Deployments', () => {
 							...row('d7', 'succeeded', 'Went back', at(1)),
 							trigger: 'rollback',
 							tag: 'latest@sha256:e831a13f71cc',
+							source: 'image',
 						},
 					],
 				},
@@ -128,6 +129,27 @@ describe('Deployments', () => {
 		const line = await within(all).findByRole('button', { name: /Went back/ })
 		expect(within(line).getByText('Rollback to latest · e831a13')).toBeInTheDocument()
 		expect(within(line).queryByText(/a push/)).not.toBeInTheDocument()
+	})
+
+	it('names the commit, not the digest, for a rollback of a Git-built deploy (#957)', async () => {
+		api({
+			[`GET ${W}/deployments?limit=50`]: {
+				body: {
+					deployments: [
+						{
+							...row('d7', 'succeeded', 'Went back', at(1)),
+							trigger: 'rollback',
+							tag: 'latest@sha256:e831a13f71cc',
+							commit: '4f2a9c81d0aa',
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1/deployments')
+		const all = await screen.findByRole('list', { name: 'Deployments' })
+		const line = await within(all).findByRole('button', { name: /Went back/ })
+		expect(within(line).getByText('Rollback to 4f2a9c8')).toBeInTheDocument()
 	})
 
 	it('says the deploy log’s times are UTC, as the log writes them', async () => {

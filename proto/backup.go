@@ -117,6 +117,25 @@ type BackupResult struct {
 	Base *PITRBase `json:"base,omitempty"`
 	// Restored is how a JobPITRRestore ended.
 	Restored *PITRRestored `json:"restored,omitempty"`
+	// Expiry is what a storage test found when it read the bucket's
+	// lifecycle rules (#777). Nil from an older helper.
+	Expiry *ExpiryCheck `json:"expiry,omitempty"`
+}
+
+// What a storage test found about the bucket's expiry rules.
+const (
+	ExpiryNone      = "none"      // no rule deletes anything under stackstead/
+	ExpiryRules     = "rules"     // at least one rule would
+	ExpiryUnchecked = "unchecked" // the provider could not say
+)
+
+// ExpiryCheck is the answer to "would the bucket delete what Stackstead
+// keeps in it?".
+type ExpiryCheck struct {
+	State  string   `json:"state"`
+	Rules  []string `json:"rules,omitempty"`  // names of the rules that would, for ExpiryRules
+	Prefix string   `json:"prefix,omitempty"` // the folder Stackstead writes to, such as stackstead/
+	Reason string   `json:"reason,omitempty"` // why the provider could not say, for ExpiryUnchecked
 }
 
 // BackupSaved is how many PostgreSQL tables, Redis keys or volume files a

@@ -270,6 +270,8 @@ func TestExampleLocalhostAndPlaceholdersAreNotDefaults(t *testing.T) {
 			"HOSTNAME=0.0.0.0\n"+
 			"HOST=0.0.0.0\n"+
 			"BIND_ADDR=0.0.0.0:8080\n"+
+			"API_URL=http://0.0.0.0:3000\n"+
+			"AUTH_URL=https://user:pw@0.0.0.0/x\n"+
 			"MAIL_FROM=\"Telema <hello@telema.com>\"\n"+
 			"QUEUE=exchange_messages\n"+
 			"SESSION_SALT=my_change_me\n"), 0o600)
@@ -282,7 +284,7 @@ func TestExampleLocalhostAndPlaceholdersAreNotDefaults(t *testing.T) {
 	for _, x := range p.Vars {
 		v[x.Name] = x
 	}
-	for name, want := range map[string]string{"DATABASE_URL": VarSet, "REDIS_URL": VarSet, "S3_ENDPOINT": VarNeed, "GOOGLE_CLIENT_ID": VarNeed, "APP_NAME": VarDefault, "HOSTNAME": VarDefault, "HOST": VarDefault, "BIND_ADDR": VarDefault, "MAIL_FROM": VarDefault, "QUEUE": VarDefault, "SESSION_SALT": VarNeed} {
+	for name, want := range map[string]string{"DATABASE_URL": VarSet, "REDIS_URL": VarSet, "S3_ENDPOINT": VarNeed, "GOOGLE_CLIENT_ID": VarNeed, "APP_NAME": VarDefault, "HOSTNAME": VarDefault, "HOST": VarDefault, "BIND_ADDR": VarDefault, "API_URL": VarNeed, "AUTH_URL": VarNeed, "MAIL_FROM": VarDefault, "QUEUE": VarDefault, "SESSION_SALT": VarNeed} {
 		if v[name].State != want {
 			t.Errorf("%s = %q, want %q", name, v[name].State, want)
 		}

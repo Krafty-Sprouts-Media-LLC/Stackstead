@@ -133,6 +133,27 @@ type spool struct {
 	// archive is where to send, when it could be read; err says why not.
 	archive *proto.Archive
 	err     error
+	// was is where a spool kept without a place last sent to, and oldTL
+	// marks an old timeline's: a drop from it names that place, never the
+	// open generation (#995).
+	was   string
+	oldTL bool
+}
+
+// dropPrefix is the place a drop from s is said to be missing from: its
+// place; else where it last was; else "-" (the open generation) for the
+// timeline the database writes to now, and a place no generation has for an
+// old timeline, so its gap never ends the current history.
+func (s *spool) dropPrefix(key string) string {
+	switch {
+	case s.archive != nil:
+		return s.archive.Prefix
+	case s.was != "":
+		return s.was
+	case s.oldTL:
+		return "unknown-old-timeline/" + key
+	}
+	return "-"
 }
 
 // spoolRoot holds every database's spool folder on the server.
@@ -213,17 +234,87 @@ func (r *Reconciler) writeArchives(ctx context.Context, d proto.Desired) []error
 			sends = true
 		}
 	}
+	// A folder may hold changes not sent yet, so it goes only when nothing
+	// can still need it (#941): its database is gone from this server, or
+	// runs without keeping its changes (turned off on purpose). A database
+	// that still keeps them but is missing from this list (a partial or
+	// late list, an entry not made yet) keeps its folder; its changes wait
+	// there and are sent once it is listed again. A timeline no longer
+	// listed goes once it holds nothing unsent.
+	//
+	// A kept folder is never left unwatched (#995): it joins the spools as
+	// one with nowhere to send yet, so the disk guard covers it (past its
+	// limits its changes are dropped and the drop is recorded, as for any
+	// spool), and sending reports that changes wait. The timeline a running
+	// database writes to now is always kept, whatever the list says. An old
+	// timeline whose changes have waited past OldTimelineGrace will never be
+	// listed again (the control server lists an old one for an hour): its
+	// changes are dropped and the drop recorded, so the gap is known.
+	archiving := map[string]bool{}
+	command := map[string]string{}
+	for _, s := range d.Services {
+		if slices.Contains(s.Command, proto.ArchiveOnFlag) {
+			archiving[s.ID] = true
+			command[s.ID] = strings.Join(s.Command, " ")
+		}
+	}
+	current := func(svc, tl string) bool {
+		return archiving[svc] && strings.Contains(command[svc], proto.WALSpoolPath(tl)+"/")
+	}
+	waiting := func(svc, tl, dir, why string, oldTL bool) {
+		key := filepath.Join(svc, tl)
+		if _, ok := spools[key]; ok {
+			return
+		}
+		s := &spool{dir: dir, err: errors.New(why), oldTL: oldTL}
+		if o := old[key]; o != nil {
+			if o.archive != nil {
+				s.was = o.archive.Prefix
+			} else {
+				s.was = o.was
+			}
+		}
+		spools[key] = s
+	}
+	now := r.now()
 	svcs, _ := os.ReadDir(root)
 	for _, s := range svcs {
+		dir := filepath.Join(root, s.Name())
 		timelines, ok := listed[s.Name()]
-		if !ok {
-			_ = os.RemoveAll(filepath.Join(root, s.Name()))
+		if !ok && !archiving[s.Name()] {
+			_ = os.RemoveAll(dir)
 			continue
 		}
-		folders, _ := os.ReadDir(filepath.Join(root, s.Name()))
+		folders, _ := os.ReadDir(dir)
 		for _, e := range folders {
-			if !timelines[e.Name()] {
-				_ = os.RemoveAll(filepath.Join(root, s.Name(), e.Name()))
+			if timelines[e.Name()] {
+				continue
+			}
+			tl := filepath.Join(dir, e.Name())
+			switch {
+			case !ok || current(s.Name(), e.Name()):
+				// Still keeping its changes but not listed: they wait.
+				waiting(s.Name(), e.Name(), tl, "the database keeps its changes, but the control server has not said where to send them", !current(s.Name(), e.Name()))
+				if r.Logf != nil && hasSpooled(tl) {
+					r.Logf("database %s keeps its changes but was not in the list of where to send them; its unsent changes are kept until it is", s.Name())
+				}
+			case !hasSpooled(tl):
+				_ = os.RemoveAll(tl)
+			default:
+				if _, _, oldest := spoolWaiting(tl); !oldest.IsZero() && now.Sub(oldest) > OldTimelineGrace {
+					key := filepath.Join(s.Name(), e.Name())
+					prefix := ""
+					if o := old[key]; o != nil {
+						if o.archive != nil {
+							prefix = o.archive.Prefix
+						} else {
+							prefix = o.was
+						}
+					}
+					r.dropOldTimeline(key, tl, prefix, now)
+					continue
+				}
+				waiting(s.Name(), e.Name(), tl, "an older timeline, no longer listed, still holds changes not sent", true)
 			}
 		}
 	}
@@ -232,6 +323,57 @@ func (r *Reconciler) writeArchives(ctx context.Context, d proto.Desired) []error
 		r.WALG.Fetch(ctx, r.Logf)
 	}
 	return errs
+}
+
+// OldTimelineGrace is how long an old timeline's unsent changes are kept
+// once the control server no longer lists it (it lists one for an hour
+// after the database leaves it), before they are dropped and the drop
+// recorded (#995).
+const OldTimelineGrace = 6 * time.Hour
+
+// dropOldTimeline removes an old timeline's unsent changes and its folder,
+// recording the drop as the disk guard does, so the gap is known. The drop
+// names the old timeline's own place (prefix, or where it last sent): never
+// "-", which the control server reads as the open generation and would end
+// the database's current history for an old timeline's gap.
+func (r *Reconciler) dropOldTimeline(key, dir, prefix string, now time.Time) {
+	dropped := 0
+	for _, f := range spooledFiles(dir) {
+		if os.Remove(f) == nil {
+			dropped++
+		}
+	}
+	_ = os.RemoveAll(dir)
+	r.spoolMu.Lock()
+	w := r.send(key)
+	if prefix == "" {
+		prefix = w.Prefix
+	}
+	if prefix == "" {
+		// Never told where it went: a place no generation has, so the
+		// control server notes it and ends nothing.
+		prefix = "unknown-old-timeline/" + key
+	}
+	w.DroppedAt, w.Dropped, w.DroppedPrefix = now, dropped, prefix
+	r.saveGuardLocked()
+	r.spoolMu.Unlock()
+	if r.Logf != nil {
+		r.Logf("%d changes of an old timeline (%s) waited over %s with nowhere to go; they were removed, and the gap is recorded", dropped, key, OldTimelineGrace)
+	}
+}
+
+// hasSpooled reports whether a spool folder, or any folder in it, holds a
+// file: a change copied there and not sent yet (a .part being written counts).
+func hasSpooled(dir string) bool {
+	found := false
+	_ = filepath.WalkDir(dir, func(_ string, e os.DirEntry, err error) error {
+		if err == nil && !e.IsDir() {
+			found = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found
 }
 
 // checkArchive checks that a's key opens and its storage is an S3 one, so
