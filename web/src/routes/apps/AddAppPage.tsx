@@ -346,6 +346,10 @@ function Choose({
 	useEffect(() => {
 		if (!fits.find((s) => s.id === server)?.fits) setServer(firstFit?.id ?? '')
 	}, [fits, server, firstFit])
+	// A part built from the repository cannot be built where builds are off (#1014).
+	const noBuilds = parts.some((p) => p.kind === 'build')
+		? fits.find((s) => s.id === server && s.buildsOff)
+		: undefined
 	const needs = proposal.variables.filter((v) => v.state === 'need')
 	// Only a variable the file calls required stops the deploy while it is
 	// empty (#895). Any other can be left empty from this page, and the app
@@ -639,6 +643,16 @@ function Choose({
 						</button>
 					))}
 				</div>
+				{noBuilds && (
+					<p className="mt-2 flex items-start gap-2 text-ui text-warn-ink">
+						<TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden="true" />
+						<span>
+							{noBuilds.name} does not build images: builds are turned off there, so {proposal.name} would
+							fail at its build. Choose another server, or turn builds on in {noBuilds.name}'s Settings.
+							Nothing is lost either way.
+						</span>
+					</p>
+				)}
 				{!firstFit && (
 					<p className="mt-2 text-ui text-err-ink">
 						{proposal.name} needs about {size(need)}. No server has that much free. Make parts smaller above,

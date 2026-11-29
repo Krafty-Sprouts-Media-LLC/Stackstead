@@ -1,26 +1,42 @@
-// An app's Settings on the v6 settings engine (redesign/v6 settings.js,
-// SETTINGS.app): one page for the whole app, with Code & build, Parts &
-// resources, Health & restarts, Addresses, Previews, Deploy behaviour,
-// Scheduled jobs, Notifications and Danger zone. Each line saves by itself:
-// lines that wait for a deploy are staged, and the bar above the sections says
-// how many wait and deploys them (issue 457). Each part's lines come from
-// partLines (databaseLines for a database) and are merged into the sections by
-// AppSettingsPane. Lines the server cannot do yet are marked Coming soon.
-import { useQueries, useQueryClient } from '@tanstack/react-query'
+// An app's Settings, second version (redesign/v6 views/settings2.js; the owner
+// chose it on 2026-11-29: "some of the options/settings/configurations were not
+// properly built/organised ... Yes, use the picker"). One page of the v6
+// settings engine with the same part picker as Variables, Deployments and Logs,
+// The app first; the address carries the part and the group
+// (?part=<name>&sec=<group>).
+// - The app keeps only what every part shares: General, Code & build (one build
+//   for every part), Deploy behaviour, Backups (the plan it follows, with a link
+//   to change it), Notifications, Its parts, and one Delete in the Danger zone.
+// - A part has only its own groups. One that runs code: How it runs, Health &
+//   restarts, Memory/CPU/copies, Visitors, Danger zone. A database: Engine &
+//   version, Who reaches it, Backups (a link), Danger zone. Plain data: Image,
+//   Backups, Danger zone.
+// - One home per setting: addresses on Domains, branch on Environments, backups
+//   on Backups, the registry login in the workspace; here a line links there.
+// - A line the server cannot do yet is not drawn (no "Coming soon").
+// - Find a setting and Only what I changed look at the app and every part at
+//   once, each hit named "Web · Health & restarts"; a part's change that waits
+//   for a deploy is named for its part ("Web · Start command").
+// Each line saves by itself: lines that wait for a deploy are staged, and the
+// bar over the page says how many wait and deploys them (issue 457). Each
+// part's lines come from partLines (databaseLines for a database).
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import {
 	ActivityIcon,
 	BellIcon,
-	ClockIcon,
+	BoxIcon,
+	CpuIcon,
+	DatabaseIcon,
 	GitBranchIcon,
-	GitPullRequestIcon,
 	GlobeIcon,
-	LaptopIcon,
 	LayersIcon,
-	LinkIcon,
+	PlayIcon,
 	RocketIcon,
+	SettingsIcon,
+	ShieldIcon,
 	TriangleAlertIcon,
-	UserIcon,
+	UsersIcon,
 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
@@ -32,37 +48,30 @@ import {
 	type ServiceSettings,
 	serviceQuery,
 } from '@/api/apps'
+import { coverageQuery, policiesQuery, type ServiceCoverage } from '@/api/backups'
 import { api } from '@/api/client'
+import { pitrQuery, windowLine } from '@/api/pitr'
 import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
 import { copy } from '@/components/copy'
 import { Empty } from '@/components/empty'
+import { Go } from '@/components/link'
+import { EVERY_PART, PartPick, type PickPart } from '@/components/part-pick'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
 import { versionLabel } from '@/lib/version'
+import { databaseOf } from '@/routes/apps/part/database/Connect'
 import { NewDatabaseDialog } from '@/routes/apps/part/database/NewDatabaseDialog'
 import { type DatabaseLines, databaseLines } from '@/routes/apps/part/database/Settings'
 import { DeployBehaviour, splitCommand } from '@/routes/apps/part/settings/Behaviour'
 import { useAppNotify } from '@/routes/apps/part/settings/Notify'
 import { SourceSection } from '@/routes/apps/part/settings/Source'
+import { keepWords, scheduleWords } from '@/routes/backups/shared'
 import { useRefreshService, wsPath } from '@/routes/services/queries'
-import { type Line, SettingsPane, type SettingsSection } from '@/routes/settings/engine'
+import { changed, type Line, SettingLine, SettingsPane, type SettingsSection } from '@/routes/settings/engine'
 import type { NewToken } from '@/routes/settings/queries'
 import { atLeast, type MyWorkspace, useCurrentWorkspace } from '@/workspace'
-
-/** The sections, in the drawing's order. */
-export const APP_SETTINGS = [
-	'code',
-	'parts',
-	'health',
-	'addresses',
-	'previews',
-	'deploys',
-	'jobs',
-	'notify',
-	'danger',
-] as const
 
 /** "5m0s", "300s", "1h" → seconds. */
 export function secondsOf(go: string | undefined): number {
@@ -91,10 +100,6 @@ const HEALTH: [HealthKind, string][] = [
 	['stays-up', 'Stays up 10 seconds (weak)'],
 ]
 
-/** Coming soon, for a line the server has no setting for yet. */
-const SOON = 'the server does not keep this setting yet.'
-
-/** The Settings tab of one app, for one of its parts. */
 /** What every part's lines share: who is looking, and the app-level dialogs they open. */
 export type PartCtx = {
 	w: MyWorkspace
@@ -110,20 +115,55 @@ export type PartCtx = {
 	branch?: string
 }
 
-/** One part's lines, by the section they belong to. */
-export type PartLines = Record<
-	'code' | 'parts' | 'health' | 'addresses' | 'previews' | 'deploys' | 'jobs',
-	Line[]
->
+/**
+ * One part's lines, by the group they belong to. code and deploys are the
+ * app's (drawn once, from the part Stackstead builds); the rest are the
+ * part's own. A part never repeats another's: the app's build is not listed
+ * again under each part that shares it.
+ */
+export type PartLines = {
+	/** The app's Code & build, when this part is the one that sets it. */
+	code: Line[]
+	/** The app's Deploy behaviour, from the same part (the deploy group is its own). */
+	deploys: Line[]
+	/** A part's How it runs, with its own image when it is not the app's build. */
+	run: Line[]
+	health: Line[]
+	size: Line[]
+	visitors: Line[]
+}
 
-/** The settings lines of one app part (not a database), as the v6 sections hold them. */
-export function partLines(c: PartCtx, s: Service): PartLines {
+/** Whether a part is built from its own Git repository (the rest run a ready-made image). */
+export const fromGit = (s: Service) => s.source?.active === 'git'
+
+/**
+ * Whether a part runs code (a web, worker or job) rather than keeping data.
+ * A database is kind "database"; a plain data part is a database with no
+ * engine settings.
+ */
+export type PartKind = 'code' | 'database' | 'data'
+export function partKindOf(s: Service): PartKind {
+	if (s.kind !== 'database') return 'code'
+	return databaseOf(s) ? 'database' : 'data'
+}
+
+/**
+ * The part that sets the app's Code & build and Deploy behaviour: the first
+ * built from Git (one repository, one build for every part), else the part
+ * visitors reach, else the first that runs code.
+ */
+export function buildPartOf(all: Service[]): Service | undefined {
+	const code = all.filter((x) => partKindOf(x) === 'code')
+	return code.find(fromGit) ?? mainPart(code)
+}
+
+/** The settings lines of one app part that runs code, by group. */
+export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 	const { w, base, navigate, refresh } = c
 	const dev = atLeast(w.role, 'developer')
 	const admin = atLeast(w.role, 'admin')
 	const setSheet = (kind: 'source' | 'group') => c.openSheet(kind, s)
 	const setCi = () => c.openCi(s)
-	const setDeletingPart = () => c.deletePart(s)
 
 	const v = s.settings
 	const live = s.liveSettings
@@ -142,14 +182,6 @@ export function partLines(c: PartCtx, s: Service): PartLines {
 	const mem = Math.round((v.memoryBytes ?? 0) / MB)
 	const shm = Math.round((v.shmBytes ?? 0) / MB)
 
-	const newer: Line = {
-		k: 'newer',
-		label: 'When a new version is out',
-		type: 'pick',
-		value: 'tell',
-		opts: [['tell', 'Tell me, I deploy']],
-		soon: 'watching a registry is set on a deploy group today, under Deploy behaviour.',
-	}
 	const ciLine: Line = {
 		k: 'ci',
 		label: 'Deploy from CI',
@@ -160,134 +192,172 @@ export function partLines(c: PartCtx, s: Service): PartLines {
 		tip: 'For a repository that builds its own image in GitHub Actions: one secret and one step. No id to copy from the address bar.',
 	}
 
-	const code: Line[] = [
+	/** Where its code comes from: Git, or a ready-made image someone else publishes. */
+	const sourceLine: Line = {
+		k: 'source',
+		label: 'Comes from',
+		type: 'custom',
+		tip: 'Its own code, built by Stackstead from GitHub; or an image someone else publishes, such as nginx or Uptime Kuma, run as it is.',
+		render: () => (
+			<ValueChange
+				text={image ? 'A ready-made image' : 'Its GitHub repository'}
+				label="Comes from"
+				onChange={dev ? () => setSheet('source') : undefined}
+			/>
+		),
+	}
+	const imageLines: Line[] = [
+		staged({
+			k: 'image',
+			label: 'Image',
+			type: 'text',
+			mono: true,
+			value: s.image,
+			tip: 'Its name as the registry gives it, without the tag: nginx or louislam/uptime-kuma on Docker Hub, ghcr.io/owner/app on GitHub.',
+			save: (x) => stage({ image: String(x) }),
+		}),
+		staged({
+			k: 'tag',
+			label: 'Version (tag)',
+			type: 'text',
+			mono: true,
+			value: s.tag,
+			tip: 'A version you name, such as 1 or 2.3.1, changes only when you change it. "latest" moves whenever the publisher pushes.',
+			// A pinned tag carries a long digest: say it short beside the full value (#812).
+			after: () =>
+				(s.tag ?? '').includes('@') ? (
+					<span className="font-mono text-note text-ink-3" title={s.tag}>
+						{versionLabel(s.tag)}
+					</span>
+				) : null,
+			save: (x) => stage({ tag: String(x) }),
+		}),
 		{
-			k: 'source',
-			label: 'Comes from',
+			k: 'login',
+			label: 'Registry login',
+			type: 'info',
+			tip: 'Only a private image needs one. A login saved for its registry in Settings, General is used by itself.',
+			text: (
+				<span className="flex min-w-0 items-center gap-2">
+					<span className="font-mono text-ui">{registryOf(s.image)}</span>
+					<span className="text-note text-ink-3">From the workspace</span>
+				</span>
+			),
+		} satisfies Line,
+	]
+	const gitLines: Line[] = [
+		{
+			k: 'repo',
+			label: 'Repository',
 			type: 'custom',
-			tip: 'Its own code, built by Stackstead from GitHub; or an image someone else publishes, such as nginx or Uptime Kuma, run as it is.',
+			tip: 'The GitHub repository Stackstead builds it from. Change also sets how it is built (Dockerfile or none), the build folder, watch paths and build arguments.',
 			render: () => (
 				<ValueChange
-					text={image ? 'A ready-made image' : 'Its GitHub repository'}
-					label="Comes from"
+					mono
+					text={s.source?.git.fullName ?? ''}
+					label="Repository"
 					onChange={dev ? () => setSheet('source') : undefined}
 				/>
 			),
 		},
-		...(image
-			? [
-					staged({
-						k: 'image',
-						label: 'Image',
-						type: 'text',
-						mono: true,
-						value: s.image,
-						tip: 'Its name as the registry gives it, without the tag: nginx or louislam/uptime-kuma on Docker Hub, ghcr.io/owner/app on GitHub.',
-						save: (x) => stage({ image: String(x) }),
-					}),
-					staged({
-						k: 'tag',
-						label: 'Version (tag)',
-						type: 'text',
-						mono: true,
-						value: s.tag,
-						tip: 'A version you name, such as 1 or 2.3.1, changes only when you change it. "latest" moves whenever the publisher pushes.',
-						// A pinned tag carries a long digest: say it short beside the full value (#812).
-						after: () =>
-							(s.tag ?? '').includes('@') ? (
-								<span className="font-mono text-note text-ink-3" title={s.tag}>
-									{versionLabel(s.tag)}
-								</span>
-							) : null,
-						save: (x) => stage({ tag: String(x) }),
-					}),
-					{
-						k: 'login',
-						label: 'Registry login',
-						type: 'info',
-						tip: 'Only a private image needs one. A login saved for its registry in Settings, General is used by itself.',
-						text: <span className="font-mono text-ui">{registryOf(s.image)}</span>,
-					} satisfies Line,
-				]
-			: [
-					{
-						k: 'repo',
-						label: 'Repository',
-						type: 'custom',
-						tip: 'The GitHub repository Stackstead builds it from. Change also sets how it is built (Dockerfile or none), the build folder, watch paths and build arguments.',
-						render: () => (
-							<ValueChange
-								mono
-								text={s.source?.git.fullName ?? ''}
-								label="Repository"
-								onChange={dev ? () => setSheet('source') : undefined}
-							/>
-						),
-					} satisfies Line,
-					{
-						k: 'branch',
-						label: 'Branch',
-						type: 'custom',
-						tip: 'Pushes to this branch are what get deployed. It is set per environment, on Environments.',
-						render: () => (
-							<ValueChange
-								mono
-								text={c.branch ?? 'main'}
-								label="Branch"
-								onChange={() => navigate({ href: `${base}/environments` })}
-							/>
-						),
-					} satisfies Line,
-					{
-						k: 'auto',
-						label: 'Deploy on every push',
-						type: 'switch',
-						value: true,
-						soon: SOON,
-						tip: 'Every push to its branch deploys by itself. The branch is set per environment, on Environments.',
-					} satisfies Line,
-					{
-						k: 'checks',
-						label: "Wait for GitHub's checks",
-						type: 'switch',
-						value: s.source?.git.waitForChecks !== false,
-						def: true,
-						apply: 'now',
-						readonly: notDev,
-						tip: 'If the repository runs tests on GitHub, deploy only once they pass.',
-						save: async (x) => {
-							await api(`${wsPath(w.id)}/services/${s.id}/source`, {
-								method: 'PUT',
-								body: { ...s.source?.git, waitForChecks: !!x },
-							})
-							await refresh(w.id, s.id, s.environmentId)
-						},
-					} satisfies Line,
-					{
-						k: 'release',
-						label: 'Release command',
-						type: 'custom',
-						tip: 'Runs once per deploy, before visitors move over. The place for database changes (migrations). It belongs to the deploy group, so parts built from one image run it once.',
-						render: () => (
-							<ValueChange
-								mono
-								text={(s.group?.releaseCommand ?? []).join(' ')}
-								empty="None"
-								label="Release command"
-								onChange={dev ? () => setSheet('group') : undefined}
-							/>
-						),
-					} satisfies Line,
-					{
-						k: 'buildOn',
-						label: 'Builds run on',
-						type: 'pick',
-						value: 'here',
-						opts: [['here', 'Its own server']],
-						soon: SOON,
-					} satisfies Line,
-					{ k: 'cache', label: 'Build cache', type: 'action', cta: 'Clear', soon: SOON } satisfies Line,
-				]),
+		{
+			k: 'branch',
+			label: 'Branch',
+			type: 'custom',
+			tip: 'Pushes to this branch are what get deployed. Branches and previews live on Environments, one per environment.',
+			render: () => (
+				<ValueChange
+					mono
+					text={c.branch ?? 'main'}
+					label="Branch"
+					onChange={() => navigate({ href: `${base}/environments` })}
+				/>
+			),
+		},
+		{
+			k: 'checks',
+			label: "Wait for GitHub's checks",
+			type: 'switch',
+			value: s.source?.git.waitForChecks !== false,
+			def: true,
+			apply: 'now',
+			readonly: notDev,
+			tip: 'If the repository runs tests on GitHub, deploy only once they pass.',
+			save: async (x) => {
+				await api(`${wsPath(w.id)}/services/${s.id}/source`, {
+					method: 'PUT',
+					body: { ...s.source?.git, waitForChecks: !!x },
+				})
+				await refresh(w.id, s.id, s.environmentId)
+			},
+		},
+	]
+
+	// The app's Code & build: one build for every part, from the part that sets it.
+	const code: Line[] = owns ? [sourceLine, ...(image ? imageLines : gitLines), ciLine] : []
+
+	// The app's Deploy behaviour: the release command and the deploy group, which
+	// are the build part's (parts built from one image deploy together).
+	const deploys: Line[] = owns
+		? [
+				...(!image
+					? [
+							{
+								k: 'release',
+								label: 'Release command',
+								type: 'custom',
+								tip: 'Runs once per deploy, before visitors move over. The place for database changes (migrations). It belongs to the deploy group, so parts built from one image run it once.',
+								render: () => (
+									<ValueChange
+										mono
+										text={(s.group?.releaseCommand ?? []).join(' ')}
+										empty="None"
+										label="Release command"
+										onChange={dev ? () => setSheet('group') : undefined}
+									/>
+								),
+							} satisfies Line,
+						]
+					: []),
+				{
+					k: 'group',
+					label: 'Deploy group, release step, registry watching',
+					type: 'action',
+					cta: s.group ? `In ${s.group.name}` : 'Not in a group',
+					readonly: notDev,
+					run: () => setSheet('group'),
+					tip: 'Parts built from one image deploy together, with one release step (migrations) and, if you like, watching the registry for new tags.',
+				},
+			]
+		: []
+
+	const run: Line[] = [
+		{
+			k: 'partName',
+			label: 'Name',
+			type: 'text',
+			mono: true,
+			value: s.name,
+			readonly: notAdmin,
+			apply: 'deploy',
+			tip: 'Other parts reach it by this name on the private network, after its next deploy.',
+			save: async (x) => {
+				await api(`${wsPath(w.id)}/services/${s.id}`, { method: 'PATCH', body: { name: String(x) } })
+				await refresh(w.id, s.id, s.environmentId)
+			},
+		},
+		// A ready-made image that is not the app's build is this part's own.
+		...(!owns && image ? [sourceLine, ...imageLines] : []),
+		staged({
+			k: 'command',
+			label: 'Start command',
+			type: 'text',
+			mono: true,
+			value: (v.command ?? []).join(' '),
+			empty: "The image's own",
+			tip: "Leave empty to run the image's own command. Parts built from the same code differ here.",
+			save: (x) => stage({ settings: { command: splitCommand(String(x)) } }),
+		}),
 		staged({
 			k: 'port',
 			label: 'Listens on',
@@ -303,16 +373,6 @@ export function partLines(c: PartCtx, s: Service): PartLines {
 			},
 		}),
 		staged({
-			k: 'command',
-			label: 'Start command',
-			type: 'text',
-			mono: true,
-			value: (v.command ?? []).join(' '),
-			empty: "The image's own",
-			tip: "Leave empty to run the image's own command.",
-			save: (x) => stage({ settings: { command: splitCommand(String(x)) } }),
-		}),
-		staged({
 			k: 'user',
 			label: 'Run as user',
 			type: 'text',
@@ -322,93 +382,32 @@ export function partLines(c: PartCtx, s: Service): PartLines {
 			tip: 'A user name or number, with an optional :group, for example 9990 or app:app. Leave empty for the image’s USER.',
 			save: (x) => stage({ settings: { user: String(x).trim() } }),
 		}),
-		...(image ? [newer] : []),
-		ciLine,
-	]
-
-	const parts: Line[] = [
-		{
-			k: 'partName',
-			label: `${s.name}: name`,
+		staged({
+			k: 'schedule',
+			label: 'Run on a schedule',
 			type: 'text',
 			mono: true,
-			value: s.name,
-			readonly: notAdmin,
-			apply: 'deploy',
-			tip: 'Other parts reach it by this name on the private network, after its next deploy.',
-			save: async (x) => {
-				await api(`${wsPath(w.id)}/services/${s.id}`, { method: 'PATCH', body: { name: String(x) } })
-				await refresh(w.id, s.id, s.environmentId)
+			value: v.schedule ?? '',
+			def: live ? (live.schedule ?? '') : undefined,
+			empty: 'Not scheduled: kept running',
+			tip: 'Five-field cron, read in UTC: 0 3 * * * is every day at 03:00. A scheduled part is not kept running; it starts for each run. If a run is still going when the next is due, the next is skipped.',
+			save: (x) => {
+				const t = String(x).trim()
+				if (t && !/^(\S+\s+){4}\S+$/.test(t))
+					throw new Error('Write five fields, like 0 3 * * * or */15 * * * *.')
+				return stage({ settings: { schedule: t } })
 			},
-		},
+		}),
 		staged({
-			k: 'memory',
-			label: `${s.name}: memory`,
+			k: 'grace',
+			label: 'Time to finish before stopping',
 			type: 'pick',
-			value: mem,
-			def: live ? Math.round((live.memoryBytes ?? 0) / MB) : undefined,
-			opts: [...new Set([...SIZES, mem])].sort((a, b) => a - b).map((m) => [m, m ? fmtMb(m) : 'No limit']),
-			tip: `The most memory ${s.name} may use; above it, it is restarted.`,
-			save: (x) => stage({ settings: { memoryBytes: Number(x) * MB } }),
+			value: grace,
+			def: live ? secondsOf(live.stopGrace) : undefined,
+			opts: secs(grace, 10, 30, 60, 300),
+			tip: 'On SIGTERM a part gets this long to finish what it is doing and close connections.',
+			save: (x) => stage({ settings: { stopGrace: `${x}s` } }),
 		}),
-		staged({
-			k: 'shm',
-			label: `${s.name}: shared memory`,
-			type: 'pick',
-			value: shm,
-			def: live ? Math.round((live.shmBytes ?? 0) / MB) : undefined,
-			opts: [...new Set([0, 256, 512, 1024, 2048, shm])]
-				.sort((a, b) => a - b)
-				.map((m) => [m, m ? fmtMb(m) : 'Docker’s 64 MB']),
-			tip: 'The size of /dev/shm. Headless Chrome (Puppeteer, Playwright) needs more than 64 MB. It counts toward the memory limit.',
-			save: (x) => stage({ settings: { shmBytes: Number(x) * MB } }),
-		}),
-		...((v.volumes ?? []).length
-			? [
-					{
-						k: 'volumes',
-						label: `${s.name}: volumes`,
-						type: 'info' as const,
-						text: (v.volumes ?? [])
-							.map((x) => `${x.name} at ${x.path}${x.readOnly ? ' (read-only)' : ''}`)
-							.join(', '),
-						tip: 'Kept across deploys. Parts of one environment that name the same volume share it; a read-only mount lets this part only read it.',
-					},
-				]
-			: []),
-		staged({
-			k: 'copies',
-			label: `${s.name}: copies`,
-			type: 'number',
-			value: v.replicas,
-			def: live?.replicas,
-			min: 0,
-			max: 20,
-			tip: 'More copies share the visitors and keep it up if one stops. Each copy uses its memory limit. Up to 20.',
-			save: (x) => stage({ settings: { replicas: Number(x) } }),
-		}),
-		staged({
-			k: 'cpu',
-			label: `${s.name}: CPU limit`,
-			type: 'pick',
-			value: v.cpu ?? 0,
-			def: live ? (live.cpu ?? 0) : undefined,
-			opts: [...new Set([0, 0.5, 1, 2, 4, v.cpu ?? 0])]
-				.sort((a, b) => a - b)
-				.map((c) => [c, c === 0 ? 'No limit' : c === 0.5 ? 'Half a CPU' : c === 1 ? '1 CPU' : `${c} CPUs`]),
-			tip: 'The most CPU it may use, so one busy part cannot slow its neighbours.',
-			save: (x) => stage({ settings: { cpu: Number(x) } }),
-		}),
-		{
-			k: 'deletePart',
-			label: `Delete the part ${s.name}`,
-			type: 'action',
-			cta: 'Delete',
-			danger: true,
-			readonly: notAdmin,
-			run: admin ? setDeletingPart : undefined,
-			tip: 'Its copies stop on the server and its addresses stop answering. Its volumes are kept.',
-		},
 	]
 
 	const health: Line[] = [
@@ -446,59 +445,6 @@ export function partLines(c: PartCtx, s: Service): PartLines {
 			tip: 'If the new version is not healthy by then, the deploy stops and the version before stays.',
 			save: (x) => stage({ settings: { health: { ...v.health, timeout: `${x}s` } } }),
 		}),
-		{
-			k: 'later',
-			label: 'If it stops answering later',
-			type: 'pick',
-			value: 'restart',
-			opts: [['restart', 'Restart it']],
-			soon: SOON,
-		},
-		staged({
-			k: 'grace',
-			label: 'Time to finish before stopping',
-			type: 'pick',
-			value: grace,
-			def: live ? secondsOf(live.stopGrace) : undefined,
-			opts: secs(grace, 10, 30, 60, 300),
-			tip: 'On SIGTERM a part gets this long to finish what it is doing and close connections.',
-			save: (x) => stage({ settings: { stopGrace: `${x}s` } }),
-		}),
-	]
-
-	const addresses: Line[] = [
-		{
-			k: 'domains',
-			label: 'Its addresses',
-			type: 'action',
-			cta: 'Open Domains',
-			run: () => navigate({ href: `${base}/domains?part=${encodeURIComponent(s.name)}` }),
-			tip: 'Add, remove and check addresses on the Domains tab.',
-		},
-		{
-			k: 'ports',
-			label: 'Published ports',
-			type: 'info',
-			text: (v.ports ?? []).length
-				? (v.ports ?? []).map((x) => `${x.host} → ${x.container}/${x.proto ?? 'tcp'}`).join(', ')
-				: 'None',
-			tip: 'A port opened on the server straight to the part, around the web proxy, for traffic that is not web (SMTP, MQTT).',
-		},
-		{ k: 'https', label: 'Send http to https', type: 'switch', value: true, soon: 'it is always on today.' },
-		{ k: 'upload', label: 'Largest upload', type: 'pick', value: 0, opts: [[0, 'No limit']], soon: SOON },
-		{
-			k: 'timeout',
-			label: 'Give up on a request after',
-			type: 'pick',
-			value: 0,
-			opts: [[0, 'Never']],
-			soon: SOON,
-		},
-		{ k: 'cf', label: 'Behind Cloudflare', type: 'switch', value: false, soon: SOON },
-		{ k: 'lock', label: 'Password on the whole site', type: 'switch', value: false, soon: SOON },
-	]
-
-	const deploys: Line[] = [
 		staged({
 			k: 'zero',
 			label: 'No downtime',
@@ -508,98 +454,102 @@ export function partLines(c: PartCtx, s: Service): PartLines {
 			tip: 'The new version starts beside the old one, and visitors move only once it is healthy. Turn off for an app that must never run twice, such as one using a SQLite file.',
 			save: (x) => stage({ settings: { oneCopyAtATime: !x } }),
 		}),
-		{
-			k: 'group',
-			label: 'Deploy group, release step, registry watching',
-			type: 'action',
-			cta: s.group ? `In ${s.group.name}` : 'Not in a group',
-			readonly: notDev,
-			run: () => setSheet('group'),
-			tip: 'Parts built from one image deploy together, with one release step (migrations) and, if you like, watching the registry for new tags.',
-		},
-		{ k: 'snap', label: 'Back up its databases first', type: 'switch', value: false, soon: SOON },
-		{
-			k: 'bad',
-			label: 'If it turns bad after going live',
-			type: 'pick',
-			value: 'tell',
-			opts: [['tell', 'Tell me only']],
-			soon: SOON,
-		},
-		{
-			k: 'kept',
-			label: 'Versions kept to roll back to',
-			type: 'pick',
-			value: 5,
-			opts: [[5, '5']],
-			soon: SOON,
-		},
-		{
-			k: 'replace',
-			label: 'A newer push replaces an older one',
-			type: 'switch',
-			value: true,
-			tip: 'If you push twice quickly, only the newest is deployed.',
-			soon: SOON,
-		},
-		{ k: 'hold', label: 'Hold deploys', type: 'pick', value: 'no', opts: [['no', 'Not held']], soon: SOON },
 	]
 
-	const previews: Line[] = [
-		{
-			k: 'pvOn',
-			label: 'A preview for each pull request',
-			type: 'switch',
-			value: false,
-			soon: 'previews are the next piece of environments.',
-			tip: 'Each pull request gets its own copy at its own address, kept up to date as it changes. The pull request gets one comment with its address and state.',
-		},
-	]
-
-	const jobs: Line[] = [
+	const size: Line[] = [
 		staged({
-			k: 'schedule',
-			label: `Run ${s.name} on a schedule`,
-			type: 'text',
-			mono: true,
-			value: v.schedule ?? '',
-			def: live ? (live.schedule ?? '') : undefined,
-			empty: 'Not scheduled: kept running',
-			tip: 'Five-field cron, read in UTC: 0 3 * * * is every day at 03:00. A scheduled part is not kept running; it starts for each run. If a run is still going when the next is due, the next is skipped.',
-			save: (x) => {
-				const t = String(x).trim()
-				if (t && !/^(\S+\s+){4}\S+$/.test(t))
-					throw new Error('Write five fields, like 0 3 * * * or */15 * * * *.')
-				return stage({ settings: { schedule: t } })
-			},
+			k: 'memory',
+			label: 'Memory',
+			type: 'pick',
+			value: mem,
+			def: live ? Math.round((live.memoryBytes ?? 0) / MB) : undefined,
+			opts: [...new Set([...SIZES, mem])].sort((a, b) => a - b).map((m) => [m, m ? fmtMb(m) : 'No limit']),
+			tip: `The most memory ${s.name} may use; above it, it is restarted.`,
+			save: (x) => stage({ settings: { memoryBytes: Number(x) * MB } }),
 		}),
-		{
-			k: 'addJob',
-			label: 'Add a scheduled job',
-			type: 'action',
-			cta: 'Add a job',
-			soon: 'today a scheduled job is its own part, made from the Overview.',
-		},
-		{
-			k: 'overlap',
-			label: 'If a job is still running when the next is due',
+		staged({
+			k: 'shm',
+			label: 'Shared memory',
 			type: 'pick',
-			value: 'skip',
-			opts: [['skip', 'Skip the new run']],
-			tip: 'What happens when a run takes longer than the gap between runs.',
-			soon: SOON,
-		},
-		{
-			k: 'zone',
-			label: 'Job times are in',
+			value: shm,
+			def: live ? Math.round((live.shmBytes ?? 0) / MB) : undefined,
+			opts: [...new Set([0, 256, 512, 1024, 2048, shm])]
+				.sort((a, b) => a - b)
+				.map((m) => [m, m ? fmtMb(m) : 'Docker’s 64 MB']),
+			tip: 'The size of /dev/shm. Headless Chrome (Puppeteer, Playwright) needs more than 64 MB. It counts toward the memory limit.',
+			save: (x) => stage({ settings: { shmBytes: Number(x) * MB } }),
+		}),
+		...((v.volumes ?? []).length
+			? [
+					{
+						k: 'volumes',
+						label: 'Volumes',
+						type: 'info' as const,
+						text: (v.volumes ?? [])
+							.map((x) => `${x.name} at ${x.path}${x.readOnly ? ' (read-only)' : ''}`)
+							.join(', '),
+						tip: 'Kept across deploys. Parts of one environment that name the same volume share it; a read-only mount lets this part only read it.',
+					},
+				]
+			: []),
+		staged({
+			k: 'copies',
+			label: 'Copies',
+			type: 'number',
+			value: v.replicas,
+			def: live?.replicas,
+			min: 0,
+			max: 20,
+			tip: 'More copies share the visitors and keep it up if one stops. Each copy uses its memory limit. Up to 20.',
+			save: (x) => stage({ settings: { replicas: Number(x) } }),
+		}),
+		staged({
+			k: 'cpu',
+			label: 'CPU limit',
 			type: 'pick',
-			value: 'UTC',
-			opts: [['UTC', 'UTC']],
-			soon: 'your own time zone is not offered yet.',
-		},
+			value: v.cpu ?? 0,
+			def: live ? (live.cpu ?? 0) : undefined,
+			opts: [...new Set([0, 0.5, 1, 2, 4, v.cpu ?? 0])]
+				.sort((a, b) => a - b)
+				.map((c) => [c, c === 0 ? 'No limit' : c === 0.5 ? 'Half a CPU' : c === 1 ? '1 CPU' : `${c} CPUs`]),
+			tip: 'The most CPU it may use, so one busy part cannot slow its neighbours.',
+			save: (x) => stage({ settings: { cpu: Number(x) } }),
+		}),
 	]
 
-	return { code, parts, health, addresses, previews, deploys, jobs }
+	// Only the part that listens has visitors; addresses are added and checked on Domains.
+	const visitors: Line[] =
+		(v.port ?? 0) > 0
+			? [
+					{
+						k: 'domains',
+						label: 'Its addresses',
+						type: 'action',
+						cta: 'Open Domains',
+						run: () => navigate({ href: `${base}/domains?part=${encodeURIComponent(s.name)}` }),
+						tip: 'Add, remove and check addresses on the Domains tab.',
+					},
+					{
+						k: 'ports',
+						label: 'Published ports',
+						type: 'info',
+						text: (v.ports ?? []).length
+							? (v.ports ?? []).map((x) => `${x.host} → ${x.container}/${x.proto ?? 'tcp'}`).join(', ')
+							: 'None',
+						tip: 'A port opened on the server straight to the part, around the web proxy, for traffic that is not web (SMTP, MQTT).',
+					},
+				]
+			: [
+					{
+						k: 'private',
+						label: 'Visitors',
+						type: 'info',
+						text: `None: only ${c.p.name}’s other parts reach it`,
+						tip: 'A part gets visitors when it listens on a port and an address is sent to it.',
+					},
+				]
+
+	return { code, deploys, run, health, size, visitors }
 }
 
 /**
@@ -613,29 +563,89 @@ export function mainPart<T extends { kind: string; settings?: { port?: number } 
 	return apps.find((x) => (x.settings?.port ?? 0) > 0) ?? apps[0] ?? parts[0]
 }
 
-/** Another part's line, named for its part so it reads apart from the app's own. */
-function named(s: Service, l: Line): Line {
+/** "engine" → "Engine": a database's label without its "name: " prefix. */
+function bare(s: Service, l: Line): Line {
+	const x = l.label.startsWith(`${s.name}: `) ? l.label.slice(s.name.length + 2) : l.label
+	return { ...l, label: x.charAt(0).toUpperCase() + x.slice(1) }
+}
+
+/** A section, dropped when nothing in it is built (no "Coming soon", ruling 2026-11-29). */
+function group(
+	id: string,
+	name: string,
+	icon: SettingsSection['icon'],
+	lines: Line[],
+	extra: Partial<SettingsSection> = {},
+): SettingsSection[] {
+	const ls = lines.filter((l) => !l.soon)
+	return ls.length > 0 || extra.custom ? [{ id, name, icon, lines: ls, ...extra }] : []
+}
+
+/** The group ids an older address used, mapped to where each setting lives now. */
+const LEGACY: Record<string, Record<string, string>> = {
+	app: {
+		notifications: 'notify',
+		health: 'parts',
+		addresses: 'parts',
+		previews: 'code',
+		jobs: 'parts',
+		links: 'parts',
+		users: 'parts',
+		connect: 'parts',
+	},
+	part: {
+		parts: 'size',
+		code: 'run',
+		jobs: 'run',
+		addresses: 'visitors',
+		deploys: 'health',
+		links: 'users',
+		connect: 'users',
+	},
+}
+
+/** The backups of this app's parts, read once for its Backups lines. */
+function useBackupFacts(p: Project, env: Environment) {
+	const w = useCurrentWorkspace()
+	const coverage = useQuery(coverageQuery(w.id))
+	const policies = useQuery(policiesQuery(w.id))
+	const mine = (coverage.data ?? []).filter((c) => c.projectId === p.id && c.env === env.name)
+	const pg = mine.filter((c) => c.kind === 'database' && c.engine === 'postgres')
+	const pitr = useQueries({ queries: pg.map((c) => pitrQuery(w.id, c.serviceId)) })
 	return {
-		...l,
-		k: `${s.id}.${l.k}`,
-		label: l.label.startsWith(`${s.name}: `) ? l.label : `${s.name}: ${l.label}`,
+		mine,
+		policies: policies.data ?? [],
+		loading: coverage.isPending,
+		failed: coverage.isError,
+		pg,
+		pitr,
 	}
 }
 
-/** A part's line with a key of its own, its label as it is (it already names the part). */
-function keyed(s: Service, l: Line): Line {
-	return { ...l, k: `${s.id}.${l.k}` }
+/** A plan in words: "Nightly: Every day at 03:00 UTC, keeps 7 daily". */
+function planWords(c: ServiceCoverage | undefined, policies: ReturnType<typeof useBackupFacts>['policies']) {
+	if (!c?.policyId) return 'No plan yet'
+	const pol = policies.find((x) => x.id === c.policyId)
+	return pol ? `${pol.name}: ${scheduleWords(pol)}, keeps ${keepWords(pol)}` : c.policy
 }
 
 /**
- * An app's Settings, v6 (redesign/v6 settings.js SETTINGS.app): one page for the
- * whole app. Code & build, Health & restarts and Addresses are the main part's
- * (the one visitors reach); another part's lines follow, named for it. Parts &
- * resources lists every part, databases with their engine and version. A
- * database's linked parts, users and tunnel sit after it, as the drawing has
- * nowhere else for them. Variables and Domains are the app's own tabs.
+ * An app's Settings: the part picker (The app first), then the groups of the one
+ * chosen. Find a setting and Only what I changed look at the app and every part.
  */
-export function AppSettingsPane({ p, env, sec }: { p: Project; env: Environment; sec?: string }) {
+export function AppSettingsPane({
+	p,
+	env,
+	sec,
+	part,
+}: {
+	p: Project
+	env: Environment
+	/** The group open, from the address (?sec=). */
+	sec?: string
+	/** The part chosen, by name or id, from the address (?part=); none is The app. */
+	part?: string
+}) {
 	const w = useCurrentWorkspace()
 	const qc = useQueryClient()
 	const navigate = useNavigate()
@@ -649,22 +659,24 @@ export function AppSettingsPane({ p, env, sec }: { p: Project; env: Environment;
 	const [deletingApp, setDeletingApp] = useState(false)
 	const [addingDb, setAddingDb] = useState(false)
 	const notify = useAppNotify(p)
+	const backups = useBackupFacts(p, env)
 	const qs = useQueries({ queries: env.services.map((x) => serviceQuery(w.id, x.id)) })
-	const base = `/${w.id}/apps/${p.slug ?? p.id}`
+	const slug = p.slug ?? p.id
+	const base = `/${w.id}/apps/${slug}`
 
 	// Every part of the app, in every environment: what Delete app takes with it.
 	const everyPart = p.environments.flatMap((e) => e.services)
 	// The app's own lines, which never depend on its parts, so an app with
 	// none left (or whose parts cannot be read) can still be renamed and deleted (#627).
-	const appLines: Line[] = [
+	const generalLines: Line[] = [
 		{
 			k: 'appName',
-			label: 'Name of the app',
+			label: 'Name',
 			type: 'text',
 			value: p.name,
 			readonly: notAdmin,
 			apply: 'now',
-			tip: 'Renaming changes nothing that runs.',
+			tip: 'What everyone sees. Renaming changes nothing that runs; its address does not change with it.',
 			save: async (x) => {
 				await api(`/api/v1/workspaces/${w.id}/projects/${p.id}`, {
 					method: 'PATCH',
@@ -672,6 +684,30 @@ export function AppSettingsPane({ p, env, sec }: { p: Project; env: Environment;
 				})
 				await qc.invalidateQueries({ queryKey: ['projects', w.id] })
 			},
+		},
+		{
+			k: 'what',
+			label: 'What it is',
+			type: 'text',
+			value: p.description ?? '',
+			empty: 'Not said',
+			readonly: notAdmin,
+			apply: 'now',
+			tip: 'One line, shown under its name on Apps.',
+			save: async (x) => {
+				await api(`/api/v1/workspaces/${w.id}/projects/${p.id}/description`, {
+					method: 'PUT',
+					body: { description: String(x) },
+				})
+				await qc.invalidateQueries({ queryKey: ['projects', w.id] })
+			},
+		},
+		{
+			k: 'server',
+			label: 'Runs on',
+			type: 'info',
+			text: env.serverName,
+			tip: 'Moving an app to another server is on its server’s page, under Move an app here.',
 		},
 	]
 	const deleteLine: Line = {
@@ -682,7 +718,7 @@ export function AppSettingsPane({ p, env, sec }: { p: Project; env: Environment;
 		danger: true,
 		readonly: owner ? undefined : 'Only an owner deletes an app.',
 		run: owner ? () => setDeletingApp(true) : undefined,
-		tip: 'Asks you to type its name first. Its volumes are kept. Activity keeps the record.',
+		tip: 'One Delete for the app and all its parts, in one step. Asks you to type its name first. Volumes are kept. Activity keeps the record. To remove one part, pick it above.',
 	}
 	const where0 = env.name && p.environments.length > 1 ? `env=${encodeURIComponent(env.name)}&` : ''
 	const deleteConfirm = (
@@ -706,21 +742,14 @@ export function AppSettingsPane({ p, env, sec }: { p: Project; env: Environment;
 			}}
 		/>
 	)
+	const dangerGroup = group('danger', 'Danger zone', TriangleAlertIcon, [deleteLine], { danger: true })
 	/** Only the app's own Settings: its name and Delete, whatever its parts are. */
 	const ownOnly = (head: ReactNode) => (
 		<>
 			{head}
 			<SettingsPane
-				sections={[
-					{
-						id: 'danger',
-						name: 'Danger zone',
-						icon: TriangleAlertIcon,
-						lines: [...appLines, deleteLine],
-						danger: true,
-					},
-				]}
-				current="danger"
+				sections={[...group('general', 'General', SettingsIcon, generalLines), ...dangerGroup]}
+				current={sec === 'danger' ? 'danger' : 'general'}
 				hrefFor={(id) => `${base}/settings?${where0}sec=${id}`}
 			/>
 			{deleteConfirm}
@@ -742,7 +771,7 @@ export function AppSettingsPane({ p, env, sec }: { p: Project; env: Environment;
 	)
 	const all = qs.flatMap((q) => (q.data ? [q.data] : []))
 	if (all.length === 0) return ownOnly(<FormError>{failed.join(' ')}</FormError>)
-	const main = mainPart(all)
+	const build = buildPartOf(all)
 	const ctx: PartCtx = {
 		w,
 		p,
@@ -754,18 +783,84 @@ export function AppSettingsPane({ p, env, sec }: { p: Project; env: Environment;
 		deletePart: setDeletingPart,
 		branch: env.gitBranch,
 	}
-	const apps = all.filter((x) => x.kind !== 'database')
-	const dbs = all.filter((x) => x.kind === 'database')
-	const lines = new Map(apps.map((s) => [s.id, partLines(ctx, s)]))
-	const dbLines = dbs.map((s) => ({ s, l: databaseLines({ w, p, s, refresh }) }))
-	const own = (k: keyof PartLines) => (main && lines.get(main.id)?.[k]) ?? []
-	const others = (k: keyof PartLines) =>
-		apps
-			.filter((s) => s.id !== main?.id)
-			.flatMap((s) => (lines.get(s.id)?.[k] ?? []).filter((l) => !l.soon).map((l) => named(s, l)))
-	const parts: Line[] = [
-		...apps.flatMap((s) => (lines.get(s.id)?.parts ?? []).map((l) => keyed(s, l))),
-		...dbLines.flatMap(({ s, l }) => (l?.parts ?? []).map((x) => keyed(s, x))),
+	const partHref = (s: Service) => `${base}/settings?${where0}part=${encodeURIComponent(s.name)}`
+	const backupsHref = (s?: Service) =>
+		`/${w.id}/backups?app=${encodeURIComponent(slug)}${s ? `&part=${encodeURIComponent(s.name)}` : ''}`
+
+	// --- The app's groups ---------------------------------------------------
+	const codeOf = new Map(
+		all.filter((s) => partKindOf(s) === 'code').map((s) => [s.id, partLines(ctx, s, s.id === build?.id)]),
+	)
+	const buildLines = build ? codeOf.get(build.id) : undefined
+	const kept = backups.mine.filter((c) => c.policyId && c.kind !== 'platform')
+	const plans = [...new Set(kept.map((c) => planWords(c, backups.policies)))]
+	const backupLines: Line[] = [
+		{
+			k: 'plan',
+			label: 'Follows',
+			type: 'custom',
+			tip: 'Plans are made once for the workspace, on Backups. Each app follows one.',
+			render: () => (
+				<ValueChange
+					text={
+						backups.loading
+							? 'Reading its plan…'
+							: backups.failed
+								? 'Could not read its plan'
+								: plans.length === 0
+									? 'No plan yet'
+									: plans.length === 1
+										? plans[0]
+										: `${plans.length} plans, one per part`
+					}
+					label="Follows"
+					cta="Change on Backups"
+					onChange={() => navigate({ href: backupsHref() })}
+				/>
+			),
+		},
+		{
+			k: 'incl',
+			label: 'Includes',
+			type: 'info',
+			text: kept.length ? kept.map((c) => c.name).join(', ') : 'Nothing is backed up yet',
+			tip: 'Parts that keep data. Which ones are chosen on Backups, with the plan.',
+		},
+		...backups.pg.flatMap((c, i) => {
+			const line = backups.pitr[i]?.data && windowLine(backups.pitr[i].data)
+			return line
+				? [
+						{
+							k: `pitr-${c.serviceId}`,
+							label: 'Every change',
+							type: 'info',
+							text: line.text,
+							tip: 'Alongside the plan, PostgreSQL saves every change as it happens, so it can go back to any second.',
+						} satisfies Line,
+					]
+				: []
+		}),
+	]
+	const partLines2: Line[] = [
+		...all.map(
+			(s): Line => ({
+				k: `part-${s.id}`,
+				label: s.name,
+				type: 'custom',
+				tip: 'Each part has its own settings. Pick it above, or here.',
+				render: () => (
+					<span className="flex min-w-0 items-center gap-3">
+						<span className="text-ink-2">{partWords(s)}</span>
+						<Go
+							href={partHref(s)}
+							className="shrink-0 text-note font-medium text-brand underline-offset-3 hover:underline"
+						>
+							Settings
+						</Go>
+					</span>
+				),
+			}),
+		),
 		{
 			k: 'addDb',
 			label: `Add a database to ${p.name}`,
@@ -776,75 +871,170 @@ export function AppSettingsPane({ p, env, sec }: { p: Project; env: Environment;
 			tip: 'The new part starts with the next deploy, new and empty. Link it to the parts that use it.',
 		},
 	]
-
-	const danger: Line[] = [
-		...appLines,
-		{ k: 'protect', label: 'Protect from deletion', type: 'switch', value: false, soon: SOON },
-		{
-			k: 'stopAll',
-			label: 'Stop every part',
-			type: 'action',
-			cta: 'Stop',
-			tip: 'Keeps its data and settings.',
-			soon: 'each part is stopped from its panel on the Overview for now.',
-		},
-		deleteLine,
+	const appSections: SettingsSection[] = [
+		...group('general', 'General', SettingsIcon, generalLines),
+		...group('code', 'Code & build', GitBranchIcon, buildLines?.code ?? []),
+		...group('deploys', 'Deploy behaviour', RocketIcon, buildLines?.deploys ?? []),
+		...group('backups', 'Backups', ShieldIcon, backupLines),
+		...group('notify', 'Notifications', BellIcon, notify),
+		...group('parts', 'Its parts', LayersIcon, partLines2),
+		...dangerGroup,
 	]
 
-	/** One database section's piece per database, headed by its name when there are several. */
-	const perDb = (pick: (l: DatabaseLines) => ReactNode) => (
-		<div className="grid gap-6">
-			{dbLines.map(({ s, l }) =>
-				l ? (
-					<div key={s.id}>
-						{dbLines.length > 1 && <h3 className="mb-1 text-ui font-medium text-ink-2">{s.name}</h3>}
-						{pick(l)}
-					</div>
-				) : null,
-			)}
-		</div>
+	// --- A part's own groups ------------------------------------------------
+	const deletePartLine = (s: Service): Line => ({
+		k: 'deletePart',
+		label: `Delete ${s.name}`,
+		type: 'action',
+		cta: 'Delete',
+		danger: true,
+		readonly: notAdmin,
+		run: admin ? () => setDeletingPart(s) : undefined,
+		tip: 'Only this part goes: its copies stop on the server and its addresses stop answering. Its volumes are kept. The rest of the app keeps running.',
+	})
+	const partSections = (s: Service): SettingsSection[] => {
+		const danger = group('danger', 'Danger zone', TriangleAlertIcon, [deletePartLine(s)], { danger: true })
+		const kind = partKindOf(s)
+		const plan = planWords(
+			backups.mine.find((c) => c.serviceId === s.id),
+			backups.policies,
+		)
+		const pitrAt = backups.pg.findIndex((c) => c.serviceId === s.id)
+		const pitrLine = pitrAt >= 0 && backups.pitr[pitrAt]?.data ? windowLine(backups.pitr[pitrAt].data) : null
+		const backupLine: Line = {
+			k: 'bk',
+			label: 'Backed up',
+			type: 'custom',
+			tip: 'Copied with the rest of the app, as its plan says. Plans and restores are on Backups.',
+			render: () => (
+				<ValueChange
+					text={`In ${p.name}’s plan. ${plan}${pitrLine ? `. ${pitrLine.text}` : ''}`}
+					label="Backed up"
+					cta="Open Backups"
+					onChange={() => navigate({ href: backupsHref(s) })}
+				/>
+			),
+		}
+		const backupGroup = group('backups', 'Backups', ShieldIcon, [backupLine])
+		if (kind === 'code') {
+			const l = codeOf.get(s.id)
+			if (!l) return danger
+			return [
+				...group('run', 'How it runs', PlayIcon, l.run),
+				...group('health', 'Health & restarts', ActivityIcon, l.health),
+				...group('size', 'Memory, CPU & copies', CpuIcon, l.size),
+				...group('visitors', 'Visitors', GlobeIcon, l.visitors),
+				...danger,
+			]
+		}
+		if (kind === 'database') {
+			const dl = databaseLines({ w, p, s, refresh })
+			return [
+				...group(
+					'engine',
+					'Engine & version',
+					DatabaseIcon,
+					(dl?.parts ?? []).map((l) => bare(s, l)),
+				),
+				...(dl ? [reachGroup(s, dl)] : []),
+				...backupGroup,
+				...danger,
+			]
+		}
+		return [
+			...group('image', 'Image', BoxIcon, [
+				{
+					k: 'img',
+					label: 'Runs',
+					type: 'info',
+					text: `${s.image}${s.tag ? `:${versionLabel(s.tag)}` : ''}`,
+				},
+			]),
+			...backupGroup,
+			...danger,
+		]
+	}
+	/** Who reaches a database: the parts that use it, each one's user, and the tunnel. */
+	const reachGroup = (s: Service, dl: DatabaseLines): SettingsSection => ({
+		id: 'users',
+		name: 'Who reaches it',
+		icon: UsersIcon,
+		custom: (
+			<div className="grid gap-6">
+				<div>
+					<h3 className="mb-1 text-ui font-medium text-ink-2">Parts that use it</h3>
+					{dl.links}
+				</div>
+				<div>
+					<h3 className="mb-1 text-ui font-medium text-ink-2">Users</h3>
+					{dl.users}
+				</div>
+				<div>
+					{dl.connect.map((l) => (
+						<SettingLine key={l.k} l={bare(s, l)} />
+					))}
+				</div>
+			</div>
+		),
+		bare: false,
+	})
+
+	// --- What is open -------------------------------------------------------
+	// A part by its name or id; an old address that names a part's code (a link
+	// from an alert) opens the app's Code & build, where the build now is.
+	const chosen = part ? all.find((x) => x.name === part || x.id === part) : undefined
+	const sel = chosen && !(sec === 'code' && partKindOf(chosen) === 'code') ? chosen : undefined
+	const shown = sel ? partSections(sel) : appSections
+	const wanted = (sel ? LEGACY.part : LEGACY.app)[sec ?? ''] ?? sec
+	const current = shown.some((x) => x.id === wanted) ? (wanted as string) : (shown[0]?.id ?? 'general')
+
+	// Search and Only what I changed look at the app and every part, each hit named for whose it is.
+	const named = (owner: string, secs: SettingsSection[], id: string): SettingsSection[] =>
+		secs.map((x) => ({
+			...x,
+			id: `${id}:${x.id}`,
+			name: owner ? `${owner} · ${x.name}` : x.name,
+			lines: (x.lines ?? []).map((l) => (owner ? { ...l, scope: owner } : l)),
+		}))
+	const partSecs = all.map((s) => ({ s, secs: partSections(s) }))
+	const everywhere: SettingsSection[] = [
+		...named('', appSections, 'app'),
+		...partSecs.flatMap(({ s, secs }) => named(s.name, secs, s.id)),
+	]
+	const counts = Object.fromEntries(
+		partSecs.map(({ s, secs }) => [
+			s.id,
+			secs.reduce((n, x) => n + (x.lines ?? []).filter(changed).length, 0),
+		]),
 	)
+	const pickParts: PickPart[] = env.services.map((x) => ({
+		id: x.id,
+		name: x.name,
+		runsCode: x.kind !== 'database',
+	}))
+	const picker = (
+		<PartPick
+			label="Part"
+			everyLabel="The app"
+			parts={pickParts}
+			value={sel?.id ?? EVERY_PART}
+			counts={counts}
+			onChange={(v) => {
+				const s = all.find((x) => x.id === v)
+				navigate({
+					href: `${base}/settings?${where0}${s ? `part=${encodeURIComponent(s.name)}` : ''}`.replace(
+						/[?&]$/,
+						'',
+					),
+				})
+			}}
+		/>
+	)
+	// A part's lines are named for it, so a change says "Web · Start command".
+	const sections = sel
+		? shown.map((x) => ({ ...x, lines: (x.lines ?? []).map((l) => ({ ...l, scope: sel.name })) }))
+		: shown
 
-	const sections: SettingsSection[] = [
-		{ id: 'code', name: 'Code & build', icon: GitBranchIcon, lines: [...own('code'), ...others('code')] },
-		{ id: 'parts', name: 'Parts & resources', icon: LayersIcon, lines: parts },
-		...(dbs.length
-			? ([
-					{ id: 'links', name: 'Linked parts', icon: LinkIcon, custom: perDb((l) => l.links), bare: true },
-					{ id: 'users', name: 'Database users', icon: UserIcon, custom: perDb((l) => l.users), bare: true },
-					{
-						id: 'connect',
-						name: 'Database tunnel',
-						icon: LaptopIcon,
-						lines: dbLines.flatMap(({ s, l }) => (l?.connect ?? []).map((x) => keyed(s, x))),
-					},
-				] satisfies SettingsSection[])
-			: []),
-		{
-			id: 'health',
-			name: 'Health & restarts',
-			icon: ActivityIcon,
-			lines: [...own('health'), ...others('health')],
-		},
-		{
-			id: 'addresses',
-			name: 'Addresses',
-			icon: GlobeIcon,
-			lines: [...own('addresses'), ...others('addresses')],
-		},
-		{ id: 'previews', name: 'Previews', icon: GitPullRequestIcon, lines: own('previews') },
-		{
-			id: 'deploys',
-			name: 'Deploy behaviour',
-			icon: RocketIcon,
-			lines: [...own('deploys'), ...others('deploys')],
-		},
-		{ id: 'jobs', name: 'Scheduled jobs', icon: ClockIcon, lines: [...own('jobs'), ...others('jobs')] },
-		{ id: 'notify', name: 'Notifications', icon: BellIcon, lines: notify },
-		{ id: 'danger', name: 'Danger zone', icon: TriangleAlertIcon, lines: danger, danger: true },
-	]
-
-	const where = where0
 	return (
 		<>
 			{failed.length > 0 && (
@@ -854,8 +1044,23 @@ export function AppSettingsPane({ p, env, sec }: { p: Project; env: Environment;
 			)}
 			<SettingsPane
 				sections={sections}
-				current={sections.some((x) => x.id === sec) ? (sec as string) : 'code'}
-				hrefFor={(id) => `${base}/settings?${where}sec=${id}`}
+				current={current}
+				hrefFor={(id) =>
+					`${base}/settings?${where0}${sel ? `part=${encodeURIComponent(sel.name)}&` : ''}sec=${id}`
+				}
+				top={picker}
+				everywhere={everywhere}
+				intro={
+					sel ? (
+						<p className="mt-3 text-note text-ink-3">
+							{sel.name}: only its own settings. What every part shares is under{' '}
+							<Go href={`${base}/settings?${where0}`.replace(/[?&]$/, '')} className="text-brand underline">
+								The app
+							</Go>
+							.
+						</p>
+					) : undefined
+				}
 			/>
 			<Sheet open={!!sheet} onOpenChange={(o) => !o && setSheet(null)}>
 				<SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
@@ -898,6 +1103,15 @@ export function AppSettingsPane({ p, env, sec }: { p: Project; env: Environment;
 			{admin && <NewDatabaseDialog envId={env.id} open={addingDb} onOpenChange={setAddingDb} />}
 		</>
 	)
+}
+
+/** What a part is, in a few words, for the list of the app's parts. */
+function partWords(s: Service): string {
+	const k = partKindOf(s)
+	if (k === 'database') return 'Keeps its data'
+	if (k === 'data') return 'Plain data'
+	const mem = Math.round((s.settings.memoryBytes ?? 0) / MB)
+	return mem ? `Runs its code · ${fmtMb(mem)}` : 'Runs its code'
 }
 
 function fmtMb(m: number) {
@@ -1013,12 +1227,15 @@ function ValueChange({
 	label,
 	mono,
 	empty = 'Empty',
+	cta = 'Change',
 	onChange,
 }: {
 	text: string
 	label: string
 	mono?: boolean
 	empty?: string
+	/** The button's word, when it is not Change. */
+	cta?: string
 	onChange?: () => void
 }) {
 	return (
@@ -1036,10 +1253,10 @@ function ValueChange({
 				<button
 					type="button"
 					className="shrink-0 text-note font-medium text-brand underline-offset-3 hover:underline"
-					aria-label={`Change ${label}`}
+					aria-label={cta === 'Change' ? `Change ${label}` : `${cta}: ${label}`}
 					onClick={onChange}
 				>
-					Change
+					{cta}
 				</button>
 			)}
 		</span>

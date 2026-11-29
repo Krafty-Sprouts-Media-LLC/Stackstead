@@ -1,0 +1,276 @@
+// An app's Settings, second version (ruling 2026-11-29, #1025): the part picker
+// with The app first, the app's own groups, each part's own groups, one home per
+// setting, no "Coming soon", and search that looks at every part. What each
+// line saves is covered where it always was (Source, Behaviour, limits, database).
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { toast } from 'sonner'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Project } from '@/api/apps'
+import { ME, mockApi, type Reply, renderAt } from '@/test/app'
+
+afterEach(() => {
+	cleanup()
+	localStorage.clear()
+	vi.restoreAllMocks()
+})
+
+const W = '/api/v1/workspaces/w1'
+const web = {
+	id: 'v1',
+	name: 'Web',
+	kind: 'app',
+	status: 'running',
+	image: 'ghcr.io/acme/web',
+	tag: '1.4',
+	groupId: null,
+}
+const db = {
+	id: 'v2',
+	name: 'PostgreSQL',
+	kind: 'database',
+	status: 'running',
+	image: 'postgres',
+	tag: '18',
+	groupId: null,
+}
+const project = (services: Project['environments'][0]['services'], name = 'Telema'): Project => ({
+	id: 'p1',
+	name,
+	slug: 'telema',
+	description: 'Tracks shows',
+	createdAt: '2026-11-01T10:00:00Z',
+	environments: [{ id: 'e1', name: 'production', serverId: 's1', serverName: 'main-01', services }],
+})
+
+const SETTINGS = {
+	port: 3000,
+	health: { kind: 'http', path: '/', timeout: '5m0s' },
+	replicas: 1,
+	stopGrace: '30s',
+	memoryBytes: 512 * 1024 ** 2,
+	command: ['npm', 'start'],
+}
+const full = (s: typeof web, settings: object = SETTINGS) => ({
+	...s,
+	environmentId: 'e1',
+	projectId: 'p1',
+	settings,
+	liveSettings: settings,
+	source: { active: 'git', git: { fullName: 'acme/telema' } },
+	createdAt: '2026-11-01T10:00:00Z',
+})
+
+function api(
+	services: Project['environments'][0]['services'],
+	extra: Record<string, Reply | ((b: unknown) => Reply)> = {},
+) {
+	return mockApi({
+		'GET /api/v1/setup/status': { body: { needed: false } },
+		'GET /api/v1/me': {
+			body: { user: ME.user, workspaces: [{ id: 'w1', name: 'Harbour & Pine', role: 'owner' }] },
+		},
+		[`GET ${W}/projects`]: { body: { projects: [project(services)] } },
+		[`GET ${W}/servers`]: { body: { servers: [{ id: 's1', name: 'main-01', status: 'online' }] } },
+		[`GET ${W}/environments/e1/staged`]: { body: { changes: [] } },
+		[`GET ${W}/services/v1`]: { body: full(web) },
+		[`GET ${W}/services/v2`]: {
+			body: {
+				...full(db as typeof web, { ...SETTINGS, database: { engine: 'postgres', version: '17' } }),
+				kind: 'database',
+			},
+		},
+		[`GET ${W}/backups/coverage`]: {
+			body: {
+				services: [
+					{
+						serviceId: 'v2',
+						name: 'PostgreSQL',
+						kind: 'database',
+						engine: 'postgres',
+						projectId: 'p1',
+						project: 'Telema',
+						env: 'production',
+						policyId: 'pol1',
+						policy: 'Nightly',
+						state: 'covered',
+						reason: '',
+						parts: [],
+						lastOk: null,
+						sqliteHint: false,
+					},
+				],
+			},
+		},
+		[`GET ${W}/backups/policies`]: {
+			body: {
+				policies: [
+					{
+						id: 'pol1',
+						name: 'Nightly',
+						every: 'day',
+						at: '03:00',
+						keepHourly: 0,
+						keepDaily: 7,
+						keepWeekly: 4,
+						keepMonthly: 0,
+						storageIds: [],
+						isDefault: true,
+						services: 1,
+					},
+				],
+			},
+		},
+		...extra,
+	})
+}
+
+describe("an app's Settings with the part picker", () => {
+	it('opens on The app: its own groups, and not a part’s', async () => {
+		api([web, db])
+		renderAt('/w1/apps/telema/settings')
+		const nav = await screen.findByRole('navigation', { name: 'Sections' })
+		const names = within(nav)
+			.getAllByRole('link')
+			.map((a) => a.textContent)
+		expect(names).toEqual([
+			'General',
+			'Code & build',
+			'Deploy behaviour',
+			'Backups',
+			'Notifications',
+			'Its parts',
+			'Danger zone',
+		])
+		// The picker has The app first, then each part.
+		const picker = screen.getByRole('radiogroup', { name: 'Part' })
+		expect(
+			within(picker)
+				.getAllByRole('radio')
+				.map((r) => r.textContent),
+		).toEqual(['The app', 'Web', 'PostgreSQL'])
+		// A part's own lines are not the app's.
+		expect(screen.queryByText('Start command')).not.toBeInTheDocument()
+		expect(screen.queryByText('Health check')).not.toBeInTheDocument()
+		expect(document.body.textContent).not.toContain('Coming soon')
+	})
+
+	it('Code & build is one build for every part; the branch is a link to Environments', async () => {
+		api([web, db])
+		renderAt('/w1/apps/telema/settings?sec=code')
+		const code = await screen.findByRole('region', { name: 'Code & build' })
+		expect(within(code).getByText('acme/telema')).toBeInTheDocument()
+		expect(within(code).getByText('Branch')).toBeInTheDocument()
+		expect(within(code).getByRole('button', { name: 'Change Branch' })).toBeInTheDocument()
+		// The part's own settings are not repeated here.
+		expect(within(code).queryByText('Listens on')).not.toBeInTheDocument()
+	})
+
+	it('Backups names the plan the app follows and links to change it on Backups', async () => {
+		api([web, db])
+		renderAt('/w1/apps/telema/settings?sec=backups')
+		const bk = await screen.findByRole('region', { name: 'Backups' })
+		expect(
+			await within(bk).findByText(/Nightly: Every day at 03:00 UTC, keeps 7 daily, 4 weekly/),
+		).toBeInTheDocument()
+		expect(within(bk).getByText('PostgreSQL')).toBeInTheDocument()
+		expect(within(bk).getByRole('button', { name: 'Change on Backups: Follows' })).toBeInTheDocument()
+	})
+
+	it('Its parts lists each part with a link to its own settings', async () => {
+		api([web, db])
+		renderAt('/w1/apps/telema/settings?sec=parts')
+		const parts = await screen.findByRole('region', { name: 'Its parts' })
+		const links = within(parts).getAllByRole('link', { name: 'Settings' })
+		expect(links.map((a) => a.getAttribute('href'))).toEqual([
+			'/w1/apps/telema/settings?part=Web',
+			'/w1/apps/telema/settings?part=PostgreSQL',
+		])
+	})
+
+	it('a part that runs code has How it runs, Health & restarts, Memory, CPU & copies, Visitors and its own Danger zone', async () => {
+		api([web, db])
+		renderAt('/w1/apps/telema/settings?part=Web')
+		const nav = await screen.findByRole('navigation', { name: 'Sections' })
+		expect(
+			within(nav)
+				.getAllByRole('link')
+				.map((a) => a.textContent),
+		).toEqual(['How it runs', 'Health & restarts', 'Memory, CPU & copies', 'Visitors', 'Danger zone'])
+		const run = await screen.findByRole('region', { name: 'How it runs' })
+		expect(within(run).getByText('Start command')).toBeInTheDocument()
+		expect(within(run).getByText('Listens on')).toBeInTheDocument()
+		// It listens, so it has visitors, and its addresses are on Domains.
+		await userEvent.click(within(nav).getByRole('link', { name: 'Visitors' }))
+		expect(await screen.findByRole('button', { name: 'Open Domains' })).toBeInTheDocument()
+	})
+
+	it('a database has Engine & version, Who reaches it, Backups and Danger zone, and no Memory it cannot keep', async () => {
+		api([web, db])
+		renderAt('/w1/apps/telema/settings?part=PostgreSQL')
+		const nav = await screen.findByRole('navigation', { name: 'Sections' })
+		expect(
+			within(nav)
+				.getAllByRole('link')
+				.map((a) => a.textContent),
+		).toEqual(['Engine & version', 'Who reaches it', 'Backups', 'Danger zone'])
+		await userEvent.click(within(nav).getByRole('link', { name: 'Backups' }))
+		const bk = await screen.findByRole('region', { name: 'Backups' })
+		expect(await within(bk).findByText(/In Telema’s plan\. Nightly/)).toBeInTheDocument()
+	})
+
+	it('a database-only app opens on sensible settings: no Code & build, no Deploy behaviour', async () => {
+		api([db])
+		renderAt('/w1/apps/telema/settings')
+		const nav = await screen.findByRole('navigation', { name: 'Sections' })
+		expect(
+			within(nav)
+				.getAllByRole('link')
+				.map((a) => a.textContent),
+		).toEqual(['General', 'Backups', 'Notifications', 'Its parts', 'Danger zone'])
+	})
+
+	it('Find a setting looks at the app and every part, each hit named for its part', async () => {
+		api([web, db])
+		renderAt('/w1/apps/telema/settings')
+		await userEvent.type(await screen.findByRole('textbox', { name: 'Find a setting' }), 'memory')
+		expect(await screen.findByRole('region', { name: 'Web · Memory, CPU & copies' })).toBeInTheDocument()
+		expect(screen.queryByRole('region', { name: 'General' })).not.toBeInTheDocument()
+	})
+
+	it('a part’s change that waits for a deploy is named for its part', async () => {
+		const ok = vi.spyOn(toast, 'success')
+		api([web, db], { [`PATCH ${W}/services/v1/settings`]: { body: { ok: true } } })
+		renderAt('/w1/apps/telema/settings?part=Web')
+		await userEvent.click(await screen.findByRole('button', { name: 'Change Start command' }))
+		const box = await screen.findByRole('textbox', { name: 'Start command' })
+		await userEvent.clear(box)
+		await userEvent.type(box, 'node server.js')
+		await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+		await waitFor(() =>
+			expect(ok).toHaveBeenCalledWith(
+				'Web · Start command: node server.js',
+				expect.objectContaining({ description: 'Waits for the next deploy.' }),
+			),
+		)
+	})
+
+	it('an old address that names a part’s code opens the app’s Code & build', async () => {
+		api([web, db])
+		renderAt('/w1/apps/telema/settings?part=v1&sec=code')
+		expect(await screen.findByRole('region', { name: 'Code & build' })).toBeInTheDocument()
+	})
+
+	it('the app keeps one Delete, for itself and all its parts; each part keeps its own', async () => {
+		api([web, db])
+		renderAt('/w1/apps/telema/settings?sec=danger')
+		const danger = await screen.findByRole('region', { name: 'Danger zone' })
+		expect(within(danger).getAllByRole('button', { name: 'Delete' })).toHaveLength(1)
+		expect(danger.textContent).toContain('Delete Telema')
+		cleanup()
+		renderAt('/w1/apps/telema/settings?part=PostgreSQL&sec=danger')
+		const own = await screen.findByRole('region', { name: 'Danger zone' })
+		expect(own.textContent).toContain('Delete PostgreSQL')
+		expect(own.textContent).not.toContain('Delete Telema')
+	})
+})

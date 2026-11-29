@@ -266,8 +266,8 @@ describe("how to connect, in the part's panel", () => {
 describe("a database part's Settings", () => {
 	it('lists linked parts with the variable each gets, and links another', async () => {
 		const calls = api('owner', PG, { [`POST ${W}/databases/d1/link`]: { body: { ok: true } } })
-		renderAt(`${SETTINGS}?sec=links`)
-		const linked = await screen.findByRole('region', { name: 'Linked parts' }, { timeout: 5000 })
+		renderAt(`${SETTINGS}?part=app-db&sec=users`)
+		const linked = await screen.findByRole('region', { name: 'Who reaches it' }, { timeout: 5000 })
 		const row = (await within(linked).findByText('web')).closest('tr') as HTMLElement
 		expect(within(row).getByText('DATABASE_URL')).toBeInTheDocument()
 		expect(within(linked).queryByText('worker')).not.toBeInTheDocument()
@@ -291,8 +291,8 @@ describe("a database part's Settings", () => {
 			[`GET ${W}/projects/p1/map?env=e1`]: { body: staged },
 			[`POST ${W}/databases/d1/link`]: { body: { ok: true } },
 		})
-		renderAt(`${SETTINGS}?sec=links`)
-		const linked = await screen.findByRole('region', { name: 'Linked parts' }, { timeout: 5000 })
+		renderAt(`${SETTINGS}?part=app-db&sec=users`)
+		const linked = await screen.findByRole('region', { name: 'Who reaches it' }, { timeout: 5000 })
 		const row = (await within(linked).findByText('worker')).closest('tr') as HTMLElement
 		expect(within(row).getByText('gets DATABASE_URL at the next deploy')).toBeInTheDocument()
 		expect(within(linked).queryByText('No parts linked')).not.toBeInTheDocument()
@@ -313,8 +313,8 @@ describe("a database part's Settings", () => {
 			[`GET ${W}/projects/p1/map?env=e1`]: { body: staged },
 			[`POST ${W}/databases/d1/link`]: apiError(500, 'internal', 'The server could not save it.'),
 		})
-		renderAt(`${SETTINGS}?sec=links`)
-		const linked = await screen.findByRole('region', { name: 'Linked parts' }, { timeout: 5000 })
+		renderAt(`${SETTINGS}?part=app-db&sec=users`)
+		const linked = await screen.findByRole('region', { name: 'Who reaches it' }, { timeout: 5000 })
 		const row = (await within(linked).findByText('worker')).closest('tr') as HTMLElement
 		await userEvent.click(within(row).getByRole('button', { name: 'Undo' }))
 		await waitFor(() =>
@@ -326,7 +326,7 @@ describe("a database part's Settings", () => {
 
 	it('admins allow developers to connect, after confirming', async () => {
 		const calls = api('admin', PG, { [`PUT ${W}/databases/d1/tunnel-access`]: { body: { ok: true } } })
-		renderAt(`${SETTINGS}?sec=connect`)
+		renderAt(`${SETTINGS}?part=app-db&sec=users`)
 		await userEvent.click(
 			await screen.findByRole('switch', { name: 'Allow developers to connect' }, { timeout: 5000 }),
 		)
@@ -337,21 +337,21 @@ describe("a database part's Settings", () => {
 
 	it('developers do not see the version change', async () => {
 		api('developer', PG)
-		renderAt(`${SETTINGS}?sec=parts`)
+		renderAt(`${SETTINGS}?part=app-db&sec=engine`)
 		expect(await screen.findByText('PostgreSQL 17', {}, { timeout: 5000 })).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Try on a copy' })).not.toBeInTheDocument()
 	})
 
 	it('developers read who may connect, without the switch', async () => {
 		api('developer', PG)
-		renderAt(`${SETTINGS}?sec=connect`)
+		renderAt(`${SETTINGS}?part=app-db&sec=users`)
 		expect(await screen.findByText('Only owners and admins', {}, { timeout: 5000 })).toBeInTheDocument()
 		expect(screen.queryByRole('switch', { name: 'Allow developers to connect' })).not.toBeInTheDocument()
 	})
 
 	it('admins cannot change the version; only owners can', async () => {
 		api('admin', PG)
-		renderAt(`${SETTINGS}?sec=parts`)
+		renderAt(`${SETTINGS}?part=app-db&sec=engine`)
 		expect(await screen.findByText('PostgreSQL 17', {}, { timeout: 5000 })).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Try on a copy' })).not.toBeInTheDocument()
 	})
@@ -360,7 +360,7 @@ describe("a database part's Settings", () => {
 		const msg =
 			'app-db has not started yet, so it has nothing to move. Change its version in its settings instead.'
 		api('owner', PG, { [`POST ${W}/databases/d1/upgrade`]: apiError(422, 'invalid', msg) })
-		renderAt(`${SETTINGS}?sec=parts`)
+		renderAt(`${SETTINGS}?part=app-db&sec=engine`)
 		await userEvent.click(await screen.findByRole('radio', { name: '18' }, { timeout: 5000 }))
 		await userEvent.click(screen.getByRole('button', { name: 'Try on a copy' }))
 		expect(await screen.findByText(msg)).toBeInTheDocument()
@@ -393,7 +393,7 @@ describe("a database part's Settings", () => {
 				},
 			},
 		})
-		renderAt(`${SETTINGS}?sec=parts`)
+		renderAt(`${SETTINGS}?part=app-db&sec=engine`)
 		expect(
 			await screen.findByText(
 				'PostgreSQL 18 tried on a copy did not match: table tasks has 2999 rows after the move, 3000 before. Nothing live changed.',
@@ -434,7 +434,7 @@ describe("a database part's Settings", () => {
 				return { status: 202, body: { upgrading: true, minutes: 6 } }
 			},
 		})
-		renderAt(`${SETTINGS}?sec=parts`)
+		renderAt(`${SETTINGS}?part=app-db&sec=engine`)
 		expect(
 			await screen.findByText(
 				'PostgreSQL 18 tried on a copy: the same rows in all 12 tables and the same answers. The move took about 3 minutes.',
@@ -452,7 +452,7 @@ describe("a database part's Settings", () => {
 
 	it('admins see how a try went, without Upgrade now', async () => {
 		api('admin', PG, { [`GET ${W}/services/d1/upgrade`]: { body: { run: RUN } } })
-		renderAt(`${SETTINGS}?sec=parts`)
+		renderAt(`${SETTINGS}?part=app-db&sec=engine`)
 		expect(
 			await screen.findByText(/PostgreSQL 18 tried on a copy/, {}, { timeout: 5000 }),
 		).toBeInTheDocument()
@@ -465,7 +465,7 @@ describe("a database part's Settings", () => {
 				body: { run: { ...RUN, kind: 'upgrade', state: 'running', took: 360000, endedAt: null } },
 			},
 		})
-		renderAt(`${SETTINGS}?sec=parts`)
+		renderAt(`${SETTINGS}?part=app-db&sec=engine`)
 		expect(
 			await screen.findByText(
 				'Upgrading its database to PostgreSQL 18: back in about 6 minutes.',
@@ -491,7 +491,7 @@ describe("a database part's Settings", () => {
 				},
 			},
 		)
-		renderAt(`${SETTINGS}?sec=parts`)
+		renderAt(`${SETTINGS}?part=app-db&sec=engine`)
 		expect(
 			await screen.findByText(
 				/Upgraded from PostgreSQL 17. The old data is kept until/,
@@ -508,7 +508,7 @@ describe("a database part's Settings", () => {
 
 	it('shows Redis settings for a Redis part, and no version change', async () => {
 		api('owner', { engine: 'redis', version: '8', redis: { policy: 'allkeys-lru', persistence: 'aof' } })
-		renderAt(`${SETTINGS}?sec=parts`)
+		renderAt(`${SETTINGS}?part=app-db&sec=engine`)
 		expect(await screen.findByText('allkeys-lru', {}, { timeout: 5000 })).toBeInTheDocument()
 		expect(screen.getByText('Every write (aof)')).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Try on a copy' })).not.toBeInTheDocument()

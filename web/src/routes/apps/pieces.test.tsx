@@ -93,7 +93,7 @@ describe('PartPanel', () => {
 		expect(screen.getByText(/No health check: only running is known/)).toBeInTheDocument()
 		expect(screen.getByRole('link', { name: 'Add a check' })).toHaveAttribute(
 			'href',
-			'/w1/apps/p1/settings?part=web',
+			'/w1/apps/p1/settings?part=web&sec=health',
 		)
 	})
 

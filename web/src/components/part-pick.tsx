@@ -23,6 +23,7 @@ export function PartPick({
 	value,
 	onChange,
 	counts = {},
+	everyLabel = 'Every part',
 }: {
 	label?: string
 	parts: PickPart[]
@@ -30,10 +31,12 @@ export function PartPick({
 	onChange: (v: string) => void
 	/** Shown beside each part's name when above zero, e.g. { telema: 3 }. */
 	counts?: Record<string, number>
+	/** What the first choice is called: "Every part", or "The app" on Settings. */
+	everyLabel?: string
 }) {
 	if (parts.length <= PART_ROW_MAX) {
 		const options: [string, ReactNode][] = [
-			[EVERY_PART, 'Every part'],
+			[EVERY_PART, everyLabel],
 			...parts.map((p): [string, ReactNode] => [
 				p.id,
 				counts[p.id] ? (
@@ -64,7 +67,9 @@ export function PartPick({
 				onChange={(e) => onChange(e.target.value)}
 				className="h-8 min-w-50 rounded-lg border border-line bg-surface px-2 text-ui text-ink"
 			>
-				<option value={EVERY_PART}>Every part ({parts.length})</option>
+				<option value={EVERY_PART}>
+					{everyLabel === 'Every part' ? `Every part (${parts.length})` : everyLabel}
+				</option>
 				{code.length > 0 && <optgroup label="Runs its code">{code.map(option)}</optgroup>}
 				{data.length > 0 && <optgroup label="Keeps its data">{data.map(option)}</optgroup>}
 			</select>

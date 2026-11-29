@@ -59,6 +59,8 @@ export type ServerFit = {
 	needMb: number
 	fits: boolean
 	why: string
+	/** Builds are turned off on this server, so an app built from its repository cannot go there (#780). */
+	buildsOff?: boolean
 }
 
 /** Reads a list the control server sent as null as an empty one (#897). */

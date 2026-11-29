@@ -170,26 +170,40 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 		},
 	]
 
-	const buildsSwitch: Line | null = b
-		? {
-				k: 'bon',
-				label: 'Build images on this server',
-				type: 'switch',
-				value: !b.off,
-				readonly: notAdmin,
-				apply: 'now',
-				tip: b.suggestOff
-					? `${s.name} has under 2 GB of memory. An idle builder keeps part of it from your apps, and a real build needs more than it has. Turn this off and build elsewhere, with GitHub Actions or on another server.`
-					: 'Off stops the builder and frees its memory. An app that builds from Git on this server must then be built elsewhere, with GitHub Actions or on another server, and deployed as a ready image.',
-				save: async (v) => {
-					await api(`${path}/build-limits`, { method: 'PUT', body: { off: !v } })
-					await refresh()
-				},
-			}
-		: null
+	// The switch is there even while the server's size is unknown: the action allows it (#1014).
+	const buildsSwitch: Line | null = {
+		k: 'bon',
+		label: 'Build images on this server',
+		type: 'switch',
+		value: !b?.off,
+		readonly: notAdmin,
+		apply: 'now',
+		tip: b?.suggestOff
+			? `${s.name} has under 2 GB of memory. An idle builder keeps part of it from your apps, and a real build needs more than it has. Turn this off and build elsewhere, with GitHub Actions or on another server.`
+			: 'Off stops the builder and frees its memory. An app that builds from Git on this server must then be built elsewhere, with GitHub Actions or on another server, and deployed as a ready image.',
+		save: async (v) => {
+			await api(`${path}/build-limits`, { method: 'PUT', body: { off: !v } })
+			await refresh()
+		},
+	}
+	// A small server says so where it can be seen, with one click to turn builds off (#1014).
+	const smallNotice: Line[] =
+		b?.suggestOff && !b.off && buildsSwitch?.save
+			? [
+					{
+						k: 'bsmall',
+						label: `${s.name} has under 2 GB of memory`,
+						type: 'action',
+						cta: 'Turn builds off',
+						readonly: notAdmin,
+						run: admin ? () => void buildsSwitch.save?.(false) : undefined,
+						tip: 'An idle builder keeps part of it from your apps, and a real build needs more than it has. Build elsewhere, with GitHub Actions or on another server.',
+					},
+				]
+			: []
 	const builds: Line[] = b?.off
 		? [
-				...(buildsSwitch ? [buildsSwitch] : []),
+				buildsSwitch,
 				{
 					k: 'boffnote',
 					label: 'Builds',
@@ -200,7 +214,8 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 			]
 		: b
 			? [
-					...(buildsSwitch ? [buildsSwitch] : []),
+					...smallNotice,
+					buildsSwitch,
 					{
 						k: 'bmem',
 						label: 'Memory for a build',
@@ -271,6 +286,7 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 					},
 				]
 			: [
+					buildsSwitch,
 					{
 						k: 'bwait',
 						label: 'Builds',

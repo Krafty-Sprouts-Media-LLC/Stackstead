@@ -664,3 +664,24 @@ func TestPush_ServerWithBuildsOffRefusesTheBuild(t *testing.T) {
 		t.Fatalf("%d builds reached a server that does not build", n)
 	}
 }
+
+// When Stackstead cannot read whether builds are on, it does not build on a
+// guess: the build step fails with a sentence, and no build reaches the
+// helper (#1014).
+func TestPush_UnreadableBuildSettingRefusesTheBuild(t *testing.T) {
+	g := setupGit(t)
+	if _, err := g.pool.Exec(context.Background(), `update servers set build_limits = '"unreadable"' where id = $1`, g.serverID(t)); err != nil {
+		t.Fatal(err)
+	}
+	ids, _ := g.onPush(t, "d-unreadable", push(commit('a')))
+	if len(ids) != 1 {
+		t.Fatalf("queued %d deployments, want 1", len(ids))
+	}
+	d := g.wait(t, ids[0])
+	if d.Status != deploys.StatusFailed || !strings.HasPrefix(d.FailedStep, "build:") || !strings.Contains(d.Reason, "could not check whether builds are turned on") {
+		t.Fatalf("deployment = %s at %q: %q, want a failed build step that says it could not check", d.Status, d.FailedStep, d.Reason)
+	}
+	if n := g.h.count(proto.JobBuild); n != 0 {
+		t.Fatalf("%d builds reached the helper on a guess", n)
+	}
+}
