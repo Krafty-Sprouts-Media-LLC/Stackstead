@@ -204,7 +204,9 @@ func (p PlatformRestore) Run(ctx context.Context, kit Kit, repo proto.Repo, at t
 	}()
 	if err := p.LoadDump(ctx, pr); err != nil {
 		_ = pr.CloseWithError(err)
-		<-dumpErr
+		if derr := <-dumpErr; derr != nil {
+			p.logf("reading the database backup also stopped: %v", derr)
+		}
 		return PlatformRestored{}, fmt.Errorf("could not load the database backup: %w", err)
 	}
 	if err := <-dumpErr; err != nil {

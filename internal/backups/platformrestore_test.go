@@ -25,6 +25,7 @@ var testMaster = bytes.Repeat([]byte{7}, 32)
 
 // testKey is made, not written out, so no secret scanner reads it as a real key.
 var testKey = strings.Repeat("ab", 32)
+
 const testRepo = "s3:https://storage.example.com/bucket/stackstead/platform"
 
 func TestParseKitReadsWhatPlatformKitWrites(t *testing.T) {

@@ -249,7 +249,7 @@ func TestControlScript_RestoreFromKit(t *testing.T) {
 	migrate := strings.Index(s[restore:], `run_brain "$BIN" migrate`)
 	link := at(`LINK=$(run_brain "$BIN" setup-link)`)
 	rebuilt := at("Your control server is rebuilt")
-	if !(check < pg && pg < env && env < restore && restore < chown && migrate > 0 && rebuilt < link) {
+	if check >= pg || pg >= env || env >= restore || restore >= chown || migrate <= 0 || rebuilt >= link {
 		t.Fatalf("order: check %d, postgres %d, env %d, restore %d, chown %d, migrate +%d, rebuilt %d, link %d", check, pg, env, restore, chown, migrate, rebuilt, link)
 	}
 	for _, want := range []string{
