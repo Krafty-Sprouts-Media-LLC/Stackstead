@@ -344,6 +344,7 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 		// The builder follows the limits in the background: replacing its
 		// container waits for running builds, and healing must not.
 		r.Builder.Set(d.Builds, d.ServerName)
+		r.Builder.SetOff(d.BuildsOff)
 		r.Builder.Kick(ctx)
 	}
 

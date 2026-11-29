@@ -151,6 +151,9 @@ func buildsJSON(x servers.Server) map[string]any {
 		"defaults":       servers.DefaultBuildLimits(x.CPUCount, x.MemTotalBytes, x.DiskTotalBytes),
 		"cacheUsedBytes": x.BuildCacheBytes,
 		"running":        []any{},
+		// off: builds are turned off here; suggestOff: it is small enough that they should be (#780).
+		"off":        servers.BuildsOff(x),
+		"suggestOff": servers.SuggestBuildsOff(x),
 	}
 }
 
@@ -232,7 +235,7 @@ func (s *server) setBuildLimits(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := map[string]any{}
-	for _, k := range []string{"cpu", "memoryBytes", "slots", "cacheBytes"} {
+	for _, k := range []string{"cpu", "memoryBytes", "slots", "cacheBytes", "off"} {
 		if v, ok := body[k]; ok && v != nil {
 			in[k] = v
 		}

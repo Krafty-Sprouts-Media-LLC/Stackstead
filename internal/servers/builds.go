@@ -47,10 +47,43 @@ type BuildLimits struct {
 // SavedBuildLimits is the limits someone chose for a server. A nil field
 // follows the default for the server's size.
 type SavedBuildLimits struct {
+	// Off is set when builds are turned off on the server (#780): no builder
+	// runs and its memory is free for the apps. The other limits stay saved.
+	Off         *bool    `json:"off,omitempty"`
 	CPU         *float64 `json:"cpu,omitempty"`
 	MemoryBytes *int64   `json:"memoryBytes,omitempty"`
 	Slots       *int     `json:"slots,omitempty"`
 	CacheBytes  *int64   `json:"cacheBytes,omitempty"`
+}
+
+// smallServer is the memory under which turning builds off is suggested: a
+// real build needs a few GB, and an idle builder takes memory from the apps.
+const smallServer = 2 * gib
+
+// BuildsOff reports whether builds are turned off on s.
+func BuildsOff(s Server) bool {
+	return s.SavedBuildLimits != nil && s.SavedBuildLimits.Off != nil && *s.SavedBuildLimits.Off
+}
+
+// SuggestBuildsOff reports whether to suggest turning builds off on s: its
+// memory is known, is under 2 GB and builds are still on.
+func SuggestBuildsOff(s Server) bool {
+	return !BuildsOff(s) && s.MemTotalBytes > 0 && s.MemTotalBytes < smallServer
+}
+
+// NoBuildsSentence is what someone is told when an image would be built on a
+// server that does not build (#780).
+func NoBuildsSentence(name string) string {
+	return name + " does not build images: builds are turned off here. Build the image elsewhere, with GitHub Actions or on another server, and deploy that, or turn builds on in this server's Settings."
+}
+
+// BuildsOffOn reports whether builds are turned off on a server, and its name.
+func BuildsOffOn(ctx context.Context, q db.Querier, serverID uuid.UUID) (off bool, name string, err error) {
+	s, err := scan(q.QueryRow(ctx, `select `+cols+` from servers where id = $1`, serverID))
+	if err != nil {
+		return false, "", err
+	}
+	return BuildsOff(s), s.Name, nil
 }
 
 // DefaultBuildLimits works the build limits out from a server's size: half
@@ -111,6 +144,7 @@ func registerBuildActions(reg *actions.Registry, d ActionDeps) {
 				MemoryBytes *int64
 				Slots       *int
 				CacheBytes  *int64
+				Off         *bool
 			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
@@ -119,10 +153,11 @@ func registerBuildActions(reg *actions.Registry, d ActionDeps) {
 			if err != nil {
 				return actions.Result{}, err
 			}
-			if in.CPU == nil && in.MemoryBytes == nil && in.Slots == nil && in.CacheBytes == nil {
-				return actions.Result{}, &ErrInvalid{"Say which build limit to change: CPUs, memory, build slots or build cache."}
+			if in.CPU == nil && in.MemoryBytes == nil && in.Slots == nil && in.CacheBytes == nil && in.Off == nil {
+				return actions.Result{}, &ErrInvalid{"Say which build limit to change: builds on or off, CPUs, memory, build slots or build cache."}
 			}
-			if s.CPUCount <= 0 || s.MemTotalBytes <= 0 || s.DiskTotalBytes <= 0 {
+			onlyOff := in.Off != nil && in.CPU == nil && in.MemoryBytes == nil && in.Slots == nil && in.CacheBytes == nil
+			if !onlyOff && (s.CPUCount <= 0 || s.MemTotalBytes <= 0 || s.DiskTotalBytes <= 0) {
 				return actions.Result{}, &ErrInvalid{s.Name + " has not connected yet, so its size is not known. Set its build limits after its helper connects."}
 			}
 			if msg := checkBuildLimits(s, in.CPU, in.MemoryBytes, in.Slots, in.CacheBytes); msg != "" {
@@ -146,6 +181,10 @@ func registerBuildActions(reg *actions.Registry, d ActionDeps) {
 			if in.CacheBytes != nil {
 				saved.CacheBytes = in.CacheBytes
 			}
+			wasOff := BuildsOff(s)
+			if in.Off != nil {
+				saved.Off = in.Off
+			}
 			raw, err := json.Marshal(saved)
 			if err != nil {
 				return actions.Result{}, err
@@ -157,7 +196,13 @@ func registerBuildActions(reg *actions.Registry, d ActionDeps) {
 			after := EffectiveBuildLimits(s)
 
 			summary := "Saved build limits on " + s.Name + " at the values builds already use."
-			if diff := buildLimitChanges(before, after); len(diff) > 0 {
+			if nowOff := BuildsOff(s); nowOff != wasOff {
+				if nowOff {
+					summary = "Turned builds off on " + s.Name + ". Its builder stops once running builds finish and its memory is free for the apps. Apps that build from Git here must build elsewhere."
+				} else {
+					summary = "Turned builds on on " + s.Name + ". Its builder starts again."
+				}
+			} else if diff := buildLimitChanges(before, after); len(diff) > 0 {
 				summary = "Changed build limits on " + s.Name + ": " + strings.Join(diff, ", ") + ". The next builds use them."
 			}
 			return actions.Result{
@@ -334,14 +379,17 @@ func countOf(n float64, noun string) string {
 // name, for the messages it writes, and the limits builds run within. The
 // limits are nil while the server's size is not known (its helper has not
 // connected yet), so nothing builds on a guess.
-func HelperBuilds(ctx context.Context, q db.Querier, serverID uuid.UUID) (name string, limits *proto.BuildLimits, err error) {
+func HelperBuilds(ctx context.Context, q db.Querier, serverID uuid.UUID) (name string, limits *proto.BuildLimits, off bool, err error) {
 	s, err := scan(q.QueryRow(ctx, `select `+cols+` from servers where id = $1`, serverID))
 	if err != nil {
-		return "", nil, err
+		return "", nil, false, err
+	}
+	if BuildsOff(s) {
+		return s.Name, nil, true, nil
 	}
 	l := EffectiveBuildLimits(s)
 	if l.MemoryBytes <= 0 || l.CacheBytes <= 0 {
-		return s.Name, nil, nil
+		return s.Name, nil, false, nil
 	}
-	return s.Name, &proto.BuildLimits{CPU: l.CPU, MemoryBytes: l.MemoryBytes, CacheBytes: l.CacheBytes, Slots: l.Slots}, nil
+	return s.Name, &proto.BuildLimits{CPU: l.CPU, MemoryBytes: l.MemoryBytes, CacheBytes: l.CacheBytes, Slots: l.Slots}, false, nil
 }

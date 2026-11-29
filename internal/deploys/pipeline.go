@@ -25,6 +25,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
@@ -494,6 +495,11 @@ func (r *deployRun) buildOne(ctx context.Context, p Plan, server uuid.UUID, arch
 		r.log("The image of %s built before is no longer on the server, so it is built again", p.Service.Name)
 		b.Digest = ""
 		r.setImage(id, b)
+	}
+	// A server where builds are turned off never builds: say so and where to
+	// build instead, before anything is cloned (#780).
+	if off, name, err := servers.BuildsOffOn(ctx, r.e.d.Pool, server); err == nil && off {
+		return r.failStep(ctx, key, servers.NoBuildsSentence(name))
 	}
 	gh := r.e.d.GitHub
 	if gh == nil {

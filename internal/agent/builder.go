@@ -130,6 +130,7 @@ type Builder struct {
 	exclWaiting  int           // recreates and clean-ups waiting for the builds to end
 	tainted      bool          // the container ran out of memory: recreate it before the next build
 	kicking      bool          // a background Ensure runs
+	off          bool          // builds are turned off on this server (#780)
 	kickAgain    bool          // and another was asked for meanwhile
 	measuring    bool          // a background cache measurement runs
 	used         int64         // the build cache's size when last measured
@@ -173,6 +174,32 @@ func (b *Builder) settings() (proto.BuildLimits, string) {
 
 // buildsOn reports whether limits let a server build at all.
 func buildsOn(l proto.BuildLimits) bool { return l.MemoryBytes > 0 && l.CacheBytes > 0 }
+
+// notBuilding is what a build is refused with on a server where builds are
+// turned off (#780).
+func notBuilding(server string) error {
+	return sentence(server + " does not build images: builds are turned off here. Build the image elsewhere, with GitHub Actions or on another server, and deploy that, or turn builds on in this server's Settings.")
+}
+
+// refused is why a build cannot run now: builds are off, or the server's
+// limits have not arrived yet. The caller has seen !buildsOn(limits).
+func (b *Builder) refused(server string) error {
+	b.mu.Lock()
+	off := b.off
+	b.mu.Unlock()
+	if off {
+		return notBuilding(server)
+	}
+	return notSetUp(server)
+}
+
+// SetOff says whether builds are turned off on this server (#780). Like Set,
+// it takes effect at the next Ensure.
+func (b *Builder) SetOff(off bool) {
+	b.mu.Lock()
+	b.off = off
+	b.mu.Unlock()
+}
 
 func notSetUp(server string) error {
 	return sentence(server + " is not set up for builds yet. Try again in a minute; the control server sends its build limits when the helper connects.")
@@ -422,7 +449,7 @@ func (b *Builder) Slot(ctx context.Context) (func(), error) {
 	for {
 		limits, server := b.settings()
 		if !buildsOn(limits) {
-			return nil, notSetUp(server)
+			return nil, b.refused(server)
 		}
 		if err := b.Ensure(ctx); err != nil {
 			return nil, err
@@ -562,7 +589,7 @@ func (b *Builder) Tick(ctx context.Context, now time.Time) {
 func (b *Builder) Clear(ctx context.Context) (int64, error) {
 	limits, server := b.settings()
 	if !buildsOn(limits) {
-		return 0, notSetUp(server)
+		return 0, b.refused(server)
 	}
 	release, err := b.exclusive(ctx)
 	if err != nil {

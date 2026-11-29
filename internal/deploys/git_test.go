@@ -642,3 +642,25 @@ func TestForWorkspace_ListsWithoutLogs(t *testing.T) {
 		t.Fatal("one deployment should still read its log")
 	}
 }
+
+// A server where builds are turned off never builds: a Git deploy there fails
+// at the build step with a sentence that says where to build instead, and no
+// build job reaches the helper (#780).
+func TestPush_ServerWithBuildsOffRefusesTheBuild(t *testing.T) {
+	g := setupGit(t)
+	if _, err := g.pool.Exec(context.Background(), `update servers set build_limits = '{"off": true}' where id = $1`, g.serverID(t)); err != nil {
+		t.Fatal(err)
+	}
+	ids, _ := g.onPush(t, "d-off", push(commit('a')))
+	if len(ids) != 1 {
+		t.Fatalf("queued %d deployments, want 1", len(ids))
+	}
+	d := g.wait(t, ids[0])
+	if d.Status != deploys.StatusFailed || !strings.HasPrefix(d.FailedStep, "build:") ||
+		!strings.Contains(d.Reason, "does not build images") || !strings.Contains(d.Reason, "GitHub Actions or on another server") {
+		t.Fatalf("deployment = %s at %q: %q, want a failed build step that says to build elsewhere", d.Status, d.FailedStep, d.Reason)
+	}
+	if n := g.h.count(proto.JobBuild); n != 0 {
+		t.Fatalf("%d builds reached a server that does not build", n)
+	}
+}
