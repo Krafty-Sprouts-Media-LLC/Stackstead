@@ -86,6 +86,9 @@ type restoreDetail struct {
 	Suffix  string    `json:"suffix"`
 	Server  uuid.UUID `json:"server"`
 	Members []member  `json:"members"`
+	// Skip are the members (by live id) unticked at Apply: their live data,
+	// settings and undo points are left exactly as they were (#866).
+	Skip []uuid.UUID `json:"skip,omitempty"`
 	// UndoRuns and Replaced are what an apply leaves for undo (Task 12).
 	UndoRuns []uuid.UUID       `json:"undoRuns,omitempty"`
 	Replaced []string          `json:"replaced,omitempty"`

@@ -44,11 +44,34 @@ const replacedKeep = 7 * 24 * time.Hour
 // RestoreUndone is a restore whose apply was undone.
 const RestoreUndone = "undone"
 
+// putBack are the members an apply puts back: all of them, less any
+// unticked at Apply (#866).
+func (x Restore) putBack() []member {
+	var out []member
+	for _, m := range x.detail.Members {
+		if !slices.Contains(x.detail.Skip, m.Live) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// skipped are the members unticked at Apply.
+func (x Restore) skipped() []member {
+	var out []member
+	for _, m := range x.detail.Members {
+		if slices.Contains(x.detail.Skip, m.Live) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
 // switching are the members whose live service moves to restored volumes:
 // an app whose files were restored, and every database.
 func (x Restore) switching() []member {
 	var out []member
-	for _, m := range x.detail.Members {
+	for _, m := range x.putBack() {
 		if m.Kind == "database" || m.Points[PartVolumes] != "" {
 			out = append(out, m)
 		}
@@ -197,7 +220,7 @@ func (d *Deps) saveDetail(ctx context.Context, q db.Querier, id uuid.UUID, detai
 func (d *Deps) undoPoints(ctx context.Context, x Restore) ([]uuid.UUID, error) {
 	s := &Scheduler{d: d}
 	var ids []uuid.UUID
-	for _, m := range x.detail.Members {
+	for _, m := range x.putBack() { // a part left unticked changes nothing, so needs no undo point
 		for _, part := range m.Parts {
 			r := Run{WorkspaceID: x.WorkspaceID, ServiceID: m.Live, StorageID: x.StorageID, ServerID: x.detail.Server, Part: part,
 				Trigger: "undo", Status: RunRunning, QueuedAt: d.now()}
@@ -305,7 +328,8 @@ func (d *Deps) apply(ctx context.Context, id uuid.UUID, actor actions.Actor) {
 	// 2. The restored settings, read before anything changes.
 	var restored json.RawMessage
 	main := x.detail.Members[0]
-	if snap := main.Points[PartSettings]; snap != "" {
+	// The restored settings are the main member's: they come back only when it is put back.
+	if snap := main.Points[PartSettings]; snap != "" && !slices.Contains(x.detail.Skip, main.Live) {
 		res, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: snap, Parts: []string{PartSettings}})
 		if err != nil {
 			back("Could not read the restored settings, so nothing live changed: " + sentence(err))
@@ -364,6 +388,24 @@ func (d *Deps) apply(ctx context.Context, id uuid.UUID, actor actions.Actor) {
 			return
 		}
 	}
+	// The restored volumes of a part left unticked are never used: they go
+	// now, so they don't fill the disk (never one a put-back part uses).
+	if skipped := x.skipped(); len(skipped) > 0 {
+		using := map[string]bool{}
+		for _, to := range x.renames() {
+			using[to] = true
+		}
+		var vols []string
+		for _, m := range skipped {
+			for _, v := range m.Volumes {
+				if !using[v] {
+					vols = append(vols, v)
+				}
+			}
+		}
+		slices.Sort(vols)
+		d.removeVolumes(ctx, x.WorkspaceID, x.detail.Server, slices.Compact(vols))
+	}
 	// 5. Restored settings come back as changes waiting to deploy.
 	if restored != nil {
 		var env uuid.UUID
@@ -388,7 +430,7 @@ func (d *Deps) apply(ctx context.Context, id uuid.UUID, actor actions.Actor) {
 
 func memberNames(x Restore) []string {
 	var out []string
-	for _, m := range x.detail.Members {
+	for _, m := range x.putBack() {
 		out = append(out, m.Name)
 	}
 	return out
@@ -510,6 +552,9 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
 			var in struct {
 				ID uuid.UUID `json:"id"`
+				// Parts are the live ids of the members to put back; none
+				// given puts back every one (#866).
+				Parts []uuid.UUID `json:"parts"`
 			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
@@ -524,6 +569,26 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 			}
 			if x.State != RestoreReady {
 				return actions.Result{}, actions.Invalid("This restore can't be applied now: it is " + x.State + ".")
+			}
+			x.detail.Skip = nil
+			if len(in.Parts) > 0 {
+				for _, p := range in.Parts {
+					if !slices.ContainsFunc(x.detail.Members, func(m member) bool { return m.Live == p }) {
+						return actions.Result{}, actions.Invalid("A part to put back is not part of this restore.")
+					}
+				}
+				for _, m := range x.detail.Members {
+					if !slices.Contains(in.Parts, m.Live) {
+						x.detail.Skip = append(x.detail.Skip, m.Live)
+					}
+				}
+			}
+			skip, _ := json.Marshal(x.detail.Skip)
+			if x.detail.Skip == nil {
+				skip = []byte("[]")
+			}
+			if _, err := tx.Exec(ctx, `update restores set detail = jsonb_set(detail, '{skip}', $2::jsonb) where id = $1`, x.ID, string(skip)); err != nil {
+				return actions.Result{}, err
 			}
 			ps, err := plan(ctx, tx, x)
 			if err != nil {
