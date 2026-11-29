@@ -179,9 +179,14 @@ describe('project sections (backups, shared variables, settings)', () => {
 
 	it('admin renames the app but cannot delete it, owner can', async () => {
 		api('admin', [booking])
+		renderAt('/w1/apps/p1/settings')
+		// Renaming is General's, not the Danger zone's (ruling 2026-11-29).
+		await screen.findByRole('region', { name: 'General' })
+		expect(screen.getByRole('button', { name: 'Change Name' })).toBeInTheDocument()
+		cleanup()
 		renderAt('/w1/apps/p1/settings?sec=danger')
 		await screen.findByRole('region', { name: 'Danger zone' })
-		expect(screen.getByRole('button', { name: 'Change Name of the app' })).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Change Name' })).not.toBeInTheDocument()
 		const line = document.getElementById('set-deleteApp') as HTMLElement
 		expect(within(line).getByRole('button', { name: 'Delete' })).toBeDisabled()
 	})
@@ -219,11 +224,15 @@ describe('project sections (backups, shared variables, settings)', () => {
 		expect(danger.textContent).toContain('Delete Booking')
 		expect(danger.textContent).not.toMatch(/Delete app|Delete the part|app: name/)
 		cleanup()
-		renderAt('/w1/apps/p1/settings?sec=parts')
-		const parts = await screen.findByRole('region', { name: 'Parts & resources' })
-		expect(within(parts).getByText('Delete the part app')).toBeInTheDocument()
-		expect(within(parts).getByText('app: name')).toBeInTheDocument()
-		expect(parts.textContent).not.toContain('Delete Booking')
+		// The part has its own Settings, picked beside The app: its own Name and its own Delete.
+		renderAt('/w1/apps/p1/settings?part=app')
+		const run = await screen.findByRole('region', { name: 'How it runs' })
+		expect(within(run).getByText('Name')).toBeInTheDocument()
+		cleanup()
+		renderAt('/w1/apps/p1/settings?part=app&sec=danger')
+		const own = await screen.findByRole('region', { name: 'Danger zone' })
+		expect(within(own).getByText('Delete app')).toBeInTheDocument()
+		expect(own.textContent).not.toContain('Delete Booking')
 	})
 
 	it('an owner deletes the app from Danger zone', async () => {
@@ -242,7 +251,7 @@ describe('project sections (backups, shared variables, settings)', () => {
 		const calls = api('owner', [empty], {
 			'DELETE /api/v1/workspaces/w1/projects/p1': { body: { ok: true } },
 		})
-		renderAt('/w1/apps/p1/settings')
+		renderAt('/w1/apps/p1/settings?sec=danger')
 		await screen.findByRole('region', { name: 'Danger zone' })
 		const line = document.getElementById('set-deleteApp') as HTMLElement
 		await userEvent.click(within(line).getByRole('button', { name: 'Delete' }))

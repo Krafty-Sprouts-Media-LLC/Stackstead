@@ -44,7 +44,7 @@ export function RunsTab({ s }: { s: Service }) {
 					action={
 						atLeast(w.role, 'developer') && (
 							<Go
-								href={`/${w.id}/apps/${appKey(s.projectId)}/settings?part=${s.name}&sec=jobs`}
+								href={`/${w.id}/apps/${appKey(s.projectId)}/settings?part=${s.name}&sec=run`}
 								className="inline-flex h-8 items-center rounded-lg border border-line-strong bg-surface px-3 text-ui font-medium hover:bg-sunken"
 							>
 								Set a schedule

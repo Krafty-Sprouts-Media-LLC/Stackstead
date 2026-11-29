@@ -34,6 +34,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { cn } from '@/lib/utils'
 import {
 	andList,
+	changeName,
 	changesWord,
 	effects,
 	endFollow,
@@ -485,8 +486,8 @@ function Review(p: ReviewProps) {
 						<div className="mb-3 flex gap-2 rounded-lg bg-brand-soft px-3 py-2.5 text-note">
 							<InfoIcon className="mt-0.5 size-3.5 shrink-0 text-brand" aria-hidden />
 							<span>
-								Something changed since you opened this: {andList(fresh.map((r) => r.target))}. The list below
-								is up to date.
+								Something changed since you opened this: {andList(fresh.map(changeName))}. The list below is
+								up to date.
 							</span>
 						</div>
 					)}
@@ -501,7 +502,7 @@ function Review(p: ReviewProps) {
 											key={r.id}
 											r={r}
 											busy={p.busy}
-											onUndo={() => p.onDiscard([r.id], `Undone. ${r.target} is back to what is live.`)}
+											onUndo={() => p.onDiscard([r.id], `Undone. ${changeName(r)} is back to what is live.`)}
 										/>
 									))}
 								</ul>
@@ -606,7 +607,7 @@ function Change({ r, busy, onUndo }: { r: StagedChange; busy: string | null; onU
 		<li className="flex items-center gap-2.5 border-t border-line py-2.5">
 			<div className="min-w-0 flex-1">
 				<p className={cn('text-ui font-medium', r.kind === 'variable' && 'font-mono text-note')}>
-					{r.target}
+					{changeName(r)}
 				</p>
 				<p className="mt-0.5 text-note break-words text-ink-3">
 					{r.kind === 'service' ? (
@@ -624,7 +625,13 @@ function Change({ r, busy, onUndo }: { r: StagedChange; busy: string | null; onU
 				</p>
 			</div>
 			{r.kind !== 'service' && (
-				<Button size="xs" variant="ghost" disabled={!!busy} aria-label={`Undo ${r.target}`} onClick={onUndo}>
+				<Button
+					size="xs"
+					variant="ghost"
+					disabled={!!busy}
+					aria-label={`Undo ${changeName(r)}`}
+					onClick={onUndo}
+				>
 					{busy === r.id ? <Spinner data-icon="inline-start" /> : <Undo2Icon data-icon="inline-start" />}
 					Undo
 				</Button>

@@ -1,7 +1,7 @@
 // Tests for the service page (Task 25): roles hide what they cannot use,
 // secrets show only "set", the staged bar counts and discards, deploys show
 // pre-deploy problems first, and the trigger log says why a deploy was ignored.
-import { screen, waitFor, within } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '@/api/types'
@@ -378,18 +378,24 @@ describe('service page', () => {
 				},
 			},
 		})
-		renderAt('/w1/apps/p1/settings?part=s1&sec=deploys')
+		renderAt('/w1/apps/p1/settings?sec=deploys')
 		await userEvent.click(await screen.findByRole('button', { name: 'In booking' }))
 		expect(await screen.findByDisplayValue('php artisan migrate --force')).toBeInTheDocument()
 		expect(screen.getByDisplayValue('v2.*')).toBeInTheDocument()
 	})
-	it('Deploy behaviour and Danger zone carry the drawing’s lines, the unbuilt ones as Coming soon', async () => {
+	it('Deploy behaviour and the part’s Danger zone draw only what is built: no Coming soon', async () => {
 		api('owner')
-		renderAt('/w1/apps/p1/settings?part=s1&sec=deploys')
-		const replace = await screen.findByText('A newer push replaces an older one')
-		expect(replace.closest('.border-b, [class*=border]')).toHaveTextContent('Coming soon')
+		renderAt('/w1/apps/p1/settings?sec=deploys')
+		const deploys = await screen.findByRole('region', { name: 'Deploy behaviour' })
+		expect(within(deploys).getByText('Deploy group, release step, registry watching')).toBeInTheDocument()
+		expect(screen.queryByText('A newer push replaces an older one')).not.toBeInTheDocument()
+		expect(document.body.textContent).not.toContain('Coming soon')
+		cleanup()
 		renderAt('/w1/apps/p1/settings?part=s1&sec=danger')
-		expect(await screen.findByText('Stop every part')).toBeInTheDocument()
+		const danger = await screen.findByRole('region', { name: 'Danger zone' })
+		expect(within(danger).getByText('Delete booking-api')).toBeInTheDocument()
+		expect(screen.queryByText('Stop every part')).not.toBeInTheDocument()
+		expect(document.body.textContent).not.toContain('Coming soon')
 	})
 	it('Reaching it holds the health check and the ports, and nothing else', async () => {
 		api('developer')
@@ -401,9 +407,9 @@ describe('service page', () => {
 
 	it('each Setup address shows its own section', async () => {
 		api('developer')
-		renderAt('/w1/apps/p1/settings?part=s1&sec=parts')
-		const parts = await screen.findByRole('region', { name: 'Parts & resources' })
-		expect(within(parts).getByText('booking-api: copies')).toBeInTheDocument()
+		renderAt('/w1/apps/p1/settings?part=s1&sec=size')
+		const parts = await screen.findByRole('region', { name: 'Memory, CPU & copies' })
+		expect(within(parts).getByText('Copies')).toBeInTheDocument()
 		expect(screen.queryByRole('region', { name: 'Health & restarts' })).not.toBeInTheDocument()
 	})
 
@@ -436,11 +442,11 @@ describe('service page', () => {
 })
 
 describe('a service, final review', () => {
-	it('the schedule is a line in Scheduled jobs', async () => {
+	it('the schedule is a line in the part’s How it runs', async () => {
 		api('developer')
-		renderAt('/w1/apps/p1/settings?part=s1&sec=jobs')
-		const jobs = await screen.findByRole('region', { name: 'Scheduled jobs' })
-		expect(within(jobs).getByText('Run booking-api on a schedule')).toBeInTheDocument()
+		renderAt('/w1/apps/p1/settings?part=s1&sec=run')
+		const jobs = await screen.findByRole('region', { name: 'How it runs' })
+		expect(within(jobs).getByText('Run on a schedule')).toBeInTheDocument()
 		expect(within(jobs).getByText('Not scheduled: kept running')).toBeInTheDocument()
 	})
 })

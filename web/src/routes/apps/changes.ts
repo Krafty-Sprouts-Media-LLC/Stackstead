@@ -40,6 +40,32 @@ export function tabMarks(rows: StagedChange[]): { variables: boolean; settings: 
 	}
 }
 
+/** A part's setting, as the Settings page words it (its key is what the server keeps). */
+const SETTING_WORDS: Record<string, string> = {
+	command: 'Start command',
+	port: 'Listens on',
+	user: 'Run as user',
+	memoryBytes: 'Memory',
+	shmBytes: 'Shared memory',
+	replicas: 'Copies',
+	cpu: 'CPU limit',
+	health: 'Health check',
+	stopGrace: 'Time to finish before stopping',
+	oneCopyAtATime: 'No downtime',
+	schedule: 'Run on a schedule',
+	tag: 'Version (tag)',
+	image: 'Image',
+}
+
+/**
+ * A change named for its part, as the changes bar and Review say it: "Web ·
+ * Start command". A variable keeps its own name; a change with no part too.
+ */
+export function changeName(r: StagedChange): string {
+	if (r.kind === 'variable' || !r.serviceName) return r.target
+	return `${r.serviceName} · ${SETTING_WORDS[r.target] ?? r.target}`
+}
+
 /** "1 change" or "3 changes". */
 export const changesWord = (n: number) => `${n} change${n === 1 ? '' : 's'}`
 

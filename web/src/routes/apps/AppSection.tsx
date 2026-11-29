@@ -1,6 +1,6 @@
 // An app's own sections, v6: Variables (shared by its parts) and
-// Settings (environments, each environment's branch, renaming and deleting;
-// a database part's own settings when one is chosen, ruling 2026-11-24),
+// Settings (the app's own groups, or a part's when one is chosen with the
+// part picker, The app first; ruling 2026-11-29),
 // under the same header and tabs as its Overview. The environment shown is
 // kept in the address as ?env=<name>. Owners and admins add environments and
 // rename the app; only owners delete it (project.delete needs the owner role).
@@ -258,9 +258,7 @@ function AppSectionView({
 						hasCache={!!current?.services.some((x) => x.kind === 'database' && /redis|valkey/i.test(x.image))}
 					/>
 				)}
-				{section === 'settings' && current && (
-					<AppSettingsPane p={p} env={current} sec={sec ?? (part ? 'parts' : undefined)} />
-				)}
+				{section === 'settings' && current && <AppSettingsPane p={p} env={current} sec={sec} part={part} />}
 			</div>
 		</div>
 	)
