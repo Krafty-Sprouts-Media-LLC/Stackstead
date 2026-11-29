@@ -48,8 +48,11 @@ export function groupOf(v: VarEntry): Group {
 	return 'yours'
 }
 
-/** The parts a variable reaches, by what the server says (#900). A variable with no scope gets one from its place. */
-export function scopeOf(v: VarEntry): 'all' | 'parts' | 'part' {
+/**
+ * The parts a variable reaches, by what the server says (#900). A variable with
+ * no scope gets one from its place. 'none': limited only to parts since removed.
+ */
+export function scopeOf(v: VarEntry): 'all' | 'parts' | 'part' | 'none' {
 	if (v.scope) return v.scope
 	if (v.serviceId) return 'part'
 	return v.limitedTo?.length ? 'parts' : 'all'
@@ -63,7 +66,8 @@ export function partView(all: VarEntry[], partId: string): VarEntry[] {
 	const reaches = all.filter(
 		(v) =>
 			v.serviceId === partId ||
-			(v.serviceId == null && (scopeOf(v) === 'all' || (v.limitedTo ?? []).includes(partId))),
+			(v.serviceId == null &&
+				(scopeOf(v) === 'all' || (scopeOf(v) === 'parts' && (v.limitedTo ?? []).includes(partId)))),
 	)
 	return reaches.filter(
 		(v) => !(v.serviceId == null && reaches.some((o) => o.serviceId === partId && o.name === v.name)),
@@ -79,6 +83,8 @@ export function appliesText(v: VarEntry, names: Map<string, string>): string | n
 			return `${names.get(v.serviceId ?? '') ?? 'One part'} only`
 		case 'parts':
 			return `${(v.limitedTo ?? []).map((id) => names.get(id) ?? 'A part').join(', ')} only`
+		case 'none':
+			return 'No part gets it: the parts it was for were removed. Delete it, or add it again for the parts that need it.'
 	}
 }
 
@@ -91,6 +97,8 @@ export function reachNames(v: VarEntry, runs: PartRef[]): string[] {
 			return runs.filter((p) => (v.limitedTo ?? []).includes(p.id)).map((p) => p.name)
 		case 'part':
 			return runs.filter((p) => p.id === v.serviceId).map((p) => p.name)
+		case 'none':
+			return []
 	}
 }
 
@@ -361,7 +369,7 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 				secret: v.secret,
 				...(v.asFile ? { asFile: v.asFile } : {}),
 				...(scopeOf(v) === 'part' && v.serviceId ? { serviceId: v.serviceId } : {}),
-				...(scopeOf(v) === 'parts' ? { limitedTo: v.limitedTo ?? [] } : {}),
+				...(scopeOf(v) === 'parts' || scopeOf(v) === 'none' ? { limitedTo: v.limitedTo ?? [] } : {}),
 			})
 			setEditing(null)
 			await refresh()

@@ -101,8 +101,8 @@ export type VarEntry = {
 	value?: string
 	asFile?: string
 	limitedTo?: string[]
-	/** Which parts reach it: every part, some named parts, or one part (#900). */
-	scope?: 'all' | 'parts' | 'part'
+	/** Which parts reach it: every part, some named parts, one part (#900), or none (its parts were removed). */
+	scope?: 'all' | 'parts' | 'part' | 'none'
 	/** Copied from the repository's example file (Add an app). */
 	fromExample?: boolean
 	version: number
