@@ -32,6 +32,7 @@ import { Go } from '@/components/link'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { when } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { versionLabel } from '@/lib/version'
 import { STEP_LABEL, stepLog, stepsQuery } from '@/routes/deployments/model'
 import { RollbackTag } from '@/routes/services/rollback'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
@@ -212,7 +213,7 @@ function Line({
 	})
 	const key = replaced ? 'replaced' : d.status
 	const st = STATE[key]
-	const title = d.commitMessage || d.label || d.tag
+	const title = d.commitMessage || d.label || versionLabel(d.tag)
 	const app = d.environmentName === 'production' ? d.projectName : `${d.projectName} · ${d.environmentName}`
 	const run = isRunning(d)
 	return (
@@ -365,9 +366,7 @@ export function DeploymentsPage() {
 				onOpenChange={(o) => !o && setBack(null)}
 				destructive={false}
 				title={
-					back
-						? `Roll ${back.serviceNames[0]} back to ${back.commit ? back.commit.slice(0, 7) : back.tag}?`
-						: 'Roll back?'
+					back ? `Roll ${back.serviceNames[0]} back to ${versionLabel(back.tag, back.commit)}?` : 'Roll back?'
 				}
 				desc={
 					<>

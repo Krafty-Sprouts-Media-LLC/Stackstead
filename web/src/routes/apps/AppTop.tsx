@@ -8,7 +8,7 @@ import { EllipsisIcon, ExternalLinkIcon, RocketIcon, ServerIcon, SparklesIcon } 
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { alertsQuery } from '@/api/alerts'
-import { appMapQuery } from '@/api/app-map'
+import { appMapQuery, DATA_ROLES } from '@/api/app-map'
 import { type Project, projectNotesQuery, stagedQuery, workspaceDeploymentsQuery } from '@/api/apps'
 import { restartEnvironment } from '@/api/restart'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
@@ -24,6 +24,7 @@ import {
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
+import { versionLabel } from '@/lib/version'
 import { AddEnvironmentDialog } from '@/routes/apps/AddEnvironment'
 import { appState } from '@/routes/apps/AppsPage'
 import { AppHeader, AppTabs } from '@/routes/apps/app-header'
@@ -90,7 +91,11 @@ export function AppTop({
 	const address = parts.find((x) => x.public)?.domains[0]
 	// The app's version is its last deploy of an app part: a database taken
 	// along, or deployed alone, does not name it (#902).
-	const appPartIds = new Set((current?.services ?? []).filter((s) => s.kind !== 'database').map((s) => s.id))
+	// A data part (a database, a cache, search) is not the app, so its version never shows as the app's.
+	const dataIds = new Set(parts.filter((x) => DATA_ROLES.includes(x.role)).map((x) => x.id))
+	const appPartIds = new Set(
+		(current?.services ?? []).filter((s) => s.kind !== 'database' && !dataIds.has(s.id)).map((s) => s.id),
+	)
 	const last = (deps.data ?? []).find(
 		(d) =>
 			d.projectId === p.id &&
@@ -168,7 +173,7 @@ export function AppTop({
 						)}
 						{last && (
 							<Go href={`/${w.id}/deployments/${last.id}`} className="hover:text-ink">
-								Live {last.commit ? last.commit.slice(0, 7) : last.tag}, {ago(last.createdAt)}
+								Live {versionLabel(last.tag, last.commit)}, {ago(last.createdAt)}
 							</Go>
 						)}
 					</>

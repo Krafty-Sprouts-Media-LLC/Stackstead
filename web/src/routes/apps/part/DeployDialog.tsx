@@ -25,6 +25,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { when } from '@/lib/format'
+import { versionLabel } from '@/lib/version'
 import { ToneWord } from '@/routes/apps/part/tone'
 import {
 	type Deployment,
@@ -314,7 +315,7 @@ export function RollbackDialog({
 			open={!!d}
 			onOpenChange={onOpenChange}
 			destructive={false}
-			title={d ? `Roll ${serviceName} back to ${d.tag}?` : 'Roll back?'}
+			title={d ? `Roll ${serviceName} back to ${versionLabel(d.tag)}?` : 'Roll back?'}
 			desc={
 				<>
 					Runs the image and settings of the deployment from {d ? when(d.createdAt) : ''} again. Database
@@ -328,7 +329,7 @@ export function RollbackDialog({
 				const r = await api<{ deploymentId: string }>(`${wsPath(w.id)}/deployments/${d.id}/rollback`, {
 					method: 'POST',
 				})
-				toast.success(`Rolling ${serviceName} back to ${d.tag}.`)
+				toast.success(`Rolling ${serviceName} back to ${versionLabel(d.tag)}.`)
 				await refresh(w.id)
 				onDone?.(r.deploymentId)
 			}}

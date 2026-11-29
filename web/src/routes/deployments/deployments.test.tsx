@@ -73,6 +73,30 @@ function api(extra: Record<string, Reply | ((b: unknown) => Reply)> = {}) {
 }
 
 describe('Deployments', () => {
+	it('shows an image version as its tag and short digest, never the full digest', async () => {
+		const digest = 'e831a13f71cc350cde748aa7a0e952744cf842bf0e08eba0a3c49fe61d2445e9'
+		api({
+			[`GET ${W}/deployments?limit=50`]: {
+				body: {
+					deployments: [
+						{
+							...row('d6', 'succeeded', '', at(2)),
+							source: 'registry',
+							commit: '',
+							commitMessage: '',
+							tag: `latest@sha256:${digest}`,
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1/deployments')
+		const all = await screen.findByRole('list', { name: 'Deployments' })
+		const line = await within(all).findByRole('button', { name: /latest · e831a13/ })
+		expect(within(line).getByText('latest · e831a13')).toBeInTheDocument()
+		expect(within(all).queryByText(new RegExp(digest))).not.toBeInTheDocument()
+	})
+
 	it('lists every deployment in one list with its app, message and state', async () => {
 		api()
 		renderAt('/w1/deployments')
@@ -102,7 +126,7 @@ describe('Deployments', () => {
 		renderAt('/w1/deployments')
 		const all = await screen.findByRole('list', { name: 'Deployments' })
 		const line = await within(all).findByRole('button', { name: /Went back/ })
-		expect(within(line).getByText('Rollback to latest')).toBeInTheDocument()
+		expect(within(line).getByText('Rollback to latest · e831a13')).toBeInTheDocument()
 		expect(within(line).queryByText(/a push/)).not.toBeInTheDocument()
 	})
 

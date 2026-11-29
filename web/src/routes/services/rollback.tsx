@@ -2,6 +2,7 @@
 // deployment list, with the version it went back to, so it does not read like
 // any other deploy. Other deployments show nothing here.
 import { Undo2Icon } from 'lucide-react'
+import { versionLabel } from '@/lib/version'
 
 /** The mark for a rollback, or nothing for any other deployment. */
 export function RollbackTag({ d }: { d: { trigger: string; tag: string } }) {
@@ -9,7 +10,7 @@ export function RollbackTag({ d }: { d: { trigger: string; tag: string } }) {
 	return (
 		<span className="inline-flex items-center gap-1 font-medium text-ink-2">
 			<Undo2Icon className="size-3" aria-hidden="true" />
-			Rollback to {d.tag.split('@')[0]}
+			Rollback to {versionLabel(d.tag)}
 		</span>
 	)
 }
