@@ -18,12 +18,13 @@ function partsOf2(a) {
 
 /** The picker: buttons for five parts or fewer, a grouped menu above that.
  * act is the ACT name called with the part id (or 'all'); counts is an
- * optional { partId: number } shown beside each name. */
-function partPick(parts, current, act, counts = {}, prefix = '') {
+ * optional { partId: number } shown beside each name. allLabel names the
+ * first choice: "Every part", or "The app" on Settings (settings2.js). */
+function partPick(parts, current, act, counts = {}, prefix = '', allLabel = 'Every part') {
 	const label = (p) => esc(p.name) + (counts[p.id] ? ` · ${counts[p.id]}` : '')
 	if (parts.length <= 5) {
 		return `<div class="seg" role="group" aria-label="Part">
-			<button class="${current === 'all' ? 'on' : ''}" data-act="${act}" data-a="${prefix}all">Every part</button>
+			<button class="${current === 'all' ? 'on' : ''}" data-act="${act}" data-a="${prefix}all">${esc(allLabel)}</button>
 			${parts.map((p) => `<button class="${current === p.id ? 'on' : ''}" data-act="${act}" data-a="${prefix}${p.id}">${label(p)}</button>`).join('')}
 		</div>`
 	}
@@ -31,7 +32,7 @@ function partPick(parts, current, act, counts = {}, prefix = '') {
 	const opt = (p) => `<option value="${p.id}" ${current === p.id ? 'selected' : ''}>${label(p)}</option>`
 	return `<label class="row-flex" style="gap:8px;flex-wrap:nowrap"><span class="small muted">Part</span>
 		<select class="input" style="width:auto;min-width:200px;height:32px" aria-label="Part" onchange="ACT['${act}']('${prefix}' + this.value)">
-			<option value="all" ${current === 'all' ? 'selected' : ''}>Every part (${parts.length})</option>
+			<option value="all" ${current === 'all' ? 'selected' : ''}>${esc(allLabel)}${allLabel === 'Every part' ? ' (' + parts.length + ')' : ''}</option>
 			${code.length ? `<optgroup label="Runs its code">${code.map(opt).join('')}</optgroup>` : ''}
 			${data.length ? `<optgroup label="Keeps its data">${data.map(opt).join('')}</optgroup>` : ''}
 		</select></label>`

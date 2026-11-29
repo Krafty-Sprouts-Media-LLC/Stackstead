@@ -49,12 +49,12 @@ const APP_TABS = [['overview', 'Overview'], ['deployments', 'Deployments'], ['en
 VIEWS.app = (r) => {
 	const a = appOf(r.id)
 	if (!a) return VIEWS.notfound()
-	// variables-2, deployments-2, logs-2: second versions (#900, #901, #904), in views/vars2.js, deploys2.js, logs2.js.
-	const tab = APP_TABS.some((t) => t[0] === r.tab) || ['variables-2', 'deployments-2', 'logs-2', 'overview-2', 'changes-2'].includes(r.tab) ? r.tab : 'overview'
+	// variables-2, deployments-2, logs-2, settings-2: second versions (#900, #901, #904; settings 2026-11-29), in views/vars2.js, deploys2.js, logs2.js, settings2.js.
+	const tab = APP_TABS.some((t) => t[0] === r.tab) || ['variables-2', 'deployments-2', 'logs-2', 'overview-2', 'changes-2', 'settings-2'].includes(r.tab) ? r.tab : 'overview'
 	const st = envSt(a, appState(a)), ld = envLd(a, liveDep(a.id)), web = a.parts.find((p) => p.public)
 	const todo = a.todo.filter((t) => !t.done).length
 	const probs = S.problems.filter((p) => p.app === a.id && curEnv(a) === 'production' && (!S.fixed[p.id] || tab === 'overview' || tab === 'overview-2'))
-	const body = { overview: tabOverview, 'overview-2': tabOverview2, 'changes-2': tabChanges2, deployments: tabDeploys, 'deployments-2': tabDeploys2, environments: tabEnvs, metrics: tabMetrics, logs: tabLogs, 'logs-2': tabLogs2, terminal: tabTerminal, files: tabFiles, variables: tabVars, 'variables-2': tabVars2, domains: tabDomains, settings: tabSettings, way: tabWay }[tab](a, r)
+	const body = { overview: tabOverview, 'overview-2': tabOverview2, 'changes-2': tabChanges2, deployments: tabDeploys, 'deployments-2': tabDeploys2, environments: tabEnvs, metrics: tabMetrics, logs: tabLogs, 'logs-2': tabLogs2, terminal: tabTerminal, files: tabFiles, variables: tabVars, 'variables-2': tabVars2, domains: tabDomains, settings: tabSettings, 'settings-2': tabSettings2, way: tabWay }[tab](a, r)
 	return `
 	<header class="app-head">
 		<div class="app-id">${monoTile(a, 'lg')}<div style="min-width:0">

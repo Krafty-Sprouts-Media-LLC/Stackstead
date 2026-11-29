@@ -2962,3 +2962,59 @@ The owner agreed to the proposal ("Yes, draw it", 2026-11-29). Drawn as a second
 Drawn 2026-11-29: `v6/views/changes2.js` (opens at `#/app/telema/changes-2`). Shots: `shots/v6-changes2-waiting.png`, `-review`, `-fresh`, `-running`, `-never`, `-never-review`, `-phone`, `-review-phone`. Verdict: **approved** by the owner, 2026-11-29.
 
 Fixed after approval, 2026-11-29 (the owner: the bar's Deploy did not change after deploying from Review): Deploy now hands the changes to that deploy. They leave "waiting"; the bar follows the deploy ("Deploying your 3 changes · Web and Worker restarting, 1 of 2", with Watch), then says "Your 3 changes are live" for a few seconds, then goes. A second Deploy does nothing while one is starting. The drawing's state row has "Start again" to bring the sample changes back.
+
+## Settings: where every setting lives, as they grow (study, 2026-11-29)
+
+The owner: "some of the options/settings/configurations were not properly built/organised and laid out, so they are scattered and the more we add more fields the more it gets worse". Studied before any drawing: all 26 references (read from their code), and an inventory of every setting Stackstead has today.
+
+**What Stackstead has today (the inventory)**
+- About 180 settings over 7 scopes: installation ~18, workspace ~40, server ~25, app ~50 for one part plus ~14 per extra part. About 40 are "Coming soon".
+- **A part has no settings of its own.** Every part's lines are merged into the app's sections. One part is guessed as "the app" (`mainPart`), and the others are added with a "name:" prefix. So a two-part app shows one part's Code and Health as the app's, and a database-only app (SISE) shows empty Code, Health and Addresses.
+- **The same setting in two or three places:**
+  - branch (Code & build and Environments);
+  - previews (Settings and Environments);
+  - addresses (the Domains tab and Settings > Addresses);
+  - the deploy group (three entries to one sheet);
+  - backups (workspace settings, the control server and the Backups page);
+  - people (workspace and installation);
+  - registry login (workspace and app).
+- **Rows in the wrong scope:** part names and part deletes in the app's Danger zone (#1018); the app's name in its Danger zone, though renaming isn't dangerous; per-environment lines inside Notifications.
+- **Sections of grey:** Addresses 5 of 7 Coming soon; Deploy behaviour 5 of 7; Previews, the workspace's Stackstead way and the server's Disk & clean-up entirely.
+- Settings live on other pages too: Environments, Domains, Variables, Backups, and sheets.
+
+**How the references do it**
+
+| | Scopes and navigation | Keeping many fields manageable | Danger | Where it gets messy |
+|---|---|---|---|---|
+| Coolify | Each scope has its own page; an app has a **grouped sidebar**: Settings, Observe, Deploy, Automation, Operations, Danger Zone. The open page lists its sections under it | Titled cards, help per field | Last group, whole resource only | Build & deploy titled twice; container tuning over three pages |
+| HivePaaS | App rail of **five labelled groups**: Deploy and routing, Config and data, Runtime and scale, Automation, Operations | One page and form per item; nav built from the app's kind | Own page, typed confirm | ~19 pages; the same things at project and app level |
+| ServerOS | Workspace settings in 4 groups | **Search over settings with keywords**, landing on the section; every setting one row: label and hint left, control right | Nav item; typed confirm | Very large pages |
+| ZaneOps | **Same shape at every level**: Details first, Danger Zone last; a sticky anchor list on one page | **Staged changes applied on Deploy** | Last section of every scope | One 1,254-line file |
+| Zeabur | One page of sections built from what applies to the kind of service; a jump bar | One shared draft; **a dot on each section with unsaved changes** | Bottom group; a service is deleted from its own menu | Variables, networking and storage are tabs too |
+| Shokku | Tabs by noun; **the Settings tab only holds rename, clone and delete** | Each card saves itself | That small Settings tab | Domains at two levels |
+| Temps | Few pages, each with a one-line description; named sections reached by `?section=` | Never folded; rare items go last | In General | Reshuffled several times (many old routes) |
+| devpush, Peon, Stormkit | One page with a section nav; one Save that appears when something changed | Description under each section title | Last section | Two-level routes (devpush); 9 sections, no anchors (Peon) |
+| Dokploy | One tab row of up to 11 at app level; ~25 instance pages | An **Advanced tab of nine unrelated cards** | In the header | The tab row overflows; runtime settings over three tabs |
+| Openship, Windmill | ~14 and ~25 flat tabs | Windmill: **a typed definition per field**; the same header on every page | Bottom of Settings | Health in three places (Openship); flat lists too long |
+| Dokku, Kamal (CLI) | Dokku: one namespace per concern; Kamal: one file, root → role inheritance | **Show the value in effect and where it comes from**: Dokku's `report` (set, global, computed); `kamal config` (merged) | Typed name | About 40 namespaces; env at several levels |
+| Deis, Flynn, Piku, Capistrano | One noun per concern: config, limits, scale, domains | No-argument commands show the current values; `doctor` shows the effective config | Typed name or yes/no | The same flag with different syntax |
+
+**The lessons**
+1. **One home per setting**, at the level it affects. Every reference that put a setting at two levels got messy.
+2. **A part is a thing with its own settings.** Coolify, ZaneOps, Zeabur and HivePaaS give each service its own page; none merges parts into the app's sections.
+3. **A small, named group list, the same shape at every scope**: General first, Danger last (Coolify, HivePaaS, ZaneOps).
+4. **Find by search**, landing on the row (ServerOS). Stackstead already has "Find a setting" and "Only what I changed".
+5. **One row per setting**, label and hint left, control right, which Stackstead already draws. **Show the value in effect and where it comes from** (Dokku, Kamal); no UI reference does this well.
+6. **The Danger zone holds only delete, stop and protect of that scope.** Renaming is General.
+7. **Don't fill sections with "Coming soon".**
+
+**The structure (approved 2026-11-29)** and the owner's ruling: "Yes, use the picker".
+- Six scopes: installation, workspace, server, app, part, environment. A new setting goes to the scope of who it affects, then to the group named by the question it answers.
+- **An app's Settings has the same part picker as Variables, Deployments and Logs**, with **The app** first. The app keeps only what the whole app shares: General, Code & build (one build for every part), Deploy behaviour, Notifications, Its parts, Danger (one Delete: the app and all its parts).
+- **A part has only its own groups.** A part that runs code: How it runs, Health & restarts, Memory/CPU/copies, Visitors (only the public part), Danger. A database: Engine & version, Memory & CPU, Who reaches it, Backups (a link), Danger, protected by default. A plain data part: Image, Memory & CPU, Backups, Danger.
+- One home per setting: addresses on Domains, branch and previews on Environments, backups on Backups, the registry login in the workspace. Here a line links there and says where its value comes from ("From the workspace").
+- No "Coming soon": what is not built is not drawn.
+- Search and "Only what I changed" look at the app and every part at once, each hit named "Web · Health & restarts". A part's change that waits for a deploy is named for its part in the changes bar ("Web · Start command").
+
+**Drawn:** `v6/views/settings2.js`, at `#/app/<app>/settings-2` (a part: `#/app/<app>/settings-2/<part>:<group>`). The first version stays at `#/app/<app>/settings`. Verdict: waiting.
+**Still to draw after a verdict:** the database link in Variables v2 goes to its part's settings; the parts map offers Settings beside Logs and Variables; the Stackstead way leaves the tab row for a card on Overview.
