@@ -223,3 +223,93 @@ describe('Logs tab: a part that never ran (#896)', () => {
 		expect(screen.queryByText(/Failed at health/)).not.toBeInTheDocument()
 	})
 })
+
+/** Answers log searches of the app (every part) and of one part, by their addresses. */
+function mockSearches(byPrefix: Record<string, unknown>) {
+	const real = globalThis.fetch
+	globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+		const path = typeof input === 'string' ? input : input.toString()
+		for (const [prefix, body] of Object.entries(byPrefix))
+			if (path.startsWith(prefix)) return new Response(JSON.stringify(body), { status: 200 })
+		return real(input, init)
+	}) as typeof fetch
+}
+
+const webOnly = {
+	lines: [
+		{
+			at: '2026-11-25T13:59:00.000Z',
+			stream: 'stdout',
+			text: 'GET /health 200',
+			container: 'c2',
+			level: '',
+			cursor: '2026-11-25.9',
+		},
+	],
+	buckets: [],
+	next: '',
+}
+
+describe('Logs: Pause, Around and the phone (#974)', () => {
+	it('Pause on Every part is dropped when another part is picked', async () => {
+		api()
+		mockSearches({ [`${W}/projects/p1/logs?`]: projectPage, [`${W}/services/web1/logs?`]: webOnly })
+		renderAt('/w1/apps/telema/logs?part=all')
+		fireEvent.change(await screen.findByLabelText('When'), { target: { value: 'live' } })
+		fireEvent.click(await screen.findByRole('button', { name: 'Pause' }))
+		expect(screen.getByRole('button', { name: /Follow/ })).toBeTruthy()
+		expect(await screen.findByText(/timeout waiting for Redis/)).toBeTruthy()
+		fireEvent.click(await screen.findByRole('radio', { name: /^Web/ }))
+		expect(await screen.findByText('GET /health 200')).toBeTruthy()
+		expect(screen.queryByText(/timeout waiting for Redis/)).toBeNull()
+		expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy()
+	})
+
+	it('Around is dropped when the level changes', async () => {
+		api()
+		mockSearches({
+			[`${W}/projects/p1/logs?`]: projectPage,
+			[`${W}/services/worker1/logs/around`]: { lines: [] },
+		})
+		renderAt('/w1/apps/telema/logs?part=all')
+		fireEvent.click(await screen.findByRole('button', { name: 'Around' }))
+		expect(await screen.findByText(/Lines around/)).toBeTruthy()
+		fireEvent.click(screen.getByRole('button', { name: /Warnings/ }))
+		expect(screen.queryByText(/Lines around/)).toBeNull()
+	})
+
+	it("shows each part's error count in the picker, and keeps the errors row when a part is picked", async () => {
+		api()
+		mockSearches({ [`${W}/projects/p1/logs?`]: projectPage, [`${W}/services/worker1/logs?`]: webOnly })
+		renderAt('/w1/apps/telema/logs?part=Worker')
+		expect(await screen.findByRole('radio', { name: /Worker · 12/ })).toBeTruthy()
+		expect(await screen.findByRole('button', { name: /Worker: 12 errors/ })).toBeTruthy()
+	})
+
+	it('shows the part on every line and keeps Around and Link visible on a phone', async () => {
+		api()
+		mockSearches({ [`${W}/projects/p1/logs?`]: projectPage })
+		renderAt('/w1/apps/telema/logs?part=all')
+		const line = (await screen.findByText(/timeout waiting for Redis/)).closest('div') as HTMLElement
+		expect(within(line).getByText('Worker').closest('span')?.className).not.toContain('hidden')
+		expect(within(line).getByRole('button', { name: 'Link' }).parentElement?.className).not.toMatch(
+			/(^| )opacity-0/,
+		)
+	})
+
+	it('says the date once, not on every line', async () => {
+		api()
+		mockSearches({ [`${W}/projects/p1/logs?`]: projectPage })
+		renderAt('/w1/apps/telema/logs?part=all')
+		const line = (await screen.findByText(/timeout waiting for Redis/)).closest('div') as HTMLElement
+		expect(line.textContent).not.toMatch(/Nov/)
+		expect(screen.getByText(/^Nov 25$/)).toBeTruthy()
+	})
+
+	it('says so when the part in the address is not one of the app', async () => {
+		api()
+		mockSearches({ [`${W}/projects/p1/logs?`]: projectPage })
+		renderAt('/w1/apps/telema/logs?part=Nope')
+		expect(await screen.findByText(/has no part called Nope/)).toBeTruthy()
+	})
+})
