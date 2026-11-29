@@ -24,10 +24,55 @@ import (
 // ("Worker waits for web") until the one before has ended, however it ended.
 // A database an earlier one takes along is then up before a later part
 // starts against it.
+//
+// The batch takes the run locks of every part it covers before its first
+// deployment starts, and keeps them until its last one ends (#988). Without
+// that, a push or registry deploy of Worker made while Web runs would find
+// Worker free, run first, and then be overwritten by the batch's own Worker
+// deployment, with nobody told. Now it waits for the whole batch and runs
+// after it, so the newest image is what stays live.
 func (e *Engine) startInOrder(ids []uuid.UUID) {
 	go func() {
+		bg := context.Background()
+		var parts []uuid.UUID
+		rows, err := e.d.Pool.Query(bg, `select service_ids from deployments where id = any($1)`, ids)
+		if err == nil {
+			for rows.Next() {
+				var s []uuid.UUID
+				if err = rows.Scan(&s); err != nil {
+					break
+				}
+				parts = append(parts, s...)
+			}
+			rows.Close()
+			if err == nil {
+				err = rows.Err()
+			}
+		}
+		if err != nil {
+			// Each deployment then takes its own locks, as before: still never two at once on a part.
+			e.d.Logf("app deploy %v: could not read its parts to hold them, so each part locks on its own: %v", ids, err)
+			for _, id := range ids {
+				e.run(id)
+			}
+			return
+		}
+		slices.SortFunc(parts, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+		parts = slices.Compact(parts)
+		release, err := e.lock(bg, parts, func() {})
+		if err != nil { // only when bg ends, which it doesn't; kept for safety
+			for _, id := range ids {
+				e.run(id)
+			}
+			return
+		}
+		defer release()
+		// Only these runs, started here, use the batch's locks. A Try again of
+		// one of them (Start) takes its own, so it waits for the batch; and a
+		// deployment that already has a run going (that Try again) is skipped
+		// here rather than run twice.
 		for _, id := range ids {
-			e.run(id)
+			e.runHolding(id, true)
 		}
 	}()
 }
