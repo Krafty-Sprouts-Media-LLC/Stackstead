@@ -47,6 +47,14 @@ function api(
 }
 
 describe('Settings, Notifications', () => {
+	it('the add channel dialog has Cancel beside its save button (#886)', async () => {
+		api('admin')
+		await openPanel()
+		await userEvent.click(await screen.findByRole('button', { name: /Add Telegram/ }))
+		const dialog = await screen.findByRole('dialog')
+		expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
+	})
+
 	it('a new channel is off until its test succeeds', async () => {
 		let channels = [] as object[]
 		api('admin', {
@@ -91,6 +99,36 @@ describe('Settings, Notifications', () => {
 		renderAt('/w1/settings/people')
 		await waitFor(() => expect(screen.getAllByRole('link').length).toBeGreaterThan(0))
 		expect(screen.queryByRole('link', { name: 'Notifications' })).not.toBeInTheDocument()
+	})
+
+	it("the storage for Stackstead's own backup has Cancel beside Choose a storage's save button (#886)", async () => {
+		api(
+			'owner',
+			{
+				'GET /api/v1/instance/backup': {
+					body: {
+						coverage: {
+							name: 'Stackstead itself',
+							kind: 'platform',
+							state: 'covered',
+							reason: 'Backed up within the hour.',
+							parts: [],
+							lastOk: '2026-11-17T09:00:00Z',
+						},
+						storage: null,
+					},
+				},
+				'GET /api/v1/instance/notifications/channels': { body: { channels: [] } },
+				'GET /api/v1/admin/users': { body: { users: [] } },
+				'GET /api/v1/admin/workspaces': { body: { workspaces: [] } },
+			},
+			true,
+		)
+		renderAt('/w1/control/settings?sec=backup')
+		expect(await screen.findByText("Stackstead's own backup")).toBeInTheDocument()
+		await userEvent.click(await screen.findByRole('button', { name: 'Choose a storage' }))
+		const dialog = await screen.findByRole('dialog', { name: "Storage for Stackstead's own backup" })
+		expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
 	})
 
 	it('the platform kit is for instance admins only', async () => {

@@ -85,6 +85,9 @@ function StorageForm({ storage, onDone }: { storage: Storage | null; onDone: () 
 			/>
 			{error && <FormError>{error}</FormError>}
 			<DialogFooter>
+				<Button type="button" variant="ghost" onClick={onDone}>
+					Cancel
+				</Button>
 				<Button type="submit" disabled={save.isPending}>
 					{save.isPending ? 'Testing…' : 'Save and test'}
 				</Button>
