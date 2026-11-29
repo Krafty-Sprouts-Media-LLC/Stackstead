@@ -64,6 +64,9 @@ type Deps struct {
 	restoring sync.WaitGroup // restore work running in the background
 	unmatched sync.Map       // disk guard drops no generation matched, logged once
 
+	prepMu sync.Mutex
+	preps  map[uuid.UUID]*prepRun // restores preparing or checking now, so Stop can end them (#866)
+
 	kick func() // the scheduler's, once it exists
 }
 

@@ -228,7 +228,9 @@ func (d *Deps) pitrRestoreJob(ctx context.Context, x Restore, m *member) error {
 	}
 	b := &proto.BackupJob{Repo: RepoFor(st, x.WorkspaceID, secret), Wrapped: wrapped, PITR: job,
 		Database: databases.Ref(m.Live.String(), databases.Settings{Engine: m.Engine, User: m.User, DBName: m.DBName})}
-	res, err := d.Jobs.RunJob(ctx, x.detail.Server, proto.Job{ID: uuid.NewString(), Kind: proto.JobPITRRestore, Timeout: backupTimeout, Backup: b}, nil)
+	jid := uuid.NewString()
+	defer d.trackJob(x.ID, jid)()
+	res, err := d.Jobs.RunJob(ctx, x.detail.Server, proto.Job{ID: jid, Kind: proto.JobPITRRestore, Timeout: backupTimeout, Backup: b}, nil)
 	if err != nil {
 		return fmt.Errorf("could not reach the server: %w", err)
 	}
