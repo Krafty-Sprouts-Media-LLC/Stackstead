@@ -140,8 +140,8 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 			k: 'oc',
 			label: 'Memory for Redis saves',
 			type: 'info',
-			text: 'Set at setup (vm.overcommit_memory = 1)',
-			tip: 'Redis saves in the background, which can fail when memory is short unless this is set. Setup writes /etc/sysctl.d/60-stackstead.conf. A server set up before this existed needs it once: echo "vm.overcommit_memory = 1" | sudo tee /etc/sysctl.d/60-stackstead.conf && sudo sysctl -p /etc/sysctl.d/60-stackstead.conf',
+			text: 'Set by the helper (vm.overcommit_memory = 1)',
+			tip: 'Redis saves in the background, which can fail when memory is short unless this is set. Setup writes /etc/sysctl.d/60-stackstead.conf, and the helper writes it when it starts on a server that lacks it. It never changes a file that is already there.',
 		},
 		{
 			k: 'term',

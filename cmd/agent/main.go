@@ -119,6 +119,7 @@ func runLoop(args []string, stderr io.Writer) int {
 	}
 	o.Firewall = firewall(ctx, *state, logger)
 	hostUser(ctx, logger)
+	overcommit(ctx, logger)
 	o.Reconciler, o.DockerVersion = apps(ctx, *state, logger)
 	if err := agent.Run(ctx, o); errors.Is(err, agent.ErrRestart) {
 		return agent.ExitRestart // systemd starts the helper again
@@ -159,6 +160,23 @@ func hostUser(ctx context.Context, logger *log.Logger) {
 	}
 	if err := (agent.HostUser{}).Ensure(cctx); err != nil {
 		logger.Printf("Could not make the %s user for the server's terminal: %v", agent.HostUserName, err)
+	}
+}
+
+// overcommit brings servers joined before the installer set it up to date:
+// Redis's background saves need vm.overcommit_memory = 1 (#930). It runs as
+// root on Linux only, and does nothing when the setting is already saved.
+func overcommit(ctx context.Context, logger *log.Logger) {
+	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
+		return
+	}
+	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	msg, err := agent.Overcommit{}.Ensure(cctx)
+	if err != nil {
+		logger.Printf("Could not set the memory setting Redis's saves need: %v", err)
+	} else if msg != "" {
+		logger.Print(msg)
 	}
 }
 
