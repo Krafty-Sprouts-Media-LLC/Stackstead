@@ -826,12 +826,25 @@ func (l lockedWriter) Write(p []byte) (int, error) {
 // Logs streams a copy's output from since (all of it when zero). With
 // follow, the channel stays open until ctx ends or the copy is removed.
 func (d *Driver) Logs(ctx context.Context, id string, since time.Time, follow bool) (<-chan proto.LogLine, error) {
+	return d.logs(ctx, id, since, follow, "")
+}
+
+// LogsTail streams only the last n lines of a copy's output: what a copy
+// that stopped is remembered by (#960), without reading a long log whole.
+func (d *Driver) LogsTail(ctx context.Context, id string, n int) (<-chan proto.LogLine, error) {
+	return d.logs(ctx, id, time.Time{}, false, strconv.Itoa(n))
+}
+
+func (d *Driver) logs(ctx context.Context, id string, since time.Time, follow bool, tail string) (<-chan proto.LogLine, error) {
 	in, err := d.inspectManaged(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	name := strings.TrimPrefix(in.Name, "/")
 	opts := client.ContainerLogsOptions{ShowStdout: true, ShowStderr: true, Timestamps: true, Follow: follow}
+	if tail != "" {
+		opts.Tail = tail
+	}
 	if !since.IsZero() {
 		opts.Since = fmt.Sprintf("%d.%09d", since.Unix(), since.Nanosecond())
 	}

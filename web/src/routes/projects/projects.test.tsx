@@ -1,7 +1,7 @@
 // Tests for a project's sections that are not v6 yet: shared variables,
 // copying an environment, and its settings. The list and the app's Overview
 // are tested in src/v6/apps/apps.test.tsx.
-import { screen, waitFor, within } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Project } from '@/api/apps'
@@ -186,6 +186,46 @@ describe('project sections (backups, shared variables, settings)', () => {
 		expect(within(line).getByRole('button', { name: 'Delete' })).toBeDisabled()
 	})
 
+	it('a part named app never reads as the app: Danger zone has one Delete line, the part keeps its own (#1018)', async () => {
+		const named: Project = {
+			...booking,
+			environments: [
+				{
+					...booking.environments[0],
+					services: booking.environments[0].services.map((s) => (s.id === 'v1' ? { ...s, name: 'app' } : s)),
+				},
+			],
+		}
+		const web = {
+			id: 'v1',
+			name: 'app',
+			kind: 'app',
+			status: 'running',
+			image: 'ghcr.io/acme/web',
+			tag: '1.4',
+			groupId: null,
+			environmentId: 'e1',
+			projectId: 'p1',
+			settings: WEB_SETTINGS,
+			liveSettings: WEB_SETTINGS,
+			createdAt: '2026-11-01T10:00:00Z',
+		}
+		api('owner', [named], { 'GET /api/v1/workspaces/w1/services/v1': { body: web } })
+		renderAt('/w1/apps/p1/settings?sec=danger')
+		const danger = await screen.findByRole('region', { name: 'Danger zone' })
+		// One delete, the app's; nothing in the section names a part.
+		expect(within(danger).getAllByRole('button', { name: 'Delete' })).toHaveLength(1)
+		expect(danger.querySelector('#set-deleteApp')).not.toBeNull()
+		expect(danger.textContent).toContain('Delete Booking')
+		expect(danger.textContent).not.toMatch(/Delete app|Delete the part|app: name/)
+		cleanup()
+		renderAt('/w1/apps/p1/settings?sec=parts')
+		const parts = await screen.findByRole('region', { name: 'Parts & resources' })
+		expect(within(parts).getByText('Delete the part app')).toBeInTheDocument()
+		expect(within(parts).getByText('app: name')).toBeInTheDocument()
+		expect(parts.textContent).not.toContain('Delete Booking')
+	})
+
 	it('an owner deletes the app from Danger zone', async () => {
 		api('owner', [booking])
 		renderAt('/w1/apps/p1/settings?sec=danger')
@@ -219,12 +259,9 @@ describe('project sections (backups, shared variables, settings)', () => {
 		expect(calls.some((c) => c.method === 'DELETE' && c.path.includes('/services/'))).toBe(false)
 	})
 
-	it('an app with parts still asks, says what goes with it, and removes its parts, then itself (#627)', async () => {
+	it('an app with parts still asks, says what goes with it, and removes it with its parts in one step (#627, #1007 review)', async () => {
 		const calls = api('owner', [booking], {
 			'DELETE /api/v1/workspaces/w1/projects/p1': { body: { ok: true } },
-			'DELETE /api/v1/workspaces/w1/services/v1': { body: { ok: true } },
-			'DELETE /api/v1/workspaces/w1/services/v2': { body: { ok: true } },
-			'DELETE /api/v1/workspaces/w1/services/v3': { body: { ok: true } },
 		})
 		renderAt('/w1/apps/p1/settings?sec=danger')
 		await screen.findByRole('region', { name: 'Danger zone' })
@@ -243,8 +280,9 @@ describe('project sections (backups, shared variables, settings)', () => {
 		const deleted = calls
 			.filter((c) => c.method === 'DELETE')
 			.map((c) => c.path.split('/').slice(-2).join('/'))
-		// Every part first, then the app.
-		expect(deleted).toEqual(['services/v1', 'services/v2', 'services/v3', 'projects/p1'])
+		// One request: the server deletes the app and its parts together, or nothing.
+		expect(deleted).toEqual(['projects/p1'])
+		expect(calls.find((c) => c.method === 'DELETE')?.body).toEqual({ withParts: true })
 	})
 
 	it('environments are their own tab, each with its server', async () => {

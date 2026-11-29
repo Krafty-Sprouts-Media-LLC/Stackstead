@@ -13,6 +13,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 
@@ -26,7 +27,7 @@ import (
 // Check reads the bucket of repo (s3:<endpoint>/<bucket>/<prefix>/stackstead/<workspace>)
 // and judges its lifecycle rules against the folder Stackstead writes in.
 func Check(ctx context.Context, repo proto.Repo) *proto.ExpiryCheck {
-	host, secure, bucket, prefix, ok := parseRepo(repo.URL)
+	host, secure, bucket, prefixes, ok := parseRepo(repo.URL)
 	if !ok {
 		return unchecked("the storage address could not be read")
 	}
@@ -55,7 +56,12 @@ func Check(ctx context.Context, repo proto.Repo) *proto.ExpiryCheck {
 		}
 		return unchecked("the storage did not answer the question about expiry rules")
 	}
-	return Judge(cfg, prefix)
+	res := Judge(cfg, prefixes...)
+	// Said as the folder Stackstead keeps everything in, not one workspace's.
+	if res.Prefix != "" {
+		res.Prefix = path.Dir(strings.TrimSuffix(res.Prefix, "/")) + "/"
+	}
+	return res
 }
 
 func unchecked(why string) *proto.ExpiryCheck {
@@ -63,36 +69,43 @@ func unchecked(why string) *proto.ExpiryCheck {
 }
 
 // parseRepo splits a restic S3 URL into what a client needs and the object
-// prefix Stackstead's files start with ("stackstead/", or "<prefix>/stackstead/"
-// when the storage has a folder prefix).
-func parseRepo(raw string) (host string, secure bool, bucket, prefix string, ok bool) {
+// prefixes Stackstead's files start with: this workspace's own folder
+// ("stackstead/<workspace>/", with the storage's folder prefix in front when
+// it has one) and the database folder ("stackstead/wal/") that every
+// workspace's databases share. A rule on another workspace's folder is none
+// of this workspace's business (#1014).
+func parseRepo(raw string) (host string, secure bool, bucket string, prefixes []string, ok bool) {
 	raw = strings.TrimPrefix(raw, "s3:")
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
-		return "", false, "", "", false
+		return "", false, "", nil, false
 	}
 	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
 	// bucket, then optional prefix folders, then "stackstead", then the
 	// workspace (or "platform").
 	at := len(parts) - 2
 	if at < 1 || parts[0] == "" || parts[at] != "stackstead" {
-		return "", false, "", "", false
+		return "", false, "", nil, false
 	}
-	return u.Host, u.Scheme != "http", parts[0], strings.Join(parts[1:at+1], "/") + "/", true
+	root := strings.Join(parts[1:at+1], "/") + "/"
+	return u.Host, u.Scheme != "http", parts[0], []string{root + parts[at+1] + "/", root + "wal/"}, true
 }
 
 // Judge says which enabled rules of cfg would expire or delete objects
-// under prefix (for example "stackstead/"). A rule that applies to a folder
-// inside prefix counts too, and a rule for the whole bucket. A rule limited
-// to tagged objects is left out: Stackstead writes none.
-func Judge(cfg *lifecycle.Configuration, prefix string) *proto.ExpiryCheck {
+// under any of prefixes (for example "stackstead/ws1/"). A rule that applies
+// to a folder inside a prefix counts too, and a rule for the whole bucket. A
+// rule limited to tagged objects is left out: Stackstead writes none. A rule
+// that filters on object size is kept in: restic's packs and its small index
+// and snapshot files span every size, so it cannot be told apart from one that
+// matters, and a false alarm is cheaper than a lost restore point.
+func Judge(cfg *lifecycle.Configuration, prefixes ...string) *proto.ExpiryCheck {
 	var hit []string
 	for i, r := range cfg.Rules {
 		if !strings.EqualFold(r.Status, "Enabled") || !deletes(r) || tagged(r) {
 			continue
 		}
 		rp := rulePrefix(r)
-		if strings.HasPrefix(prefix, rp) || strings.HasPrefix(rp, prefix) {
+		if touches(rp, prefixes) {
 			name := r.ID
 			if name == "" {
 				name = "rule " + strconv.Itoa(i+1)
@@ -101,14 +114,27 @@ func Judge(cfg *lifecycle.Configuration, prefix string) *proto.ExpiryCheck {
 		}
 	}
 	if len(hit) > 0 {
-		return &proto.ExpiryCheck{State: proto.ExpiryRules, Rules: hit, Prefix: prefix}
+		return &proto.ExpiryCheck{State: proto.ExpiryRules, Rules: hit, Prefix: prefixes[0]}
 	}
 	return &proto.ExpiryCheck{State: proto.ExpiryNone}
 }
 
-// deletes reports a rule that removes live objects by age or date.
+// deletes reports a rule that removes live objects by age or date, or moves
+// them to an archive class restic can't read without a restore request
+// (Glacier Flexible Retrieval, Deep Archive): either way restores fail.
+// Moving to a class that is read at once (Standard-IA, Glacier Instant
+// Retrieval) is harmless.
 func deletes(r lifecycle.Rule) bool {
-	return !r.Expiration.IsDaysNull() || !r.Expiration.IsDateNull() || r.AllVersionsExpiration.Days > 0
+	return !r.Expiration.IsDaysNull() || !r.Expiration.IsDateNull() || r.AllVersionsExpiration.Days > 0 || archives(r.Transition.StorageClass)
+}
+
+// archives reports a storage class whose objects can't be read until restored.
+func archives(class string) bool {
+	switch strings.ToUpper(strings.TrimSpace(class)) {
+	case "GLACIER", "DEEP_ARCHIVE":
+		return true
+	}
+	return false
 }
 
 func tagged(r lifecycle.Rule) bool {
@@ -123,4 +149,14 @@ func rulePrefix(r lifecycle.Rule) string {
 		return r.RuleFilter.Prefix
 	}
 	return r.Prefix
+}
+
+// touches reports a rule prefix that covers, or lies inside, one of prefixes.
+func touches(rp string, prefixes []string) bool {
+	for _, p := range prefixes {
+		if strings.HasPrefix(p, rp) || strings.HasPrefix(rp, p) {
+			return true
+		}
+	}
+	return false
 }

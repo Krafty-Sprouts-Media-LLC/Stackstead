@@ -13,7 +13,7 @@ import { Go } from '@/components/link'
 import { MORE, Section } from '@/components/section'
 import { when } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { deployVersion } from '@/lib/version'
+import { deployVersion, versionLabel } from '@/lib/version'
 import { secs } from '@/routes/deployments/model'
 import { StepIcon } from '@/routes/deployments/StepIcon'
 import { serversQuery } from '@/routes/servers/queries'
@@ -49,7 +49,9 @@ export function CodeBlock({ ws, mainId, branch }: { ws: string; mainId?: string;
 		return (
 			<SideBlock label="Image">
 				<Val>
-					<span className="font-mono">{s.data ? `${s.data.image}:${s.data.tag}` : '…'}</span>
+					<span className="font-mono">
+						{s.data ? `${s.data.image} · ${versionLabel(s.data.tag ?? '')}` : '…'}
+					</span>
 				</Val>
 				<Note>Deployed from its image; no branch to push to.</Note>
 			</SideBlock>

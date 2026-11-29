@@ -286,7 +286,8 @@ func TestOldTimelineDroppedAfterItsGrace(t *testing.T) {
 			t.Fatalf("the waiting old timeline is said as %+v", st)
 		}
 	}
-	_ = os.Chtimes(f, guardNow.Add(-agent.OldTimelineGrace-time.Hour), guardNow.Add(-agent.OldTimelineGrace-time.Hour))
+	// The grace counts from when it was unlisted (#1002): six hours and more later.
+	r.Now = func() time.Time { return guardNow.Add(agent.OldTimelineGrace + time.Hour) }
 	desired.Revision = 4
 	if err := r.Apply(context.Background(), desired); err != nil {
 		t.Fatal(err)
@@ -309,5 +310,102 @@ func TestOldTimelineDroppedAfterItsGrace(t *testing.T) {
 	}
 	if !dropped {
 		t.Fatalf("the old timeline's drop was not recorded: %+v", r.WALStates())
+	}
+}
+
+// #1002: the grace counts from when the timeline was unlisted, not from the
+// age of its files: changes that waited long while the storage was away
+// are kept for the whole grace once it is unlisted.
+func TestOldTimelineGraceCountsFromUnlisted(t *testing.T) {
+	r, _, _, _, desired, _, _ := guardWorld(t)
+	old := filepath.Join(r.WALSpoolRoot, "db1", "0a0")
+	oldPlace := desired.Archives[0]
+	oldPlace.Timeline, oldPlace.Prefix = "0a0", "stackstead/wal/db1/0a0"
+	desired.Archives = append(desired.Archives, oldPlace)
+	desired.Revision = 2
+	if err := r.Apply(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	f := finished(t, old, "000000010000000000000006", guardNow.Add(-2*agent.OldTimelineGrace))
+	desired.Archives = desired.Archives[:1]
+	desired.Revision = 3
+	if err := r.Apply(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(f); err != nil {
+		t.Fatal("an old file was dropped the moment its timeline was unlisted, with no grace")
+	}
+}
+
+// #1002: after a helper restart, an old timeline's drop still names its own
+// place (kept on disk), never a made-up one.
+func TestOldTimelinePlaceSurvivesARestart(t *testing.T) {
+	r, p, _, state, desired, _, _ := guardWorld(t)
+	_ = p
+	old := filepath.Join(r.WALSpoolRoot, "db1", "0a0")
+	oldPlace := desired.Archives[0]
+	oldPlace.Timeline, oldPlace.Prefix = "0a0", "stackstead/wal/db1/0a0"
+	desired.Archives = append(desired.Archives, oldPlace)
+	desired.Revision = 2
+	if err := r.Apply(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	finished(t, old, "000000010000000000000007", guardNow)
+	desired.Archives = desired.Archives[:1]
+	desired.Revision = 3
+	if err := r.Apply(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	// A new helper on the same state folder, past the grace.
+	w2 := &startWatch{fakeDocker: newFakeDocker(), found: map[string]bool{}, dir: func(id string) string { return filepath.Join(r.WALSpoolRoot, id, "0a1") }}
+	r2, _ := newArchiver(t, w2, state, r.WALSpoolRoot)
+	r2.Now = func() time.Time { return guardNow.Add(agent.OldTimelineGrace + time.Hour) }
+	r2.WALDiskUsed = func() (float64, error) { return 0.1, nil }
+	desired.Revision = 4
+	if err := r2.Apply(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	for _, st := range r2.WALStates() {
+		if st.Timeline == "0a0" {
+			if st.DroppedPrefix != "stackstead/wal/db1/0a0" {
+				t.Fatalf("after a restart the drop names %q, want the old timeline's own place", st.DroppedPrefix)
+			}
+			return
+		}
+	}
+	t.Fatalf("the old timeline's drop was not reported after a restart: %+v", r2.WALStates())
+}
+
+// #1019 review: a timeline listed again (here under Keep, no working place)
+// and unlisted later gets the whole grace again, not none.
+func TestOldTimelineRelistedGetsItsGraceAgain(t *testing.T) {
+	r, _, _, _, desired, _, _ := guardWorld(t)
+	old := filepath.Join(r.WALSpoolRoot, "db1", "0a0")
+	keep := proto.Archive{ServiceID: "db1", Timeline: "0a0", Keep: true}
+	desired.Archives = append(desired.Archives, keep)
+	desired.Revision = 2
+	if err := r.Apply(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	f := finished(t, old, "000000010000000000000008", guardNow)
+	desired.Archives = desired.Archives[:1] // unlisted at guardNow
+	desired.Revision = 3
+	if err := r.Apply(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	later := guardNow.Add(agent.OldTimelineGrace + time.Hour)
+	r.Now = func() time.Time { return later }
+	desired.Archives = append(desired.Archives, keep) // listed again, under Keep
+	desired.Revision = 4
+	if err := r.Apply(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	desired.Archives = desired.Archives[:1] // unlisted again
+	desired.Revision = 5
+	if err := r.Apply(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(f); err != nil {
+		t.Fatal("a relisted timeline's changes were dropped at once when unlisted again, with no grace")
 	}
 }

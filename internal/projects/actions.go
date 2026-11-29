@@ -178,13 +178,27 @@ func RegisterActions(reg *actions.Registry) {
 	reg.Register(actions.Definition{
 		Name: "project.delete", Risk: actions.RiskHigh, MinRole: tenancy.RoleOwner,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
-			var in struct{ ProjectID uuid.UUID }
+			var in struct {
+				ProjectID uuid.UUID
+				// WithParts deletes the app's parts in the same transaction, so a
+				// failure part way leaves everything as it was (#1007 review).
+				WithParts bool
+			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
 			}
 			p, err := Get(ctx, tx, c.Actor, c.WorkspaceID, in.ProjectID)
 			if err != nil {
 				return actions.Result{}, err
+			}
+			parts := 0
+			if in.WithParts {
+				tag, err := tx.Exec(ctx, `delete from services where workspace_id = $1 and environment_id in (
+					select id from environments where workspace_id = $1 and project_id = $2)`, c.WorkspaceID, p.ID)
+				if err != nil {
+					return actions.Result{}, err
+				}
+				parts = int(tag.RowsAffected())
 			}
 			var n int
 			if err := tx.QueryRow(ctx, `select count(*) from services s join environments e on e.id = s.environment_id
@@ -203,7 +217,7 @@ func RegisterActions(reg *actions.Registry) {
 			}
 			return actions.Result{
 				Output:   map[string]any{"ok": true},
-				Activity: activity.Entry{Summary: "Deleted project " + p.Name, TargetKind: "project", TargetID: p.ID.String()},
+				Activity: activity.Entry{Summary: deletedWords(p.Name, parts), TargetKind: "project", TargetID: p.ID.String()},
 			}, nil
 		},
 	})
@@ -346,4 +360,15 @@ func CreateEnvironment(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.
 		Output:   map[string]any{"id": id, "name": name},
 		Activity: activity.Entry{Summary: "Added environment " + name + " to " + p.Name + ", on server " + serverName, TargetKind: "environment", TargetID: id.String()},
 	}, nil
+}
+
+// deletedWords is the Activity line for a deleted app and its parts.
+func deletedWords(name string, parts int) string {
+	switch parts {
+	case 0:
+		return "Deleted project " + name
+	case 1:
+		return "Deleted project " + name + " and its 1 part. Its copies stop on the server; its volumes are kept."
+	}
+	return fmt.Sprintf("Deleted project %s and its %d parts. Their copies stop on the server; their volumes are kept.", name, parts)
 }

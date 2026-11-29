@@ -25,8 +25,10 @@ export function ChangesBar({ ws, path }: { ws: string; path: string }) {
 	const isOpen = (project: { slug?: string; id: string }) => (project.slug ?? project.id) === open
 	const waiting = envs.filter(({ env, project }, i) => {
 		const rows = staged[i]?.data ?? []
-		if (mine(rows).filter((r) => r.kind !== 'service' || !neverDeployed(rows, env)).length > 0) return true
-		return isOpen(project) && neverDeployed(rows, env)
+		// A never-deployed app's staged rows are Add an app's own set-up, not the
+		// person's changes: it shows only on its own pages (#1018).
+		if (neverDeployed(rows, env)) return isOpen(project)
+		return mine(rows).length > 0
 	})
 	if (waiting.length === 0) return null
 	const pick = waiting.find(({ project }) => isOpen(project)) ?? waiting[0]

@@ -40,6 +40,7 @@ import { Empty } from '@/components/empty'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
+import { versionLabel } from '@/lib/version'
 import { NewDatabaseDialog } from '@/routes/apps/part/database/NewDatabaseDialog'
 import { type DatabaseLines, databaseLines } from '@/routes/apps/part/database/Settings'
 import { DeployBehaviour, splitCommand } from '@/routes/apps/part/settings/Behaviour'
@@ -111,7 +112,7 @@ export type PartCtx = {
 
 /** One part's lines, by the section they belong to. */
 export type PartLines = Record<
-	'code' | 'parts' | 'health' | 'addresses' | 'previews' | 'deploys' | 'jobs' | 'danger',
+	'code' | 'parts' | 'health' | 'addresses' | 'previews' | 'deploys' | 'jobs',
 	Line[]
 >
 
@@ -191,6 +192,13 @@ export function partLines(c: PartCtx, s: Service): PartLines {
 						mono: true,
 						value: s.tag,
 						tip: 'A version you name, such as 1 or 2.3.1, changes only when you change it. "latest" moves whenever the publisher pushes.',
+						// A pinned tag carries a long digest: say it short beside the full value (#812).
+						after: () =>
+							(s.tag ?? '').includes('@') ? (
+								<span className="font-mono text-note text-ink-3" title={s.tag}>
+									{versionLabel(s.tag)}
+								</span>
+							) : null,
 						save: (x) => stage({ tag: String(x) }),
 					}),
 					{
@@ -319,6 +327,20 @@ export function partLines(c: PartCtx, s: Service): PartLines {
 	]
 
 	const parts: Line[] = [
+		{
+			k: 'partName',
+			label: `${s.name}: name`,
+			type: 'text',
+			mono: true,
+			value: s.name,
+			readonly: notAdmin,
+			apply: 'deploy',
+			tip: 'Other parts reach it by this name on the private network, after its next deploy.',
+			save: async (x) => {
+				await api(`${wsPath(w.id)}/services/${s.id}`, { method: 'PATCH', body: { name: String(x) } })
+				await refresh(w.id, s.id, s.environmentId)
+			},
+		},
 		staged({
 			k: 'memory',
 			label: `${s.name}: memory`,
@@ -377,6 +399,16 @@ export function partLines(c: PartCtx, s: Service): PartLines {
 			tip: 'The most CPU it may use, so one busy part cannot slow its neighbours.',
 			save: (x) => stage({ settings: { cpu: Number(x) } }),
 		}),
+		{
+			k: 'deletePart',
+			label: `Delete the part ${s.name}`,
+			type: 'action',
+			cta: 'Delete',
+			danger: true,
+			readonly: notAdmin,
+			run: admin ? setDeletingPart : undefined,
+			tip: 'Its copies stop on the server and its addresses stop answering. Its volumes are kept.',
+		},
 	]
 
 	const health: Line[] = [
@@ -567,34 +599,7 @@ export function partLines(c: PartCtx, s: Service): PartLines {
 		},
 	]
 
-	const danger: Line[] = [
-		{
-			k: 'partName',
-			label: `${s.name}: name`,
-			type: 'text',
-			mono: true,
-			value: s.name,
-			readonly: notAdmin,
-			apply: 'deploy',
-			tip: 'Other parts reach it by this name on the private network, after its next deploy.',
-			save: async (x) => {
-				await api(`${wsPath(w.id)}/services/${s.id}`, { method: 'PATCH', body: { name: String(x) } })
-				await refresh(w.id, s.id, s.environmentId)
-			},
-		},
-		{
-			k: 'deletePart',
-			label: `Delete ${s.name}`,
-			type: 'action',
-			cta: 'Delete',
-			danger: true,
-			readonly: notAdmin,
-			run: admin ? setDeletingPart : undefined,
-			tip: 'Its copies stop on the server and its addresses stop answering. Its volumes are kept.',
-		},
-	]
-
-	return { code, parts, health, addresses, previews, deploys, jobs, danger }
+	return { code, parts, health, addresses, previews, deploys, jobs }
 }
 
 /**
@@ -689,9 +694,12 @@ export function AppSettingsPane({ p, env, sec }: { p: Project; env: Environment;
 			action={`Delete ${p.name}`}
 			typed={p.name}
 			onConfirm={async () => {
-				// Its parts go first, one by one as a part is deleted; then the app.
-				for (const x of everyPart) await api(`${wsPath(w.id)}/services/${x.id}`, { method: 'DELETE' })
-				await api(`/api/v1/workspaces/${w.id}/projects/${p.id}`, { method: 'DELETE' })
+				// The app and all its parts go in one step on the server: a failure
+				// part way leaves everything as it was, never half an app (#1007 review).
+				await api(`/api/v1/workspaces/${w.id}/projects/${p.id}`, {
+					method: 'DELETE',
+					body: { withParts: true },
+				})
 				await navigate({ to: '/$ws/apps', params: { ws: w.id } })
 				await qc.invalidateQueries({ queryKey: ['projects', w.id] })
 				toast.success(`Deleted ${p.name}.`)
@@ -755,9 +763,6 @@ export function AppSettingsPane({ p, env, sec }: { p: Project; env: Environment;
 		apps
 			.filter((s) => s.id !== main?.id)
 			.flatMap((s) => (lines.get(s.id)?.[k] ?? []).filter((l) => !l.soon).map((l) => named(s, l)))
-	const every = (k: keyof PartLines) =>
-		apps.flatMap((s) => (lines.get(s.id)?.[k] ?? []).map((l) => keyed(s, l)))
-
 	const parts: Line[] = [
 		...apps.flatMap((s) => (lines.get(s.id)?.parts ?? []).map((l) => keyed(s, l))),
 		...dbLines.flatMap(({ s, l }) => (l?.parts ?? []).map((x) => keyed(s, x))),
@@ -774,7 +779,6 @@ export function AppSettingsPane({ p, env, sec }: { p: Project; env: Environment;
 
 	const danger: Line[] = [
 		...appLines,
-		...every('danger').filter((l) => l.k.endsWith('.partName')),
 		{ k: 'protect', label: 'Protect from deletion', type: 'switch', value: false, soon: SOON },
 		{
 			k: 'stopAll',
@@ -784,7 +788,6 @@ export function AppSettingsPane({ p, env, sec }: { p: Project; env: Environment;
 			tip: 'Keeps its data and settings.',
 			soon: 'each part is stopped from its panel on the Overview for now.',
 		},
-		...every('danger').filter((l) => l.k.endsWith('.deletePart')),
 		deleteLine,
 	]
 

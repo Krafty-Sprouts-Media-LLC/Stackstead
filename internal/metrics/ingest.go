@@ -52,6 +52,11 @@ func InsertDeaths(ctx context.Context, q db.Querier, serverID uuid.UUID, ds []pr
 		if err != nil {
 			continue
 		}
+		if ok, err := onServer(ctx, q, svc, serverID); err != nil {
+			return err
+		} else if !ok {
+			continue // a part this server does not run: never another's
+		}
 		var code *int // not known: Docker restarted the copy before its exit was seen
 		if !d.ExitUnknown {
 			code = &d.ExitCode
@@ -67,21 +72,43 @@ func InsertDeaths(ctx context.Context, q db.Querier, serverID uuid.UUID, ds []pr
 // StoppedCopyKeep is how long the last lines of a stopped copy are kept (#960).
 const StoppedCopyKeep = 7 * 24 * time.Hour
 
+// StoppedCleaner returns the function that masks one part's secrets in text.
+type StoppedCleaner func(ctx context.Context, service uuid.UUID) (func(string) string, error)
+
 // InsertStoppedCopies stores the last lines of copies that stopped, cut to
 // the limits again here (a helper may send more), and drops a part's copies
 // beyond its newest StoppedCopiesPerPart. A copy sent twice is ignored.
-func InsertStoppedCopies(ctx context.Context, q db.Querier, serverID uuid.UUID, cs []proto.StoppedCopy) error {
+//
+// clean, when set, hides the part's secrets in every line before it is
+// stored, with the values the part has now: a secret rotated later no longer
+// matches anything, so a stored line must never hold it in clear (#1014). A
+// copy whose secrets cannot be loaded is not stored (fail closed).
+func InsertStoppedCopies(ctx context.Context, q db.Querier, serverID uuid.UUID, cs []proto.StoppedCopy, clean StoppedCleaner) error {
 	for _, c := range cs {
 		svc, err := uuid.Parse(c.ServiceID)
 		if err != nil || c.Container == "" || c.At.IsZero() {
 			continue
 		}
+		if ok, err := onServer(ctx, q, svc, serverID); err != nil {
+			return err
+		} else if !ok {
+			continue // a part this server does not run: never another's
+		}
 		lines := proto.CutStoppedLines(c.Lines)
 		if len(lines) == 0 {
 			continue
 		}
+		var mask func(string) string
+		if clean != nil {
+			if mask, err = clean(ctx, svc); err != nil {
+				continue // without the secrets to hide, nothing is kept
+			}
+		}
 		size := 0
 		for i := range lines {
+			if mask != nil {
+				lines[i].Text = mask(lines[i].Text)
+			}
 			size += len(lines[i].Text)
 			lines[i].Container, lines[i].ServiceID, lines[i].Cursor = "", "", ""
 		}
@@ -172,4 +199,14 @@ func InsertLogCounts(ctx context.Context, q db.Querier, cs []proto.LogCount) err
 		}
 	}
 	return nil
+}
+
+// onServer reports whether service runs on server: what a helper reports is
+// kept only for parts its own server runs, so a helper (or one taken over)
+// can never write into another server's, or another workspace's, parts.
+func onServer(ctx context.Context, q db.Querier, service, server uuid.UUID) (bool, error) {
+	var ok bool
+	err := q.QueryRow(ctx, `select exists (select 1 from services s join environments e on e.id = s.environment_id
+		where s.id = $1 and e.server_id = $2)`, service, server).Scan(&ok)
+	return ok, err
 }

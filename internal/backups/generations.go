@@ -300,7 +300,8 @@ func (s *Scheduler) queueBases(ctx context.Context, now time.Time) error {
 			(select max(finished_at) from pitr_base_backups b where b.generation_id = g.id and b.status in ('failed', 'skipped'))
 		from pitr_generations g join services s on s.id = g.service_id join environments e on e.id = s.environment_id
 		join service_backup sb on sb.service_id = g.service_id join backup_policies p on p.id = sb.policy_id
-		where g.ended_at is null and e.server_id is not null`)
+		where g.ended_at is null and e.server_id is not null
+			and not coalesce((s.live_settings->>'paused')::boolean, false)`) // a paused database runs nowhere to back up (#1002)
 	if err != nil {
 		return err
 	}

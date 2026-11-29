@@ -23,7 +23,16 @@ func (r *Reconciler) noteStopped(ctx context.Context, c proto.ContainerState, re
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	ch, err := r.Driver.Logs(ctx, c.Name, time.Time{}, false)
+	// Only the last lines are read where the driver can (Docker's tail), so a
+	// long log is never read whole: that kept lines from its middle when the
+	// 5 seconds ran out, and held up removing the copy (#1008 review).
+	var ch <-chan proto.LogLine
+	var err error
+	if t, ok := r.Driver.(tailLogger); ok {
+		ch, err = t.LogsTail(ctx, c.Name, proto.StoppedCopyMaxLines)
+	} else {
+		ch, err = r.Driver.Logs(ctx, c.Name, time.Time{}, false)
+	}
 	if err != nil {
 		return
 	}
@@ -69,4 +78,9 @@ func (r *Reconciler) TakeStopped() []proto.StoppedCopy {
 	s := r.stopped[:n:n]
 	r.stopped = r.stopped[n:]
 	return s
+}
+
+// tailLogger is a driver that can read only a copy's last lines (Docker's).
+type tailLogger interface {
+	LogsTail(ctx context.Context, id string, n int) (<-chan proto.LogLine, error)
 }

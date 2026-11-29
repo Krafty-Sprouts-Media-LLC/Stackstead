@@ -139,6 +139,15 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	reg := actions.NewRegistry(pool)
 	srvStore := servers.NewStore(pool)
 	fd := fleet.Deps{Pool: pool, Servers: srvStore, CA: ca, HelperPublicURL: cfg.HelperPublicURL, HelperURL: address.HelperURL, HelperOlderURLs: address.HelperOlderURLs, Now: time.Now, MetricsInterval: o.MetricsInterval, Logf: logf}
+	// The last lines of a stopped copy are masked with the part's secrets as
+	// they are stored, so a secret rotated later is not left in clear (#1014).
+	fd.StoppedCleaner = func(ctx context.Context, svc uuid.UUID) (func(string) string, error) {
+		var ws uuid.UUID
+		if err := pool.QueryRow(ctx, `select workspace_id from services where id = $1`, svc).Scan(&ws); err != nil {
+			return nil, err
+		}
+		return variables.CleanerFor(ctx, pool, box, ws, svc)
+	}
 	// The deploy engine takes the helper messages the hub does not handle
 	// itself; it is made right after the hub, before any helper connects.
 	var engine *deploys.Engine

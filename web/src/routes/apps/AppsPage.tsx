@@ -64,6 +64,8 @@ export function appState(
 	unreachable = false,
 ): { tone: DotTone; word: string } {
 	if (parts.length === 0) return { tone: 'off', word: 'Nothing in it yet' }
+	// Nothing has ever run, so nothing can be "Running" with parts that need you.
+	if (parts.every((s) => s.status === 'new')) return { tone: 'off', word: 'Not deployed yet' }
 	const tone = (s: { id: string; status: string }) => partTone(s.id, s.status, trouble)
 	const bad = parts.filter((s) => tone(s) === 'err' || tone(s) === 'warn').length
 	if (bad)
@@ -72,7 +74,6 @@ export function appState(
 			word: bad === 1 ? 'Running, 1 part needs you' : `Running, ${bad} parts need you`,
 		}
 	if (parts.some((s) => tone(s) === 'run')) return { tone: 'run', word: 'Deploying' }
-	if (parts.every((s) => s.status === 'new')) return { tone: 'off', word: 'Not deployed yet' }
 	if (unreachable) return { tone: 'warn', word: 'Running, but visitors cannot reach it' }
 	return { tone: 'ok', word: 'Running' }
 }

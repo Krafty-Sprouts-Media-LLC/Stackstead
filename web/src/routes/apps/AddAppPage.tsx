@@ -57,7 +57,8 @@ const LINK_BUTTON =
 	'inline-flex h-8 items-center rounded-lg border border-line-strong bg-surface px-3 text-ui font-medium hover:bg-sunken'
 
 /** A text button, underlined like the drawing's .ulink. */
-const ULINK = 'text-note text-ink-2 underline underline-offset-2 hover:text-ink'
+const ULINK =
+	'text-note text-ink-2 underline decoration-line-strong underline-offset-3 hover:text-ink hover:decoration-current'
 
 /** The page. server is the server to prefer, when the person came from one. */
 export function AddAppPage({ server }: { server?: string }) {
@@ -361,11 +362,13 @@ function Choose({
 		setParts((ps) => ps.map((p) => (p.name === n ? { ...p, ...c } : p)))
 	// With no address nothing is public: the parts are made private.
 	const sent = address === 'none' ? parts.map((p) => ({ ...p, public: false })) : parts
-	const web = sent.find((p) => p.public)
-	// Whether the app has a web part at all, to offer an address.
-	const hasWeb = proposal.parts.some((p) => p.public)
+	// A part left out, or made a database, is not on the web, whatever it was found as (#1014).
+	const onWeb = (p: Part) => p.public && p.kind !== 'left-out' && p.kind !== 'database'
+	const web = sent.find(onWeb)
+	// Whether the app still has a web part, as the person has edited the parts, to offer an address.
+	const hasWeb = parts.some(onWeb)
 	// A part on the web must say its port before anything is made.
-	const noPort = sent.find((p) => p.public && p.kind === 'build' && !p.port)
+	const noPort = sent.find((p) => onWeb(p) && p.kind === 'build' && !p.port)
 	const [deploymentId, setDeploymentId] = useState<string | null>(null)
 	// What is already done, so a step that fails (the domain, say) is tried
 	// again on its own, without making the app twice.
