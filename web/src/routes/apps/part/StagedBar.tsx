@@ -1,17 +1,26 @@
-// The staged-changes bar for an environment, or one service of it (demo v4
-// staged.tsx): settings and variables changed in the dashboard wait here
-// until a deploy from the dashboard takes them live. Review lists each change
-// before and after (secret values never, only whether they are set), with
-// Discard per row; Discard all and Deploy sit on the bar. Hidden for viewers.
-import { useQuery } from '@tanstack/react-query'
-import { ChevronDownIcon, LayersIcon, RocketIcon, Undo2Icon } from 'lucide-react'
-import { useState } from 'react'
+// The changes-waiting bar and its Review (#951, drawn in redesign/v6/views/changes2.js).
+// One slim light line over the page: a dot, "3 changes waiting · Variables,
+// Settings", Review, Deploy. Only the person's changes count; an app never
+// deployed says so instead. Review is a side panel: the changes by part, each
+// before and after with Undo, what deploying does to each part, and what to
+// check first. Deploy hands the changes to that deploy, and the bar follows it
+// to "live", then goes. Hidden for viewers. On a phone the bar carries the
+// count and Review; Deploy is inside Review.
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { AlertTriangleIcon, InfoIcon, RocketIcon, Undo2Icon, XIcon } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { projectsQuery, type StagedChange, stagedQuery, workspaceDeploymentsQuery } from '@/api/apps'
+import {
+	projectsQuery,
+	type Service,
+	type StagedChange,
+	serviceQuery,
+	workspaceDeploymentsQuery,
+} from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
+import { Dot } from '@/components/dot'
 import { Go } from '@/components/link'
-import { Tag } from '@/components/tag'
 import { Button } from '@/components/ui/button'
 import {
 	Sheet,
@@ -22,39 +31,27 @@ import {
 	SheetTitle,
 } from '@/components/ui/sheet'
 import { Spinner } from '@/components/ui/spinner'
-import { partHref } from '@/routes/apps/PartChoice'
-import { DeployDialog } from '@/routes/apps/part/DeployDialog'
-import { type DeployUnit, unitsOf, useRefreshService, wsPath } from '@/routes/services/queries'
+import { cn } from '@/lib/utils'
+import {
+	andList,
+	changesWord,
+	effects,
+	endFollow,
+	kindsLine,
+	startFollow,
+	useChanges,
+	useFollow,
+} from '@/routes/apps/changes'
+import { appDeploysQuery } from '@/routes/apps/deploy-entries'
+import { ProblemRows } from '@/routes/apps/part/DeployDialog'
+import { deployCheckQuery, unitsOf, useRefreshService, wsPath } from '@/routes/services/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
-// Folding the bar into a chip lasts while the same changes wait (this tab
-// only): a new change opens the bar again by itself.
-const foldKey = (envId: string, serviceId?: string) => `stackstead:staged-folded:${envId}:${serviceId ?? ''}`
-// Without session storage (private windows, blocked storage), a fold lasts
-// until the page reloads.
-const foldMemory = new Map<string, string>()
-function readFold(key: string): string {
-	try {
-		return sessionStorage.getItem(key) ?? ''
-	} catch {
-		return foldMemory.get(key) ?? ''
-	}
-}
-function writeFold(key: string, sig: string) {
-	try {
-		if (sig) sessionStorage.setItem(key, sig)
-		else sessionStorage.removeItem(key)
-	} catch {
-		if (sig) foldMemory.set(key, sig)
-		else foldMemory.delete(key)
-	}
-}
-
-// On the dark bar: the outline and ghost buttons' own colours are for a light page (#554).
-const ON_DARK = 'border-bg/30 bg-transparent text-bg hover:bg-bg/10 hover:text-bg'
+/** How long "Your changes are live" shows before the bar goes. */
+const LIVE_FOR = 4000
 
 const HINT =
-	'Deploys from CI or registry watching change only the image; staged changes wait for a deploy from here.'
+	'A deploy from CI or the registry takes only the new image; these changes wait for a deploy from here.'
 
 /** One staged change in words: what it is, before and after. Secrets: set / changed only. */
 export function describeChange(c: StagedChange): { kind: string; before: string; after: string } {
@@ -82,63 +79,169 @@ export function describeChange(c: StagedChange): { kind: string; before: string;
 	}
 }
 
-/** Changes waiting for a deploy, with Review, Discard and Deploy. */
-export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: string }) {
+/** The bar's frame: one slim line, 44 px, light, centred over the page area. */
+function Line({ children, label }: { children: React.ReactNode; label: string }) {
+	return (
+		<div className="pointer-events-none absolute inset-x-3 bottom-4 z-40 flex justify-center">
+			<div
+				role="status"
+				aria-label={label}
+				className="pointer-events-auto flex h-11 max-w-190 min-w-0 items-center gap-2.5 rounded-xl border border-line bg-bg pr-1.5 pl-3.5 text-more shadow-pop max-md:w-full"
+			>
+				{children}
+			</div>
+		</div>
+	)
+}
+
+/** The words in the bar: the bold part, then the quieter rest that gives way first. */
+function Words({ bold, rest }: { bold: string; rest?: string }) {
+	return (
+		<span className="flex min-w-0 items-baseline gap-1.5 overflow-hidden whitespace-nowrap">
+			<b className="font-semibold">{bold}</b>
+			{rest && <span className="truncate text-ink-3 max-md:hidden">· {rest}</span>}
+		</span>
+	)
+}
+
+/** Changes waiting for a deploy, in the environment `envId`, with Review and Deploy. On a page that is not the app's, the bar names the app (elsewhere). */
+export function StagedBar({ envId, elsewhere = false }: { envId: string; elsewhere?: boolean }) {
 	const w = useCurrentWorkspace()
 	const can = atLeast(w.role, 'developer')
-	const staged = useQuery({ ...stagedQuery(w.id, envId), enabled: can })
+	const qc = useQueryClient()
+	const refresh = useRefreshService()
 	const projects = useQuery({ ...projectsQuery(w.id), enabled: can })
 	const deps = useQuery({ ...workspaceDeploymentsQuery(w.id, 'limit=50'), enabled: can })
-	const refresh = useRefreshService()
+	const { rows, everything } = useChanges(w.id, envId, can)
+	const follow = useFollow(envId)
+	const entries = useQuery({
+		...appDeploysQuery(w.id, envId, 'all', 'all'),
+		enabled: can && !!follow,
+		refetchInterval: follow ? 2000 : false,
+	})
 	const [review, setReview] = useState(false)
-	const [deploy, setDeploy] = useState(false)
 	const [busy, setBusy] = useState<string | null>(null)
 	const [error, setError] = useState('')
-	const key = foldKey(envId, serviceId)
-	// Read on every render, so the right fold follows when the bar switches app.
-	const [, setFoldTick] = useState(0)
-	if (!can || !staged.data) return null
-	const rows = serviceId ? staged.data.filter((c) => c.serviceId === serviceId) : staged.data
-	if (rows.length === 0) return null
 
 	const project = projects.data?.find((p) => p.environments.some((e) => e.id === envId))
 	const env = project?.environments.find((e) => e.id === envId)
-	const n = rows.length
-	const count = `${n} change${n === 1 ? '' : 's'} not deployed yet`
-	const sig = rows
-		.map((r) => r.id)
-		.sort()
-		.join()
-	const isFolded = readFold(key) === sig
-	const fold = (on: boolean) => {
-		const v = on ? sig : ''
-		writeFold(key, v)
-		setFoldTick((t) => t + 1)
+	const entry = follow ? entries.data?.find((e) => e.id === follow.deployId) : undefined
+
+	// The deploy the bar followed ended: live shows for a moment and goes; a
+	// failure stays until dismissed, with the changes back in the list.
+	const ending = useRef('')
+	useEffect(() => {
+		if (!follow || !entry) return
+		const done = ['succeeded', 'partial', 'failed', 'cancelled'].includes(entry.state)
+		if (!done || ending.current === follow.deployId) return
+		ending.current = follow.deployId
+		void refresh(w.id, undefined, envId)
+		if (entry.state === 'succeeded') {
+			const t = setTimeout(() => endFollow(envId), LIVE_FOR)
+			return () => clearTimeout(t)
+		}
+		startFollow(envId, { ...follow, ended: true })
+	}, [follow, entry, envId, refresh, w.id])
+
+	if (!can || !everything || !project || !env) return null
+	const app = project.name
+	const slug = project.slug ?? project.id
+	const q = project.environments.length > 1 ? `?env=${encodeURIComponent(env.name)}` : ''
+	const appHref = `/${w.id}/apps/${slug}`
+	const first = !follow && rows !== undefined && env.services.length > 0 && isFirst(everything, env.services)
+
+	// --- following a deploy the bar started --------------------------------
+	if (follow) {
+		const n = follow.first ? '' : changesWord(follow.n)
+		const watch = `${appHref}/deployments${q}`
+		const parts = entry?.parts ?? []
+		if (!entry || entry.state === 'queued' || entry.state === 'running' || entry.state === 'waiting') {
+			const live = parts.filter((p) => p.state === 'live' || p.state === 'started').length
+			const going = parts.filter((p) => p.state === 'starting' || p.state === 'waiting').map((p) => p.name)
+			const rest = parts.length
+				? `${andList(going.length ? going : follow.names)} restarting, ${Math.min(live + 1, parts.length)} of ${parts.length}`
+				: undefined
+			return (
+				<Line label="Deploy">
+					<span className="shrink-0 text-brand" aria-hidden>
+						<Spinner />
+					</span>
+					<Words
+						bold={follow.first ? `Deploying ${follow.app ?? app} for the first time` : `Deploying your ${n}`}
+						rest={rest}
+					/>
+					<Go href={watch} className={cn('ml-auto', LINK_BTN)}>
+						Watch
+					</Go>
+				</Line>
+			)
+		}
+		if (entry.state === 'succeeded') {
+			const took =
+				entry.startedAt && entry.finishedAt ? Date.parse(entry.finishedAt) - Date.parse(entry.startedAt) : 0
+			return (
+				<Line label="Deploy">
+					<Dot tone="ok" />
+					<Words
+						bold={
+							follow.first
+								? `${follow.app ?? app} is live`
+								: `Your ${n} ${follow.n === 1 ? 'is' : 'are'} live`
+						}
+						rest={took > 0 ? `deployed in ${Math.max(1, Math.round(took / 1000))} s` : undefined}
+					/>
+					<Go href={watch} className={cn('ml-auto', LINK_BTN)}>
+						See the deploy
+					</Go>
+				</Line>
+			)
+		}
+		const failed = parts.filter((p) => p.state === 'failed').map((p) => p.name)
+		return (
+			<Line label="Deploy">
+				<Dot tone="err" />
+				<Words
+					bold={
+						follow.first
+							? `${follow.app ?? app} did not go live`
+							: entry.state === 'partial'
+								? `Part of your ${n} did not go live`
+								: `Your ${n} did not go live`
+					}
+					rest={`${failed.length ? `${andList(failed)} failed. ` : ''}Nothing is lost: the changes are in that deploy.`}
+				/>
+				<Go href={watch} className={cn('ml-auto', LINK_BTN)}>
+					See the deploy
+				</Go>
+				<Button size="icon-sm" variant="ghost" aria-label="Dismiss" onClick={() => endFollow(envId)}>
+					<XIcon />
+				</Button>
+			</Line>
+		)
 	}
-	const touched = new Set(rows.map((r) => r.serviceId))
-	// A change to a shared variable reaches every app part of the environment.
-	// A database is deployed (and so restarted) only for a change of its own:
-	// not for a shared variable, and not for a value that only changed since
-	// its last deploy (#908).
-	const targets = (env?.services ?? []).filter((s) =>
-		s.kind === 'database'
-			? rows.some((r) => r.serviceId === s.id && r.kind !== 'waiting')
-			: touched.has(null) || touched.has(s.id),
-	)
-	const units: DeployUnit[] = unitsOf(targets, env?.services ?? targets)
-	// Never two deploys of the same parts at once: the server refuses, and the
-	// button waits (#908).
+
+	const list = rows ?? []
+	if (!first && list.length === 0) return null
+	const n = list.length
+
+	// What a deploy takes: the parts the changes touch (a database only for its own).
+	const touched = new Set(list.map((r) => r.serviceId))
+	const targets = first
+		? env.services
+		: env.services.filter((s) =>
+				s.kind === 'database'
+					? list.some((r) => r.serviceId === s.id && r.kind !== 'waiting')
+					: touched.has(null) || touched.has(s.id),
+			)
 	const targetIds = new Set(targets.map((t) => t.id))
+	// Never two deploys of the same parts at once: the server refuses, and Deploy waits (#908).
 	const running = (deps.data ?? []).some(
 		(d) =>
 			['queued', 'running', 'waiting'].includes(d.status) &&
 			d.environmentId === envId &&
 			d.serviceIds.some((id) => targetIds.has(id)),
 	)
-	// New services are deleted instead; values that changed since a deploy
-	// (a shared variable another deploy made live, a new address) cannot be
-	// taken back here, only brought in by the service's next deploy.
-	const discardable = rows.filter((r) => r.kind !== 'service' && r.kind !== 'waiting')
+	const discardable = list.filter((r) => r.kind !== 'service')
 
 	const discard = async (ids: string[] | null, what: string) => {
 		setBusy(ids ? ids.join() : 'all')
@@ -149,199 +252,399 @@ export function StagedBar({ envId, serviceId }: { envId: string; serviceId?: str
 				body: ids ? { ids } : {},
 			})
 			toast(what)
-			await refresh(w.id, serviceId, envId)
+			await refresh(w.id, undefined, envId)
+			if (!ids) setReview(false)
 		} catch (e) {
-			setError(e instanceof Error ? e.message : 'Nothing was discarded. Try again.')
+			setError(e instanceof Error ? e.message : 'Nothing was undone. Try again.')
 		} finally {
 			setBusy(null)
 		}
 	}
-	const discardAll = () =>
-		discard(
-			serviceId ? discardable.map((r) => r.id) : null,
-			'Discarded. Settings are back to what is running.',
-		)
 
-	const groups = new Map<string, StagedChange[]>()
-	for (const r of rows) {
-		const k = r.serviceId ?? ''
-		groups.set(k, [...(groups.get(k) ?? []), r])
+	/** Hands the changes to a deploy. The changes leave the list now; the bar follows the deploy. */
+	const start = async () => {
+		if (busy) return
+		setBusy('deploy')
+		setError('')
+		try {
+			const r = await api<{ deployId: string }>(`${wsPath(w.id)}/environments/${envId}/deploy`, {
+				method: 'POST',
+				body: { serviceIds: targets.map((t) => t.id) },
+			})
+			startFollow(envId, {
+				deployId: r.deployId,
+				ids: (first ? everything : list).map((c) => c.id),
+				n: first ? 0 : n,
+				names: targets.map((t) => t.name),
+				first,
+				app,
+			})
+			setReview(false)
+			await refresh(w.id, undefined, envId)
+			void qc.invalidateQueries({ queryKey: ['app-deploys', w.id, envId] })
+		} catch (e) {
+			setError(e instanceof Error ? e.message : 'The deploy did not start. Try again.')
+			setReview(true)
+		} finally {
+			setBusy(null)
+		}
 	}
+
+	// A first look at the checks from the bar: a problem opens Review, which says it.
+	const deployFromBar = async () => {
+		if (busy) return
+		setBusy('check')
+		setError('')
+		try {
+			const units = unitsOf(targets.filter((t) => t.kind !== 'database' || first))
+			const checks = await Promise.all(
+				units.map((u) => qc.fetchQuery({ ...deployCheckQuery(w.id, u, ''), staleTime: 0 })),
+			)
+			if (checks.some((c) => c.problems.length > 0)) {
+				setReview(true)
+				return
+			}
+		} catch {
+			// The deploy runs the checks again before it changes anything.
+		} finally {
+			setBusy(null)
+		}
+		await start()
+	}
+
+	const word = first
+		? `${app} has not been deployed yet`
+		: running
+			? 'A deploy is running'
+			: `${changesWord(n)} waiting${elsewhere ? ` in ${app}, ${env.name}` : ''}`
+	const rest = first
+		? `${env.services.length} part${env.services.length === 1 ? '' : 's'}, set up by Add an app`
+		: running
+			? `your ${changesWord(n)} wait for it`
+			: kindsLine(list)
 
 	return (
 		<>
-			{/* v6's floating bar (app.css .pending): dark, over the page, until it is deployed or discarded.
-			    It folds into a chip on request (#712). */}
-			{isFolded ? (
-				<button
-					type="button"
-					onClick={() => fold(false)}
-					aria-label={`${count}: show`}
-					className="fixed bottom-4.5 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-ink px-3 py-1.5 text-note text-bg shadow-pop"
-				>
-					<LayersIcon className="size-3.5 shrink-0" aria-hidden />
-					{n} not deployed
-				</button>
-			) : (
-				<div
-					role="status"
-					className="fixed inset-x-3 bottom-4.5 z-40 mx-auto flex w-fit max-w-190 flex-col gap-0.5 rounded-2xl bg-ink px-4 py-2.5 text-bg shadow-pop"
-				>
-					<div className="flex flex-wrap items-center gap-3 text-ui">
-						<LayersIcon className="size-4 shrink-0" aria-hidden />
-						<span className="min-w-0 flex-1">
-							<b>{count}</b>
-							{!serviceId && project && env && (
-								<>
-									{' '}
-									in {project.name}, {env.name}
-								</>
-							)}
-							. <span className="opacity-70">Nothing changes on the server until you deploy them.</span>
+			{!review && (
+				<Line label="Changes waiting">
+					{running ? (
+						<span className="shrink-0 text-brand" aria-hidden>
+							<Spinner />
 						</span>
-						<div className="flex flex-wrap gap-1.5">
-							{discardable.length > 0 && (
-								<Button size="sm" variant="ghost" className={ON_DARK} disabled={!!busy} onClick={discardAll}>
-									{busy === 'all' || (serviceId && busy === discardable.map((r) => r.id).join()) ? (
-										<Spinner data-icon="inline-start" />
-									) : null}
-									Discard all
-								</Button>
-							)}
-							<Button size="sm" variant="outline" className={ON_DARK} onClick={() => setReview(true)}>
-								Review
-							</Button>
-							<Button size="sm" disabled={units.length === 0 || running} onClick={() => setDeploy(true)}>
+					) : (
+						<Dot tone={first ? 'off' : 'warn'} />
+					)}
+					<Words bold={word} rest={rest} />
+					<span className="ml-auto flex shrink-0 items-center gap-1.5">
+						<Button size="sm" variant="ghost" onClick={() => setReview(true)}>
+							Review
+						</Button>
+						<Button
+							size="sm"
+							className="max-md:hidden"
+							disabled={running || !!busy || targets.length === 0}
+							title={running ? 'It starts once the running deploy ends' : undefined}
+							onClick={deployFromBar}
+						>
+							{busy === 'check' || busy === 'deploy' ? (
+								<Spinner data-icon="inline-start" />
+							) : (
 								<RocketIcon data-icon="inline-start" />
-								{running ? 'Deploying' : 'Deploy'}
-							</Button>
-							<Button
-								size="icon-sm"
-								variant="ghost"
-								className={ON_DARK}
-								aria-label="Tuck away"
-								title="Tuck away until a new change"
-								onClick={() => fold(true)}
-							>
-								<ChevronDownIcon />
-							</Button>
-						</div>
-					</div>
-					<p className="pl-7 text-note opacity-70">
-						{running
-							? 'A deploy is running. Deploy again when it ends; two at once would restart what is starting.'
-							: HINT}
-					</p>
-					{!review && <FormError>{error}</FormError>}
-				</div>
+							)}
+							{first ? 'Deploy for the first time' : 'Deploy'}
+						</Button>
+					</span>
+				</Line>
 			)}
 
-			<Sheet open={review} onOpenChange={setReview}>
-				<SheetContent side="right" className="w-full sm:max-w-lg">
-					<SheetHeader>
-						<SheetTitle>{count}</SheetTitle>
-						<SheetDescription>
-							What is running now, and what it becomes after the deploy. Secret values are never shown, only
-							whether they are set.
-						</SheetDescription>
-					</SheetHeader>
-					<div className="min-h-0 flex-1 overflow-y-auto px-4">
-						{[...groups.entries()].map(([sid, list]) => (
-							<section key={sid || 'shared'} className="mb-4">
-								<h3 className="mb-1.5 text-ui font-semibold">
-									{sid ? (
-										<Go href={partHref(projects.data, w.id, sid) ?? `/${w.id}/apps`}>
-											{list[0].serviceName ?? 'Service'}
-										</Go>
-									) : (
-										'Shared variables'
-									)}{' '}
-									{env && <Tag>{env.name}</Tag>}
-								</h3>
-								<ul className="divide-y divide-line rounded-lg border">
-									{list.map((r) => {
-										const d = describeChange(r)
-										return (
-											<li key={r.id} className="flex items-start gap-3 px-3 py-2.5">
-												<div className="min-w-0 flex-1">
-													<p className="text-ui">
-														<span className="text-ink-3">{d.kind}</span>{' '}
-														<span className="font-mono text-note">{r.target}</span>
-													</p>
-													<p className="mt-0.5 text-note break-words">
-														{r.kind === 'service' ? (
-															<span>
-																{r.tried
-																	? 'Its first deploy failed, so nothing runs yet. Fix what the deploy log says, then deploy again.'
-																	: 'Added. Nothing runs until its first deploy. To drop it, delete the service.'}
-															</span>
-														) : r.kind === 'waiting' ? (
-															<span>
-																Changed since this service was deployed, for example by another service's
-																deploy or a new address. It keeps running with the values it was deployed with
-																until its next deploy.
-															</span>
-														) : (
-															<>
-																<span className="font-mono text-ink-3">{d.before}</span>{' '}
-																<span aria-hidden>→</span>
-																<span className="sr-only">becomes</span>{' '}
-																<span className="font-mono">{d.after}</span>
-															</>
-														)}
-													</p>
-												</div>
-												{r.kind !== 'service' && r.kind !== 'waiting' && (
-													<Button
-														size="xs"
-														variant="ghost"
-														disabled={!!busy}
-														aria-label={`Discard ${r.target}`}
-														onClick={() =>
-															discard(
-																[r.id],
-																`Discarded the change to ${r.target}. It is back to what is running.`,
-															)
-														}
-													>
-														{busy === r.id ? (
-															<Spinner data-icon="inline-start" />
-														) : (
-															<Undo2Icon data-icon="inline-start" />
-														)}
-														Discard
-													</Button>
-												)}
-											</li>
-										)
-									})}
+			<Review
+				open={review}
+				onOpenChange={setReview}
+				appName={app}
+				appHref={appHref}
+				q={q}
+				envId={envId}
+				first={first}
+				rows={list}
+				everything={everything}
+				targets={targets}
+				running={running}
+				busy={busy}
+				error={error}
+				discardable={discardable}
+				onDiscard={discard}
+				onDeploy={start}
+			/>
+		</>
+	)
+}
+
+/** An app never deployed: each of its parts is a new part, set up by Add an app. */
+function isFirst(everything: StagedChange[], parts: { id: string }[]): boolean {
+	return parts.every((s) => everything.some((r) => r.kind === 'service' && r.serviceId === s.id))
+}
+
+const LINK_BTN =
+	'inline-flex h-7 items-center rounded-lg px-2.5 text-ui font-medium text-ink-2 hover:bg-sunken hover:text-ink'
+
+type ReviewProps = {
+	open: boolean
+	onOpenChange: (o: boolean) => void
+	appName: string
+	appHref: string
+	q: string
+	envId: string
+	first: boolean
+	rows: StagedChange[]
+	everything: StagedChange[]
+	targets: { id: string; name: string; kind: string; groupId: string | null }[]
+	running: boolean
+	busy: string | null
+	error: string
+	discardable: StagedChange[]
+	onDiscard: (ids: string[] | null, what: string) => void
+	onDeploy: () => void
+}
+
+/** Review, the side panel: the changes by part, what deploying does, what to check first. */
+function Review(p: ReviewProps) {
+	const w = useCurrentWorkspace()
+	const projects = useQuery(projectsQuery(w.id))
+	const env = projects.data?.flatMap((x) => x.environments).find((e) => e.id === p.envId)
+	const parts = env?.services ?? []
+
+	// What the list looked like when Review opened, to say when someone else changed it.
+	const seen = useRef<Map<string, string>>(new Map())
+	const latest = useRef(p.rows)
+	latest.current = p.rows
+	useEffect(() => {
+		if (p.open) seen.current = new Map(latest.current.map((r) => [r.id, `${r.after}|${r.change}`]))
+	}, [p.open])
+	const fresh = p.open
+		? p.rows.filter((r) => seen.current.size > 0 && seen.current.get(r.id) !== `${r.after}|${r.change}`)
+		: []
+
+	// The pre-deploy checks, for the parts a deploy takes: warnings and what blocks it.
+	const units = unitsOf(p.targets.filter((t) => t.kind !== 'database' || p.first))
+	const checks = useQueries({
+		queries: units.map((u) => ({ ...deployCheckQuery(w.id, u, ''), enabled: p.open })),
+	})
+	const loading = checks.some((c) => c.isPending)
+	const problems = checks.flatMap((c, i) =>
+		(c.data?.problems ?? []).map((x) =>
+			units.length > 1 ? { ...x, what: `${units[i].name}: ${x.what}` } : x,
+		),
+	)
+	const blocked = problems.some((x) => !x.warning)
+
+	// Parts that build from code first, as their own settings say.
+	const touchedIds = p.targets.map((t) => t.id)
+	const svc = useQueries({
+		queries: touchedIds.map((id) => ({ ...serviceQuery(w.id, id), enabled: p.open && !p.first })),
+	})
+	const builds = new Set(
+		svc.flatMap((s) => {
+			const d: Service | undefined = s.data
+			return d?.source?.active === 'git' ? [d.id] : []
+		}),
+	)
+	const doing = effects(env, p.rows, builds)
+
+	const groups = new Map<string, StagedChange[]>()
+	for (const r of p.rows) groups.set(r.serviceId ?? '', [...(groups.get(r.serviceId ?? '') ?? []), r])
+	const order = [...groups.keys()].sort((a, b) => (a === '' ? -1 : b === '' ? 1 : 0))
+	const nameOf = (id: string) => (id === '' ? 'Every part' : (parts.find((s) => s.id === id)?.name ?? 'Part'))
+	const variables = `${p.appHref}/variables${p.q}`
+
+	return (
+		<Sheet open={p.open} onOpenChange={p.onOpenChange}>
+			<SheetContent
+				side="right"
+				className="w-full sm:max-w-115"
+				aria-label={p.first ? 'Before the first deploy' : 'Changes waiting'}
+			>
+				<SheetHeader>
+					<SheetTitle className="text-h2 font-semibold">
+						{p.first
+							? `${p.appName}'s first deploy`
+							: `${changesWord(p.rows.length)} waiting in ${p.appName}`}
+					</SheetTitle>
+					<SheetDescription>
+						{p.first
+							? 'Add an app set these up. Nothing runs until this deploy; none of it is a change to undo.'
+							: 'Saved, not live. Kept until you deploy or undo them, on any device.'}
+					</SheetDescription>
+				</SheetHeader>
+				<div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+					{fresh.length > 0 && (
+						<div className="mb-3 flex gap-2 rounded-lg bg-brand-soft px-3 py-2.5 text-note">
+							<InfoIcon className="mt-0.5 size-3.5 shrink-0 text-brand" aria-hidden />
+							<span>
+								Something changed since you opened this: {andList(fresh.map((r) => r.target))}. The list below
+								is up to date.
+							</span>
+						</div>
+					)}
+
+					{!p.first &&
+						order.map((sid) => (
+							<section key={sid || 'shared'} className="mt-4 first:mt-0">
+								<h3 className="mb-0.5 text-note font-medium text-ink-3">{nameOf(sid)}</h3>
+								<ul>
+									{(groups.get(sid) ?? []).map((r) => (
+										<Change
+											key={r.id}
+											r={r}
+											busy={p.busy}
+											onUndo={() => p.onDiscard([r.id], `Undone. ${r.target} is back to what is live.`)}
+										/>
+									))}
 								</ul>
 							</section>
 						))}
-						<p className="text-note text-ink-3">{HINT}</p>
-						<FormError>{error}</FormError>
-					</div>
-					<SheetFooter className="flex-row justify-end">
-						{discardable.length > 0 && (
-							<Button variant="ghost" disabled={!!busy} onClick={discardAll}>
-								Discard all
-							</Button>
-						)}
-						<Button
-							disabled={units.length === 0 || running}
-							onClick={() => {
-								setReview(false)
-								setDeploy(true)
-							}}
-						>
-							<RocketIcon data-icon="inline-start" />
-							{running ? 'Deploying' : 'Deploy'}
-						</Button>
-					</SheetFooter>
-				</SheetContent>
-			</Sheet>
 
-			<DeployDialog open={deploy} onOpenChange={setDeploy} units={units} staged={rows} />
+					{p.first && p.everything.some((r) => r.tried) && (
+						<div className="mb-3 flex gap-2 rounded-lg bg-warn-soft px-3 py-2.5 text-note">
+							<AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0 text-warn-ink" aria-hidden />
+							<span>
+								A first deploy was tried and failed, so nothing runs yet. Fix what the deploy log says, then
+								deploy again.
+							</span>
+						</div>
+					)}
+
+					<h3 className="mt-5 mb-1 text-note font-medium text-ink-2">
+						{p.first ? 'What the first deploy does' : 'What deploying does'}
+					</h3>
+					<dl className="divide-y divide-line rounded-xl border px-3.5 text-ui">
+						{p.first ? (
+							<FirstDoes parts={parts} />
+						) : (
+							<>
+								{doing.map((d) => (
+									<div key={d.part.id} className="flex gap-3 py-2.5">
+										<dt className="w-28 shrink-0 font-medium">{d.part.name}</dt>
+										<dd className={cn(!d.touched && 'text-ink-3')}>{d.text}</dd>
+									</div>
+								))}
+								<div className="flex gap-3 py-2.5">
+									<dt className="w-28 shrink-0 font-medium">Building</dt>
+									<dd className="text-ink-3">
+										{builds.size > 0
+											? `${andList(parts.filter((s) => builds.has(s.id)).map((s) => s.name))} ${builds.size === 1 ? 'builds' : 'build'} from code first`
+											: 'Nothing is built: the image stays the same'}
+									</dd>
+								</div>
+							</>
+						)}
+					</dl>
+
+					<h3 className="mt-5 mb-1.5 text-note font-medium text-ink-2">Before you deploy</h3>
+					{loading ? (
+						<Spinner />
+					) : problems.length > 0 ? (
+						<>
+							<ProblemRows problems={problems} />
+							{blocked && (
+								<p className="mt-2 flex items-center gap-2 text-ui">
+									<AlertTriangleIcon className="size-3.5 text-warn-ink" aria-hidden />
+									<Go href={variables} className="text-brand underline">
+										Set the variables
+									</Go>
+								</p>
+							)}
+						</>
+					) : (
+						<ProblemRows problems={[]} />
+					)}
+
+					{!p.first && <p className="mt-4 text-note text-ink-3">{HINT}</p>}
+					<FormError>{p.error}</FormError>
+				</div>
+				<SheetFooter className="flex-row items-center justify-start gap-2">
+					<Button
+						disabled={p.running || blocked || loading || !!p.busy || p.targets.length === 0}
+						onClick={p.onDeploy}
+					>
+						{p.busy === 'deploy' ? (
+							<Spinner data-icon="inline-start" />
+						) : (
+							<RocketIcon data-icon="inline-start" />
+						)}
+						{p.first ? 'Deploy for the first time' : 'Deploy'}
+					</Button>
+					{!p.first && p.discardable.length > 0 && (
+						<Button
+							variant="ghost"
+							disabled={!!p.busy}
+							onClick={() => p.onDiscard(null, 'Every change undone. Nothing changed on the server.')}
+						>
+							Undo all
+						</Button>
+					)}
+					{p.running ? (
+						<span className="text-note text-ink-3">A deploy is running; these wait for it.</span>
+					) : blocked ? (
+						<span className="text-note text-ink-3">Fix what blocks it first.</span>
+					) : null}
+				</SheetFooter>
+			</SheetContent>
+		</Sheet>
+	)
+}
+
+/** One change: its name, before → after, and Undo. */
+function Change({ r, busy, onUndo }: { r: StagedChange; busy: string | null; onUndo: () => void }) {
+	const d = describeChange(r)
+	return (
+		<li className="flex items-center gap-2.5 border-t border-line py-2.5">
+			<div className="min-w-0 flex-1">
+				<p className={cn('text-ui font-medium', r.kind === 'variable' && 'font-mono text-note')}>
+					{r.target}
+				</p>
+				<p className="mt-0.5 text-note break-words text-ink-3">
+					{r.kind === 'service' ? (
+						r.tried ? (
+							'Its first deploy failed, so nothing runs yet. Fix what the deploy log says, then deploy again.'
+						) : (
+							'Added. Nothing runs until the deploy. To drop it, delete the part.'
+						)
+					) : (
+						<>
+							<s>{d.before}</s> <span aria-hidden>→</span>
+							<span className="sr-only">becomes</span> <b className="font-medium text-ink">{d.after}</b>
+						</>
+					)}
+				</p>
+			</div>
+			{r.kind !== 'service' && (
+				<Button size="xs" variant="ghost" disabled={!!busy} aria-label={`Undo ${r.target}`} onClick={onUndo}>
+					{busy === r.id ? <Spinner data-icon="inline-start" /> : <Undo2Icon data-icon="inline-start" />}
+					Undo
+				</Button>
+			)}
+		</li>
+	)
+}
+
+/** For an app never deployed: what starts first, then the rest. */
+function FirstDoes({ parts }: { parts: { id: string; name: string; kind: string }[] }) {
+	const data = parts.filter((s) => s.kind === 'database')
+	const app = parts.filter((s) => s.kind !== 'database')
+	return (
+		<>
+			{data.length > 0 && (
+				<div className="flex gap-3 py-2.5">
+					<dt className="w-28 shrink-0 font-medium">Starts first</dt>
+					<dd>{andList(data.map((s) => s.name))}, each waited for until ready</dd>
+				</div>
+			)}
+			{app.length > 0 && (
+				<div className="flex gap-3 py-2.5">
+					<dt className="w-28 shrink-0 font-medium">{data.length > 0 ? 'Then' : 'Starts'}</dt>
+					<dd>{andList(app.map((s) => s.name))}</dd>
+				</div>
+			)}
 		</>
 	)
 }

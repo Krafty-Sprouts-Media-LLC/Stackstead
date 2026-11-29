@@ -1,0 +1,153 @@
+// The logic behind the changes-waiting bar and its Review (#951, drawing
+// redesign/v6/views/changes2.js): which staged changes are the person's, an
+// app that was never deployed, the words for each part's effect, and the
+// follow of a deploy the bar handed the changes to. The pieces that draw it
+// are in part/StagedBar.tsx, so this file has no layout, only what is true.
+import { useQuery } from '@tanstack/react-query'
+import { useMemo, useSyncExternalStore } from 'react'
+import { type Environment, type ServiceSummary, type StagedChange, stagedQuery } from '@/api/apps'
+
+/**
+ * The person's changes: an edit to a variable or a setting, a new image, or a
+ * part added to an app that runs. Values that only changed since a part was
+ * deployed ("waiting") are the platform's, so they are not counted (#890, #902).
+ */
+export const mine = (rows: StagedChange[]): StagedChange[] => rows.filter((r) => r.kind !== 'waiting')
+
+/**
+ * An app never deployed: every one of its parts is still a new part. Add an
+ * app set them up, so they are not changes to count or undo (#951).
+ */
+export function neverDeployed(rows: StagedChange[], env: Environment | undefined): boolean {
+	const parts = env?.services ?? []
+	if (parts.length === 0) return false
+	return parts.every((s) => rows.some((r) => r.kind === 'service' && r.serviceId === s.id))
+}
+
+/** The kinds of change on a tab's behalf: "Variables, Settings". */
+export function kindsLine(rows: StagedChange[]): string {
+	const kinds: string[] = []
+	if (rows.some((r) => r.kind === 'variable')) kinds.push('Variables')
+	if (rows.some((r) => r.kind !== 'variable')) kinds.push('Settings')
+	return kinds.join(', ')
+}
+
+/** Which tabs of the app get a dot: Variables, Settings. */
+export function tabMarks(rows: StagedChange[]): { variables: boolean; settings: boolean } {
+	return {
+		variables: rows.some((r) => r.kind === 'variable'),
+		settings: rows.some((r) => r.kind !== 'variable'),
+	}
+}
+
+/** "1 change" or "3 changes". */
+export const changesWord = (n: number) => `${n} change${n === 1 ? '' : 's'}`
+
+/** A list in words: "A", "A and B", "A, B and C". */
+export function andList(items: string[]): string {
+	if (items.length <= 1) return items.join('')
+	return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
+}
+
+/** One part's effect when the changes deploy. */
+export type PartEffect = { part: ServiceSummary; touched: boolean; text: string }
+
+/**
+ * What deploying does to each part of the app, part by part: restarts with
+ * what, or not touched. A change to a shared variable reaches every app part;
+ * a database is deployed only for a change of its own (#908). builds is the
+ * set of parts that build from code first (the rest only restart).
+ */
+export function effects(
+	env: Environment | undefined,
+	rows: StagedChange[],
+	builds: Set<string>,
+): PartEffect[] {
+	return (env?.services ?? []).map((part) => {
+		const own = rows.filter((r) => r.serviceId === part.id)
+		const shared = part.kind === 'database' ? [] : rows.filter((r) => r.serviceId === null)
+		const hits = [...own, ...shared]
+		if (hits.length === 0) return { part, touched: false, text: 'Not touched' }
+		const image = own.find((r) => r.kind === 'image')
+		const names = hits.filter((r) => r.kind !== 'image' && r.kind !== 'service').map((r) => r.target)
+		const lead = builds.has(part.id) ? 'Builds again, then restarts' : 'Restarts'
+		if (own.some((r) => r.kind === 'service'))
+			return { part, touched: true, text: 'Starts for the first time' }
+		const what = [
+			image ? `the ${image.target === 'tag' ? 'tag' : 'image'} ${image.after ?? ''}`.trim() : '',
+			names.length > 0 ? `the new ${names.length > 3 ? changesWord(names.length) : andList(names)}` : '',
+		].filter(Boolean)
+		return { part, touched: true, text: `${lead} with ${andList(what)}` }
+	})
+}
+
+/** What was taken from the bar by a deploy it started, and how that deploy is going. */
+export type Follow = {
+	/** The deploy's id (one per deploy, as GET .../deploys lists it). */
+	deployId: string
+	/** The ids of the changes it took; they stay out of the list until it ends. */
+	ids: string[]
+	/** How many changes it took, for the words. */
+	n: number
+	/** The parts it deploys, by name. */
+	names: string[]
+	/** The app's first deploy: the words say so, not a count of changes. */
+	first?: boolean
+	/** The app's name, for the first deploy's words. */
+	app?: string
+	/** Set once the deploy ended without going live: the changes show again. */
+	ended?: boolean
+}
+
+// One follow per environment, in memory: it lives across pages (the bar is the
+// shell's), and a reload falls back to what the server says.
+const follows = new Map<string, Follow>()
+const listeners = new Set<() => void>()
+let version = 0
+
+const emit = () => {
+	version++
+	for (const l of listeners) l()
+}
+
+/** The bar starts following the deploy that took these changes. */
+export function startFollow(envId: string, f: Follow) {
+	follows.set(envId, f)
+	emit()
+}
+
+/** The bar stops following (the result was shown, or dismissed). */
+export function endFollow(envId: string) {
+	if (follows.delete(envId)) emit()
+}
+
+/** The deploy the bar follows for an environment, if any. */
+export function useFollow(envId: string): Follow | undefined {
+	useSyncExternalStore(
+		(l) => {
+			listeners.add(l)
+			return () => listeners.delete(l)
+		},
+		() => version,
+	)
+	return follows.get(envId)
+}
+
+/**
+ * An environment's changes the person made and no deploy took: the staged
+ * list without the platform's own, and without what a deploy the bar started
+ * has taken (gone at once, so the count is always true: #890, #902).
+ */
+export function useChanges(ws: string, envId: string, enabled = true) {
+	const staged = useQuery({ ...stagedQuery(ws, envId), enabled: enabled && !!envId })
+	const follow = useFollow(envId)
+	const all = staged.data
+	const rows = useMemo(() => {
+		if (!all) return undefined
+		const taken = follow && !follow.ended ? new Set(follow.ids) : undefined
+		return mine(all).filter((r) => !taken?.has(r.id))
+	}, [all, follow])
+	// Every change of the person's, whatever a followed deploy took: an app never deployed is told by it.
+	const everything = useMemo(() => (all ? mine(all) : undefined), [all])
+	return { rows, everything, isPending: staged.isPending }
+}

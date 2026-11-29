@@ -9,7 +9,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { alertsQuery } from '@/api/alerts'
 import { appMapQuery, DATA_ROLES } from '@/api/app-map'
-import { type Project, projectNotesQuery, stagedQuery, workspaceDeploymentsQuery } from '@/api/apps'
+import { type Project, projectNotesQuery, workspaceDeploymentsQuery } from '@/api/apps'
 import { restartEnvironment } from '@/api/restart'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { Dot, type DotTone } from '@/components/dot'
@@ -29,6 +29,7 @@ import { AddEnvironmentDialog } from '@/routes/apps/AddEnvironment'
 import { appState } from '@/routes/apps/AppsPage'
 import { AppHeader, AppTabs } from '@/routes/apps/app-header'
 import { ComposeImportDialog } from '@/routes/apps/ComposeImport'
+import { neverDeployed, tabMarks, useChanges } from '@/routes/apps/changes'
 import { EnvSwitch, isProduction } from '@/routes/apps/env-switch'
 import { NewServiceDialog } from '@/routes/apps/NewServiceDialog'
 import { DeployDialog } from '@/routes/apps/part/DeployDialog'
@@ -67,7 +68,8 @@ export function AppTop({
 	const map = useQuery(appMapQuery(w.id, p.id, current?.id))
 	const deps = useQuery(workspaceDeploymentsQuery(w.id, 'limit=50'))
 	const alerts = useQuery(alertsQuery(w.id))
-	const staged = useQuery({ ...stagedQuery(w.id, current?.id ?? ''), enabled: !!current })
+	const { rows: waiting, everything } = useChanges(w.id, current?.id ?? '', !!current)
+	const never = neverDeployed(everything ?? [], current)
 	const notes = useQuery(projectNotesQuery(w.id, p.id))
 	const [ownDeploy, setOwnDeploy] = useState(false)
 	const deploying = deployOpen ?? ownDeploy
@@ -263,6 +265,7 @@ export function AppTop({
 				todo={(notes.data ?? []).filter((n) => n.kind === 'todo' && !n.doneAt).length}
 				exceptions={(notes.data ?? []).filter((n) => n.kind === 'exception').length}
 				deploying={running}
+				marks={never ? undefined : tabMarks(waiting ?? [])}
 			/>
 
 			{envs.length > 1 && current && !isProduction(current) && (
@@ -296,7 +299,7 @@ export function AppTop({
 						open={deploying}
 						onOpenChange={setDeploying}
 						units={units}
-						staged={staged.data ?? []}
+						staged={everything ?? []}
 						onDeployed={() => navigate({ href: `${base}/deployments${q}` })}
 					/>
 					<NewServiceDialog envId={current.id} open={adding} onOpenChange={setAdding} />

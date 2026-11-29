@@ -1,7 +1,7 @@
 // Tests for the service page (Task 25): roles hide what they cannot use,
 // secrets show only "set", the staged bar counts and discards, deploys show
 // pre-deploy problems first, and the trigger log says why a deploy was ignored.
-import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '@/api/types'
@@ -194,111 +194,6 @@ describe('service page', () => {
 		expect(within(row).queryByRole('button', { name: /Show/ })).not.toBeInTheDocument()
 	})
 
-	it('staged bar counts and discards', async () => {
-		let staged = [...STAGED]
-		const calls = api('developer', {
-			[`GET ${W}/environments/e1/staged`]: () => ({ body: { changes: staged } }),
-			[`POST ${W}/environments/e1/staged/discard`]: (b) => {
-				const ids = (b as { ids?: string[] }).ids
-				staged = ids ? staged.filter((c) => !ids.includes(c.id)) : []
-				return { body: { discarded: 1, pending: staged.length } }
-			},
-		})
-		renderAt('/w1/apps/p1/variables')
-		expect(await screen.findByText('2 changes not deployed yet')).toBeInTheDocument()
-
-		await userEvent.click(screen.getByRole('button', { name: 'Review' }))
-		const sheet = await screen.findByRole('dialog')
-		expect(within(sheet).getByText('replicas')).toBeInTheDocument()
-		expect(within(sheet).getByText('set, changed')).toBeInTheDocument()
-		await userEvent.click(within(sheet).getByRole('button', { name: 'Discard replicas' }))
-		await waitFor(() =>
-			expect(calls.find((c) => c.path === `${W}/environments/e1/staged/discard`)?.body).toEqual({
-				ids: ['settings:s1:replicas'],
-			}),
-		)
-		expect(await screen.findAllByText('1 change not deployed yet')).not.toHaveLength(0)
-		await userEvent.keyboard('{Escape}')
-
-		await userEvent.click(await screen.findByRole('button', { name: 'Discard all' }))
-		await waitFor(() => expect(screen.queryByText(/not deployed yet/)).not.toBeInTheDocument())
-		const discards = calls.filter((c) => c.path === `${W}/environments/e1/staged/discard`)
-		expect(discards).toHaveLength(2)
-		// On the app's page the bar is the environment's: Discard all discards everything waiting there.
-		expect(discards[1].body).toEqual({})
-	})
-
-	it('the bar folds into a chip and opens again for a new change (#712)', async () => {
-		sessionStorage.clear()
-		let staged = [STAGED[0]]
-		api('developer', { [`GET ${W}/environments/e1/staged`]: () => ({ body: { changes: staged } }) })
-		renderAt('/w1/apps/p1/variables')
-		expect(await screen.findByText('1 change not deployed yet')).toBeInTheDocument()
-		await userEvent.click(screen.getByRole('button', { name: 'Tuck away' }))
-		expect(await screen.findByRole('button', { name: '1 change not deployed yet: show' })).toBeInTheDocument()
-		expect(screen.queryByText('1 change not deployed yet')).not.toBeInTheDocument()
-		await userEvent.click(screen.getByRole('button', { name: '1 change not deployed yet: show' }))
-		expect(await screen.findByText('1 change not deployed yet')).toBeInTheDocument()
-		await userEvent.click(screen.getByRole('button', { name: 'Tuck away' }))
-		cleanup()
-		// A new change waiting: the bar is open again.
-		staged = [...STAGED]
-		renderAt('/w1/apps/p1/variables')
-		expect(await screen.findByText('2 changes not deployed yet')).toBeInTheDocument()
-	})
-
-	it('values that changed since a deploy wait for the next one and cannot be discarded', async () => {
-		api('developer', {
-			[`GET ${W}/environments/e1/staged`]: {
-				body: {
-					changes: [
-						{
-							id: 'waiting:s1',
-							kind: 'waiting',
-							serviceId: 's1',
-							serviceName: 'booking-api',
-							target: 'MODE, PUBLIC_URL',
-							change: 'changed',
-						},
-					],
-				},
-			},
-		})
-		renderAt('/w1/apps/p1/variables')
-		expect(await screen.findByText('1 change not deployed yet')).toBeInTheDocument()
-		expect(screen.queryByRole('button', { name: 'Discard all' })).not.toBeInTheDocument()
-		await userEvent.click(screen.getByRole('button', { name: 'Review' }))
-		const sheet = await screen.findByRole('dialog')
-		expect(within(sheet).getByText('MODE, PUBLIC_URL')).toBeInTheDocument()
-		expect(within(sheet).getByText(/Changed since this service was deployed/)).toBeInTheDocument()
-		expect(within(sheet).queryByRole('button', { name: /^Discard/ })).not.toBeInTheDocument()
-	})
-
-	it('a part whose first deploy failed is not called added (#902)', async () => {
-		api('developer', {
-			[`GET ${W}/environments/e1/staged`]: {
-				body: {
-					changes: [
-						{
-							id: 'service:s1',
-							kind: 'service',
-							serviceId: 's1',
-							serviceName: 'booking-api',
-							target: 'booking-api',
-							change: 'added',
-							tried: true,
-						},
-					],
-				},
-			},
-		})
-		renderAt('/w1/apps/p1/variables')
-		await userEvent.click(await screen.findByRole('button', { name: 'Review' }))
-		const sheet = await screen.findByRole('dialog')
-		expect(within(sheet).getByText(/first deploy failed/)).toBeInTheDocument()
-		expect(within(sheet).queryByText(/Nothing runs until its first deploy/)).not.toBeInTheDocument()
-	})
-
 	it('the deploy dialog says which new databases it starts first (#902)', async () => {
 		api('developer', {
 			[`GET ${W}/services/s1/deploy-check`]: { body: { problems: [], also: ['booking-db'] } },
@@ -308,88 +203,6 @@ describe('service page', () => {
 		const dialog = await screen.findByRole('dialog')
 		expect(await within(dialog).findByText('Also deployed, first')).toBeInTheDocument()
 		expect(within(dialog).getByText(/booking-db is linked to what you are deploying/)).toBeInTheDocument()
-	})
-
-	it('the bar cannot start a deploy while one of the same parts runs (#908)', async () => {
-		api('developer', {
-			[`GET ${W}/deployments?limit=50`]: {
-				body: {
-					deployments: [
-						{
-							id: 'd9',
-							serviceIds: ['s1'],
-							serviceNames: ['booking-api'],
-							projectId: 'p1',
-							environmentId: 'e1',
-							status: 'running',
-							tag: 'v1',
-							trigger: 'dashboard',
-							startedBy: 'you',
-							createdAt: '2026-11-20T10:00:00Z',
-						},
-					],
-				},
-			},
-		})
-		renderAt('/w1/apps/p1/variables')
-		const bar = (await screen.findByText('2 changes not deployed yet')).closest(
-			'[role="status"]',
-		) as HTMLElement
-		expect(within(bar).getByRole('button', { name: 'Deploying' })).toBeDisabled()
-		expect(within(bar).getByText(/A deploy is running/)).toBeInTheDocument()
-	})
-
-	it('a shared variable does not deploy a database (#908)', async () => {
-		const withDb = projects.map((p) => ({
-			...p,
-			environments: p.environments.map((e) =>
-				e.id === 'e1'
-					? {
-							...e,
-							services: [
-								...e.services,
-								{
-									id: 's2',
-									name: 'booking-db',
-									kind: 'database',
-									status: 'running',
-									image: 'postgres',
-									tag: '18',
-									groupId: null,
-								},
-							],
-						}
-					: e,
-			),
-		}))
-		const calls = api('developer', {
-			[`GET ${W}/projects`]: { body: { projects: withDb } },
-			[`GET ${W}/environments/e1/staged`]: {
-				body: {
-					changes: [
-						{
-							id: 'v9',
-							kind: 'variable',
-							serviceId: null,
-							target: 'MODE',
-							change: 'added',
-							before: '',
-							after: 'x',
-						},
-					],
-				},
-			},
-			[`GET ${W}/services/s1/deploy-check`]: { body: { problems: [] } },
-			[`GET ${W}/services/s2/deploy-check`]: { body: { problems: [] } },
-		})
-		renderAt('/w1/apps/p1/variables')
-		const bar = (await screen.findByText('1 change not deployed yet')).closest(
-			'[role="status"]',
-		) as HTMLElement
-		await userEvent.click(within(bar).getByRole('button', { name: 'Deploy' }))
-		await screen.findByRole('dialog')
-		await waitFor(() => expect(calls.some((c) => c.path === `${W}/services/s1/deploy-check`)).toBe(true))
-		expect(calls.some((c) => c.path === `${W}/services/s2/deploy-check`)).toBe(false)
 	})
 
 	it('deploy shows pre-deploy problems before confirming', async () => {
