@@ -283,4 +283,4 @@ SCREENS.forgot = {
 }
 
 // The second version of an app's Deployments (redesign/v6/views/deploys2.js, #901).
-SCREENS['app-deployments-2'] = { ...tab('deployments'), v6: '#/app/teme/deployments-2' }
+SCREENS['app-deployments-2'] = { ...tab('deployments'), v6: '#/app/telema/deployments-2' }

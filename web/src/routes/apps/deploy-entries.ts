@@ -119,11 +119,12 @@ export function shortVersion(v: PartVersion | null, fallbackTag = ''): string {
 	return d.length > 7 ? d.slice(7, 14) : v.tag
 }
 
-/** The version an entry is named by, in words. */
-export function entryTitle(e: Entry, appName: string): string {
+/** The version an entry is named by: its commit and message, or its tag and the digest's short form. */
+export function entryTitle(e: Entry, _appName: string): string {
 	if (e.commit) return `${e.commit.slice(0, 7)} ${e.commitMessage}`.trim()
 	if (e.label) return e.label
-	return `${appName} ${e.tag}`.trim()
+	const v = e.parts.find((p) => p.version)?.version ?? null
+	return v ? `${e.tag} · ${shortVersion(v)}` : e.tag
 }
 
 /** One part's chip: its tone for the colour, and its words. */

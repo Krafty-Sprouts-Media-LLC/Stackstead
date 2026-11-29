@@ -22,6 +22,7 @@ import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { FormError } from '@/auth/layout'
 import { Go } from '@/components/link'
 import { EVERY_PART, PartPick, type PickPart } from '@/components/part-pick'
+import { Section } from '@/components/section'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { when } from '@/lib/format'
@@ -41,6 +42,22 @@ import {
 } from '@/routes/apps/deploy-entries'
 import { useRefreshService, wsPath } from '@/routes/services/queries'
 import { useCurrentWorkspace } from '@/workspace'
+
+/** A deploy step's name on the page, in the drawing's words. */
+const STEP_NAME: Record<string, string> = {
+	checks: 'Checks',
+	clone: 'Get the code',
+	build: 'Build',
+	snapshot: 'Snapshot',
+	pull: 'Pull',
+	before: 'Before',
+	release: 'Release step',
+	start: 'Start',
+	health: 'Start',
+	switch: 'Go live',
+	stop: 'Stop old',
+	after: 'After',
+}
 
 const TONE: Record<string, string> = {
 	ok: 'bg-ok-soft text-ok-ink',
@@ -149,10 +166,7 @@ function Row({
 	const names = (p: PartResult) => parts.get(p.serviceId) ?? p.name
 	const prevName = (i: number) => (i > 0 ? names(e.parts[i - 1]) : '')
 	const t = took(e.startedAt, e.finishedAt)
-	const meta = [
-		e.trigger === 'git' ? 'a push' : e.startedBy || HOW[e.trigger] || e.trigger,
-		when(e.createdAt),
-	]
+	const meta = [e.startedBy || FROM[e.trigger] || HOW[e.trigger] || e.trigger, when(e.createdAt)]
 	const builtHere = e.source === 'git'
 	return (
 		<li className="flex flex-wrap items-start gap-x-3 gap-y-1 border-line py-3.5 not-first:border-t">
@@ -198,7 +212,7 @@ function Row({
 								className={cn(s.state === 'running' && 'font-semibold text-ink')}
 							>
 								{i > 0 && ' › '}
-								{s.key}
+								{STEP_NAME[s.key.split(':')[0]] ?? s.key}
 							</span>
 						))}
 					</p>
@@ -206,8 +220,9 @@ function Row({
 				{failed.map((p) => (
 					<div key={p.serviceId} className="mt-2 rounded-lg bg-err-soft px-3 py-2 text-note text-ink">
 						<p>
-							{names(p)} {p.state === 'failed' && p.before ? 'kept the version it had before. ' : ''}Its last
-							lines:
+							{p.before
+								? `${names(p)} kept the ${when(p.before.at)} version. Its last lines:`
+								: `Nothing was live for ${names(p)} before, so it is not running. Its last lines:`}
 						</p>
 						<pre className="mt-1 overflow-x-auto font-mono whitespace-pre-wrap text-ink-2">
 							{(p.lastLines ?? [p.reason ?? '']).join('\n')}
@@ -441,8 +456,10 @@ export function AppDeployments({
 				))}
 			</ul>
 
-			<section className="grid gap-2">
-				<h2 className="text-head font-semibold tracking-tight">What asked for a deploy</h2>
+			<Section
+				title="What asked for a deploy"
+				hint="Every request to deploy, from you, CI or the registry, and what happened. Checks that found nothing new are not listed."
+			>
 				<div className="overflow-x-auto">
 					<table className="w-full text-ui">
 						<thead>
@@ -477,7 +494,7 @@ export function AppDeployments({
 						. Checks that found nothing new are not listed.
 					</p>
 				)}
-			</section>
+			</Section>
 		</div>
 	)
 }
