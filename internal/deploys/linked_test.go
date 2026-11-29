@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -194,4 +195,113 @@ func TestDeployStart_AtTheSameMomentOnlyOneStarts(t *testing.T) {
 	if started != 1 {
 		t.Fatalf("%d of %d simultaneous deploys started, want exactly 1", started, n)
 	}
+}
+
+// failedDeploy makes a deploy of the web part that fails its health check.
+func (f *fixture) failedDeploy(t *testing.T, e *deploys.Engine, h *fakeHelper, tag string) uuid.UUID {
+	t.Helper()
+	h.mu.Lock()
+	h.fail[proto.JobHealth] = "web did not answer on port 3000 within 5m0s"
+	h.mu.Unlock()
+	d := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: tag, Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	h.mu.Lock()
+	delete(h.fail, proto.JobHealth)
+	h.mu.Unlock()
+	if d.Status != deploys.StatusFailed {
+		t.Fatalf("deploy = %s, want failed", d.Status)
+	}
+	return d.ID
+}
+
+// Try again on a failed deploy and a new deploy of the same part at the same
+// moment: only one of them runs (#956). Retry takes the same part locks as a
+// start (#926), so its check for a newer deploy and a start's check for one
+// already running cannot both pass.
+func TestDeployRetry_AtTheSameMomentAsAStartOnlyOneRuns(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	for round := range 8 {
+		old := f.failedDeploy(t, e, h, "v1")
+		gate := make(chan struct{})
+		h.mu.Lock()
+		h.gate[proto.JobStart] = gate
+		h.mu.Unlock()
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		var retryErr, startErr error
+		var startOut any
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			<-start
+			_, retryErr = f.reg.Execute(context.Background(), "deploy.retry", actions.Call{Actor: dev, WorkspaceID: f.ws, Input: mustJSON(map[string]any{"deploymentId": old})})
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			startOut, startErr = f.reg.Execute(context.Background(), "deploy.start", actions.Call{Actor: dev, WorkspaceID: f.ws, Input: mustJSON(map[string]any{"serviceId": f.web, "tag": "v2"})})
+		}()
+		close(start)
+		wg.Wait()
+		switch {
+		case retryErr == nil && startErr == nil:
+			t.Fatalf("round %d: the retry and the new deploy both started", round)
+		case retryErr == nil && !refusedWith(startErr, "already running"):
+			t.Fatalf("round %d: start refused with %v", round, startErr)
+		case startErr == nil && !refusedWith(retryErr, "newer deploy"):
+			t.Fatalf("round %d: retry refused with %v", round, retryErr)
+		case retryErr != nil && startErr != nil:
+			t.Fatalf("round %d: neither started: %v / %v", round, retryErr, startErr)
+		}
+		running := old
+		if startErr == nil {
+			running = startOut.(map[string]any)["deploymentId"].(uuid.UUID)
+		}
+		h.mu.Lock()
+		delete(h.gate, proto.JobStart)
+		h.mu.Unlock()
+		close(gate)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if _, err := e.Wait(ctx, running); err != nil {
+			t.Fatal(err)
+		}
+		cancel()
+	}
+}
+
+// A newer deploy that is waiting (on checks, or its turn) also counts as
+// newer: retrying the old one would go back to older code (#956).
+func TestDeployRetry_AWaitingNewerDeployBlocksIt(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	old := f.failedDeploy(t, e, h, "v1")
+	ctx := context.Background()
+	newer, err := e.Create(ctx, f.pool, deploys.Request{WorkspaceID: f.ws, ServiceID: &f.web, Tag: "v2", Trigger: deploys.TriggerCI, Actor: dev})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `update deployments set status = 'waiting' where id = $1`, newer); err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.reg.Execute(ctx, "deploy.retry", actions.Call{Actor: dev, WorkspaceID: f.ws, Input: mustJSON(map[string]any{"deploymentId": old})})
+	var inv *actions.InvalidError
+	if !errors.As(err, &inv) || !strings.Contains(inv.Message, "newer deploy") {
+		t.Fatalf("retry with a waiting newer deploy: %v; want it refused", err)
+	}
+	var status string
+	_ = f.pool.QueryRow(ctx, `select status from deployments where id = $1`, old).Scan(&status)
+	if status != string(deploys.StatusFailed) {
+		t.Fatalf("the old deploy is %s; a refused retry must leave it failed", status)
+	}
+}
+
+// refusedWith reports whether err is a refusal whose message has want in it.
+func refusedWith(err error, want string) bool {
+	var inv *actions.InvalidError
+	return errors.As(err, &inv) && strings.Contains(inv.Message, want)
+}
+
+func mustJSON(v any) json.RawMessage {
+	b, _ := json.Marshal(v)
+	return b
 }

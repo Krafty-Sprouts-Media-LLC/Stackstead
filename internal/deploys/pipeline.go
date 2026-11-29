@@ -877,9 +877,30 @@ func (e *Engine) registerPipelineActions(reg *actions.Registry) {
 			if e.runOf(old.ID) != nil {
 				return actions.Result{}, actions.Invalid("This deploy is still running.")
 			}
+			// The same part locks a start takes (#926), before the check, so a
+			// retry and a start of the same part at the same moment cannot
+			// both pass: whichever comes second sees the other (#956). The
+			// databases the parts would take along are locked too, as a start
+			// locks them.
+			parts, err := servicesByID(ctx, tx, c.WorkspaceID, old.ServiceIDs)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			more, err := newLinkedDatabases(ctx, tx, c.WorkspaceID, parts)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			ids := slices.Clone(old.ServiceIDs)
+			for _, s := range more {
+				ids = append(ids, s.ID)
+			}
+			if err := lockParts(ctx, tx, ids); err != nil {
+				return actions.Result{}, err
+			}
+			// A newer deploy waiting on checks or its turn counts too (#956).
 			var newer bool
 			if err := tx.QueryRow(ctx, `select exists (select 1 from deployments where workspace_id = $1 and id <> $2 and service_ids && $3
-				and created_at > $4 and status in ('queued', 'running', 'succeeded'))`, c.WorkspaceID, old.ID, old.ServiceIDs, old.CreatedAt).Scan(&newer); err != nil {
+				and created_at > $4 and status in ('queued', 'running', 'waiting', 'succeeded'))`, c.WorkspaceID, old.ID, old.ServiceIDs, old.CreatedAt).Scan(&newer); err != nil {
 				return actions.Result{}, err
 			}
 			if newer {
