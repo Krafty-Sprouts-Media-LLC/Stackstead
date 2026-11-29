@@ -187,6 +187,16 @@ function ChannelDialog({
 					)}
 					{error && <FormError>{error}</FormError>}
 					<DialogFooter>
+						<Button
+							type="button"
+							variant="ghost"
+							onClick={() => {
+								setSeeded(null)
+								onClose()
+							}}
+						>
+							Cancel
+						</Button>
 						<Button type="submit" disabled={save.isPending}>
 							{save.isPending ? 'Sending…' : 'Save and send a test'}
 						</Button>

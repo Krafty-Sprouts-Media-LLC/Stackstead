@@ -184,6 +184,13 @@ function AddCheckin({ open, onOpenChange }: { open: boolean; onOpenChange: (o: b
 						/>
 						{error && <FormError>{error}</FormError>}
 						<DialogFooter>
+							<button
+								type="button"
+								className={buttonVariants({ variant: 'ghost' })}
+								onClick={() => close(false)}
+							>
+								Cancel
+							</button>
 							<button type="submit" className={buttonVariants()} disabled={save.isPending}>
 								Make it
 							</button>

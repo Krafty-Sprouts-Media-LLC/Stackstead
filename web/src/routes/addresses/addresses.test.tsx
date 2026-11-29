@@ -184,6 +184,15 @@ describe('Addresses', () => {
 		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
 	})
 
+	it('the add check-in dialog has Cancel beside Make it (#886)', async () => {
+		api('owner')
+		renderAt('/w1/addresses')
+		fireEvent.click(await screen.findByRole('button', { name: 'Add a check-in' }))
+		const dialog = await screen.findByRole('dialog', { name: 'Add a check-in' })
+		expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
+		expect(within(dialog).getByRole('button', { name: 'Make it' })).toBeInTheDocument()
+	})
+
 	it('a new check-in shows its URL once', async () => {
 		const calls = api('owner', {
 			[`POST ${W}/checkins`]: { body: { id: 'k2', url: 'https://control.example.com/c/SECRET-TOKEN' } },
