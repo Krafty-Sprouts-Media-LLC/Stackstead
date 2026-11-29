@@ -147,3 +147,62 @@ func TestMove_AnUnchangedAddressChangesNothing(t *testing.T) {
 		t.Fatalf("state changed though the address did not:\n%s\n%s", before, after)
 	}
 }
+
+// uncoverHost stops the helper port's certificate covering host, as when a
+// domain stops reaching the control server (issue 955).
+func (b *brain) uncoverHost(host string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	keep := b.extra[:0]
+	for _, h := range b.extra {
+		if h != host {
+			keep = append(keep, h)
+		}
+	}
+	b.extra = keep
+}
+
+// Issue 955: after the move has worked, the domain stops reaching the control
+// server. The helper still knows the address it joined through, reconnects
+// there, and says it is on its last resort; the state keeps it for good.
+func TestMove_ADomainThatStopsWorkingAfterTheMoveFallsBackToTheOldAddress(t *testing.T) {
+	old := agent.RetryNewAddressEvery
+	agent.RetryNewAddressEvery = 300 * time.Millisecond
+	t.Cleanup(func() { agent.RetryNewAddressEvery = old })
+	b := newBrain(t)
+	id, dir := runHelper(t, b)
+	oldWS := "wss://127.0.0.1:" + b.port() + "/connect"
+	newWS := "wss://localhost:" + b.port() + "/connect"
+	sid := uuid.MustParse(id)
+	waitFor(t, "first rows", 3*time.Second, func() bool { return b.rows(id) >= 2 })
+
+	b.moveTo("https://localhost:"+b.port(), "localhost")
+	waitFor(t, "the helper to confirm the new address", 10*time.Second, func() bool { return stateIs(dir, newWS, "") })
+	if st, _ := agent.LoadState(dir); len(st.LastResortConnectURLs) == 0 || st.LastResortConnectURLs[0] != oldWS {
+		t.Fatalf("last resorts after the move = %v; want the address it joined through", st.LastResortConnectURLs)
+	}
+
+	// The domain stops reaching the control server, and the connection drops.
+	b.uncoverHost("localhost")
+	b.drop()
+	waitFor(t, "the helper to reconnect through its last resort and say so", 10*time.Second, func() bool {
+		h, ok := b.hub.Hello(sid)
+		return ok && h.Link != nil && h.Link.Using == oldWS && h.Link.Wanted == newWS && h.Link.LastResort
+	})
+	before := b.rows(id)
+	waitFor(t, "samples while on the last resort", 5*time.Second, func() bool { return b.rows(id) > before+2 })
+	if !stateIs(dir, newWS, "") {
+		st, _ := agent.LoadState(dir)
+		t.Fatalf("state = %+v; the current address must stay what the control server gives out", st)
+	}
+
+	// The domain works again: the helper goes back to it and the note goes away.
+	b.coverHost("localhost")
+	waitFor(t, "the note to go away once the domain works again", 10*time.Second, func() bool {
+		h, ok := b.hub.Hello(sid)
+		return ok && h.Link == nil
+	})
+	if st, _ := agent.LoadState(dir); len(st.LastResortConnectURLs) == 0 || st.LastResortConnectURLs[0] != oldWS {
+		t.Fatalf("last resorts = %v; never dropped", st.LastResortConnectURLs)
+	}
+}

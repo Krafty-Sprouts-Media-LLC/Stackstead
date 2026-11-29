@@ -567,6 +567,25 @@ func TestWelcome_CarriesTheHelperAddress(t *testing.T) {
 	}
 }
 
+// Welcome also lists the older helper addresses that still reach the control
+// server, so a helper keeps a way back if the current one stops working
+// (issue 955). The current address is never listed as older.
+func TestWelcome_CarriesTheOlderAddresses(t *testing.T) {
+	url := "https://panel.example.com:7443"
+	e := newHubEnvWith(t, func(d *fleet.Deps) {
+		d.HelperURL = func() string { return url }
+		d.HelperOlderURLs = func() []string { return []string{"https://203.0.113.5:7443", url} }
+	})
+	_, cert := e.newServer(t, "edge-01")
+	c := e.dial(t, cert)
+	send(t, c, proto.TypeHello, proto.Hello{Hostname: "edge-01.lon", AgentVersion: "1"})
+	var w proto.Welcome
+	_ = json.Unmarshal(recv(t, c).Body, &w)
+	if w.Address == nil || len(w.Address.Older) != 1 || w.Address.Older[0] != "wss://203.0.113.5:7443/connect" {
+		t.Fatalf("welcome address = %+v", w.Address)
+	}
+}
+
 func TestAnnounceAddress_TellsConnectedHelpers(t *testing.T) {
 	url := "https://old.example.net:7443"
 	e := newHubEnvWith(t, func(d *fleet.Deps) { d.HelperURL = func() string { return url } })

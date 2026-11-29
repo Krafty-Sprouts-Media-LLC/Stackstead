@@ -34,6 +34,13 @@ type State struct {
 	// server moved. It is tried when the new one cannot be reached, and is
 	// forgotten once a connection through the new one has worked (issue 882).
 	FallbackConnectURL string `json:"fallbackConnectUrl,omitempty"`
+	// LastResortConnectURLs are older addresses the helper keeps for good:
+	// the one it joined through, each one it moved away from, and the older
+	// addresses the control server lists. They are tried, in order, only
+	// after the current address (and the fallback) failed, so a domain that
+	// later stops reaching the control server never cuts the server off
+	// (issue 955). A state file from before this field still loads.
+	LastResortConnectURLs []string `json:"lastResortConnectUrls,omitempty"`
 }
 
 func writeFile(dir, name string, data []byte, mode os.FileMode) error {

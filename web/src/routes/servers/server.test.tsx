@@ -202,6 +202,29 @@ describe('one server', () => {
 		expect(within(row).getByText('tls: failed to verify certificate')).toBeInTheDocument()
 	})
 
+	it('says when the address that worked stopped working and the helper is on its last resort (#955)', async () => {
+		api(
+			server({
+				helperLink: {
+					using: 'wss://49-12-188-31.sslip.io:7443/connect',
+					wanted: 'wss://panel.example.com:7443/connect',
+					why: 'tls: failed to verify certificate',
+					lastResort: true,
+				},
+			}),
+		)
+		renderAt('/w1/servers/s1')
+		const row = await screen.findByRole('article', {
+			name: 'main-01 cannot reach the control server at panel.example.com:7443',
+		})
+		expect(
+			within(row).getByText(/connected through the older address 49-12-188-31\.sslip\.io:7443/),
+		).toBeInTheDocument()
+		expect(within(row).getByText(/Cloudflare/)).toBeInTheDocument()
+		expect(within(row).getByText('tls: failed to verify certificate')).toBeInTheDocument()
+		expect(screen.queryByText(/at its new address/)).not.toBeInTheDocument()
+	})
+
 	it('a server on the address it was told shows no such row', async () => {
 		api(server({}))
 		renderAt('/w1/servers/s1')

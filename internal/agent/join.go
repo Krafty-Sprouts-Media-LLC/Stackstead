@@ -132,5 +132,5 @@ func Join(ctx context.Context, o JoinOptions) error {
 	if err := writeFile(o.StateDir, caFile, caPEM, 0o644); err != nil {
 		return err
 	}
-	return saveState(o.StateDir, State{ControlURL: o.ControlURL, ConnectURL: jr.ConnectURL, ServerID: jr.ServerID})
+	return saveState(o.StateDir, State{ControlURL: o.ControlURL, ConnectURL: jr.ConnectURL, ServerID: jr.ServerID, LastResortConnectURLs: []string{jr.ConnectURL}})
 }

@@ -2,13 +2,17 @@
 // server moves to its own domain it tells every connected helper the new
 // address. The helper saves it and keeps the old one as a fallback until a
 // connection through the new one has worked, so a move that goes wrong never
-// cuts a server off.
+// cuts a server off. It also keeps older addresses for good, as a last resort
+// (issue 955): a domain that later stops reaching the control server (its
+// proxy turned on, its record changed, the domain lapsed) never cuts every
+// server off, because the helper still knows a way back.
 package agent
 
 import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"sync"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -32,18 +36,63 @@ type links struct {
 	st  State
 }
 
-func newLinks(dir string, st State) *links { return &links{dir: dir, st: st} }
+// maxLastResorts bounds the last-resort list, so a control server that moved
+// many times does not make every reconnect try a long list.
+const maxLastResorts = 8
+
+// newLinks starts from the saved state. A state file from before issue 955
+// has no last-resort list: a fallback it still holds becomes the first entry
+// (it is saved at the next change).
+func newLinks(dir string, st State) *links {
+	if len(st.LastResortConnectURLs) == 0 && st.FallbackConnectURL != "" {
+		st.LastResortConnectURLs = []string{st.FallbackConnectURL}
+	}
+	return &links{dir: dir, st: st}
+}
 
 // candidates are the addresses to try in order: the current one, then the
-// fallback when there is one.
+// fallback when there is one, then the last resorts.
 func (l *links) candidates() []string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	out := []string{l.st.ConnectURL}
-	if l.st.FallbackConnectURL != "" && l.st.FallbackConnectURL != l.st.ConnectURL {
-		out = append(out, l.st.FallbackConnectURL)
+	add := func(u string) {
+		if u != "" && !slices.Contains(out, u) {
+			out = append(out, u)
+		}
+	}
+	add(l.st.FallbackConnectURL)
+	for _, u := range l.st.LastResortConnectURLs {
+		add(u)
 	}
 	return out
+}
+
+// lastResort reports whether u is one of the kept older addresses rather than
+// the current address or the fallback of a move still in progress.
+func (l *links) lastResort(u string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return u != l.st.ConnectURL && u != l.st.FallbackConnectURL
+}
+
+// withLastResorts adds the addresses to the list, keeping order and the first
+// entries (the oldest, such as the one the helper joined through) when full.
+func withLastResorts(list []string, add ...string) []string {
+	out := slices.Clone(list)
+	for _, u := range add {
+		if u != "" && !slices.Contains(out, u) && len(out) < maxLastResorts {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+// validConnect accepts a helper address as the control server sends it: wss,
+// a host, the /connect path and nothing else.
+func validConnect(raw string) bool {
+	c, err := url.Parse(raw)
+	return err == nil && c.Scheme == "wss" && c.Hostname() != "" && c.Path == "/connect" && c.User == nil && c.RawQuery == "" && c.Fragment == ""
 }
 
 // connectHost is the host name in an address, for checking the certificate.
@@ -59,8 +108,7 @@ func connectHost(raw string) (string, error) {
 // address ending in /connect, and an https control address, with a host
 // and nothing else (no user, query or fragment).
 func validAddress(a proto.Address) bool {
-	c, err := url.Parse(a.ConnectURL)
-	if err != nil || c.Scheme != "wss" || c.Hostname() == "" || c.Path != "/connect" || c.User != nil || c.RawQuery != "" || c.Fragment != "" {
+	if !validConnect(a.ConnectURL) {
 		return false
 	}
 	u, err := url.Parse(a.ControlURL)
@@ -68,32 +116,44 @@ func validAddress(a proto.Address) bool {
 }
 
 // adopt saves the control server's current address, keeping the address this
-// connection (using) works through as the fallback, and reports whether the
-// helper should now reconnect at the new one. An address it already has, or
-// one that does not look right, changes nothing.
+// connection (using) works through as the fallback and as a last resort, and
+// reports whether the helper should now reconnect at the new one. The older
+// addresses the control server lists join the last resorts. An address it
+// already has, or one that does not look right, moves nothing.
 func (l *links) adopt(a *proto.Address, using string) (bool, error) {
 	if a == nil || !validAddress(*a) {
 		return false, nil
 	}
+	var older []string
+	for _, u := range a.Older {
+		if validConnect(u) {
+			older = append(older, u)
+		}
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if a.ConnectURL == l.st.ConnectURL {
-		return false, nil
-	}
 	next := l.st
-	next.ControlURL, next.ConnectURL, next.FallbackConnectURL = a.ControlURL, a.ConnectURL, using
-	if using == a.ConnectURL {
-		next.FallbackConnectURL = ""
+	moved := a.ConnectURL != l.st.ConnectURL
+	if moved {
+		next.ControlURL, next.ConnectURL, next.FallbackConnectURL = a.ControlURL, a.ConnectURL, using
+		if using == a.ConnectURL {
+			next.FallbackConnectURL = ""
+		}
+		next.LastResortConnectURLs = withLastResorts(next.LastResortConnectURLs, using)
+	}
+	next.LastResortConnectURLs = withLastResorts(next.LastResortConnectURLs, older...)
+	if !moved && slices.Equal(next.LastResortConnectURLs, l.st.LastResortConnectURLs) {
+		return false, nil
 	}
 	if err := saveState(l.dir, next); err != nil {
 		return false, err
 	}
 	l.st = next
-	return true, nil
+	return moved, nil
 }
 
 // confirm forgets the fallback once a connection through the current address
-// has worked.
+// has worked. The last resorts stay: they are never dropped (issue 955).
 func (l *links) confirm(using string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()

@@ -33,7 +33,11 @@ type Deps struct {
 	HelperPublicURL string
 	// HelperURL, if set, gives the live helper address and wins over
 	// HelperPublicURL: it follows the dashboard when that moves (issue 882).
-	HelperURL       func() string
+	HelperURL func() string
+	// HelperOlderURLs, if set, lists the older helper addresses
+	// (https://host:port) that still reach the control server. They go to
+	// helpers with the current address, as a last resort (issue 955).
+	HelperOlderURLs func() []string
 	Now             func() time.Time
 	MetricsInterval time.Duration
 	Logf            func(string, ...any)
