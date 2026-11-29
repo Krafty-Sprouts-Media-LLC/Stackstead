@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
+import { RebuildReadiness } from '@/routes/settings/rebuild'
 
 /** GET /api/v1/admin/control. */
 export type ControlInfo = {
@@ -102,6 +103,7 @@ export function ControlSettings() {
 	const [tone, word, text] = HTTPS[c.tls]
 	return (
 		<Section title={TITLE} hint={HINT}>
+			<RebuildReadiness host={c.primary} />
 			<div className="divide-y divide-line">
 				<Row label="Dashboard address">
 					<div className="flex flex-wrap items-center gap-2">

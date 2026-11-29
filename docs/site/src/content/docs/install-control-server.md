@@ -47,6 +47,7 @@ Add any of these to the installer command:
 | `--from DIR` | Install from files in `DIR` instead of downloading a release. `deploy` uses this. |
 | `--upgrade` | Update an existing install; see [Update a control server](#update-a-control-server). |
 | `--staging` | Use Let's Encrypt's test service. Browsers do not trust these certificates; use it only for trying things out. |
+| `--restore-from KIT` | Rebuild a lost control server on this new one from Stackstead's own backup; see [Rebuild the control server](/rebuild-control-server/). |
 
 ## What you should see
 

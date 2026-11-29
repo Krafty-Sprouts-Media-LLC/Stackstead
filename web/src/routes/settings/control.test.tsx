@@ -196,3 +196,36 @@ describe('isIPAddress', () => {
 		expect(isIPAddress('panel.example.com')).toBe(false)
 	})
 })
+
+// #782: the warning that a lost control server couldn't be rebuilt as it is.
+describe('rebuild warning', () => {
+	it('names an IP-based address and a missing backup', async () => {
+		api(SSLIP, {
+			'GET /api/v1/instance/backup': { body: { coverage: { state: 'none', lastOk: null }, storage: null } },
+		})
+		renderAt('/w1/control/settings?sec=address')
+		expect(
+			await screen.findByText("If this server were lost, it couldn't be rebuilt as it is"),
+		).toBeInTheDocument()
+		expect(screen.getByText(/joined again/)).toBeInTheDocument()
+		expect(screen.getByText(/backup is not set/)).toBeInTheDocument()
+	})
+	it('says nothing with a domain and a fresh backup', async () => {
+		api(
+			{
+				primary: 'panel.example.com',
+				hosts: ['panel.example.com'],
+				publicUrl: 'https://panel.example.com',
+				tls: 'auto',
+			},
+			{
+				'GET /api/v1/instance/backup': {
+					body: { coverage: { state: 'covered', lastOk: null }, storage: { id: 's' } },
+				},
+			},
+		)
+		renderAt('/w1/control/settings?sec=address')
+		expect(await screen.findByText('Two-step sign-in')).toBeInTheDocument()
+		expect(screen.queryByText(/couldn't be rebuilt/)).toBeNull()
+	})
+})
