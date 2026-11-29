@@ -26,6 +26,10 @@ import (
 const (
 	maxStoppedRows  = 100
 	maxStoppedBytes = 2 << 20
+	// Each part's own share (#1026): parts that keep crashing cannot hide the
+	// copies of the others. "truncated" in the answer says when any were left out.
+	maxStoppedRowsPerPart  = 10
+	maxStoppedBytesPerPart = 256 << 10
 )
 
 // stoppedCopy is one stopped copy as the dashboard reads it.
@@ -72,12 +76,23 @@ func (s *server) stoppedCopies(w http.ResponseWriter, r *http.Request) {
 	if s.Now != nil {
 		now = s.Now()
 	}
-	rows, err := s.Pool.Query(ctx, `select c.service_id, x.name, c.container, c.stopped_at, c.exit_code, c.replaced, c.lines
-		from stopped_copies c
+	since := now.Add(-metrics.StoppedCopyKeep)
+	var total int
+	if err := s.Pool.QueryRow(ctx, `select count(*) from stopped_copies c
 		join services x on x.id = c.service_id
-		where x.workspace_id = $1 and x.environment_id = $2 and c.stopped_at >= $3
-		order by c.stopped_at desc, c.container
-		limit $4`, ws, envID, now.Add(-metrics.StoppedCopyKeep), maxStoppedRows)
+		where x.workspace_id = $1 and x.environment_id = $2 and c.stopped_at >= $3`, ws, envID, since).Scan(&total); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	rows, err := s.Pool.Query(ctx, `select service_id, name, container, stopped_at, exit_code, replaced, lines from (
+			select c.service_id, x.name, c.container, c.stopped_at, c.exit_code, c.replaced, c.lines,
+				row_number() over (partition by c.service_id order by c.stopped_at desc, c.container) as n
+			from stopped_copies c
+			join services x on x.id = c.service_id
+			where x.workspace_id = $1 and x.environment_id = $2 and c.stopped_at >= $3) p
+		where n <= $5
+		order by stopped_at desc, container
+		limit $4`, ws, envID, since, maxStoppedRows, maxStoppedRowsPerPart)
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
@@ -85,6 +100,7 @@ func (s *server) stoppedCopies(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	out := []stoppedCopy{}
 	size := 0
+	perPart := map[uuid.UUID]int{}
 	clean := map[uuid.UUID]func(string) string{}
 	for rows.Next() {
 		var c stoppedCopy
@@ -97,6 +113,11 @@ func (s *server) stoppedCopies(w http.ResponseWriter, r *http.Request) {
 		// Past the byte cap the older copies are left out, never cut in half.
 		if size += len(raw); size > maxStoppedBytes && len(out) > 0 {
 			break
+		}
+		// A part's own share of the bytes: its older copies give way to the others.
+		if perPart[svc] += len(raw); perPart[svc] > maxStoppedBytesPerPart && perPart[svc] > len(raw) {
+			size -= len(raw)
+			continue
 		}
 		c.ServiceID = svc.String()
 		if _, n, ok := proto.ParseContainerName(c.Container); ok {
@@ -125,5 +146,5 @@ func (s *server) stoppedCopies(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"copies": out})
+	writeJSON(w, 200, map[string]any{"copies": out, "truncated": len(out) < total})
 }

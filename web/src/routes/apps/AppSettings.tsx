@@ -1087,7 +1087,7 @@ export function AppSettingsPane({
 			<Confirm
 				open={!!deletingPart}
 				onOpenChange={(o) => !o && setDeletingPart(null)}
-				title={`Delete ${deletingPart?.name ?? 'the part'}?`}
+				title={`Delete the part ${deletingPart?.name ?? 'you chose'}?`}
 				desc="Its copies stop on the server and its addresses stop answering. Its volumes are kept, and Activity keeps the record of what happened."
 				typed={deletingPart?.name}
 				action={`Delete ${deletingPart?.name ?? 'the part'}`}

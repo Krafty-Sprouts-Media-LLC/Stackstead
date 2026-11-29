@@ -41,8 +41,16 @@ describe('an app on a server visitors cannot reach', () => {
 			{ id: 'app', status: 'new' },
 			{ id: 'nginx', status: 'new' },
 		]
+		expect(appState(parts, new Map(), true)).toEqual({ tone: 'off', word: 'Not deployed yet' })
+	})
+
+	it('says a never-deployed app with trouble is a failed first deploy (#1026)', () => {
+		const parts = [
+			{ id: 'app', status: 'new' },
+			{ id: 'nginx', status: 'new' },
+		]
 		const trouble = new Map<string, Trouble>([['app', { tone: 'warn', why: 'x' }]])
-		expect(appState(parts, trouble, true)).toEqual({ tone: 'off', word: 'Not deployed yet' })
+		expect(appState(parts, trouble, true)).toEqual({ tone: 'err', word: 'First deploy failed' })
 	})
 
 	it('says Running, but visitors cannot reach it', () => {
