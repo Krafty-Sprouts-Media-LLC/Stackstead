@@ -542,7 +542,7 @@ describe('one app', () => {
 			[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
 		})
 		renderAt('/w1/apps/p1/deployments')
-		expect(await screen.findByText(/New versions arrive when you press Deploy\./)).toBeInTheDocument()
+		expect(await screen.findByText(/You can always press Deploy\./)).toBeInTheDocument()
 		expect(screen.queryByText(/Every push to/)).toBeNull()
 		expect(screen.queryByRole('button', { name: 'Deploy main' })).toBeNull()
 	})

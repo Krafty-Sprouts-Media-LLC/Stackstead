@@ -79,7 +79,7 @@ export type RegistryWatch = {
 	parts: TriggerPart[]
 }
 
-/** The deploys of an app environment, newest first; a filter narrows them. */
+/** The deploys of an app environment, newest first (the server gives the latest 30); a filter narrows them. */
 export const appDeploysQuery = (ws: string, envId: string, state: string, part: string) =>
 	queryOptions({
 		queryKey: ['app-deploys', ws, envId, state, part],
@@ -90,7 +90,8 @@ export const appDeploysQuery = (ws: string, envId: string, state: string, part: 
 			const qs = q.toString()
 			return api<Entry[]>(`${wsPath(ws)}/environments/${envId}/deploys${qs ? `?${qs}` : ''}`)
 		},
-		refetchInterval: 10_000,
+		// A running deploy is watched closely; a quiet list is read every half minute.
+		refetchInterval: (query) => (query.state.data?.some(isGoing) ? 5_000 : 30_000),
 	})
 
 /** The app's "What asked for a deploy" log, with the registry watches. */
@@ -101,7 +102,7 @@ export const appTriggersQuery = (ws: string, envId: string) =>
 			api<{ triggers: AppTrigger[]; registry: RegistryWatch[] }>(
 				`${wsPath(ws)}/environments/${envId}/triggers`,
 			),
-		refetchInterval: 15_000,
+		refetchInterval: 30_000,
 	})
 
 /** A running entry, or one waiting for its turn. */
@@ -176,4 +177,58 @@ export function entryWord(e: Entry): { text: string; tone: 'ok' | 'bad' | 'warn'
 export function rollbackLine(e: Entry, whenOf: (iso: string) => string): string | null {
 	if (!e.rollbackOf) return null
 	return `Rolled back to the ${whenOf(e.rollbackOf.at)} deploy`
+}
+
+/** The deployment to explain for a deploy: the first part that failed, not one that worked. */
+export function failedDeploymentId(e: Entry): string {
+	return e.parts.find((p) => p.state === 'failed')?.deploymentId ?? e.deploymentIds[0]
+}
+
+/** What a part's version shows in full on hover: the digest, or the commit. */
+export function fullVersion(v: PartVersion | null): string {
+	return v?.digest || v?.commit || ''
+}
+
+/** What the page knows about how a part gets new versions (its source, and the registry watches). */
+export type Arrival = {
+	/** Parts built from Git whose pushes deploy. */
+	git: { names: string[]; waitsForChecks: boolean }
+	/** Parts built from Git that Stackstead can no longer read. */
+	lost: string[]
+	/** Registry watches: the image and how often it is checked. */
+	registry: { image: string; everySeconds: number }[]
+	/** A deploy came from CI (a deploy token). */
+	ci: boolean
+}
+
+/** "every minute", "every 5 minutes", "every 2 hours". */
+export function everyWords(seconds: number): string {
+	if (seconds <= 0) return 'regularly'
+	if (seconds < 90) return 'every minute'
+	if (seconds < 5400) return `every ${Math.round(seconds / 60)} minutes`
+	return `every ${Math.round(seconds / 3600)} hours`
+}
+
+/**
+ * The top line: how new versions reach the app, from each part's real source and
+ * the registry watches, never from what past deploys came by (#890). Always ends
+ * with the dashboard, because Deploy always works.
+ */
+export function arrivalsLine(a: Arrival, branch: string | undefined): string {
+	const how: string[] = []
+	if (a.git.names.length > 0 && branch) {
+		how.push(
+			a.git.waitsForChecks
+				? `every push to ${branch} deploys ${a.git.names.join(', ')} by itself, once GitHub's checks pass`
+				: `every push to ${branch} deploys ${a.git.names.join(', ')} by itself`,
+		)
+	}
+	for (const r of a.registry)
+		how.push(`Stackstead checks ${r.image} ${everyWords(r.everySeconds)} for a new image`)
+	if (a.ci) how.push('CI can deploy with a deploy token')
+	if (a.lost.length > 0)
+		how.push(`${a.lost.join(', ')} cannot be read on GitHub any more, so its pushes do not deploy`)
+	how.push('you can always press Deploy')
+	const text = how.join('; ')
+	return `${text[0].toUpperCase()}${text.slice(1)}.`
 }
