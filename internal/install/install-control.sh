@@ -16,6 +16,11 @@
 #   --enable-apps   let apps run on this machine beside the control server:
 #                   Stackstead's web proxy takes ports 80 and 443 and passes
 #                   the dashboard through (add this server in Servers first)
+#   --restore-from KIT  rebuild a lost control server on this new one from
+#                   Stackstead's own backup, with its recovery kit file; the
+#                   storage's keys come in STACKSTEAD_RESTORE_ACCESS_KEY_ID and
+#                   STACKSTEAD_RESTORE_SECRET_KEY (asked for when not set). Give
+#                   --domain the old domain, then move its DNS record here.
 # It adds a swap file on small servers without one, installs PostgreSQL 18, the
 # control server and its service, then prints a
 # one-time link to create the first account. Every file is checked against the
@@ -46,6 +51,7 @@ UPGRADE=
 NO_SWAP=
 NO_AUTO_UPDATES=
 ENABLE_APPS=
+RESTORE_FROM=
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--domain) DOMAIN=${2:-} && shift 2 ;;
@@ -58,9 +64,38 @@ while [ $# -gt 0 ]; do
 	--no-swap) NO_SWAP=1 && shift ;;
 	--no-auto-updates) NO_AUTO_UPDATES=1 && shift ;;
 	--enable-apps) ENABLE_APPS=1 && shift ;;
-	*) fail "Unknown option $1. Options: --domain, --ip, --email, --version, --from, --staging, --upgrade, --no-swap, --no-auto-updates, --enable-apps." ;;
+	--restore-from) RESTORE_FROM=${2:-} && shift 2 ;;
+	*) fail "Unknown option $1. Options: --domain, --ip, --email, --version, --from, --staging, --upgrade, --no-swap, --no-auto-updates, --enable-apps, --restore-from." ;;
 	esac
 done
+
+# A rebuild from Stackstead's own backup (#782): checked before anything is
+# installed, so a wrong kit or missing keys change nothing on this server.
+if [ -n "$RESTORE_FROM" ]; then
+	[ -z "$UPGRADE" ] && [ -z "$ENABLE_APPS" ] || fail "--restore-from rebuilds a new control server; it can't be used with --upgrade or --enable-apps."
+	[ -r "$RESTORE_FROM" ] || fail "Could not read the recovery kit $RESTORE_FROM."
+	grep -q "Stackstead platform recovery kit" "$RESTORE_FROM" || fail "$RESTORE_FROM is not a Stackstead recovery kit (Settings, Stackstead's own backup, Show the recovery kit)."
+	if [ -z "${STACKSTEAD_RESTORE_ACCESS_KEY_ID:-}" ] || [ -z "${STACKSTEAD_RESTORE_SECRET_KEY:-}" ]; then
+		( : >/dev/tty ) 2>/dev/null || fail "Run this in a terminal on the server, or give the backup storage's keys in STACKSTEAD_RESTORE_ACCESS_KEY_ID and STACKSTEAD_RESTORE_SECRET_KEY (with sudo -E so they reach the installer)."
+		printf "The backup storage's access key ID: " >/dev/tty
+		read -r STACKSTEAD_RESTORE_ACCESS_KEY_ID </dev/tty || fail "No access key ID was given."
+		printf "Its secret key (not shown): " >/dev/tty
+		# Echo comes back whatever happens, Ctrl-C included.
+		trap 'stty echo </dev/tty 2>/dev/null || true' EXIT INT TERM
+		stty -echo </dev/tty 2>/dev/null || true
+		read -r STACKSTEAD_RESTORE_SECRET_KEY </dev/tty || fail "No secret key was given."
+		stty echo </dev/tty 2>/dev/null || true
+		trap - EXIT INT TERM
+		echo >/dev/tty
+		if [ -z "${STACKSTEAD_RESTORE_REGION:-}" ]; then
+			printf "Its region, if the storage needs one (Enter if not): " >/dev/tty
+			read -r STACKSTEAD_RESTORE_REGION </dev/tty || STACKSTEAD_RESTORE_REGION=
+		fi
+	fi
+	[ -n "$STACKSTEAD_RESTORE_ACCESS_KEY_ID" ] && [ -n "$STACKSTEAD_RESTORE_SECRET_KEY" ] || fail "The backup storage's keys are needed to rebuild from its backup."
+	STACKSTEAD_RESTORE_REGION=${STACKSTEAD_RESTORE_REGION:-}
+	export STACKSTEAD_RESTORE_ACCESS_KEY_ID STACKSTEAD_RESTORE_SECRET_KEY STACKSTEAD_RESTORE_REGION
+fi
 
 # add_swap: small servers without swap stop apps when memory runs out (#51).
 # Adds /swapfile (as large as memory, at most 4 GiB) on servers under 8 GiB
@@ -424,7 +459,7 @@ if [ -n "$UPGRADE" ]; then
 fi
 
 if [ -f "$ENV_FILE" ]; then
-	fail "Stackstead is already installed on this server ($ENV_FILE exists). To update it, run the installer with --upgrade. To start over, remove it and the stackstead database first."
+	fail "Stackstead is already installed on this server ($ENV_FILE exists). To update it, run the installer with --upgrade. To start over, remove it, the data folder $DATA_DIR and the database: sudo -u postgres dropdb stackstead; sudo -u postgres dropuser stackstead"
 fi
 load_sums
 
@@ -494,6 +529,14 @@ EOF
 chmod 600 "$ENV_FILE"
 umask 022
 
+if [ -n "$RESTORE_FROM" ]; then
+	echo "Rebuilding from Stackstead's own backup..."
+	# The data folder and the database come back as they were; the new
+	# database password and this server's address stay as made above.
+	run_brain "$BIN" restore-platform --kit "$RESTORE_FROM" || fail "The rebuild stopped; nothing was started. See the message above. To try again on this server, remove $ENV_FILE and $DATA_DIR, then the database: sudo -u postgres dropdb stackstead; sudo -u postgres dropuser stackstead"
+	chown -R stackstead:stackstead "$DATA_DIR"
+fi
+
 run_brain "$BIN" migrate >/dev/null
 
 cat >"$UNIT" <<'EOF'
@@ -524,6 +567,19 @@ echo "Starting and getting an HTTPS certificate (up to a minute)..."
 CERT=$(wait_ready "$HOST")
 if [ -z "$CERT" ]; then
 	fail "The control server did not start. See what happened with: journalctl -u stackstead-brain -n 50"
+fi
+
+if [ -n "$RESTORE_FROM" ]; then
+	echo
+	echo "Your control server is rebuilt: sign in as before at $PUBLIC_URL"
+	if [ -z "$DOMAIN" ]; then
+		echo "It has a new address from this server's IP. The lines above say what your servers"
+		echo "need: join each again (Servers, Add a server), or add the old domain back."
+	else
+		echo "Move $DOMAIN's DNS record to this server ($IP) if you haven't: servers"
+		echo "reconnect by themselves once it points here."
+	fi
+	exit 0
 fi
 
 LINK=$(run_brain "$BIN" setup-link)

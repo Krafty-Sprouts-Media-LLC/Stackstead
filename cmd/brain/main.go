@@ -29,6 +29,8 @@ commands:
   serve       run the control server (settings come from STACKSTEAD_* variables)
   migrate     bring the database up to date, then exit
   setup-link  print the one-time link to create the first account
+  restore-platform --kit FILE [--at TIME]
+              rebuild a new control server from Stackstead's own backup
   update-apply carry out a requested update (run as root by systemd)
   version     print the version
 `
@@ -55,7 +57,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			_, _ = fmt.Fprintf(stdout, "Update to %s: %s\n%s\n", r.Version, r.Outcome, r.Output)
 		}
 		return 0
-	case "serve", "migrate", "setup-link":
+	case "serve", "migrate", "setup-link", "restore-platform":
 		cfg, err := config.Load()
 		if err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
@@ -69,6 +71,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 			if err == nil {
 				_, _ = fmt.Fprintln(stdout, "The database is up to date.")
 			}
+		case "restore-platform":
+			err = restorePlatform(ctx, cfg, args[1:], stdout)
 		case "setup-link":
 			var link string
 			if link, err = setupLink(ctx, cfg); err == nil {
