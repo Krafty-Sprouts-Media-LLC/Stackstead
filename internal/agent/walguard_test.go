@@ -279,6 +279,13 @@ func TestOldTimelineDroppedAfterItsGrace(t *testing.T) {
 	if _, err := os.Stat(f); err != nil {
 		t.Fatal("an old timeline's change was dropped within its grace")
 	}
+	// While it waits, it is said under its own place only, never on the
+	// current history.
+	for _, st := range r.WALStates() {
+		if st.Timeline == "0a0" && st.Prefix != "stackstead/wal/db1/0a0" {
+			t.Fatalf("the waiting old timeline is said as %+v", st)
+		}
+	}
 	_ = os.Chtimes(f, guardNow.Add(-agent.OldTimelineGrace-time.Hour), guardNow.Add(-agent.OldTimelineGrace-time.Hour))
 	desired.Revision = 4
 	if err := r.Apply(context.Background(), desired); err != nil {
@@ -292,6 +299,9 @@ func TestOldTimelineDroppedAfterItsGrace(t *testing.T) {
 		if st.Timeline == "0a0" && st.Dropped == 1 && !st.DroppedAt.IsZero() {
 			dropped = true
 			// Its own place: never "-", which would end the current history.
+			if st.Prefix != st.DroppedPrefix {
+				t.Fatalf("the drop is said with no place: %+v", st)
+			}
 			if st.DroppedPrefix != "stackstead/wal/db1/0a0" {
 				t.Fatalf("the old timeline's drop names %q, want its own place", st.DroppedPrefix)
 			}

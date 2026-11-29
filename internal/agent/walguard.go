@@ -161,9 +161,18 @@ func (r *Reconciler) WALStates() []proto.WALState {
 		}
 		id, tl, _ := strings.Cut(k, string(filepath.Separator))
 		st := proto.WALState{ServiceID: id, Timeline: tl}
-		if s.archive != nil {
+		switch {
+		case s.archive != nil:
 			st.Prefix = s.archive.Prefix
-		} else if s.err != nil {
+		case s.oldTL:
+			// An old timeline (#995) is said under its own place only: with no
+			// place the control server would put its counts and error on the
+			// open generation, the database's current history.
+			if s.was == "" {
+				continue
+			}
+			st.Prefix = s.was
+		case s.err != nil:
 			st.LastError = s.err.Error()
 		}
 		var oldest time.Time
@@ -202,8 +211,10 @@ func (r *Reconciler) WALStates() []proto.WALState {
 	for _, k := range gone {
 		w := r.sends[k]
 		id, tl, _ := strings.Cut(k, string(filepath.Separator))
-		out = append(out, proto.WALState{ServiceID: id, Timeline: tl, DroppedAt: w.DroppedAt, Dropped: w.Dropped, DroppedPrefix: w.DroppedPrefix,
-			LastError: "an older timeline: its changes waited with nowhere to go and were removed"})
+		// Said under its own place (never none: that would land on the open
+		// generation); an unknown place matches no generation, so nothing ends.
+		out = append(out, proto.WALState{ServiceID: id, Timeline: tl, Prefix: w.DroppedPrefix,
+			DroppedAt: w.DroppedAt, Dropped: w.Dropped, DroppedPrefix: w.DroppedPrefix})
 	}
 	r.spoolMu.Unlock()
 	return out
