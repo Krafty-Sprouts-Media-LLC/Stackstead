@@ -503,8 +503,11 @@ func (s *Scheduler) runBase(ctx context.Context, ws, svc, server uuid.UUID, b Ba
 // over 7 days ago: nothing in the window needs them. A removal that does
 // not finish is tried again on a later tick.
 func (s *Scheduler) dropOldGenerations(ctx context.Context, now time.Time) error {
-	rows, err := s.d.Pool.Query(ctx, `select `+genCols+` from pitr_generations where ended_at < $1 and removed_at is null
-		order by ended_at, id limit 20`, now.Add(-PITRWindow))
+	// A deleted app's database whose backups were deleted now (#1031): its
+	// changes go an hour after it went, once its last ones are sent.
+	rows, err := s.d.Pool.Query(ctx, `select `+genCols+` from pitr_generations where removed_at is null
+		and (ended_at < $1 or (drop_now and ended_at < $2))
+		order by ended_at, id limit 20`, now.Add(-PITRWindow), now.Add(-time.Hour))
 	if err != nil {
 		return err
 	}

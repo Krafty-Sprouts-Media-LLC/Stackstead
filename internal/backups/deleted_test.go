@@ -1,0 +1,466 @@
+// Tests for a deleted app's backups (#1031): deleting an app keeps its
+// restore points restorable for 30 days by default, "Restore into a new app"
+// builds a new app from them within that time, after 30 days the scheduler
+// removes them and only them, "Delete its backups now" removes them at
+// once, and the bucket map names the deleted app until they are gone.
+package backups_test
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// deletedWorld is a restore world (the app Shop: notes with a volume, its
+// PostgreSQL notes-db, and shop-web, all backed up) beside a second app,
+// Blog, whose backups must never be touched by Shop's.
+type deletedWorld struct {
+	*restoreWorld
+	project  uuid.UUID // Shop
+	blog     uuid.UUID // Blog's one part
+	blogEnv  uuid.UUID
+	points   map[string]string // "<part name>/<part>" -> snapshot, Shop's newest
+	all      []string          // every snapshot of Shop's
+	dmu      sync.Mutex
+	deployed [][]uuid.UUID
+}
+
+func newDeletedWorld(t *testing.T) *deletedWorld {
+	t.Helper()
+	r := newRestoreWorld(t)
+	x := &deletedWorld{restoreWorld: r, points: map[string]string{}}
+	ctx := context.Background()
+	if err := r.pool.QueryRow(ctx, `select project_id from environments where id = $1`, r.env).Scan(&x.project); err != nil {
+		t.Fatal(err)
+	}
+	// A plain variable and a secret on notes: the secret's value never
+	// outlives the app, its name does.
+	if err := variables.Insert(ctx, r.pool, r.d.Box, r.ws, r.env, &r.notes, "MODE", "busy", variables.Meta{Version: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := variables.Insert(ctx, r.pool, r.d.Box, r.ws, r.env, &r.notes, "API_TOKEN", "tok-secret-value", variables.Meta{Secret: true, Version: 1}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := r.exec(t, owner, "project.create", map[string]any{"name": "Blog"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := r.exec(t, owner, "environment.create", map[string]any{"projectId": p["id"], "name": "production", "serverId": r.server})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.blogEnv = e["id"].(uuid.UUID)
+	s, err := r.exec(t, owner, "service.create", map[string]any{"environmentId": x.blogEnv, "kind": "app", "name": "blog-web",
+		"image": "ghcr.io/org/blog", "tag": "v1", "settings": map[string]any{"port": 3000}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.blog = s["id"].(uuid.UUID)
+	for i := 8; i < 12; i++ {
+		r.tick(t, at(2, i))
+	}
+	if len(r.runs(t, x.blog)) == 0 {
+		t.Fatal("Blog has no backup")
+	}
+	rows, err := r.pool.Query(ctx, `select s.name, b.part, b.snapshot_id from backup_runs b join services s on s.id = b.service_id
+		join environments e on e.id = s.environment_id
+		where e.project_id = $1 and b.status = 'succeeded' and b.snapshot_id <> '' order by b.finished_at`, x.project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var name, part, snap string
+		if err := rows.Scan(&name, &part, &snap); err != nil {
+			t.Fatal(err)
+		}
+		x.points[name+"/"+part] = snap
+		x.all = append(x.all, snap)
+	}
+	rows.Close()
+	for _, want := range []string{"notes/volumes", "notes-db/database"} {
+		if x.points[want] == "" {
+			t.Fatalf("Shop has no %s point: %v", want, x.points)
+		}
+	}
+	r.d.Deploy = func(_ context.Context, _ uuid.UUID, _ actions.Actor, ids []uuid.UUID) error {
+		x.dmu.Lock()
+		defer x.dmu.Unlock()
+		x.deployed = append(x.deployed, slices.Clone(ids))
+		return nil
+	}
+	return x
+}
+
+// deleteShop deletes the app Shop with its parts, keeping or deleting its
+// backups.
+func (x *deletedWorld) deleteShop(t *testing.T, deleteBackups bool) map[string]any {
+	t.Helper()
+	out, err := x.exec(t, owner, "project.delete", map[string]any{"projectId": x.project, "withParts": true, "deleteBackups": deleteBackups})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// deleted is Shop as Backups lists it, or nil once it is no longer listed.
+func (x *deletedWorld) deleted(t *testing.T) *backups.DeletedApp {
+	t.Helper()
+	list, err := backups.DeletedApps(context.Background(), x.pool, x.ws, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range list {
+		if list[i].Name == "Shop" {
+			return &list[i]
+		}
+	}
+	return nil
+}
+
+// forgotten are the snapshots every forget job named, in order.
+func (x *deletedWorld) forgotten() []string {
+	x.f.mu.Lock()
+	defer x.f.mu.Unlock()
+	var out []string
+	for _, j := range x.f.sent {
+		if j.Kind == proto.JobBackupForget && j.Backup != nil {
+			out = append(out, j.Backup.ForgetIDs...)
+		}
+	}
+	return out
+}
+
+func (x *deletedWorld) activity(t *testing.T, action string) []activity.Row {
+	t.Helper()
+	rows, err := activity.List(context.Background(), x.pool, x.ws, activity.Filter{Limit: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []activity.Row
+	for _, r := range rows {
+		if r.Action == action {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func sameSet(a, b []string) bool {
+	a, b = slices.Clone(a), slices.Clone(b)
+	slices.Sort(a)
+	slices.Sort(b)
+	return slices.Equal(slices.Compact(a), slices.Compact(b))
+}
+
+func TestDeleteKeepsBackupsFor30Days(t *testing.T) {
+	x := newDeletedWorld(t)
+	out := x.deleteShop(t, false)
+	want := x.now.Add(30 * 24 * time.Hour)
+	if got, _ := out["backupsKeptUntil"].(time.Time); !got.Equal(want) {
+		t.Fatalf("kept until %v, want %v (output %v)", out["backupsKeptUntil"], want, out)
+	}
+	d := x.deleted(t)
+	if d == nil || !d.KeepUntil.Equal(want) || d.State != "kept" || d.Points != len(x.all) {
+		t.Fatalf("deleted app = %+v, want kept until %v with %d points", d, want, len(x.all))
+	}
+	names := []string{}
+	for _, p := range d.Parts {
+		names = append(names, p.Name)
+	}
+	if !sameSet(names, []string{"notes", "notes-db", "shop-web"}) {
+		t.Fatalf("parts = %v", names)
+	}
+	if a := x.activity(t, "project.delete"); len(a) != 1 || !strings.Contains(a[0].Summary, "kept until") {
+		t.Fatalf("activity = %+v", a)
+	}
+	// Nothing goes before its 30 days.
+	x.tick(t, want.Add(-time.Minute))
+	if f := x.forgotten(); len(f) != 0 {
+		t.Fatalf("forgotten before 30 days: %v", f)
+	}
+	if d := x.deleted(t); d == nil || d.State != "kept" {
+		t.Fatalf("deleted app after 29 days = %+v", d)
+	}
+}
+
+func TestRestoreDeletedAppIntoNewApp(t *testing.T) {
+	x := newDeletedWorld(t)
+	ctx := context.Background()
+	x.deleteShop(t, false)
+	d := x.deleted(t)
+	x.setNow(x.now.Add(10 * 24 * time.Hour))
+	x.f.mu.Lock()
+	x.f.sent = nil
+	x.f.mu.Unlock()
+	out, err := x.exec(t, admin, "backup.deleted.restore", map[string]any{"id": d.ID, "name": "Shop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.d.WaitRestores()
+	project := out["projectId"].(uuid.UUID)
+	if project == x.project {
+		t.Fatal("the restore reused the deleted app's id")
+	}
+	var env uuid.UUID
+	var name string
+	if err := x.pool.QueryRow(ctx, `select e.id, p.name from environments e join projects p on p.id = e.project_id
+		where p.workspace_id = $1 and p.id = $2 and e.name = 'production'`, x.ws, project).Scan(&env, &name); err != nil {
+		t.Fatal(err)
+	}
+	if name != "Shop" {
+		t.Fatalf("new app = %q", name)
+	}
+	ids := map[string]uuid.UUID{}
+	rows, _ := x.pool.Query(ctx, `select name, id from services where environment_id = $1`, env)
+	for rows.Next() {
+		var n string
+		var id uuid.UUID
+		_ = rows.Scan(&n, &id)
+		ids[n] = id
+	}
+	rows.Close()
+	if len(ids) != 3 || ids["notes"] == uuid.Nil || ids["notes-db"] == uuid.Nil || ids["shop-web"] == uuid.Nil {
+		t.Fatalf("new parts = %v", ids)
+	}
+	var linked bool
+	_ = x.pool.QueryRow(ctx, `select exists (select 1 from database_links where database_id = $1 and service_id = $2)`, ids["notes-db"], ids["notes"]).Scan(&linked)
+	if !linked {
+		t.Fatal("notes is not linked to its database again")
+	}
+	// The plain variable comes back with its value; the secret by name only,
+	// as a variable the first deploy asks for.
+	if v, _ := variables.ValueOf(ctx, x.pool, x.d.Box, x.ws, ids["notes"], "MODE"); v != "busy" {
+		t.Fatalf("MODE = %q", v)
+	}
+	if v, _ := variables.ValueOf(ctx, x.pool, x.d.Box, x.ws, ids["notes"], "API_TOKEN"); v != "" {
+		t.Fatalf("the secret's value came back: %q", v)
+	}
+	var required string
+	_ = x.pool.QueryRow(ctx, `select coalesce(settings->>'requiredVars', '') from services where id = $1`, ids["notes"]).Scan(&required)
+	if !strings.Contains(required, "API_TOKEN") {
+		t.Fatalf("notes' required variables = %s", required)
+	}
+	// The data: the files into the new app's volume, the database into the
+	// new database, from the deleted app's own restore points.
+	var files, data *proto.Job
+	x.f.mu.Lock()
+	for i, j := range x.f.sent {
+		if j.Kind != proto.JobBackupRestore || j.Backup.Into == nil {
+			continue
+		}
+		if j.Backup.Into.Database != nil {
+			data = &x.f.sent[i]
+		} else if len(j.Backup.Into.Volumes) > 0 {
+			files = &x.f.sent[i]
+		}
+	}
+	x.f.mu.Unlock()
+	if files == nil || files.Backup.SnapshotID != x.points["notes/volumes"] ||
+		files.Backup.Into.Volumes[deploys.VolumeName(x.env, "data")] != deploys.VolumeName(env, "data") {
+		t.Fatalf("files restore = %+v", files)
+	}
+	if data == nil || data.Backup.SnapshotID != x.points["notes-db/database"] || data.Backup.Into.Database.ServiceID != ids["notes-db"].String() ||
+		data.Backup.Into.Database.Engine != "postgres" || data.Backup.Into.Database.User != "notes" || data.Backup.Into.Database.Name != "notes" {
+		t.Fatalf("database restore = %+v", data)
+	}
+	// The database starts before its data goes in; the apps wait for their
+	// secret to be set.
+	if len(x.deployed) == 0 || !slices.Equal(x.deployed[0], []uuid.UUID{ids["notes-db"]}) {
+		t.Fatalf("deploys = %v", x.deployed)
+	}
+	for _, dep := range x.deployed {
+		if slices.Contains(dep, ids["notes"]) {
+			t.Fatalf("notes deployed before its secret was set: %v", x.deployed)
+		}
+	}
+	d = x.deleted(t)
+	if d == nil || d.Restore == nil || d.Restore.State != "ready" || d.Restore.ProjectID == nil || *d.Restore.ProjectID != project {
+		t.Fatalf("deleted app after restore = %+v", d)
+	}
+	if !strings.Contains(d.Restore.Detail, "API_TOKEN") {
+		t.Fatalf("restore detail %q does not name the secret to set", d.Restore.Detail)
+	}
+	if a := x.activity(t, "backup.deleted.restore"); len(a) == 0 {
+		t.Fatal("no Activity for the restore")
+	}
+}
+
+func TestRestoreDeletedAppNeverTakesAUsedName(t *testing.T) {
+	x := newDeletedWorld(t)
+	x.deleteShop(t, false)
+	d := x.deleted(t)
+	if _, err := x.exec(t, owner, "project.create", map[string]any{"name": "Shop"}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := x.exec(t, admin, "backup.deleted.restore", map[string]any{"id": d.ID, "name": "shop"})
+	if err == nil || !strings.Contains(err.Error(), "another name") {
+		t.Fatalf("restore under a used name: %v", err)
+	}
+	if _, err := x.exec(t, admin, "backup.deleted.restore", map[string]any{"id": d.ID, "name": "Shop restored"}); err != nil {
+		t.Fatal(err)
+	}
+	x.d.WaitRestores()
+}
+
+func TestDeletedAppBackupsGoAfter30DaysAndOnlyThem(t *testing.T) {
+	x := newDeletedWorld(t)
+	x.deleteShop(t, false)
+	blogBefore := x.runs(t, x.blog)
+	x.tick(t, x.now.Add(30*24*time.Hour+time.Minute))
+	if f := x.forgotten(); !sameSet(f, x.all) {
+		t.Fatalf("forgotten = %v, want exactly Shop's %v", f, x.all)
+	}
+	if d := x.deleted(t); d != nil {
+		t.Fatalf("still listed after its backups went: %+v", d)
+	}
+	for _, r := range blogBefore {
+		var snap string
+		_ = x.pool.QueryRow(context.Background(), `select snapshot_id from backup_runs where id = $1`, r.ID).Scan(&snap)
+		if snap != r.SnapshotID {
+			t.Fatalf("Blog's point %s changed: %q -> %q", r.ID, r.SnapshotID, snap)
+		}
+	}
+	a := x.activity(t, "backup.deleted.removed")
+	if len(a) != 1 || !strings.Contains(a[0].Summary, "Shop") || !strings.Contains(a[0].Summary, "30 days") {
+		t.Fatalf("activity = %+v", a)
+	}
+	// Removed once: a later tick sends nothing more.
+	n := len(x.forgotten())
+	x.tick(t, x.now.Add(time.Hour))
+	if len(x.forgotten()) != n {
+		t.Fatal("the removal ran twice")
+	}
+	_, err := x.exec(t, admin, "backup.deleted.restore", map[string]any{"id": x.project, "name": "Shop"})
+	if err == nil {
+		t.Fatal("restored after its backups were removed")
+	}
+}
+
+func TestDeleteBackupsNowRemovesThemAtOnce(t *testing.T) {
+	x := newDeletedWorld(t)
+	out := x.deleteShop(t, true)
+	if out["backupsKeptUntil"] != nil {
+		t.Fatalf("output = %v", out)
+	}
+	if a := x.activity(t, "project.delete"); len(a) != 1 || !strings.Contains(a[0].Summary, "its backups") {
+		t.Fatalf("activity = %+v", a)
+	}
+	x.tick(t, x.now.Add(time.Minute))
+	if f := x.forgotten(); !sameSet(f, x.all) {
+		t.Fatalf("forgotten = %v, want %v", f, x.all)
+	}
+	if d := x.deleted(t); d != nil {
+		t.Fatalf("still listed: %+v", d)
+	}
+	a := x.activity(t, "backup.deleted.removed")
+	if len(a) != 1 || !strings.Contains(a[0].Summary, "as asked") {
+		t.Fatalf("activity = %+v", a)
+	}
+	// The storage frees their space at once, not at its weekly clean-up.
+	var pruned *time.Time
+	_ = x.pool.QueryRow(context.Background(), `select pruned_at from backup_storages where id = $1`, x.st).Scan(&pruned)
+	if pruned == nil || !pruned.Equal(x.now) {
+		t.Fatalf("pruned at %v, want %v", pruned, x.now)
+	}
+}
+
+func TestDeleteWaitsForAServerToRemoveBackups(t *testing.T) {
+	x := newDeletedWorld(t)
+	x.deleteShop(t, true)
+	x.f.mu.Lock()
+	x.f.online[x.server] = false
+	x.f.mu.Unlock()
+	x.tick(t, x.now.Add(time.Minute))
+	if d := x.deleted(t); d == nil || d.State != "removing" {
+		t.Fatalf("with no server online: %+v", d)
+	}
+	x.f.mu.Lock()
+	x.f.online[x.server] = true
+	x.f.mu.Unlock()
+	x.tick(t, x.now.Add(time.Minute))
+	if d := x.deleted(t); d != nil {
+		t.Fatalf("still listed once a server is back: %+v", d)
+	}
+}
+
+func TestBucketMapNamesDeletedAppUntilItsBackupsGo(t *testing.T) {
+	x := newDeletedWorld(t)
+	ctx := context.Background()
+	st, err := backups.GetStorage(ctx, x.pool, x.ws, x.st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	readme := func() string {
+		files, err := backups.MapFiles(ctx, x.pool, x.ws, st, x.getNow())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range files {
+			if f.Key == "stackstead/"+x.ws.String()+"/README.txt" {
+				return string(f.Body)
+			}
+		}
+		t.Fatal("no README")
+		return ""
+	}
+	readme() // remembers what the map lists
+	x.deleteShop(t, false)
+	r := readme()
+	if !strings.Contains(r, x.notes.String()) || !strings.Contains(r, "kept until 2026-12-17") {
+		t.Fatalf("README after delete:\n%s", r)
+	}
+	x.tick(t, x.now.Add(30*24*time.Hour+time.Minute))
+	r = readme()
+	if strings.Contains(r, x.notes.String()) || strings.Contains(r, x.db.String()) {
+		t.Fatalf("README still names Shop after its backups went:\n%s", r)
+	}
+	if !strings.Contains(r, x.blog.String()) {
+		t.Fatalf("README lost Blog:\n%s", r)
+	}
+}
+
+func TestDeleteWithoutBackupsKeepsNothing(t *testing.T) {
+	w := newWorld(t)
+	f := newFleet()
+	f.join(t, w, w.server)
+	w.withBackups(t, f)
+	var project uuid.UUID
+	if err := w.pool.QueryRow(context.Background(), `select project_id from environments where id = $1`, w.env).Scan(&project); err != nil {
+		t.Fatal(err)
+	}
+	out, err := w.exec(t, owner, "project.delete", map[string]any{"projectId": project, "withParts": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out["backupsKeptUntil"] != nil {
+		t.Fatalf("kept backups it never had: %v", out)
+	}
+	list, _ := backups.DeletedApps(context.Background(), w.pool, w.ws, owner)
+	if len(list) != 0 {
+		t.Fatalf("listed = %+v", list)
+	}
+}
+
+func TestDeveloperCannotRestoreDeletedApp(t *testing.T) {
+	x := newDeletedWorld(t)
+	x.deleteShop(t, false)
+	list, err := backups.DeletedApps(context.Background(), x.pool, x.ws, developer)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("developer sees %+v, %v", list, err)
+	}
+	if _, err := x.exec(t, developer, "backup.deleted.restore", map[string]any{"id": list[0].ID, "name": "Shop"}); err == nil {
+		t.Fatal("a developer restored a deleted app")
+	}
+}

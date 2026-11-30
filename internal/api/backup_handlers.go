@@ -43,6 +43,36 @@ func (s *server) mountBackups(h func(string, http.HandlerFunc)) {
 	h("POST /api/v1/workspaces/{ws}/backups/restores/{id}/apply", act("backup.restore.apply", 200, map[string]string{"id": "id"}))
 	h("POST /api/v1/workspaces/{ws}/backups/restores/{id}/undo", act("backup.undo", 200, map[string]string{"id": "id"}))
 	h("POST /api/v1/workspaces/{ws}/backups/replace", act("backup.restore.replace", 200, nil))
+	// A deleted app's backups (#1031): what a delete would keep, the deleted
+	// apps whose backups are kept, and Restore into a new app.
+	h("GET /api/v1/workspaces/{ws}/projects/{id}/backups-on-delete", ws(s.backupsOnDelete))
+	h("GET /api/v1/workspaces/{ws}/backups/deleted", ws(s.deletedApps))
+	h("POST /api/v1/workspaces/{ws}/backups/deleted/{id}/restore", act("backup.deleted.restore", 200, map[string]string{"id": "id"}))
+}
+
+// backupsOnDelete is what deleting an app would do with its backups.
+func (s *server) backupsOnDelete(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	out, err := backups.BackupsOnDelete(r.Context(), s.Pool, workspaceFrom(r), actorFrom(r), id, s.Now())
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, out)
+}
+
+// deletedApps lists the deleted apps whose backups are still kept.
+func (s *server) deletedApps(w http.ResponseWriter, r *http.Request) {
+	list, err := backups.DeletedApps(r.Context(), s.Pool, workspaceFrom(r), actorFrom(r))
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"apps": list})
 }
 
 // backupTests is the workspace's restore-test setting, next run, and last result.

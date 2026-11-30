@@ -265,3 +265,69 @@ export const PART_LABEL: Record<string, string> = {
 	files: 'Files',
 	settings: 'Settings',
 }
+
+/** A part of a deleted app, and what it has restore points of (#1031). */
+export interface DeletedPart {
+	id: string
+	name: string
+	kind: 'app' | 'database'
+	environment: string
+	engine?: string
+	parts: ('database' | 'volumes' | 'settings')[]
+}
+
+/** What deleting an app would do with its backups, for the delete dialog. */
+export interface BackupsOnDelete {
+	points: number
+	bytes: number
+	/** When the kept backups go, if the app is deleted now. */
+	keepUntil: string
+	parts: DeletedPart[]
+	storages: string[]
+}
+
+/** A restore of a deleted app into a new app. */
+export interface DeletedRestore {
+	id: string
+	state: 'preparing' | 'ready' | 'failed'
+	projectId: string | null
+	/** The new app's name, while it exists. */
+	project: string
+	/** What was restored, and what is left to do, in sentences. */
+	detail: string
+	error: string
+	createdAt: string
+}
+
+/** A deleted app whose backups are kept until keepUntil (#1031). */
+export interface DeletedApp {
+	id: string
+	projectId: string
+	name: string
+	description: string
+	deletedAt: string
+	deletedBy: string
+	keepUntil: string
+	/** kept: restorable; removing: its backups are being deleted. */
+	state: 'kept' | 'removing'
+	deleteNow: boolean
+	points: number
+	bytes: number
+	newest: string | null
+	parts: DeletedPart[]
+	restore: DeletedRestore | null
+}
+
+export const backupsOnDeleteQuery = (ws: string, project: string) =>
+	queryOptions({
+		queryKey: ['backups', ws, 'on-delete', project],
+		queryFn: () => api<BackupsOnDelete>(`/api/v1/workspaces/${ws}/projects/${project}/backups-on-delete`),
+	})
+
+export const deletedAppsQuery = (ws: string) =>
+	queryOptions({
+		queryKey: ['backups', ws, 'deleted'],
+		queryFn: () => api<{ apps: DeletedApp[] }>(`${base(ws)}/deleted`).then((r) => r.apps),
+		// Every 3 s while a restore puts its data back.
+		refetchInterval: (q) => (q.state.data?.some((a) => a.restore?.state === 'preparing') ? 3_000 : 60_000),
+	})
