@@ -563,3 +563,86 @@ describe('Backups', () => {
 		expect(keys[0]).not.toBe(keys[1])
 	})
 })
+
+const DELETED = {
+	apps: [
+		{
+			id: 'da1',
+			projectId: 'p9',
+			name: 'Booking',
+			description: '',
+			deletedAt: '2026-11-30T10:00:00Z',
+			deletedBy: 'ada@example.com',
+			keepUntil: '2026-12-30T10:00:00Z',
+			state: 'kept',
+			deleteNow: false,
+			points: 9,
+			bytes: 2 * 1024 ** 3,
+			newest: '2026-11-30T03:00:00Z',
+			parts: [
+				{ id: 'x1', name: 'web', kind: 'app', environment: 'production', parts: ['volumes', 'settings'] },
+				{
+					id: 'x2',
+					name: 'db',
+					kind: 'database',
+					environment: 'production',
+					engine: 'postgres',
+					parts: ['database'],
+				},
+			],
+			restore: null,
+		},
+	],
+}
+
+describe('Deleted apps on Backups (#1031)', () => {
+	it('lists a deleted app with until when its backups are kept, and Restore into a new app for admins', async () => {
+		api('admin', { [`GET ${W}/backups/deleted`]: { body: DELETED } })
+		renderAt('/w1/backups')
+		const list = await screen.findByRole('region', { name: 'Deleted apps' })
+		expect(within(list).getByText('Booking')).toBeInTheDocument()
+		expect(within(list).getByText(/web, db: 9 restore points, 2 GB/)).toBeInTheDocument()
+		expect(within(list).getByText(/Kept until .*2026/)).toBeInTheDocument()
+		expect(within(list).getByRole('button', { name: 'Restore into a new app' })).toBeInTheDocument()
+	})
+
+	it('a developer sees the deleted app but cannot restore it', async () => {
+		api('developer', { [`GET ${W}/backups/deleted`]: { body: DELETED } })
+		renderAt('/w1/backups')
+		const list = await screen.findByRole('region', { name: 'Deleted apps' })
+		expect(within(list).queryByRole('button', { name: 'Restore into a new app' })).toBeNull()
+	})
+
+	it('restoring never takes a name in use: it suggests another and sends the one chosen', async () => {
+		let sent: unknown
+		api('admin', {
+			[`GET ${W}/backups/deleted`]: { body: DELETED },
+			[`GET ${W}/projects`]: { body: { projects: [{ id: 'p1', name: 'Booking', environments: [] }] } },
+			[`POST ${W}/backups/deleted/da1/restore`]: (b) => {
+				sent = b
+				return { body: { id: 'r1', projectId: 'p2', name: 'Booking restored' } }
+			},
+		})
+		renderAt('/w1/backups')
+		const list = await screen.findByRole('region', { name: 'Deleted apps' })
+		await userEvent.click(within(list).getByRole('button', { name: 'Restore into a new app' }))
+		const dialog = await screen.findByRole('dialog')
+		const name = within(dialog).getByLabelText('Name of the new app')
+		await waitFor(() => expect(name).toHaveValue('Booking restored'))
+		await userEvent.clear(name)
+		await userEvent.type(name, 'booking')
+		expect(within(dialog).getByText(/already exists. Choose another name/)).toBeInTheDocument()
+		expect(within(dialog).getByRole('button', { name: 'Restore into a new app' })).toBeDisabled()
+		await userEvent.clear(name)
+		await userEvent.type(name, 'Booking again')
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Restore into a new app' }))
+		await waitFor(() => expect(sent).toEqual({ name: 'Booking again' }))
+	})
+
+	it('shows nothing when no deleted app has backups', async () => {
+		api('owner', { [`GET ${W}/backups/deleted`]: { body: { apps: [] } } })
+		renderAt('/w1/backups')
+		await screen.findByRole('region', { name: 'What is backed up' })
+		expect(screen.queryByRole('region', { name: 'Deleted apps' })).toBeNull()
+	})
+})

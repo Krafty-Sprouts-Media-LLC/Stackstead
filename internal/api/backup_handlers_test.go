@@ -3,6 +3,7 @@
 package api_test
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -81,5 +82,46 @@ func TestBackupCoverageAndBackUpNowWithoutPolicy(t *testing.T) {
 	}
 	if code, out := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/backups/runs?service="+svc, nil); code != 200 || out["runs"] == nil {
 		t.Fatalf("runs = %d %v", code, out)
+	}
+}
+
+// A deleted app's backups (#1031): the dialog's preview, the delete that
+// keeps them, the list on Backups, and who may restore.
+func TestDeletedAppBackupsAPI(t *testing.T) {
+	e := newBackupEnv(t)
+	c, ws := e.admin()
+	project, _, svc, _ := e.project(t, c, ws)
+	base := "/api/v1/workspaces/" + ws
+	code, st := e.do(c, "POST", base+"/backups/storages", map[string]any{"name": "B2", "endpoint": "s3.example.com",
+		"bucket": "shop-backups", "accessKeyId": "AK1", "secretKey": "k"})
+	if code != 200 {
+		t.Fatalf("storage = %d %v", code, st)
+	}
+	if _, err := e.deps.Pool.Exec(context.Background(), `insert into backup_runs (id, workspace_id, service_id, storage_id, part, status, snapshot_id, bytes, finished_at)
+		values ($1, $2, $3, $4, 'settings', 'succeeded', 'abcdef0123456789', 2048, now())`, uuid.New(), ws, svc, st["id"]); err != nil {
+		t.Fatal(err)
+	}
+	code, pre := e.do(c, "GET", base+"/projects/"+project+"/backups-on-delete", nil)
+	if code != 200 || pre["points"] != float64(1) || pre["keepUntil"] == nil {
+		t.Fatalf("on delete = %d %v", code, pre)
+	}
+	code, out := e.do(c, "DELETE", base+"/projects/"+project, map[string]any{"withParts": true})
+	if code != 200 || out["backupsKeptUntil"] == nil {
+		t.Fatalf("delete = %d %v", code, out)
+	}
+	var list struct {
+		Apps []map[string]any `json:"apps"`
+	}
+	_ = json.Unmarshal([]byte(e.raw(c, base+"/backups/deleted")), &list)
+	if len(list.Apps) != 1 || list.Apps[0]["name"] != "Booking" || list.Apps[0]["state"] != "kept" {
+		t.Fatalf("deleted = %+v", list.Apps)
+	}
+	dev, _ := e.join(c, ws, "dev@example.com", "developer")
+	id := list.Apps[0]["id"].(string)
+	if code, _ := e.do(dev, "POST", base+"/backups/deleted/"+id+"/restore", map[string]any{"name": "Booking"}); code != 403 {
+		t.Fatalf("developer restore = %d, want 403", code)
+	}
+	if code, _ := e.do(c, "POST", base+"/backups/deleted/"+uuid.NewString()+"/restore", map[string]any{"name": "Booking"}); code != 404 {
+		t.Fatalf("unknown restore = %d, want 404", code)
 	}
 }
