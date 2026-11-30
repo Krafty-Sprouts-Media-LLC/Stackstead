@@ -5,6 +5,7 @@ package fleet
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"net"
@@ -229,8 +230,15 @@ func (h *Hub) ConnectHandler() http.Handler {
 			return
 		}
 		srv, err := h.d.Servers.GetAny(r.Context(), id)
+		serial := leaf.SerialNumber.Text(16)
+		known := err == nil && srv.CertSerial == serial
+		if err == nil && !known {
+			// The certificate a renewal replaced stays valid until the helper
+			// first connects with the new one (#43).
+			known, err = h.previousSerial(r.Context(), id, serial)
+		}
 		switch {
-		case errors.Is(err, servers.ErrNotFound) || (err == nil && (srv.RemovedAt != nil || srv.CertSerial != leaf.SerialNumber.Text(16))):
+		case errors.Is(err, servers.ErrNotFound) || (err == nil && (srv.RemovedAt != nil || !known)):
 			http.Error(w, "this server was removed or its certificate was replaced", proto.StatusRemoved)
 			return
 		case err != nil:
@@ -249,11 +257,16 @@ func (h *Hub) ConnectHandler() http.Handler {
 		if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
 			_, _ = h.d.Pool.Exec(r.Context(), `update servers set public_ip = $2 where id = $1 and public_ip is distinct from $2`, id, host)
 		}
-		h.serve(r.Context(), id, ws, r.TLS.ServerName)
+		// Connected with the current certificate: the one a renewal replaced
+		// is no longer needed, and stops being accepted.
+		if srv.CertSerial == serial {
+			_, _ = h.d.Pool.Exec(r.Context(), `update servers set cert_serial_prev = null where id = $1 and cert_serial = $2 and cert_serial_prev is not null`, id, serial)
+		}
+		h.serve(r.Context(), id, ws, r.TLS.ServerName, leaf)
 	})
 }
 
-func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn, host string) {
+func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn, host string, leaf *x509.Certificate) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := &conn{ws: ws, cancel: cancel, host: host}
@@ -364,6 +377,12 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn, ho
 			continue
 		}
 		switch env.Type {
+		case proto.TypeRenew:
+			var rq proto.Renew
+			if json.Unmarshal(env.Body, &rq) != nil {
+				continue
+			}
+			_ = c.send(ctx, proto.TypeRenewed, h.renew(ctx, id, leaf, rq))
 		case proto.TypeMetrics, proto.TypePing:
 			// Every message checks the server still exists; a removed server's
 			// helper is told to stop and nothing more is stored.
@@ -408,4 +427,48 @@ func (h *Hub) bye(ctx context.Context, c *conn) {
 		_ = c.ws.Close(websocket.StatusNormalClosure, "server removed")
 		c.cancel()
 	}()
+}
+
+// renew signs a helper's new certificate request for the server this
+// connection belongs to (never a name from the request), and makes it the
+// server's current certificate. The one the helper connects with stays
+// valid until it first connects with the new one, so a helper that never
+// saves the new certificate keeps working and asks again (#43).
+func (h *Hub) renew(ctx context.Context, id uuid.UUID, leaf *x509.Certificate, rq proto.Renew) proto.Renewed {
+	if leaf == nil || h.d.CA == nil {
+		return proto.Renewed{Error: "this connection cannot renew its certificate"}
+	}
+	// Only a certificate close to its end is renewed, as the helper asks: a
+	// stolen key cannot mint itself a fresh 90 days the day it is taken
+	// (#1067 review). A day's slack covers a helper clock a little ahead.
+	if left := leaf.NotAfter.Sub(h.d.Now()); left > proto.RenewBefore+24*time.Hour {
+		return proto.Renewed{Error: "this certificate is not due for renewal yet"}
+	}
+	certPEM, serial, err := h.d.CA.SignHelperCSR([]byte(rq.CSRPEM), id, HelperCertTTL)
+	if err != nil {
+		return proto.Renewed{Error: "the certificate request is not valid"}
+	}
+	old := leaf.SerialNumber.Text(16)
+	tag, err := h.d.Pool.Exec(ctx, `update servers set cert_serial = $2, cert_serial_prev = $3
+		where id = $1 and removed_at is null and (cert_serial = $3 or cert_serial_prev = $3)`, id, serial, old)
+	if err != nil {
+		h.d.Logf("helper %s: could not renew its certificate: %v", id, err)
+		return proto.Renewed{Error: "the control server could not save the new certificate; try again later"}
+	}
+	if tag.RowsAffected() != 1 {
+		return proto.Renewed{Error: "this certificate is no longer this server's"}
+	}
+	h.d.Logf("helper %s: certificate renewed until %s", id, h.d.Now().Add(HelperCertTTL).Format("2006-01-02"))
+	return proto.Renewed{CertPEM: string(certPEM)}
+}
+
+// previousSerial reports whether serial is the certificate a renewal
+// replaced, still accepted until the helper connects with the new one.
+func (h *Hub) previousSerial(ctx context.Context, id uuid.UUID, serial string) (bool, error) {
+	var prev string
+	err := h.d.Pool.QueryRow(ctx, `select coalesce(cert_serial_prev, '') from servers where id = $1`, id).Scan(&prev)
+	if err != nil {
+		return false, err
+	}
+	return prev != "" && prev == serial, nil
 }
