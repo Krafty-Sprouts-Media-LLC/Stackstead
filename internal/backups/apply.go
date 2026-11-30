@@ -198,6 +198,9 @@ func (d *Deps) waiting(ctx context.Context, q db.Querier, x Restore, ps []planne
 	if err != nil {
 		return err
 	}
+	count := func(n int) string {
+		return fmt.Sprintf("%d change%s", n, map[bool]string{true: "", false: "s"}[n == 1])
+	}
 	for _, p := range ps {
 		var names []string
 		for _, c := range pending {
@@ -207,10 +210,21 @@ func (d *Deps) waiting(ctx context.Context, q db.Querier, x Restore, ps []planne
 		}
 		if len(names) > 0 {
 			// Named, so the refusal says what to look at (#1099).
-			n := fmt.Sprintf("%d change%s", len(names), map[bool]string{true: "", false: "s"}[len(names) == 1])
-			return actions.Invalid(p.name + " has " + n + " waiting to deploy (" + strings.Join(names, ", ") +
+			return actions.Invalid(p.name + " has " + count(len(names)) + " waiting to deploy (" + strings.Join(names, ", ") +
 				"). Deploy or discard them first, so they do not go live with the restore.")
 		}
+	}
+	// A shared variable's change goes live with any deploy in its
+	// environment (variables.ApplyNext), the restore's included (#1141).
+	var shared []string
+	for _, c := range pending {
+		if c.ServiceID == nil && c.Kind == deploys.KindVariable {
+			shared = append(shared, c.Target)
+		}
+	}
+	if len(shared) > 0 {
+		return actions.Invalid("The shared variables have " + count(len(shared)) + " waiting to deploy (" + strings.Join(shared, ", ") +
+			"). Deploy or discard them first, so they do not go live with the restore.")
 	}
 	return nil
 }

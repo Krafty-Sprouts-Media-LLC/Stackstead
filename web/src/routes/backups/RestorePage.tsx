@@ -120,7 +120,9 @@ function useApplyWaiting(ws: string, x: Restore | undefined, enabled: boolean): 
 	const env = x?.environmentId ?? ''
 	const staged = useQuery({ ...stagedQuery(ws, env), enabled: enabled && !!env })
 	const ids = new Set(x?.deploys ?? [])
-	return mine(staged.data ?? []).filter((r) => r.serviceId && ids.has(r.serviceId))
+	// A shared variable's change goes live with any deploy in its environment,
+	// the restore's included (#1141).
+	return mine(staged.data ?? []).filter((r) => (r.serviceId ? ids.has(r.serviceId) : r.kind === 'variable'))
 }
 
 /** The waiting changes in the Apply dialog, each with Discard, and Review on the app's page (#1099). */
@@ -135,7 +137,8 @@ function ApplyWaiting({ x, rows }: { x: Restore; rows: StagedChange[] }) {
 	const project = projects.data?.find((p) => p.environments.some((e) => e.id === env))
 	const envName = project?.environments.find((e) => e.id === env)?.name
 	const q = project && project.environments.length > 1 && envName ? `?env=${encodeURIComponent(envName)}` : ''
-	const names = [...new Set(rows.map((r) => r.serviceName ?? 'A part'))]
+	const names = [...new Set(rows.map((r) => r.serviceName ?? (r.serviceId ? 'A part' : 'Shared variables')))]
+	const discardable = rows.filter((r) => r.kind !== 'service')
 	const discard = async (ids: string[]) => {
 		setBusy(ids.join())
 		setError('')
@@ -159,8 +162,8 @@ function ApplyWaiting({ x, rows }: { x: Restore; rows: StagedChange[] }) {
 				<AlertTriangleIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
 				<span>
 					<b className="font-semibold">
-						{andList(names)} {names.length === 1 ? 'has' : 'have'} {changesWord(rows.length)} waiting to
-						deploy.
+						{andList(names)} {names.length === 1 && names[0] !== 'Shared variables' ? 'has' : 'have'}{' '}
+						{changesWord(rows.length)} waiting to deploy.
 					</b>{' '}
 					They would go live with the restore, so Apply waits until they are deployed or discarded. Nothing is
 					lost by waiting.
@@ -203,14 +206,14 @@ function ApplyWaiting({ x, rows }: { x: Restore; rows: StagedChange[] }) {
 						Review in {project.name}
 					</Go>
 				)}
-				{rows.length > 1 && (
+				{discardable.length > 1 && (
 					<Button
 						size="sm"
 						variant="ghost"
 						disabled={!!busy}
-						onClick={() => discard(rows.filter((r) => r.kind !== 'service').map((r) => r.id))}
+						onClick={() => discard(discardable.map((r) => r.id))}
 					>
-						Discard all {rows.length}
+						Discard all {discardable.length}
 					</Button>
 				)}
 			</div>
