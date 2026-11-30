@@ -403,3 +403,20 @@ describe('Logs: copies that stopped (#960)', () => {
 		expect(screen.queryByText('migrate failed, exiting')).toBeNull()
 	})
 })
+
+describe('Logs: long lines wrap (#1050)', () => {
+	it('wraps long lines by default, with a way to turn wrapping off', async () => {
+		mockProjectSearch(api())
+		renderAt('/w1/apps/telema/logs?part=all')
+		const text = await screen.findByText('Error: timeout waiting for Redis')
+		const row = text.closest('.group') as HTMLElement
+		expect(screen.getByRole('button', { name: 'Wrap: on' })).toHaveAttribute('aria-pressed', 'true')
+		expect(row.classList.contains('whitespace-pre-wrap')).toBe(true)
+		expect(row.classList.contains('md:whitespace-pre')).toBe(false)
+
+		fireEvent.click(screen.getByRole('button', { name: 'Wrap: on' }))
+		expect(screen.getByRole('button', { name: 'Wrap: off' })).toHaveAttribute('aria-pressed', 'false')
+		expect(row.classList.contains('whitespace-pre')).toBe(true)
+		expect(row.classList.contains('whitespace-pre-wrap')).toBe(false)
+	})
+})
