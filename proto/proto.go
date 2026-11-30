@@ -27,9 +27,11 @@ const (
 	TypeMetrics = "metrics" // helper -> brain, every interval
 	TypePing    = "ping"
 	TypePong    = "pong"
-	TypeBye     = "bye"    // brain -> helper, the server was removed
-	TypeJoin    = "join"   // helper -> brain over HTTPS at /join
-	TypeJoined  = "joined" // brain -> helper, reply to join
+	TypeBye     = "bye"     // brain -> helper, the server was removed
+	TypeRenew   = "renew"   // helper -> brain: a new client certificate, please (#43)
+	TypeRenewed = "renewed" // brain -> helper: the new certificate, or why not
+	TypeJoin    = "join"    // helper -> brain over HTTPS at /join
+	TypeJoined  = "joined"  // brain -> helper, reply to join
 	// TypeAddress tells a connected helper the control server's current
 	// helper address, after the control server moved (issue 882).
 	TypeAddress = "address"
@@ -292,6 +294,25 @@ type LogCount struct {
 // Bye tells the helper to stop and not reconnect.
 type Bye struct {
 	Reason string `json:"reason"`
+}
+
+// RenewBefore is how long before its client certificate expires a helper
+// asks for a new one: a third of its 90 days, so a helper offline for weeks
+// still renews in time (#43).
+const RenewBefore = 30 * 24 * time.Hour
+
+// Renew asks for a new client certificate for a new key, before the one
+// the helper connects with expires (#43). The certificate is issued for the
+// server the connection belongs to, whatever the request says.
+type Renew struct {
+	CSRPEM string `json:"csrPem"`
+}
+
+// Renewed is the new certificate, or the reason there is none (the helper
+// keeps its current one and asks again on a later connection).
+type Renewed struct {
+	CertPEM string `json:"certPem,omitempty"`
+	Error   string `json:"error,omitempty"`
 }
 
 // JoinRequest is sent once, with the single-use join code and a certificate request.

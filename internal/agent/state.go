@@ -74,7 +74,7 @@ func LoadState(dir string) (State, error) {
 // clientTLS builds the TLS config for /connect: our certificate, and only the
 // control server's CA as trusted root (standard verification, never skipped).
 func clientTLS(dir, serverName string) (*tls.Config, error) {
-	cert, err := tls.LoadX509KeyPair(filepath.Join(dir, certFile), filepath.Join(dir, keyFile))
+	cert, err := loadPair(dir)
 	if err != nil {
 		return nil, fmt.Errorf("load helper certificate: %w", err)
 	}

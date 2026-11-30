@@ -8,6 +8,7 @@ package agent
 import (
 	"cmp"
 	"context"
+	"crypto/ecdsa"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
@@ -366,6 +367,24 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 		}
 	}
 
+	// A certificate close to its end is renewed over this connection (#43).
+	// The new one is saved for the next connection; this one goes on as it is.
+	var renewMu sync.Mutex
+	var renewKey *ecdsa.PrivateKey
+	if len(tlsCfg.Certificates) > 0 && dueForRenewal(tlsCfg.Certificates[0], time.Now()) {
+		key, rq, err := newRenewal()
+		if err == nil {
+			err = send(proto.TypeRenew, rq)
+		}
+		if err != nil {
+			logf("Could not ask for a new certificate; it is asked again on the next connection: %v", err)
+		} else {
+			renewMu.Lock()
+			renewKey = key
+			renewMu.Unlock()
+		}
+	}
+
 	// Database tunnels and image copies ride this connection as binary frames.
 	var tunnels *Tunnels
 	if rec != nil {
@@ -444,6 +463,26 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 			case proto.TypeBye:
 				readErr <- errBye
 				return
+			case proto.TypeRenewed:
+				var rn proto.Renewed
+				if json.Unmarshal(env.Body, &rn) != nil {
+					continue
+				}
+				renewMu.Lock()
+				key := renewKey
+				renewKey = nil
+				renewMu.Unlock()
+				switch {
+				case key == nil:
+				case rn.Error != "":
+					logf("The control server did not renew this helper's certificate, so it asks again on the next connection: %s", rn.Error)
+				default:
+					if err := saveRenewal(ls.dir, key, rn.CertPEM, time.Now()); err != nil {
+						logf("Could not save the renewed certificate; the current one is kept and a new one asked for on the next connection: %v", err)
+					} else {
+						logf("This helper's certificate was renewed; the next connection uses it.")
+					}
+				}
 			case proto.TypeAddress:
 				var a proto.Address
 				if json.Unmarshal(env.Body, &a) != nil {

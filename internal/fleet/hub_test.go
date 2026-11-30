@@ -636,3 +636,86 @@ func TestWelcome_NoAddressWhenNoneIsKnown(t *testing.T) {
 		t.Fatalf("welcome address = %+v, want none", w.Address)
 	}
 }
+
+// renewOver asks for a new certificate over c for a new key, and returns it
+// with the new key (#43).
+func renewOver(t *testing.T, c *websocket.Conn) (proto.Renewed, tls.Certificate) {
+	t.Helper()
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	der, _ := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{}, key)
+	send(t, c, proto.TypeRenew, proto.Renew{CSRPEM: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der}))})
+	for {
+		env := recv(t, c)
+		if env.Type != proto.TypeRenewed {
+			continue
+		}
+		var rn proto.Renewed
+		_ = json.Unmarshal(env.Body, &rn)
+		var cert tls.Certificate
+		if b, _ := pem.Decode([]byte(rn.CertPEM)); b != nil {
+			cert = tls.Certificate{Certificate: [][]byte{b.Bytes}, PrivateKey: key}
+		}
+		return rn, cert
+	}
+}
+
+// #43: a helper renews its certificate over its connection. The new one is
+// for the same server; the old one still connects until the helper first
+// connects with the new one, and is refused after that.
+func TestRenew_NewCertificateForTheSameServer(t *testing.T) {
+	e := newHubEnv(t)
+	id, old := e.newServer(t, "edge-01")
+	c := e.dial(t, old)
+	send(t, c, proto.TypeHello, proto.Hello{Hostname: "edge-01"})
+	if env := recv(t, c); env.Type != proto.TypeWelcome {
+		t.Fatalf("got %s, want welcome", env.Type)
+	}
+	rn, renewed := renewOver(t, c)
+	if rn.Error != "" || len(renewed.Certificate) == 0 {
+		t.Fatalf("renewed = %+v", rn)
+	}
+	leaf, err := x509.ParseCertificate(renewed.Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := pki.ServerIDFromCert(leaf); got != id {
+		t.Fatalf("renewed certificate is for %s, want %s", got, id)
+	}
+	if time.Until(leaf.NotAfter) < fleet.HelperCertTTL-time.Hour {
+		t.Fatalf("renewed certificate ends %s, want about %s from now", leaf.NotAfter, fleet.HelperCertTTL)
+	}
+	_ = c.CloseNow()
+
+	// The helper may not have saved it yet: the old certificate still works.
+	c2 := e.dial(t, old)
+	send(t, c2, proto.TypeHello, proto.Hello{Hostname: "edge-01"})
+	if env := recv(t, c2); env.Type != proto.TypeWelcome {
+		t.Fatalf("the replaced certificate was refused before the new one was used: %s", env.Type)
+	}
+	_ = c2.CloseNow()
+
+	// Once the new one connects, the old one is refused.
+	c3 := e.dial(t, renewed)
+	send(t, c3, proto.TypeHello, proto.Hello{Hostname: "edge-01"})
+	if env := recv(t, c3); env.Type != proto.TypeWelcome {
+		t.Fatalf("the renewed certificate was refused: %s", env.Type)
+	}
+	if code := e.connectStatus(t, old); code != proto.StatusRemoved {
+		t.Fatalf("the replaced certificate still connects after the new one was used: %d", code)
+	}
+}
+
+// #43: a removed server's helper gets no new certificate.
+func TestRenew_RemovedServerGetsNone(t *testing.T) {
+	e := newHubEnv(t)
+	id, old := e.newServer(t, "edge-01")
+	c := e.dial(t, old)
+	send(t, c, proto.TypeHello, proto.Hello{Hostname: "edge-01"})
+	_ = recv(t, c)
+	if _, err := e.pool.Exec(context.Background(), `update servers set removed_at = now() where id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if rn, cert := renewOver(t, c); rn.Error == "" || len(cert.Certificate) != 0 {
+		t.Fatalf("a removed server was given a certificate: %+v", rn)
+	}
+}
