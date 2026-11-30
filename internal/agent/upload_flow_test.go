@@ -121,7 +121,9 @@ func runFilesHelper(t *testing.T, b *brain) (uuid.UUID, *filesDocker, *filesvc.T
 	}()
 	t.Cleanup(func() {
 		cancel()
-		<-done
+		if err := <-done; err != nil {
+			t.Logf("run ended with: %v", err)
+		}
 	})
 	waitFor(t, "connected", 3*time.Second, func() bool { return b.hub.Connected(id) })
 	tr := &filesvc.Transport{Starter: hubJobs{b}, Hub: b.hub, Streams: filesvc.NewStreams()}

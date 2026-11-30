@@ -18,11 +18,10 @@ import (
 
 // inRig is a helper's incoming streams, with what they told the control server.
 type inRig struct {
-	s     *agent.Streams
-	mu    sync.Mutex
-	acks  map[uint32]int
-	gone  []proto.TunnelClose
-	frame int
+	s    *agent.Streams
+	mu   sync.Mutex
+	acks map[uint32]int
+	gone []proto.TunnelClose
 }
 
 func newInRig() *inRig {
@@ -244,5 +243,32 @@ func TestInStream_WithoutAWindowWorksAsBefore(t *testing.T) {
 	}
 	if n := g.acked(id); n != 0 {
 		t.Errorf("acknowledged %d bytes to a control server that asked for none", n)
+	}
+}
+
+// The connection the streams came on ended: a reader waiting for bytes is
+// told, not left waiting for its job's time limit.
+func TestInStream_AConnectionThatEndedEndsItsStreams(t *testing.T) {
+	g := newInRig()
+	const windowed, piped = proto.CopyStreamBase + 15, proto.FilesStreamBase + 16
+	g.s.Prepare(windowed, proto.InWindow)
+	g.s.Prepare(piped, 0)
+	for _, id := range []uint32{windowed, piped} {
+		r := g.s.Take(id)
+		done := make(chan error, 1)
+		go func() { _, err := io.ReadAll(r); done <- err }()
+		if id == piped {
+			g.s.EndAll("the connection to the control server ended")
+		}
+		defer func() {
+			select {
+			case err := <-done:
+				if err == nil {
+					t.Errorf("stream %d read to a clean end", id)
+				}
+			case <-time.After(2 * time.Second):
+				t.Errorf("stream %d kept its reader waiting after the connection ended", id)
+			}
+		}()
 	}
 }

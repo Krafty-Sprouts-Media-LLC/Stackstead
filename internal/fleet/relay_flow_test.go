@@ -125,15 +125,16 @@ func TestRelay_TheReceiverStoppingStopsTheSender(t *testing.T) {
 	}
 }
 
-func TestRelay_AReceiverThatLeftStopsTheSender(t *testing.T) {
+func TestRelay_AReceiverThatLeftStopsTheSenderWaitingForCredit(t *testing.T) {
 	g := newRelayRig(t, windowed, windowed)
 	_, stop := g.e.hub.Relay(g.fromID, out, g.toID, in)
 	defer stop()
-	_ = g.to.CloseNow()
-	eventually(t, "the receiver to be gone", func() bool { return !g.e.hub.Connected(g.toID) })
+	// The sender sent its window and now waits for credit: no further
+	// frame will reveal that the receiver is gone.
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	_ = g.from.Write(ctx, websocket.MessageBinary, proto.EncodeFrame(out, []byte("layer")))
+	_ = g.to.CloseNow()
 	env := until(t, g.from, proto.TypeTunnelClose, 3*time.Second)
 	var c proto.TunnelClose
 	if json.Unmarshal(env.Body, &c) != nil || c.StreamID != out {

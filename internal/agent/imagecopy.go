@@ -539,6 +539,24 @@ func (s *Streams) Close(id uint32) {
 
 var errStreamClosed = errors.New("the stream was closed")
 
+// EndAll ends every stream when the connection they came on is gone: their
+// senders cannot send any more, so a reader waiting for bytes is told why
+// rather than left waiting for its job's whole time limit.
+func (s *Streams) EndAll(why string) {
+	s.mu.Lock()
+	open := s.open
+	s.open = map[uint32]*stream{}
+	s.mu.Unlock()
+	err := copyError("The transfer was stopped on the way: " + why + ".")
+	for _, st := range open {
+		if st.q != nil {
+			st.end(err, false)
+		} else {
+			_ = st.w.CloseWithError(err)
+		}
+	}
+}
+
 func (s *Streams) gone(id uint32, why string) {
 	if s.Gone != nil {
 		_ = s.Gone(proto.TunnelClose{StreamID: id, Reason: why})

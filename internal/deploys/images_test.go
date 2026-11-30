@@ -284,3 +284,34 @@ func TestPromote_OtherServerCopiesExactDigest(t *testing.T) {
 		t.Fatalf("%d builds; only the second push builds", g.h.count(proto.JobBuild))
 	}
 }
+
+// #1110: when the receiving server fails a copy (its disk, its Docker), the
+// sender is stopped and fails too; the reason given is the receiver's.
+func TestPromote_ACopyTheReceiverFailedSaysWhy(t *testing.T) {
+	g := setupGit(t)
+	ctx := context.Background()
+	ids, _ := g.onPush(t, "d-1", push(commit('a')))
+	g.wait(t, ids[0])
+	edge := uuid.Must(uuid.NewV7())
+	if _, err := g.pool.Exec(ctx, `insert into servers (id, workspace_id, name) values ($1, $2, 'edge-02')`, edge, g.ws); err != nil {
+		t.Fatal(err)
+	}
+	cur, _ := projects.GetEnvironment(ctx, g.pool, owner, g.ws, g.env)
+	staging := g.must(t, owner, "environment.create", map[string]any{"projectId": cur.ProjectID, "name": "staging", "serverId": edge})["id"].(uuid.UUID)
+	g.service(t, staging, "web")
+	g.h.mu.Lock()
+	g.h.lacking[edge] = true
+	g.h.window = proto.InWindow
+	g.h.fail[proto.JobImageExport] = "The image could not be read on this server: context canceled"
+	g.h.fail[proto.JobImageImport] = "The copied image could not be loaded: no space left on device"
+	g.h.mu.Unlock()
+
+	out := g.must(t, dev, "deploy.promote", map[string]any{"fromServiceId": g.web, "toEnvironmentId": staging})
+	d := g.wait(t, out["deploymentIds"].([]uuid.UUID)[0])
+	if d.Status == deploys.StatusSucceeded {
+		t.Fatal("a copy both servers failed succeeded")
+	}
+	if !strings.Contains(d.Reason, "no space left on device") || strings.Contains(d.Reason, "could not be read") {
+		t.Fatalf("reason = %q, want the receiving server's", d.Reason)
+	}
+}

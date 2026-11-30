@@ -178,7 +178,16 @@ func (h *Hub) Relay(from uuid.UUID, fromStream uint32, to uuid.UUID, toStream ui
 			delete(h.back, r.to)
 		}
 		h.mu.Unlock()
-		r.end()
+		// Stopped early (the receiver answered first): the sender may be
+		// waiting for credit, so it is told to stop. After a whole copy
+		// the word arrives for a stream already over, and changes nothing.
+		if r.end() && r.q != nil {
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				_ = h.Send(ctx, r.from.server, proto.TypeTunnelClose, proto.TunnelClose{StreamID: r.from.stream, Reason: "the copy was stopped"})
+			}()
+		}
 	}
 }
 
@@ -189,6 +198,11 @@ func (h *Hub) forward(r *relay) {
 		p, err := r.q.Get(context.Background(), r.done)
 		if err != nil {
 			return
+		}
+		select {
+		case <-r.done:
+			return // stopped or broken: the receiver no longer takes it
+		default:
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		err = h.SendFrame(ctx, r.to.server, r.to.stream, p)
@@ -492,7 +506,18 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn, ho
 		if h.conns[id] == c {
 			delete(h.conns, id)
 		}
+		// A copy this connection carried cannot go on: its frames or its
+		// credit went with it. Both sides are told, so neither waits.
+		var broken []*relay
+		for _, r := range h.relays {
+			if r.q != nil && (r.from.server == id || r.to.server == id) {
+				broken = append(broken, r)
+			}
+		}
 		h.mu.Unlock()
+		for _, r := range broken {
+			go h.breakRelay(r, "a server's connection to the control server ended during the copy")
+		}
 		if h.d.OnGone != nil {
 			h.d.OnGone(id)
 		}

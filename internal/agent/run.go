@@ -456,6 +456,7 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 		rec.Streams = NewStreams()
 		rec.Streams.Ack = func(a proto.TunnelAck) error { return send(proto.TypeTunnelAck, a) }
 		rec.Streams.Gone = func(c proto.TunnelClose) error { return send(proto.TypeTunnelClose, c) }
+		defer rec.Streams.EndAll("the connection to the control server ended")
 		rec.FilesFlow = NewFilesFlow(func(a proto.TunnelAck) error { return send(proto.TypeTunnelAck, a) })
 		rec.SendFrame = func(id uint32, p []byte) error {
 			wctx, c := context.WithTimeout(sctx, 30*time.Second)
@@ -667,7 +668,7 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 						rec.Streams.Prepare(j.Stream, j.Files.Window)
 					case j.Kind == proto.JobImageExport && j.Copy != nil:
 						// The receiver's credit may follow at once (#1110).
-						rec.FilesFlow.Expect(j.Stream, j.Copy.Window)
+						rec.FilesFlow.Expect(j.Stream, min(j.Copy.Window, proto.InWindowMax)) // as the receiver caps it
 					}
 				}
 				if rec != nil && j.Kind == proto.JobFiles && j.Files != nil && (j.Files.Op == proto.FilesGet || j.Files.Op == proto.FilesTar) {

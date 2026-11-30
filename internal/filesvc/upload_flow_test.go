@@ -109,7 +109,8 @@ func TestUploadStopsWhenTheHelperClosesIt(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	s.Handle(context.Background(), tg.Server, envelope(t, proto.TypeTunnelClose, proto.TunnelClose{StreamID: j.Stream, Reason: "the stream's reader stopped"}))
 	select {
-	case <-done:
+	case err := <-done:
+		t.Logf("the closed upload ended with: %v", err)
 	case <-time.After(5 * time.Second):
 		t.Fatal("an upload the helper closed kept waiting for credit")
 	}
