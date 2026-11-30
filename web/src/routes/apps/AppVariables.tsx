@@ -552,7 +552,20 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 			v.pending &&
 			`${STAGED[v.pending]}${v.pending === 'changed' && c?.before != null && !v.secret ? ` (was ${c.before})` : ''}`
 		const warn =
-			!v.secret && v.value && pointsAtLocalhost(v.value) && v.pending !== 'deleted' ? (
+			v.secret && v.weak && v.pending !== 'deleted' ? (
+				<Warn>
+					{v.weak === 'name' ? (
+						<>
+							<b>{v.name}</b> is the app’s own name, so it is not hidden in the logs (it would blank that word
+							everywhere). Use a generated secret instead.
+						</>
+					) : (
+						<>
+							<b>{v.name}</b> is a short secret and easy to guess. Use a longer, generated one.
+						</>
+					)}
+				</Warn>
+			) : !v.secret && v.value && pointsAtLocalhost(v.value) && v.pending !== 'deleted' ? (
 				<Warn>
 					<b>{v.name}</b> points at <span className="font-mono">localhost</span>. Inside a part, that is only
 					the part itself, not this server or your computer. If it means a database, link the database

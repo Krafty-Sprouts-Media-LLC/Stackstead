@@ -91,10 +91,6 @@ export async function stepLog(ws: string, id: string, key: string): Promise<stri
 	return res.text()
 }
 
-/** The address a step's log downloads from. */
-export const logDownload = (ws: string, id: string, key: string) =>
-	`${base(ws)}/${id}/steps/${encodeURI(key)}/log?download=true`
-
 /** Whether a deployment is still going. */
 export const isLive = live
 

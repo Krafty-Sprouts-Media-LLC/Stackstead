@@ -336,7 +336,7 @@ func TestWatch_PrivateRepositoryRefusedInTheTriggerLog(t *testing.T) {
 	w.CheckGroup(ctx, g)
 	list, _ := deploys.Triggers(ctx, f.pool, f.ws, &g, nil, 1)
 	if len(list) == 0 || list[0].Outcome != deploys.OutcomeFailed ||
-		list[0].Reason != "registry check failed: Stackstead does not read registries on private network addresses." {
+		list[0].Reason != "registry check failed: " + privateText {
 		t.Fatalf("trigger = %+v", list)
 	}
 	select {

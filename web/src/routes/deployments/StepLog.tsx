@@ -8,9 +8,9 @@ import { CopyIcon, DownloadIcon, PauseIcon, PlayIcon, SearchIcon } from 'lucide-
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { buttonVariants } from '@/components/ui/button'
-import { localLogLine, zoneOffset } from '@/lib/format'
+import { LOCAL_TIMES_NOTE, localLogLines } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { logDownload, type Pipeline, type Row, stepLog } from '@/routes/deployments/model'
+import { type Pipeline, type Row, stepLog } from '@/routes/deployments/model'
 
 /** Marks every match of needle in a line. */
 function marked(line: string, needle: string) {
@@ -41,6 +41,7 @@ export function StepLog({
 	title,
 	whole,
 	onWhole,
+	automatic = false,
 }: {
 	ws: string
 	d: Pipeline
@@ -48,6 +49,8 @@ export function StepLog({
 	title: string
 	whole: boolean
 	onWhole: (on: boolean) => void
+	/** The step was moved to by Stackstead (following the running one), not clicked. */
+	automatic?: boolean
 }) {
 	const [search, setSearch] = useState('')
 	const [follow, setFollow] = useState(true)
@@ -59,8 +62,9 @@ export function StepLog({
 		queryFn: () => stepLog(ws, d.id, row?.key ?? ''),
 		enabled: !whole && Boolean(row && !row.synthetic && row.state !== 'idle'),
 		refetchInterval: going ? 2000 : false,
-		// The last log stays shown while the next step's loads (#1084); a row with no log of its own shows none.
-		placeholderData: row && !row.synthetic ? keepPreviousData : undefined,
+		// The last log stays shown while the next step's loads when Stackstead moved on by itself (#1084);
+		// after a click, the new step's title never sits over the old step's lines (#1145).
+		placeholderData: automatic && row && !row.synthetic ? keepPreviousData : undefined,
 	})
 	const box = useRef<HTMLDivElement>(null)
 	const text = whole ? d.log : (log.data ?? '')
@@ -70,24 +74,38 @@ export function StepLog({
 	}, [going, follow, text])
 
 	// The log's clock is UTC; the shown time is the viewer's (the stored text is not changed).
-	const offset = zoneOffset(d.createdAt)
-	const lines = text
-		.split('\n')
-		.filter((l, i, all) => l !== '' || i < all.length - 1)
-		.map((l) => localLogLine(l, offset))
+	const toLocal = (t: string) =>
+		localLogLines(
+			t.split('\n').filter((l, i, all) => l !== '' || i < all.length - 1),
+			d.createdAt,
+		)
+	const lines = toLocal(text)
 	const q = search.trim().toLowerCase()
 	const shown = q ? lines.filter((l) => l.toLowerCase().includes(q)) : lines
 	// The step's error, unless its log already ends with it.
 	const failedNote =
 		!whole && row?.state === 'failed' && row.message && !text.includes(row.message) ? row.message : ''
 
-	const download = () => {
-		const url = URL.createObjectURL(new Blob([d.log], { type: 'text/plain' }))
+	// A log taken out of the page: the viewer's time, said in its first line, the same for Copy and Download.
+	const taken = (t: string) => `${LOCAL_TIMES_NOTE()}\n${toLocal(t).join('\n')}\n`
+	const save = (name: string, t: string) => {
+		const url = URL.createObjectURL(new Blob([taken(t)], { type: 'text/plain' }))
 		const a = document.createElement('a')
 		a.href = url
-		a.download = `deployment-${d.id.slice(0, 8)}.log`
+		a.download = name
 		a.click()
 		URL.revokeObjectURL(url)
+	}
+	const download = () => save(`deployment-${d.id.slice(0, 8)}.log`, d.log)
+	const downloadStep = async (key: string) => {
+		try {
+			save(
+				`deployment-${d.id.slice(0, 8)}-${key.replace(/[^\w.-]+/g, '-')}.log`,
+				await stepLog(ws, d.id, key),
+			)
+		} catch {
+			toast.error('The log could not be read.')
+		}
 	}
 
 	const quiet = whole
@@ -178,7 +196,7 @@ export function StepLog({
 					className={buttonVariants({ size: 'sm', variant: 'ghost' })}
 					disabled={!text}
 					onClick={async () => {
-						await navigator.clipboard?.writeText(shown.join('\n'))
+						await navigator.clipboard?.writeText(`${LOCAL_TIMES_NOTE()}\n${shown.join('\n')}`)
 						toast.success('Log copied. Secret values are already hidden in it.')
 					}}
 				>
@@ -186,13 +204,14 @@ export function StepLog({
 					Copy
 				</button>
 				{!whole && row && !row.synthetic && row.state !== 'idle' && (
-					<a
+					<button
+						type="button"
 						className={buttonVariants({ size: 'sm', variant: 'ghost' })}
-						href={logDownload(ws, d.id, row.key)}
+						onClick={() => downloadStep(row.key)}
 					>
 						<DownloadIcon aria-hidden="true" />
 						Download this step
-					</a>
+					</button>
 				)}
 				<button type="button" className={buttonVariants({ size: 'sm', variant: 'ghost' })} onClick={download}>
 					<DownloadIcon aria-hidden="true" />

@@ -214,7 +214,15 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 						/>
 					</div>
 					<div className="min-w-0 lg:flex-1">
-						<StepLog ws={w.id} d={d} row={selected} title={logTitle} whole={whole} onWhole={setWhole} />
+						<StepLog
+							ws={w.id}
+							d={d}
+							row={selected}
+							title={logTitle}
+							whole={whole}
+							onWhole={setWhole}
+							automatic={picked === undefined}
+						/>
 					</div>
 				</div>
 			)}
