@@ -32,6 +32,19 @@ export interface ServiceCoverage {
 	// The database engine whose files a volume holds (#599): "SQLite",
 	// "MySQL", "MongoDB", "PostgreSQL", or "". Absent from older servers.
 	liveDbHint?: string
+	/** A backup running now, or one started by hand that ended lately (#1095). Absent from older servers. */
+	now?: BackupNow | null
+}
+
+/** What Back up now shows for one part (#1095). */
+export interface BackupNow {
+	state: 'running' | 'done' | 'failed'
+	/** Running: when its first part was queued. */
+	since?: string
+	/** Ended: when, what it added, and why a part failed. */
+	at?: string
+	bytes?: number
+	reason?: string
 }
 
 export interface Storage {
@@ -123,7 +136,8 @@ export const coverageQuery = (ws: string) =>
 	queryOptions({
 		queryKey: ['backups', ws, 'coverage'],
 		queryFn: () => api<{ services: ServiceCoverage[] }>(`${base(ws)}/coverage`).then((r) => r.services),
-		refetchInterval: 30_000,
+		// Every 2 s while a backup runs, so Back up now shows it end (#1095).
+		refetchInterval: (q) => (q.state.data?.some((s) => s.now?.state === 'running') ? 2_000 : 30_000),
 	})
 
 export const storagesQuery = (ws: string) =>

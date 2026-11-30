@@ -41,6 +41,17 @@ func registerRunActions(reg *actions.Registry, d *Deps) {
 			if len(list) == 0 {
 				return actions.Result{}, actions.Invalid(name + " follows no backup policy. Choose one first.")
 			}
+			// One Back up now at a time (#1095): while any part of the service
+			// is queued or being copied, a second press starts nothing, even
+			// for the parts that already finished.
+			var busy bool
+			if err := tx.QueryRow(ctx, `select exists (select 1 from backup_runs where service_id = $1
+				and status in ('queued', 'running') and trigger <> 'undo')`, in.ServiceID).Scan(&busy); err != nil {
+				return actions.Result{}, err
+			}
+			if busy {
+				return actions.Result{Output: map[string]any{"alreadyQueued": true, "queued": 0}}, nil
+			}
 			n := 0
 			for _, part := range list[0].wanted() {
 				for _, st := range list[0].policy.StorageIDs {

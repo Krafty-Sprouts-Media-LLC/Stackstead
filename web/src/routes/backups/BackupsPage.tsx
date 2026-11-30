@@ -4,17 +4,15 @@
 // Back up now and Restore, each opening its parts' backups in place (?app=).
 // The schedule, the storages, the other policies and the recovery key are in
 // Settings, Backups (the owner's ruling, 2026-11-23).
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { ArrowRightIcon, DownloadIcon } from 'lucide-react'
 import { useState } from 'react'
-import { toast } from 'sonner'
 import { projectsQuery } from '@/api/apps'
 import {
 	type BackupRun,
 	coverageQuery,
 	policiesQuery,
-	post,
 	runsQuery,
 	type ServiceCoverage,
 	storagesQuery,
@@ -32,6 +30,7 @@ import { cn } from '@/lib/utils'
 import { partLabel } from '@/routes/apps/AppsPage'
 import { AppTile } from '@/routes/apps/app-header'
 import { useAppKey } from '@/routes/apps/PartChoice'
+import { BackUpNow } from '@/routes/backups/BackUpNow'
 import { RestoreTestBox, RestoreTestPending } from '@/routes/backups/RestoreTestBox'
 import { ServiceBackups } from '@/routes/backups/ServiceBackups'
 import { keepWords, STATE_DOT } from '@/routes/backups/shared'
@@ -120,7 +119,6 @@ function AppBackups({ parts, part }: { parts: ServiceCoverage[]; part?: string }
 export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 	const w = useCurrentWorkspace()
 	const appKey = useAppKey()
-	const qc = useQueryClient()
 	const navigate = useNavigate()
 	const dev = atLeast(w.role, 'developer')
 	const coverage = useQuery(coverageQuery(w.id))
@@ -135,15 +133,6 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 			p.environments.flatMap((e) => e.services.map((s) => [s.id, s] as const)),
 		),
 	)
-	const now = useMutation({
-		mutationFn: (ids: string[]) =>
-			Promise.all(ids.map((id) => post(`/api/v1/workspaces/${w.id}/services/${id}/backup/run`))),
-		onSuccess: () => {
-			toast.success('Backing up: it starts within a minute.')
-			qc.invalidateQueries({ queryKey: ['backups', w.id] })
-		},
-		onError: (e) => toast.error(e.message),
-	})
 
 	if (coverage.isError)
 		return (
@@ -322,16 +311,17 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 											</span>
 											<span className="flex gap-1">
 												{dev && (
-													<Button
-														size="sm"
-														variant="ghost"
-														disabled={now.isPending || !a.parts.some((p) => p.policyId)}
-														onClick={() =>
-															now.mutate(a.parts.filter((p) => p.policyId).map((p) => p.serviceId))
-														}
-													>
-														Back up now
-													</Button>
+													<BackUpNow
+														ws={w.id}
+														parts={a.parts}
+														name={a.name}
+														seeHref={`/${w.id}/backups?app=${a.id}`}
+														button={(b) => (
+															<Button size="sm" variant="ghost" disabled={b.disabled} onClick={b.onClick}>
+																{b.label}
+															</Button>
+														)}
+													/>
 												)}
 												<Button
 													size="sm"

@@ -3,18 +3,18 @@
 // Server, Backups, Variables and Stackstead way, one under the other with a
 // line between; the quiet "Sizes and copies" link; Deploys in the main
 // column. Visitors is left out until the server keeps counts (no Coming soon, #1052).
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { ArrowRightIcon, GitBranchIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { toast } from 'sonner'
 import { serviceQuery, workspaceDeploymentsQuery } from '@/api/apps'
-import { coverageQuery, post } from '@/api/backups'
+import { coverageQuery } from '@/api/backups'
 import { InfoHint } from '@/components/hint'
 import { Go } from '@/components/link'
 import { MORE, Section } from '@/components/section'
 import { when } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { deployVersion, versionLabel } from '@/lib/version'
+import { BackUpNow } from '@/routes/backups/BackUpNow'
 import { secs } from '@/routes/deployments/model'
 import { StepIcon } from '@/routes/deployments/StepIcon'
 import { serversQuery } from '@/routes/servers/queries'
@@ -126,12 +126,6 @@ export function BackupsBlock({
 		.filter((t): t is string => !!t)
 		.sort()
 		.at(-1)
-	const now = useMutation({
-		mutationFn: () =>
-			Promise.all(mine.map((c) => post(`/api/v1/workspaces/${ws}/services/${c.serviceId}/backup/run`))),
-		onSuccess: () => toast.success(`Backing up ${appName}: it starts within a minute.`),
-		onError: (e: Error) => toast.error(e.message),
-	})
 	return (
 		<SideBlock label="Backups">
 			{mine.length === 0 ? (
@@ -146,9 +140,19 @@ export function BackupsBlock({
 						{mine.map((c) => c.name).join(', ')}
 						{mine[0]?.policy ? `, ${mine[0].policy}` : ''}
 					</Note>
-					<button type="button" className={LINK} disabled={now.isPending} onClick={() => now.mutate()}>
-						Back up now
-					</button>
+					<span className="mt-0.5 flex flex-col items-start gap-0.5">
+						<BackUpNow
+							ws={ws}
+							parts={mine}
+							name={appName}
+							seeHref={`/${ws}/backups?app=${projectId}`}
+							button={(b) => (
+								<button type="button" className={LINK} disabled={b.disabled} onClick={b.onClick}>
+									{b.label}
+								</button>
+							)}
+						/>
+					</span>
 				</>
 			)}
 		</SideBlock>

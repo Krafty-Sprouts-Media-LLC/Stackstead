@@ -232,6 +232,54 @@ describe('Backups', () => {
 		expect(within(snaps).queryByRole('button', { name: 'Restore' })).not.toBeInTheDocument()
 	})
 
+	it('Back up now shows it running, cannot be pressed twice, then says how it ended (#1095)', async () => {
+		let started = false
+		let runs = 0
+		const since = new Date(Date.now() - 4000).toISOString()
+		const cov = () => ({
+			body: {
+				services: COVERAGE.services.map((c) =>
+					c.serviceId === 'a1' && started ? { ...c, now: { state: 'running', since, bytes: 0 } } : c,
+				),
+			},
+		})
+		api('owner', {
+			[`GET ${W}/backups/coverage`]: cov,
+			[`POST ${W}/services/a1/backup/run`]: () => {
+				started = true
+				runs++
+				return { body: { queued: 1 } }
+			},
+			[`POST ${W}/services/d1/backup/run`]: () => {
+				runs++
+				return { body: { queued: 1 } }
+			},
+		})
+		renderAt('/w1/backups')
+		await userEvent.click(await screen.findByRole('button', { name: 'Back up now' }))
+		const busy = await screen.findByRole('button', { name: /Backing up… \d+ s/ })
+		expect(busy).toBeDisabled()
+		await userEvent.click(busy)
+		expect(runs).toBe(2) // one press, both parts; the second press did nothing
+	})
+
+	it('a backup started by hand that ended says so, with See it (#1095)', async () => {
+		const at = new Date(Date.now() - 5000).toISOString()
+		api('owner', {
+			[`GET ${W}/backups/coverage`]: {
+				body: {
+					services: COVERAGE.services.map((c) =>
+						c.serviceId === 'a1' ? { ...c, now: { state: 'done', at, bytes: 1536 } } : c,
+					),
+				},
+			},
+		})
+		renderAt('/w1/backups')
+		const status = (await screen.findByText(/Backed up, /)).closest('[role="status"]') as HTMLElement
+		expect(status).toHaveTextContent('Backed up, 1.5 KB, just now · See it')
+		expect(within(status).getByRole('link', { name: 'See it' })).toHaveAttribute('href', '/w1/backups?app=p1')
+	})
+
 	it('a viewer sees what is backed up but no Back up now', async () => {
 		api('viewer')
 		renderAt('/w1/backups')
