@@ -256,7 +256,7 @@ func TestResolve_NextAndLive(t *testing.T) {
 	if err != nil || len(pending) != 1 || pending[0].Name != "MODE" || pending[0].Change != variables.Changed || pending[0].Before != "one" || pending[0].After != "two" {
 		t.Fatalf("pending = %+v, %v", pending, err)
 	}
-	if err := variables.Discard(ctx, f.pool, f.ws, f.env, nil, nil); err != nil {
+	if _, err := variables.Discard(ctx, f.pool, f.ws, f.env, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.resolve(t, f.web, variables.Next, nil).Env["MODE"]; got != "one" {

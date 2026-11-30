@@ -43,7 +43,7 @@ import {
 	useChanges,
 	useFollow,
 } from '@/routes/apps/changes'
-import { appDeploysQuery } from '@/routes/apps/deploy-entries'
+import { appDeploysQuery, failedDeploymentId } from '@/routes/apps/deploy-entries'
 import { ProblemRows } from '@/routes/apps/part/DeployDialog'
 import { deployCheckQuery, unitsOf, useRefreshService, wsPath } from '@/routes/services/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
@@ -170,6 +170,10 @@ export function StagedBar({ envId, elsewhere = false }: { envId: string; elsewhe
 	if (follow && !newer) {
 		const n = follow.first ? '' : changesWord(follow.n)
 		const watch = `${appHref}/deployments${q}`
+		// "See the deploy" opens the deploy itself (its failed part first), not
+		// the list: from the Deployments tab the list link went nowhere (#1060).
+		const shown = entry?.deploymentIds?.length ? failedDeploymentId(entry) : ''
+		const seeIt = shown ? `/${w.id}/deployments/${shown}` : watch
 		const parts = entry?.parts ?? []
 		if (!entry || entry.state === 'queued' || entry.state === 'running' || entry.state === 'waiting') {
 			const live = parts.filter((p) => p.state === 'live' || p.state === 'started').length
@@ -206,7 +210,7 @@ export function StagedBar({ envId, elsewhere = false }: { envId: string; elsewhe
 						}
 						rest={took > 0 ? `deployed in ${Math.max(1, Math.round(took / 1000))} s` : undefined}
 					/>
-					<Go href={watch} className={cn('ml-auto', LINK_BTN)}>
+					<Go href={seeIt} className={cn('ml-auto', LINK_BTN)}>
 						See the deploy
 					</Go>
 				</Line>
@@ -226,7 +230,7 @@ export function StagedBar({ envId, elsewhere = false }: { envId: string; elsewhe
 					}
 					rest={`${failed.length ? `${andList(failed)} failed. ` : ''}Nothing is lost: the changes are in that deploy.`}
 				/>
-				<Go href={watch} className={cn('ml-auto', LINK_BTN)}>
+				<Go href={seeIt} className={cn('ml-auto', LINK_BTN)}>
 					See the deploy
 				</Go>
 				<Button size="icon-sm" variant="ghost" aria-label="Dismiss" onClick={() => endFollow(envId)}>

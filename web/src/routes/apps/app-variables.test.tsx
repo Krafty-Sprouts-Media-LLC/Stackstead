@@ -5,13 +5,23 @@
 // this tab (the router keeps Variables to developers and above).
 import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { toast } from 'sonner'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '@/api/types'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 const W = '/api/v1/workspaces/w1'
 
-afterEach(cleanup)
+// The words a toast says, read from the call: sonner's own box is not drawn here.
+vi.mock('sonner', async (real) => {
+	const m = await real<typeof import('sonner')>()
+	return { ...m, toast: Object.assign(vi.fn(), m.toast) }
+})
+
+afterEach(() => {
+	cleanup()
+	vi.mocked(toast).mockClear()
+})
 
 const svc = (id: string, name: string, kind = 'app') => ({
 	id,
@@ -172,6 +182,12 @@ describe('what the list says', () => {
 		expect(row('PUBLIC_URL')).toHaveTextContent(
 			'Stackstead already sets PUBLIC_URL. Yours replaces it for every part, and it stops following the app’s address.',
 		)
+		// The note goes under the row, not inside it: beside the value it left
+		// the value one letter wide (#1060).
+		const line = within(row('PUBLIC_URL'))
+			.getByText('https://other.example.com')
+			.closest('[data-row]') as HTMLElement
+		expect(line).not.toHaveTextContent('Stackstead already sets')
 		// The Add form says it before it is saved.
 		await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'DATABASE_URL')
 		expect(screen.getByText(/Stackstead already sets DATABASE_URL from PostgreSQL 18/)).toBeInTheDocument()
@@ -252,6 +268,31 @@ describe('Change, Undo and Remove', () => {
 		).not.toBeInTheDocument()
 		// Removed, not live yet, can be undone too.
 		expect(within(row('OLD_FLAG')).getByRole('button', { name: 'Undo OLD_FLAG' })).toBeInTheDocument()
+	})
+
+	it('a new variable, never live, offers Remove, which drops it (#1060)', async () => {
+		const calls = api('developer', {
+			[`POST ${W}/environments/e1/staged/discard`]: { body: { discarded: 1, pending: 2 } },
+		})
+		await open()
+		expect(
+			within(row('PUBLIC_URL')).queryByRole('button', { name: 'Undo PUBLIC_URL' }),
+		).not.toBeInTheDocument()
+		await userEvent.click(within(row('PUBLIC_URL')).getByRole('button', { name: 'Remove PUBLIC_URL' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.path.endsWith('/staged/discard'))?.body).toEqual({ ids: ['v-public'] }),
+		)
+		await waitFor(() => expect(toast).toHaveBeenCalledWith('PUBLIC_URL is removed.'))
+	})
+
+	it('Undo that changed nothing says so, not that it worked (#1060)', async () => {
+		api('developer', { [`POST ${W}/environments/e1/staged/discard`]: { body: { discarded: 0, pending: 2 } } })
+		await open()
+		await userEvent.click(within(row('S3_BUCKET')).getByRole('button', { name: 'Undo S3_BUCKET' }))
+		await waitFor(() =>
+			expect(toast).toHaveBeenCalledWith('S3_BUCKET was not changed: it has nothing waiting to undo.'),
+		)
+		expect(toast).not.toHaveBeenCalledWith('S3_BUCKET is as it was.')
 	})
 
 	it('Remove asks first, then stages the removal', async () => {

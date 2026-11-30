@@ -272,3 +272,39 @@ func TestDeploymentLog_CappedHeadAndTail(t *testing.T) {
 		t.Fatalf("log is %d bytes; starts %q ends %q", len(d.Log), d.Log[:20], d.Log[len(d.Log)-20:])
 	}
 }
+
+// #1060: Undo on a variable of a part that was never deployed removes it,
+// and says one was dropped; Undo all still keeps the part's own set-up.
+func TestStaged_UndoNewPartVariableRemovesIt(t *testing.T) {
+	f := setup(t)
+	f.deployAll(t)
+	ctx := context.Background()
+	db := f.must(t, dev, "service.create", map[string]any{"environmentId": f.env, "name": "api", "image": "ghcr.io/org/api", "tag": "v1"})["id"].(uuid.UUID)
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "serviceId": db, "name": "DATABASE_URL", "value": "postgresql://localhost/dev"})
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "serviceId": db, "name": "KEEP", "value": "1"})
+	var id uuid.UUID
+	if err := f.pool.QueryRow(ctx, `select id from variables where service_id = $1 and name = 'DATABASE_URL'`, db).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	out := f.must(t, dev, "staged.discard", map[string]any{"environmentId": f.env, "ids": []string{id.String()}})
+	if out["discarded"] != 1 {
+		t.Fatalf("discarded = %v, want 1", out["discarded"])
+	}
+	var left []string
+	rows, _ := f.pool.Query(ctx, `select name from variables where service_id = $1 order by name`, db)
+	for rows.Next() {
+		var n string
+		_ = rows.Scan(&n)
+		left = append(left, n)
+	}
+	rows.Close()
+	if len(left) != 1 || left[0] != "KEEP" {
+		t.Fatalf("variables left = %v, want only KEEP", left)
+	}
+	f.must(t, dev, "staged.discard", map[string]any{"environmentId": f.env})
+	var n int
+	_ = f.pool.QueryRow(ctx, `select count(*) from variables where service_id = $1`, db).Scan(&n)
+	if n != 1 {
+		t.Fatalf("Undo all dropped a new part's own variables: %d left", n)
+	}
+}

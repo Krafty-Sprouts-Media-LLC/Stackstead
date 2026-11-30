@@ -417,10 +417,8 @@ describe('Deploy', () => {
 			await screen.findByText('Your 2 changes did not go live', {}, { timeout: 5000 }),
 		).toBeInTheDocument()
 		expect(screen.getByText(/web failed. Nothing is lost/)).toBeInTheDocument()
-		expect(screen.getByRole('link', { name: 'See the deploy' })).toHaveAttribute(
-			'href',
-			'/w1/apps/p1/deployments',
-		)
+		// The deploy itself, its failed part's deployment (#1060).
+		expect(screen.getByRole('link', { name: 'See the deploy' })).toHaveAttribute('href', '/w1/deployments/d1')
 		// Dismissed, the changes (still on the server) are back in the bar.
 		await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
 		expect(await screen.findByText('2 changes waiting')).toBeInTheDocument()
