@@ -1,13 +1,18 @@
 // Rolling a new helper version out: one server first; once it is back with
-// the new version, up to a quarter of the servers at a time; stopped by the
-// first failure until an instance admin resumes it. Helpers that cannot run
+// the new version, up to a quarter of the servers at a time. A server whose
+// update fails is skipped; a second failure stops the rollout until an
+// instance admin resumes it. Only a helper that was sent an update can
+// report on it (#110). Helpers that cannot run
 // apps (Phase 1 helpers) are left for their owners to reinstall.
 package fleet
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -38,6 +43,10 @@ type RolloutStatus struct {
 	Stopped bool   `json:"stopped"`
 	Paused  bool   `json:"paused"`
 	Reason  string `json:"reason,omitempty"`
+	// Failed is how many servers could not update (skipped until a resume);
+	// LastFailure says why the last one could not.
+	Failed      int    `json:"failed,omitempty"`
+	LastFailure string `json:"lastFailure,omitempty"`
 }
 
 // Rollout decides which helpers get the new version, and when.
@@ -55,15 +64,22 @@ type Rollout struct {
 	// an alert about the server can say it began after the update.
 	Record func(id uuid.UUID, version string)
 
-	mu      sync.Mutex
-	pending map[uuid.UUID]time.Time // sent, not back yet
-	proven  bool                    // the first one came back fine
-	stopped string
-	paused  bool
+	mu          sync.Mutex
+	pending     map[uuid.UUID]time.Time // sent, not back yet
+	proven      bool                    // the first one came back with the new version
+	failed      map[uuid.UUID]string    // could not update, skipped until a resume
+	lastFailure string
+	stopped     string
+	paused      bool
 }
 
 // UpdateWait is how long a helper has to come back with the new version.
 const UpdateWait = 5 * time.Minute
+
+// StopAfterFailures is how many servers may fail to update before the
+// rollout stops: one is that server's problem (or a helper lying about it),
+// more is likely the new version's.
+const StopAfterFailures = 2
 
 func (r *Rollout) now() time.Time {
 	if r.Now != nil {
@@ -87,17 +103,32 @@ func (r *Rollout) Step() {
 		return
 	}
 	helpers := r.Helpers()
+	for _, h := range helpers {
+		if _, ok := r.pending[h.ID]; ok && h.Version == version {
+			r.proven = true // back with the new version: the only proof (#110)
+			delete(r.pending, h.ID)
+		}
+	}
+	// A server not back in time is one failure, connected or not: one that
+	// stays silent or goes away for good cannot hold every update (#1080).
+	for id, sent := range r.pending {
+		if r.now().Sub(sent) > UpdateWait {
+			delete(r.pending, id)
+			r.fail(id, "did not come back with "+version+" within 5 minutes")
+		}
+	}
+	if r.stopped != "" {
+		return
+	}
 	var behind []HelperInfo
 	for _, h := range helpers {
 		if h.Version == version {
-			delete(r.pending, h.ID)
 			continue
 		}
-		if sent, ok := r.pending[h.ID]; ok {
-			if r.now().Sub(sent) > UpdateWait {
-				r.stopped = "a server did not come back with " + version + " within 5 minutes"
-				return
-			}
+		if _, ok := r.failed[h.ID]; ok {
+			continue
+		}
+		if _, ok := r.pending[h.ID]; ok {
 			continue
 		}
 		if h.Level >= proto.ProtocolLevel && sums[h.Arch] != "" {
@@ -129,16 +160,49 @@ func (r *Rollout) Step() {
 	}
 }
 
-// Result takes a helper's report on its update.
+// Result takes a helper's report on its update. Only a helper waiting for
+// an update is heard (#110); a success proves nothing until the server is
+// back with the new version (Step sees that).
 func (r *Rollout) Result(id uuid.UUID, res proto.UpdateResult) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !res.OK {
-		r.stopped = "a server could not update: " + res.Message
-		delete(r.pending, id)
+	if _, ok := r.pending[id]; !ok || res.OK {
 		return
 	}
-	r.proven = true
+	delete(r.pending, id)
+	r.fail(id, cleanReason(res.Message))
+}
+
+// fail skips a server that could not update, and stops the rollout at
+// StopAfterFailures. Called with r.mu held.
+func (r *Rollout) fail(id uuid.UUID, why string) {
+	if r.failed == nil {
+		r.failed = map[uuid.UUID]string{}
+	}
+	r.failed[id] = why
+	r.lastFailure = why
+	if len(r.failed) >= StopAfterFailures {
+		r.stopped = fmt.Sprintf("%d servers could not update; the last: %s", len(r.failed), why)
+	}
+}
+
+// cleanReason keeps a helper's message to one short line of printable text:
+// it is shown to instance admins.
+func cleanReason(s string) string {
+	s = strings.Map(func(c rune) rune {
+		if unicode.IsPrint(c) {
+			return c
+		}
+		return ' '
+	}, s)
+	s = strings.Join(strings.Fields(s), " ")
+	if s == "" {
+		return "no reason given"
+	}
+	if r := []rune(s); len(r) > 200 {
+		s = string(r[:200]) + "…"
+	}
+	return s
 }
 
 // Pause and Resume let an instance admin hold the rollout (Resume also
@@ -151,6 +215,7 @@ func (r *Rollout) Resume() {
 	defer r.mu.Unlock()
 	r.paused, r.stopped = false, ""
 	r.pending = map[uuid.UUID]time.Time{}
+	r.failed, r.lastFailure = nil, ""
 }
 
 // Status says how the rollout is going.
@@ -158,7 +223,8 @@ func (r *Rollout) Status() RolloutStatus {
 	version, _ := r.Target()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	s := RolloutStatus{Target: version, Stopped: r.stopped != "", Paused: r.paused, Reason: r.stopped, Waiting: len(r.pending)}
+	s := RolloutStatus{Target: version, Stopped: r.stopped != "", Paused: r.paused, Reason: r.stopped, Waiting: len(r.pending),
+		Failed: len(r.failed), LastFailure: r.lastFailure}
 	for _, h := range r.Helpers() {
 		s.Total++
 		if h.Version == version {

@@ -1,6 +1,7 @@
 // Helper updates, for instance admins on the Servers page (v6): how the rollout
 // of a new helper version is going (one server first, then up to a quarter at
-// a time; stopped by the first failure), with Pause and Resume. It covers every
+// a time; a server that cannot update is skipped, a second one stops it), with
+// Pause and Resume. It covers every
 // server on the installation. Hidden when the control server does not roll
 // out helpers (the endpoint answers not found) or no helper is connected.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -26,6 +27,9 @@ export type HelperUpdateStatus = {
 	stopped: boolean
 	paused: boolean
 	reason?: string
+	/** Servers that could not update, skipped until a resume (#110). */
+	failed?: number
+	lastFailure?: string
 }
 
 const KEY = ['helper-updates']
@@ -125,6 +129,12 @@ export function HelperUpdates() {
 				{r.stopped && (
 					<p className="text-err-ink">
 						Stopped: {r.reason || 'a server could not update'}. Resume when fixed.
+					</p>
+				)}
+				{!r.stopped && Boolean(r.failed) && (
+					<p className="text-warn-ink">
+						{r.failed === 1 ? '1 server' : `${r.failed} servers`} could not update and{' '}
+						{r.failed === 1 ? 'was' : 'were'} skipped: {r.lastFailure}. Resume tries again.
 					</p>
 				)}
 				{r.paused && !r.stopped && (
