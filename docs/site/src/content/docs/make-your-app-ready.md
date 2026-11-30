@@ -74,6 +74,15 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
 ```
 
+## Name its parts
+
+A part's name is its Compose service name (in [Add an app](/add-an-app/)). It is the part's address, too: the app's other parts reach it by that name on the app's private network.
+
+- **Name each part by its role, without the app's name.** For example `web`, `worker-media`, `postgres`, `redis` or `meilisearch`. The dashboard always shows the app with it (Bingegy, then `web`), so `bingegy-web` repeats it.
+- **Name a database by its engine** (`postgres`, `redis`), so an app with two can tell them apart.
+- **Names only have to differ within one app.** Two apps can each have a `web` and a `postgres`. Each app's parts reach only their own.
+- **Write addresses from variables, not by hand.** `DATABASE_URL` and `REDIS_URL` come from the database links and follow a rename. An address written by hand, such as `MEILI_HOST=http://meilisearch:7700`, must change when that part is renamed. A rename takes effect at the part's next deploy.
+
 ## How it is built
 
 Either:
