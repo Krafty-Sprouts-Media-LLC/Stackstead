@@ -175,10 +175,19 @@ describe('control server updates', () => {
 		renderAt('/w1/control/settings?sec=updates')
 		const p = await panel()
 		expect(within(p).getByText(/Where updates come from: not set yet/)).toBeInTheDocument()
-		await userEvent.type(within(p).getByLabelText('Address'), 'https://r2.example')
-		await userEvent.type(within(p).getByLabelText('Bucket'), 'stackstead-releases')
-		await userEvent.type(within(p).getByLabelText('Key ID'), 'id1')
-		await userEvent.type(within(p).getByLabelText('Read-only key'), 'the-secret')
+		// Cloudflare's own words, with where each is found, and the example marked as one.
+		expect(within(p).getByText(/R2, your bucket, Settings, S3 API/)).toBeInTheDocument()
+		expect(within(p).getByLabelText('S3 API')).toHaveAttribute(
+			'placeholder',
+			expect.stringMatching(/^Example:/),
+		)
+		expect(within(p).getByLabelText('Bucket name')).toHaveAttribute('placeholder', '')
+		expect(within(p).getByText(/Object Read only/)).toBeInTheDocument()
+		expect(within(p).getByText(/No update is offered until this is saved/)).toBeInTheDocument()
+		await userEvent.type(within(p).getByLabelText('S3 API'), 'https://r2.example')
+		await userEvent.type(within(p).getByLabelText('Bucket name'), 'stackstead-releases')
+		await userEvent.type(within(p).getByLabelText('Access Key ID'), 'id1')
+		await userEvent.type(within(p).getByLabelText('Secret Access Key'), 'the-secret')
 		await userEvent.click(within(p).getByRole('button', { name: 'Save where updates come from' }))
 		await waitFor(() =>
 			expect(

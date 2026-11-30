@@ -437,6 +437,33 @@ function SourceForm({ s }: { s: UpdatesState }) {
 			await qc.invalidateQueries({ queryKey: updatesQuery.queryKey })
 		},
 	})
+	const vals = { endpoint, bucket, keyId }
+	const SOURCE_FIELDS = [
+		[
+			'upd-endpoint',
+			'S3 API',
+			'On Cloudflare: R2, your bucket, Settings, S3 API.',
+			'Example: https://<account>.r2.cloudflarestorage.com',
+			'endpoint',
+			setEndpoint,
+		],
+		[
+			'upd-bucket',
+			'Bucket name',
+			'On Cloudflare: R2, the name of the releases bucket.',
+			'',
+			'bucket',
+			setBucket,
+		],
+		[
+			'upd-keyid',
+			'Access Key ID',
+			'On Cloudflare: shown with the API token you made.',
+			'',
+			'keyId',
+			setKeyId,
+		],
+	] as const
 	return (
 		<div className="grid gap-2.5 border-t border-line pt-4">
 			<b>{s.sourceSet ? 'Where updates come from' : 'Where updates come from: not set yet'}</b>
@@ -458,46 +485,40 @@ function SourceForm({ s }: { s: UpdatesState }) {
 					}}
 				>
 					<p className="text-ink-3">
-						The release bucket's address and a key that can only read it. The key is shown once, never again.
+						The names below are the ones Cloudflare R2 shows. No update is offered until this is saved. The
+						key must only be able to read: see the install guide, step 4. The secret is shown once, never
+						again.
 					</p>
-					{(
-						[
-							[
-								'upd-endpoint',
-								'Address',
-								endpoint,
-								setEndpoint,
-								'https://<account>.r2.cloudflarestorage.com',
-							],
-							['upd-bucket', 'Bucket', bucket, setBucket, 'stackstead-releases'],
-							['upd-keyid', 'Key ID', keyId, setKeyId, ''],
-						] as const
-					).map(([id, label, value, set, ph]) => (
+					{SOURCE_FIELDS.map(([id, label, where, ph, get, set]) => (
 						<div key={id} className="grid gap-1">
 							<label htmlFor={id} className="font-medium">
 								{label}
 							</label>
 							<Input
 								id={id}
-								value={value}
+								value={vals[get]}
 								placeholder={ph}
 								onChange={(e) => set(e.target.value)}
 								autoComplete="off"
 							/>
+							<span className="text-note text-ink-3">{where}</span>
 						</div>
 					))}
 					<div className="grid gap-1">
 						<label htmlFor="upd-secret" className="font-medium">
-							Read-only key
+							Secret Access Key
 						</label>
 						<Input
 							id="upd-secret"
 							type="password"
 							value={secret}
-							placeholder={s.sourceSet ? 'Leave empty to keep the one saved' : 'Paste the key'}
+							placeholder={s.sourceSet ? 'Leave empty to keep the one saved' : 'Paste the Secret Access Key'}
 							onChange={(e) => setSecret(e.target.value)}
 							autoComplete="off"
 						/>
+						<span className="text-note text-ink-3">
+							On Cloudflare, shown once when you create the API token. Use a token with Object Read only.
+						</span>
 					</div>
 					<FormError>{save.error?.message}</FormError>
 					<div>

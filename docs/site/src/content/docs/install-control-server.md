@@ -88,7 +88,7 @@ Releases are published, signed, to a private storage bucket that only your contr
    It prints a private half and a public half. Paste the private half into GitHub as the repository secret `STACKSTEAD_SIGNING_KEY`, and keep it nowhere else. The public half is a line for `internal/update/keys.go`; it goes into the next release, so control servers can check what the key signed.
 2. **Make the bucket**, in Cloudflare R2 (any S3-compatible storage works): a bucket for releases, a key that can write to it, and a key that can only read it.
 3. **Give GitHub the write key**, as repository secrets: `RELEASE_BUCKET` (the bucket's name), `RELEASE_ENDPOINT` (its S3 address), `RELEASE_KEY_ID` and `RELEASE_KEY_SECRET`. Every version tag then signs the release and uploads it, after the tests pass.
-4. **Give Stackstead the read-only key**: **Settings**, **Control server**, **Where updates come from**: the address, the bucket, the key ID and the key. The key is written once and never shown again.
+4. **Give Stackstead the read-only key.** First make it in Cloudflare: **R2**, **Manage API tokens**, **Create API token**, permission **Object Read only**, applied to the releases bucket only. Copy the **Access Key ID**, the **Secret Access Key** (Cloudflare shows it once) and the **S3 API** address (the bucket's endpoint). Then open **Settings**, **Control server**, **Where updates come from** and fill in the same four things: **S3 API**, **Bucket name**, **Access Key ID** and **Secret Access Key**. The secret is written once and never shown again. No update is offered until this is saved, and the page says so.
 
 **What you should see:** within an hour, or after **Check now**, the panel says what is running and whether a newer version is waiting.
 
