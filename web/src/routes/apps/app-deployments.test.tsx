@@ -166,6 +166,23 @@ describe('Deployments tab', () => {
 		expect(screen.getAllByText('Live one')).toHaveLength(1)
 	})
 
+	// The server's own shape (#963): read as a plain list it crashed the page,
+	// "E.find is not a function" (owner's Telema test, 2026-11-30).
+	it('reads the list as the server sends it, with its live parts and next page', async () => {
+		const real = { deploys: [partly, live, older], live: {}, liveDeployId: 'd2', next: null }
+		api('developer', [], {
+			[`GET ${W}/environments/e1/deploys`]: { body: real },
+			[`GET ${W}/environments/e1/deploys?state=failed`]: { body: real },
+		})
+		renderAt('/w1/apps/telema/deployments')
+		await screen.findByText('Older one')
+		expect(screen.getAllByText(/^(Partly|Live|Older) one$/).map((x) => x.textContent)).toEqual([
+			'Live one',
+			'Partly one',
+			'Older one',
+		])
+	})
+
 	it('lists newest first with the live deploy pinned under its own heading', async () => {
 		api('developer', [partly, live, older])
 		renderAt('/w1/apps/telema/deployments')
