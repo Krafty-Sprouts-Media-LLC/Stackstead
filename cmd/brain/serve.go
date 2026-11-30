@@ -506,6 +506,8 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			return registry.Client{}.Ports(ctx, image, auth, "linux/amd64")
 		},
 	})
+	// Expired sessions, invites and password links are cleared hourly (issue 46).
+	go auth.RunSweeper(runCtx, pool, logf)
 	if cfg.DevSeed {
 		seed := devseed.Deps{Pool: pool, Reg: reg, Store: store, Setup: setup, Servers: srvStore,
 			Join: fleet.JoinHandler(fd), Alerts: alertEngine, Now: time.Now, Logf: logf}
