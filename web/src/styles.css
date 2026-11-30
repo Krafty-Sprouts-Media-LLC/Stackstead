@@ -239,6 +239,11 @@
 	--tracking-h2: -0.01em;
 	--text-more: 13px;
 	--text-head: 17px;
+	/* V7's big number on a chart card (redesign/v7 .v7c-card .v). */
+	--text-figure: 30px;
+	--text-figure--line-height: 1.1;
+	/* V7's page width (redesign/v7 .page): wide screens use their width, up to 1720px. */
+	--container-page: 1720px;
 	/* The room the assistant panel has beside the page: the screen below the 54px top bar. */
 	--spacing-dock: calc(100svh - 54px);
 }
@@ -350,6 +355,26 @@
 	background-image: radial-gradient(var(--line-strong) 1px, transparent 1px);
 	background-size: 18px 18px;
 	background-position: -9px -9px;
+}
+
+/* V7's page gutter (redesign/v7 .page): 20px on a phone, growing with the screen to 48px. */
+@utility px-page {
+	padding-inline: clamp(20px, 3vw, 48px);
+}
+
+/* V7's facts strip (redesign/v7 .v7c-facts): cells side by side, wrapping below 200px each. */
+@utility grid-cols-facts {
+	grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+
+/* V7's What happened (redesign/v7 .v7-time li): an icon, the moment, and when. */
+@utility grid-cols-moment {
+	grid-template-columns: 20px minmax(0, 1fr) auto;
+}
+
+/* V7's Overview (redesign/v7 .v7-grid): the parts map, wider, beside What happened. */
+@utility grid-cols-map {
+	grid-template-columns: minmax(0, 1.75fr) minmax(330px, 1fr);
 }
 
 /* v6 (app.css, max-width 760px): page titles are 23px on a phone. */

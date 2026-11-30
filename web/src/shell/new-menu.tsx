@@ -1,4 +1,5 @@
-// The New menu (redesign/v6 app.js chrome(), ruling 2026-11-26): a flat list of what a
+// The New menu (redesign/v6 app.js chrome(), ruling 2026-11-26), V7's + beside Find
+// (redesign/v7 views/side7.js): a flat list of what a
 // person can make from anywhere: App, Server, and Database for an app (PostgreSQL or
 // Redis). An item the person may not use stays, greyed, with who can; one that needs a
 // server first says so. Each item opens its dialog or its page. Services, Compose files,
@@ -16,7 +17,6 @@ import {
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Icon } from '@/lib/icons'
-import { cn } from '@/lib/utils'
 import { NewDatabaseDialog } from '@/routes/apps/part/database/NewDatabaseDialog'
 import { serversQuery } from '@/routes/servers/queries'
 import { useWorkspace } from '@/workspace'
@@ -73,7 +73,7 @@ export function newItems(ctx: {
 }
 
 /** The New button and its menu. */
-export function NewMenu({ folded }: { folded: boolean }) {
+export function NewMenu() {
 	const ws = useWorkspace()
 	const id = ws?.id ?? ''
 	const navigate = useNavigate()
@@ -107,15 +107,15 @@ export function NewMenu({ folded }: { folded: boolean }) {
 					render={
 						<button
 							type="button"
-							title={folded ? 'New' : undefined}
-							className="mt-2 flex h-8.5 w-full items-center gap-2 rounded-lg bg-ink px-2.5 text-ui font-medium text-bg transition-colors hover:bg-ink-2"
+							aria-label="New"
+							title="New: an app, a server, a database"
+							className="grid size-8.5 shrink-0 place-items-center rounded-lg bg-ink text-bg transition-colors hover:bg-ink-2"
 						/>
 					}
 				>
-					<PlusIcon className="size-4.5 shrink-0" />
-					<span className={cn(folded && 'sr-only')}>New</span>
+					<PlusIcon className="size-4.5" />
 				</DropdownMenuTrigger>
-				<DropdownMenuContent align="start" className="w-80" aria-label="New">
+				<DropdownMenuContent align="end" className="w-80" aria-label="New">
 					{items.map((it) => (
 						<DropdownMenuItem
 							key={it.id}
