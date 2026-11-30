@@ -455,7 +455,8 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// The control server's own hourly backup, with restic run on this machine.
 	platform := &backups.Platform{Pool: pool, Box: box, DataDir: cfg.DataDir, MasterKeyPath: filepath.Join(cfg.DataDir, "master.key"),
 		Restic: (&backups.LocalRestic{Dir: filepath.Join(cfg.DataDir, "tools")}).Run, Dump: backups.PgDump(cfg.DatabaseURL),
-		Now: time.Now, Logf: logf, Notify: &alerts.Backups{E: alertEngine}, Expiry: bucketrules.Check}
+		Now: time.Now, Logf: logf, Notify: &alerts.Backups{E: alertEngine}, Expiry: bucketrules.Check,
+		PutMap: bucketrules.PutFiles}
 	go platform.Run(runCtx)
 	// Changes to a database that ran out (15 minutes, or the page closed) end.
 	go databases.EndRunOut(runCtx, pool, reg, databases.StopChangesWith(engine), logf)

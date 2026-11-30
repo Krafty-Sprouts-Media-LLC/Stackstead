@@ -32,6 +32,20 @@ export interface ServiceCoverage {
 	// The database engine whose files a volume holds (#599): "SQLite",
 	// "MySQL", "MongoDB", "PostgreSQL", or "". Absent from older servers.
 	liveDbHint?: string
+	/** Where in each storage's bucket its backups are (#1097). Absent from older servers. */
+	places?: BucketPlace[] | null
+}
+
+/** Where one storage keeps a service's backups (#1097). */
+export interface BucketPlace {
+	storageId: string
+	storage: string
+	/** bucket/prefix/stackstead/<workspace>/: the restic repository. */
+	folder: string
+	/** The restic host its restore points carry: the service's id. */
+	host: string
+	/** bucket/prefix/stackstead/wal/<database>/ when it keeps every change. */
+	wal?: string
 }
 
 export interface Storage {

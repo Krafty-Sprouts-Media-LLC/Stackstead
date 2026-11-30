@@ -12,6 +12,7 @@ import { toast } from 'sonner'
 import { serviceQuery } from '@/api/apps'
 import {
 	type BackupRun,
+	type BucketPlace,
 	backupsPath,
 	coverageQuery,
 	PART_LABEL,
@@ -41,6 +42,41 @@ import { ToneWord } from '@/routes/apps/part/tone'
 import { RunsTable } from '@/routes/backups/Runs'
 import { STATE_DOT as STATE_TONE } from '@/routes/backups/shared'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
+
+/**
+ * Where in the bucket a part's backups are (#1097), so a person can find
+ * them by hand: the restic folder and the host its restore points carry,
+ * and the folder of every change. Each folder has a README.txt saying how
+ * to restore without Stackstead.
+ */
+export function BucketPlaces({ places }: { places: BucketPlace[] }) {
+	return (
+		<div className="border-t px-5 py-3">
+			<div className="text-note text-ink-3">Where in the bucket</div>
+			<ul className="mt-1 grid gap-1 text-ui">
+				{places.map((p) => (
+					<li key={p.storageId}>
+						<span className="text-ink-2">{p.storage}: </span>
+						<code className="font-mono text-note break-all">{p.folder}</code>
+						<span className="text-ink-3"> (restic host </span>
+						<code className="font-mono text-note break-all">{p.host}</code>
+						<span className="text-ink-3">)</span>
+						{p.wal && (
+							<>
+								<span className="text-ink-3">; every change in </span>
+								<code className="font-mono text-note break-all">{p.wal}</code>
+							</>
+						)}
+					</li>
+				))}
+			</ul>
+			<p className="mt-1 text-note text-ink-3">
+				Each folder has a README.txt that names its apps and parts and says how to restore them without
+				Stackstead.
+			</p>
+		</div>
+	)
+}
 
 /** The parts a kind of service can back up. */
 const partsOf = (kind: string) => (kind === 'database' ? ['database', 'settings'] : ['volumes', 'settings'])
@@ -345,6 +381,7 @@ export function ServiceBackups({ id, name, kind }: { id: string; name: string; k
 						<p className="text-note text-ink-3">{liveDbNote(c.liveDbHint || 'SQLite')}</p>
 					</div>
 				)}
+				{c?.places && c.places.length > 0 && <BucketPlaces places={c.places} />}
 				<div className="flex flex-wrap items-center gap-3 border-t px-5 py-3 text-ui">
 					{admin ? (
 						<div className="w-64">
