@@ -99,9 +99,12 @@ func (c *Certs) sweepRecords(ctx context.Context, kind string, wanted map[string
 	}
 }
 
-// sweepDomainRecords removes records of domains no longer on any service.
+// sweepDomainRecords removes records of domains no longer on any service,
+// or on a service whose server was removed (#105).
 func (c *Certs) sweepDomainRecords(ctx context.Context) {
-	rows, err := c.Pool.Query(ctx, `select host from domains`)
+	rows, err := c.Pool.Query(ctx, `select d.host from domains d join services s on s.id = d.service_id
+		join environments e on e.id = s.environment_id join servers sv on sv.id = e.server_id
+		where sv.removed_at is null`)
 	if err != nil {
 		return
 	}

@@ -58,3 +58,20 @@ func TestUnusedCertificatesAreDeleted(t *testing.T) {
 		return len(d.Proxy.Certs) == 2
 	})
 }
+
+// #1081 review: a removed server's custom domains lose their records too.
+func TestRemovedServerLosesItsDomainRecords(t *testing.T) {
+	f, certs, z := setupZone(t)
+	ctx := context.Background()
+	f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "shop.example.com"})
+	if len(z.find("shop.example.com")) != 1 {
+		t.Fatalf("the record was not made: %v", z.records)
+	}
+	if _, err := f.pool.Exec(ctx, `update servers set removed_at = now() where id = $1`, f.srv); err != nil {
+		t.Fatal(err)
+	}
+	certs.SweepDomainRecords(ctx)
+	if recs := z.find("shop.example.com"); len(recs) != 0 {
+		t.Fatalf("a removed server's domain kept its record: %v", recs)
+	}
+}
