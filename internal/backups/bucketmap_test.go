@@ -122,3 +122,57 @@ func TestPlatformMap(t *testing.T) {
 		t.Fatalf("platform README = %q", p)
 	}
 }
+
+// #1142: the Redis steps match how Stackstead runs Redis (appendonly yes,
+// which ignores a lone dump.rdb), as its own restore does.
+func TestBucketReadmeRedisStepsLoadWithAppendOnly(t *testing.T) {
+	r := backups.WorkspaceReadme([]backups.MapPart{{ServiceID: uuid.New(), App: "Shop", Environment: "production",
+		Name: "redis", Kind: "database", Engine: "redis", Parts: []string{backups.PartDatabase}}})
+	for _, want := range []string{"appendonlydir", "appendonly.aof.1.base.rdb", "appendonly.aof.manifest", "type b", "type i"} {
+		if !strings.Contains(r, want) {
+			t.Errorf("Redis steps lack %q:\n%s", want, r)
+		}
+	}
+}
+
+// #1142: going back to a second picks the base backup taken before it; the
+// newest base works only for the newest second.
+func TestBucketReadmeWALPicksTheBaseBeforeTheMoment(t *testing.T) {
+	r := backups.WALReadme(backups.MapPart{ServiceID: uuid.New(), App: "Shop", Name: "postgres", Kind: "database",
+		WAL: []backups.MapGen{{ID: uuid.New(), Prefix: "stackstead/wal/a/b", Timeline: "1"}}})
+	if !strings.Contains(r, "taken before") || !strings.Contains(r, "backup-fetch /var/lib/postgresql/data <") {
+		t.Fatalf("WAL README does not say to pick the base before the moment:\n%s", r)
+	}
+}
+
+// #1142: an app deleted by mistake is when a hand restore matters most: its
+// parts stay named in the map while their restore points are kept.
+func TestBucketMapKeepsRemovedAppsNamed(t *testing.T) {
+	x := newSched(t)
+	ctx := context.Background()
+	x.tick(t, at(2, 0))
+	sts, err := backups.Storages(ctx, x.pool, x.ws)
+	if err != nil || len(sts) == 0 {
+		t.Fatalf("storages %v %v", sts, err)
+	}
+	var st backups.Storage
+	for _, s := range sts {
+		if s.ID == x.st {
+			st = s
+		}
+	}
+	if _, err := backups.MapFiles(ctx, x.pool, x.ws, st, at(2, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.pool.Exec(ctx, `delete from services where id = $1`, x.app); err != nil {
+		t.Fatal(err)
+	}
+	files, err := backups.MapFiles(ctx, x.pool, x.ws, st, at(3, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	readme := mapOf(files)["stackstead/"+x.ws.String()+"/README.txt"]
+	if !strings.Contains(readme, "shop-web") || !strings.Contains(readme, "removed") || !strings.Contains(readme, "--host "+x.app.String()) {
+		t.Fatalf("a removed app is not named in the map:\n%s", readme)
+	}
+}
