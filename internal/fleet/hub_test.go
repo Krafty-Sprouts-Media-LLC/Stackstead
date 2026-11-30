@@ -461,7 +461,10 @@ func TestRelay_FramesGoFromOneHelperToTheOther(t *testing.T) {
 		recv(t, c)
 	}
 	eventually(t, "both helpers to be connected", func() bool { return e.hub.Connected(fromID) && e.hub.Connected(toID) })
-	stop := e.hub.Relay(fromID, proto.CopyStreamBase+1, toID, proto.CopyStreamBase+2)
+	window, stop := e.hub.Relay(fromID, proto.CopyStreamBase+1, toID, proto.CopyStreamBase+2)
+	if window != 0 {
+		t.Fatalf("window %d between helpers that take none", window)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_ = from.Write(ctx, websocket.MessageBinary, proto.EncodeFrame(proto.CopyStreamBase+1, []byte("layer bytes")))

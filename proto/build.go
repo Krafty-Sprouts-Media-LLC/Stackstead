@@ -101,6 +101,11 @@ type ImageCopy struct {
 	Digest string   `json:"digest"`
 	Tag    string   `json:"tag,omitempty"`
 	Have   []string `json:"have,omitempty"`
+	// Window turns on flow control for the copy (#1110): the sending helper
+	// keeps to this many bytes the receiving helper has not acknowledged,
+	// and the receiving helper queues what arrives without waiting. Set only
+	// when both helpers take windowed streams (HelperCaps.InWindow).
+	Window int `json:"window,omitempty"`
 }
 
 // CopyStreamBase is the first stream id of image copies; ids below it are
